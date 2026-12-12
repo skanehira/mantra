@@ -120,3 +120,70 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   await expect(timeline).toBeVisible();
   await capture(page, "AI を止めて指示待ちになった会話");
 });
+
+test("（US-069）タイムラインを狭めてもタスク名と番号は同じ行に残り、広げると題名の末尾まで見える", async ({
+  page,
+  request,
+}) => {
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const path = `/api/conversations/${conversation.id}`;
+  try {
+    await request.post(`${path}/messages`, {
+      data: {
+        text: "注文 CSV の文字化けを直して",
+        images: [],
+        mode: "send",
+        clientMessageId: "e2e-timeline-name",
+      },
+    });
+    await page.goto(`/conversations/${conversation.id}`);
+    const main = page.getByRole("region", { name: /^会話: / });
+    await expect(main.getByRole("textbox")).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("t");
+    const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
+    const name = timeline.getByRole("option", { name: /^タスク名/ });
+    const status = timeline.getByRole("option", { name: /^状態/ });
+    await expect(name).toBeVisible();
+    await capture(page, "タイムラインを既定の幅で開いた状態");
+
+    const edge = page.getByRole("separator", { name: "右のウィンドウの幅" });
+    const pane = timeline.locator("..");
+    for (const [width, clipped, state] of [
+      [16, true, "右を 16rem に狭め、番号と題名の先頭が同じ行に見える状態"],
+      [35, false, "右を広げ、題名の末尾まで見える状態"],
+    ] as const) {
+      const box = (await edge.boundingBox())!;
+      const delta = (await pane.boundingBox())!.width - width * 16;
+      await edge.hover();
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 6 });
+      await page.mouse.up();
+      await expect.poll(async () => (await pane.boundingBox())!.width).toBe(width * 16);
+
+      const row = (await name.boundingBox())!;
+      const next = (await status.boundingBox())!;
+      expect(next.y - row.y).toBe(next.height);
+      const label = (await name.getByText("タスク名").boundingBox())!;
+      const number = (await name.getByText(/^\d+ \/ \d+$/).boundingBox())!;
+      const value = (await status.getByText("進行中").boundingBox())!;
+      const title = name.getByText(/^注文 CSV/);
+      const shown = (await title.boundingBox())!;
+      expect([number.y, shown.y, number.x]).toEqual([label.y, label.y, value.x]);
+      expect(number.x).toBeGreaterThanOrEqual(label.x + label.width);
+      expect(shown.x).toBeGreaterThanOrEqual(number.x + number.width);
+      const em = await title.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+      expect(shown.width).toBeGreaterThanOrEqual(2 * em);
+      await expect(title).toBeInViewport({ ratio: 1 });
+      await expect(title).toHaveCSS("text-overflow", "ellipsis");
+      await expect(title).toHaveCSS("overflow", "hidden");
+      expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(clipped);
+      await capture(page, state);
+    }
+  } finally {
+    await request.post(`${path}/stop`);
+  }
+});

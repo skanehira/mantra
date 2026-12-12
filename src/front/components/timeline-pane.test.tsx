@@ -75,7 +75,7 @@ const data: Timeline = {
 it("木の位置、状態、末端の内訳、深さと状態の印、報告、番号付き操作に使う行を作る", () => {
   const rows = timelineLines(data, null, false, new Date(61000));
   expect(rows.map((row) => row.text)).toEqual([
-    "木  1 / 2  会計",
+    "タスク名  1 / 2  会計",
     "状態  進行中",
     "進み  75.00%  (末端のタスク 1 / 2)",
     "内訳  完了 1 · 未着手 1",
@@ -135,7 +135,7 @@ it("同じ親の下に後から足した手順も含めて 5 件を並べ、2 �
 
   const rows = timelineLines(replayTimeline({ journal }), null, false, new Date(61000));
   expect(rows.map((row) => row.text)).toEqual([
-    "木  1 / 1  注文 CSV の準備",
+    "タスク名  1 / 1  注文 CSV の準備",
     "状態  進行中",
     "進み  40.00%  (末端のタスク 2 / 5)",
     "内訳  完了 2 · 進行中 1 · 未着手 2",
@@ -180,7 +180,9 @@ it("次と前を選び、木が消えたときだけ既定へ戻す", () => {
   expect(nextTree(data, null, 1)).toBe("new");
   expect(nextTree(data, "new", -1)).toBe("old");
   expect(nextTree(data, "old", -1)).toBe("old");
-  expect(timelineLines(data, "removed", false, new Date(61000))[0].text).toBe("木  1 / 2  会計");
+  expect(timelineLines(data, "removed", false, new Date(61000))[0].text).toBe(
+    "タスク名  1 / 2  会計",
+  );
 });
 it("計画がなくても報告を表示し、既読のファイルを返すエラーと内容のないエラーを区別する", () => {
   const now = new Date(61000);
@@ -200,7 +202,7 @@ it("計画がなくても報告を表示し、既読のファイルを返すエ�
     timelineLines(data, "new", true, now)
       .slice(0, 2)
       .map((row) => row.text),
-  ).toEqual([`${error}前に読めた内容を出しています。`, "木  2 / 2  新しい木"]);
+  ).toEqual([`${error}前に読めた内容を出しています。`, "タスク名  2 / 2  新しい木"]);
 });
 it("右のウィンドウが 23rem のとき、タスクの行の桁は指定の幅に届いていて、広げても変わらない", () => {
   const contentRem = (23 * 16 - 16 - 1) / 16;

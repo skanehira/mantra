@@ -1,7 +1,7 @@
 import { timelineActions } from "../lib/work-actions";
 import { LifecycleBuffer } from "./lifecycle/LifecycleBuffer";
 import { Frame } from "../buffer/Frame";
-import type { ColumnDef, LineInfo } from "../buffer/line";
+import { columnWidth, type ColumnDef, type LineInfo } from "../buffer/line";
 import { formatStageElapsed } from "../../shared/activity/stage";
 import type { Timeline } from "../../shared/progress/schema";
 import {
@@ -15,9 +15,10 @@ import {
   timelineNote,
 } from "../lib/timeline-lines";
 
+const fieldWidths = [5, 0];
 export const timelineColumns: ColumnDef[] = [
   { name: "timeline-task", widths: [10.5, 3.3, 4.8], align: ["left", "left", "right"] },
-  { name: "timeline-field", widths: [5, 0] },
+  { name: "timeline-field", widths: fieldWidths },
 ];
 const statusOrder = ["completed", "in_progress", "blocked", "pending"] as const;
 
@@ -48,6 +49,37 @@ export function timelineField(label: string, value: string): LineInfo[] {
   return [{ kind: "pair", text: cols.join("  "), cols, colDef: "timeline-field" }, ...rest];
 }
 
+function taskNameLines(number: string, title: string): LineInfo[] {
+  const label = "タスク名";
+  const [first, ...rest] = textLines(title);
+  const text = [label, number, first.text].join("  ");
+  return [
+    {
+      kind: "pair",
+      text,
+      node: (mark) => (
+        <span className="flex whitespace-pre">
+          <span className="shrink-0">
+            <span
+              className="inline-block text-muted"
+              style={{ width: columnWidth(fieldWidths, 0) ?? undefined }}
+            >
+              {mark(label, 0)}
+            </span>
+            {mark("  ", label.length)}
+            <span className="inline-block">{mark(number, label.length + 2)}</span>
+            {mark("  ", label.length + 2 + number.length)}
+          </span>
+          <span className="min-w-0 overflow-hidden text-ellipsis">
+            {mark(first.text, text.length - first.text.length)}
+          </span>
+        </span>
+      ),
+    },
+    ...rest,
+  ];
+}
+
 export function timelineLines(
   data: Timeline | null,
   selected: string | null,
@@ -60,7 +92,7 @@ export function timelineLines(
   if (data && tree) {
     const position = data.trees.indexOf(tree) + 1;
     rows.push(
-      ...timelineField("木", `${position} / ${data.trees.length}  ${tree.title}`),
+      ...taskNameLines(`${position} / ${data.trees.length}`, tree.title),
       ...timelineField("状態", taskStates[tree.status].label),
       ...timelineField(
         "進み",

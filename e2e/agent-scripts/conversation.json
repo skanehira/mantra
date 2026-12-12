@@ -442,6 +442,32 @@
       "steps": [{ "text": "期限の設定を確認しました。" }, { "end": "success" }]
     },
     {
+      "match": "^注文 CSV の文字化けを直して$",
+      "steps": [
+        {
+          "tool": "mcp__sukuna__timeline_tasks",
+          "input": {
+            "ops": [
+              {
+                "op": "add",
+                "id": "csv",
+                "title": "注文 CSV を Excel で開いたときに文字化けしないようにする"
+              },
+              {
+                "op": "add",
+                "id": "encoding",
+                "parent": "csv",
+                "title": "文字コードの判定",
+                "status": "in_progress"
+              }
+            ]
+          }
+        },
+        { "text": "注文 CSV の文字コードを確認しています。" },
+        { "hold": true }
+      ]
+    },
+    {
       "match": "^タイムラインの作業を始める$",
       "steps": [
         {

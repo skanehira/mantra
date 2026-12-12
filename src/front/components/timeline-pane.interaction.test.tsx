@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 import { BufferController, BufferControllerContext } from "../buffer/controller";
 import { Layout } from "../buffer/Layout";
@@ -9,7 +9,8 @@ import { ConversationSession } from "../lib/conversation/session";
 import { MonitorPane, WorkMonitor } from "../lib/conversation/work-monitor";
 import type { ConversationApi, MessageResult, Snapshot } from "../lib/conversation/types";
 import type { ProgressResponse, Timeline } from "../../shared/progress/schema";
-import { lineView, press } from "../items/item-window.test-support";
+import { itemRows, itemTexts, lineView, press } from "../items/item-window.test-support";
+import { TimelinePane, timelineLines } from "./timeline-pane";
 
 const state: Snapshot = {
   conversation: {
@@ -55,6 +56,64 @@ const task = (id: string, parent: string | null, title: string): Timeline["tasks
   weight: 1,
   units: "0 / 1",
 });
+
+function renderTimeline(trees: Timeline["trees"], defaultTreeId: string) {
+  const controller = new BufferController();
+  controller.openRight({ view: "timeline", target: "chat" });
+  const lines = timelineLines(
+    {
+      defaultTreeId,
+      trees,
+      tasks: trees.map(({ id, title }) => task(id, null, title)),
+      history: [],
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+    null,
+    false,
+    new Date(0),
+  );
+  const { unmount } = render(
+    <Layout
+      controller={controller}
+      main={null}
+      right={<TimelinePane posKey="chat" lines={lines} />}
+    />,
+  );
+  return { pane: screen.getByRole("listbox", { name: "タイムライン" }), unmount };
+}
+
+it("タスク名は改行以降を次の行に出し、題名の先頭行の末尾まで検索で強調できる", () => {
+  const title = "注文 CSV を Excel で開いたときに文字化けを防ぐ\r\n出荷の確認";
+  const { pane, unmount } = renderTimeline([root("A", title)], "A");
+  press(pane, "/");
+  fireEvent.change(screen.getByRole("textbox", { name: "検索" }), {
+    target: { value: "文字化けを防ぐ" },
+  });
+
+  expect(itemTexts(pane).slice(0, 3)).toEqual([
+    "タスク名  1 / 1  注文 CSV を Excel で開いたときに文字化けを防ぐ",
+    "出荷の確認",
+    "状態  未着手",
+  ]);
+  expect(itemRows(pane)[0].querySelector("mark")?.textContent).toBe("文字化けを防ぐ");
+  unmount();
+});
+
+it("空白 2 文字で上へ検索すると、タスク名の行に移り、2 桁の番号の前後の空白を強調する", () => {
+  const trees = Array.from({ length: 10 }, (_, index) => root(String(index + 1), "注文 CSV"));
+  const { pane, unmount } = renderTimeline(trees, "10");
+  press(pane, "j?");
+  fireEvent.change(screen.getByRole("textbox", { name: "検索" }), { target: { value: "  " } });
+
+  const selected = within(pane).getByRole("option", { selected: true });
+  expect(selected.textContent).toBe("タスク名  10 / 10  注文 CSV");
+  const marks = selected.querySelectorAll("mark");
+  expect([...marks].map((mark) => mark.textContent)).toEqual(["  ", "  "]);
+  unmount();
+});
+
 it("報告の本文を報告ごとに Markdown として整え、閉じていないコードの囲みは隣の報告と時刻の行に及ばない", async () => {
   const controller = new BufferController({ url: "/conversations/chat" });
   const session = new ConversationSession(
