@@ -254,6 +254,8 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | 空の一覧、端末の表示と復元、タブ共通の復元結果 | UI | `src/front/lib/worktree-workspace.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/shell/MessagesWindow.tsx`、`src/front/components/board/Board.tsx` | 足す |
 | 移動候補の表示の遷移 | ドメイン | `src/front/lib/workspaces/move-candidates.ts` | 作る |
 | 移動先から選ぶモーダル | UI | `src/front/components/MoveProjectDialog.tsx` | 作る |
+| メニューと移動のモーダルで使うワークスペース名の表示 | UI | `src/front/components/WorkspaceName.tsx` | 作る |
+| 削除を確認するメッセージ行と左上の表示 | UI | `src/front/shell/MessageLine.tsx` | 足す |
 | タブの表示範囲の遷移 | ドメイン | `src/front/lib/workspaces/transition.ts` | 作る |
 | 選択、所属の確認と復元、候補の取得、削除の確認と保存 | UI | `src/front/lib/workspaces/api.ts`、`src/front/lib/workspaces/store.ts`、`src/front/components/WorkspacePicker.tsx` | 作る |
 | 表示の切り替えと操作履歴 | UI | `src/front/desktop.tsx`、`src/front/lib/browser.ts`、`src/front/lib/realtime.ts`、`src/front/buffer/position-store.ts`、`src/front/buffer/controller.ts`、`src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/defaults.ts` | 足す |

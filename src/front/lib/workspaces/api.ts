@@ -1,5 +1,7 @@
 import {
   workspaceSchema,
+  workspaceProjectsSchema,
+  type Workspace,
   workspacesSchema,
   containsSchema,
   type WorkspaceTarget,
@@ -41,6 +43,15 @@ export function createWorkspaceApi(
     async create(name: string) {
       return workspaceSchema.parse(await request("/workspaces", "POST", { name }));
     },
+    async projects(id: string) {
+      const data = await request("/workspaces/" + encodeURIComponent(id) + "/projects");
+      return workspaceProjectsSchema.parse(data).projects;
+    },
+    remove({ id, projectIds }: Workspace) {
+      return request<void>("/workspaces/" + encodeURIComponent(id), "DELETE", {
+        expectedProjectIds: projectIds,
+      });
+    },
     async contains(id: string, kind: WorkspaceTarget["kind"], target: string) {
       const path =
         "/workspaces/" +
@@ -69,3 +80,5 @@ export function createWorkspaceApi(
     },
   };
 }
+
+export type WorkspaceActions = Pick<ReturnType<typeof createWorkspaceApi>, "projects" | "remove">;

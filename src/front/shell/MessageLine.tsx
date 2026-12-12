@@ -7,14 +7,20 @@ export function MessageLine({
   state,
 }: {
   controller: BufferController;
-  state: Pick<BufferSnapshot, "command" | "confirmation" | "notice">;
+  state: Pick<BufferSnapshot, "command" | "commandId" | "confirmation" | "notice">;
 }) {
-  if (state.command !== null)
-    return <CommandLine controller={controller} initial={state.command} />;
   if (state.confirmation)
     return (
-      <ConfirmBar text={state.confirmation.text} choicesInText={state.confirmation.choicesInText} />
+      <>
+        {state.confirmation.workspaceDetails}
+        <ConfirmBar
+          text={state.confirmation.text}
+          choicesInText={state.confirmation.choicesInText}
+        />
+      </>
     );
+  if (state.command !== null)
+    return <CommandLine key={state.commandId} controller={controller} initial={state.command} />;
   if (!state.notice) return null;
   const error = state.notice.kind === "error";
   return (

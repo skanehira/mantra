@@ -391,7 +391,7 @@ export function useProjectSection(
           operation,
           current.id,
         );
-        if (!sent) throw new Error("登録か移動の保存中です。保存後にもう一度お試しください。");
+        if (!sent) throw new Error(workspaces.savingNotice());
         return;
       }
       const target = projectPatch(name, value);

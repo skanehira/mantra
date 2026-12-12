@@ -1,4 +1,5 @@
-import { it, expect, vi } from "vite-plus/test";
+import { it, expect, vi, onTestFinished } from "vite-plus/test";
+import { workspaceTab } from "./store.test-support";
 import { createWorkspaceStore, type WorkspaceDisplay } from "./store";
 import type { Workspace } from "../../../shared/api/workspaces";
 
@@ -42,6 +43,75 @@ it("初回に複数の候補があれば、所属名だけを出し、選択後�
   expect(selection()).toBe("B");
   expect(screens.at(-1)).toEqual({ space: b, url: "/", reset: true });
 });
+it("初回に選択待ちになったタブは、別の所属先が消えて 1 件になっても表示先を選ぶまで待つ", async () => {
+  const { store, selection, screens, list } = fixture(null);
+  await store.open("/projects/p");
+  list.mockResolvedValue([a]);
+  await store.receive({ topic: "inbox", seq: 1, type: "changed", payload: { project_ids: ["q"] } });
+  await store.reconnect();
+  await store.open("/projects/p");
+  expect([selection(), screens.filter(Boolean), store.snapshot()]).toEqual([
+    null,
+    [],
+    { spaces: [a], selected: null, failed: false },
+  ]);
+});
+
+it("初回の取得に失敗しても再試行で初めて 1 件を確認したら、その所属先を開く", async () => {
+  const { store, selection, screens, list } = fixture(null);
+  list.mockRejectedValueOnce(new Error("取得失敗")).mockResolvedValue([a]);
+  await store.open("/");
+  await store.open("/");
+  expect([selection(), screens]).toEqual(["A", [null, { space: a, url: "/", reset: false }]]);
+});
+
+it("選択待ちの間に別タブの削除で候補が 1 件になり、再読み込みしても選ぶまでプロジェクトを開かない", async () => {
+  const { api, work, deliver } = await workspaceTab("work");
+  const screens: (WorkspaceDisplay | null)[] = [];
+  onTestFinished(() => window.sessionStorage.clear());
+  const reload = async () => {
+    const tab = createWorkspaceStore({
+      storage: window.sessionStorage,
+      api,
+      display: (screen) => screens.push(screen),
+    });
+    await tab.open("/projects/p");
+    return tab;
+  };
+  const waiting = await reload();
+  for (const space of waiting.snapshot().spaces.filter(({ id }) => id !== work)) {
+    await api.remove(space);
+    await deliver(waiting);
+  }
+  waiting.close();
+  const reloaded = await reload();
+  const remaining = { id: work, name: "デフォルト", projectIds: ["p", "q"] };
+  expect([screens.filter(Boolean), reloaded.snapshot()]).toEqual([
+    [],
+    { spaces: [remaining], selected: null, failed: false },
+  ]);
+  await reloaded.select(work);
+  reloaded.close();
+  await reload();
+  expect(screens.at(-1)).toEqual({ space: remaining, url: "/projects/p", reset: false });
+});
+
+it("開いていたプロジェクトが所属を外れて一覧に戻るときは別の移動元で選んでいた候補を捨てる", async () => {
+  const { store, screens, list } = fixture();
+  const source = { ...b, projectIds: ["q"] };
+  list.mockResolvedValue([a, source]);
+  await store.open("/projects/p");
+  store.beginMove();
+  await store.chooseSource("B", async () => [{ id: "q", name: "注文" }]);
+  store.pickProject("q");
+  list.mockResolvedValue([{ ...a, projectIds: [] }, source]);
+  await store.refresh();
+  expect([screens.at(-1), store.moveSnapshot()]).toEqual([
+    { space: { ...a, projectIds: [] }, url: "/", reset: true, revision: 1 },
+    { phase: "closed" },
+  ]);
+});
+
 it.each([
   ["/projects/p", "/projects/p"],
   ["/settings?project=other", "/"],
@@ -422,4 +492,43 @@ it("接続先の確認中に履歴を戻し、購読の受付前に切断して�
   await navigating;
   expect([store.snapshot().failed, screens.at(-1), show.mock.calls]).toEqual([true, null, []]);
   expect(await checking).toBe(false);
+});
+
+it("空の削除の配信で所属の確認に失敗したら、移動元を閉じて表示先の再試行を案内する", async () => {
+  const { store, list, screens, suspend } = fixture();
+  await store.open("/");
+  store.beginMove();
+  await store.chooseSource("B", async () => []);
+  list.mockRejectedValueOnce(new Error("取得失敗"));
+  await store.receive({ topic: "inbox", type: "changed", seq: 1, payload: { project_ids: [] } });
+  expect([suspend.mock.calls, screens.at(-1), store.snapshot(), store.moveSnapshot()]).toEqual([
+    [[]],
+    null,
+    { spaces: [a, b], selected: null, failed: true },
+    { phase: "closed" },
+  ]);
+});
+
+it("削除応答が遅れても保存中に選んだ別の表示先に留まり、削除を重ねない", async () => {
+  const { store, screens, selection, api, other, deliver } = await workspaceTab("personal");
+  const target = store.snapshot().selected!;
+  const pending = deferredResult<void>();
+  const deleted = deferredResult<void>();
+  const remove = store.remove(target, async () => {
+    await api.remove(target);
+    deleted.resolve();
+    await pending.promise;
+  });
+  const second = vi.fn();
+  expect(await store.remove(target, second)).toBe(false);
+  await deleted.promise;
+  await store.select(other);
+  await deliver();
+  pending.resolve();
+  await remove;
+  expect([selection(), screens.at(-1), second.mock.calls]).toEqual([
+    other,
+    { space: { id: other, name: "別の所属", projectIds: [] }, url: "/", reset: true },
+    [],
+  ]);
 });

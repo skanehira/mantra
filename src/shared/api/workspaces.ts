@@ -14,6 +14,13 @@ export const workspaceSchema = z.object({
   projectIds: z.array(z.string()),
 });
 export const workspacesSchema = z.object({ workspaces: z.array(workspaceSchema) });
+export const workspaceProjectsSchema = z.object({
+  projects: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+export type WorkspaceProject = z.infer<typeof workspaceProjectsSchema>["projects"][number];
+export const deleteWorkspaceSchema = z.strictObject({
+  expectedProjectIds: z.array(z.string().min(1)).refine((ids) => new Set(ids).size === ids.length),
+});
 export const containsSchema = z.object({ included: z.boolean() });
 export const workspaceTargetSchema = z.object({
   kind: z.enum(["issue", "conversation", "terminal"]),

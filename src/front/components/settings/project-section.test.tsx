@@ -1,3 +1,4 @@
+import { createWorkspaceApi } from "../../lib/workspaces/api";
 import { registerWorkspaceControls } from "../WorkspacePicker";
 import { createWorkspaceStore } from "../../lib/workspaces/store";
 import { StrictMode } from "react";
@@ -268,7 +269,9 @@ async function setup(
     subscribeInbox: (receive: (message?: ServerMessage) => void) =>
       conversation.subscribeChanges("inbox", receive),
   };
-  disposals.push(registerWorkspaceControls(controller, workspaces, projects.api));
+  disposals.push(
+    registerWorkspaceControls(controller, workspaces, projects.api, createWorkspaceApi(fetcher)),
+  );
   const stopCommands = registerSettingsCommands(controller, projects, store);
   const stopRealtime = conversation.start();
   socket.onopen?.();

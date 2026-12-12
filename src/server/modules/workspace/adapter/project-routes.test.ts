@@ -214,7 +214,7 @@ async function fixture(
     },
     projects: createProjectDependencies(() => database, {
       runner: () => ({ forward }),
-      workspaceCreated: () => hub.inbox(),
+      workspacesChanged: (ids) => hub.inbox([], [], ids),
       terminals: options.running
         ? () => ({ projectId: (id) => options.running?.().find((t) => t.id === id)?.projectId })
         : undefined,
@@ -1985,3 +1985,227 @@ it("所属の確認後に利用量の読み取りが失敗すると再試行の�
     });
   }
 });
+
+const workspacePath = "/api/workspaces/" + secondId;
+async function workspaceFixture() {
+  const f = await fixture();
+  const db = f.database.sqlite;
+  db.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
+  db.prepare(
+    "INSERT INTO projects(id,name,path,default_branch,workspace_id,removed_at) VALUES ('z','zeta','/z','main',?,NULL),('old','old','/old','main',?,5),('a','alpha','/a','main',?,NULL)",
+  ).run(secondId, secondId, secondId);
+  return { ...f, db };
+}
+
+it("移動元で登録中の ID と名前だけを登録順に返し、空と消えた移動元を区別する", async () => {
+  const { request, register } = await workspaceFixture();
+  expect(await request("/api/workspaces/" + initialId + "/projects")).toEqual({
+    status: 200,
+    body: { projects: [] },
+  });
+  await register();
+  expect(await request(workspacePath + "/projects")).toEqual({
+    status: 200,
+    body: {
+      projects: [
+        { id: "z", name: "zeta" },
+        { id: "a", name: "alpha" },
+      ],
+    },
+  });
+  expect((await request("/api/workspaces/invalid/projects")).status).toBe(400);
+  expect((await request("/api/workspaces/00000000000000000000000002/projects")).status).toBe(404);
+});
+
+it("削除すると実行中の会話、未読、設定と解除状態を保ち、全件を移して登録中の分だけ一括配信する", async () => {
+  const { request, db, messages, repository, calls, start, runner } = await workspaceFixture();
+  await request("/api/projects", "POST", { path: repository, workspaceId: secondId });
+  const id = await start("進行中", "working");
+  const history = () => db.prepare("SELECT * FROM conversations WHERE id=?").get(id);
+  const projects = () =>
+    db.prepare("SELECT * FROM projects ORDER BY rowid").all() as { settings_revision: number }[];
+  const before = projects();
+  await vi.waitFor(() => expect(history()).toMatchObject({ last_seq: 2 }));
+  const conversation = history();
+  messages.length = calls.length = 0;
+  expect(await request(workspacePath, "DELETE", { expectedProjectIds: ["a", "p1", "z"] })).toEqual({
+    status: 204,
+    body: null,
+  });
+  expect(projects()).toEqual(
+    before.map((row) => ({
+      ...row,
+      workspace_id: initialId,
+      settings_revision: row.settings_revision + 1,
+    })),
+  );
+  expect(history()).toEqual(conversation);
+  expect(runner.runtime.store.get(id)?.runState).toBe("working");
+  expect(messages).toEqual([
+    {
+      topic: "inbox",
+      type: "changed",
+      seq: expect.any(Number),
+      payload: { conversation_ids: [], issue_ids: [], project_ids: ["z", "a", "p1"] },
+    },
+  ]);
+  expect(calls).toEqual(
+    ["z", "old", "a", "p1"].map((project_id) => ({
+      method: "POST",
+      path: "/flow/notify",
+      input: { project_id },
+    })),
+  );
+  expect((await request(workspacePath + "/projects")).status).toBe(404);
+  expect(await request("/api/workspaces", "POST", { name: "個人" })).toEqual({
+    status: 201,
+    body: { id: "p2", name: "個人", projectIds: [] },
+  });
+});
+
+it("デフォルトの削除を拒み、空の削除でも一覧の変更を配信する", async () => {
+  const { database, request, messages } = await fixture();
+  database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
+  const body = { expectedProjectIds: [] };
+  expect(await request("/api/workspaces/" + initialId, "DELETE", body)).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "デフォルトは削除できません。" } },
+  });
+  expect((await request(workspacePath, "DELETE", body)).status).toBe(204);
+  expect((await request(workspacePath, "DELETE", body)).status).toBe(404);
+  expect(messages).toEqual([
+    {
+      topic: "inbox",
+      type: "changed",
+      seq: expect.any(Number),
+      payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
+    },
+  ]);
+});
+
+it("削除する所属先、確認した ID の欠落、空文字、重複、余分な項目は形式違反として退ける", async () => {
+  const { request, messages } = await workspaceFixture();
+  expect(
+    (await request("/api/workspaces/invalid", "DELETE", { expectedProjectIds: [] })).status,
+  ).toBe(400);
+  for (const body of [
+    {},
+    { expectedProjectIds: [""] },
+    { expectedProjectIds: ["z", "z"] },
+    { expectedProjectIds: ["z", "a"], workspaceId: initialId },
+  ]) {
+    expect((await request(workspacePath, "DELETE", body)).status).toBe(400);
+  }
+  expect(messages).toEqual([]);
+});
+
+it("確認時と件数が同じでも登録中の ID の入れ替わりを検出して削除を断る", async () => {
+  const { request, messages, db } = await workspaceFixture();
+  const before = db.prepare("SELECT * FROM projects").all();
+  expect(await request(workspacePath, "DELETE", { expectedProjectIds: ["old", "a"] })).toEqual({
+    status: 409,
+    body: {
+      error: { code: "conflict", message: "所属が変わりました。もう一度確認してください。" },
+    },
+  });
+  expect(db.prepare("SELECT * FROM projects").all()).toEqual(before);
+  expect((await request(workspacePath + "/projects")).status).toBe(200);
+  expect(messages).toEqual([]);
+});
+
+it.each([
+  ["デフォルトの欠落", "DELETE FROM workspaces WHERE id='" + initialId + "'"],
+  [
+    "移動後の削除失敗",
+    "CREATE TRIGGER reject BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT, 'fail'); END",
+  ],
+])("%s では移動と削除を取り消し、配信しない", async (_, sql) => {
+  const { request, messages, db, calls } = await workspaceFixture();
+  db.exec(sql);
+  const before = db.prepare("SELECT * FROM projects").all();
+  expect((await request(workspacePath, "DELETE", { expectedProjectIds: ["z", "a"] })).status).toBe(
+    500,
+  );
+  expect(db.prepare("SELECT * FROM projects").all()).toEqual(before);
+  expect((await request(workspacePath + "/projects")).status).toBe(200);
+  expect(messages).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+it.each(["配信が先", "応答が先", "応答断"])(
+  "削除で%sのとき、成功を確認したタブだけがデフォルトの一覧を開き、他のタブは再読み込み後も選び直す",
+  async (order) => {
+    const { fetchApi, messages } = await workspaceFixture();
+    const api = createWorkspaceApi(async (path, init) => {
+      if (typeof path !== "string") throw new Error("URL が必要です");
+      return fetchApi(
+        path,
+        init?.method,
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      );
+    });
+    async function openTab() {
+      const storage = new Map([["sukuna:workspace", secondId]]);
+      const screens: (WorkspaceDisplay | null)[] = [];
+      const tab = createWorkspaceStore({
+        api,
+        storage: {
+          getItem: (key) => storage.get(key) ?? null,
+          setItem: (key, value) => {
+            storage.set(key, value);
+          },
+        },
+        display: (screen) => screens.push(screen),
+      });
+      await tab.open("/projects/z");
+      return {
+        tab,
+        screen: () => screens.at(-1),
+        selection: () => storage.get("sukuna:workspace"),
+      };
+    }
+    const first = await openTab();
+    const other = await openTab();
+    const broadcast = async () => {
+      const event = messages[0];
+      if (!event) throw new Error("削除の配信がありません");
+      await Promise.all([first.tab.receive(event), other.tab.receive(event)]);
+    };
+    const target = first.tab.snapshot().selected!;
+    let pendingScreens: unknown;
+    await first.tab.remove(target, async () => {
+      await api.remove(target);
+      if (order !== "応答が先") {
+        await broadcast();
+        pendingScreens = [first.screen(), other.screen()];
+      }
+      if (order === "応答断") throw new Error("応答なし");
+    });
+    if (order === "応答が先") await broadcast();
+    else expect(pendingScreens).toEqual([null, null]);
+    await other.tab.open("/");
+    await other.tab.reconnect();
+    await other.tab.navigate("/projects/z", () => {}, { workspaceId: secondId });
+    expect([other.selection(), other.screen(), other.tab.snapshot().spaces]).toEqual([
+      secondId,
+      null,
+      [{ id: initialId, name: "デフォルト", projectIds: ["z", "a"] }],
+    ]);
+    if (order === "応答断") {
+      expect([first.selection(), first.screen(), first.tab.snapshot().spaces]).toEqual([
+        secondId,
+        null,
+        other.tab.snapshot().spaces,
+      ]);
+    } else {
+      expect([first.selection(), first.screen()]).toEqual([
+        initialId,
+        {
+          space: { id: initialId, name: "デフォルト", projectIds: ["z", "a"] },
+          url: "/",
+          reset: true,
+        },
+      ]);
+    }
+  },
+);

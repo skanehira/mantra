@@ -1,6 +1,13 @@
 import { z } from "zod";
 import type { ServerMessage } from "../../../shared/ws";
-import type { Workspace, WorkspaceTarget } from "../../../shared/api/workspaces";
+import {
+  defaultWorkspaceId,
+  type Workspace,
+  type WorkspaceTarget,
+} from "../../../shared/api/workspaces";
+import { ConversationApiError } from "../conversation/api";
+import { moveCandidates, type MoveState, type MoveEvent } from "./move-candidates";
+import type { WorkspaceActions } from "./api";
 import { parseRoute } from "../routes";
 import { transition, type TabState, type TabEvent } from "./transition";
 
@@ -27,10 +34,16 @@ type Destination = {
   url: string;
   reset: boolean;
   history?: HistoryEntry;
+  deleted?: boolean;
   saved?: SavedProject & { workspaceId: string };
   navigation?: { push: boolean; state: HistoryEntry };
 };
-type Snapshot = { spaces: Workspace[]; selected: Workspace | null; failed: boolean };
+type Snapshot = {
+  spaces: Workspace[];
+  selected: Workspace | null;
+  failed: boolean;
+  deleted?: boolean;
+};
 export type HistoryEntry = {
   workspaceId?: string;
   revision?: number;
@@ -38,6 +51,7 @@ export type HistoryEntry = {
   sukunaEntry?: string;
 };
 const selectionKey = "sukuna:workspace";
+const choicesShownKey = "sukuna:workspace:choices-shown";
 const membershipSchema = z.object({
   projectIds: z.array(z.string()),
   revision: z.number().int().nonnegative(),
@@ -98,6 +112,9 @@ export function createWorkspaceStore({
   let resume: (() => void) | undefined;
   let connecting: (InboxCheck & { pending?: Promise<boolean>; subscribed?: boolean }) | undefined;
   let candidates = 0;
+  let receivedChoices: Set<string> | undefined;
+  let moveState: MoveState = { phase: "closed" };
+  let moveRequest = 0;
   const memberships = new Map<string, { projectIds: string[]; revision: number }>();
   function rememberMembers(spaces: Workspace[]) {
     for (const space of spaces) {
@@ -134,15 +151,66 @@ export function createWorkspaceStore({
     reconnects.clear();
   }
   const creating = new Set<string>();
-  let saving = false;
+  function acceptChoices(spaces: Workspace[]) {
+    receivedChoices = new Set(spaces.map(({ id }) => id));
+  }
+  let saving: "project" | "delete" | undefined;
+  let deleting: number | undefined;
   const listeners = new Set<() => void>();
   function send(event: TabEvent) {
     const result = transition(state, event);
     state = result.state;
     return result.effect;
   }
+  function updateMove(event: MoveEvent) {
+    const result = moveCandidates(moveState, event);
+    if (result.state !== moveState) {
+      moveState = result.state;
+      listeners.forEach((notify) => notify());
+    }
+    return result.effect;
+  }
+  async function chooseSource(source: string, load: WorkspaceActions["projects"]) {
+    if (moveState.phase === "closed") return;
+    const { destination } = moveState;
+    if (!source) {
+      updateMove({ type: "reopen", destination });
+      return;
+    }
+    const ticket = { destination, source, request: ++moveRequest };
+    if (updateMove({ type: "request", source, request: ticket.request }) !== "load") return;
+    let response: MoveEvent;
+    try {
+      response = { type: "response", ...ticket, projects: await load(source) };
+    } catch (error) {
+      response = {
+        type: "failure",
+        ...ticket,
+        missing: error instanceof ConversationApiError && error.status === 404,
+      };
+    }
+    if (updateMove(response) === "verify") await refresh();
+  }
   function publish(spaces: Workspace[], selected: Workspace | null) {
-    snapshot = { spaces, selected, failed: state.failed };
+    if (moveState.phase !== "closed") {
+      const { destination, source } = moveState;
+      const before = snapshot.spaces.find((space) => space.id === source);
+      const after = spaces.find((space) => space.id === source);
+      const missing =
+        selected?.id !== destination ? destination : source && !after ? source : undefined;
+      const event: MoveEvent = missing
+        ? { type: "removed", id: missing }
+        : { type: "changed", sourceChanged: !!before && !sameMembers(before, after) };
+      moveState = moveCandidates(moveState, event).state;
+    }
+    snapshot = {
+      spaces,
+      selected,
+      failed: state.failed,
+      ...(!selected && !state.failed && destination.id !== null && spaces.length
+        ? { deleted: true }
+        : {}),
+    };
     listeners.forEach((listener) => listener());
   }
   function fail(request: number) {
@@ -157,8 +225,10 @@ export function createWorkspaceStore({
     const request = state.request;
     candidates++;
     const resuming = target === confirmed;
-    if (resuming || show) resume ??= suspend?.();
-    else if (snapshot.selected || confirmed) {
+    if (resuming || show) {
+      resume ??= suspend?.();
+      listeners.forEach((notify) => notify());
+    } else if (snapshot.selected || confirmed) {
       connecting = undefined;
       publish([], null);
       if (event.type === "changed" || event.type === "request") display(null, true);
@@ -172,10 +242,13 @@ export function createWorkspaceStore({
       const moved =
         saved &&
         spaces.find((s) => s.id === saved.workspaceId && s.projectIds.includes(saved.project));
+      const firstVisit =
+        !receivedChoices && target.id === null && storage.getItem(choicesShownKey) !== "1";
       const space =
         moved ??
         spaces.find((s) => s.id === target.id) ??
-        (spaces.length === 1 ? spaces[0] : undefined);
+        (target.deleted ? spaces.find((s) => s.id === defaultWorkspaceId) : undefined) ??
+        (firstVisit && spaces.length === 1 ? spaces[0] : undefined);
       const revision = space ? memberships.get(space.id)!.revision : 0;
       const next =
         moved && saved ? "/settings?project=" + encodeURIComponent(saved.project) : target.url;
@@ -198,9 +271,11 @@ export function createWorkspaceStore({
       }
       const effect = send({ type: "response", request, selected: !!space });
       if (effect === "none") return;
+      acceptChoices(spaces);
       if (!space) {
+        if (target.id === null && spaces.length > 1) storage.setItem(choicesShownKey, "1");
         confirmed = undefined;
-        publish(spaces, null);
+        publish(deleting === operation ? [] : spaces, null);
         display(null);
         return;
       }
@@ -212,6 +287,7 @@ export function createWorkspaceStore({
         !route.thread &&
         (route.kind === "issue" || route.kind === "conversation");
       const url = permitted ? next : missing ? "/not-found" : "/";
+      if (!permitted && moveState.phase !== "closed") updateMove({ type: "navigate" });
       const reset = target.reset || !permitted || changed;
       const history = {
         ...(permitted && !target.reset ? requestedHistory : {}),
@@ -255,15 +331,88 @@ export function createWorkspaceStore({
       if (id !== candidates) return;
       const current = spaces.find((s) => s.id === snapshot.selected?.id);
       if (snapshot.selected && !sameMembers(snapshot.selected, current)) return refresh();
+      acceptChoices(spaces);
       publish(spaces, current ?? null);
     } catch {
       if (id === candidates && !snapshot.selected && !state.failed) await refresh();
     }
   }
+  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } };
+  async function save<T>(
+    kind: "project" | "delete",
+    token: number,
+    write: () => Promise<T>,
+    after: (result: T) => Change,
+    active = () => true,
+  ) {
+    if (saving) return false;
+    saving = kind;
+    try {
+      const result = await write();
+      if (token !== operation || !active()) {
+        if (state.phase !== "unselected") await refresh();
+        return true;
+      }
+      await verify(
+        { type: "request" },
+        { id: destination.id, url: "/", reset: true, ...after(result) },
+      );
+      return true;
+    } catch (error) {
+      if (state.phase !== "unselected" || token === operation) await refresh();
+      throw error;
+    } finally {
+      saving = undefined;
+    }
+  }
+  function saveProject(
+    id: string,
+    write: () => Promise<string | SavedProject>,
+    token = operation,
+    active = () => true,
+  ) {
+    return save(
+      "project",
+      token,
+      write,
+      (result) => ({
+        saved: { ...(typeof result === "string" ? { project: result } : result), workspaceId: id },
+      }),
+      active,
+    );
+  }
+  async function saveMembership(token: number, origin: string, pending: Promise<boolean>) {
+    try {
+      return await pending;
+    } catch (error) {
+      if (state.phase === "checking") await new Promise<void>((done) => reconnects.add(done));
+      if (operation !== token || snapshot.selected?.id !== origin) return true;
+      if (!reportMoveFailure) throw error;
+      reportMoveFailure(
+        error instanceof Error
+          ? error.message
+          : "所属を変更できませんでした。もう一度お試しください。",
+      );
+      return true;
+    }
+  }
   return {
     snapshot: () => snapshot,
+    visible: () => state.phase === "visible",
+    moveSnapshot: () => moveState,
+    beginMove() {
+      if (snapshot.selected && !saving)
+        updateMove({ type: "open", destination: snapshot.selected.id });
+    },
+    cancelMove: () => updateMove({ type: "close" }),
+    chooseSource,
+    pickProject: (id: string) => updateMove({ type: "pick", id }),
     operation: () => operation,
-    saving: () => saving,
+    saving: () => saving !== undefined,
+    savingNotice: () =>
+      saving === "delete"
+        ? "ワークスペースを削除中です。削除後にもう一度お試しください。"
+        : "登録か移動の保存中です。保存後にもう一度お試しください。",
     subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -271,6 +420,7 @@ export function createWorkspaceStore({
       };
     },
     open(next: string, history: HistoryEntry = {}) {
+      if (moveState.phase !== "closed") updateMove({ type: "history" });
       operation++;
       return verify(
         { type: "open" },
@@ -291,6 +441,7 @@ export function createWorkspaceStore({
       navigation?: Destination["navigation"],
     ) {
       operation++;
+      if (moveState.phase !== "closed") updateMove({ type: history ? "history" : "navigate" });
       return verify(
         { type: history ? "history" : "navigate" },
         { id: destination.id, url: next, reset: false, history, navigation },
@@ -354,67 +505,52 @@ export function createWorkspaceStore({
         message.payload.membership_changed === false
       )
         return;
-      return project_ids.length && !state.failed ? refresh() : refreshCandidates();
+      return state.failed ? refreshCandidates() : refresh();
     },
     create(name: string) {
       const key = name.trim();
       if (creating.has(key)) throw new Error("同じ名前で作成中です。完了をお待ちください。");
+      const started = candidates;
       creating.add(key);
       return api
         .create(key)
         .then(async (space) => {
+          const overlapping = started !== candidates;
+          const previous = receivedChoices;
           await refreshCandidates();
+          if ((overlapping || receivedChoices !== previous) && !receivedChoices?.has(space.id))
+            return;
           return space;
         })
         .finally(() => creating.delete(key));
     },
-    async move(id: string, write: () => Promise<string>, token: number, origin: string) {
-      try {
-        return await this.save(id, write, token);
-      } catch (error) {
-        if (state.phase === "checking") await new Promise<void>((done) => reconnects.add(done));
-        if (operation !== token || snapshot.selected?.id !== origin) return true;
-        if (!reportMoveFailure) throw error;
-        reportMoveFailure(
-          error instanceof Error
-            ? error.message
-            : "所属を変更できませんでした。もう一度お試しください。",
-        );
-        return true;
-      }
+    remove(target: Workspace, write: () => Promise<void>) {
+      const token = operation;
+      const pending = save(
+        "delete",
+        token,
+        async () => {
+          deleting = token;
+          try {
+            await write();
+          } finally {
+            deleting = undefined;
+          }
+        },
+        () => ({ deleted: true }),
+      );
+      return saveMembership(token, target.id, pending);
     },
-    async save(
-      id: string,
-      write: () => Promise<string | SavedProject>,
-      token = operation,
-      active = () => true,
-    ) {
-      if (saving) return false;
-      saving = true;
-      try {
-        const result = await write();
-        if (token !== operation || !active()) {
-          if (state.phase !== "unselected") await refresh();
-          return true;
-        }
-        const saved = typeof result === "string" ? { project: result } : result;
-        await verify(
-          { type: "request" },
-          { id: destination.id, url: "/", reset: true, saved: { ...saved, workspaceId: id } },
-        );
-        return true;
-      } catch (error) {
-        if (state.phase !== "unselected") await refresh();
-        throw error;
-      } finally {
-        saving = false;
-      }
+    move(id: string, write: () => Promise<string>, token: number, origin: string) {
+      return saveMembership(token, origin, saveProject(id, write, token));
     },
+    save: saveProject,
     close() {
       operation++;
       candidates++;
       confirmed = undefined;
       send({ type: "close" });
+      if (moveState.phase !== "closed") updateMove({ type: "close" });
       display(null);
       finishChecks();
     },

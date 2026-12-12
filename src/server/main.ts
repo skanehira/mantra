@@ -155,7 +155,7 @@ const server = serve(
         runner: getRunnerLink,
         changed: (id, membershipChanged) =>
           getWsHub().notice({ kind: "project", project_id: id }, membershipChanged),
-        workspaceCreated: () => getWsHub().inbox(),
+        workspacesChanged: (ids) => getWsHub().inbox([], [], ids),
         terminals: getPtySessions,
         notifications: {
           dismissProject: (id, at) => getWsHub().projectRemoved(id, at),
