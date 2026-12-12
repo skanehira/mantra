@@ -3,11 +3,12 @@ import { serverMessageSchema, type ServerMessage } from "../../../shared/ws";
 import { createWorkspaceApi } from "./api";
 import { createWorkspaceStore, type WorkspaceDisplay } from "./store";
 
+const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+const { workspaceFixture } = await import("../../../test/workspace-fixture").finally(() =>
+  canvas.mockRestore(),
+);
+
 export async function workspaceTab(initial: "work" | "personal" | "other") {
-  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  const { workspaceFixture } = await import("../../../test/workspace-fixture").finally(() =>
-    canvas.mockRestore(),
-  );
   const f = workspaceFixture();
   onTestFinished(() => f.close());
   const messages: ServerMessage[] = [];
