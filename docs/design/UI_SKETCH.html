@@ -2295,7 +2295,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
 }
 /* ワークスペースの名前は見本。選択と登録先は別々に持つ。 */
 
-function WorkspaceName({ name, index }) {
+function WorkspaceName({ name, index, full }) {
   const colors = ["text-accent bg-indigo-50", "text-teal-700 bg-teal-50", "text-orange-700 bg-orange-50", "text-emerald-700 bg-emerald-50"];
   return <span className="flex items-center gap-2 min-w-0">
     <span className={`shrink-0 p-0.5 rounded ${colors[index % colors.length]}`}>
@@ -2303,16 +2303,16 @@ function WorkspaceName({ name, index }) {
         <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>
       </svg>
     </span>
-    <span className="truncate">{name}</span>
+    <span className={full ? "break-all py-1" : "truncate"}>{name}</span>
   </span>;
 }
 
-function WorkspacePicker({ alias, names, selected, menu, show, choose, cancel, register = false, initialFocus = false }) {
+function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show, choose, cancel, register = false, initialFocus = false }) {
   const [text, setText] = useState(""), [error, setError] = useState("");
   const host = useRef(null);
   useLayoutEffect(() => {
     if (!initialFocus && !menu) return;
-    host.current?.querySelector(menu === "create" ? "input" : menu ? "[aria-pressed=true]" : "button")?.focus();
+    host.current?.querySelector(menu === "create" ? "input" : menu ? selected ? "[aria-pressed=true]" : "[data-ws-menu] button" : "button")?.focus();
   }, [menu, initialFocus]);
   const create = (e) => {
     e.preventDefault();
@@ -2340,11 +2340,11 @@ function WorkspacePicker({ alias, names, selected, menu, show, choose, cancel, r
       <span className={register ? "font-bold text-ink" : ""}>{register ? "登録先のワークスペース" : "ワークスペース"}</span>
       {!register && <span className="font-mono">{alias}</span>}
     </div>
-    <button className={`w-full h-9 flex items-center justify-between px-2 rounded-md border bg-surface font-bold ${menu || initialFocus ? "border-accent" : "border-line"}`}
+    <button data-workspace-toggle={register ? undefined : ""} className={`w-full h-9 flex items-center justify-between px-2 rounded-md border bg-surface font-bold ${menu || initialFocus ? "border-accent" : "border-line"}`}
       aria-expanded={!!menu} onClick={() => menu ? cancel() : show("list")}>
-      <WorkspaceName name={selected} index={names.indexOf(selected)} /><span className="text-muted">⌄</span>
+      {selected ? <WorkspaceName name={selected} index={names.indexOf(selected)} /> : "選んでください"}<span className="text-muted">⌄</span>
     </button>
-    {menu && <div data-ws-menu="" className={`absolute z-30 left-0 w-full rounded-lg bg-surface border border-line p-1.5 shadow-float ${register ? "bottom-full mb-1" : "top-full mt-1"}`}>
+    {menu && <div data-ws-menu="" className={`absolute z-30 left-0 w-full ${!register && menu === "list" ? "min-w-[min(16rem,90vw)]" : ""} rounded-lg bg-surface border border-line p-1.5 shadow-float ${register ? "bottom-full mb-1" : "top-full mt-1"}`}>
       {menu === "create" ? <form onSubmit={create} className="flex flex-col gap-2 p-1">
         <strong>ワークスペースを作成</strong>
         <label className="text-muted text-[12px]">名前<input className="w-full border border-line rounded px-2 py-1.5 mt-1 text-[14px]" value={text} onChange={(e) => { setText(e.target.value); setError(""); }}/></label>
@@ -2358,9 +2358,102 @@ function WorkspacePicker({ alias, names, selected, menu, show, choose, cancel, r
           <button key={name} aria-pressed={selected === name} className={`w-full h-9 px-2 flex items-center justify-between rounded focus-visible:outline-offset-[-2px] ${selected === name ? "text-accent bg-indigo-50 font-bold" : "hover:bg-raised"}`} onClick={() => choose(name)}>
             <WorkspaceName name={name} index={i}/>{selected === name && "✓"}
           </button>)}</div>
-        <button className="w-full text-left mt-1 pt-2 pb-1 px-1 border-t border-line font-bold text-accent" onClick={() => show("create")}>＋ ワークスペースを作成</button>
+        <div className="border-t border-line mt-1 pt-1">
+          <button className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-ground text-accent font-bold" onClick={() => show("create")}><Icon s={5} d={ICONS.plus}/>ワークスペースを作成</button>
+          {moveHere && names.length > 1 && <button data-sketch-change="ws:移動の入口" className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-ground font-bold" onClick={moveHere}>
+            <Icon s={5} d={["M13 4h7v16h-7M3 12h13m-5-5 5 5-5 5"]}/>{moveLabel}
+          </button>}
+        </div>
+        {remove && selected !== WS_NAMES[0] && <div className="border-t border-line mt-1 pt-1">
+          <button data-sketch-change="ws:削除の入口" className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-rose-50 font-bold text-wait" onClick={remove}>
+            <Icon s={5} d={binIcon}/>{removeSpaceLabel}
+          </button>
+        </div>}
       </>}
     </div>}
+  </div>;
+}
+
+const moveLabel = "登録済みのプロジェクトを移す";
+const removeSpaceLabel = "このワークスペースを削除";
+const binIcon = ["M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"];
+const deleteSpaceText = (space, count) => `「${space}」を削除しますか? ` + (count
+  ? `プロジェクト ${count} 件は「デフォルト」に移ります。`
+  : "登録中のプロジェクトはありません。");
+
+function MoveToSpace({ names, target, projects, members, initial, cancel, move }) {
+  const [source, setSource] = useState(initial.source || "");
+  const [picked, setPicked] = useState(initial.project || "");
+  const choices = projects.filter(p => (members[p.id] ?? WS_NAMES[0]) === source);
+  const keys = (e) => {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing) return;
+    if (isEsc(e)) { e.preventDefault(); cancel(); return; }
+    if (e.key === "Tab") {
+      const controls = [...e.currentTarget.querySelectorAll("select, input, button:enabled")];
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey ? e.target === first : e.target === last) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      }
+    }
+    if (e.target.type !== "radio") return;
+    if (e.key === "Enter") { e.preventDefault(); setPicked(e.target.value); }
+    if (e.key === "j" || e.key === "k") {
+      e.preventDefault();
+      const rows = [...e.currentTarget.querySelectorAll("input")];
+      const next = rows[(rows.indexOf(e.target) + (e.key === "j" ? 1 : -1) + rows.length) % rows.length];
+      next.focus(); setPicked(next.value);
+    }
+  };
+  return <div className="absolute inset-0 z-40 bg-slate-950/25 grid place-items-center p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="move-title" onKeyDown={keys} data-sketch-change="ws:移動元と移動先"
+      className="w-full min-w-0 max-w-[34rem] max-h-full overflow-auto rounded-xl bg-surface shadow-overlay text-sm">
+      <div className="flex justify-between items-center px-6 pt-5">
+        <h2 id="move-title" className="text-[17px] font-bold">{moveLabel}</h2>
+        <span className="text-xs text-muted"><Hint items={[["Esc", "閉じる"]]} /></span>
+      </div>
+      <div className="px-6 py-5">
+        <div className="grid grid-cols-[1fr_2.75rem_1fr] items-start">
+          <label className="min-w-0"><span className="block mb-1.5 text-xs text-muted font-bold">移動元</span>
+            <span className="relative flex min-h-11 items-center rounded-md border border-line px-3 font-bold focus-within:ring-2 ring-accent">
+              <span aria-hidden="true" className="min-w-0 flex-1">
+                {source ? <WorkspaceName name={source} index={names.indexOf(source)} full/> : "選んでください"}
+              </span>
+              <Icon s={5} d={ICONS.down} />
+              <select autoFocus={!picked} aria-label="移動元" value={source} className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                onChange={e => { e.currentTarget.focus(); setSource(e.target.value); setPicked(""); }}>
+                <option value="">選んでください</option>
+                {names.filter(n => n !== target).map(n => <option key={n}>{n}</option>)}
+              </select>
+            </span>
+          </label>
+          <span className="mt-[22px] h-11 grid place-items-center text-muted"><Icon d={["M3 12h17m-6-6 6 6-6 6"]}/></span>
+          <div className="min-w-0"><p className="mb-1.5 text-xs text-muted font-bold">移動先</p>
+            <div className="flex items-center min-h-11 rounded-md bg-ground px-3 font-bold"><WorkspaceName name={target} index={names.indexOf(target)} full/></div>
+          </div>
+        </div>
+        <fieldset className="mt-6 min-w-0">
+          <legend className="w-full pb-2 text-[13px] font-bold">移すプロジェクト
+            {source && <span className="float-right text-muted font-normal">{choices.length} 件</span>}
+          </legend>
+          <div className="rounded-lg border border-line p-1.5 max-h-52 overflow-auto">
+            {choices.map(({id}) => <label key={id} className={`relative flex items-center gap-3 px-3 py-2.5 rounded-md cursor-pointer has-[:focus-visible]:outline has-[:focus-visible]:outline-2 outline-accent outline-offset-[-2px] ${picked === id ? "bg-indigo-50 text-accent font-bold" : "hover:bg-ground"}`}>
+              <input type="radio" name="move" value={id} autoFocus={picked === id} checked={picked === id} onChange={() => setPicked(id)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"/>
+              <span className="shrink-0 w-2 h-2 rounded-sm" style={{ background: PROJECT_COLOR[id] || "var(--muted)" }}/>
+              <span className="flex-1 break-all">{id}</span>
+              {picked === id && <Icon d={["m5 12 5 5L19 7"]} s={5}/>}
+            </label>)}
+            {!choices.length && <p className="px-3 py-6 text-center text-muted text-[13px]">{source ? "移せるプロジェクトはありません。移動元を選び直してください。" : "移動元を選ぶと、ここにプロジェクト名が表示されます。"}</p>}
+          </div>
+        </fieldset>
+        <p className="mt-3 text-[13px] text-muted">元のワークスペースからは外れます。会話や issue はそのまま残ります。</p>
+      </div>
+      <div className="border-t border-line flex flex-wrap gap-3 items-center justify-end px-6 py-4">
+        <span className="mr-auto text-xs text-muted">{choices.length > 0 && <Hint items={[["j / k", "候補を選ぶ"]]} />}</span>
+        <button className={BTN + " h-9"} onClick={cancel}>キャンセル</button>
+        <button className="rounded-md h-9 px-5 bg-accent font-bold text-white hover:brightness-95 disabled:opacity-40" disabled={!picked} onClick={() => move(picked)}>ここに移す</button>
+      </div>
+    </div>
   </div>;
 }
 
@@ -2370,6 +2463,7 @@ function PC() {
   const [space, setSpace] = useKept("pc.space", WS_NAMES[0]);
   const [members, setMembers] = useKept("pc.members", {});
   const [extraProjects, setExtraProjects] = useKept("pc.extraProjects", []);
+  const [moveHere, setMoveHere] = useState(() => once("pc.moveHere"));
   const [spaceMenu, setSpaceMenu] = useState(() => once("pc.spaceMenu"));
   const [registration, setRegistration] = useState(() => once("pc.registration"));
   const inSpace = (id) => (members[id] ?? WS_NAMES[0]) === space;
@@ -2529,7 +2623,15 @@ function PC() {
     setRegistration({ target: name }); setPathText(registration?.path ?? "");
     ask("パス", { text: registration?.path ?? "" });
   };
+  const returnAfterMove = useRef(null);
+  const startMove = (event) => {
+    returnAfterMove.current = spaceMenu ? box.current.querySelector("[data-workspace-toggle]") : event.currentTarget;
+    setSpaceMenu(null); setMoveHere({});
+  };
+  const deletingSpace = confirm?.a === "deleteSpace";
   const workspacePicker = <WorkspacePicker alias={kmLabel(conf["workspace.select"], prefixLabel(conf))} names={spaces} selected={space} menu={spaceMenu} show={setSpaceMenu}
+    moveHere={startMove}
+    remove={() => { setSpaceMenu(null); setConfirm({ a: "deleteSpace", t: deleteSpaceText(space, projectsHere.length) }); }}
     choose={changeSpace} cancel={() => { setSpaceMenu(null); views.current[focus]?.focus(); }} />;
   const waitingShown = Boolean(waiting) && isWorking(v);
   const chat = isChat(v), working = (isWorking(v) && !waitingShown) || (chatWorking && v.s === "conv");
@@ -2742,6 +2844,11 @@ function PC() {
   const act = (a, sure) => {
     if (!a) return;
     const [name, arg] = a.split(":");
+    if (a === "deleteSpace" && sure && space !== WS_NAMES[0]) {
+      setSpaces(spaces.filter(n => n !== space));
+      setMembers(Object.fromEntries(Object.entries(members).filter(([, name]) => name !== space)));
+      changeSpace(WS_NAMES[0]); return;
+    }
     if (CONFIRM[a] && !sure) return setConfirm({ a, t: CONFIRM[a] });
     if (a === "sendanswers") {
       const n = (answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0);
@@ -3028,6 +3135,13 @@ function PC() {
   const startConv = (name, worktree) => { if (worktree) setWt("chat-20261206-1530"); open({ s: "conv", project: name, conv: 0 }); };
   /* メッセージは次に操作のキーを押すと消える。かな漢字変換の途中のキーは数えない。確認を出している間は、y で実行し、それ以外のキーでやめる */
   const onGuard = (e) => {
+    if (moveHere) return;
+    if (deletingSpace) {
+      if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation(); setConfirm(null);
+      if (!e.nativeEvent.isComposing && !e.repeat && e.key === "y") act("deleteSpace", true);
+      return;
+    }
     if (e.target.closest?.("[data-sketch-change^='ws:']") && !e.target.closest(".cm-editor")) return;
     if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
     if (msg && !e.nativeEvent?.isComposing) setMsg(null);
@@ -3071,9 +3185,15 @@ function PC() {
   };
   /* 入力欄とコマンド欄は自分でフォーカスを取る。それ以外は、操作中のウィンドウへ戻す */
   useEffect(() => {
-    if (mode === "COMMAND" || resumePicker || spaceMenu || (registration && !pathEntry)) return;
+    if (deletingSpace) { box.current?.focus(); return; }
+    if (!moveHere && returnAfterMove.current) {
+      const target = returnAfterMove.current;
+      returnAfterMove.current = null;
+      if (target.isConnected) { target.focus(); return; }
+    }
+    if (mode === "COMMAND" || resumePicker || moveHere || spaceMenu || (registration && !pathEntry)) return;
     if (mode === "TERMINAL" || (v.s === "terminal" && focus === "main")) box.current?.focus(); else if (focus === "notes") notesBox.current?.focus(); else views.current[focus]?.focus();
-  }, [mode, key, space, spaceMenu, focus, right, input?.uid, Boolean(resumePicker)]);
+  }, [mode, key, space, spaceMenu, moveHere, deletingSpace, focus, right, input?.uid, Boolean(resumePicker)]);
   useEffect(() => { syncScreen(); }, [hist, right]);
   /* 入力欄が開いて主のウィンドウが縮んでも、カーソルの行が隠れないようにする */
   useEffect(() => { if (!input) return; const t = setTimeout(() => { const w = views.current.main; if (w && !w.item) w.dispatch({ effects: EditorView.scrollIntoView(w.state.selection.main.head, { y: "nearest" }) }); }, 50); return () => clearTimeout(t); }, [input?.uid]);
@@ -3137,8 +3257,13 @@ function PC() {
   ) : v.s === "terminal" || v.s === "home" || v.s === "project" ? null : HEADS[{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]] ? <ColHead kind={{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]} side={side} />
     : v.s === "issueForm" || v.s === "settings" ? <ColHead kind="field" side={side} /> : null;
 
+  if (!space) return <div data-app-frame data-sketch-change="ws:別タブで削除" className="h-[calc(100vh-6rem)] bg-surface border border-line rounded-xl p-4">
+    <p className="text-sm mb-3">表示中のワークスペースが削除されました。表示先を選び直してください。</p>
+    <div className="w-64"><WorkspacePicker names={spaces} selected="" menu={spaceMenu} show={setSpaceMenu}
+      choose={changeSpace} cancel={() => setSpaceMenu(null)} /></div>
+  </div>;
   return (
-    <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker ? undefined : onTerm} onKeyDownCapture={resumePicker ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
+    <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
       <div ref={windowRow} data-window-row className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="sukuna">
@@ -3157,7 +3282,10 @@ function PC() {
               ? <TermView lines={term} mode={mode} cur={termCur} anchor={termAnchor} />
               : v.s === "home" && !projectsHere.length ? <div data-sketch-change="ws:空の一覧" className="text-center mt-24 text-sm">
                 <b>{space}</b><p className="text-muted my-3">プロジェクトはまだありません</p>
-                <button className={BTN} onClick={register}>＋ プロジェクトを登録する</button>
+                <div className="flex flex-wrap gap-2 justify-center">
+                  {spaces.length > 1 && <button data-sketch-change="ws:空の一覧から移動" className="px-3 py-2 rounded-md bg-accent text-white text-[13px] font-bold" onClick={startMove}>{moveLabel}</button>}
+                  <button className={BTN} onClick={register}>＋ プロジェクトを登録する</button>
+                </div>
               </div>
               : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash}
                   {...bufProps("main")} />
@@ -3239,6 +3367,16 @@ function PC() {
             onSave={(value) => { setProviders((old) => ({ ...old, [goKey(v)]: [...providerChanges, value] })); setProviderMenu({}); }} />
         </div>
       </div>}
+      {deletingSpace && <div className="absolute inset-0 bottom-14 z-40 bg-slate-950/15" data-sketch-change="ws:削除前の確認">
+        <div className="absolute left-3 top-[4.75rem] w-[min(20rem,90%)] bg-surface rounded-lg shadow-float text-sm p-4">
+          <h2 className="flex gap-2 items-start font-bold text-wait"><span><Icon s={5} d={binIcon}/></span><span className="break-all">「{space}」を削除しますか?</span></h2>
+          <p className="mt-3 leading-6">{projectsHere.length ? <>プロジェクト <b>{projectsHere.length} 件</b> を「デフォルト」に移します。<br/>会話や issue は残ります。</> : "登録中のプロジェクトはありません。"}</p>
+          <div className="mt-3 pt-3 border-t border-line text-muted text-[13px]"><Hint items={[["y", "削除する"], ["n", "やめる"]]} /></div>
+        </div>
+      </div>}
+      {moveHere && <MoveToSpace names={spaces} target={space} projects={[...PROJECTS, ...extraProjects]} members={members} initial={moveHere}
+        cancel={() => setMoveHere(null)}
+        move={id => { returnAfterMove.current = null; setMoveHere(null); setMembers({ ...members, [id]: space }); changeSpace(space, id); }} />}
       {resumePicker && <ResumePicker projects={projectsHere} state={resumePicker} setState={setResumePicker} closed={closed} gone={gone}
         onClose={() => { setResumePicker(null); views.current[focus]?.focus(); }}
         onOpen={(go, chosenWorktree) => { if (chosenWorktree) setWt(chosenWorktree); setResumePicker(null); open(go); }} />}
@@ -3765,7 +3903,8 @@ function Phone() {
  * 文書のページ
  * ------------------------------------------------------------------ */
 const SCREENS = [
-  ["PC", "一覧", "全プロジェクトの会話と issue をカードにし、要対応・応答・精査・設計・実装待ち・実装中・完了のカラムに、会話も issue も工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
+  ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
+  ["PC", "一覧", "選択中のワークスペースの会話と issue をカードにし、要対応・応答・精査・設計・実装待ち・実装中・完了のカラムに、会話も issue も工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
   ["PC", "プロジェクト", "一覧と同じボードをそのプロジェクトに絞り、左端に下書きのカラムを足す。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
   ["PC", "issue", "会話・設計・差分を切り替える", "US-009, 014〜016, 063"],
   ["PC", "issue の作成・編集", "下書きと確定、親子・依存・優先度、merge 前の確認の指定", "US-004〜007"],
@@ -3785,6 +3924,8 @@ const SCREENS = [
   ["スマホ", "状況の行 / PC だけの画面", "画面の下の作業中の表示と会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
+  { t: "登録済みのプロジェクトを移す", d: "左上で選んだワークスペースに、別の所属先から 1 件移す。", us: "US-001", s: ["移動先を開く", moveLabel, "移動元とプロジェクトを選ぶ", "ここに移す", "移したプロジェクトの設定"] },
+  { t: "ワークスペースを削除する", d: "デフォルトは削除できない。", us: "US-001", s: ["左上の現在名", removeSpaceLabel, "名前と件数を確認", "y", "デフォルトの一覧"] },
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固める。作られた issue は精査を通ると実装待ちになり、実装が自動で始まる。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "issue が作られる", "精査", "実装待ち", "実装", "会話で確認", "完了"] },
   { t: "issue から設計レビューまで", d: "issue を確定すると精査と設計が始まる。設計ができると一覧の判断待ちに並ぶ。差し戻すと設計に戻る。", us: "US-004, 008〜010", s: ["issue の作成", "精査・設計", "一覧 (判断待ち)", "設計レビュー", "承認", "実装", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
@@ -3808,6 +3949,8 @@ const INTERACTIONS = [
   ["↑ (入力欄の先頭の行)", "届く前の指示を新しい順に呼び出して直す", "↓ で書きかけに戻る。直したあと Ctrl+Enter で、届く前の指示をすぐ届ける"],
   ["/ (入力欄の先頭) / @", "スキル / ファイルの候補のウィンドウを出す", "続けて打って絞り、Ctrl+n / Ctrl+p で選び、Enter で入れる。Ctrl+e で閉じる"],
   ["Space w", "ワークスペースの名前を選ぶ", "切り替えると選択先の一覧を開く"],
+  [moveLabel, "移動元を選び、プロジェクトを 1 件選ぶ", "「ここに移す」で移動を確定する。Esc でやめる"],
+  [removeSpaceLabel, "名前と移動件数を確認する", "y で全件をデフォルトに移して削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
   ["Space i", "直近を右に開く", "Enter で本文のその場所へ移動し、Ctrl+o で元の位置へ戻る"],
   ["v / V / Ctrl+v → Space q / c", "選んだ箇所に質問 / 指示を書く (引用 1 つごとに 1 件)", "ストックに入り、行の左に ? / ! が付く。印の行でもう一度押すと、その件を直す"],
@@ -3885,6 +4028,14 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 const SKETCH_VIEWS = {
   "pc-home": pc({ s: "home" }),
   "pc-home--workspaces": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
+  "pc-home--workspace-actions": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
+  "pc-home--workspace-no-projects": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "Rust 読書会" } } }),
+  "pc-home--workspace-source": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": {} } }),
+  "pc-home--workspace-pick": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "デフォルト", project: "shop-api" } } }),
+  "pc-home--workspace-delete-empty": pc({ s: "home" }, null, { keep: { "pc.space": "同人誌制作" }, once: { "pc.confirm": { a: "deleteSpace", t: deleteSpaceText("同人誌制作", 0) } } }),
+  "pc-home--workspace-delete": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発", "shop-api": "個人開発" } }, once: { "pc.confirm": { a: "deleteSpace", t: deleteSpaceText("個人開発", 2) } } }),
+  "pc-home--workspace-reselect": pc({ s: "home" }, null, { keep: { "pc.spaces": [WS_NAMES[0]], "pc.space": "" }, once: { "pc.spaceMenu": "list" } }),
+  "pc-home--workspace-deleted": pc({ s: "home" }, null, { keep: { "pc.spaces": WS_NAMES.filter(n => n !== "個人開発") } }),
   "pc-home--workspace-create": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "create" } }),
   "pc-home--workspace-empty": pc({ s: "home" }, null, { keep: { "pc.space": "同人誌制作" }, once: {} }),
   "pc-home--workspace-selected": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: {} }),

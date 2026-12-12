@@ -223,7 +223,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 通知の重複を確認するときは `notifications (target_kind, target_id, created_at)` で絞り込む。未解除の通知は `notifications (created_at, id)` を逆順に読み、表示する件数まで取る。
 - 一覧の状態や最後の発言を求めるために、会話のイベントのうち、種類ごとの最新の 1 件、`stopped` の全件、サブエージェントでない AI の発言 (`parent_tool_use_id` が無い `assistant_text`) の最新の 1 件だけを読む。種類ごとの最新の 1 件は、サブエージェントの記録 (`parent_tool_use_id` がある記録と、`subagent_started`・`subagent_ended`) を除いて選ぶ。会話の本文に出ない記録で、未読と最後にしたことが変わらないようにするためである (`features/subagent.md`「会話の本文での扱い」)。索引で新しい順に読み、サブエージェントの記録を飛ばした最初の 1 件を選ぶ。飛ばす行は、最後の会話の AI の記録より後のサブエージェントの記録だけである。一覧の決まり (`features/inbox.md`) が使うのはこれらだけだからである。全件を読むと、イベントの行数に比例して一覧の取得が遅くなる。`conversation_events (conversation_id, type, seq)` は、種類ごとの最新の 1 件と `stopped` を、会話ごとに索引で引くために使う
 - 一覧に計画の進捗を出すときは、対象の会話の計画ツールの呼び出しと結果や、引き継いだ計画の操作も読む (`features/work-monitor.md`「タイムラインの読み方」)。
-- 所属の移行では `workspaces` に「デフォルト」を 1 件作る。固定 ID は `00000000000000000000000000` とする。`projects.workspace_id` はこの ID を既定値とする NOT NULL の列で、解除済みを含む既存の全行がここに属する。既存の ID、パス、履歴は保つ。初期行の追加と列の追加は同じ移行で行う。所属先の削除は提供しない
+- 所属の移行では `workspaces` に「デフォルト」を 1 件作る。固定 ID は `00000000000000000000000000` とする。`projects.workspace_id` はこの ID を既定値とする NOT NULL の列で、解除済みを含む既存の全行がここに属する。既存の ID、パス、履歴は保つ。初期行の追加と列の追加は同じ移行で行う。「デフォルト」は削除できない。他の所属先の削除には「トランザクション境界」を適用する
 - 一意の制約: `workspaces (name)`、`projects (path)`、`issues (project_id, number)`、`issues (project_id, github_number)` (値があるときだけ)、`worktrees (project_id, path)` (`removed_at` が空のときだけ)、`conversation_events (conversation_id, sdk_uuid)` (値があるときだけ。Agent SDK の同じメッセージを二重に保存しない)
 - 外部キー: 親を消すと子も消す関係にだけ張り、`ON DELETE CASCADE` とする。会話とそのイベント・新しく生成した報告・移行したタイムラインの記録・書きかけ・届く前の指示・送る前の回答・ストック・質問、issue とその依存・記録が当たる。残す参照 (`issues.created_conversation_id`、`stock_items.thread_conversation_id`、`conversations.worktree_id`、`conversations.issue_id`、`issues.parent_id`) には張らない。指す先が無いときの表示は、各機能設計書が決める
 - マイグレーション: Drizzle Kit で SQL を生成してリポジトリに置き、両方のプロセスが起動時に未適用の分を当てる。当てるあいだだけ排他のロックを取り、動いているあいだはロックを持たない。画面のサーバーの入れ替えを、動いているランナーが待たせないためである (BR-069)
@@ -233,6 +233,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | 操作 | 1 つのトランザクションに入れる書き込み |
 | --- | --- |
 | プロジェクトの登録・復元・移動 | 所属先の存在を確認して登録する。復元と移動では所属と設定の版を同時に更新する。復元では解除時刻も空にする |
+| ワークスペースの削除 | 対象とデフォルトの存在、確認した登録中のプロジェクトの集合を照合する。解除済みを含む対象の全行で所属先をデフォルトに変え、設定の版を 1 増やしてから対象のワークスペースを消す。解除時刻は変えない |
 | 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」) |
 | 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
 | ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、最初の指示の `conversation_events` への追加、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
@@ -255,6 +256,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | GET | `/api/me` | ビルドと復元世代 | `features/operations.md` |
 | GET | `/api/workspaces` | ワークスペースと所属プロジェクトの ID の一覧 | `features/workspaces.md` |
 | POST | `/api/workspaces` | 名前を付けてワークスペースを作る | `features/workspaces.md` |
+| GET | `/api/workspaces/:id/projects` | 移動元を選んだときにプロジェクトの候補を返す | `features/workspaces.md` |
+| DELETE | `/api/workspaces/:id` | 所属するプロジェクトをデフォルトに移してワークスペースを削除する | `features/workspaces.md` |
 | GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
 | GET | `/api/projects` | ツリーの要対応の行と、プロジェクトとその会話・issue (記号と件数つき)・動いているターミナル | `features/inbox.md` |
@@ -436,7 +439,7 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 
 ### アプリシェル
 
-PC のプロジェクト情報は、タブで選んだワークスペースの範囲で表示する。先に所属を確かめ、キャッシュ、通知、エラーの表示にも適用する。範囲と復元は `features/workspaces.md`「表示する範囲」「画面の切り替えと復元」に従う。
+PC のプロジェクト情報は、タブで選んだワークスペースの範囲で表示する。例外として、プロジェクトを移す画面では、開発者が選んだ移動元の候補名と件数も表示する。先に所属を確かめ、キャッシュ、通知、エラーの表示にも適用する。範囲と復元は `features/workspaces.md`「表示する範囲」「画面の切り替えと復元」に従う。
 
 | 項目 | 決定 |
 | --- | --- |
