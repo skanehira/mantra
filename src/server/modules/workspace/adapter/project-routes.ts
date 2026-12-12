@@ -14,11 +14,17 @@ import { registerProject } from "../usecase/register-project";
 import { unregisterProject } from "../usecase/unregister-project";
 import {
   createWorkspaceSchema,
+  deleteWorkspaceSchema,
   moveProjectSchema,
   workspaceIdSchema,
   workspaceTargetSchema,
 } from "../../../../shared/api/workspaces";
-import { containsTarget, createWorkspace } from "../usecase/workspaces";
+import {
+  containsTarget,
+  createWorkspace,
+  deleteWorkspace,
+  workspaceProjects,
+} from "../usecase/workspaces";
 import { moveProject, updateProject } from "../usecase/update-project";
 
 const status = {
@@ -100,6 +106,33 @@ export function createProjectRoutes(deps: ProjectDependencies) {
         400,
       );
     return respond(c, createWorkspace(parsed.data.name, deps), 201);
+  });
+  app.get("/workspaces/:id/projects", (c) => {
+    const id = workspaceIdSchema.safeParse(c.req.param("id"));
+    if (!id.success)
+      return c.json(
+        { error: { code: "invalid_input", message: "移動元を選び直してください。" } },
+        400,
+      );
+    return respond(c, workspaceProjects(id.data, deps));
+  });
+  app.delete("/workspaces/:id", async (c) => {
+    const id = workspaceIdSchema.safeParse(c.req.param("id"));
+    const body = deleteWorkspaceSchema.safeParse(await c.req.json().catch(() => null));
+    if (!id.success || !body.success)
+      return c.json(
+        {
+          error: {
+            code: "invalid_input",
+            message: "削除するワークスペースと登録中のプロジェクトを確認してください。",
+          },
+        },
+        400,
+      );
+    const result = await deleteWorkspace(id.data, body.data.expectedProjectIds, deps);
+    return result.isOk()
+      ? c.body(null, 204)
+      : c.json({ error: result.error }, status[result.error.code]);
   });
   app.get("/workspaces/:id/contains", (c) => {
     const id = workspaceIdSchema.safeParse(c.req.param("id"));

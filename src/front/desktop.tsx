@@ -432,6 +432,7 @@ function startDesktop(
     controller,
     workspaces,
     projectSettings.api,
+    createWorkspaceApi(request),
     inputs,
   );
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings, settings);

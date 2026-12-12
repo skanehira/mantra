@@ -147,11 +147,17 @@ export type BufferSnapshot = {
   prefixChoices: readonly KeymapEntry[];
   number: string;
   command: string | null;
+  commandId: number;
   commandPrefix?: ":" | "/" | "?";
   prompt: PromptSpec | null;
   promptId: number;
   promptImage: string | null;
-  confirmation: { text: string; context: ActionContext; choicesInText?: boolean } | null;
+  confirmation: {
+    text: string;
+    context: ActionContext;
+    choicesInText?: boolean;
+    workspaceDetails?: ReactNode;
+  } | null;
   notice: { message: string; kind: "error" | "info" } | null;
   field?: "text" | "choice" | null;
   imageModal: ImageModal | null;
@@ -177,7 +183,7 @@ export type FieldDraft = {
 };
 export type ControllerOptions = {
   resumeField?: FieldDraft & { interaction: number };
-  workspace?: { name: string; picker: ReactNode; register: () => void };
+  workspace?: { name: string; picker: ReactNode; register: () => void; moveButton?: ReactNode };
   positions?: PositionStore;
   rightViews?: ReadonlySet<string>;
   keymap?: KeymapPort;
@@ -333,6 +339,8 @@ export class BufferController {
   private promptLabel: (() => void) | null = null;
   private promptFlush: (() => void) | null = null;
   private commandRevision = 0;
+  private commandText = "";
+  private readonly pausedCommands = new Map<string, string>();
   private keymapInputRevision = 0;
   private keymapConfirmation?: () => void;
   private commandRetry: { input: string; run: () => Promise<void> } | null = null;
@@ -378,6 +386,7 @@ export class BufferController {
       prefixChoices: [],
       number: "",
       command: null,
+      commandId: 0,
       prompt: null,
       promptId: 0,
       promptImage: null,
@@ -899,8 +908,10 @@ export class BufferController {
       !imageModal
     );
   }
-  restoreWindowFocus(): void {
-    if (this.windowCanTakeFocus()) this.focus(this.state.active);
+  restoreWindowFocus(origin?: string): void {
+    if (origin && (this.window(origin) || (origin === "prompt" && this.state.prompt)))
+      this.restoreInputFocus(origin);
+    else if (this.windowCanTakeFocus()) this.focus(this.state.active);
   }
   flushSettings(): void {
     const main = this.window("main");
@@ -1203,15 +1214,17 @@ export class BufferController {
     context: ActionContext,
     run: () => void | Promise<void>,
     choicesInText?: boolean,
+    workspaceDetails?: ReactNode,
   ): () => void {
     if (
       this.state.workspaceMenu ||
-      this.state.workspaceMode ||
-      (this.state.active === "prompt" && this.state.prompt?.registration)
+      (!workspaceDetails &&
+        (this.state.workspaceMode ||
+          (this.state.active === "prompt" && this.state.prompt?.registration)))
     )
       return () => {};
     this.changeKeymapInput();
-    const confirmation = { text, context, choicesInText };
+    const confirmation = { text, context, choicesInText, workspaceDetails };
     this.origin = context.window;
     this.confirmed = run;
     this.update({ confirmation });
@@ -1226,7 +1239,9 @@ export class BufferController {
     this.update({ confirmation: null });
   }
   answer(
-    event: Pick<KeyboardEvent, "key" | "isComposing" | "ctrlKey" | "altKey" | "metaKey">,
+    event: Pick<KeyboardEvent, "key" | "isComposing" | "ctrlKey" | "altKey" | "metaKey"> & {
+      repeat?: boolean;
+    },
   ): boolean {
     const confirmation = this.state.confirmation;
     const run = this.confirmed;
@@ -1236,6 +1251,7 @@ export class BufferController {
     this.restoreInputFocus(confirmation.context.window);
     if (
       event.key === "y" &&
+      !(confirmation.workspaceDetails && event.repeat) &&
       !event.isComposing &&
       !event.ctrlKey &&
       !event.altKey &&
@@ -1462,9 +1478,9 @@ export class BufferController {
     return handled;
   }
   openItemSearch(side: string, direction: 1 | -1): void {
-    this.openCommand();
+    this.startCommand(direction === 1 ? "/" : "?");
     this.itemSearch = { side, direction, owner: this.window(side)?.items };
-    this.update({ commandPrefix: direction === 1 ? "/" : "?" });
+    if (this.commandText) this.commandInput(this.commandText);
   }
   private currentItemSearch() {
     const search = this.itemSearch;
@@ -1474,6 +1490,7 @@ export class BufferController {
     return this.currentItemSearch()?.side === side;
   }
   commandInput(value: string): void {
+    this.commandText = value;
     const search = this.currentItemSearch();
     search?.owner?.search(value, search.direction, true);
   }
@@ -1562,12 +1579,29 @@ export class BufferController {
       { returnToId: back.position.id },
     );
   }
-  openCommand(initial = ""): void {
-    this.commandRevision++;
+  openCommand(initial?: string): void {
+    this.startCommand(":", initial);
+  }
+  private startCommand(prefix: ":" | "/" | "?", initial?: string): void {
+    this.currentItemSearch()?.owner?.endSearch();
     this.commandRetry = null;
     this.itemSearch = null;
     this.origin = this.state.active;
-    this.update({ command: initial, mode: "COMMAND", prefix: "", commandPrefix: ":" });
+    this.commandText = initial ?? this.pausedCommands.get(prefix) ?? "";
+    this.pausedCommands.delete(prefix);
+    this.update({
+      command: this.commandText,
+      commandId: ++this.commandRevision,
+      mode: "COMMAND",
+      prefix: "",
+      commandPrefix: prefix,
+    });
+  }
+  pauseCommand(): void {
+    if (this.state.command === null) return;
+    this.pausedCommands.set(this.state.commandPrefix ?? ":", this.commandText);
+    this.origin = this.state.active;
+    this.closeCommand();
   }
   closeCommand(): void {
     this.commandRevision++;
@@ -1964,6 +1998,7 @@ export class BufferController {
       }
       this.commandRevision++;
       this.commandRetry = null;
+      this.pausedCommands.clear();
       this.options.resumeField = undefined;
       if (this.state.workspaceMenu) this.update({ workspaceMenu: false, workspaceMode: undefined });
       this.closePrompt();

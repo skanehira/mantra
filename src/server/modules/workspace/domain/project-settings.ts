@@ -1,4 +1,8 @@
-import type { Workspace, WorkspaceTarget } from "../../../../shared/api/workspaces";
+import type {
+  Workspace,
+  WorkspaceProject,
+  WorkspaceTarget,
+} from "../../../../shared/api/workspaces";
 import type { Provider } from "../../../../shared/provider";
 import type { Result } from "neverthrow";
 import type { ProjectPatch, ProjectSettings } from "../../../../shared/api/project";
@@ -63,13 +67,16 @@ export type ProjectRepository = {
 };
 export type WorkspaceRepository = {
   list(): Workspace[];
+  projects(id: string): WorkspaceProject[] | undefined;
+  moveAllAndDelete(id: string): string[];
   exists(id: string): boolean;
   create(id: string, name: string, createdAt: number): boolean;
   contains(workspaceId: string, target: WorkspaceTarget): boolean;
 };
+export type WorkspaceChange = { registeredIds: string[]; updatedIds: string[] };
 export type ProjectDependencies = {
   workspaces: WorkspaceRepository;
-  workspaceCreated(): void;
+  workspacesChanged(change: WorkspaceChange): Promise<void>;
   repository: ProjectRepository;
   transaction<T>(operation: () => T): T;
   resolvePath(input: string): Promise<Result<string, ProjectError>>;

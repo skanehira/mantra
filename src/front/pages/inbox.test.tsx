@@ -1,3 +1,4 @@
+import { createWorkspaceApi } from "../lib/workspaces/api";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -454,7 +455,12 @@ it("空の一覧でツリーを閉じて Space w を押し、選択を取り消�
   await workspaces.open("/");
   const controller = new BufferController();
   disposals.push(
-    registerWorkspaceControls(controller, workspaces, createProjectSettingsApi(vi.fn())),
+    registerWorkspaceControls(
+      controller,
+      workspaces,
+      createProjectSettingsApi(vi.fn()),
+      createWorkspaceApi(vi.fn()),
+    ),
   );
   const fixture = inboxFixture();
   fixture.api.projects.mockResolvedValue({ projects: [], urgent: [], homeTerminals: [] });
@@ -480,4 +486,39 @@ it("空の一覧でツリーを閉じて Space w を押し、選択を取り消�
     "b",
     false,
   ]);
+});
+
+it("空の一覧から登録済みのプロジェクトを移す画面を開き、キャンセルすると元のボタンへ戻る", async () => {
+  const initial = { id: "a", name: "個人", projectIds: [] };
+  const store = createWorkspaceStore({
+    storage: { getItem: () => "a", setItem: () => {} },
+    display: () => {},
+    api: {
+      list: async () => [initial, { id: "b", name: "読書", projectIds: ["p"] }],
+      create: async () => initial,
+      contains: async () => false,
+      homeTerminal: async () => false,
+    },
+  });
+  await store.open("/");
+  const controller = new BufferController();
+  disposals.push(
+    registerWorkspaceControls(
+      controller,
+      store,
+      createProjectSettingsApi(vi.fn()),
+      createWorkspaceApi(vi.fn()),
+    ),
+  );
+  const fixture = inboxFixture();
+  fixture.api.projects.mockResolvedValue({ projects: [], urgent: [], homeTerminals: [] });
+  disposals.push(() => fixture.store.dispose());
+  mount(fixture, undefined, controller);
+  const move = await screen.findByRole("button", { name: "登録済みのプロジェクトを移す" });
+  act(() => controller.openCommand());
+  expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveFocus();
+  fireEvent.click(move);
+  expect(screen.getByRole("combobox", { name: "移動元" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  expect(move).toHaveFocus();
 });

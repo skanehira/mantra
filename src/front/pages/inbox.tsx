@@ -84,12 +84,15 @@ export function InboxPage({
             noProjects ? (
               <div className="flex h-full flex-col items-center justify-center gap-4">
                 <p className="font-bold text-ink">プロジェクトはまだありません</p>
-                <button
-                  className="rounded-md bg-accent px-4 py-2 text-sm font-bold text-white"
-                  onClick={() => controller.options.workspace?.register()}
-                >
-                  プロジェクトを登録する
-                </button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  {controller.options.workspace?.moveButton}
+                  <button
+                    className="rounded-md bg-accent px-4 py-2 text-sm font-bold text-white"
+                    onClick={() => controller.options.workspace?.register()}
+                  >
+                    プロジェクトを登録する
+                  </button>
+                </div>
               </div>
             ) : null
           }

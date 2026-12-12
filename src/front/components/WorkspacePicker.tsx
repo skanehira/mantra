@@ -1,42 +1,31 @@
 import { useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { workspaceNameSchema, type Workspace } from "../../shared/api/workspaces";
+import {
+  defaultWorkspaceId,
+  workspaceNameSchema,
+  type Workspace,
+} from "../../shared/api/workspaces";
 import { clearWorkspaceVimState } from "../buffer/keymap/apply-vim";
 import { resolveHints } from "../buffer/hints";
 import type { BufferController, FieldDraft } from "../buffer/controller";
+import { MoveButton, moveLabel, registerMoveDialog, type MoveOrigin } from "./MoveProjectDialog";
+import type { WorkspaceActions } from "../lib/workspaces/api";
 import type { WorkspaceStore } from "../lib/workspaces/store";
 import type { ProjectSettingsApi } from "../lib/project-settings-api";
 import type { SettingsSaves } from "./settings/field-saves";
+import { WorkspaceName } from "./WorkspaceName";
 import { createPathCompletion } from "./settings/path-completion";
 
-const colors = [
-  "text-accent bg-indigo-50",
-  "text-teal-700 bg-teal-50",
-  "text-orange-700 bg-orange-50",
-  "text-emerald-700 bg-emerald-50",
-];
-function WorkspaceName({ name, index }: { name: string; index: number }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span className={`shrink-0 rounded p-0.5 ${colors[index % colors.length]}`}>
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
-        </svg>
-      </span>
-      <span className="truncate">{name}</span>
-    </span>
-  );
-}
-type PickerControl = `workspace:${string}` | "create" | "name" | "cancel" | "submit";
+type PickerControl =
+  | `workspace:${string}`
+  | "move"
+  | "remove"
+  | "create"
+  | "name"
+  | "cancel"
+  | "submit";
 type Creation = { text: string; error: string; saving: boolean };
+const missingWorkspace =
+  "作成したワークスペースを確認できませんでした。選び直してから、もう一度お試しください。";
 
 function createNameForm() {
   let input: Creation | null = null;
@@ -89,7 +78,7 @@ function createNameForm() {
       set(null);
     },
     edit: (text: string) => set({ text, error: "", saving: false }),
-    async submit(store: WorkspaceStore, choose: (space: Workspace) => void) {
+    async submit(store: WorkspaceStore, choose: (space: Workspace | undefined) => void) {
       if (!input || input.saving) return;
       const { text } = input;
       const parsed = workspaceNameSchema.safeParse(text);
@@ -136,8 +125,10 @@ type PickerProps = {
   open: boolean;
   change: (open: boolean, restore?: boolean) => void;
   shortcut?: string;
-  choose: (space: Workspace) => void;
+  choose: (space: Workspace | undefined) => void;
   register?: boolean;
+  move?: () => void;
+  remove?: () => void;
   cancel?: () => void;
   button?: React.RefObject<HTMLButtonElement | null>;
 };
@@ -151,6 +142,8 @@ function WorkspacePicker({
   shortcut,
   choose,
   register = false,
+  move,
+  remove,
   cancel,
   button,
 }: PickerProps) {
@@ -198,7 +191,9 @@ function WorkspacePicker({
       event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=group] button"),
     );
     const index = items.findIndex((option) => option === event.target);
-    items[(index + delta + items.length) % items.length]?.focus();
+    const next =
+      index === 0 && delta < 0 ? spaces.length : (index + delta + items.length) % items.length;
+    items[next]?.focus();
   }
   const label = register ? "登録先のワークスペース" : "ワークスペース";
   return (
@@ -267,14 +262,14 @@ function WorkspacePicker({
           ref={form.focusMenu}
           role="group"
           aria-label="ワークスペースの候補"
-          className={`absolute left-0 z-50 w-full rounded-lg border border-line bg-surface p-1.5 shadow-lg ${register ? "bottom-full mb-2" : "top-full mt-1"}`}
+          className={`absolute left-0 z-50 w-full rounded-lg border border-line bg-surface p-1.5 shadow-lg ${!register && !creating ? "min-w-[min(16rem,90vw)]" : ""} ${register ? "bottom-full mb-2" : "top-full mt-1"}`}
         >
           {creating ? (
             <form
               className="flex flex-col gap-2 p-1"
               onSubmit={(event) => {
                 event.preventDefault();
-                void form.submit(store, register ? choose : (space) => void store.select(space.id));
+                void form.submit(store, choose);
               }}
             >
               <strong>ワークスペースを作成</strong>
@@ -346,6 +341,41 @@ function WorkspacePicker({
               >
                 <span aria-hidden="true">＋ </span>ワークスペースを作成
               </button>
+              {move && spaces.length > 1 ? (
+                <button
+                  type="button"
+                  {...form.control("move")}
+                  className="w-full rounded px-1 py-2 text-left font-bold hover:bg-ground"
+                  onClick={move}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="inline-block align-middle mr-1"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M13 4h7v16h-7M3 12h13m-5-5 5 5-5 5" />
+                  </svg>
+                  {moveLabel}
+                </button>
+              ) : null}
+              {remove && selected && selected.id !== defaultWorkspaceId ? (
+                <div className="mt-1 border-t border-line pt-1">
+                  <button
+                    type="button"
+                    {...form.control("remove")}
+                    className="w-full rounded px-1 py-2 text-left font-bold text-wait hover:bg-rose-50"
+                    onClick={remove}
+                  >
+                    <DeleteIcon />
+                    このワークスペースを削除
+                  </button>
+                </div>
+              ) : null}
             </>
           )}
         </div>
@@ -355,16 +385,28 @@ function WorkspacePicker({
 }
 
 export function ChooseWorkspace({ store, retry }: { store: WorkspaceStore; retry: () => void }) {
-  const { failed } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { failed, deleted } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [open, setOpen] = useState(true);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const [form] = useState(createNameForm);
   return (
     <div className="w-64 p-3">
-      {failed ? (
+      {deleted ? (
+        <p className="mb-3 text-sm">
+          表示中のワークスペースが削除されました。表示先を選び直してください。
+        </p>
+      ) : null}
+      {failed || unconfirmed ? (
         <div role="alert" className="mb-3 text-sm">
-          所属を確認できませんでした。
-          <button onClick={retry} className="font-bold text-accent">
+          {failed ? "所属を確認できませんでした。" : missingWorkspace}
+          <button
+            onClick={() => {
+              setUnconfirmed(false);
+              retry();
+            }}
+            className="font-bold text-accent"
+          >
             再試行
           </button>
         </div>
@@ -379,17 +421,43 @@ export function ChooseWorkspace({ store, retry }: { store: WorkspaceStore; retry
           setOpen(value);
           if (!value && restore) button.current?.focus();
         }}
-        choose={(space) => void store.select(space.id)}
+        choose={(space) => {
+          if (space) void store.select(space.id);
+          else setUnconfirmed(true);
+        }}
       />
     </div>
   );
 }
 
+function DeleteIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="inline-block align-middle mr-1"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" />
+    </svg>
+  );
+}
+
 function CurrentWorkspace({
+  button,
   form,
   controller,
   store,
+  move,
+  remove,
 }: {
+  button: React.RefObject<HTMLButtonElement | null>;
+  move: (origin: MoveOrigin) => void;
+  remove: (target: Workspace) => void;
   form: NameForm;
   controller: BufferController;
   store: WorkspaceStore;
@@ -424,8 +492,23 @@ function CurrentWorkspace({
         selected={selected}
         open={!!workspaceMenu}
         shortcut={hint?.[0]}
+        button={button}
+        move={() => {
+          const { treeOpen, active } = controller.snapshot();
+          change(false, false);
+          move(treeOpen ? "menu" : { window: active });
+        }}
+        remove={() => {
+          change(false);
+          if (selected) remove(selected);
+        }}
         change={change}
         choose={(space) => {
+          if (!space) {
+            controller.pauseCommand();
+            controller.notify(missingWorkspace, "error");
+            return;
+          }
           change(false, space.id === selected?.id);
           void store.select(space.id);
         }}
@@ -446,6 +529,7 @@ type RegistrationDraft = {
 };
 
 export type WorkspaceInputs = {
+  moveOrigin?: MoveOrigin;
   menu?: NameForm;
   registration?: RegistrationDraft;
   field?: FieldDraft;
@@ -456,17 +540,20 @@ export function registerWorkspaceControls(
   controller: BufferController,
   store: WorkspaceStore,
   api: ProjectSettingsApi,
+  workspaces: WorkspaceActions,
   inputs?: WorkspaceInputs,
 ) {
   const menu = inputs?.menu ?? createNameForm();
   let registration: RegistrationDraft | undefined;
   let submitFocused = false;
-  const savingNotice = "登録か移動の保存中です。保存後にもう一度お試しください。";
+  function beginOperation() {
+    controller.pauseCommand();
+    if (!store.saving()) return true;
+    controller.notify(store.savingNotice(), "error");
+    return false;
+  }
   function register(previous?: RegistrationDraft) {
-    if (!previous && store.saving()) {
-      controller.notify(savingNotice, "error");
-      return;
-    }
+    if (!previous && !beginOperation()) return;
     const { selected: current } = store.snapshot();
     if (!current) return;
     const draft: RegistrationDraft = previous ?? {
@@ -518,16 +605,21 @@ export function registerWorkspaceControls(
             const confirmed = !!draft.target;
             draft.choosing = false;
             draft.target = space;
+            if (!space) {
+              active.pauseCommand();
+              active.notify(missingWorkspace, "error", "registration");
+            }
             if (!active.snapshot().workspaceMenu) {
               active.update({ workspaceMode: undefined, active: "prompt" });
-              if (confirmed) active.focus("prompt", true);
+              if (confirmed && space) active.focus("prompt", true);
             }
           }}
         />
       ),
       async submit(path) {
         const workspaceId = draft.target?.id;
-        if (!workspaceId || draft.saving || draft.choosing) return false;
+        if (!workspaceId || !store.visible() || draft.saving || draft.choosing) return false;
+        controller.pauseCommand();
         draft.saving = true;
         controller.update({});
         const operation = store.operation();
@@ -541,7 +633,7 @@ export function registerWorkspaceControls(
             operation,
             () => !!draft.controller,
           );
-          if (!sent) draft.controller?.notify(savingNotice, "error", "registration");
+          if (!sent) draft.controller?.notify(store.savingNotice(), "error", "registration");
           return sent;
         } catch (error) {
           if (operation === store.operation())
@@ -573,10 +665,67 @@ export function registerWorkspaceControls(
       if (active === draft.focus && draft.rowId) controller.restoreRowOnOpen(active, draft.rowId);
     }
   }
+  const dialog = registerMoveDialog(controller, store, api, workspaces, inputs?.moveOrigin);
+  function move(origin: MoveOrigin) {
+    if (beginOperation()) dialog.open(origin);
+  }
+  let deleting: { target: Workspace; cancel: () => void } | undefined;
+  function removeWorkspace(target: Workspace) {
+    if (!beginOperation()) return;
+    const count = target.projectIds.length;
+    const question = `「${target.name}」を削除しますか?`;
+    const empty = "登録中のプロジェクトはありません。";
+    const text =
+      question + " " + (count ? `プロジェクト ${count} 件は「デフォルト」に移ります。` : empty);
+    const cancel = controller.confirm(
+      text,
+      controller.context(),
+      async () => {
+        deleting = undefined;
+        await store.remove(target, () => workspaces.remove(target));
+      },
+      false,
+      <div className="absolute inset-0 bottom-14 z-40 bg-slate-950/15">
+        <div className="absolute top-[4.75rem] left-3 w-[min(22rem,90%)] rounded-lg bg-surface p-4 text-sm shadow-lg">
+          <h2 className="font-bold break-all text-wait">
+            <DeleteIcon />
+            {question}
+          </h2>
+          <p className="mt-3 leading-6">
+            {count ? (
+              <>
+                プロジェクト <b>{count} 件</b> を「デフォルト」に移します。
+                <br />
+                会話や issue は残ります。
+              </>
+            ) : (
+              empty
+            )}
+          </p>
+          <div className="mt-3 border-t border-line pt-3 text-[13px] text-muted">
+            y　削除する　　n　やめる
+          </div>
+        </div>
+      </div>,
+    );
+    deleting = { target, cancel };
+  }
   controller.options.workspace = {
     name: store.snapshot().selected?.name ?? "",
     register: () => register(),
-    picker: <CurrentWorkspace controller={controller} store={store} form={menu} />,
+    moveButton: (
+      <MoveButton button={dialog.buttons.empty} open={() => move("empty")} store={store} />
+    ),
+    picker: (
+      <CurrentWorkspace
+        button={dialog.buttons.menu}
+        controller={controller}
+        store={store}
+        form={menu}
+        move={move}
+        remove={removeWorkspace}
+      />
+    ),
   };
   if (inputs?.registration) register(inputs.registration);
   if (inputs?.field)
@@ -586,8 +735,25 @@ export function registerWorkspaceControls(
     };
   const stopValidation = store.subscribe(() => {
     const { selected, spaces } = store.snapshot();
+    if (deleting) {
+      const { id, projectIds } = deleting.target;
+      if (
+        selected?.id !== id ||
+        selected.projectIds.length !== projectIds.length ||
+        projectIds.some((p) => !selected.projectIds.includes(p))
+      ) {
+        deleting.cancel();
+        deleting = undefined;
+      }
+    }
     const target = registration?.target;
-    if (registration && selected && target && !spaces.some((space) => space.id === target.id)) {
+    if (
+      registration &&
+      selected &&
+      store.visible() &&
+      target &&
+      !spaces.some((space) => space.id === target.id)
+    ) {
       registration.target = undefined;
       controller.update({});
     }
@@ -617,6 +783,7 @@ export function registerWorkspaceControls(
   const stop = () => {
     clearWorkspaceVimState();
     stopValidation();
+    dialog.stop();
     remove();
     leave();
     if (!transferring) menu.close();
@@ -639,7 +806,11 @@ export function registerWorkspaceControls(
       draft.controller = undefined;
       registration = undefined;
     }
-    return { menu: workspaceMenu ? menu : undefined, registration: draft };
+    return {
+      menu: workspaceMenu ? menu : undefined,
+      registration: draft,
+      moveOrigin: dialog.origin(),
+    };
   }
   return Object.assign(stop, { take });
 }
@@ -666,7 +837,7 @@ function Registration({
   open: boolean;
   editor: ReactNode;
   target: Workspace;
-  choose: (space: Workspace) => void;
+  choose: (space: Workspace | undefined) => void;
   confirmed: boolean;
   initialFocus: RegistrationDraft["focus"];
   submitFocus: (focused: boolean) => void;
@@ -675,6 +846,7 @@ function Registration({
   saving: boolean;
   choosing: (value: boolean) => void;
 }) {
+  const visible = useSyncExternalStore(store.subscribe, store.visible);
   const initial = useRef(open || controller.snapshot().workspaceMenu ? undefined : initialFocus);
   return (
     <div
@@ -689,8 +861,18 @@ function Registration({
           if (focus === "target") button.current?.focus();
           if (focus === "submit" && !submit.current?.disabled) submit.current?.focus();
         }
-        if (host && !confirmed)
+        if (host && !confirmed) {
+          const { active, workspaceMenu, modal } = controller.snapshot();
+          if (
+            active === "prompt" &&
+            !open &&
+            !workspaceMenu &&
+            !modal &&
+            host.ownerDocument.activeElement === host.ownerDocument.body
+          )
+            button.current?.focus();
           return controller.registerPromptFocus(() => button.current?.focus());
+        }
       }}
     >
       <div className="w-60 shrink-0">
@@ -728,7 +910,7 @@ function Registration({
         ref={submit}
         type="button"
         className="mt-[22px] h-9 shrink-0 rounded-md bg-accent px-4 text-[13px] font-bold text-white disabled:opacity-40"
-        disabled={open || saving || !confirmed || !controller.promptText().trim()}
+        disabled={!visible || open || saving || !confirmed || !controller.promptText().trim()}
         onClick={() => void controller.submitPrompt(controller.promptText())}
       >
         登録する

@@ -53,7 +53,7 @@ async function listDirectories(reader: DirectoryReader, path: string): Promise<D
 type Options = {
   runner(): Pick<RunnerLink, "forward">;
   changed(projectId: string, membershipChanged?: boolean): void;
-  workspaceCreated?(): void;
+  workspacesChanged?(projectIds: string[]): void;
   terminals?: Parameters<typeof createWorkspaceRepository>[1];
   notifications?: ProjectDependencies["notifications"];
   git?: ProjectGit;
@@ -68,13 +68,21 @@ export function createProjectDependencies(
   database: () => OpenedDatabase,
   options: Options,
 ): ProjectDependencies {
+  const notifyRunner = (id: string) =>
+    options
+      .runner()
+      .forward("POST", "/flow/notify", { project_id: id })
+      .catch(() => {});
   const home = options.home ?? homedir();
   const directories = options.directories ?? nodeDirectories;
   const wait = options.wait ?? nodeWait;
   return {
     repository: createProjectRepository(database),
     workspaces: createWorkspaceRepository(database, options.terminals),
-    workspaceCreated: () => options.workspaceCreated?.(),
+    async workspacesChanged({ registeredIds, updatedIds }) {
+      options.workspacesChanged?.(registeredIds);
+      await Promise.all(updatedIds.map(notifyRunner));
+    },
     transaction: (operation) => database().sqlite.transaction(operation).immediate(),
     resolvePath: async (input) => {
       if (
@@ -132,10 +140,7 @@ export function createProjectDependencies(
     },
     async changed(id, membershipChanged) {
       options.changed(id, membershipChanged);
-      await options
-        .runner()
-        .forward("POST", "/flow/notify", { project_id: id })
-        .catch(() => {});
+      await notifyRunner(id);
     },
   };
 }

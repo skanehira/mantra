@@ -42,6 +42,7 @@ export function workspaceFixture() {
       git: git.projectPort(),
       terminals: () => sessions,
       changed: () => {},
+      workspacesChanged: (ids) => hub.inbox([], [], ids),
     }),
     worktrees: createWorktreeDependencies(() => database, {
       terminals: sessions,

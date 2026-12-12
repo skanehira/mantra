@@ -1,6 +1,15 @@
 import { err, ok, type Result } from "neverthrow";
-import type { Workspace, WorkspaceTarget } from "../../../../shared/api/workspaces";
-import type { ProjectDependencies, ProjectError } from "../domain/project-settings";
+import {
+  defaultWorkspaceId,
+  type Workspace,
+  type WorkspaceProject,
+  type WorkspaceTarget,
+} from "../../../../shared/api/workspaces";
+import type {
+  ProjectDependencies,
+  ProjectError,
+  WorkspaceChange,
+} from "../domain/project-settings";
 
 export const workspaceNotFound: ProjectError = {
   code: "not_found",
@@ -13,7 +22,7 @@ export function createWorkspace(
   const id = deps.id();
   if (!deps.workspaces.create(id, name, deps.now()))
     return err({ code: "conflict", message: "この名前は使用中です。" });
-  deps.workspaceCreated();
+  void deps.workspacesChanged({ registeredIds: [], updatedIds: [] });
   return ok({ id, name, projectIds: [] });
 }
 export function containsTarget(
@@ -23,4 +32,38 @@ export function containsTarget(
 ): Result<{ included: boolean }, ProjectError> {
   if (!deps.workspaces.exists(id)) return err(workspaceNotFound);
   return ok({ included: deps.workspaces.contains(id, target) });
+}
+
+export function workspaceProjects(
+  id: string,
+  deps: ProjectDependencies,
+): Result<{ projects: WorkspaceProject[] }, ProjectError> {
+  const projects = deps.workspaces.projects(id);
+  return projects ? ok({ projects }) : err(workspaceNotFound);
+}
+
+export async function deleteWorkspace(
+  id: string,
+  expectedProjectIds: string[],
+  deps: ProjectDependencies,
+): Promise<Result<void, ProjectError>> {
+  if (id === defaultWorkspaceId)
+    return err({ code: "conflict", message: "デフォルトは削除できません。" });
+  const expected = new Set(expectedProjectIds);
+  const result = deps.transaction((): Result<WorkspaceChange, ProjectError> => {
+    const projects = deps.workspaces.projects(id);
+    if (!projects) return err(workspaceNotFound);
+    if (!deps.workspaces.exists(defaultWorkspaceId))
+      return err({
+        code: "internal",
+        message: "デフォルトが見つからないため削除できません。データを確認してください。",
+      });
+    if (projects.length !== expected.size || projects.some((project) => !expected.has(project.id)))
+      return err({ code: "conflict", message: "所属が変わりました。もう一度確認してください。" });
+    const updatedIds = deps.workspaces.moveAllAndDelete(id);
+    return ok({ registeredIds: projects.map((project) => project.id), updatedIds });
+  });
+  if (result.isErr()) return err(result.error);
+  await deps.workspacesChanged(result.value);
+  return ok(undefined);
 }

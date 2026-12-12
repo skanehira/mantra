@@ -17,9 +17,7 @@ export function CommandLine({
         aria-label={(controller.snapshot().commandPrefix ?? ":") === ":" ? "コマンド" : "検索"}
         className="min-w-0 flex-1 outline-none"
         value={value}
-        ref={(node) => {
-          node?.focus();
-        }}
+        autoFocus
         onChange={(event) => {
           setValue(event.target.value);
           setIndex(-1);
@@ -43,7 +41,9 @@ export function CommandLine({
             if (next === index) return;
             if (index === -1) setDraft(value);
             setIndex(next);
-            setValue(next < 0 ? draft : (commands[next] ?? draft));
+            const text = next < 0 ? draft : (commands[next] ?? draft);
+            setValue(text);
+            controller.commandInput(text);
           }
         }}
       />
