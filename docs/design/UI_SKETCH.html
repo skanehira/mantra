@@ -101,6 +101,7 @@ input, textarea, select { color:var(--ink); }
 .iw .app-cap { border:1px solid var(--line); border-radius:4px; line-height:16px; background:var(--surface); } .iw .app-cap-main { border-color:var(--accent); color:var(--accent); }
 .iw-line.app-colhead { border-bottom:1px solid var(--line); border-radius:0; }
 .iw-line.app-hang { padding-left:calc(4rem + 12px); text-indent:calc(-4rem - 8px); } .iw-line.app-hang > span { text-indent:0; }
+.iw-right .iw-line.timeline-name { white-space:pre; overflow:hidden; text-overflow:ellipsis; }
 .iw-line.bg-add, .iw-line.bg-del { border-radius:0; }
 .iw-line.app-skel { background-image:linear-gradient(var(--raised), var(--raised)); background-size:60% 12px; background-repeat:no-repeat; background-position:8px center; animation:pulse 2s cubic-bezier(0.4,0,0.6,1) infinite; }
 /* カーソルの行は行全体の地を raised にする。メニューの行は行に地を付けず、ボタンで示す。操作中でないウィンドウでは地を付けない */
@@ -629,16 +630,23 @@ const SUBAGENT_VIEW = [
   { k: "sep", t: "完了しました (24秒 · ツール 1 回)" },
 ];
 const task = (st, d, t, pct, detail) => ({ k: "task", st, d, detail, cols: [`${"    ".repeat(d)}${ST[st][0]} ${t}`, ST[st][2], pct] });
+const TASK_NAME = "注文 CSV を Excel で開いたときに文字化けしないようにする";
+const taskSteps = (depth) => [
+  task("done", depth, "文字コードの判定", "100.00%", 0),
+  task("doing", depth, "CSV の書き出し", "50.00%", 1),
+  task("done", depth + 1, "正常系", "100.00%", 1),
+  task("todo", depth + 1, "BOM 付きのとき", "0.00%", 1),
+  task("block", depth, "Excel での確認", "0.00%", 2),
+];
 const TASK_TREE = [
+  { ...rkv("タスク名", `1 / 1  ${TASK_NAME}`), cls: "timeline-name", change: "timeline-name:タスク名を 1 行で表示" },
+  rkv("状態", "進行中"),
   rkv("進み", "50.00%  (末端のタスク 2 / 4)"), rkv("内訳", "完了 2 · 停止 1 · 未着手 1"), rkv("経過", "18分"),
   { k: "bar", parts: [10, 0, 5, 5] },
   { k: "head", t: "タスク" },
   { k: "ahead", of: "task", cols: ["タスク", "状態", "進み"] },
-  task("done", 0, "文字コードの判定", "100.00%", 0),
-  task("doing", 0, "CSV の書き出し", "50.00%", 1),
-  task("done", 1, "正常系", "100.00%", 1),
-  task("todo", 1, "BOM 付きのとき", "0.00%", 1),
-  task("block", 0, "Excel での確認", "0.00%", 2),
+  task("doing", 0, TASK_NAME, "50.00%", 0),
+  ...taskSteps(1),
   { k: "head", t: "報告 (3 分ごと)" },
   { k: "note", t: "13:42" },
   { k: "text", t: "文字コードの判定が終わり、書き出しの正常系を実装した。", change: "12:Markdown の本文" },
@@ -3811,7 +3819,7 @@ function Phone() {
       {s.p === "read" && (<>
         <Bar title={{ timeline: "タイムライン", files: "ファイル" }[s.kind]} sub={s.x.title} />
         <div className="flex-1 overflow-auto">
-          {s.kind === "timeline" && TASK_TREE.filter((l) => l.k === "task").map((l) => <div key={l.cols[0]} className="min-h-[44px] pr-4 flex items-center gap-2 border-b border-line text-[14px]" style={{ paddingLeft: 16 + l.d * 16 }}><span className={ST[l.st][1]}>{ST[l.st][0]}</span><span className="flex-1 truncate">{l.cols[0].trim().slice(2)}</span><span className={`text-[12px] font-bold ${ST[l.st][1]}`}>{l.cols[1]}</span><span className="w-10 text-right font-mono text-[12px] text-muted">{l.cols[2]}</span></div>)}
+          {s.kind === "timeline" && taskSteps(0).map((l) => <div key={l.cols[0]} className="min-h-[44px] pr-4 flex items-center gap-2 border-b border-line text-[14px]" style={{ paddingLeft: 16 + l.d * 16 }}><span className={ST[l.st][1]}>{ST[l.st][0]}</span><span className="flex-1 truncate">{l.cols[0].trim().slice(2)}</span><span className={`text-[12px] font-bold ${ST[l.st][1]}`}>{l.cols[1]}</span><span className="w-10 text-right font-mono text-[12px] text-muted">{l.cols[2]}</span></div>)}
           {s.kind === "files" && FILES.map((f) => <button key={f.t} disabled={f.k === "dir"} className="block w-full min-h-[44px] px-4 text-left border-b border-line font-mono text-[13px] whitespace-pre disabled:text-muted" onClick={() => say("プロトタイプでは、ファイルの中身を省略しています")}>{f.t}</button>)}
         </div>
       </>)}
