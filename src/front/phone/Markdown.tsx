@@ -42,10 +42,8 @@ import { quoteLineAttribute } from "./quote";
 import type { ViewerImage, ViewerKind } from "./routes";
 
 type Interval = { from: number; to: number };
-type Atom = Interval & { label: string };
-type Segment =
-  | { kind: "text"; from: number; text: string; formats: InlineFormat[] }
-  | ({ kind: "atom" } & Atom);
+type Atom = Interval & ({ kind: "atom"; label: string } | { kind: "cell-break" });
+type Segment = { kind: "text"; from: number; text: string; formats: InlineFormat[] } | Atom;
 type LineStyle = { heading: number; code: boolean; rule: boolean; quote: boolean };
 export type MarkdownLine = { text: string; segments: Segment[]; style: LineStyle };
 type TableRow = { line: number; head: boolean; cells: Segment[][] };
@@ -102,18 +100,20 @@ function structuralAtoms(tree: ReturnType<typeof markdown.parse>, text: string):
       if (ref.name === "ListMark") {
         const ordered = ref.node.parent?.parent?.name === "OrderedList";
         atoms.push({
+          kind: "atom",
           from: ref.from,
           to: spacesAfter(ref.to, Infinity),
           label: ordered ? mark : "•",
         });
       } else if (ref.name === "TaskMarker") {
         atoms.push({
+          kind: "atom",
           from: ref.from,
           to: spacesAfter(ref.to, Infinity),
           label: /x/i.test(mark) ? "☑" : "☐",
         });
       } else if (ref.name === "QuoteMark") {
-        atoms.push({ from: ref.from, to: spacesAfter(ref.to, 1), label: "" });
+        atoms.push({ kind: "atom", from: ref.from, to: spacesAfter(ref.to, 1), label: "" });
       }
     },
   });
@@ -225,12 +225,14 @@ function markdownLines(
     if (span.kind === "hide") {
       if (span.image)
         atoms.push({
+          kind: "atom",
           from: span.from,
           to: span.to,
           label: imageLabel(imageOf(span.image, slice, null).alt),
         });
       else hidden.push(span);
-    } else if (span.kind === "mark") marks.push(span);
+    } else if (span.kind === "cell-break") atoms.push(span);
+    else if (span.kind === "mark") marks.push(span);
     else if (span.kind === "line")
       style(
         span.number,
@@ -245,7 +247,7 @@ function markdownLines(
   for (const row of tables.flatMap((table) => table.rows))
     edges.set(row.line, [row.start, ...row.cells.flatMap((cell) => [cell.from, cell.to])]);
   for (const atom of atoms) {
-    if (atom.label === "" && text.slice(atom.from, atom.to).startsWith(">"))
+    if (atom.kind === "atom" && atom.label === "" && text.slice(atom.from, atom.to).startsWith(">"))
       style(doc.lineAt(atom.from).number, { quote: true });
   }
   return text.split("\n").map((lineText, index) => {
@@ -277,7 +279,7 @@ function markdownLines(
       if (atom) {
         if (!placed.has(atom)) {
           placed.add(atom);
-          segments.push({ kind: "atom", ...atom });
+          segments.push(atom);
         }
         continue;
       }
@@ -324,6 +326,8 @@ function lineClass({ heading, code, rule, quote }: LineStyle): string {
 }
 
 function SegmentView({ segment }: { segment: Segment }) {
+  if (segment.kind === "cell-break")
+    return <br data-col={segment.from} data-col-end={segment.to} />;
   return segment.kind === "atom" ? (
     <span data-col={segment.from} data-col-end={segment.to} className="select-none text-muted">
       {segment.label ? `${segment.label} ` : ""}

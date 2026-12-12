@@ -12,6 +12,7 @@ export type InlineFormat = "strong" | "emphasis" | "inline-code" | "strike" | "l
 export type LineFormat = "heading" | "code" | "rule";
 export type MarkdownRange =
   | { kind: "hide"; from: number; to: number; image?: MarkdownNode }
+  | { kind: "cell-break"; from: number; to: number }
   | { kind: "mark"; from: number; to: number; format: InlineFormat }
   | {
       kind: "line";
@@ -35,6 +36,16 @@ export function inQuote(node: MarkdownNode): boolean {
   for (let parent = node.parent; parent !== null; parent = parent.parent)
     if (parent.name === "Blockquote") return true;
   return false;
+}
+
+export function inCell(node: MarkdownNode): boolean {
+  for (let parent = node.parent; parent; parent = parent.parent)
+    if (parent.name === "TableCell") return true;
+  return false;
+}
+
+export function isCellBreak(node: MarkdownNode, tag: string): boolean {
+  return /^<br[ \t]*\/?>$/i.test(tag) && inCell(node);
 }
 
 export function plainDoc(text: string): MarkdownDoc {
@@ -90,7 +101,12 @@ export function markdownSpans(
       const name = ref.name;
       const from = ref.from + offset;
       const to = ref.to + offset;
-      if (name === "HTMLBlock" || name === "HTMLTag") return false;
+      if (name === "HTMLBlock") return false;
+      if (name === "HTMLTag") {
+        if (isCellBreak(ref.node, doc.sliceString(from, to)) && doc.lineAt(from).number !== active)
+          ranges.push({ kind: "cell-break", from, to });
+        return false;
+      }
       if (name === "Table") ranges.push({ kind: "table", node: ref.node });
       const heading = /^(ATX|Setext)Heading([1-6])$/.exec(name);
       if (heading) {

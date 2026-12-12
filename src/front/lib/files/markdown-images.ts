@@ -16,6 +16,7 @@ import {
   missingFrame,
 } from "../../buffer/image-item";
 import type { Band } from "../../buffer/band";
+import { inCell } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
 const IMAGE_ROW = "cm-md-images";
@@ -73,12 +74,6 @@ export function imageUrl(location: string, base: ImageBase | null): string | nul
 }
 
 type SyntaxNode = ReturnType<typeof markdown.parse>["topNode"];
-
-export function inCell(node: SyntaxNode): boolean {
-  for (let parent = node.parent; parent; parent = parent.parent)
-    if (parent.name === "TableCell") return true;
-  return false;
-}
 
 export function imageLabel(alt: string): string {
   return `[画像: ${alt.replace(/\s+/g, " ")}]`;
