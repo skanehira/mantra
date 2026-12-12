@@ -27,6 +27,22 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     );
   });
 
+  it("表では属性のない br で改行し、コードやエスケープしたタグは文字で出す", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          '前<br>後\n\n| 上<br/>下 |\n| --- |\n| **一<br>二**<br />三 |\n| `<br>` \\<br> <br title="説明"> |'
+        }
+      />,
+    );
+
+    expect(container.querySelector("p")?.textContent).toBe("前<br>後");
+    expect(container.querySelector("th")?.innerHTML).toBe("上<br>下");
+    const [body, literal] = container.querySelectorAll("td");
+    expect(body.innerHTML).toBe("<strong>一<br>二</strong><br>三");
+    expect(literal.textContent).toBe('<br> <br> <br title="説明">');
+  });
+
   it("見出し・箇条書き・強調・インラインコード・表は、記号を出さずにそれぞれの要素で出る", () => {
     const { container } = render(
       <MarkdownBlock

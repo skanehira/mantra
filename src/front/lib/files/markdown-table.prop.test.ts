@@ -1,6 +1,23 @@
 import { fc, test } from "@fast-check/vitest";
+import { Text } from "@codemirror/state";
 import { expect } from "vite-plus/test";
+import { markdownRanges } from "./markdown-decorations";
 import { fitColumns } from "./markdown-table";
+
+test.prop([
+  fc.array(fc.integer({ min: 1, max: 30 }), { minLength: 2, maxLength: 6 }),
+  fc.constantFrom("<br>", "<br/>", "<br />", "<BR>"),
+])("改行のあるセルの幅は、最も広い行だけを入れたセルと同じになる", (lengths, tag) => {
+  const lines = lengths.map((length) => "字".repeat(length) + "**末尾**");
+  const widest = lines[lengths.indexOf(Math.max(...lengths))];
+  const doc = Text.of(["| a | b |", "| --- | --- |", `| ${lines.join(tag)} | ${widest} |`]);
+  const cells = markdownRanges(doc, 0, 0, doc.length)
+    .filter(({ value }) => value.spec.class?.includes("cm-file-table-cell"))
+    .map(({ value }) => value.spec.attributes.style);
+
+  expect(cells).toHaveLength(4);
+  expect(cells[2]).toBe(cells[3]);
+});
 
 const needs = fc.array(fc.double({ min: 0.5, max: 80, noNaN: true }), {
   minLength: 1,

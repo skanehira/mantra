@@ -113,6 +113,8 @@ test("（US-081）スマホで Markdown の表を開くと、列を揃えた表�
   await page.goto(`/conversations/${conversation.id}`);
   const table = page.getByRole("table");
   await expect(table).toBeVisible();
+  const status = table.getByRole("cell").filter({ hasText: "引き当て済み" });
+  expect((await status.innerText()).split("\n")).toHaveLength(2);
   const scroller = table.locator("xpath=..");
   const lastColumn = table.getByRole("columnheader", { name: "次に起きること" });
   await expect(lastColumn).not.toBeInViewport({ ratio: 1 });

@@ -2,7 +2,7 @@ import { StateEffect, type Range, type Text } from "@codemirror/state";
 import { Decoration, type EditorView, type ViewUpdate, WidgetType } from "@codemirror/view";
 import type { parser } from "@lezer/markdown";
 import { cellImageWidth, imageLabel } from "./markdown-images";
-import { inQuote } from "./markdown-ranges";
+import { inQuote, isCellBreak } from "./markdown-ranges";
 
 type SyntaxNode = ReturnType<typeof parser.parse>["topNode"];
 export type Font = { bold: boolean; mono: boolean };
@@ -11,7 +11,7 @@ export type TextWidth = (text: string, font: Font) => number;
 export type Align = "left" | "center" | "right" | undefined;
 type Cell = { node: SyntaxNode; column: number };
 type Row = { line: number; head: boolean; cells: Cell[] };
-type Segment = { text: string; font: Font } | { em: number };
+type Segment = { text: string; font: Font } | { em: number } | "break";
 export type ImageWidth = (image: SyntaxNode) => number | null;
 export type Rule = { edge: "top" | "middle" | "bottom"; width: number | "full" };
 export type QuotedRules = Map<number, Rule>;
@@ -23,8 +23,7 @@ const FIRST = "cm-file-table-first";
 const CELL_PADDING = 1;
 const CELL_SLACK = 0.1;
 const AVAILABLE_MARGIN = 0.5;
-const SKIPPED = new Set(["EmphasisMark", "CodeMark", "LinkMark", "LinkLabel", "LinkTitle"]);
-const LINK_TARGETS = new Set(["Link", "Image"]);
+const SKIPPED = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark", "LinkMark"]);
 const LINE = "linear-gradient(var(--color-line), var(--color-line))";
 const EDGE_Y = { top: "top", middle: "center", bottom: "bottom" } as const;
 
@@ -212,15 +211,23 @@ function shownSegments(
   imageWidth: ImageWidth,
 ): Segment[] {
   const segments: Segment[] = [];
-  let cursor = node.from;
+  let cursor = node.name === "Escape" ? node.from + 1 : node.from;
+  const labelEnd = node.name === "Link" ? node.getChildren("LinkMark")[1]?.from : undefined;
   const text = (to: number) => {
     if (cursor < to) segments.push({ text: doc.sliceString(cursor + offset, to + offset), font });
   };
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
     text(child.from);
+    if (child.from === labelEnd) return segments;
     cursor = child.to;
     if (SKIPPED.has(child.name)) continue;
-    if (child.name === "URL" && LINK_TARGETS.has(node.name)) continue;
+    if (
+      child.name === "HTMLTag" &&
+      isCellBreak(child, doc.sliceString(child.from + offset, child.to + offset))
+    ) {
+      segments.push("break");
+      continue;
+    }
     if (child.name === "Image") {
       const em = imageWidth(child);
       if (em !== null) {
@@ -243,6 +250,18 @@ function shownSegments(
   }
   text(node.to);
   return segments;
+}
+
+function widestLine(segments: Segment[], width: TextWidth): number {
+  let widest = 0;
+  let line = 0;
+  for (const segment of segments) {
+    if (segment === "break") {
+      widest = Math.max(widest, line);
+      line = 0;
+    } else line += "em" in segment ? segment.em : width(segment.text, segment.font);
+  }
+  return Math.max(widest, line);
 }
 
 function cellClass(head: boolean, column: number): string {
@@ -331,17 +350,14 @@ export function tableRanges(
     const cells = rowCells(child);
     rows.push({ line, head, cells });
     for (const cell of cells) {
-      const shown = shownSegments(
+      const segments = shownSegments(
         doc,
         cell.node,
         offset,
         { bold: head, mono: false },
         imageWidth,
-      ).reduce(
-        (sum, segment) => sum + ("em" in segment ? segment.em : width(segment.text, segment.font)),
-        0,
       );
-      widths[cell.column] = Math.max(widths[cell.column] ?? 0, shown);
+      widths[cell.column] = Math.max(widths[cell.column] ?? 0, widestLine(segments, width));
     }
   }
   const columns = Math.max(widths.length, align.length);

@@ -14,10 +14,10 @@ import {
   findImages,
   imageLabel,
   imageOf,
-  inCell,
   recordSize,
   type ImageBase,
 } from "../lib/files/markdown-images";
+import { inCell, isCellBreak } from "../lib/files/markdown-ranges";
 import { markdown } from "../lib/files/markdown-syntax";
 import {
   diagramsInSource,
@@ -319,6 +319,10 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
     );
   }
   switch (name) {
+    case "HTMLTag": {
+      const tag = source.slice(node.from, node.to);
+      return isCellBreak(node, tag) ? <br key={key} /> : tag;
+    }
     case "Paragraph":
       return (
         <Fragment key={key}>

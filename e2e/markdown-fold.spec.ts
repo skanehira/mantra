@@ -27,6 +27,8 @@ test("（US-014）AI の発言の表をクリックで開き Enter で閉じて�
   await capture(page, "AI の発言の見出しとその下の文");
   await heading.click();
   await expect(table).toBeVisible();
+  const result = buffer.locator(".cm-file-table-cell").filter({ hasText: "進捗" });
+  expect((await result.innerText()).split("\n")).toHaveLength(3);
   await expect(after).toBeVisible();
   await capture(page, "見出しをクリックして表を開いた状態");
   await page.keyboard.press("Enter");

@@ -40,7 +40,6 @@ import {
   CellImage,
   imageLabel,
   imageOf,
-  inCell,
   markdownImageBase,
   markdownImageField,
   markdownImageTheme,
@@ -49,7 +48,7 @@ import {
 } from "./markdown-images";
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { markdown } from "./markdown-syntax";
-import { markdownSpans, type InlineFormat } from "./markdown-ranges";
+import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
 type SyntaxNode = MarkdownTree["topNode"];
@@ -60,6 +59,13 @@ const format: Record<InlineFormat, string> = {
   strike: "cm-file-strike",
   link: "cm-file-link",
 };
+class CellBreak extends WidgetType {
+  toDOM(view: EditorView): HTMLElement {
+    return view.dom.ownerDocument.createElement("br");
+  }
+}
+const cellBreak = Decoration.replace({ widget: new CellBreak() });
+
 class ImageLabel extends WidgetType {
   private readonly alt: string;
 
@@ -112,6 +118,8 @@ export function markdownRanges(
   const ranges = markdownSpans(doc, active, from, to, tree).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
+        case "cell-break":
+          return [cellBreak.range(range.from, range.to)];
         case "hide":
           return [
             Decoration.replace({

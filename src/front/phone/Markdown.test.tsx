@@ -3,6 +3,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
 import { DiagramRenderer, Markdown } from "./Markdown";
+import { selectionPoints } from "./quote";
 
 afterEach(() => cleanup());
 
@@ -128,6 +129,38 @@ it("表は区切りの行と縦棒を出さずに、区切りの行の寄せ方�
     [cell("在庫", "left"), cell("3", "right"), cell("", "center"), cell("", "left")],
     [cell("予約", "left"), cell("", "right"), cell("済", "center"), cell("余り", "left")],
   ]);
+});
+
+it("セル内で続けて改行しても、次の文字は引用に使う元の桁を保つ", () => {
+  const row = "| 先頭<br/><br />続き |";
+  const { container } = render(
+    <Markdown
+      text={`| 見出し |\n| --- |\n${row}`}
+      imageConversation={null}
+      onOpenImages={() => {}}
+      quoteLine={(line) => line}
+    />,
+  );
+
+  const cell = container.querySelector("td")!;
+  const breaks = cell.querySelectorAll("br");
+  expect(breaks).toHaveLength(2);
+  expect(cell.textContent).toBe("先頭続き");
+  const selection = document.createRange();
+  selection.selectNodeContents(screen.getByText("続き").firstChild!);
+  const continuation = {
+    start: { line: 2, col: row.indexOf("続き") },
+    end: { line: 2, col: row.indexOf("続き") + 2 },
+  };
+  expect(selectionPoints(selection, container)).toEqual(continuation);
+  selection.setStart(breaks[1], 0);
+  expect(selectionPoints(selection, container)).toEqual(continuation);
+  selection.setStart(screen.getByText("先頭").firstChild!, 0);
+  selection.setEnd(breaks[0], 0);
+  expect(selectionPoints(selection, container)).toEqual({
+    start: { line: 2, col: row.indexOf("先頭") },
+    end: { line: 2, col: row.indexOf("<br/>") },
+  });
 });
 
 it("引用の中の表は、引用の印の後ろから縦棒で列を数える", () => {

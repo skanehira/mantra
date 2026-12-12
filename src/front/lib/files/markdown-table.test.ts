@@ -16,6 +16,22 @@ function measured(lines: string[]): [string, { bold: boolean; mono: boolean }][]
 }
 
 describe("表のセルの幅の測り方", () => {
+  it.each([
+    ["~~abc<br>x~~", "abc"],
+    ["a\\<br>b<br>c", "a<br>b"],
+    ["a\\|b<br>c", "a|b"],
+    ['[x<br>**abc**](  url  "説明" )', "abc"],
+  ])("改行を含む %s は、隠す記号を除いた最も広い行の幅で出す", (source, widest) => {
+    const doc = Text.of(["| x |", "| --- |", `| ${source} |`]);
+    const ranges = markdownRanges(doc, 0, 0, doc.length, { width: (text) => text.length });
+    const cell = ranges.find(
+      ({ from, value }) =>
+        from >= doc.line(3).from && value.spec.class?.includes("cm-file-table-cell"),
+    )!;
+
+    expect(cell.value.spec.attributes.style).toBe(`--cell-width:${widest.length + 1.1}em`);
+  });
+
   it("画面に出る文字を、描くときと同じ太さと書体で測る", () => {
     const calls = measured([
       "| 見出し | b |",
@@ -105,7 +121,7 @@ describe("ファイルのプレビューの表の幅", () => {
   });
 });
 
-describe("表の行の境の横線", () => {
+describe("ファイルのプレビューの表の行", () => {
   let view: EditorView | null = null;
   afterEach(() => {
     view?.destroy();
@@ -126,6 +142,22 @@ describe("表の行の境の横線", () => {
     });
     return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
   }
+
+  it("見出しと本文のセルで改行し、カーソルの行と表の外ではタグをそのまま出す", () => {
+    const source = "| 記録<br/>詳細 |";
+    const [outside, , head, , active, body] = open(
+      ["前<br>後", "", "| 段<br>手順 |", "| --- |", source, "| **一<br/>二**<BR />三 |"],
+      5,
+    );
+
+    expect(head.querySelectorAll(".cm-file-table-cell br")).toHaveLength(1);
+    const cell = body.querySelector(".cm-file-table-cell")!;
+    expect(cell.querySelectorAll("br")).toHaveLength(2);
+    expect(cell.querySelector(".cm-file-strong")?.textContent).toBe("一二");
+    expect(cell.textContent).toBe("一二三");
+    expect(active.textContent).toBe(source);
+    expect(outside.textContent).toBe("前<br>後");
+  });
 
   const declarations = (line: HTMLElement, property: string) =>
     [
