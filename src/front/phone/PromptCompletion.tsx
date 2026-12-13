@@ -19,24 +19,6 @@ import { loadingFiles } from "../lib/conversation/completion";
 
 type Panel = { word: CompletionWord; name: string; answer: CompletionAnswer };
 
-export function fitPromptToViewport(element: HTMLDivElement | null) {
-  const view = element?.ownerDocument.defaultView;
-  const viewport = view?.visualViewport;
-  if (!element || !view || !viewport) return;
-  const fit = () => {
-    const gap = view.innerHeight - viewport.height - viewport.offsetTop;
-    element.style.marginBottom = `${Math.max(0, gap)}px`;
-    element.style.setProperty("--prompt-top", `${viewport.offsetTop}px`);
-  };
-  fit();
-  viewport.addEventListener("resize", fit);
-  viewport.addEventListener("scroll", fit);
-  return () => {
-    viewport.removeEventListener("resize", fit);
-    viewport.removeEventListener("scroll", fit);
-  };
-}
-
 function observePrompt(spec: CompletionSpec) {
   const skill = spec.sources.find((source) => "char" in source && source.char === "/");
   let field: HTMLTextAreaElement | null = null;
@@ -168,7 +150,7 @@ export function usePromptCompletion(
         <div
           role="group"
           aria-label="補完の候補"
-          className={`flex min-h-[46px] flex-col overflow-hidden rounded-lg border border-line bg-surface compact-prompt:max-h-[max(46px,30cqh)] inline-prompt:h-[46px] inline-prompt:flex-1 ${shown ? "min-h-[90px] compact-prompt:min-h-[46px] compact-prompt:flex-row" : ""}`}
+          className={`phone-completion flex min-h-[46px] flex-col overflow-hidden rounded-lg border border-line bg-surface compact-prompt:max-h-[max(46px,30cqh)] inline-prompt:h-[46px] inline-prompt:flex-1 ${shown ? "min-h-[90px] compact-prompt:min-h-[46px] compact-prompt:flex-row" : ""}`}
           onMouseDown={keepFocus}
         >
           <div

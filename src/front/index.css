@@ -37,38 +37,235 @@
   --font-mono: "Cica", "JetBrains Mono", ui-monospace, monospace;
 }
 
-@layer components {
-  .phone-feedback {
-    grid-row: 2;
-    display: flex;
-    flex-wrap: wrap;
-  }
+@layer utilities {
+  @container prompt (height >= 21.25rem) {
+    .phone-stock-input > * {
+      margin: 0.5rem 1rem 0;
+    }
 
-  .phone-feedback > * {
-    min-width: 0;
-    flex: 1 1 100%;
-  }
-
-  @container chat (height < 14rem) {
-    .phone-feedback > * {
-      flex-basis: 0;
+    .phone-stock-input > :last-child {
+      margin-bottom: 0.5rem;
     }
   }
 
-  @container chat (height >= 8.375rem) {
-    .phone-feedback > [role="status"] {
-      flex-basis: 100%;
+  @container prompt (height < 12.5rem) {
+    .phone-stock-sheet:has(> [role="alert"]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+  }
+
+  .phone-feedback {
+    grid-row: 2;
+    display: flex;
+    flex-direction: column-reverse;
+    min-width: 0;
+    min-height: 0;
+    max-height: max(2.75rem, 100cqh - 6.625rem);
+    overflow-y: auto;
+    z-index: 11;
+  }
+
+  .phone-feedback:has(+ .phone-undo) {
+    max-height: max(2.75rem, 100cqh - 9.375rem);
+  }
+
+  .phone-feedback > * {
+    flex-shrink: 0;
+  }
+
+  .phone-undo {
+    height: 2.75rem;
+  }
+
+  @container chat (height < 14rem) {
+    .phone-feedback {
+      flex-direction: row-reverse;
+    }
+
+    .phone-feedback > * {
+      min-width: 0;
+      flex: 1;
+      max-height: 2.75rem;
+      overflow-y: auto;
+    }
+  }
+
+  @container chat (height < 8.375rem) {
+    .phone-feedback:has(+ .phone-undo) > * {
+      max-height: 1.25rem;
+      padding: 0 0.25rem;
+      line-height: 1.25rem;
+    }
+  }
+
+  @container chat (height < 9.375rem) {
+    .phone-chat-body:has(.phone-update) + .phone-feedback:has(+ .phone-undo) > * {
+      max-height: clamp(1.25rem, 100cqh - 106px, 2.75rem);
+      padding: 0 0.25rem;
+      line-height: 1.25rem;
+    }
+
+    .phone-update {
+      align-items: start;
+      padding-inline: 0.25rem;
+    }
+
+    .phone-update button {
+      display: flex;
+      line-height: 1rem;
+    }
+
+    .phone-update span {
+      padding-block: 0;
+      line-height: 1rem;
+    }
+  }
+
+  @container chat (height < 6.875rem) {
+    .phone-chat-body:has(.phone-update) + .phone-feedback:last-child > * {
+      max-height: max(1rem, 100cqh - 62px);
+      padding: 0 0.25rem;
+      line-height: 1rem;
+    }
+
+    .phone-chat-body,
+    .phone-feedback {
+      --composer-width: clamp(13rem, 52%, 16rem);
+    }
+
+    .phone-feedback:not(:empty):has(+ .phone-undo) {
+      grid-area: 1 / 1;
+      align-self: end;
+      width: calc(100% - var(--composer-width));
+      flex-direction: column-reverse;
+      max-height: 2.5rem;
+    }
+
+    .phone-feedback:has(+ .phone-undo) > * {
+      flex: none;
+    }
+
+    .phone-feedback:has(+ .phone-undo) > :only-child {
+      max-height: 2.5rem;
+    }
+
+    .phone-chat-body:has(+ .phone-feedback:not(:empty) + .phone-undo) {
+      .phone-composer {
+        width: var(--composer-width);
+        margin-left: auto;
+      }
+
+      .phone-completion {
+        display: none;
+      }
+    }
+
+    .phone-chat-body:has(.phone-update):has(+ .phone-feedback:not(:empty) + .phone-undo) {
+      .phone-chat-layout {
+        flex-direction: row;
+      }
+
+      .phone-chat-scroll {
+        height: calc(100% - 2rem);
+      }
+
+      + .phone-feedback {
+        max-height: 2rem;
+      }
+
+      + .phone-feedback > * {
+        max-height: 1rem;
+        line-height: 1rem;
+      }
+    }
+  }
+
+  @container chat (height < 78px) and (width < 34rem) {
+    .phone-chat-body:has(+ .phone-feedback:not(:empty):last-child):has(.phone-update) {
+      .phone-chat-scroll {
+        width: 40%;
+      }
+
+      + .phone-feedback {
+        grid-area: 1 / 1;
+        width: 60%;
+        justify-self: end;
+        align-self: start;
+      }
+    }
+  }
+
+  @container prompt (height < 62px) and (width < 34rem) {
+    .phone-chat-body:has(~ .phone-undo) .phone-chat-layout:has(.phone-update) {
+      flex-direction: row;
+
+      .phone-composer {
+        width: var(--composer-width, 52%);
+      }
+
+      .phone-completion {
+        display: none;
+      }
     }
   }
 
   @container chat (height < 5.625rem) {
-    .phone-feedback:has(> [role]) {
-      grid-area: 1 / 2;
-      width: 33cqw;
-      align-items: center;
+    .phone-feedback:last-child > * {
+      max-height: calc(100cqh - 46px);
+      padding: 0 0.25rem;
+      line-height: 1rem;
+    }
+
+    .phone-chat-body:has(~ .phone-undo) .phone-completion {
+      display: none;
     }
   }
 
+  @container chat (height < 5.5rem) {
+    .phone-chat-body:has(~ .phone-undo) .phone-composer {
+      padding-right: 3.5rem;
+    }
+
+    .phone-undo {
+      height: calc(100cqh - 2.75rem);
+    }
+  }
+
+  @container chat (height < 5.75rem) {
+    .phone-chat-body:has(.phone-update):has(+ .phone-feedback:not(:empty) + .phone-undo) {
+      .phone-composer {
+        padding-right: 3.5rem;
+      }
+
+      ~ .phone-undo {
+        height: calc(100cqh - 3rem);
+      }
+    }
+
+    .phone-undo {
+      align-items: end;
+      padding-right: 0;
+      line-height: 1rem;
+    }
+
+    .phone-undo button {
+      width: 3.5rem;
+      padding-inline: 0;
+    }
+  }
+
+  @container chat (height < 5rem) {
+    .phone-chat-body:has(.phone-update):has(+ .phone-feedback:not(:empty)) ~ .phone-undo span {
+      min-height: 1rem;
+      font-size: 0.625rem;
+      line-height: 0.75rem;
+    }
+  }
+}
+
+@layer components {
   .button-content {
     display: inline-flex;
     align-items: center;

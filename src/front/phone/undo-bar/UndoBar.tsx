@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import {
   emptyUndoBar,
   transitionUndoBar,
@@ -116,30 +116,39 @@ export class UndoController {
   }
 }
 
-export function UndoBar({ controller }: { controller: UndoController }) {
+export function UndoBar({
+  controller,
+  children,
+}: {
+  controller: UndoController;
+  children: ReactNode;
+}) {
   const { state, message } = useSyncExternalStore(controller.subscribe, controller.snapshot);
   return (
     <>
-      {message ? (
-        <p
-          role="alert"
-          className="relative z-[11] max-h-[max(2.75rem,15cqh)] overflow-y-auto bg-ink px-4 py-2 text-[13px] break-all text-surface"
-        >
-          {message}
-        </p>
-      ) : null}
+      <div className="phone-feedback empty:hidden">
+        {message ? (
+          <p
+            role="alert"
+            className="relative z-[11] max-h-[max(2.75rem,15cqh)] overflow-y-auto bg-ink px-4 py-2 text-[13px] break-all text-surface"
+          >
+            {message}
+          </p>
+        ) : null}
+        {children}
+      </div>
       {state.kind === "accepting" ? (
         <div
           role="status"
           aria-label="取り消しの帯"
-          className="relative z-[11] order-last flex min-h-11 items-center gap-2 bg-ink px-4 text-[13px] text-surface"
+          className="phone-undo relative z-[11] col-span-full row-start-3 flex items-center gap-2 bg-ink px-3 text-[13px] text-surface"
         >
-          <span className="max-h-[max(2.75rem,15cqh)] flex-1 overflow-y-auto">
+          <span className="max-h-11 min-w-0 flex-1 overflow-y-auto">
             {undoBarText[state.operation]}
           </span>
           <button
             type="button"
-            className="h-11 min-w-11 shrink-0 px-2 font-bold text-sel disabled:opacity-50"
+            className="h-11 min-w-11 shrink-0 bg-ink px-2 font-bold text-sel disabled:opacity-50"
             disabled={!state.acknowledged}
             onClick={() => controller.dispatch({ type: "close" })}
           >

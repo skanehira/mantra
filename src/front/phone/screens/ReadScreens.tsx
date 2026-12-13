@@ -11,13 +11,7 @@ import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { Loading, ScreenMessage, TopBar } from "../parts";
 import { quoteLineAttribute, type QuoteLines } from "../quote";
 import type { FileScope, PhoneNavigation } from "../routes";
-import {
-  SelectionBar,
-  StockPromptSheet,
-  usePhoneStock,
-  type PhoneSelection,
-  type PhoneStockServices,
-} from "../stock";
+import { SelectionBar, StockPromptSheet, usePhoneStock, type PhoneStockContext } from "../stock";
 
 export type PhoneFilesApi = {
   list(this: void, id: string): Promise<FilesResponse>;
@@ -199,8 +193,7 @@ export function FileScreen({
   path,
   line,
   files,
-  stock,
-  selection,
+  services,
   notify,
   navigation,
 }: {
@@ -208,15 +201,14 @@ export function FileScreen({
   path: string;
   line: number | null;
   files: PhoneFilesApi;
-  stock: PhoneStockServices;
-  selection: PhoneSelection;
+  services: PhoneStockContext;
   notify: (text: string) => void;
   navigation: PhoneNavigation;
 }) {
   const conversation = scope.collection === "conversations" ? scope.id : null;
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     conversation,
-    { stock, selection },
+    services,
     notify,
     navigation,
   );
@@ -274,6 +266,7 @@ export function FileScreen({
         tracker={tracker}
         onCompose={session ? (kind, quote) => session.compose(kind, path, quote) : null}
       />
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
     </>
   );

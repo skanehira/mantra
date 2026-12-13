@@ -1,5 +1,5 @@
 import { foldOpen } from "../../lib/files/markdown-fold";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import type { DesignResponse } from "../../../shared/api/design";
 import type { PrCheck, PrFile, PrResponse } from "../../../shared/api/pr";
@@ -16,6 +16,8 @@ import { useViewerScope } from "../images";
 import { Markdown, FoldHeading, useFoldStates, type OpenImages } from "../Markdown";
 import {
   Footer,
+  withNotices,
+  type PhoneNotices,
   Loading,
   notFoundMessage,
   primaryButton,
@@ -291,7 +293,14 @@ function DesignReview({ issue, services }: { issue: IssueView; services: PhoneSe
       </>
     );
   if (!data) return <Loading title={issueTitle(issue)} onBack={navigation.back} />;
-  return <DesignReviewView issue={issue} design={data} services={services} />;
+  return (
+    <DesignReviewView
+      key={data.designConversationId}
+      issue={issue}
+      design={data}
+      services={services}
+    />
+  );
 }
 
 function DesignReviewView({
@@ -307,7 +316,7 @@ function DesignReviewView({
   useViewerScope(navigation.closeViewer);
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet) === "feedback";
   const { busy, run } = useAction(services);
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     design.designConversationId,
     services.conversations,
     services.flash.show,
@@ -357,6 +366,7 @@ function DesignReviewView({
           </button>
         </Footer>
       ) : null}
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet ? (
         <TextSheet
@@ -489,7 +499,7 @@ function PrReview({ issue, services }: { issue: IssueView; services: PhoneServic
       </>
     );
   if (!data) return <Loading title={issueTitle(issue)} onBack={navigation.back} />;
-  return <PrReviewView issue={issue} pr={data} services={services} />;
+  return <PrReviewView key={data.implConversationId} issue={issue} pr={data} services={services} />;
 }
 
 function PrReviewView({
@@ -507,7 +517,7 @@ function PrReviewView({
   const [body, setBody] = useState(false);
   const { busy, run } = useAction(services);
   const conversation = pr.implConversationId;
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     conversation,
     services.conversations,
     services.flash.show,
@@ -663,6 +673,7 @@ function PrReviewView({
           ) : null}
         </Footer>
       ) : null}
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet ? (
         <TextSheet
@@ -782,36 +793,15 @@ function IssueSummary({ issue, services }: { issue: IssueView; services: PhoneSe
   );
 }
 
-function IssueConversation({
-  issue,
-  tail,
-  services,
-}: {
-  issue: IssueView;
-  tail: boolean;
-  services: PhoneServices;
-}) {
-  const conversation = assignedIssueConversation(issue);
-  if (!conversation) return <IssueSummary issue={issue} services={services} />;
-  return (
-    <ConversationScreen
-      key={conversation.id}
-      id={conversation.id}
-      tail={tail}
-      services={services.conversations}
-      navigation={services.navigation}
-      title={() => issueTitle(issue)}
-    />
-  );
-}
-
 export function IssueScreen({
+  notices,
   id,
   page,
   tail,
   services,
 }: {
   id: string;
+  notices: PhoneNotices;
   page: IssuePage;
   tail: boolean;
   services: PhoneServices;
@@ -826,9 +816,10 @@ export function IssueScreen({
   );
   useSyncExternalStore(watch, unchanged);
   useSyncExternalStore(services.inbox.inbox.subscribe, services.inbox.inbox.snapshot);
-  if (page === "unavailable") return <UnavailableScreen navigation={services.navigation} />;
+  const show = (content: ReactNode) => withNotices(notices, content);
+  if (page === "unavailable") return show(<UnavailableScreen navigation={services.navigation} />);
   if (error)
-    return (
+    return show(
       <>
         <TopBar title="issue" onBack={services.navigation.back} />
         <ScreenMessage
@@ -840,27 +831,42 @@ export function IssueScreen({
           navigation={services.navigation}
           onReload={services.reload}
         />
-      </>
+      </>,
     );
-  if (!issue) return <Loading title="issue" onBack={services.navigation.back} />;
+  if (!issue) return show(<Loading title="issue" onBack={services.navigation.back} />);
   const screen = page === "state" ? issueScreen(issue) : page;
   switch (screen) {
     case "design":
-      return <DesignReview issue={issue} services={services} />;
+      return show(<DesignReview issue={issue} services={services} />);
     case "diff":
-      return <PrReview issue={issue} services={services} />;
+      return show(<PrReview issue={issue} services={services} />);
     case "stopped":
-      return <StoppedIssue issue={issue} services={services} />;
+      return show(<StoppedIssue issue={issue} services={services} />);
     case "summary":
-      return <IssueSummary issue={issue} services={services} />;
+      return show(<IssueSummary issue={issue} services={services} />);
     case "new":
     case "edit":
-      return issue.state === "draft" ? (
-        <IssueNewScreen project={issue.projectId} draft={issue} services={services} />
-      ) : (
-        <UnavailableScreen navigation={services.navigation} />
+      return show(
+        issue.state === "draft" ? (
+          <IssueNewScreen project={issue.projectId} draft={issue} services={services} />
+        ) : (
+          <UnavailableScreen navigation={services.navigation} />
+        ),
       );
-    case "conversation":
-      return <IssueConversation issue={issue} tail={tail} services={services} />;
+    case "conversation": {
+      const conversation = assignedIssueConversation(issue);
+      if (!conversation) return show(<IssueSummary issue={issue} services={services} />);
+      return (
+        <ConversationScreen
+          key={conversation.id}
+          id={conversation.id}
+          tail={tail}
+          services={services.conversations}
+          navigation={services.navigation}
+          title={() => issueTitle(issue)}
+          notices={notices}
+        />
+      );
+    }
   }
 }

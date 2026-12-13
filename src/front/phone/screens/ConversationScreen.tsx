@@ -15,7 +15,7 @@ import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
 import type { CompletionAnswer } from "../../buffer/completion-window";
 import { loadingSkills } from "../../lib/conversation/completion";
-import { fitPromptToViewport, usePromptCompletion } from "../PromptCompletion";
+import { usePromptCompletion } from "../PromptCompletion";
 import type {
   ConversationEnvironment,
   ConversationStore,
@@ -65,7 +65,14 @@ import {
   type PhoneStockServices,
   type SelectionTracker,
 } from "../stock";
-import { notFoundMessage, ScreenMessage, Sheet, SheetButton, TopBar } from "../parts";
+import {
+  notFoundMessage,
+  ScreenMessage,
+  Sheet,
+  SheetButton,
+  TopBar,
+  type PhoneNotices,
+} from "../parts";
 import type { PhoneNavigation } from "../routes";
 import { ConversationWorking, StatusRow, StatusSheet } from "../StatusRow";
 import { UndoBar, UndoController } from "../undo-bar/UndoBar";
@@ -1317,7 +1324,7 @@ function Composer({
     await conversation.upload([...(files ?? [])]);
   };
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-surface p-2 compact-prompt:gap-1 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:border-0 inline-prompt:p-0 landscape-prompt:w-2/3">
+    <div className="phone-composer flex shrink-0 flex-col gap-2 border-t border-line bg-surface p-2 compact-prompt:gap-1 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:border-0 inline-prompt:p-0 landscape-prompt:w-2/3">
       {completion.panel}
       <div className="flex shrink-0 items-end gap-1 inline-prompt:min-w-0 inline-prompt:flex-1">
         <button
@@ -1341,7 +1348,7 @@ function Composer({
         <button
           type="button"
           disabled={conversation.sending || conversation.sendingNow || conversation.retracting}
-          className="button-content h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
+          className="button-content h-11 min-w-11 shrink-0 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
           onClick={() => void conversation.send()}
         >
           送る
@@ -1716,14 +1723,14 @@ function ConversationView({
   navigation,
   title,
   parent,
-  banner,
+  notices,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
   navigation: PhoneNavigation;
   title: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent: string | null;
-  banner?: ReactNode;
+  notices?: PhoneNotices;
 }) {
   const { store, services } = conversation;
   useViewerScope(navigation.closeViewer);
@@ -1731,7 +1738,13 @@ function ConversationView({
   const [closing, setClosing] = useState<RemainingRow[]>([]);
   const [busy, setBusy] = useState(false);
   const notify = (text: string) => conversation.notify(text);
-  const { session, host, tracker } = usePhoneStock(store.id, services, notify, navigation, store);
+  const { session, host, tracker, failure } = usePhoneStock(
+    store.id,
+    services,
+    notify,
+    navigation,
+    store,
+  );
   const stock = session!;
   const connected = useSyncExternalStore(
     services.connection.subscribe,
@@ -1854,14 +1867,11 @@ function ConversationView({
   }));
   return (
     <>
-      <div
-        ref={fitPromptToViewport}
-        className="mt-[var(--prompt-top,0px)] grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] [container:chat/size]"
-      >
-        <div className="min-h-0 flex-1 [container:prompt/size]">
-          <div className="flex h-full flex-col landscape-prompt:flex-row">
-            <div className="flex flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
-              {banner}
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] [container:chat/size]">
+        <div className="phone-chat-body col-start-1 row-start-1 min-h-0 [container:prompt/size]">
+          <div className="phone-chat-layout flex h-full flex-col landscape-prompt:flex-row">
+            <div className="phone-chat-scroll flex flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
+              {notices?.banner}
               <TopBar
                 title={heading}
                 onBack={navigation.back}
@@ -1928,7 +1938,9 @@ function ConversationView({
             <Composer conversation={conversation} navigation={navigation} fresh={fresh} />
           </div>
         </div>
-        <div className="phone-feedback empty:hidden">
+        <UndoBar controller={conversation.undo}>
+          {failure}
+          {notices?.flash}
           {conversation.message ? (
             <p
               role="alert"
@@ -1937,9 +1949,8 @@ function ConversationView({
               {conversation.message}
             </p>
           ) : null}
-          <UndoBar controller={conversation.undo} />
           {conversation.unsent || conversation.imagesLost ? (
-            <div className="order-first flex gap-2 bg-surface px-2">
+            <div className="flex gap-2 bg-surface px-2">
               {conversation.unsent ? (
                 <p
                   role="alert"
@@ -1955,7 +1966,7 @@ function ConversationView({
               ) : null}
             </div>
           ) : null}
-        </div>
+        </UndoBar>
       </div>
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet === "more" ? (
@@ -2051,7 +2062,7 @@ export function ConversationScreen({
   navigation,
   title = conversationTitle,
   parent = null,
-  banner,
+  notices,
 }: {
   id: string;
   tail: boolean;
@@ -2059,7 +2070,7 @@ export function ConversationScreen({
   navigation: PhoneNavigation;
   title?: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent?: string | null;
-  banner?: ReactNode;
+  notices?: PhoneNotices;
 }) {
   const [conversation] = useState(() => new PhoneConversation(services.store(id), services));
   useSyncExternalStore(conversation.subscribe, conversation.snapshot);
@@ -2075,7 +2086,7 @@ export function ConversationScreen({
   if (error && !opening)
     return (
       <>
-        {banner}
+        {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <ScreenMessage
           message={
@@ -2086,16 +2097,18 @@ export function ConversationScreen({
           navigation={navigation}
           onReload={() => void mutate()}
         />
+        {notices?.flash}
       </>
     );
   if (!opening || !conversation.store.state.data)
     return (
       <>
-        {banner}
+        {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <p role="status" className="flex-1 p-4 text-[13px] text-muted">
           読み込んでいます
         </p>
+        {notices?.flash}
       </>
     );
   return (
@@ -2105,7 +2118,7 @@ export function ConversationScreen({
       navigation={navigation}
       title={title}
       parent={parent}
-      banner={banner}
+      notices={notices}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type MouseEvent, type ReactNode, type RefCallback } from "react";
+import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
 
@@ -208,20 +208,19 @@ export function Sheet({
   title: string;
   onClose: () => void;
   closeLabel?: string;
-  fitInput?: RefCallback<HTMLDivElement>;
+  fitInput?: boolean;
   details?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div
-      ref={fitInput}
-      className={`fixed inset-x-0 top-[var(--prompt-top,0px)] bottom-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "[container:prompt/size]" : ""}`}
+      className={`fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-label={title}
-        className={`${fitInput ? "flex max-h-full flex-col compact-prompt:pb-0" : "max-h-[80%]"} overflow-y-auto rounded-t-xl bg-surface pb-4`}
+        className={`${fitInput ? "phone-stock-sheet flex max-h-full flex-col compact-prompt:pb-0" : "max-h-[80%]"} overflow-y-auto rounded-t-xl bg-surface pb-4`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
@@ -372,6 +371,18 @@ export function createFlash(
       };
     },
   };
+}
+
+export type PhoneNotices = { banner: ReactNode; flash: ReactNode };
+
+export function withNotices(notices: PhoneNotices, content: ReactNode) {
+  return (
+    <>
+      {notices.banner}
+      {content}
+      {notices.flash}
+    </>
+  );
 }
 
 export function FlashLine({ flash }: { flash: Pick<Flash, "snapshot" | "subscribe"> }) {

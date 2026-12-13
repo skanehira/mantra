@@ -183,13 +183,27 @@ it("（US-081）会話のプロバイダーの変更が先に届くと、遅れ�
   expect(field().value).toBe("/current ");
 });
 
-it("（US-081）ファイルから質問を書くときは送り先のスキルを使い、切り替えと再接続の後に取り直しても引用を保ち、ストックするまで保存しない", async () => {
-  const { services, conversation } = appServices("/conversations/c2/file?path=order.ts", {
+function stockFile() {
+  return appServices("/conversations/c2/file?path=order.ts", {
     files: () => ({
       list: async () => ({ files: ["order.ts"], truncated: false, changed: [] }),
       content: async () => ({ kind: "text", path: "order.ts", content: "在庫", size: 6 }),
     }),
   });
+}
+
+async function askAboutStock() {
+  const range = document.createRange();
+  range.selectNodeContents(screen.getByText("在庫").firstChild!);
+  const selection = document.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const ask = await screen.findByRole("button", { name: "質問" });
+  await act(async () => fireEvent.click(ask));
+}
+
+it("（US-081）ファイルから質問を書くときは送り先のスキルを使い、切り替えと再接続の後に取り直しても引用を保ち、ストックするまで保存しない", async () => {
+  const { services, conversation } = stockFile();
   let receive: (message?: ServerMessage) => void = () => {};
   services.conversations.stock.watch = (_id, listener) => {
     receive = listener;
@@ -201,13 +215,7 @@ it("（US-081）ファイルから質問を書くときは送り先のスキル�
     .mockResolvedValueOnce(skills("after"))
     .mockReturnValue(next.promise);
   await openPhone(services);
-  const range = document.createRange();
-  range.selectNodeContents(screen.getByText("在庫").firstChild!);
-  const selection = document.getSelection()!;
-  selection.removeAllRanges();
-  selection.addRange(range);
-  const ask = await screen.findByRole("button", { name: "質問" });
-  await act(async () => fireEvent.click(ask));
+  await askAboutStock();
   const question = field("質問");
   await write(question, "/");
   const previous = button("/before");
@@ -380,8 +388,8 @@ it("設定で切り替えを保存すると会話の再取得中も「足す」�
   expect(fixture.api.commands.mock.calls).toEqual([["c1"], ["c1"]]);
 });
 
-async function savingQuestion() {
-  const fixture = conversationFixture(snapshot(), [assistantText(1, "在庫")]);
+async function savingQuestion(data = snapshot()) {
+  const fixture = conversationFixture(data, [assistantText(1, "在庫")]);
   const { services } = appServices("/conversations/c1", {}, fixture);
   fixture.api.commands.mockResolvedValue(skills("dev"));
   const saved = deferred<void>();
@@ -391,16 +399,10 @@ async function savingQuestion() {
     return add(...args);
   });
   await openPhone(services);
-  const range = document.createRange();
-  range.selectNodeContents(screen.getByText("在庫").firstChild!);
-  const selection = document.getSelection()!;
-  selection.removeAllRanges();
-  selection.addRange(range);
-  const ask = await screen.findByRole("button", { name: "質問" });
-  await act(async () => fireEvent.click(ask));
+  await askAboutStock();
   await write(field("質問"), "/de");
   fireEvent.click(button("ストックする"));
-  return { saved, stockApi: fixture.stockApi, add };
+  return { saved, stockApi: fixture.stockApi, add, clock: fixture.clock };
 }
 
 it("ストックの保存中に補完すると文と引用を残し、再保存では作った項目を更新する", async () => {
@@ -415,6 +417,138 @@ it("ストックの保存中に補完すると文と引用を残し、再保存�
   expect(stockApi.add).toHaveBeenCalledTimes(1);
   expect(stockApi.edit.mock.calls).toEqual([["stock-1", "/dev "]]);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("質問の保存に失敗するとシート内に理由が出て、保存中に補完した文と引用で再試行できる", async () => {
+  const { saved, stockApi } = await savingQuestion();
+  fireEvent.click(button("/dev"));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+
+  const sheet = within(screen.getByRole("dialog", { name: "質問" }));
+  expect(sheet.getByRole("alert").textContent).toBe("質問を保存できません");
+  expect(sheet.getByText("在庫")).toBeVisible();
+  expect(field("質問").value).toBe("/dev ");
+  await act(async () => fireEvent.click(button("ストックする")));
+  const quote = {
+    kind: "conversation",
+    mode: "char",
+    text: "在庫",
+    start: { seq: 1, line: 0, col: 0 },
+    end: { seq: 1, line: 0, col: 2 },
+  };
+  expect(stockApi.add.mock.calls).toEqual([
+    ["c1", { kind: "question", text: "/de", quote }],
+    ["c1", { kind: "question", text: "/dev ", quote }],
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("閉じた質問の失敗は別の指示を閉じてから会話に3秒出し、指示には空欄の理由だけを出す", async () => {
+  const { saved, stockApi, clock } = await savingQuestion();
+  fireEvent.click(button("閉じる"));
+  await act(async () => fireEvent.click(button("指示")));
+  await act(async () => fireEvent.click(button("ストックする")));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+
+  const dialog = screen.getByRole("dialog", { name: "指示" });
+  expect(within(dialog).getByRole("alert").textContent).toBe(
+    "内容が空です。書いてからストックしてください",
+  );
+  expect(screen.queryByText("質問を保存できません")).toBeNull();
+  act(() => clock.advance(3000));
+  expect(stockApi.add).toHaveBeenCalledTimes(1);
+  await write(field("指示"), "直してください");
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+
+  fireEvent.click(button("閉じる"));
+  act(() => clock.advance(2999));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => clock.advance(1));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("閉じた質問と指示の失敗は届いた順に3秒ずつ出し、途中で別のシートを開いた時間は数えない", async () => {
+  const { saved, stockApi, clock } = await savingQuestion();
+  fireEvent.click(button("閉じる"));
+  const instruction = deferred<never>();
+  stockApi.add.mockReturnValueOnce(instruction.promise);
+  await act(async () => fireEvent.click(button("指示")));
+  await write(field("指示"), "追記");
+  fireEvent.click(button("ストックする"));
+  fireEvent.click(button("閉じる"));
+  await act(async () => fireEvent.click(button("質問")));
+  await write(field("質問"), "入荷予定は？");
+
+  await act(async () => instruction.reject(new Error("指示を保存できません")));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+  act(() => clock.advance(6000));
+  expect(field("質問")).toHaveValue("入荷予定は？");
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(button("閉じる"));
+  expect(screen.getByRole("alert").textContent).toBe("指示を保存できません");
+
+  act(() => clock.advance(1000));
+  fireEvent.click(button("この会話"));
+  act(() => clock.advance(3000));
+  fireEvent.click(button("閉じる"));
+  act(() => clock.advance(1999));
+  expect(screen.getByRole("alert").textContent).toBe("指示を保存できません");
+  act(() => clock.advance(1));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => clock.advance(2999));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => clock.advance(1));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("画像を見ているときに届いた質問の失敗は、ビューアを閉じなくても3秒間読める", async () => {
+  const data = snapshot();
+  data.draft = { text: "", images: ["img"], updatedAt: 1, updatedBy: "pc" };
+  const { saved, clock } = await savingQuestion(data);
+  fireEvent.click(button("閉じる"));
+  fireEvent.click(button("添えた画像 1"));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+
+  expect(screen.getByRole("dialog", { name: "画像のビューア" })).toBeVisible();
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => clock.advance(2999));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => clock.advance(1));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+async function closedFileQuestion() {
+  const { services, conversation } = stockFile();
+  const saved = deferred<never>();
+  conversation.stockApi.add.mockReturnValue(saved.promise);
+  await openPhone(services);
+  await askAboutStock();
+  await write(field("質問"), "残数は？");
+  fireEvent.click(button("ストックする"));
+  fireEvent.click(button("閉じる"));
+  return { saved, services, conversation };
+}
+
+it("ファイルで閉じた質問の失敗は画面を再表示したときに出し、別の会話に移ったら消す", async () => {
+  const { saved, services, conversation } = await closedFileQuestion();
+  act(() => conversation.setVisible(false));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+  act(() => conversation.clock.advance(3000));
+  act(() => conversation.setVisible(true));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  await act(async () => services.navigation.open("/conversations/c1"));
+  expect(field()).toBeVisible();
+  expect(screen.queryByText("質問を保存できません")).toBeNull();
+});
+
+it("ファイルの質問を保存中に別の会話へ移っても遅れた失敗を移動先には出さない", async () => {
+  const { saved, services, conversation } = await closedFileQuestion();
+  await act(async () => services.navigation.open("/conversations/c1"));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+
+  expect(conversation.stockApi.add).toHaveBeenCalledTimes(1);
+  expect(field()).toBeVisible();
+  expect(screen.queryByText("質問を保存できません")).toBeNull();
 });
 
 it("閉じた質問の保存が完了しても、後から開いた指示は保存中のまま引用が残る", async () => {

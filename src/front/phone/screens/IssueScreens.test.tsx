@@ -2,10 +2,12 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { DesignResponse } from "../../../shared/api/design";
 import type { PrResponse } from "../../../shared/api/pr";
+import { deferred } from "../../deferred.test-support";
 import { base, check, file } from "../../pages/issue/pr.test-support";
 import { IssueApiError } from "../../pages/issue/issue-api";
 import { issueApi, issueView } from "../../pages/issue/issue.test-support";
 import { appServices, openPhone } from "../app.test-support";
+import type { PhoneServices } from "../PhoneApp";
 import { createMemoryNavigation } from "../phone.test-support";
 
 beforeEach(() => {
@@ -333,6 +335,141 @@ function selectAcross(from: string, to: string) {
   document.getSelection()!.removeAllRanges();
   document.getSelection()!.addRange(range);
 }
+
+function issueUpdate(services: PhoneServices) {
+  let changed = () => {};
+  services.watchIssue = (_id, receive) => {
+    changed = receive;
+    return () => {};
+  };
+  return () => act(async () => changed());
+}
+
+async function askAboutDiff(path: RegExp, line: string) {
+  fireEvent.click(screen.getByRole("button", { name: path }));
+  selectAcross(line, line);
+  act(() => {
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "質問" })));
+}
+
+it.each([
+  { page: "設計レビュー", id: "design-1", path: /docs\/stock\.md/, line: "予約時に確保する" },
+  { page: "PR の確認", id: "impl-1", path: /src\/calendar\/holiday\.ts/, line: "return days" },
+])(
+  "（US-081）$page を開いた後に担当会話が決まると、その会話の候補を使い、同じ送り先の再取得では質問と引用を残す",
+  async ({ page, id, path, line }) => {
+    const { services, conversation } = page === "設計レビュー" ? reviewing() : waitingMerge();
+    const changed = issueUpdate(services);
+    if (page === "設計レビュー") {
+      vi.mocked(services.design.get).mockResolvedValueOnce({
+        ...design,
+        designConversationId: null,
+        files: [],
+      });
+    } else {
+      vi.mocked(services.pr.get).mockResolvedValueOnce({
+        ...base,
+        implConversationId: null,
+        files: [],
+      });
+    }
+    conversation.api.files.mockResolvedValue({ files: ["src/order.ts"], truncated: false });
+    await openPhone(services);
+
+    await changed();
+    await askAboutDiff(path, line);
+    const input = screen.getByRole("textbox", { name: "質問" });
+    await act(async () => {
+      input.focus();
+      fireEvent.change(input, { target: { value: "見て。@sr" } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "src/order.ts" }));
+    if (page === "設計レビュー") {
+      vi.mocked(services.design.get).mockResolvedValue({ ...design, headCommit: "b".repeat(40) });
+    } else {
+      vi.mocked(services.pr.get).mockResolvedValue({
+        ...base,
+        implConversationId: id,
+        files: [file],
+        fetchedAt: base.fetchedAt + 1,
+      });
+    }
+    await changed();
+
+    expect(conversation.api.files.mock.calls).toEqual([[id]]);
+    const sheet = within(screen.getByRole("dialog", { name: "質問" }));
+    expect(sheet.getByRole("textbox")).toHaveValue("見て。@src/order.ts ");
+    expect(sheet.getByText(line)).toBeVisible();
+  },
+);
+
+it.each([
+  { page: "設計レビュー", path: /docs\/stock\.md/, line: "予約時に確保する" },
+  { page: "PR の確認", path: /src\/calendar\/holiday\.ts/, line: "return days" },
+])(
+  "$page の担当が変わると前の担当への保存失敗は表示中も順番待ちも消える",
+  async ({ page, path, line }) => {
+    const { services, conversation } = page === "設計レビュー" ? reviewing() : waitingMerge();
+    const changed = issueUpdate(services);
+    const first = deferred<never>();
+    const second = deferred<never>();
+    conversation.stockApi.add
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await openPhone(services);
+    await askAboutDiff(path, line);
+    const submitAndClose = (value: string) => {
+      fireEvent.change(screen.getByRole("textbox", { name: "質問" }), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    };
+    submitAndClose("期限は？");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "質問" })));
+    submitAndClose("対象は？");
+    expect(conversation.stockApi.add).toHaveBeenCalledTimes(2);
+    await act(async () => first.reject(new Error("期限の質問を保存できません")));
+    await act(async () => second.reject(new Error("対象の質問を保存できません")));
+    expect(screen.getByRole("alert").textContent).toBe("期限の質問を保存できません");
+
+    if (page === "設計レビュー") {
+      vi.mocked(services.design.get).mockResolvedValue({
+        ...design,
+        designConversationId: "design-2",
+      });
+    } else {
+      vi.mocked(services.pr.get).mockResolvedValue({
+        ...base,
+        implConversationId: "impl-2",
+        files: [file],
+      });
+    }
+    await changed();
+    expect(screen.getByRole("button", { name: path })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => conversation.clock.advance(3000));
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+it("設計の担当会話が変わると前の質問を閉じ、ブラウザの戻るで設計を開く前の画面に戻る", async () => {
+  const { services } = reviewing();
+  const navigation = createMemoryNavigation("/");
+  navigation.open("/issues/i1/design");
+  services.navigation = navigation;
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutDiff(/docs\/stock\.md/, "予約時に確保する");
+  expect(screen.getByRole("dialog", { name: "質問" })).toBeVisible();
+
+  vi.mocked(services.design.get).mockResolvedValue({ ...design, designConversationId: "design-2" });
+  await changed();
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => navigation.browserBack());
+  expect(navigation.current()).toBe("/");
+});
 
 it("（US-081）PR の差分で削除の行から前後の文脈の行までを選んで指示をストックすると、削除の行は元の側、文脈の行は新しい側の行番号で引用する", async () => {
   const { services, conversation } = waitingMerge();
