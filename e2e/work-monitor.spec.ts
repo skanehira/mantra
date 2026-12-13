@@ -183,6 +183,18 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(clipped);
       await capture(page, state);
     }
+
+    await page.keyboard.press("]");
+    await page.keyboard.press("t");
+    const pending = timeline.getByRole("option", { name: /^状態\s+未着手/ });
+    await expect(pending).toBeVisible();
+    await expect(name).toHaveAttribute("aria-selected", "true");
+    await capture(page, "未着手の計画に切り替えた状態");
+    await page.keyboard.press("/");
+    await page.getByRole("textbox", { name: "検索" }).fill("状態  未着手");
+    await expect(pending).toHaveAttribute("aria-selected", "true");
+    await expect(pending.locator("mark").first()).toBeVisible();
+    await capture(page, "状態と未着手を続けて検索し、一致した文字と区切りに色が付いた状態");
   } finally {
     await request.post(`${path}/stop`);
   }

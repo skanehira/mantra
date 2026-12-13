@@ -460,6 +460,30 @@ describe("部品のウィンドウの Space の候補", () => {
 });
 
 describe("部品のウィンドウの検索", () => {
+  it.each([
+    { cols: ["状態", "未着手"], query: "態  未", matches: ["態", "  ", "未"] },
+    { cols: ["○ İ", "未着手", "0.00%"], query: "未着手", matches: ["未着手"] },
+    {
+      cols: ["○ 注文  CSV", "未着手", "0.00%"],
+      query: "  ",
+      matches: ["  ", "  ", "  "],
+    },
+  ])(
+    "「$query」で移った行は列内と区切りの一致した文字だけに色が付く",
+    ({ cols, query, matches }) => {
+      const row = cols.join("  ");
+      const { window } = setup([text("先頭"), { kind: "row", text: row, cols }]);
+
+      press(window, "/");
+      fireEvent.change(screen.getByRole("textbox", { name: "検索" }), { target: { value: query } });
+
+      expect(cursorText(window)).toBe(row);
+      expect([...window.querySelectorAll("mark.bg-sel")].map((mark) => mark.textContent)).toEqual(
+        matches,
+      );
+    },
+  );
+
   it("/ で一致した行へ移り、n / N で次と前の一致へ移り、Esc で始めた行へ戻る。語に大文字があるときだけ大文字と小文字を区別する", () => {
     const { window } = setup([
       text("alpha"),
