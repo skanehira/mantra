@@ -389,6 +389,27 @@ input, textarea, select { color:var(--ink); }
 .pr-scope .pr-row:has(>span:empty) { display:flex; justify-content:flex-end; }
 .pr-scope .pr-row:has(>span:empty) .pr-val { flex-basis:calc(66% - 12px); }
 @container (max-width:610px) { .pr-scope .pr-row:has(>span:empty) .pr-val { flex-basis:100%; } }
+/* スマホの一覧。幅は端末を囲むスケッチの余白を除いた一覧の幅で判定する。 */
+.p-list { container-type:inline-size; background:var(--ground); font-weight:500; font-variant-numeric:tabular-nums; }
+.p-list :focus-visible { outline-offset:-3px; }
+.p-list button:active { background:var(--sel); }
+.p-title, .p-status { display:flex; gap:9px; align-items:baseline; }
+.p-title { font-size:15px; line-height:22px; }
+.p-status { margin-top:3px; font-size:14px; line-height:20px; word-break:normal; }
+.p-clamp { min-width:0; overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.p-meta { display:none; }
+.p-meter { display:grid; grid-template-columns:62px minmax(28px,1fr) 88px 60px; gap:6px; align-items:center; width:100%; min-height:44px; padding:0 16px 0 20px; white-space:nowrap; }
+.p-meter b { font:600 14px "JetBrains Mono",monospace; letter-spacing:-.05em; }
+.p-tasks li { display:grid; grid-template-columns:15px minmax(0,1fr) auto 60px; gap:8px; align-items:center; min-height:36px; font-size:13px; line-height:19px; position:relative; }
+.p-tasks li:not(:last-child)::after { content:""; position:absolute; top:calc(50% + 9px); left:7px; height:calc(100% - 18px); width:1px; background:var(--line); }
+@container (max-width:360px) {
+  .p-status .p-project, .p-title .p-time { display:none; }
+  .p-meta { display:flex; align-items:baseline; gap:12px; margin-top:3px; }
+  .p-title .p-subject { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; word-break:normal; }
+  .p-meter { grid-template-columns:57px minmax(24px,1fr) 86px 57px; padding-right:12px; gap:4px; }
+  .p-meter b { font-size:13px; }
+  .p-tasks li { gap:5px; }
+}
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -590,7 +611,7 @@ const LIST = [
   { sect: "判断待ち", project: "shop-api", title: "#42 在庫の引き当てを追加する", why: "設計の承認", ago: "12分前", unread: true, go: { s: "issue", project: "shop-api", issue: 42, tab: 1 } },
   { sect: "指示待ち", project: "notes-cli", title: "会話: README の見直し", why: "構成の案を 3 つ出しました", ago: "8分前", unread: true, go: { s: "conv", project: "notes-cli", conv: 0 } },
   { sect: "指示待ち", project: "shop-api", title: "会話: エラー処理の調査", why: "原因は再試行の上限でした", ago: "2時間前", go: { s: "conv", project: "shop-api", conv: 1 } },
-  { sect: "作業中", project: "shop-api", title: "#43 注文 CSV の文字化けを直す", why: "実装 11分 · Bash(npm test -- csv)", phoneWhy: "37.50% · 11分 · 文字コードの判定を直す", ago: "1分前", go: { s: "issue", project: "shop-api", issue: 43, tab: 0 } },
+  { sect: "作業中", project: "shop-api", title: "#43 注文 CSV の文字化けを直す", why: "実装 11分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "issue", project: "shop-api", issue: 43, tab: 0 } },
   { sect: "作業中", project: "booking-web", title: "#7 予約の変更画面を作る", why: "設計 4分 · Read(docs/design/DESIGN.md)", ago: "30秒前", go: { s: "issue", project: "booking-web", issue: 7, tab: 0 } },
 ];
 const SECTIONS = [["判断待ち", "判断しないと作業が進まないもの"], ["指示待ち", "作業が一区切りし、次の指示を待つもの"], ["作業中", "AI が作業しているもの"]];
@@ -4020,6 +4041,104 @@ function PSheet({ title, onClose, children, closeLabel = "閉じる" }) {
     </div>
   );
 }
+/* 一覧とプロジェクトで同じ計画を開く。割合は計画全体の値とタスクごとの値を別に持つ。 */
+const P_CSV = { ...LIST[6], stage:"実装", active:"文字コードの判定を直す", pct:37.5, elapsed:"11分",
+  tasks:[["done","不具合を再現する",100],["doing","文字コードの判定を直す",50],["todo","出力した CSV を検証する",0],["todo","変更をレビューする",0]] };
+const P_DESIGN = { ...LIST[7], stage:"設計", active:"4分 · Read(docs/design/DESIGN.md)" };
+const P_SAMPLE = [
+  LIST[3], LIST[1], LIST[4], P_CSV,
+  { sect:"作業中", project:"booking-web", title:"会話: 予約通知の重複を防ぐ", ago:"3分前", why:"レビュー 3分", go:{ s:"conv", project:"booking-web", conv:2 },
+    stage:"レビュー", active:"再送時の二重通知を防ぐテストを追加する", pct:75, elapsed:"1時間12分",
+    tasks:[["done","通知の送信条件を調べる",100],["done","重複を防ぐ処理を入れる",100],["done","レビューの指摘を確認する",100],["doing","再送時の二重通知を防ぐテストを追加する",0]] },
+  { sect:"作業中", project:"shop-api", title:"#48 商品検索の応答を速くする", ago:"20秒前", why:"実装 6分", go:{ s:"issue", project:"shop-api", issue:48, tab:0 },
+    stage:"実装", active:"検索条件ごとの時間を計測する", pct:12.5, elapsed:"6分",
+    tasks:[["doing","検索条件ごとの時間を計測する",50],["todo","クエリを改善する",0],["todo","負荷を再計測する",0],["todo","差分を確認する",0]] },
+  P_DESIGN,
+];
+const P_GROUPS = {
+  判断待ち:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
+  指示待ち:["text-accent","M4 6l6 6-6 6M13 18h7"],
+  作業中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
+};
+const P_NESTED = { ...P_CSV, elapsed:null, answers:1, tasks:[
+  ["done","不具合を再現する",100], ["doing","文字コードの判定",50],
+  ["done","入力形式を確認する",100,1], ["doing","文字コードの判定を直す",0,1],
+  ["block","出力した CSV を検証する",0], ["todo","変更をレビューする",0],
+] };
+function PTasks({ row, state, retry }) {
+  const message = { loading:"タスクを読み込んでいます", error:"タイムラインを読み込めませんでした。", cached:"タイムラインを読み込めませんでした。前に読めた内容を出しています。", empty:"タスクの木はまだありません。" }[state];
+  return (
+    <div className="pl-5 pr-4 py-2" style={{background:"color-mix(in srgb,var(--accent) 4%,white)"}}>
+      {message && <div className="flex items-center gap-2 text-[13px] text-muted">
+        <span role="status" className="flex-1">{message}</span>
+        {["error","cached"].includes(state) && <button onClick={retry} className="h-11 px-2 text-accent font-bold">再読み込み</button>}
+      </div>}
+      {(!message || state === "cached") && <ol aria-label={row.title + "のタスク"} className="p-tasks">
+        {row.tasks.map(([status, name, pct, depth = 0], i) => {
+          const [mark, tone, label] = ST[status];
+          return <li key={i} style={{marginLeft:12 * Math.min(depth, 3)}} className={status === "doing" ? "font-bold text-ink" : "text-muted"}>
+            <span className={tone + " text-center text-[15px]"} aria-hidden="true">{mark}</span>
+            <span className="p-clamp">{name}</span>
+            <span className={tone + " text-xs"}>{label}</span><span className="text-right text-xs">{pct.toFixed(2)}%</span>
+          </li>;
+        })}
+      </ol>}
+    </div>
+  );
+}
+function PWorkList({ groups, project, seen, openRow, sample }) {
+  const [opened, setOpened] = useState(() => ["tasks","loading","error","cached","empty","nested"].includes(sample) ? { key:goKey(P_CSV.go), state:sample } : null);
+  const panel = useRef(null);
+  useLayoutEffect(() => {
+    if (opened) panel.current?.scrollIntoView({ block:"nearest" });
+  }, [opened]);
+  const renderRow = (item) => {
+    let x = item;
+    if (sample === "warning" && item === P_CSV) x = { ...item, warning:"裏の作業が反応しません: サブエージェント 1 体" };
+    if (sample === "nested" && item === P_CSV) x = P_NESTED;
+    const key = goKey(x.go), unread = x.unread && !seen.has(key);
+    const meter = x.pct != null && !x.warning, open = meter && opened?.key === key;
+    const tone = x.warning || x.sect === "判断待ち" ? "text-wait" : x.stage ? "text-ink" : "text-muted";
+    return <div key={key} className="border-b border-line">
+      <button type="button" onClick={() => openRow(x)} className={"block w-full text-left pl-5 pr-4 pt-2 min-h-11 " + (meter ? "" : "pb-2.5")}>
+        <span className="p-title relative">
+          {unread && <span className="absolute -left-3.5 top-2 rounded-full w-[7px] h-[7px] bg-accent" aria-label="未読" />}
+          <span className={"p-subject flex-1 min-w-0 truncate " + (unread ? "font-bold" : "")}>{x.title}</span>
+          <span className="p-time shrink-0 text-xs text-muted">{x.ago}</span>
+        </span>
+        {x.answers > 0 && <span className="block text-xs text-muted">スレッドの回答 {x.answers} 件</span>}
+        <span className="p-status">
+          {x.stage && !x.warning && <span className="text-[13px] text-doing font-bold max-w-[40%]">{x.stage}</span>}
+          <span className={"p-clamp flex-1 " + tone}>{x.warning || x.active || x.why}</span>
+          {!project && <span className="p-project max-w-[28%] truncate text-xs text-muted">{x.project}</span>}
+        </span>
+        <span className="p-meta text-xs text-muted">{!project && <span className="max-w-[60%] truncate">{x.project}</span>}<span>更新 {x.ago}</span></span>
+      </button>
+      {meter && <button type="button" aria-expanded={open} aria-label={x.title + "のタスク、計画全体 " + x.pct.toFixed(2) + "%" + (x.elapsed ? "、" + x.elapsed + "経過" : "") + (open ? "、閉じる" : "")}
+        className="p-meter text-left text-accent" onClick={() => setOpened(open ? null : {key, state:"tasks"})}>
+        <b>{x.pct.toFixed(2)}%</b>
+        <span aria-hidden="true" className="h-1.5 rounded-full bg-sel"><span className="block h-full rounded-full bg-accent" style={{width:x.pct+"%"}} /></span>
+        <span className="text-xs text-muted text-right">{x.elapsed && x.elapsed + "経過"}</span>
+        <span className="flex items-center justify-end gap-1 text-[13px] font-bold">{open ? "閉じる" : "タスク"}
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"} stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </span>
+      </button>}
+      {open && <div ref={panel}><PTasks row={x} state={opened.state} retry={() => setOpened({key, state:"tasks"})} /></div>}
+    </div>;
+  };
+  return <div className="p-list flex-1 overflow-auto" data-sketch-change="phone-tasks:一覧の進捗とタスク">
+    {groups.map(([name, rows]) => {
+      const [tone, icon] = P_GROUPS[name] || [];
+      return <section aria-label={name} key={name} className="bg-surface">
+        <h2 className="sticky top-0 z-[1] h-[35px] px-4 flex items-center gap-2 bg-ground text-[14px] font-bold border-b border-line">
+          {icon && <svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+          {name}<span className="text-[13px] text-muted font-medium">{rows.length}</span>
+        </h2>
+        {rows.length ? rows.map(renderRow) : <p className="px-4 py-3 text-[13px] text-muted">{name}はありません</p>}
+      </section>;
+    })}
+  </div>;
+}
 /* スマホでは入力欄の上で候補を押す。候補の見本は PC と共通。 */
 function usePhoneCompletion(text, change, active, initial) {
   const field = useRef(null);
@@ -4087,6 +4206,10 @@ function Phone() {
   const phoneProvider = phoneProviderChanges.at(-1) || "Claude Code";
   /* 画像のビューア: 並びと見ている画像。URL を変えずに開く */
   const [viewer, setViewer] = useState(() => { const v = once("phone.viewer"); return v === "diagram" ? { list: P_DIAGRAMS, k: 0, diagram: true } : v ? { list: P_SHOTS.tool, k: 0 } : null; });
+  const [listSample, setListSample] = useState(() => once("phone.list"));
+  useEffect(() => {
+    if (s.p !== "inbox" && s.p !== "project") setListSample(null);
+  }, [s.p]);
   const [tableView] = useState(() => once("phone.table"));
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
   useEffect(() => { syncScreen(); }, [stack]);
@@ -4124,14 +4247,14 @@ function Phone() {
     setSeen((v) => new Set(v).add(goKey(x.go)));
     go({ p: x.why === "設計の承認" ? "review" : x.why === "merge 前の確認" ? "pr" : x.why === "利用枠切れで停止" ? "stopped" : "chat", x });
   };
-  const Row = ({ x, bare }) => {
+  const SearchRow = ({ x }) => {
     const unread = x.unread && !seen.has(goKey(x.go));
     return (
       <button onClick={() => openRow(x)} className="w-full min-h-[48px] text-left flex items-start gap-2 pl-2 pr-4 py-1.5 border-b border-line active:bg-raised">
         <span className={`mt-2 w-2 h-2 rounded-full shrink-0 ${unread ? "bg-accent" : "bg-transparent"}`} aria-label={unread ? "未読" : undefined} />
         <span className="flex-1 min-w-0">
           <span className="flex items-baseline gap-2"><span className={`flex-1 truncate text-[14px] ${unread ? "font-bold" : "font-medium"}`}>{x.title}</span><span className="text-[12px] text-muted shrink-0">{x.ago}</span></span>
-          <span className="flex items-baseline gap-2 text-[13px]"><span {...(x.phoneWhy ? { "data-sketch-change": "inbox-progress:進捗を前に付ける" } : {})} className={`truncate ${x.sect === "判断待ち" ? "text-wait" : "text-muted"}`}>{x.phoneWhy || x.why}</span>{!bare && <span className="text-[12px] text-muted font-mono shrink-0 ml-auto">{x.project}</span>}</span>
+          <span className="flex items-baseline gap-2 text-[13px]"><span className={`truncate ${x.sect === "判断待ち" ? "text-wait" : "text-muted"}`}>{x.why}</span><span className="text-[12px] text-muted font-mono shrink-0 ml-auto">{x.project}</span></span>
         </span>
       </button>
     );
@@ -4143,7 +4266,6 @@ function Phone() {
       <span className="flex-1 min-w-0"><span className="block font-bold text-[15px] truncate leading-5">{title}</span><span className="block text-[12px] text-muted truncate leading-4">{sub}</span></span>{right}
     </div>
   );
-  const Sect = ({ children }) => <div className="sticky top-0 z-[1] h-8 px-4 flex items-center bg-ground text-[12px] font-bold text-muted border-b border-line">{children}</div>;
   /* 状況の行: 画面の下端に 1 行。作業中の表示を左に置く。押せない。全部の値は会話の「…」の「状況」のシートで見せる */
   const StatusRow = ({ conv }) => {
     const working = conv && conv.sect === "作業中";
@@ -4174,19 +4296,23 @@ function Phone() {
   const Foot = ({ children }) => <><StatusRow /><div className="p-2 border-t border-line bg-surface flex gap-2 shrink-0">{children}</div></>;
   const tabs = [["inbox", "一覧", ICONS.inbox], ["projects", "プロジェクト", ICONS.folder], ["search", "検索", ICONS.search]];
   /* 承認や許可を済ませた行は、判断待ちから作業中へ移る */
-  const rowsIn = (name) => LIST.map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x)).filter((x) => x.sect === name);
+  const planOf = (x) => x === LIST[6] ? P_CSV : x === LIST[7] ? P_DESIGN : x;
+  const rowsIn = (name) => (listSample && s.p === "inbox" ? P_SAMPLE : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x)).filter((x) => x.sect === name);
   const judge = rowsIn("判断待ち").length;
   const plus = <IconBtn label="会話か issue を作る" d={ICONS.plus} onClick={() => setSheet("new")} tone="text-accent" />;
   const rowsOf = (pid) => [...(PROJECTS.find((p) => p.id === pid)?.convs || []).filter((_, n) => !CLOSED0.includes(convKey(pid, n))).map((c) => LIST.find((x) => x.title === `会話: ${c}`) || { title: `会話: ${c}`, why: "指示待ち", project: pid, ago: "", sect: "指示待ち", go: { s: "conv", project: pid, conv: c } }),
     ...ISSUES.filter((i) => i.project === pid && !["完了", "取り下げ"].includes(i.state)).map((i) => LIST.find((x) => x.title.startsWith(`#${i.id} `)) || { title: `#${i.id} ${i.title}`, why: i.why || i.state, project: pid, ago: i.ago, sect: i.state, go: issueGo(i) })];
+  const projectRows = s.p === "project" ? rowsOf(s.id).map((x) =>
+    x.sect === "精査待ち" ? { ...x, sect:"作業中", stage:"精査", active:"1分未満 · Grep(refund)" } : planOf(x)) : [];
+  const sections = SECTIONS.map(([name]) => name);
+  const projectGroups = [...new Set([...sections, ...projectRows.map((x) => x.sect)])]
+    .map((name) => [name, projectRows.filter((x) => x.sect === name)]);
   return (
     <div className="mx-auto w-full max-w-[390px] h-[800px] rounded-[2rem] border border-line bg-ground shadow-overlay overflow-hidden flex flex-col relative">
       {viewer && <PViewer list={viewer.list} k={viewer.k} diagram={viewer.diagram} setK={(k) => setViewer((v) => ({ ...v, k }))} onClose={() => setViewer(null)} />}
       {s.p === "inbox" && (<>
         <Top title="一覧" right={plus} />
-        <div className="flex-1 overflow-auto">
-          {SECTIONS.map(([name]) => { const rows = rowsIn(name); return <div key={name}><Sect>{name}<span className="ml-2 font-mono font-normal">{rows.length}</span></Sect>{rows.length ? rows.map((x) => <Row key={goKey(x.go)} x={x} />) : <p className="px-4 py-3 text-[13px] text-muted">{name}はありません</p>}</div>; })}
-        </div>
+        <PWorkList groups={sections.map((name) => [name, rowsIn(name)])} seen={seen} openRow={openRow} sample={listSample} />
       </>)}
       {s.p === "projects" && (<>
         <Top title="プロジェクト" right={plus} />
@@ -4200,12 +4326,13 @@ function Phone() {
       </>)}
       {s.p === "project" && (<>
         <Bar title={s.id} sub="会話と issue" right={<IconBtn label="会話を始める" d={ICONS.plus} onClick={() => go({ p: "newconv", id: s.id })} tone="text-accent" />} />
-        <div className="flex-1 overflow-auto">{rowsOf(s.id).length ? [...new Set(rowsOf(s.id).map((x) => x.sect))].sort((a, b) => ["判断待ち", "指示待ち", "作業中"].indexOf(a) - ["判断待ち", "指示待ち", "作業中"].indexOf(b) + (["判断待ち", "指示待ち", "作業中"].includes(a) ? 0 : 99) - (["判断待ち", "指示待ち", "作業中"].includes(b) ? 0 : 99)).map((sect) => <div key={sect}><Sect>{sect}<span className="ml-2 font-mono font-normal">{rowsOf(s.id).filter((x) => x.sect === sect).length}</span></Sect>{rowsOf(s.id).filter((x) => x.sect === sect).map((x) => <Row key={x.title} x={x} bare />)}</div>) : <p className="px-4 py-3 text-[13px] text-muted">会話も issue もありません。右上の + で会話を始めます。</p>}</div>
+        {projectRows.length ? <PWorkList key={s.id} project groups={projectGroups} seen={seen} openRow={openRow} sample={listSample} />
+          : <p className="px-4 py-3 text-[13px] text-muted">会話も issue もありません。右上の + で会話を始めます。</p>}
       </>)}
       {s.p === "search" && (<>
         <Top title="検索" />
         <div className="p-3 border-b border-line bg-surface"><input aria-label="issue と会話を検索" value={q} onChange={(e) => setQ(e.target.value)} placeholder="issue と会話を検索" className="w-full h-11 rounded-lg border border-line bg-ground px-3 text-[16px]" /></div>
-        <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <Row key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む issue と会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
+        <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <SearchRow key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む issue と会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
       </>)}
       {s.p === "chat" && (<>
         <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
@@ -4439,7 +4566,7 @@ const SCREENS = [
   ["PC", "検索 / ヘルプ / 設定 / 会話とスレッドの一覧", "issue と会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
-  ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話と issue、issue と会話の検索", "US-028"],
+  ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話と issue、タスクごとの進捗の開閉、issue と会話の検索", "US-028"],
   ["スマホ", "会話", "判断することの帯、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
   ["スマホ", "PR の確認 / 止まった issue", "merge の許可、再開", "US-029"],
   ["スマホ", "設計レビュー", "差分を見て承認か差し戻し", "US-029"],
@@ -4506,7 +4633,7 @@ const POLICY = [
   ["一覧の行", "題名・状況・プロジェクト・経過の 4 桁を 1 行 (26px) に収め、ウィンドウの見出しに列の見出しを置く。未読は左端の点と題名の太字で示す"],
   ["組の書き方", "キーと動作、項目と値は、1 行に 1 組だけ書いて列を揃える (ヘルプ、issue の作成・編集、タスク)"],
   ["発言の区別", "発言者の小さな札 (あなたは強調色の地、AI は灰色の地) を発言の先頭に置く。発言の全行の左に帯を引き、あなたの発言は強調色の帯と地の色、AI の発言は灰色の帯で示す"],
-  ["スマホ", "一覧を起点にし、全幅の行 (56px) を区切り線で分ける。タップ領域は 44px 以上。自分の発言は選択色の吹き出し、AI の発言は左に帯。選択肢は選んでから「答える」で送る。承認と merge の許可はすぐに実行し、AI の停止と送った返事は 5 秒のあいだ取り消せる"],
+  ["スマホ", "一覧とプロジェクトの全幅の行を区切り線で分ける。進捗の段を押すと、タスクごとの状態と割合がその場に出る。タップ領域は 44px 以上。自分の発言は選択色の吹き出し、AI の発言は左に帯。選択肢は選んでから「答える」で送る。承認と merge の許可はすぐに実行し、AI の停止と送った返事は 5 秒のあいだ取り消せる"],
 ];
 const PAGES = {
   "PC": () => <><p className="text-[12px] text-muted mb-2">会話と文書は Vim のバッファ、ほかは部品のウィンドウ。プレフィックス（既定は Space）で続けて押せるキー、:h でキーの一覧。:404 :offline :loading :crash でエラー・接続切れ・読み込みの表示を確かめられる。</p><PC /></>,
@@ -4683,6 +4810,9 @@ const SKETCH_VIEWS = {
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
   "phone-inbox": phone([{ p: "inbox" }]),
+  ...Object.fromEntries(["progress", "tasks", "loading", "empty", "error", "cached", "nested", "warning"].map((sample) =>
+    ["phone-inbox--" + sample, phone([{ p: "inbox" }], { once: { "phone.list": sample } })])),
+  "phone-project--tasks": phone([{ p: "projects" }, { p: "project", id: "shop-api" }], { once: { "phone.list": "tasks" } }),
   "phone-projects": phone([{ p: "projects" }]),
   "phone-project": phone([{ p: "projects" }, { p: "project", id: "shop-api" }]),
   "phone-search": phone([{ p: "search" }]),
