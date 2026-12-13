@@ -238,7 +238,7 @@ merge した実装の取り組みに、merge から 14 日のあいだに次の�
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
 | `GET /api/flow-metrics` のクエリと応答の Zod のスキーマ | 共有 | `src/shared/api/flow-metrics.ts` | 作る |
-| 取り組みの切り出し、版の帰属、介入と手戻りの判定、指標の集計 (記録の並びから応答の `rows` を作る関数) | ドメイン | `src/server/modules/flow/domain/flow-metrics.ts` | 作る |
+| 取り組みの切り出し、版の帰属、介入と手戻りの判定、指標の集計 (記録の並びから応答の `rows` を作る関数)。ランナーの見張りも使うので、`src/server/modules/flow/domain/flow-metrics.ts` から共有へ移す。テスト (`flow-metrics.test.ts`・`flow-metrics.prop.test.ts`) とテストの補助 (`flow-metrics-test-support.ts`) も移す。移すのは `features/improvements.md`「実装の配置」である | 共有 | `src/shared/flow-metrics.ts` | 足す |
 | 記録の読み出し → issues, issue_events, conversations, conversation_events | インフラ (Repository) | `src/server/modules/flow/adapter/flow-metrics-repository.ts` | 作る |
 | 期間とプロジェクトから記録を集め、集計を呼ぶ | ユースケース | `src/server/modules/flow/usecase/get-flow-metrics.ts` | 作る |
 | API ハンドラ | API ハンドラ | `src/server/modules/flow/adapter/flow-metrics-routes.ts` | 作る |
@@ -278,4 +278,4 @@ merge した実装の取り組みに、merge から 14 日のあいだに次の�
 
 - 結合は、本物の SQLite に、issue と記録と会話の `turn_end` を前提データで入れ、画面のサーバーの API を呼んで確かめる
 - 単体は、`flow-metrics.ts` の集計の関数に記録の並びを渡して確かめる。時計は使わず、`now` を引数で渡す
-- 集計の関数は入出力を持たず、記録の組み合わせが多いので、`src/server/modules/flow/domain/flow-metrics.prop.test.ts` の property テストでも確かめる。正の性質には「merge した実装の取り組みを 1 件足すと、終わった取り組みの数と merge の数が 1 ずつ増える」と「数える取り組みはどれも、ちょうど 1 つの行に数えられる」を入れる
+- 集計の関数は入出力を持たず、記録の組み合わせが多いので、`src/shared/flow-metrics.prop.test.ts` の property テストでも確かめる。正の性質には「merge した実装の取り組みを 1 件足すと、終わった取り組みの数と merge の数が 1 ずつ増える」と「数える取り組みはどれも、ちょうど 1 つの行に数えられる」を入れる

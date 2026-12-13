@@ -15,6 +15,7 @@ Claude Code と Codex のエージェントを、プロジェクト・issue・�
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話と issue をボードで見る (UC-001、UC-014)
 - issue を作ると、精査・設計・設計レビュー・実装・merge までを AI が進める自動フロー (UC-007〜UC-012)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)
+- 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する (UC-017、`features/lessons.md`、`features/improvements.md`)
 - スマホの画面で、自分待ちの会話と issue を見つけ、返事・承認・停止・issue の作成をする (UC-016、`features/phone.md`)。設定・利用量・ターミナル・worktree・GitHub の取り込み・確定した issue の編集・サブエージェントの表示は PC だけで行う (BR-080)
 
 初期版でやらないこと:
@@ -196,7 +197,11 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `pr_snapshots` | `issue_id`、`pr_url`、`payload`、`fetched_at` | 最後に GitHub から取得した PR。取得できないときの表示に使う |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
-| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、全体の一時停止、ハーネスのリポジトリと取得の状態、最後に受け取った利用枠の状態と使用率など |
+| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、全体の一時停止、ハーネスのリポジトリと取得の状態、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率など |
+| `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
+| `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
+| `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`created_at`、`updated_at` | 教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
+| `improvements` | `id`、`lesson_id`、`reverts_id`、`kind`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`state`、`applied_commit`、`applied_at`、`strength`、`reject_reason`、`revision_note`、`replaced_by`、`error`、`watch_result`、`created_at`、`updated_at` | 改善案。`state` は `open` / `applying` / `applied` / `failed` / `rejected` / `superseded` (`features/improvements.md`「改善案の持ち方と状態」) |
 
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はプロバイダーが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・プロバイダー・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/provider.md`「アプリのツール」)。
@@ -243,6 +248,11 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | 指摘の投稿記録を保存する | 対象の `stock_items` 全件の `github_comment_url` の更新。GitHub との通信はトランザクションの外で行う |
 | merge を許可する | `merge_allowed`・`state_changed`・`stage_changed` の `issue_events` への追加、`issues` の更新、指示の `conversation_events` への追加。会話の作業場所の同期と同じ worktree の排他の予約を使う |
 | issue の状態を移す | `issues` の `state` の更新、`issue_events` への追加 |
+| 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
+| まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (同じ種類の候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
+| 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く)、`lessons` の `applied_at`・`strength` の更新。戻す改善案では、戻した改善案の教訓の `applied_at`・`strength`・`dismissed_at` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
+| 改善案を却下する | `improvements` の `state`・`reject_reason` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案の却下では `lessons` を更新しない |
+| 改善案を作り直し終える | 新しい改善案の `improvements` への追加と、元の改善案の `state`・`replaced_by` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
 | issue を確定する | `issues` の追加または更新、`issue_dependencies` の入れ替え、`issue_events` への追加 |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
 | CLI 履歴を引き継ぐ | 会話と発言の追加、既存 worktree の保護、引き継ぎ試行の確定、作成した worktree の予約の解除 |
@@ -353,6 +363,14 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | PUT | `/api/settings/harness` | ハーネスのリポジトリを設定する | `features/harness.md` |
 | POST | `/api/settings/harness/refresh` | 設定済みのハーネスを手動で取得し、結果を返す | `features/harness.md` |
 | GET | `/api/flow-metrics` | 自動フローの指標を、ハーネスの版ごとに数える | `features/flow-metrics.md` |
+| GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
+| GET | `/api/improvements` | 改善案の一覧 | `features/improvements.md` |
+| GET | `/api/improvements/:id` | 改善案の教訓・根拠・差分 | `features/improvements.md` |
+| POST | `/api/improvements/:id/apply` | 改善案を直す先の既定ブランチへ commit・push する | `features/improvements.md` |
+| POST | `/api/improvements/:id/reject` | 改善案を却下する | `features/improvements.md` |
+| POST | `/api/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す | `features/improvements.md` |
+| POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る・見張る) を始める | `features/improvements.md` |
+| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス) を保存する | `features/improvements.md` |
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
@@ -431,11 +449,13 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 - 文字の位置で選んで引用するウィンドウ (会話、スレッド、ファイル) は、読み取り専用の Vim のバッファとして作る。行は本物の文字列で、列・印・枠は装飾で付ける
 - 左のツリーと設定は React のボタンや欄に直接フォーカスを移す。プロジェクト登録のパスは通常の入力欄に書く。キーの優先順位は `features/buffer-ui.md`「設定と左のツリーのキー」に従う
 - 一覧とプロジェクトのボード、右の一覧、設計や差分などは React の部品で作り、Vim と同じキーでカードや行を選ぶ。issue の項目はその行の欄で書く
+- 新しい画面は、開発者が求めない限り、通常の部品のページで作る (開発者の判断。バッファの画面は、初めて見る人に分かりにくい)。Vim のバッファにするのは、開発者が求めたときだけである
+- 改善案の画面とキーの割り当ての画面は、通常の部品のページとして作る。カードとボタンを並べ、Tab でフォーカスを動かし、Enter か Space で押す。画面の中の移動に `j` / `k` などの Vim のキーも使う (`features/improvements.md`「画面 (PC)」、`features/operations.md`「キーの割り当ての設定」)
 - PC・スマホで整えて出す Markdown 本文の折りたたみは、`features/markdown-fold.md`「入出力と振る舞い」に従う
 - ターミナルの Normal モードは、xterm.js の端末の表示の上で、Vim と同じキーで文字か行を選ぶ
 - 設計書のキー表記は、個別に指定がない限り既定の割り当てを示す。Space から始まる操作の先頭のキーをプレフィックスと呼ぶ。開発者は設定画面でプレフィックスと個々の割り当てを変えられる。キーの解釈は `features/buffer-ui.md`「キーの割り当て」、設定の保存は `features/operations.md`「キーの割り当ての設定」に従う
 - どの作りも、キーの割り当てとステータス行を共有する。行を扱うウィンドウは、行の種類と位置の記憶も共有する。作り分けとそれぞれの作りは `features/buffer-ui.md` が正本である
-- 取り返しのつかない操作 (承認、merge の許可、取り下げ、削除、worktree の削除、ターミナルの終了、プロジェクトの解除、復元) は、PC では実行の前に y / n の確認を挟む。スマホでは確認を挟まず、押したらすぐに実行する (P6)。AI の停止と送った返事は、5 秒のあいだ取り消せる (`features/phone.md`「状態機械: 取り消しの帯」)
+- 取り返しのつかない操作は、PC では実行の前に y / n の確認を挟む。当たる操作は、承認、merge の許可、取り下げ、削除、worktree の削除、ターミナルの終了、プロジェクトの解除、復元、改善案の反映である。通常の部品のページのほかは、メッセージ行に確認を出す (`features/buffer-ui.md`「y / n の確認」)。通常の部品のページでは、操作の欄の中に確認の文と「はい (y)」「いいえ (n)」のボタンを出し、`y` / `n` のキーでも答えられるようにする。フォーカスは「いいえ (n)」に置く。スマホでは確認を挟まず、押したらすぐに実行する (P6)。AI の停止と送った返事は、5 秒のあいだ取り消せる (`features/phone.md`「状態機械: 取り消しの帯」)
 - スマホの画面は Vim のキーとバッファを使わず、タッチで操作する。端末の判定、画面と URL、画面の作りは `features/phone.md` が正本である
 - 会話を閉じたときの worktree の削除は、確認を挟まない。CLI の会話から引き継いで保護を付けた worktree は残す。削除の対象は未コミットの変更と未 push のコミットが無い worktree で、追跡しているファイルの変更はブランチと既定ブランチに残るためである。.gitignore で無視するファイルは消える (`features/conversation-lifecycle.md`「閉じた会話の worktree を消す」)
 - 明るさはライトだけとする。例外はターミナルの画面で、いつも暗い配色で描く (`features/buffer-ui.md`「見た目の決まり」)
@@ -500,6 +520,7 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - `git config --remove-section <節>` は、節が無いと `no such section` を出して終了コード 128 で終わる。ブランチの設定の節を消すときは、失敗を無視する
 - GitHub でブランチを消しても、手元の追跡ブランチ (`refs/remotes/origin/<名前>`) は残る。既定ブランチだけを取得する `git fetch --prune origin <既定ブランチ>` でも消えない。GitHub にいまブランチがあるかは、`git ls-remote -- origin refs/heads/<名前>` で問い合わせて読む
 - Git の短い参照名は、同名のタグがあると曖昧になる。新規 worktree の開始点には `refs/heads/` か `refs/remotes/origin/` で始まる完全な参照名を使う
+- `git clone --mirror` で作った clone は、そこから作った worktree からでも `git push origin <参照>` を `fatal: --mirror can't be combined with refspecs` で断る。ブランチを 1 本だけ push する作業には、mirror でない clone を使う (2026-12-13 に Git 2.x の手元で確かめた。`features/improvements.md`「対象のリポジトリの手元の clone」)
 - `git worktree list` の出力順は作成順ではない。worktree の一覧 API は、main を先頭にした git の出力順を保つ ([Git の実装](https://github.com/git/git/blob/master/builtin/worktree.c#L1040-L1083))
 - Claude Agent SDK 0.3.332 では、CLI 履歴から分岐した会話を `resume` すると `systemPrompt.append` で指定した文がモデルに届かない。再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
 - Node.js の `existsSync` は、ファイルまでのディレクトリの探索権限がない場合も false を返す。読取りでは `readFileSync` を直接呼び、`ENOENT` だけを不存在とし、アクセス拒否はエラーにする

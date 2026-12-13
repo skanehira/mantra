@@ -160,7 +160,7 @@
 
 ### この機能の前提
 
-- サーバーの API とデータは PC と同じものを使う。スマホのために API を足さない。変えるのは、再開の API が開発者の止めた会話も受け付けるようにすることだけである (`features/conversation.md`「POST /api/conversations/:id/resume」)。各画面の API と、送ったときにサーバーで起きることは、下の表に挙げた機能設計書が正本である
+- サーバーの API とデータは PC と同じものを使う。スマホのために API を足さない。改善案の一覧で教訓をまとめる回の状態を出すために、スマホも `GET /api/settings` の `improvement.state` を読む。読むだけで設定を変えないので、設定の画面を PC だけにする決まり (BR-080) には当たらない。変えるのは、再開の API が開発者の止めた会話も受け付けるようにすることだけである (`features/conversation.md`「POST /api/conversations/:id/resume」)。各画面の API と、送ったときにサーバーで起きることは、下の表に挙げた機能設計書が正本である
 - 本書はスマホの画面、端末の判定、URL の扱い、タッチ操作と入力補完の振る舞いを決める。端末に残す未送信や取り消しの帯の扱いも本書に従う
 - 画面の手本は `docs/design/UI_SKETCH.html` の「スマホ」のページと、画面 ID が `phone-` で始まる画面である
 - 見た目は `docs/design/UI_SKETCH.html` の「スマホ」の方針に従う。全幅の行を区切り線で分け、本文中の Web リンクを除き、押せる部分は 44px 四方以上にする。入力欄の文字は 16px にする (iOS が入力のたびに画面を拡大しないため)
@@ -203,6 +203,8 @@
 | `/issues/<識別子>/design` | 設計レビュー | `phone-review` |
 | `/issues/<識別子>/diff` | PR の確認 | `phone-pr` |
 | `/issues/<識別子>/edit` | 下書きの issue なら issue を作る (中身を入れて開く)。ほかは「PC で開いてください」 | `phone-new` |
+| `/improvements` | 改善案の一覧 (`features/improvements.md`「画面 (スマホ)」) | `phone-improvements` |
+| `/improvements/<識別子>` | 改善案の詳細 (同上) | `phone-improvement` |
 | 上に無い URL (`/settings`、`/usage`、`/help`、`/convs`、`/terminals/…`、`/projects/<識別子>/import`、`/grep`、`/changes` など) | 題名「開けない画面」で、「この画面はスマホでは開けません。PC で開いてください」と「一覧へ戻る」 | `phone-unavailable` |
 | 対象が見つからない URL | 「開いた対象が見つかりません。一覧から選び直してください」と「一覧へ戻る」 | なし |
 
@@ -218,7 +220,7 @@
 | ほか (担当の会話が無い。実装待ち・完了・取り下げなど) | issue の概要 (題名・状態・状況の文・本文) |
 
 - PC は `?tab=projects` を読まずに一覧を開く。スマホのプロジェクトのタブの URL を PC で開いても、一覧が出る
-- 会話の URL のクエリは `tail=1` だけを読み、付いていれば末尾から開く。ほかのクエリは読まずに捨てる
+- 会話の URL のクエリは `tail=1` と `seq` だけを読む。`tail=1` が付いていれば末尾から開き、`seq` が付いていればその記録を画面の上端に出して開く。ほかのクエリは読まずに捨てる
 - 一覧の「作る」のシートから issue を作るときは、プロジェクトが決まっていないので、URL を変えずに issue を作るの画面を開く。プロジェクトを選ぶと URL を `/projects/<識別子>/issue-new` に置き換える
 - 次の 4 つは URL を持たず、画面を開くときに URL を変えないまま履歴に積む。読み込み直すと、下の画面に戻る。会話を始める画面、タイムライン、シート (下から出る小さな画面。ストック・スレッド・締めくくり・作る・足す・状況と、この会話・スキル・質問と指示・指摘)、画像のビューア (下の「画像のビューア」)
   - シートを閉じるときは、ブラウザの戻る・「閉じる」「やめる」・シートの外を押す・中の操作で閉じる、のどれでも、積んだ項目を戻す。シートの下の画面と URL はそのまま残る。画像のビューアも、ブラウザの戻ると「閉じる」で、シートと同じに閉じる
@@ -301,6 +303,8 @@
 | 一覧・プロジェクト内 | 進捗の段の「タスク」か棒を押す | その行の下で各タスクの状態と割合を読める。別の行で開いていた内訳は閉じる | 本書「一覧の進捗とタスク」、`features/work-monitor.md`「GET /api/issues/:id/progress」「GET /api/conversations/:id/progress」 |
 | 一覧・プロジェクト内 | 開いた進捗の段の「閉じる」か棒を押す | 内訳が閉じ、ボタンが「タスク」に戻る | 本書「状態機械: 一覧のタスクの開閉」 |
 | 一覧 | 下のタブ | 一覧のタブに判断待ちの件数を赤い丸で出す | |
+| 一覧 | 「改善案 n 件」の行を押す | 改善案の一覧を開く。行を出す条件は正本に従う | `features/improvements.md`「画面 (スマホ)」 |
+| 改善案の一覧・改善案の詳細 | 開く・今すぐまとめる・反映する・却下する・作り直す | 正本の表に従う。「今すぐまとめる」と「反映する」は確認なしですぐ送る | `features/improvements.md`「画面 (スマホ)」 |
 | 一覧・プロジェクト | 右上の「+」 | 「作る」のシートに「会話を始める」「issue を作る」を出す | |
 | プロジェクトのタブ | 開く | プロジェクトごとに、名前、「会話 <n> 件 · issue <n> 件」、自動の処理を止めていれば「· 自動の処理は止めている」、判断待ちがあれば「判断待ち <n>」を出す | `features/inbox.md`「左のツリー」 |
 | プロジェクト | 開く | そのプロジェクトの会話と issue を、判断待ち・指示待ち・作業中のセクションと、精査・設計、実装待ち、実装中、下書きの見出しに分けて並べる。工程の見出しは、行のあるものだけを出す。完了と取り下げは出さない。右上の「+」で、そのプロジェクトの会話を始める | `features/inbox.md`「プロジェクトの画面」 |
@@ -811,6 +815,7 @@
 | スマホの Mermaid の図の E2E と、偽の Agent SDK が Mermaid のブロックを含む発言を返す筋書き | テスト | `e2e/phone.spec.ts`、`e2e/agent-scripts/conversation.json` | 足す |
 | スマホの Markdown の表の E2E と、偽の Agent SDK が画面より広い表を含む発言を返す筋書き | テスト | `e2e/phone.spec.ts`、`e2e/agent-scripts/conversation.json` | 足す |
 
+- 改善案の画面 (一覧のタブの「改善案 n 件」の行、改善案の画面への URL の振り分け、会話の URL の `seq` の読み方) の実装先は、`features/improvements.md`「実装の配置」が正本である
 - Markdown の表示は、PC が使っている `@lezer/markdown` の構文木から React の要素を作る。新しい依存は足さない。Mermaid の図も、PC と同じ `mermaid` の依存を使う
 - 会話の行の位置は、PC の会話の行を組む関数 (`src/front/lib/conversation/lines.ts` の `eventLines`) と引用を作る関数 (`src/front/lib/stock/quote.ts` の `conversationSource`・`makeQuote`) を使って決める。スマホのために数え方を作らない
 - スマホの画面は `BufferController`・`Layout`・`ItemWindow`・`PromptEditor` を使わない。API の工場関数、`Realtime`、`InboxStore`、ステータス行の値の作り方 (`src/front/lib/status-line/`)、`DraftSync`、既読の扱い (`src/front/lib/recap/read-tracking.ts`・`open-position.ts`)、作業中の表示 (`src/front/components/working-line.tsx`) はそのまま使う

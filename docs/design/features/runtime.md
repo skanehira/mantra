@@ -140,6 +140,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `harness_repository` | 画面のサーバー | 開発者の操作で決まる (`features/harness.md`「ハーネスの設定」) |
 | `settings` のキー `harness_state` | ランナー | ハーネスの取得はランナーが行う (`features/harness.md`「ハーネスの取得」) |
+| `settings` のキー `improvement_enabled`、`improvement_provider`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
+| `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
+| `lesson_scans`、`lesson_candidates`、`lessons`、`improvements` | ランナー | 教訓を拾い、まとめ、改善案を作り、反映するのはランナーである。画面のサーバーは開発者の反映・却下・作り直しをランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` と、復元のときの `flow_paused` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元時の一時停止はデータベースの置き換えと同時に反映する。復元結果にはサービスの起動状態を含める (`features/operations.md`) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -213,6 +216,10 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/flow/projects/:id/stop` | プロジェクトの解除の前に、そのプロジェクトの会話を止める (`features/project-settings.md`「解除」) | なし | `stopped_conversation_ids` |
 | POST | `/harness/refresh` | ハーネスの設定を保存したことを知らせ、取得を始めさせる (`features/harness.md`「ランナーとのやりとり」) | なし | なし (204) |
 | POST | `/harness/refresh-and-wait` | ハーネスを手動で取得し、完了を待つ (`features/harness.md`「ランナーとのやりとり」) | `repository` | `harness` |
+| POST | `/improvements/:id/apply` | 改善案を反映する。反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `headCommit` | `state` (`applying`) |
+| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (500 文字まで、または `null`) | `state` (`rejected`) |
+| POST | `/improvements/round` | 手動の回を始める。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | なし | なし (202) |
+| POST | `/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す。作り直しを列に入れたら応答を返す (`features/improvements.md`「改善案の持ち方と状態」) | `note` | なし (202) |
 | POST | `/flow/notify` | issue の項目、プロジェクトの設定、一時停止が変わったことと、PR が GitHub で merge されたのを見たことを自動フローに知らせる | `project_id?`、`issue_id?` | なし |
 | GET | `/providers/:provider/models` | プロバイダーのモデル一覧 | なし | `models` |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
@@ -276,6 +283,8 @@ type RunnerNotice =
   | { kind: "issue"; issue_id: string; project_id: string; seq: number }
   | { kind: "project"; project_id: string }
   | { kind: "harness" } // features/harness.md「ランナーとのやりとり」
+  | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
+  | { kind: "improvement_state" } // features/lessons.md「回」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string; issue_id?: string }
   | { kind: "worktree_terminal_close"; request_id: string; worktree_id: string; path: string; directory_key: string; expires_at: number };
 ```
@@ -288,6 +297,8 @@ type RunnerNotice =
 - `conversation_auto_closed` は、issue を作った会話をランナーが自動で閉じたときに、`auto_closed` の記録の `conversation` より先に出す。画面のサーバーは、会話とスレッドの通知を取り下げ、続けて会話の worktree を消す (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」「閉じた会話の worktree を消す」)
 - ランナーは、`settings` の `usage.windows` か `usage.windows.codex` を書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
+- `improvement` は、改善案を足したときと、改善案の状態か `error` を書き替えたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
+- `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - AI がツールで渡した質問を質問の一覧に足したときも、`conversation_parts` (`recap`) を出す (`features/recap.md`「質問の受け取り」)
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `issue` は、`issue_events` に記録を足したときに出す (状態の移り変わり、`worktree_kept` など)。`seq` は `issue_events.seq` である
@@ -319,7 +330,7 @@ Git のロックは、公開先にリンクする前に物理識別子を記録�
 | `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。秘密の回答は `features/provider.md`「質問と許可の確認」に従う |
 | `permission_request` | AI がツールの実行の許可を求めたとき | `request_id`、`tool_name`、`input`、`title?`、`reason?`、`blocked_path?` |
 | `permission_decision` | 開発者が許可か拒否をしたとき | `request_id`、`behavior`、`message?` |
-| `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`cost_usd`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`harness?` (その番に渡したハーネスの版。`features/harness.md`「使った版の記録」) |
+| `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`cost_usd`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`harness?` (その番に渡したハーネスの版。`features/harness.md`「使った版の記録」)、`agent?` (その番のプロバイダー・モデル・effort。`{ "provider": "claude" \| "codex", "model": "<init で受けたモデルの名前>" \| null, "effort": "<effort>" \| null }`。モデルは、その実行が最後に受けた `init` のモデルの名前 (`conversations.status_line` に写す前の名前) とする。effort は、その実行が最後に受けた effort とする (Claude Code は番ごとの Stop のフックの値、Codex は会話を開いたときの値)。教訓の根拠に使う (`features/lessons.md`「拾う AI」)) |
 | `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?`、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit` / `flow`) |
 | `background_tasks` | 持っているバックグラウンドのタスクか、その生きているかが変わったとき (本書「タスクの集合の記録」) | `tasks` |
@@ -557,7 +568,8 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `stopped` (`conversation_id`、`reason`、`previous_run_state?`) | `stopped` を保存したあと | `features/issue-flow.md` |
 | `inputRecorded` (`conversation_id`、記録の `seq` と `type`) | `origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message` か、`answer` か、`resumed` を保存したあと | `features/issue-flow.md` (停止中から戻す)、`features/conversation.md`「会話の題名」 (最初の指示の要約) |
 | `backgroundTasksChanged` (`conversation_id`、前と後の数) | `conversations.background_tasks` を書き換えたあと (本書「バックグラウンドのタスクの数」) | `features/issue-flow.md` (報告の判定) |
-| `autoClosed` (`conversation_id`、閉じた時刻、記録 `auto_closed` の `seq`、手放すスレッド) | 番の終わりと同じトランザクションで会話を自動で閉じ、コミットしたあと | `features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」の手順 3〜5 |
+| `autoClosed` (`conversation_id`、閉じた時刻、記録 `auto_closed` の `seq`、手放すスレッド) | 番の終わりと同じトランザクションで会話を自動で閉じ、コミットしたあと | `features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」の手順 3〜5、`features/lessons.md`「拾う列」 |
+| `conversationClosed` (`conversation_id`) | 終了の予約を解除したとき (`/conversations/:id/release/complete`。会話を閉じたときとスレッドを終えたとき) に、会話の `closed_at` があれば | `features/lessons.md`「拾う列」 |
 
 合図の受け手が失敗しても、記録の保存は取り消さない。失敗はログに出す。
 
@@ -849,6 +861,7 @@ type ClientMessage =
 | `inbox` | `subscribed` (購読の受付)、`changed` (`conversation_ids`、`issue_ids`、`project_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 | `conversation:<id>` | `event` (記録の 1 行)、`delta`、`output_tokens` (`tokens`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
 | `issue:<id>` | `event` (`issue_events` の 1 行)、`changed` | `event` は `issue_events.seq` | `after` より後の `event` を再送する。ほかは画面が API で読み直す |
+| `improvements` | `changed` (`improvement_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 | `app` | `notification` (通知)、`notification_dismissed` (消した通知)、`runner` (`connected`)、`settings_changed`、`usage_windows` (payload は [GET `/api/usage/windows`](status-line.md#get-apiusagewindows) と同じ)、`ping` (死活確認) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 
 `conversation:<id>` の `changed` の `parts` は、次の値の配列である。
@@ -870,6 +883,7 @@ type ClientMessage =
 `app` の `notification` と `notification_dismissed` の `payload` の形は `features/notices.md`「配信」が正本である。
 
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
+- 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
 - 画面のサーバーは、ランナーの `conversation`・`conversation_parts`・`issue`・`project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`run_state` が変わらない記録の保存でも出す。作業中の行の「最後にしたこと」が変わるためである (`features/work-monitor.md`)
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
@@ -885,7 +899,7 @@ type ClientMessage =
 - 画面のつなぎ直しの間隔は、0.5 秒から倍にして 8 秒までとし、つながったら 0.5 秒に戻す
 - 切れてから 3 秒つながらないとき、画面はつながらないことを表示する (表示は DESIGN.md「アプリシェル」)
 
-ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` と `issue:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` には `changed` を、`app` には `runner` を送る。
+ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` と `issue:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` を送る。
 画面との接続を保ったままランナーとつなぎ直した場合も、サーバーは購読中の会話へ `changed` (`timeline`) を送る。定期レポートは会話の記録の再送では届かないためである。
 
 画面は購読を送る前に、つなぎ先のデータベースを `GET /api/me` で確かめる。復元で置き換わったときの扱いは `features/operations.md`「復元」に従う。
@@ -915,7 +929,7 @@ interface AgentPort {
 }
 type Provider = "claude" | "codex";
 type ModelInfo = { id: string; displayName: string; isDefault: boolean };
-type CompleteParams = { provider: Provider; model: "small"; system: string; prompt: string; title: string; purpose: string; signal?: AbortSignal }; // small はプロバイダーの小さいモデル (features/provider.md「プロバイダーとモデルの選び方」)
+type CompleteParams = { provider: Provider; model: "small" | "medium" | "large"; system: string; prompt: string; title: string; purpose: string; signal?: AbortSignal }; // small・medium・large は、プロバイダーの小さい・中くらいの・大きいモデル (features/provider.md「プロバイダーとモデルの選び方」)
 type OpenParams = {
   provider: Provider; // conversations.provider
   sessionId: string; // Claude Code の新しい会話はランナーが作った UUID、再開は保存した session_id。Codex の新しい会話では使わない
@@ -996,8 +1010,8 @@ Claude Code の実物 (`ClaudeAgentSdk`) の決まりは次のとおりである
 | 利用量の問い合わせ | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。関数が無いとき、例外のとき、10 秒で返らないときは失敗にする。`rate_limits_available` を `available` に、`rate_limits.five_hour` / `seven_day` の `utilization` と `resets_at` (ISO 8601 を Unix ミリ秒に直す) を写す |
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` と `settings.enabledPlugins` も渡す (`features/harness.md`「実行に渡すもの」)。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
-| 1 回きりの呼び出し | `query` を `model: "haiku"` (`CompleteParams.model` の `small`)、`tools: []`、`settingSources: []`、`persistSession: false`、`maxTurns: 1`、`effort: "low"` と `title` を付けて呼び、最後の発言の文字を返す (FEASIBILITY.md「PoC 結果 > summary-ai-cost」)。題名の要約と定期レポートが使う |
-| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「定期レポートの生成」) |
+| 1 回きりの呼び出し | `query` を、`CompleteParams.model` に応じたモデルと effort (`small` は `haiku` と `low`、`medium` は `sonnet` と `medium`、`large` は `opus` と `high`。`features/provider.md`「プロバイダーとモデルの選び方」)、`tools: []`、`settingSources: []`、`persistSession: false`、`maxTurns: 1` と `title` を付けて呼び、最後の発言の文字を返す (FEASIBILITY.md「PoC 結果 > summary-ai-cost」)。題名の要約と定期レポートは `small`、教訓を拾う AI は `medium`、教訓をまとめる AI と改善案を作る AI は `large` を使う |
+| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」) |
 
 1 つの会話の実行 (`AgentSession`) は、最初の指示を送るときに開き、番が終わっても閉じない。会話を手放すときか、作業場所が変わったときに閉じる。作業場所が変わったときは、古い出力の消費を終えてから、保存した会話の識別子で現在の作業場所に開き直す。ランナーは会話ごとに操作を 1 列に並べて処理し、同じ会話の実行を 2 つ開かない。
 
@@ -1238,7 +1252,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 | 確かめる層 | 差し替えるもの | 偽物 |
 | --- | --- | --- |
-| ルート・ユースケース・結合のテスト | `domain` の git の Port (`WorktreeGitPort`、`PrGitPort`、`ProjectGit`、画面のサーバーの `DesignDependencies` の `git`、`LifecycleDependencies` の `git`、`DesignGit`、`DesignWorkspaceGit`、`ImplementationGit`) | Port の偽物 (`src/test/fake-git.ts`)。状態をメモリに持つ |
+| ルート・ユースケース・結合のテスト | `domain` の git の Port (`WorktreeGitPort`、`PrGitPort`、`ProjectGit`、画面のサーバーの `DesignDependencies` の `git`、`LifecycleDependencies` の `git`、`DesignGit`、`DesignWorkspaceGit`、`ImplementationGit`、改善案の Git の Port `ImprovementGit` (`features/improvements.md`「実装の配置」)) | Port の偽物 (`src/test/fake-git.ts`)。状態をメモリに持つ |
 | アダプタのテスト (git の引数の組み立てと出力の読み取り) | git の実行器 `GitRunner` | 実行器の偽物 (`src/test/scripted-git.ts`)。git の出力の文字列を台本で返す |
 
 **Port の偽物**: 1 つのテストの中で、画面のサーバーとランナーの Port の偽物は 1 つの状態を共有する。片方が作った worktree やコミットを、もう片方が読むためである。 例外はハーネスの取得の Port (`src/runner/modules/settings/domain/harness-git.ts`) で、偽物をテストの中で作り、この状態を使わない。プロジェクトの worktree やブランチと関わらないためである (`features/harness.md`「テスト方針」)
@@ -1295,6 +1309,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/runner/modules/workspace/adapter/git-cli.ts` | `init --bare` と `merge-tree`、`commit-tree`、`fetch`、`ls-remote`、`push` (2 か所)、`remote get-url --push --all`、`update-ref -d`、`diff-tree`、`ls-tree`、`cat-file`、`.worktreeinclude` の複製の `ls-files --others --ignored --exclude-from` と `check-ignore --quiet`、実装の worktree を元の場所へ戻す `worktree move`、許可した差分の照合 (`sameChange`) の、オブジェクトを一時の置き場に書く `merge-tree`、実装のブランチの先頭を守る (`protectTip`) `symbolic-ref --quiet refs/heads/<ブランチ>` と `rev-parse --path-format=absolute --git-path <参照>` | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 | `src/runner/modules/workspace/adapter/git-cli.ts` | 実装の worktree の名前を決めるときに、GitHub に同じ名前のブランチがあるかを問い合わせる `ls-remote -- origin refs/heads/<名前>` (`features/implementation-flow.md`「worktree を作る」)。手元の追跡ブランチが残っていても、GitHub に無ければ無いと読む。打ち切りの指定を渡す | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 | `src/runner/modules/settings/adapter/harness-git.ts` | 取得元の読み取りは `url.<base>.insteadOf` の書き換えを受けない。取得できない取得元で `clone --mirror` が失敗し、出力の 1 行目を理由として返す | `src/runner/modules/settings/adapter/harness-git.test.ts` |
+| `src/runner/modules/flow/adapter/improvement-git.ts` | 戻す改善案の `revert --no-commit`、反映の 3-way merge が衝突したときの失敗、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor` (`features/improvements.md`「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
 | `src/runner/modules/workspace/adapter/local-design-update.ts` | 直接の反映の失敗: 未コミットの変更で `read-tree` が失敗する | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 | `src/runner/modules/workspace/adapter/local-design-update.ts` | 直接の反映の失敗: 途中で既定ブランチを開く worktree が切り替わる | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 | `src/runner/modules/workspace/adapter/git-cli.ts` | 承認のあいだ設計のブランチの先頭を守る処理 (`protectHead`) の失敗: 先頭が承認した版から進んでいれば断る | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
@@ -1304,7 +1319,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/runner/modules/workspace/adapter/git-cli.ts` | 承認した版の先頭が merge のコミットのとき、merge の途中で足した変更を、早送り・既定ブランチとの合成・作り直しのどの経路でも既定ブランチへ入れる | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 | `src/runner/modules/workspace/adapter/owned-cleanup.ts` | 実装の worktree の片付けで隔離先へ動かした worktree は、git の登録が元のパスを指したままなので、`worktree list` に出ず、`worktree move` の対象にならない | `src/runner/modules/workspace/adapter/git-cli.test.ts` |
 
-- この 5 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
+- この 6 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
 - `commit-tree` の本物のテストは、AI が既定ブランチを merge し、merge の途中で設計書を変えた設計 (先頭が merge のコミット) を、衝突を解いたあとの作り直しで反映する。既定ブランチに両方の変更が入り、先頭のコミットの親が 1 つであることを確かめる (`features/design-review.md`「テスト方針」の衝突を解いて反映の行)
 
 **git を使っていたテストの手段**: テストのコードが git を起動して状態を作ったり確かめたりしていた箇所は、次の手段に替える。
@@ -1346,6 +1361,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 待ちの消えた許可の確認に答えると、409 を返す。`message` は「AI を動かすプロセスが再起動したため、この確認は無効になりました。指示を送って続けてください。」とする
 - 再開は、保存した `session_id` と `cwd` で `open` し、「再開」の文を送る (「再開と利用枠の戻り」)
 - 届く前の指示は、再起動では消さない。止まった会話の分は、開発者が届けるまで残す
+- 反映中 (`applying`) のまま残った改善案は、`features/improvements.md`「改善案の持ち方と状態」の起動時の後始末に従って直す
 
 ### 送った発言の取り消し
 

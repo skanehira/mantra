@@ -67,6 +67,8 @@ Claude Code と Codex から、プロジェクトの既定と、開発者が始�
 | 会話の実行を開く で、会話の `provider` がプロジェクトと違う | 会話の `provider` | null (プロバイダーの既定) |
 | 分岐 (`fork`) | 元の会話の `provider` | (開かない) |
 | 1 回きりの呼び出し (題名の要約と定期レポート) | 対象の会話の `provider` | 下の「小さいモデル」 |
+| 1 回きりの呼び出し (教訓を拾う AI) | 設定の `improvement_provider`。無ければ `features/improvements.md`「改善の設定」の決め方で選んだプロバイダー | 下の「中くらいのモデル」 |
+| 1 回きりの呼び出し (教訓をまとめる AI、改善案を作る AI) | 拾う AI と同じ | 下の「大きいモデル」 |
 | 一覧だけを取る呼び出し (スキルの候補) | 対象の会話の `provider` | (使わない) |
 | モデルの一覧 (設定の画面) | 問い合わせたプロバイダー | (使わない) |
 
@@ -83,6 +85,17 @@ Claude Code と Codex から、プロジェクトの既定と、開発者が始�
 決定: Codex の小さいモデルは、モデルの一覧の既定のモデルを、最も低い effort で使う
 理由: Codex のモデルの名前は版とアカウントで変わり、決まった名前で指すと動かなくなる。既定のモデルは必ず一覧にある
 採らなかった案: モデルの名前をアプリに書く (モデルが一覧から消えると、題名の要約が止まる)。設定の画面に小さいモデルの行を足す (行が増え、開発者が選ぶ手間が増える)
+
+**中くらいのモデルと大きいモデル**:
+
+| プロバイダー | 中くらいのモデル | 大きいモデル |
+| --- | --- | --- |
+| `claude` | `sonnet` と effort `medium` | `opus` と effort `high` |
+| `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
+
+決定: 教訓を拾う AI には中くらいのモデル、まとめる AI と改善案を作る AI には大きいモデルを使う
+理由: 拾う AI は閉じた会話ごとに動くので回数が多い。まとめる AI と改善案を作る AI は回 (毎日・急ぎ・手動) でしか動かず、拾う AI より呼ぶ回数が少ない。そのうえ、出力の質が改善案の質を決める。Codex では名前で指さず、既定のモデルの effort で大きさを分ける (小さいモデルと同じ理由)
+採らなかった案: どの役も大きいモデルにする (利用枠を数倍使う)。どの役も中くらいのモデルにする (改善案の質が下がるおそれがある)
 
 ### 会話の設定
 
@@ -229,7 +242,7 @@ Claude Code と Codex から、プロジェクトの既定と、開発者が始�
 | effort | `thread/start` と `thread/resume` の応答の effort を `effort` の出力にする |
 | 一覧だけを取る呼び出し | 短いプロセスで `skills/list` (`cwds` に会話の `cwd`。ハーネスを渡すときは先に「ハーネスの渡し方」の設定をする) を呼び、有効なスキルを `{ name, description }` にする。30 秒で返らなければ失敗にする。指示を送らないので、利用枠を使わない |
 | 開いている実行の一覧 | 開いているプロセスで、同じく `skills/list` を呼ぶ |
-| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と小さいモデルの effort を渡し、最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す (入力は `inputTokens` から `cachedInputTokens` を引いた値) |
+| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「プロバイダーとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す (入力は `inputTokens` から `cachedInputTokens` を引いた値) |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` が中断されたら、そのプロセスを止めて失敗を返す |
 | 閉じる | バックグラウンドの端末ごとに `thread/backgroundTerminals/terminate` を呼ぶ (5 秒で打ち切る)。続けて標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る |
 
