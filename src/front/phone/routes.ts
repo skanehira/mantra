@@ -107,6 +107,7 @@ export type PhoneNavigation = {
   subscribe(this: void, listener: () => void): () => void;
   open(this: void, url: string, sheet?: PhoneSheet): void;
   openOverlay(this: void, overlay: PhoneOverlay): void;
+  issueSheets(this: void, initial?: "threads"): PhoneNavigation;
   openSheet(this: void, sheet: PhoneSheet): void;
   closeSheet(this: void): void;
   openViewer(this: void, images: readonly ViewerImage[], index: number, kind?: ViewerKind): void;
@@ -126,6 +127,7 @@ type Entry = {
   phoneDepth?: unknown;
   overlay?: PhoneOverlay;
   sheet?: PhoneSheet;
+  sheetScope?: number;
   viewer?: number;
   load?: string;
   stacked?: boolean;
@@ -136,10 +138,12 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
   const notify = () => listeners.forEach((listener) => listener());
   let arrived: (() => void) | null = null;
   let focusInput = false;
+  let promptOpen = false;
   let viewing: { token: number; opening: ViewerOpening } | null = null;
   let tokens = 0;
   const popped = () => {
     focusInput = false;
+    promptOpen = false;
     if (viewing && state().viewer !== viewing.token) viewing = null;
     const then = arrived;
     arrived = null;
@@ -153,7 +157,10 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
   };
   const current = () => `${browser.location.pathname}${browser.location.search}`;
   const live = () => state().load === load;
-  const liveSheet = () => (live() ? (state().sheet ?? null) : null);
+  const liveSheet = () => {
+    const sheet = live() ? state().sheet : null;
+    return sheet === "prompt" && !promptOpen ? null : (sheet ?? null);
+  };
   const viewerOpen = () => viewing !== null && live() && state().viewer === viewing.token;
   const covering = () =>
     state().stacked === true &&
@@ -176,7 +183,16 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
     if (count === 1 && !then) browser.history.back();
     else browser.history.go(-count);
   };
-  return {
+  const openSheet = (sheet: PhoneSheet, sheetScope?: number) => {
+    const replacing = liveSheet() !== null;
+    promptOpen = sheet === "prompt";
+    if (!replacing) push({ sheet, sheetScope, load, stacked: true }, current());
+    else {
+      browser.history.replaceState({ ...state(), sheet, sheetScope }, "", current());
+      notify();
+    }
+  };
+  const navigation: PhoneNavigation = {
     current,
     overlay: () => (live() ? (state().overlay ?? null) : null),
     sheet: liveSheet,
@@ -188,17 +204,30 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
         if (listeners.size === 0) browser.removeEventListener("popstate", popped);
       };
     },
-    open: (url, sheet) => push(sheet ? { sheet, load } : {}, url),
+    open: (url, sheet) => {
+      promptOpen = sheet === "prompt";
+      push(sheet ? { sheet, load } : {}, url);
+    },
     openOverlay: (overlay) => push({ overlay, load, stacked: true }, current()),
-    openSheet: (sheet) => {
-      if (!liveSheet()) push({ sheet, load, stacked: true }, current());
-      else {
-        browser.history.replaceState({ ...state(), sheet }, "", current());
-        notify();
-      }
+    openSheet,
+    issueSheets: (initial) => {
+      let scope: number | undefined;
+      return {
+        ...navigation,
+        sheet: () => {
+          const entry = state();
+          if (!entry.stacked && entry.sheet === initial) return liveSheet();
+          return scope !== undefined && entry.sheetScope === scope ? liveSheet() : null;
+        },
+        openSheet: (sheet) => {
+          scope ??= ++tokens;
+          openSheet(sheet, scope);
+        },
+      };
     },
     closeSheet: () => {
       if (!liveSheet()) return;
+      promptOpen = false;
       if (state().stacked) goBack(1, null);
       else replace(current());
     },
@@ -234,4 +263,5 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
         });
     },
   };
+  return navigation;
 }

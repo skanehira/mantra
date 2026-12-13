@@ -2,13 +2,24 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { DesignResponse } from "../../../shared/api/design";
 import type { PrResponse } from "../../../shared/api/pr";
+import type { ServerMessage } from "../../../shared/ws";
+import { ConversationApiError } from "../../lib/conversation/api";
 import { deferred } from "../../deferred.test-support";
 import { base, check, file } from "../../pages/issue/pr.test-support";
+import { createDesignApi } from "../../pages/issue/design-api";
+import { createPrApi } from "../../pages/issue/pr-api";
 import { IssueApiError } from "../../pages/issue/issue-api";
 import { issueApi, issueView } from "../../pages/issue/issue.test-support";
 import { appServices, openPhone } from "../app.test-support";
+import { createHistoryNavigation } from "../routes";
 import type { PhoneServices } from "../PhoneApp";
-import { createMemoryNavigation } from "../phone.test-support";
+import {
+  assistantText,
+  conversationFixture,
+  createMemoryNavigation,
+  memoryWindow,
+  snapshot,
+} from "../phone.test-support";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -345,8 +356,8 @@ function issueUpdate(services: PhoneServices) {
   return () => act(async () => changed());
 }
 
-async function askAboutDiff(path: RegExp, line: string) {
-  fireEvent.click(screen.getByRole("button", { name: path }));
+async function askAboutLine(path: RegExp | null, line: string) {
+  if (path) fireEvent.click(screen.getByRole("button", { name: path }));
   selectAcross(line, line);
   act(() => {
     document.dispatchEvent(new Event("selectionchange"));
@@ -354,13 +365,524 @@ async function askAboutDiff(path: RegExp, line: string) {
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "質問" })));
 }
 
+function assignedConversation() {
+  const { services, conversation } = appServices(
+    "/issues/i1/conversation",
+    {},
+    conversationFixture(snapshot({ id: "c1", kind: "impl" }), [assistantText(1, "在庫")]),
+  );
+  vi.mocked(services.issues.get).mockResolvedValue(
+    issueView({
+      id: "i1",
+      state: "implementing",
+      conversations: [{ id: "c1", kind: "impl", runState: "idle" }],
+    }),
+  );
+  return { services, conversation };
+}
+
+const staleNotice = "再読み込みに失敗しました。前の内容を表示しています";
+const draftChange = {
+  type: "changed",
+  topic: "conversation:c1",
+  seq: 0,
+  payload: { parts: ["draft"] },
+} satisfies ServerMessage;
+const stateChange = {
+  type: "state",
+  topic: "conversation:c1",
+  seq: 1,
+  payload: { run_state: "idle", stop_reason: null, resets_at: null },
+} satisfies ServerMessage;
+
+it("担当会話の更新と issue の読み直しが失敗したら案内を一つ出し、両方が回復するまで入力と引用を保つ", async () => {
+  const { services, conversation } = assignedConversation();
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutLine(null, "在庫");
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "期限は？" },
+  });
+  const store = services.conversations.store("c1");
+  conversation.api.get.mockRejectedValueOnce(new Error("会話を読めません"));
+  await act(async () => store.receive(draftChange));
+  expect(screen.getByText(staleNotice)).toBeVisible();
+
+  vi.mocked(services.issues.get).mockRejectedValueOnce(new Error("issue を読めません"));
+  await changed();
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive(stateChange));
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  conversation.api.get.mockRejectedValueOnce(new Error("会話を読めません"));
+  await act(async () => store.receive(stateChange));
+  await changed();
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive(draftChange));
+
+  expect(screen.queryByText(staleNotice)).toBeNull();
+  const sheet = within(screen.getByRole("dialog", { name: "質問" }));
+  expect(sheet.getByRole("textbox")).toHaveValue("期限は？");
+  expect(sheet.getByText("在庫")).toBeVisible();
+});
+
+it("担当会話の再同期で記録を読めなかった場合、詳細だけの回復と前回の記録の到着では案内を消さない", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  const store = services.conversations.store("c1");
+  const earlier = deferred<Awaited<ReturnType<typeof conversation.api.events>>>();
+  conversation.api.events
+    .mockReturnValueOnce(earlier.promise)
+    .mockRejectedValueOnce(new Error("記録を読めません"));
+  await act(async () => {
+    const first = store.load();
+    await expect(store.load()).rejects.toThrow("記録を読めません");
+    store.receive(stateChange);
+    earlier.resolve({ events: [], lastSeq: 1, hasMore: false });
+    await first;
+  });
+
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive());
+  expect(screen.queryByText(staleNotice)).toBeNull();
+  expect(screen.getByText("在庫")).toBeVisible();
+});
+
+it("担当会話の再同期で詳細を読めなかった場合、古い詳細の成功では案内が消えず、回復後も古い失敗で開き直さない", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  const store = services.conversations.store("c1");
+  const earlier = deferred<ReturnType<typeof snapshot>>();
+  conversation.api.get
+    .mockReturnValueOnce(earlier.promise)
+    .mockRejectedValueOnce(new Error("詳細を読めません"));
+  await act(async () => {
+    store.receive(draftChange);
+    await expect(store.load()).rejects.toThrow("詳細を読めません");
+    earlier.resolve(snapshot({ kind: "impl" }));
+  });
+  expect(screen.getByText(staleNotice)).toBeVisible();
+
+  const lateFailure = deferred<never>();
+  conversation.api.get.mockReturnValueOnce(lateFailure.promise);
+  await act(async () => {
+    store.receive(draftChange);
+    await store.load();
+    lateFailure.reject(new ConversationApiError(404, "not_found", "会話がありません"));
+  });
+  expect(screen.getByText("在庫")).toBeVisible();
+  expect(screen.queryByText(staleNotice)).toBeNull();
+});
+
+it("担当会話の再同期で詳細に失敗したら、詳細が先に回復しても記録の最終ページを取り込むまで知らせる", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  await askAboutLine(null, "在庫");
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "期限は？" },
+  });
+  const store = services.conversations.store("c1");
+  const last = deferred<Awaited<ReturnType<typeof conversation.api.events>>>();
+  conversation.api.get
+    .mockRejectedValueOnce(new Error("詳細を読めません"))
+    .mockResolvedValue(snapshot({ kind: "impl", lastSeq: 3 }));
+  conversation.api.events
+    .mockResolvedValueOnce({
+      events: [assistantText(2, "送信済みです")],
+      lastSeq: 3,
+      hasMore: true,
+    })
+    .mockReturnValueOnce(last.promise);
+  await act(async () => store.receive());
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive(draftChange));
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () =>
+    last.resolve({
+      events: [assistantText(3, "期限は明日です")],
+      lastSeq: 3,
+      hasMore: false,
+    }),
+  );
+  expect(screen.getByText("送信済みです")).toBeVisible();
+  expect(screen.getByText("期限は明日です")).toBeVisible();
+  expect(screen.queryByText(staleNotice)).toBeNull();
+  const sheet = within(screen.getByRole("dialog", { name: "質問" }));
+  expect(sheet.getByRole("textbox")).toHaveValue("期限は？");
+  expect(sheet.getByText("在庫")).toBeVisible();
+});
+
+it("担当会話が消えた後は、詳細が読めても消える前に求めた記録で旧表示を復活させない", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  const store = services.conversations.store("c1");
+  const earlier = deferred<Awaited<ReturnType<typeof conversation.api.events>>>();
+  conversation.api.events.mockReturnValueOnce(earlier.promise);
+  await act(async () => store.receive());
+  conversation.api.get.mockRejectedValueOnce(
+    new ConversationApiError(404, "not_found", "会話がありません"),
+  );
+  await act(async () => store.receive(stateChange));
+  await act(async () => store.receive(draftChange));
+  await act(async () =>
+    earlier.resolve({
+      events: [assistantText(2, "古い回答")],
+      lastSeq: 2,
+      hasMore: false,
+    }),
+  );
+  expect(screen.getByText("開いた対象が見つかりません。一覧から選び直してください")).toBeVisible();
+  conversation.api.events.mockResolvedValueOnce({
+    events: [assistantText(2, "届いた回答")],
+    lastSeq: 2,
+    hasMore: false,
+  });
+  await act(async () => store.receive());
+  expect(screen.getByText("届いた回答")).toBeVisible();
+  expect(screen.queryByText("古い回答")).toBeNull();
+});
+
+it("再同期の記録が先に届き詳細だけ失敗しても、次の状態更新で最新の回答を読める", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  const store = services.conversations.store("c1");
+  const detail = deferred<never>();
+  conversation.api.get
+    .mockReturnValueOnce(detail.promise)
+    .mockResolvedValue(snapshot({ kind: "impl", lastSeq: 2 }));
+  conversation.api.events
+    .mockResolvedValueOnce({
+      events: [],
+      lastSeq: 2,
+      hasMore: false,
+    })
+    .mockResolvedValueOnce({
+      events: [assistantText(2, "保存した回答")],
+      lastSeq: 2,
+      hasMore: false,
+    });
+  await act(async () => store.receive());
+  await act(async () => detail.reject(new Error("詳細を読めません")));
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive(stateChange));
+  expect(screen.getByText("保存した回答")).toBeVisible();
+  expect(screen.queryByText(staleNotice)).toBeNull();
+});
+
+it.each(["get", "events"] as const)(
+  "担当会話が %s で見つからなくなれば、質問を閉じて一覧への案内を出す",
+  async (source) => {
+    const { services, conversation } = assignedConversation();
+    await openPhone(services);
+    await askAboutLine(null, "在庫");
+    const store = services.conversations.store("c1");
+    const missing = new ConversationApiError(404, "not_found", "会話がありません");
+    conversation.api[source].mockRejectedValueOnce(missing);
+    await act(async () => {
+      if (source === "get") store.receive(stateChange);
+      else await expect(store.load()).rejects.toThrow("会話がありません");
+    });
+    expect(
+      screen.getByText("開いた対象が見つかりません。一覧から選び直してください"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("在庫")).toBeNull();
+  },
+);
+
+it("見つからなくなった担当会話の再同期に失敗しても、消えた会話を再表示しない", async () => {
+  const { services, conversation } = assignedConversation();
+  await openPhone(services);
+  const store = services.conversations.store("c1");
+  conversation.api.get
+    .mockRejectedValueOnce(new ConversationApiError(404, "not_found", "会話がありません"))
+    .mockRejectedValueOnce(new Error("通信が切れました"));
+  await act(async () => store.receive(stateChange));
+  await act(async () => store.receive());
+
+  expect(screen.getByText("開いた対象が見つかりません。一覧から選び直してください")).toBeVisible();
+  expect(screen.queryByText("在庫")).toBeNull();
+  await act(async () => store.receive());
+  expect(screen.getByText("在庫")).toBeVisible();
+});
+
+it("担当会話が替われば前の質問と案内を閉じ、前の担当の遅れた取得失敗も現在の会話へ出さない", async () => {
+  const { services, conversation } = assignedConversation();
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutLine(null, "在庫");
+  const store = services.conversations.store("c1");
+  const pending = deferred<never>();
+  conversation.api.get
+    .mockRejectedValueOnce(new Error("通信が切れました"))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue(snapshot({ id: "c2", kind: "impl" }));
+  await act(async () => store.receive(draftChange));
+  expect(screen.getByText(staleNotice)).toBeVisible();
+  await act(async () => store.receive(stateChange));
+
+  vi.mocked(services.issues.get).mockResolvedValue(
+    issueView({
+      id: "i1",
+      state: "implementing",
+      conversations: [{ id: "c2", kind: "impl", runState: "idle" }],
+    }),
+  );
+  conversation.api.events.mockResolvedValue({
+    events: [assistantText(1, "予約")],
+    lastSeq: 1,
+    hasMore: false,
+  });
+  await changed();
+  await act(async () =>
+    pending.reject(new ConversationApiError(404, "not_found", "会話がありません")),
+  );
+
+  expect(screen.getByText("予約")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(staleNotice)).toBeNull();
+});
+
+const designLine = {
+  page: "設計レビュー",
+  open: reviewing,
+  path: /docs\/stock\.md/,
+  line: "予約時に確保する",
+};
+const prLine = {
+  page: "PR の確認",
+  open: waitingMerge,
+  path: /src\/calendar\/holiday\.ts/,
+  line: "return days",
+};
 it.each([
-  { page: "設計レビュー", id: "design-1", path: /docs\/stock\.md/, line: "予約時に確保する" },
-  { page: "PR の確認", id: "impl-1", path: /src\/calendar\/holiday\.ts/, line: "return days" },
+  {
+    ...designLine,
+    button: "指摘を書いて差し戻す",
+    kind: "design",
+    state: "design",
+    forward: false,
+  },
+  { ...prLine, button: "指摘を書いて戻す", kind: "impl", state: "implementing", forward: true },
+] as const)(
+  "$page から同じ URL の担当会話に替わると指摘の履歴があっても返事を補完でき、「戻る」で前の画面に戻る",
+  async ({ open, button, kind, state, forward }) => {
+    const { services, conversation } = open();
+    const browser = memoryWindow("/");
+    const navigation = createHistoryNavigation(browser);
+    services.navigation = navigation;
+    navigation.open("/issues/i1");
+    const changed = issueUpdate(services);
+    conversation.api.files.mockResolvedValue({ files: ["src/order.ts"], truncated: false });
+    await openPhone(services);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    if (forward) act(() => browser.history.back());
+    vi.mocked(services.issues.get).mockResolvedValue(
+      issueView({ id: "i1", state, conversations: [{ id: kind + "-1", kind, runState: "idle" }] }),
+    );
+    await changed();
+    if (forward) act(() => browser.history.go(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const reply = screen.getByRole("textbox", { name: "返事" });
+    await act(async () => {
+      reply.focus();
+      fireEvent.change(reply, { target: { value: "@src" } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "src/order.ts" }));
+    expect(reply).toHaveValue("@src/order.ts ");
+    await act(async () => navigation.back());
+    expect(navigation.current()).toBe("/");
+  },
+);
+
+it("設計の指摘シートで保存失敗の通知を待ち、同じ URL の PR の確認に指摘シートを持ち越さない", async () => {
+  const { services, conversation } = reviewing();
+  const changed = issueUpdate(services);
+  const merge = waitingMerge().services;
+  services.pr = merge.pr;
+  const saved = deferred<never>();
+  conversation.stockApi.add.mockReturnValueOnce(saved.promise);
+  await openPhone(services);
+  await askAboutLine(designLine.path, designLine.line);
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "期限は？" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  fireEvent.click(screen.getByRole("button", { name: "指摘を書いて差し戻す" }));
+  await act(async () => saved.reject(new Error("期限の質問を保存できません")));
+  act(() => conversation.clock.advance(3000));
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.getByRole("alert").textContent).toBe("期限の質問を保存できません");
+  fireEvent.click(screen.getByRole("button", { name: "指摘を書いて差し戻す" }));
+  services.issues.get = merge.issues.get;
+  await changed();
+  expect(screen.getByRole("button", { name: "指摘を書いて戻す" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+const assignedLine = { page: "担当会話", open: assignedConversation, path: null, line: "在庫" };
+
+it.each([
+  { ...designLine, source: "design" },
+  { ...prLine, source: "pr" },
+  { ...designLine, source: "issues" },
+  { ...prLine, source: "issues" },
+  { ...assignedLine, source: "issues" },
+] as const)(
+  "$page で $source の再読み込みに失敗しても引用と入力を残し、閉じた欄の失敗も読み直した後まで保つ",
+  async ({ open, path, line, source }) => {
+    const { services, conversation } = open();
+    const changed = issueUpdate(services);
+    const first = deferred<never>();
+    const second = deferred<never>();
+    conversation.stockApi.add
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await openPhone(services);
+    await askAboutLine(path, line);
+    fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+      target: { value: "期限は？" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    await act(async () => first.reject(new Error("質問を保存できません")));
+    act(() => conversation.clock.advance(1000));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "指示" })));
+    fireEvent.change(screen.getByRole("textbox", { name: "指示" }), {
+      target: { value: "直して" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+
+    vi.mocked(services[source].get).mockRejectedValueOnce(new Error("通信が切れました"));
+    await changed();
+    await act(async () => second.reject(new Error("指示を保存できません")));
+    act(() => conversation.clock.advance(3000));
+
+    const sheet = within(screen.getByRole("dialog", { name: "指示" }));
+    expect(sheet.getByRole("textbox")).toHaveValue("直して");
+    expect(sheet.getByText(line)).toBeVisible();
+    expect(sheet.getByRole("alert").textContent).toBe("指示を保存できません");
+    expect(screen.getByText("再読み込みに失敗しました。前の内容を表示しています")).toBeVisible();
+    expect(screen.queryByText("質問を保存できません")).toBeNull();
+    await act(async () => fireEvent.click(sheet.getByRole("button", { name: "ストックする" })));
+    expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+    await changed();
+    expect(screen.queryByText("再読み込みに失敗しました。前の内容を表示しています")).toBeNull();
+    act(() => conversation.clock.advance(1999));
+    expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+    act(() => conversation.clock.advance(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+it.each([
+  { ...designLine, source: "design", api: createDesignApi },
+  { ...prLine, source: "pr", api: createPrApi },
+] as const)(
+  "$page の再読み込みで対象が見つからなければ、引用と入力シートを閉じて一覧への案内を出す",
+  async ({ open, source, api, path, line }) => {
+    const { services } = open();
+    const changed = issueUpdate(services);
+    await openPhone(services);
+    await askAboutLine(path, line);
+    services[source].get = api(async () =>
+      Response.json(
+        { error: { code: "not_found", message: "issue がありません" } },
+        { status: 404 },
+      ),
+    ).get;
+    await changed();
+
+    expect(
+      screen.getByText("開いた対象が見つかりません。一覧から選び直してください"),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(line)).toBeNull();
+  },
+);
+
+it.each([
+  { ...designLine, source: "design", state: "design_review", kind: "design" },
+  { ...prLine, source: "pr", state: "implementing", kind: "impl" },
+] as const)(
+  "$page の読み直しに失敗しても issue で担当の交代が分かれば前の質問を閉じる",
+  async ({ open, source, path, line, state, kind }) => {
+    const { services } = open();
+    const changed = issueUpdate(services);
+    const assigned = (id: string) =>
+      issueView({
+        id: "i1",
+        state,
+        conversations: [{ id, kind, runState: "idle" }],
+      });
+    vi.mocked(services.issues.get)
+      .mockResolvedValueOnce(assigned(kind + "-1"))
+      .mockResolvedValue(assigned(kind + "-2"));
+    await openPhone(services);
+    await askAboutLine(path, line);
+    vi.mocked(services[source].get).mockRejectedValue(new Error("通信が切れました"));
+    await changed();
+
+    expect(screen.getByText("通信が切れました")).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(line)).toBeNull();
+  },
+);
+
+it("PR の保存済みの内容が別の担当のものなら、前の担当へストックできない", async () => {
+  const { services } = waitingMerge();
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutLine(prLine.path, prLine.line);
+  vi.mocked(services.issues.get).mockResolvedValue(
+    issueView({
+      id: "i1",
+      state: "implementing",
+      conversations: [{ id: "impl-2", kind: "impl", runState: "idle" }],
+    }),
+  );
+  vi.mocked(services.pr.get).mockResolvedValue({
+    ...base,
+    implConversationId: "impl-1",
+    files: [file],
+    fetchError: "CI を確認できません",
+  });
+  await changed();
+
+  expect(screen.getByText("CI を確認できません")).toBeVisible();
+  expect(screen.getByRole("button", { name: "再読み込み" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("PR の取得で保存済みの内容と失敗の理由が届いたら、質問の入力中も再読み込みの失敗を知らせる", async () => {
+  const { services } = waitingMerge();
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutLine(prLine.path, prLine.line);
+  vi.mocked(services.pr.get).mockResolvedValue({
+    ...base,
+    implConversationId: "impl-1",
+    files: [file],
+    fetchError: "CI を確認できません",
+  });
+  await changed();
+
+  expect(screen.getByText("再読み込みに失敗しました。前の内容を表示しています")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.getByText("CI を確認できません")).toBeVisible();
+});
+
+it.each([
+  { ...designLine, id: "design-1" },
+  { ...prLine, id: "impl-1" },
 ])(
   "（US-081）$page を開いた後に担当会話が決まると、その会話の候補を使い、同じ送り先の再取得では質問と引用を残す",
-  async ({ page, id, path, line }) => {
-    const { services, conversation } = page === "設計レビュー" ? reviewing() : waitingMerge();
+  async ({ page, id, open, path, line }) => {
+    const { services, conversation } = open();
     const changed = issueUpdate(services);
     if (page === "設計レビュー") {
       vi.mocked(services.design.get).mockResolvedValueOnce({
@@ -379,7 +901,7 @@ it.each([
     await openPhone(services);
 
     await changed();
-    await askAboutDiff(path, line);
+    await askAboutLine(path, line);
     const input = screen.getByRole("textbox", { name: "質問" });
     await act(async () => {
       input.focus();
@@ -406,12 +928,157 @@ it.each([
 );
 
 it.each([
-  { page: "設計レビュー", path: /docs\/stock\.md/, line: "予約時に確保する" },
-  { page: "PR の確認", path: /src\/calendar\/holiday\.ts/, line: "return days" },
-])(
+  { ...designLine, source: "design", kind: "design", state: "design_review" },
+  { ...prLine, source: "pr", kind: "impl", state: "implementing" },
+] as const)(
+  "$page の詳細で先に分かった担当に issue が追いついても、読み直し中と失敗時に引用、入力、保存失敗を保つ",
+  async ({ open, source, kind, state, path, line }) => {
+    const { services, conversation } = open();
+    const changed = issueUpdate(services);
+    const assigned = (id: string) =>
+      issueView({
+        id: "i1",
+        state,
+        conversations: [{ id, kind, runState: "idle" }],
+      });
+    const issue = vi.mocked(services.issues.get);
+    issue
+      .mockResolvedValueOnce(assigned(kind + "-1"))
+      .mockRejectedValueOnce(new Error("issue を取得できません"))
+      .mockResolvedValue(assigned(kind + "-2"));
+    await openPhone(services);
+    if (kind === "design") {
+      vi.mocked(services.design.get).mockResolvedValue({
+        ...design,
+        designConversationId: "design-2",
+      });
+    } else {
+      vi.mocked(services.pr.get).mockResolvedValue({
+        ...base,
+        files: [file],
+        implConversationId: "impl-2",
+      });
+    }
+    await changed();
+    await askAboutLine(path, line);
+    const saved = deferred<never>();
+    conversation.stockApi.add.mockReturnValueOnce(saved.promise);
+    fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+      target: { value: "期限は？" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    await act(async () => saved.reject(new Error("質問を保存できません")));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "指示" })));
+    fireEvent.change(screen.getByRole("textbox", { name: "指示" }), {
+      target: { value: "確認して" },
+    });
+
+    const detail = deferred<never>();
+    vi.mocked(services[source].get).mockReturnValue(detail.promise);
+    await changed();
+    expect(screen.getByRole("textbox", { name: "指示" })).toHaveValue("確認して");
+    await act(async () => detail.reject(new Error("読み直せません")));
+
+    const sheet = within(screen.getByRole("dialog", { name: "指示" }));
+    expect(sheet.getByText(line)).toBeVisible();
+    expect(sheet.getByRole("textbox")).toHaveValue("確認して");
+    expect(screen.getByText("再読み込みに失敗しました。前の内容を表示しています")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  },
+);
+
+it.each([
+  { ...designLine, source: "design", kind: "design", state: "design_review" },
+  { ...prLine, source: "pr", kind: "impl", state: "implementing" },
+] as const)(
+  "$page の詳細の取得失敗は、issue が同じ担当に追いついても詳細を読み直せるまで知らせる",
+  async ({ open, source, kind, state, path, line }) => {
+    const { services } = open();
+    const changed = issueUpdate(services);
+    await openPhone(services);
+    await askAboutLine(path, line);
+    fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+      target: { value: "期限は？" },
+    });
+    vi.mocked(services.issues.get).mockRejectedValueOnce(new Error("issue を取得できません"));
+    const detail = vi.mocked(services[source].get);
+    detail.mockRejectedValueOnce(new Error("詳細を取得できません"));
+    await changed();
+    expect(screen.getByText(staleNotice)).toBeVisible();
+    vi.mocked(services.issues.get).mockResolvedValue(
+      issueView({ id: "i1", state, conversations: [{ id: kind + "-1", kind, runState: "idle" }] }),
+    );
+    const pending = deferred<never>();
+    detail.mockReturnValue(pending.promise);
+    await changed();
+    expect(screen.getByText(staleNotice)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "質問" })).toHaveValue("期限は？");
+    await act(async () => pending.reject(new Error("詳細を再取得できません")));
+    expect(screen.getByText(staleNotice)).toBeVisible();
+    detail.mockReset();
+    await changed();
+    expect(screen.queryByText(staleNotice)).toBeNull();
+    expect(within(screen.getByRole("dialog")).getByText(line)).toBeVisible();
+  },
+);
+
+it("設計を開き直して再取得できたら、前の画面の遅れた失敗で案内を出さない", async () => {
+  const { services } = reviewing();
+  const browser = memoryWindow("/");
+  services.navigation = createHistoryNavigation(browser);
+  services.navigation.open("/issues/i1");
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  const pending = deferred<never>();
+  vi.mocked(services.design.get)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({ ...design, policy: "新しい設計" });
+  await changed();
+  await act(async () => browser.history.back());
+  await act(async () => browser.history.go(1));
+  await changed();
+  expect(screen.getByText("新しい設計")).toBeVisible();
+  await act(async () => pending.reject(new Error("古い失敗")));
+  expect(screen.getByText("新しい設計")).toBeVisible();
+  expect(screen.queryByText(staleNotice)).toBeNull();
+});
+
+it("別のキャッシュで同じ設計が読めても、先に開いた画面の取得失敗は表示する", async () => {
+  const { services } = reviewing();
+  const pending = deferred<never>();
+  vi.mocked(services.design.get).mockReturnValueOnce(pending.promise);
+  await openPhone(services);
+  await openPhone(reviewing().services);
+
+  await act(async () => pending.reject(new Error("設計が読めません")));
+
+  expect(screen.getByText("設計が読めません")).toBeVisible();
+  expect(screen.getByText("在庫を先に確保する。")).toBeVisible();
+});
+
+it("PR が見つからなくなった後で同じ担当への古い成功が届いても、入力と前の差分を復元しない", async () => {
+  const { services } = waitingMerge();
+  const changed = issueUpdate(services);
+  await openPhone(services);
+  await askAboutLine(prLine.path, prLine.line);
+  const earlier = deferred<PrResponse>();
+  vi.mocked(services.pr.get)
+    .mockReturnValueOnce(earlier.promise)
+    .mockRejectedValueOnce(new ConversationApiError(404, "not_found", "PR がありません"));
+  await changed();
+  await changed();
+  await act(async () => earlier.resolve({ ...base, implConversationId: "impl-1", files: [file] }));
+  expect(screen.getByText("開いた対象が見つかりません。一覧から選び直してください")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(prLine.line)).toBeNull();
+});
+
+it.each([designLine, prLine])(
   "$page の担当が変わると前の担当への保存失敗は表示中も順番待ちも消える",
-  async ({ page, path, line }) => {
-    const { services, conversation } = page === "設計レビュー" ? reviewing() : waitingMerge();
+  async ({ page, open, path, line }) => {
+    const { services, conversation } = open();
     const changed = issueUpdate(services);
     const first = deferred<never>();
     const second = deferred<never>();
@@ -419,7 +1086,7 @@ it.each([
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     await openPhone(services);
-    await askAboutDiff(path, line);
+    await askAboutLine(path, line);
     const submitAndClose = (value: string) => {
       fireEvent.change(screen.getByRole("textbox", { name: "質問" }), { target: { value } });
       fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
@@ -460,7 +1127,7 @@ it("設計の担当会話が変わると前の質問を閉じ、ブラウザの�
   services.navigation = navigation;
   const changed = issueUpdate(services);
   await openPhone(services);
-  await askAboutDiff(/docs\/stock\.md/, "予約時に確保する");
+  await askAboutLine(/docs\/stock\.md/, "予約時に確保する");
   expect(screen.getByRole("dialog", { name: "質問" })).toBeVisible();
 
   vi.mocked(services.design.get).mockResolvedValue({ ...design, designConversationId: "design-2" });

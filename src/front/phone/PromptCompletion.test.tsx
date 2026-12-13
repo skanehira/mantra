@@ -1,10 +1,18 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { ConversationApiError } from "../lib/conversation/api";
 import { deferred } from "../deferred.test-support";
 import type { Commands, FileList } from "../lib/conversation/types";
 import type { ServerMessage } from "../../shared/ws";
 import { appServices, openPhone } from "./app.test-support";
-import { assistantText, conversationFixture, snapshot, userMessage } from "./phone.test-support";
+import { createHistoryNavigation } from "./routes";
+import {
+  assistantText,
+  conversationFixture,
+  memoryWindow,
+  snapshot,
+  userMessage,
+} from "./phone.test-support";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -184,12 +192,16 @@ it("（US-081）会話のプロバイダーの変更が先に届くと、遅れ�
 });
 
 function stockFile() {
-  return appServices("/conversations/c2/file?path=order.ts", {
-    files: () => ({
-      list: async () => ({ files: ["order.ts"], truncated: false, changed: [] }),
-      content: async () => ({ kind: "text", path: "order.ts", content: "在庫", size: 6 }),
-    }),
-  });
+  const files = {
+    list: async () => ({ files: ["order.ts"], truncated: false, changed: [] }),
+    content: vi.fn(async () => ({
+      kind: "text" as const,
+      path: "order.ts",
+      content: "在庫",
+      size: 6,
+    })),
+  };
+  return appServices("/conversations/c2/file?path=order.ts", { files: () => files });
 }
 
 async function askAboutStock() {
@@ -390,7 +402,12 @@ it("設定で切り替えを保存すると会話の再取得中も「足す」�
 
 async function savingQuestion(data = snapshot()) {
   const fixture = conversationFixture(data, [assistantText(1, "在庫")]);
-  const { services } = appServices("/conversations/c1", {}, fixture);
+  const browser = memoryWindow("/conversations/c1");
+  const { services } = appServices(
+    "/conversations/c1",
+    { navigation: createHistoryNavigation(browser) },
+    fixture,
+  );
   fixture.api.commands.mockResolvedValue(skills("dev"));
   const saved = deferred<void>();
   const add = fixture.stockApi.add.getMockImplementation()!;
@@ -402,8 +419,21 @@ async function savingQuestion(data = snapshot()) {
   await askAboutStock();
   await write(field("質問"), "/de");
   fireEvent.click(button("ストックする"));
-  return { saved, stockApi: fixture.stockApi, add, clock: fixture.clock };
+  return { saved, stockApi: fixture.stockApi, add, clock: fixture.clock, browser };
 }
+
+it("閉じた質問の履歴へ進んでも文と引用を復元せず、保存失敗を知らせて返事を補完できる", async () => {
+  const { saved, browser } = await savingQuestion();
+  fireEvent.click(button("閉じる"));
+  act(() => browser.history.go(1));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+  await write(field(), "/d");
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  fireEvent.click(button("/dev"));
+  expect(field().value).toBe("/dev ");
+});
 
 it("ストックの保存中に補完すると文と引用を残し、再保存では作った項目を更新する", async () => {
   const { saved, stockApi } = await savingQuestion();
@@ -528,6 +558,104 @@ async function closedFileQuestion() {
   fireEvent.click(button("閉じる"));
   return { saved, services, conversation };
 }
+
+it("ファイルの再読み込みに失敗しても、閉じた質問と指示の失敗を順に出し、読み直せたら案内だけを消す", async () => {
+  const { saved, services, conversation } = await closedFileQuestion();
+  const instruction = deferred<never>();
+  conversation.stockApi.add.mockReturnValueOnce(instruction.promise);
+  await act(async () => fireEvent.click(button("指示")));
+  await write(field("指示"), "追加して");
+  fireEvent.click(button("ストックする"));
+  fireEvent.click(button("閉じる"));
+
+  const content = vi.mocked(services.files("conversations").content);
+  content.mockRejectedValueOnce(new Error("通信が切れました"));
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => expect(content).toHaveBeenCalledTimes(2));
+  await act(async () => saved.reject(new Error("質問を保存できません")));
+  await act(async () => instruction.reject(new Error("指示を保存できません")));
+
+  expect(screen.getByText("在庫")).toBeVisible();
+  expect(screen.getByText("再読み込みに失敗しました。前の内容を表示しています")).toBeVisible();
+  act(() => conversation.clock.advance(2999));
+  expect(screen.getByRole("alert").textContent).toBe("質問を保存できません");
+  act(() => conversation.clock.advance(1));
+  expect(screen.getByRole("alert").textContent).toBe("指示を保存できません");
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() =>
+    expect(screen.queryByText("再読み込みに失敗しました。前の内容を表示しています")).toBeNull(),
+  );
+  expect(screen.getByRole("alert").textContent).toBe("指示を保存できません");
+});
+
+const invalidPath = new ConversationApiError(
+  400,
+  "invalid_input",
+  "ディレクトリは開けません。ファイルツリーで開いてください",
+);
+
+it("読み込み中に別のファイルを開いて戻ると、最初のファイルの取得失敗を表示する", async () => {
+  const { services } = stockFile();
+  const pending = deferred<never>();
+  vi.mocked(services.files("conversations").content)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ kind: "text", path: "other.ts", content: "別の内容", size: 12 });
+  await openPhone(services);
+
+  await act(async () => services.navigation.open("/conversations/c2/file?path=other.ts"));
+  expect(screen.getByText("別の内容")).toBeVisible();
+  await act(async () => services.navigation.back());
+  await act(async () => pending.reject(new Error("order.ts を読めません")));
+
+  expect(screen.getByText("order.ts を読めません")).toBeVisible();
+  expect(button("再読み込み")).toBeVisible();
+});
+
+it("初めからファイルを開けないパスでは、サーバーの返した理由を示す", async () => {
+  const { services } = stockFile();
+  vi.mocked(services.files("conversations").content).mockRejectedValueOnce(invalidPath);
+  await openPhone(services);
+
+  expect(
+    screen.getByText("ディレクトリは開けません。ファイルツリーで開いてください"),
+  ).toBeVisible();
+  expect(button("一覧へ戻る")).toBeVisible();
+});
+
+it.each([
+  {
+    missing: "ファイルがディレクトリに替わった",
+    error: invalidPath,
+    message: "開いた対象が見つかりません。一覧から選び直してください",
+  },
+  {
+    missing: "ファイルが消えた",
+    error: new ConversationApiError(404, "not_found", "ファイルがありません: order.ts"),
+    message: "開いた対象が見つかりません。一覧から選び直してください",
+  },
+  {
+    missing: "作業ディレクトリが消えた",
+    error: new ConversationApiError(409, "conflict", "作業ディレクトリがありません"),
+    message: "作業ディレクトリがありません",
+  },
+])(
+  "$missing 場合は質問を閉じ、同じパスに戻っても引用や保存失敗を出さない",
+  async ({ error, message }) => {
+    const { saved, services } = await closedFileQuestion();
+    await act(async () => fireEvent.click(button("質問")));
+    await write(field("質問"), "納期は？");
+    vi.mocked(services.files("conversations").content).mockRejectedValueOnce(error);
+    window.dispatchEvent(new Event("online"));
+    expect(await screen.findByText(message)).toBeVisible();
+    await act(async () => saved.reject(new Error("質問を保存できません")));
+    await act(async () => fireEvent.click(button("再読み込み")));
+
+    expect(screen.getByText("在庫")).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "質問" })).toBeNull();
+  },
+);
 
 it("ファイルで閉じた質問の失敗は画面を再表示したときに出し、別の会話に移ったら消す", async () => {
   const { saved, services, conversation } = await closedFileQuestion();

@@ -38,6 +38,52 @@
 }
 
 @layer utilities {
+  .phone-viewport:has(> .phone-refresh, > .phone-stock-failure) {
+    overflow-y: auto;
+
+    > main {
+      min-height: 2.75rem;
+    }
+
+    > .phone-stock-failure {
+      position: sticky;
+      bottom: 0;
+      max-height: max(2.75rem, var(--phone-height, 100dvh) / 3);
+      padding-block: clamp(0px, var(--phone-height, 100dvh) - 5rem, 0.5rem);
+      overflow-y: auto;
+    }
+  }
+
+  .phone-viewport:has(> .phone-refresh) {
+    --refresh-height: clamp(0.875rem, var(--phone-height, 100dvh) - 4rem, 1.25rem);
+
+    .phone-refresh {
+      max-height: var(--refresh-height);
+      line-height: var(--refresh-height);
+    }
+
+    .phone-sheet {
+      top: calc(var(--phone-top, 0px) + var(--refresh-height));
+      height: calc(var(--phone-height, 100%) - var(--refresh-height));
+    }
+
+    @container (height < 4.125rem) {
+      .phone-stock-sheet > [role="alert"],
+      .phone-feedback:last-child > .phone-stock-failure {
+        min-height: 0.875rem;
+        padding-inline: 0.25rem;
+        font-size: 0.75rem;
+        line-height: 0.875rem;
+      }
+
+      .phone-completion {
+        height: 2.75rem;
+        min-height: 2.75rem;
+        border-block: none;
+      }
+    }
+  }
+
   @container prompt (height >= 21.25rem) {
     .phone-stock-input > * {
       margin: 0.5rem 1rem 0;

@@ -214,7 +214,7 @@ export function Sheet({
 }) {
   return (
     <div
-      className={`fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}
+      className={`phone-sheet fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}
       onClick={onClose}
     >
       <div
@@ -304,6 +304,17 @@ export function TabBar({
 
 export const notFoundMessage = "開いた対象が見つかりません。一覧から選び直してください";
 
+export function RefreshNotice() {
+  return (
+    <p
+      role="status"
+      className="phone-refresh sticky top-0 z-[1] order-first shrink-0 overflow-y-auto bg-surface px-1 text-center text-xs text-wait"
+    >
+      再読み込みに失敗しました。前の内容を表示しています
+    </p>
+  );
+}
+
 export function ScreenMessage({
   message,
   navigation,
@@ -385,10 +396,19 @@ export function withNotices(notices: PhoneNotices, content: ReactNode) {
   );
 }
 
-export function FlashLine({ flash }: { flash: Pick<Flash, "snapshot" | "subscribe"> }) {
+export function FlashLine({
+  flash,
+  className = "",
+}: {
+  flash: Pick<Flash, "snapshot" | "subscribe">;
+  className?: string;
+}) {
   const text = useSyncExternalStore(flash.subscribe, flash.snapshot);
   return text ? (
-    <p role="alert" className="relative z-[11] shrink-0 bg-ink px-4 py-2 text-[13px] text-surface">
+    <p
+      role="alert"
+      className={`relative z-[11] shrink-0 bg-ink px-4 py-2 text-[13px] text-surface ${className}`}
+    >
       {text}
     </p>
   ) : null;

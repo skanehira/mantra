@@ -282,7 +282,7 @@ export function usePhoneStock(
     const snapshot = () => session?.snapshot() ?? null;
     return {
       host,
-      failure: <FlashLine flash={host.failures} />,
+      failure: <FlashLine flash={host.failures} className="phone-stock-failure" />,
       tracker: new SelectionTracker(services.selection),
       session,
       subscribe,

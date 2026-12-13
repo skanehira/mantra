@@ -358,7 +358,7 @@ export function PhoneApp({ services }: { services: PhoneServices }) {
   return (
     <div
       ref={fitPhoneToViewport}
-      className="relative top-[var(--phone-top,0px)] flex h-[var(--phone-height,100%)] flex-col bg-ground text-ink"
+      className="phone-viewport relative top-[var(--phone-top,0px)] flex h-[var(--phone-height,100%)] flex-col bg-ground text-ink"
     >
       {!overlay && (kind === "conversation" || kind === "issue")
         ? screen
@@ -498,10 +498,7 @@ export function mountPhone(): void {
       store.connection(routing.connected());
       store.expectReplay();
       const topic = `conversation:${store.id}`;
-      const unsubscribe = routing.subscribe(topic, (message) => {
-        if (message) store.receive(message);
-        else void store.load().catch(() => {});
-      });
+      const unsubscribe = routing.subscribe(topic, (message) => store.receive(message));
       void store.settleReplay().catch(() => {});
       const unshow = routing.show(topic);
       return () => {

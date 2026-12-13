@@ -67,6 +67,7 @@ import {
 } from "../stock";
 import {
   notFoundMessage,
+  RefreshNotice,
   ScreenMessage,
   Sheet,
   SheetButton,
@@ -2060,6 +2061,7 @@ export function ConversationScreen({
   tail,
   services,
   navigation,
+  issueStale,
   title = conversationTitle,
   parent = null,
   notices,
@@ -2068,11 +2070,15 @@ export function ConversationScreen({
   tail: boolean;
   services: PhoneConversationServices;
   navigation: PhoneNavigation;
+  issueStale?: boolean;
   title?: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent?: string | null;
   notices?: PhoneNotices;
 }) {
   const [conversation] = useState(() => new PhoneConversation(services.store(id), services));
+  const [viewNavigation] = useState(() =>
+    issueStale === undefined ? navigation : navigation.issueSheets("threads"),
+  );
   useSyncExternalStore(conversation.subscribe, conversation.snapshot);
   const {
     data: opening,
@@ -2083,14 +2089,17 @@ export function ConversationScreen({
     revalidateOnReconnect: false,
     revalidateIfStale: false,
   });
-  if (error && !opening)
+  const { store } = conversation;
+  const failure = useSyncExternalStore(store.subscribeRead, store.readFailure);
+  const missing = issueStale !== undefined && opening && failure === "not_found";
+  if ((error && !opening) || missing)
     return (
       <>
         {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <ScreenMessage
           message={
-            error instanceof ConversationApiError && error.code === "not_found"
+            missing || (error instanceof ConversationApiError && error.code === "not_found")
               ? notFoundMessage
               : reason(error)
           }
@@ -2112,14 +2121,17 @@ export function ConversationScreen({
       </>
     );
   return (
-    <ConversationView
-      conversation={conversation}
-      opening={opening}
-      navigation={navigation}
-      title={title}
-      parent={parent}
-      notices={notices}
-    />
+    <>
+      {issueStale || (issueStale !== undefined && failure) ? <RefreshNotice /> : null}
+      <ConversationView
+        conversation={conversation}
+        opening={opening}
+        navigation={viewNavigation}
+        title={title}
+        parent={parent}
+        notices={notices}
+      />
+    </>
   );
 }
 
