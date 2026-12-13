@@ -1947,6 +1947,9 @@ const SKILLS = [["dev-feat-spec", "機能追加の設計ループ。needs-design
 const hiddenSkill = (n) => n.startsWith("__") || n === "workflow-launch-exec";
 /* @ の後ろを / ~/ ./ ../ で始めたときに読むディレクトリの中身の見本 (名前, ディレクトリか) */
 const AT_DIRS = {
+  "./": [["docs", true], ["src", true], ["package.json", false]],
+  "./src/": [["main.ts", false], ["order", true], ["My Docs", true]],
+  "./src/order/": [["confirm.ts", false], ["order-api.ts", false], ["stock.ts", false]],
   "~/": [[".claude", true], [".config", true], [".zshrc", false], ["Documents", true], ["src", true]],
   "~/src/": [["booking-web", true], ["notes-cli", true], ["shop-api", true], ["shop-web", true]],
   "~/src/shop-web/": [[".github", true], ["README.md", false], ["docs", true], ["package.json", false], ["playwright.config.ts", false], ["src", true]],
@@ -4017,6 +4020,52 @@ function PSheet({ title, onClose, children, closeLabel = "閉じる" }) {
     </div>
   );
 }
+/* スマホでは入力欄の上で候補を押す。候補の見本は PC と共通。 */
+function usePhoneCompletion(text, change, active, initial) {
+  const field = useRef(null);
+  const [cursor, setCursor] = useState(initial ? text.length : null);
+  const [composing, setComposing] = useState(false);
+  const token = active && !composing && cursor != null && cursor <= text.length ? completionToken(text, cursor) : null;
+  const items = completionCands(token);
+  const track = (e) => {
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    setCursor(selectionStart === selectionEnd ? selectionStart : null);
+  };
+  const input = {
+    ref: field, value: text, onFocus: track, onSelect: track, onBlur: () => setCursor(null),
+    onCompositionStart: () => setComposing(true), onCompositionEnd: (e) => { setComposing(false); track(e); },
+    onChange: (e) => { change(e.target.value); track(e); },
+  };
+  const pick = (item) => {
+    const after = text.slice(token.end);
+    const space = item.cont || /^[^\S\n]/.test(after) ? "" : " ";
+    const at = token.start + item.text.length + (item.cont ? 0 : 1);
+    change(text.slice(0, token.start) + item.text + space + after);
+    setCursor(at);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(at, at);
+    });
+  };
+  const panel = items.length > 0 && (
+    <div data-sketch-change="phone-completion:入力候補" className="mb-2 rounded-lg border border-line bg-surface overflow-hidden" onMouseDown={(e) => e.preventDefault()}>
+      <div className="flex items-center justify-between bg-raised pl-3 text-[13px]">
+        <span className="font-bold">{token.kind === "/" ? "スキル" : "ファイル"}<span className="ml-2 font-normal text-muted">{items.length} 件</span></span>
+        <button aria-label="候補を閉じる" className="w-11 h-11 text-xl text-muted" onClick={() => setCursor(null)}>×</button>
+      </div>
+      <div className="max-h-[min(168px,30dvh)] overflow-y-auto overscroll-contain">
+        {items.slice(0, 100).map((item) => (
+          <button key={item.text} className="block w-full min-h-[44px] px-3 py-1.5 border-t border-line text-left active:bg-sel" onClick={() => pick(item)}>
+            <span className="block font-mono text-[14px] leading-5 break-all text-accent">{item.main}</span>
+            {item.desc && <span className="block text-[12px] leading-5 truncate text-muted">{item.desc}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return { input, panel };
+}
+const IconBtn = ({ label, d, onClick, tone = "text-ink" }) => <button aria-label={label} onClick={onClick} className={`w-11 h-11 grid place-items-center rounded-full active:bg-raised shrink-0 ${tone}`}><Icon d={d} /></button>;
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
@@ -4041,7 +4090,10 @@ function Phone() {
   const [tableView] = useState(() => once("phone.table"));
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
   useEffect(() => { syncScreen(); }, [stack]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => once("phone.note") || "");
+  const [sample] = useState(() => once("phone.completion"));
+  const chatCompletion = usePhoneCompletion(draft, setDraft, s.p === "chat" && !sheet && !viewer, sample === "chat");
+  const stockCompletion = usePhoneCompletion(note, setNote, sheet === "質問" || sheet === "指示", sample === "stock");
   const [sel, setSel] = useState(() => once("phone.sel"));
   /* 選んだ範囲: ブラウザの文字選択を、選択が変わるたびに覚える (質問を押すと選択が外れるため) */
   const [selText, setSelText] = useState(() => once("phone.selText"));
@@ -4085,7 +4137,6 @@ function Phone() {
     );
   };
   const Top = ({ title, right }) => <div className="h-12 px-4 flex items-center justify-between border-b border-line bg-surface shrink-0"><h2 className="text-[16px] font-bold">{title}</h2>{right}</div>;
-  const IconBtn = ({ label, d, onClick, tone = "text-ink" }) => <button aria-label={label} onClick={onClick} className={`w-11 h-11 grid place-items-center rounded-full active:bg-raised shrink-0 ${tone}`}><Icon d={d} /></button>;
   const Bar = ({ title, sub, right }) => (
     <div className="h-14 pl-1 pr-2 flex items-center border-b border-line bg-surface shrink-0">
       <IconBtn label="戻る" d={ICONS.back} onClick={pop} tone="text-accent" />
@@ -4237,9 +4288,10 @@ function Phone() {
               <button aria-label={`画像 ${k + 1} を外す`} className="absolute right-0 top-0 w-11 h-11 grid place-items-start justify-items-end p-1" onClick={() => setAttached((a) => a.filter((_, m) => m !== k))}><span className="w-5 h-5 rounded-full bg-ink text-ground grid place-items-center text-[12px] leading-none">×</span></button>
             </div>))}</div>}
           {reply && <div className="flex items-center text-[12px] text-accent font-bold px-2 pb-1">{reply} への返事<button aria-label="返事の相手を外す" className="ml-1 text-muted w-11 h-11" onClick={() => setReply(null)}>×</button></div>}
+          {chatCompletion.panel}
           <div className="flex items-end gap-1">
             <IconBtn label="画像とスキルを足す" d={ICONS.plus} onClick={() => setSheet("attach")} tone="text-muted" />
-            <textarea aria-label="返事" rows={Math.min(6, Math.max(1, draft.split("\n").length))} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={reply ? `${reply} に答える` : s.x.fresh ? "最初の指示を書く" : "返事を書く"} className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-line bg-ground px-3 py-2.5 text-[16px] leading-6 resize-none" />
+            <textarea aria-label="返事" rows={Math.min(6, Math.max(1, draft.split("\n").length))} {...chatCompletion.input} placeholder={reply ? `${reply} に答える` : s.x.fresh ? "最初の指示を書く" : "返事を書く"} className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-line bg-ground px-3 py-2.5 text-[16px] leading-6 resize-none" />
             <button aria-label="送る" disabled={!draft.trim()} onClick={() => { const t = draft.trim(); setDraft(""); setReply(null); if (s.x.sect === "作業中") { setQueue((q) => [...q, t]); say("預けました。今の作業が終わると届きます"); } else if (offline) say("未送信として残しました。つながったら送れます"); else say("送りました", () => { setDraft(t); setMsg(null); }); }} className="w-11 h-11 rounded-full grid place-items-center bg-accent text-ground disabled:bg-raised disabled:text-muted shrink-0"><Icon d={ICONS.send} /></button>
           </div>
         </div>
@@ -4342,14 +4394,15 @@ function Phone() {
       </PSheet>}
       {(sheet === "質問" || sheet === "指示" || sheet === "reject") && <PSheet onClose={closeSheet} title={sheet === "reject" ? "差し戻す指摘" : `${sheet}を書く`}>
         {sel && sheet !== "reject" && <p className="text-[12px] text-muted border-l-2 border-line pl-2 mb-2">{selText || quoteOf({ id: sel })}</p>}
-        <textarea autoFocus aria-label="内容" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={sheet === "reject" ? "直してほしい点を書く (必須)" : "この文について書く"} className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
+        {stockCompletion.panel}
+        <textarea autoFocus={sample !== "stock"} aria-label="内容" rows={3} {...stockCompletion.input} placeholder={sheet === "reject" ? "直してほしい点を書く (必須)" : "この文について書く"} className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
         <button disabled={!note.trim()} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
           if (sheet === "reject") { say("差し戻しました。AI が直します"); pop(); }
           else { setStock((x) => [...x.filter((y) => y.id !== sel), { id: sel, kind: sheet, text: note.trim(), quote: selText || undefined }]); say(`${sheet}をストックしました。続けて別の箇所にも書けます`); setSel(null); setSelText(null); window.getSelection()?.removeAllRanges(); }
           setNote(""); setSheet(null);
         }}>{sheet === "reject" ? "差し戻す" : "ストックする"}</button>
       </PSheet>}
-      {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft("/dev-spec "); setSheet(null); }} /></PSheet>}
+      {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
       {sheet === "status" && <PSheet onClose={closeSheet} title="状況">
         {(s.p === "chat" && phoneProviderChanges.length ? [["利用枠", providerWindowDemo(phoneProvider)]] : s.p === "chat" ? [["経過時間", "6m37s"], ["料金", "$3.57"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="h-11 flex items-center justify-between border-b border-line text-[14px]"><span>{a}</span><span className="font-mono text-[12px] text-muted">{b}</span></div>)}
       </PSheet>}
@@ -4387,7 +4440,7 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話と issue、issue と会話の検索", "US-028"],
-  ["スマホ", "会話", "判断することの帯、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする", "US-029"],
+  ["スマホ", "会話", "判断することの帯、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
   ["スマホ", "PR の確認 / 止まった issue", "merge の許可、再開", "US-029"],
   ["スマホ", "設計レビュー", "差分を見て承認か差し戻し", "US-029"],
   ["スマホ", "issue の作成", "下書きと確定", "US-004"],
@@ -4634,6 +4687,12 @@ const SKETCH_VIEWS = {
   "phone-project": phone([{ p: "projects" }, { p: "project", id: "shop-api" }]),
   "phone-search": phone([{ p: "search" }]),
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
+  "phone-chat--skills": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "/dev" }, once: { "phone.completion": "chat" } }),
+  "phone-chat--files": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src" }, once: { "phone.completion": "chat" } }),
+  "phone-chat--path": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "@~/src/" }, once: { "phone.completion": "chat" } }),
+  "phone-chat--newline": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src\n" } }),
+  "phone-chat--picked": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src/order/stock.ts " } }),
+  "phone-chat--stock-files": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "指示", "phone.sel": "p1", "phone.note": "見て。@src", "phone.completion": "stock" } }),
   "phone-chat--more": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "more" } }),
   "phone-chat--provider": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider", "phone.providerPreferred": "Codex" } }),
   "phone-chat--provider-changed": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.providers": { [goKey(LIST[5].go)]: ["Codex"] } } }),
