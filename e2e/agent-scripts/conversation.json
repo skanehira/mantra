@@ -134,9 +134,17 @@
       ]
     },
     {
-      "match": "^決済の期限の扱いをサブエージェントに調べさせて$",
+      "match": "^決済の方法と期限を別々のサブエージェントに調べさせて$",
       "steps": [
         { "text": "サブエージェントに調べてもらいます。" },
+        {
+          "subagent": {
+            "task": "e2e-payment-method",
+            "description": "決済方法を調べる",
+            "via": "Agent",
+            "end": { "status": "completed", "summary": "カード決済が使えます。" }
+          }
+        },
         {
           "subagent": {
             "task": "e2e-payment-limit",

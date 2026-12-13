@@ -104,7 +104,7 @@ const windowTexts = (events: Event[]) =>
   subagentWindowLines(collectSubagents(events)[0], display).map((line) => line.text);
 
 describe("サブエージェントの一覧の行", () => {
-  it("（US-082）サブエージェントが起動したサブエージェントは親の下に字下げして並び、行には説明・状況・ツールの回数・開始の時刻が出て、カーソルは最初の動作中の行に置く", () => {
+  it("（US-082）サブエージェントが起動したサブエージェントは親の下に字下げして並び、行には説明・状況・ツールの回数・開始の時刻が出て、カーソルは先頭に置く", () => {
     const events = log(
       launch("a", "在庫を調べる"),
       started("a"),
@@ -124,20 +124,25 @@ describe("サブエージェントの一覧の行", () => {
         () => {},
         () => null,
       ).map((line) => line.text),
-      start: listStartLine(agents),
+      start: listStartLine,
     }).toEqual({
       rows: [
+        "期限を調べる  動作中  ツール 0 回  14:08",
         "在庫を調べる  完了  ツール 2 回  14:01",
         "  設定を確かめる  失敗  ツール 0 回  14:04",
-        "期限を調べる  動作中  ツール 0 回  14:08",
       ],
-      start: 2,
+      start: 0,
     });
   });
-  it("今日でない開始は月日も出し、動作中が無ければカーソルは最後の行に置く", () => {
-    const events = log(launch("a", "調べる"), started("a"), ended("a", "completed", "済み")).map(
-      (event) => ({ ...event, createdAt: new Date(2026, 10, 30, 9, 5).getTime() }),
-    );
+  it("今日でない開始は月日も出し、動作中が無くてもカーソルは先頭に置く", () => {
+    const events = log(
+      launch("a", "調べる"),
+      started("a"),
+      ended("a", "completed", "済み"),
+      launch("b", "確認する"),
+      started("b"),
+      ended("b", "completed", "済み"),
+    ).map((event) => ({ ...event, createdAt: new Date(2026, 10, 30, 9, 5).getTime() }));
     const agents = collectSubagents(events);
     expect({
       rows: subagentListLines(
@@ -146,8 +151,11 @@ describe("サブエージェントの一覧の行", () => {
         () => {},
         () => null,
       ).map((line) => line.text),
-      start: listStartLine(agents),
-    }).toEqual({ rows: ["調べる  完了  ツール 0 回  11/30 09:05"], start: 0 });
+      start: listStartLine,
+    }).toEqual({
+      rows: ["確認する  完了  ツール 0 回  11/30 09:05", "調べる  完了  ツール 0 回  11/30 09:05"],
+      start: 0,
+    });
   });
   it("サブエージェントが 1 体も無ければ案内の 2 行を出す", () => {
     expect(

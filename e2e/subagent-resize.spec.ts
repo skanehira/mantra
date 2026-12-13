@@ -98,9 +98,7 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
     const panel = page.getByRole("region", { name: /^サブエージェント: / });
     const list = panel.getByRole("listbox");
     await expect(list).toBeFocused();
-    await expect(
-      list.getByRole("option", { selected: true, name: /予約の取り消し/ }),
-    ).toBeInViewport({
+    await expect(list.getByRole("option", { selected: true, name: /決済履歴/ })).toBeInViewport({
       ratio: 1,
     });
     await expect
@@ -122,7 +120,7 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
       await expect.poll(async () => (await pane.boundingBox())!.width).toBe(width);
     };
     await page.keyboard.press("G");
-    const last = list.getByRole("option", { selected: true, name: /決済履歴/ });
+    const last = list.getByRole("option", { selected: true, name: /カートを確認/ });
     await expect(last).toBeInViewport({ ratio: 1 });
     const tail = await rowGeometry(list);
     await capture(page, "2 段の一覧で最後の作業を選択");
@@ -140,12 +138,13 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
     await page.keyboard.press("Enter");
     await expect(status.locator("mark")).toBeVisible();
     expect((await status.locator("svg").boundingBox())!.width).toBe(iconWidth);
-    for (const key of ["z", "t", "j", "j"]) await page.keyboard.press(key);
+    for (const key of ["z", "t", "k"]) await page.keyboard.press(key);
     const chosen = list.getByRole("option", { selected: true, name: /設定値の読み込み/ });
     await list.hover();
-    const offset = (await stock.boundingBox())!.y - (await list.boundingBox())!.y;
+    const booking = list.getByRole("option", { name: /予約の取り消し/ });
+    const offset = (await booking.boundingBox())!.y - (await list.boundingBox())!.y;
     await page.mouse.wheel(0, offset + 40);
-    const expected = { first: 2, aligned: true, columns: 1 };
+    const expected = { first: 6, aligned: true, columns: 1 };
     await expect
       .poll(() => rowGeometry(list))
       .toEqual({ ...expected, hidden: 40, stacked: [true] });

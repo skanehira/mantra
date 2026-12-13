@@ -304,21 +304,30 @@ describe("回と状況", () => {
 });
 
 describe("一覧の行", () => {
-  it("サブエージェントが起動したサブエージェントは、親のすぐ下に 1 段深く並び、並びは最初の回の始まりの順", () => {
+  it("（US-082）同じ分に始まり、古い作業に続きを頼んでも、最上位も親の下の子も初回の開始が新しい順に並ぶ", () => {
     const events = log(
       launch("a", { description: "外側" }),
       started("a"),
       launch("b", { description: "2 つ目" }),
       started("b"),
+      launch("d", {}, "a"),
       launch("c", { description: "内側" }, "a"),
       started("c"),
+      started("d"),
+      launch("e", {}, "d"),
+      started("e"),
+      ended("a", "completed"),
+      send("s1"),
+      started("a", { tool_use_id: "s1" }),
     );
     expect(
       collectSubagents(events).map((s) => ({ id: s.id, parent: s.parent, depth: s.depth })),
     ).toEqual([
-      { id: "a", parent: null, depth: 0 },
-      { id: "c", parent: "a", depth: 1 },
       { id: "b", parent: null, depth: 0 },
+      { id: "a", parent: null, depth: 0 },
+      { id: "d", parent: "a", depth: 1 },
+      { id: "e", parent: "d", depth: 2 },
+      { id: "c", parent: "a", depth: 1 },
     ]);
   });
   it("ツールの回数は全部の回の tool_use の合計で、開始の時刻は最初の回の始まりの記録の時刻", () => {

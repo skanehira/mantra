@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
 import { startInProjectDirectory } from "./start-conversation";
 
-test("（US-082）AI がサブエージェントに作業を任せた会話で Space a を押すと右に一覧が開き、行で Enter を押すと依頼・作業・報告が並ぶ", async ({
+test("（US-082）会話の AI が 2 体を起動し、Space a で開いた一覧の先頭で Enter を押すと最後に起動した作業の依頼・発言・ツールの実行・報告が並ぶ", async ({
   page,
 }) => {
   await page.goto("/");
@@ -15,7 +15,7 @@ test("（US-082）AI がサブエージェントに作業を任せた会話で S
   await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
-  await page.keyboard.type("決済の期限の扱いをサブエージェントに調べさせて");
+  await page.keyboard.type("決済の方法と期限を別々のサブエージェントに調べさせて");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
   const lines = conversation.locator(".cm-line");
@@ -27,19 +27,33 @@ test("（US-082）AI がサブエージェントに作業を任せた会話で S
   await page.keyboard.press("a");
   const list = page.getByRole("region", { name: /^サブエージェント: / });
   await expect(list.getByRole("listbox")).toBeFocused();
-  await expect(list.getByRole("option")).toHaveCount(1);
-  await capture(page, "サブエージェントの一覧");
+  const rows = list.getByRole("option");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("aria-selected", "true");
+  await expect(rows.first()).toHaveAccessibleName(/決済の期限の扱いを調べる/);
+  await capture(page, "新しい順に並び、先頭の作業を選択した一覧");
 
   await page.keyboard.press("Enter");
   const shown = page.getByRole("region", { name: "サブエージェント: 決済の期限の扱いを調べる" });
   const shownLines = shown.locator(".cm-line");
   await expect(shown.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await expect(shownLines.filter({ hasText: "依頼" }).first()).toBeVisible();
-  await expect(shownLines.filter({ hasText: "期限の定数を探します。" })).toBeVisible();
-  await expect(shownLines.filter({ hasText: "ツールの実行を表示" })).toBeVisible();
-  await expect(shownLines.filter({ hasText: "完了しました" })).toBeVisible();
-  await capture(page, "サブエージェントの依頼と作業と報告");
+  const sections = [
+    shownLines.filter({ hasText: "依頼" }).first(),
+    shownLines.filter({ hasText: "期限の定数を探します。" }),
+    shownLines.filter({ hasText: "ツールの実行を表示" }),
+    shownLines.filter({ hasText: "期限は 30 日の定数です。" }),
+    shownLines.filter({ hasText: "完了しました" }),
+  ];
+  let previousY = -Infinity;
+  for (const section of sections) {
+    await expect(section).toBeVisible();
+    const y = (await section.boundingBox())!.y;
+    expect(y).toBeGreaterThan(previousY);
+    previousY = y;
+  }
+  await capture(page, "Enter で開いた最新の作業の依頼と報告");
 
   await page.keyboard.press("Control+h");
   await expect(list.getByRole("listbox")).toBeFocused();
+  await capture(page, "Ctrl+h で一覧に戻った状態");
 });

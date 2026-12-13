@@ -409,7 +409,7 @@ export class ItemModel {
   private setLines(next: LineInfo[]): void {
     this.linesVersion += 1;
     if (!this.env.preserveRowPosition) this.heights.clear();
-    else if (this.measuring !== "initial" && this.scroller) {
+    else if (this.measuring !== "initial" && this.scroller && !this.env.cursorVisible()) {
       const previous = this.topLine();
       const id = this.lines[previous]?.id;
       if (id) {

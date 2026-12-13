@@ -190,6 +190,7 @@ export function collectSubagents<E extends RecordedEvent>(events: readonly E[]):
       startSeq: heads[0].seq,
     };
   });
+  agents.sort((a, b) => b.startSeq - a.startSeq);
   const children = new Map<string | null, Omit<Subagent<E>, "depth">[]>();
   for (const agent of agents) {
     children.set(agent.parent, [...(children.get(agent.parent) ?? []), agent]);
@@ -197,7 +198,7 @@ export function collectSubagents<E extends RecordedEvent>(events: readonly E[]):
   const ordered: Subagent<E>[] = [];
   const placed = new Set<string>();
   const place = (parent: string | null, depth: number) => {
-    for (const agent of (children.get(parent) ?? []).toSorted((a, b) => a.startSeq - b.startSeq)) {
+    for (const agent of children.get(parent) ?? []) {
       if (placed.has(agent.id)) continue;
       placed.add(agent.id);
       ordered.push({ ...agent, depth });
@@ -205,7 +206,7 @@ export function collectSubagents<E extends RecordedEvent>(events: readonly E[]):
     }
   };
   place(null, 0);
-  for (const agent of agents.toSorted((a, b) => a.startSeq - b.startSeq))
+  for (const agent of agents)
     if (!placed.has(agent.id)) {
       placed.add(agent.id);
       ordered.push({ ...agent, parent: null, depth: 0 });
