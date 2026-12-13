@@ -24,7 +24,13 @@ import {
 } from "../buffer/controller";
 import { FrameContext } from "../buffer/Frame";
 import { eventKey } from "../buffer/keymap/notation";
-import { columnWidth, type ColumnDef, type LineInfo, type SaveField } from "../buffer/line";
+import {
+  columnSpans,
+  columnWidth,
+  type ColumnDef,
+  type LineInfo,
+  type SaveField,
+} from "../buffer/line";
 import type { BufferMarks } from "../buffer/marks";
 import { findSeqLine } from "../buffer/seq-index";
 import type { BufferSide } from "../buffer/theme";
@@ -95,7 +101,11 @@ function Columns({
 }) {
   const widths = def?.widths ?? [];
   const cols = line.cols ?? [];
+  const spans = columnSpans(line);
+  const mark = partMarker(line.text, query);
   return cols.map((text, index) => {
+    const { from } = spans[index];
+    const gapStart = spans[index - 1]?.to;
     const width = columnWidth(widths, index);
     const classes: string[] = [];
     if (line.kind === "pair" && index === 0) classes.push("text-muted");
@@ -105,7 +115,7 @@ function Columns({
     const align = def?.align?.[index];
     return (
       <span key={index}>
-        {index > 0 ? "  " : null}
+        {gapStart === undefined ? null : mark(line.text.slice(gapStart, from), gapStart)}
         <span
           className={classes.join(" ")}
           style={{
@@ -121,7 +131,7 @@ function Columns({
             ...(def?.wrap ? { verticalAlign: "top" } : {}),
           }}
         >
-          {highlighted(text, query)}
+          {mark(text, from)}
         </span>
       </span>
     );

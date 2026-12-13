@@ -459,7 +459,8 @@
                 "parent": "csv",
                 "title": "文字コードの判定",
                 "status": "in_progress"
-              }
+              },
+              { "op": "add", "id": "verify", "title": "出荷データの確認" }
             ]
           }
         },

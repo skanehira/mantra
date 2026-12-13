@@ -1,18 +1,35 @@
 import type { ReactNode } from "react";
 import type { PartMarker } from "../buffer/line";
-import { matchesQuery } from "./motions";
+
+function originalSpans(text: string) {
+  const spans: { from: number; to: number }[] = [];
+  let from = 0;
+  for (const char of text) {
+    const to = from + char.length;
+    const length = char.toLowerCase().length;
+    for (let index = 0; index < length; index++) spans.push({ from, to });
+    from = to;
+  }
+  return spans;
+}
 
 function matchRanges(text: string, query: string | null): [number, number][] {
-  if (!query || !matchesQuery(text, query)) return [];
+  if (!query) return [];
   const sensitive = query !== query.toLowerCase();
   const haystack = sensitive ? text : text.toLowerCase();
+  let found = haystack.indexOf(query);
+  if (found < 0) return [];
+  const spans = haystack.length === text.length ? null : originalSpans(text);
   const ranges: [number, number][] = [];
-  for (
-    let found = haystack.indexOf(query);
-    found >= 0;
-    found = haystack.indexOf(query, found + query.length)
-  )
-    ranges.push([found, found + query.length]);
+  while (found >= 0) {
+    const end = found + query.length;
+    const start = spans ? spans[found].from : found;
+    const stop = spans ? spans[end - 1].to : end;
+    const previous = ranges.at(-1);
+    if (previous && start < previous[1]) previous[1] = stop;
+    else ranges.push([start, stop]);
+    found = haystack.indexOf(query, end);
+  }
   return ranges;
 }
 
