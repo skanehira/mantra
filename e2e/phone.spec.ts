@@ -96,6 +96,46 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await capture(page, "指示を送ると AI が続きを書く");
 });
 
+test("（US-029）スマホで日本語を確定して次の文字を入力しても、返事の欄が同じ位置に見える", async ({
+  page,
+  request,
+}) => {
+  const result = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(result).toBeOK();
+  const { conversation } = (await result.json()) as { conversation: { id: string } };
+  await page.goto(`/conversations/${conversation.id}`);
+  const reply = page.getByRole("textbox", { name: "返事" });
+  await reply.tap();
+
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.6 });
+  await reply.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const gapBelowReply = () =>
+    reply.evaluate((element) => {
+      const viewport = window.visualViewport!;
+      return viewport.offsetTop + viewport.height - element.getBoundingClientRect().bottom;
+    });
+  expect(await page.evaluate(() => window.visualViewport!.offsetTop)).toBeGreaterThan(0);
+  const before = await gapBelowReply();
+  expect(before).toBeGreaterThanOrEqual(0);
+
+  await session.send("Input.imeSetComposition", {
+    text: "にほん",
+    selectionStart: 3,
+    selectionEnd: 3,
+  });
+  await expect(reply).toHaveValue("にほん");
+  expect(await gapBelowReply()).toBe(before);
+  await page.keyboard.insertText("日本");
+  await expect(reply).toHaveValue("日本");
+  expect(await gapBelowReply()).toBe(before);
+  await session.send("Input.imeSetComposition", { text: "ご", selectionStart: 1, selectionEnd: 1 });
+  await expect(reply).toHaveValue("日本ご");
+  expect(await gapBelowReply()).toBe(before);
+});
+
 test("（US-081）スマホで会話を始めると、その会話の画面が開き、入力欄から画像を添えて最初の指示を送れる", async ({
   page,
 }) => {

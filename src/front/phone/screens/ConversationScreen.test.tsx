@@ -65,6 +65,31 @@ function receiveDeliveredReply(fixture: ReturnType<typeof conversationFixture>) 
   });
 }
 
+it("（US-029）返事の入力中も会話の中だけで新着を追い、上に戻って読んでいるときは位置を保つ", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "調べて")]);
+  await open(fixture, true);
+  const store = fixture.stores.get("c1")!;
+  const history = screen.getByRole("main");
+  replyBox().focus();
+  fireEvent.change(replyBox(), { target: { value: "日本" } });
+  Object.defineProperties(history, {
+    clientHeight: { value: 300 },
+    scrollHeight: { value: 800 },
+  });
+
+  await act(async () => store.receiveEvent(assistantText(2, "途中経過です")));
+  const followed = history.scrollTop;
+  history.scrollTop = 100;
+  fireEvent.scroll(history);
+  await act(async () => store.receiveEvent(assistantText(3, "結果です")));
+
+  expect({ followed, reading: history.scrollTop, scrolled }).toEqual({
+    followed: 500,
+    reading: 100,
+    scrolled: [],
+  });
+});
+
 it("（US-028）判断待ちの会話を開くと、未読の先頭に「ここから未読」を出して、そこを画面の上端に出す", async () => {
   const fixture = conversationFixture(snapshot({ lastReadSeq: 2, runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),

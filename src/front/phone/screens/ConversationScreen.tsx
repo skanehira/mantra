@@ -411,7 +411,7 @@ class PhoneConversation {
     this.following = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
   };
   followTail = (element: HTMLElement | null) => {
-    if (element && this.following) element.scrollIntoView?.({ block: "end" });
+    if (element && this.following) element.scrollTop = element.scrollHeight - element.clientHeight;
   };
   scrollOnce = (element: HTMLElement | null) => {
     if (!element || this.scrolled) return;
@@ -1775,12 +1775,6 @@ function Timeline({
           </div>
         </div>
       ))}
-      <div
-        ref={(element) => {
-          if (opening.tail) conversation.scrollOnce(element);
-          conversation.followTail(element);
-        }}
-      />
     </>
   );
 }
@@ -1954,6 +1948,7 @@ function ConversationView({
       />
       <QuestionBand conversation={conversation} stocked={stockCount(stock)} />
       <main
+        ref={(element) => conversation.followTail(element)}
         className="flex-1 overflow-y-auto"
         onScroll={(event) => conversation.scrolledBy(event.currentTarget)}
         onClick={tracker.clearOnTap}
