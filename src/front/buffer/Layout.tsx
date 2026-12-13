@@ -165,15 +165,16 @@ export function Layout({
     stopDrag.current = stop;
     setDragging(true);
   };
-  const editor = state.prompt ? (
-    <PromptEditor
-      key={state.promptId}
-      controller={controller}
-      spec={state.prompt}
-      active={state.active === "prompt"}
-      selectedImage={state.promptImage}
-    />
-  ) : null;
+  const editor =
+    state.prompt && !state.prompt.registration ? (
+      <PromptEditor
+        key={state.promptId}
+        controller={controller}
+        spec={state.prompt}
+        active={state.active === "prompt"}
+        selectedImage={state.promptImage}
+      />
+    ) : null;
   const blockedPress = useRef(false);
   const focused = useRef<EventTarget | null>(null);
   const blockConfirmationClick = (event: ReactMouseEvent) => {
@@ -229,6 +230,7 @@ export function Layout({
           ) : null}
           {treeShown ? (
             <div
+              data-tree-panel=""
               className="flex min-h-0 shrink-0 flex-col bg-ground"
               style={{ width: `${TREE_WIDTH}rem` }}
             >
@@ -269,7 +271,7 @@ export function Layout({
           )}
           {notifications}
         </div>
-        {state.prompt?.registration ? state.prompt.registration(editor) : editor}
+        {state.prompt?.registration ? state.prompt.registration() : editor}
         {state.prefix ? <WhichKey controller={controller} prefix={state.prefix} /> : null}
         <MessageLine controller={controller} state={state} />
         {state.imageModal ? <ImageModal controller={controller} modal={state.imageModal} /> : null}

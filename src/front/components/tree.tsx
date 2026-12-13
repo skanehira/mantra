@@ -1,8 +1,12 @@
-import { useContext, useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
 import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
-import { Frame } from "../buffer/Frame";
-import type { LineInfo, PartMarker } from "../buffer/line";
+import { formatElapsed } from "../../shared/inbox/elapsed";
+import { controls, focusKey, moveFocus, useFocusWindow } from "../buffer/focus-keys";
+import { highlighted } from "../items/highlighted";
+import { treeContents, treeParent } from "./tree-state";
+import { eventKey } from "../buffer/keymap/notation";
+
 import { ConversationApiError } from "../lib/conversation/api";
 import type { InboxStore } from "../lib/inbox-store";
 import { projectColor } from "../lib/project-color";
@@ -10,7 +14,7 @@ import { routeUrl, type Route } from "../lib/routes";
 import type { RowActions } from "../pages/inbox";
 import { closedIssueNotice, confirmWithdraw } from "./board/board-actions";
 import { signWords } from "./board/inbox-board";
-import { ListingBuffer } from "./listing-buffer";
+
 import { WorkingMark, type MotionPreference, type Schedule } from "./working-line";
 
 const treeSigns: Record<CardSign, { mark: string; tone: string }> = {
@@ -30,16 +34,16 @@ const counted = [
 
 type TreeMotion = { motion: MotionPreference; schedule: Schedule };
 
-function Sign({ sign, marked, motion }: { sign: CardSign; marked: ReactNode; motion: TreeMotion }) {
+function Sign({ sign, motion }: { sign: CardSign; motion: TreeMotion }) {
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
-  const spinning = sign === "working" && typeof marked === "string";
+  const spinning = sign === "working";
   return (
     <span
       role="img"
       aria-label={signWords[sign]}
-      className={`mr-1.5 inline-block w-[1em] text-center font-mono font-bold ${treeSigns[sign].tone}`}
+      className={`inline-block w-[1em] text-center font-mono font-bold ${treeSigns[sign].tone}`}
     >
-      {spinning ? <WorkingMark still={still} schedule={motion.schedule} /> : marked}
+      {spinning ? <WorkingMark still={still} schedule={motion.schedule} /> : treeSigns[sign].mark}
     </span>
   );
 }
@@ -63,235 +67,93 @@ async function reloadWhenMissing(store: InboxStore, run: () => Promise<void>) {
   }
 }
 
-function joined(parts: string[]): { text: string; at: number[] } {
-  const at: number[] = [];
-  let text = "";
-  for (const part of parts) {
-    at.push(text.length);
-    text += part;
-  }
-  return { text, at };
-}
-
-function Heading({ label, right }: { label: ReactNode; right: ReactNode }) {
+function FullTitle({ button }: { button: HTMLElement }) {
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!button.isConnected) return;
+    const el = popup.current!;
+    const panel = button.closest("section")!;
+    const list = button.closest("[data-tree-list]")!;
+    const page = button.ownerDocument.defaultView!;
+    const update = () => {
+      el.hidden = true;
+      if (!button.isConnected) return;
+      const rect = button.getBoundingClientRect(),
+        bounds = list.getBoundingClientRect();
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return;
+      const clipped = [...button.querySelectorAll<HTMLElement>("[data-clip]")].filter(
+        (item) => item.scrollWidth > item.clientWidth || item.scrollHeight > item.clientHeight,
+      );
+      if (!clipped.length) return;
+      el.replaceChildren(
+        ...clipped.flatMap((item, index) => [
+          ...(index ? ["　"] : []),
+          ...Array.from(item.childNodes)
+            .filter((node) => !(node instanceof SVGElement))
+            .map((node) => node.cloneNode(true)),
+        ]),
+      );
+      el.hidden = false;
+      el.style.left = panel.getBoundingClientRect().right + "px";
+      el.style.top = Math.max(0, Math.min(rect.top, page.innerHeight - el.offsetHeight - 8)) + "px";
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+    observer?.observe(button);
+    observer?.observe(list);
+    page.addEventListener("resize", update);
+    list.addEventListener("scroll", update);
+    return () => {
+      observer?.disconnect();
+      page.removeEventListener("resize", update);
+      list.removeEventListener("scroll", update);
+    };
+  });
   return (
-    <span className="flex items-center gap-2 text-[13px] font-bold text-ink">
-      <span data-clip="" className="min-w-0 flex-1 overflow-hidden text-ellipsis">
-        {label}
-      </span>
-      <span className="flex flex-none gap-[7px] font-mono text-[11.5px] leading-none font-bold">
-        {right}
-      </span>
-    </span>
+    <div
+      role="tooltip"
+      ref={popup}
+      hidden
+      className="pointer-events-none fixed right-2 z-10 w-fit rounded-md border border-line bg-surface px-2 py-1 text-[13px] wrap-anywhere shadow-md"
+    />
   );
 }
 
-function treeLines(
-  data: ProjectsResponse | null,
-  route: Route,
-  openTerminal: (target: TerminalTarget) => void,
-  motion: TreeMotion,
-  register?: () => void,
-): LineInfo[] {
-  const current = routeUrl({ kind: route.kind, id: route.id });
-  const row = (
-    id: string,
-    title: string,
-    url: string,
-    state?: { sign: CardSign; unread: boolean; project?: string },
-  ): LineInfo => {
-    const sign = state ? treeSigns[state.sign].mark : "";
-    const project = state?.project ?? "";
-    const { text, at } = joined(["  ", sign, sign ? " " : "", title, project ? "  " : "", project]);
-    return {
-      kind: "tree",
-      id,
-      text,
-      target: { url },
-      node: (mark) => (
-        <span className="flex items-center gap-2 pl-3.5">
-          <span data-clip="" className="min-w-0 flex-1 overflow-hidden text-ellipsis">
-            {state ? <Sign sign={state.sign} marked={mark(sign, at[1]!)} motion={motion} /> : null}
-            {mark(title, at[3]!)}
-          </span>
-          {project ? (
-            <span className="flex-none text-[11px] leading-none font-normal text-muted">
-              {mark(project, at[5]!)}
-            </span>
-          ) : null}
-        </span>
-      ),
-      ...(url === current ? { current: true as const } : {}),
-      ...(state?.unread ? { strong: true } : {}),
-    };
-  };
-  const urgent = data?.urgent ?? [];
-  const urgentHeading = joined(["要対応", "  ", String(urgent.length)]);
-  const none = joined(["  ", "要対応はありません"]);
-  return [
-    {
-      kind: "tree",
-      id: "home",
-      text: "一覧",
-      target: { url: "/" },
-      ...("/" === current ? { current: true as const } : {}),
-    },
-    {
-      kind: "heading",
-      id: "urgent",
-      text: urgentHeading.text,
-      node: (mark) => (
-        <Heading
-          label={mark("要対応", urgentHeading.at[0]!)}
-          right={
-            <span className="text-wait">{mark(String(urgent.length), urgentHeading.at[2]!)}</span>
-          }
-        />
-      ),
-    },
-    ...(urgent.length
-      ? urgent.map((value) =>
-          row(
-            `urgent:${value.key}`,
-            value.title,
-            `/${value.kind === "issue" ? "issues" : "conversations"}/${encodeURIComponent(value.id)}`,
-            { sign: value.sign, unread: value.unread, project: value.project.name },
-          ),
-        )
-      : [
-          {
-            kind: "note" as const,
-            text: none.text,
-            node: (mark: PartMarker) => (
-              <span className="pl-3.5">{mark("要対応はありません", none.at[1]!)}</span>
-            ),
-          },
-        ]),
-    ...(data?.projects.flatMap((project, order) => {
-      const name = `${project.name}${project.flowPaused ? " (自動フロー停止中)" : ""}`;
-      const url = `/projects/${encodeURIComponent(project.id)}`;
-      const counts = counted.filter(([sign]) => project.counts[sign] > 0);
-      const heading = joined([
-        name,
-        ...counts.flatMap(([sign]) => ["  ", treeSigns[sign].mark, String(project.counts[sign])]),
-      ]);
-      return [
-        {
-          kind: "heading" as const,
-          id: `project:${project.id}`,
-          text: heading.text,
-          target: { url },
-          markNode: (
-            <span
-              aria-hidden="true"
-              className="inline-block h-2 w-2 rounded-[2px] align-[-1px]"
-              style={{ background: projectColor(order) }}
-            />
-          ),
-          node: (mark: PartMarker) => (
-            <Heading
-              label={mark(name, heading.at[0]!)}
-              right={counts.map(([sign, word], i) => (
-                <span
-                  key={sign}
-                  className={treeSigns[sign].tone}
-                  title={`${word} ${project.counts[sign]} 件`}
-                >
-                  {mark(treeSigns[sign].mark, heading.at[2 + i * 3]!)}
-                  {mark(String(project.counts[sign]), heading.at[3 + i * 3]!)}
-                </span>
-              ))}
-            />
-          ),
-          ...(url === current ? { current: true as const } : {}),
-        },
-        ...project.conversations.map((conversation) =>
-          row(
-            `conversation:${conversation.id}`,
-            `会話: ${conversation.title || "(題名なし)"}`,
-            `/conversations/${encodeURIComponent(conversation.id)}`,
-            conversation,
-          ),
-        ),
-        ...project.issues.map((issue) =>
-          row(
-            `issue:${issue.id}`,
-            `#${issue.number} ${issue.title}`,
-            `/issues/${encodeURIComponent(issue.id)}`,
-            issue,
-          ),
-        ),
-        ...project.terminals.map((terminal) =>
-          terminalRow(terminal, routeUrl({ kind: "terminal", id: terminal.id }) === current, () =>
-            openTerminal({
-              projectId: project.id,
-              projectName: project.name,
-              worktreeId: terminal.worktreeId,
-            }),
-          ),
-        ),
-      ];
-    }) ?? []),
-    ...(data?.homeTerminals.length
-      ? [
-          {
-            kind: "heading" as const,
-            id: "home-terminals",
-            text: "ホーム",
-            node: (mark: PartMarker) => <Heading label={mark("ホーム", 0)} right={null} />,
-          },
-          ...data.homeTerminals.map((terminal) =>
-            terminalRow(terminal, routeUrl({ kind: "terminal", id: terminal.id }) === current, () =>
-              openTerminal({ projectId: null, projectName: null, worktreeId: null }),
-            ),
-          ),
-        ]
-      : []),
-    ...(register
-      ? [
-          {
-            kind: "tree" as const,
-            id: "register",
-            text: "プロジェクトを登録する",
-            open: register,
-            node: (mark: PartMarker) => (
-              <span className="font-bold text-accent">
-                <span aria-hidden="true">＋ </span>
-                {mark("プロジェクトを登録する", 0)}
-              </span>
-            ),
-          },
-        ]
-      : []),
-    { kind: "heading", text: "アプリ" },
-    row("settings", "設定", "/settings"),
-    row("help", "ヘルプ", "/help"),
-  ];
+function Dot({ index }: { index: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block size-2 shrink-0 rounded-[2px]"
+      style={{ background: projectColor(index) }}
+    />
+  );
 }
-function terminalRow(
-  terminal: ProjectsResponse["homeTerminals"][number],
-  current: boolean,
-  open: () => void | Promise<void>,
-): LineInfo {
-  const title = `ターミナル: ${terminal.name}`;
-  const { text, at } = joined(["  ", "$", " ", title]);
-  return {
-    kind: "tree",
-    id: `terminal:${terminal.id}`,
-    text,
-    open,
-    node: (mark) => (
-      <span className="flex items-center gap-2 pl-3.5">
-        <span data-clip="" className="min-w-0 flex-1 overflow-hidden text-ellipsis">
-          <span className="mr-1.5 inline-block w-[1em] text-center font-mono font-bold text-muted">
-            {mark("$", at[1]!)}
-          </span>
-          {mark(title, at[3]!)}
-        </span>
-      </span>
-    ),
-    ...(current ? { current: true as const } : {}),
-  };
+
+function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" }) {
+  const path = {
+    設定: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4",
+    ヘルプ: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3v.2",
+    検索: "M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0m-2 5 6 6",
+    会話: "M4 4h16v13H9l-5 4Z",
+  }[name];
+  return (
+    <svg
+      role={name === "会話" ? "img" : undefined}
+      aria-label={name === "会話" ? name : undefined}
+      aria-hidden={name !== "会話"}
+      width="15"
+      height="15"
+      className="inline-block shrink-0 align-[-2px]"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={path} />
+    </svg>
+  );
 }
 
 export function Tree({
@@ -305,35 +167,395 @@ export function Tree({
   route: Route;
   terminals: Pick<TreeTerminalActions, "open">;
 } & TreeMotion) {
+  const controller = useContext(BufferControllerContext)!;
   const state = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
-  const controller = useContext(BufferControllerContext);
-  const openTerminal = (target: TerminalTarget) => {
-    const line = controller?.windowPosition("tree")?.line ?? 0;
-    return reloadWhenMissing(store, () =>
-      terminals.open(target, () => controller?.pushJump("tree", line)),
-    );
+  const [expanded, setExpanded] = useState(() => controller.positions.expansion());
+  const [query, setQuery] = useState<string | null>(null);
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  const [focused, setFocused] = useState<HTMLElement | null>(null);
+  const term = query?.trim().toLowerCase() ?? null;
+  const contents = treeContents(state.data, query ?? "", expanded);
+  const { host, onFocus, request } = useFocusWindow(controller, "tree", {
+    key: "tree",
+    initial: "home",
+    ready: !!state.data,
+    fallback: treeParent,
+    remember: (id) => (id === "filter" || id === "clear" ? "search" : id),
+  });
+  const search = useRef<HTMLInputElement>(null);
+  const toggle = (id: string, open: boolean) => {
+    if (contents.filtering) return;
+    const project = id.slice("project:".length);
+    const next =
+      id === "urgent"
+        ? { ...expanded, urgent: open }
+        : {
+            ...expanded,
+            projects: open
+              ? [...new Set([...expanded.projects, project])]
+              : expanded.projects.filter((value) => value !== project),
+          };
+    setExpanded(next);
+    controller.positions.setExpansion(next);
   };
+  useLayoutEffect(() => {
+    const data = state.data;
+    if (!data) return;
+    const projects = expanded.projects.filter((id) => data.projects.some((p) => p.id === id));
+    if (projects.length !== expanded.projects.length) {
+      const next = { ...expanded, projects };
+      setExpanded(next);
+      controller.positions.setExpansion(next);
+    }
+  }, [expanded, state.data, controller]);
+  const current = routeUrl({ kind: route.kind, id: route.id });
+  const link = (id: string, url: string) => ({
+    "data-focus": id,
+    "aria-current": url === current ? ("page" as const) : undefined,
+    onClick: () => {
+      controller.pushJump("tree", 0);
+      void controller.navigate(url);
+    },
+  });
+  const close = () => {
+    setQuery(null);
+    request("search");
+  };
+  const find = () => {
+    if (search.current) search.current.focus();
+    else {
+      setQuery("");
+      request("filter");
+    }
+  };
+  const local = (key: string) => {
+    if (key === "/") return find();
+    if (key === "<Esc>") {
+      if (query !== null) close();
+      return;
+    }
+    const root = host.current!;
+    const target = root.ownerDocument.activeElement as HTMLElement;
+    const id = target.dataset.focus ?? "";
+    if (["h", "l", "<Left>", "<Right>"].includes(key)) {
+      const right = key === "l" || key === "<Right>";
+      const parent = treeParent(id);
+      if (parent) {
+        if (!right)
+          controls(root)
+            .find((button) => button.dataset.focus === parent)
+            ?.focus();
+      } else if (id === "urgent" || id.startsWith("project:") || id.startsWith("toggle:"))
+        toggle(id.replace(/^toggle:/, "project:"), right);
+      return;
+    }
+    if (id === "home" && (key === "<S-Tab>" || key === "k" || key === "<Up>")) {
+      root
+        .closest("[data-tree-panel]")
+        ?.querySelector<HTMLElement>("[data-workspace-toggle]")
+        ?.focus();
+      return;
+    }
+    moveFocus(root, key, target);
+  };
+  const dot = (
+    <span role="img" aria-label="未読" className="size-1.5 shrink-0 rounded-full bg-accent" />
+  );
+  const entry = (
+    id: string,
+    kind: string,
+    title: string,
+    item: { id: string; sign: CardSign; unread: boolean },
+    urgent?: ProjectsResponse["urgent"][number],
+  ) => (
+    <button
+      type="button"
+      key={id}
+      {...link(
+        id,
+        "/" + (kind === "issue" ? "issues" : "conversations") + "/" + encodeURIComponent(item.id),
+      )}
+      data-removable=""
+      data-result=""
+      className={
+        "w-full text-left " +
+        (urgent ? "!items-start !py-2 " : "") +
+        (item.unread ? "font-bold" : "")
+      }
+    >
+      <span className="flex shrink-0 flex-col items-center gap-1">
+        <Sign sign={item.sign} motion={{ motion, schedule }} />
+        {urgent && item.unread ? dot : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span data-clip="" className={urgent ? "line-clamp-2 wrap-anywhere" : "block truncate"}>
+          {kind === "conversation" ? (
+            <>
+              <Icon name="会話" />{" "}
+            </>
+          ) : null}
+          {highlighted(title, term)}
+        </span>
+        {urgent ? (
+          <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
+            <Dot
+              index={state.data!.projects.findIndex((project) => project.id === urgent.project.id)}
+            />
+            <span data-clip="" className="min-w-0 flex-1 truncate">
+              {highlighted(urgent.project.name, term)}
+            </span>
+            <span>{formatElapsed(urgent.lastActivityAt, { now: () => state.now })}</span>
+          </span>
+        ) : null}
+      </span>
+      {!urgent && item.unread ? dot : null}
+    </button>
+  );
+  const terminal = (item: ProjectsResponse["homeTerminals"][number], target: TerminalTarget) => (
+    <button
+      key={item.id}
+      type="button"
+      aria-label={"ターミナル " + item.name}
+      data-focus={
+        (target.projectId ? "project:" + target.projectId : "home") + ":terminal:" + item.id
+      }
+      data-removable=""
+      data-result=""
+      aria-current={route.kind === "terminal" && route.id === item.id ? "page" : undefined}
+      onClick={() =>
+        void controller.runMenu("tree", async () => {
+          try {
+            await reloadWhenMissing(store, () =>
+              terminals.open(target, () => controller.pushJump("tree", 0)),
+            );
+          } catch (error) {
+            controller.notify(error instanceof Error ? error.message : "開けませんでした", "error");
+          }
+        })
+      }
+    >
+      <span role="img" aria-label="ターミナル" className="font-mono text-muted">
+        $
+      </span>
+      <span className="truncate" data-clip="">
+        {highlighted(item.name, term)}
+      </span>
+    </button>
+  );
+  const tooltip = hover?.isConnected ? hover : focused;
   return (
-    <Frame title="sukuna" side="tree">
-      <ListingBuffer
-        ready={state.data !== null}
-        side="tree"
-        viewName="tree"
-        posKey="tree"
-        lines={treeLines(
-          state.data,
-          route,
-          openTerminal,
-          { motion, schedule },
-          controller?.options.workspace?.register,
-        )}
-      />
-      {state.error ? (
-        <div role="alert" className="px-3 py-2 text-xs text-wait">
-          {state.error.message}
+    <section
+      aria-label="sukuna"
+      className="flex min-h-0 flex-1 flex-col"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) controller.focus("tree");
+      }}
+    >
+      <div
+        ref={host}
+        className="flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[aria-current]]:bg-sel [&_button[aria-current]]:font-bold"
+        onFocus={(event) => {
+          onFocus(event);
+          setFocused(event.target.closest("[data-tree-list] button"));
+        }}
+        onBlur={() => setFocused(null)}
+        onKeyDown={(e) => focusKey(controller, e, "tree", local)}
+      >
+        <div className="flex shrink-0 gap-2 px-3 py-1 font-bold">
+          <button type="button" className="flex-1" {...link("home", "/")}>
+            一覧
+          </button>
+          <button
+            type="button"
+            data-focus="search"
+            aria-label="ツリーを検索"
+            aria-expanded={query !== null}
+            onClick={query === null ? find : close}
+          >
+            <Icon name="検索" />
+          </button>
         </div>
-      ) : null}
-    </Frame>
+        {query !== null ? (
+          <div className="mx-3 my-1 flex gap-1 rounded-md border border-line bg-surface pl-2 focus-within:outline-2 focus-within:outline-accent">
+            <input
+              data-focus="filter"
+              ref={search}
+              className="min-w-0 flex-1 outline-none"
+              aria-label="題名・プロジェクト名"
+              placeholder="題名・プロジェクト名"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                const key = eventKey(e);
+                if (key === "<Esc>") {
+                  e.preventDefault();
+                  close();
+                }
+                if (key === "<CR>" || key === "<Down>") {
+                  e.preventDefault();
+                  host.current?.querySelector<HTMLElement>("[data-result]")?.focus();
+                }
+              }}
+            />
+            <button type="button" data-focus="clear" aria-label="検索を閉じる" onClick={close}>
+              ×
+            </button>
+          </div>
+        ) : null}
+        <div
+          data-tree-list=""
+          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scroll-padding-block:4px]"
+          onMouseOver={(e) => setHover((e.target as HTMLElement).closest("button"))}
+          onMouseLeave={() => setHover(null)}
+        >
+          <button
+            type="button"
+            data-focus="urgent"
+            aria-expanded={contents.expanded}
+            aria-disabled={contents.filtering}
+            aria-label={"要対応 " + contents.urgent.length + " 件"}
+            onClick={() => toggle("urgent", !contents.expanded)}
+            className="mt-1 w-full font-bold"
+          >
+            <span aria-hidden="true">{contents.expanded ? "▾" : "▸"}</span>要対応
+            <span className="ml-auto min-w-5 rounded-md bg-[#f9dfe7] px-1.5 text-xs text-wait">
+              {contents.urgent.length}
+            </span>
+          </button>
+          {contents.expanded ? (
+            contents.urgent.length ? (
+              contents.urgent.map((item) =>
+                entry(
+                  "urgent:" + item.key,
+                  item.kind,
+                  item.kind === "conversation" ? item.title.replace(/^会話: /, "") : item.title,
+                  item,
+                  item,
+                ),
+              )
+            ) : (
+              <div className="px-3 py-2 text-xs text-muted">要対応はありません</div>
+            )
+          ) : null}
+          <div className="mt-2 flex items-center justify-between border-t border-line px-1.5 pt-2 font-bold">
+            プロジェクト
+            {controller.options.workspace ? (
+              <button
+                type="button"
+                data-focus="register"
+                className="text-lg text-accent"
+                aria-label="プロジェクトを登録する"
+                onClick={controller.options.workspace.register}
+              >
+                ＋
+              </button>
+            ) : null}
+          </div>
+          {contents.projects.map((project) => {
+            const id = "project:" + project.id;
+            return (
+              <div key={id}>
+                <div className="flex items-start">
+                  <button
+                    type="button"
+                    data-tab-only=""
+                    data-focus={"toggle:" + project.id}
+                    aria-label={project.name + " を開閉"}
+                    aria-expanded={project.expanded}
+                    aria-disabled={contents.filtering}
+                    onClick={() => toggle(id, !project.expanded)}
+                  >
+                    {project.expanded ? "▾" : "▸"}
+                  </button>
+                  <button
+                    type="button"
+                    {...link(id, "/projects/" + encodeURIComponent(project.id))}
+                    data-result={project.match ? "" : undefined}
+                    className="min-w-0 flex-1 flex-col !items-start justify-center !gap-0 text-left font-bold"
+                  >
+                    <span className="flex w-full min-w-0 items-center gap-1.5">
+                      <Dot index={project.index} />
+                      <span className="min-w-0 flex-1 truncate" data-clip="">
+                        {highlighted(project.name, term)}
+                      </span>
+                      {counted.map(([sign, word]) =>
+                        project.counts[sign] ? (
+                          <span
+                            key={sign}
+                            role="img"
+                            aria-label={word + " " + project.counts[sign] + " 件"}
+                            title={word + " " + project.counts[sign] + " 件"}
+                            className={"font-mono text-[11.5px] " + treeSigns[sign].tone}
+                          >
+                            {treeSigns[sign].mark}
+                            {project.counts[sign]}
+                          </span>
+                        ) : null,
+                      )}
+                    </span>
+                    {project.flowPaused ? (
+                      <span className="text-[11px] text-doing">(自動フロー停止中)</span>
+                    ) : null}
+                  </button>
+                </div>
+                {project.expanded ? (
+                  <div className="ml-3 border-l border-line pl-1 [&>button]:w-full">
+                    {project.conversations.map((c) =>
+                      entry(
+                        id + ":conversation:" + c.id,
+                        "conversation",
+                        c.title || "(題名なし)",
+                        c,
+                      ),
+                    )}
+                    {project.issues.map((issue) =>
+                      entry(
+                        id + ":issue:" + issue.id,
+                        "issue",
+                        "#" + issue.number + " " + issue.title,
+                        issue,
+                      ),
+                    )}
+                    {project.terminals.map((t) =>
+                      terminal(t, {
+                        projectId: project.id,
+                        projectName: project.name,
+                        worktreeId: t.worktreeId,
+                      }),
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {contents.home.length ? (
+            <>
+              <div className="p-2 font-bold">ホーム</div>
+              {contents.home.map((t) =>
+                terminal(t, { projectId: null, projectName: null, worktreeId: null }),
+              )}
+            </>
+          ) : null}
+        </div>
+        {state.error ? (
+          <div role="alert" className="p-2 text-xs text-wait">
+            {state.error.message}
+          </div>
+        ) : null}
+        <div className="flex shrink-0 gap-1 border-t border-line p-2 [&_button]:flex-1 [&_button]:justify-center">
+          <button type="button" {...link("settings", "/settings")}>
+            <Icon name="設定" />
+            設定
+          </button>
+          <button type="button" {...link("help", "/help")}>
+            <Icon name="ヘルプ" />
+            ヘルプ
+          </button>
+        </div>
+        {tooltip ? <FullTitle button={tooltip} /> : null}
+      </div>
+    </section>
   );
 }
 export function registerInboxNavigation(controller: BufferController, store: InboxStore) {
@@ -385,10 +607,10 @@ export function registerTreeActions(
   const remove = controller.registerActionInterceptor("item.delete", {
     views: ["tree"],
     run(context) {
-      const line = controller.windowLines(context.window)[context.line]?.id;
+      const line = controller.windowPosition(context.window)?.id;
       const data = store.projects.snapshot().data;
       const urgent = data?.urgent.find((value) => `urgent:${value.key}` === line);
-      const id = urgent?.key ?? line;
+      const id = urgent?.key ?? line?.replace(/^(project:[^:]+|home):/, "");
       const conversation = data?.projects
         .flatMap((project) =>
           project.conversations.map((value) => ({ ...value, projectId: project.id })),

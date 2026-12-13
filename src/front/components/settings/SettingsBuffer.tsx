@@ -1,4 +1,4 @@
-import type { ColumnDef, LineInfo, SaveField } from "../../buffer/line";
+import type { ColumnDef, LineInfo } from "../../buffer/line";
 import { ItemWindow } from "../../items/ItemWindow";
 
 export function SettingsBuffer({
@@ -6,26 +6,13 @@ export function SettingsBuffer({
   lines,
   columns,
   side = "main",
-  startLine,
-  onFieldSave,
 }: {
-  view: "help" | "settings" | "backups";
+  view: "help" | "backups";
   side?: "main" | "right";
   lines: LineInfo[];
   columns: ColumnDef[];
-  startLine?: number;
-  onFieldSave?: SaveField;
 }) {
   return (
-    <ItemWindow
-      side={side}
-      viewName={view}
-      lines={lines}
-      columns={columns}
-      startLine={startLine}
-      missingCursorTarget={view === "settings" ? "settings.flow" : undefined}
-      onFieldSave={onFieldSave}
-      onReady={() => {}}
-    />
+    <ItemWindow side={side} viewName={view} lines={lines} columns={columns} onReady={() => {}} />
   );
 }

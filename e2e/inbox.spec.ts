@@ -112,3 +112,77 @@ test("（US-024）一覧のボードの上で、Vim と同じキーでカード�
   await capture(page, "Enter で会話を開いた状態");
   expect(errors).toEqual([]);
 });
+
+test("左のツリーで要対応を畳んでプロジェクトを展開し、絞り込みを解除して会話を開く", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 470 });
+  await page.goto("/");
+  const tree = page.getByRole("region", { name: "sukuna" });
+  const urgent = tree.getByRole("button", { name: /^要対応/ });
+  const toggle = tree.getByRole("button", { name: "inbox を開閉" });
+  const other = tree.getByRole("button", { name: "shop-api を開閉" });
+  const list = tree.locator("[data-tree-list]");
+  const footer = () =>
+    Promise.all(
+      ["設定", "ヘルプ"].map(async (name) => {
+        const button = tree.getByRole("button", { name });
+        await expect(button).toBeInViewport();
+        return button.boundingBox();
+      }),
+    );
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(other).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Control+w");
+  await page.keyboard.press("h");
+  await expect(tree.getByRole("button", { name: "一覧" })).toBeFocused();
+  await capture(page, "要対応を開いたツリー");
+  const start = await footer();
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await list.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await footer()).toEqual(start);
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(urgent).toBeFocused();
+  await page.keyboard.press("h");
+  await expect(urgent).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("j");
+  for (
+    let n = 0;
+    n < 40 &&
+    !(await tree
+      .getByText("inbox", { exact: true })
+      .evaluate((el) => el.closest("button")?.matches(":focus")));
+    n++
+  )
+    await page.keyboard.press("j");
+  await page.keyboard.press("l");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await capture(page, "要対応を畳み、プロジェクトの会話を展開");
+  await page.keyboard.press("/");
+  await page.keyboard.insertText("注文 CSV");
+  await expect(other).toHaveAttribute("aria-expanded", "true");
+  const found = tree
+    .locator('[data-focus^="project:e2e-shop-api:conversation:"]')
+    .filter({ hasText: "注文 CSV の準備" });
+  await expect(found).toBeVisible();
+  await found.scrollIntoViewIfNeeded();
+  await capture(page, "検索で shop-api の会話を一時的に展開");
+  await page.keyboard.press("Escape");
+  await expect(urgent).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(other).toHaveAttribute("aria-expanded", "false");
+  expect(await footer()).toEqual(start);
+  const chat = tree.getByRole("button").filter({ hasText: "ボード検索の壁打ち" });
+  for (let n = 0; n < 50 && !(await chat.evaluate((el) => el.matches(":focus"))); n++)
+    await page.keyboard.press("j");
+  await expect(chat).toBeFocused();
+  await capture(page, "検索をやめると以前の開閉に戻る");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/conversations/" + targetId);
+  await expect(page.getByRole("region", { name: /^会話: / })).toBeVisible();
+  await capture(page, "ツリーから会話を開いた");
+});

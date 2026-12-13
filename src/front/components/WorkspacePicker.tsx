@@ -1,18 +1,45 @@
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   defaultWorkspaceId,
   workspaceNameSchema,
   type Workspace,
 } from "../../shared/api/workspaces";
 import { clearWorkspaceVimState } from "../buffer/keymap/apply-vim";
+import { focusKey, focusBindingAvailable } from "../buffer/focus-keys";
 import { resolveHints } from "../buffer/hints";
 import type { BufferController, FieldDraft } from "../buffer/controller";
 import { MoveButton, moveLabel, registerMoveDialog, type MoveOrigin } from "./MoveProjectDialog";
 import type { WorkspaceActions } from "../lib/workspaces/api";
 import type { WorkspaceStore } from "../lib/workspaces/store";
 import type { ProjectSettingsApi } from "../lib/project-settings-api";
+import { settingsPositionKey } from "./settings/SettingsForm";
 import type { SettingsSaves } from "./settings/field-saves";
 import { WorkspaceName } from "./WorkspaceName";
+import {
+  candidateWindowMaxHeight,
+  completionKeyHints,
+  CompletionWindow,
+  drawCandidateWindow,
+} from "../buffer/CompletionWindow";
+import {
+  acceptCompletion,
+  completionShown,
+  findCompletionWord,
+  placeCandidateWindow,
+  shownCompletionItems,
+  stepSelection,
+  type CompletionAnswer,
+  type CompletionSpec,
+  type CompletionWord,
+} from "../buffer/completion-window";
+import { eventKey } from "../buffer/keymap/notation";
 import { createPathCompletion } from "./settings/path-completion";
 
 type PickerControl =
@@ -27,7 +54,13 @@ type Creation = { text: string; error: string; saving: boolean };
 const missingWorkspace =
   "作成したワークスペースを確認できませんでした。選び直してから、もう一度お試しください。";
 
+function selectionOf(input: HTMLInputElement) {
+  return [input.selectionStart, input.selectionEnd, input.selectionDirection ?? "none"] as const;
+}
+
 function createNameForm() {
+  let nameInput: HTMLInputElement | null = null;
+  let selection: ReturnType<typeof selectionOf> | undefined;
   let input: Creation | null = null;
   let focused: PickerControl | undefined;
   let restore: PickerControl | undefined;
@@ -38,6 +71,11 @@ function createNameForm() {
   }
   return {
     snapshot: () => input,
+    nameRef(this: void, node: HTMLInputElement | null) {
+      nameInput = node;
+      if (node && selection) node.setSelectionRange(...selection);
+      if (node) selection = undefined;
+    },
     control(id: PickerControl) {
       return {
         "data-workspace-control": id,
@@ -49,6 +87,7 @@ function createNameForm() {
     transferring: () => restore !== undefined,
     preserveFocus() {
       restore = focused;
+      selection = nameInput ? selectionOf(nameInput) : undefined;
     },
     focusMenu(this: void, group: HTMLDivElement | null) {
       if (!group) return;
@@ -73,6 +112,7 @@ function createNameForm() {
       };
     },
     close: () => {
+      selection = undefined;
       focused = undefined;
       restore = undefined;
       set(null);
@@ -161,6 +201,22 @@ function WorkspacePicker({
   function key(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
+    if (!open && !register && controller) {
+      const panel = event.currentTarget.closest("[data-tree-panel]");
+      if (panel) {
+        focusKey(controller, event, "tree", (key) => {
+          if (key === "j" || key === "<Down>" || key === "<Tab>")
+            panel.querySelector<HTMLElement>('[data-focus="home"]')?.focus();
+          if (key === "/") {
+            const input = panel.querySelector<HTMLElement>('[data-focus="filter"]');
+            if (input) input.focus();
+            else panel.querySelector<HTMLElement>('[data-focus="search"]')?.click();
+          }
+          if (key === "<Esc>") panel.querySelector<HTMLElement>('[data-focus="clear"]')?.click();
+        });
+        return;
+      }
+    }
     if (event.key === "Escape" || (event.ctrlKey && event.key === "[")) {
       event.preventDefault();
       if (saving) return;
@@ -226,6 +282,7 @@ function WorkspacePicker({
         ref={button}
         aria-label={label}
         data-workspace-toggle={register ? undefined : ""}
+        data-focus={register ? undefined : "workspace"}
         aria-expanded={open}
         disabled={saving}
         className={`flex h-9 w-full items-center justify-between rounded-md border bg-surface px-2 font-bold ${open ? "border-accent" : "border-line"}`}
@@ -276,6 +333,7 @@ function WorkspacePicker({
               <label className="text-xs text-muted">
                 名前
                 <input
+                  ref={form.nameRef}
                   {...form.control("name")}
                   className="mt-1 w-full rounded border border-line px-2 py-1.5 text-sm text-ink"
                   disabled={saving}
@@ -465,7 +523,11 @@ function CurrentWorkspace({
   const { selected } = useSyncExternalStore(store.subscribe, store.snapshot);
   const { workspaceMenu } = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const previous = useRef<HTMLElement | null>(null);
-  const [hint] = resolveHints([["workspace.select", ""]], controller.entries(), controller.actions);
+  const [hint] = resolveHints(
+    [["workspace.select", ""]],
+    controller.entries().filter((entry) => focusBindingAvailable(entry.keys, controller.leader)),
+    controller.actions,
+  );
   const change = (open: boolean, restore = true) => {
     if (open) controller.dismissConfirmation();
     controller.update({ workspaceMenu: open, workspaceMode: open ? "NORMAL" : undefined });
@@ -481,7 +543,9 @@ function CurrentWorkspace({
       className="shrink-0 bg-ground px-3 pt-3 pb-1"
       onFocusCapture={(event) => {
         const from = event.relatedTarget;
-        if (from instanceof HTMLElement && !event.currentTarget.contains(from))
+        if (event.target.matches("[data-workspace-toggle]") && controller.windowPosition("tree"))
+          previous.current = button.current;
+        else if (from instanceof HTMLElement && !event.currentTarget.contains(from))
           previous.current = from;
       }}
     >
@@ -518,9 +582,11 @@ function CurrentWorkspace({
 }
 
 type RegistrationDraft = {
+  origin: { side: "tree" | "main"; id?: string };
   form: NameForm;
   controller?: BufferController;
   path: string;
+  pathState?: { selection: ReturnType<typeof selectionOf>; closed: boolean };
   target?: Workspace;
   saving: boolean;
   choosing: boolean;
@@ -533,6 +599,7 @@ export type WorkspaceInputs = {
   menu?: NameForm;
   registration?: RegistrationDraft;
   field?: FieldDraft;
+  settingsId?: string;
   saves?: SettingsSaves;
 };
 
@@ -556,16 +623,24 @@ export function registerWorkspaceControls(
     if (!previous && !beginOperation()) return;
     const { selected: current } = store.snapshot();
     if (!current) return;
+    const side = controller.snapshot().active === "tree" ? "tree" : "main";
     const draft: RegistrationDraft = previous ?? {
+      origin: { side, id: controller.windowPosition(side)?.id },
       form: createNameForm(),
       path: "",
       saving: false,
       choosing: false,
       focus: "target",
     };
+    if (previous && (draft.origin.side === "main" || controller.snapshot().treeOpen)) {
+      controller.update({ active: draft.origin.side });
+      if (draft.origin.id) controller.restoreRowOnOpen(draft.origin.side, draft.origin.id);
+    }
     draft.controller = controller;
     const button = { current: null as HTMLButtonElement | null };
     const submit = { current: null as HTMLButtonElement | null };
+    const completion = createPathCompletion(api.pathCandidates);
+    const cancel = () => controller.closePrompt(undefined, draft.origin);
     controller.openPrompt({
       label: "プロジェクトのパス",
       target: "Git リポジトリ",
@@ -573,15 +648,20 @@ export function registerWorkspaceControls(
       singleLine: true,
       discardOnClose: true,
       initialText: draft.path,
-      completion: createPathCompletion(api.pathCandidates),
-      focusEditorOnOpen: () => !submit.current?.matches(":focus"),
-      tab(backwards) {
-        if (backwards || submit.current?.disabled) button.current?.focus();
-        else submit.current?.focus();
-      },
-      registration: (editor) => (
+      registration: () => (
         <Registration
-          editor={editor}
+          cancel={cancel}
+          editor={
+            <RegistrationPath
+              draft={draft}
+              cancel={cancel}
+              controller={controller}
+              completion={completion}
+              button={button}
+              submit={submit}
+              initialFocus={draft.focus}
+            />
+          }
           controller={controller}
           store={store}
           target={draft.target ?? current}
@@ -727,6 +807,16 @@ export function registerWorkspaceControls(
       />
     ),
   };
+  const origin = inputs?.registration?.origin;
+  const settingsId =
+    origin?.side === "main" && inputs?.registration?.focus !== "main"
+      ? origin.id
+      : inputs?.settingsId;
+  if (settingsId && controller.options.url)
+    controller.positions.setPosition(
+      settingsPositionKey(controller.options.url, controller.options.entry),
+      { id: settingsId, line: 0, column: 0, topLine: 0 },
+    );
   if (inputs?.registration) register(inputs.registration);
   if (inputs?.field)
     controller.options.resumeField = {
@@ -798,7 +888,7 @@ export function registerWorkspaceControls(
       if (!workspaceMenu && workspaceMode) draft.focus = "target";
       else if (active === "main" || active === "tree") {
         draft.focus = active;
-        draft.rowId = controller.currentLine(active)?.id;
+        draft.rowId = controller.windowPosition(active)?.id;
       } else if (!draft.target) draft.focus = "target";
       else draft.focus = submitFocused ? "submit" : undefined;
       controller.flushPrompt();
@@ -816,6 +906,7 @@ export function registerWorkspaceControls(
 }
 
 function Registration({
+  cancel,
   form,
   open,
   controller,
@@ -835,6 +926,7 @@ function Registration({
   store: WorkspaceStore;
   form: NameForm;
   open: boolean;
+  cancel: () => void;
   editor: ReactNode;
   target: Workspace;
   choose: (space: Workspace | undefined) => void;
@@ -888,7 +980,7 @@ function Registration({
             choosing(value);
             if (!value && restore) button.current?.focus();
           }}
-          cancel={() => controller.closePrompt()}
+          cancel={cancel}
           choose={choose}
         />
       </div>
@@ -897,8 +989,9 @@ function Registration({
           editor
         ) : (
           <label className="block text-xs font-bold">
-            プロジェクトのパス
+            プロジェクトのパス <span className="font-normal text-muted">Git リポジトリ</span>
             <input
+              aria-label="プロジェクトのパス"
               className="mt-1.5 block h-9 w-full rounded-md border border-line bg-raised px-3 text-sm font-normal"
               disabled
               placeholder="登録先を確定すると入力できます"
@@ -909,6 +1002,20 @@ function Registration({
       <button
         ref={submit}
         type="button"
+        onFocus={() =>
+          controller.update({ workspaceMode: undefined, active: "prompt", mode: "NORMAL" })
+        }
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (eventKey(e) === "<Esc>") {
+            e.preventDefault();
+            cancel();
+          }
+          if (e.key === "Tab" && e.shiftKey) {
+            e.preventDefault();
+            controller.focus("prompt", true);
+          }
+        }}
         className="mt-[22px] h-9 shrink-0 rounded-md bg-accent px-4 text-[13px] font-bold text-white disabled:opacity-40"
         disabled={!visible || open || saving || !confirmed || !controller.promptText().trim()}
         onClick={() => void controller.submitPrompt(controller.promptText())}
@@ -916,5 +1023,230 @@ function Registration({
         登録する
       </button>
     </div>
+  );
+}
+
+function RegistrationPath({
+  cancel,
+  draft,
+  controller,
+  completion,
+  button,
+  submit,
+  initialFocus,
+}: {
+  controller: BufferController;
+  draft: RegistrationDraft;
+  cancel: () => void;
+  completion: CompletionSpec;
+  button: React.RefObject<HTMLButtonElement | null>;
+  submit: React.RefObject<HTMLButtonElement | null>;
+  initialFocus: RegistrationDraft["focus"];
+}) {
+  const path = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const closed = useRef(draft.pathState?.closed ?? false);
+  const [popup, setPopup] = useState<{
+    answer: CompletionAnswer;
+    word: CompletionWord;
+    selected: number;
+  } | null>(null);
+  function refresh() {
+    const input = path.current;
+    if (!input || !input.matches(":focus") || composing.current || closed.current) return;
+    const word = findCompletionWord(
+      input.value,
+      input.selectionStart ?? input.value.length,
+      completion.sources,
+    );
+    if (!word) return;
+    const answer = completion.sources[word.index].query(word.query);
+    setPopup((prev) => {
+      if (!completionShown(answer)) return null;
+      const retained =
+        prev?.word.query === word.query && prev.answer.kind === "items"
+          ? prev.answer.items[prev.selected]?.insert
+          : undefined;
+      const selected =
+        answer.kind === "items"
+          ? Math.max(
+              0,
+              shownCompletionItems(answer.items).items.findIndex(
+                (item) => item.insert === retained,
+              ),
+            )
+          : 0;
+      return { answer, word, selected };
+    });
+  }
+  useLayoutEffect(() => {
+    const input = path.current!;
+    const selection = draft.pathState?.selection;
+    if (selection) input.setSelectionRange(...selection);
+    else input.setSelectionRange(input.value.length, input.value.length);
+    const flush = controller.registerPromptFlush(() => {
+      draft.pathState = { selection: selectionOf(input), closed: closed.current };
+    });
+    const stop = completion.subscribe(refresh);
+    const focus = controller.registerPromptFocus(() => input.focus());
+    const update = controller.registerPromptUpdate((text) => {
+      input.value = text;
+      controller.setPromptDraft(input.value);
+      closed.current = false;
+      refresh();
+    });
+    const state = controller.snapshot();
+    if (
+      state.active === "prompt" &&
+      !state.workspaceMenu &&
+      !state.workspaceMode &&
+      initialFocus !== "submit"
+    ) {
+      input.focus();
+    }
+    return () => {
+      flush();
+      stop();
+      focus();
+      update();
+    };
+  }, [controller, completion, draft]);
+  function pick(index: number) {
+    const input = path.current!;
+    if (popup?.answer.kind !== "items") return;
+    const item = popup.answer.items[index];
+    const inserted = acceptCompletion(input.value, popup.word, item.insert, item.continues);
+    input.value = inserted.text;
+    input.setSelectionRange(inserted.cursor, inserted.cursor);
+    controller.setPromptDraft(inserted.text);
+    closed.current = !item.continues;
+    if (item.continues) refresh();
+    else setPopup(null);
+  }
+  function place(el: HTMLDivElement | null) {
+    if (!el) return;
+    const input = path.current!;
+    const page = input.ownerDocument.defaultView!;
+    const position = () => {
+      const frame = input.getBoundingClientRect();
+      drawCandidateWindow(
+        el,
+        placeCandidateWindow({
+          frame,
+          line: frame,
+          visible: frame,
+          anchor: frame.left,
+          maxHeight: candidateWindowMaxHeight,
+          viewportBottom: page.innerHeight,
+        }),
+        { top: 0, left: 0 },
+      );
+    };
+    position();
+    page.addEventListener("resize", position);
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(position);
+    observer?.observe(input);
+    return () => {
+      page.removeEventListener("resize", position);
+      observer?.disconnect();
+    };
+  }
+  function keyDown(e: KeyboardEvent<HTMLInputElement>) {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing || composing.current) return;
+    const token = eventKey(e);
+    if (!token) return;
+    const action = controller.completionAction(token);
+    if (popup && (token === "<Esc>" || action === "prompt.completion.close")) {
+      e.preventDefault();
+      closed.current = true;
+      setPopup(null);
+      return;
+    }
+    if (popup?.answer.kind === "items") {
+      if (action === "prompt.completion.accept") {
+        e.preventDefault();
+        pick(popup.selected);
+        return;
+      }
+      if (action === "prompt.completion.next" || action === "prompt.completion.prev") {
+        e.preventDefault();
+        const count = shownCompletionItems(popup.answer.items).items.length;
+        setPopup({
+          ...popup,
+          selected: stepSelection(
+            popup.selected,
+            count,
+            action === "prompt.completion.next" ? 1 : -1,
+          ),
+        });
+        return;
+      }
+    }
+    if (token === "<Esc>") {
+      e.preventDefault();
+      cancel();
+    } else if (token === "<CR>") {
+      e.preventDefault();
+      void controller.submitPrompt(e.currentTarget.value);
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      (e.shiftKey || submit.current?.disabled ? button : submit).current?.focus();
+    }
+  }
+  const enter = controller.completionAction("<CR>");
+  const registers =
+    !popup || (enter !== "prompt.completion.close" && (popup.answer.kind !== "items" || !enter));
+  return (
+    <>
+      <label className="mb-1.5 block text-xs font-bold">
+        プロジェクトのパス <span className="font-normal text-muted">Git リポジトリ</span>
+      </label>
+      <div className="registration-path relative">
+        <input
+          ref={path}
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          className="block h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-sm focus:outline-2 focus:outline-accent"
+          aria-label="プロジェクトのパス"
+          defaultValue={controller.promptText()}
+          onKeyDown={keyDown}
+          onSelect={refresh}
+          onChange={(e) => {
+            closed.current = false;
+            controller.setPromptDraft(e.target.value);
+            refresh();
+          }}
+          onFocus={() => {
+            controller.update({ active: "prompt", mode: "INSERT", workspaceMode: undefined });
+            refresh();
+          }}
+          onBlur={() => setPopup(null)}
+          onCompositionStart={() => {
+            composing.current = true;
+            setPopup(null);
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+            refresh();
+          }}
+        />
+        {popup ? (
+          <CompletionWindow
+            answer={popup.answer}
+            selected={popup.selected}
+            keys={completionKeyHints(controller.entries())}
+            place={place}
+            pick={pick}
+          />
+        ) : null}
+      </div>
+      <div className="mt-1.5 text-xs text-muted">
+        {registers ? "Enter 登録する　" : null}
+        {popup ? "Esc 候補を閉じる" : "Esc キャンセル"}
+      </div>
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { focusBindingAvailable } from "./focus-keys";
 import { withSavedActions } from "../lib/keymap-actions";
 import type { ActionInfo, ActionRegistry, HelpGroup, KeymapEntry } from "./keymap/registry";
 import { displayKeys } from "./keymap/notation";
@@ -184,36 +185,89 @@ export function helpLines(
     for (const action of groupActions) {
       const forAction = (entry: KeymapEntry) =>
         entry.to && "action" in entry.to && entry.to.action === action.name;
-      const bound = entries.filter(forAction);
+      const settingsOnly = action.views?.length === 1 && action.views[0] === "settings";
+      const bound = entries
+        .filter(forAction)
+        .filter(
+          (entry) =>
+            !settingsOnly ||
+            entry.context !== "normal" ||
+            focusBindingAvailable(entry.keys, leader ?? "<Space>"),
+        );
       const contexts = new Set(
         (column ? [...defaultKeymap.filter(forAction), ...bound] : bound).map(
           (entry) => entry.context,
         ),
       );
-      const groups = new Map<string, string[]>();
+      const groups = new Map<string, { keys: string; where: string; places: string[] }>();
       for (const context of contexts) {
-        const label =
-          bound
-            .filter((entry) => entry.context === context)
-            .map((entry) => displayKeys(entry.keys))
-            .join("、") || "—";
-        groups.set(label, [...(groups.get(label) ?? []), contextNames[context]]);
+        const byPlace = new Map<string, string[]>();
+        for (const entry of bound) {
+          if (entry.context !== context) continue;
+          let where = action.where;
+          if (context === "normal" && !focusBindingAvailable(entry.keys, leader ?? "<Space>")) {
+            if (action.views?.includes("tree")) where = where.replace("ツリー・", "");
+            else if (action.name.startsWith("field.")) where = "部品のウィンドウの値の欄";
+            else if (!action.views && !action.lines) where += "（設定と左のツリーを除く）";
+          }
+          byPlace.set(where, [...(byPlace.get(where) ?? []), displayKeys(entry.keys)]);
+        }
+        if (!byPlace.size) byPlace.set(action.where, ["—"]);
+        for (const [where, labels] of byPlace) {
+          const keys = labels.join("、");
+          const key = JSON.stringify([where, keys]);
+          const group = groups.get(key) ?? { keys, where, places: [] };
+          group.places.push(contextNames[context]);
+          groups.set(key, group);
+        }
       }
-      if (!groups.size) groups.set("—", []);
+      if (!groups.size) groups.set("", { keys: "—", where: action.where, places: [] });
       let first = true;
-      for (const [keys, places] of groups) {
-        const where = groups.size === 1 ? action.where : `${action.where}（${places.join("、")}）`;
+      for (const { keys, places, where: location } of groups.values()) {
+        const where =
+          contexts.size === 1 || groups.size === 1
+            ? location
+            : `${location}（${places.join("、")}）`;
         const cols = [keys, action.label, action.name, where];
         lines.push({
           kind: "pair",
           text: cols.join("  "),
           cols,
           ...(column
-            ? { id: first ? action.name : `${action.name}:${places[0]}`, colDef: column }
+            ? {
+                id: first ? action.name : `${action.name}:${places[0]}:${location}`,
+                colDef: column,
+              }
             : {}),
         });
         first = false;
       }
+    }
+  }
+  if (column) {
+    lines.push({ kind: "heading", text: "設定と左のツリー" });
+    const both = "設定と左のツリー";
+    for (const [keys, label, where] of [
+      [["<Tab>", "<S-Tab>"], "次 / 前の操作先へ", both],
+      [["j", "k", "<Down>", "<Up>"], "次 / 前の項目へ", both],
+      [["h", "l", "<Left>", "<Right>"], "全体 / プロジェクトのタブへ", "設定"],
+      [["h", "l", "<Left>", "<Right>"], "畳む・親へ / 展開する", "左のツリー"],
+      [["/"], "絞り込む", both],
+      [["<CR>"], "決定・実行する", both],
+      [["<Esc>"], "手前の操作を取り消す", both],
+    ] as const) {
+      const available = keys.filter(
+        (key) => key !== leader || ["<Tab>", "<S-Tab>", "<CR>", "<Esc>"].includes(key),
+      );
+      if (!available.length) continue;
+      const cols = [available.map(displayKeys).join(" / "), label, "—", where];
+      lines.push({
+        kind: "pair",
+        id: "focus:" + label,
+        colDef: column,
+        cols,
+        text: cols.join("  "),
+      });
     }
   }
   lines.push({ kind: "heading", text: "コマンド" });

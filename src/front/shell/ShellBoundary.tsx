@@ -6,11 +6,13 @@ export function WindowError({
   onHome,
   onReload,
   keyboardBuffer = false,
+  focusPrefix,
 }: {
   message: string;
   onHome?: () => void;
   onReload: () => void;
   keyboardBuffer?: boolean;
+  focusPrefix?: string;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-5 overflow-auto px-4 py-8 text-[13px]">
@@ -34,6 +36,7 @@ export function WindowError({
         {onHome ? (
           <button
             type="button"
+            data-focus={focusPrefix && focusPrefix + ".home"}
             className="rounded border border-line bg-ground px-3 py-1.5 font-medium"
             onClick={onHome}
           >
@@ -42,6 +45,7 @@ export function WindowError({
         ) : null}
         <button
           type="button"
+          data-focus={focusPrefix && focusPrefix + ".reload"}
           className="rounded border border-line px-3 py-1.5 font-medium"
           onClick={onReload}
         >

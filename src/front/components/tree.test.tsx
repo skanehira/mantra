@@ -1,3 +1,5 @@
+import { PositionStore } from "../buffer/position-store";
+import { conversationActionHelp } from "../lib/conversation/keymap";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Layout } from "../buffer/Layout";
@@ -7,7 +9,7 @@ import { inboxFixture } from "../lib/inbox.test-support";
 import type { ProjectsResponse } from "../../shared/inbox/schema";
 import type { Route } from "../lib/routes";
 import { Tree, registerInboxNavigation, registerTreeActions } from "./tree";
-import { lineView, press } from "../items/item-window.test-support";
+import { press } from "../items/item-window.test-support";
 import { fullMotion, type Schedule } from "./working-line";
 
 const noTerminals = { open: vi.fn(), end: vi.fn() };
@@ -67,26 +69,15 @@ function terminalTree(
   return { api, controller, notify, actions, stop, result };
 }
 
-async function cursorOnTerminal(
-  tree: ReturnType<typeof terminalTree>,
-  text = "  $ ターミナル: try-2",
-) {
-  await screen.findByText("ターミナル: try-2", { exact: true });
-  return cursorOn(tree, text);
+async function expandProject() {
+  const button = await screen.findByRole("button", { name: "shop-api を開閉" });
+  fireEvent.click(button);
 }
-
-function searchMarks(
-  controller: BufferController,
-  view: { contentDOM: HTMLElement },
-  query: string,
-) {
-  act(() => controller.focus("tree"));
-  press(view.contentDOM, "/");
-  const input = screen.getByRole("textbox", { name: "検索" });
-  fireEvent.change(input, { target: { value: query } });
-  const found = [...document.querySelectorAll("mark")].map((mark) => mark.textContent);
-  fireEvent.keyDown(input, { key: "Escape" });
-  return found;
+async function selectTerminal(name = "try-2") {
+  await expandProject();
+  const terminal = screen.getByRole("button", { name: "ターミナル " + name });
+  act(() => terminal.focus());
+  return terminal;
 }
 
 function urgentData(): ProjectsResponse {
@@ -95,6 +86,7 @@ function urgentData(): ProjectsResponse {
     urgent: [
       {
         key: "issue:i",
+        lastActivityAt: 60000,
         kind: "issue",
         id: "i",
         project: { id: "p", name: "shop-api" },
@@ -105,6 +97,7 @@ function urgentData(): ProjectsResponse {
       },
       {
         key: "conversation:c",
+        lastActivityAt: 60000,
         kind: "conversation",
         id: "c",
         project: { id: "p", name: "shop-api" },
@@ -167,13 +160,41 @@ function manualTimers() {
 
 function urgentTree(
   route: Route = { kind: "home" },
-  working: { reduced?: boolean; schedule?: Schedule } = {},
+  working: {
+    reduced?: boolean;
+    schedule?: Schedule;
+    keys?: boolean;
+    positions?: PositionStore;
+    load?: () => Promise<ProjectsResponse>;
+    leader?: string;
+  } = {},
 ) {
   const { store, api } = inboxFixture();
-  api.projects.mockResolvedValue(urgentData());
+  api.projects.mockImplementation(working.load ?? (async () => urgentData()));
   const navigate = vi.fn();
   const closeConversation = vi.fn();
-  const controller = new BufferController({ navigate });
+  const controller = new BufferController({
+    navigate,
+    positions: working.positions,
+    keymap:
+      working.keys || working.leader
+        ? {
+            async load() {
+              return {
+                version: 1,
+                leader: working.leader,
+                entries: [
+                  { keys: "dd", context: "normal", to: null },
+                  { keys: "xx", context: "normal", to: { action: "item.delete" } },
+                ],
+              };
+            },
+            subscribe: () => () => {},
+            save: async () => {},
+          }
+        : undefined,
+  });
+  controller.actions.declareHelp(conversationActionHelp([]));
   const stop = registerTreeActions(
     controller,
     store,
@@ -198,20 +219,15 @@ function urgentTree(
   return { store, api, controller, navigate, closeConversation, stop, result };
 }
 
-function cursorOn(
-  tree: { result: { container: HTMLElement }; controller: BufferController },
-  text: string,
-) {
-  const view = lineView(tree.result.container);
-  const line = tree.controller.windowLines("tree").findIndex((value) => value.text === text);
-  expect(line).toBeGreaterThanOrEqual(0);
-  act(() => {
-    tree.controller.focus("tree");
-    view.dispatch({ selection: { anchor: view.state.doc.line(line + 1).from } });
-  });
-  return view;
+function treeButtons() {
+  return Array.from(
+    screen.getByRole("region", { name: "sukuna" }).querySelectorAll("button"),
+    (button) => [
+      button.getAttribute("aria-label") ?? button.textContent,
+      button.getAttribute("aria-current") === "page",
+    ],
+  );
 }
-
 describe("左のツリー", () => {
   it("一覧・要対応・プロジェクト・アプリの順に並べ、開いている行を地と太字で示し、停止中を表示する", async () => {
     const { store, api } = inboxFixture();
@@ -249,75 +265,62 @@ describe("左のツリー", () => {
         main={<p>主</p>}
       />,
     );
-    await screen.findByText("shop-api (自動フロー停止中)", { exact: true });
-    const view = lineView(result.container);
-    expect(
-      controller.windowLines("tree").map((line) => [line.text, line.current ?? false]),
-    ).toEqual([
+    await expandProject();
+    expect(treeButtons()).toEqual([
       ["一覧", false],
-      ["要対応  0", false],
-      ["  要対応はありません", false],
-      ["shop-api (自動フロー停止中)", true],
-      ["  ✻ 会話: (題名なし)", false],
-      ["  ○ #42 在庫", false],
-      ["アプリ", false],
-      ["  設定", false],
-      ["  ヘルプ", false],
+      ["ツリーを検索", false],
+      ["要対応 0 件", false],
+      ["shop-api を開閉", false],
+      ["shop-api(自動フロー停止中)", true],
+      ["· (題名なし)", false],
+      ["○#42 在庫", false],
+      ["設定", false],
+      ["ヘルプ", false],
     ]);
-    expect(searchMarks(controller, view, "ありません")).toEqual(["ありません"]);
-    const tree = screen.getByRole("region", { name: "sukuna" });
-    expect(tree.querySelectorAll(".cm-editor")).toHaveLength(0);
-    act(() => {
-      controller.focus("tree");
-      view.dispatch({ selection: { anchor: view.state.doc.line(4).from } });
-    });
-    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    expect(screen.getByText("要対応はありません")).toBeVisible();
+    expect(result.container.querySelectorAll(".cm-editor")).toHaveLength(0);
+    const project = screen.getByRole("button", { name: /shop-api.*自動フロー停止中/ });
+    act(() => project.focus());
+    press(project, "<CR>");
     expect(navigate.mock.calls).toEqual([["/projects/p"]]);
     api.projects.mockResolvedValue({ urgent: [], projects: [], homeTerminals: [] });
     await act(() => store.reload());
-    await waitFor(() => expect(controller.currentLine()?.text).toBe("  設定"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "一覧" })).toHaveFocus());
   });
 
   it("（US-002）判断待ちと指示待ちの会話と issue を要対応の下とプロジェクトの下の両方に出し、開いている issue は両方の行を地と太字で示し、プロジェクトの見出しに判断待ち・指示待ち・作業中の件数を出す", async () => {
     const tree = urgentTree({ kind: "issue", id: "i" });
-    await screen.findAllByText("#42 在庫", { exact: true });
-    expect({
-      lines: tree.controller
-        .windowLines("tree")
-        .map((line) => [line.text, line.strong ?? false, line.current ?? false]),
-      counts: screen.getByTitle("作業中 2 件").textContent,
-    }).toEqual({
-      lines: [
-        ["一覧", false, false],
-        ["要対応  2", false, false],
-        ["  ? #42 在庫  shop-api", true, true],
-        ["  › 会話: 壁打ち  shop-api", false, false],
-        ["shop-api  ?1  ›1  ✻2", false, false],
-        ["  › 会話: 壁打ち", false, false],
-        ["  ✻ 会話: 調査", false, false],
-        ["  ? #42 在庫", true, true],
-        ["  ✻ #43 CSV", false, false],
-        ["アプリ", false, false],
-        ["  設定", false, false],
-        ["  ヘルプ", false, false],
-      ],
-      counts: "✻2",
-    });
-    const view = lineView(document.body);
+    await expandProject();
+    expect(treeButtons()).toEqual([
+      ["一覧", false],
+      ["ツリーを検索", false],
+      ["要対応 2 件", false],
+      ["?#42 在庫shop-api1分前", true],
+      ["› 壁打ちshop-api1分前", false],
+      ["shop-api を開閉", false],
+      ["shop-api?1›1✻2", false],
+      ["› 壁打ち", false],
+      ["· 調査", false],
+      ["?#42 在庫", true],
+      ["·#43 CSV", false],
+      ["設定", false],
+      ["ヘルプ", false],
+    ]);
     expect(
-      Object.fromEntries(
-        ["在庫", "shop", "要対応", "?", "✻2", "2"].map((query) => [
-          query,
-          searchMarks(tree.controller, view, query),
-        ]),
-      ),
-    ).toEqual({
+      screen
+        .getAllByRole("img", { name: "未読" })
+        .map((dot) => dot.closest("button")?.classList.contains("font-bold")),
+    ).toEqual([true, true]);
+    expect(screen.getByTitle("作業中 2 件").textContent).toBe("✻2");
+    fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
+    const input = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
+    const searchMarks = (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      return [...document.querySelectorAll("button mark")].map((mark) => mark.textContent);
+    };
+    expect({ 在庫: searchMarks("在庫"), shop: searchMarks("shop") }).toEqual({
       在庫: ["在庫", "在庫"],
       shop: ["shop", "shop", "shop"],
-      要対応: ["要対応"],
-      "?": ["?", "?", "?"],
-      "✻2": ["✻", "2"],
-      "2": ["2", "2", "2", "2"],
     });
     act(() => tree.stop());
   });
@@ -325,7 +328,7 @@ describe("左のツリー", () => {
   it("作業中の会話と issue の行の記号を一覧のカードと同じ字の順で回し、見出しの件数の ✻ は回さない", async () => {
     const timers = manualTimers();
     const tree = urgentTree({ kind: "home" }, { schedule: timers.schedule });
-    await screen.findAllByText("会話: 調査", { exact: true });
+    await expandProject();
     const signs = () =>
       screen.getAllByRole("img", { name: "作業中" }).map((sign) => sign.textContent);
     const frames = [signs()];
@@ -347,7 +350,7 @@ describe("左のツリー", () => {
   it("動きを減らす設定のときは、作業中の行の記号を ✻ で止めて回さない", async () => {
     const timers = manualTimers();
     const tree = urgentTree({ kind: "home" }, { reduced: true, schedule: timers.schedule });
-    await screen.findAllByText("会話: 調査", { exact: true });
+    await expandProject();
     expect({
       signs: screen.getAllByRole("img", { name: "作業中" }).map((sign) => sign.textContent),
       timers: timers.count(),
@@ -355,28 +358,24 @@ describe("左のツリー", () => {
     act(() => tree.stop());
   });
 
-  it("検索の語が作業中の行の記号に当たったときは、記号を ✻ で止めて強調する", async () => {
-    const timers = manualTimers();
-    const tree = urgentTree({ kind: "home" }, { schedule: timers.schedule });
-    await screen.findAllByText("会話: 調査", { exact: true });
-    timers.tick();
-    const view = lineView(document.body);
-    expect(searchMarks(tree.controller, view, "✻ 会話: 調査")).toEqual(["✻", "会話: 調査"]);
-    act(() => tree.stop());
-  });
-
   it.each([
-    { side: "要対応の下", text: "  › 会話: 壁打ち  shop-api", line: 4 },
-    { side: "プロジェクトの下", text: "  › 会話: 壁打ち", line: 6 },
+    { side: "要対応の下", index: 0 },
+    { side: "プロジェクトの下", index: 1 },
   ])(
-    "$side の会話の行にカーソルを置いたまま読み直すと、行がずれても $side の同じ行に残る",
-    async ({ text, line }) => {
+    "$side の会話を絞り込んでから読み直すと項目が増えても同じボタンを操作できる",
+    async ({ index }) => {
       const tree = urgentTree();
-      await screen.findAllByText("会話: 壁打ち", { exact: true });
-      cursorOn(tree, text);
+      await expandProject();
+      fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "題名・プロジェクト名" }), {
+        target: { value: "SHOP-API" },
+      });
+      const original = screen.getAllByText("壁打ち")[index].closest("button")!;
+      act(() => original.focus());
       const data = urgentData();
       data.urgent.unshift({
         key: "issue:j",
+        lastActivityAt: 60000,
         kind: "issue",
         id: "j",
         project: { id: "p", name: "shop-api" },
@@ -390,24 +389,22 @@ describe("左のツリー", () => {
       project!.issues[1]!.sign = "decision";
       tree.api.projects.mockResolvedValue(data);
       await act(() => tree.store.reload());
-      await waitFor(() => expect(tree.controller.windowLines("tree")).toHaveLength(13));
-      expect({
-        text: tree.controller.currentLine()?.text,
-        line: tree.controller.windowPosition("tree")?.line,
-      }).toEqual({ text, line });
+      expect(screen.getAllByText("#43 CSV")).toHaveLength(2);
+      expect(screen.getByRole("textbox", { name: "題名・プロジェクト名" })).toHaveValue("SHOP-API");
+      expect(screen.getAllByText("壁打ち")[index].closest("button")).toHaveFocus();
       act(() => tree.stop());
     },
   );
 
   it.each([
     {
-      text: "  › 会話: 壁打ち  shop-api",
+      text: "壁打ち",
       url: "/conversations/c",
       closing: [["c", "壁打ち", "p"]],
       confirmation: null,
     },
     {
-      text: "  ? #42 在庫  shop-api",
+      text: "#42 在庫",
       url: "/issues/i",
       closing: [],
       confirmation: "#42 在庫 を取り下げて閉じますか?",
@@ -417,9 +414,10 @@ describe("左のツリー", () => {
     async ({ text, url, closing, confirmation }) => {
       const tree = urgentTree();
       await screen.findAllByText("#42 在庫", { exact: true });
-      const view = cursorOn(tree, text);
-      fireEvent.keyDown(view.contentDOM, { key: "Enter" });
-      press(view.contentDOM, "dd");
+      const view = screen.getByText(text).closest("button")!;
+      act(() => view.focus());
+      fireEvent.keyDown(view, { key: "Enter" });
+      press(view, "dd");
       expect({
         navigate: tree.navigate.mock.calls,
         closing: tree.closeConversation.mock.calls,
@@ -436,6 +434,7 @@ describe("左のツリー", () => {
       urgent: [
         {
           key: "issue:d",
+          lastActivityAt: 60000,
           kind: "issue",
           id: "d",
           project: { id: "p", name: "shop-api" },
@@ -466,7 +465,7 @@ describe("左のツリー", () => {
       { closeConversation: vi.fn(), withdraw },
       noTerminals,
     );
-    const result = render(
+    render(
       <Layout
         controller={controller}
         tree={
@@ -482,13 +481,10 @@ describe("左のツリー", () => {
       />,
     );
     await screen.findByText("#9 通知メール", { exact: true });
-    const view = lineView(result.container);
-    act(() => {
-      controller.focus("tree");
-      view.dispatch({ selection: { anchor: view.state.doc.line(3).from } });
-    });
-    expect(controller.currentLine()?.id).toBe("urgent:issue:d");
-    press(view.contentDOM, "dd");
+    const view = screen.getByText("#9 通知メール").closest("button")!;
+    act(() => view.focus());
+    expect(controller.windowPosition("tree")?.id).toBe("urgent:issue:d");
+    press(view, "dd");
     await waitFor(() =>
       expect(notify.mock.calls).toEqual([
         ["#9 は閉じています。スレッドに答えるか、スレッドを終えると一覧から外れます", "error"],
@@ -503,39 +499,35 @@ describe("左のツリー", () => {
 
   it("（US-068）動いているターミナルをプロジェクトの下の会話と issue の後に $ を付けて並べ、開いているターミナルの行を地と太字で示す", async () => {
     const tree = terminalTree({});
-    await screen.findByText("ターミナル: try-2", { exact: true });
-    expect(
-      tree.controller
-        .windowLines("tree")
-        .slice(3, 8)
-        .map((line) => [line.text, line.current ?? false]),
-    ).toEqual([
+    await expandProject();
+    expect(treeButtons().slice(4, 9)).toEqual([
       ["shop-api", false],
-      ["  ○ 会話: 壁打ち", false],
-      ["  ○ #42 在庫", false],
-      ["  $ ターミナル: try-2", false],
-      ["  $ ターミナル: main", true],
+      ["○ 壁打ち", false],
+      ["○#42 在庫", false],
+      ["ターミナル try-2", false],
+      ["ターミナル main", true],
     ]);
     act(() => tree.stop());
   });
 
   it("（US-068）ホームのディレクトリのターミナルが動いていると、プロジェクトの後に ホーム の見出しを出してその下に並べる", async () => {
     const tree = terminalTree({}, [{ id: "h", name: "~" }]);
-    await screen.findByText("ターミナル: try-2", { exact: true });
-    const texts = tree.controller.windowLines("tree").map((line) => line.text);
-    expect(texts.slice(7, 11)).toEqual([
-      "  $ ターミナル: main",
-      "ホーム",
-      "  $ ターミナル: ~",
-      "アプリ",
+    await expandProject();
+    const home = screen.getByText("ホーム");
+    expect(home.previousElementSibling?.textContent?.endsWith("$main")).toBe(true);
+    expect(home.nextElementSibling?.textContent).toBe("$~");
+    expect(treeButtons().slice(-3)).toEqual([
+      ["ターミナル ~", false],
+      ["設定", false],
+      ["ヘルプ", false],
     ]);
     act(() => tree.stop());
   });
 
   it("（US-068）ホームのディレクトリのターミナルの行で Enter を押すと、開く口にプロジェクトも worktree も渡さない", async () => {
     const tree = terminalTree({}, [{ id: "h", name: "~" }]);
-    const view = await cursorOnTerminal(tree, "  $ ターミナル: ~");
-    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    const view = await selectTerminal("~");
+    fireEvent.keyDown(view, { key: "Enter" });
     await waitFor(() =>
       expect(tree.actions.open.mock.calls).toEqual([
         [{ projectId: null, projectName: null, worktreeId: null }, expect.any(Function)],
@@ -546,8 +538,8 @@ describe("左のツリー", () => {
 
   it("（US-068）ホームのディレクトリのターミナルの行で dd を押して y で答えると、そのターミナルを終える", async () => {
     const tree = terminalTree({}, [{ id: "h", name: "~" }]);
-    const view = await cursorOnTerminal(tree, "  $ ターミナル: ~");
-    press(view.contentDOM, "dd");
+    const view = await selectTerminal("~");
+    press(view, "dd");
     expect(tree.controller.snapshot().confirmation?.text).toBe(
       "ターミナル: ~ を終了しますか? 動いているコマンドも止まります",
     );
@@ -558,8 +550,8 @@ describe("左のツリー", () => {
 
   it("（US-068）ターミナルの行で Enter を押すと、開く口にプロジェクトと worktree を渡す", async () => {
     const tree = terminalTree({});
-    const view = await cursorOnTerminal(tree);
-    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    const view = await selectTerminal();
+    fireEvent.keyDown(view, { key: "Enter" });
     await waitFor(() =>
       expect(tree.actions.open.mock.calls).toEqual([
         [{ projectId: "p", projectName: "shop-api", worktreeId: "w" }, expect.any(Function)],
@@ -574,9 +566,9 @@ describe("左のツリー", () => {
         throw new ConversationApiError(404, "not_found", "worktree がありません");
       },
     });
-    const view = await cursorOnTerminal(tree);
+    const view = await selectTerminal();
     const loaded = tree.api.projects.mock.calls.length;
-    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    fireEvent.keyDown(view, { key: "Enter" });
     await waitFor(() =>
       expect(tree.notify.mock.calls).toEqual([["worktree がありません", "error"]]),
     );
@@ -586,8 +578,8 @@ describe("左のツリー", () => {
 
   it("（US-068）ターミナルの行で dd を押して y で答えると、そのターミナルを終え、終了を知らせてツリーを読み直す", async () => {
     const tree = terminalTree({});
-    const view = await cursorOnTerminal(tree);
-    press(view.contentDOM, "dd");
+    const view = await selectTerminal();
+    press(view, "dd");
     expect(tree.controller.snapshot().confirmation?.text).toBe(
       "ターミナル: try-2 を終了しますか? 動いているコマンドも止まります",
     );
@@ -614,8 +606,8 @@ describe("左のツリー", () => {
           throw new ConversationApiError(status, "error", message);
         },
       });
-      const view = await cursorOnTerminal(tree);
-      press(view.contentDOM, "dd");
+      const view = await selectTerminal();
+      press(view, "dd");
       const loaded = tree.api.projects.mock.calls.length;
       await act(async () => tree.controller.answer(new KeyboardEvent("keydown", { key: "y" })));
       await waitFor(() => expect(tree.notify.mock.calls).toEqual([[message, "error"]]));
@@ -669,4 +661,191 @@ describe("左のツリー", () => {
     ]);
     unregister();
   });
+});
+
+it("要対応を畳んだままプロジェクトを展開しても、検索をやめると両方の開閉が戻る", async () => {
+  const tree = urgentTree();
+  const urgent = await screen.findByRole("button", { name: "要対応 2 件" });
+  const project = screen.getByRole("button", { name: "shop-api を開閉" });
+  expect(urgent).toHaveAttribute("aria-expanded", "true");
+  expect(project).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(urgent);
+  fireEvent.click(project);
+  press(project, "/");
+  const search = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
+  fireEvent.change(search, { target: { value: "  在庫  " } });
+  const matches = screen.getAllByText(
+    (_, el) => !!el?.matches("[data-clip]") && el.textContent === "#42 在庫",
+  );
+  expect(matches).toHaveLength(2);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(matches[0].closest("button")).toHaveFocus();
+  press(document.activeElement as HTMLElement, "h");
+  expect(urgent).toHaveFocus();
+  press(urgent, "<Esc>");
+  expect(urgent).toHaveAttribute("aria-expanded", "false");
+  expect(project).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "ツリーを検索" })).toHaveFocus();
+  act(() => tree.stop());
+});
+
+it("ツリーを開き直すと展開したプロジェクトと子のボタンを戻し、子が消えたら親に戻る", async () => {
+  const tree = urgentTree();
+  await expandProject();
+  const chat = screen.getByText("調査").closest("button")!;
+  act(() => chat.focus());
+  press(chat, "<Space>m");
+  await act(async () => tree.controller.toggleTree());
+  await screen.findByText("調査");
+  act(() => tree.controller.focus("tree"));
+  expect(screen.getByText("調査").closest("button")).toHaveFocus();
+  const data = urgentData();
+  data.projects[0].conversations.pop();
+  tree.api.projects.mockResolvedValue(data);
+  await act(() => tree.store.reload());
+  expect(screen.getByTitle("作業中 2 件").closest("button")).toHaveFocus();
+  act(() => tree.stop());
+});
+it("ツリーで解除した dd は使わず、割り当てた列の途中で対象を変更したら持ち越さない", async () => {
+  const tree = urgentTree(undefined, { keys: true });
+  const chat = (await screen.findByText("壁打ち")).closest("button")!;
+  const issue = screen.getByText("#42 在庫").closest("button")!;
+  act(() => chat.focus());
+  press(chat, "ddx");
+  expect(tree.closeConversation.mock.calls).toEqual([]);
+  act(() => issue.focus());
+  press(issue, "x");
+  expect(tree.controller.snapshot().confirmation).toBeNull();
+  act(() => chat.focus());
+  press(chat, "xx");
+  expect(tree.closeConversation.mock.calls).toEqual([["c", "壁打ち", "p"]]);
+  act(() => tree.stop());
+});
+
+it("タブ内で同じワークスペースを読み直すと要対応とプロジェクトの開閉と子の操作先を戻す", async () => {
+  const storage = new Map<string, string>();
+  const reload = (id: string, revision = 0) =>
+    new PositionStore(
+      {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => {
+          storage.set(key, value);
+        },
+      },
+      undefined,
+      { id, revision, reset: false },
+    );
+  const positions = reload("a");
+  const first = urgentTree(undefined, { positions });
+  const urgent = await screen.findByRole("button", { name: "要対応 2 件" });
+  fireEvent.click(urgent);
+  await expandProject();
+  const chat = screen.getByText("調査").closest("button")!;
+  act(() => chat.focus());
+  first.result.unmount();
+  first.stop();
+  expect(reload("b").expansion()).toEqual({ urgent: true, projects: [] });
+  const next = urgentTree(undefined, { positions: reload("a") });
+  expect((await screen.findByText("調査")).closest("button")).toHaveFocus();
+  expect(screen.getByRole("button", { name: "要対応 2 件" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  act(() => next.stop());
+  expect(reload("a", 1).expansion()).toEqual({ urgent: false, projects: ["p"] });
+});
+
+it("プレフィックスが / のときツリーでは Tab で検索を選び、/ m で閉じる", async () => {
+  const tree = urgentTree(undefined, { leader: "/" });
+  await screen.findByText("壁打ち");
+  act(() => tree.controller.focus("tree"));
+  const home = screen.getByRole("button", { name: "一覧" });
+  press(home, "<Tab>");
+  const search = screen.getByRole("button", { name: "ツリーを検索" });
+  expect(search).toHaveFocus();
+  press(search, "<CR>");
+  const input = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
+  expect(input).toHaveFocus();
+  press(input, "<Esc>");
+  press(search, "/");
+  expect(screen.getByLabelText("続けて押せるキー")).toHaveTextContent("ツリーを開く・閉じる");
+  press(search, "m");
+  expect(tree.controller.snapshot().treeOpen).toBe(false);
+  act(() => tree.stop());
+});
+
+it("初回取得に失敗しても検索欄へ移り、閉じると虫眼鏡に戻れる", async () => {
+  const tree = urgentTree(undefined, {
+    load: async () => {
+      throw new Error("取得失敗");
+    },
+  });
+  await screen.findByRole("alert");
+  const search = screen.getByRole("button", { name: "ツリーを検索" });
+  act(() => search.focus());
+  fireEvent.click(search);
+  const input = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
+  expect(input).toHaveFocus();
+  fireEvent.keyDown(input, { key: "[", ctrlKey: true });
+  expect(search).toHaveFocus();
+  press(search, "/");
+  const close = screen.getByRole("button", { name: "検索を閉じる" });
+  act(() => close.focus());
+  fireEvent.click(close);
+  expect(search).toHaveFocus();
+  act(() => tree.stop());
+});
+
+function measureTitle(clip: HTMLElement, size: { height?: number; width?: number }) {
+  const button = clip.closest("button")!;
+  const list = button.closest("[data-tree-list]")!;
+  list.getBoundingClientRect = () => new DOMRect(0, 0, 220, 500);
+  button.getBoundingClientRect = () => new DOMRect(0, 60, 200, 55);
+  Object.defineProperties(clip, {
+    clientHeight: { value: 40 },
+    scrollHeight: { value: size.height ?? 40 },
+    clientWidth: { value: 160 },
+    scrollWidth: { value: size.width ?? 160 },
+  });
+  return button;
+}
+
+it("ツリーを操作していない間も、要対応で2行を超える題名と配下で幅を超える題名だけをマウスで全文表示する", async () => {
+  const tree = urgentTree();
+  await expandProject();
+  const [urgent, child] = screen.getAllByText("#42 在庫");
+  const short = measureTitle(screen.getByText("調査"), {});
+  for (const button of [
+    measureTitle(urgent, { height: 60 }),
+    measureTitle(child, { width: 180 }),
+  ]) {
+    fireEvent.mouseOver(button);
+    expect(screen.getByRole("tooltip").textContent).toBe("#42 在庫");
+    fireEvent.mouseLeave(button);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  }
+  fireEvent.mouseOver(short);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => short.focus());
+  fireEvent.mouseLeave(short);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => tree.stop());
+});
+
+it("issue の番号とターミナル名は、通常表示と省略された全文の同じところを強調する", async () => {
+  const tree = terminalTree({});
+  await expandProject();
+  act(() => tree.controller.focus("tree"));
+  press(screen.getByRole("button", { name: "一覧" }), "/");
+  fireEvent.change(screen.getByRole("textbox", { name: "題名・プロジェクト名" }), {
+    target: { value: " 2 " },
+  });
+  const marks = Array.from(document.querySelectorAll<HTMLElement>("button mark"));
+  expect(marks.map((m) => m.textContent)).toEqual(["2", "2"]);
+  for (const mark of marks) {
+    const button = measureTitle(mark.closest<HTMLElement>("[data-clip]")!, { width: 200 });
+    act(() => button.focus());
+    expect(screen.getByRole("tooltip").querySelector("mark")?.textContent).toBe("2");
+  }
+  act(() => tree.stop());
 });

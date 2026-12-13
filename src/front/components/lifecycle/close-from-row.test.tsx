@@ -306,15 +306,31 @@ function mount(
 function editor(region: string): EditorView {
   return lineView(screen.getByRole("region", { name: region }));
 }
-function key(view: EditorView, ...keys: string[]) {
+function key(view: { contentDOM: HTMLElement }, ...keys: string[]) {
   act(() => {
     for (const value of keys) fireEvent.keyDown(view.contentDOM, { key: value });
   });
 }
+function treeItems() {
+  const root = screen.getByRole("region", { name: tree });
+  return Array.from(root.querySelectorAll("button"));
+}
 function lines(region: string) {
+  if (region === tree)
+    return treeItems().map(
+      (button) =>
+        (button.querySelector("svg[aria-label=会話]") ? "会話: " : "") +
+        (button.textContent ?? "").replace(/^[?›] /, ""),
+    );
   return editor(region).state.doc.toString().split("\n");
 }
 function choose(region: string, text: string) {
+  if (region === tree) {
+    const button = treeItems()[lines(tree).findIndex((line) => line.includes(text))];
+    act(() => button.focus());
+    expect(button).toHaveFocus();
+    return { contentDOM: button };
+  }
   const view = editor(region);
   const index = lines(region).findIndex((line) => line.includes(text));
   expect(index).toBeGreaterThanOrEqual(0);
@@ -326,6 +342,10 @@ function choose(region: string, text: string) {
 }
 async function find(region: string, text: string) {
   await screen.findByRole("region", { name: region });
+  if (region === tree) {
+    const expand = await screen.findByRole("button", { name: "shop-api を開閉" });
+    if (expand.getAttribute("aria-expanded") === "false") fireEvent.click(expand);
+  }
   await waitFor(() => expect(lines(region).some((line) => line.includes(text))).toBe(true));
 }
 const closeRequests = (requests: Request[]) =>
@@ -389,7 +409,12 @@ it.each([
         ...(nextId ? [{ method: "GET", path: "/api/conversations/c2/closing-summary" }] : []),
       ]),
     );
-    expect(next.controller.currentLine()?.id).toBe(nextId ? "conversation:c2" : "conversation:c0");
+    if (region === tree)
+      expect(next.controller.windowPosition("tree")?.id).toBe("project:p:conversation:c2");
+    else
+      expect(next.controller.currentLine()?.id).toBe(
+        nextId ? "conversation:c2" : "conversation:c0",
+      );
   },
 );
 
@@ -502,15 +527,15 @@ it("ツリーの会話の行の dd で出たモーダルで y を押すと閉じ
   act(() => {
     fireEvent.keyDown(dialog()!, { key: "y" });
   });
-  await waitFor(() => expect(lines(tree)).not.toContain("?会話: 予約 API の壁打ち"));
+  await waitFor(() => expect(lines(tree)).not.toContain("会話: 予約 API の壁打ち"));
   expect(lines(tree)).toEqual([
     "一覧",
-    "要対応0",
-    "要対応はありません",
+    "",
+    "▾要対応0",
+    "▾",
     "shop-api",
-    "›会話: (題名なし)",
+    "会話: (題名なし)",
     "?#42 在庫の引き当て",
-    "アプリ",
     "設定",
     "ヘルプ",
   ]);
@@ -651,7 +676,7 @@ it.each([
     "ツリー",
     "/",
     tree,
-    ["一覧", "要対応はありません", "shop-api", "設定", "ヘルプ"],
+    ["一覧", "要対応", "shop-api", "設定", "ヘルプ"],
     "会話: 予約 API の壁打ち",
   ],
   [
@@ -668,7 +693,8 @@ it.each([
     await find(region, conversation);
     for (const text of rows) {
       const view = choose(region, text);
-      expect(app.controller.currentLine()?.text.replace("  ", "").includes(text)).toBe(true);
+      if (region === tree) expect(view.contentDOM).toHaveFocus();
+      else expect(app.controller.currentLine()?.text.replace("  ", "").includes(text)).toBe(true);
       key(view, "d", "d");
       expect({
         confirmation: app.controller.snapshot().confirmation,

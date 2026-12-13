@@ -108,9 +108,10 @@ async function openMenu(f: ReturnType<typeof fixture>) {
   );
   const editor = await waitFor(() => {
     const panels = screen.getAllByRole("listbox");
-    expect(panels).toHaveLength(2);
+    expect(panels).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "バックアップから復元する" })).toBeVisible();
     expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
-    return panels[1]!;
+    return panels[0]!;
   });
   expect(editor.textContent).toContain("11/26 03:00");
   expect(editor.textContent).toContain("(復元の直前)");

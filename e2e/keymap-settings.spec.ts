@@ -28,7 +28,7 @@ test("（US-027）設定でプレフィックスと会話のキーを変更し�
   await expect(page.getByRole("region", { name: "一覧" })).toBeVisible();
   await command("set");
   const settings = page.getByRole("region", { name: "設定", exact: true });
-  const open = settings.getByRole("option", { name: /キーの割り当てを開く/ });
+  const open = settings.getByRole("button", { name: "キーの割り当てを開く" });
   await expect(open).toBeVisible();
   await capture(page, "設定のキーの割り当てを開く前");
   await open.click();
@@ -101,6 +101,8 @@ test("（US-027）設定でプレフィックスと会話のキーを変更し�
   await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await capture(page, "プロジェクトのディレクトリで会話を開始");
   await command("set");
+  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+  await page.keyboard.press("h");
   await open.click();
   const reset = keys.getByRole("button", { name: "すべて既定に戻す" });
   await reset.click();

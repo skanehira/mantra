@@ -6,8 +6,9 @@ import type { ModelInfo } from "../../../shared/provider";
 import type { ProjectSettings } from "../../../shared/api/project";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferController, BufferSnapshot } from "../../buffer/controller";
+import type { TimerPort } from "../../buffer/position-store";
 import type { ActionContext } from "../../buffer/keymap/registry";
-import type { LineInfo, SaveField } from "../../buffer/line";
+import type { FieldDef, SaveField } from "../../buffer/line";
 import type { InboxStore } from "../../lib/inbox-store";
 import type { ProjectSettingsApi } from "../../lib/project-settings-api";
 import type { SettingsStore } from "../../lib/settings-store";
@@ -28,6 +29,7 @@ const importTitle = "GitHub の issue を下書きとして取り込む";
 const usageTitle = "利用量を見る";
 
 export type ProjectSectionOptions = {
+  schedule: TimerPort["schedule"];
   workspaces: WorkspaceStore;
   saves?: SettingsSaves;
   api: ProjectSettingsApi;
@@ -37,8 +39,16 @@ export type ProjectSectionOptions = {
 };
 
 export type ProjectSection = {
-  globalFlow: [LineInfo, LineInfo] | undefined;
-  projectLines: LineInfo[];
+  schedule: TimerPort["schedule"];
+  projectIndex?: number;
+  project?: ProjectSettings;
+  fields: Record<string, FieldDef>;
+  notes: string[];
+  management: { action: string; label: string; danger?: boolean }[];
+  problem?: string;
+  loading: boolean;
+  flowAction: string;
+  projectFlowAction?: string;
   startAtProject: boolean;
   waitingForProject: boolean;
   missingProject?: { onHome: () => void; onReload: () => void };
@@ -50,107 +60,43 @@ export const projectSettingsUrl = (id: string) => `/settings?project=${encodeURI
 const flowLabel = (paused: boolean) =>
   paused ? "自動フローを再開する" : "自動フローを一時停止する";
 
-function menu(action: string, label: string, detail = "", danger = false): LineInfo {
-  return {
-    kind: "menu",
-    id: action,
-    action,
-    text: label,
-    cols: [label, detail],
-    danger,
-  };
-}
-
 const forProject = (action: string, id: string) => `${action}:${id}`;
-
-function pair(id: string, label: string, value: string): LineInfo {
-  return { kind: "pair", id, colDef: "settings", text: `${label}  ${value}`, cols: [label, value] };
-}
 
 type ModelChoices = {
   entries?: ModelInfo[];
-  error?: string;
-  confirmationFailed: boolean;
   editScope: string | undefined;
   refresh(this: void): void;
   canEdit(this: void): boolean;
   resume(name: string, model: boolean): ReturnType<SettingsSaves["resume"]>;
 };
 
-function fieldLines(project: ProjectSettings, models: ModelChoices): LineInfo[] {
-  return projectSettings.flatMap((setting) => {
+function projectFields(
+  project: ProjectSettings,
+  models: ModelChoices,
+  workspaces: ReturnType<WorkspaceStore["snapshot"]>,
+  store: WorkspaceStore,
+): Record<string, FieldDef> {
+  const fields: Record<string, FieldDef> = {};
+  for (const setting of projectSettings) {
     const field = projectField(setting, project, models.entries);
-    field.valueFromServer = true;
     field.resumeSave = () => models.resume(field.name, setting.key === "model");
     if (setting.key === "model") {
       field.onOpen = models.refresh;
       field.editScope = models.editScope;
     }
     if (setting.key === "model" || setting.key === "provider") field.canEdit = models.canEdit;
-    const line: LineInfo = {
-      kind: "field",
-      id: `settings.project.${setting.key}`,
-      colDef: "settings",
-      text: field.label,
-      field,
-    };
-    if (setting.key === "name")
-      return [
-        pair(
-          "settings.project.flow",
-          "このプロジェクトの自動フロー",
-          project.flowPaused ? "停止中" : "動作中",
-        ),
-        line,
-      ];
-    if (setting.key !== "model") return [line];
-    const lines = [line];
-    if (models.confirmationFailed)
-      lines.push({
-        kind: "note",
-        text: "プロバイダーを確認できませんでした。モデルを選び直してください。",
-      });
-    if (models.error) lines.push({ kind: "note", text: models.error });
-    return lines;
-  });
-}
-
-function projectLines(
-  project: ProjectSettings,
-  models: ModelChoices,
-  workspaces: ReturnType<WorkspaceStore["snapshot"]>,
-  store: WorkspaceStore,
-): LineInfo[] {
-  return [
-    { kind: "heading", id: "settings.project", text: `プロジェクト ${project.name}` },
-    {
-      kind: "field",
-      id: "settings.project.workspace",
-      text: "ワークスペース",
-      colDef: "settings",
-      field: {
-        label: "ワークスペース",
-        name: "workspace:" + project.id,
-        canEdit: () => !store.saving(),
-        type: "choice",
-        value: workspaces.selected?.id ?? "",
-        valueFromServer: true,
-        options: workspaces.spaces.map((space) => ({ value: space.id, label: space.name })),
-        editable: true,
-      },
-    },
-    ...fieldLines(project, models),
-    menu(
-      forProject(projectFlowAction, project.id),
-      `このプロジェクトの${flowLabel(project.flowPaused)}`,
-      "",
-      !project.flowPaused,
-    ),
-    menu(forProject(importAction, project.id), importTitle),
-    menu(usageAction, usageTitle),
-    menu(registerAction, registerTitle),
-    menu(forProject(removeAction, project.id), removeTitle, "", true),
-  ];
+    fields[setting.key] = field;
+  }
+  fields.workspace = {
+    label: "ワークスペース",
+    name: "workspace:" + project.id,
+    canEdit: () => !store.saving(),
+    type: "choice",
+    value: workspaces.selected?.id ?? "",
+    options: workspaces.spaces.map((space) => ({ value: space.id, label: space.name })),
+    editable: true,
+  };
+  return fields;
 }
 
 export async function setGlobalFlowPaused(
@@ -394,6 +340,8 @@ export function useProjectSection(
         if (!sent) throw new Error(workspaces.savingNotice());
         return;
       }
+      if (project && name === `project.${project.id}.provider` && value === project.provider)
+        return;
       const target = projectPatch(name, value);
       if (!target) return;
       const { id, patch } = target;
@@ -412,7 +360,7 @@ export function useProjectSection(
         saving.delete(id);
       }
     },
-    [api, projects, selectedId, updateProject, workspaces, operation, membership.selected],
+    [api, projects, selectedId, project, updateProject, workspaces, operation, membership.selected],
   );
 
   const listingError = index.error?.message;
@@ -422,26 +370,34 @@ export function useProjectSection(
   const problem = detailError ?? (!index.data ? listingError : undefined);
   const waiting = !problem && !project && (!index.data || id !== undefined);
   return {
-    globalFlow: settings
+    schedule: options.schedule,
+    projectIndex: project ? index.data?.projects.findIndex((p) => p.id === project.id) : undefined,
+    project,
+    problem,
+    loading: waiting,
+    flowAction,
+    projectFlowAction: project ? forProject(projectFlowAction, project.id) : undefined,
+    management: project
       ? [
-          pair("settings.flow", "自動フロー", settings.flowPaused ? "停止中" : "動作中"),
-          menu(
-            flowAction,
-            flowLabel(settings.flowPaused),
-            "全プロジェクトに効く",
-            !settings.flowPaused,
-          ),
+          { action: forProject(importAction, project.id), label: importTitle },
+          { action: usageAction, label: usageTitle },
+          { action: registerAction, label: registerTitle },
+          { action: forProject(removeAction, project.id), label: removeTitle, danger: true },
         ]
-      : undefined,
+      : [{ action: registerAction, label: registerTitle }],
+    notes: [
+      ...(data?.modelConfirmationFailed
+        ? ["プロバイダーを確認できませんでした。モデルを選び直してください。"]
+        : []),
+      ...(modelListError ? [modelListError] : []),
+    ],
     saves: options.saves,
-    projectLines: project
-      ? projectLines(
+    fields: project
+      ? projectFields(
           project,
           {
             entries: modelError ? undefined : models?.models,
-            confirmationFailed: data?.modelConfirmationFailed ?? false,
             editScope: modelEditScope,
-            error: modelListError,
             refresh: () => void refreshModels().catch(() => undefined),
             canEdit: () =>
               !savingModelSettings.get(api)?.has(project.id) &&
@@ -454,16 +410,11 @@ export function useProjectSection(
           membership,
           workspaces,
         )
-      : waiting
-        ? [{ kind: "skeleton", text: "プロジェクトを読み込み中" }]
-        : [
-            { kind: "note", text: problem ?? "プロジェクトはまだありません" },
-            menu(registerAction, registerTitle),
-          ],
-    startAtProject: selectedId !== null && project !== undefined,
+      : {},
+    startAtProject: selectedId !== null,
     saveField,
     waitingForProject: selectedId !== null && waiting,
-    ...(missing
+    ...(missing || (!project && problem)
       ? {
           missingProject: {
             onHome: () => void controller.navigate("/"),

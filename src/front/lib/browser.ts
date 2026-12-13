@@ -1,3 +1,4 @@
+import { ulid } from "ulid";
 import type { WorkspaceDisplay, WorkspaceStore } from "./workspaces/store";
 import { BufferController } from "../buffer/controller";
 import { browserClipboard } from "../buffer/clipboard";
@@ -54,6 +55,9 @@ export function createBrowserController(
   const initial = workspace?.initial
     ? workspace.initial.history
     : historyState.safeParse(browser.history.state).data;
+  const newEntry = (url: string) => (parseRoute(url).kind === "settings" ? ulid() : undefined);
+  const initialUrl = workspace?.initial?.url ?? browser.location.pathname + browser.location.search;
+  const initialEntry = initial?.sukunaEntry ?? newEntry(initialUrl);
   let depth = initial?.sukunaDepth ?? 0;
   const stateFor = (entry?: string, sukunaDepth = depth) => ({
     sukunaDepth,
@@ -69,16 +73,13 @@ export function createBrowserController(
     if (push) browser.history.pushState(state, "", url);
     else browser.history.replaceState(state, "", url);
   };
-  writeHistory(
-    workspace?.initial?.url,
-    stateFor(initial?.sukunaEntry),
-    !!workspace?.initial?.pushHistory,
-  );
+  writeHistory(workspace?.initial?.url, stateFor(initialEntry), !!workspace?.initial?.pushHistory);
   const controller = new BufferController({
     positions,
     rightViews,
     url: `${browser.location.pathname}${browser.location.search}`,
-    entry: initial?.sukunaEntry,
+    entry: initialEntry,
+    newEntry,
     now: () => browser.performance.now(),
     navigate(destination, entry, replace) {
       if (!active) return;
@@ -168,7 +169,7 @@ export function createBrowserController(
     const url = `${browser.location.pathname}${browser.location.search}`;
     const show = (next: string) => {
       if (!active) return;
-      const entry = next === url ? state?.sukunaEntry : undefined;
+      const entry = next === url ? (state?.sukunaEntry ?? newEntry(next)) : undefined;
       browser.history.replaceState(stateFor(entry), "", next);
       workspace?.rememberView?.(next, stateFor(entry));
       controller.changeScreen(next, entry, true);
@@ -179,7 +180,7 @@ export function createBrowserController(
   };
   browser.addEventListener("pagehide", positions.flush);
   browser.addEventListener("popstate", pop);
-  display(`${browser.location.pathname}${browser.location.search}`, initial?.sukunaEntry, true);
+  display(initialUrl, initialEntry, true);
   return {
     controller,
     dispose() {

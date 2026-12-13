@@ -112,6 +112,7 @@ export const projectsResponseSchema = z.strictObject({
       project: projectSchema,
       title: z.string(),
       ...treeItem,
+      lastActivityAt: z.number(),
       issue: z.strictObject({ number: z.number(), state: issueStateSchema }).nullable(),
     }),
   ),

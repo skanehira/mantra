@@ -9,6 +9,7 @@ import {
   useProjectSelection,
   type ProjectSectionOptions,
 } from "../components/settings/project-section";
+import { settingsPositionKey } from "../components/settings/SettingsForm";
 import { HelpPage } from "../pages/help";
 import { KeymapSettings } from "../components/settings/KeymapSettings";
 import { openKeymapAction, resetKeymapAction, SettingsPage } from "../pages/settings";
@@ -269,13 +270,14 @@ export function loadSettingsScreen(
     const back = () => {
       query.delete("section");
       const url = routeUrl({ kind: "settings", query: query.toString() });
-      controller.positions.setPosition(`${url}:main:settings`, {
+      const entry = controller.options.newEntry?.(url);
+      controller.positions.setPosition(settingsPositionKey(url, entry), {
         id: openKeymapAction,
         line: 0,
         column: 0,
         topLine: 0,
       });
-      return controller.navigate(url);
+      return controller.navigate(url, entry, true);
     };
     const screen: ReadyScreen = {
       kind: "ready",

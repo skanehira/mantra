@@ -48,6 +48,7 @@ import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
 import { registerBoardActions } from "./components/board/Board";
 import { ProjectPage, shownProject } from "./pages/project";
+import { settingsPositionKey, settingsTab } from "./components/settings/SettingsForm";
 import { SettingsSaves } from "./components/settings/field-saves";
 import { fieldProjectId } from "./components/settings/project-setting-values";
 import { settingsProject } from "./pages/settings";
@@ -420,6 +421,7 @@ function startDesktop(
   const saves = inputs?.saves ?? new SettingsSaves();
   const stopSaves = controller.onLeave(saves.clear);
   const projectSettings = {
+    schedule: timer.schedule,
     saves,
     workspaces,
     api: createProjectSettingsApi(request, () => running),
@@ -609,6 +611,8 @@ function startDesktop(
     working: <ShownWorking source={conversations.working} />,
   };
   let field: WorkspaceInputs["field"];
+  let settingsId: string | undefined;
+  let settingsProjectId: string | undefined;
   function suspend(host: HTMLElement) {
     suspended = true;
     closing.suspend();
@@ -618,10 +622,22 @@ function startDesktop(
     const focus = current instanceof HTMLElement && host.contains(current) ? current : undefined;
     const opening = controller.screenOpening();
     const origin = controller.snapshot().active;
+    const url = controller.options.url ?? "/";
+    const route = parseRoute(url);
+    const form =
+      route.kind === "settings" ? host.querySelector<HTMLElement>("[data-settings-form]") : null;
+    if (route.kind === "settings") {
+      settingsId = form
+        ? controller.windowPosition("main")?.id
+        : controller.positions.position(settingsPositionKey(url, controller.options.entry))?.id;
+      settingsProjectId =
+        settingsId && settingsTab(settingsId) === "project"
+          ? (fieldProjectId(settingsId) ?? form?.dataset.settingsForm)
+          : undefined;
+    }
     const input =
-      parseRoute(controller.options.url ?? "/").kind === "settings"
-        ? host.querySelector<HTMLInputElement>("input[name]")
-        : null;
+      form?.querySelector<HTMLInputElement>("input[name]:focus") ??
+      form?.querySelector<HTMLInputElement>("input[name]");
     if (input) {
       field = {
         name: input.name,
@@ -650,6 +666,8 @@ function startDesktop(
         } else controller.restoreWindowFocus();
       }
       field = undefined;
+      settingsId = undefined;
+      settingsProjectId = undefined;
     };
   }
   return {
@@ -663,11 +681,13 @@ function startDesktop(
       controller.flushSettings();
       const draft = field ?? controller.resumableField();
       const owner = draft && fieldProjectId(draft.name);
-      const keep = !owner || workspaces.snapshot().selected?.projectIds.includes(owner);
+      const members = workspaces.snapshot().selected?.projectIds ?? [];
       return {
         ...stopControls.take(),
-        field: keep ? draft : undefined,
-        saves: saves.take(workspaces.snapshot().selected?.projectIds ?? []),
+        settingsId:
+          !settingsProjectId || members.includes(settingsProjectId) ? settingsId : undefined,
+        field: !owner || members.includes(owner) ? draft : undefined,
+        saves: saves.take(members),
       };
     },
   };

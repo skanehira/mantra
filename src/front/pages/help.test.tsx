@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KeymapConfig } from "../../shared/settings/keymap-schema";
 import { Layout } from "../buffer/Layout";
 import { BufferController } from "../buffer/controller";
+import { conversationActionHelp } from "../lib/conversation/keymap";
 import { helpLines } from "../buffer/help-lines";
 import { registerSettingsCommands } from "../lib/settings-workspace";
 import { HelpPage } from "./help";
@@ -433,4 +434,42 @@ it("設定のプロジェクト固有の操作は別端末から届いたらヘ�
     "Q は「プロジェクトの登録を解除する（p1）」に使われています。新しい割り当てを使いますか? (y: 新しい割り当て / n: 今のまま)",
   );
   act(() => f.unregister());
+});
+
+it("設定とツリーのヘルプからプレフィックスと重なる固定操作を外し、移動キーに重なる割り当てを区別する", async () => {
+  const f = mountHelp();
+  await act(async () => {});
+  const rows = () =>
+    itemTexts(itemWindow("ヘルプ")).filter(
+      (text) => text.includes("  絞り込む  ") || text.includes("  settings.keymap-reset  "),
+    );
+  expect(rows()).toContain("/  絞り込む  —  設定と左のツリー");
+  await act(async () =>
+    f.remote([{ context: "normal", keys: "j", to: { action: "settings.keymap-reset" } }], "/"),
+  );
+  expect(rows()).toEqual(["—  キーの割り当てを既定に戻す  settings.keymap-reset  設定"]);
+  act(() => f.unregister());
+});
+
+it("ヘルプで固定操作に重なる別名だけの使える場所を絞り、同じ動作の各行を区別する", () => {
+  const controller = new BufferController();
+  controller.actions.declareHelp(conversationActionHelp([]));
+  const rows = helpLines(
+    [
+      ...controller.entries(),
+      { context: "normal", keys: "k", to: { action: "item.delete" } },
+      { context: "normal", keys: "/", to: { action: "field.increment" } },
+    ],
+    controller.actions,
+    [],
+    "help",
+    "<Space>",
+  ).filter((line) => line.cols?.[2] === "item.delete" || line.cols?.[2] === "field.increment");
+  expect(rows.map((row) => [row.cols?.[0], row.cols?.[3]])).toEqual([
+    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル・設計・差分"],
+    ["k", "会話・ボード・通知・worktree・ストック・ファイル・設計・差分"],
+    ["Ctrl+a", "設定と部品のウィンドウの値の欄"],
+    ["/", "部品のウィンドウの値の欄"],
+  ]);
+  expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
 });

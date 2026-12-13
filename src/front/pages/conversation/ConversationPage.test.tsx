@@ -662,10 +662,12 @@ it.each([
       await openLine("● issue_create()");
       expect(path()).toBe("/issues/42");
       await screen.findByRole("alert");
-      const tree = editor("sukuna");
+      const tree = within(screen.getByRole("region", { name: "sukuna" })).getByRole("button", {
+        name: "一覧",
+      });
       await act(async () => {
         tree.focus();
-        fireEvent.keyDown(tree.contentDOM, { key: "o", ctrlKey: true });
+        fireEvent.keyDown(tree, { key: "o", ctrlKey: true });
       });
       expect(await screen.findByRole("status", { name: "読み込み中" })).toBeVisible();
       expect(path()).toBe(url);
@@ -676,10 +678,10 @@ it.each([
         const home = within(screen.getByRole("region", { name: "sukuna" })).getByText("一覧", {
           exact: true,
         });
-        const line = tree.posAtDOM(home);
+        expect(home).toBe(tree);
         await act(async () => {
-          tree.dispatch({ selection: { anchor: line } });
-          fireEvent.keyDown(tree.contentDOM, { key: "Enter" });
+          home.focus();
+          fireEvent.keyDown(tree, { key: "Enter" });
         });
         expect(path()).toBe("/");
         if (oldResponse === "通常表示より先") await act(async () => releaseOldGet());
@@ -689,7 +691,7 @@ it.each([
         expect(path()).toBe(url);
       } else if (cancel === "Ctrl+oを続ける") {
         await act(async () => {
-          fireEvent.keyDown(tree.contentDOM, { key: "o", ctrlKey: true });
+          fireEvent.keyDown(tree, { key: "o", ctrlKey: true });
         });
         expect(path()).toBe("/");
         await enterInboxRow();

@@ -84,6 +84,7 @@ it.each([
   { side: "tree", empty: false, newer: "default" },
   { side: "right", empty: false, newer: "default" },
   { side: "right", empty: false, newer: "search" },
+  { side: "tree", empty: false, newer: "filter" },
 ] as const)(
   "再読み込み中の $side で Ctrl+oを押すと、取得後に復元して再取得では位置を保つ (空=$empty, 後続=$newer)",
   async ({ side, empty, newer }) => {
@@ -163,12 +164,18 @@ it.each([
         act(() => current.controller.openRight({ view: linksView, target: "" }));
       }
       const item = await within(region()).findByText(target, { exact: true });
-      const before = editor(region());
-      act(() => {
-        before.focus();
-        before.dispatch({ selection: { anchor: before.posAtDOM(item) } });
-      });
-      await press(before, "Enter");
+      if (side === "tree") {
+        const button = item.closest("button")!;
+        act(() => button.focus());
+        await act(async () => fireEvent.keyDown(button, { key: "Enter" }));
+      } else {
+        const before = editor(region());
+        act(() => {
+          before.focus();
+          before.dispatch({ selection: { anchor: before.posAtDOM(item) } });
+        });
+        await press(before, "Enter");
+      }
       expect(window.location.pathname).toBe(destination);
       expect(editor(mainRegion()).state.doc.toString()).toBe(destinationText);
       await act(async () => current.cleanup());
@@ -190,24 +197,37 @@ it.each([
           exact: true,
         }),
       ).toBeVisible();
-      const reopened = editor(region());
-      expect(reopened.state.doc.toString()).toBe(
-        side === "tree" ? "一覧\n要対応0\n要対応はありません\nアプリ\n設定\nヘルプ" : "読み込み中",
-      );
+      const reopened = side === "tree" ? null : editor(region());
+      const homeButton = () => within(region()).getByRole("button", { name: "一覧" });
+      if (reopened) expect(reopened.state.doc.toString()).toBe("読み込み中");
+      else
+        expect(
+          within(region())
+            .getAllByRole("button")
+            .map((el) => el.getAttribute("aria-label") ?? el.textContent),
+        ).toEqual(["一覧", "ツリーを検索", "要対応 0 件", "設定", "ヘルプ"]);
       const initiator =
         newer === "main" || newer === "default" || newer === "search"
           ? editor(mainRegion())
           : reopened;
       await act(async () => {
-        initiator.focus();
-        fireEvent.keyDown(initiator.contentDOM, { key: "o", ctrlKey: true });
+        if (initiator) initiator.focus();
+        else homeButton().focus();
+        fireEvent.keyDown(initiator?.contentDOM ?? homeButton(), { key: "o", ctrlKey: true });
       });
       expect(window.location.pathname).toBe(origin);
       const currentMain = editor(mainRegion());
       expect(currentMain.state.doc.toString()).toBe(originText);
       let prompt: EditorView | undefined;
       let search: HTMLInputElement | undefined;
-      if (newer === "search") {
+      if (newer === "filter") {
+        fireEvent.keyDown(homeButton(), { key: "/" });
+        search = within(region()).getByRole("textbox", {
+          name: "題名・プロジェクト名",
+        }) as HTMLInputElement;
+        expect(search).toHaveFocus();
+        fireEvent.change(search, { target: { value: "docs" } });
+      } else if (newer === "search") {
         await press(currentMain, "/");
         const input = currentMain.dom.querySelector<HTMLInputElement>(".cm-vim-panel input")!;
         await act(async () => {
@@ -234,9 +254,18 @@ it.each([
         }
       }
       await act(async () => release());
+      if (newer === "filter") {
+        await within(region()).findByText("docs", { selector: "mark" });
+        expect(search).toHaveFocus();
+        expect(search).toHaveValue("docs");
+        expect(current.controller.snapshot().mode).toBe("INSERT");
+        expect(current.controller.windowPosition("tree")?.id).toBe("project:q");
+        return;
+      }
       if (!empty) await within(region()).findByText(target, { exact: true });
       await act(nextFrame);
-      expect(text(reopened)).toBe(empty ? (side === "tree" ? "ヘルプ" : "") : target);
+      if (reopened) expect(text(reopened)).toBe(empty ? "" : target);
+      else expect(current.controller.windowPosition("tree")?.id).toBe(empty ? "home" : "project:q");
       if (newer === "prompt") {
         expect(prompt!.state.doc.toString()).toBe("a");
         expect(prompt!.hasFocus).toBe(true);
@@ -249,12 +278,17 @@ it.each([
         expect(search).toHaveFocus();
         expect(search).toHaveValue("a");
       } else if (newer === "main") expect(currentMain.hasFocus).toBe(true);
-      else expect(reopened.hasFocus).toBe(true);
+      else if (reopened) expect(reopened.hasFocus).toBe(true);
+      else
+        expect(
+          within(region()).getByRole("button", { name: empty ? "一覧" : target }),
+        ).toHaveFocus();
       if (newer !== "none") return;
       const after = side === "tree" ? "一覧" : "会話: 最初の会話";
       if (!empty || side === "tree") {
         const item = within(region()).getByText(after, { exact: true });
-        act(() => reopened.dispatch({ selection: { anchor: reopened.posAtDOM(item) } }));
+        if (!reopened) act(() => homeButton().focus());
+        else act(() => reopened.dispatch({ selection: { anchor: reopened.posAtDOM(item) } }));
       }
       incoming = projects;
       await act(async () => {
@@ -262,7 +296,8 @@ it.each([
       });
       await within(region()).findByText(target, { exact: true });
       await act(nextFrame);
-      expect(text(reopened)).toBe(after);
+      if (reopened) expect(text(reopened)).toBe(after);
+      else expect(homeButton()).toHaveFocus();
     } finally {
       await act(async () => {
         release();

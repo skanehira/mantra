@@ -1,3 +1,6 @@
+import { Tree } from "./tree";
+import { inboxFixture } from "../lib/inbox.test-support";
+import { fullMotion } from "./working-line";
 import { workspaceTab } from "../lib/workspaces/store.test-support";
 import { createWorkspaceApi } from "../lib/workspaces/api";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -130,7 +133,7 @@ it("登録先の確定までパスを補完せず、入力後にワークスペ�
   await act(async () => {
     fireEvent.keyDown(target, { key: "Tab" });
   });
-  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  const path = screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
   expect(path).toHaveFocus();
   expect(screen.getByRole("button", { name: "登録する" })).toBeDisabled();
   await act(async () => controller.replacePromptText("/work/new"));
@@ -142,7 +145,7 @@ it("登録先の確定までパスを補完せず、入力後にワークスペ�
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
   expect(target.textContent).toBe("読書会");
-  expect(path.textContent).toBe("/work/new");
+  expect(path.value).toBe("/work/new");
   expect(store.snapshot().selected?.id).toBe("a");
   expect(screen.getByRole("status").textContent).toBe("INSERT表示中 仕事");
 });
@@ -200,18 +203,18 @@ it("別の所属の保存中と登録先の選び直し中は、入力を保っ�
     kind: "error",
     message: "登録か移動の保存中です。保存後にもう一度お試しください。",
   });
-  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
-  expect(path.textContent).toBe("/repo");
+  const path = screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
+  expect(path.value).toBe("/repo");
   await act(async () => {
     fail(new Error("移動できませんでした。"));
     await expect(saving).rejects.toThrow("移動できませんでした。");
   });
   fireEvent.click(target);
   await act(async () => controller.submitPrompt("/repo", true));
-  expect([
-    request.mock.calls.filter((args) => args[0] === "/api/projects"),
-    path.textContent,
-  ]).toEqual([[], "/repo"]);
+  expect([request.mock.calls.filter((args) => args[0] === "/api/projects"), path.value]).toEqual([
+    [],
+    "/repo",
+  ]);
   fireEvent.keyDown(target, { key: "Escape" });
   expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled();
 });
@@ -249,7 +252,7 @@ it("別タブから同じ所属に追加されても登録先とパスを保ち�
   );
   expect([
     screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
-    screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent,
+    screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     request.mock.calls.filter(([path]) => path === "/api/projects"),
   ]).toEqual(["個人", "/work/new", []]);
   await act(async () => store.select("b"));
@@ -415,6 +418,8 @@ it("同じ一覧で別のプロジェクトが外れたら登録先と未送信�
   fireEvent.click(screen.getByRole("button", { name: "登録先のワークスペース" }));
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => controller().replacePromptText("/work/new"));
+  const path = () => screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
+  path().setSelectionRange(1, 5);
   spaces[0] = { ...spaces[0]!, projectIds: ["q"] };
   spaces[1] = { ...spaces[1]!, projectIds: ["p"] };
   await act(async () =>
@@ -422,10 +427,11 @@ it("同じ一覧で別のプロジェクトが外れたら登録先と未送信�
   );
   expect([
     screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
-    screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent,
+    screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     request.mock.calls.filter(([path]) => path === "/api/projects"),
   ]).toEqual(["個人", "/work/new", []]);
   expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toHaveFocus();
+  expect([path().selectionStart, path().selectionEnd]).toEqual([1, 5]);
   expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled();
   act(() => controller().closePrompt());
   spaces[0] = { ...spaces[0]!, projectIds: [] };
@@ -456,7 +462,7 @@ it("登録の送信前後に別プロジェクトが外れても一度だけ送�
   await drop("q");
   expect([
     screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
-    screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent,
+    screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     screen.getByRole("alert").textContent,
     request.mock.calls
       .filter(([path]) => path === "/api/projects")
@@ -511,9 +517,9 @@ it.each(["登録先のワークスペース", "ワークスペース"])(
       store.snapshot().selected?.name,
     ]).toEqual([[[], []], "読書会2", register ? "仕事" : "読書会2"]);
     if (register)
-      expect(screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent).toBe(
-        "/work/new",
-      );
+      expect(
+        screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
+      ).toBe("/work/new");
   },
 );
 
@@ -540,12 +546,10 @@ it("登録先の確定前に表示先の候補を閉じると、元の登録先�
   fireEvent.click(screen.getByRole("button", { pressed: true }));
   expect(target).toHaveFocus();
   await act(async () => fireEvent.keyDown(target, { key: "Enter" }));
-  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  const path = screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
   expect(path).toHaveFocus();
   fireEvent.keyDown(path, { key: "Escape" });
-  expect(screen.getByText(/^Enter 登録する/).textContent).toBe(
-    "Enter 登録する　Esc 閉じる (書きかけは捨てる)",
-  );
+  expect(controller.snapshot().prompt).toBeNull();
 });
 
 it("作成欄への入力中にボードを読み終えてもフォーカスを保ち、ボードを選んだら作成をやめる", async () => {
@@ -568,11 +572,10 @@ it("登録欄を残したまま主のウィンドウへ戻ると、そちらの�
   act(() => controller.options.workspace?.register());
   const target = screen.getByRole("button", { name: "登録先のワークスペース" });
   await act(async () => fireEvent.keyDown(target, { key: "Enter" }));
-  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
-  fireEvent.keyDown(path, { key: "Escape" });
-  fireEvent.keyDown(path, { key: "w", ctrlKey: true });
-  fireEvent.keyDown(path, { key: "k" });
+  const path = screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
+  expect(path).toHaveFocus();
   const main = screen.getByLabelText("一覧のボード");
+  act(() => main.focus());
   expect(main).toHaveFocus();
   const withdraw = vi.fn();
   act(() => {
@@ -688,7 +691,7 @@ it("登録ボタンへ Tab で移ったまま別のプロジェクトが外れ�
   expect(submit()).toHaveFocus();
   await drop("q");
   expect(submit()).toHaveFocus();
-  expect(screen.getByRole("status").textContent).toBe("INSERT表示中 仕事");
+  expect(screen.getByRole("status").textContent).toBe("NORMAL表示中 仕事");
 });
 
 it("登録先を確定した後は、表示先の選択を取り消すと直前に操作した登録先ボタンへ戻る", async () => {
@@ -1183,9 +1186,9 @@ it.each([
       await act(async () => controller.submitPrompt("/work/new"));
       expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toEqual([]);
       await act(async () => fireEvent.keyDown(target(), { key: "Enter" }));
-      expect(screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent).toBe(
-        "/work/new",
-      );
+      expect(
+        screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
+      ).toBe("/work/new");
     }
     expect(
       request.mock.calls.filter(
@@ -1254,7 +1257,9 @@ it("空の登録先が別タブで削除されたら選び直すまで入力を�
   expect(screen.getByPlaceholderText("登録先を確定すると入力できます")).toBeDisabled();
   expect(target).toHaveFocus();
   await act(async () => fireEvent.keyDown(target, { key: "Enter" }));
-  expect(screen.getByRole("textbox", { name: "プロジェクトのパス" }).textContent).toBe("/work/new");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value).toBe(
+    "/work/new",
+  );
   expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toEqual([]);
 });
 
@@ -1302,7 +1307,128 @@ it("登録欄を開いたままでも左上で削除を確認でき、取り消�
   fireEvent.click(screen.getByRole("button", { name: "このワークスペースを削除" }));
   const confirm = screen.getByLabelText("操作の確認");
   fireEvent.keyDown(confirm, { key: "Escape" });
-  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
-  expect(path.textContent).toBe("/work/new");
+  const path = screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
+  expect(path.value).toBe("/work/new");
   expect(path).toHaveFocus();
 });
+
+it("登録のパスは1行で入力し、IME変換中のEnterでは登録しない", async () => {
+  const { controller, request } = await setup();
+  act(() => controller.options.workspace?.register());
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("button", { name: "登録先のワークスペース" }), {
+      key: "Enter",
+    }),
+  );
+  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  fireEvent.change(path, { target: { value: "j k / test\npath" } });
+  fireEvent.keyDown(path, { key: "Enter", isComposing: true });
+  expect(path).toHaveValue("j k / testpath");
+  expect(request.mock.calls.filter((args) => args[0] === "/api/projects")).toEqual([]);
+  fireEvent.keyDown(path, { key: "Escape" });
+  expect(controller.snapshot().prompt).toBeNull();
+});
+
+it("ツリーのボタンで Space w の選択を取り消すと元の操作先を保ち、ワークスペースからも下へ移れる", async () => {
+  const { view, controller } = await setup();
+  const { store } = inboxFixture();
+  await act(async () =>
+    view.rerender(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={{ kind: "home" }}
+            motion={fullMotion}
+            schedule={() => () => {}}
+            terminals={{ open: async () => {} }}
+          />
+        }
+        main={board}
+      />,
+    ),
+  );
+  const settings = screen.getByRole("button", { name: "設定" });
+  act(() => settings.focus());
+  fireEvent.keyDown(settings, { key: " " });
+  expect(screen.getByLabelText("続けて押せるキー")).toHaveTextContent("ワークスペースを選ぶ");
+  fireEvent.keyDown(settings, { key: "w" });
+  const chosen = screen.getByRole("button", { pressed: true });
+  expect(chosen).toHaveFocus();
+  fireEvent.keyDown(chosen, { key: "Escape" });
+  expect(settings).toHaveFocus();
+  const home = screen.getByRole("button", { name: "一覧" });
+  act(() => home.focus());
+  fireEvent.keyDown(home, { key: "Tab", shiftKey: true });
+  const workspace = screen.getByRole("button", { name: "ワークスペース" });
+  expect(workspace).toHaveFocus();
+  fireEvent.keyDown(workspace, { key: "Enter" });
+  fireEvent.keyDown(screen.getByRole("button", { pressed: true }), { key: "Escape" });
+  expect(workspace).toHaveFocus();
+  fireEvent.keyDown(workspace, { key: "w", ctrlKey: true });
+  fireEvent.keyDown(workspace, { key: "l" });
+  const main = screen.getByLabelText("一覧のボード");
+  expect(main).toHaveFocus();
+  fireEvent.keyDown(main, { key: "w", ctrlKey: true });
+  fireEvent.keyDown(main, { key: "h" });
+  expect(workspace).toHaveFocus();
+  fireEvent.keyDown(workspace, { key: "j" });
+  expect(home).toHaveFocus();
+});
+
+it("補完を閉じたまま所属の再確認を終え、入力を変えて候補を入れると案内とモードが操作先に従う", async () => {
+  const { controller, request, drop } = await reloadingForm();
+  request.mockImplementation(async () =>
+    Response.json({
+      entries: [{ name: "shop", repository: true }],
+      repository: false,
+      status: "listed",
+      truncated: false,
+    }),
+  );
+  act(() => controller().options.workspace?.register());
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("button", { name: "登録先のワークスペース" }), {
+      key: "Enter",
+    }),
+  );
+  const path = () => screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" });
+  await act(async () => fireEvent.change(path(), { target: { value: "~/s" } }));
+  expect(screen.getByRole("option")).toBeVisible();
+  expect(screen.getByText("Esc 候補を閉じる")).toBeVisible();
+  fireEvent.keyDown(path(), { key: "Escape" });
+  expect(screen.queryByRole("option")).toBeNull();
+  await drop("q");
+  expect(path()).toHaveFocus();
+  expect(path()).toHaveValue("~/s");
+  expect(screen.queryByRole("option")).toBeNull();
+  await act(async () => fireEvent.change(path(), { target: { value: "~/sh" } }));
+  fireEvent.keyDown(path(), { key: "Enter" });
+  expect(path()).toHaveValue("~/shop/");
+  expect(screen.getByText("Enter 登録する Esc キャンセル")).toBeVisible();
+  fireEvent.keyDown(path(), { key: "Tab" });
+  const submit = screen.getByRole("button", { name: "登録する" });
+  expect(submit).toHaveFocus();
+  expect(screen.getByRole("status").textContent).toBe("NORMAL表示中 仕事");
+  fireEvent.keyDown(submit, { key: "Tab", shiftKey: true });
+  expect(path()).toHaveFocus();
+  expect(screen.getByRole("status").textContent).toBe("INSERT表示中 仕事");
+});
+
+it.each(["登録先のワークスペース", "ワークスペース"])(
+  "所属の再確認で %s の作成中の文字選択を戻す",
+  async (name) => {
+    const { controller, drop } = await reloadingForm();
+    if (name === "登録先のワークスペース") act(() => controller().options.workspace?.register());
+    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
+    const box = () => screen.getByRole<HTMLInputElement>("textbox", { name: "名前" });
+    fireEvent.change(box(), { target: { value: "book club" } });
+    box().setSelectionRange(1, 4);
+    await drop("q");
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveValue("book club");
+    expect([box().selectionStart, box().selectionEnd]).toEqual([1, 4]);
+  },
+);
