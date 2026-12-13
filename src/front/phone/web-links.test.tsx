@@ -196,8 +196,8 @@ it("（US-081）発言の更新で指の下のリンク先が変わったら開�
 
 it("（US-081）表で IPv6 とクエリの角括弧も表示し、続くリンク名では別のページを開く", () => {
   const opened = vi.spyOn(window, "open").mockReturnValue(null);
-  const ipv6 = "http://[::1]:5180/p?arr[foo]=bar";
-  render(body(`| 資料 |\n|---|\n| ${ipv6}。${url}。${guide} |`));
+  const ipv6 = "http://[::1]:5180/p?arr[foo][https://next.test/v][other]=bar";
+  render(body(`| 資料 |\n|---|\n| ${ipv6}${guide}。${url}。 |`));
   const cell = within(screen.getByRole("cell"));
   tapLink(cell.getByRole("link", { name: ipv6 }));
   tapLink(cell.getByRole("link", { name: "操作ガイド" }));

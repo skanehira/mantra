@@ -2823,14 +2823,17 @@ describe("本文の Web リンク", () => {
     },
   );
 
-  it("（US-077）あなたの本文は原文を保ち、送った URL だけを開く。画像、コード、ツールの出力と相対パスは開かない", () => {
+  it("（US-077）あなたの本文は原文を保ち、折りたたみの直後でも送った URL だけを開く。画像、コード、ツールの出力と相対パスは開かない", () => {
     const openLink = vi.fn();
-    const body = `**確認** ${url}。 \`https://code.com\` ![画像](https://img.com)`;
+    const body = `**確認** ${url}。 www.example.com/p?x=1[参照 https://next.test/v](guide.md "題") \`https://code.com\` ![画像](https://img.com)`;
     const { views } = mount(
       new BufferController({ openLink }),
       [
         { kind: "speaker", text: "あなた", seq: 1 },
-        { kind: "text", text: body, seq: 1, seqLine: 0 },
+        { kind: "text", text: "<details open>", seq: 1, seqLine: 0 },
+        { kind: "text", text: "[資料](https://doc.test)", seq: 1, seqLine: 1 },
+        { kind: "text", text: "</details>", seq: 1, seqLine: 2 },
+        { kind: "text", text: body, seq: 1, seqLine: 3 },
         { kind: "tool", text: "https://tool.com", seq: 2 },
         { kind: "speaker", text: "AI", seq: 3 },
         { ...answer, text: "[資料](./index.md) [送信](mailto:a@test)" },

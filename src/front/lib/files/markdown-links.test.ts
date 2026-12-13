@@ -46,6 +46,25 @@ it("（US-077）PC とスマホで名前が URL でも指定した宛先だけ�
   ]);
 });
 
+it("（US-077）折りたたみの原文では節内と終了行直後のリンクを元の位置で開き、コード・画像・タグの属性は除く", () => {
+  const inside = "https://inside.test";
+  const after = "https://after.test";
+  const text = [
+    "<details>",
+    "<summary>確認</summary>",
+    `参照 ${inside}。`,
+    "`https://code.test` ![図](https://image.test)",
+    '<a href="https://attr.test">例</a>',
+    "</details>",
+    `[続き](${after})`,
+  ].join("\n");
+  expect(targets(text)).toEqual([
+    [inside, inside],
+    ["続き", after],
+    [after, after],
+  ]);
+});
+
 it("（US-077）リンク名の中でも画像の記法、コード例、強調の記号からは開かない", () => {
   const url = "https://example.com";
   expect(targets(`[![図](https://image.test)**資料**\`https://code.test\`](${url})`)).toEqual([
@@ -166,4 +185,71 @@ it("（US-077）IPv6 の直後に角括弧を含むリンク名があっても�
     [label, target],
     [target, target],
   ]);
+});
+
+it("（US-077）クエリやフラグメントの直後に相対リンクが続くとき、表示名の URL も開かない", () => {
+  const query = "https://example.com/p?x=1";
+  const fragment = "https://example.com/p#anchor";
+  const text = [
+    `${query}[資料](guide.md)`,
+    `${fragment}[参照 https://next.test/v](<docs/guide.md> "例 (前編")`,
+    "www.example.com/p?group[https://next.test/v][other]=value[参照 https://next.test/v](#見出し)",
+  ].join(" ");
+  expect(targets(text)).toEqual([
+    [query, query],
+    [fragment, fragment],
+  ]);
+  expect(markdownLinks(text, { plain: true }).map(({ url }) => url)).toEqual([query, fragment]);
+});
+
+it("（US-077）URL に接する参照形式のリンクは別の行の定義と照合し、名前にも宛先にもリンクを付けない", () => {
+  const url = "https://example.com/p?x=1";
+  const name = "https://next.test/v";
+  const target = "https://target.test/doc";
+  const text = [
+    `${url}[資料][id] ${url}[参照 ${name}][] ${url}[${name}]`,
+    "",
+    `[ID]: ${target}`,
+    `[参照 ${name}]: ${target}`,
+    `[${name}]: ${target}`,
+  ].join("\n");
+  expect(targets(text)).toEqual([
+    [url, url],
+    [url, url],
+    [url, url],
+  ]);
+});
+
+it("（US-077）角括弧の中が URL でも配列のクエリを末尾まで保ち、リンク名なら外側の宛先を開く", () => {
+  const url = "https://example.com/p?group[https://next.test/v][other]=value";
+  const target = "https://target.test/doc";
+  const text = `${url}[${url}](${target}) [${url}](guide.md) ![図](${target})`;
+  expect(targets(text)).toEqual([
+    [url, url],
+    [url, target],
+    [target, target],
+  ]);
+  expect(markdownLinks(text, { plain: true })).toEqual([{ from: 0, to: url.length, url }]);
+});
+
+it("（US-077）リンク名の URL に角括弧と丸括弧が連続しても、外側のリンク先だけを開く", () => {
+  const name = "https://example.com/p?ref=x[foo](y)";
+  const target = "https://target.test/doc";
+  const text = `[${name}](${target}) [${name}](guide.md)`;
+  expect(targets(text)).toEqual([
+    [name, target],
+    [target, target],
+  ]);
+  expect(markdownLinks(text, { plain: true })).toEqual([]);
+});
+
+it("（US-077）配列の途中のキーと同名の参照定義があっても、クエリを残して後続の参照だけを除く", () => {
+  const url = "https://example.com/p?group[user][id][key]=value";
+  const text = `${url}[資料][id]\n\n[id]: https://target.test/doc`;
+  expect(targets(text)).toEqual([[url, url]]);
+});
+
+it("（US-077）前の文に閉じていない角括弧があっても直後のリンク名を URL に含めない", () => {
+  const url = "https://example.com/p?x=1";
+  expect(targets(`[ 未完 ${url}[参照 https://next.test/v](guide.md)`)).toEqual([[url, url]]);
 });

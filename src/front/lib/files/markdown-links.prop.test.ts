@@ -14,10 +14,18 @@ test.prop([
     ["__", "file_name"],
     ["~~", "~user"],
   ),
-  fc.constantFrom("?filter[date]=1#f", "?arr[foo][bar]&x=1", "?ref=[x][]#f", "#ref[x][y]%3D1"),
+  fc.constantFrom(
+    "?filter[date]=1#f",
+    "?arr[foo][bar]&x=1",
+    "?ref=[x][]#f",
+    "#ref[x][y]%3D1",
+    "?group[https://next.test/v][other]=value",
+    "#group[user][https://next.test/v][other]&x=1",
+    "[foo][bar]/doc?q=1",
+  ),
   fc.boolean(),
 ])(
-  "（US-077）閉じた強調と同じ記号を含むパスでもクエリやフラグメントの角括弧を保つ",
+  "（US-077）強調と同じ記号を含む URL でも、パス、クエリ、フラグメントの角括弧を保つ",
   ([mark, path], tail, plain) => {
     const before = `${mark}見出し${mark} `;
     const url = `http://[::1]:5180/${path}${tail}`;
