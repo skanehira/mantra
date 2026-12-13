@@ -113,6 +113,41 @@ test.prop([logs])(
   },
 );
 
+test.prop([fc.array(fc.nat(), { minLength: 2, maxLength: 30 })])(
+  "同時刻に始まった最上位の作業も同じ親の子も、後から始まった順に 1 回ずつ並ぶ",
+  (choices) => {
+    const events: RecordedEvent[] = [];
+    const siblings = new Map<string | null, string[]>();
+    choices.forEach((choice, index) => {
+      const id = String(index + 1);
+      const parent = choice % (index + 1);
+      const parentId = parent === 0 ? null : String(parent);
+      siblings.set(parentId, [id, ...(siblings.get(parentId) ?? [])]);
+      events.push(
+        {
+          seq: events.length + 1,
+          createdAt: 0,
+          type: "tool_use",
+          payload: { tool_use_id: id, name: "Agent", input: {}, parent_tool_use_id: parentId },
+        },
+        {
+          seq: events.length + 2,
+          createdAt: 0,
+          type: "assistant_text",
+          payload: { text: "調べます", parent_tool_use_id: id },
+        },
+      );
+    });
+    const agents = collectSubagents(events);
+    expect(agents).toHaveLength(choices.length);
+    for (const [parent, expected] of siblings) {
+      expect(agents.filter((agent) => agent.parent === parent).map((agent) => agent.id)).toEqual(
+        expected,
+      );
+    }
+  },
+);
+
 const preamble = fc.array(fc.constantFrom("", "  ", " A=", "export _2=3", "  ROOT_1=/work  "));
 
 test.prop([preamble, fc.constantFrom("1A=B", "A =B", "export key=1", "差分を読む")])(

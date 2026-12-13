@@ -97,11 +97,10 @@ export function SubagentList({
   open(this: void, agent: Subagent<Event>): void;
 }) {
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
-  const { lines, start, count } = useMemo(() => {
+  const { lines, count } = useMemo(() => {
     const agents = collectSubagents(snapshot.data ? session.eventRecords() : []);
     return {
       lines: subagentListLines(agents, now(), open, renderRow),
-      start: listStartLine(agents),
       count: agents.length,
     };
   }, [snapshot, session, now, open]);
@@ -176,8 +175,8 @@ export function SubagentList({
           if (line.kind === "row") finishSearch();
         }}
         lines={lines}
-        startLine={start}
-        initialPosition={count > 0 ? { line: start, pending: !loaded } : undefined}
+        startLine={listStartLine}
+        initialPosition={count > 0 ? { line: listStartLine, pending: !loaded } : undefined}
         restorePosition={false}
         ready={snapshot.data !== null}
         onReady={() => {}}

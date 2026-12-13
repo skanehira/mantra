@@ -934,6 +934,18 @@ describe("部品のウィンドウの描く範囲", () => {
     visibleTop("子 7");
   });
 
+  it("読み込み後に先頭へ作業が増えても選択行が収まるときは、同じ作業を選んだまま一覧の上端を表示する", () => {
+    const { list, show, visibleTop } = mountChangingList(322, 4);
+    const rows = Array.from({ length: 14 }, (_, index) => text(`作業 ${index}`, String(index)));
+    show(rows, 0, false);
+    visibleTop("作業 0");
+
+    show([text("新しい作業", "new"), ...rows], 0, false);
+
+    visibleTop("作業 0");
+    expect(list.scrollTop).toBe(0);
+  });
+
   it("受信途中に選んだ行の前に子が入ると、行が画面外に出たときだけ同じ作業までスクロールする", () => {
     const { list, show, visibleTop } = mountChangingList();
     const parent = text("親", "parent");

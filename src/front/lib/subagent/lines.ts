@@ -103,10 +103,7 @@ export function subagentListLines(
   });
 }
 
-export function listStartLine(agents: readonly Subagent<SubagentEvent>[]): number {
-  const running = agents.findIndex((agent) => agent.status === "running");
-  return running >= 0 ? running : Math.max(0, agents.length - 1);
-}
+export const listStartLine = 0;
 
 export type SubagentDisplay = {
   conversationId: string;
