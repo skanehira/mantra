@@ -759,12 +759,14 @@ const grepOf = (q) => [
 ];
 const rkv = (a, b) => ({ k: "rkv", cols: [a, b] });
 /* サブエージェントの一覧と表示 (features/subagent.md) */
+const STOCK_AGENT = { id: "s1", depth: 0, d: "在庫の引き当て処理を調べる", st: "完了", n: 6, at: "12/11 14:02" };
 const SUBAGENTS = [
-  { id: "s1", depth: 0, d: "在庫の引き当て処理を調べる", st: "完了", n: 6, at: "12/11 14:02" },
-  { id: "s2", depth: 0, d: "決済の期限の扱いを調べる", st: "動作中", n: 3, at: "14:05" },
-  { id: "s3", depth: 1, d: "設定値の読み込みと決済の期限を過ぎたときの処理を確かめる", st: "失敗", n: 2, at: "14:06" },
-  { id: "s4", depth: 0, d: "予約の取り消しをテストする", st: "止まった", n: 0, at: "14:10" },
   { id: "s5", depth: 0, d: "通知の送信条件を調べる", st: "不明", n: 123, at: "14:11" },
+  { id: "s4", depth: 0, d: "予約の取り消しをテストする", st: "止まった", n: 0, at: "14:10" },
+  { id: "s2", depth: 0, d: "決済の期限の扱いを調べる", st: "動作中", n: 3, at: "14:05" },
+  { id: "s6", depth: 1, d: "決済期限のテストを確認する", st: "完了", n: 4, at: "14:08" },
+  { id: "s3", depth: 1, d: "設定値の読み込みと決済の期限を過ぎたときの処理を確かめる", st: "失敗", n: 2, at: "14:06" },
+  STOCK_AGENT,
 ];
 const SA_STATE = {
   完了: ["done", "m5 8 2 2 4-4"], 動作中: ["doing", "M8 2a6 6 0 1 1-6 6"],
@@ -2946,8 +2948,8 @@ function PC() {
   const [focus, setFocus] = useState(() => (load("once.pc.input", null) ? "prompt" : load("once.pc.focus", null) || "main"));
   const longTitle = load("pc.longTitle", false);
   const [right, setRight] = useKept("pc.right", null);
-  const [agentId, setAgentId] = useKept("pc.agentId", SUBAGENTS[0].id);
-  const agent = SUBAGENTS.find((x) => x.id === agentId) || SUBAGENTS[0];
+  const [agentId, setAgentId] = useKept("pc.agentId", STOCK_AGENT.id);
+  const agent = SUBAGENTS.find((x) => x.id === agentId) || STOCK_AGENT;
   const [rightW, setRightW] = useKept("pc.rightW", RIGHT_W.base);
   /* 左のツリーを開いているか。タブごとに覚え、既定は開く (buffer-ui.md「左のツリーの開閉」) */
   const [treeOpen, setTreeOpen] = useKept("pc.treeOpen", true);
@@ -3212,7 +3214,7 @@ function PC() {
         : [{ k: "note", t: "この会話のスレッドはありません。" }, { k: "note", t: "質問をストックして送ると、質問ごとにスレッドが始まります。" }])
     : right === "subagents"
     ? SUBAGENTS.map((x) => ({ k: "item", cls: "sa-row", node: <SubagentRow agent={x} />, t: `${"  ".repeat(x.depth)}${x.d}  ${x.st}  ツール ${x.n} 回  ${x.at}`, sub: x.id }))
-    : right === "subagent" ? agent.id === SUBAGENTS[0].id ? SUBAGENT_VIEW : [
+    : right === "subagent" ? agent.id === STOCK_AGENT.id ? SUBAGENT_VIEW : [
         rkv("種類", "既定"), rkv("状況", agent.st), rkv("開始", agent.at), rkv("ツール", agent.n + " 回"),
         { k: "sep", t: "依頼" }, { k: "text", t: agent.d },
         { k: "note", t: agent.st === "動作中" ? "動作中…" : "（スケッチでは作業と報告を省略しています）" },
@@ -3801,7 +3803,7 @@ function PC() {
             sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
             <Boundary scope="ウィンドウ">{right === "thread" || right === "subagent"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
-              : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? SUBAGENTS.findIndex((x) => x.st === "動作中") : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
+              : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
         )}
         <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} />
