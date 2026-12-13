@@ -63,9 +63,14 @@ export function createUpgradeHandler(options: {
   terminals: Pick<PtySessions, "find">;
   hostnames?: ReadonlySet<string>;
   connectHub?: (client: WebSocket) => void;
+  // ほかに upgrade を受け取るリスナー (開発時の Vite の HMR) がいないときに true にする。
+  closeUnhandled?: boolean;
 }): UpgradeHandler {
   const wss = new WebSocketServer({ noServer: true });
   return (request, socket, head) => {
+    // Node の HTTP サーバーは upgrade の時点でソケットの error リスナーを外す。
+    // リスナーの無いソケットに相手からの切断 (ECONNRESET) が届くと、プロセスごと落ちる。
+    socket.on("error", () => socket.destroy());
     let path: string;
     try {
       path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -76,7 +81,10 @@ export function createUpgradeHandler(options: {
     // Vite の HMR も同じ httpServer の upgrade を受ける。対象外のパスは別のリスナーに任せる。
     const connectHub = path === WS_PATH ? options.connectHub : undefined;
     const isTerminal = path.startsWith(TERMINAL_PREFIX);
-    if (!connectHub && !isTerminal) return;
+    if (!connectHub && !isTerminal) {
+      if (options.closeUnhandled) socket.destroy();
+      return;
+    }
     if (socket.destroyed || !socket.writable) return;
     try {
       if (options.hostnames && !allowsRequestAuthority(request.headers.host, options.hostnames)) {
@@ -150,19 +158,22 @@ type UpgradeDependencies = { hub?: () => WsHub | undefined; hostnames?: Readonly
 export function createRuntimeUpgradeHandler({
   hub: getHub = () => hub,
   hostnames,
-}: UpgradeDependencies = {}): UpgradeHandler {
+  closeUnhandled,
+}: UpgradeDependencies & { closeUnhandled?: boolean } = {}): UpgradeHandler {
   return createUpgradeHandler({
     terminals: terminalSessions,
     hostnames,
     connectHub: (client) => connectWsHub(client, getHub()),
+    closeUnhandled,
   });
 }
 
+// upgrade を受け取るリスナーがこれだけのサーバー (本番) に付ける。
 export function attachUpgradeHandler(
   server: UpgradeCapableServer,
   deps?: UpgradeDependencies,
 ): void {
-  server.on("upgrade", createRuntimeUpgradeHandler(deps));
+  server.on("upgrade", createRuntimeUpgradeHandler({ ...deps, closeUnhandled: true }));
 }
 
 let database: OpenedDatabase | undefined;
