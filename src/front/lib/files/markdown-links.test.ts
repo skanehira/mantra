@@ -6,22 +6,164 @@ function targets(text: string) {
 }
 
 it("（US-077）直接書いた URL のホスト、ポート、クエリとフラグメントを保ち、対になる括弧と句読点を区別する", () => {
-  const urls = ["https://example.com?x=1#f", "HTTPS://example.com/foo", "http://localhost:3000/path", "https://example.com/foo(bar)"];
-  expect(targets(`参照 ${urls[0]}。${urls[1]}, 「${urls[2]}」(${urls[3]}).`)).toEqual(urls.map(url => [url,url]));
+  const urls = [
+    "https://example.com?x=1#f",
+    "HTTPS://example.com/foo",
+    "http://localhost:3000/path",
+    "https://example.com/foo(bar)",
+  ];
+  expect(targets(`参照 ${urls[0]}。${urls[1]}, 「${urls[2]}」(${urls[3]}).`)).toEqual(
+    urls.map((url) => [url, url]),
+  );
 });
 
 it("（US-077）強調、取り消し線、表のセルを越えず、山括弧の内側も開く", () => {
-  const urls = ["https://example.com/a", "https://example.com/b", "https://example.com/c", "https://example.com/d"];
-  expect(targets(`**${urls[0]}** ~~${urls[1]}~~ <${urls[2]}>\n\n|${urls[3]}|次|\n|---|---|`)).toEqual(urls.map(url => [url,url]));
+  const urls = [
+    "https://example.com/a",
+    "https://example.com/b",
+    "https://example.com/c",
+    "https://example.com/d",
+  ];
+  expect(
+    targets(`**${urls[0]}** ~~${urls[1]}~~ <${urls[2]}>\n\n|${urls[3]}|次|\n|---|---|`),
+  ).toEqual(urls.map((url) => [url, url]));
 });
 
 it("（US-077）PC とスマホで名前が URL でも指定した宛先だけを使い、Web 以外・壊れた宛先・参照形式・例示は対象外にする", () => {
   const text = [
     '[https://example.com](<https://target.test> "タイトル")',
-    '[メール](mailto:a@test) [https://relative.test](../file) [無効](https://bad:port) https:///',
-    '[参照][ref] ![図](https://image.test) `https://code.test`',
-    '```txt\nhttps://fence.test\n```',
-    '', '    https://indent.test', '', '[ref]: https://ref.test',
+    "[メール](mailto:a@test) [https://relative.test](../file) [無効](https://bad:port) https:///",
+    "[参照][ref] ![図](https://image.test) `https://code.test`",
+    "```txt\nhttps://fence.test\n```",
+    "",
+    "    https://indent.test",
+    "",
+    "[ref]: https://ref.test",
   ].join("\n");
-  expect(targets(text)).toEqual([["https://example.com", "https://target.test"], ["https://target.test","https://target.test"]]);
+  expect(targets(text)).toEqual([
+    ["https://example.com", "https://target.test"],
+    ["https://target.test", "https://target.test"],
+  ]);
+});
+
+it("（US-077）リンク名の中でも画像の記法、コード例、強調の記号からは開かない", () => {
+  const url = "https://example.com";
+  expect(targets(`[![図](https://image.test)**資料**\`https://code.test\`](${url})`)).toEqual([
+    ["資料", url],
+    [url, url],
+  ]);
+});
+
+it("（US-077）和文の句点の前で強調を閉じ、後続の画像、コードや別のリンクを区別する", () => {
+  const a = "https://example.com/p";
+  const b = "https://next.test/v";
+  const text = `**${a}**。\`${b}\`、~~${a}~~。![図](${b})。${a}。[資料](${b})。${a}*~。`;
+  expect(targets(text)).toEqual([
+    [a, a],
+    [a, a],
+    [a, a],
+    ["資料", b],
+    [b, b],
+    [`${a}*~`, `${a}*~`],
+  ]);
+  expect(markdownLinks(text, { plain: true }).map(({ url }) => url)).toEqual([a, a, a, `${a}*~`]);
+});
+
+it("（US-077）www. の直後に続くコードと画像を除外し、名前付きリンクの宛先だけを開く", () => {
+  const prefix = "www.example.com/p。";
+  const url = "https://next.test/v";
+  const text = [`\`${url}\``, `![図](${url})`, `[${url}](../file)`, `[資料](${url})`]
+    .map((part) => prefix + part)
+    .join(" ");
+  expect(targets(text)).toEqual([
+    ["資料", url],
+    [url, url],
+  ]);
+  expect(markdownLinks(text, { plain: true })).toEqual([]);
+});
+
+it("（US-077）IPv6 ホストとクエリの角括弧を残し、壊れたホストと参照形式は開かない", () => {
+  const host = "http://[::1]:5180";
+  const query = "HTTPS://localhost/path?arr[foo]=bar&filter[date][start]=1#f";
+  const text = `${host}。${query}。[https://ref.test][ref] http://[::1 http://[::1]:bad\n\n[ref]: https://other.test`;
+  expect(targets(text)).toEqual([
+    [host, host],
+    [query, query],
+  ]);
+});
+
+it("（US-077）スキーム全体が HTTP または HTTPS のときだけ開き、クエリに含まれる URL を保つ", () => {
+  const url = "HTTPS://example.com/p?next=https://next.test/v";
+  expect(
+    targets(`git+https://example.com/p other.http://host test-https://a xhttp://b 日本語${url}`),
+  ).toEqual([[url, url]]);
+});
+
+it("（US-077）和文の山括弧と引用符で区切り、全角の括弧は URL 内で対になるものだけを残す", () => {
+  const url = "https://example.com/［項目］｛a｝〔b〕";
+  const ends = Array.from("］｝〉》〕〗〙〛＞»›");
+  expect(targets(ends.map((end) => `〈${url}${end}次`).join(" "))).toEqual(
+    ends.map(() => [url, url]),
+  );
+});
+
+it("（US-077）半角のかぎ括弧、全角の引用符や山括弧で囲まれた URL は閉じ記号の前で終わる", () => {
+  const url = "https://example.com/p";
+  const pairs = ["｢｣", "＂＂", "＇＇", "〝〟", "﹁﹂", "｟｠", "〈〉", "❮❯", "⟪⟫"];
+  const text = pairs.map(([left, right]) => `📖${left}${url}${right}次`).join(" ");
+  expect(targets(text)).toEqual(pairs.map(() => [url, url]));
+});
+
+it("（US-077）URL の途中の引用符と山括弧は区切り、入れ子の括弧では内側から対を取る", () => {
+  const url = "https://example.com/p｟⦉a⦊｠⦍b⦐";
+  expect(targets(`${url}＂注＂ ${url}⟨注⟩ ${url}⌋次 ${url}（a]次`)).toEqual([
+    [url, url],
+    [url, url],
+    [url, url],
+    [`${url}（a`, `${url}（a`],
+  ]);
+});
+
+it("（US-077）URL 中の対になる記号や角括弧を保ち、URL がリンク名なら指定された宛先を使う", () => {
+  const url = "https://example.com/p*art*~?arr[foo]=bar#f";
+  const target = "https://next.test/v";
+  expect(targets(`${url}。[${url}](${target})`)).toEqual([
+    [url, url],
+    [url, target],
+    [target, target],
+  ]);
+});
+
+it("（US-077）連続した角括弧を含む URL は、リンク名なら指定先だけ、原文ならクエリの末尾までを開く", () => {
+  const url = "https://example.com/p?flag[foo][bar]&x=1";
+  const target = "https://next.test/v";
+  const text = `${url}。[${url}](${target}) [${url}](../file) [${url}][ref]\n\n[ref]: ${target}`;
+  expect(targets(text)).toEqual([
+    [url, url],
+    [url, target],
+    [target, target],
+  ]);
+  expect(markdownLinks(text, { plain: true })).toEqual([{ from: 0, to: url.length, url }]);
+});
+
+it("（US-077）対になる括弧を含むクエリの直後でも、画像や独立したリンク名を URL に含めない", () => {
+  const url = "https://example.com/p?arr[foo](bar)#f";
+  const target = "https://next.test/v";
+  expect(targets(`${url}![図](${target}) ${url}[資料](${target})`)).toEqual([
+    [url, url],
+    [url, url],
+    ["資料", target],
+    [target, target],
+  ]);
+});
+
+it("（US-077）IPv6 の直後に角括弧を含むリンク名があっても、ホストとリンク名を区別する", () => {
+  const host = "http://[::1]";
+  const label = "https://example.com/p?flag[foo][bar]";
+  const target = "https://next.test/v";
+  expect(targets(`${host}[${label}](${target})`)).toEqual([
+    [host, host],
+    [label, target],
+    [target, target],
+  ]);
 });

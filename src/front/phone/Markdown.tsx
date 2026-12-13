@@ -13,9 +13,11 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type PointerEvent,
 } from "react";
 import useSWR from "swr";
 import { findImages, imageLabel, imageOf, type ImageBase } from "../lib/files/markdown-images";
@@ -34,7 +36,9 @@ import {
   type InlineFormat,
   type MarkdownDoc,
 } from "../lib/files/markdown-ranges";
-import { markdown } from "../lib/files/markdown-syntax";
+import { openWebLink } from "../lib/browser";
+import { markdownLinks, linkAt, webMarkdown } from "../lib/files/markdown-links";
+import { documentSelection } from "./stock";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
 import { strongestSymbol } from "../lib/stock/marks";
 import { ImageStrip } from "./images";
@@ -43,7 +47,22 @@ import type { ViewerImage, ViewerKind } from "./routes";
 
 type Interval = { from: number; to: number };
 type Atom = Interval & ({ kind: "atom"; label: string } | { kind: "cell-break" });
-type Segment = { kind: "text"; from: number; text: string; formats: InlineFormat[] } | Atom;
+type TextSegment = {
+  kind: "text";
+  from: number;
+  text: string;
+  formats: InlineFormat[];
+};
+type Segment =
+  | TextSegment
+  | Atom
+  | {
+      kind: "link";
+      from: number;
+      group: number;
+      url: string;
+      parts: TextSegment[];
+    };
 type LineStyle = { heading: number; code: boolean; rule: boolean; quote: boolean };
 export type MarkdownLine = { text: string; segments: Segment[]; style: LineStyle };
 type TableRow = { line: number; head: boolean; cells: Segment[][] };
@@ -87,7 +106,7 @@ const headingClass = [
   "text-[15px] font-bold",
 ];
 
-function structuralAtoms(tree: ReturnType<typeof markdown.parse>, text: string): Atom[] {
+function structuralAtoms(tree: ReturnType<typeof webMarkdown.parse>, text: string): Atom[] {
   const atoms: Atom[] = [];
   const spacesAfter = (to: number, limit: number) => {
     let end = to;
@@ -121,7 +140,7 @@ function structuralAtoms(tree: ReturnType<typeof markdown.parse>, text: string):
 }
 
 function sourceTables(
-  tree: ReturnType<typeof markdown.parse>,
+  tree: ReturnType<typeof webMarkdown.parse>,
   doc: MarkdownDoc,
   text: string,
 ): SourceTable[] {
@@ -161,8 +180,7 @@ function sourceTables(
   return tables;
 }
 
-function markdownBlocks(text: string): MarkdownBlock[] {
-  const tree = markdown.parse(text);
+function markdownBlocks(text: string, tree: ReturnType<typeof webMarkdown.parse>): MarkdownBlock[] {
   const doc = plainDoc(text);
   const tables = sourceTables(tree, doc, text);
   const lines = markdownLines(text, tree, doc, tables);
@@ -209,11 +227,12 @@ function markdownTable(source: SourceTable, lines: MarkdownLine[]): MarkdownTabl
 
 function markdownLines(
   text: string,
-  tree: ReturnType<typeof markdown.parse>,
+  tree: ReturnType<typeof webMarkdown.parse>,
   doc: MarkdownDoc,
   tables: SourceTable[],
 ): MarkdownLine[] {
   const spans = markdownSpans(doc, 0, 0, text.length, tree);
+  const links = markdownLinks(text, { tree });
   const slice = (from: number, to: number) => text.slice(from, to);
   const hidden: Interval[] = [];
   const atoms: Atom[] = structuralAtoms(tree, text);
@@ -263,9 +282,10 @@ function markdownLines(
     const lineAtoms = local(atoms);
     const lineHidden = local(hidden);
     const lineMarks = local(marks);
+    const lineLinks = local(links);
     const lineEdges = new Set(edges.get(index));
     const cuts = new Set([0, lineText.length, ...lineEdges]);
-    for (const item of [...lineAtoms, ...lineHidden, ...lineMarks]) {
+    for (const item of [...lineAtoms, ...lineHidden, ...lineMarks, ...lineLinks]) {
       cuts.add(item.from);
       cuts.add(item.to);
     }
@@ -284,18 +304,26 @@ function markdownLines(
         continue;
       }
       if (lineHidden.some((item) => item.from <= from && to <= item.to)) continue;
+      const link = linkAt(lineLinks, from);
       const formats = lineMarks
         .filter((item) => item.from <= from && to <= item.to)
-        .map((item) => item.format);
+        .map((item) => item.format)
+        .filter((format) => !link || format !== "link");
       const last = segments.at(-1);
-      if (
+      const part: TextSegment = { kind: "text", from, text: lineText.slice(from, to), formats };
+      if (link) {
+        const group = link.labelFrom ?? line.from + link.from;
+        if (last?.kind === "link" && last.group === group && !lineEdges.has(from))
+          last.parts.push(part);
+        else segments.push({ kind: "link", from, group, url: link.url, parts: [part] });
+      } else if (
         last?.kind === "text" &&
         last.from + last.text.length === from &&
         !lineEdges.has(from) &&
         last.formats.join() === formats.join()
       )
-        last.text += lineText.slice(from, to);
-      else segments.push({ kind: "text", from, text: lineText.slice(from, to), formats });
+        last.text += part.text;
+      else segments.push(part);
     }
     const found = styles.get(index + 1) ?? {};
     return {
@@ -325,21 +353,123 @@ function lineClass({ heading, code, rule, quote }: LineStyle): string {
     .join(" ");
 }
 
+function pointsAtLink(event: PointerEvent<HTMLSpanElement>) {
+  const link = event.currentTarget;
+  const doc = link.ownerDocument;
+  return !doc.elementFromPoint || link.contains(doc.elementFromPoint(event.clientX, event.clientY));
+}
+
+function LinkText({ url, children }: { url: string; children: ReactNode }) {
+  const pressed = useRef<{ id: number; start: number; stop: () => void } | null>(null);
+  const ready = useRef(false);
+  const cancel = useCallback(() => {
+    pressed.current?.stop();
+    pressed.current = null;
+    ready.current = false;
+  }, []);
+  const mounted = useCallback(() => cancel, [cancel]);
+  return (
+    <span
+      ref={mounted}
+      role="link"
+      className="text-accent underline underline-offset-2 cursor-pointer select-text"
+      onPointerDown={(event) => {
+        cancel();
+        const selection = documentSelection(event.currentTarget.ownerDocument);
+        if (event.button !== 0 || selection.current()?.collapsed === false) return;
+        const stop = selection.subscribe(() => {
+          if (selection.current()?.collapsed === false) cancel();
+        });
+        pressed.current = { id: event.pointerId, start: event.timeStamp, stop };
+      }}
+      onPointerMove={(event) => {
+        if (pressed.current?.id === event.pointerId && !pointsAtLink(event)) cancel();
+      }}
+      onPointerCancel={cancel}
+      onContextMenu={cancel}
+      onPointerUp={(event) => {
+        const press = pressed.current;
+        cancel();
+        if (!press || press.id !== event.pointerId || event.timeStamp - press.start >= 500) return;
+        const doc = event.currentTarget.ownerDocument;
+        if (doc.getSelection()?.type === "Range") return;
+        ready.current = pointsAtLink(event);
+      }}
+      onClick={(event) => {
+        const tap = ready.current;
+        cancel();
+        const doc = event.currentTarget.ownerDocument;
+        if (tap && event.detail <= 1 && doc.getSelection()?.type !== "Range" && doc.defaultView)
+          openWebLink(doc.defaultView, url);
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
 function SegmentView({ segment }: { segment: Segment }) {
   if (segment.kind === "cell-break")
     return <br data-col={segment.from} data-col-end={segment.to} />;
-  return segment.kind === "atom" ? (
-    <span data-col={segment.from} data-col-end={segment.to} className="select-none text-muted">
-      {segment.label ? `${segment.label} ` : ""}
-    </span>
-  ) : (
-    <span
-      data-col={segment.from}
-      className={segment.formats.map((format) => formatClass[format]).join(" ")}
-    >
-      {segment.text}
+  if (segment.kind === "atom")
+    return (
+      <span data-col={segment.from} data-col-end={segment.to} className="select-none text-muted">
+        {segment.label ? `${segment.label} ` : ""}
+      </span>
+    );
+  if (segment.kind === "link")
+    return (
+      <LinkText key={segment.url} url={segment.url}>
+        {segment.parts.map((part) => (
+          <SegmentView key={part.from} segment={part} />
+        ))}
+      </LinkText>
+    );
+  const { from, text, formats } = segment;
+  const className = formats.map((format) => formatClass[format]).join(" ");
+  return (
+    <span data-col={from} className={className}>
+      {text}
     </span>
   );
+}
+
+export function rawLinkLines(lines: string[], source: "sent" | "file") {
+  const plain = source === "sent";
+  const links = markdownLinks(lines.join("\n"), { plain });
+  let offset = 0;
+  let index = 0;
+  return lines.map((text) => {
+    const start = offset;
+    const end = start + text.length;
+    offset = end + 1;
+    const parts: ReactNode[] = [];
+    const sourceText = (from: number, to: number) =>
+      plain ? (
+        text.slice(from, to)
+      ) : (
+        <span key={from} data-col={from}>
+          {text.slice(from, to)}
+        </span>
+      );
+    let column = 0;
+    while (index < links.length && links[index].from < end) {
+      const link = links[index];
+      const from = Math.max(0, link.from - start);
+      const to = Math.min(text.length, link.to - start);
+      if (column < from) parts.push(sourceText(column, from));
+      parts.push(
+        <LinkText key={`${from}:${link.url}`} url={link.url}>
+          {sourceText(from, to)}
+        </LinkText>,
+      );
+      column = to;
+      if (link.to > end) break;
+      index++;
+    }
+    if (column < text.length || parts.length === 0) parts.push(sourceText(column, text.length));
+    return parts;
+  });
 }
 
 export function MarkdownLineView({
@@ -492,9 +622,13 @@ function MarkdownTableView({
 
 type LineImage = ViewerImage & { line: number };
 
-function markdownImages(text: string, base: ImageBase | null): LineImage[] {
+function markdownImages(
+  text: string,
+  tree: ReturnType<typeof webMarkdown.parse>,
+  base: ImageBase | null,
+): LineImage[] {
   const doc = plainDoc(text);
-  return findImages(text, base).flatMap(({ url, alt, to }) =>
+  return findImages(text, base, tree).flatMap(({ url, alt, to }) =>
     url === null ? [] : [{ url, alt, line: doc.lineAt(to).number - 1 }],
   );
 }
@@ -688,7 +822,8 @@ export function MarkdownContent({
     [lines, folds, states],
   );
   const text = display?.source ?? raw;
-  const blocks = useMemo(() => markdownBlocks(text), [text]);
+  const tree = useMemo(() => webMarkdown.parse(text), [text]);
+  const blocks = useMemo(() => markdownBlocks(text, tree), [text, tree]);
   const render = useContext(DiagramRenderer);
   const diagrams = useMemo(() => lineDiagrams(text), [text]);
   const codes = diagrams.map(({ code }) => code);
@@ -729,8 +864,12 @@ export function MarkdownContent({
     );
   const images = useMemo(
     () =>
-      markdownImages(text, imageConversation === null ? null : { conversation: imageConversation }),
-    [text, imageConversation],
+      markdownImages(
+        text,
+        tree,
+        imageConversation === null ? null : { conversation: imageConversation },
+      ),
+    [text, tree, imageConversation],
   );
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const open = (image: LineImage) => {

@@ -2,7 +2,7 @@ import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
 import { providerNames } from "../../../shared/provider";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
@@ -51,7 +51,13 @@ import { stockMarks, type StockMark } from "../../lib/stock/marks";
 import { completedProposal } from "../../lib/stock/proposal";
 import type { StockSession } from "../../lib/stock/session";
 import { AttachedImages, ImageStrip, useViewerScope } from "../images";
-import { Markdown, MarkdownContent, useMarkdownDocument, type OpenImages } from "../Markdown";
+import {
+  Markdown,
+  MarkdownContent,
+  useMarkdownDocument,
+  rawLinkLines,
+  type OpenImages,
+} from "../Markdown";
 import { quoteLineAttribute, type QuoteLines } from "../quote";
 import {
   openThreads,
@@ -1216,7 +1222,15 @@ function EventView({
         <Speaker who="あなた" at={event.createdAt} now={now} />
         {text.length ? (
           <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
-            {text.map((line) => line.text).join("\n")}
+            {rawLinkLines(
+              text.map((line) => line.text),
+              "sent",
+            ).map((parts, index) => (
+              <Fragment key={index}>
+                {index ? "\n" : null}
+                {parts}
+              </Fragment>
+            ))}
           </p>
         ) : null}
         {images.length ? (

@@ -188,7 +188,14 @@ export type FieldDraft = {
   end: number;
   background?: boolean;
 };
-export const linkViews = ["conversation", "stock-thread", "subagent", "markdown-file", "project-markdown-file"];
+export const linkViews = [
+  "conversation",
+  "thread",
+  "stock-thread",
+  "subagent",
+  "markdown-file",
+  "project-markdown-file",
+];
 export type ControllerOptions = {
   resumeField?: FieldDraft & { interaction: number };
   workspace?: { name: string; picker: ReactNode; register: () => void; moveButton?: ReactNode };

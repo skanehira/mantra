@@ -21,6 +21,15 @@
   },
   "rules": [
     {
+      "match": "予約の変更手順を確認して$",
+      "steps": [
+        {
+          "text": "予約の変更手順を確認しました。\n[操作ガイド](https://example.com/guide) と [よくある質問](https://example.com/faq) を参照してください。"
+        },
+        { "end": "success" }
+      ]
+    },
+    {
       "match": "^更新の結果を表にまとめて$",
       "steps": [
         {

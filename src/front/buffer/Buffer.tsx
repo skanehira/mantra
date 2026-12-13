@@ -65,7 +65,14 @@ import {
   type TailPart,
 } from "./tail";
 import { bufferGutters } from "./gutters";
-import { sentMessages, messageMarkdown, toggleHeading, foldKeys, foldButton, foldMotion } from "./markdown";
+import {
+  sentMessages,
+  messageMarkdown,
+  toggleHeading,
+  foldKeys,
+  foldButton,
+  foldMotion,
+} from "./markdown";
 import { imageResized } from "./image-item";
 import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
 import {
@@ -838,7 +845,9 @@ export function Buffer({
       lines: () => view.state.field(bufferField).lines,
       markdownLink: () => {
         const cursor = view.state.selection.main;
-        return cursor.empty && vimMode(view) === "NORMAL" ? webLinkAt(view, cursor.head)?.url : undefined;
+        return cursor.empty && vimMode(view) === "NORMAL"
+          ? webLinkAt(view, cursor.head)?.url
+          : undefined;
       },
       markdownImages: () => imagesAtCursor(view),
       markdownDiagrams: () => diagramsAtCursor(view),
@@ -953,32 +962,51 @@ export function Buffer({
         pressed = "cancelled";
     };
     const linkElement = (event: MouseEvent) =>
-      event.target instanceof Element ? event.target.closest<HTMLElement>("[data-link-from]") : null;
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-link-from]")
+        : null;
     const unmodified = (event: MouseEvent) =>
       event.button === 0 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
-    let linkPress: { link: WebLink; x: number; y: number } | undefined;
+    let linkPress: { link: WebLink; x: number; y: number; rects: DOMRect[] } | undefined;
     let linkClick = false;
-    const cancelLink = () => { linkPress = undefined; };
+    const cancelLink = () => {
+      linkPress = undefined;
+    };
     const pressLink = (event: MouseEvent) => {
       cancelLink();
       const element = linkElement(event);
       if (event.detail < 2) linkClick = !!element;
       if (!element || !unmodified(event) || event.detail >= 2) return;
       const link = webLinkAt(view, Number(element.dataset.linkFrom));
-      if (link) linkPress = {link, x:event.clientX, y:event.clientY};
+      if (!link) return;
+      const group = link.labelFrom ?? link.from;
+      const parts = view.contentDOM.querySelectorAll(`[data-link-group="${group}"]`);
+      const rects = Array.from(parts).flatMap((part) => Array.from(part.getClientRects()));
+      linkPress = { link, x: event.clientX, y: event.clientY, rects };
     };
     const moveLink = (event: MouseEvent) => {
-      if (linkPress && (Math.hypot(event.clientX - linkPress.x,event.clientY - linkPress.y) > 3 || !view.state.selection.main.empty))
+      if (!linkPress) return;
+      const { clientX: x, clientY: y } = event;
+      const distance = Math.hypot(x - linkPress.x, y - linkPress.y);
+      const inside = linkPress.rects.some(
+        ({ left, right, top, bottom }) => left <= x && x < right && top <= y && y < bottom,
+      );
+      if (distance > 3 || (distance > 0 && !inside) || !view.state.selection.main.empty)
         cancelLink();
     };
     const releaseLink = (event: MouseEvent) => {
       moveLink(event);
       const press = linkPress;
       cancelLink();
-      if (!press || !controller || !unmodified(event) || controller.busy(logicalSide)) return;
+      if (!press || !controller || !unmodified(event)) return;
       flushNow();
-      const link = webLinkAt(view,press.link.from);
-      if (link && link.from === press.link.from && link.to === press.link.to && link.url === press.link.url)
+      const link = webLinkAt(view, press.link.from);
+      if (
+        link &&
+        link.from === press.link.from &&
+        link.to === press.link.to &&
+        link.url === press.link.url
+      )
         controller.options.openLink?.(link.url);
     };
     const doubleClick = (event: MouseEvent) => {
@@ -1126,7 +1154,7 @@ export function Buffer({
     view.dom.addEventListener("mousemove", moveLink, true);
     view.dom.addEventListener("mouseup", releaseLink, true);
     view.dom.addEventListener("mouseleave", cancelLink);
-    view.dom.ownerDocument.defaultView?.addEventListener("blur",cancelLink);
+    view.dom.ownerDocument.defaultView?.addEventListener("blur", cancelLink);
     view.dom.addEventListener("mousedown", pressFold, true);
     view.dom.addEventListener("keydown", keyFold, true);
     view.dom.addEventListener("focusin", focus);
@@ -1148,7 +1176,7 @@ export function Buffer({
       view.dom.removeEventListener("mousemove", moveLink, true);
       view.dom.removeEventListener("mouseup", releaseLink, true);
       view.dom.removeEventListener("mouseleave", cancelLink);
-      view.dom.ownerDocument.defaultView?.removeEventListener("blur",cancelLink);
+      view.dom.ownerDocument.defaultView?.removeEventListener("blur", cancelLink);
       view.dom.removeEventListener("mousedown", pressFold, true);
       view.dom.removeEventListener("keydown", keyFold, true);
       view.dom.removeEventListener("selectstart", preventButtonSelection);

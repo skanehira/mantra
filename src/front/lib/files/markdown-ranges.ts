@@ -32,6 +32,14 @@ const formats: Record<string, InlineFormat> = {
 };
 const linkParents = new Set(["Link", "Image", "Autolink", "LinkReference"]);
 
+export function linkParts(node: MarkdownNode) {
+  const [opening, closing] = node.getChildren("LinkMark");
+  const destination = node
+    .getChildren("URL")
+    .find((url) => node.name === "Autolink" || (closing && url.from >= closing.to));
+  return { opening, closing, destination };
+}
+
 export function inQuote(node: MarkdownNode): boolean {
   for (let parent = node.parent; parent !== null; parent = parent.parent)
     if (parent.name === "Blockquote") return true;

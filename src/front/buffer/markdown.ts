@@ -64,9 +64,13 @@ export function sentMessages(state: EditorState) {
     const line = committed[index];
     if (line.kind !== "text" || line.markdown || bandOf(committed, index) !== "you") continue;
     const from = doc.line(index + 1).from;
-    while (committed[index + 1]?.kind === "text" && committed[index + 1].seq === line.seq && !committed[index + 1].markdown)
+    while (
+      committed[index + 1]?.kind === "text" &&
+      committed[index + 1].seq === line.seq &&
+      !committed[index + 1].markdown
+    )
       index++;
-    ranges.push({from, to: doc.line(index + 1).to});
+    ranges.push({ from, to: doc.line(index + 1).to });
   }
   return ranges;
 }

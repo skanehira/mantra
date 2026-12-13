@@ -6,6 +6,7 @@ import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
 import { test as designTest, title as designTitle } from "./design-review-fixture";
 import { capture } from "./evidence";
+import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
 
 test("（US-028）スマホの一覧でタスクの内訳を開き、題名を押して対象の会話を開く", async ({
   page,
@@ -462,4 +463,39 @@ test("（US-088）スマホからプロバイダーを切り替えると、同�
   } finally {
     await desktop.close();
   }
+});
+
+test("（US-081）スマホの会話からリンク名と直接書いた Web リンクをタップして開く", async ({
+  page,
+  context,
+  request,
+}) => {
+  await serveLinkDestinations(context);
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  await page.goto(`/conversations/${conversation.id}`);
+  const reply = page.getByRole("textbox", { name: "返事" });
+  await reply.fill(linkPrompt);
+  await page.getByRole("button", { name: "送る", exact: true }).click();
+  const guide = page.getByRole("link", { name: "操作ガイド" });
+  await expect(guide).toBeVisible();
+  await capture(page, "スマホでリンクを含む会話を表示");
+  await checkNewTab(
+    page,
+    () => guide.tap(),
+    "/guide",
+    "スマホで操作ガイドをタップして開いた新しいタブ",
+  );
+  const direct = page.getByRole("link", { name: "https://example.com/demo" });
+  await checkNewTab(
+    page,
+    () => direct.tap(),
+    "/demo",
+    "スマホで直接書いた URL をタップして開いた新しいタブ",
+  );
+  await expect(reply).toBeVisible();
+  await expect(guide).toBeVisible();
+  await capture(page, "スマホで新しいタブを閉じた後も元の会話が残る");
 });

@@ -2,7 +2,8 @@ import { useState } from "react";
 import useSWR from "swr";
 import type { FileContentResponse, FilesResponse } from "../../../shared/files";
 import type { ProgressResponse } from "../../../shared/progress/schema";
-import { sizeLabel } from "../../lib/files/display";
+import { rawLinkLines } from "../Markdown";
+import { isMarkdown, sizeLabel } from "../../lib/files/display";
 import { buildFileTree, visibleFileTree } from "../../lib/files/tree";
 import { percent, taskRows, taskStates } from "../../lib/timeline-lines";
 import type { ServerMessage } from "../../../shared/ws";
@@ -244,6 +245,7 @@ function FileView({
   );
   const [scrolled, setScrolled] = useState(false);
   const texts = data.kind === "text" ? data.content.split(/\r\n?|\n/) : [];
+  const linked = isMarkdown(path) ? rawLinkLines(texts, "file") : null;
   const lines: QuoteLines = {
     source: { kind: "file", path, positions: texts.map((_, index) => ({ line: index + 1 })) },
     texts,
@@ -279,7 +281,7 @@ function FileView({
                   {index + 1}
                 </span>
                 <div className="whitespace-pre" {...{ [quoteLineAttribute]: index }}>
-                  <span data-col={0}>{text}</span>
+                  {linked?.[index] ?? <span data-col={0}>{text}</span>}
                 </div>
               </div>
             ))}

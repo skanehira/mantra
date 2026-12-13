@@ -2792,78 +2792,225 @@ it("別ウィンドウへのクリックで未送信の変更を中止し、送�
 describe("本文の Web リンク", () => {
   const url = "https://example.com/guide";
   const text = `[操作ガイド](${url} "題")`;
-  const answer: LineInfo = {kind:"text", text, markdown:true};
-  it.each(["conversation", "stock-thread", "subagent", "markdown-file", "project-markdown-file"])(
+  const answer: LineInfo = { kind: "text", text, markdown: true };
+  it.each([
+    "conversation",
+    "thread",
+    "stock-thread",
+    "subagent",
+    "markdown-file",
+    "project-markdown-file",
+  ])(
     "（US-077）%s ではリンク名と表示中の URL を go で開き、回数が付いても一つだけ開く",
     async (name) => {
       const openLink = vi.fn();
       const file = name.endsWith("markdown-file");
-      const {views} = mount(new BufferController({ openLink }), [file ? { kind:"text",text } : answer], {view:name,display:file ? markdownPreview : undefined});
+      const { views } = mount(
+        new BufferController({ openLink }),
+        [file ? { kind: "text", text } : answer],
+        { view: name, display: file ? markdownPreview : undefined },
+      );
       const view = views[1];
-      expect(within(view.contentDOM).getAllByRole("link").map(node=>node.textContent)).toEqual(["操作ガイド", url]);
+      expect(
+        within(view.contentDOM)
+          .getAllByRole("link")
+          .map((node) => node.textContent),
+      ).toEqual(["操作ガイド", url]);
       await act(async () => {
-        for (const token of "gol3go7lgovgo") key(view,token);
+        for (const token of "gol3go7lgovgo") key(view, token);
       });
-      expect(openLink.mock.calls).toEqual([[url],[url]]);
-    }
+      expect(openLink.mock.calls).toEqual([[url], [url]]);
+    },
   );
 
   it("（US-077）あなたの本文は原文を保ち、送った URL だけを開く。画像、コード、ツールの出力と相対パスは開かない", () => {
     const openLink = vi.fn();
     const body = `**確認** ${url}。 \`https://code.com\` ![画像](https://img.com)`;
-    const {views} = mount(new BufferController({openLink}), [
-      {kind:"speaker",text:"あなた",seq:1},
-      {kind:"text",text:body,seq:1,seqLine:0},
-      {kind:"tool",text:"https://tool.com",seq:2},
-      {kind:"speaker",text:"AI",seq:3},
-      {...answer,text:"[資料](./index.md) [送信](mailto:a@test)"},
-    ],{view:"conversation"});
-    const view=views[1];
-    const link=within(view.contentDOM).getByRole("link");
+    const { views } = mount(
+      new BufferController({ openLink }),
+      [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        { kind: "text", text: body, seq: 1, seqLine: 0 },
+        { kind: "tool", text: "https://tool.com", seq: 2 },
+        { kind: "speaker", text: "AI", seq: 3 },
+        { ...answer, text: "[資料](./index.md) [送信](mailto:a@test)" },
+      ],
+      { view: "conversation" },
+    );
+    const view = views[1];
+    const link = within(view.contentDOM).getByRole("link");
     expect(link.closest(".cm-line")?.textContent).toBe(body);
     expect(link.textContent).toBe(url);
-    act(()=>view.dispatch({selection:{anchor:view.posAtDOM(link)}}));
-    key(view,"g");
-    key(view,"o");
+    act(() => view.dispatch({ selection: { anchor: view.posAtDOM(link) } }));
+    key(view, "g");
+    key(view, "o");
     expect(openLink.mock.calls).toEqual([[url]]);
   });
 
-  it("（US-024）リンクを押して選んだ文字は残り、修飾キーでは開かずダブルクリックでは一つだけ開いて行の操作をしない", async () => {
-    const openLink=vi.fn();
-    const navigate=vi.fn();
-    const {views} = mount(new BufferController({openLink,navigate}), [{...answer,target:{url:"/row"}}],{view:"conversation"});
-    const view=views[1];
-    const link=()=>within(view.contentDOM).getAllByRole("link")[0];
-    for(const init of [{ctrlKey:true}, {detail:1}, {detail:2}]){
-      fireEvent.mouseDown(link(),init);
-      fireEvent.mouseUp(link(),init);
-      fireEvent.click(link(),init);
+  function pointerFixture() {
+    const openLink = vi.fn();
+    const navigate = vi.fn();
+    const { views, handles } = mount(
+      new BufferController({ openLink, navigate }),
+      [{ ...answer, target: { url: "/row" } }],
+      { view: "conversation" },
+    );
+    const view = views[1];
+    const link = () => within(view.contentDOM).getAllByRole("link")[0];
+    function click(init: MouseEventInit) {
+      fireEvent.mouseDown(link(), init);
+      fireEvent.mouseUp(link(), init);
+      fireEvent.click(link(), init);
     }
-    fireEvent.doubleClick(link());
-    fireEvent.mouseDown(link());
-    act(()=>view.dispatch({selection:{anchor:1,head:3}}));
-    fireEvent.mouseMove(view.contentDOM,{clientX:20});
-    fireEvent.mouseUp(view.contentDOM,{clientX:20});
-    fireEvent.click(view.contentDOM);
-    expect(view.state.sliceDoc(view.state.selection.main.from,view.state.selection.main.to)).toBe("操作");
-    await act(async () => {});
-    expect({links:openLink.mock.calls, rows:navigate.mock.calls}).toEqual({links:[[url]],rows:[]});
+    return { view, handle: handles[1], link, click, openLink, navigate };
+  }
+
+  it("（US-024）Ctrl を押しながらクリックしてもリンクを開かない", async () => {
+    const { click, openLink } = pointerFixture();
+    await act(async () => click({ ctrlKey: true, detail: 1 }));
+    expect(openLink.mock.calls).toEqual([]);
+  });
+
+  it("（US-024）ダブルクリックではリンクを一つだけ開き、行の操作をしない", async () => {
+    const { click, link, openLink, navigate } = pointerFixture();
+    await act(async () => {
+      click({ detail: 1 });
+      click({ detail: 2 });
+      fireEvent.doubleClick(link(), { detail: 2 });
+    });
+    expect({ links: openLink.mock.calls, rows: navigate.mock.calls }).toEqual({
+      links: [[url]],
+      rows: [],
+    });
+  });
+
+  it("（US-024）リンクからドラッグすると文字が選択され、リンクは開かない", async () => {
+    const { view, link, openLink } = pointerFixture();
+    vi.spyOn(view, "posAndSideAtCoords").mockImplementation(({ x }) => ({
+      pos: x === 100 ? 1 : 3,
+      assoc: 1,
+    }));
+    await act(async () => {
+      fireEvent.mouseDown(link(), { detail: 1, buttons: 1, clientX: 100 });
+      fireEvent.mouseMove(view.contentDOM, { buttons: 1, clientX: 120 });
+      fireEvent.mouseUp(view.contentDOM, { clientX: 120, detail: 1 });
+      fireEvent.click(view.contentDOM, { detail: 1 });
+    });
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(
+      "操作",
+    );
+    expect(openLink.mock.calls).toEqual([]);
+  });
+
+  it.each([
+    { label: "外で離す", move: false },
+    { label: "外へ動かして戻る", move: true },
+  ])("（US-024）押したリンクの端から 2px $label とクリックを取り消す", async ({ move }) => {
+    const { view, link, openLink } = pointerFixture();
+    const rectangles = [new DOMRect(90, 0, 11, 12), new DOMRect(0, 12, 108, 12)];
+    link().getClientRects = () => Object.assign(rectangles, { item: (i: number) => rectangles[i] });
+    await act(async () => {
+      fireEvent.mouseDown(link(), { detail: 1, buttons: 1, clientX: 100 });
+      if (move) fireEvent.mouseMove(view.contentDOM, { buttons: 1, clientX: 102 });
+      fireEvent.mouseUp(move ? link() : view.contentDOM, { detail: 1, clientX: move ? 100 : 102 });
+    });
+    expect(openLink.mock.calls).toEqual([]);
+  });
+
+  it("（US-024）リンク名の太字の境目で 2px 動いても同じリンクを開く", async () => {
+    const openLink = vi.fn();
+    const { views } = mount(
+      new BufferController({ openLink }),
+      [lines[0], { ...answer, text: `[操作**ガイド**](${url})` }],
+      { view: "conversation" },
+    );
+    const view = views[1];
+    const [left, right] = within(view.contentDOM).getAllByRole("link");
+    for (const [index, element] of [left, right].entries()) {
+      const rect = new DOMRect(91 + index * 10, 0, 10, 12);
+      element.getClientRects = () => Object.assign([rect], { item: () => rect });
+    }
+    await act(async () => {
+      fireEvent.mouseDown(left, { detail: 1, buttons: 1, clientX: 100 });
+      fireEvent.mouseUp(view.contentDOM, { detail: 1, clientX: 102 });
+    });
+    expect(openLink.mock.calls).toEqual([[url]]);
+  });
+
+  it("（US-024）メニューの保存中も本文のリンクをクリックでき、保存は重複しない", async () => {
+    const openLink = vi.fn();
+    const controller = new BufferController({ openLink });
+    const pending = deferred<void>();
+    const save = register(
+      controller,
+      "save",
+      vi.fn(() => pending.promise),
+    );
+    const { views } = mount(controller, [answer, lines[1]], { view: "conversation" });
+    const view = views[1];
+    key(view, "1");
+    key(view, "Enter");
+    await userEvent.click(view.contentDOM.querySelector(".cm-menu-name")!);
+    await userEvent.click(within(view.contentDOM).getByRole("link", { name: "操作ガイド" }));
+    await act(async () => pending.resolve());
+    expect({ saves: save.mock.calls.length, links: openLink.mock.calls }).toEqual({
+      saves: 1,
+      links: [[url]],
+    });
+  });
+
+  it("（US-024）押した後に本文が更新されてリンク先が変わったら開かない", async () => {
+    const { handle, link, view, openLink } = pointerFixture();
+    await act(async () => {
+      fireEvent.mouseDown(link(), { detail: 1 });
+      handle.replaceAll([{ ...answer, text: text.replace("guide", "other") }]);
+      fireEvent.mouseUp(view.contentDOM, { detail: 1 });
+    });
+    expect(
+      within(view.contentDOM).getByRole("link", { name: "https://example.com/other" }),
+    ).toBeVisible();
+    expect(openLink.mock.calls).toEqual([]);
   });
 
   it("（US-024）go を解除して gx に変えるとヘルプと操作が替わり、gg と gf が使える", async () => {
     const openLink = vi.fn();
-    const controller = new BufferController({openLink, keymap: {
-      load: async () => ({version:1, entries:[{context:"normal",keys:"go",to:null},{context:"normal",keys:"gx",to:{action:"link.open"}}]}),
-      save:vi.fn(),subscribe:()=>()=>{},
-    }});
-    const path=register(controller,"files.open-path");
-    const {views}=mount(controller,[answer,{kind:"text",text:"guide.md"}],{view:"conversation"});
-    await act(async()=>{});
-    const view=views[1];
-    for (const token of "jgfgglgogx") key(view,token);
-    const help=helpLines(controller.bindingSnapshot(),controller.actions,controller.commands);
-    expect({help:help.find(line=>line.cols?.[2]==="link.open")?.cols,files:path.mock.calls.map(([ctx])=>ctx.line),links:openLink.mock.calls}).toEqual({
-      help:["g x","カーソルの下のリンクを開く","link.open","会話・スレッド・サブエージェント・Markdown ファイル"],files:[1],links:[[url]]
+    const controller = new BufferController({
+      openLink,
+      keymap: {
+        load: async () => ({
+          version: 1,
+          entries: [
+            { context: "normal", keys: "go", to: null },
+            { context: "normal", keys: "gx", to: { action: "link.open" } },
+          ],
+        }),
+        save: vi.fn(),
+        subscribe: () => () => {},
+      },
+    });
+    const path = register(controller, "files.open-path");
+    const { views } = mount(controller, [answer, { kind: "text", text: "guide.md" }], {
+      view: "conversation",
+    });
+    await act(async () => {});
+    const view = views[1];
+    for (const token of "jgfgglgo") key(view, token);
+    expect(openLink.mock.calls).toEqual([]);
+    for (const token of "gx") key(view, token);
+    const help = helpLines(controller.bindingSnapshot(), controller.actions, controller.commands);
+    expect({
+      help: help.find((line) => line.cols?.[2] === "link.open")?.cols,
+      files: path.mock.calls.map(([ctx]) => ctx.line),
+      links: openLink.mock.calls,
+    }).toEqual({
+      help: [
+        "g x",
+        "カーソルの下のリンクを開く",
+        "link.open",
+        "会話・スレッド・サブエージェント・Markdown ファイル",
+      ],
+      files: [1],
+      links: [[url]],
     });
   });
 });

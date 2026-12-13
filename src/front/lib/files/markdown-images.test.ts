@@ -3,8 +3,8 @@ import { fireEvent } from "@testing-library/react";
 import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { imageResized } from "../../buffer/image-item";
-import { markdownPreview } from "./markdown-decorations";
-import { findImages, type ImageBase } from "./markdown-images";
+import { markdownPreview, webLinkSource } from "./markdown-decorations";
+import { findImages, imagesAtCursor, imagesAtElement, type ImageBase } from "./markdown-images";
 
 const fileView: ImageBase = { conversation: "c1", file: "docs/guide/README.md" };
 const conversation: ImageBase = { conversation: "c1" };
@@ -108,6 +108,17 @@ describe("Markdown の画像の場所の解き方", () => {
     ]);
   });
 
+  it("代替テキストに URL があっても、画像の場所が空か参照形式なら読み込まない", () => {
+    const alt = "https://example.com/caption";
+    const first = `![${alt}]()`;
+    const second = `![${alt}][ref]`;
+    const text = `${first} ${second}`;
+    expect(findImages(text, conversation)).toEqual([
+      { alt, url: null, from: 0, to: first.length, cell: false },
+      { alt, url: null, from: first.length + 1, to: text.length, cell: false },
+    ]);
+  });
+
   it("1 行の画像は書いた順に並び、表のセルの中の画像も見つける", () => {
     const source =
       "![a](https://e/a.png)![b](https://e/b.png)\n\n| x |\n| - |\n| ![c](https://e/c.png) |";
@@ -135,6 +146,19 @@ describe("プレビューの Markdown の画像", () => {
   };
   const sources = (view: EditorView) =>
     Array.from(view.contentDOM.querySelectorAll("img[src]"), (image) => image.getAttribute("src"));
+
+  it("表で代替テキストの URL と画像の場所を区別し、同じ画像をクリックとカーソルから拡大できる", () => {
+    const alt = "http://[::1]:5180/caption";
+    const url = "https://images.example.com/chart.png";
+    const view = open(`前\n\n| 図 |\n|---|\n| https://example.com/a。![${alt}](<${url}> "題") |`, [
+      webLinkSource.of(() => []),
+    ]);
+    const image = view.contentDOM.querySelector("img[src]")!;
+    expect(sources(view)).toEqual([url]);
+    expect(imagesAtElement(view, image)).toEqual({ urls: [url], index: 0 });
+    view.dispatch({ selection: EditorSelection.single(view.state.doc.line(5).from) });
+    expect(imagesAtCursor(view)).toEqual({ urls: [url], index: 0 });
+  });
 
   it("表のセルの画像を読み込めたら、列を測り直した後で、画像の大きさが変わったことを知らせる", () => {
     const cellWidth = () =>

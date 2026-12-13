@@ -38,6 +38,7 @@ import {
 import { blockRanges, blockTheme } from "./markdown-blocks";
 import {
   CellImage,
+  hasImageSyntax,
   imageLabel,
   imageOf,
   markdownImageBase,
@@ -47,7 +48,7 @@ import {
   type ImageSpan,
 } from "./markdown-images";
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
-import { linkAt, markdownLinks, type WebLink } from "./markdown-links";
+import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { markdown } from "./markdown-syntax";
 import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
 
@@ -252,6 +253,7 @@ type Sources = ReturnType<typeof readSources>;
 
 function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
   const { doc } = state;
+  const parser = state.facet(webLinkSource).length ? webMarkdown : markdown;
   const decorations: Range<Decoration>[] = [];
   const headings = new Map<number, MarkdownFold>();
   const hidden = new Map<number, MarkdownFold>();
@@ -272,7 +274,8 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       if (part.heading) return [];
       const from = doc.line(first + part.first + 1).from;
       const to = doc.line(first + part.last + 1).to;
-      return [{ from, to }];
+      const text = doc.sliceString(from, to);
+      return [{ from, to, tree: hasImageSyntax(text) ? parser.parse(text) : undefined }];
     });
     for (const fold of absolute) {
       if (hidden.has(fold.start)) continue;
@@ -287,7 +290,8 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
   return {
     sources,
     groups,
-    plain: state.facet(webLinkSource).flatMap(source => source(state)),
+    parser,
+    plain: state.facet(webLinkSource).flatMap((source) => source(state)),
     all,
     headings,
     hidden,
@@ -397,32 +401,41 @@ function decorations(
   const { doc, selection } = view.state;
   const active = doc.lineAt(selection.main.head).number;
   const decorations: Range<Decoration>[] = [];
-  const enabled = view.state.facet(webLinkSource).length > 0;
-  const visible = ({from,to}: {from:number;to:number}) =>
+  const { groups, plain, parser } = view.state.field(foldField);
+  const visible = ({ from, to }: { from: number; to: number }) =>
     (from <= selection.main.head && selection.main.head <= to) ||
     view.visibleRanges.some((range) => from <= range.to && range.from <= to);
-  const block = (from:number, to:number, plain:boolean) => {
+  const block = (from: number, to: number, plain: boolean, imageTree?: MarkdownTree) => {
     let parsed = blocks.get(from);
     if (!parsed) {
       const text = doc.sliceString(from, to);
-      const tree = markdown.parse(text);
-      parsed = {tree, links: enabled ? markdownLinks(text, {tree, offset:from, plain}) : []};
+      const tree = imageTree ?? parser.parse(text);
+      parsed = {
+        tree,
+        links: parser === webMarkdown ? markdownLinks(text, { tree, offset: from, plain }) : [],
+      };
       blocks.set(from, parsed);
     }
     for (const link of parsed.links) {
       links.push(link);
-      decorations.push(Decoration.mark({
-        class: "cm-web-link", attributes: { role: "link", "data-link-from": String(link.from) },
-      }).range(link.from,link.to));
+      decorations.push(
+        Decoration.mark({
+          class: "cm-web-link",
+          attributes: {
+            role: "link",
+            "data-link-from": String(link.from),
+            "data-link-group": String(link.labelFrom ?? link.from),
+          },
+        }).range(link.from, link.to),
+      );
     }
     return parsed.tree;
   };
-  const {groups,plain} = view.state.field(foldField);
-  for (const range of plain) if (visible(range)) block(range.from,range.to,true);
+  for (const range of plain) if (visible(range)) block(range.from, range.to, true);
   for (const group of groups) {
     if (!visible(group)) continue;
-    for (const { from, to } of group.ranges) {
-      const tree = block(from,to,false);
+    for (const { from, to, tree: imageTree } of group.ranges) {
+      const tree = block(from, to, false, imageTree);
       decorations.push(
         ...markdownRanges(doc, active, from, to, {
           tree,
@@ -438,7 +451,7 @@ function decorations(
 }
 
 export function webLinkAt(view: EditorView, position: number) {
-  return linkAt(view.plugin(markdownPlugin)?.links ?? [],position);
+  return linkAt(view.plugin(markdownPlugin)?.links ?? [], position);
 }
 
 export const markdownTheme: Extension = EditorView.theme({
@@ -471,7 +484,10 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   ".cm-file-strike": { textDecoration: "line-through" },
   ".cm-web-link": {
-    color: "var(--color-accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer",
+    color: "var(--color-accent)",
+    textDecoration: "underline",
+    textUnderlineOffset: "2px",
+    cursor: "pointer",
   },
   ".cm-file-link": { color: "var(--color-accent)" },
   ".cm-file-rule": {
@@ -487,34 +503,29 @@ export const markdownTheme: Extension = EditorView.theme({
 const layoutChanged = (tr: Transaction) =>
   tr.startState.field(foldField) !== tr.state.field(foldField);
 const markdownPlugin = ViewPlugin.fromClass(
-    class {
-      layout: TableLayout;
-      blocks = new Map<number, ParsedBlock>();
-      links: WebLink[] = [];
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.layout = new TableLayout(view, view.state.facet(filePreview).length ? "mono" : "sans");
-        this.decorations = decorations(view, this.layout, this.blocks, this.links);
+  class {
+    layout: TableLayout;
+    blocks = new Map<number, ParsedBlock>();
+    links: WebLink[] = [];
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.layout = new TableLayout(view, view.state.facet(filePreview).length ? "mono" : "sans");
+      this.decorations = decorations(view, this.layout, this.blocks, this.links);
+    }
+    update(update: ViewUpdate) {
+      const changed = update.startState.field(foldField) !== update.state.field(foldField);
+      if (changed) this.blocks.clear();
+      if (this.layout.changed(update) || changed || update.selectionSet || update.viewportChanged) {
+        this.links = [];
+        this.decorations = decorations(update.view, this.layout, this.blocks, this.links);
       }
-      update(update: ViewUpdate) {
-        const changed = update.startState.field(foldField) !== update.state.field(foldField);
-        if (changed) this.blocks.clear();
-        if (
-          this.layout.changed(update) ||
-          changed ||
-          update.selectionSet ||
-          update.viewportChanged
-        ) {
-          this.links = [];
-          this.decorations = decorations(update.view, this.layout, this.blocks, this.links);
-        }
-      }
-      destroy() {
-        this.layout.destroy();
-      }
-    },
-    { decorations: (plugin) => plugin.decorations },
-  );
+    }
+    destroy() {
+      this.layout.destroy();
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
 export const markdownDisplay: Extension = [
   foldField,
   markdownPlugin,
