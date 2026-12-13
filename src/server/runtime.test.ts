@@ -3,11 +3,16 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo, Socket } from "node:net";
+import { connect, type AddressInfo, type Socket } from "node:net";
 import WebSocket from "ws";
 import type { OpenedDatabase } from "../shared/db/open";
 import { createTempHome, removeTempHome } from "../shared/db/test-helpers";
-import { attachUpgradeHandler, getDatabase, initializeRuntime } from "./runtime";
+import {
+  attachUpgradeHandler,
+  createUpgradeHandler,
+  getDatabase,
+  initializeRuntime,
+} from "./runtime";
 import { directoriesIn, xdgVariablesIn } from "../test/directories";
 
 function settle(socket: WebSocket): Promise<"open" | "error"> {
@@ -62,6 +67,78 @@ describe("attachUpgradeHandler", () => {
     const rejected = new WebSocket(`ws://127.0.0.1:${port}/other`, { handshakeTimeout: 500 });
     clients.push(rejected);
     expect(await settle(rejected)).toBe("error");
+  });
+
+  async function upgradedSocket(
+    listen: (httpServer: Server) => void,
+    path: string,
+    origin?: string,
+  ): Promise<{ server: Socket; client: Socket }> {
+    const httpServer = createServer();
+    listen(httpServer);
+    const upgraded = new Promise<Socket>((resolve) => {
+      // 調べる対象のリスナーの後に呼ばれ、それが処理を終えたソケットを受け取る。
+      httpServer.on("upgrade", (_request, socket: Socket) => resolve(socket));
+    });
+    server = httpServer;
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const { port } = httpServer.address() as AddressInfo;
+    const client = connect(port, "127.0.0.1");
+    rawSockets.add(client);
+    client.on("error", () => {});
+    client.write(
+      [
+        `GET ${path} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version: 13",
+        ...(origin === undefined ? [] : [`Origin: ${origin}`]),
+        "",
+        "",
+      ].join("\r\n"),
+    );
+    const socket = await upgraded;
+    rawSockets.add(socket);
+    return { server: socket, client };
+  }
+
+  function connectionReset(): Error {
+    return Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  }
+
+  it("拒否した接続が相手から切られても、例外で落ちない", async () => {
+    const { server: socket } = await upgradedSocket(
+      (httpServer) => attachUpgradeHandler(httpServer, { hub: () => undefined }),
+      "/ws",
+      "https://other.example.invalid",
+    );
+
+    expect(() => socket.emit("error", connectionReset())).not.toThrow();
+    expect(socket.destroyed).toBe(true);
+  });
+
+  it("ほかのリスナーに任せた接続が相手から切られても、例外で落ちない", async () => {
+    const { server: socket } = await upgradedSocket(
+      (httpServer) =>
+        httpServer.on("upgrade", createUpgradeHandler({ terminals: { find: () => undefined } })),
+      "/?token=vite-hmr",
+    );
+
+    expect(socket.destroyed).toBe(false);
+    expect(() => socket.emit("error", connectionReset())).not.toThrow();
+    expect(socket.destroyed).toBe(true);
+  });
+
+  it("ほかに受け取るリスナーがいなければ、対象外のパスの接続を閉じる", async () => {
+    const { client } = await upgradedSocket(
+      (httpServer) => attachUpgradeHandler(httpServer, { hub: () => undefined }),
+      "/?token=vite-hmr",
+    );
+
+    await new Promise<void>((resolve) => client.once("close", () => resolve()));
+    expect(client.destroyed).toBe(true);
   });
 });
 
