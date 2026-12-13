@@ -442,6 +442,38 @@
       "steps": [{ "text": "期限の設定を確認しました。" }, { "end": "success" }]
     },
     {
+      "match": "^スマホで注文 CSV の修正を確認する$",
+      "steps": [
+        { "tool": "mcp__sukuna__report_conversation_stage", "input": { "stage": "implement" } },
+        {
+          "tool": "mcp__sukuna__timeline_tasks",
+          "input": {
+            "ops": [
+              { "op": "add", "id": "csv", "title": "注文 CSV の文字化けを直す" },
+              {
+                "op": "add",
+                "id": "reproduce",
+                "parent": "csv",
+                "title": "不具合を再現する",
+                "status": "completed"
+              },
+              {
+                "op": "add",
+                "id": "encoding",
+                "parent": "csv",
+                "title": "文字コードの判定を直す",
+                "done": [1, 2]
+              },
+              { "op": "add", "id": "verify", "parent": "csv", "title": "出力した CSV を検証する" },
+              { "op": "add", "id": "review", "parent": "csv", "title": "変更をレビューする" }
+            ]
+          }
+        },
+        { "text": "不具合を再現できました。文字コードの判定を修正しています。" },
+        { "hold": true }
+      ]
+    },
+    {
       "match": "^注文 CSV の文字化けを直して$",
       "steps": [
         {

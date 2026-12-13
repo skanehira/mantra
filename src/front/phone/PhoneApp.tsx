@@ -191,6 +191,7 @@ function Screen({
       return (
         <TabScreen tab="inbox" services={services}>
           <InboxScreen
+            progress={services.conversations.progress}
             inbox={inbox}
             navigation={navigation}
             actions={<CreateButton navigation={navigation} />}
@@ -223,6 +224,7 @@ function Screen({
       return (
         <>
           <ProjectScreen
+            progress={services.conversations.progress}
             inbox={inbox}
             id={screen.id}
             navigation={navigation}

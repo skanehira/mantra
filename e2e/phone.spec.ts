@@ -7,6 +7,42 @@ import { databasePath } from "./database-path";
 import { test as designTest, title as designTitle } from "./design-review-fixture";
 import { capture } from "./evidence";
 
+test("（US-028）スマホの一覧でタスクの内訳を開き、題名を押して対象の会話を開く", async ({
+  page,
+  request,
+}) => {
+  const result = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  const { conversation } = (await result.json()) as { conversation: { id: string } };
+  try {
+    await request.post(`/api/conversations/${conversation.id}/messages`, {
+      data: {
+        text: "スマホで注文 CSV の修正を確認する",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    });
+
+    await page.goto("/");
+    const working = page.getByRole("region", { name: "作業中" });
+    const tasks = working.getByRole("button", { name: /注文 CSV.*のタスク/ });
+    await expect(tasks).toBeVisible();
+    await capture(page, "一覧で注文 CSV の作業名の下に計画全体の進捗が出る");
+    await tasks.click();
+    const list = working.getByRole("list", { name: /注文 CSV.*のタスク/ });
+    await expect(list.getByRole("listitem").first()).toBeInViewport();
+    await capture(page, "タスクを押すとその行の下に各タスクの状態と進捗が並ぶ");
+    await working.getByRole("link", { name: /注文 CSV/ }).click();
+    await expect(page).toHaveURL(`/conversations/${conversation.id}?tail=1`);
+    await expect(page.getByRole("textbox", { name: "返事" })).toBeVisible();
+    await capture(page, "題名を押すと注文 CSV の会話が開く");
+  } finally {
+    await request.post(`/api/conversations/${conversation.id}/stop`);
+  }
+});
+
 test("（US-029）スマホで AI の質問に答えるか指示を送ると、AI が続きを行う", async ({
   page,
   request,
