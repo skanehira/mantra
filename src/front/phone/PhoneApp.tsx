@@ -317,8 +317,10 @@ function fitPhoneToViewport(element: HTMLDivElement | null) {
   const viewport = element?.ownerDocument.defaultView?.visualViewport;
   if (!element || !viewport) return;
   const fit = () => {
-    element.style.setProperty("--phone-height", `${viewport.height}px`);
-    element.style.setProperty("--phone-top", `${viewport.offsetTop}px`);
+    const { height, offsetTop, scale } = viewport;
+    const zoomed = scale > 1;
+    element.style.setProperty("--phone-height", `${zoomed ? height * scale : height}px`);
+    element.style.setProperty("--phone-top", `${zoomed ? 0 : offsetTop}px`);
   };
   fit();
   viewport.addEventListener("resize", fit);

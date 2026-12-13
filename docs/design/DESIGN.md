@@ -538,7 +538,7 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - Chromium では、`inert` 属性を付けた範囲で `focus()` を呼んでもフォーカスは移らない。所属を確認して `inert` を外したら、ほかの操作が始まっていない場合に限り、元の要素か操作中のウィンドウにフォーカスを戻す
 - Chromium は、クリップボードへの書き込みと読み取りが重なると、読み取りを拒む。E2E でクリップボードに入れ直すときは、前の貼り付けの結果が画面に出るのを待ってから書き込む
 - Chromium の `scrollWidth` は整数に丸めた値で、文字の幅の端数を切り捨てることがある。`scrollWidth` と同じ幅の箱に文字を入れると、末尾が「…」で切れる。右のファイルツリーの全文の表示は、`scrollWidth` に 1px を足した幅で作る
-- スマホでキーボードを開くと、ページのレイアウトの高さは変わらず、画面に見える範囲だけが狭くなることがある。会話とストックでは `window.visualViewport` の `resize` と `scroll` を受けて、見える範囲に入力欄とボタンを置き、補完の一覧の高さを抑える ([MDN の VisualViewport](https://developer.mozilla.org/en-US/docs/Web/API/VisualViewport))
+- スマホでキーボードを開くと、ページのレイアウトの高さは変わらず、画面に見える範囲だけが狭くなることがある。会話とストックでは `window.visualViewport` の `resize` と `scroll` を受けて、見える範囲に入力欄とボタンを収め、補完の一覧の高さを抑える。ページの拡大でも見える範囲は狭くなる。拡大中は表示領域の高さに拡大率を掛け、キーボードで狭くなった分だけを反映する。文字の変換中に入力欄が上下しないよう、拡大中のスクロール量は画面の上端に足さない ([MDN の VisualViewport](https://developer.mozilla.org/en-US/docs/Web/API/VisualViewport))
 - ブラウザの `history.back()` と `history.go()` は非同期で、移った結果は後の `popstate` で届く。直後に呼んだ `pushState` と `replaceState` は、戻る前の項目に当たる。スマホの画面では、戻った後の置き換えを `popstate` の受け手の中で行い、戻る操作の直後に履歴を書き換えない。単体テストの偽の履歴は同期で移るので、この順序の誤りを見つけられない (`features/phone.md`「画面と URL」)
 - 通知の取り下げは Web Push の仕組みに無い。取り下げ用の push を送り、Service Worker が同じ `tag` の通知を探して閉じる。push を受けて通知を 1 件も出さないと、Chrome が代わりの通知を出すことがある
 - Codex の `codex exec` (と、それを包む `@openai/codex-sdk`) は承認の要求をすぐに断り、番の途中に入力を足す口も無い。Codex の会話は `codex app-server` で動かす (PoC `codex-app-server`)
