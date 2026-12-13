@@ -574,7 +574,7 @@ export class CodexAppServer implements AgentPort {
             notification,
             closed: (error) => finish?.({ message: codexErrorMessage(error), kind: "connection" }),
           },
-          ...(params.purpose === "timeline_report" ? { warn: () => {} } : {}),
+          warn: () => {},
         },
       );
     } catch (error) {

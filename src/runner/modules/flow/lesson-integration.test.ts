@@ -782,3 +782,83 @@ it.each(["appliesWhen", "note"])(
     });
   },
 );
+
+it("抽出で秘密か判断できなければ一度言い換えを求め、会話全体の保存と位置の更新を次の回まで待つ", async () => {
+  const ambiguous = reply([candidate, { ...candidate, note: "パスワードは仮の値123です" }]);
+  const complete = vi
+    .spyOn(f.agent, "complete")
+    .mockResolvedValueOnce(ambiguous)
+    .mockResolvedValueOnce(ambiguous);
+  seed("retry");
+  await close("retry");
+  expect({
+    corrections: complete.mock.calls.map(([p]) => p.prompt.split("前の回答の修正点\n")[1] ?? null),
+    scans: scanned(),
+    pending: candidates(),
+  }).toEqual({
+    corrections: [null, "秘密の値を含めず、行動と適用条件が分かるように言い直してください。"],
+    scans: [],
+    pending: [],
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(scanned()).toEqual([{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }]);
+  expect(candidates().map((row) => row.note)).toEqual([candidate.note]);
+});
+
+it("集約で秘密か判断できなければ一度言い換えを求め、同じ組の作成と破棄をともに次の回まで待つ", async () => {
+  const corrections: (string | null)[] = [];
+  let reason = "password is SYNTHETIC";
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") return reply([candidate, candidate]);
+    corrections.push(params.prompt.split("前の回答の修正点\n")[1] ?? null);
+    const [a, b] = candidates();
+    return reply([
+      { op: "create", ...fields, candidates: [a.id] },
+      { op: "discard", candidate: b.id, reason },
+    ]);
+  };
+  seed("retry", { closedAt: 10 });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const correction = "秘密の値を含めず、行動と適用条件が分かるように言い直してください。";
+  expect({
+    corrections,
+    state: state(),
+    lessons: f.db.select().from(lessons).all(),
+    assignments: candidates().map((row) => [row.lessonId, row.discardReason]),
+  }).toEqual({
+    corrections: [null, correction],
+    state: {
+      lastStartedAt: 1000000,
+      lastFinishedAt: 1000000,
+      lastFullStartedAt: 1000000,
+      running: false,
+      lastKind: "manual",
+      lastError: "教訓の出力を 2 回とも反映できませんでした。" + correction,
+    },
+    lessons: [],
+    assignments: [
+      [null, null],
+      [null, null],
+    ],
+  });
+  reason = "重複";
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(candidates().map((row) => [row.lessonId, row.discardReason])).toEqual([
+    [expect.any(String), null],
+    [null, "重複"],
+  ]);
+});
+
+it("根拠に写す題名の設定値を伏せ、値か判断できない題名は写さない", async () => {
+  seed("quoted", { title: "トークン「first example」を設定" });
+  seed("ambiguous", { title: "トークンは仮の値123" });
+  await close("quoted");
+  await close("ambiguous");
+  expect(candidates().map((row) => [row.conversationId, row.conversationTitle])).toEqual([
+    ["quoted", "トークン「[非公開]」を設定"],
+    ["ambiguous", null],
+  ]);
+});

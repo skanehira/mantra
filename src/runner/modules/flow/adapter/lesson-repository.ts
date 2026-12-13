@@ -18,6 +18,7 @@ import {
   improvementStateSchema,
   initialImprovementState,
 } from "../../../../shared/settings/improvement";
+import { redactLessonText } from "../../../../shared/api/lessons";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { HarnessLease } from "../../settings/usecase/harness";
 import { activeStates } from "../../conversation/usecase/runtime";
@@ -224,6 +225,7 @@ export function createLessonRepository(
         )
         .get();
       if (!row) return false;
+      const conversationTitle = row.title && redactLessonText(row.title);
       for (const item of items)
         db.insert(c)
           .values({
@@ -232,7 +234,7 @@ export function createLessonRepository(
             conversationId,
             projectId: scan.projectId,
             conversationStartedAt: scan.conversationStartedAt,
-            conversationTitle: row.title,
+            conversationTitle,
             createdAt: now,
           })
           .run();
