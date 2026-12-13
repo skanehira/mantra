@@ -44,6 +44,14 @@ export type ConversationStoreHooks = {
   changed?(): void;
 };
 
+type ReadFailure = "not_found" | "failed" | null;
+
+function classifyReadFailure(error: unknown): ReadFailure {
+  return error instanceof ConversationApiError && error.code === "not_found"
+    ? "not_found"
+    : "failed";
+}
+
 export class ConversationStore {
   readonly id: string;
   state: { data: Snapshot | null; version: number };
@@ -66,6 +74,10 @@ export class ConversationStore {
   private readonly observedMessages = new WeakMap<Event, number>();
   private replay: { through: number } | null = null;
   private nextFetch = 0;
+  private nextRead = 0;
+  private readonly readListeners = new Set<() => void>();
+  private readonly failed = { detail: false, events: false };
+  private missing = false;
   private appliedFetch = 0;
   private supersededThrough = 0;
   private providerRevision = 0;
@@ -120,6 +132,27 @@ export class ConversationStore {
     this.signals = { ...this.signals, ...change };
     this.workingListeners.forEach((listener) => listener());
   }
+  subscribeRead = (listener: () => void) => {
+    this.readListeners.add(listener);
+    return () => {
+      this.readListeners.delete(listener);
+    };
+  };
+  readFailure = (): ReadFailure => {
+    if (this.missing) return "not_found";
+    return this.failed.detail || this.failed.events ? "failed" : null;
+  };
+  private setFailure(part: "detail" | "events", failure: ReadFailure) {
+    const previous = this.readFailure();
+    this.failed[part] = failure !== null;
+    if (failure === "not_found") {
+      this.missing = true;
+      this.nextRead++;
+      this.supersedeFetches();
+    }
+    if (part === "events" && !failure && !this.failed.detail) this.missing = false;
+    if (previous !== this.readFailure()) this.readListeners.forEach((listener) => listener());
+  }
   async load(current?: () => boolean): Promise<boolean> {
     if (!(await this.read(current))) return false;
     this.emit();
@@ -127,27 +160,48 @@ export class ConversationStore {
   }
   async read(current?: () => boolean): Promise<boolean> {
     const replay = this.replay;
+    const read = ++this.nextRead;
+    const record = (failure: ReadFailure) => {
+      if (read === this.nextRead && (!current || current())) this.setFailure("events", failure);
+    };
+    const events = (after: number) =>
+      this.api.events(this.id, after).catch((error: unknown) => {
+        record(classifyReadFailure(error));
+        throw error;
+      });
     let after = this.contiguousSeq;
-    let [, page] = await Promise.all([
-      this.refresh(false, current),
-      this.api.events(this.id, after),
-    ]);
+    const detail = this.refresh(false, current).then(
+      () => null,
+      (error: unknown) => {
+        if (!this.state.data || this.missing) throw error;
+        if (this.failed.detail) record("failed");
+        return { error };
+      },
+    );
+    const [failure, first] = await Promise.all([detail, events(after)]);
+    let page = first;
     const snapshotSeq = this.state.data?.conversation.lastSeq ?? 0;
     let firstPage = true;
     for (;;) {
-      if (current && !current()) return false;
+      if (read !== this.nextRead || (current && !current())) return false;
       for (const event of [...page.events].sort((a, b) => a.seq - b.seq)) this.receiveEvent(event);
       const next = page.events.at(-1)?.seq ?? after;
-      const needsCatchUp = firstPage && this.contiguousSeq < snapshotSeq;
+      const needsCatchUp =
+        this.contiguousSeq < page.lastSeq || (firstPage && this.contiguousSeq < snapshotSeq);
       if (!page.hasMore && !needsCatchUp) {
         if (replay?.through === Infinity) replay.through = next;
+        record(null);
+        if (failure) throw failure.error;
         await this.refreshProviderBoundary(current);
         return !current || current();
       }
-      if (page.hasMore && next <= after) throw new Error("会話の続きが読み込めませんでした");
+      if ((page.hasMore && next <= after) || (!firstPage && this.contiguousSeq <= after)) {
+        record("failed");
+        throw new Error("会話の続きが読み込めませんでした");
+      }
       after = page.hasMore ? next : this.contiguousSeq;
       firstPage = false;
-      page = await this.api.events(this.id, after);
+      page = await events(after);
     }
   }
   private async refreshProviderBoundary(current?: () => boolean): Promise<void> {
@@ -164,29 +218,44 @@ export class ConversationStore {
     const request = ++this.nextFetch;
     const draft = this.draft;
     const version = draft.readVersion();
-    const pending = this.api.get(this.id).then((data) => {
-      const revision = data.conversation.providerRevision ?? 0;
-      if (request <= this.supersededThrough || (current && !current())) return;
-      if (
-        revision < this.providerRevision ||
-        (revision === this.providerRevision && request < this.appliedFetch)
-      )
-        return;
-      const changed = revision > (this.state.data?.conversation.providerRevision ?? 0);
-      this.providerRevision = revision;
-      this.appliedFetch = request;
-      if (
-        !this.state.data &&
-        !preserveDraft &&
-        this.draft === draft &&
-        draft.readVersion() === version &&
-        !draft.dirty()
-      )
-        draft.loadInitial(data.draft);
-      this.adopt(data, changed || preserveDraft || this.draft !== draft, version);
-    });
+    const pending = this.api.get(this.id).then(
+      (data) => {
+        const revision = data.conversation.providerRevision ?? 0;
+        if (request <= this.supersededThrough || (current && !current())) return;
+        if (
+          revision < this.providerRevision ||
+          (revision === this.providerRevision && request < this.appliedFetch)
+        )
+          return;
+        const changed = revision > (this.state.data?.conversation.providerRevision ?? 0);
+        this.providerRevision = revision;
+        this.appliedFetch = request;
+        if (
+          !this.state.data &&
+          !preserveDraft &&
+          this.draft === draft &&
+          draft.readVersion() === version &&
+          !draft.dirty()
+        )
+          draft.loadInitial(data.draft);
+        this.adopt(data, changed || preserveDraft || this.draft !== draft, version);
+        if (request === this.nextFetch) this.setFailure("detail", null);
+      },
+      (error: unknown) => {
+        if (
+          request === this.nextFetch &&
+          request > this.supersededThrough &&
+          (!current || current())
+        )
+          this.setFailure("detail", classifyReadFailure(error));
+        throw error;
+      },
+    );
     this.latestRefresh = pending;
     return pending;
+  }
+  get latestProviderRevision(): number {
+    return this.providerRevision;
   }
   get expectedProviderRevision(): number | undefined {
     return this.state.data?.conversation.providerRevision;
@@ -272,7 +341,10 @@ export class ConversationStore {
   async switchProvider(provider: Provider, expectedRevision: number): Promise<void> {
     try {
       const saved = await this.api.switchProvider(this.id, provider, expectedRevision);
-      this.providerRevision = Math.max(this.providerRevision, saved.providerRevision);
+      if (saved.providerRevision > this.providerRevision) {
+        this.providerRevision = saved.providerRevision;
+        this.emit();
+      }
     } catch (error) {
       await this.refresh(true).catch(() => {});
       throw error;
@@ -418,7 +490,11 @@ export class ConversationStore {
     const pending = this.state.data?.pendingAnswers;
     return pending && pending.questionSeq === this.question?.seq ? pending.answers : {};
   }
-  receive(message: ServerMessage): void {
+  receive(message?: ServerMessage): void {
+    if (!message) {
+      void this.load().catch(() => {});
+      return;
+    }
     if (message.topic !== `conversation:${this.id}`) return;
     if (
       message.type === "changed" &&

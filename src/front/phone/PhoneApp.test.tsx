@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { IssueView } from "../../shared/issue/schema";
 import { board, card, inboxFixture } from "../lib/inbox.test-support";
 import { IssueApiError } from "../pages/issue/issue-api";
@@ -34,6 +34,42 @@ async function openApp(url: string, issue: () => Promise<IssueView> = async () =
   await openPhone(services);
   return fixture;
 }
+
+it("キーボードで画面が狭くなると高さを合わせ、拡大中のスクロールでは返事欄を動かさない", async () => {
+  const viewport = Object.assign(new EventTarget(), { scale: 1, height: 800, offsetTop: 0 });
+  vi.stubGlobal("visualViewport", viewport);
+  try {
+    await openApp("/conversations/c1");
+    const reply = screen.getByRole("textbox", { name: "返事" });
+    const { style } = reply.closest<HTMLElement>(".phone-viewport")!;
+    const area = () => ({
+      height: style.getPropertyValue("--phone-height"),
+      top: style.getPropertyValue("--phone-top"),
+    });
+
+    viewport.height = 420;
+    viewport.dispatchEvent(new Event("resize"));
+    expect(area()).toEqual({ height: "420px", top: "0px" });
+
+    Object.assign(viewport, { scale: 2, height: 210 });
+    viewport.dispatchEvent(new Event("resize"));
+    viewport.offsetTop = 100;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(area()).toEqual({ height: "420px", top: "0px" });
+
+    viewport.height = 400;
+    viewport.dispatchEvent(new Event("resize"));
+    expect(area()).toEqual({ height: "800px", top: "0px" });
+
+    Object.assign(viewport, { scale: 1, height: 420 });
+    viewport.dispatchEvent(new Event("resize"));
+    viewport.offsetTop = 15;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(area()).toEqual({ height: "420px", top: "15px" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it("スレッドの URL を開くと、スレッドの会話を読み込む", async () => {
   const fixture = await openApp("/conversations/c1?thread=t1");

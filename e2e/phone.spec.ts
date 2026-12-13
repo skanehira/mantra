@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
@@ -169,6 +169,55 @@ test("（US-081）スマホで会話を始めると、その会話の画面が�
   await expect(page.getByRole("button", { name: "画像 1 / 1" })).toBeVisible();
   await expect(page.getByText("画像を見て、崩れを直します。")).toBeVisible();
   await capture(page, "画像を添えた最初の指示が会話に並び、AI が作業を始める");
+});
+
+test("（US-081）スマホの最初の指示でスキルとファイルを絞ってタップし、送ると両方を含む文が会話に届く", async ({
+  page,
+  request,
+}) => {
+  const home = process.env.SUKUNA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(created).toBeOK();
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const file = join(home, "shop-api", "order-stock.ts");
+  writeFileSync(file, "export const stock = 0;", { flag: "wx" });
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    const reply = page.getByRole("textbox", { name: "返事" });
+    await reply.tap();
+    await capture(page, "空の会話で最初の指示を書き始める");
+    await page.keyboard.insertText("/dev");
+    const candidates = page.getByRole("group", { name: "補完の候補" });
+    const skill = candidates.getByRole("button", { name: "/dev-spec", exact: true });
+    await expect(skill).toBeVisible();
+    await capture(page, "/dev でスキルの候補を絞る");
+    await skill.tap();
+    await expect(candidates).toBeHidden();
+    await expect(reply).toBeFocused();
+    await page.keyboard.insertText("@stock");
+    const path = candidates.getByRole("button", { name: "order-stock.ts" });
+    await expect(path).toBeVisible();
+    await capture(page, "スキルを選び、続けて @stock でファイルの候補を絞る");
+    await path.tap();
+    await expect(candidates).toBeHidden();
+    await expect(reply).toBeFocused();
+    await page.keyboard.insertText("を確認して");
+    await capture(page, "パスを選び、同じ入力欄で続きを書く");
+    await page.getByRole("button", { name: "送る", exact: true }).tap();
+    const sent = page
+      .getByRole("main")
+      .locator("p")
+      .filter({ hasText: /^あなた · / })
+      .locator("xpath=following-sibling::*[1][self::p]")
+      .filter({ hasText: /^\/dev-spec @order-stock\.ts を確認して$/ });
+    await expect(sent).toBeVisible();
+    await capture(page, "送った発言にスキルとファイルパスが残る");
+  } finally {
+    rmSync(file);
+  }
 });
 
 test("（US-081）スマホで Markdown の表を開くと、列を揃えた表で出て、画面より広い表は表だけを横に送って読める", async ({

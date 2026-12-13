@@ -13,7 +13,9 @@ import { isSubagentRecord, recordOwners } from "../../../shared/conversation/sub
 import type { MotionPreference } from "../../components/working-line";
 import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
-import { matchSkills } from "../../lib/conversation/completion-sources";
+import type { CompletionAnswer } from "../../buffer/completion-window";
+import { loadingSkills } from "../../lib/conversation/completion";
+import { usePromptCompletion } from "../PromptCompletion";
 import type {
   ConversationEnvironment,
   ConversationStore,
@@ -31,7 +33,7 @@ import {
   stoppedText,
   type ConversationLine,
 } from "../../lib/conversation/lines";
-import type { Commands, ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
+import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import type { RecapApi } from "../../lib/recap/api";
 import { openPosition } from "../../lib/recap/open-position";
@@ -63,7 +65,15 @@ import {
   type PhoneStockServices,
   type SelectionTracker,
 } from "../stock";
-import { notFoundMessage, ScreenMessage, Sheet, SheetButton, TopBar } from "../parts";
+import {
+  notFoundMessage,
+  RefreshNotice,
+  ScreenMessage,
+  Sheet,
+  SheetButton,
+  TopBar,
+  type PhoneNotices,
+} from "../parts";
 import type { PhoneNavigation } from "../routes";
 import { ConversationWorking, StatusRow, StatusSheet } from "../StatusRow";
 import { UndoBar, UndoController } from "../undo-bar/UndoBar";
@@ -73,7 +83,7 @@ export type PhoneConversationServices = {
   store(this: void, id: string): ConversationStore;
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
-  api: Pick<ConversationApi, "upload" | "commands">;
+  api: Pick<ConversationApi, "upload">;
   recap: Pick<RecapApi, "read" | "recent">;
   progress?: ProgressApi;
   unsent: UnsentStore;
@@ -121,83 +131,12 @@ const toolTypes = new Set(["tool_use", "tool_result", "permission_decision"]);
 const messageMs = 3000;
 const retractPending = "送った発言を取り消しています。入力欄は、取り消しの結果が出てから使えます";
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
-const skillsTimeoutMs = 30_000;
-const skillsRetryMs = 1_000;
 const firstInstructionHint =
   "指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。";
 
-type SkillList = { commands: Commands["commands"] | null; failure: string | null };
-
-class PhoneSkills {
-  private list: SkillList = { commands: null, failure: null };
-  private request = 0;
-  private cancelRetry: (() => void) | null = null;
-  private readonly listeners = new Set<() => void>();
-  private readonly id: string;
-  private readonly api: Pick<ConversationApi, "commands">;
-  private readonly clock: Pick<ConversationEnvironment, "now" | "schedule">;
-  constructor(
-    id: string,
-    api: Pick<ConversationApi, "commands">,
-    clock: Pick<ConversationEnvironment, "now" | "schedule">,
-  ) {
-    this.id = id;
-    this.api = api;
-    this.clock = clock;
-  }
-  snapshot = (): SkillList => this.list;
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    if (this.listeners.size === 1) this.load();
-    return () => {
-      this.listeners.delete(listener);
-      if (this.listeners.size === 0) this.stop();
-    };
-  };
-  providerChanged(): void {
-    this.stop();
-    this.settle({ commands: null, failure: null });
-    if (this.listeners.size > 0) this.load();
-  }
-  private stop(): void {
-    this.request += 1;
-    this.cancelRetry?.();
-    this.cancelRetry = null;
-  }
-  private settle(list: SkillList): void {
-    this.list = list;
-    this.listeners.forEach((listener) => listener());
-  }
-  private load(): void {
-    this.stop();
-    const request = this.request;
-    const started = this.clock.now();
-    this.list = { ...this.list, failure: null };
-    const ask = () => {
-      this.api.commands(this.id).then(
-        (response) => {
-          if (request !== this.request) return;
-          if (!response.loading) this.settle({ commands: response.commands, failure: null });
-          else if (this.clock.now() - started >= skillsTimeoutMs)
-            this.settle({
-              ...this.list,
-              failure: "スキルの一覧を読み込めませんでした: 30 秒たっても届きませんでした",
-            });
-          else this.cancelRetry = this.clock.schedule(ask, skillsRetryMs);
-        },
-        (error: unknown) => {
-          if (request !== this.request) return;
-          this.settle({ ...this.list, failure: reason(error) });
-        },
-      );
-    };
-    ask();
-  }
-}
-
 class PhoneConversation {
   readonly undo: UndoController;
-  readonly skills: PhoneSkills;
+  private providerRevision = 0;
   readonly nonce: string;
   loaded = false;
   message: string | null = null;
@@ -234,7 +173,6 @@ class PhoneConversation {
     this.services = services;
     this.nonce = services.env.id();
     const { actions, env } = services;
-    this.skills = new PhoneSkills(store.id, services.api, env);
     this.undo = new UndoController(
       {
         send: {
@@ -301,7 +239,10 @@ class PhoneConversation {
       if (this.loaded) this.notify(notice);
     });
     const stopConnection = this.services.connection.subscribe(() => {
-      if (this.services.connection.snapshot()) this.saveUnsaved();
+      if (this.services.connection.snapshot()) {
+        this.services.stock.completion.providerChanged(this.store.id);
+        this.saveUnsaved();
+      }
     });
     const stopVisibility = this.services.visibility.subscribe((visible) => {
       this.tracking.visibility(visible);
@@ -341,6 +282,7 @@ class PhoneConversation {
     this.listeners.forEach((listener) => listener());
   }
   async load(tail: boolean): Promise<Opening> {
+    this.services.stock.completion.providerChanged(this.store.id);
     await this.store.load();
     const conversation = this.store.state.data!.conversation;
     const opening = rememberOpening(
@@ -537,7 +479,6 @@ class PhoneConversation {
       if (event.seq <= this.seenSeq) continue;
       this.seenSeq = event.seq;
       if (event.type === "provider_changed") {
-        this.skills.providerChanged();
         if (this.localAnswers && this.localAnswers.seq < event.seq) {
           this.localAnswers = null;
           this.cancelAnswerSave?.();
@@ -547,6 +488,11 @@ class PhoneConversation {
         if (saved && saved.questionSeq < event.seq)
           this.services.unsent.keepAnswers(this.store.id, null);
       }
+    }
+    const revision = this.store.latestProviderRevision;
+    if (revision > this.providerRevision) {
+      this.providerRevision = revision;
+      this.services.stock.completion.providerChanged(this.store.id);
     }
     this.updateReplyUndo();
   }
@@ -1364,26 +1310,24 @@ function Composer({
 }) {
   const store = conversation.store;
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
+  const viewer = useSyncExternalStore(navigation.subscribe, navigation.viewer);
+  const [spec] = useState(() => conversation.services.stock.completion.spec(store.id));
+  const completion = usePromptCompletion(
+    spec,
+    (text) => conversation.edit(text),
+    !sheet && !viewer && !conversation.retracting,
+    navigation.takeInputFocus,
+  );
   const content = store.draft.content();
   const lines = content.text.split("\n").length;
-  const attached = content.images.map((id, index) => ({
-    url: conversationImageUrl(store.id, id),
-    alt: `画像 ${index + 1} / ${content.images.length}`,
-  }));
   const upload = async (files: FileList | null) => {
     navigation.closeSheet();
     await conversation.upload([...(files ?? [])]);
   };
   return (
-    <div className="shrink-0 border-t border-line bg-surface p-2">
-      <AttachedImages
-        images={attached}
-        uploading={conversation.uploading}
-        disabled={conversation.retracting}
-        onOpen={(index) => navigation.openViewer(attached, index)}
-        onRemove={(index) => conversation.removeImage(content.images[index])}
-      />
-      <div className="flex items-end gap-1">
+    <div className="phone-composer flex shrink-0 flex-col gap-2 border-t border-line bg-surface p-2 compact-prompt:gap-1 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:border-0 inline-prompt:p-0 landscape-prompt:w-2/3">
+      {completion.panel}
+      <div className="flex shrink-0 items-end gap-1 inline-prompt:min-w-0 inline-prompt:flex-1">
         <button
           type="button"
           aria-label="足す"
@@ -1394,34 +1338,23 @@ function Composer({
           <span aria-hidden="true" className="button-icon button-icon-add" />
         </button>
         <textarea
-          ref={(element) => {
-            if (element && navigation.takeInputFocus()) element.focus();
-          }}
+          {...completion.input}
           aria-label="返事"
           placeholder={fresh ? "最初の指示を書く" : "返事を書く"}
           rows={Math.min(6, Math.max(1, lines))}
           value={content.text}
           disabled={conversation.retracting}
-          className="min-h-11 flex-1 resize-none rounded border border-line px-2 py-2 text-base disabled:opacity-50"
-          onChange={(event) => conversation.edit(event.target.value)}
+          className="max-h-[min(10.125rem,30cqh)] min-h-11 min-w-0 flex-1 field-sizing-content resize-none rounded border border-line px-2 py-2 text-base compact-prompt:max-h-11 inline-prompt:min-w-11 disabled:opacity-50"
         />
         <button
           type="button"
           disabled={conversation.sending || conversation.sendingNow || conversation.retracting}
-          className="button-content h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
+          className="button-content h-11 min-w-11 shrink-0 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
           onClick={() => void conversation.send()}
         >
           送る
         </button>
       </div>
-      {conversation.unsent ? (
-        <p role="alert" className="px-1 pt-1 text-[13px] text-wait">
-          未送信: {conversation.unsent}
-        </p>
-      ) : null}
-      {conversation.imagesLost ? (
-        <p className="px-1 pt-1 text-[13px] text-muted">画像は添え直してください</p>
-      ) : null}
       {sheet === "add" ? (
         <Sheet title="足す" onClose={navigation.closeSheet}>
           <label className="block min-h-11 border-b border-line px-4 py-3 text-[15px] has-disabled:opacity-50">
@@ -1439,7 +1372,11 @@ function Composer({
         </Sheet>
       ) : null}
       {sheet === "skills" ? (
-        <SkillSheet conversation={conversation} onClose={navigation.closeSheet} />
+        <SkillSheet
+          conversation={conversation}
+          skills={completion.skills}
+          onClose={navigation.closeSheet}
+        />
       ) : null}
     </div>
   );
@@ -1447,30 +1384,30 @@ function Composer({
 
 function SkillSheet({
   conversation,
+  skills,
   onClose,
 }: {
   conversation: PhoneConversation;
+  skills?: CompletionAnswer;
   onClose: () => void;
 }) {
-  const { commands, failure } = useSyncExternalStore(
-    conversation.skills.subscribe,
-    conversation.skills.snapshot,
-  );
   return (
     <Sheet title="スキル" onClose={onClose}>
-      {failure !== null ? (
-        <p className="px-4 py-3 text-[13px] text-wait">{failure}</p>
-      ) : commands === null ? (
-        <p className="px-4 py-3 text-[13px] text-muted">スキルを読み込んでいます…</p>
+      {skills?.kind === "message" ? (
+        <p
+          className={`px-4 py-3 text-[13px] ${skills === loadingSkills ? "text-muted" : "text-wait"}`}
+        >
+          {skills.text}
+        </p>
       ) : (
-        matchSkills(commands, "").map((command) => (
+        skills?.items.map((item) => (
           <SheetButton
-            key={command.name}
-            label={`/${command.name}`}
+            key={item.insert}
+            label={item.label}
             disabled={conversation.retracting}
             onPress={() => {
               const text = conversation.store.draft.content().text;
-              conversation.edit(`/${command.name} ${text}`);
+              conversation.edit(`${item.insert} ${text}`);
               onClose();
             }}
           />
@@ -1787,12 +1724,14 @@ function ConversationView({
   navigation,
   title,
   parent,
+  notices,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
   navigation: PhoneNavigation;
   title: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent: string | null;
+  notices?: PhoneNotices;
 }) {
   const { store, services } = conversation;
   useViewerScope(navigation.closeViewer);
@@ -1800,7 +1739,13 @@ function ConversationView({
   const [closing, setClosing] = useState<RemainingRow[]>([]);
   const [busy, setBusy] = useState(false);
   const notify = (text: string) => conversation.notify(text);
-  const { session, host, tracker } = usePhoneStock(store.id, services, notify, navigation, store);
+  const { session, host, tracker, failure } = usePhoneStock(
+    store.id,
+    services,
+    notify,
+    navigation,
+    store,
+  );
   const stock = session!;
   const connected = useSyncExternalStore(
     services.connection.subscribe,
@@ -1916,67 +1861,114 @@ function ConversationView({
             ]
           : []),
       ];
+  const { images } = store.draft.content();
+  const attached = images.map((id, index) => ({
+    url: conversationImageUrl(store.id, id),
+    alt: `画像 ${index + 1} / ${images.length}`,
+  }));
   return (
     <>
-      <TopBar
-        title={heading}
-        onBack={navigation.back}
-        actions={
-          <>
-            <span className="shrink-0 text-xs text-muted">
-              {providerNames[data.conversation.provider]}
-            </span>
-            {working ? (
-              <button
-                type="button"
-                className="button-content h-11 min-w-11 px-2 text-[15px] font-bold text-wait"
-                onClick={() => conversation.undo.dispatch({ type: "request", operation: "stop" })}
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] [container:chat/size]">
+        <div className="phone-chat-body col-start-1 row-start-1 min-h-0 [container:prompt/size]">
+          <div className="phone-chat-layout flex h-full flex-col landscape-prompt:flex-row">
+            <div className="phone-chat-scroll flex flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
+              {notices?.banner}
+              <TopBar
+                title={heading}
+                onBack={navigation.back}
+                actions={
+                  <>
+                    <span className="shrink-0 text-xs text-muted">
+                      {providerNames[data.conversation.provider]}
+                    </span>
+                    {working ? (
+                      <button
+                        type="button"
+                        className="button-content h-11 min-w-11 px-2 text-[15px] font-bold text-wait"
+                        onClick={() =>
+                          conversation.undo.dispatch({ type: "request", operation: "stop" })
+                        }
+                      >
+                        止める
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label="この会話"
+                      className="button-content h-11 min-w-11"
+                      onClick={() => navigation.openSheet("more")}
+                    >
+                      <span aria-hidden="true" className="button-icon button-icon-more" />
+                    </button>
+                  </>
+                }
+              />
+              <QuestionBand conversation={conversation} stocked={stockCount(stock)} />
+              <main
+                ref={(element) => conversation.followTail(element)}
+                className="min-h-11 flex-1 overflow-y-auto"
+                onScroll={(event) => conversation.scrolledBy(event.currentTarget)}
+                onClick={tracker.clearOnTap}
               >
-                止める
-              </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label="この会話"
-              className="button-content h-11 min-w-11"
-              onClick={() => navigation.openSheet("more")}
+                <Timeline
+                  conversation={conversation}
+                  opening={opening}
+                  stock={stock}
+                  tracker={tracker}
+                  onOpenImages={navigation.openViewer}
+                />
+                {fresh ? (
+                  <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
+                ) : null}
+              </main>
+              <ConversationStatus conversation={conversation} connected={connected} />
+              <SelectionBar
+                tracker={tracker}
+                onCompose={parent ? null : (kind, quote) => stock.compose(kind, heading, quote)}
+              />
+              <div className="shrink-0 bg-surface px-2 pt-2 empty:hidden">
+                <AttachedImages
+                  images={attached}
+                  uploading={conversation.uploading}
+                  disabled={conversation.retracting}
+                  onOpen={(index) => navigation.openViewer(attached, index)}
+                  onRemove={(index) => conversation.removeImage(images[index])}
+                />
+              </div>
+            </div>
+            <Composer conversation={conversation} navigation={navigation} fresh={fresh} />
+          </div>
+        </div>
+        <UndoBar controller={conversation.undo}>
+          {failure}
+          {notices?.flash}
+          {conversation.message ? (
+            <p
+              role="alert"
+              className="relative z-[11] max-h-[max(2.75rem,15cqh)] overflow-y-auto bg-ink px-4 py-2 text-[13px] break-all text-surface"
             >
-              <span aria-hidden="true" className="button-icon button-icon-more" />
-            </button>
-          </>
-        }
-      />
-      <QuestionBand conversation={conversation} stocked={stockCount(stock)} />
-      <main
-        ref={(element) => conversation.followTail(element)}
-        className="flex-1 overflow-y-auto"
-        onScroll={(event) => conversation.scrolledBy(event.currentTarget)}
-        onClick={tracker.clearOnTap}
-      >
-        <Timeline
-          conversation={conversation}
-          opening={opening}
-          stock={stock}
-          tracker={tracker}
-          onOpenImages={navigation.openViewer}
-        />
-        {fresh ? <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p> : null}
-      </main>
-      {conversation.message ? (
-        <p
-          role="alert"
-          className="relative z-[11] shrink-0 bg-ink px-4 py-2 text-[13px] text-surface"
-        >
-          {conversation.message}
-        </p>
-      ) : null}
-      <ConversationStatus conversation={conversation} connected={connected} />
-      <UndoBar controller={conversation.undo} />
-      <SelectionBar
-        tracker={tracker}
-        onCompose={parent ? null : (kind, quote) => stock.compose(kind, heading, quote)}
-      />
-      <Composer conversation={conversation} navigation={navigation} fresh={fresh} />
+              {conversation.message}
+            </p>
+          ) : null}
+          {conversation.unsent || conversation.imagesLost ? (
+            <div className="flex gap-2 bg-surface px-2">
+              {conversation.unsent ? (
+                <p
+                  role="alert"
+                  className="min-w-0 max-h-[min(2.75rem,100cqh-46px)] overflow-y-auto break-all text-[13px] text-wait"
+                >
+                  未送信: {conversation.unsent}
+                </p>
+              ) : null}
+              {conversation.imagesLost ? (
+                <p className="min-w-0 max-h-[min(2.75rem,100cqh-46px)] overflow-y-auto break-all text-[13px] text-muted">
+                  画像は添え直してください
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </UndoBar>
+      </div>
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet === "more" ? (
         <Sheet title={parent ? "このスレッド" : "この会話"} onClose={navigation.closeSheet}>
@@ -2069,17 +2061,24 @@ export function ConversationScreen({
   tail,
   services,
   navigation,
+  issueStale,
   title = conversationTitle,
   parent = null,
+  notices,
 }: {
   id: string;
   tail: boolean;
   services: PhoneConversationServices;
   navigation: PhoneNavigation;
+  issueStale?: boolean;
   title?: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent?: string | null;
+  notices?: PhoneNotices;
 }) {
   const [conversation] = useState(() => new PhoneConversation(services.store(id), services));
+  const [viewNavigation] = useState(() =>
+    issueStale === undefined ? navigation : navigation.issueSheets("threads"),
+  );
   useSyncExternalStore(conversation.subscribe, conversation.snapshot);
   const {
     data: opening,
@@ -2090,38 +2089,49 @@ export function ConversationScreen({
     revalidateOnReconnect: false,
     revalidateIfStale: false,
   });
-  if (error && !opening)
+  const { store } = conversation;
+  const failure = useSyncExternalStore(store.subscribeRead, store.readFailure);
+  const missing = issueStale !== undefined && opening && failure === "not_found";
+  if ((error && !opening) || missing)
     return (
       <>
+        {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <ScreenMessage
           message={
-            error instanceof ConversationApiError && error.code === "not_found"
+            missing || (error instanceof ConversationApiError && error.code === "not_found")
               ? notFoundMessage
               : reason(error)
           }
           navigation={navigation}
           onReload={() => void mutate()}
         />
+        {notices?.flash}
       </>
     );
   if (!opening || !conversation.store.state.data)
     return (
       <>
+        {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <p role="status" className="flex-1 p-4 text-[13px] text-muted">
           読み込んでいます
         </p>
+        {notices?.flash}
       </>
     );
   return (
-    <ConversationView
-      conversation={conversation}
-      opening={opening}
-      navigation={navigation}
-      title={title}
-      parent={parent}
-    />
+    <>
+      {issueStale || (issueStale !== undefined && failure) ? <RefreshNotice /> : null}
+      <ConversationView
+        conversation={conversation}
+        opening={opening}
+        navigation={viewNavigation}
+        title={title}
+        parent={parent}
+        notices={notices}
+      />
+    </>
   );
 }
 

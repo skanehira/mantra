@@ -33,6 +33,8 @@ type Files =
   | { kind: "ready"; files: string[]; truncated: boolean }
   | { kind: "failed"; message: string };
 
+export const loadingSkills = { kind: "message", text: "スキルを読み込んでいます…" } as const;
+export const loadingFiles = { kind: "message", text: "ファイルを読み込んでいます…" } as const;
 const skillsTimeoutMs = 30_000;
 const skillsRetryMs = 1_000;
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
@@ -155,7 +157,7 @@ export class ConversationCompletion {
       query: (term) => {
         const { commands, failure } = skills.list;
         if (failure !== null) return { kind: "message", text: failure };
-        if (commands === null) return { kind: "message", text: "スキルを読み込んでいます…" };
+        if (commands === null) return loadingSkills;
         return { kind: "items", items: matchSkills(commands, term).map(skillItem) };
       },
     };
@@ -194,7 +196,7 @@ export class ConversationCompletion {
             kind: "message",
             text: `ファイルの一覧を読み込めませんでした: ${files.message}`,
           };
-        if (files.kind !== "ready") return { kind: "message", text: "ファイルを読み込んでいます…" };
+        if (files.kind !== "ready") return loadingFiles;
         return {
           kind: "items",
           items: matchFiles(files.files, term).map(fileItem),
@@ -221,7 +223,7 @@ export class ConversationCompletion {
           kind: "message",
           text: `ファイルの一覧を読み込めませんでした: ${reason(state.error)}`,
         };
-      if (state.kind === "loading") return { kind: "message", text: "ファイルを読み込んでいます…" };
+      if (state.kind === "loading") return loadingFiles;
       const { listing } = state;
       if (listing.status === "unreadable")
         return { kind: "message", text: `ディレクトリを読めません: ${directory}` };

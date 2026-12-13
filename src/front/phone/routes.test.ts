@@ -268,3 +268,22 @@ it("画像のビューアの「閉じる」を押すと、戻り終える前に�
 
   expect({ closing, backs }).toEqual({ closing: null, backs: ["/conversations/c1"] });
 });
+
+it("ストックの「直す」からブラウザで戻って進んでも入力欄は開かず、「戻る」で会話の前へ移る", () => {
+  const browser = memoryWindow("/");
+  const navigation = createHistoryNavigation(browser);
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/conversations/c1");
+  navigation.openSheet("stock");
+  navigation.openSheet("prompt");
+  expect(navigation.sheet()).toBe("prompt");
+
+  browser.history.back();
+  expect(navigation.sheet()).toBeNull();
+  browser.history.go(1);
+  expect(navigation.sheet()).toBeNull();
+  navigation.back();
+
+  stop();
+  expect(navigation.current()).toBe("/");
+});

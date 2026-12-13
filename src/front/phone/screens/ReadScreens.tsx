@@ -8,16 +8,11 @@ import { percent, taskRows, taskStates } from "../../lib/timeline-lines";
 import type { ServerMessage } from "../../../shared/ws";
 import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
-import { Loading, ScreenMessage, TopBar } from "../parts";
+import { Loading, notFoundMessage, RefreshNotice, ScreenMessage, TopBar } from "../parts";
 import { quoteLineAttribute, type QuoteLines } from "../quote";
 import type { FileScope, PhoneNavigation } from "../routes";
-import {
-  SelectionBar,
-  StockPromptSheet,
-  usePhoneStock,
-  type PhoneSelection,
-  type PhoneStockServices,
-} from "../stock";
+import { SelectionBar, StockPromptSheet, usePhoneStock, type PhoneStockContext } from "../stock";
+import { useScreenData } from "./use-screen-data";
 
 export type PhoneFilesApi = {
   list(this: void, id: string): Promise<FilesResponse>;
@@ -194,39 +189,60 @@ export function FilesScreen({
   );
 }
 
-export function FileScreen({
-  scope,
-  path,
-  line,
-  files,
-  stock,
-  selection,
-  notify,
-  navigation,
-}: {
+type FileScreenProps = {
   scope: FileScope;
   path: string;
   line: number | null;
   files: PhoneFilesApi;
-  stock: PhoneStockServices;
-  selection: PhoneSelection;
+  services: PhoneStockContext;
   notify: (text: string) => void;
   navigation: PhoneNavigation;
-}) {
+};
+
+export function FileScreen(props: FileScreenProps) {
+  const { files, scope, path, navigation } = props;
+  const [opened, setOpened] = useState(false);
+  const { data, error, failure, invalidPath, mutate } = useScreenData(
+    ["phone-file", scope.collection, scope.id, path],
+    () => files.content(scope.id, path),
+  );
+  if (data && !opened) setOpened(true);
+  if (!data && (error || failure))
+    return (
+      <ScreenMessage
+        message={opened && invalidPath ? notFoundMessage : (failure ?? reason(error))}
+        navigation={navigation}
+        onReload={() => void mutate()}
+      />
+    );
+  const name = path.split("/").at(-1) ?? path;
+  if (!data) return <Loading title={name} onBack={navigation.back} />;
+  return (
+    <>
+      {error ? <RefreshNotice /> : null}
+      <FileView {...props} data={data} name={name} />
+    </>
+  );
+}
+
+function FileView({
+  scope,
+  path,
+  line,
+  services,
+  notify,
+  navigation,
+  data,
+  name,
+}: FileScreenProps & { data: FileContentResponse; name: string }) {
   const conversation = scope.collection === "conversations" ? scope.id : null;
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     conversation,
-    { stock, selection },
+    services,
     notify,
     navigation,
   );
   const [scrolled, setScrolled] = useState(false);
-  const { data, error } = useSWR(["phone-file", scope.collection, scope.id, path], () =>
-    files.content(scope.id, path),
-  );
-  const name = path.split("/").at(-1) ?? path;
-  if (error) return <ScreenMessage message={reason(error)} navigation={navigation} />;
-  if (!data) return <Loading title={name} onBack={navigation.back} />;
   const texts = data.kind === "text" ? data.content.split(/\r\n?|\n/) : [];
   const lines: QuoteLines = {
     source: { kind: "file", path, positions: texts.map((_, index) => ({ line: index + 1 })) },
@@ -274,6 +290,7 @@ export function FileScreen({
         tracker={tracker}
         onCompose={session ? (kind, quote) => session.compose(kind, path, quote) : null}
       />
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
     </>
   );

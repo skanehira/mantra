@@ -1,5 +1,5 @@
 import { foldOpen } from "../../lib/files/markdown-fold";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import type { DesignResponse } from "../../../shared/api/design";
 import type { PrCheck, PrFile, PrResponse } from "../../../shared/api/pr";
@@ -11,14 +11,15 @@ import { designSource, type PrPosition } from "../../lib/stock/quote";
 import type { StockSession } from "../../lib/stock/session";
 import { designLines, designSubmission } from "../../pages/issue/design-lines";
 import { assignedIssueConversation } from "../../pages/issue/issue-head-lines";
-import { IssueApiError } from "../../pages/issue/issue-api";
 import { useViewerScope } from "../images";
 import { Markdown, FoldHeading, useFoldStates, type OpenImages } from "../Markdown";
 import {
   Footer,
+  withNotices,
+  type PhoneNotices,
   Loading,
-  notFoundMessage,
   primaryButton,
+  RefreshNotice,
   ScreenMessage,
   secondaryButton,
   Sheet,
@@ -32,6 +33,7 @@ import { ConversationScreen } from "./ConversationScreen";
 import { IssueNewScreen } from "./CreateScreens";
 import { issueStates } from "./ListScreens";
 import { UnavailableScreen } from "./ReadScreens";
+import { useScreenData } from "./use-screen-data";
 
 const unchanged = () => 0;
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
@@ -274,24 +276,45 @@ function DesignLines({
   });
 }
 
-function DesignReview({ issue, services }: { issue: IssueView; services: PhoneServices }) {
+function DesignReview({
+  issue,
+  services,
+  issueStale,
+}: {
+  issue: IssueView;
+  services: PhoneServices;
+  issueStale: boolean;
+}) {
   const { navigation } = services;
-  const { data, error, mutate } = useSWR(["phone-design", issue.id], () =>
-    services.design.get(issue.id),
+  const assigned = issue.conversations.findLast((item) => item.kind === "design")?.id;
+  const { data, error, failure, stale, mutate } = useScreenData(
+    ["phone-design", issue.id],
+    () => services.design.get(issue.id),
+    { assigned, owner: (value) => value.designConversationId },
   );
-  if (error)
+  if (failure || (!data && error))
     return (
       <>
         <TopBar title={issueTitle(issue)} onBack={navigation.back} />
         <ScreenMessage
-          message={reason(error)}
+          message={failure ?? reason(error)}
           navigation={navigation}
           onReload={() => void mutate()}
         />
       </>
     );
   if (!data) return <Loading title={issueTitle(issue)} onBack={navigation.back} />;
-  return <DesignReviewView issue={issue} design={data} services={services} />;
+  return (
+    <>
+      {issueStale || stale ? <RefreshNotice /> : null}
+      <DesignReviewView
+        key={data.designConversationId}
+        issue={issue}
+        design={data}
+        services={services}
+      />
+    </>
+  );
 }
 
 function DesignReviewView({
@@ -303,11 +326,11 @@ function DesignReviewView({
   design: DesignResponse;
   services: PhoneServices;
 }) {
-  const { navigation } = services;
+  const [navigation] = useState(services.navigation.issueSheets);
   useViewerScope(navigation.closeViewer);
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet) === "feedback";
   const { busy, run } = useAction(services);
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     design.designConversationId,
     services.conversations,
     services.flash.show,
@@ -357,6 +380,7 @@ function DesignReviewView({
           </button>
         </Footer>
       ) : null}
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet ? (
         <TextSheet
@@ -474,22 +498,41 @@ function PrFileDiff({
   );
 }
 
-function PrReview({ issue, services }: { issue: IssueView; services: PhoneServices }) {
+function PrReview({
+  issue,
+  services,
+  issueStale,
+}: {
+  issue: IssueView;
+  services: PhoneServices;
+  issueStale: boolean;
+}) {
   const { navigation } = services;
-  const { data, error, mutate } = useSWR(["phone-pr", issue.id], () => services.pr.get(issue.id));
-  if (error)
+  const assigned = issue.conversations.findLast((item) => item.kind === "impl")?.id;
+  const { data, error, failure, stale, mutate } = useScreenData(
+    ["phone-pr", issue.id],
+    () => services.pr.get(issue.id),
+    { assigned, owner: (value) => value.implConversationId },
+  );
+  const wrongOwner = data?.fetchError && assigned && assigned !== data.implConversationId;
+  if (failure || (!data && error) || wrongOwner)
     return (
       <>
         <TopBar title={issueTitle(issue)} onBack={navigation.back} />
         <ScreenMessage
-          message={reason(error)}
+          message={data?.fetchError ?? failure ?? reason(error)}
           navigation={navigation}
           onReload={() => void mutate()}
         />
       </>
     );
   if (!data) return <Loading title={issueTitle(issue)} onBack={navigation.back} />;
-  return <PrReviewView issue={issue} pr={data} services={services} />;
+  return (
+    <>
+      {issueStale || stale || data.fetchError ? <RefreshNotice /> : null}
+      <PrReviewView key={data.implConversationId} issue={issue} pr={data} services={services} />
+    </>
+  );
 }
 
 function PrReviewView({
@@ -501,13 +544,13 @@ function PrReviewView({
   pr: PrResponse;
   services: PhoneServices;
 }) {
-  const { navigation } = services;
+  const [navigation] = useState(services.navigation.issueSheets);
   useViewerScope(navigation.closeViewer);
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet) === "feedback";
   const [body, setBody] = useState(false);
   const { busy, run } = useAction(services);
   const conversation = pr.implConversationId;
-  const { session, host, tracker } = usePhoneStock(
+  const { session, host, tracker, failure } = usePhoneStock(
     conversation,
     services.conversations,
     services.flash.show,
@@ -663,6 +706,7 @@ function PrReviewView({
           ) : null}
         </Footer>
       ) : null}
+      {failure}
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet ? (
         <TextSheet
@@ -782,85 +826,90 @@ function IssueSummary({ issue, services }: { issue: IssueView; services: PhoneSe
   );
 }
 
-function IssueConversation({
-  issue,
-  tail,
-  services,
-}: {
-  issue: IssueView;
-  tail: boolean;
-  services: PhoneServices;
-}) {
-  const conversation = assignedIssueConversation(issue);
-  if (!conversation) return <IssueSummary issue={issue} services={services} />;
-  return (
-    <ConversationScreen
-      key={conversation.id}
-      id={conversation.id}
-      tail={tail}
-      services={services.conversations}
-      navigation={services.navigation}
-      title={() => issueTitle(issue)}
-    />
-  );
-}
-
 export function IssueScreen({
+  notices,
   id,
   page,
   tail,
   services,
 }: {
   id: string;
+  notices: PhoneNotices;
   page: IssuePage;
   tail: boolean;
   services: PhoneServices;
 }) {
-  const { data: issue, error } = useSWR(["phone-issue", id], () => services.issues.get(id));
+  const {
+    data: issue,
+    error,
+    failure,
+  } = useScreenData(["phone-issue", id], () => services.issues.get(id));
   const { mutate } = useSWRConfig();
   const [watch] = useState(
     () => () =>
       services.watchIssue(id, () => {
-        for (const key of ["phone-issue", "phone-design", "phone-pr"]) void mutate([key, id]);
+        void mutate(
+          (key) =>
+            Array.isArray(key) &&
+            key[1] === id &&
+            ["phone-issue", "phone-design", "phone-pr"].includes(key[0]),
+        );
       }),
   );
   useSyncExternalStore(watch, unchanged);
   useSyncExternalStore(services.inbox.inbox.subscribe, services.inbox.inbox.snapshot);
-  if (page === "unavailable") return <UnavailableScreen navigation={services.navigation} />;
-  if (error)
-    return (
+  const show = (content: ReactNode) => withNotices(notices, content);
+  if (page === "unavailable") return show(<UnavailableScreen navigation={services.navigation} />);
+  const screen = page === "state" ? issue && issueScreen(issue) : page;
+  const keep =
+    screen === "design" ||
+    screen === "diff" ||
+    (screen === "conversation" && issue && assignedIssueConversation(issue));
+  if (failure || (error && (!issue || !keep)))
+    return show(
       <>
         <TopBar title="issue" onBack={services.navigation.back} />
         <ScreenMessage
-          message={
-            error instanceof IssueApiError && error.code === "not_found"
-              ? notFoundMessage
-              : reason(error)
-          }
+          message={failure ?? reason(error)}
           navigation={services.navigation}
           onReload={services.reload}
         />
-      </>
+      </>,
     );
-  if (!issue) return <Loading title="issue" onBack={services.navigation.back} />;
-  const screen = page === "state" ? issueScreen(issue) : page;
+  if (!issue) return show(<Loading title="issue" onBack={services.navigation.back} />);
   switch (screen) {
     case "design":
-      return <DesignReview issue={issue} services={services} />;
+      return show(<DesignReview issue={issue} services={services} issueStale={!!error} />);
     case "diff":
-      return <PrReview issue={issue} services={services} />;
+      return show(<PrReview issue={issue} services={services} issueStale={!!error} />);
     case "stopped":
-      return <StoppedIssue issue={issue} services={services} />;
+      return show(<StoppedIssue issue={issue} services={services} />);
     case "summary":
-      return <IssueSummary issue={issue} services={services} />;
+      return show(<IssueSummary issue={issue} services={services} />);
     case "new":
     case "edit":
-      return issue.state === "draft" ? (
-        <IssueNewScreen project={issue.projectId} draft={issue} services={services} />
-      ) : (
-        <UnavailableScreen navigation={services.navigation} />
+      return show(
+        issue.state === "draft" ? (
+          <IssueNewScreen project={issue.projectId} draft={issue} services={services} />
+        ) : (
+          <UnavailableScreen navigation={services.navigation} />
+        ),
       );
-    case "conversation":
-      return <IssueConversation issue={issue} tail={tail} services={services} />;
+    case "conversation": {
+      const conversation = assignedIssueConversation(issue);
+      if (!conversation) return show(<IssueSummary issue={issue} services={services} />);
+      return (
+        <ConversationScreen
+          key={conversation.id}
+          issueStale={!!error}
+          id={conversation.id}
+          tail={tail}
+          services={services.conversations}
+          navigation={services.navigation}
+          title={() => issueTitle(issue)}
+          notices={notices}
+        />
+      );
+    }
   }
 }

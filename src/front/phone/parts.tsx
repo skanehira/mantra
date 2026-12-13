@@ -201,30 +201,40 @@ export function Sheet({
   title,
   onClose,
   closeLabel = "閉じる",
+  fitInput,
+  details,
   children,
 }: {
   title: string;
   onClose: () => void;
   closeLabel?: string;
+  fitInput?: boolean;
+  details?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-end bg-ink/30" onClick={onClose}>
+    <div
+      className={`phone-sheet fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-label={title}
-        className="max-h-[80%] overflow-y-auto rounded-t-xl bg-surface pb-4"
+        className={`${fitInput ? "phone-stock-sheet flex max-h-full flex-col compact-prompt:pb-0" : "max-h-[80%]"} overflow-y-auto rounded-t-xl bg-surface pb-4`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center border-b border-line px-4">
-          <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
-          <button
-            type="button"
-            className="button-content h-11 min-w-11 text-accent"
-            onClick={onClose}
-          >
-            {closeLabel}
-          </button>
+        <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
+          <div className="flex shrink-0 items-center border-b border-line px-4">
+            <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
+            <button
+              type="button"
+              className="button-content h-11 min-w-11 text-accent"
+              onClick={onClose}
+            >
+              {closeLabel}
+            </button>
+          </div>
+          {details}
         </div>
         {children}
       </div>
@@ -293,6 +303,17 @@ export function TabBar({
 }
 
 export const notFoundMessage = "開いた対象が見つかりません。一覧から選び直してください";
+
+export function RefreshNotice() {
+  return (
+    <p
+      role="status"
+      className="phone-refresh sticky top-0 z-[1] order-first shrink-0 overflow-y-auto bg-surface px-1 text-center text-xs text-wait"
+    >
+      再読み込みに失敗しました。前の内容を表示しています
+    </p>
+  );
+}
 
 export function ScreenMessage({
   message,
@@ -363,10 +384,31 @@ export function createFlash(
   };
 }
 
-export function FlashLine({ flash }: { flash: Pick<Flash, "snapshot" | "subscribe"> }) {
+export type PhoneNotices = { banner: ReactNode; flash: ReactNode };
+
+export function withNotices(notices: PhoneNotices, content: ReactNode) {
+  return (
+    <>
+      {notices.banner}
+      {content}
+      {notices.flash}
+    </>
+  );
+}
+
+export function FlashLine({
+  flash,
+  className = "",
+}: {
+  flash: Pick<Flash, "snapshot" | "subscribe">;
+  className?: string;
+}) {
   const text = useSyncExternalStore(flash.subscribe, flash.snapshot);
   return text ? (
-    <p role="alert" className="relative z-[11] shrink-0 bg-ink px-4 py-2 text-[13px] text-surface">
+    <p
+      role="alert"
+      className={`relative z-[11] shrink-0 bg-ink px-4 py-2 text-[13px] text-surface ${className}`}
+    >
       {text}
     </p>
   ) : null;

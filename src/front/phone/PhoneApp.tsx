@@ -11,6 +11,7 @@ import { createConversationActions } from "../lib/conversation/actions";
 import { createConversationApi, createConversationRequest } from "../lib/conversation/api";
 import type { Conversation } from "../lib/conversation/types";
 import type { ConversationWorkspaceChoice } from "../../shared/conversation/api";
+import { ConversationCompletion } from "../lib/conversation/completion";
 import { ConversationStore } from "../lib/conversation/conversation-store";
 import { createProgressApi } from "../lib/conversation/work-monitor";
 import { createInboxApi, InboxStore } from "../lib/inbox-store";
@@ -29,7 +30,14 @@ import { createFilesApi } from "../lib/files/api";
 import { createStockApi } from "../lib/stock/api";
 import { createWorktreeApi } from "../lib/worktree-api";
 import { ImageViewer, type Orientation } from "./images";
-import { createFlash, FlashLine, TabBar, type Flash } from "./parts";
+import {
+  createFlash,
+  FlashLine,
+  TabBar,
+  withNotices,
+  type Flash,
+  type PhoneNotices,
+} from "./parts";
 import {
   createHistoryNavigation,
   issuePage,
@@ -167,7 +175,9 @@ function Screen({
   url,
   overlay,
   services,
+  notices,
 }: {
+  notices: PhoneNotices;
   url: string;
   overlay: PhoneOverlay | null;
   services: PhoneServices;
@@ -236,6 +246,7 @@ function Screen({
     case "conversation":
       return (
         <ConversationScreen
+          notices={notices}
           id={screen.thread ?? screen.id}
           tail={screen.tail}
           services={services.conversations}
@@ -245,7 +256,13 @@ function Screen({
       );
     case "issue":
       return (
-        <IssueScreen id={screen.id} page={issuePage(url)} tail={screen.tail} services={services} />
+        <IssueScreen
+          notices={notices}
+          id={screen.id}
+          page={issuePage(url)}
+          tail={screen.tail}
+          services={services}
+        />
       );
     case "issue-new":
       return <IssueNewScreen project={screen.project} services={services} />;
@@ -265,8 +282,7 @@ function Screen({
           path={screen.path}
           line={screen.line}
           files={services.files(screen.scope.collection)}
-          stock={services.conversations.stock}
-          selection={services.conversations.selection}
+          services={services.conversations}
           notify={services.flash.show}
           navigation={navigation}
         />
@@ -297,26 +313,59 @@ function screenKey(url: string, overlay: PhoneOverlay | null): string {
   return url;
 }
 
+function fitPhoneToViewport(element: HTMLDivElement | null) {
+  const viewport = element?.ownerDocument.defaultView?.visualViewport;
+  if (!element || !viewport) return;
+  const fit = () => {
+    const { height, offsetTop, scale } = viewport;
+    const zoomed = scale > 1;
+    element.style.setProperty("--phone-height", `${zoomed ? height * scale : height}px`);
+    element.style.setProperty("--phone-top", `${zoomed ? 0 : offsetTop}px`);
+  };
+  fit();
+  viewport.addEventListener("resize", fit);
+  viewport.addEventListener("scroll", fit);
+  return () => {
+    viewport.removeEventListener("resize", fit);
+    viewport.removeEventListener("scroll", fit);
+  };
+}
+
 export function PhoneApp({ services }: { services: PhoneServices }) {
   const url = useSyncExternalStore(services.navigation.subscribe, services.navigation.current);
   const overlay = useSyncExternalStore(services.navigation.subscribe, services.navigation.overlay);
   const updated = useSyncExternalStore(services.update.subscribe, services.update.snapshot);
+  const banner = updated ? (
+    <div
+      role="alert"
+      className="phone-update flex shrink-0 items-center gap-2 bg-ink px-4 text-[13px] text-surface"
+    >
+      <span className="flex-1 py-2">新しい版があります。再読み込みしてください</span>
+      <button type="button" className="h-11 font-bold text-sel" onClick={services.reload}>
+        再読み込み
+      </button>
+    </div>
+  ) : null;
+  const notices = { banner, flash: <FlashLine flash={services.flash} /> };
+  const screen = (
+    <Screen
+      notices={notices}
+      key={screenKey(url, overlay)}
+      url={url}
+      overlay={overlay}
+      services={services}
+    />
+  );
+  const { kind } = phoneScreen(url);
   return (
-    <div className="flex h-full flex-col bg-ground text-ink">
-      {updated ? (
-        <div
-          role="alert"
-          className="flex shrink-0 items-center gap-2 bg-ink px-4 text-[13px] text-surface"
-        >
-          <span className="flex-1 py-2">新しい版があります。再読み込みしてください</span>
-          <button type="button" className="h-11 font-bold text-sel" onClick={services.reload}>
-            再読み込み
-          </button>
-        </div>
-      ) : null}
-      <Screen key={screenKey(url, overlay)} url={url} overlay={overlay} services={services} />
+    <div
+      ref={fitPhoneToViewport}
+      className="phone-viewport relative top-[var(--phone-top,0px)] flex h-[var(--phone-height,100%)] flex-col bg-ground text-ink"
+    >
+      {!overlay && (kind === "conversation" || kind === "issue")
+        ? screen
+        : withNotices(notices, screen)}
       <ViewerLayer navigation={services.navigation} orientation={services.orientation} />
-      <FlashLine flash={services.flash} />
     </div>
   );
 }
@@ -451,10 +500,7 @@ export function mountPhone(): void {
       store.connection(routing.connected());
       store.expectReplay();
       const topic = `conversation:${store.id}`;
-      const unsubscribe = routing.subscribe(topic, (message) => {
-        if (message) store.receive(message);
-        else void store.load().catch(() => {});
-      });
+      const unsubscribe = routing.subscribe(topic, (message) => store.receive(message));
       void store.settleReplay().catch(() => {});
       const unshow = routing.show(topic);
       return () => {
@@ -491,6 +537,7 @@ export function mountPhone(): void {
     motion: reducedMotionPreference(window),
     flash: flash.show,
     stock: {
+      completion: new ConversationCompletion(api, env),
       api: createStockApi(request),
       id: env.id,
       watch: (id, receive) => routing.subscribe(`conversation:${id}`, receive),

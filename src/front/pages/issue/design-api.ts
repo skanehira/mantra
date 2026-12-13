@@ -6,6 +6,7 @@ import {
   rejectDesignResponseSchema,
 } from "../../../shared/api/design";
 import { errorResponseSchema } from "../../../shared/api";
+import { IssueApiError } from "./issue-api";
 
 export function createDesignApi(fetcher: typeof fetch) {
   async function request<T>(path: string, schema: z.ZodType<T>, input?: object): Promise<T> {
@@ -22,7 +23,9 @@ export function createDesignApi(fetcher: typeof fetch) {
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const failure = errorResponseSchema.safeParse(body);
-      throw new Error(failure.success ? failure.data.error.message : "設計を取得できませんでした");
+      throw failure.success
+        ? new IssueApiError(failure.data.error.code, failure.data.error.message)
+        : new Error("設計を取得できませんでした");
     }
     return schema.parse(body);
   }
