@@ -1,6 +1,24 @@
 @import "tailwindcss";
 @import "./styles/fonts.css";
 
+@custom-variant compact-prompt {
+  @container prompt (height < 21.25rem) {
+    @slot;
+  }
+}
+
+@custom-variant inline-prompt {
+  @container prompt (height < 9.25rem) {
+    @slot;
+  }
+}
+
+@custom-variant landscape-prompt {
+  @container prompt (height < 5.625rem) and (width >= 34rem) {
+    @slot;
+  }
+}
+
 @theme {
   --color-ground: #f4f5f7;
   --color-surface: #ffffff;
@@ -20,6 +38,37 @@
 }
 
 @layer components {
+  .phone-feedback {
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .phone-feedback > * {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  @container chat (height < 14rem) {
+    .phone-feedback > * {
+      flex-basis: 0;
+    }
+  }
+
+  @container chat (height >= 8.375rem) {
+    .phone-feedback > [role="status"] {
+      flex-basis: 100%;
+    }
+  }
+
+  @container chat (height < 5.625rem) {
+    .phone-feedback:has(> [role]) {
+      grid-area: 1 / 2;
+      width: 33cqw;
+      align-items: center;
+    }
+  }
+
   .button-content {
     display: inline-flex;
     align-items: center;

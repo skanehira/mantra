@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
+import type { ConversationCompletion } from "../lib/conversation/completion";
 import type { ConversationStore } from "../lib/conversation/conversation-store";
 import type { Quote, StockItem, StockSendInput, Thread } from "../../shared/stock";
 import type { ServerMessage } from "../../shared/ws";
@@ -7,6 +8,7 @@ import type { StockApi } from "../lib/stock/api";
 import { quoteSummary } from "../lib/stock/quote";
 import { label, StockSession, type StockHost, type StockPrompt } from "../lib/stock/session";
 import { Sheet } from "./parts";
+import { fitPromptToViewport, usePromptCompletion } from "./PromptCompletion";
 import type { PhoneNavigation } from "./routes";
 import { quoteBetween, selectionPoints, type QuoteLines } from "./quote";
 
@@ -15,6 +17,7 @@ export type PhoneSelection = {
   subscribe(this: void, listener: () => void): () => void;
 };
 export type PhoneStockServices = {
+  completion: ConversationCompletion;
   api: StockApi;
   id(this: void): string;
   watch(this: void, id: string, receive: (message?: ServerMessage) => void): () => void;
@@ -52,11 +55,8 @@ export class PhoneStockHost implements StockHost {
     pending: boolean;
   } = { prompt: null, promptId: 0, text: "", pending: false };
   private readonly message: (text: string) => void;
-  private readonly sheet: Pick<PhoneNavigation, "sheet" | "openSheet" | "closeSheet">;
-  constructor(
-    message: (text: string) => void,
-    sheet: Pick<PhoneNavigation, "sheet" | "openSheet" | "closeSheet">,
-  ) {
+  readonly sheet: PhoneNavigation;
+  constructor(message: (text: string) => void, sheet: PhoneNavigation) {
     this.message = message;
     this.sheet = sheet;
   }
@@ -78,7 +78,7 @@ export class PhoneStockHost implements StockHost {
     this.sheet.openSheet("prompt");
   }
   private hide(): void {
-    this.update({ prompt: null });
+    this.update({ prompt: null, pending: false });
     if (this.sheet.sheet() === "prompt") this.sheet.closeSheet();
   }
   closeWhenLeft = () => {
@@ -88,19 +88,20 @@ export class PhoneStockHost implements StockHost {
     this.update({ text });
   }
   async submit(): Promise<boolean> {
-    const { prompt, promptId, text, pending } = this.state;
+    const { prompt, text, pending } = this.state;
     if (!prompt || pending) return false;
     this.update({ pending: true });
     try {
       const result = await prompt.submit(text);
-      if (result === false) return false;
-      if (this.state.promptId === promptId) this.hide();
+      if (result === false || this.state.prompt !== prompt || this.state.text !== text)
+        return false;
+      this.hide();
       return true;
     } catch (error) {
       this.notify(reason(error));
       return false;
     } finally {
-      if (this.state.pending) this.update({ pending: false });
+      if (this.state.prompt === prompt) this.update({ pending: false });
     }
   }
   close(): void {
@@ -179,15 +180,33 @@ export function usePhoneStock(
   const [value] = useState(() => {
     const host = new PhoneStockHost(notify, navigation);
     const session = id
-      ? new StockSession(id, services.stock.api, host, services.stock.id, undefined, {
-          current: () => conversation?.snapshot().data?.conversation,
-          sync: (error) => conversation?.syncProviderOnConflict(error),
-        })
+      ? new StockSession(
+          id,
+          services.stock.api,
+          host,
+          services.stock.id,
+          services.stock.completion,
+          {
+            current: () => conversation?.snapshot().data?.conversation,
+            sync: (error) => conversation?.syncProviderOnConflict(error),
+          },
+        )
       : null;
     const subscribe = (listener: () => void) => {
       if (!session) return () => {};
       const stopSession = session.subscribe(listener);
-      const stopWatch = services.stock.watch(session.id, (message) => session.receive(message));
+      const { completion } = services.stock;
+      if (!conversation) completion.providerChanged(session.id);
+      const stopWatch = services.stock.watch(session.id, (message) => {
+        if (
+          !conversation &&
+          (!message ||
+            message.type === "resync" ||
+            (message.type === "event" && message.payload.type === "provider_changed"))
+        )
+          completion.providerChanged(session.id);
+        session.receive(message);
+      });
       const stopNavigation = navigation.subscribe(host.closeWhenLeft);
       void session.load();
       return () => {
@@ -241,33 +260,36 @@ export function SelectionBar({
   );
 }
 
-export function StockPromptSheet({
+function StockInput({
   host,
+  prompt,
+  text,
+  pending,
   onStocked,
 }: {
   host: PhoneStockHost;
+  prompt: StockPrompt;
+  text: string;
+  pending: boolean;
   onStocked: () => void;
 }) {
-  const { prompt, text, pending } = useSyncExternalStore(host.subscribe, host.snapshot);
-  if (!prompt) return null;
+  const viewer = useSyncExternalStore(host.sheet.subscribe, host.sheet.viewer);
+  const completion = usePromptCompletion(prompt.completion!, (value) => host.edit(value), !viewer);
   return (
-    <Sheet title={prompt.label} onClose={() => host.close()}>
-      <div className="flex flex-col gap-2 px-4 py-2">
-        <p className="text-xs text-muted">{prompt.target}</p>
-        <blockquote className="max-h-24 overflow-y-auto border-l-2 border-line pl-2 text-[13px] whitespace-pre-wrap text-muted">
-          {prompt.quote.join("\n")}
-        </blockquote>
+    <div className="flex min-h-0 flex-col gap-2 px-4 py-2 compact-prompt:shrink-0 compact-prompt:gap-1 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:px-1 inline-prompt:py-0">
+      {completion.panel}
+      <div className="flex min-h-24 flex-col gap-2 compact-prompt:h-11 compact-prompt:min-h-11 compact-prompt:flex-row inline-prompt:min-w-0 inline-prompt:flex-1 inline-prompt:gap-1">
         <textarea
+          {...completion.input}
           aria-label={prompt.label}
           rows={3}
           value={text}
-          className="rounded border border-line p-2 text-base"
-          onChange={(event) => host.edit(event.target.value)}
+          className="min-h-11 min-w-0 resize-none compact-prompt:flex-1 inline-prompt:min-w-11 rounded border border-line p-2 text-base"
         />
         <button
           type="button"
           disabled={pending}
-          className="h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
+          className="h-11 shrink-0 rounded bg-accent px-3 text-[15px] font-bold text-surface inline-prompt:px-1 disabled:opacity-50"
           onClick={() =>
             void host.submit().then((stocked) => {
               if (stocked) onStocked();
@@ -277,6 +299,41 @@ export function StockPromptSheet({
           {prompt.verb}
         </button>
       </div>
+    </div>
+  );
+}
+
+export function StockPromptSheet({
+  host,
+  onStocked,
+}: {
+  host: PhoneStockHost;
+  onStocked: () => void;
+}) {
+  const { prompt, promptId, text, pending } = useSyncExternalStore(host.subscribe, host.snapshot);
+  if (!prompt) return null;
+  return (
+    <Sheet
+      title={prompt.label}
+      fitInput={fitPromptToViewport}
+      onClose={() => host.close()}
+      details={
+        <div className="flex flex-col gap-2 px-4 pt-2">
+          <p className="shrink-0 truncate text-xs text-muted">{prompt.target}</p>
+          <blockquote className="max-h-24 min-h-5 overflow-y-auto border-l-2 border-line pl-2 text-[13px] whitespace-pre-wrap text-muted">
+            {prompt.quote.join("\n")}
+          </blockquote>
+        </div>
+      }
+    >
+      <StockInput
+        key={promptId}
+        host={host}
+        prompt={prompt}
+        text={text}
+        pending={pending}
+        onStocked={onStocked}
+      />
     </Sheet>
   );
 }

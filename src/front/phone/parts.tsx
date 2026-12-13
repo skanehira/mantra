@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useSyncExternalStore, type MouseEvent, type ReactNode, type RefCallback } from "react";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
 
@@ -201,30 +201,41 @@ export function Sheet({
   title,
   onClose,
   closeLabel = "閉じる",
+  fitInput,
+  details,
   children,
 }: {
   title: string;
   onClose: () => void;
   closeLabel?: string;
+  fitInput?: RefCallback<HTMLDivElement>;
+  details?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-end bg-ink/30" onClick={onClose}>
+    <div
+      ref={fitInput}
+      className={`fixed inset-x-0 top-[var(--prompt-top,0px)] bottom-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "[container:prompt/size]" : ""}`}
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-label={title}
-        className="max-h-[80%] overflow-y-auto rounded-t-xl bg-surface pb-4"
+        className={`${fitInput ? "flex max-h-full flex-col compact-prompt:pb-0" : "max-h-[80%]"} overflow-y-auto rounded-t-xl bg-surface pb-4`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center border-b border-line px-4">
-          <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
-          <button
-            type="button"
-            className="button-content h-11 min-w-11 text-accent"
-            onClick={onClose}
-          >
-            {closeLabel}
-          </button>
+        <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
+          <div className="flex shrink-0 items-center border-b border-line px-4">
+            <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
+            <button
+              type="button"
+              className="button-content h-11 min-w-11 text-accent"
+              onClick={onClose}
+            >
+              {closeLabel}
+            </button>
+          </div>
+          {details}
         </div>
         {children}
       </div>

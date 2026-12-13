@@ -11,6 +11,7 @@ import { createConversationActions } from "../lib/conversation/actions";
 import { createConversationApi, createConversationRequest } from "../lib/conversation/api";
 import type { Conversation } from "../lib/conversation/types";
 import type { ConversationWorkspaceChoice } from "../../shared/conversation/api";
+import { ConversationCompletion } from "../lib/conversation/completion";
 import { ConversationStore } from "../lib/conversation/conversation-store";
 import { createProgressApi } from "../lib/conversation/work-monitor";
 import { createInboxApi, InboxStore } from "../lib/inbox-store";
@@ -167,7 +168,9 @@ function Screen({
   url,
   overlay,
   services,
+  banner,
 }: {
+  banner: ReactNode;
   url: string;
   overlay: PhoneOverlay | null;
   services: PhoneServices;
@@ -236,6 +239,7 @@ function Screen({
     case "conversation":
       return (
         <ConversationScreen
+          banner={banner}
           id={screen.thread ?? screen.id}
           tail={screen.tail}
           services={services.conversations}
@@ -301,20 +305,27 @@ export function PhoneApp({ services }: { services: PhoneServices }) {
   const url = useSyncExternalStore(services.navigation.subscribe, services.navigation.current);
   const overlay = useSyncExternalStore(services.navigation.subscribe, services.navigation.overlay);
   const updated = useSyncExternalStore(services.update.subscribe, services.update.snapshot);
+  const banner = updated ? (
+    <div
+      role="alert"
+      className="flex shrink-0 items-center gap-2 bg-ink px-4 text-[13px] text-surface"
+    >
+      <span className="flex-1 py-2">新しい版があります。再読み込みしてください</span>
+      <button type="button" className="h-11 font-bold text-sel" onClick={services.reload}>
+        再読み込み
+      </button>
+    </div>
+  ) : null;
   return (
     <div className="flex h-full flex-col bg-ground text-ink">
-      {updated ? (
-        <div
-          role="alert"
-          className="flex shrink-0 items-center gap-2 bg-ink px-4 text-[13px] text-surface"
-        >
-          <span className="flex-1 py-2">新しい版があります。再読み込みしてください</span>
-          <button type="button" className="h-11 font-bold text-sel" onClick={services.reload}>
-            再読み込み
-          </button>
-        </div>
-      ) : null}
-      <Screen key={screenKey(url, overlay)} url={url} overlay={overlay} services={services} />
+      {overlay || phoneScreen(url).kind !== "conversation" ? banner : null}
+      <Screen
+        banner={banner}
+        key={screenKey(url, overlay)}
+        url={url}
+        overlay={overlay}
+        services={services}
+      />
       <ViewerLayer navigation={services.navigation} orientation={services.orientation} />
       <FlashLine flash={services.flash} />
     </div>
@@ -491,6 +502,7 @@ export function mountPhone(): void {
     motion: reducedMotionPreference(window),
     flash: flash.show,
     stock: {
+      completion: new ConversationCompletion(api, env),
       api: createStockApi(request),
       id: env.id,
       watch: (id, receive) => routing.subscribe(`conversation:${id}`, receive),

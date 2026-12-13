@@ -1129,7 +1129,7 @@ it("送信に失敗した返事から縮小の「×」で画像を外して送�
   ]);
 });
 
-it("送信の応答を待つあいだに画像を足して送信が失敗すると、開き直したときに「未送信」と「画像は添え直してください」を出す", async () => {
+it("送信の応答を待つあいだに画像を足して送信が失敗すると、開き直したときに入力欄の下に「未送信」と「画像は添え直してください」を出す", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
   let fail = () => {};
   fixture.api.send.mockImplementationOnce(
@@ -1156,6 +1156,8 @@ it("送信の応答を待つあいだに画像を足して送信が失敗する�
 
   await open(fixture);
 
+  expect(screen.getByRole("alert")).toAppearAfter(replyBox());
+  expect(screen.getByText("画像は添え直してください")).toAppearAfter(replyBox());
   expect({
     text: replyBox().value,
     notice: screen.getByRole("alert").textContent,

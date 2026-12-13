@@ -188,6 +188,9 @@ export class ConversationStore {
     this.latestRefresh = pending;
     return pending;
   }
+  get latestProviderRevision(): number {
+    return this.providerRevision;
+  }
   get expectedProviderRevision(): number | undefined {
     return this.state.data?.conversation.providerRevision;
   }
@@ -272,7 +275,10 @@ export class ConversationStore {
   async switchProvider(provider: Provider, expectedRevision: number): Promise<void> {
     try {
       const saved = await this.api.switchProvider(this.id, provider, expectedRevision);
-      this.providerRevision = Math.max(this.providerRevision, saved.providerRevision);
+      if (saved.providerRevision > this.providerRevision) {
+        this.providerRevision = saved.providerRevision;
+        this.emit();
+      }
     } catch (error) {
       await this.refresh(true).catch(() => {});
       throw error;

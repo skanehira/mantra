@@ -419,6 +419,10 @@
       ]
     },
     {
+      "match": "^/dev-spec @order-stock[.]ts を確認して$",
+      "steps": [{ "text": "在庫の処理を確認します。" }, { "end": "success" }]
+    },
+    {
       "match": "^この画面の崩れを直して$",
       "steps": [{ "text": "画像を見て、崩れを直します。" }, { "end": "success" }]
     },

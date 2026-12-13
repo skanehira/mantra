@@ -2,6 +2,7 @@ import { emptyUsageWindowsResponse } from "../../shared/status-line";
 import { vi } from "vite-plus/test";
 import { fullMotion } from "../components/working-line";
 import { createConversationActions } from "../lib/conversation/actions";
+import { ConversationCompletion } from "../lib/conversation/completion";
 import { ConversationStore } from "../lib/conversation/conversation-store";
 import type { ConversationApi, Event, Snapshot } from "../lib/conversation/types";
 import type { PhoneConversationServices } from "./screens/ConversationScreen";
@@ -193,8 +194,12 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     sendStock: vi.fn(async () => ({})),
     upload: vi.fn<ConversationApi["upload"]>(async () => ({ image: { id: "img" } })),
     commands: vi.fn<ConversationApi["commands"]>(async () => ({ commands: [], loading: false })),
-    files: vi.fn(async () => ({ files: [], truncated: false })),
-    directory: vi.fn(async () => ({ entries: [] }) as never),
+    files: vi.fn<ConversationApi["files"]>(async () => ({ files: [], truncated: false })),
+    directory: vi.fn<ConversationApi["directory"]>(async () => ({
+      entries: [],
+      truncated: false,
+      status: "listed",
+    })),
   } satisfies ConversationApi;
   const env = {
     clientId: "phone-tab",
@@ -316,7 +321,12 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     windows: { snapshot: () => windows, subscribe: () => () => {} },
     motion: fullMotion,
     flash: vi.fn(),
-    stock: { api: stockApi, id: env.id, watch: () => () => {} },
+    stock: {
+      completion: new ConversationCompletion(api, env),
+      api: stockApi,
+      id: env.id,
+      watch: () => () => {},
+    },
     selection: documentSelection(document),
     lifecycle,
   };
