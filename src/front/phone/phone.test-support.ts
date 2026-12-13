@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { emptyUsageWindowsResponse } from "../../shared/status-line";
 import { vi } from "vite-plus/test";
 import { fullMotion } from "../components/working-line";
@@ -351,4 +352,10 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     },
     forgetStores: () => stores.clear(),
   };
+}
+
+export function tapLink(element: HTMLElement) {
+  fireEvent.pointerDown(element, { pointerType: "touch" });
+  fireEvent.pointerUp(element, { pointerType: "touch" });
+  fireEvent.click(element, { detail: 1 });
 }

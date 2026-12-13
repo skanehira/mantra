@@ -91,6 +91,7 @@ export type WindowHandle = {
   focus(): void;
   cancelVimSearch?(): void;
   lines(): LineInfo[];
+  markdownLink?(): string | undefined;
   markdownImages?(): { urls: string[]; index: number } | null;
   markdownDiagrams?(): { urls: string[]; index: number } | null;
   position(): SavedPosition;
@@ -187,6 +188,14 @@ export type FieldDraft = {
   end: number;
   background?: boolean;
 };
+export const linkViews = [
+  "conversation",
+  "thread",
+  "stock-thread",
+  "subagent",
+  "markdown-file",
+  "project-markdown-file",
+];
 export type ControllerOptions = {
   resumeField?: FieldDraft & { interaction: number };
   workspace?: { name: string; picker: ReactNode; register: () => void; moveButton?: ReactNode };
@@ -200,6 +209,7 @@ export type ControllerOptions = {
   navigate?(url: string, entry?: string, replace?: boolean): void | Promise<void>;
   replaceViewUrl?(url: string, entry?: string): void;
   openTarget?(this: void, target: OpenTarget, context: ActionContext): boolean;
+  openLink?(url: string): void;
   back?(): boolean;
   switchMainView?(direction: number): boolean;
   prompt?(): PromptSpec | undefined;
@@ -405,6 +415,18 @@ export class BufferController {
       ime: "off",
       treeOpen,
     };
+    this.actions.register({
+      name: "link.open",
+      label: "カーソルの下のリンクを開く",
+      group: "開く・戻る",
+      where: "会話・スレッド・サブエージェント・Markdown ファイル",
+      views: linkViews,
+      run: ({ window, selection }) => {
+        if (selection) return;
+        const url = this.window(window)?.markdownLink?.();
+        if (url) this.options.openLink?.(url);
+      },
+    });
     const builtins: [string, string, string, () => void][] = [
       ["open", "開く・実行する", "開く・戻る", () => this.open()],
       ["back", "戻る", "開く・戻る", () => this.back()],

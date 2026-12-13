@@ -45,6 +45,29 @@ it("Markdown の画像を押すと、同じかたまりの別の行の画像も�
   ]);
 });
 
+it("本文と表で URL の直後にある画像を表示し、表の画像から両方を拡大できる", () => {
+  const open = vi.fn();
+  const first = "https://images.example.com/a.png";
+  const second = "https://images.example.com/b.png";
+  const text = `https://example.com/path、![前](${first})\n\n| 確認 |\n|---|\n| www.example.com/p。![後](${second}) |`;
+  render(<Markdown text={text} imageConversation={null} onOpenImages={open} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "後" }));
+  expect(screen.getAllByRole("img").map((image) => image.getAttribute("src"))).toEqual([
+    first,
+    second,
+  ]);
+  expect(open.mock.calls).toEqual([
+    [
+      [
+        { url: first, alt: "前" },
+        { url: second, alt: "後" },
+      ],
+      1,
+    ],
+  ]);
+});
+
 it("並びで読み込めなかった Markdown の画像はビューアに入れず、その画像を押してもビューアを開かない", () => {
   const open = vi.fn();
   render(

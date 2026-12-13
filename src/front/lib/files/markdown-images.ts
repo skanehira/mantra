@@ -16,7 +16,7 @@ import {
   missingFrame,
 } from "../../buffer/image-item";
 import type { Band } from "../../buffer/band";
-import { inCell } from "./markdown-ranges";
+import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
 const IMAGE_ROW = "cm-md-images";
@@ -73,7 +73,8 @@ export function imageUrl(location: string, base: ImageBase | null): string | nul
   return `/api/${scope}/files/image?path=${encodeURIComponent(relative)}`;
 }
 
-type SyntaxNode = ReturnType<typeof markdown.parse>["topNode"];
+type MarkdownTree = ReturnType<typeof markdown.parse>;
+type SyntaxNode = MarkdownTree["topNode"];
 
 export function imageLabel(alt: string): string {
   return `[画像: ${alt.replace(/\s+/g, " ")}]`;
@@ -88,21 +89,24 @@ export function imageOf(
   slice: (from: number, to: number) => string,
   base: ImageBase | null,
 ): { alt: string; url: string | null } {
-  const [opening, closing] = node.getChildren("LinkMark");
-  const location = node.getChild("URL");
+  const { opening, closing, destination } = linkParts(node);
   return {
     alt: opening && closing ? slice(opening.to, closing.from) : "",
-    url: location
-      ? imageUrl(slice(location.from, location.to).replace(/^<(.*)>$/, "$1"), base)
+    url: destination
+      ? imageUrl(slice(destination.from, destination.to).replace(/^<(.*)>$/, "$1"), base)
       : null,
   };
 }
 
-export function findImages(source: string, base: ImageBase | null): MarkdownImage[] {
+export function findImages(
+  source: string,
+  base: ImageBase | null,
+  tree?: MarkdownTree,
+): MarkdownImage[] {
   if (!hasImageSyntax(source)) return [];
   const images: MarkdownImage[] = [];
   const slice = (from: number, to: number) => source.slice(from, to);
-  markdown.parse(source).iterate({
+  (tree ?? markdown.parse(source)).iterate({
     enter(ref) {
       if (ref.name !== "Image") return undefined;
       images.push({
@@ -284,8 +288,10 @@ class ImageRow extends WidgetType {
   }
 }
 
-function imageChunk(doc: Text, from: number, to: number, base: ImageBase | null): ImageChunk {
-  const images = findImages(doc.sliceString(from, to), base).flatMap((image): ShownImage[] =>
+type ImageRange = { from: number; to: number; tree?: MarkdownTree };
+
+function imageChunk(doc: Text, { from, to, tree }: ImageRange, base: ImageBase | null): ImageChunk {
+  const images = findImages(doc.sliceString(from, to), base, tree).flatMap((image): ShownImage[] =>
     image.url === null
       ? []
       : [
@@ -305,7 +311,7 @@ export type ImageSpan = {
   from: number;
   to: number;
   band?: Band | null;
-  ranges?: { from: number; to: number }[];
+  ranges?: ImageRange[];
 };
 
 function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState {
@@ -316,7 +322,7 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
     const chunk = {
       from,
       to,
-      images: parts.flatMap((part) => imageChunk(state.doc, part.from, part.to, base).images),
+      images: parts.flatMap((part) => imageChunk(state.doc, part, base).images),
     };
     if (chunk.images.length === 0) continue;
     chunks.push(chunk);

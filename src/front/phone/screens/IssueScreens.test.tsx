@@ -19,6 +19,7 @@ import {
   createMemoryNavigation,
   memoryWindow,
   snapshot,
+  tapLink,
 } from "../phone.test-support";
 
 beforeEach(() => {
@@ -1637,3 +1638,58 @@ it("同じ描画までに異なる見出しを続けて押すと両方の本文�
   expect(screen.getByText("甲")).toBeVisible();
   expect(screen.getByText("乙")).toBeVisible();
 });
+
+const guide = "[操作ガイド](https://example.com/guide)";
+it.each([
+  {
+    label: "設計レビューの修正方針と確認点",
+    prepare: () => {
+      const { services } = reviewing();
+      vi.mocked(services.design.get).mockResolvedValue({
+        ...design,
+        policy: guide,
+        checks: ["[確認](https://example.com/check)"],
+      });
+      return services;
+    },
+    links: ["操作ガイド", "確認"],
+    urls: ["https://example.com/guide", "https://example.com/check"],
+  },
+  {
+    label: "PR の動作確認",
+    prepare: () => {
+      const { services } = waitingMerge();
+      vi.mocked(services.pr.get).mockResolvedValue({
+        ...base,
+        issueId: "i1",
+        evidence: { markdown: guide, images: [] },
+      });
+      return services;
+    },
+    open: true,
+    links: ["操作ガイド"],
+    urls: ["https://example.com/guide"],
+  },
+  {
+    label: "issue の概要",
+    prepare: () => {
+      return appServices("/issues/i1", { issues: issueApis({ state: "ready", body: guide }) })
+        .services;
+    },
+    links: ["操作ガイド"],
+    urls: ["https://example.com/guide"],
+  },
+])(
+  "（US-081）スマホの $label でリンクをタップするとそのページを開く",
+  async ({ prepare, open, links, urls }) => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      await openPhone(prepare());
+      if (open) fireEvent.click(await screen.findByRole("button", { name: "PR の本文を開く" }));
+      for (const name of links) tapLink(await screen.findByRole("link", { name }));
+      expect(opened.mock.calls).toEqual(urls.map((url) => [url, "_blank", "noopener,noreferrer"]));
+    } finally {
+      opened.mockRestore();
+    }
+  },
+);

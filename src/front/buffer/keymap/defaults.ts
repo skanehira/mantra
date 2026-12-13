@@ -56,6 +56,7 @@ const normal: [string, string][] = [
   ["]t", "timeline.next"],
   ["[t", "timeline.prev"],
   ["gf", "files.open-path"],
+  ["go", "link.open"],
   ["zo", "diff.expand"],
   ["zc", "diff.collapse"],
   ["zo", "files.folder-open"],

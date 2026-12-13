@@ -56,6 +56,25 @@ function messages(state: EditorState) {
   return sources;
 }
 
+export function sentMessages(state: EditorState) {
+  const { doc } = state;
+  const { committed } = state.field(bufferField).content;
+  const ranges = [];
+  for (let index = 0; index < committed.length; index++) {
+    const line = committed[index];
+    if (line.kind !== "text" || line.markdown || bandOf(committed, index) !== "you") continue;
+    const from = doc.line(index + 1).from;
+    while (
+      committed[index + 1]?.kind === "text" &&
+      committed[index + 1].seq === line.seq &&
+      !committed[index + 1].markdown
+    )
+      index++;
+    ranges.push({ from, to: doc.line(index + 1).to });
+  }
+  return ranges;
+}
+
 export const messageMarkdown = [
   messageSource.of({
     lines: messages,

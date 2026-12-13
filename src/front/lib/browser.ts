@@ -13,6 +13,10 @@ const historyState = z.object({
   sukunaDepth: z.number().int().nonnegative(),
   sukunaEntry: z.string().optional(),
 });
+export function openWebLink(browser: Window, url: string) {
+  browser.open(url, "_blank", "noopener,noreferrer");
+}
+
 export function watchWorkspaceHistory(
   browser: Window,
   store: WorkspaceStore,
@@ -81,6 +85,7 @@ export function createBrowserController(
     entry: initialEntry,
     newEntry,
     now: () => browser.performance.now(),
+    openLink: (url) => openWebLink(browser, url),
     navigate(destination, entry, replace) {
       if (!active) return;
       const current = parseRoute(browser.location.pathname + browser.location.search);

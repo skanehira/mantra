@@ -1,5 +1,6 @@
 import { matchReceivedText } from "../lib/files/received-text";
-import { foldField } from "../lib/files/markdown-decorations";
+import type { WebLink } from "../lib/files/markdown-links";
+import { foldField, webLinkSource, webLinkAt } from "../lib/files/markdown-decorations";
 import { useContext, useRef, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- CodeMirror の EditorView は要素の寿命に合わせて 1 度だけ作り、追記は dispatch で当てるため effect が要る
 import { useEffect } from "react";
@@ -24,6 +25,7 @@ import {
 import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
+  linkViews,
   BufferControllerContext,
   ScreenOpeningContext,
   windowId,
@@ -63,7 +65,14 @@ import {
   type TailPart,
 } from "./tail";
 import { bufferGutters } from "./gutters";
-import { messageMarkdown, toggleHeading, foldKeys, foldButton, foldMotion } from "./markdown";
+import {
+  sentMessages,
+  messageMarkdown,
+  toggleHeading,
+  foldKeys,
+  foldButton,
+  foldMotion,
+} from "./markdown";
 import { imageResized } from "./image-item";
 import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
 import {
@@ -630,6 +639,7 @@ export function Buffer({
       gutters.of(bufferGutters()),
       bufferTheme(config.side),
       messageMarkdown,
+      linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
       tailFollowing.of(config.followTail),
@@ -833,6 +843,12 @@ export function Buffer({
           ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
       },
       lines: () => view.state.field(bufferField).lines,
+      markdownLink: () => {
+        const cursor = view.state.selection.main;
+        return cursor.empty && vimMode(view) === "NORMAL"
+          ? webLinkAt(view, cursor.head)?.url
+          : undefined;
+      },
       markdownImages: () => imagesAtCursor(view),
       markdownDiagrams: () => diagramsAtCursor(view),
       flush: () => flushNow(),
@@ -945,7 +961,56 @@ export function Buffer({
       if (pressed && pressed !== "cancelled" && event.target === pressed.button)
         pressed = "cancelled";
     };
+    const linkElement = (event: MouseEvent) =>
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-link-from]")
+        : null;
+    const unmodified = (event: MouseEvent) =>
+      event.button === 0 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+    let linkPress: { link: WebLink; x: number; y: number; rects: DOMRect[] } | undefined;
+    let linkClick = false;
+    const cancelLink = () => {
+      linkPress = undefined;
+    };
+    const pressLink = (event: MouseEvent) => {
+      cancelLink();
+      const element = linkElement(event);
+      if (event.detail < 2) linkClick = !!element;
+      if (!element || !unmodified(event) || event.detail >= 2) return;
+      const link = webLinkAt(view, Number(element.dataset.linkFrom));
+      if (!link) return;
+      const group = link.labelFrom ?? link.from;
+      const parts = view.contentDOM.querySelectorAll(`[data-link-group="${group}"]`);
+      const rects = Array.from(parts).flatMap((part) => Array.from(part.getClientRects()));
+      linkPress = { link, x: event.clientX, y: event.clientY, rects };
+    };
+    const moveLink = (event: MouseEvent) => {
+      if (!linkPress) return;
+      const { clientX: x, clientY: y } = event;
+      const distance = Math.hypot(x - linkPress.x, y - linkPress.y);
+      const inside = linkPress.rects.some(
+        ({ left, right, top, bottom }) => left <= x && x < right && top <= y && y < bottom,
+      );
+      if (distance > 3 || (distance > 0 && !inside) || !view.state.selection.main.empty)
+        cancelLink();
+    };
+    const releaseLink = (event: MouseEvent) => {
+      moveLink(event);
+      const press = linkPress;
+      cancelLink();
+      if (!press || !controller || !unmodified(event)) return;
+      flushNow();
+      const link = webLinkAt(view, press.link.from);
+      if (
+        link &&
+        link.from === press.link.from &&
+        link.to === press.link.to &&
+        link.url === press.link.url
+      )
+        controller.options.openLink?.(link.url);
+    };
     const doubleClick = (event: MouseEvent) => {
+      if (linkClick || linkElement(event)) return;
       if (event.target instanceof Element && event.target.closest(foldButton)) {
         event.stopPropagation();
         return;
@@ -1085,6 +1150,11 @@ export function Buffer({
       remember();
       controller?.update({});
     };
+    view.dom.addEventListener("mousedown", pressLink, true);
+    view.dom.addEventListener("mousemove", moveLink, true);
+    view.dom.addEventListener("mouseup", releaseLink, true);
+    view.dom.addEventListener("mouseleave", cancelLink);
+    view.dom.ownerDocument.defaultView?.addEventListener("blur", cancelLink);
     view.dom.addEventListener("mousedown", pressFold, true);
     view.dom.addEventListener("keydown", keyFold, true);
     view.dom.addEventListener("focusin", focus);
@@ -1102,6 +1172,11 @@ export function Buffer({
       unmap?.();
       cm?.off("vim-mode-change", updateCursorMode);
       view.dom.removeEventListener("focusin", focus);
+      view.dom.removeEventListener("mousedown", pressLink, true);
+      view.dom.removeEventListener("mousemove", moveLink, true);
+      view.dom.removeEventListener("mouseup", releaseLink, true);
+      view.dom.removeEventListener("mouseleave", cancelLink);
+      view.dom.ownerDocument.defaultView?.removeEventListener("blur", cancelLink);
       view.dom.removeEventListener("mousedown", pressFold, true);
       view.dom.removeEventListener("keydown", keyFold, true);
       view.dom.removeEventListener("selectstart", preventButtonSelection);
