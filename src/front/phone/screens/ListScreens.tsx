@@ -1,19 +1,21 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import useSWR from "swr";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { compareInboxRows } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import type { IssueState } from "../../../shared/issue/state";
-import {
-  cardStatus,
-  implementingWell,
-  threadAnswersPrefix,
-} from "../../components/board/inbox-board";
-import type { InboxStore } from "../../lib/inbox-store";
+import { cardStatus } from "../../components/board/inbox-board";
+import { formatStageElapsed } from "../../../shared/activity/stage";
+import type { Timeline } from "../../../shared/progress/schema";
+import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import { percent, taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines";
+import type { InboxStore, ListingResource } from "../../lib/inbox-store";
+import { transitionTasks, type TaskEvent, type TaskState } from "../list-tasks/transition";
 import type { SearchResult } from "../../lib/lifecycle/api";
 import { openTarget } from "../open-target";
 import {
   LinkRow,
+  WorkLink,
   notFoundMessage,
   RowProject,
   RowStatus,
@@ -22,6 +24,7 @@ import {
   TopBar,
 } from "../parts";
 import type { PhoneNavigation } from "../routes";
+import "./ListScreens.css";
 
 type Listed = { card: InboxCard; column: ColumnName };
 const sectionTitles = { decision: "判断待ち", instruction: "指示待ち", working: "作業中" } as const;
@@ -59,18 +62,177 @@ export function inboxSections(data: InboxResponse | null) {
   };
 }
 
-function rowStatus(
-  card: InboxCard,
-  column: ColumnName,
-  now: number,
-): { text: string; tone: "wait" | "muted" } {
-  const unresponsive = column === "implementing" && card.waitingAlive === false;
-  const tone = card.section === "decision" || unresponsive ? "wait" : "muted";
-  if (column !== "implementing") return { text: cardStatus(card, column, now), tone };
-  if (unresponsive) return { text: threadAnswersPrefix(card) + card.status, tone };
-  const well = implementingWell(card, now);
-  const text = well.progress === null ? well.sentence : `${well.progress} · ${well.sentence}`;
-  return { text: threadAnswersPrefix(card) + text, tone };
+function hasProgress(column: ColumnName, card: InboxCard) {
+  return column === "implementing" && card.waitingAlive !== false && card.progress !== null;
+}
+
+function createListTasks(board: ListingResource<InboxResponse>, progress: ProgressApi | undefined) {
+  let state: TaskState = { kind: "closed", request: 0 };
+  const listeners = new Set<() => void>();
+
+  function dispatch(event: TaskEvent) {
+    let next = transitionTasks(state, event);
+    if (next.state.kind === "loading" && !next.state.sent) {
+      next = transitionTasks(next.state, { type: "send" });
+    }
+    state = next.state;
+    listeners.forEach((listener) => listener());
+    if (!next.read) return;
+    const { target, request } = next.read;
+    if (!progress) {
+      dispatch({ type: "failure", request, conversationId: null });
+      return;
+    }
+    void progress(target).then(
+      ({ conversationId, timeline, readError }) =>
+        dispatch(
+          readError !== null
+            ? { type: "failure", request, conversationId }
+            : { type: "success", request, data: { conversationId, timeline } },
+        ),
+      () => dispatch({ type: "failure", request, conversationId: null }),
+    );
+  }
+
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    let previous = board.snapshot().data;
+    const stop = board.subscribe(() => {
+      const data = board.snapshot().data;
+      if (data === previous) return;
+      previous = data;
+      if (state.kind === "closed") return;
+      const { target } = state;
+      const available =
+        data?.columns.some((column) =>
+          column.cards.some(
+            (card) =>
+              card.id === target.id && card.kind === target.kind && hasProgress(column.name, card),
+          ),
+        ) ?? false;
+      dispatch({ type: "update", available });
+    });
+    return () => {
+      stop();
+      listeners.delete(listener);
+      if (!listeners.size) dispatch({ type: "navigate" });
+    };
+  }
+  return { subscribe, snapshot: () => state, dispatch };
+}
+
+function rowStatus(card: InboxCard, column: ColumnName, now: number) {
+  if (card.waitingAlive === false) return <span className="text-wait">{card.status}</span>;
+  const busy =
+    card.reason === "working" ||
+    (column === "implementing" && card.reason === "background_waiting");
+  if (busy && card.activity) {
+    const { stageLabel, stageStartedAt, lastAction } = card.activity;
+    const elapsed = formatStageElapsed(stageStartedAt, { now: () => now });
+    return (
+      <>
+        <b className="text-[13px] text-doing">{stageLabel}</b>{" "}
+        {column === "implementing" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
+      </>
+    );
+  }
+  const status = cardStatus({ ...card, threadAnswers: 0 }, column, now);
+  return <span className={card.section === "decision" ? "text-wait" : "text-muted"}>{status}</span>;
+}
+
+function selectedPlan(timeline: Timeline | null | undefined) {
+  if (!timeline) return null;
+  const tree = timeline.trees.find((t) => t.id === timeline.defaultTreeId) ?? timeline.trees.at(-1);
+  if (!tree) return null;
+  const rows = taskRows(timeline, tree.id);
+  if (!rows.length) return null;
+  const tasks = rows.length > 1 ? rows.filter((row) => row.depth > 0) : rows;
+  const active = tasks.find(
+    ({ task, depth }, i) => task.status === "in_progress" && (tasks[i + 1]?.depth ?? 0) <= depth,
+  );
+  return {
+    progress: tree.completed * 100,
+    tree: { task: active?.task.title ?? null, startedAt: tree.startedAt },
+    tasks,
+  };
+}
+
+const tones = {
+  pending: "text-muted",
+  in_progress: "text-doing",
+  completed: "text-done",
+  blocked: "text-wait",
+};
+
+function revealStart(element: HTMLElement | null) {
+  const main = element?.closest("main");
+  if (!main || !element) return;
+  const hidden = element.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom;
+  if (hidden > 0) main.scrollTop += hidden;
+}
+
+function TaskPanel({
+  title,
+  state,
+  plan,
+  dispatch,
+}: {
+  title: string;
+  state: TaskState;
+  plan: ReturnType<typeof selectedPlan>;
+  dispatch: (event: TaskEvent) => void;
+}) {
+  const failed = state.kind === "failed";
+  const message = failed
+    ? timelineFailure(plan !== null)
+    : plan
+      ? null
+      : state.kind === "loading" && !state.data
+        ? "タスクを読み込んでいます"
+        : "タスクの木はまだありません。";
+  return (
+    <div className="bg-accent/[4%] py-2 pr-4 pl-5">
+      {message ? (
+        <div ref={revealStart} className="flex items-center gap-2 text-[13px] text-muted">
+          <span className="flex-1" role="status">
+            {message}
+          </span>
+          {failed ? (
+            <button
+              type="button"
+              className="h-11 px-2 font-bold text-accent"
+              onClick={() => dispatch({ type: "retry" })}
+            >
+              再読み込み
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {plan ? (
+        <ol aria-label={`${title}のタスク`}>
+          {plan.tasks.map(({ task, depth }, index) => {
+            const status = taskStates[task.status];
+            const tone = tones[task.status];
+            return (
+              <li
+                key={task.id}
+                ref={index === 0 ? revealStart : undefined}
+                className={`phone-task ${task.status === "in_progress" ? "font-bold text-ink" : "text-muted"}`}
+                style={{ marginLeft: Math.min(36, Math.max(0, depth - 1) * 12) }}
+              >
+                <span className={`text-center text-[15px] ${tone}`} aria-hidden="true">
+                  {status.mark}
+                </span>
+                <span className="line-clamp-2 min-w-0 wrap-anywhere">{task.title}</span>
+                <span className={`text-xs ${tone}`}>{status.label}</span>
+                <span className="text-right text-xs">{percent(task.completed)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </div>
+  );
 }
 
 function CardRow({
@@ -78,53 +240,140 @@ function CardRow({
   now,
   navigation,
   showProject,
+  state,
+  dispatch,
 }: {
   listed: Listed;
   now: number;
   navigation: Pick<PhoneNavigation, "open">;
   showProject: boolean;
+  state: TaskState;
+  dispatch: (event: TaskEvent) => void;
 }) {
+  const open =
+    hasProgress(column, card) &&
+    state.kind !== "closed" &&
+    state.target.kind === card.kind &&
+    state.target.id === card.id;
+  const plan = open ? selectedPlan(state.data?.timeline) : null;
+  const lastResult = state.kind === "loading" ? state.previous : state.kind;
+  const display =
+    plan && lastResult === "shown" ? { ...card, progress: plan.progress, tree: plan.tree } : card;
+  const value = hasProgress(column, card) ? display.progress : null;
+  const startedAt = display.tree?.startedAt;
+  const elapsed =
+    startedAt == null ? "" : `${formatStageElapsed(startedAt, { now: () => now })}経過`;
   return (
-    <LinkRow
-      {...openTarget(card)}
-      navigation={navigation}
-      unread={card.unread}
-      first={{ title: card.title, aside: formatElapsed(card.lastActivityAt, { now: () => now }) }}
-      second={
-        <>
-          <RowStatus {...rowStatus(card, column, now)} />
-          {showProject ? <RowProject name={card.project.name} /> : null}
-        </>
-      }
-    />
+    <div className="border-b border-line bg-surface">
+      <WorkLink
+        {...openTarget(card)}
+        navigation={navigation}
+        title={card.title}
+        unread={card.unread}
+        updated={formatElapsed(card.lastActivityAt, { now: () => now })}
+        project={showProject ? card.project.name : null}
+        answers={card.threadAnswers}
+        withProgress={value !== null}
+      >
+        {rowStatus(display, column, now)}
+      </WorkLink>
+      {value !== null ? (
+        <button
+          type="button"
+          className="phone-meter text-left text-accent"
+          aria-expanded={open}
+          aria-label={`${card.title}のタスク、計画全体 ${value.toFixed(2)}%${elapsed ? "、" + elapsed : ""}${open ? "、閉じる" : ""}`}
+          onClick={() =>
+            dispatch(
+              open ? { type: "close" } : { type: "open", target: { kind: card.kind, id: card.id } },
+            )
+          }
+        >
+          <b>{value.toFixed(2)}%</b>
+          <span
+            role="progressbar"
+            aria-label="計画全体"
+            aria-valuenow={value}
+            className="h-1.5 rounded-full bg-sel"
+          >
+            <span className="block h-full rounded-full bg-accent" style={{ width: `${value}%` }} />
+          </span>
+          <span className="text-right text-xs text-muted">{elapsed}</span>
+          <span className="flex items-center justify-end gap-1 text-[13px] font-bold">
+            {open ? "閉じる" : "タスク"}
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+              <path
+                d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"}
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
+      ) : null}
+      {open ? <TaskPanel title={card.title} state={state} plan={plan} dispatch={dispatch} /> : null}
+    </div>
   );
 }
 
 function Sections({
+  board,
+  progress,
   data,
   now,
   navigation,
   showProject,
 }: {
-  data: InboxResponse | null;
+  board: ListingResource<InboxResponse>;
+  progress: ProgressApi | undefined;
+  data: InboxResponse;
   now: number;
   navigation: Pick<PhoneNavigation, "open">;
   showProject: boolean;
 }) {
+  const tasks = useMemo(() => createListTasks(board, progress), [board, progress]);
+  const state = useSyncExternalStore(tasks.subscribe, tasks.snapshot);
   const sections = inboxSections(data);
-  return (["decision", "instruction", "working"] as const).map((name) => (
-    <Section key={name} title={sectionTitles[name]} empty={`${sectionTitles[name]}はありません`}>
-      {sections[name].map((listed) => (
-        <CardRow
-          key={listed.card.key}
-          listed={listed}
-          now={now}
-          navigation={navigation}
-          showProject={showProject}
-        />
+  const row = (listed: Listed) => (
+    <CardRow
+      key={listed.card.key}
+      listed={listed}
+      now={now}
+      navigation={navigation}
+      showProject={showProject}
+      state={state}
+      dispatch={tasks.dispatch}
+    />
+  );
+  return (
+    <>
+      {(["decision", "instruction", "working"] as const).map((name) => (
+        <Section
+          key={name}
+          title={sectionTitles[name]}
+          icon={name}
+          empty={`${sectionTitles[name]}はありません`}
+        >
+          {sections[name].map(row)}
+        </Section>
       ))}
-    </Section>
-  ));
+      {!showProject
+        ? stageHeadings.map(([column, title]) => {
+            const rows = sections.listed.filter(
+              (item) => item.column === column && item.card.section === null,
+            );
+            return rows.length ? (
+              <Section key={column} title={title} empty="">
+                {rows.map(row)}
+              </Section>
+            ) : null;
+          })
+        : null}
+    </>
+  );
 }
 
 function ListingState({
@@ -155,20 +404,29 @@ function ListingState({
 
 export function InboxScreen({
   inbox,
+  progress,
   navigation,
   actions,
 }: {
   inbox: Pick<InboxStore, "inbox">;
   navigation: PhoneNavigation;
   actions?: ReactNode;
+  progress?: ProgressApi;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
   return (
     <>
       <TopBar title="一覧" actions={actions} />
-      <main className="flex-1 overflow-y-auto">
+      <main className="phone-work-list flex-1 overflow-y-auto">
         {state.data ? (
-          <Sections data={state.data} now={state.now} navigation={navigation} showProject />
+          <Sections
+            board={inbox.inbox}
+            progress={progress}
+            data={state.data}
+            now={state.now}
+            navigation={navigation}
+            showProject
+          />
         ) : (
           <ListingState
             loading={state.loading}
@@ -230,6 +488,7 @@ export function ProjectsScreen({
 
 export function ProjectScreen({
   inbox,
+  progress,
   id,
   navigation,
   actions,
@@ -238,6 +497,7 @@ export function ProjectScreen({
   id: string;
   navigation: PhoneNavigation;
   actions?: ReactNode;
+  progress?: ProgressApi;
 }) {
   const board = inbox.board(id);
   const state = useSyncExternalStore(board.subscribe, board.snapshot);
@@ -248,7 +508,7 @@ export function ProjectScreen({
   return (
     <>
       <TopBar title={name} onBack={navigation.back} actions={actions} />
-      <main className="flex-1 overflow-y-auto">
+      <main className="phone-work-list flex-1 overflow-y-auto">
         {!state.data ? (
           <ListingState
             loading={state.loading}
@@ -261,32 +521,14 @@ export function ProjectScreen({
             会話も issue もありません。右上の + で会話を始めます。
           </p>
         ) : (
-          <>
-            <Sections
-              data={state.data}
-              now={state.now}
-              navigation={navigation}
-              showProject={false}
-            />
-            {stageHeadings.map(([column, title]) => {
-              const rows = listed.filter(
-                (item) => item.column === column && item.card.section === null,
-              );
-              return rows.length ? (
-                <Section key={column} title={title} empty="">
-                  {rows.map((item) => (
-                    <CardRow
-                      key={item.card.key}
-                      listed={item}
-                      now={state.now}
-                      navigation={navigation}
-                      showProject={false}
-                    />
-                  ))}
-                </Section>
-              ) : null;
-            })}
-          </>
+          <Sections
+            board={board}
+            progress={progress}
+            data={state.data}
+            now={state.now}
+            navigation={navigation}
+            showProject={false}
+          />
         )}
       </main>
     </>

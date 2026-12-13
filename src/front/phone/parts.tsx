@@ -81,19 +81,110 @@ export function RowProject({ name }: { name: string }) {
   return <span className="shrink-0 text-xs text-muted">{name}</span>;
 }
 
+export function WorkLink({
+  url,
+  sheet,
+  navigation,
+  title,
+  unread,
+  updated,
+  project,
+  answers,
+  withProgress,
+  children,
+}: {
+  url: string;
+  sheet: PhoneSheet | null;
+  navigation: Pick<PhoneNavigation, "open">;
+  title: string;
+  unread: boolean;
+  updated: string;
+  project: string | null;
+  answers: number;
+  withProgress: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={url}
+      onClick={(event) => {
+        event.preventDefault();
+        navigation.open(url, sheet ?? undefined);
+      }}
+      className={`phone-work-link min-h-11 pt-2 pr-4 pl-5 text-ink no-underline active:bg-sel ${withProgress ? "" : "pb-2.5"}`}
+    >
+      <span className="phone-title-line relative flex items-baseline gap-2">
+        {unread ? (
+          <span
+            className="phone-unread absolute -left-3.5 top-1 text-[10px] text-accent"
+            aria-label="未読"
+          >
+            ●
+          </span>
+        ) : null}
+        <span
+          className={`phone-subject min-w-0 flex-1 truncate text-[15px] leading-[22px] ${unread ? "font-bold" : ""}`}
+        >
+          {title}
+        </span>
+        <span className="phone-updated shrink-0 text-xs text-muted">{updated}</span>
+      </span>
+      {answers > 0 ? (
+        <span className="phone-answers block text-xs text-muted">スレッドの回答 {answers} 件</span>
+      ) : null}
+      <span className="phone-status-line mt-[3px] flex items-baseline gap-2 text-sm leading-5">
+        <span className="phone-status line-clamp-2 min-w-0 flex-1 wrap-anywhere">{children}</span>
+        {project ? (
+          <span className="phone-project max-w-[28%] truncate text-xs text-muted">{project}</span>
+        ) : null}
+      </span>
+    </a>
+  );
+}
+
+const icons = {
+  decision: [
+    "text-wait",
+    "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01",
+  ],
+  instruction: ["text-accent", "M4 6l6 6-6 6M13 18h7"],
+  working: ["text-doing", "M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
+};
+
 export function Section({
   title,
   empty,
   children,
+  icon,
 }: {
   title: string;
   empty: string;
   children: ReactNode[];
+  icon?: keyof typeof icons;
 }) {
   return (
     <section aria-label={title}>
-      <h2 className="border-b border-line bg-ground px-4 pt-3 pb-1 text-xs font-bold text-muted">
+      <h2 className="sticky top-0 z-[1] flex h-[35px] items-center gap-2 border-b border-line bg-ground px-4 text-sm font-bold">
+        {icon ? (
+          <svg
+            className={icons[icon][0]}
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              d={icons[icon][1]}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : null}
         {title}
+        <span className="text-[13px] font-medium text-muted">{children.length}</span>
       </h2>
       {children.length === 0 ? (
         <p role="note" className="border-b border-line bg-surface px-4 py-3 text-[13px] text-muted">
