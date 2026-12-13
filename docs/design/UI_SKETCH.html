@@ -858,6 +858,7 @@ const HELP = [
   { k: "note", t: "Ctrl を使うキーは macOS のブラウザを前提にしています。Windows と Linux では、ブラウザのショートカットと重なるものがあります。" },
   { k: "note", t: "名前の列の値を :map <キー> <動作> の <動作> に書くと、キーを割り当てられます。" },
   { k: "head", t: "開く・戻る" },
+  hk("go", "カーソルの下のリンクを開く", "会話・スレッド・サブエージェント・Markdown ファイル", "link.open"),
   hk("Enter", "開く・選ぶ"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"), hk("Ctrl+l / Ctrl+h", "issue の中の次 / 前の表示へ", "issue (主のウィンドウ)"),
   hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space n", "会話を始める"), hk("Space b", "会話とスレッドの一覧 (閉じたものを含む)"), hk("Space z", "会話を締めくくる", "会話"),
   { k: "head", t: "設定と左のツリー" },
@@ -958,6 +959,7 @@ const KEY_EXAMPLES = {
     "conversation.new": ["会話を始める", "<Leader>n"],
     "conversation.list": ["会話とスレッドの一覧", "<Leader>b"],
     "home": ["一覧を開く", "<Leader>h"],
+    "link.open": ["カーソルの下のリンクを開く", "go"],
     "tree.toggle": ["左のツリーを開閉する", "<Leader>m"],
     "workspace.select": ["ワークスペースを選ぶ", "<Leader>w"],
     "prompt.open": ["入力欄を開く", "i a"],
@@ -4633,7 +4635,7 @@ const POLICY = [
   ["一覧の行", "題名・状況・プロジェクト・経過の 4 桁を 1 行 (26px) に収め、ウィンドウの見出しに列の見出しを置く。未読は左端の点と題名の太字で示す"],
   ["組の書き方", "キーと動作、項目と値は、1 行に 1 組だけ書いて列を揃える (ヘルプ、issue の作成・編集、タスク)"],
   ["発言の区別", "発言者の小さな札 (あなたは強調色の地、AI は灰色の地) を発言の先頭に置く。発言の全行の左に帯を引き、あなたの発言は強調色の帯と地の色、AI の発言は灰色の帯で示す"],
-  ["スマホ", "一覧とプロジェクトの全幅の行を区切り線で分ける。進捗の段を押すと、タスクごとの状態と割合がその場に出る。タップ領域は 44px 以上。自分の発言は選択色の吹き出し、AI の発言は左に帯。選択肢は選んでから「答える」で送る。承認と merge の許可はすぐに実行し、AI の停止と送った返事は 5 秒のあいだ取り消せる"],
+  ["スマホ", "一覧とプロジェクトの全幅の行を区切り線で分ける。進捗の段を押すと、タスクごとの状態と割合がその場に出る。本文の Web リンクを除き、タップ領域は 44px 四方以上。Web リンクは下線のある文字だけをタップして開く。自分の発言は選択色の吹き出し、AI の発言は左に帯。選択肢は選んでから「答える」で送る。承認と merge の許可はすぐに実行し、AI の停止と送った返事は 5 秒のあいだ取り消せる"],
 ];
 const PAGES = {
   "PC": () => <><p className="text-[12px] text-muted mb-2">会話と文書は Vim のバッファ、ほかは部品のウィンドウ。プレフィックス（既定は Space）で続けて押せるキー、:h でキーの一覧。:404 :offline :loading :crash でエラー・接続切れ・読み込みの表示を確かめられる。</p><PC /></>,
@@ -4711,6 +4713,10 @@ const SKETCH_VIEWS = {
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),
+  "pc-conv--link-read": { width: 720, link: { active: false } },
+  "pc-conv--link-cursor": { width: 720, link: { active: true } },
+  "phone-chat--link": { width: 390, link: { mobile: true } },
+  "phone-file--link": { width: 390, link: { mobile: true, file: true } },
   "pc-conv--md-fold-closed": { width: 720, fold: { expanded: false } },
   "pc-conv--md-fold-open": { width: 720, fold: { expanded: true } },
   "pc-issue--md-fold-closed": { width: 720, fold: { issue: true, expanded: false } },
@@ -4861,7 +4867,7 @@ const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["proje
 const sigOf = (page, v, right, top) => (page === "PC" ? ["PC", v.s, ...(V_KEYS[v.s] || []).map((k) => v[k] ?? 0), right || ""].join("|") : page === "スマホ" ? ["SP", top.p, top.id || "", top.kind || "", top.x?.title || ""].join("|") : page);
 const defSig = (d) => sigOf(d.page, d.hist?.[d.hist.length - 1], d.right, d.stack?.[d.stack.length - 1]);
 const curSig = () => sigOf(load("page", "PC"), load("pc.hist", [{ s: "home" }]).slice(-1)[0], load("pc.right", null), load("phone.stack", [{ p: "inbox" }]).slice(-1)[0]);
-const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
+const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
 function applyScreen(id) {
   const d = SKETCH_VIEWS[id];
   try { Object.keys(sessionStorage).filter((k) => k.startsWith("sketch:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* 保存できない環境では何もしない */ }
@@ -4875,9 +4881,10 @@ function applyScreen(id) {
 /* 同じ画面 ID のまま再読み込みしたときは、覚えている状態 (カーソルやストック) をそのまま使う */
 const wanted = new URLSearchParams(location.hash.slice(1)).get("screen");
 const foldSample = SKETCH_VIEWS[wanted]?.fold;
-if (wanted && SKETCH_VIEWS[wanted] && !foldSample && load("screen", null) !== wanted) applyScreen(wanted);
+const linkSample = SKETCH_VIEWS[wanted]?.link;
+if (wanted && SKETCH_VIEWS[wanted] && !foldSample && !linkSample && load("screen", null) !== wanted) applyScreen(wanted);
 let lastSig = curSig();
-let shownId = foldSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
+let shownId = foldSample || linkSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
 window.SKETCH_SCREENS = Object.keys(SKETCH_VIEWS).map((id) => (SKETCH_VIEWS[id].width ? { id, width: SKETCH_VIEWS[id].width } : id));
 function syncScreen() {
   const sig = curSig();
@@ -4886,6 +4893,79 @@ function syncScreen() {
   save("screen", shownId === "custom" ? null : shownId);
   history.replaceState(null, "", shownId === "custom" ? location.pathname + location.search : "#screen=" + shownId);
   document.querySelector("[data-sketch-screen]")?.setAttribute("data-sketch-screen", shownId);
+}
+/* 本文の Web リンク。PC で「操作ガイド」の「ガ」にカーソルを置いた例では go も試せる。 */
+function LinkSample({ active, mobile, file }) {
+  const guide = "https://example.com/guide";
+  const cancelled = useRef(false);
+  const pressedAt = useRef(0);
+  useEffect(() => {
+    if (!active) return;
+    let pending = false;
+    const key = (e) => {
+      if (window.getSelection()?.type === "Range") {
+        pending = false;
+        return;
+      }
+      const plain = !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat;
+      if (plain && pending && e.key === "o") window.open(guide, "_blank", "noopener,noreferrer");
+      pending = plain && e.key === "g" && !pending;
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [active]);
+  const link = (href, label = href) => (
+    <span role="link" className="text-accent underline underline-offset-2 cursor-pointer select-text"
+      onPointerDown={(e) => {
+        pressedAt.current = e.timeStamp;
+        cancelled.current = mobile && window.getSelection()?.type === "Range";
+      }}
+      onPointerUp={(e) => {
+        if (mobile && e.timeStamp - pressedAt.current >= 500) cancelled.current = true;
+      }}
+      onPointerCancel={() => { cancelled.current = true; }}
+      onContextMenu={() => { cancelled.current = true; }}
+      onClick={(e) => {
+        if (cancelled.current || e.detail > 1 || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        if (window.getSelection()?.type !== "Range") window.open(href, "_blank", "noopener,noreferrer");
+      }}>{label}</span>
+  );
+  const named = (href, label) => active || file ? <>[{link(href, label)}]({link(href)})</> : link(href, label);
+  if (file) return (
+    <main data-sketch-screen={shownId} className="bg-surface overflow-x-auto font-mono text-[13px] leading-6 py-3">
+      <div className="w-max min-w-full whitespace-pre" data-sketch-change="link:原文のリンク">
+        <div><span className="inline-block w-12 pr-2 text-right text-muted select-none">1</span># 予約の変更</div>
+        <div><span className="inline-block w-12 pr-2 text-right text-muted select-none">2</span>{named(guide, "操作ガイド")} を参照してください。</div>
+      </div>
+    </main>
+  );
+  if (mobile) return (
+    <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-6 p-4 break-words">
+      <div className="text-[12px] text-muted text-right mb-1"><b className="text-accent">あなた</b> · 8分前</div>
+      <p className="ml-auto w-fit max-w-[85%] rounded-lg bg-sel px-3 py-2">{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
+      <div className="mt-3 border-l-2 border-line pl-3 space-y-2" data-sketch-change="link:タップで開く">
+        <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>
+        <p>予約の変更手順を確認しました。</p>
+        <p>{link(guide, "操作ガイド")} と {link("https://example.com/faq", "よくある質問")} を参照してください。</p>
+      </div>
+    </main>
+  );
+  return (
+    <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
+      <div className="pl-3 mb-3 bg-raised rounded-r-lg" style={{ boxShadow: "inset 3px 0 0 var(--accent)" }}>
+        <div className="text-muted font-bold text-[13px]">あなた</div>
+        <p>{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
+      </div>
+      <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
+        <div className="text-muted font-bold text-[13px]">AI</div>
+        <p>予約の変更手順を確認しました。</p>
+        <p className={active ? "bg-raised" : ""} data-sketch-change="link:リンク名と URL">
+          {named(guide, active ? <>操作<span className="bg-accent text-surface rounded-[2px]">ガ</span>イド</> : "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください。
+        </p>
+        <p>確認用のページは {link("https://example.com/demo")} です。</p>
+      </div>
+    </main>
+  );
 }
 /* 見出しで開閉できる Markdown の本文。前後の文と、折りたたむ部分だけを見せる。 */
 function MarkdownFoldSample({ issue, mobile, expanded }) {
@@ -4933,7 +5013,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 </body>
 </html>

@@ -12,7 +12,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 **流れ**:
 
 1. 開発者が画面を開くと、左にツリー、中央に主のウィンドウ、下にステータス行が出る。右のウィンドウは必要なときだけ出る。右のウィンドウの幅は、主のウィンドウとの境目をマウスでドラッグして変える。左のツリーは Space m で閉じ、もう一度押すと開く
-2. 会話・ファイルでは、Vim と同じキーで文字の上のカーソルを動かし、文字・行・矩形を選んで質問や指示の引用にする。設計と差分の表示では行を選び、ターミナルの Normal モードでは文字か行を選んで引用にする
+2. 会話やファイルでは文字・行・矩形を選んで引用する。会話や Markdown ファイルでは Web リンクも開ける。設計と差分の表示では行を選び、ターミナルの Normal モードでは文字か行を選んで引用にする
 3. 一覧とプロジェクトのボードでは h / j / k / l でカードを選び、Enter で開く。左のツリーでは上下で項目を移り、左右で見出しを開閉する
 4. 設定では左右で全体とプロジェクトのタブを切り替え、Tab や j / k で項目を選ぶ。Enter で編集を始めるか、選択肢を開く。数の値は Ctrl+a / Ctrl+x でも増減できる
 5. プレフィックス (既定は Space) を押すと、続けて押せるキーの候補が出る。コロンを押すと、コマンドを打てる
@@ -40,6 +40,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | 左のツリーの開閉 | デシジョンテーブル | 状態機械: 状態は開いているか閉じているかの 2 つで、開閉の動作は 1 つだけである。ほかの操作は状態を変えず、結果がツリーを開いているかで分かれるだけなので、操作 × 開閉の表 (「左のツリーの開閉」) で書き切れる |
 | 画面を切り替えるあいだのキー | デシジョンテーブル | 状態機械: 押したキーの扱いは、切り替えのあいだか (渡している途中を含む)・溜めたキーがあるか・フォーカスの場所の 3 つの条件の組で決まり、1 つ目の表に組をすべて書いた。溜めたキーは、渡し終えるか、捨てるか、画面の移動で引き継ぐかのどれかになり、引き継いでも、渡したキーの操作を待っても、1 秒ごとに必ず終わる。溜めたキーに起きる出来事は 2 つ目の表に 1 行ずつ書き、結果は出来事だけで決まる |
 | Markdown の行と段落の表示 | なし | 状態機械: 開閉は `features/markdown-fold.md`「状態機械: 節の開閉」が持つ |
+| Web リンクを開くキー | なし | デシジョンテーブル: キーは「キーの割り当て」で照合し、開くかどうかは `features/files.md`「Web リンクを開く」で決める |
 
 ## 入出力と振る舞い
 
@@ -417,7 +418,7 @@ type BufferProps = {
 - `mermaid` のコードの囲みは、`features/files.md`「Mermaid の図」に従って図にする。閉じた囲みはコードを出さずに図だけを出す
 - 画像の記法は、`features/files.md`「画像の出し方」に従って出す。文の中では「[画像: <代わりの文>]」の文字に変え、画像を含む段落の下に画像の並びを出す。表のセルの中の画像は、セルの中に出す
 - 「[画像: <代わりの文>]」は、バッファのウィンドウの Markdown (`features/files.md`「ファイルの表示」) と同じ文にする。例: `![設計の画面](docs/screen.png)` は「[画像: 設計の画面]」になる
-- リンクは押しても開かない。`yy` でコピーして使う
+- 部品のウィンドウではリンクを押しても開かない。`yy` で段落の原文をコピーできる。文字の上にカーソルを置ける画面の操作は `features/files.md`「Web リンクを開く」に従う
 - 番号付きのリストは、ソースに書かれた最初の番号から数える。例: `3. 承認する` だけのかたまりは「3.」から始まる。下の「文を段落のかたまりに分ける」で分けたリストの続きが、「1.」に戻らないためである
 
 決定: 部品のウィンドウの Markdown は、`@lezer/markdown` の構文木から React の要素を作って描く。
@@ -825,6 +826,7 @@ type KeymapEntry = {
 | `]c` / `[c` | `mark.next` / `mark.prev` | 次 / 前の印へ | Normal | `stock-thread` |
 | `]t` / `[t` | `timeline.next` / `timeline.prev` | 次 / 前のタスクの木を出す | Normal (タイムライン) | `work-monitor` |
 | `gf` | `files.open-path` | カーソルの下の語をパスとして開く | Normal (会話) | `files` |
+| `go` | `link.open` | カーソルの下のリンクを開く | Normal (会話・スレッド・サブエージェント・Markdown ファイル) | `files` |
 | `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
 | `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
@@ -937,7 +939,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | 節 | 動作の名前 |
 | --- | --- |
-| 開く・戻る | `open`、`back`、`view.prev`、`view.next`、`jump.back`、`home`、`conversation.new`、`conversation.list`、`conversation.close`、`files.open-path`、`notifications.open` |
+| 開く・戻る | `open`、`back`、`view.prev`、`view.next`、`jump.back`、`home`、`conversation.new`、`conversation.list`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open` |
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`stock.publish`、`thread.list`、`subagent.list` |
