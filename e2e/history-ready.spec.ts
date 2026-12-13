@@ -185,6 +185,12 @@ for (const { side, scenario } of cases) {
       exact: true,
     });
     const choose = async (value: string) => {
+      if (side === "tree") {
+        const button = region.getByRole("button", { name: value, exact: true });
+        await button.focus();
+        await expect(button).toBeFocused();
+        return;
+      }
       await region.locator('[role="option"]').getByText(value, { exact: true }).click();
       await expect(
         region.locator('[role="option"][aria-selected="true"]').getByText(value, { exact: true }),
@@ -237,15 +243,18 @@ for (const { side, scenario } of cases) {
       await request;
       if (scenario === "loaded")
         await expect(
-          region.locator('[role="option"]').getByText(label, { exact: true }),
+          side === "tree"
+            ? region.getByRole("button", { name: label, exact: true })
+            : region.locator('[role="option"]').getByText(label, { exact: true }),
         ).toBeVisible();
       else
         await expect(
           side === "tree"
-            ? region.locator('[role="option"]').getByText("設定", { exact: true })
+            ? region.getByRole("button", { name: "設定" })
             : region.locator('[role="option"]').getByLabel("読み込み中", { exact: true }),
         ).toBeVisible();
-      await region.getByRole("listbox").focus();
+      if (side === "tree") await region.getByRole("button", { name: "一覧" }).focus();
+      else await region.getByRole("listbox").focus();
       const movesWindow = scenario === "main" || scenario === "default" || scenario === "search";
       if (movesWindow) {
         await page.keyboard.press("Control+w");
@@ -314,9 +323,14 @@ for (const { side, scenario } of cases) {
             .getByText("作業末尾", { exact: true }),
         ).toBeVisible();
       if (newer) {
-        await expect(
-          region.locator('[role="option"][aria-selected="true"]').getByText(label, { exact: true }),
-        ).toBeVisible();
+        if (side === "tree")
+          await expect(region.getByRole("button", { name: label, exact: true })).toBeVisible();
+        else
+          await expect(
+            region
+              .locator('[role="option"][aria-selected="true"]')
+              .getByText(label, { exact: true }),
+          ).toBeVisible();
         if (scenario === "prompt") {
           const input = page.getByRole("textbox", { name: "指示", exact: true });
           await expect(input).toBeFocused();
@@ -340,6 +354,12 @@ for (const { side, scenario } of cases) {
               .getByRole("region", { name: "会話: 元の会話", exact: true })
               .locator(".cm-content"),
           ).toBeFocused();
+        if (side === "tree") {
+          if (scenario !== "main") await page.keyboard.press("Escape");
+          await page.keyboard.press("Control+w");
+          await page.keyboard.press("h");
+          await expect(region.getByRole("button", { name: label, exact: true })).toBeFocused();
+        }
       } else if (scenario === "discarded") {
         await expect(
           side === "tree"
@@ -351,20 +371,26 @@ for (const { side, scenario } of cases) {
         await expect(
           page
             .getByRole("region", { name: "sukuna", exact: true })
-            .locator('[role="option"]')
-            .getByText("z-history-docs", { exact: true }),
+            .getByRole("button", { name: "z-history-docs", exact: true }),
         ).toBeVisible();
+        if (side === "tree") {
+          await expect(region.getByRole("button", { name: "一覧" })).toHaveAttribute(
+            "aria-current",
+            "page",
+          );
+          await page.keyboard.press("Control+w");
+          await page.keyboard.press("h");
+          await expect(region.getByRole("button", { name: "一覧" })).toBeFocused();
+        } else await expect(region).toHaveCount(0);
+      } else {
         if (side === "tree")
+          await expect(region.getByRole("button", { name: label, exact: true })).toBeFocused();
+        else
           await expect(
             region
               .locator('[role="option"][aria-selected="true"]')
-              .getByText("一覧", { exact: true }),
+              .getByText(label, { exact: true }),
           ).toBeVisible();
-        else await expect(region).toHaveCount(0);
-      } else {
-        await expect(
-          region.locator('[role="option"][aria-selected="true"]').getByText(label, { exact: true }),
-        ).toBeVisible();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(destination);
       }

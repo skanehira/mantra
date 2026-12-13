@@ -207,17 +207,16 @@ test("ターミナルを開いたまま一覧へ移り、左のツリーのタ�
   await page.keyboard.press("h");
   await expect(terminal).toBeHidden();
   const tree = page.getByRole("region", { name: "sukuna", exact: true });
-  const row = tree.locator('[role="option"]').filter({ hasText: "ターミナル: main" });
-  await expect(row).toHaveCount(1);
-  await capture(page, "一覧へ移っても左のツリーにターミナルの行が並ぶ");
-
+  const row = tree.getByRole("button", { name: "ターミナル main" });
   await page.keyboard.press("Control+w");
   await page.keyboard.press("h");
-  for (let moves = 0; moves < 100; moves += 1) {
-    if ((await row.getAttribute("aria-selected")) === "true") break;
+  await tree.getByRole("button", { name: "inventory-normal を開閉" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(row).toHaveCount(1);
+  await capture(page, "一覧へ移ってプロジェクトを展開するとターミナルが並ぶ");
+  for (let moves = 0; moves < 5 && !(await row.evaluate((el) => el.matches(":focus"))); moves++)
     await page.keyboard.press("j");
-  }
-  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(row).toBeFocused();
   await page.keyboard.press("Enter");
 
   await expect(

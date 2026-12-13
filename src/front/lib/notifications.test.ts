@@ -17,7 +17,7 @@ function data(rows: InboxCard[]): ProjectsResponse {
   return {
     urgent: rows
       .filter((r) => r.section === "decision" || r.section === "instruction")
-      .map(({ key, kind, id, project, title, sign, unread, issue }) => ({
+      .map(({ key, kind, id, project, title, sign, unread, lastActivityAt, issue }) => ({
         key,
         kind,
         id,
@@ -25,6 +25,7 @@ function data(rows: InboxCard[]): ProjectsResponse {
         title,
         sign,
         unread,
+        lastActivityAt,
         issue: issue === null ? null : { number: issue.number, state: issue.state },
       })),
     projects: [],

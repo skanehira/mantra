@@ -26,6 +26,8 @@ const jumpSchema = z.object({
   line: z.number().int().nonnegative(),
   ...anchor,
 });
+const expansionSchema = z.object({ urgent: z.boolean(), projects: z.array(z.string()) });
+export type TreeExpansion = z.infer<typeof expansionSchema>;
 const schema = z.object({
   positions: z.array(z.tuple([z.string(), positionSchema])),
   right: z.object({ current: rightView.nullable(), stack: z.array(rightView) }),
@@ -56,13 +58,23 @@ export class PositionStore {
   private storage?: StoragePort;
   private timers?: TimerPort;
   private key: string;
+  private expansionKey: string;
+  private expansionChanged = false;
+  private treeExpansion: TreeExpansion = { urgent: true, projects: [] };
   constructor(
     storage?: StoragePort,
     timers?: TimerPort,
     workspace?: { id: string; reset: boolean; revision?: number },
   ) {
     this.key = workspace ? "sukuna:positions:v1:" + workspace.id : "sukuna:positions:v1";
+    this.expansionKey = this.key + ":expansion";
     if (workspace?.revision) this.key += ":" + workspace.revision;
+    try {
+      const raw = storage?.getItem(this.expansionKey);
+      if (raw) this.treeExpansion = expansionSchema.parse(JSON.parse(raw));
+    } catch {
+      this.treeExpansion = { urgent: true, projects: [] };
+    }
     this.storage = storage;
     this.timers = timers;
     try {
@@ -114,6 +126,14 @@ export class PositionStore {
     this.data.rightWidth = width;
     this.changed();
   }
+  expansion(): TreeExpansion {
+    return this.treeExpansion;
+  }
+  setExpansion(expansion: TreeExpansion) {
+    this.treeExpansion = expansion;
+    this.expansionChanged = true;
+    this.changed();
+  }
   treeOpen(): boolean {
     return this.data.treeOpen;
   }
@@ -152,6 +172,10 @@ export class PositionStore {
     this.cancelTimer = null;
     try {
       this.storage?.setItem(this.key, JSON.stringify(this.data));
+      if (this.expansionChanged) {
+        this.storage?.setItem(this.expansionKey, JSON.stringify(this.treeExpansion));
+        this.expansionChanged = false;
+      }
       if (this.key !== "sukuna:positions:v1")
         this.storage?.setItem("sukuna:tree-open", String(this.data.treeOpen));
     } catch {

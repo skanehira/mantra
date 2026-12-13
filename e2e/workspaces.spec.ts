@@ -30,7 +30,8 @@ test("別のワークスペースに切り替えると、会話と右の表示�
       .getByRole("option")
       .filter({ hasText: "注文 CSV の準備" });
     await expect(original.first()).toBeVisible();
-    await tree.getByRole("option").filter({ hasText: "注文 CSV の準備" }).last().dblclick();
+    await tree.getByRole("button", { name: "shop-api を開閉" }).click();
+    await tree.getByRole("button").filter({ hasText: "注文 CSV の準備" }).last().click();
     await conversation.getByRole("textbox", { name: "バッファ" }).click();
     await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
     await page.keyboard.press("Space");
@@ -42,7 +43,7 @@ test("別のワークスペースに切り替えると、会話と右の表示�
     await expect(page.getByRole("button", { name: "個人開発" })).toBeVisible();
     await capture(page, "表示先のワークスペースを選ぶ");
     await page.getByRole("button", { name: "個人開発" }).click();
-    await expect(tree.getByRole("option").filter({ hasText: "notes-cli" }).first()).toBeVisible();
+    await expect(tree.getByRole("button").filter({ hasText: "notes-cli" }).first()).toBeVisible();
     await expect(
       page
         .getByRole("region", { name: "一覧" })
@@ -71,7 +72,9 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
   const space = "00000000000000000000000043";
   const conversation = "00000000000000000000000120";
   const tree = page.getByRole("region", { name: "sukuna" });
-  const menu = page.getByRole("button", { name: "ワークスペース", exact: true });
+  const menu = page
+    .locator("[data-tree-panel]")
+    .getByRole("button", { name: "ワークスペース", exact: true });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -104,10 +107,8 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     await capture(page, "notes-cli を選択");
     await submit.click();
     const settings = page.getByRole("region", { name: "設定", exact: true });
-    await expect(tree.getByRole("option").filter({ hasText: "notes-cli" }).first()).toBeVisible();
-    await expect(
-      settings.getByRole("option").filter({ hasText: "プロジェクト notes-cli" }).first(),
-    ).toBeVisible();
+    await expect(tree.getByRole("button").filter({ hasText: "notes-cli" }).first()).toBeVisible();
+    await expect(settings.getByRole("tab", { name: "notes-cli", selected: true })).toBeVisible();
     await capture(page, "移動した notes-cli のツリーと設定");
     await menu.click();
     const remove = page.getByRole("button", { name: "このワークスペースを削除" });
@@ -119,11 +120,12 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     await page.keyboard.press("y");
     await expect(page.getByRole("region", { name: "一覧", exact: true })).toBeVisible();
     await expect(menu.filter({ hasText: "デフォルト" })).toBeVisible();
-    const chat = tree.getByRole("option").filter({ hasText: "読書メモをまとめる" }).last();
+    await tree.getByRole("button", { name: "notes-cli を開閉" }).click();
+    const chat = tree.getByRole("button").filter({ hasText: "読書メモをまとめる" }).last();
     await expect(chat).toBeVisible();
     await capture(page, "削除後にデフォルトへ戻ったプロジェクトと会話");
     await page.reload();
-    await chat.dblclick();
+    await chat.click();
     await expect(
       page.getByRole("region", { name: /^会話: / }).getByRole("textbox", { name: "バッファ" }),
     ).toBeVisible();

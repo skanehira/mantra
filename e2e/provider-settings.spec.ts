@@ -7,13 +7,9 @@ import { capture } from "./evidence";
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 async function openSetting(page: Page, label: string) {
-  const setting = page
-    .getByRole("region", { name: "設定" })
-    .getByRole("option")
-    .filter({ has: page.getByText(label, { exact: true }) });
+  const setting = page.getByRole("region", { name: "設定" }).getByRole("button", { name: label });
   await setting.click();
-  await expect(setting).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Enter");
+  await expect(setting).toHaveAttribute("aria-expanded", "true");
   return page.getByRole("menu", { name: `${label}の選択肢` });
 }
 
@@ -27,7 +23,7 @@ test("プロバイダーを Codex に替えると、モデルの既定と選択�
 
   await page.goto(`/settings?project=${encodeURIComponent(project.id)}`);
   const settings = page.getByRole("region", { name: "設定" });
-  await expect(settings.getByRole("listbox")).toBeFocused();
+  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
   const providers = await openSetting(page, "プロバイダー");
   await expect(providers.getByRole("menuitemradio", { checked: true })).toBeVisible();
   await capture(page, "Claude Code を使っているプロジェクトのプロバイダーの選択肢");

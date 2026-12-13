@@ -207,7 +207,10 @@ describe("設定の通常操作", () => {
       const settings = await screen.findByRole("region", { name: "設定" });
       await act(async () => {
         for (const key of secondKeys)
-          fireEvent.keyDown(within(settings).getByRole("listbox"), { key, shiftKey: true });
+          fireEvent.keyDown(within(settings).getByRole("button", { name: "リポジトリ" }), {
+            key,
+            shiftKey: true,
+          });
       });
       expect(screen.getByLabelText("操作の確認").textContent).toContain(
         "キーの割り当てを既定に戻しますか?",
@@ -249,7 +252,7 @@ describe("設定の通常操作", () => {
     await f.command(":set");
     const settings = await screen.findByRole("region", { name: "設定" });
     await act(async () => {
-      const editor = within(settings).getByRole("listbox");
+      const editor = within(settings).getByRole("button", { name: "リポジトリ" });
       fireEvent.keyDown(editor, { key: "Q", shiftKey: true });
       fireEvent.keyDown(editor, { key: "q" });
     });
@@ -436,7 +439,7 @@ describe("設定の通常操作", () => {
     expect(f.controller.actions.get(action)).toBeUndefined();
   });
 
-  it("別画面に割り当てた j が設定で動く Vim のキーを覆わない", async () => {
+  it("設定に j を割り当てても設定では項目の移動を優先する", async () => {
     const conversationBinding = {
       keys: "j",
       context: "normal",
@@ -445,7 +448,7 @@ describe("設定の通常操作", () => {
     const f = await start({ entries: [conversationBinding] });
     await f.command(":set");
     const settings = await screen.findByRole("region", { name: "設定" });
-    const input = within(settings).getByRole("listbox");
+    const input = within(settings).getByRole("button", { name: "リポジトリ" });
     await f.command(":map j settings.keymap-reset");
     expect(screen.getByLabelText("操作の確認").textContent).toContain("j は「Vim j」");
     await act(async () => {
@@ -463,9 +466,10 @@ describe("設定の通常操作", () => {
       { ...conversationBinding, to: { action: "settings.keymap-reset" } },
     ]);
     await act(async () => fireEvent.keyDown(input, { key: "j" }));
-    expect(screen.getByLabelText("操作の確認").textContent).toBe(
-      "キーの割り当てを既定に戻しますか? (y / n)",
-    );
+    expect(
+      within(settings).getByRole("button", { name: "バックアップから復元する" }),
+    ).toHaveFocus();
+    expect(screen.queryByLabelText("操作の確認")).toBeNull();
   });
 
   it("確認後の他端末の保存で版が変われば、新しい重なりを示してから保存する", async () => {

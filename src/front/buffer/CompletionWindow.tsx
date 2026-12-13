@@ -1,3 +1,5 @@
+import type { KeymapEntry } from "./keymap/registry";
+import { displayKeys } from "./keymap/notation";
 import type { CandidateWindowPlacement, CompletionAnswer } from "./completion-window";
 import { shownCompletionItems } from "./completion-window";
 
@@ -101,4 +103,24 @@ export function CompletionWindow({
       )}
     </div>
   );
+}
+
+export function completionKeyHints(entries: KeymapEntry[]): string {
+  const first = (action: string) => {
+    const entry = entries.find(
+      ({ context, to }) =>
+        context === "prompt-completion" && to !== null && "action" in to && to.action === action,
+    );
+    return entry ? displayKeys(entry.keys) : null;
+  };
+  const select = [first("prompt.completion.next"), first("prompt.completion.prev")].filter(
+    (keys) => keys !== null,
+  );
+  return [
+    select.length ? `${select.join(" ")} 選ぶ` : null,
+    first("prompt.completion.accept") && `${first("prompt.completion.accept")} 入れる`,
+    first("prompt.completion.close") && `${first("prompt.completion.close")} 閉じる`,
+  ]
+    .filter(Boolean)
+    .join("　");
 }

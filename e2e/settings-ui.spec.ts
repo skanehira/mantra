@@ -88,11 +88,15 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
 
   await command(page, "set");
   const settings = page.getByRole("region", { name: "設定" });
-  await expect(settings.getByText("キーの割り当てを開く", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+  await page.keyboard.press("h");
+  const open = settings.getByRole("button", { name: "キーの割り当てを開く" });
+  await expect(open).toBeVisible();
   await capture(page, "変更した割り当てがある設定画面");
-  const settingsRows = await settings.locator('[role="option"]').allTextContents();
-  const resetRow = settingsRows.findIndex((line) => line.includes("キーの割り当てを開く"));
-  await command(page, String(resetRow + 1));
+  await page.keyboard.press("/");
+  await page.keyboard.insertText("キーの割り当てを開く");
+  await page.keyboard.press("Enter");
+  await expect(open).toBeFocused();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "すべて既定に戻す" }).click();
   await expect(page.getByRole("alertdialog", { name: "確認" })).toBeVisible();
@@ -104,9 +108,45 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await expect(page.getByRole("alertdialog", { name: "確認" })).toBeHidden();
   await expect(page.getByRole("button", { name: "すべて既定に戻す" })).toBeDisabled();
   await page.keyboard.press("-");
-  await expect(
-    settings.getByRole("option", { selected: true }).filter({ hasText: "キーの割り当てを開く" }),
-  ).toBeVisible();
+  await expect(open).toBeFocused();
   await capture(page, "既定の割り当てに戻した設定画面");
   expect(errors).toEqual([]);
+});
+
+test("設定で Tab と j / k で項目を移り、h / l で対象を切り替え、ツリーとの往復で元の項目に戻る", async ({
+  page,
+}) => {
+  await page.goto("/settings");
+  const settings = page.getByRole("region", { name: "設定", exact: true });
+  const repository = settings.getByRole("button", { name: "リポジトリ" });
+  const model = settings.getByRole("button", { name: "モデル" });
+  await expect(repository).toBeFocused();
+  await capture(page, "全体の設定を開いてリポジトリを選択");
+  await page.keyboard.press("Shift+Tab");
+  await expect(settings.getByRole("button", { name: "一時停止する" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(repository).toBeFocused();
+  await page.keyboard.press("l");
+  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(model).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(settings.getByRole("button", { name: "許可の扱い" })).toBeFocused();
+  await page.keyboard.press("k");
+  await expect(model).toBeFocused();
+  await capture(page, "プロジェクトの設定でモデルを選択");
+  await page.keyboard.press("h");
+  await expect(repository).toBeFocused();
+  await page.keyboard.press("l");
+  await expect(model).toBeFocused();
+  await page.keyboard.press("Control+w");
+  await page.keyboard.press("h");
+  await expect(
+    page.getByRole("region", { name: "sukuna" }).getByRole("button", { name: "一覧" }),
+  ).toBeFocused();
+  await capture(page, "左のツリーの一覧ボタンへ移動");
+  await page.keyboard.press("Control+w");
+  await page.keyboard.press("l");
+  await expect(model).toBeFocused();
+  await capture(page, "設定に戻るとモデルにフォーカスが戻る");
 });

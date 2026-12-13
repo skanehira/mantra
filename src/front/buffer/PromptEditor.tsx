@@ -1,3 +1,4 @@
+import { completionKeyHints } from "./CompletionWindow";
 import { useRef, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携: 編集可能な CodeMirror を生成し、入力欄を閉じたら破棄する
 import { useEffect } from "react";
@@ -15,7 +16,7 @@ import {
 import { firstKeys, resolveHints } from "./hints";
 import { applyVim, vimMode } from "./keymap/apply-vim";
 import { pasteClipboard } from "./clipboard";
-import { displayKeys, eventKey } from "./keymap/notation";
+import { eventKey } from "./keymap/notation";
 import {
   CompletionWindow,
   candidateWindowMaxHeight,
@@ -77,25 +78,6 @@ function PastedThumbnail({
       </span>
     </div>
   );
-}
-function completionKeyHints(entries: KeymapEntry[]): string {
-  const first = (action: string) => {
-    const entry = entries.find(
-      ({ context, to }) =>
-        context === "prompt-completion" && to !== null && "action" in to && to.action === action,
-    );
-    return entry ? displayKeys(entry.keys) : null;
-  };
-  const select = [first("prompt.completion.next"), first("prompt.completion.prev")].filter(
-    (keys) => keys !== null,
-  );
-  return [
-    select.length ? `${select.join(" ")} 選ぶ` : null,
-    first("prompt.completion.accept") && `${first("prompt.completion.accept")} 入れる`,
-    first("prompt.completion.close") && `${first("prompt.completion.close")} 閉じる`,
-  ]
-    .filter(Boolean)
-    .join("　");
 }
 function imeWindowHints(entries: KeymapEntry[], model: CandidateWindowModel): string {
   const keys = (...actions: string[]) =>
@@ -534,9 +516,8 @@ export function PromptEditor({
               .matches.some(({ to }) => to && "action" in to && to.action.startsWith("win."))))
       ) {
         return;
-      } else if (token === "<Tab>" || (spec.tab && event.key === "Tab")) {
+      } else if (token === "<Tab>") {
         consumed = true;
-        spec.tab?.(event.shiftKey);
       } else if (token === "<C-v>" && state?.insertMode && controller.options.clipboard?.mac) {
         consumed = true;
         void pasteClipboard(controller.options.clipboard, {
@@ -596,13 +577,7 @@ export function PromptEditor({
     Vim.handleKey(cm, "a", "user");
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     const { active, workspaceMode, workspaceMenu } = controller.snapshot();
-    if (
-      active === "prompt" &&
-      !workspaceMode &&
-      !workspaceMenu &&
-      spec.focusEditorOnOpen?.() !== false
-    )
-      controller.focus("prompt");
+    if (active === "prompt" && !workspaceMode && !workspaceMenu) controller.focus("prompt");
     return () => {
       destroyed = true;
       unsubscribeCompletion?.();

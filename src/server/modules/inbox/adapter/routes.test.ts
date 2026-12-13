@@ -412,6 +412,7 @@ describe("一覧のHTTP APIとSQLite", () => {
       id,
       project: { id: project, name: `project-${project}` },
       title: `会話: ${id}`,
+      lastActivityAt: 100,
       sign: "instruction",
       unread: false,
       issue: null,

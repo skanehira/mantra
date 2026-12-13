@@ -47,9 +47,7 @@ export function windowId(side: string): string {
 export type PastedImage = { id: string; url: string };
 export type PromptSpec = {
   label: string;
-  registration?: (editor: ReactNode) => ReactNode;
-  focusEditorOnOpen?: () => boolean;
-  tab?(backwards: boolean): void;
+  registration?: () => ReactNode;
   target: string;
   verb: string;
   initialText?: string;
@@ -82,8 +80,14 @@ export function promptCloseHint(spec: Pick<PromptSpec, "discardOnClose" | "escHi
     spec.escHint ?? (spec.discardOnClose ? "閉じる (書きかけは捨てる)" : "閉じる (書きかけは残る)")
   );
 }
-export type PlaceOptions = { select?: boolean; returnToId?: string; restore?: boolean };
+export type PlaceOptions = {
+  preserveFocus?: boolean;
+  select?: boolean;
+  returnToId?: string;
+  restore?: boolean;
+};
 export type WindowHandle = {
+  focusControl?(id: string): boolean;
   focus(): void;
   cancelVimSearch?(): void;
   lines(): LineInfo[];
@@ -111,6 +115,7 @@ export type WindowHandle = {
   scrollCursor(): void;
   holdScroll?(): () => void;
   flush?(): void;
+  directFocus?: boolean;
   items?: ItemKeyTarget;
 };
 export type ItemKeyTarget = {
@@ -160,6 +165,7 @@ export type BufferSnapshot = {
   } | null;
   notice: { message: string; kind: "error" | "info" } | null;
   field?: "text" | "choice" | null;
+  editingSetting?: string;
   imageModal: ImageModal | null;
   modal: FeatureModal | null;
   modalInsert: boolean;
@@ -190,6 +196,7 @@ export type ControllerOptions = {
   url?: string;
   entry?: string;
   restoringPosition?: boolean;
+  newEntry?(url: string): string | undefined;
   navigate?(url: string, entry?: string, replace?: boolean): void | Promise<void>;
   replaceViewUrl?(url: string, entry?: string): void;
   openTarget?(this: void, target: OpenTarget, context: ActionContext): boolean;
@@ -484,7 +491,7 @@ export class BufferController {
         name,
         label,
         group: group as "開く・戻る" | "ウィンドウ" | "会話" | "そのほか",
-        where: name.startsWith("field.") ? "部品のウィンドウの値の欄" : "共通",
+        where: name.startsWith("field.") ? "設定と部品のウィンドウの値の欄" : "共通",
         fromPrompt: name.startsWith("win.") || name === "cmdline",
         run,
       });
@@ -523,7 +530,9 @@ export class BufferController {
       ).map(([name, label]): [string, string, string, undefined] => [
         name,
         label,
-        "入力欄の補完のウィンドウ (候補が 1 件以上並んでいるとき)",
+        name === "prompt.completion.close"
+          ? "入力欄と登録のパス欄の補完 (案内だけのときも含む)"
+          : "入力欄と登録のパス欄の補完 (候補が 1 件以上並んでいるとき)",
         undefined,
       ]),
       ...imeActions.map(([name, label, where]): [string, string, string, undefined] => [
@@ -1850,7 +1859,7 @@ export class BufferController {
       for (const restore of restores) restore();
     };
   }
-  closePrompt(given?: string): void {
+  closePrompt(given?: string, origin?: { side: string; id?: string }): void {
     const spec = this.state.prompt;
     if (!spec) return;
     const before = this.promptDraft;
@@ -1858,7 +1867,8 @@ export class BufferController {
     const text = given === undefined || this.promptDraft !== before ? this.promptDraft : given;
     this.update({ prompt: null, promptImage: null, mode: "NORMAL", workspaceMode: undefined });
     spec.close(text);
-    this.restoreInputFocus(this.promptOrigin);
+    if (origin?.id && this.window(origin.side)?.focusControl?.(origin.id)) return;
+    this.restoreInputFocus(origin?.side ?? this.promptOrigin);
   }
   async submitPrompt(text: string, interrupt = false): Promise<boolean> {
     const spec = this.state.prompt;
@@ -2022,7 +2032,11 @@ export class BufferController {
     this.options.restoringPosition = restoringPosition;
     this.restoration = jump ? this.pendingJump(jump) : null;
   }
-  navigate(url: string, entry?: string, restoringPosition = false): void | Promise<void> {
+  navigate(
+    url: string,
+    entry = this.options.newEntry?.(url),
+    restoringPosition = false,
+  ): void | Promise<void> {
     this.changeScreen(url, entry, restoringPosition);
     return entry === undefined ? this.options.navigate?.(url) : this.options.navigate?.(url, entry);
   }
@@ -2039,7 +2053,7 @@ export class BufferController {
     const handle = this.window(side);
     if (handle?.temporary) return;
     const info: Pick<LineInfo, "id" | "seq" | "seqLine"> | undefined =
-      record ?? handle?.lines()[line];
+      record ?? (handle?.directFocus ? handle.position() : handle?.lines()[line]);
     this.jumps.push({
       url: this.options.url ?? "/",
       ...(this.options.entry === undefined ? {} : { entry: this.options.entry }),
@@ -2101,13 +2115,17 @@ export class BufferController {
           ? this.openRecordLine(side, jump.seq, jump.seqLine)
           : findSeqLine(handle.lines(), jump.seq, jump.seqLine);
     const line = byId >= 0 ? byId : (bySeq ?? jump.line);
-    if (
-      pending.interaction === this.interaction &&
-      this.held.length === 0 &&
-      this.windowCanTakeFocus()
-    )
-      this.focus(side);
-    handle.place({ line, column: 0, topLine: line });
+    const preserveFocus = pending.interaction !== this.interaction && this.held.length === 0;
+    if (!preserveFocus && this.held.length === 0 && this.windowCanTakeFocus()) this.focus(side);
+    handle.place(
+      {
+        line,
+        column: 0,
+        topLine: line,
+        ...(handle.directFocus ? { id: jump.id } : {}),
+      },
+      { preserveFocus },
+    );
   }
   registerKeyDelivery(delivery: KeyDelivery): () => void {
     this.keyDelivery = delivery;
@@ -2215,6 +2233,15 @@ export class BufferController {
       return false;
     }
     const lines = handle.lines();
+    if (handle.directFocus) {
+      handle.place(position);
+      if (!position.id || handle.position().id !== position.id) {
+        this.discardHeldKeys();
+        return false;
+      }
+      this.focus(side);
+      return true;
+    }
     const index = line?.id
       ? lines.findIndex((item) => item.id === line.id)
       : line?.seq !== undefined

@@ -1921,48 +1921,37 @@ it("左のツリーでプロジェクトを開き、別の行へ移動してか�
       </SWRConfig>
     </StrictMode>,
   );
-  const currentLine = (view: EditorView) =>
-    view.state.doc.lineAt(view.state.selection.main.head).text;
   try {
     await act(async () => {});
     expect(screen.getByRole("region", { name: "一覧" })).toBeVisible();
     const tree = screen.getByRole("region", { name: "sukuna" });
-    await within(tree).findByText("shop-api", { exact: true });
-    const view = lineView(tree);
+    const project = (await within(tree).findByText("shop-api", { exact: true })).closest("button")!;
     const key = async (value: string, ctrlKey = false) => {
-      await act(async () => fireEvent.keyDown(view.contentDOM, { key: value, ctrlKey }));
+      await act(async () => fireEvent.keyDown(document.activeElement!, { key: value, ctrlKey }));
     };
-    act(() => {
-      view.focus();
-      const line = view.state.doc.line(4);
-      view.dispatch({ selection: { anchor: line.from } });
-    });
-    expect(currentLine(view)).toBe("shop-api?1");
+    act(() => project.focus());
+    expect(project).toHaveFocus();
     await key("Enter");
     expect(window.location.pathname).toBe("/projects/p");
     expect(screen.getByRole("region", { name: "shop-api" })).toBeVisible();
-    act(() => {
-      view.focus();
-      const line = view.state.doc.line(5);
-      view.dispatch({ selection: { anchor: line.from } });
-    });
-    expect(currentLine(view)).toBe("?会話: 予約 API の壁打ち");
+    act(() => project.focus());
+    await key("l");
+    await key("j");
+    const conversation = within(tree).getByText("予約 API の壁打ち").closest("button")!;
+    expect(conversation).toHaveFocus();
     await key("o", true);
     expect(window.location.pathname).toBe("/");
     expect(screen.getByRole("region", { name: "一覧" })).toBeVisible();
-    expect(currentLine(view)).toBe("shop-api?1");
+    expect(project).toHaveFocus();
     await key("Enter");
     expect(screen.getByRole("region", { name: "shop-api" })).toBeVisible();
-    act(() => {
-      view.focus();
-      view.dispatch({ selection: { anchor: view.state.doc.line(5).from } });
-    });
+    act(() => conversation.focus());
     await key("Enter");
     expect(window.location.pathname).toBe("/conversations/c");
-    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(4).from } }));
+    act(() => project.focus());
     await key("o", true);
     expect(window.location.pathname).toBe("/projects/p");
-    expect(currentLine(view)).toBe("?会話: 予約 API の壁打ち");
+    expect(conversation).toHaveFocus();
   } finally {
     await act(async () => {
       mounted.unmount();
@@ -2028,31 +2017,19 @@ it("（US-068）左のツリーのターミナルの行で Enter を押してタ
       </SWRConfig>
     </StrictMode>,
   );
-  const currentLine = (view: EditorView) =>
-    view.state.doc.lineAt(view.state.selection.main.head).text;
   try {
     await act(async () => {});
     const tree = screen.getByRole("region", { name: "sukuna" });
-    await within(tree).findByText("ターミナル: main", { exact: true });
-    const view = lineView(tree);
-    const key = async (value: string, ctrlKey = false) => {
-      await act(async () => fireEvent.keyDown(view.contentDOM, { key: value, ctrlKey }));
-    };
-    const terminalLine = controller
-      .windowLines("tree")
-      .findIndex((line) => line.id === "terminal:t1");
-    act(() => {
-      view.focus();
-      view.dispatch({ selection: { anchor: view.state.doc.line(terminalLine + 1).from } });
-    });
-    await key("Enter");
+    fireEvent.click(await within(tree).findByRole("button", { name: /を開閉$/ }));
+    const terminal = within(tree).getByRole("button", { name: "ターミナル main" });
+    act(() => terminal.focus());
+    await act(async () => fireEvent.keyDown(terminal, { key: "Enter" }));
     expect(window.location.pathname).toBe("/terminals/t1");
-    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(1).from } }));
-    await key("o", true);
-    expect({ path: window.location.pathname, line: currentLine(view) }).toEqual({
-      path: "/",
-      line: "$ターミナル: main",
-    });
+    const home = within(tree).getByRole("button", { name: "一覧" });
+    act(() => home.focus());
+    await act(async () => fireEvent.keyDown(home, { key: "o", ctrlKey: true }));
+    expect(window.location.pathname).toBe("/");
+    expect(terminal).toHaveFocus();
   } finally {
     await act(async () => {
       mounted.unmount();

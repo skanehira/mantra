@@ -26,6 +26,7 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
         id: card.id,
         project: card.project,
         title: card.title,
+        lastActivityAt: card.lastActivityAt,
         sign: card.sign,
         unread: card.unread,
         issue: card.issue === null ? null : { number: card.issue.number, state: card.issue.state },

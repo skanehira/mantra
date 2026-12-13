@@ -9,6 +9,7 @@ async function moveToConcurrency(page: Page) {
   await page.keyboard.press("/");
   await page.keyboard.insertText("同時");
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
 }
 
 test("設定の画面で実装の同時実行の行に移って Ctrl+a で 1 増やし、全角の数字を書いて保存する", async ({
@@ -31,22 +32,25 @@ test("設定の画面で実装の同時実行の行に移って Ctrl+a で 1 増
 
   await page.goto(`/settings?project=${encodeURIComponent(project.id)}`);
   const settings = page.getByRole("region", { name: "設定" });
-  const concurrency = settings
-    .getByRole("option")
-    .filter({ has: page.getByText("実装の同時実行", { exact: true }) });
-  await expect(concurrency).toContainText("5 件まで");
-  await expect(settings.getByRole("listbox")).toBeFocused();
+  const row = settings.locator(".pr-row").filter({ hasText: "実装の同時実行" });
+  const concurrency = row.getByRole("button", { name: "実装の同時実行" });
+  const expectLimit = async (value: string) => {
+    await expect(concurrency).toHaveText(value);
+    await expect(row.getByText("件まで", { exact: true })).toBeVisible();
+  };
+  await expectLimit("5");
+  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
   await moveToConcurrency(page);
-  await expect(concurrency).toHaveAttribute("aria-selected", "true");
+  await expect(concurrency).toBeFocused();
   await capture(page, "設定の画面で実装の同時実行の行に移った");
 
   const increment = saved();
   await page.keyboard.press("Control+a");
-  await expect(concurrency).toContainText("6 件まで");
+  await expectLimit("6");
   expect((await increment).ok()).toBe(true);
   await capture(page, "Ctrl+a で実装の同時実行を 1 増やした");
   await page.reload();
-  await expect(concurrency).toContainText("6 件まで");
+  await expectLimit("6");
 
   await moveToConcurrency(page);
   await page.keyboard.press("Enter");
@@ -59,7 +63,7 @@ test("設定の画面で実装の同時実行の行に移って Ctrl+a で 1 増
   await page.keyboard.press("Enter");
   expect((await written).ok()).toBe(true);
   await page.reload();
-  await expect(concurrency).toContainText("7 件まで");
+  await expectLimit("7");
   await capture(page, "再読み込みしても書いた数で出る");
   expect(errors).toEqual([]);
 });

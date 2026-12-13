@@ -6,10 +6,19 @@ import { App } from "../App";
 import { createNavigation } from "../shell/navigation";
 import { Layout } from "../buffer/Layout";
 import { BufferController } from "../buffer/controller";
+import { createBrowserController } from "../lib/browser";
 import { createSettingsStore } from "../lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "../lib/settings-workspace";
 import { SettingsPage } from "./settings";
-import { itemRows, itemTexts, itemWindow } from "../items/item-window.test-support";
+function settingsWindow() {
+  return screen.getByRole("region", { name: "設定" });
+}
+function settingsRows() {
+  return Array.from(
+    settingsWindow().querySelectorAll(".pr-row"),
+    (row) => row.querySelector(".pr-action")?.textContent ?? row.textContent,
+  );
+}
 
 const noHarness: Settings["harness"] = {
   repository: null,
@@ -40,9 +49,10 @@ async function renderHarness(
   saveHarness: (repository: string | null) => Promise<void>,
   initial = noHarness,
   refreshHarness = vi.fn(async (_repository: string): Promise<Settings["harness"]> => initial),
+  keymap: KeymapConfig = settingsSeed.keymap,
 ) {
   let harness = initial;
-  const load = vi.fn(async () => ({ ...settingsSeed, harness }));
+  const load = vi.fn(async () => ({ ...settingsSeed, harness, keymap }));
   const store = createSettingsStore({
     load,
     replace: async (entries) => ({ version: 1, entries }),
@@ -59,17 +69,16 @@ async function renderHarness(
     render(
       <Layout
         controller={controller}
+        tree={<p>ツリー</p>}
         main={<SettingsPage store={store} formatTime={(at) => `時刻${at}`} />}
       />,
     );
   });
-  const buffer = () => itemWindow("設定");
-  const row = (name: string) =>
-    itemRows(buffer()).findIndex((line) => line.textContent?.includes(name));
+  const buffer = settingsWindow;
   const press = async (key: string) => {
     await act(async () => {
-      fireEvent.keyDown(buffer(), { key });
-      fireEvent.keyUp(buffer(), { key });
+      fireEvent.keyDown(document.activeElement!, { key });
+      fireEvent.keyUp(document.activeElement!, { key });
     });
   };
   return {
@@ -87,12 +96,12 @@ async function renderHarness(
       });
     },
     async select(name: string) {
-      await act(async () => controller.command(String(row(name) + 1)));
+      act(() => screen.getByRole("button", { name }).focus());
     },
     async write(value: string) {
-      await act(async () => controller.command(String(row("ハーネス  ") + 1)));
+      act(() => screen.getByRole("button", { name: "リポジトリ" }).focus());
       await press("Enter");
-      const input = screen.getByRole("textbox", { name: "ハーネス" });
+      const input = screen.getByRole("textbox", { name: "リポジトリ" });
       await act(async () => {
         fireEvent.change(input, { target: { value } });
         fireEvent.keyDown(input, { key: "Enter" });
@@ -108,17 +117,16 @@ describe("ハーネスの 2 行", () => {
       saved.push(repository);
     });
     const rows = (harness: string, version: string) => [
-      "全体",
-      "バックアップ  毎日 03:00  (まだありません)",
-      `ハーネス  ${harness}`,
+      `リポジトリ  ${harness}✎`,
       `ハーネスの版  ${version}`,
-      "1  バックアップから復元する",
-      "キーの割り当て",
+      "自動バックアップ  毎日 03:00",
+      "前回の保存  まだありません",
+      "バックアップから復元する",
       "プレフィックス  Space",
       "変更した項目  0 件",
-      "2  キーの割り当てを開く",
+      "キーの割り当てを開く",
     ];
-    expect(itemTexts(view.buffer())).toEqual(
+    expect(settingsRows()).toEqual(
       rows("未設定", "未設定 (端末の Claude Code と同じスキルを使う)"),
     );
 
@@ -126,7 +134,7 @@ describe("ハーネスの 2 行", () => {
 
     expect(saved).toEqual(["skanehira/harness"]);
     await waitFor(() =>
-      expect(itemTexts(view.buffer())).toEqual(
+      expect(settingsRows()).toEqual(
         rows("skanehira/harness", "0.1.0 (40c3e04、時刻1 から使用)  更新する"),
       ),
     );
@@ -151,7 +159,7 @@ describe("ハーネスの 2 行", () => {
     await view.write("./harness");
 
     expect(view.notify).toHaveBeenCalledWith(message, "error");
-    expect(screen.getByRole("textbox", { name: "ハーネス" })).toHaveValue("./harness");
+    expect(screen.getByRole("textbox", { name: "リポジトリ" })).toHaveValue("./harness");
   });
 });
 
@@ -164,28 +172,28 @@ describe("ハーネスの手動更新", () => {
 
   it("（US-086）未設定の版の行では操作できず、設定すると Enter で同じ版を確認できる", async () => {
     const view = await renderHarness(async () => {});
-    await view.select("ハーネスの版");
-    await view.press("Enter");
+    fireEvent.click(screen.getByText("ハーネスの版"));
     expect(screen.queryByRole("button", { name: "ハーネスを更新する" })).toBeNull();
     expect(view.refreshHarness).not.toHaveBeenCalled();
     await view.write(ready.repository);
     view.refreshHarness.mockResolvedValue(ready);
-    await view.select("ハーネスの版");
+    await view.select("ハーネスを更新する");
     await view.press("Enter");
 
     expect(view.refreshHarness).toHaveBeenCalledExactlyOnceWith(ready.repository);
     expect(within(view.buffer()).getByRole("status").textContent).toBe("✓ すでに最新版です");
-    expect(itemTexts(view.buffer()).slice(3)).toEqual([
+    expect(settingsRows().slice(1)).toEqual([
       "ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新する  ✓ すでに最新版です",
-      "1  バックアップから復元する",
-      "キーの割り当て",
+      "自動バックアップ  毎日 03:00",
+      "前回の保存  まだありません",
+      "バックアップから復元する",
       "プレフィックス  Space",
       "変更した項目  0 件",
-      "2  キーの割り当てを開く",
+      "キーの割り当てを開く",
     ]);
   });
 
-  it("（US-086）クリック後は版の行にカーソルを残し、配信だけでは完了にせず連打と Enter を抑える", async () => {
+  it("（US-086）クリック後は更新ボタンにフォーカスを残し、配信だけでは完了にせず連打と Enter を抑える", async () => {
     let finish!: (value: Settings["harness"]) => void;
     const pending = new Promise<Settings["harness"]>((resolve) => {
       finish = resolve;
@@ -196,13 +204,14 @@ describe("ハーネスの手動更新", () => {
       vi.fn(async () => pending),
     );
     const refresh = button();
-    fireEvent.mouseDown(refresh);
+    act(() => refresh.focus());
     fireEvent.click(refresh);
-    expect(view.controller.currentLine()?.id).toBe("ハーネスの版");
-    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toBeDisabled();
-    expect(itemTexts(view.buffer())[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新中…",
+    expect(refresh).toHaveFocus();
+    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新中…");
     fireEvent.click(refresh);
     await view.press("Enter");
     await view.received(updated);
@@ -224,9 +233,9 @@ describe("ハーネスの手動更新", () => {
       finish = resolve;
     });
     const view = await renderHarness(async () => pending, ready);
-    await view.select("ハーネス  ");
+    await view.select("リポジトリ");
     await view.press("Enter");
-    const input = screen.getByRole("textbox", { name: "ハーネス" });
+    const input = screen.getByRole("textbox", { name: "リポジトリ" });
     fireEvent.change(input, { target: { value: "/different" } });
     expect(button()).toBeDisabled();
     fireEvent.keyDown(input, { key: "Enter" });
@@ -254,13 +263,13 @@ describe("ハーネスの手動更新", () => {
     const broadcast = pendingSettings();
     view.load.mockReturnValueOnce(saved.promise).mockReturnValueOnce(broadcast.promise);
     await view.write("/other");
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "ハーネス" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "リポジトリ" }), { key: "Escape" });
     view.store.refreshInBackground();
     await act(async () => saved.resolve({ ...settingsSeed, harness: ready }));
 
     expect(button()).toBeDisabled();
     fireEvent.click(button());
-    await view.select("ハーネスの版");
+    await view.select("ハーネスを更新する");
     await view.press("Enter");
     expect(view.refreshHarness).not.toHaveBeenCalled();
 
@@ -268,6 +277,7 @@ describe("ハーネスの手動更新", () => {
       broadcast.resolve({ ...settingsSeed, harness: { ...ready, repository: "/other" } });
     });
     expect(button()).toBeEnabled();
+    await view.select("ハーネスを更新する");
     await view.press("Enter");
     expect(view.refreshHarness).toHaveBeenCalledExactlyOnceWith("/other");
   });
@@ -284,7 +294,7 @@ describe("ハーネスの手動更新", () => {
       fireEvent.click(button());
       await view.received(failed);
     });
-    expect(itemTexts(view.buffer())[3]).toBe(
+    expect(settingsRows()[1]).toBe(
       "ハーネスの版  0.1.0 (40c3e04)  更新する  取得に失敗: 接続できません (時刻3)",
     );
     await act(async () => {
@@ -443,9 +453,7 @@ describe("ハーネスの手動更新", () => {
       await store.keymap.replace([]);
       finish(updated);
     });
-    expect(itemTexts(itemWindow("設定"))[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する",
-    );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する");
     expect(button()).toBeEnabled();
     await act(async () => {
       opening.resolve({ ...settingsSeed, harness: ready });
@@ -460,17 +468,13 @@ describe("ハーネスの手動更新", () => {
     load.mockRejectedValueOnce(new Error("通信失敗"));
     await act(async () => controller.navigate("/settings"));
     expect(screen.getByRole("alert").textContent).toBe("通信失敗");
-    expect(itemTexts(itemWindow("設定"))[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、1 から使用)  更新する",
-    );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、1 から使用)  更新する");
 
     load.mockResolvedValue({ ...settingsSeed, harness: updated });
     await act(async () => reconnect());
     await act(async () => finish(updated));
 
-    expect(itemTexts(itemWindow("設定"))[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する",
-    );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -485,15 +489,21 @@ describe("ハーネスの手動更新", () => {
     load.mockResolvedValue({ ...settingsSeed, harness: updated });
     await act(async () => reconnect());
 
-    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.queryByRole("alert")).toBeNull();
     await act(async () => finish(updated));
-    expect(within(itemWindow("設定")).getByRole("status").textContent).toBe("✓ 更新しました");
+    expect(within(settingsWindow()).getByRole("status").textContent).toBe("✓ 更新しました");
   });
 
   it("切断時の再読み込みで設定が取れなくても更新中の表示を消し、古い応答を無視する", async () => {
     const { load, finish } = await renderUpdatingApp(false);
-    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     load.mockRejectedValueOnce(new Error("再読み込み失敗"));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
@@ -502,9 +512,7 @@ describe("ハーネスの手動更新", () => {
     expect(screen.getByText("再読み込み失敗")).toBeVisible();
     expect(button()).toBeEnabled();
     await act(async () => finish(ready));
-    expect(itemTexts(itemWindow("設定"))[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、1 から使用)  更新する",
-    );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、1 から使用)  更新する");
   });
 
   it("（US-086）手動更新中に設定を開き直したら、最新の版を読み、前の応答で完了を表示しない", async () => {
@@ -514,9 +522,7 @@ describe("ハーネスの手動更新", () => {
     await act(async () => finish(updated));
 
     expect(button()).toBeEnabled();
-    expect(itemTexts(itemWindow("設定"))[3]).toBe(
-      "ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する",
-    );
+    expect(settingsRows()[1]).toBe("ハーネスの版  0.1.0 (40c3e04、2 から使用)  更新する");
   });
 });
 
@@ -585,8 +591,13 @@ describe("設定画面", () => {
         main={<SettingsPage store={store} formatTime={() => "11/26 03:00"} />}
       />,
     );
-    await waitFor(() => expect(container.textContent).toContain("毎日 03:00  (まだありません)"));
-    expect(container.querySelectorAll('[role="option"]').length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(settingsRows().slice(2, 4)).toEqual([
+        "自動バックアップ  毎日 03:00",
+        "前回の保存  まだありません",
+      ]),
+    );
+    expect(screen.getByRole("tab", { name: "全体", selected: true })).toBeVisible();
     expect(container.querySelectorAll(".cm-editor")).toHaveLength(0);
   });
 
@@ -630,26 +641,26 @@ describe("設定画面", () => {
       const navigate = vi.fn();
       const controller = new BufferController({ keymap: store.keymap, navigate });
       const unregister = registerSettingsCommands(controller);
-      const { container, rerender } = render(
+      const { rerender } = render(
         <Layout
           controller={controller}
           main={<SettingsPage store={store} formatTime={() => "11/26 03:00"} />}
         />,
       );
       await waitFor(() =>
-        expect(container.textContent).toContain(
+        expect(settingsRows().slice(2, 4)).toEqual([
+          "自動バックアップ  毎日 03:00",
           failure
-            ? "毎日 03:00  (最終: 失敗 11/26 03:00 空き容量がありません)"
-            : "毎日 03:00  (最終: 11/26 03:00、1 日分)",
-        ),
+            ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
+            : "前回の保存  11/26 03:00、1 日分",
+        ]),
       );
-      expect(itemTexts(itemWindow("設定"))).toContain("変更した項目  1 件");
+      expect(settingsRows()).toContain("変更した項目  1 件");
       await act(async () => controller.command(":set"));
       expect(navigate).toHaveBeenCalledWith("/settings");
-      const index = itemTexts(itemWindow("設定")).indexOf("2  キーの割り当てを開く");
+      const index = settingsRows().indexOf("キーの割り当てを開く");
       expect(index).toBeGreaterThanOrEqual(0);
-      await act(async () => controller.command(String(index + 1)));
-      act(() => controller.open());
+      fireEvent.click(screen.getByRole("button", { name: "キーの割り当てを開く" }));
       expect(navigate).toHaveBeenLastCalledWith("/settings?section=keymap");
       await act(async () => {
         const page = await loadSettingsScreen(
@@ -680,4 +691,173 @@ describe("設定画面", () => {
       act(() => unregister());
     },
   );
+});
+
+it("キーの割り当てから設定に戻ると検索を終えて全体の呼び出しボタンに戻り、新しく設定を開くとリポジトリから始まる", async () => {
+  const navigation = createNavigation({ kind: "settings" }, () => {});
+  const controller = new BufferController({ url: "/settings", navigate: navigation.navigate });
+  const store = createSettingsStore({
+    load: async () => settingsSeed,
+    replace: async (entries) => ({ version: 1, entries }),
+    saveHarness: async () => {},
+    refreshHarness: async () => noHarness,
+  });
+  const stop = registerSettingsCommands(controller);
+  await act(async () => {
+    render(
+      <App
+        controller={controller}
+        navigation={navigation}
+        loadScreen={(route) => loadSettingsScreen(route, controller, store, String)!}
+      />,
+    );
+  });
+  const open = () => screen.getByRole("button", { name: "キーの割り当てを開く" });
+  const search = () => screen.getByRole("textbox", { name: "設定を検索" });
+  act(() => search().focus());
+  fireEvent.change(search(), { target: { value: "割り当て" } });
+  fireEvent.keyDown(search(), { key: "Enter" });
+  expect(open()).toHaveFocus();
+  await act(async () => fireEvent.keyDown(open(), { key: "Enter" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "設定" })));
+  expect(open()).toHaveFocus();
+  expect(search()).toHaveValue("");
+  expect(screen.getByRole("tab", { name: "全体", selected: true })).toBeVisible();
+  await act(async () => controller.navigate("/help"));
+  await act(async () => controller.navigate("/settings"));
+  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  act(() => stop());
+});
+
+it("プレフィックスが / なら設定の検索案内を外し、Tab で検索、ボタンの / m でツリーを開閉する", async () => {
+  const view = await renderHarness(async () => {}, noHarness, undefined, {
+    version: 1,
+    leader: "/",
+    entries: [],
+  });
+  const search = screen.getByRole("textbox", { name: "設定を検索" });
+  const repository = screen.getByRole("button", { name: "リポジトリ" });
+  expect(repository).toHaveFocus();
+  expect(within(view.buffer()).queryByText("/", { selector: "kbd" })).toBeNull();
+  act(() => screen.getByRole("tab", { name: "プロジェクト" }).focus());
+  await view.press("Tab");
+  expect(search).toHaveFocus();
+  await view.press("Enter");
+  expect(repository).toHaveFocus();
+  await view.press("/");
+  expect(repository).toHaveFocus();
+  await view.press("m");
+  expect(view.controller.snapshot().treeOpen).toBe(false);
+  expect(screen.queryByText("ツリー")).toBeNull();
+});
+
+it("更新するボタンの名前は、ハーネス設定の有無と更新中の表示に応じて検索できる", async () => {
+  let finish!: (view: Settings["harness"]) => void;
+  const result = new Promise<Settings["harness"]>((resolve) => {
+    finish = resolve;
+  });
+  const view = await renderHarness(
+    async () => {},
+    noHarness,
+    vi.fn(async () => result),
+  );
+  await view.press("/");
+  const search = screen.getByRole("textbox", { name: "設定を検索" });
+  fireEvent.change(search, { target: { value: "ハーネスを更新する" } });
+  expect(screen.getByText("一致する設定がありません。")).toBeVisible();
+  await view.received(ready);
+  fireEvent.click(screen.getByRole("button", { name: "ハーネスを更新する" }));
+  expect(screen.getByText("一致する設定がありません。")).toBeVisible();
+  fireEvent.change(search, { target: { value: "ハーネスを更新中" } });
+  expect(screen.getByRole("button", { name: "ハーネスを更新中" })).toBeVisible();
+  await act(async () => finish(ready));
+});
+
+it("同じ設定URLを開き直して別の項目へ移っても、前の履歴では元の項目へ戻る", async () => {
+  const navigation = createNavigation({ kind: "settings" }, () => {});
+  history.replaceState(null, "", "/settings");
+  const { controller, dispose } = createBrowserController(window, navigation.open);
+  const store = createSettingsStore({
+    load: async () => settingsSeed,
+    replace: async (entries) => ({ version: 1, entries }),
+    saveHarness: async () => {},
+    refreshHarness: async () => noHarness,
+  });
+  try {
+    await act(async () => {
+      render(
+        <App
+          controller={controller}
+          navigation={navigation}
+          loadScreen={(route) => loadSettingsScreen(route, controller, store, String)!}
+        />,
+      );
+    });
+    const restore = () => screen.getByRole("button", { name: "バックアップから復元する" });
+    act(() => restore().focus());
+    const first = history.state;
+    await act(async () => controller.navigate("/help"));
+    const middle = history.state;
+    await act(async () => controller.navigate("/settings"));
+    expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+    act(() => screen.getByRole("button", { name: "キーの割り当てを開く" }).focus());
+    const pop = async (url: string, state: unknown) =>
+      act(async () => {
+        history.replaceState(state, "", url);
+        window.dispatchEvent(new PopStateEvent("popstate", { state }));
+      });
+    await pop("/help", middle);
+    await pop("/settings", first);
+    expect(restore()).toHaveFocus();
+  } finally {
+    cleanup();
+    dispose();
+    sessionStorage.clear();
+    history.replaceState(null, "", "/");
+  }
+});
+
+it("リポジトリの保存中に別タブへ移っても、成功後に戻れば j で更新を選べる", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const view = await renderHarness(() => pending, ready);
+  await view.write("testing/repo");
+  const tab = screen.getByRole("tab", { name: "プロジェクト" });
+  act(() => tab.focus());
+  fireEvent.click(tab);
+  await act(async () => finish());
+  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
+  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  await view.press("j");
+  expect(screen.getByRole("button", { name: "ハーネスを更新する" })).toHaveFocus();
+});
+
+it("操作名で絞った更新を Enter で実行しても同じボタンに留まり、検索語を変えると更新中の名前で絞る", async () => {
+  let finish!: (value: Settings["harness"]) => void;
+  const pending = new Promise<Settings["harness"]>((resolve) => {
+    finish = resolve;
+  });
+  const view = await renderHarness(
+    async () => {},
+    ready,
+    vi.fn(async () => pending),
+  );
+  await view.press("/");
+  const search = screen.getByRole("textbox", { name: "設定を検索" });
+  fireEvent.change(search, { target: { value: "更新する" } });
+  await view.press("Enter");
+  const button = screen.getByRole("button", { name: "ハーネスを更新する" });
+  expect(button).toHaveFocus();
+  await view.press("Enter");
+  expect(button).toHaveFocus();
+  expect(button).toHaveAccessibleName("ハーネスを更新中");
+  expect(settingsRows()).toEqual(["ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新中…"]);
+  await view.press("/");
+  fireEvent.change(search, { target: { value: "ハーネスを更新する" } });
+  expect(screen.getByText("一致する設定がありません。")).toBeVisible();
+  await act(async () => finish(ready));
+  expect(search).toHaveFocus();
+  expect(screen.getByRole("button", { name: "ハーネスを更新する" })).toBeEnabled();
 });

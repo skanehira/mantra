@@ -3,10 +3,10 @@ import Database from "better-sqlite3";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
 
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 const projectId = "tree-truncation-e2e-project";
 const longId = "00000000000000000000000120";
-const longTitle = "Webhook の二重受信で注文が 2 回確定する不具合の調査";
+const longTitle = "Webhook の二重受信で注文が 2 回確定する不具合の調査と決済履歴の確認手順の見直し";
 const conversations = [
   [longId, longTitle],
   ["00000000000000000000000121", "短い題名"],
@@ -36,64 +36,67 @@ test.afterAll(() => {
   db.close();
 });
 
-test("ツリーで題名が幅に収まらない会話の行は 1 行のまま「…」で切れ、操作中のカーソルの行だけ全文が主のウィンドウの上に重なって出る", async ({
+test("要対応の長い題名を 2 行に省略し、フォーカスがあるときだけツリーの右隣に全文を出す", async ({
   page,
 }) => {
   await page.goto("/");
   const tree = page.getByRole("region", { name: "sukuna", exact: true });
-  const row = tree
-    .locator('[role="option"]')
-    .filter({ hasText: longTitle })
-    .filter({ hasText: /tt$/ });
+  const row = tree.getByRole("button").filter({ hasText: longTitle });
   await expect(row).toHaveCount(1);
-  const rowText = row.locator(".item-text");
-  expect(await row.evaluate((element) => element.getBoundingClientRect().height)).toBe(26);
+  const rowText = row.getByText(longTitle, { exact: true });
   expect(
-    await rowText.locator("[data-clip]").evaluate((element) => ({
-      truncated: element.scrollWidth > element.clientWidth,
-      overflow: getComputedStyle(element).textOverflow,
+    await rowText.evaluate((el) => ({
+      lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+      clamped: el.scrollHeight > el.clientHeight,
+      limit: getComputedStyle(el).webkitLineClamp,
     })),
-  ).toEqual({ truncated: true, overflow: "ellipsis" });
-  await capture(page, "ツリーで長い題名の会話の行が 1 行のまま切れている");
-
+  ).toEqual({ lines: 2, clamped: true, limit: "2" });
+  const titleBox = (await rowText.boundingBox())!;
+  for (const detail of [row.getByText("tt", { exact: true }), row.getByText(/前$/).last()]) {
+    await expect(detail).toBeVisible();
+    expect((await detail.boundingBox())!.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+  }
+  await capture(page, "要対応で長い題名の下に所属と経過が残る");
   await page.keyboard.press("Control+w");
   await page.keyboard.press("h");
-  for (let moves = 0; moves < 100; moves += 1) {
-    if ((await row.getAttribute("aria-selected")) === "true") break;
+  for (let moves = 0; moves < 100 && !(await row.evaluate((el) => el.matches(":focus"))); moves++)
     await page.keyboard.press("j");
-  }
-  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(row).toBeFocused();
   const full = page.getByRole("tooltip");
   await expect(full).toBeVisible();
-  expect(await full.locator(".item-text").textContent()).toBe(await rowText.textContent());
-  const textRight = await full.evaluate((element) => {
-    const text = document.createRange();
-    text.selectNodeContents(element.querySelector(".item-text")!);
-    const style = getComputedStyle(element);
-    const right = element.getBoundingClientRect().right;
-    return {
-      text: text.getBoundingClientRect().right,
-      content: right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight),
-    };
-  });
-  expect(textRight.text).toBeLessThanOrEqual(textRight.content);
+  await expect(full).toHaveText(longTitle);
   const treeBox = (await tree.boundingBox())!;
   const fullBox = (await full.boundingBox())!;
-  expect(fullBox.x + fullBox.width).toBeGreaterThan(treeBox.x + treeBox.width);
-  const onTop = await page.evaluate(
-    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="tooltip"]') !== null,
-    { x: treeBox.x + treeBox.width + 4, y: fullBox.y + fullBox.height / 2 },
-  );
-  expect(onTop).toBe(true);
-  await capture(page, "カーソルを当てた行の全文が主のウィンドウの上に重なって出ている");
-
+  const rowBox = (await row.boundingBox())!;
+  expect(Math.abs(fullBox.x - treeBox.x - treeBox.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(fullBox.y - rowBox.y)).toBeLessThanOrEqual(1);
+  expect(fullBox.x + fullBox.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8);
+  expect(await full.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+  const layout = await full.evaluate((el) => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const fits = [...text.getClientRects()].every((line) => line.right <= right);
+    const previous = el.style.pointerEvents;
+    el.style.pointerEvents = "auto";
+    try {
+      const top = document.elementFromPoint(box.x + 4, box.y + box.height / 2);
+      return { fits, onTop: el.contains(top) };
+    } finally {
+      el.style.pointerEvents = previous;
+    }
+  });
+  expect(layout).toEqual({ fits: true, onTop: true });
+  await capture(page, "フォーカスのある会話の全文がツリーの右に出る");
   await page.keyboard.press("k");
-  await expect(full).toHaveCount(0);
+  await expect(full).toBeHidden();
   await page.keyboard.press("j");
   await expect(full).toBeVisible();
 
   await page.keyboard.press("Control+w");
   await page.keyboard.press("l");
-  await expect(full).toHaveCount(0);
+  await expect(full).toBeHidden();
   await capture(page, "主のウィンドウへ移ると全文の表示が消える");
 });

@@ -1,4 +1,4 @@
-import { useContext, useMemo, useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import {
   harnessVersionParts,
   harnessVersionText,
@@ -6,15 +6,15 @@ import {
 } from "../../shared/settings/harness";
 import { defaultLeader } from "../../shared/settings/key-notation";
 import { displayKeys } from "../buffer/keymap/notation";
-import type { ActionRegistry } from "../buffer/keymap/registry";
+
 import { keymapFields } from "../components/settings/keymap-fields";
-import type { Settings } from "../../shared/settings/settings-schema";
+
 import { BufferControllerContext } from "../buffer/controller";
-import { columnWidth } from "../buffer/line";
+
 import type { RefreshState } from "../components/settings/harness-refresh";
 import { Frame } from "../buffer/Frame";
-import type { ColumnDef, LineInfo, SaveField } from "../buffer/line";
-import { SettingsBuffer } from "../components/settings/SettingsBuffer";
+import type { SaveField } from "../buffer/line";
+import { SettingsForm, type Group } from "../components/settings/SettingsForm";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
 import type { ProjectSection } from "../components/settings/project-section";
@@ -25,27 +25,21 @@ import type { ProjectsResponse } from "../../shared/inbox/schema";
 import { Skeleton } from "../shell/loading";
 import { WindowError } from "../shell/ShellBoundary";
 
-const columns: ColumnDef[] = [{ name: "settings", widths: [12, 38], heads: ["項目", "値"] }];
-const projectColumns: ColumnDef[] = [{ ...columns[0], widths: [18, 36] }];
-const waiting: LineInfo[] = [{ kind: "skeleton", text: "読み込み中" }];
-
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
 const harnessField = "settings.harness";
+const refreshAction = "settings.refresh";
+const refreshLabel = (state: RefreshState) =>
+  state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
 
 function harnessVersionRow(
   view: HarnessView,
   formatTime: (at: number) => string,
-  widths: number[],
   state: RefreshState,
   blocked: boolean,
   update: () => void,
-): LineInfo {
-  const id = "ハーネスの版";
-  if (!view.repository) {
-    const value = harnessVersionText(view, formatTime);
-    return { kind: "pair", id, colDef: "settings", text: `${id}  ${value}`, cols: [id, value] };
-  }
+) {
+  if (!view.repository) return harnessVersionText(view, formatTime);
   const { value, failure } = harnessVersionParts(view, formatTime);
   const pending = state.kind === "pending";
   const result =
@@ -56,131 +50,46 @@ function harnessVersionRow(
         : "✓ すでに最新版です"
       : null);
   const label = pending ? "更新中…" : "更新する";
-  const text = [id, value, label, result].filter(Boolean).join("  ");
-  return {
-    kind: "pair",
-    id,
-    text,
-    open: update,
-    node: (mark) => (
-      <span className="flex items-start">
-        <span
-          className="shrink-0 text-muted"
-          style={{ width: columnWidth(widths, 0) ?? undefined }}
+  return (
+    <div className="pr-inline">
+      {value}
+      {"  "}
+      <button
+        type="button"
+        className="pr-btn"
+        data-focus={refreshAction}
+        disabled={blocked}
+        aria-disabled={pending || blocked}
+        aria-label={refreshLabel(state)}
+        onClick={(e) => {
+          if (!pending && !blocked && e.detail < 2) update();
+        }}
+      >
+        <svg
+          aria-hidden="true"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         >
-          {mark(id, 0)}
-        </span>
-        {"  "}
-        <span className="ml-2 flex min-w-0 flex-wrap items-center gap-x-3">
-          {value ? <span>{mark(value, id.length + 2)}</span> : null}
-          {value ? "  " : null}
-          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-3">
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={pending ? "ハーネスを更新中" : "ハーネスを更新する"}
-              disabled={pending || blocked}
-              className="inline-flex items-center gap-1 rounded-[5px] border border-line bg-surface px-2 text-[12px] font-medium leading-5 hover:bg-raised disabled:opacity-60"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => {
-                if (event.detail < 2) update();
-              }}
-              onDoubleClick={(event) => event.stopPropagation()}
-            >
-              <svg
-                aria-hidden="true"
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" />
-              </svg>
-              {mark(label, text.indexOf(label, id.length + value.length + 2))}
-            </button>
-            {result ? "  " : null}
-            {result ? (
-              <span
-                role="status"
-                className={failure ? "text-wait" : "text-[12px] font-medium text-done"}
-              >
-                {mark(result, text.length - result.length)}
-              </span>
-            ) : null}
+          <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" />
+        </svg>
+        {label}
+      </button>
+      {result ? (
+        <>
+          <span>{"  "}</span>
+          <span role="status" className={failure ? "text-wait" : "text-done"}>
+            {result}
           </span>
-        </span>
-      </span>
-    ),
-  };
-}
-
-function settingsLines(
-  settings: Settings,
-  actions: ActionRegistry,
-  formatTime: (at: number) => string,
-  version: LineInfo,
-  projectSection?: ProjectSection,
-): LineInfo[] {
-  const { backup, keymap } = settings;
-  const days = backup.items.filter((item) => item.kind === "daily").length;
-  const detail =
-    backup.lastError !== null
-      ? `最終: 失敗${backup.lastAt === null ? "" : ` ${formatTime(backup.lastAt)}`} ${backup.lastError}`
-      : backup.lastAt === null || backup.items.length === 0
-        ? "まだありません"
-        : `最終: ${formatTime(backup.lastAt)}、${days} 日分`;
-  const pair = (name: string, value: string): LineInfo => ({
-    kind: "pair",
-    id: name,
-    colDef: "settings",
-    text: `${name}  ${value}`,
-    cols: [name, value],
-  });
-  return [
-    { kind: "heading", text: "全体" },
-    ...(projectSection?.globalFlow ? [projectSection.globalFlow[0]] : []),
-    pair("バックアップ", `毎日 ${backup.schedule}  (${detail})`),
-    {
-      kind: "field",
-      id: harnessField,
-      colDef: "settings",
-      text: "ハーネス",
-      field: {
-        name: harnessField,
-        resumeSave: () => projectSection?.saves?.resume(harnessField),
-        label: "ハーネス",
-        type: "text",
-        value: settings.harness.repository ?? "",
-        editable: true,
-        allowEmpty: true,
-        emptyLabel: "未設定",
-      },
-    },
-    version,
-    ...(projectSection?.globalFlow ? [projectSection.globalFlow[1]] : []),
-    {
-      kind: "menu",
-      id: restoreAction,
-      action: restoreAction,
-      text: "バックアップから復元する",
-      cols: ["バックアップから復元する", "確認のうえ復元する"],
-    },
-    { kind: "heading", text: "キーの割り当て" },
-    pair("プレフィックス", displayKeys(keymap.leader ?? defaultLeader)),
-    pair("変更した項目", `${keymapFields(keymap, actions).count} 件`),
-    {
-      kind: "menu",
-      id: openKeymapAction,
-      action: openKeymapAction,
-      text: "キーの割り当てを開く",
-      cols: ["キーの割り当てを開く", ""],
-    },
-    ...(projectSection?.projectLines ?? []),
-  ];
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 export function settingsProject(
@@ -204,72 +113,261 @@ export function SettingsPage({
 }) {
   const controller = useContext(BufferControllerContext)!;
   const { actions } = controller;
-  const descriptions = useSyncExternalStore(actions.subscribe, actions.snapshot);
+  const leader = useSyncExternalStore(controller.subscribe, () => controller.leader);
+  useSyncExternalStore(actions.subscribe, actions.snapshot);
   const settings = useSyncExternalStore(store.subscribe, store.snapshot);
   const refresh = useSyncExternalStore(store.subscribeHarness, store.refreshState);
   const saving = useSyncExternalStore(store.subscribe, store.savingHarness);
   const editing = useSyncExternalStore(
     controller.subscribe,
-    () =>
-      controller.snapshot().field === "text" && controller.currentLine("main")?.id === harnessField,
+    () => controller.snapshot().editingSetting === harnessField,
   );
-  const displayColumns = projectSection ? projectColumns : columns;
-  const lines = useMemo(() => {
-    if (!settings) return waiting;
-    const version = harnessVersionRow(
-      settings.harness,
-      formatTime,
-      displayColumns[0].widths,
-      refresh,
-      editing || saving,
-      () => {
-        void store.updateHarness(editing);
-      },
-    );
-    return settingsLines(settings, actions, formatTime, version, projectSection);
-  }, [
-    settings,
-    actions,
-    descriptions,
-    formatTime,
-    displayColumns,
-    refresh,
-    editing,
-    saving,
-    store,
-    projectSection,
-  ]);
-  const saveField: SaveField = async (name, value, editScope) => {
+  const saveField: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
       return projectSection.saveField(name, value, editScope);
     };
     if (projectSection?.saves && !name.startsWith("workspace:"))
-      return projectSection.saves.write(name, value, editScope, send);
+      return projectSection.saves.write(name, value, editScope, send, draft);
     await send();
   };
-  const startLine = projectSection?.startAtProject
-    ? lines.findIndex((line) => line.id === "settings.project")
-    : undefined;
-  return (
-    <Frame title="設定" side="main" columns={displayColumns}>
-      {projectSection?.missingProject ? (
+  if (!settings || projectSection?.waitingForProject)
+    return (
+      <Frame title="設定" side="main">
+        <Skeleton side="main" />
+      </Frame>
+    );
+  if (projectSection?.missingProject && projectSection.startAtProject)
+    return (
+      <Frame title="設定" side="main">
         <WindowError
-          message="プロジェクトが見つかりません。一覧から選び直してください。"
+          message={
+            projectSection.problem ?? "プロジェクトが見つかりません。一覧から選び直してください。"
+          }
           {...projectSection.missingProject}
         />
-      ) : projectSection?.waitingForProject ? (
-        <Skeleton side="main" />
-      ) : (
-        <SettingsBuffer
-          view="settings"
-          columns={displayColumns}
-          lines={lines}
-          startLine={startLine}
-          onFieldSave={saveField}
-        />
-      )}
+      </Frame>
+    );
+  const { backup, keymap } = settings;
+  const days = backup.items.filter((item) => item.kind === "daily").length;
+  const detail =
+    backup.lastError !== null
+      ? `失敗${backup.lastAt === null ? "" : " " + formatTime(backup.lastAt)} ${backup.lastError}`
+      : backup.lastAt === null || !backup.items.length
+        ? "まだありません"
+        : `${formatTime(backup.lastAt)}、${days} 日分`;
+  const run = (action: string) => {
+    if (controller.busy("main")) return;
+    if (
+      action === openKeymapAction ||
+      action.startsWith("settings.project.github-import:") ||
+      action === "settings.project.usage"
+    )
+      controller.pushJump("main", 0);
+    void controller.runMenu("main", () => controller.run(action));
+  };
+  function actionRow(action: string, label: string, danger = false) {
+    return {
+      label,
+      content: (
+        <button
+          type="button"
+          className={"pr-btn pr-action" + (danger ? " pr-danger" : "")}
+          data-focus={action}
+          onClick={() => run(action)}
+        >
+          {label}
+        </button>
+      ),
+    };
+  }
+  function flow(label: string, paused: boolean, action: string) {
+    const operation = paused ? "再開する" : "一時停止する";
+    return {
+      label,
+      keywords: operation,
+      content: (
+        <div className="pr-control">
+          <span className={"pr-live" + (paused ? " off" : "")}>{paused ? "停止中" : "動作中"}</span>
+          <button type="button" className="pr-btn" data-focus={action} onClick={() => run(action)}>
+            {operation}
+          </button>
+        </div>
+      ),
+    };
+  }
+  const global: Group[] = [
+    ...(projectSection
+      ? [
+          {
+            heading: "自動フロー",
+            description: "すべてのプロジェクトに適用します。",
+            rows: [flow("全プロジェクト", settings.flowPaused, projectSection.flowAction)],
+          },
+        ]
+      : []),
+    {
+      heading: "ハーネス",
+      description: "AI が使うスキルと作業手順を管理します。",
+      rows: [
+        {
+          label: "リポジトリ",
+          field: {
+            name: harnessField,
+            label: "リポジトリ",
+            type: "text",
+            value: settings.harness.repository ?? "",
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "未設定",
+            resumeSave: () => projectSection?.saves?.resume(harnessField),
+          },
+        },
+        {
+          label: "ハーネスの版",
+          keywords: settings.harness.repository ? refreshLabel(refresh) : "",
+          pendingAction: refresh.kind === "pending" ? refreshAction : undefined,
+          content: harnessVersionRow(
+            settings.harness,
+            formatTime,
+            refresh,
+            editing || saving,
+            () => void store.updateHarness(editing),
+          ),
+        },
+      ],
+    },
+    {
+      heading: "バックアップ",
+      description: "issue や会話を過去の状態に戻せます。",
+      rows: [
+        { label: "自動バックアップ", content: "毎日 " + backup.schedule },
+        { label: "前回の保存", content: detail },
+        actionRow(restoreAction, "バックアップから復元する"),
+      ],
+    },
+    {
+      heading: "キーの割り当て",
+      description: "実際にキーを押して操作を登録します。",
+      rows: [
+        { label: "プレフィックス", content: displayKeys(keymap.leader ?? defaultLeader) },
+        { label: "変更した項目", content: keymapFields(keymap, actions).count + " 件" },
+        actionRow(openKeymapAction, "キーの割り当てを開く"),
+      ],
+    },
+  ];
+  const fields = projectSection?.fields ?? {};
+  const field = (id: string) => ({
+    label: fields[id].label,
+    field: fields[id],
+    keywords:
+      fields[id].type === "multi"
+        ? fields[id].options?.map((option) => option.label).join(" ")
+        : undefined,
+    content:
+      id === "model"
+        ? projectSection?.notes.map((note) => (
+            <p className="text-wait" key={note}>
+              {note}
+            </p>
+          ))
+        : undefined,
+  });
+  const management =
+    projectSection?.management.map((item) => actionRow(item.action, item.label, item.danger)) ?? [];
+  const project: Group[] = projectSection?.project
+    ? [
+        {
+          heading: "AI の実行",
+          description: "次に開始または再開する会話と自動フローに適用します。",
+          rows: ["provider", "model", "permissionMode"].map(field),
+        },
+        {
+          heading: "自動フロー",
+          description: projectSection.project.name + " で AI に任せる段階を選びます。",
+          rows: [
+            flow(
+              "このプロジェクト",
+              projectSection.project.flowPaused,
+              projectSection.projectFlowAction!,
+            ),
+            field("autoStages"),
+            field("implConcurrency"),
+          ],
+        },
+        {
+          heading: "設計と merge",
+          description: "設計書の反映方法と、新しい issue の merge 前の確認を設定します。",
+          rows: ["designMergeMode", "confirmBeforeMergeDefault"].map(field),
+        },
+        {
+          heading: "プロジェクト",
+          description: "登録先とリポジトリの情報です。",
+          rows: ["name", "workspace", "path", "usesGithub", "defaultBranch"].map(field),
+        },
+        { heading: "プロジェクトの管理", description: "", rows: management },
+      ]
+    : projectSection?.missingProject
+      ? [
+          {
+            heading: "プロジェクト",
+            description: "",
+            rows: [
+              {
+                label: "読み込み失敗",
+                keywords: "一覧へ戻る 再読み込み",
+                content: (
+                  <WindowError
+                    focusPrefix="settings.project"
+                    message={projectSection.problem!}
+                    {...projectSection.missingProject}
+                  />
+                ),
+              },
+            ],
+          },
+        ]
+      : [
+          {
+            heading: "プロジェクト",
+            description: projectSection?.loading
+              ? "プロジェクトを読み込み中"
+              : "プロジェクトはまだありません",
+            rows: projectSection?.loading ? [] : management,
+          },
+        ];
+  return (
+    <Frame
+      title="設定"
+      side="main"
+      aside={
+        <span className="pr-hint">
+          {["h", "l"]
+            .filter((key) => key !== leader)
+            .map((key) => (
+              <kbd key={key}>{key}</kbd>
+            ))}
+          <span>タブ切り替え</span>
+          {["j", "k"]
+            .filter((key) => key !== leader)
+            .map((key) => (
+              <kbd key={key}>{key}</kbd>
+            ))}
+          <span>移動</span>
+          <kbd>Tab</kbd>
+          <span>次の項目</span>
+          <kbd>Enter</kbd>決定
+        </span>
+      }
+    >
+      <SettingsForm
+        controller={controller}
+        global={global}
+        project={project}
+        section={projectSection}
+        save={saveField}
+      />
     </Frame>
   );
 }

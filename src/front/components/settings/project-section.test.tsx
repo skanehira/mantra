@@ -16,7 +16,7 @@ import type { ProjectsResponse } from "../../../shared/inbox/schema";
 import { attachScreenMessages } from "../../shell/MessagesWindow";
 import type { Settings } from "../../../shared/settings/settings-schema";
 import type { ServerMessage } from "../../../shared/ws";
-import { EditorView } from "@codemirror/view";
+
 import { App } from "../../App";
 import { Layout } from "../../buffer/Layout";
 import { createNavigation, type NavigationPort } from "../../shell/navigation";
@@ -29,7 +29,7 @@ import { createProjectSettingsApi } from "../../lib/project-settings-api";
 import { parseRoute } from "../../lib/routes";
 import { createSettingsStore } from "../../lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "../../lib/settings-workspace";
-import { itemRows, itemWindow, keyInit } from "../../items/item-window.test-support";
+import { keyInit } from "../../items/item-window.test-support";
 
 const first: ProjectSettings = {
   id: "p1",
@@ -263,6 +263,10 @@ async function setup(
   });
   await workspaces.open(url);
   const projects = {
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
     workspaces,
     api: createProjectSettingsApi(fetcher, options.active),
     projects: inbox.projects,
@@ -305,19 +309,21 @@ async function setup(
   await act(async () => {
     ({ rerender } = render(view(true)));
   });
-  const buffer = () => itemWindow("設定");
-  const rows = () => itemRows(buffer());
-  const row = (name: string) => rows().findIndex((line) => line.textContent?.includes(name));
+  const buffer = () => screen.getByRole("region", { name: "設定" });
+  const rows = () => Array.from(buffer().querySelectorAll<HTMLElement>(".pr-row"));
   const press = async (key: string) => {
     await act(async () => {
-      const input = keyInit(key);
-      fireEvent.keyDown(buffer(), input);
-      fireEvent.keyUp(buffer(), input);
+      const target = document.activeElement!;
+      fireEvent.keyDown(target, keyInit(key));
+      fireEvent.keyUp(target, keyInit(key));
     });
   };
+  if (!url.includes("project="))
+    await act(async () => fireEvent.click(screen.getAllByRole("tab")[1]));
   const select = async (name: string) => {
-    await waitFor(() => expect(row(name)).toBeGreaterThanOrEqual(0));
-    await act(async () => controller.command(String(row(name) + 1)));
+    const control = await within(buffer()).findByRole("button", { name });
+    act(() => control.focus());
+    expect(control).toHaveFocus();
   };
   const writes = () =>
     fetcher.mock.calls.flatMap(([path, init]) =>
@@ -342,8 +348,7 @@ async function setup(
   const typeAndSave = async (value: string) => {
     const editor = screen.getByRole("textbox", { name: controller.snapshot().prompt!.label });
     await act(async () => {
-      controller.replacePromptText(value);
-      if (controller.snapshot().mode === "INSERT") fireEvent.keyDown(editor, { key: "Escape" });
+      fireEvent.change(editor, { target: { value } });
       fireEvent.keyDown(editor, { key: "Enter" });
     });
   };
@@ -357,11 +362,7 @@ async function setup(
   const choose = async (label: string, option: string) => {
     await select(label);
     await press("Enter");
-    const options = [...screen.getByRole("menu").querySelectorAll('[role^="menuitem"]')].map(
-      (item) => item.textContent?.replace(/^\d+/, "").replace(/^\[[x ]\] /, ""),
-    );
-    for (const digit of String(options.indexOf(option) + 1)) await press(digit);
-    await press("Enter");
+    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: option })));
   };
   return {
     controller,
@@ -397,14 +398,15 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
   await app.select("許可の扱い");
   await app.press("Enter");
   const permissionOptions = screen.getByRole("menu", { name: "許可の扱いの選択肢" });
-  expect(permissionOptions).toHaveTextContent("1確認しない (bypassPermissions)");
-  await app.press("2");
+  expect(within(permissionOptions).getByRole("menuitemradio", { checked: true }).textContent).toBe(
+    "確認しない (bypassPermissions)",
+  );
+  await app.press("j");
   await app.press("Enter");
   await waitFor(() => expect(app.buffer()).toHaveTextContent("編集だけ確認しない (acceptEdits)"));
   expect(app.notify.mock.calls).toEqual([]);
 
-  await app.choose("自動で処理する段階", "実装");
-  await app.press("Escape");
+  await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: "実装" })));
   await app.select("実装の同時実行");
   await app.press("Enter");
   await app.writeField("実装の同時実行", "8");
@@ -412,7 +414,7 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
   await app.choose("モデル", "opus");
   await app.choose("モデル", "Claude Code の既定");
   await app.select("実装の同時実行");
-  await app.press("i");
+  await app.press("Enter");
   await app.writeField("実装の同時実行", "５");
   expect(app.writes()).toEqual(
     [
@@ -431,7 +433,7 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
 it("変換できない値は送らず、API エラーでも欄を書いたままにして再送できる", async () => {
   const app = await setup([first], "/settings", "同時実行数を変更できませんでした");
   await app.select("実装の同時実行");
-  await app.press("i");
+  await app.press("Enter");
   const input = await screen.findByRole("textbox", { name: "実装の同時実行" });
   expect(input).toHaveValue("5");
   await app.writeField("実装の同時実行", "21");
@@ -452,37 +454,33 @@ it("変換できない値は送らず、API エラーでも欄を書いたまま
 it("設計順に値と操作を並べ、パスとフローの状態行を編集しない", async () => {
   const app = await setup();
   await app.select("このプロジェクトの登録を解除する");
-  const projectRows = app.rows().map((row) => row.textContent ?? "");
-  const expected = [
-    "プロジェクト shop-api",
-    "ワークスペース",
+  expect(app.rows().map((row) => row.firstElementChild?.textContent)).toEqual([
     "プロバイダー",
     "モデル",
     "許可の扱い",
+    "このプロジェクト",
     "自動で処理する段階",
     "実装の同時実行",
-    "merge",
     "設計書の反映のしかた",
-    "このプロジェクトの自動フロー  動作中",
+    "merge",
     "名前",
+    "ワークスペース",
     "パス",
     "GitHub を使う",
     "既定ブランチ",
-    "このプロジェクトの自動フローを一時停止する",
     "GitHub の issue を下書きとして取り込む",
     "利用量を見る",
     "プロジェクトを登録する",
     "このプロジェクトの登録を解除する",
-  ];
-  const start = projectRows.findIndex((line) => line.includes(expected[0]));
-  expect(projectRows.slice(start)).toEqual(expected.map((text) => expect.stringContaining(text)));
-
-  for (const name of ["パス", "このプロジェクトの自動フロー  動作中"]) {
-    await app.select(name);
-    await app.press("Enter");
-    await app.press("i");
+  ]);
+  for (const text of [first.path, "動作中"]) {
+    const value = screen.getByText(text);
+    expect(value.closest("button,input")).toBeNull();
+    fireEvent.click(value);
     expect(app.controller.snapshot().prompt).toBeNull();
-    expect(screen.queryByRole("textbox", { name: name.split("  ")[0] })).toBeNull();
+    expect(screen.getAllByRole("textbox").map((input) => input.getAttribute("aria-label"))).toEqual(
+      ["設定を検索"],
+    );
   }
   expect(app.writes()).toEqual([]);
 });
@@ -508,7 +506,7 @@ it("最新の停止対象件数とファイルを消さないことを確認に�
 
 it("登録がなければ空の案内と登録の操作を出す", async () => {
   const app = await setup([]);
-  await app.select("プロジェクトはまだありません");
+  expect(screen.getByText("プロジェクトはまだありません")).toBeVisible();
   await app.select("プロジェクトを登録する");
   await app.press("Enter");
   await act(async () => {
@@ -519,7 +517,7 @@ it("登録がなければ空の案内と登録の操作を出す", async () => {
   const input = await screen.findByRole("textbox", { name: "プロジェクトのパス" });
   await app.typeAndSave("/tmp/already-registered");
   expect(app.notify).toHaveBeenLastCalledWith("すでに登録されています", "error");
-  expect(input).toHaveTextContent("/tmp/already-registered");
+  expect(input).toHaveValue("/tmp/already-registered");
   expect(app.navigate).not.toHaveBeenCalled();
 });
 
@@ -556,19 +554,15 @@ async function openRegistration(app: Awaited<ReturnType<typeof setup>>) {
       key: "Enter",
     });
   });
-  const input = await screen.findByRole("textbox", { name: "プロジェクトのパス" });
-  const view = EditorView.findFromDOM(input)!;
+  const input = await screen.findByRole<HTMLInputElement>("textbox", {
+    name: "プロジェクトのパス",
+  });
   const key = (key: string, ctrlKey = false) =>
     act(async () => {
       fireEvent.keyDown(input, { key, ctrlKey });
     });
   const type = (text: string) =>
-    act(async () =>
-      view.dispatch({
-        changes: { from: view.state.doc.length, insert: text },
-        selection: { anchor: view.state.doc.length + text.length },
-      }),
-    );
+    act(async () => fireEvent.change(input, { target: { value: input.value + text } }));
   const rows = () =>
     within(screen.getByRole("listbox", { name: "補完の候補の一覧" }))
       .getAllByRole("option")
@@ -601,7 +595,7 @@ it("（US-001）登録の入力欄を開くと、ホームディレクトリの�
     opened,
     narrowed,
     chosen,
-    text: registration.input.textContent,
+    text: registration.input.value,
     inner,
     writes: app.writes(),
     listings: app.fetcher.mock.calls.flatMap(([path]) =>
@@ -629,7 +623,7 @@ it("（US-001）登録の入力欄で Git のリポジトリの候補を ↓ で
   await registration.key("ArrowDown");
   await registration.key("Enter");
   const accepted = {
-    text: registration.input.textContent,
+    text: registration.input.value,
     window: screen.queryByLabelText("補完の候補"),
   };
   await registration.key("Enter");
@@ -648,16 +642,17 @@ it("（US-001）登録の入力欄で Git のリポジトリの候補を ↓ で
 
 it("全体の一時停止と再開をコマンドで保存し、設定を読み直して表示する", async () => {
   const app = await setup();
+  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
   await act(async () => app.controller.command(":pause"));
-  await app.select("自動フロー  停止中");
-  expect(app.buffer()).toHaveTextContent("自動フローを再開する");
+  expect(await screen.findByText("停止中")).toBeVisible();
+  expect(app.buffer()).toHaveTextContent("再開する");
   await act(async () => app.controller.command(":flow-resume"));
-  await app.select("自動フロー  動作中");
-  expect(app.buffer()).toHaveTextContent("自動フローを一時停止する");
+  expect(await screen.findByText("動作中")).toBeVisible();
+  expect(app.buffer()).toHaveTextContent("一時停止する");
   expect(app.notify.mock.calls).toEqual([]);
   await act(async () => app.externalFlowChange(true));
-  await app.select("自動フロー  停止中");
-  expect(app.buffer()).toHaveTextContent("自動フローを再開する");
+  expect(await screen.findByText("停止中")).toBeVisible();
+  expect(app.buffer()).toHaveTextContent("再開する");
   expect(app.writes()).toEqual([
     { path: "/api/settings/flow-paused", method: "PUT", body: { paused: true } },
     { path: "/api/settings/flow-paused", method: "PUT", body: { paused: false } },
@@ -685,9 +680,9 @@ it("全体の一時停止後の読み直しを配信が引き継いだら、最�
 
 it("プロジェクトの操作で一時停止し、そのプロジェクトの配信だけで設定を読み直す", async () => {
   const app = await setup();
-  await app.select("このプロジェクトの自動フローを一時停止する");
+  await app.select("一時停止する");
   await app.press("Enter");
-  await app.select("このプロジェクトの自動フローを再開する");
+  await app.select("再開する");
   expect(app.writes()).toEqual([
     { path: "/api/projects/p1", method: "PATCH", body: { flowPaused: true } },
   ]);
@@ -696,12 +691,15 @@ it("プロジェクトの操作で一時停止し、そのプロジェクトの�
   await act(async () => app.inboxChanged(["unrelated"]));
   expect(app.fetcher.mock.calls.length).toBe(reads);
   await act(async () => app.inboxChanged([first.id]));
-  await app.select("モデル  sonnet");
+  await app.select("モデル");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sonnet"),
+  );
 });
 
 it("名前の指定、現在の会話、ツリーに無い issue から設定を開き、取り込みと利用量へ移る", async () => {
   const app = await setup([first, second], "/settings?project=p2");
-  await app.select("プロジェクト web");
+  expect(await screen.findByRole("tab", { name: "web", selected: true })).toBeVisible();
   await act(async () => app.controller.command(":set shop-api"));
   expect(app.navigate).toHaveBeenLastCalledWith("/settings?project=p1");
   app.controller.options.url = "/conversations/c2";
@@ -719,24 +717,6 @@ it("名前の指定、現在の会話、ツリーに無い issue から設定を
   expect(app.navigate).toHaveBeenLastCalledWith("/usage");
 });
 
-it("値の欄の行から、番号を受け付けてメニューの操作を実行する", async () => {
-  const app = await setup();
-  await app.select("実装の同時実行");
-  const registration = app
-    .rows()
-    .find((line) => line.textContent?.includes("プロジェクトを登録する"));
-  const menuNumber = registration?.textContent?.match(/^\s*(\d+)/)?.[1];
-  expect(menuNumber).toBeDefined();
-  for (const digit of menuNumber ?? "") await app.press(digit);
-  await app.press("Enter");
-  await act(async () => {
-    fireEvent.keyDown(screen.getByRole("button", { name: "登録先のワークスペース" }), {
-      key: "Enter",
-    });
-  });
-  expect(await screen.findByRole("textbox", { name: "プロジェクトのパス" })).toBeVisible();
-});
-
 it("ツリー先頭が変わると、対象を明記した解除確認を解除し、古い対象を削除しない", async () => {
   const app = await setup([second]);
   await app.select("このプロジェクトの登録を解除する");
@@ -749,7 +729,7 @@ it("ツリー先頭が変わると、対象を明記した解除確認を解除�
     app.details.set(second.id, second);
     await app.refreshProjects();
   });
-  await app.select(`プロジェクト ${first.name}`);
+  expect(await screen.findByRole("tab", { name: first.name, selected: true })).toBeVisible();
   expect(screen.queryByLabelText("操作の確認")).not.toBeInTheDocument();
   await app.press("y");
   expect(app.writes()).toEqual([]);
@@ -766,7 +746,7 @@ it("解除の件数を待つ間に値を書き始めると、後から届いた�
   );
   await app.press("Enter");
   await app.select("名前");
-  await app.press("i");
+  await app.press("Enter");
   const editor = await screen.findByRole("textbox", { name: "名前" });
   await act(async () => release(Response.json({ ...first, stopTargetCount: 2 })));
 
@@ -778,7 +758,7 @@ it("解除の件数を待つ間に値を書き始めると、後から届いた�
 it("旧プロジェクトの欄を書いているあいだに先頭が替わると、書きかけの欄を閉じて新しい先頭の値に書き込まない", async () => {
   const app = await setup([second]);
   await app.select("名前");
-  await app.press("i");
+  await app.press("Enter");
   const input = await screen.findByRole("textbox", { name: "名前" });
   expect(input).toHaveFocus();
   fireEvent.change(input, { target: { value: "renamed" } });
@@ -789,7 +769,9 @@ it("旧プロジェクトの欄を書いているあいだに先頭が替わる�
     app.details.set(second.id, second);
     await app.refreshProjects();
   });
-  await waitFor(() => expect(app.buffer()).toHaveTextContent(`プロジェクト ${first.name}`));
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: first.name, selected: true })).toBeVisible(),
+  );
 
   expect(screen.queryByRole("textbox", { name: "名前" })).toBeNull();
   expect(app.writes()).toEqual([]);
@@ -799,7 +781,7 @@ it("旧プロジェクトの欄を書いているあいだに先頭が替わる�
 it("明示 URL の対象が解除されたら、別の対象を表示せずその編集欄を閉じる", async () => {
   const app = await setup([first, second], "/settings?project=p2");
   await app.select("許可の扱い");
-  await app.press("i");
+  await app.press("Enter");
   expect(screen.getByRole("menu", { name: "許可の扱いの選択肢" })).toBeVisible();
 
   await act(async () => {
@@ -811,7 +793,7 @@ it("明示 URL の対象が解除されたら、別の対象を表示せずそ�
   expect(await screen.findByRole("alert")).toHaveTextContent("プロジェクトが見つかりません");
   expect(screen.queryByRole("menu", { name: "許可の扱いの選択肢" })).not.toBeInTheDocument();
   expect(app.controller.snapshot().field).toBeNull();
-  expect(screen.queryByText(`プロジェクト ${first.name}`)).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: first.name })).not.toBeInTheDocument();
   expect(app.navigate).not.toHaveBeenCalled();
 });
 
@@ -838,108 +820,61 @@ it.each([{ keys: ["k", "j"], mode: "NORMAL", operation: "カーソルを元の�
 );
 
 it.each([
-  { action: "カーソルで選んだ値を確定する", digits: "", next: ["astra", "sol"], saved: "sol" },
-  { action: "番号が同じ値を指す", digits: "2", next: ["sol", "astra"], saved: "sol" },
-  { action: "番号が別の値を指す", digits: "2", next: ["astra", "sol"], saved: null },
-  { action: "カーソルが指す値が消える", digits: "", next: ["astra"], saved: null },
-])(
-  "開いたモデル一覧を読み直しても別の値を保存しない ($action)",
-  async ({ digits, next, saved }) => {
-    let answer!: (response: Response) => void;
-    let reads = 0;
-    const list = (ids: string[]) =>
-      Response.json({ models: ids.map((id) => ({ id, displayName: id, isDefault: false })) });
-    const app = await setup(
-      [{ ...first, provider: "codex", model: "sol" }],
-      "/settings",
-      undefined,
+  { action: "カーソルで選んだ値を確定する", next: ["astra", "sol"], saved: "sol" },
+  { action: "カーソルが指す値が消える", next: ["astra"], saved: null },
+])("開いたモデル一覧を読み直しても別の値を保存しない ($action)", async ({ next, saved }) => {
+  let answer!: (response: Response) => void;
+  let reads = 0;
+  const list = (ids: string[]) =>
+    Response.json({ models: ids.map((id) => ({ id, displayName: id, isDefault: false })) });
+  const app = await setup([{ ...first, provider: "codex", model: "sol" }], "/settings", undefined, {
+    models: async () =>
+      reads++ === 0
+        ? list(["sol"])
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+  });
+  await app.select("モデル");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sol"),
+  );
+  await waitFor(() => expect(reads).toBe(1));
+  await app.press("Enter");
+  expect(screen.getByRole("menuitemradio", { name: "sol" })).toHaveFocus();
+
+  await act(async () => answer(list(next)));
+  if (saved === null) {
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(app.writes()).toEqual([]);
+  } else {
+    await app.press("Enter");
+    expect(app.writes()).toEqual([
       {
-        models: async () =>
-          reads++ === 0
-            ? list(["sol"])
-            : new Promise((resolve) => {
-                answer = resolve;
-              }),
+        path: "/api/projects/p1",
+        method: "PATCH",
+        body: { model: saved, expectedProvider: "codex" },
       },
-    );
-    await app.select("モデル  sol");
-    await waitFor(() => expect(reads).toBe(1));
-    await app.press("Enter");
-    expect(screen.getByRole("menu")).toHaveTextContent("2sol");
-    if (digits) await app.press(digits);
-    await act(async () => answer(list(next)));
-    if (saved === null) {
-      expect(screen.queryByRole("menu")).toBeNull();
-      expect(app.writes()).toEqual([]);
-    } else {
-      await app.press("Enter");
-      expect(app.writes()).toEqual([
-        {
-          path: "/api/projects/p1",
-          method: "PATCH",
-          body: { model: saved, expectedProvider: "codex" },
-        },
-      ]);
-    }
-  },
-);
-
-it.each([
-  { digits: "01", swapped: 10, selected: null },
-  { digits: "1", swapped: 2, selected: "sol" },
-])(
-  "モデルの番号を入力中に、その後も指定できる番号の対応が変わると選択を取り消す ($digits 入力後に $swapped 番を交換)",
-  async ({ digits, swapped, selected }) => {
-    const models = Array.from({ length: 8 }, (_, index) => `model-${index + 2}`);
-    const initial = [...models, "sol", "astra"];
-    const refreshed = initial.slice();
-    const index = swapped - 2;
-    refreshed.splice(index, 2, initial[index + 1], initial[index]);
-    const list = (ids: string[]) =>
-      Response.json({ models: ids.map((id) => ({ id, displayName: id, isDefault: false })) });
-    const refresh = deferredResponse();
-    let reads = 0;
-    const app = await setup(
-      [{ ...first, provider: "codex", model: "sol" }],
-      "/settings",
-      undefined,
-      {
-        models: async () => (reads++ === 0 ? list(initial) : refresh.promise),
-      },
-    );
-
-    await app.select("モデル  sol");
-    await waitFor(() => expect(reads).toBe(1));
-    await app.press("Enter");
-    expect(screen.getAllByRole("menuitemradio")[9].textContent).toBe("10sol");
-    for (const digit of digits) await app.press(digit);
-    await act(async () => refresh.resolve(list(refreshed)));
-
-    if (selected === null) expect(screen.queryByRole("menu")).toBeNull();
-    await app.press("0");
-    await app.press("Enter");
-    expect(app.writes().map(({ body }) => body)).toEqual(
-      selected ? [{ model: selected, expectedProvider: "codex" }] : [],
-    );
-  },
-);
+    ]);
+  }
+});
 
 it("切断中に設定を開き直すと、選んだプロジェクトの最後の設定だけを表示する", async () => {
   const url = "/settings?project=p1";
   const navigation = createNavigation(parseRoute(url), () => {});
   const readProject = vi.fn(async (project: ProjectSettings) => Response.json(project));
   const app = await setup([first, second], url, undefined, { navigation, readProject });
-  expect(await screen.findByText("プロジェクト shop-api", { exact: true })).toBeVisible();
+  expect(await screen.findByText("shop-api", { exact: true, selector: "button" })).toBeVisible();
   await act(async () => navigation.navigate("/settings?project=p2"));
-  expect(await screen.findByText("プロジェクト web", { exact: true })).toBeVisible();
+  expect(await screen.findByText("web", { exact: true, selector: "button" })).toBeVisible();
 
   app.load.mockRejectedValueOnce(new Error("設定を取得できません"));
   readProject.mockRejectedValueOnce(new Error("プロジェクトを取得できません"));
   await act(async () => navigation.navigate(url));
 
   expect(screen.getByRole("alert").textContent).toBe("設定を取得できません");
-  expect(screen.getByText("プロジェクト shop-api", { exact: true })).toBeVisible();
-  expect(screen.queryByText("プロジェクト web", { exact: true })).toBeNull();
+  expect(screen.getByText("shop-api", { exact: true, selector: "button" })).toBeVisible();
+  expect(screen.queryByText("web", { exact: true, selector: "button" })).toBeNull();
 });
 
 it("設定を離れてから一時停止の保存が完了しても、切断中に開き直すと停止中のプロジェクトを再開できる", async () => {
@@ -952,7 +887,7 @@ it("設定を離れてから一時停止の保存が完了しても、切断中�
     readProject,
     saveSettings: () => saved.promise,
   });
-  await app.select("このプロジェクトの自動フローを一時停止する");
+  await app.select("一時停止する");
   await app.press("Enter");
   await act(async () => navigation.navigate("/help"));
   readProject.mockRejectedValue(new Error("プロジェクトを取得できません"));
@@ -963,9 +898,9 @@ it("設定を離れてから一時停止の保存が完了しても、切断中�
   expect(app.notify.mock.calls).toEqual([]);
   expect(screen.getByRole("alert").textContent).toBe("設定を取得できません");
   expect(app.rows().map((row) => row.textContent)).toEqual(
-    expect.arrayContaining(["このプロジェクトの自動フロー  停止中"]),
+    expect.arrayContaining(["このプロジェクト  停止中再開する"]),
   );
-  expect(screen.getByText("このプロジェクトの自動フローを再開する")).toBeVisible();
+  expect(screen.getByText("再開する")).toBeVisible();
 });
 
 it("別画面で配信の取得結果を受け取ってから切断したら、開き直した設定には新しい許可の扱いが残る", async () => {
@@ -1012,11 +947,14 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
   expect(screen.queryByText(previousFailure)).not.toBeInTheDocument();
   await act(async () => fresh.resolve(failed(currentFailure)));
   expect(screen.getByText(currentFailure)).toBeVisible();
-  await app.select("モデル  sol");
+  await app.select("モデル");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sol"),
+  );
   await app.press("Enter");
   expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent)).toEqual([
-    "1Codex の既定",
-    "2sol",
+    "Codex の既定",
+    "sol",
   ]);
   await act(async () => {
     retry.resolve(Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: true }] }));
@@ -1134,7 +1072,7 @@ it("モデルの保存が競合で断られたら、変更通知がなくても�
   await app.press("Enter");
   app.details.set(first.id, { ...first, provider: "codex", settingsRevision: 1 });
 
-  await act(async () => fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: "2opus" })));
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "opus" })));
 
   expect(app.writes().map(({ body }) => body)).toEqual([
     { model: "opus", expectedProvider: "claude" },
@@ -1143,7 +1081,7 @@ it("モデルの保存が競合で断られたら、変更通知がなくても�
   expect(app.notify).toHaveBeenCalledWith(message, "error");
 });
 
-it.each(["番号で確定する", "保留を確定する"])(
+it.each(["候補で確定する", "保留を確定する"])(
   "変更通知から設定を読み直す間に旧プロバイダーのモデルを送らない (%s)",
   async (operation) => {
     const refresh = deferredResponse();
@@ -1152,9 +1090,9 @@ it.each(["番号で確定する", "保留を確定する"])(
         project.provider === "codex" ? refresh.promise : Response.json(project),
     });
     await app.select("モデル");
-    if (operation === "番号で確定する") {
+    if (operation === "候補で確定する") {
       await app.press("Enter");
-      await app.press("2");
+      await app.press("j");
     } else {
       await app.press("<C-a>");
     }
@@ -1164,7 +1102,7 @@ it.each(["番号で確定する", "保留を確定する"])(
       app.details.set(first.id, switched);
       app.inboxChanged([first.id]);
     });
-    await app.press(operation === "番号で確定する" ? "Enter" : "j");
+    await app.press(operation === "候補で確定する" ? "Enter" : "j");
 
     expect(app.writes()).toEqual([]);
 
@@ -1251,7 +1189,7 @@ it("通知後の最新の読み直しが失敗したら、待たせていたモ�
   await act(async () => app.inboxChanged([first.id]));
   await app.select("モデル");
   await app.press("Enter");
-  await act(async () => fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: "2opus" })));
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "opus" })));
 
   app.fetcher.mockReturnValueOnce(latestRead.promise);
   await act(async () => app.inboxChanged([first.id]));
@@ -1303,7 +1241,7 @@ it.each([
 
     await app.select("モデル");
     await app.press("Enter");
-    await app.press("2");
+    await app.press("j");
     app.fetcher.mockImplementationOnce((path, init) => {
       expect([path, init?.method ?? "GET"]).toEqual(["/api/projects/p1", "GET"]);
       return retryRead.promise;
@@ -1452,7 +1390,10 @@ it("Claude Code のモデルの保存応答より先に Codex への変更が届
     });
     app.inboxChanged([first.id]);
   });
-  await app.select("プロバイダー  Codex");
+  await app.select("プロバイダー");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveTextContent("Codex"),
+  );
   await act(async () => response.resolve(Response.json(previous)));
 
   expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
@@ -1482,7 +1423,10 @@ it("Codex への切替応答より先に別画面で選んだモデルが届く�
     });
     app.inboxChanged([first.id]);
   });
-  await app.select("モデル  Sol");
+  await app.select("モデル");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("Sol"),
+  );
   await act(async () => response.resolve(Response.json(previous)));
 
   expect(app.buffer()).toHaveTextContent("モデル Sol");
@@ -1655,12 +1599,18 @@ it.each([true, false])(
 
     await act(async () => finish());
     if (success) {
-      await app.select("モデル  Codex の既定");
+      await app.select("モデル");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("Codex の既定"),
+      );
       await app.choose("モデル", "Sol");
       expect(app.buffer()).toHaveTextContent("毎回確認する (default)");
       expect(app.writes().at(-1)?.body).toEqual({ model: "sol", expectedProvider: "codex" });
     } else {
-      await app.select("モデル  sonnet");
+      await app.select("モデル");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sonnet"),
+      );
       await app.choose("モデル", "haiku");
       expect(app.writes().at(-1)?.body).toEqual({ model: "haiku", expectedProvider: "claude" });
     }
@@ -1752,7 +1702,7 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   app.details.delete(first.id);
   app.details.set(first.id, first);
   await act(async () => app.refreshProjects());
-  await app.select("プロジェクト web");
+  expect(await screen.findByRole("tab", { name: "web", selected: true })).toBeVisible();
   await app.choose("プロバイダー", "Codex");
   expect(app.writes().map(({ path, body }) => [path, body])).toEqual([
     ["/api/projects/p1", { model: "sonnet", expectedProvider: "claude" }],
@@ -1763,7 +1713,10 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   app.details.delete(second.id);
   app.details.set(second.id, second);
   await act(async () => app.refreshProjects());
-  await app.select("モデル  sonnet");
+  await app.select("モデル");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sonnet"),
+  );
   await app.choose("プロバイダー", "Codex");
   expect(app.writes().at(-1)).toEqual({
     path: "/api/projects/p1",
@@ -1780,7 +1733,7 @@ it("表示先を移った後にプロバイダーの確認に失敗しても、�
   await act(async () => app.inboxChanged([first.id]));
   await app.select("モデル");
   await app.press("Enter");
-  await act(async () => fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: "2opus" })));
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "opus" })));
   const count = app.fetcher.mock.calls.length;
   active = false;
   await act(async () => read.resolve(new Response(null, { status: 503 })));
@@ -1804,4 +1757,190 @@ it("所属の Ctrl+a の確定前に他の画面へ移ったら保存後もそ�
     },
   ]);
   expect(app.navigate.mock.calls.at(-1)).toEqual(["/help"]);
+});
+
+it("設定の検索で両タブの自動フローが並び、編集と検索の取り消しは元の操作先に戻る", async () => {
+  const app = await setup([first], "/settings?project=p1");
+  const original = await screen.findByRole("button", { name: "プロバイダー" });
+  expect(original).toHaveFocus();
+  fireEvent.keyDown(original, { key: "/" });
+  const search = screen.getByRole("textbox", { name: "設定を検索" });
+  expect(search).toHaveFocus();
+  fireEvent.change(search, { target: { value: "自動フロー" } });
+  expect(screen.getAllByText("一時停止する")).toHaveLength(2);
+  fireEvent.change(search, { target: { value: "名前" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  const edit = screen.getByRole("button", { name: "名前" });
+  expect(edit).toHaveFocus();
+  fireEvent.keyDown(edit, { key: "Enter" });
+  const input = screen.getByRole("textbox", { name: "名前" });
+  for (const key of ["j", "k", "/", " "]) expect(fireEvent.keyDown(input, { key })).toBe(true);
+  fireEvent.change(input, { target: { value: "変更中" } });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  expect(input).toHaveFocus();
+  expect(app.writes()).toEqual([]);
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(search).toHaveValue("名前");
+  fireEvent.keyDown(screen.getByRole("button", { name: "名前" }), { key: "Escape" });
+  expect(search).toHaveValue("");
+  expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveFocus();
+});
+
+it("実装の同時実行は連打しても20件を超えず、最後に増やしてから500ミリ秒で一度だけ送る", async () => {
+  const app = await setup([{ ...first, implConcurrency: 17 }]);
+  await app.select("実装の同時実行");
+  const count = screen.getByRole("button", { name: "実装の同時実行" });
+  vi.useFakeTimers();
+  try {
+    await app.press("<C-a>");
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    await app.press("<C-a>");
+    await app.press("<C-a>");
+    expect(count.textContent).toBe("20");
+    await app.press("<C-a>");
+    expect(count.textContent).toBe("20");
+    await act(async () => vi.advanceTimersByTimeAsync(499));
+    expect(app.writes()).toEqual([]);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(app.writes()).toEqual([
+      { method: "PATCH", path: "/api/projects/p1", body: { implConcurrency: 20 } },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["j", "1 件増やす"],
+  ["ArrowLeft", "リポジトリ"],
+])("件数を増やした直後に %s で離れるとその場で一度だけ保存する", async (key, next) => {
+  const app = await setup();
+  await app.select("実装の同時実行");
+  vi.useFakeTimers();
+  try {
+    await app.press("<C-a>");
+    await app.press(key);
+    expect(screen.getByRole("button", { name: next })).toHaveFocus();
+    const patch = [{ method: "PATCH", path: "/api/projects/p1", body: { implConcurrency: 6 } }];
+    expect(app.writes()).toEqual(patch);
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(app.writes()).toEqual(patch);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("別タブの検索結果で選択肢を増やして Esc を押すと、元のタブへ戻る前に保存する", async () => {
+  const app = await setup();
+  await app.press("h");
+  await app.press("/");
+  fireEvent.change(screen.getByRole("textbox", { name: "設定を検索" }), {
+    target: { value: "許可の扱い" },
+  });
+  await app.press("Enter");
+  await app.press("<C-a>");
+  await app.press("Escape");
+  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  expect(app.writes()).toEqual([
+    { method: "PATCH", path: "/api/projects/p1", body: { permissionMode: "acceptEdits" } },
+  ]);
+});
+
+it("現在のプロバイダーを選び直すと保存済みモデルを保ってメニューを閉じる", async () => {
+  const app = await setup([{ ...first, model: "sonnet" }]);
+  await app.select("プロバイダー");
+  await app.press("Enter");
+  await app.press("Enter");
+  expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "モデル" }).textContent).toBe("sonnet⌄");
+  expect(app.writes()).toEqual([]);
+});
+
+it("タブ移動後も送信中の名前の編集を止め、非表示での失敗を一度知らせて入力を残す", async () => {
+  const response = deferredResponse();
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    saveSettings: () => response.promise,
+  });
+  await app.select("名前");
+  await app.press("Enter");
+  await app.writeField("名前", "saved-name");
+  const globalTab = screen.getByRole("tab", { name: "全体" });
+  const projectTab = screen.getByRole("tab", { name: "shop-api" });
+  fireEvent.click(globalTab);
+  fireEvent.click(projectTab);
+  const name = () => screen.getByRole("textbox", { name: "名前" });
+  expect(name()).toHaveValue("saved-name");
+  expect(name()).toHaveAttribute("readonly");
+  fireEvent.click(globalTab);
+  const repository = screen.getByRole("button", { name: "リポジトリ" });
+  expect(repository).toHaveFocus();
+  await act(async () =>
+    response.resolve(
+      Response.json({ error: { message: "保存できませんでした" } }, { status: 400 }),
+    ),
+  );
+  expect(repository).toHaveFocus();
+  expect(app.notify.mock.calls).toEqual([["保存できませんでした", "error"]]);
+  fireEvent.click(projectTab);
+  expect(name()).toHaveValue("saved-name");
+  expect(name()).toHaveAttribute("aria-invalid", "true");
+  expect(name()).not.toHaveAttribute("readonly");
+});
+
+it("プロジェクト指定なしで先頭の読み込みに失敗しても全体を操作でき、再読み込みで同じプロジェクトを開く", async () => {
+  const readProject = vi.fn(async (project: ProjectSettings) => Response.json(project));
+  readProject.mockResolvedValueOnce(
+    Response.json({ error: { message: "設定取得失敗" } }, { status: 503 }),
+  );
+  const app = await setup([first, second], "/settings", undefined, { readProject });
+  expect(screen.getByRole("alert").textContent).toBe("設定取得失敗");
+  expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeVisible();
+  await app.press("h");
+  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  await app.press("l");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "再読み込み" })));
+  expect(screen.getByRole("tab", { name: "shop-api", selected: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "プロバイダー" })).toBeVisible();
+});
+
+it("登録順で2番目のプロジェクトは、増減ボタンを検索してもツリーと同じ紫の印を保つ", async () => {
+  const app = await setup([first, second], "/settings?project=p2");
+  await app.press("/");
+  const input = screen.getByRole("textbox", { name: "設定を検索" });
+  for (const name of ["1 件増やす", "1 件減らす"]) {
+    fireEvent.change(input, { target: { value: name } });
+    expect(screen.getByRole("button", { name })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "web" }).querySelector("span")).toHaveStyle({
+      backgroundColor: "#7c3aed",
+    });
+  }
+});
+
+it("名前の保存中でも全体の更新を選べて、遅い応答はリポジトリの編集を終わらせない", async () => {
+  const response = deferredResponse();
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    saveSettings: () => response.promise,
+  });
+  app.load.mockResolvedValue({
+    ...settingsSeed,
+    harness: { repository: "test/repo", status: "preparing", current: null, error: null },
+  });
+  await act(async () => app.store.refresh());
+  await app.select("名前");
+  await app.press("Enter");
+  await app.writeField("名前", "testing");
+  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
+  await app.press("j");
+  const refresh = screen.getByRole("button", { name: "ハーネスを更新する" });
+  expect(refresh).toHaveFocus();
+  await app.press("k");
+  await app.press("Enter");
+  const field = screen.getByRole("textbox", { name: "リポジトリ" });
+  fireEvent.change(field, { target: { value: "other/repo" } });
+  await act(async () =>
+    response.resolve(Response.json({ ...first, name: "testing", settingsRevision: 1 })),
+  );
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("other/repo");
+  expect(refresh).toBeDisabled();
 });

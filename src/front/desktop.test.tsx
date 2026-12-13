@@ -111,10 +111,11 @@ it("表示を切り替えて画面を外しても元の未読、通知、下書�
   };
   await waitFor(() => expect(work.read()).toEqual(before));
   await f.open("/");
-  const terminal = await screen.findByRole("option", { name: /作業端末/ });
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(await screen.findByRole("button", { name: "予約 を開閉" }));
+  const terminal = await screen.findByRole("button", { name: /作業端末/ });
+  fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
-  expect(await screen.findByRole("option", { name: /注文/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "注文 を開閉" })).toBeVisible();
   expect(terminal).not.toBeInTheDocument();
   expect(work.read()).toEqual(before);
 });
@@ -278,7 +279,7 @@ it("所属を再確認している間は古い行とフォーカスを外し、�
   expect(document.activeElement).toBe(document.body);
   await act(async () => resume());
   expect(usage).toHaveFocus();
-  expect(screen.getByRole("option", { name: /予約/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "予約 を開閉" })).toBeVisible();
 });
 
 it("表示中の所属に別のプロジェクトが加わると利用量を再集計する", async () => {
@@ -299,7 +300,7 @@ it("表示先変更後の設定の再取得が失敗しても、無効にした�
   await f.open("/");
   const select = () => screen.getByRole("button", { name: "ワークスペース" });
   const toggle = () => press(screen.getByLabelText("一覧のボード"), "<Space>m");
-  await screen.findByRole("option", { name: /予約/ });
+  await screen.findByRole("button", { name: "予約 を開閉" });
   toggle();
   fireEvent.click(select());
   f.request.mockImplementation((url, init) =>
@@ -308,16 +309,16 @@ it("表示先変更後の設定の再取得が失敗しても、無効にした�
       : f.requestApi(url, init),
   );
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
-  await screen.findByRole("option", { name: /注文/ });
+  await screen.findByRole("button", { name: "注文 を開閉" });
   toggle();
   expect(select().textContent).toBe("個人");
 });
 
 async function openField(name: RegExp) {
-  const settings = await screen.findByRole("listbox", { name: "設定" });
-  const row = await within(settings).findByRole("option", { name });
-  fireEvent.mouseDown(row);
-  fireEvent.keyDown(settings, { key: "Enter" });
+  const settings = await screen.findByRole("region", { name: "設定" });
+  const row = await within(settings).findByRole("button", { name });
+  act(() => row.focus());
+  fireEvent.keyDown(row, { key: "Enter" });
 }
 
 it("同じ設定画面で他のプロジェクトが外れても編集中の値と選択範囲が残る", async () => {
@@ -331,7 +332,7 @@ it("同じ設定画面で他のプロジェクトが外れても編集中の値�
   field().setSelectionRange(1, 3);
   f.move("q", f.personal);
   await f.change();
-  await waitFor(() => expect(screen.queryByRole("option", { name: /注文/ })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "注文 を開閉" })).toBeNull());
   expect(field()).toHaveValue("未保存の名前");
   expect(field()).toHaveFocus();
   expect([field().selectionStart, field().selectionEnd]).toEqual([1, 3]);
@@ -343,7 +344,7 @@ it("所属の変更が競合して設定から一覧に戻ると、保存した�
   await f.connect();
   await openField(/^ワークスペース/);
   f.move("p", f.other);
-  await act(async () => fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: /個人/ })));
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: /個人/ })));
   await waitFor(() => expect(location.pathname).toBe("/"));
   expect(screen.getByRole("alert").textContent).toBe(
     "! 所属が変更されました。選び直してください。",
@@ -356,7 +357,7 @@ it("移動の失敗より先に所属変更が配信されたときも、移動�
   await f.connect();
   await openField(/^ワークスペース/);
   const release = f.pause("/api/projects/p");
-  fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: /個人/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /個人/ }));
   f.move("p", f.other);
   await f.change();
   expect(location.pathname).toBe("/");
@@ -372,9 +373,9 @@ it("移動の応答を待つ間に表示先を選び直したら、移動の失�
   await f.connect();
   await openField(/^ワークスペース/);
   const release = f.pause("/api/projects/p");
-  fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: /個人/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /個人/ }));
   f.move("p", f.other);
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => release());
   expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("個人");
@@ -411,8 +412,8 @@ it("移動が競合した時点で設定を隠し、所属を再確認できな�
   f.request.mockImplementation((url, init) =>
     url === "/api/workspaces" ? list : f.requestApi(url, init),
   );
-  await act(async () => fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: /個人/ })));
-  expect(screen.queryAllByRole("option", { name: /予約/ })).toEqual([]);
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: /個人/ })));
+  expect(screen.queryAllByRole("button", { name: "予約 を開閉" })).toEqual([]);
   await act(async () => release(new Response(null, { status: 503 })));
   expect(screen.getByRole("button", { name: "再試行" })).toBeVisible();
 });
@@ -421,13 +422,13 @@ it("全体設定のハーネスの入力は最後のプロジェクトが外れ�
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^ハーネス /);
-  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "ハーネス" });
+  await openField(/^リポジトリ$/);
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "リポジトリ" });
   fireEvent.change(field(), { target: { value: "x/y" } });
   field().setSelectionRange(0, 2);
   f.move("p", f.personal);
   await f.change("p");
-  expect(screen.getByRole("option", { name: "プロジェクトはまだありません" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "プロジェクト" })).toBeVisible();
   expect(field()).toHaveFocus();
   expect([field().value, field().selectionStart, field().selectionEnd]).toEqual(["x/y", 0, 2]);
 });
@@ -441,12 +442,12 @@ it("設定の復元を待つ間に表示先の作成を始めたら、作成中�
   const resume = f.pause("/api/projects/p");
   f.move("q", f.personal);
   await f.change();
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
   const name = screen.getByRole("textbox", { name: "名前" });
   fireEvent.change(name, { target: { value: "読書" } });
   await act(async () => resume());
-  expect(screen.getByRole("option", { name: "プロジェクト 予約" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "予約", selected: true })).toBeVisible();
   expect(name).toHaveFocus();
   expect(name).toHaveValue("読書");
 });
@@ -456,15 +457,17 @@ it("登録先の確定前にツリーで設定を選ぶと、所属の再確認�
   f.move("q", f.work);
   await f.open("/usage");
   await f.connect();
-  const tree = () => screen.getByRole("listbox", { name: "sukuna" });
-  fireEvent.mouseDown(within(tree()).getByRole("option", { name: /プロジェクトを登録する/ }));
-  await act(async () => press(tree(), "<CR>"));
+  const tree = () => screen.getByRole("region", { name: "sukuna" });
+  await act(async () =>
+    within(tree()).getByRole("button", { name: "プロジェクトを登録する" }).click(),
+  );
   expect(screen.getByRole("button", { name: "登録先のワークスペース" })).toHaveFocus();
-  fireEvent.mouseDown(within(tree()).getByRole("option", { name: /設定/ }));
+  const settings = () => within(tree()).getByRole("button", { name: "設定" });
+  act(() => settings().focus());
   f.move("q", f.personal);
   await f.change();
-  expect(tree()).toHaveFocus();
-  await act(async () => press(tree(), "<CR>"));
+  expect(settings()).toHaveFocus();
+  await act(async () => press(settings(), "<CR>"));
   expect(location.pathname).toBe("/settings");
 });
 
@@ -473,12 +476,14 @@ it("利用量に戻って登録先を選び直す途中で再集計されても�
   f.seedUsage();
   await f.open("/usage");
   await f.connect();
-  const tree = screen.getByRole("listbox", { name: "sukuna" });
-  fireEvent.mouseDown(within(tree).getByRole("option", { name: /プロジェクトを登録する/ }));
-  await act(async () => press(tree, "<CR>"));
+  const tree = screen.getByRole("region", { name: "sukuna" });
+  await act(async () =>
+    within(tree).getByRole("button", { name: "プロジェクトを登録する" }).click(),
+  );
   const target = screen.getByRole("button", { name: "登録先のワークスペース" });
   await act(async () => press(target, "<CR>"));
-  press(screen.getByRole("textbox", { name: "プロジェクトのパス" }), "<Esc><C-w>k");
+  expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toHaveFocus();
+  act(() => screen.getByRole("listbox", { name: "利用量" }).focus());
   expect(screen.getByRole("listbox", { name: "利用量" })).toHaveFocus();
   act(() => target.focus());
   fireEvent.click(target);
@@ -557,7 +562,7 @@ it("設定の再表示後に名前の保存が成功すると、配信がなく�
   f.move("q", f.personal);
   await f.change();
   await act(async () => save.release());
-  expect(screen.getByRole("option", { name: "名前 new-name" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "名前" })).toHaveTextContent(/^new-name✎$/);
   expect(screen.queryAllByRole("textbox", { name: "名前" })).toEqual([]);
 });
 
@@ -565,12 +570,12 @@ it("全体設定の保存が遅れて失敗しても後から選んだ作成欄�
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^ハーネス /);
-  const field = screen.getByRole("textbox", { name: "ハーネス" });
+  await openField(/^リポジトリ$/);
+  const field = screen.getByRole("textbox", { name: "リポジトリ" });
   fireEvent.change(field, { target: { value: "x/y" } });
   const save = pauseSave(f);
   press(field, "<CR>");
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
   const name = screen.getByRole("textbox", { name: "名前" });
   fireEvent.change(name, { target: { value: "読書" } });
@@ -585,16 +590,16 @@ it("設定の再表示後もプロバイダーを保存中はモデルも重ね�
   f.move("q", f.work);
   await f.open("/settings?project=p");
   await f.connect();
-  await openField(/^プロバイダー /);
+  await openField(/^プロバイダー$/);
   const save = pauseSave(f);
-  fireEvent.mouseDown(screen.getByRole("menuitemradio", { name: /Codex/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Codex/ }));
   f.move("q", f.personal);
   await f.change();
-  await openField(/^モデル /);
+  await openField(/^モデル$/);
   expect(screen.queryAllByRole("menu")).toEqual([]);
   await act(async () => save.fail());
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(screen.getByRole("option", { name: "プロバイダー Claude Code" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveTextContent(/^Claude Code⌄$/);
 });
 
 it.each(["成功", "失敗"])(
@@ -615,7 +620,7 @@ it.each(["成功", "失敗"])(
     await act(async () => (result === "成功" ? save.release() : save.fail()));
     await act(async () => resume());
     if (result === "成功") {
-      expect(screen.getByRole("option", { name: "名前 saved" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "名前" })).toHaveTextContent(/^saved✎$/);
       expect(screen.queryAllByRole("textbox", { name: "名前" })).toEqual([]);
     } else {
       expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
@@ -646,19 +651,19 @@ it("全体設定を保存中に作成欄へ移り、最後のプロジェクト�
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^ハーネス /);
-  const field = screen.getByRole("textbox", { name: "ハーネス" });
+  await openField(/^リポジトリ$/);
+  const field = screen.getByRole("textbox", { name: "リポジトリ" });
   fireEvent.change(field, { target: { value: "x/y" } });
   const save = pauseSave(f);
   press(field, "<CR>");
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書" } });
   f.move("p", f.personal);
   await f.change("p");
   await act(async () => save.fail());
   expect(screen.getByRole("textbox", { name: "名前" })).toHaveFocus();
-  expect(screen.getByRole("textbox", { name: "ハーネス" })).toHaveValue("x/y");
+  expect(screen.getByRole("textbox", { name: "リポジトリ" })).toHaveValue("x/y");
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
 });
 
@@ -667,18 +672,129 @@ it("同時実行の増分をまとめて保存する前に別のプロジェク�
   f.move("q", f.work);
   await f.open("/settings?project=p");
   await f.connect();
-  const list = () => screen.getByRole("listbox", { name: "設定" });
-  const row = () => within(list()).getByRole("option", { name: /^実装の同時実行/ });
+  const list = () => screen.getByRole("region", { name: "設定" });
+  const row = () => within(list()).getByRole("button", { name: /^実装の同時実行/ });
   const save = pauseSave(f);
-  fireEvent.mouseDown(row());
-  press(list(), "<C-a>");
+  act(() => row().focus());
+  press(row(), "<C-a>");
   f.move("q", f.personal);
   await f.change();
-  expect(row().textContent).toBe("実装の同時実行  6 件まで");
-  fireEvent.mouseDown(row());
-  press(list(), "<C-x><CR>");
+  expect(row().closest(".pr-row")?.textContent).toBe("実装の同時実行  −6＋件まで");
+  act(() => row().focus());
+  press(row(), "<C-x><CR>");
   await act(async () => save.fail());
   expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 6 })]);
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(row().textContent).toBe("実装の同時実行  5 件まで");
+  expect(row().closest(".pr-row")?.textContent).toBe("実装の同時実行  −5＋件まで");
+});
+
+it.each(["ツリー", "設定"])("別の項目を経て登録を取り消すと%sの登録ボタンに戻る", async (scope) => {
+  const f = await setup();
+  f.move("q", f.work);
+  await f.open("/settings?project=p");
+  await f.connect();
+  const target = (name: string) =>
+    within(screen.getByRole("region", { name: scope === "ツリー" ? "sukuna" : "設定" })).getByRole(
+      "button",
+      { name },
+    );
+  const start = target("プロジェクトを登録する");
+  act(() => start.focus());
+  press(start, "<CR>");
+  await act(async () =>
+    press(screen.getByRole("button", { name: "登録先のワークスペース" }), "<CR>"),
+  );
+  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  expect(path).toHaveFocus();
+  await act(async () => fireEvent.change(path, { target: { value: "work/new" } }));
+  const other = target(scope === "設定" ? "名前" : "ヘルプ");
+  act(() => other.focus());
+  expect(other).toHaveFocus();
+  act(() => path.focus());
+  press(path, "<Esc>");
+  expect(start).toHaveFocus();
+});
+
+it.each([
+  ["/settings", "予約", "名前"],
+  ["/settings?project=p", "全体", "リポジトリ"],
+])(
+  "%s の初期表示から %s に切り替えて %s を書くと、別の所属変更後も選択範囲を保つ",
+  async (url, tab, name) => {
+    const f = await setup();
+    f.move("q", f.work);
+    await f.open(url);
+    await f.connect();
+    fireEvent.click(screen.getByRole("tab", { name: tab }));
+    await openField(new RegExp("^" + name + "$"));
+    const input = () => screen.getByRole<HTMLInputElement>("textbox", { name });
+    fireEvent.change(input(), { target: { value: "draft" } });
+    input().setSelectionRange(1, 4);
+    f.move("q", f.personal);
+    await f.change();
+    expect(screen.getByRole("tab", { name: tab, selected: true })).toBeVisible();
+    expect(input()).toHaveFocus();
+    expect([input().value, input().selectionStart, input().selectionEnd]).toEqual(["draft", 1, 4]);
+  },
+);
+
+it("全体から切り替えた設定で登録を開き、所属の再確認後に取り消すと設定の登録ボタンに戻る", async () => {
+  const f = await setup();
+  f.move("q", f.work);
+  await f.open("/settings");
+  await f.connect();
+  fireEvent.click(screen.getByRole("tab", { name: "予約" }));
+  const button = () =>
+    within(screen.getByRole("region", { name: "設定" })).getByRole("button", {
+      name: "プロジェクトを登録する",
+    });
+  act(() => button().focus());
+  press(button(), "<CR>");
+  await act(async () =>
+    press(screen.getByRole("button", { name: "登録先のワークスペース" }), "<CR>"),
+  );
+  const path = () => screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  await act(async () => fireEvent.change(path(), { target: { value: "work/new" } }));
+  const resume = f.pause("/api/projects/p");
+  f.move("q", f.personal);
+  await f.change();
+  expect(path()).toHaveFocus();
+  expect(path()).toHaveValue("work/new");
+  press(path(), "<Esc>");
+  await act(async () => resume());
+  expect(button()).toHaveFocus();
+});
+
+it("保存中に隠した手入力の件数は、再構築後の失敗で元の表記を残し、ほかの入力を妨げない", async () => {
+  const f = await setup();
+  f.move("q", f.work);
+  await f.open("/settings?project=p");
+  await f.connect();
+  await openField(/^実装の同時実行$/);
+  const field = () => screen.getByRole("textbox", { name: "実装の同時実行" });
+  fireEvent.change(field(), { target: { value: " １３ " } });
+  const save = pauseSave(f);
+  press(field(), "<CR>");
+  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
+  f.move("q", f.personal);
+  await f.change();
+  await openField(/^リポジトリ$/);
+  const repository = screen.getByRole("textbox", { name: "リポジトリ" });
+  fireEvent.change(repository, { target: { value: "x/y" } });
+  await act(async () => save.fail());
+  expect(repository).toHaveFocus();
+  expect(repository).toHaveValue("x/y");
+  expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
+  press(repository, "<Esc>");
+  await f.connect();
+  f.move("q", f.work);
+  await f.change();
+  f.move("q", f.personal);
+  await f.change();
+  fireEvent.click(screen.getByRole("tab", { name: "予約" }));
+  expect(field()).toHaveValue(" １３ ");
+  expect(field()).toHaveAttribute("aria-invalid", "true");
+  expect(field()).not.toHaveAttribute("readonly");
+  expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 13 })]);
+  expect(screen.queryAllByRole("alert")).toEqual([]);
 });
