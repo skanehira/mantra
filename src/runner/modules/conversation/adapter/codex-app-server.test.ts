@@ -324,50 +324,76 @@ it("借りた版のスキルを先に渡し、版の外にある同名の端末�
 
 const usage = { inputTokens: 58, cachedInputTokens: 20, outputTokens: 13 };
 
-it("題名を作る短い実行は既定のモデルの最小 effort を使い、最後の文を返す", async () => {
-  const { agent, connections } = setup({
-    "turn/start": () => {
-      const { events } = connections[0];
-      notify(events, "item/completed", {
-        item: { type: "agentMessage", id: "note", text: "Working" },
-      });
-      notify(events, "item/completed", {
-        item: { type: "agentMessage", id: "answer", text: "New title" },
-      });
-      notify(events, "thread/tokenUsage/updated", {
-        tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
-      });
-      notify(events, "turn/completed", {
-        turn: { id: "turn", status: "completed", durationMs: 10 },
-      });
-      return { turn: { id: "turn" } };
-    },
-  });
-  expect(
-    (
-      await agent.complete({
-        provider: "codex",
-        model: "small",
-        purpose: "title",
-        system: "Summarize",
-        prompt: "Prompt",
-        title: "Title",
-      })
-    )._unsafeUnwrap(),
-  ).toEqual({ text: "New title", inputTokens: 38, outputTokens: 13 });
-  expect(connections[0].calls).toContainEqual({
-    method: "thread/start",
-    params: expect.objectContaining({
-      developerInstructions: expect.stringContaining("最後のユーザーメッセージ"),
-      config: expect.objectContaining({ include_environment_context: false }),
-    }),
-  });
-  expect(connections[0].calls).toContainEqual({
-    method: "turn/start",
-    params: expect.objectContaining({ effort: "low" }),
-  });
-  expect(connections[0].close).toHaveBeenCalled();
-});
+it.each([
+  ["small", "low", "title"],
+  ["medium", "medium", "lesson_extract"],
+  ["large", "xhigh", "lesson_consolidate"],
+] as const)(
+  "1 回きりの %s は資料の原文を指定の effort で送り、最後の文を返す",
+  async (size, effort, purpose) => {
+    const prompt =
+      purpose === "title"
+        ? "Prompt"
+        : "引用 mcp__sukuna__history_read と mcp__sukuna__create_issue";
+    const { agent, connections } = setup({
+      "model/list": () => ({
+        data: [
+          {
+            ...model,
+            supportedReasoningEfforts: ["low", "medium", "high", "xhigh"].map(
+              (reasoningEffort) => ({ reasoningEffort }),
+            ),
+          },
+        ],
+        nextCursor: null,
+      }),
+      "turn/start": () => {
+        const { events } = connections[0];
+        notify(events, "item/completed", {
+          item: { type: "agentMessage", id: "note", text: "Working" },
+        });
+        notify(events, "item/completed", {
+          item: { type: "agentMessage", id: "answer", text: "New title" },
+        });
+        notify(events, "thread/tokenUsage/updated", {
+          tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
+        });
+        notify(events, "turn/completed", {
+          turn: { id: "turn", status: "completed", durationMs: 10 },
+        });
+        return { turn: { id: "turn" } };
+      },
+    });
+    expect(
+      (
+        await agent.complete({
+          provider: "codex",
+          model: size,
+          purpose,
+          system: "Summarize",
+          prompt,
+          title: "Title",
+        })
+      )._unsafeUnwrap(),
+    ).toEqual({ text: "New title", inputTokens: 38, outputTokens: 13 });
+    expect(connections[0].calls).toContainEqual({
+      method: "thread/start",
+      params: expect.objectContaining({
+        developerInstructions: expect.stringContaining("最後のユーザーメッセージ"),
+        config: expect.objectContaining({ include_environment_context: false }),
+      }),
+    });
+    expect(connections[0].calls).toContainEqual({
+      method: "turn/start",
+      params: expect.objectContaining({
+        model: model.id,
+        effort,
+        input: [{ type: "text", text: prompt, text_elements: [] }],
+      }),
+    });
+    expect(connections[0].close).toHaveBeenCalled();
+  },
+);
 
 it("Codexの番終了通知だけで届くAPIエラーを会話と警告ログに残す", async () => {
   const home = createTempHome();
@@ -2014,5 +2040,45 @@ it("CLI 由来の親から分岐すると別の App Server に頼み、分岐先
   } finally {
     released.resolve();
     parent.close();
+  }
+});
+
+it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければモデルと effort を省く", async () => {
+  vi.useFakeTimers();
+  try {
+    const started = deferred<void>();
+    const { agent, connections } = setup({
+      "model/list": () => ({ data: [{ ...model, isDefault: false }], nextCursor: null }),
+      "turn/start": () => {
+        started.resolve();
+        return { turn: { id: "turn" } };
+      },
+    });
+    const result = agent.complete({
+      provider: "codex",
+      model: "medium",
+      purpose: "lesson_extract",
+      title: "教訓を拾う",
+      prompt: "本文",
+      system: "system",
+      signal: new AbortController().signal,
+    });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(31000);
+    const { events, calls } = connections[0];
+    notify(events, "item/completed", { item: { type: "agentMessage", id: "answer", text: "[]" } });
+    notify(events, "turn/completed", {
+      turn: { id: "turn", status: "completed", durationMs: 31000 },
+    });
+    expect((await result)._unsafeUnwrap()).toEqual({ text: "[]", inputTokens: 0, outputTokens: 0 });
+    const sent = calls
+      .filter((c) => c.method === "turn/start" || c.method === "thread/start")
+      .map((c) => JSON.parse(JSON.stringify(c.params)));
+    expect(sent.map((p) => [Object.hasOwn(p, "model"), Object.hasOwn(p, "effort")])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  } finally {
+    vi.useRealTimers();
   }
 });

@@ -2,6 +2,13 @@ import { z } from "zod";
 import { providerSchema } from "./provider";
 import { timelineInputCommentSchema } from "./progress/schema";
 
+export const turnAgentSchema = z.object({
+  provider: providerSchema,
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+});
+export type TurnAgent = z.infer<typeof turnAgentSchema>;
+
 export const runStateSchema = z.enum([
   "idle",
   "working",
@@ -224,6 +231,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       permission_denials: z.number(),
       terminal_reason: z.string().optional(),
       input_seq: z.number().int().positive().optional(),
+      agent: turnAgentSchema.optional(),
       harness: z
         .object({
           name: z.string(),

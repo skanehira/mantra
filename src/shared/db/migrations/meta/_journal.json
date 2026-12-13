@@ -141,6 +141,13 @@
       "when": 1797047515178,
       "tag": "0019_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797160326393,
+      "tag": "0020_lessons",
+      "breakpoints": true
     }
   ]
 }

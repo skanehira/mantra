@@ -60,7 +60,7 @@ export type OpenParams = {
 };
 export type CompleteParams = {
   provider: Provider;
-  model: "small";
+  model: "small" | "medium" | "large";
   system: string;
   prompt: string;
   title: string;

@@ -32,6 +32,9 @@ import { gitlink } from "../../../test/fake-git";
 import { registeredCommands } from "../../../test/registered-commands";
 import {
   issueEvents,
+  conversationEvents,
+  lessonCandidates,
+  lessonScans,
   conversations,
   issues,
   notifications,
@@ -493,6 +496,118 @@ it("GitHub の直接 merge は作業中の番の終わりまで待ってから�
     mergeCommit: commit,
     summary: "GitHub で merge されました",
   });
+});
+
+it("実装の完了報告をした番の途中は手動の回でも未読のままにし、番が止まったらその発言を拾う", async () => {
+  const path = prepareGit();
+  const prompts: string[] = [];
+  const scripted = new ScriptedAgent({
+    rules: [],
+    completions: [{ purpose: "lesson_extract", match: ".", text: "[]" }],
+  });
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") prompts.push(params.prompt.split("会話の本文\n")[1]);
+    return scripted.complete(params);
+  };
+  f.runner.runtime.options.agent = new ScriptedAgent({
+    rules: [],
+    fallback: [{ text: "途中の指摘" }, { hold: true }],
+  });
+  await ready();
+  const id = conversation()!.id;
+  const recorded = () => f.runner.runtime.store.events(id);
+  await f.until(() => recorded().some((e) => e.type === "assistant_text"));
+  const seq = recorded().find((e) => e.type === "assistant_text")!.seq;
+  expect(
+    (await report("ready", "report_implementation_done", finishReport(f.git.head(path), null)))
+      .isError,
+  ).toBe(false);
+  await f.runner.lessons.idle();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const before = f.db.select().from(lessonScans).all();
+  expect((await f.runner.runtime.stop(id)).isOk()).toBe(true);
+  await f.runner.lessons.idle();
+  expect({
+    before,
+    prompts,
+    through: f.db.select({ seq: lessonScans.throughSeq }).from(lessonScans).all(),
+  }).toEqual({
+    before: [],
+    prompts: [
+      seq +
+        " assistant_text 途中の指摘\n" +
+        recorded()
+          .filter((e) => e.type === "stopped")
+          .map((e) => e.seq + " stopped " + JSON.stringify(e.payload))
+          .join("\n"),
+    ],
+    through: [{ seq: recorded().at(-1)!.seq }],
+  });
+});
+
+it("（US-089）実装の完了で子の各段とスレッド、同時に完了した親の会話を拾う", async () => {
+  const path = prepareGit();
+  const head = f.git.head(path);
+  f.addIssue("parent", 41, { state: "ready" });
+  f.addIssue("ready", 42, { state: "ready", parentId: "parent" });
+  await notify("ready");
+  await expect.poll(() => conversation()?.worktreeId).toBeTruthy();
+  const implementation = conversation()!;
+  const candidate = {
+    kind: "scope",
+    statement: "範囲を確認する",
+    appliesWhen: "設計",
+    ruleStatus: "absent",
+    direction: "short",
+    firstFailedStage: "design",
+    target: "project",
+    seqFrom: 1,
+    seqTo: 1,
+    flagged: false,
+    urgency: "normal",
+    note: "指示を確認した",
+  };
+  const scripted = new ScriptedAgent({
+    rules: [],
+    completions: [{ purpose: "lesson_extract", match: ".", text: JSON.stringify([candidate]) }],
+  });
+  f.agent.complete = scripted.complete.bind(scripted);
+  await f.runner.runtime.stop(implementation.id);
+  const turn = f.runner.runtime.store.events(implementation.id).find((e) => e.type === "turn_end")!;
+  for (const row of [
+    { id: "triage", kind: "triage", issueId: "ready" },
+    { id: "design", kind: "design", issueId: "ready" },
+    { id: "thread", kind: "thread", parentConversationId: "design" },
+    { id: "parent-chat", kind: "triage", issueId: "parent" },
+  ] as const) {
+    f.db
+      .insert(conversations)
+      .values({ ...row, projectId: "p", cwd: path, lastSeq: 1 })
+      .run();
+    f.db
+      .insert(conversationEvents)
+      .values({
+        conversationId: row.id,
+        seq: 1,
+        type: "turn_end",
+        payload: turn.payload,
+        createdAt: 1,
+      })
+      .run();
+  }
+  expect(
+    (await report("ready", "report_implementation_done", finishReport(head, null))).isError,
+  ).toBe(false);
+  await f.runner.lessons.idle();
+  expect(
+    f.db
+      .select()
+      .from(lessonCandidates)
+      .all()
+      .map((item) => item.conversationId)
+      .sort(),
+  ).toEqual([implementation.id, "triage", "design", "thread", "parent-chat"].sort());
 });
 
 it("子が完了すると親も閉じ、親を待っていた実装を始める", async () => {

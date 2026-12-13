@@ -350,7 +350,8 @@ export class WsHub {
         this.usageWindowsChanged();
     } else if (notice.kind === "conversation_auto_closed")
       this.autoClosed?.(notice.conversation_id, notice.closed_at);
-    else if (notice.kind === "harness") this.settingsChanged();
+    else if (notice.kind === "harness" || notice.kind === "improvement_state")
+      this.settingsChanged();
     else if (notice.kind === "usage_windows") this.usageWindowsChanged();
     else if (notice.kind === "notice") {
       const { kind: _, ...alert } = notice;

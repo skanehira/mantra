@@ -118,6 +118,7 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "outputTokens"; tokens: number }
   | { type: "parts"; parts: ConversationPart[] }
   | { type: "autoClosed"; closed: AutoClosed }
+  | { type: "conversationClosed" }
 );
 type ConversationPart =
   | "queue"
@@ -270,6 +271,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "provider"> & {
   retracting?: number;
   awaitingRebuildResult: boolean;
   initialized: boolean;
+  actualModel?: string;
   contextUsage?: ContextUsage | null;
   effort?: string | null;
   harness: HarnessCurrent | null;
@@ -322,7 +324,9 @@ export class ConversationRuntime {
     this.tools = options.tools ?? new AppToolRegistry();
     this.runOptions = new RunOptions(options.store, this.tools);
     this.timers = new UsageLimitTimer(options.clock);
-    this.releases = new ReleaseReservations(this);
+    this.releases = new ReleaseReservations(this, (conversationId) =>
+      this.signal({ type: "conversationClosed", conversationId }),
+    );
   }
   subscribe(listener: (signal: RuntimeSignal) => void | Promise<void>): () => void {
     this.listeners.add(listener);
@@ -1626,6 +1630,7 @@ export class ConversationRuntime {
       this.store.transaction(() => this.store.session(id, output.sessionId));
       recordInitStatusLine(this.statusLineDeps, id, output, sessionSaved);
       this.checkHarness(id, execution, output);
+      execution.actualModel = output.model;
       execution.initialized = true;
       void this.rememberLiveCommands(id, execution).catch((error: unknown) =>
         this.log(id, "スキルの一覧を取れませんでした。", error),
@@ -1743,7 +1748,6 @@ export class ConversationRuntime {
         effort: execution.effort,
       });
       execution.contextUsage = null;
-      delete execution.effort;
       void this.usageQuery.afterTurn(execution.provider, execution.session, (message, error) =>
         this.options.warn?.(
           { conversationId: id, issueId: this.store.get(id)?.issueId ?? null },
@@ -1873,6 +1877,11 @@ export class ConversationRuntime {
             ...event,
             payload: {
               ...event.payload,
+              agent: {
+                provider: execution.provider,
+                model: execution.actualModel ?? null,
+                effort: execution.effort ?? null,
+              },
               ...(inputSeq === undefined ? {} : { input_seq: inputSeq }),
               ...(harness
                 ? {

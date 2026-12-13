@@ -1,3 +1,5 @@
+import { createLessonRound } from "./modules/flow/usecase/lesson-round";
+import { createLessonRepository } from "./modules/flow/adapter/lesson-repository";
 import { createTimelineMcp } from "./modules/conversation/adapter/timeline-mcp";
 import { registerTimelineTools } from "./modules/conversation/adapter/timeline-tools";
 import { registerHistoryTools } from "./modules/conversation/adapter/history-tools";
@@ -259,6 +261,21 @@ export async function startRunnerApp(options: {
         });
       },
     });
+    const lessons = createLessonRound({
+      repo: createLessonRepository(
+        database,
+        ulid,
+        () => harness.borrow(),
+        (id) => runtime.turnRunning(id),
+      ),
+      clock,
+      agent,
+      changed: () => changes.publish({ kind: "improvement_state" }),
+      log: (message, conversation_id) =>
+        log({ level: "warn", component: "runner.lessons", message, conversation_id }),
+      propose: async () => {},
+      watch: async () => {},
+    });
     const titles = new TitleSummaries({
       store: runtime.store,
       agent: options.titleAgent ?? agent,
@@ -282,6 +299,16 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions((_conversation, current) =>
       harnessInstructions(current),
     );
+    runtime.subscribe((signal) => {
+      if (signal.type === "autoClosed" || signal.type === "conversationClosed")
+        lessons.conversationClosed(signal.conversationId);
+      if (
+        signal.type === "turnEnded" ||
+        signal.type === "stopped" ||
+        (signal.type === "event" && signal.event.type === "retracted")
+      )
+        lessons.turnFinished(signal.conversationId);
+    });
     runtime.subscribe((signal) => {
       const conversation = runtime.store.get(signal.conversationId);
       if (signal.type === "parts")
@@ -381,6 +408,7 @@ export async function startRunnerApp(options: {
     );
     let scheduleFlow: ((id: string) => void) | undefined;
     const notices = {
+      completed: (id: string) => lessons.issueCompleted(id),
       publish: (notice: IssueNotice) => {
         changes.publish(notice);
         scheduleFlow?.(notice.project_id);
@@ -540,12 +568,13 @@ export async function startRunnerApp(options: {
       gh,
       design,
       harness,
+      lessons,
       shutdown: async () => {
         socket.stopAccepting();
         terminalCleanup.stop();
         await flow.stop();
         await design.drain();
-        await Promise.all([runtime.shutdown(), titles.stop(), harness.stop()]);
+        await Promise.all([runtime.shutdown(), titles.stop(), lessons.stop(), harness.stop()]);
         changes.close();
         await socket.close();
       },

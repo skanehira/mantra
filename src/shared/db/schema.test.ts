@@ -14,6 +14,48 @@ import {
 } from "./test-helpers";
 
 const expectedColumns: Record<string, string[]> = {
+  lesson_scans: ["conversation_id", "through_seq", "scanned_at"],
+  lesson_candidates: [
+    "id",
+    "conversation_id",
+    "project_id",
+    "conversation_started_at",
+    "conversation_title",
+    "seq_from",
+    "seq_to",
+    "occurred_at",
+    "kind",
+    "statement",
+    "applies_when",
+    "rule_status",
+    "direction",
+    "first_failed_stage",
+    "target",
+    "flagged",
+    "urgency",
+    "note",
+    "agent",
+    "harness",
+    "lesson_id",
+    "discard_reason",
+    "created_at",
+  ],
+  lessons: [
+    "id",
+    "project_id",
+    "kind",
+    "statement",
+    "applies_when",
+    "rule_status",
+    "direction",
+    "first_failed_stage",
+    "target",
+    "strength",
+    "applied_at",
+    "dismissed_at",
+    "created_at",
+    "updated_at",
+  ],
   workspaces: ["id", "name", "created_at"],
   projects: [
     "id",
@@ -218,12 +260,26 @@ describe("データベースのスキーマ", () => {
     removeTempHome(home);
   });
 
-  it("空のデータベースに当てると、DESIGN.md の 20 テーブルと主な列ができる", () => {
+  it("空のデータベースに当てると、DESIGN.md のテーブルと主な列ができる", () => {
     expect(tableNames(opened.sqlite)).toEqual(Object.keys(expectedColumns).sort());
     for (const [table, columns] of Object.entries(expectedColumns)) {
       expect(columnNames(opened.sqlite, table)).toEqual(columns);
     }
     expect(existsSync(join(home, "sukuna.db"))).toBe(true);
+  });
+
+  it("教訓の行を削除しても根拠の候補は参照先の番号を保って残る", () => {
+    const { sqlite } = opened;
+    sqlite.exec(`
+      INSERT INTO lessons(id,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,created_at,updated_at)
+      VALUES ('l','scope','範囲を確認','着手時','absent','short','design','harness',1,1);
+      INSERT INTO lesson_candidates(id,conversation_id,project_id,conversation_started_at,seq_from,seq_to,occurred_at,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,flagged,urgency,note,lesson_id,created_at)
+      SELECT 'c','chat','p',1,1,1,1,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,0,'normal','範囲がずれた',id,1 FROM lessons;
+      DELETE FROM lessons;
+    `);
+    expect(sqlite.prepare("SELECT id,lesson_id FROM lesson_candidates").all()).toEqual([
+      { id: "c", lesson_id: "l" },
+    ]);
   });
 
   it("DESIGN.md に挙げたインデックスがすべてある", () => {

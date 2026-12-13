@@ -21,11 +21,17 @@ function clearInTransaction(
   }
 }
 
-type Reservation = { token: string; finish: () => Result<void, OperationError> };
+type Reservation = {
+  token: string;
+  completed: boolean;
+  finish: () => Result<void, OperationError>;
+};
 export class ReleaseReservations {
   private pending = new Map<string, Reservation>();
   private runtime: ConversationRuntime;
-  constructor(runtime: ConversationRuntime) {
+  private closed: (id: string) => void;
+  constructor(runtime: ConversationRuntime, closed: (id: string) => void) {
+    this.closed = closed;
     this.runtime = runtime;
   }
   has(id: string): boolean {
@@ -63,6 +69,7 @@ export class ReleaseReservations {
     const beforeReservation = runtime.store.get(id);
     const reservation: Reservation = {
       token,
+      completed: false,
       finish: () => {
         if (this.pending.get(id) !== reservation) return ok(undefined);
         const removed = clearInTransaction(runtime.store, id, token);
@@ -84,6 +91,7 @@ export class ReleaseReservations {
           (current.parentConversationId === null ||
             runtime.store.get(current.parentConversationId)?.closedAt === null);
         runtime.timers.finishSuspension(id, restore);
+        if (reservation.completed && !runtime.closing && current?.closedAt != null) this.closed(id);
         if (
           beforeReservation?.kind === "thread" &&
           current?.closedAt === null &&
@@ -131,6 +139,7 @@ export class ReleaseReservations {
   complete(id: string, token: string): Result<void, OperationError> {
     const reservation = this.pending.get(id);
     if (!reservation || reservation.token !== token) return err(conflict());
+    reservation.completed = true;
     return reservation.finish();
   }
   clear(): void {

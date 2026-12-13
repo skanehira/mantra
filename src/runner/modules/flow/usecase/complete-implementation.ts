@@ -108,6 +108,7 @@ export function createImplementationCompletion(deps: {
     data: IssueDataRepository,
   ) {
     const noticesToPublish: Parameters<IssueNoticePort["publish"]>[0][] = [];
+    const completed: string[] = [];
     const uncertain = new Set<string>();
     const members = data.all(projectId);
     const children = new Map<string, string[]>();
@@ -154,8 +155,10 @@ export function createImplementationCompletion(deps: {
           { issueId: id, trigger: reopened ? "child_reopened" : "children_closed" },
           repo.now(),
         );
-        if (moved.kind === "moved") noticesToPublish.push(moved.notice);
-        else uncertain.add(id);
+        if (moved.kind === "moved") {
+          noticesToPublish.push(moved.notice);
+          if (moved.completed) completed.push(id);
+        } else uncertain.add(id);
       }
       if (parent.parentId) {
         const remaining = (pendingChildren.get(parent.parentId) ?? 0) - 1;
@@ -163,11 +166,12 @@ export function createImplementationCompletion(deps: {
         if (remaining === 0) ready.push(parent.parentId);
       }
     }
-    return { notices: noticesToPublish, uncertain };
+    return { notices: noticesToPublish, uncertain, completed };
   }
 
   function checkParents(projectId: string) {
     const outcome = repo.transaction((flow, data) => checkParentsWithin(projectId, flow, data));
+    for (const id of outcome.completed) notices.completed?.(id);
     for (const notice of outcome.notices) notices.publish(notice);
   }
 
@@ -579,7 +583,7 @@ export function createImplementationCompletion(deps: {
           summary: report.summary,
         });
         if (prUrl) data.update(id, { prUrl });
-        return { ...moved.notice, seq: event.seq };
+        return { notice: { ...moved.notice, seq: event.seq }, completed: moved.completed };
       });
     let saved: ReturnType<typeof save>;
     try {
@@ -588,12 +592,13 @@ export function createImplementationCompletion(deps: {
       await releaseLocal?.();
     }
     if (!saved) return err(issueConflict);
+    if (saved.completed) notices.completed?.(id);
     try {
       const finished = repo.read(id);
       if (finished) await cleanup(finished, mergedHead);
       checkParents(project.id);
     } finally {
-      notices.publish({ ...saved, seq: repo.events(id).at(-1)?.seq ?? saved.seq });
+      notices.publish({ ...saved.notice, seq: repo.events(id).at(-1)?.seq ?? saved.notice.seq });
     }
     return ok("完了にしました。番を終えてください");
   }

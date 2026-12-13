@@ -169,63 +169,70 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
   },
 );
 
-it("complete を会話から独立した記録なしの 1 番の呼び出しで行い、中断できる", async () => {
-  let captured: Options | undefined;
-  const source = new AbortController();
-  let closed = false;
-  const sdk = new ClaudeAgentSdk({
-    query: ({ options }) => {
-      captured = options;
-      const messages = new AsyncQueue<unknown>();
-      options?.abortController?.signal.addEventListener(
-        "abort",
-        () => {
-          messages.push({
-            type: "result",
-            subtype: "error_during_execution",
-            errors: ["中断した要約"],
-          });
-          messages.close();
-        },
-        { once: true },
-      );
-      return {
-        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
-        interrupt: async () => {},
-        stopTask: async () => {},
-        supportedCommands: async () => [],
-        close: () => {
-          closed = true;
-        },
-      };
-    },
-    forkSession: async () => ({ sessionId: "unused" }),
-  });
-  const result = sdk.complete({
-    purpose: "title",
-    model: "small",
-    provider: "claude",
-    prompt: "題名を付けて",
-    system: "system",
-    title: "会話の題名を要約",
-    signal: source.signal,
-  });
-  expect(captured).toMatchObject({
-    model: "haiku",
-    title: "会話の題名を要約",
-    tools: [],
-    settingSources: [],
-    persistSession: false,
-    maxTurns: 1,
-    effort: "low",
-  });
-  source.abort();
-  const settled = await result;
-  expect({ error: settled.isErr() ? settled.error : undefined, closed }).toEqual({
-    error: { message: "中断した要約" },
-    closed: true,
-  });
-});
+it.each([
+  ["small", "haiku", "low"],
+  ["medium", "sonnet", "medium"],
+  ["large", "opus", "high"],
+] as const)(
+  "complete の %s を会話から独立した記録なしの 1 番の呼び出しで行い、中断できる",
+  async (size, model, effort) => {
+    let captured: Options | undefined;
+    const source = new AbortController();
+    let closed = false;
+    const sdk = new ClaudeAgentSdk({
+      query: ({ options }) => {
+        captured = options;
+        const messages = new AsyncQueue<unknown>();
+        options?.abortController?.signal.addEventListener(
+          "abort",
+          () => {
+            messages.push({
+              type: "result",
+              subtype: "error_during_execution",
+              errors: ["中断した要約"],
+            });
+            messages.close();
+          },
+          { once: true },
+        );
+        return {
+          [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => {
+            closed = true;
+          },
+        };
+      },
+      forkSession: async () => ({ sessionId: "unused" }),
+    });
+    const result = sdk.complete({
+      purpose: "title",
+      model: size,
+      provider: "claude",
+      prompt: "題名を付けて",
+      system: "system",
+      title: "会話の題名を要約",
+      signal: source.signal,
+    });
+    expect(captured).toMatchObject({
+      model,
+      title: "会話の題名を要約",
+      tools: [],
+      settingSources: [],
+      persistSession: false,
+      maxTurns: 1,
+      effort,
+    });
+    source.abort();
+    const settled = await result;
+    expect({ error: settled.isErr() ? settled.error : undefined, closed }).toEqual({
+      error: { message: "中断した要約" },
+      closed: true,
+    });
+  },
+);
 
 it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許可・バックグラウンド停止を通す", async () => {
   const captured: { prompt?: AsyncIterable<SDKUserMessage>; options?: Options } = {};

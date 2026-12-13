@@ -1,3 +1,4 @@
+import { createLessonRoutes } from "./modules/flow/adapter/lesson-routes";
 import {
   createGithubImportRoutes,
   type createGithubImportDependencies,
@@ -65,6 +66,7 @@ export type AppOptions = {
   githubImport?: ReturnType<typeof createGithubImportDependencies>;
   usage?: UsageDependencies;
   pr?: PrDependencies;
+  lessons?: Parameters<typeof createLessonRoutes>[0];
   flowMetrics?: FlowMetricsDependencies;
   clientDir?: string;
   hostnames?: ReadonlySet<string>;
@@ -193,6 +195,7 @@ export function createApp(options: AppOptions): Hono {
 
   if (options.pr) app.route("/api", createPrRoutes(options.pr));
   if (options.design) app.route("/api", createDesignRoutes(options.design));
+  if (options.lessons) app.route("/api", createLessonRoutes(options.lessons));
   if (options.flowMetrics) app.route("/api", createFlowMetricsRoutes(options.flowMetrics));
   if (options.githubImport) app.route("/api", createGithubImportRoutes(options.githubImport));
   if (options.usage) app.route("/api", createUsageRoutes(options.usage));

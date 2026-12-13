@@ -41,7 +41,8 @@ import { FakeHarnessGit } from "./harness-test-support";
 const source = "https://github.com/me/harness.git";
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
-const ended = (loaded: boolean) => ({
+const ended = (loaded: boolean, provider = "claude") => ({
+  agent: { provider, model: "fake", effort: provider === "codex" ? "high" : null },
   subtype: "success",
   usage: {
     input_tokens: 0,
@@ -77,11 +78,13 @@ class TurnInitAgent extends ScriptedAgent {
     return {
       output,
       send: () => {
-        if (this.turnsWithInit.shift())
+        if (this.turnsWithInit.shift()) {
+          if (params.provider === "codex") output.push({ kind: "effort", level: "high" });
           output.push({
             ...initOutput(params.sessionId),
             plugins: [{ name: "harness", path: params.harness!.path, version: "0.1.0" }],
           });
+        }
         output.push(turnEnd("success"));
       },
       interrupt: () => Promise.resolve(),
@@ -291,7 +294,7 @@ it("Codex は実行を開いたときに読み込んだハーネスの版を次�
   await t.app.runtime.send(id, { text: "2 番目", images: [], origin: "developer" });
   await expect.poll(() => t.turnEnds(id).length).toBe(2);
 
-  expect(t.turnEnds(id)).toEqual([ended(true), ended(true)]);
+  expect(t.turnEnds(id)).toEqual([ended(true, "codex"), ended(true, "codex")]);
 });
 
 it("（US-086）手動更新は同一版の使用開始日時を保ち、失敗しても前の版で取り直せる", async () => {

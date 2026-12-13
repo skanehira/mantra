@@ -695,14 +695,14 @@ export class ClaudeAgentSdk implements AgentPort {
       run = this.sdk.query({
         prompt: params.prompt,
         options: {
-          model: "haiku",
+          model: { small: "haiku", medium: "sonnet", large: "opus" }[params.model],
           systemPrompt: params.system,
           title: params.title,
           tools: [],
           settingSources: [],
           persistSession: false,
           maxTurns: 1,
-          effort: "low",
+          effort: ({ small: "low", medium: "medium", large: "high" } as const)[params.model],
           sessionId: randomUUID(),
           ...(params.signal ? { abortController: controller } : {}),
           spawnClaudeCodeProcess: this.spawnProcess,

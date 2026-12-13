@@ -121,6 +121,7 @@ describe("会話の実行からステータスラインの値を集める", () =
     await f.turnEnds(id, 1);
     await new Promise((resolve) => setImmediate(resolve));
     expect({
+      turnAgent: f.store.events(id).find((event) => event.type === "turn_end")?.payload.agent,
       statusLine: f.store.statusLine(id),
       parts: f.signals.filter(
         (signal) => signal.type === "parts" && signal.parts.includes("status_line"),
@@ -128,6 +129,7 @@ describe("会話の実行からステータスラインの値を集める", () =
       windows: f.windows,
       saved: f.store.usageWindows("claude"),
     }).toEqual({
+      turnAgent: { provider: "claude", model: "claude-opus-5-5", effort: "high" },
       statusLine: {
         model: "Opus 5.5",
         effort: "high",

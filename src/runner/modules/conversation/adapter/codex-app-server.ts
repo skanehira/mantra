@@ -224,7 +224,7 @@ export class CodexAppServer implements AgentPort {
 
   private async short<T>(
     cwd: string,
-    ms: number,
+    ms: number | null,
     operation: (rpc: CodexConnection) => Promise<T>,
     opts?: {
       flags?: string[];
@@ -257,7 +257,8 @@ export class CodexAppServer implements AgentPort {
     };
     try {
       if (signal?.aborted) abort();
-      return await codexDeadline(this.clock, ms, Promise.race([aborted, run()]));
+      const result = Promise.race([aborted, run()]);
+      return ms === null ? await result : await codexDeadline(this.clock, ms, result);
     } finally {
       signal?.removeEventListener("abort", abort);
       if (opts?.waitForClose) await rpc.close();
@@ -519,9 +520,15 @@ export class CodexAppServer implements AgentPort {
     try {
       return await this.short(
         cwd,
-        defaultTimeout,
+        params.model !== "small" && params.signal ? null : defaultTimeout,
         async (rpc) => {
           const model = (await readModels(rpc)).find((entry) => entry.isDefault);
+          const efforts = model?.supportedReasoningEfforts ?? [];
+          const index = {
+            small: 0,
+            medium: Math.floor((efforts.length - 1) / 2),
+            large: efforts.length - 1,
+          }[params.model];
           const { thread } = await rpc.request(
             "thread/start",
             {
@@ -547,8 +554,14 @@ export class CodexAppServer implements AgentPort {
               "turn/start",
               {
                 threadId,
-                input: [textInput(modelText(params.prompt))],
-                effort: model?.supportedReasoningEfforts[0]?.reasoningEffort,
+                input: [
+                  textInput(
+                    params.purpose === "lesson_extract" || params.purpose === "lesson_consolidate"
+                      ? params.prompt
+                      : modelText(params.prompt),
+                  ),
+                ],
+                ...(model ? { model: model.id, effort: efforts[index]?.reasoningEffort } : {}),
               },
               codexProtocol.turnId,
             ),

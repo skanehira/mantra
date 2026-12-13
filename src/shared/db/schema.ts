@@ -1,3 +1,5 @@
+import type { LessonFields, LessonStrength, LessonHarness } from "../api/lessons";
+import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
 import type { Provider } from "../provider";
 import type { QueueDeliveryContext } from "../conversation/api";
@@ -453,3 +455,65 @@ export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value", { mode: "json" }).notNull(),
 });
+
+export const lessonScans = sqliteTable("lesson_scans", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  throughSeq: integer("through_seq").notNull(),
+  scannedAt: integer("scanned_at").notNull(),
+});
+
+const lessonFields = () => ({
+  kind: text("kind").$type<LessonFields["kind"]>().notNull(),
+  statement: text("statement").notNull(),
+  appliesWhen: text("applies_when").notNull(),
+  ruleStatus: text("rule_status").$type<LessonFields["ruleStatus"]>().notNull(),
+  direction: text("direction").$type<LessonFields["direction"]>().notNull(),
+  firstFailedStage: text("first_failed_stage").$type<LessonFields["firstFailedStage"]>().notNull(),
+  target: text("target").$type<LessonFields["target"]>().notNull(),
+});
+
+export const lessons = sqliteTable(
+  "lessons",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id"),
+    ...lessonFields(),
+    strength: text("strength").$type<LessonStrength>().notNull().default("none"),
+    appliedAt: integer("applied_at"),
+    dismissedAt: integer("dismissed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("lessons_kind_index").on(table.kind)],
+);
+
+export const lessonCandidates = sqliteTable(
+  "lesson_candidates",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id").notNull(),
+    projectId: text("project_id").notNull(),
+    conversationStartedAt: integer("conversation_started_at").notNull(),
+    conversationTitle: text("conversation_title"),
+    seqFrom: integer("seq_from").notNull(),
+    seqTo: integer("seq_to").notNull(),
+    occurredAt: integer("occurred_at").notNull(),
+    ...lessonFields(),
+    flagged: integer("flagged", { mode: "boolean" }).notNull(),
+    urgency: text("urgency").$type<"high" | "normal">().notNull(),
+    note: text("note").notNull(),
+    agent: text("agent", { mode: "json" }).$type<TurnAgent>(),
+    harness: text("harness", { mode: "json" }).$type<LessonHarness>(),
+    lessonId: text("lesson_id"),
+    discardReason: text("discard_reason"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("lesson_candidates_lesson_occurred").on(table.lessonId, table.occurredAt),
+    index("lesson_candidates_pending")
+      .on(table.kind, table.createdAt)
+      .where(sql`${table.lessonId} IS NULL AND ${table.discardReason} IS NULL`),
+  ],
+);

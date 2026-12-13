@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { createApp } from "../../../app";
+import { incomingWith } from "../../identity/test-support";
+import {
+  createTempHome,
+  openMigratedDatabase,
+  removeTempHome,
+  type OpenedDatabase,
+} from "../../../../shared/db/test-helpers";
+import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
+import { createLessonReader } from "./lesson-read-repository";
+
+let home: string;
+let database: OpenedDatabase;
+beforeEach(() => {
+  home = createTempHome();
+  database = openMigratedDatabase(home);
+});
+afterEach(() => {
+  database.close();
+  removeTempHome(home);
+});
+async function get(query = "") {
+  const app = createApp({ build: "test", lessons: createLessonReader(() => database) });
+  const response = await app.request(
+    "/api/lessons" + query,
+    undefined,
+    incomingWith("127.0.0.1", 5000),
+  );
+  return { status: response.status, body: await response.json() };
+}
+
+it.each([
+  [
+    "?status=ready,unknown",
+    400,
+    { code: "invalid_input", message: "教訓の状態または反映先を確認してください。" },
+  ],
+  [
+    "?target=foo",
+    400,
+    { code: "invalid_input", message: "教訓の状態または反映先を確認してください。" },
+  ],
+  [
+    "?project=unknown",
+    404,
+    { code: "not_found", message: "プロジェクトが見つかりません。指定を確認してください。" },
+  ],
+] as const)("教訓の絞り込み %s を拒む", async (query, status, error) => {
+  expect(await get(query)).toEqual({ status, body: { error } });
+});
+
+function seedLessons() {
+  const { db } = database;
+  const project = { id: "p", name: "在庫" };
+  db.insert(projects)
+    .values({ ...project, path: home, defaultBranch: "main", removedAt: 1 })
+    .run();
+  const fields = {
+    statement: "範囲を確認する",
+    appliesWhen: "着手時",
+    kind: "scope",
+    ruleStatus: "absent",
+    direction: "short",
+    firstFailedStage: "design",
+    target: "project",
+  } as const;
+  const common = { strength: "none", appliedAt: null, dismissedAt: null } as const;
+  const row = { ...fields, createdAt: 1, updatedAt: 2 };
+  db.insert(lessons)
+    .values([
+      { ...row, id: "a", projectId: "p" },
+      { ...row, id: "b", target: "harness" },
+    ])
+    .run();
+  const ev = {
+    id: "old",
+    conversationTitle: "過去の会話",
+    conversationId: "c",
+    occurredAt: 1,
+    seqFrom: 1,
+    seqTo: 2,
+    note: "範囲を誤った",
+    agent: null,
+    harness: null,
+    flagged: false,
+  };
+  const latest = {
+    ...ev,
+    id: "new",
+    conversationId: "d",
+    occurredAt: 3,
+    harness: { name: "h", version: null, commit: "v" },
+    agent: { provider: "codex", model: "M", effort: "high" },
+  } as const;
+  const middle = { ...ev, id: "middle", occurredAt: 2 };
+  const saved = {
+    ...fields,
+    projectId: "p",
+    conversationStartedAt: 0,
+    createdAt: 5,
+    urgency: "normal",
+  } as const;
+  db.insert(lessonCandidates)
+    .values([
+      { ...saved, ...latest, lessonId: "a" },
+      { ...saved, ...middle, lessonId: "b" },
+      { ...saved, ...ev, lessonId: "a" },
+    ])
+    .run();
+  const a = { ...fields, ...common, id: "a", project, status: "ready", evidence: [ev, latest] };
+  const b = {
+    ...fields,
+    ...common,
+    id: "b",
+    project: null,
+    target: "harness",
+    status: "collecting",
+    evidence: [middle],
+  };
+  return { a, b };
+}
+
+it("教訓は最新の根拠順、根拠は古い順に並べ、削除済み会話の写しも含めて状態・反映先・プロジェクトで絞れる", async () => {
+  const { a, b } = seedLessons();
+  const { sqlite } = database;
+  expect(await get()).toEqual({ status: 200, body: { lessons: [a, b] } });
+  expect(await get("?status=applied,ready")).toEqual({ status: 200, body: { lessons: [a] } });
+  expect(await get("?project=p")).toEqual({ status: 200, body: { lessons: [a] } });
+  expect(await get("?target=harness")).toEqual({ status: 200, body: { lessons: [b] } });
+  sqlite.exec(
+    "CREATE TABLE improvements (lesson_id TEXT,state TEXT); INSERT INTO improvements VALUES ('b','open'),('a','rejected')",
+  );
+  expect(await get("?status=proposed")).toEqual({
+    status: 200,
+    body: { lessons: [{ ...b, status: "proposed" }] },
+  });
+});
+
+const readFailure = {
+  status: 500,
+  body: {
+    error: { code: "internal", message: "教訓を読み込めませんでした。もう一度お試しください。" },
+  },
+};
+
+it("プロジェクトの確認中に読み取りが失敗したら、内部の例外を含めず再試行を案内する", async () => {
+  database.sqlite.exec("DROP TABLE projects");
+  expect(await get("?project=p")).toEqual(readFailure);
+});
+
+it.each([
+  ["agent", '{"provider":"codex"}'],
+  ["harness", '{"name":"harness"}'],
+] as const)(
+  "保存済みの根拠の %s が欠けていたら不完全な一覧を返さず読み取り失敗として扱う",
+  async (column, invalid) => {
+    seedLessons();
+    database.sqlite
+      .prepare("UPDATE lesson_candidates SET " + column + "=? WHERE id='new'")
+      .run(invalid);
+    expect(await get()).toEqual(readFailure);
+  },
+);

@@ -26,7 +26,7 @@ export type MoveStateCommand = {
 };
 
 export type MoveStateResult =
-  | { kind: "moved"; notice: IssueNotice }
+  | { kind: "moved"; notice: IssueNotice; completed?: true }
   | { kind: "unchanged" }
   | { kind: "not_found" };
 
@@ -41,7 +41,10 @@ export function createMoveState(deps: MoveStateDeps) {
     const result = deps.unitOfWork.run((repository) =>
       moveStateWithin(repository, command, deps.clock.now()),
     );
-    if (result.kind === "moved") deps.notices.publish(result.notice);
+    if (result.kind === "moved") {
+      if (result.completed) deps.notices.completed?.(result.notice.issue_id);
+      deps.notices.publish(result.notice);
+    }
     return result;
   };
 }
@@ -77,7 +80,9 @@ export function moveStateWithin(
             .join(" ")
         : (command.detail ?? null);
   const notice = repository.saveStateChange(issue, { ...next, cause: next.cause, detail }, now);
-  return notice === null ? { kind: "unchanged" } : { kind: "moved", notice };
+  return notice === null
+    ? { kind: "unchanged" }
+    : { kind: "moved", notice, ...(next.to === "done" ? { completed: true as const } : {}) };
 }
 
 export function appendImplementationStage(
