@@ -142,7 +142,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | 会話の画面 (ファイルを開いた画面と、右にスレッドを開いた画面を含む) | その会話のプロジェクト |
 | issue の画面 (設計・差分・PR などの表示を含む) | その issue のプロジェクト |
 | ターミナルの画面 | そのターミナルのプロジェクト |
-| 設定の画面でプロジェクトの節を開いているとき (URL に `project` があるとき) | そのプロジェクト |
+| 設定の画面の URL に `project` があるとき (どちらのタブでも同じ) | そのプロジェクト |
 | それ以外 (一覧、会話とスレッドの一覧、検索の結果、プロジェクトを開いていない設定、ヘルプ、利用量) | 空 |
 
 - 初めの値のプロジェクトは、開いている画面がすでに読み込んだプロジェクトの識別子と名前で決める。プロジェクトの一覧の読み込みを待たずに、ボタンで始められる。例: 会話の画面で Space n、Enter と続けて押すと、一覧が届く前でもその会話のプロジェクトで始まる
@@ -1183,7 +1183,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 会話を始めるモーダルの描画とキー (欄・候補・ボタン・説明の行・キーの案内・読み込みの案内、応答を待つあいだの Spinner、失敗のメッセージ) と、動作 `conversation.new` の登録 | UI | `src/front/components/conversation/ConversationStart.tsx` | 作る |
 | 開いている画面のプロジェクトを解き (会話の画面はタブの中の会話の記録の識別子と名前から)、モーダルを開く口に渡すこと | UI | `src/front/lib/conversation/workspace.tsx` | 足す |
 | プロジェクト・設定・issue・ターミナルの画面が、読み込んだプロジェクトの識別子と名前をモーダルの初めの値に渡す口と、その組み立て。ターミナルの画面の分は、ターミナルの記録をタブに覚えている worktree の受け口が持つ | UI | `src/front/pages/project.tsx`、`src/front/pages/settings.tsx`、`src/front/pages/issue/issue-workspace.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/desktop.tsx` | 足す |
-| 右のウィンドウ「会話を始める・切り替える」を消す。`ConversationSwitch` と `switchLines` とそのテスト、プロジェクトごとの `conversation.start.<id>`・`conversation.worktree.<id>` の動作、右の表示の名前 `conversation-switch` と、それを例外にする直近の判定を消す | UI | `src/front/components/conversation/ConversationSwitch.tsx`、`src/front/components/conversation/ConversationSwitch.test.tsx`、`src/front/lib/conversation/lines.ts`、`src/front/lib/conversation/lines.test.ts`、`src/front/lib/right-views.ts`、`src/front/lib/recap/session.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
+| 右のウィンドウ「会話を始める・切り替える」を消す。`ConversationSwitch` と `switchLines` とそのテスト、プロジェクトごとの `conversation.start.<id>`・`conversation.worktree.<id>` の動作、右の表示の名前 `conversation-switch` と、それを例外にする直近の判定を消す | UI | `src/front/lib/conversation/lines.ts`、`src/front/lib/conversation/lines.test.ts`、`src/front/lib/right-views.ts`、`src/front/lib/recap/session.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 機能が描くモーダルを開いている状態と、キーを先に受ける口 (`features/buffer-ui.md`「機能が描くモーダル」)。欄にフォーカスがあるあいだステータス行を INSERT にすることと、モーダルを閉じるキーでメッセージを消さないこと | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/StatusLine.tsx` | 足す |
 | Space n を `conversation.new` に割り当て、ヘルプの行を「会話を始める」にする | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 会話を始める手順を、右のウィンドウからモーダルに替える (E2E の会話を始める手順、右のウィンドウの見本に `conversation-switch` を使う画面のテスト)。モーダルで「始める」を選ぶ手順は E2E の共通の手順にまとめる。右のウィンドウの見本はテストごとに替える。会話の画面の再表示とジャンプの履歴の E2E (`e2e/history-ready.spec.ts`) は、ファイルツリー (Space e) にする。右のウィンドウの幅の E2E (`e2e/right-window-resize.spec.ts`) は、プロジェクトの画面の worktree の一覧 (Space k) にする。単体のテストは、テストのための部品にする | テスト | `e2e/start-conversation.ts`、`src/front/buffer/right-links.test-support.tsx`、`e2e/conversation.spec.ts`、`e2e/conversation-ui.spec.ts`、`e2e/image-modal.spec.ts`、`e2e/prompt-images.spec.ts`、`e2e/subagent.spec.ts`、`e2e/history-ready.spec.ts`、`e2e/inbox-notifications.spec.ts`、`e2e/settings-ui.spec.ts`、`e2e/right-window-resize.spec.ts`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/history-ready.test.tsx` | 足す |

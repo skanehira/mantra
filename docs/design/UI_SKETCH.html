@@ -235,6 +235,160 @@ input, textarea, select { color:var(--ink); }
   .km .km-search { flex-basis:100%; }
   .km .km-tools small { margin-left:0; margin-right:auto; }
 }
+/* PC 設定。タブとフォーム */
+.pref { display:flex; flex:1; min-height:0; flex-direction:column; font-size:14px; font-weight:500; line-height:1.55; color:var(--ink); }
+.pref button, .pref input { font:inherit; }
+.pref button { cursor:pointer; }
+.pref button:disabled { cursor:default; opacity:.52; }
+.pref svg { flex:none; }
+.pref :is(button,input):focus-visible, .pref .pr-field:focus { outline:2px solid var(--accent); outline-offset:2px; }
+.pref kbd, .pr-hint kbd { display:inline-grid; place-items:center; min-width:21px; height:21px; padding:0 5px; font:500 12px "JetBrains Mono",monospace; background:var(--surface); color:var(--muted); border:1px solid #d4d9e3; border-bottom-width:2px; border-radius:5px; }
+.pr-hint { display:flex; align-items:center; gap:5px; margin-right:16px; font-weight:500; font-size:12px; color:var(--muted); }
+.pr-hint span { margin-right:10px; }
+.pr-bar, .pr-tabs, .pr-find, .pr-tabs button, .pr-subhead, .pr-inline, .pr-track, .pr-switch, .pr-control, .pr-btn, .pr-light { display:flex; align-items:center; }
+.pr-bar { flex:none; padding:0 28px; gap:22px; border-bottom:1px solid var(--line); justify-content:space-between; }
+.pr-tabs { gap:26px; min-width:0; }
+.pref .pr-tabs button { gap:9px; border-bottom:3px solid transparent; margin-bottom:-1px; font-size:15px; font-weight:700; height:52px; color:var(--muted); padding:0 3px; }
+.pref .pr-tabs button[aria-selected=true] { border-color:var(--accent); color:var(--accent); }
+.pr-dot { width:10px; height:10px; border-radius:3px; flex:none; background:#0e7490; }
+.pr-find { gap:8px; padding:0 8px 0 10px; width:min(248px,42%); border:1px solid var(--line); background:var(--ground); border-radius:7px; height:32px; font-size:13px; color:var(--muted); }
+.pr-find input { flex:1; width:0; min-width:0; background:transparent; color:var(--ink); }
+.pr-find input::placeholder { color:var(--muted); }
+.pr-find input:focus-visible { outline:none; }
+.pr-find:focus-within { outline:2px solid var(--accent); outline-offset:1px; background:var(--surface); }
+.pr-scroll { flex:1; min-height:0; overflow:auto; padding:0 28px 28px; scroll-padding-block:16px; }
+.pr-part { display:grid; grid-template-columns:minmax(164px,28%) minmax(0,1fr); gap:28px; padding:24px 0; }
+.pr-part + .pr-part { border-top:1px solid var(--line); }
+.pr-info { min-width:0; }
+.pr-info h3, .pr-subhead { font-size:17px; line-height:30px; font-weight:700; letter-spacing:.01em; }
+.pr-info p { max-width:17em; margin:4px 0 0; color:var(--muted); font-size:13px; line-height:1.7; }
+.pr-rows { min-width:0; display:flex; flex-direction:column; gap:13px; }
+.pr-row { display:grid; grid-template-columns:minmax(9.5em,34%) minmax(0,1fr); align-items:center; gap:12px; min-height:32px; }
+.pr-row>span:first-child { font-weight:500; }
+.pr-row:focus-within>span:first-child { font-weight:700; color:var(--accent); }
+.pr-val { min-width:0; }
+.pr-field, .pref .pr-btn, .pref .pr-switch, .pref .pr-light { display:inline-flex; align-items:center; gap:8px; max-width:100%; border:1px solid #cdd2de; border-radius:6px; background:var(--surface); padding:5px 11px; text-align:left; min-height:33px; }
+.pr-field { width:100%; justify-content:space-between; }
+.pr-field svg { color:var(--muted); }
+.pr-field>span, .pr-val { overflow-wrap:anywhere; }
+.pref .pr-btn { font-size:13px; font-weight:600; }
+.pref .pr-light { border:0; padding:0; min-height:28px; color:var(--accent); }
+.pref .pr-danger { color:var(--wait); }
+.pref .pr-field:hover, .pref .pr-btn:hover { border-color:var(--accent); background:#f8f9ff; }
+.pr-inline { gap:8px 12px; flex-wrap:wrap; }
+.pr-control { justify-content:space-between; gap:8px; flex-wrap:wrap; min-height:33px; }
+.pr-live { display:inline-flex; align-items:center; gap:8px; color:#187048; }
+.pr-live:before { content:""; width:8px; height:8px; background:var(--done); border-radius:50%; }
+.pr-live.off { color:var(--muted); }
+.pr-live.off:before { background:var(--muted); }
+.pr-track { max-width:100%; }
+.pref .pr-step { flex:1; padding:5px 6px; display:flex; align-items:center; justify-content:center; white-space:nowrap; gap:7px; background:white; border:1px solid #cdd2de; border-radius:6px; color:var(--muted); }
+.pr-track .pr-step + i { height:2px; width:clamp(8px,1.3vw,26px); background:#ccd1e5; }
+.pref .pr-step[aria-checked=true] { border-color:#c8cef9; color:#353eac; background:#f1f3ff; }
+.pr-step b { display:grid; place-items:center; width:15px; height:15px; background:white; border:1px solid #b0b7c7; border-radius:4px; }
+.pr-step[aria-checked=true] b { border:0; background:var(--accent); color:white; }
+.pr-num { display:inline-flex; align-items:stretch; border-radius:6px; border:1px solid #cdd2de; }
+.pr-num button { width:33px; display:grid; place-items:center; color:var(--muted); }
+.pr-num input, .pr-num .pr-field { width:58px; min-height:32px; font:500 14px "JetBrains Mono",monospace; text-align:center; border:0; padding:0; border-inline:1px solid var(--line); border-radius:0; color:var(--ink); }
+.pref .pr-switch { padding:0; border:0; }
+.pr-switch i { width:32px; border-radius:12px; padding:3px; display:flex; background:var(--muted); }
+.pr-switch i:before { content:""; width:14px; height:14px; border-radius:50%; background:white; }
+.pr-switch[aria-checked=true] i { background:var(--accent); justify-content:flex-end; }
+.pr-select { position:relative; }
+.pr-popup { position:absolute; z-index:4; top:calc(100% + 6px); width:100%; padding:4px; border-radius:8px; border:1px solid var(--line); box-shadow:0 5px 16px #141f471c; background:white; }
+.pr-popup button { text-align:left; width:100%; display:flex; align-items:center; gap:8px; border-radius:4px; padding:6px 9px; }
+.pr-popup button[aria-selected=true] { color:var(--accent); font-weight:700; }
+.pr-popup button:hover, .pr-popup button:focus { background:#edf0ff; outline:none; }
+.pr-subhead { gap:9px; margin:14px 0 0; font-size:16px; }
+.pr-secondary { color:var(--muted); font-size:13px; }
+@container (max-width:860px) {
+  .pr-part { display:block; padding:17px 0; }
+  .pr-info { margin:0 0 12px; }
+  .pr-info p { max-width:none; margin-top:2px; }
+  .pr-bar,.pr-scroll { padding-inline:18px; }
+}
+@container (max-width:610px) {
+  .pr-hint span:nth-of-type(2), .pr-hint kbd:nth-of-type(3), .pr-hint kbd:nth-of-type(4) { display:none; }
+  .pr-bar { flex-wrap:wrap; padding-bottom:10px; gap:6px; }
+  .pr-find { width:100%; }
+  .pr-row { grid-template-columns:minmax(125px,32%) minmax(0,1fr); gap:6px; }
+  .pr-rows { gap:10px; }
+  .pr-info h3 { font-size:15px; }
+}
+@container (max-width:455px) {
+  .pr-row { display:block; }
+  .pr-row>span:first-child { display:block; margin-bottom:5px; }
+  .pr-hint { display:none; }
+}
+.pr-num .pr-field { justify-content:center; }
+.pr-num button:hover { color:var(--accent); }
+
+
+.pr-row:has(.pr-btn.pr-danger) { margin-top:4px; }
+.sn {flex:1; min-height:0; display:flex; flex-direction:column; padding:0 0 6px; color:var(--ink); font:500 13px/1.5 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;}
+.sn button {display:flex; align-items:center; justify-content:flex-start; min-width:0; gap:8px; text-align:left; border-radius:6px; color:inherit; padding:0 8px; cursor:pointer; font-weight:inherit;}
+.sn button:hover {background:#e8ebf1;}
+.sn button[aria-current=page] {background:#e1e5fc; color:#343dba; font-weight:700;}
+.sn button:focus-visible {outline:2px solid var(--accent); outline-offset:-2px; background-color:white; color:var(--ink);}
+.sn button[aria-current=page]:focus-visible {background:#e5e9ff; color:#3038ac;}
+.sn svg {flex-shrink:0;}
+.sn .sn-util {color:var(--muted); width:30px; min-height:29px; flex:none; justify-content:center; padding:0;}
+.sn-toolbar {display:flex; align-items:center; margin:9px 10px 5px; gap:4px;}
+.sn-toolbar .sn-home,.sn-foot button {height:32px; flex:1; font-size:13px; font-weight:700;}
+.sn-home svg,.sn-foot svg {color:var(--muted);}
+.sn [aria-current=page] svg {color:inherit;}
+.sn-scroll {min-height:0; flex:1; overflow-y:auto; overflow-x:hidden; padding:0 9px 12px; scroll-padding-block:6px;}
+.sn .sn-head,.sn .sn-grouplabel {width:100%; min-height:32px; display:flex; gap:7px; align-items:center; color:#525b6e; font-size:12px; font-weight:700;}
+.sn .sn-head {margin:3px 0; padding-inline:8px;}
+.sn-grouplabel {justify-content:space-between; padding:0 1px 0 8px; margin:10px 0 3px; border-top:1px solid #dce0e8; padding-top:8px;}
+.sn-chip {display:inline-flex; align-items:center; justify-content:center; border-radius:6px; min-width:21px; padding:0 5px; height:19px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; color:#a72042; background:#f9dfe7;}
+.sn-head .sn-chip {margin-left:auto;}
+.sn .sn-alert {display:grid; grid-template-columns:17px minmax(0,1fr); gap:1px 7px; width:100%; padding:6px 8px 7px; line-height:19px;}
+.sn-id {display:inline-grid; place-items:center; width:17px; height:17px; font:600 11px/1 "JetBrains Mono",monospace; border:1.3px solid currentColor; border-radius:50%;}
+.sn-id.tr-ask {border:0; font-size:21px; line-height:14px;}
+.sn-label {display:flex; align-items:center; gap:5px; min-width:0;}
+.sn-label svg {color:var(--muted);}
+.sn-clip {min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;}
+.sn-unread .sn-clip {font-weight:700;}
+.sn-unread .sn-label::after {content:""; width:6px; height:6px; margin-left:auto; background:var(--accent); border-radius:50%; flex:none;}
+.sn-meta {grid-column:2; font-size:11.5px; font-weight:500; display:flex; gap:5px; align-items:center; color:#5e6779; line-height:17px;}
+.sn-meta .sn-clip {font-weight:500;}
+.sn-meta .sn-time {margin-left:auto; flex:none; font-variant-numeric:tabular-nums;}
+.sn-color {background:var(--project); width:8px; height:8px; border-radius:2px; display:inline-block; flex:none;}
+.sn-project {display:flex; align-items:center; min-height:33px; margin-top:2px;}
+.sn-project .sn-util {width:25px; height:30px;}
+.sn-project .sn-name {min-height:32px; padding:0 6px 0 3px; flex:1; gap:7px; font-weight:700;}
+.sn-counts {margin-left:auto; display:flex; align-items:center; gap:7px; font:600 11.5px "JetBrains Mono",monospace;}
+.sn-counts b {display:flex; gap:1px; align-items:center;}
+.sn-children {margin:0 0 6px 12px; padding-left:4px; border-left:1px solid #d6dae3;}
+.sn .sn-entry {width:100%; height:29px; padding:0 6px; gap:6px;}
+.sn-sign {font:bold 12px/1 "JetBrains Mono",monospace; width:14px; text-align:center; flex:none;}
+.sn-foot {display:flex; gap:6px; padding:8px 10px 2px; border-top:1px solid #dbe0ea;}
+.sn-foot button {justify-content:center; font-weight:500; height:34px; gap:7px;}
+.sn .sn-find {display:flex; align-items:center; margin:3px 10px 7px; gap:6px; background:white; border:1px solid var(--accent); border-radius:6px; padding:5px 7px; color:var(--muted);}
+.sn .sn-find input {flex:1; min-width:0; border:none; outline:none; padding:0; background:none;}
+.sn-find .sn-util {height:20px; min-height:20px; width:20px;}
+.sn-group-empty {color:var(--muted); padding:10px 8px;}
+.sn-tip {position:fixed; font-size:13px; border:1px solid var(--line); box-shadow:0 4px 12px #16255120; padding:6px 10px; background:white; color:var(--ink); border-radius:5px; max-width:calc(100vw - 250px); z-index:30; overflow-wrap:anywhere; pointer-events:none;}
+.sn .sn-pause {font-size:11px;color:var(--doing);display:block;}
+.sn-alert:has(.sn-id.tr-ask) {margin-top:1px;}
+.sn-alert .sn-clip:first-child, .sn-alert .sn-label .sn-clip {display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; line-break:strict; overflow-wrap:anywhere; word-break:normal; text-wrap:pretty;}
+.sn-alert .sn-label {align-items:flex-start;}
+.sn-alert .sn-label svg {margin-top:3px;}
+.sn-alert.sn-unread .sn-label::after {margin-top:7px;}
+.sn-alert>.sn-id {align-self:start; margin-top:1px;}
+.sn-entry .sn-label {flex:1;}
+.sn-alert .sn-label {font-size:13px;}
+.sn-alert {position:relative;}
+.sn-alert.sn-unread .sn-label::after {position:absolute; top:25px; left:14px;}
+.pr-tabs button { min-width:0; }
+.pr-tabs button span:last-child { overflow-wrap:anywhere; }
+.pr-popup { max-height:190px; overflow-y:auto; }
+.pr-select:has(.pr-popup) { scroll-margin-block:10px 195px; }
+.pr-scope .pr-val:has(.pr-btn:only-child) { grid-column:2; }
+.pr-scope .pr-row:has(>span:empty) { display:flex; justify-content:flex-end; }
+.pr-scope .pr-row:has(>span:empty) .pr-val { flex-basis:calc(66% - 12px); }
+@container (max-width:610px) { .pr-scope .pr-row:has(>span:empty) .pr-val { flex-basis:100%; } }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -484,7 +638,7 @@ const toneOf = (col, l2) => col === "実装待ち" ? "idle" : col === "完了" ?
 const boardLines = (seen, hidden = [], waiting = null, only = null, keptGone = []) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) => {
     const i = x.go.s === "issue" ? ISSUES.find((y) => y.id === x.go.issue && y.project === x.project) : null;
-    return card({ col: "要対応", project: x.project, title: x.title, pri: i?.pri, l2: x.why, state: x.sect, l3: STAGE_NOW[goKey(x.go)] || "応答", ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", unread: x.unread && !seen.has(goKey(x.go)), go: x.go });
+    return card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?"会話: "+LONG_CONV:x.title, pri: i?.pri, l2: x.why, state: x.sect, l3: STAGE_NOW[goKey(x.go)] || "応答", ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", unread: x.unread && !seen.has(goKey(x.go)), go: x.go });
   });
   const rest = BOARD_REST.filter((x) => (only ? true : !x.projectOnly)).map((x) => {
     const i = x.issue ? ISSUES.find((y) => y.id === x.issue) : null, go = i ? issueGo(i) : x.go;
@@ -685,6 +839,14 @@ const HELP = [
   { k: "head", t: "開く・戻る" },
   hk("Enter", "開く・選ぶ"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"), hk("Ctrl+l / Ctrl+h", "issue の中の次 / 前の表示へ", "issue (主のウィンドウ)"),
   hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space n", "会話を始める"), hk("Space b", "会話とスレッドの一覧 (閉じたものを含む)"), hk("Space z", "会話を締めくくる", "会話"),
+  { k: "head", t: "設定と左のツリー" },
+  hk("Tab / Shift+Tab", "次 / 前の操作先へ", "設定と左のツリー", "—"),
+  hk("j / k、↓ / ↑", "次 / 前の項目へ", "設定と左のツリー", "—"),
+  hk("h / l、← / →", "全体 / プロジェクトのタブへ", "設定", "—"),
+  hk("h / l、← / →", "畳む・親へ / 展開する", "左のツリー", "—"),
+  hk("/", "絞り込む", "設定と左のツリー", "—"),
+  hk("Enter", "決定・実行する", "設定と左のツリー", "—"),
+  hk("Esc", "手前の操作を取り消す", "設定と左のツリー", "—"),
   { k: "head", t: "ウィンドウ" },
   hk("Ctrl+w h / l", "左 / 右のウィンドウへ"), hk("Ctrl+w j / k", "入力欄へ / 会話へ", "入力欄を開いているとき"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
   { k: "head", t: "会話" },
@@ -724,7 +886,7 @@ const HELP = [
   hk("h j k l", "1 文字・1 行"), hk("w b e", "単語"), hk("0 ^ $", "行頭・行末"), hk("gg / G", "先頭・末尾"), hk("{ }", "段落"), hk("Ctrl+d / Ctrl+u", "半画面"),
   hk("/ ? n N *", "検索"), hk("f t ; ,", "行の中の文字へ"), hk("v / V / Ctrl+v", "文字・行・矩形の選択"), hk("iw ap など", "テキストオブジェクト", "選択中"), hk("y", "コピー"),
 ];
-/* 値の欄 (buffer-ui.md「値の欄」)。設定の値と issue の項目を、入力欄を開かずにその行で書く。
+/* 値の欄 (buffer-ui.md「値の欄」)。設定はフォームで編集し、issue の項目はその行で書く。
    type: text / number / choice / multi / toggle。body は issue の本文で、入力欄を開く */
 const opts = (...xs) => xs.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : { value: x, label: x }));
 const WS_NAMES = ["デフォルト", "個人開発", "Rust 読書会", "同人誌制作"];
@@ -769,36 +931,6 @@ const fieldLines = (name, value, store, ui = {}) => {
       d: f.type === "multi" ? (on ? "選ぶと外す" : "選ぶと入れる") : on ? "今の値" : "選ぶと保存する", change: n === 0 ? "15:下に開いた選択肢" : undefined };
   })];
 };
-/* 「ハーネスの版」は値の右で更新する。メニューの番号は使わない。 */
-function harnessVersionRow(repository, { harness, refreshHarness, edit }) {
-  const label = "ハーネスの版";
-  if (!repository) return kv(label, "未設定 (端末の Claude Code と同じスキルを使う)", { of: "field" });
-  const failed = harness.failed;
-  const pending = harness.result === "pending";
-  const version = failed ? "0.1.0 (40c3e04)" : harness.updated ? "0.2.0 (8a5bd19、今日 11:52 から使用)" : "0.1.0 (40c3e04、今日 10:20 から使用)";
-  const result = failed ? "取得に失敗: 取得元に接続できませんでした (今日 11:52)"
-    : { updated: "✓ 更新しました", latest: "✓ すでに最新版です" }[harness.result];
-  return kv(label, [version, result].filter(Boolean).join("  "), {
-    act: "refreshHarness",
-    node: <span className="flex items-start">
-      <span className={colClass({ k: "kv" }, 0) + " shrink-0"} style={{ width: colW("field", 0) }}>{label}</span>
-      <span className="ml-2 flex min-w-0 flex-wrap items-center gap-x-3">
-        <span>{version}</span>
-        <span className="inline-flex flex-wrap items-center gap-x-3" data-sketch-change="harness-refresh:手動更新">
-          <button type="button" tabIndex={-1} disabled={pending || edit?.field === "ハーネス"}
-            aria-label={pending ? "ハーネスを更新中" : "ハーネスを更新する"}
-            className="inline-flex items-center gap-1 rounded-[5px] border border-line bg-surface px-2 text-[12px] font-medium leading-5 hover:bg-raised disabled:opacity-60"
-            onMouseDown={(e) => e.preventDefault()} onClick={(e) => { if (e.detail < 2) refreshHarness(); }} onDoubleClick={(e) => e.stopPropagation()}>
-            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/>
-            </svg>{pending ? "更新中…" : "更新する"}
-          </button>
-          {result && <span role="status" className={failed ? "text-wait" : "text-[12px] font-medium text-done"}>{result}</span>}
-        </span>
-      </span>
-    </span>,
-  });
-}
 /* キーの割り当て。スケッチでは場面ごとに代表的な操作を抜粋する。 */
 const KEY_EXAMPLES = {
   通常操作: {
@@ -1045,32 +1177,6 @@ function KeymapSettings({ conf, setConf, demo, back, setMode, onFocus }) {
   </div>;
 }
 
-const settingsOf = (paused, conf, ui) => {
-  const row = (name) => fieldLines(name, conf[name], "conf", ui);
-  return [
-    { k: "head", t: "全体" },
-    kv("自動フロー", paused ? "停止中" : "動作中", { of: "field" }), ...row("バックアップ"),
-    /* ハーネスの 2 行 (features/harness.md「設定の画面」)。版の行は書き換えられない */
-    ...row("ハーネス"), harnessVersionRow(conf.ハーネス, ui),
-    { k: "action", t: paused ? "自動フローを再開する" : "自動フローを一時停止する", act: "pause" },
-    { k: "action", t: "バックアップから復元する", act: "restore" },
-    { k: "head", t: "キーの割り当て", change: "keymap:設定から開く" },
-    kv("プレフィックス", prefixLabel(conf), { of: "field" }),
-    kv("変更した項目", `${kmCount(conf)} 件`, { of: "field" }),
-    { k: "action", t: "キーの割り当てを開く", act: "keymap" },
-    ...(!conf.名前 ? [{ k: "note", t: "プロジェクトはまだありません" }, { k: "action", t: "プロジェクトを登録する", act: "project" }] : [
-    { k: "head", t: "プロジェクト " + conf.名前 },
-    ...row("ワークスペース").map((l) => ({ ...l, change: "ws:所属先の変更" })),
-    ...["プロバイダー", "モデル", "許可の扱い", "自動で処理する段階", "実装の同時実行", "merge", "設計書の反映のしかた"].flatMap(row),
-    kv("このプロジェクトの自動フロー", "動作中", { of: "field" }),
-    ...["名前", "パス", "GitHub を使う", "既定ブランチ"].flatMap(row),
-    { k: "action", t: "GitHub の issue を下書きとして取り込む", act: "import" },
-    { k: "action", t: "プロジェクトを登録する", act: "project" },
-    { k: "action", t: "このプロジェクトの登録を解除する", act: "unregister" },
-    ]),
-  ];
-};
-
 /* ------------------------------------------------------------------ *
  * 画面の中身 (どの画面も「行の並び」として作り、バッファか部品のウィンドウが描く)
  * ------------------------------------------------------------------ */
@@ -1114,6 +1220,10 @@ function linesOf(v, ctx) {
       const rows = HELP.map((line) => {
         if (line.k !== "key") return line;
         const [keys, label, id, where] = line.cols;
+        if(id==="—"&&["設定","左のツリー","設定と左のツリー"].includes(where)){
+          const visible=keys.split("、").map(group=>group.split(" / ").filter(k=>k!==prefix).join(" / ")).filter(Boolean).join("、");
+          return {...line,cols:[visible||"—",label,id,where]};
+        }
         const actual = Object.hasOwn(KEY_ACTIONS, id)
           ? ctx.conf[id].split(" ").map((seq) => kmLabel(seq, prefix)).join("、") || "—"
           : keys.replace(/^Space /, prefix + " ");
@@ -1122,7 +1232,7 @@ function linesOf(v, ctx) {
       rows.splice(2, 0, { k: "note", t: `プレフィックスは「${prefix}」です。:set の「キーの割り当てを開く」で変更できます。`, change: "keymap:現在のプレフィックス" });
       return rows;
     }
-    case "settings": return settingsOf(ctx.paused, ctx.conf, ctx.fieldUi);
+    case "settings": return [];
     case "issueForm": return [
       ...fieldLines("プロジェクト", ctx.project, null, ctx.fieldUi),
       /* 本文は「本文」の項目の行と、本文を Markdown として描いたかたまりに分ける (features/issue.md「本文の描き方」) */
@@ -2465,6 +2575,335 @@ function MoveToSpace({ names, target, projects, members, initial, cancel, move }
   </div>;
 }
 
+const PrefIcon = ({name, size=16}) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={({
+  down:"M6 9l6 6 6-6", pencil:"M5 15l11-11 4 4-11 11-5 1zM14 6l4 4", check:"M4 12l5 5L20 6",
+  search:"M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5",
+  globe:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20",
+  more:"M5 12h14M12 5v14", less:"M5 12h14", pause:"M8 5v14m8-14v14", play:"M7 4l12 8-12 8z",
+  right:"M9 6l6 6-6 6", update:"M21 3v6h-6M3 21v-6h6M4 9a9 9 0 0 1 16-2l1 2M3 15l1 2a9 9 0 0 0 16-2"
+})[name]}/></svg>;
+function Preferences({v,conf,setConf,act,back,paused,space,harness,setMode,focusMain,moveProject,blocked,spaces,command,returning}) {
+  const [scope,setScope] = useState(returning?"global":v.scope || (v.project ? "project":"global"));
+  const [query,setQuery] = useState(returning?"":v.filter||"");
+  const [editing,edit] = useState(v.edit?.field||null);
+  const [open,show] = useState(v.choice || null);
+  const [hold,setHold] = useState(false);
+  const root = useRef(null), find = useRef(null), before = useRef(null);
+  const memory=useRef({});
+  const name = conf.名前, label = name || "プロジェクト";
+  const update = (k,value) => k==="ワークスペース" ? moveProject(value) : setConf(old => ({...old,[k]:value,...(k==="プロバイダー"?{モデル:""}:{})}));
+  const target = (k) => root.current?.querySelector('[data-focus="'+k+'"]');
+  const [nextFocus,move] = useState(null);
+  useLayoutEffect(()=>{
+    if(!nextFocus)return;
+    (target(nextFocus)||controls()[0]||find.current)?.focus();
+    move(null);
+  },[nextFocus]);
+  /* 描画後にフォントや外枠の高さが決まっても、編集中の欄と候補が隠れないようにする。 */
+  useLayoutEffect(()=>{
+    const list=root.current.querySelector(".pr-scroll");
+    const keepVisible=()=>{
+      const el=list.querySelector(".pr-popup") || (list.contains(document.activeElement)?document.activeElement:null);
+      if(!el)return;
+      const rect=el.getBoundingClientRect(), box=list.getBoundingClientRect();
+      if(rect.bottom>box.bottom-10)list.scrollTop+=rect.bottom-box.bottom+10;
+      else if(rect.top<box.top+10)list.scrollTop-=box.top+10-rect.top;
+    };
+    const observer=new ResizeObserver(keepVisible);
+    observer.observe(list);
+    for (const el of list.children)observer.observe(el);
+    keepVisible();
+    return ()=>observer.disconnect();
+  },[open,editing,scope,query]);
+  const choices = (k) => k==="ワークスペース"?opts(...spaces):k==="モデル" && conf.プロバイダー==="codex" ? opts(["","Codex の既定"],"gpt-5") : FIELDS[k].options;
+  const controls = () => [...root.current.querySelectorAll("[data-focus]:not(:disabled)")].filter(el=>!el.closest("[hidden]"));
+  useLayoutEffect(()=>{ if(open){const row=target(open); row?.parentElement.scrollIntoView({block:"nearest"}); root.current.querySelector('[aria-selected="true"][role=option]')?.focus();} },[open]);
+  useEffect(()=>{ if(!open && !blocked && !editing && (returning||!v.filter)) (target(returning?"キーの割り当てを開く":v.at || (scope==="project"?"プロバイダー":"ハーネス")) || controls()[0])?.focus(); },[]);
+  function switchTo(s){
+    setScope(s); setQuery(""); show(null);
+    move(memory.current[s] || (s==="global"?"ハーネス":"プロバイダー"));
+  }
+  const keydown = e => {
+    if(e.nativeEvent.isComposing||e.metaKey||e.altKey) return;
+    const k=e.key, el=e.target;
+    const use = ()=>{e.stopPropagation();e.preventDefault()};
+    if(el===find.current){
+      if(k==="Escape"){ use(); setQuery(""); move(before.current?.dataset.focus || memory.current[scope] || (scope==="project"?"プロバイダー":"ハーネス")); }
+      else if(k==="Enter"||k==="ArrowDown"){ use(); controls()[0]?.focus(); }
+      return;
+    }
+    if(editing) return;
+    if(open){
+      const list = [...root.current.querySelectorAll('[role=option]')];
+      if(k==="Escape"){ use(); show(null); move(open); }
+      else if(["j","k","ArrowUp","ArrowDown"].includes(k)){ use(); list[list.indexOf(el)+(["j","ArrowDown"].includes(k)?1:-1)]?.focus(); }
+      return;
+    }
+    if(k==="/"){ use(); before.current=el; find.current.focus(); find.current.select(); return; }
+    if(k==="Escape" && query){ use(); setQuery(""); move(memory.current[scope] || (scope==="project"?"プロバイダー":"ハーネス")); return; }
+    if(k===":"){use();command();return;}
+    if(k==="-"){use();back();return;}
+    if(e.ctrlKey && ["a","x"].includes(k) && el.dataset.focus==="実装の同時実行"){use();increment(k==="a"?1:-1);return;}
+    if(e.ctrlKey && ["a","x"].includes(k) && el.getAttribute("aria-haspopup")==="listbox"){
+      use(); const field=el.dataset.focus, opts=choices(field), i=opts.findIndex(o=>o.value===conf[field]);
+      const next=opts[i+(k==="a"?1:-1)]; if(next)update(field,next.value); return;
+    }
+    if(e.ctrlKey) return;
+    if(["h","l","ArrowLeft","ArrowRight"].includes(k)){use();switchTo(["h","ArrowLeft"].includes(k)?"global":"project");return;}
+    if(["k","j","ArrowUp","ArrowDown"].includes(k)){
+      use(); const items=controls(), i=items.indexOf(el);
+      items[Math.max(0,Math.min(items.length-1,i+(["k","ArrowUp"].includes(k)?-1:1)))]?.focus();
+    }
+  };
+  const increment = n => update("実装の同時実行",Math.min(20,Math.max(1,conf.実装の同時実行+n)));
+  const choice = k => {
+    const entries=choices(k), value=k==="ワークスペース"?conf[k]||space:conf[k];
+    return <div className="pr-select" onBlur={e=>{if(open===k&&!e.currentTarget.contains(e.relatedTarget))show(null)}}>
+      <button data-focus={k} className="pr-field" aria-label={k} aria-haspopup="listbox" aria-expanded={open===k} onClick={()=>show(open===k?null:k)}>
+        <span>{entries.find(o=>o.value===value)?.label || value}</span><PrefIcon name="down"/></button>
+      {open===k&&<div role="listbox" aria-label={k} className="pr-popup">{entries.map(o=><button key={o.value} role="option" aria-selected={o.value===value} tabIndex={-1}
+        onClick={()=>{update(k,o.value); show(null); move(k)}}><span style={{width:16}}>{o.value===value && <PrefIcon name="check"/>}</span>{o.label}</button>)}</div>}
+    </div>;
+  };
+  const text = k => editing===k ? <input data-focus={k} autoFocus className="pr-field" aria-label={k} defaultValue={v.edit?.field===k?v.edit.text:conf[k]} onFocus={e=>{e.target.select();e.target.scrollIntoView({block:"nearest"})}} onBlur={()=>{edit(null);setMode("NORMAL")}} onKeyDown={e=>{
+    if(e.nativeEvent.isComposing) return;
+    if(e.key==="Enter"){
+      const val=e.target.value.normalize("NFKC").trim();
+      if(k==="実装の同時実行"&&(!/^\d+$/.test(val)||+val<1||+val>20))return;
+      if(!val&&k!=="ハーネス")return;
+      update(k,k==="実装の同時実行"?+val:val);
+    }
+    if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
+  }}/> : <button className="pr-field" data-focus={k} aria-label={k} onClick={()=>{edit(k);setMode("INSERT")}}>{conf[k]||"未設定"}{k!=="実装の同時実行"&&<PrefIcon name="pencil" size={14}/>}</button>;
+  const row=(title,control,extra="")=>({title,control,extra});
+  const part=(title,detail,rows)=>({title,detail,rows});
+  const flow=(all,stopped)=><div className="pr-control"><span className={"pr-live"+(stopped?" off":"")}>{stopped?"停止中":"動作中"}</span>
+    <button className="pr-btn" data-focus={all?"全体の自動フロー":"プロジェクトの自動フロー"} onClick={()=>all?act("pause"):setHold(!hold)}><PrefIcon name={stopped?"play":"pause"} size={14}/>{stopped?"再開する":"一時停止する"}</button></div>;
+  const action=(title,id,danger=false)=><button className={"pr-btn"+(danger?" pr-danger":"")} data-focus={title} onClick={()=>act(id)}>{title}</button>;
+  const globalParts=[
+    part("自動フロー","すべてのプロジェクトに適用します。",[row("全プロジェクト",flow(true,paused),"一時停止 再開")]),
+    part("ハーネス","AI が使うスキルと作業手順を管理します。",[
+      row("リポジトリ",text("ハーネス"),conf.ハーネス), row("ハーネスの版",<div className="pr-control">{conf.ハーネス?<><span>{harness.failed?"0.1.0 (40c3e04)":harness.updated?"0.2.0 (8a5bd19、今日 11:52 から使用)":"0.1.0 (40c3e04、今日 10:20 から使用)"}</span><button className="pr-btn" data-focus="更新する" onClick={()=>act("refreshHarness")} disabled={editing==="ハーネス"} aria-disabled={harness.result==="pending"} aria-label={harness.result==="pending"?"ハーネスを更新中":"ハーネスを更新する"}><PrefIcon name="update" size={14}/>{harness.result==="pending"?"更新中…":"更新する"}</button>
+        {harness.failed?<span role="status" className="text-wait">取得に失敗: 取得元に接続できませんでした (今日 11:52)</span>
+          :["updated","latest"].includes(harness.result)&&<span role="status" className="text-done">{harness.result==="updated"?"✓ 更新しました":"✓ すでに最新版です"}</span>}</>:"未設定 (端末の Claude Code と同じスキルを使う)"}</div>,"更新する")
+    ]),
+    part("バックアップ","issue や会話を過去の状態に戻せます。",[
+      row("自動バックアップ",<span>毎日 03:00</span>),row("前回の保存",<span>今日 03:00　<span className="pr-secondary">7 日分</span></span>),
+      row("",action("バックアップから復元する","restore"),"復元")
+    ]),
+    part("キーの割り当て","実際にキーを押して操作を登録します。",[
+      row("プレフィックス",<div className="pr-inline"><kbd>{prefixLabel(conf)}</kbd><span className="pr-secondary">変更した項目　{kmCount(conf)} 件</span></div>),
+      row("",<button className="pr-btn" data-focus="キーの割り当てを開く" onClick={()=>act("keymap")}>キーの割り当てを開く<PrefIcon name="right" size={14}/></button>,"キーの割り当てを開く")
+    ])
+  ];
+  const projectParts=[
+    part("AI の実行","次に開始または再開する会話と自動フローに適用します。",["プロバイダー","モデル","許可の扱い"].map(k=>row(k,choice(k),conf[k]))),
+    part("自動フロー",label+" で AI に任せる段階を選びます。",[
+      row("このプロジェクト",flow(false,hold),"一時停止 再開"),
+      row("自動で処理する段階",<div className="pr-track">{["精査","設計","実装"].map((t,i)=>{
+        const k="自動で処理する段階",on=conf[k].includes(t);
+        return <React.Fragment key={t}>{i>0&&<i/>}<button role="checkbox" aria-checked={on} data-focus={t} className="pr-step" onClick={()=>update(k,on?conf[k].filter(x=>x!==t):[...conf[k],t])}><b>{on&&<PrefIcon name="check" size={13}/>}</b>{t}</button></React.Fragment>
+      })}</div>,"精査 設計 実装"),
+      row("実装の同時実行",<div className="pr-inline"><div className="pr-num"><button data-focus="減らす" aria-label="1 件減らす" onClick={()=>increment(-1)}><PrefIcon name="less"/></button>{text("実装の同時実行")}<button data-focus="増やす" aria-label="1 件増やす" onClick={()=>increment(1)}><PrefIcon name="more"/></button></div>件まで</div>)
+    ]),
+    part("設計と merge","設計書の反映方法と、新しい issue の merge 前の確認を設定します。",["設計書の反映のしかた","merge"].map(k=>row(k,choice(k),conf[k]))),
+    part("プロジェクト","登録先とリポジトリの情報です。",[
+      row("名前",text("名前"),name),row("ワークスペース",choice("ワークスペース"),space),row("パス",<span className="pr-secondary">{conf.パス}</span>,conf.パス),
+      row("GitHub を使う",<button className="pr-switch" role="switch" aria-checked={conf["GitHub を使う"]==="使う"} data-focus="GitHub を使う" onClick={()=>update("GitHub を使う",conf["GitHub を使う"]==="使う"?"使わない":"使う")}><i/>{conf["GitHub を使う"]}</button>),
+      row("既定ブランチ",text("既定ブランチ"),conf.既定ブランチ)
+    ]),
+    part("プロジェクトの管理","",["GitHub の issue を下書きとして取り込む","利用量を見る","プロジェクトを登録する","このプロジェクトの登録を解除する"].map((t,i)=>row("",action(t,["import","usage","project","unregister"][i],i===3),t)))
+  ];
+  const scopes=[["global","全体",globalParts],["project",label,name?projectParts:[part("プロジェクト","プロジェクトはまだありません",[row("",action("プロジェクトを登録する","project"),"プロジェクトを登録する")])]]];
+  const icon=id=>id==="project"?<span className="pr-dot" style={{background:PROJECT_COLOR[label]||"var(--muted)"}}/>:<PrefIcon name="globe" size={17}/>;
+  const filtered=scopes.map(([id,title,groups])=>[id,title,groups.map(g=>({...g,rows:g.rows.filter(r=>(g.title+" "+r.title+" "+(r.control.props["data-focus"]||"")+" "+r.extra).toLowerCase().includes(query.trim().toLowerCase()))})).filter(g=>g.rows.length)]).filter(([id,,groups])=>groups.length&&(query||scope===id));
+  return <div ref={root} className="pref" data-sketch-change="settings:設定フォーム" onKeyDown={keydown} onFocus={e=>{focusMain(); if(!query && e.target.dataset.focus) memory.current[scope]=e.target.dataset.focus;}}>
+    <div className="pr-bar">
+      <div className="pr-tabs" role="tablist" aria-label="設定の対象">{scopes.map(([id,title])=><button key={id} role="tab" aria-selected={scope===id&&!query} onClick={()=>switchTo(id)}>{icon(id)}{title}</button>)}</div>
+      <label className="pr-find"><PrefIcon name="search"/><input ref={find} autoFocus={!!v.filter} aria-label="設定を検索" placeholder="設定を検索" value={query} onChange={e=>setQuery(e.target.value)}/><kbd>/</kbd></label>
+    </div>
+    <div className="pr-scroll" key={scope}>
+      {!filtered.length&&<p className="py-6">一致する設定がありません。</p>}
+      {filtered.map(([id,title,groups])=><div className="pr-scope" key={id}>
+        {(query)&&<h2 className="pr-subhead">{icon(id)}{title}</h2>}
+        {groups.map(g=><section key={g.title} className="pr-part"><div className="pr-info"><h3>{g.title}</h3><p>{g.detail}</p></div>
+          <div className="pr-rows">{g.rows.map(r=><div className="pr-row" key={r.title||r.extra}><span>{r.title}</span><div className="pr-val">{r.control}</div></div>)}</div>
+        </section>)}
+      </div>)}
+    </div>
+  </div>;
+}
+
+const NavGlyph=({name,size=16})=><svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={({
+  board:"M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1zM8 7v9m4-9v5m4-5v8",
+  settings:"M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3.1 3.1 0 1 1 5.2 2.2c-1.2 1-2.2 1.3-2.2 2.8M12 17h.01",
+  chat:"M5 4h14q2 0 2 2v9q0 2-2 2H9l-5 4v-4q-1 0-1-2V6q0-2 2-2zM7.5 9h9M7.5 12.5h5",
+  x:"M6 6l12 12M6 18L18 6",
+})[name]}/></svg>;
+function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,act,open,paused,views,setFocus,atStart}) {
+  const [folded,fold]=useKept("nav.hide."+space,!!atStart);
+  const [expanded,expand]=useKept("nav.expanded."+space,atStart?["shop-api"]:[]);
+  const [query,search]=useState(initialQuery??null), [tip,setTip]=useState(null);
+  const host=useRef(null), last=useRef(null), pending=useRef(), nth=useRef(0), cmd=useRef("");
+  const q=query?.trim().toLowerCase()||"";
+  const has=t=>t.toLowerCase().includes(q);
+  const buttons=()=>[...host.current.querySelectorAll("button:not(:disabled)")];
+  const reveal=b=>{if(b){b.focus({preventScroll:true});b.scrollIntoView({block:"nearest"});}};
+  const focusKey=k=>reveal(buttons().find(el=>el.dataset.key===k));
+  useLayoutEffect(()=>{
+    const longRow=(longTitle||load("pc.longUrgent",false))&&buttons().find(el=>el.textContent.includes(LONG_CONV));
+    const observer=new ResizeObserver(()=>{if(longRow&&document.activeElement===longRow)tipFor(longRow)});
+    if(longRow){reveal(longRow);observer.observe(longRow);}
+    const w={item:true,getLine:()=>nth.current,focus:()=>{
+      if(host.current.contains(document.activeElement))return;
+      reveal(last.current?.isConnected?last.current:buttons()[0]);
+    }};
+    views.current.tree=w;
+    return ()=>{observer.disconnect();if(views.current.tree===w)delete views.current.tree};
+  },[]);
+  useLayoutEffect(()=>{if(pending.current){focusKey(pending.current);pending.current=null}},[query,folded,expanded]);
+  function tipFor(el){
+    const label=el&&[...el.querySelectorAll(".sn-clip")].find(x=>x.scrollWidth>x.clientWidth||x.scrollHeight>x.clientHeight+1);
+    setTip(label?{title:el.getAttribute("aria-label")||label.textContent,top:Math.max(4,Math.min(innerHeight-64,el.getBoundingClientRect().top-2))}:null);
+  }
+  const toggle=pid=>expand(ids=>ids.includes(pid)?ids.filter(id=>id!==pid):[...ids,pid]);
+  const foldGroup=(pid,open)=>{
+    if(pid==="urgent")fold(!open);
+    else if(expanded.includes(pid)!==open)toggle(pid);
+  };
+  const onKey=e=>{
+    if(e.nativeEvent.isComposing||e.metaKey||e.altKey)return;
+    const el=e.target, k=e.key;
+    const use=()=>{e.preventDefault();e.stopPropagation()};
+    if(el.tagName==="INPUT"){
+      if(k==="Escape"){use();search(null);pending.current="search"}
+      if(k==="Enter"||k==="ArrowDown"){use();reveal(host.current.querySelector(".sn-alert,.sn-name[data-match],.sn-entry"))}
+      return;
+    }
+    if(e.ctrlKey)return;
+    if(k===":"){use();act("cmd");return;}
+    if(k==="Tab"){cmd.current="";return}
+    if(k==="/"){use();if(query===null)search("");else host.current.querySelector("input").focus();return}
+    if(k==="Escape"&&query!==null){use();search(null);pending.current="search";return}
+    if(k==="d"){
+      use();
+      if(k==="d"&&cmd.current==="d"){cmd.current="";if(el.dataset.line)act("drop");return}
+      cmd.current=k;return;
+    }
+    cmd.current="";
+    const els=buttons().filter(b=>!b.matches(".sn-project .sn-util")||b===el),i=els.indexOf(el);
+    if(["j","k","ArrowUp","ArrowDown","Home","End"].includes(k)){
+      use();
+      reveal(k==="Home"?els[0]:k==="End"?els.at(-1):els[i+(["j","ArrowDown"].includes(k)?1:-1)]);
+      return;
+    }
+    const right=k==="l"||k==="ArrowRight";
+    if(right||k==="h"||k==="ArrowLeft"){
+      const {group,parent}=el.dataset;
+      if(group&&!q){use();foldGroup(group,right);return}
+      if(parent&&!right){use();focusKey(parent);return}
+    }
+  };
+  const attrs=(id,n)=>({"data-key":id,"data-line":n>=0?n:undefined,"aria-current":n>=0&&isNow(lines[n])?"page":undefined});
+  const title=l=>l.t.trim().replace(/^会話: /,"").replace(/^ターミナル: /,"");
+  const square=p=><i aria-hidden="true" className="sn-color" style={{"--project":PROJECT_COLOR[p]||"var(--muted)"}}/>;
+  function entry(l,n,urgent){
+    const key=goKey(l.go), pid=l.go.project;
+    const c=urgent?urgentCards.find(c=>goKey(c.go)===key):stateOf[key];
+    const tone=c?.tone||"idle", sign=l.term?"$":tone==="doing"?<Spin/>:TREE_SIGN[tone];
+    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":TREE_WORD[tone],c?.unread?"未読":""].filter(Boolean).join("、");
+    const id=(urgent?"urgent-":"proj-")+key;
+    return <button key={id} {...attrs(id,n)} data-parent={urgent?"urgent":"project-"+pid} className={(urgent?"sn-alert":"sn-entry")+(c?.unread?" sn-unread":"")} aria-label={spoken} onClick={()=>{nth.current=n;act("enter")}}>
+      <span className={(urgent?"sn-id":"sn-sign")+" tr-"+tone}>{sign}</span>
+      <span className="sn-label">{l.go.s==="conv"&&<NavGlyph name="chat" size={14}/>}<span className="sn-clip">{title(l)}</span></span>
+      {urgent&&<span className="sn-meta">{square(pid)}<span className="sn-clip">{pid}</span><span className="sn-time">{c?.ago}</span></span>}
+    </button>;
+  }
+  const index=k=>lines.findIndex(l=>l.go?.s===k);
+  const rows=lines.map((l,n)=>({l,n}));
+  const urgent=rows.filter(({l})=>l.urgent&&has(l.t+" "+l.urgent));
+  const foot=(id,t)=><button {...attrs(id,index(id))} onClick={()=>open(id==="settings"?{s:id,project:undefined,scope:"global"}:{s:id})}><NavGlyph name={id}/>{t}</button>;
+  return <nav className="sn" data-sketch-change="settings:左のツリー" aria-label="作業の一覧" ref={host} onKeyDown={onKey}
+    onFocus={e=>{cmd.current=""; last.current=e.target; nth.current=Number(e.target.dataset.line||0);setFocus("tree");tipFor(e.target)}}
+    onBlur={()=>setTip(null)} onMouseOver={e=>tipFor(e.target.closest("button"))} onMouseLeave={()=>setTip(null)}>
+    <div className="sn-toolbar">
+      <button className="sn-home" {...attrs("home",0)} onClick={()=>open({s:"home"})}><NavGlyph name="board" size={17}/>一覧</button>
+      <button className="sn-util" {...attrs("search")} title="ツリーを検索 (/)" aria-label="ツリーを検索" onClick={()=>{if(query===null)search("");else search(null)}}><PrefIcon name="search" size={17}/></button>
+    </div>
+    {query!==null&&<div className="sn-find"><input autoFocus aria-label="ツリーを絞り込む" placeholder="題名・プロジェクト名" value={query} onChange={e=>search(e.target.value)}/><button className="sn-util" aria-label="絞り込みを終了" onClick={()=>{pending.current="search";search(null)}}><NavGlyph name="x"/></button></div>}
+    <div className="sn-scroll" onScroll={()=>setTip(null)}>
+      <>
+        <button {...attrs("urgent")} data-group="urgent" className="sn-head" aria-expanded={!folded||!!q} onClick={()=>{if(!q)fold(!folded)}} aria-disabled={!!q}>
+          <PrefIcon size={14} name={folded&&!q?"right":"down"}/>要対応<span className="sn-chip">{urgent.length}</span>
+        </button>
+        {(!folded||q)&&(urgent.length?urgent.map(({l,n})=>entry(l,n,true)):<div className="sn-group-empty">{q?"一致する要対応はありません":"要対応はありません"}</div>)}
+      </>
+      <>
+        <div className="sn-grouplabel">プロジェクト<button className="sn-util" aria-label="プロジェクトを登録する" title="プロジェクトを登録する" onClick={()=>act("enter")} {...attrs("register",lines.findIndex(l=>l.act==="project"))}><PrefIcon name="more" size={17}/></button></div>
+        {projectsHere.map(p=>{
+          const pid=p.id, key="project-"+pid;
+          const n=lines.findIndex(l=>l.go?.s==="project"&&l.go.project===pid);
+          const show=expanded.includes(pid)||!!q;
+          const kids=rows.filter(({l})=>!l.urgent&&l.go?.project===pid&&l.go.s!=="project"&&has(l.t+" "+pid)).sort((a,b)=>a.l.go.s==="issue"&&b.l.go.s==="issue"?a.l.go.issue-b.l.go.issue:0);
+          if(q&&!kids.length&&!has(pid))return null;
+          return <div key={pid}><div className="sn-project">
+            <button className="sn-util" data-group={pid} aria-expanded={show} disabled={!!q} aria-label={pid+(show?" を折りたたむ":" を展開する")} onClick={()=>toggle(pid)}><PrefIcon name={show?"down":"right"} size={14}/></button>
+            <button className="sn-name" data-match={has(pid)?"":undefined} data-group={pid} {...attrs(key,n)} onClick={()=>open(lines[n].go)}>
+              {square(pid)}<span className="sn-clip">{pid}{paused&&<span className="sn-pause">(自動フロー停止中)</span>}</span>
+              <span className="sn-counts">{countOf(pid).map(([tone,count])=><b key={tone} className={"tr-"+tone} title={TREE_WORD[tone]+" "+count+" 件"} aria-label={TREE_WORD[tone]+" "+count+" 件"}>{TREE_SIGN[tone]}{count}</b>)}</span>
+            </button>
+          </div>
+          {show&&<div className="sn-children">{kids.map(({l,n})=>entry(l,n,false))}</div>}
+          </div>;
+        })}
+      </>
+    </div>
+    <div className="sn-foot">{foot("settings","設定")}{foot("help","ヘルプ")}</div>
+    {tip&&<div className="sn-tip" role="tooltip" style={{top:tip.top,left:242}}>{tip.title}</div>}
+  </nav>;
+}
+
+/* 登録専用の一行入力。候補の中身だけ会話の補完と共有する。 */
+function RegistrationPath({value, setValue, initialClosed, onSubmit, onCancel, onFocus, onEmpty}) {
+  const input = useRef(null);
+  const [pos, put] = useState(value.length), [selected, select] = useState(0);
+  const [closed, hide] = useState(!!initialClosed), [ime, compose] = useState(false);
+  const [active, setActive] = useState(true);
+  const items = closed || ime || !active ? [] : completionCands(completionToken(value, pos, true));
+  const at = Math.max(0,Math.min(items.length - 1,selected));
+  const pick = n => {
+    const item = items[n];
+    setValue(item.text); put(item.text.length); select(0); hide(!item.cont);
+    input.current.focus();
+  };
+  const keys = e => {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing || ime || e.keyCode===229) return;
+    const k=e.key;
+    if (items.length && (k==="ArrowDown" || k==="ArrowUp" || (e.ctrlKey && ["n","p"].includes(k)))) {
+      e.preventDefault();
+      select((at + (k==="ArrowDown" || k==="n" ? 1 : -1) + items.length) % items.length);
+    } else if (k==="Escape" || (e.ctrlKey && k==="e")) {
+      e.preventDefault();
+      if (items.length) hide(true); else if (k==="Escape") onCancel();
+    } else if (items.length && (k==="Enter" || (k==="Tab" && !e.shiftKey))) {
+      e.preventDefault(); pick(at);
+    } else if (k==="Enter") {
+      e.preventDefault(); if (value.trim()) onSubmit(value,0); else onEmpty();
+    }
+  };
+  return <div className="relative" data-sketch-change="settings:登録のパス">
+    {items.length>0 && <CompletionWindow cands={items} sel={at} left={0} spot={{bottom:"100%"}} onPick={pick}/>}
+    <input ref={input} autoFocus aria-label="プロジェクトのパス" className="w-full h-9 text-[14px] px-2 rounded-md border border-accent bg-surface"
+      value={value} onFocus={()=>{setActive(true);onFocus()}} onBlur={()=>setActive(false)}
+      onCompositionStart={()=>compose(true)} onCompositionEnd={()=>compose(false)}
+      onChange={e=>{setValue(e.target.value);put(e.target.selectionStart);hide(false);select(0)}}
+      onSelect={e=>put(e.target.selectionStart)} onKeyDown={keys}/>
+    <div className="mt-1.5 text-[12px]"><Hint items={items.length?[["Esc","候補を閉じる"]]:[["Enter","登録する"],["Esc","キャンセル"]]}/></div>
+  </div>;
+}
+
 function PC() {
   const [spaces, setSpaces] = useKept("pc.spaces", WS_NAMES);
   const definitions = { ...FIELDS, ワークスペース: { type: "choice", options: opts(...spaces) } };
@@ -2490,7 +2929,7 @@ function PC() {
   useEffect(() => { const el = windowRow.current; if (!el) return; const ro = new ResizeObserver(() => setRowRem(el.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))); ro.observe(el); return () => ro.disconnect(); }, []);
   const shownW = rowRem === null ? rightW : fitRight(rightW, rowRem, treeOpen ? RIGHT_W.tree : 0);
   const [rstack, setRstack] = useKept("pc.rstack", []);
-  const [mode, setMode] = useState(() => (load("once.pc.fieldEdit", null) ? "INSERT" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
+  const [mode, setMode] = useState(() => (v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
   const [stock, setStock] = useKept("pc.stock", []);
   const [threads, setThreads] = useKept("pc.threads", []);
   const [queue, setQueue] = useKept("pc.queue", []);
@@ -2556,6 +2995,9 @@ function PC() {
   const conf = { ...KEY_DEFAULTS, ...savedConf };
   const [keyDemo] = useState(() => once("pc.keyDemo"));
   const keymap = v.s === "settings" && v.keys;
+  const pref = v.s === "settings" && !keymap;
+  const prefixNav=useRef(false), prefLast=useRef(null), registrationFrom=useRef(null);
+  const focusPref=()=>{if(prefLast.current?.isConnected)prefLast.current.focus();else box.current?.querySelector(".pref [data-focus]")?.focus()};
   const [form, setForm] = useKept("pc.form2", FORM0);
   /* 値の欄。fieldEdit はその場の文字の欄で書いている欄 ({ field, text })、fieldOpen は選択肢を開いている欄の名前、fieldAt は最初にカーソルを置く欄 */
   const [fieldEdit, setFieldEdit] = useState(() => once("pc.fieldEdit"));
@@ -2605,7 +3047,7 @@ function PC() {
     if (["home", "help", "settings", "terminal", "project", "issueForm", "search", "grep"].includes(g.s)) { setRight(null); setRstack([]); }
     setFocus("main"); setMode(g.s === "terminal" ? "TERMINAL" : "NORMAL"); setInput(null);
   }, []);
-  const back = () => { if (hist.length < 2) return showMessage("これより前の画面はありません"); setOpenResults({}); setHist((h) => h.slice(0, -1)); setMode("NORMAL"); setInput(null); };
+  const back = () => { if(v.keys)prefLast.current="keymap"; if (hist.length < 2) return showMessage("これより前の画面はありません"); setOpenResults({}); setHist((h) => h.slice(0, -1)); setMode("NORMAL"); setInput(null); };
   /* 右のウィンドウは、開いた順を覚えておき、Ctrl+h で 1 つ前の表示へ戻れる */
   const openRight = (r) => { if (right && right !== r) setRstack((x) => [...x.filter((y) => y !== r), right]); setRight(r); setFocus("right"); };
   const closeRight = () => { setRight(null); setRstack([]); setFocus("main"); };
@@ -2623,7 +3065,7 @@ function PC() {
     setHist(registered ? [home, { s: "settings", project: registered }] : [home]);
     setMode("NORMAL"); setFocus("main");
   };
-  const register = () => { setRegistration({ target: space }); setInput(null); setMode("NORMAL"); };
+  const register = () => { registrationFrom.current=document.activeElement; setRegistration({ target: space }); setInput(null); setMode("NORMAL"); };
   const pathEntry = input?.kind === "パス";
   const registerTo = registration?.target || space;
   const chooseTarget = (name) => {
@@ -2665,7 +3107,7 @@ function PC() {
     { k: "item", t: "一覧", go: { s: "home" } },
     ...projectsHere.flatMap((p) => [
       { k: "head", t: p.id + (p.auto ? "" : "  (自動の処理なし)"), go: { s: "project", project: p.id } },
-      ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  会話: ${c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
+      ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  会話: ${v.longUrgent&&p.id==="shop-api"&&n===0?LONG_CONV:c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
       ...ISSUES.filter((i) => i.project === p.id && !["完了", "取り下げ"].includes(i.state)).map((i) => ({ k: "item", t: `  #${i.id} ${i.title}`, go: issueGo(i) })),
       /* 動いているターミナルを、会話と issue の後に開いた順で並べる。記号は $ (muted) で、要対応と件数には入れない */
       ...(p.terminals || []).filter((w) => !termGone.includes(`${p.id}/${w}`)).map((w) => ({ k: "item", t: `  ターミナル: ${w}`, go: { s: "terminal", project: p.id, conv: `t:${w}` }, term: w })),
@@ -2707,26 +3149,12 @@ function PC() {
   const stateOf = {}; PROJECTS.forEach((p) => boardLines(seen, hidden, waiting, p.id, []).forEach((c) => { if (c.k === "card") stateOf[goKey(c.go)] = c; }));
   const urgentCards = boardLines(seen, hidden, waiting).filter((c) => c.col === "要対応" && inSpace(c.project));
   const countOf = (pid) => { const xs = Object.values(stateOf).filter((c) => c.project === pid); return ["wait", "ask", "doing"].map((t) => [t, xs.filter((c) => c.tone === t).length]).filter(([, n]) => n); };
-  /* 見出し (一覧・要対応・プロジェクト・アプリ) は左端から、その下の会話・issue・画面の行は一段右から始める。プロジェクトの色の四角は印の桁に置く */
-  const deco = (l0) => {
-    const child = l0.k === "item" && l0.go?.s !== "home", l = child ? { ...l0, t: l0.t.trim() } : l0;
-    const c = l.go && stateOf[goKey(l.go)], cls = [isNow(l) ? "tr-now" : "", c?.unread ? "tr-unread" : "", l.k === "head" && l.go?.s === "project" ? "tr-proj" : ""].filter(Boolean).join(" ");
-    const pid = l.k === "head" && l.go?.s === "project" ? l.go.project : null;
-    /* 一段右に下げた行は、状態の記号を印の桁ではなく題名の直前に置き、記号ごと下げる */
-    const sign = l.term ? <span className="tr-sign tr-csign tr-term" title="ターミナル">$</span> : <span className={`tr-sign tr-csign tr-${c?.tone || ""}`} title={c ? TREE_WORD[c.tone] : undefined}>{c ? (c.tone === "doing" ? <Spin /> : TREE_SIGN[c.tone]) : ""}</span>;
-    const node = l.urgent ? <span className="tr-row tr-ch"><span>{sign}{l.t}</span><span className="tr-where">{l.urgent}</span></span>
-      : child && l.term ? <span data-sketch-change="term:ターミナルの行" className="tr-ch">{sign}{l.t}</span>
-      : child ? <span className="tr-ch">{sign}{l.t}</span>
-      : pid ? <span className="tr-row" style={{ "--pc": PROJECT_COLOR[pid] || "var(--muted)" }}><span className="tr-name">{l.t}</span><span className="tr-counts">{countOf(pid).map(([t, n]) => <span key={t} className={`tr-${t}`} title={{ wait: "判断待ち", ask: "指示待ち", doing: "作業中" }[t] + ` ${n} 件`}>{TREE_SIGN[t]}{n}</span>)}</span></span> : null;
-    return { ...l, ...(cls || l.cls ? { cls: [l.cls, cls].filter(Boolean).join(" ") } : {}), ...(node ? { node } : {}), ...(c && !child ? { tone: c.tone } : {}) };
-  };
   const treeLines = [
     treeLines0[0],
-    { k: "head", t: `要対応  ${urgentCards.length}`, cls: "tr-sect", node: <span className="tr-row"><span>要対応</span><span className="tr-counts"><span className="tr-wait">{urgentCards.length}</span></span></span> },
-    ...(urgentCards.length ? urgentCards.map((c) => ({ k: "item", t: c.title, go: c.go, urgent: c.project })) : [{ k: "note", t: "要対応はありません", node: <span className="tr-ch"><span className="tr-csign" />要対応はありません</span> }]),
+    { k: "head", t:"要対応" },
+    ...urgentCards.map(c=>({k:"item",t:c.title,go:c.go,urgent:c.project})),
     ...treeLines0.slice(1),
-  ].map(deco);
-  const treeMarks = {}; treeLines.forEach((l, n) => { if (l.k === "head" && l.go?.s === "project") treeMarks[n] = <span className="tr-psq" style={{ "--pc": PROJECT_COLOR[l.go.project] || "var(--muted)" }} />; if (l.tone) treeMarks[n] = <span className={`tr-sign tr-${l.tone}`} title={TREE_WORD[l.tone]}>{l.tone === "doing" ? <Spin /> : TREE_SIGN[l.tone]}</span>; });
+  ];
   const proj = PROJECTS.find((p) => p.id === project) || PROJECTS[0];
   const live = threadsHere.filter((t) => !t.done);
   /* 閉じる前に確かめる残り。開いている会話は画面の値から、行から閉じるほかの会話は見本の値から作る。残りが無ければ確かめずに閉じる */
@@ -2962,7 +3390,7 @@ function PC() {
     return true;
   };
   const closeInput = (text) => {
-    if (input?.kind === "パス") setRegistration(null);
+    if (input?.kind === "パス") { setRegistration(null); returnAfterMove.current=registrationFrom.current; }
     if (input?.kind === "預けた指示の編集") { if (!text.trim()) { showMessage("内容が空です。取り消すときは、届く前の指示の行で dd を押してください", "error"); return; } setQueue((q) => q.map((x) => (x.id === input.id ? { ...x, text: text.trim() } : x))); }
     else if (input?.kind === "プロンプト") { if (text.trim()) { DRAFT[key] = text; showMessage("書きかけを残しました。i で続きを書けます"); } else delete DRAFT[key]; }
     setFocus(input?.from || "main"); setInput(null); setMode("NORMAL");
@@ -3098,7 +3526,7 @@ function PC() {
     const [name, ...rest] = c.trim().split(/\s+/), arg = rest.join(" ");
     if (["h", "help"].includes(name)) open({ s: "help" });
     else if (name === "home" || name === "ls") open({ s: "home" });
-    else if (name === "set") open({ s: "settings" });
+    else if (name === "set") open({ s: "settings", project: arg || v.project });
     else if (name === "close") onAct("main")("closeconv");
     else if (name === "convs") open({ s: "convs" });
     else if (name === "resume") setResumePicker({ project: v.project ?? null, query: "", picked: 0 });
@@ -3142,7 +3570,34 @@ function PC() {
   /* 会話を始めるモーダルのボタンの操作。worktree を作るか、プロジェクトのディレクトリで始める */
   const startConv = (name, worktree) => { if (worktree) setWt("chat-20261206-1530"); open({ s: "conv", project: name, conv: 0 }); };
   /* メッセージは次に操作のキーを押すと消える。かな漢字変換の途中のキーは数えない。確認を出している間は、y で実行し、それ以外のキーでやめる */
+  const localLeaderActions = { "workspace.select":"workspaceSelect", "tree.toggle":"treeToggle", home:"home", "conversation.list":"convs", "conversation.new":"starter", "terminal.open":"terminal" };
   const onGuard = (e) => {
+    if (!confirm && !closeAsk && !e.nativeEvent.isComposing && e.target.closest(".sn, .pref") && e.target.tagName!=="INPUT"){
+      const stroke=kmStroke(e);
+      if(!stroke)return;
+      if(!e.target.closest(".pr-popup") && (leader || (!prefixNav.current && stroke===conf[KM_PREFIX] && !["Enter","Escape","Tab"].includes(e.key)))) {
+        e.preventDefault(); e.stopPropagation();
+        const where=e.target.closest(".sn")?"tree":"main";
+        if(where==="main")prefLast.current=e.target;
+        if(!leader){setLeader(" ");return}
+        const sequence=leader.slice(1)+stroke;
+        const action=Object.keys(localLeaderActions).find(id=>(conf[id]||"").split(" ").some(s=>s==="<Leader>"+sequence||s===conf[KM_PREFIX]+sequence));
+        const next=!action && kmCandidates(conf," "+sequence,v.s,mode,where).length>0;
+        setLeader(next?" "+sequence:"");
+        if(action)onAct(where)(localLeaderActions[action]);
+        return;
+      }
+      if(e.ctrlKey&&e.key==="w"){prefixNav.current=true; e.preventDefault();e.stopPropagation();return}
+      if(prefixNav.current){
+        prefixNav.current=false;
+        if(["h","l"].includes(e.key)){
+          e.preventDefault();e.stopPropagation();
+          if(e.key==="h"&&treeOpen){if(e.target.closest(".pref"))prefLast.current=e.target; views.current.tree?.focus();}
+          if(e.key==="l"&&focus==="tree"){if(pref)focusPref();else setFocus("main");}
+          return;
+        }
+      }
+    }
     if (moveHere) return;
     if (deletingSpace) {
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
@@ -3180,6 +3635,8 @@ function PC() {
     if (viewer) { e.preventDefault(); e.stopPropagation(); if (e.nativeEvent?.isComposing) return; if (e.ctrlKey && e.key === "n") setViewer((x) => ({ ...x, k: Math.min(x.k + 1, x.n) })); else if (e.ctrlKey && e.key === "p") setViewer((x) => ({ ...x, k: Math.max(x.k - 1, 1) })); else if (isEsc(e) || e.key === "q") setViewer(null); return; }
   };
   const candidates = kmCandidates(conf, leader, v.s, mode, focus);
+  const showCandidates = (focus==="tree" || (pref&&focus==="main")) ?
+    candidates.filter(([,label])=>WHICH.some(([,name,id])=>name===label && localLeaderActions[id])) : candidates;
   const leadKey = conf[KM_PREFIX];
   const onKeys = (e, ready) => {
     if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) return;
@@ -3200,6 +3657,9 @@ function PC() {
       if (target.isConnected) { target.focus(); return; }
     }
     if (mode === "COMMAND" || resumePicker || moveHere || spaceMenu || (registration && !pathEntry)) return;
+    if(pathEntry)return;
+    if(registration)return;
+    if(pref&&focus==="main"){if(!document.activeElement?.closest(".pref"))focusPref();return;}
     if (mode === "TERMINAL" || (v.s === "terminal" && focus === "main")) box.current?.focus(); else if (focus === "notes") notesBox.current?.focus(); else views.current[focus]?.focus();
   }, [mode, key, space, spaceMenu, moveHere, deletingSpace, focus, right, input?.uid, Boolean(resumePicker)]);
   useEffect(() => { syncScreen(); }, [hist, right]);
@@ -3272,20 +3732,22 @@ function PC() {
   </div>;
   return (
     <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
-      <div ref={windowRow} data-window-row className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
+      <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="sukuna">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
-          <ItemWindow side="tree" posKey="tree" lines={treeLines} marks={treeMarks} change="15:部品のウィンドウ" startLine={longTitle ? treeLines.findIndex((l) => l.long) : undefined} {...bufProps("tree")} />
+          <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle}}
+            act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
         </section>}
-        <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap ? null : sub}
+        <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
           <button data-sketch-change="conversation-provider:設定を開く" onClick={() => setProviderMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
-            {keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
+            {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,harness,setMode,spaces}} moveProject={name=>{if(name!==space)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
+                command={()=>onAct("main")("cmd")} returning={prefLast.current==="keymap"} blocked={!!(registration||input)} focusMain={()=>{if(prefLast.current==="keymap")prefLast.current=null;setFocus("main")}}/> : keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
               : v.s === "terminal"
               ? <TermView lines={term} mode={mode} cur={termCur} anchor={termAnchor} />
               : v.s === "home" && !projectsHere.length ? <div data-sketch-change="ws:空の一覧" className="text-center mt-24 text-sm">
@@ -3328,15 +3790,15 @@ function PC() {
             if (registration?.menu) {
               if (registration.editing) chooseTarget(registerTo);
               else setRegistration({ target: registerTo });
-            } else { setRegistration(null); setFocus("main"); views.current.main?.focus(); }
+            } else { setRegistration(null); setInput(null); setMode("NORMAL"); const prev=registrationFrom.current; if(prev?.isConnected)prev.focus();else setFocus("main"); }
           }} choose={chooseTarget}/>
         <div className="relative min-w-0">
           <div className="mb-1.5 text-[12px]"><b>プロジェクトのパス</b><span className="text-muted ml-3">Git リポジトリ</span></div>
-          {pathEntry ? <PromptEditor key={input.uid} onText={setPathText} plain pathComplete plainVerb="登録する" initial={input.text} initialClosed={input.closed} label="プロジェクトのパス"
-            onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")}/>
+          {pathEntry ? <RegistrationPath key={input.uid} value={pathText} setValue={setPathText} initialClosed={input.closed}
+            onSubmit={submit} onEmpty={()=>showMessage("内容が空です。書いてから送ってください","error")} onCancel={()=>closeInput(pathText)} onFocus={()=>{setFocus("prompt");setMode("INSERT")}}/>
           : <input disabled value={registration?.path ?? ""} placeholder="登録先を確定すると入力できます" className="w-full h-9 text-[13px] px-2 rounded-md border border-line bg-ground"/>}
         </div>
-        <button data-register-submit="" disabled={!pathEntry || !pathText.trim()} onClick={() => submit(pathText, 0)} className="mt-6 h-9 bg-accent disabled:bg-line disabled:text-muted rounded-md text-white text-[13px] font-bold px-4">登録する</button>
+        <button data-register-submit="" onKeyDown={e=>{if(isEsc(e)){e.preventDefault();closeInput(pathText)}}} disabled={!pathEntry || !pathText.trim()} onClick={() => submit(pathText, 0)} className="mt-6 h-9 bg-accent disabled:bg-line disabled:text-muted rounded-md text-white text-[13px] font-bold px-4">登録する</button>
         {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
       </div>}
       {input && !pathEntry && (
@@ -3354,7 +3816,7 @@ function PC() {
       {leader && (
         <div className="border-t border-line bg-raised px-3 py-1 text-[12px] grid gap-x-4 gap-y-0.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(11rem, 1fr))" }} role="status">
           <span className="col-span-full font-mono font-bold text-accent" data-sketch-change="keymap:押したキー">{prefixLabel(conf)}{leader.length > 1 && " " + kmLabel(leader.slice(1), prefixLabel(conf))}</span>
-          {candidates.map(([k, d, c]) => <span key={k} {...(c ? { "data-sketch-change": c } : {})}><span className="font-mono text-ink">{k}</span><span className="text-muted ml-1">{d}</span></span>)}
+          {showCandidates.map(([k, d, c]) => <span key={k} {...(c ? { "data-sketch-change": c } : {})}><span className="font-mono text-ink">{k}</span><span className="text-muted ml-1">{d}</span></span>)}
         </div>
       )}
       {viewer && (
@@ -3987,9 +4449,9 @@ const POLICY = [
   ["影", "2 段だけ。入力欄と通知の領域は float、スマホの外枠は overlay"],
   ["操作の一覧", "操作と選択肢は、番号付きのボタンとして横に並べる。主の操作は強調色で塗り、カーソルのあるボタンには選択の地と輪郭を付けて、並びの下に実行すると起きることを出す。h / l でボタンを選び、Enter か番号を押してから Enter で実行する"],
   ["形", "外枠は角丸 12px、入力欄は 8px、行とボタンは 6px。影は浮いている部品 (入力欄・通知の領域) にだけ付ける"],
-  ["バッファと部品", "文字の位置で選んで引用するウィンドウ (会話・スレッド・ファイル・設計・差分・ターミナルの出力) と入力欄だけを Vim のバッファにする。ほかのウィンドウは React の部品で同じ見た目の行を並べ、文字の上のカーソルを出さず、カーソルの行の地で位置を示す。設定の値と issue の項目は、その行の値の欄で書く"],
+  ["バッファと部品", "会話・スレッド・ファイルと会話の入力欄は Vim のバッファ。左のツリーと設定はボタンや欄に直接移動する。登録のパスには通常の入力欄を使う。"],
   ["一覧の行", "題名・状況・プロジェクト・経過の 4 桁を 1 行 (26px) に収め、ウィンドウの見出しに列の見出しを置く。未読は左端の点と題名の太字で示す"],
-  ["組の書き方", "キーと動作、項目と値は、1 行に 1 組だけ書いて列を揃える (ヘルプ、設定、issue の作成・編集、タスク)"],
+  ["組の書き方", "キーと動作、項目と値は、1 行に 1 組だけ書いて列を揃える (ヘルプ、issue の作成・編集、タスク)"],
   ["発言の区別", "発言者の小さな札 (あなたは強調色の地、AI は灰色の地) を発言の先頭に置く。発言の全行の左に帯を引き、あなたの発言は強調色の帯と地の色、AI の発言は灰色の帯で示す"],
   ["スマホ", "一覧を起点にし、全幅の行 (56px) を区切り線で分ける。タップ領域は 44px 以上。自分の発言は選択色の吹き出し、AI の発言は左に帯。選択肢は選んでから「答える」で送る。承認と merge の許可はすぐに実行し、AI の停止と送った返事は 5 秒のあいだ取り消せる"],
 ];
@@ -4060,6 +4522,9 @@ const SKETCH_VIEWS = {
   "pc-notifications": pc({ s: "home" }, null, { once: { "pc.noteView": "open", "pc.focus": "notes" } }),
   "pc-home--close": pc({ s: "home" }, null, { once: { "pc.closeAsk": { go: { s: "conv", project: "shop-api", conv: 1 }, title: "エラー処理の調査", from: "main", items: LEFTOVER_DEMO[goKey({ s: "conv", project: "shop-api", conv: 1 })], working: false } } }),
   "pc-home--closed": pc({ s: "home" }, null, { keep: { "pc.closed": [...CLOSED0, convKey("shop-api", 1)] } }),
+  "pc-home--tree-expanded": pc({s:"home",navOpen:true}),
+  "pc-home--tree-search": pc({s:"home",navQuery:"在庫"},null,{once:{"pc.focus":"tree"}}),
+  "pc-home--tree-long-urgent": pc({ s:"home",longUrgent:true },null,{keep:{"pc.longUrgent":true},once:{"pc.focus":"tree"}}),
   "pc-home--tree-long": pc({ s: "home" }, null, { keep: { "pc.longTitle": true }, once: { "pc.focus": "tree" } }),
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
   "pc-conv--provider": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { preferred: "Codex" } } }),
@@ -4135,6 +4600,8 @@ const SKETCH_VIEWS = {
   "pc-help--prefix": pc({ s: "help", tab: 0 }, null, { keep: { "pc.conf2": { ...CONF0, プレフィックス: "," } } }),
   "pc-home--prefix": pc({ s: "home" }, null, { keep: { "pc.conf2": { ...CONF0, プレフィックス: "," } }, once: { "pc.leader": " " } }),
   "pc-settings": pc({ s: "settings", tab: 0 }),
+  "pc-settings--project": pc({s:"settings",project:"shop-api"}),
+  "pc-settings--search": pc({s:"settings",filter:"自動フロー"}),
   "pc-settings--keys": keysScreen(),
   "pc-settings--keys-search": keysScreen({ group: "入力欄", query: "送る" }),
   "pc-settings--keys-changed": keysScreen({}, { "conversation.new": "<Leader>N <Space>T" }),
@@ -4147,18 +4614,18 @@ const SKETCH_VIEWS = {
   "pc-settings--harness-latest": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { result: "latest" } } }),
   "pc-settings--harness-failed": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { failed: true } } }),
   "pc-settings--harness-none": pc({ s: "settings", tab: 0 }, null, { keep: { "pc.conf2": { ...CONF0, ハーネス: "" } } }),
-  "pc-settings--number": pc({ s: "settings", tab: 0 }, null, { once: { "pc.fieldAt": "実装の同時実行" } }),
-  "pc-settings--editing": pc({ s: "settings", tab: 0 }, null, { once: { "pc.fieldEdit": { field: "既定ブランチ", text: "develop" } } }),
-  "pc-settings--choice": pc({ s: "settings", tab: 0 }, null, { once: { "pc.fieldOpen": "許可の扱い" } }),
-  "pc-settings--provider": pc({ s: "settings", tab: 0 }, null, { once: { "pc.fieldOpen": "プロバイダー" } }),
-  "pc-settings--workspace-move": pc({ s: "settings" }, null, { once: { "pc.fieldOpen": "ワークスペース" } }),
-  "pc-settings--register-target": pc({ s: "settings" }, null, { once: { "pc.registration": { target: "デフォルト" } } }),
-  "pc-settings--register-choose": pc({ s: "settings" }, null, { once: { "pc.registration": { target: "デフォルト", menu: "list" } } }),
+  "pc-settings--number": pc({s:"settings",project:"shop-api",at:"実装の同時実行"}),
+  "pc-settings--editing": pc({s:"settings",project:"shop-api",edit:{field:"既定ブランチ",text:"develop"}}),
+  "pc-settings--choice": pc({s:"settings",project:"shop-api",choice:"許可の扱い"}),
+  "pc-settings--provider": pc({s:"settings",project:"shop-api",choice:"プロバイダー"}),
+  "pc-settings--workspace-move": pc({s:"settings",project:"shop-api",choice:"ワークスペース"}),
+  "pc-settings--register-target": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "デフォルト" } } }),
+  "pc-settings--register-choose": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "デフォルト", menu: "list" } } }),
   "pc-settings--registered": pc({ s: "settings", project: "tech-book" }, null, { keep: { "pc.space": "同人誌制作", "pc.members": { "tech-book": "同人誌制作" }, "pc.extraProjects": [{ id: "tech-book", path: "~/src/tech-book/", auto: true, convs: [], worktrees: [] }] }, once: {} }),
-  "pc-settings--register": pc({ s: "settings", tab: 0 }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/sh" } } }),
-  "pc-settings--register-candidates": pc({ s: "settings", tab: 0 }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "" } } }),
-  "pc-settings--register-repo": pc({ s: "settings", tab: 0 }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/tech-book/", closed: true }, "pc.registration": { target: "同人誌制作" } } }),
-  "pc-settings--register-nomatch": pc({ s: "settings", tab: 0 }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/x" } } }),
+  "pc-settings--register": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/sh" } } }),
+  "pc-settings--register-candidates": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "" } } }),
+  "pc-settings--register-repo": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/tech-book/", closed: true }, "pc.registration": { target: "同人誌制作" } } }),
+  "pc-settings--register-nomatch": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/x" } } }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
