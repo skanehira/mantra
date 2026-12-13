@@ -47,6 +47,7 @@ import {
   type ImageSpan,
 } from "./markdown-images";
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
+import { linkAt, markdownLinks, type WebLink } from "./markdown-links";
 import { markdown } from "./markdown-syntax";
 import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
 
@@ -170,6 +171,7 @@ type MessageSource = {
   changed: (tr: Transaction) => boolean;
 };
 export const messageSource = Facet.define<MessageSource>();
+export const webLinkSource = Facet.define<(state: EditorState) => { from: number; to: number }[]>();
 export const confirmReply = StateEffect.define<{
   epoch: number;
   seq: number;
@@ -285,6 +287,7 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
   return {
     sources,
     groups,
+    plain: state.facet(webLinkSource).flatMap(source => source(state)),
     all,
     headings,
     hidden,
@@ -383,20 +386,43 @@ export const foldField = StateField.define<ReturnType<typeof foldLayout>>({
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
 
+type ParsedBlock = { tree: MarkdownTree; links: WebLink[] };
+
 function decorations(
   view: EditorView,
   layout: TableLayout,
-  trees: Map<number, MarkdownTree>,
+  blocks: Map<number, ParsedBlock>,
+  links: WebLink[],
 ): DecorationSet {
   const { doc, selection } = view.state;
   const active = doc.lineAt(selection.main.head).number;
   const decorations: Range<Decoration>[] = [];
-  for (const group of view.state.field(foldField).groups) {
-    if (!view.visibleRanges.some((range) => group.from <= range.to && range.from <= group.to))
-      continue;
+  const enabled = view.state.facet(webLinkSource).length > 0;
+  const visible = ({from,to}: {from:number;to:number}) =>
+    (from <= selection.main.head && selection.main.head <= to) ||
+    view.visibleRanges.some((range) => from <= range.to && range.from <= to);
+  const block = (from:number, to:number, plain:boolean) => {
+    let parsed = blocks.get(from);
+    if (!parsed) {
+      const text = doc.sliceString(from, to);
+      const tree = markdown.parse(text);
+      parsed = {tree, links: enabled ? markdownLinks(text, {tree, offset:from, plain}) : []};
+      blocks.set(from, parsed);
+    }
+    for (const link of parsed.links) {
+      links.push(link);
+      decorations.push(Decoration.mark({
+        class: "cm-web-link", attributes: { role: "link", "data-link-from": String(link.from) },
+      }).range(link.from,link.to));
+    }
+    return parsed.tree;
+  };
+  const {groups,plain} = view.state.field(foldField);
+  for (const range of plain) if (visible(range)) block(range.from,range.to,true);
+  for (const group of groups) {
+    if (!visible(group)) continue;
     for (const { from, to } of group.ranges) {
-      const tree = trees.get(from) ?? markdown.parse(doc.sliceString(from, to));
-      trees.set(from, tree);
+      const tree = block(from,to,false);
       decorations.push(
         ...markdownRanges(doc, active, from, to, {
           tree,
@@ -409,6 +435,10 @@ function decorations(
     }
   }
   return Decoration.set(decorations, true);
+}
+
+export function webLinkAt(view: EditorView, position: number) {
+  return linkAt(view.plugin(markdownPlugin)?.links ?? [],position);
 }
 
 export const markdownTheme: Extension = EditorView.theme({
@@ -440,6 +470,9 @@ export const markdownTheme: Extension = EditorView.theme({
     backgroundColor: "var(--color-ground)",
   },
   ".cm-file-strike": { textDecoration: "line-through" },
+  ".cm-web-link": {
+    color: "var(--color-accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer",
+  },
   ".cm-file-link": { color: "var(--color-accent)" },
   ".cm-file-rule": {
     background: "linear-gradient(var(--color-line), var(--color-line)) no-repeat 0 50% / 100% 1px",
@@ -453,27 +486,27 @@ export const markdownTheme: Extension = EditorView.theme({
 
 const layoutChanged = (tr: Transaction) =>
   tr.startState.field(foldField) !== tr.state.field(foldField);
-export const markdownDisplay: Extension = [
-  foldField,
-  ViewPlugin.fromClass(
+const markdownPlugin = ViewPlugin.fromClass(
     class {
       layout: TableLayout;
-      trees = new Map<number, MarkdownTree>();
+      blocks = new Map<number, ParsedBlock>();
+      links: WebLink[] = [];
       decorations: DecorationSet;
       constructor(view: EditorView) {
         this.layout = new TableLayout(view, view.state.facet(filePreview).length ? "mono" : "sans");
-        this.decorations = decorations(view, this.layout, this.trees);
+        this.decorations = decorations(view, this.layout, this.blocks, this.links);
       }
       update(update: ViewUpdate) {
         const changed = update.startState.field(foldField) !== update.state.field(foldField);
-        if (changed) this.trees.clear();
+        if (changed) this.blocks.clear();
         if (
           this.layout.changed(update) ||
           changed ||
           update.selectionSet ||
           update.viewportChanged
         ) {
-          this.decorations = decorations(update.view, this.layout, this.trees);
+          this.links = [];
+          this.decorations = decorations(update.view, this.layout, this.blocks, this.links);
         }
       }
       destroy() {
@@ -481,7 +514,10 @@ export const markdownDisplay: Extension = [
       }
     },
     { decorations: (plugin) => plugin.decorations },
-  ),
+  );
+export const markdownDisplay: Extension = [
+  foldField,
+  markdownPlugin,
   mermaidField(
     (state) =>
       state
