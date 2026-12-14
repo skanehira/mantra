@@ -1099,7 +1099,7 @@ const HELP = [
 /* 値の欄 (buffer-ui.md「値の欄」)。設定はフォームで編集し、issue の項目はその行で書く。
    type: text / number / choice / multi / toggle。body は issue の本文で、入力欄を開く */
 const opts = (...xs) => xs.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : { value: x, label: x }));
-const WS_NAMES = ["デフォルト", "個人開発", "Rust 読書会", "同人誌制作"];
+const WS_NAMES = ["仕事", "個人開発", "Rust 読書会", "同人誌制作"];
 /* 表示先だけに使う。所属先ではないので WS_NAMES と登録先の候補には入れない */
 const WS_ALL = "すべてのワークスペース";
 const FIELDS = {
@@ -2457,23 +2457,23 @@ const NOTES0 = [
 const hhmmss = (ms) => new Date(ms).toTimeString().slice(0, 8);
 /* カードの印。判断待ち ? (wait)、指示待ち › (accent)、AI 側の知らせのエラー ! (wait)、それ以外 i (muted) */
 const noteSign = (n) => (n.kind === "decision" ? ["?", "var(--wait)", "判断待ち"] : n.kind === "instruction" ? ["›", "var(--accent)", "指示待ち"] : n.level === "error" ? ["!", "var(--wait)", "エラー"] : ["i", "var(--muted)", "知らせ"]);
-function NoteCard({ n, cur, onPick, onDismiss }) {
+function NoteCard({ n, cur, onPick, onDismiss, space }) {
   const [sign, tone, word] = noteSign(n);
   return (
-    <div role="button" tabIndex={-1} aria-label={`${word}: ${n.title}`} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(n)}
+    <div role="button" tabIndex={-1} aria-label={space ? `${word}: ${n.title} (${space})` : `${word}: ${n.title}`} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(n)}
       className="group relative flex gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 shadow-float cursor-pointer" style={cur ? { outline: "2px solid var(--accent)", outlineOffset: "1px" } : undefined}>
       <button tabIndex={-1} aria-label="この通知を消す" onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); onDismiss(n.id); }}
         className={`absolute -left-2 -top-2 z-10 w-5 h-5 rounded-full border border-line bg-surface text-muted text-[13px] leading-none flex items-center justify-center shadow-float hover:text-ink ${cur ? "" : "opacity-0 group-hover:opacity-100"}`}>×</button>
       <span className="w-7 h-7 shrink-0 rounded-md flex items-center justify-center font-mono font-bold text-[14px]" style={{ color: tone, background: `color-mix(in srgb, ${tone} 10%, white)` }} title={word}>{sign}</span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2 leading-5"><span className="flex-1 min-w-0 truncate text-[13px] font-bold">{n.title}</span><span className="shrink-0 text-[12px] text-muted">{n.time}</span></div>
+        <div className="flex items-baseline gap-2 leading-5"><span className="flex-1 min-w-0 truncate text-[13px] font-bold">{n.title}</span>{space && <span data-sketch-change="0:ワークスペース名" className="shrink-0 max-w-[8em] truncate rounded border border-line px-1 text-[11px] leading-4 text-muted" title={`ワークスペース: ${space}`}>{space}</span>}<span className="shrink-0 text-[12px] text-muted">{n.time}</span></div>
         <p className="text-[13px] leading-5 line-clamp-2">{n.body}</p>
       </div>
     </div>
   );
 }
 /* 通知の領域。主のウィンドウ (右のウィンドウがあれば右のウィンドウ) の右上に、上と右から 8px 離して重ねる。幅 360px */
-function Notices({ view, notes, cur, btn, boxRef, onKey, onPick, onDismiss, onAct, onOpen }) {
+function Notices({ view, notes, cur, btn, boxRef, onKey, onPick, onDismiss, onAct, onOpen, spaceOfNote }) {
   if (view === "hidden" || (view === "banner" && !notes.length)) return null;
   const wrap = "absolute top-[44px] right-2 z-20 w-[360px] max-w-[calc(100%-16px)]";
   if (view === "banner") {
@@ -2483,7 +2483,7 @@ function Notices({ view, notes, cur, btn, boxRef, onKey, onPick, onDismiss, onAc
         <div className="relative">
           {back >= 2 && <div aria-hidden="true" onClick={onOpen} className="absolute inset-x-4 top-3 -bottom-3 rounded-xl border border-line bg-surface shadow-float cursor-pointer" />}
           {back >= 1 && <div aria-hidden="true" onClick={onOpen} className="absolute inset-x-2 top-1.5 -bottom-1.5 rounded-xl border border-line bg-surface shadow-float cursor-pointer" />}
-          <NoteCard n={notes[0]} onPick={onPick} onDismiss={onDismiss} />
+          <NoteCard n={notes[0]} onPick={onPick} onDismiss={onDismiss} space={spaceOfNote(notes[0])} />
         </div>
       </div>
     );
@@ -2492,7 +2492,7 @@ function Notices({ view, notes, cur, btn, boxRef, onKey, onPick, onDismiss, onAc
   return (
     <div ref={boxRef} tabIndex={-1} role="region" aria-label="通知" onKeyDown={onKey} data-sketch-change="0:通知の一覧" className={`${wrap} flex flex-col gap-2 overflow-auto rounded-xl border border-line bg-ground p-2 shadow-float outline-none`} style={{ maxHeight: "calc(100% - 16px)" }}>
       <div className="flex items-center gap-2 pl-1"><span className="flex-1 text-[13px] font-bold">通知</span>{hb(0, "表示を減らす")}{notes.length > 0 && hb(1, "すべて消す")}</div>
-      {notes.length ? notes.map((n, i) => <NoteCard key={n.id} n={n} cur={i === cur} onPick={onPick} onDismiss={onDismiss} />) : <p className="px-1 pb-1 text-[13px] text-muted">通知はありません</p>}
+      {notes.length ? notes.map((n, i) => <NoteCard key={n.id} n={n} cur={i === cur} onPick={onPick} onDismiss={onDismiss} space={spaceOfNote(n)} />) : <p className="px-1 pb-1 text-[13px] text-muted">通知はありません</p>}
     </div>
   );
 }
@@ -2701,11 +2701,11 @@ function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show,
         <label className="text-muted text-[12px]">名前<input className="w-full border border-line rounded px-2 py-1.5 mt-1 text-[14px]" value={text} onChange={(e) => { setText(e.target.value); setError(""); }}/></label>
         {error && <p role="alert" className="text-wait">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" className={BTN} onClick={() => { setText(""); setError(""); show("list"); }}>キャンセル</button>
+          {names.length > 0 && <button type="button" className={BTN} onClick={() => { setText(""); setError(""); show("list"); }}>キャンセル</button>}
           <button className="bg-accent text-white rounded-md px-3 py-1 font-bold">作成</button>
         </div>
       </form> : <>
-        {!register && <div data-sketch-change="all:全体の表示先" className="border-b border-line mb-1 pb-1">
+        {!register && names.length > 0 && <div data-sketch-change="all:全体の表示先" className="border-b border-line mb-1 pb-1">
           <button aria-pressed={selected === WS_ALL} className={`w-full h-9 px-2 flex items-center justify-between rounded focus-visible:outline-offset-[-2px] ${selected === WS_ALL ? "text-accent bg-indigo-50 font-bold" : "hover:bg-raised"}`} onClick={() => choose(WS_ALL)}>
             <WorkspaceName name={WS_ALL} index={0}/>{selected === WS_ALL && "✓"}
           </button></div>}
@@ -2719,7 +2719,7 @@ function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show,
             <Icon s={5} d={["M13 4h7v16h-7M3 12h13m-5-5 5 5-5 5"]}/>{moveLabel}
           </button>}
         </div>
-        {remove && selected !== WS_NAMES[0] && selected !== WS_ALL && <div className="border-t border-line mt-1 pt-1">
+        {remove && selected !== WS_ALL && <div className="border-t border-line mt-1 pt-1">
           <button data-sketch-change="ws:削除の入口" className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-rose-50 font-bold text-wait" onClick={remove}>
             <Icon s={5} d={binIcon}/>{removeSpaceLabel}
           </button>
@@ -2732,9 +2732,9 @@ function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show,
 const moveLabel = "登録済みのプロジェクトを移す";
 const removeSpaceLabel = "このワークスペースを削除";
 const binIcon = ["M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"];
-const deleteSpaceText = (space, count) => `「${space}」を削除しますか? ` + (count
-  ? `プロジェクト ${count} 件は「デフォルト」に移ります。`
-  : "登録中のプロジェクトはありません。");
+const deleteSpaceText = (space) => `「${space}」を削除しますか? 登録中のプロジェクトはありません。`;
+/* 登録中のプロジェクトがあるワークスペースは削除できない (workspaces.md「ワークスペースの削除」) */
+const deleteBlockedText = (space, count) => `「${space}」には登録中のプロジェクトが ${count} 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。`;
 
 function MoveToSpace({ names, target, projects, members, initial, cancel, move }) {
   const [source, setSource] = useState(initial.source || "");
@@ -3281,8 +3281,10 @@ function PC() {
   /* 通知の領域 (notices.md「通知の領域」)。noteView は hidden (隠れている) / banner (バナー) / open (開いた一覧)。
      noteCur は開いた一覧のカーソルで、-1 は見出しの行、0 からはカード。見出しの行ではボタンの番号を noteBtn に持つ */
   const [allNotes, updateNotes] = useKept("pc.notes", NOTES0);
-  const notes = allNotes.filter((n) => inSpace(n.go.project));
-  const setNotes = (next) => updateNotes([...allNotes.filter((n) => !inSpace(n.go.project)), ...(typeof next === "function" ? next(notes) : next)]);
+  /* どのワークスペースの通知も並べる。表示中でないワークスペースの通知には、その名前を添える */
+  const notes = allNotes;
+  const setNotes = (next) => updateNotes(typeof next === "function" ? next(notes) : next);
+  const spaceOfNote = (n) => (n.go && !inSpace(n.go.project) ? (members[n.go.project] ?? WS_NAMES[0]) : null);
   const [noteView, setNoteView] = useState(() => once("pc.noteView") ?? "hidden");
   const [noteCur, setNoteCur] = useState(0), [noteBtn, setNoteBtn] = useState(0);
   const noteFrom = useRef("main"), noteKey = useRef("");
@@ -3334,7 +3336,7 @@ function PC() {
   const deletingSpace = confirm?.a === "deleteSpace";
   const workspacePicker = <WorkspacePicker alias={kmLabel(conf["workspace.select"], prefixLabel(conf))} names={spaces} selected={space} menu={spaceMenu} show={setSpaceMenu}
     moveHere={startMove}
-    remove={() => { setSpaceMenu(null); setConfirm({ a: "deleteSpace", t: deleteSpaceText(space, projectsHere.length) }); }}
+    remove={() => { setSpaceMenu(null); if (projectsHere.length) return showMessage(deleteBlockedText(space, projectsHere.length), "error"); setConfirm({ a: "deleteSpace", t: deleteSpaceText(space) }); }}
     choose={changeSpace} cancel={() => { setSpaceMenu(null); views.current[focus]?.focus(); }} />;
   const waitingShown = Boolean(waiting) && isWorking(v);
   const chat = isChat(v), working = (isWorking(v) && !waitingShown) || (chatWorking && v.s === "conv");
@@ -3535,10 +3537,11 @@ function PC() {
   const act = (a, sure) => {
     if (!a) return;
     const [name, arg] = a.split(":");
-    if (a === "deleteSpace" && sure && space !== WS_NAMES[0]) {
-      setSpaces(spaces.filter(n => n !== space));
-      setMembers(Object.fromEntries(Object.entries(members).filter(([, name]) => name !== space)));
-      changeSpace(WS_NAMES[0]); return;
+    if (a === "deleteSpace" && sure) {
+      /* 削除したタブは、残りがあれば表示先の名前の選択を、無ければワークスペースの作成を出す */
+      const rest = spaces.filter(n => n !== space);
+      setSpaces(rest); setConfirm(null); setRight(null); setInput(null);
+      setSpace(""); setSpaceMenu(rest.length ? "list" : "create"); return;
     }
     if (CONFIRM[a] && !sure) return setConfirm({ a, t: CONFIRM[a] });
     if (a === "sendanswers") {
@@ -3761,7 +3764,14 @@ function PC() {
   const openNotes = () => { if (focus !== "notes") noteFrom.current = focus; setNoteView("open"); setNoteCur(notes.length ? 0 : -1); setNoteBtn(0); setFocus("notes"); };
   const closeNotes = () => { setNoteView("hidden"); setFocus(noteFrom.current || "main"); };
   const dismissNote = (id) => { const at = notes.findIndex((x) => x.id === id), rest = notes.filter((x) => x.id !== id); setNotes(rest); setNoteCur((c) => (rest.length ? Math.min(c < 0 ? c : at, rest.length - 1) : -1)); };
-  const pickNote = (n) => { setNotes((xs) => xs.filter((x) => x.id !== n.id)); if (n.go) { setNoteView("hidden"); open(n.go); } else dismissNote(n.id); };
+  const pickNote = (n) => {
+    if (!n.go) return dismissNote(n.id);
+    setNoteView("hidden");
+    const other = spaceOfNote(n);
+    /* 表示中でないワークスペースの通知は、そのワークスペースへ切り替えて開き先を開いてから消す */
+    if (other) { changeSpace(other); setHist([{ s: "home" }, n.go]); } else open(n.go);
+    setNotes((xs) => xs.filter((x) => x.id !== n.id));
+  };
   const noteAct = (b) => { if (b === 0) closeNotes(); else { setNotes([]); setNoteCur(-1); setNoteBtn(0); } };
   const onNotesKey = (e) => {
     if (e.nativeEvent.isComposing || e.metaKey) return;
@@ -3982,8 +3992,8 @@ function PC() {
   ) : v.s === "terminal" || v.s === "home" || v.s === "project" ? null : HEADS[{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]] ? <ColHead kind={{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]} side={side} />
     : v.s === "issueForm" || v.s === "settings" ? <ColHead kind="field" side={side} /> : null;
 
-  if (!space) return <div data-app-frame data-sketch-change="ws:別タブで削除" className="h-[calc(100vh-6rem)] bg-surface border border-line rounded-xl p-4">
-    <p className="text-sm mb-3">表示中のワークスペースが削除されました。表示先を選び直してください。</p>
+  if (!space) return <div data-app-frame data-sketch-change={spaces.length ? "ws:別タブで削除" : undefined} className="h-[calc(100vh-6rem)] bg-surface border border-line rounded-xl p-4">
+    <p data-sketch-change={spaces.length ? undefined : "0:ワークスペースが無い"} className="text-sm mb-3 pt-6">{spaces.length ? "表示中のワークスペースが削除されました。表示先を選び直してください。" : "ワークスペースがありません。最初のワークスペースを作成してください。"}</p>
     <div className="w-64"><WorkspacePicker names={spaces} selected="" menu={spaceMenu} show={setSpaceMenu}
       choose={changeSpace} cancel={() => setSpaceMenu(null)} /></div>
   </div>;
@@ -4036,7 +4046,7 @@ function PC() {
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
         )}
-        <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} />
+        <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} spaceOfNote={spaceOfNote} />
       </div>
       {(registration || pathEntry) && <div data-registration="" data-sketch-change="ws:登録先を先に選ぶ" className="relative mx-2 mb-2 grid grid-cols-[14rem_minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-accent bg-raised px-3 py-2 shadow-float">
         <WorkspacePicker register names={spaces} selected={registerTo} menu={registration?.menu} initialFocus={!pathEntry}
@@ -4099,7 +4109,7 @@ function PC() {
       {deletingSpace && <div className="absolute inset-0 bottom-14 z-40 bg-slate-950/15" data-sketch-change="ws:削除前の確認">
         <div className="absolute left-3 top-[4.75rem] w-[min(20rem,90%)] bg-surface rounded-lg shadow-float text-sm p-4">
           <h2 className="flex gap-2 items-start font-bold text-wait"><span><Icon s={5} d={binIcon}/></span><span className="break-all">「{space}」を削除しますか?</span></h2>
-          <p className="mt-3 leading-6">{projectsHere.length ? <>プロジェクト <b>{projectsHere.length} 件</b> を「デフォルト」に移します。<br/>会話や issue は残ります。</> : "登録中のプロジェクトはありません。"}</p>
+          <p className="mt-3 leading-6">登録中のプロジェクトはありません。</p>
           <div className="mt-3 pt-3 border-t border-line text-muted text-[13px]"><Hint items={[["y", "削除する"], ["n", "やめる"]]} /></div>
         </div>
       </div>}
@@ -4898,7 +4908,7 @@ const SCREENS = [
 ];
 const FLOWS = [
   { t: "登録済みのプロジェクトを移す", d: "左上で選んだワークスペースに、別の所属先から 1 件移す。", us: "US-001", s: ["移動先を開く", moveLabel, "移動元とプロジェクトを選ぶ", "ここに移す", "移したプロジェクトの設定"] },
-  { t: "ワークスペースを削除する", d: "デフォルトは削除できない。", us: "US-001", s: ["左上の現在名", removeSpaceLabel, "名前と件数を確認", "y", "デフォルトの一覧"] },
+  { t: "ワークスペースを削除する", d: "登録中のプロジェクトがあると削除できない。", us: "US-001", s: ["左上の現在名", removeSpaceLabel, "名前を確認", "y", "表示先の選択"] },
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固める。作られた issue は精査を通ると実装待ちになり、実装が自動で始まる。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "issue が作られる", "精査", "実装待ち", "実装", "会話で確認", "完了"] },
   { t: "issue から設計レビューまで", d: "issue を確定すると精査と設計が始まる。設計ができると一覧の判断待ちに並ぶ。差し戻すと設計に戻る。", us: "US-004, 008〜010", s: ["issue の作成", "精査・設計", "一覧 (判断待ち)", "設計レビュー", "承認", "実装", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
@@ -4924,7 +4934,7 @@ const INTERACTIONS = [
   ["/ (入力欄の先頭) / @", "スキル / ファイルの候補のウィンドウを出す", "続けて打って絞り、Ctrl+n / Ctrl+p で選び、Enter で入れる。Ctrl+e で閉じる"],
   ["Space w", "ワークスペースの名前を選ぶ", "切り替えると選択先の一覧を開く"],
   [moveLabel, "移動元を選び、プロジェクトを 1 件選ぶ", "「ここに移す」で移動を確定する。Esc でやめる"],
-  [removeSpaceLabel, "名前と移動件数を確認する", "y で全件をデフォルトに移して削除する。n でやめる"],
+  [removeSpaceLabel, "名前を確認する。登録中のプロジェクトがあれば移すか解除するよう案内する", "y で削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
   ["Space i", "直近を右に開く", "Enter で本文のその場所へ移動し、Ctrl+o で元の位置へ戻る"],
   ["v / V / Ctrl+v → Space q / c", "選んだ箇所に質問 / 指示を書く (引用 1 つごとに 1 件)", "ストックに入り、行の左に ? / ! が付く。印の行でもう一度押すと、その件を直す"],
@@ -5007,11 +5017,12 @@ const SKETCH_VIEWS = {
   "pc-home--workspace-actions": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
   "pc-home--workspace-no-projects": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "Rust 読書会" } } }),
   "pc-home--workspace-source": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": {} } }),
-  "pc-home--workspace-pick": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "デフォルト", project: "shop-api" } } }),
-  "pc-home--workspace-delete-empty": pc({ s: "home" }, null, { keep: { "pc.space": "同人誌制作" }, once: { "pc.confirm": { a: "deleteSpace", t: deleteSpaceText("同人誌制作", 0) } } }),
-  "pc-home--workspace-delete": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発", "shop-api": "個人開発" } }, once: { "pc.confirm": { a: "deleteSpace", t: deleteSpaceText("個人開発", 2) } } }),
+  "pc-home--workspace-pick": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "仕事", project: "shop-api" } } }),
+  "pc-home--workspace-delete-empty": pc({ s: "home" }, null, { keep: { "pc.space": "同人誌制作" }, once: { "pc.confirm": { a: "deleteSpace", t: deleteSpaceText("同人誌制作") } } }),
+  "pc-home--workspace-delete-blocked": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発", "shop-api": "個人開発" } }, once: { "pc.msg": { t: deleteBlockedText("個人開発", 2), kind: "error" } } }),
   "pc-home--workspace-reselect": pc({ s: "home" }, null, { keep: { "pc.spaces": [WS_NAMES[0]], "pc.space": "" }, once: { "pc.spaceMenu": "list" } }),
-  "pc-home--workspace-deleted": pc({ s: "home" }, null, { keep: { "pc.spaces": WS_NAMES.filter(n => n !== "個人開発") } }),
+  "pc-home--workspace-deleted": pc({ s: "home" }, null, { keep: { "pc.spaces": WS_NAMES.filter(n => n !== "同人誌制作"), "pc.space": "" }, once: { "pc.spaceMenu": "list" } }),
+  "pc-home--workspace-none": pc({ s: "home" }, null, { keep: { "pc.spaces": [], "pc.space": "" }, once: { "pc.spaceMenu": "create" } }),
   "pc-home--workspace-create": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "create" } }),
   "pc-home--workspace-empty": pc({ s: "home" }, null, { keep: { "pc.space": "同人誌制作" }, once: {} }),
   "pc-home--workspace-all-menu": pc({ s: "home" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発", "booking-web": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
@@ -5028,6 +5039,9 @@ const SKETCH_VIEWS = {
   "pc-conv--new-conv": pc(CONV_V, null, { once: { "pc.starter": { text: "shop-api", focus: "btn", btn: 0, sel: 0, note: null } } }),
   "pc-home--notification-banner": pc({ s: "home" }, null, { once: { "pc.noteView": "banner" } }),
   "pc-notifications": pc({ s: "home" }, null, { once: { "pc.noteView": "open", "pc.focus": "notes" } }),
+  "pc-notifications--other-workspace": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.noteView": "open", "pc.focus": "notes" } }),
+  "pc-home--notification-banner-other-workspace": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" }, "pc.notes": [{ id: "n4", kind: "decision", level: "info", title: "README の見直し (notes-cli)", body: "質問 1 件: どの構成の案にしますか", time: "16:02", go: { s: "conv", project: "notes-cli", conv: 0 } }, ...NOTES0.filter((n) => n.id !== "n2")] }, once: { "pc.noteView": "banner" } }),
+  "pc-conv--opened-from-other-workspace": pc({ s: "conv", project: "notes-cli", conv: 0 }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" }} }),
   "pc-home--close": pc({ s: "home" }, null, { once: { "pc.closeAsk": { go: { s: "conv", project: "shop-api", conv: 1 }, title: "エラー処理の調査", from: "main", items: LEFTOVER_DEMO[goKey({ s: "conv", project: "shop-api", conv: 1 })], working: false } } }),
   "pc-home--closed": pc({ s: "home" }, null, { keep: { "pc.closed": [...CLOSED0, convKey("shop-api", 1)] } }),
   "pc-home--tree-expanded": pc({s:"home",navOpen:true}),
@@ -5133,8 +5147,8 @@ const SKETCH_VIEWS = {
   "pc-settings--choice": pc({s:"settings",project:"shop-api",choice:"許可の扱い"}),
   "pc-settings--provider": pc({s:"settings",project:"shop-api",choice:"プロバイダー"}),
   "pc-settings--workspace-move": pc({s:"settings",project:"shop-api",choice:"ワークスペース"}),
-  "pc-settings--register-target": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "デフォルト" } } }),
-  "pc-settings--register-choose": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "デフォルト", menu: "list" } } }),
+  "pc-settings--register-target": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "仕事" } } }),
+  "pc-settings--register-choose": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "仕事", menu: "list" } } }),
   "pc-settings--workspace-all": pc({ s: "settings", project: "notes-cli" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発" } }, once: {} }),
   "pc-settings--register-all": pc({ s: "settings", project: "shop-api" }, null, { keep: { "pc.space": WS_ALL }, once: { "pc.registration": { target: "" } } }),
   "pc-settings--registered": pc({ s: "settings", project: "tech-book" }, null, { keep: { "pc.space": "同人誌制作", "pc.members": { "tech-book": "同人誌制作" }, "pc.extraProjects": [{ id: "tech-book", path: "~/src/tech-book/", auto: true, convs: [], worktrees: [] }] }, once: {} }),
