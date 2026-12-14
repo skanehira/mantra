@@ -106,6 +106,19 @@ const headingClass = [
   "text-[15px] font-bold",
 ];
 
+const wideBlocks = new Set(["FencedCode", "CodeBlock", "Table", "Image"]);
+
+export function hasWideBlock(text: string): boolean {
+  let found = false;
+  webMarkdown.parse(text).iterate({
+    enter(ref) {
+      if (wideBlocks.has(ref.name)) found = true;
+      return !found;
+    },
+  });
+  return found;
+}
+
 function structuralAtoms(tree: ReturnType<typeof webMarkdown.parse>, text: string): Atom[] {
   const atoms: Atom[] = [];
   const spacesAfter = (to: number, limit: number) => {

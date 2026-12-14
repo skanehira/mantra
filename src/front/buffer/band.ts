@@ -2,6 +2,9 @@ import type { LineInfo, LineKind } from "./line";
 
 export type Band = "you" | "ai";
 
+export const BAND_END = "cm-band-end";
+export const BAND_BEFORE_END = "cm-band-before-end";
+
 export const BOUNDARY: ReadonlySet<LineKind> = new Set<LineKind>([
   "speaker",
   "separator",

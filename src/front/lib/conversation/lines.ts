@@ -476,7 +476,7 @@ export function eventLines(
       if (origin === "question_rewrite") return [line("separator", "質問の書き直しを頼みました")];
       return [
         line("speaker", "あなた"),
-        ...(text === "" ? [] : body(text)),
+        ...(text === "" ? [] : body(text).map((line): LineInfo => ({ ...line, markdown: true }))),
         ...images.map((image, index): ConversationLine => {
           const alt = `画像 ${index + 1} / ${images.length}`;
           return {

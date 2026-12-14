@@ -17,9 +17,16 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import type { Mermaid } from "mermaid";
+import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
 
 export type MermaidRender = (code: string) => Promise<string>;
-export type MermaidBlock = { code: string; from: number; end: number };
+export type MermaidBlock = {
+  code: string;
+  from: number;
+  end: number;
+  band?: Band | null;
+  closesBand?: boolean;
+};
 export type ModalDiagrams = { urls: string[]; index: number };
 export type DiagramSize = { width: number; height: number };
 
@@ -152,20 +159,30 @@ export function findMermaid(doc: Text, first: number, last: number): MermaidBloc
 
 class MermaidDiagram extends WidgetType {
   private readonly code: string;
+  private readonly band: Band | null;
+  private readonly closesBand: boolean;
 
-  constructor(code: string) {
+  constructor(code: string, band: Band | null, closesBand: boolean) {
     super();
     this.code = code;
+    this.band = band;
+    this.closesBand = closesBand;
   }
   eq(other: MermaidDiagram): boolean {
-    return other.code === this.code;
+    return (
+      other.code === this.code && other.band === this.band && other.closesBand === this.closesBand
+    );
   }
   get estimatedHeight(): number {
     return 160;
   }
   toDOM(view: EditorView): HTMLElement {
     const box = view.dom.ownerDocument.createElement("div");
-    box.className = DIAGRAM;
+    box.className = [
+      DIAGRAM,
+      ...(this.band ? [`${DIAGRAM}-${this.band}`] : []),
+      ...(this.closesBand ? [BAND_END] : []),
+    ].join(" ");
     box.addEventListener("click", () => {
       const line = view.state.doc.lineAt(view.posAtDOM(box));
       view.focus();
@@ -189,10 +206,16 @@ class MermaidDiagram extends WidgetType {
   }
 }
 
-function mermaidWidget(block: MermaidBlock): Range<Decoration> {
-  return Decoration.widget({ widget: new MermaidDiagram(block.code), block: true, side: 1 }).range(
-    block.end,
-  );
+function mermaidWidget(doc: Text, block: MermaidBlock): Range<Decoration>[] {
+  const closesBand = block.closesBand === true;
+  const widget = Decoration.widget({
+    widget: new MermaidDiagram(block.code, block.band ?? null, closesBand),
+    block: true,
+    side: 1,
+  }).range(block.end);
+  return closesBand
+    ? [Decoration.line({ class: BAND_BEFORE_END }).range(doc.lineAt(block.end).from), widget]
+    : [widget];
 }
 
 type MermaidChunk = readonly MermaidBlock[];
@@ -200,8 +223,14 @@ type MermaidState = { chunks: readonly MermaidChunk[]; decorations: DecorationSe
 
 const mermaidChunksOf = Facet.define<(state: EditorState) => readonly MermaidChunk[]>();
 
-function mermaidState(chunks: readonly MermaidChunk[]): MermaidState {
-  return { chunks, decorations: Decoration.set(chunks.flat().map(mermaidWidget), true) };
+function mermaidState(state: EditorState, chunks: readonly MermaidChunk[]): MermaidState {
+  return {
+    chunks,
+    decorations: Decoration.set(
+      chunks.flat().flatMap((block) => mermaidWidget(state.doc, block)),
+      true,
+    ),
+  };
 }
 
 const diagramFit = ViewPlugin.fromClass(
@@ -229,8 +258,8 @@ export function mermaidField(
   changed: (tr: Transaction) => boolean = (tr) => tr.docChanged,
 ) {
   const field = StateField.define<MermaidState>({
-    create: (state) => mermaidState(build(state)),
-    update: (value, tr) => (changed(tr) ? mermaidState(build(tr.state)) : value),
+    create: (state) => mermaidState(state, build(state)),
+    update: (value, tr) => (changed(tr) ? mermaidState(tr.state, build(tr.state)) : value),
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
   });
   return [field, mermaidChunksOf.of((state) => state.field(field).chunks), diagramFit];
@@ -269,6 +298,16 @@ export function diagramsAtElement(view: EditorView, target: Element): ModalDiagr
 export const mermaidTheme = {
   ".cm-mermaid": { padding: "8px 0", overflowX: "auto", color: "var(--color-muted)" },
   ".cm-mermaid svg": { maxWidth: "100%", height: "auto" },
+  ".cm-mermaid-ai, .cm-mermaid-you": { marginLeft: "8px", paddingLeft: "16px" },
+  ".cm-mermaid-ai": {
+    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+  },
+  ".cm-mermaid-you": {
+    marginRight: "16px",
+    backgroundColor: "var(--color-raised)",
+    boxShadow: "inset 3px 0 0 var(--color-accent)",
+  },
+  [`.cm-mermaid-you.${BAND_END}`]: { borderBottomRightRadius: "8px" },
 };
 
 export function mermaidBlocks(source: string): MermaidBlock[] {

@@ -50,6 +50,7 @@ import {
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { markdown } from "./markdown-syntax";
+import { BAND_END } from "../../buffer/band";
 import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
@@ -163,6 +164,7 @@ export type MarkdownSource = {
   last: number;
   scope: string;
   band?: ImageSpan["band"];
+  closesBand?: boolean;
   prefix?: number;
   partial?: number;
   seq?: number;
@@ -233,7 +235,20 @@ function decorateFold(
       Decoration.replace({}).range(at + label.length, last),
     );
   }
-  if (open) ranges.push(Decoration.replace({}).range(doc.line(end).to, doc.line(end + 1).to));
+  if (open) {
+    const closing = doc.line(end + 1);
+    ranges.push(Decoration.replace({ block: true }).range(closing.from, closing.to));
+  }
+}
+
+function lastShownLine(
+  line: number,
+  hidden: ReadonlyMap<number, MarkdownFold>,
+  headings: ReadonlyMap<number, MarkdownFold>,
+): number {
+  const fold = hidden.get(line);
+  if (fold === undefined) return headings.get(line)?.start ?? line;
+  return line === fold.end ? lastShownLine(line - 1, hidden, headings) : fold.start;
 }
 
 function readSources(state: EditorState) {
@@ -285,7 +300,17 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       for (let i = open ? fold.end : fold.heading + 1; i <= fold.end; i++) hidden.set(i, fold);
       decorateFold(doc, fold, open, decorations, fold.prefix);
     }
-    return { from: doc.line(first + 1).from, to: doc.line(last + 1).to, band: source.band, ranges };
+    const bandEnd = source.closesBand
+      ? doc.line(lastShownLine(last, hidden, headings) + 1)
+      : undefined;
+    if (bandEnd) decorations.push(Decoration.line({ class: BAND_END }).range(bandEnd.from));
+    return {
+      from: doc.line(first + 1).from,
+      to: doc.line(last + 1).to,
+      band: source.band,
+      bandEnd: bandEnd?.number,
+      ranges,
+    };
   });
   return {
     sources,
@@ -531,13 +556,17 @@ export const markdownDisplay: Extension = [
   markdownPlugin,
   mermaidField(
     (state) =>
-      state
-        .field(foldField)
-        .groups.map((group) =>
-          group.ranges.flatMap(({ from, to }) =>
-            findMermaid(state.doc, state.doc.lineAt(from).number, state.doc.lineAt(to).number),
+      state.field(foldField).groups.map((group) =>
+        group.ranges.flatMap(({ from, to }) =>
+          findMermaid(state.doc, state.doc.lineAt(from).number, state.doc.lineAt(to).number).map(
+            (block) => ({
+              ...block,
+              band: group.band,
+              closesBand: state.doc.lineAt(block.end).number === group.bandEnd,
+            }),
           ),
         ),
+      ),
     layoutChanged,
   ),
   markdownImageField((state) => state.field(foldField).groups, layoutChanged),

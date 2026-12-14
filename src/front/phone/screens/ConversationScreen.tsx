@@ -2,7 +2,7 @@ import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
-import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { providerNames } from "../../../shared/provider";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
@@ -52,6 +52,7 @@ import { completedProposal } from "../../lib/stock/proposal";
 import type { StockSession } from "../../lib/stock/session";
 import { AttachedImages, ImageStrip, useViewerScope } from "../images";
 import {
+  hasWideBlock,
   Markdown,
   MarkdownContent,
   useMarkdownDocument,
@@ -1217,10 +1218,13 @@ function EventView({
     const body = lines.slice(1);
     const images = body.flatMap((line) => (line.image ? [line.image] : []));
     const text = body.filter((line) => !line.image);
+    const source = text.map((line) => line.text).join("\n");
     return (
       <div id={`event-${event.seq}`} className="flex flex-col items-end px-4 py-2">
         <Speaker who="あなた" at={event.createdAt} now={now} />
-        {text.length ? (
+        {text[0]?.markdown ? (
+          <MarkdownBubble text={source} conversation={id} onOpenImages={onOpenImages} />
+        ) : text.length ? (
           <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
             {rawLinkLines(
               text.map((line) => line.text),
@@ -1245,6 +1249,23 @@ function EventView({
     );
   }
   return <Separator text={lines.map((line) => line.text).join(" ")} />;
+}
+
+function MarkdownBubble({
+  text,
+  conversation,
+  onOpenImages,
+}: {
+  text: string;
+  conversation: string;
+  onOpenImages: OpenImages;
+}) {
+  const wide = useMemo(() => hasWideBlock(text), [text]);
+  return (
+    <div className={`${wide ? "w-[85%]" : "max-w-[85%]"} min-w-0 rounded-lg bg-sel px-3 py-2`}>
+      <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+    </div>
+  );
 }
 
 function AskedQuestions({

@@ -15,7 +15,7 @@ import {
   imageResized,
   missingFrame,
 } from "../../buffer/image-item";
-import type { Band } from "../../buffer/band";
+import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
 import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
@@ -242,15 +242,18 @@ function chunkAt(chunks: readonly ImageChunk[], pos: number): ImageChunk | undef
 class ImageRow extends WidgetType {
   private readonly images: readonly ShownImage[];
   private readonly band: Band | null;
+  private readonly closesBand: boolean;
 
-  constructor(images: readonly ShownImage[], band: Band | null) {
+  constructor(images: readonly ShownImage[], band: Band | null, closesBand: boolean) {
     super();
     this.images = images;
     this.band = band;
+    this.closesBand = closesBand;
   }
   eq(other: ImageRow): boolean {
     return (
       other.band === this.band &&
+      other.closesBand === this.closesBand &&
       other.images.length === this.images.length &&
       other.images.every(
         (image, index) =>
@@ -263,7 +266,11 @@ class ImageRow extends WidgetType {
   }
   toDOM(view: EditorView): HTMLElement {
     const row = view.dom.ownerDocument.createElement("div");
-    row.className = this.band ? `${IMAGE_ROW} ${BAND_CLASS[this.band]}` : IMAGE_ROW;
+    row.className = [
+      IMAGE_ROW,
+      ...(this.band ? [BAND_CLASS[this.band]] : []),
+      ...(this.closesBand ? [BAND_END] : []),
+    ].join(" ");
     const failed = failedImages(view);
     for (const image of this.images) {
       const frame = failed.has(image.url)
@@ -311,6 +318,7 @@ export type ImageSpan = {
   from: number;
   to: number;
   band?: Band | null;
+  bandEnd?: number;
   ranges?: ImageRange[];
 };
 
@@ -318,7 +326,7 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
   const base = state.facet(markdownImageBase);
   const ranges: Range<Decoration>[] = [];
   const chunks: ImageChunk[] = [];
-  for (const { from, to, band = null, ranges: parts = [{ from, to }] } of spans) {
+  for (const { from, to, band = null, bandEnd, ranges: parts = [{ from, to }] } of spans) {
     const chunk = {
       from,
       to,
@@ -329,12 +337,18 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
     const rows = new Map<number, ShownImage[]>();
     for (const image of chunk.images)
       if (!image.cell) rows.set(image.line, [...(rows.get(image.line) ?? []), image]);
-    for (const [line, images] of rows)
+    for (const [line, images] of rows) {
+      const closes = line === bandEnd;
+      const { from: start, to: end } = state.doc.line(line);
+      if (closes) ranges.push(Decoration.line({ class: BAND_BEFORE_END }).range(start));
       ranges.push(
-        Decoration.widget({ widget: new ImageRow(images, band), block: true, side: 1 }).range(
-          state.doc.line(line).to,
-        ),
+        Decoration.widget({
+          widget: new ImageRow(images, band, closes),
+          block: true,
+          side: 1,
+        }).range(end),
       );
+    }
   }
   return { chunks, decorations: Decoration.set(ranges, true) };
 }
@@ -437,6 +451,7 @@ export const markdownImageTheme = {
     backgroundColor: "var(--color-raised)",
     boxShadow: "inset 3px 0 0 var(--color-accent)",
   },
+  [`.${BAND_CLASS.you}.${BAND_END}`]: { borderBottomRightRadius: "8px" },
   [`.${IMAGE_ROW}::-webkit-scrollbar`]: { height: "8px" },
   [`.${IMAGE_ROW}::-webkit-scrollbar-thumb`]: {
     backgroundColor: "var(--color-line)",

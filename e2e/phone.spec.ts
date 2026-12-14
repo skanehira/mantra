@@ -212,7 +212,7 @@ test("（US-081）スマホの最初の指示でスキルとファイルを絞�
       .getByRole("main")
       .locator("p")
       .filter({ hasText: /^あなた · / })
-      .locator("xpath=following-sibling::*[1][self::p]")
+      .locator("xpath=following-sibling::*[1][self::div]")
       .filter({ hasText: /^\/dev-spec @order-stock\.ts を確認して$/ });
     await expect(sent).toBeVisible();
     await capture(page, "送った発言にスキルとファイルパスが残る");

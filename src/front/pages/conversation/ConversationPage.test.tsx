@@ -2446,6 +2446,83 @@ describe("会話の画面", () => {
       "     - **期限** は 30 分",
     ]);
   });
+  it("（US-015）コードの囲み・箇条書き・強調を含む指示を送ると、開発者の発言で、それらが AI の発言と同じ見た目で出る", async () => {
+    const text =
+      "出力は次のとおり。\n```\n$ vp i\n```\n**残りの手順**は次の 2 つ。\n- テストを流す";
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text, images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: 0,
+        type: "assistant_text",
+        payload: { text, parent_tool_use_id: null },
+      },
+      {
+        seq: 3,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "了解", images: [], origin: "developer" },
+      },
+    ]);
+    const look = (line: Element) => ({
+      text: line.textContent,
+      line: [...line.classList].filter((name) => name.startsWith("cm-file-")),
+      parts: [...line.querySelectorAll("[class*='cm-file-']")].map(
+        (part) => `${part.className}: ${part.textContent}`,
+      ),
+    });
+    const body = (from: number) =>
+      [...main().contentDOM.querySelectorAll(".cm-line")].slice(from, from + 6).map(look);
+
+    expect({ you: body(1), ai: body(8) }).toEqual({
+      you: [
+        { text: "出力は次のとおり。", line: [], parts: [] },
+        { text: "", line: [], parts: [] },
+        { text: "$ vp i", line: ["cm-file-code-line"], parts: [] },
+        { text: "", line: [], parts: [] },
+        { text: "残りの手順は次の 2 つ。", line: [], parts: ["cm-file-strong: 残りの手順"] },
+        { text: "•テストを流す", line: ["cm-file-block"], parts: ["cm-file-marker: •"] },
+      ],
+      ai: body(1),
+    });
+  });
+  it("（US-020）引用を含む指示を送ると、開発者の発言で、引用した文は引用の線の右に、指示の本文は引用の外に出る", async () => {
+    const text =
+      "ストックした指示が 1 件あります。順に対応してください。\n\n1. src/a.ts 5〜6 行目\n> await reserve(tx, id);\n> await commit(tx);\n\n期限は設定値から読むようにして";
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text, images: [], origin: "stock" },
+      },
+      {
+        seq: 2,
+        createdAt: 0,
+        type: "assistant_text",
+        payload: { text: "直します", parent_tool_use_id: null },
+      },
+    ]);
+
+    expect(
+      [...main().contentDOM.querySelectorAll(".cm-line")]
+        .slice(1, 8)
+        .map((line) => [line.textContent, line.classList.contains("cm-file-quote")]),
+    ).toEqual([
+      ["ストックした指示が 1 件あります。順に対応してください。", false],
+      ["", false],
+      ["1.src/a.ts 5〜6 行目", false],
+      ["await reserve(tx, id);", true],
+      ["await commit(tx);", true],
+      ["", false],
+      ["期限は設定値から読むようにして", false],
+    ]);
+  });
   it("（US-016）質問の文は Markdown として整い、閉じていないコードの囲みは選択肢の行と次の問いに及ばない", async () => {
     if (question.type !== "question") throw new Error("質問の記録ではない");
     const [first, second] = question.payload.questions;

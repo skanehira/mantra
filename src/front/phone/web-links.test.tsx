@@ -11,13 +11,7 @@ import { compile } from "tailwindcss";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Markdown } from "./Markdown";
 import { appServices, openPhone } from "./app.test-support";
-import {
-  assistantText,
-  conversationFixture,
-  snapshot,
-  tapLink,
-  userMessage,
-} from "./phone.test-support";
+import { assistantText, conversationFixture, snapshot, tapLink } from "./phone.test-support";
 
 afterEach(() => {
   cleanup();
@@ -29,11 +23,21 @@ afterEach(() => {
 const url = "https://example.com/guide";
 const guide = `[操作ガイド](${url})`;
 
-it("（US-081）スレッドの送信済みの原文の URL と AI の表の隣り合うリンクから正しいページを開く", async () => {
+it("（US-081）スレッドの送った回答の原文の URL と AI の表の隣り合うリンクから正しいページを開く", async () => {
   const opened = vi.spyOn(window, "open").mockReturnValue(null);
-  const sent = "**参照** https://example.com?x=1#f。 `https://code.test` ![図](https://image.test)";
+  const sent =
+    "Q1: **参照** https://example.com?x=1#f。 `https://code.test` ![図](https://image.test)";
   const fixture = conversationFixture(snapshot({ id: "t1", kind: "thread" }), [
-    userMessage(1, sent),
+    {
+      type: "answer",
+      payload: {
+        request_id: "q",
+        answers: { "0": { choices: [], text: sent.slice("Q1: ".length) } },
+        as_message: false,
+      },
+      seq: 1,
+      createdAt: 1000,
+    } as never,
     assistantText(2, `| 資料 |\n|---|\n| ${guide}[FAQ](https://example.com/faq) |`),
   ]);
   const { services } = appServices("/conversations/c1?thread=t1", {}, fixture);

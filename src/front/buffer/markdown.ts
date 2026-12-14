@@ -11,6 +11,7 @@ import {
 import { foldOpen, setFold } from "../lib/files/markdown-fold";
 import { questionPrefix } from "../lib/conversation/lines";
 import { bandOf } from "./band";
+import { isBody } from "./decorate";
 import { bufferField, characterAt, tagPosition } from "./state";
 import { imageRun } from "./line";
 import { menuRun } from "./menu";
@@ -40,6 +41,7 @@ function messages(state: EditorState) {
     const partial =
       first >= content.committed.length &&
       first < content.committed.length + content.tail.reply.length;
+    const band = bandOf(lines, first);
     sources.push({
       first,
       last,
@@ -49,7 +51,8 @@ function messages(state: EditorState) {
         ? JSON.stringify(["reply", content.replyEpoch ?? 0])
         : JSON.stringify([line.seq, line.id, ordinal]),
       prefix: questionPrefix(line),
-      band: bandOf(lines, first),
+      band,
+      closesBand: band === "you" && !isBody(lines[last + 1]),
     });
     first = last + 1;
   }
