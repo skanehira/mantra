@@ -1,15 +1,19 @@
 import {
+  chmodSync,
   closeSync,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
 import Database from "better-sqlite3";
 import { err, ok, type Result } from "neverthrow";
 import { applyMigrations, migrations, type Migration } from "./migrate";
@@ -50,6 +54,7 @@ export type StartupOptions = {
   lock?: Omit<AcquireLockOptions, "lockPath">;
   restoreReceiptWarning?: (error: unknown) => void;
   now?: () => number;
+  userHome?: string;
 };
 
 function defaultSleep(ms: number): Promise<void> {
@@ -190,15 +195,8 @@ export async function startDatabase(
   options: StartupOptions,
 ): Promise<Result<OpenedDatabase, StartupError>> {
   const { directories } = options;
-  try {
-    for (const directory of [directories.data, directories.state, directories.runtime])
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-  } catch (error) {
-    return err({
-      type: "open_failed",
-      message: `データの置き場所を作れませんでした: ${messageOf(error)}`,
-    });
-  }
+  const prepared = prepareDirectories(directories, options.userHome ?? homedir());
+  if (prepared.isErr()) return err(prepared.error);
 
   const lockResult = await acquireLock({
     lockPath: join(directories.state, "db.lock"),
@@ -227,7 +225,6 @@ export async function startDatabase(
             opened.sqlite,
             directories,
             options.now ?? options.lock?.now ?? Date.now,
-            options.lock?.isProcessAlive ?? isProcessAlive,
             options.restoreReceiptWarning,
           );
         } finally {
@@ -247,6 +244,51 @@ export async function startDatabase(
     });
   } finally {
     lock.release();
+  }
+}
+
+class DirectoryError extends Error {}
+
+function containsPath(parent: string, child: string): boolean {
+  const path = relative(realpathSync(parent), realpathSync(child));
+  return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
+}
+
+function prepareDirectories(
+  directories: Directories,
+  userHome: string,
+): Result<void, StartupError> {
+  const roots = [directories.data, directories.state, directories.runtime];
+  try {
+    for (const root of roots) {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      if (containsPath(root, userHome))
+        throw new DirectoryError(
+          "データの置き場所には、利用者のホームを含まない専用のディレクトリを指定してください。",
+        );
+    }
+    for (const path of [
+      ...roots,
+      join(directories.data, "images"),
+      join(directories.data, "backups"),
+    ]) {
+      mkdirSync(path, { recursive: true, mode: 0o700 });
+      const stat = lstatSync(path);
+      if (!stat.isDirectory() || stat.uid !== (process.getuid?.() ?? stat.uid))
+        throw new DirectoryError(
+          `データのディレクトリ ${path} の所有者または種類を確認してください。`,
+        );
+      if ((stat.mode & 0o777) !== 0o700) chmodSync(path, 0o700);
+    }
+    return ok(undefined);
+  } catch (error) {
+    return err({
+      type: "open_failed",
+      message:
+        error instanceof DirectoryError
+          ? error.message
+          : `データの置き場所を作れませんでした: ${messageOf(error)}`,
+    });
   }
 }
 

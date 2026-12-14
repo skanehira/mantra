@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import Database from "better-sqlite3";
 import WebSocket from "ws";
 
 const entry = new URL("../dist/server/main.js", import.meta.url);
+const restoreEntry = new URL("../dist/server/restore.js", import.meta.url);
 const client = new URL("../dist/client/", import.meta.url);
 const index = new URL("index.html", client);
 const host = "127.0.0.1";
@@ -25,22 +27,31 @@ async function unusedPort(): Promise<number> {
   return address.port;
 }
 
-async function startBuiltServer(t: TestContext): Promise<number> {
+function builtEnvironment(home: string, port: number) {
+  return {
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(home, "claude"),
+    NODE_ENV: "production",
+    PORT: String(port),
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_STATE_HOME: join(home, "state"),
+    XDG_RUNTIME_DIR: join(home, "runtime"),
+    SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
+  };
+}
+
+type BuiltServer = { port: number; home: string; child: ChildProcess };
+
+async function startBuiltServer(
+  t: TestContext,
+  options: { ipc?: boolean } = {},
+): Promise<BuiltServer> {
   const port = await unusedPort();
   const home = await mkdtemp(join(tmpdir(), "sukuna-built-"));
   const child = spawn(process.execPath, [fileURLToPath(entry)], {
     cwd: home,
-    env: {
-      HOME: home,
-      CLAUDE_CONFIG_DIR: join(home, "claude"),
-      NODE_ENV: "production",
-      PORT: String(port),
-      XDG_DATA_HOME: join(home, "data"),
-      XDG_STATE_HOME: join(home, "state"),
-      XDG_RUNTIME_DIR: join(home, "runtime"),
-      SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
-    },
-    stdio: ["ignore", "pipe", "pipe"],
+    env: builtEnvironment(home, port),
+    stdio: options.ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
   });
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
   t.after(async () => {
@@ -54,20 +65,23 @@ async function startBuiltServer(t: TestContext): Promise<number> {
     }
   });
 
+  const { stdout, stderr } = child;
+  assert.ok(stdout && stderr);
   let output = "";
   child.on("error", (error) => {
     output += `${error}\n`;
   });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+  stderr.setEncoding("utf8").on("data", (chunk: string) => {
     output += chunk;
   });
   const lines = createInterface({
-    input: child.stdout,
+    input: stdout,
     signal: AbortSignal.timeout(5_000),
   });
   for await (const line of lines) {
     output += line + "\n";
-    if (line.includes(`"message":"listening on http://0.0.0.0:${port}"`)) return port;
+    if (line.includes(`"message":"listening on http://0.0.0.0:${port}"`))
+      return { port, home, child };
   }
   throw new Error(
     `ビルド済みサーバーがポート ${port} で待ち受けを開始できませんでした。\n${output}`,
@@ -84,7 +98,7 @@ await test("ビルド済みサーバーの入口", { timeout: 20_000 }, async (t
       cause: error,
     });
   }
-  const port = await startBuiltServer(t);
+  const { port } = await startBuiltServer(t);
   const base = `http://${host}:${port}`;
   const request = { redirect: "manual", signal: t.signal } as const;
   const modulePath = indexHtml.match(/<script\b[^>]*\bsrc="(\/[^/"][^"]*)"/)?.[1];
@@ -168,6 +182,13 @@ await test("ビルド済みサーバーの入口", { timeout: 20_000 }, async (t
     assert.equal(typeof (await response.json()).build, "string");
   });
 
+  await t.test("起動すると通知の鍵を作り、設定にその公開鍵を返す", async () => {
+    const response = await fetch(`${base}/api/settings`, request);
+    assert.equal(response.status, 200);
+    const settings = (await response.json()) as { push: { vapidPublicKey: unknown } };
+    assert.match(String(settings.push.vapidPublicKey), /^[A-Za-z0-9_-]{87}$/);
+  });
+
   await t.test("未登録の API は 404 を返す", async () => {
     const response = await fetch(`${base}/api/unknown`, request);
     await response.body?.cancel();
@@ -184,3 +205,67 @@ await test("ビルド済みサーバーの入口", { timeout: 20_000 }, async (t
     }
   });
 });
+
+await test(
+  "親と IPC でつながった画面のサーバーは復元を受け付けて親に依頼し、ビルド済みの復元の処理がその依頼を処理する",
+  { timeout: 20_000 },
+  async (t) => {
+    const { port, home, child } = await startBuiltServer(t, { ipc: true });
+    const data = join(home, "data", "sukuna");
+    const state = join(home, "state", "sukuna");
+    const database = new Database(join(data, "sukuna.db"), { readonly: true });
+    try {
+      await database.backup(join(data, "backups", "sukuna-2026-11-25.db"));
+    } finally {
+      database.close();
+    }
+    const requested = once(child, "message");
+
+    const response = await fetch(`http://${host}:${port}/api/backup/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ backupId: "2026-11-25" }),
+      signal: t.signal,
+    });
+
+    assert.equal(response.status, 202);
+    const accepted = (await response.json()) as { restarting: boolean; requestId: string };
+    assert.match(
+      accepted.requestId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    assert.deepEqual(accepted, { restarting: true, requestId: accepted.requestId });
+    assert.deepEqual((await requested)[0], { type: "restore" });
+
+    const stopped = once(child, "close");
+    child.kill("SIGTERM");
+    await stopped;
+    const restore = spawn(process.execPath, [fileURLToPath(restoreEntry)], {
+      cwd: home,
+      env: builtEnvironment(home, port),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    restore.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+    });
+    restore.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+    });
+    const [code] = await once(restore, "close");
+
+    assert.equal(code, 0, output);
+    const receipt = JSON.parse(await readFile(join(state, "restore-result.json"), "utf8")) as {
+      at: unknown;
+    };
+    assert.deepEqual(receipt, {
+      requestId: accepted.requestId,
+      backupId: "2026-11-25",
+      at: receipt.at,
+      status: "done",
+      message: null,
+    });
+    assert.equal(typeof receipt.at, "number");
+    await assert.rejects(access(join(state, "restore.json")), { code: "ENOENT" });
+  },
+);

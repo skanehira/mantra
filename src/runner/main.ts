@@ -1,8 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { rotateLog } from "../shared/log/rotate";
 import { createBackupFiles } from "./modules/settings/adapter/backup-files";
 import { startBackup } from "./modules/settings/usecase/backup";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
@@ -28,11 +26,6 @@ const log = createLogger({
 if (environment.isErr()) {
   log({ level: "error", component: "runner", message: environment.error.message });
   process.exit(1);
-}
-try {
-  rotateLog(join(environment.value.directories.state, "logs", "runner.log"));
-} catch (error) {
-  log({ level: "warn", component: "runner", message: "ログを整理できませんでした。", error });
 }
 const database = await startDatabase({
   directories: environment.value.directories,

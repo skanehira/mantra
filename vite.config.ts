@@ -154,9 +154,9 @@ export default defineConfig({
       input: "src/server/main.ts",
       build: { outDir: "dist/server" },
     },
-    installer: {
+    restore: {
       consumer: "server",
-      input: "src/server/install.ts",
+      input: "src/server/restore.ts",
       build: { outDir: "dist/server", emptyOutDir: false },
     },
     runner: {

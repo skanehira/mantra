@@ -12,12 +12,11 @@ import { conversations, projects, settings } from "../../../../shared/db/schema"
 import { restoreReceiptSchema } from "../../../../shared/settings/restore-schema";
 import type { BackupItem } from "../../../../shared/settings/settings-schema";
 import type { RunnerLink } from "../../../runner-link";
-import type { SettingsDependencies } from "../domain/ports";
+import type { RestoreSupervisor, SettingsDependencies } from "../domain/ports";
 import { readKeymap } from "../usecase/get-settings";
 import { keymapRevision } from "./keymap-revision";
 
 import { backupFileId } from "../../../../shared/settings/backup-paths";
-import type { LaunchdPort } from "../domain/launchd-port";
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
 
@@ -41,7 +40,7 @@ export function createSettingsDependencies(
   directories: Directories,
   changed: () => void,
   restore?: {
-    launchd: Pick<LaunchdPort, "registered" | "kickstart">;
+    supervisor: RestoreSupervisor;
     now: () => number;
     receiptWarning?: (error: unknown) => void;
   },
@@ -52,7 +51,7 @@ export function createSettingsDependencies(
     requestRestore: (backupId) =>
       requestRestore(backupId, {
         ...files,
-        launchd: restore?.launchd ?? { registered: async () => false, kickstart: async () => {} },
+        supervisor: restore?.supervisor ?? { request: async () => false },
         now: restore?.now ?? Date.now,
         id: randomUUID,
       }),

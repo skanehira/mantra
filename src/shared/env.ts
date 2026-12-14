@@ -38,7 +38,7 @@ export function resolveDirectories(env: Variables, userHome: string): Directorie
   };
 }
 
-export function runnerSocketIn(directories: Directories): string {
+function runnerSocketIn(directories: Directories): string {
   return join(directories.runtime, "runner.sock");
 }
 

@@ -236,6 +236,13 @@ async function application(onTestFinished: (cleanup: () => Promise<void>) => voi
       await runner.ready;
       await waitForRunner();
     },
+    async restartBoth() {
+      await Promise.all([runner.stop(), server.stop()]);
+      runner = launch("runner");
+      server = launch("server", "updated");
+      [, port] = await Promise.all([runner.ready, server.ready]);
+      await waitForRunner();
+    },
     async restartServer(whileDown?: () => Promise<void>) {
       await server.stop();
       await whileDown?.();
@@ -268,6 +275,33 @@ it("別プロセスでランナーを再起動すると、作業中だった自�
 
   await expect.poll(() => app.reply(id, "止まっていた精査を続けています")).toBeDefined();
   expect((await issue()).conversations).toEqual([{ id, kind: "triage", runState: "working" }]);
+}, 30_000);
+
+it("両方のプロセスを止めて同じ置き場所で起動し直すと、issue と止める前の出力がそのまま残り、作業中だった自動精査が同じ会話で続く", async ({
+  onTestFinished,
+}) => {
+  const app = await application(onTestFinished);
+  const { issue: draft } = await app.request<{ issue: IssueView }>("/projects/p/issues", "POST", {
+    title: "更新で止める精査",
+    body: "起動し直しても同じ段階を続ける",
+  });
+  await app.request(`/issues/${draft.id}/confirm`, "POST");
+  const issue = async () => (await app.request<{ issue: IssueView }>(`/issues/${draft.id}`)).issue;
+  await expect
+    .poll(async () => (await issue()).conversations)
+    .toEqual([{ id: expect.any(String), kind: "triage", runState: "working" }]);
+  const id = (await issue()).conversations[0]!.id;
+  await expect.poll(() => app.reply(id, "作業を始めました")).toBeDefined();
+
+  await app.restartBoth();
+
+  expect(await app.request("/me")).toMatchObject({ build: "updated" });
+  await expect.poll(() => app.reply(id, "止まっていた精査を続けています")).toBeDefined();
+  expect(await app.reply(id, "作業を始めました")).toBeDefined();
+  expect(await issue()).toMatchObject({
+    title: "更新で止める精査",
+    conversations: [{ id, kind: "triage", runState: "working" }],
+  });
 }, 30_000);
 
 it("開発者の会話はランナーの再起動後に停止し、指示が来ると同じ会話で応じる", async ({

@@ -1,6 +1,6 @@
 import { err, ok } from "neverthrow";
 import type { RestoreRequest } from "../../../../shared/settings/restore-schema";
-import type { LaunchdPort } from "../domain/launchd-port";
+import type { RestoreSupervisor } from "../domain/ports";
 
 type RestoreLock = { release(): void };
 
@@ -9,9 +9,8 @@ export type RestoreRequestDependencies = {
   backupExists(id: string): boolean;
   hasRequest(): boolean;
   createRequest(request: RestoreRequest): boolean;
-  recordWorker(request: RestoreRequest, pid: number): void;
   clearRequest(request: RestoreRequest): void;
-  launchd: Pick<LaunchdPort, "registered" | "kickstart">;
+  supervisor: RestoreSupervisor;
   now(): number;
   id(): string;
 };
@@ -19,6 +18,11 @@ export type RestoreRequestDependencies = {
 const inProgress = {
   code: "conflict" as const,
   message: "復元が進行中です。再起動を待ってください。",
+};
+
+export const outsideProd = {
+  code: "conflict" as const,
+  message: "復元は vp run prod で起動したときだけできます。",
 };
 
 export async function requestRestore(backupId: string, deps: RestoreRequestDependencies) {
@@ -31,21 +35,12 @@ export async function requestRestore(backupId: string, deps: RestoreRequestDepen
         code: "not_found" as const,
         message: "バックアップが見つかりません。設定を読み直してください。",
       });
-    if (!(await deps.launchd.registered("restore")))
-      return err({
-        code: "conflict" as const,
-        message: "復元の処理が登録されていません。導入のコマンドを実行し直してください。",
-      });
     const request = { backupId, requestedAt: deps.now(), requestId: deps.id() };
     if (!deps.createRequest(request)) return err(inProgress);
-    let pid: number | void;
-    try {
-      pid = await deps.launchd.kickstart("restore");
-    } catch (error) {
+    if (!(await deps.supervisor.request())) {
       deps.clearRequest(request);
-      throw error;
+      return err(outsideProd);
     }
-    if (typeof pid === "number") deps.recordWorker(request, pid);
     return ok({ restarting: true as const, requestId: request.requestId });
   } finally {
     lock.release();

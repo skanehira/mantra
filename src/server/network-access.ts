@@ -12,7 +12,7 @@ const localStatus = z.object({ Self: z.object({ DNSName: z.string() }) });
 const exec = promisify(execFile);
 const normalizeHostname = (name: string) => name.toLowerCase().replace(/\.$/, "");
 
-export async function tailscaleDnsName(): Promise<string | null> {
+async function tailscaleDnsName(): Promise<string | null> {
   const status = (command: string) =>
     exec(command, ["status", "--json", "--peers=false"], {
       timeout: 2_000,

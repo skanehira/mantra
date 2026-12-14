@@ -13,6 +13,7 @@ import { invalidHarnessMessage, saveHarness } from "../usecase/save-harness";
 import { keymapRevision } from "./keymap-revision";
 import { improvementInputSchema } from "../../../../shared/settings/improvement";
 import { saveImprovement } from "../usecase/improvement-settings";
+import { outsideProd } from "../usecase/request-restore";
 
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
@@ -134,16 +135,7 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
         { error: { code: "invalid_input", message: "復元するバックアップを選び直してください。" } },
         400,
       );
-    if (!deps.requestRestore)
-      return c.json(
-        {
-          error: {
-            code: "conflict",
-            message: "復元の処理が登録されていません。導入のコマンドを実行し直してください。",
-          },
-        },
-        409,
-      );
+    if (!deps.requestRestore) return c.json({ error: outsideProd }, 409);
     try {
       const result = await deps.requestRestore(input.data.backupId);
       if (result.isOk()) return c.json(result.value, 202);
