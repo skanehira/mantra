@@ -660,6 +660,39 @@ describe("部品のウィンドウの印の桁", () => {
   });
 });
 
+describe("受信中の仮の位置から置き直す部品のウィンドウ", () => {
+  it("行を並べ終えて仮の位置から下の行に置き直すと、その行が見える位置までスクロールする", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(130);
+    const controller = new BufferController();
+    const rows = Array.from({ length: 30 }, (_, index) => text(`行${index}`, `row-${index}`));
+    const view = (lines: LineInfo[], initialPosition: { line: number; pending?: boolean }) => (
+      <Layout
+        controller={controller}
+        main={
+          <Frame title="一覧" side="main">
+            <ItemWindow
+              side="main"
+              viewName="list"
+              lines={lines}
+              initialPosition={initialPosition}
+              onReady={() => {}}
+            />
+          </Frame>
+        }
+      />
+    );
+    const { rerender } = render(view(rows.slice(0, 3), { line: 0, pending: true }));
+    act(() => controller.focus("main"));
+
+    rerender(view(rows, { line: 25 }));
+
+    const window = itemWindow("一覧");
+    expect(cursorText(window)).toBe("行25");
+    expect(window.scrollTop).toBeGreaterThanOrEqual(26 * 26 - 130);
+    expect(window.scrollTop).toBeLessThanOrEqual(25 * 26);
+  });
+});
+
 describe("部品のウィンドウの描く範囲", () => {
   function mountChangingList(viewport = 322, paddingTop = 0) {
     if (paddingTop) render(<style>{`[role="listbox"] { padding-top: ${paddingTop}px }`}</style>);
