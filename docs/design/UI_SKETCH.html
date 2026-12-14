@@ -4220,7 +4220,7 @@ function PC() {
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
           </span> : null} title={right === "stock" || right === "thread" || right === "subagents" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
             sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
-            <Boundary scope="ウィンドウ">{right === "thread" || right === "subagent"
+            <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
@@ -5009,12 +5009,8 @@ function Phone() {
           blocked={s.x.go.s === "issue" ? "この会話ではプロバイダーを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
           onSave={(value) => { setPhoneProviders((old) => ({ ...old, [phoneProviderKey]: [...phoneProviderChanges, value] })); }} />
       </PSheet>}
-      {sheet === "threads" && <PSheet onClose={closeSheet} title={`スレッド ${threads.length} 件`}>
-        {threads.length ? threads.map((t) => <div key={t.id} className="py-2 border-b border-line text-[14px]">
-          <p className="text-[12px] text-muted truncate">&gt; {quoteOf(t)}</p><p className="font-bold">{t.text}</p>
-          <p className="border-l-2 border-line pl-2 my-1"><span className="text-[12px] font-bold mr-2">AI</span>調べた結果を、ここに答えます。</p>
-          <div className="flex gap-2"><button className="flex-1 h-11 rounded-lg border border-line font-bold text-[13px]" onClick={() => { setStock((x) => [...x.filter((y) => y.id !== t.id), { id: t.id, kind: "指示", text: "(確定事項) " + t.text }]); setThreads((x) => x.filter((y) => y.id !== t.id)); say("確定事項を指示としてストックに入れ、スレッドを終えました"); }}>確定事項をストックに入れて終える</button><button className="h-11 px-3 rounded-lg border border-line font-bold text-[13px]" onClick={() => { setThreads((x) => x.filter((y) => y.id !== t.id)); say("スレッドを閉じました"); }}>閉じるだけ</button></div>
-        </div>) : <p className="text-[14px] text-muted py-2">スレッドはありません。質問をストックして送ると、質問ごとに始まります。</p>}
+      {sheet === "threads" && <PSheet onClose={closeSheet} title="スレッド">
+        <div className="-mx-4"><ThreadList phone items={threads.length ? TH_DEMO : []} /></div>
       </PSheet>}
       {sheet === "close" && <PSheet onClose={closeSheet} title="会話を閉じますか?" closeLabel="やめる">
         <div data-sketch-change="close-ask:残っているものだけを並べる">
@@ -5257,6 +5253,12 @@ const SKETCH_VIEWS = {
   "pc-conv--link-cursor": { width: 720, link: { active: true } },
   "phone-chat--link": { width: 390, link: { mobile: true } },
   "phone-file--link": { width: 390, link: { mobile: true, file: true } },
+  "th--view": { width: 420, threadUi: { v: "view" } },
+  "th--view-closed": { width: 420, threadUi: { v: "view-closed" } },
+  "th--phone-list": { width: 390, threadUi: { v: "phone-list" } },
+  "th--phone-view": { width: 390, threadUi: { v: "phone-view" } },
+  "th--phone-view-working": { width: 390, threadUi: { v: "phone-view-working" } },
+  "th--phone-view-typing": { width: 390, threadUi: { v: "phone-view-typing" } },
   "pc-conv--md-fold-closed": { width: 720, fold: { expanded: false } },
   "pc-conv--md-fold-open": { width: 720, fold: { expanded: true } },
   "pc-issue--md-fold-closed": { width: 720, fold: { issue: true, expanded: false } },
@@ -5429,7 +5431,7 @@ const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["proje
 const sigOf = (page, v, right, top) => (page === "PC" ? ["PC", v.s, ...(V_KEYS[v.s] || []).map((k) => v[k] ?? 0), right || ""].join("|") : page === "スマホ" ? ["SP", top.p, top.id || "", top.kind || "", top.x?.title || ""].join("|") : page);
 const defSig = (d) => sigOf(d.page, d.hist?.[d.hist.length - 1], d.right, d.stack?.[d.stack.length - 1]);
 const curSig = () => sigOf(load("page", "PC"), load("pc.hist", [{ s: "home" }]).slice(-1)[0], load("pc.right", null), load("phone.stack", [{ p: "inbox" }]).slice(-1)[0]);
-const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
+const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].threadUi && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
 function applyScreen(id) {
   const d = SKETCH_VIEWS[id];
   try { Object.keys(sessionStorage).filter((k) => k.startsWith("sketch:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* 保存できない環境では何もしない */ }
@@ -5443,7 +5445,8 @@ function applyScreen(id) {
 /* 同じ画面 ID のまま再読み込みしたときは、覚えている状態 (カーソルやストック) をそのまま使う */
 const wanted = new URLSearchParams(location.hash.slice(1)).get("screen");
 const foldSample = SKETCH_VIEWS[wanted]?.fold;
-const linkSample = SKETCH_VIEWS[wanted]?.link;
+const linkSample = SKETCH_VIEWS[wanted]?.link || SKETCH_VIEWS[wanted]?.threadUi;
+const threadSample = SKETCH_VIEWS[wanted]?.threadUi;
 if (wanted && SKETCH_VIEWS[wanted] && !foldSample && !linkSample && load("screen", null) !== wanted) applyScreen(wanted);
 let lastSig = curSig();
 let shownId = foldSample || linkSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
@@ -5564,6 +5567,123 @@ function MarkdownFoldSample({ issue, mobile, expanded }) {
     </main>
   );
 }
+/* スレッドの一覧と表示 (features/stock-thread.md「スレッドの一覧」「スレッドの表示」、features/phone.md「スレッドの会話の操作の段」) */
+const TH_DEMO = [
+  { id: "t1", st: "waiting", unread: true, title: "在庫が足りないときの応答は?", quote: "在庫が足りないときは、予約を作らずにエラーを返します。", ans: "409 と 422 のどちらを返すかを選んでください。", at: "2分前" },
+  { id: "t2", st: "working", title: "定期処理の負荷は問題ない?", quote: "A (推奨): 1 分ごとの定期処理で戻す", ans: "定期処理の間隔を 1 分にした場合の負荷を調べます。", at: "12秒前" },
+  { id: "t3", st: "idle", unread: true, title: "引き当ての期限 30 分の根拠は?", quote: "引き当ての期限は 30 分とし、過ぎたら自動で戻します。", ans: "決済の画面の有効期限に合わせました。決済が 30 分で切れるため、それより長く在庫を押さえても使われません。", at: "12分前" },
+  { id: "t4", st: "failed", title: "トランザクションを分けたらどうなる?", quote: "在庫の引き当ては、予約の作成と同じトランザクションで行います。", ans: null, at: "25分前" },
+  { id: "t5", st: "closed", title: "取り消しの期限を店舗ごとに変えられるようにしたときの、既存の予約の扱いと移行の手順は?", quote: "開始の 24 時間前までとします。", ans: "既存の予約は作った時点の期限のまま扱います。", at: "1時間前" },
+  { id: "t6", st: "closed", title: "認証は既存のセッションで足りる?", quote: "認証は既存のセッションをそのまま使います。", ans: "足ります。", at: "3時間前" },
+];
+const TH_ST = {
+  waiting: { w: "判断待ち", c: "var(--wait)" }, working: { w: "作業中", c: "var(--doing)" }, idle: { w: "返事待ち", c: "var(--accent)" },
+  stopped: { w: "止まった", c: "var(--muted)" }, failed: { w: "失敗", c: "var(--wait)" }, limited: { w: "利用枠切れ", c: "var(--wait)" }, closed: { w: "終了", c: "var(--done)" },
+};
+function ThPill({ st }) {
+  const s = TH_ST[st];
+  return <span className="inline-flex items-center gap-1.5 rounded-full px-2 h-[22px] text-[12px] font-bold whitespace-nowrap" style={{ color: s.c, background: `color-mix(in srgb, ${s.c} 11%, transparent)` }}>
+    {st === "closed" ? <span aria-hidden="true">✓</span> : <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ background: s.c }} />}{s.w}
+  </span>;
+}
+function ThQuote({ text, clamp = 1, size = 12 }) {
+  return <p className="text-muted border-l-2 border-line pl-2" style={{ fontSize: size, lineHeight: 1.6, display: "-webkit-box", WebkitLineClamp: clamp, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{text}</p>;
+}
+function ThRow({ t, cur, phone, onOpen }) {
+  const s = TH_ST[t.st];
+  const pad = { paddingLeft: phone ? 16 : 14, background: cur ? "var(--raised)" : undefined };
+  if (t.st === "closed") return <div role="button" tabIndex={-1} onClick={onOpen} className="flex items-center gap-2 py-2 pr-3 border-b border-line cursor-pointer" style={{ ...pad, minHeight: phone ? 44 : undefined }}>
+    <span className="text-done text-[13px]" aria-label="終了">✓</span><span className="flex-1 min-w-0 truncate text-[13px] text-muted">{t.title}</span><span className="text-[12px] text-muted tabular-nums whitespace-nowrap">{t.at}</span>
+  </div>;
+  return <div role="button" tabIndex={-1} onClick={onOpen} className="py-2.5 pr-3 border-b border-line cursor-pointer" style={{ ...pad, boxShadow: `inset 3px 0 0 ${s.c}` }}>
+    <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><ThPill st={t.st} />{t.unread && <span className="text-[12px] font-bold text-accent whitespace-nowrap">● 新しい回答</span>}</span><span className="text-[12px] text-muted tabular-nums whitespace-nowrap">{t.at}</span></div>
+    <p className="mt-1 font-bold leading-snug text-ink" style={{ fontSize: phone ? 15 : 14, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{t.title}</p>
+    <div className="mt-1"><ThQuote text={t.quote} /></div>
+    <p className="mt-1 text-[13px] leading-snug truncate" style={{ color: t.ans ? "var(--ink)" : "var(--muted)", fontWeight: t.unread ? 700 : 400 }}>
+      {t.ans ? <><b className="text-[11px] mr-1.5 px-1 rounded bg-raised">AI</b>{t.ans}</> : t.st === "failed" ? "回答の前に失敗しました。開くと理由が出ます" : "回答はまだありません"}
+    </p>
+  </div>;
+}
+function ThSection({ label, n }) {
+  return <div className="flex items-center gap-2 px-3.5 h-8 text-[12px] font-bold text-muted bg-ground border-b border-line">{label}<span className="tabular-nums font-medium">{n}</span></div>;
+}
+/* スレッドの一覧。PC の右のウィンドウとスマホのシートで同じ形 */
+function ThreadList({ phone, items = TH_DEMO, onOpen = () => {} }) {
+  const live = items.filter((t) => t.st !== "closed"), done = items.filter((t) => t.st === "closed");
+  if (!items.length) return <div className="px-4 py-3 text-[13px] text-muted"><p>この会話にスレッドはありません。</p><p>質問をストックして送ると、質問ごとにスレッドが始まります。</p></div>;
+  return <div data-sketch-change="thread-ui:進行中と終了の一覧">
+    {live.length > 0 && <ThSection label="進行中" n={live.length} />}
+    {live.map((t, i) => <ThRow key={t.id} t={t} cur={!phone && i === 0} phone={phone} onOpen={() => onOpen(t)} />)}
+    {done.length > 0 && <ThSection label="終了" n={done.length} />}
+    {done.map((t) => <ThRow key={t.id} t={t} phone={phone} onOpen={() => onOpen(t)} />)}
+  </div>;
+}
+function ThMenuBtn({ n, main, danger, children }) {
+  return <span className={`inline-flex items-center gap-2 h-8 pl-2 pr-3 rounded-md border text-[13px] whitespace-nowrap ${main ? "bg-accent border-accent text-surface font-bold" : "bg-surface border-line font-medium"}`} style={danger ? { color: "var(--wait)" } : undefined}>
+    <span className={`inline-flex items-center justify-center w-[1.4rem] h-5 rounded border font-mono text-[11px] ${main ? "border-surface text-surface" : "border-line text-muted"}`}>{n}</span>{children}
+  </span>;
+}
+function ThHead({ phone, st = "working", at = "12秒前" }) {
+  return <div className={`border-b border-line ${phone ? "px-4 py-3" : "px-3.5 py-3"} bg-surface`} data-sketch-change="thread-ui:見出し">
+    <div className="flex items-center justify-between gap-2"><ThPill st={st} /><span className="text-[12px] text-muted">{at}</span></div>
+    <p className="mt-1.5 font-bold text-[15px] leading-snug" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>在庫が足りないときの応答は? 409 と 422 のどちらがよいか、ほかの API と比べて教えて。</p>
+    <div className="mt-2 rounded-md bg-ground px-2.5 py-2">
+      <div className="flex items-center justify-between gap-2 text-[12px] text-muted mb-1"><span className="truncate">元の会話: 予約 API の壁打ち</span>{phone ? <span className="text-accent font-bold whitespace-nowrap py-2">元の箇所へ</span> : <ThMenuBtn n="1">元の箇所へ</ThMenuBtn>}</div>
+      <ThQuote text="在庫が足りないときは、予約を作らずにエラーを返します。" clamp={2} size={13} />
+    </div>
+  </div>;
+}
+function ThTalk({ phone }) {
+  const you = (txt) => phone
+    ? <div className="mt-3"><div className="text-[12px] text-muted text-right mb-1"><b className="text-accent">あなた</b> · 6分前</div><p className="ml-auto w-fit max-w-[85%] rounded-lg bg-sel px-3 py-2">{txt}</p></div>
+    : <div className="pl-3 mt-2 bg-raised rounded-r-lg" style={{ boxShadow: "inset 3px 0 0 var(--accent)" }}><div className="text-muted font-bold text-[12px]">あなた</div><p>{txt}</p></div>;
+  const ai = (lines) => phone
+    ? <div className="mt-3 border-l-2 border-line pl-3 space-y-2"><div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>
+    : <div className="pl-3 mt-2" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}><div className="text-muted font-bold text-[12px]">AI</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>;
+  return <>
+    {ai(["在庫が足りないときは 409 を返し、本文に足りない商品と残りの数を入れます。", "決めてほしいことが 1 つあります。", "Q1. 409 と 422 のどちらを返しますか?"])}
+    {you("ほかの API はどちらを使っている?")}
+    {ai(["注文の API が 409 を使っています。揃えるなら 409 です。"])}
+  </>;
+}
+/* PC のスレッドの表示: 見出しと操作のボタンは部品、会話の行はバッファ */
+function ThreadView({ closed }) {
+  return <div className="flex flex-col h-full min-h-0">
+    <ThHead st={closed ? "closed" : "working"} at={closed ? "1時間前" : "12秒前"} />
+    <div className="flex-1 min-h-0 overflow-auto px-3.5 py-2 text-[14px] leading-7"><ThTalk /></div>
+    <div className="shrink-0 border-t border-line bg-ground px-3 py-2" data-sketch-change="thread-ui:番号で押せる操作">
+      <div className="flex flex-wrap gap-2">{closed ? <ThMenuBtn n="i" main>再開する</ThMenuBtn> : <><ThMenuBtn n="i" main>返信する</ThMenuBtn><ThMenuBtn n="2">閉じるだけ</ThMenuBtn><ThMenuBtn n="3" danger>AI を止める</ThMenuBtn></>}</div>
+      <p className="mt-1.5 text-[12px] text-muted">番号を押して Enter で実行します。<span className="font-mono text-ink">Ctrl+h</span> で一覧へ戻ります。</p>
+    </div>
+  </div>;
+}
+/* スマホのスレッドの会話: 見出しは本文と一緒に流れ、書いているあいだは操作の段を隠す */
+function PhoneThreadChat({ typing, working }) {
+  return <div className="bg-surface h-[780px] flex flex-col text-[15px]">
+    <div className="flex items-center gap-2 px-3 h-14 border-b border-line shrink-0"><span className="text-accent text-[22px] leading-none">‹</span><div className="min-w-0 flex-1"><b className="block truncate text-[16px]">スレッド: 在庫が足りないときの応答は?</b><span className="text-[12px] text-muted">{working ? "作業中 · 12秒前" : "返事待ち · 2分前"}</span></div>{working && <span className="text-wait text-[13px] font-bold mr-1">止める</span>}<span className="text-muted text-[20px]">…</span></div>
+    <div className="flex-1 min-h-0 overflow-hidden"><div style={{ marginTop: typing ? -150 : 0 }}><ThHead phone st={working ? "working" : "idle"} at={working ? "12秒前" : "2分前"} /><div className="px-4 pb-3 leading-6"><ThTalk phone /></div></div></div>
+    <div className="border-t border-line px-3 pt-2 pb-3 bg-surface shrink-0">
+      {!typing && <div className="flex gap-2 mb-2" data-sketch-change="thread-ui:操作の段">{!working && <span className="flex-1 h-11 rounded-lg border border-line flex items-center justify-center text-[13px] font-bold">確定事項をまとめて終える</span>}<span className={`${working ? "flex-1 justify-center" : "px-3"} h-11 rounded-lg border border-line flex items-center text-[13px] font-bold`}>閉じるだけ</span></div>}
+      <div className="flex gap-2"><span className={`flex-1 h-11 rounded-lg border px-3 flex items-center ${typing ? "border-accent text-ink" : "border-line text-muted"}`}>{typing ? "409 に揃えて。本文の形も注文と同じに|" : "返事を書く"}</span><span className="h-11 px-4 rounded-lg bg-accent text-surface font-bold flex items-center">送る</span></div>
+    </div>
+    {typing && <div className="h-[260px] shrink-0 bg-[#d1d4db] flex items-center justify-center text-muted text-[13px]">キーボード</div>}
+  </div>;
+}
+/* 単独で撮る見本 (#screen=th--...) */
+function ThreadUiSample({ v }) {
+  const frame = (title, body) => <section className="flex flex-col border border-line bg-surface h-full">
+    <div className="relative h-9 shrink-0 pl-4 pr-2 text-[13px] flex items-center justify-between gap-3 text-ink font-bold border-b border-line"><span className="absolute left-[5px] top-1/2 -mt-[3px] w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true" /><span className="truncate min-w-0">{title}</span><span className="text-[12px] font-normal"><span className="font-mono">q</span><span className="text-muted ml-1">閉じる</span></span></div>
+    <div className="flex-1 min-h-0 overflow-hidden">{body}</div></section>;
+  const body = {
+    "view": frame("スレッド: 在庫が足りないときの応答は?", <ThreadView />),
+    "view-closed": frame("スレッド: 在庫が足りないときの応答は?", <ThreadView closed />),
+    "phone-list": <div className="bg-[#00000055] h-[780px] flex flex-col justify-end"><div className="bg-surface rounded-t-2xl max-h-[640px] overflow-hidden flex flex-col"><div className="flex items-center justify-between px-4 h-14 shrink-0"><b className="text-[16px]">スレッド</b><span className="text-[15px] text-muted">閉じる</span></div><div className="overflow-hidden"><ThreadList phone /></div></div></div>,
+    "phone-view": <PhoneThreadChat />,
+    "phone-view-working": <PhoneThreadChat working />,
+    "phone-view-typing": <PhoneThreadChat typing />,
+  }[v];
+  return <main data-sketch-screen={shownId} className={v.startsWith("phone") ? "bg-ground" : "bg-ground p-3"} style={{ height: v.startsWith("phone") ? 780 : 640 }}>{body}</main>;
+}
 function App() {
   const [p, setP] = useKept("page", "PC");
   useEffect(() => { syncScreen(); }, [p]);
@@ -5575,7 +5695,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 </body>
 </html>
