@@ -5088,6 +5088,7 @@ const SKETCH_VIEWS = {
   "pc-issueform": pc({ s: "issueForm", project: "shop-api", tab: 0 }),
   "pc-file": pc({ s: "file", project: "shop-api", file: "src/order/confirm.ts", tab: 0 }, "files"),
   "pc-file--tree-long": pc({ s: "file", project: "shop-api", file: "src/order/confirm.ts", tab: 0 }, "files", { keep: { "pc.longTitle": true }, once: { "pc.focus": "right" } }),
+  "pc-file--tree-system-open": pc({ s: "file", project: "shop-api", file: "src/order/confirm.ts", tab: 0 }, "files", { once: { "pc.focus": "right", "pc.msg": { t: "サーバーの Mac で開きました: docs" } } }),
   "pc-grep": pc({ s: "grep", tab: 0 }, null, { keep: { "pc.query": "reserve" } }),
   "pc-search": pc({ s: "search", tab: 0 }, null, { keep: { "pc.query": "在庫" } }),
   "pc-terminal": pc({ s: "terminal", tab: 0 }),

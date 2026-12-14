@@ -46,7 +46,7 @@ flowchart LR
 
 | プロセス | 役割 |
 | --- | --- |
-| 画面のサーバー | SPA の配信、API、WebSocket での配信、接続範囲の制御、ファイルの読み取りと検索、ターミナル、Web Push の送信。開発者の操作で行う `git` と `gh` の実行 (worktree の一覧・作成・削除、設計の差分、PR の取得と投稿、issue の取り込み) |
+| 画面のサーバー | SPA の配信、API、WebSocket での配信、接続範囲の制御、ファイルの読み取りと検索、ファイルツリーで選んだファイルかフォルダを open コマンドで開くこと、ターミナル、Web Push の送信。開発者の操作で行う `git` と `gh` の実行 (worktree の一覧・作成・削除、設計の差分、PR の取得と投稿、issue の取り込み) |
 | ランナー | 会話ごとの AI の実行 (Claude Code は Agent SDK、Codex は `codex app-server`)、会話のイベントの保存、自動フローの進行、AI がツールで渡した質問の受け取り (`features/recap.md`「質問の受け取り」)、利用枠の戻りを待つタイマー |
 
 - 2 つのプロセスは同じリポジトリの別の入口から起動する。データは同じ SQLite のファイルを共有する
@@ -306,6 +306,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/threads/:id/finish` | スレッドを終える (確定事項を指示としてストックに入れる) | `features/stock-thread.md` |
 | GET | `/api/conversations/:id/files` | ファイルツリー | `features/files.md` |
 | GET | `/api/conversations/:id/files/content` | ファイルの中身 | `features/files.md` |
+| POST | `/api/conversations/:id/files/open` | ファイルツリーの行のファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
 | GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像のファイル (Markdown の相対パスの画像) | `features/files.md` |
 | GET | `/api/local-images` | ローカルの画像のファイル (Markdown の絶対パスの画像。置き場所を問わず、画像のファイルだけを返す) | `features/files.md` |
 | GET | `/api/conversations/:id/search` | ファイルの中身と名前の検索 | `features/files.md` |
@@ -314,6 +315,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | GET | `/api/projects/:id/files/content` | プロジェクトのディレクトリのファイルの中身 | `features/files.md` |
 | GET | `/api/projects/:id/files/image` | プロジェクトのディレクトリの中の画像のファイル (Markdown の相対パスの画像) | `features/files.md` |
 | GET | `/api/projects/:id/search` | プロジェクトのディレクトリのファイルの中身と名前の検索 | `features/files.md` |
+| POST | `/api/projects/:id/files/open` | プロジェクトのディレクトリのファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
 | GET | `/api/conversations/:id/closing-summary` | 閉じる前に確かめる残り | `features/conversation-lifecycle.md` |
 | POST | `/api/conversations/:id/close` | 会話を閉じる | `features/conversation-lifecycle.md` |
 | DELETE | `/api/conversations/:id` | 会話を削除する | `features/conversation-lifecycle.md` |

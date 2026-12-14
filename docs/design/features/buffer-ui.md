@@ -837,6 +837,7 @@ type KeymapEntry = {
 | `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
 | `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
+| `x` | `files.system-open` | サーバーの Mac で開く。カーソルの行のファイルかフォルダを open コマンドに渡す | Normal (ファイルツリー) | `files` |
 | `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする | Normal、Visual | `stock-thread` |
 | `Space l` | `stock.list` | ストックの一覧 | Normal | `stock-thread` |
 | `Space s a` / `Space s q` / `Space s c` | `stock.send.all` / `stock.send.questions` / `stock.send.instructions` | ストックを全部 / 質問だけ / 指示だけ送る | Normal | `stock-thread` |
@@ -951,7 +952,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`stock.publish`、`thread.list`、`subagent.list` |
 | 状況を思い出す | `recap.recent` |
-| そのほか | `menu.prev`、`menu.next`、`cmdline`、`issue.new`、`timeline.open`、`timeline.next`、`timeline.prev`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
+| そのほか | `menu.prev`、`menu.next`、`cmdline`、`issue.new`、`timeline.open`、`timeline.next`、`timeline.prev`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |
 | 移動と選択 (Vim と同じ) | 組み込みのキー (「既定の割り当て」の表の下の一覧) と、その一覧に無い `Ctrl+f` `Ctrl+b` `←` `→` `↓` `↑` (「ターミナルの Normal モード」の表のキー)。部品のウィンドウで何もしないキーには「バッファだけ」と書く (メニューの行と画像の行の `h` / `l` と、ファイルツリーの `l` / `h` はアプリの動作の節に出る)。ターミナルの Normal モードで使えるキーには、使える場所に「ターミナルの Normal モード」も書く |
