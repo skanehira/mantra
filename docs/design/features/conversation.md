@@ -1287,7 +1287,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 開発者の題名の変更 (会話の直列処理で題名と変えた時刻を書き、`conversation_parts` (`title`) を知らせる。スレッドなら親の会話に `conversation_parts` (`threads`) も知らせる) | ユースケース | `src/runner/modules/conversation/usecase/rename-title.ts` | 作る |
 | 題名と変えた時刻を書く口。要約の書き換え・仮の題名の書き込み・最初の指示の取り消しで題名を空に戻す処理に、変えた時刻が空であることを条件に足す → conversations (`title`、`title_edited_at`) | ドメインの Port とインフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | `conversations.title_edited_at` の列とマイグレーション | インフラ | `src/shared/db/schema.ts` | 足す |
-| 題名の変更のユースケースの組み立てと、`POST /conversations/:id/title` からの呼び出し | 組み立て | `src/runner/app.ts` | 足す |
+| 題名の変更のユースケースを会話の実行の操作として持たせ、`POST /conversations/:id/title` から呼ぶ | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 題名の欄の遷移 (「状態機械: 題名の欄」の表。入出力を持たない関数) | ドメイン | `src/front/lib/conversation/title-field.ts` | 作る |
 | 会話の設定のフォームに題名の欄と「変える」を足し、Tab で移る項目に入れる。PC とスマホで共用する | UI | `src/front/components/conversation/ConversationSettings.tsx` | 足す |
 | 題名を変える API の呼び出しと、保存した題名の反映 | UI | `src/front/lib/conversation/api.ts`、`src/front/lib/conversation/conversation-store.ts` | 足す |
