@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { ServerMessage } from "../../../shared/ws";
 import {
+  allWorkspacesId,
+  allWorkspacesName,
   defaultWorkspaceId,
   type Workspace,
   type WorkspaceTarget,
@@ -78,6 +80,15 @@ async function allowed(
     if (thread) return api.contains(space.id, "conversation", thread);
   }
   return true;
+}
+
+function withAll(spaces: Workspace[]): Workspace[] {
+  const all = {
+    id: allWorkspacesId,
+    name: allWorkspacesName,
+    projectIds: spaces.flatMap((space) => space.projectIds),
+  };
+  return [all, ...spaces];
 }
 
 function sameMembers(left: Workspace, right: Workspace | undefined): right is Workspace {
@@ -237,16 +248,17 @@ export function createWorkspaceStore({
     try {
       const spaces = await api.list();
       if (request !== state.request || state.phase !== "checking") return;
-      rememberMembers(spaces);
+      const choices = withAll(spaces);
+      rememberMembers(choices);
       const saved = target.saved;
       const moved =
         saved &&
-        spaces.find((s) => s.id === saved.workspaceId && s.projectIds.includes(saved.project));
+        choices.find((s) => s.id === saved.workspaceId && s.projectIds.includes(saved.project));
       const firstVisit =
         !receivedChoices && target.id === null && storage.getItem(choicesShownKey) !== "1";
       const space =
         moved ??
-        spaces.find((s) => s.id === target.id) ??
+        choices.find((s) => s.id === target.id) ??
         (target.deleted ? spaces.find((s) => s.id === defaultWorkspaceId) : undefined) ??
         (firstVisit && spaces.length === 1 ? spaces[0] : undefined);
       const revision = space ? memberships.get(space.id)!.revision : 0;
@@ -269,7 +281,8 @@ export function createWorkspaceStore({
         await verify(event, target, show);
         return;
       }
-      const effect = send({ type: "response", request, selected: !!space });
+      const all = space?.id === allWorkspacesId;
+      const effect = send({ type: "response", request, selected: !!space && !all, all });
       if (effect === "none") return;
       acceptChoices(spaces);
       if (!space) {
@@ -329,7 +342,7 @@ export function createWorkspaceStore({
     try {
       const spaces = await api.list();
       if (id !== candidates) return;
-      const current = spaces.find((s) => s.id === snapshot.selected?.id);
+      const current = withAll(spaces).find((s) => s.id === snapshot.selected?.id);
       if (snapshot.selected && !sameMembers(snapshot.selected, current)) return refresh();
       acceptChoices(spaces);
       publish(spaces, current ?? null);

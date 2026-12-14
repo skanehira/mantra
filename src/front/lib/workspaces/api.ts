@@ -1,4 +1,5 @@
 import {
+  allWorkspacesId,
   workspaceSchema,
   workspaceProjectsSchema,
   type Workspace,
@@ -17,6 +18,7 @@ const scopedPaths = new Set([
   "/api/search",
 ]);
 export function scopedRequest(request: typeof fetch, id: string): typeof fetch {
+  if (id === allWorkspacesId) return request;
   return (input, init) => {
     if (
       typeof input === "string" &&

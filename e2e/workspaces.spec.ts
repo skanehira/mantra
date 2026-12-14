@@ -139,3 +139,60 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     db.close();
   }
 });
+
+test("左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースの会話と issue が並ぶ", async ({
+  page,
+}) => {
+  const home = process.env.SUKUNA_E2E_HOME!;
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  const space = "00000000000000000000000044";
+  const conversation = "00000000000000000000000121";
+  const issue = "00000000000000000000000122";
+  const tree = page.getByRole("region", { name: "sukuna" });
+  const board = page.getByRole("region", { name: "一覧", exact: true });
+  const menu = page
+    .locator("[data-tree-panel]")
+    .getByRole("button", { name: "ワークスペース", exact: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (["error", "warning"].includes(message.type())) errors.push(message.text());
+  });
+  try {
+    db.prepare("INSERT INTO workspaces VALUES (?, '個人開発', 10)").run(space);
+    db.prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('all-notes','notes-cli',?,'main',?)",
+    ).run(join(home, "notes-cli"), space);
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES (?,'all-notes','chat',?,'目次を整える',?)",
+    ).run(conversation, join(home, "notes-cli"), Date.now());
+    db.prepare(
+      "INSERT INTO issues (id,project_id,number,title,state,created_at,updated_at) VALUES (?,'e2e-shop-api',4401,'返品の受付を足す','triage',?,?)",
+    ).run(issue, Date.now(), Date.now());
+    await page.goto("/");
+    await page.getByRole("button", { name: "デフォルト" }).click();
+    const personal = board.getByRole("option").filter({ hasText: "目次を整える" });
+    const original = board.getByRole("option").filter({ hasText: "返品の受付を足す" });
+    await expect(original.first()).toBeVisible();
+    await expect(personal).toHaveCount(0);
+    await capture(page, "デフォルトだけを表示した一覧");
+    await menu.click();
+    const all = page.getByRole("button", { name: "すべてのワークスペース" });
+    await expect(all).toBeVisible();
+    await capture(page, "候補の先頭のすべてのワークスペース");
+    await all.click();
+    await expect(tree.getByRole("button").filter({ hasText: "notes-cli" }).first()).toBeVisible();
+    await expect(tree.getByRole("button").filter({ hasText: "shop-api" }).first()).toBeVisible();
+    await expect(personal.first()).toBeVisible();
+    await expect(original.first()).toBeVisible();
+    await capture(page, "全ワークスペースの会話と issue が並ぶツリーと一覧");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    db.prepare("DELETE FROM issues WHERE id=?").run(issue);
+    db.prepare("DELETE FROM conversations WHERE id=?").run(conversation);
+    db.prepare("DELETE FROM projects WHERE id='all-notes'").run();
+    db.prepare("DELETE FROM workspaces WHERE id=?").run(space);
+    db.close();
+  }
+});

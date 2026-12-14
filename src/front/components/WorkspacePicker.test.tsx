@@ -3,12 +3,12 @@ import { inboxFixture } from "../lib/inbox.test-support";
 import { fullMotion } from "./working-line";
 import { workspaceTab } from "../lib/workspaces/store.test-support";
 import { createWorkspaceApi } from "../lib/workspaces/api";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { it, expect, vi } from "vite-plus/test";
 import { BufferController } from "../buffer/controller";
 import { Layout } from "../buffer/Layout";
-import { createWorkspaceStore } from "../lib/workspaces/store";
+import { createWorkspaceStore, type WorkspaceDisplay } from "../lib/workspaces/store";
 import { createProjectSettingsApi } from "../lib/project-settings-api";
 import { attachScreenMessages } from "../shell/MessagesWindow";
 import { ChooseWorkspace, registerWorkspaceControls } from "./WorkspacePicker";
@@ -748,6 +748,7 @@ it("表示先の作成を開くボタンに戻り、作成欄のキャンセル�
   const menu = () => screen.getByRole("button", { name: "ワークスペース" });
   fireEvent.click(menu());
   fireEvent.keyDown(screen.getByRole("button", { pressed: true }), { key: "k" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "すべてのワークスペース" }), { key: "k" });
   await drop("q");
   const create = screen.getByRole("button", { name: "ワークスペースを作成" });
   expect(create).toHaveFocus();
@@ -1119,6 +1120,7 @@ it("表示中の所属が削除されたら候補が 1 件でも選び直しを�
   ).toBeVisible();
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "選んでください",
+    "すべてのワークスペース",
     "個人",
     "＋ ワークスペースを作成",
   ]);
@@ -1432,3 +1434,196 @@ it.each(["登録先のワークスペース", "ワークスペース"])(
     expect([box().selectionStart, box().selectionEnd]).toEqual([1, 4]);
   },
 );
+
+it("左上の候補の先頭で「すべてのワークスペース」を選ぶと、チェックを付けて移動と削除を出さず、作成したら新しい空の一覧に切り替える", async () => {
+  const { store } = await setup();
+  const toggle = screen.getByRole("button", { name: "ワークスペース" });
+  fireEvent.click(toggle);
+  const choices = screen.getByRole("group", { name: "ワークスペースの候補" });
+  expect(
+    within(choices)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([
+    "すべてのワークスペース",
+    "仕事✓",
+    "個人",
+    "＋ ワークスペースを作成",
+    "登録済みのプロジェクトを移す",
+    "このワークスペースを削除",
+  ]);
+  await act(async () =>
+    within(choices).getByRole("button", { name: "すべてのワークスペース" }).click(),
+  );
+  expect([store.snapshot().selected, toggle.textContent]).toEqual([
+    { id: "all", name: "すべてのワークスペース", projectIds: ["p"] },
+    "すべてのワークスペース",
+  ]);
+  fireEvent.click(toggle);
+  expect(
+    within(screen.getByRole("group", { name: "ワークスペースの候補" }))
+      .getAllByRole("button")
+      .map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+  ).toEqual([
+    ["すべてのワークスペース✓", "true"],
+    ["仕事", "false"],
+    ["個人", "false"],
+    ["＋ ワークスペースを作成", null],
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
+  await act(async () => screen.getByRole("button", { name: "作成" }).click());
+  expect(store.snapshot().selected).toEqual({ id: "c", name: "読書会", projectIds: [] });
+});
+
+it("「すべてのワークスペース」という名前は作成欄で送る前に使用中として断り、入力を残す", async () => {
+  const create = vi.fn();
+  const store = createWorkspaceStore({
+    storage: { getItem: () => null, setItem: () => {} },
+    display: () => {},
+    api: {
+      list: async () => [
+        { id: "a", name: "仕事", projectIds: [] },
+        { id: "b", name: "個人", projectIds: [] },
+      ],
+      create,
+      homeTerminal: async () => false,
+      contains: async () => true,
+    },
+  });
+  await store.open("/");
+  render(<ChooseWorkspace store={store} retry={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "ワークスペースを作成" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "名前" }), {
+    target: { value: " すべてのワークスペース " },
+  });
+  await act(async () => screen.getByRole("button", { name: "作成" }).click());
+  expect([
+    screen.getByRole("alert").textContent,
+    screen.getByRole<HTMLInputElement>("textbox", { name: "名前" }).value,
+    create.mock.calls,
+  ]).toEqual(["この名前は使用中です。", " すべてのワークスペース ", []]);
+});
+
+it("保存した選択のない新しいタブでは「すべて」を選ばずに候補の先頭に置き、フォーカスは最初のワークスペースに置き、選ぶと全プロジェクトを表示する", async () => {
+  const screens: (WorkspaceDisplay | null)[] = [];
+  const store = createWorkspaceStore({
+    storage: { getItem: () => null, setItem: () => {} },
+    display: (next) => screens.push(next),
+    api: {
+      list: async () => [
+        { id: "a", name: "仕事", projectIds: ["p"] },
+        { id: "b", name: "個人", projectIds: ["q"] },
+      ],
+      create: async () => ({ id: "c", name: "読書会", projectIds: [] }),
+      homeTerminal: async () => false,
+      contains: async () => true,
+    },
+  });
+  await store.open("/");
+  render(<ChooseWorkspace store={store} retry={() => {}} />);
+  expect(screen.getByRole("button", { name: "仕事" })).toHaveFocus();
+  expect([screens, screen.getAllByRole("button").map((button) => button.textContent)]).toEqual([
+    [null],
+    ["選んでください", "すべてのワークスペース", "仕事", "個人", "＋ ワークスペースを作成"],
+  ]);
+  await act(async () => screen.getByRole("button", { name: "すべてのワークスペース" }).click());
+  expect(screens).toEqual([
+    null,
+    {
+      space: { id: "all", name: "すべてのワークスペース", projectIds: ["p", "q"] },
+      url: "/",
+      reset: true,
+    },
+  ]);
+});
+
+it("「すべて」の表示中に登録欄を開くと登録先を空で始め、選んだ先に登録しても表示先を変えずにそのプロジェクトの設定を開く", async () => {
+  const spaces = [
+    { id: "a", name: "仕事", projectIds: ["p"] },
+    { id: "b", name: "個人", projectIds: new Array<string>() },
+  ];
+  const screens: (WorkspaceDisplay | null)[] = [];
+  const store = createWorkspaceStore({
+    storage: { getItem: () => "all", setItem: () => {} },
+    display: (next) => screens.push(next),
+    api: {
+      list: async () => spaces.map((space) => ({ ...space, projectIds: [...space.projectIds] })),
+      create: async () => ({ id: "c", name: "読書会", projectIds: [] }),
+      homeTerminal: async () => false,
+      contains: async () => true,
+    },
+  });
+  await store.open("/");
+  const request = vi.fn<typeof fetch>(async (url, init) => {
+    if (url === "/api/projects" && init?.method === "POST") {
+      spaces[1]!.projectIds.push("new");
+      const project = { id: "new", name: "new", path: "/work/new" };
+      return Response.json({
+        project: { ...project, usesGithub: false, defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      });
+    }
+    return Response.json({ entries: [], repository: false, status: "listed", truncated: false });
+  });
+  const controller = new BufferController();
+  registerWorkspaceControls(
+    controller,
+    store,
+    createProjectSettingsApi(request),
+    createWorkspaceApi(request),
+  );
+  render(<Layout controller={controller} tree={<div>ツリー</div>} main={<div>一覧</div>} />);
+  act(() => controller.options.workspace?.register());
+  const target = screen.getByRole("button", { name: "登録先のワークスペース" });
+  fireEvent.keyDown(target, { key: "Tab" });
+  expect([
+    target.getAttribute("aria-expanded"),
+    target.textContent,
+    screen.getByPlaceholderText("登録先を確定すると入力できます").closest("label")?.textContent,
+  ]).toEqual([
+    "false",
+    "選んでください",
+    "プロジェクトのパス Git リポジトリEnter 登録先を選ぶ　Esc キャンセル",
+  ]);
+  expect(target).toHaveFocus();
+  fireEvent.keyDown(target, { key: "Enter" });
+  expect([
+    within(screen.getByRole("group", { name: "ワークスペースの候補" }))
+      .getAllByRole("button")
+      .map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+    screen.getByPlaceholderText("登録先を確定すると入力できます").closest("label")?.textContent,
+  ]).toEqual([
+    [
+      ["仕事", "false"],
+      ["個人", "false"],
+      ["＋ ワークスペースを作成", null],
+    ],
+    "プロジェクトのパス Git リポジトリ",
+  ]);
+  await act(async () => screen.getByRole("button", { name: "個人" }).click());
+  await act(async () => controller.replacePromptText("/work/new"));
+  await act(async () => screen.getByRole("button", { name: "登録する" }).click());
+  expect([
+    request.mock.calls.filter(([url]) => url === "/api/projects").map(([, init]) => init?.body),
+    store.snapshot().selected?.id,
+    screens.at(-1),
+  ]).toEqual([
+    [JSON.stringify({ path: "/work/new", workspaceId: "b" })],
+    "all",
+    {
+      space: { id: "all", name: "すべてのワークスペース", projectIds: ["p", "new"] },
+      url: "/settings?project=new",
+      reset: true,
+    },
+  ]);
+});
+
+it("空の一覧の移動ボタンは、ワークスペースの表示中だけ出し、「すべて」の表示中は出さない", async () => {
+  const { controller, store } = await setup();
+  const { container } = render(<>{controller.options.workspace?.moveButton}</>);
+  expect(container.textContent).toBe("登録済みのプロジェクトを移す");
+  await act(async () => store.select("all"));
+  expect(container.textContent).toBe("");
+});

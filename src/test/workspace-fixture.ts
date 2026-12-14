@@ -77,6 +77,24 @@ export function workspaceFixture() {
     move(id: string, destination: string) {
       sqlite.prepare("UPDATE projects SET workspace_id = ? WHERE id = ?").run(destination, id);
     },
+    unregister(this: void, id: string) {
+      sqlite.prepare("UPDATE projects SET removed_at = 1 WHERE id = ?").run(id);
+    },
+    seedTargets(this: void) {
+      const conversation = "00000000000000000000000011";
+      const issue = "00000000000000000000000012";
+      sqlite
+        .prepare(
+          "INSERT INTO conversations(id,project_id,kind,cwd,title) VALUES(?,'q','chat','/','注文の会話')",
+        )
+        .run(conversation);
+      sqlite
+        .prepare(
+          "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES (?,'p',1,'予約の issue','draft',1,1)",
+        )
+        .run(issue);
+      return { conversation, issue };
+    },
     setKeymap() {
       sqlite.prepare("INSERT INTO settings(key,value) VALUES ('keymap',?)").run(
         JSON.stringify({

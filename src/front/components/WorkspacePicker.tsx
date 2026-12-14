@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import {
+  allWorkspacesId,
+  allWorkspacesName,
   defaultWorkspaceId,
   workspaceNameSchema,
   type Workspace,
@@ -53,6 +55,7 @@ type PickerControl =
 type Creation = { text: string; error: string; saving: boolean };
 const missingWorkspace =
   "作成したワークスペースを確認できませんでした。選び直してから、もう一度お試しください。";
+const allChoice: Workspace = { id: allWorkspacesId, name: allWorkspacesName, projectIds: [] };
 
 function selectionOf(input: HTMLInputElement) {
   return [input.selectionStart, input.selectionEnd, input.selectionDirection ?? "none"] as const;
@@ -102,7 +105,7 @@ function createNameForm() {
       (
         target ??
         controls.find((item) => item.matches("[aria-pressed=true]")) ??
-        controls[0]
+        controls.find((item) => item.dataset.workspaceControl !== `workspace:${allWorkspacesId}`)
       )?.focus();
     },
     subscribe(this: void, listener: () => void) {
@@ -122,6 +125,10 @@ function createNameForm() {
       if (!input || input.saving) return;
       const { text } = input;
       const parsed = workspaceNameSchema.safeParse(text);
+      if (parsed.data === allWorkspacesName) {
+        set({ ...input, error: "この名前は使用中です。" });
+        return;
+      }
       if (!parsed.success) {
         set({
           ...input,
@@ -226,9 +233,10 @@ function WorkspacePicker({
       return;
     }
     if (creating) return;
-    if (!open && register && selected && (event.key === "Enter" || event.key === "Tab")) {
+    if (!open && register && (event.key === "Enter" || event.key === "Tab")) {
       event.preventDefault();
-      pick(selected);
+      if (selected) pick(selected);
+      else if (event.key === "Enter") change(true);
       return;
     }
     const delta =
@@ -248,10 +256,13 @@ function WorkspacePicker({
     );
     const index = items.findIndex((option) => option === event.target);
     const next =
-      index === 0 && delta < 0 ? spaces.length : (index + delta + items.length) % items.length;
+      index === 0 && delta < 0
+        ? items.findIndex((option) => option.dataset.workspaceControl === "create")
+        : (index + delta + items.length) % items.length;
     items[next]?.focus();
   }
   const label = register ? "登録先のワークスペース" : "ワークスペース";
+  const showingAll = selected?.id === allWorkspacesId;
   return (
     <div
       className="relative min-w-0 text-[13px]"
@@ -294,6 +305,7 @@ function WorkspacePicker({
         {selected ? (
           <WorkspaceName
             name={selected.name}
+            all={showingAll}
             index={Math.max(
               0,
               spaces.findIndex((item) => item.id === selected.id),
@@ -369,6 +381,21 @@ function WorkspacePicker({
             </form>
           ) : (
             <>
+              {register ? null : (
+                <div className="mb-1 border-b border-line pb-1">
+                  <button
+                    type="button"
+                    {...form.control(`workspace:${allWorkspacesId}`)}
+                    aria-pressed={showingAll}
+                    aria-label={allWorkspacesName}
+                    className={`flex h-9 w-full items-center justify-between rounded px-2 focus-visible:outline-offset-[-2px] ${showingAll ? "bg-indigo-50 font-bold text-accent" : "hover:bg-raised"}`}
+                    onClick={() => pick(allChoice)}
+                  >
+                    <WorkspaceName name={allWorkspacesName} index={0} all />
+                    {showingAll ? "✓" : null}
+                  </button>
+                </div>
+              )}
               <div className="max-h-48 overflow-auto">
                 {spaces.map((space, index) => {
                   const active = space.id === selected?.id;
@@ -399,7 +426,7 @@ function WorkspacePicker({
               >
                 <span aria-hidden="true">＋ </span>ワークスペースを作成
               </button>
-              {move && spaces.length > 1 ? (
+              {move && !showingAll && spaces.length > 1 ? (
                 <button
                   type="button"
                   {...form.control("move")}
@@ -421,7 +448,7 @@ function WorkspacePicker({
                   {moveLabel}
                 </button>
               ) : null}
-              {remove && selected && selected.id !== defaultWorkspaceId ? (
+              {remove && selected && selected.id !== defaultWorkspaceId && !showingAll ? (
                 <div className="mt-1 border-t border-line pt-1">
                   <button
                     type="button"
@@ -664,7 +691,7 @@ export function registerWorkspaceControls(
           }
           controller={controller}
           store={store}
-          target={draft.target ?? current}
+          target={draft.target ?? (current.id === allWorkspacesId ? undefined : current)}
           confirmed={!!draft.target}
           initialFocus={draft.focus}
           submitFocus={(focused) => {
@@ -705,7 +732,7 @@ export function registerWorkspaceControls(
         const operation = store.operation();
         try {
           const sent = await store.save(
-            workspaceId,
+            store.snapshot().selected?.id === allWorkspacesId ? allWorkspacesId : workspaceId,
             async () => {
               const result = await api.register(path, workspaceId);
               return { project: result.project.id, note: result.notes.join(" / ") };
@@ -928,7 +955,7 @@ function Registration({
   open: boolean;
   cancel: () => void;
   editor: ReactNode;
-  target: Workspace;
+  target: Workspace | undefined;
   choose: (space: Workspace | undefined) => void;
   confirmed: boolean;
   initialFocus: RegistrationDraft["focus"];
@@ -973,7 +1000,7 @@ function Registration({
           register
           form={form}
           controller={controller}
-          selected={target}
+          selected={target ?? null}
           open={open}
           button={button}
           change={(value, restore = true) => {
@@ -996,6 +1023,11 @@ function Registration({
               disabled
               placeholder="登録先を確定すると入力できます"
             />
+            {target || open ? null : (
+              <div className="mt-1.5 font-normal text-muted">
+                Enter 登録先を選ぶ　Esc キャンセル
+              </div>
+            )}
           </label>
         )}
       </div>

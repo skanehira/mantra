@@ -3,6 +3,7 @@ import type { BufferController, FeatureModal } from "../buffer/controller";
 import type { ProjectSettingsApi } from "../lib/project-settings-api";
 import type { WorkspaceStore } from "../lib/workspaces/store";
 import type { WorkspaceActions } from "../lib/workspaces/api";
+import { allWorkspacesId } from "../../shared/api/workspaces";
 import { WorkspaceName } from "./WorkspaceName";
 import { projectColor } from "../lib/project-color";
 
@@ -20,8 +21,8 @@ export function MoveButton({
   button: React.RefObject<HTMLButtonElement | null>;
   open: () => void;
 }) {
-  const { spaces } = useSyncExternalStore(store.subscribe, store.snapshot);
-  return spaces.length > 1 ? (
+  const { spaces, selected } = useSyncExternalStore(store.subscribe, store.snapshot);
+  return spaces.length > 1 && selected?.id !== allWorkspacesId ? (
     <button
       type="button"
       className="rounded-md border border-line bg-surface px-4 py-2 text-sm font-bold hover:bg-ground"

@@ -1,5 +1,6 @@
 import { it, expect, vi } from "vite-plus/test";
 import { createWorkspaceApi, scopedRequest } from "./api";
+import { workspaceTab } from "./store.test-support";
 it("PC の横断 GET だけに workspaceId を足して元の検索条件と書き込みを保つ", async () => {
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
   const request = scopedRequest(fetcher, "a");
@@ -50,4 +51,11 @@ it("プロジェクトから先に開いた共有シェルは、ホームから�
     await api.homeTerminal("discarded", "B"),
     await api.homeTerminal("other", "B"),
   ]).toEqual([true, false, false]);
+});
+it("「すべて」の表示中は、ツリーの要対応とプロジェクトを全ワークスペースのプロジェクトで求める", async () => {
+  const { store, screens, requestApi } = await workspaceTab("work");
+  await store.select("all");
+  const request = scopedRequest(requestApi, screens.at(-1)!.space.id);
+  const tree = (await (await request("/api/projects")).json()) as { projects: { id: string }[] };
+  expect(tree.projects.map(({ id }) => id)).toEqual(["p", "q"]);
 });

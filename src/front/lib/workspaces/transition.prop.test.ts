@@ -9,11 +9,12 @@ const events: TabEvent[] = [
   { type: "navigate" },
   { type: "history" },
   { type: "request" },
-  { type: "response", request: 1, selected: true },
-  { type: "response", request: 1, selected: false },
+  { type: "response", request: 1, selected: true, all: false },
+  { type: "response", request: 1, selected: false, all: false },
+  { type: "response", request: 1, selected: false, all: true },
   { type: "failure", request: 1 },
   { type: "failure", request: 0 },
-  { type: "response", request: 0, selected: true },
+  { type: "response", request: 0, selected: true, all: false },
   { type: "changed", membership: true },
   { type: "changed", membership: false },
   { type: "resize" },
@@ -46,7 +47,8 @@ function command(event: TabEvent): fc.Command<Model, Real> {
         model.phase === "checking" &&
         event.request === model.version
       ) {
-        model.phase = event.type === "response" && event.selected ? "visible" : "unselected";
+        model.phase =
+          event.type === "response" && (event.selected || event.all) ? "visible" : "unselected";
         model.failed = event.type === "failure";
         effect = model.failed ? "retry" : model.phase === "visible" ? "show" : "choose";
       }
@@ -59,7 +61,7 @@ function command(event: TabEvent): fc.Command<Model, Real> {
   };
 }
 test.prop([fc.commands(events.map((event) => fc.constant(command(event))))])(
-  "タブの全状態から各操作と続く出来事を適用し、最新の確認だけを表示する",
+  "タブの全状態から各操作と続く出来事を適用し、最新の確認だけを表示し、「すべて」は常に表示する",
   (commands) => {
     for (const phase of phases)
       for (const event of events) {

@@ -17,7 +17,7 @@ export type TabEvent =
         | "hide";
     }
   | { type: "changed"; membership: boolean }
-  | { type: "response"; request: number; selected: boolean }
+  | { type: "response"; request: number; selected: boolean; all: boolean }
   | { type: "failure"; request: number };
 type Transition = {
   state: TabState;
@@ -37,10 +37,9 @@ export function transition(state: TabState, event: TabEvent): Transition {
         return { state, effect: "none" };
       if (event.type === "failure")
         return { state: { ...state, phase: "unselected", failed: true }, effect: "retry" };
-      return {
-        state: { ...state, phase: event.selected ? "visible" : "unselected" },
-        effect: event.selected ? "show" : "choose",
-      };
+      return event.selected || event.all
+        ? { state: { ...state, phase: "visible" }, effect: "show" }
+        : { state: { ...state, phase: "unselected" }, effect: "choose" };
     case "resize":
     case "hide":
       return { state, effect: "none" };

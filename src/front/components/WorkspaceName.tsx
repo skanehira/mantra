@@ -8,14 +8,18 @@ export function WorkspaceName({
   name,
   index,
   full = false,
+  all = false,
 }: {
   name: string;
   index: number;
   full?: boolean;
+  all?: boolean;
 }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className={`shrink-0 rounded p-0.5 ${colors[index % colors.length]}`}>
+      <span
+        className={`shrink-0 rounded p-0.5 ${all ? "bg-raised text-ink" : colors[index % colors.length]}`}
+      >
         <svg
           width="16"
           height="16"
@@ -26,7 +30,13 @@ export function WorkspaceName({
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
+          <path
+            d={
+              all
+                ? "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
+                : "m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"
+            }
+          />
         </svg>
       </span>
       <span className={full ? "min-w-0 break-all" : "truncate"}>{name}</span>
