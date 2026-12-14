@@ -1031,7 +1031,7 @@ const TASK_DETAIL = [
 /* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。組み込みのキーとコマンドは — */
 const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を実行する (例: 2 Enter)": "open", "送る": "prompt.submit", "その選択肢で答える": "open" };
 const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space b": "conversation.list", "Space z": "conversation.close",
-  "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Space w": "workspace.select", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
+  "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
   "Space q": "stock.question", "Space c": "stock.instruct", "Space l": "stock.list", "cc / dd": "item.edit / item.delete", "u": "item.undo", "]c / [c": "mark.next / mark.prev", "Space s a": "stock.send.all",
   "Space r": "thread.list", "Space a": "subagent.list", "Space i": "recap.recent", "Space o": "issue.new", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
   "Space k": "worktree.list", "Space g": "terminal.open", "Ctrl+]": "terminal.normal" };
@@ -1048,7 +1048,7 @@ const HELP = [
   { k: "head", t: "開く・戻る" },
   hk("go", "カーソルの下のリンクを開く", "会話・スレッド・サブエージェント・Markdown ファイル", "link.open"),
   hk("Enter", "開く・選ぶ"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"), hk("Ctrl+l / Ctrl+h", "issue の中の次 / 前の表示へ", "issue (主のウィンドウ)"),
-  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space n", "会話を始める"), hk("Space b", "会話とスレッドの一覧 (閉じたものを含む)"), hk("Space z", "会話を締めくくる", "会話"),
+  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space b", "会話とスレッドの一覧 (閉じたものを含む)"), hk("Space z", "会話を締めくくる", "会話"),
   { k: "head", t: "設定と左のツリー" },
   hk("Tab / Shift+Tab", "次 / 前の操作先へ", "設定と左のツリー", "—"),
   hk("j / k、↓ / ↑", "次 / 前の項目へ", "設定と左のツリー", "—"),
@@ -1159,6 +1159,7 @@ const KEY_EXAMPLES = {
     "link.open": ["カーソルの下のリンクを開く", "go"],
     "tree.toggle": ["左のツリーを開閉する", "<Leader>m"],
     "workspace.select": ["ワークスペースを選ぶ", "<Leader>w"],
+    "switcher.open": ["切り替えの窓を開く", "<Leader>p"],
     "prompt.open": ["入力欄を開く", "i a"],
     "timeline.open": ["タイムラインを開く", "<Leader>t"],
     "terminal.open": ["ターミナルを開く", "<Leader>g"],
@@ -1545,7 +1546,7 @@ const KEYS = [
   ["<Space>q", "question"], ["<Space>c", "instruct"], ["<Space>sq", "sendq"], ["<Space>sc", "sendc"], ["<Space>sa", "senda"],
   ["<Space>i", "recent"],
   ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>b", "convs"], ["<Space>z", "closeconv"], ["<Space>,", "providerMenu"], ["<Space>k", "worktree"],
-  ["<Space>h", "home"], ["<Space>o", "issueForm"], ["<Space>g", "terminal"], ["<Space>/", "grep"], ["<Space>f", "search"], ["<Space>n", "starter"], ["<Space>u", "notifications"], ["<Space>w", "workspaceSelect"], ["<Space>m", "treeToggle"], ["<Space>x", "stop"],
+  ["<Space>h", "home"], ["<Space>o", "issueForm"], ["<Space>g", "terminal"], ["<Space>/", "grep"], ["<Space>f", "search"], ["<Space>n", "starter"], ["<Space>u", "notifications"], ["<Space>w", "workspaceSelect"], ["<Space>p", "switcher"], ["<Space>m", "treeToggle"], ["<Space>x", "stop"],
 ];
 Vim.unmap("<Space>");
 Vim.unmap("<C-w>", "normal");
@@ -1561,6 +1562,7 @@ const WHICH = [
   ["z", "会話を締めくくる"], [",", "会話の設定"], ["o", "issue を作る"], ["k", "worktree"],
   ["g", "ターミナル", "terminal.open"], ["h", "一覧", "home"], ["u", "通知", null, "0:通知を開くキー"],
   ["w", "ワークスペースを選ぶ", "workspace.select"],
+  ["p", "切り替えの窓", "switcher.open", "switch:開くキー"],
   ["m", "ツリーを開く・閉じる", "tree.toggle", "tree-toggle:開閉のキー"], ["x", "AI を止める"],
   ["", "入力欄を開く", "prompt.open"], ["", "閉じる", "right.close"],
 ];
@@ -2522,6 +2524,141 @@ function moveResumeFocus(event) {
   const current = controls.indexOf(document.activeElement);
   controls[(current + offset + controls.length) % controls.length]?.focus();
 }
+/* 切り替えの窓 (提案): ワークスペース・プロジェクト・会話・issue を名前と題名の離れた文字で絞って開く */
+const SW_KINDS = ["すべて", "ワークスペース", "プロジェクト", "会話", "issue"];
+const SW_PCOLOR = { "shop-api": "#0f766e", "booking-web": "#7c3aed", "notes-cli": "#a16207", "rust-book-notes": "#be185d" };
+/* sign: wait=判断待ち ? / ask=指示待ち › / work=作業中 ✻ */
+const SW_ROWS = [
+  { kind: "issue", title: "#42 在庫の引き当てを追加する", space: "仕事", project: "shop-api", sign: "wait", unread: true, state: "設計レビュー", ago: "12分前", detail: ["設計の承認", "優先度: 高"] },
+  { kind: "issue", title: "#44 返金の扱いを決める", space: "仕事", project: "shop-api", sign: "wait", state: "停止中", ago: "3時間前", detail: ["利用枠切れで停止", "優先度: 高"] },
+  { kind: "issue", title: "#8 カレンダーの祝日表示", space: "仕事", project: "booking-web", sign: "wait", state: "実装中", ago: "25分前", detail: ["merge 前の確認", "優先度: なし"] },
+  { kind: "プロジェクト", title: "shop-api", space: "仕事", counts: "?3 ›1 ✻2", detail: ["会話 3 件 · issue 7 件", "自動フロー: 動いている"] },
+  { kind: "会話", title: "README の見直し", space: "個人開発", project: "notes-cli", sign: "ask", unread: true, state: "指示待ち", ago: "8分前", detail: ["構成の案を 3 つ出しました", "worktree: docs-rewrite", "Codex"] },
+  { kind: "ワークスペース", title: "個人開発", counts: "›1", detail: ["notes-cli"] },
+  { kind: "プロジェクト", title: "booking-web", space: "仕事", counts: "?1 ✻4", detail: ["会話 2 件 · issue 5 件", "自動フロー: 動いている"] },
+  { kind: "issue", title: "#43 注文 CSV の文字化けを直す", space: "仕事", project: "shop-api", sign: "work", state: "実装中", ago: "1分前", detail: ["優先度: なし"] },
+  { kind: "会話", title: "エラー処理の調査", space: "仕事", project: "shop-api", sign: "ask", state: "指示待ち", ago: "2時間前", detail: ["原因は再試行の上限でした", "プロジェクトのディレクトリ", "Claude Code"] },
+  { kind: "プロジェクト", title: "rust-book-notes", space: "Rust 読書会", counts: "›1", paused: true, detail: ["会話 1 件 · issue 0 件", "自動フロー: 停止中"] },
+  { kind: "会話", title: "予約の空き枠の壁打ち", space: "Rust 読書会", project: "rust-book-notes", sign: "ask", state: "指示待ち", ago: "3日前", detail: ["空き枠の持ち方を 2 案出しました", "プロジェクトのディレクトリ", "Claude Code"] },
+  { kind: "ワークスペース", title: "Rust 読書会", counts: "›1", detail: ["rust-book-notes"] },
+  { kind: "プロジェクト", title: "notes-cli", space: "個人開発", counts: "›1", paused: true, detail: ["会話 1 件 · issue 1 件", "自動フロー: 停止中"] },
+  { kind: "ワークスペース", title: "すべてのワークスペース", counts: "?4 ›3 ✻6", detail: ["shop-api · booking-web · notes-cli · rust-book-notes"] },
+  /* 表示中の候補は、検索語が空のとき末尾に置く (features/switcher.md「候補の並びと絞り込み」) */
+  { kind: "会話", title: "予約 API の壁打ち", space: "仕事", project: "shop-api", sign: "wait", unread: true, state: "判断待ち", ago: "5分前", current: true, detail: ["質問 2 件: 期限切れの戻し方", "プロジェクトのディレクトリ", "Claude Code"] },
+  { kind: "ワークスペース", title: "仕事", counts: "?4 ›1 ✻6", current: true, detail: ["shop-api · booking-web"] },
+];
+const SW_SIGN = { wait: ["?", "text-wait"], ask: ["›", "text-accent"], work: ["✻", "text-doing"] };
+function swMarks(title, query) {
+  const text = title.normalize("NFKC").toLowerCase(), term = query.trim().normalize("NFKC").toLowerCase();
+  if (!term) return [];
+  const exact = text.indexOf(term);
+  if (exact >= 0) return [...term].map((_, i) => exact + i);
+  const marks = [];
+  let cursor = 0;
+  for (const letter of term) { const at = text.indexOf(letter, cursor); if (at < 0) return null; marks.push(at); cursor = at + 1; }
+  return marks;
+}
+function SwTitle({ title, marks }) {
+  return <>{[...title].map((c, i) => marks.includes(i) ? <span key={i} className="text-accent underline underline-offset-2">{c}</span> : <span key={i}>{c}</span>)}</>;
+}
+function SwKind({ row }) {
+  const box = "inline-flex h-5 w-5 shrink-0 items-center justify-center";
+  if (row.kind === "会話") return <span aria-label="会話" className={`${box} text-muted`}><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 5h16v11H9l-5 4z" /></svg></span>;
+  if (row.kind === "issue") return <span aria-label="issue" className={`${box} font-mono text-[13px] text-muted`}>#</span>;
+  if (row.kind === "プロジェクト") return <span aria-label="プロジェクト" className={box}><span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: SW_PCOLOR[row.title] }} /></span>;
+  return <span aria-label="ワークスペース" className={`${box} text-muted`}><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" /></svg></span>;
+}
+function SwPlace({ row, current }) {
+  if (row.kind === "ワークスペース") return <span className="w-[12rem] shrink-0" />;
+  const other = row.space !== current;
+  return (
+    <span className={`flex w-[12rem] shrink-0 items-center justify-end gap-1 truncate text-[12px] ${other ? "text-accent" : "text-muted"}`}>
+      {row.project && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: SW_PCOLOR[row.project] }} />}
+      <span className="truncate">{other && row.project ? `${row.space} / ${row.project}` : row.project ?? row.space}</span>
+      {other && <span aria-label="別のワークスペース">↗</span>}
+    </span>
+  );
+}
+function SwStatus({ row }) {
+  if (row.kind === "会話" || row.kind === "issue") return <span className="w-[9rem] shrink-0 text-right text-[12px] text-muted">{row.state} · {row.ago}</span>;
+  return (
+    <span className="w-[9rem] shrink-0 text-right font-mono text-[12px]">
+      {row.paused && <span className="font-sans text-muted">自動フロー停止中 </span>}
+      {(row.counts || "").split(" ").filter(Boolean).map((c) => <span key={c} className={`ml-1.5 ${{ "?": "text-wait", "›": "text-accent", "✻": "text-doing" }[c[0]]}`}>{c}</span>)}
+    </span>
+  );
+}
+function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current = "仕事" }) {
+  const { query = "", picked = 0, kind = "すべて", error = false } = state;
+  const only = kind === "すべて" ? null : kind;
+  const rows = SW_ROWS.filter((r) => !only || r.kind === only)
+    .map((r) => ({ ...r, marks: swMarks(r.title, query) })).filter((r) => r.marks)
+    .map((r) => ({ ...r, score: query ? resumeMatches(r.title, query) : { rank: 0, span: 0, start: 0 } }))
+    .sort((a, b) => a.score.rank - b.score.rank || a.score.span - b.score.span || a.score.start - b.score.start);
+  const shownRows = error ? [] : rows;
+  /* 窓の中のキー: 上下と Ctrl+n/p で選び、Tab・Ctrl+i で種類を進め、Shift を足すと戻す。Enter で開き、Esc で閉じる */
+  const onKey = (event) => {
+    if (event.nativeEvent.isComposing || event.metaKey) return;
+    const { key, ctrlKey, shiftKey } = event;
+    const down = key === "ArrowDown" || (ctrlKey && key === "n");
+    const up = key === "ArrowUp" || (ctrlKey && key === "p");
+    const kindKey = key === "Tab" || (ctrlKey && key.toLowerCase() === "i");
+    if (isEsc(event)) onClose();
+    else if (kindKey) { const at = SW_KINDS.indexOf(kind); setState({ ...state, kind: SW_KINDS[(at + (shiftKey ? -1 : 1) + SW_KINDS.length) % SW_KINDS.length], picked: 0 }); }
+    else if ((up || down) && shownRows.length) setState({ ...state, picked: (picked + (up ? -1 : 1) + shownRows.length) % shownRows.length });
+    else if (key === "Enter" && event.repeat) event.preventDefault();
+    else if (key === "Enter" && error) setState({ ...state, error: false });
+    else if (key === "Enter" && shownRows[picked]) onClose();
+    else return;
+    event.preventDefault();
+  };
+  return (
+    <div className="absolute inset-x-0 top-0 bottom-7 z-20 flex items-start justify-center bg-black/55 p-3 pt-12" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-label="切り替える" aria-modal="true" onKeyDown={onKey} data-sketch-change="switch:切り替えの窓"
+        className="flex w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-float">
+        <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+          <h2 className="text-[14px] font-bold">切り替える</h2>
+          <div role="tablist" className="flex gap-1 text-[12px]">
+            {SW_KINDS.map((k) => <span key={k} role="tab" aria-selected={k === kind} onMouseDown={(event) => event.preventDefault()} onClick={() => setState({ ...state, kind: k, picked: 0 })} className={`rounded px-2 py-0.5 ${k === kind ? "bg-ink text-ground font-bold" : "text-muted"}`}>{k}</span>)}
+          </div>
+          <span className="ml-auto text-[12px] text-muted">表示中: {current}</span>
+        </header>
+        <div className="border-b border-line p-3">
+          <input autoFocus value={query} onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })} role="combobox" aria-label="名前・題名・issue の番号で絞り込む" aria-expanded="true" placeholder="名前・題名・issue の番号で絞り込む"
+            className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px]" />
+        </div>
+        <div role="listbox" className="max-h-[24rem] overflow-y-auto px-2 py-2">
+          {shownRows.map((r, i) => {
+            const sel = i === picked;
+            const [mark, tone] = SW_SIGN[r.sign] || ["", ""];
+            const showDetail = sel;
+            return (
+              <div key={r.kind + r.title} role="option" aria-selected={sel} onMouseDown={(event) => event.preventDefault()} onClick={onClose} className={`rounded-md px-2.5 py-1 text-[13px] ${sel ? "bg-sel" : ""}`}>
+                <div className="flex items-center gap-2">
+                  <SwKind row={r} />
+                  <span className={`w-3 shrink-0 text-center font-mono font-bold ${tone}`}>{mark}</span>
+                  <span className={`min-w-0 flex-1 truncate ${r.unread ? "font-bold" : "font-medium"}`}>
+                    <SwTitle title={r.title} marks={r.marks} />
+                    {r.unread && <span aria-label="未読" className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
+                    {r.current && <span className="ml-2 rounded border border-line px-1 text-[11px] font-normal text-muted">表示中</span>}
+                  </span>
+                  <SwStatus row={r} />
+                  <SwPlace row={r} current={current} />
+                </div>
+                {showDetail && <p className="truncate pb-0.5 pl-[3.25rem] text-[12px] text-muted">{r.detail.join(" · ")}</p>}
+              </div>
+            );
+          })}
+          {error && <p className="flex items-center gap-3 p-2 text-[13px]"><span className="text-wait">候補を取得できませんでした</span><button className="app-btn" onClick={() => setState({ ...state, error: false })}>再試行</button></p>}
+          {!error && !rows.length && <p className="p-2 text-[13px] text-muted">一致するものはありません</p>}
+        </div>
+        <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
+          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
+        </footer>
+      </section>
+    </div>
+  );
+}
 function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen }) {
   const { project, query, picked, workspace, pending } = state;
   const preview = useRef(null);
@@ -3220,6 +3357,7 @@ function PC() {
   /* 会話を始めるモーダル (conversation.md「会話を始めるモーダル」)。text は欄の文字、focus は欄 (field) かボタン (btn)、btn はカーソルのボタン、sel は選んでいる候補 */
   const [starter, setStarter] = useState(() => once("pc.starter"));
   const [resumePicker, setResumePicker] = useState(() => once("pc.resumePicker"));
+  const [switchFinder, setSwitchFinder] = useState(() => once("pc.switchFinder"));
   const [providerMenu, setProviderMenu] = useState(() => once("pc.providerMenu"));
   const [providers, setProviders] = useState(() => once("pc.providers") || {});
   const providerChanges = providers[goKey(v)] || [];
@@ -3755,6 +3893,7 @@ function PC() {
       notifications: () => openNotes(),
       /* Space m: ツリーを閉じるときにツリーを操作中なら主のウィンドウへ移る。開くときは操作中のウィンドウを変えない */
       workspaceSelect: () => { setLeader(""); setSpaceMenu("list"); },
+      switcher: () => { setLeader(""); setSwitchFinder({ query: "", picked: 0, kind: "すべて" }); },
       treeToggle: () => { if (treeOpen && where === "tree") setFocus("main"); setTreeOpen(!treeOpen); },
     };
     if (where === "prompt" && !["cmd", "winUp", "winLeft", "winRight", "stock", "thread", "recent"].includes(name)) return;
@@ -3836,7 +3975,7 @@ function PC() {
   /* 会話を始めるモーダルのボタンの操作。worktree を作るか、プロジェクトのディレクトリで始める */
   const startConv = (name, worktree) => { if (worktree) setWt("chat-20261206-1530"); open({ s: "conv", project: name, conv: 0 }); };
   /* メッセージは次に操作のキーを押すと消える。かな漢字変換の途中のキーは数えない。確認を出している間は、y で実行し、それ以外のキーでやめる */
-  const localLeaderActions = { "workspace.select":"workspaceSelect", "tree.toggle":"treeToggle", home:"home", "conversation.list":"convs", "conversation.new":"starter", "terminal.open":"terminal" };
+  const localLeaderActions = { "workspace.select":"workspaceSelect", "switcher.open":"switcher", "tree.toggle":"treeToggle", home:"home", "conversation.list":"convs", "conversation.new":"starter", "terminal.open":"terminal" };
   const onGuard = (e) => {
     if (!confirm && !closeAsk && !e.nativeEvent.isComposing && e.target.closest(".sn, .pref") && e.target.tagName!=="INPUT"){
       const stroke=kmStroke(e);
@@ -3922,7 +4061,7 @@ function PC() {
       returnAfterMove.current = null;
       if (target.isConnected) { target.focus(); return; }
     }
-    if (mode === "COMMAND" || resumePicker || moveHere || spaceMenu || (registration && !pathEntry)) return;
+    if (mode === "COMMAND" || resumePicker || switchFinder || moveHere || spaceMenu || (registration && !pathEntry)) return;
     if(pathEntry)return;
     if(registration)return;
     if(pref&&focus==="main"){if(!document.activeElement?.closest(".pref"))focusPref();return;}
@@ -3998,7 +4137,7 @@ function PC() {
       choose={changeSpace} cancel={() => setSpaceMenu(null)} /></div>
   </div>;
   return (
-    <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
+    <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || switchFinder || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker || switchFinder ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
       <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="sukuna">
@@ -4116,6 +4255,7 @@ function PC() {
       {moveHere && <MoveToSpace names={spaces} target={space} projects={[...PROJECTS, ...extraProjects]} members={members} initial={moveHere}
         cancel={() => setMoveHere(null)}
         move={id => { returnAfterMove.current = null; setMoveHere(null); setMembers({ ...members, [id]: space }); changeSpace(space, id); }} />}
+      {switchFinder && <SwitchFinder state={switchFinder} setState={setSwitchFinder} current={space} onClose={() => { setSwitchFinder(null); views.current[focus]?.focus(); }} />}
       {resumePicker && <ResumePicker projects={projectsHere} state={resumePicker} setState={setResumePicker} closed={closed} gone={gone}
         onClose={() => { setResumePicker(null); views.current[focus]?.focus(); }}
         onOpen={(go, chosenWorktree) => { if (chosenWorktree) setWt(chosenWorktree); setResumePicker(null); open(go); }} />}
@@ -4176,7 +4316,7 @@ function PC() {
           : <span className="flex-1" />}
       </div>}
       <div className="h-7 shrink-0 text-[12px] flex gap-3 border-t border-line bg-ground items-center px-2 overflow-hidden whitespace-nowrap">
-        {(() => { const resumeSearch = resumePicker && !resumePicker.workspace && !resumePicker.pending; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-1.5 text-[12px] leading-5 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
+        {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-1.5 text-[12px] leading-5 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
         <div data-sketch-change="ws:現在の表示先" className="flex items-center gap-2 max-w-[25%] font-bold shrink-0">
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
@@ -4933,6 +5073,7 @@ const INTERACTIONS = [
   ["↑ (入力欄の先頭の行)", "届く前の指示を新しい順に呼び出して直す", "↓ で書きかけに戻る。直したあと Ctrl+Enter で、届く前の指示をすぐ届ける"],
   ["/ (入力欄の先頭) / @", "スキル / ファイルの候補のウィンドウを出す", "続けて打って絞り、Ctrl+n / Ctrl+p で選び、Enter で入れる。Ctrl+e で閉じる"],
   ["Space w", "ワークスペースの名前を選ぶ", "切り替えると選択先の一覧を開く"],
+  ["Space p", "切り替えの窓を開く", "名前や題名の一部を打ち、どのワークスペースの候補も Enter で開く。Tab・Ctrl+i で種類を切り替える"],
   [moveLabel, "移動元を選び、プロジェクトを 1 件選ぶ", "「ここに移す」で移動を確定する。Esc でやめる"],
   [removeSpaceLabel, "名前を確認する。登録中のプロジェクトがあれば移すか解除するよう案内する", "y で削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
@@ -5028,6 +5169,10 @@ const SKETCH_VIEWS = {
   "pc-home--workspace-all-menu": pc({ s: "home" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発", "booking-web": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
   "pc-home--workspace-all": pc({ s: "home" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発", "booking-web": "個人開発" } }, once: {} }),
   "pc-home--workspace-selected": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: {} }),
+  "pc-conv--switch": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "すべて" } } }),
+  "pc-conv--switch-query": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "readme", picked: 0, kind: "すべて" } } }),
+  "pc-conv--switch-kind": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "プロジェクト" } } }),
+  "pc-conv--switch-error": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "すべて", error: true } } }),
   "pc-home--resume-project": pc({ s: "home" }, null, { once: { "pc.resumePicker": { project: null, query: "", picked: 0 } } }),
   "pc-conv--resume-list": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 4 } } }),
   "pc-conv--resume": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "予壁", picked: 0 } } }),
