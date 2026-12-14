@@ -12,6 +12,7 @@ import type { Snapshot } from "../../lib/conversation/types";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import type { ClosingSummary } from "../../../shared/lifecycle";
 import { createLifecycleApi } from "../../lib/lifecycle/api";
+import type { TabVisibility } from "../../lib/inbox-store";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
@@ -115,6 +116,7 @@ function mount(
   url = "/conversations/c1",
   respond?: (request: Request) => Response | Promise<Response> | undefined,
   environment?: Partial<ConversationEnvironment>,
+  visibility?: TabVisibility,
 ) {
   window.history.replaceState({}, "", url);
   const requests: Request[] = [];
@@ -219,7 +221,7 @@ function mount(
       ...environment,
     },
     () => socket,
-    { lifecycle: { api: createLifecycleApi(fetcher) } },
+    { lifecycle: { api: createLifecycleApi(fetcher), ...(visibility && { visibility }) } },
   );
   const stop = workspace.start();
   const ui = render(
@@ -876,6 +878,132 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
         [...folded, "AI", "読みました"].join("\n"),
       ),
     );
+  } finally {
+    app.close();
+  }
+});
+
+it("会話とスレッドの一覧を開いているあいだ、配信が無くても 5 秒ごとに読み直し、タブが隠れているあいだは知らせのほかに読み直さず、見えたらすぐ読み直す", async () => {
+  const polls: (() => void)[] = [];
+  let visible = true;
+  const listeners = new Set<(visible: boolean) => void>();
+  const tab: TabVisibility = {
+    visible: () => visible,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  const setVisible = (value: boolean) =>
+    act(() => {
+      visible = value;
+      listeners.forEach((listener) => listener(value));
+    });
+  const firePolls = () => act(() => polls.splice(0).forEach((poll) => poll()));
+  let title = "新しい相談";
+  const app = mount(
+    "/convs",
+    (request) =>
+      request.path === "/api/projects/p2/conversations"
+        ? Response.json({
+            conversations: [
+              {
+                id: "c2",
+                title,
+                runState: "idle",
+                closedAt: null,
+                lastActivityAt: 90_000,
+                threads: [],
+              },
+            ],
+            issueThreads: [],
+          })
+        : undefined,
+    {
+      schedule: (fn, ms) => {
+        if (ms !== 5000) return () => {};
+        polls.push(fn);
+        return () => {
+          const index = polls.indexOf(fn);
+          if (index >= 0) polls.splice(index, 1);
+        };
+      },
+    },
+    tab,
+  );
+  const reads = () =>
+    app.requests.filter(({ path }) => path === "/api/projects/p2/conversations").length;
+  try {
+    act(() => app.socket.onopen?.());
+    await find(listTitle, "新しい相談");
+    title = "5 秒後の相談";
+    firePolls();
+    await find(listTitle, "5 秒後の相談");
+    setVisible(false);
+    firePolls();
+    title = "隠れているあいだに知らせを受けた相談";
+    act(() =>
+      app.socket.onmessage?.({
+        data: JSON.stringify({ topic: "inbox", seq: 1, type: "changed", payload: {} }),
+      }),
+    );
+    await find(listTitle, "隠れているあいだに知らせを受けた相談");
+    const hidden = { polls: polls.length, reads: reads() };
+    title = "見えたあとの相談";
+    setVisible(true);
+    await find(listTitle, "見えたあとの相談");
+    expect({ hidden, polls: polls.length, afterVisible: reads() }).toEqual({
+      hidden: { polls: 0, reads: 3 },
+      polls: 1,
+      afterVisible: 4,
+    });
+  } finally {
+    app.close();
+  }
+});
+
+it("会話とスレッドの一覧の読み直しの途中に 5 秒が経ち、一覧から別の画面へ移ってから読み直しが終わっても、5 秒ごとの読み直しを残さない", async () => {
+  const polls: (() => void)[] = [];
+  let stalled: Promise<Response> | null = null;
+  let finish = (_response: Response) => {};
+  const app = mount(
+    "/convs",
+    (request) =>
+      request.path === "/api/projects/p2/conversations" && stalled ? stalled : undefined,
+    {
+      schedule: (fn, ms) => {
+        if (ms !== 5000) return () => {};
+        polls.push(fn);
+        return () => {
+          const index = polls.indexOf(fn);
+          if (index >= 0) polls.splice(index, 1);
+        };
+      },
+    },
+    { visible: () => true, subscribe: () => () => {} },
+  );
+  try {
+    act(() => app.socket.onopen?.());
+    await find(listTitle, "新しい相談");
+    stalled = new Promise((resolve) => {
+      finish = resolve;
+    });
+    act(() =>
+      app.socket.onmessage?.({
+        data: JSON.stringify({ topic: "inbox", seq: 1, type: "changed", payload: {} }),
+      }),
+    );
+    act(() => polls.splice(0).forEach((poll) => poll()));
+    await act(async () => app.controller.navigate("/conversations/c1"));
+    await screen.findByRole("region", { name: mainTitle });
+    const beforeFinish = polls.length;
+    await act(async () => finish(Response.json({ conversations: [], issueThreads: [] })));
+    expect({ beforeFinish, afterFinish: polls.length }).toEqual({
+      beforeFinish: 0,
+      afterFinish: 0,
+    });
   } finally {
     app.close();
   }

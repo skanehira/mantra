@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { WsHub, type HubClient } from "./ws-hub";
 import type { ServerMessage } from "../shared/ws";
@@ -315,4 +315,96 @@ it("改善案が変わったら、改善案の購読者に changed を送り、�
     { topic: "improvements", seq: 1, type: "changed", payload: { improvement_ids: ["i1"] } },
     { topic: "improvements", seq: 3, type: "changed", payload: { improvement_ids: [] } },
   ]);
+});
+describe("ランナーの会話の知らせから inbox の changed を出すか", () => {
+  const notice = (run_state: "working" | "waiting_answer", type?: string) =>
+    ({
+      kind: "conversation",
+      conversation_id: "a",
+      project_id: "p",
+      issue_id: null,
+      seq: 1,
+      run_state,
+      ...(type === undefined ? {} : { type }),
+    }) as const;
+  const inboxChanges = (sent: ServerMessage[]) =>
+    sent.filter((message) => message.topic === "inbox").length;
+  function started() {
+    conversation("a", 1);
+    const hub = new WsHub(database.sqlite);
+    const c = client();
+    hub.add(c.socket);
+    hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+    hub.receive(c.socket, { op: "subscribe", topic: "conversation:a", after: 1 });
+    hub.notice(notice("working", "user_message"));
+    c.sent.length = 0;
+    return { hub, sent: c.sent };
+  }
+
+  it.each(["tool_result", "diff", "subagent_started", "subagent_ended"])(
+    "状態が変わらない作業の記録 %s では出さず、会話の購読者には状態を送る",
+    (type) => {
+      const { hub, sent } = started();
+      hub.notice(notice("working", type));
+      expect({
+        inbox: inboxChanges(sent),
+        conversation: sent.filter((message) => message.topic === "conversation:a"),
+      }).toEqual({
+        inbox: 0,
+        conversation: [
+          {
+            topic: "conversation:a",
+            seq: 1,
+            type: "state",
+            payload: { run_state: "working", stop_reason: null, resets_at: null },
+          },
+        ],
+      });
+    },
+  );
+
+  it.each([
+    ["状態が変わった作業の記録", notice("waiting_answer", "tool_use")],
+    ["状態が変わらない作業の記録でない記録", notice("working", "question")],
+    ["記録の種類が無い知らせ", notice("working")],
+  ] as const)("%s では出す", (_name, next) => {
+    const { hub, sent } = started();
+    hub.notice(next);
+    expect(inboxChanges(sent)).toBe(1);
+  });
+
+  it("再起動のあと初めて受けた作業の記録では出す", () => {
+    conversation("a", 1);
+    const hub = new WsHub(database.sqlite);
+    const c = client();
+    hub.add(c.socket);
+    hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+    hub.notice(notice("working", "tool_use"));
+    expect(inboxChanges(c.sent)).toBe(1);
+  });
+
+  it.each([
+    [["timeline"], 0],
+    [["timeline", "stage"], 1],
+  ] as const)(
+    "parts が %j の知らせでは %d 回出し、会話の購読者には changed を送る",
+    (parts, count) => {
+      conversation("a", 1);
+      const hub = new WsHub(database.sqlite);
+      const c = client();
+      hub.add(c.socket);
+      hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+      hub.receive(c.socket, { op: "subscribe", topic: "conversation:a", after: 1 });
+      hub.notice({ kind: "conversation_parts", conversation_id: "a", parts: [...parts] });
+      expect({
+        inbox: inboxChanges(c.sent),
+        conversation: c.sent.filter((message) => message.topic === "conversation:a"),
+      }).toEqual({
+        inbox: count,
+        conversation: [
+          { topic: "conversation:a", seq: 1, type: "changed", payload: { parts: [...parts] } },
+        ],
+      });
+    },
+  );
 });

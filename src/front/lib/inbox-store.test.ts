@@ -63,7 +63,30 @@ function listingData(version: number) {
     ),
   };
 }
-function delayedFixture(kind: ResourceKind, delayedRequest = 1) {
+function tabVisibility() {
+  let visible = true;
+  const listeners = new Set<(visible: boolean) => void>();
+  return {
+    port: {
+      visible: () => visible,
+      subscribe: (listener: (visible: boolean) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    set(value: boolean) {
+      visible = value;
+      listeners.forEach((listener) => listener(value));
+    },
+  };
+}
+function delayedFixture(
+  kind: ResourceKind,
+  delayedRequest = 1,
+  visibility?: ReturnType<typeof tabVisibility>["port"],
+) {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   let version = 0;
@@ -93,6 +116,7 @@ function delayedFixture(kind: ResourceKind, delayedRequest = 1) {
       return () => clearTimeout(timer);
     },
     storage: new MapStorage(),
+    ...(visibility && { visibility }),
   });
   const resource = kind === "board" ? store.board("p") : store[kind];
   return {
@@ -398,5 +422,101 @@ describe("一覧の読み直し", () => {
     await api.inbox({ closed: false });
     await api.inbox({ project: "a b", closed: true });
     expect(paths).toEqual(["/api/inbox", "/api/inbox?project=a+b&closed=all"]);
+  });
+});
+
+describe("開いているあいだの 5 秒ごとの読み直し", () => {
+  it("（US-078）一覧を開いたままにすると、changed が無くても最後の読み直しを始めてから 5 秒で読み直し、新しい値に替わる", async () => {
+    const tab = tabVisibility();
+    const f = delayedFixture("inbox", 0, tab.port);
+    const stop = f.resource.subscribe(() => {});
+    try {
+      await f.resource.load();
+      f.version(1);
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(f.resource.snapshot().data).toEqual(listingData(0).inbox);
+      await vi.advanceTimersByTimeAsync(1);
+      expect({ data: f.resource.snapshot().data, starts: f.starts }).toEqual({
+        data: listingData(1).inbox,
+        starts: [0, 5000],
+      });
+    } finally {
+      stop();
+      f.store.dispose();
+    }
+  });
+
+  it("読み直しの途中に 5 秒たったら、終わってから次の 5 秒を数える", async () => {
+    const tab = tabVisibility();
+    const f = delayedFixture("board", 2, tab.port);
+    const stop = f.resource.subscribe(() => {});
+    try {
+      await f.resource.load();
+      await vi.advanceTimersByTimeAsync(12000);
+      f.gate.resolve?.();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(f.starts).toEqual([0, 5000]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.starts).toEqual([0, 5000, 17000]);
+    } finally {
+      stop();
+      f.store.dispose();
+    }
+  });
+
+  it("タブが隠れているあいだは changed のほかに読み直さず、見えるようになったらすぐ読み直す", async () => {
+    const tab = tabVisibility();
+    const f = delayedFixture("projects", 0, tab.port);
+    const stop = f.resource.subscribe(() => {});
+    try {
+      await f.resource.load();
+      tab.set(false);
+      await vi.advanceTimersByTimeAsync(10000);
+      f.store.receive({ topic: "inbox", seq: 0, type: "changed", payload: {} });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(f.starts).toEqual([0, 11000]);
+      tab.set(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(f.starts).toEqual([0, 11000, 20000, 25000]);
+    } finally {
+      stop();
+      f.store.dispose();
+    }
+  });
+
+  it("ツリーを閉じると、タブの題名のために changed で一覧を読み続けていても 5 秒ごとには読み直さない", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const tab = tabVisibility();
+    const api = {
+      inbox: vi.fn(async () => empty),
+      projects: vi.fn(async () => projects),
+    } satisfies InboxApi;
+    const store = new InboxStore(
+      api,
+      {
+        now: () => Date.now(),
+        schedule: (fn, ms) => {
+          const timer = setTimeout(fn, ms);
+          return () => clearTimeout(timer);
+        },
+        storage: new MapStorage(),
+        visibility: tab.port,
+      },
+      () => {},
+    );
+    const stop = store.projects.subscribe(() => {});
+    await store.projects.load();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.projects).toHaveBeenCalledTimes(2);
+    stop();
+    store.receive({ topic: "inbox", seq: 0, type: "changed", payload: {} });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.projects).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(20000);
+    tab.set(false);
+    tab.set(true);
+    expect(api.projects).toHaveBeenCalledTimes(3);
+    store.dispose();
   });
 });

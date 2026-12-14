@@ -71,7 +71,7 @@ export async function start(
     parentConversationId?: string | null;
     sessionId?: string;
     codexImportTools?: boolean;
-    timelineSeed?: TimelineEntry[];
+    inheritedTimeline?: TimelineEntry[];
     callerCancelled?: () => boolean;
   },
   firstInput?: { message: SendInput; acceptance(id: string): InputAcceptance },
@@ -101,7 +101,7 @@ export async function start(
     lastActivityAt: null,
     backgroundTasks: 0,
     closedAt: null,
-    ...(input.timelineSeed?.length && { timelineSeed: input.timelineSeed }),
+    ...(input.inheritedTimeline?.length && { inheritedTimeline: input.inheritedTimeline }),
   };
   let projectRun: ProjectRunReservation | undefined;
   try {

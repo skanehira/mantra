@@ -336,6 +336,38 @@ it("開いた一覧は30秒の時計の更新ではタスクを読まず、同�
   }
 });
 
+it("5 秒ごとの読み直しでは、開いた行の進捗の割合か進行中のタスクが前と変わったときだけタスクを読み直す", async () => {
+  vi.useFakeTimers();
+  try {
+    const visible = { visible: () => true, subscribe: () => () => {} };
+    const fixture = inboxFixture(board({ implementing: [chat] }), visible);
+    const { services } = appServices("/", { inbox: fixture.store });
+    const progress = vi.fn<ProgressApi>().mockResolvedValue(plan("調査する"));
+    services.conversations.progress = progress;
+    await openPhone(services);
+    const working = within(screen.getByRole("region", { name: "作業中" }));
+    await act(async () => {
+      fireEvent.click(working.getByRole("button"));
+    });
+    const polled = async (next: typeof chat) => {
+      fixture.api.inbox.mockResolvedValueOnce(board({ implementing: [next] }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      return progress.mock.calls.length;
+    };
+
+    expect([
+      await polled(chat),
+      await polled({ ...chat, progress: 25 }),
+      await polled({ ...chat, progress: 25, tree: { task: "直す", startedAt: null } }),
+    ]).toEqual([1, 2, 3]);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it("（US-028）一覧で別の会話の棒を押すと内訳が移り、開いた会話が消えたら別の会話や同じ識別子の issue が残っても読み直さない", async () => {
   const delivery = { ...chat, key: "conversation:2", id: "2", title: "会話: 配送" };
   const fixture = inboxFixture(board({ implementing: [chat, delivery, issue] }));

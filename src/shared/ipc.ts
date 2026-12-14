@@ -149,6 +149,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
     kind: z.literal("conversation"),
     conversation_id: z.string(),
     seq: z.number().int().nonnegative(),
+    type: z.string().optional(),
     run_state: runStateSchema,
     project_id: z.string(),
     issue_id: z.string().nullable(),

@@ -168,21 +168,22 @@ test("担当会話を切り替えると同じ issue のタスク詳細が新し�
         .run(conversation, JSON.stringify({ text: title, parent_tool_use_id: null }), now);
       database
         .prepare(
-          "INSERT INTO timeline_imports (conversation_id, journal, reports, comments) VALUES (?, ?, '[]', '[]')",
+          "INSERT INTO timeline_entries (conversation_id, phase, seq, at, tool_use_id, agent_id, ops) VALUES (?, 0, 0, ?, ?, NULL, ?)",
         )
         .run(
           conversation,
+          now,
+          kind,
           JSON.stringify([
-            {
-              at: now,
-              toolUseId: kind,
-              ops: [
-                { op: "add", id: `root-${kind}`, title: `${title}の計画` },
-                { op: "add", id: kind, parent: `root-${kind}`, title: task },
-              ],
-            },
+            { op: "add", id: `root-${kind}`, title: `${title}の計画` },
+            { op: "add", id: kind, parent: `root-${kind}`, title: task },
           ]),
         );
+      database
+        .prepare(
+          "INSERT INTO timeline_summaries (conversation_id, completed, task, started_at) VALUES (?, 0, NULL, ?)",
+        )
+        .run(conversation, now);
     }
   } finally {
     database.close();

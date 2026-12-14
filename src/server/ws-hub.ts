@@ -14,6 +14,14 @@ import type { NotificationPush } from "./modules/inbox/domain/push-port";
 import type { NotificationItem } from "../shared/inbox/notification";
 
 const conversationPrefix = "conversation:";
+const workRecordTypes = new Set([
+  "assistant_text",
+  "tool_use",
+  "tool_result",
+  "diff",
+  "subagent_started",
+  "subagent_ended",
+]);
 
 export type HubClient = { bufferedAmount: number; send(data: string): unknown; close(): unknown };
 type Subscription = { after: number };
@@ -54,6 +62,7 @@ export class WsHub {
   private snapshotPending = true;
   private notificationError?: (error: unknown) => void;
   private autoClosed?: HubOptions["autoClosed"];
+  private runStates = new Map<string, RunState>();
   constructor(database: Database.Database, options?: HubOptions) {
     this.database = database;
     this.providersKey = readUsageProviders(database).join();
@@ -327,6 +336,9 @@ export class WsHub {
         | Pick<ConversationRow, "run_state" | "stop_reason" | "resets_at">
         | undefined;
       if (row) this.publish({ topic, seq: notice.seq, type: "state", payload: row });
+      const previous = this.runStates.get(notice.conversation_id);
+      this.runStates.set(notice.conversation_id, notice.run_state);
+      if (previous === notice.run_state && workRecordTypes.has(notice.type ?? "")) return;
       this.inbox([notice.conversation_id], notice.issue_id ? [notice.issue_id] : [], [
         notice.project_id,
       ]);
@@ -344,7 +356,7 @@ export class WsHub {
         });
     } else if (notice.kind === "conversation_parts") {
       const row = this.conversationParts(notice.conversation_id, notice.parts);
-      if (row)
+      if (row && notice.parts.some((part) => part !== "timeline"))
         this.inbox([notice.conversation_id], row.issue_id ? [row.issue_id] : [], [row.project_id]);
     } else if (notice.kind === "issue") {
       const topic = `issue:${notice.issue_id}`;

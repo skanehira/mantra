@@ -38,7 +38,7 @@ export type Conversation = {
   lastActivityAt: number | null;
   backgroundTasks: number;
   closedAt: number | null;
-  timelineSeed?: TimelineEntry[];
+  inheritedTimeline?: TimelineEntry[];
 };
 export type ConversationWorkspace = Pick<Conversation, "cwd" | "worktreeId">;
 export type WorktreeRestoreTarget = {

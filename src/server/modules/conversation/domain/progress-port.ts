@@ -1,6 +1,9 @@
 import type { Result } from "neverthrow";
 import type { ActivityEvent, ConversationStage } from "../../../../shared/activity/stage";
-import type { readTimeline, readTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
+import type {
+  readTimeline,
+  readTimelineSummaries,
+} from "../../../../shared/progress/sqlite-timeline";
 
 export type ProgressEvent = ActivityEvent & { seq: number };
 export type ProgressConversation = {
@@ -16,7 +19,7 @@ export type ProgressIssue = { id: string; state: string };
 export type ProgressError = { code: "not_found" | "internal"; message: string };
 type TimelineReader = {
   timeline(id: string): ReturnType<typeof readTimeline>;
-  timelinePlans(ids: readonly string[]): ReturnType<typeof readTimelinePlans>;
+  summaries(ids: readonly string[]): ReturnType<typeof readTimelineSummaries>;
 };
 export interface ProgressRepositoryPort {
   findConversation(id: string): Result<ProgressConversation | null, ProgressError>;

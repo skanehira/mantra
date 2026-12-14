@@ -156,6 +156,8 @@ const expectedColumns: Record<string, string[]> = {
   conversation_events: ["conversation_id", "seq", "type", "payload", "sdk_uuid", "created_at"],
   timeline_imports: ["conversation_id", "journal", "reports", "comments"],
   timeline_reports: ["conversation_id", "through_seq", "created_at", "text"],
+  timeline_entries: ["conversation_id", "phase", "seq", "at", "tool_use_id", "agent_id", "ops"],
+  timeline_summaries: ["conversation_id", "completed", "task", "started_at"],
   drafts: ["conversation_id", "text", "images", "updated_at", "updated_by", "timeline_anchors"],
   queued_instructions: [
     "id",

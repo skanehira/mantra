@@ -4,6 +4,7 @@ import { WsHub, type HubClient } from "../../../ws-hub";
 import type { ServerMessage } from "../../../../shared/ws";
 import { ManualClock } from "../../../../test/manual-clock";
 import { seedTimelineImport } from "../../../../shared/progress/test-helpers";
+import { copyTimelineEntries } from "../../../../runner/modules/conversation/adapter/sqlite-conversation-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -184,6 +185,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
         journal,
         comments: [{ at: 50, taskId: tasks[0]!.id, text: "ファイル" }],
       });
+      copyTimelineEntries(database.sqlite);
       const origins = [
         "developer",
         "queued",
@@ -297,6 +299,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
             },
           ],
         });
+        copyTimelineEntries(database.sqlite);
         const progress = await app().request(
           `/api/conversations/${id}/progress`,
           {},
@@ -553,6 +556,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
           { at: 2, toolUseId: "rename", ops: [{ op: "update", id: taskId, title }] },
         ],
       });
+      copyTimelineEntries(database.sqlite);
       const response = await app().request(
         "/api/conversations/chat/progress",
         {},
@@ -701,6 +705,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
           { at: 50, taskId: id, text: "ファイルの相談" },
         ],
       });
+      copyTimelineEntries(database.sqlite);
       const response = await app().request(
         "/api/conversations/chat/progress",
         {},
@@ -931,6 +936,7 @@ it("会話に保存した計画ツールの成功結果から、プラグイン�
       },
     ])
     .run();
+  copyTimelineEntries(database.sqlite);
   const response = await app().request(
     "/api/conversations/chat/progress",
     {},
@@ -981,6 +987,7 @@ it("実体のない移行操作を飛ばし、SQLite の旧ツール成功結果
       },
     ])
     .run();
+  copyTimelineEntries(database.sqlite);
   const response = await app().request(
     "/api/conversations/chat/progress",
     {},
@@ -991,16 +998,20 @@ it("実体のない移行操作を飛ばし、SQLite の旧ツール成功結果
   ]);
 });
 
-it("後から保存したサブエージェントの開始を親の計画の履歴に結び付ける", async () => {
-  seedConversation();
-  database.db
-    .insert(conversationEvents)
-    .values([
+it("後から保存したサブエージェントの開始を親の計画の履歴に結び付け、対応する開始が 2 つになったら空にする", async () => {
+  const runner = await startRunnerApp({
+    database,
+    agent: new ScriptedAgent({ rules: [] }),
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({ projectId: "p", kind: "chat", title: "委任", cwd: home })
+    )._unsafeUnwrap();
+    runner.runtime.record(id, [
       {
-        conversationId: "chat",
-        seq: 3,
         type: "tool_use",
-        createdAt: 300,
         payload: {
           name: "mcp__sukuna__timeline_tasks",
           tool_use_id: "write",
@@ -1009,29 +1020,114 @@ it("後から保存したサブエージェントの開始を親の計画の履�
         },
       },
       {
-        conversationId: "chat",
-        seq: 4,
         type: "tool_result",
-        createdAt: 400,
-        payload: { tool_use_id: "write", is_error: false },
+        payload: { tool_use_id: "write", is_error: false, content: "", truncated: false, bytes: 0 },
+      },
+    ]);
+    runner.runtime.record(id, [
+      {
+        type: "subagent_started",
+        payload: {
+          task_id: "saved-agent-id",
+          run_id: null,
+          agent_tool_use_id: "agent-request",
+          tool_use_id: null,
+          background: false,
+          description: "委任",
+          subagent_type: null,
+          prompt: null,
+          prompt_truncated: false,
+        },
+      },
+    ]);
+    const response = await app().request(
+      `/api/conversations/${id}/progress`,
+      {},
+      incomingWith("127.0.0.1", 1234),
+    );
+    expect(progressResponseSchema.parse(await response.json()).timeline?.history).toMatchObject([
+      { taskId: "plan", title: "委任した計画", agentId: "saved-agent-id" },
+    ]);
+    runner.runtime.record(id, [
+      {
+        type: "subagent_started",
+        payload: {
+          task_id: "other-agent-id",
+          run_id: null,
+          agent_tool_use_id: "agent-request",
+          tool_use_id: null,
+          background: false,
+          description: "もう 1 つの委任",
+          subagent_type: null,
+          prompt: null,
+          prompt_truncated: false,
+        },
+      },
+    ]);
+    const ambiguous = await app().request(
+      `/api/conversations/${id}/progress`,
+      {},
+      incomingWith("127.0.0.1", 1234),
+    );
+    expect(progressResponseSchema.parse(await ambiguous.json()).timeline?.history).toMatchObject([
+      { taskId: "plan", title: "委任した計画", agentId: null },
+    ]);
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+it("（US-070）先に保存したサブエージェントの開始を、あとで揃った計画の呼び出しの履歴に結び付ける", async () => {
+  const runner = await startRunnerApp({
+    database,
+    agent: new ScriptedAgent({ rules: [] }),
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({ projectId: "p", kind: "chat", title: "委任", cwd: home })
+    )._unsafeUnwrap();
+    runner.runtime.record(id, [
+      {
+        type: "subagent_started",
+        payload: {
+          task_id: "started-agent-id",
+          run_id: null,
+          agent_tool_use_id: null,
+          tool_use_id: "agent-request",
+          background: false,
+          description: "委任",
+          subagent_type: null,
+          prompt: null,
+          prompt_truncated: false,
+        },
       },
       {
-        conversationId: "chat",
-        seq: 5,
-        type: "subagent_started",
-        createdAt: 500,
-        payload: { task_id: "saved-agent-id", agent_tool_use_id: "agent-request" },
+        type: "tool_use",
+        payload: {
+          name: "mcp__sukuna__timeline_tasks",
+          tool_use_id: "write",
+          input: { ops: [{ op: "add", id: "plan", title: "委任した計画" }] },
+          parent_tool_use_id: "agent-request",
+        },
       },
-    ])
-    .run();
-  const response = await app().request(
-    "/api/conversations/chat/progress",
-    {},
-    incomingWith("127.0.0.1", 1234),
-  );
-  expect(progressResponseSchema.parse(await response.json()).timeline?.history).toMatchObject([
-    { taskId: "plan", title: "委任した計画", agentId: "saved-agent-id" },
-  ]);
+      {
+        type: "tool_result",
+        payload: { tool_use_id: "write", is_error: false, content: "", truncated: false, bytes: 0 },
+      },
+    ]);
+    const response = await app().request(
+      `/api/conversations/${id}/progress`,
+      {},
+      incomingWith("127.0.0.1", 1234),
+    );
+    expect(progressResponseSchema.parse(await response.json()).timeline?.history).toMatchObject([
+      { taskId: "plan", title: "委任した計画", agentId: "started-agent-id" },
+    ]);
+  } finally {
+    await runner.shutdown();
+  }
 });
 
 it("移行した計画の変更履歴と報告・相談を読み、更新の後に分岐した木を会話ごとに更新できる", async () => {
@@ -1085,6 +1181,7 @@ it("移行した計画の変更履歴と報告・相談を読み、更新の後�
       reports: [{ at: 5, text: "移行した報告" }],
       comments: [{ at: 7, taskId: "plan", text: "移行した相談" }],
     });
+    copyTimelineEntries(database.sqlite);
     runner.runtime.record(conversationId, [
       {
         type: "tool_use",
@@ -1340,7 +1437,7 @@ it("最新時刻と最大末尾が別のレポートにあっても、再起動�
   }
 });
 
-it("定期レポートを作る途中で別の接続が移行記録を更新しても、同じ時点の計画と報告を渡す", async () => {
+it("定期レポートを作る途中で別の接続が報告と計画の操作を更新しても、同じ時点の計画と報告を渡す", async () => {
   const clock = new ManualClock(10_000);
   const agent = new ScriptedAgent({
     rules: [{ match: "^依頼$", steps: [{ text: "調査した" }, { end: "success" }] }],
@@ -1366,13 +1463,17 @@ it("定期レポートを作る途中で別の接続が移行記録を更新し�
       journal: journal("更新前の計画"),
       reports: [{ at: 1, text: "更新前の報告" }],
     });
+    copyTimelineEntries(database.sqlite);
     let writeOnRead = false;
     database.sqlite.function("update_timeline_after_report_read", (reports) => {
       if (writeOnRead) {
         writeOnRead = false;
         writer
-          .prepare("UPDATE timeline_imports SET journal=?, reports=? WHERE conversation_id=?")
-          .run(JSON.stringify(journal("更新後の計画")), '[{"at":2,"text":"更新後の報告"}]', id);
+          .prepare("UPDATE timeline_imports SET reports=? WHERE conversation_id=?")
+          .run('[{"at":2,"text":"更新後の報告"}]', id);
+        writer
+          .prepare("UPDATE timeline_entries SET ops=? WHERE conversation_id=?")
+          .run(JSON.stringify([{ op: "add", id: "plan", title: "更新後の計画" }]), id);
       }
       return reports;
     });

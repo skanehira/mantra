@@ -58,11 +58,17 @@ export function createInboxApi(
       ),
   };
 }
+export type TabVisibility = {
+  visible(): boolean;
+  subscribe(listener: (visible: boolean) => void): () => void;
+};
 export type InboxEnvironment = {
   now(): number;
   schedule(callback: () => void, ms: number): () => void;
   storage: Pick<Storage, "getItem" | "setItem">;
+  visibility?: TabVisibility;
 };
+const pollInterval = 5000;
 export type ListingSnapshot<T> = {
   data: T | null;
   error: Failure | null;
@@ -79,6 +85,9 @@ export class ListingResource<T> {
   private cancelChange?: () => void;
   private lastStartedAt = -Infinity;
   private cancelClock?: () => void;
+  private cancelPoll?: () => void;
+  private polledRead = false;
+  private stopVisibility?: () => void;
   private fetchData: () => Promise<T>;
   private env: InboxEnvironment;
   private onData?: (data: T) => void;
@@ -104,12 +113,21 @@ export class ListingResource<T> {
     const first = this.listeners.size === 0;
     this.listeners.add(listener);
     if (first) {
+      this.stopVisibility = this.env.visibility?.subscribe((visible) => {
+        if (visible) void this.refresh();
+        else this.stopPolling();
+      });
       void this.refresh();
       this.tick();
     }
     return () => {
       this.listeners.delete(listener);
-      if (this.listeners.size === 0) this.cancelClock?.();
+      if (this.listeners.size === 0) {
+        this.cancelClock?.();
+        this.stopVisibility?.();
+        this.stopVisibility = undefined;
+        this.stopPolling();
+      }
       if (!this.active()) {
         this.cancelChange?.();
         this.cancelChange = undefined;
@@ -129,6 +147,23 @@ export class ListingResource<T> {
       this.publish({ now: this.env.now() });
       if (this.listeners.size > 0) this.tick();
     }, 30000);
+  }
+  private stopPolling() {
+    this.cancelPoll?.();
+    this.cancelPoll = undefined;
+  }
+  private schedulePoll() {
+    this.stopPolling();
+    if (this.listeners.size === 0 || this.env.visibility?.visible() !== true) return;
+    this.cancelPoll = this.env.schedule(() => {
+      this.cancelPoll = undefined;
+      const waiting = this.pending;
+      if (waiting === null) void this.request(true);
+      else
+        void waiting.then(() => {
+          if (this.pending === null && this.cancelPoll === undefined) this.schedulePoll();
+        });
+    }, pollInterval);
   }
   invalidate() {
     if (!this.active()) return;
@@ -175,9 +210,12 @@ export class ListingResource<T> {
     return queued.promise;
   }
   load = (): Promise<void> => this.queuedRefresh?.promise ?? this.request();
-  private request(): Promise<void> {
+  readByPoll = () => this.polledRead;
+  private request(polled = false): Promise<void> {
     if (this.pending) return this.pending;
+    this.polledRead = polled;
     this.lastStartedAt = this.env.now();
+    this.schedulePoll();
     this.changed = false;
     this.cancelChange?.();
     this.cancelChange = undefined;
@@ -223,6 +261,8 @@ export class ListingResource<T> {
   dispose() {
     this.disposed = true;
     this.cancelClock?.();
+    this.stopVisibility?.();
+    this.stopPolling();
     this.cancelChange?.();
     this.changed = false;
     this.listeners.clear();
