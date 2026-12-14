@@ -1342,7 +1342,7 @@ describe("ストックとスレッド API", () => {
       { id: "s003", state: "stocked", sent_seq: null },
     ]);
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示",
+      "ターミナルの出力から\n> 保存した引用\n\n指示",
     ]);
     expect((await runner.runtime.stop("c")).isOk()).toBe(true);
     const all = await sendStock({ kinds: "instructions" });
@@ -1352,8 +1352,8 @@ describe("ストックとスレッド API", () => {
       questions: [],
     });
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示",
-      "ストックした指示が 2 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示\n\n2. ターミナルの出力から\n> 保存した引用\n\n指示",
+      "ターミナルの出力から\n> 保存した引用\n\n指示",
+      "ターミナルの出力から\n> 保存した引用\n\n指示\n\nターミナルの出力から\n> 保存した引用\n\n指示",
     ]);
   });
 
@@ -1705,7 +1705,7 @@ describe("ストックとスレッド API", () => {
       questions: [],
     });
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. quote.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> 前の内容\n\n指示",
+      "quote.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> 前の内容\n\n指示",
     ]);
   });
 

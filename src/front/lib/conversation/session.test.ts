@@ -3528,7 +3528,7 @@ describe("届く前の指示を入力欄で直す", () => {
   it.each([
     {
       name: "ストックとまとめて預けた指示",
-      head: "ストックした指示が 1 件あります。順に対応してください。\n\n1. この会話の発言から\n> 引用した行\n指摘の本文\n\n",
+      head: "> 引用した行\n\n指摘の本文\n\n",
       item: (head: string) => ({
         deliveryContext: {
           stockIds: ["s1"],
@@ -3539,7 +3539,7 @@ describe("届く前の指示を入力欄で直す", () => {
     },
     {
       name: "本文の範囲を持たないまとめた指示",
-      head: "ストックした指示が 1 件あります。順に対応してください。\n\n1. この会話の発言から\n> 引用した行\n指摘の本文\n\n",
+      head: "> 引用した行\n\n指摘の本文\n\n",
       item: () => ({
         deliveryContext: { stockIds: ["s1"], original: { text: "開発者の本文", images: [] } },
       }),
@@ -3996,8 +3996,7 @@ describe("届く前の指示を入力欄で直す", () => {
 
   it("相談をまとめて預けた指示を直すと、相談の範囲を全文の位置に合わせて保存する", async () => {
     const e = await editing();
-    const head =
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. この会話の発言から\n> 引用した行\n指摘の本文\n\n";
+    const head = "> 引用した行\n\n指摘の本文\n\n";
     const consultation = "タイムラインのタスク t1「書き出し」について: 文字コードを確かめて";
     const bodyFrom = consultation.indexOf("文字コード");
     const text = head + consultation;
