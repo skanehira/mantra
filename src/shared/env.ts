@@ -1,4 +1,4 @@
-import { isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 
 export type Directories = {
@@ -84,4 +84,18 @@ export function readEnvironment(
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });
+}
+
+export function agentEnvironment(
+  env: Variables,
+  appBin: string | undefined,
+): Record<string, string | undefined> {
+  const { NODE_ENV: _node, PORT: _port, ...rest } = env;
+  if (appBin === undefined || rest.PATH === undefined) return rest;
+  return {
+    ...rest,
+    PATH: rest.PATH.split(delimiter)
+      .filter((entry) => entry !== appBin)
+      .join(delimiter),
+  };
 }

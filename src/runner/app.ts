@@ -105,6 +105,7 @@ export async function startRunnerApp(options: {
   issueReports?: IssueReportsPort;
   titleAgent?: Pick<AgentPort, "complete">;
   timelineRelay?: string;
+  appBin?: string;
   git?: (gh: GhRunner) => RunnerGitPorts;
   harnessGit?: HarnessGit;
 }) {
@@ -114,7 +115,8 @@ export async function startRunnerApp(options: {
     const clock = options.clock ?? systemClock;
     const changes = new ChangeFeed(clock);
     const terminalCleanup = createImplementationTerminalCleanup(changes, systemClock, randomUUID);
-    const children = options.children ?? new ChildProcesses(env.directories.state);
+    const children =
+      options.children ?? new ChildProcesses(env.directories.state, {}, options.appBin);
     const stoppedChildren = await children.cleanup();
     if (stoppedChildren.length)
       log({
