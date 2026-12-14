@@ -35,6 +35,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | --- | --- | --- |
 | 会話の工程の列の書き手 (ランナーと画面のサーバー) | 不変条件 | 状態機械: 列の値の移り方は `features/work-monitor.md`「開発者が始めた会話の工程」が持つ。本書が守るのは、2 つのプロセスが書いても後の知らせを上書きしない約束だけである |
 | 知らせ `conversation_parts` と配信の `stage` | 契約 | シーケンス: 送る順は既存の `conversation_parts` と同じで、足すのは `parts` の値だけである |
+| 知らせから `inbox` の `changed` を出すかの判定 | デシジョンテーブル | 状態機械: 出すかは、知らせの種類・記録の種類・`parts`・前に受けた `run_state` で決まる。覚えるのは会話ごとの最後の `run_state` だけである |
 | 計画ツールを渡す実行と、催促・タイムラインの知らせ | 契約, シーケンス | 状態機械: 番の状態は実行が持ち、タイムラインの更新は保存を起点に知らせる |
 | ハーネスの手動更新の受付 | 契約 | シーケンス: 取得の順序と結果の扱いは `features/harness.md`「ランナーとのやりとり」が持つ |
 
@@ -114,7 +115,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `closed_at` (開発者が閉じる・開き直す) | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversations` の `closed_at` (issue を作った会話を自動で閉じる) | ランナー | 番の終わりの記録と同じトランザクションで書く (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
-| `conversations.timeline_seed`、`timeline_reports` | ランナー | 分岐先の会話の作成と報告の保存で書く (`features/work-monitor.md`「タイムラインの読み方」「定期レポートの生成」) |
+| `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
+| `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「定期レポートの生成」) |
+| `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
 | `queued_instructions` の追加 (`stock_item_id` と `delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
@@ -275,7 +278,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 ```ts
 type RunnerNotice =
-  | { kind: "conversation"; conversation_id: string; seq: number; run_state: RunState; project_id: string; issue_id: string | null }
+  | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string; issue_id: string | null }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number }
   | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "timeline")[] }
@@ -290,7 +293,7 @@ type RunnerNotice =
   | { kind: "worktree_terminal_close"; request_id: string; worktree_id: string; path: string; directory_key: string; expires_at: number };
 ```
 
-- `conversation` は、記録を保存するたびに出す。`seq` はその会話の `last_seq` である
+- `conversation` は、記録を保存するたびに出す。`seq` はその会話の `last_seq`、`type` は保存した記録の種類 (「会話の記録の種類」) である。記録を 1 件保存するごとに 1 件出す。自動で閉じたときに出す知らせの `type` は `auto_closed` である。`type` の無い知らせは、下の「配信 (`/ws`)」の表の「上のどれにも当たらない」として扱う
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
@@ -886,7 +889,17 @@ type ClientMessage =
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
 - 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
-- 画面のサーバーは、ランナーの `conversation`・`conversation_parts`・`issue`・`project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`run_state` が変わらない記録の保存でも出す。作業中の行の「最後にしたこと」が変わるためである (`features/work-monitor.md`)
+- 画面のサーバーは、ランナーの `issue`・`project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める
+
+  | 知らせ | `inbox` の `changed` |
+  | --- | --- |
+  | `conversation` で、`run_state` がその会話の前の `conversation` の知らせと違う | 出す |
+  | `conversation` で、`type` が作業の記録 (`assistant_text`・`tool_use`・`tool_result`・`diff`・`subagent_started`・`subagent_ended`) | 出さない |
+  | `conversation` で、上のどれにも当たらない | 出す |
+  | `conversation_parts` で、`parts` が `timeline` だけ | 出さない |
+  | `conversation_parts` で、上に当たらない | 出す |
+
+- 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
 - 画面のサーバーは、ターミナルの新しいシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
@@ -1520,6 +1533,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | データベース・配信・ランナーとのつながりを 1 つ持つ場所 | 画面のサーバーの組み立て | `src/server/runtime.ts` | 足す |
 | ランナーへの操作の呼び出しと、知らせの受け取り | 画面のサーバーの組み立て (インフラ) | `src/server/runner-link.ts` | 足す |
 | `/ws` の受け口、購読、再送、いま見ているもの → `conversation_events`、`issue_events` (読み取り) | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
+| 知らせ `conversation` に記録の種類 (`type`) を足し、ランナーが保存した記録の種類を入れる | 共有のスキーマ・配線 | `src/shared/ipc.ts`, `src/runner/app.ts` | 足す |
+| 知らせから `inbox` の `changed` を出すかの判定 (「配信」の表) と、会話ごとの最後の `run_state` | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | 画面の `/ws` の接続、購読、つなぎ直し | UI | `src/front/lib/realtime.ts` | 足す |
 
 作業場所の切り替えは `features/worktree-terminal.md` の処理を使う。ランナーの組み立てで `startRunnerApp` の `ipc.workspace` に渡し、`ipc-routes.ts` が入力と結果を振り分ける。
@@ -1551,7 +1566,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 出力の読み取りの失敗で `stopped` を記録できないときも、ランナーは動き続け、記録できなかったことがログに残る | 結合 |
 | 大きなツールの結果と差分を保存すると、上限で切られ、切ったことと元の大きさが記録に残る | 単体 |
 | 画面のサーバーから指示を送ると、ランナーが記録を保存して知らせ、その会話を購読している接続に記録が届く | 結合 |
-| 作業中の会話にツールの実行が保存されると、会話の状態が変わらなくても、一覧の購読に変化の知らせが届く | 結合 |
+| 作業中の会話にツールの実行や AI の本文が保存されても、会話の状態が変わらなければ、一覧の購読に変化の知らせは届かない。会話の状態が変わる記録や質問が保存されると、すぐ届く | 結合 |
 | 作業中に指示を送ると預けられ、番が正常に終わると書いた順に 1 通で届く。止めて終わったときは届かずに残る | 結合 |
 | 作業中に割り込みで送ると、AI が止まり、届く前の指示のあとに新しい指示を付けた 1 通が届き、止まった理由の記録は書かれない | 結合 |
 | 同じ送信の番号で 10 分以内に 2 回送っても、指示は 1 回だけ届くか預けられ、2 回目には 1 回目の結果が返る。預けた指示が届いたあとでも同じになる | 結合 |
