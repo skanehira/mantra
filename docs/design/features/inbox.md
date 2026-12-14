@@ -878,7 +878,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 表示先ごとの要対応と各プロジェクトの開閉、復元するボタンの識別子を読み書きする | UI | `src/front/buffer/position-store.ts` | 足す |
 | ツリーに、ターミナルを開く口と終える API を呼ぶ口を渡す | UI | `src/front/desktop.tsx` | 足す |
 | ツリーの要対応の応答と経過表示、開閉の記憶、操作先の復元、会話を開く動線 | テスト | `src/server/modules/inbox/adapter/routes.test.ts`、`src/front/components/tree.test.tsx`、`e2e/inbox.spec.ts` | 足す |
-| ボードの取得 (`project` と `closed` を付けた取得を含む)、`changed` を受けた読み直し (1 秒のまとめ)。閉じる・取り下げるが成功した直後の読み直し。開いているあいだの 5 秒ごとの読み直しと、タブが隠れているあいだの停止 (PC のボード・ツリー・プロジェクトの画面と、同じ取得を使うスマホの一覧とプロジェクトの画面) | UI | `src/front/lib/inbox-store.ts` | 足す |
+| ボードの取得 (`project` と `closed` を付けた取得を含む)、`changed` を受けた読み直し (1 秒のまとめ)。閉じる・取り下げるが成功した直後の読み直し。開いているあいだの 5 秒ごとの読み直しと、タブが隠れているあいだの停止 (PC のボード・ツリー・プロジェクトの画面と、同じ取得を使うスマホの一覧とプロジェクトの画面)。タブの見え方は `src/front/lib/visibility.ts` から受け取る | UI | `src/front/lib/inbox-store.ts`、`src/front/lib/visibility.ts` | 足す |
 | 通知の有効化・購読・タブの題名 | UI | `src/front/lib/notifications.ts` | 足す |
 | Service Worker (表示・取り下げ・選んだときの遷移)。ビルドで `/sw.js` に出力する | UI | `src/front/sw.ts` | 作る |
 

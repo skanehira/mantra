@@ -517,7 +517,7 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | 閉じる前の確認の遷移 (「状態機械: 閉じる前の確認」)。状態と出来事から次の状態と、送る要求・出すメッセージ・開くモーダルを返す純粋な関数 | ドメイン | `src/front/lib/lifecycle/close-flow.ts` | 作る |
 | 閉じる前の確認の残りの行 (名前と値の文) を、確かめの応答から決める。PC のモーダルとスマホの締めくくりのシートが同じ関数を使う | UI | `src/front/lib/lifecycle/remaining-rows.ts` | 作る |
 | 閉じる前の確認のモーダル。残りの行を並べ、`y` とそれ以外のキーを受ける。`features/buffer-ui.md`「機能が描くモーダル」の土台で開く | UI | `src/front/components/lifecycle/CloseConfirmModal.tsx` | 作る |
-| 会話とスレッドの一覧と検索の結果。どちらも部品のウィンドウ (`src/front/items/` の `ItemWindow`) で描く。会話とスレッドの一覧を開いているあいだの 5 秒ごとの読み直し | UI | `src/front/components/lifecycle/ConversationList.tsx`、`src/front/components/lifecycle/SearchResults.tsx` | 足す |
+| 会話とスレッドの一覧と検索の結果。どちらも部品のウィンドウ (`src/front/items/` の `ItemWindow`) で描く。会話とスレッドの一覧を開いているあいだの 5 秒ごとの読み直しは、両方が使う取得の部品 (`use-lifecycle.ts`) に置き、一覧だけが使う | UI | `src/front/components/lifecycle/ConversationList.tsx`、`src/front/components/lifecycle/SearchResults.tsx`、`src/front/components/lifecycle/use-lifecycle.ts` | 足す |
 | 閉じたあとのメッセージの文を `result` と `keptBranch` から決める | UI | `src/front/lib/lifecycle/closing-worktree.ts` | 作る |
 | 閉じる操作の口 (Space z と `:close`、一覧・ツリー・プロジェクトの画面の会話の行の `dd` から呼ぶ口)。遷移の関数で確かめと閉じる要求を進め、確かめ中は溜めるあいだ (`features/buffer-ui.md`「画面を切り替えるあいだのキー」) を始めて終える。閉じたあとに一覧を開くか元の画面を読み直す | UI | `src/front/lib/lifecycle/workspace.tsx` | 足す |
 | 一覧・ツリー・プロジェクトの画面に、閉じる操作の口と取り下げの API を渡す | UI | `src/front/desktop.tsx` | 足す |
