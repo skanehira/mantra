@@ -167,6 +167,7 @@ flowchart LR
 | `SUKUNA_GH` | `gh` を偽物に差し替える指定 |
 | `SUKUNA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `SUKUNA_LOG_LEVEL` | ログの細かさ |
+| `SUKUNA_RESTORE_DELAY_MS`、`SUKUNA_RESTORE_KILL_MS` | `vp run prod` の復元で、2 つのプロセスに終わるよう伝えるまでの待ちと、強制で止めるまでの上限。テストが短くするために使う |
 | `NODE_ENV` | `production` のときを本番の起動とする。本番の起動では、偽物の指定があると起動を失敗させる |
 
 - `.gitignore` に `.claude/worktrees/` を入れる
@@ -221,7 +222,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `timeline_summaries` は `conversation_id` を主キーにする。`completed` は既定の木の進み具合 (0 以上 1 以下の比)、`task` は進行中のタスクの題名 (無ければ空)、`started_at` は木を足した時刻 (分からなければ空) である。値の求め方は `features/work-monitor.md`「計画の持ち方」に従う
 - `timeline_entries` と `timeline_summaries` は、会話への外部キーに `ON DELETE CASCADE` を付ける
 - `conversations.timeline_seed` と `timeline_imports.journal` は、`timeline_entries` へ一度だけ写すときにだけ読む (`features/work-monitor.md`「計画の持ち方」)。写したあとは、どの処理も読み書きしない。`timeline_imports` の `reports` と `comments` は、タイムラインの報告と相談として読み続ける
-- `timeline_entries` と `timeline_summaries` を足す移行は、ランナーを入れ替えない更新には入れない。`update --runner` で入れる (`features/operations.md`「更新」)。新しい画面のサーバーは計画をこの 2 つの表だけから読むので、古いランナーが表を書かずに動き続けると、一覧とタイムラインから計画が消えるためである
+- `timeline_entries` と `timeline_summaries` を足す移行は、画面のサーバーとランナーの両方を起動し直す更新で入れる (`features/operations.md`「更新」)。新しい画面のサーバーは計画をこの 2 つの表だけから読むので、古いランナーが表を書かずに動き続けると、一覧とタイムラインから計画が消えるためである
 - `timeline_imports` は `conversation_id` を主キーとし、会話への外部キーに `ON DELETE CASCADE` を付ける。移行したデータが無い会話には行を作らない
 - 移行先の `journal` の要素は `{ at, toolUseId, agentId?, ops }`。操作の形は `features/work-monitor.md`「タイムラインの読み方」に従う
 - 移行先の `reports` は `{ at, text }`、`comments` は `{ at, taskId, text }` の配列である。各 `at` は元の Unix 時刻のミリ秒で、本文は元の文字列を保存する。元のファイルに相談が無ければ空の配列を保存する
