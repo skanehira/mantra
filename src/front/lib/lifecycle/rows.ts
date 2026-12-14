@@ -15,7 +15,7 @@ const runLabels: Record<RunState, string> = {
   usage_limited: "利用枠切れ",
 };
 
-const issueLabels: Record<IssueState, string> = {
+export const issueLabels: Record<IssueState, string> = {
   draft: "下書き",
   triage: "精査待ち",
   design: "設計待ち",

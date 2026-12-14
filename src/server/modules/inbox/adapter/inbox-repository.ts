@@ -11,8 +11,10 @@ import {
   issueEvents,
   issueDependencies,
   settings,
+  workspaces,
   worktrees,
 } from "../../../../shared/db/schema";
+import { basename } from "node:path";
 import type { InboxRepositoryPort } from "../domain/ports";
 import { groupBy } from "../domain/project-relations";
 import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
@@ -173,6 +175,58 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
       return includeClosedStandaloneChats
         ? loadSnapshot(db, projectId, true, workspaceId)
         : db.transaction((tx) => loadSnapshot(tx, projectId, false, workspaceId));
+    },
+    loadSwitcher() {
+      return database().transaction((tx) =>
+        loadSnapshot(tx, undefined, false).map((snapshot) => {
+          const members = tx
+            .select({ id: projects.id, workspaceId: projects.workspaceId })
+            .from(projects)
+            .where(isNull(projects.removedAt))
+            .orderBy(sql`projects.rowid`)
+            .all();
+          const spaces = tx
+            .select({ id: workspaces.id, name: workspaces.name })
+            .from(workspaces)
+            .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
+            .all()
+            .map((space) => ({
+              ...space,
+              projectIds: members
+                .filter((project) => project.workspaceId === space.id)
+                .map(({ id }) => id),
+            }));
+          const details = tx
+            .select({
+              id: conversations.id,
+              provider: conversations.provider,
+              path: worktrees.path,
+            })
+            .from(conversations)
+            .leftJoin(worktrees, eq(worktrees.id, conversations.worktreeId))
+            .where(
+              and(
+                inArray(
+                  conversations.projectId,
+                  snapshot.projects.map(({ id }) => id),
+                ),
+                eq(conversations.kind, "chat"),
+                isNull(conversations.closedAt),
+              ),
+            )
+            .all();
+          return {
+            snapshot,
+            workspaces: spaces,
+            conversations: new Map(
+              details.map(({ id, provider, path }) => [
+                id,
+                { provider, worktreeName: path === null ? null : basename(path) },
+              ]),
+            ),
+          };
+        }),
+      );
     },
   };
 }

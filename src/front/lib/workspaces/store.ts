@@ -28,11 +28,16 @@ export type WorkspaceDisplay = {
   sameScreen?: boolean;
   pushHistory?: boolean;
   notification?: { id: string; opened: boolean };
+  switcher?: { opened: boolean };
 };
 export const notificationWorkspaceDeleted =
   "通知のワークスペースは削除されています。通知の一覧から開き直してください。";
 export const notificationTargetMissing =
   "通知の対象をこのワークスペースで開けませんでした。別のワークスペースに移ったか、消えています。";
+export const switcherWorkspaceDeleted =
+  "選んだワークスペースは削除されています。切り替えの窓から選び直してください。";
+export const switcherTargetMissing =
+  "選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。";
 type InboxCheck = { signal: AbortSignal; subscribe: () => Promise<boolean> };
 type SavedProject = { project: string; note?: string };
 type Destination = {
@@ -44,6 +49,7 @@ type Destination = {
   saved?: SavedProject & { workspaceId: string };
   navigation?: { push: boolean; state: HistoryEntry };
   notification?: string;
+  switcher?: true;
 };
 type Snapshot = {
   spaces: Workspace[];
@@ -301,7 +307,11 @@ export function createWorkspaceStore({
         publish(
           deleting === operation ? [] : spaces,
           null,
-          target.notification ? notificationWorkspaceDeleted : undefined,
+          target.notification
+            ? notificationWorkspaceDeleted
+            : target.switcher
+              ? switcherWorkspaceDeleted
+              : undefined,
         );
         display(null);
         return;
@@ -339,6 +349,7 @@ export function createWorkspaceStore({
           ...(target.notification
             ? { notification: { id: target.notification, opened: permitted } }
             : {}),
+          ...(target.switcher ? { switcher: { opened: permitted } } : {}),
         });
     } catch {
       fail(request);
@@ -426,6 +437,18 @@ export function createWorkspaceStore({
       return true;
     }
   }
+  async function switchAndOpen(
+    id: string,
+    url: string,
+    origin: Pick<Destination, "notification" | "switcher">,
+  ) {
+    if (!snapshot.spaces.some((space) => space.id === id)) return false;
+    if (moveState.phase !== "closed") updateMove({ type: "navigate" });
+    operation++;
+    storage.setItem(selectionKey, id);
+    await verify({ type: "switch" }, { id, url, reset: true, ...origin });
+    return true;
+  }
   return {
     snapshot: () => snapshot,
     visible: () => state.phase === "visible",
@@ -463,14 +486,9 @@ export function createWorkspaceStore({
       storage.setItem(selectionKey, id);
       return verify({ type: "switch" }, { id, url: "/", reset: true });
     },
-    async openNotification(this: void, id: string, url: string, notification: string) {
-      if (!snapshot.spaces.some((space) => space.id === id)) return false;
-      if (moveState.phase !== "closed") updateMove({ type: "navigate" });
-      operation++;
-      storage.setItem(selectionKey, id);
-      await verify({ type: "switch" }, { id, url, reset: true, notification });
-      return true;
-    },
+    openNotification: (id: string, url: string, notification: string) =>
+      switchAndOpen(id, url, { notification }),
+    openFromSwitcher: (id: string, url: string) => switchAndOpen(id, url, { switcher: true }),
     navigate(
       this: void,
       next: string,

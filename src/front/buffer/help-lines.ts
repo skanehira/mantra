@@ -85,6 +85,7 @@ const actionOrder = new Map(
     "files.open-path",
     "link.open",
     "notifications.open",
+    "switcher.open",
     "win.left",
     "win.right",
     "win.down",

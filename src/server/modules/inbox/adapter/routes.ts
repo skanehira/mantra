@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { InboxDependencies } from "../domain/ports";
 import { buildInbox } from "../usecase/build-inbox";
 import { buildTree } from "../usecase/build-tree";
+import { buildSwitcher } from "../usecase/build-switcher";
 import {
   dismissNotificationsRequestSchema,
   NOTIFICATION_LIST_LIMIT,
@@ -42,6 +43,11 @@ export function createInboxRoutes(deps: InboxDependencies) {
     });
     if (snapshot.isErr()) return c.json({ error: snapshot.error }, 500);
     return c.json(buildTree(snapshot.value, deps));
+  });
+  app.get("/switcher", (c) => {
+    const sources = deps.repository.loadSwitcher();
+    if (sources.isErr()) return c.json({ error: sources.error }, 500);
+    return c.json(buildSwitcher(sources.value, deps));
   });
   const notifications = deps.notifications;
   if (notifications) {

@@ -42,3 +42,43 @@ export function searchResumeCandidates<T extends { title: string }>(
     .sort((a, b) => a.kind - b.kind || a.span - b.span || a.start - b.start)
     .map(({ candidate }) => candidate);
 }
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const nfkc = (text: string) => text.normalize("NFKC");
+
+function composedUnits(title: string): string[] {
+  const units: string[] = [];
+  for (const { segment } of graphemes.segment(title)) {
+    const last = units.at(-1);
+    if (last !== undefined && nfkc(last + segment) !== nfkc(last) + nfkc(segment))
+      units[units.length - 1] = last + segment;
+    else units.push(segment);
+  }
+  return units;
+}
+
+export function matchedPositions(title: string, input: string): number[] | null {
+  const query = normalize(input.trim());
+  if (!query) return [];
+  const normalized = normalize(title);
+  const queryChars = Array.from(query);
+  const quality = match(normalized, query, queryChars);
+  if (!quality) return null;
+  const characters = Array.from(normalized);
+  const origins: number[][] = [];
+  let next = 0;
+  for (const unit of composedUnits(title)) {
+    const covered = Array.from(unit, (_, offset) => next + offset);
+    next += covered.length;
+    origins.push(...Array.from(normalize(unit), () => covered));
+  }
+  if (origins.length !== characters.length) return [];
+  const positions =
+    quality.kind < 3
+      ? queryChars.map((_, offset) => quality.start + offset)
+      : queryChars.reduce<number[]>((found, character) => {
+          const from = found.length ? found[found.length - 1]! + 1 : quality.start;
+          return [...found, characters.indexOf(character, from)];
+        }, []);
+  return [...new Set(positions.flatMap((position) => origins[position]!))];
+}

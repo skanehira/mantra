@@ -10,7 +10,10 @@ import type {
 import { buildInbox } from "./build-inbox";
 
 const deps: InboxDependencies = {
-  repository: { load: () => err({ code: "internal", message: "使わない" }) },
+  repository: {
+    load: () => err({ code: "internal", message: "使わない" }),
+    loadSwitcher: () => err({ code: "internal", message: "使わない" }),
+  },
   resetTime: () => "12:34",
 };
 function issue(
