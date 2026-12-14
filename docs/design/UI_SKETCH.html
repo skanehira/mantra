@@ -844,7 +844,9 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const roundPanel = <div data-sketch-change="improvements:今すぐまとめる" className="rounded-lg bg-surface border border-line p-3 flex flex-col gap-2">
     <p className="text-[12px] text-muted leading-5">閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: {IMP_ROUND.last}</p>
     {round === "running"
-      ? <p className="text-[13px] text-doing font-bold inline-flex items-center gap-2"><Spin />まとめています。終わると一覧を読み直します</p>
+      ? <div className="flex flex-col gap-1"><p className="text-[13px] text-doing font-bold inline-flex items-center gap-2"><Spin />まとめています。終わると一覧を読み直します</p>
+        <p data-sketch-change="imp-work:回の進み具合" className="text-[12px] leading-5"><span className="text-doing">{IMP_PROGRESS.text}</span>　<span className="text-muted tabular-nums">{IMP_PROGRESS.done} / {IMP_PROGRESS.total} 件 · {impPct(IMP_PROGRESS).toFixed(2)}%</span></p>
+        <span className="bd-bar" style={{ "--tone": "var(--doing)", margin: "2px 0 0 0" }}><span style={{ width: impPct(IMP_PROGRESS) + "%" }} /></span></div>
       : <button className="km-btn self-start" onClick={() => setRound("running")}>今すぐまとめる</button>}
   </div>;
   const Card = ({ x }) => { const st = impStateOf(x, states), [word0, tone] = IMP_STATUS[st], word = st === "failed" && x.error ? `${word0}: ${x.error}` : word0, isSel = x.id === sel.id, isCur = demo.focus !== "detail" && x.id === cursor;
@@ -2374,6 +2376,22 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
 /* 作業中の会話の作業中の表示。ステータス行のステータスラインの文字列のすぐ右に出す (work-monitor.md「作業中の会話の表示」、status-line.md「ステータス行の並び」)。
    印は · ✢ ✳ ✶ ✻ ✽ を往復し、1 つの形を 120 ミリ秒ずつ出す。動きを減らす設定では ✻ で止める。tok/s はツールを実行中のあいだ、考え中の最後の値を出す */
 const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+/* 左のツリーの「改善案」の作業中の表示 (improvements.md「左のツリーの作業中の表示」)。回 → 反映 → 作り直しの順に見て、最初に当てはまる作業を出す。
+   回ではいまの手順の終えた件数・全件数・割合を出す。例は改善案を作る手順の 8 件中 3 件 */
+const IMP_PROGRESS = { text: "改善案を作っています", done: 3, total: 8 };
+const impPct = (p) => (p.done / p.total) * 100;
+function impWork() {
+  if (load("pc.impRound", null) === "running") return { text: IMP_PROGRESS.text, prog: `${IMP_PROGRESS.done} / ${IMP_PROGRESS.total} 件 · ${impPct(IMP_PROGRESS).toFixed(2)}%`, pct: impPct(IMP_PROGRESS) };
+  const work = load("pc.impWork", null);
+  return work === "applying" ? { text: "反映しています" } : work === "regenerating" ? { text: "作り直しています" } : null;
+}
+/* 回る印。ツリーの作業中の会話と同じ字・順・速さで回し、動きを減らす設定では ✻ で止める */
+function ImpSpin() {
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [n, setN] = useState(0);
+  useEffect(() => { if (still) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 120); return () => clearInterval(t); }, [still]);
+  return <span aria-hidden="true" className="inline-block w-[15px] text-center text-doing font-bold font-mono">{still ? "✻" : SPIN[n]}</span>;
+}
 function WorkingStrip({ thinking, chat }) {
   const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [n, setN] = useState(0);
@@ -3158,7 +3176,7 @@ const NavGlyph=({name,size=16})=><svg aria-hidden="true" width={size} height={si
   help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3.1 3.1 0 1 1 5.2 2.2c-1.2 1-2.2 1.3-2.2 2.8M12 17h.01",
   chat:"M5 4h14q2 0 2 2v9q0 2-2 2H9l-5 4v-4q-1 0-1-2V6q0-2 2-2zM7.5 9h9M7.5 12.5h5",
   x:"M6 6l12 12M6 18L18 6",
-  improvements:"M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z",
+  improvements:"M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
 })[name]}/></svg>;
 function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,act,open,paused,views,setFocus,atStart}) {
   const [folded,fold]=useKept("nav.hide."+space,!!atStart);
@@ -3278,7 +3296,7 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
         })}
       </>
     </div>
-    <div className="sn-foot">{(()=>{const n=index("improvements"),c=lines[n]?.impCount||0;return <button {...attrs("improvements",n)} className="sn-imp" data-sketch-change="improvements:ツリーの改善案" aria-label={"改善案"+(c?`、レビューを待つ改善案 ${c} 件`:"")} onClick={()=>open({s:"improvements"})}><NavGlyph name="improvements"/>改善案{c>0&&<span className="sn-chip" title={`レビューを待つ改善案 ${c} 件`}>{c}</span>}</button>})()}{foot("settings","設定")}{foot("help","ヘルプ")}</div>
+    <div className="sn-foot">{(()=>{const n=index("improvements"),c=lines[n]?.impCount||0,w=impWork(),chip=c>0&&<span className="sn-chip" style={w?{marginLeft:"auto"}:undefined} title={`レビューを待つ改善案 ${c} 件`}>{c}</span>;return <button {...attrs("improvements",n)} className="sn-imp" style={w?{height:"auto"}:undefined} data-sketch-change={w?"imp-work:作業中の表示":"improvements:ツリーの改善案"} aria-label={["改善案",w?.text,w?.prog,c?`レビューを待つ改善案 ${c} 件`:null].filter(Boolean).join("、")} onClick={()=>open({s:"improvements"})}>{w?<span className="flex flex-col w-full items-stretch py-1.5"><span className="flex items-center gap-1.5"><ImpSpin/>改善案{chip}</span><span className="text-[12px] text-doing font-normal pl-[21px] text-left leading-5">{w.text}</span>{w.prog&&<><span className="text-[12px] text-muted font-normal pl-[21px] text-left leading-5 tabular-nums">{w.prog}</span><span className="bd-bar" style={{"--tone":"var(--doing)",margin:"3px 0 0 21px"}}><span style={{width:w.pct+"%"}}/></span></>}</span>:<><NavGlyph name="improvements"/>改善案{chip}</>}</button>})()}{foot("settings","設定")}{foot("help","ヘルプ")}</div>
     {tip&&<div className="sn-tip" role="tooltip" style={{top:tip.top,left:242}}>{tip.title}</div>}
   </nav>;
 }
@@ -5201,6 +5219,8 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 });
 const SKETCH_VIEWS = {
   "pc-home": pc({ s: "home" }),
+  "pc-home--improvements-round": pc({ s: "home" }, null, { keep: { "pc.impRound": "running" } }),
+  "pc-home--improvements-applying": pc({ s: "home" }, null, { keep: { "pc.impWork": "applying" } }),
   "pc-home--workspaces": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
   "pc-home--workspace-actions": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
   "pc-home--workspace-no-projects": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.moveHere": { source: "Rust 読書会" } } }),
