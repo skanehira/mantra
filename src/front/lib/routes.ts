@@ -43,6 +43,8 @@ export function parseRoute(url: string): Route {
         : {}),
     };
   }
+  if (parts[0] === "improvements" && parts.length <= 2)
+    return parts[1] ? { kind: "improvements", id: parts[1] } : { kind: "improvements" };
   if (parts.length === 1 && parts[0] === "convs") return { kind: "convs" };
   if (parts.length === 1 && parts[0] === "search")
     return { kind: "search", query: params.toString() };
@@ -61,6 +63,8 @@ export function routeUrl(route: Route): string {
     issue: "issues",
     terminal: "terminals",
   };
+  if (route.kind === "improvements")
+    return route.id ? `/improvements/${encodeURIComponent(route.id)}` : "/improvements";
   const path = kinds[route.kind]
     ? `/${kinds[route.kind]}/${encodeURIComponent(route.id ?? "")}${route.view ? `/${route.view}` : ""}`
     : `/${route.kind}`;

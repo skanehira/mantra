@@ -11,6 +11,8 @@ import { saveKeymap } from "../usecase/save-keymap";
 import { setFlowPaused } from "../usecase/set-flow-paused";
 import { invalidHarnessMessage, saveHarness } from "../usecase/save-harness";
 import { keymapRevision } from "./keymap-revision";
+import { improvementInputSchema } from "../../../../shared/settings/improvement";
+import { saveImprovement } from "../usecase/improvement-settings";
 
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
@@ -80,6 +82,28 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "ハーネスの設定を保存できませんでした。" } },
+        500,
+      );
+    }
+  });
+  app.put("/settings/improvement", async (c) => {
+    const parsed = improvementInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json(
+        {
+          error: {
+            code: "invalid_input",
+            message:
+              "個人の指示のリポジトリは owner/repo、git の URL、/ か ~/ で始まる絶対パスのどれかで、対象のパスは / で始まらず .. を含まない相対パスで書いてください。",
+          },
+        },
+        400,
+      );
+    try {
+      return c.json(saveImprovement(parsed.data, deps));
+    } catch {
+      return c.json(
+        { error: { code: "internal", message: "改善の設定を保存できませんでした。" } },
         500,
       );
     }

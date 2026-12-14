@@ -47,14 +47,14 @@ test("（US-086）設定の画面のハーネスの行にリポジトリを書�
       .locator(".pr-row")
       .filter({ has: page.getByText("ハーネスの版", { exact: true }) });
     await expect(version).toBeVisible();
-    await expect(settings.getByRole("button", { name: "リポジトリ" })).toBeFocused();
+    await expect(settings.getByRole("button", { name: "リポジトリ", exact: true })).toBeFocused();
     await capture(page, "設定の画面を開いた");
 
     await page.keyboard.press("/");
     await page.keyboard.insertText("ハーネス");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
-    const input = settings.getByRole("textbox", { name: "リポジトリ" });
+    const input = settings.getByRole("textbox", { name: "リポジトリ", exact: true });
     await expect(input).toBeFocused();
     await input.fill(path);
     await capture(page, "ハーネスの行にリポジトリのパスを書いた");

@@ -11,8 +11,11 @@ import { askLessons, createLessonQueue, type LessonDependencies } from "./lesson
 
 type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
   changed(): void;
-  propose(targets: RecordedLesson[]): Promise<void>;
-  watch(): Promise<void>;
+  propose(
+    targets: RecordedLesson[],
+    round: NonNullable<LessonDependencies["round"]>,
+  ): Promise<string | null>;
+  watch(round: NonNullable<LessonDependencies["round"]>): Promise<string | null>;
 };
 
 export function createLessonRound(options: Dependencies) {
@@ -106,8 +109,9 @@ export function createLessonRound(options: Dependencies) {
       const targets = repo
         .lessons()
         .filter((lesson) => (!urgent || kinds.has(lesson.kind)) && isImprovementTarget(lesson));
-      await options.propose(targets);
-      if (!urgent && canContinue()) await options.watch();
+      state.lastError = (await options.propose(targets, deps.round)) ?? state.lastError;
+      if (!urgent && canContinue())
+        state.lastError = (await options.watch(deps.round)) ?? state.lastError;
     } catch {
       state.lastError = "教訓をまとめられませんでした。次の回でやり直します。";
     } finally {

@@ -5,10 +5,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { Layout } from "../buffer/Layout";
 import { BufferController } from "../buffer/controller";
 import { ConversationApiError } from "../lib/conversation/api";
+import { createImprovementsStore } from "../lib/improvements-api";
 import { inboxFixture } from "../lib/inbox.test-support";
 import type { ProjectsResponse } from "../../shared/inbox/schema";
 import type { Route } from "../lib/routes";
 import { Tree, registerInboxNavigation, registerTreeActions } from "./tree";
+import { ItemWindow } from "../items/ItemWindow";
 import { press } from "../items/item-window.test-support";
 import { fullMotion, type Schedule } from "./working-line";
 
@@ -848,4 +850,40 @@ it("issue の番号とターミナル名は、通常表示と省略された全�
     expect(screen.getByRole("tooltip").querySelector("mark")?.textContent).toBe("2");
   }
   act(() => tree.stop());
+});
+
+it("ツリーの「改善案」を押すと、改善案の画面を開き、操作中のウィンドウを主のウィンドウにする", async () => {
+  const { store } = inboxFixture();
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate });
+  const improvements = createImprovementsStore({
+    api: { list: vi.fn(async () => []), detail: vi.fn() },
+    subscribe: () => () => {},
+  });
+  await act(async () => {
+    render(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={{ kind: "home" }}
+            terminals={noTerminals}
+            improvements={improvements}
+            motion={fullMotion}
+            schedule={() => () => {}}
+          />
+        }
+        main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+      />,
+    );
+  });
+  const link = screen.getByRole("button", { name: "改善案" });
+  act(() => controller.focus("tree"));
+  act(() => link.focus());
+  await act(async () => fireEvent.click(link));
+  expect([navigate.mock.calls.map(([url]) => url), controller.snapshot().active]).toEqual([
+    ["/improvements"],
+    "main",
+  ]);
 });

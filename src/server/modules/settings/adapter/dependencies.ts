@@ -28,6 +28,11 @@ const settingKeys = [
   "last_restore",
   "harness_repository",
   "harness_state",
+  "improvement_enabled",
+  "improvement_provider",
+  "personal_repository",
+  "personal_paths",
+  "improvement_state",
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
 
@@ -112,6 +117,29 @@ export function createSettingsDependencies(
         .onConflictDoUpdate({ target: settings.key, set: { value } })
         .run();
     },
+    activeProviders: () =>
+      database()
+        .select({ provider: projects.provider })
+        .from(projects)
+        .where(isNull(projects.removedAt))
+        .all()
+        .map((row) => row.provider),
+    putImprovement: (input) =>
+      database().transaction((db) => {
+        const values: [string, unknown][] = [
+          ["improvement_enabled", input.enabled],
+          ["personal_repository", input.personalRepository.trim()],
+          ["personal_paths", input.personalPaths.trim()],
+        ];
+        if (input.provider === null)
+          db.delete(settings).where(eq(settings.key, "improvement_provider")).run();
+        else values.push(["improvement_provider", input.provider]);
+        for (const [key, value] of values)
+          db.insert(settings)
+            .values({ key, value })
+            .onConflictDoUpdate({ target: settings.key, set: { value } })
+            .run();
+      }),
     putHarnessRepository: (value) => {
       if (value === null) {
         database().delete(settings).where(eq(settings.key, "harness_repository")).run();

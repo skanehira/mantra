@@ -89,6 +89,7 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
         path === "/api/me" ||
         path === "/api/health" ||
         path === "/api/settings" ||
+        path === "/api/improvements" ||
         path === "/api/inbox"
       )
         return route.continue();

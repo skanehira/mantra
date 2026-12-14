@@ -8,7 +8,7 @@ import {
   issues,
   projects,
 } from "../../../../shared/db/schema";
-import type { FlowMetricsRecords, MetricsIssue } from "../domain/flow-metrics";
+import type { FlowMetricsRecords, MetricsIssue } from "../../../../shared/flow-metrics";
 import type { FlowMetricsDependencies } from "../usecase/get-flow-metrics";
 
 const stageKinds = ["triage", "design", "impl"] as const;

@@ -24,6 +24,21 @@ const emptySettings: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  improvement: {
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: null,
+      lastFinishedAt: null,
+      lastKind: null,
+      lastFullStartedAt: null,
+      running: false,
+      lastError: null,
+    },
+  },
 };
 const conversation: Snapshot = {
   conversation: {
@@ -466,9 +481,7 @@ describe("設定の通常操作", () => {
       { ...conversationBinding, to: { action: "settings.keymap-reset" } },
     ]);
     await act(async () => fireEvent.keyDown(input, { key: "j" }));
-    expect(
-      within(settings).getByRole("button", { name: "バックアップから復元する" }),
-    ).toHaveFocus();
+    expect(within(settings).getByRole("switch", { name: "改善" })).toHaveFocus();
     expect(screen.queryByLabelText("操作の確認")).toBeNull();
   });
 

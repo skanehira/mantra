@@ -7,6 +7,7 @@ import type { MermaidRender } from "../lib/files/markdown-mermaid";
 import { DiagramRenderer } from "./Markdown";
 import { createFlash } from "./parts";
 import { PhoneApp, type PhoneServices } from "./PhoneApp";
+import { createImprovementsStore, type ImprovementsApi } from "../lib/improvements-api";
 import {
   conversationFixture,
   createMemoryNavigation,
@@ -20,7 +21,39 @@ export function appServices(
   conversation = conversationFixture(snapshot(), [userMessage(1, "始めて")]),
 ) {
   const flash = createFlash(conversation.clock.schedule);
+  const improvementsApi = {
+    list: vi.fn(async () => []),
+    detail: vi.fn(async () => {
+      throw new Error("改善案を用意していません");
+    }),
+    apply: vi.fn(async () => ({ state: "applying" })),
+    reject: vi.fn(async () => ({ state: "rejected" })),
+    regenerate: vi.fn(async () => ({})),
+    round: vi.fn(async () => ({})),
+    settings: vi.fn(async () => ({
+      enabled: true,
+      provider: "claude" as const,
+      providerSaved: false,
+      personalRepository: "",
+      personalPaths: "",
+      state: {
+        lastStartedAt: null,
+        lastFinishedAt: null,
+        lastKind: null,
+        lastFullStartedAt: null,
+        running: false,
+        lastError: null,
+      },
+    })),
+  } satisfies ImprovementsApi;
   const services: PhoneServices = {
+    improvements: {
+      api: improvementsApi,
+      subscribe: () => () => {},
+      count: createImprovementsStore({ api: improvementsApi, subscribe: () => () => {} }),
+      formatTime: () => "12/14 04:00",
+      flash: flash.show,
+    },
     navigation: createMemoryNavigation(url),
     inbox: inboxFixture().store,
     search: vi.fn(async () => ({ results: [] })),

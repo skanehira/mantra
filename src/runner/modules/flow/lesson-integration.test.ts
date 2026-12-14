@@ -113,6 +113,13 @@ const scanned = () => f.db.select().from(lessonScans).orderBy(lessonScans.conver
 const candidates = () => f.db.select().from(lessonCandidates).all();
 const reply = (data: unknown) =>
   ok({ text: JSON.stringify(data), inputTokens: 0, outputTokens: 0 });
+const proposal = {
+  title: "設計の規約に索引を足す",
+  body: "索引の確認を足す",
+  loosensVerification: false,
+  justification: null,
+  edits: [{ path: "docs/rule.md", op: "create", content: "索引を確かめる\n" }],
+};
 
 async function close(id: string) {
   const base = "/conversations/" + id + "/release/";
@@ -319,11 +326,14 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
 
 it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で増えた high で時計を延ばさない", async () => {
   f.db.update(projects).set({ provider: "codex" }).run();
+  f.git.init(f.home);
   const original = f.agent.complete.bind(f.agent);
   const calls: CompleteParams[] = [];
   f.agent.complete = async (p) => {
     calls.push(p);
     if (p.purpose === "lesson_extract") return original(p);
+    if (p.purpose === "improvement_files") return reply([]);
+    if (p.purpose === "improvement_edits") return reply(proposal);
     return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
   };
   seed("one", {}, "記録依頼");
@@ -340,6 +350,8 @@ it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で�
     ["lesson_extract", "codex"],
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
+    ["improvement_files", "codex"],
+    ["improvement_edits", "codex"],
   ]);
   expect(f.db.select().from(lessons).all()).toEqual([
     {
@@ -732,6 +744,7 @@ const limitReached = err({
 } as const);
 
 it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら、5 分後に未読分を拾ってまとめる", async () => {
+  f.git.init(f.home);
   seed("a", { closedAt: 1 });
   seed("b", { closedAt: 2 });
   const complete = vi
@@ -741,7 +754,9 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     .mockResolvedValueOnce(reply([]))
     .mockImplementationOnce(async () =>
       reply([{ op: "create", ...fields, candidates: [candidates()[0].id] }]),
-    );
+    )
+    .mockResolvedValueOnce(reply([]))
+    .mockResolvedValueOnce(reply(proposal));
   f.runner.lessons.start();
   await f.runner.lessons.idle();
   await f.advanceTo(1300000);
@@ -751,6 +766,8 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     "lesson_extract",
     "lesson_extract",
     "lesson_consolidate",
+    "improvement_files",
+    "improvement_edits",
   ]);
   expect(state()).toEqual({
     lastKind: "urgent",

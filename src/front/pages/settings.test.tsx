@@ -34,6 +34,21 @@ const settingsSeed: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: noHarness,
+  improvement: {
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: null,
+      lastFinishedAt: null,
+      lastKind: null,
+      lastFullStartedAt: null,
+      running: false,
+      lastError: null,
+    },
+  },
 };
 
 afterEach(() => cleanup());
@@ -61,6 +76,7 @@ async function renderHarness(
       await saveHarness(repository);
       harness = repository ? { ...ready, repository } : noHarness;
     },
+    saveImprovement: async () => {},
   });
   await store.refresh();
   const notify = vi.fn();
@@ -119,6 +135,10 @@ describe("ハーネスの 2 行", () => {
     const rows = (harness: string, version: string) => [
       `リポジトリ  ${harness}✎`,
       `ハーネスの版  ${version}`,
+      "改善  動かす毎日 04:00 (最終: まだありません)",
+      "改善の AI  Claude Code⌄",
+      "個人の指示のリポジトリ  未設定✎",
+      "個人の指示の対象のパス  リポジトリ全体✎",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -184,6 +204,10 @@ describe("ハーネスの手動更新", () => {
     expect(within(view.buffer()).getByRole("status").textContent).toBe("✓ すでに最新版です");
     expect(settingsRows().slice(1)).toEqual([
       "ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新する  ✓ すでに最新版です",
+      "改善  動かす毎日 04:00 (最終: まだありません)",
+      "改善の AI  Claude Code⌄",
+      "個人の指示のリポジトリ  未設定✎",
+      "個人の指示の対象のパス  リポジトリ全体✎",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -318,6 +342,7 @@ describe("ハーネスの手動更新", () => {
         replace,
         refreshHarness: async () => pending,
         saveHarness: async () => {},
+        saveImprovement: async () => {},
       },
       notify,
     );
@@ -548,6 +573,7 @@ describe("設定画面", () => {
         replace,
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
+        saveImprovement: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
     );
@@ -573,6 +599,21 @@ describe("設定画面", () => {
         lastRestore: null,
         push: { vapidPublicKey: null },
         harness: noHarness,
+        improvement: {
+          enabled: true,
+          provider: "claude",
+          providerSaved: false,
+          personalRepository: "",
+          personalPaths: "",
+          state: {
+            lastStartedAt: null,
+            lastFinishedAt: null,
+            lastKind: null,
+            lastFullStartedAt: null,
+            running: false,
+            lastError: null,
+          },
+        },
         backup: {
           schedule: "03:00",
           items: [],
@@ -583,6 +624,7 @@ describe("設定画面", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveHarness: async () => {},
       refreshHarness: async () => noHarness,
+      saveImprovement: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
     const { container } = render(
@@ -592,7 +634,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(2, 4)).toEqual([
+      expect(settingsRows().slice(6, 8)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -627,6 +669,21 @@ describe("設定画面", () => {
         lastRestore: null,
         push: { vapidPublicKey: null },
         harness: noHarness,
+        improvement: {
+          enabled: true,
+          provider: "claude" as const,
+          providerSaved: false,
+          personalRepository: "",
+          personalPaths: "",
+          state: {
+            lastStartedAt: null,
+            lastFinishedAt: null,
+            lastKind: null,
+            lastFullStartedAt: null,
+            running: false,
+            lastError: null,
+          },
+        },
       }));
       const replace = vi.fn(async (entries: KeymapEntry[]) => {
         keymap = { version: 1, entries };
@@ -637,6 +694,7 @@ describe("設定画面", () => {
         replace,
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
+        saveImprovement: async () => {},
       });
       const navigate = vi.fn();
       const controller = new BufferController({ keymap: store.keymap, navigate });
@@ -648,7 +706,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(2, 4)).toEqual([
+        expect(settingsRows().slice(6, 8)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -701,6 +759,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     replace: async (entries) => ({ version: 1, entries }),
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
+    saveImprovement: async () => {},
   });
   const stop = registerSettingsCommands(controller);
   await act(async () => {
@@ -782,6 +841,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     replace: async (entries) => ({ version: 1, entries }),
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
+    saveImprovement: async () => {},
   });
   try {
     await act(async () => {
@@ -860,4 +920,117 @@ it("操作名で絞った更新を Enter で実行しても同じボタンに留
   await act(async () => finish(ready));
   expect(search).toHaveFocus();
   expect(screen.getByRole("button", { name: "ハーネスを更新する" })).toBeEnabled();
+});
+
+describe("改善の設定", () => {
+  async function renderImprovement(saved: Partial<Settings["improvement"]> = {}) {
+    const saveImprovement = vi.fn(async () => {});
+    const improvement = { ...settingsSeed.improvement, ...saved };
+    const store = createSettingsStore({
+      load: async () => ({ ...settingsSeed, improvement }),
+      replace: async (entries) => ({ version: 1, entries }),
+      refreshHarness: async () => noHarness,
+      saveHarness: async () => {},
+      saveImprovement,
+    });
+    await store.refresh();
+    const controller = new BufferController({ keymap: store.keymap });
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          main={<SettingsPage store={store} formatTime={(at) => `時刻${at}`} />}
+        />,
+      );
+    });
+    return saveImprovement;
+  }
+
+  it("改善の切り替えを押すと、止める値と、保存していない改善の AI の null を送る", async () => {
+    const save = await renderImprovement();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "改善" }));
+    });
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: false,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+      }),
+    );
+  });
+
+  it("止めている改善の切り替えを押すと、動かす値を送る", async () => {
+    const save = await renderImprovement({ enabled: false });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "改善" }));
+    });
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: true,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+      }),
+    );
+  });
+
+  it("改善を止めたまま対象のパスを保存すると、止めた値のまま、前後の空白を除いたパスを送る", async () => {
+    const save = await renderImprovement({ enabled: false });
+    act(() => screen.getByRole("button", { name: "個人の指示の対象のパス" }).focus());
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    });
+    const input = screen.getByRole("textbox", { name: "個人の指示の対象のパス" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: " agents/, docs/ " } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: false,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "agents/, docs/",
+      }),
+    );
+  });
+
+  it("改善の AI で Codex を選ぶと、Codex を送る", async () => {
+    const save = await renderImprovement();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "改善の AI" }));
+    });
+    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "Codex" })));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: true,
+        provider: "codex",
+        personalRepository: "",
+        personalPaths: "",
+      }),
+    );
+  });
+
+  it("改善の AI を保存してあれば、ほかの行を保存するときもその値を送る", async () => {
+    const save = await renderImprovement({ provider: "codex", providerSaved: true });
+    act(() => screen.getByRole("button", { name: "個人の指示のリポジトリ" }).focus());
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    });
+    const input = screen.getByRole("textbox", { name: "個人の指示のリポジトリ" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: " ~/dotfiles " } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: true,
+        provider: "codex",
+        personalRepository: "~/dotfiles",
+        personalPaths: "",
+      }),
+    );
+  });
 });

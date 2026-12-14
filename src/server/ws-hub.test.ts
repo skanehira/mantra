@@ -196,7 +196,7 @@ it("後からappを購読してもランナーの現在の接続状態を受け�
   const c = client();
   hub.add(c.socket);
   hub.receive(c.socket, { op: "subscribe", topic: "app" });
-  expect(c.sent).toEqual([{ topic: "app", seq: 3, type: "runner", payload: { connected: true } }]);
+  expect(c.sent).toEqual([{ topic: "app", seq: 4, type: "runner", payload: { connected: true } }]);
 });
 it("ランナーの出力トークンの数を、会話の購読者へ最後の番号とともに送る", () => {
   conversation("a", 3);
@@ -302,4 +302,17 @@ it("教訓をまとめる回の状態が変わったら設定の再読み込み�
   c.sent.length = 0;
   hub.notice({ kind: "improvement_state" });
   expect(c.sent).toEqual([{ topic: "app", seq: 2, type: "settings_changed", payload: {} }]);
+});
+
+it("改善案が変わったら、改善案の購読者に changed を送り、ランナーとつなぎ直したときも送る", () => {
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "improvements" });
+  hub.notice({ kind: "improvement", improvement_id: "i1" });
+  hub.connection(true);
+  expect(c.sent.filter((message) => message.topic === "improvements")).toEqual([
+    { topic: "improvements", seq: 1, type: "changed", payload: { improvement_ids: ["i1"] } },
+    { topic: "improvements", seq: 3, type: "changed", payload: { improvement_ids: [] } },
+  ]);
 });

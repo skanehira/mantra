@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { providerSchema, type Provider } from "../provider";
+import { readHarnessRepository } from "./harness";
 
 export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
@@ -31,4 +32,47 @@ export function improvementProvider(saved: Provider | null, active: readonly Pro
   return (
     saved ?? (active.filter((p) => p === "codex").length > active.length / 2 ? "codex" : "claude")
   );
+}
+
+const validPaths = (value: string) =>
+  value
+    .split(",")
+    .map((path) => path.trim())
+    .filter(Boolean)
+    .every((path) => !path.startsWith("/") && !path.split("/").includes(".."));
+
+export const improvementInputSchema = z.strictObject({
+  enabled: z.boolean(),
+  provider: providerSchema.nullable(),
+  personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
+  personalPaths: z.string().refine(validPaths),
+});
+export type ImprovementInput = z.infer<typeof improvementInputSchema>;
+
+export const improvementViewSchema = z.object({
+  enabled: z.boolean(),
+  provider: providerSchema,
+  providerSaved: z.boolean(),
+  personalRepository: z.string(),
+  personalPaths: z.string(),
+  state: improvementStateSchema,
+});
+export type ImprovementView = z.infer<typeof improvementViewSchema>;
+
+export function improvementView(
+  values: Map<string, unknown>,
+  active: readonly Provider[],
+): ImprovementView {
+  const keys = improvementSettingsSchema.shape;
+  const read = <T>(schema: z.ZodType<T>, key: string, fallback: T) =>
+    schema.safeParse(values.get(key)).data ?? fallback;
+  const saved = read(keys.improvement_provider, "improvement_provider", null);
+  return {
+    enabled: read(keys.improvement_enabled, "improvement_enabled", true),
+    provider: improvementProvider(saved, active),
+    providerSaved: saved !== null,
+    personalRepository: read(keys.personal_repository, "personal_repository", ""),
+    personalPaths: read(keys.personal_paths, "personal_paths", ""),
+    state: read(improvementStateSchema, "improvement_state", initialImprovementState),
+  };
 }

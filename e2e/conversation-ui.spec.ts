@@ -111,6 +111,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
         path === "/api/me" ||
         path === "/api/health" ||
         path === "/api/settings" ||
+        path === "/api/improvements" ||
         path === "/api/inbox"
       )
         return route.continue();

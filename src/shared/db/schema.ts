@@ -1,4 +1,10 @@
 import type { LessonFields, LessonStrength, LessonHarness } from "../api/lessons";
+import type {
+  ImprovementKind,
+  ImprovementState,
+  ImprovementTarget,
+  WatchResult,
+} from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
 import type { Provider } from "../provider";
@@ -522,5 +528,41 @@ export const lessonCandidates = sqliteTable(
     index("lesson_candidates_pending")
       .on(table.kind, table.createdAt)
       .where(sql`${table.lessonId} IS NULL AND ${table.discardReason} IS NULL`),
+  ],
+);
+
+export const improvements = sqliteTable(
+  "improvements",
+  {
+    id: text("id").primaryKey(),
+    lessonId: text("lesson_id").notNull(),
+    revertsId: text("reverts_id"),
+    kind: text("kind").$type<ImprovementKind>().notNull(),
+    target: text("target").$type<ImprovementTarget>().notNull(),
+    projectId: text("project_id"),
+    repositoryPath: text("repository_path").notNull(),
+    defaultBranch: text("default_branch").notNull(),
+    branch: text("branch").notNull(),
+    baseCommit: text("base_commit").notNull(),
+    headCommit: text("head_commit").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    loosensVerification: integer("loosens_verification", { mode: "boolean" }).notNull(),
+    justification: text("justification"),
+    state: text("state").$type<ImprovementState>().notNull(),
+    appliedCommit: text("applied_commit"),
+    appliedAt: integer("applied_at"),
+    strength: text("strength").$type<LessonStrength>(),
+    rejectReason: text("reject_reason"),
+    revisionNote: text("revision_note"),
+    replacedBy: text("replaced_by"),
+    error: text("error"),
+    watchResult: text("watch_result", { mode: "json" }).$type<WatchResult>(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    index("improvements_lesson").on(table.lessonId),
+    index("improvements_state_created").on(table.state, table.createdAt),
   ],
 );

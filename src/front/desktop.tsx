@@ -44,6 +44,11 @@ import { createProjectSettingsApi } from "./lib/project-settings-api";
 import { createSettingsApi, createSettingsStore } from "./lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-workspace";
 import { createProjectUsageApi } from "./lib/project-usage-api";
+import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
+import {
+  loadImprovementsScreen,
+  type ImprovementsPlace,
+} from "./pages/improvements/improvements-page";
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
 import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";
@@ -483,7 +488,38 @@ function startDesktop(
     },
   });
   const stopIssues = issues.start();
+  const improvementsApi = createImprovementsApi(request);
+  const improvementPlaceKey = "sukuna.improvements.place";
+  const improvementPlace = (): ImprovementsPlace | null => {
+    try {
+      const value: unknown = JSON.parse(
+        window.sessionStorage.getItem(improvementPlaceKey) ?? "null",
+      );
+      return value && typeof value === "object" && "area" in value
+        ? (value as ImprovementsPlace)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const improvementCount = createImprovementsStore({
+    api: improvementsApi,
+    subscribe: conversations.subscribeChanges,
+  });
   const loadScreen: ScreenLoader = async (route) => {
+    if (route.kind === "improvements")
+      return loadImprovementsScreen({
+        controller,
+        api: improvementsApi,
+        subscribe: conversations.subscribeChanges,
+        formatTime,
+        id: route.id,
+        place: {
+          remembered: improvementPlace(),
+          remember: (place) =>
+            window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
+        },
+      });
     if (route.kind === "home")
       return {
         kind: "ready",
@@ -617,6 +653,7 @@ function startDesktop(
       <Tree
         store={inbox}
         route={route}
+        improvements={improvementCount}
         terminals={treeTerminals}
         motion={motion}
         schedule={timer.schedule}

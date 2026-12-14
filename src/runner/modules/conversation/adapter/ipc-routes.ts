@@ -53,6 +53,7 @@ function wireResult(value: unknown): unknown {
 export type IpcExtensions = {
   cliImports?: Pick<CliSessionImports, "list" | "messages" | "open">;
   flow?: Hono;
+  improvements?: Hono;
   refreshHarness?: () => void;
   refreshHarnessAndWait?: Harness["refreshAndWait"];
   sendStock?: (
@@ -328,6 +329,7 @@ export function createIpcRoutes(
     stopProject(runtime, id, callerCancelled),
   );
   if (extensions.flow) app.route("/flow", extensions.flow);
+  if (extensions.improvements) app.route("/improvements", extensions.improvements);
   const refreshHarness = extensions.refreshHarness;
   if (refreshHarness)
     app.post("/harness/refresh", (c) => {

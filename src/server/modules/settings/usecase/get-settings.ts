@@ -6,6 +6,7 @@ import {
   type Settings,
 } from "../../../../shared/settings/settings-schema";
 import { harnessView } from "../../../../shared/settings/harness";
+import { readImprovement } from "./improvement-settings";
 import type { SettingsDependencies } from "../domain/ports";
 
 export function readKeymap(value: unknown): Settings["keymap"] {
@@ -42,5 +43,6 @@ export async function getSettings(deps: SettingsDependencies): Promise<Settings>
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,
     push: { vapidPublicKey },
     harness: readHarness(values),
+    improvement: readImprovement(deps),
   };
 }

@@ -1,3 +1,4 @@
+import { reviewCount, type ImprovementsStore } from "../lib/improvements-api";
 import { useContext, useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
 import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
@@ -129,8 +130,9 @@ function Dot({ index }: { index: number }) {
   );
 }
 
-function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" }) {
+function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" }) {
   const path = {
+    改善案: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
     設定: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4",
     ヘルプ: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3v.2",
     検索: "M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0m-2 5 6 6",
@@ -156,16 +158,36 @@ function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" }) 
   );
 }
 
+function ImprovementsLink({
+  store,
+  link,
+}: {
+  store: ImprovementsStore;
+  link: Record<string, unknown>;
+}) {
+  const { items } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const count = reviewCount(items ?? []);
+  return (
+    <button type="button" className="flex w-full items-center gap-1.5 px-1 py-1" {...link}>
+      <Icon name="改善案" />
+      改善案
+      {count > 0 ? <span className="ml-auto text-accent">{count}</span> : null}
+    </button>
+  );
+}
+
 export function Tree({
   store,
   route,
   terminals,
   motion,
   schedule,
+  improvements,
 }: {
   store: InboxStore;
   route: Route;
   terminals: Pick<TreeTerminalActions, "open">;
+  improvements?: ImprovementsStore;
 } & TreeMotion) {
   const controller = useContext(BufferControllerContext)!;
   const state = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
@@ -208,7 +230,8 @@ export function Tree({
       controller.positions.setExpansion(next);
     }
   }, [expanded, state.data, controller]);
-  const current = routeUrl({ kind: route.kind, id: route.id });
+  const current =
+    route.kind === "improvements" ? "/improvements" : routeUrl({ kind: route.kind, id: route.id });
   const link = (id: string, url: string) => ({
     "data-focus": id,
     "aria-current": url === current ? ("page" as const) : undefined,
@@ -217,6 +240,7 @@ export function Tree({
       void controller.navigate(url);
     },
   });
+  const improvementsLink = link("improvements", "/improvements");
   const close = () => {
     setQuery(null);
     request("search");
@@ -543,7 +567,23 @@ export function Tree({
             {state.error.message}
           </div>
         ) : null}
-        <div className="flex shrink-0 gap-1 border-t border-line p-2 [&_button]:flex-1 [&_button]:justify-center">
+        {improvements ? (
+          <div className="shrink-0 border-t border-line px-2 pt-2">
+            <ImprovementsLink
+              store={improvements}
+              link={{
+                ...improvementsLink,
+                onClick: () => {
+                  improvementsLink.onClick();
+                  controller.focus("main");
+                },
+              }}
+            />
+          </div>
+        ) : null}
+        <div
+          className={`flex shrink-0 gap-1 p-2 [&_button]:flex-1 [&_button]:justify-center ${improvements ? "" : "border-t border-line"}`}
+        >
           <button type="button" {...link("settings", "/settings")}>
             <Icon name="設定" />
             設定

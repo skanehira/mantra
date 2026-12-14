@@ -28,6 +28,7 @@ import { WindowError } from "../shell/ShellBoundary";
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
 const harnessField = "settings.harness";
+const improvementPrefix = "settings.improvement.";
 const refreshAction = "settings.refresh";
 const refreshLabel = (state: RefreshState) =>
   state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
@@ -125,6 +126,24 @@ export function SettingsPage({
   const saveField: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
+      if (name.startsWith(improvementPrefix) && settings) {
+        const saved = settings.improvement;
+        const key = name.slice(improvementPrefix.length);
+        return store.saveImprovement({
+          enabled: key === "enabled" ? value === true || value === "true" : saved.enabled,
+          provider:
+            key === "provider"
+              ? value === "codex"
+                ? "codex"
+                : "claude"
+              : saved.providerSaved
+                ? saved.provider
+                : null,
+          personalRepository:
+            key === "personalRepository" ? String(value).trim() : saved.personalRepository,
+          personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
+        });
+      }
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
       return projectSection.saveField(name, value, editScope);
     };
@@ -235,6 +254,78 @@ export function SettingsPage({
             editing || saving,
             () => void store.updateHarness(editing),
           ),
+        },
+      ],
+    },
+    {
+      heading: "改善",
+      description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",
+      rows: [
+        {
+          label: "改善",
+          field: {
+            name: `${improvementPrefix}enabled`,
+            label: "改善",
+            type: "toggle",
+            value: settings.improvement.enabled,
+            options: [
+              { value: "true", label: "動かす" },
+              { value: "false", label: "止める" },
+            ],
+            editable: true,
+          },
+          content: (
+            <span>
+              毎日 04:00 (最終:{" "}
+              {settings.improvement.state.lastFullStartedAt === null
+                ? "まだありません"
+                : formatTime(settings.improvement.state.lastFullStartedAt)}
+              )
+              {settings.improvement.state.lastError ? (
+                <span className="ml-2 text-wait">
+                  最後の回の失敗: {settings.improvement.state.lastError}
+                </span>
+              ) : null}
+            </span>
+          ),
+        },
+        {
+          label: "改善の AI",
+          field: {
+            name: `${improvementPrefix}provider`,
+            label: "改善の AI",
+            type: "choice",
+            value: settings.improvement.provider,
+            options: [
+              { value: "claude", label: "Claude Code" },
+              { value: "codex", label: "Codex" },
+            ],
+            editable: true,
+          },
+        },
+        {
+          label: "個人の指示のリポジトリ",
+          field: {
+            name: `${improvementPrefix}personalRepository`,
+            label: "個人の指示のリポジトリ",
+            type: "text",
+            value: settings.improvement.personalRepository,
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "未設定",
+          },
+        },
+        {
+          label: "個人の指示の対象のパス",
+          field: {
+            name: `${improvementPrefix}personalPaths`,
+            label: "個人の指示の対象のパス",
+            type: "text",
+            value: settings.improvement.personalPaths,
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "リポジトリ全体",
+          },
         },
       ],
     },

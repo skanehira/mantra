@@ -66,6 +66,7 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭と直近を表�
         path === "/api/me" ||
         path === "/api/health" ||
         path === "/api/settings" ||
+        path === "/api/improvements" ||
         path === "/api/projects" ||
         path === "/api/inbox"
       )

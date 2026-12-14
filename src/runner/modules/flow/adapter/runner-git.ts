@@ -9,11 +9,13 @@ import {
 import type { DesignGit, DesignWorkspaceGit } from "../domain/design-ports";
 import type { ImplementationGit } from "../domain/impl-ports";
 import type { RestoreWorktreeGit } from "../../conversation/usecase/restore-worktree";
+import type { ImprovementGit } from "../domain/improvement-git-port";
 
 export type RunnerGitPorts = {
   workspace: DesignWorkspaceGit & RestoreWorktreeGit;
   design: DesignGit;
   implementation: ImplementationGit;
+  improvement?: ImprovementGit;
 };
 
 export function createRunnerGitPorts(

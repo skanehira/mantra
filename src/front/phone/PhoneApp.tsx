@@ -75,6 +75,13 @@ import {
   type PhoneFilesApi,
 } from "./screens/ReadScreens";
 import { StatusRow } from "./StatusRow";
+import {
+  ImprovementScreen,
+  ImprovementsListScreen,
+  ImprovementsRow,
+  type PhoneImprovementServices,
+} from "./screens/ImprovementScreens";
+import { createImprovementsApi, createImprovementsStore } from "../lib/improvements-api";
 import { createUnsentStore } from "./unsent-store";
 
 type Flag = {
@@ -97,6 +104,7 @@ export type PhoneServices = {
     workspace: ConversationWorkspaceChoice,
   ) => Promise<{ conversation: Conversation; notice: string | null }>;
   conversations: PhoneConversationServices;
+  improvements: PhoneImprovementServices;
   flash: Flash;
   orientation: Orientation;
   update: Flag;
@@ -205,6 +213,7 @@ function Screen({
             inbox={inbox}
             navigation={navigation}
             actions={<CreateButton navigation={navigation} />}
+            header={<ImprovementsRow store={services.improvements.count} navigation={navigation} />}
           />
         </TabScreen>
       );
@@ -249,6 +258,7 @@ function Screen({
           notices={notices}
           id={screen.thread ?? screen.id}
           tail={screen.tail}
+          focusSeq={screen.seq}
           services={services.conversations}
           navigation={navigation}
           {...(screen.thread ? { title: threadTitle, parent: screen.id } : {})}
@@ -284,6 +294,16 @@ function Screen({
           files={services.files(screen.scope.collection)}
           services={services.conversations}
           notify={services.flash.show}
+          navigation={navigation}
+        />
+      );
+    case "improvements":
+      return <ImprovementsListScreen services={services.improvements} navigation={navigation} />;
+    case "improvement":
+      return (
+        <ImprovementScreen
+          id={screen.id}
+          services={services.improvements}
           navigation={navigation}
         />
       );
@@ -551,7 +571,21 @@ export function mountPhone(): void {
     projects: createFilesApi(request, "projects"),
   };
   const worktrees = createWorktreeApi(request);
+  const improvementsApi = createImprovementsApi(request);
+  const timeFormat = new Intl.DateTimeFormat("ja-JP", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const services: PhoneServices = {
+    improvements: {
+      api: improvementsApi,
+      subscribe: routing.subscribe,
+      count: createImprovementsStore({ api: improvementsApi, subscribe: routing.subscribe }),
+      formatTime: (at) => timeFormat.format(at),
+      flash: flash.show,
+    },
     navigation: createHistoryNavigation(window, ulid()),
     inbox,
     search: lifecycle.search,

@@ -1,3 +1,4 @@
+import type { ImprovementInput } from "../../shared/settings/improvement";
 import { z } from "zod";
 import { defaultLeader } from "../../shared/settings/key-notation";
 import {
@@ -25,6 +26,7 @@ type SettingsApi = {
   replace(entries: KeymapEntry[], revision?: string, leader?: string): Promise<KeymapConfig | null>;
   saveHarness(repository: string | null): Promise<void>;
   refreshHarness(repository: string): Promise<HarnessView>;
+  saveImprovement(input: ImprovementInput): Promise<void>;
 };
 
 const apiMessage = z.object({ error: z.object({ message: z.string() }) });
@@ -64,6 +66,14 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
       const parsed = harnessRefreshResponse.safeParse(await body(response, harnessRefreshFailure));
       if (!parsed.success) throw new Error(harnessRefreshFailure);
       return parsed.data.harness;
+    },
+    async saveImprovement(input) {
+      const response = await fetcher("/api/settings/improvement", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      await body(response, "改善の設定を保存できませんでした。");
     },
     async saveHarness(repository) {
       const response = await fetcher("/api/settings/harness", {
@@ -247,6 +257,10 @@ export function createSettingsStore(
       emit();
     }
   };
+  const saveImprovement = async (input: ImprovementInput) => {
+    await api.saveImprovement(input);
+    await refreshAfterSave();
+  };
   const updateHarness = async (editing = false) => {
     if (!current) return;
     const request = ++nextRequest;
@@ -281,6 +295,7 @@ export function createSettingsStore(
     readForRestore: () => readLatest("restore"),
     keymap,
     saveHarness,
+    saveImprovement,
     updateHarness,
     subscribeHarness,
     refreshState: () => manual,

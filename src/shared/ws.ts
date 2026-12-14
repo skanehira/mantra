@@ -3,7 +3,9 @@ import { runStateSchema, stopReasonSchema, eventSchema } from "./events";
 import { usageWindowsResponseSchema } from "./status-line";
 import { notificationItemSchema } from "./inbox/notification";
 
-export const topicSchema = z.string().regex(/^(?:inbox|app|(?:conversation|issue):[^:]+)$/);
+export const topicSchema = z
+  .string()
+  .regex(/^(?:inbox|app|improvements|(?:conversation|issue):[^:]+)$/);
 export const clientMessageSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("subscribe"),
@@ -77,6 +79,7 @@ export const serverMessageSchema = z
           conversation_ids: z.array(z.string()).optional(),
           issue_ids: z.array(z.string()).optional(),
           project_ids: z.array(z.string()).optional(),
+          improvement_ids: z.array(z.string()).optional(),
           membership_changed: z.boolean().optional(),
         }),
       }),

@@ -1,0 +1,373 @@
+import { useState, useSyncExternalStore } from "react";
+import type { ImprovementDetail } from "../../../shared/api/improvements";
+import { cardStatus, headline, targetNames } from "../../lib/improvement-words";
+import {
+  createImprovementsStore,
+  ImprovementApiError,
+  reviewCount,
+  type ImprovementsApi,
+  type ImprovementsStore,
+} from "../../lib/improvements-api";
+import {
+  fileAnchor,
+  ImprovementBody,
+  toneClass,
+} from "../../pages/improvements/improvement-detail";
+import { ScreenMessage, Sheet, TopBar } from "../parts";
+import type { PhoneNavigation } from "../routes";
+import type { ServerMessage } from "../../../shared/ws";
+
+export type PhoneImprovementServices = {
+  api: ImprovementsApi;
+  subscribe: (topic: string, receive: (message?: ServerMessage) => void) => () => void;
+  count: ImprovementsStore;
+  formatTime: (at: number) => string;
+  flash: (text: string) => void;
+};
+type Props = { services: PhoneImprovementServices; navigation: PhoneNavigation };
+const staleMessage = "改善案が変わったので、読み直しました。もう一度確かめてください";
+
+export function ImprovementsRow({
+  store,
+  navigation,
+}: {
+  store: ImprovementsStore;
+  navigation: Pick<PhoneNavigation, "open">;
+}) {
+  const { items } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const count = reviewCount(items ?? []);
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-surface px-4 text-left text-[15px]"
+      onClick={() => navigation.open("/improvements")}
+    >
+      <span className="font-bold">改善案 {count} 件</span>
+      <span className="text-[13px] text-muted">レビューを待っています</span>
+    </button>
+  );
+}
+
+function RoundRow({
+  store,
+  services,
+}: {
+  store: ImprovementsStore;
+  services: PhoneImprovementServices;
+}) {
+  const { round } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const [sending, setSending] = useState(false);
+  const state = round?.state;
+  const start = async () => {
+    setSending(true);
+    try {
+      await services.api.round();
+      await store.reloadRound();
+    } catch (error) {
+      services.flash(error instanceof Error ? error.message : "回を始められませんでした。");
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="border-b border-line px-4 py-3 text-[12px] text-muted">
+      {state?.running ? (
+        <p role="status" className="text-doing">
+          <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+            ◌
+          </span>
+          まとめています。終わると一覧を読み直します
+        </p>
+      ) : (
+        <p>
+          閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00
+          にまとめます。最後にまとめた時刻:{" "}
+          {state?.lastStartedAt ? services.formatTime(state.lastStartedAt) : "まだありません"}
+        </p>
+      )}
+      {state?.lastError ? (
+        <p className="mt-1 text-wait">最後の回の失敗: {state.lastError}</p>
+      ) : null}
+      {round && !round.enabled ? (
+        <p className="mt-2">改善を止めています。設定の画面で動かすと、まとめられます</p>
+      ) : (
+        <button
+          type="button"
+          disabled={sending || !!state?.running}
+          className="mt-2 h-11 rounded border border-line bg-surface px-4 text-[15px] text-accent disabled:opacity-60"
+          onClick={() => void start()}
+        >
+          今すぐまとめる
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ImprovementsListScreen({ services, navigation }: Props) {
+  const [store] = useState(() =>
+    createImprovementsStore({
+      api: services.api,
+      subscribe: services.subscribe,
+      settings: services.api.settings,
+    }),
+  );
+  const { items, listError } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const list = items ?? [];
+  return (
+    <>
+      <TopBar
+        title="改善案"
+        onBack={navigation.back}
+        actions={
+          <span className="pr-3 text-[13px] text-muted">レビューを待つ {reviewCount(list)} 件</span>
+        }
+      />
+      <main className="flex-1 overflow-y-auto">
+        <RoundRow store={store} services={services} />
+        {items !== null && list.length === 0 ? (
+          <div className="p-6">
+            <p className="font-bold">レビューを待つ改善案はありません</p>
+            <p className="mt-1 text-[13px] text-muted">
+              同じ教訓が別々の会話で 2 回見つかると、改善案になります。
+            </p>
+          </div>
+        ) : null}
+        {list.map((item) => {
+          const status = cardStatus(item);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="block w-full border-b border-line bg-surface px-4 py-2.5 text-left"
+              onClick={() => navigation.open(`/improvements/${encodeURIComponent(item.id)}`)}
+            >
+              <div className="line-clamp-2 text-[15px]">{item.title}</div>
+              <div className="mt-1 flex text-[12px] text-muted">
+                <span className="min-w-0 truncate">
+                  {targetNames(item.target, item.project).short}
+                </span>
+                <span className="ml-auto shrink-0 pl-2">{services.formatTime(item.createdAt)}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
+                <span className={`min-w-0 truncate ${toneClass[status.tone]}`}>{status.text}</span>
+                {item.loosensVerification ? (
+                  <span className="rounded border border-wait px-1 text-wait">
+                    検証を緩める変更を含む
+                  </span>
+                ) : null}
+                {item.kind === "revert" ? (
+                  <span className="rounded border border-line px-1">反映を戻す案</span>
+                ) : null}
+              </div>
+            </button>
+          );
+        })}
+        {listError ? <p className="p-4 text-[13px] text-wait">{listError}</p> : null}
+      </main>
+    </>
+  );
+}
+
+type SheetState = { kind: "reject" | "regenerate"; text: string; error: string | null } | null;
+
+function Operations({
+  detail,
+  services,
+  navigation,
+  store,
+  onSheet,
+}: {
+  detail: ImprovementDetail;
+  services: PhoneImprovementServices;
+  navigation: PhoneNavigation;
+  store: ImprovementsStore;
+  onSheet: (sheet: SheetState) => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const apply = async () => {
+    setSending(true);
+    try {
+      await services.api.apply(detail.id, detail.headCommit);
+      navigation.back();
+    } catch (error) {
+      if (error instanceof ImprovementApiError && error.status === 409) {
+        services.flash(staleMessage);
+        void store.reload();
+      } else
+        services.flash(
+          `反映できませんでした: ${error instanceof Error ? error.message : "送れませんでした。"}`,
+        );
+    } finally {
+      setSending(false);
+    }
+  };
+  const button = "h-11 flex-1 rounded border px-3 text-[15px] disabled:opacity-60";
+  return (
+    <div className="flex shrink-0 gap-2 border-t border-line bg-surface p-3">
+      <button
+        type="button"
+        className={`${button} border-line bg-surface`}
+        onClick={() => onSheet({ kind: "reject", text: "", error: null })}
+      >
+        却下する
+      </button>
+      {detail.kind === "revert" ? null : (
+        <button
+          type="button"
+          className={`${button} border-line bg-surface`}
+          onClick={() => onSheet({ kind: "regenerate", text: "", error: null })}
+        >
+          作り直す
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={sending}
+        className={`${button} border-accent bg-accent text-white`}
+        onClick={() => void apply()}
+      >
+        反映する
+      </button>
+    </div>
+  );
+}
+
+export function ImprovementScreen({ id, services, navigation }: Props & { id: string }) {
+  const [store] = useState(() =>
+    createImprovementsStore({ api: services.api, subscribe: services.subscribe, selected: id }),
+  );
+  const { detail: entry } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [openFiles, setOpenFiles] = useState<ReadonlySet<string> | null>(null);
+  if (entry?.kind === "missing")
+    return (
+      <>
+        <TopBar title="改善案" onBack={navigation.back} />
+        <ScreenMessage message="改善案が見つかりません" navigation={navigation} />
+      </>
+    );
+  if (entry?.kind === "error")
+    return (
+      <>
+        <TopBar title="改善案" onBack={navigation.back} />
+        <ScreenMessage
+          message={entry.message}
+          navigation={navigation}
+          onReload={() => void store.reload()}
+        />
+      </>
+    );
+  if (entry?.kind !== "ready")
+    return (
+      <>
+        <TopBar title="改善案" onBack={navigation.back} />
+        <p role="status" className="p-6 text-muted">
+          読み込んでいます
+        </p>
+      </>
+    );
+  const detail = entry.detail;
+  const names = targetNames(detail.target, detail.project, detail.repository);
+  const open = openFiles ?? new Set(detail.files.slice(0, 1).map((file) => file.path));
+  const toggle = (path: string) => {
+    const next = new Set(open);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    setOpenFiles(next);
+  };
+  const submit = async () => {
+    if (!sheet) return;
+    try {
+      if (sheet.kind === "reject") await services.api.reject(detail.id, sheet.text.trim() || null);
+      else await services.api.regenerate(detail.id, sheet.text);
+      setSheet(null);
+      navigation.back();
+      services.flash(
+        sheet.kind === "reject" ? "却下しました" : "作り直しを始めました。できると一覧に出ます",
+      );
+    } catch (error) {
+      setSheet({
+        ...sheet,
+        error: `送れませんでした: ${error instanceof Error ? error.message : ""}`,
+      });
+    }
+  };
+  return (
+    <>
+      <TopBar title={`改善案　${names.full} (${detail.repository})`} onBack={navigation.back} />
+      <main className="flex-1 overflow-y-auto px-4 py-3">
+        <ImprovementBody
+          detail={detail}
+          regenerating={false}
+          stacked
+          operations={null}
+          onOpenConversation={(conversationId, seq) =>
+            navigation.open(`/conversations/${encodeURIComponent(conversationId)}?seq=${seq}`)
+          }
+          onOpenFile={(path) => {
+            if (!open.has(path)) toggle(path);
+            requestAnimationFrame(() =>
+              document.getElementById(fileAnchor(path))?.scrollIntoView({ block: "start" }),
+            );
+          }}
+          onCautions={() =>
+            document
+              .querySelector("[data-improvement-cautions]")
+              ?.scrollIntoView({ block: "start" })
+          }
+          phoneDiff={{ open, toggle }}
+        />
+      </main>
+      {headline(detail, false).operations ? (
+        <Operations
+          detail={detail}
+          services={services}
+          navigation={navigation}
+          store={store}
+          onSheet={setSheet}
+        />
+      ) : null}
+      {sheet ? (
+        <Sheet
+          title={sheet.kind === "reject" ? "却下する理由" : "作り直す点"}
+          closeLabel="やめる"
+          onClose={() => setSheet(null)}
+        >
+          <div className="px-4 pt-3">
+            <p className="text-[15px] font-bold">{detail.title}</p>
+            <p className="mt-1 text-[13px] text-muted">
+              {sheet.kind === "reject"
+                ? "書かなくても却下できます。書いた理由は改善案に残ります。"
+                : "元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。"}
+            </p>
+            <textarea
+              aria-label={sheet.kind === "reject" ? "却下する理由" : "作り直す点"}
+              placeholder={
+                sheet.kind === "reject"
+                  ? "理由を書く (書かなくてもよい)"
+                  : "直してほしい点を書く (必須)"
+              }
+              className="mt-2 block h-28 w-full rounded border border-line p-2 text-[15px]"
+              value={sheet.text}
+              onChange={(event) => setSheet({ ...sheet, text: event.target.value })}
+            />
+            {sheet.error ? <p className="mt-1 text-[13px] text-wait">{sheet.error}</p> : null}
+            {sheet.kind === "regenerate" && !sheet.text.trim() ? (
+              <p className="mt-1 text-[13px] text-muted">直す点を書くと作り直せる</p>
+            ) : null}
+            <button
+              type="button"
+              disabled={sheet.kind === "regenerate" && !sheet.text.trim()}
+              className="mt-2 h-11 w-full rounded bg-accent text-[15px] text-white disabled:opacity-60"
+              onClick={() => void submit()}
+            >
+              {sheet.kind === "reject" ? "却下する" : "作り直す"}
+            </button>
+          </div>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}

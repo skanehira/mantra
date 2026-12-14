@@ -14,7 +14,7 @@ import {
   type Kind,
   type Step,
 } from "./flow-metrics-test-support";
-import type { FlowMetricsGroup, FlowMetricsRow } from "../../../../shared/api/flow-metrics";
+import type { FlowMetricsGroup, FlowMetricsRow } from "./api/flow-metrics";
 
 const harnesses = [
   v1,
