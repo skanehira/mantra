@@ -4,6 +4,7 @@ import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { Result } from "neverthrow";
 import type { IssueState, IssueStopReason } from "../../../../shared/issue/state";
 import type { ProgressEvent } from "../../conversation/domain/progress-port";
+import type { Provider } from "../../../../shared/provider";
 export type InboxConversation = {
   id: string;
   projectId: string;
@@ -51,11 +52,17 @@ export type InboxProject = {
 };
 export type InboxSnapshot = { projects: InboxProject[]; flowPaused: boolean };
 export type InboxError = { code: "not_found" | "internal"; message: string };
+export type SwitcherSources = {
+  snapshot: InboxSnapshot;
+  workspaces: { id: string; name: string; projectIds: string[] }[];
+  conversations: ReadonlyMap<string, { provider: Provider; worktreeName: string | null }>;
+};
 export interface InboxRepositoryPort {
   load(
     projectId?: string,
     options?: { workspaceId?: string; includeClosedStandaloneChats?: boolean },
   ): Result<InboxSnapshot, InboxError>;
+  loadSwitcher(): Result<SwitcherSources, InboxError>;
 }
 export type InboxTerminal = {
   id: string;

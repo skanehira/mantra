@@ -7,7 +7,10 @@ import { expectedRow } from "../test-support";
 import { refreshRow } from "./refresh-row";
 
 const deps: InboxDependencies = {
-  repository: { load: () => err({ code: "internal", message: "使わない" }) },
+  repository: {
+    load: () => err({ code: "internal", message: "使わない" }),
+    loadSwitcher: () => err({ code: "internal", message: "使わない" }),
+  },
   resetTime: () => "",
 };
 

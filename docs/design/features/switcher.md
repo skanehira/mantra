@@ -251,15 +251,16 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 | --- | --- | --- | --- |
 | 候補の応答の型 | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | 候補の組み立て → workspaces, projects, conversations, issues, worktrees。一覧のカードの組み立てを使う | ユースケース | `src/server/modules/inbox/usecase/build-switcher.ts` | 作る |
-| 会話の作業場所の名前とプロバイダー、ワークスペースの一覧の読み取り | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| 会話の作業場所の名前とプロバイダー、ワークスペースの一覧の読み取り。配信の部品が一覧の読み取りを包むときも、この読み取りをそのまま渡す | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/ws-hub.ts` | 足す |
 | `GET /api/switcher` の経路 | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 候補の取得 | API クライアント | `src/front/lib/switcher/api.ts` | 作る |
 | 切り替えの窓の遷移 | ドメイン | `src/front/lib/switcher/transition.ts` | 作る |
-| 候補の並びと絞り込み。一致の判定と順位は searchResumeCandidates を使う | ドメイン | `src/front/lib/switcher/candidates.ts` | 作る |
+| 候補の並びと絞り込み、「候補を開く」の表から開き方を選ぶこと。一致の判定と順位は searchResumeCandidates を使う | ドメイン | `src/front/lib/switcher/candidates.ts` | 作る |
 | 順位を決めた一致の文字の位置を返す関数 (下線に使う) | ドメイン | `src/front/lib/conversation/resume-search.ts` | 足す |
 | 最近開いた記録の読み書き | UI | `src/front/lib/switcher/recent.ts` | 作る |
 | 窓の描画、キー、`switcher.open` の登録 | UI | `src/front/components/switcher/Switcher.tsx` | 作る |
-| 窓の登録と、画面を出したときと表示先を選んだときの記録 | UI | `src/front/desktop.tsx` | 足す |
+| 窓の登録、表示先を変えずに開く前の所属の確かめとメッセージ、画面を出したときと表示先を選んだときの記録 | UI | `src/front/desktop.tsx` | 足す |
+| issue の状態の語 (BR-039 の名前) を窓の行でも使う | UI | `src/front/lib/lifecycle/rows.ts` | 足す |
 | 候補を開く (表示先の切り替えとメッセージ) | UI | `src/front/lib/workspaces/store.ts` | 足す |
 | `Space p` の既定の割り当てとヘルプの行 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 別のワークスペースの会話を窓から開く E2E | テスト | `e2e/switcher.spec.ts` | 作る |

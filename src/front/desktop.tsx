@@ -3,6 +3,8 @@ import {
   createWorkspaceStore,
   notificationTargetMissing,
   notificationWorkspaceDeleted,
+  switcherTargetMissing,
+  switcherWorkspaceDeleted,
   type WorkspaceDisplay,
   type WorkspaceStore,
 } from "./lib/workspaces/store";
@@ -86,6 +88,12 @@ import { createStatusLineSource } from "./lib/status-line/use-status-line";
 import { ShownWorking } from "./lib/conversation/work-monitor";
 import { createImeEngine } from "./ime/engine";
 import { loadAnthyWasm } from "./ime/anthy-wasm";
+import { allWorkspacesId } from "../shared/api/workspaces";
+import { registerSwitcher, type SwitcherCache } from "./components/switcher/Switcher";
+import { createSwitcherApi } from "./lib/switcher/api";
+import type { Candidate, OpenPlan } from "./lib/switcher/candidates";
+import { createRecentLog, type RecentLog } from "./lib/switcher/recent";
+import type { Route } from "./lib/routes";
 
 export function mountDesktop(): () => void {
   const reload = () => window.location.reload();
@@ -150,7 +158,19 @@ export function mountDesktop(): () => void {
   const settings = createSettingsStore(createSettingsApi(restoreConnection.request), (error) =>
     active?.reportSettingsError(error),
   );
-  const tab = { locals, timer, formatTime, monitor, buildCheck, closing, settings };
+  const recent = createRecentLog(window.localStorage, () => Date.now());
+  const switcher: SwitcherCache = { response: null, readAt: 0 };
+  const tab = {
+    locals,
+    timer,
+    formatTime,
+    monitor,
+    buildCheck,
+    closing,
+    settings,
+    recent,
+    switcher,
+  };
   const waitingFeed = new Realtime({
     connect: connectSocket,
     verifyConnection: (signal) => restoreConnection.verify(signal, buildCheck.observe),
@@ -176,6 +196,7 @@ export function mountDesktop(): () => void {
       if (!temporary) workspaceId = next?.space.id;
       if (active) previousMessages = active.history();
       if (!keepWorkspace) previousMessages = undefined;
+      if (next && !keepWorkspace) recent.record("workspace", next.space.id);
       const inputs = next?.sameScreen ? active?.takeInputs() : undefined;
       active?.stop();
       active = undefined;
@@ -250,6 +271,12 @@ export function mountDesktop(): () => void {
   return dispose;
 }
 
+function shownCandidate(route: Route): string | null {
+  if (!route.id) return null;
+  if (route.kind === "conversation" || route.kind === "issue") return `${route.kind}:${route.id}`;
+  return route.kind === "project" && !route.view ? `project:${route.id}` : null;
+}
+
 function reveal(host: HTMLElement) {
   host.removeAttribute("aria-hidden");
   host.removeAttribute("inert");
@@ -275,6 +302,8 @@ function startDesktop(
     buildCheck,
     closing,
     settings,
+    recent,
+    switcher,
   }: {
     locals: Map<string, CenterItem>;
     timer: { schedule: (fn: () => void, ms: number) => () => void };
@@ -283,6 +312,8 @@ function startDesktop(
     buildCheck: ReturnType<typeof createBuildCheck>;
     closing: ReturnType<typeof createCloseRunner>;
     settings: ReturnType<typeof createSettingsStore>;
+    recent: RecentLog;
+    switcher: SwitcherCache;
   },
   previousMessages?: MessageHistory,
   inputs?: WorkspaceInputs,
@@ -592,6 +623,70 @@ function startDesktop(
     void inbox.reload();
   });
   const stopConversations = conversations.start();
+  const workspaceApi = createWorkspaceApi(request);
+  async function openCandidate(plan: OpenPlan, candidate: Candidate) {
+    if (plan.kind === "stay") return;
+    if (plan.kind === "select" && plan.workspaceId === allWorkspacesId) {
+      void workspaces.select(allWorkspacesId);
+      return;
+    }
+    if (plan.kind === "select" || plan.kind === "switch") {
+      const url = plan.kind === "switch" ? plan.url : "/";
+      if (await workspaces.openFromSwitcher(plan.workspaceId, url)) return;
+      controller.notify(switcherWorkspaceDeleted, "error");
+      controller.restoreWindowFocus();
+      return;
+    }
+    const included = await (
+      candidate.kind === "project"
+        ? workspaceApi
+            .list()
+            .then((spaces) =>
+              spaces.some(
+                (owner) =>
+                  (space.id === allWorkspacesId || owner.id === space.id) &&
+                  owner.projectIds.includes(candidate.id),
+              ),
+            )
+        : candidate.kind === "workspace"
+          ? Promise.resolve(false)
+          : workspaceApi.contains(space.id, candidate.kind, candidate.id)
+    ).catch(() => undefined);
+    if (!running) return;
+    if (included === false) {
+      controller.notify(switcherTargetMissing, "error");
+      controller.restoreWindowFocus();
+      return;
+    }
+    controller.positions.setActive("main");
+    controller.update({ active: "main" });
+    void navigation.navigate(plan.url);
+  }
+  const stopSwitcher = registerSwitcher(controller, {
+    api: createSwitcherApi(request),
+    cache: switcher,
+    recent,
+    now: () => Date.now(),
+    shown: () => ({
+      workspaceId: space.id,
+      workspaceName: space.name,
+      current: shownCandidate(navigation.snapshot()),
+    }),
+    open: (plan, candidate) => void openCandidate(plan, candidate),
+    subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),
+    watchResize: (receive) => {
+      window.addEventListener("resize", receive);
+      return () => window.removeEventListener("resize", receive);
+    },
+  });
+  const recordRoute = (route: Route) => {
+    const key = shownCandidate(route);
+    if (!key) return;
+    const [kind, id] = key.split(":") as ["project" | "conversation" | "issue", string];
+    recent.record(kind, id);
+  };
+  recordRoute(navigation.snapshot());
+  const stopRecording = navigation.subscribe(() => recordRoute(navigation.snapshot()));
   const pagehide = () => {
     if (!restoreConnection.reloading()) conversations.pagehide();
     ime.pagehide();
@@ -601,12 +696,16 @@ function startDesktop(
   const stopCenter = center.start();
   if (initial.notification?.opened) void center.dismissOpened(initial.notification.id);
   else if (initial.notification) controller.notify(notificationTargetMissing, "error");
+  if (initial.switcher && !initial.switcher.opened)
+    controller.notify(switcherTargetMissing, "error");
   const stop = () => {
     running = false;
     controller.closePrompt();
     conversations.visibility(false);
     stopMembership();
     stopProjects();
+    stopSwitcher();
+    stopRecording();
     stopControls();
     stopCenter();
     stopNotificationArea();

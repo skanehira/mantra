@@ -44,6 +44,7 @@ const normal: [string, string][] = [
   ["<Leader>h", "home"],
   ["<Leader>u", "notifications.open"],
   ["<Leader>w", "workspace.select"],
+  ["<Leader>p", "switcher.open"],
   ["<Leader>m", "tree.toggle"],
   ["<Leader>x", "agent.stop"],
   ["i", "prompt.open"],

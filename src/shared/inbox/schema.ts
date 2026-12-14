@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { issueStateSchema, issueStopReasonSchema } from "../issue/state";
 import { progressResponseSchema } from "../progress/schema";
+import { providerSchema } from "../provider";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -141,6 +142,57 @@ export const projectsResponseSchema = z.strictObject({
   ),
   homeTerminals: z.array(z.strictObject({ id: z.string(), name: z.string() })),
 });
+const countsSchema = z.strictObject({
+  decision: z.number(),
+  instruction: z.number(),
+  working: z.number(),
+});
+const switcherTarget = {
+  id: z.string(),
+  projectId: z.string(),
+  title: z.string(),
+  sign: signSchema,
+  unread: z.boolean(),
+  status: z.string(),
+  lastActivityAt: z.number(),
+};
+export const switcherResponseSchema = z.strictObject({
+  workspaces: z.array(
+    z.strictObject({
+      id: z.string(),
+      name: z.string(),
+      projectIds: z.array(z.string()),
+      counts: countsSchema,
+    }),
+  ),
+  projects: z.array(
+    z.strictObject({
+      id: z.string(),
+      name: z.string(),
+      workspaceId: z.string(),
+      flowPaused: z.boolean(),
+      counts: countsSchema,
+      conversationCount: z.number(),
+      issueCount: z.number(),
+    }),
+  ),
+  conversations: z.array(
+    z.strictObject({
+      ...switcherTarget,
+      worktreeName: z.string().nullable(),
+      provider: providerSchema,
+    }),
+  ),
+  issues: z.array(
+    z.strictObject({
+      ...switcherTarget,
+      number: z.number(),
+      state: issueStateSchema,
+      priority: z.enum(["high", "medium", "low"]).nullable(),
+    }),
+  ),
+});
+export type SwitcherResponse = z.infer<typeof switcherResponseSchema>;
 export type InboxRow = z.infer<typeof inboxRowSchema>;
 export type InboxResponse = z.infer<typeof inboxResponseSchema>;
 export type ProjectsResponse = z.infer<typeof projectsResponseSchema>;

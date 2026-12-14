@@ -40,7 +40,10 @@ export function createBrowserController(
     id: string;
     reset: boolean;
     revision?: number;
-    initial?: Pick<WorkspaceDisplay, "url" | "history" | "pushHistory" | "notification">;
+    initial?: Pick<
+      WorkspaceDisplay,
+      "url" | "history" | "pushHistory" | "notification" | "switcher"
+    >;
     navigate: WorkspaceStore["navigate"];
     rememberView?: WorkspaceStore["rememberView"];
   },
@@ -62,7 +65,9 @@ export function createBrowserController(
   const newEntry = (url: string) => (parseRoute(url).kind === "settings" ? ulid() : undefined);
   const initialUrl = workspace?.initial?.url ?? browser.location.pathname + browser.location.search;
   const initialEntry = initial?.sukunaEntry ?? newEntry(initialUrl);
-  const overList = !!workspace?.initial?.notification?.opened;
+  const opened = workspace?.initial;
+  const overList =
+    !!opened?.notification?.opened || (!!opened?.switcher?.opened && opened.url !== "/");
   let depth = initial?.sukunaDepth ?? Number(overList);
   const stateFor = (entry?: string, sukunaDepth = depth) => ({
     sukunaDepth,

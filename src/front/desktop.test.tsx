@@ -12,6 +12,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await mutate("/api/me", undefined);
   sessionStorage.clear();
+  localStorage.clear();
   history.replaceState(null, "", "/");
   document.body.replaceChildren();
 });
@@ -75,8 +76,8 @@ async function setup() {
   const host = document.createElement("div");
   host.id = "root";
   document.body.append(host);
-  const open = async (url: string) => {
-    sessionStorage.setItem("sukuna:workspace", f.work);
+  const open = async (url: string, workspace = f.work) => {
+    sessionStorage.setItem("sukuna:workspace", workspace);
     history.replaceState(null, "", url);
     await act(async () => {
       const stop = mountDesktop();
@@ -250,6 +251,191 @@ it("（US-034）通知に付いたワークスペースが削除されていた�
   ]).toEqual(["/", f.work, 1, null]);
   await act(async () => press(document.activeElement as HTMLElement, "<Space>u"));
   expect(screen.getByRole("listbox", { name: "通知の一覧" })).toHaveFocus();
+});
+
+async function chooseInSwitcher(text: string, kinds = 0) {
+  await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  for (let count = 0; count < kinds; count++)
+    await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  fireEvent.change(search, { target: { value: text } });
+  await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+}
+
+it.each([
+  ["別のワークスペース", "個人", "personal" as const],
+  ["「すべてのワークスペース」", "すべてのワークスペース", null],
+])(
+  "（US-090）種類を「ワークスペース」にして%sを選ぶと、表示先がそれに切り替わり、その一覧が開く",
+  async (_name, text, target) => {
+    const f = await setup();
+    await f.open("/");
+    await screen.findByRole("button", { name: "予約 を開閉" });
+    await chooseInSwitcher(text, 1);
+    expect(await screen.findByRole("button", { name: "注文 を開閉" })).toBeVisible();
+    expect([
+      window.location.pathname,
+      sessionStorage.getItem("sukuna:workspace"),
+      window.history.state?.sukunaDepth,
+    ]).toEqual(["/", target ? f[target] : "all", 0]);
+  },
+);
+
+it("（US-090）「すべてのワークスペース」の表示中にプロジェクトを選ぶと、表示先を変えずにそのプロジェクトの画面が開く", async () => {
+  const f = await setup();
+  await f.open("/", "all");
+  await screen.findByRole("button", { name: "注文 を開閉" });
+  await chooseInSwitcher("注文", 2);
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
+  expect(sessionStorage.getItem("sukuna:workspace")).toBe("all");
+});
+
+it("（US-090）窓を開いた後に対象が別のワークスペースへ移っていたら、選んでも対象は開かず、エラーのメッセージが出る", async () => {
+  const f = await setup();
+  f.seedTargets();
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "注文の会話" } });
+  f.move("q", f.other);
+  await act(async () => fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+    "/",
+    f.personal,
+  ]);
+});
+
+it("画面と表示先を開くと記録し、窓を開くと記録の新しい順に並ぶ", async () => {
+  const f = await setup();
+  f.seedTargets();
+  f.move("q", f.work);
+  await f.open("/projects/p");
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/p"));
+  await chooseInSwitcher("注文", 2);
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
+  const titles = async () => {
+    await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
+    const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+    const options = await within(dialog).findAllByRole("option");
+    return {
+      search: within(dialog).getByRole("combobox"),
+      titles: options.map((option) => option.querySelector(".flex-1")?.firstChild?.textContent),
+    };
+  };
+  const inWork = await titles();
+  await act(async () => fireEvent.keyDown(inWork.search, { key: "Tab" }));
+  fireEvent.change(inWork.search, { target: { value: "個人" } });
+  await act(async () => fireEvent.keyDown(inWork.search, { key: "Enter" }));
+  await screen.findByText("プロジェクトはまだありません");
+  const inPersonal = await titles();
+  expect([inWork.titles[0], inPersonal.titles[0], new Set(inPersonal.titles.slice(1, 3))]).toEqual([
+    "予約",
+    "注文",
+    new Set(["予約", "仕事"]),
+  ]);
+});
+
+it.each([
+  ["issue", "予約の issue"],
+  ["プロジェクト", "予約"],
+])(
+  "表示先と同じワークスペースの%sが窓を開いた後に別のワークスペースへ移っていたら、今の画面のままエラーのメッセージが出る",
+  async (_kind, query) => {
+    const f = await setup();
+    f.seedTargets();
+    await f.open("/usage");
+    expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
+    await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
+    const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+    await within(dialog).findAllByRole("option");
+    fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: query } });
+    f.move("p", f.other);
+    await act(async () =>
+      fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+      ),
+    );
+    expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+      "/usage",
+      f.work,
+    ]);
+    await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
+    expect(await screen.findByRole("dialog", { name: "切り替える" })).toBeVisible();
+  },
+);
+
+it("表示先と同じワークスペースの対象を窓から選んだとき、開く前の所属の確かめが通信の失敗で終わっても、対象が無いとは扱わず表示先の確かめに任せる", async () => {
+  const f = await setup();
+  const { issue } = f.seedTargets();
+  let failed = false;
+  f.request.mockImplementation(async (url, init) => {
+    if (!failed && String(url).startsWith(`/api/workspaces/${f.work}/contains?`)) {
+      failed = true;
+      throw new TypeError("Failed to fetch");
+    }
+    return f.requestApi(url, init);
+  });
+  await f.open("/usage");
+  expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
+  await chooseInSwitcher("予約の issue");
+  await waitFor(() => expect(window.location.pathname).toBe("/issues/" + issue));
+  expect([failed, sessionStorage.getItem("sukuna:workspace")]).toEqual([true, f.work]);
+  expect(screen.queryAllByRole("alert").map((alert) => alert.textContent)).not.toContain(
+    "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+  );
+});
+
+it("選んだワークスペースが窓を開いた後に削除されていたら、表示先を選び直す画面に削除されていることが出る", async () => {
+  const f = await setup();
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  fireEvent.change(search, { target: { value: "別の所属" } });
+  expect((await f.requestApi("/api/workspaces/" + f.other, { method: "DELETE" })).status).toBe(204);
+  await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+  expect(
+    await screen.findByText(
+      "選んだワークスペースは削除されています。切り替えの窓から選び直してください。",
+    ),
+  ).toBeVisible();
+});
+
+it("窓の候補より先にワークスペースの削除が表示先の選択肢に届いていたら、そのワークスペースを窓で選んでも表示先は変わらず、削除されていることがエラーのメッセージで出る", async () => {
+  const f = await setup();
+  const stale = await (await f.requestApi("/api/switcher")).json();
+  expect((await f.requestApi("/api/workspaces/" + f.other, { method: "DELETE" })).status).toBe(204);
+  f.request.mockImplementation(async (url, init) =>
+    url === "/api/switcher" ? Response.json(stale) : f.requestApi(url, init),
+  );
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await chooseInSwitcher("別の所属", 1);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 選んだワークスペースは削除されています。切り替えの窓から選び直してください。",
+    ),
+  );
+  expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+    "/",
+    f.work,
+  ]);
+  expect(screen.getByRole("button", { name: "予約 を開閉" })).toBeVisible();
 });
 
 it.each(["初回接続", "初回の接続前に切断して再接続"])(

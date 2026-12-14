@@ -68,6 +68,7 @@ export class WsHub {
       inbox: {
         ...inbox,
         repository: {
+          ...inbox.repository,
           load: database.transaction((id?: string) => inbox.repository.load(id)),
         },
       },
