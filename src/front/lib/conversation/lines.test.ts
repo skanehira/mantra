@@ -39,39 +39,6 @@ describe("会話の行", () => {
       ),
     ).toEqual([{ kind: "separator", text: `プロバイダーを ${label} に切り替えました`, seq: 4 }]);
   });
-  it("AI の発言の本文の行だけに Markdown の印を付け、開発者の発言とツールの行には付けない", () => {
-    const marked = (value: Event) =>
-      eventLines(value, "c1", "/project").map((line) => line.markdown === true);
-    expect(
-      marked(
-        event(1, {
-          type: "assistant_text",
-          payload: { text: "**一**\n二", parent_tool_use_id: null },
-        }),
-      ),
-    ).toEqual([false, true, true]);
-    expect(
-      marked(
-        event(2, {
-          type: "user_message",
-          payload: { text: "**指示**", origin: "developer", images: [] },
-        }),
-      ),
-    ).toEqual([false, false]);
-    expect(
-      marked(
-        event(3, {
-          type: "tool_use",
-          payload: {
-            tool_use_id: "t",
-            name: "Bash",
-            input: { command: "ls" },
-            parent_tool_use_id: null,
-          },
-        }),
-      ),
-    ).toEqual([false]);
-  });
   it.each(["edit"] as const)("%sの差分の本文を追加行として表示する", (change) => {
     const diff: Event = {
       seq: 4,
@@ -134,8 +101,8 @@ describe("会話の行", () => {
       ),
     ).toEqual([
       { kind: "speaker", text: "あなた", seq: 1 },
-      { kind: "text", text: "指示", seq: 1, seqLine: 0 },
-      { kind: "text", text: "次の行", seq: 1, seqLine: 1 },
+      { kind: "text", text: "指示", seq: 1, seqLine: 0, markdown: true },
+      { kind: "text", text: "次の行", seq: 1, seqLine: 1, markdown: true },
       {
         kind: "image",
         text: "画像 1 / 2",

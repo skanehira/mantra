@@ -241,7 +241,7 @@ it("止まった issue の作業中の会話に本文とストックを一緒に
   expect(implementation().runState).toBe("working");
   addStock(id, "instruction", "境界の日付も確認", undefined, "selected-date");
   const stockText =
-    "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 休日の色\n境界の日付も確認";
+    "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 休日の色\n\n境界の日付も確認";
   const developerText = "色を直してください";
 
   const sent = await request(`/api/conversations/${id}/messages`, "POST", {

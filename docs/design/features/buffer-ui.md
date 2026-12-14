@@ -230,6 +230,8 @@ type ColumnDef = {
 
 - 札 (`speaker`) の行から、次の札か `separator`・`heading`・`section`・`row`・`note`・`queued` の行の手前までを、同じ発言者の帯とする。会話で AI の札を置く位置は `features/conversation.md`「会話に並べる行」に従う
 - あなたの発言の行は、地の色を raised にし、左に 3px の accent の帯を引く。右の余白は 16px で、発言の最初と最後の行の右の角を 8px 丸める
+- あなたの帯の右下の角は、発言の最後に見えるものの下で丸める。発言が折りたたみの節の終了行で終わるときは、閉じた節では見出しの行を、開いた節では終了行のすぐ上の行を最後に見える行とする。すぐ上の行も節の終了行なら、その節に同じ決まりを当てる
+- 最後に見える行の下に Mermaid の図か Markdown の画像の並びが出るなら、右下の角はその図か並びの下で丸め、その行では丸めない。図や並びの後に本文か送った画像が続くときは、図や並びの角を丸めない (送った画像の並びの角は `features/conversation.md`「送った画像」)
 - あなたの発言の中のコードの行 (`features/files.md`「ファイルの表示」でコードの地を付ける行。囲みの中の行と、字下げで書いたコードの行) は、地の色を ground にする。帯の raised より優先し、左の accent の帯と角の丸めは残す。囲みの記号の行は、AI の発言と同じくコードの地を付けず、帯の地のままにする。カーソルの行は、あなたの発言のほかのカーソルの行と同じ line の地にする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の 3 行として見分けられる
 - AI の発言の行は、左に 3px の帯 (ink を 28% にした色) を引く
 - 発言の行の左の余白は 12px、外の左の余白は 8px とする
@@ -1557,6 +1559,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
 | あなたの発言の帯の中のコードの行の地を ground にする (帯の地より優先し、カーソルの行は line のまま) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
+| あなたの帯の右下の角を、発言の最後に見える行か、その下の図か Markdown の画像の並びで丸める (Markdown のかたまりが帯の最後の行で終わるかを求め、折りたたみで隠れる行を除いて最後に見える行を決める。その行に角の class を付け、行の下の図か並びにも角の class を付けたときは、その行に角を外す class を付ける) | UI (土台) | `src/front/buffer/markdown.ts`、`src/front/buffer/band.ts`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-mermaid.ts`、`src/front/lib/files/markdown-images.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |
 | ヘルプの行の生成。設定と左のツリーの操作、補完に使える場所とターミナルの Normal モードのキーを示す | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 今の割り当ての Vim への当て直し (`lines` の合わない行で組み込みの動きへ渡すことを含む) と、モードの変更を画面に伝える処理 | UI (土台) | `src/front/buffer/keymap/apply-vim.ts` | 足す |

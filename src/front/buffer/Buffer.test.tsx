@@ -413,6 +413,35 @@ describe("発言の帯と札", () => {
     },
   );
 
+  it("あなたの発言の中のコードの行の地を ground にし、囲みの記号と地の文の行は帯の地のまま、カーソルを置いたコードの行は line の地にする", () => {
+    const you = (value: string, seqLine: number) =>
+      text(value, { seq: 1, seqLine, markdown: true });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        you("出力", 0),
+        you("```", 1),
+        you("$ vp i", 2),
+        you("Done", 3),
+        you("```", 4),
+      ],
+    });
+    const backgrounds = () =>
+      [...view.contentDOM.querySelectorAll(".cm-line")]
+        .slice(1)
+        .map((line) => getComputedStyle(line).backgroundColor);
+    view.focus();
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(5).from } }));
+
+    expect(backgrounds()).toEqual([
+      "var(--color-raised)",
+      "var(--color-raised)",
+      "var(--color-ground)",
+      "var(--color-line)",
+      "var(--color-raised)",
+    ]);
+  });
+
   it("区切りのすぐ後から書き換えても、前の発言の帯を付けない", async () => {
     const { handle, view } = mount({
       lines: [
@@ -1013,6 +1042,153 @@ describe("AI の発言の Markdown の表示", () => {
       expect(view.state.doc.lines).toBe(10);
     });
 
+    it("発言の帯の中の図は、あなたの帯なら raised の地と accent の線、AI の帯なら AI の線を引き継ぐ", async () => {
+      const you = (line: string) => text(line, { seq: 1, markdown: true });
+      const { view } = mount({
+        lines: [
+          { kind: "speaker", text: "あなた", seq: 1 },
+          ...diagram.map(you),
+          { kind: "speaker", text: "AI", seq: 2 },
+          ...diagram.map((line) => ai(line, 2)),
+        ],
+        display: mermaidRenderer.of(async () => "<svg></svg>"),
+      });
+      await nextFrame();
+
+      expect(
+        [...view.dom.querySelectorAll(".cm-mermaid")].map((box) => {
+          const style = getComputedStyle(box);
+          return { background: style.backgroundColor, bar: style.boxShadow };
+        }),
+      ).toEqual([
+        { background: "var(--color-raised)", bar: "inset 3px 0 0 var(--color-accent)" },
+        {
+          background: "rgba(0, 0, 0, 0)",
+          bar: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+        },
+      ]);
+    });
+
+    it("同じ図の発言の札が替わると、図の帯も替わる", async () => {
+      const lines = (speaker: string) => [
+        { kind: "speaker" as const, text: speaker, seq: 1 },
+        ...diagram.map((line) => text(line, { seq: 1, markdown: true })),
+      ];
+      const { handle, view } = mount({
+        lines: lines("あなた"),
+        display: mermaidRenderer.of(async () => "<svg></svg>"),
+      });
+      await nextFrame();
+
+      handle.replaceAll(lines("AI"));
+      await nextFrame();
+
+      expect(view.dom.querySelector(".cm-mermaid")?.className).toBe("cm-mermaid cm-mermaid-ai");
+    });
+
+    it.each([
+      {
+        last: "図",
+        body: ["![画面](/tmp/a.png)", ...diagram],
+        corners: { images: "0", diagram: "8px", line: "0" },
+      },
+      {
+        last: "画像の並び",
+        body: [...diagram, "![画面](/tmp/a.png)"],
+        corners: { images: "8px", diagram: "0", line: "0" },
+      },
+    ])(
+      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図や並びは丸めない",
+      async ({ body, corners }) => {
+        const { view } = mount({
+          lines: [
+            { kind: "speaker", text: "あなた", seq: 1 },
+            ...body.map((line) => text(line, { seq: 1, markdown: true })),
+            { kind: "separator", text: "区切り", seq: 2 },
+          ],
+          display: mermaidRenderer.of(async () => "<svg></svg>"),
+        });
+        await nextFrame();
+        const corner = (selector: string) =>
+          getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
+
+        expect({
+          images: corner(".cm-md-images"),
+          diagram: corner(".cm-mermaid"),
+          line: corner(".cm-band-last"),
+        }).toEqual(corners);
+      },
+    );
+
+    it("あなたの発言の本文が図で終わっても、送った画像が続くときは、帯の右下の角を送った画像の並びで丸め、図は丸めない", async () => {
+      const sent = {
+        kind: "image" as const,
+        text: "画像 1 / 1",
+        seq: 1,
+        image: { url: "/a.png", alt: "画像 1 / 1" },
+      };
+      const { view } = mount({
+        lines: [
+          { kind: "speaker", text: "あなた", seq: 1 },
+          ...diagram.map((line) => text(line, { seq: 1, markdown: true })),
+          sent,
+          { kind: "separator", text: "区切り", seq: 2 },
+        ],
+        display: [mermaidRenderer.of(async () => "<svg></svg>"), conversationDisplay("c")],
+      });
+      await nextFrame();
+      const corner = (selector: string) =>
+        getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
+
+      expect({ diagram: corner(".cm-mermaid"), sent: corner(".cm-band-last") }).toEqual({
+        diagram: "0",
+        sent: "8px",
+      });
+    });
+
+    it.each([
+      {
+        shape: "閉じた節",
+        body: ["本文", "<details>", "<summary>Results</summary>", "one", "</details>"],
+        corners: ["0", "8px"],
+      },
+      {
+        shape: "開いた節の最後の画像の並び",
+        body: [
+          "本文",
+          "<details open>",
+          "<summary>R</summary>",
+          "![画面](/tmp/a.png)",
+          "</details>",
+        ],
+        corners: ["0", "0", "0", "8px"],
+      },
+      {
+        shape: "開いた節の最後の図",
+        body: ["本文", "<details open>", "<summary>R</summary>", ...diagram, "</details>"],
+        corners: ["0", "0", "0", "0", "0", "0", "8px"],
+      },
+    ])(
+      "あなたの発言が $shape で終わると、帯の右下の角を最後に見える行か図・並びで丸める",
+      async ({ body, corners }) => {
+        const { view } = mount({
+          lines: [
+            { kind: "speaker", text: "あなた", seq: 1 },
+            ...body.map((line) => text(line, { seq: 1, markdown: true })),
+            { kind: "separator", text: "区切り", seq: 2 },
+          ],
+          display: mermaidRenderer.of(async () => "<svg></svg>"),
+        });
+        await nextFrame();
+
+        expect(
+          [
+            ...view.contentDOM.querySelectorAll(".cm-band-you, .cm-md-images-you, .cm-mermaid-you"),
+          ].map((element) => getComputedStyle(element).borderBottomRightRadius),
+        ).toEqual(corners);
+      },
+    );
+
     it("書きかけの発言でフェンスが閉じると図を描く", async () => {
       const codes: string[] = [];
       const { handle, view } = mount({
@@ -1098,6 +1274,23 @@ it("読んでいる行が追記で閉じた節の中に入ると見出しへ戻�
   expect([cursorLine(view), view.contentDOM.textContent]).toEqual([1, "場所"]);
   handle.jumpTo(2);
   expect([cursorLine(view), view.contentDOM.textContent]).toEqual([2, "場所読む行"]);
+});
+
+it("開いた節の最後の行が画像の並びでも、並びと節の後の行のあいだに空の行を挟まない", async () => {
+  const { view } = mount({
+    lines: [
+      "<details open>",
+      "<summary>R</summary>",
+      "![画面](/tmp/a.png)",
+      "</details>",
+      "後",
+    ].map((value) => text(value, { markdown: true, seq: 1 })),
+  });
+  await nextFrame();
+
+  expect([...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent)).toEqual(
+    ["R", "[画像: 画面]", "後"],
+  );
 });
 
 describe("折りたたみを含む発言の操作", () => {

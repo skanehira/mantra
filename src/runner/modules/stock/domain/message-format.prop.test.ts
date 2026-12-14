@@ -8,8 +8,8 @@ test.prop([
     { minLength: 1 },
   ),
   fc.string(),
-])("引用のすべての行を > で始め、末尾に本文全体を保存する", (lines, text) => {
+])("引用のすべての行を > で始め、空行の後に本文全体を保存する", (lines, text) => {
   expect(
     formatStockItem({ quote: { kind: "terminal", mode: "line", text: lines.join("\n") }, text }),
-  ).toBe(["ターミナルの出力から", ...lines.map((line) => `> ${line}`), text].join("\n"));
+  ).toBe(["ターミナルの出力から", ...lines.map((line) => `> ${line}`), "", text].join("\n"));
 });

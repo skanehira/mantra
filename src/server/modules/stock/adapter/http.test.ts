@@ -1342,7 +1342,7 @@ describe("ストックとスレッド API", () => {
       { id: "s003", state: "stocked", sent_seq: null },
     ]);
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n指示",
+      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示",
     ]);
     expect((await runner.runtime.stop("c")).isOk()).toBe(true);
     const all = await sendStock({ kinds: "instructions" });
@@ -1352,8 +1352,8 @@ describe("ストックとスレッド API", () => {
       questions: [],
     });
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n指示",
-      "ストックした指示が 2 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n指示\n\n2. ターミナルの出力から\n> 保存した引用\n指示",
+      "ストックした指示が 1 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示",
+      "ストックした指示が 2 件あります。順に対応してください。\n\n1. ターミナルの出力から\n> 保存した引用\n\n指示\n\n2. ターミナルの出力から\n> 保存した引用\n\n指示",
     ]);
   });
 
@@ -1536,7 +1536,7 @@ describe("ストックとスレッド API", () => {
         .filter(({ sessionId }) => sessionId === threads[0]!.sessionId)
         .map(({ text }) => text),
     ).toEqual([
-      "次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n第1の質問",
+      "次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n\n第1の質問",
       "idle スレッドの返事1",
       "idle スレッドの返事2",
     ]);
@@ -1612,8 +1612,8 @@ describe("ストックとスレッド API", () => {
     expect(
       queued.map(({ text, stockItemId, position }) => ({ text, stockItemId, position })),
     ).toEqual([
-      { text: "ターミナルの出力から\n> 保存した引用\n指示", stockItemId: "s001", position: 1 },
-      { text: "ターミナルの出力から\n> 保存した引用\n指示", stockItemId: "s002", position: 2 },
+      { text: "ターミナルの出力から\n> 保存した引用\n\n指示", stockItemId: "s001", position: 1 },
+      { text: "ターミナルの出力から\n> 保存した引用\n\n指示", stockItemId: "s002", position: 2 },
     ]);
     const state = () =>
       database.sqlite.prepare("SELECT id,state,sent_seq,text FROM stock_items ORDER BY id").all();
@@ -1670,7 +1670,7 @@ describe("ストックとスレッド API", () => {
     });
     expect(agent.sent.map(({ text }) => text)).toEqual([
       "作業を開始",
-      "(元の会話の AI は、このスレッドを始めた時点で作業を続けています。記録で中断と出ているツールの呼び出しは、元の会話で動いています。やり直さないでください。ファイルは元の会話と共有しています。)\n\n次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n途中の質問",
+      "(元の会話の AI は、このスレッドを始めた時点で作業を続けています。記録で中断と出ているツールの呼び出しは、元の会話で動いています。やり直さないでください。ファイルは元の会話と共有しています。)\n\n次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n\n途中の質問",
     ]);
     expect(runner.runtime.store.get("c")?.runState).toBe("waiting_permission");
     for (const input of [{ action: "propose" }, { action: "stock", text: "確定事項" }]) {
@@ -1705,7 +1705,7 @@ describe("ストックとスレッド API", () => {
       questions: [],
     });
     expect(agent.sent.map(({ text }) => text)).toEqual([
-      "ストックした指示が 1 件あります。順に対応してください。\n\n1. quote.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> 前の内容\n指示",
+      "ストックした指示が 1 件あります。順に対応してください。\n\n1. quote.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> 前の内容\n\n指示",
     ]);
   });
 

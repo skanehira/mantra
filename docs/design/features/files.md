@@ -236,6 +236,7 @@ Markdown (拡張子 `.md` と `.markdown`) は、整えた表示 (プレビュ�
 - 図は縦横比を保ち、行の幅と、図を出すウィンドウの表示の高さの半分に収まるように縮める。元の大きさより大きくはしない
 - ウィンドウの高さが変わったら (右のウィンドウの開閉、ブラウザの大きさの変更など)、縮め直す
 - 図は行に数えない。行番号、カーソルの移動、選んだ範囲、引用の位置は、図が無いときと同じである
+- 会話の発言の中の図は、その発言の帯を切らない。画像の並びと同じく、帯の地の色と左の線を付ける (`features/conversation.md`「送った画像」、`features/buffer-ui.md`「発言の帯と札」)。例: あなたの発言の図は raised の地と accent の線の上に描き、AI の発言の図には AI の帯の線を引く
 - 描いているあいだは、図の場所に「Mermaid の図を描いています」を出す
 - 描けない図は、図の場所に「Mermaid の図を描けませんでした: <理由>」を出す
 - 同じコードの図は 1 回だけ描き、画面を描き直しても描き直さない
@@ -645,6 +646,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。エラーの
 | Markdown の表の装飾 (列を揃える、縦棒を隠す、セルの幅を測ってウィンドウに収める) | UI | `src/front/lib/files/markdown-table.ts` | 足す |
 | 表の行の横線 (見出しの行の上端と、見出しより下の各行の下端に、表の幅の線を行の装飾で引く。線は背景の画像 (`background-image`) だけで描き、行の地の色 (`background-color`) と帯の左の線 (`box-shadow`) に触れない。区切りの行の線も、`background` の一括指定をやめて `background-image`・`background-size`・`background-position` の個別の指定に直す。引用の中の表の行では、引用の縦の線を描く行の `style` の背景の画像の並びに横線を足し、1 つの指定にまとめる (行に直に書いた `style` はテーマのクラスより優先されるため)。カーソルの行には付けない)。ファイルの表示と会話のバッファの両方に効く | UI | `src/front/lib/files/markdown-table.ts`、`src/front/lib/files/markdown-blocks.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | Mermaid のコードブロックの検出と図の描画 | UI | `src/front/lib/files/markdown-mermaid.ts` | 足す |
+| 会話の発言の中の図に、その発言の帯の地の色と左の線を付ける (Markdown のかたまりの帯を図のブロックに渡す) | UI | `src/front/lib/files/markdown-mermaid.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | Mermaid の図の縮め方 (行の幅と、ウィンドウの表示の高さの半分に収める。ウィンドウの高さが変わったら縮め直し、高さが変わった図を測り直させる)。描き終えた図の SVG を覚え、同じかたまりの描き終えた図の並び (SVG の data URL) と、カーソルの行かダブルクリックした図の位置を返すこと。図の 1 回のクリックで閉じのフェンスの行へカーソルを移すこと | UI | `src/front/lib/files/markdown-mermaid.ts` | 足す |
 | バッファのウィンドウで、Mermaid のブロックの行の Enter と図のダブルクリックで、図の並びを画像のモーダルに出す (画像の並びを返さない行でだけ図の並びを求める。行が既に Enter の動きを持てばそれを先にする)。会話の発言ごとに作る図の装飾から、同じ発言の図の並びを求められるようにする | UI | `src/front/buffer/Buffer.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/markdown.ts` | 足す |
 | 部品のウィンドウの Markdown で、閉じていない mermaid のブロックを図にせずコードのまま出す。図の縮め方を行の下の図と同じにする。かたまりの Enter (読み込めなかったと分かっている画像のほかに画像が無いとき) と図のダブルクリックで、図の並びを画像のモーダルに出す | UI | `src/front/items/MarkdownBlock.tsx`、`src/front/items/ItemWindow.tsx` | 足す |

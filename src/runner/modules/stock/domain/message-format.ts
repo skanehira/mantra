@@ -39,7 +39,7 @@ export function formatStockItem({ quote, text, stale = false }: StockMessageItem
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return `${location(quote, stale)}\n${citation}\n${text}`;
+  return `${location(quote, stale)}\n${citation}\n\n${text}`;
 }
 
 export function formatStockInstructions(items: readonly StockMessageItem[]): string {

@@ -760,7 +760,7 @@ describe("結合 (作り直し)", () => {
     }).toEqual({
       status: 200,
       chat: { cwd: chat.path, worktree_id: restored, removed_worktree_id: null },
-      text: "ストックした指示が 1 件あります。順に対応してください。\n\n1. a.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> X\n直してください",
+      text: "ストックした指示が 1 件あります。順に対応してください。\n\n1. a.txt 1 行目 (引用した時点の内容。いまのファイルとは違います)\n> X\n\n直してください",
     });
   });
 

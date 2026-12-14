@@ -1,5 +1,6 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { BAND_BEFORE_END, BAND_END } from "./band";
 
 export type BufferSide = "tree" | "list" | "table" | "main" | "right";
 
@@ -212,8 +213,10 @@ function createBufferTheme(side: BufferSide): Extension {
     [`.cm-line.${BAND_AI}`]: {
       boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
     },
+    [`.cm-line.${BAND_YOU}.cm-file-code-line`]: { backgroundColor: "var(--color-ground)" },
     [`.cm-line.${BAND_YOU}.${BAND_FIRST}`]: { borderTopRightRadius: "8px" },
-    [`.cm-line.${BAND_YOU}.${BAND_LAST}`]: { borderBottomRightRadius: "8px" },
+    [`.cm-line.${BAND_YOU}.${BAND_LAST}:not(.${BAND_BEFORE_END}), .cm-line.${BAND_YOU}.${BAND_END}:not(.${BAND_BEFORE_END})`]:
+      { borderBottomRightRadius: "8px" },
     [`.cm-line.${KIND_CLASS}skeleton`]: {
       backgroundImage: "linear-gradient(var(--color-raised), var(--color-raised))",
       backgroundSize: "60% 12px",

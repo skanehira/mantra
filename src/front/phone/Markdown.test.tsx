@@ -2,10 +2,23 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
-import { DiagramRenderer, Markdown } from "./Markdown";
+import { DiagramRenderer, hasWideBlock, Markdown } from "./Markdown";
 import { selectionPoints } from "./quote";
 
 afterEach(() => cleanup());
+
+it.each([
+  { label: "字下げのコード", text: "出力\n\n    $ vp i", wide: true },
+  { label: "表", text: "| 列 |\n| --- |\n| 値 |", wide: true },
+  { label: "画像", text: "見て ![画面](shot.png)", wide: true },
+  {
+    label: "強調・箇条書き・引用・文中のコードだけ",
+    text: "**強調**\n- 項目\n> 引用\n`code`",
+    wide: false,
+  },
+])("$label を含む文は、吹き出しを最大の幅に広げるかを $wide と判定する", ({ text, wide }) => {
+  expect(hasWideBlock(text)).toBe(wide);
+});
 
 it.each([
   {

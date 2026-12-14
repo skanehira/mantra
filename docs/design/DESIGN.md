@@ -560,6 +560,8 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - Vite+ は中継の出力に既定の拡張子を付ける。開発と本番で同じ相対パスを使うため、`vite.config.ts` で中継の出力名を `.mjs` に固定する
 - Vite+ のテストのファイルキャッシュに、`import.meta.glob` が集めたマイグレーションの一覧が残ることがある。SQL ファイルを追加したあとに一覧が更新されなければ、`vp test --clearCache` を実行してからテストを流す
 - Vite+ のテストは、`it.each` の題名の `$<列名>` に日本語が続くと、その日本語までを列名として読み、`undefined` と出す。`$label` の直後には空白か括弧を置く。`-t` に合うテストが 1 件も無くても終了コードは 0 なので、`-t` で選んだテストが走ったことを件数で確かめる
+- シェルに `NODE_ENV=production` があると、`vp test` は React の本番用の版を読む。部品のテストは `React.act is not a function` で軒並み落ちる。テストは `env -u NODE_ENV CI=1 vp test --run` のように、この変数を外して流す
+- worktree (`.claude/worktrees/` の下) で `vp` を呼ぶと、PATH の順によっては元のチェックアウトの `node_modules/.bin/vp` が動く。その `vp` では、fast-check の property テストが `Vitest failed to find the current suite` で落ちる。worktree では `./node_modules/.bin/vp` を指定して流す
 - `http://macstudio:<port>` は安全なオリジンではない。Service Worker、通知の許可、Web Push の購読、クリップボードの読み取り (Clipboard API の `read`) は使えない。使えるかは実行時に判定し、使えないときは通知の購読を試みない (PoC `web-push-tailscale`)。クリップボードの扱いは `features/conversation.md`「貼り付けた画像」に従う
 - Playwright の `Desktop Chrome` は `navigator.userAgentData.platform` を `Windows` にする。macOS かの判定は `navigator.platform` で行い、E2E では `addInitScript` で `navigator.platform` を差し替える
 - Playwright のテスト内で作る別のブラウザコンテキストは、テストの端末設定を継ぐ。スマホのテストから PC の画面を開くときは、`Desktop Chrome` の端末設定を指定する。

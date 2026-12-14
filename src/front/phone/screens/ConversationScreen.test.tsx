@@ -2844,7 +2844,7 @@ it("（US-081）送った画像は、吹き出しに「画像 k / n」を出さ�
 
   await open(fixture);
 
-  const bubble = screen.getByText("この画面を見て");
+  const bubble = document.getElementById("event-1")!.children[1];
   expect({ bubble: bubble.textContent, strip: stripOf(bubble.nextElementSibling) }).toEqual({
     bubble: "この画面を見て",
     strip: [
@@ -2936,6 +2936,28 @@ it("（US-081）AI の発言の Markdown の画像は、「[画像: <代わり�
     strip: [{ src: "/api/conversations/c1/files/image?path=docs%2Fshot.png", number: null }],
     after: "以上です",
   });
+});
+
+it("（US-081）スマホの会話で、開発者の発言のコードの囲み・箇条書き・強調が、吹き出しの中で AI の発言と同じ見た目で出て、コードを含む吹き出しだけを最大の幅に広げる", async () => {
+  const text = "出力は次のとおり。\n```\n$ vp i\n```\n**残りの手順**は次の 2 つ。\n- テストを流す";
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, text),
+    assistantText(2, text),
+    userMessage(3, "**了解**"),
+  ]);
+
+  await open(fixture);
+
+  const bubble = (seq: number) => document.getElementById(`event-${seq}`)!.children[1];
+  const shown = (root: Element) =>
+    [...root.children].map((line) => ({ className: line.className, html: line.innerHTML }));
+  expect({
+    you: shown(bubble(1).children[0]),
+    wide: [bubble(1), bubble(3)].map((element) => element.classList.contains("w-[85%]")),
+  }).toEqual({ you: shown(bubble(2)), wide: [true, false] });
+  expect(bubble(1).textContent).toBe(
+    "出力は次のとおり。$ vp i残りの手順は次の 2 つ。• テストを流す",
+  );
 });
 
 function withDraft(text: string, images: string[]): Snapshot {
