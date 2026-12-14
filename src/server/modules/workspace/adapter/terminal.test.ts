@@ -1,5 +1,4 @@
 import { createWorkspaceRepository } from "./workspace-repository";
-import { defaultWorkspaceId } from "../../../../shared/api/workspaces";
 import { once } from "node:events";
 import { accessSync, chmodSync, constants, mkdirSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -39,8 +38,7 @@ describe("ターミナル API と WebSocket", () => {
       () => f.database,
       () => f.sessions,
     );
-    const contains = (target: string) =>
-      repo.contains(defaultWorkspaceId, { kind: "terminal", target });
+    const contains = (target: string) => repo.contains("w", { kind: "terminal", target });
     expect([contains(id), f.sessions.running()]).toEqual([true, []]);
     const restarted = await f.openId();
     expect([contains(id), contains(restarted)]).toEqual([false, true]);
@@ -194,7 +192,7 @@ describe("ターミナル API と WebSocket", () => {
       mkdirSync(directory);
       f.database.sqlite
         .prepare(
-          "INSERT INTO projects (id, name, path, default_branch) VALUES (?, 'sample', ?, 'main')",
+          "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, 'sample', ?, 'main', 'w')",
         )
         .run(`p${n}`, directory);
       const response = await f.open({ projectId: `p${n}`, worktreeId: null });

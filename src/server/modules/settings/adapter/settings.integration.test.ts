@@ -149,8 +149,15 @@ describe("設定と配信", () => {
     f.database.db
       .insert(projects)
       .values([
-        { id: "active", path: "/active", name: "active", defaultBranch: "main" },
-        { id: "removed", path: "/removed", name: "removed", defaultBranch: "main", removedAt: 1 },
+        { workspaceId: "w", id: "active", path: "/active", name: "active", defaultBranch: "main" },
+        {
+          workspaceId: "w",
+          id: "removed",
+          path: "/removed",
+          name: "removed",
+          defaultBranch: "main",
+          removedAt: 1,
+        },
       ])
       .run();
     f.database.db

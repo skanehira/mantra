@@ -67,7 +67,8 @@ it("初回の取得に失敗しても再試行で初めて 1 件を確認した�
 });
 
 it("選択待ちの間に別タブの削除で候補が 1 件になり、再読み込みしても選ぶまでプロジェクトを開かない", async () => {
-  const { api, work, deliver } = await workspaceTab("work");
+  const { api, work, deliver, move } = await workspaceTab("work");
+  move("q", work);
   const screens: (WorkspaceDisplay | null)[] = [];
   onTestFinished(() => window.sessionStorage.clear());
   const reload = async () => {
@@ -86,7 +87,7 @@ it("選択待ちの間に別タブの削除で候補が 1 件になり、再読�
   }
   waiting.close();
   const reloaded = await reload();
-  const remaining = { id: work, name: "デフォルト", projectIds: ["p", "q"] };
+  const remaining = { id: work, name: "仕事", projectIds: ["p", "q"] };
   expect([screens.filter(Boolean), reloaded.snapshot()]).toEqual([
     [],
     { spaces: [remaining], selected: null, failed: false },
@@ -511,7 +512,10 @@ it("空の削除の配信で所属の確認に失敗したら、移動元を閉�
 });
 
 it("削除応答が遅れても保存中に選んだ別の表示先に留まり、削除を重ねない", async () => {
-  const { store, screens, selection, api, other, deliver } = await workspaceTab("personal");
+  const { store, screens, selection, api, other, deliver, move, work } =
+    await workspaceTab("personal");
+  move("q", work);
+  await store.refresh();
   const target = store.snapshot().selected!;
   const pending = deferredResult<void>();
   const deleted = deferredResult<void>();
@@ -547,11 +551,11 @@ it("「すべて」の表示中に別タブでワークスペースの削除と�
   const show = vi.fn();
   await store.navigate("/projects/q", show);
   const shown = screens.length;
+  tab.move("q", other);
+  await store.receive(membershipChanged);
   const removed = store.snapshot().spaces.find(({ id }) => id === personal)!;
   await api.remove(removed);
   await deliver();
-  tab.move("q", other);
-  await store.receive(membershipChanged);
   expect([
     selection(),
     store.visible(),

@@ -18,14 +18,17 @@ const item = (id: string, minute: number, url: string | null) =>
     body: "どちらにしますか",
     url,
     created_at: new Date(2026, 11, 6, 15, minute).toISOString(),
+    workspace: { id: "work", name: "仕事" },
   }) satisfies NotificationItem;
 
 function mount(items: NotificationItem[]) {
   const navigate = vi.fn();
   const reload = vi.fn();
+  const switchTo = vi.fn();
   const dismiss = vi.fn(async (_ids: string[]) => {});
   const controller = new BufferController();
   const center = createNotificationCenter({
+    workspaceId: "work",
     api: { list: async () => items, dismiss },
     report: (message) => controller.notify(message, "error"),
     schedule: () => () => {},
@@ -35,13 +38,13 @@ function mount(items: NotificationItem[]) {
   for (const payload of items)
     center.receive({ topic: "app", seq: 1, type: "notification", payload });
   act(() => center.collapse());
-  const area = createNotificationArea(controller, center, { navigate, reload });
+  const area = createNotificationArea(controller, center, { navigate, reload, switchTo });
   const stop = area.register();
   render(
     <App
       controller={controller}
       main={<ItemWindow side="main" lines={[{ kind: "text", text: "本文" }]} onReady={() => {}} />}
-      notifications={<NotificationCenter center={center} area={area} />}
+      notifications={<NotificationCenter center={center} area={area} shown="work" />}
     />,
   );
   act(() => controller.focus("main"));
@@ -57,7 +60,7 @@ function mount(items: NotificationItem[]) {
       .map(
         (card) => `${card.getAttribute("aria-label")}${card.ariaSelected === "true" ? " *" : ""}`,
       );
-  return { controller, center, navigate, dismiss, press, cards, stop };
+  return { controller, center, navigate, switchTo, dismiss, press, cards, stop };
 }
 
 it("（US-024）Space u で通知の領域に移り、j / k で選んで dd で消し、Enter で開き、Esc で元のウィンドウへ戻るまでをキーボードだけで行える", async () => {
@@ -105,12 +108,20 @@ it("（US-024）Space u で通知の領域に移り、j / k で選んで dd で�
   }).toEqual({
     opened: {
       focused: true,
-      cards: ["会話 c (shop-api) *", "会話 b (shop-api)", "会話 a (shop-api)"],
+      cards: [
+        "判断待ち: 会話 c (shop-api) *",
+        "判断待ち: 会話 b (shop-api)",
+        "判断待ち: 会話 a (shop-api)",
+      ],
       mode: "NORMAL",
     },
-    moved: ["会話 c (shop-api)", "会話 b (shop-api) *", "会話 a (shop-api)"],
+    moved: [
+      "判断待ち: 会話 c (shop-api)",
+      "判断待ち: 会話 b (shop-api) *",
+      "判断待ち: 会話 a (shop-api)",
+    ],
     header: "true",
-    dismissed: ["会話 b (shop-api) *", "会話 a (shop-api)"],
+    dismissed: ["判断待ち: 会話 b (shop-api) *", "判断待ち: 会話 a (shop-api)"],
     closed: { area: null, back: true },
     sent: [[["c"]], [["a"]]],
     navigated: [["/conversations/a"]],
@@ -148,4 +159,49 @@ it("バナーのカードを押すと、開き先の無い通知はフォーカ�
     sent: f.dismiss.mock.calls,
     navigated: f.navigate.mock.calls,
   }).toEqual({ banner: null, focusKept: true, sent: [[["x"]]], navigated: [] });
+});
+
+it("（US-034）表示中のワークスペースの会話の通知は名前を付けずにバナーに出し、表示中でないワークスペースの通知はその名前を付けて出す", () => {
+  const f = mount([]);
+  const banner = (payload: NotificationItem) => {
+    act(() => f.center.receive({ topic: "app", seq: 1, type: "notification", payload }));
+    const card = within(screen.getByRole("region", { name: "新しい通知" })).getByRole("option");
+    return [card.getAttribute("aria-label"), card.textContent];
+  };
+  expect([
+    banner(item("a", 1, "/conversations/a")),
+    banner({
+      ...item("b", 2, "/conversations/b"),
+      title: "README の見直し (notes-cli)",
+      workspace: { id: "private", name: "個人開発の読書会メモ" },
+    }),
+  ]).toEqual([
+    ["判断待ち: 会話 a (shop-api)", "?会話 a (shop-api)15:01どちらにしますか"],
+    [
+      "判断待ち: README の見直し (notes-cli) (個人開発の読書会メモ)",
+      "?README の見直し (notes-cli)個人開発の読書会メモ15:02どちらにしますか",
+    ],
+  ]);
+});
+
+it("（US-034）表示中でないワークスペースの通知を一覧で選ぶと、画面を移らずにそのワークスペースへの切り替えを頼み、通知はまだ消さない", async () => {
+  const f = mount([
+    item("a", 1, "/conversations/a"),
+    { ...item("b", 2, "/conversations/b"), workspace: { id: "private", name: "個人開発" } },
+  ]);
+  f.press(" ", "u");
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  });
+  expect({
+    switched: f.switchTo.mock.calls,
+    navigated: f.navigate.mock.calls,
+    sent: f.dismiss.mock.calls,
+    area: screen.queryByRole("region", { name: "通知" }),
+  }).toEqual({
+    switched: [[{ workspaceId: "private", url: "/conversations/b", id: "b" }]],
+    navigated: [],
+    sent: [],
+    area: null,
+  });
 });

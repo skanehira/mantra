@@ -29,7 +29,9 @@ describe("会話の直近と既読の API", () => {
     root = join(home, "project");
     mkdirSync(root);
     database.sqlite
-      .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','test',?,'main')")
+      .prepare(
+        "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','test',?,'main','w')",
+      )
       .run(root);
     database.sqlite
       .prepare(

@@ -28,7 +28,7 @@ const test = base.extend<{ workload: { ids: string[]; counts: () => number[] } }
     try {
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects(id,name,path,default_branch,auto_stages) VALUES(?,?,?,'main','[]')",
+          "INSERT INTO projects(id,name,path,default_branch,auto_stages,workspace_id) VALUES(?,?,?,'main','[]','01J0000000000000000000000W')",
         ).run(project, "キー応答の測定", directory);
         const add = db.prepare(`
           INSERT INTO conversations

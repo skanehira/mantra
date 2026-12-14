@@ -107,6 +107,7 @@ export function issueFixture(
     opened.db
       .insert(projects)
       .values({
+        workspaceId: "w",
         id: "p",
         name: "確認",
         path: home,

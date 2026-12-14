@@ -54,7 +54,7 @@ function seedLessons() {
   const { db } = database;
   const project = { id: "p", name: "在庫" };
   db.insert(projects)
-    .values({ ...project, path: home, defaultBranch: "main", removedAt: 1 })
+    .values({ workspaceId: "w", ...project, path: home, defaultBranch: "main", removedAt: 1 })
     .run();
   const fields = {
     statement: "範囲を確認する",

@@ -51,7 +51,9 @@ it("既存スレッドだけの削除で、別タブの元会話に参照が消�
     const link = getRunnerLink();
     await expect.poll(async () => (await link.forward("GET", "/health")).status).toBe(200);
     db.sqlite
-      .prepare("INSERT INTO projects(id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+      .prepare(
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+      )
       .run(dir);
     db.sqlite
       .prepare(

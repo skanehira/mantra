@@ -350,7 +350,7 @@ const issueTest = test.extend<{ project: string }>({
     const db = new Database(databasePath(home), { fileMustExist: true });
     try {
       db.prepare(
-        "INSERT INTO projects (id,name,path,default_branch,auto_stages) VALUES (?, ?, ?, 'main', '[]')",
+        "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, ?, ?, 'main', '[]','01J0000000000000000000000W')",
       ).run(project, project, path);
       await use(project);
     } finally {

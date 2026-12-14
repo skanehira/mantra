@@ -133,7 +133,7 @@ export function createNotifications(deps: {
       .undismissed(projectId)
       .filter(({ kind, id }) => !waiting.has(kind + ":" + id));
 
-    const notices: [ShowNotification, NotificationItem][] = [];
+    const notices: ShowNotification[] = [];
     const dismissed: string[] = [];
     if (dismissals.length || candidates.length || markers.size)
       deps.repository.transaction(() => {
@@ -149,18 +149,15 @@ export function createNotifications(deps: {
             ),
           );
           if (record.dismissedAt === null)
-            notices.push([
-              {
-                type: "show",
-                id: record.id,
-                tag,
-                sequence,
-                title: record.title,
-                body: record.body,
-                url,
-              },
-              itemOf(record, url),
-            ]);
+            notices.push({
+              type: "show",
+              id: record.id,
+              tag,
+              sequence,
+              title: record.title,
+              body: record.body,
+              url,
+            });
         }
         for (const [id, entries] of markers) deps.repository.saveMarkers(id, entries);
       });
@@ -169,7 +166,10 @@ export function createNotifications(deps: {
     else placements.delete(projectId);
     updated.forEach((value, id) => placements.set(id, value));
     announceDismissed(dismissed);
-    notices.forEach(([push, item]) => deps.publish(item, push));
+    for (const push of notices) {
+      const [row] = deps.repository.list(1, [push.id]);
+      if (row) deps.publish(toItem(row), push);
+    }
   }
 
   function announceDismissed(ids: string[]): string[] {
@@ -276,21 +276,15 @@ function urlOf(
   return "/conversations/" + id;
 }
 
-function itemOf(
-  record: Pick<NotificationRow, "id" | "reason" | "title" | "body" | "createdAt">,
-  url: string,
-): NotificationItem {
-  return {
-    id: record.id,
-    kind: notificationKind(record.reason),
-    level: notificationLevel(record.reason),
-    title: record.title,
-    body: record.body,
-    url,
-    created_at: new Date(record.createdAt).toISOString(),
-  };
-}
-
 function toItem(row: NotificationRow): NotificationItem {
-  return itemOf(row, urlOf(row));
+  return {
+    id: row.id,
+    kind: notificationKind(row.reason),
+    level: notificationLevel(row.reason),
+    title: row.title,
+    body: row.body,
+    url: urlOf(row),
+    created_at: new Date(row.createdAt).toISOString(),
+    workspace: { id: row.workspaceId, name: row.workspaceName },
+  };
 }

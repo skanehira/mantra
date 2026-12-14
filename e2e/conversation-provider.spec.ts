@@ -28,7 +28,9 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
     "initial",
     "--allow-empty",
   ]);
-  const registration = await request.post("/api/projects", { data: { path } });
+  const registration = await request.post("/api/projects", {
+    data: { path, workspaceId: "01J0000000000000000000000W" },
+  });
   await expect(registration).toBeOK();
   const { project } = (await registration.json()) as { project: { id: string } };
   const created = await request.post("/api/conversations", {

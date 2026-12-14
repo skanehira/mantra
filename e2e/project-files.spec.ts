@@ -21,11 +21,9 @@ const test = base.extend<{ fileProject: string }>({
       execFileSync("git", ["init", "-q", "-b", "main", cwd]);
       mkdirSync(join(cwd, "docs"));
       writeFileSync(join(cwd, "docs/DESIGN.md"), `# 設計\n\n${designLine}\n`);
-      db.prepare("INSERT INTO projects(id,name,path,default_branch) VALUES (?, ?, ?, 'main')").run(
-        id,
-        projectName,
-        cwd,
-      );
+      db.prepare(
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main','01J0000000000000000000000W')",
+      ).run(id, projectName, cwd);
       await use(id);
     } finally {
       try {

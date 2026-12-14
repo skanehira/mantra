@@ -49,6 +49,8 @@ export type NotificationRow = {
   createdAt: number;
   conversationKind: string | null;
   parentId: string | null;
+  workspaceId: string;
+  workspaceName: string;
 };
 
 export type NotificationSubject =

@@ -17,7 +17,9 @@ test("プロバイダーを Codex に替えると、モデルの既定と選択�
   const path = join(process.env.SUKUNA_E2E_HOME!, "provider-settings");
   mkdirSync(path, { recursive: true });
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
-  const registered = await page.request.post("/api/projects", { data: { path } });
+  const registered = await page.request.post("/api/projects", {
+    data: { path, workspaceId: "01J0000000000000000000000W" },
+  });
   const { project } = (await registered.json()) as { project: { id: string } };
   await page.request.patch(`/api/projects/${project.id}`, { data: { model: "sonnet" } });
 

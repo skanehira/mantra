@@ -286,7 +286,7 @@ it("Codex は実行を開いたときに読み込んだハーネスの版を次�
   const t = await startWithHarness(undefined, new TurnInitAgent([true, false]));
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id, name, path, default_branch, provider) VALUES ('p', 'Project', ?, 'main', 'codex')",
+      "INSERT INTO projects (id, name, path, default_branch, provider, workspace_id) VALUES ('p', 'Project', ?, 'main', 'codex', 'w')",
     )
     .run(home);
   const id = await t.chat("1 番目");

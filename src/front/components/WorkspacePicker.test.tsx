@@ -848,7 +848,7 @@ it("選んだ移動元の候補だけを表示し、行のフォーカスと選�
 });
 
 it("選び直し前の応答や閉じた後の失敗を捨て、移動元の削除を候補取得で先に知ればすぐ所属を再確認する", async () => {
-  const { store, list, request, api, personal, work, other } = await workspaceScreen("work");
+  const { store, list, request, api, personal, work, other, move } = await workspaceScreen("work");
   const pending = pendingResult<Response>();
   const old = pendingResult<Response>();
   request.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error("失敗"));
@@ -866,6 +866,7 @@ it("選び直し前の応答や閉じた後の失敗を捨て、移動元の削�
   fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
   const next = openMoveDialog();
   list.mockClear();
+  move("q", work);
   await api.remove(store.snapshot().spaces.find((space) => space.id === personal)!);
   await act(async () =>
     pending.resolve(await request("/api/workspaces/" + personal + "/projects")),
@@ -876,7 +877,7 @@ it("選び直し前の応答や閉じた後の失敗を捨て、移動元の削�
   expect([list.mock.calls, store.snapshot().spaces, screen.queryByRole("dialog")]).toEqual([
     [[]],
     [
-      { id: work, name: "デフォルト", projectIds: ["p", "q"] },
+      { id: work, name: "仕事", projectIds: ["p", "q"] },
       { id: other, name: "別の所属", projectIds: [] },
     ],
     null,
@@ -979,33 +980,33 @@ function confirmDelete() {
   return screen.getByLabelText("操作の確認");
 }
 
-it("コマンドから削除に移ると対象と件数を示し、取り消した後はコマンドの続きを打てる", async () => {
-  const { request } = await workspaceScreen("personal");
+it("コマンドから削除に移ると対象を示し、取り消した後はコマンドの続きを打てる", async () => {
+  const { request } = await workspaceScreen("other");
   const user = userEvent.setup();
   await user.keyboard(":hel");
   expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("hel");
   await user.click(screen.getByRole("button", { name: "ワークスペース" }));
   await user.click(screen.getByRole("button", { name: "このワークスペースを削除" }));
-  expect(screen.getByRole("heading", { name: "「個人」を削除しますか?" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "「別の所属」を削除しますか?" })).toBeVisible();
   expect(screen.getByLabelText("操作の確認").textContent).toBe(
-    "「個人」を削除しますか? プロジェクト 1 件は「デフォルト」に移ります。 (y / n)",
+    "「別の所属」を削除しますか? 登録中のプロジェクトはありません。 (y / n)",
   );
   await user.keyboard("n:p");
   expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("help");
   expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toEqual([]);
 });
 
-it("検索から削除に移って y で確定し、所属が競合したらメッセージ行にエラーを出す", async () => {
-  const tab = await workspaceScreen("personal");
+it("検索から削除に移って y で確定し、確認の後に対象へプロジェクトが移っていたら削除されずにメッセージ行に案内を出す", async () => {
+  const tab = await workspaceScreen("other");
   const user = userEvent.setup();
   await user.keyboard("/shop");
   expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("shop");
   const confirmation = confirmDelete();
   expect(confirmation).toBeVisible();
-  tab.move("p", tab.personal);
+  tab.move("p", tab.other);
   await user.keyboard("y");
   expect(screen.getByRole("alert").textContent).toBe(
-    "! 所属が変わりました。もう一度確認してください。",
+    "! 「別の所属」には登録中のプロジェクトが 1 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。",
   );
   expect(tab.request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
 });
@@ -1028,39 +1029,61 @@ it("検索から登録に移ると削除中の案内が見え、検索を開き�
   });
 });
 
-it("ワークスペースを削除する前に名前と件数を示し、取消と確認中の所属変更では送信しない", async () => {
-  const tab = await workspaceScreen("personal");
-  const { controller, store, request, personal } = tab;
+it("（US-001）登録中のプロジェクトがあるワークスペースは、画面から削除できず、確認を出さずに移すか登録を解除するよう案内が出る", async () => {
+  const { controller, store, request, personal } = await workspaceScreen("personal");
+  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
+  fireEvent.click(screen.getByRole("button", { name: "このワークスペースを削除" }));
+  expect([
+    controller.snapshot().confirmation,
+    screen.getByRole("alert").textContent,
+    request.mock.calls.filter(([, init]) => init?.method === "DELETE"),
+    store.snapshot().selected,
+  ]).toEqual([
+    null,
+    "! 「個人」には登録中のプロジェクトが 1 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。",
+    [],
+    { id: personal, name: "個人", projectIds: ["q"] },
+  ]);
+});
+
+it("（US-001）空のワークスペースは名前を確認して削除でき、取り消せば何も変わらず、確認中にプロジェクトが移ってきたら確認を閉じて案内を出す", async () => {
+  const tab = await workspaceScreen("other");
+  const { controller, store, request, other } = tab;
   const confirmation = confirmDelete();
   expect(confirmation.textContent).toBe(
-    "「個人」を削除しますか? プロジェクト 1 件は「デフォルト」に移ります。 (y / n)",
+    "「別の所属」を削除しますか? 登録中のプロジェクトはありません。 (y / n)",
   );
-  expect(screen.getByRole("heading", { name: "「個人」を削除しますか?" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "「別の所属」を削除しますか?" })).toBeVisible();
   fireEvent.keyDown(confirmation, { key: "n" });
   expect(controller.snapshot().confirmation).toBeNull();
   confirmDelete();
-  tab.move("p", personal);
+  tab.move("p", other);
   await act(async () => store.refresh());
   expect([
     controller.snapshot().confirmation,
+    screen.getByRole("alert").textContent,
     request.mock.calls.filter(([, init]) => init?.method === "DELETE"),
-  ]).toEqual([null, []]);
-  expect(store.snapshot().selected).toEqual({ id: personal, name: "個人", projectIds: ["p", "q"] });
+  ]).toEqual([
+    null,
+    "! 「別の所属」には登録中のプロジェクトが 1 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。",
+    [],
+  ]);
+  expect(store.snapshot().selected).toEqual({ id: other, name: "別の所属", projectIds: ["p"] });
 });
 
 it("削除の確認を開く前からの y の自動反復は確認を閉じ、削除を送らない", async () => {
-  const { controller, request, store, personal } = await workspaceScreen("personal");
+  const { controller, request, store, other } = await workspaceScreen("other");
   confirmDelete();
   await act(async () => fireEvent.keyDown(document.activeElement!, { key: "y", repeat: true }));
   expect([
     controller.snapshot().confirmation,
     request.mock.calls.filter(([, init]) => init?.method === "DELETE"),
     store.snapshot().selected?.id,
-  ]).toEqual([null, [], personal]);
+  ]).toEqual([null, [], other]);
 });
 
-it("空の所属の削除を y で確定すると空配列を送り、デフォルトを削除候補に出さない", async () => {
-  const { request, other } = await workspaceScreen("other");
+it("空の所属の削除を y で確定すると本文なしで送り、別の所属先を自動で開かずに表示先の名前を選び直させる", async () => {
+  const { request, other, store, work, personal } = await workspaceScreen("other");
   const confirmation = confirmDelete();
   expect(confirmation.textContent).toBe(
     "「別の所属」を削除しますか? 登録中のプロジェクトはありません。 (y / n)",
@@ -1070,14 +1093,20 @@ it("空の所属の削除を y で確定すると空配列を送り、デフォ�
     request.mock.calls
       .filter(([, init]) => init?.method === "DELETE")
       .map(([url, init]) => [url, init?.method, init?.body]),
-  ).toEqual([["/api/workspaces/" + other, "DELETE", '{"expectedProjectIds":[]}']]);
-  fireEvent.click(screen.getByRole("button", { name: "ワークスペース" }));
-  expect(screen.getByRole("button", { pressed: true })).toHaveAccessibleName("デフォルト");
-  expect(screen.queryByRole("button", { name: "このワークスペースを削除" })).toBeNull();
+  ).toEqual([["/api/workspaces/" + other, "DELETE", undefined]]);
+  expect(store.snapshot()).toEqual({
+    spaces: [
+      { id: work, name: "仕事", projectIds: ["p"] },
+      { id: personal, name: "個人", projectIds: ["q"] },
+    ],
+    selected: null,
+    failed: false,
+    deleted: true,
+  });
 });
 
 it("削除の応答とその後の所属確認を待つ間、登録を始めようとすると削除中の案内を出す", async () => {
-  const { controller, store, api, list } = await workspaceScreen("personal");
+  const { controller, store, api, list } = await workspaceScreen("other");
   const target = store.snapshot().selected!;
   const pending = pendingResult<void>();
   const checking = pendingResult<void>();
@@ -1124,6 +1153,54 @@ it("表示中の所属が削除されたら候補が 1 件でも選び直しを�
     "個人",
     "＋ ワークスペースを作成",
   ]);
+});
+
+it("通知のワークスペースが切り替えの途中で削除されたと分かったら、名前を選ぶ画面に削除されていることを出す", async () => {
+  const { store, spaces, view } = await setup();
+  view.unmount();
+  spaces.splice(1, 1);
+  await act(async () => store.openNotification("b", "/conversations/c", "n"));
+  render(<ChooseWorkspace store={store} retry={() => {}} />);
+  expect([
+    screen.getByRole("alert").textContent,
+    screen.queryByText("表示中のワークスペースが削除されました。表示先を選び直してください。"),
+  ]).toEqual(["通知のワークスペースは削除されています。通知の一覧から開き直してください。", null]);
+});
+
+it("（US-001）ワークスペースが 1 つも無いと、閉じられない作成の欄だけが出て、作成するとその空の一覧が開く", async () => {
+  const spaces: { id: string; name: string; projectIds: string[] }[] = [];
+  const screens: (WorkspaceDisplay | null)[] = [];
+  const store = createWorkspaceStore({
+    storage: { getItem: () => null, setItem: () => {} },
+    display: (screen) => screens.push(screen),
+    api: {
+      list: async () => spaces.slice(),
+      homeTerminal: async () => false,
+      contains: async () => true,
+      create: async (name) => {
+        const space = { id: "c", name, projectIds: [] };
+        spaces.push(space);
+        return space;
+      },
+    },
+  });
+  await store.open("/");
+  render(<ChooseWorkspace store={store} retry={() => {}} />);
+  const name = screen.getByRole("textbox", { name: "名前" });
+  fireEvent.keyDown(name, { key: "Escape" });
+  expect([
+    screen.getByText("ワークスペースがありません。最初のワークスペースを作成してください。"),
+    screen.getAllByRole("button").map((button) => button.textContent),
+    screen.getByRole("textbox", { name: "名前" }),
+  ]).toEqual([expect.anything(), ["作成"], name]);
+  expect(name).toHaveFocus();
+  fireEvent.change(name, { target: { value: "読書会" } });
+  await act(async () => screen.getByRole("button", { name: "作成" }).click());
+  expect(screens.at(-1)).toEqual({
+    space: { id: "c", name: "読書会", projectIds: [] },
+    url: "/",
+    reset: true,
+  });
 });
 
 it.each([
@@ -1229,7 +1306,7 @@ it("表示先を選ぶ前に作成した名前が消えたら、再試行で作�
     ["/api/workspaces", "GET"],
   ]);
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("button", { name: "デフォルト" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "仕事" })).toBeVisible();
 });
 
 it("空の登録先が別タブで削除されたら選び直すまで入力を止め、パスを戻す", async () => {
@@ -1298,7 +1375,9 @@ it("移動を確定したときだけ選択した移動元を指定し、競合�
 });
 
 it("登録欄を開いたままでも左上で削除を確認でき、取り消すとパスを保つ", async () => {
-  const { controller } = await setup();
+  const { controller, spaces, store } = await setup();
+  spaces[0] = { ...spaces[0]!, projectIds: [] };
+  await act(async () => store.refresh());
   act(() => controller.options.workspace?.register());
   const target = screen.getByRole("button", { name: "登録先のワークスペース" });
   await act(async () => fireEvent.keyDown(target, { key: "Enter" }));

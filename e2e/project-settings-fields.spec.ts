@@ -18,7 +18,9 @@ test("設定の画面で実装の同時実行の行に移って Ctrl+a で 1 増
   const path = testInfo.outputPath("fields-ui");
   mkdirSync(path, { recursive: true });
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
-  const registered = await page.request.post("/api/projects", { data: { path } });
+  const registered = await page.request.post("/api/projects", {
+    data: { path, workspaceId: "01J0000000000000000000000W" },
+  });
   expect(registered.ok()).toBe(true);
   const { project } = (await registered.json()) as { project: { id: string } };
   const errors: string[] = [];

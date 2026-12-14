@@ -131,6 +131,7 @@ describe("一覧の通知と配信", () => {
       body: "どちらですか",
       url: "/conversations/c",
       created_at: "1970-01-01T00:00:01.000Z",
+      workspace: { id: "w", name: "仕事" },
     };
     expect([x.first.notices(), x.second.notices(), stored()]).toEqual([
       [payload],
@@ -167,6 +168,7 @@ describe("一覧の通知と配信", () => {
           body: "設計の承認を待っています",
           url: "/issues/i",
           created_at: "1970-01-01T00:00:01.000Z",
+          workspace: { id: "w", name: "仕事" },
         },
       ],
       [
@@ -215,6 +217,7 @@ describe("一覧の通知と配信", () => {
             body: "応答一行目",
             url: parent ? "/conversations/parent?thread=c" : "/conversations/c",
             created_at: "1970-01-01T00:00:01.000Z",
+            workspace: { id: "w", name: "仕事" },
           },
         ],
         [
@@ -337,6 +340,7 @@ describe("一覧の通知と配信", () => {
         body: "再開後の質問",
         url: "/conversations/c",
         created_at: "1970-01-01T00:00:01.000Z",
+        workspace: { id: "w", name: "仕事" },
       },
     ]);
   });
@@ -430,6 +434,7 @@ describe("表示と再起動からの通知", () => {
             body: "どちらですか",
             url: "/conversations/c",
             created_at: "1970-01-01T00:00:01.000Z",
+            workspace: { id: "w", name: "仕事" },
           },
         },
       ],

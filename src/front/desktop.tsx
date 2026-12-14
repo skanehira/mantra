@@ -1,6 +1,8 @@
 import { SWRConfig } from "swr";
 import {
   createWorkspaceStore,
+  notificationTargetMissing,
+  notificationWorkspaceDeleted,
   type WorkspaceDisplay,
   type WorkspaceStore,
 } from "./lib/workspaces/store";
@@ -219,7 +221,9 @@ export function mountDesktop(): () => void {
                 </SWRConfig>
               ) : began &&
                 !workspaces.snapshot().selected &&
-                (workspaces.snapshot().failed || workspaces.snapshot().spaces.length > 0) ? (
+                (workspaces.snapshot().failed ||
+                  workspaces.snapshot().empty ||
+                  workspaces.snapshot().spaces.length > 0) ? (
                 <ChooseWorkspace store={workspaces} retry={open} />
               ) : null
             }
@@ -299,7 +303,10 @@ function startDesktop(
   const center = createNotificationCenter({
     scoped: true,
     workspaceId: space.id,
-    projectIds,
+    workspaceOf: (projectId) => {
+      const owner = workspaces.snapshot().spaces.find((s) => s.projectIds.includes(projectId));
+      return owner && { id: owner.id, name: owner.name };
+    },
     locals,
     api: createNotificationsApi(request),
     report: (message) => controller.notify(message, "error"),
@@ -315,6 +322,11 @@ function startDesktop(
   const notificationArea = createNotificationArea(controller, center, {
     navigate: (url) => void navigation.navigate(url),
     reload,
+    switchTo: async ({ workspaceId, url, id }) => {
+      if (await workspaces.openNotification(workspaceId, url, id)) return;
+      void center.reload();
+      controller.notify(notificationWorkspaceDeleted, "error");
+    },
   });
   const stopNotificationArea = notificationArea.register();
   const ime = createImeEngine({
@@ -531,11 +543,16 @@ function startDesktop(
   const stopMembership = conversations.subscribeChanges("inbox", (message) => {
     if (message) void workspaces.receive(message);
   });
+  let knownSpaces = JSON.stringify(workspaces.snapshot().spaces);
   const stopProjects = workspaces.subscribe(() => {
-    const selected = workspaces.snapshot().selected;
+    const { selected, spaces } = workspaces.snapshot();
+    const memberships = JSON.stringify(spaces);
+    if (spaces.length && memberships !== knownSpaces) {
+      knownSpaces = memberships;
+      void center.reload();
+    }
     if (selected?.id !== space.id || selected.projectIds.length <= projectIds.length) return;
     projectIds.splice(0, projectIds.length, ...selected.projectIds);
-    void center.reload();
     void inbox.reload();
   });
   const stopConversations = conversations.start();
@@ -546,6 +563,8 @@ function startDesktop(
   window.addEventListener("pagehide", pagehide);
   const stopVisibility = watchVisibility(document, { conversations, notifications: center });
   const stopCenter = center.start();
+  if (initial.notification?.opened) void center.dismissOpened(initial.notification.id);
+  else if (initial.notification) controller.notify(notificationTargetMissing, "error");
   const stop = () => {
     running = false;
     controller.closePrompt();
@@ -593,7 +612,7 @@ function startDesktop(
       snapshot: () => JSON.stringify(workspaces.snapshot().selected?.projectIds ?? []),
     },
     statusLine,
-    notifications: <NotificationCenter center={center} area={notificationArea} />,
+    notifications: <NotificationCenter center={center} area={notificationArea} shown={space.id} />,
     renderTree: (route) => (
       <Tree
         store={inbox}

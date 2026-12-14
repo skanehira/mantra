@@ -15,7 +15,6 @@ import { unregisterProject } from "../usecase/unregister-project";
 import {
   allWorkspacesId,
   createWorkspaceSchema,
-  deleteWorkspaceSchema,
   moveProjectSchema,
   workspaceIdSchema,
   workspaceTargetSchema,
@@ -119,18 +118,14 @@ export function createProjectRoutes(deps: ProjectDependencies) {
   });
   app.delete("/workspaces/:id", async (c) => {
     const id = workspaceIdSchema.safeParse(c.req.param("id"));
-    const body = deleteWorkspaceSchema.safeParse(await c.req.json().catch(() => null));
-    if (!id.success || !body.success)
+    if (!id.success)
       return c.json(
         {
-          error: {
-            code: "invalid_input",
-            message: "削除するワークスペースと登録中のプロジェクトを確認してください。",
-          },
+          error: { code: "invalid_input", message: "削除するワークスペースを選び直してください。" },
         },
         400,
       );
-    const result = await deleteWorkspace(id.data, body.data.expectedProjectIds, deps);
+    const result = await deleteWorkspace(id.data, deps);
     return result.isOk()
       ? c.body(null, 204)
       : c.json({ error: result.error }, status[result.error.code]);

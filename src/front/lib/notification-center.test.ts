@@ -1,7 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { NotificationItem } from "../../shared/inbox/notification";
 import { ManualClock } from "../../test/manual-clock";
-import { createNotificationCenter, formatNotificationTime, type CenterItem } from "./notifications";
+import { allWorkspacesId } from "../../shared/api/workspaces";
+import {
+  createNotificationCenter,
+  formatNotificationTime,
+  otherWorkspaceName,
+  type CenterItem,
+} from "./notifications";
 
 const item = (id: string, minute: number, url: string | null = `/conversations/${id}`) =>
   ({
@@ -12,6 +18,7 @@ const item = (id: string, minute: number, url: string | null = `/conversations/$
     body: "設計の承認を待っています",
     url,
     created_at: new Date(Date.UTC(2026, 11, 6, 6, minute)).toISOString(),
+    workspace: { id: "work", name: "仕事" },
   }) satisfies NotificationItem;
 
 function setup(listed: NotificationItem[] = []) {
@@ -24,6 +31,7 @@ function setup(listed: NotificationItem[] = []) {
   };
   const center = createNotificationCenter({
     api,
+    workspaceId: "work",
     report: (message) => reports.push(message),
     schedule: clock.setTimeout,
     now: clock.now,
@@ -218,8 +226,11 @@ it("ほかの端末で消えた通知を外し、バナーに出していれば�
   expect({ ids: s.ids(), mode: s.center.snapshot().mode }).toEqual({ ids: ["a"], mode: "hidden" });
 });
 
-it("すべて消すは、出しているサーバーの通知の識別子を送り、このタブだけの通知は送らずに消してから読み直す", async () => {
-  const s = setup([item("a", 1), item("b", 2)]);
+it("（US-034）「すべて消す」は、表示中かどうかを問わず出しているすべてのワークスペースのサーバーの通知の識別子を送り、このタブだけの通知は送らずに消してから読み直す", async () => {
+  const s = setup([
+    item("a", 1),
+    { ...item("b", 2), workspace: { id: "private", name: "個人開発" } },
+  ]);
   await s.center.reload();
   s.center.addLocal("update", {
     title: "sukuna",
@@ -394,13 +405,15 @@ it("PC では新着の ID が表示先の一覧にもある場合だけ、その
   expect(center.snapshot().mode).toBe("hidden");
 });
 
-it("タブの更新通知は共通で、確定事項の案は元の所属だけに残し、戻ってもバナーを再生しない", () => {
+it("（US-034）確定事項の案の通知は、表示先を切り替えても消えず、表示中でないワークスペースの名前が付いて残る", () => {
   const locals = new Map<string, CenterItem>();
   let count = 0;
+  const personal = { id: "private", name: "個人開発" };
   function open(id: string) {
     return createNotificationCenter({
       locals,
       workspaceId: id,
+      workspaceOf: (project) => (project === "p" ? personal : undefined),
       api: { list: async () => [], dismiss: async () => {} },
       schedule: () => () => {},
       now: () => 0,
@@ -408,50 +421,113 @@ it("タブの更新通知は共通で、確定事項の案は元の所属だけ�
       id: () => String(++count),
     });
   }
-  const first = open("a");
+  const labels = (center: ReturnType<typeof open>, shown: string) =>
+    center.snapshot().items.map((entry) => [entry.title, otherWorkspaceName(entry, shown)]);
+  const first = open("private");
   const content = { title: "案", body: "本文", level: "info", url: null } as const;
-  first.addLocal("proposal", content);
+  first.addLocal("proposal", content, "p");
   first.addLocal("update", { ...content, title: "更新" });
-  const other = open("b");
-  expect(other.snapshot().items.map((i) => i.title)).toEqual(["更新"]);
-  other.dismiss(other.snapshot().items[0]!.id);
-  const back = open("a");
-  expect([back.snapshot().items.map((i) => i.title), back.snapshot().mode]).toEqual([
-    ["案"],
+  const other = open("work");
+  const all = open(allWorkspacesId);
+  const back = open("private");
+  expect([
+    labels(other, "work"),
+    labels(all, allWorkspacesId),
+    labels(back, "private"),
+    back.snapshot().mode,
+  ]).toEqual([
+    [
+      ["更新", undefined],
+      ["案", "個人開発"],
+    ],
+    [
+      ["更新", undefined],
+      ["案", undefined],
+    ],
+    [
+      ["更新", undefined],
+      ["案", undefined],
+    ],
     "hidden",
   ]);
 });
 
-it("別タブでプロジェクトが移ったら、確定事項の案は移動先だけで復元する", async () => {
-  const locals = new Map<string, CenterItem>();
-  function open(workspaceId: string, projectIds: string[]) {
-    return createNotificationCenter({
-      locals,
-      workspaceId,
-      projectIds,
-      api: { list: async () => [], dismiss: async () => {} },
-      schedule: () => () => {},
-      now: () => 0,
-      report: () => {},
-      id: () => "n",
-    });
-  }
-  const first = open("a", ["p"]);
-  first.addLocal("proposal", { title: "案", body: "本文", level: "info", url: null }, "p");
-  const previous = open("a", []);
-  const next = open("b", ["p"]);
-  expect([previous.snapshot().items, next.snapshot().items]).toEqual([[], first.snapshot().items]);
-  const projects: string[] = [];
-  const waiting = open("b", projects);
-  projects.push("p");
-  await waiting.reload();
-  expect([waiting.snapshot().items, waiting.snapshot().banner]).toEqual([
-    first.snapshot().items,
-    null,
+it("読み直すと、確定事項の案の名前を元のプロジェクトのいまの所属に替える", async () => {
+  let owner = { id: "private", name: "個人開発" };
+  const center = createNotificationCenter({
+    locals: new Map<string, CenterItem>(),
+    workspaceId: "work",
+    workspaceOf: () => owner,
+    api: { list: async () => [], dismiss: async () => {} },
+    schedule: () => () => {},
+    now: () => 0,
+    report: () => {},
+    id: () => "1",
+  });
+  center.addLocal("proposal", { title: "案", body: "本文", level: "info", url: "/x" }, "p");
+  owner = { id: "other", name: "読書会" };
+  await center.reload();
+  expect(center.snapshot().items.map((entry) => otherWorkspaceName(entry, "work"))).toEqual([
+    "読書会",
   ]);
 });
 
-it("PC で通知の消去に失敗したら所属を再確認し、別端末で消したカードを戻さない", async () => {
+it("切り替えた後の画面は、一覧が届く前でも渡された通知を消し、届いた一覧でもその通知をバナーに出さない", async () => {
+  const s = setup([item("b", 2), item("a", 1)]);
+  let finish!: () => void;
+  s.api.dismiss.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const dismissing = s.center.dismissOpened("b");
+  await s.center.reload();
+  const listed = s.ids();
+  finish();
+  await dismissing;
+  expect({ listed, dismissed: s.api.dismiss.mock.calls, mode: s.center.snapshot().mode }).toEqual({
+    listed: ["a"],
+    dismissed: [[["b"]]],
+    mode: "hidden",
+  });
+});
+
+it("切り替えた後の画面で通知を消せなかったら、一覧にその通知を戻してエラーのメッセージを出す", async () => {
+  const s = setup([item("b", 2)]);
+  s.api.dismiss.mockRejectedValueOnce(new Error("通知を消せませんでした。"));
+  await s.center.dismissOpened("b");
+  expect({ ids: s.ids(), reports: s.reports }).toEqual({
+    ids: ["b"],
+    reports: ["通知を消せませんでした。"],
+  });
+});
+
+it("切り替えた後の画面で、開いた確定事項の案はこのタブの中だけで消す", () => {
+  const locals = new Map<string, CenterItem>();
+  const dismiss = vi.fn(async (_ids: string[]) => {});
+  const open = () =>
+    createNotificationCenter({
+      locals,
+      workspaceId: "work",
+      api: { list: async () => [], dismiss },
+      schedule: () => () => {},
+      now: () => 0,
+      report: () => {},
+      id: () => "1",
+    });
+  const first = open();
+  first.addLocal("proposal", { title: "案", body: "本文", level: "info", url: "/x" }, "p");
+  const next = open();
+  void next.dismissOpened("local-1");
+  expect([next.snapshot().items, open().snapshot().items, dismiss.mock.calls]).toEqual([
+    [],
+    [],
+    [],
+  ]);
+});
+
+it("PC で通知の消去に失敗したら一覧を読み直し、別端末で消したカードを戻さない", async () => {
   const list = vi.fn(async () => [item("moved", 1), item("removed", 2), item("kept", 3)]);
   let fail!: (reason: Error) => void;
   const dismiss = new Promise<void>((_, reject) => {

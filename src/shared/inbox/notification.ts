@@ -10,6 +10,7 @@ export const notificationItemSchema = z.object({
   body: z.string(),
   url: z.string().nullable(),
   created_at: z.string(),
+  workspace: z.object({ id: z.string(), name: z.string() }),
 });
 export type NotificationItem = z.infer<typeof notificationItemSchema>;
 

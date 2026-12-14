@@ -239,8 +239,8 @@ async function setup(
     { inbox, settingsChanged: store.refreshInBackground },
   );
   const initial = {
-    id: "00000000000000000000000000",
-    name: "デフォルト",
+    id: "01J0000000000000000000000W",
+    name: "仕事",
     projectIds: [...details.keys(), "p3"],
   };
   const other = {
@@ -635,7 +635,7 @@ it("（US-001）登録の入力欄で Git のリポジトリの候補を ↓ で
       {
         method: "POST",
         path: "/api/projects",
-        body: { path: "~/src/Shop-web/", workspaceId: "00000000000000000000000000" },
+        body: { path: "~/src/Shop-web/", workspaceId: "01J0000000000000000000000W" },
       },
     ],
   });
@@ -1748,7 +1748,7 @@ it("「すべて」の表示中は設定のワークスペースに今の所属�
   expect(
     screen.getAllByRole("menuitemradio").map((item) => [item.textContent, item.ariaChecked]),
   ).toEqual([
-    ["デフォルト", "true"],
+    ["仕事", "true"],
     ["個人開発", "false"],
   ]);
   await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "個人開発" })));
@@ -1763,7 +1763,7 @@ it("「すべて」の表示中は設定のワークスペースに今の所属�
         method: "PATCH",
         body: {
           workspaceId: "00000000000000000000000001",
-          expectedWorkspaceId: "00000000000000000000000000",
+          expectedWorkspaceId: "01J0000000000000000000000W",
         },
       },
     ],
@@ -1795,7 +1795,7 @@ it("所属の Ctrl+a の確定前に他の画面へ移ったら保存後もそ�
       method: "PATCH",
       body: {
         workspaceId: "00000000000000000000000001",
-        expectedWorkspaceId: "00000000000000000000000000",
+        expectedWorkspaceId: "01J0000000000000000000000W",
       },
     },
   ]);

@@ -72,8 +72,11 @@ async function fixture(notificationPush: NotificationPush) {
   const link = runtime.getRunnerLink();
   await expect.poll(async () => (await link.forward("GET", "/health")).status).toBe(200);
   const db = runtime.getDatabase();
+  db.sqlite.prepare("INSERT INTO workspaces VALUES ('w','仕事',0)").run();
   db.sqlite
-    .prepare("INSERT INTO projects(id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+    .prepare(
+      "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+    )
     .run(cwd);
   db.sqlite
     .prepare(
@@ -223,7 +226,7 @@ it("閉鎖通知の送信に失敗したあとでプロジェクトを解除す�
     f.notice.run("new", "親の会話", "別の通知", 2);
     f.db.sqlite
       .prepare(
-        "INSERT INTO projects(id,name,path,default_branch) VALUES ('other','Other','/other','main')",
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('other','Other','/other','main','w')",
       )
       .run();
     f.db.sqlite

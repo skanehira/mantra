@@ -21,6 +21,10 @@ describe("設計の反映とプロジェクトの解除", () => {
 
   function projectRequests(beforeStop?: () => Promise<void>) {
     const database = openMigratedDatabase(f.home);
+    const workspaceId = "01J0000000000000000000000W";
+    database.sqlite
+      .prepare("INSERT INTO workspaces VALUES (?, '仕事', 0) ON CONFLICT DO NOTHING")
+      .run(workspaceId);
     const app = createApp({
       build: "test",
       projects: createProjectDependencies(() => database, {
@@ -45,7 +49,7 @@ describe("設計の反映とプロジェクトの解除", () => {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ path: f.repository }),
+            body: JSON.stringify({ path: f.repository, workspaceId }),
           },
           incomingWith("127.0.0.1", 5000),
         ),

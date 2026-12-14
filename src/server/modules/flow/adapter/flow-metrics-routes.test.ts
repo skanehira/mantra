@@ -37,9 +37,16 @@ beforeEach(() => {
   database.db
     .insert(projects)
     .values([
-      { id: "p", name: "在庫", path: home, defaultBranch: "main" },
-      { id: "q", name: "注文", path: `${home}/q`, defaultBranch: "main" },
-      { id: "removed", name: "解除", path: `${home}/r`, defaultBranch: "main", removedAt: day },
+      { workspaceId: "w", id: "p", name: "在庫", path: home, defaultBranch: "main" },
+      { workspaceId: "w", id: "q", name: "注文", path: `${home}/q`, defaultBranch: "main" },
+      {
+        workspaceId: "w",
+        id: "removed",
+        name: "解除",
+        path: `${home}/r`,
+        defaultBranch: "main",
+        removedAt: day,
+      },
     ])
     .run();
 });

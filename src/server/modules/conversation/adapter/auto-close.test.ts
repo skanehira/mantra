@@ -210,7 +210,7 @@ function project() {
   mkdirSync(path);
   getDatabase()
     .sqlite.prepare(
-      "INSERT INTO projects (id,name,path,default_branch,auto_stages) VALUES (?,?,?,'main','[]')",
+      "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?,?,?,'main','[]','w')",
     )
     .run(id, id, path);
   return {
@@ -350,7 +350,7 @@ it("（US-084）issue を作って自動で閉じた会話の worktree も、閉
   const { sqlite } = getDatabase();
   sqlite
     .prepare(
-      "INSERT INTO projects (id,name,path,default_branch,auto_stages) VALUES (?,?,?,'main','[]')",
+      "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?,?,?,'main','[]','w')",
     )
     .run(projectId, projectId, projectPath);
   const worktreeId = ulid();

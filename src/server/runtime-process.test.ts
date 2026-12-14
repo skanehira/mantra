@@ -128,7 +128,9 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
       count: migrations.length,
     });
     db.sqlite
-      .prepare("INSERT INTO projects(id,name,path,default_branch) VALUES('p','project',?,'main')")
+      .prepare(
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES('p','project',?,'main','w')",
+      )
       .run(home);
     db.close();
     const created = (

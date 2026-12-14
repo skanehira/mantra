@@ -79,7 +79,9 @@ beforeEach(() => {
   database = openMigratedDatabase(home);
   store = new SqliteConversationStore(database.sqlite, database.directories.state);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+    )
     .run(project);
   database.sqlite
     .prepare(

@@ -120,6 +120,138 @@ it("表示を切り替えて画面を外しても元の未読、通知、下書�
   expect(work.read()).toEqual(before);
 });
 
+async function chooseNotification(name: string) {
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  const card = await screen.findByRole("option", { name });
+  await act(async () => fireEvent.click(card));
+}
+
+it("表示中でないワークスペースの通知を選ぶと、そのワークスペースに切り替えて開き先を開き、開いた後にその通知を消す", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await chooseNotification("知らせ: 注文の会話 (注文) (個人)");
+  await waitFor(() =>
+    expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+      "/conversations/" + conversation,
+      f.personal,
+    ]),
+  );
+  await waitFor(() =>
+    expect(
+      f.request.mock.calls
+        .filter(([url]) => url === "/api/notifications/dismiss")
+        .map(([, init]) => init?.body),
+    ).toEqual([JSON.stringify({ ids: ["n-other"] })]),
+  );
+});
+
+it("（US-034）表示中でないワークスペースの通知を選んだときに対象が別のワークスペースへ移っていたら、通知に付いたワークスペースの一覧を開いてエラーのメッセージを出し、通知は残って移った先の名前が付く", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  f.move("q", f.other);
+  await chooseNotification("知らせ: 注文の会話 (注文) (個人)");
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 通知の対象をこのワークスペースで開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  expect([
+    window.location.pathname,
+    sessionStorage.getItem("sukuna:workspace"),
+    await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (別の所属)" }),
+    f.request.mock.calls.filter(([url]) => url === "/api/notifications/dismiss"),
+  ]).toEqual(["/", f.personal, expect.anything(), []]);
+});
+
+it("所属の変更が届くと通知の一覧を読み直し、カードのワークスペースの名前を移った先の名前に替える", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  await f.open("/");
+  await f.connect();
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (個人)" });
+  f.move("q", f.other);
+  await f.change("q");
+  expect(
+    await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (別の所属)" }),
+  ).toBeVisible();
+});
+
+it("（US-034）表示中のワークスペースと表示中でないワークスペースの会話が同時に判断待ちになると、タブの題名の件数は表示中のワークスペースの分だけ増える", async () => {
+  const f = await setup();
+  f.awaitDecision("00000000000000000000000021", "p");
+  await f.open("/");
+  await f.connect();
+  await waitFor(() => expect(document.title).toBe("(1) sukuna"));
+  vi.useFakeTimers();
+  f.awaitDecision("00000000000000000000000022", "p");
+  f.awaitDecision("00000000000000000000000023", "q");
+  await act(async () => f.hub.inbox(["00000000000000000000000022", "00000000000000000000000023"]));
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  vi.useRealTimers();
+  await waitFor(() => expect(document.title).toBe("(2) sukuna"));
+});
+
+it("（US-001）ワークスペースが 1 つも無いと作成の欄だけが出て、作成するとその空の一覧が開く", async () => {
+  const f = await setup();
+  f.unregister("p");
+  f.unregister("q");
+  for (const id of [f.work, f.personal, f.other])
+    expect((await f.requestApi("/api/workspaces/" + id, { method: "DELETE" })).status).toBe(204);
+  await f.open("/");
+  expect(
+    await screen.findByText("ワークスペースがありません。最初のワークスペースを作成してください。"),
+  ).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
+  await act(async () => screen.getByRole("button", { name: "作成" }).click());
+  expect(await screen.findByText("プロジェクトはまだありません")).toBeVisible();
+  expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("読書会");
+});
+
+it("（US-034）通知に付いたワークスペースが削除されていたら、その通知を選んでも表示先は変わらず、削除されていることがエラーのメッセージで出る", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  const gone = { id: "00000000000000000000000009", name: "消えた所属" };
+  f.request.mockImplementation(async (url, init) => {
+    const response = await f.requestApi(url, init);
+    if (url !== "/api/notifications") return response;
+    const body = (await response.json()) as { notifications: { workspace: unknown }[] };
+    return Response.json({
+      notifications: body.notifications.map((item) => ({ ...item, workspace: gone })),
+    });
+  });
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  const loads = () => f.request.mock.calls.filter(([url]) => url === "/api/notifications").length;
+  const before = loads();
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (消えた所属)" });
+  await act(async () => press(document.activeElement as HTMLElement, "<CR>"));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 通知のワークスペースは削除されています。通知の一覧から開き直してください。",
+    ),
+  );
+  expect([
+    window.location.pathname,
+    sessionStorage.getItem("sukuna:workspace"),
+    loads() - before,
+    screen.queryByRole("listbox", { name: "通知の一覧" }),
+  ]).toEqual(["/", f.work, 1, null]);
+  await act(async () => press(document.activeElement as HTMLElement, "<Space>u"));
+  expect(screen.getByRole("listbox", { name: "通知の一覧" })).toHaveFocus();
+});
+
 it.each(["初回接続", "初回の接続前に切断して再接続"])(
   "%sで所属が確かめられなければ、購読前に画面を外して再試行を出す",
   async (when) => {

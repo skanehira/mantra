@@ -40,7 +40,7 @@ export function createBrowserController(
     id: string;
     reset: boolean;
     revision?: number;
-    initial?: Pick<WorkspaceDisplay, "url" | "history" | "pushHistory">;
+    initial?: Pick<WorkspaceDisplay, "url" | "history" | "pushHistory" | "notification">;
     navigate: WorkspaceStore["navigate"];
     rememberView?: WorkspaceStore["rememberView"];
   },
@@ -62,7 +62,8 @@ export function createBrowserController(
   const newEntry = (url: string) => (parseRoute(url).kind === "settings" ? ulid() : undefined);
   const initialUrl = workspace?.initial?.url ?? browser.location.pathname + browser.location.search;
   const initialEntry = initial?.sukunaEntry ?? newEntry(initialUrl);
-  let depth = initial?.sukunaDepth ?? 0;
+  const overList = !!workspace?.initial?.notification?.opened;
+  let depth = initial?.sukunaDepth ?? Number(overList);
   const stateFor = (entry?: string, sukunaDepth = depth) => ({
     sukunaDepth,
     ...(workspace ? { workspaceId: workspace.id } : {}),
@@ -77,7 +78,12 @@ export function createBrowserController(
     if (push) browser.history.pushState(state, "", url);
     else browser.history.replaceState(state, "", url);
   };
-  writeHistory(workspace?.initial?.url, stateFor(initialEntry), !!workspace?.initial?.pushHistory);
+  if (overList) browser.history.replaceState(stateFor(undefined, 0), "", "/");
+  writeHistory(
+    workspace?.initial?.url,
+    stateFor(initialEntry),
+    overList || !!workspace?.initial?.pushHistory,
+  );
   const controller = new BufferController({
     positions,
     rightViews,

@@ -12,7 +12,6 @@ import { WorkspaceClock } from "../server/modules/workspace/adapter/worktree-con
 import { startRunnerApp } from "../runner/app";
 import { ScriptedAgent } from "../runner/modules/conversation/adapter/scripted-agent";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
-import { defaultWorkspaceId } from "../shared/api/workspaces";
 import { testEnvironment } from "./directories";
 import { FakeGit } from "./fake-git";
 
@@ -20,7 +19,7 @@ export function workspaceFixture() {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   const { sqlite } = database;
-  const work = defaultWorkspaceId;
+  const work = "01J0000000000000000000000W";
   const personal = "00000000000000000000000001";
   const other = "00000000000000000000000002";
   const clock = new WorkspaceClock();
@@ -59,8 +58,8 @@ export function workspaceFixture() {
     },
   });
   sqlite
-    .prepare("INSERT INTO workspaces VALUES (?, '個人', 10), (?, '別の所属', 20)")
-    .run(personal, other);
+    .prepare("INSERT INTO workspaces VALUES (?, '仕事', 0), (?, '個人', 10), (?, '別の所属', 20)")
+    .run(work, personal, other);
   const project = sqlite.prepare(
     "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES(?,?,?,'main',?)",
   );
@@ -74,7 +73,7 @@ export function workspaceFixture() {
     hub,
     request: (path: string, init?: RequestInit) =>
       app.request(path, init, incomingWith("127.0.0.1", 1)),
-    move(id: string, destination: string) {
+    move(this: void, id: string, destination: string) {
       sqlite.prepare("UPDATE projects SET workspace_id = ? WHERE id = ?").run(destination, id);
     },
     unregister(this: void, id: string) {
@@ -94,6 +93,25 @@ export function workspaceFixture() {
         )
         .run(issue);
       return { conversation, issue };
+    },
+    notify(this: void, conversation: string) {
+      sqlite
+        .prepare(
+          "INSERT INTO notifications(id,target_kind,target_id,reason,title,body,created_at) VALUES('n-other','conversation',?,'alert_info','注文の会話 (注文)','画像を外して届けました',1)",
+        )
+        .run(conversation);
+    },
+    awaitDecision(this: void, id: string, projectId: string) {
+      sqlite
+        .prepare(
+          "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq) VALUES(?,?,'chat','/','判断待ち','waiting_permission',1)",
+        )
+        .run(id, projectId);
+      sqlite
+        .prepare(
+          "INSERT INTO conversation_events(conversation_id,seq,type,created_at,payload) VALUES(?,1,'turn_end',1,'{}')",
+        )
+        .run(id);
     },
     setKeymap() {
       sqlite.prepare("INSERT INTO settings(key,value) VALUES ('keymap',?)").run(

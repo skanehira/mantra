@@ -34,7 +34,9 @@ function countRows(
 
 function insertProject(sqlite: Database.Database, id: string, path: string): void {
   sqlite
-    .prepare("INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, ?)")
+    .prepare(
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, ?, 'w')",
+    )
     .run(id, id, path, "main");
 }
 

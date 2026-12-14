@@ -9,7 +9,7 @@ import {
 import {
   allWorkspacesId,
   allWorkspacesName,
-  defaultWorkspaceId,
+  workspaceInUseMessage,
   workspaceNameSchema,
   type Workspace,
 } from "../../shared/api/workspaces";
@@ -178,6 +178,7 @@ type PickerProps = {
   remove?: () => void;
   cancel?: () => void;
   button?: React.RefObject<HTMLButtonElement | null>;
+  required?: boolean;
 };
 function WorkspacePicker({
   form,
@@ -193,6 +194,7 @@ function WorkspacePicker({
   remove,
   cancel,
   button,
+  required = false,
 }: PickerProps) {
   const { spaces } = useSyncExternalStore(store.subscribe, store.snapshot);
   const creating = useSyncExternalStore(form.subscribe, form.snapshot);
@@ -226,7 +228,7 @@ function WorkspacePicker({
     }
     if (event.key === "Escape" || (event.ctrlKey && event.key === "[")) {
       event.preventDefault();
-      if (saving) return;
+      if (saving || required) return;
       if (creating) back();
       else if (open) change(false);
       else cancel?.();
@@ -272,6 +274,7 @@ function WorkspacePicker({
       }}
       onBlur={(event) => {
         if (
+          required ||
           form.transferring() ||
           !event.relatedTarget ||
           event.currentTarget.contains(event.relatedTarget)
@@ -288,43 +291,45 @@ function WorkspacePicker({
         <span className={register ? "font-bold text-ink" : ""}>{label}</span>
         {shortcut ? <span className="font-mono">{shortcut}</span> : null}
       </div>
-      <button
-        type="button"
-        ref={button}
-        aria-label={label}
-        data-workspace-toggle={register ? undefined : ""}
-        data-focus={register ? undefined : "workspace"}
-        aria-expanded={open}
-        disabled={saving}
-        className={`flex h-9 w-full items-center justify-between rounded-md border bg-surface px-2 font-bold ${open ? "border-accent" : "border-line"}`}
-        onClick={() => {
-          back();
-          change(!open);
-        }}
-      >
-        {selected ? (
-          <WorkspaceName
-            name={selected.name}
-            all={showingAll}
-            index={Math.max(
-              0,
-              spaces.findIndex((item) => item.id === selected.id),
-            )}
-          />
-        ) : (
-          "選んでください"
-        )}
-        <svg
-          aria-hidden="true"
-          width="14"
-          height="14"
-          viewBox="0 0 14 14"
-          fill="none"
-          stroke="currentColor"
+      {required ? null : (
+        <button
+          type="button"
+          ref={button}
+          aria-label={label}
+          data-workspace-toggle={register ? undefined : ""}
+          data-focus={register ? undefined : "workspace"}
+          aria-expanded={open}
+          disabled={saving}
+          className={`flex h-9 w-full items-center justify-between rounded-md border bg-surface px-2 font-bold ${open ? "border-accent" : "border-line"}`}
+          onClick={() => {
+            back();
+            change(!open);
+          }}
         >
-          <path d="m3 5 4 4 4-4" />
-        </svg>
-      </button>
+          {selected ? (
+            <WorkspaceName
+              name={selected.name}
+              all={showingAll}
+              index={Math.max(
+                0,
+                spaces.findIndex((item) => item.id === selected.id),
+              )}
+            />
+          ) : (
+            "選んでください"
+          )}
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+          >
+            <path d="m3 5 4 4 4-4" />
+          </svg>
+        </button>
+      )}
       {open ? (
         <div
           key={creating ? "form" : "choices"}
@@ -361,15 +366,17 @@ function WorkspacePicker({
                 </p>
               ) : null}
               <div className="flex justify-end gap-2">
-                <button
-                  {...form.control("cancel")}
-                  disabled={saving}
-                  className="rounded-md border border-line px-2 py-1"
-                  type="button"
-                  onClick={back}
-                >
-                  キャンセル
-                </button>
+                {required ? null : (
+                  <button
+                    {...form.control("cancel")}
+                    disabled={saving}
+                    className="rounded-md border border-line px-2 py-1"
+                    type="button"
+                    onClick={back}
+                  >
+                    キャンセル
+                  </button>
+                )}
                 <button
                   {...form.control("submit")}
                   disabled={saving}
@@ -448,7 +455,7 @@ function WorkspacePicker({
                   {moveLabel}
                 </button>
               ) : null}
-              {remove && selected && selected.id !== defaultWorkspaceId && !showingAll ? (
+              {remove && selected && !showingAll ? (
                 <div className="mt-1 border-t border-line pt-1">
                   <button
                     type="button"
@@ -470,14 +477,41 @@ function WorkspacePicker({
 }
 
 export function ChooseWorkspace({ store, retry }: { store: WorkspaceStore; retry: () => void }) {
-  const { failed, deleted } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { empty } = useSyncExternalStore(store.subscribe, store.snapshot);
+  return (
+    <ChooseOrCreate key={empty ? "create" : "choose"} store={store} retry={retry} empty={!!empty} />
+  );
+}
+
+function ChooseOrCreate({
+  store,
+  retry,
+  empty,
+}: {
+  store: WorkspaceStore;
+  retry: () => void;
+  empty: boolean;
+}) {
+  const { failed, deleted, notice } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [open, setOpen] = useState(true);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const [form] = useState(createNameForm);
+  const [form] = useState(() => {
+    const created = createNameForm();
+    if (empty) created.edit("");
+    return created;
+  });
   return (
     <div className="w-64 p-3">
-      {deleted ? (
+      {empty ? (
+        <p className="mb-3 text-sm">
+          ワークスペースがありません。最初のワークスペースを作成してください。
+        </p>
+      ) : notice ? (
+        <p role="alert" className="mb-3 text-sm">
+          {notice}
+        </p>
+      ) : deleted ? (
         <p className="mb-3 text-sm">
           表示中のワークスペースが削除されました。表示先を選び直してください。
         </p>
@@ -500,7 +534,8 @@ export function ChooseWorkspace({ store, retry }: { store: WorkspaceStore; retry
         store={store}
         form={form}
         selected={null}
-        open={open}
+        open={open || empty}
+        required={empty}
         button={button}
         change={(value, restore = true) => {
           setOpen(value);
@@ -779,11 +814,13 @@ export function registerWorkspaceControls(
   let deleting: { target: Workspace; cancel: () => void } | undefined;
   function removeWorkspace(target: Workspace) {
     if (!beginOperation()) return;
-    const count = target.projectIds.length;
+    if (target.projectIds.length) {
+      controller.notify(workspaceInUseMessage(target), "error");
+      return;
+    }
     const question = `「${target.name}」を削除しますか?`;
     const empty = "登録中のプロジェクトはありません。";
-    const text =
-      question + " " + (count ? `プロジェクト ${count} 件は「デフォルト」に移ります。` : empty);
+    const text = question + " " + empty;
     const cancel = controller.confirm(
       text,
       controller.context(),
@@ -798,17 +835,7 @@ export function registerWorkspaceControls(
             <DeleteIcon />
             {question}
           </h2>
-          <p className="mt-3 leading-6">
-            {count ? (
-              <>
-                プロジェクト <b>{count} 件</b> を「デフォルト」に移します。
-                <br />
-                会話や issue は残ります。
-              </>
-            ) : (
-              empty
-            )}
-          </p>
+          <p className="mt-3 leading-6">{empty}</p>
           <div className="mt-3 border-t border-line pt-3 text-[13px] text-muted">
             y　削除する　　n　やめる
           </div>
@@ -861,6 +888,8 @@ export function registerWorkspaceControls(
       ) {
         deleting.cancel();
         deleting = undefined;
+        if (selected?.id === id && selected.projectIds.length)
+          controller.notify(workspaceInUseMessage(selected), "error");
       }
     }
     const target = registration?.target;

@@ -60,15 +60,15 @@ export function createNotificationRepository(sqlite: Database.Database): Notific
   `);
   const list = sqlite.prepare(`
     SELECT n.id, n.target_kind AS targetKind, n.target_id AS targetId, n.reason, n.title, n.body,
-      n.created_at AS createdAt, c.kind AS conversationKind, c.parent_conversation_id AS parentId
+      n.created_at AS createdAt, c.kind AS conversationKind, c.parent_conversation_id AS parentId,
+      w.id AS workspaceId, w.name AS workspaceName
     FROM notifications n
     LEFT JOIN conversations c ON n.target_kind = 'conversation' AND c.id = n.target_id
     LEFT JOIN issues i ON n.target_kind = 'issue' AND i.id = n.target_id
-    WHERE n.dismissed_at IS NULL AND (c.id IS NOT NULL OR i.id IS NOT NULL)
-      AND (@workspaceId IS NULL OR EXISTS (
-        SELECT 1 FROM projects p WHERE p.id=COALESCE(c.project_id,i.project_id)
-          AND p.removed_at IS NULL AND p.workspace_id=@workspaceId
-      ))
+    JOIN projects p ON p.id = COALESCE(c.project_id, i.project_id) AND p.removed_at IS NULL
+    JOIN workspaces w ON w.id = p.workspace_id
+    WHERE n.dismissed_at IS NULL
+      AND (@workspaceId IS NULL OR w.id = @workspaceId)
       AND (@ids IS NULL OR n.id IN (SELECT value FROM json_each(@ids)))
     ORDER BY n.created_at DESC, n.id DESC
     LIMIT @limit

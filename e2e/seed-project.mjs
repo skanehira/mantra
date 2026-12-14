@@ -28,12 +28,14 @@ const project = join(home, "shop-api");
 mkdirSync(project);
 const db = new Database(join(home, "data", "sukuna", "sukuna.db"), { fileMustExist: true });
 try {
-  db.prepare("INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, ?)").run(
-    "e2e-shop-api",
-    "shop-api",
-    project,
-    "main",
+  db.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)").run(
+    "01J0000000000000000000000W",
+    "仕事",
+    0,
   );
+  db.prepare(
+    "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, ?, ?)",
+  ).run("e2e-shop-api", "shop-api", project, "main", "01J0000000000000000000000W");
 } finally {
   db.close();
 }

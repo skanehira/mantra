@@ -201,7 +201,14 @@ export function prFixture(options: { interruptBusy?: () => Promise<void>; gh?: G
   });
   database.db
     .insert(projects)
-    .values({ id: "p", name: "fixture", path: home, usesGithub: true, defaultBranch: "main" })
+    .values({
+      workspaceId: "w",
+      id: "p",
+      name: "fixture",
+      path: home,
+      usesGithub: true,
+      defaultBranch: "main",
+    })
     .run();
   database.db
     .insert(issues)

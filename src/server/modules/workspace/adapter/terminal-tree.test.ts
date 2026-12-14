@@ -30,7 +30,7 @@ describe("左のツリーのターミナルの行", () => {
   it("動いているターミナルを開いた順にそのプロジェクトの下へ並べ、新しいシェルを開いたときだけ変化を知らせる", async () => {
     f.database.sqlite
       .prepare(
-        "INSERT INTO projects (id, name, path, default_branch) VALUES ('q', 'other', ?, 'main')",
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('q', 'other', ?, 'main', 'w')",
       )
       .run(`${f.root}/other`);
     const worktree = await openAt("w");

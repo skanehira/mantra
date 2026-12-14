@@ -149,6 +149,7 @@ export function designFixture() {
     serverDb.db
       .insert(projects)
       .values({
+        workspaceId: "w",
         id: "project",
         path: repository,
         defaultBranch: "main",

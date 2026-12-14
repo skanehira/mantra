@@ -41,7 +41,7 @@ export function validProjectName(name: string): boolean {
 }
 
 export type ProjectRecord = Omit<ProjectSettings, "stopTargetCount" | "globalFlowPaused"> & {
-  workspaceId: string;
+  workspaceId: string | null;
   removedAt: number | null;
 };
 export type ProjectIdentity = Pick<
@@ -68,7 +68,7 @@ export type ProjectRepository = {
 export type WorkspaceRepository = {
   list(): Workspace[];
   projects(id: string): WorkspaceProject[] | undefined;
-  moveAllAndDelete(id: string): string[];
+  deleteEmpty(id: string): string[];
   exists(id: string): boolean;
   create(id: string, name: string, createdAt: number): boolean;
   contains(workspaceId: string | null, target: WorkspaceTarget): boolean;

@@ -37,7 +37,7 @@ export async function fixture(options: { failSdkOpen?: boolean } = {}) {
   mkdirSync(oldPath);
   sql
     .prepare(
-      "INSERT INTO projects(id,name,path,default_branch,uses_github,model,permission_mode) VALUES ('p','project',?,'main',1,'sonnet','acceptEdits')",
+      "INSERT INTO projects(id,name,path,default_branch,uses_github,model,permission_mode,workspace_id) VALUES ('p','project',?,'main',1,'sonnet','acceptEdits','w')",
     )
     .run(home);
   sql

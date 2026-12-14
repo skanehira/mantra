@@ -38,7 +38,7 @@ describe("プロジェクトの範囲のファイル API", () => {
     writeFileSync(join(root, "outside.txt"), "outside\n");
     database.sqlite
       .prepare(
-        "INSERT INTO projects (id, name, path, default_branch) VALUES ('p', 'shop-api', ?, 'main')",
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'shop-api', ?, 'main', 'w')",
       )
       .run(repository);
     database.sqlite
@@ -150,7 +150,7 @@ describe("プロジェクトの範囲のファイル API", () => {
   it("解除したプロジェクトは 404 を返す", async () => {
     database.sqlite
       .prepare(
-        "INSERT INTO projects (id, name, path, default_branch, removed_at) VALUES ('removed', 'old', ?, 'main', 1)",
+        "INSERT INTO projects (id, name, path, default_branch, removed_at, workspace_id) VALUES ('removed', 'old', ?, 'main', 1, 'w')",
       )
       .run(worktree);
 

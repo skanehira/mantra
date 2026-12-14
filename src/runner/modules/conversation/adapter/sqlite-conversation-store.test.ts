@@ -13,7 +13,9 @@ beforeEach(() => {
   home = createTempHome();
   database = openMigratedDatabase(home);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','test','/p','main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','test','/p','main','w')",
+    )
     .run();
   database.sqlite
     .prepare("INSERT INTO conversations (id,project_id,kind,cwd) VALUES ('c','p','chat','/p')")

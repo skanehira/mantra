@@ -1,7 +1,7 @@
 import { it, expect, vi } from "vite-plus/test";
 import { createWorkspaceApi, scopedRequest } from "./api";
 import { workspaceTab } from "./store.test-support";
-it("PC の横断 GET だけに workspaceId を足して元の検索条件と書き込みを保つ", async () => {
+it("PC の横断 GET だけに workspaceId を足し、通知の一覧には足さず、元の検索条件と書き込みを保つ", async () => {
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
   const request = scopedRequest(fetcher, "a");
   const urls = [
@@ -18,7 +18,7 @@ it("PC の横断 GET だけに workspaceId を足して元の検索条件と書�
   expect(fetcher.mock.calls.map((args) => args[0])).toEqual([
     "/api/inbox?closed=all&workspaceId=a",
     "/api/projects?workspaceId=a",
-    "/api/notifications?workspaceId=a",
+    "/api/notifications",
     "/api/usage?workspaceId=a",
     "/api/search?q=x&workspaceId=a",
     "/api/usage/windows",

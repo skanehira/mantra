@@ -33,7 +33,7 @@ describe("ファイルツリーの行をサーバーの Mac で開く API", () =
     symlinkSync(join(root, "outside.txt"), join(repository, "outside-link"));
     database.sqlite
       .prepare(
-        "INSERT INTO projects (id, name, path, default_branch) VALUES ('p', 'shop-api', ?, 'main')",
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'shop-api', ?, 'main', 'w')",
       )
       .run(repository);
     database.sqlite

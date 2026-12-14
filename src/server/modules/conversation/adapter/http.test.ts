@@ -135,7 +135,9 @@ async function fixture(
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','project',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','project',?,'main','w')",
+    )
     .run(home);
   const scriptPath = join(home, "agent.json");
   writeFileSync(scriptPath, JSON.stringify(script));

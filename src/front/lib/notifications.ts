@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ProjectsResponse } from "../../shared/inbox/schema";
+import { allWorkspacesId } from "../../shared/api/workspaces";
 import {
   NOTIFICATION_LIST_LIMIT,
   notificationsResponseSchema,
@@ -17,7 +18,12 @@ export function createBrowserNotifications(deps: { title(value: string): void })
 }
 
 export type LocalNotification = "update" | "proposal" | "restore";
-export type CenterItem = NotificationItem & { local?: LocalNotification; projectId?: string };
+type ItemWorkspace = NotificationItem["workspace"];
+export type CenterItem = Omit<NotificationItem, "workspace"> & {
+  workspace?: ItemWorkspace;
+  local?: LocalNotification;
+  projectId?: string;
+};
 export type HeaderButton = "collapse" | "dismiss-all";
 export type CenterMode = "hidden" | "banner" | "open";
 export type CenterSnapshot = {
@@ -27,7 +33,11 @@ export type CenterSnapshot = {
   cursor: string;
   now: number;
 };
-export type ChooseResult = { kind: "open"; url: string } | { kind: "reload" } | { kind: "removed" };
+export type ChooseResult =
+  | { kind: "open"; url: string }
+  | { kind: "switch"; workspaceId: string; url: string; id: string }
+  | { kind: "reload" }
+  | { kind: "removed" };
 
 export const BANNER_MS = 6_000;
 export const CLOCK_MS = 60_000;
@@ -60,6 +70,11 @@ export function createNotificationsApi(fetcher: typeof fetch) {
   };
 }
 
+export function otherWorkspaceName(item: CenterItem, shown: string): string | undefined {
+  if (!item.workspace || shown === allWorkspacesId || item.workspace.id === shown) return;
+  return item.workspace.name;
+}
+
 const newestFirst = (a: CenterItem, b: CenterItem) =>
   b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
 
@@ -67,7 +82,7 @@ export function createNotificationCenter(deps: {
   scoped?: boolean;
   locals?: Map<string, CenterItem>;
   workspaceId?: string;
-  projectIds?: string[];
+  workspaceOf?(projectId: string): ItemWorkspace | undefined;
   api: { list(): Promise<NotificationItem[]>; dismiss(ids: string[]): Promise<void> };
   report(message: string): void;
   schedule(callback: () => void, ms: number): () => void;
@@ -75,12 +90,17 @@ export function createNotificationCenter(deps: {
   id(): string;
 }) {
   const localKey = (type: LocalNotification, projectId?: string) =>
-    type === "proposal" ? "proposal:" + (projectId ?? deps.workspaceId) : type;
+    type === "proposal" ? "proposal:" + projectId : type;
+  const withWorkspace = (item: CenterItem): CenterItem => {
+    if (!item.projectId) return item;
+    const { workspace: _previous, ...rest } = item;
+    const workspace = deps.workspaceOf?.(item.projectId);
+    return workspace ? { ...rest, workspace } : rest;
+  };
   const restored = () =>
-    [...(deps.locals ?? [])].flatMap(([key, item]) => {
-      if (item.projectId) return deps.projectIds?.includes(item.projectId) ? [item] : [];
-      return item.local && key === localKey(item.local) ? [item] : [];
-    });
+    [...(deps.locals ?? [])].flatMap(([key, item]) =>
+      item.local && key === localKey(item.local, item.projectId) ? [withWorkspace(item)] : [],
+    );
   let state: CenterSnapshot = {
     items: restored().sort(newestFirst),
     mode: "hidden",
@@ -210,11 +230,12 @@ export function createNotificationCenter(deps: {
       setItems([
         ...items.filter(
           ({ id }) =>
-            (!deps.scoped || (!dismissing.has(id) && !dismissed.has(id))) &&
+            !dismissing.has(id) &&
+            !dismissed.has(id) &&
             !changes.removed.has(id) &&
             !kept.some((item) => item.id === id),
         ),
-        ...kept,
+        ...kept.map(withWorkspace),
         ...restored().filter((local) => !kept.some((item) => item.id === local.id)),
       ]);
       const fresh = state.items.find((item) => incoming.has(item.id) && !existing.has(item.id));
@@ -286,7 +307,7 @@ export function createNotificationCenter(deps: {
         ...(projectId ? { projectId } : {}),
       };
       deps.locals?.set(localKey(local, projectId), item);
-      add(item);
+      add(withWorkspace(item));
     },
     open: () => {
       stopCounting();
@@ -328,11 +349,33 @@ export function createNotificationCenter(deps: {
       const item = state.items.find((entry) => entry.id === id);
       if (!item) return { kind: "removed" };
       if (item.local === "update") return { kind: "reload" };
+      const target = item.url !== null ? item.workspace : undefined;
+      if (target && item.url && otherWorkspaceName(item, deps.workspaceId ?? "") !== undefined) {
+        stopCounting();
+        update({ mode: "hidden", banner: null });
+        return { kind: "switch", workspaceId: target.id, url: item.url, id: item.id };
+      }
       void dismissOnServer([item]);
       if (item.url === null) return { kind: "removed" };
       stopCounting();
       update({ mode: "hidden", banner: null });
       return { kind: "open", url: item.url };
+    },
+    dismissOpened: (id: string) => {
+      const local = [...(deps.locals ?? [])].some(([, item]) => item.id === id);
+      remove([id]);
+      if (local) return Promise.resolve();
+      dismissing.add(id);
+      return deps.api.dismiss([id]).then(
+        () => {
+          dismissing.delete(id);
+        },
+        async (error: unknown) => {
+          dismissing.delete(id);
+          await reload();
+          deps.report(error instanceof Error ? error.message : "通知を消せませんでした。");
+        },
+      );
     },
     hover: (next: boolean) => {
       hovered = next;

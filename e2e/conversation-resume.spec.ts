@@ -56,7 +56,7 @@ test.beforeAll(() =>
       { cwd },
     );
     db.prepare(
-      "INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, 'main')",
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, 'main', '01J0000000000000000000000W')",
     ).run(projectId, "resume-project", cwd);
     db.prepare(
       "INSERT INTO worktrees (id, project_id, path, branch, origin, removed_at) VALUES (?, ?, ?, ?, 'user', ?)",

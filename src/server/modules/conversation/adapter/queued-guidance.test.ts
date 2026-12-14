@@ -34,7 +34,7 @@ function queueOf(rows: QueueRow[]) {
   });
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id, name, path, default_branch) VALUES ('p', '会計', ?, 'main')",
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', '会計', ?, 'main', 'w')",
     )
     .run(home);
   database.sqlite

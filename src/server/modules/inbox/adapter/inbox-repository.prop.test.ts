@@ -23,7 +23,7 @@ beforeAll(() => {
   opened = openMigratedDatabase(home);
   opened.db
     .insert(projects)
-    .values({ id: "p", name: "project-p", path: "/p", defaultBranch: "main" })
+    .values({ workspaceId: "w", id: "p", name: "project-p", path: "/p", defaultBranch: "main" })
     .run();
 });
 afterAll(() => {

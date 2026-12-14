@@ -13,28 +13,65 @@ function countMigrations(sqlite: Database.Database): number {
 }
 
 describe("マイグレーション", () => {
-  it("登録済みと解除済みの両方を、解除時刻とパスを保ってデフォルトへ移す", () => {
+  function migrateDefaultWorkspace(rows: string) {
     const home = createTempHome();
     const opened = openDatabase(directoriesIn(home));
-    const { sqlite } = opened;
+    const at = migrations.findIndex(({ tag }) => tag.startsWith("0019_"));
+    applyMigrations(opened.sqlite, migrations.slice(0, at))._unsafeUnwrap();
+    opened.sqlite.exec(
+      "INSERT INTO projects (id,name,path,default_branch,removed_at) VALUES " + rows,
+    );
+    opened.sqlite.exec("DELETE FROM projects WHERE id='gap'");
+    applyMigrations(opened.sqlite, migrations)._unsafeUnwrap();
+    return {
+      sqlite: opened.sqlite,
+      close: () => {
+        opened.close();
+        removeTempHome(home);
+      },
+    };
+  }
+  it("登録中のプロジェクトがある「デフォルト」は、解除済みも含めて所属と登録順を保ったまま、ふつうのワークスペースとして残る", () => {
+    const { sqlite, close } = migrateDefaultWorkspace(
+      "('z','z','/z','main',NULL), ('gap','gap','/gap','main',1), ('b','b','/b','main',1), ('a','a','/a','main',NULL)",
+    );
     try {
-      const at = migrations.findIndex(({ tag }) => tag.startsWith("0019_"));
-      applyMigrations(sqlite, migrations.slice(0, at))._unsafeUnwrap();
-      sqlite.exec(
-        "INSERT INTO projects (id,name,path,default_branch,removed_at) VALUES ('a','a','/a','main',NULL), ('b','b','/b','main',1)",
-      );
-      applyMigrations(sqlite, migrations)._unsafeUnwrap();
       const workspace = { id: "00000000000000000000000000", name: "デフォルト" };
       expect(sqlite.prepare("SELECT id,name FROM workspaces").all()).toEqual([workspace]);
       expect(
-        sqlite.prepare("SELECT id,path,removed_at,workspace_id FROM projects ORDER BY id").all(),
+        sqlite
+          .prepare("SELECT rowid,id,path,removed_at,workspace_id FROM projects ORDER BY rowid")
+          .all(),
       ).toEqual([
-        { id: "a", path: "/a", removed_at: null, workspace_id: workspace.id },
-        { id: "b", path: "/b", removed_at: 1, workspace_id: workspace.id },
+        { rowid: 1, id: "z", path: "/z", removed_at: null, workspace_id: workspace.id },
+        { rowid: 3, id: "b", path: "/b", removed_at: 1, workspace_id: workspace.id },
+        { rowid: 4, id: "a", path: "/a", removed_at: null, workspace_id: workspace.id },
       ]);
     } finally {
-      opened.close();
-      removeTempHome(home);
+      close();
+    }
+  });
+  it("登録中のプロジェクトが無い「デフォルト」は移行で消え、解除済みのプロジェクトは所属を空にして残る", () => {
+    const { sqlite, close } = migrateDefaultWorkspace("('b','b','/b','main',1)");
+    try {
+      expect(sqlite.prepare("SELECT id FROM workspaces").all()).toEqual([]);
+      expect(sqlite.prepare("SELECT id,path,removed_at,workspace_id FROM projects").all()).toEqual([
+        { id: "b", path: "/b", removed_at: 1, workspace_id: null },
+      ]);
+    } finally {
+      close();
+    }
+  });
+  it("移行の後は、所属先の無い登録中のプロジェクトを保存できない", () => {
+    const { sqlite, close } = migrateDefaultWorkspace("('b','b','/b','main',1)");
+    try {
+      expect(() =>
+        sqlite.exec(
+          "INSERT INTO projects (id,name,path,default_branch) VALUES ('c','c','/c','main')",
+        ),
+      ).toThrow("CHECK constraint failed: projects_registered_workspace");
+    } finally {
+      close();
     }
   });
   it("SQLiteが解析できない深さのツール入力があっても索引を追加し、その入力を保存できる", () => {
@@ -224,8 +261,10 @@ describe("マイグレーション", () => {
 
     try {
       opened.sqlite
-        .prepare("INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, ?)")
-        .run("p1", "プロジェクト", "/repo", "main");
+        .prepare(
+          "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run("p1", "プロジェクト", "/repo", "main", "w");
       const before = {
         tables: tableNames(opened.sqlite),
         migrations: countMigrations(opened.sqlite),

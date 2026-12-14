@@ -1,5 +1,4 @@
 import { err, ok, type Result } from "neverthrow";
-import { defaultWorkspaceId } from "../../../../shared/api/workspaces";
 import { workspaceNotFound } from "./workspaces";
 import { basename } from "node:path";
 import type { ProjectRegistered, ProjectRegistration } from "../../../../shared/api/project";
@@ -23,8 +22,7 @@ export async function registerProject(
   deps: ProjectDependencies,
 ): Promise<Result<ProjectRegistered, ProjectError>> {
   if (input.name !== undefined && !validProjectName(input.name)) return err(invalidProjectName);
-  if (input.workspaceId && !deps.workspaces.exists(input.workspaceId))
-    return err(workspaceNotFound);
+  if (!deps.workspaces.exists(input.workspaceId)) return err(workspaceNotFound);
   const resolved = await deps.resolvePath(input.path);
   if (resolved.isErr()) return err(resolved.error);
   const located = await deps.git.locate(resolved.value);
@@ -39,7 +37,7 @@ export async function registerProject(
   const restore = (previous: ProjectRecord): Result<ProjectRegistered, ProjectError> => {
     if (previous.removedAt === null) return err(projectPathTaken);
     if (deps.repository.nameTaken(previous.name, previous.id)) return err(projectNameTaken);
-    const workspaceId = input.workspaceId ?? previous.workspaceId;
+    const { workspaceId } = input;
     if (!deps.workspaces.exists(workspaceId)) return err(workspaceNotFound);
     deps.repository.update(previous.id, { removedAt: null, workspaceId });
     deps.notifications?.restoreProject(previous.id);
@@ -69,7 +67,7 @@ export async function registerProject(
       usesGithub: github.available,
       defaultBranch: branch.value,
     };
-    const workspaceId = input.workspaceId ?? defaultWorkspaceId;
+    const { workspaceId } = input;
     if (!deps.workspaces.exists(workspaceId)) return err(workspaceNotFound);
     deps.repository.create({ ...project, workspaceId });
     return ok({
