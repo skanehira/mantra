@@ -2,9 +2,9 @@ import { completionKeyHints } from "./CompletionWindow";
 import { useRef, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携: 編集可能な CodeMirror を生成し、入力欄を閉じたら破棄する
 import { useEffect } from "react";
-import { EditorState, type Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, drawSelection } from "@codemirror/view";
-import { defaultKeymap } from "@codemirror/commands";
+import { defaultKeymap, history } from "@codemirror/commands";
 import { keymap } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 import {
@@ -364,6 +364,7 @@ export function PromptEditor({
         selection: { anchor: text.length },
         extensions: [
           vim(),
+          history(),
           drawSelection(),
           promptImeExtension,
           keymap.of(defaultKeymap),
@@ -445,6 +446,7 @@ export function PromptEditor({
       const end = cm.state.vim?.insertMode ? text.length : Math.max(0, text.length - 1);
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
+        annotations: Transaction.addToHistory.of(false),
         ...(cursorToEnd ? { selection: { anchor: end }, scrollIntoView: true } : {}),
       });
       externalChange = false;
