@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import type { IssueState, IssueStopReason } from "../issue/state";
 import type { ConversationStage } from "../activity/stage";
 import {
+  check,
   index,
   integer,
   primaryKey,
@@ -77,11 +78,17 @@ export const projects = sqliteTable(
       .notNull()
       .default(false),
     flowPaused: integer("flow_paused", { mode: "boolean" }).notNull().default(false),
-    workspaceId: text("workspace_id").notNull().default("00000000000000000000000000"),
+    workspaceId: text("workspace_id"),
     settingsRevision: integer("settings_revision").notNull().default(0),
     removedAt: integer("removed_at"),
   },
-  (table) => [uniqueIndex("projects_path_unique").on(table.path)],
+  (table) => [
+    uniqueIndex("projects_path_unique").on(table.path),
+    check(
+      "projects_registered_workspace",
+      sql`${table.removedAt} IS NOT NULL OR ${table.workspaceId} IS NOT NULL`,
+    ),
+  ],
 );
 
 export const conversations = sqliteTable(

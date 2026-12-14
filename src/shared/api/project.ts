@@ -9,7 +9,7 @@ const autoStage = z.enum(["triage", "design", "impl"]);
 
 export const projectRegistrationSchema = z.strictObject({
   path: z.string(),
-  workspaceId: workspaceIdSchema.optional(),
+  workspaceId: workspaceIdSchema,
   name: z.string().optional(),
 });
 

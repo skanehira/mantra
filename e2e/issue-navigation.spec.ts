@@ -19,7 +19,7 @@ const test = base.extend<{ project: string }>({
     try {
       execFileSync("git", ["init", "-q", "-b", "main", cwd]);
       db.prepare(
-        "INSERT INTO projects(id,name,path,default_branch,auto_stages) VALUES (?, 'reservation-api', ?, 'main', '[\"triage\"]')",
+        "INSERT INTO projects(id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, 'reservation-api', ?, 'main', '[\"triage\"]','01J0000000000000000000000W')",
       ).run(id, cwd);
       await use(id);
     } finally {

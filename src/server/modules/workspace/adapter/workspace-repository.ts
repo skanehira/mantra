@@ -1,9 +1,5 @@
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import {
-  defaultWorkspaceId,
-  type Workspace,
-  type WorkspaceProject,
-} from "../../../../shared/api/workspaces";
+import type { Workspace, WorkspaceProject } from "../../../../shared/api/workspaces";
 import type { WorkspaceRepository } from "../domain/project-settings";
 import type { TerminalSessionsPort } from "../domain/terminal-ports";
 
@@ -16,8 +12,8 @@ export function createWorkspaceRepository(
       const rows = database()
         .sqlite.prepare(`SELECT w.id,w.name,p.id AS projectId
           FROM workspaces w LEFT JOIN projects p ON p.workspace_id=w.id AND p.removed_at IS NULL
-          ORDER BY w.id=? DESC,w.created_at,w.id,p.rowid`)
-        .all(defaultWorkspaceId) as { id: string; name: string; projectId: string | null }[];
+          ORDER BY w.created_at,w.id,p.rowid`)
+        .all() as { id: string; name: string; projectId: string | null }[];
       const spaces = new Map<string, Workspace>();
       for (const { id, name, projectId } of rows) {
         const space = spaces.get(id) ?? { id, name, projectIds: [] };
@@ -35,13 +31,13 @@ export function createWorkspaceRepository(
       if (!rows.length) return undefined;
       return rows.filter((row) => row.id !== null);
     },
-    moveAllAndDelete(id) {
+    deleteEmpty(id) {
       const db = database().sqlite;
       const updated = db
         .prepare(
-          "UPDATE projects SET workspace_id=?,settings_revision=settings_revision+1 WHERE workspace_id=? RETURNING id",
+          "UPDATE projects SET workspace_id=NULL,settings_revision=settings_revision+1 WHERE workspace_id=? RETURNING id",
         )
-        .all(defaultWorkspaceId, id) as { id: string }[];
+        .all(id) as { id: string }[];
       db.prepare("DELETE FROM workspaces WHERE id=?").run(id);
       return updated.map((row) => row.id);
     },

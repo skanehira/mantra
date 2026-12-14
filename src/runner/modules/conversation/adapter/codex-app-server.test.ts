@@ -579,7 +579,14 @@ it("Codexの番終了通知だけで届くAPIエラーを会話と警告ログ�
   const lines: string[] = [];
   database.db
     .insert(projects)
-    .values({ id: "p", name: "project", path: home, defaultBranch: "main", provider: "codex" })
+    .values({
+      workspaceId: "w",
+      id: "p",
+      name: "project",
+      path: home,
+      defaultBranch: "main",
+      provider: "codex",
+    })
     .run();
   const runner = await startRunnerApp({
     database,
@@ -1667,6 +1674,7 @@ async function codexRunner(provider: "claude" | "codex") {
   database.db
     .insert(projects)
     .values({
+      workspaceId: "w",
       id: "p",
       name: "project",
       path: home,

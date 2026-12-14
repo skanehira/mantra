@@ -29,7 +29,7 @@ test.beforeAll(() => {
     const now = Date.now();
     db.transaction(() => {
       db.prepare(
-        "INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, 'main')",
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, 'main', '01J0000000000000000000000W')",
       ).run(projectId, "予約管理", repository);
       db.prepare(
         "INSERT INTO conversations (id, project_id, kind, cwd, title, last_seq, last_read_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 6, 3, ?)",

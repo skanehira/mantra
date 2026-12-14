@@ -7,6 +7,7 @@ import {
 } from "../../../shared/db/test-helpers";
 import {
   projects,
+  workspaces,
   conversations,
   conversationEvents,
   issues,
@@ -25,10 +26,17 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
     home = createTempHome();
     opened = openMigratedDatabase(home);
     opened.db
+      .insert(workspaces)
+      .values([
+        { id: "w", name: "仕事", createdAt: 0 },
+        { id: "w2", name: "個人開発", createdAt: 1 },
+      ])
+      .run();
+    opened.db
       .insert(projects)
       .values([
-        { id: "p", name: "project-p", path: "/p", defaultBranch: "main" },
-        { id: "q", name: "project-q", path: "/q", defaultBranch: "main" },
+        { workspaceId: "w", id: "p", name: "project-p", path: "/p", defaultBranch: "main" },
+        { workspaceId: "w2", id: "q", name: "project-q", path: "/q", defaultBranch: "main" },
       ])
       .run();
     app = createApp({

@@ -336,6 +336,7 @@ it("プロジェクトだけを一時停止するとそのプロジェクトの�
   flow.db
     .insert(projects)
     .values({
+      workspaceId: "w",
       id: "other",
       name: "別のプロジェクト",
       path: otherPath,

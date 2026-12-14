@@ -498,7 +498,7 @@ describe("一覧のHTTP APIとSQLite", () => {
   it("識別子の大小にかかわらず登録した順にプロジェクトを返す", async () => {
     f.db
       .insert(projects)
-      .values({ id: "a", name: "last", path: "/a", defaultBranch: "main" })
+      .values({ workspaceId: "w", id: "a", name: "last", path: "/a", defaultBranch: "main" })
       .run();
     const empty = { flowPaused: false, counts: { decision: 0, instruction: 0, working: 0 } };
     expect(projectsResponseSchema.parse(await (await f.request("/api/projects")).json())).toEqual({

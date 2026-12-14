@@ -241,8 +241,23 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
   f.db
     .insert(projects)
     .values([
-      { id: "q", name: "登録", path: "q", defaultBranch: "main", provider: "codex" },
-      { id: "r", name: "解除", path: "r", defaultBranch: "main", removedAt: 1, provider: "codex" },
+      {
+        workspaceId: "w",
+        id: "q",
+        name: "登録",
+        path: "q",
+        defaultBranch: "main",
+        provider: "codex",
+      },
+      {
+        workspaceId: "w",
+        id: "r",
+        name: "解除",
+        path: "r",
+        defaultBranch: "main",
+        removedAt: 1,
+        provider: "codex",
+      },
     ])
     .run();
   seed("r", { projectId: "r", closedAt: 1 });

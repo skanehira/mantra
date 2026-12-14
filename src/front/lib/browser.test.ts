@@ -169,6 +169,37 @@ it("表示先の違う履歴を戻しても対象を開かず、ツリーの開�
   window.sessionStorage.clear();
 });
 
+it("通知から切り替えて開いた画面は切り替え先の一覧の上に積み、戻る操作で表示先を変えずに一覧を開く", async () => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/issues/old");
+  const open = vi.fn();
+  const navigate = vi.fn(
+    async (url: string, show: (url: string) => void, _history?: { workspaceId?: string }) =>
+      show(url),
+  );
+  const current = createBrowserController(window, open, {
+    navigate,
+    id: "b",
+    reset: true,
+    initial: { url: "/conversations/c", notification: { id: "n", opened: true } },
+  });
+  const opened = [window.location.pathname, window.history.state];
+  const popped = new Promise((resolve) =>
+    window.addEventListener("popstate", resolve, { once: true }),
+  );
+  const back = current.controller.options.back?.();
+  await popped;
+  expect([opened, back, navigate.mock.calls.at(-1)?.slice(0, 1), open.mock.calls.at(-1)]).toEqual([
+    ["/conversations/c", { sukunaDepth: 1, workspaceId: "b" }],
+    true,
+    ["/"],
+    [{ kind: "home" }],
+  ]);
+  expect(navigate.mock.calls.at(-1)?.[2]).toEqual({ sukunaDepth: 0, workspaceId: "b" });
+  current.dispose();
+  window.history.replaceState(null, "", "/");
+});
+
 it("所属からプロジェクトが外れると検索・ジャンプ履歴を消し、通常の再読み込みでは残す", () => {
   window.sessionStorage.clear();
   window.history.replaceState(null, "", "/");

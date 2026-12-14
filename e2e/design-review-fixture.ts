@@ -57,7 +57,7 @@ export const test = base.extend<{ issue: string }>({
       const now = Date.now();
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects (id,name,path,default_branch,auto_stages) VALUES (?, '在庫', ?, 'main', '[]')",
+          "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, '在庫', ?, 'main', '[]','01J0000000000000000000000W')",
         ).run(project, repository);
         db.prepare(
           "INSERT INTO issues (id,project_id,number,title,state,created_at,updated_at) VALUES (?, ?, ?, ?, 'design_review', ?, ?)",

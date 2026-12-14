@@ -50,7 +50,7 @@ async function fixture() {
   });
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id, name, path, default_branch) VALUES ('project', '会計', ?, 'main')",
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('project', '会計', ?, 'main', 'w')",
     )
     .run(home);
   const waitForRelease =

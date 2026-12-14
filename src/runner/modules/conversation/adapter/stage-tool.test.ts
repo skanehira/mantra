@@ -22,7 +22,9 @@ function fixture(stage: ConversationStage | null) {
     removeTempHome(home);
   });
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','p','/tmp','main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','p','/tmp','main','w')",
+    )
     .run();
   database.sqlite
     .prepare(

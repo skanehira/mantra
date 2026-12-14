@@ -19,7 +19,7 @@ const test = base.extend<{ worktreeProject: string; terminalConversation: string
       execFileSync("git", ["init", "-q", "-b", "main", cwd]);
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects(id,name,path,default_branch) VALUES (?, ?, ?, 'main')",
+          "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main','01J0000000000000000000000W')",
         ).run(id, "inventory-normal", cwd);
         db.prepare(
           "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', ?)",
@@ -65,11 +65,9 @@ const test = base.extend<{ worktreeProject: string; terminalConversation: string
         "initial",
         "--allow-empty",
       ]);
-      db.prepare("INSERT INTO projects(id,name,path,default_branch) VALUES (?, ?, ?, 'main')").run(
-        id,
-        "inventory-terminal",
-        cwd,
-      );
+      db.prepare(
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main', '01J0000000000000000000000W')",
+      ).run(id, "inventory-terminal", cwd);
       await use(id);
     } finally {
       try {

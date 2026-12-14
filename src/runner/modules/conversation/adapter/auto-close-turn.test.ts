@@ -22,7 +22,9 @@ it("番の終わりに自動で閉じる判定が例外を投げると、判定�
   const root = join(home, "project");
   mkdirSync(root);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','test',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','test',?,'main','w')",
+    )
     .run(root);
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
   const logs: { message: string; error: unknown }[] = [];

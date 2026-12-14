@@ -535,7 +535,7 @@ describe("開発者が止めた会話の再開 (スマホの停止の取り消�
   const stoppedByDeveloper = async (f: ReturnType<typeof fixture>) => {
     f.database.sqlite
       .prepare(
-        "INSERT INTO projects(id,name,path,default_branch) VALUES('p','project','/tmp','main')",
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES('p','project','/tmp','main','w')",
       )
       .run();
     const id = await f.start("chat", "hold");

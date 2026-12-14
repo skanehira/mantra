@@ -33,7 +33,9 @@ beforeEach(() => {
   runnerDb = openMigratedDatabase(home);
   server = openDatabase(directoriesIn(home));
   runnerDb.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','p',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','p',?,'main','w')",
+    )
     .run(home);
   const insert = runnerDb.sqlite.prepare(
     "INSERT INTO conversations (id,project_id,kind,cwd,stage,stage_changed_at,closed_at) VALUES (?,'p','chat',?,'implement',?,?)",

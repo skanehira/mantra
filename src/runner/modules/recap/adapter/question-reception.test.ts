@@ -28,7 +28,9 @@ async function fixture() {
   const root = join(home, "project");
   mkdirSync(root);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','test',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','test',?,'main','w')",
+    )
     .run(root);
   const agent = new ScriptedAgent({
     rules: [

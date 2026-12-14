@@ -34,11 +34,9 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
       "initial",
       "--allow-empty",
     ]);
-    db.prepare("INSERT INTO projects(id,name,path,default_branch) VALUES (?, ?, ?, 'main')").run(
-      id,
-      "warehouse-api",
-      cwd,
-    );
+    db.prepare(
+      "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main','01J0000000000000000000000W')",
+    ).run(id, "warehouse-api", cwd);
     await page.goto("/");
     await expect(
       page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),

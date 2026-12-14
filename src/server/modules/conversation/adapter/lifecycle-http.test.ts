@@ -69,7 +69,7 @@ async function fixture(
   const sqlite = database.sqlite;
   sqlite
     .prepare(
-      "INSERT INTO projects(id,name,path,default_branch,uses_github) VALUES ('p','Project',?,'main',1)",
+      "INSERT INTO projects(id,name,path,default_branch,uses_github,workspace_id) VALUES ('p','Project',?,'main',1,'w')",
     )
     .run(project);
   options.seed?.(sqlite, project);

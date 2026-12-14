@@ -131,7 +131,7 @@ async function application(onTestFinished: (cleanup: () => Promise<void>) => voi
   try {
     db.sqlite
       .prepare(
-        "INSERT INTO projects(id,name,path,default_branch,auto_stages) VALUES(?,?,?,'main',?)",
+        "INSERT INTO projects(id,name,path,default_branch,auto_stages,workspace_id) VALUES(?,?,?,'main',?,'w')",
       )
       .run("p", "restart fixture", home, '["triage"]');
   } finally {

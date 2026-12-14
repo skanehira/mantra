@@ -453,6 +453,7 @@ describe("issue API とランナー", () => {
     f.db
       .insert(projects)
       .values({
+        workspaceId: "w",
         id: "other-project",
         name: "別のプロジェクト",
         path: `${f.home}/other`,

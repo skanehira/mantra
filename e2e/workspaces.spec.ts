@@ -24,7 +24,7 @@ test("別のワークスペースに切り替えると、会話と右の表示�
       "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES ('00000000000000000000000119','personal','chat',?,'目次を整える',?)",
     ).run(join(home, "notes-cli"), Date.now());
     await page.goto("/");
-    await page.getByRole("button", { name: "デフォルト" }).click();
+    await page.getByRole("button", { name: "仕事" }).click();
     const original = page
       .getByRole("region", { name: "一覧", exact: true })
       .getByRole("option")
@@ -64,12 +64,13 @@ test("別のワークスペースに切り替えると、会話と右の表示�
   }
 });
 
-test("空の移動先に登録済みプロジェクトを移し、削除後にデフォルトで元の会話を開ける", async ({
+test("空の移動先に登録済みプロジェクトを移し、空のワークスペースを削除すると候補から消えて表示先の名前の選択が出る", async ({
   page,
 }) => {
   const home = process.env.SUKUNA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000043";
+  const empty = "00000000000000000000000045";
   const conversation = "00000000000000000000000120";
   const tree = page.getByRole("region", { name: "sukuna" });
   const menu = page
@@ -81,9 +82,12 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     if (["error", "warning"].includes(message.type())) errors.push(message.text());
   });
   try {
-    db.prepare("INSERT INTO workspaces VALUES (?, '個人開発', 10)").run(space);
+    db.prepare("INSERT INTO workspaces VALUES (?, '個人開発', 10), (?, '読書会', 11)").run(
+      space,
+      empty,
+    );
     db.prepare(
-      "INSERT INTO projects (id,name,path,default_branch) VALUES ('move-notes','notes-cli',?,'main')",
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('move-notes','notes-cli',?,'main','01J0000000000000000000000W')",
     ).run(join(home, "notes-cli"));
     db.prepare(
       "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES (?,'move-notes','chat',?,'読書メモをまとめる',?)",
@@ -97,10 +101,10 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     const source = page.getByRole("combobox", { name: "移動元" });
     await expect(source).toBeFocused();
     await capture(page, "移動先を個人開発に固定した移動元の選択");
-    await source.selectOption({ label: "デフォルト" });
+    await source.selectOption({ label: "仕事" });
     const project = page.getByRole("radio", { name: "notes-cli" });
     await expect(project).toBeVisible();
-    await capture(page, "デフォルトに登録中のプロジェクト");
+    await capture(page, "仕事に登録中のプロジェクト");
     await project.click();
     const submit = page.getByRole("button", { name: "ここに移す" });
     await expect(submit).toBeEnabled();
@@ -111,19 +115,25 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     await expect(settings.getByRole("tab", { name: "notes-cli", selected: true })).toBeVisible();
     await capture(page, "移動した notes-cli のツリーと設定");
     await menu.click();
+    await page.getByRole("button", { name: "読書会" }).click();
+    await expect(menu.filter({ hasText: "読書会" })).toBeVisible();
+    await menu.click();
     const remove = page.getByRole("button", { name: "このワークスペースを削除" });
     await expect(remove).toBeVisible();
-    await capture(page, "個人開発のメニュー");
+    await capture(page, "空の読書会のメニュー");
     await remove.click();
     await expect(page.getByLabel("操作の確認")).toBeVisible();
-    await capture(page, "削除する名前とデフォルトへ移す件数の確認");
+    await capture(page, "削除する空のワークスペースの名前の確認");
     await page.keyboard.press("y");
-    await expect(page.getByRole("region", { name: "一覧", exact: true })).toBeVisible();
-    await expect(menu.filter({ hasText: "デフォルト" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "一覧", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "個人開発" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "読書会" })).toHaveCount(0);
+    await capture(page, "削除後に出た表示先の名前の選択");
+    await page.getByRole("button", { name: "個人開発" }).click();
     await tree.getByRole("button", { name: "notes-cli を開閉" }).click();
     const chat = tree.getByRole("button").filter({ hasText: "読書メモをまとめる" }).last();
     await expect(chat).toBeVisible();
-    await capture(page, "削除後にデフォルトへ戻ったプロジェクトと会話");
+    await capture(page, "選び直した個人開発のプロジェクトと会話");
     await page.reload();
     await chat.click();
     await expect(
@@ -135,7 +145,7 @@ test("空の移動先に登録済みプロジェクトを移し、削除後に�
     await page.close();
     db.prepare("DELETE FROM conversations WHERE id=?").run(conversation);
     db.prepare("DELETE FROM projects WHERE id='move-notes'").run();
-    db.prepare("DELETE FROM workspaces WHERE id=?").run(space);
+    db.prepare("DELETE FROM workspaces WHERE id IN (?, ?)").run(space, empty);
     db.close();
   }
 });
@@ -170,12 +180,12 @@ test("左上で「すべてのワークスペース」を選ぶと、ツリー�
       "INSERT INTO issues (id,project_id,number,title,state,created_at,updated_at) VALUES (?,'e2e-shop-api',4401,'返品の受付を足す','triage',?,?)",
     ).run(issue, Date.now(), Date.now());
     await page.goto("/");
-    await page.getByRole("button", { name: "デフォルト" }).click();
+    await page.getByRole("button", { name: "仕事" }).click();
     const personal = board.getByRole("option").filter({ hasText: "目次を整える" });
     const original = board.getByRole("option").filter({ hasText: "返品の受付を足す" });
     await expect(original.first()).toBeVisible();
     await expect(personal).toHaveCount(0);
-    await capture(page, "デフォルトだけを表示した一覧");
+    await capture(page, "仕事だけを表示した一覧");
     await menu.click();
     const all = page.getByRole("button", { name: "すべてのワークスペース" });
     await expect(all).toBeVisible();

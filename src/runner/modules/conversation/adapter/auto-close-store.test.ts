@@ -14,7 +14,7 @@ beforeEach(() => {
   home = createTempHome();
   database = openMigratedDatabase(home);
   database.sqlite.exec(`
-    INSERT INTO projects (id,name,path,default_branch) VALUES ('p','test','/p','main');
+    INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','test','/p','main','w');
     INSERT INTO conversations (id,project_id,kind,cwd,last_seq) VALUES ('c','p','chat','/p',1);
     INSERT INTO conversation_events (conversation_id,seq,type,payload,created_at) VALUES ('c',1,'turn_end','{}',11);
     INSERT INTO issues (id,project_id,number,title,body,state,created_conversation_id,created_at,updated_at) VALUES ('i','p',1,'題名','','triage','c',5,5);

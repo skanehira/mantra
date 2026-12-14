@@ -28,9 +28,16 @@ beforeEach(() => {
   database.db
     .insert(projects)
     .values([
-      { id: "p", name: "在庫", path: home, defaultBranch: "main" },
-      { id: "empty", name: "利用なし", path: home + "/empty", defaultBranch: "main" },
+      { workspaceId: "w", id: "p", name: "在庫", path: home, defaultBranch: "main" },
       {
+        workspaceId: "w",
+        id: "empty",
+        name: "利用なし",
+        path: home + "/empty",
+        defaultBranch: "main",
+      },
+      {
+        workspaceId: "w",
         id: "removed",
         name: "解除済み",
         path: home + "/removed",
@@ -224,6 +231,7 @@ it("保存済みの利用枠を返し、登録を解除すると対象のプロ�
   database.db
     .insert(projects)
     .values({
+      workspaceId: "w",
       id: "codex",
       name: "Codex",
       path: home + "/codex",

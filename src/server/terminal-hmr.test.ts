@@ -32,7 +32,7 @@ const runtime = await loader.ssrLoadModule(runtimePath);
 const started = await runtime.initializeRuntime({ directories: { data: home, state: home, runtime: home } });
 if (started.isErr()) throw new Error(started.error.message);
 const database = runtime.getDatabase();
-database.sqlite.prepare("INSERT INTO projects (id, name, path, default_branch) VALUES ('p', 'sample', ?, 'main')").run(home);
+database.sqlite.prepare("INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'sample', ?, 'main', 'w')").run(home);
 `;
 
 const entry =

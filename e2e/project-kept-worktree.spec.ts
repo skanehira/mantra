@@ -41,7 +41,7 @@ const test = base.extend<{ keptProject: string }>({
       const at = Date.now();
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects(id,name,path,default_branch) VALUES (?, 'kept-worktree', ?, 'main')",
+          "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, 'kept-worktree', ?, 'main','01J0000000000000000000000W')",
         ).run(id, cwd);
         db.prepare(
           "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at,closed_at) VALUES (?, ?, 8, ?, 'done', ?, ?, ?)",

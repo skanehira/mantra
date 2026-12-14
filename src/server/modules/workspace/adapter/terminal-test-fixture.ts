@@ -136,7 +136,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     f.database = openMigratedDatabase(f.home);
     f.database.sqlite
       .prepare(
-        "INSERT INTO projects (id, name, path, default_branch) VALUES ('p', 'sample', ?, 'main')",
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'sample', ?, 'main', 'w')",
       )
       .run(f.project);
     f.database.sqlite

@@ -39,7 +39,7 @@ const test = base.extend<{ confirmedIssue: { id: string; socketPath: string } }>
       const now = Date.now();
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects(id,name,path,default_branch,auto_stages) VALUES (?, ?, ?, 'main', '[\"triage\",\"design\"]')",
+          "INSERT INTO projects(id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, ?, ?, 'main', '[\"triage\",\"design\"]','01J0000000000000000000000W')",
         ).run(projectId, "設計レビューのテストプロジェクト", cwd);
         db.prepare(
           "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES (?, ?, ?, ?, 'triage', ?, ?)",

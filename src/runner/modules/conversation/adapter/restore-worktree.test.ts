@@ -26,7 +26,9 @@ beforeEach(() => {
   fake.init(project);
   database = openMigratedDatabase(home);
   database.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+    )
     .run(project);
   database.sqlite
     .prepare(

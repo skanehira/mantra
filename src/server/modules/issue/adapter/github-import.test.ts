@@ -26,6 +26,7 @@ beforeEach(() => {
     .insert(projects)
     .values([
       {
+        workspaceId: "w",
         id: "github",
         name: "GitHub",
         path: home,
@@ -33,7 +34,13 @@ beforeEach(() => {
         defaultBranch: "main",
         confirmBeforeMergeDefault: true,
       },
-      { id: "local", name: "ローカル", path: home + "/local", defaultBranch: "main" },
+      {
+        workspaceId: "w",
+        id: "local",
+        name: "ローカル",
+        path: home + "/local",
+        defaultBranch: "main",
+      },
     ])
     .run();
   database.db

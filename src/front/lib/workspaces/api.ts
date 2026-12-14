@@ -10,13 +10,7 @@ import {
 import { createConversationRequest, ConversationApiError } from "../conversation/api";
 import { createInboxApi } from "../inbox-store";
 
-const scopedPaths = new Set([
-  "/api/projects",
-  "/api/inbox",
-  "/api/usage",
-  "/api/notifications",
-  "/api/search",
-]);
+const scopedPaths = new Set(["/api/projects", "/api/inbox", "/api/usage", "/api/search"]);
 export function scopedRequest(request: typeof fetch, id: string): typeof fetch {
   if (id === allWorkspacesId) return request;
   return (input, init) => {
@@ -49,10 +43,8 @@ export function createWorkspaceApi(
       const data = await request("/workspaces/" + encodeURIComponent(id) + "/projects");
       return workspaceProjectsSchema.parse(data).projects;
     },
-    remove({ id, projectIds }: Workspace) {
-      return request<void>("/workspaces/" + encodeURIComponent(id), "DELETE", {
-        expectedProjectIds: projectIds,
-      });
+    remove({ id }: Workspace) {
+      return request<void>("/workspaces/" + encodeURIComponent(id), "DELETE");
     },
     async contains(id: string, kind: WorkspaceTarget["kind"], target: string) {
       const path =

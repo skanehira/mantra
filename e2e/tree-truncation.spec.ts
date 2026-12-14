@@ -16,12 +16,9 @@ test.beforeAll(() => {
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
-  db.prepare("INSERT INTO projects (id, name, path, default_branch) VALUES (?, ?, ?, ?)").run(
-    projectId,
-    "tt",
-    home,
-    "main",
-  );
+  db.prepare(
+    "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, ?, '01J0000000000000000000000W')",
+  ).run(projectId, "tt", home, "main");
   for (const [id, title] of conversations)
     db.prepare(
       "INSERT INTO conversations (id, project_id, kind, cwd, title, run_state, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 0, ?)",

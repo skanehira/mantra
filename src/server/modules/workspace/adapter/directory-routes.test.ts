@@ -56,7 +56,7 @@ beforeEach(() => {
   symlinkSync(join(home, "nothing"), join(home, "link-broken"));
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id, name, path, default_branch) VALUES ('p', 'test', ?, 'main')",
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'test', ?, 'main', 'w')",
     )
     .run(cwd);
   database.sqlite

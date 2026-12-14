@@ -189,6 +189,7 @@ it.each<ServerMessage>([
       body: "再開してください。",
       url: "/conversations/a",
       created_at: "2026-12-06T06:00:00.000Z",
+      workspace: { id: "w", name: "仕事" },
     },
   },
   { topic: "app", seq: 90, type: "notification_dismissed", payload: { ids: ["n"] } },

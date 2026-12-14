@@ -10,6 +10,8 @@ import { eventKey } from "../buffer/keymap/notation";
 import type { LineInfo } from "../buffer/line";
 import {
   formatNotificationTime,
+  otherWorkspaceName,
+  type ChooseResult,
   type CenterItem,
   type CenterSnapshot,
   type NotificationCenterPort,
@@ -20,7 +22,11 @@ const VIEW = "notifications";
 export function createNotificationArea(
   controller: BufferController,
   center: NotificationCenterPort,
-  deps: { navigate(url: string): void; reload(): void },
+  deps: {
+    navigate(url: string): void;
+    reload(): void;
+    switchTo(target: Omit<Extract<ChooseResult, { kind: "switch" }>, "kind">): void;
+  },
 ) {
   let previous = "main";
   const leave = (side: string) => {
@@ -48,6 +54,12 @@ export function createNotificationArea(
     choose(id: string) {
       const result = center.choose(id);
       if (result.kind === "reload") deps.reload();
+      if (result.kind === "switch") {
+        const { kind: _kind, ...target } = result;
+        leave(previous);
+        deps.switchTo(target);
+        return;
+      }
       if (result.kind !== "open") return;
       controller.positions.setActive("main");
       controller.update({ active: "main" });
@@ -116,10 +128,10 @@ function linesOf(state: CenterSnapshot, area: NotificationArea, center: Notifica
 }
 
 const MARKS = {
-  decision: { sign: "?", className: "text-wait bg-wait/10" },
-  instruction: { sign: "›", className: "text-accent bg-accent/10" },
-  error: { sign: "!", className: "text-wait bg-wait/10" },
-  info: { sign: "i", className: "text-muted bg-muted/10" },
+  decision: { sign: "?", word: "判断待ち", className: "text-wait bg-wait/10" },
+  instruction: { sign: "›", word: "指示待ち", className: "text-accent bg-accent/10" },
+  error: { sign: "!", word: "エラー", className: "text-wait bg-wait/10" },
+  info: { sign: "i", word: "知らせ", className: "text-muted bg-muted/10" },
 };
 
 function markOf(item: CenterItem) {
@@ -130,23 +142,26 @@ function markOf(item: CenterItem) {
 function Card({
   item,
   now,
+  shown,
   selected,
   onChoose,
   onDismiss,
 }: {
   item: CenterItem;
   now: number;
+  shown: string;
   selected: boolean;
   onChoose: () => void;
   onDismiss: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const mark = markOf(item);
+  const workspace = otherWorkspaceName(item, shown);
   return (
     <div
       role="option"
       aria-selected={selected}
-      aria-label={item.title}
+      aria-label={`${mark.word}: ${item.title}${workspace === undefined ? "" : ` (${workspace})`}`}
       data-notification={item.id}
       className={`relative flex cursor-pointer gap-3 rounded-[12px] border bg-surface p-3 shadow-lg ${selected ? "border-accent" : "border-line"}`}
       onMouseEnter={() => setHovered(true)}
@@ -163,6 +178,11 @@ function Card({
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{item.title}</span>
+          {workspace === undefined ? null : (
+            <span className="box-content max-w-[8em] shrink-0 truncate rounded border border-line px-1 text-[11px] leading-4 text-muted">
+              {workspace}
+            </span>
+          )}
           <span className="shrink-0 text-[12px] text-muted">
             {formatNotificationTime(Date.parse(item.created_at), now)}
           </span>
@@ -193,9 +213,11 @@ const PLACE =
 export function NotificationCenter({
   center,
   area,
+  shown,
 }: {
   center: NotificationCenterPort;
   area: NotificationArea;
+  shown: string;
 }) {
   const state = useSyncExternalStore(center.subscribe, center.snapshot);
   if (state.mode === "hidden") return null;
@@ -226,6 +248,7 @@ export function NotificationCenter({
           <Card
             item={banner}
             now={state.now}
+            shown={shown}
             selected={false}
             onChoose={() => area.choose(banner.id)}
             onDismiss={() => center.dismiss(banner.id)}
@@ -234,17 +257,19 @@ export function NotificationCenter({
       </section>
     );
   }
-  return <OpenList center={center} area={area} state={state} />;
+  return <OpenList center={center} area={area} state={state} shown={shown} />;
 }
 
 function OpenList({
   center,
   area,
   state,
+  shown,
 }: {
   center: NotificationCenterPort;
   area: NotificationArea;
   state: CenterSnapshot;
+  shown: string;
 }) {
   const controller = useContext(BufferControllerContext);
   const snapshot = useSyncExternalStore(
@@ -381,6 +406,7 @@ function OpenList({
               key={item.id}
               item={item}
               now={state.now}
+              shown={shown}
               selected={cursor === item.id}
               onChoose={() => area.choose(item.id)}
               onDismiss={() => center.dismiss(item.id)}

@@ -100,7 +100,9 @@ describe("ストックとスレッド API", () => {
     database = openMigratedDatabase(home);
     screenDatabase = openDatabase(directoriesIn(home));
     database.sqlite
-      .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','fixture',?,'main')")
+      .prepare(
+        "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','fixture',?,'main','w')",
+      )
       .run(cwd);
     database.sqlite
       .prepare(

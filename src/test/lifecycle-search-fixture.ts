@@ -10,7 +10,9 @@ export function createLifecycleSearchFixture() {
   const database = openMigratedDatabase(home);
   const { sqlite } = database;
   sqlite
-    .prepare("INSERT INTO projects(id,name,path,default_branch) VALUES ('p1','予約',?,'main')")
+    .prepare(
+      "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p1','予約',?,'main','w')",
+    )
     .run(home);
   const insert = sqlite.prepare(
     "INSERT INTO conversations(id,project_id,kind,parent_conversation_id,title,cwd,run_state,closed_at,last_activity_at) VALUES (?,'p1',?,?,?,?,'idle',?,?)",

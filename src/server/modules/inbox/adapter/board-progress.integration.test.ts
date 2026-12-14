@@ -24,7 +24,7 @@ beforeEach(() => {
   database = openMigratedDatabase(home);
   database.db
     .insert(projects)
-    .values({ id: "p", name: "shop-api", path: "/p", defaultBranch: "main" })
+    .values({ workspaceId: "w", id: "p", name: "shop-api", path: "/p", defaultBranch: "main" })
     .run();
 });
 afterEach(() => {

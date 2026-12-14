@@ -38,7 +38,9 @@ async function fixture() {
   const serverDb = openMigratedDatabase(home);
   const runnerDb = openDatabase(directoriesIn(home));
   serverDb.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+    )
     .run(project);
   const environment = testEnvironment(home);
   const sdk = createWorkspaceAgent("scripted");

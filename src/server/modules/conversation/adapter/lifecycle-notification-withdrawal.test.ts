@@ -64,7 +64,9 @@ it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末�
       .toBe(200);
     const { sqlite } = getDatabase();
     sqlite
-      .prepare("INSERT INTO projects(id,name,path,default_branch) VALUES ('p','Project',?,'main')")
+      .prepare(
+        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
+      )
       .run(cwd);
     const active = sqlite.prepare(
       "INSERT INTO conversations(id,project_id,kind,parent_conversation_id,title,cwd,run_state) VALUES (?,'p',?,?,?,?,'idle')",

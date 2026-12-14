@@ -28,7 +28,7 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
   try {
     db.prepare("INSERT INTO workspaces VALUES (?, '開発ツール', 20)").run(workspace);
     await page.goto("/");
-    const initial = page.getByRole("button", { name: "デフォルト" });
+    const initial = page.getByRole("button", { name: "仕事" });
     await expect(initial).toBeFocused();
     await initial.press("Enter");
     await expect(page.getByRole("region", { name: "一覧" })).toBeVisible();

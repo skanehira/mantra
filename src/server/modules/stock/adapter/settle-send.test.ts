@@ -25,7 +25,9 @@ beforeEach(() => {
   runner = openMigratedDatabase(home);
   server = openDatabase(directoriesIn(home));
   runner.sqlite
-    .prepare("INSERT INTO projects (id,name,path,default_branch) VALUES ('p','fixture',?,'main')")
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','fixture',?,'main','w')",
+    )
     .run(home);
   runner.sqlite
     .prepare(

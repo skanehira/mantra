@@ -52,7 +52,7 @@ function runtimeFixture(
   const setProvider = (provider: Provider, model: string | null = null) =>
     database.sqlite
       .prepare(
-        "INSERT INTO projects (id,name,path,default_branch,provider,model) VALUES ('p','project','/tmp','main',?,?) ON CONFLICT(id) DO UPDATE SET provider=excluded.provider, model=excluded.model",
+        "INSERT INTO projects (id,name,path,default_branch,provider,model,workspace_id) VALUES ('p','project','/tmp','main',?,?,'w') ON CONFLICT(id) DO UPDATE SET provider=excluded.provider, model=excluded.model",
       )
       .run(provider, model);
   const signals: RuntimeSignal[] = [];

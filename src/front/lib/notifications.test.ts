@@ -331,6 +331,7 @@ it("（US-034）通知を消しても、一覧の要対応のカードとタブ�
         body: "どちらですか",
         url: "/conversations/c",
         created_at: "2026-12-06T06:00:00.000Z",
+        workspace: { id: "w", name: "仕事" },
       },
     });
     center.dismiss("n");

@@ -2,7 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import {
   allWorkspacesId,
   allWorkspacesName,
-  defaultWorkspaceId,
+  workspaceInUseMessage,
   type Workspace,
   type WorkspaceProject,
   type WorkspaceTarget,
@@ -47,24 +47,14 @@ export function workspaceProjects(
 
 export async function deleteWorkspace(
   id: string,
-  expectedProjectIds: string[],
   deps: ProjectDependencies,
 ): Promise<Result<void, ProjectError>> {
-  if (id === defaultWorkspaceId)
-    return err({ code: "conflict", message: "デフォルトは削除できません。" });
-  const expected = new Set(expectedProjectIds);
   const result = deps.transaction((): Result<WorkspaceChange, ProjectError> => {
-    const projects = deps.workspaces.projects(id);
-    if (!projects) return err(workspaceNotFound);
-    if (!deps.workspaces.exists(defaultWorkspaceId))
-      return err({
-        code: "internal",
-        message: "デフォルトが見つからないため削除できません。データを確認してください。",
-      });
-    if (projects.length !== expected.size || projects.some((project) => !expected.has(project.id)))
-      return err({ code: "conflict", message: "所属が変わりました。もう一度確認してください。" });
-    const updatedIds = deps.workspaces.moveAllAndDelete(id);
-    return ok({ registeredIds: projects.map((project) => project.id), updatedIds });
+    const space = deps.workspaces.list().find((candidate) => candidate.id === id);
+    if (!space) return err(workspaceNotFound);
+    if (space.projectIds.length)
+      return err({ code: "conflict", message: workspaceInUseMessage(space) });
+    return ok({ registeredIds: [], updatedIds: deps.workspaces.deleteEmpty(id) });
   });
   if (result.isErr()) return err(result.error);
   await deps.workspacesChanged(result.value);

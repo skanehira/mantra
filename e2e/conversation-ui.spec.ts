@@ -102,12 +102,10 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
       if (path === "/api/workspaces")
         return route.fulfill({
           json: {
-            workspaces: [
-              { id: "00000000000000000000000000", name: "デフォルト", projectIds: ["p1"] },
-            ],
+            workspaces: [{ id: "01J0000000000000000000000W", name: "仕事", projectIds: ["p1"] }],
           },
         });
-      if (path === "/api/workspaces/00000000000000000000000000/contains")
+      if (path === "/api/workspaces/01J0000000000000000000000W/contains")
         return route.fulfill({ json: { included: true } });
       if (
         path === "/api/me" ||

@@ -134,11 +134,15 @@ function server() {
       );
       return { status: response.status, body: (await response.json()) as unknown };
     },
-    changed(conversationId: string, runState: "working" | "waiting_answer" | "idle") {
+    changed(
+      conversationId: string,
+      runState: "working" | "waiting_answer" | "idle",
+      projectId = "p",
+    ) {
       hub.notice({
         kind: "conversation",
         conversation_id: conversationId,
-        project_id: "p",
+        project_id: projectId,
         issue_id: null,
         seq: 1,
         run_state: runState,
@@ -171,10 +175,11 @@ const decision = {
   body: "どちらですか",
   url: "/conversations/c",
   created_at: "1970-01-01T00:00:01.000Z",
+  workspace: { id: "w", name: "仕事" },
 } as const;
 
 describe("通知の一覧と消去", () => {
-  it("（US-034）読み直しても別の端末でも消していない通知が並び、1 つの端末で消すとほかの端末からも消える", async () => {
+  it("（US-034）未消去の通知は、タブの表示先にかかわらず、ページを読み直しても別の PC で開いても並ぶ。1 台で消すとほかの端末からも消える", async () => {
     const s = server();
     const open = await listen(s.hub);
     const first = await open();
@@ -183,6 +188,19 @@ describe("通知の一覧と消去", () => {
     s.changed("c", "working");
     waitForAnswer("c");
     s.changed("c", "waiting_answer");
+    s.at(2000);
+    f.conversation("d", { projectId: "q", cwd: "/q", runState: "working" });
+    s.changed("d", "working", "q");
+    waitForAnswer("d");
+    s.changed("d", "waiting_answer", "q");
+    const other = {
+      ...decision,
+      id: "2",
+      title: "d (project-q)",
+      url: "/conversations/d",
+      created_at: "1970-01-01T00:00:02.000Z",
+      workspace: { id: "w2", name: "個人開発" },
+    };
 
     const listed = [await s.list(), await s.list()];
     const response = await s.dismiss({ ids: ["1"] });
@@ -196,15 +214,20 @@ describe("通知の一覧と消去", () => {
       first: first.received(),
       second: second.received(),
     }).toEqual({
-      listed: [[decision], [decision]],
+      listed: [
+        [other, decision],
+        [other, decision],
+      ],
       response: { status: 200, body: { dismissed: ["1"] } },
-      afterDismiss: [],
+      afterDismiss: [other],
       first: [
         { type: "notification", payload: decision },
+        { type: "notification", payload: other },
         { type: "notification_dismissed", payload: { ids: ["1"] } },
       ],
       second: [
         { type: "notification", payload: decision },
+        { type: "notification", payload: other },
         { type: "notification_dismissed", payload: { ids: ["1"] } },
       ],
     });
@@ -356,6 +379,7 @@ describe("AI 側の知らせ", () => {
       body: "設計書を反映できませんでした",
       url: "/conversations/design",
       created_at: "1970-01-01T00:00:01.000Z",
+      workspace: { id: "w", name: "仕事" },
     };
 
     s.hub.notice({
@@ -402,6 +426,7 @@ describe("AI 側の知らせ", () => {
         body: "画像 2 件が見つからないため、外して届けました",
         url: "/conversations/c",
         created_at: "1970-01-01T00:00:01.000Z",
+        workspace: { id: "w", name: "仕事" },
       },
     ]);
   });

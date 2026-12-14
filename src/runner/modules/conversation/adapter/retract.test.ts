@@ -332,7 +332,7 @@ it("worktree の排他を解放してから Codex の番 ID を記録し、取�
   const f = fixture();
   f.database.sqlite
     .prepare(
-      "INSERT INTO projects (id,name,path,default_branch,provider) VALUES ('p','project',?,'main','codex')",
+      "INSERT INTO projects (id,name,path,default_branch,provider,workspace_id) VALUES ('p','project',?,'main','codex','w')",
     )
     .run(f.home);
   f.database.sqlite

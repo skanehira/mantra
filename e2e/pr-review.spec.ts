@@ -45,7 +45,7 @@ const test = base.extend<{ reviewIssue: string }>({
       const at = Date.now();
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO projects(id,name,path,default_branch,uses_github) VALUES (?, ?, ?, 'main', 1)",
+          "INSERT INTO projects(id,name,path,default_branch,uses_github,workspace_id) VALUES (?, ?, ?, 'main', 1,'01J0000000000000000000000W')",
         ).run(projectId, "予約の管理", fixture.cwd);
         db.prepare(
           "INSERT INTO issues(id,project_id,number,title,state,stop_reason,confirm_before_merge,pr_url,created_at,updated_at) VALUES (?, ?, ?, ?, 'stopped', 'merge_confirm', 1, ?, ?, ?)",

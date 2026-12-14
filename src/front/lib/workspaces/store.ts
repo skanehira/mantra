@@ -3,7 +3,6 @@ import type { ServerMessage } from "../../../shared/ws";
 import {
   allWorkspacesId,
   allWorkspacesName,
-  defaultWorkspaceId,
   type Workspace,
   type WorkspaceTarget,
 } from "../../../shared/api/workspaces";
@@ -28,7 +27,12 @@ export type WorkspaceDisplay = {
   note?: { projectId: string; text: string };
   sameScreen?: boolean;
   pushHistory?: boolean;
+  notification?: { id: string; opened: boolean };
 };
+export const notificationWorkspaceDeleted =
+  "通知のワークスペースは削除されています。通知の一覧から開き直してください。";
+export const notificationTargetMissing =
+  "通知の対象をこのワークスペースで開けませんでした。別のワークスペースに移ったか、消えています。";
 type InboxCheck = { signal: AbortSignal; subscribe: () => Promise<boolean> };
 type SavedProject = { project: string; note?: string };
 type Destination = {
@@ -39,12 +43,15 @@ type Destination = {
   deleted?: boolean;
   saved?: SavedProject & { workspaceId: string };
   navigation?: { push: boolean; state: HistoryEntry };
+  notification?: string;
 };
 type Snapshot = {
   spaces: Workspace[];
   selected: Workspace | null;
   failed: boolean;
   deleted?: boolean;
+  notice?: string;
+  empty?: boolean;
 };
 export type HistoryEntry = {
   workspaceId?: string;
@@ -202,7 +209,7 @@ export function createWorkspaceStore({
     }
     if (updateMove(response) === "verify") await refresh();
   }
-  function publish(spaces: Workspace[], selected: Workspace | null) {
+  function publish(spaces: Workspace[], selected: Workspace | null, notice?: string) {
     if (moveState.phase !== "closed") {
       const { destination, source } = moveState;
       const before = snapshot.spaces.find((space) => space.id === source);
@@ -220,6 +227,10 @@ export function createWorkspaceStore({
       failed: state.failed,
       ...(!selected && !state.failed && destination.id !== null && spaces.length
         ? { deleted: true }
+        : {}),
+      ...(notice ? { notice } : {}),
+      ...(!selected && !state.failed && state.phase === "unselected" && receivedChoices?.size === 0
+        ? { empty: true }
         : {}),
     };
     listeners.forEach((listener) => listener());
@@ -259,7 +270,6 @@ export function createWorkspaceStore({
       const space =
         moved ??
         choices.find((s) => s.id === target.id) ??
-        (target.deleted ? spaces.find((s) => s.id === defaultWorkspaceId) : undefined) ??
         (firstVisit && spaces.length === 1 ? spaces[0] : undefined);
       const revision = space ? memberships.get(space.id)!.revision : 0;
       const next =
@@ -288,7 +298,11 @@ export function createWorkspaceStore({
       if (!space) {
         if (target.id === null && spaces.length > 1) storage.setItem(choicesShownKey, "1");
         confirmed = undefined;
-        publish(deleting === operation ? [] : spaces, null);
+        publish(
+          deleting === operation ? [] : spaces,
+          null,
+          target.notification ? notificationWorkspaceDeleted : undefined,
+        );
         display(null);
         return;
       }
@@ -322,6 +336,9 @@ export function createWorkspaceStore({
           ...(permitted && target.navigation?.push ? { pushHistory: true } : {}),
           ...(moved && saved?.note ? { note: { projectId: saved.project, text: saved.note } } : {}),
           ...(resuming && permitted && target.id === space.id ? { sameScreen: true } : {}),
+          ...(target.notification
+            ? { notification: { id: target.notification, opened: permitted } }
+            : {}),
         });
     } catch {
       fail(request);
@@ -445,6 +462,14 @@ export function createWorkspaceStore({
       operation++;
       storage.setItem(selectionKey, id);
       return verify({ type: "switch" }, { id, url: "/", reset: true });
+    },
+    async openNotification(this: void, id: string, url: string, notification: string) {
+      if (!snapshot.spaces.some((space) => space.id === id)) return false;
+      if (moveState.phase !== "closed") updateMove({ type: "navigate" });
+      operation++;
+      storage.setItem(selectionKey, id);
+      await verify({ type: "switch" }, { id, url, reset: true, notification });
+      return true;
     },
     navigate(
       this: void,

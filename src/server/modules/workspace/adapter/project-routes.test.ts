@@ -39,6 +39,8 @@ import { FakeGit } from "../../../../test/fake-git";
 import { WorkspaceClock } from "./worktree-conversation-test-support";
 import { directoriesIn, testEnvironment } from "../../../../test/directories";
 
+const initialId = "01J0000000000000000000000W";
+const secondId = "00000000000000000000000001";
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -81,6 +83,7 @@ async function fixture(
   fake.init(repository, { files: { "README.md": "fixture\n" } });
   const database = openMigratedDatabase(home);
   cleanups.push(() => database.close());
+  database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '仕事', 0)").run(initialId);
   const clock = new WorkspaceClock();
   const environment = testEnvironment(home);
   const agent = new ScriptedAgent({
@@ -264,7 +267,11 @@ async function fixture(
     return { status: response.status, body: await response.json().catch(() => null) };
   }
   const register = (path = repository, name?: string) =>
-    request("/api/projects", "POST", { path, ...(name === undefined ? {} : { name }) });
+    request("/api/projects", "POST", {
+      path,
+      workspaceId: initialId,
+      ...(name === undefined ? {} : { name }),
+    });
   async function start(
     message: string,
     state: "working" | "usage_limited" | "idle",
@@ -1256,6 +1263,7 @@ it("独立対照: 再登録後に新しく判断待ちへ進んだissueは画面
         body: "設計の承認を待っています",
         url: "/issues/new-i",
         created_at: "1970-01-01T00:00:02.000Z",
+        workspace: { id: initialId, name: "仕事" },
       },
     ]);
   } finally {
@@ -1306,6 +1314,7 @@ it("同じissueの再登録時の待機を記録しても、次に承認待ち�
         body: "設計の承認を待っています",
         url: "/issues/existing-i",
         created_at: "1970-01-01T00:00:02.000Z",
+        workspace: { id: initialId, name: "仕事" },
       },
     ]);
   } finally {
@@ -1643,8 +1652,6 @@ it("プロバイダーのモデルの一覧をランナーから読み、未知�
   });
 });
 
-const initialId = "00000000000000000000000000";
-const secondId = "00000000000000000000000001";
 it("名前をコードポイントで数え、空・改行・制御文字・41 文字・重複を断り、空の所属先も作成順で返す", async () => {
   const { request, messages } = await fixture();
   const create = (name: string) => request("/api/workspaces", "POST", { name });
@@ -1676,7 +1683,7 @@ it("名前をコードポイントで数え、空・改行・制御文字・41 �
   expect(await request("/api/workspaces")).toEqual({
     status: 200,
     body: {
-      workspaces: [{ id: initialId, name: "デフォルト", projectIds: [] }, first.body, next.body],
+      workspaces: [{ id: initialId, name: "仕事", projectIds: [] }, first.body, next.body],
     },
   });
 });
@@ -1689,7 +1696,7 @@ it("前後の空白を除いた名前が「すべてのワークスペース」�
   });
   expect([messages, (await request("/api/workspaces")).body]).toEqual([
     [],
-    { workspaces: [{ id: initialId, name: "デフォルト", projectIds: [] }] },
+    { workspaces: [{ id: initialId, name: "仕事", projectIds: [] }] },
   ]);
 });
 
@@ -1721,7 +1728,7 @@ it("所属だけを移し、元の所属を前提にした更新と重複登録�
     status: 200,
     body: {
       workspaces: [
-        { id: initialId, name: "デフォルト", projectIds: ["p1"] },
+        { id: initialId, name: "仕事", projectIds: ["p1"] },
         { id: secondId, name: "個人", projectIds: [] },
       ],
     },
@@ -1742,21 +1749,29 @@ it("移動は両方の所属先のみ指定でき、存在しない所属先で�
   ] as const)
     expect((await request("/api/projects/p1", "PATCH", body)).status).toBe(status);
 });
-it("解除後に指定した所属先に同じプロジェクトと会話を戻し、省略時はその所属先を使う", async () => {
+it("解除後に指定した所属先に同じプロジェクトと会話を戻し、所属先を省略した復元は断って解除のまま残す", async () => {
   const { request, repository, register, database, start } = await fixture();
   database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
   await register();
   const conversation = await start("done", "idle");
   const contains = () =>
     request("/api/workspaces/" + secondId + "/contains?kind=conversation&target=" + conversation);
-  for (const extra of [{ workspaceId: secondId }, {}]) {
-    await request("/api/projects/p1", "DELETE");
-    expect(await contains()).toEqual({ status: 200, body: { included: false } });
-    expect((await request("/api/projects", "POST", { path: repository, ...extra })).status).toBe(
-      200,
-    );
-    expect(await contains()).toEqual({ status: 200, body: { included: true } });
-  }
+  await request("/api/projects/p1", "DELETE");
+  expect(await contains()).toEqual({ status: 200, body: { included: false } });
+  expect((await request("/api/projects", "POST", { path: repository })).status).toBe(400);
+  expect(await request("/api/workspaces")).toEqual({
+    status: 200,
+    body: {
+      workspaces: [
+        { id: initialId, name: "仕事", projectIds: [] },
+        { id: secondId, name: "個人", projectIds: [] },
+      ],
+    },
+  });
+  expect(
+    (await request("/api/projects", "POST", { path: repository, workspaceId: secondId })).status,
+  ).toBe(200);
+  expect(await contains()).toEqual({ status: 200, body: { included: true } });
 });
 
 it("ツリー、未読の要対応、検索、通知、利用量は所属が一致するものを集計し、指定なしなら両方を返す", async () => {
@@ -2029,62 +2044,53 @@ it("移動元で登録中の ID と名前だけを登録順に返し、空と消
   expect((await request("/api/workspaces/00000000000000000000000002/projects")).status).toBe(404);
 });
 
-it("削除すると実行中の会話、未読、設定と解除状態を保ち、全件を移して登録中の分だけ一括配信する", async () => {
-  const { request, db, messages, repository, calls, start, runner } = await workspaceFixture();
-  await request("/api/projects", "POST", { path: repository, workspaceId: secondId });
-  const id = await start("進行中", "working");
-  const history = () => db.prepare("SELECT * FROM conversations WHERE id=?").get(id);
-  const projects = () =>
-    db.prepare("SELECT * FROM projects ORDER BY rowid").all() as { settings_revision: number }[];
-  const before = projects();
-  await vi.waitFor(() => expect(history()).toMatchObject({ last_seq: 2 }));
-  const conversation = history();
-  messages.length = calls.length = 0;
-  expect(await request(workspacePath, "DELETE", { expectedProjectIds: ["a", "p1", "z"] })).toEqual({
-    status: 204,
-    body: null,
-  });
-  expect(projects()).toEqual(
-    before.map((row) => ({
-      ...row,
-      workspace_id: initialId,
-      settings_revision: row.settings_revision + 1,
-    })),
-  );
-  expect(history()).toEqual(conversation);
-  expect(runner.runtime.store.get(id)?.runState).toBe("working");
-  expect(messages).toEqual([
-    {
-      topic: "inbox",
-      type: "changed",
-      seq: expect.any(Number),
-      payload: { conversation_ids: [], issue_ids: [], project_ids: ["z", "a", "p1"] },
+it("登録中のプロジェクトがあるワークスペースの削除を件数を添えて断り、何も変えずに配信もしない", async () => {
+  const { request, db, messages, calls } = await workspaceFixture();
+  const before = db.prepare("SELECT * FROM projects").all();
+  expect(await request(workspacePath, "DELETE")).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message:
+          "「個人」には登録中のプロジェクトが 2 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。",
+      },
     },
-  ]);
-  expect(calls).toEqual(
-    ["z", "old", "a", "p1"].map((project_id) => ({
-      method: "POST",
-      path: "/flow/notify",
-      input: { project_id },
-    })),
-  );
-  expect((await request(workspacePath + "/projects")).status).toBe(404);
-  expect(await request("/api/workspaces", "POST", { name: "個人" })).toEqual({
-    status: 201,
-    body: { id: "p2", name: "個人", projectIds: [] },
   });
+  expect(db.prepare("SELECT * FROM projects").all()).toEqual(before);
+  expect((await request(workspacePath + "/projects")).status).toBe(200);
+  expect([messages, calls]).toEqual([[], []]);
 });
 
-it("デフォルトの削除を拒み、空の削除でも一覧の変更を配信する", async () => {
-  const { database, request, messages } = await fixture();
-  database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
-  const body = { expectedProjectIds: [] };
-  expect(await request("/api/workspaces/" + initialId, "DELETE", body)).toEqual({
-    status: 409,
-    body: { error: { code: "conflict", message: "デフォルトは削除できません。" } },
-  });
-  expect((await request(workspacePath, "DELETE", body)).status).toBe(204);
-  expect((await request(workspacePath, "DELETE", body)).status).toBe(404);
+async function removedOnlyFixture() {
+  const f = await fixture();
+  const db = f.database.sqlite;
+  db.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
+  expect(
+    (await f.request("/api/projects", "POST", { path: f.repository, workspaceId: secondId }))
+      .status,
+  ).toBe(201);
+  const conversation = await f.start("done", "idle");
+  expect((await f.request("/api/projects/p1", "DELETE")).status).toBe(200);
+  f.messages.length = f.calls.length = 0;
+  return { ...f, db, conversation };
+}
+
+it("解除済みのプロジェクトだけのワークスペースを削除すると所属を空にして履歴を残し、登録し直すと選んだワークスペースに入る", async () => {
+  const { request, db, messages, calls, repository, conversation } = await removedOnlyFixture();
+  const project = () =>
+    db.prepare("SELECT * FROM projects WHERE id='p1'").get() as Record<string, unknown>;
+  const history = () => db.prepare("SELECT * FROM conversations WHERE id=?").get(conversation);
+  const [beforeProject, beforeHistory] = [project(), history()];
+  expect(await request(workspacePath, "DELETE")).toEqual({ status: 204, body: null });
+  expect([project(), history()]).toEqual([
+    {
+      ...beforeProject,
+      workspace_id: null,
+      settings_revision: (beforeProject.settings_revision as number) + 1,
+    },
+    beforeHistory,
+  ]);
   expect(messages).toEqual([
     {
       topic: "inbox",
@@ -2093,61 +2099,56 @@ it("デフォルトの削除を拒み、空の削除でも一覧の変更を配�
       payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
     },
   ]);
-});
-
-it("削除する所属先、確認した ID の欠落、空文字、重複、余分な項目は形式違反として退ける", async () => {
-  const { request, messages } = await workspaceFixture();
+  expect(calls).toEqual([{ method: "POST", path: "/flow/notify", input: { project_id: "p1" } }]);
   expect(
-    (await request("/api/workspaces/invalid", "DELETE", { expectedProjectIds: [] })).status,
-  ).toBe(400);
-  for (const body of [
-    {},
-    { expectedProjectIds: [""] },
-    { expectedProjectIds: ["z", "z"] },
-    { expectedProjectIds: ["z", "a"], workspaceId: initialId },
-  ]) {
-    expect((await request(workspacePath, "DELETE", body)).status).toBe(400);
-  }
-  expect(messages).toEqual([]);
+    (await request("/api/projects", "POST", { path: repository, workspaceId: initialId })).status,
+  ).toBe(200);
+  expect(
+    await request(
+      "/api/workspaces/" + initialId + "/contains?kind=conversation&target=" + conversation,
+    ),
+  ).toEqual({ status: 200, body: { included: true } });
 });
 
-it("確認時と件数が同じでも登録中の ID の入れ替わりを検出して削除を断る", async () => {
-  const { request, messages, db } = await workspaceFixture();
-  const before = db.prepare("SELECT * FROM projects").all();
-  expect(await request(workspacePath, "DELETE", { expectedProjectIds: ["old", "a"] })).toEqual({
-    status: 409,
-    body: {
-      error: { code: "conflict", message: "所属が変わりました。もう一度確認してください。" },
-    },
+it("空なら最後の 1 つのワークスペースも削除でき、同じ名前で別の ID のワークスペースを作り直せる", async () => {
+  const { request, messages } = await fixture();
+  expect((await request("/api/workspaces/invalid", "DELETE")).status).toBe(400);
+  expect(await request("/api/workspaces/" + initialId, "DELETE")).toEqual({
+    status: 204,
+    body: null,
   });
-  expect(db.prepare("SELECT * FROM projects").all()).toEqual(before);
-  expect((await request(workspacePath + "/projects")).status).toBe(200);
-  expect(messages).toEqual([]);
+  expect((await request("/api/workspaces/" + initialId, "DELETE")).status).toBe(404);
+  expect(messages).toEqual([
+    {
+      topic: "inbox",
+      type: "changed",
+      seq: expect.any(Number),
+      payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
+    },
+  ]);
+  expect((await request("/api/workspaces")).body).toEqual({ workspaces: [] });
+  expect(await request("/api/workspaces", "POST", { name: "仕事" })).toEqual({
+    status: 201,
+    body: { id: "p1", name: "仕事", projectIds: [] },
+  });
 });
 
-it.each([
-  ["デフォルトの欠落", "DELETE FROM workspaces WHERE id='" + initialId + "'"],
-  [
-    "移動後の削除失敗",
+it("削除の保存が途中で失敗したら所属の変更も取り消し、配信しない", async () => {
+  const { request, messages, db, calls } = await removedOnlyFixture();
+  db.exec(
     "CREATE TRIGGER reject BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT, 'fail'); END",
-  ],
-])("%s では移動と削除を取り消し、配信しない", async (_, sql) => {
-  const { request, messages, db, calls } = await workspaceFixture();
-  db.exec(sql);
-  const before = db.prepare("SELECT * FROM projects").all();
-  expect((await request(workspacePath, "DELETE", { expectedProjectIds: ["z", "a"] })).status).toBe(
-    500,
   );
+  const before = db.prepare("SELECT * FROM projects").all();
+  expect((await request(workspacePath, "DELETE")).status).toBe(500);
   expect(db.prepare("SELECT * FROM projects").all()).toEqual(before);
   expect((await request(workspacePath + "/projects")).status).toBe(200);
-  expect(messages).toEqual([]);
-  expect(calls).toEqual([]);
+  expect([messages, calls]).toEqual([[], []]);
 });
 
 it.each(["配信が先", "応答が先", "応答断"])(
-  "削除で%sのとき、成功を確認したタブだけがデフォルトの一覧を開き、他のタブは再読み込み後も選び直す",
+  "削除で%sのとき、操作したタブもほかのタブも別の所属先を自動で開かず、再読み込み後も表示先の名前を選び直す",
   async (order) => {
-    const { fetchApi, messages } = await workspaceFixture();
+    const { fetchApi, messages } = await removedOnlyFixture();
     const api = createWorkspaceApi(async (path, init) => {
       if (typeof path !== "string") throw new Error("URL が必要です");
       return fetchApi(
@@ -2169,7 +2170,7 @@ it.each(["配信が先", "応答が先", "応答断"])(
         },
         display: (screen) => screens.push(screen),
       });
-      await tab.open("/projects/z");
+      await tab.open("/");
       return {
         tab,
         screen: () => screens.at(-1),
@@ -2197,27 +2198,13 @@ it.each(["配信が先", "応答が先", "応答断"])(
     else expect(pendingScreens).toEqual([null, null]);
     await other.tab.open("/");
     await other.tab.reconnect();
-    await other.tab.navigate("/projects/z", () => {}, { workspaceId: secondId });
-    expect([other.selection(), other.screen(), other.tab.snapshot().spaces]).toEqual([
-      secondId,
-      null,
-      [{ id: initialId, name: "デフォルト", projectIds: ["z", "a"] }],
-    ]);
-    if (order === "応答断") {
-      expect([first.selection(), first.screen(), first.tab.snapshot().spaces]).toEqual([
+    await other.tab.navigate("/", () => {}, { workspaceId: secondId });
+    const remaining = [{ id: initialId, name: "仕事", projectIds: [] }];
+    for (const tab of [first, other])
+      expect([tab.selection(), tab.screen(), tab.tab.snapshot()]).toEqual([
         secondId,
         null,
-        other.tab.snapshot().spaces,
+        { spaces: remaining, selected: null, failed: false, deleted: true },
       ]);
-    } else {
-      expect([first.selection(), first.screen()]).toEqual([
-        initialId,
-        {
-          space: { id: initialId, name: "デフォルト", projectIds: ["z", "a"] },
-          url: "/",
-          reset: true,
-        },
-      ]);
-    }
   },
 );

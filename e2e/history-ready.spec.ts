@@ -16,18 +16,12 @@ test.beforeAll(() => {
   const home = process.env.SUKUNA_E2E_HOME!;
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
-  db.prepare("INSERT INTO projects(id,name,path,default_branch) VALUES (?,?,?,?)").run(
-    project,
-    "a-history-shop",
-    join(home, "history-shop"),
-    "main",
-  );
-  db.prepare("INSERT INTO projects(id,name,path,default_branch) VALUES (?,?,?,?)").run(
-    otherProject,
-    "z-history-docs",
-    join(home, "history-docs"),
-    "main",
-  );
+  db.prepare(
+    "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?,?,?,?,'01J0000000000000000000000W')",
+  ).run(project, "a-history-shop", join(home, "history-shop"), "main");
+  db.prepare(
+    "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?,?,?,?,'01J0000000000000000000000W')",
+  ).run(otherProject, "z-history-docs", join(home, "history-docs"), "main");
   for (const [id, title] of [
     [first, "元の会話"],
     [target, "履歴の会話"],
