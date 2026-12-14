@@ -20,7 +20,12 @@ it.each([
     title: "在庫の調査",
   },
   { case: "40 文字はそのまま", reply: "😀".repeat(40), title: "😀".repeat(40) },
-  { case: "41 文字は先頭の 40 文字にする", reply: "😀".repeat(41), title: "😀".repeat(40) },
+  { case: "41 文字なら変えない", reply: "😀".repeat(41), title: null },
+  {
+    case: "指示への返事なら変えない",
+    reply: "はい、AGENTS.md に書くのが適切だと思います。ただ、先にファイルを開いて確かめます。",
+    title: null,
+  },
   { case: "空白だけなら変えない", reply: "  \n \n", title: null },
   { case: "引用符を除いて空なら変えない", reply: "「」", title: null },
 ])("要約の返りが $case とき、題名は $title になる", ({ reply, title }) => {

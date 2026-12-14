@@ -23,6 +23,7 @@ export function summaryTitle(reply: string): string | null {
     .map((part) => part.trim())
     .find((part) => part !== "");
   if (line === undefined) return null;
-  const title = head(unquote(line.replace(/[。.]$/, "")), titleLength);
-  return title === "" ? null : title;
+  const title = unquote(line.replace(/[。.]$/, ""));
+  const length = Array.from(title).length;
+  return length === 0 || length > titleLength ? null : title;
 }
