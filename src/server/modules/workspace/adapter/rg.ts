@@ -23,7 +23,7 @@ const matchSchema = z.object({
   }),
 });
 
-const searchClock: SearchClockPort = {
+export const searchClock: SearchClockPort = {
   schedule: (callback, milliseconds) => {
     const timer = setTimeout(callback, milliseconds);
     return () => clearTimeout(timer);

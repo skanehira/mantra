@@ -144,6 +144,7 @@ const actionOrder = new Map(
     "files.tree",
     "files.folder-open",
     "files.folder-close",
+    "files.system-open",
     "files.grep",
     "search.open",
     "worktree.list",

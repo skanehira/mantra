@@ -63,6 +63,7 @@ const normal: [string, string][] = [
   ["zc", "files.folder-close"],
   ["l", "files.folder-open"],
   ["h", "files.folder-close"],
+  ["x", "files.system-open"],
   ["<C-a>", "field.increment"],
   ["<C-x>", "field.decrement"],
 ];

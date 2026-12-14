@@ -73,3 +73,6 @@ export const changesResponseSchema = z.strictObject({
   ),
 });
 export type ChangesResponse = z.infer<typeof changesResponseSchema>;
+export const openPathRequestSchema = z.strictObject({ path: z.string() });
+export const openPathResponseSchema = z.strictObject({ path: z.string() });
+export type OpenPathResponse = z.infer<typeof openPathResponseSchema>;

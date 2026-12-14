@@ -218,6 +218,20 @@ export function createFilesWorkspace({
       ? trees.get(treeKey(target.kind, target.id))
       : undefined;
   };
+  const openOnServer = async () => {
+    const target = currentTarget();
+    const path = currentTree()?.selected();
+    const rangeApi = target?.kind === "project" ? projectApi : api;
+    if (!target || !path || !rangeApi) return;
+    try {
+      const opened = await rangeApi.open(target.id, path);
+      controller.notify(`サーバーの Mac で開きました: ${opened.path}`);
+    } catch (error) {
+      controller.notify(error instanceof Error ? error.message : String(error), "error");
+      if (error instanceof ConversationApiError && error.status === 404)
+        trees.get(treeKey(target.kind, target.id))?.reload();
+    }
+  };
   const currentFile = () => {
     const route = currentRoute();
     return files.get(routeUrl(route));
@@ -396,6 +410,14 @@ export function createFilesWorkspace({
         action("files.folder-close", "フォルダを閉じる", () => currentTree()?.folder(false), [
           "file-tree",
         ]),
+        action(
+          "files.system-open",
+          "サーバーの Mac で開く",
+          () => {
+            void openOnServer();
+          },
+          ["file-tree"],
+        ),
         action("files.grep", "ファイルの中身を検索する", () => {
           if (requireSearchScope()) controller.openCommand("rg ");
         }),

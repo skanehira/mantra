@@ -7,7 +7,7 @@ import { BufferController } from "../../buffer/controller";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
-import type { FilesApi } from "../../lib/files/api";
+import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
@@ -187,6 +187,9 @@ function mount(
       ],
     }),
     threads: async () => [],
+    open: async () => {
+      throw new Error("サーバーの Mac で開く API は使わない");
+    },
     ...overrides,
   };
   let reconnect: (() => void) | undefined;
@@ -1109,6 +1112,107 @@ test("消えたファイルをツリーで選ぶと、主に失敗が出てツ�
     await buffer(/gone.md.*読み取り専用/, "ファイルがありません: gone.md");
     await waitFor(() => expect(tree.state.doc.toString()).toContain("README.md"));
     expect(tree.state.doc.toString()).not.toContain("gone.md");
+  } finally {
+    app.close();
+  }
+});
+
+function openOnServer(respond: () => Response) {
+  const requests: unknown[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    requests.push({
+      url,
+      method: init?.method,
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+    });
+    return respond();
+  });
+  return { open: createFilesApi(fetcher).open, requests };
+}
+
+test("（US-066）PC のファイルツリーでファイルかフォルダの行にカーソルを置いて x を押すと、サーバーの Mac でそれが開き、「サーバーの Mac で開きました: <パス>」が出る。メニューの行の x と主のウィンドウの x では何も送らない", async () => {
+  const { open, requests } = openOnServer(() => Response.json({ path: "README.md" }));
+  const app = mount({ open });
+  try {
+    const conversation = await buffer("会話: 予約", "詳しくは");
+    key(conversation, " ", "e");
+    const tree = await buffer("ファイル", "README.md");
+
+    select(tree, "AI が変えた箇所");
+    key(tree, "x");
+    select(tree, "README.md");
+    key(conversation, "x");
+    key(tree, "x");
+
+    await waitFor(() =>
+      expect(app.controller.snapshot().notice).toEqual({
+        message: "サーバーの Mac で開きました: README.md",
+        kind: "info",
+      }),
+    );
+    expect(requests).toEqual([
+      { url: "/api/conversations/c1/files/open", method: "POST", body: { path: "README.md" } },
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-066）x で開こうとしたファイルが無くなっていると、無いことが表示され、ファイルツリーが更新される", async () => {
+  const list = vi
+    .fn<FilesApi["list"]>()
+    .mockResolvedValueOnce({ files: ["gone.md"], changed: [], truncated: false })
+    .mockResolvedValue({ files: ["README.md"], changed: [], truncated: false });
+  const { open } = openOnServer(() =>
+    Response.json(
+      { error: { code: "not_found", message: "ファイルがありません: gone.md" } },
+      { status: 404 },
+    ),
+  );
+  const app = mount({ list, open });
+  try {
+    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    const tree = await buffer("ファイル", "gone.md");
+
+    select(tree, "gone.md");
+    key(tree, "x");
+
+    await waitFor(() => expect(tree.state.doc.toString()).toContain("README.md"));
+    expect({
+      notice: app.controller.snapshot().notice,
+      tree: tree.state.doc.toString().split("\n").slice(1),
+    }).toEqual({
+      notice: { message: "ファイルがありません: gone.md", kind: "error" },
+      tree: ["  README.md"],
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("x で開くのが 404 のほかの理由で失敗すると、その文を出し、ツリーは読み直さない", async () => {
+  const { open } = openOnServer(() =>
+    Response.json(
+      { error: { code: "internal", message: "open コマンドで開けませんでした: boom" } },
+      { status: 500 },
+    ),
+  );
+  const app = mount({ open });
+  try {
+    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    const tree = await buffer("ファイル", "README.md");
+
+    select(tree, "README.md");
+    key(tree, "x");
+
+    await waitFor(() =>
+      expect(app.controller.snapshot().notice).toEqual({
+        message: "open コマンドで開けませんでした: boom",
+        kind: "error",
+      }),
+    );
+    await act(async () => {});
+    expect(vi.mocked(app.api.list).mock.calls).toHaveLength(1);
   } finally {
     app.close();
   }

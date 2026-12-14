@@ -6,7 +6,7 @@ import { App, type ScreenLoader } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { createConversationApi } from "../../lib/conversation/api";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
-import type { FilesApi } from "../../lib/files/api";
+import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createStockApi } from "../../lib/stock/api";
@@ -23,6 +23,7 @@ const conversationFiles: FilesApi = {
   search: unused,
   changes: unused,
   threads: unused,
+  open: unused,
 };
 
 const closers: (() => void)[] = [];
@@ -75,6 +76,7 @@ function mount(initial: string, overrides: Partial<FilesApi> = {}) {
     ),
     changes: unused,
     threads: unused,
+    open: unused,
     ...overrides,
   };
   const fail = async () =>
@@ -265,4 +267,32 @@ test("プロジェクトの範囲の Markdown の相対パスの画像は、そ�
   });
 
   expect(sources).toEqual(["/api/projects/p1/files/image?path=docs%2Fimages%2Fa.png"]);
+});
+
+test("（US-066）プロジェクトのファイルツリーでフォルダの行に x を押すと、プロジェクトの範囲でそのフォルダを開き、「サーバーの Mac で開きました: <パス>」が出る", async () => {
+  const requests: unknown[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    requests.push({
+      url,
+      method: init?.method,
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+    });
+    return Response.json({ path: "docs" });
+  });
+  const app = mount("/projects/p1", { open: createFilesApi(fetcher, "projects").open });
+  key(await buffer("プロジェクト", "ボード"), " ", "e");
+  const tree = await buffer("ファイル", "▸ docs");
+
+  select(tree, "▸ docs");
+  key(tree, "x");
+
+  await waitFor(() =>
+    expect(app.controller.snapshot().notice).toEqual({
+      message: "サーバーの Mac で開きました: docs",
+      kind: "info",
+    }),
+  );
+  expect(requests).toEqual([
+    { url: "/api/projects/p1/files/open", method: "POST", body: { path: "docs" } },
+  ]);
 });
