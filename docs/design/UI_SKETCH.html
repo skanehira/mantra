@@ -507,6 +507,14 @@ const MD_IMAGES = mk([
   ["text", "[画像: 変更後 (予約の一覧)] [画像: 変更前]", { mdImage: true }],
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
+/* 開発者の発言に Markdown の記法がある会話。いまは記号のまま、文の行で出す */
+const USER_MD_SRC = ["依存を入れ直した。出力は次のとおり。", "```", "$ vp i", "Packages: +14 -10", "Done in 718ms using pnpm v11.28.5", "```", "**残りの手順**は次の 2 つ。", "- テストを流す", "- 結果を報告する"];
+const USER_MD = mk([
+  ["you", "あなた"],
+  ...USER_MD_SRC.map((t) => ["text", t]),
+  ["ai", "AI"],
+  ["text", "テストを流して、結果を報告します。"],
+]);
 const MD_MERMAID = mk([
   ["you", "あなた"],
   ["text", "予約の確定までの流れを図にして。"],
@@ -3323,6 +3331,7 @@ function PC() {
   const [showToolResults] = useState(() => once("pc.toolResults") ?? false);
   const [showMdImages] = useState(() => once("pc.mdImages") ?? false);
   const [showMermaid] = useState(() => once("pc.mermaid") ?? false);
+  const [showUserMd] = useState(() => once("pc.userMd") ?? false);
   const [openResults, setOpenResults] = useState(() => once("pc.openResults") ?? {});
   const resultOpen = (l) => Boolean(openResults[l.resultKey]);
   const [bufferDemo] = useState(() => once("pc.bufferDemo"));
@@ -3483,7 +3492,8 @@ function PC() {
   const toolResultsDemo = showToolResults && v.s === "conv";
   const mdImagesDemo = showMdImages && v.s === "conv";
   const mermaidDemo = showMermaid && v.s === "conv";
-  const rich = chat && !toolResultsDemo && !mdImagesDemo && !mermaidDemo && !working && !waitingShown && !stopped && (v.s === "issue" || (v.s === "conv" && v.project === "shop-api" && !v.conv));
+  const userMdDemo = showUserMd && v.s === "conv";
+  const rich = chat && !toolResultsDemo && !mdImagesDemo && !mermaidDemo && !userMdDemo && !working && !waitingShown && !stopped && (v.s === "issue" || (v.s === "conv" && v.project === "shop-api" && !v.conv));
   /* 質問と指示の送り先。会話か issue を開いていればそれ、ファイルなどを開いていれば、開く前の会話 */
   const chatV = [...hist].reverse().find((x) => x.s === "conv" || x.s === "issue");
   const dest = chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") ? (chatV.s === "conv" ? `会話: ${convName(chatV)}` : issueName(chatV)) : "";
@@ -3520,6 +3530,7 @@ function PC() {
     : toolResultsDemo ? TOOL_RESULTS
     : mdImagesDemo ? MD_IMAGES
     : mermaidDemo ? (showMermaid === "tall" ? MD_MERMAID_TALL : MD_MERMAID)
+    : userMdDemo ? USER_MD
     : rich ? [...CONV.flatMap((l) => (l.id === "q2" ? [l, ...(answers.q2 ? [{ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${answers.q2}` }] : [])]
         : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: answers.q2 ? "Q2 の回答を書き直す" : l.t }])
         : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
@@ -4170,7 +4181,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={toolResultsDemo || mdImagesDemo || mermaidDemo ? 0 : hasUnread(v) ? at("unread") : working ? WORKING.length - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? WORKING.length - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} />}
         </Frame>
@@ -4597,6 +4608,7 @@ function Phone() {
     if (s.p !== "inbox" && s.p !== "project") setListSample(null);
   }, [s.p]);
   const [tableView] = useState(() => once("phone.table"));
+  const [userMd] = useState(() => once("phone.userMd") ?? false);
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
   useEffect(() => { syncScreen(); }, [stack]);
   const [note, setNote] = useState(() => once("phone.note") || "");
@@ -4745,7 +4757,8 @@ function Phone() {
         </div>
         <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
           <div className="text-[12px] text-muted text-right mb-1"><span className="font-bold text-accent">あなた</span> · 8分前</div>
-          <p className="ml-auto w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">{CONV[at("mine")].t}</p>
+          {userMd ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">{USER_MD_SRC.join("\n")}</p>
+            : <p className="ml-auto w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">{CONV[at("mine")].t}</p>}
           <PImgs list={P_SHOTS.sent} right mark="phone-img:送った画像" onOpen={(k) => setViewer({ list: P_SHOTS.sent, k })} />
           {fresh === goKey(s.x.go) ? <div className="flex items-center gap-3 text-[12px] text-accent font-medium my-3"><span className="h-px flex-1 bg-line" />ここから未読<span className="h-px flex-1 bg-line" /></div> : <div className="h-3" />}
           <div className="border-l-2 border-line pl-3 space-y-2">
@@ -5210,6 +5223,7 @@ const SKETCH_VIEWS = {
   "phone-chat--md-fold-open": { width: 390, fold: { mobile: true, expanded: true } },
   "pc-conv--markdown-image": pc(CONV_V, null, { once: { "pc.mdImages": true } }),
   "pc-conv--mermaid": pc(CONV_V, null, { once: { "pc.mermaid": true } }),
+  "pc-conv--user-markdown": pc(CONV_V, null, { once: { "pc.userMd": true } }),
   "pc-conv--mermaid-modal": pc(CONV_V, null, { once: { "pc.mermaid": true, "pc.viewer": { k: 1, n: 1, diagram: true } } }),
   "pc-conv--mermaid-modal-tall": pc(CONV_V, null, { once: { "pc.mermaid": "tall", "pc.viewer": { k: 1, n: 1, diagram: true, tall: true } } }),
   "pc-conv--tool-group-open": pc(CONV_V, null, { once: { "pc.toolResults": true, "pc.openResults": { tools: true } } }),
@@ -5332,6 +5346,7 @@ const SKETCH_VIEWS = {
   "phone-chat--images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.attach": true } }),
   "phone-chat--image-viewer": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.viewer": true } }),
   "phone-chat--diagram-viewer": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.viewer": "diagram" } }),
+  "phone-chat--user-markdown": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.userMd": true } }),
   "phone-chat--table": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "top" } }),
   "phone-chat--table-scrolled": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "scrolled" } }),
   "phone-chat--table-images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "images" } }),
