@@ -336,10 +336,9 @@ export function createConversationWorkspace(
     issueSession = session;
     currentIssueMonitor = monitor;
     const conversation = session.snapshot().data?.conversation;
-    const leaveStock =
-      conversation?.kind === "design" && conversation.issueId
-        ? stock?.enterIssue(conversation, conversation.issueId)
-        : undefined;
+    const leaveStock = conversation?.issueId
+      ? stock?.enterIssue(conversation, conversation.issueId)
+      : undefined;
     if (!leaveStock) stock?.leave();
     const stop = subscribe(session);
     controller.update({});
