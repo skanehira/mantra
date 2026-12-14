@@ -7,6 +7,10 @@ import { isThreadRight, type RightView } from "../../buffer/right-window";
 import { StockWindow, stockView, type PublishStock } from "../../components/stock/StockWindow";
 import { ThreadList, threadListView } from "../../components/stock/ThreadList";
 import { ThreadWindow, stockThreadView } from "../../components/stock/ThreadWindow";
+import {
+  observeOverflow as observeOverflowOnScreen,
+  type ObserveOverflow,
+} from "../../components/stock/thread-parts";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { stockQuoteViews as quoteViews, stockUndoViews as undoViews } from "../conversation/keymap";
 import { ConversationApiError } from "../conversation/api";
@@ -68,6 +72,7 @@ export function createStockWorkspace({
   refreshProvider,
   prepareThread: prepareThreadSession,
   launchSeq,
+  observeOverflow = observeOverflowOnScreen,
 }: {
   api: StockApi;
   controller: BufferController;
@@ -83,6 +88,7 @@ export function createStockWorkspace({
   openFile(this: void, id: string, path: string, line: number, col: number): void | Promise<void>;
   prepareThread?(this: void, session: ConversationSession, parentId: string): void;
   launchSeq?(this: void, conversationId: string, seq: number): number | null;
+  observeOverflow?: ObserveOverflow;
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
@@ -271,7 +277,7 @@ export function createStockWorkspace({
     const right = shownRight();
     const focused = controller.focusedPlace();
     return (threadIds: string[]) => {
-      const [first, ...others] = [...threadIds].sort();
+      const [first, ...others] = [...threadIds].sort().reverse();
       if (
         first === undefined ||
         current()?.stock !== stock ||
@@ -718,6 +724,7 @@ export function createStockWorkspace({
             stock={stock}
             title={scope.title}
             open={pickThread}
+            now={() => env.now()}
             cursor={cursor}
           />
         );
@@ -739,6 +746,8 @@ export function createStockWorkspace({
             jump={jumpThread}
             finished={finishThread}
             missing={missingThread}
+            now={() => env.now()}
+            observeQuestion={observeOverflow}
           />
         );
       }

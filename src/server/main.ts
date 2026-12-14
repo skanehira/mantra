@@ -174,6 +174,12 @@ const server = serve(
         () => getDatabase().db,
         (id) =>
           getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["recap"] }),
+        (parentId) =>
+          getWsHub().notice({
+            kind: "conversation_parts",
+            conversation_id: parentId,
+            parts: ["threads"],
+          }),
       ),
       ime: getImeDependencies(env.anthyDictionary),
     }).fetch,

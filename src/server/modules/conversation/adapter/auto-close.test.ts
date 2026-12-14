@@ -134,6 +134,7 @@ beforeAll(async () => {
     recap: createRecapDependencies(
       () => getDatabase().db,
       () => {},
+      () => {},
     ),
   });
 });

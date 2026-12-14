@@ -4,9 +4,11 @@ import { createRecapRepository } from "./repository";
 export function createRecapDependencies(
   database: () => OpenedDatabase["db"],
   changed: (id: string) => void,
+  threadsChanged: (parentId: string) => void,
 ): RecapDependencies {
   return {
     repository: createRecapRepository(database),
     changed,
+    threadsChanged,
   };
 }

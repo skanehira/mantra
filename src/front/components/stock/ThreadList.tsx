@@ -4,46 +4,64 @@ import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
 import type { StockSession } from "../../lib/stock/session";
 import { ItemWindow } from "../../items/ItemWindow";
-import { quotePreview } from "./StockWindow";
+import { ThreadCard, ThreadSectionHead, threadGroups, threadParts } from "./thread-parts";
 
 export const threadListView = "stock-thread-list";
-const states = {
-  idle: "指示待ち",
-  working: "作業中",
-  waiting_answer: "判断待ち",
-  waiting_permission: "判断待ち",
-  stopped: "止まった",
-  failed: "失敗",
-  usage_limited: "利用枠切れ",
-} satisfies Record<Thread["runState"], string>;
+
+function sectionLines(
+  label: string,
+  threads: Thread[],
+  now: number,
+  open: (thread: Thread) => void,
+): LineInfo[] {
+  if (!threads.length) return [];
+  return [
+    {
+      kind: "section",
+      text: `${label} ${threads.length}`,
+      node: () => <ThreadSectionHead label={label} count={threads.length} />,
+    },
+    ...threads.map((thread): LineInfo => ({
+      kind: "row",
+      id: thread.id,
+      text: threadParts(thread, now).join(" "),
+      node: () => <ThreadCard thread={thread} now={now} />,
+      open: () => open(thread),
+    })),
+  ];
+}
+
 export function ThreadList({
   stock,
   title,
   open,
+  now,
   cursor,
 }: {
   stock: StockSession;
   title: string;
   open(this: void, thread: Thread): void;
+  now(this: void): number;
   cursor?: { thread: string; afterLoad: number };
 }) {
   const state = useSyncExternalStore(stock.subscribe, stock.snapshot, stock.snapshot);
   const lines = useMemo(() => {
-    const rows: LineInfo[] = state.threads.flatMap((thread): LineInfo[] => [
-      {
-        kind: "row",
-        id: thread.id,
-        text: `${thread.closedAt === null ? "»" : "✓"} ${thread.title ?? "無題"}  ${thread.closedAt === null ? states[thread.runState] : "終了"}`,
-        open: () => open(thread),
-      },
-      ...quotePreview(thread.quote),
-    ]);
+    const at = now();
+    const { live, done } = threadGroups(state.threads);
+    const rows = [
+      ...sectionLines("進行中", live, at, open),
+      ...sectionLines("終了", done, at, open),
+    ];
     if (state.errors.threads)
       rows.push({ kind: "note", text: state.errors.threads.split("\n", 1)[0] });
     else if (!state.loaded.threads) rows.push({ kind: "skeleton", text: "読み込み中" });
-    else if (!rows.length) rows.push({ kind: "note", text: "この会話にスレッドはありません。" });
+    else if (!rows.length)
+      rows.push(
+        { kind: "note", text: "この会話にスレッドはありません。" },
+        { kind: "note", text: "質問をストックして送ると、質問ごとにスレッドが始まります。" },
+      );
     return rows;
-  }, [state, open]);
+  }, [state, open, now]);
   const cursorLine =
     cursor === undefined ? -1 : lines.findIndex((line) => line.id === cursor.thread);
   return (

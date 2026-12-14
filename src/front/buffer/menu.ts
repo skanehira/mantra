@@ -39,6 +39,21 @@ export function menuAt(
     ] ?? null
   );
 }
+export type OuterMenu<Button> = { before: readonly Button[]; after: readonly Button[] };
+export type NumberedMenu<Button> = { line: LineInfo; index: number } | { outer: Button } | null;
+
+export function numberedMenu<Button>(
+  lines: LineInfo[],
+  number: number,
+  outer: OuterMenu<Button>,
+): NumberedMenu<Button> {
+  if (number <= outer.before.length) return { outer: outer.before[number - 1] };
+  const inner = number - outer.before.length;
+  const chosen = menuAt(lines, inner);
+  if (chosen) return chosen;
+  const after = outer.after[inner - lines.filter((line) => line.kind === "menu").length - 1];
+  return after === undefined ? null : { outer: after };
+}
 export function numberMenus(lines: LineInfo[], start = 1): LineInfo[] {
   let number = start;
   return lines.map((line) => {
@@ -50,8 +65,8 @@ export function numberMenus(lines: LineInfo[], start = 1): LineInfo[] {
     return line.text === text && line.cols?.join("  ") === text ? line : { ...line, text, cols };
   });
 }
-export function numberMenuOperation(base: BufferContent, op: BufferOp): BufferOp {
-  let number = 1;
+export function numberMenuOperation(base: BufferContent, op: BufferOp, start = 1): BufferOp {
+  let number = start;
   const numbered = (lines: LineInfo[]) => {
     const result = numberMenus(lines, number);
     number += lines.filter((line) => line.kind === "menu").length;

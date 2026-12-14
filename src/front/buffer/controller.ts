@@ -23,7 +23,7 @@ import { PositionStore, type Jump, type SavedPosition } from "./position-store";
 import { RightWindow, type RightView } from "./right-window";
 import { JumpHistory } from "./jump-history";
 import { imageRun, type LineInfo, type LineKind, type OpenTarget } from "./line";
-import { menuAt, stepMenu } from "./menu";
+import { numberedMenu, stepMenu, type OuterMenu } from "./menu";
 import { findSeqLine } from "./seq-index";
 import type { ClipboardPort } from "./clipboard";
 import type { CompletionSpec } from "./completion-window";
@@ -258,6 +258,9 @@ type ActionInterceptor = {
   run(context: ActionContext): boolean | Promise<boolean>;
 };
 type WindowRegistration = { handle: WindowHandle; initialized: boolean };
+export type OuterButton = { open(this: void): void | Promise<void> };
+type OuterMenuRegistration = { view: string; menu: () => OuterMenu<OuterButton> };
+const noOuterMenu: OuterMenu<OuterButton> = { before: [], after: [] };
 type PendingJump = { opening: number; jump: Jump; target?: object; interaction: number };
 type Switching = { started: number; windows: ReadonlyMap<string, WindowRegistration> };
 type KeyWait = { delivered: number };
@@ -350,6 +353,7 @@ export class BufferController {
   private recordOpeners = new Map<string, RecordOpener>();
   private unfoldedLineSources = new Map<string, () => readonly LineInfo[]>();
   private pending = new Map<string, number>();
+  private outerMenus = new Map<string, OuterMenuRegistration>();
   private promptUpdate: ((text: string, cursorToEnd?: boolean) => void) | null = null;
   private promptFocus: ((insert: boolean) => void) | null = null;
   private promptImagesFocus: (() => void) | null = null;
@@ -725,12 +729,42 @@ export class BufferController {
   private numberedLines?: LineInfo[];
   private prefixTargets = new Set<string>();
   private prefixView = "";
-  private currentMenu(line: LineInfo | undefined, view: string): boolean {
+  private currentMenu(line: LineInfo | undefined, view: string, side: string): boolean {
     const target = line?.menuTarget;
     if (target && (!line.action || target !== this.menuTarget(line.action, view))) return false;
-    return (
-      !this.numberedLines ||
-      menuAt(this.numberedLines, Number(this.state.number))?.line.menuTarget === target
+    if (!this.numberedLines) return true;
+    const numbered = numberedMenu(
+      this.numberedLines,
+      Number(this.state.number),
+      this.outerMenu(side, view),
+    );
+    return (numbered && "line" in numbered ? numbered.line.menuTarget : undefined) === target;
+  }
+  registerOuterMenu(side: string, view: string, menu: () => OuterMenu<OuterButton>): () => void {
+    const registration = { view, menu };
+    this.outerMenus.set(side, registration);
+    return () => {
+      if (this.outerMenus.get(side) === registration) this.outerMenus.delete(side);
+    };
+  }
+  private outerMenu(side: string, view: string | undefined): OuterMenu<OuterButton> {
+    const registration = this.outerMenus.get(side);
+    return registration && registration.view === view ? registration.menu() : noOuterMenu;
+  }
+  pressOuter(side: string, button: OuterButton): void {
+    if (!this.window(side) || this.busy(side) || this.state.confirmation) return;
+    this.focusFromPointer(side);
+    this.runOuter(side, button);
+  }
+  private runOuter(side: string, button: OuterButton): void {
+    void this.track(
+      this.runMenu(side, () =>
+        Promise.resolve()
+          .then(button.open)
+          .catch((error: unknown) => {
+            this.notify(error instanceof Error ? error.message : "開けませんでした", "error");
+          }),
+      ),
     );
   }
   private bindingTarget(view: string, entry: KeymapEntry): string | undefined {
@@ -740,11 +774,21 @@ export class BufferController {
       if (to.action === "open") {
         if (this.busy(this.state.active)) return;
         const handle = this.window(this.state.active);
-        const line =
+        const numbered =
           handle && this.state.number
-            ? menuAt(handle.lines(), Number(this.state.number))?.line
-            : this.currentLine();
-        if (!this.currentMenu(line, view)) return;
+            ? numberedMenu(
+                handle.lines(),
+                Number(this.state.number),
+                this.outerMenu(this.state.active, handle.view),
+              )
+            : undefined;
+        const line =
+          numbered === undefined
+            ? this.currentLine()
+            : numbered && "line" in numbered
+              ? numbered.line
+              : undefined;
+        if (!this.currentMenu(line, view, this.state.active)) return;
         target = line?.menuTarget;
       } else {
         target = this.menuTarget(to.action, view);
@@ -1311,12 +1355,17 @@ export class BufferController {
     if (!handle || this.busy(side)) return;
     const lines = handle.lines();
     const number = this.state.number;
-    const chosen = number
-      ? menuAt(lines, Number(number))
+    const numbered = number
+      ? numberedMenu(lines, Number(number), this.outerMenu(side, handle.view))
       : { line: lines[handle.position().line], index: handle.position().line };
-    const current = this.currentMenu(chosen?.line, handle.view);
+    const chosen = numbered && "line" in numbered ? numbered : null;
+    const current = this.currentMenu(chosen?.line, handle.view, side);
     this.update({ number: "" });
     if (!current) return;
+    if (numbered && "outer" in numbered) {
+      this.runOuter(side, numbered.outer);
+      return;
+    }
     if (number && !chosen) {
       this.notify(`${number} 番の操作は、この画面にありません`, "error");
       return;

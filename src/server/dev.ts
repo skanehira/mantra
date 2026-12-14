@@ -118,6 +118,12 @@ function createDevApp({
       () => getDatabase().db,
       (id) =>
         getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["recap"] }),
+      (parentId) =>
+        getWsHub().notice({
+          kind: "conversation_parts",
+          conversation_id: parentId,
+          parts: ["threads"],
+        }),
     ),
     ime: getImeDependencies(process.env.SUKUNA_ANTHY_DIC || null),
   });

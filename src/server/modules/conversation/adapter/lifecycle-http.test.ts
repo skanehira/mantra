@@ -172,6 +172,7 @@ async function fixture(
     recap: createRecapDependencies(
       () => database.db,
       () => {},
+      () => {},
     ),
     inbox: { repository: createInboxRepository(() => database.db), resetTime: String },
   });

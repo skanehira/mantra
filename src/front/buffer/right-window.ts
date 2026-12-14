@@ -38,6 +38,9 @@ export class RightWindow {
     if (this.current) this.stack = [...this.stack, this.current].slice(-20);
     this.current = next;
   }
+  previous(): RightView | null {
+    return this.stack.at(-1) ?? null;
+  }
   back(): RightView | null {
     this.revision++;
     this.current = this.stack.pop() ?? null;

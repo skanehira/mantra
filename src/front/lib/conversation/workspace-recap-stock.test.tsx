@@ -102,6 +102,8 @@ const thread = (id: string, title: string, closedAt: number | null): Thread => (
   runState: "working",
   closedAt,
   lastActivityAt: null,
+  latestAnswer: null,
+  unread: false,
 });
 const stockApi = {
   list: async () => [item("s1", "question", "期限は?"), item("s2", "instruction", "直して")],
@@ -214,12 +216,12 @@ it.each([
     view: "stock-thread-list",
     list: "スレッド: 決済",
     texts: [
-      "» 前提のスレッド  作業中",
-      "    > 前提のスレッドの箇所",
-      "✓ 別の問い  終了",
-      "    > 別の問いの箇所",
+      "進行中 1",
+      "作業中 前提のスレッド 前提のスレッドの箇所 回答はまだありません",
+      "終了 1",
+      "✓ 別の問い 0秒前",
     ],
-    cursor: ["» 前提のスレッド  作業中", "    > 前提のスレッドの箇所"],
+    cursor: ["作業中 前提のスレッド 前提のスレッドの箇所 回答はまだありません", "✓ 別の問い 0秒前"],
   },
 ])(
   "直近の「$row」の行で Enter を押すと、右にその一覧が開き、続けて j で一覧の行を移れる",

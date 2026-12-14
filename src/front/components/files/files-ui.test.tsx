@@ -1471,6 +1471,8 @@ test("スレッドの差分も開いているファイルの通知対象にし�
       runState: "idle",
       closedAt: null,
       lastActivityAt: null,
+      latestAnswer: null,
+      unread: false,
       quote: {
         kind: "conversation",
         mode: "line",
@@ -1634,6 +1636,8 @@ const arrivingThread: Awaited<ReturnType<FilesApi["threads"]>>[number] = {
   runState: "idle",
   closedAt: null,
   lastActivityAt: null,
+  latestAnswer: null,
+  unread: false,
   quote: {
     kind: "conversation",
     mode: "line",

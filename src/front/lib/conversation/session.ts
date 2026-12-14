@@ -784,6 +784,37 @@ export class ConversationSession {
     this.blocks.splice(index, 0, block);
     if (!this.loadingUnboundHistory) this.relayout(index, new Set([block]));
   }
+  private showOpening = false;
+  private hidesOpening(event: Event): boolean {
+    return (
+      !this.showOpening &&
+      this.view === "stock-thread" &&
+      event.type === "user_message" &&
+      event.payload.origin === "stock" &&
+      this.events.find((record) => record.type === "user_message") === event
+    );
+  }
+  showOpeningQuestion(show: boolean): void {
+    if (show === this.showOpening) return;
+    this.showOpening = show;
+    const block = this.blocks.find(
+      (entry) => entry.event.type === "user_message" && entry.event.payload.origin === "stock",
+    );
+    const data = this.state.data;
+    if (
+      !block ||
+      !data ||
+      this.blocks.find((entry) => entry.event.type === "user_message") !== block
+    )
+      return;
+    this.replaceBlock(
+      block,
+      this.hidesOpening(block.event)
+        ? []
+        : this.withImageOpeners(eventLines(block.event, this.id, data.conversation.cwd)),
+    );
+    this.emit();
+  }
   private replaceBlock(block: Block, lines: LineInfo[]): void {
     block.lines = lines;
     if (!this.loadingUnboundHistory) this.relayout(this.blocks.indexOf(block), new Set([block]));
@@ -847,14 +878,9 @@ export class ConversationSession {
       } else source = { follows };
     }
     if (event.type === "diff") this.installDiffAction(event.seq);
-    const openingQuestion =
-      this.view === "stock-thread" &&
-      event.type === "user_message" &&
-      event.payload.origin === "stock" &&
-      this.events.find((record) => record.type === "user_message") === event;
     this.append(
       event,
-      openingQuestion
+      this.hidesOpening(event)
         ? []
         : event.type === "diff"
           ? this.diffLines(event, data.conversation.cwd, false)
