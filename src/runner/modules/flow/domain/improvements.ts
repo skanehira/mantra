@@ -411,6 +411,7 @@ export type ImprovementRow = {
   replacedBy: string | null;
   error: string | null;
   watchResult: WatchResult | null;
+  regeneratingSince: number | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -432,5 +433,6 @@ export interface ImprovementRepository {
   finishApply(row: ImprovementRow, appliedAt: number, strength: LessonStrength | null): void;
   reject(row: ImprovementRow, reason: string | null, now: number): void;
   supersede(previous: ImprovementRow, next: ImprovementRow, note: string): void;
+  clearRegenerating(): string[];
   metrics(range: { from: number; to: number; projectId: string | null }): FullRow[];
 }

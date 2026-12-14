@@ -585,6 +585,7 @@ export const improvements = sqliteTable(
     replacedBy: text("replaced_by"),
     error: text("error"),
     watchResult: text("watch_result", { mode: "json" }).$type<WatchResult>(),
+    regeneratingSince: integer("regenerating_since"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

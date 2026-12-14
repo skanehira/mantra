@@ -55,6 +55,7 @@ const initial = {
       lastFullStartedAt: null,
       running: false,
       lastError: null,
+      progress: null,
     },
   },
 };

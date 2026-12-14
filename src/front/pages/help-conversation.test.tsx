@@ -37,6 +37,7 @@ const emptySettings: Settings = {
       lastFullStartedAt: null,
       running: false,
       lastError: null,
+      progress: null,
     },
   },
 };

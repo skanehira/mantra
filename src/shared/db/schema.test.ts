@@ -83,6 +83,7 @@ const expectedColumns: Record<string, string[]> = {
     "watch_result",
     "created_at",
     "updated_at",
+    "regenerating_since",
   ],
   workspaces: ["id", "name", "created_at"],
   projects: [

@@ -186,6 +186,7 @@ export function createImprovementOperations(deps: Dependencies) {
       const checked = operable(id);
       if (checked.isErr()) return err(checked.error);
       if (checked.value.kind === "revert") return err(improvementErrors.changed);
+      write(id, { regeneratingSince: deps.now() });
       regenerating.add(id);
       void enqueue(async () => {
         try {
@@ -195,11 +196,13 @@ export function createImprovementOperations(deps: Dependencies) {
           if (result.isErr()) write(id, { error: regenerateFailure + result.error.split("\n")[0] });
         } finally {
           regenerating.delete(id);
+          write(id, { regeneratingSince: null });
         }
       });
       return ok(undefined);
     },
     async recover() {
+      for (const id of repo.clearRegenerating()) deps.changed(id);
       for (const row of repo.list(["applying"])) {
         const landed =
           (await git.contains(row.repositoryPath, row.defaultBranch, row.headCommit)) ||

@@ -41,6 +41,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
           lastFullStartedAt: null,
           running: false,
           lastError: null,
+          progress: null,
         },
       },
     }),

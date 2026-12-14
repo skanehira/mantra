@@ -46,6 +46,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
         lastFullStartedAt: null,
         running: false,
         lastError: null,
+        progress: null,
       },
     },
   };

@@ -13,6 +13,9 @@ import { Tree, registerInboxNavigation, registerTreeActions } from "./tree";
 import { ItemWindow } from "../items/ItemWindow";
 import { press } from "../items/item-window.test-support";
 import { fullMotion, type Schedule } from "./working-line";
+import type { ImprovementItem } from "../../shared/api/improvements";
+import type { ImprovementState, ImprovementView } from "../../shared/settings/improvement";
+import type { ServerMessage } from "../../shared/ws";
 
 const noTerminals = { open: vi.fn(), end: vi.fn() };
 
@@ -886,4 +889,137 @@ it("ツリーの「改善案」を押すと、改善案の画面を開き、操�
     ["/improvements"],
     "main",
   ]);
+});
+
+describe("左のツリーの「改善案」の作業中の表示", () => {
+  const item = (id: string, state: ImprovementItem["state"], regenerating = false) => ({
+    id,
+    kind: "add" as const,
+    target: "harness" as const,
+    project: null,
+    title: id,
+    lessonStatement: "教訓",
+    evidenceCount: 2,
+    loosensVerification: false,
+    state,
+    error: null,
+    revertError: null,
+    regenerating,
+    createdAt: 1,
+  });
+  const view = (state: Partial<ImprovementState>): ImprovementView => ({
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: 1,
+      lastFinishedAt: null,
+      lastKind: "daily",
+      lastFullStartedAt: 1,
+      running: false,
+      lastError: null,
+      progress: null,
+      ...state,
+    },
+  });
+  async function improvementsTree(reduced: boolean) {
+    const timers = manualTimers();
+    const receivers = new Map<string, (message?: ServerMessage) => void>();
+    const loaded = {
+      items: [item("a", "open"), item("b", "open")],
+      view: view({ running: true, progress: { step: "propose", done: 3, total: 8 } }),
+    };
+    const improvements = createImprovementsStore({
+      api: { list: vi.fn(async () => loaded.items), detail: vi.fn() },
+      subscribe: (topic, receive) => {
+        receivers.set(topic, receive);
+        return () => receivers.delete(topic);
+      },
+      settings: async () => loaded.view,
+    });
+    const { store } = inboxFixture();
+    await act(async () => {
+      render(
+        <Layout
+          controller={new BufferController({})}
+          tree={
+            <Tree
+              store={store}
+              route={{ kind: "home" }}
+              terminals={noTerminals}
+              improvements={improvements}
+              motion={{ subscribe: () => () => {}, snapshot: () => reduced }}
+              schedule={timers.schedule}
+            />
+          }
+          main={<p>主</p>}
+        />,
+      );
+    });
+    const link = () => screen.getByRole("button", { name: /^改善案/ });
+    const shown = () => ({
+      name: link().getAttribute("aria-label"),
+      text: link().textContent,
+      bar: link().querySelector("[role=progressbar]")?.getAttribute("aria-valuenow") ?? null,
+    });
+    const receive = async (topic: string, next: Partial<typeof loaded>) => {
+      Object.assign(loaded, next);
+      await act(async () =>
+        receivers.get(topic)!({
+          topic,
+          seq: 1,
+          type: "settings_changed",
+          payload: {},
+        } as ServerMessage),
+      );
+    };
+    return { timers, shown, receive };
+  }
+
+  it("（US-089）教訓をまとめる回・反映・作り直しのどれかが動いているあいだ、左のツリーの「改善案」は回る印と作業の文を出し、回ではいまの手順の終えた件数・全件数・割合も出す", async () => {
+    const tree = await improvementsTree(false);
+    const frames = [tree.shown()];
+    tree.timers.tick();
+    frames.push(tree.shown());
+    await tree.receive("app", { view: view({ running: false }) });
+    await tree.receive("improvements", { items: [item("a", "applying"), item("b", "open", true)] });
+    frames.push(tree.shown());
+    await tree.receive("improvements", { items: [item("b", "open", true)] });
+    frames.push(tree.shown());
+    await tree.receive("improvements", { items: [item("b", "open")] });
+    frames.push(tree.shown());
+    expect(frames).toEqual([
+      {
+        name: "改善案、改善案を作っています、3 / 8 件 · 37.50%、レビューを待つ改善案 2 件",
+        text: "·改善案2改善案を作っています3 / 8 件 · 37.50%",
+        bar: "37.5",
+      },
+      {
+        name: "改善案、改善案を作っています、3 / 8 件 · 37.50%、レビューを待つ改善案 2 件",
+        text: "✢改善案2改善案を作っています3 / 8 件 · 37.50%",
+        bar: "37.5",
+      },
+      {
+        name: "改善案、反映しています、レビューを待つ改善案 1 件",
+        text: "·改善案1反映しています",
+        bar: null,
+      },
+      {
+        name: "改善案、作り直しています、レビューを待つ改善案 1 件",
+        text: "·改善案1作り直しています",
+        bar: null,
+      },
+      { name: "改善案、レビューを待つ改善案 1 件", text: "改善案1", bar: null },
+    ]);
+  });
+
+  it("動きを減らす設定のときは、「改善案」の作業中の印を ✻ で止めて回さない", async () => {
+    const tree = await improvementsTree(true);
+    expect([tree.shown().text, tree.timers.count()]).toEqual([
+      "✻改善案2改善案を作っています3 / 8 件 · 37.50%",
+      0,
+    ]);
+  });
 });

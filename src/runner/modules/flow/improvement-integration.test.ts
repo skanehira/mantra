@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { ok } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { join } from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { issueFixture } from "../../../server/modules/issue/test-support";
@@ -16,6 +16,7 @@ import {
 } from "../../../shared/db/schema";
 import { newIssue } from "../../../shared/issue/rules";
 import type { WatchResult } from "../../../shared/api/improvements";
+import { createImprovementReader } from "../../../server/modules/flow/adapter/improvement-read-repository";
 
 const proposal = {
   title: "設計の規約に索引の確認を足す",
@@ -185,6 +186,7 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     replacedBy: null,
     error: null,
     watchResult: null,
+    regeneratingSince: null,
     createdAt: at,
     updatedAt: at,
   });
@@ -253,6 +255,78 @@ it("（US-089）直す点を書いて作り直すと、元の改善案は作り�
   expect(edits.split("開発者の指示\n")[1]?.split("\n")[0]).toBe("例を足して");
 });
 
+it("（US-089）作り直しを始めると一覧でその改善案が作り直し中になり、作り直しを終えるかランナーを起動し直すと作り直し中でなくなる", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [first] = rows();
+  const listed = (states?: ("open" | "superseded")[]) =>
+    createImprovementReader(
+      () => f.opened,
+      async () => [],
+    )
+      .list(states)
+      .map((item) => [item.id, item.state, item.regenerating]);
+  const noticed = (id: string) =>
+    f.waitNotice(() =>
+      f.notices.some((notice) => notice.kind === "improvement" && notice.improvement_id === id),
+    );
+  await noticed(first!.id);
+  const { release } = hold("improvement_edits");
+  f.notices.length = 0;
+  await post(`/improvements/${first!.id}/regenerate`, { note: "例を足して" });
+  await noticed(first!.id);
+  expect(listed()).toEqual([[first!.id, "open", true]]);
+  f.notices.length = 0;
+  release();
+  await f.runner.improvements.idle();
+  await noticed(first!.id);
+  const second = rows()[1]!;
+  expect(listed(["open", "superseded"])).toEqual([
+    [second.id, "open", false],
+    [first!.id, "superseded", false],
+  ]);
+
+  vi.spyOn(f.runner.runtime.options.agent, "complete").mockResolvedValue(
+    err({ message: "失敗", kind: "execution" }),
+  );
+  await post(`/improvements/${second.id}/regenerate`, { note: "もう一度" });
+  await f.runner.improvements.idle();
+  expect(listed()).toEqual([[second.id, "open", false]]);
+
+  f.db.update(improvements).set({ regeneratingSince: 5 }).run();
+  await f.restart();
+  f.notices.length = 0;
+  await f.runner.improvements.recover();
+  await noticed(second.id);
+  expect(listed()).toEqual([[second.id, "open", false]]);
+});
+
+it("作り直しの始まりを保存できなかった改善案は、作り直しの途中として扱わず、却下できる", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [first] = rows();
+  f.opened.sqlite.exec(
+    "CREATE TRIGGER fail_regenerating BEFORE UPDATE ON improvements BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+  );
+  const failed = await respond(`/improvements/${first!.id}/regenerate`, { note: "例を足して" });
+  f.opened.sqlite.exec("DROP TRIGGER fail_regenerating");
+  const rejected = await respond(`/improvements/${first!.id}/reject`, { reason: null });
+  expect([failed, rejected]).toEqual([
+    {
+      status: 500,
+      body: {
+        error: {
+          code: "internal",
+          message: "会話の操作に失敗しました。もう一度操作してください。",
+        },
+      },
+    },
+    { status: 200, body: { state: "rejected" } },
+  ]);
+});
+
 it("（US-089）既定ブランチが改善案の後に進んでいても、ぶつからなければ取り込んで push し、ぶつかれば失敗の理由が出る", async () => {
   prepare();
   lesson();
@@ -319,6 +393,26 @@ it("作業場所を作れなかった教訓は飛ばし、回の失敗の理由�
     [],
     "作業場所を作れませんでした: fatal: invalid reference: main",
   ]);
+});
+
+it("ハーネスのリポジトリを clone できなかった教訓は飛ばし、回の失敗の理由に書く", async () => {
+  prepare();
+  setting("harness_repository", "owner/missing");
+  lesson("H", "harness");
+  await round();
+  const state = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()!;
+  expect([rows(), (state.value as { lastError: string }).lastError]).toEqual([
+    [],
+    "作業場所を作れませんでした: fatal: repository 'owner/missing' does not exist",
+  ]);
+});
+
+it("ハーネスのリポジトリが空なら、直す先がハーネスの教訓の改善案を作らず、回の失敗の理由にも書かない", async () => {
+  prepare();
+  lesson("H", "harness");
+  await round();
+  const state = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()!;
+  expect([rows(), (state.value as { lastError: string | null }).lastError]).toEqual([[], null]);
 });
 
 it("差分の検査に 2 回とも通らなかった教訓は、改善案のブランチを直す先のリポジトリに残さない", async () => {
@@ -648,6 +742,29 @@ it("反映の後の 7 日に止まった割合が前の 7 日より悪くなる�
     ["add", proposal.body],
     ["revert", "- 人に判断を任せて止まった割合: 0% → 100%"],
   ]);
+});
+
+it("反映した戻す改善案は、反映の後の指標が悪くなっても見張らず、戻す改善案を作らない", async () => {
+  const appliedAt = await appliedEightDaysAgo();
+  f.db.update(improvements).set({ kind: "revert", revertsId: "earlier" }).run();
+  attempts("p", appliedAt - 86_400_000, false);
+  attempts("p", appliedAt + 86_400_000, true);
+  const before = rows();
+  await nextDaily();
+  expect(rows()).toEqual(before);
+});
+
+it("回の見張る手順は、反映した改善案の数を全件数として回の進み具合に書く", async () => {
+  const appliedAt = await appliedEightDaysAgo();
+  attempts("p", appliedAt - 86_400_000, false);
+  attempts("p", appliedAt + 86_400_000, true);
+  const progress: unknown[] = [];
+  f.git.before("improvement.addWorkspace", () => {
+    const state = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get();
+    progress.push((state!.value as { progress: unknown }).progress);
+  });
+  await nextDaily();
+  expect(progress).toEqual([{ step: "watch", done: 0, total: 1 }]);
 });
 
 it("見張りは直す先のプロジェクトの指標だけで比べ、別のプロジェクトだけが悪くなっても戻す改善案を作らない", async () => {

@@ -541,6 +541,7 @@ function startDesktop(
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
+    settings: improvementsApi.settings,
   });
   const loadScreen: ScreenLoader = async (route) => {
     if (route.kind === "improvements")

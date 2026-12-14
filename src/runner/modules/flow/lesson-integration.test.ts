@@ -290,6 +290,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
     running: false,
     lastKind: "daily",
     lastError: expect.any(String),
+    progress: null,
   });
   await f.waitNotice(() => f.notices.filter((n) => n.kind === "improvement_state").length === 2);
 });
@@ -376,7 +377,153 @@ it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で�
     running: false,
     lastKind: "urgent",
     lastError: null,
+    progress: null,
   });
+});
+
+it("（US-089）回が手順を進めると、回の状態の進み具合がその手順の全件数と終えた件数で書き替わり、回を終えると消える", async () => {
+  f.git.init(f.home);
+  const scope = { ...candidate, kind: "scope" } as const;
+  const answers: Record<string, (p: CompleteParams) => unknown> = {
+    lesson_extract: (p) =>
+      p.prompt.includes("会話の本文\n1 user_message c") ? [] : [candidate, scope],
+    lesson_consolidate: (p) => {
+      const group = candidates().filter((item) => p.prompt.includes(item.id));
+      return [
+        { op: "create", ...fields, kind: group[0]!.kind, candidates: group.map((i) => i.id) },
+      ];
+    },
+    improvement_files: () => [],
+    improvement_edits: () => proposal,
+  };
+  const calls: { purpose: string; release: () => void }[] = [];
+  f.agent.complete = (p) =>
+    new Promise((resolve) => {
+      if (p.prompt.includes("会話の本文\n1 user_message d")) resolve(reply([]));
+      else
+        calls.push({ purpose: p.purpose, release: () => resolve(reply(answers[p.purpose]!(p))) });
+    });
+  const reach = async (count: number, purpose: string) => {
+    await vi.waitFor(() => expect(calls.map((call) => call.purpose)[count - 1]).toBe(purpose), {
+      interval: 1,
+    });
+  };
+  const progress = () => {
+    const value = state() as { running: boolean; progress: unknown };
+    return [value.running, value.progress];
+  };
+  seed("a", { closedAt: 1 });
+  seed("b", { closedAt: 2 });
+  f.runner.lessons.start();
+  await reach(1, "lesson_extract");
+  expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
+  seed("c", { closedAt: 3 });
+  f.runner.lessons.conversationClosed("c");
+  calls[0]!.release();
+  await reach(2, "lesson_extract");
+  expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
+  await f.advanceTo(1005000);
+  expect(progress()).toEqual([true, { step: "pick", done: 1, total: 3 }]);
+  calls[1]!.release();
+  await reach(3, "lesson_extract");
+  calls[2]!.release();
+  await reach(4, "lesson_consolidate");
+  expect(progress()).toEqual([true, { step: "summarize", done: 0, total: 2 }]);
+  seed("d", { closedAt: 4 });
+  f.runner.lessons.conversationClosed("d");
+  await vi.waitFor(() => expect(scanned().map((row) => row.conversationId)).toContain("d"), {
+    interval: 1,
+  });
+  calls[3]!.release();
+  await reach(5, "lesson_consolidate");
+  await f.advanceTo(1010000);
+  expect(progress()).toEqual([true, { step: "summarize", done: 1, total: 2 }]);
+  calls[4]!.release();
+  await reach(6, "improvement_files");
+  expect(progress()).toEqual([true, { step: "propose", done: 0, total: 2 }]);
+  calls[5]!.release();
+  await reach(7, "improvement_edits");
+  calls[6]!.release();
+  await reach(8, "improvement_files");
+  await f.advanceTo(1015000);
+  expect(progress()).toEqual([true, { step: "propose", done: 1, total: 2 }]);
+  calls[7]!.release();
+  await reach(9, "improvement_edits");
+  calls[8]!.release();
+  await f.runner.lessons.idle();
+  expect(progress()).toEqual([false, null]);
+  await f.advanceTo(1020000);
+  expect(progress()).toEqual([false, null]);
+});
+
+it("ランナーの起動時に回が動いたまま残っていれば、動いていないに直し、進み具合も消す", () => {
+  const saved = {
+    lastStartedAt: 1,
+    lastFinishedAt: null,
+    lastKind: "daily",
+    lastFullStartedAt: 1000000,
+    running: true,
+    lastError: null,
+    progress: { step: "summarize", done: 1, total: 3 },
+  };
+  setting("improvement_state", saved);
+  f.runner.lessons.start();
+  expect(state()).toEqual({ ...saved, running: false, progress: null });
+});
+
+it("まとめて書く回の進み具合を保存できなくても、回を止めずに最後まで進める", async () => {
+  seed("a", { closedAt: 1 });
+  seed("b", { closedAt: 2 });
+  const second = deferred();
+  const calls: string[] = [];
+  f.agent.complete = async (p) => {
+    calls.push(p.purpose);
+    if (calls.length === 2) await second.promise;
+    return reply([]);
+  };
+  f.runner.lessons.start();
+  await vi.waitFor(() => expect(calls).toHaveLength(2), { interval: 1 });
+  f.opened.sqlite.exec(
+    "CREATE TRIGGER fail_progress BEFORE UPDATE ON settings WHEN NEW.key = 'improvement_state' BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+  );
+  await f.advanceTo(1005000);
+  f.opened.sqlite.exec("DROP TRIGGER fail_progress");
+  second.resolve();
+  await f.runner.lessons.idle();
+  expect(state()).toEqual({
+    lastStartedAt: 1000000,
+    lastFinishedAt: 1005000,
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastKind: "daily",
+    lastError: null,
+    progress: null,
+  });
+});
+
+it("回が拾う手順の途中で利用枠切れで終わった後は、会話を閉じても回の状態に進み具合を書かない", async () => {
+  seed("a", { closedAt: 1 });
+  seed("b", { closedAt: 2 });
+  const complete = vi
+    .spyOn(f.runner.runtime.options.agent, "complete")
+    .mockResolvedValueOnce(reply([]))
+    .mockResolvedValueOnce(err({ message: "利用枠がありません。", kind: "usage_limit" }));
+  const progress = () => {
+    const value = state() as { running: boolean; progress: unknown };
+    return [value.running, value.progress];
+  };
+  f.runner.lessons.start();
+  await f.runner.lessons.idle();
+  await f.advanceTo(1005000);
+  const ended = progress();
+  complete.mockResolvedValue(reply([]));
+  seed("c", { closedAt: 3 });
+  await close("c");
+  await f.advanceTo(1010000);
+  expect([ended, progress()]).toEqual([
+    [false, null],
+    [false, null],
+  ]);
 });
 
 it("スキルに観点を足す候補は急ぎの回で失敗したら 1 回だけ再試行し、次の手動の回まで待つ", async () => {
@@ -531,6 +678,7 @@ it.each([
       running: false,
       lastKind: "manual",
       lastError: reason,
+      progress: null,
     });
   },
 );
@@ -617,6 +765,7 @@ it("抽出は 5 分、集約は 10 分で中断し、失敗した会話と候補
     running: false,
     lastKind: "manual",
     lastError: "教訓の処理が 10 分以内に終わりませんでした。",
+    progress: null,
   });
 });
 
@@ -775,6 +924,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     lastStartedAt: 1300000,
     lastFinishedAt: 1300000,
     lastError: null,
+    progress: null,
     running: false,
   });
 });
@@ -849,6 +999,7 @@ it.each(["成功", "形式不備"])(
         lastStartedAt: 1000000,
         lastFinishedAt: 1000000,
         lastError: "利用枠切れ",
+        progress: null,
         running: false,
       },
     });
@@ -952,6 +1103,7 @@ it("破棄理由の形式が違えば本文を転記せず再試行し、同じ�
       running: false,
       lastKind: "manual",
       lastError: "教訓の出力を 2 回とも反映できませんでした。" + correction,
+      progress: null,
     },
     lessons: [],
     assignments: [

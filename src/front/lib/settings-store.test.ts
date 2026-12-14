@@ -26,6 +26,7 @@ const defaults: Settings = {
       lastFullStartedAt: null,
       running: false,
       lastError: null,
+      progress: null,
     },
   },
 };

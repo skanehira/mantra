@@ -74,6 +74,7 @@ export const improvementItemSchema = z.object({
   state: improvementStates,
   error: z.string().nullable(),
   revertError: z.string().nullable(),
+  regenerating: z.boolean(),
   createdAt: z.number(),
 });
 export type ImprovementItem = z.infer<typeof improvementItemSchema>;
