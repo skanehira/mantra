@@ -16,9 +16,18 @@ export const improvementStateSchema = z.object({
   lastFullStartedAt: z.number().nullable(),
   running: z.boolean(),
   lastError: z.string().nullable(),
+  progress: z
+    .object({
+      step: z.enum(["pick", "summarize", "propose", "watch"]),
+      done: z.number().int(),
+      total: z.number().int(),
+    })
+    .nullable()
+    .default(null),
 });
 export type ImprovementState = z.infer<typeof improvementStateSchema>;
 export type RoundKind = NonNullable<ImprovementState["lastKind"]>;
+export type RoundStep = NonNullable<ImprovementState["progress"]>["step"];
 export const initialImprovementState: ImprovementState = {
   lastStartedAt: null,
   lastFinishedAt: null,
@@ -26,6 +35,7 @@ export const initialImprovementState: ImprovementState = {
   lastFullStartedAt: null,
   running: false,
   lastError: null,
+  progress: null,
 };
 
 export function improvementProvider(saved: Provider | null, active: readonly Provider[]): Provider {

@@ -16,6 +16,7 @@ const item = (id: string): ImprovementItem => ({
   state: "open",
   error: null,
   revertError: null,
+  regenerating: false,
   createdAt: 1,
 });
 const view = (running: boolean): ImprovementView => ({
@@ -31,6 +32,7 @@ const view = (running: boolean): ImprovementView => ({
     lastFullStartedAt: null,
     running,
     lastError: null,
+    progress: null,
   },
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

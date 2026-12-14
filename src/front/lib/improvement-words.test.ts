@@ -21,6 +21,7 @@ const item: ImprovementItem = {
   state: "open",
   error: null,
   revertError: null,
+  regenerating: false,
   createdAt: 1,
 };
 const detail = {

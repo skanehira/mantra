@@ -42,6 +42,7 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
         state: row.state,
         error: row.error?.split("\n")[0] ?? null,
         revertError: row.watchResult?.revertError ?? null,
+        regenerating: row.regeneratingSince !== null,
         createdAt: row.createdAt,
       };
     });

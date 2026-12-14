@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ImprovementDetail, ImprovementItem } from "../../../shared/api/improvements";
+import type { ImprovementView } from "../../../shared/settings/improvement";
 import { Layout } from "../../buffer/Layout";
 import { BufferController } from "../../buffer/controller";
 import { createImprovementsStore, ImprovementApiError } from "../../lib/improvements-api";
@@ -20,6 +21,7 @@ const item: ImprovementItem = {
   state: "open",
   error: null,
   revertError: null,
+  regenerating: false,
   createdAt: 1,
 };
 const detail: ImprovementDetail = {
@@ -60,6 +62,7 @@ async function open(
   served: {
     list?: ImprovementItem[];
     detail?: (id: string) => Promise<ImprovementDetail>;
+    round?: ImprovementView;
   } = {},
 ) {
   let current = detail;
@@ -71,7 +74,13 @@ async function open(
     regenerate: vi.fn(async () => ({})),
     round: vi.fn(async () => ({})),
   };
-  const store = createImprovementsStore({ api, subscribe: () => () => {}, autoSelect: true });
+  const round = served.round;
+  const store = createImprovementsStore({
+    api,
+    subscribe: () => () => {},
+    autoSelect: true,
+    settings: round ? async () => round : undefined,
+  });
   const controller = new BufferController({ url: "/improvements", navigate: vi.fn() });
   const notify = vi.spyOn(controller, "notify");
   await act(async () => {
@@ -146,6 +155,37 @@ it("今すぐまとめるを押すと、確認なしで回を始める要求を�
     fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
   });
   expect(view.api.round).toHaveBeenCalledTimes(1);
+});
+
+it("回が手順を進めているあいだは、まとめる回の枠に、いまの手順の文と件数と割合、進捗の棒を出す", async () => {
+  await open(async () => ({}), undefined, {
+    round: {
+      enabled: true,
+      provider: "claude",
+      providerSaved: false,
+      personalRepository: "",
+      personalPaths: "",
+      state: {
+        lastStartedAt: 1,
+        lastFinishedAt: null,
+        lastKind: "manual",
+        lastFullStartedAt: 1,
+        running: true,
+        lastError: null,
+        progress: { step: "propose", done: 3, total: 8 },
+      },
+    },
+  });
+  const bar = screen.getByRole("progressbar", { name: "進捗" });
+  expect([
+    screen.getByText("まとめています。終わると一覧を読み直します").textContent,
+    bar.previousElementSibling?.textContent,
+    bar.getAttribute("aria-valuenow"),
+  ]).toEqual([
+    "◌まとめています。終わると一覧を読み直します",
+    "改善案を作っています　3 / 8 件 · 37.50%",
+    "37.5",
+  ]);
 });
 
 it("回を始める要求が断られたら、応答のメッセージをエラーのメッセージに出す", async () => {

@@ -71,6 +71,7 @@ const settingsSeed: Settings = {
       lastFullStartedAt: null,
       running: false,
       lastError: null,
+      progress: null,
     },
   },
 };

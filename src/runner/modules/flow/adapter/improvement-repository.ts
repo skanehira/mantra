@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { improvements, lessons, projects, settings } from "../../../../shared/db/schema";
 import { flowMetricsRows } from "../../../../shared/flow-metrics";
@@ -132,6 +132,15 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
             .run();
         })
         .immediate();
+    },
+    clearRegenerating() {
+      return db
+        .update(improvements)
+        .set({ regeneratingSince: null })
+        .where(isNotNull(improvements.regeneratingSince))
+        .returning({ id: improvements.id })
+        .all()
+        .map((row) => row.id);
     },
     metrics({ from, to, projectId }) {
       return flowMetricsRows(metrics.read({ from, to, projectId: projectId ?? undefined }), {

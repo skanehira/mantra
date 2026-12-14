@@ -288,8 +288,9 @@ export async function startRunnerApp(options: {
       agent,
       changed: () => changes.publish({ kind: "improvement_state" }),
       log: lessonLog,
-      propose: (targets, round) => proposals?.propose(targets, round) ?? Promise.resolve(null),
-      watch: (round) => proposals?.watch(round) ?? Promise.resolve(null),
+      propose: (targets, round, step) =>
+        proposals?.propose(targets, round, step) ?? Promise.resolve(null),
+      watch: (round, step) => proposals?.watch(round, step) ?? Promise.resolve(null),
     });
     const titles = new TitleSummaries({
       store: runtime.store,

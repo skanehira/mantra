@@ -176,6 +176,13 @@
       "when": 1797262828317,
       "tag": "0024_timeline_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797268081920,
+      "tag": "0025_improvement_regenerating_since",
+      "breakpoints": true
     }
   ]
 }

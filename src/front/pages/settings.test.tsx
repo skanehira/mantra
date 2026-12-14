@@ -47,6 +47,7 @@ const settingsSeed: Settings = {
       lastFullStartedAt: null,
       running: false,
       lastError: null,
+      progress: null,
     },
   },
 };
@@ -612,6 +613,7 @@ describe("設定画面", () => {
             lastFullStartedAt: null,
             running: false,
             lastError: null,
+            progress: null,
           },
         },
         backup: {
@@ -682,6 +684,7 @@ describe("設定画面", () => {
             lastFullStartedAt: null,
             running: false,
             lastError: null,
+            progress: null,
           },
         },
       }));

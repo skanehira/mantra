@@ -24,6 +24,9 @@ import {
   type ConfirmEvent,
 } from "./apply-confirm";
 import { fileAnchor, ImprovementBody, toneClass } from "./improvement-detail";
+import { improvementWork } from "../../lib/improvement-work";
+import { WorkProgressBar } from "../../components/working-line";
+import type { ImprovementState } from "../../../shared/settings/improvement";
 
 export const improvementsTitle = "改善案";
 const noQuoteMessage =
@@ -44,6 +47,25 @@ type Props = {
   formatTime: (at: number) => string;
   place?: { remembered: ImprovementsPlace | null; remember: (place: ImprovementsPlace) => void };
 };
+
+function RoundProgress({ state }: { state: ImprovementState }) {
+  const work = improvementWork(state, []);
+  if (!work) return null;
+  return (
+    <>
+      <p className="mt-1 leading-5">
+        <span className="text-doing">{work.text}</span>
+        {work.count === null ? null : (
+          <>
+            {"　"}
+            <span className="whitespace-nowrap text-muted tabular-nums">{work.count}</span>
+          </>
+        )}
+      </p>
+      {work.percent === null ? null : <WorkProgressBar percent={work.percent} className="mt-0.5" />}
+    </>
+  );
+}
 
 function RoundBox({
   store,
@@ -77,12 +99,15 @@ function RoundBox({
       {round && !round.enabled ? (
         <p className="mt-2">改善を止めています。設定の画面で動かすと、まとめられます</p>
       ) : state?.running ? (
-        <p role="status" className="mt-2 text-doing">
-          <span aria-hidden="true" className="mr-1 inline-block animate-spin">
-            ◌
-          </span>
-          まとめています。終わると一覧を読み直します
-        </p>
+        <div className="mt-2">
+          <p role="status" className="text-doing">
+            <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+              ◌
+            </span>
+            まとめています。終わると一覧を読み直します
+          </p>
+          {state.progress ? <RoundProgress state={state} /> : null}
+        </div>
       ) : (
         <button
           type="button"

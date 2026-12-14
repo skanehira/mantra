@@ -1,0 +1,1 @@
+ALTER TABLE `improvements` ADD `regenerating_since` integer;

@@ -1,4 +1,5 @@
 import { reviewCount, type ImprovementsStore } from "../lib/improvements-api";
+import { improvementWork } from "../lib/improvement-work";
 import { useContext, useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
 import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
@@ -16,7 +17,7 @@ import type { RowActions } from "../pages/inbox";
 import { closedIssueNotice, confirmWithdraw } from "./board/board-actions";
 import { signWords } from "./board/inbox-board";
 
-import { WorkingMark, type MotionPreference, type Schedule } from "./working-line";
+import { WorkingMark, WorkProgressBar, type MotionPreference, type Schedule } from "./working-line";
 
 const treeSigns: Record<CardSign, { mark: string; tone: string }> = {
   decision: { mark: "?", tone: "text-wait" },
@@ -161,17 +162,66 @@ function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "
 function ImprovementsLink({
   store,
   link,
+  motion,
 }: {
   store: ImprovementsStore;
   link: Record<string, unknown>;
+  motion: TreeMotion;
 }) {
-  const { items } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { items, round } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
   const count = reviewCount(items ?? []);
+  const work = improvementWork(round?.state ?? null, items ?? []);
+  const chip = count > 0 ? <span className="ml-auto text-accent">{count}</span> : null;
+  const label = [
+    "改善案",
+    work?.text,
+    work?.count,
+    count > 0 ? `レビューを待つ改善案 ${count} 件` : null,
+  ]
+    .filter(Boolean)
+    .join("、");
+  if (!work)
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        className="flex w-full items-center gap-1.5 px-1 py-1"
+        {...link}
+      >
+        <Icon name="改善案" />
+        改善案
+        {chip}
+      </button>
+    );
   return (
-    <button type="button" className="flex w-full items-center gap-1.5 px-1 py-1" {...link}>
-      <Icon name="改善案" />
-      改善案
-      {count > 0 ? <span className="ml-auto text-accent">{count}</span> : null}
+    <button
+      type="button"
+      aria-label={label}
+      className="flex w-full flex-col !items-stretch !gap-0 px-1 !py-1.5"
+      {...link}
+    >
+      <span className="flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-block w-[15px] shrink-0 text-center font-mono font-bold text-doing"
+        >
+          <WorkingMark still={still} schedule={motion.schedule} />
+        </span>
+        改善案
+        {chip}
+      </span>
+      <span className="pl-[21px] text-left text-[12px] leading-5 font-normal text-doing">
+        {work.text}
+      </span>
+      {work.count === null ? null : (
+        <>
+          <span className="pl-[21px] text-left text-[12px] leading-5 font-normal text-muted tabular-nums">
+            {work.count}
+          </span>
+          <WorkProgressBar percent={work.percent ?? 0} className="mt-[3px] ml-[21px]" />
+        </>
+      )}
     </button>
   );
 }
@@ -571,6 +621,7 @@ export function Tree({
           <div className="shrink-0 border-t border-line px-2 pt-2">
             <ImprovementsLink
               store={improvements}
+              motion={{ motion, schedule }}
               link={{
                 ...improvementsLink,
                 onClick: () => {

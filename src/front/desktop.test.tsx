@@ -1116,3 +1116,21 @@ it("保存中に隠した手入力の件数は、再構築後の失敗で元の�
   expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 13 })]);
   expect(screen.queryAllByRole("alert")).toEqual([]);
 });
+
+it("左のツリーの「改善案」は、設定の回の状態を読み、回が動いていれば手順の文と件数を出す", async () => {
+  const f = await setup();
+  f.request.mockImplementation(async (url, init) => {
+    const response = await f.requestApi(url, init);
+    if (url !== "/api/settings") return response;
+    const body = await response.json();
+    const state = { ...body.improvement.state, running: true };
+    state.progress = { step: "pick", done: 12, total: 40 };
+    return Response.json({ ...body, improvement: { ...body.improvement, state } });
+  });
+  await f.open("/");
+  expect(
+    await screen.findByRole("button", {
+      name: "改善案、会話から教訓を拾っています、12 / 40 件 · 30.00%",
+    }),
+  ).toBeInTheDocument();
+});

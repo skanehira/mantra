@@ -120,7 +120,13 @@ export async function askLessons<T>(
   });
 }
 
-export function createLessonQueue(deps: LessonDependencies, high: () => void) {
+export type QueueProgress = { added(): void; finished(): void };
+
+export function createLessonQueue(
+  deps: LessonDependencies,
+  high: () => void,
+  progress: QueueProgress,
+) {
   const { repo, clock, log, shutdown } = deps;
   const pending = new Set<string>();
   const waitingForTurn = new Set<string>();
@@ -172,13 +178,18 @@ export function createLessonQueue(deps: LessonDependencies, high: () => void) {
         log("会話を読み取れないか、教訓を保存できませんでした。", id);
       } finally {
         active = undefined;
+        progress.finished();
       }
     }
     return null;
   }
   function add(ids: string[], source: "close" | "round" = "close") {
     if (shutdown.aborted || !repo.enabled()) return;
-    for (const id of ids) if (source === "close" || id !== active) pending.add(id);
+    for (const id of ids) {
+      if (pending.has(id) || (source === "round" && id === active)) continue;
+      pending.add(id);
+      progress.added();
+    }
     if (!running && pending.size)
       running = Promise.resolve()
         .then(drain)
@@ -189,6 +200,7 @@ export function createLessonQueue(deps: LessonDependencies, high: () => void) {
   }
   return {
     add,
+    size: () => pending.size + (active === undefined ? 0 : 1),
     turnFinished: (id: string) => {
       if (waitingForTurn.delete(id)) add([id]);
     },

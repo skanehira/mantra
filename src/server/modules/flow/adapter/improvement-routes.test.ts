@@ -130,6 +130,7 @@ const item = (id: string, state: string, createdAt: number, extra = {}) => ({
   state,
   error: null,
   revertError: null,
+  regenerating: false,
   createdAt,
   ...extra,
 });

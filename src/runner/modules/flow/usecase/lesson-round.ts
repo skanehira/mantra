@@ -1,5 +1,9 @@
 import { isImprovementTarget } from "../../../../shared/lessons/status";
-import type { ImprovementState, RoundKind } from "../../../../shared/settings/improvement";
+import type {
+  ImprovementState,
+  RoundKind,
+  RoundStep,
+} from "../../../../shared/settings/improvement";
 import {
   consolidationPrompt,
   lessonGroups,
@@ -9,20 +13,33 @@ import {
 } from "../domain/lessons";
 import { askLessons, createLessonQueue, type LessonDependencies } from "./lesson-queue";
 
+export type StepProgress = { start(total: number): void; done(): void };
 type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
   changed(): void;
   propose(
     targets: RecordedLesson[],
     round: NonNullable<LessonDependencies["round"]>,
+    step: StepProgress,
   ): Promise<string | null>;
-  watch(round: NonNullable<LessonDependencies["round"]>): Promise<string | null>;
+  watch(
+    round: NonNullable<LessonDependencies["round"]>,
+    step: StepProgress,
+  ): Promise<string | null>;
 };
+
+const progressInterval = 5000;
 
 export function createLessonRound(options: Dependencies) {
   const { repo, clock, log } = options;
   const stop = new AbortController();
   const deps: LessonDependencies = { ...options, shutdown: stop.signal };
-  const queue = createLessonQueue(deps, scheduleUrgent);
+  let progress: ImprovementState["progress"] = null;
+  let progressWrittenAt = 0;
+  let cancelProgress: (() => void) | undefined;
+  const queue = createLessonQueue(deps, scheduleUrgent, {
+    added: () => count("pick", "total"),
+    finished: () => count("pick", "done"),
+  });
   let running: Promise<void> | undefined;
   let cancelUrgent: (() => void) | undefined;
   let cancelDaily: (() => void) | undefined;
@@ -30,9 +47,37 @@ export function createLessonRound(options: Dependencies) {
   const retry = new Set<string>();
   const deferred = new Set<string>();
   function write(state: ImprovementState) {
+    cancelProgress?.();
+    cancelProgress = undefined;
     repo.writeState(state);
     options.changed();
   }
+  function writeProgress() {
+    progressWrittenAt = clock.now();
+    write({ ...repo.state(), progress });
+  }
+  function flushProgress() {
+    try {
+      writeProgress();
+    } catch {
+      log("教訓をまとめる回の進み具合を保存できませんでした。");
+    }
+  }
+  function startStep(step: RoundStep, total: number) {
+    progress = { step, done: 0, total };
+    writeProgress();
+  }
+  function count(step: RoundStep, field: "done" | "total") {
+    if (progress?.step !== step) return;
+    progress = { ...progress, [field]: progress[field] + 1 };
+    if (cancelProgress) return;
+    const delay = progressWrittenAt + progressInterval - clock.now();
+    cancelProgress = clock.setTimeout(flushProgress, Math.max(0, delay));
+  }
+  const stepProgress = (step: RoundStep): StepProgress => ({
+    start: (total) => startStep(step, total),
+    done: () => count(step, "done"),
+  });
   function scheduleDaily() {
     const now = clock.now();
     const next = new Date(now);
@@ -75,23 +120,28 @@ export function createLessonRound(options: Dependencies) {
       running: true,
       lastFullStartedAt: urgent ? before.lastFullStartedAt : now,
       lastError: null,
+      progress: null,
     };
     write(state);
     deps.round = {};
     const canContinue = () => !deps.round?.limit && !stop.signal.aborted && repo.enabled();
     try {
       queue.add(repo.unread(), "round");
+      startStep("pick", queue.size());
       const quota = await queue.idle();
       if (quota) deps.round.limit ??= quota;
       if (!canContinue()) return;
       const pending = repo.pending().filter((item) => !deferred.has(item.id));
       const kinds = new Set<PendingCandidate["kind"]>();
-      for (const group of lessonGroups(pending, urgent, retry)) {
+      const groups = lessonGroups(pending, urgent, retry);
+      startStep("summarize", groups.length);
+      for (const group of groups) {
         if (!canContinue()) return;
         const failure = await merge(group).catch(() => ({
           message: "教訓の組を反映できませんでした。",
           kind: "execution" as const,
         }));
+        count("summarize", "done");
         if (!failure) {
           for (const item of group) retry.delete(item.id);
           kinds.add(group[0].kind);
@@ -109,19 +159,23 @@ export function createLessonRound(options: Dependencies) {
       const targets = repo
         .lessons()
         .filter((lesson) => (!urgent || kinds.has(lesson.kind)) && isImprovementTarget(lesson));
-      state.lastError = (await options.propose(targets, deps.round)) ?? state.lastError;
+      state.lastError =
+        (await options.propose(targets, deps.round, stepProgress("propose"))) ?? state.lastError;
       if (!urgent && canContinue())
-        state.lastError = (await options.watch(deps.round)) ?? state.lastError;
+        state.lastError =
+          (await options.watch(deps.round, stepProgress("watch"))) ?? state.lastError;
     } catch {
       state.lastError = "教訓をまとめられませんでした。次の回でやり直します。";
     } finally {
       state.lastError = deps.round.limit?.message ?? state.lastError;
       delete deps.round;
+      progress = null;
       write({
         ...state,
         lastFinishedAt: clock.now(),
         running: false,
         lastError: state.lastError?.split(/\r?\n/)[0] ?? null,
+        progress: null,
       });
       running = undefined;
       if (due) {
@@ -169,7 +223,7 @@ export function createLessonRound(options: Dependencies) {
   return {
     start() {
       const state = repo.state();
-      if (state.running) write({ ...state, running: false });
+      if (state.running) write({ ...state, running: false, progress: null });
       scheduleDaily();
       if (state.lastFullStartedAt === null || clock.now() - state.lastFullStartedAt >= 86400000)
         begin("daily");

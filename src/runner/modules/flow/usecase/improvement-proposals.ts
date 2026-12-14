@@ -22,6 +22,7 @@ import {
   type ProposalInput,
 } from "../domain/improvements";
 import type { RecordedLesson } from "../domain/lessons";
+import type { StepProgress } from "./lesson-round";
 import { askLessons, type LessonDependencies } from "./lesson-queue";
 import type { WatchResult } from "../../../../shared/api/improvements";
 
@@ -172,34 +173,40 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         replacedBy: null,
         error: null,
         watchResult: null,
+        regeneratingSince: null,
         createdAt: at,
         updatedAt: at,
       });
     });
   }
 
-  async function propose(targets: RecordedLesson[], round: Round): Promise<string | null> {
+  async function proposeOne(lesson: RecordedLesson, round: Round): Promise<string | null> {
+    const kind = improvementKind(lesson);
+    if (!kind) return null;
+    const target = await repository(lesson.target, lesson.project?.id ?? null);
+    if (target.isErr()) return `作業場所を作れませんでした: ${target.error}`;
+    if (!target.value) return null;
+    const id = deps.id();
+    const drafted = await draft({ lesson, kind }, round, target.value, id).catch(() =>
+      err<ImprovementRow, string>("改善案を作れませんでした。"),
+    );
+    if (drafted.isErr()) return drafted.error;
+    repo.insert(drafted.value);
+    deps.changed(id);
+    return null;
+  }
+
+  async function propose(
+    targets: RecordedLesson[],
+    round: Round,
+    step: StepProgress,
+  ): Promise<string | null> {
     let failure: string | null = null;
+    step.start(targets.length);
     for (const lesson of targets) {
       if (round.limit || lessons.shutdown.aborted || !lessons.repo.enabled()) break;
-      const kind = improvementKind(lesson);
-      if (!kind) continue;
-      const target = await repository(lesson.target, lesson.project?.id ?? null);
-      if (target.isErr()) {
-        failure = `作業場所を作れませんでした: ${target.error}`;
-        continue;
-      }
-      if (!target.value) continue;
-      const id = deps.id();
-      const drafted = await draft({ lesson, kind }, round, target.value, id).catch(() =>
-        err<ImprovementRow, string>("改善案を作れませんでした。"),
-      );
-      if (drafted.isErr()) {
-        failure = drafted.error;
-        continue;
-      }
-      repo.insert(drafted.value);
-      deps.changed(id);
+      failure = (await proposeOne(lesson, round)) ?? failure;
+      step.done();
     }
     return failure;
   }
@@ -274,6 +281,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         replacedBy: null,
         error: null,
         watchResult: null,
+        regeneratingSince: null,
         createdAt: at,
         updatedAt: at,
       });
@@ -284,41 +292,52 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return ok(undefined);
   }
 
-  async function watch(round: Round): Promise<string | null> {
+  async function watch(round: Round, step: StepProgress): Promise<string | null> {
     let failure: string | null = null;
-    for (const applied of repo.list(["applied"])) {
-      if (applied.kind === "revert" || round.limit || lessons.shutdown.aborted) continue;
-      const at = now();
-      const action = watchAction(applied, at);
-      if (action === "none" || applied.appliedAt === null) continue;
-      let result = applied.watchResult;
-      if (action === "judge") {
-        const range = (from: number, to: number) =>
-          repo.metrics({
-            from,
-            to,
-            projectId: applied.target === "project" ? applied.projectId : null,
-          });
-        result = judgeWatch(
-          applied.appliedAt,
-          at,
-          range(applied.appliedAt - 7 * day, applied.appliedAt),
-          range(applied.appliedAt, applied.appliedAt + 7 * day),
-        );
-        if (!result) continue;
+    const watched = repo.list(["applied"]).filter((applied) => applied.kind !== "revert");
+    step.start(watched.length);
+    for (const applied of watched) {
+      try {
+        failure = (await watchOne(applied, round)) ?? failure;
+      } finally {
+        step.done();
       }
-      if (!result) continue;
-      if (result.worsened.length) {
-        const reverted = await revert(applied, result.worsened);
-        result = {
-          ...result,
-          revertError: reverted.isErr() ? reverted.error.split("\n")[0]! : null,
-        };
-        if (reverted.isErr()) failure = `戻す改善案を作れませんでした: ${result.revertError}`;
-      }
-      repo.update(applied.id, { watchResult: result, updatedAt: at });
-      deps.changed(applied.id);
     }
+    return failure;
+  }
+
+  async function watchOne(applied: ImprovementRow, round: Round): Promise<string | null> {
+    if (round.limit || lessons.shutdown.aborted) return null;
+    const at = now();
+    const action = watchAction(applied, at);
+    if (action === "none" || applied.appliedAt === null) return null;
+    let result = applied.watchResult;
+    if (action === "judge") {
+      const range = (from: number, to: number) =>
+        repo.metrics({
+          from,
+          to,
+          projectId: applied.target === "project" ? applied.projectId : null,
+        });
+      result = judgeWatch(
+        applied.appliedAt,
+        at,
+        range(applied.appliedAt - 7 * day, applied.appliedAt),
+        range(applied.appliedAt, applied.appliedAt + 7 * day),
+      );
+    }
+    if (!result) return null;
+    let failure: string | null = null;
+    if (result.worsened.length) {
+      const reverted = await revert(applied, result.worsened);
+      result = {
+        ...result,
+        revertError: reverted.isErr() ? reverted.error.split("\n")[0]! : null,
+      };
+      if (reverted.isErr()) failure = `戻す改善案を作れませんでした: ${result.revertError}`;
+    }
+    repo.update(applied.id, { watchResult: result, updatedAt: at });
+    deps.changed(applied.id);
     return failure;
   }
 

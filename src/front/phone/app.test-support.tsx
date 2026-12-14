@@ -43,6 +43,7 @@ export function appServices(
         lastFullStartedAt: null,
         running: false,
         lastError: null,
+        progress: null,
       },
     })),
   } satisfies ImprovementsApi;

@@ -104,3 +104,18 @@ export function WorkingMark({ still, schedule }: { still: boolean; schedule: Sch
   const frame = useTicks(schedule, 120, !still);
   return still ? stillMark : marks[frame % marks.length];
 }
+
+export function WorkProgressBar({ percent, className }: { percent: number; className: string }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label="進捗"
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className={`block h-[3px] overflow-hidden rounded-sm bg-[color-mix(in_srgb,currentColor_18%,white)] ${className}`}
+    >
+      <span className="block h-full bg-doing" style={{ width: `${percent}%` }} />
+    </span>
+  );
+}

@@ -19,6 +19,7 @@ const item = (id: string, state: ImprovementItem["state"]): ImprovementItem => (
   state,
   error: null,
   revertError: null,
+  regenerating: false,
   createdAt: 1,
 });
 
