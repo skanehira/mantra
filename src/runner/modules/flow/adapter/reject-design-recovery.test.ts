@@ -231,7 +231,7 @@ it("メニューの差し戻しで、古いファイル引用だと AI に伝え
   expect(f.messages().at(-1)?.payload).toMatchObject({
     text:
       prefix +
-      "\n\nストックした指示が 1 件あります。順に対応してください。\n\n1. design.md 2 行目 (引用した時点の内容。いまのファイルとは違います)\n> 見ていた時の文言\n\n在庫を確かめる",
+      "\n\ndesign.md 2 行目 (引用した時点の内容。いまのファイルとは違います)\n> 見ていた時の文言\n\n在庫を確かめる",
   });
 });
 
@@ -351,7 +351,9 @@ it("混合差し戻しを取り消し、元の文と指定した指示だけを1
   await expect.poll(() => stockNotices().length).toBe(existingNotices + 1);
   const sent = f.messages().at(-1)!;
   expect(sent.payload).toMatchObject({
-    text: expect.stringMatching(/^ストックした指示が 2 件あります。[\s\S]+\n\n元の本文$/),
+    text:
+      "ターミナルの出力から\n> ログの内容\n\n在庫を確かめる\n\n" +
+      "ターミナルの出力から\n> ログの内容\n\n在庫を確かめる\n\n元の本文",
   });
   expect([state("instruction1"), state("instruction2"), state("unrelated")]).toEqual([
     { state: "sent", seq: sent.seq },

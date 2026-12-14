@@ -13,10 +13,10 @@ function sideName(side: "old" | "new"): string {
   return side === "old" ? "変更前" : "変更後";
 }
 
-function location(quote: Quote, stale: boolean): string {
+function location(quote: Quote, stale: boolean): string | null {
   switch (quote.kind) {
     case "conversation":
-      return "この会話の発言から";
+      return null;
     case "file":
       return `${quote.path} ${lines(quote.start.line, quote.end.line)}${stale ? " (引用した時点の内容。いまのファイルとは違います)" : ""}`;
     case "design_diff":
@@ -39,14 +39,12 @@ export function formatStockItem({ quote, text, stale = false }: StockMessageItem
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return `${location(quote, stale)}\n${citation}\n\n${text}`;
+  const head = location(quote, stale);
+  return `${head === null ? "" : `${head}\n`}${citation}\n\n${text}`;
 }
 
 export function formatStockInstructions(items: readonly StockMessageItem[]): string {
-  const lines = items.map((item, index) => `${index + 1}. ${formatStockItem(item)}`);
-  return [`ストックした指示が ${items.length} 件あります。順に対応してください。`, ...lines].join(
-    "\n\n",
-  );
+  return items.map(formatStockItem).join("\n\n");
 }
 
 export function formatThreadQuestion(item: StockMessageItem, parentActive: boolean): string {
