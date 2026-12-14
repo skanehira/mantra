@@ -40,9 +40,9 @@ const quotes: [Quote, string][] = [
   [{ ...selection, kind: "terminal" }, "ターミナルの出力から"],
 ];
 
-it.each(quotes)("引用 %j の場所、引用行、本文を一項目として並べる", (quote, location) => {
+it.each(quotes)("引用 %j の場所、引用行、空行、本文を一項目として並べる", (quote, location) => {
   expect(formatStockItem({ quote, text: "本文" })).toBe(
-    `${location}\n> 選んだ行\n> \n> 最後の行\n本文`,
+    `${location}\n> 選んだ行\n> \n> 最後の行\n\n本文`,
   );
 });
 
@@ -54,15 +54,15 @@ it("指示を番号付きで一通にまとめ、古いファイルの引用に�
     ]),
   ).toBe(
     "ストックした指示が 2 件あります。順に対応してください。\n\n" +
-      "1. main.ts 5〜7 行目 (引用した時点の内容。いまのファイルとは違います)\n> 選んだ行\n> \n> 最後の行\n一つ目\n\n" +
-      "2. この会話の発言から\n> 選んだ行\n> \n> 最後の行\n二つ目",
+      "1. main.ts 5〜7 行目 (引用した時点の内容。いまのファイルとは違います)\n> 選んだ行\n> \n> 最後の行\n\n一つ目\n\n" +
+      "2. この会話の発言から\n> 選んだ行\n> \n> 最後の行\n\n二つ目",
   );
 });
 
 it("元の会話の作業継続を伝える注記は作業中のスレッドにだけ付ける", () => {
   const item = { quote: quotes[4][0], text: "定期処理の負荷は問題ない?" };
   const question =
-    "次の箇所について質問です。\n\nターミナルの出力から\n> 選んだ行\n> \n> 最後の行\n定期処理の負荷は問題ない?";
+    "次の箇所について質問です。\n\nターミナルの出力から\n> 選んだ行\n> \n> 最後の行\n\n定期処理の負荷は問題ない?";
   expect(formatThreadQuestion(item, false)).toBe(question);
   expect(formatThreadQuestion(item, true)).toBe(`${notice}\n\n${question}`);
 });
@@ -77,6 +77,6 @@ it("PR 差分の同じ側の範囲は側の名前を一度だけ出す", () => {
     end: { ...position, line: 6, side: "old" },
   } satisfies Quote;
   expect(formatStockItem({ quote, text: "本文" })).toBe(
-    "PR の差分 main.ts 変更前 5〜6 行目 (1234567)\n> 選んだ行\n> \n> 最後の行\n本文",
+    "PR の差分 main.ts 変更前 5〜6 行目 (1234567)\n> 選んだ行\n> \n> 最後の行\n\n本文",
   );
 });

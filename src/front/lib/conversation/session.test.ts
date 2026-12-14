@@ -3549,6 +3549,11 @@ describe("届く前の指示を入力欄で直す", () => {
       head: "src/a.ts 1〜2 行目\n> 一行目\n> 二行目\n",
       item: () => ({ stockItemId: "s1" }),
     },
+    {
+      name: "引用の後に空行を置いてストックから預けた指示",
+      head: "src/a.ts 1〜2 行目\n> 一行目\n> 二行目\n\n",
+      item: () => ({ stockItemId: "s1" }),
+    },
   ])("$name は、前置きと引用を入力欄に出さず、保つ", async ({ head, item }) => {
     const e = await editing();
     e.f.data.queue[1] = {

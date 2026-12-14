@@ -139,6 +139,7 @@ function authoredRange(item: QueueItem): { from: number; to: number } | null {
   const lines = item.text.split("\n");
   let body = 1;
   while (body < lines.length && lines[body].startsWith("> ")) body++;
+  if (lines[body] === "") body++;
   if (body === lines.length) return null;
   return { from: lines.slice(0, body).join("\n").length + 1, to: item.text.length };
 }
