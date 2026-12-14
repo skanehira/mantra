@@ -270,7 +270,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/workspaces` | 名前を付けてワークスペースを作る | `features/workspaces.md` |
 | GET | `/api/workspaces/:id/projects` | 移動元を選んだときにプロジェクトの候補を返す | `features/workspaces.md` |
 | DELETE | `/api/workspaces/:id` | 所属するプロジェクトをデフォルトに移してワークスペースを削除する | `features/workspaces.md` |
-| GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する | `features/workspaces.md` |
+| GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する。`:id` が `all` なら登録中かを確認する | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
 | GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話・issue (記号と件数つき)・動いているターミナル | `features/inbox.md` |
 | POST | `/api/push/subscriptions` | 通知の購読の登録 | `features/inbox.md` |
@@ -464,7 +464,7 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 
 ### アプリシェル
 
-PC のプロジェクト情報は、タブで選んだワークスペースの範囲で表示する。例外として、プロジェクトを移す画面では、開発者が選んだ移動元の候補名と件数も表示する。先に所属を確かめ、キャッシュ、通知、エラーの表示にも適用する。範囲と復元は `features/workspaces.md`「表示する範囲」「画面の切り替えと復元」に従う。
+PC のプロジェクト情報は、タブで選んだワークスペースの範囲で表示する。「すべてのワークスペース」を選んだタブでは、登録中の全プロジェクトを範囲にする。例外として、プロジェクトを移す画面では、開発者が選んだ移動元の候補名と件数も表示する。先に所属を確かめ、キャッシュ、通知、エラーの表示にも適用する。範囲と復元は `features/workspaces.md`「表示する範囲」「画面の切り替えと復元」に従う。
 
 | 項目 | 決定 |
 | --- | --- |

@@ -1385,8 +1385,8 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | 覚えるもの | 置き場所 | 上限 |
 | --- | --- | --- |
-| PC の表示先 | `sessionStorage` | ワークスペース ID を 1 件 |
-| 開いている画面と画面の履歴 | ブラウザの履歴 (画面ごとの URL と `history.state` 内のワークスペース ID) | ブラウザに従う |
+| PC の表示先 | `sessionStorage` | ワークスペース ID か「すべて」を表す `all` を 1 件 |
+| 開いている画面と画面の履歴 | ブラウザの履歴 (画面ごとの URL と `history.state` 内のワークスペース ID か `all`) | ブラウザに従う |
 | 右のウィンドウの表示と、積んだ表示の順 | `sessionStorage` | 積んだ表示は 20 件 |
 | 右のウィンドウの幅 (覚えた幅) | `sessionStorage` | 1 件 |
 | 左のツリーを開いているか | `sessionStorage` | 1 件 |
