@@ -12,6 +12,7 @@ import {
   projects,
 } from "../../../shared/db/schema";
 import type { CompleteParams, AgentPort } from "../conversation/domain/agent-port";
+import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import { readHarnessIndex } from "./adapter/lesson-repository";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -162,6 +163,58 @@ it("（US-089）スレッドの終了と親の終了で、読んでいないス�
   expect(candidates().map((row) => row.conversationId)).toEqual(["t"]);
   await close("a");
   expect(candidates().map((row) => row.conversationId)).toEqual(["t", "a", "u"]);
+});
+
+it("閉じた親から始めたスレッドは、回が途中に来ても番が終わってから質問と回答をまとめて拾う", async () => {
+  const { runtime, lessons } = f.runner;
+  f.db
+    .insert(conversations)
+    .values({
+      id: "parent",
+      kind: "chat",
+      projectId: "p",
+      cwd: f.home,
+      closedAt: 1,
+    })
+    .run();
+  runtime.options.agent = new ScriptedAgent({
+    rules: [],
+    fallback: [
+      { permission: { tool_name: "Read", input: {} } },
+      { text: "確認しました" },
+      { end: "success" },
+    ],
+  });
+  const complete = vi.spyOn(f.agent, "complete");
+  const { conversationId: id } = (
+    await runtime.start({
+      kind: "thread",
+      parentConversationId: "parent",
+      projectId: "p",
+      cwd: f.home,
+      title: "質問",
+    })
+  )._unsafeUnwrap();
+  (
+    await runtime.send(id, { origin: "stock", text: "手順を確認して記録して", images: [] })
+  )._unsafeUnwrap();
+  await f.until(() => runtime.store.get(id)?.runState === "waiting_permission");
+  lessons.manual();
+  await lessons.idle();
+  const before = scanned();
+  const request = runtime.store.events(id).find((event) => event.type === "permission_request")!;
+  (await runtime.permission(id, request.payload.request_id, { behavior: "allow" }))._unsafeUnwrap();
+  await f.until(() => runtime.store.get(id)?.runState === "idle");
+  await lessons.idle();
+  expect({
+    before,
+    prompts: complete.mock.calls.map(([p]) => p.prompt.split("会話の本文\n").at(-1)),
+    after: scanned(),
+  }).toEqual({
+    before: [],
+    prompts: ["1 user_message 手順を確認して記録して\n4 assistant_text 確認しました"],
+    after: [{ conversationId: id, throughSeq: 5, scannedAt: 1000000 }],
+  });
 });
 
 it("（US-089）issue を作って自動で閉じた会話も拾う", async () => {
@@ -819,32 +872,27 @@ it.each(["appliesWhen", "note"])(
   },
 );
 
-it("抽出で秘密か判断できなければ一度言い換えを求め、会話全体の保存と位置の更新を次の回まで待つ", async () => {
-  const ambiguous = reply([candidate, { ...candidate, note: "パスワードは仮の値123です" }]);
+it("候補に余分な項目があれば、項目名や値を転記せずに修正を求め、修正後の候補だけを保存する", async () => {
+  seed("retry");
   const complete = vi
     .spyOn(f.agent, "complete")
-    .mockResolvedValueOnce(ambiguous)
-    .mockResolvedValueOnce(ambiguous);
-  seed("retry");
+    .mockResolvedValueOnce(reply([{ ...candidate, 返してはいけない項目: "本文" }]))
+    .mockResolvedValueOnce(reply([flagged]));
   await close("retry");
   expect({
     corrections: complete.mock.calls.map(([p]) => p.prompt.split("前の回答の修正点\n")[1] ?? null),
-    scans: scanned(),
-    pending: candidates(),
+    scanned: scanned(),
+    flags: candidates().map((row) => row.flagged),
   }).toEqual({
-    corrections: [null, "秘密の値を含めず、行動と適用条件が分かるように言い直してください。"],
-    scans: [],
-    pending: [],
+    corrections: [null, "出力の形式を確認してください。0 unrecognized_keys"],
+    scanned: [{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }],
+    flags: [true],
   });
-  f.runner.lessons.manual();
-  await f.runner.lessons.idle();
-  expect(scanned()).toEqual([{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }]);
-  expect(candidates().map((row) => row.note)).toEqual([candidate.note]);
 });
 
-it("集約で秘密か判断できなければ一度言い換えを求め、同じ組の作成と破棄をともに次の回まで待つ", async () => {
+it("破棄理由の形式が違えば本文を転記せず再試行し、同じ組の作成と破棄を次の回まで待つ", async () => {
   const corrections: (string | null)[] = [];
-  let reason = "password is SYNTHETIC";
+  let reason: unknown = { 意図しない項目: "本文" };
   f.agent.complete = async (params) => {
     if (params.purpose === "lesson_extract") return reply([candidate, candidate]);
     corrections.push(params.prompt.split("前の回答の修正点\n")[1] ?? null);
@@ -857,7 +905,7 @@ it("集約で秘密か判断できなければ一度言い換えを求め、同�
   seed("retry", { closedAt: 10 });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
-  const correction = "秘密の値を含めず、行動と適用条件が分かるように言い直してください。";
+  const correction = "出力の形式を確認してください。1.reason invalid_type";
   expect({
     corrections,
     state: state(),
@@ -888,56 +936,65 @@ it("集約で秘密か判断できなければ一度言い換えを求め、同�
   ]);
 });
 
-it("認証情報の題名は台帳でだけ空にし、既知の形式の値は伏せる", async () => {
-  const titles = [
-    ["quoted", "パスワードは「first」、「second」"],
-    ["ambiguous", "トークンは仮の値123"],
-    ["mail", "連絡先 help@example.com"],
-  ];
-  for (const [id, title] of titles) {
-    seed(id, { title });
-    await close(id);
-  }
-  expect(candidates().map((row) => [row.conversationId, row.conversationTitle])).toEqual([
-    ["quoted", null],
-    ["ambiguous", null],
-    ["mail", "連絡先 [非公開]"],
-  ]);
-  expect(
-    f.db
-      .select()
-      .from(conversations)
-      .all()
-      .map((row) => [row.id, row.title]),
-  ).toEqual(titles);
+it("空の仮題は元の会話に残し、候補に写す題名は null にする", async () => {
+  seed("empty", { title: "" });
+  await close("empty");
+  expect({
+    saved: candidates().map((row) => row.conversationTitle),
+    source: f.db.select({ title: conversations.title }).from(conversations).all(),
+  }).toEqual({ saved: [null], source: [{ title: "" }] });
 });
 
-it("検査に失敗した候補の値や未知の項目名を再依頼に写さず、言い直した定型文だけを保存する", async () => {
+it("認証情報の規約や計測結果は題名から集約まで文章のまま残し、既知の値だけ伏せる", async () => {
+  const title = "API キーをログに出さない（連絡先 help@example.com）";
   const row = {
     ...candidate,
-    statement: { credential: "api_key", action: "no_github_push" },
-    appliesWhen: { credential: "api_key", action: "handle" },
-    note: { credential: "api_key", action: "redaction_requested" },
+    statement: "パスワードは 12 文字以上にし、API キーをログに出さない",
+    appliesWhen: "アクセストークンの発行時",
+    note: "テストが PASS した後のトークン使用量を調べた",
   };
-  const complete = vi
-    .spyOn(f.agent, "complete")
-    .mockResolvedValueOnce(reply([{ ...row, note: { ...row.note, SYNTHETIC: "first" } }]))
-    .mockResolvedValueOnce(reply([row]));
-  seed("retry");
-  await close("retry");
+  seed("rule", { title, closedAt: 10 });
+  const calls: string[] = [];
+  f.agent.complete = async ({ purpose }) => {
+    calls.push(purpose);
+    if (purpose === "lesson_extract") return reply([row]);
+    return reply([
+      {
+        ...fields,
+        op: "create",
+        candidates: [candidates()[0].id],
+        statement: row.statement,
+        appliesWhen: row.appliesWhen,
+      },
+    ]);
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const { statement, appliesWhen } = row;
   expect({
-    corrections: complete.mock.calls.map(([p]) => p.prompt.split("前の回答の修正点\n")[1] ?? null),
-    scans: scanned(),
-    saved: candidates().map((item) => [item.statement, item.appliesWhen, item.note]),
+    calls,
+    saved: candidates().map(({ conversationTitle, statement, appliesWhen, note }) => ({
+      conversationTitle,
+      statement,
+      appliesWhen,
+      note,
+    })),
+    source: f.db.select({ title: conversations.title }).from(conversations).all(),
+    grouped: f.db
+      .select({ statement: lessons.statement, appliesWhen: lessons.appliesWhen })
+      .from(lessons)
+      .all(),
   }).toEqual({
-    corrections: [null, "秘密の値を含めず、行動と適用条件が分かるように言い直してください。"],
-    scans: [{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }],
+    calls: ["lesson_extract", "lesson_consolidate"],
     saved: [
-      [
-        "API キーは GitHub に push しない",
-        "API キーを扱うとき",
-        "API キーの値を伏せるよう依頼された",
-      ],
+      {
+        conversationTitle: "API キーをログに出さない（連絡先 [非公開]）",
+        statement,
+        appliesWhen,
+        note: row.note,
+      },
     ],
+    source: [{ title }],
+    grouped: [{ statement, appliesWhen }],
   });
 });

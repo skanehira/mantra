@@ -107,6 +107,8 @@ it.each([
   { at: "thread/start", codexErrorInfo: null, expected: "request_rejected" },
   { at: "turn/start", codexErrorInfo: null, expected: "request_rejected" },
   { at: "stdout", codexErrorInfo: null, expected: "connection" },
+  { at: "invalid_line", codexErrorInfo: null, expected: "success" },
+  { at: "invalid_last_line", codexErrorInfo: null, expected: "execution" },
   { at: "turn/completed", codexErrorInfo: "usageLimitExceeded", expected: "usage_limit" },
   { at: "turn/completed", codexErrorInfo: "internalServerError", expected: "execution" },
   { at: "turn/completed", codexErrorInfo: null, expected: "success" },
@@ -141,6 +143,7 @@ it.each([
         child.stdout.end();
         return;
       }
+      if (at === "invalid_line") child.stdout.write("非公開の応答本文\n");
       receive({
         method: "item/completed",
         params: {
@@ -148,6 +151,7 @@ it.each([
           item: { id: "item", type: "agentMessage", text: "作業の報告" },
         },
       });
+      if (at === "invalid_last_line") child.stdout.write('{"method":"item/completed","params":{\n');
       receive({
         method: "turn/completed",
         params: {
@@ -178,7 +182,11 @@ it.each([
           outputTokens: 0,
         });
       else expect(result._unsafeUnwrapErr().kind).toBe(expected);
-      expect(warn).not.toHaveBeenCalled();
+      if (at === "invalid_line" || at === "invalid_last_line")
+        expect(warn.mock.calls).toEqual([
+          [undefined, "Codex の app-server の行を読めませんでした。", undefined],
+        ]);
+      else expect(warn).not.toHaveBeenCalled();
     } finally {
       child.emit("close", 0, null);
     }

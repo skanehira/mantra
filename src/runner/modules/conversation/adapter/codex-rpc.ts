@@ -9,6 +9,7 @@ import { codexProtocol } from "./codex-protocol";
 type RpcId = string | number;
 
 export class CodexRpcResponseError extends Error {}
+export const unreadableCodexLine = "Codex の app-server の行を読めませんでした。";
 
 export type CodexRpcEvents = {
   notification(method: string, params: unknown): void;
@@ -156,7 +157,7 @@ export class CodexRpc implements CodexConnection {
         frame.error ? new CodexRpcResponseError(frame.error.message) : undefined,
       );
     } catch (error) {
-      this.events.warn("Codex の app-server の行を読めませんでした。", error);
+      this.events.warn(unreadableCodexLine, error);
     }
   }
 

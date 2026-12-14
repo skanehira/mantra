@@ -153,8 +153,7 @@ export function createLessonRepository(
       return withReadSnapshot(sqlite, () => {
         const row = sqlite.prepare<[string], ConversationRow>(unreadSql + " AND c.id=?").get(id);
         if (!row || closedForLessons(row) === null) return null;
-        if (row.issueState === "done" && (activeStates.includes(row.runState) || turnRunning(id)))
-          return "active" as const;
+        if (activeStates.includes(row.runState) || turnRunning(id)) return "active" as const;
         const e = conversationEvents;
         const retained = and(
           eq(e.conversationId, id),
@@ -225,7 +224,7 @@ export function createLessonRepository(
         )
         .get();
       if (!row) return false;
-      const conversationTitle = row.title && redactLessonText(row.title);
+      const conversationTitle = row.title ? redactLessonText(row.title) : null;
       for (const item of items)
         db.insert(c)
           .values({

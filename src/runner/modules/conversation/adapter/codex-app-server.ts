@@ -35,6 +35,7 @@ import {
   codexDeadline,
   codexErrorMessage,
   deadlineError,
+  unreadableCodexLine,
   type CodexConnection,
   type CodexRpcEvents,
   type SpawnCodex,
@@ -50,6 +51,13 @@ import { systemClock } from "./system-clock";
 
 const unrestricted = z.unknown();
 const codexUserText = z.array(z.object({ type: z.string(), text: z.string().optional() }));
+const completionSource = z.object({
+  threadId: z.string(),
+  turnId: z.unknown().optional(),
+  itemId: z.unknown().optional(),
+  item: z.object({ type: z.string(), id: z.unknown().optional() }).optional().catch(undefined),
+});
+const unreadableReply = { kind: "execution", message: "Codex の応答を読めませんでした。" } as const;
 const missingCodexThread = (error: unknown) =>
   error instanceof CodexRpcResponseError &&
   /(?:no (?:rollout|thread)|thread.*not found|unknown thread)/i.test(error.message);
@@ -482,29 +490,62 @@ export class CodexAppServer implements AgentPort {
     const { stateDir: cwd } = this.options;
     let finish: ((error?: CompleteError) => void) | undefined;
     let threadId: string | undefined;
-    let text = "";
+    let turnId: string | undefined;
+    let pendingMessageId: string | undefined;
+    let text: string | undefined;
     let inputTokens = 0;
     let outputTokens = 0;
+    const sameTurn = (id: unknown) => {
+      if (typeof id !== "string" || !id || (turnId !== undefined && turnId !== id)) return false;
+      turnId = id;
+      return true;
+    };
     const notification = (method: string, params: unknown) => {
-      const event = codexProtocol.notification.safeParse({ method, params });
+      if (!threadId) return;
+      const { data: source } = completionSource.safeParse(params);
+      if (source?.threadId && source.threadId !== threadId) return;
+      const { data: event } = codexProtocol.notification.safeParse({ method, params });
       if (
-        !event.success ||
-        !("threadId" in event.data.params) ||
-        event.data.params.threadId !== threadId
-      )
+        method === "item/started" ||
+        method === "item/completed" ||
+        method === "item/agentMessage/delta"
+      ) {
+        const delta = method === "item/agentMessage/delta";
+        if (!delta && source?.item?.type && source.item.type !== "agentMessage") return;
+        text = undefined;
+        const id = delta ? source?.itemId : source?.item?.id;
+        if (
+          source?.threadId !== threadId ||
+          (source.turnId !== undefined && !sameTurn(source.turnId)) ||
+          typeof id !== "string" ||
+          !id ||
+          (pendingMessageId !== undefined && pendingMessageId !== id)
+        )
+          return finish?.(unreadableReply);
+        pendingMessageId = id;
+        if (event?.method === "item/completed" && event.params.item.type === "agentMessage") {
+          text = event.params.item.text;
+          pendingMessageId = undefined;
+        }
         return;
-      switch (event.data.method) {
-        case "item/completed":
-          if (event.data.params.item.type === "agentMessage") text = event.data.params.item.text;
+      }
+      if (method === "turn/completed" && (!event || source?.threadId !== threadId))
+        return finish?.(unreadableReply);
+      if (!event || !("threadId" in event.params) || event.params.threadId !== threadId) return;
+      switch (event.method) {
+        case "turn/started":
+          if (!sameTurn(event.params.turn.id)) finish?.(unreadableReply);
           break;
         case "thread/tokenUsage/updated": {
-          const usage = codexTokenUsage(event.data.params.tokenUsage.total);
+          const usage = codexTokenUsage(event.params.tokenUsage.total);
           inputTokens = usage.inputTokens;
           outputTokens = usage.outputTokens;
           break;
         }
         case "turn/completed": {
-          const turn = event.data.params.turn;
+          const turn = event.params.turn;
+          if (!sameTurn(turn.id) || (turn.status === "completed" && turn.error))
+            return finish?.(unreadableReply);
           finish?.(
             turn.status === "completed"
               ? undefined
@@ -548,7 +589,7 @@ export class CodexAppServer implements AgentPort {
           const completed = new Promise<CompleteError | undefined>((resolve) => {
             finish = resolve;
           });
-          const [failure] = await Promise.all([
+          const [failure, { turn }] = await Promise.all([
             completed,
             rpc.request(
               "turn/start",
@@ -556,7 +597,9 @@ export class CodexAppServer implements AgentPort {
                 threadId,
                 input: [
                   textInput(
-                    params.purpose === "lesson_extract" || params.purpose === "lesson_consolidate"
+                    ["lesson_extract", "lesson_consolidate", "harness_diff"].includes(
+                      params.purpose,
+                    )
                       ? params.prompt
                       : modelText(params.prompt),
                   ),
@@ -566,7 +609,9 @@ export class CodexAppServer implements AgentPort {
               codexProtocol.turnId,
             ),
           ]);
-          return failure ? err(failure) : ok({ text, inputTokens, outputTokens });
+          if (failure) return err(failure);
+          if (text === undefined || turn.id !== turnId) return err(unreadableReply);
+          return ok({ text, inputTokens, outputTokens });
         },
         {
           signal: params.signal,
@@ -574,7 +619,12 @@ export class CodexAppServer implements AgentPort {
             notification,
             closed: (error) => finish?.({ message: codexErrorMessage(error), kind: "connection" }),
           },
-          warn: () => {},
+          warn: (message) => {
+            if (message === unreadableCodexLine) {
+              text = undefined;
+              this.options.warn(undefined, unreadableCodexLine, undefined);
+            }
+          },
         },
       );
     } catch (error) {

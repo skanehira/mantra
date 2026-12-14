@@ -21,8 +21,8 @@ const candidate = {
   urgency: "normal",
 } as const;
 const group = [
-  { id: "a", projectId: "p", kind: "scope", statement: fields.statement },
-  { id: "b", projectId: "q", kind: "scope", statement: fields.statement },
+  { id: "a", projectId: "p", kind: "scope" },
+  { id: "b", projectId: "q", kind: "scope" },
 ] as const;
 const attach = { op: "attach", lesson: "L", candidate: "a" };
 const discard = { op: "discard", candidate: "b", reason: "重複" };
@@ -145,7 +145,7 @@ it("開発者の発言がない長い会話で、切り口が行番号の途中�
   expect(prompt.split("会話の本文\n").at(-1)).toBe(start + last);
 });
 
-it("秘密やメールアドレスを AI が本文から写しても候補や教訓に残さない", () => {
+it("既知の形式の鍵とメールアドレスを候補と教訓で伏せる", () => {
   const unsafe = {
     ...candidate,
     statement: "鍵を公開しない",
@@ -191,163 +191,15 @@ it("会話の本文に開発者の指示だけを送信時の番号で残す", (
   );
 });
 
-const key = { credential: "api_key", action: "no_git_commit" };
-const when = { credential: "api_key", action: "configure" };
-const credentialCandidate = {
-  ...candidate,
-  statement: key,
-  appliesWhen: when,
-  note: { credential: "api_key", action: "exposed" },
-};
-const rephrase = "秘密の値を含めず、行動と適用条件が分かるように言い直してください。";
-
-it("認証情報に関する候補の本文、場面、根拠は検査済みの対象と操作で組み立てる", () => {
-  expect(
-    parseCandidates(JSON.stringify([candidate, credentialCandidate]), 1, 3)._unsafeUnwrap(),
-  ).toEqual({
-    dropped: 0,
-    candidates: [
-      candidate,
-      {
-        ...candidate,
-        statement: "API キーは Git にコミットしない",
-        appliesWhen: "API キーを設定するとき",
-        note: "API キーが露出した",
-      },
-    ],
-  });
-});
-
-it("生成 AI のトークン使用量を含む候補はそのまま残し、同じ文で認証用トークンに触れれば保留する", () => {
-  const row = {
-    ...candidate,
-    statement: "入力トークン数を計測する",
-    appliesWhen: "出力トークン数が増えたとき",
-    note: "トークン使用量を input_tokens と output_tokens から求めた",
-  };
-  expect(parseCandidates(JSON.stringify([row]), 1, 3)._unsafeUnwrap()).toEqual({
-    candidates: [row],
-    dropped: 0,
-  });
-  const mixed = { ...row, note: "トークン使用量の報告にトークン：1回だけひみつを含めた" };
-  expect(parseCandidates(JSON.stringify([mixed]), 1, 3)._unsafeUnwrapErr()).toBe(rephrase);
-});
-
-it("集約で作成と修正の両方の文、破棄理由を定型にし、上下限と回数を保つ", () => {
-  const sources = [
-    { ...group[0], statement: "パスワードは 12 文字以上 16 文字以下にする" },
-    { ...group[1], statement: "トークンは 1 回だけ使う" },
-    { ...group[1], id: "c", statement: "パスフレーズは共有しない" },
-  ];
-  const existing = { ...lesson, statement: "トークンは再利用しない" };
-  const create = { ...fields, op: "create", candidates: ["a"] };
-  const revise = { op: "revise", lesson: "L" };
-  const operations = [
-    {
-      ...create,
-      statement: { credential: "password", action: "length", min: 12, max: 16 },
-      appliesWhen: { credential: "password", action: "configure" },
-    },
-    {
-      ...revise,
-      statement: { credential: "token", action: "uses", count: 1 },
-      appliesWhen: { credential: "token", action: "use" },
-    },
-    { ...discard, reason: { credential: "token", action: "duplicate" } },
-    { ...discard, candidate: "c", reason: { credential: "passphrase", action: "one_off" } },
-  ];
-  expect(
-    validateConsolidation(JSON.stringify(operations), sources, [existing])._unsafeUnwrap(),
-  ).toEqual([
-    {
-      ...create,
-      statement: "パスワードは 12 文字以上 16 文字以下にする",
-      appliesWhen: "パスワードを設定するとき",
-    },
-    { ...revise, statement: "トークンは 1 回だけ使う", appliesWhen: "トークンを使うとき" },
-    { ...discard, reason: "トークンに関する指摘が重複した" },
-    { ...discard, candidate: "c", reason: "パスフレーズに関する一度きりの事情だった" },
+it("教訓の修正では認証情報の禁止事項を保ち、破棄理由に含まれるメールアドレスを伏せる", () => {
+  const revise = { op: "revise", lesson: "L", statement: "API キーは Git に含めない" };
+  const reason = "トークンの扱いについて help@example.com から同じ指摘";
+  const actions = [attach, revise, { ...discard, reason }];
+  expect(validateConsolidation(JSON.stringify(actions), group, [lesson])._unsafeUnwrap()).toEqual([
+    attach,
+    revise,
+    { ...discard, reason: "トークンの扱いについて [非公開] から同じ指摘" },
   ]);
-});
-
-it("抽出時に定型文の別の欄に自由文の値を移しても、余分な項目に入れても会話を保留する", () => {
-  for (const extra of [{ note: "first, second" }, { value: "first" }]) {
-    const row = { ...credentialCandidate, ...extra };
-    expect(parseCandidates(JSON.stringify([candidate, row]), 1, 3)._unsafeUnwrapErr()).toBe(
-      rephrase,
-    );
-  }
-});
-
-it.each([
-  {
-    ...fields,
-    op: "create",
-    candidates: ["a"],
-    appliesWhen: "「パスワードの設定」には「example」を入力",
-  },
-  { op: "revise", lesson: "L", statement: "トークン：1回だけ!example" },
-  { ...discard, reason: "パスワードは「first」、「second」" },
-  { ...attach, "unknown-secret": "example" },
-])("集約の $op が認証情報の自由文や未知の項目を含むと組を保留する", (op) => {
-  const actions =
-    op.op === "revise" ? [attach, op, discard] : op.op === "discard" ? [attach, op] : [op, discard];
-  expect(validateConsolidation(JSON.stringify(actions), group, [lesson])._unsafeUnwrapErr()).toBe(
-    rephrase,
-  );
-});
-
-it("認証情報の候補や教訓を集約するときは、対象名を省いた自由文への書き換えも保留する", () => {
-  const source = { ...group[0], statement: "API キーは Git にコミットしない" };
-  const existing = { ...lesson, statement: source.statement };
-  const create = { ...fields, op: "create", candidates: ["a"], statement: "first, second" };
-  const revise = { op: "revise", lesson: "L", appliesWhen: "first, second" };
-  for (const actions of [
-    [create],
-    [attach, revise],
-    [{ ...discard, candidate: "a", reason: "first, second" }],
-  ]) {
-    expect(
-      validateConsolidation(JSON.stringify(actions), [source], [existing])._unsafeUnwrapErr(),
-    ).toBe(rephrase);
-  }
-});
-
-it("認証情報の候補は通常の教訓に寄せず、通常の教訓の一部を認証情報の定型文に直さない", () => {
-  const source = { ...group[0], statement: "API キーは Git にコミットしない" };
-  const revise = { op: "revise", lesson: "L", appliesWhen: when };
-  expect(
-    validateConsolidation(JSON.stringify([attach]), [source], [lesson])._unsafeUnwrapErr(),
-  ).toBe(rephrase);
-  expect(
-    validateConsolidation(
-      JSON.stringify([revise, attach]),
-      [group[0]],
-      [lesson],
-    )._unsafeUnwrapErr(),
-  ).toBe(rephrase);
-});
-
-it("通常の候補を認証情報の教訓に混ぜる操作は、候補の並びにかかわらず保留する", () => {
-  const source = { ...group[0], statement: "API キーは Git にコミットしない" };
-  const existing = { ...lesson, statement: source.statement };
-  const create = {
-    ...fields,
-    target: "harness",
-    op: "create",
-    candidates: ["a", "b"],
-    statement: key,
-    appliesWhen: when,
-  };
-  expect(
-    validateConsolidation(JSON.stringify([create]), [source, group[1]], [])._unsafeUnwrapErr(),
-  ).toBe(rephrase);
-  expect(
-    validateConsolidation(JSON.stringify([attach]), [group[0]], [existing])._unsafeUnwrapErr(),
-  ).toBe(rephrase);
-  expect(
-    validateConsolidation(JSON.stringify([attach]), [source], [existing])._unsafeUnwrap(),
-  ).toEqual([attach]);
 });
 
 it("文字数の上限ちょうどなら既知の値を伏せ、元から長い文は通さない", () => {
@@ -384,26 +236,6 @@ it("文字数の上限ちょうどなら既知の値を伏せ、元から長い�
       [lesson],
     ).isErr(),
   ).toBe(true);
-});
-
-it.each([
-  ["statement", "パスワードは first example"],
-  ["appliesWhen", "API キーは !example"],
-] as const)("抽出した候補の %s に値か説明か曖昧な表現があれば候補全体を拒む", (field, text) => {
-  const item = { ...candidate, [field]: text };
-  expect(parseCandidates(JSON.stringify([candidate, item]), 1, 3)._unsafeUnwrapErr()).toBe(
-    "秘密の値を含めず、行動と適用条件が分かるように言い直してください。",
-  );
-});
-
-it.each([
-  { ...fields, op: "create", candidates: ["a"], statement: "token is an example" },
-  { op: "revise", lesson: "L", appliesWhen: "パスワードは仮の値" },
-])("教訓の $op で不明確な値は修正の依頼に載せず、組全体を拒む", (op) => {
-  const actions = op.op === "create" ? [op, discard] : [attach, op, discard];
-  expect(validateConsolidation(JSON.stringify(actions), group, [lesson])._unsafeUnwrapErr()).toBe(
-    "秘密の値を含めず、行動と適用条件が分かるように言い直してください。",
-  );
 });
 
 it("プロジェクトをまたいだ操作でも、渡していない候補の ID を修正依頼に写さない", () => {

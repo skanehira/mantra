@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
 import { lessonStatus } from "../../../../shared/lessons/status";
@@ -40,7 +40,7 @@ export function readLessons(
         lessonId: c.lessonId,
         id: c.id,
         conversationId: c.conversationId,
-        conversationTitle: c.conversationTitle,
+        conversationTitle: sql<string | null>`NULLIF(${c.conversationTitle}, '')`,
         seqFrom: c.seqFrom,
         seqTo: c.seqTo,
         occurredAt: c.occurredAt,

@@ -137,6 +137,16 @@ it("教訓は最新の根拠順、根拠は古い順に並べ、削除済み会�
   });
 });
 
+it("保存済みの根拠に空の仮題が残っていたら、その題名だけ null で返す", async () => {
+  const { a } = seedLessons();
+  database.sqlite.exec("UPDATE lesson_candidates SET conversation_title='' WHERE id='old'");
+  const [old, latest] = a.evidence;
+  expect(await get("?project=p")).toEqual({
+    status: 200,
+    body: { lessons: [{ ...a, evidence: [{ ...old, conversationTitle: null }, latest] }] },
+  });
+});
+
 const readFailure = {
   status: 500,
   body: {

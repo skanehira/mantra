@@ -328,8 +328,9 @@ it.each([
   ["small", "low", "title"],
   ["medium", "medium", "lesson_extract"],
   ["large", "xhigh", "lesson_consolidate"],
+  ["large", "xhigh", "harness_diff"],
 ] as const)(
-  "1 回きりの %s は資料の原文を指定の effort で送り、最後の文を返す",
+  "1 回きりの %s は effort %s で %s の原文を送り、最後の文を返す",
   async (size, effort, purpose) => {
     const prompt =
       purpose === "title"
@@ -352,9 +353,18 @@ it.each([
         notify(events, "item/completed", {
           item: { type: "agentMessage", id: "note", text: "Working" },
         });
+        notify(events, "item/started", { item: { type: "agentMessage", id: "answer", text: "" } });
+        notify(events, "item/agentMessage/delta", { itemId: "answer", delta: "New title" });
         notify(events, "item/completed", {
           item: { type: "agentMessage", id: "answer", text: "New title" },
         });
+        if (purpose === "harness_diff") {
+          notify(events, "item/completed", {
+            threadId: "other",
+            item: { type: "agentMessage", id: "unrelated", text: null },
+          });
+          notify(events, "item/completed", { item: { type: "unknown" } });
+        }
         notify(events, "thread/tokenUsage/updated", {
           tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
         });
@@ -380,7 +390,19 @@ it.each([
       method: "thread/start",
       params: expect.objectContaining({
         developerInstructions: expect.stringContaining("最後のユーザーメッセージ"),
-        config: expect.objectContaining({ include_environment_context: false }),
+        ephemeral: true,
+        sandbox: "read-only",
+        approvalPolicy: "never",
+        config: expect.objectContaining({
+          include_environment_context: false,
+          "features.shell_tool": false,
+          "features.unified_exec": false,
+          "features.apps": false,
+          "features.plugins": false,
+          "features.multi_agent": false,
+          web_search: "disabled",
+          mcp_servers: {},
+        }),
       }),
     });
     expect(connections[0].calls).toContainEqual({
@@ -392,6 +414,77 @@ it.each([
       }),
     });
     expect(connections[0].close).toHaveBeenCalled();
+  },
+);
+
+const previousVerdict = {
+  type: "agentMessage",
+  id: "note",
+  text: '["credentials_clear","project_clear"]',
+};
+const startAnswer = {
+  method: "item/started",
+  params: { item: { type: "agentMessage", id: "answer", text: "" } },
+};
+const answerDelta = {
+  method: "item/agentMessage/delta",
+  params: { itemId: "answer", delta: "判定を変更" },
+};
+
+it.each([
+  {
+    condition: "最後の本文を読めない",
+    messages: [
+      {
+        method: "item/completed",
+        params: { item: { type: "agentMessage", id: "answer", text: null } },
+      },
+    ],
+  },
+  { condition: "発言の開始だけが届いた", messages: [startAnswer] },
+  { condition: "発言の差分だけが届いた", messages: [answerDelta] },
+  {
+    condition: "開始と完了の発言 ID が異なる",
+    messages: [startAnswer, { method: "item/completed", params: { item: previousVerdict } }],
+  },
+  {
+    condition: "差分と完了の発言 ID が異なる",
+    messages: [answerDelta, { method: "item/completed", params: { item: previousVerdict } }],
+  },
+  {
+    condition: "発言と終了通知の番が異なる",
+    messages: [
+      { method: "item/completed", params: { turnId: "different", item: previousVerdict } },
+    ],
+  },
+  { condition: "要求と終了通知の番が異なる", messages: [], requestedTurnId: "different" },
+  { condition: "終了通知にエラーがある", messages: [], error: { message: "非公開のエラー" } },
+])(
+  "Codex の単発呼び出しで $condition ときは直前の判定を採用せず失敗する",
+  async ({ messages, requestedTurnId, error }) => {
+    const { agent, connections } = setup({
+      "turn/start": () => {
+        const { events } = connections[0];
+        notify(events, "item/completed", { item: previousVerdict });
+        for (const { method, params } of messages) notify(events, method, params);
+        notify(events, "turn/completed", {
+          turn: { id: "turn", status: "completed", error },
+        });
+        return { turn: { id: requestedTurnId ?? "turn" } };
+      },
+    });
+    const result = await agent.complete({
+      provider: "codex",
+      model: "large",
+      purpose: "harness_diff",
+      prompt: "差分",
+      system: "検査する",
+      title: "検査",
+    });
+    expect(result._unsafeUnwrapErr()).toEqual({
+      kind: "execution",
+      message: "Codex の応答を読めませんでした。",
+    });
   },
 );
 

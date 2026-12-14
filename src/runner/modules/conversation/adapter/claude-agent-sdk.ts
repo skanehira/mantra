@@ -19,6 +19,7 @@ import {
   type SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
+import { createInterface, type Interface } from "node:readline";
 import { z } from "zod";
 import { err, ok } from "neverthrow";
 import { AsyncQueue } from "../../../../shared/async-queue";
@@ -73,6 +74,21 @@ export type AgentWarning = (
   error: unknown,
 ) => void;
 type RateLimitWindow = { utilization: number | null; resets_at: string | null } | null | undefined;
+const completionFrame = z.object({ type: z.string(), parent_tool_use_id: z.unknown().optional() });
+const completionAssistant = z.object({
+  error: z.string().min(1).optional(),
+  message: z
+    .object({
+      id: z.string().optional(),
+      content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+    })
+    .nullable()
+    .catch(null),
+});
+const unreadableReply = {
+  kind: "execution",
+  message: "Claude の応答を読めませんでした。",
+} as const;
 const commandsTimeoutMs = 30_000;
 const timelineStartupTimeoutMs = 10_000;
 const builtInPlanTools = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"];
@@ -682,9 +698,30 @@ export class ClaudeAgentSdk implements AgentPort {
   }
   async complete(params: CompleteParams): ReturnType<AgentPort["complete"]> {
     let run: QueryLike | undefined;
-    let text = "";
-    let inputTokens = 0;
-    let outputTokens = 0;
+    let lines: Interface | undefined;
+    let unreadableLine = false;
+    const spawn = this.spawnProcess;
+    const spawnClaudeCodeProcess: Options["spawnClaudeCodeProcess"] =
+      spawn &&
+      ((options) => {
+        const child = spawn(options);
+        lines = createInterface({ input: child.stdout });
+        lines.on("line", (line) => {
+          if (!line.trim()) return;
+          try {
+            JSON.parse(line);
+          } catch {
+            unreadableLine = true;
+          }
+        });
+        lines.on("error", () => {
+          unreadableLine = true;
+        });
+        return child;
+      });
+    let messageId: string | undefined;
+    let text: string | undefined;
+    let completion: { text: string; inputTokens: number; outputTokens: number } | undefined;
     let rate: RateLimit | null = null;
     let assistantError: string | null = null;
     const controller = new AbortController();
@@ -705,14 +742,38 @@ export class ClaudeAgentSdk implements AgentPort {
           effort: ({ small: "low", medium: "medium", large: "high" } as const)[params.model],
           sessionId: randomUUID(),
           ...(params.signal ? { abortController: controller } : {}),
-          spawnClaudeCodeProcess: this.spawnProcess,
+          spawnClaudeCodeProcess,
         },
       });
-      for await (const raw of run)
+      for await (const raw of run) {
+        const { data: frame } = completionFrame.safeParse(raw);
+        if (!frame) return err(unreadableReply);
+        if (frame.type === "assistant") {
+          const parent = frame.parent_tool_use_id;
+          if (typeof parent === "string" && parent.trim()) continue;
+          if (parent != null) return err(unreadableReply);
+          completion = undefined;
+          const { data: assistant } = completionAssistant.safeParse(raw);
+          if (!assistant) return err(unreadableReply);
+          if (assistant.error) {
+            text = undefined;
+            assistantError = assistant.error;
+            continue;
+          }
+          const { message } = assistant;
+          if (!message) return err(unreadableReply);
+          if (!message.id || message.id !== messageId) text = undefined;
+          messageId = message.id;
+          for (const block of message.content) {
+            if (block.type !== "text") continue;
+            if (block.text === undefined) return err(unreadableReply);
+            text = (text ?? "") + block.text;
+          }
+          continue;
+        }
+        if (frame.type === "result") completion = undefined;
         for (const output of mapSdkMessage(raw)) {
-          if (output.kind === "assistant_text") text = output.text;
           if (output.kind === "rate_limit") rate = output;
-          if (output.kind === "assistant_error") assistantError = output.error;
           if (output.kind === "turn_end") {
             const { stopped } = classifyStop(output, rate, assistantError, null);
             const limited =
@@ -728,11 +789,21 @@ export class ClaudeAgentSdk implements AgentPort {
                 ...(params.signal?.aborted ? {} : { kind: limited ? "usage_limit" : "execution" }),
               });
             }
-            inputTokens = output.usage.inputTokens;
-            outputTokens = output.usage.outputTokens;
+            if (result?.is_error === false) {
+              if (text === undefined) return err(unreadableReply);
+              const { inputTokens, outputTokens } = output.usage;
+              completion = { text, inputTokens, outputTokens };
+            }
           }
         }
-      return ok({ text, inputTokens, outputTokens });
+      }
+      if (unreadableLine) return err(unreadableReply);
+      if (!completion || params.signal?.aborted)
+        return err({
+          message: "Claude の正常終了を確認できませんでした。",
+          ...(params.signal?.aborted ? {} : { kind: "execution" }),
+        });
+      return ok(completion);
     } catch (error) {
       return err({
         message: error instanceof Error ? error.message : "AI の要約に失敗しました。",
@@ -740,6 +811,7 @@ export class ClaudeAgentSdk implements AgentPort {
       });
     } finally {
       params.signal?.removeEventListener("abort", abort);
+      lines?.close();
       run?.close();
     }
   }
