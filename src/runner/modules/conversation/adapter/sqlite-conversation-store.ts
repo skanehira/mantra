@@ -773,7 +773,7 @@ export class SqliteConversationStore implements ConversationStore {
   forgetSession(id: string, preserveTitle = false): void {
     this.sqlite
       .prepare(
-        "UPDATE conversations SET session_id = NULL, codex_import_tools = 0, title = CASE WHEN ? THEN title ELSE NULL END WHERE id = ?",
+        "UPDATE conversations SET session_id = NULL, codex_import_tools = 0, title = CASE WHEN ? OR title_edited_at IS NOT NULL THEN title ELSE NULL END WHERE id = ?",
       )
       .run(Number(preserveTitle), id);
   }
@@ -896,9 +896,16 @@ export class SqliteConversationStore implements ConversationStore {
   replaceTitle(id: string, from: string, to: string): boolean {
     return (
       this.sqlite
-        .prepare("UPDATE conversations SET title=? WHERE id=? AND title=?")
+        .prepare(
+          "UPDATE conversations SET title=? WHERE id=? AND title=? AND title_edited_at IS NULL",
+        )
         .run(to, id, from).changes === 1
     );
+  }
+  renameTitle(id: string, title: string, editedAt: number): void {
+    this.sqlite
+      .prepare("UPDATE conversations SET title=?, title_edited_at=? WHERE id=?")
+      .run(title, editedAt, id);
   }
   conversationStage(id: string): ReturnType<ConversationStore["conversationStage"]> {
     return (
@@ -1017,7 +1024,7 @@ export class SqliteConversationStore implements ConversationStore {
     if (event.type === "user_message" && event.payload.origin !== "flow")
       this.sqlite
         .prepare(
-          `UPDATE conversations SET title=? WHERE id=? AND kind='chat' AND (title IS NULL OR title='新しい会話') AND ${firstUserMessage}`,
+          `UPDATE conversations SET title=? WHERE id=? AND kind='chat' AND (title IS NULL OR title='新しい会話') AND title_edited_at IS NULL AND ${firstUserMessage}`,
         )
         .run(provisionalTitle(event.payload.text), id, id, seq);
     if (event.type === "question")

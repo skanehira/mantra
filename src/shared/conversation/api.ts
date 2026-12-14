@@ -29,6 +29,7 @@ export const switchConversationProviderSchema = z.strictObject({
   provider: providerSchema,
   expectedRevision: providerRevisionSchema,
 });
+export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
 export type ConversationProviderChange = {
   provider: Provider;
   providerRevision: number;

@@ -96,6 +96,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
       provider,
       providerRevision: revision + 1,
     }),
+    renameTitle: async (_id, title) => ({ title }),
     send: vi.fn<ConversationApi["send"]>(async () => ({ result: "delivered", queueItem: null })),
     retract: vi.fn(async () => ({ draft: null })),
     saveDraft: vi.fn(async (_id, body) => ({
@@ -3991,6 +3992,29 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
     expect(view.contentDOM).toHaveFocus();
   },
 );
+
+it("会話の設定で「閉じる」から Tab を押すと、題名の欄に移る", async () => {
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+  const dialog = screen.getByRole("dialog", { name: "会話の設定" });
+  const close = within(dialog).getByRole("button", { name: "閉じる" });
+  close.focus();
+
+  fireEvent.keyDown(close, { key: "Tab" });
+
+  expect(within(dialog).getByRole("textbox", { name: "題名" })).toHaveFocus();
+});
+
+it("会話の設定は、題名の欄でかな漢字を変換している途中の Esc では閉じない", async () => {
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+  const dialog = screen.getByRole("dialog", { name: "会話の設定" });
+  const field = within(dialog).getByRole("textbox", { name: "題名" });
+
+  await act(async () => fireEvent.keyDown(field, { key: "Escape", isComposing: true }));
+
+  expect(screen.getByRole("dialog", { name: "会話の設定" })).toBe(dialog);
+});
 
 it("閉じた未読の会話をプレビューして Esc で戻っても、表示中の購読と既読更新は通常の会話を開くまで起きない", async () => {
   const target = {

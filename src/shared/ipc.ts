@@ -72,6 +72,7 @@ export const switchProviderIpcSchema = z.strictObject({
   provider: providerSchema,
   expected_revision: providerRevisionSchema,
 });
+export const renameTitleIpcSchema = z.strictObject({ title: z.string() });
 export const providerChangeReplySchema = z.object({
   provider: providerSchema,
   provider_revision: providerRevisionSchema,

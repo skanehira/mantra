@@ -1,8 +1,15 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { providerNames, providerSchema, type Provider } from "../../../shared/provider";
 import { providerHandoffLimit } from "../../../shared/conversation/provider-handoff";
 import { providerFirstPromptMessage } from "../../../shared/conversation/provider-switch";
 import type { ConversationStore } from "../../lib/conversation/conversation-store";
+import { ConversationApiError } from "../../lib/conversation/api";
+import {
+  closedTitleField,
+  titleFieldNotice,
+  transitionTitleField,
+  type TitleFieldEvent,
+} from "../../lib/conversation/title-field";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 
@@ -63,15 +70,18 @@ export function openConversationSettings(store: ConversationStore, controller: B
       </div>
     ),
     receiveKey(event) {
+      if (event.isComposing) return;
       if (eventKey(event) === "<Esc>") {
         event.preventDefault();
         close();
       } else if (event.key === "Tab") {
         const controls = [
-          ...(dialog?.querySelectorAll<HTMLElement>("button:enabled, select:enabled") ?? []),
-        ];
+          ...(dialog?.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(
+            "input, button, select",
+          ) ?? []),
+        ].filter((control) => !control.disabled);
         if (!controls.length) return;
-        const index = controls.indexOf(document.activeElement as HTMLElement);
+        const index = controls.findIndex((control) => control === document.activeElement);
         const step = event.shiftKey ? -1 : 1;
         const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : index + step;
         event.preventDefault();
@@ -107,70 +117,140 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     }
   };
   return (
+    <div className="flex flex-col text-sm">
+      <ConversationTitleField store={store} saved={data.conversation.title} />
+      <form
+        className="flex flex-col gap-3 px-4 py-4 text-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="conversation-provider" className="font-bold">
+            プロバイダー
+          </label>
+          {providerSwitchBlocked ? (
+            <span id="conversation-provider">{providerNames[provider]}</span>
+          ) : (
+            <select
+              id="conversation-provider"
+              className="min-h-11 min-w-32 rounded-md border border-line bg-ground px-2 disabled:opacity-60"
+              value={selected}
+              disabled={saving}
+              onChange={(event) => {
+                setError(null);
+                setChoice({ provider: providerSchema.parse(event.currentTarget.value), revision });
+              }}
+            >
+              {providerSchema.options.map((value) => (
+                <option key={value} value={value}>
+                  {providerNames[value]}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {providerSwitchBlocked ? (
+          <p className="text-muted">{providerSwitchBlocked}</p>
+        ) : (
+          <>
+            {different ? (
+              <div className="space-y-2 leading-relaxed text-muted">
+                <p>次の指示から、選んだプロバイダーを使います。会話の履歴と作業場所は残ります。</p>
+                <p>
+                  あなたと AI の直近の発言を、テキストで合計{" "}
+                  {providerHandoffLimit.toLocaleString("ja-JP")} 文字まで自動で引き継ぎます。新しい
+                  AI は必要に応じて、この会話の古い発言も検索できます。
+                </p>
+                {data.providerSwitchPreview?.handoff ? <p>{providerFirstPromptMessage}</p> : null}
+                {data.providerSwitchPreview?.discardsAnswers ? (
+                  <p>未回答の質問は履歴に残ります。書きかけの回答は破棄します。</p>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={!different || saving}
+                className="min-h-11 rounded-md bg-accent px-4 font-bold text-surface disabled:cursor-default disabled:opacity-50"
+              >
+                {saving ? "切り替え中…" : "切り替える"}
+              </button>
+            </div>
+          </>
+        )}
+        {error ? (
+          <p role="alert" className="text-wait">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
+function ConversationTitleField({ store, saved }: { store: ConversationStore; saved: string }) {
+  const [field, setField] = useState(
+    () => transitionTitleField(closedTitleField, { type: "open", saved }).state,
+  );
+  const input = useRef<HTMLInputElement>(null);
+  if (field.kind !== "closed" && field.saved !== saved)
+    setField(transitionTitleField(field, { type: "update", saved }).state);
+  if (field.kind === "closed") return null;
+  const dispatch = (event: TitleFieldEvent) =>
+    setField((current) => transitionTitleField(current, event).state);
+  const submittable = transitionTitleField(field, { type: "submit" }).effects.length > 0;
+  const submit = () => {
+    const { state, effects } = transitionTitleField(field, { type: "submit" });
+    setField(state);
+    if (effects.length) input.current?.focus();
+    for (const effect of effects)
+      store.renameTitle(effect.title).then(
+        (title) => dispatch({ type: "response", saved: title }),
+        (failure: unknown) =>
+          dispatch({
+            type: "failure",
+            message:
+              failure instanceof ConversationApiError && failure.code !== "network_error"
+                ? failure.message
+                : null,
+          }),
+      );
+  };
+  const notice = titleFieldNotice(field);
+  return (
     <form
-      className="flex flex-col gap-3 px-4 py-4 text-sm"
+      className="flex flex-col gap-1 border-b border-line px-4 py-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        submit();
       }}
     >
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor="conversation-provider" className="font-bold">
-          プロバイダー
-        </label>
-        {providerSwitchBlocked ? (
-          <span id="conversation-provider">{providerNames[provider]}</span>
-        ) : (
-          <select
-            id="conversation-provider"
-            className="min-h-11 min-w-32 rounded-md border border-line bg-ground px-2 disabled:opacity-60"
-            value={selected}
-            disabled={saving}
-            onChange={(event) => {
-              setError(null);
-              setChoice({ provider: providerSchema.parse(event.currentTarget.value), revision });
-            }}
-          >
-            {providerSchema.options.map((value) => (
-              <option key={value} value={value}>
-                {providerNames[value]}
-              </option>
-            ))}
-          </select>
-        )}
+      <label htmlFor="conversation-title" className="font-bold">
+        題名
+      </label>
+      <div className="flex gap-2">
+        <input
+          ref={input}
+          id="conversation-title"
+          value={field.text}
+          readOnly={field.kind === "saving"}
+          aria-describedby={notice ? "conversation-title-notice" : undefined}
+          className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-ground px-2 read-only:opacity-60"
+          onChange={(event) => dispatch({ type: "input", text: event.currentTarget.value })}
+        />
+        <button
+          type="submit"
+          disabled={!submittable}
+          className="min-h-11 rounded-md bg-accent px-4 font-bold text-surface disabled:cursor-default disabled:opacity-50"
+        >
+          変える
+        </button>
       </div>
-      {providerSwitchBlocked ? (
-        <p className="text-muted">{providerSwitchBlocked}</p>
-      ) : (
-        <>
-          {different ? (
-            <div className="space-y-2 leading-relaxed text-muted">
-              <p>次の指示から、選んだプロバイダーを使います。会話の履歴と作業場所は残ります。</p>
-              <p>
-                あなたと AI の直近の発言を、テキストで合計{" "}
-                {providerHandoffLimit.toLocaleString("ja-JP")} 文字まで自動で引き継ぎます。新しい AI
-                は必要に応じて、この会話の古い発言も検索できます。
-              </p>
-              {data.providerSwitchPreview?.handoff ? <p>{providerFirstPromptMessage}</p> : null}
-              {data.providerSwitchPreview?.discardsAnswers ? (
-                <p>未回答の質問は履歴に残ります。書きかけの回答は破棄します。</p>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={!different || saving}
-              className="min-h-11 rounded-md bg-accent px-4 font-bold text-surface disabled:cursor-default disabled:opacity-50"
-            >
-              {saving ? "切り替え中…" : "切り替える"}
-            </button>
-          </div>
-        </>
-      )}
-      {error ? (
-        <p role="alert" className="text-wait">
-          {error}
+      {notice ? (
+        <p id="conversation-title-notice" role="alert" className="text-wait">
+          {notice}
         </p>
       ) : null}
     </form>

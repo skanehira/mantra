@@ -106,6 +106,7 @@ export const conversations = sqliteTable(
     issueId: text("issue_id"),
     parentConversationId: text("parent_conversation_id"),
     title: text("title"),
+    titleEditedAt: integer("title_edited_at"),
     provider: text("provider").$type<Provider>().notNull().default("claude"),
     sessionId: text("session_id"),
     codexImportTools: integer("codex_import_tools", { mode: "boolean" }).notNull().default(false),

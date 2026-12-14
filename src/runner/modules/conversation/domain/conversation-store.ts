@@ -153,6 +153,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
   addToolQuestions(id: string, result: StoredEvent): boolean;
   firstInstruction(id: string, seq: number): string | null;
   replaceTitle(id: string, from: string, to: string): boolean;
+  renameTitle(id: string, title: string, editedAt: number): void;
   conversationStage(
     id: string,
   ): { stage: ConversationStage | null; closedAt: number | null } | null;

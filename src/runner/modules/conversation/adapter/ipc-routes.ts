@@ -19,6 +19,7 @@ import {
   harnessRefreshErrors,
   answerSchema,
   switchProviderIpcSchema,
+  renameTitleIpcSchema,
   checkedAnswerSchema,
   completeReleaseSchema,
   forkConversationSchema,
@@ -212,6 +213,9 @@ export function createIpcRoutes(
   );
   route("/conversations/:id/provider", switchProviderIpcSchema, (id, p, _params, cancelled) =>
     runtime.switchProvider(id, p.provider, p.expected_revision, cancelled),
+  );
+  route("/conversations/:id/title", renameTitleIpcSchema, (id, p, _params, cancelled) =>
+    runtime.renameTitle(id, p.title, cancelled),
   );
   route("/conversations/:id/messages", sendMessageSchema, async (id, p, _params, cancelled) => {
     let duplicate = false;

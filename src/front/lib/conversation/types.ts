@@ -84,6 +84,7 @@ export type ConversationApi = {
     provider: Provider,
     expectedRevision: number,
   ): Promise<ConversationProviderChange>;
+  renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,

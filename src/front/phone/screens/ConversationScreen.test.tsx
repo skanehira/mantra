@@ -4543,3 +4543,24 @@ it("再接続で失った追記を補って確定しても開いた節を保ち�
   expect(screen.getByText("回答")).toBeVisible();
   expect(screen.getByText("補った文と続き")).toBeVisible();
 });
+
+it("スマホで「…」から会話の設定を開いて題名を変えると、会話の上の題名が替わる", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(await screen.findByRole("button", { name: "会話の設定" }));
+
+  const field = screen.getByRole("textbox", { name: "題名" }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "決済 API のリトライ上限" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "変える" })));
+
+  expect({
+    requests: fixture.api.renameTitle.mock.calls,
+    heading: screen.getByRole("heading", { level: 1 }).textContent,
+    field: { value: field.value, readOnly: field.readOnly },
+  }).toEqual({
+    requests: [["c1", "決済 API のリトライ上限"]],
+    heading: "決済 API のリトライ上限",
+    field: { value: "決済 API のリトライ上限", readOnly: false },
+  });
+});
