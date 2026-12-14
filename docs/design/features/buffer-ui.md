@@ -41,6 +41,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | 画面を切り替えるあいだのキー | デシジョンテーブル | 状態機械: 押したキーの扱いは、切り替えのあいだか (渡している途中を含む)・溜めたキーがあるか・フォーカスの場所の 3 つの条件の組で決まり、1 つ目の表に組をすべて書いた。溜めたキーは、渡し終えるか、捨てるか、画面の移動で引き継ぐかのどれかになり、引き継いでも、渡したキーの操作を待っても、1 秒ごとに必ず終わる。溜めたキーに起きる出来事は 2 つ目の表に 1 行ずつ書き、結果は出来事だけで決まる |
 | Markdown の行と段落の表示 | なし | 状態機械: 開閉は `features/markdown-fold.md`「状態機械: 節の開閉」が持つ |
 | Web リンクを開くキー | なし | デシジョンテーブル: キーは「キーの割り当て」で照合し、開くかどうかは `features/files.md`「Web リンクを開く」で決める |
+| あなたの発言の帯の中のコードの行の地 | なし | 状態機械: 地の色は行の種類と帯の持ち主で描くたびに決まる。デシジョンテーブル: 条件はあなたの帯の中のコードの行か、カーソルの行かの 2 つで、カーソルの行が先に決まる |
 
 ## 入出力と振る舞い
 
@@ -143,7 +144,7 @@ type FieldDef = {
 - `seqLine` は、引用に使える行が、元の本文の何行目かを示す。位置の規則は `features/stock-thread.md`「引用の持ち方」に従う
 - どの行にどの `seq` と `seqLine` を付けるかは `features/conversation.md`「会話に並べる行」が決める
 - バッファのウィンドウでは、`markdown` の付いた行のうち、`seq` が同じで続く行を 1 つの Markdown として読み、`features/files.md`「ファイルの表示」の整えた表示と同じ装飾を当てる。`seq` の無い行どうしは同じ `seq` として扱う。そのため `seq` を付けない行は、あいだに `markdown` の無い行を置いて区切る。文字列は変えないので、カーソルと選んだ範囲の位置はずれない。どの行に付けるかは次の節が決める
-  - 会話 (AI の発言、選択式の質問の文、Agent の結果): `features/conversation.md`「会話に並べる行」「ツールの結果を開く・隠す」
+  - 会話 (AI の発言、開発者の発言、選択式の質問の文、Agent の結果): `features/conversation.md`「会話に並べる行」「ツールの結果を開く・隠す」
   - サブエージェントの表示 (依頼と報告): `features/subagent.md`「操作と画面に起きること」
 - 部品のウィンドウでは、`markdown` の付いた行を「部品のウィンドウの操作」の「Markdown の行を部品で描く」で描く。どの行に付けるかは次の節が決める
   - タイムライン: `features/work-monitor.md`「報告の本文の出し方」
@@ -229,6 +230,7 @@ type ColumnDef = {
 
 - 札 (`speaker`) の行から、次の札か `separator`・`heading`・`section`・`row`・`note`・`queued` の行の手前までを、同じ発言者の帯とする。会話で AI の札を置く位置は `features/conversation.md`「会話に並べる行」に従う
 - あなたの発言の行は、地の色を raised にし、左に 3px の accent の帯を引く。右の余白は 16px で、発言の最初と最後の行の右の角を 8px 丸める
+- あなたの発言の中のコードの行 (`features/files.md`「ファイルの表示」でコードの地を付ける行。囲みの中の行と、字下げで書いたコードの行) は、地の色を ground にする。帯の raised より優先し、左の accent の帯と角の丸めは残す。囲みの記号の行は、AI の発言と同じくコードの地を付けず、帯の地のままにする。カーソルの行は、あなたの発言のほかのカーソルの行と同じ line の地にする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の 3 行として見分けられる
 - AI の発言の行は、左に 3px の帯 (ink を 28% にした色) を引く
 - 発言の行の左の余白は 12px、外の左の余白は 8px とする
 - 札の文字は 12px 太字、角 4px で、あなたは accent の地に surface の字、AI は raised の地に ink の字とする。札の行の上に 4px 空ける
@@ -1554,6 +1556,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 補完のウィンドウを置く処理 (`measure`) で、語の書き出しの文字とカーソルの位置の上端と下端 (`coordsAtPos`)、本文の見える範囲、画面の下端を読み、置き場所の計算に渡す。ウィンドウが出ているあいだは、本文のスクロール、入力欄の枠の大きさの変化 (`ResizeObserver`)、ブラウザの窓の大きさの変化でも置き直す | UI | `src/front/buffer/PromptEditor.tsx` | 足す |
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
+| あなたの発言の帯の中のコードの行の地を ground にする (帯の地より優先し、カーソルの行は line のまま) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |
 | ヘルプの行の生成。設定と左のツリーの操作、補完に使える場所とターミナルの Normal モードのキーを示す | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 今の割り当ての Vim への当て直し (`lines` の合わない行で組み込みの動きへ渡すことを含む) と、モードの変更を画面に伝える処理 | UI (土台) | `src/front/buffer/keymap/apply-vim.ts` | 足す |

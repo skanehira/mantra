@@ -507,11 +507,20 @@ const MD_IMAGES = mk([
   ["text", "[画像: 変更後 (予約の一覧)] [画像: 変更前]", { mdImage: true }],
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
-/* 開発者の発言に Markdown の記法がある会話。いまは記号のまま、文の行で出す */
+/* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
+   コードの行の地は ground にして、あなたの帯の raised と見分ける。囲みの記号の行は帯の地のまま。囲みの記号と ** はカーソルの行でだけ出す */
 const USER_MD_SRC = ["依存を入れ直した。出力は次のとおり。", "```", "$ vp i", "Packages: +14 -10", "Done in 718ms using pnpm v11.28.5", "```", "**残りの手順**は次の 2 つ。", "- テストを流す", "- 結果を報告する"];
 const USER_MD = mk([
   ["you", "あなた"],
-  ...USER_MD_SRC.map((t) => ["text", t]),
+  ["text", USER_MD_SRC[0]],
+  ["text", ""],
+  ["code", USER_MD_SRC[2], { mdCode: true, change: "usermd:コードブロック" }],
+  ["code", USER_MD_SRC[3], { mdCode: true }],
+  ["code", USER_MD_SRC[4], { mdCode: true }],
+  ["text", ""],
+  ["text", "残りの手順は次の 2 つ。", { bold: [0, 5], change: "usermd:強調" }],
+  ["text", "• テストを流す", { change: "usermd:箇条書き" }],
+  ["text", "• 結果を報告する"],
   ["ai", "AI"],
   ["text", "テストを流して、結果を報告します。"],
 ]);
@@ -1736,7 +1745,8 @@ function decorate(lines, doc, demo) {
       if (end > nameEnd) b.add(nameEnd, end, Decoration.replace({}));
       return;
     }
-    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own, ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + (l.mdCode ? " app-md-code" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    if (l.bold) b.add(line.from + l.bold[0], line.from + l.bold[1], Decoration.mark({ class: "font-bold" }));
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
     if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
     if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
@@ -1780,6 +1790,7 @@ const THEME = (side) => EditorView.theme({
   ".cm-line.app-you, .cm-line.app-ai": { borderRadius: "0", paddingLeft: "12px", marginLeft: "8px" },
   ".cm-line.app-you": { backgroundColor: "var(--raised)", boxShadow: "inset 3px 0 0 var(--accent)", marginRight: "16px" },
   ".cm-line.app-ai": { boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
+  ".cm-line.app-you.app-md-code": { backgroundColor: "var(--ground)" },
   ".cm-line.app-you.app-turn-a": { borderTopRightRadius: "8px" }, ".cm-line.app-you.app-turn-z": { borderBottomRightRadius: "8px" },
   /* 画像の並び。画像は高さ 16rem と並びの行の内側の幅 (行をコンテナにした 100cqw から枠と右の間を引いた幅) まで縮めて上端を揃え、間を 8px 空ける。入りきらない分は横にスクロールし、そのあいだスクロールバーを常に出す */
   ".cm-line.app-shotrow-cm": { whiteSpace: "nowrap", overflowX: "auto", lineHeight: "0", padding: "4px 16px 8px 16px", containerType: "inline-size" },
@@ -4757,7 +4768,13 @@ function Phone() {
         </div>
         <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
           <div className="text-[12px] text-muted text-right mb-1"><span className="font-bold text-accent">あなた</span> · 8分前</div>
-          {userMd ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">{USER_MD_SRC.join("\n")}</p>
+          {userMd ? <div className="ml-auto w-[85%] break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">
+              <p>{USER_MD_SRC[0]}</p>
+              <pre data-sketch-change="usermd:コードブロック" className="my-1 whitespace-pre overflow-x-auto bg-raised px-2 font-mono text-[13px] leading-6">{USER_MD_SRC.slice(2, 5).join("\n")}</pre>
+              <p data-sketch-change="usermd:強調"><b>残りの手順</b>は次の 2 つ。</p>
+              <p data-sketch-change="usermd:箇条書き">• テストを流す</p>
+              <p>• 結果を報告する</p>
+            </div>
             : <p className="ml-auto w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">{CONV[at("mine")].t}</p>}
           <PImgs list={P_SHOTS.sent} right mark="phone-img:送った画像" onOpen={(k) => setViewer({ list: P_SHOTS.sent, k })} />
           {fresh === goKey(s.x.go) ? <div className="flex items-center gap-3 text-[12px] text-accent font-medium my-3"><span className="h-px flex-1 bg-line" />ここから未読<span className="h-px flex-1 bg-line" /></div> : <div className="h-3" />}

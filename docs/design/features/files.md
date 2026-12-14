@@ -41,6 +41,7 @@
 | Web リンクを開く操作 | デシジョンテーブル | 状態機械: 開く先は、今の本文で指した文字と操作で決まる。リンクごとの状態は保存しない |
 | ツリーの行をサーバーの Mac で開く操作 (x) | デシジョンテーブル | 状態機械: 結果は押した行の種類と API の応答で毎回決まり、開いたことを保存しない |
 | ファイルを開く API (`POST .../files/open`) | 契約 | 不変条件: 保存するデータを持たない。守るのは、検査を通ったパスだけを open コマンドに渡すことで、それは事前条件として書ける |
+| 「あなた」の本文のリンクの範囲 | なし | 状態機械: 範囲は表示中の本文から毎回求め、状態を持たない。デシジョンテーブル: 条件は Markdown として整える行かどうかの 1 つだけで、組み合わせが無い |
 
 ## 入出力と振る舞い
 
@@ -284,7 +285,7 @@ Markdown (拡張子 `.md` と `.markdown`) は、整えた表示 (プレビュ�
 
 #### 画像の出し方
 
-Markdown の画像の記法 (`![<代わりの文>](<場所>)`) は、行に「[画像: <代わりの文>]」の文字を残し、その行の下に画像を出す (BR-119)。この節の決まりは、Markdown を整えて出すすべての場所に当てる。ファイルの表示のほか、会話の AI の発言、サブエージェントの報告、定期レポート、直近の質問、PR の動作確認の証跡の文がこれに当たる (`features/buffer-ui.md`「行の種類と装飾の持ち方」)。
+Markdown の画像の記法 (`![<代わりの文>](<場所>)`) は、行に「[画像: <代わりの文>]」の文字を残し、その行の下に画像を出す (BR-119)。この節の決まりは、Markdown を整えて出すすべての場所に当てる。ファイルの表示のほか、会話の AI の発言と開発者の発言、サブエージェントの報告、定期レポート、直近の質問、PR の動作確認の証跡の文がこれに当たる (`features/buffer-ui.md`「行の種類と装飾の持ち方」)。
 
 読み込むかどうかと読み込み方は、場所の書き方で決まる。
 
@@ -394,7 +395,7 @@ Markdown の本文は `features/buffer-ui.md`「行の種類と装飾の持ち�
 | `<https://example.com/faq>` | 山括弧の内側の URL | その URL |
 | `参照 https://example.com/demo。` | URL の先頭から末尾まで。文末の句読点は含めない | その URL |
 
-表のセルや強調した文字でも同じ範囲を使う。「あなた」の送信済みの本文は原文を表示したまま、直接書いた URL に下線を引く。Markdown の記号を隠したり、ほかの文字を装飾したりしない。
+表のセルや強調した文字でも同じ範囲を使う。「あなた」の発言の本文も AI の発言と同じく Markdown として整えて出すので、開ける範囲も AI の発言と同じにする (`features/conversation.md`「会話に並べる行」)。「あなた」の札の下の送った回答の行 (「Q1: <回答>」) は原文を表示したまま、直接書いた URL に下線を引く。Markdown の記号を隠したり、ほかの文字を装飾したりしない。
 
 開く先は `http://` または `https://` で始まり、基準 URL を補わずに解釈できる、ホストのある URL に限る。先頭のスキームは大文字と小文字を区別しない。ポート番号、クエリ、フラグメントも渡す。
 
@@ -634,7 +635,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。エラーの
 | API ハンドラ (`GET /api/local-images` は `/api` に、ほかは `/api/conversations` に載せる。画像の応答の見出しと 304) | API ハンドラ | `src/server/modules/workspace/adapter/http.ts`、`src/server/app.ts` | 足す |
 | カーソルの下の語からパスと行を取り出す | UI | `src/front/lib/files/path-at-cursor.ts` | 足す |
 | Markdown の構文木で名前付きリンクやコードなどを区別し、直接書いた URL は残りの原文から拾う。文字の位置を範囲の先頭以上・末尾の直後未満で照合する | UI | `src/front/lib/files/markdown-links.ts` | 作る |
-| 表示中の本文からリンクの範囲を求め、下線、マウス、カーソルの判定で共有する。「あなた」の本文は発言の帯と本文の行で区別する | UI | `src/front/lib/files/markdown-decorations.ts`、`src/front/buffer/markdown.ts` | 足す |
+| 表示中の本文からリンクの範囲を求め、下線、マウス、カーソルの判定で共有する。原文のまま読む「あなた」の本文 (送った回答の行) は、発言の帯と、Markdown の印の無い本文の行で区別する | UI | `src/front/lib/files/markdown-decorations.ts`、`src/front/buffer/markdown.ts` | 足す |
 | クリックとドラッグの区別、行のダブルクリックとの競合の防止。操作中のウィンドウからカーソル位置のリンク先を取得する | UI | `src/front/buffer/Buffer.tsx`、`src/front/buffer/controller.ts` | 足す |
 | link.open を「開く・戻る」に登録し、対象の表示に絞る。通常操作の既定を go にし、ヘルプに「カーソルの下のリンクを開く」と出す | UI | `src/front/buffer/controller.ts`、`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | クリックとキーから共通に呼ぶ処理をブラウザに接続する。PR の URL と同じく window.open に _blank と noopener,noreferrer を指定する | UI | `src/front/lib/browser.ts` | 足す |
