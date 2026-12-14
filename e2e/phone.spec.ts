@@ -7,6 +7,7 @@ import { databasePath } from "./database-path";
 import { test as designTest, title as designTitle } from "./design-review-fixture";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
+import { improvementTitle, test as improvementTest } from "./improvement-fixture";
 
 test("（US-028）スマホの一覧でタスクの内訳を開き、題名を押して対象の会話を開く", async ({
   page,
@@ -499,3 +500,21 @@ test("（US-081）スマホの会話からリンク名と直接書いた Web リ
   await expect(guide).toBeVisible();
   await capture(page, "スマホで新しいタブを閉じた後も元の会話が残る");
 });
+
+improvementTest(
+  "（US-089）スマホで改善案を開いて「反映する」を押すと、確認なしで反映が始まる",
+  async ({ page, improvement }) => {
+    await page.goto("/");
+    const row = page.getByRole("button", { name: /改善案 \d+ 件/ });
+    await expect(row).toBeVisible();
+    await capture(page, "一覧のセクションの上に改善案の件数の行が出る");
+    await row.click();
+    await page.getByRole("button", { name: new RegExp(improvementTitle) }).click();
+    await expect(page.getByRole("heading", { name: improvementTitle })).toBeVisible();
+    await capture(page, "改善案の詳細が開き、下に反映するが出る");
+    await page.getByRole("button", { name: "反映する" }).click();
+    await expect(page).toHaveURL("/improvements");
+    await expect.poll(improvement.originHead).toBe(improvement.headCommit);
+    await capture(page, "反映するを押すと確認なしで反映が始まり、改善案の一覧へ戻る");
+  },
+);

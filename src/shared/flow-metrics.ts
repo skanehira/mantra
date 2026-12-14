@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { eventSchema, type ConversationEvent } from "../../../../shared/events";
-import { designRejectionCategorySchema } from "../../../../shared/issue/schema";
+import { eventSchema, type ConversationEvent } from "./events";
+import { designRejectionCategorySchema } from "./issue/schema";
 import {
   issueStopReasonSchema,
   stateChangedSchema,
   type IssueStopReason,
   type StateChanged,
-} from "../../../../shared/issue/state";
+} from "./issue/state";
 import {
   flowMetricsRejectionReasonKeys,
   type FlowMetricsAverage,
@@ -14,7 +14,7 @@ import {
   type FlowMetricsRatio,
   type FlowMetricsRejectionReason,
   type FlowMetricsRow,
-} from "../../../../shared/api/flow-metrics";
+} from "./api/flow-metrics";
 
 export const reworkWindowDays = 14;
 const reworkWindow = reworkWindowDays * 86_400_000;

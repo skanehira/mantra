@@ -1,4 +1,5 @@
 import { createLessonReader } from "./modules/flow/adapter/lesson-read-repository";
+import { createImprovementDependencies } from "./modules/flow/adapter/improvement-routes";
 import { createGithubImportDependencies } from "./modules/issue/adapter/github-import-routes";
 import { createUsageDependencies } from "./modules/conversation/adapter/usage-routes";
 import { createGhRunner } from "../shared/gh/gh-runner";
@@ -135,6 +136,7 @@ const server = serve(
       design: createDesignDependencies(() => getDatabase().db, getRunnerLink, log),
       usage: createUsageDependencies(getDatabase),
       lessons: createLessonReader(getDatabase),
+      improvements: createImprovementDependencies(getDatabase, getRunnerLink),
       flowMetrics: createFlowMetricsDependencies(() => getDatabase().db),
       githubImport: createGithubImportDependencies(
         () => getDatabase().db,

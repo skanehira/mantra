@@ -13,6 +13,21 @@ const defaults: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  improvement: {
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: null,
+      lastFinishedAt: null,
+      lastKind: null,
+      lastFullStartedAt: null,
+      running: false,
+      lastError: null,
+    },
+  },
 };
 const entry = (keys: string): KeymapEntry => ({ keys, context: "normal", to: { action: "open" } });
 const config = (keys: string): KeymapConfig => ({ version: 1, entries: [entry(keys)] });
@@ -40,6 +55,7 @@ describe("端末間の設定", () => {
         replace: async () => defaults.keymap,
         saveHarness: async () => {},
         refreshHarness: async () => defaults.harness,
+        saveImprovement: async () => {},
       },
       notify,
     );
@@ -65,6 +81,7 @@ describe("端末間の設定", () => {
       replace: async () => local,
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
+      saveImprovement: async () => {},
     });
     await store.refresh();
     const olderRequest = store.refresh();
@@ -95,6 +112,7 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
+      saveImprovement: async () => {},
     });
     await store.refresh();
 
@@ -126,6 +144,7 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
+      saveImprovement: async () => {},
     });
     await store.refresh();
     const fresh = store.keymap.loadLatest!();
@@ -173,6 +192,7 @@ describe("手動更新と配信", () => {
       replace: async () => defaults.keymap,
       saveHarness: async () => {},
       refreshHarness: async () => other.harness,
+      saveImprovement: async () => {},
     });
     const opening = store.open();
     await store.refresh();
@@ -193,6 +213,7 @@ describe("手動更新と配信", () => {
       replace: () => writing.promise,
       saveHarness: async () => {},
       refreshHarness: async () => previous.harness,
+      saveImprovement: async () => {},
     });
     const opening = store.open();
     const save = store.keymap.replace([]);
@@ -221,6 +242,7 @@ describe("手動更新と配信", () => {
         replace: async () => defaults.keymap,
         saveHarness: (value) => (value === "/one" ? first.promise : second.promise),
         refreshHarness,
+        saveImprovement: async () => {},
       },
       notify,
     );
@@ -265,6 +287,7 @@ describe("手動更新と配信", () => {
         replace: async () => defaults.keymap,
         saveHarness: async () => {},
         refreshHarness,
+        saveImprovement: async () => {},
       },
       notify,
     );
@@ -296,6 +319,7 @@ describe("手動更新と配信", () => {
       replace: async () => defaults.keymap,
       saveHarness: async () => {},
       refreshHarness: async () => next.harness,
+      saveImprovement: async () => {},
     });
     await store.refresh();
     const refresh = store.updateHarness();
@@ -347,6 +371,7 @@ describe("手動更新と配信", () => {
         replace: async () => defaults.keymap,
         saveHarness: async () => {},
         refreshHarness: async () => next.harness,
+        saveImprovement: async () => {},
       },
       notify,
     );
@@ -423,6 +448,7 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     replace: () => later.promise,
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
+    saveImprovement: async () => {},
   });
   await store.refresh();
   const writing = store.keymap.replace([], "initial", ",");
@@ -443,6 +469,7 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     replace: async () => defaults.keymap,
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
+    saveImprovement: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
   const opened = loadSettingsScreen(

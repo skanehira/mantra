@@ -9,6 +9,7 @@ import {
   type LessonRepository,
   type EvidenceCandidate,
 } from "../domain/lessons";
+import { improvementSystem } from "../domain/improvements";
 
 export type LessonDependencies = {
   repo: LessonRepository;
@@ -26,18 +27,46 @@ const providerFailureReasons = {
   request_rejected: "プロバイダーが要求を拒否しました。",
 };
 
+const calls = {
+  lesson_extract: {
+    title: "会話から教訓を拾う",
+    model: "medium",
+    minutes: 5,
+    system: lessonSystem,
+  },
+  lesson_consolidate: {
+    title: "教訓をまとめる",
+    model: "large",
+    minutes: 10,
+    system: lessonSystem,
+  },
+  improvement_files: {
+    title: "改善案のために読むファイルを選ぶ",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_edits: {
+    title: "改善案の差分を作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+} as const;
+
 export async function askLessons<T>(
   deps: LessonDependencies,
-  purpose: "lesson_extract" | "lesson_consolidate",
+  purpose: keyof typeof calls,
   prompt: string,
-  validate: (text: string) => Result<T, string>,
+  validate: (text: string, attempt: number) => Result<T, string> | Promise<Result<T, string>>,
 ): Promise<Result<T, CompleteError>> {
   const { repo, clock, agent, shutdown } = deps;
-  const extract = purpose === "lesson_extract";
-  const minutes = extract ? 5 : 10;
+  const { title, model, minutes, system } = calls[purpose];
+  const lesson = purpose.startsWith("lesson_");
   let correction = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (shutdown.aborted || !repo.enabled()) return err({ message: "教訓の処理を停止しました。" });
+    if (shutdown.aborted || !repo.enabled())
+      return err({ message: `${lesson ? "教訓" : "改善案"}の処理を停止しました。` });
     if (deps.round?.limit) return err(deps.round.limit);
     const deadline = new AbortController();
     const signal = AbortSignal.any([shutdown, deadline.signal]);
@@ -46,7 +75,7 @@ export async function askLessons<T>(
       err({
         message: shutdown.aborted
           ? "ランナーが終了しました。"
-          : `教訓の処理が ${minutes} 分以内に終わりませんでした。`,
+          : `${lesson ? "教訓" : "改善案"}の処理が ${minutes} 分以内に終わりませんでした。`,
       });
     let abort = () => {};
     try {
@@ -58,10 +87,10 @@ export async function askLessons<T>(
         stopped,
         agent.complete({
           provider: repo.provider(),
-          model: extract ? "medium" : "large",
+          model,
           purpose,
-          title: extract ? "会話から教訓を拾う" : "教訓をまとめる",
-          system: lessonSystem,
+          title,
+          system,
           prompt: prompt + correction,
           signal,
         }),
@@ -76,7 +105,7 @@ export async function askLessons<T>(
         if (failure.kind === "usage_limit" && deps.round) deps.round.limit ??= failure;
         return err(failure);
       }
-      const checked = validate(result.value.text);
+      const checked = await validate(result.value.text, attempt);
       if (checked.isOk()) return ok(checked.value);
       correction = "\n前の回答の修正点\n" + checked.error;
     } finally {
@@ -85,7 +114,9 @@ export async function askLessons<T>(
     }
   }
   return err({
-    message: "教訓の出力を 2 回とも反映できませんでした。" + correction.split("\n").at(-1),
+    message:
+      `${lesson ? "教訓" : "改善案"}の出力を 2 回とも反映できませんでした。` +
+      correction.split("\n").at(-1),
   });
 }
 

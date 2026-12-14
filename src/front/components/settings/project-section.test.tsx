@@ -58,6 +58,21 @@ const settingsSeed: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  improvement: {
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: null,
+      lastFinishedAt: null,
+      lastKind: null,
+      lastFullStartedAt: null,
+      running: false,
+      lastError: null,
+    },
+  },
 };
 
 const listed = (entries: [string, boolean][], repository = false): PathCandidates => ({
@@ -199,6 +214,7 @@ async function setup(
       replace: async (entries) => ({ version: 1, entries }),
       saveHarness: async () => {},
       refreshHarness: async () => settingsSeed.harness,
+      saveImprovement: async () => {},
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),
   );

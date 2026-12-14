@@ -33,6 +33,21 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     lastRestore: null,
     push: { vapidPublicKey: null },
     harness: { repository: null, status: "none", current: null, error: null },
+    improvement: {
+      enabled: true,
+      provider: "claude",
+      providerSaved: false,
+      personalRepository: "",
+      personalPaths: "",
+      state: {
+        lastStartedAt: null,
+        lastFinishedAt: null,
+        lastKind: null,
+        lastFullStartedAt: null,
+        running: false,
+        lastError: null,
+      },
+    },
   };
   const notice = vi.fn();
   const load = vi.fn(async () => current);
@@ -42,6 +57,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       replace: async () => current.keymap,
       saveHarness: async () => {},
       refreshHarness: async () => current.harness,
+      saveImprovement: async () => {},
     },
     (error) => notice(error instanceof Error ? error.message : error, "error"),
   );

@@ -110,7 +110,7 @@ export type PhoneConversationServices = {
   selection: PhoneSelection;
   lifecycle: Pick<LifecycleApi, "closingSummary" | "close">;
 };
-type Opening = ReturnType<typeof openPosition>;
+type Opening = ReturnType<typeof openPosition> & { focusSeq?: number | null };
 type Item = { kind: "event"; event: Event; asked?: string[] } | { kind: "tools"; events: Event[] };
 type Prepared = { item: Item; lines: ConversationLine[]; indexes: (number | undefined)[] };
 type EventPrepared = Prepared & { item: Extract<Item, { kind: "event" }> };
@@ -1551,7 +1551,9 @@ function Timeline({
   for (const event of store.events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
   const lastUser = store.events.findLast((event) => event.type === "user_message")?.seq;
-  const scrollTo = opening.tail ? null : opening.recent ? "unread" : lastUser;
+  const focusSeq = opening.focusSeq ?? null;
+  const scrollTo =
+    focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
   const items = eventItems(store.events);
   const reply = useMarkdownDocument(store.reply);
@@ -1585,6 +1587,14 @@ function Timeline({
         return next;
       }),
   };
+  const focusIndex =
+    focusSeq === null
+      ? -1
+      : items.findIndex((item) =>
+          (item.kind === "tools" ? item.events : [item.event]).some(
+            (event) => event.seq >= focusSeq,
+          ),
+        );
   const unreadSeq = opening.tail ? null : opening.unreadSeq;
   const unreadIndex =
     unreadSeq === null
@@ -1609,7 +1619,9 @@ function Timeline({
             <div
               key={itemKey(item)}
               ref={
-                !unread && seq !== null && scrollTo === seq ? conversation.scrollOnce : undefined
+                index === focusIndex || (!unread && seq !== null && scrollTo === seq)
+                  ? conversation.scrollOnce
+                  : undefined
               }
             >
               {unread ? (
@@ -2073,6 +2085,7 @@ const conversationTitle = (data: NonNullable<ConversationStore["state"]["data"]>
 export function ConversationScreen({
   id,
   tail,
+  focusSeq = null,
   services,
   navigation,
   issueStale,
@@ -2082,6 +2095,7 @@ export function ConversationScreen({
 }: {
   id: string;
   tail: boolean;
+  focusSeq?: number | null;
   services: PhoneConversationServices;
   navigation: PhoneNavigation;
   issueStale?: boolean;
@@ -2098,11 +2112,15 @@ export function ConversationScreen({
     data: opening,
     error,
     mutate,
-  } = useSWR(["phone-conversation", id, conversation.nonce], () => conversation.load(tail), {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-  });
+  } = useSWR(
+    ["phone-conversation", id, conversation.nonce],
+    async () => ({ ...(await conversation.load(tail && focusSeq === null)), focusSeq }),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      revalidateIfStale: false,
+    },
+  );
   const { store } = conversation;
   const failure = useSyncExternalStore(store.subscribeRead, store.readFailure);
   const missing = issueStale !== undefined && opening && failure === "not_found";

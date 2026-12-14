@@ -129,7 +129,8 @@ it("教訓は最新の根拠順、根拠は古い順に並べ、削除済み会�
   expect(await get("?project=p")).toEqual({ status: 200, body: { lessons: [a] } });
   expect(await get("?target=harness")).toEqual({ status: 200, body: { lessons: [b] } });
   sqlite.exec(
-    "CREATE TABLE improvements (lesson_id TEXT,state TEXT); INSERT INTO improvements VALUES ('b','open'),('a','rejected')",
+    `INSERT INTO improvements (id,lesson_id,kind,target,repository_path,default_branch,branch,base_commit,head_commit,title,body,loosens_verification,state,created_at,updated_at)
+     VALUES ('ib','b','add','harness','/r','main','x','1','2','t','b',0,'open',1,1),('ia','a','add','project','/r','main','x','1','2','t','b',0,'rejected',1,1)`,
   );
   expect(await get("?status=proposed")).toEqual({
     status: 200,

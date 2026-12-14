@@ -258,6 +258,14 @@ export class WsHub {
     this.providersKey = payload.providers.join();
     this.broadcast({ topic: "app", seq: ++this.seq, type: "usage_windows", payload });
   }
+  improvementsChanged(ids: string[] = []): void {
+    this.publish({
+      topic: "improvements",
+      seq: ++this.seq,
+      type: "changed",
+      payload: { improvement_ids: ids },
+    });
+  }
   settingsChanged(): void {
     this.broadcast({ topic: "app", seq: ++this.seq, type: "settings_changed", payload: {} });
   }
@@ -285,6 +293,7 @@ export class WsHub {
             });
         }
       this.inbox();
+      this.improvementsChanged();
     }
     this.publish({ topic: "app", seq: ++this.seq, type: "runner", payload: { connected } });
   }
@@ -352,6 +361,7 @@ export class WsHub {
       this.autoClosed?.(notice.conversation_id, notice.closed_at);
     else if (notice.kind === "harness" || notice.kind === "improvement_state")
       this.settingsChanged();
+    else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);
     else if (notice.kind === "usage_windows") this.usageWindowsChanged();
     else if (notice.kind === "notice") {
       const { kind: _, ...alert } = notice;

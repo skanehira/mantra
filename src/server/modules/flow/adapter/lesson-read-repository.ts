@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
-import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
+import { improvements, lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
 import { lessonStatus } from "../../../../shared/lessons/status";
 import { turnAgentSchema } from "../../../../shared/events";
 import {
@@ -65,18 +65,13 @@ export function readLessons(
       evidence.set(lessonId!, items);
     }
     const proposals = new Map<string, string[]>();
-    if (
-      sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='improvements'").get()
-    ) {
-      for (const row of sqlite
-        .prepare<[], { lesson_id: string; state: string }>(
-          "SELECT lesson_id,state FROM improvements",
-        )
-        .all()) {
-        const states = proposals.get(row.lesson_id) ?? [];
-        states.push(row.state);
-        proposals.set(row.lesson_id, states);
-      }
+    for (const row of db
+      .select({ lessonId: improvements.lessonId, state: improvements.state })
+      .from(improvements)
+      .all()) {
+      const states = proposals.get(row.lessonId) ?? [];
+      states.push(row.state);
+      proposals.set(row.lessonId, states);
     }
     return rows
       .flatMap(({ lesson, project }) => {

@@ -118,7 +118,7 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
 }) => {
   await page.goto("/settings");
   const settings = page.getByRole("region", { name: "設定", exact: true });
-  const repository = settings.getByRole("button", { name: "リポジトリ" });
+  const repository = settings.getByRole("button", { name: "リポジトリ", exact: true });
   const model = settings.getByRole("button", { name: "モデル" });
   await expect(repository).toBeFocused();
   await capture(page, "全体の設定を開いてリポジトリを選択");

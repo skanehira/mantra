@@ -3,7 +3,11 @@ import {
   flowMetricsQuerySchema,
   type FlowMetricsResponse,
 } from "../../../../shared/api/flow-metrics";
-import { flowMetricsRows, reworkWindowDays, type FlowMetricsRecords } from "../domain/flow-metrics";
+import {
+  flowMetricsRows,
+  reworkWindowDays,
+  type FlowMetricsRecords,
+} from "../../../../shared/flow-metrics";
 
 const day = 86_400_000;
 const defaultDays = 30;

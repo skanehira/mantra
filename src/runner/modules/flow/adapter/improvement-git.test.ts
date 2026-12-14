@@ -1,0 +1,295 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { createImprovementGit } from "./improvement-git";
+
+let root: string;
+const identity = {
+  GIT_AUTHOR_NAME: "Sukuna test",
+  GIT_AUTHOR_EMAIL: "improvement@example.test",
+  GIT_COMMITTER_NAME: "Sukuna test",
+  GIT_COMMITTER_EMAIL: "improvement@example.test",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+const saved: Record<string, string | undefined> = {};
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-improvement-")));
+  for (const [key, value] of Object.entries(identity)) {
+    saved[key] = process.env[key];
+    process.env[key] = value;
+  }
+});
+afterEach(() => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+function commitFile(cwd: string, name: string, content: string) {
+  writeFileSync(join(cwd, name), content);
+  git(cwd, "add", "-A");
+  git(cwd, "commit", "-qm", name + " " + content.trim());
+  return git(cwd, "rev-parse", "HEAD");
+}
+function repository(name = "repo") {
+  const path = join(root, name);
+  execFileSync("git", ["init", "-q", "-b", "main", path]);
+  commitFile(path, "a.md", "一\n二\n三\n");
+  return path;
+}
+const improvementGit = () => createImprovementGit({ state: join(root, "state"), home: root });
+
+it("戻す改善案は、反映したコミットを revert --no-commit で当てて 1 つのコミットにする", async () => {
+  const repo = repository();
+  const applied = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  const port = improvementGit();
+  const workspace = join(root, "ws");
+  (
+    await port.addWorkspace({
+      repositoryPath: repo,
+      defaultBranch: "main",
+      path: workspace,
+      branch: "sukuna/improve-r",
+    })
+  )._unsafeUnwrap();
+  const head = (await port.revert(workspace, applied, "反映を戻す\n"))._unsafeUnwrap();
+  expect([git(repo, "show", `${head}:a.md`), git(repo, "rev-parse", `${head}^`)]).toEqual([
+    "一\n二\n三",
+    applied,
+  ]);
+});
+
+it("既定ブランチが進んでいて同じ行を変えていれば、3-way merge を衝突の失敗にし、別の行なら先端を親にしたコミットを作る", async () => {
+  const repo = repository();
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-qb", "proposal");
+  const head = commitFile(repo, "a.md", "一\n二 (改善)\n三\n");
+  git(repo, "checkout", "-q", "main");
+  const conflicting = commitFile(repo, "a.md", "一\n二 (別)\n三\n");
+  const port = improvementGit();
+  const conflict = await port.merge(repo, { tip: conflicting, base, head, message: "改善\n" });
+  expect(conflict._unsafeUnwrapErr().conflict).toBe(true);
+  git(repo, "reset", "-q", "--hard", base);
+  const tip = commitFile(repo, "b.md", "別のファイル\n");
+  const merged = (await port.merge(repo, { tip, base, head, message: "改善\n" }))._unsafeUnwrap();
+  expect([
+    git(repo, "show", `${merged}:a.md`),
+    git(repo, "show", `${merged}:b.md`),
+    git(repo, "rev-parse", `${merged}^@`),
+  ]).toEqual(["一\n二 (改善)\n三", "別のファイル", tip]);
+});
+
+it("origin の無い clone では、既定ブランチを開く作業ツリーに未コミットの変更があれば進めず、無ければ作業ツリーごと進める", async () => {
+  const repo = repository();
+  const from = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-qb", "proposal");
+  const to = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  git(repo, "checkout", "-q", "main");
+  const port = improvementGit();
+  writeFileSync(join(repo, "dirty.md"), "書きかけ\n");
+  const dirty = await port.advance(repo, { defaultBranch: "main", from, to });
+  expect([dirty._unsafeUnwrapErr().kind, git(repo, "rev-parse", "main")]).toEqual(["dirty", from]);
+  rmSync(join(repo, "dirty.md"));
+  (await port.advance(repo, { defaultBranch: "main", from, to }))._unsafeUnwrap();
+  expect([git(repo, "rev-parse", "main"), readFileSync(join(repo, "a.md"), "utf8")]).toEqual([
+    to,
+    "一\n二\n三\n四\n",
+  ]);
+});
+
+it("push の後、既定ブランチを開いたきれいな手元の clone だけを fast-forward で進める", async () => {
+  const origin = repository("origin");
+  const local = join(root, "local");
+  execFileSync("git", ["clone", "-q", origin, local]);
+  const pushed = commitFile(origin, "a.md", "一\n二\n三\n四\n");
+  const port = improvementGit();
+  writeFileSync(join(local, "a.md"), "書きかけ\n");
+  expect(await port.fastForward(local, "main")).toBe(false);
+  git(local, "checkout", "--", "a.md");
+  expect(await port.fastForward(local, "main")).toBe(true);
+  expect(git(local, "rev-parse", "HEAD")).toBe(pushed);
+});
+
+it("起動時の後始末では、origin の既定ブランチにコミットが入っているかを merge-base --is-ancestor で確かめる", async () => {
+  const origin = repository("origin");
+  const local = join(root, "local");
+  execFileSync("git", ["clone", "-q", origin, local]);
+  git(local, "checkout", "-qb", "proposal");
+  const unpushed = commitFile(local, "c.md", "未反映\n");
+  const pushed = commitFile(origin, "a.md", "一\n二\n三\n四\n");
+  const port = improvementGit();
+  expect([
+    await port.contains(local, "main", pushed),
+    await port.contains(local, "main", unpushed),
+  ]).toEqual([true, false]);
+});
+
+it("改善案は、既定ブランチの先端から作った作業場所のファイルを読み、変更・追加・削除を 1 つのコミットにして作業場所を消す", async () => {
+  const repo = repository();
+  commitFile(repo, "old.md", "消す\n");
+  const tip = git(repo, "rev-parse", "HEAD");
+  const port = improvementGit();
+  const workspace = join(root, "state", "ws");
+  const added = await port.addWorkspace({
+    repositoryPath: repo,
+    defaultBranch: "main",
+    path: workspace,
+    branch: "sukuna/improve-x",
+  });
+  expect(added._unsafeUnwrap()).toEqual({ baseCommit: tip });
+  expect([
+    (await port.listFiles(workspace))._unsafeUnwrap(),
+    await port.readFile(workspace, "a.md"),
+    await port.readFile(workspace, "none.md"),
+  ]).toEqual([
+    [
+      { path: "a.md", size: 12 },
+      { path: "old.md", size: 7 },
+    ],
+    "一\n二\n三\n",
+    null,
+  ]);
+  const changes = new Map([
+    ["a.md", "一\n二\n"],
+    ["docs/new.md", "新しい\n"],
+    ["old.md", null],
+  ]);
+  const head = (await port.commit(workspace, changes, "題\n\n本文\n\nLesson: L\n"))._unsafeUnwrap();
+  await port.removeWorkspace(repo, workspace);
+  expect([
+    git(repo, "show", "-s", "--format=%B", head),
+    git(repo, "ls-tree", "-r", "--name-only", head),
+    git(repo, "show", `${head}:a.md`),
+    git(repo, "rev-parse", "sukuna/improve-x"),
+    git(repo, "worktree", "list", "--porcelain").includes(workspace),
+  ]).toEqual(["題\n\n本文\n\nLesson: L", "a.md\ndocs/new.md", "一\n二", head, false]);
+});
+
+async function workspaceOf(repo: string) {
+  const port = improvementGit();
+  const workspace = join(root, "state", "ws");
+  (
+    await port.addWorkspace({
+      repositoryPath: repo,
+      defaultBranch: "main",
+      path: workspace,
+      branch: "sukuna/improve-x",
+    })
+  )._unsafeUnwrap();
+  return { port, workspace };
+}
+
+it("作業場所の外を指すシンボリックリンクは、一覧に出さず、たどって読み書きしない", async () => {
+  const outside = join(root, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "secret.md"), "外\n");
+  const repo = repository();
+  symlinkSync(join(outside, "secret.md"), join(repo, "link.md"));
+  symlinkSync(outside, join(repo, "dir"));
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "links");
+  const { port, workspace } = await workspaceOf(repo);
+  const linked = await port.commit(workspace, new Map([["link.md", "書き換え\n"]]), "題\n");
+  const throughDirectory = await port.commit(workspace, new Map([["dir/new.md", "新\n"]]), "題\n");
+  expect([
+    (await port.listFiles(workspace))._unsafeUnwrap(),
+    await port.readFile(workspace, "link.md"),
+    await port.readFile(workspace, "dir/secret.md"),
+    linked.isErr(),
+    throughDirectory.isErr(),
+    readFileSync(join(outside, "secret.md"), "utf8"),
+    readdirSync(outside),
+  ]).toEqual([[{ path: "a.md", size: 12 }], null, null, true, true, "外\n", ["secret.md"]]);
+});
+
+it("../ を含むパスは、作業場所の外を読み書きしない", async () => {
+  writeFileSync(join(root, "state-outside.md"), "外\n");
+  const repo = repository();
+  const { port, workspace } = await workspaceOf(repo);
+  const written = await port.commit(
+    workspace,
+    new Map([["../../state-outside.md", "書き換え\n"]]),
+    "題\n",
+  );
+  expect([
+    await port.readFile(workspace, "../../state-outside.md"),
+    written.isErr(),
+    readFileSync(join(root, "state-outside.md"), "utf8"),
+  ]).toEqual([null, true, "外\n"]);
+});
+
+it("git の URL の設定は、状態のディレクトリに clone し、設定の値が変わったら新しい取得元から作り直す", async () => {
+  const first = repository("first");
+  const second = repository("second");
+  const secondHead = commitFile(second, "b.md", "二つ目\n");
+  const port = improvementGit();
+  const cloned = await port.clone({ target: "harness", repository: `file://${first}` });
+  const recloned = (
+    await port.clone({ target: "harness", repository: `file://${second}` })
+  )._unsafeUnwrap();
+  expect([cloned._unsafeUnwrap(), recloned, git(recloned, "rev-parse", "HEAD")]).toEqual([
+    join(root, "state", "improvements", "repos", "harness"),
+    join(root, "state", "improvements", "repos", "harness"),
+    secondHead,
+  ]);
+});
+
+it.each([
+  ["/ で始まる絶対パス", (path: string) => path],
+  ["~/ で始まるパス", () => "~/repo"],
+] as const)(
+  "設定が%sなら、clone せずにそのパス (~/ は home の下) のリポジトリを使う",
+  async (_name, setting) => {
+    const repo = repository();
+    const cloned = await improvementGit().clone({ target: "personal", repository: setting(repo) });
+    expect(cloned._unsafeUnwrap()).toBe(repo);
+  },
+);
+
+function cloneOnTrunk() {
+  const origin = repository("origin");
+  git(origin, "branch", "-m", "trunk");
+  const local = join(root, "local");
+  execFileSync("git", ["clone", "-q", origin, local]);
+  git(local, "checkout", "-qb", "work");
+  return local;
+}
+
+it.each([
+  ["origin/HEAD があれば、origin/HEAD が指すブランチ", () => cloneOnTrunk()],
+  [
+    "origin/HEAD が無ければ、origin の HEAD が指すブランチ",
+    () => {
+      const local = cloneOnTrunk();
+      git(local, "remote", "set-head", "origin", "-d");
+      return local;
+    },
+  ],
+  [
+    "origin が無ければ、手元の HEAD のブランチ",
+    () => {
+      const repo = repository();
+      git(repo, "branch", "-m", "trunk");
+      return repo;
+    },
+  ],
+] as const)("既定ブランチは、%sの名前にする", async (_name, prepare) => {
+  const path = prepare();
+  expect((await improvementGit().defaultBranch(path))._unsafeUnwrap()).toBe("trunk");
+});

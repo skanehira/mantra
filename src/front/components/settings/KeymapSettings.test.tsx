@@ -28,12 +28,28 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       lastRestore: null,
       push: { vapidPublicKey: null },
       harness: { repository: null, status: "none", current: null, error: null },
+      improvement: {
+        enabled: true,
+        provider: "claude",
+        providerSaved: false,
+        personalRepository: "",
+        personalPaths: "",
+        state: {
+          lastStartedAt: null,
+          lastFinishedAt: null,
+          lastKind: null,
+          lastFullStartedAt: null,
+          running: false,
+          lastError: null,
+        },
+      },
     }),
     replace,
     saveHarness: async () => {},
     refreshHarness: async () => {
       throw new Error("キーの割り当てからハーネスを更新できません");
     },
+    saveImprovement: async () => {},
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();

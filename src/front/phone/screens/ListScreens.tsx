@@ -407,17 +407,20 @@ export function InboxScreen({
   progress,
   navigation,
   actions,
+  header,
 }: {
   inbox: Pick<InboxStore, "inbox">;
   navigation: PhoneNavigation;
   actions?: ReactNode;
   progress?: ProgressApi;
+  header?: ReactNode;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
   return (
     <>
       <TopBar title="一覧" actions={actions} />
       <main className="phone-work-list flex-1 overflow-y-auto">
+        {header}
         {state.data ? (
           <Sections
             board={inbox.inbox}

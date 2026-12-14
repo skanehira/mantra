@@ -1,0 +1,58 @@
+import { Hono } from "hono";
+import type { Result } from "neverthrow";
+import {
+  applyImprovementSchema,
+  improvementErrors,
+  regenerateImprovementSchema,
+  rejectImprovementSchema,
+} from "../../../../shared/api/improvements";
+import type {
+  ImprovementOperationError,
+  createImprovementOperations,
+} from "../usecase/apply-improvement";
+
+const invalid = (message: string) => ({ error: { code: "invalid_input", message } });
+const status = (error: ImprovementOperationError) => (error.code === "not_found" ? 404 : 409);
+
+export function createImprovementHandler(deps: {
+  operations: Pick<
+    ReturnType<typeof createImprovementOperations>,
+    "apply" | "reject" | "regenerate"
+  >;
+  exists: (id: string) => boolean;
+  enabled: () => boolean;
+  manual: () => boolean;
+}) {
+  const reply = <T>(result: Result<T, ImprovementOperationError>, success: 200 | 202) =>
+    result.isOk()
+      ? Response.json(result.value ?? {}, { status: success })
+      : Response.json({ error: result.error }, { status: status(result.error) });
+  return new Hono()
+    .post("/round", (c) => {
+      if (!deps.enabled()) return c.json({ error: improvementErrors.disabled }, 409);
+      if (!deps.manual()) return c.json({ error: improvementErrors.roundRunning }, 409);
+      return c.json({}, 202);
+    })
+    .post("/:id/apply", async (c) => {
+      if (!deps.exists(c.req.param("id")))
+        return c.json({ error: improvementErrors.notFound }, 404);
+      const input = applyImprovementSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success)
+        return c.json(invalid("表示した改善案のコミットを指定してください。"), 400);
+      return reply(deps.operations.apply(c.req.param("id"), input.data.headCommit), 202);
+    })
+    .post("/:id/reject", async (c) => {
+      if (!deps.exists(c.req.param("id")))
+        return c.json({ error: improvementErrors.notFound }, 404);
+      const input = rejectImprovementSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success) return c.json(invalid("却下の理由は 500 文字までにしてください。"), 400);
+      return reply(deps.operations.reject(c.req.param("id"), input.data.reason), 200);
+    })
+    .post("/:id/regenerate", async (c) => {
+      const id = c.req.param("id");
+      if (!deps.exists(id)) return c.json({ error: improvementErrors.notFound }, 404);
+      const input = regenerateImprovementSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success) return c.json(invalid("直す点を 1〜2,000 文字で書いてください。"), 400);
+      return reply(deps.operations.regenerate(id, input.data.note), 202);
+    });
+}

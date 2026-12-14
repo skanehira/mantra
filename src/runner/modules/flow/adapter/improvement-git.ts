@@ -1,0 +1,288 @@
+import { existsSync } from "node:fs";
+import { lstat, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { err, ok, type Result } from "neverthrow";
+import { runCommand, type CommandOptions, type CommandResult } from "../../../../shared/command";
+import { harnessSource, harnessTimeoutMs } from "../../../../shared/settings/harness";
+import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
+import type { ImprovementGit, ImprovementGitError } from "../domain/improvement-git-port";
+
+const gitEnv = { GIT_TERMINAL_PROMPT: "0" };
+
+const within = (root: string, path: string) => {
+  const rest = relative(root, path);
+  return !isAbsolute(rest) && rest.split(sep)[0] !== "..";
+};
+
+async function insideWorkspace(workspace: string, path: string): Promise<string | null> {
+  const root = await realpath(workspace);
+  const file = resolve(root, path);
+  if (file === root || !within(root, file)) return null;
+  let parent = dirname(file);
+  let real = await realpath(parent).catch(() => null);
+  while (real === null) {
+    parent = dirname(parent);
+    real = await realpath(parent).catch(() => null);
+  }
+  if (!within(root, real)) return null;
+  const info = await lstat(file).catch(() => null);
+  return info?.isSymbolicLink() ? null : file;
+}
+
+export function createImprovementGit(options: {
+  state: string;
+  home: string;
+  stop?: AbortSignal;
+}): ImprovementGit {
+  const stop = options.stop ?? new AbortController().signal;
+  const run = (cwd: string, args: string[], stdin?: string) =>
+    runCommand("git", args, {
+      cwd,
+      env: gitEnv,
+      stdin,
+      signal: AbortSignal.any([stop, AbortSignal.timeout(harnessTimeoutMs)]),
+    });
+  const runner = {
+    run: (args: string[], opts: CommandOptions) =>
+      runCommand("git", args, {
+        ...opts,
+        env: { ...gitEnv, ...opts.env },
+        signal: AbortSignal.any([stop, AbortSignal.timeout(harnessTimeoutMs)]),
+      }),
+  };
+  const failure = (result: CommandResult): ImprovementGitError => ({ message: gitMessage(result) });
+  const checked = async (
+    cwd: string,
+    args: string[],
+    stdin?: string,
+  ): Promise<Result<string, ImprovementGitError>> => {
+    const result = await run(cwd, args, stdin);
+    return result.exitCode === 0 ? ok(result.stdout.trim()) : err(failure(result));
+  };
+  const hasOrigin = async (cwd: string) =>
+    (await run(cwd, ["remote", "get-url", "origin"])).exitCode === 0;
+  const commitHead = async (cwd: string, message: string) => {
+    const committed = await checked(cwd, ["commit", "--no-verify", "-q", "-F", "-"], message);
+    return committed.isErr() ? err(committed.error) : checked(cwd, ["rev-parse", "HEAD"]);
+  };
+  const clean = async (cwd: string) => {
+    const status = await run(cwd, ["status", "--porcelain"]);
+    return status.exitCode === 0 && status.stdout.trim() === "";
+  };
+  const fetchTip: ImprovementGit["fetchTip"] = async (repositoryPath, defaultBranch) => {
+    if (await hasOrigin(repositoryPath)) {
+      const fetched = await run(repositoryPath, ["fetch", "-q", "origin", defaultBranch]);
+      if (fetched.exitCode !== 0) return err({ ...failure(fetched), fetch: true });
+      const tip = await checked(repositoryPath, [
+        "rev-parse",
+        "--verify",
+        `refs/remotes/origin/${defaultBranch}^{commit}`,
+      ]);
+      return tip.isErr()
+        ? err({ ...tip.error, fetch: false })
+        : ok({ tip: tip.value, origin: true });
+    }
+    const tip = await checked(repositoryPath, [
+      "rev-parse",
+      "--verify",
+      `refs/heads/${defaultBranch}^{commit}`,
+    ]);
+    return tip.isErr()
+      ? err({ ...tip.error, fetch: false })
+      : ok({ tip: tip.value, origin: false });
+  };
+  return {
+    fetchTip,
+    async clone({ target, repository }) {
+      if (repository.startsWith("/") || repository.startsWith("~/")) {
+        const path = repository.startsWith("~/")
+          ? join(options.home, repository.slice(2))
+          : repository;
+        const opened = await checked(path, ["rev-parse", "--git-dir"]).catch(() =>
+          err({ message: `${repository} を開けませんでした` }),
+        );
+        return opened.map(() => path);
+      }
+      const source = harnessSource(repository, options.home);
+      const path = join(options.state, "improvements", "repos", target);
+      if (existsSync(path)) {
+        const url = await run(path, ["config", "--get", "remote.origin.url"]);
+        if (url.exitCode === 0 && url.stdout.trim() === source) return ok(path);
+        await rm(path, { recursive: true, force: true });
+      }
+      await mkdir(dirname(path), { recursive: true });
+      return (await checked(dirname(path), ["clone", "-q", source, path])).map(() => path);
+    },
+    async defaultBranch(repositoryPath) {
+      const remote = await run(repositoryPath, [
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+      ]);
+      if (remote.exitCode === 0) return ok(remote.stdout.trim().replace(/^origin\//, ""));
+      if (await hasOrigin(repositoryPath)) {
+        const listed = await checked(repositoryPath, ["ls-remote", "--symref", "origin", "HEAD"]);
+        if (listed.isErr()) return err(listed.error);
+        const match = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(listed.value);
+        if (match) return ok(match[1]!);
+      }
+      return checked(repositoryPath, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    },
+    async addWorkspace({ repositoryPath, defaultBranch, path, branch }) {
+      const tip = await fetchTip(repositoryPath, defaultBranch);
+      if (tip.isErr()) return err(tip.error);
+      await mkdir(dirname(path), { recursive: true });
+      const added = await checked(repositoryPath, [
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        branch,
+        path,
+        tip.value.tip,
+      ]);
+      return added.map(() => ({ baseCommit: tip.value.tip }));
+    },
+    async listFiles(workspace) {
+      const listed = await run(workspace, ["ls-files", "-z"]);
+      if (listed.exitCode !== 0) return err(failure(listed));
+      const paths = listed.stdout.split("\0").filter(Boolean);
+      const files = await Promise.all(
+        paths.map(async (path) => {
+          const info = await lstat(join(workspace, path)).catch(() => null);
+          return info?.isFile() ? [{ path, size: info.size }] : [];
+        }),
+      );
+      return ok(files.flat());
+    },
+    async readFile(workspace, path) {
+      const file = await insideWorkspace(workspace, path);
+      return file === null ? null : readFile(file, "utf8").catch(() => null);
+    },
+    async commit(workspace, changes, message) {
+      const writes: [string, string | null][] = [];
+      for (const [path, content] of changes) {
+        const file = await insideWorkspace(workspace, path);
+        if (file === null) return err({ message: `${path} は作業場所の外を指します。` });
+        writes.push([file, content]);
+      }
+      for (const [file, content] of writes) {
+        if (content === null) await unlink(file).catch(() => {});
+        else {
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, content);
+        }
+      }
+      const added = await checked(workspace, ["add", "-A", "--", ...changes.keys()]);
+      return added.isErr() ? err(added.error) : commitHead(workspace, message);
+    },
+    async revert(workspace, commit, message) {
+      const reverted = await run(workspace, ["revert", "--no-commit", commit]);
+      if (reverted.exitCode !== 0) {
+        await run(workspace, ["revert", "--abort"]);
+        return err(failure(reverted));
+      }
+      return commitHead(workspace, message);
+    },
+    async removeWorkspace(repositoryPath, path) {
+      await run(repositoryPath, ["worktree", "remove", "--force", path]);
+      await rm(path, { recursive: true, force: true });
+      await run(repositoryPath, ["worktree", "prune"]);
+    },
+    async deleteBranch(repositoryPath, branch) {
+      await run(repositoryPath, ["branch", "-D", branch]);
+    },
+    async merge(repositoryPath, { tip, base, head, message }) {
+      const merged = await isolatedMergeTree(runner, repositoryPath, tip, base, head, "repository");
+      if (merged.isErr()) return err({ ...merged.error, conflict: false });
+      if (merged.value.exitCode === 1) return err({ message: "conflict", conflict: true });
+      if (merged.value.exitCode !== 0) return err({ ...failure(merged.value), conflict: false });
+      const tree = merged.value.stdout.split(/[\0\n]/)[0]!;
+      const commit = await checked(
+        repositoryPath,
+        ["commit-tree", tree, "-p", tip, "-F", "-"],
+        message,
+      );
+      return commit.isErr() ? err({ ...commit.error, conflict: false }) : ok(commit.value);
+    },
+    async diff(repositoryPath, from, to) {
+      const result = await run(repositoryPath, [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        from,
+        to,
+        "--",
+      ]);
+      return result.exitCode === 0 ? ok(result.stdout) : err(failure(result));
+    },
+    async changedPaths(repositoryPath, from, to) {
+      const result = await run(repositoryPath, ["diff", "--name-only", "-z", from, to, "--"]);
+      return result.exitCode === 0 ? result.stdout.split("\0").filter(Boolean) : [];
+    },
+    async push(repositoryPath, commit, defaultBranch) {
+      return (
+        await checked(repositoryPath, [
+          "push",
+          "-q",
+          "origin",
+          `${commit}:refs/heads/${defaultBranch}`,
+        ])
+      ).map(() => undefined);
+    },
+    async advance(repositoryPath, { defaultBranch, from, to }) {
+      const current = await checked(repositoryPath, [
+        "rev-parse",
+        "--verify",
+        `refs/heads/${defaultBranch}`,
+      ]);
+      if (current.isErr()) return err({ ...current.error, kind: "failed" as const });
+      if (current.value !== from) return err({ message: "moved", kind: "moved" as const });
+      const listed = await checked(repositoryPath, ["worktree", "list", "--porcelain"]);
+      if (listed.isErr()) return err({ ...listed.error, kind: "failed" as const });
+      const tree = listed.value
+        .split(/\n\n/)
+        .find((entry) => entry.split("\n").includes(`branch refs/heads/${defaultBranch}`))
+        ?.match(/^worktree (.+)$/m)?.[1];
+      if (tree) {
+        if (!(await clean(tree))) return err({ message: "dirty", kind: "dirty" as const });
+        const merged = await checked(tree, ["merge", "-q", "--ff-only", to]);
+        return merged.isErr() ? err({ ...merged.error, kind: "failed" as const }) : ok(undefined);
+      }
+      const updated = await checked(repositoryPath, [
+        "update-ref",
+        `refs/heads/${defaultBranch}`,
+        to,
+        from,
+      ]);
+      return updated.isErr() ? err({ ...updated.error, kind: "failed" as const }) : ok(undefined);
+    },
+    async fastForward(repositoryPath, defaultBranch) {
+      const branch = await run(repositoryPath, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      if (branch.exitCode !== 0 || branch.stdout.trim() !== defaultBranch) return false;
+      if (!(await clean(repositoryPath))) return false;
+      if ((await run(repositoryPath, ["fetch", "-q", "origin", defaultBranch])).exitCode !== 0)
+        return false;
+      return (
+        (
+          await run(repositoryPath, [
+            "merge",
+            "-q",
+            "--ff-only",
+            `refs/remotes/origin/${defaultBranch}`,
+          ])
+        ).exitCode === 0
+      );
+    },
+    async contains(repositoryPath, defaultBranch, commit) {
+      const origin = await hasOrigin(repositoryPath);
+      if (origin) await run(repositoryPath, ["fetch", "-q", "origin", defaultBranch]);
+      const ref = origin ? `refs/remotes/origin/${defaultBranch}` : `refs/heads/${defaultBranch}`;
+      return (
+        (await run(repositoryPath, ["merge-base", "--is-ancestor", commit, ref])).exitCode === 0
+      );
+    },
+  };
+}

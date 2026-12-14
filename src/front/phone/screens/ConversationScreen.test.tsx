@@ -25,13 +25,18 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-async function open(fixture: ReturnType<typeof conversationFixture>, tail = false) {
+async function open(
+  fixture: ReturnType<typeof conversationFixture>,
+  tail = false,
+  focusSeq: number | null = null,
+) {
   await act(async () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <ConversationScreen
           id="c1"
           tail={tail}
+          focusSeq={focusSeq}
           services={fixture.services}
           navigation={createMemoryNavigation("/conversations/c1")}
         />
@@ -158,6 +163,18 @@ it("未読の先頭がサブエージェントの記録の会話を開くと、�
     scrolled: scrolled.map((element) => element.textContent),
     next: screen.getByText("ここから未読").nextElementSibling?.textContent,
   }).toEqual({ scrolled: ["ここから未読"], next: "● Agent()" });
+});
+
+it("URL に発言の番号があれば、最後の自分の発言ではなくその記録を画面の上端に出す", async () => {
+  const fixture = conversationFixture(snapshot({ lastReadSeq: 3 }), [
+    userMessage(1, "調べて"),
+    assistantText(2, "調べました"),
+    userMessage(3, "続けて"),
+  ]);
+
+  await open(fixture, false, 2);
+
+  expect(scrolled.map((element) => element.textContent)).toEqual(["AI · 1分前調べました"]);
 });
 
 it("既読の後にタスクの集合の記録しか無い会話を開くと、「ここから未読」を出さずに最後の自分の発言を画面の上端に出す", async () => {

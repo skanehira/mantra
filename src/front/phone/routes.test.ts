@@ -11,11 +11,11 @@ it.each([
   { url: "/projects/p1", screen: { kind: "project", id: "p1" } },
   {
     url: "/conversations/c1?tail=1&seq=4",
-    screen: { kind: "conversation", id: "c1", thread: null, tail: true },
+    screen: { kind: "conversation", id: "c1", thread: null, tail: true, seq: 4 },
   },
   {
     url: "/conversations/c1?thread=t1",
-    screen: { kind: "conversation", id: "c1", thread: "t1", tail: false },
+    screen: { kind: "conversation", id: "c1", thread: "t1", tail: false, seq: null },
   },
   { url: "/issues/i1/design", screen: { kind: "issue", id: "i1", tail: false } },
   { url: "/issues/i1?tail=1", screen: { kind: "issue", id: "i1", tail: true } },

@@ -1,5 +1,11 @@
 import { createLessonRound } from "./modules/flow/usecase/lesson-round";
 import { createLessonRepository } from "./modules/flow/adapter/lesson-repository";
+import { createImprovementRepository } from "./modules/flow/adapter/improvement-repository";
+import { createImprovementGit } from "./modules/flow/adapter/improvement-git";
+import { createImprovementHandler } from "./modules/flow/adapter/improvement-handler";
+import { createImprovementProposals } from "./modules/flow/usecase/improvement-proposals";
+import { createImprovementOperations } from "./modules/flow/usecase/apply-improvement";
+import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
 import { createTimelineMcp } from "./modules/conversation/adapter/timeline-mcp";
 import { registerTimelineTools } from "./modules/conversation/adapter/timeline-tools";
 import { registerHistoryTools } from "./modules/conversation/adapter/history-tools";
@@ -261,20 +267,27 @@ export async function startRunnerApp(options: {
         });
       },
     });
+    const lessonRepo = createLessonRepository(
+      database,
+      ulid,
+      () => harness.borrow(),
+      (id) => runtime.turnRunning(id),
+    );
+    const lessonLog = (message: string, conversation_id?: string) =>
+      log({ level: "warn", component: "runner.lessons", message, conversation_id });
+    const improvementStop = new AbortController();
+    const improvementRepo = createImprovementRepository(database);
+    const improvementChanged = (id: string) =>
+      changes.publish({ kind: "improvement", improvement_id: id });
+    let proposals: ReturnType<typeof createImprovementProposals> | undefined;
     const lessons = createLessonRound({
-      repo: createLessonRepository(
-        database,
-        ulid,
-        () => harness.borrow(),
-        (id) => runtime.turnRunning(id),
-      ),
+      repo: lessonRepo,
       clock,
       agent,
       changed: () => changes.publish({ kind: "improvement_state" }),
-      log: (message, conversation_id) =>
-        log({ level: "warn", component: "runner.lessons", message, conversation_id }),
-      propose: async () => {},
-      watch: async () => {},
+      log: lessonLog,
+      propose: (targets, round) => proposals?.propose(targets, round) ?? Promise.resolve(null),
+      watch: (round) => proposals?.watch(round) ?? Promise.resolve(null),
     });
     const titles = new TitleSummaries({
       store: runtime.store,
@@ -383,6 +396,38 @@ export async function startRunnerApp(options: {
     });
     const gh = createGhRunner(env.ghScript);
     const git = options.git?.(gh) ?? createRunnerGitPorts(gh);
+    const improvementGit =
+      git.improvement ??
+      createImprovementGit({
+        state: env.directories.state,
+        home: homedir(),
+        stop: improvementStop.signal,
+      });
+    proposals = createImprovementProposals({
+      lessons: {
+        repo: lessonRepo,
+        clock,
+        agent,
+        log: lessonLog,
+        shutdown: improvementStop.signal,
+      },
+      improvements: improvementRepo,
+      git: improvementGit,
+      id: ulid,
+      state: env.directories.state,
+      changed: improvementChanged,
+    });
+    const improvementOps = createImprovementOperations({
+      repo: improvementRepo,
+      git: improvementGit,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
+      refreshHarness: () => harness.refresh(),
+      regenerate: (row, note) => proposals!.regenerate(row, note),
+      log: (message, error) =>
+        log({ level: "error", component: "runner.improvements", message, error }),
+    });
     const restoringActivity = createWorktreeActivity(database.directories.state);
     const fetchDeadline = () => AbortSignal.timeout(5_000);
     runtime.registerWorktreeRestorer((id) =>
@@ -536,6 +581,12 @@ export async function startRunnerApp(options: {
         sendStock: createStockSender(database.db, runtime),
         refreshHarness: harness.refresh,
         refreshHarnessAndWait: harness.refreshAndWait,
+        improvements: createImprovementHandler({
+          operations: improvementOps,
+          exists: (id) => improvementRepo.get(id) !== null,
+          enabled: () => lessonRepo.enabled(),
+          manual: () => lessons.manual(),
+        }),
         ...options.ipc,
         flow: createIssueOpsHandler(
           issueOps,
@@ -569,12 +620,20 @@ export async function startRunnerApp(options: {
       design,
       harness,
       lessons,
+      improvements: improvementOps,
       shutdown: async () => {
         socket.stopAccepting();
         terminalCleanup.stop();
         await flow.stop();
         await design.drain();
-        await Promise.all([runtime.shutdown(), titles.stop(), lessons.stop(), harness.stop()]);
+        improvementStop.abort();
+        await Promise.all([
+          runtime.shutdown(),
+          titles.stop(),
+          lessons.stop(),
+          harness.stop(),
+          improvementOps.idle(),
+        ]);
         changes.close();
         await socket.close();
       },

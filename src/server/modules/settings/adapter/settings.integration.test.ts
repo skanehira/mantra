@@ -42,6 +42,21 @@ const initial = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  improvement: {
+    enabled: true,
+    provider: "claude",
+    providerSaved: false,
+    personalRepository: "",
+    personalPaths: "",
+    state: {
+      lastStartedAt: null,
+      lastFinishedAt: null,
+      lastKind: null,
+      lastFullStartedAt: null,
+      running: false,
+      lastError: null,
+    },
+  },
 };
 
 describe("設定と配信", () => {
@@ -276,6 +291,100 @@ describe("設定と配信", () => {
     expect((await f.saveHarness({ repository: " " })).status).toBe(200);
     expect(await f.read()).toEqual(initial);
     expect(requests).toEqual(["POST /harness/refresh", "POST /harness/refresh"]);
+  });
+
+  it("改善の設定を保存すると、空白を除いて書き、設定の変更を配信し、AI を戻すと解除していないプロジェクトの多い方で選ぶ", async () => {
+    const f = await fixture();
+    f.database.db
+      .insert(projects)
+      .values([
+        {
+          workspaceId: "w",
+          id: "a",
+          name: "a",
+          path: "/a",
+          defaultBranch: "main",
+          provider: "codex",
+        },
+        {
+          workspaceId: "w",
+          id: "b",
+          name: "b",
+          path: "/b",
+          defaultBranch: "main",
+          provider: "codex",
+        },
+        {
+          workspaceId: "w",
+          id: "c",
+          name: "c",
+          path: "/c",
+          defaultBranch: "main",
+          provider: "claude",
+        },
+        {
+          workspaceId: "w",
+          id: "d",
+          name: "d",
+          path: "/d",
+          defaultBranch: "main",
+          provider: "claude",
+          removedAt: 1,
+        },
+      ])
+      .run();
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const event = nextMessage(ws);
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/improvement", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const body = {
+      enabled: false,
+      provider: "claude",
+      personalRepository: " ~/dotfiles ",
+      personalPaths: " agents/ ",
+    };
+    const saved = await put(body);
+    const improvement = {
+      ...initial.improvement,
+      enabled: false,
+      provider: "claude",
+      providerSaved: true,
+      personalRepository: "~/dotfiles",
+      personalPaths: "agents/",
+    };
+    expect([saved.status, await saved.json()]).toEqual([200, { improvement }]);
+    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
+    expect((await put({ ...body, provider: null })).status).toBe(200);
+    expect((await f.read()).improvement).toEqual({
+      ...improvement,
+      provider: "codex",
+      providerSaved: false,
+    });
+  });
+
+  it.each([
+    ["リポジトリの形", { personalRepository: "dotfiles" }],
+    ["親を指すパス", { personalPaths: "agents/,../secret" }],
+    ["絶対パス", { personalPaths: "/etc" }],
+  ])("改善の設定の%sが誤っていれば 400 にして保存しない", async (_name, change) => {
+    const f = await fixture();
+    const response = await fetch(f.owner + "/api/settings/improvement", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        enabled: true,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+        ...change,
+      }),
+    });
+    expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
   });
 
   it("ランナーに取得を頼めなくても、ハーネスのリポジトリを保存して 200 を返す", async () => {

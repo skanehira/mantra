@@ -4,7 +4,7 @@ import {
   type MetricsIssue,
   type MetricsRecord,
 } from "./flow-metrics";
-import type { FlowMetricsGroup } from "../../../../shared/api/flow-metrics";
+import type { FlowMetricsGroup } from "./api/flow-metrics";
 
 export const minute = 60_000;
 export const day = 86_400_000;
