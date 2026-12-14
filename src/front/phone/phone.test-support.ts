@@ -166,6 +166,10 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       provider,
       providerRevision: revision + 1,
     }),
+    renameTitle: vi.fn<ConversationApi["renameTitle"]>(async (_id, title) => {
+      data.conversation = { ...data.conversation, title };
+      return { title };
+    }),
     send: vi.fn<ConversationApi["send"]>(async () => {
       data.draft = null;
       return { result: "delivered", queueItem: null };

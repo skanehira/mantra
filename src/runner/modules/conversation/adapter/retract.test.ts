@@ -189,6 +189,20 @@ it("最初の発言を取り消すと、会話の識別子と題名を空に戻�
   });
 });
 
+it("開発者が題名を変えた会話では、最初の発言を取り消しても、変えた題名を残す", async () => {
+  const f = fixture();
+  const id = await f.start();
+  await f.send(id, "待って");
+  await f.runtime().renameTitle(id, "決済 API のリトライ上限");
+
+  const retracted = await f.runtime().retract(id, "待って");
+
+  expect({ retracted: retracted.isOk(), title: f.store.get(id)?.title }).toEqual({
+    retracted: true,
+    title: "決済 API のリトライ上限",
+  });
+});
+
 it.each([
   { elapsed: 5_000, result: { draft: "待って直して" } },
   { elapsed: 5_001, result: { error: "取り消せる時間を過ぎました" } },

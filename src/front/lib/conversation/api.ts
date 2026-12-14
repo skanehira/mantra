@@ -73,6 +73,7 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       }),
     switchProvider: (id, provider, expectedRevision) =>
       request(`${path(id)}/provider`, "PUT", { provider, expectedRevision }),
+    renameTitle: (id, title) => request(`${path(id)}/title`, "PUT", { title }),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {
         const result: MessageResult = await response.json();

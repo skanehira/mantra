@@ -18,7 +18,9 @@ import {
   startPublicConversationSchema,
   switchPublicWorkspaceSchema,
   switchConversationProviderSchema,
+  changeConversationTitleSchema,
 } from "../../../../shared/conversation/api";
+import { validateTitle } from "../../../../shared/conversation/title";
 import {
   emptyDraft,
   missingConversation,
@@ -172,6 +174,22 @@ export function createConversationRoutes(
       provider: reply.data.provider,
       providerRevision: reply.data.provider_revision,
     });
+  });
+  app.put("/conversations/:id/title", async (c) => {
+    const input = await body(c, changeConversationTitleSchema);
+    if (!input.success) return c.json({ error: invalid }, 400);
+    const checked = validateTitle(input.data.title);
+    if (!checked.ok)
+      return c.json({ error: { code: "invalid_input", message: checked.message } }, 400);
+    return wire(
+      c,
+      await deps.runner.call(
+        "POST",
+        `/conversations/${encodeURIComponent(c.req.param("id"))}/title`,
+        { title: checked.title },
+        { missingRouteMessage: "ランナーを更新してから、題名を変えてください。" },
+      ),
+    );
   });
   app.put("/conversations/:id/workspace", async (c) => {
     const input = await body(c, switchPublicWorkspaceSchema);

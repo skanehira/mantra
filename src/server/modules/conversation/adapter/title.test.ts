@@ -23,6 +23,8 @@ import { WsHub } from "../../../ws-hub";
 import { incomingWith } from "../../identity/test-support";
 import { createInboxRepository } from "../../inbox/adapter/inbox-repository";
 import { createConversationDependencies } from "./dependencies";
+import { createStockDependencies } from "../../stock/adapter/dependencies";
+import { createWorkspaceDependencies } from "../../workspace/adapter/dependencies";
 
 type Completion = Result<{ text: string; inputTokens: number; outputTokens: number }, AgentError>;
 
@@ -95,6 +97,14 @@ async function fixture() {
       reopened: () => {},
     }),
     inbox: { repository: createInboxRepository(() => database.db), resetTime: () => "12:34" },
+    stock: createStockDependencies({
+      database: () => database,
+      workspace: createWorkspaceDependencies(() => database.db),
+      runner: () => link,
+      changed: () => {},
+      id: () => "stock",
+      now: clock.now,
+    }),
   });
   const request = async (path: string, method = "GET", input?: unknown) => {
     const response = await app.request(
@@ -171,6 +181,36 @@ async function fixture() {
       )._unsafeUnwrap().conversationId,
     rename: (id: string, title: string) =>
       database.sqlite.prepare("UPDATE conversations SET title=? WHERE id=?").run(title, id),
+    changeTitle: (id: string, title: string) =>
+      request(`/conversations/${id}/title`, "PUT", { title }),
+    close: (id: string) =>
+      database.sqlite
+        .prepare("UPDATE conversations SET closed_at=? WHERE id=?")
+        .run(clock.now(), id),
+    stockThread: (parent: string, thread: string) =>
+      database.sqlite
+        .prepare(
+          "INSERT INTO stock_items (id, conversation_id, kind, text, quote, state, thread_conversation_id) VALUES ('question', ?, 'question', '在庫の件', ?, 'sent', ?)",
+        )
+        .run(
+          parent,
+          JSON.stringify({
+            kind: "file",
+            mode: "line",
+            text: "在庫",
+            path: "order.ts",
+            start: { line: 1, col: 0 },
+            end: { line: 1, col: 0 },
+          }),
+          thread,
+        ),
+    threads: async (parent: string) =>
+      (
+        (await request(`/conversations/${parent}/threads`)).body as {
+          threads: { id: string; title: string }[];
+        }
+      ).threads.map(({ id, title }) => ({ id, title })),
+    runner,
     shown: async (id: string) => {
       const conversation = (await request(`/conversations/${id}`)).body as {
         conversation: { title: string };
@@ -357,4 +397,136 @@ it("スレッドの最初の指示では要約を呼ばず、作ったときの�
     calls: f.titles.map(({ params }) => params.prompt),
     title: (await f.shown(id)).conversation,
   }).toEqual({ calls: [framed(first)], title: "スレッド" });
+});
+
+it("題名を変える API に前後に空白のある題名を送ると、空白を除いた題名を返し、会話・ツリー・一覧の題名が替わったことを知らせる", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await f.idle(id);
+
+  expect(await f.changeTitle(id, "  決済 API のリトライ上限 ")).toEqual({
+    status: 200,
+    body: { title: "決済 API のリトライ上限" },
+  });
+
+  expect(await f.shown(id)).toEqual(shownAs("決済 API のリトライ上限"));
+  await expect
+    .poll(() => f.notices)
+    .toContainEqual({
+      kind: "conversation_parts",
+      conversation_id: id,
+      parts: ["title"],
+    });
+});
+
+it("題名を変える API に改行を含む題名を送ると、理由を示して断り、題名を変えない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await f.idle(id);
+
+  expect(await f.changeTitle(id, "決済\nリトライ")).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message: "題名は 1 行で入力してください。" } },
+  });
+  expect(await f.shown(id)).toEqual(shownAs(provisional));
+});
+
+it("ランナーは、画面のサーバーを通さずに届いた空白だけの題名を、理由を示して断る", async () => {
+  const f = await fixture();
+  const id = await f.start();
+
+  expect(await f.runner.runtime.renameTitle(id, "  ")).toEqual(
+    err({ code: "invalid_input", message: "題名を入力してください。" }),
+  );
+});
+
+it("ランナーは、無い会話の題名を変える操作を、会話が見つからないとして断る", async () => {
+  const f = await fixture();
+
+  expect(await f.runner.runtime.renameTitle("missing", "決済 API のリトライ上限")).toEqual(
+    err({ code: "not_found", message: "会話が見つかりません。" }),
+  );
+});
+
+it("保存済みの題名と同じ題名を送ると、何も書かずに同じ題名を返し、そのあと届いた要約で題名が替わる", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await expect.poll(() => f.titles.length).toBe(1);
+  await f.idle(id);
+
+  expect(await f.changeTitle(id, provisional)).toEqual({
+    status: 200,
+    body: { title: provisional },
+  });
+  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+
+  await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の調査"));
+});
+
+it("開発者が題名を変えた会話では、題名が仮の題名と同じでも、最初の指示の要約が届いても題名が変わらない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await expect.poll(() => f.titles.length).toBe(1);
+  await f.idle(id);
+  await f.changeTitle(id, "決済 API のリトライ上限");
+  await f.changeTitle(id, provisional);
+
+  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+  await f.shutdown();
+
+  expect(await f.shown(id)).toEqual(shownAs(provisional));
+});
+
+it("開発者が題名を「新しい会話」に変えた会話では、最初の指示を送っても仮の題名を書かない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.changeTitle(id, "決済 API のリトライ上限");
+  await f.changeTitle(id, "新しい会話");
+
+  await f.send(id, first);
+  await f.idle(id);
+
+  expect(await f.shown(id)).toEqual(shownAs("新しい会話"));
+});
+
+it("閉じた会話でも題名を変えられる", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await f.idle(id);
+  f.close(id);
+
+  expect(await f.changeTitle(id, "決済 API のリトライ上限")).toEqual({
+    status: 200,
+    body: { title: "決済 API のリトライ上限" },
+  });
+  expect((await f.shown(id)).conversation).toBe("決済 API のリトライ上限");
+});
+
+it("スレッドの題名を変えると、親の会話のスレッドの一覧の題名も替わり、親の会話にスレッドが変わったことを知らせる", async () => {
+  const f = await fixture();
+  const parent = await f.start();
+  await f.send(parent, first);
+  await f.idle(parent);
+  const id = await f.thread(parent, "この在庫の件を別に調べて");
+  await f.idle(id);
+  f.stockThread(parent, id);
+
+  expect(await f.changeTitle(id, "在庫の別件")).toEqual({
+    status: 200,
+    body: { title: "在庫の別件" },
+  });
+
+  expect(await f.threads(parent)).toEqual([{ id, title: "在庫の別件" }]);
+  await expect
+    .poll(() => f.notices)
+    .toContainEqual({
+      kind: "conversation_parts",
+      conversation_id: parent,
+      parts: ["threads"],
+    });
 });

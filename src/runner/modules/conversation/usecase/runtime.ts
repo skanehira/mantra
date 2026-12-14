@@ -131,8 +131,10 @@ type ConversationPart =
   | "status_line"
   | "stage"
   | "timeline"
+  | "title"
   | "recap";
 import { providerPrompt, switchProvider } from "./switch-provider";
+import { renameTitle } from "./rename-title";
 
 export type RuntimeOptions = {
   store: ConversationStore;
@@ -670,6 +672,7 @@ export class ConversationRuntime {
   start = start.bind(this);
   send = send.bind(this);
   switchProvider = switchProvider.bind(this);
+  renameTitle = renameTitle.bind(this);
   activeTurnSeq(id: string): number | undefined {
     const execution = this.executions.get(id);
     return execution?.turnActive ? execution.startSeq : execution?.sdkTurnSeq;

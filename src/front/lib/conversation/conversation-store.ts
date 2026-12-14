@@ -351,6 +351,20 @@ export class ConversationStore {
     }
     await this.refresh(true);
   }
+  async renameTitle(title: string): Promise<string> {
+    const saved = await this.api.renameTitle(this.id, title);
+    const request = this.nextFetch + 1;
+    await this.refresh(true).catch(() => {});
+    const data = this.state.data;
+    if (!data) return saved.title;
+    if (this.appliedFetch >= request) return data.conversation.title;
+    this.state = {
+      ...this.state,
+      data: { ...data, conversation: { ...data.conversation, title: saved.title } },
+    };
+    this.emit();
+    return saved.title;
+  }
   async syncProviderOnConflict(error: unknown): Promise<boolean> {
     if (
       error instanceof ConversationApiError &&

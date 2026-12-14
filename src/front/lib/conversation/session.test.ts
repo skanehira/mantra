@@ -70,6 +70,7 @@ function fixture(
       provider,
       providerRevision: revision + 1,
     }),
+    renameTitle: async (_id, title) => ({ title }),
     send: async () => {
       data.draft = null;
       return { result: "delivered", queueItem: null };

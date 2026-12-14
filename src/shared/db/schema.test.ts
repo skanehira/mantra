@@ -132,6 +132,7 @@ const expectedColumns: Record<string, string[]> = {
     "timeline_seed",
     "codex_import_tools",
     "previous_import_cwd",
+    "title_edited_at",
   ],
   cli_session_imports: [
     "id",
