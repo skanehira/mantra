@@ -89,6 +89,7 @@ describe("状態と記録の同じトランザクションでの保存", () => {
       expect(result).toEqual({
         kind: "moved",
         notice: { kind: "issue", issue_id: "issue", project_id: "project", seq: 1 },
+        ...(state === "done" ? { completed: true } : {}),
       });
       expect(f.issue("issue")).toEqual({
         ...before,
@@ -438,6 +439,7 @@ describe("状態と記録の同じトランザクションでの保存", () => {
         expect(result).toEqual({
           kind: "moved",
           notice: { kind: "issue", issue_id: "parent", project_id: "project", seq: 1 },
+          completed: true,
         });
         expect(f.issue("parent")).toEqual({
           ...before,

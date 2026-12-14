@@ -1,3 +1,6 @@
+import { ChildProcess } from "node:child_process";
+import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
 import { historyInstructions } from "../domain/history-instructions";
 import { ScriptedAgent } from "./scripted-agent";
 import { startRunnerApp } from "../../../app";
@@ -169,63 +172,222 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
   },
 );
 
-it("complete を会話から独立した記録なしの 1 番の呼び出しで行い、中断できる", async () => {
-  let captured: Options | undefined;
-  const source = new AbortController();
-  let closed = false;
-  const sdk = new ClaudeAgentSdk({
-    query: ({ options }) => {
-      captured = options;
-      const messages = new AsyncQueue<unknown>();
-      options?.abortController?.signal.addEventListener(
-        "abort",
-        () => {
-          messages.push({
-            type: "result",
-            subtype: "error_during_execution",
-            errors: ["中断した要約"],
-          });
-          messages.close();
-        },
-        { once: true },
-      );
-      return {
-        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
-        interrupt: async () => {},
-        stopTask: async () => {},
-        supportedCommands: async () => [],
-        close: () => {
-          closed = true;
-        },
-      };
-    },
+function completeClaude(messages: unknown[]) {
+  const agent = new ClaudeAgentSdk({
+    query: () => ({
+      async *[Symbol.asyncIterator]() {
+        yield* messages;
+      },
+      interrupt: async () => {},
+      stopTask: async () => {},
+      supportedCommands: async () => [],
+      close: () => {},
+    }),
     forkSession: async () => ({ sessionId: "unused" }),
   });
-  const result = sdk.complete({
-    purpose: "title",
-    model: "small",
+  return agent.complete({
     provider: "claude",
-    prompt: "題名を付けて",
-    system: "system",
-    title: "会話の題名を要約",
-    signal: source.signal,
+    model: "large",
+    purpose: "harness_diff",
+    prompt: "差分",
+    system: "検査する",
+    title: "検査",
   });
-  expect(captured).toMatchObject({
-    model: "haiku",
-    title: "会話の題名を要約",
-    tools: [],
-    settingSources: [],
-    persistSession: false,
-    maxTurns: 1,
-    effort: "low",
+}
+
+const clearVerdict = '["credentials_clear","project_clear"]';
+const successResult = {
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  usage: { input_tokens: 12, output_tokens: 34 },
+};
+
+it("Claude の最後の発言は同じ ID の本文だけを届いた順に連結する", async () => {
+  const result = await completeClaude([
+    { type: "assistant", message: { id: "note", content: [{ type: "text", text: "検査中" }] } },
+    {
+      type: "assistant",
+      message: {
+        id: "answer",
+        content: [
+          { type: "thinking", thinking: "検討" },
+          { type: "text", text: '["credentials_' },
+          { type: "text", text: 'clear",' },
+        ],
+      },
+    },
+    {
+      type: "assistant",
+      message: { id: "answer", content: [{ type: "text", text: '"project_clear"]' }] },
+    },
+    { type: "assistant", parent_tool_use_id: "child", error: null, message: null },
+    successResult,
+  ]);
+  expect(result._unsafeUnwrap()).toEqual({ text: clearVerdict, inputTokens: 12, outputTokens: 34 });
+});
+
+const clearAssistant = {
+  type: "assistant",
+  message: { id: "answer", content: [{ type: "text", text: clearVerdict }] },
+};
+
+it("Claude の標準出力で最後の発言の JSON が途切れたら成功の終了通知があっても失敗する", async () => {
+  const child = Object.assign(new ChildProcess(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
   });
-  source.abort();
-  const settled = await result;
-  expect({ error: settled.isErr() ? settled.error : undefined, closed }).toEqual({
-    error: { message: "中断した要約" },
-    closed: true,
+  const agent = new ClaudeAgentSdk(undefined, () => child);
+  createInterface({ input: child.stdin }).on("line", (line) => {
+    const request = JSON.parse(line);
+    if (request.type === "control_request") {
+      const response = { subtype: "success", request_id: request.request_id, response: {} };
+      child.stdout.write(JSON.stringify({ type: "control_response", response }) + "\n");
+    }
+    if (request.type === "user") {
+      child.stdout.write(JSON.stringify(clearAssistant) + "\n");
+      child.stdout.write('{"type":"assistant","message":{\n');
+      child.stdout.end(JSON.stringify(successResult) + "\n");
+      Object.assign(child, { exitCode: 0 });
+      child.emit("exit", 0, null);
+    }
+  });
+
+  const result = await agent.complete({
+    provider: "claude",
+    model: "large",
+    purpose: "harness_diff",
+    prompt: "差分",
+    system: "検査する",
+    title: "検査",
+  });
+  expect(result._unsafeUnwrapErr()).toEqual({
+    kind: "execution",
+    message: "Claude の応答を読めませんでした。",
   });
 });
+
+it.each([
+  {
+    condition: "本文を読めない",
+    last: { message: { id: "answer", content: [{ type: "text", text: null }] } },
+  },
+  { condition: "メッセージの種類を読めない", last: { type: null } },
+  { condition: "エラーの種類を読めない", last: { error: null } },
+  { condition: "親の識別子を読めない", last: { parent_tool_use_id: 42 } },
+])("Claude の最後の発言の $condition ときは途中までの判定を返さず失敗する", async ({ last }) => {
+  const result = await completeClaude([
+    clearAssistant,
+    {
+      type: "assistant",
+      message: { id: "answer", content: [{ type: "text", text: "追記" }] },
+      ...last,
+    },
+    successResult,
+  ]);
+  expect(result._unsafeUnwrapErr()).toEqual({
+    kind: "execution",
+    message: "Claude の応答を読めませんでした。",
+  });
+});
+
+it("Claude の利用枠の通知が許可でも最後の発言が利用枠エラーなら前の判定を返さない", async () => {
+  const result = await completeClaude([
+    clearAssistant,
+    { type: "rate_limit_event", rate_limit_info: { status: "allowed" } },
+    { type: "assistant", error: "rate_limit" },
+    successResult,
+  ]);
+  expect(result._unsafeUnwrapErr()).toEqual({
+    kind: "execution",
+    message: "Claude の応答を読めませんでした。",
+  });
+});
+
+it.each([
+  { condition: "終了通知がない", results: [] },
+  { condition: "終了通知の後に発言が続いた", results: [successResult, clearAssistant] },
+  {
+    condition: "最後の終了通知を解析できない",
+    results: [successResult, { ...successResult, usage: {} }],
+  },
+  {
+    condition: "終了通知のエラーの有無を読めない",
+    results: [{ ...successResult, is_error: "false" }],
+  },
+])("Claude の単発呼び出しで $condition ときは発言があっても失敗する", async ({ results }) => {
+  const result = await completeClaude([clearAssistant, ...results]);
+  expect(result._unsafeUnwrapErr()).toEqual({
+    kind: "execution",
+    message: "Claude の正常終了を確認できませんでした。",
+  });
+});
+
+it.each([
+  ["small", "haiku", "low"],
+  ["medium", "sonnet", "medium"],
+  ["large", "opus", "high"],
+] as const)(
+  "complete の %s を会話から独立した記録なしの 1 番の呼び出しで行い、中断できる",
+  async (size, model, effort) => {
+    let captured: Options | undefined;
+    const source = new AbortController();
+    let closed = false;
+    const sdk = new ClaudeAgentSdk({
+      query: ({ options }) => {
+        captured = options;
+        const messages = new AsyncQueue<unknown>();
+        options?.abortController?.signal.addEventListener(
+          "abort",
+          () => {
+            messages.push({
+              type: "result",
+              subtype: "error_during_execution",
+              errors: ["中断した要約"],
+            });
+            messages.close();
+          },
+          { once: true },
+        );
+        return {
+          [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => {
+            closed = true;
+          },
+        };
+      },
+      forkSession: async () => ({ sessionId: "unused" }),
+    });
+    const result = sdk.complete({
+      purpose: "title",
+      model: size,
+      provider: "claude",
+      prompt: "題名を付けて",
+      system: "system",
+      title: "会話の題名を要約",
+      signal: source.signal,
+    });
+    expect(captured).toMatchObject({
+      model,
+      title: "会話の題名を要約",
+      tools: [],
+      settingSources: [],
+      persistSession: false,
+      maxTurns: 1,
+      effort,
+    });
+    source.abort();
+    const settled = await result;
+    expect({ error: settled.isErr() ? settled.error : undefined, closed }).toEqual({
+      error: { message: "中断した要約" },
+      closed: true,
+    });
+  },
+);
 
 it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許可・バックグラウンド停止を通す", async () => {
   const captured: { prompt?: AsyncIterable<SDKUserMessage>; options?: Options } = {};

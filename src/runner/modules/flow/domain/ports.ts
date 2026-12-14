@@ -28,6 +28,7 @@ export interface IssueUnitOfWorkPort {
 
 export interface IssueNoticePort {
   publish(notice: IssueNotice): void;
+  completed?(id: string): void;
 }
 
 export interface ClockPort {

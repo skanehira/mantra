@@ -324,50 +324,251 @@ it("借りた版のスキルを先に渡し、版の外にある同名の端末�
 
 const usage = { inputTokens: 58, cachedInputTokens: 20, outputTokens: 13 };
 
-it("題名を作る短い実行は既定のモデルの最小 effort を使い、最後の文を返す", async () => {
-  const { agent, connections } = setup({
+it.each([
+  ["small", "low", "title"],
+  ["medium", "medium", "lesson_extract"],
+  ["large", "xhigh", "lesson_consolidate"],
+  ["large", "xhigh", "harness_diff"],
+] as const)(
+  "1 回きりの %s は effort %s で %s の原文を送り、最後の文を返す",
+  async (size, effort, purpose) => {
+    const prompt =
+      purpose === "title"
+        ? "Prompt"
+        : "引用 mcp__sukuna__history_read と mcp__sukuna__create_issue";
+    const { agent, connections } = setup({
+      "model/list": () => ({
+        data: [
+          {
+            ...model,
+            supportedReasoningEfforts: ["low", "medium", "high", "xhigh"].map(
+              (reasoningEffort) => ({ reasoningEffort }),
+            ),
+          },
+        ],
+        nextCursor: null,
+      }),
+      "turn/start": () => {
+        const { events } = connections[0];
+        notify(events, "item/completed", {
+          item: { type: "agentMessage", id: "note", text: "Working" },
+        });
+        notify(events, "item/started", { item: { type: "agentMessage", id: "answer", text: "" } });
+        notify(events, "item/agentMessage/delta", { itemId: "answer", delta: "New title" });
+        notify(events, "item/completed", {
+          item: { type: "agentMessage", id: "answer", text: "New title" },
+        });
+        if (purpose === "harness_diff") {
+          notify(events, "item/completed", {
+            threadId: "other",
+            item: { type: "agentMessage", id: "unrelated", text: null },
+          });
+          notify(events, "item/completed", { item: { type: "unknown" } });
+        }
+        notify(events, "thread/tokenUsage/updated", {
+          tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
+        });
+        notify(events, "turn/completed", {
+          turn: { id: "turn", status: "completed", durationMs: 10 },
+        });
+        return { turn: { id: "turn" } };
+      },
+    });
+    expect(
+      (
+        await agent.complete({
+          provider: "codex",
+          model: size,
+          purpose,
+          system: "Summarize",
+          prompt,
+          title: "Title",
+        })
+      )._unsafeUnwrap(),
+    ).toEqual({ text: "New title", inputTokens: 38, outputTokens: 13 });
+    expect(connections[0].calls).toContainEqual({
+      method: "thread/start",
+      params: expect.objectContaining({
+        developerInstructions: expect.stringContaining("最後のユーザーメッセージ"),
+        ephemeral: true,
+        sandbox: "read-only",
+        approvalPolicy: "never",
+        config: expect.objectContaining({
+          include_environment_context: false,
+          "features.shell_tool": false,
+          "features.unified_exec": false,
+          "features.apps": false,
+          "features.plugins": false,
+          "features.multi_agent": false,
+          web_search: "disabled",
+          mcp_servers: {},
+        }),
+      }),
+    });
+    expect(connections[0].calls).toContainEqual({
+      method: "turn/start",
+      params: expect.objectContaining({
+        model: model.id,
+        effort,
+        input: [{ type: "text", text: prompt, text_elements: [] }],
+      }),
+    });
+    expect(connections[0].close).toHaveBeenCalled();
+  },
+);
+
+const previousVerdict = {
+  type: "agentMessage",
+  id: "note",
+  text: '["credentials_clear","project_clear"]',
+};
+const startAnswer = {
+  method: "item/started",
+  params: { item: { type: "agentMessage", id: "answer", text: "" } },
+};
+const answerDelta = {
+  method: "item/agentMessage/delta",
+  params: { itemId: "answer", delta: "判定を変更" },
+};
+
+const retry = {
+  method: "error",
+  params: {
+    willRetry: true,
+    error: { message: "非公開のエラー", codexErrorInfo: "rateLimitExceeded" },
+  },
+};
+
+async function completeVerdict(
+  messages: { method: string; params: Record<string, unknown> }[],
+  requestedTurnId = "turn",
+  error?: { message: string },
+) {
+  const { agent, connections, warn } = setup({
     "turn/start": () => {
       const { events } = connections[0];
-      notify(events, "item/completed", {
-        item: { type: "agentMessage", id: "note", text: "Working" },
-      });
-      notify(events, "item/completed", {
-        item: { type: "agentMessage", id: "answer", text: "New title" },
-      });
-      notify(events, "thread/tokenUsage/updated", {
-        tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
-      });
+      notify(events, "item/completed", { item: previousVerdict });
+      for (const { method, params } of messages) notify(events, method, params);
       notify(events, "turn/completed", {
-        turn: { id: "turn", status: "completed", durationMs: 10 },
+        turn: { id: "turn", status: "completed", error },
       });
-      return { turn: { id: "turn" } };
+      return { turn: { id: requestedTurnId } };
     },
   });
-  expect(
-    (
-      await agent.complete({
-        provider: "codex",
-        model: "small",
-        purpose: "title",
-        system: "Summarize",
-        prompt: "Prompt",
-        title: "Title",
-      })
-    )._unsafeUnwrap(),
-  ).toEqual({ text: "New title", inputTokens: 38, outputTokens: 13 });
-  expect(connections[0].calls).toContainEqual({
-    method: "thread/start",
-    params: expect.objectContaining({
-      developerInstructions: expect.stringContaining("最後のユーザーメッセージ"),
-      config: expect.objectContaining({ include_environment_context: false }),
-    }),
+  const result = await agent.complete({
+    provider: "codex",
+    model: "large",
+    purpose: "harness_diff",
+    prompt: "差分",
+    system: "検査する",
+    title: "検査",
   });
-  expect(connections[0].calls).toContainEqual({
-    method: "turn/start",
-    params: expect.objectContaining({ effort: "low" }),
-  });
-  expect(connections[0].close).toHaveBeenCalled();
-});
+  return { result, warnings: warn.mock.calls };
+}
+
+it.each([
+  { condition: "説明のある", error: retry.params.error },
+  { condition: "エラーの詳細が欠けた", error: null },
+])(
+  "Codex の単発呼び出しで $condition 再試行の通知を受けると、途中の発言と ID が異なる新しい回答を返す",
+  async ({ error }) => {
+    const text = '["credentials_clear","project_found"]';
+    const params = { willRetry: true, error };
+    const { result, warnings } = await completeVerdict([
+      startAnswer,
+      answerDelta,
+      { method: "error", params },
+      { method: "item/started", params: { item: { type: "agentMessage", id: "new", text: "" } } },
+      { method: "item/completed", params: { item: { type: "agentMessage", id: "new", text } } },
+      { method: "error", params: { ...params, threadId: "other" } },
+      { method: "error", params: { ...params, turnId: "other" } },
+    ]);
+    expect(result._unsafeUnwrap()).toEqual({ text, inputTokens: 0, outputTokens: 0 });
+    expect(warnings).toEqual([]);
+  },
+);
+
+it.each([
+  {
+    condition: "再試行しない実行エラー",
+    willRetry: false,
+    error: { message: "非公開のエラー", codexErrorInfo: "internalServerError" },
+    kind: "execution",
+  },
+  {
+    condition: "再試行しない利用枠切れ",
+    willRetry: false,
+    error: { message: "非公開のエラー", codexErrorInfo: "usageLimitExceeded" },
+    kind: "usage_limit",
+  },
+  {
+    condition: "説明のない利用枠切れ",
+    willRetry: false,
+    error: { codexErrorInfo: "usageLimitExceeded" },
+    kind: "usage_limit",
+  },
+  {
+    condition: "再試行の指定が真偽値でないエラー",
+    willRetry: "true",
+    error: { message: "非公開のエラー" },
+    kind: "execution",
+  },
+])(
+  "Codex の単発呼び出しで $condition の後に正常終了しても $kind を返す",
+  async ({ willRetry, error, kind }) => {
+    const { result, warnings } = await completeVerdict([
+      { method: "error", params: { willRetry, error } },
+    ]);
+    expect({ error: result._unsafeUnwrapErr(), warnings }).toEqual({
+      error: { kind, message: "Codex の実行に失敗しました。" },
+      warnings: [],
+    });
+  },
+);
+
+it.each([
+  { condition: "再試行後に回答が届かなかった", messages: [retry] },
+  {
+    condition: "説明のない再試行の通知後に回答が届かなかった",
+    messages: [{ method: "error", params: { willRetry: true, error: {} } }],
+  },
+  {
+    condition: "最後の本文を読めない",
+    messages: [
+      {
+        method: "item/completed",
+        params: { item: { type: "agentMessage", id: "answer", text: null } },
+      },
+    ],
+  },
+  { condition: "発言の開始だけが届いた", messages: [startAnswer] },
+  { condition: "発言の差分だけが届いた", messages: [answerDelta] },
+  {
+    condition: "開始と完了の発言 ID が異なる",
+    messages: [startAnswer, { method: "item/completed", params: { item: previousVerdict } }],
+  },
+  {
+    condition: "差分と完了の発言 ID が異なる",
+    messages: [answerDelta, { method: "item/completed", params: { item: previousVerdict } }],
+  },
+  {
+    condition: "発言と終了通知の番が異なる",
+    messages: [
+      { method: "item/completed", params: { turnId: "different", item: previousVerdict } },
+    ],
+  },
+  { condition: "要求と終了通知の番が異なる", messages: [], requestedTurnId: "different" },
+  { condition: "終了通知にエラーがある", messages: [], error: { message: "非公開のエラー" } },
+])(
+  "Codex の単発呼び出しで $condition ときは直前の判定を採用せず失敗する",
+  async ({ messages, requestedTurnId, error }) => {
+    const { result } = await completeVerdict(messages, requestedTurnId, error);
+    expect(result._unsafeUnwrapErr()).toEqual({
+      kind: "execution",
+      message: "Codex の応答を読めませんでした。",
+    });
+  },
+);
 
 it("Codexの番終了通知だけで届くAPIエラーを会話と警告ログに残す", async () => {
   const home = createTempHome();
@@ -657,29 +858,37 @@ it.each([
   expect(result._unsafeUnwrapErr()).toEqual({ message: "生成に失敗しました。", kind });
 });
 
-it("定期レポートの接続切断で失敗を返し、app-server の生の警告はログへ渡さない", async () => {
-  const { agent, connections, warn } = setup({
-    "turn/start": () => {
-      const { events } = connections[0];
-      const error = new Error("接続が切れました。");
-      events.warn("app-server の接続切断", "非公開の応答本文");
-      events.closed(error);
-      throw error;
-    },
-  });
-  const result = await agent.complete({
-    provider: "codex",
-    model: "small",
-    purpose: "timeline_report",
-    system: "Summarize",
-    prompt: "Prompt",
-    title: "Report",
-  });
-  expect({ error: result._unsafeUnwrapErr(), warnings: warn.mock.calls }).toEqual({
-    error: { message: "接続が切れました。", kind: "connection" },
-    warnings: [],
-  });
-});
+it.each([
+  ["small", "timeline_report"],
+  ["small", "title"],
+  ["medium", "lesson_extract"],
+  ["large", "lesson_consolidate"],
+] as const)(
+  "%s の %s は接続切断で失敗を返し、app-server の生の警告はログへ渡さない",
+  async (size, purpose) => {
+    const { agent, connections, warn } = setup({
+      "turn/start": () => {
+        const { events } = connections[0];
+        const error = new Error("接続が切れました。");
+        events.warn("app-server の接続切断", "非公開の応答本文");
+        events.closed(error);
+        throw error;
+      },
+    });
+    const result = await agent.complete({
+      provider: "codex",
+      model: size,
+      purpose,
+      system: "Summarize",
+      prompt: "Prompt",
+      title: "Report",
+    });
+    expect({ error: result._unsafeUnwrapErr(), warnings: warn.mock.calls }).toEqual({
+      error: { message: "接続が切れました。", kind: "connection" },
+      warnings: [],
+    });
+  },
+);
 
 it("題名の中断は番が終わる前でも子プロセスを閉じてすぐ失敗を返す", async () => {
   const controller = new AbortController();
@@ -2014,5 +2223,45 @@ it("CLI 由来の親から分岐すると別の App Server に頼み、分岐先
   } finally {
     released.resolve();
     parent.close();
+  }
+});
+
+it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければモデルと effort を省く", async () => {
+  vi.useFakeTimers();
+  try {
+    const started = deferred<void>();
+    const { agent, connections } = setup({
+      "model/list": () => ({ data: [{ ...model, isDefault: false }], nextCursor: null }),
+      "turn/start": () => {
+        started.resolve();
+        return { turn: { id: "turn" } };
+      },
+    });
+    const result = agent.complete({
+      provider: "codex",
+      model: "medium",
+      purpose: "lesson_extract",
+      title: "教訓を拾う",
+      prompt: "本文",
+      system: "system",
+      signal: new AbortController().signal,
+    });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(31000);
+    const { events, calls } = connections[0];
+    notify(events, "item/completed", { item: { type: "agentMessage", id: "answer", text: "[]" } });
+    notify(events, "turn/completed", {
+      turn: { id: "turn", status: "completed", durationMs: 31000 },
+    });
+    expect((await result)._unsafeUnwrap()).toEqual({ text: "[]", inputTokens: 0, outputTokens: 0 });
+    const sent = calls
+      .filter((c) => c.method === "turn/start" || c.method === "thread/start")
+      .map((c) => JSON.parse(JSON.stringify(c.params)));
+    expect(sent.map((p) => [Object.hasOwn(p, "model"), Object.hasOwn(p, "effort")])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  } finally {
+    vi.useRealTimers();
   }
 });

@@ -123,6 +123,7 @@ export function createStageFlow(
             const parents = implementation.checkParentsWithin(id, flow, data);
             return {
               notices: [...cleared, ...parents.notices],
+              completed: parents.completed,
               uncertain: new Set([...blocked, ...parents.uncertain]),
             };
           });

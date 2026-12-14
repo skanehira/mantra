@@ -489,7 +489,11 @@ export function createImplementationStart(deps: {
       projectId: string,
       flow: IssueRepositoryPort,
       data: IssueDataRepository,
-    ) => { notices: Parameters<IssueNoticePort["publish"]>[0][]; uncertain: Set<string> },
+    ) => {
+      notices: Parameters<IssueNoticePort["publish"]>[0][];
+      uncertain: Set<string>;
+      completed: string[];
+    },
   ) {
     const outcome = repo.transaction((flow, data) => {
       const parents = checkParents(projectId, flow, data);
@@ -549,8 +553,13 @@ export function createImplementationStart(deps: {
           noticesToPublish.push({ ...moved.notice, seq: stage.seq });
         }
       }
-      return { notices: noticesToPublish, uncertain: parents.uncertain };
+      return {
+        notices: noticesToPublish,
+        uncertain: parents.uncertain,
+        completed: parents.completed,
+      };
     });
+    for (const id of outcome.completed) notices.completed?.(id);
     for (const notice of outcome.notices) notices.publish(notice);
     return {
       selected: outcome.notices.map(({ issue_id }) => issue_id),

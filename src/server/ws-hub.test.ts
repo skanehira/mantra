@@ -293,3 +293,13 @@ it("購読の受付は要求した接続だけに返し、応答を受けた瞬�
   ]);
   expect(waiting.sent).toEqual([change]);
 });
+
+it("教訓をまとめる回の状態が変わったら設定の再読み込みを知らせる", () => {
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "app" });
+  c.sent.length = 0;
+  hub.notice({ kind: "improvement_state" });
+  expect(c.sent).toEqual([{ topic: "app", seq: 2, type: "settings_changed", payload: {} }]);
+});

@@ -1,3 +1,4 @@
+import { createLessonReader } from "./modules/flow/adapter/lesson-read-repository";
 import { createGithubImportDependencies } from "./modules/issue/adapter/github-import-routes";
 import { createUsageDependencies } from "./modules/conversation/adapter/usage-routes";
 import { createGhRunner } from "../shared/gh/gh-runner";
@@ -77,6 +78,7 @@ function createDevApp({
 
     design: createDesignDependencies(() => getDatabase().db, getRunnerLink, writeRuntimeLog),
     usage: createUsageDependencies(getDatabase),
+    lessons: createLessonReader(getDatabase),
     flowMetrics: createFlowMetricsDependencies(() => getDatabase().db),
     githubImport: createGithubImportDependencies(
       () => getDatabase().db,

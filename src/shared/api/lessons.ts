@@ -1,0 +1,165 @@
+import { z } from "zod";
+import { turnAgentSchema } from "../events";
+
+export const lessonKinds = z.enum([
+  "misunderstood",
+  "stop_position",
+  "false_done",
+  "excess",
+  "ignored_fact",
+  "scope",
+  "skipped_procedure",
+  "missing_viewpoint",
+  "lost_context",
+  "mechanical",
+  "side_effect",
+  "praised",
+]);
+export const lessonTargets = z.enum(["harness", "personal", "project", "none"]);
+const statuses = z.enum(["proposed", "dismissed", "recurred", "applied", "ready", "collecting"]);
+const strengths = z.enum(["none", "text", "review", "check"]);
+export const lessonHarnessSchema = z.object({
+  name: z.string(),
+  version: z.string().nullable(),
+  commit: z.string(),
+});
+export type LessonStrength = z.infer<typeof strengths>;
+export type LessonStatus = z.infer<typeof statuses>;
+export type LessonHarness = z.infer<typeof lessonHarnessSchema>;
+
+export function redactLessonText(value: string) {
+  return value
+    .replace(
+      /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g,
+      "[非公開]",
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[非公開]")
+    .replace(
+      /(?<![A-Za-z0-9])(?:(?:sk-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{16})/g,
+      "[非公開]",
+    );
+}
+
+const sentence = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((text) => Array.from(text).length <= 200);
+const fields = z.strictObject({
+  kind: lessonKinds,
+  statement: sentence,
+  appliesWhen: sentence,
+  direction: z.enum(["short", "excess", "none"]),
+  ruleStatus: z.enum(["absent", "not_followed", "wrong", "none"]),
+  firstFailedStage: z.enum([
+    "requirements",
+    "design",
+    "implementation",
+    "test",
+    "review",
+    "verification",
+    "report",
+    "question",
+    "environment",
+    "none",
+  ]),
+  target: lessonTargets,
+});
+export type LessonFields = z.infer<typeof fields>;
+const validDirection = (row: Pick<LessonFields, "kind" | "direction" | "ruleStatus">) =>
+  row.kind === "praised"
+    ? row.direction === "none" && row.ruleStatus === "none"
+    : row.direction !== "none" && row.ruleStatus !== "none";
+export const candidateSchema = fields
+  .extend({
+    statement: z.string().trim(),
+    appliesWhen: z.string().trim().min(1),
+    seqFrom: z.number().int(),
+    seqTo: z.number().int(),
+    flagged: z.boolean(),
+    urgency: z.enum(["high", "normal"]),
+    note: z.string().refine((text) => text.trim().length > 0),
+  })
+  .refine(validDirection)
+  .transform(({ statement, appliesWhen, note, ...fields }) => {
+    if (
+      !statement ||
+      Array.from(statement).length > 200 ||
+      Array.from(appliesWhen).length > 200 ||
+      Array.from(note).length > 300
+    )
+      return null;
+    return {
+      ...fields,
+      statement: redactLessonText(statement),
+      appliesWhen: redactLessonText(appliesWhen),
+      note: redactLessonText(note),
+    };
+  });
+export type LessonCandidate = NonNullable<z.infer<typeof candidateSchema>>;
+
+const aiSentence = sentence.transform(redactLessonText);
+export const consolidationSchema = z.array(
+  z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("attach"), candidate: z.string(), lesson: z.string() }),
+    fields
+      .extend({
+        op: z.literal("create"),
+        candidates: z.array(z.string()).min(1),
+        statement: aiSentence,
+        appliesWhen: aiSentence,
+      })
+      .refine(validDirection),
+    z
+      .strictObject({
+        op: z.literal("revise"),
+        lesson: z.string(),
+        statement: aiSentence.optional(),
+        appliesWhen: aiSentence.optional(),
+      })
+      .refine((row) => !!(row.statement || row.appliesWhen)),
+    z.strictObject({
+      op: z.literal("discard"),
+      candidate: z.string(),
+      reason: z.string().trim().min(1).transform(redactLessonText),
+    }),
+  ]),
+);
+export type LessonAction = z.infer<typeof consolidationSchema>[number];
+
+export const lessonQuerySchema = z.object({
+  status: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(statuses))
+    .optional(),
+  target: lessonTargets.optional(),
+  project: z.string().optional(),
+});
+export type LessonQuery = z.infer<typeof lessonQuerySchema>;
+const evidence = z.object({
+  id: z.string(),
+  conversationId: z.string(),
+  conversationTitle: z.string().nullable(),
+  seqFrom: z.number().int(),
+  seqTo: z.number().int(),
+  occurredAt: z.number(),
+  flagged: z.boolean(),
+  note: z.string(),
+  agent: turnAgentSchema.nullable(),
+  harness: lessonHarnessSchema.nullable(),
+});
+export const lessonsResponse = z.object({
+  lessons: z.array(
+    fields.extend({
+      id: z.string(),
+      project: z.object({ id: z.string(), name: z.string() }).nullable(),
+      status: statuses,
+      strength: strengths,
+      appliedAt: z.number().nullable(),
+      dismissedAt: z.number().nullable(),
+      evidence: z.array(evidence),
+    }),
+  ),
+});
+export type Lesson = z.infer<typeof lessonsResponse>["lessons"][number];

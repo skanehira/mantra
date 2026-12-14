@@ -60,6 +60,7 @@ export const runnerApp = await startRunnerApp({
   openedDatabase.close();
   process.exit(1);
 });
+runnerApp.lessons.start();
 const backup = startBackup(
   createBackupFiles(environment.value.directories.data, openedDatabase.sqlite),
   systemClock,
