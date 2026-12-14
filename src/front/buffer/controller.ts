@@ -928,16 +928,18 @@ export class BufferController {
   private window(side: string): WindowHandle | undefined {
     return this.windows.get(side)?.handle;
   }
+  private focusOverlay(): "command" | "modal" | "workspace" | null {
+    const { command, modal, imageModal, workspaceMenu, workspaceMode } = this.state;
+    if (command !== null) return "command";
+    if (modal || imageModal) return "modal";
+    if (workspaceMenu || workspaceMode) return "workspace";
+    return null;
+  }
   private windowCanTakeFocus(): boolean {
-    const { active, command, modal, imageModal } = this.state;
-    return (
-      !this.state.workspaceMenu &&
-      !this.state.workspaceMode &&
-      active !== "prompt" &&
-      command === null &&
-      !modal &&
-      !imageModal
-    );
+    return this.focusOverlay() === null && this.state.active !== "prompt";
+  }
+  focusedPlace(): string {
+    return this.focusOverlay() ?? (this.state.confirmation ? "confirmation" : this.state.active);
   }
   restoreWindowFocus(origin?: string): void {
     if (origin && (this.window(origin) || (origin === "prompt" && this.state.prompt)))
@@ -1852,6 +1854,9 @@ export class BufferController {
   }
   promptText(): string {
     return this.promptDraft;
+  }
+  promptOpenedFrom(): string | null {
+    return this.state.prompt ? this.promptOrigin : null;
   }
   setPromptDraft(text: string): void {
     this.promptDraft = text;

@@ -31,6 +31,7 @@ type State = {
   placement?: { id: string };
   loaded: { stock: boolean; threads: boolean };
   errors: { stock?: string; threads?: string };
+  failedThreadsLoad?: number;
 };
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "ストックとスレッドを読み込めませんでした";
@@ -88,6 +89,7 @@ export class StockSession {
     current(): Destination | null | undefined;
     sync(error: unknown): Promise<unknown> | undefined;
   };
+  private readonly sending?: () => (threadIds: string[]) => void;
 
   constructor(
     id: string,
@@ -96,6 +98,7 @@ export class StockSession {
     requestId: () => string,
     completion?: ConversationCompletion,
     provider?: StockSession["provider"],
+    sending?: StockSession["sending"],
   ) {
     this.id = id;
     this.api = api;
@@ -103,9 +106,11 @@ export class StockSession {
     this.requestId = requestId;
     this.completion = completion;
     this.provider = provider;
+    this.sending = sending;
   }
 
   snapshot = () => this.state;
+  threadLoads = () => this.threadsRevision;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -158,7 +163,10 @@ export class StockSession {
         });
     } catch (error) {
       if (revision === this.threadsRevision)
-        this.publish({ errors: { ...this.state.errors, threads: errorMessage(error) } });
+        this.publish({
+          errors: { ...this.state.errors, threads: errorMessage(error) },
+          failedThreadsLoad: revision,
+        });
     }
   }
 
@@ -317,6 +325,7 @@ export class StockSession {
     const forget = () => {
       if (this.sends.get(kinds) === pending) this.sends.delete(kinds);
     };
+    const sent = this.sending?.();
     const result = await this.api.send(this.id, pending.input).catch(async (error: unknown) => {
       if (
         error instanceof ConversationApiError &&
@@ -347,10 +356,13 @@ export class StockSession {
       throw error;
     });
     forget();
+    const threads = result.questions.flatMap((question) =>
+      question.ok ? [question.threadId] : [],
+    );
+    sent?.(threads);
     await this.load();
-    const opened = result.questions.filter((question) => question.ok).length;
     const failed = result.questions.filter((question) => !question.ok);
-    const sent = opened + result.instructions.count;
+    const delivered = threads.length + result.instructions.count;
     if (failed.length) {
       const reasons = [...new Set(failed.map(({ error }) => error.message))].join("、");
       this.controller.notify(
@@ -358,7 +370,7 @@ export class StockSession {
         "error",
       );
     }
-    if (!sent && !failed.length)
+    if (!delivered && !failed.length)
       this.controller.notify(
         kinds === "questions"
           ? "送る質問がありません"

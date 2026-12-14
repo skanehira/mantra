@@ -640,7 +640,7 @@ export class ItemModel {
         : -1;
     if (initial >= 0) {
       this.initialPlacement = next.initialPosition?.pending ? "provisional" : "done";
-      if (first) this.measuring = "initial";
+      if (first || (completing && !this.env.preserveRowPosition)) this.measuring = "initial";
       if (this.searchState && this.env.preserveRowPosition) {
         const position = { line: initial, id: next.lines[initial].id };
         if (first) this.searchState.start = position;
