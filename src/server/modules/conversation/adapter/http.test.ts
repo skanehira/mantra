@@ -1184,7 +1184,12 @@ it("最初の指示はプロジェクトの切り替え後も会話の Codex で
       prompt,
     })),
   ).toEqual([
-    { model: "small", provider: "codex", purpose: "title", prompt: "在庫の変動を調べて" },
+    {
+      model: "small",
+      provider: "codex",
+      purpose: "title",
+      prompt: expect.stringContaining("<instruction>\n在庫の変動を調べて\n</instruction>"),
+    },
   ]);
   expect(completeClaude).not.toHaveBeenCalled();
 });
