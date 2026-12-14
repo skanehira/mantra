@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { readEnvironment, resolveDirectories } from "./env";
+import { agentEnvironment, readEnvironment, resolveDirectories } from "./env";
 
 describe("起動の環境変数", () => {
   it.each([
@@ -159,5 +159,15 @@ describe("データの置き場所", () => {
         () => false,
       )._unsafeUnwrap().socket,
     ).toBe("/run/user/sukuna/runner.sock");
+  });
+});
+
+describe("AI に渡す環境変数", () => {
+  it("PATH が無ければ PATH を足さない", () => {
+    expect(
+      agentEnvironment({ NODE_ENV: "production", HOME: "/h" }, "/repo/node_modules/.bin"),
+    ).toEqual({
+      HOME: "/h",
+    });
   });
 });

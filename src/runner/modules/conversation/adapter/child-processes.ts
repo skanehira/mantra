@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runCommand } from "../../../../shared/command";
+import { agentEnvironment } from "../../../../shared/env";
 const darwinCommand = String.raw`
   my ($ctl_kern, $kern_procargs2, $sysctl) = (1, 49, 202);
   my $mib = pack("i*", $ctl_kern, $kern_procargs2, shift);
@@ -81,15 +82,17 @@ export class ChildProcesses {
   private path: string;
   private pids = new Set<number>();
   private operations: ProcessOperations;
-  constructor(home: string, operations: Partial<ProcessOperations> = {}) {
+  private appBin: string | undefined;
+  constructor(home: string, operations: Partial<ProcessOperations> = {}, appBin?: string) {
     this.operations = { ...processes, ...operations };
+    this.appBin = appBin;
     mkdirSync(join(home, "runner"), { recursive: true });
     this.path = join(home, "runner/children");
   }
   spawn = (options: ChildSpawnOptions) => {
     const child = spawn(options.command, options.args, {
       cwd: options.cwd,
-      env: options.env,
+      env: agentEnvironment(options.env ?? process.env, this.appBin),
       signal: options.signal,
       stdio: ["pipe", "pipe", "pipe"],
     });

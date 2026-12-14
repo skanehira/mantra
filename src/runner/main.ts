@@ -46,6 +46,7 @@ const openedDatabase = database.value;
 export const runnerApp = await startRunnerApp({
   database: database.value,
   timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
+  appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
   environment: environment.value,
   log,
 }).catch((error: unknown) => {

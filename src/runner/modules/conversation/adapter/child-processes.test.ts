@@ -148,3 +148,55 @@ it("OS の引数から空白を含む実行パスの app-server を見つける"
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+it.each([
+  [
+    "渡された環境",
+    {
+      NODE_ENV: "production",
+      PORT: "5173",
+      PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
+      KEEP: "1",
+    },
+  ],
+  ["環境の指定が無ければランナーの環境", undefined],
+])(
+  "AI の子プロセスには、%s から NODE_ENV・PORT・アプリの node_modules/.bin を外して渡す",
+  async (_label, env) => {
+    const home = mkdtempSync(join(tmpdir(), "sukuna-child-env-"));
+    const saved = {
+      NODE_ENV: process.env.NODE_ENV,
+      PORT: process.env.PORT,
+      PATH: process.env.PATH,
+      KEEP: process.env.KEEP,
+    };
+    if (env === undefined)
+      Object.assign(process.env, {
+        NODE_ENV: "production",
+        PORT: "5173",
+        PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
+        KEEP: "1",
+      });
+    try {
+      const child = new ChildProcesses(home, {}, "/repo/node_modules/.bin").spawn({
+        command: process.execPath,
+        args: [
+          "-e",
+          "const { NODE_ENV, PORT, PATH, KEEP } = process.env; process.stdout.write(JSON.stringify({ NODE_ENV, PORT, PATH, KEEP }))",
+        ],
+        cwd: home,
+        ...(env === undefined ? {} : { env }),
+      });
+      let output = "";
+      child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+      await once(child, "close");
+      expect(JSON.parse(output)).toEqual({ PATH: "/usr/bin:/bin", KEEP: "1" });
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);

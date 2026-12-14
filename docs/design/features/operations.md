@@ -84,6 +84,12 @@ PORT=4580 vp run prod
 - 両方のプロセスのログは、ファイルに書かない。`vp run prod` を動かしている端末の標準出力と標準エラーに出る
 - 起動に失敗したときは、その理由が同じ端末に出る
 
+ランナーは、AI (Claude Code と Codex) の子プロセスに渡す環境変数から、本番の起動で足された値を外す。外すのは `NODE_ENV`、`PORT`、PATH の中のアプリの `node_modules/.bin` の 3 つである。ほかの変数と PATH のほかのディレクトリは、順を変えずにそのまま渡す。
+
+決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す
+理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`SUKUNA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
+採らなかった案: `scripts/prod.mjs` で外す (ランナーと画面のサーバーは、本番の起動かの判定に `NODE_ENV` を読む)。AI への指示で、テストのコマンドに `env -u NODE_ENV` を付けさせる (指示を守らなかった実行や、スクリプトから呼んだテストで漏れる)
+
 ### 環境変数
 
 すべての環境変数の値の形、既定の値、読むプロセス、起動を失敗させる条件を次の表に決める。
@@ -556,6 +562,7 @@ BR-072 は、次の作りで満たす。
 | 起動のときに `vapid.json` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
 | 画面のサーバーの入口で、復元の依頼の実物と `vapid.json` の用意を渡し、ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
 | ランナーの入口で、ログのファイルの整理を外す | インフラ | `src/runner/main.ts` | 足す |
+| AI に渡す環境変数から `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す (「起動」)。ランナーの入口がアプリの `node_modules/.bin` のパスを求め、子プロセスを起動する処理が外した環境変数を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
 | ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替える | ビルド | `vite.config.ts` | 足す |
 | 接続範囲と `/api/me` | TCP の入り口と API ハンドラ | `src/server/network-access.ts`、`src/server/modules/settings/adapter/server-state.ts` | 足す |
 | `db.lock` の取り方、ロックの中でのマイグレーションの呼び出し (当て方は `features/runtime.md` の `migrate.ts`)、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |
