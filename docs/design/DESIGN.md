@@ -5,7 +5,7 @@
 
 ## 目的とスコープ
 
-Claude Code と Codex のエージェントを、プロジェクト・issue・会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/provider.md`)。Mac Studio に常駐させ、Tailscale につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。
+Claude Code と Codex のエージェントを、プロジェクト・issue・会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/provider.md`)。Mac Studio で動かし、Tailscale につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。
 
 設計と検証は、開発者 1 人が普段使う場面に絞る。自分で複数のタブを使うことや、操作中に AI が作業を進めることも含む。通常の利用では起きない組み合わせに専用の処理やテストは設けない。
 
@@ -81,7 +81,7 @@ flowchart LR
 | 部品のウィンドウ | React 19 の部品、`@lezer/markdown` | ツリー・設定・操作のウィンドウと、一覧とプロジェクトの画面のボードと、行を選んで引用する設計と差分の表示に使う。共通のキー操作と、ボタンや欄でのキー操作を組み合わせる。Markdown は構文木から React の要素を作って描く (`features/buffer-ui.md`「部品のウィンドウの操作」) |
 | 入力欄の日本語入力 | anthy-unicode を emscripten で WASM にしたもの | OS の IME を使わずに、入力欄の中でかな漢字変換する。ブラウザの中で動くので、どの PC のブラウザから開いても同じに使える。変換 1 回は 2ms ほどで、メインスレッドから同期に呼べる (PoC `anthy-wasm`、`features/prompt-ime.md`) |
 | 図 | Mermaid (`mermaid`) | Markdown として描く文 (会話、タイムラインの定期レポート、設計の表示、issue の本文など。どの行かは `features/buffer-ui.md`「行の種類と装飾の持ち方」) と Markdown のファイルの `mermaid` のコードブロックを図にする。図を描くときだけ読み込むので、最初に読む画面のファイルは大きくならない (`features/files.md`「Mermaid の図」) |
-| サーバー | Node.js、Hono (`@hono/node-server`) | テンプレートの Hono を Node.js で動かす。Mac Studio に常駐させるため Cloudflare には依存しない |
+| サーバー | Node.js、Hono (`@hono/node-server`) | テンプレートの Hono を Node.js で動かす。Mac Studio で動かすため Cloudflare には依存しない |
 | AI の実行 | Claude Agent SDK (TypeScript) と、Codex CLI の `codex app-server` (`@openai/codex` 0.172.0 に固定して入れる) | Agent SDK では、会話、skills、選択式の質問、再開、停止、分岐がすべて成立した (PoC `agent-sdk-conversation`、`agent-sdk-resume`、`agent-sdk-interrupt`、`agent-sdk-thread`)。app-server では、同じ機能に加えて、アプリのツールと発言の手前からの作り直しが成立した (PoC `codex-app-server`) |
 | データ | SQLite (`better-sqlite3`)、Drizzle ORM | 1 台で動かすので別のデータベースのサーバーが要らない。Drizzle ORM の安定版には Node.js 組み込みの SQLite のドライバが無い (PoC `vite-plus-node-stack`) |
 | 画面との通信 | REST の API と WebSocket (`ws`) | 操作は API、AI の出力と状態の変化の配信は WebSocket に分ける |
@@ -132,7 +132,7 @@ flowchart LR
 | 変異テスト (全体) | `vp run mutation` |
 | 変異テスト (ファイルを指定) | `vp run mutation --mutate <パス>[,<パス>]` |
 | 変異テスト (基準から変えた行) | `vp run mutation:changed [<基準の ref>]` (既定は `origin/main`) |
-| 本番の起動 | `PORT=<port> node dist/server/main.js` と `node dist/runner/main.js` |
+| 本番の起動 | `PORT=<port> vp run prod` (`vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 
 - コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない
 - `vp dev` は画面サーバーとランナーを起動する。ランナーのソケットに接続できれば、そのランナーを使う。`vp dev` の終了や全体の再起動では、自分が起動したランナーを止める
@@ -241,7 +241,6 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 所属を作った移行は、固定 ID `00000000000000000000000000` の「デフォルト」を作り、既存の全行をそこに入れた。既定のワークスペースをなくす移行は、次を 1 つの移行で行う
   - `projects` を作り直し、`workspace_id` の既定値を外して空を許す。あわせて、検査の制約 `removed_at IS NOT NULL OR workspace_id IS NOT NULL` で、登録中の行が所属を持つことを守る
   - 作り直しでは、既存の ID、パス、履歴、`projects (path)` の一意の制約、行の並び (`rowid`。ワークスペースの `projectIds` の登録順に使う) を保つ。`projects` を参照する外部キーは無いので、子の行は消えない
-  - 列の既定値と空の許し方を変えるので、ランナーを入れ替えない更新には入れない。`update --runner` で入れる (`features/operations.md`「更新」)
   - 固定 ID のワークスペースに登録中のプロジェクトが無ければ、そこに属する解除済みの行の所属を空にし、そのワークスペースを消す
   - 登録中のプロジェクトがあれば、そのワークスペースは名前「デフォルト」のまま、ふつうのワークスペースとして残す。ほかと同じく、空にすれば削除できる
 - 所属先の削除には「トランザクション境界」を適用する
@@ -522,12 +521,12 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 
 ## インフラ
 
-- 動かす場所: Mac Studio。launchd で、画面のサーバーとランナーを別々のサービスとして常駐させる。Mac の再起動のあとも自動で起動する (UC-015 C)
+- 動かす場所: Mac Studio。`vp run prod` が、画面のサーバーとランナーを子プロセスとして起動する。OS のサービスには登録しないので、Mac の再起動のあとは開発者が起動し直す (UC-015 C)
 - 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
-- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/sukuna`) に SQLite のファイル、会話の画像 (貼り付けた画像とツールの結果の画像)、VAPID の鍵、バックアップを置く。状態のディレクトリ (既定は `~/.local/state/sukuna`) にログ、ロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
+- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/sukuna`) に SQLite のファイル、会話の画像 (貼り付けた画像とツールの結果の画像)、VAPID の鍵、バックアップを置く。状態のディレクトリ (既定は `~/.local/state/sukuna`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
-- 更新: リポジトリを更新して `vp install` と `vp build` を行い、画面のサーバーだけを入れ替える。ランナーを入れ替えるのは、ランナーのコードが変わったときだけにする
-- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写す。会話の画像は含めない。復元は、2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
+- 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
+- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写す。会話の画像は含めない。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
 - CI では `vp check`、`CI=1 vp test --run`、`vp build`、`vp run test:built-server` を順に実行する。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる。変異テストは CI で流さない。PR で変えたファイルを対象にすると、1 つの PR に数時間かかることがあるためである
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 

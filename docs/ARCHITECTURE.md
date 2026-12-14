@@ -76,7 +76,7 @@ flowchart LR
 | `flow` | `pages/issue/` の設計と PR の表示 | 設計と PR の閲覧。承認・差し戻し・merge の許可はランナーへ送る | issue の状態の移り変わり、精査・設計・実装の会話の起動、worktree の用意と片付け、`gh` での PR の確認 |
 | `workspace` | `lib/files/`、`lib/worktree-*`、`pages/terminal/` | プロジェクト、worktree、ファイルの読み取りと `rg` での検索、`node-pty` のターミナル | 自動フローが使う worktree の `git` 操作 |
 | `inbox` | `lib/inbox-store.ts`、`pages/inbox.tsx`、`pages/project.tsx`、`components/board/`、`components/tree.tsx` | 一覧とプロジェクトの画面のボード、ツリー、通知を出すかの判定 | なし |
-| `settings` | `lib/settings-store.ts`、`pages/settings.tsx` | 設定、キー割り当て、復元、launchd のサービスの操作 | SQLite のバックアップ |
+| `settings` | `lib/settings-store.ts`、`pages/settings.tsx` | 設定、キー割り当て、復元の依頼 | SQLite のバックアップ |
 
 ### 共有のモジュール (`src/shared`)
 
@@ -159,11 +159,11 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 | `ws-hub.ts` | `/ws` の購読と配信、つなぎ直したときの再送 |
 | `runner-link.ts` | ランナーへの操作の呼び出しと、知らせの受け取り |
 | `network-access.ts` | 接続元の IP と Host の検査、MagicDNS 名の取得 |
-| `install.ts` | launchd への導入、更新、復元、削除を行う CLI |
+| `restore.ts` | 復元の処理の入口。`vp run prod` が 2 つのプロセスを止めたあとに起動し、データベースを 1 回置き換えて終わる |
 
 本番の起動は次の順に進む。
 
-1. 環境変数を読み、ログを整理する
+1. 環境変数を読む
 2. データベースのロックを取って開き、マイグレーションを当てる (`src/shared/db/startup.ts`)
 3. 配信の部品を作り、ランナーのソケットへの接続を始める
 4. HTTP の待ち受けを始め、TCP の接続元の検査と `/ws` の受け口を付ける
@@ -307,7 +307,7 @@ sequenceDiagram
 
 | 形 | 起動のしかた | ランナー |
 | --- | --- | --- |
-| 本番 | launchd が、画面のサーバーとランナーを別々のサービスとして常駐させる。導入は `src/server/install.ts` が行う | 画面のサーバーとは別のサービス |
+| 本番 | `vp run prod` (`scripts/prod.mjs`) が、画面のサーバーとランナーを子プロセスとして起動する | 画面のサーバーとは別の子プロセス |
 | 開発 | `vp dev --port <port> --strictPort` | 開発サーバーが `scripts/dev-runner.ts` で起動する。`src/runner/dev.mjs` が `src/runner`・`src/shared`・`src/server/modules/issue` の変更を見て、ランナーを起動し直す |
 | ランナーだけ | `vp run dev:runner` | `src/runner/dev.mjs` |
 | E2E | Playwright が `e2e/start-server.sh` を呼ぶ。データのディレクトリを一時ディレクトリに置き、試験用のデータを入れてから `vp dev` を起動する | `e2e/start-server.sh` が `src/runner/dev.mjs` で先に起動する。AI と `gh` は偽物にして、台本どおりに動かす |

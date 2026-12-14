@@ -265,7 +265,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 直近・既読・判断済みにする API を呼ぶ口 | UI | `src/front/lib/recap/api.ts` | 足す |
 | 既読と位置の送信、区切りの記憶 | UI | `src/front/lib/recap/read-tracking.ts` | 足す |
 | 右のウィンドウに出したスレッドの既読の送信 | UI | `src/front/lib/recap/shown-read.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
-| `conversations` の `recap_seq`・`recap_failed_at` を消す。Drizzle Kit でマイグレーションを生成する (DESIGN.md「開発・検証コマンド」)。生成した SQL が `ALTER TABLE ... DROP COLUMN` の 2 文であることを確かめ、表を作り直す形なら 2 文に書き直す (作り直すと、外部キーの連鎖で子の表の行が消える)。列を消すので、ランナーも入れ替える更新で入れる (`features/operations.md`「更新」の `update --runner`) | インフラ | `src/shared/db/schema.ts` | 足す |
+| `conversations` の `recap_seq`・`recap_failed_at` を消す。Drizzle Kit でマイグレーションを生成する (DESIGN.md「開発・検証コマンド」)。生成した SQL が `ALTER TABLE ... DROP COLUMN` の 2 文であることを確かめ、表を作り直す形なら 2 文に書き直す (作り直すと、外部キーの連鎖で子の表の行が消える) | インフラ | `src/shared/db/schema.ts` | 足す |
 | 利用量の画面の注記「質問の一覧の更新などに使った分は含みません」を「会話の題名の要約などに使った分は含みません」に替える (`features/project-settings.md`「利用量」) | UI | `src/front/pages/usage.tsx` | 足す |
 | 判断の求め方の指示を、会話の実行の追加の指示に登録する。`ask_developer` を登録する。文章の質問を小さいモデルで拾う更新の組み立てを外す | インフラ | `src/runner/app.ts` | 足す |
 
