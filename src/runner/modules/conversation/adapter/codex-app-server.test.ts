@@ -431,7 +431,107 @@ const answerDelta = {
   params: { itemId: "answer", delta: "判定を変更" },
 };
 
+const retry = {
+  method: "error",
+  params: {
+    willRetry: true,
+    error: { message: "非公開のエラー", codexErrorInfo: "rateLimitExceeded" },
+  },
+};
+
+async function completeVerdict(
+  messages: { method: string; params: Record<string, unknown> }[],
+  requestedTurnId = "turn",
+  error?: { message: string },
+) {
+  const { agent, connections, warn } = setup({
+    "turn/start": () => {
+      const { events } = connections[0];
+      notify(events, "item/completed", { item: previousVerdict });
+      for (const { method, params } of messages) notify(events, method, params);
+      notify(events, "turn/completed", {
+        turn: { id: "turn", status: "completed", error },
+      });
+      return { turn: { id: requestedTurnId } };
+    },
+  });
+  const result = await agent.complete({
+    provider: "codex",
+    model: "large",
+    purpose: "harness_diff",
+    prompt: "差分",
+    system: "検査する",
+    title: "検査",
+  });
+  return { result, warnings: warn.mock.calls };
+}
+
 it.each([
+  { condition: "説明のある", error: retry.params.error },
+  { condition: "エラーの詳細が欠けた", error: null },
+])(
+  "Codex の単発呼び出しで $condition 再試行の通知を受けると、途中の発言と ID が異なる新しい回答を返す",
+  async ({ error }) => {
+    const text = '["credentials_clear","project_found"]';
+    const params = { willRetry: true, error };
+    const { result, warnings } = await completeVerdict([
+      startAnswer,
+      answerDelta,
+      { method: "error", params },
+      { method: "item/started", params: { item: { type: "agentMessage", id: "new", text: "" } } },
+      { method: "item/completed", params: { item: { type: "agentMessage", id: "new", text } } },
+      { method: "error", params: { ...params, threadId: "other" } },
+      { method: "error", params: { ...params, turnId: "other" } },
+    ]);
+    expect(result._unsafeUnwrap()).toEqual({ text, inputTokens: 0, outputTokens: 0 });
+    expect(warnings).toEqual([]);
+  },
+);
+
+it.each([
+  {
+    condition: "再試行しない実行エラー",
+    willRetry: false,
+    error: { message: "非公開のエラー", codexErrorInfo: "internalServerError" },
+    kind: "execution",
+  },
+  {
+    condition: "再試行しない利用枠切れ",
+    willRetry: false,
+    error: { message: "非公開のエラー", codexErrorInfo: "usageLimitExceeded" },
+    kind: "usage_limit",
+  },
+  {
+    condition: "説明のない利用枠切れ",
+    willRetry: false,
+    error: { codexErrorInfo: "usageLimitExceeded" },
+    kind: "usage_limit",
+  },
+  {
+    condition: "再試行の指定が真偽値でないエラー",
+    willRetry: "true",
+    error: { message: "非公開のエラー" },
+    kind: "execution",
+  },
+])(
+  "Codex の単発呼び出しで $condition の後に正常終了しても $kind を返す",
+  async ({ willRetry, error, kind }) => {
+    const { result, warnings } = await completeVerdict([
+      { method: "error", params: { willRetry, error } },
+    ]);
+    expect({ error: result._unsafeUnwrapErr(), warnings }).toEqual({
+      error: { kind, message: "Codex の実行に失敗しました。" },
+      warnings: [],
+    });
+  },
+);
+
+it.each([
+  { condition: "再試行後に回答が届かなかった", messages: [retry] },
+  {
+    condition: "説明のない再試行の通知後に回答が届かなかった",
+    messages: [{ method: "error", params: { willRetry: true, error: {} } }],
+  },
   {
     condition: "最後の本文を読めない",
     messages: [
@@ -462,25 +562,7 @@ it.each([
 ])(
   "Codex の単発呼び出しで $condition ときは直前の判定を採用せず失敗する",
   async ({ messages, requestedTurnId, error }) => {
-    const { agent, connections } = setup({
-      "turn/start": () => {
-        const { events } = connections[0];
-        notify(events, "item/completed", { item: previousVerdict });
-        for (const { method, params } of messages) notify(events, method, params);
-        notify(events, "turn/completed", {
-          turn: { id: "turn", status: "completed", error },
-        });
-        return { turn: { id: requestedTurnId ?? "turn" } };
-      },
-    });
-    const result = await agent.complete({
-      provider: "codex",
-      model: "large",
-      purpose: "harness_diff",
-      prompt: "差分",
-      system: "検査する",
-      title: "検査",
-    });
+    const { result } = await completeVerdict(messages, requestedTurnId, error);
     expect(result._unsafeUnwrapErr()).toEqual({
       kind: "execution",
       message: "Codex の応答を読めませんでした。",

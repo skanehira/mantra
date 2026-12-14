@@ -54,6 +54,8 @@ const codexUserText = z.array(z.object({ type: z.string(), text: z.string().opti
 const completionSource = z.object({
   threadId: z.string(),
   turnId: z.unknown().optional(),
+  willRetry: z.unknown().optional(),
+  error: z.object({ codexErrorInfo: z.unknown().optional() }).optional().catch(undefined),
   itemId: z.unknown().optional(),
   item: z.object({ type: z.string(), id: z.unknown().optional() }).optional().catch(undefined),
 });
@@ -504,6 +506,20 @@ export class CodexAppServer implements AgentPort {
       if (!threadId) return;
       const { data: source } = completionSource.safeParse(params);
       if (source?.threadId && source.threadId !== threadId) return;
+      if (method === "error") {
+        if (
+          source?.threadId !== threadId ||
+          (source.turnId !== undefined && !sameTurn(source.turnId))
+        )
+          return;
+        text = undefined;
+        pendingMessageId = undefined;
+        if (source.willRetry === true) return;
+        return finish?.({
+          kind: codexLimitFailure(source.error?.codexErrorInfo) ? "usage_limit" : "execution",
+          message: "Codex の実行に失敗しました。",
+        });
+      }
       const { data: event } = codexProtocol.notification.safeParse({ method, params });
       if (
         method === "item/started" ||
