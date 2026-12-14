@@ -25,7 +25,7 @@ function readJson(path: string): unknown {
   }
 }
 
-export function replaceRestoreValue(path: string, value: unknown): void {
+function replaceRestoreValue(path: string, value: unknown): void {
   const temporary = path + "." + randomUUID() + ".tmp";
   writeFileSync(temporary, JSON.stringify(value), { mode: 0o600, flag: "wx" });
   try {
@@ -81,11 +81,10 @@ export function recoverRestore(
   sqlite: Database.Database,
   directories: Directories,
   now: () => number,
-  alive: (pid: number) => boolean,
   receiptWarning: (error: unknown) => void = () => {},
 ): void {
   const request = readRestoreRequest(directories.state);
-  if (!request || (request.workerPid !== undefined && alive(request.workerPid))) return;
+  if (!request) return;
   const receipt = readRestoreReceipt(directories.state, receiptWarning);
   const row = sqlite
     .prepare("SELECT value FROM settings WHERE key='last_restore' AND json_valid(value)")

@@ -11,10 +11,9 @@ import { createRecapDependencies } from "./modules/recap/adapter/dependencies";
 import { serve } from "@hono/node-server";
 import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { rotateLog } from "../shared/log/rotate";
 import { readRestoreGeneration } from "../shared/db/restore-state";
-import { launchdEnvironment } from "./modules/settings/adapter/launchd-environment";
+import { createRestoreSupervisor } from "./modules/settings/adapter/restore-supervisor";
+import { ensureVapidKey } from "./modules/settings/adapter/vapid-key";
 import { fileURLToPath } from "node:url";
 import { readEnvironment } from "../shared/env";
 import { createLogger } from "../shared/log";
@@ -60,11 +59,6 @@ if (environment.isErr()) {
   process.exit(1);
 }
 const env = environment.value;
-try {
-  rotateLog(join(env.directories.state, "logs", "server.log"));
-} catch (error) {
-  log({ level: "warn", component: "server", message: "ログを整理できませんでした。", error });
-}
 const clientDir = fileURLToPath(new URL("../client", import.meta.url));
 const restoreReceiptWarning = (error: unknown) =>
   log({
@@ -79,6 +73,12 @@ const initialized = await initializeRuntime(
 );
 if (initialized.isErr()) {
   log({ level: "error", component: "db.migrate", message: initialized.error.message });
+  process.exit(1);
+}
+try {
+  ensureVapidKey(env.directories.data);
+} catch (error) {
+  log({ level: "error", component: "server", message: "通知の鍵を用意できませんでした。", error });
   process.exit(1);
 }
 const hostnames = await serverHostnames();
@@ -101,13 +101,11 @@ const server = serve(
         () => getDatabase().db,
         env.directories,
         () => getWsHub().settingsChanged(),
-        process.platform === "darwin" && process.env.NODE_ENV === "production"
-          ? {
-              launchd: launchdEnvironment(env.directories).launchd,
-              now: Date.now,
-              receiptWarning: restoreReceiptWarning,
-            }
-          : undefined,
+        {
+          supervisor: createRestoreSupervisor(process),
+          now: Date.now,
+          receiptWarning: restoreReceiptWarning,
+        },
         { runner: getRunnerLink, inboxChanged: () => getWsHub().inbox([], [], [], false) },
       ),
       workspace,

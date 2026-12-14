@@ -6,6 +6,10 @@ import type { BackupItem } from "../../../../shared/settings/settings-schema";
 import type { Result } from "neverthrow";
 import type { RestoreLookup } from "../../../../shared/settings/restore-schema";
 
+export type RestoreSupervisor = {
+  request(): Promise<boolean>;
+};
+
 export type SettingsDependencies = {
   readValues(): Map<string, unknown>;
   countRunningAi(): number;

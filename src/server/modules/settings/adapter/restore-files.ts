@@ -22,7 +22,6 @@ import {
   readRestoreRequest,
   readRestoreReceipt,
   writeRestoreReceipt,
-  replaceRestoreValue,
   restoreWorkerLockPath,
   removeRestoreStaging,
 } from "../../../../shared/db/restore-state";
@@ -99,10 +98,6 @@ export function createRestoreFiles(
       } finally {
         rmSync(temporary, { force: true });
       }
-    },
-    recordWorker(request: RestoreRequest, workerPid: number) {
-      if (readRestoreRequest(state)?.requestId === request.requestId)
-        replaceRestoreValue(marker, { ...request, workerPid });
     },
     clearRequest(request: RestoreRequest) {
       const current = readRestoreRequest(state);

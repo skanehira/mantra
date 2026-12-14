@@ -16,7 +16,6 @@ export const restoreRequestSchema = z.strictObject({
   backupId: restoreBackupIdSchema,
   requestedAt: z.number().int().nonnegative(),
   requestId: restoreIdSchema.optional(),
-  workerPid: z.number().int().positive().optional(),
 });
 export const restoreStatusSchema = z.object({
   backupId: z.string(),
