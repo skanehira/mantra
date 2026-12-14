@@ -55,6 +55,8 @@ const task = (id: string, parent: string | null, title: string): Timeline["tasks
   completed: 0,
   weight: 1,
   units: "0 / 1",
+  firstInProgressAt: null,
+  lastCompletedAt: null,
 });
 
 function renderTimeline(trees: Timeline["trees"], defaultTreeId: string) {

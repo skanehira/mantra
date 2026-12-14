@@ -1,5 +1,11 @@
 import { objectOf } from "../activity/stage";
-import { taskOpSchema, timelineEntrySchema, type Timeline, type TimelineEntry } from "./schema";
+import {
+  taskOpSchema,
+  timelineEntrySchema,
+  type TaskStatus,
+  type Timeline,
+  type TimelineEntry,
+} from "./schema";
 import { TaskTree, type Task } from "./timeline-tree";
 
 export const timelineWriteTool = "mcp__sukuna__timeline_tasks";
@@ -87,10 +93,19 @@ export function replayTimeline(data: {
   const tree = new TaskTree();
   const history: Timeline["history"] = [];
   const started = new Map<string, number>();
+  const firstInProgress = new Map<string, number | null>();
+  const lastCompleted = new Map<string, number | null>();
   for (const entry of data.journal) {
+    const statuses = new Map<string, { from: TaskStatus | null; to: TaskStatus }>();
     for (const op of entry.ops) {
       for (const { task, before: old, was, now } of tree.apply(op)) {
-        if (old === undefined) started.set(task.id, entry.at);
+        if (old === undefined) {
+          started.set(task.id, entry.at);
+          firstInProgress.delete(task.id);
+          statuses.delete(task.id);
+        }
+        const from = statuses.has(task.id) ? statuses.get(task.id)!.from : (old?.status ?? null);
+        statuses.set(task.id, { from, to: now.status });
         history.push({
           at: entry.at,
           taskId: task.id,
@@ -105,6 +120,11 @@ export function replayTimeline(data: {
           agentId: entry.agentId ?? null,
         });
       }
+    }
+    const at = entry.at || null;
+    for (const [id, { from, to }] of statuses) {
+      if (to === "in_progress" && !firstInProgress.has(id)) firstInProgress.set(id, at);
+      if (from !== "completed" && to === "completed") lastCompleted.set(id, at);
     }
   }
   const tasks = tree.tasks();
@@ -143,7 +163,13 @@ export function replayTimeline(data: {
       const units = group
         ? [measure.leaves.completed, measure.leaves.total]
         : (task.done ?? [task.status === "completed" ? 1 : 0, 1]);
-      return { ...task, completed: measure.parts.completed, units: `${units[0]} / ${units[1]}` };
+      return {
+        ...task,
+        completed: measure.parts.completed,
+        units: `${units[0]} / ${units[1]}`,
+        firstInProgressAt: firstInProgress.get(task.id) ?? null,
+        lastCompletedAt: task.status === "completed" ? (lastCompleted.get(task.id) ?? null) : null,
+      };
     }),
     history: history.reverse(),
     reports: (data.reports ?? []).toSorted((a, b) => b.at - a.at),

@@ -55,6 +55,8 @@ const taskSchema = z.strictObject({
   done: z.tuple([z.number(), z.number()]).optional(),
   completed: z.number(),
   units: z.string(),
+  firstInProgressAt: z.number().nullable(),
+  lastCompletedAt: z.number().nullable(),
 });
 export const timelineSchema = z.strictObject({
   defaultTreeId: z.string().nullable(),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TimelineEntry } from "./schema";
 import { replayTimeline, timelineJournal } from "./timeline-replay";
 import { formatProgress } from "./timeline-tree";
 
@@ -164,6 +165,8 @@ describe("タイムラインの復元", () => {
           weight: 1,
           completed: 1,
           units: "1 / 1",
+          firstInProgressAt: 1,
+          lastCompletedAt: 5,
         },
         {
           id: "b",
@@ -174,6 +177,8 @@ describe("タイムラインの復元", () => {
           done: [2, 2],
           completed: 1,
           units: "2 / 2",
+          firstInProgressAt: 2,
+          lastCompletedAt: 5,
         },
       ],
       history: [
@@ -313,6 +318,8 @@ describe("タイムラインの復元", () => {
           weight: 1,
           completed: 1,
           units: "1 / 1",
+          firstInProgressAt: 10,
+          lastCompletedAt: 20,
         },
         {
           id: "child",
@@ -325,6 +332,8 @@ describe("タイムラインの復元", () => {
           note: "完了",
           completed: 1,
           units: "2 / 2",
+          firstInProgressAt: 10,
+          lastCompletedAt: 20,
         },
         {
           id: "other",
@@ -334,6 +343,8 @@ describe("タイムラインの復元", () => {
           weight: 1,
           completed: 0,
           units: "0 / 1",
+          firstInProgressAt: null,
+          lastCompletedAt: null,
         },
       ],
       history: [
@@ -628,4 +639,84 @@ it("計画の成功順・壊れた操作・後から記録したサブエージ�
     [1, "書き出し", "agent-1"],
     [2, "CSV", null],
   ]);
+});
+
+describe("タスクにかかった時間の始まりと終わりの時刻", () => {
+  type Ops = TimelineEntry["ops"];
+  const times = (...calls: [number, Ops][]) =>
+    Object.fromEntries(
+      replayTimeline({
+        journal: calls.map(([at, ops], index) => ({ at, toolUseId: String(index), ops })),
+      }).tasks.map(({ id, firstInProgressAt, lastCompletedAt }) => [
+        id,
+        [firstInProgressAt, lastCompletedAt],
+      ]),
+    );
+  const add = (id: string, extra: Partial<Ops[number]> = {}): Ops[number] => ({
+    op: "add",
+    id,
+    ...extra,
+  });
+  const set = (id: string, extra: Partial<Ops[number]>): Ops[number] => ({
+    op: "update",
+    id,
+    ...extra,
+  });
+
+  it.each<{ name: string; calls: [number, Ops][]; expected: Record<string, unknown> }>([
+    {
+      name: "1 回の呼び出しで完了にしてからメモを書いたタスクは、その呼び出しの時刻を終わりにする",
+      calls: [
+        [100, [add("a", { status: "in_progress" })]],
+        [200, [set("a", { status: "completed" }), set("a", { note: "メモ" })]],
+      ],
+      expected: { a: [100, 200] },
+    },
+    {
+      name: "子が 1 回の呼び出しですべて完了した親は、進行中を経ないので始まりを持たない",
+      calls: [
+        [100, [add("p"), add("x", { parent: "p" }), add("y", { parent: "p" })]],
+        [200, [set("x", { status: "completed" }), set("y", { status: "completed" })]],
+      ],
+      expected: { p: [null, 200], x: [null, 200], y: [null, 200] },
+    },
+    {
+      name: "1 回の呼び出しでメモを書いてから消して完了の状態で足し直したタスクは、その呼び出しの時刻を終わりにする",
+      calls: [
+        [100, [add("a", { status: "in_progress" })]],
+        [200, [set("a", { status: "completed" })]],
+        [
+          300,
+          [
+            set("a", { note: "メモ" }),
+            { op: "remove", id: "a" },
+            add("a", { status: "completed" }),
+          ],
+        ],
+      ],
+      expected: { a: [null, 300] },
+    },
+    {
+      name: "初めて進行中にした変更の時刻が分からないときは、後で進行中にした時刻で補わない",
+      calls: [
+        [100, [add("a")]],
+        [0, [set("a", { status: "in_progress" })]],
+        [300, [set("a", { status: "completed" })]],
+        [400, [set("a", { status: "in_progress" })]],
+      ],
+      expected: { a: [null, null] },
+    },
+    {
+      name: "最後に完了にした変更の時刻が分からないときは、前に完了にした時刻で補わない",
+      calls: [
+        [100, [add("a", { status: "in_progress" })]],
+        [200, [set("a", { status: "completed" })]],
+        [300, [set("a", { status: "in_progress" })]],
+        [0, [set("a", { status: "completed" })]],
+      ],
+      expected: { a: [100, null] },
+    },
+  ])("$name", ({ calls, expected }) => {
+    expect(times(...calls)).toEqual(expected);
+  });
 });

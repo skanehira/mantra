@@ -37,6 +37,8 @@ const data: Timeline = {
       completed: 0.5,
       weight: 1,
       units: "0 / 1",
+      firstInProgressAt: null,
+      lastCompletedAt: null,
     },
     {
       id: "one",
@@ -48,6 +50,8 @@ const data: Timeline = {
       units: "1 / 2",
       description: "一行目\n二行目",
       note: "途中",
+      firstInProgressAt: 1000,
+      lastCompletedAt: null,
     },
   ],
   reports: [],
@@ -59,13 +63,14 @@ const data: Timeline = {
   unresolvedComments: [],
   history: [{ ...record, note: "新しい記録", agentId: "alpha" }, record],
 };
-it("選んだタスクの詳細、古い順の相談と新しい順の変更を別々に出す", () => {
-  const rows = taskDetailLines(data, "one", false, new Date(61000));
+it("選んだタスクの詳細とかかった時間、古い順の相談と新しい順の変更を別々に出す", () => {
+  const rows = taskDetailLines(data, "one", false, new Date(1000 + 25 * 60_000));
   expect(rows.map(({ text }) => text)).toEqual([
     "タスク  帳票",
     "状態  進行中",
     "木  請求処理",
     "進み  50.00%",
+    "時間  25分",
     "重み  3",
     "完了した単位  1 / 2",
     "説明  一行目",

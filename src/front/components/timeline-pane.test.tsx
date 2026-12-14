@@ -15,6 +15,8 @@ const data: Timeline = {
       weight: 1,
       completed: 0.75,
       units: "1 / 2",
+      firstInProgressAt: 1000,
+      lastCompletedAt: null,
     },
     {
       id: "paid",
@@ -24,6 +26,8 @@ const data: Timeline = {
       weight: 3,
       completed: 1,
       units: "1 / 1",
+      firstInProgressAt: 1000,
+      lastCompletedAt: 1000 + 25 * 60_000,
     },
     {
       id: "bills",
@@ -33,6 +37,8 @@ const data: Timeline = {
       weight: 1,
       completed: 0,
       units: "0 / 1",
+      firstInProgressAt: null,
+      lastCompletedAt: null,
     },
     {
       id: "new",
@@ -42,6 +48,8 @@ const data: Timeline = {
       weight: 1,
       completed: 0,
       units: "0 / 1",
+      firstInProgressAt: null,
+      lastCompletedAt: null,
     },
   ],
   trees: [
@@ -72,19 +80,19 @@ const data: Timeline = {
   comments: [],
   unresolvedComments: [],
 };
-it("木の位置、状態、末端の内訳、深さと状態の印、報告、番号付き操作に使う行を作る", () => {
-  const rows = timelineLines(data, null, false, new Date(61000));
+it("木の位置、状態、末端の内訳、深さと状態の印、かかった時間、報告、番号付き操作に使う行を作る", () => {
+  const rows = timelineLines(data, null, false, new Date(1000 + 90 * 60_000));
   expect(rows.map((row) => row.text)).toEqual([
     "タスク名  1 / 2  会計",
     "状態  進行中",
     "進み  75.00%  (末端のタスク 1 / 2)",
     "内訳  完了 1 · 未着手 1",
-    "経過  1分",
+    "経過  1時間30分",
     "",
-    "タスク  状態  進み",
-    "◐ 会計  進行中  75.00%",
-    "    ● 入金  完了  100.00%",
-    "    ○ 請求  未着手  0.00%",
+    "タスク  状態  進み  時間",
+    "◐ 会計  進行中  75.00%  1時間30分",
+    "    ● 入金  完了  100.00%  25分",
+    "    ○ 請求  未着手  0.00%  —",
     "報告 (3 分ごと)",
     expect.any(String),
     "新しい報告",
@@ -141,13 +149,13 @@ it("同じ親の下に後から足した手順も含めて 5 件を並べ、2 �
     "内訳  完了 2 · 進行中 1 · 未着手 2",
     "経過  1分",
     "",
-    "タスク  状態  進み",
-    "◐ 注文 CSV の準備  進行中  40.00%",
-    "    ● 項目を決める  完了  100.00%",
-    "    ● 文字コードを決める  完了  100.00%",
-    "    ◐ 書き出す  進行中  0.00%",
-    "    ○ 出力を検証する  未着手  0.00%",
-    "    ○ 共有する  未着手  0.00%",
+    "タスク  状態  進み  時間",
+    "◐ 注文 CSV の準備  進行中  40.00%  1分未満",
+    "    ● 項目を決める  完了  100.00%  —",
+    "    ● 文字コードを決める  完了  100.00%  —",
+    "    ◐ 書き出す  進行中  0.00%  1分未満",
+    "    ○ 出力を検証する  未着手  0.00%  —",
+    "    ○ 共有する  未着手  0.00%  —",
     "報告 (3 分ごと)",
     "報告はまだありません",
     "続きを依頼する",

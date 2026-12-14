@@ -8,6 +8,7 @@ import {
   percent,
   reportTime,
   taskRows,
+  taskElapsed,
   taskStates,
   textLines,
   timelineFailure,
@@ -17,7 +18,11 @@ import {
 
 const fieldWidths = [5, 0];
 export const timelineColumns: ColumnDef[] = [
-  { name: "timeline-task", widths: [10.5, 3.3, 4.8], align: ["left", "left", "right"] },
+  {
+    name: "timeline-task",
+    widths: [8.4, 3.3, 3, 4.1],
+    align: ["left", "left", "right", "right"],
+  },
   { name: "timeline-field", widths: fieldWidths },
 ];
 const statusOrder = ["completed", "in_progress", "blocked", "pending"] as const;
@@ -114,8 +119,8 @@ export function timelineLines(
       { kind: "separator", text: "", progress: statusOrder.map((status) => tree.parts[status]) },
       {
         kind: "colhead",
-        text: "タスク  状態  進み",
-        cols: ["タスク", "状態", "進み"],
+        text: "タスク  状態  進み  時間",
+        cols: ["タスク", "状態", "進み", "時間"],
         colDef: "timeline-task",
       },
     );
@@ -126,6 +131,7 @@ export function timelineLines(
         `${"    ".repeat(depth)}${state.mark} ${first.text}`,
         state.label,
         percent(task.completed),
+        taskElapsed(task, now.getTime()),
       ];
       rows.push(
         {

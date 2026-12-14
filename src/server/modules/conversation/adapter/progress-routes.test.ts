@@ -592,6 +592,8 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
                 weight: 1,
                 completed: 0,
                 units: "0 / 1",
+                firstInProgressAt: null,
+                lastCompletedAt: null,
               },
             ],
             history: [
@@ -741,6 +743,8 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
               weight: 1,
               completed: 0,
               units: "0 / 1",
+              firstInProgressAt: null,
+              lastCompletedAt: null,
             })),
             history: [
               history(2, id, title, "pending"),
@@ -942,6 +946,8 @@ it("会話に保存した計画ツールの成功結果から、プラグイン�
       weight: 1,
       completed: 0,
       units: "0 / 1",
+      firstInProgressAt: null,
+      lastCompletedAt: null,
     },
   ]);
 });

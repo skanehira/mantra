@@ -15,15 +15,19 @@ const task = (
   id: string,
   parent: string | null,
   title: string,
-  status: "completed" | "in_progress",
+  status: "completed" | "in_progress" | "pending" | "blocked",
+  firstInProgressAt: number | null = null,
+  lastCompletedAt: number | null = null,
 ) => ({
   id,
   parent,
   title,
   status,
   weight: 1,
-  completed: status === "completed" ? 1 : 0.5,
+  completed: status === "completed" ? 1 : status === "pending" ? 0 : 0.5,
   units: "",
+  firstInProgressAt,
+  lastCompletedAt,
 });
 
 it("（US-081）会話の「…」からタイムラインを開くと、既定のタスクの木を状態・題名・進み具合の行で読める", async () => {
@@ -84,9 +88,9 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
   });
 
   expect(screen.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
-    "◐ 予約の期限進行中50.00%",
-    "● 計画を立てる完了100.00%",
-    "◐ 期限を実装する進行中50.00%",
+    "◐予約の期限進行中50.00%",
+    "●計画を立てる完了100.00%",
+    "◐期限を実装する進行中50.00%",
   ]);
   expect(services.watchTimeline).toHaveBeenCalledWith(
     "conversation:c1",
@@ -111,6 +115,59 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
   expect(screen.queryByRole("list", { name: "タスクの木" })).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "戻る" })));
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("（US-081）スマホのタイムラインで、各タスクの行の 2 段目に状態の名前・割合・かかった時間が出て、時間の分からない行には「時間」が出ず、30 秒ごとに時間が進む", async () => {
+  const { services, conversation } = appServices("/conversations/c1");
+  const now = conversation.clock.now();
+  const minute = 60_000;
+  const progress: ProgressResponse = {
+    conversationId: "c1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: "root",
+      trees: [
+        {
+          id: "root",
+          title: "予約の期限",
+          status: "in_progress",
+          completed: 0.5,
+          parts: { pending: 0.25, in_progress: 0.25, completed: 0.25, blocked: 0.25 },
+          leaves: { pending: 1, in_progress: 1, completed: 1, blocked: 1, total: 4 },
+          startedAt: null,
+        },
+      ],
+      tasks: [
+        task("root", null, "予約の期限\n2 行目", "in_progress", now - 45_000),
+        task("plan", "root", "計画を立てる", "completed", now - 30 * minute, now - 5 * minute),
+        task("check", "root", "確かめる", "completed", null, now - 5 * minute),
+        task("stop", "root", "止めた作業", "blocked"),
+        task("later", "root", "後の作業", "pending", now - 30 * minute),
+      ],
+      history: [],
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  };
+  services.conversations.progress = vi.fn().mockResolvedValue(progress);
+  await openPhone(services);
+  fireEvent.click(await screen.findByRole("button", { name: "この会話" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "タイムライン" }));
+  });
+  const rows = () => screen.getAllByRole("listitem").map((row) => row.textContent);
+
+  expect(rows()).toEqual([
+    "◐予約の期限進行中50.00%時間 1分未満",
+    "●計画を立てる完了100.00%時間 25分",
+    "●確かめる完了100.00%",
+    "✕止めた作業停止50.00%",
+    "○後の作業未着手0.00%",
+  ]);
+  act(() => conversation.clock.advance(30_000));
+  expect(rows()[0]).toBe("◐予約の期限進行中50.00%時間 1分");
 });
 
 it("（US-081）会話のファイルの一覧で名前を絞り込み (欄から外れずに書き続けられる)、ファイルを押すと中身を行番号付きで読める", async () => {
