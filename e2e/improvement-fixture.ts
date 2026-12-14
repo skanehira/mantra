@@ -7,6 +7,8 @@ import { basename, join } from "node:path";
 import { databasePath } from "./database-path";
 
 export const improvementTitle = "設計の規約に索引の確認を足す";
+const longRuleLine =
+  "- 検索を足す設計では、使う列の組み合わせごとに索引があるかを確かめ、無ければ設計書に索引の追加と、件数が増えたときの応答時間の見込みと、索引を足したことで書き込みが遅くなる分の見込みを、どちらも数値と単位を添えて書く";
 
 const git = (path: string, ...args: string[]) =>
   execFileSync(
@@ -55,7 +57,10 @@ export const test = base.extend<{ improvement: ImprovementFixture }>({
       const baseCommit = git(repository, "rev-parse", "HEAD");
       const branch = `sukuna/improve-${id}`;
       git(repository, "checkout", "-qb", branch);
-      writeFileSync(join(repository, "rule.md"), "# 規約\n- 既存\n- 索引を確かめる\n");
+      writeFileSync(
+        join(repository, "rule.md"),
+        `# 規約\n- 既存\n- 索引を確かめる\n${longRuleLine}\n`,
+      );
       git(repository, "commit", "-qam", improvementTitle);
       const headCommit = git(repository, "rev-parse", "HEAD");
       git(repository, "checkout", "-q", "main");

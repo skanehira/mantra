@@ -28,3 +28,28 @@ test("（US-089）改善案の画面で「反映する」を選んで確かめ�
   await detail.evaluate((element) => element.scrollTo({ top: 0 }));
   await capture(page, "はいを押すと既定ブランチへ push され、反映しましたが出る");
 });
+
+test("改善案の差分を横に送っても、追加行の背景色が右端まで続く", async ({ page, improvement }) => {
+  await page.goto("/improvements");
+  const detail = page.locator("[data-improvement-detail]");
+  await expect(page.locator(`[data-improvement-card="${improvement.id}"]`)).toBeVisible();
+  const scroller = detail.locator('[id="improvement-file-rule.md"] .overflow-x-auto');
+  await scroller.scrollIntoViewIfNeeded();
+  const width = await scroller.evaluate((element) => ({
+    client: element.clientWidth,
+    scroll: element.scrollWidth,
+  }));
+  expect(width.scroll).toBeGreaterThan(width.client);
+  await scroller.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await capture(page, "改善案の差分を右端まで横スクロールした状態");
+
+  const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
+  const row = scroller.getByText("索引を確かめる", { exact: false }).locator("xpath=..");
+  const background = await row.evaluate((element) => ({
+    right: element.getBoundingClientRect().right,
+    color: getComputedStyle(element).backgroundColor,
+  }));
+  expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
+  expect(background.right).toBeGreaterThanOrEqual(right - 1);
+});
