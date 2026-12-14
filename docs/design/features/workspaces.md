@@ -349,9 +349,9 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | `contains` の `:id` に `all` を受け付け、登録中なら真を返す → projects、issues、conversations | API・ユースケース・インフラ | `src/server/modules/workspace/adapter/project-routes.ts`、`src/server/modules/workspace/usecase/workspaces.ts`、`src/server/modules/workspace/adapter/workspace-repository.ts` | 足す |
 | 「すべて」の選択と保存、全所属をまとめた表示先、所属の変更と削除で選び直さないこと、登録・移動の後に表示先を保つこと、初回の候補の件数 | UI | `src/front/lib/workspaces/store.ts`、`src/front/lib/workspaces/transition.ts` | 足す |
 | 「すべて」の表示中は読み取りに `workspaceId` を付けない | UI | `src/front/lib/workspaces/api.ts` | 足す |
-| 候補の先頭の「すべてのワークスペース」と区切り線、移動と削除の操作を外すこと、登録先を空で始めること、作成欄で予約の名前を「この名前は使用中です。」と送る前に断ること | UI | `src/front/components/WorkspacePicker.tsx` | 足す |
+| 候補の先頭の「すべてのワークスペース」と区切り線、移動と削除の操作を外すこと、登録先を空で始めること、作成欄で予約の名前を「この名前は使用中です。」と送る前に断ること | UI | `src/front/components/WorkspacePicker.tsx`、`src/front/components/MoveProjectDialog.tsx` (空の一覧の移動ボタン) | 足す |
 | 4 つの四角のアイコン | UI | `src/front/components/WorkspaceName.tsx` | 足す |
-| 「すべて」の表示中に設定の「ワークスペース」の欄へ今の所属先を出し、移動元として送る | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/project-section.tsx` | 足す |
+| 「すべて」の表示中に設定の「ワークスペース」の欄へ今の所属先を出し、移動元として送る | UI | `src/front/components/settings/project-section.tsx` | 足す |
 
 「すべて」の表示先は、全ワークスペースの登録中のプロジェクト ID をまとめたものとして store が組み立てる。ツリー、一覧、通知、検索の部品は、渡された表示先の範囲をそのまま使う。サーバーの集計と並べ替えは `workspaceId` のない呼び出しの処理をそのまま使う。
 

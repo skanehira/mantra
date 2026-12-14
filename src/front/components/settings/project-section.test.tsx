@@ -111,6 +111,7 @@ async function setup(
     readProject?: (project: ProjectSettings) => Promise<Response>;
     beforeSaveSettings?: (patch: ProjectPatch) => Promise<void> | undefined;
     saveSettings?: (updated: ProjectSettings) => Promise<Response>;
+    selection?: string;
   } = {},
 ) {
   const details = new Map(seed.map((project) => [project.id, { ...project }]));
@@ -254,7 +255,7 @@ async function setup(
       contains: async () => true,
       homeTerminal: async () => false,
     },
-    storage: { getItem: () => initial.id, setItem: () => {} },
+    storage: { getItem: () => options.selection ?? initial.id, setItem: () => {} },
     display: (next) => {
       if (next?.reset) navigate(next.url);
       if (next?.reset)
@@ -1738,6 +1739,48 @@ it("表示先を移った後にプロバイダーの確認に失敗しても、�
   active = false;
   await act(async () => read.resolve(new Response(null, { status: 503 })));
   expect([app.writes(), app.fetcher.mock.calls.length]).toEqual([[], count]);
+});
+
+it("「すべて」の表示中は設定のワークスペースに今の所属先を出し、移しても表示先を変えずに同じ設定を開く", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, { selection: "all" });
+  await app.select("ワークスペース");
+  await app.press("Enter");
+  expect(
+    screen.getAllByRole("menuitemradio").map((item) => [item.textContent, item.ariaChecked]),
+  ).toEqual([
+    ["デフォルト", "true"],
+    ["個人開発", "false"],
+  ]);
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "個人開発" })));
+  expect([
+    app.writes(),
+    app.workspaces.snapshot().selected?.id,
+    app.navigate.mock.calls.at(-1),
+  ]).toEqual([
+    [
+      {
+        path: "/api/projects/p1",
+        method: "PATCH",
+        body: {
+          workspaceId: "00000000000000000000000001",
+          expectedWorkspaceId: "00000000000000000000000000",
+        },
+      },
+    ],
+    "all",
+    ["/settings?project=p1"],
+  ]);
+});
+
+it("「すべて」の表示中に設定で所属を移せなかったら、表示先を変えずに理由を知らせる", async () => {
+  const app = await setup([first], "/settings?project=p1", "所属を変更できませんでした。", {
+    selection: "all",
+  });
+  await app.choose("ワークスペース", "個人開発");
+  expect([app.notify.mock.calls.at(-1), app.workspaces.snapshot().selected?.id]).toEqual([
+    ["所属を変更できませんでした。", "error"],
+    "all",
+  ]);
 });
 
 it("所属の Ctrl+a の確定前に他の画面へ移ったら保存後もその画面に残る", async () => {

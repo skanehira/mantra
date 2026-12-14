@@ -1,5 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import {
+  allWorkspacesId,
+  allWorkspacesName,
   defaultWorkspaceId,
   type Workspace,
   type WorkspaceProject,
@@ -20,7 +22,7 @@ export function createWorkspace(
   deps: ProjectDependencies,
 ): Result<Workspace, ProjectError> {
   const id = deps.id();
-  if (!deps.workspaces.create(id, name, deps.now()))
+  if (name === allWorkspacesName || !deps.workspaces.create(id, name, deps.now()))
     return err({ code: "conflict", message: "この名前は使用中です。" });
   void deps.workspacesChanged({ registeredIds: [], updatedIds: [] });
   return ok({ id, name, projectIds: [] });
@@ -30,6 +32,7 @@ export function containsTarget(
   target: WorkspaceTarget,
   deps: ProjectDependencies,
 ): Result<{ included: boolean }, ProjectError> {
+  if (id === allWorkspacesId) return ok({ included: deps.workspaces.contains(null, target) });
   if (!deps.workspaces.exists(id)) return err(workspaceNotFound);
   return ok({ included: deps.workspaces.contains(id, target) });
 }

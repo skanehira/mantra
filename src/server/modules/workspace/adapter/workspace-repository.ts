@@ -66,11 +66,12 @@ export function createWorkspaceRepository(
           : kind === "issue"
             ? "(SELECT project_id FROM issues WHERE id=?)"
             : "(SELECT project_id FROM conversations WHERE id=?)";
+      const scope = workspaceId === null ? [] : [workspaceId];
       return !!database()
         .sqlite.prepare(
-          `SELECT 1 FROM projects WHERE workspace_id=? AND removed_at IS NULL AND id=${source}`,
+          `SELECT 1 FROM projects WHERE ${scope.length ? "workspace_id=? AND " : ""}removed_at IS NULL AND id=${source}`,
         )
-        .get(workspaceId, project);
+        .get(...scope, project);
     },
   };
 }

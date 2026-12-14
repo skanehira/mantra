@@ -2,6 +2,7 @@ import { it, expect, vi, onTestFinished } from "vite-plus/test";
 import { workspaceTab } from "./store.test-support";
 import { createWorkspaceStore, type WorkspaceDisplay } from "./store";
 import type { Workspace } from "../../../shared/api/workspaces";
+import type { ServerMessage } from "../../../shared/ws";
 
 function deferredResult<T>() {
   let resolve!: (value: T) => void;
@@ -530,5 +531,80 @@ it("削除応答が遅れても保存中に選んだ別の表示先に留まり�
     other,
     { space: { id: other, name: "別の所属", projectIds: [] }, url: "/", reset: true },
     [],
+  ]);
+});
+
+const membershipChanged: ServerMessage = {
+  topic: "inbox",
+  seq: 1,
+  type: "changed",
+  payload: { project_ids: ["q"] },
+};
+it("「すべて」の表示中に別タブでワークスペースの削除とプロジェクトの移動があっても、表示先と開いている画面を保ち、候補だけを新しくする", async () => {
+  const tab = await workspaceTab("work");
+  const { store, api, screens, deliver, selection, work, personal, other } = tab;
+  await store.select("all");
+  const show = vi.fn();
+  await store.navigate("/projects/q", show);
+  const shown = screens.length;
+  const removed = store.snapshot().spaces.find(({ id }) => id === personal)!;
+  await api.remove(removed);
+  await deliver();
+  tab.move("q", other);
+  await store.receive(membershipChanged);
+  expect([
+    selection(),
+    store.visible(),
+    show.mock.calls,
+    screens.length - shown,
+    store.snapshot().selected,
+    store.snapshot().spaces.map(({ id, projectIds }) => ({ id, projectIds })),
+  ]).toEqual([
+    "all",
+    true,
+    [["/projects/q"]],
+    0,
+    { id: "all", name: "すべてのワークスペース", projectIds: ["p", "q"] },
+    [
+      { id: work, projectIds: ["p"] },
+      { id: other, projectIds: ["q"] },
+    ],
+  ]);
+});
+it("「すべて」の表示中は直接の URL、再読み込み、戻る操作でどのワークスペースの会話と issue も開き、登録を解除したプロジェクトの会話は開かない", async () => {
+  const tab = await workspaceTab("work");
+  const { store, api, seedTargets, unregister } = tab;
+  const { conversation, issue } = seedTargets();
+  const chat = "/conversations/" + conversation;
+  const ticket = "/issues/" + issue;
+  await store.select("all");
+  const show = vi.fn();
+  await store.navigate(chat, show);
+  await store.navigate(ticket, show, { workspaceId: "all", revision: 0 });
+  const screens: (WorkspaceDisplay | null)[] = [];
+  const reloaded = createWorkspaceStore({
+    api,
+    storage: { getItem: (key) => (key === "sukuna:workspace" ? "all" : null), setItem: () => {} },
+    display: (screen) => screens.push(screen),
+  });
+  onTestFinished(() => reloaded.close());
+  await reloaded.open(chat, { workspaceId: "all", revision: 0 });
+  const shown = tab.screens.length;
+  unregister("q");
+  await store.receive(membershipChanged);
+  const rebuilt = tab.screens.slice(shown);
+  await store.navigate(chat, show);
+  expect([show.mock.calls, screens.map((screen) => screen?.url), rebuilt]).toEqual([
+    [[chat], [ticket], ["/"]],
+    [chat],
+    [
+      {
+        space: { id: "all", name: "すべてのワークスペース", projectIds: ["p"] },
+        url: ticket,
+        reset: true,
+        revision: 1,
+        sameScreen: true,
+      },
+    ],
   ]);
 });

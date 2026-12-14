@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import useSWR from "swr";
 import type { ModelInfo } from "../../../shared/provider";
 import type { ProjectSettings } from "../../../shared/api/project";
+import { allWorkspacesId } from "../../../shared/api/workspaces";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferController, BufferSnapshot } from "../../buffer/controller";
 import type { TimerPort } from "../../buffer/position-store";
@@ -92,7 +93,7 @@ function projectFields(
     name: "workspace:" + project.id,
     canEdit: () => !store.saving(),
     type: "choice",
-    value: workspaces.selected?.id ?? "",
+    value: workspaces.spaces.find((space) => space.projectIds.includes(project.id))?.id ?? "",
     options: workspaces.spaces.map((space) => ({ value: space.id, label: space.name })),
     editable: true,
   };
@@ -325,17 +326,23 @@ export function useProjectSection(
     async (name, value, editScope) => {
       if (name.startsWith("workspace:")) {
         const id = name.slice("workspace:".length);
-        const current = membership.selected;
-        if (typeof value !== "string" || !current?.projectIds.includes(id) || value === current.id)
+        const shown = membership.selected;
+        const current = membership.spaces.find((space) => space.projectIds.includes(id));
+        if (
+          typeof value !== "string" ||
+          !shown?.projectIds.includes(id) ||
+          !current ||
+          value === current.id
+        )
           return;
         const sent = await workspaces.move(
-          value,
+          shown.id === allWorkspacesId ? allWorkspacesId : value,
           async () => {
             await api.update(id, { workspaceId: value, expectedWorkspaceId: current.id });
             return id;
           },
           operation,
-          current.id,
+          shown.id,
         );
         if (!sent) throw new Error(workspaces.savingNotice());
         return;
@@ -360,7 +367,7 @@ export function useProjectSection(
         saving.delete(id);
       }
     },
-    [api, projects, selectedId, project, updateProject, workspaces, operation, membership.selected],
+    [api, projects, selectedId, project, updateProject, workspaces, operation, membership],
   );
 
   const listingError = index.error?.message;
