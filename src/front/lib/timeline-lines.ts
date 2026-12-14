@@ -1,3 +1,4 @@
+import { formatStageElapsed } from "../../shared/activity/stage";
 import type { TaskStatus, Timeline } from "../../shared/progress/schema";
 import type { LineInfo } from "../buffer/line";
 
@@ -16,6 +17,17 @@ export const timelineFailure = (hasContent: boolean) =>
     : "タイムラインを読み込めませんでした。";
 
 export const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
+
+export function taskElapsed(
+  task: Pick<Timeline["tasks"][number], "status" | "firstInProgressAt" | "lastCompletedAt">,
+  now: number,
+): string {
+  const start = task.firstInProgressAt;
+  if (start === null || task.status === "pending") return "—";
+  if (task.status !== "completed") return formatStageElapsed(start, { now: () => now });
+  const end = task.lastCompletedAt;
+  return end === null ? "—" : formatStageElapsed(start, { now: () => end });
+}
 export const timelineNote = (text: string): LineInfo => ({ kind: "note", text });
 export const timelineHeading = (text: string): LineInfo => ({ kind: "heading", text });
 

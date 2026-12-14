@@ -101,3 +101,38 @@ test.prop([fc.integer({ min: 1, max: 25 }), fc.integer({ min: 1, max: 100 })])(
     });
   },
 );
+
+const statuses = ["pending", "in_progress", "completed", "blocked"] as const;
+test.prop([fc.array(fc.constantFrom(...statuses), { maxLength: 30 })])(
+  "状態を 1 回ずつ変える呼び出しの列から、初めて進行中にした時刻と最後に完了にした時刻を求める",
+  (changes) => {
+    const at = (index: number) => (index + 2) * 1000;
+    let first: number | null = null;
+    let last: number | null = null;
+    let previous: (typeof statuses)[number] = "pending";
+    for (const [index, status] of changes.entries()) {
+      if (status === "in_progress" && first === null) first = at(index);
+      if (previous !== "completed" && status === "completed") last = at(index);
+      previous = status;
+    }
+
+    const timeline = replayTimeline({
+      journal: [
+        { at: 1000, toolUseId: "add", ops: [{ op: "add", id: "a" }] },
+        ...changes.map((status, index) => ({
+          at: at(index),
+          toolUseId: String(index),
+          ops: [{ op: "update" as const, id: "a", status }],
+        })),
+      ],
+    });
+    expect(
+      timeline.tasks.map(({ firstInProgressAt, lastCompletedAt }) => ({
+        firstInProgressAt,
+        lastCompletedAt,
+      })),
+    ).toEqual([
+      { firstInProgressAt: first, lastCompletedAt: previous === "completed" ? last : null },
+    ]);
+  },
+);

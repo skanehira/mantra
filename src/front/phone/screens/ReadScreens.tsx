@@ -5,14 +5,20 @@ import type { ProgressResponse } from "../../../shared/progress/schema";
 import { rawLinkLines } from "../Markdown";
 import { isMarkdown, sizeLabel } from "../../lib/files/display";
 import { buildFileTree, visibleFileTree } from "../../lib/files/tree";
-import { percent, taskRows, taskStates } from "../../lib/timeline-lines";
+import { percent, taskElapsed, taskRows, taskStates } from "../../lib/timeline-lines";
 import type { ServerMessage } from "../../../shared/ws";
-import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
+import {
+  useElapsedClock,
+  useLifecycleData,
+  type LifecycleClock,
+  type LifecycleFeed,
+} from "../../components/lifecycle/use-lifecycle";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { Loading, notFoundMessage, RefreshNotice, ScreenMessage, TopBar } from "../parts";
 import { quoteLineAttribute, type QuoteLines } from "../quote";
 import type { FileScope, PhoneNavigation } from "../routes";
 import { SelectionBar, StockPromptSheet, usePhoneStock, type PhoneStockContext } from "../stock";
+import { taskTones } from "./ListScreens";
 import { useScreenData } from "./use-screen-data";
 
 export type PhoneFilesApi = {
@@ -49,13 +55,16 @@ export function TimelineScreen({
   target,
   progress,
   subscribe = noTimelineFeed,
+  clock,
   navigation,
 }: {
   target: { kind: "conversation" | "issue"; id: string };
   progress: ProgressApi | undefined;
   subscribe?: LifecycleFeed;
+  clock: LifecycleClock;
   navigation: PhoneNavigation;
 }) {
+  const now = useElapsedClock(clock);
   const { data, error } = useLifecycleData(
     progress ? ["phone-timeline", target.kind, target.id] : null,
     () => progress!(target),
@@ -79,19 +88,25 @@ export function TimelineScreen({
           <ul aria-label="タスクの木">
             {rows.map(({ task, depth }) => {
               const state = taskStates[task.status];
+              const tone = taskTones[task.status];
+              const elapsed = taskElapsed(task, now);
               return (
                 <li
                   key={task.id}
-                  className="flex min-h-11 items-center gap-2 border-b border-line pr-4 text-[14px]"
+                  className="flex min-h-11 items-start gap-2 border-b border-line py-2 pr-4"
                   style={{ paddingLeft: 16 + depth * 16 }}
                 >
-                  <span className="min-w-0 flex-1 truncate">
-                    {state.mark} {task.title.split(/\r?\n/, 1)[0]}
-                  </span>
-                  <span className="text-xs font-bold">{state.label}</span>
-                  <span className="w-14 text-right font-mono text-xs text-muted">
-                    {percent(task.completed)}
-                  </span>
+                  <span className={`text-[14px] leading-5 ${tone}`}>{state.mark}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="line-clamp-2 text-[14px] leading-5 break-words">
+                      {task.title.split(/\r?\n/, 1)[0]}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-3 text-[12px] leading-4">
+                      <span className={`font-bold ${tone}`}>{state.label}</span>
+                      <span className="font-mono text-muted">{percent(task.completed)}</span>
+                      {elapsed === "—" ? null : <span className="text-muted">時間 {elapsed}</span>}
+                    </div>
+                  </div>
                 </li>
               );
             })}

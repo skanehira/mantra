@@ -157,7 +157,7 @@ function selectedPlan(timeline: Timeline | null | undefined) {
   };
 }
 
-const tones = {
+export const taskTones = {
   pending: "text-muted",
   in_progress: "text-doing",
   completed: "text-done",
@@ -212,7 +212,7 @@ function TaskPanel({
         <ol aria-label={`${title}のタスク`}>
           {plan.tasks.map(({ task, depth }, index) => {
             const status = taskStates[task.status];
-            const tone = tones[task.status];
+            const tone = taskTones[task.status];
             return (
               <li
                 key={task.id}

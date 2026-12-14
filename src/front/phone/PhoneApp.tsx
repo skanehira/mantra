@@ -192,6 +192,7 @@ function Screen({
         target={overlay.target}
         progress={services.conversations.progress}
         subscribe={services.watchTimeline}
+        clock={services.conversations.env}
         navigation={navigation}
       />
     );
