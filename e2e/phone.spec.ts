@@ -391,6 +391,33 @@ designTest(
   },
 );
 
+designTest(
+  "スマホで設計書の差分を横に送っても、追加行の背景色が右端まで続く",
+  async ({ page, issue }) => {
+    await page.goto(`/issues/${issue}`);
+    await page.getByRole("button", { name: /設計\.md/ }).click();
+    const scroller = page.getByRole("region", { name: "設計.md" }).locator(".overflow-x-auto");
+    const width = await scroller.evaluate((element) => ({
+      client: element.clientWidth,
+      scroll: element.scrollWidth,
+    }));
+    expect(width.scroll).toBeGreaterThan(width.client);
+    await scroller.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await capture(page, "設計書の差分を右端まで横スクロールした状態");
+
+    const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
+    const row = scroller.getByText("同時に在庫を確保する", { exact: true }).locator("xpath=../..");
+    const background = await row.evaluate((element) => ({
+      right: element.getBoundingClientRect().right,
+      color: getComputedStyle(element).backgroundColor,
+    }));
+    expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
+    expect(background.right).toBeGreaterThanOrEqual(right - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
+  },
+);
+
 issueTest(
   "（US-059）スマホで題名と本文を書いて確定すると、issue が精査待ちになる",
   async ({ page, project }) => {
