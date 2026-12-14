@@ -1,7 +1,7 @@
 import { providerSchema } from "../../../../shared/provider";
 import { Hono, type Context } from "hono";
 import { err, type Result } from "neverthrow";
-import type { ZodError } from "zod";
+import { z, type ZodError } from "zod";
 import {
   projectPatchSchema,
   projectRegistrationSchema,
@@ -13,6 +13,7 @@ import { listPathCandidates } from "../usecase/list-path-candidates";
 import { registerProject } from "../usecase/register-project";
 import { unregisterProject } from "../usecase/unregister-project";
 import {
+  allWorkspacesId,
   createWorkspaceSchema,
   deleteWorkspaceSchema,
   moveProjectSchema,
@@ -135,7 +136,7 @@ export function createProjectRoutes(deps: ProjectDependencies) {
       : c.json({ error: result.error }, status[result.error.code]);
   });
   app.get("/workspaces/:id/contains", (c) => {
-    const id = workspaceIdSchema.safeParse(c.req.param("id"));
+    const id = workspaceIdSchema.or(z.literal(allWorkspacesId)).safeParse(c.req.param("id"));
     const target = workspaceTargetSchema.safeParse(c.req.query());
     if (!id.success || !target.success)
       return c.json(

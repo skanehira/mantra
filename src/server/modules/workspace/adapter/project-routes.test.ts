@@ -1681,6 +1681,18 @@ it("名前をコードポイントで数え、空・改行・制御文字・41 �
   });
 });
 
+it("前後の空白を除いた名前が「すべてのワークスペース」なら、作成せずに使用中として断る", async () => {
+  const { request, messages } = await fixture();
+  expect(await request("/api/workspaces", "POST", { name: " すべてのワークスペース " })).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "この名前は使用中です。" } },
+  });
+  expect([messages, (await request("/api/workspaces")).body]).toEqual([
+    [],
+    { workspaces: [{ id: initialId, name: "デフォルト", projectIds: [] }] },
+  ]);
+});
+
 it("所属だけを移し、元の所属を前提にした更新と重複登録を拒み、実行中の会話を保つ", async () => {
   const { request, repository, database, start, runner } = await fixture();
   database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);

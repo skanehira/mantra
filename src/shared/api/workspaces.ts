@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const defaultWorkspaceId = "00000000000000000000000000";
 export const workspaceIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+export const allWorkspacesId = "all";
+export const allWorkspacesName = "すべてのワークスペース";
 export const workspaceNameSchema = z
   .string()
   .refine((name) => !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name))

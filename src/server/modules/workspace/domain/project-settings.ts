@@ -71,7 +71,7 @@ export type WorkspaceRepository = {
   moveAllAndDelete(id: string): string[];
   exists(id: string): boolean;
   create(id: string, name: string, createdAt: number): boolean;
-  contains(workspaceId: string, target: WorkspaceTarget): boolean;
+  contains(workspaceId: string | null, target: WorkspaceTarget): boolean;
 };
 export type WorkspaceChange = { registeredIds: string[]; updatedIds: string[] };
 export type ProjectDependencies = {
