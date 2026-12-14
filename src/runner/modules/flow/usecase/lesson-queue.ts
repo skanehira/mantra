@@ -19,6 +19,13 @@ export type LessonDependencies = {
   round?: { limit?: CompleteError };
 };
 
+const providerFailureReasons = {
+  usage_limit: "利用枠切れ",
+  connection: "プロバイダーに接続できませんでした。",
+  execution: "プロバイダーでの実行に失敗しました。",
+  request_rejected: "プロバイダーが要求を拒否しました。",
+};
+
 export async function askLessons<T>(
   deps: LessonDependencies,
   purpose: "lesson_extract" | "lesson_consolidate",
@@ -61,7 +68,11 @@ export async function askLessons<T>(
       ]);
       if (signal.aborted) return cancelled();
       if (result.isErr()) {
-        const failure: CompleteError = result.error;
+        const { kind }: CompleteError = result.error;
+        const failure = {
+          kind,
+          message: kind ? providerFailureReasons[kind] : "プロバイダーの呼び出しに失敗しました。",
+        };
         if (failure.kind === "usage_limit" && deps.round) deps.round.limit ??= failure;
         return err(failure);
       }

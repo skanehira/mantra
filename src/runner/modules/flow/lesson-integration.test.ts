@@ -430,6 +430,31 @@ it("進行中の抽出を回で二重に登録せず、形が合わなければ�
   }).toEqual({ prompts: [null, "出力の形式を確認してください。 invalid_type"], scans: [] });
 });
 
+it.each([
+  ["connection", "プロバイダーに接続できませんでした。"],
+  ["execution", "プロバイダーでの実行に失敗しました。"],
+  ["request_rejected", "プロバイダーが要求を拒否しました。"],
+  [undefined, "プロバイダーの呼び出しに失敗しました。"],
+] as const)(
+  "集約の失敗（%s）はプロバイダーが返した文を保存せず、種別に応じて伝える",
+  async (kind, reason) => {
+    seed("a", { closedAt: 1 });
+    vi.spyOn(f.runner.runtime.options.agent, "complete")
+      .mockResolvedValueOnce(reply([candidate]))
+      .mockResolvedValueOnce(err({ kind, message: "help@example.com で失敗しました。\n詳細" }));
+    f.runner.lessons.manual();
+    await f.runner.lessons.idle();
+    expect(state()).toEqual({
+      lastStartedAt: 1000000,
+      lastFinishedAt: 1000000,
+      lastFullStartedAt: 1000000,
+      running: false,
+      lastKind: "manual",
+      lastError: reason,
+    });
+  },
+);
+
 it("利用枠切れでない組の失敗はその組だけを戻し、次の種類のまとめを続ける", async () => {
   seed("a", { closedAt: 10 });
   f.opened.sqlite.exec(
@@ -504,6 +529,14 @@ it("抽出は 5 分、集約は 10 分で中断し、失敗した会話と候補
     times: [1300000, 1900000],
     scans: [{ conversationId: "b", throughSeq: 3, scannedAt: 1300000 }],
     pending: [null],
+  });
+  expect(state()).toEqual({
+    lastStartedAt: 1000000,
+    lastFinishedAt: 1900000,
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastKind: "manual",
+    lastError: "教訓の処理が 10 分以内に終わりませんでした。",
   });
 });
 
@@ -625,7 +658,10 @@ it("取り消した発言は会話の始まりにも根拠の端点にも数え�
   expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 5, scannedAt: 1000000 }]);
 });
 
-const limitReached = err({ kind: "usage_limit", message: "利用枠切れ" } as const);
+const limitReached = err({
+  kind: "usage_limit",
+  message: "help@example.com の利用枠切れ",
+} as const);
 
 it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら、5 分後に未読分を拾ってまとめる", async () => {
   seed("a", { closedAt: 1 });
@@ -852,13 +888,56 @@ it("集約で秘密か判断できなければ一度言い換えを求め、同�
   ]);
 });
 
-it("根拠に写す題名の設定値を伏せ、値か判断できない題名は写さない", async () => {
-  seed("quoted", { title: "トークン「first example」を設定" });
-  seed("ambiguous", { title: "トークンは仮の値123" });
-  await close("quoted");
-  await close("ambiguous");
+it("認証情報の題名は台帳でだけ空にし、既知の形式の値は伏せる", async () => {
+  const titles = [
+    ["quoted", "パスワードは「first」、「second」"],
+    ["ambiguous", "トークンは仮の値123"],
+    ["mail", "連絡先 help@example.com"],
+  ];
+  for (const [id, title] of titles) {
+    seed(id, { title });
+    await close(id);
+  }
   expect(candidates().map((row) => [row.conversationId, row.conversationTitle])).toEqual([
-    ["quoted", "トークン「[非公開]」を設定"],
+    ["quoted", null],
     ["ambiguous", null],
+    ["mail", "連絡先 [非公開]"],
   ]);
+  expect(
+    f.db
+      .select()
+      .from(conversations)
+      .all()
+      .map((row) => [row.id, row.title]),
+  ).toEqual(titles);
+});
+
+it("検査に失敗した候補の値や未知の項目名を再依頼に写さず、言い直した定型文だけを保存する", async () => {
+  const row = {
+    ...candidate,
+    statement: { credential: "api_key", action: "no_github_push" },
+    appliesWhen: { credential: "api_key", action: "handle" },
+    note: { credential: "api_key", action: "redaction_requested" },
+  };
+  const complete = vi
+    .spyOn(f.agent, "complete")
+    .mockResolvedValueOnce(reply([{ ...row, note: { ...row.note, SYNTHETIC: "first" } }]))
+    .mockResolvedValueOnce(reply([row]));
+  seed("retry");
+  await close("retry");
+  expect({
+    corrections: complete.mock.calls.map(([p]) => p.prompt.split("前の回答の修正点\n")[1] ?? null),
+    scans: scanned(),
+    saved: candidates().map((item) => [item.statement, item.appliesWhen, item.note]),
+  }).toEqual({
+    corrections: [null, "秘密の値を含めず、行動と適用条件が分かるように言い直してください。"],
+    scans: [{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }],
+    saved: [
+      [
+        "API キーは GitHub に push しない",
+        "API キーを扱うとき",
+        "API キーの値を伏せるよう依頼された",
+      ],
+    ],
+  });
 });
