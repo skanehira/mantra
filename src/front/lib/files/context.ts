@@ -17,6 +17,7 @@ export type TreeControls = {
   reload(): void;
   reveal(path: string | undefined): void;
   folder(open: boolean): void;
+  selected(): string | undefined;
 };
 export type FileViewContext = {
   range: "conversation" | "project";

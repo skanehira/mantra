@@ -4,11 +4,13 @@ import {
   fileContentResponseSchema,
   filesResponseSchema,
   nameSearchResponseSchema,
+  openPathResponseSchema,
   type ChangesResponse,
   type ContentSearchResponse,
   type FileContentResponse,
   type FilesResponse,
   type NameSearchResponse,
+  type OpenPathResponse,
 } from "../../../shared/files";
 import { threadsResponseSchema, type Thread } from "../../../shared/stock";
 import type { z } from "zod";
@@ -26,7 +28,10 @@ export type FilesApi = {
   ): Promise<ContentSearchResponse | NameSearchResponse>;
   changes(this: void, id: string, signal?: AbortSignal): Promise<ChangesResponse>;
   threads(this: void, id: string, signal: AbortSignal): Promise<Thread[]>;
+  open(this: void, id: string, path: string): Promise<OpenPathResponse>;
 };
+
+const unreachable = "サーバーに届きませんでした。もう一度押してください";
 
 export function createFilesApi(
   fetcher: typeof fetch,
@@ -51,6 +56,23 @@ export function createFilesApi(
     }
     return schema.parse(value);
   }
+  async function open(id: string, path: string): Promise<OpenPathResponse> {
+    const response = await fetcher(`/api/${collection}/${encodeURIComponent(id)}/files/open`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    }).catch(() => {
+      throw new ConversationApiError(0, "network_error", unreachable);
+    });
+    const value = await response.json().catch(() => null);
+    if (!response.ok)
+      throw new ConversationApiError(
+        response.status,
+        value?.error?.code ?? "network_error",
+        value?.error?.message ?? unreachable,
+      );
+    return openPathResponseSchema.parse(value);
+  }
   return {
     list: (id, signal) => get(id, "/files", filesResponseSchema, signal),
     content: (id, path, signal) =>
@@ -64,5 +86,6 @@ export function createFilesApi(
     changes: (id, signal) => get(id, "/changes", changesResponseSchema, signal),
     threads: async (id, signal) =>
       (await get(id, "/threads", threadsResponseSchema, signal)).threads,
+    open,
   };
 }

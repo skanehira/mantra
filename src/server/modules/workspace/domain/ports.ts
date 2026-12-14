@@ -31,6 +31,9 @@ export interface WorkspaceRepositoryPort {
   diffs(id: string): Result<DiffRecord[], WorkspaceError>;
 }
 export type DiffRecord = { seq: number; createdAt: number; payload: z.infer<typeof diffSchema> };
+export interface SystemOpenPort {
+  open(absolutePath: string): Promise<Result<void, WorkspaceError>>;
+}
 export interface SearchClockPort {
   schedule(callback: () => void, milliseconds: number): () => void;
 }
@@ -53,4 +56,5 @@ export type WorkspaceDependencies = {
   repository: WorkspaceRepositoryPort;
   directories: DirectoryPort;
   ignore: IgnorePort;
+  systemOpen: SystemOpenPort;
 };

@@ -12,6 +12,7 @@ import { createFileSystem } from "./fs";
 import { createGitCli, createIgnoreCheck, type GitRunner } from "./git-cli";
 import { createWorkspaceRepository } from "./repository";
 import { createRg } from "./rg";
+import { createSystemOpen } from "./system-open";
 
 export function createWorkspaceDependencies(
   database: () => OpenedDatabase["db"],
@@ -30,5 +31,6 @@ export function createWorkspaceDependencies(
       withinLimit: (work, timedOut) => withinReadLimit(wait, work, timedOut),
     },
     ignore: createIgnoreCheck(options.git ?? createGitCli()),
+    systemOpen: createSystemOpen({ clock }),
   };
 }

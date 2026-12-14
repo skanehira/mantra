@@ -108,6 +108,7 @@ export function FileTree({
           const path = files.controller.currentLine("right")?.id;
           if (path && rows.some((row) => row.path === path && row.folder)) toggle(path, open);
         },
+        selected: () => files.controller.currentLine("right")?.id,
       }),
     [files, id, mutate, reloadChanges, rows, toggle],
   );

@@ -1,9 +1,11 @@
 import { Hono, type Context } from "hono";
 import type { Result } from "neverthrow";
+import { openPathRequestSchema } from "../../../../shared/files";
 import type { WorkspaceDependencies, WorkspaceError } from "../domain/ports";
 import { listDirectory } from "../usecase/list-directory";
 import { listFiles } from "../usecase/list-files";
 import { listChanges } from "../usecase/list-changes";
+import { openPath } from "../usecase/open-path";
 import { readFile } from "../usecase/read-file";
 import { readLocalImage, readWorkspaceImage, type ImageFile } from "../usecase/read-image";
 import { searchContent } from "../usecase/search-content";
@@ -61,6 +63,15 @@ function addFileRoutes(app: Hono, kind: WorkspaceScope["kind"], deps: WorkspaceD
   app.get("/:id/files/image", (c) =>
     imageResponse(c, () => readWorkspaceImage(scope(c), c.req.query("path") ?? "", deps)),
   );
+  app.post("/:id/files/open", async (c) => {
+    const body = openPathRequestSchema.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success)
+      return c.json(
+        { error: { code: "invalid_input", message: "開くパスを指定してください" } },
+        400,
+      );
+    return response(c, await openPath(scope(c), body.data.path, deps));
+  });
   app.get("/:id/search", async (c) =>
     response(
       c,
