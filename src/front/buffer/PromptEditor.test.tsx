@@ -213,6 +213,40 @@ describe("前と次の項目", () => {
   });
 });
 
+describe("入力欄の取り消し", () => {
+  it("Normal の u で直前の入力を取り消し、Ctrl+r でやり直す", () => {
+    const { view } = mount("書きかけ");
+    type(view, "の続き");
+    key(view, "Escape");
+    key(view, "u");
+    const undone = view.state.doc.toString();
+    key(view, "r", true);
+    expect({ undone, redone: view.state.doc.toString() }).toEqual({
+      undone: "書きかけ",
+      redone: "書きかけの続き",
+    });
+  });
+  it("項目を移って差し替えた本文は、u で前の項目の本文に戻さない", () => {
+    const controller = new BufferController();
+    controller.openPrompt({
+      label: "指示",
+      target: "会話",
+      verb: "送る",
+      initialText: "書きかけ",
+      submit: vi.fn(),
+      close: vi.fn(),
+      prev: () => controller.showPromptItem({ label: "前の項目", prev: undefined }, "前の本文"),
+    });
+    render(<Layout controller={controller} main={<div>会話</div>} />);
+    const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
+    type(view, "の続き");
+    key(view, "Escape");
+    key(view, "ArrowUp");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe("前の本文");
+  });
+});
+
 describe("入力欄の名前", () => {
   it("本文を変えずに欄の名前だけが変わっても、入力欄の名前を新しい名前にする", async () => {
     const { view, controller } = mount("本文");
