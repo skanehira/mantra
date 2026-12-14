@@ -11,6 +11,8 @@ export const title = "設計レビューの操作";
 export const spec = "設計.md";
 export const original = "最初の修正方針";
 export const revised = "指摘を反映した新しい修正方針";
+const longSpecLine =
+  "確保した在庫は 30 分で解放し、解放したときは予約した人に通知を送り、同じ商品を待っている人がいれば、待ち始めた順に確保の権利を渡す";
 
 const git = (path: string, ...args: string[]) =>
   execFileSync(
@@ -50,7 +52,7 @@ export const test = base.extend<{ issue: string }>({
       const baseCommit = git(repository, "rev-parse", "HEAD");
       mkdirSync(join(repository, ".claude/worktrees"), { recursive: true });
       git(repository, "worktree", "add", "-qb", branch, path);
-      writeFileSync(join(path, spec), "同時に在庫を確保する\n");
+      writeFileSync(join(path, spec), `同時に在庫を確保する\n${longSpecLine}\n`);
       git(path, "add", ".");
       git(path, "commit", "-qm", "design");
       const headCommit = git(path, "rev-parse", "HEAD");

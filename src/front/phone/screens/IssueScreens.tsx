@@ -78,6 +78,20 @@ function DiffRow({
   );
 }
 
+function DiffScroll({
+  area,
+  children,
+}: {
+  area: (root: Element | null) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div ref={area} className="overflow-x-auto font-mono text-xs">
+      <div className="w-max min-w-full">{children}</div>
+    </div>
+  );
+}
+
 function useAction(services: PhoneServices) {
   const [busy, setBusy] = useState(false);
   const run = async (operation: () => Promise<void>, failure: string) => {
@@ -244,7 +258,7 @@ function DesignLines({
           {first.text}
         </button>
         {shown ? (
-          <div ref={tracker.area(() => quote)} className="overflow-x-auto font-mono text-xs">
+          <DiffScroll area={tracker.area(() => quote)}>
             {part.lines.slice(1).map(([line, index]) =>
               line.open ? (
                 <button
@@ -269,7 +283,7 @@ function DesignLines({
                 />
               ),
             )}
-          </div>
+          </DiffScroll>
         ) : null}
       </section>
     );
@@ -470,7 +484,7 @@ function PrFileDiff({
         {`${file.path} +${file.additions} −${file.deletions}`}
       </button>
       {open ? (
-        <div ref={tracker.area(() => quote)} className="overflow-x-auto font-mono text-xs">
+        <DiffScroll area={tracker.area(() => quote)}>
           {file.binary ? (
             <p className="px-4 py-1 font-sans text-muted">バイナリのため差分を出しません</p>
           ) : null}
@@ -492,7 +506,7 @@ function PrFileDiff({
               残り {lines.length - 10} 行
             </button>
           ) : null}
-        </div>
+        </DiffScroll>
       ) : null}
     </div>
   );
