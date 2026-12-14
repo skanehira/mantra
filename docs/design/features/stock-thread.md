@@ -585,7 +585,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | スレッドの表示。バッファのウィンドウで描く | UI | `src/front/components/stock/ThreadWindow.tsx` | 足す |
 | 質問と指示の入力欄 (選んで開くものと、直すもの) に、送り先の会話の補完の元が作った補完を渡す。入力欄を開いたことと閉じたことは、補完の購読を通して補完の元に伝わる (`features/conversation.md`「実装の配置」の `completion.ts` の行) | UI | `src/front/lib/stock/session.ts` | 足す |
 | 会話の画面の組み立てから補完の元を受け取り、ストックの会話ごとに `StockSession` へ渡す。スレッドの表示の `ConversationSession` を組み立てるときにも、同じ補完の元を渡す (スレッドの返信の入力欄の補完を保つ) | UI | `src/front/lib/stock/workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
-| 送った応答の後に、できたスレッドを右のウィンドウに開く (「送ったあとに開くもの」)。`StockSession` に、送った時点の状態を控えて応答の後にスレッドの id を受け取る、省略できる受け口を足す。PC の組み立て (`workspace.tsx`) だけが受け口を渡し、送り先・右の表示 (`controller.right.current` の種類・対象・元の会話)・フォーカスのウィンドウ・右から開いた入力欄の有無を送った時点と比べて、スレッドの一覧かスレッドの表示を開く。スマホの組み立ては渡さない | UI | `src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx` | 足す |
+| 送った応答の後に、できたスレッドを右のウィンドウに開く (「送ったあとに開くもの」)。`StockSession` に、送った時点の状態を控えて応答の後にスレッドの id を受け取る、省略できる受け口を足す。PC の組み立て (`workspace.tsx`) だけが受け口を渡し、送り先・右の表示 (`controller.right.current` の種類・対象・元の会話)・フォーカスのウィンドウ・右から開いた入力欄の有無を送った時点と比べて、スレッドの一覧かスレッドの表示を開く。右から開いた入力欄かどうかは、`BufferController` が返す、入力欄を開いた元のウィンドウで見分ける。スマホの組み立ては渡さない | UI | `src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/buffer/controller.ts` | 足す |
 | スレッドの一覧で、開いたときにカーソルを置く行を指定できるようにする | UI | `src/front/components/stock/ThreadList.tsx` | 足す |
 | ターミナルから開く入力欄に、送り先の会話の補完の元を渡す。会話の画面の組み立てが返す補完の元を、ターミナルの組み立てに渡す | UI と組み立て | `src/front/pages/terminal/terminal-page.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/desktop.tsx` | 足す |
 
