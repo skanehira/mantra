@@ -3,7 +3,7 @@ import type { BufferController } from "../buffer/controller";
 import { fullMotion } from "../components/working-line";
 import type { BoardPageOptions } from "../pages/inbox";
 import { worktreeSelection } from "./worktree-location";
-import { InboxStore, type InboxApi } from "./inbox-store";
+import { InboxStore, type InboxApi, type TabVisibility } from "./inbox-store";
 import type {
   ColumnName,
   InboxCard,
@@ -51,7 +51,7 @@ export function board(
     })),
   };
 }
-export function inboxFixture(data = board({ urgent: [card()] })) {
+export function inboxFixture(data = board({ urgent: [card()] }), visibility?: TabVisibility) {
   const projects: ProjectsResponse = {
     homeTerminals: [],
     urgent: [],
@@ -84,6 +84,7 @@ export function inboxFixture(data = board({ urgent: [card()] })) {
         values.set(key, value);
       },
     },
+    ...(visibility && { visibility }),
   });
   return { store, api };
 }

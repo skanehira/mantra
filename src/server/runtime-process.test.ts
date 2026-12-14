@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { expect, it } from "vite-plus/test";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { migrations } from "../shared/db/migrate";
+import { conversationEvents, conversations } from "../shared/db/schema";
 import { RunnerLink } from "./runner-link";
 import type { ServerMessage } from "../shared/ws";
 import { xdgDirectoriesIn, xdgVariablesIn } from "../test/directories";
@@ -109,6 +110,52 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
       ],
     }),
   );
+  const plan = [
+    { op: "add", id: "tree", title: "計画", status: "in_progress", weight: 1 },
+    { op: "add", id: "a", parent: "tree", title: "a", status: "completed", weight: 1 },
+    { op: "add", id: "b", parent: "tree", title: "b", status: "in_progress", weight: 1 },
+  ];
+  const planned = openMigratedDatabase(xdgDirectoriesIn(home).data);
+  planned.sqlite
+    .prepare(
+      "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES('planned-project','計画',?,'main','w')",
+    )
+    .run(join(home, "planned"));
+  planned.db
+    .insert(conversations)
+    .values({
+      id: "planned",
+      projectId: "planned-project",
+      kind: "chat",
+      cwd: join(home, "planned"),
+      lastSeq: 2,
+    })
+    .run();
+  planned.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: "planned",
+        seq: 1,
+        type: "tool_use",
+        createdAt: 10,
+        payload: {
+          name: "mcp__sukuna__timeline_tasks",
+          tool_use_id: "plan",
+          parent_tool_use_id: null,
+          input: { ops: plan },
+        },
+      },
+      {
+        conversationId: "planned",
+        seq: 2,
+        type: "tool_result",
+        createdAt: 20,
+        payload: { tool_use_id: "plan", is_error: false },
+      },
+    ])
+    .run();
+  planned.close();
   const runner = startProcess(home, "runner");
   let server = startProcess(home, "server");
   const children = [runner.child, server.child];
@@ -124,6 +171,27 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
     expect(statSync(join(home, "runner.sock")).mode & 0o777).toBe(0o600);
     expect(existsSync(join(xdgDirectoriesIn(home).state, "db.lock"))).toBe(false);
     const db = openMigratedDatabase(xdgDirectoriesIn(home).data);
+    expect({
+      entries: db.sqlite
+        .prepare("SELECT * FROM timeline_entries WHERE conversation_id='planned'")
+        .all(),
+      summaries: db.sqlite
+        .prepare("SELECT * FROM timeline_summaries WHERE conversation_id='planned'")
+        .all(),
+    }).toEqual({
+      entries: [
+        {
+          conversation_id: "planned",
+          phase: 0,
+          seq: 0,
+          at: 10,
+          tool_use_id: "plan",
+          agent_id: null,
+          ops: JSON.stringify(plan),
+        },
+      ],
+      summaries: [{ conversation_id: "planned", completed: 0.5, task: "b", started_at: 10 }],
+    });
     expect(db.sqlite.prepare("SELECT COUNT(*) AS count FROM __drizzle_migrations").get()).toEqual({
       count: migrations.length,
     });
@@ -165,17 +233,17 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
       })
     )._unsafeUnwrap();
     expect(sent.status).toBe(200);
-    await until(a, () => a.received.some((m) => m.topic === "inbox" && m.type === "changed"));
-    await until(
-      a,
-      () =>
-        a.received.some(
-          (m) => m.type === "event" && m.seq > 4 && m.payload.type === "tool_result",
-        ) && a.received.filter((m) => m.topic === "inbox").length >= 5,
-    );
-    expect(
-      a.received.filter((m) => m.topic === "inbox" && m.type === "changed").at(-1)?.payload,
-    ).toEqual({ conversation_ids: [id], issue_ids: [], project_ids: ["p"] });
+    await until(a, () => a.received.some((m) => m.type === "state" && m.seq === 9));
+    const afterState = (seq: number) => {
+      const next = a.received[a.received.findIndex((m) => m.type === "state" && m.seq === seq) + 1];
+      return next?.topic === "inbox" && next.type === "changed" ? next.payload : null;
+    };
+    expect([6, 7, 8, 9].map(afterState)).toEqual([
+      { conversation_ids: [id], issue_ids: [], project_ids: ["p"] },
+      null,
+      null,
+      null,
+    ]);
     const saved = openMigratedDatabase(xdgDirectoriesIn(home).data);
     expect(saved.sqlite.prepare("SELECT run_state FROM conversations WHERE id=?").get(id)).toEqual({
       run_state: "working",

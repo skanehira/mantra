@@ -20,6 +20,7 @@ import { ConversationApiError } from "../conversation/api";
 import type { Conversation, ConversationApi } from "../conversation/types";
 import { parseRoute, routeUrl, type Route } from "../routes";
 import type { LifecycleApi } from "./api";
+import type { TabVisibility } from "../inbox-store";
 import {
   checkingMessage,
   closeFailureMessage,
@@ -37,6 +38,7 @@ import { closedMessage } from "./closing-worktree";
 export type LifecycleOptions = {
   api: LifecycleApi;
   closing?: ReturnType<typeof createCloseRunner>;
+  visibility?: TabVisibility;
 };
 
 type CloseRequest = { id: string; title: string; projectId: string; back: ReturnPoint };
@@ -265,6 +267,7 @@ export function createLifecycleWorkspace({
   conversations,
   subscribe,
   clock,
+  visibility,
   showConversation,
   lookup,
   reloadListings,
@@ -356,6 +359,7 @@ export function createLifecycleWorkspace({
               controller={controller}
               subscribe={subscribe}
               clock={clock}
+              visibility={visibility}
             />
           ),
         };

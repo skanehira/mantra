@@ -18,6 +18,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -237,6 +238,31 @@ export const timelineImports = sqliteTable("timeline_imports", {
   journal: text("journal", { mode: "json" }).notNull(),
   reports: text("reports", { mode: "json" }).notNull(),
   comments: text("comments", { mode: "json" }).notNull(),
+});
+
+export const timelineEntries = sqliteTable(
+  "timeline_entries",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    phase: integer("phase").notNull(),
+    seq: integer("seq").notNull(),
+    at: integer("at").notNull(),
+    toolUseId: text("tool_use_id").notNull(),
+    agentId: text("agent_id"),
+    ops: text("ops", { mode: "json" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.phase, table.seq] })],
+);
+
+export const timelineSummaries = sqliteTable("timeline_summaries", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  completed: real("completed").notNull(),
+  task: text("task"),
+  startedAt: integer("started_at"),
 });
 
 export const drafts = sqliteTable("drafts", {

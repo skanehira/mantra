@@ -18,10 +18,10 @@ export function fork(
     const snapshot = this.store.readTimelineSnapshot((reader) => {
       const parent = reader.get(id) ?? admitted;
       if (parent.sessionId === null) return null;
-      return { parent, sessionId: parent.sessionId, timelineSeed: reader.timelinePlan(id) };
+      return { parent, sessionId: parent.sessionId, inheritedTimeline: reader.timelinePlan(id) };
     });
     if (snapshot === null) return err(conflict());
-    const { parent, sessionId, timelineSeed } = snapshot;
+    const { parent, sessionId, inheritedTimeline } = snapshot;
     const forked = await this.options.agent.fork(sessionId, {
       dir: parent.cwd,
       provider: parent.provider,
@@ -38,7 +38,7 @@ export function fork(
       parentConversationId: id,
       sessionId: forked.value.sessionId,
       codexImportTools: parent.codexImportTools,
-      timelineSeed,
+      inheritedTimeline,
       callerCancelled,
     });
   });

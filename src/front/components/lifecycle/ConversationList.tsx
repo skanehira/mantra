@@ -9,6 +9,7 @@ import type { LineInfo } from "../../buffer/line";
 import { conversationActions } from "../../lib/conversation/keymap";
 import type { ConversationApi } from "../../lib/conversation/types";
 import type { LifecycleApi } from "../../lib/lifecycle/api";
+import type { TabVisibility } from "../../lib/inbox-store";
 import {
   conversationUrl,
   groupsForProjects,
@@ -51,12 +52,14 @@ export function ConversationList({
   controller,
   subscribe,
   clock,
+  visibility,
 }: {
   api: LifecycleApi;
   conversations: ConversationApi;
   controller: BufferController;
   subscribe: LifecycleFeed;
   clock: LifecycleClock;
+  visibility?: TabVisibility;
 }) {
   const { data, error, mutate } = useLifecycleData(
     ["conversation-list", api, conversations],
@@ -72,6 +75,8 @@ export function ConversationList({
     subscribe,
     "inbox",
     inboxChanged,
+    undefined,
+    visibility && { clock, visibility },
   );
   const bindings = useSyncExternalStore(controller.subscribe, controller.bindingSnapshot);
   const groups = useMemo(() => groupsForProjects(data ?? []), [data]);

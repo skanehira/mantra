@@ -67,11 +67,11 @@ export async function startStockThread(
         return null;
       return {
         parentActive: activeStates.includes(parent.runState),
-        timelineSeed: reader.timelinePlan(source.id),
+        inheritedTimeline: reader.timelinePlan(source.id),
       };
     });
     if (snapshot === null) return fail(stockChanged.message);
-    const { parentActive, timelineSeed } = snapshot;
+    const { parentActive, inheritedTimeline } = snapshot;
     const fork = await runtime.options.agent.fork(source.sessionId, {
       dir: source.cwd,
       provider: source.provider,
@@ -93,7 +93,7 @@ export async function startStockThread(
           .join(""),
         sessionId: fork.value.sessionId,
         codexImportTools: source.codexImportTools,
-        timelineSeed,
+        inheritedTimeline,
       },
       {
         message: { text, images: [], origin: "stock" },

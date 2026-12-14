@@ -100,17 +100,31 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
     const stop = board.subscribe(() => {
       const data = board.snapshot().data;
       if (data === previous) return;
+      const before = previous;
       previous = data;
       if (state.kind === "closed") return;
       const { target } = state;
-      const available =
-        data?.columns.some((column) =>
-          column.cards.some(
-            (card) =>
-              card.id === target.id && card.kind === target.kind && hasProgress(column.name, card),
-          ),
-        ) ?? false;
-      dispatch({ type: "update", available });
+      const shown = (listing: InboxResponse | null) =>
+        listing?.columns
+          .flatMap((column) =>
+            column.cards.filter(
+              (card) =>
+                card.id === target.id &&
+                card.kind === target.kind &&
+                hasProgress(column.name, card),
+            ),
+          )
+          .at(0);
+      const card = shown(data);
+      const last = shown(before);
+      if (
+        board.readByPoll() &&
+        card !== undefined &&
+        card.progress === last?.progress &&
+        card.tree?.task === last.tree?.task
+      )
+        return;
+      dispatch({ type: "update", available: card !== undefined });
     });
     return () => {
       stop();

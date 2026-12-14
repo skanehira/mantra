@@ -6,60 +6,86 @@ import {
   type TimelineEntry,
   type TimelineReport,
 } from "./schema";
-import { timelineJournal, type TimelineEvent } from "./timeline-replay";
+import { objectOf } from "../activity/stage";
+import { parseTimelineOps, timelineJournal, type TimelineEvent } from "./timeline-replay";
+import type { TimelineSummary } from "./timeline-summary";
 
 type PlanRow = { id: string; timeline_seed: string | null; journal: string | null };
-type EventRow = Omit<TimelineEvent, "payload"> & { id: string; payload: string };
+type EventRow = Omit<TimelineEvent, "payload"> & { payload: string };
+type EntryRow = { id: string; at: number; toolUseId: string; agentId: string | null; ops: string };
+type SummaryRow = TimelineSummary & { id: string };
 type ReportRow = TimelineReport & { throughSeq: number };
 
 const parseJson = (value: string | null) => (value === null ? null : JSON.parse(value));
+const timelineWriteNames =
+  "('mcp__sukuna__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')";
 
 export function readTimelinePlans(database: Database.Database, ids: readonly string[]) {
-  if (!ids.length) return new Map<string, TimelineEntry[]>();
-  const keys = JSON.stringify(ids);
+  const plans = new Map<string, TimelineEntry[]>();
+  if (!ids.length) return plans;
+  const rows = database
+    .prepare(
+      `SELECT conversation_id AS id, at, tool_use_id AS toolUseId, agent_id AS agentId, ops
+       FROM timeline_entries
+       WHERE conversation_id IN (SELECT value FROM json_each(?))
+       ORDER BY conversation_id, phase, seq`,
+    )
+    .all(JSON.stringify(ids)) as EntryRow[];
+  for (const { id, at, toolUseId, agentId, ops } of rows) {
+    const parsed = parseTimelineOps(JSON.parse(ops));
+    if (!parsed.length) continue;
+    const journal = plans.get(id) ?? [];
+    journal.push({ at, toolUseId, ops: parsed, ...(agentId === null ? {} : { agentId }) });
+    plans.set(id, journal);
+  }
+  return plans;
+}
+
+export function readTimelineSummaries(database: Database.Database, ids: readonly string[]) {
+  if (!ids.length) return new Map<string, TimelineSummary>();
+  const rows = database
+    .prepare(
+      `SELECT conversation_id AS id, completed, task, started_at AS startedAt
+       FROM timeline_summaries WHERE conversation_id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(ids)) as SummaryRow[];
+  return new Map(rows.map(({ id, ...summary }) => [id, summary]));
+}
+
+export function readRecordedTimelinePlans(database: Database.Database) {
   const plans = database
     .prepare(
       `SELECT c.id, c.timeline_seed, i.journal FROM conversations c
-       LEFT JOIN timeline_imports i ON i.conversation_id=c.id
-       WHERE c.id IN (SELECT value FROM json_each(?))`,
+       LEFT JOIN timeline_imports i ON i.conversation_id=c.id`,
     )
-    .all(keys) as PlanRow[];
-  const rows = database
-    .prepare(
-      `WITH calls AS (
-         SELECT conversation_id, seq, type, payload, created_at,
-                json_extract(payload, '$.tool_use_id') AS call_id
-         FROM conversation_events
-         WHERE conversation_id IN (SELECT value FROM json_each(?))
-           AND type='tool_use'
-           AND json_extract(payload, '$.name') IN ('mcp__sukuna__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')
-       )
-       SELECT conversation_id AS id, seq, type, payload, created_at AS createdAt FROM calls
-       UNION ALL
-       SELECT e.conversation_id, e.seq, e.type, e.payload, e.created_at
-       FROM conversation_events e
-       WHERE e.conversation_id IN (SELECT value FROM json_each(?))
-         AND (
-           e.type='subagent_started' OR
-           (e.type='tool_result' AND EXISTS (
-             SELECT 1 FROM calls WHERE calls.conversation_id=e.conversation_id
-               AND calls.call_id=json_extract(e.payload, '$.tool_use_id')
-           ))
-         )
-       ORDER BY id, seq`,
-    )
-    .all(keys, keys) as EventRow[];
-  const events = new Map<string, TimelineEvent[]>();
-  for (const row of rows) {
-    const group = events.get(row.id) ?? [];
-    group.push({ ...row, payload: JSON.parse(row.payload) });
-    events.set(row.id, group);
-  }
+    .all() as PlanRow[];
+  const calls = database.prepare(
+    `SELECT seq, type, payload, created_at AS createdAt FROM conversation_events
+     WHERE conversation_id=? AND type='tool_use'
+       AND json_extract(payload, '$.name') IN ${timelineWriteNames}
+     ORDER BY seq`,
+  );
+  const results = database.prepare(
+    `SELECT seq, type, payload, created_at AS createdAt FROM conversation_events
+     WHERE conversation_id=? AND (
+       type='subagent_started' OR
+       (type='tool_result' AND json_extract(payload, '$.tool_use_id') IN (SELECT value FROM json_each(?)))
+     )
+     ORDER BY seq`,
+  );
+  const parse = (row: EventRow): TimelineEvent => ({ ...row, payload: JSON.parse(row.payload) });
   return new Map(
-    plans.map(({ id, timeline_seed, journal }) => [
-      id,
-      timelineJournal(events.get(id) ?? [], parseJson(journal), parseJson(timeline_seed)),
-    ]),
+    plans.map(({ id, timeline_seed, journal }) => {
+      const found = (calls.all(id) as EventRow[]).map(parse);
+      const callIds = found.flatMap(({ payload }) => {
+        const callId = objectOf(payload).tool_use_id;
+        return typeof callId === "string" ? [callId] : [];
+      });
+      const events = callIds.length
+        ? [...found, ...(results.all(id, JSON.stringify(callIds)) as EventRow[]).map(parse)]
+        : found;
+      return [id, timelineJournal(events, parseJson(journal), parseJson(timeline_seed))] as const;
+    }),
   );
 }
 

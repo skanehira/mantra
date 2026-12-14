@@ -1,10 +1,17 @@
 import { hasTimelineConsultation } from "../../../../shared/progress/consultation-input";
 import { withReadSnapshot } from "../../../../shared/db/open";
-import { isTimelineWrite, parseTimelineOps } from "../../../../shared/progress/timeline-replay";
+import {
+  isTimelineWrite,
+  parseTimelineOps,
+  timelineWriteTool,
+} from "../../../../shared/progress/timeline-replay";
 import {
   readLatestTimelineReport,
+  readRecordedTimelinePlans,
   readTimelinePlans,
 } from "../../../../shared/progress/sqlite-timeline";
+import { timelineSummary } from "../../../../shared/progress/timeline-summary";
+import type { TimelineEntry } from "../../../../shared/progress/schema";
 import {
   backgroundWaitSchema,
   type BackgroundWait,
@@ -101,6 +108,67 @@ function readConversation({
     ...(codexImportTools && { codexImportTools: true }),
     ...(previousImportCwd && { previousImportCwd }),
   };
+}
+
+const timelineEntriesCopiedKey = "timeline_entries_copied";
+
+function insertTimelineEntries(
+  sqlite: Database.Database,
+  id: string,
+  rows: readonly { phase: number; seq: number; entry: TimelineEntry }[],
+) {
+  const insert = sqlite.prepare(
+    "INSERT INTO timeline_entries (conversation_id, phase, seq, at, tool_use_id, agent_id, ops) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const { phase, seq, entry } of rows)
+    insert.run(
+      id,
+      phase,
+      seq,
+      entry.at,
+      entry.toolUseId,
+      entry.agentId ?? null,
+      JSON.stringify(entry.ops),
+    );
+}
+
+function writeTimelineSummary(sqlite: Database.Database, id: string) {
+  const summary = timelineSummary(readTimelinePlans(sqlite, [id]).get(id) ?? []);
+  if (summary === null) {
+    sqlite.prepare("DELETE FROM timeline_summaries WHERE conversation_id=?").run(id);
+    return;
+  }
+  sqlite
+    .prepare(
+      `INSERT INTO timeline_summaries (conversation_id, completed, task, started_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(conversation_id) DO UPDATE SET completed=excluded.completed, task=excluded.task, started_at=excluded.started_at`,
+    )
+    .run(id, summary.completed, summary.task, summary.startedAt);
+}
+
+function inheritTimeline(sqlite: Database.Database, id: string, entries: readonly TimelineEntry[]) {
+  if (!entries.length) return;
+  insertTimelineEntries(
+    sqlite,
+    id,
+    entries.map((entry, seq) => ({ phase: 0, seq, entry })),
+  );
+  writeTimelineSummary(sqlite, id);
+}
+
+export function copyTimelineEntries(sqlite: Database.Database): boolean {
+  return sqlite
+    .transaction(() => {
+      if (sqlite.prepare("SELECT 1 FROM settings WHERE key=?").get(timelineEntriesCopiedKey))
+        return false;
+      for (const [id, journal] of readRecordedTimelinePlans(sqlite))
+        inheritTimeline(sqlite, id, journal);
+      sqlite
+        .prepare("INSERT INTO settings (key, value) VALUES (?, 'true')")
+        .run(timelineEntriesCopiedKey);
+      return true;
+    })
+    .immediate();
 }
 
 export class SqliteConversationStore implements ConversationStore {
@@ -661,7 +729,7 @@ export class SqliteConversationStore implements ConversationStore {
       () => {
         this.sqlite
           .prepare(
-            `INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, title, provider, session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state, timeline_seed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, title, provider, session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             c.id,
@@ -678,8 +746,8 @@ export class SqliteConversationStore implements ConversationStore {
             c.worktreeId,
             c.removedWorktreeId ?? null,
             c.runState,
-            c.timelineSeed?.length ? JSON.stringify(c.timelineSeed) : null,
           );
+        inheritTimeline(this.sqlite, c.id, c.inheritedTimeline ?? []);
       },
     );
   }
@@ -1034,7 +1102,91 @@ export class SqliteConversationStore implements ConversationStore {
             "INSERT INTO questions (id, conversation_id, seq, kind, text, answered) VALUES (?, ?, ?, 'choice', ?, 0)",
           )
           .run(`${id}:${seq}:${index}`, id, seq, q.question);
-    return { ...event, conversationId: id, seq, createdAt: now };
+    const stored = { ...event, conversationId: id, seq, createdAt: now };
+    this.recordTimeline(id, stored);
+    return stored;
+  }
+  private recordTimeline(id: string, event: StoredEvent) {
+    if (event.type === "subagent_started") {
+      this.matchTimelineAgents(id, [event.payload.agent_tool_use_id, event.payload.tool_use_id]);
+      return;
+    }
+    const call =
+      (event.type === "tool_use" && event.payload.name === timelineWriteTool) ||
+      (event.type === "tool_result" && event.payload.is_error === false);
+    if (!call) return;
+    const use = this.sqlite
+      .prepare(
+        `SELECT seq, payload, created_at AS createdAt FROM conversation_events
+         WHERE conversation_id=? AND type='tool_use' AND json_valid(payload)
+           AND json_extract(payload, '$.tool_use_id')=?
+         ORDER BY seq LIMIT 1`,
+      )
+      .get(id, event.payload.tool_use_id) as
+      | { seq: number; payload: string; createdAt: number }
+      | undefined;
+    if (!use) return;
+    const payload = JSON.parse(use.payload) as {
+      name?: unknown;
+      input?: { ops?: unknown };
+      parent_tool_use_id?: unknown;
+    };
+    if (payload.name !== timelineWriteTool) return;
+    const result = this.sqlite
+      .prepare(
+        `SELECT seq FROM conversation_events
+         WHERE conversation_id=? AND type='tool_result' AND json_valid(payload)
+           AND json_extract(payload, '$.tool_use_id')=? AND json_extract(payload, '$.is_error')=0
+         ORDER BY seq LIMIT 1`,
+      )
+      .get(id, event.payload.tool_use_id) as { seq: number } | undefined;
+    if (!result || Math.max(use.seq, result.seq) !== event.seq) return;
+    const ops = parseTimelineOps(payload.input?.ops);
+    if (!ops.length) return;
+    const agentId = this.timelineAgent(id, payload.parent_tool_use_id);
+    insertTimelineEntries(this.sqlite, id, [
+      {
+        phase: 1,
+        seq: result.seq,
+        entry: {
+          at: use.createdAt,
+          toolUseId: event.payload.tool_use_id,
+          ops,
+          ...(agentId === null ? {} : { agentId }),
+        },
+      },
+    ]);
+    writeTimelineSummary(this.sqlite, id);
+  }
+  private timelineAgent(id: string, parent: unknown): string | null {
+    if (typeof parent !== "string") return null;
+    const matches = this.sqlite
+      .prepare(
+        `SELECT DISTINCT json_extract(payload, '$.task_id') AS taskId FROM conversation_events
+         WHERE conversation_id=? AND type='subagent_started'
+           AND json_type(payload, '$.task_id')='text'
+           AND (json_extract(payload, '$.agent_tool_use_id')=? OR json_extract(payload, '$.tool_use_id')=?)`,
+      )
+      .all(id, parent, parent) as { taskId: string }[];
+    return matches.length === 1 ? matches[0]!.taskId : null;
+  }
+  private matchTimelineAgents(id: string, keys: readonly unknown[]) {
+    const parents = keys.filter((key): key is string => typeof key === "string");
+    if (!parents.length) return;
+    const calls = this.sqlite
+      .prepare(
+        `SELECT json_extract(payload, '$.tool_use_id') AS toolUseId,
+                json_extract(payload, '$.parent_tool_use_id') AS parent
+         FROM conversation_events
+         WHERE conversation_id=? AND type='tool_use' AND json_valid(payload)
+           AND json_extract(payload, '$.parent_tool_use_id') IN (SELECT value FROM json_each(?))`,
+      )
+      .all(id, JSON.stringify(parents)) as { toolUseId: string; parent: string }[];
+    const update = this.sqlite.prepare(
+      "UPDATE timeline_entries SET agent_id=? WHERE conversation_id=? AND tool_use_id=?",
+    );
+    for (const { toolUseId, parent } of calls)
+      update.run(this.timelineAgent(id, parent), id, toolUseId);
   }
   stageAccepted(instruction: AcceptedInstruction): void {
     this.sqlite

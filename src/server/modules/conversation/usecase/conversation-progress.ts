@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import { lastActionInTurn } from "../../../../shared/activity/last-action";
 import { resolveStage, type ActivityEvent } from "../../../../shared/activity/stage";
-import type { ProgressResponse, Timeline } from "../../../../shared/progress/schema";
+import type { ProgressResponse } from "../../../../shared/progress/schema";
 import type {
   ProgressConversation,
   ProgressDependencies,
@@ -66,32 +66,10 @@ export function treeProgress(
   ids: readonly string[],
   deps: ProgressDependencies,
 ): Map<string, TreeProgress> {
-  const plans = deps.repository.readTimelineSnapshot((reader) => reader.timelinePlans(ids));
+  const summaries = deps.repository.readTimelineSnapshot((reader) => reader.summaries(ids));
   const progress = new Map<string, TreeProgress>();
-  if (plans.isErr()) return progress;
-  for (const [id, journal] of plans.value) {
-    const timeline = replayTimeline({ journal });
-    const tree = timeline.trees.find((t) => t.id === timeline.defaultTreeId);
-    if (tree === undefined) continue;
-    progress.set(id, {
-      progress: tree.completed * 100,
-      task: activeLeafTask(timeline.tasks, tree.id),
-      startedAt: tree.startedAt,
-    });
-  }
+  if (summaries.isErr()) return progress;
+  for (const [id, { completed, task, startedAt }] of summaries.value)
+    progress.set(id, { progress: completed * 100, task, startedAt });
   return progress;
-}
-
-function activeLeafTask(tasks: Timeline["tasks"], treeId: string): string | null {
-  const inTree = new Set([treeId]);
-  const parents = new Set(tasks.flatMap((task) => (task.parent === null ? [] : [task.parent])));
-  for (const task of tasks) {
-    if (task.parent === null || !inTree.has(task.parent)) continue;
-    inTree.add(task.id);
-  }
-  return (
-    tasks.find(
-      (task) => inTree.has(task.id) && !parents.has(task.id) && task.status === "in_progress",
-    )?.title ?? null
-  );
 }

@@ -82,7 +82,7 @@ import { createIssueWorkspace } from "./pages/issue/issue-workspace";
 import { createPrApi } from "./pages/issue/pr-api";
 import { createWorktreeApi } from "./lib/worktree-api";
 import { createWorktreeWorkspace, homeTerminalRecord } from "./lib/worktree-workspace";
-import { watchVisibility } from "./lib/visibility";
+import { tabVisibility, watchVisibility } from "./lib/visibility";
 import { createUsageWindowsApi } from "./lib/status-line/api";
 import { createStatusLineSource } from "./lib/status-line/use-status-line";
 import { ShownWorking } from "./lib/conversation/work-monitor";
@@ -394,7 +394,12 @@ function startDesktop(
   const inboxApi = createInboxApi(request);
   const inbox = new InboxStore(
     inboxApi,
-    { ...timer, now: () => Date.now(), storage: window.sessionStorage },
+    {
+      ...timer,
+      now: () => Date.now(),
+      storage: window.sessionStorage,
+      visibility: tabVisibility(document),
+    },
     notifications.updateTitle,
   );
   const stopInboxNavigation = registerInboxNavigation(controller, inbox);
@@ -440,7 +445,7 @@ function startDesktop(
         issues.screenProject(route) ??
         worktrees.screenProject(route) ??
         settingsProject(inbox.projects, route),
-      lifecycle: { api: createLifecycleApi(request), closing },
+      lifecycle: { api: createLifecycleApi(request), closing, visibility: tabVisibility(document) },
       resumeApi: createResumeApi(request),
       notifications: center,
       settingsChanged: settings.refreshInBackground,

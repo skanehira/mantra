@@ -8,6 +8,7 @@ import { startDatabase } from "../shared/db/startup";
 import { readEnvironment } from "../shared/env";
 import { createLogger } from "../shared/log";
 import { startRunnerApp } from "./app";
+import { copyTimelineEntries } from "./modules/conversation/adapter/sqlite-conversation-store";
 
 const startedAt = systemClock.now();
 const environment = readEnvironment("runner", process.env, homedir(), (path) => {
@@ -43,6 +44,13 @@ if (database.isErr()) {
 }
 
 const openedDatabase = database.value;
+try {
+  copyTimelineEntries(openedDatabase.sqlite);
+} catch (error) {
+  log({ level: "error", component: "runner", message: "計画の操作を写せませんでした。", error });
+  openedDatabase.close();
+  process.exit(1);
+}
 export const runnerApp = await startRunnerApp({
   database: database.value,
   timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),

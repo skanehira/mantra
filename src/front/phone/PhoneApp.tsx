@@ -83,6 +83,7 @@ import {
 } from "./screens/ImprovementScreens";
 import { createImprovementsApi, createImprovementsStore } from "../lib/improvements-api";
 import { createUnsentStore } from "./unsent-store";
+import { tabVisibility } from "../lib/visibility";
 
 type Flag = {
   snapshot(this: void): boolean;
@@ -462,6 +463,7 @@ export function mountPhone(): void {
     now,
     schedule,
     storage: window.sessionStorage,
+    visibility: tabVisibility(document),
   });
   const api = createConversationApi(request);
   const env = { clientId: ulid(), id: ulid, now, monotonicNow: () => performance.now(), schedule };
