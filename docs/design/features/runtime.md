@@ -105,7 +105,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | テーブル・列 | 書くプロセス | 理由 |
 | --- | --- | --- |
-| `conversations` の行の作成、`session_id`、`cwd`、`worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_activity_at`、`title`、`background_tasks`、`background_wait` | ランナー | 会話を始められないときに行を残さない。状態は AI の出力から決まる。`cwd` と `worktree_id` は、worktree の削除のときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
+| `conversations` の行の作成、`session_id`、`cwd`、`worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_activity_at`、`title`、`title_edited_at`、`background_tasks`、`background_wait` | ランナー | 会話を始められないときに行を残さない。状態は AI の出力から決まる。`cwd` と `worktree_id` は、worktree の削除のときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
 | `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときと作業場所を切り替えたときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
 | `conversations` の `stage`、`stage_changed_at` | ランナー | AI がアプリのツールで知らせる (`features/work-monitor.md`「開発者が始めた会話の工程」)。開き直すときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
@@ -198,6 +198,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/conversations/:id/answers/checked` | 未回答の確認を受けた回答を照合して送る | `request_id`、`question_seq`、`draft_revision?`、`answers` | `/conversations/:id/answers` と同じ |
 | POST | `/conversations/:id/permissions/:requestId` | 許可の確認に答える | `behavior` (`allow` / `deny`)、`message?` | `seq` |
 | GET | `/conversations/:id/commands` | スキルとスラッシュコマンドの候補。一覧が無いときは待たずに返し、裏で取る (「Agent SDK を包む Port」の「候補の一覧」) | なし | `commands` (`name` は先頭の `/` を含まない名前、`description`)、`loading` |
+| POST | `/conversations/:id/title` | 会話の題名を変える (`features/conversation.md`「開発者が題名を変える」) | `title` (画面のサーバーで検査済み) | `title` |
 | POST | `/conversations/:id/provider` | 開発者が始めた会話のプロバイダーを変更する (`features/provider.md`「会話の設定」) | `provider`、`expected_revision` | `provider`、`provider_revision` |
 | POST | `/conversations/:id/workspace` | 開発者が始めた会話の作業ディレクトリを切り替える。開いている実行を閉じる (`features/worktree-terminal.md`「作業場所の切り替え」) | `cwd`、`worktree_id?`、`attempt?` (要求 ID と有効期限) | `cwd` |
 | POST | `/conversations/:id/release` | 実行を手放し、利用枠の戻りを待つタイマーを外す | なし | `run_state` |
@@ -293,7 +294,7 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、要約した題名、開発者が始めた会話の工程)
+- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程)
 - `conversation_auto_closed` は、issue を作った会話をランナーが自動で閉じたときに、`auto_closed` の記録の `conversation` より先に出す。画面のサーバーは、会話とスレッドの通知を取り下げ、続けて会話の worktree を消す (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」「閉じた会話の worktree を消す」)
 - ランナーは、`settings` の `usage.windows` か `usage.windows.codex` を書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
@@ -877,7 +878,7 @@ type ClientMessage =
 | `status_line` | ステータスラインの値 (`features/status-line.md`) | ランナー |
 | `background_tasks` | バックグラウンドのタスクの数 (本書「数の変わり方」) | ランナー |
 | `background_wait` | 待っている内訳 (本書「待っている内訳」) | ランナー |
-| `title` | 要約した会話の題名 (`features/conversation.md`「会話の題名」) | ランナー |
+| `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
 | `stage` | 開発者が始めた会話の工程 (`features/work-monitor.md`「開発者が始めた会話の工程」) | ランナー、画面のサーバー (開き直しで工程を空にしたとき) |
 
 `app` の `notification` と `notification_dismissed` の `payload` の形は `features/notices.md`「配信」が正本である。
@@ -1387,7 +1388,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 3. 判定し直し: 中断を待つあいだに 1 の記録を保存していたら、取り消さない。そのあとの `turn_end` と `stopped` は、止める操作と同じに記録し、会話を `stopped` (`user`) にする。409 (「AI が応答を始めたので、取り消せません。AI を止めました」) にする
 4. 作り直し: 実行を閉じる。`first` が偽なら、`resumeAt` に `{ sessionAt: resume_at, dropsTurn: sdk_uuid }` (Codex の会話では `turnId: turn_id` も) を渡して開き直し、`initializationResult()` を待って作り直しが通ったかを確かめる。`first` が真なら、`session_id` を空にし、次の発言で新しい会話として開く
 5. 作り直しが断られたら (`Resume rejected by --resume-drops-turn:` か `No message found with message.uuid of:` で始まる失敗。Codex の会話では作り直しの失敗のすべて)、`resume` だけで開き直し、会話を `stopped` (`user`) にして `stopped` を書き、409 にする
-6. 記録: `retracted` を書き、`run_state`・`stop_reason`・`resets_at` を `before` に戻す。`before` が利用枠切れで、戻る時刻が先なら、利用枠の戻りのタイマーを付け直す。`first` が真でプロバイダーの変更を記録していない場合は、最初の指示から付けた題名を空に戻す (次に届いた発言から付け直す)
+6. 記録: `retracted` を書き、`run_state`・`stop_reason`・`resets_at` を `before` に戻す。`before` が利用枠切れで、戻る時刻が先なら、利用枠の戻りのタイマーを付け直す。`first` が真で、プロバイダーの変更を記録しておらず、開発者が題名を変えていない (`title_edited_at` が空) 場合は、最初の指示から付けた題名を空に戻す (次に届いた発言から付け直す)
 7. 書きかけへの戻し: 取り消した発言の文と画像を書きかけに戻す。戻し方は、預けた指示を取り消したときと同じにする (`features/conversation.md`「指示を届ける規則」)
 
 2 で番を中断したら、7 まで途中で抜けない。中断した番の `turn_end` は記録しないので、途中で抜けると会話が `working` のまま、動く番の無い状態で残るためである。

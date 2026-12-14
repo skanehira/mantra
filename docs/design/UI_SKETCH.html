@@ -2396,6 +2396,24 @@ function WaitingStrip({ unresponsive }) {
   );
 }
 
+/* 会話の題名の欄 (conversation.md「会話の題名」)。titleDemo の draft で書き換え中を、error で保存の失敗を最初から描く */
+function ConversationTitleDemo({ title, titleDemo }) {
+  const [saved, setSaved] = useState(title);
+  const [draft, setDraft] = useState(titleDemo?.draft ?? title);
+  const [error, setError] = useState(titleDemo?.error ?? null);
+  const next = draft.trim();
+  const invalid = [...next].length > 100 ? "題名は 100 文字までです。" : /[\r\n\u2028\u2029\u0000-\u001f\u007f]/.test(next) ? "題名は 1 行で入力してください。" : null;
+  const changed = next !== "" && next !== saved && !invalid;
+  return <form data-sketch-change="rename:題名の欄" onSubmit={(e) => { e.preventDefault(); if (changed) { setSaved(next); setDraft(next); setError(null); } }} className="space-y-1 pb-3 mb-3 border-b border-line">
+    <label htmlFor="conversation-title" className="block mb-1 text-[13px] font-medium">題名</label>
+    <div className="flex gap-2">
+      <input id="conversation-title" value={draft} onChange={(e) => { setDraft(e.target.value); setError(null); }} className="flex-1 min-w-0 h-11 px-3 rounded-lg border border-line bg-surface text-[15px]" />
+      <button type="submit" disabled={!changed} className="h-11 px-4 rounded-lg bg-accent text-ground text-[14px] font-bold disabled:bg-raised disabled:text-muted">変える</button>
+    </div>
+    {(error || invalid) && <p role="alert" className="text-[13px] text-wait">{error || invalid}</p>}
+  </form>;
+}
+
 function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
   const [chosen, setChosen] = useState(preferred || current);
   const changed = chosen !== current;
@@ -4262,6 +4280,7 @@ function PC() {
       {providerMenu && <div className="absolute inset-0 bottom-7 z-20 bg-black/40 px-4 pt-24" onMouseDown={(e) => { if (e.target === e.currentTarget) setProviderMenu(null); }}>
         <div role="dialog" aria-label="会話の設定" aria-modal="true" onKeyDown={(e) => e.stopPropagation()} className="mx-auto w-full max-w-md rounded-lg border border-line bg-surface p-4 shadow-float">
           <div className="flex justify-between items-center mb-3"><h2 className="text-[14px] font-bold">会話の設定</h2><button onClick={() => { setProviderMenu(null); views.current[focus]?.focus(); }} className="rounded text-[13px] text-muted px-2 py-1 hover:bg-raised">閉じる</button></div>
+          <ConversationTitleDemo title={convName(v)} titleDemo={providerMenu.title} />
           <ConversationSettingsDemo key={currentProvider} current={currentProvider} preferred={providerMenu.preferred}
             blocked={v.s === "issue" ? "この会話ではプロバイダーを切り替えられません。" : working || (rich && !ansSent) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
             onSave={(value) => { setProviders((old) => ({ ...old, [goKey(v)]: [...providerChanges, value] })); setProviderMenu({}); }} />
@@ -4609,6 +4628,7 @@ function Phone() {
   const [sheet, setSheet] = useState(() => once("phone.sheet"));
   const [phoneProviders, setPhoneProviders] = useState(() => once("phone.providers") || {});
   const [providerPreferred] = useState(() => once("phone.providerPreferred"));
+  const [phoneTitleDemo] = useState(() => once("phone.titleDemo"));
   const phoneProviderKey = s.x ? goKey(s.x.go) : "";
   const phoneProviderChanges = phoneProviders[phoneProviderKey] || [];
   const phoneProvider = phoneProviderChanges.at(-1) || "Claude Code";
@@ -4984,6 +5004,7 @@ function Phone() {
         <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a="スレッド" b={`${threads.length} 件`} onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="料金・コンテキスト・利用枠" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-provider:設定を開く" className="block"><Item a="会話の設定" b={phoneProvider} onClick={() => setSheet("provider")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
       </PSheet>}
       {sheet === "provider" && <PSheet onClose={closeSheet} title="会話の設定">
+        <ConversationTitleDemo title={s.x.title.replace(/^(会話|スレッド): /, "")} titleDemo={phoneTitleDemo} />
         <ConversationSettingsDemo key={phoneProvider} current={phoneProvider} preferred={providerPreferred === phoneProvider ? null : providerPreferred}
           blocked={s.x.go.s === "issue" ? "この会話ではプロバイダーを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
           onSave={(value) => { setPhoneProviders((old) => ({ ...old, [phoneProviderKey]: [...phoneProviderChanges, value] })); }} />
@@ -5225,6 +5246,10 @@ const SKETCH_VIEWS = {
   "pc-home--tree-long": pc({ s: "home" }, null, { keep: { "pc.longTitle": true }, once: { "pc.focus": "tree" } }),
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
   "pc-conv--provider": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { preferred: "Codex" } } }),
+  "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": {} } }),
+  "pc-conv--settings-title": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限" } } } }),
+  "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
+  "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),
@@ -5358,6 +5383,8 @@ const SKETCH_VIEWS = {
   "phone-chat--stock-files": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "指示", "phone.sel": "p1", "phone.note": "見て。@src", "phone.completion": "stock" } }),
   "phone-chat--more": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "more" } }),
   "phone-chat--provider": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider", "phone.providerPreferred": "Codex" } }),
+  "phone-chat--settings": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider" } }),
+  "phone-chat--settings-title": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider", "phone.titleDemo": { draft: "決済 API のリトライ上限" } } }),
   "phone-chat--provider-changed": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.providers": { [goKey(LIST[5].go)]: ["Codex"] } } }),
   "phone-chat--sent": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sent": "期限は設定で変えられるようにして" } }),
   "phone-chat--images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.attach": true } }),

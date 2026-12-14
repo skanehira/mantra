@@ -1104,7 +1104,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 画像のモーダルに加え、開く機能が中身とキーの動きを決めるモーダルを使える。各モーダルの操作は次の機能設計書に従う。
 
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
-- 会話の設定は `features/provider.md`「会話の設定」
+- 会話の設定は `features/provider.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
 - 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 切り替えの窓は `features/switcher.md`

@@ -925,3 +925,14 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 型だけで確かめたこと: 利用枠切れは `turn/completed` の `turn.error.codexErrorInfo` (`usageLimitExceeded`・`rateLimitExceeded` など) に、一時の失敗は `error` の知らせの `willRetry` に出る。サブエージェントは `collabAgentToolCall` (`receiverThreadIds` に相手のスレッド) と `subAgentActivity` の item に出る。PoC ではサブエージェントを起動させられなかったので、サブエージェントのスレッドの知らせが同じ接続に届くかは分からない。0.175.0 の型は 0.172.0 から足されただけで、消えたものは無かった
 - 結論: Claude Code の会話で使う機能は、app-server ですべて作れる。書きかけの文、ツールと差分、許可の確認、選択式の質問、アプリのツール、番の途中の指示、停止、再開、分岐、作り直し、スキル、利用枠、モデルの一覧、小さい呼び出しが当たる。`@openai/codex-sdk` は `codex exec` を番ごとに起動するだけで、承認の要求をすぐに断るので使わない
 - 推奨アプローチ: `features/provider.md`「Codex の実行」のとおり、会話の実行ごとに app-server を 1 つ起動し、`experimentalApi` を宣言して、`dynamicTools` でアプリのツールを渡す。スレッドの `config` で `projects.<cwd>.trust_level` を渡す。`@openai/codex` は確かめた 0.172.0 に固定し、上げるときは手元の Codex CLI で確かめる
+
+### agent-rename — verified (confidence 0.8)
+- 検証日: 2026-12-14
+- 観測した事実: Agent SDK 0.3.332 と codex-cli 0.177.1 で、エージェント側の会話の題名を外から書けるかを確かめた
+  - Claude Code: `title` を付けて始めた会話を開いたまま、外から `renameSession(sessionId, title, { dir: cwd })` を呼んだ。次の番の後も、実行を閉じた後も、`getSessionInfo` の `customTitle` と `summary` は新しい題名のままだった。開いている実行が書き足す `custom-title` の行も、新しい題名だった。`resume` で開き直した会話で同じことをしても、新しい題名が残った
+  - Claude Code: sukuna が SDK で始めた会話にも、Claude Code が自分で付けた題名 (`ai-title`) が書かれ、sukuna の題名とは別の文になっていた。`customTitle` は `ai-title` より優先して一覧に出る
+  - Codex: `thread/name/set` は、番を終えて開いているスレッドにも、別の app-server のプロセスで読み込んでいないスレッドにも通った。スレッドを開いている実行とは別のプロセスから書いても、開いている実行の `thread/read` は新しい名前を返し、次の番の後も残った。名前は `~/.codex/session_index.jsonl` にも書き足された
+  - Codex: sukuna が app-server で始めたスレッドは、`source` が `vscode`、`originator` が `sukuna` で、名前は null だった
+  - Claude Code: `listSessions` を `includeProgrammatic: false` (端末の `/resume` と同じ条件) で読むと、sukuna が SDK で始めた会話は出なかった。`true` にすると出た
+- 結論: どちらのプロバイダーでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
+- 推奨アプローチ: 題名は sukuna の中だけで持ち、エージェント側には書き込まない (`features/conversation.md`「エージェント側の題名」)
