@@ -202,6 +202,7 @@ export type BufferProps = {
   restorePosition?: boolean;
   temporary?: boolean;
   ready?: boolean;
+  menuStart?: number;
   onReady: (handle: BufferHandle) => void;
 };
 
@@ -565,6 +566,7 @@ export function Buffer({
   restorePosition = true,
   temporary = false,
   ready = true,
+  menuStart = 1,
   onReady,
 }: BufferProps) {
   const controller = useContext(BufferControllerContext);
@@ -589,6 +591,7 @@ export function Buffer({
     display,
     followTail,
     scrollPastEnd,
+    menuStart,
     onReady,
   });
 
@@ -597,7 +600,7 @@ export function Buffer({
     if (host === null) return;
     const config = configRef.current;
     let contentReady = ready;
-    const content = createContent(numberMenus(config.lines));
+    const content = createContent(numberMenus(config.lines, config.menuStart));
     const initial = initialLine(config.lines, config.startLine);
     const display = new Compartment();
     let rememberSelection = () => {};
@@ -793,7 +796,7 @@ export function Buffer({
       if (viewRef.current !== view) return;
       const batch = batchRef.current;
       const base = batch?.content ?? view.state.field(bufferField).content;
-      const op = numberMenuOperation(base, build(base));
+      const op = numberMenuOperation(base, build(base), config.menuStart);
       const changes = ChangeSet.of(op.specs, contentText(base).length, BUFFER_LINE_SEPARATOR);
       const operation = {
         intent: typeof intent === "function" ? intent(base) : intent,
@@ -1095,7 +1098,7 @@ export function Buffer({
       replaceAll(allLines, { ready = true, missingCursorTarget, position } = {}) {
         enqueue(
           { kind: "replaceAll", missingCursorTarget, position },
-          (base) => replaceAllLines(base, numberMenus(allLines)),
+          (base) => replaceAllLines(base, numberMenus(allLines, config.menuStart)),
           ready,
         );
       },

@@ -113,30 +113,40 @@ export function createRecapRepository(database: () => Database): RecapRepository
         internal,
       )(),
     saveRead: (id, input) =>
-      Result.fromThrowable(() => {
-        const db = database();
-        const exists = db
-          .select({ id: conversations.id })
-          .from(conversations)
-          .where(eq(conversations.id, id))
-          .get();
-        if (!exists) return false;
-        if (input.readSeq === undefined && input.position === undefined) return true;
-        return (
-          db
-            .update(conversations)
-            .set({
-              ...(input.readSeq === undefined
-                ? {}
-                : {
-                    lastReadSeq: sql`max(${conversations.lastReadSeq}, min(${input.readSeq}, ${conversations.lastSeq}))`,
-                  }),
-              ...(input.position === undefined ? {} : { lastPosition: input.position }),
-            })
-            .where(eq(conversations.id, id))
-            .run().changes > 0
-        );
-      }, internal)(),
+      Result.fromThrowable(
+        () =>
+          database().transaction((db) => {
+            const read = () =>
+              db
+                .select({
+                  kind: conversations.kind,
+                  parentId: conversations.parentConversationId,
+                  lastReadSeq: conversations.lastReadSeq,
+                })
+                .from(conversations)
+                .where(eq(conversations.id, id))
+                .get();
+            const before = read();
+            if (!before) return undefined;
+            if (input.readSeq !== undefined || input.position !== undefined)
+              db.update(conversations)
+                .set({
+                  ...(input.readSeq === undefined
+                    ? {}
+                    : {
+                        lastReadSeq: sql`max(${conversations.lastReadSeq}, min(${input.readSeq}, ${conversations.lastSeq}))`,
+                      }),
+                  ...(input.position === undefined ? {} : { lastPosition: input.position }),
+                })
+                .where(eq(conversations.id, id))
+                .run();
+            const advanced = (read()?.lastReadSeq ?? before.lastReadSeq) > before.lastReadSeq;
+            return {
+              advancedThreadOf: advanced && before.kind === "thread" ? before.parentId : null,
+            };
+          }),
+        internal,
+      )(),
     dismissQuestion: (id, questionId) =>
       Result.fromThrowable(
         () =>

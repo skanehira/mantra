@@ -21,6 +21,7 @@ export type StockError = {
   message: string;
 };
 export type StockRecord = Omit<StockItem, "stale">;
+export type ThreadRecord = Omit<Thread, "latestAnswer"> & { latestAnswerText: string | null };
 export type StockConversation = {
   id: string;
   kind: string;
@@ -38,7 +39,7 @@ export interface StockRepositoryPort {
     to: StockState,
     text?: string,
   ): Result<StockRecord | undefined, StockError>;
-  threads(id: string): Result<Thread[], StockError>;
+  threads(id: string): Result<ThreadRecord[], StockError>;
   finishTransaction<T>(operation: (store: ThreadFinishStore) => T): Result<T, StockError>;
   close(id: string, at: number, token: string): Result<boolean, StockError>;
 }

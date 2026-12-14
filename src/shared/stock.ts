@@ -139,6 +139,8 @@ export const threadSchema = z.strictObject({
   runState: runStateSchema,
   closedAt: z.number().int().nullable(),
   lastActivityAt: z.number().int().nullable(),
+  latestAnswer: z.string().nullable(),
+  unread: z.boolean(),
 });
 export type Thread = z.infer<typeof threadSchema>;
 export const threadsResponseSchema = z.strictObject({ threads: z.array(threadSchema) });

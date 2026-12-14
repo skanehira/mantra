@@ -61,6 +61,7 @@ async function fixture() {
     recap: createRecapDependencies(
       () => database.db,
       () => {},
+      () => {},
     ),
   });
   cleanups.push(async () => {

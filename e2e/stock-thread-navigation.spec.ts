@@ -203,7 +203,8 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expect(thread.getByText("30 分が予約の有効期限です。", { exact: true })).toBeVisible();
   await capture(page, "送った直後に右のウィンドウに開いた、引用と回答を表示した質問スレッド");
 
-  await press("1", "Enter");
+  await expect(thread.getByRole("button", { name: "確定事項をまとめて終える" })).toBeVisible();
+  await press("2", "Enter");
   await expect(page.getByRole("textbox", { name: "確定事項", exact: true })).toBeFocused();
   await capture(page, "確定事項の案が入った入力欄");
   await press("Escape", "Enter");

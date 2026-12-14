@@ -2950,6 +2950,8 @@ describe("ストックとスレッド API", () => {
         runState: "idle",
         closedAt: id === "t2" ? 50 : null,
         lastActivityAt: 99,
+        latestAnswer: null,
+        unread: false,
       })),
     });
     const stock = await request("/api/conversations/c/stock");
@@ -2975,6 +2977,8 @@ describe("ストックとスレッド API", () => {
           runState: "idle",
           closedAt: 50,
           lastActivityAt: 99,
+          latestAnswer: null,
+          unread: false,
         },
       ],
     });
@@ -2992,6 +2996,55 @@ describe("ストックとスレッド API", () => {
       }),
     ]);
   });
+  function threadEvent(id: string, seq: number, type: string, payload: unknown) {
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversation_events (conversation_id,seq,type,payload,created_at) VALUES (?,?,?,?,?)",
+      )
+      .run(id, seq, type, JSON.stringify(payload), seq);
+  }
+  async function listedThread(id: string) {
+    const { threads } = threadsResponseSchema.parse(
+      await (await request("/api/conversations/c/threads")).json(),
+    );
+    return threads.find((entry) => entry.id === id);
+  }
+  it("スレッドの一覧の最新の回答は、サブエージェントの発言を除いた最後の AI の発言の抜粋にする", async () => {
+    thread("t");
+    threadEvent("t", 1, "assistant_text", { text: "最初の回答", parent_tool_use_id: null });
+    threadEvent("t", 2, "assistant_text", { text: "## 結論\n本文", parent_tool_use_id: null });
+    threadEvent("t", 3, "assistant_text", { text: "下の作業", parent_tool_use_id: "task" });
+    threadEvent("t", 4, "user_message", { text: "返事", origin: "developer", images: [] });
+    expect((await listedThread("t"))?.latestAnswer).toBe("結論");
+  });
+  it.each([
+    {
+      type: "user_message",
+      payload: { text: "返事", origin: "developer", images: [] },
+      unread: false,
+    },
+    { type: "retracted", payload: { seq: 1, client_id: "x" }, unread: false },
+    { type: "background_tasks", payload: { tasks: [] }, unread: false },
+    { type: "subagent_started", payload: { task_id: "x" }, unread: false },
+    { type: "subagent_ended", payload: { task_id: "x" }, unread: false },
+    {
+      type: "tool_result",
+      payload: { tool_use_id: "x", parent_tool_use_id: "task" },
+      unread: false,
+    },
+    { type: "tool_result", payload: { tool_use_id: "x" }, unread: true },
+  ])(
+    "スレッドの既読の位置より後に $type ($payload) があると、一覧の未読は $unread",
+    async ({ type, payload, unread }) => {
+      thread("t");
+      threadEvent("t", 1, "assistant_text", { text: "回答", parent_tool_use_id: null });
+      threadEvent("t", 2, type, payload);
+      database.sqlite
+        .prepare("UPDATE conversations SET last_read_seq=1, last_seq=2 WHERE id='t'")
+        .run();
+      expect((await listedThread("t"))?.unread).toBe(unread);
+    },
+  );
   it("ランナーが不通なら終了を503で断りスレッドの保存状態を変えない", async () => {
     thread();
     link.stop();

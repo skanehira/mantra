@@ -154,7 +154,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
   const windows = { usage: emptyUsageWindowsResponse, now: clock.now() };
   let ids = 0;
   const api = {
-    get: vi.fn(async () => structuredClone(data)),
+    get: vi.fn(async (_id: string) => structuredClone(data)),
     events: vi.fn(async (_id: string, after: number) => ({
       events: events.filter((event) => event.seq > after),
       lastSeq: events.at(-1)?.seq ?? 0,

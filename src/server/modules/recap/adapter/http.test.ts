@@ -11,6 +11,7 @@ import { openDatabase } from "../../../../shared/db/open";
 import { createApp } from "../../../app";
 import { incomingWith } from "../../identity/test-support";
 import { createRecapDependencies } from "./dependencies";
+import { createStockRepository } from "../../stock/adapter/stock-repository";
 import { recapResponseSchema } from "../../../../shared/recap/api";
 import type { RecapDependencies } from "../domain/ports";
 import { directoriesIn } from "../../../../test/directories";
@@ -23,6 +24,7 @@ describe("会話の直近と既読の API", () => {
   let root: string;
   let deps: RecapDependencies;
   let notices: string[];
+  let threadNotices: string[];
   beforeEach(() => {
     home = createTempHome();
     database = openMigratedDatabase(home);
@@ -39,9 +41,11 @@ describe("会話の直近と既読の API", () => {
       )
       .run(join(home, "worktree"));
     notices = [];
+    threadNotices = [];
     deps = createRecapDependencies(
       () => database.db,
       (id) => notices.push(id),
+      (id) => threadNotices.push(id),
     );
   });
   afterEach(() => {
@@ -404,6 +408,53 @@ describe("会話の直近と既読の API", () => {
       ).toEqual(expected);
     }
     expect(notices).toEqual(["c", "c", "c", "c"]);
+    expect(threadNotices).toEqual([]);
+  });
+  it("（US-021）スレッドの既読の位置が進むと、元の会話の購読に threads の変化が届き、一覧の未読が消える。進まなければ届かない", async () => {
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversations (id,project_id,kind,cwd,title,parent_conversation_id,last_seq) VALUES ('t','p','thread',?,'質問','c',1)",
+      )
+      .run(root);
+    database.sqlite
+      .prepare(
+        "INSERT INTO stock_items (id,conversation_id,kind,text,quote,state,thread_conversation_id) VALUES ('q','c','question','質問',?,'sent','t')",
+      )
+      .run(JSON.stringify({ kind: "terminal", mode: "line", text: "引用" }));
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversation_events (conversation_id,seq,type,payload,created_at) VALUES ('t',1,'assistant_text',?,1)",
+      )
+      .run(JSON.stringify({ text: "回答", parent_tool_use_id: null }));
+    const hub = new WsHub(database.sqlite);
+    const sent: ServerMessage[] = [];
+    const client: HubClient = {
+      bufferedAmount: 0,
+      send: (data) => sent.push(JSON.parse(data)),
+      close: () => {},
+    };
+    hub.add(client);
+    hub.receive(client, { op: "subscribe", topic: "conversation:c" });
+    sent.length = 0;
+    deps = createRecapDependencies(
+      () => database.db,
+      () => {},
+      (id) => hub.conversationParts(id, ["threads"]),
+    );
+    const unread = () =>
+      createStockRepository(() => database.db)
+        .threads("c")
+        ._unsafeUnwrap()
+        .map((thread) => thread.unread);
+    expect(unread()).toEqual([true]);
+
+    expect((await request("t/read", "POST", { readSeq: 1 })).status).toBe(204);
+    expect((await request("t/read", "POST", { readSeq: 1, position: 3 })).status).toBe(204);
+
+    expect(sent).toEqual([
+      { topic: "conversation:c", seq: 20, type: "changed", payload: { parts: ["threads"] } },
+    ]);
+    expect(unread()).toEqual([false]);
   });
   it.each([
     ["GET", "missing/recap"],

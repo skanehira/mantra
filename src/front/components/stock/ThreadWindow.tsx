@@ -1,10 +1,11 @@
-import { useEffectEvent, useMemo, useRef, useSyncExternalStore } from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 表示中のスレッドだけを購読し、スレッド用のキーと入力欄を登録する
+import { useCallback, useEffectEvent, useMemo, useRef, useSyncExternalStore } from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 表示中のスレッドだけを購読し、スレッド用のキーと入力欄とウィンドウの外のボタンを登録する
 import { useEffect } from "react";
 import useSWR from "swr";
 import type { Quote } from "../../../shared/stock";
 import { isThreadRight } from "../../buffer/right-window";
-import type { BufferController } from "../../buffer/controller";
+import type { BufferController, OuterButton } from "../../buffer/controller";
+import { firstKeys } from "../../buffer/hints";
 import { ConversationSettingsButton } from "../conversation/ConversationSettings";
 import { Buffer } from "../../buffer/Buffer";
 import { Frame } from "../../buffer/Frame";
@@ -17,7 +18,14 @@ import { conversationDisplay } from "../../pages/conversation/tool-images";
 import type { StockSession } from "../../lib/stock/session";
 import { FileBuffer } from "../files/FileBuffer";
 import type { LifecycleFeed } from "../lifecycle/use-lifecycle";
-import { quotePreview } from "./StockWindow";
+import { threadListView } from "./ThreadList";
+import {
+  openingQuestionBody,
+  ThreadHead,
+  type ObserveOverflow,
+  threadElapsed,
+  threadStatus,
+} from "./thread-parts";
 
 export const stockThreadView = "stock-thread";
 const singleLine = (value: string) => value.split(/\r?\n/, 1)[0];
@@ -46,6 +54,8 @@ export function ThreadWindow({
   jump,
   finished,
   missing,
+  now,
+  observeQuestion,
 }: {
   session: ConversationSession;
   id: string;
@@ -58,6 +68,8 @@ export function ThreadWindow({
   jump(this: void, quote: Quote): void | Promise<void>;
   finished(this: void): void;
   missing(this: void, id: string, parent: string): void;
+  now(this: void): number;
+  observeQuestion: ObserveOverflow;
 }) {
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
   const parent = useSyncExternalStore(stock.subscribe, stock.snapshot, stock.snapshot);
@@ -155,7 +167,10 @@ export function ThreadWindow({
         const current = completedProposal(session.eventRecords());
         if (!mayPresent(selected)) return;
         if (current?.seq !== seq || current.text !== proposal) {
-          controller.notify("案の記録が変わりました。メニューからもう一度開いてください", "error");
+          controller.notify(
+            "案の記録が変わりました。「確定事項をまとめて終える」からもう一度開いてください",
+            "error",
+          );
           return;
         }
         openProposal(proposal);
@@ -186,7 +201,7 @@ export function ThreadWindow({
       const title = session.snapshot().data?.conversation.title;
       controller.options.notifyTab?.("proposal", {
         title: `スレッド: ${title || "(題名なし)"}`,
-        body: "確定事項の案が届きました。スレッドのメニューから開けます",
+        body: "確定事項の案が届きました。スレッドの「確定事項をまとめて終える」から開けます",
         level: "info",
         url: `/conversations/${encodeURIComponent(stock.id)}?thread=${encodeURIComponent(id)}`,
       });
@@ -212,119 +227,105 @@ export function ThreadWindow({
     };
   }, [ready, session, subscribeThread, mutate]);
 
-  const { head, footer } = useMemo((): { head: LineInfo[]; footer: LineInfo[] } => {
-    const failure =
-      error instanceof Error ? singleLine(error.message) : "スレッドを読めませんでした";
-    if (!ready || !snapshot.data)
-      return {
-        head: error
-          ? [{ kind: "note", text: failure }]
-          : [{ kind: "skeleton", text: "読み込み中" }],
-        footer: [],
-      };
-    const conversation = snapshot.data.conversation;
-    const input = session
-      .eventRecords()
-      .find((event) => event.type === "user_message" && event.payload.origin === "stock");
-    const question =
-      original?.text ?? (input?.type === "user_message" ? input.payload.text : conversation.title);
-    const head: LineInfo[] = [
-      { kind: "note", text: `元の会話: ${parentTitle} から分岐` },
-      {
-        kind: "row",
-        text: `質問: ${singleLine(question)}`,
-        ...(quote ? { open: () => jump(quote) } : {}),
-      },
-      ...(quote ? quotePreview(quote) : []),
-    ];
-    const footer: LineInfo[] =
-      conversation.closedAt === null
+  const failure = error instanceof Error ? singleLine(error.message) : "スレッドを読めませんでした";
+  const conversation = ready ? snapshot.data?.conversation : undefined;
+  const input = conversation
+    ? session
+        .eventRecords()
+        .find((event) => event.type === "user_message" && event.payload.origin === "stock")
+    : undefined;
+  const question =
+    original?.text ??
+    (input?.type === "user_message"
+      ? openingQuestionBody(input.payload.text)
+      : (conversation?.title ?? ""));
+  const jumpTo = quote && quote.kind !== "terminal" ? quote : undefined;
+  const proposeFinish = async () => {
+    if (pending.current) return;
+    const proposal: PendingProposal = {
+      ...captureInteraction(),
+      sequence: null,
+      hydrated: false,
+      confirmFromHistory: false,
+    };
+    pending.current = proposal;
+    try {
+      const sequence = await stock.api.propose(id);
+      if (pending.current !== proposal) return;
+      await loadThread();
+      if (pending.current !== proposal) return;
+      if (sequence === null) {
+        const latest = latestUserMessage();
+        if (latest?.type !== "user_message" || latest.payload.origin !== "finish_proposal")
+          throw new Error("受け付けた確定事項の案を記録から確認できませんでした");
+        proposal.sequence = latest.seq;
+        proposal.confirmFromHistory = true;
+      } else {
+        if (session.receivedThrough() < sequence)
+          throw new Error("確定事項の案の記録を読み込めませんでした");
+        proposal.sequence = sequence;
+      }
+      proposal.hydrated = true;
+      processProposal();
+    } catch (failure) {
+      if (pending.current === proposal) pending.current = undefined;
+      throw failure;
+    }
+  };
+  const closeOnly = async () => {
+    await stock.api.close(id);
+    stock.finished();
+    await session.refresh();
+    if (active.current && focused())
+      controller.notify("スレッドを閉じました。元の箇所の印から開けます");
+  };
+  const stopAgent = async () => {
+    pending.current = undefined;
+    await conversations.stop(id);
+    await session.refresh();
+  };
+  const moving =
+    conversation?.runState === "working" ||
+    conversation?.runState === "waiting_answer" ||
+    conversation?.runState === "waiting_permission";
+  const actions: ThreadAction[] = !conversation
+    ? []
+    : conversation.closedAt !== null
+      ? []
+      : moving
         ? [
-            {
-              kind: "menu",
-              text: "確定事項をまとめて終える",
-              main: true,
-              open: async () => {
-                if (pending.current) return;
-                const proposal: PendingProposal = {
-                  ...captureInteraction(),
-                  sequence: null,
-                  hydrated: false,
-                  confirmFromHistory: false,
-                };
-                pending.current = proposal;
-                try {
-                  const sequence = await stock.api.propose(id);
-                  if (pending.current !== proposal) return;
-                  await loadThread();
-                  if (pending.current !== proposal) return;
-                  if (sequence === null) {
-                    const latest = latestUserMessage();
-                    if (
-                      latest?.type !== "user_message" ||
-                      latest.payload.origin !== "finish_proposal"
-                    )
-                      throw new Error("受け付けた確定事項の案を記録から確認できませんでした");
-                    proposal.sequence = latest.seq;
-                    proposal.confirmFromHistory = true;
-                  } else {
-                    if (session.receivedThrough() < sequence)
-                      throw new Error("確定事項の案の記録を読み込めませんでした");
-                    proposal.sequence = sequence;
-                  }
-                  proposal.hydrated = true;
-                  processProposal();
-                } catch (failure) {
-                  if (pending.current === proposal) pending.current = undefined;
-                  throw failure;
-                }
-              },
-            },
-            {
-              kind: "menu",
-              text: "閉じるだけ",
-              open: async () => {
-                await stock.api.close(id);
-                stock.finished();
-                await session.refresh();
-                if (active.current && focused())
-                  controller.notify("スレッドを閉じました。元の箇所の印から開けます");
-              },
-            },
-            ...(conversation.runState === "working"
-              ? [
-                  {
-                    kind: "menu" as const,
-                    text: "このスレッドの AI を止める",
-                    open: async () => {
-                      pending.current = undefined;
-                      await conversations.stop(id);
-                      await session.refresh();
-                    },
-                  },
-                ]
-              : []),
+            { label: "閉じるだけ", open: closeOnly },
+            { label: "AI を止める", open: stopAgent, danger: true },
           ]
-        : [{ kind: "menu", text: "再開する", action: "prompt.open" }];
-    if (error) footer.unshift({ kind: "note", text: failure });
-    return { head, footer };
-  }, [
-    snapshot,
-    ready,
-    error,
-    controller,
-    conversations,
-    id,
-    jump,
-    original,
-    parentTitle,
-    quote,
-    session,
-    stock,
-  ]);
-  useEffect(() => {
-    if (ready) session.surround(head, footer);
-  }, [ready, session, head, footer]);
+        : [
+            { label: "確定事項をまとめて終える", open: proposeFinish },
+            { label: "閉じるだけ", open: closeOnly },
+          ];
+  const before: OuterButton[] = jumpTo ? [{ open: () => jump(jumpTo) }] : [];
+  const bufferMenus = conversation
+    ? session.bodyLines().filter((line) => line.kind === "menu").length
+    : 0;
+  const outerMenu = useEffectEvent(() => ({ before, after: actions }));
+  useEffect(
+    () => controller.registerOuterMenu("right", stockThreadView, () => outerMenu()),
+    [controller],
+  );
+  const showOpeningQuestion = useCallback(
+    (overflowing: boolean) => session.showOpeningQuestion(overflowing),
+    [session],
+  );
+  const reply = {
+    label: conversation?.closedAt === null ? "返信する" : "再開する",
+    open: () => controller.run("prompt.open", controller.context("right")),
+  };
+  const replyKey = firstKeys(controller.entries(), "normal", "prompt.open") ?? "i";
+  const fromList = controller.right.previous()?.view === threadListView;
+  const loadingLines = useMemo(
+    (): LineInfo[] => [
+      error ? { kind: "note", text: failure } : { kind: "skeleton", text: "読み込み中" },
+    ],
+    [error, failure],
+  );
   const title = snapshot.data?.conversation.title;
   return (
     <Frame
@@ -340,25 +341,112 @@ export function ThreadWindow({
         ) : undefined
       }
     >
-      {ready ? (
-        <Buffer
-          side="right"
-          viewName={stockThreadView}
-          lines={head}
-          display={conversationDisplay(id)}
-          onReady={(handle) => {
-            session.surround(head, footer);
-            session.bind(handle);
-          }}
-        />
+      {ready && conversation ? (
+        <>
+          <ThreadHead
+            status={threadStatus(conversation)}
+            elapsed={threadElapsed(
+              { closedAt: conversation.closedAt, lastActivityAt: thread?.lastActivityAt ?? null },
+              now(),
+            )}
+            question={question}
+            parentTitle={parentTitle}
+            quote={quote?.text ?? ""}
+            observeQuestion={observeQuestion}
+            onQuestionOverflow={showOpeningQuestion}
+            action={
+              before.length ? (
+                <ThreadButton
+                  number="1"
+                  label="元の箇所へ"
+                  onPress={() => controller.pressOuter("right", before[0])}
+                />
+              ) : null
+            }
+          />
+          <Buffer
+            side="right"
+            viewName={stockThreadView}
+            lines={emptyLines}
+            menuStart={before.length + 1}
+            display={conversationDisplay(id)}
+            onReady={(handle) => session.bind(handle)}
+            key={before.length}
+          />
+          <div className="shrink-0 border-t border-line bg-ground px-3 py-2">
+            {error ? <p className="mb-1.5 text-[13px] text-wait">{failure}</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <ThreadButton
+                number={replyKey}
+                label={reply.label}
+                main
+                onPress={() => controller.pressOuter("right", reply)}
+              />
+              {actions.map((action, index) => (
+                <ThreadButton
+                  key={action.label}
+                  number={String(before.length + bufferMenus + index + 1)}
+                  label={action.label}
+                  danger={action.danger}
+                  onPress={() => controller.pressOuter("right", action)}
+                />
+              ))}
+            </div>
+            <p className="mt-1.5 text-[12px] text-muted">
+              番号を押して Enter で実行します。
+              {fromList ? (
+                <>
+                  <span className="font-mono text-ink">Ctrl+h</span> で一覧へ戻ります。
+                </>
+              ) : null}
+            </p>
+          </div>
+        </>
       ) : (
         <FileBuffer
           side="right"
           viewName={stockThreadView}
-          lines={head}
+          lines={loadingLines}
           ready={error !== undefined}
         />
       )}
     </Frame>
+  );
+}
+
+type ThreadAction = OuterButton & { label: string; danger?: boolean };
+const emptyLines: LineInfo[] = [];
+
+function ThreadButton({
+  number,
+  label,
+  main = false,
+  danger = false,
+  onPress,
+}: {
+  number: string;
+  label: string;
+  main?: boolean;
+  danger?: boolean;
+  onPress(this: void): void;
+}) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`inline-flex h-8 max-w-full items-center gap-2 rounded-md border pr-3 pl-2 text-[13px] whitespace-nowrap ${main ? "border-accent bg-accent font-bold text-surface" : "border-line bg-surface font-medium"} ${danger ? "text-wait" : ""}`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (event.detail <= 1) onPress();
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className={`inline-flex h-5 w-[1.4rem] items-center justify-center rounded border font-mono text-[11px] ${main ? "border-surface text-surface" : "border-line text-muted"}`}
+      >
+        {number}
+      </span>
+      {label}
+    </button>
   );
 }

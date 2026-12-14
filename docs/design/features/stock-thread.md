@@ -648,7 +648,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | 回答の抜粋を作る (空でない最初の行、Markdown の記号を除く、120 文字で切る) | ドメイン | `src/server/modules/stock/domain/answer-excerpt.ts` | 作る |
 | スレッドの既読の位置が進んだら、元の会話へ `changed` (`threads`) を配信する | ユースケース | `src/server/modules/recap/usecase/save-read.ts` | 足す |
 | 既読の保存で位置が進んだかと、スレッドの元の会話の id を返す | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| 元の会話の購読へ `threads` を配信する依存を、既読の保存に渡す | ユースケースの口と組み立て | `src/server/modules/recap/domain/ports.ts`、`src/server/modules/recap/adapter/dependencies.ts`、`src/server/runtime.ts` | 足す |
+| 元の会話の購読へ `threads` を配信する依存を、既読の保存に渡す | ユースケースの口と組み立て | `src/server/modules/recap/domain/ports.ts`、`src/server/modules/recap/adapter/dependencies.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
 | スレッドを終える → stock_items、conversations (`closed_at`)、drafts | ユースケース | `src/server/modules/stock/usecase/finish-thread.ts` | 足す |
 | stock_items の読み書き | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | API ハンドラ | API ハンドラ | `src/server/modules/stock/adapter/http.ts` | 足す |

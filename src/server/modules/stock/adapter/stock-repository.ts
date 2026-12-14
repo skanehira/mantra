@@ -105,7 +105,25 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
     threads: (id) =>
       guard(() =>
         database()
-          .select({ conversation: conversations, stock: stockItems })
+          .select({
+            conversation: conversations,
+            stock: stockItems,
+            latestAnswerText: sql<string | null>`(
+              SELECT e.payload ->> 'text' FROM conversation_events e
+              WHERE e.conversation_id = ${conversations.id} AND e.type = 'assistant_text'
+                AND e.payload ->> 'parent_tool_use_id' IS NULL
+              ORDER BY e.seq DESC LIMIT 1
+            )`,
+            unread: sql<number>`EXISTS (
+              SELECT 1 FROM conversation_events e
+              WHERE e.conversation_id = ${conversations.id} AND e.seq > ${conversations.lastReadSeq}
+                AND e.type NOT IN ('user_message', 'retracted', 'background_tasks', 'subagent_started', 'subagent_ended')
+                AND NOT (
+                  e.type IN ('assistant_text', 'tool_use', 'tool_result', 'diff')
+                  AND e.payload ->> 'parent_tool_use_id' IS NOT NULL
+                )
+            )`,
+          })
           .from(conversations)
           .innerJoin(
             stockItems,
@@ -117,7 +135,7 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
           .where(and(eq(conversations.parentConversationId, id), eq(conversations.kind, "thread")))
           .orderBy(asc(conversations.id))
           .all()
-          .map(({ conversation, stock }) => ({
+          .map(({ conversation, stock, latestAnswerText, unread }) => ({
             id: conversation.id,
             title: conversation.title,
             stockId: stock.id,
@@ -125,6 +143,8 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
             runState: conversation.runState,
             closedAt: conversation.closedAt,
             lastActivityAt: conversation.lastActivityAt,
+            latestAnswerText,
+            unread: unread === 1,
           })),
       ),
     finishTransaction: (operation) =>

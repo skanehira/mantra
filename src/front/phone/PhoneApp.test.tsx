@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { IssueView } from "../../shared/issue/schema";
 import { board, card, inboxFixture } from "../lib/inbox.test-support";
@@ -71,10 +71,11 @@ it("キーボードで画面が狭くなると高さを合わせ、拡大中の�
   }
 });
 
-it("スレッドの URL を開くと、スレッドの会話を読み込む", async () => {
+it("スレッドの URL を開くと、スレッドの会話を読み込み、見出しのために元の会話の題名を読む", async () => {
   const fixture = await openApp("/conversations/c1?thread=t1");
 
-  expect(fixture.api.get.mock.calls).toEqual([["t1"]]);
+  await waitFor(() => expect(fixture.api.get.mock.calls).toEqual([["t1"], ["c1"]]));
+  expect(fixture.api.events.mock.calls.map(([id]) => id)).toEqual(["t1"]);
 });
 
 it("issue の URL を開くと、issue の担当の会話を読み込む", async () => {
@@ -134,7 +135,7 @@ it("一覧でスレッドの回答が届いた issue の行を押すと、担当
   });
 
   expect(services.navigation.current()).toBe("/issues/i1/conversation");
-  expect(await screen.findByRole("dialog", { name: "スレッド 0 件" })).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "スレッド" })).toBeTruthy();
 });
 
 it("会話のシートを開いてブラウザの戻るを押すと、シートだけが閉じ、会話の画面と URL は残る", async () => {
@@ -161,7 +162,7 @@ it("一覧の行からスレッドのシートを開いた状態で開いた会�
   await act(async () => navigation.open("/conversations/c1", "threads"));
 
   fireEvent.click(
-    within(await screen.findByRole("dialog", { name: "スレッド 0 件" })).getByRole("button", {
+    within(await screen.findByRole("dialog", { name: "スレッド" })).getByRole("button", {
       name: "閉じる",
     }),
   );

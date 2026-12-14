@@ -17,6 +17,7 @@ import { markdownPreview } from "../../lib/files/markdown-decorations";
 import type { StockApi } from "../../lib/stock/api";
 import { conversationSource, fileSource } from "../../lib/stock/quote";
 import { createStockWorkspace } from "../../lib/stock/workspace";
+import type { ObserveOverflow } from "./thread-parts";
 import { deferred } from "../../deferred.test-support";
 import { cursorText, itemTexts, itemWindow, lineView } from "../../items/item-window.test-support";
 
@@ -34,6 +35,7 @@ async function fixture(
   conversations = createConversationApi(async () => new Response(null, { status: 404 })),
   threads: Thread[] = [],
   lookup?: (id: string) => { id: string; title: string; issueId: null } | undefined,
+  observeOverflow?: ObserveOverflow,
 ) {
   let items = initial;
   const callbacks = new Set<(message?: ServerMessage) => void>();
@@ -109,6 +111,7 @@ async function fixture(
     openFile,
     queuedId: () => undefined,
     lookup,
+    observeOverflow,
   });
   const stop = workspace.start();
   workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" });
@@ -585,6 +588,8 @@ const createdThread = (id: string, title: string): Thread => ({
   runState: "idle",
   closedAt: null,
   lastActivityAt: null,
+  latestAnswer: null,
+  unread: false,
 });
 const threadConversations = (
   titles: Record<string, string> = { t1: "期限の質問", t2: "在庫の質問" },
@@ -634,7 +639,7 @@ it("（US-021）Space s a で送って質問からスレッドが 1 つできる
   }
 });
 
-it("（US-021）ストックの一覧の「全部送る」で送って質問からスレッドが 2 つできると、右のウィンドウにスレッドの一覧が開き、今回できたスレッドのうち id の順で最初の行にカーソルが置かれ、Ctrl+h でストックの一覧へ戻る", async () => {
+it("（US-021）ストックの一覧の「全部送る」で送って質問からスレッドが 2 つできると、右のウィンドウにスレッドの一覧が開き、今回できたスレッドのうち一覧で一番上の行にカーソルが置かれ、Ctrl+h でストックの一覧へ戻る", async () => {
   const f = await sendingFixture([createdThread("t0", "前の質問")]);
   try {
     f.api.send.mockResolvedValueOnce(created(["q1", "t2"], ["q2", "t1"]));
@@ -643,7 +648,9 @@ it("（US-021）ストックの一覧の「全部送る」で送って質問か�
     const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
     await pressOn(f, stock, "全部送る (2 件)", "Enter");
     const list = await threadRegion("予約の会話");
-    await waitFor(() => expect(cursorText(list)).toBe("» 期限の質問  指示待ち"));
+    await waitFor(() =>
+      expect(cursorText(list)).toBe("返事待ち 在庫の質問 在庫の質問 回答はまだありません"),
+    );
     expect(f.controller.snapshot().active).toBe("right");
     await f.press(back);
     expect(await screen.findByRole("region", { name: "ストック: 予約の会話" })).toBeVisible();
@@ -652,19 +659,23 @@ it("（US-021）ストックの一覧の「全部送る」で送って質問か�
   }
 });
 
-it("送って開いたスレッドの一覧を右に開いたまま、また送ってスレッドが 2 つできると、その一覧で今回できた最初のスレッドの行にカーソルを置く", async () => {
+it("送って開いたスレッドの一覧を右に開いたまま、また送ってスレッドが 2 つできると、その一覧で今回できたスレッドのうち一番上の行にカーソルを置く", async () => {
   const f = await sendingFixture();
   try {
     f.api.send.mockResolvedValueOnce(created(["q1", "t1"], ["q2", "t2"]));
     f.api.threads.mockResolvedValue(newThreads);
     await f.press(" ", "s", "a");
     const list = () => screen.getByRole("region", { name: "スレッド: 予約の会話" });
-    await waitFor(() => expect(cursorText(list())).toBe("» 期限の質問  指示待ち"));
+    await waitFor(() =>
+      expect(cursorText(list())).toBe("返事待ち 在庫の質問 在庫の質問 回答はまだありません"),
+    );
     const later = [createdThread("t3", "返金の質問"), createdThread("t4", "配送の質問")];
     f.api.send.mockResolvedValueOnce(created(["q3", "t3"], ["q4", "t4"]));
     f.api.threads.mockResolvedValue([...newThreads, ...later]);
     await f.press(" ", "s", "a");
-    await waitFor(() => expect(cursorText(list())).toBe("» 返金の質問  指示待ち"));
+    await waitFor(() =>
+      expect(cursorText(list())).toBe("返事待ち 配送の質問 配送の質問 回答はまだありません"),
+    );
   } finally {
     f.close();
   }
@@ -677,11 +688,59 @@ it("送って開いたスレッドの一覧でカーソルを動かすと、ほ�
     f.api.threads.mockResolvedValue(newThreads);
     await f.press(" ", "s", "a");
     const list = await threadRegion("予約の会話");
-    await waitFor(() => expect(cursorText(list)).toBe("» 期限の質問  指示待ち"));
-    await f.press("j", "j");
+    await waitFor(() =>
+      expect(cursorText(list)).toBe("返事待ち 在庫の質問 在庫の質問 回答はまだありません"),
+    );
+    await f.press("j");
     await f.press(" ", "l");
     await f.press(" ", "r");
-    expect(cursorText(await threadRegion("予約の会話"))).toBe("» 在庫の質問  指示待ち");
+    expect(cursorText(await threadRegion("予約の会話"))).toBe(
+      "返事待ち 期限の質問 期限の質問 回答はまだありません",
+    );
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）スレッドの一覧を開くと、進行中と終了に分かれて新しい順に並び、進行中の 1 件に状況・経過・題名・引用・AI の最新の回答が出て、読んでいない回答があるスレッドには「新しい回答」が付く", async () => {
+  const f = await sendingFixture([
+    {
+      ...createdThread("t1", "期限の質問"),
+      lastActivityAt: -120_000,
+      latestAnswer: "30 分です",
+      unread: true,
+    },
+    { ...createdThread("t2", "在庫の質問"), runState: "working", lastActivityAt: -5_000 },
+    { ...createdThread("t3", "返金の質問"), closedAt: -3_600_000, latestAnswer: "済み" },
+  ]);
+  try {
+    await f.press(" ", "r");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() =>
+      expect(itemTexts(list)).toEqual([
+        "進行中 2",
+        "作業中 5秒前 在庫の質問 在庫の質問 回答はまだありません",
+        "返事待ち ● 新しい回答 2分前 期限の質問 期限の質問 AI 30 分です",
+        "終了 1",
+        "✓ 返金の質問 1時間前",
+      ]),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+it("スレッドが無い会話でスレッドの一覧を開くと、無いことと始め方を出す", async () => {
+  const f = await sendingFixture();
+  try {
+    await f.press(" ", "r");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() =>
+      expect(itemTexts(list)).toEqual([
+        "この会話にスレッドはありません。",
+        "質問をストックして送ると、質問ごとにスレッドが始まります。",
+      ]),
+    );
   } finally {
     f.close();
   }
@@ -810,21 +869,21 @@ it("スレッドが 2 つできたのに一覧を読めなければ、一覧に�
     const list = await threadRegion("予約の会話");
     await waitFor(() =>
       expect(itemTexts(list)).toEqual([
-        "» 前の質問  指示待ち",
-        "    > 前の質問",
+        "進行中 1",
+        "返事待ち 前の質問 前の質問 回答はまだありません",
         "スレッドを読み込めませんでした",
       ]),
     );
     f.api.threads.mockResolvedValue([createdThread("t0", "前の質問"), ...newThreads]);
     await f.reconnect();
-    await waitFor(() => expect(itemTexts(list)).toHaveLength(6));
-    expect(cursorText(list)).toBe("» 前の質問  指示待ち");
+    await waitFor(() => expect(itemTexts(list)).toHaveLength(4));
+    expect(cursorText(list)).toBe("返事待ち 前の質問 前の質問 回答はまだありません");
   } finally {
     f.close();
   }
 });
 
-it("送る前に一覧の読み込みに失敗していても、送ったあとに一覧を読めれば、スレッドが 2 つできたときに今回の最初のスレッドの行にカーソルを置く", async () => {
+it("送る前に一覧の読み込みに失敗していても、送ったあとに一覧を読めれば、スレッドが 2 つできたときに今回できたスレッドのうち一番上の行にカーソルを置く", async () => {
   const f = await sendingFixture([createdThread("t0", "前の質問")]);
   try {
     f.api.threads.mockRejectedValue(new Error("スレッドを読み込めませんでした"));
@@ -833,8 +892,8 @@ it("送る前に一覧の読み込みに失敗していても、送ったあと�
     f.api.threads.mockResolvedValue([createdThread("t0", "前の質問"), ...newThreads]);
     await f.press(" ", "s", "a");
     const list = await threadRegion("予約の会話");
-    await waitFor(() => expect(itemTexts(list)).toHaveLength(6));
-    expect(cursorText(list)).toBe("» 期限の質問  指示待ち");
+    await waitFor(() => expect(itemTexts(list)).toHaveLength(4));
+    expect(cursorText(list)).toBe("返事待ち 在庫の質問 在庫の質問 回答はまだありません");
   } finally {
     f.close();
   }
@@ -876,7 +935,7 @@ function threadSnapshot(
     draft = null,
   }: {
     closedAt?: number | null;
-    runState?: "idle" | "working";
+    runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
     draft?: Snapshot["draft"];
   } = {},
 ) {
@@ -916,12 +975,18 @@ async function openThread(
     closedAt = 100,
     others = [],
     runState = "idle",
+    questionText = "abcd",
+    threadQuote,
+    observeOverflow,
   }: {
     draft?: Snapshot["draft"];
     saved?: unknown[];
     closedAt?: number | null;
-    runState?: "idle" | "working";
+    runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
     others?: { id: string; title: string; events: Event[] }[];
+    questionText?: string;
+    threadQuote?: StockItem["quote"];
+    observeOverflow?: ObserveOverflow;
   } = {},
 ) {
   const title = "期限についての質問";
@@ -963,6 +1028,7 @@ async function openThread(
     [
       {
         ...question,
+        text: questionText,
         kind: "question",
         state: "sent",
         sentAt: 1,
@@ -970,17 +1036,21 @@ async function openThread(
       },
     ],
     conversations,
-    others.length
+    others.length || threadQuote
       ? threads.map((thread) => ({
           id: thread.id,
           title: thread.title,
           stockId: question.id,
-          quote: question.quote,
+          quote: threadQuote ?? question.quote,
           runState: "idle",
           closedAt,
           lastActivityAt: null,
+          latestAnswer: null,
+          unread: false,
         }))
       : [],
+    undefined,
+    observeOverflow,
   );
   try {
     await waitFor(() =>
@@ -1005,6 +1075,288 @@ it("終えたスレッドの ✓ の行で Enter を押すと、右にそのス�
   const { f, thread } = await openThread([]);
   try {
     expect(await within(thread).findByText(/再開する/)).toBeVisible();
+  } finally {
+    f.close();
+  }
+});
+
+const answerEvents: Event[] = [
+  {
+    seq: 1,
+    createdAt: 0,
+    type: "user_message",
+    payload: { text: "次の箇所について質問です。\n\n> abcd\n\nabcd", images: [], origin: "stock" },
+  },
+  {
+    seq: 2,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text: "期限は 30 分", parent_tool_use_id: null },
+  },
+];
+
+it.each([
+  {
+    state: "返事待ち",
+    options: { closedAt: null, runState: "idle" },
+    head: "返事待ちabcd元の会話: 予約の会話1元の箇所へabcd",
+    buttons: ["1元の箇所へ", "i返信する", "2確定事項をまとめて終える", "3閉じるだけ"],
+  },
+  {
+    state: "作業中",
+    options: { closedAt: null, runState: "working" },
+    head: "作業中abcd元の会話: 予約の会話1元の箇所へabcd",
+    buttons: ["1元の箇所へ", "i返信する", "2閉じるだけ", "3AI を止める"],
+  },
+  {
+    state: "終了",
+    options: { closedAt: 100, runState: "idle" },
+    head: "✓終了0秒前abcd元の会話: 予約の会話1元の箇所へabcd",
+    buttons: ["1元の箇所へ", "i再開する"],
+  },
+] as const)(
+  "（US-021）PC で $state のスレッドを開くと、会話の行の上に状況・質問・元の会話の引用が、下に操作のボタンが、会話の行のスクロールの外に出る",
+  async ({ options, head, buttons }) => {
+    const { f, thread } = await openThread(answerEvents, options);
+    try {
+      const heading = await within(thread).findByRole("region", { name: "スレッドの見出し" });
+      expect(heading.textContent).toBe(head);
+      const pressable = within(thread)
+        .getAllByRole("button")
+        .filter((button) => button.querySelector("[aria-hidden]"));
+      expect(pressable.map((button) => button.textContent)).toEqual(buttons);
+      const scroller = thread.querySelector(".cm-scroller")!;
+      expect([heading, ...pressable].map((element) => scroller.contains(element))).toEqual(
+        Array.from({ length: buttons.length + 1 }, () => false),
+      );
+      await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
+    } finally {
+      f.close();
+    }
+  },
+);
+
+function overflowSwitch(initial: boolean) {
+  let overflowing = initial;
+  const reports = new Set<(overflowing: boolean) => void>();
+  const observe: ObserveOverflow = (_element, report) => {
+    reports.add(report);
+    report(overflowing);
+    return () => reports.delete(report);
+  };
+  return {
+    observe,
+    set(value: boolean) {
+      overflowing = value;
+      act(() => reports.forEach((report) => report(value)));
+    },
+  };
+}
+const longQuestion = "あ".repeat(70);
+const longOpening: Event[] = [
+  {
+    ...answerEvents[0],
+    payload: {
+      text: `次の箇所について質問です。\n\n> abcd\n\n${longQuestion}`,
+      images: [],
+      origin: "stock",
+    },
+  } as Event,
+  answerEvents[1],
+];
+
+it("PC のスレッドの表示で、ウィンドウの幅が変わって質問の本文が見出しに収まらなくなると、最初の発言を会話の行に並べ、会話の行のカーソルは同じ発言の行に残る", async () => {
+  const overflow = overflowSwitch(false);
+  const { f, thread } = await openThread(longOpening, {
+    closedAt: null,
+    questionText: longQuestion,
+    observeOverflow: overflow.observe,
+  });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
+    act(() => f.controller.place("right", 1, 0));
+
+    overflow.set(true);
+
+    await waitFor(() => {
+      const { state } = lineView(thread);
+      expect({
+        lines: state.doc.lines,
+        cursor: state.doc.lineAt(state.selection.main.head).text,
+      }).toEqual({ lines: 8, cursor: "期限は 30 分" });
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で、「元の箇所へ」は番号を押して Enter で、操作のボタンはクリックで押せる", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    await within(thread).findByRole("button", { name: "閉じるだけ" });
+    await pressThreadButton(f, thread, "元の箇所へ");
+    await waitFor(() => expect(f.controller.snapshot().active).toBe("main"));
+    expect(f.controller.windowPosition("main")?.line).toBe(0);
+    await act(async () => {
+      fireEvent.click(within(thread).getByRole("button", { name: "閉じるだけ" }));
+    });
+    await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
+    expect(f.controller.snapshot().active).toBe("right");
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示の番号は、「元の箇所へ」を 1、会話の行のメニューの行を 2 から、下の操作のボタンをその続きから振り、判断待ちでは「確定事項をまとめて終える」の代わりに「AI を止める」を出す", async () => {
+  const { f, thread } = await openThread(
+    [
+      answerEvents[0],
+      {
+        type: "question",
+        payload: {
+          request_id: "q2",
+          questions: [
+            {
+              question: "期限はどうしますか?",
+              header: "期限",
+              multi_select: false,
+              options: [
+                { label: "30 分", description: "" },
+                { label: "1 時間", description: "" },
+              ],
+            },
+          ],
+        },
+        seq: 2,
+        createdAt: 0,
+      } as Event,
+    ],
+    { closedAt: null, runState: "waiting_answer" },
+  );
+  try {
+    const closeOnly = await within(thread).findByRole("button", { name: "閉じるだけ" });
+    const numbers = within(thread)
+      .getAllByRole("button")
+      .filter((button) => button.querySelector("[aria-hidden]"))
+      .map((button) => button.textContent);
+    const inner = lineView(thread)
+      .state.doc.toString()
+      .split("\n")
+      .flatMap((line) => /^\d+/.exec(line) ?? []);
+    act(() => lineView(thread).focus());
+    await f.press("6", "Enter");
+    await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
+    expect({ numbers, inner, closeOnly: closeOnly.textContent }).toEqual({
+      numbers: ["1元の箇所へ", "i返信する", "6閉じるだけ", "7AI を止める"],
+      inner: ["2", "3", "4", "5"],
+      closeOnly: "6閉じるだけ",
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示で、許可の確認を待つあいだも、下の操作のボタンは「返信する」「閉じるだけ」「AI を止める」にする", async () => {
+  const { f, thread } = await openThread(
+    [
+      answerEvents[0],
+      {
+        type: "permission_request",
+        payload: { request_id: "p", tool_name: "Bash", input: { command: "rm a.txt" } },
+        seq: 2,
+        createdAt: 0,
+      } as Event,
+    ],
+    { closedAt: null, runState: "waiting_permission" },
+  );
+  try {
+    await within(thread).findByRole("button", { name: "閉じるだけ" });
+    const heading = within(thread).getByRole("region", { name: "スレッドの見出し" });
+    const labels = within(thread)
+      .getAllByRole("button")
+      .filter((button) => button.querySelector("[aria-hidden]") && !heading.contains(button))
+      .map((button) => button.lastChild?.textContent);
+    expect(labels).toEqual(["返信する", "閉じるだけ", "AI を止める"]);
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示で、ターミナルの引用には「元の箇所へ」を出さず、下の操作のボタンを 1 から振る", async () => {
+  const { f, thread } = await openThread(answerEvents, {
+    closedAt: null,
+    threadQuote: { kind: "terminal", mode: "line", text: "abcd" },
+  });
+  try {
+    await within(thread).findByRole("button", { name: "閉じるだけ" });
+    const numbers = within(thread)
+      .getAllByRole("button")
+      .filter((button) => button.querySelector("[aria-hidden]"))
+      .map((button) => button.textContent);
+    act(() => lineView(thread).focus());
+    await f.press("2", "Enter");
+    await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
+    expect(numbers).toEqual(["i返信する", "1確定事項をまとめて終える", "2閉じるだけ"]);
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示で、ボタンの動作が終わるまでは、もう一度クリックしても動作を始めず、右のウィンドウへも移らない", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    let finish = () => {};
+    f.api.close.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ id: "thread", closedAt: 100 });
+        }),
+    );
+    const closeOnly = await within(thread).findByRole("button", { name: "閉じるだけ" });
+    await act(async () => {
+      fireEvent.click(closeOnly);
+    });
+    f.focus(0, 0);
+    await act(async () => {
+      fireEvent.click(closeOnly);
+    });
+    const state = { calls: f.api.close.mock.calls.length, active: f.controller.snapshot().active };
+    await act(async () => finish());
+    expect(state).toEqual({ calls: 1, active: "main" });
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示の案内は、一覧の上に開くと Ctrl+h で一覧へ戻ることも出し、ほかの表示の上に開くと番号の押し方だけを出す", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    const hint = (region: HTMLElement) =>
+      within(region).getByText(/^番号を押して Enter で実行します。/).textContent;
+    await within(thread).findByRole("button", { name: "閉じるだけ" });
+    const overList = hint(thread);
+    await f.press(" ", "l");
+    await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    act(() => f.controller.openRight({ view: "thread", target: "thread", parent: "c" }));
+    const reopened = await screen.findByRole("region", { name: "スレッド: 期限についての質問" });
+    await within(reopened).findByRole("button", { name: "閉じるだけ" });
+    expect({ overList, overStock: hint(reopened) }).toEqual({
+      overList: "番号を押して Enter で実行します。Ctrl+h で一覧へ戻ります。",
+      overStock: "番号を押して Enter で実行します。",
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("PC のスレッドの表示で、番号を押して Enter で操作のボタンを押しても、会話の行のカーソルは動かない", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
+    const before = f.controller.windowPosition("right");
+    await pressThreadButton(f, thread, "閉じるだけ");
+    await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
+    expect(f.controller.windowPosition("right")).toEqual(before);
   } finally {
     f.close();
   }
@@ -1064,15 +1416,23 @@ async function pressOn(
   });
   await f.press(key);
 }
+async function pressThreadButton(
+  f: Awaited<ReturnType<typeof fixture>>,
+  region: HTMLElement,
+  label: string,
+) {
+  const button = within(region).getByRole("button", { name: label });
+  const number = button.querySelector("[aria-hidden]")!.textContent!;
+  act(() => lineView(region).focus());
+  await f.press(...number.split(""), "Enter");
+}
 function toolLines(region: HTMLElement) {
   const lines = lineView(region).state.doc.toString().split("\n");
   const from = lines.findIndex((line) => /^[▸▾] ツールの実行/.test(line)) - 1;
-  return lines.slice(
-    from,
-    lines.findIndex(
-      (line, index) => index > from + 1 && !line.startsWith(" ") && !line.startsWith("●"),
-    ),
+  const end = lines.findIndex(
+    (line, index) => index > from + 1 && !line.startsWith(" ") && !line.startsWith("●"),
   );
+  return lines.slice(from, end < 0 ? undefined : end);
 }
 
 it("（US-014）右に開いたストックのスレッドで、要約の行の Enter で結果を開閉でき、つなぎ直しでは開いたまま残り、閉じて開き直すと畳まれる", async () => {
@@ -1209,7 +1569,7 @@ it("右に開いたストックのスレッドで結果を開いたまま確定�
   );
   try {
     await openBashResult(f, thread);
-    await pressOn(f, thread, "確定事項をまとめて終える", "Enter");
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
     expect(
       await screen.findByText("記録 3 の確定事項の案「期限は 30 分」を開きますか?", {
         exact: false,
@@ -1260,9 +1620,11 @@ it("確定事項を指示としてストックに入れてスレッドを終え�
   const { f, thread } = await openThread(proposalEvents, { closedAt: null });
   try {
     await waitFor(() =>
-      expect(lineView(thread).state.doc.toString()).toContain("確定事項をまとめて終える"),
+      expect(
+        within(thread).getByRole("button", { name: "確定事項をまとめて終える" }),
+      ).toBeVisible(),
     );
-    await pressOn(f, thread, "確定事項をまとめて終える", "Enter");
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
     await waitFor(() =>
       expect(f.controller.snapshot().confirmation?.text).toContain("確定事項の案「期限は 30 分」"),
     );
@@ -1292,7 +1654,7 @@ it("（US-046・US-082）スレッドの返信の入力欄では / と @ で候�
     await waitFor(() => expect(completionRows()).toEqual(fileRows));
     write(reply, "");
     await f.press("Escape", "Escape");
-    await pressOn(f, thread, "確定事項をまとめて終える", "Enter");
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
     await waitFor(() => expect(f.controller.snapshot().confirmation).not.toBeNull());
     act(() => {
       f.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
@@ -1322,9 +1684,11 @@ it("確定事項の案を頼んで主のウィンドウへ移ると、案が届�
   );
   try {
     await waitFor(() =>
-      expect(lineView(thread).state.doc.toString()).toContain("確定事項をまとめて終える"),
+      expect(
+        within(thread).getByRole("button", { name: "確定事項をまとめて終える" }),
+      ).toBeVisible(),
     );
-    await pressOn(f, thread, "確定事項をまとめて終える", "Enter");
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
     f.focus(0, 0);
     events.push(
       {
@@ -1364,7 +1728,7 @@ it("確定事項の案を頼んで主のウィンドウへ移ると、案が届�
         "proposal",
         {
           title: "スレッド: 期限についての質問",
-          body: "確定事項の案が届きました。スレッドのメニューから開けます",
+          body: "確定事項の案が届きました。スレッドの「確定事項をまとめて終える」から開けます",
           level: "info",
           url: "/conversations/c?thread=thread",
         },
@@ -1431,14 +1795,14 @@ it("右に開いたストックのスレッドで結果を開き、スレッド�
     await openBashResult(f, thread);
     await f.press(" ", "r");
     const list = await screen.findByRole("region", { name: "スレッド: 予約の会話" });
-    await within(list).findByText("✓ 別の質問", { exact: false });
+    await within(list).findByText("別の質問", { exact: true });
     expect(list.querySelectorAll(".cm-editor")).toHaveLength(0);
-    await pressOn(f, list, "✓ 別の質問  終了", "Enter");
+    await pressOn(f, list, "✓ 別の質問 0秒前", "Enter");
     expect(await screen.findByRole("region", { name: "スレッド: 別の質問" })).toBeVisible();
     await f.press(" ", "r");
     const again = await screen.findByRole("region", { name: "スレッド: 予約の会話" });
-    await within(again).findByText("✓ 期限についての質問", { exact: false });
-    await pressOn(f, again, "✓ 期限についての質問  終了", "Enter");
+    await within(again).findByText("期限についての質問", { exact: true });
+    await pressOn(f, again, "✓ 期限についての質問 0秒前", "Enter");
     expect(await reopenedBash(f, firstThread.name)).toEqual(collapsedBash);
   } finally {
     f.close();
@@ -1868,9 +2232,9 @@ it("作業中のスレッドの AI を止めると、止める要求を送り、
   const { f, thread, stopped } = await openThread([], { closedAt: null, runState: "working" });
   try {
     await waitFor(() =>
-      expect(lineView(thread).state.doc.toString()).toContain("このスレッドの AI を止める"),
+      expect(within(thread).getByRole("button", { name: "AI を止める" })).toBeVisible(),
     );
-    await pressOn(f, thread, "このスレッドの AI を止める", "Enter");
+    await pressThreadButton(f, thread, "AI を止める");
     await waitFor(() => expect(stopped).toEqual(["thread"]));
     await act(async () => {});
     expect(f.controller.snapshot().notice).toBeNull();

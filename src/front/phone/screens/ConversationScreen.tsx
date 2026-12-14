@@ -50,6 +50,15 @@ import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-
 import { stockMarks, type StockMark } from "../../lib/stock/marks";
 import { completedProposal } from "../../lib/stock/proposal";
 import type { StockSession } from "../../lib/stock/session";
+import type { Quote } from "../../../shared/stock";
+import {
+  observeOverflow,
+  openingQuestionBody,
+  ThreadHead,
+  threadElapsed,
+  threadStatus,
+  type ObserveOverflow,
+} from "../../components/stock/thread-parts";
 import { AttachedImages, ImageStrip, useViewerScope } from "../images";
 import {
   hasWideBlock,
@@ -110,6 +119,7 @@ export type PhoneConversationServices = {
   stock: PhoneStockServices;
   selection: PhoneSelection;
   lifecycle: Pick<LifecycleApi, "closingSummary" | "close">;
+  observeOverflow?: ObserveOverflow;
 };
 type Opening = ReturnType<typeof openPosition> & { focusSeq?: number | null };
 type Item = { kind: "event"; event: Event; asked?: string[] } | { kind: "tools"; events: Event[] };
@@ -146,6 +156,7 @@ class PhoneConversation {
   private providerRevision = 0;
   readonly nonce: string;
   loaded = false;
+  savedReadSeq = 0;
   message: string | null = null;
   unsent: string | null = null;
   imagesLost = false;
@@ -225,7 +236,12 @@ class PhoneConversation {
       (callback, ms) => env.schedule(callback, ms),
     );
     this.tracking = new ReadTracking(
-      (body, keepalive) => services.recap.read(store.id, body, keepalive),
+      async (body, keepalive) => {
+        await services.recap.read(store.id, body, keepalive);
+        if (body.readSeq === undefined || body.readSeq <= this.savedReadSeq) return;
+        this.savedReadSeq = body.readSeq;
+        this.changed();
+      },
       (callback, ms) => env.schedule(callback, ms),
     );
   }
@@ -298,6 +314,7 @@ class PhoneConversation {
       conversation.lastReadSeq,
       conversation.lastPosition,
     );
+    this.savedReadSeq = conversation.lastReadSeq;
     this.restoreUnsent();
     this.restoreUnsentAnswers();
     this.loaded = true;
@@ -1337,11 +1354,13 @@ function ResumeRow({ conversation }: { conversation: PhoneConversation }) {
 function Composer({
   conversation,
   navigation,
-  fresh,
+  placeholder,
+  onTyping,
 }: {
   conversation: PhoneConversation;
   navigation: PhoneNavigation;
-  fresh: boolean;
+  placeholder: string;
+  onTyping: (typing: boolean) => void;
 }) {
   const store = conversation.store;
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
@@ -1374,8 +1393,16 @@ function Composer({
         </button>
         <textarea
           {...completion.input}
+          onFocus={(event) => {
+            completion.input.onFocus(event);
+            onTyping(true);
+          }}
+          onBlur={() => {
+            completion.input.onBlur();
+            onTyping(false);
+          }}
           aria-label="返事"
-          placeholder={fresh ? "最初の指示を書く" : "返事を書く"}
+          placeholder={placeholder}
           rows={Math.min(6, Math.max(1, lines))}
           value={content.text}
           disabled={conversation.retracting}
@@ -1555,12 +1582,14 @@ function Timeline({
   opening,
   stock,
   tracker,
+  hiddenSeq,
   onOpenImages,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
   stock: StockSession;
   tracker: SelectionTracker;
+  hiddenSeq: number | null;
   onOpenImages: OpenImages;
 }) {
   const store = conversation.store;
@@ -1576,7 +1605,9 @@ function Timeline({
   const scrollTo =
     focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
-  const items = eventItems(store.events);
+  const items = eventItems(store.events).filter(
+    (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
+  );
   const reply = useMarkdownDocument(store.reply);
   const after = store.events.findLast(endsPartialReply)?.seq ?? 0;
   const [partial, setPartial] = useState<{ after: number; states: FoldStates }>();
@@ -1785,6 +1816,8 @@ function ConversationView({
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
   const [closing, setClosing] = useState<RemainingRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [questionOverflows, setQuestionOverflows] = useState(false);
   const notify = (text: string) => conversation.notify(text);
   const { session, host, tracker, failure } = usePhoneStock(
     store.id,
@@ -1809,6 +1842,16 @@ function ConversationView({
     data.conversation.kind === "chat" &&
     !store.events.some((event) => event.type === "user_message");
   const proposal = parent ? completedProposal(store.events)?.text : undefined;
+  const threadHead = usePhoneThreadHead(parent, conversation);
+  const firstMessage = parent
+    ? store.events.find((event) => event.type === "user_message")
+    : undefined;
+  const asked =
+    firstMessage?.type === "user_message" && firstMessage.payload.origin === "stock"
+      ? { seq: firstMessage.seq, question: openingQuestionBody(firstMessage.payload.text) }
+      : undefined;
+  const question = threadHead?.question ?? asked?.question ?? data.conversation.title;
+  const hiddenSeq = asked && !questionOverflows ? asked.seq : null;
   const act = async (operation: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -1848,36 +1891,39 @@ function ConversationView({
       if (message) services.flash(message);
       navigation.back();
     });
+  const threadActions: Record<ThreadAction, { label: string; press: () => void }> = {
+    propose: {
+      label: "確定事項をまとめて終える",
+      press: () =>
+        void act(async () => {
+          await services.stock.api.propose(store.id);
+          await store.refresh();
+        }),
+    },
+    finish: {
+      label: "案をストックに入れて終える",
+      press: () =>
+        void leaveThread(() => services.stock.api.finish(store.id, proposal ?? ""), null),
+    },
+    close: {
+      label: "閉じるだけ",
+      press: () =>
+        void leaveThread(
+          () => services.stock.api.close(store.id),
+          "スレッドを閉じました。元の箇所の印から開けます",
+        ),
+    },
+  };
+  const threadRow = parent
+    ? threadActionRow({
+        closed: data.conversation.closedAt !== null,
+        moving: working,
+        proposal: proposal !== undefined,
+        typing,
+      })
+    : [];
   const more = parent
-    ? [
-        {
-          label: "確定事項の案を求める",
-          press: () =>
-            void act(async () => {
-              navigation.closeSheet();
-              await services.stock.api.propose(store.id);
-              await store.refresh();
-            }),
-        },
-        ...(proposal
-          ? [
-              {
-                label: "案をストックに入れて終える",
-                press: () =>
-                  void leaveThread(() => services.stock.api.finish(store.id, proposal), null),
-              },
-            ]
-          : []),
-        {
-          label: "閉じるだけ",
-          press: () =>
-            void leaveThread(
-              () => services.stock.api.close(store.id),
-              "スレッドを閉じました。元の箇所の印から開けます",
-            ),
-        },
-        { label: "状況", press: () => navigation.openSheet("status") },
-      ]
+    ? [{ label: "状況", press: () => navigation.openSheet("status") }]
     : [
         {
           label: "タイムライン",
@@ -1957,11 +2003,22 @@ function ConversationView({
                 onScroll={(event) => conversation.scrolledBy(event.currentTarget)}
                 onClick={tracker.clearOnTap}
               >
+                {parent ? (
+                  <PhoneThreadHead
+                    conversation={conversation}
+                    parent={parent}
+                    navigation={navigation}
+                    head={threadHead}
+                    question={question}
+                    onQuestionOverflow={setQuestionOverflows}
+                  />
+                ) : null}
                 <Timeline
                   conversation={conversation}
                   opening={opening}
                   stock={stock}
                   tracker={tracker}
+                  hiddenSeq={hiddenSeq}
                   onOpenImages={navigation.openViewer}
                 />
                 {fresh ? (
@@ -1983,7 +2040,37 @@ function ConversationView({
                 />
               </div>
             </div>
-            <Composer conversation={conversation} navigation={navigation} fresh={fresh} />
+            {threadRow.length ? (
+              <div
+                role="group"
+                aria-label="スレッドを終える操作"
+                className="flex shrink-0 gap-2 border-t border-line bg-surface px-2 pt-2"
+              >
+                {threadRow.map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    disabled={busy}
+                    className={`button-content h-11 rounded-lg border border-line px-3 text-[13px] font-bold disabled:opacity-50 ${threadRow.length === 1 || action !== "close" ? "flex-1" : ""}`}
+                    onClick={threadActions[action].press}
+                  >
+                    {threadActions[action].label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <Composer
+              conversation={conversation}
+              navigation={navigation}
+              placeholder={
+                fresh
+                  ? "最初の指示を書く"
+                  : parent && data.conversation.closedAt !== null
+                    ? "続きを書くと再開します"
+                    : "返事を書く"
+              }
+              onTyping={parent ? setTyping : ignoreTyping}
+            />
           </div>
         </div>
         <UndoBar controller={conversation.undo}>
@@ -2056,12 +2143,7 @@ function ConversationView({
       {sheet === "threads" ? (
         <ThreadSheet
           session={stock}
-          latestAnswer={async (id) => {
-            const thread = services.store(id);
-            await thread.load();
-            const answer = thread.events.findLast((event) => event.type === "assistant_text");
-            return answer?.type === "assistant_text" ? answer.payload.text.split("\n", 1)[0] : null;
-          }}
+          now={() => services.env.now()}
           onClose={navigation.closeSheet}
           onOpen={(thread) =>
             navigation.open(
@@ -2097,6 +2179,131 @@ function ConversationView({
         </Sheet>
       ) : null}
     </>
+  );
+}
+
+const ignoreTyping = () => {};
+
+export type ThreadAction = "propose" | "finish" | "close";
+
+export function threadActionRow({
+  closed,
+  moving,
+  proposal,
+  typing,
+}: {
+  closed: boolean;
+  moving: boolean;
+  proposal: boolean;
+  typing: boolean;
+}): ThreadAction[] {
+  if (closed || typing) return [];
+  if (moving) return ["close"];
+  return [proposal ? "finish" : "propose", "close"];
+}
+
+type PhoneThreadHeadData = {
+  parentTitle: string;
+  question: string | undefined;
+  quote: Quote | undefined;
+  lastActivityAt: number | null;
+};
+
+function usePhoneThreadHead(
+  parent: string | null,
+  conversation: PhoneConversation,
+): PhoneThreadHeadData | undefined {
+  const { store, services } = conversation;
+  const thread = store.state.data?.conversation;
+  const listed = useSWR(
+    parent === null
+      ? null
+      : [
+          "phone-thread-listed",
+          parent,
+          store.id,
+          thread?.runState,
+          thread?.closedAt,
+          conversation.savedReadSeq,
+        ],
+    async ([, parentId, id]) =>
+      (await services.stock.api.threads(parentId)).find((entry) => entry.id === id) ?? null,
+    { keepPreviousData: true, revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const origin = useSWR(
+    parent === null ? null : ["phone-thread-origin", parent],
+    async ([, parentId]) => {
+      const parentStore = services.store(parentId);
+      const [, items] = await Promise.all([
+        parentStore.state.data ? undefined : parentStore.refresh().catch(() => undefined),
+        services.stock.api.list(parentId).catch(() => []),
+      ]);
+      return { parentTitle: parentStore.state.data?.conversation.title ?? "", items };
+    },
+    { revalidateOnFocus: false },
+  );
+  if (!origin.data || (listed.data === undefined && listed.error === undefined)) return undefined;
+  const entry = listed.data ?? undefined;
+  const original = origin.data.items.find((item) => item.id === entry?.stockId);
+  return {
+    parentTitle: origin.data.parentTitle,
+    question: original?.text,
+    quote: entry?.quote ?? original?.quote,
+    lastActivityAt: entry?.lastActivityAt ?? null,
+  };
+}
+
+function quoteLocation(parent: string, quote: Quote): string | null {
+  const conversation = `/conversations/${encodeURIComponent(parent)}`;
+  if (quote.kind === "conversation") return `${conversation}?seq=${quote.start.seq}`;
+  if (quote.kind === "file")
+    return `${conversation}/file?${new URLSearchParams({ path: quote.path, line: String(quote.start.line) })}`;
+  return null;
+}
+
+function PhoneThreadHead({
+  conversation,
+  parent,
+  navigation,
+  head,
+  question,
+  onQuestionOverflow,
+}: {
+  conversation: PhoneConversation;
+  parent: string;
+  navigation: PhoneNavigation;
+  head: PhoneThreadHeadData | undefined;
+  question: string;
+  onQuestionOverflow(this: void, overflowing: boolean): void;
+}) {
+  if (!head) return null;
+  const thread = conversation.store.state.data!.conversation;
+  const target = head.quote ? quoteLocation(parent, head.quote) : null;
+  return (
+    <ThreadHead
+      phone
+      status={threadStatus(thread)}
+      elapsed={threadElapsed(
+        { closedAt: thread.closedAt, lastActivityAt: head.lastActivityAt },
+        conversation.services.env.now(),
+      )}
+      question={question}
+      observeQuestion={conversation.services.observeOverflow ?? observeOverflow}
+      onQuestionOverflow={onQuestionOverflow}
+      parentTitle={head.parentTitle}
+      quote={head.quote?.text ?? ""}
+      action={
+        target ? (
+          <button
+            type="button"
+            className="button-content py-2 font-bold whitespace-nowrap text-accent"
+            onClick={() => navigation.open(target)}
+          >
+            元の箇所へ
+          </button>
+        ) : null
+      }
+    />
   );
 }
 

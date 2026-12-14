@@ -2,6 +2,7 @@ import type { RunState } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { IssueState } from "../../../shared/issue/state";
 import type { ColumnDef, LineInfo } from "../../buffer/line";
+import { threadStatus } from "../../components/stock/thread-parts";
 import { routeUrl } from "../routes";
 import type { ListedConversation, ProjectList, SearchResult } from "./api";
 
@@ -115,7 +116,8 @@ export function conversationStatus(
   row: Pick<ChatRow, "closedAt" | "runState">,
   kind: "chat" | "thread" = "chat",
 ): string {
-  return row.closedAt === null ? runLabels[row.runState] : kind === "chat" ? "閉じた" : "終了";
+  if (kind === "thread") return threadStatus(row).word;
+  return row.closedAt === null ? runLabels[row.runState] : "閉じた";
 }
 
 export function lifecycleLine(

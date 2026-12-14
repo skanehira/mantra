@@ -1,5 +1,4 @@
 import { useState, useSyncExternalStore } from "react";
-import useSWR from "swr";
 import type { ConversationCompletion } from "../lib/conversation/completion";
 import type {
   ConversationEnvironment,
@@ -11,6 +10,7 @@ import type { StockApi } from "../lib/stock/api";
 import { quoteSummary } from "../lib/stock/quote";
 import { label, StockSession, type StockHost, type StockPrompt } from "../lib/stock/session";
 import { FlashLine, Sheet } from "./parts";
+import { ThreadCard, ThreadSectionHead, threadGroups } from "../components/stock/thread-parts";
 import { usePromptCompletion } from "./PromptCompletion";
 import type { PhoneNavigation } from "./routes";
 import { quoteBetween, selectionPoints, type QuoteLines } from "./quote";
@@ -509,69 +509,63 @@ export function StockSheet({
   );
 }
 
-const threadStates: Record<Thread["runState"], string> = {
-  idle: "指示待ち",
-  working: "作業中",
-  waiting_answer: "判断待ち",
-  waiting_permission: "判断待ち",
-  stopped: "止まった",
-  failed: "失敗",
-  usage_limited: "利用枠切れ",
-};
-
-function ThreadRow({
-  thread,
-  latestAnswer,
+function ThreadSection({
+  label,
+  threads,
+  now,
   onOpen,
 }: {
-  thread: Thread;
-  latestAnswer: (id: string) => Promise<string | null>;
+  label: string;
+  threads: Thread[];
+  now: number;
   onOpen: (thread: Thread) => void;
 }) {
-  const { data: answer } = useSWR(["phone-thread-answer", thread.id], () =>
-    latestAnswer(thread.id),
-  );
-  return (
-    <button
-      type="button"
-      className="block min-h-11 w-full border-b border-line px-4 py-2 text-left text-[14px] active:bg-sel"
-      onClick={() => onOpen(thread)}
-    >
-      <span className="block truncate text-xs text-muted">&gt; {firstLine(thread.quote.text)}</span>
-      <span className="block truncate font-bold">{thread.title ?? ""}</span>
-      <span className="block truncate text-[13px]">
-        {answer ? `AI: ${answer}` : threadStates[thread.runState]}
-      </span>
-    </button>
+  return threads.length === 0 ? null : (
+    <>
+      <div className="flex h-8 items-center border-b border-line bg-ground px-4">
+        <ThreadSectionHead label={label} count={threads.length} />
+      </div>
+      {threads.map((thread) => (
+        <button
+          key={thread.id}
+          type="button"
+          className="block min-h-11 w-full border-b border-line text-left active:bg-sel"
+          onClick={() => onOpen(thread)}
+        >
+          <ThreadCard thread={thread} now={now} phone />
+        </button>
+      ))}
+    </>
   );
 }
 
 export function ThreadSheet({
   session,
-  latestAnswer,
+  now,
   onOpen,
   onClose,
 }: {
   session: StockSession;
-  latestAnswer: (id: string) => Promise<string | null>;
+  now: () => number;
   onOpen: (thread: Thread) => void;
   onClose: () => void;
 }) {
   const state = useSyncExternalStore(session.subscribe, session.snapshot);
-  const threads = state.threads
-    .filter((thread) => thread.closedAt === null)
-    .sort((a, b) => b.id.localeCompare(a.id));
+  const { live, done } = threadGroups(state.threads);
+  const at = now();
   return (
-    <Sheet title={`スレッド ${threads.length} 件`} onClose={onClose}>
-      {threads.length === 0 ? (
+    <Sheet title="スレッド" onClose={onClose}>
+      <ThreadSection label="進行中" threads={live} now={at} onOpen={onOpen} />
+      <ThreadSection label="終了" threads={done} now={at} onOpen={onOpen} />
+      {state.errors.threads ? (
+        <p className="px-4 py-2 text-[13px] text-wait">{state.errors.threads.split("\n", 1)[0]}</p>
+      ) : !state.loaded.threads ? (
+        <p className="px-4 py-3 text-[13px] text-muted">読み込み中</p>
+      ) : state.threads.length === 0 ? (
         <p className="px-4 py-3 text-[13px] text-muted">
           スレッドはありません。質問をストックして送ると、質問ごとに始まります。
         </p>
-      ) : (
-        threads.map((thread) => (
-          <ThreadRow key={thread.id} thread={thread} latestAnswer={latestAnswer} onOpen={onOpen} />
-        ))
-      )}
+      ) : null}
     </Sheet>
   );
 }
