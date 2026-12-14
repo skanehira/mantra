@@ -20,10 +20,12 @@ export function ThreadList({
   stock,
   title,
   open,
+  cursor,
 }: {
   stock: StockSession;
   title: string;
   open(this: void, thread: Thread): void;
+  cursor?: { thread: string; afterLoad: number };
 }) {
   const state = useSyncExternalStore(stock.subscribe, stock.snapshot, stock.snapshot);
   const lines = useMemo(() => {
@@ -42,12 +44,21 @@ export function ThreadList({
     else if (!rows.length) rows.push({ kind: "note", text: "この会話にスレッドはありません。" });
     return rows;
   }, [state, open]);
+  const cursorLine =
+    cursor === undefined ? -1 : lines.findIndex((line) => line.id === cursor.thread);
   return (
     <Frame title={`スレッド: ${title}`} side="right">
       <ItemWindow
         side="right"
         viewName={threadListView}
         lines={lines}
+        initialPosition={
+          cursor === undefined
+            ? undefined
+            : cursorLine >= 0
+              ? { line: cursorLine }
+              : { line: 0, pending: (state.failedThreadsLoad ?? 0) <= cursor.afterLoad }
+        }
         ready={state.loaded.threads || state.errors.threads !== undefined}
         onReady={() => {}}
       />

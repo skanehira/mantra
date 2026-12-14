@@ -92,6 +92,10 @@ export function createStockWorkspace({
   let latestCancellation = 0;
   let undo: UndoEntry | undefined;
   const unconfirmed = new Map<number, UndoEntry>();
+  let listCursor:
+    | { stock: StockSession; thread: string; afterLoad: number; key: number }
+    | undefined;
+  let listCursorKey = 0;
 
   function confirmCancellation(entry: UndoEntry) {
     if (entry.order <= latestCancellation) return;
@@ -105,10 +109,19 @@ export function createStockWorkspace({
   const session = (id: string) => {
     let value = sessions.get(id);
     if (!value) {
-      value = new StockSession(id, api, controller, () => env.id(), completion, {
-        current: () => lookup?.(id) ?? scopes.get(id),
-        sync: (error) => syncProvider?.(id, error),
-      });
+      const stock: StockSession = new StockSession(
+        id,
+        api,
+        controller,
+        () => env.id(),
+        completion,
+        {
+          current: () => lookup?.(id) ?? scopes.get(id),
+          sync: (error) => syncProvider?.(id, error),
+        },
+        () => openSentThreads(stock),
+      );
+      value = stock;
       sessions.set(id, value);
     }
     return value;
@@ -249,6 +262,32 @@ export function createStockWorkspace({
     if (item) stock.setPlacement(item);
     controller.openRight({ view: stockView, target: stock.id });
   }
+  const shownRight = () => {
+    const view = controller.right.current;
+    return view && JSON.stringify([view.view, view.target, view.parent]);
+  };
+
+  function openSentThreads(stock: StockSession) {
+    const right = shownRight();
+    const focused = controller.focusedPlace();
+    return (threadIds: string[]) => {
+      const [first, ...others] = [...threadIds].sort();
+      if (
+        first === undefined ||
+        current()?.stock !== stock ||
+        shownRight() !== right ||
+        controller.promptOpenedFrom() === "right"
+      )
+        return;
+      const focus = controller.focusedPlace() === focused;
+      if (others.length)
+        listCursor = { stock, thread: first, afterLoad: stock.threadLoads(), key: ++listCursorKey };
+      controller.openRight({ view: threadListView, target: stock.id }, { focus });
+      if (!others.length)
+        controller.openRight({ view: "thread", target: first, parent: stock.id }, { focus });
+    };
+  }
+
   const openThread = (id: string) => {
     const value = current();
     if (value) controller.openRight({ view: "thread", target: id, parent: value.stock.id });
@@ -488,6 +527,9 @@ export function createStockWorkspace({
   function start() {
     let shownScreen = controller.screenOpening();
     const stopRoute = controller.subscribe(() => {
+      const right = controller.right.current;
+      if (listCursor && (right?.view !== threadListView || right.target !== listCursor.stock.id))
+        listCursor = undefined;
       const value = route();
       const screenChanged = shownScreen !== controller.screenOpening();
       shownScreen = controller.screenOpening();
@@ -668,8 +710,18 @@ export function createStockWorkspace({
             publication={review?.publish ? { controller, publish: review.publish } : undefined}
           />
         );
-      if (view.view === threadListView && view.target === stock.id)
-        return <ThreadList stock={stock} title={scope.title} open={pickThread} />;
+      if (view.view === threadListView && view.target === stock.id) {
+        const cursor = listCursor?.stock === stock ? listCursor : undefined;
+        return (
+          <ThreadList
+            key={cursor ? `cursor:${cursor.key}` : "list"}
+            stock={stock}
+            title={scope.title}
+            open={pickThread}
+            cursor={cursor}
+          />
+        );
+      }
       if (isThreadRight(view) && view.parent === stock.id) {
         const thread = threadSessions.get(stock)?.get(view.target);
         if (!thread) return null;

@@ -196,13 +196,12 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
 
   await press("Space", "s", "a");
   await expect(marks.getByText("»", { exact: true })).toBeVisible();
-  await press("Space", "r", "g", "g", "Enter");
   const thread = page.getByRole("region", {
     name: "スレッド: 期限の理由を教えて",
     exact: true,
   });
   await expect(thread.getByText("30 分が予約の有効期限です。", { exact: true })).toBeVisible();
-  await capture(page, "引用と回答を表示した質問スレッド");
+  await capture(page, "送った直後に右のウィンドウに開いた、引用と回答を表示した質問スレッド");
 
   await press("1", "Enter");
   await expect(page.getByRole("textbox", { name: "確定事項", exact: true })).toBeFocused();

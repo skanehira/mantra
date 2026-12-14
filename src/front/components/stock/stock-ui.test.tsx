@@ -18,7 +18,7 @@ import type { StockApi } from "../../lib/stock/api";
 import { conversationSource, fileSource } from "../../lib/stock/quote";
 import { createStockWorkspace } from "../../lib/stock/workspace";
 import { deferred } from "../../deferred.test-support";
-import { cursorText, itemWindow, lineView } from "../../items/item-window.test-support";
+import { cursorText, itemTexts, itemWindow, lineView } from "../../items/item-window.test-support";
 
 const conversationLines: LineInfo[] = [
   { kind: "text", text: "abcd", seq: 1, seqLine: 0 },
@@ -546,7 +546,7 @@ it("ストックの質問を送信中に 3 番を Enter で選んでも、完了
     await act(async () =>
       sending.resolve({
         instructions: { count: 0, delivery: null },
-        questions: [{ stockId: "q", ok: true, threadId: "t" }],
+        questions: [],
       }),
     );
     expect(cursorText(itemWindow())).toBe("2  質問だけ送る (0 件)");
@@ -573,6 +573,341 @@ it("ストックの送信キーで送信中は番号でも別の送信キーで�
   }
 });
 
+const stockedQuestion = (id: string, line: number): StockItem => ({
+  ...stockSeed(id, `質問 ${id}`, line),
+  kind: "question",
+});
+const createdThread = (id: string, title: string): Thread => ({
+  id,
+  title,
+  stockId: `q-${id}`,
+  quote: stockSeed(id, title, 0).quote,
+  runState: "idle",
+  closedAt: null,
+  lastActivityAt: null,
+});
+const threadConversations = (
+  titles: Record<string, string> = { t1: "期限の質問", t2: "在庫の質問" },
+) =>
+  createConversationApi(async (path) => {
+    for (const [id, title] of Object.entries(titles)) {
+      if (path === `/api/conversations/${id}`) return Response.json(threadSnapshot(id, title));
+      if (typeof path === "string" && path.startsWith(`/api/conversations/${id}/events?`))
+        return Response.json({ events: [], lastSeq: 0, hasMore: false });
+      const completion = completionRoutes(id, path);
+      if (completion) return completion;
+    }
+    return new Response(null, { status: 404 });
+  });
+const created = (...pairs: [stockId: string, threadId: string][]): StockSendResponse => ({
+  instructions: { count: 0, delivery: null },
+  questions: pairs.map(([stockId, threadId]) => ({ stockId, ok: true, threadId })),
+});
+const newThreads = [createdThread("t1", "期限の質問"), createdThread("t2", "在庫の質問")];
+
+async function sendingFixture(previous: Thread[] = []) {
+  const f = await fixture(
+    conversationLines,
+    "conversation",
+    [stockedQuestion("q1", 0), stockedQuestion("q2", 1)],
+    threadConversations(),
+    previous,
+  );
+  f.focus(0, 0);
+  return f;
+}
+const back = { key: "h", ctrlKey: true };
+const threadRegion = (title: string) => screen.findByRole("region", { name: `スレッド: ${title}` });
+
+it("（US-021）Space s a で送って質問からスレッドが 1 つできると、右のウィンドウにそのスレッドが開いてフォーカスが移り、Ctrl+h でスレッドの一覧へ戻る", async () => {
+  const f = await sendingFixture();
+  try {
+    f.api.send.mockResolvedValueOnce(created(["q1", "t1"]));
+    f.api.threads.mockResolvedValue([newThreads[0]]);
+    await f.press(" ", "s", "a");
+    expect(await threadRegion("期限の質問")).toBeVisible();
+    expect(f.controller.snapshot().active).toBe("right");
+    await f.press(back);
+    expect(await threadRegion("予約の会話")).toBeVisible();
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）ストックの一覧の「全部送る」で送って質問からスレッドが 2 つできると、右のウィンドウにスレッドの一覧が開き、今回できたスレッドのうち id の順で最初の行にカーソルが置かれ、Ctrl+h でストックの一覧へ戻る", async () => {
+  const f = await sendingFixture([createdThread("t0", "前の質問")]);
+  try {
+    f.api.send.mockResolvedValueOnce(created(["q1", "t2"], ["q2", "t1"]));
+    f.api.threads.mockResolvedValue([createdThread("t0", "前の質問"), ...newThreads]);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await pressOn(f, stock, "全部送る (2 件)", "Enter");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() => expect(cursorText(list)).toBe("» 期限の質問  指示待ち"));
+    expect(f.controller.snapshot().active).toBe("right");
+    await f.press(back);
+    expect(await screen.findByRole("region", { name: "ストック: 予約の会話" })).toBeVisible();
+  } finally {
+    f.close();
+  }
+});
+
+it("送って開いたスレッドの一覧を右に開いたまま、また送ってスレッドが 2 つできると、その一覧で今回できた最初のスレッドの行にカーソルを置く", async () => {
+  const f = await sendingFixture();
+  try {
+    f.api.send.mockResolvedValueOnce(created(["q1", "t1"], ["q2", "t2"]));
+    f.api.threads.mockResolvedValue(newThreads);
+    await f.press(" ", "s", "a");
+    const list = () => screen.getByRole("region", { name: "スレッド: 予約の会話" });
+    await waitFor(() => expect(cursorText(list())).toBe("» 期限の質問  指示待ち"));
+    const later = [createdThread("t3", "返金の質問"), createdThread("t4", "配送の質問")];
+    f.api.send.mockResolvedValueOnce(created(["q3", "t3"], ["q4", "t4"]));
+    f.api.threads.mockResolvedValue([...newThreads, ...later]);
+    await f.press(" ", "s", "a");
+    await waitFor(() => expect(cursorText(list())).toBe("» 返金の質問  指示待ち"));
+  } finally {
+    f.close();
+  }
+});
+
+it("送って開いたスレッドの一覧でカーソルを動かすと、ほかの表示を開いてから一覧を開き直しても、動かした行にカーソルが残る", async () => {
+  const f = await sendingFixture();
+  try {
+    f.api.send.mockResolvedValueOnce(created(["q1", "t1"], ["q2", "t2"]));
+    f.api.threads.mockResolvedValue(newThreads);
+    await f.press(" ", "s", "a");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() => expect(cursorText(list)).toBe("» 期限の質問  指示待ち"));
+    await f.press("j", "j");
+    await f.press(" ", "l");
+    await f.press(" ", "r");
+    expect(cursorText(await threadRegion("予約の会話"))).toBe("» 在庫の質問  指示待ち");
+  } finally {
+    f.close();
+  }
+});
+
+it("応答を待つあいだに右に別の表示を開くとスレッドを開かず、別の表示を開いてから元の表示に戻したときは開く", async () => {
+  const f = await sendingFixture();
+  try {
+    const first = deferred<StockSendResponse>();
+    f.api.send.mockReturnValueOnce(first.promise);
+    f.api.threads.mockResolvedValue(newThreads);
+    await f.press(" ", "s", "q");
+    await f.press(" ", "l");
+    await act(async () => first.resolve(created(["q1", "t1"])));
+    expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" });
+
+    const second = deferred<StockSendResponse>();
+    f.api.send.mockReturnValueOnce(second.promise);
+    await f.press(" ", "s", "a");
+    await f.press(" ", "r");
+    await f.press(back);
+    await act(async () => second.resolve(created(["q2", "t2"])));
+    expect(await threadRegion("在庫の質問")).toBeVisible();
+  } finally {
+    f.close();
+  }
+});
+
+it("応答を待つあいだに別の会話へ移るとスレッドを開かず、戻ってから送り直すと開く", async () => {
+  const f = await sendingFixture();
+  try {
+    const first = deferred<StockSendResponse>();
+    f.api.send.mockReturnValueOnce(first.promise);
+    f.api.threads.mockResolvedValue(newThreads);
+    await f.press(" ", "s", "a");
+    await act(async () => {
+      f.controller.changeScreen("/conversations/d");
+      f.workspace.enter({ id: "d", title: "別の会話", issueId: null, cwd: "/tmp/shop" });
+    });
+    await act(async () => first.resolve(created(["q1", "t1"])));
+    expect(f.controller.right.current).toBeNull();
+
+    await act(async () => {
+      f.controller.changeScreen("/conversations/c");
+      f.workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" });
+    });
+    f.api.send.mockResolvedValueOnce(created(["q2", "t2"]));
+    f.focus(0, 0);
+    await f.press(" ", "s", "a");
+    expect(await threadRegion("在庫の質問")).toBeVisible();
+  } finally {
+    f.close();
+  }
+});
+
+it("応答を待つあいだに右のウィンドウから入力欄を開くと右を替えず、主のウィンドウから入力欄を開くと右は開いてフォーカスは入力欄に残る", async () => {
+  const f = await sendingFixture();
+  try {
+    f.api.threads.mockResolvedValue(newThreads);
+    await f.press(" ", "l");
+    await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    const first = deferred<StockSendResponse>();
+    f.api.send.mockReturnValueOnce(first.promise);
+    await f.press(" ", "s", "a");
+    await f.press("c", "c");
+    expect(f.controller.snapshot().prompt?.label).toBe("質問");
+    await act(async () => first.resolve(created(["q1", "t1"])));
+    expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" });
+    expect(f.controller.snapshot().active).toBe("prompt");
+
+    await act(async () => f.controller.closePrompt());
+    const second = deferred<StockSendResponse>();
+    f.api.send.mockReturnValueOnce(second.promise);
+    f.focus(0, 0);
+    await f.press(" ", "s", "a");
+    await f.press(" ", "q");
+    await act(async () => second.resolve(created(["q2", "t2"])));
+    expect(await threadRegion("在庫の質問")).toBeVisible();
+    expect(f.controller.snapshot().active).toBe("prompt");
+  } finally {
+    f.close();
+  }
+});
+
+it.each<[string, (controller: BufferController) => void]>([
+  ["コマンド行", (controller) => controller.openCommand()],
+  [
+    "機能のモーダル",
+    (controller) => void controller.openModal({ content: null, receiveKey: () => {} }),
+  ],
+  ["画像の表示", (controller) => controller.openImageModal(["https://example.test/a.png"], 0)],
+  [
+    "確認",
+    (controller) =>
+      controller.confirm("消しますか", { view: "conversation", window: "main", line: 0 }, () => {}),
+  ],
+  [
+    "ワークスペースの選択メニュー",
+    (controller) => controller.update({ workspaceMenu: true, workspaceMode: "NORMAL" }),
+  ],
+])(
+  "主のウィンドウから送り、応答を待つあいだに%sを開くと、右にスレッドを開いてフォーカスは主のウィンドウから動かさない",
+  async (_place, leave) => {
+    const f = await sendingFixture();
+    try {
+      const sending = deferred<StockSendResponse>();
+      f.api.send.mockReturnValueOnce(sending.promise);
+      f.api.threads.mockResolvedValue([newThreads[0]]);
+      await f.press(" ", "s", "q");
+      act(() => leave(f.controller));
+      await act(async () => sending.resolve(created(["q1", "t1"])));
+      expect(await threadRegion("期限の質問")).toBeVisible();
+      expect(f.controller.snapshot().active).toBe("main");
+    } finally {
+      f.close();
+    }
+  },
+);
+
+it("スレッドが 2 つできたのに一覧を読めなければ、一覧に読み込みの失敗の行を出し、あとで読めてもカーソルを今回のスレッドに置かない", async () => {
+  const f = await sendingFixture([createdThread("t0", "前の質問")]);
+  try {
+    f.api.send.mockResolvedValueOnce(created(["q1", "t1"], ["q2", "t2"]));
+    f.api.threads.mockRejectedValue(new Error("スレッドを読み込めませんでした"));
+    await f.press(" ", "s", "a");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() =>
+      expect(itemTexts(list)).toEqual([
+        "» 前の質問  指示待ち",
+        "    > 前の質問",
+        "スレッドを読み込めませんでした",
+      ]),
+    );
+    f.api.threads.mockResolvedValue([createdThread("t0", "前の質問"), ...newThreads]);
+    await f.reconnect();
+    await waitFor(() => expect(itemTexts(list)).toHaveLength(6));
+    expect(cursorText(list)).toBe("» 前の質問  指示待ち");
+  } finally {
+    f.close();
+  }
+});
+
+it("送る前に一覧の読み込みに失敗していても、送ったあとに一覧を読めれば、スレッドが 2 つできたときに今回の最初のスレッドの行にカーソルを置く", async () => {
+  const f = await sendingFixture([createdThread("t0", "前の質問")]);
+  try {
+    f.api.threads.mockRejectedValue(new Error("スレッドを読み込めませんでした"));
+    await f.reconnect();
+    f.api.send.mockResolvedValueOnce(created(["q1", "t1"], ["q2", "t2"]));
+    f.api.threads.mockResolvedValue([createdThread("t0", "前の質問"), ...newThreads]);
+    await f.press(" ", "s", "a");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() => expect(itemTexts(list)).toHaveLength(6));
+    expect(cursorText(list)).toBe("» 期限の質問  指示待ち");
+  } finally {
+    f.close();
+  }
+});
+
+it("質問 2 件のうち 1 件だけスレッドができると、右のウィンドウにそのスレッドを開き、失敗のメッセージも出す", async () => {
+  const f = await sendingFixture();
+  try {
+    f.api.send.mockResolvedValueOnce({
+      instructions: { count: 0, delivery: null },
+      questions: [
+        { stockId: "q1", ok: true, threadId: "t1" },
+        {
+          stockId: "q2",
+          ok: false,
+          error: { code: "fork_failed", message: "分岐に失敗しました" },
+        },
+      ],
+    });
+    f.api.threads.mockResolvedValue([newThreads[0]]);
+    await f.press(" ", "s", "q");
+    expect(await threadRegion("期限の質問")).toBeVisible();
+    expect(f.controller.snapshot().notice).toEqual({
+      message:
+        "質問 1 件はスレッドを始められませんでした。ストックに残しています: 分岐に失敗しました",
+      kind: "error",
+    });
+  } finally {
+    f.close();
+  }
+});
+
+function threadSnapshot(
+  id: string,
+  title: string,
+  {
+    closedAt = null,
+    runState = "idle",
+    draft = null,
+  }: {
+    closedAt?: number | null;
+    runState?: "idle" | "working";
+    draft?: Snapshot["draft"];
+  } = {},
+) {
+  return {
+    conversation: {
+      id,
+      projectId: "p",
+      projectName: "予約管理",
+      kind: "thread",
+      issueId: null,
+      provider: "claude",
+      parentConversationId: "c",
+      title,
+      cwd: "/tmp/shop",
+      worktree: null,
+      runState,
+      stopReason: null,
+      resetsAt: null,
+      lastSeq: 0,
+      lastReadSeq: 0,
+      lastPosition: null,
+      closedAt,
+    },
+    draft,
+    queue: [],
+    pendingAnswers: null,
+    pendingPermission: null,
+    backgroundWait: null,
+  } satisfies Snapshot;
+}
+
 async function openThread(
   events: Event[],
   {
@@ -592,32 +927,7 @@ async function openThread(
   const title = "期限についての質問";
   const threads = [{ id: "thread", title, events }, ...others];
   const snapshot = (id: string, title: string) =>
-    ({
-      conversation: {
-        id,
-        projectId: "p",
-        projectName: "予約管理",
-        kind: "thread",
-        issueId: null,
-        provider: "claude",
-        parentConversationId: "c",
-        title,
-        cwd: "/tmp/shop",
-        worktree: null,
-        runState,
-        stopReason: null,
-        resetsAt: null,
-        lastSeq: 0,
-        lastReadSeq: 0,
-        lastPosition: null,
-        closedAt,
-      },
-      draft,
-      queue: [],
-      pendingAnswers: null,
-      pendingPermission: null,
-      backgroundWait: null,
-    }) satisfies Snapshot;
+    threadSnapshot(id, title, { closedAt, runState, draft });
   const stopped: string[] = [];
   const conversations = createConversationApi(async (path, init) => {
     if (path === "/api/conversations/thread/stop" && init?.method === "POST") {
