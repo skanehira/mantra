@@ -837,6 +837,11 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const sel = list.find((x) => x.id === v.sel) || list[0];
   const [cursor, setCursor] = useState(sel?.id);
   const [confirm, setConfirm] = useState(!!demo.confirm);
+  /* まとめて反映するためにチェックした改善案と、まとめた反映の確認 (状態機械「改善案の画面 (PC) のまとめた反映の確認」) */
+  const [checked, setChecked] = useState(() => demo.checked || []);
+  const [batch, setBatch] = useState(!!demo.batch);
+  const checkable = (x) => ["open", "failed"].includes(impStateOf(x, states));
+  const toggle = (x) => setChecked((c) => (c.includes(x.id) ? c.filter((y) => y !== x.id) : [...c, x.id]));
   const [shown, setShown] = useState({});
   const detail = useRef(null);
   const waiting = list.filter((x) => ["open", "failed"].includes(impStateOf(x, states))).length;
@@ -852,7 +857,9 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const Card = ({ x }) => { const st = impStateOf(x, states), [word0, tone] = IMP_STATUS[st], word = st === "failed" && x.error ? `${word0}: ${x.error}` : word0, isSel = x.id === sel.id, isCur = demo.focus !== "detail" && x.id === cursor;
     return <button onClick={() => { setCursor(x.id); setConfirm(false); open({ s: "improvements", sel: x.id }, true); }} data-sketch-change={isSel ? "improvements:選んだ改善案" : undefined}
       className={`w-full text-left rounded-md border bg-surface p-3 flex flex-col gap-1 ${isCur ? "border-accent border-2 -m-px" : "border-line"} ${isSel ? "bg-sel" : ""}`} style={isSel ? { background: "color-mix(in srgb, var(--sel) 55%, var(--surface))" } : undefined}>
-      <span className="text-[14px] font-medium leading-5 line-clamp-2">{x.title}</span>
+      <span className="flex items-start gap-2">{checkable(x) && <span role="checkbox" aria-checked={checked.includes(x.id)} aria-label={`「${x.title}」をチェック`} data-sketch-change="imp-check:チェックボックス" onClick={(e) => { e.stopPropagation(); setCursor(x.id); toggle(x); }}
+        className={`mt-0.5 w-4 h-4 shrink-0 rounded-[3px] border grid place-items-center text-[11px] leading-none ${checked.includes(x.id) ? "bg-accent border-accent text-ground" : "border-muted bg-surface"}`}>{checked.includes(x.id) ? "✓" : ""}</span>}
+        <span className="text-[14px] font-medium leading-5 line-clamp-2">{x.title}</span></span>
       <span className="text-[12px] text-muted flex gap-2"><span className="truncate">{impWhere(x)}</span><span className="ml-auto shrink-0">{x.ago}</span></span>
       <span className="flex flex-wrap items-center gap-2 text-[12px]"><span data-sketch-change={st === "failed" ? "improvements:失敗の理由をカードに出す" : undefined} className={`${tone} min-w-0 max-w-full truncate`}>{word}</span>
         {x.loosens && <span className="rounded border border-wait text-wait px-1.5 leading-5">検証を緩める変更を含む</span>}
@@ -869,10 +876,29 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
       <p className="text-[13px] text-muted mt-2 leading-6">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは、左の「今すぐまとめる」を押します。</p></div></div>
   </div>;
   const st = impStateOf(sel, states), cautions = impCautions(sel, st), t = impTarget(sel), k = impKind(sel);
+  /* チェックした改善案の帯。確認では、リポジトリごとの件数と、戻す案・検証を緩める案の件数を出す */
+  const picked = list.filter((x) => checked.includes(x.id) && checkable(x));
+  const count = (f) => picked.filter(f).length;
+  const byTarget = [...new Set(picked.map((x) => impWhere(x)))].map((w) => `${w} ${count((x) => impWhere(x) === w)} 件`).join("、");
+  const byRepo = [...new Set(picked.map((x) => `${x.repo}\u0000${x.branch}`))].map((rb) => { const [r, b] = rb.split("\u0000"); return [r, b, count((x) => x.repo === r && x.branch === b)]; });
+  const checkBar = picked.length === 0
+    ? (list.some(checkable) && <p className="text-[12px] text-muted leading-5">x かカードの左のチェックボックスでチェックすると、まとめて反映できます</p>)
+    : <div data-sketch-change={batch ? "imp-check:まとめた反映の確認" : "imp-check:チェックした改善案の帯"} className="rounded-md bg-raised border border-line p-3 flex flex-col gap-2">
+      <p className="text-[13px] leading-5"><b>{picked.length} 件をチェックしています</b><span className="block text-[12px] text-muted">{byTarget}</span></p>
+      {batch ? <div role="alertdialog" aria-label="まとめた反映の確認" className="flex flex-col gap-2">
+        <p className="text-[13px] font-bold leading-5">チェックした {picked.length} 件を commit・push しますか? 取り消せません。</p>
+        <ul className="text-[12px] leading-5">{byRepo.map(([r, b, n]) => <li key={r + b}>{r} の {b} ブランチへ {n} 件</li>)}</ul>
+        {count((x) => x.kind === "revert") > 0 && <p className="text-[12px] leading-5">反映を戻す案が {count((x) => x.kind === "revert")} 件あります</p>}
+        {count((x) => x.loosens) > 0 && <p className="text-[12px] leading-5 text-wait font-bold">検証を緩める変更を含む案が {count((x) => x.loosens)} 件あります</p>}
+        <span className="km-row"><button className="km-btn km-apply" onClick={() => { setStates((m) => ({ ...m, ...Object.fromEntries(picked.map((x) => [x.id, "applying"])) })); setChecked([]); setBatch(false); }}>はい (y)</button>
+          <button autoFocus className="km-btn outline outline-2 outline-accent outline-offset-2" onClick={() => setBatch(false)}>いいえ (n)</button></span>
+      </div> : <span className="km-row"><button className="km-btn km-apply" onClick={() => { setConfirm(false); setBatch(true); }}>チェックした {picked.length} 件を反映する</button>
+        <button className="km-btn" onClick={() => setChecked([])}>チェックをすべて外す</button></span>}
+    </div>;
   const toFile = (n) => { setShown((m) => ({ ...m, [n]: true })); detail.current?.querySelector(`[data-imp="file-${n}"]`)?.scrollIntoView({ block: "start" }); };
   return <div className="imp flex-1 min-h-0 flex">
     <aside className="w-[21rem] shrink-0 bg-ground border-r border-line flex flex-col min-h-0">
-      <div className="p-3 flex flex-col gap-3"><h2 className="text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">{waiting}</span></h2>{roundPanel}</div>
+      <div className="p-3 flex flex-col gap-3"><h2 className="text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">{waiting}</span></h2>{roundPanel}{checkBar}</div>
       <div className="flex-1 overflow-auto px-3 pb-3 flex flex-col gap-2">{list.map((x) => <Card key={x.id} x={x} />)}</div>
     </aside>
     <div ref={detail} className="flex-1 min-w-0 overflow-auto">
@@ -920,7 +946,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
               <button autoFocus className="km-btn outline outline-2 outline-accent outline-offset-2" onClick={() => setConfirm(false)}>いいえ (n)</button></span>
           </div> : <>
             <div className="km-row mt-2">
-              <button className="km-btn km-apply" onClick={() => setConfirm(true)}>反映する</button>
+              <button className="km-btn km-apply" onClick={() => { setBatch(false); setConfirm(true); }}>反映する</button>
               <button className="km-btn" onClick={() => ask("却下の理由", { imp: sel.id })}>却下する</button>
               {sel.kind !== "revert" && <button className="km-btn" onClick={() => ask("作り直す点", { imp: sel.id })}>直す点を書いて作り直す</button>}
             </div>
@@ -4237,7 +4263,7 @@ function PC() {
         </section>}
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
           <button data-sketch-change="conversation-provider:設定を開く" onClick={() => setProviderMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
@@ -4727,6 +4753,8 @@ function Phone() {
   /* 差分までスクロールした見本 */
   const [impScroll] = useState(() => once("phone.impScroll"));
   const [impRound, setImpRound] = useKept("phone.impRound", null);
+  /* チェックの表示 (状態機械「スマホの改善案の一覧のチェックの表示」)。null はふだん、配列はチェック中 */
+  const [impCheck, setImpCheck] = useState(() => once("phone.impCheck") || null);
   const [offline] = useState(() => !!once("phone.offline"));
   const [title, setTitle] = useState("");
   const [fold, setFold] = useState(false);
@@ -4932,7 +4960,8 @@ function Phone() {
         </div>
       </>)}
       {s.p === "improvements" && (<>
-        <Bar title="改善案" sub={`レビューを待つ ${impOpen.length} 件`} />
+        <Bar title={impCheck ? `${impCheck.length} 件をチェックしています` : "改善案"} sub={`レビューを待つ ${impOpen.length} 件`}
+          right={!impCheck && impOpen.length > 0 && <button data-sketch-change="imp-check:まとめて反映" onClick={() => setImpCheck([])} className="h-11 px-3 text-[14px] font-bold text-accent">まとめて反映</button>} />
         <div className="flex-1 overflow-auto">
           {/* 回の行。最後にまとめた時刻と「今すぐまとめる」。回が動いているあいだは「まとめています」を出し、押せなくする */}
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
@@ -4940,7 +4969,10 @@ function Phone() {
             <button disabled={impRound === "running"} onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
           </div>
           {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), [word0, tone] = IMP_STATUS[pst], word = pst === "failed" && x.error ? `${word0}: ${x.error}` : word0; return (
-            <button key={x.id} onClick={() => go({ p: "improvement", id: x.id })} className="w-full min-h-[48px] text-left flex flex-col gap-1 px-4 py-3 border-b border-line active:bg-raised">
+            <button key={x.id} onClick={() => (impCheck ? (pst === "applying" ? null : setImpCheck((c) => (c.includes(x.id) ? c.filter((y) => y !== x.id) : [...c, x.id]))) : go({ p: "improvement", id: x.id }))}
+              role={impCheck && pst !== "applying" ? "checkbox" : undefined} aria-checked={impCheck && pst !== "applying" ? impCheck.includes(x.id) : undefined}
+              className={`w-full min-h-[48px] text-left flex flex-col gap-1 px-4 py-3 border-b border-line active:bg-raised ${impCheck ? "pl-12 relative" : ""} ${impCheck && pst === "applying" ? "text-muted" : ""}`}>
+              {impCheck && pst !== "applying" && <span data-sketch-change="imp-check:行のチェックボックス" className={`absolute left-4 top-3.5 w-6 h-6 rounded-md border grid place-items-center text-[14px] leading-none ${impCheck.includes(x.id) ? "bg-accent border-accent text-ground" : "border-muted bg-surface"}`}>{impCheck.includes(x.id) ? "✓" : ""}</span>}
               <span className="text-[15px] font-medium leading-6 line-clamp-2">{x.title}</span>
               <span className="text-[13px] text-muted flex gap-2"><span className="truncate">{impWhere(x)}</span><span className="ml-auto shrink-0">{x.ago}</span></span>
               <span className="flex flex-wrap items-center gap-2 text-[13px]"><span className={`${tone} min-w-0 max-w-full truncate`}>{word}</span>
@@ -4948,6 +4980,10 @@ function Phone() {
                 {x.kind === "revert" && <span className="rounded border border-line text-muted px-1.5 text-[12px] leading-5">反映を戻す案</span>}</span>
             </button>); }) : <div data-sketch-change="improvements:0 件" className="px-4 py-6"><p className="text-[15px] font-bold">レビューを待つ改善案はありません</p><p className="text-[13px] text-muted mt-1 leading-5">同じ教訓が別々の会話で 2 回見つかると、改善案になります。</p></div>}
         </div>
+        {impCheck && <div data-sketch-change="imp-check:下の帯" className="shrink-0 px-4 py-2 flex gap-2 border-t border-line bg-surface">
+          <button onClick={() => setImpCheck(null)} className="h-11 px-4 rounded-lg border border-line text-[14px] font-bold">やめる</button>
+          <button disabled={impCheck.length === 0} onClick={() => { setImpStates((m) => ({ ...m, ...Object.fromEntries(impCheck.map((id) => [id, "applying"])) })); say(`${impCheck.length} 件の反映を始めました`); setImpCheck(null); }} className="flex-1 h-11 px-4 rounded-lg bg-accent text-ground text-[14px] font-bold disabled:bg-raised disabled:text-muted">チェックした {impCheck.length} 件を反映する</button>
+        </div>}
       </>)}
       {s.p === "improvement" && (() => { const x = IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0], st = impStateOf(x, impStates), open = (n) => impShown[x.id + n] ?? n === 0, t = impTarget(x), k = impKind(x), cautions = impCautions(x, st);
         const Sec = ({ children, note, id }) => <><h3 data-imp={id} className="text-[13px] font-bold mt-4 pt-3 border-t border-line">{children}</h3>{note && <p className="text-[12px] text-muted leading-5">{note}</p>}</>;
@@ -5429,6 +5465,8 @@ const SKETCH_VIEWS = {
   "pc-improvements": pc({ s: "improvements" }),
   "pc-improvements--detail": pc({ s: "improvements", sel: "i2" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "evidence" } } }),
   "pc-improvements--confirm": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "diff", confirm: true } } }),
+  "pc-improvements--select": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { checked: ["i1", "i2", "i3"] } } }),
+  "pc-improvements--batch-confirm": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { checked: ["i1", "i2", "i3", "i5"], batch: true } } }),
   "pc-improvements--failed": pc({ s: "improvements", sel: "i4" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "diff" } } }),
   "pc-improvements--empty": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true } }),
   "pc-improvements--revert": pc({ s: "improvements", sel: "i5" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "diff" } } }),
@@ -5490,6 +5528,7 @@ const SKETCH_VIEWS = {
   "phone-improvement--caution": phone([{ p: "improvements" }, { p: "improvement", id: "i4" }], { once: { "phone.impScroll": "diff" } }),
   "phone-improvement--regenerate": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impRegen" } }),
   "phone-improvement--revert": phone([{ p: "improvements" }, { p: "improvement", id: "i5" }], { once: { "phone.impScroll": "diff" } }),
+  "phone-improvements--select": phone([{ p: "improvements" }], { once: { "phone.impCheck": ["i1", "i3"] } }),
   "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
   "doc-screens": { page: "画面一覧" }, "doc-flows": { page: "ユーザーフロー" }, "doc-ops": { page: "操作" }, "doc-policy": { page: "デザイン方針" }, "doc-shell": { page: "アプリシェル" },
 };
