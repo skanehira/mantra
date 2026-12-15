@@ -16,7 +16,8 @@ Claude Code と Codex のエージェントを、プロジェクト・issue・�
 - issue を作ると、精査・設計・設計レビュー・実装・merge までを AI が進める自動フロー (UC-007〜UC-012)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)
 - 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する (UC-017、`features/lessons.md`、`features/improvements.md`)
-- スマホの画面で、自分待ちの会話と issue を見つけ、返事・承認・停止・issue の作成をする (UC-016、`features/phone.md`)。設定・利用量・ターミナル・worktree・GitHub の取り込み・確定した issue の編集・サブエージェントの表示は PC だけで行う (BR-080)
+- 過去の会話の計画を集計し、どの手順に何で時間がかかったかを PC の統計の画面で見せる (UC-018、`features/stats.md`)
+- スマホの画面で、自分待ちの会話と issue を見つけ、返事・承認・停止・issue の作成をする (UC-016、`features/phone.md`)。設定・利用量・作業の統計・ターミナル・worktree・GitHub の取り込み・確定した issue の編集・サブエージェントの表示は PC だけで行う (BR-080)
 
 初期版でやらないこと:
 
@@ -187,6 +188,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文を持つ |
 | `timeline_imports` | `conversation_id`、`journal`、`reports`、`comments` | 旧版から移行した計画の操作・報告・相談。3 列には JSON の配列を保存する |
 | `timeline_entries` | `conversation_id`、`phase`、`seq`、`at`、`tool_use_id`、`agent_id`、`ops` | 会話の計画に当てる操作の記録。1 行が、計画ツールの成功した呼び出し 1 件か、引き継いだ操作 1 件である。タイムラインの木はこの表だけから作る (`features/work-monitor.md`「計画の持ち方」) |
+| `task_categories` | `conversation_id`、`task_id`、`title`、`category`、`failures`、`classified_at` | アプリが小さいモデルで振り分けたタスクの分類。`category` は分類のキーで、振り分けに失敗している間は空。`failures` は続けて失敗した回数 (`features/stats.md`「分類の振り分け」) |
 | `timeline_summaries` | `conversation_id`、`completed`、`task`、`started_at` | 会話の計画の要約。一覧の実装中のカードに出す、既定の木の進み具合・進行中のタスクの題名・木を足した時刻を持つ。木の無い会話には行を作らない |
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
@@ -221,6 +223,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `timeline_entries` は `(conversation_id, phase, seq)` を主キーにし、当てる順はこの主キーの昇順とする。`phase` が 0 の行は引き継いだ操作で、`seq` は当てる順の通し番号 (0 から) である。`phase` が 1 の行は、この会話で成功した計画ツールの呼び出しで、`seq` は成功結果の記録番号である。`at` は呼び出しの記録の `created_at`、`tool_use_id` は呼び出しの識別子、`agent_id` は対応したサブエージェントの ID (無ければ空)、`ops` は呼び出しの入力の操作の JSON の配列である
 - `timeline_summaries` は `conversation_id` を主キーにする。`completed` は既定の木の進み具合 (0 以上 1 以下の比)、`task` は進行中のタスクの題名 (無ければ空)、`started_at` は木を足した時刻 (分からなければ空) である。値の求め方は `features/work-monitor.md`「計画の持ち方」に従う
 - `timeline_entries` と `timeline_summaries` は、会話への外部キーに `ON DELETE CASCADE` を付ける
+- `task_categories` は `(conversation_id, task_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読むだけである
 - `conversations.timeline_seed` と `timeline_imports.journal` は、`timeline_entries` へ一度だけ写すときにだけ読む (`features/work-monitor.md`「計画の持ち方」)。写したあとは、どの処理も読み書きしない。`timeline_imports` の `reports` と `comments` は、タイムラインの報告と相談として読み続ける
 - `timeline_entries` と `timeline_summaries` を足す移行は、画面のサーバーとランナーの両方を起動し直す更新で入れる (`features/operations.md`「更新」)。新しい画面のサーバーは計画をこの 2 つの表だけから読むので、古いランナーが表を書かずに動き続けると、一覧とタイムラインから計画が消えるためである
 - `timeline_imports` は `conversation_id` を主キーとし、会話への外部キーに `ON DELETE CASCADE` を付ける。移行したデータが無い会話には行を作らない
@@ -381,6 +384,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | PUT | `/api/settings/harness` | ハーネスのリポジトリを設定する | `features/harness.md` |
 | POST | `/api/settings/harness/refresh` | 設定済みのハーネスを手動で取得し、結果を返す | `features/harness.md` |
 | GET | `/api/flow-metrics` | 自動フローの指標を、ハーネスの版ごとに数える | `features/flow-metrics.md` |
+| GET | `/api/stats` | 期間に完了したタスクかサブエージェントの回を、分類か種類ごとに時間と内訳で集計する | `features/stats.md` |
 | GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
 | GET | `/api/improvements` | 改善案の一覧 | `features/improvements.md` |
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・差分 | `features/improvements.md` |

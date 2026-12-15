@@ -911,6 +911,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:home`、`:ls` | 一覧を開く | `inbox` |
 | `:set`、`:set <プロジェクト>` | 設定を開く。対象と最初に表示するタブは `features/operations.md`「開く先」に従う | `operations` |
 | `:usage` | 利用量を開く | `project-settings` |
+| `:stats` | 作業の統計を開く | `stats` |
 | `:issue <番号>` | 今のプロジェクトの issue を開く。プロジェクトが決まらない画面では `:issue <プロジェクト> <番号>` | `issue` |
 | `:issue edit` | 開いている issue の編集の画面を開く | `issue` |
 | `:project <名前>` | プロジェクトを開く | `inbox` |
@@ -1441,6 +1442,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `/settings` | 設定。対象を `project=<識別子>` で指定できる。`section=keymap` でキーの割り当てを開く | `operations` |
 | `/improvements`、`/improvements/<識別子>` | 改善案の画面。識別子があればその改善案を選んで開く | `improvements` |
 | `/usage` | 利用量 | `project-settings` |
+| `/stats` | 作業の統計。条件を `group`・`days`・`workspaces`・`project`・`kind` で指定できる | `stats` |
 | `/projects/<識別子>/import` | GitHub の issue の取り込み | `project-settings` |
 
 - 通知を選んだときは、この URL で画面を開く。開く URL は `features/inbox.md`「通知」が決め、ここの表の形にする

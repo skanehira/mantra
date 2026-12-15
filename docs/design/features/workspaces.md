@@ -312,6 +312,7 @@ PC ではタブごとに選んだワークスペースの所属で表示を決�
 PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録中の所属を絞ってから集計、並べ替え、件数の制限を行う。応答の形を変えない。
 
 - `/api/projects`、`/api/inbox`、`/api/search`、`/api/usage`
+- `/api/stats` には付けない。統計の範囲は統計の画面で選ぶ (`features/stats.md`「この機能の前提」)
 - `/api/notifications` には付けない (notices.md「GET /api/notifications」)。サーバーは、付いていれば今と同じく絞る
 - 「すべて」を表示中の PC は `workspaceId` を付けない。スマホと指定のない呼び出しは全体を返す。指定した所属先が存在しなければ 404、不正な形式なら 400。ボードの `project` と範囲が合わないときは 404
 - プロジェクト ID を直接指定する既存の操作は、表示前に「画面の切り替えと復元」の条件を満たすものだけを PC から呼ぶ。登録と移動の入出力は project-settings.md「API」に従う
