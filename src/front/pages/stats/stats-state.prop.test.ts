@@ -101,8 +101,21 @@ function table(model: Model, event: StatsEvent): Expected {
   }
 }
 
+type Which = "current" | "stale";
+type Step =
+  | Exclude<StatsEvent, { type: "response" } | { type: "failure" }>
+  | { type: "response"; which: Which; data: StatsResponse }
+  | { type: "failure"; which: Which };
+const resolve = (step: Step, issued: number): StatsEvent => {
+  if (step.type !== "response" && step.type !== "failure") return step;
+  const request = step.which === "current" ? issued : issued - 1;
+  return step.type === "response"
+    ? { type: "response", request, data: step.data }
+    : { type: "failure", request };
+};
+const which = fc.constantFrom<Which>("current", "stale");
 const conditions = fc.constantFrom(base, other);
-const event: fc.Arbitrary<StatsEvent> = fc.oneof(
+const event: fc.Arbitrary<Step> = fc.oneof(
   conditions.map((value) => ({ type: "open" as const, conditions: value })),
   conditions.map((value) => ({ type: "back" as const, conditions: value })),
   fc.constant({ type: "reopen" as const }),
@@ -112,40 +125,76 @@ const event: fc.Arbitrary<StatsEvent> = fc.oneof(
     conditions: value,
   })),
   fc.constant({ type: "send" as const, reason: "reload" as const }),
-  fc
-    .tuple(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 0, max: 2 }))
-    .map(([request, count]) => ({ type: "response" as const, request, data: withRows(count) })),
-  fc.integer({ min: 0, max: 5 }).map((request) => ({ type: "failure" as const, request })),
+  fc.tuple(which, fc.integer({ min: 0, max: 2 })).map(([current, count]) => ({
+    type: "response" as const,
+    which: current,
+    data: withRows(count),
+  })),
+  which.map((current) => ({ type: "failure" as const, which: current })),
   ...(["leave", "close", "external", "tick", "resize", "hidden", "deleted"] as const).map((type) =>
     fc.constant({ type }),
   ),
 );
+const stateOf = (kind: Kind, issued: number, keep: boolean): StatsState => ({
+  kind,
+  issued,
+  conditions: base,
+  data:
+    kind === "shown" || (kind === "reloading" && keep)
+      ? withRows(1)
+      : kind === "empty"
+        ? withRows(0)
+        : null,
+});
 const start: fc.Arbitrary<StatsState> = fc
   .tuple(
     fc.constantFrom<Kind>("loading", "shown", "empty", "failed", "reloading"),
     fc.integer({ min: 0, max: 3 }),
     fc.boolean(),
   )
-  .map(([kind, issued, keep]) => ({
-    kind,
-    issued,
-    conditions: base,
-    data:
-      kind === "shown" || (kind === "reloading" && keep)
-        ? withRows(1)
-        : kind === "empty"
-          ? withRows(0)
-          : null,
-  }));
+  .map(([kind, issued, keep]) => stateOf(kind, issued, keep));
 const kept = (state: StatsState) => state.data !== null && state.data.rows.length > 0;
+
+const kinds = ["loading", "shown", "empty", "failed", "reloading"] as const;
+const everyStep: Step[] = [
+  { type: "open", conditions: other },
+  { type: "back", conditions: other },
+  { type: "reopen" },
+  { type: "send", reason: "change", conditions: other },
+  { type: "send", reason: "reload" },
+  { type: "response", which: "current", data: withRows(1) },
+  { type: "response", which: "stale", data: withRows(1) },
+  { type: "failure", which: "current" },
+  { type: "failure", which: "stale" },
+  { type: "leave" },
+  { type: "close" },
+  { type: "external" },
+  { type: "tick" },
+  { type: "resize" },
+  { type: "hidden" },
+  { type: "deleted" },
+];
 
 it("統計の画面は、状態機械の表のとおりに移って外で起こすことを返し、表のすべての組を通る", () => {
   rows.clear();
+  for (const kind of kinds)
+    for (const step of everyStep) {
+      const state = stateOf(kind, 1, true);
+      const model: Model = { kind, issued: 1, conditions: base, kept: kept(state) };
+      const item = resolve(step, model.issued);
+      const actual = statsTransition(state, item);
+      expect({
+        kind: actual.state.kind,
+        effects: actual.effects,
+        kept: kept(actual.state),
+      }).toEqual(table(model, item));
+    }
   fc.assert(
     fc.property(start, fc.array(event, { maxLength: 30 }), (initial, events) => {
       let state = initial;
       let model: Model = { ...initial, kept: kept(initial) };
-      for (const item of events) {
+      for (const step of events) {
+        const item = resolve(step, model.issued);
         const expected = table(model, item);
         const actual = statsTransition(state, item);
         expect({
@@ -194,7 +243,7 @@ it("統計の画面は、状態機械の表のとおりに移って外で起こ�
   ];
   const reachable = (kind: Kind, name: string) =>
     !((name === "response" || name === "failure") && !waiting(kind));
-  const missing = (["loading", "shown", "empty", "failed", "reloading"] as const)
+  const missing = kinds
     .flatMap((kind) =>
       names.filter((name) => reachable(kind, name)).map((name) => `${kind}:${name}`),
     )
