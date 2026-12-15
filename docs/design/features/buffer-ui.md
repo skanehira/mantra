@@ -123,6 +123,7 @@ type LineInfo = {
   lineNumber?: number; // 差分の行が指すファイルの行番号。行番号の桁に出す (「印の桁と行番号」)
   belowImage?: { url: string; alt: string; onLoad?: () => void; onError?: () => void }; // 部品のウィンドウだけ。行の下に出す画像 (「部品のウィンドウの操作」の「行の下の画像」)
   editLabel?: string; // この行で Enter か i を押すと、この名前の入力欄を開く (例: issue の作成・編集の画面の本文の行)
+  quoteCard?: QuoteCardPart; // 会話の送った指示の引用の囲みの行だけ。見出し・中・最後のどれか、古い引用か、移る先の引用 (`features/stock-thread.md`「送った指示の引用の囲み」)
 };
 type FieldDef = {
   name: string; // 欄の名前 (例: "title")。保存の処理を引く鍵
@@ -137,6 +138,13 @@ type FieldDef = {
   allowEmpty?: boolean; // text を空で保存できる
   emptyLabel?: string; // text の値が空のときに出す語 (例: "なし")。書き始めると空の欄になる
   note?: string; // 値の後ろに出す注記 (例: "(会話で AI に頼んで直します)")
+};
+type QuoteCardPart = {
+  itemId: string; // 送ったストックの件の id。zo と zc で開け閉めする囲みと、ジャンプの履歴で戻す行を見分ける
+  part: "head" | "body" | "more"; // 見出しの行、引用の行、「… 残り n 行」の行
+  last: boolean; // 囲みの最後の行 (下の枠と角を付ける)
+  stale: boolean; // 古いファイルの引用。見出しに「箇所が古くなっています」を出す
+  quote: Quote; // 移る先の引用 (`features/stock-thread.md`「引用の持ち方」)。ターミナルの引用ではボタンを出さない
 };
 ```
 
@@ -841,8 +849,8 @@ type KeymapEntry = {
 | `gf` | `files.open-path` | カーソルの下の語をパスとして、会話の横に開く (`features/files.md`「会話の横に開く」) | Normal (会話) | `files` |
 | `Ctrl+w o` | `win.only` | 会話の横のファイルを閉じる。横のファイルで押すと、そのファイルを画面いっぱいに開く | Normal (会話、会話の横のファイル) | `buffer-ui` (呼ぶ)、`files` (閉じる・開く) |
 | `go` | `link.open` | カーソルの下のリンクを開く | Normal (会話・スレッド・サブエージェント・Markdown ファイル) | `files` |
-| `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
-| `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review` |
+| `zo` | `diff.expand` | 畳んだ差分を開く。会話では、カーソルが送った指示の引用の「残り n 行」の行にあれば、その引用を開く。「残り n 行」の行の Enter でも開く | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review`、`stock-thread` |
+| `zc` | `diff.collapse` | 開いた差分を畳む。会話では、カーソルが開いた送った指示の引用の囲みの行にあれば、その引用を畳み直す | Normal (会話、設計の表示、差分の表示) | `conversation`、`design-review`、`pr-review`、`stock-thread` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
 | `x` | `files.system-open` | サーバーの Mac で開く。カーソルの行のファイルかフォルダを open コマンドに渡す | Normal (ファイルツリー) | `files` |
 | `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする | Normal、Visual | `stock-thread` |
@@ -1475,9 +1483,9 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 
 復元する行は、`id`、記録と本文の行番号、積んだときの行番号の順に探す。
 
-- 主のウィンドウの行を復元するときは、記録へ移る処理 (`placeRecord`) と同じ口 (`registerRecordOpener`) を使う。口は、その表示を持つ機能が登録し、記録の `seq` と本文の行番号を受け取って、畳んだ記録を開き、探す行 (本文の行。開いても無ければ記録の先頭) を返す。いま口を登録するのは会話で、畳んだツールの実行のまとまりと結果を開く (`features/conversation.md`「ツールの実行をまとめて畳む」「ツールの結果を開く・隠す」)
+- 主のウィンドウの行を復元するときは、記録へ移る処理 (`placeRecord`) と同じ口 (`registerRecordOpener`) を使う。口は、その表示を持つ機能が登録し、記録の `seq` と本文の行番号を受け取って、畳んだ記録を開き、探す行 (本文の行。開いても無ければ記録の先頭) を返す。いま口を登録するのは会話で、畳んだツールの実行のまとまりと結果と、開発者の発言の畳んだ引用を開く (`features/conversation.md`「ツールの実行をまとめて畳む」「ツールの結果を開く・隠す」、`features/stock-thread.md`「送った指示の引用の囲み」)
 - 口を使うのは、`id` を覚えていないか `id` の行が無く、記録の `seq` を覚えているときである。本文の行番号が無ければ、口は記録を含む畳んだまとまりだけを開き、記録の先頭を返す。口を呼んだら、行の変更をウィンドウに反映してから探す
-- 口を登録していない表示と、口が開くものを持たない記録 (発言と、畳んだまとまりの外の差分) では、今と同じに記録と本文の行番号で探す。右のウィンドウの復元では口を使わない
+- 口を登録していない表示と、口が開くものを持たない記録 (引用を畳んでいない発言と、畳んだまとまりの外の差分) では、今と同じに記録と本文の行番号で探す。右のウィンドウの復元では口を使わない
 - どれでも見つからないときにだけ、積んだときの行番号へ詰めて置く
 - 復元の時点で口を使えるように、口を登録する機能は、ウィンドウに行を入れるのと同じときに口を登録する。会話の画面では、ウィンドウの登録が会話の接続より先に走るためである
 
