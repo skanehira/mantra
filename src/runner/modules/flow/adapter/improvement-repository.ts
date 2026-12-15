@@ -16,7 +16,12 @@ import {
   sukunaProjectOf,
 } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import { createFlowMetricsDependencies } from "../../../../server/modules/flow/adapter/flow-metrics-repository";
-import type { ExclusionTarget, ImprovementRepository } from "../domain/improvements";
+import type { LessonStrength } from "../../../../shared/api/lessons";
+import type {
+  DiffImprovementRow,
+  ExclusionTarget,
+  ImprovementRepository,
+} from "../domain/improvements";
 import type { ImprovementTarget } from "../../../../shared/api/improvements";
 
 export function createImprovementRepository(database: OpenedDatabase): ImprovementRepository {
@@ -70,6 +75,64 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
       .get();
     return !!issue && issue.removedAt === null && !["done", "withdrawn"].includes(issue.state);
   };
+  function finish(row: DiffImprovementRow, strength: LessonStrength | null, appliedAt: number) {
+    db.update(improvements)
+      .set({ state: "applied", appliedAt, strength, updatedAt: appliedAt })
+      .where(eq(improvements.id, row.id))
+      .run();
+    const lesson = db
+      .select({ target: lessons.target })
+      .from(lessons)
+      .where(eq(lessons.id, row.lessonId))
+      .get();
+    if (row.kind !== "revert") {
+      db.update(lessons)
+        .set({ appliedAt, strength: strength ?? "none", updatedAt: appliedAt })
+        .where(eq(lessons.id, row.lessonId))
+        .run();
+      return;
+    }
+    const remaining = db
+      .select({
+        id: improvements.id,
+        appliedAt: improvements.appliedAt,
+        strength: improvements.strength,
+      })
+      .from(improvements)
+      .where(
+        and(
+          eq(improvements.lessonId, row.lessonId),
+          eq(improvements.state, "applied"),
+          ne(improvements.kind, "revert"),
+          eq(improvements.target, (lesson?.target ?? row.target) as ImprovementTarget),
+        ),
+      )
+      .orderBy(desc(improvements.appliedAt))
+      .all()
+      .find(
+        (candidate) =>
+          !db
+            .select({ id: improvements.id })
+            .from(improvements)
+            .where(
+              and(
+                eq(improvements.kind, "revert"),
+                eq(improvements.state, "applied"),
+                eq(improvements.revertsId, candidate.id),
+              ),
+            )
+            .get(),
+      );
+    db.update(lessons)
+      .set({
+        appliedAt: remaining?.appliedAt ?? null,
+        strength: remaining?.strength ?? "none",
+        dismissedAt: appliedAt,
+        updatedAt: appliedAt,
+      })
+      .where(eq(lessons.id, row.lessonId))
+      .run();
+  }
   return {
     settings() {
       const harness = setting("harness_repository");
@@ -151,65 +214,10 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
           issue: row.issueId === null ? null : { state: state ?? "withdrawn", closedAt },
         }));
     },
-    finishApply(row, appliedAt, strength) {
+    finishApply(entries, appliedAt) {
       sqlite
         .transaction(() => {
-          db.update(improvements)
-            .set({ state: "applied", appliedAt, strength, updatedAt: appliedAt })
-            .where(eq(improvements.id, row.id))
-            .run();
-          const lesson = db
-            .select({ target: lessons.target })
-            .from(lessons)
-            .where(eq(lessons.id, row.lessonId))
-            .get();
-          if (row.kind !== "revert") {
-            db.update(lessons)
-              .set({ appliedAt, strength: strength ?? "none", updatedAt: appliedAt })
-              .where(eq(lessons.id, row.lessonId))
-              .run();
-            return;
-          }
-          const remaining = db
-            .select({
-              id: improvements.id,
-              appliedAt: improvements.appliedAt,
-              strength: improvements.strength,
-            })
-            .from(improvements)
-            .where(
-              and(
-                eq(improvements.lessonId, row.lessonId),
-                eq(improvements.state, "applied"),
-                ne(improvements.kind, "revert"),
-                eq(improvements.target, (lesson?.target ?? row.target) as ImprovementTarget),
-              ),
-            )
-            .orderBy(desc(improvements.appliedAt))
-            .all()
-            .find(
-              (candidate) =>
-                !db
-                  .select({ id: improvements.id })
-                  .from(improvements)
-                  .where(
-                    and(
-                      eq(improvements.kind, "revert"),
-                      eq(improvements.state, "applied"),
-                      eq(improvements.revertsId, candidate.id),
-                    ),
-                  )
-                  .get(),
-            );
-          db.update(lessons)
-            .set({
-              appliedAt: remaining?.appliedAt ?? null,
-              strength: remaining?.strength ?? "none",
-              dismissedAt: appliedAt,
-              updatedAt: appliedAt,
-            })
-            .where(eq(lessons.id, row.lessonId))
-            .run();
+          for (const { row, strength } of entries) finish(row, strength, appliedAt);
         })
         .immediate();
     },

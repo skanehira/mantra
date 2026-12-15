@@ -1,6 +1,11 @@
 import { expect } from "@playwright/test";
 import { capture } from "./evidence";
-import { improvementTitle, issueDraftTitle, test } from "./improvement-fixture";
+import {
+  improvementTitle,
+  issueDraftTitle,
+  secondImprovementTitle,
+  test,
+} from "./improvement-fixture";
 
 test("（US-089）改善案の画面で「反映する」を選んで確かめると、改善案の差分が直す先のリポジトリの既定ブランチに commit・push され、改善案は反映済みになる", async ({
   page,
@@ -88,4 +93,43 @@ test("（US-089）issue の下書きの改善案で「反映する」を選ん�
       .filter({ hasText: issueDraftTitle }),
   ).toBeVisible();
   await capture(page, "一覧の精査・設計のカラムに、作った精査待ちの issue が出る");
+});
+
+test("（US-089）改善案の画面で複数の改善案にチェックを付けて「チェックした n 件を反映する」を確かめると、改善案ごとのコミットが直す先のリポジトリの既定ブランチに入り、push はリポジトリごとに 1 回だけ行われ、どの改善案も反映済みになる", async ({
+  page,
+  improvements,
+}) => {
+  const [first, second] = improvements.ids as [string, string];
+  await page.goto("/improvements");
+  const card = (id: string) => page.locator(`[data-improvement-card="${id}"]`);
+  await expect(card(second)).toBeVisible();
+  await capture(page, "改善案の画面を開くと、チェックできるカードの左にチェックボックスが出る");
+
+  await page.getByRole("checkbox", { name: `「${improvementTitle}」をチェック` }).click();
+  await card(second).focus();
+  await page.keyboard.press("x");
+  const band = page.getByText("2 件をチェックしています");
+  await expect(band).toBeVisible();
+  await capture(
+    page,
+    "チェックボックスと x で 2 件にチェックすると、一覧の下にチェックした改善案の帯が出る",
+  );
+
+  await page.getByRole("button", { name: "チェックした 2 件を反映する" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "まとめた反映の確認" });
+  await expect(confirm.getByRole("button", { name: "いいえ (n)" })).toBeFocused();
+  await capture(page, "チェックした 2 件を反映するを押すと、帯にリポジトリごとの件数の確認が出る");
+
+  await confirm.getByRole("button", { name: "はい (y)" }).click();
+  await expect(band).toBeHidden();
+  await expect(card(first)).toContainText("反映しました");
+  await expect(card(second)).toContainText("反映しました");
+  await expect
+    .poll(improvements.originSubjects)
+    .toEqual([secondImprovementTitle, improvementTitle]);
+  expect(improvements.originRefUpdates()).toBe(1);
+  await capture(
+    page,
+    "はいを押すと 2 件が 1 回の push で既定ブランチに入り、どちらも反映しましたになる",
+  );
 });

@@ -1512,3 +1512,509 @@ it("重複の相手の一覧には、直す先がプロジェクトなら、別�
   expect(complete.mock.calls.filter(([p]) => p.purpose === "improvement_edits")).toHaveLength(2);
   expect([rows().map((row) => row.id), lessonRow("Q").mergedInto]).toEqual([["P"], null]);
 });
+
+let seeded = 0;
+function seed(input: {
+  files: Record<string, string | null>;
+  createdAt: number;
+  target?: "project" | "harness";
+  repository?: string;
+}) {
+  const id = `S${++seeded}`;
+  const target = input.target ?? "project";
+  const repository = input.repository ?? f.home;
+  const base = f.git.remoteHeadOf(repository, "main") ?? f.git.branchHead(repository, "main")!;
+  const title = `改善案 ${id}`;
+  const headCommit = f.git.commitObject(base, `${title}\n\n本文\n\nLesson: ${id}\n`, input.files);
+  const branch = `sukuna/improve-${id}`;
+  f.git.branch(repository, branch, headCommit);
+  lesson(id, target);
+  f.db
+    .insert(improvements)
+    .values({
+      id,
+      lessonId: id,
+      revertsId: null,
+      kind: "add",
+      target,
+      projectId: target === "project" ? "p" : null,
+      repositoryPath: repository,
+      defaultBranch: "main",
+      branch,
+      baseCommit: base,
+      headCommit,
+      title,
+      body: "本文",
+      loosensVerification: false,
+      justification: null,
+      state: "open",
+      appliedCommit: null,
+      appliedAt: null,
+      strength: null,
+      rejectReason: null,
+      revisionNote: null,
+      replacedBy: null,
+      error: null,
+      watchResult: null,
+      regeneratingSince: null,
+      createdAt: input.createdAt,
+      updatedAt: input.createdAt,
+    })
+    .run();
+  return { id, headCommit, branch };
+}
+const item = ({ id, headCommit }: { id: string; headCommit: string }) => ({ id, headCommit });
+const stateOf = (id: string) => {
+  const row = rows().find((candidate) => candidate.id === id)!;
+  return [row.state, row.error];
+};
+const pushes = () => f.git.calls.filter((call) => call.method === "improvement.push");
+function harnessRepository() {
+  const harness = join(f.home, "harness");
+  prepare(harness);
+  setting("harness_repository", harness);
+  return harness;
+}
+
+it("（US-089）まとめて反映するとき、既定ブランチとぶつかる改善案と、ハーネスの差分の検査に通らない改善案は、その改善案だけが失敗になり、残りの改善案は反映される", async () => {
+  const harness = harnessRepository();
+  const a = seed({
+    target: "harness",
+    repository: harness,
+    files: { "a.md": "A\n" },
+    createdAt: 1,
+  });
+  const b = seed({
+    target: "harness",
+    repository: harness,
+    files: { "docs/rule.md": "# 規約\n- B の行\n" },
+    createdAt: 2,
+  });
+  const c = seed({
+    target: "harness",
+    repository: harness,
+    files: { "secret.md": "C\n" },
+    createdAt: 3,
+  });
+  const d = seed({
+    target: "harness",
+    repository: harness,
+    files: { "d.md": "D\n" },
+    createdAt: 4,
+  });
+  const tip = f.git.commitOnRemote(harness, "main", "別の変更", {
+    "docs/rule.md": "# 規約\n- 別の行\n",
+  });
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) =>
+    params.purpose === "harness_diff" && JSON.stringify(params).includes("secret.md")
+      ? ok({ text: '["credentials_found","project_clear"]', inputTokens: 0, outputTokens: 0 })
+      : complete(params),
+  );
+  const before = pushes().length;
+  expect(await respond("/improvements/apply", { items: [d, c, b, a].map(item) })).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  await f.runner.improvements.idle();
+  expect([a, b, c, d].map(({ id }) => stateOf(id))).toEqual([
+    ["applied", null],
+    [
+      "failed",
+      "反映できませんでした: 既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します",
+    ],
+    ["failed", "反映できませんでした: ハーネスの差分に認証情報の値が含まれています。"],
+    ["applied", null],
+  ]);
+  const top = f.git.commits.get(f.git.remoteHeadOf(harness, "main")!)!;
+  const second = f.git.commits.get(top.parents[0]!)!;
+  expect([
+    pushes().length - before,
+    second.parents,
+    [second.message, top.message],
+    top.files,
+  ]).toEqual([
+    1,
+    [tip],
+    [`改善案 ${a.id}\n\n本文\n\nLesson: ${a.id}\n`, `改善案 ${d.id}\n\n本文\n\nLesson: ${d.id}\n`],
+    { "docs/rule.md": "# 規約\n- 別の行\n", "a.md": "A\n", "d.md": "D\n" },
+  ]);
+  expect(rows().find((row) => row.id === d.id)!.appliedCommit).toBe(top.sha);
+});
+
+it("（US-089）まとめて反映するとき、push を拒まれると、そのリポジトリで積んだ改善案はすべて失敗になり、ほかのリポジトリの改善案は反映される", async () => {
+  prepare();
+  const harness = harnessRepository();
+  const h1 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h1.md": "1\n" },
+    createdAt: 1,
+  });
+  const conflicting = seed({
+    target: "harness",
+    repository: harness,
+    files: { "docs/rule.md": "# 規約\n- 衝突する行\n" },
+    createdAt: 2,
+  });
+  const h2 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h2.md": "2\n" },
+    createdAt: 3,
+  });
+  const p = seed({ files: { "p.md": "P\n" }, createdAt: 4 });
+  const origin = f.git.commitOnRemote(harness, "main", "別の変更", {
+    "docs/rule.md": "# 規約\n- 別の行\n",
+  });
+  const refresh = vi.spyOn(f.runner.harness, "refresh").mockImplementation(() => {});
+  f.git.failNext(
+    "improvement.push",
+    "! [remote rejected] main -> main (protected branch hook declined)",
+  );
+  await post("/improvements/apply", { items: [p, h2, conflicting, h1].map(item) });
+  await f.runner.improvements.idle();
+  const rejected =
+    "反映できませんでした: push を拒まれました: ! [remote rejected] main -> main (protected branch hook declined)。既定ブランチが保護されているなら、却下するか、手元で入れてください";
+  expect([h1, conflicting, h2, p].map(({ id }) => stateOf(id))).toEqual([
+    ["failed", rejected],
+    [
+      "failed",
+      "反映できませんでした: 既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します",
+    ],
+    ["failed", rejected],
+    ["applied", null],
+  ]);
+  expect([
+    f.git.remoteHeadOf(harness, "main"),
+    f.git.remoteHeadOf(f.home, "main"),
+    refresh.mock.calls.length,
+  ]).toEqual([origin, p.headCommit, 0]);
+});
+
+it("origin の無い clone で、積んでいるあいだに既定ブランチが動いたら、積めた改善案だけを動いた先に積み直して既定ブランチを進める", async () => {
+  f.git.init(f.home, { files: { "docs/rule.md": original } });
+  const stacked = seed({ files: { "a.md": "A\n" }, createdAt: 1 });
+  const conflicting = seed({ files: { "docs/rule.md": "# 規約\n- 衝突する行\n" }, createdAt: 2 });
+  const tip = f.git.branchHead(f.home, "main")!;
+  f.git.branch(
+    f.home,
+    "main",
+    f.git.commitObject(tip, "先に入った変更", { "docs/rule.md": "# 規約\n- 先の行\n" }),
+  );
+  let moved = "";
+  f.git.before("improvement.advance", () => {
+    if (moved) return;
+    moved = f.git.commitObject(f.git.branchHead(f.home, "main")!, "動いた変更", { "b.md": "B\n" });
+    f.git.branch(f.home, "main", moved);
+  });
+  await post("/improvements/apply", { items: [stacked, conflicting].map(item) });
+  await f.runner.improvements.idle();
+  const head = f.git.commits.get(f.git.branchHead(f.home, "main")!)!;
+  expect([
+    [stacked, conflicting].map(({ id }) => stateOf(id)),
+    head.parents,
+    f.git.calls.filter((call) => call.method === "improvement.merge").length,
+  ]).toEqual([
+    [
+      ["applied", null],
+      [
+        "failed",
+        "反映できませんでした: 既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します",
+      ],
+    ],
+    [moved],
+    3,
+  ]);
+});
+
+it("origin の無い clone の作業ツリーに未コミットの変更があれば、積めた改善案をすべて失敗にし、ぶつかった改善案は衝突の理由のままにする", async () => {
+  f.git.init(f.home, { files: { "docs/rule.md": original } });
+  const first = seed({ files: { "a.md": "A\n" }, createdAt: 1 });
+  const conflicting = seed({ files: { "docs/rule.md": "# 規約\n- 衝突する行\n" }, createdAt: 2 });
+  const second = seed({ files: { "b.md": "B\n" }, createdAt: 3 });
+  const tip = f.git.branchHead(f.home, "main")!;
+  f.git.branch(
+    f.home,
+    "main",
+    f.git.commitObject(tip, "先に入った変更", { "docs/rule.md": "# 規約\n- 先の行\n" }),
+  );
+  f.git.edit(f.home, "memo.md");
+  await post("/improvements/apply", { items: [first, conflicting, second].map(item) });
+  await f.runner.improvements.idle();
+  const dirty = `反映できませんでした: 確認 の作業ツリーに未コミットの変更があります。片付けてから、もう一度反映してください`;
+  expect([first, conflicting, second].map(({ id }) => stateOf(id))).toEqual([
+    ["failed", dirty],
+    [
+      "failed",
+      "反映できませんでした: 既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します",
+    ],
+    ["failed", dirty],
+  ]);
+});
+
+const conflictFailure =
+  "反映できませんでした: 既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します";
+it.each([
+  {
+    failure: "既定ブランチの先端を取れない",
+    arrange: () => f.git.failNext("improvement.fetchTip", "fatal: 先端を読めません\n詳細"),
+    expected: [
+      ["failed", "反映できませんでした: fatal: 先端を読めません"],
+      ["failed", "反映できませんでした: fatal: 先端を読めません"],
+      ["failed", "反映できませんでした: fatal: 先端を読めません"],
+    ],
+  },
+  {
+    failure: "衝突以外の理由で 3-way merge が失敗する",
+    arrange: () => f.git.failNext("improvement.merge", "error: 索引を書けません\n詳細"),
+    expected: [
+      ["failed", "反映できませんでした: error: 索引を書けません"],
+      ["failed", conflictFailure],
+      ["applied", null],
+    ],
+  },
+  {
+    failure: "手元の既定ブランチを進められない",
+    arrange: () =>
+      f.git.before("improvement.advance", () => {
+        f.git.deleteBranch(f.home, "main");
+      }),
+    expected: [
+      ["failed", "反映できませんでした: fatal: Needed a single revision"],
+      ["failed", conflictFailure],
+      ["failed", "反映できませんでした: fatal: Needed a single revision"],
+    ],
+  },
+  {
+    failure: "既定ブランチが 3 回とも動く",
+    arrange: () => {
+      let moves = 0;
+      f.git.before("improvement.advance", () => {
+        moves += 1;
+        f.git.branch(
+          f.home,
+          "main",
+          f.git.commitObject(f.git.branchHead(f.home, "main")!, "動いた変更", {
+            [`moved-${moves}.md`]: "M\n",
+          }),
+        );
+      });
+    },
+    expected: [
+      [
+        "failed",
+        "反映できませんでした: 既定ブランチが動き続けたので、反映できませんでした。もう一度反映してください",
+      ],
+      ["failed", conflictFailure],
+      [
+        "failed",
+        "反映できませんでした: 既定ブランチが動き続けたので、反映できませんでした。もう一度反映してください",
+      ],
+    ],
+  },
+])(
+  "まとめた反映で $failure と、失敗が及ぶ範囲の表のとおりの改善案を失敗にし、ぶつかった改善案は衝突の理由のままにする",
+  async ({ arrange, expected }) => {
+    f.git.init(f.home, { files: { "docs/rule.md": original } });
+    const first = seed({ files: { "a.md": "A\n" }, createdAt: 1 });
+    const conflicting = seed({
+      files: { "docs/rule.md": "# 規約\n- 衝突する行\n" },
+      createdAt: 2,
+    });
+    const second = seed({ files: { "b.md": "B\n" }, createdAt: 3 });
+    const tip = f.git.branchHead(f.home, "main")!;
+    f.git.branch(
+      f.home,
+      "main",
+      f.git.commitObject(tip, "先に入った変更", { "docs/rule.md": "# 規約\n- 先の行\n" }),
+    );
+    arrange();
+    await post("/improvements/apply", { items: [first, conflicting, second].map(item) });
+    await f.runner.improvements.idle();
+    expect([first, conflicting, second].map(({ id }) => stateOf(id))).toEqual(expected);
+  },
+);
+
+it("（US-089）ハーネスの改善案をまとめて反映すると、ハーネスの新しい版の取り込みは、すべての push を終えた後に 1 回だけ行われる", async () => {
+  prepare();
+  const harness = harnessRepository();
+  const h1 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h1.md": "1\n" },
+    createdAt: 1,
+  });
+  const h2 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h2.md": "2\n" },
+    createdAt: 2,
+  });
+  const p = seed({ files: { "p.md": "P\n" }, createdAt: 3 });
+  const before = pushes().length;
+  const pushedAtRefresh: number[] = [];
+  vi.spyOn(f.runner.harness, "refresh").mockImplementation(() => {
+    pushedAtRefresh.push(pushes().length - before);
+  });
+  await post("/improvements/apply", { items: [p, h2, h1].map(item) });
+  await f.runner.improvements.idle();
+  expect([
+    [h1, h2, p].map(({ id }) => stateOf(id)[0]),
+    pushes().length - before,
+    pushedAtRefresh,
+  ]).toEqual([["applied", "applied", "applied"], 2, [2]]);
+});
+
+it("（US-089）まとめた反映の途中でランナーが止まると、push する前の改善案は起動の後に失敗になり、もう一度チェックして反映できる", async () => {
+  prepare();
+  const harness = harnessRepository();
+  const pushed = seed({ files: { "p.md": "P\n" }, createdAt: 1 });
+  const waiting = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h.md": "H\n" },
+    createdAt: 2,
+  });
+  f.git.pushCommit(f.home, "main", pushed.headCommit);
+  f.db.update(improvements).set({ state: "applying", appliedCommit: null }).run();
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: pushed.headCommit })
+    .where(eq(improvements.id, pushed.id))
+    .run();
+  await f.restart();
+  await f.runner.improvements.recover();
+  expect([pushed, waiting].map(({ id }) => stateOf(id))).toEqual([
+    ["applied", null],
+    [
+      "failed",
+      "反映できませんでした: 反映の途中でランナーが止まりました。もう一度反映してください",
+    ],
+  ]);
+  expect(await respond("/improvements/apply", { items: [item(waiting)] })).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  await f.runner.improvements.idle();
+  expect([stateOf(waiting.id), f.git.remoteHeadOf(harness, "main")]).toEqual([
+    ["applied", null],
+    waiting.headCommit,
+  ]);
+});
+
+it("起動時の後始末でハーネスの改善案を反映済みに直したら、手元の clone を 1 回進めて、新しい版を 1 回だけ取り込む", async () => {
+  const harness = harnessRepository();
+  const h1 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h1.md": "1\n" },
+    createdAt: 1,
+  });
+  const h2 = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h2.md": "2\n" },
+    createdAt: 2,
+  });
+  const stacked = f.git.commitObject(h1.headCommit, "改善案 h2", { "h2.md": "2\n" });
+  f.git.pushCommit(harness, "main", stacked);
+  f.db.update(improvements).set({ state: "applying" }).run();
+  f.db.update(improvements).set({ appliedCommit: stacked }).where(eq(improvements.id, h2.id)).run();
+  await f.restart();
+  const refresh = vi.spyOn(f.runner.harness, "refresh").mockImplementation(() => {});
+  const before = f.git.calls.length;
+  await f.runner.improvements.recover();
+  expect([
+    [h1, h2].map(({ id }) => stateOf(id)[0]),
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.fastForward").length,
+    f.git.branchHead(harness, "main"),
+    refresh.mock.calls.length,
+  ]).toEqual([["applied", "applied"], 1, stacked, 1]);
+});
+
+it("まとめた反映の処理が予期しない例外で止まったら、既定ブランチに入った改善案は反映済みにし、入っていない改善案はほかの組も含めて失敗にする", async () => {
+  prepare();
+  const harness = harnessRepository();
+  const h = seed({
+    target: "harness",
+    repository: harness,
+    files: { "h.md": "H\n" },
+    createdAt: 1,
+  });
+  const p = seed({ files: { "p.md": "P\n" }, createdAt: 2 });
+  f.git.after("improvement.push", (path) => {
+    if (path === harness) throw new Error("予期しない失敗");
+  });
+  await post("/improvements/apply", { items: [p, h].map(item) });
+  await f.runner.improvements.idle();
+  expect([h, p].map(({ id }) => stateOf(id))).toEqual([
+    ["applied", null],
+    ["failed", "反映できませんでした: 反映の処理が失敗しました。"],
+  ]);
+});
+
+it("まとめた反映の要求は、無い改善案があれば 404 で、反映できない改善案があれば理由ごとの件数を添えた 409 で断り、どの改善案も反映中にしない", async () => {
+  prepare();
+  const open = seed({ files: { "a.md": "A\n" }, createdAt: 1 });
+  const changed = seed({ files: { "b.md": "B\n" }, createdAt: 2 });
+  const applied = seed({ files: { "c.md": "C\n" }, createdAt: 3 });
+  const removed = seed({ files: { "d.md": "D\n" }, createdAt: 4 });
+  f.db.update(improvements).set({ state: "applied" }).where(eq(improvements.id, applied.id)).run();
+  expect(
+    await respond("/improvements/apply", {
+      items: [item(open), { id: "missing", headCommit: "x" }],
+    }),
+  ).toEqual({
+    status: 404,
+    body: {
+      error: {
+        code: "not_found",
+        message: "改善案が見つかりません。",
+        details: { ids: ["missing"] },
+      },
+    },
+  });
+  f.db
+    .insert(projects)
+    .values({
+      ...f.db.select().from(projects).where(eq(projects.id, "p")).get()!,
+      id: "gone",
+      name: "消した",
+      path: join(f.home, "gone"),
+      removedAt: 1,
+    })
+    .run();
+  f.db.update(improvements).set({ projectId: "gone" }).where(eq(improvements.id, removed.id)).run();
+  const regenerating = seed({ files: { "e.md": "E\n" }, createdAt: 5 });
+  const held = hold("improvement_files");
+  await post(`/improvements/${regenerating.id}/regenerate`, { note: "例を足して" });
+  expect(
+    await respond("/improvements/apply", {
+      items: [
+        item(open),
+        { ...item(changed), headCommit: "old" },
+        item(applied),
+        item(removed),
+        item(regenerating),
+      ],
+    }),
+  ).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message:
+          "2 件は、ほかの操作で変わりました。1 件は作り直しています。できるまで待ってください。1 件は、直す先のプロジェクトの登録を解除しています。チェックを外したので、確かめてもう一度反映してください",
+        details: { ids: [changed.id, applied.id, removed.id, regenerating.id] },
+      },
+    },
+  });
+  held.release();
+  await f.runner.improvements.idle();
+  expect([open, changed, removed].map(({ id }) => stateOf(id)[0])).toEqual([
+    "open",
+    "open",
+    "open",
+  ]);
+});

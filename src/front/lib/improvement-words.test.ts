@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ImprovementDetail, ImprovementItem } from "../../shared/api/improvements";
 import {
+  batchWords,
   cardStatus,
   cautions,
   confirmText,
@@ -19,6 +20,9 @@ const item: ImprovementItem = {
   target: "harness",
   project: null,
   title: "題",
+  repository: "owner/harness",
+  defaultBranch: "main",
+  headCommit: "abc1234def",
   lessonStatement: "教訓",
   stage: null,
   evidenceCount: 2,
@@ -233,5 +237,50 @@ describe("sukuna 自身を直す案と基準を直す案の言葉", () => {
     [{ kind: "excluded", category: "sukuna_cause" }, "AI: 原因は sukuna にある"],
   ] as const)("判断の記録の %o は「%s」", (judgment, label) => {
     expect(judgmentLabel(judgment)).toBe(label);
+  });
+});
+
+describe("まとめた反映の帯と確認の言葉", () => {
+  const project = { id: "p", name: "在庫" };
+  it("直す先ごとの件数、リポジトリと既定ブランチごとの件数、戻す案と検証を緩める案の件数を出す", () => {
+    const entries: ImprovementItem[] = [
+      { ...item, id: "a" },
+      { ...item, id: "b", kind: "revert" },
+      {
+        ...item,
+        id: "c",
+        target: "project",
+        project,
+        repository: "在庫",
+        loosensVerification: true,
+      },
+      { ...item, id: "d", loosensVerification: true },
+      { ...item, id: "e", target: "personal", repository: "~/dotfiles", defaultBranch: "trunk" },
+    ];
+    expect(batchWords(entries)).toEqual({
+      heading: "5 件をチェックしています",
+      targets: "AI の開発手順 3 件、在庫 の設計書・規約 1 件、あなたの共通の指示 1 件",
+      apply: "チェックした 5 件を反映する",
+      question: "チェックした 5 件を commit・push しますか? 取り消せません。",
+      repositories: [
+        "owner/harness の main ブランチへ 3 件",
+        "在庫 の main ブランチへ 1 件",
+        "~/dotfiles の trunk ブランチへ 1 件",
+      ],
+      reverts: "反映を戻す案が 1 件あります",
+      loosens: "検証を緩める変更を含む案が 2 件あります",
+    });
+  });
+
+  it("戻す案と検証を緩める案が無ければ、その行を出さない", () => {
+    expect(batchWords([item])).toEqual({
+      heading: "1 件をチェックしています",
+      targets: "AI の開発手順 1 件",
+      apply: "チェックした 1 件を反映する",
+      question: "チェックした 1 件を commit・push しますか? 取り消せません。",
+      repositories: ["owner/harness の main ブランチへ 1 件"],
+      reverts: null,
+      loosens: null,
+    });
   });
 });

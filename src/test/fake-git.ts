@@ -916,8 +916,10 @@ export class FakeGit {
         },
         advance: async (repositoryPath, { defaultBranch, from, to }) => {
           const repository = this.repository(repositoryPath);
-          if (repository.branches.get(defaultBranch) !== from)
-            return err({ message: "moved", kind: "moved" as const });
+          const current = repository.branches.get(defaultBranch);
+          if (current === undefined)
+            return err({ message: "fatal: Needed a single revision", kind: "failed" as const });
+          if (current !== from) return err({ message: "moved", kind: "moved" as const });
           const tree = this.liveTrees().find(
             (t) => t.repository === repository && t.branch === defaultBranch,
           );

@@ -207,6 +207,39 @@ export function canOperate(state: ImprovementState) {
   return state === "open" || state === "failed";
 }
 
+type Stackable = { id: string; repositoryPath: string; defaultBranch: string; createdAt: number };
+const byCreation = (a: Stackable, b: Stackable) =>
+  a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function applyGroups<T extends Stackable>(rows: readonly T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const row of [...rows].sort(byCreation)) {
+    const key = `${row.repositoryPath}\0${row.defaultBranch}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()];
+}
+
+export type ApplyFailure =
+  | "conflict"
+  | "merge"
+  | "inspection"
+  | "fetch"
+  | "push"
+  | "dirty"
+  | "moved"
+  | "advance";
+
+export function failedOnApply(
+  failure: ApplyFailure,
+  scope: { item: string; group: readonly string[]; stacked: readonly string[] },
+): string[] {
+  if (failure === "conflict" || failure === "merge" || failure === "inspection")
+    return [scope.item];
+  if (failure === "fetch") return [...scope.group];
+  return [...scope.stacked];
+}
+
 type FlowMetricsRow = Pick<FullRow, "pairs">;
 type Ratio = { numerator: number; denominator: number };
 type Average = { total: number; count: number };
@@ -824,7 +857,10 @@ export interface ImprovementRepository {
   update(id: string, fields: Partial<ImprovementRow>): void;
   list(states: ImprovementState[]): ImprovementRow[];
   criteriaRows(): (ImprovementRow & CriteriaRow)[];
-  finishApply(row: DiffImprovementRow, appliedAt: number, strength: LessonStrength | null): void;
+  finishApply(
+    entries: readonly { row: DiffImprovementRow; strength: LessonStrength | null }[],
+    appliedAt: number,
+  ): void;
   reject(row: ImprovementRow, reason: string | null, now: number): void;
   exclude(row: ImprovementRow, target: ExclusionTarget): void;
   excludeExisting(

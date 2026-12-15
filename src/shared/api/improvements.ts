@@ -115,6 +115,9 @@ export const improvementItemSchema = z.object({
   target: improvementTargets,
   project: z.object({ id: z.string(), name: z.string() }).nullable(),
   title: z.string(),
+  repository: z.string().nullable(),
+  defaultBranch: z.string().nullable(),
+  headCommit: z.string().nullable(),
   lessonStatement: z.string().nullable(),
   stage: improvementStages.nullable(),
   evidenceCount: z.number().int(),
@@ -142,9 +145,6 @@ export type Judgment = z.infer<typeof judgmentSchema>;
 export const improvementDetailSchema = improvementItemSchema.extend({
   body: z.string(),
   justification: z.string().nullable(),
-  repository: z.string().nullable(),
-  defaultBranch: z.string().nullable(),
-  headCommit: z.string().nullable(),
   appliedCommit: z.string().nullable(),
   lesson: lessonsResponse.shape.lessons.element.nullable(),
   files: z.array(designFileSchema),
@@ -166,6 +166,14 @@ export const improvementDetailSchema = improvementItemSchema.extend({
 export type ImprovementDetail = z.infer<typeof improvementDetailSchema>;
 
 export const applyImprovementSchema = z.object({ headCommit: z.string().min(1).nullable() });
+export const maxApplyItems = 100;
+export const applyImprovementsSchema = z.object({
+  items: z
+    .array(z.object({ id: z.string().min(1), headCommit: z.string().min(1) }))
+    .min(1)
+    .max(maxApplyItems)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
+});
 export const rejectImprovementSchema = z.object({ reason: z.string().nullable() });
 
 export const optionalRejectReason = (kind: ImprovementKind) =>

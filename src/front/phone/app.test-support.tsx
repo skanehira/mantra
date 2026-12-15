@@ -27,6 +27,7 @@ export function appServices(
       throw new Error("改善案を用意していません");
     }),
     apply: vi.fn(async () => ({ state: "applying" })),
+    applyMany: vi.fn(async () => ({ state: "applying" })),
     reject: vi.fn(async () => ({ state: "rejected" })),
     regenerate: vi.fn(async () => ({})),
     round: vi.fn(async () => ({})),

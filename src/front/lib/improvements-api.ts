@@ -9,15 +9,23 @@ import type { ImprovementView } from "../../shared/settings/improvement";
 import { settingsSchema } from "../../shared/settings/settings-schema";
 import type { ServerMessage } from "../../shared/ws";
 
-const problem = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+const problem = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.object({ ids: z.array(z.string()) }).optional(),
+  }),
+});
 
 export class ImprovementApiError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  readonly ids: string[];
+  constructor(status: number, code: string, message: string, ids: string[] = []) {
     super(message);
     this.status = status;
     this.code = code;
+    this.ids = ids;
   }
 }
 
@@ -31,6 +39,7 @@ export function createImprovementsApi(fetcher: typeof fetch) {
         response.status,
         error?.code ?? "internal",
         error?.message ?? "改善案を読み込めませんでした。",
+        error?.details?.ids,
       );
     }
     return body;
@@ -47,6 +56,8 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       improvementsResponseSchema.parse(await request("/api/improvements")).improvements,
     detail: async (id: string) => improvementDetailSchema.parse(await request(url(id))),
     apply: (id: string, headCommit: string | null) => post(`${url(id)}/apply`, { headCommit }),
+    applyMany: (items: readonly { id: string; headCommit: string }[]) =>
+      post("/api/improvements/apply", { items }),
     reject: (id: string, reason: string | null) => post(`${url(id)}/reject`, { reason }),
     regenerate: (id: string, note: string) => post(`${url(id)}/regenerate`, { note }),
     round: () => post("/api/improvements/round"),
@@ -94,9 +105,11 @@ export function createImprovementsStore(deps: {
   let listRequest = 0;
   let detailRequest = 0;
   let roundRequest = 0;
-  let kept: string | null = null;
+  let kept = new Set<string>();
+  let keeping = new Set<string>();
   let opened = false;
   const watchers = new Set<(previous: ImprovementDetail, next: ImprovementDetail) => void>();
+  const listWatchers = new Set<(items: ImprovementItem[]) => void>();
   const set = (next: Partial<ImprovementsSnapshot>) => {
     state = { ...state, ...next };
     listeners.forEach((listener) => listener());
@@ -109,15 +122,21 @@ export function createImprovementsStore(deps: {
       const loaded = await deps.api.list();
       if (id !== listRequest) return;
       const previous = state.items ?? [];
-      const keptIndex = previous.findIndex((item) => item.id === state.selected);
-      kept =
-        keptIndex >= 0 && !loaded.some((item) => item.id === state.selected)
-          ? state.selected
-          : null;
-      const items = kept
-        ? [...loaded.slice(0, keptIndex), previous[keptIndex]!, ...loaded.slice(keptIndex)]
-        : loaded;
+      const loadedIds = new Set(loaded.map((item) => item.id));
+      const items = [...loaded];
+      kept = new Set();
+      previous.forEach((entry, index) => {
+        const batch = keeping.has(entry.id);
+        if (loadedIds.has(entry.id) || (!batch && entry.id !== state.selected)) return;
+        kept.add(entry.id);
+        items.splice(
+          Math.min(index, items.length),
+          0,
+          batch ? { ...entry, state: "applied", error: null } : entry,
+        );
+      });
       set({ items, listError: null });
+      listWatchers.forEach((watch) => watch(items));
       if (
         deps.listedOnly &&
         state.selected !== null &&
@@ -138,7 +157,7 @@ export function createImprovementsStore(deps: {
       if (id !== detailRequest || state.selected !== selected) return;
       const previous = state.detail?.kind === "ready" ? state.detail.detail : null;
       if (reveal && state.items && !state.items.some((item) => item.id === detail.id)) {
-        kept = detail.id;
+        kept.add(detail.id);
         set({ items: [...state.items, detail] });
       }
       set({ detail: { kind: "ready", detail } });
@@ -166,8 +185,9 @@ export function createImprovementsStore(deps: {
   }
   function select(id: string | null, reveal = false) {
     if (state.selected === id) return Promise.resolve();
-    const items = state.items?.filter((item) => item.id !== kept) ?? null;
-    kept = null;
+    const items = state.items?.filter((item) => !kept.has(item.id)) ?? null;
+    kept = new Set();
+    keeping = new Set();
     set({ selected: id, detail: id ? { kind: "loading" } : null, items });
     return loadDetail(reveal);
   }
@@ -209,6 +229,15 @@ export function createImprovementsStore(deps: {
       return () => {
         watchers.delete(watcher);
       };
+    },
+    watchList: (watcher: (items: ImprovementItem[]) => void) => {
+      listWatchers.add(watcher);
+      return () => {
+        listWatchers.delete(watcher);
+      };
+    },
+    keep: (ids: readonly string[]) => {
+      keeping = new Set([...keeping, ...ids]);
     },
     reload,
     reloadRound: loadRound,
