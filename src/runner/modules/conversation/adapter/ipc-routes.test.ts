@@ -508,7 +508,7 @@ it("IPC境界の例外だけをerrorログに残し、本文は公開せず終�
       body: {
         error: {
           code: "internal",
-          message: "会話の操作に失敗しました。もう一度操作してください。",
+          message: "操作に失敗しました。もう一度操作してください。",
         },
       },
       errors: [
@@ -516,7 +516,7 @@ it("IPC境界の例外だけをerrorログに残し、本文は公開せず終�
           time: "1970-01-01T00:00:00.000Z",
           level: "error",
           component: "runner.ipc",
-          message: "会話の操作に失敗しました。",
+          message: "操作に失敗しました。",
           error: { name: "TypeError", message: "workspace unavailable" },
         },
       ],
