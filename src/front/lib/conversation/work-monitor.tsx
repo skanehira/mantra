@@ -99,6 +99,8 @@ export class WorkMonitor {
   get conversationId(): string {
     return this.conversation.id;
   }
+  subscribeConversation = (listener: () => void) => this.conversation.subscribe(listener);
+  working = () => this.conversation.snapshot().data?.conversation.runState === "working";
 
   connect(): () => void {
     if (this.users++ === 0) this.stop = this.start();
@@ -301,12 +303,12 @@ export class WorkMonitor {
       : null;
   }
 
-  lines(view: TimelineView, { data, error }: TimelineSnapshot) {
+  lines(view: TimelineView, { data, error }: TimelineSnapshot, working: boolean) {
     if (!data) return error ? [timelineNote(error)] : null;
     const now = new Date(this.now());
     const rows =
       view === "timeline"
-        ? timelineLines(data.timeline, this.treeId, data.readError !== null, now)
+        ? timelineLines(data.timeline, this.treeId, data.readError !== null, now, working)
         : taskDetailLines(data.timeline, this.selectedTask(), data.readError !== null, now);
     return error ? [timelineNote(error), ...rows] : rows;
   }
@@ -327,7 +329,11 @@ export function MonitorPane({
 }) {
   useEffect(() => subscribe?.(monitor), [monitor, subscribe]);
   const snapshot = useSyncExternalStore(monitor.subscribe, monitor.snapshot);
-  const lines = useMemo(() => monitor.lines(view, snapshot), [monitor, view, snapshot]);
+  const working = useSyncExternalStore(monitor.subscribeConversation, monitor.working);
+  const lines = useMemo(
+    () => monitor.lines(view, snapshot, working),
+    [monitor, view, snapshot, working],
+  );
   const posKey = monitor.positionKey(view);
   return view === "timeline" ? (
     <TimelinePane posKey={posKey} lines={lines} />

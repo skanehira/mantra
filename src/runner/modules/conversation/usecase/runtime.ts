@@ -131,8 +131,7 @@ type ConversationPart =
   | "status_line"
   | "stage"
   | "timeline"
-  | "title"
-  | "recap";
+  | "title";
 import { providerPrompt, switchProvider } from "./switch-provider";
 import { renameTitle } from "./rename-title";
 
@@ -399,7 +398,6 @@ export class ConversationRuntime {
       session: null,
     };
     this.backgroundOutbox.set(id, background.effects);
-    let asked = false;
     const recorded = this.recordWithin(id, () => {
       if (!unchanged()) return [];
       before();
@@ -412,7 +410,7 @@ export class ConversationRuntime {
         this.applyBackgroundTasks(id, { kind: "stopped" });
         background.session = stopping.session;
       }
-      asked = records.filter((record) => this.store.addToolQuestions(id, record)).length > 0;
+      for (const record of records) this.store.addToolQuestions(id, record);
       beforeCommit?.(records);
       return records;
     });
@@ -459,7 +457,6 @@ export class ConversationRuntime {
     if (previous && current && previous !== current)
       this.signal({ type: "runStateChanged", conversationId: id, previous, current });
     if (recorded.some((event) => event.type === "answer")) this.partsChanged(id, ["answers"]);
-    if (asked) this.partsChanged(id, ["recap"]);
     let childWrites: ReadonlySet<number> = new Set();
     try {
       const changes = this.store.timelineChanges(id, recorded);

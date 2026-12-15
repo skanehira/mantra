@@ -660,6 +660,35 @@ describe("部品のウィンドウの印の桁", () => {
   });
 });
 
+describe("幅を変えて行の高さが変わる部品のウィンドウ", () => {
+  it("右のウィンドウを狭めて行が折り返して高くなっても、G で最後の行が見える位置まで送る", () => {
+    let height = 26;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(130);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => height);
+    const controller = new BufferController();
+    const rows = Array.from({ length: 10 }, (_, index) => text(`行${index}`, `row-${index}`));
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        right={<ItemWindow side="right" lines={rows} onReady={() => {}} />}
+      />,
+    );
+    act(() => controller.focus("right"));
+    const list = itemWindow();
+
+    act(() => {
+      const restore = controller.holdScroll(["right"]);
+      height = 52;
+      restore();
+    });
+    press(list, "G");
+
+    expect(cursorText(list)).toBe("行9");
+    expect(list.scrollTop).toBeGreaterThanOrEqual(10 * 52 - 130);
+  });
+});
+
 describe("受信中の仮の位置から置き直す部品のウィンドウ", () => {
   it("行を並べ終えて仮の位置から下の行に置き直すと、その行が見える位置までスクロールする", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(130);
@@ -2158,6 +2187,7 @@ it("（US-077）同じ時刻と文の報告が先頭に加わっても元の開�
         trees: [],
         defaultTreeId: null,
         history: [],
+        recap: null,
         reports: Array.from({ length: count }, () => report),
         comments: [],
         unresolvedComments: [],
@@ -2165,6 +2195,7 @@ it("（US-077）同じ時刻と文の報告が先頭に加わっても元の開�
       null,
       false,
       new Date(5000),
+      false,
     );
   const render = vi.fn(async () => "<svg/>");
   const { controller, window, handle } = setup(rows(1), { diagrams: render });
@@ -2181,7 +2212,7 @@ it("（US-077）同じ時刻と文の報告が先頭に加わっても元の開�
   expect(controller.snapshot().imageModal).toEqual({ urls: ["https://a.test/out.png"], index: 0 });
 });
 
-it("直近の質問の行指定は内側の節まで開き、かたまりの Enter は質問への移動に使う", async () => {
+it("行指定は内側の節まで開き、かたまりの Enter はその行の動きに使う", async () => {
   const open = vi.fn();
   const { window } = setup(
     ["質問", "<details>", "<details>", "内側", "</details>", "</details>"].map((text) => ({

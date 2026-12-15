@@ -323,6 +323,12 @@ export class WsHub {
       });
     return row;
   }
+  conversationRead(id: string): void {
+    const row = this.database
+      .prepare("SELECT project_id, issue_id FROM conversations WHERE id=?")
+      .get(id) as Pick<ConversationRow, "project_id" | "issue_id"> | undefined;
+    if (row) this.inbox([id], row.issue_id ? [row.issue_id] : [], [row.project_id]);
+  }
   notice(notice: RunnerNotice, membershipChanged?: boolean): void {
     if (notice.kind === "conversation") {
       const topic = `conversation:${notice.conversation_id}`;

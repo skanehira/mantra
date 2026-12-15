@@ -1,21 +1,15 @@
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { itemTexts, itemWindow, lineView } from "../../items/item-window.test-support";
+import { lineView } from "../../items/item-window.test-support";
 import { expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
-import { Buffer } from "../../buffer/Buffer";
-import type { KeymapPort } from "../../buffer/keymap/registry";
 import { Layout } from "../../buffer/Layout";
 import { ConversationSession } from "../../lib/conversation/session";
-import { createConversationApi, ConversationApiError } from "../../lib/conversation/api";
-import { RecapSession } from "../../lib/recap/session";
-import type { RecapApi } from "../../lib/recap/api";
+import { createConversationApi } from "../../lib/conversation/api";
+import { RecapSession } from "./session";
+import type { RecapApi } from "./api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
-import type { RecapResponse } from "../../../shared/recap/api";
 import { ConversationPage } from "../../pages/conversation/ConversationPage";
-import { RecapPanel } from "./RecapPanel";
-import { registerConversationResume } from "../conversation/ConversationResume";
-import { createResumeApi } from "../../lib/conversation/resume-api";
 import type { EditorView } from "@codemirror/view";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -78,14 +72,6 @@ const snapshot: Snapshot = {
   pendingPermission: null,
   backgroundWait: null,
 };
-const recent: RecapResponse = {
-  questions: [{ id: "q", seq: 4, kind: "text", text: "どうしますか?" }],
-  pendingPermission: null,
-  draft: { exists: true },
-  counts: { stock: 2, threads: 1, activeThreads: 1, queue: 1 },
-  lastReadSeq: 3,
-  lastPosition: 2,
-};
 async function flush() {
   await act(async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -131,8 +117,6 @@ async function mount(
     lastReadSeq?: number;
     lastPosition?: number;
     working?: boolean;
-    activeRight?: boolean;
-    keymap?: KeymapPort;
     memory?: Map<string, string>;
     api?: Partial<RecapApi>;
     events?: Event[];
@@ -152,15 +136,12 @@ async function mount(
   }
   const requests: unknown[] = [];
   const api: RecapApi = {
-    recent: async () => recent,
     read: async (id, body, keepalive) => {
       requests.push({ id, body, keepalive });
     },
-    dismiss: async () => {},
     ...options.api,
   };
-  const controller = new BufferController({ url: "/conversations/c", keymap: options.keymap });
-  if (options.activeRight) controller.openRight({ view: "file-tree", target: "c" });
+  const controller = new BufferController({ url: "/conversations/c" });
   const session = new ConversationSession(
     "c",
     createConversationApi(async (url) =>
@@ -197,17 +178,7 @@ async function mount(
       <Layout
         controller={controller}
         main={<ConversationPage session={session} openAtTail />}
-        renderRight={(view) =>
-          view.view === "recent" ? (
-            <RecapPanel recap={recap} />
-          ) : options.activeRight ? (
-            <Buffer
-              side="right"
-              lines={[{ kind: "text", text: "ファイルツリー" }]}
-              onReady={() => {}}
-            />
-          ) : null
-        }
+        renderRight={() => null}
       />
     </StrictMode>,
   );
@@ -336,135 +307,6 @@ it("前回読んでいた位置がサブエージェントの記録を指すと�
   await act(() => controller.jumpBack());
   expect(selected(view)).toBe("親の続き");
 });
-it("質問を原文で部品のウィンドウに並べ、質問から本文へ移り、ジャンプの履歴で戻れる", async () => {
-  const { controller } = await mount();
-  expect(screen.getByRole("region", { name: "直近" }).querySelectorAll(".cm-editor")).toHaveLength(
-    0,
-  );
-  expect(editor("直近").state.doc.toString()).toBe(
-    "判断すること 1\nどうしますか?\n書きかけ\n入力の書きかけ (i で続きを書く)\nストック 2 件\nスレッド 1 件 (動いているもの 1 件)\n届く前の指示 1 件",
-  );
-  select(editor("直近"), "どうしますか?");
-  key(editor("直近"), "Enter");
-  await flush();
-  expect(selected(editor("会話: 再開"))).toBe("どうしますか?");
-  await act(() => controller.jumpBack());
-  expect(selected(editor("会話: 再開"))).toBe("APIを使います。");
-});
-it("US-073: 直近の複数行の質問から、本文のその質問の最初の行へ移る", async () => {
-  const question = "Q1. 表の書式をどれにしますか?\n- A (推奨): Markdown の表\n- B: YAML";
-  await mount({
-    events: [
-      ...events.slice(0, 3),
-      {
-        seq: 4,
-        createdAt: 4,
-        type: "assistant_text",
-        payload: { text: `経過を確認した。\n${question}`, parent_tool_use_id: null },
-      },
-    ],
-    api: {
-      recent: async () => ({
-        ...recent,
-        questions: [{ id: "q", seq: 4, kind: "text", text: question }],
-      }),
-    },
-  });
-  const right = editor("直近");
-  select(right, right.state.doc.line(2).text);
-  key(right, "Enter");
-  await flush();
-  expect(selected(editor("会話: 再開"))).toBe("Q1. 表の書式をどれにしますか?");
-});
-it.each([
-  {
-    name: "書き出しが同じ質問が 2 件続くとき、2 件目",
-    texts: ["同じ書き出しです。\n1 件目の続き", "同じ書き出しです。\n2 件目の続き"],
-  },
-  {
-    name: "書き出しの違う質問の後に、書き出しが同じ質問が 2 件続くとき、2 件目",
-    texts: [
-      "別の書き出しです。",
-      "同じ書き出しです。\n2 件目の続き",
-      "同じ書き出しです。\n3 件目の続き",
-    ],
-  },
-])(
-  "US-073: 直近のツールで渡された質問のうち、$name を選ぶと、本文のその質問の最初の行へ移る",
-  async ({ texts }) => {
-    await mount({
-      events: [
-        ...events.slice(0, 3),
-        {
-          seq: 4,
-          createdAt: 4,
-          type: "tool_use",
-          payload: {
-            tool_use_id: "ask",
-            name: "mcp__sukuna__ask_developer",
-            input: { questions: texts.map((text) => ({ text })) },
-            parent_tool_use_id: null,
-          },
-        },
-        {
-          seq: 5,
-          createdAt: 5,
-          type: "tool_result",
-          payload: {
-            tool_use_id: "ask",
-            is_error: false,
-            content: "渡しました",
-            truncated: false,
-            bytes: 0,
-          },
-        },
-      ],
-      api: {
-        recent: async () => ({
-          ...recent,
-          questions: texts.map((text, index) => ({
-            id: `c:4:${index}`,
-            seq: 4,
-            kind: "text" as const,
-            text,
-          })),
-        }),
-      },
-    });
-    const right = editor("直近");
-    select(right, texts[1]);
-    key(right, "Enter");
-    await flush();
-    const body = editor("会話: 再開");
-    const lineNumber = body.state.doc.lineAt(body.state.selection.main.head).number;
-    expect({
-      text: selected(body),
-      after: body.state.doc.line(lineNumber + 1).text,
-    }).toEqual({ text: "同じ書き出しです。", after: "2 件目の続き" });
-  },
-);
-it("直近の / は部品のウィンドウの中の行を探す", async () => {
-  await mount();
-  const view = editor("直近");
-  act(() => view.focus());
-  key(view, "/");
-  fireEvent.change(screen.getByRole("textbox", { name: "検索" }), {
-    target: { value: "ストック" },
-  });
-  fireEvent.keyDown(screen.getByRole("textbox", { name: "検索" }), { key: "Enter" });
-  await flush();
-
-  expect(selected(editor("直近"))).toBe("ストック 2 件");
-});
-
-it("更新の配信を受けても、操作中の右のウィンドウからフォーカスを奪わない", async () => {
-  const { controller, recap } = await mount();
-  select(editor("直近"), "ストック 2 件");
-  act(() => recap.changed());
-  await flush();
-  expect(controller.snapshot().active).toBe("right");
-  expect(selected(editor("直近"))).toBe("ストック 2 件");
-});
 it("再読込は区切りを保ち、画面から離れてから開き直すと最後の発言に移り区切りが消える", async () => {
   const first = await mount();
   const memory = first.memory;
@@ -569,7 +411,7 @@ it.each([
         <Layout
           controller={f.controller}
           main={<ConversationPage session={f.session} openAtTail />}
-          renderRight={(view) => (view.view === "recent" ? <RecapPanel recap={f.recap} /> : null)}
+          renderRight={() => null}
         />
       </StrictMode>,
     );
@@ -605,38 +447,6 @@ const choices: Event = {
   },
 };
 
-it.each([
-  [0, "Q1. どちらにしますか?"],
-  [1, "Q2. どちらにしますか?"],
-] as const)("直近の選択式の質問%dから対応する本文へ移る", async (index, expected) => {
-  await mount({
-    events: [...events, choices],
-    api: {
-      recent: async () => ({
-        ...recent,
-        questions: choices.payload.questions.map((q, i) => ({
-          id: "choice" + i,
-          seq: choices.seq,
-          kind: "choice" as const,
-          text: q.question,
-        })),
-      }),
-    },
-  });
-  const main = editor("会話: 再開");
-  expect(main.state.doc.toString()).toContain(expected);
-  const right = editor("直近");
-  const row = right.state.doc.line(index + 2);
-  expect(row.text).toBe(choices.payload.questions[index].question);
-  act(() => {
-    right.focus();
-    right.dispatch({ selection: { anchor: row.from } });
-  });
-  key(right, "Enter");
-  await flush();
-  expect(selected(main)).toBe(expected);
-});
-
 const pending: NonNullable<Snapshot["pendingPermission"]> = {
   requestId: "permission",
   seq: 6,
@@ -654,129 +464,11 @@ const permission: Event = {
     title: pending.summary,
   },
 };
-it("US-073: 直近の文章の質問を Markdown のかたまりで描き、dd でカーソルの質問だけを判断済みにする", async () => {
-  const dismissed: { id: string; questionId: string }[] = [];
-  const questions: RecapResponse["questions"] = [
-    { id: "q1", seq: 4, kind: "text", text: "- 手元で `npm run dev` が動いたままです。" },
-    { id: "q2", seq: 4, kind: "text", text: "どうしますか?" },
-    { id: "q3", seq: 6, kind: "choice", text: "どちらにしますか?" },
-  ];
-  const { controller } = await mount({
-    events: [...events, choices, { ...permission, seq: 7 }],
-    pendingPermission: { ...pending, seq: 7 },
-    api: {
-      recent: async () => ({
-        ...recent,
-        questions: questions.filter(
-          (question) => !dismissed.some(({ questionId }) => questionId === question.id),
-        ),
-        pendingPermission: { ...pending, seq: 7 },
-      }),
-      dismiss: async (id, questionId) => {
-        dismissed.push({ id, questionId });
-      },
-    },
-  });
-  const region = screen.getByRole("region", { name: "直近" });
-  expect({
-    rows: itemTexts(itemWindow("直近")),
-    code: [...region.querySelectorAll("code")].map((code) => code.textContent),
-  }).toEqual({
-    rows: [
-      "判断すること 4",
-      "手元で npm run dev が動いたままです。",
-      "どうしますか?",
-      "どちらにしますか?",
-      "許可の確認: Write(docs/a.md)",
-      "書きかけ",
-      "入力の書きかけ (i で続きを書く)",
-      "ストック 2 件",
-      "スレッド 1 件 (動いているもの 1 件)",
-      "届く前の指示 1 件",
-    ],
-    code: ["npm run dev"],
-  });
-  const right = editor("直近");
-  for (const text of ["どちらにしますか?", "許可の確認: Write(docs/a.md)"]) {
-    select(right, text);
-    key(right, "Escape");
-    expect(controller.snapshot().notice).toBeNull();
-    key(right, "d");
-    key(right, "d");
-    await flush();
-    expect(controller.snapshot().notice).toEqual({
-      message: "選択式の質問と許可の確認は、会話で答えてください",
-      kind: "error",
-    });
-  }
-  expect(dismissed).toEqual([]);
-  select(right, "どうしますか?");
-  key(right, "d");
-  key(right, "d");
-  await flush();
-  expect({
-    dismissed,
-    notice: controller.snapshot().notice,
-    rows: itemTexts(itemWindow("直近")).slice(0, 4),
-  }).toEqual({
-    dismissed: [{ id: "c", questionId: "q2" }],
-    notice: null,
-    rows: [
-      "判断すること 3",
-      "手元で npm run dev が動いたままです。",
-      "どちらにしますか?",
-      "許可の確認: Write(docs/a.md)",
-    ],
-  });
-});
-it("判断済みにできなかったときは、エラーの文を知らせて直近を読み直す", async () => {
-  let deleted = false;
-  const { controller } = await mount({
-    api: {
-      recent: async () => (deleted ? { ...recent, questions: [] } : recent),
-      dismiss: async () => {
-        deleted = true;
-        throw new ConversationApiError(404, "not_found", "会話か質問が見つかりません。");
-      },
-    },
-  });
-  select(editor("直近"), "どうしますか?");
-  key(editor("直近"), "d");
-  key(editor("直近"), "d");
-  await flush();
-  expect({
-    notice: controller.snapshot().notice,
-    rows: itemTexts(itemWindow("直近")).slice(0, 2),
-  }).toEqual({
-    notice: { message: "会話か質問が見つかりません。", kind: "error" },
-    rows: ["判断すること 0", "ありません"],
-  });
-});
-it("直近の許可の確認から本文の対応する行へ移る", async () => {
-  const { controller } = await mount({
-    events: [...events, permission],
-    pendingPermission: pending,
-    api: { recent: async () => ({ ...recent, pendingPermission: pending }) },
-  });
-  const expected = "許可の確認: Write(docs/a.md)";
-  const right = editor("直近");
-  const main = editor("会話: 再開");
-  expect(main.state.doc.toString()).toContain(expected);
-  expect(selected(main)).toBe("APIを使います。");
-  select(right, expected);
-  key(right, "Enter");
-  await flush();
-  expect({ position: selected(main), focused: controller.snapshot().active }).toEqual({
-    position: expected,
-    focused: "main",
-  });
-});
-it("未読の許可の確認から開き、右に直近を表示する", async () => {
-  const { controller } = await mount({
+it("未読の許可の確認から開く", async () => {
+  await mount({
     lastReadSeq: 5,
     events: [...events, permission],
     pendingPermission: pending,
-    api: { recent: async () => ({ ...recent, pendingPermission: pending }) },
   });
   const main = editor("会話: 再開");
   const expected = "許可の確認: Write(docs/a.md)";
@@ -784,144 +476,7 @@ it("未読の許可の確認から開き、右に直近を表示する", async (
   expect({
     selected: selected(main),
     marker: main.state.doc.toString().includes("ここから未読"),
-    right: controller.right.current,
-  }).toEqual({ selected: expected, marker: true, right: { view: "recent", target: "c" } });
-});
-
-it("直近を自動表示しても応答待ちに開いた指示欄へ入力を続けられる", async () => {
-  let complete!: (response: RecapResponse) => void;
-  const response = new Promise<RecapResponse>((resolve) => {
-    complete = resolve;
-  });
-  const loadRecent = vi.fn(() => response);
-  await mount({ working: true, api: { recent: loadRecent } });
-  expect(loadRecent).toHaveBeenCalled();
-
-  key(editor("会話: 再開"), "i");
-  const prompt = screen.getByRole("textbox", { name: "指示" });
-  expect(prompt).toHaveFocus();
-  await act(async () => complete(recent));
-  await flush();
-
-  expect(screen.getByRole("region", { name: "直近" })).toBeVisible();
-  expect(prompt).toHaveFocus();
-});
-
-it.each(["会話検索", "コマンド", "画像"] as const)(
-  "右を操作中に開いた %s のフォーカスを、遅れて届いた直近が奪わない",
-  async (inputLayer) => {
-    let complete!: (result: RecapResponse) => void;
-    const response = new Promise<RecapResponse>((resolve) => {
-      complete = resolve;
-    });
-    const { controller } = await mount({
-      working: true,
-      activeRight: true,
-      api: { recent: () => response },
-    });
-    expect(controller.snapshot().active).toBe("right");
-    const unregister = registerConversationResume(
-      controller,
-      createResumeApi(async () => Response.json({ projects: [] })),
-      () => 100,
-      () => null,
-    );
-    try {
-      let input: HTMLElement;
-      if (inputLayer === "画像") {
-        act(() => controller.openImageModal(["/picture.png"], 0));
-        input = screen.getByRole("dialog", { name: "画像 1 / 1" });
-      } else {
-        act(() => controller.openCommand("resume"));
-        const command = screen.getByRole("textbox", { name: "コマンド" });
-        if (inputLayer === "会話検索") {
-          await act(async () => fireEvent.keyDown(command, { key: "Enter" }));
-          input = screen.getByRole("combobox", { name: "プロジェクト名を検索" });
-        } else input = command;
-      }
-      expect(input).toHaveFocus();
-
-      await act(async () => complete(recent));
-      await flush();
-      const right = screen.getByRole("listbox", { name: "直近" });
-      expect(right).toBeVisible();
-      expect(input).toHaveFocus();
-
-      await act(async () => fireEvent.keyDown(input, { key: "Escape" }));
-      expect(right).toHaveFocus();
-    } finally {
-      unregister();
-    }
-  },
-);
-
-it.each([
-  { answer: "y", saves: 2 },
-  { answer: "n", saves: 0 },
-])(
-  "右で開いたキー割り当ての確認には、直近が表示された後も $answer で答えられる",
-  async ({ answer, saves }) => {
-    let complete!: (result: RecapResponse) => void;
-    const response = new Promise<RecapResponse>((resolve) => {
-      complete = resolve;
-    });
-    const save = vi.fn(async () => {});
-    const { controller } = await mount({
-      working: true,
-      activeRight: true,
-      api: { recent: () => response },
-      keymap: {
-        load: async () => ({
-          version: 1,
-          entries: [{ keys: "<Space>T", context: "normal", to: { action: "recap.recent" } }],
-        }),
-        subscribe: () => () => {},
-        save,
-      },
-    });
-    act(() => controller.openCommand("map <Space>T cmdline"));
-    const command = screen.getByRole("textbox", { name: "コマンド" });
-    await act(async () => fireEvent.keyDown(command, { key: "Enter" }));
-    expect(screen.getByLabelText("操作の確認")).toBeVisible();
-
-    await act(async () => complete(recent));
-    await flush();
-    const right = screen.getByRole("listbox", { name: "直近" });
-    expect(right).toBeVisible();
-    await act(async () => fireEvent.keyDown(document.activeElement!, { key: answer }));
-
-    expect(screen.queryByLabelText("操作の確認")).toBeNull();
-    expect(right).toHaveFocus();
-    expect(save).toHaveBeenCalledTimes(saves);
-  },
-);
-
-it("直近の応答待ちに q で閉じた右ウィンドウは開き直さない", async () => {
-  let finish: (() => void) | undefined;
-  let calls = 0;
-  const { controller } = await mount({
-    lastReadSeq: 5,
-    api: {
-      recent: () =>
-        calls++ === 0
-          ? Promise.resolve(recent)
-          : new Promise((resolve) => {
-              finish = () => resolve(recent);
-            }),
-    },
-  });
-  await act(() => controller.run("recap.recent"));
-  await flush();
-  const view = editor("直近");
-  act(() => view.focus());
-  key(view, " ");
-  key(view, "i");
-  expect(finish).toBeTypeOf("function");
-  key(view, "q");
-  expect(controller.right.current).toBeNull();
-  act(() => finish!());
-  await flush();
-  expect(controller.right.current).toBeNull();
+  }).toEqual({ selected: expected, marker: true });
 });
 
 it.each([
@@ -1087,7 +642,7 @@ it("再取得を待つ間に選んだ行と列を、未読区切りが挿入さ�
     <Layout
       controller={f.controller}
       main={<ConversationPage session={f.session} openAtTail />}
-      renderRight={(view) => (view.view === "recent" ? <RecapPanel recap={f.recap} /> : null)}
+      renderRight={() => null}
     />,
   );
   await flush();
@@ -1186,20 +741,3 @@ it.each([
     expect(view.state.doc.toString().split("\n").slice(-expected.length)).toEqual(expected);
   },
 );
-
-it("直近の書きかけは入力を開く先頭のキーを更新し、全解除すると案内を省く", async () => {
-  const { controller } = await mount({
-    keymap: {
-      load: async () => ({ version: 1, entries: [] }),
-      subscribe: () => () => {},
-      save: async () => {},
-    },
-  });
-  const draft = () => editor("直近").state.doc.line(4).text;
-  select(editor("直近"), "どうしますか?");
-  await act(() => controller.command("unmap i"));
-  expect(draft()).toBe("入力の書きかけ (a で続きを書く)");
-  await act(() => controller.command("unmap a"));
-  expect(draft()).toBe("入力の書きかけ");
-  expect(selected(editor("直近"))).toBe("どうしますか?");
-});

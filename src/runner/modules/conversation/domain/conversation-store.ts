@@ -13,6 +13,7 @@ import type {
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { TimelineEntry, TimelineInputComment } from "../../../../shared/progress/schema";
+import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import type { ConversationStatusLine, UsageWindows } from "../../../../shared/status-line";
 import type { Provider } from "../../../../shared/provider";
 import type { OpenParams } from "./agent-port";
@@ -92,7 +93,13 @@ export const releaseCleanupFailure: ReleaseCleanupFailure = {
 };
 export type ConversationTimelineReader = Pick<ConversationStore, "get" | "events"> & {
   timelinePlan(id: string): TimelineEntry[];
-  latestTimelineReport(id: string): { throughSeq?: number; savedAt?: number; text?: string };
+  latestTimelineReport(id: string): {
+    throughSeq?: number;
+    savedAt?: number;
+    text?: string;
+    recap?: TimelineRecap;
+  };
+  reportTitle(id: string): string;
 };
 export interface ConversationStore extends WorktreeRestoreStore {
   clearPreviousImportCwd(id: string): void;
@@ -142,7 +149,13 @@ export interface ConversationStore extends WorktreeRestoreStore {
   setBackgroundWait(id: string, wait: BackgroundWait | null): void;
   events(id: string): StoredEvent[];
   readTimelineSnapshot<T>(read: (reader: ConversationTimelineReader) => T): T;
-  saveTimelineReport(id: string, throughSeq: number, at: number, text: string): boolean;
+  saveTimelineReport(
+    id: string,
+    throughSeq: number,
+    at: number,
+    text: string,
+    recap: TimelineRecap,
+  ): boolean;
   timelineChanges(
     id: string,
     events: readonly StoredEvent[],

@@ -2,7 +2,6 @@ import { registerBoardActions } from "../board/Board";
 import { conversationActionHelp } from "../../lib/conversation/keymap";
 import { registerSettingsCommands } from "../../lib/settings-workspace";
 import { timelineActions } from "../../lib/work-actions";
-import { recapActions } from "../../lib/recap/keymap";
 import { displayKeys } from "../../buffer/keymap/notation";
 import { it, expect } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
@@ -257,15 +256,10 @@ it("会話を開く前でも固定名の割り当てが一覧と変更件数に�
   registerSettingsCommands(controller);
   controller.actions.declareHelp([
     ...conversationActionHelp([]),
-    ...Object.values(recapActions),
     ...Object.values(timelineActions),
   ]);
   const names = [
     "board.expand",
-    "recap.jump",
-    "recap.draft",
-    "recap.stock",
-    "recap.threads",
     "timeline.continue",
     "timeline.consult",
     "timeline.task",

@@ -230,6 +230,7 @@ export const timelineReports = sqliteTable(
     throughSeq: integer("through_seq").notNull(),
     createdAt: integer("created_at").notNull(),
     text: text("text").notNull(),
+    recap: text("recap"),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.throughSeq] })],
 );

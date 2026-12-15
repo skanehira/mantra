@@ -1,18 +1,8 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import {
-  conversations,
-  conversationEvents,
-  drafts,
-  questions,
-  queuedInstructions,
-  stockItems,
-} from "../../../../shared/db/schema";
-import { eventSchema } from "../../../../shared/events";
-import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
+import { conversations } from "../../../../shared/db/schema";
 import type { RecapError, RecapRepository } from "../domain/ports";
-import type { RecapResponse } from "../../../../shared/recap/api";
 
 type Database = Pick<OpenedDatabase["db"], "select" | "update" | "transaction">;
 const internal = (): RecapError => ({
@@ -21,97 +11,6 @@ const internal = (): RecapError => ({
 });
 export function createRecapRepository(database: () => Database): RecapRepository {
   const repository: RecapRepository = {
-    recap: (id) =>
-      Result.fromThrowable(
-        () =>
-          database().transaction((db) => {
-            const conversation = db
-              .select()
-              .from(conversations)
-              .where(eq(conversations.id, id))
-              .get();
-            if (!conversation) return undefined;
-            const records = db
-              .select()
-              .from(conversationEvents)
-              .where(eq(conversationEvents.conversationId, id))
-              .orderBy(asc(conversationEvents.seq))
-              .all();
-            const draft = db.select().from(drafts).where(eq(drafts.conversationId, id)).get();
-            const stocks = db
-              .select({ state: stockItems.state })
-              .from(stockItems)
-              .where(eq(stockItems.conversationId, id))
-              .all();
-            const threads = db
-              .select({ runState: conversations.runState, closedAt: conversations.closedAt })
-              .from(conversations)
-              .where(
-                and(eq(conversations.parentConversationId, id), eq(conversations.kind, "thread")),
-              )
-              .all();
-            const queue = db
-              .select({ id: queuedInstructions.id })
-              .from(queuedInstructions)
-              .where(eq(queuedInstructions.conversationId, id))
-              .all();
-            let pendingPermission: RecapResponse["pendingPermission"] = null;
-            if (conversation.runState === "waiting_permission") {
-              const request = records.findLast((record) => record.type === "permission_request");
-              if (request) {
-                const parsed = eventSchema.parse({ type: request.type, payload: request.payload });
-                if (
-                  parsed.type === "permission_request" &&
-                  !records.some(
-                    (record) =>
-                      record.seq > request.seq &&
-                      record.type === "permission_decision" &&
-                      (record.payload as { request_id: string }).request_id ===
-                        parsed.payload.request_id,
-                  )
-                )
-                  pendingPermission = {
-                    requestId: parsed.payload.request_id,
-                    seq: request.seq,
-                    toolName: parsed.payload.tool_name,
-                    summary:
-                      parsed.payload.title ??
-                      parsed.payload.blocked_path ??
-                      JSON.stringify(parsed.payload.input),
-                  };
-              }
-            }
-            const recap: RecapResponse = {
-              questions: db
-                .select({
-                  id: questions.id,
-                  seq: questions.seq,
-                  kind: questions.kind,
-                  text: questions.text,
-                })
-                .from(questions)
-                .where(and(eq(questions.conversationId, id), awaitingDecision()))
-                .orderBy(asc(questions.seq), sql`${questions}.rowid`)
-                .all(),
-              pendingPermission,
-              draft: {
-                exists: draft !== undefined && (draft.text.length > 0 || draft.images.length > 0),
-              },
-              counts: {
-                stock: stocks.filter((stock) => stock.state === "stocked").length,
-                threads: threads.length,
-                activeThreads: threads.filter(
-                  (thread) => thread.closedAt === null && thread.runState === "working",
-                ).length,
-                queue: queue.length,
-              },
-              lastReadSeq: conversation.lastReadSeq,
-              lastPosition: conversation.lastPosition,
-            };
-            return recap;
-          }),
-        internal,
-      )(),
     saveRead: (id, input) =>
       Result.fromThrowable(
         () =>
@@ -145,31 +44,6 @@ export function createRecapRepository(database: () => Database): RecapRepository
               advancedThreadOf: advanced && before.kind === "thread" ? before.parentId : null,
             };
           }),
-        internal,
-      )(),
-    dismissQuestion: (id, questionId) =>
-      Result.fromThrowable(
-        () =>
-          database().transaction(
-            (db) => {
-              const target = and(eq(questions.conversationId, id), eq(questions.id, questionId));
-              const question = db
-                .select({ kind: questions.kind })
-                .from(questions)
-                .where(target)
-                .get();
-              if (!question) return "missing" as const;
-              if (question.kind === "choice") return "choice" as const;
-              return db
-                .update(questions)
-                .set({ answered: true })
-                .where(and(target, eq(questions.answered, false)))
-                .run().changes > 0
-                ? ("dismissed" as const)
-                : ("unchanged" as const);
-            },
-            { behavior: "immediate" },
-          ),
         internal,
       )(),
   };

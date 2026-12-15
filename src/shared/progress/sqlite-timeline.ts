@@ -9,6 +9,7 @@ import {
 import { objectOf } from "../activity/stage";
 import { parseTimelineOps, timelineJournal, type TimelineEvent } from "./timeline-replay";
 import type { TimelineSummary } from "./timeline-summary";
+import { timelineRecapSchema, type TimelineRecap } from "./timeline-recap";
 
 type PlanRow = { id: string; timeline_seed: string | null; journal: string | null };
 type EventRow = Omit<TimelineEvent, "payload"> & { payload: string };
@@ -126,6 +127,21 @@ function parsedArray<T>(
     : [];
 }
 
+export function readLatestRecap(
+  database: Database.Database,
+  id: string,
+): { at: number; recap: TimelineRecap } | null {
+  const row = database
+    .prepare(
+      `SELECT created_at AS at, recap FROM timeline_reports
+       WHERE conversation_id=? AND recap IS NOT NULL
+       ORDER BY created_at DESC, through_seq DESC LIMIT 1`,
+    )
+    .get(id) as { at: number; recap: string } | undefined;
+  const parsed = row ? timelineRecapSchema.safeParse(parseJson(row.recap)) : null;
+  return row && parsed?.success ? { at: row.at, recap: parsed.data } : null;
+}
+
 export function readTimeline(database: Database.Database, id: string) {
   const journal = readTimelinePlans(database, [id]).get(id) ?? [];
   const imported = database
@@ -136,7 +152,8 @@ export function readTimeline(database: Database.Database, id: string) {
     ...parsedArray<TimelineReport>(imported?.reports ?? null, timelineReportSchema).reverse(),
   ].sort((a, b) => b.at - a.at);
   const comments = parsedArray<TimelineComment>(imported?.comments ?? null, timelineCommentSchema);
-  return { journal, reports, comments };
+  const latest = readLatestRecap(database, id);
+  return { journal, reports, comments, recap: latest ? { at: latest.at, ...latest.recap } : null };
 }
 
 export function readLatestTimelineReport(database: Database.Database, id: string) {
@@ -153,5 +170,10 @@ export function readLatestTimelineReport(database: Database.Database, id: string
     .reverse()
     .sort((a, b) => b.at - a.at)[0];
   const latest = imported && imported.at > (generated?.at ?? -Infinity) ? imported : generated;
-  return { throughSeq: generated?.throughSeq, savedAt: generated?.at, text: latest?.text };
+  return {
+    throughSeq: generated?.throughSeq,
+    savedAt: generated?.at,
+    text: latest?.text,
+    recap: readLatestRecap(database, id)?.recap,
+  };
 }

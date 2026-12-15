@@ -1,12 +1,41 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import Database from "better-sqlite3";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { databasePath } from "./database-path";
 import { capture } from "./evidence";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 test("キーだけで作業中の会話を見て、タイムラインを開き、AI を止める", async ({ page }) => {
   const home = process.env.SUKUNA_E2E_HOME!;
+  const id = "00000000000000000000000101";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  db.prepare(
+    "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap) VALUES (?, 0, ?, ?, ?)",
+  ).run(
+    id,
+    Date.now(),
+    "- 文字コードの判定を決めた",
+    JSON.stringify({
+      purpose: "注文 CSV を Excel で開いたときに文字化けしないようにする",
+      status: "文字コードの判定を決め、項目の並びを整えています。",
+      decisions: ["書き出しは UTF-8 の BOM 付きにする"],
+      pending: [],
+      next: ["BOM 付きのときのテストを書く"],
+    }),
+  );
+  try {
+    await watchAndStop(page, home);
+  } finally {
+    db.prepare("DELETE FROM timeline_reports WHERE conversation_id = ? AND through_seq = 0").run(
+      id,
+    );
+    db.close();
+  }
+});
+
+async function watchAndStop(page: Page, home: string) {
   writeFileSync(join(home, "shop-api", "monitor-notes.md"), "CSV の検証手順");
   const started = await page.request.post(
     "/api/conversations/00000000000000000000000101/messages",
@@ -32,10 +61,11 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
   await expect(timeline.getByRole("listbox")).toBeFocused();
   await expect(timeline.getByText("報告 (3 分ごと)", { exact: true })).toBeVisible();
-  await capture(page, "タイムラインを開いた状態");
+  await expect(timeline.getByText(/^概要 .*にまとめた/)).toBeVisible();
+  await capture(page, "タイムラインを開き、先頭に会話の概要が出た状態");
 
   const row = timeline.locator('[role="option"][aria-selected="true"]');
-  for (let attempt = 0; attempt < 10; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     if ((await row.textContent())?.includes("CSV の書き出し")) break;
     await page.keyboard.press("j");
   }
@@ -123,7 +153,7 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   await expect(working).toHaveCount(0);
   await expect(timeline).toBeVisible();
   await capture(page, "AI を止めて指示待ちになった会話");
-});
+}
 
 test("（US-069）タイムラインを狭めてもタスク名と番号は同じ行に残り、広げると題名の末尾まで見える", async ({
   page,
@@ -188,6 +218,8 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       await capture(page, state);
     }
 
+    await page.keyboard.press("j");
+    await expect(name).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("]");
     await page.keyboard.press("t");
     const pending = timeline.getByRole("option", { name: /^状態\s+未着手/ });

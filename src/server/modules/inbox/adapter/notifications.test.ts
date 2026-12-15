@@ -204,8 +204,8 @@ describe("一覧の通知と配信", () => {
         .where(eq(conversations.id, "c"))
         .run();
       x.changed("c", "idle");
-      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: ["recap"] });
-      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: ["recap"] });
+      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: ["draft"] });
+      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: ["draft"] });
       const title = parent ? "スレッド: c (project-p)" : "c (project-p)";
       expect([x.first.notices(), stored()]).toEqual([
         [

@@ -346,7 +346,7 @@ it.each([
         topic: "conversation:c",
         seq: 2,
         type: "changed",
-        payload: { parts: ["status_line", "answers", "recap"] },
+        payload: { parts: ["status_line", "answers"] },
       }),
     });
   });

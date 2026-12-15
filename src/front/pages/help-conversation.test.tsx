@@ -331,29 +331,6 @@ describe("設定の通常操作", () => {
     expect(textInBuffer(f.main)).toContain("Space x、Q  AI を止める  agent.stop  会話");
   });
 
-  it("会話を開いていないヘルプで、状況を思い出す動作は直近だけが並び、その割り当てを編集できる", async () => {
-    const f = await start({ screen: "help", withRecap: true });
-    const recapLabels = new Set([
-      "直近",
-      "目次",
-      "決まったこと",
-      "目次と決まったことを検索する",
-      "章の始まりを移す",
-    ]);
-    const recapRows = () =>
-      textInBuffer(f.main)
-        .split("\n")
-        .filter((row) => recapLabels.has(row.split("  ")[1]));
-    await waitFor(() => expect(recapRows()).toEqual(["Space i  直近  recap.recent  会話"]));
-    await f.command(":map <Space>I recap.recent");
-    expect(f.entries()).toEqual([
-      { keys: "<Space>I", context: "normal", to: { action: "recap.recent" } },
-    ]);
-    await waitFor(() =>
-      expect(recapRows()).toEqual(["Space i、Space I  直近  recap.recent  会話"]),
-    );
-  });
-
   it("会話の一覧・締めくくり・検索を別画面のヘルプで読んで割り当てる", async () => {
     const f = await start({ screen: "help", withLifecycle: true });
     const rows = () => textInBuffer(f.main).split("\n");
@@ -386,16 +363,18 @@ describe("設定の通常操作", () => {
     );
   });
 
-  it("一覧とヘルプのどちらで割り当てても、直近と削除が重なるときは保存前に確認する", async () => {
+  it("一覧とヘルプのどちらで割り当てても、サブエージェントの一覧と削除が重なるときは保存前に確認する", async () => {
     const f = await start({ withRecap: true, withLifecycle: true });
-    const recent = { keys: "Q", context: "normal", to: { action: "recap.recent" } } as const;
-    await f.command(":map Q recap.recent");
+    const recent = { keys: "Q", context: "normal", to: { action: "subagent.list" } } as const;
+    await f.command(":map Q subagent.list");
     await f.command(":convs");
     const list = await screen.findByRole("region", { name: "会話とスレッドの一覧" });
     await within(list).findByText(/予約 API/);
 
     await f.command(":map Q item.delete");
-    expect(await screen.findByLabelText("操作の確認")).toHaveTextContent("Q は「直近」");
+    expect(await screen.findByLabelText("操作の確認")).toHaveTextContent(
+      "Q は「サブエージェントの一覧」",
+    );
     await act(async () => {
       f.controller.answer(new KeyboardEvent("keydown", { key: "n" }));
     });
@@ -404,7 +383,9 @@ describe("設定の通常操作", () => {
     await f.command(":h");
     await screen.findByRole("region", { name: "ヘルプ" });
     await f.command(":map Q item.delete");
-    expect(await screen.findByLabelText("操作の確認")).toHaveTextContent("Q は「直近」");
+    expect(await screen.findByLabelText("操作の確認")).toHaveTextContent(
+      "Q は「サブエージェントの一覧」",
+    );
     await act(async () => {
       f.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
     });
@@ -419,7 +400,7 @@ describe("設定の通常操作", () => {
 
   it("保存済みの重なりには画面をまたいで同じ割り当てを適用し、設定は書き換えない", async () => {
     const entries: KeymapEntry[] = [
-      { keys: "Q", context: "normal", to: { action: "recap.recent" } },
+      { keys: "Q", context: "normal", to: { action: "subagent.list" } },
       { keys: "Q", context: "normal", to: { action: "item.delete" } },
     ];
     const f = await start({ entries, withRecap: true, withLifecycle: true });

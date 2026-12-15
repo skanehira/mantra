@@ -1,4 +1,6 @@
 import { Component, StrictMode, useSyncExternalStore, type ReactNode } from "react";
+// oxlint-disable-next-line no-restricted-imports -- ネットワーク購読: タイムラインを開いているあいだ、会話の配信を購読して作業中かを保つ
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import useSWR from "swr";
 import { ulid } from "ulid";
@@ -180,6 +182,26 @@ function TabScreen({
   );
 }
 
+function ConversationTimeline({ id, services }: { id: string; services: PhoneServices }) {
+  const { conversations } = services;
+  const store = conversations.store(id);
+  useEffect(() => conversations.show(store), [conversations, store]);
+  const working = useSyncExternalStore(
+    store.subscribe,
+    () => store.snapshot().data?.conversation.runState === "working",
+  );
+  return (
+    <TimelineScreen
+      target={{ kind: "conversation", id }}
+      progress={conversations.progress}
+      subscribe={services.watchTimeline}
+      clock={conversations.env}
+      working={working}
+      navigation={services.navigation}
+    />
+  );
+}
+
 function Screen({
   url,
   overlay,
@@ -196,12 +218,15 @@ function Screen({
     return <StartConversationScreen project={overlay.project} services={services} />;
   if (overlay?.kind === "issue-new") return <IssueNewScreen project={null} services={services} />;
   if (overlay?.kind === "timeline")
-    return (
+    return overlay.target.kind === "conversation" ? (
+      <ConversationTimeline id={overlay.target.id} services={services} />
+    ) : (
       <TimelineScreen
         target={overlay.target}
         progress={services.conversations.progress}
         subscribe={services.watchTimeline}
         clock={services.conversations.env}
+        working={false}
         navigation={navigation}
       />
     );
@@ -537,6 +562,7 @@ export function mountPhone(): void {
     api,
     recap: createRecapApi(request),
     progress: createProgressApi(request),
+    watchTimeline: routing.subscribe,
     unsent,
     env,
     storage: window.sessionStorage,

@@ -71,7 +71,7 @@ export function switchProvider(
       );
       this.timers.cancel(id);
       this.options.commands?.forget(id);
-      this.partsChanged(id, ["status_line", "answers", "recap"]);
+      this.partsChanged(id, ["status_line", "answers"]);
       return ok({ provider, provider_revision: boundary!.seq });
     },
     cancelled,

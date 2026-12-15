@@ -54,6 +54,7 @@ const data: Timeline = {
       lastCompletedAt: null,
     },
   ],
+  recap: null,
   reports: [],
   comments: [
     { taskId: "one", at: 1000, text: "質問 A" },

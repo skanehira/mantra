@@ -14,7 +14,7 @@ test("別のワークスペースに切り替えると、会話と右の表示�
   const space = "00000000000000000000000042";
   const tree = page.getByRole("region", { name: "sukuna" });
   const conversation = page.getByRole("region", { name: /^会話: / });
-  const right = page.getByRole("region", { name: "直近", exact: true });
+  const right = page.getByRole("region", { name: "タイムライン", exact: true });
   try {
     db.prepare("INSERT INTO workspaces VALUES (?, '個人開発', 10)").run(space);
     db.prepare(
@@ -35,9 +35,9 @@ test("別のワークスペースに切り替えると、会話と右の表示�
     await conversation.getByRole("textbox", { name: "バッファ" }).click();
     await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
     await page.keyboard.press("Space");
-    await page.keyboard.press("i");
-    await expect(right).toBeVisible();
-    await capture(page, "切り替え前の会話と直近の表示");
+    await page.keyboard.press("t");
+    await expect(right.getByRole("listbox")).toBeFocused();
+    await capture(page, "切り替え前の会話とタイムラインの表示");
     await page.keyboard.press("Space");
     await page.keyboard.press("w");
     await expect(page.getByRole("button", { name: "個人開発" })).toBeVisible();
