@@ -98,12 +98,12 @@ export function createIpcRoutes(
     log({ level: "info", component: "runner.ipc", message: `操作結果: ${c.res.status}` });
   });
   app.onError((error, c) => {
-    log({ level: "error", component: "runner.ipc", message: "会話の操作に失敗しました。", error });
+    log({ level: "error", component: "runner.ipc", message: "操作に失敗しました。", error });
     return c.json(
       {
         error: {
           code: "internal",
-          message: "会話の操作に失敗しました。もう一度操作してください。",
+          message: "操作に失敗しました。もう一度操作してください。",
         },
       },
       500,

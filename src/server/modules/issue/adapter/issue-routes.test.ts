@@ -651,7 +651,7 @@ describe("issue API とランナー", () => {
       body: {
         error: {
           code: "internal",
-          message: "会話の操作に失敗しました。もう一度操作してください。",
+          message: "操作に失敗しました。もう一度操作してください。",
         },
       },
     });
