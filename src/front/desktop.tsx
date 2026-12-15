@@ -47,6 +47,7 @@ import { createSettingsApi, createSettingsStore } from "./lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-workspace";
 import { createProjectUsageApi } from "./lib/project-usage-api";
 import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
+import type { ImprovementCheck } from "./lib/improvement-check";
 import {
   loadImprovementsScreen,
   type ImprovementsPlace,
@@ -567,6 +568,7 @@ function startDesktop(
       return null;
     }
   };
+  let improvementChecks: ImprovementCheck[] = [];
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
@@ -581,9 +583,15 @@ function startDesktop(
         formatTime,
         id: route.id,
         place: {
-          remembered: improvementPlace(),
+          read: improvementPlace,
           remember: (place) =>
             window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
+        },
+        checks: {
+          read: () => improvementChecks,
+          remember: (checks) => {
+            improvementChecks = checks;
+          },
         },
       });
     if (route.kind === "stats") return stats.load(route.query);

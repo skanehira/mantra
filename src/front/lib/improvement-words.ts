@@ -298,3 +298,33 @@ export function operationNote(
     ? `反映すると、${detail.repository ?? ""} に精査待ちの issue を作ります。`
     : `反映すると、${detail.repository} の ${detail.defaultBranch} ブランチへ直接 commit・push します。PR は作りません。`;
 }
+
+function countBy(keys: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return [...counts];
+}
+
+export function batchWords(
+  items: readonly Pick<
+    ImprovementItem,
+    "kind" | "target" | "project" | "repository" | "defaultBranch" | "loosensVerification"
+  >[],
+) {
+  const n = items.length;
+  const reverts = items.filter((item) => item.kind === "revert").length;
+  const loosens = items.filter((item) => item.loosensVerification).length;
+  return {
+    heading: `${n} 件をチェックしています`,
+    targets: countBy(items.map((item) => targetNames(item.target, item.project).short))
+      .map(([name, count]) => `${name} ${count} 件`)
+      .join("、"),
+    apply: `チェックした ${n} 件を反映する`,
+    question: `チェックした ${n} 件を commit・push しますか? 取り消せません。`,
+    repositories: countBy(items.map((item) => `${item.repository} の ${item.defaultBranch}`)).map(
+      ([place, count]) => `${place} ブランチへ ${count} 件`,
+    ),
+    reverts: reverts > 0 ? `反映を戻す案が ${reverts} 件あります` : null,
+    loosens: loosens > 0 ? `検証を緩める変更を含む案が ${loosens} 件あります` : null,
+  };
+}

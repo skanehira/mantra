@@ -126,6 +126,9 @@ const item = (id: string, state: string, createdAt: number, extra = {}) => ({
   target: "project",
   project: { id: "p", name: "在庫" },
   title: "題",
+  repository: "在庫",
+  defaultBranch: "main",
+  headCommit: "",
   lessonStatement: "範囲を確かめる",
   stage: null,
   evidenceCount: 2,
@@ -238,7 +241,7 @@ it.each([
   ["harness", "owner/harness"],
   ["personal", "~/dotfiles"],
 ] as const)(
-  "%s の改善案の詳細は、設定のリポジトリの書き方 %s を出す",
+  "%s の改善案の一覧と詳細は、設定のリポジトリの書き方 %s を出す",
   async (target, repository) => {
     seed();
     database.db
@@ -252,7 +255,10 @@ it.each([
       .insert(improvements)
       .values({ ...row, id: "h", target, projectId: null, state: "open", createdAt: 1 })
       .run();
-    expect((await request("/improvements/h")).body.repository).toBe(repository);
+    expect([
+      (await request("/improvements/h")).body.repository,
+      (await request("/improvements")).body.improvements[0].repository,
+    ]).toEqual([repository, repository]);
   },
 );
 
@@ -272,6 +278,13 @@ it("反映の要求は、改善案と本文をそのままランナーの口へ�
 it.each([
   ["作り直し", "/improvements/i/regenerate", { note: "例を足して" }, {}, 202],
   ["今すぐまとめる", "/improvements/round", undefined, {}, 202],
+  [
+    "まとめた反映",
+    "/improvements/apply",
+    { items: [{ id: "i", headCommit: "abc" }] },
+    { state: "applying" },
+    202,
+  ],
 ] as const)(
   "%s の要求は、ランナーの口へ渡し、ランナーの応答をそのまま返す",
   async (_name, path, body, answer, status) => {

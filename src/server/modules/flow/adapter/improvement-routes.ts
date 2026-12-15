@@ -49,6 +49,9 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
       return c.json({ improvements: deps.read.list(query.data.state) });
     })
     .post("/improvements/round", () => forward("/improvements/round"))
+    .post("/improvements/apply", async (c) =>
+      forward("/improvements/apply", await c.req.json().catch(() => null)),
+    )
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);

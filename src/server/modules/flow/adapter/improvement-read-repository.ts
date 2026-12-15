@@ -39,6 +39,15 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
   function items(rows: Row[]) {
     const opened = database();
     const lessons = new Map(readLessons(opened).map((lesson) => [lesson.id, lesson]));
+    const setting = (key: string) => {
+      const value = opened.db.select().from(settings).where(eq(settings.key, key)).get()?.value;
+      return typeof value === "string" ? value : "";
+    };
+    const configured = {
+      harness: setting("harness_repository"),
+      personal: setting("personal_repository"),
+    };
+    const sukuna = rows.some((row) => row.target === "sukuna") ? sukunaProjectOf(opened) : null;
     const names = new Map(
       opened.db
         .select({ id: projects.id, name: projects.name })
@@ -60,16 +69,23 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
       used.set(row.criteriaId!, (used.get(row.criteriaId!) ?? 0) + 1);
     return rows.map((row): ImprovementItem & { row: Row } => {
       const lesson = row.lessonId === null ? undefined : lessons.get(row.lessonId);
+      const project =
+        row.projectId === null ? null : { id: row.projectId, name: names.get(row.projectId) ?? "" };
       return {
         row,
         id: row.id,
         kind: row.kind,
         target: row.target,
-        project:
-          row.projectId === null
-            ? null
-            : { id: row.projectId, name: names.get(row.projectId) ?? "" },
+        project,
         title: row.title,
+        repository:
+          row.target === "sukuna"
+            ? (sukuna?.name ?? null)
+            : row.target === "project"
+              ? (project?.name ?? "")
+              : configured[row.target],
+        defaultBranch: row.defaultBranch,
+        headCommit: row.headCommit,
         lessonStatement: row.kind === "criteria" ? null : (lesson?.statement ?? ""),
         stage: row.stage,
         evidenceCount:
@@ -119,17 +135,7 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
           : readLessons(opened).find((candidate) => candidate.id === row.lessonId);
       if (found === undefined) return null;
       const lesson = found ? (({ removed: _removed, ...rest }) => rest)(found) : null;
-      const setting = (key: string) => {
-        const value = opened.db.select().from(settings).where(eq(settings.key, key)).get()?.value;
-        return typeof value === "string" ? value : "";
-      };
       const sukuna = row.target === "sukuna" ? sukunaProjectOf(opened) : null;
-      const repository =
-        row.target === "sukuna"
-          ? (sukuna?.name ?? null)
-          : row.target === "project"
-            ? (item.project?.name ?? "")
-            : setting(row.target === "harness" ? "harness_repository" : "personal_repository");
       const path = row.repositoryPath;
       const files =
         path === null || row.baseCommit === null || row.headCommit === null
@@ -158,9 +164,6 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
         ...item,
         body: row.body,
         justification: row.justification,
-        repository,
-        defaultBranch: row.defaultBranch,
-        headCommit: row.headCommit,
         appliedCommit: row.appliedCommit,
         lesson,
         files,

@@ -3,12 +3,15 @@ import { expect, it } from "vite-plus/test";
 import {
   allowedSkips,
   applyEdits,
+  applyGroups,
   checkSkip,
   compareMetrics,
   criteriaStages,
+  failedOnApply,
   improvementKind,
   skipEffect,
   stageOfSkip,
+  type ApplyFailure,
   type CriteriaRow,
 } from "./improvements";
 
@@ -295,5 +298,58 @@ it.each([[["p", "q"], { kind: "dismiss" }]] as const)(
       reason: "理由",
     } as const;
     expect(skipEffect(skip, projects)).toEqual(effect);
+  },
+);
+
+const applyRow = fc.record({
+  repositoryPath: fc.constantFrom("/repo/a", "/repo/b", "/repo/c"),
+  defaultBranch: fc.constantFrom("main", "trunk"),
+  createdAt: fc.integer({ min: 0, max: 20 }),
+});
+const applyRows = fc
+  .array(applyRow, { maxLength: 12 })
+  .map((rows) => rows.map((row, index) => ({ ...row, id: `i${index}` })));
+
+test.prop([applyRows])(
+  "まとめた反映では、どの改善案もちょうど 1 つの組に入り、組は手元の clone と既定ブランチが同じ改善案だけを持ち、組の中では作った時刻の古い順に並ぶ",
+  (rows) => {
+    const groups = applyGroups(rows);
+    expect(
+      groups
+        .flat()
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual(rows.map((row) => row.id).sort());
+    for (const group of groups) {
+      expect(new Set(group.map((row) => `${row.repositoryPath}\0${row.defaultBranch}`)).size).toBe(
+        1,
+      );
+      const times = group.map((row) => row.createdAt);
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+    }
+    const keys = groups.map((group) => `${group[0]!.repositoryPath}\0${group[0]!.defaultBranch}`);
+    expect(new Set(keys).size).toBe(groups.length);
+    const oldest = groups.map((group) => group[0]!.createdAt);
+    expect(oldest).toEqual([...oldest].sort((a, b) => a - b));
+  },
+);
+
+const applyIds = fc.uniqueArray(fc.stringMatching(/^[a-z]{1,4}$/), {
+  minLength: 1,
+  maxLength: 8,
+});
+test.prop([
+  applyIds.chain((group) =>
+    fc.tuple(
+      fc.constant(group),
+      fc.constantFrom(...group),
+      fc.subarray(group),
+      fc.constantFrom<ApplyFailure>("conflict", "merge", "inspection"),
+    ),
+  ),
+])(
+  "衝突か検査の失敗で失敗になる改善案は、その 1 件だけである",
+  ([group, item, stacked, failure]) => {
+    expect(failedOnApply(failure, { item, group, stacked })).toEqual([item]);
   },
 );

@@ -7,6 +7,7 @@ import {
   rejectReasonFor,
   type ImprovementKind,
 } from "../../../../shared/api/improvements";
+import { runnerApplyImprovementsInput } from "../../../../shared/ipc";
 import type {
   ImprovementOperationError,
   createImprovementOperations,
@@ -18,7 +19,7 @@ const status = (error: ImprovementOperationError) => (error.code === "not_found"
 export function createImprovementHandler(deps: {
   operations: Pick<
     ReturnType<typeof createImprovementOperations>,
-    "apply" | "reject" | "regenerate"
+    "apply" | "applyMany" | "reject" | "regenerate"
   >;
   kindOf: (id: string) => ImprovementKind | null;
   enabled: () => boolean;
@@ -33,6 +34,17 @@ export function createImprovementHandler(deps: {
       if (!deps.enabled()) return c.json({ error: improvementErrors.disabled }, 409);
       if (!deps.manual()) return c.json({ error: improvementErrors.roundRunning }, 409);
       return c.json({}, 202);
+    })
+    .post("/apply", async (c) => {
+      const input = runnerApplyImprovementsInput.safeParse(await c.req.json().catch(() => null));
+      if (!input.success)
+        return c.json(
+          invalid(
+            "反映する改善案を 1〜100 件、同じ改善案を重ねずに、コミットを添えて指定してください。",
+          ),
+          400,
+        );
+      return reply(deps.operations.applyMany(input.data.items), 202);
     })
     .post("/:id/apply", async (c) => {
       if (deps.kindOf(c.req.param("id")) === null)

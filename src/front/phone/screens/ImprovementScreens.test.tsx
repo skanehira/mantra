@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ImprovementDetail, ImprovementItem } from "../../../shared/api/improvements";
 import { createImprovementsStore, ImprovementApiError } from "../../lib/improvements-api";
 import { createMemoryNavigation } from "../phone.test-support";
-import { ImprovementScreen, ImprovementsRow } from "./ImprovementScreens";
+import { ImprovementScreen, ImprovementsListScreen, ImprovementsRow } from "./ImprovementScreens";
 
 afterEach(cleanup);
 
@@ -13,6 +13,9 @@ const item = (id: string, state: ImprovementItem["state"]): ImprovementItem => (
   target: "harness",
   project: null,
   title: id,
+  repository: "owner/harness",
+  defaultBranch: "main",
+  headCommit: `${id}-head`,
   lessonStatement: "教訓",
   stage: null,
   evidenceCount: 2,
@@ -53,8 +56,6 @@ const detail: ImprovementDetail = {
   title: "設計の規約に索引の確認を足す",
   body: "索引の確認を足す",
   justification: null,
-  repository: "owner/harness",
-  defaultBranch: "main",
   headCommit: "head-1",
   appliedCommit: null,
   lesson: {
@@ -93,6 +94,7 @@ async function openDetail(apply: () => Promise<unknown>) {
     list: vi.fn(async () => []),
     detail: vi.fn(async () => detail),
     apply: vi.fn(apply),
+    applyMany: vi.fn(async () => ({ state: "applying" })),
     reject: vi.fn(async () => ({ state: "rejected" })),
     regenerate: vi.fn(async () => ({})),
     round: vi.fn(async () => ({})),
@@ -184,4 +186,104 @@ it("（US-089）スマホの却下のシートは、理由を書くまで却下�
     target: { value: "置き場所が違う" },
   });
   expect(within(sheet).getByRole("button", { name: "却下する" })).toBeEnabled();
+});
+
+async function openList(items: ImprovementItem[], applyMany: (input: unknown) => Promise<unknown>) {
+  const api = {
+    list: vi.fn(async () => items),
+    detail: vi.fn(async () => detail),
+    apply: vi.fn(async () => ({})),
+    applyMany: vi.fn(applyMany),
+    reject: vi.fn(async () => ({})),
+    regenerate: vi.fn(async () => ({})),
+    round: vi.fn(async () => ({})),
+    settings: vi.fn(async () => {
+      throw new Error("回の状態を用意していません");
+    }),
+  };
+  const flash = vi.fn();
+  const navigation = createMemoryNavigation("/improvements");
+  await act(async () => {
+    render(
+      <ImprovementsListScreen
+        navigation={navigation}
+        services={{
+          api,
+          subscribe: () => () => {},
+          count: createImprovementsStore({ api, subscribe: () => () => {} }),
+          formatTime: String,
+          flash,
+        }}
+      />,
+    );
+  });
+  return { api, flash };
+}
+
+it("（US-089）スマホで改善案の一覧の「まとめて反映」から複数の改善案にチェックを付けて「チェックした n 件を反映する」を押すと、確認なしで反映が始まる", async () => {
+  const view = await openList(
+    [item("a", "open"), item("b", "failed"), item("c", "applying")],
+    async () => ({ state: "applying" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "まとめて反映" }));
+  expect(screen.getByRole("heading", { name: "0 件をチェックしています" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "チェックした 0 件を反映する" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^a/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^c/ }));
+  expect(screen.queryByRole("checkbox", { name: /^c/ })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
+  });
+  expect(view.api.applyMany.mock.calls).toEqual([
+    [
+      [
+        { id: "a", headCommit: "a-head" },
+        { id: "b", headCommit: "b-head" },
+      ],
+    ],
+  ]);
+  expect(view.flash.mock.calls).toEqual([["2 件の反映を始めました"]]);
+  expect(screen.getByRole("button", { name: "まとめて反映" })).toBeVisible();
+});
+
+it("スマホのまとめた反映が断られたら、チェックの表示のままサーバーのメッセージを出す", async () => {
+  const view = await openList([item("a", "open")], async () => {
+    throw new ImprovementApiError(503, "runner_unavailable", "つながりません。");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "まとめて反映" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^a/ }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "チェックした 1 件を反映する" }));
+  });
+  expect(view.flash.mock.calls).toEqual([["反映できませんでした: つながりません。"]]);
+  expect(screen.getByRole("checkbox", { name: /^a/ })).toBeChecked();
+});
+
+it("スマホのまとめた反映が 409 で断られたら、サーバーのメッセージを出して一覧を読み直し、応答の改善案のチェックだけを外す", async () => {
+  const message =
+    "作り直している改善案が 1 件あります。チェックを外したので、確かめてもう一度反映してください。";
+  const view = await openList([item("a", "open"), item("b", "open")], async () => {
+    throw new ImprovementApiError(409, "conflict", message, ["a"]);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "まとめて反映" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^a/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^b/ }));
+  const listed = view.api.list.mock.calls.length;
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
+  });
+  expect([
+    view.flash.mock.calls,
+    view.api.list.mock.calls.length - listed,
+    ["a", "b"].map((name) =>
+      screen.getByRole("checkbox", { name: new RegExp(`^${name}`) }).getAttribute("aria-checked"),
+    ),
+    screen.getByRole("heading", { name: "1 件をチェックしています" }).textContent,
+  ]).toEqual([
+    [[`反映できませんでした: ${message}`]],
+    1,
+    ["false", "true"],
+    "1 件をチェックしています",
+  ]);
 });

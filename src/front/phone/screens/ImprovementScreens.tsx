@@ -1,5 +1,15 @@
-import { useState, useSyncExternalStore } from "react";
-import { optionalRejectReason, type ImprovementDetail } from "../../../shared/api/improvements";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  optionalRejectReason,
+  type ImprovementDetail,
+  type ImprovementItem,
+} from "../../../shared/api/improvements";
+import {
+  canCheck,
+  pruneChecks,
+  toggleCheck,
+  type ImprovementCheck,
+} from "../../lib/improvement-check";
 import { routeUrl } from "../../lib/routes";
 import { cardStatus, headline, targetNames } from "../../lib/improvement-words";
 import {
@@ -17,6 +27,12 @@ import {
 import { ScreenMessage, Sheet, TopBar } from "../parts";
 import type { PhoneNavigation } from "../routes";
 import type { ServerMessage } from "../../../shared/ws";
+import {
+  checkModeTransition,
+  initialCheckMode,
+  type CheckModeEffect,
+  type CheckModeEvent,
+} from "./improvement-check-mode";
 
 export type PhoneImprovementServices = {
   api: ImprovementsApi;
@@ -116,16 +132,89 @@ export function ImprovementsListScreen({ services, navigation }: Props) {
   );
   const { items, listError } = useSyncExternalStore(store.subscribe, store.snapshot);
   const list = items ?? [];
+  const [mode, setMode] = useState(initialCheckMode);
+  const modeRef = useRef(initialCheckMode);
+  const [checks, setChecks] = useState<ImprovementCheck[]>([]);
+  const checksRef = useRef<ImprovementCheck[]>([]);
+  const updateChecks = (next: ImprovementCheck[]) => {
+    checksRef.current = next;
+    setChecks(next);
+  };
+  const run = (effects: CheckModeEffect[]) => {
+    for (const effect of effects) {
+      if (effect.type === "message") services.flash(effect.text);
+      else if (effect.type === "reload") void store.reload();
+      else if (effect.type === "uncheckAll") updateChecks([]);
+      else if (effect.type === "uncheck")
+        updateChecks(checksRef.current.filter((entry) => !effect.ids.includes(entry.id)));
+      else {
+        const { request, items: sent } = effect;
+        services.api.applyMany(sent).then(
+          () => dispatchRef.current({ type: "response", request }),
+          (error: unknown) =>
+            dispatchRef.current({
+              type: "failure",
+              request,
+              status: error instanceof ImprovementApiError ? error.status : 0,
+              message: error instanceof Error ? error.message : "送れませんでした。",
+              ids: error instanceof ImprovementApiError ? error.ids : [],
+            }),
+        );
+      }
+    }
+  };
+  const dispatch = (event: CheckModeEvent) => {
+    const next = checkModeTransition(modeRef.current, event);
+    modeRef.current = next.state;
+    setMode(next.state);
+    run(next.effects);
+  };
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
+  const watched = useCallback(
+    (element: HTMLElement | null) => {
+      if (!element) return;
+      const stop = store.watchList((listed) => {
+        const { removed } = pruneChecks(checksRef.current, listed, () => false);
+        if (removed.length > 0) dispatchRef.current({ type: "external", removed });
+      });
+      return () => {
+        stop();
+        dispatchRef.current({ type: "leave" });
+      };
+    },
+    [store],
+  );
+  const checking = mode.kind !== "normal";
+  const toggle = (item: ImprovementItem) => {
+    if (mode.kind !== "checking") return;
+    const result = toggleCheck(checksRef.current, item);
+    if (result.error) services.flash(result.error);
+    else updateChecks(result.checks);
+  };
   return (
     <>
       <TopBar
-        title="改善案"
+        title={checking ? `${checks.length} 件をチェックしています` : "改善案"}
         onBack={navigation.back}
         actions={
-          <span className="pr-3 text-[13px] text-muted">レビューを待つ {reviewCount(list)} 件</span>
+          <>
+            <span className="pr-3 text-[13px] text-muted">
+              レビューを待つ {reviewCount(list)} 件
+            </span>
+            {!checking && list.some((item) => canCheck(item, false)) ? (
+              <button
+                type="button"
+                className="h-11 px-3 text-[14px] font-bold text-accent"
+                onClick={() => dispatch({ type: "open" })}
+              >
+                まとめて反映
+              </button>
+            ) : null}
+          </>
         }
       />
-      <main className="flex-1 overflow-y-auto">
+      <main ref={watched} className="flex-1 overflow-y-auto">
         <RoundRow store={store} services={services} />
         {items !== null && list.length === 0 ? (
           <div className="p-6">
@@ -137,13 +226,28 @@ export function ImprovementsListScreen({ services, navigation }: Props) {
         ) : null}
         {list.map((item) => {
           const status = cardStatus(item);
+          const checkable = checking && canCheck(item, false);
+          const checked = checks.some((entry) => entry.id === item.id);
           return (
             <button
               key={item.id}
               type="button"
-              className="block w-full border-b border-line bg-surface px-4 py-2.5 text-left"
-              onClick={() => navigation.open(`/improvements/${encodeURIComponent(item.id)}`)}
+              role={checkable ? "checkbox" : undefined}
+              aria-checked={checkable ? checked : undefined}
+              className={`relative block w-full border-b border-line bg-surface px-4 py-2.5 text-left ${checking ? "pl-12" : ""} ${checking && !checkable ? "text-muted" : ""}`}
+              onClick={() => {
+                if (checkable) toggle(item);
+                else if (!checking) navigation.open(`/improvements/${encodeURIComponent(item.id)}`);
+              }}
             >
+              {checkable ? (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-3 left-4 grid h-6 w-6 place-items-center rounded-md border text-[14px] leading-none ${checked ? "border-accent bg-accent text-white" : "border-muted bg-surface"}`}
+                >
+                  {checked ? "✓" : ""}
+                </span>
+              ) : null}
               <div className="line-clamp-2 text-[15px]">{item.title}</div>
               <div className="mt-1 flex text-[12px] text-muted">
                 <span className="min-w-0 truncate">
@@ -167,6 +271,26 @@ export function ImprovementsListScreen({ services, navigation }: Props) {
         })}
         {listError ? <p className="p-4 text-[13px] text-wait">{listError}</p> : null}
       </main>
+      {checking ? (
+        <div className="flex shrink-0 gap-2 border-t border-line bg-surface px-4 py-2">
+          <button
+            type="button"
+            disabled={mode.kind === "sending"}
+            className="h-11 rounded-lg border border-line px-4 text-[14px] disabled:opacity-60"
+            onClick={() => dispatch({ type: "close" })}
+          >
+            やめる
+          </button>
+          <button
+            type="button"
+            disabled={mode.kind === "sending" || checks.length === 0}
+            className="h-11 flex-1 rounded-lg bg-accent px-4 text-[14px] font-bold text-white disabled:bg-raised disabled:text-muted"
+            onClick={() => dispatch({ type: "send", items: checksRef.current })}
+          >
+            チェックした {checks.length} 件を反映する
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

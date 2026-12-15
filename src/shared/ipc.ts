@@ -1,6 +1,7 @@
 import { providerRevisionSchema, providerSchema } from "./provider";
 import { stockSendSchema } from "./stock";
 import { designCommitSchema } from "./api/design";
+import { applyImprovementsSchema } from "./api/improvements";
 import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
@@ -48,6 +49,10 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
   const deadline = Number(request.headers.get(RUNNER_IPC_DEADLINE_HEADER) ?? NaN);
   return () => request.signal.aborted || (Number.isSafeInteger(deadline) && now() >= deadline);
 }
+
+export const runnerApplyImprovementsInput = applyImprovementsSchema;
+export type RunnerApplyImprovementsInput = z.infer<typeof runnerApplyImprovementsInput>;
+export type RunnerApplyImprovementsOutput = { state: "applying" };
 
 export const designRejectionDraftSchema = z.strictObject({
   text: z.string(),
