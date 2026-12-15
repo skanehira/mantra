@@ -17,6 +17,7 @@ export function FileBuffer({
   display,
   marks,
   ready = true,
+  onReady,
 }: {
   lines: LineInfo[];
   columns?: ColumnDef[];
@@ -27,6 +28,7 @@ export function FileBuffer({
   display?: Extension;
   marks?: BufferMarks;
   ready?: boolean;
+  onReady?: (handle: BufferHandle) => void;
 }) {
   const buffer = useRef<BufferHandle | null>(null);
   const previous = useRef(lines);
@@ -61,6 +63,7 @@ export function FileBuffer({
         previous.current = lines;
         previousReady.current = ready;
         previousDisplay.current = display;
+        onReady?.(handle);
       }}
     />
   );

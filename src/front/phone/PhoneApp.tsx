@@ -273,6 +273,7 @@ function Screen({
           id={screen.id}
           page={issuePage(url)}
           tail={screen.tail}
+          focusSeq={screen.seq}
           services={services}
         />
       );

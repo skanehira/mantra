@@ -50,7 +50,13 @@ import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-
 import { stockMarks, type StockMark } from "../../lib/stock/marks";
 import { completedProposal } from "../../lib/stock/proposal";
 import type { StockSession } from "../../lib/stock/session";
-import type { Quote } from "../../../shared/stock";
+import type { Quote, StockItem } from "../../../shared/stock";
+import {
+  sentQuoteHeading,
+  sentQuoteRanges,
+  shownQuoteLines,
+  type SentQuoteRange,
+} from "../../lib/stock/sent-quotes";
 import {
   observeOverflow,
   openingQuestionBody,
@@ -1008,17 +1014,21 @@ function toolImages(events: readonly Event[], id: string) {
   };
 }
 
+type Arrival = { seq: number; scroll: (element: HTMLElement | null) => void };
+
 function ToolGroup({
   prepared: { item, lines, indexes },
   quoting,
   id,
   cwd,
+  arrival,
   onOpenImages,
 }: {
   prepared: Prepared;
   quoting: Quoting;
   id: string;
   cwd: string;
+  arrival: Arrival | null;
   onOpenImages: OpenImages;
 }) {
   if (item.kind !== "tools") return null;
@@ -1027,6 +1037,20 @@ function ToolGroup({
   const first = uses[0] ? (eventLines(uses[0], id, cwd)[0]?.text ?? "") : "";
   const label = `${first || "● ツールの結果"}${uses.length > 1 ? ` ほか ${uses.length - 1} 件` : ""}`;
   const { images, omitted } = toolImages(item.events, id);
+  const arrivalFrom = arrival ? lines.findIndex((line) => line.seq === arrival.seq) : -1;
+  const arrivalTo = arrival ? lines.findLastIndex((line) => line.seq === arrival.seq) + 1 : -1;
+  const toolLines = (from: number, to: number) =>
+    lines
+      .slice(from, to)
+      .map((line, offset) => (
+        <QuotedLine
+          key={from + offset}
+          line={line}
+          index={indexes[from + offset]}
+          mark={quoteMark(quoting, indexes[from + offset])}
+          number={false}
+        />
+      ));
   return (
     <div className="px-4 py-1">
       <button
@@ -1047,15 +1071,17 @@ function ToolGroup({
       ) : null}
       {open ? (
         <div className="overflow-x-auto font-mono text-xs whitespace-pre text-muted">
-          {lines.map((line, index) => (
-            <QuotedLine
-              key={index}
-              line={line}
-              index={indexes[index]}
-              mark={quoteMark(quoting, indexes[index])}
-              number={false}
-            />
-          ))}
+          {arrival ? (
+            <>
+              {toolLines(0, arrivalFrom)}
+              <div ref={arrival.scroll} className="quote-arrival">
+                {toolLines(arrivalFrom, arrivalTo)}
+              </div>
+              {toolLines(arrivalTo, lines.length)}
+            </>
+          ) : (
+            toolLines(0, lines.length)
+          )}
         </div>
       ) : null}
     </div>
@@ -1166,6 +1192,8 @@ function EventView({
   retiredPermissions,
   firstUnread,
   onOpenImages,
+  sent,
+  openQuote,
 }: {
   initialFolds?: FoldStates;
   prepared: EventPrepared;
@@ -1176,6 +1204,8 @@ function EventView({
   retiredPermissions: ReadonlySet<number>;
   firstUnread: boolean;
   onOpenImages: OpenImages;
+  sent: readonly StockItem[];
+  openQuote: (item: StockItem, seq: number) => void;
 }) {
   const event = prepared.item.event;
   const store = conversation.store;
@@ -1239,7 +1269,16 @@ function EventView({
     return (
       <div id={`event-${event.seq}`} className="flex flex-col items-end px-4 py-2">
         <Speaker who="あなた" at={event.createdAt} now={now} />
-        {text[0]?.markdown ? (
+        {text[0]?.markdown && sent.length ? (
+          <SentQuoteBubble
+            body={text.map((line) => line.text)}
+            items={sent}
+            events={store.events}
+            conversation={id}
+            onOpenImages={onOpenImages}
+            onJump={(item) => openQuote(item, event.seq)}
+          />
+        ) : text[0]?.markdown ? (
           <MarkdownBubble text={source} conversation={id} onOpenImages={onOpenImages} />
         ) : text.length ? (
           <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
@@ -1266,6 +1305,133 @@ function EventView({
     );
   }
   return <Separator text={lines.map((line) => line.text).join(" ")} />;
+}
+
+type BubblePart = { kind: "text"; text: string } | { kind: "card"; range: SentQuoteRange };
+
+function SentQuoteBubble({
+  body,
+  items,
+  events,
+  conversation,
+  onOpenImages,
+  onJump,
+}: {
+  body: readonly string[];
+  items: readonly StockItem[];
+  events: readonly Event[];
+  conversation: string;
+  onOpenImages: OpenImages;
+  onJump: (item: StockItem) => void;
+}) {
+  const ranges = sentQuoteRanges(body, items);
+  if (ranges.length === 0)
+    return (
+      <MarkdownBubble
+        text={body.join("\n")}
+        conversation={conversation}
+        onOpenImages={onOpenImages}
+      />
+    );
+  const parts: BubblePart[] = [];
+  let at = 0;
+  for (const range of ranges) {
+    const start = range.head ?? range.first;
+    if (start > at) parts.push({ kind: "text", text: body.slice(at, start).join("\n") });
+    parts.push({ kind: "card", range });
+    at = range.first + range.count;
+  }
+  if (at < body.length) parts.push({ kind: "text", text: body.slice(at).join("\n") });
+  return (
+    <div className="w-[85%] min-w-0 rounded-lg bg-sel px-3 py-2">
+      {parts.map((part, index) =>
+        part.kind === "text" ? (
+          part.text.trim() ? (
+            <Markdown
+              key={index}
+              text={part.text}
+              imageConversation={conversation}
+              onOpenImages={onOpenImages}
+            />
+          ) : null
+        ) : (
+          <PhoneQuoteCard
+            key={part.range.item.id}
+            item={items.find(({ id }) => id === part.range.item.id)!}
+            lines={body.slice(part.range.first, part.range.first + part.range.count)}
+            heading={sentQuoteHeading(part.range.item.quote, events)}
+            conversation={conversation}
+            onOpenImages={onOpenImages}
+            onJump={onJump}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+function PhoneQuoteCard({
+  item,
+  lines,
+  heading,
+  conversation,
+  onOpenImages,
+  onJump,
+}: {
+  item: StockItem;
+  lines: readonly string[];
+  heading: string;
+  conversation: string;
+  onOpenImages: OpenImages;
+  onJump: (item: StockItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? lines.length : shownQuoteLines(lines.length);
+  const text = lines
+    .slice(0, shown)
+    .map((line) => line.slice(2))
+    .join("\n");
+  const located = item.quote.kind !== "conversation";
+  const target = quoteLocation(item.conversationId, item.quote);
+  return (
+    <div
+      role="group"
+      aria-label={heading}
+      className="my-1 select-none rounded-md border border-line bg-surface text-ink"
+    >
+      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-line pl-3 text-[12px] text-muted">
+        <span className="min-w-0 break-words">
+          <span className={located ? "font-mono" : undefined}>{heading}</span>
+          {item.stale ? <span className="ml-2 text-wait">箇所が古くなっています</span> : null}
+        </span>
+        {target ? (
+          <button
+            type="button"
+            className="h-11 shrink-0 px-3 font-bold text-accent"
+            onClick={() => onJump(item)}
+          >
+            元の箇所へ
+          </button>
+        ) : null}
+      </div>
+      <div className="px-3 py-1.5 text-[14px]">
+        {located ? (
+          <pre className="overflow-x-auto font-mono text-[13px] whitespace-pre">{text}</pre>
+        ) : (
+          <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+        )}
+        {shown < lines.length ? (
+          <button
+            type="button"
+            className="min-h-11 text-left text-[12px] text-muted"
+            onClick={() => setOpen(true)}
+          >
+            … 残り {lines.length - shown} 行 (押すと開く)
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function MarkdownBubble({
@@ -1584,6 +1750,7 @@ function Timeline({
   tracker,
   hiddenSeq,
   onOpenImages,
+  navigation,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
@@ -1591,17 +1758,28 @@ function Timeline({
   tracker: SelectionTracker;
   hiddenSeq: number | null;
   onOpenImages: OpenImages;
+  navigation: PhoneNavigation;
 }) {
   const store = conversation.store;
   const data = store.state.data!;
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const focusSeq = opening.focusSeq ?? null;
+  const arrival =
+    focusSeq !== null &&
+    new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    const group = arrival
+      ? eventItems(store.events).find(
+          (item) => item.kind === "tools" && item.events.some((event) => event.seq === focusSeq),
+        )
+      : undefined;
+    return new Set(group ? [itemKey(group)] : []);
+  });
   const stockState = useSyncExternalStore(stock.subscribe, stock.snapshot);
   const now = () => conversation.services.env.now();
   const answered = new Map<string, Answers>();
   for (const event of store.events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
   const lastUser = store.events.findLast((event) => event.type === "user_message")?.seq;
-  const focusSeq = opening.focusSeq ?? null;
   const scrollTo =
     focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
@@ -1667,14 +1845,21 @@ function Timeline({
           const { item } = entry;
           const unread = index === unreadIndex;
           const seq = item.kind === "event" ? item.event.seq : null;
+          const inner =
+            arrival &&
+            index === focusIndex &&
+            item.kind === "tools" &&
+            item.events.some((event) => event.seq === focusSeq) &&
+            (!expanded.has(itemKey(item)) || entry.lines.some((line) => line.seq === focusSeq));
           return (
             <div
               key={itemKey(item)}
               ref={
-                index === focusIndex || (!unread && seq !== null && scrollTo === seq)
+                (index === focusIndex && !inner) || (!unread && seq !== null && scrollTo === seq)
                   ? conversation.scrollOnce
                   : undefined
               }
+              className={arrival && index === focusIndex && !inner ? "quote-arrival" : undefined}
             >
               {unread ? (
                 <div
@@ -1690,6 +1875,11 @@ function Timeline({
                   quoting={quoting}
                   id={store.id}
                   cwd={data.conversation.cwd}
+                  arrival={
+                    inner && focusSeq !== null
+                      ? { seq: focusSeq, scroll: conversation.scrollOnce }
+                      : null
+                  }
                   onOpenImages={onOpenImages}
                 />
               ) : (
@@ -1703,6 +1893,8 @@ function Timeline({
                   retiredPermissions={retiredPermissions}
                   firstUnread={item.event.seq === hintSeq}
                   onOpenImages={onOpenImages}
+                  sent={stockState.items.filter((sent) => sent.sentSeq === item.event.seq)}
+                  openQuote={(sent, seq) => openSentQuote(navigation, sent, seq)}
                 />
               )}
             </div>
@@ -2020,6 +2212,7 @@ function ConversationView({
                   tracker={tracker}
                   hiddenSeq={hiddenSeq}
                   onOpenImages={navigation.openViewer}
+                  navigation={navigation}
                 />
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
@@ -2251,6 +2444,22 @@ function usePhoneThreadHead(
     quote: entry?.quote ?? original?.quote,
     lastActivityAt: entry?.lastActivityAt ?? null,
   };
+}
+
+function openSentQuote(navigation: PhoneNavigation, item: StockItem, seq: number) {
+  const target = quoteLocation(item.conversationId, item.quote);
+  if (!target) return;
+  if (item.quote.kind !== "conversation") {
+    navigation.open(target);
+    return;
+  }
+  const [path, query = ""] = navigation.current().split("?");
+  const params = new URLSearchParams(query);
+  params.delete("tail");
+  params.delete("quote");
+  params.set("seq", String(seq));
+  navigation.replace(`${path}?${params}`);
+  navigation.open(`${target}&quote=1`);
 }
 
 function quoteLocation(parent: string, quote: Quote): string | null {

@@ -152,7 +152,14 @@ export function createConversationWorkspace(
   const projectForConversation = (id: string) => storedConversation(id)?.projectId;
   const subscribeChanges: LifecycleFeed = routing.subscribe;
   const showConversation = (id: string) => routing.show(`conversation:${id}`);
-  type OpenFile = (id: string, path: string, line: number, col: number) => void | Promise<void>;
+  type OpenFile = (
+    id: string,
+    path: string,
+    line: number,
+    col: number,
+    entry?: string,
+    end?: number,
+  ) => void | Promise<void>;
   let openStockFile: OpenFile | undefined;
   let sideFilePath: (() => string | undefined) | undefined;
   const stock =
@@ -178,7 +185,7 @@ export function createConversationWorkspace(
         if (revision === undefined || (storedConversation(id)?.providerRevision ?? 0) < revision)
           await getSnapshot(id);
       },
-      openFile: (id, path, line, col) => openStockFile?.(id, path, line, col),
+      openFile: (id, path, line, col, end) => openStockFile?.(id, path, line, col, undefined, end),
       queuedId: (id, item) =>
         sessions
           .get(id)
@@ -408,6 +415,13 @@ export function createConversationWorkspace(
         schedule: (fn, ms) => env.schedule(fn, ms),
       });
     subagents.attach(session, id);
+    if (stock) {
+      const sent = stock.session(id);
+      const showSent = () => session.showSentQuotes(sent.snapshot().items);
+      sent.subscribe(showSent);
+      showSent();
+      session.openQuote = (quote) => void stock.jumpQuote(id, quote);
+    }
     session.subscribe(() => {
       const stored = storedConversation(id);
       if (stored) stock?.updateDestination(id, stored);
@@ -420,6 +434,8 @@ export function createConversationWorkspace(
     const { current, stack } = controller.right.state();
     return [current, ...stack].some((view) => view?.target === id && isTimelineView(view.view));
   };
+  const recordEnd = (seq: number | undefined, line: number | undefined) =>
+    seq !== undefined && seq > 0 && line !== undefined ? { seq, line } : undefined;
   const wrapConversation = (id: string, page: ReactNode) => (files ? files.split(id, page) : page);
   const conversationScreen = (
     session: ConversationSession,
@@ -447,6 +463,7 @@ export function createConversationWorkspace(
           recordSeq={Number.isSafeInteger(seq) && seq > 0 ? seq : undefined}
           recordLine={nonnegative("quoteLine")}
           recordColumn={nonnegative("quoteColumn")}
+          recordEnd={recordEnd(nonnegative("quoteEndSeq"), nonnegative("quoteEndLine"))}
           queuedStockId={params.get("stock") || undefined}
           marks={stock
             ?.session(session.id)

@@ -17,8 +17,8 @@ it.each([
     url: "/conversations/c1?thread=t1",
     screen: { kind: "conversation", id: "c1", thread: "t1", tail: false, seq: null },
   },
-  { url: "/issues/i1/design", screen: { kind: "issue", id: "i1", tail: false } },
-  { url: "/issues/i1?tail=1", screen: { kind: "issue", id: "i1", tail: true } },
+  { url: "/issues/i1/design", screen: { kind: "issue", id: "i1", tail: false, seq: null } },
+  { url: "/issues/i1?tail=1", screen: { kind: "issue", id: "i1", tail: true, seq: null } },
   { url: "/projects/p1/import", screen: { kind: "unavailable" } },
 ])("URL $url をスマホの画面に振り分ける", ({ url, screen }) => {
   expect(phoneScreen(url)).toEqual(screen);

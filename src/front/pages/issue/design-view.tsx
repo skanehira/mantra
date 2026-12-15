@@ -294,6 +294,7 @@ export function DesignView({
       marks={marks}
       ready={data !== undefined}
       initialPosition={quoteRow >= 0 ? { line: quoteRow, column: quoteColumn } : undefined}
+      arrival={params.get("flash") === "1"}
     />
   );
 }

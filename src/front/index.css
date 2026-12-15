@@ -378,6 +378,17 @@
   }
 }
 
+@keyframes quote-arrival {
+  from,
+  to {
+    background-color: var(--color-sel);
+  }
+}
+
+.quote-arrival {
+  animation: quote-arrival 1.5s step-end;
+}
+
 html,
 body,
 #root {

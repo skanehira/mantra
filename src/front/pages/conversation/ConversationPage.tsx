@@ -22,6 +22,7 @@ export function ConversationPage({
   recordSeq,
   recordLine,
   recordColumn,
+  recordEnd,
   queuedStockId,
   marks,
   positionKey,
@@ -39,6 +40,7 @@ export function ConversationPage({
   recordSeq?: number;
   recordLine?: number;
   recordColumn?: number;
+  recordEnd?: { seq: number; line: number };
   queuedStockId?: string;
   marks?: BufferMarks;
   positionKey?: string;
@@ -116,7 +118,14 @@ export function ConversationPage({
             const target = session.openRecord(recordSeq, recordLine);
             record = handle.findSeq(target?.seq ?? recordSeq, target ? target.seqLine : recordLine);
           }
-          if (record !== null) handle.jumpTo(record, { remember: false, column: recordColumn });
+          if (record === null) return;
+          handle.jumpTo(record, { remember: false, column: recordColumn });
+          if (recordEnd)
+            session.flashLines(
+              handle,
+              record,
+              handle.findSeq(recordEnd.seq, recordEnd.line) ?? record,
+            );
         }}
       />
       {activity}

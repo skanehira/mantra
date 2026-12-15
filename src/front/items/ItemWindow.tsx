@@ -63,6 +63,7 @@ export type ItemWindowProps = {
   placement?: { id: string };
   missingCursorTarget?: string;
   initialPosition?: ItemSource["initialPosition"];
+  arrival?: boolean;
   onReady: (handle: BufferHandle) => void;
   onFieldSave?: SaveField;
   imageBase?: ImageBase;
@@ -217,6 +218,7 @@ type RowProps = {
   cursor: boolean;
   active: boolean;
   selected: boolean;
+  arrival: boolean;
   query: string | null;
   mark: string | undefined;
   fieldState: string;
@@ -244,6 +246,7 @@ const Row = memo(function Row({
   cursor,
   active,
   selected,
+  arrival,
   query,
   mark,
   states,
@@ -339,7 +342,7 @@ const Row = memo(function Row({
       data-line={index}
       data-visual={selected ? "" : undefined}
       data-kind={line.kind}
-      className={`flex items-start rounded-md ${rowClass(line, side)} ${background}`}
+      className={`flex items-start rounded-md ${rowClass(line, side)} ${background}${arrival ? " quote-arrival" : ""}`}
       style={{
         minHeight: `${metrics.lineHeight}px`,
         paddingLeft: pad,
@@ -664,6 +667,7 @@ export function ItemWindow({
   placement,
   missingCursorTarget,
   initialPosition,
+  arrival = false,
   onReady,
   onFieldSave,
   imageBase,
@@ -742,7 +746,7 @@ export function ItemWindow({
         startLine,
       ),
   );
-  model.sync({ lines, ready, placement, missingCursorTarget, initialPosition });
+  model.sync({ lines, ready, placement, missingCursorTarget, initialPosition, arrival });
   const [markStore] = useState(() => ({ version: 0 }));
   const subscribeMarks = useCallback(
     (notify: () => void) =>
@@ -973,6 +977,7 @@ export function ItemWindow({
         cursor={model.cursor === index}
         active={active}
         selected={selection !== undefined && index >= selection[0] && index <= selection[1]}
+        arrival={model.arrival === index}
         query={model.highlight}
         mark={markMap?.get(index)}
         fieldState={

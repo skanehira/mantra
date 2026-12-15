@@ -13,7 +13,10 @@ import { ConversationApiError } from "../../lib/conversation/api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
 import type { ServerMessage } from "../../../shared/ws";
 import type { StockItem, Thread } from "../../../shared/stock";
+import { formatStockInstructions } from "../../../shared/stock-message";
 import { ConversationScreen, threadActionRow } from "./ConversationScreen";
+import { appServices, openPhone } from "../app.test-support";
+import { issueView } from "../../pages/issue/issue.test-support";
 
 const scrolled: Element[] = [];
 beforeEach(() => {
@@ -4974,5 +4977,287 @@ it("スマホで「…」から会話の設定を開いて題名を変えると�
     requests: [["c1", "決済 API のリトライ上限"]],
     heading: "決済 API のリトライ上限",
     field: { value: "決済 API のリトライ上限", readOnly: false },
+  });
+});
+
+it("（US-081）スマホの会話で、送った指示の引用が吹き出しの中で出どころの見出しを付けた囲みに出て、「元の箇所へ」を押すと引用した箇所へ移り、戻ると押した発言へ戻る", async () => {
+  const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
+  const item: StockItem = {
+    id: "stock-1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "この 2 つは順序を逆にして",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: quoted,
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 1 },
+    },
+    state: "sent",
+    stale: false,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
+    assistantText(1, quoted),
+    {
+      ...userMessage(2, formatStockInstructions([item])),
+      payload: { text: formatStockInstructions([item]), images: [], origin: "stock" },
+    } as Event,
+  ]);
+  fixture.stockApi.list.mockResolvedValue([item]);
+  const { services } = appServices("/conversations/c1", {}, fixture);
+  const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
+  await openPhone(services);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  const shown = { card: card.textContent, bubble: card.parentElement?.textContent };
+  scrolled.length = 0;
+
+  await act(async () => {
+    fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+  });
+  const arrived = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => [element.textContent, element.className]);
+  });
+  const opened = navigation.current();
+  scrolled.length = 0;
+  await act(async () => navigation.browserBack());
+  const returned = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => element.textContent?.startsWith("あなた"));
+  });
+
+  expect({ shown, opened, arrived, returned, back: navigation.current() }).toEqual({
+    shown: {
+      card: "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。",
+      bubble:
+        "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。この 2 つは順序を逆にして",
+    },
+    opened: "/conversations/c1?seq=1&quote=1",
+    arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
+    returned: [true],
+    back: "/conversations/c1?seq=2",
+  });
+});
+
+it("スマホの issue の担当の会話で、囲みの「元の箇所へ」を押してから戻ると、押した発言を上端に出す", async () => {
+  const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
+  const item: StockItem = {
+    id: "stock-1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "この 2 つは順序を逆にして",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: quoted,
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 1 },
+    },
+    state: "sent",
+    stale: false,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const fixture = conversationFixture(
+    snapshot({ id: "c1", kind: "impl", lastSeq: 4, lastReadSeq: 4 }),
+    [
+      assistantText(1, quoted),
+      {
+        ...userMessage(2, formatStockInstructions([item])),
+        payload: { text: formatStockInstructions([item]), images: [], origin: "stock" },
+      } as Event,
+      assistantText(3, "直しました"),
+      userMessage(4, "つぎのしじ"),
+    ],
+  );
+  fixture.stockApi.list.mockResolvedValue([item]);
+  const { services } = appServices("/issues/i1/conversation", {}, fixture);
+  vi.mocked(services.issues.get).mockResolvedValue(
+    issueView({
+      id: "i1",
+      state: "implementing",
+      conversations: [{ id: "c1", kind: "impl", runState: "idle" }],
+    }),
+  );
+  const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
+  await openPhone(services);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  await act(async () => {
+    fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+  });
+  await waitFor(() => expect(navigation.current()).toBe("/conversations/c1?seq=1&quote=1"));
+  scrolled.length = 0;
+
+  await act(async () => navigation.browserBack());
+
+  const returned = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => element.textContent?.endsWith("この 2 つは順序を逆にして"));
+  });
+  expect({ back: navigation.current(), returned }).toEqual({
+    back: "/issues/i1/conversation?seq=2",
+    returned: [true],
+  });
+});
+
+it("スマホで送った指示の引用から移った会話は、引用の元の記録を含む畳んだツールのまとまりを開いて、その記録だけに色を付けて上端に出す", async () => {
+  const fixture = conversationFixture(snapshot({ lastSeq: 4, lastReadSeq: 4 }), [
+    userMessage(1, "読んで"),
+    {
+      type: "tool_use",
+      payload: { tool_use_id: "t1", name: "Read", input: {}, parent_tool_use_id: null },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+    {
+      type: "tool_use",
+      payload: { tool_use_id: "t2", name: "Grep", input: {}, parent_tool_use_id: null },
+      seq: 3,
+      createdAt: 2000,
+    } as never,
+    assistantText(4, "読みました"),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1?seq=3&quote=1");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          focusSeq={3}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  const group = await screen.findByRole("button", { name: /Read/ });
+  const arrived = () =>
+    Array.from(document.querySelectorAll(".quote-arrival"), (element) => element.textContent);
+  const opened = {
+    expanded: group.getAttribute("aria-expanded"),
+    arrived: arrived(),
+    scrolled: scrolled.map((element) => element.textContent),
+  };
+
+  fireEvent.click(group);
+
+  expect({ opened, collapsed: arrived() }).toEqual({
+    opened: { expanded: "true", arrived: ["● Grep()"], scrolled: ["● Grep()"] },
+    collapsed: [],
+  });
+});
+
+const sentStock = (id: string, quote: StockItem["quote"], text: string, stale = false) =>
+  ({
+    id,
+    conversationId: "c1",
+    kind: "instruction",
+    text,
+    quote,
+    state: "sent",
+    stale,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  }) satisfies StockItem;
+
+async function openSent(items: StockItem[]) {
+  const text = formatStockInstructions(items);
+  const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
+    assistantText(1, "調べました"),
+    { ...userMessage(2, text), payload: { text, images: [], origin: "stock" } } as Event,
+  ]);
+  fixture.stockApi.list.mockResolvedValue(items);
+  const navigation = createMemoryNavigation("/conversations/c1");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  return navigation;
+}
+
+it("スマホで古くなったファイルの引用の囲みは、位置の行を見出しにして「箇所が古くなっています」を出し、「元の箇所へ」でそのファイルを開く", async () => {
+  const navigation = await openSent([
+    sentStock(
+      "stock-1",
+      {
+        kind: "file",
+        mode: "line",
+        text: "await reserve(tx, id);",
+        path: "src/order/confirm.ts",
+        start: { line: 5, col: 0 },
+        end: { line: 5, col: 21 },
+      },
+      "期限は設定値から",
+      true,
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "src/order/confirm.ts 5 行目" });
+  const text = card.textContent;
+
+  fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+
+  expect({ text, opened: navigation.current() }).toEqual({
+    text: "src/order/confirm.ts 5 行目箇所が古くなっています元の箇所へawait reserve(tx, id);",
+    opened: "/conversations/c1/file?path=src%2Forder%2Fconfirm.ts&line=5",
+  });
+});
+
+it("スマホでターミナルの引用の囲みには「元の箇所へ」を出さない", async () => {
+  await openSent([
+    sentStock(
+      "stock-1",
+      { kind: "terminal", mode: "line", text: "npm test" },
+      "落ちた理由を調べて",
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "ターミナルの出力から" });
+
+  expect({ text: card.textContent, buttons: within(card).queryAllByRole("button") }).toEqual({
+    text: "ターミナルの出力からnpm test",
+    buttons: [],
+  });
+});
+
+it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 行」で畳まれ、押すと全文が開く", async () => {
+  const long = Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("\n");
+  await openSent([
+    sentStock(
+      "stock-1",
+      {
+        kind: "conversation",
+        mode: "line",
+        text: long,
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 1 },
+      },
+      "夜間の処理は止めずに",
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  const folded = card.textContent;
+
+  fireEvent.click(within(card).getByRole("button", { name: "… 残り 5 行 (押すと開く)" }));
+
+  expect({ folded, opened: card.textContent }).toEqual({
+    folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("")}… 残り 5 行 (押すと開く)`,
+    opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("")}`,
   });
 });

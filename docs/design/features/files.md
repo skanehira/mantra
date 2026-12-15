@@ -111,7 +111,7 @@
 - ファイルの表示はバッファのウィンドウで作る。ファイルツリー、中身と名前の検索の結果、AI が変えた箇所の一覧は、部品のウィンドウで作る (`features/buffer-ui.md`「ウィンドウの作り分け」)
 - ウィンドウ、右のウィンドウ、コマンド行の作りは `features/buffer-ui.md` に従う
 - 会話の範囲のファイルの表示を開いているあいだ、画面はその会話と、そのスレッドの `conversation:<id>` を購読する。スレッドはスレッドの一覧 (`GET /api/conversations/:id/threads`) から求める (`features/runtime.md`「配信 (`/ws`)」)。プロジェクトの範囲の表示は、何も購読しない
-- 画面の URL は、会話の範囲では `/conversations/:id/file?path=<パス>&line=<行>` (作業ディレクトリの外のファイルは `path` が絶対パス)、`/conversations/:id/grep?q=<語>`、`/conversations/:id/files?q=<語>`、`/conversations/:id/changes` とする。プロジェクトの範囲では `/projects/:id/file?path=<パス>&line=<行>`、`/projects/:id/grep?q=<語>`、`/projects/:id/files?q=<語>` とし、差分の一覧の画面は持たない。URL の作りは `features/buffer-ui.md` に従う
+- 画面の URL は、会話の範囲では `/conversations/:id/file?path=<パス>&line=<行>` (作業ディレクトリの外のファイルは `path` が絶対パス。送った指示の引用から開くときは、色を付ける終わりの行を `&end=<行>` で足す。`features/stock-thread.md`「送った指示の引用の囲み」)、`/conversations/:id/grep?q=<語>`、`/conversations/:id/files?q=<語>`、`/conversations/:id/changes` とする。プロジェクトの範囲では `/projects/:id/file?path=<パス>&line=<行>`、`/projects/:id/grep?q=<語>`、`/projects/:id/files?q=<語>` とし、差分の一覧の画面は持たない。URL の作りは `features/buffer-ui.md` に従う
 
 ### ファイルの範囲
 

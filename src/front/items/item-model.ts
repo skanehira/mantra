@@ -69,6 +69,7 @@ export type ItemSource = {
   placement?: { id: string };
   missingCursorTarget?: string;
   initialPosition?: { line: number; pending?: boolean };
+  arrival?: boolean;
 };
 
 export type ItemEnv = {
@@ -96,6 +97,7 @@ export class ItemModel {
   states = new Map<string, boolean>();
   ready: boolean;
   cursor: number;
+  arrival: number | null = null;
   anchor: number | null = null;
   highlight: string | null = null;
   edit: FieldEdit | null = null;
@@ -358,6 +360,7 @@ export class ItemModel {
     const moved = target !== this.cursor;
     if (options.select ?? moved) this.confirmSelection();
     if (moved) {
+      this.arrival = null;
       this.cursorRevision += 1;
       const field = this.lines[this.cursor]?.field;
       if (this.timer && field?.name === this.timer.name) this.flushField();
@@ -659,6 +662,7 @@ export class ItemModel {
       missingCursorTarget: next.missingCursorTarget,
       ...(target >= 0 ? { position: { line: target, scroll: placed >= 0 } } : {}),
     });
+    if (first && initial >= 0 && next.arrival) this.arrival = this.cursor;
     if (
       this.env.preserveRowPosition &&
       !first &&

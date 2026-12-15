@@ -81,10 +81,12 @@ import {
   isMermaidDiagram,
 } from "../lib/files/markdown-mermaid";
 import { headingLines, refreshMarks, type BufferMarks } from "./marks";
+import { flashField, setFlash, type FlashRange } from "./flash";
 import {
   bufferTheme,
   MENU_BUTTON,
   MENU_ON_CURSOR,
+  QUOTE_BUTTON,
   STEADY_CURSOR,
   VISUAL_CHAR,
   VISUAL_LINE_END_CURSOR,
@@ -185,6 +187,7 @@ export type BufferHandle = {
   cursorRevision?(): number;
   pushJump(line: number, record?: { seq: number }): void;
   findSeq(seq: number, seqLine?: number): number | null;
+  flash?(range: FlashRange | null): void;
 };
 
 export type BufferProps = {
@@ -539,7 +542,7 @@ function restoreVisualColumns(view: EditorView, columns: VisualColumns): void {
 
 function sameMenuButton(pressed: LineInfo, current: LineInfo | undefined): boolean {
   return (
-    current?.kind === "menu" &&
+    current?.kind === pressed.kind &&
     current.id === pressed.id &&
     current.seq === pressed.seq &&
     current.seqLine === pressed.seqLine &&
@@ -642,6 +645,7 @@ export function Buffer({
       gutters.of(bufferGutters()),
       bufferTheme(config.side),
       messageMarkdown,
+      flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
@@ -855,6 +859,10 @@ export function Buffer({
       markdownImages: () => imagesAtCursor(view),
       markdownDiagrams: () => diagramsAtCursor(view),
       flush: () => flushNow(),
+      flash: (range) => {
+        flushNow();
+        view.dispatch({ effects: setFlash.of(range) });
+      },
       position: () => {
         const line = view.state.doc.lineAt(view.state.selection.main.head);
         const info = view.state.field(bufferField).lines[line.number - 1];
@@ -942,7 +950,9 @@ export function Buffer({
         target instanceof Node && target.nodeType === Node.TEXT_NODE
           ? target.parentElement
           : target;
-      return element instanceof Element ? element.closest(`.${MENU_BUTTON}`) : null;
+      return element instanceof Element
+        ? element.closest(`.${MENU_BUTTON}, .${QUOTE_BUTTON}`)
+        : null;
     };
     const preventButtonSelection = (event: Event) => {
       if (controller && onButton(event)) event.preventDefault();
@@ -956,7 +966,9 @@ export function Buffer({
       event.preventDefault();
       const line = window.lines()[lineAt(button)];
       pressed =
-        event.button === 0 && !controller.busy(logicalSide) && line?.kind === "menu"
+        event.button === 0 &&
+        !controller.busy(logicalSide) &&
+        (line?.kind === "menu" || line?.quoteCard?.part === "head")
           ? { button, line }
           : "cancelled";
     };
@@ -1133,6 +1145,9 @@ export function Buffer({
       findSeq(seq, seqLine) {
         flushNow();
         return findSeqLine(view.state.field(bufferField).lines, seq, seqLine);
+      },
+      flash(range) {
+        window.flash?.(range);
       },
     };
     const initialize = () => {

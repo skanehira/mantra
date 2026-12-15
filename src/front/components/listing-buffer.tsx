@@ -48,6 +48,7 @@ export function ListingBuffer({
   ready = true,
   marks,
   initialPosition,
+  arrival,
   buffer = false,
   onFieldSave,
 }: {
@@ -59,6 +60,7 @@ export function ListingBuffer({
   ready?: boolean;
   marks?: BufferMarks;
   initialPosition?: { line: number; column: number };
+  arrival?: boolean;
   buffer?: boolean;
   onFieldSave?: (name: string, value: FieldValue) => Promise<void>;
 }) {
@@ -69,6 +71,7 @@ export function ListingBuffer({
     <ItemWindow
       {...props}
       initialPosition={initialPosition}
+      arrival={arrival}
       onFieldSave={onFieldSave}
       onReady={() => {}}
     />

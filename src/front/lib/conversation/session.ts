@@ -1,4 +1,4 @@
-import { diffKeys, firstKeys } from "../../buffer/hints";
+import { diffKeys, firstKeys, foldedDiff } from "../../buffer/hints";
 import type { ActionContext, ActionInfo } from "../../buffer/keymap/registry";
 import {
   numberedConversationAction,
@@ -15,7 +15,8 @@ import {
   type ConversationMessage,
 } from "../../../shared/conversation/api";
 import { answersChanged } from "../../../shared/conversation/answers";
-import { expiredStockSendMessage } from "../../../shared/stock";
+import { expiredStockSendMessage, type Quote, type StockItem } from "../../../shared/stock";
+import { sentQuoteHeading, sentQuoteRanges } from "../stock/sent-quotes";
 import type { ChangeDesc } from "@codemirror/state";
 import {
   commentsFromAnchors,
@@ -31,6 +32,7 @@ import { endsPartialReply, type Answers } from "../../../shared/events";
 import { isLaunchTool, isSubagentRecord } from "../../../shared/conversation/subagents";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferHandle } from "../../buffer/Buffer";
+import { QUOTE_FLASH_MS } from "../../buffer/flash";
 import type {
   BufferController,
   PastedImage,
@@ -73,6 +75,8 @@ import {
   retiredPermissionLine,
   questionDisplayLines,
   splitLines,
+  withSentQuotes,
+  quoteMoreId,
   type ConversationLine,
   type ResultSource,
   type ToolResultEvent,
@@ -197,6 +201,9 @@ export class ConversationSession {
   private loadingUnboundHistory = false;
   private openResults = new Set<number>();
   private openGroups = new Set<number>();
+  private sentQuotes = new Map<number, StockItem[]>();
+  private openQuotes = new Set<string>();
+  openQuote?: (quote: Quote) => void;
   private subagentSeqs = new Set<number>();
   private recordOwners = new Map<number, string>();
   openSubagent?: (agentId: string, record?: RecordTarget) => void;
@@ -597,6 +604,8 @@ export class ConversationSession {
         const summary = block.head === block ? block.shown.filter((line) => line.seqs) : [];
         if (block.event.type === "diff")
           return [...summary, ...eventLines(block.event, this.id, cwd, null, true)];
+        if (block.event.type === "user_message" && block.lines.length)
+          return this.messageLines(block.event, cwd, true);
         const hidden = block.head ? !this.openGroups.has(block.head.event.seq) : false;
         if (
           block.event.type !== "tool_result" ||
@@ -660,6 +669,11 @@ export class ConversationSession {
     }
     const changed = new Set<Block>();
     for (const block of this.blocks) {
+      if (block.lines.some((line) => line.quoteCard?.part === "more") && this.state.data) {
+        block.lines = this.messageLines(block.event, this.state.data.conversation.cwd);
+        changed.add(block);
+        continue;
+      }
       if (
         block.event.type !== "diff" ||
         !block.lines.some((line) => line.kind === "menu") ||
@@ -888,7 +902,7 @@ export class ConversationSession {
             ? this.resultLines(event, source!)
             : event.type === "tool_use"
               ? this.toolUseLines(event, data.conversation.cwd, null)
-              : this.withImageOpeners(eventLines(event, this.id, data.conversation.cwd)),
+              : this.messageLines(event, data.conversation.cwd),
       endsPartialReply(event),
       source,
     );
@@ -2348,7 +2362,93 @@ export class ConversationSession {
   }
   private fold(collapse: boolean): void {
     const line = this.controller.currentLine();
+    const card = line?.quoteCard;
+    if (card && line.seq !== undefined) {
+      if (!collapse && card.part === "more") this.expandQuote(line.seq, card.itemId);
+      else if (collapse && this.openQuotes.has(card.itemId))
+        this.collapseQuote(line.seq, card.itemId);
+      return;
+    }
     if (line?.seq !== undefined && line.seqs === undefined) this.expandDiff(line.seq, !collapse);
+  }
+  private messageLines(event: Event, cwd: string, openAll = false): LineInfo[] {
+    const lines = this.withImageOpeners(eventLines(event, this.id, cwd));
+    const items = this.sentQuotes.get(event.seq);
+    if (
+      this.view !== "conversation" ||
+      !items?.length ||
+      event.type !== "user_message" ||
+      lines[0]?.kind !== "speaker"
+    )
+      return lines;
+    const body = lines.flatMap((line) => (line.seqLine === undefined ? [] : [line.text]));
+    const cards = sentQuoteRanges(body, items).map((range) => ({
+      range,
+      heading: sentQuoteHeading(range.item.quote, this.events),
+    }));
+    const keys = diffKeys(this.controller.entries(), {
+      controller: this.controller,
+      view: this.view,
+    });
+    return withSentQuotes(lines, cards, {
+      isOpen: (id) => openAll || this.openQuotes.has(id),
+      jump: (quote) => this.openQuote?.(quote),
+      expand: (id) => this.expandQuote(event.seq, id),
+      more: (count) => `… ${foldedDiff(count, keys)}`,
+    });
+  }
+  flashLines(handle: BufferHandle, from: number, to: number): void {
+    handle.flash?.({ from, to: Math.max(from, to) });
+    this.env.schedule(() => handle.flash?.(null), QUOTE_FLASH_MS);
+  }
+  showSentQuotes(items: readonly StockItem[]): void {
+    const next = new Map<number, StockItem[]>();
+    for (const item of items)
+      if (item.sentSeq !== null) next.set(item.sentSeq, [...(next.get(item.sentSeq) ?? []), item]);
+    const key = (list?: StockItem[]) =>
+      JSON.stringify(list?.map(({ id, quote, stale }) => [id, quote, stale]) ?? []);
+    const changed = [...new Set([...this.sentQuotes.keys(), ...next.keys()])].filter(
+      (seq) => key(this.sentQuotes.get(seq)) !== key(next.get(seq)),
+    );
+    this.sentQuotes = next;
+    this.redrawMessages(changed);
+  }
+  private redrawMessages(seqs: readonly number[]): void {
+    const data = this.state.data;
+    if (!data) return;
+    for (const seq of seqs) {
+      const block = this.blocks.find(
+        (entry) => entry.event.seq === seq && entry.event.type === "user_message",
+      );
+      if (block && block.lines.length)
+        this.replaceBlock(block, this.messageLines(block.event, data.conversation.cwd));
+    }
+  }
+  private openFoldedQuote(block: Block, seqLine: number): boolean {
+    const data = this.state.data;
+    if (!data || block.lines.some((line) => line.seqLine === seqLine)) return false;
+    const itemId = this.messageLines(block.event, data.conversation.cwd, true).find(
+      (line) => line.seqLine === seqLine,
+    )?.quoteCard?.itemId;
+    if (itemId === undefined) return false;
+    this.expandQuote(block.event.seq, itemId);
+    return true;
+  }
+  private expandQuote(seq: number, itemId: string): void {
+    this.openQuotes.add(itemId);
+    this.redrawMessages([seq]);
+  }
+  private collapseQuote(seq: number, itemId: string): void {
+    this.openQuotes.delete(itemId);
+    this.redrawMessages([seq]);
+    const index = this.blocks.findIndex(
+      (entry) => entry.event.seq === seq && entry.event.type === "user_message",
+    );
+    const more =
+      index < 0
+        ? -1
+        : this.blocks[index].shown.findIndex((line) => line.id === quoteMoreId(itemId));
+    if (more >= 0) this.handle?.jumpTo(this.blockOffset(index) + more, { remember: false });
   }
   private diffLines(
     event: Extract<Event, { type: "diff" }>,
@@ -2415,6 +2515,8 @@ export class ConversationSession {
     }
     const block = this.blocks.find((block) => block.event.seq === seq);
     if (!block) return undefined;
+    if (block.event.type === "user_message" && seqLine !== undefined)
+      return this.openFoldedQuote(block, seqLine) ? { seq, seqLine } : undefined;
     const opened = this.openGroupOf(block);
     if (seqLine !== undefined && block.event.type === "tool_result") this.showResult(seq, true);
     else if (!opened) return undefined;
