@@ -320,7 +320,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | GET | `/api/conversations/:id/threads` | スレッドの一覧 | `features/stock-thread.md` |
 | POST | `/api/threads/:id/finish` | スレッドを終える (確定事項を指示としてストックに入れる) | `features/stock-thread.md` |
 | GET | `/api/conversations/:id/files` | ファイルツリー | `features/files.md` |
-| GET | `/api/conversations/:id/files/content` | ファイルの中身 | `features/files.md` |
+| GET | `/api/conversations/:id/files/content` | ファイルの中身。回答のパスから開く、作業ディレクトリの外のファイルも読む | `features/files.md` |
 | POST | `/api/conversations/:id/files/open` | ファイルツリーの行のファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
 | GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像のファイル (Markdown の相対パスの画像) | `features/files.md` |
 | GET | `/api/local-images` | ローカルの画像のファイル (Markdown の絶対パスの画像。置き場所を問わず、画像のファイルだけを返す) | `features/files.md` |

@@ -956,6 +956,34 @@ const FILES = [
 ];
 const fileBody = (f) => (/\.md$/.test(f || "") ? ["# 在庫", "", "## 引き当て", "", "引き当て (reserve) は予約の作成時に行う。", "期限は 30 分。過ぎた引き当ては定期処理で戻す。"]
   : ["import { db } from \"../db\";", "", "export async function confirmOrder(id: string) {", "  return db.transaction(async (tx) => {", "    await reserve(tx, id);", "    await tx.order.update(id, { status: \"confirmed\" });", "  });", "}"]).map((t) => ({ k: "code", t }));
+/* 会話の横のファイル (files.md「会話の横に開く」)。作業ディレクトリの外のメモを gf で開いた例 */
+const SIDE_FILE = { path: "~/memo/2026-12-11-suite-security.markdown", size: "1.2 KB", lines: ["# suite のセキュリティ定例 (12/11)", "", "## 決めること", "", "- SSO の必須化をいつからにするか (15 分)", "- 脆弱性の通知の窓口を 1 本にするか (10 分)", "- 年次の侵入テストの業者を選ぶ (10 分)", "", "## 参考", "", "- 先月の監査の指摘は 4 件、すべて対応済み", "- 鍵のローテーションの手順書を更新した"].map((t) => ({ k: "text", t })) };
+/* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。記号はカーソルの行でだけ出す */
+function SideMarkdown({ lines, cur, onFocus }) {
+  return (
+    <div tabIndex={-1} onMouseDown={onFocus} className="flex-1 min-h-0 overflow-auto bg-surface py-2 pl-6 pr-4 text-[15px] leading-[24px] outline-none">
+      {lines.map((l, n) => {
+        const t = l.t;
+        if (n === cur) return <div key={n} className="bg-raised rounded px-1 -mx-1"><span className="bg-accent text-white">{t.slice(0, 1)}</span>{t.slice(1)}</div>;
+        if (t.startsWith("# ")) return <div key={n} className="text-[20px] leading-[32px] font-bold">{t.slice(2)}</div>;
+        if (t.startsWith("## ")) return <div key={n} className="text-[17px] leading-[28px] font-bold">{t.slice(3)}</div>;
+        if (t.startsWith("- ")) return <div key={n} className="pl-5 -indent-3"><span className="inline-block w-3">•</span>{t.slice(2)}</div>;
+        return <div key={n} className="h-6">{t}</div>;
+      })}
+    </div>
+  );
+}
+const SIDE_CONV = mk([
+  ["you", "あなた"],
+  ["text", "MTG の議題メモを、上から読めば進む順に並べ替えて"],
+  ["ai", "AI"],
+  ["text", "~/memo/2026-12-11-suite-security.markdown を、上から読めば MTG がそのまま進む順に並べ替えました。"],
+  ["text", "決めることを先頭に寄せ、共有だけの項目は末尾の「参考」にまとめました。"],
+  ["you", "あなた"],
+  ["text", "2 つ目の議題の持ち時間は 10 分に縮めて"],
+  ["ai", "AI"],
+  ["text", "2 つ目の議題「脆弱性の通知の窓口を 1 本にするか」を 20 分から 10 分にしました。"],
+]);
 const grepOf = (q) => [
   { k: "head", t: `rg "${q}"   3 件` },
   { k: "file", t: `src/order/confirm.ts:5:  await ${q}(tx, id);`, go: { s: "file", file: "src/order/confirm.ts" } },
@@ -3379,6 +3407,7 @@ function PC() {
   const [showMdImages] = useState(() => once("pc.mdImages") ?? false);
   const [showMermaid] = useState(() => once("pc.mermaid") ?? false);
   const [showUserMd] = useState(() => once("pc.userMd") ?? false);
+  const [sideFile, setSideFile] = useState(() => once("pc.sideFile") ?? null);
   const [openResults, setOpenResults] = useState(() => once("pc.openResults") ?? {});
   const resultOpen = (l) => Boolean(openResults[l.resultKey]);
   const [bufferDemo] = useState(() => once("pc.bufferDemo"));
@@ -3587,6 +3616,7 @@ function PC() {
     [{ ...l, t: `${openResults[l.groupKey] ? "▾ ツールの実行を隠す" : "▸ ツールの実行を表示"} (${l.count})` }, ...(openResults[l.groupKey] ? l.details : [])] : [l]);
   mainLines = mainLines.flatMap((l) => l.resultKey ?
     [{ ...l, t: `  ${resultOpen(l) ? "▾ 結果を隠す" : "▸ 結果を表示"} (${l.count})` }, ...(resultOpen(l) ? l.details : [])] : [l]);
+  if (sideFile && v.s === "conv") mainLines = SIDE_CONV;
   if (chat && !working && fresh !== goKey(v) && seen.has(goKey(v))) mainLines = mainLines.map((l) => (l.id === "unread" ? { k: "gone", t: "", id: l.id } : l));
   const mine = sent.filter((x) => x.key === key);
   if (mine.length) mainLines = [...mainLines, ...mine.flatMap((x) => [{ k: "you", t: "あなた" }, ...x.text.split("\n").map((t) => ({ k: "text", t })), ...Array.from({ length: x.images }, (_, n) => ({ k: "shot", t: `画像 ${n + 1} / ${x.images}` }))]), { k: "sep", t: "──── AI が応答を作成中 ────" }];
@@ -4132,7 +4162,7 @@ function PC() {
   useEffect(() => {
     setFresh((f) => (chat && !working && (!seen.has(goKey(v)) || f === goKey(v)) ? goKey(v) : null));
     if (!rich) { if (right === "recent") setRight(null); if (chat && !working) setSeen((s) => new Set(s).add(goKey(v))); return; }
-    prev.current = views.current.main && !views.current.main.item ? views.current.main.state.doc.line(at("lastread") + 1).from : null;
+    prev.current = views.current.main && !views.current.main.item ? views.current.main.state.doc.line(Math.min(at("lastread") + 1, views.current.main.state.doc.lines)).from : null;
     if (!seen.has(goKey(v))) { setSeen((s) => new Set(s).add(goKey(v))); setRight("recent"); }
   }, [key]);
   const count = (name) => LIST.filter((x) => x.sect === name && !hidden.includes(goKey(x.go))).length;
@@ -4165,6 +4195,7 @@ function PC() {
     : here?.wt ? [["Enter", "この worktree に切り替える"], ["dd", "消す"], ["q", "閉じる"]]
     : here?.stock && focus === "right" ? [["Enter", "引用した箇所へ"], ["cc", "直す"], ["dd", "取り消す"], ["Space s a", "全部送る"], ...backHint, ["q", "閉じる"]]
     : here?.jump !== undefined ? [["Enter", "会話のその場所へ"], ["Ctrl+o", "元の位置へ"], ...backHint, ["q", "閉じる"]]
+    : focus === "side" ? [["Ctrl+w h", "会話へ"], ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ["Ctrl+w o", "画面いっぱいに開く"], ["q", "閉じる"]]
     : focus === "right" ? [...(right === "thread" && live.length ? [["i", "返信"]] : []), ["Enter", "選ぶ"], ...backHint, ["q", "閉じる"], ["Ctrl+w h", "左のウィンドウへ"]]
     : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる・取り下げる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
     : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる・取り下げる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space o", "issue を作る"], ["Space", "ほかのキー"]]
@@ -4196,7 +4227,7 @@ function PC() {
   </div>;
   return (
     <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || switchFinder || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker || switchFinder ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
-      <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
+      <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(sideFile && v.s === "conv" ? ["minmax(0,1fr)"] : []), ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="sukuna">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
@@ -4232,6 +4263,12 @@ function PC() {
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} />}
         </Frame>
+        {sideFile && v.s === "conv" && (
+          <Frame edge title={`${SIDE_FILE.path}  ${SIDE_FILE.size}  読み取り専用`} focused={focus === "side"} change="gf-split:会話の横に開いたファイル"
+            right={<span className="flex items-center shrink-0 text-[12px] font-normal"><button tabIndex={-1} onClick={() => { setSideFile(null); setFocus("main"); }} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
+            <Boundary scope="ウィンドウ"><SideMarkdown lines={SIDE_FILE.lines} cur={5} onFocus={() => setFocus("side")} /></Boundary>
+          </Frame>
+        )}
         {right && (
           <Frame edge heading={right === "subagents" ? <span className="sa-title">
             <span className="whitespace-nowrap">サブエージェント</span><small className="justify-self-start">{SUBAGENTS.length}件</small>
@@ -5266,6 +5303,7 @@ const SKETCH_VIEWS = {
   "pc-conv--settings-title": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限" } } } }),
   "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
   "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
+  "pc-conv--split": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.focus": "side" } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),

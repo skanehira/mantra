@@ -75,7 +75,7 @@ type FileQuote = {
   kind: "file";
   mode: QuoteMode;
   text: string;
-  path: string; // 会話の cwd からの相対パス。区切りは "/"
+  path: string; // 会話の cwd からの相対パス。区切りは "/"。作業ディレクトリの外のファイルは、`~` を置き換えて正規化した絶対パス
   start: Pos;
   end: Pos;
 };
@@ -114,6 +114,7 @@ type TerminalQuote = {
 | 指示の文での位置の書き方 | 書かない。項目は引用の行から始まる | 「<パス> <開始の行>〜<終わりの行> 行目」。1 行なら「<パス> <行> 行目」 | 「設計書の差分 <パス> <開始の行>〜<終わりの行> 行目」 | 「PR の差分 <パス> <側> <開始の行>〜<終わりの行> 行目 (<コミットの先頭 7 文字>)」。側は「変更前」か「変更後」 | 「ターミナルの出力から」 |
 | ストックの一覧の位置 | 「会話」 | 「<パス>:<行>」 | 「設計 <パス>:<行>」 | 「PR <パス>:<行>」 | 「ターミナル」 |
 
+- ファイルの引用の `path` が `/` で始まれば、作業ディレクトリの外のファイル (`features/files.md`「作業ディレクトリの外のファイル」) の引用である。指示の文の位置の書き方とストックの一覧の位置も、その絶対パスで書く (例: 「/Users/me/memo/a.markdown 12 行目」)。作業ディレクトリの外のファイルは、相対パスでは指せないためである
 - 設計の差分では `start.line` と `end.line` に変更後の行番号を入れる。対応する行を区別するため、`row` に表示した側とその側の行番号を入れる。削除行は `old`、追加と前後の行は `new` とする
 - 会話の行とイベントの対応 (どの行が何番の `seq` の何行目か) は `features/conversation.md` の「会話に並べる行」で決まる
 - 会話で位置に使える行は、発言・ツールの実行・結果の本文・差分の本文である。ツールの結果の行番号と桁は `features/conversation.md`「ツールの結果を開く・隠す」に従う
@@ -131,7 +132,7 @@ type TerminalQuote = {
 
 - ファイルの引用だけを判定する。画面のサーバーは一覧を返すとき、ランナーは質問や指示の文を組み立てるときに判定する。ほかの引用は新しいものとして扱う
 - いまのファイルから、保存した位置と選び方で文字列を切り出し、保存した `text` と完全に一致すれば新しい。違えば古い
-- ファイルが無い・1MB を超える・文字として読めないときも古い (ファイルの読み方は `features/files.md`)
+- ファイルが無い・1MB を超える・文字として読めないときも古い (ファイルの読み方は `features/files.md`)。絶対パスの引用は、外のパスの検査 (`features/files.md`「パスの検査」) を当てて読み、検査に落ちたときも古い
 - 箇所を探し直して位置をずらすことはしない。GitHub のレビューの「Outdated」と同じ扱いである
 
 ### 印
@@ -659,6 +660,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | ストックを送る → stock_items、conversations、queued_instructions、conversation_events、settings | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts` | 足す |
 | 届く前の指示を届けたときの `sent_seq`、取り消したときの戻し → stock_items。取り消しの戻しは edit-queue.ts から return-queued.ts を呼ぶ | ユースケース | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/usecase/edit-queue.ts`、`src/server/modules/stock/usecase/return-queued.ts` | 足す |
 | 選んだ範囲から引用を作る (会話・ファイル・設計の差分・PR の差分・ターミナルの行) | UI | `src/front/lib/stock/quote.ts` | 足す |
+| 作業ディレクトリの外のファイルの表示から、`path` を絶対パスにした引用を作る。古い引用の判定は、絶対パスを受ける会話の範囲のファイルの中身の読み取り (`features/files.md`) で読む | UI、ユースケース | `src/front/lib/stock/quote.ts`、`src/server/modules/stock/adapter/dependencies.ts` | 足す |
 | `stock.question` と `stock.instruct` に、部品のウィンドウの行単位の選択の範囲を受け取らせる (`range`)。設計と差分の表示では、選んだ行の範囲を `line` の選択として引用を作る | UI | `src/front/lib/stock/workspace.tsx` | 足す |
 | 印の計算 (優先の順、古い引用を除く) | UI | `src/front/lib/stock/marks.ts` | 足す |
 | ストックの一覧とスレッドの一覧。`src/front/items/` の部品のウィンドウ (`ItemWindow`) で描き、スレッドの 1 件は行の部品 (`node`) で描き分ける。進行中と終了のまとまりと並び | UI | `src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadList.tsx` | 足す |
