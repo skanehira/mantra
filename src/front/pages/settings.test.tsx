@@ -40,6 +40,7 @@ const settingsSeed: Settings = {
     providerSaved: false,
     personalRepository: "",
     personalPaths: "",
+    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -140,6 +141,7 @@ describe("ハーネスの 2 行", () => {
       "改善の AI  Claude Code⌄",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
+      "sukuna のプロジェクト  選ばない⌄",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -209,6 +211,7 @@ describe("ハーネスの手動更新", () => {
       "改善の AI  Claude Code⌄",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
+      "sukuna のプロジェクト  選ばない⌄",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -606,6 +609,7 @@ describe("設定画面", () => {
           providerSaved: false,
           personalRepository: "",
           personalPaths: "",
+          sukunaProject: null,
           state: {
             lastStartedAt: null,
             lastFinishedAt: null,
@@ -636,7 +640,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(6, 8)).toEqual([
+      expect(settingsRows().slice(7, 9)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -677,6 +681,7 @@ describe("設定画面", () => {
           providerSaved: false,
           personalRepository: "",
           personalPaths: "",
+          sukunaProject: null,
           state: {
             lastStartedAt: null,
             lastFinishedAt: null,
@@ -709,7 +714,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(6, 8)).toEqual([
+        expect(settingsRows().slice(7, 9)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -926,7 +931,10 @@ it("操作名で絞った更新を Enter で実行しても同じボタンに留
 });
 
 describe("改善の設定", () => {
-  async function renderImprovement(saved: Partial<Settings["improvement"]> = {}) {
+  async function renderImprovement(
+    saved: Partial<Settings["improvement"]> = {},
+    projectChoices?: { id: string; name: string }[],
+  ) {
     const saveImprovement = vi.fn(async () => {});
     const improvement = { ...settingsSeed.improvement, ...saved };
     const store = createSettingsStore({
@@ -942,7 +950,13 @@ describe("改善の設定", () => {
       render(
         <Layout
           controller={controller}
-          main={<SettingsPage store={store} formatTime={(at) => `時刻${at}`} />}
+          main={
+            <SettingsPage
+              store={store}
+              formatTime={(at) => `時刻${at}`}
+              projectChoices={projectChoices}
+            />
+          }
         />,
       );
     });
@@ -960,6 +974,7 @@ describe("改善の設定", () => {
         provider: null,
         personalRepository: "",
         personalPaths: "",
+        sukunaProject: null,
       }),
     );
   });
@@ -975,6 +990,7 @@ describe("改善の設定", () => {
         provider: null,
         personalRepository: "",
         personalPaths: "",
+        sukunaProject: null,
       }),
     );
   });
@@ -996,6 +1012,66 @@ describe("改善の設定", () => {
         provider: null,
         personalRepository: "",
         personalPaths: "agents/, docs/",
+        sukunaProject: null,
+      }),
+    );
+  });
+
+  it("sukuna のプロジェクトで登録したプロジェクトを選ぶと、その ID を送る", async () => {
+    const save = await renderImprovement({}, [{ id: "p-sukuna", name: "sukuna" }]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "sukuna のプロジェクト" }));
+    });
+    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "sukuna" })));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: true,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+        sukunaProject: "p-sukuna",
+      }),
+    );
+  });
+
+  it("sukuna のプロジェクトで選ばないを選ぶと、null を送る", async () => {
+    const save = await renderImprovement({ sukunaProject: "p-sukuna" }, [
+      { id: "p-sukuna", name: "sukuna" },
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "sukuna のプロジェクト" }));
+    });
+    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "選ばない" })));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: true,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+        sukunaProject: null,
+      }),
+    );
+  });
+
+  it("sukuna のプロジェクトに選んだプロジェクトの登録を解除していれば、欄に選ばないと出る", async () => {
+    await renderImprovement({ sukunaProject: "p-removed" }, [{ id: "p-sukuna", name: "sukuna" }]);
+    expect(screen.getByRole("button", { name: "sukuna のプロジェクト" }).textContent).toBe(
+      "選ばない⌄",
+    );
+  });
+
+  it("sukuna のプロジェクトを選んであれば、ほかの行を保存するときもその値を送る", async () => {
+    const save = await renderImprovement({ sukunaProject: "p-sukuna" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "改善" }));
+    });
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        enabled: false,
+        provider: null,
+        personalRepository: "",
+        personalPaths: "",
+        sukunaProject: "p-sukuna",
       }),
     );
   });
@@ -1012,6 +1088,7 @@ describe("改善の設定", () => {
         provider: "codex",
         personalRepository: "",
         personalPaths: "",
+        sukunaProject: null,
       }),
     );
   });
@@ -1033,6 +1110,7 @@ describe("改善の設定", () => {
         provider: "codex",
         personalRepository: "~/dotfiles",
         personalPaths: "",
+        sukunaProject: null,
       }),
     );
   });

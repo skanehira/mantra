@@ -34,6 +34,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
         providerSaved: false,
         personalRepository: "",
         personalPaths: "",
+        sukunaProject: null,
         state: {
           lastStartedAt: null,
           lastFinishedAt: null,

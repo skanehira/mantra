@@ -639,6 +639,19 @@ async function openField(name: RegExp) {
   fireEvent.keyDown(row, { key: "Enter" });
 }
 
+it("sukuna のプロジェクトの選択肢には、表示中でないワークスペースのプロジェクトも出る", async () => {
+  const f = await setup();
+  await f.open("/settings");
+  await act(async () => fireEvent.click(await screen.findByRole("tab", { name: "全体" })));
+  await openField(/^sukuna のプロジェクト/);
+  const menu = await screen.findByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
+  expect(
+    within(menu)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["選ばない", "予約", "注文"]);
+});
+
 it("同じ設定画面で他のプロジェクトが外れても編集中の値と選択範囲が残る", async () => {
   const f = await setup();
   f.move("q", f.work);

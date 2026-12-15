@@ -17,7 +17,7 @@ import type { SaveField } from "../buffer/line";
 import { SettingsForm, type Group } from "../components/settings/SettingsForm";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
-import type { ProjectSection } from "../components/settings/project-section";
+import type { ProjectChoice, ProjectSection } from "../components/settings/project-section";
 import type { StartProject } from "../lib/conversation/start-modal";
 import type { ListingResource } from "../lib/inbox-store";
 import type { Route } from "../lib/routes";
@@ -107,10 +107,12 @@ export function SettingsPage({
   store,
   formatTime,
   projectSection,
+  projectChoices = [],
 }: {
   store: SettingsStore;
   formatTime: (at: number) => string;
   projectSection?: ProjectSection;
+  projectChoices?: readonly ProjectChoice[] | string;
 }) {
   const controller = useContext(BufferControllerContext)!;
   const { actions } = controller;
@@ -142,6 +144,7 @@ export function SettingsPage({
           personalRepository:
             key === "personalRepository" ? String(value).trim() : saved.personalRepository,
           personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
+          sukunaProject: key === "sukunaProject" ? String(value) || null : saved.sukunaProject,
         });
       }
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
@@ -327,6 +330,24 @@ export function SettingsPage({
             emptyLabel: "リポジトリ全体",
           },
         },
+        typeof projectChoices === "string"
+          ? { label: "sukuna のプロジェクト", content: projectChoices }
+          : {
+              label: "sukuna のプロジェクト",
+              field: {
+                name: `${improvementPrefix}sukunaProject`,
+                label: "sukuna のプロジェクト",
+                type: "choice",
+                value: projectChoices.some(({ id }) => id === settings.improvement.sukunaProject)
+                  ? settings.improvement.sukunaProject!
+                  : "",
+                options: [
+                  { value: "", label: "選ばない" },
+                  ...projectChoices.map((project) => ({ value: project.id, label: project.name })),
+                ],
+                editable: true,
+              },
+            },
       ],
     },
     {

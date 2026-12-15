@@ -7,6 +7,8 @@ import {
   directionText,
   fileChange,
   headline,
+  issueKindNames,
+  judgmentLabel,
   kindWords,
   providerName,
   ruleStatusText,
@@ -130,6 +132,41 @@ export function DiffFile({
   );
 }
 
+function Headline({
+  detail,
+  text,
+  tone,
+  onOpenIssue,
+}: {
+  detail: ImprovementDetail;
+  text: string;
+  tone: Tone;
+  onOpenIssue?: (id: string) => void;
+}) {
+  const issue = detail.state === "applied" ? detail.createdIssue : null;
+  const marker = issue ? `#${issue.number}` : null;
+  const at = marker ? text.indexOf(marker) : -1;
+  return (
+    <p className={`mt-1 text-[13px] ${toneClass[tone]}`}>
+      {issue && marker && at >= 0 && onOpenIssue ? (
+        <>
+          {text.slice(0, at)}
+          <button
+            type="button"
+            className="text-accent underline"
+            onClick={() => onOpenIssue(issue.id)}
+          >
+            {marker}
+          </button>
+          {text.slice(at + marker.length)}
+        </>
+      ) : (
+        text
+      )}
+    </p>
+  );
+}
+
 export function ImprovementBody({
   detail,
   regenerating,
@@ -138,6 +175,9 @@ export function ImprovementBody({
   onOpenConversation,
   onOpenFile,
   onCautions,
+  onOpenImprovement,
+  onOpenIssue,
+  onOpenIssueDraft,
   phoneDiff,
 }: {
   detail: ImprovementDetail;
@@ -147,22 +187,28 @@ export function ImprovementBody({
   onOpenConversation: (conversationId: string, seq: number) => void;
   onOpenFile: (path: string) => void;
   onCautions: () => void;
+  onOpenImprovement?: (id: string) => void;
+  onOpenIssue?: (id: string) => void;
+  onOpenIssueDraft?: () => void;
   phoneDiff?: { open: ReadonlySet<string>; toggle: (path: string) => void };
 }) {
   const { lesson } = detail;
   const names = targetNames(detail.target, detail.project, detail.repository);
-  const kind = kindWords(detail.kind, lesson);
+  const kind = kindWords(detail.kind, lesson, { target: detail.target, stage: detail.stage });
   const head = headline(detail, regenerating);
   const notes = cautions(detail);
-  const evidence = lesson.evidence;
+  const evidence = lesson?.evidence ?? [];
   const revert = detail.kind === "revert";
-  const praised = lesson.ruleStatus === "none" && lesson.direction === "none";
+  const criteria = detail.kind === "criteria";
+  const draft = detail.issueDraft;
+  const excluded = detail.rejectedBy === "ai";
+  const praised = lesson?.ruleStatus === "none" && lesson.direction === "none";
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const expand = (path: string) => setExpanded((current) => new Set(current).add(path));
   return (
     <div className="max-w-[52rem]">
       <h2 className="text-[15px] font-bold [overflow-wrap:anywhere]">{detail.title}</h2>
-      <p className={`mt-1 text-[13px] ${toneClass[head.tone]}`}>{head.text}</p>
+      <Headline detail={detail} text={head.text} tone={head.tone} onOpenIssue={onOpenIssue} />
       {notes.length ? (
         <button
           type="button"
@@ -176,110 +222,176 @@ export function ImprovementBody({
         <Field label="直す先" stacked={stacked}>
           <div className="font-medium">{names.full}</div>
           <div className="text-[13px] text-muted">
-            {names.where} の {detail.defaultBranch} ブランチ
+            {detail.target === "sukuna"
+              ? names.where
+              : excluded
+                ? names.where
+                : `${names.where} の ${detail.defaultBranch} ブランチ`}
           </div>
         </Field>
         <Field label="変え方" stacked={stacked}>
           <div className="font-medium">{kind.name}</div>
           <div className="text-[13px] text-muted">{kind.description}</div>
         </Field>
-        <Field label="変えるファイル" stacked={stacked}>
-          {detail.files.map((file) => (
+        {draft ? (
+          <Field label="作る issue" stacked={stacked}>
             <button
-              key={file.path}
               type="button"
-              className="flex min-h-11 w-full flex-wrap items-baseline gap-x-2 text-left md:min-h-0"
-              onClick={() => {
-                if (!phoneDiff) expand(file.path);
-                onOpenFile(file.path);
-              }}
+              className="flex min-h-11 w-full flex-col text-left md:min-h-0"
+              onClick={onOpenIssueDraft}
             >
-              <span className="font-mono text-accent [overflow-wrap:anywhere]">{file.path}</span>
-              <span className="text-[12px] text-muted">{fileChange(file)}</span>
+              <span className="font-medium [overflow-wrap:anywhere]">{detail.title}</span>
+              <span className="text-[12px] text-muted">{issueKindNames[draft.kind]}</span>
             </button>
-          ))}
-        </Field>
+          </Field>
+        ) : excluded ? null : (
+          <Field label="変えるファイル" stacked={stacked}>
+            {detail.files.map((file) => (
+              <button
+                key={file.path}
+                type="button"
+                className="flex min-h-11 w-full flex-wrap items-baseline gap-x-2 text-left md:min-h-0"
+                onClick={() => {
+                  if (!phoneDiff) expand(file.path);
+                  onOpenFile(file.path);
+                }}
+              >
+                <span className="font-mono text-accent [overflow-wrap:anywhere]">{file.path}</span>
+                <span className="text-[12px] text-muted">{fileChange(file)}</span>
+              </button>
+            ))}
+          </Field>
+        )}
         {revert ? null : (
           <Field label="AI の説明" stacked={stacked}>
             <MarkdownBlock source={detail.body} />
           </Field>
         )}
       </Section>
-      <Section
-        title={revert ? "戻す改善の元になった教訓" : "なぜ変えるか"}
-        note="会話から拾った教訓です。次から AI がすることを 1 文で書いています"
-      >
-        <p className="border-l-2 border-accent pl-3 font-bold">{lesson.statement}</p>
-        <Field label="当てはまる場面" stacked={stacked}>
-          {lesson.appliesWhen}
-        </Field>
-        {praised ? (
-          <Field label="種類" stacked={stacked}>
-            開発者がはっきり認めた進め方
-          </Field>
-        ) : (
-          <>
-            <Field label="これまでの規約" stacked={stacked}>
-              {ruleStatusText[lesson.ruleStatus]}
-            </Field>
-            <Field label="AI の動き" stacked={stacked}>
-              {directionText[lesson.direction]}
-            </Field>
-          </>
-        )}
-      </Section>
-      <Section
-        title={`根拠の会話  ${evidence.length} 件`}
-        note="この改善案の元になった会話です。押すと、その発言の位置を開きます"
-      >
-        {evidence.length === 1 && evidence[0]!.flagged ? (
-          <p className="mb-2 text-[13px]">
-            開発者が会話で記録を頼んだので、1 件で改善案になりました。
-          </p>
-        ) : null}
-        {evidence.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="mb-2 block min-h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-left"
-            onClick={() => onOpenConversation(item.conversationId, item.seqFrom)}
-          >
-            <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
-              <span className="font-medium">{item.conversationTitle ?? "(題名なし)"}</span>
-              <span className="font-mono text-muted">
-                発言 {item.seqFrom}〜{item.seqTo}
-              </span>
-              {item.flagged ? (
-                <span className="font-bold text-wait">記録を頼まれた会話</span>
+      {criteria ? (
+        <Section
+          title={`判断の記録  ${detail.judgments.length} 件`}
+          note="開発者が却下か作り直しをした改善案と、AI が除外した改善案です。押すと、その改善案を開きます"
+        >
+          {detail.judgments.map((judgment) => (
+            <button
+              key={judgment.improvementId}
+              type="button"
+              data-judgment={judgment.improvementId}
+              className="mb-2 block min-h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-left"
+              onClick={() => onOpenImprovement?.(judgment.improvementId)}
+            >
+              <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                <span className="font-bold">{judgmentLabel(judgment)}</span>
+                <span className="[overflow-wrap:anywhere]">{judgment.title}</span>
+              </div>
+              {judgment.note ? (
+                <p className="mt-1 border-l-2 border-line pl-2 text-[13px]">{judgment.note}</p>
               ) : null}
-            </div>
-            <p className="mt-1 border-l-2 border-line pl-2 text-[13px]">{item.note}</p>
-            <p className="mt-1 text-[12px] text-muted">
-              {`使った AI: ${
-                item.agent
-                  ? `${providerName[item.agent.provider]} / ${item.agent.model} / ${item.agent.effort}`
-                  : "(記録なし)"
-              }　ハーネスの版: ${
-                item.harness
-                  ? `${item.harness.version ?? ""} (${item.harness.commit.slice(0, 7)})`
-                  : "(記録なし)"
-              }`}
-            </p>
+            </button>
+          ))}
+        </Section>
+      ) : lesson ? (
+        <Section
+          title={revert ? "戻す改善の元になった教訓" : "なぜ変えるか"}
+          note="会話から拾った教訓です。次から AI がすることを 1 文で書いています"
+        >
+          <p className="border-l-2 border-accent pl-3 font-bold">{lesson.statement}</p>
+          <Field label="当てはまる場面" stacked={stacked}>
+            {lesson.appliesWhen}
+          </Field>
+          {praised ? (
+            <Field label="種類" stacked={stacked}>
+              開発者がはっきり認めた進め方
+            </Field>
+          ) : (
+            <>
+              <Field label="これまでの規約" stacked={stacked}>
+                {ruleStatusText[lesson.ruleStatus]}
+              </Field>
+              <Field label="AI の動き" stacked={stacked}>
+                {directionText[lesson.direction]}
+              </Field>
+            </>
+          )}
+        </Section>
+      ) : null}
+      {criteria ? null : detail.duplicateOf ? (
+        <Section
+          title="重複の相手の改善案"
+          note="この改善案の教訓の根拠は、下の改善案の教訓へ移しました。押すと、その改善案を開きます"
+        >
+          <button
+            type="button"
+            className="mb-2 block min-h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-left text-[13px]"
+            onClick={() => onOpenImprovement?.(detail.duplicateOf!.id)}
+          >
+            {detail.duplicateOf.title}
           </button>
-        ))}
-      </Section>
-      <Section title={`差分  ${detail.files.length} ファイル`}>
-        {detail.files.map((file) => (
-          <DiffFile
-            key={file.path}
-            file={file}
-            open={phoneDiff ? phoneDiff.open.has(file.path) : true}
-            expanded={expanded.has(file.path)}
-            onExpand={() => expand(file.path)}
-            {...(phoneDiff ? { onToggle: () => phoneDiff.toggle(file.path) } : {})}
-          />
-        ))}
-      </Section>
+        </Section>
+      ) : (
+        <Section
+          title={`根拠の会話  ${evidence.length} 件`}
+          note="この改善案の元になった会話です。押すと、その発言の位置を開きます"
+        >
+          {evidence.length === 1 && evidence[0]!.flagged ? (
+            <p className="mb-2 text-[13px]">
+              開発者が会話で記録を頼んだので、1 件で改善案になりました。
+            </p>
+          ) : null}
+          {evidence.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="mb-2 block min-h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-left"
+              onClick={() => onOpenConversation(item.conversationId, item.seqFrom)}
+            >
+              <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                <span className="font-medium">{item.conversationTitle ?? "(題名なし)"}</span>
+                <span className="font-mono text-muted">
+                  発言 {item.seqFrom}〜{item.seqTo}
+                </span>
+                {item.flagged ? (
+                  <span className="font-bold text-wait">記録を頼まれた会話</span>
+                ) : null}
+              </div>
+              <p className="mt-1 border-l-2 border-line pl-2 text-[13px]">{item.note}</p>
+              <p className="mt-1 text-[12px] text-muted">
+                {`使った AI: ${
+                  item.agent
+                    ? `${providerName[item.agent.provider]} / ${item.agent.model} / ${item.agent.effort}`
+                    : "(記録なし)"
+                }　ハーネスの版: ${
+                  item.harness
+                    ? `${item.harness.version ?? ""} (${item.harness.commit.slice(0, 7)})`
+                    : "(記録なし)"
+                }`}
+              </p>
+            </button>
+          ))}
+        </Section>
+      )}
+      {draft ? (
+        <Section title="issue の本文の下書き" note="反映すると、この題と本文で issue を作ります">
+          <div data-issue-draft className="rounded-md border border-line bg-raised px-3 py-2">
+            <p className="font-bold [overflow-wrap:anywhere]">{detail.title}</p>
+            <MarkdownBlock source={draft.body} />
+          </div>
+        </Section>
+      ) : excluded ? null : (
+        <Section title={`差分  ${detail.files.length} ファイル`}>
+          {detail.files.map((file) => (
+            <DiffFile
+              key={file.path}
+              file={file}
+              open={phoneDiff ? phoneDiff.open.has(file.path) : true}
+              expanded={expanded.has(file.path)}
+              onExpand={() => expand(file.path)}
+              {...(phoneDiff ? { onToggle: () => phoneDiff.toggle(file.path) } : {})}
+            />
+          ))}
+        </Section>
+      )}
       {notes.length ? (
         <section
           data-improvement-section

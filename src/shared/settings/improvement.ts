@@ -7,6 +7,7 @@ export const improvementSettingsSchema = z.object({
   improvement_provider: providerSchema.nullable().default(null),
   personal_repository: z.string().default(""),
   personal_paths: z.string().default(""),
+  sukuna_project: z.string().nullable().default(null),
 });
 
 export const improvementStateSchema = z.object({
@@ -18,7 +19,7 @@ export const improvementStateSchema = z.object({
   lastError: z.string().nullable(),
   progress: z
     .object({
-      step: z.enum(["pick", "summarize", "propose", "watch"]),
+      step: z.enum(["pick", "summarize", "propose", "criteria", "watch"]),
       done: z.number().int(),
       total: z.number().int(),
     })
@@ -56,6 +57,7 @@ export const improvementInputSchema = z.strictObject({
   provider: providerSchema.nullable(),
   personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
   personalPaths: z.string().refine(validPaths),
+  sukunaProject: z.string().min(1).nullable(),
 });
 export type ImprovementInput = z.infer<typeof improvementInputSchema>;
 
@@ -65,6 +67,7 @@ export const improvementViewSchema = z.object({
   providerSaved: z.boolean(),
   personalRepository: z.string(),
   personalPaths: z.string(),
+  sukunaProject: z.string().nullable(),
   state: improvementStateSchema,
 });
 export type ImprovementView = z.infer<typeof improvementViewSchema>;
@@ -83,6 +86,7 @@ export function improvementView(
     providerSaved: saved !== null,
     personalRepository: read(keys.personal_repository, "personal_repository", ""),
     personalPaths: read(keys.personal_paths, "personal_paths", ""),
+    sukunaProject: read(keys.sukuna_project, "sukuna_project", null),
     state: read(improvementStateSchema, "improvement_state", initialImprovementState),
   };
 }

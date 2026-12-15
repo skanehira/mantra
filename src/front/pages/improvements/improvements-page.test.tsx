@@ -16,6 +16,7 @@ const item: ImprovementItem = {
   project: { id: "p", name: "在庫" },
   title: "設計の規約に索引の確認を足す",
   lessonStatement: "検索を足す設計では索引を確かめる",
+  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state: "open",
@@ -50,14 +51,21 @@ const detail: ImprovementDetail = {
   },
   files: [],
   rejectReason: null,
+  rejectCategory: null,
+  rejectedBy: null,
+  duplicateOf: null,
   revisionNote: null,
   replacedBy: null,
   watchResult: null,
   reverts: null,
+  issueDraft: null,
+  createdIssue: null,
+  sukunaProject: null,
+  judgments: [],
 };
 
 async function open(
-  apply: (id: string, head: string) => Promise<unknown>,
+  apply: (id: string, head: string | null) => Promise<unknown>,
   place?: Parameters<typeof ImprovementsPage>[0]["place"],
   served: {
     list?: ImprovementItem[];
@@ -165,6 +173,7 @@ it("回が手順を進めているあいだは、まとめる回の枠に、い�
       providerSaved: false,
       personalRepository: "",
       personalPaths: "",
+      sukunaProject: null,
       state: {
         lastStartedAt: 1,
         lastFinishedAt: null,
@@ -525,4 +534,114 @@ it("「変えるファイル」のパスを押すと、25 行を超えて畳ん�
   } finally {
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
   }
+});
+
+it("（US-089）却下の入力欄で理由を書かずに送ると、却下を送らずに理由を書くよう知らせる", async () => {
+  const view = await open(async () => ({}));
+  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
+  expect(view.controller.snapshot().prompt?.target).toBe(
+    "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う",
+  );
+  await act(async () => {
+    await view.controller.submitPrompt("  ");
+  });
+  expect([view.api.reject.mock.calls, view.notify.mock.calls]).toEqual([
+    [],
+    [["却下の理由を書いてください", "error"]],
+  ]);
+});
+
+it("戻す改善案は、理由を書かずに却下すると null を送る", async () => {
+  const revert = { ...detail, kind: "revert" as const, reverts: { id: "r", title: "前" } };
+  const view = await open(async () => ({}), undefined, {
+    list: [{ ...item, kind: "revert" }],
+    detail: async () => revert,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
+  await act(async () => {
+    await view.controller.submitPrompt("");
+  });
+  expect(view.api.reject.mock.calls).toEqual([["i1", null]]);
+});
+
+const issueDetail: ImprovementDetail = {
+  ...detail,
+  target: "sukuna",
+  project: null,
+  repository: "sukuna",
+  defaultBranch: null,
+  headCommit: null,
+  issueDraft: { kind: "enhancement", body: "## いま困っていること\n検査を待たない" },
+  sukunaProject: { id: "s", name: "sukuna" },
+};
+
+it("issue の下書きの改善案は、確認の文で issue を作る先を出し、はいでコミットを付けずに送って、作った issue の番号を出す", async () => {
+  let shown = issueDetail;
+  const view = await open(async () => ({ state: "applied" }), undefined, {
+    list: [{ ...item, target: "sukuna", project: null }],
+    detail: async () => shown,
+  });
+  expect(screen.getByText("反映すると、sukuna に精査待ちの issue を作ります。")).toBeVisible();
+  expect(screen.getByText("検査を待たない")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
+  expect(
+    screen.getByText(
+      "sukuna に issue「設計の規約に索引の確認を足す」を作りますか? issue は精査待ちで作ります。",
+    ),
+  ).toBeVisible();
+  shown = {
+    ...issueDetail,
+    state: "applied",
+    createdIssue: { id: "I", projectId: "s", number: 362 },
+  };
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
+  });
+  expect(view.api.apply.mock.calls).toEqual([["i1", null]]);
+  const navigate = vi.spyOn(view.controller, "navigate");
+  fireEvent.click(await screen.findByRole("button", { name: "#362" }));
+  expect(navigate).toHaveBeenCalledWith("/issues/I");
+});
+
+it("基準を直す案の判断の記録を押すと、一覧に無い改善案も詳細に開き、一覧にカードを出す", async () => {
+  const criteria: ImprovementDetail = {
+    ...issueDetail,
+    kind: "criteria",
+    stage: "propose",
+    lesson: null,
+    lessonStatement: null,
+    judgments: [
+      {
+        improvementId: "old",
+        title: "古い案",
+        kind: "excluded",
+        category: "duplicate",
+        note: "同じ",
+      },
+    ],
+  };
+  const excluded: ImprovementDetail = {
+    ...detail,
+    id: "old",
+    title: "古い案",
+    state: "rejected",
+    rejectedBy: "ai",
+    rejectCategory: "duplicate",
+    rejectReason: "同じ(重複の相手: i1)",
+    duplicateOf: { id: "i1", title: "設計の規約に索引の確認を足す" },
+  };
+  await open(async () => ({}), undefined, {
+    list: [{ ...item, kind: "criteria" }],
+    detail: async (id) => (id === "old" ? excluded : criteria),
+  });
+  expect(screen.getByText("判断の記録 1 件")).toBeVisible();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /AI: ほかの案と重複/ }));
+  });
+  expect(
+    await screen.findByText("AI が除外しました (ほかの案と重複): 同じ(重複の相手: i1)"),
+  ).toBeVisible();
+  expect(document.querySelector('[data-improvement-card="old"]')).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "反映する" })).toBeNull();
+  expect(screen.getByText("重複の相手の改善案")).toBeVisible();
 });

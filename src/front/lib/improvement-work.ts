@@ -7,6 +7,7 @@ const stepTexts: Record<RoundStep, string> = {
   pick: "会話から教訓を拾っています",
   summarize: "教訓をまとめています",
   propose: "改善案を作っています",
+  criteria: "基準を見直しています",
   watch: "反映した改善を見張っています",
 };
 

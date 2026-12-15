@@ -267,7 +267,7 @@ export function createLessonRepository(
         .from(c)
         .innerJoin(projects, eq(c.projectId, projects.id))
         .where(pending)
-        .orderBy(c.kind, c.createdAt, c.id)
+        .orderBy(c.createdAt, sql`${c}.rowid`)
         .all();
     },
     hasHigh: () =>
@@ -277,10 +277,13 @@ export function createLessonRepository(
         .where(and(pending, eq(c.urgency, "high")))
         .limit(1)
         .get(),
-    lessons: (kind) => readLessons(database, { kind }),
+    lessons: () => readLessons(database),
     apply(group, actions, now) {
-      const attach = (candidate: string, lessonId: string) =>
+      const touched = new Set<string>();
+      const attach = (candidate: string, lessonId: string) => {
+        touched.add(lessonId);
         db.update(c).set({ lessonId }).where(eq(c.id, candidate)).run();
+      };
       for (const action of actions) {
         switch (action.op) {
           case "create": {
@@ -313,6 +316,7 @@ export function createLessonRepository(
             break;
         }
       }
+      return [...touched];
     },
   };
 }

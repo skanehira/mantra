@@ -11,6 +11,7 @@ const item = (id: string): ImprovementItem => ({
   project: null,
   title: id,
   lessonStatement: "教訓",
+  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state: "open",
@@ -25,6 +26,7 @@ const view = (running: boolean): ImprovementView => ({
   providerSaved: false,
   personalRepository: "",
   personalPaths: "",
+  sukunaProject: null,
   state: {
     lastStartedAt: null,
     lastFinishedAt: null,

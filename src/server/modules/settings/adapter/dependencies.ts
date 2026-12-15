@@ -31,6 +31,7 @@ const settingKeys = [
   "improvement_provider",
   "personal_repository",
   "personal_paths",
+  "sukuna_project",
   "improvement_state",
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
@@ -116,6 +117,12 @@ export function createSettingsDependencies(
         .onConflictDoUpdate({ target: settings.key, set: { value } })
         .run();
     },
+    projectRegistered: (id) =>
+      !!database()
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, id), isNull(projects.removedAt)))
+        .get(),
     activeProviders: () =>
       database()
         .select({ provider: projects.provider })
@@ -133,6 +140,9 @@ export function createSettingsDependencies(
         if (input.provider === null)
           db.delete(settings).where(eq(settings.key, "improvement_provider")).run();
         else values.push(["improvement_provider", input.provider]);
+        if (input.sukunaProject === null)
+          db.delete(settings).where(eq(settings.key, "sukuna_project")).run();
+        else values.push(["sukuna_project", input.sukunaProject]);
         for (const [key, value] of values)
           db.insert(settings)
             .values({ key, value })

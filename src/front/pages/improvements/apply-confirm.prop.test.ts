@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   confirmTransition,
   elsewhereMessage,
+  excludedMessage,
   regeneratedMessage,
   staleMessage,
   type ConfirmEffect,
@@ -66,7 +67,18 @@ function table(model: Model, event: ConfirmEvent): Expected {
       key("external");
       if (model.kind !== "confirming") return same;
       if (!["open", "failed"].includes(event.state))
-        return { kind: "idle", effects: [{ type: "message", text: elsewhereMessage }] };
+        return {
+          kind: "idle",
+          effects: [
+            {
+              type: "message",
+              text:
+                event.state === "rejected" && event.rejectedBy === "ai"
+                  ? excludedMessage
+                  : elsewhereMessage,
+            },
+          ],
+        };
       if (event.headCommit !== event.shownHead)
         return { kind: "idle", effects: [{ type: "message", text: regeneratedMessage }] };
       return same;
@@ -86,7 +98,7 @@ const event: fc.Arbitrary<ConfirmEvent> = fc.oneof(
   fc.constant({ type: "tick" as const }),
   fc.constant({ type: "resize" as const }),
   fc.constant({ type: "hidden" as const }),
-  fc.constantFrom("c1", "c2").map((headCommit) => ({ type: "send" as const, headCommit })),
+  fc.constantFrom("c1", "c2", null).map((headCommit) => ({ type: "send" as const, headCommit })),
   fc.boolean().map((focusLeft) => ({ type: "close" as const, focusLeft })),
   fc.integer({ min: 0, max: 4 }).map((request) => ({ type: "response" as const, request })),
   fc
@@ -95,13 +107,15 @@ const event: fc.Arbitrary<ConfirmEvent> = fc.oneof(
   fc
     .tuple(
       fc.constantFrom("open", "failed", "applying", "applied", "rejected", "superseded"),
-      fc.constantFrom("c1", "c2"),
+      fc.constantFrom("c1", "c2", null),
+      fc.constantFrom("developer", "ai", null),
     )
-    .map(([state, headCommit]) => ({
+    .map(([state, headCommit, rejectedBy]) => ({
       type: "external" as const,
       state: state as "open",
       headCommit,
       shownHead: "c1",
+      rejectedBy: rejectedBy as "ai" | null,
     })),
 );
 const start: fc.Arbitrary<ConfirmState> = fc
