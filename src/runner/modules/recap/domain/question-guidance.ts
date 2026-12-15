@@ -4,7 +4,7 @@ const reportNeedsHuman =
   "判断を求めるときは、mcp__sukuna__report_needs_human の questions に、判断することを 1 件ずつ入れてください。入れた 1 件ずつが、画面の右の「判断すること」に出ます。選択肢を options に入れたときは、同じ案を text に書かないでください。";
 
 const askLines: Record<ConversationKind, string> = {
-  chat: "判断を求めるときは、mcp__sukuna__ask_developer で、判断することを 1 件ずつ渡してください。渡した 1 件ずつが、画面の右の「判断すること」と一覧の「判断待ち」に出ます。発言の文章だけに書いた問いは、開発者に知らされません。渡した文は会話の本文にもそのまま出るので、同じ文を発言にも書かないでください。",
+  chat: "判断を求めるときは、mcp__sukuna__ask_developer で、判断することを 1 件ずつ渡してください。渡した 1 件ずつが、画面の右の「判断すること」と一覧の「判断待ち」に出ます。発言の文章だけに書いた問いは、開発者に知らされません。渡した文は会話の本文にもそのまま出るので、同じ文を発言にも書かないでください。質問への回答や報告は先に発言に書き、mcp__sukuna__ask_developer は番の最後に呼んでください。呼んだあとは、質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください。",
   triage: reportNeedsHuman,
   design: reportNeedsHuman,
   impl: reportNeedsHuman,

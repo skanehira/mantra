@@ -13,11 +13,20 @@ it("ask_developer は許可の確認なしで呼べる", () => {
   expect(askTool().tool.autoAllow).toBe(true);
 });
 
-it("ask_developer に質問を渡すと、答えは会話への発言で届くと返す", async () => {
+it("ask_developer の説明は、回答や報告を書き終えてから番の最後に呼ぶよう求める", () => {
+  expect(askTool().tool.description).toBe(
+    "開発者に判断を求める質問を 1 件ずつ渡します。渡した質問は、画面の右の「判断すること」と一覧の判断待ちに出ます。質問への回答や報告を発言に書き終えてから、番の最後に呼んでください。サブエージェントからは呼ばず、この会話で呼んでください",
+  );
+});
+
+it("ask_developer に質問を渡すと、答えは会話への発言で届くと返し、1 文だけ書いて番を終えるよう求める", async () => {
   const { tool } = askTool();
 
   expect(await tool.handler({ questions: [{ text: "コミットしてよいですか?" }] }, context)).toEqual(
-    { text: "開発者に渡しました。答えは、この会話への発言で届きます", isError: false },
+    {
+      text: "開発者に渡しました。答えは、この会話への発言で届きます。質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください",
+      isError: false,
+    },
   );
 });
 
