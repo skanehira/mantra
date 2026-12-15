@@ -2141,6 +2141,14 @@ export class BufferController {
       ...(info?.seqLine === undefined ? {} : { seqLine: info.seqLine }),
     });
   }
+  pushScreenJump(side: string): void {
+    this.jumps.push({
+      url: this.options.url ?? "/",
+      ...(this.options.entry === undefined ? {} : { entry: this.options.entry }),
+      window: side,
+      line: 0,
+    });
+  }
   restoreRowOnOpen(side: "main" | "tree", id: string): void {
     this.restoration = this.pendingJump({
       window: side,

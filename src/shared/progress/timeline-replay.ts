@@ -7,6 +7,7 @@ import {
   type TimelineEntry,
 } from "./schema";
 import { TaskTree, type Task } from "./timeline-tree";
+import type { TaskCategory } from "../stats/categories";
 
 export const timelineWriteTool = "mcp__sukuna__timeline_tasks";
 const legacyNames = new Set(["mcp__timeline__timeline_tasks", "timeline_tasks"]);
@@ -85,17 +86,32 @@ export function timelineJournal(
   return [...inherited, ...(imports.length ? imports : ordered(legacy)), ...ordered(current)];
 }
 
-export function replayTimeline(data: {
-  journal: readonly TimelineEntry[];
-  reports?: Timeline["reports"];
-  comments?: Timeline["comments"];
-}): Timeline {
+export type PlanCall = { at: number; toolUseId: string; phase?: number; seq?: number };
+export type TaskSpan = {
+  id: string;
+  title: string;
+  parentTitle: string | null;
+  leaf: boolean;
+  status: TaskStatus;
+  category: TaskCategory | null;
+  started: PlanCall | null;
+  completed: PlanCall | null;
+};
+
+const planCall = ({ at, toolUseId, phase, seq }: TimelineEntry): PlanCall => ({
+  at,
+  toolUseId,
+  ...(phase === undefined ? {} : { phase }),
+  ...(seq === undefined ? {} : { seq }),
+});
+
+function play(journal: readonly TimelineEntry[]) {
   const tree = new TaskTree();
   const history: Timeline["history"] = [];
   const started = new Map<string, number>();
-  const firstInProgress = new Map<string, number | null>();
-  const lastCompleted = new Map<string, number | null>();
-  for (const entry of data.journal) {
+  const firstInProgress = new Map<string, TimelineEntry>();
+  const lastCompleted = new Map<string, TimelineEntry>();
+  for (const entry of journal) {
     const statuses = new Map<string, { from: TaskStatus | null; to: TaskStatus }>();
     for (const op of entry.ops) {
       for (const { task, before: old, was, now } of tree.apply(op)) {
@@ -121,12 +137,41 @@ export function replayTimeline(data: {
         });
       }
     }
-    const at = entry.at || null;
     for (const [id, { from, to }] of statuses) {
-      if (to === "in_progress" && !firstInProgress.has(id)) firstInProgress.set(id, at);
-      if (from !== "completed" && to === "completed") lastCompleted.set(id, at);
+      if (to === "in_progress" && !firstInProgress.has(id)) firstInProgress.set(id, entry);
+      if (from !== "completed" && to === "completed") lastCompleted.set(id, entry);
     }
   }
+  return { tree, history, started, firstInProgress, lastCompleted };
+}
+
+export function replayTaskSpans(journal: readonly TimelineEntry[]): TaskSpan[] {
+  const { tree, firstInProgress, lastCompleted } = play(journal);
+  const tasks = tree.tasks();
+  const titles = new Map(tasks.map((task) => [task.id, task.title]));
+  const parents = new Set(tasks.flatMap((task) => (task.parent === null ? [] : [task.parent])));
+  return tasks.map((task) => {
+    const start = firstInProgress.get(task.id);
+    const end = task.status === "completed" ? lastCompleted.get(task.id) : undefined;
+    return {
+      id: task.id,
+      title: task.title,
+      parentTitle: task.parent === null ? null : (titles.get(task.parent) ?? null),
+      leaf: !parents.has(task.id),
+      status: task.status,
+      category: task.category ?? null,
+      started: start ? planCall(start) : null,
+      completed: end ? planCall(end) : null,
+    };
+  });
+}
+
+export function replayTimeline(data: {
+  journal: readonly TimelineEntry[];
+  reports?: Timeline["reports"];
+  comments?: Timeline["comments"];
+}): Timeline {
+  const { tree, history, started, firstInProgress, lastCompleted } = play(data.journal);
   const tasks = tree.tasks();
   const ordered: Task[] = [];
   const children = new Map<string | null, Task[]>();
@@ -163,12 +208,14 @@ export function replayTimeline(data: {
       const units = group
         ? [measure.leaves.completed, measure.leaves.total]
         : (task.done ?? [task.status === "completed" ? 1 : 0, 1]);
+      const { category: _category, ...shown } = task;
       return {
-        ...task,
+        ...shown,
         completed: measure.parts.completed,
         units: `${units[0]} / ${units[1]}`,
-        firstInProgressAt: firstInProgress.get(task.id) ?? null,
-        lastCompletedAt: task.status === "completed" ? (lastCompleted.get(task.id) ?? null) : null,
+        firstInProgressAt: firstInProgress.get(task.id)?.at || null,
+        lastCompletedAt:
+          task.status === "completed" ? lastCompleted.get(task.id)?.at || null : null,
       };
     }),
     history: history.reverse(),

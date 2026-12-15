@@ -91,6 +91,8 @@ import { registerAskTool } from "./modules/recap/adapter/ask-tool";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { createAutoCloseStore } from "./modules/conversation/adapter/auto-close-store";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
+import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
+import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
 
 export async function startRunnerApp(options: {
   database: OpenedDatabase;
@@ -291,6 +293,13 @@ export async function startRunnerApp(options: {
       propose: (targets, round, step) =>
         proposals?.propose(targets, round, step) ?? Promise.resolve(null),
       watch: (round, step) => proposals?.watch(round, step) ?? Promise.resolve(null),
+    });
+    const taskCategories = createTaskCategoryClassifier({
+      repo: createTaskCategoryRepository(() => database),
+      agent,
+      clock,
+      log: (message, error) =>
+        log({ level: "warn", component: "runner.task_categories", message, error }),
     });
     const titles = new TitleSummaries({
       store: runtime.store,
@@ -625,6 +634,7 @@ export async function startRunnerApp(options: {
       design,
       harness,
       lessons,
+      taskCategories,
       improvements: improvementOps,
       shutdown: async () => {
         socket.stopAccepting();
@@ -636,6 +646,7 @@ export async function startRunnerApp(options: {
           runtime.shutdown(),
           titles.stop(),
           lessons.stop(),
+          taskCategories.stop(),
           harness.stop(),
           improvementOps.idle(),
         ]);

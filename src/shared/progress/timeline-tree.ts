@@ -1,3 +1,4 @@
+import { isTaskCategory, type TaskCategory } from "../stats/categories";
 import type { TaskOp, TaskStatus } from "./schema";
 export type { TaskOp };
 export type Task = {
@@ -9,6 +10,7 @@ export type Task = {
   description?: string;
   note?: string;
   done?: [number, number];
+  category?: TaskCategory;
 };
 type Shares = Record<TaskStatus, number>;
 export type Measure = { status: TaskStatus; parts: Shares; leaves: Shares & { total: number } };
@@ -208,7 +210,8 @@ function updateTask(current: Task | undefined, op: TaskOp, group: boolean): Task
     op.title === undefined &&
     op.weight === undefined &&
     op.description === undefined &&
-    op.note === undefined
+    op.note === undefined &&
+    !isTaskCategory(op.category)
   )
     return null;
   const before = current ?? {
@@ -237,6 +240,7 @@ function updateTask(current: Task | undefined, op: TaskOp, group: boolean): Task
     ...(op.weight === undefined ? {} : { weight: op.weight }),
     ...(op.description === undefined ? {} : { description: op.description }),
     ...(op.note === undefined ? {} : { note: op.note }),
+    ...(isTaskCategory(op.category) ? { category: op.category } : {}),
   };
   delete updated.done;
   if (units !== undefined)

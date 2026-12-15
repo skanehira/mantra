@@ -2,6 +2,7 @@ import { createLessonReader } from "./modules/flow/adapter/lesson-read-repositor
 import { createImprovementDependencies } from "./modules/flow/adapter/improvement-routes";
 import { createGithubImportDependencies } from "./modules/issue/adapter/github-import-routes";
 import { createUsageDependencies } from "./modules/conversation/adapter/usage-routes";
+import { createStatsDependencies } from "./modules/conversation/adapter/stats-repository";
 import { createGhRunner } from "../shared/gh/gh-runner";
 import { readRestoreGeneration } from "../shared/db/restore-state";
 import { createSettingsDependencies } from "./modules/settings/adapter/dependencies";
@@ -79,6 +80,7 @@ function createDevApp({
 
     design: createDesignDependencies(() => getDatabase().db, getRunnerLink, writeRuntimeLog),
     usage: createUsageDependencies(getDatabase),
+    stats: createStatsDependencies(getDatabase),
     lessons: createLessonReader(getDatabase),
     improvements: createImprovementDependencies(getDatabase, getRunnerLink),
     flowMetrics: createFlowMetricsDependencies(() => getDatabase().db),

@@ -1,3 +1,6 @@
+import { statsDays, statsGroups, statsKinds } from "../../shared/api/stats";
+import type { StatsConditions } from "../pages/stats/stats-state";
+
 export type Route = {
   kind: string;
   id?: string;
@@ -52,6 +55,8 @@ export function parseRoute(url: string): Route {
     return params.has("project") || params.get("section") === "keymap"
       ? { kind: "settings", query: params.toString() }
       : { kind: "settings" };
+  if (parts.length === 1 && parts[0] === "stats")
+    return params.size ? { kind: "stats", query: params.toString() } : { kind: "stats" };
   if (["help", "usage"].includes(parts[0])) return { kind: parts[0] };
   return { kind: "not-found" };
 }
@@ -77,4 +82,28 @@ export function screenKey(route: Route): string {
 }
 export function openRoute(url: string, open: (route: Route) => void, entry?: string): void {
   open({ ...parseRoute(url), ...(entry !== undefined ? { entry } : {}) });
+}
+
+export function statsConditions(query: string | undefined): StatsConditions {
+  const params = new URLSearchParams(query);
+  const pick = <T extends string | number>(
+    values: readonly T[],
+    value: string | null,
+    fallback: T,
+  ) => values.find((candidate) => String(candidate) === value) ?? fallback;
+  const workspaces = params.get("workspaces")?.split(",").filter(Boolean) ?? [];
+  return {
+    group: pick(statsGroups, params.get("group"), "category"),
+    days: pick(statsDays, params.get("days"), 7),
+    workspaces: workspaces.length ? workspaces : null,
+    project: params.get("project") || null,
+    kind: params.get("kind") ? pick(statsKinds, params.get("kind"), "chat") : null,
+  };
+}
+export function statsQuery(conditions: StatsConditions): string {
+  const params = new URLSearchParams({ group: conditions.group, days: String(conditions.days) });
+  if (conditions.workspaces) params.set("workspaces", conditions.workspaces.join(","));
+  if (conditions.project) params.set("project", conditions.project);
+  if (conditions.kind) params.set("kind", conditions.kind);
+  return params.toString();
 }
