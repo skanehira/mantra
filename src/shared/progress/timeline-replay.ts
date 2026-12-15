@@ -170,6 +170,7 @@ export function replayTimeline(data: {
   journal: readonly TimelineEntry[];
   reports?: Timeline["reports"];
   comments?: Timeline["comments"];
+  recap?: Timeline["recap"];
 }): Timeline {
   const { tree, history, started, firstInProgress, lastCompleted } = play(data.journal);
   const tasks = tree.tasks();
@@ -219,6 +220,7 @@ export function replayTimeline(data: {
       };
     }),
     history: history.reverse(),
+    recap: data.recap ?? null,
     reports: (data.reports ?? []).toSorted((a, b) => b.at - a.at),
     comments: (data.comments ?? []).toSorted((a, b) => a.at - b.at),
     unresolvedComments: [],

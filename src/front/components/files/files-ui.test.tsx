@@ -6,6 +6,7 @@ import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
+import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
@@ -15,7 +16,8 @@ import { PositionStore } from "../../buffer/position-store";
 import type { StockApi } from "../../lib/stock/api";
 import type { StockItem } from "../../../shared/stock";
 import { formatStockInstructions } from "../../../shared/stock-message";
-import { lineView } from "../../items/item-window.test-support";
+import { itemTexts, lineView } from "../../items/item-window.test-support";
+import type { RunState } from "../../../shared/events";
 
 const data: Snapshot = {
   conversation: {
@@ -79,6 +81,8 @@ function mount(
     storage?: Map<string, string>;
     stock?: StockApi;
     other?: { id: string; title: string };
+    progress?: ProgressApi;
+    runState?: () => RunState;
   } = {},
   events: Event[] = [reply, diff],
 ) {
@@ -156,7 +160,10 @@ function mount(
         },
       });
     }
-    return Response.json({ ...fixture, conversation: { ...fixture.conversation, lastSeq } });
+    return Response.json({
+      ...fixture,
+      conversation: { ...fixture.conversation, lastSeq, runState: watchers.runState?.() ?? "idle" },
+    });
   });
   let text = "const a = 1;\nconst b = 2;\n";
   const api: FilesApi = {
@@ -252,7 +259,15 @@ function mount(
       },
     },
     () => socket,
-    { files: api, stock: watchers.stock, mainWidth: () => watchers.mainWidth ?? 0 },
+    {
+      files: api,
+      stock: watchers.stock,
+      mainWidth: () => watchers.mainWidth ?? 0,
+      progress: watchers.progress && {
+        api: watchers.progress,
+        storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      },
+    },
   );
   const stop = workspace.start();
   socket.onopen?.();
@@ -2755,6 +2770,57 @@ test("引用した箇所のファイルを開いたまま、ストックの一�
   }
 });
 
+test("（US-093）タイムラインを開いたまま同じ会話のファイルの表示へ移っても、AI の作業が終わると概要の現状から「(作業中)」が外れる", async () => {
+  let runState: RunState = "working";
+  const progress: ProgressApi = async () => ({
+    conversationId: "c1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 1,
+        purpose: "注文 CSV の文字化けを直す",
+        status: "書き出しの正常系が終わった",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  });
+  const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
+  try {
+    await buffer("会話: 予約", "詳しくは");
+    act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
+    const status = () =>
+      itemTexts(
+        within(screen.getByRole("region", { name: "タイムライン" })).getByRole("listbox"),
+      )[2];
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order.ts.*読み取り専用/, "const a");
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+
+    runState = "idle";
+    app.receive({
+      topic: "conversation:c1",
+      seq: 3,
+      type: "state",
+      payload: { run_state: "idle", stop_reason: null, resets_at: null },
+    });
+
+    await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
+  } finally {
+    app.close();
+  }
+});
+
 test("送った指示のファイルの引用の囲みで Enter を押すと、ファイルを開いて引用した行に色を付け、Ctrl+o で囲みの行へ戻る", async () => {
   const quote = {
     kind: "file" as const,
@@ -2885,6 +2951,52 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
         notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
       }),
     );
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-093）タイムラインを開いたまま同じ会話のファイルの表示にいるあいだに配信が切れ、その間に AI の作業が終わっても、つながり直すと概要の現状から「(作業中)」が外れる", async () => {
+  let runState: RunState = "working";
+  const progress: ProgressApi = async () => ({
+    conversationId: "c1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 1,
+        purpose: "注文 CSV の文字化けを直す",
+        status: "書き出しの正常系が終わった",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  });
+  const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
+  try {
+    await buffer("会話: 予約", "詳しくは");
+    act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
+    const status = () =>
+      itemTexts(
+        within(screen.getByRole("region", { name: "タイムライン" })).getByRole("listbox"),
+      )[2];
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order.ts.*読み取り専用/, "const a");
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+
+    app.disconnect();
+    runState = "idle";
+    app.reconnect();
+
+    await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
   } finally {
     app.close();
   }

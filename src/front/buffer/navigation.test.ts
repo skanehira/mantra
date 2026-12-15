@@ -15,16 +15,16 @@ describe("右のウィンドウ", () => {
     expect(right.back()).toEqual({ view: "toc", target: "c1" });
     expect(right.back()).toBeNull();
   });
-  it("会話・issue・ファイルへの移動は保ち、直近とほかの画面では閉じる", () => {
+  it("会話・issue・ファイルへの移動は保ち、ほかの画面では閉じる", () => {
     const right = new RightWindow();
     right.open({ view: "toc", target: "c1" });
     right.navigate("issue", "i1");
     expect(right.current).toEqual({ view: "toc", target: "i1" });
     right.navigate("home", "");
     expect(right.current).toBeNull();
-    right.open({ view: "recent", target: "c1" });
+    right.open({ view: "timeline", target: "c1" });
     right.navigate("conversation", "c2");
-    expect(right.current).toBeNull();
+    expect(right.current).toEqual({ view: "timeline", target: "c2" });
   });
   it("サブエージェントの一覧と表示は、同じ会話のファイルへ移っても保ち、別の会話へ移ると閉じて積んだ順からも外す", () => {
     const list = { view: "subagents", target: "c1", parent: "c1" };

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { stages } from "../activity/stage";
+import { timelineRecapSchema } from "./timeline-recap";
 
 export const taskStatusSchema = z.enum(["pending", "in_progress", "completed", "blocked"]);
 const shareSchema = z.strictObject({
@@ -92,6 +93,7 @@ export const timelineSchema = z.strictObject({
       agentId: z.string().nullable(),
     }),
   ),
+  recap: timelineRecapSchema.extend({ at: z.number() }).nullable(),
   reports: z.array(z.strictObject({ at: z.number(), text: z.string() })),
   comments: z.array(timelineCommentSchema),
   unresolvedComments: z.array(unresolvedTimelineCommentSchema),

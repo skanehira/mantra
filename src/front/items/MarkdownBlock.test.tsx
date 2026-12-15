@@ -131,7 +131,7 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     );
   });
 
-  it("（US-077）定期レポートや直近の質問のように部品のウィンドウで描く Markdown でも、画像を含む段落の下に画像が表示される", () => {
+  it("（US-077）定期レポートのように部品のウィンドウで描く Markdown でも、画像を含む段落の下に画像が表示される", () => {
     const shownWhenSettled: (string | null)[] = [];
     const settled = vi.fn(() =>
       shownWhenSettled.push(document.querySelector("p + div")?.textContent ?? null),

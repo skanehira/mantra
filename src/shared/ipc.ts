@@ -173,7 +173,6 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
         "queue",
         "answers",
         "draft",
-        "recap",
         "stock",
         "threads",
         "background_tasks",

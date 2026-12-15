@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/progress/sqlite-timeline";
 import { timelineSummary } from "../../../../shared/progress/timeline-summary";
 import type { TimelineEntry } from "../../../../shared/progress/schema";
+import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import {
   backgroundWaitSchema,
   type BackgroundWait,
@@ -868,19 +869,37 @@ export class SqliteConversationStore implements ConversationStore {
         events: (id) => this.events(id),
         timelinePlan: (id) => readTimelinePlans(connection, [id]).get(id) ?? [],
         latestTimelineReport: (id) => readLatestTimelineReport(connection, id),
+        reportTitle: (id) => {
+          const row = connection
+            .prepare(
+              `SELECT c.title, i.number, i.title AS issueTitle FROM conversations c
+               LEFT JOIN issues i ON i.id = c.issue_id WHERE c.id=?`,
+            )
+            .get(id) as
+            | { title: string | null; number: number | null; issueTitle: string | null }
+            | undefined;
+          if (row?.number != null) return `#${row.number} ${row.issueTitle}`;
+          return row?.title ?? "";
+        },
       }),
     );
   }
-  saveTimelineReport(id: string, throughSeq: number, at: number, text: string): boolean {
+  saveTimelineReport(
+    id: string,
+    throughSeq: number,
+    at: number,
+    text: string,
+    recap: TimelineRecap,
+  ): boolean {
     return (
       this.sqlite
         .prepare(
-          `INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text)
-       SELECT id, ?, ?, ? FROM conversations WHERE id=? AND closed_at IS NULL
+          `INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap)
+       SELECT id, ?, ?, ?, ? FROM conversations WHERE id=? AND closed_at IS NULL
          AND run_state NOT IN ('stopped', 'failed', 'usage_limited')
        ON CONFLICT DO NOTHING`,
         )
-        .run(throughSeq, at, text, id).changes > 0
+        .run(throughSeq, at, text, JSON.stringify(recap), id).changes > 0
     );
   }
   timelineChanges(id: string, events: readonly StoredEvent[]) {

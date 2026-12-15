@@ -408,3 +408,23 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
     },
   );
 });
+it("会話の既読が進むと、一覧の購読に会話とプロジェクトの変化だけを配る", () => {
+  conversation("read", 1);
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+  hub.receive(c.socket, { op: "subscribe", topic: "conversation:read", after: 1 });
+  c.sent.length = 0;
+
+  hub.conversationRead("read");
+
+  expect(c.sent).toEqual([
+    {
+      topic: "inbox",
+      seq: expect.any(Number),
+      type: "changed",
+      payload: { conversation_ids: ["read"], issue_ids: [], project_ids: ["p"] },
+    },
+  ]);
+});

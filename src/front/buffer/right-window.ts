@@ -69,11 +69,7 @@ export class RightWindow {
           view.parent === target));
     this.stack = this.stack.filter(related);
     if (!this.current) return;
-    if (
-      !related(this.current) ||
-      !["conversation", "issue", "file"].includes(kind) ||
-      (this.current.view === "recent" && this.current.target !== target)
-    ) {
+    if (!related(this.current) || !["conversation", "issue", "file"].includes(kind)) {
       this.close();
       return;
     }

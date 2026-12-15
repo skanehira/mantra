@@ -17,7 +17,7 @@ export function registerAskTool(registry: AppToolRegistry): void {
     {
       name: "ask_developer",
       description:
-        "開発者に判断を求める質問を 1 件ずつ渡します。渡した質問は、画面の右の「判断すること」と一覧の判断待ちに出ます。質問への回答や報告を発言に書き終えてから、番の最後に呼んでください。サブエージェントからは呼ばず、この会話で呼んでください",
+        "開発者に判断を求める質問を 1 件ずつ渡します。渡した質問は、一覧の判断待ちに出て、開発者に通知されます。手で済む頼みごとと知らせは渡さず、発言に書いてください。質問への回答や報告を発言に書き終えてから、番の最後に呼んでください。サブエージェントからは呼ばず、この会話で呼んでください",
       input: askDeveloperInput,
       alwaysLoad: true,
       autoAllow: true,

@@ -17,7 +17,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   const mainTitle = "会話: 予約 API の壁打ち";
   const threadTitle = "在庫が足りないときの応答は?";
   const project = "shop-api";
-  let recapRequests = 0;
   const snapshot: Snapshot = {
     conversation: {
       id: "c1",
@@ -121,20 +120,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
       if (path === "/api/conversations/c1/closing-summary") return route.fulfill({ json: summary });
       if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });
       if (path === "/api/conversations/t1/read") return route.fulfill({ status: 204 });
-      if (path === "/api/conversations/c1/recap") {
-        recapRequests++;
-        return route.fulfill({
-          json: {
-            questions: [],
-            pendingPermission: null,
-            backgroundWait: null,
-            draft: { exists: false },
-            counts: { stock: 1, threads: 1, activeThreads: 0, queue: 0 },
-            lastReadSeq: 0,
-            lastPosition: null,
-          },
-        });
-      }
       if (path === "/api/conversations/c1") return route.fulfill({ json: snapshot });
       if (path === "/api/conversations/t1")
         return route.fulfill({
@@ -200,8 +185,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await page.goto("/conversations/c1");
   const conversation = page.getByRole("region", { name: mainTitle, exact: true });
   await expect(conversation.getByText("予約 API の設計を整理しました。")).toBeVisible();
-  const recent = page.getByRole("region", { name: "直近", exact: true });
-  await expect(recent).toBeVisible();
   await conversation.locator(".cm-content").focus();
   await capture(page, "会話の表示（API fixture）");
   await page.keyboard.press("Space");
@@ -237,14 +220,11 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await expect(
     threadRegion.getByText("在庫不足のときは確保せず、品切れを返します。"),
   ).toBeVisible();
-  const requestsBeforeReload = recapRequests;
   await page.reload();
   await expect(conversation.getByText("ここから未読", { exact: true })).toBeVisible();
   await expect(
     threadRegion.getByText("在庫不足のときは確保せず、品切れを返します。"),
   ).toBeVisible();
-  await expect(recent).toHaveCount(0);
-  expect(recapRequests).toBe(requestsBeforeReload);
   await capture(page, "元の会話と、右に表示したスレッドの記録");
   expect(errors).toEqual([]);
 });

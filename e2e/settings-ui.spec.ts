@@ -55,20 +55,20 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await command(page, "h");
   const sameTabHelp = page.getByRole("region", { name: "ヘルプ" });
   await expect(sameTabHelp.getByRole("listbox")).toBeFocused();
-  await command(another, "map <Space>M recap.recent");
+  await command(another, "map <Space>M timeline.open");
   for (const tabHelp of [sameTabHelp, help]) {
-    await expect(tabHelp.getByText("Space i、Space M", { exact: true })).toBeVisible();
+    await expect(tabHelp.getByText("Space t、Space M", { exact: true })).toBeVisible();
   }
-  const recentKey = sameTabHelp.getByText("Space i、Space M", { exact: true });
-  await recentKey.click();
-  await expect(recentKey).toBeInViewport();
-  await capture(page, "会話から開いたヘルプに、別タブで変更した直近のキーが出る");
+  const timelineKey = sameTabHelp.getByText("Space t、Space M", { exact: true });
+  await timelineKey.click();
+  await expect(timelineKey).toBeInViewport();
+  await capture(page, "会話から開いたヘルプに、別タブで変更したタイムラインのキーが出る");
   await page.keyboard.press("-");
   await expect(conversationBuffer).toBeFocused();
   await page.keyboard.press("Space");
   await page.keyboard.press("Shift+M");
-  await expect(page.getByRole("region", { name: "直近", exact: true })).toBeVisible();
-  await capture(page, "変更したキーで直近を開く");
+  await expect(page.getByRole("region", { name: "タイムライン", exact: true })).toBeVisible();
+  await capture(page, "変更したキーでタイムラインを開く");
   await command(page, "q");
   await expect(conversationBuffer).toBeFocused();
 
@@ -103,7 +103,7 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await capture(page, "既定の割り当てに戻す前の確認");
   await page.keyboard.press("y");
   await expect(help.getByText("Space h", { exact: true })).toBeVisible();
-  await expect(help.getByText("Space i", { exact: true })).toBeVisible();
+  await expect(help.getByText("Space t", { exact: true })).toBeVisible();
   await expect(help.getByText("Space b", { exact: true })).toBeVisible();
   await expect(page.getByRole("alertdialog", { name: "確認" })).toBeHidden();
   await expect(page.getByRole("button", { name: "すべて既定に戻す" })).toBeDisabled();

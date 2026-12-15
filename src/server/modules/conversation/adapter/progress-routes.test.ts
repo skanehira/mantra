@@ -111,11 +111,21 @@ const emptyTimeline = {
   trees: [],
   tasks: [],
   history: [],
+  recap: null,
   reports: [],
   comments: [],
   unresolvedComments: [],
 };
 const absent = { ...progress, timeline: emptyTimeline };
+const sampleRecap = {
+  purpose: "注文 CSV の文字化けを直す",
+  status: "書き出しの正常系を実装した",
+  decisions: [],
+  pending: [],
+  next: [],
+};
+const reportReply = (report: string, recap: object = sampleRecap) =>
+  JSON.stringify({ recap, report });
 
 describe("進捗の API と SQLite に保存したタイムライン", () => {
   it.each(
@@ -628,6 +638,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
                 agentId: null,
               },
             ],
+            recap: null,
             reports: [],
             unresolvedComments: [],
             comments: [
@@ -757,6 +768,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
                 .toReversed()
                 .map((task) => history(1, task.id, task.id === id ? oldTitle : task.title, null)),
             ],
+            recap: null,
             reports: [],
             unresolvedComments: [],
             comments: [
@@ -1244,7 +1256,9 @@ it("購読が無くても定期レポートを保存し、空の生成結果は�
       { match: "^最初$", steps: [{ text: "仕様を確認した" }, { end: "success" }] },
       { match: "^次$", steps: [{ text: "出力を修正した" }, { end: "success" }] },
     ],
-    completions: [{ purpose: "timeline_report", match: "仕様を確認した", text: "## 確認した仕様" }],
+    completions: [
+      { purpose: "timeline_report", match: "仕様を確認した", text: reportReply("## 確認した仕様") },
+    ],
   });
   const log = vi.fn();
   const runner = await startRunnerApp({
@@ -1311,7 +1325,9 @@ it("停止中はレポートを作らず、同じ会話で再開した仕事の�
       { match: "^中断$", steps: [{ text: "途中の記録" }, { hold: true }] },
       { match: "^続き$", steps: [{ text: "再開後の記録" }, { end: "success" }] },
     ],
-    completions: [{ purpose: "timeline_report", match: "再開後の記録", text: "再開後の報告" }],
+    completions: [
+      { purpose: "timeline_report", match: "再開後の記録", text: reportReply("再開後の報告") },
+    ],
   });
   const runner = await startRunnerApp({
     database,
@@ -1382,7 +1398,9 @@ it("最新時刻と最大末尾が別のレポートにあっても、再起動�
   const clock = new ManualClock(100_000);
   const agent = new ScriptedAgent({
     rules: [{ match: "^再開した作業$", steps: [{ text: "再開後に調べた" }, { end: "success" }] }],
-    completions: [{ purpose: "timeline_report", match: "再開後に調べた", text: "新しい報告" }],
+    completions: [
+      { purpose: "timeline_report", match: "再開後に調べた", text: reportReply("新しい報告") },
+    ],
   });
   const complete = vi.spyOn(agent, "complete");
   const runner = await startRunnerApp({
@@ -1417,8 +1435,8 @@ it("最新時刻と最大末尾が別のレポートにあっても、再起動�
       .prepare("UPDATE conversations SET last_seq=2, run_state='idle' WHERE id='chat'")
       .run();
     const store = runner.runtime.store;
-    expect(store.saveTimelineReport("chat", 1, 90_000, "時刻が新しい報告")).toBe(true);
-    expect(store.saveTimelineReport("chat", 2, 80_000, "番号が新しい報告")).toBe(true);
+    expect(store.saveTimelineReport("chat", 1, 90_000, "時刻が新しい報告", sampleRecap)).toBe(true);
+    expect(store.saveTimelineReport("chat", 2, 80_000, "番号が新しい報告", sampleRecap)).toBe(true);
     await runner.runtime.send("chat", { text: "再開した作業", images: [], origin: "developer" });
     await expect.poll(() => store.get("chat")?.runState).toBe("idle");
     await clock.advance(169_999);
@@ -1430,7 +1448,7 @@ it("最新時刻と最大末尾が別のレポートにあっても、再起動�
       .poll(() => store.readTimelineSnapshot((reader) => reader.latestTimelineReport("chat")).text)
       .toBe("新しい報告");
     expect(complete.mock.lastCall?.[0].prompt).toBe(
-      "前回の報告:\n時刻が新しい報告\n\n現在の計画:\n計画はまだありません。\n\n今回の作業記録:\n開発者: 再開した作業\nAI: 再開後に調べた",
+      `前回の概要:\n${JSON.stringify(sampleRecap)}\n\n前回の報告:\n時刻が新しい報告\n\n現在の計画:\n計画はまだありません。\n\n今回の作業記録:\n開発者: 再開した作業\nAI: 再開後に調べた`,
     );
   } finally {
     await runner.shutdown();
@@ -1441,7 +1459,9 @@ it("定期レポートを作る途中で別の接続が報告と計画の操作�
   const clock = new ManualClock(10_000);
   const agent = new ScriptedAgent({
     rules: [{ match: "^依頼$", steps: [{ text: "調査した" }, { end: "success" }] }],
-    completions: [{ purpose: "timeline_report", match: "調査した", text: "今回の報告" }],
+    completions: [
+      { purpose: "timeline_report", match: "調査した", text: reportReply("今回の報告") },
+    ],
   });
   const complete = vi.spyOn(agent, "complete");
   const runner = await startRunnerApp({
@@ -1490,7 +1510,7 @@ it("定期レポートを作る途中で別の接続が報告と計画の操作�
     await clock.advance(180_000);
     const request = complete.mock.calls.find(([entry]) => entry.purpose === "timeline_report");
     expect(request?.[0].prompt).toBe(
-      '前回の報告:\n更新前の報告\n\n現在の計画:\n- "更新前の計画" (ID "plan") pending 0.00%\n\n今回の作業記録:\n開発者: 依頼\nAI: 調査した',
+      '会話の題名:\n移行\n\n前回の報告:\n更新前の報告\n\n現在の計画:\n- "更新前の計画" (ID "plan") pending 0.00%\n\n今回の作業記録:\n開発者: 依頼\nAI: 調査した',
     );
     expect(
       writer.prepare("SELECT reports FROM timeline_imports WHERE conversation_id=?").get(id),
@@ -1518,8 +1538,12 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
       { match: "^続けて$", steps: [{ text: "追加で動作を確認した" }, { end: "success" }] },
     ],
     completions: [
-      { purpose: "timeline_report", match: "追加で動作を確認した", text: "追加の報告" },
-      { purpose: "timeline_report", match: "timeline_tasks", text: "初回の報告" },
+      {
+        purpose: "timeline_report",
+        match: "追加で動作を確認した",
+        text: reportReply("追加の報告"),
+      },
+      { purpose: "timeline_report", match: "timeline_tasks", text: reportReply("初回の報告") },
     ],
   });
   const runner = await startRunnerApp({
@@ -1641,7 +1665,9 @@ it.each(["call-first", "result-first"] as const)(
     const clock = new ManualClock(10_000);
     const agent = new ScriptedAgent({
       rules: [{ match: "^待機$", steps: [{ hold: true }] }],
-      completions: [{ purpose: "timeline_report", match: "子の作業", text: "子の進捗" }],
+      completions: [
+        { purpose: "timeline_report", match: "子の作業", text: reportReply("子の進捗") },
+      ],
     });
     const complete = vi.spyOn(agent, "complete");
     const runner = await startRunnerApp({
@@ -1731,7 +1757,11 @@ it.each([
   async ({ terminalReason, limited, reason }) => {
     const clock = new ManualClock(10_000);
     const log = vi.fn();
-    const reportsFromSdk = ["最初の報告", "非公開の SDK エラー本文", "再試行で作った報告"];
+    const reportsFromSdk = [
+      reportReply("最初の報告"),
+      "非公開の SDK エラー本文",
+      reportReply("再試行で作った報告"),
+    ];
     const query = vi.fn((_request: Parameters<SdkApi["query"]>[0]) => {
       const text = reportsFromSdk.shift()!;
       const failed = text === "非公開の SDK エラー本文";
@@ -1820,6 +1850,7 @@ it.each([
       await expect.poll(reports).toEqual([{ at: 550_000, text: "再試行で作った報告" }, previous]);
       const prompts = query.mock.calls.map(([request]) => request.prompt);
       const retryPrompt =
+        `会話の題名:\n定期レポート\n\n前回の概要:\n${JSON.stringify(sampleRecap)}\n\n` +
         "前回の報告:\n最初の報告\n\n現在の計画:\n計画はまだありません。\n\n今回の作業記録:\n開発者: 次\nAI: 出力を直した";
       expect(prompts.slice(1)).toEqual([retryPrompt, retryPrompt]);
     } finally {
@@ -1903,7 +1934,9 @@ it.each([
   const clock = new ManualClock(10_000);
   const agent = new ScriptedAgent({
     rules: [{ match: "^依頼$", steps: [{ text }, ...finish, { end: "success" }] }],
-    completions: [{ purpose: "timeline_report", match: "今回の作業記録", text: "報告" }],
+    completions: [
+      { purpose: "timeline_report", match: "今回の作業記録", text: reportReply("報告") },
+    ],
   });
   const complete = vi.spyOn(agent, "complete");
   const runner = await startRunnerApp({
@@ -1924,6 +1957,332 @@ it.each([
     await clock.advance(180_000);
     const request = complete.mock.calls.find(([entry]) => entry.purpose === "timeline_report");
     expect(request?.[0].prompt.split("\n\n今回の作業記録:\n")[1]).toBe(expected);
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+const recapFor = (purpose: string, status: string) => ({
+  purpose,
+  status,
+  decisions: ["書き出しは UTF-8 の BOM 付きにする"],
+  pending: [],
+  next: ["BOM 付きのときのテストを書く"],
+});
+
+async function recapRunner(completions: { match: string; text: string }[]) {
+  const clock = new ManualClock(10_000);
+  const log = vi.fn();
+  const agent = new ScriptedAgent({
+    rules: [
+      { match: "^最初$", steps: [{ text: "書き出しの正常系を実装した" }, { end: "success" }] },
+      { match: "^次$", steps: [{ text: "BOM 付きのときを実装した" }, { end: "success" }] },
+    ],
+    completions: completions.map((entry) => ({ purpose: "timeline_report", ...entry })),
+  });
+  const complete = vi.spyOn(agent, "complete");
+  const runner = await startRunnerApp({
+    database,
+    agent,
+    clock,
+    environment: testEnvironment(home),
+    log,
+  });
+  const { conversationId: id } = (
+    await runner.runtime.start({ projectId: "p", kind: "chat", title: "文字化け", cwd: home })
+  )._unsafeUnwrap();
+  const send = async (text: string) => {
+    (await runner.runtime.send(id, { text, images: [], origin: "developer" }))._unsafeUnwrap();
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
+  };
+  const timeline = async () => {
+    const response = await app().request(
+      `/api/conversations/${id}/progress`,
+      {},
+      incomingWith("127.0.0.1", 1234),
+    );
+    const parsed = progressResponseSchema.parse(await response.json()).timeline;
+    return { recap: parsed?.recap, reports: parsed?.reports };
+  };
+  const prompts = () =>
+    complete.mock.calls.flatMap(([request]) =>
+      request.purpose === "timeline_report" ? [request.prompt] : [],
+    );
+  return { clock, log, runner, id, send, timeline, prompts };
+}
+
+it("（US-093）作業が続く会話では、3 分以上の間隔で概要が書き直され、前の報告から進んだことだけを書いた報告が 1 件増える", async () => {
+  const first = recapFor("注文 CSV の文字化けを直す", "書き出しの正常系が終わった");
+  const second = recapFor("注文 CSV の文字化けを直す", "BOM 付きのときが終わった");
+  const f = await recapRunner([
+    { match: "BOM 付きのときを実装した", text: reportReply("- BOM 付きのときを実装した", second) },
+    {
+      match: "書き出しの正常系を実装した",
+      text: `\`\`\`json\n${reportReply("- 書き出しの正常系を実装した", first)}\n\`\`\``,
+    },
+  ]);
+  try {
+    await f.send("最初");
+    await f.clock.advance(180_000);
+    await expect.poll(f.timeline).toEqual({
+      recap: { at: 190_000, ...first },
+      reports: [{ at: 190_000, text: "- 書き出しの正常系を実装した" }],
+    });
+
+    await f.send("次");
+    await f.clock.advance(180_000);
+    await expect.poll(f.timeline).toEqual({
+      recap: { at: 370_000, ...second },
+      reports: [
+        { at: 370_000, text: "- BOM 付きのときを実装した" },
+        { at: 190_000, text: "- 書き出しの正常系を実装した" },
+      ],
+    });
+    expect(f.prompts()).toEqual([
+      "会話の題名:\n文字化け\n\n前回の報告:\n\n\n現在の計画:\n計画はまだありません。\n\n今回の作業記録:\n開発者: 最初\nAI: 書き出しの正常系を実装した",
+      `会話の題名:\n文字化け\n\n前回の概要:\n${JSON.stringify(first)}\n\n前回の報告:\n- 書き出しの正常系を実装した\n\n現在の計画:\n計画はまだありません。\n\n今回の作業記録:\n開発者: 次\nAI: BOM 付きのときを実装した`,
+    ]);
+    expect(
+      database.sqlite
+        .prepare("SELECT text, recap FROM timeline_reports WHERE conversation_id=? ORDER BY 1")
+        .all(f.id),
+    ).toEqual([
+      { text: "- BOM 付きのときを実装した", recap: JSON.stringify(second) },
+      { text: "- 書き出しの正常系を実装した", recap: JSON.stringify(first) },
+    ]);
+  } finally {
+    await f.runner.shutdown();
+  }
+});
+
+it("（US-093）小さいモデルが項目の欠けた JSON を返すと、概要も報告も保存されず、前の概要が出続ける", async () => {
+  const text = JSON.stringify({ recap: { purpose: "目的" }, report: "- BOM 付き" });
+  const first = recapFor("注文 CSV の文字化けを直す", "書き出しの正常系が終わった");
+  const f = await recapRunner([
+    { match: "BOM 付きのときを実装した", text },
+    {
+      match: "書き出しの正常系を実装した",
+      text: reportReply("- 書き出しの正常系を実装した", first),
+    },
+  ]);
+  try {
+    await f.send("最初");
+    await f.clock.advance(180_000);
+    const saved = {
+      recap: { at: 190_000, ...first },
+      reports: [{ at: 190_000, text: "- 書き出しの正常系を実装した" }],
+    };
+    await expect.poll(f.timeline).toEqual(saved);
+
+    await f.send("次");
+    await f.clock.advance(180_000);
+    await expect
+      .poll(() => f.log.mock.calls.map(([entry]) => entry.message))
+      .toContain("タイムラインの定期レポートを生成できませんでした (返す形に合わない本文)。");
+    expect(await f.timeline()).toEqual(saved);
+  } finally {
+    await f.runner.shutdown();
+  }
+});
+
+it("（US-093）開発者が質問に答えると、次に概要を書き直す材料に、その質問と回答が入る", async () => {
+  const clock = new ManualClock(10_000);
+  const agent = new ScriptedAgent({
+    rules: [
+      {
+        match: "^依頼$",
+        steps: [
+          {
+            ask: [
+              {
+                question: "文字コードはどれにしますか",
+                header: "文字コード",
+                options: [
+                  { label: "UTF-8", description: "" },
+                  { label: "Shift_JIS", description: "" },
+                ],
+                multi_select: false,
+              },
+            ],
+          },
+          {
+            tool: "mcp__sukuna__ask_developer",
+            input: { questions: [{ text: "手元のサーバーを止めますか?" }] },
+          },
+          { end: "success" },
+        ],
+      },
+      { match: "^止めなくていい$", steps: [{ text: "了解しました" }, { end: "success" }] },
+    ],
+    completions: [
+      { purpose: "timeline_report", match: "了解しました", text: reportReply("- 了解") },
+      { purpose: "timeline_report", match: "文字コードはどれ", text: reportReply("- 質問") },
+    ],
+  });
+  const complete = vi.spyOn(agent, "complete");
+  const runner = await startRunnerApp({
+    database,
+    agent,
+    clock,
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  const records = () =>
+    complete.mock.calls.flatMap(([request]) =>
+      request.purpose === "timeline_report"
+        ? [request.prompt.split("\n\n今回の作業記録:\n")[1]]
+        : [],
+    );
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({ projectId: "p", kind: "chat", title: "質問", cwd: home })
+    )._unsafeUnwrap();
+    (
+      await runner.runtime.send(id, { text: "依頼", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("waiting_answer");
+    await clock.advance(180_000);
+    await expect.poll(records).toEqual(["開発者: 依頼\nAI の質問: 文字コードはどれにしますか"]);
+
+    const question = runner.runtime.store.events(id).find((event) => event.type === "question");
+    if (question?.type !== "question") throw new Error("質問がありません");
+    await runner.runtime.answer(id, question.payload.request_id, {
+      "0": { choices: ["UTF-8"], text: null },
+    });
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
+    (
+      await runner.runtime.send(id, { text: "止めなくていい", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
+    await clock.advance(180_000);
+    await expect
+      .poll(() => records()[1])
+      .toBe(
+        [
+          "Q: 文字コードはどれにしますか\nA: UTF-8",
+          "AI の質問: 手元のサーバーを止めますか?",
+          "ツール: mcp__sukuna__ask_developer (成功)",
+          "開発者: 止めなくていい",
+          "AI: 了解しました",
+        ].join("\n"),
+      );
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+it("待ちの消えた質問への回答の発言は、問いを重ねずに本文のまま概要の材料に入る", async () => {
+  const clock = new ManualClock(10_000);
+  const agent = new ScriptedAgent({
+    rules: [{ match: "^待機$", steps: [{ hold: true }] }],
+    completions: [
+      { purpose: "timeline_report", match: "今回の作業記録", text: reportReply("- 回答") },
+    ],
+  });
+  const complete = vi.spyOn(agent, "complete");
+  const runner = await startRunnerApp({
+    database,
+    agent,
+    clock,
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({ projectId: "p", kind: "chat", title: "回答", cwd: home })
+    )._unsafeUnwrap();
+    (
+      await runner.runtime.send(id, { text: "待機", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    runner.runtime.record(id, [
+      {
+        type: "user_message",
+        payload: { text: "Q: 期限は?\nA: 30 分", images: [], origin: "answer_text" },
+      },
+      { type: "assistant_text", payload: { text: "30 分にします", parent_tool_use_id: null } },
+    ]);
+    await clock.advance(180_000);
+    await expect
+      .poll(() =>
+        complete.mock.calls.flatMap(([request]) =>
+          request.purpose === "timeline_report"
+            ? [request.prompt.split("\n\n今回の作業記録:\n")[1]]
+            : [],
+        ),
+      )
+      .toEqual(["開発者: 待機\nQ: 期限は?\nA: 30 分\nAI: 30 分にします"]);
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+it("概要と報告を作る入力の会話の題名は、issue の会話では issue の番号と題名にする", async () => {
+  const runner = await startRunnerApp({
+    database,
+    agent: new ScriptedAgent({ rules: [] }),
+    clock: new ManualClock(10_000),
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    database.db
+      .insert(issues)
+      .values({
+        id: "issue",
+        projectId: "project",
+        number: 43,
+        title: "注文 CSV の文字化け",
+        state: "implementing",
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    seedConversation("impl", "impl", "issue");
+    seedConversation("chat");
+    database.sqlite.prepare("UPDATE conversations SET title='会話の題名'").run();
+    const title = (id: string) =>
+      runner.runtime.store.readTimelineSnapshot((reader) => reader.reportTitle(id));
+    expect([title("impl"), title("chat")]).toEqual(["#43 注文 CSV の文字化け", "会話の題名"]);
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+it("概要と報告を作る入力には、最新の報告の先頭 1 KiB だけを渡す", async () => {
+  const clock = new ManualClock(100_000);
+  const agent = new ScriptedAgent({
+    rules: [{ match: "^続き$", steps: [{ text: "続けた" }, { end: "success" }] }],
+    completions: [{ purpose: "timeline_report", match: "続けた", text: reportReply("- 続けた") }],
+  });
+  const complete = vi.spyOn(agent, "complete");
+  const runner = await startRunnerApp({
+    database,
+    agent,
+    clock,
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({ projectId: "p", kind: "chat", title: "長い報告", cwd: home })
+    )._unsafeUnwrap();
+    expect(
+      runner.runtime.store.saveTimelineReport(id, 0, 90_000, "a".repeat(1025), sampleRecap),
+    ).toBe(true);
+    (
+      await runner.runtime.send(id, { text: "続き", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
+    await clock.advance(180_000);
+    await expect
+      .poll(
+        () =>
+          complete.mock.calls
+            .find(([request]) => request.purpose === "timeline_report")?.[0]
+            .prompt.split("前回の報告:\n")[1]
+            ?.split("\n\n")[0],
+      )
+      .toBe("a".repeat(1024));
   } finally {
     await runner.shutdown();
   }

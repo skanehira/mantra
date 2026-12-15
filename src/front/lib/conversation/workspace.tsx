@@ -14,10 +14,8 @@ import { registerConversationResume } from "../../components/conversation/Conver
 import type { ResumeApi } from "./resume-api";
 import type { StartProject } from "./start-modal";
 import { ConversationPage } from "../../pages/conversation/ConversationPage";
-import { RecapPanel } from "../../components/recap/RecapPanel";
 import { RecapSession } from "../recap/session";
 import { ShownRead } from "../recap/shown-read";
-import { recapActions, recapItemActions } from "../recap/keymap";
 import type { RecapApi } from "../recap/api";
 import type { TabStorage } from "../recap/read-tracking";
 import type { FilesApi } from "../files/api";
@@ -391,6 +389,7 @@ export function createConversationWorkspace(
       if (session && active.has(session)) return;
       if (message) monitor.receive(message);
       else monitor.loaded();
+      if (session && (!message || message.type === "state")) void session.refresh().catch(() => {});
     });
     const unshow = showConversation(id);
     return () => {
@@ -722,10 +721,6 @@ export function createConversationWorkspace(
           />
         ) : null;
       }
-      if (view.view === "recent") {
-        const recap = sessions.get(view.target)?.recap;
-        return recap ? <RecapPanel key={view.target} recap={recap} /> : null;
-      }
       return lifecycle?.right(view) ?? null;
     },
     projectForConversation,
@@ -771,15 +766,11 @@ export function createConversationWorkspace(
         : undefined;
       const removeActionHelp = controller.actions.declareHelp([
         ...conversationActionHelp(
-          [
-            ...(recap ? Object.values(recapItemActions) : []),
-            ...(lifecycle ? [listDeleteAction] : []),
-          ],
+          lifecycle ? [listDeleteAction] : [],
           progress !== undefined,
           !!stock,
         ),
         ...(progress ? Object.values(timelineActions) : []),
-        ...(recap ? Object.values(recapActions) : []),
       ]);
       const removeCommandHelp = controller.commands.declareHelp(
         Object.values(conversationCommands),

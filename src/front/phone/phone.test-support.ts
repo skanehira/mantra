@@ -286,14 +286,6 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     api,
     recap: {
       read: vi.fn(async () => {}),
-      recent: vi.fn(async () => ({
-        questions: [],
-        pendingPermission: null,
-        draft: { exists: false },
-        counts: { stock: 0, threads: 0, activeThreads: 0, queue: 0 },
-        lastReadSeq: 0,
-        lastPosition: null,
-      })),
     },
     unsent: createUnsentStore(window.localStorage, clock),
     env,

@@ -6,6 +6,7 @@ import { formatStageElapsed } from "../../shared/activity/stage";
 import type { Timeline } from "../../shared/progress/schema";
 import {
   percent,
+  recapEmpty,
   reportTime,
   taskRows,
   taskElapsed,
@@ -24,6 +25,7 @@ export const timelineColumns: ColumnDef[] = [
     align: ["left", "left", "right", "right"],
   },
   { name: "timeline-field", widths: fieldWidths },
+  { name: "timeline-recap", widths: [5, 15], wrap: [false, true] },
 ];
 const statusOrder = ["completed", "in_progress", "blocked", "pending"] as const;
 
@@ -48,10 +50,10 @@ export function nextTree(
   return data.trees[position + direction]?.id ?? tree.id;
 }
 
-export function timelineField(label: string, value: string): LineInfo[] {
+export function timelineField(label: string, value: string, colDef = "timeline-field"): LineInfo[] {
   const [first, ...rest] = textLines(value);
   const cols = [label, first.text];
-  return [{ kind: "pair", text: cols.join("  "), cols, colDef: "timeline-field" }, ...rest];
+  return [{ kind: "pair", text: cols.join("  "), cols, colDef }, ...rest];
 }
 
 function taskNameLines(number: string, title: string): LineInfo[] {
@@ -85,14 +87,33 @@ function taskNameLines(number: string, title: string): LineInfo[] {
   ];
 }
 
+function recapLines(recap: Timeline["recap"], now: Date, working: boolean): LineInfo[] {
+  if (!recap) return [timelineHeading("概要"), timelineNote(recapEmpty)];
+  const field = (label: string, value: string) => timelineField(label, value, "timeline-recap");
+  const list = (label: string, items: string[]) =>
+    items.length
+      ? items.flatMap((item, index) => field(index ? "" : label, `- ${item}`))
+      : field(label, "ありません");
+  return [
+    timelineHeading(`概要  (${reportTime(recap.at, now)} にまとめた)`),
+    ...field("目的", recap.purpose),
+    ...field("現状", `${working ? "(作業中) " : ""}${recap.status}`),
+    ...list("決定事項", recap.decisions),
+    ...list("確認待ち", recap.pending),
+    ...list("次の作業", recap.next),
+  ];
+}
+
 export function timelineLines(
   data: Timeline | null,
   selected: string | null,
   readError: boolean,
   now: Date,
+  working: boolean,
 ): LineInfo[] {
   const rows: LineInfo[] = readError ? [timelineNote(timelineFailure(data !== null))] : [];
   if (!data && readError) return rows;
+  rows.push(...recapLines(data?.recap ?? null, now, working), timelineHeading("計画"));
   const tree = selectedTree(data, selected);
   if (data && tree) {
     const position = data.trees.indexOf(tree) + 1;
@@ -117,6 +138,7 @@ export function timelineLines(
           : formatStageElapsed(tree.startedAt, { now: () => now.getTime() }),
       ),
       { kind: "separator", text: "", progress: statusOrder.map((status) => tree.parts[status]) },
+      timelineHeading("タスク"),
       {
         kind: "colhead",
         text: "タスク  状態  進み  時間",
@@ -176,7 +198,12 @@ export function timelineLines(
   }
   if (tree) {
     const { name, label } = timelineActions.continue;
-    rows.push({ kind: "menu", text: label, action: name, menuTarget: name });
+    rows.push(timelineHeading("操作"), {
+      kind: "menu",
+      text: label,
+      action: name,
+      menuTarget: name,
+    });
   }
   return rows;
 }

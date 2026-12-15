@@ -5,7 +5,14 @@ import type { ProgressResponse } from "../../../shared/progress/schema";
 import { rawLinkLines } from "../Markdown";
 import { isMarkdown, sizeLabel } from "../../lib/files/display";
 import { buildFileTree, visibleFileTree } from "../../lib/files/tree";
-import { percent, taskElapsed, taskRows, taskStates } from "../../lib/timeline-lines";
+import {
+  percent,
+  recapEmpty,
+  reportTime,
+  taskElapsed,
+  taskRows,
+  taskStates,
+} from "../../lib/timeline-lines";
 import type { ServerMessage } from "../../../shared/ws";
 import {
   useElapsedClock,
@@ -46,22 +53,85 @@ function timelineRows(data: ProgressResponse["timeline"]) {
   return data && tree ? taskRows(data, tree.id) : [];
 }
 
-const noTimelineFeed: LifecycleFeed = () => () => {};
-const timelineChanged = (message: ServerMessage) =>
+export const noTimelineFeed: LifecycleFeed = () => () => {};
+export const timelineChanged = (message: ServerMessage) =>
   (message.type === "event" && message.payload.type === "provider_changed") ||
   (message.type === "changed" && message.payload.parts?.includes("timeline") === true);
+
+type Recap = NonNullable<ProgressResponse["timeline"]>["recap"];
+
+function RecapSection({ recap, working, now }: { recap: Recap; working: boolean; now: number }) {
+  const label = (text: string) => <div className="text-[12px] font-bold text-muted">{text}</div>;
+  return (
+    <section
+      aria-label="概要"
+      className="border-b border-line px-4 py-2 text-[15px] leading-6 break-words"
+    >
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-[13px] font-bold text-muted">概要</h2>
+        {recap ? (
+          <span className="text-[11px] text-muted">
+            {reportTime(recap.at, new Date(now))} にまとめた
+          </span>
+        ) : null}
+      </div>
+      {recap ? (
+        <>
+          <div className="mt-1.5">
+            {label("目的")}
+            <p>{recap.purpose}</p>
+          </div>
+          <div className="mt-1.5">
+            {label("現状")}
+            <p className="font-medium">
+              {working ? <span className="font-bold text-doing">(作業中) </span> : null}
+              {recap.status}
+            </p>
+          </div>
+          {(
+            [
+              ["決定事項", recap.decisions],
+              ["確認待ち", recap.pending],
+              ["次の作業", recap.next],
+            ] as const
+          ).map(([name, items]) => (
+            <div key={name} className="mt-1.5">
+              {label(name)}
+              {items.length ? (
+                items.map((item, index) => (
+                  <p key={index} className="flex gap-2">
+                    <span aria-hidden="true" className="text-muted">
+                      •
+                    </span>
+                    <span>{item}</span>
+                  </p>
+                ))
+              ) : (
+                <p className="text-muted">ありません</p>
+              )}
+            </div>
+          ))}
+        </>
+      ) : (
+        <p className="text-[13px] text-muted">{recapEmpty}</p>
+      )}
+    </section>
+  );
+}
 
 export function TimelineScreen({
   target,
   progress,
   subscribe = noTimelineFeed,
   clock,
+  working,
   navigation,
 }: {
   target: { kind: "conversation" | "issue"; id: string };
   progress: ProgressApi | undefined;
   subscribe?: LifecycleFeed;
   clock: LifecycleClock;
+  working: boolean;
   navigation: PhoneNavigation;
 }) {
   const now = useElapsedClock(clock);
@@ -80,6 +150,10 @@ export function TimelineScreen({
       <TopBar title="タイムライン" onBack={navigation.back} />
       <main className="flex-1 overflow-y-auto">
         {data.readError ? <p className="p-4 text-[13px] text-wait">{data.readError}</p> : null}
+        <RecapSection recap={data.timeline?.recap ?? null} working={working} now={now} />
+        <h2 className="border-b border-line px-4 pt-3 pb-1 text-[13px] font-bold text-muted">
+          計画
+        </h2>
         {rows.length === 0 ? (
           <p className="p-4 text-[13px] text-muted">
             タスクの木はまだありません。AI が計画を立てると、ここに出ます。

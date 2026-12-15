@@ -2931,33 +2931,7 @@ it.each([
   }).toEqual({ question: shown, bubbles });
 });
 
-it("答えていない質問とストックがある会話を開くと、上の帯に「判断すること 1 · ストック 1」を出す", async () => {
-  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
-    userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
-  ]);
-  vi.mocked(fixture.services.recap.recent).mockResolvedValue({
-    questions: [{ id: "q2", seq: 2, kind: "choice", text: "期限はどうしますか?" }],
-    pendingPermission: null,
-    draft: { exists: false },
-    counts: { stock: 1, threads: 0, activeThreads: 0, queue: 0 },
-    lastReadSeq: 0,
-    lastPosition: null,
-  });
-  await fixture.stockApi.add("c1", {
-    kind: "question",
-    text: "延ばせますか?",
-    quote: { kind: "terminal", mode: "line", text: "期限" },
-  });
-
-  await open(fixture);
-
-  expect((await screen.findByRole("button", { name: /^判断すること/ })).textContent).toBe(
-    "判断すること 1 · ストック 1",
-  );
-});
-
-it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡した質問の文が AI の発言と同じ見た目で並び、断られた呼び出しはツールの行で出て、帯で選んだ質問へ移る", async () => {
+it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡した質問の文が AI の発言と同じ見た目で並び、断られた呼び出しはツールの行で出る", async () => {
   const ask = (seq: number, id: string, texts: string[]) =>
     ({
       type: "tool_use",
@@ -2985,21 +2959,9 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
     ask(5, "refused", ["断られた問い"]),
     result(6, "refused", true),
   ]);
-  vi.mocked(fixture.services.recap.recent).mockResolvedValue({
-    questions: [
-      { id: "c1:2:0", seq: 2, kind: "text", text: "コミットしてよいですか?" },
-      { id: "c1:2:1", seq: 2, kind: "text", text: "push してよいですか?" },
-    ],
-    pendingPermission: null,
-    draft: { exists: false },
-    counts: { stock: 0, threads: 0, activeThreads: 0, queue: 0 },
-    lastReadSeq: 6,
-    lastPosition: null,
-  });
 
   await open(fixture);
-  fireEvent.click(await screen.findByRole("button", { name: "判断すること 2" }));
-  fireEvent.click(screen.getByRole("button", { name: "push してよいですか?" }));
+  await screen.findByText("確認をお願いします。");
 
   const asked = document.getElementById("event-2");
   expect({
@@ -3007,11 +2969,9 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
     tools: screen
       .getAllByRole("button")
       .flatMap((button) => (button.textContent?.startsWith("●") ? [button.textContent] : [])),
-    scrolled: scrolled.at(-1)?.textContent,
   }).toEqual({
     asked: "AI · 1分前コミットしてよいですか?push してよいですか?",
     tools: ["● ask_developer()"],
-    scrolled: "push してよいですか?",
   });
 });
 
@@ -5260,4 +5220,37 @@ it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 
     folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("")}… 残り 5 行 (押すと開く)`,
     opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("")}`,
   });
+});
+
+it("（US-093）スマホのスレッドの会話には、概要があっても上の帯を出さない", async () => {
+  const fixture = threadWithParent([], "期限は?");
+  const progress = vi.fn(async () => ({
+    conversationId: "t1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 0,
+        purpose: "期限を決める",
+        status: "期限を調べた",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  }));
+  fixture.services.progress = progress;
+  await openThreadScreen(fixture);
+  await screen.findByRole("region", { name: "スレッドの見出し" });
+  await act(async () => {});
+
+  expect(screen.queryByRole("button", { name: /^目的/ })).toBeNull();
+  expect(screen.getByRole("region", { name: "スレッドの見出し" })).toBeVisible();
 });

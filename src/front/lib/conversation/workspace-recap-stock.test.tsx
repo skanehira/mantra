@@ -1,11 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it } from "vite-plus/test";
-import type { RecapResponse } from "../../../shared/recap/api";
 import type { Quote, StockItem, Thread } from "../../../shared/stock";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
-import { cursorText, itemTexts, itemWindow, lineView } from "../../items/item-window.test-support";
+import { cursorText, itemTexts, itemWindow } from "../../items/item-window.test-support";
 import { tabStorage } from "../../pages/issue/issue.test-support";
 import { createNavigation } from "../../shell/navigation";
 import type { RealtimeSocket } from "../realtime";
@@ -72,14 +71,6 @@ const api = createConversationApi(async (input) => {
       : structuredClone(snapshots[id]),
   );
 });
-const recent: RecapResponse = {
-  questions: [],
-  pendingPermission: null,
-  draft: { exists: false },
-  counts: { stock: 2, threads: 2, activeThreads: 1, queue: 0 },
-  lastReadSeq: 1,
-  lastPosition: null,
-};
 const quote = (text: string): Quote => ({ kind: "terminal", mode: "line", text });
 const item = (id: string, kind: StockItem["kind"], text: string): StockItem => ({
   id,
@@ -131,7 +122,7 @@ const stockApi = {
 function socket(): RealtimeSocket {
   return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
 }
-async function openRecent(path: string, body: string) {
+async function openConversation(path: string, body: string) {
   const navigation = createNavigation({ kind: "home" }, () => {});
   const controller = new BufferController({ navigate: navigation.navigate });
   const realtime = socket();
@@ -146,7 +137,6 @@ async function openRecent(path: string, body: string) {
         api: {
           ...createRecapApi(async () => new Response(null, { status: 404 })),
           read: async () => {},
-          recent: async () => recent,
         },
         storage: tabStorage(),
       },
@@ -169,24 +159,7 @@ async function openRecent(path: string, body: string) {
   await waitFor(() =>
     expect(controller.windowLines("main").map((line) => line.text)).toContain(body),
   );
-  await act(() => controller.run("recap.recent"));
-  await waitFor(() =>
-    expect(controller.windowLines("right").map((line) => line.text)).toContain("ストック 2 件"),
-  );
   return controller;
-}
-async function enterOn(text: string) {
-  const view = lineView(screen.getByRole("region", { name: "直近" }));
-  const line = Array.from({ length: view.state.doc.lines }, (_, index) =>
-    view.state.doc.line(index + 1),
-  ).find((line) => line.text === text)!;
-  act(() => {
-    view.focus();
-    view.dispatch({ selection: { anchor: line.from } });
-  });
-  await act(async () => {
-    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
-  });
 }
 async function pressOnActive(key: string) {
   await act(async () => {
@@ -194,64 +167,38 @@ async function pressOnActive(key: string) {
   });
 }
 
-it.each([
-  {
-    row: "ストック 2 件",
-    view: "stock-list",
-    list: "ストック: 決済",
-    texts: [
-      "? ターミナル 期限は?",
-      "    > 期限は?の箇所",
-      "! ターミナル 直して",
-      "    > 直しての箇所",
-      "送る (送り先: 決済 / Claude Code)",
-      "1  全部送る (2 件)",
-      "2  質問だけ送る (1 件)",
-      "3  指示だけ送る (1 件)",
-    ],
-    cursor: ["? ターミナル 期限は?", "    > 期限は?の箇所"],
-  },
-  {
-    row: "スレッド 2 件 (動いているもの 1 件)",
-    view: "stock-thread-list",
-    list: "スレッド: 決済",
-    texts: [
+it("thread.list で右にスレッドの一覧が開き、続けて j で一覧の行を移れる", async () => {
+  const controller = await openConversation("/conversations/c", "調べました");
+
+  await act(() => controller.run("thread.list", controller.context()));
+  const window = await waitFor(() => {
+    const found = itemWindow("スレッド: 決済");
+    expect(itemTexts(found)).toEqual([
       "進行中 1",
       "作業中 前提のスレッド 前提のスレッドの箇所 回答はまだありません",
       "終了 1",
       "✓ 別の問い 0秒前",
-    ],
-    cursor: ["作業中 前提のスレッド 前提のスレッドの箇所 回答はまだありません", "✓ 別の問い 0秒前"],
-  },
-])(
-  "直近の「$row」の行で Enter を押すと、右にその一覧が開き、続けて j で一覧の行を移れる",
-  async ({ row, view, list, texts, cursor }) => {
-    const controller = await openRecent("/conversations/c", "調べました");
+    ]);
+    return found;
+  });
+  const before = cursorText(window);
+  await pressOnActive("j");
 
-    await enterOn(row);
-    const window = await waitFor(() => {
-      const found = itemWindow(list);
-      expect(itemTexts(found)).toEqual(texts);
-      return found;
-    });
-    const before = cursorText(window);
-    await pressOnActive("j");
+  expect({ right: controller.right.current, before, after: cursorText(window) }).toEqual({
+    right: { view: "stock-thread-list", target: "c" },
+    before: "作業中 前提のスレッド 前提のスレッドの箇所 回答はまだありません",
+    after: "✓ 別の問い 0秒前",
+  });
+});
 
-    expect({ right: controller.right.current, before, after: cursorText(window) }).toEqual({
-      right: { view, target: "c" },
-      before: cursor[0],
-      after: cursor[1],
-    });
-  },
-);
+it("スレッドの会話を主のウィンドウに開いてストックを開こうとすると、会話を開くよう知らせ、右はタイムラインのまま残る", async () => {
+  const controller = await openConversation("/conversations/t1", "前提の答え");
+  act(() => controller.openRight({ view: "timeline", target: "t1" }, { focus: false }));
 
-it("スレッドの会話を主のウィンドウに開いて直近の「ストック 2 件」の行で Enter を押すと、会話を開くよう知らせ、右は直近のまま残る", async () => {
-  const controller = await openRecent("/conversations/t1", "前提の答え");
-
-  await enterOn("ストック 2 件");
+  await act(() => controller.run("stock.list", controller.context("main")));
 
   expect({
     notice: controller.snapshot().notice?.message,
     right: controller.right.current,
-  }).toEqual({ notice: "会話を開いてから使えます", right: { view: "recent", target: "t1" } });
+  }).toEqual({ notice: "会話を開いてから使えます", right: { view: "timeline", target: "t1" } });
 });

@@ -172,8 +172,7 @@ const server = serve(
       }),
       recap: createRecapDependencies(
         () => getDatabase().db,
-        (id) =>
-          getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["recap"] }),
+        (id) => getWsHub().conversationRead(id),
         (parentId) =>
           getWsHub().notice({
             kind: "conversation_parts",

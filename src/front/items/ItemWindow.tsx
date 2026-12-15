@@ -851,6 +851,9 @@ export function ItemWindow({
         const line = row?.dataset.line;
         const offset = row ? row.getBoundingClientRect().top - top : 0;
         return () => {
+          if (!preserveRowPosition)
+            for (const element of rows)
+              model.measure(Number(element.dataset.line), element.offsetHeight);
           const same = line && scroller.querySelector<HTMLElement>(`[data-line="${line}"]`);
           if (!same) return;
           const rect = same.getBoundingClientRect();

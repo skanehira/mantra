@@ -35,6 +35,9 @@ import {
 } from "../../lib/conversation/lines";
 import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
+import { reportTime } from "../../lib/timeline-lines";
+import { noTimelineFeed, timelineChanged } from "./ReadScreens";
 import type { RecapApi } from "../../lib/recap/api";
 import { openPosition } from "../../lib/recap/open-position";
 import {
@@ -106,8 +109,9 @@ export type PhoneConversationServices = {
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
   api: Pick<ConversationApi, "upload">;
-  recap: Pick<RecapApi, "read" | "recent">;
+  recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
+  watchTimeline?: LifecycleFeed;
   unsent: UnsentStore;
   env: ConversationEnvironment;
   storage: TabStorage;
@@ -1645,55 +1649,65 @@ function SkillSheet({
   );
 }
 
-function QuestionBand({
+function RecapBand({
   conversation,
-  stocked,
+  navigation,
 }: {
   conversation: PhoneConversation;
-  stocked: number;
+  navigation: PhoneNavigation;
 }) {
-  const store = conversation.store;
-  const [open, setOpen] = useState(false);
-  const lastSeq = store.receivedThrough();
-  const { data } = useSWR(["phone-recap", store.id, lastSeq], () =>
-    conversation.services.recap.recent(store.id),
+  const { services, store } = conversation;
+  const progress = services.progress;
+  const { data } = useLifecycleData(
+    progress ? ["phone-recap", store.id] : null,
+    () => progress!({ kind: "conversation", id: store.id }),
+    services.watchTimeline ?? noTimelineFeed,
+    `conversation:${store.id}`,
+    timelineChanged,
   );
-  const questions = data?.questions ?? [];
-  const drafting = store.draft.content().text.trim() !== "";
-  if (questions.length === 0 && stocked === 0 && !drafting) return null;
-  const label = [
-    questions.length ? `判断すること ${questions.length}` : null,
-    stocked ? `ストック ${stocked}` : null,
-    drafting ? "書きかけあり" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const working = useSyncExternalStore(
+    store.subscribe,
+    () => store.snapshot().data?.conversation.runState === "working",
+  );
+  const recap = data?.timeline?.recap;
+  if (!recap) return null;
+  const label = (text: string) => (
+    <span className="w-12 shrink-0 text-[12px] font-bold text-muted">{text}</span>
+  );
   return (
-    <div className="shrink-0 border-b border-line bg-[color-mix(in_srgb,var(--color-wait)_9%,white)]">
+    <div className="shrink-0 border-b border-line bg-surface">
       <button
         type="button"
-        aria-expanded={open}
-        className="min-h-11 w-full px-4 text-left text-[13px] font-bold text-wait"
-        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
+        onClick={() =>
+          navigation.openOverlay({
+            kind: "timeline",
+            target: { kind: "conversation", id: store.id },
+          })
+        }
       >
-        {label}
+        <span className="min-w-0 flex-1 text-[13px] leading-5">
+          <span className="flex gap-2">
+            {label("目的")}
+            <span className="line-clamp-1">{recap.purpose}</span>
+          </span>
+          <span className="mt-0.5 flex gap-2">
+            {label("現状")}
+            <span className="line-clamp-2">
+              {working ? <span className="font-bold text-doing">(作業中) </span> : null}
+              {recap.status}
+            </span>
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <span aria-hidden="true" className="text-[18px] leading-5 text-muted">
+            ›
+          </span>
+          <span className="text-[11px] whitespace-nowrap text-muted">
+            {reportTime(recap.at, new Date(services.env.now()))}
+          </span>
+        </span>
       </button>
-      {open
-        ? questions.map((question) => (
-            <SheetButton
-              key={question.id}
-              label={question.text.split("\n")[0]}
-              onPress={() => {
-                setOpen(false);
-                const number = question.id.split(":").at(-1);
-                (
-                  document.getElementById(`event-${question.seq}-${number}`) ??
-                  document.getElementById(`event-${question.seq}`)
-                )?.scrollIntoView?.({ block: "start" });
-              }}
-            />
-          ))
-        : null}
     </div>
   );
 }
@@ -2188,7 +2202,7 @@ function ConversationView({
                   </>
                 }
               />
-              <QuestionBand conversation={conversation} stocked={stockCount(stock)} />
+              {parent ? null : <RecapBand conversation={conversation} navigation={navigation} />}
               <main
                 ref={(element) => conversation.followTail(element)}
                 className="min-h-11 flex-1 overflow-y-auto"

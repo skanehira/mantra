@@ -1,0 +1,1 @@
+ALTER TABLE `timeline_reports` ADD `recap` text;
