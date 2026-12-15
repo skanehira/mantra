@@ -116,7 +116,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `closed_at` (issue を作った会話を自動で閉じる) | ランナー | 番の終わりの記録と同じトランザクションで書く (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
-| `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「定期レポートの生成」) |
+| `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `task_categories` | ランナー | 小さいモデルで振り分けたタスクの分類を書く (`features/stats.md`「分類の振り分け」) |
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
@@ -124,7 +124,6 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
 | `pending_answers` の保存 | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、プロバイダーの変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
-| `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー | 開発者の操作。立てるだけで戻さないので、ランナーの書き込みとぶつからない (`features/recap.md`「質問を判断済みにする」) |
 | `drafts` の通常の保存と貼り付けた画像のファイル | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
 | ツールの結果の画像のファイル | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」) |
 | 差し戻しを受理したときの `drafts` の初期化 | ランナー | 受理と同時に、送った版だけを空にする (`features/design-review.md`「差し戻し」) |
@@ -286,7 +285,7 @@ type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string; issue_id: string | null }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number }
-  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "timeline")[] }
+  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "timeline")[] }
   | { kind: "conversation_auto_closed"; conversation_id: string; closed_at: number }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "issue"; issue_id: string; project_id: string; seq: number }
@@ -302,13 +301,13 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程)
+- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程)
 - `conversation_auto_closed` は、issue を作った会話をランナーが自動で閉じたときに、`auto_closed` の記録の `conversation` より先に出す。画面のサーバーは、会話とスレッドの通知を取り下げ、続けて会話の worktree を消す (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」「閉じた会話の worktree を消す」)
 - ランナーは、`settings` の `usage.windows` か `usage.windows.codex` を書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `improvement` は、改善案を足したときと、改善案の状態か `error` か `regenerating_since` を書き替えたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
-- AI がツールで渡した質問を質問の一覧に足したときも、`conversation_parts` (`recap`) を出す (`features/recap.md`「質問の受け取り」)
+- AI がツールで渡した質問を質問の一覧に足しても、`conversation_parts` は出さない。一覧は番の終わりの `run_state` の変化で読み直す (`features/recap.md`「質問の受け取り」)
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `issue` は、`issue_events` に記録を足したときに出す (状態の移り変わり、`worktree_kept` など)。`seq` は `issue_events.seq` である
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 設計書を反映できなかった、預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
@@ -880,7 +879,6 @@ type ClientMessage =
 | `queue` | 届く前の指示 | ランナー、画面のサーバー (編集と取り消し) |
 | `answers` | 送る前の回答 | ランナー、画面のサーバー (保存) |
 | `draft` | 書きかけの入力 (`features/conversation.md`) | 画面のサーバー、復帰の書き換えを確定したランナー |
-| `recap` | 直近と質問の一覧 (`features/recap.md`) | ランナー (質問を足したとき)、画面のサーバー (質問を判断済みにしたとき) |
 | `stock` / `threads` | ストック、スレッド (`features/stock-thread.md`) | ランナー、画面のサーバー |
 | `timeline` | 計画・タスクの履歴・相談・定期レポート (`features/work-monitor.md`「タイムラインの更新」) | ランナー、画面のサーバー (ランナーとの再接続) |
 | `status_line` | ステータスラインの値 (`features/status-line.md`) | ランナー |
@@ -905,7 +903,7 @@ type ClientMessage =
   | `conversation_parts` で、上に当たらない | 出す |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
-- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
+- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
 - 画面のサーバーは、ターミナルの新しいシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
 - 画面は `event` の `seq` が飛んだら (受け取った最大の `seq` + 1 でない)、間の分を API で読み直す
@@ -1030,7 +1028,7 @@ Claude Code の実物 (`ClaudeAgentSdk`) の決まりは次のとおりである
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` と `settings.enabledPlugins` も渡す (`features/harness.md`「実行に渡すもの」)。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
 | 1 回きりの呼び出し | `query` を、`CompleteParams.model` に応じたモデルと effort (`small` は `haiku` と `low`、`medium` は `sonnet` と `medium`、`large` は `opus` と `high`。`features/provider.md`「プロバイダーとモデルの選び方」)、`tools: []`、`settingSources: []`、`persistSession: false`、`maxTurns: 1` と `title` を付けて呼び、最後の発言の文字を返す (FEASIBILITY.md「PoC 結果 > summary-ai-cost」)。モデルの大きさも同じ表に従う |
-| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「ハーネスの差分の検査」) |
+| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「ハーネスの差分の検査」) |
 
 1 つの会話の実行 (`AgentSession`) は、最初の指示を送るときに開き、番が終わっても閉じない。会話を手放すときか、作業場所が変わったときに閉じる。作業場所が変わったときは、古い出力の消費を終えてから、保存した会話の識別子で現在の作業場所に開き直す。ランナーは会話ごとに操作を 1 列に並べて処理し、同じ会話の実行を 2 つ開かない。
 

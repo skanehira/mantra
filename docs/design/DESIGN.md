@@ -115,7 +115,7 @@ flowchart LR
 - 会話の AI は、判断を求めるときにアプリのツールで質問を 1 件ずつ渡す。スレッドの AI だけは、判断を求める文を発言に書く。ランナーは、成功したツールの結果を記録するときに、渡された文をそのまま質問の一覧に足す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
 - どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、会話の種類に合う質問の渡し方を示す (`features/recap.md`「判断の求め方の指示」)
 - ランナーはどの会話でも、開始時と再開時に履歴ツールと共通の指示を AI に渡す。過去の決定やその理由、作業の流れが分からないときは、推測したり開発者に聞き直したりする前に履歴を調べるよう指示する。AI は `history_search` で同じ会話の発言を探し、`history_read` でその発言と前後のやり取りを読める (BR-131、`features/issue.md`「AI に渡すツール」)
-- 開発者が始めた会話の題名は、最初の指示を、ツールを持たない小さいモデルの別の実行で要約して付ける。開発者はどの会話の題名も変えられる (`features/conversation.md`「会話の題名」)。小さいモデルは、その会話のプロバイダーのものを使う (`features/provider.md`「プロバイダーとモデルの選び方」)。タイムラインの定期レポートも、作業の記録を同じプロバイダーの小さいモデルに渡して作る (`features/work-monitor.md`「定期レポートの生成」)
+- 開発者が始めた会話の題名は、最初の指示を、ツールを持たない小さいモデルの別の実行で要約して付ける。開発者はどの会話の題名も変えられる (`features/conversation.md`「会話の題名」)。小さいモデルは、その会話のプロバイダーのものを使う (`features/provider.md`「プロバイダーとモデルの選び方」)。タイムラインの定期レポートと会話の概要も、作業の記録を同じプロバイダーの小さいモデルに 1 回だけ渡して作る (`features/work-monitor.md`「概要と定期レポートの生成」)
 
 ## 開発・検証コマンド
 
@@ -185,7 +185,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `cli_session_imports` | `id`、`project_id`、`provider`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
 | `cli_session_workspaces` | `project_id`、`provider`、`source_session_id`、`worktree_id`、`branch`、`existing_registration`、`creation` | CLI 履歴から作る worktree の予約。Git を操作する前に `creation` へディレクトリの実体、開始コミット、予約固有のロック理由を保存する。引き継ぎが確定すると予約を削除する |
 | `conversation_events` | `conversation_id`、`seq`、`type`、`payload`、`sdk_uuid`、`created_at` | 会話のイベントの記録。画面はこの記録を表示する |
-| `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文を持つ |
+| `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text`、`recap` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文と、同じ呼び出しで作った会話の概要を持つ。`recap` は JSON の文字列で、概要の無い行は null (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `timeline_imports` | `conversation_id`、`journal`、`reports`、`comments` | 旧版から移行した計画の操作・報告・相談。3 列には JSON の配列を保存する |
 | `timeline_entries` | `conversation_id`、`phase`、`seq`、`at`、`tool_use_id`、`agent_id`、`ops` | 会話の計画に当てる操作の記録。1 行が、計画ツールの成功した呼び出し 1 件か、引き継いだ操作 1 件である。タイムラインの木はこの表だけから作る (`features/work-monitor.md`「計画の持ち方」) |
 | `task_categories` | `conversation_id`、`task_id`、`title`、`category`、`failures`、`classified_at` | アプリが小さいモデルで振り分けたタスクの分類。`category` は分類のキーで、振り分けに失敗している間は空。`failures` は続けて失敗した回数 (`features/stats.md`「分類の振り分け」) |
@@ -229,7 +229,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `timeline_imports` は `conversation_id` を主キーとし、会話への外部キーに `ON DELETE CASCADE` を付ける。移行したデータが無い会話には行を作らない
 - 移行先の `journal` の要素は `{ at, toolUseId, agentId?, ops }`。操作の形は `features/work-monitor.md`「タイムラインの読み方」に従う
 - 移行先の `reports` は `{ at, text }`、`comments` は `{ at, taskId, text }` の配列である。各 `at` は元の Unix 時刻のミリ秒で、本文は元の文字列を保存する。元のファイルに相談が無ければ空の配列を保存する
-- `timeline_reports` は `(conversation_id, through_seq)` を主キーにする。同じ末尾の番号を二重に保存しない。会話 ID の外部キーに `ON DELETE CASCADE` を付ける。表示は `created_at`、同時刻なら `through_seq` の降順とする (`features/work-monitor.md`「定期レポートの生成」)
+- `timeline_reports` は `(conversation_id, through_seq)` を主キーにする。同じ末尾の番号を二重に保存しない。会話 ID の外部キーに `ON DELETE CASCADE` を付ける。表示は `created_at`、同時刻なら `through_seq` の降順とする (`features/work-monitor.md`「概要と定期レポートの生成」)
 - 会話イベントの主キーは `conversation_events (conversation_id, seq)` とする。一覧と会話を開くときは、次のインデックスで絞り込む。
   - `conversation_events (conversation_id, type, seq)`
   - `conversations (project_id, closed_at)`、`conversations (issue_id)`、`conversations (parent_conversation_id)`
@@ -316,8 +316,6 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/conversations/:id/answers/send` | 回答をまとめて送る | `features/conversation.md` |
 | POST | `/api/conversations/:id/permissions/:requestId` | 許可の確認に答える | `features/conversation.md` |
 | POST | `/api/conversations/:id/read` | 既読の位置と読んでいた位置を保存する | `features/recap.md` |
-| GET | `/api/conversations/:id/recap` | 直近 (判断待ちの質問の一覧、件数) | `features/recap.md` |
-| POST | `/api/conversations/:id/questions/:questionId/dismiss` | 文章の質問を判断済みにする | `features/recap.md` |
 | GET | `/api/conversations/:id/stock` | ストックの一覧 | `features/stock-thread.md` |
 | POST | `/api/conversations/:id/stock` | ストックに入れる | `features/stock-thread.md` |
 | PATCH | `/api/stock/:id` | ストックを直す | `features/stock-thread.md` |

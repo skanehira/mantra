@@ -382,7 +382,7 @@ Space b (または :convs) で、主のウィンドウ「会話とスレッド�
 9. 削除した会話の worktree を消す (「閉じた会話の worktree を消す」)。スレッドだけを削除したときは、元の会話が使い続けるので何もしない
 
 - 消さないもの: 変更の残る worktree とそのブランチ、アプリが作っていないブランチ、Claude Code の会話の記録と端末のプラグインのファイル、旧版が残した決まったことのファイル (`features/operations.md`「データの置き場所」の `decisions/`)
-- 作成中の定期レポートの打ち切りは `features/work-monitor.md`「定期レポートの生成」に従う
+- 作成中の定期レポートの打ち切りは `features/work-monitor.md`「概要と定期レポートの生成」に従う
 - この会話から作った issue も消さない。`issues.created_conversation_id` はそのまま残し、issue の画面が「作った会話は削除されています」と出す (`features/issue.md`)
 - 確認は y / n で挟む (方針 P6、DESIGN.md「画面の共通の作り」)。確認で y 以外を押したら、何もしない
 

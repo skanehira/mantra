@@ -74,7 +74,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | 改善案の画面 (`features/improvements.md`「画面 (PC)」)、キーの割り当ての画面 (`features/operations.md`「キーの割り当ての設定」) | 通常の部品のページ | 文字の行を持たず、形の違う情報 (カード・注意の囲み・差分の枠・記録中のキー) とボタンを並べる。ボタンは Tab で選び、取り返しのつかない操作の確認は y / n のメッセージ行ではなく、ページの中に「はい (y)」「いいえ (n)」で出す |
 | issue の作成・編集の画面、ヘルプ、利用量、GitHub の issue の取り込み、会話とスレッドの一覧、issue と会話の検索の結果、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 行を選んで開くか操作するだけで、文字の位置で選ばない |
 | 読み込み中の表示 (Skeleton)、描画に失敗したウィンドウの表示、案内の 1 行だけを出すウィンドウ (例: 「プロジェクトを開いてから使えます」)、開く前のツリーと主のウィンドウの仮の表示 | 部品 | 中身を選んで引用しない。どの画面の中でも同じ作りで出す |
-| 右のウィンドウの直近、ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
+| 右のウィンドウのストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
 
 設定と左のツリーでは、ボタンや欄を選ぶとその部品にフォーカスが移る。たとえばプロジェクトを開く操作と配下を展開する操作は、同じ行に並ぶ。行にカーソルを置くだけでは、どちらを実行するか分からない。会話・ファイルなどの引用では、文字の位置を選べるバッファを使う。
 
@@ -156,11 +156,10 @@ type QuoteCardPart = {
   - サブエージェントの表示 (依頼と報告): `features/subagent.md`「操作と画面に起きること」
 - 部品のウィンドウでは、`markdown` の付いた行を「部品のウィンドウの操作」の「Markdown の行を部品で描く」で描く。どの行に付けるかは次の節が決める
   - タイムライン: `features/work-monitor.md`「報告の本文の出し方」
-  - 直近: `features/recap.md`「直近」
   - 差分の表示の動作確認の証跡: `features/pr-review.md`「画面」
   - 設計の表示の修正方針と AI が確かめたい点: `features/design-review.md`「画面」
   - issue の作成・編集の画面の本文: `features/issue.md`「作成・編集の画面」
-- 部品のウィンドウでは、`markdown` の付いた行のうち、`seq` と `id` がどちらも同じで続く行を 1 つのかたまりにする。`id` の無い行どうしは同じ `id` として扱う。例: 直近では、同じ発言から取った 2 つの質問は `seq` が同じでも `id` が違うので、別々のかたまりになる。同じ `id` で続く行は、描き直しの鍵とカーソルを追う先もかたまりで 1 つにする
+- 部品のウィンドウでは、`markdown` の付いた行のうち、`seq` と `id` がどちらも同じで続く行を 1 つのかたまりにする。`id` の無い行どうしは同じ `id` として扱う。例: 2 つの行が同じ発言から取った別々の項目なら、`seq` が同じでも `id` が違うので、別々のかたまりになる。同じ `id` で続く行は、描き直しの鍵とカーソルを追う先もかたまりで 1 つにする
 
 | 種類 | 用途 | 見た目 | カーソル |
 | --- | --- | --- | --- |
@@ -284,7 +283,7 @@ type ColumnDef = {
 部品のウィンドウは、行の情報の配列を部品の中に持ち、下の表の操作と、渡された `lines`・`ready` でその配列を変える。
 
 - 渡された `lines` か `ready` が前の値と違えば、描く前にその行で全体を置き換える。カーソルは `replaceAll` と同じに動く。そのため、部品のウィンドウの画面は、新しい行を `lines` に渡し直すだけで書き換えられる
-- 下の表の操作で書き換える画面 (例: 直近の右のウィンドウ) は、開いたときの行を同じ配列のまま渡し続ける。渡し直すと、操作で書いた行がその行で置き換わる
+- 下の表の操作で書き換える画面は、開いたときの行を同じ配列のまま渡し続ける。渡し直すと、操作で書いた行がその行で置き換わる
 - 置き換えに伴って外へ知らせること (位置の記憶、モードの変更、履歴の復元の再試行) は、描き終えた後に送る。描いている途中にほかの部品を描き直させないためである
 - 行の部品は `id` (無ければ配列の位置) を鍵にし、変わった行だけを描き直す
 - 描く行は、見えている範囲とその前後 100 行に絞る。行の高さは描いたときに測り、描かない行は測った高さか、測っていなければ行の高さの既定の値で場所を取る。1 万行のウィンドウでも、j / k の応答をキーから 0.1 秒以内に保つためである (BR-072)
@@ -315,7 +314,7 @@ type BufferProps = {
 | `replace(from, to, lines)` | 選択肢の選んだ印、ツールの結果の差し込み、畳んだ差分を開く | 範囲の中にあれば、同じ行番号 (範囲の新しい最後の行までに詰める) と同じ桁に置く。範囲の外なら、文字の変更に合わせて動く |
 | `setTail(part, lines)` | 末尾の区画の 1 つを丸ごと置き換える (「末尾の区画」) | `replace` と同じ |
 | `replaceAll(lines, options?)` | 一覧の並べ替え、画面の読み直し。`options.ready` は、その行を履歴の復元に使えるか。既定は `true`。バッファのウィンドウでは文字の変わった行だけを替え、表示の位置を保つ (上の 8) | 前の行と同じ `id` の行へ移る。無ければ同じ行番号に詰めて置く (BR-083) |
-| `jumpTo(line)` | 直近の質問、引用の箇所、検索の結果の行へ移る | その行へ移る。移る前の位置をジャンプの履歴に積む (「ジャンプの履歴」) |
+| `jumpTo(line)` | 引用の箇所、検索の結果の行へ移る | その行へ移る。移る前の位置をジャンプの履歴に積む (「ジャンプの履歴」) |
 | `pushJump(line)` | 移らずに、位置をジャンプの履歴に積む (例: 前回読んでいた位置) | 動かさない |
 | `findSeq(seq, seqLine?)` | イベントの `seq` (と何行目か) から行番号を求める | 動かさない。無ければ `null` を返す |
 
@@ -552,7 +551,7 @@ issue の項目は部品のウィンドウの `field` の行で編集する。�
 | 主のウィンドウ (設計と差分) | 中央、残りの幅いっぱい | issue の設計と差分の表示 | 部品 | 14px / 26px |
 | 主のウィンドウ (会話と文書) | 中央、残りの幅いっぱい | 会話、ファイル | バッファ | 15px / 24px |
 | 主のウィンドウ (会話の横のファイル) | 会話の画面の主のウィンドウを左右に分けた右側。既定は半分で、境目のドラッグで変えられる (`features/files.md`「会話の横に開く」) | gf などで会話の画面から開いたファイル | バッファ | 15px / 24px |
-| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | 直近、ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
+| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
 | 右のウィンドウ (スレッドとサブエージェント) | 右のウィンドウと同じ | スレッドの本文、サブエージェントの表示 | バッファ | 13px / 22px |
 | 入力欄 | ウィンドウの下。開いたときだけ出す (`i`、入力欄を開くメニューの行) | 指示、質問、issue の本文、差し戻しの理由 | 編集できるバッファ | 15px / 24px |
 
@@ -580,7 +579,6 @@ issue の項目は部品のウィンドウの `field` の行で編集する。�
 - `Ctrl+h` か `-` で 1 つ前の表示へ戻る。積んだ表示が無ければ閉じる
 - `q` か `:q` で閉じ、積んだ順も消す。閉じたら主へフォーカスを戻す。主の表示が準備中なら、準備が済んだ時点で戻す
 - 移った先が会話・issue・ファイルの画面なら、右のウィンドウを保ち、移った先の中身に切り替える。それ以外の画面へ移ると閉じる。ファイルの画面は、ファイルの表示の画面 (会話の範囲の `/conversations/:id/file` とプロジェクトの範囲の `/projects/:id/file`) である。検索の結果と差分の一覧の画面、プロジェクトの画面 (ボード) は含めない (`features/files.md`「ファイルの範囲」)。プロジェクトの範囲のファイルの表示の画面へ移るときに保つのはファイルツリーだけで、ほかの表示は閉じる。ほかの表示は会話を前提に作られているためである
-- 直近は例外で、別の会話へ移ると閉じる。移った先で開き直すかは `features/recap.md` が決める
 - サブエージェントの一覧と表示も例外で、別の会話へ移ると閉じ、積んだ順からも外す。中身がその会話の記録だけから作られるためである (`features/subagent.md`)
 - ファイルツリーも例外で、範囲の無い issue の画面へ移ると、今の表示がファイルツリーなら右のウィンドウを閉じ、積んだ順のファイルツリーも外す (`features/files.md`「ファイルツリー」)
 - 主のウィンドウで押した `q` でも、右のウィンドウを閉じる
@@ -859,7 +857,6 @@ type KeymapEntry = {
 | `Space s g` | `stock.publish` | ストックの指示を PR のレビューコメントとして GitHub に投稿する | Normal (カーソルの指示)、行単位の選択 (選んだ範囲の指示)。どちらもストックの一覧 | `pr-review` |
 | `Space r` | `thread.list` | スレッド | Normal | `stock-thread` |
 | `Space a` | `subagent.list` | サブエージェントの一覧 | Normal (会話) | `subagent` |
-| `Space i` | `recap.recent` | 直近 | Normal (会話) | `recap` |
 | `Space t` | `timeline.open` | タイムライン | Normal | `work-monitor` |
 | `Space e` | `files.tree` | ファイルツリー | Normal | `files` |
 | `Space /` | `files.grep` | ファイルの中身を検索する | Normal | `files` |
@@ -902,7 +899,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | Space のあと | 割り当て (このうち今の画面で動くものだけを候補に出す) |
 | --- | --- |
-| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、i 直近、t タイムライン、e ファイル、/ 中身を検索、f issue と会話を検索、n 会話を始める、, 会話の設定、b 会話とスレッドの一覧、z 会話を締めくくる、o issue を作る、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
+| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、t タイムライン、e ファイル、/ 中身を検索、f issue と会話を検索、n 会話を始める、, 会話の設定、b 会話とスレッドの一覧、z 会話を締めくくる、o issue を作る、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
 | `s` | a 全部送る、q 質問だけ送る、c 指示だけ送る、g GitHub に投稿する |
 
 - 候補の並びは、既定の割り当ての順に、設定で足したものを後ろに続ける。続けて押せるキーの組は「+」を付けた名前で出す
@@ -968,7 +965,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`stock.publish`、`thread.list`、`subagent.list` |
-| 状況を思い出す | `recap.recent` |
 | そのほか | `menu.prev`、`menu.next`、`cmdline`、`issue.new`、`timeline.open`、`timeline.next`、`timeline.prev`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |
@@ -1462,7 +1458,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 ジャンプの履歴は、タブごとに画面の URL・ウィンドウ・位置の組を新しい方から 50 件まで積む。Vim の既定の `Ctrl+o` は、この動きで置き換える。
 
-- `jumpTo(line)` は、カーソルをその行へ移し、移る前の位置を積む。直近の質問、引用の箇所、検索の結果の行へ移るときに使う
+- `jumpTo(line)` は、カーソルをその行へ移し、移る前の位置を積む。引用の箇所、検索の結果の行へ移るときに使う
 - `pushJump(line)` は、カーソルを動かさずに位置を積む。会話を開いたときの前回読んでいた位置が、この形である (`features/recap.md`)
 - 別の画面へ移る動作 (ファイルの画面で開く `gf`、横のファイルの `Ctrl+w o`、検索の結果の行の Enter、ストックの引用の箇所) は、移る前の位置を積む。会話の横に開く `gf` も、画面は移らないが、会話のウィンドウの位置を積む。横のファイルで Ctrl+o を押すと、その位置へ戻る (`features/files.md`「会話の横に開く」)
 - 統計の画面の呼び出し・タスク・回の行で Enter を押して会話を開くときは、統計の画面の URL を積む。統計の画面は行を持たないので、選んでいた行は統計の画面が覚えた行で戻す (`features/stats.md`「統計の画面」)
@@ -1571,6 +1567,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 入力欄に補完のウィンドウを組み込む (語の種類を受け取る、`prompt-completion` のキーを先に受ける、Ctrl+e で閉じた語を覚える)。本文が `/` で始まる 1 語のときに Tab で候補を順に入れる処理を消す | UI | `src/front/buffer/PromptEditor.tsx`、`src/front/buffer/controller.ts` | 足す |
 | プロジェクト登録はブラウザのパス欄で補完を使う。Vim の入力欄から登録用の改行制限と Insert の Enter で送る分岐を外す | UI | `src/front/components/WorkspacePicker.tsx`、`src/front/buffer/PromptEditor.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx` | 足す |
 | `prompt.complete` の動作と既定の割り当て (Tab) とヘルプの行を消す | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts`、`src/front/buffer/controller.ts` | 足す |
+| `recap.recent` の動作と既定の割り当て (`Space i`) と、ヘルプの節「状況を思い出す」を消す。保存済みの設定にこの動作を指す行があれば、「設定の `entries` のうち、無い動作を指す行」と同じに飛ばす | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 補完のウィンドウを置く処理 (`measure`) で、語の書き出しの文字とカーソルの位置の上端と下端 (`coordsAtPos`)、本文の見える範囲、画面の下端を読み、置き場所の計算に渡す。ウィンドウが出ているあいだは、本文のスクロール、入力欄の枠の大きさの変化 (`ResizeObserver`)、ブラウザの窓の大きさの変化でも置き直す | UI | `src/front/buffer/PromptEditor.tsx` | 足す |
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |

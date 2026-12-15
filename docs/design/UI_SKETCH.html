@@ -1196,6 +1196,42 @@ const TASK_TREE = [
   { k: "head", t: "操作" },
   { k: "action", t: "続きを依頼する", act: "continue" },
 ];
+/* タイムラインの先頭の概要 (features/work-monitor.md「概要の出し方」)。定期レポートと同じ呼び出しで 3 分ごとに書き直す */
+const TL_RECAP = {
+  purpose: "注文 CSV を Excel で開いたときに文字化けしないようにする (#43)",
+  status: "文字コードの判定と書き出しの正常系が終わり、BOM 付きのときを実装しています。",
+  decisions: ["書き出しは UTF-8 の BOM 付きにする", "文字コードを判定できないときは Shift_JIS とみなす"],
+  pending: [],
+  next: ["BOM 付きのときのテストを書く", "止まっている Excel での確認をやり直す"],
+  at: "13:42",
+};
+const recapRows = (r, working) => [
+  rkv("目的", r.purpose), rkv("現状", (working ? "(作業中) " : "") + r.status),
+  ...[["決定事項", r.decisions], ["確認待ち", r.pending], ["次の作業", r.next]].flatMap(([h, xs]) => xs.length ? xs.map((t, n) => rkv(n ? "\u00a0" : h, "- " + t)) : [rkv(h, "ありません")]),
+];
+const TASK_TREE_RECAP = [
+  { k: "head", t: `概要  (${TL_RECAP.at} にまとめた)`, change: "recap:概要を先頭に" },
+  ...recapRows(TL_RECAP, true),
+  { k: "gone", t: "" },
+  { k: "head", t: "計画", change: "recap:見出しで分ける" },
+  ...TASK_TREE.slice(0, TASK_TREE.findIndex((l) => l.k === "head" && l.t.startsWith("報告"))),
+  { k: "head", t: "報告 (3 分ごと)" },
+  { k: "note", t: "13:42" },
+  { k: "text", t: "• 書き出しの正常系を実装し、テストが通った", change: "recap:進んだことだけ" },
+  { k: "note", t: "13:39" },
+  { k: "text", t: "• 文字コードの判定を終え、CSV の書き出しを始めた" },
+  { k: "head", t: "操作" },
+  { k: "action", t: "続きを依頼する", act: "continue" },
+];
+const TASK_TREE_RECAP_EMPTY = [
+  { k: "head", t: "概要", change: "recap:まだ無いとき" },
+  { k: "note", t: "概要はまだありません。AI が作業を始めると、3\u00a0分ごとにまとめます。" },
+  { k: "gone", t: "" },
+  { k: "head", t: "計画" },
+  { k: "note", t: "タスクの木はまだありません。AI が計画を立てると、ここに出ます。" },
+  { k: "head", t: "報告 (3\u00a0分ごと)" },
+  { k: "note", t: "報告はまだありません" },
+];
 const TASK_DETAIL = [
   rkv("タスク", "CSV の書き出し"), rkv("状態", "進行中"), rkv("進み", "1 / 2"), { ...rkv("時間", "25分"), change: "task-time:時間の行" }, rkv("重み", "3"), rkv("説明", "判定した文字コードで CSV を書き出す"), rkv("メモ", "正常系のテストが通った"),
   { k: "head", t: "コメント" },
@@ -1209,7 +1245,7 @@ const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を
 const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space b": "conversation.list", "Space z": "conversation.close",
   "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
   "Space q": "stock.question", "Space c": "stock.instruct", "Space l": "stock.list", "cc / dd": "item.edit / item.delete", "u": "item.undo", "]c / [c": "mark.next / mark.prev", "Space s a": "stock.send.all",
-  "Space r": "thread.list", "Space a": "subagent.list", "Space i": "recap.recent", "Space o": "issue.new", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
+  "Space r": "thread.list", "Space a": "subagent.list", "Space o": "issue.new", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
   "Space k": "worktree.list", "Space g": "terminal.open", "Ctrl+]": "terminal.normal" };
 /* ステータスライン (features/status-line.md)。会話を出している画面は全要素、ほかの画面は利用枠だけ */
 /* Claude Code と Codex のプロジェクトがどちらもあるときの見本 (features/status-line.md「出す要素と書式」)。会話の画面はその会話のプロバイダーの値に名前を付ける */
@@ -1259,8 +1295,6 @@ const HELP = [
   hk("]c / [c", "次 / 前の印へ"), hk("Space s a", "ストックを全部送る"), hk("Space s q", "質問だけ送る", "会話", "stock.send.questions"),
   hk("Space s c", "指示だけ送る", "会話", "stock.send.instructions"),
   hk("Space s g", "GitHub に投稿する", "範囲選択", "stock.publish"), hk("Space r", "スレッド"), hk("Space a", "サブエージェントの一覧", "会話"),
-  { k: "head", t: "状況を思い出す" },
-  hk("Space i", "直近 (判断すること、書きかけ)", "会話"),
   { k: "head", t: "そのほか" },
   hk("Space o", "issue を作る"), hk("Space t", "タイムライン"), hk("Space e", "ファイルツリー"), hk("Space /", "ファイルの中身を検索"), hk("Space f", "issue と会話を検索"), hk("Space u", "通知の領域へ移る", "どこでも", "notifications.open"),
   hk("Space k", "worktree"), hk("Space g", "ターミナル"), hk("Ctrl+]", "Normal へ戻る", "ターミナル"),
@@ -1721,7 +1755,6 @@ const KEYS = [
   ["]c", "nextMark", "normal"], ["[c", "prevMark", "normal"], ["q", "closeRight", "normal"], ["<C-o>", "jumpBack", "normal"], ["zo", "qjOpen", "normal"], ["zc", "qjClose", "normal"], ["<C-h>", "rback", "normal"],
   ["<C-w>h", "winLeft"], ["<C-w>l", "winRight"], ["<C-w>k", "winUp"], ["<C-w>j", "winDown"], ["<C-w><C-h>", "winLeft"], ["<C-w><C-l>", "winRight"],
   ["<Space>q", "question"], ["<Space>c", "instruct"], ["<Space>sq", "sendq"], ["<Space>sc", "sendc"], ["<Space>sa", "senda"],
-  ["<Space>i", "recent"],
   ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>b", "convs"], ["<Space>z", "closeconv"], ["<Space>,", "providerMenu"], ["<Space>k", "worktree"],
   ["<Space>h", "home"], ["<Space>o", "issueForm"], ["<Space>g", "terminal"], ["<Space>/", "grep"], ["<Space>f", "search"], ["<Space>n", "starter"], ["<Space>u", "notifications"], ["<Space>w", "workspaceSelect"], ["<Space>p", "switcher"], ["<Space>m", "treeToggle"], ["<Space>x", "stop"],
 ];
@@ -1733,7 +1766,7 @@ const WHICH = [
   ["q", "質問", "stock.question"], ["c", "指示", "stock.instruct"], ["l", "ストック"],
   ["sa", "全部送る"], ["sq", "質問だけ送る", "stock.send.questions"], ["sc", "指示だけ送る"],
   ["sg", "GitHub に投稿する", "stock.publish"],
-  ["r", "スレッド"], ["a", "サブエージェント"], ["i", "直近"], ["t", "タイムライン", "timeline.open"],
+  ["r", "スレッド"], ["a", "サブエージェント"], ["t", "タイムライン", "timeline.open"],
   ["e", "ファイル"], ["/", "中身を検索"], ["f", "issue と会話を検索"],
   ["n", "会話を始める", "conversation.new"], ["b", "会話とスレッドの一覧", "conversation.list"],
   ["z", "会話を締めくくる"], [",", "会話の設定"], ["o", "issue を作る"], ["k", "worktree"],
@@ -3562,6 +3595,7 @@ function PC() {
   const [showUserMd] = useState(() => once("pc.userMd") ?? false);
   /* 送った指示の引用の畳みを開いたか (タブごと) */
   const [qjAll, setQjAll] = useState(false);
+  const [tlRecapEmpty] = useState(() => once("pc.tlRecapEmpty") ?? false);
   const [sideFile, setSideFile] = useState(() => once("pc.sideFile") ?? null);
   const [openResults, setOpenResults] = useState(() => once("pc.openResults") ?? {});
   const resultOpen = (l) => Boolean(openResults[l.resultKey]);
@@ -3809,11 +3843,7 @@ function PC() {
   };
   const askClose = (g, title, from) => { const items = leftoversOf(g); if (items.length) setCloseAsk({ go: g, title, from, items, working: items.some(([n]) => n === "AI の作業") }); else closeNow(g, title, from); };
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
-  const rightLines = right === "recent"
-    ? [{ k: "head", t: "判断すること  2" }, { k: "wait", t: CONV[at("q1")].t, jump: at("q1"), change: "17:Markdown で描く" }, { k: "wait", t: CONV[at("q2")].t, jump: at("q2"), change: "17:Markdown で描く・dd で外す" },
-       ...(stockHere.length || live.length || DRAFT[key] ? [{ k: "head", t: "書きかけ" }] : []), ...(stockHere.length ? [{ k: "item", t: `ストック ${stockHere.length} 件`, act: "stock" }] : []), ...(live.length ? [{ k: "item", t: `進行中のスレッド ${live.length} 件`, act: "thread" }] : []), ...(DRAFT[key] ? [{ k: "item", t: "入力の書きかけ (i で続きを書く)" }] : []),
-       ]
-    : right === "stock"
+  const rightLines = right === "stock"
     ? (stockHere.length ? [...stockHere.flatMap((s) => [{ k: "item", t: `${s.kind === "質問" ? "?" : "!"} ${span(s)}  ${s.text}`, stock: s.id }, ...s.quote.slice(0, 2).map((q) => ({ k: "tool", t: `    > ${q.replace(/^\[[ x]\] /, "")}`, stock: s.id }))]),
         { k: "head", t: `送る  (送り先: ${dest})` }, { k: "action", t: "全部送る", act: "senda" }, { k: "action", t: "質問だけ送る", act: "sendq" }, { k: "action", t: "指示だけ送る", act: "sendc" }]
         : [{ k: "note", t: dest ? "この会話のストックはありません。" : "会話か issue を開くと、ストックを使えます。" }, { k: "note", t: "箇所を v か V で選び、Space q (質問) か Space c (指示) を押します。" }])
@@ -3831,7 +3861,7 @@ function PC() {
       ]
     : right === "timeline" || right === "task"
     ? [...(timelineErrorRow ? [timelineErrorRow] : []),
-       ...(timelineReadError === "empty" ? [] : right === "timeline" ? TASK_TREE : TASK_DETAIL)]
+       ...(timelineReadError === "empty" ? [] : right === "timeline" ? (tlRecapEmpty ? TASK_TREE_RECAP_EMPTY : TASK_TREE_RECAP) : TASK_DETAIL)]
     : right === "files" ? (longTitle ? [...FILES.slice(0, 6), LONG_FILE, ...FILES.slice(6)] : FILES)
     : right === "messages" ? (msgLog.length ? msgLog.map((m) => ({ k: m.kind === "error" ? "wait" : "text", t: `${m.at}  ${m.kind === "error" ? "! " : ""}${m.t}` })) : [{ k: "note", t: "メッセージはありません" }])
     : right === "worktree" ? [...proj.worktrees.map(([w, br, use]) => ({ k: "wt", cols: [w, br, use], act: "worktree:" + w, wt: w })), { k: "text", t: "" }, { k: "action", t: "worktree を作る", act: "newworktree" }, { k: "note", t: "● は、いま開いている会話か issue が動いている場所です。" }, { k: "note", t: "main はプロジェクトのディレクトリで、worktree を作らない会話はここで動きます。" }]
@@ -3941,7 +3971,7 @@ function PC() {
     else if (a === "draft") { /* 結果は画面に見えるので出さない */ }
     else if (a === "submit") open({ s: "project", project });
     else if (a === "sendq") send("q"); else if (a === "sendc") send("c"); else if (a === "senda") send("a");
-    else if (["stock", "thread", "recent"].includes(a)) openRight(a);
+    else if (["stock", "thread"].includes(a)) openRight(a);
     else if (name === "finish") ask("確定事項", { text: "期限は決済と同じ 30 分とし、設定値から読む", thread: Number(arg) });
     else if (name === "close" && arg) { setThreads((t) => t.map((x) => (String(x.id) === arg ? { ...x, done: true } : x))); showMessage("スレッドを閉じました。元の箇所の印から開けます"); }
     else if (name === "halt") { /* 何もしない (プロトタイプ) */ }
@@ -4144,7 +4174,6 @@ function PC() {
       question: () => (where === "tree" ? showMessage("ツリーには質問を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "質問")),
       instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "指示")),
       sendq: () => send("q"), sendc: () => send("c"), senda: () => send("a"),
-      recent: () => (rich ? openRight("recent") : showMessage(chat ? "プロトタイプでは、この会話の直近を用意していません" : "直近は、会話の表示で使えます")),
       providerMenu: () => { if (where === "main" && (chat || v.s === "issue")) setProviderMenu({}); },
       convs: () => open({ s: "convs" }), closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です。issue は、一覧かプロジェクトの画面で dd を押して取り下げます")),
       home: () => open({ s: "home" }), tree: () => setFocus("tree"), issueForm: () => open({ s: "issueForm" }), terminal: () => { setTermAt(null); open({ s: "terminal" }); },
@@ -4156,7 +4185,7 @@ function PC() {
       switcher: () => { setLeader(""); setSwitchFinder({ query: "", picked: 0, kind: "すべて" }); },
       treeToggle: () => { if (treeOpen && where === "tree") setFocus("main"); setTreeOpen(!treeOpen); },
     };
-    if (where === "prompt" && !["cmd", "winUp", "winLeft", "winRight", "stock", "thread", "recent"].includes(name)) return;
+    if (where === "prompt" && !["cmd", "winUp", "winLeft", "winRight", "stock", "thread"].includes(name)) return;
     (M[name] || (() => openRight(name)))();
   };
   /* 通知の領域を開く・閉じる・選ぶ・消す (notices.md「操作」) */
@@ -4330,12 +4359,12 @@ function PC() {
   useEffect(() => { syncScreen(); }, [hist, right]);
   /* 入力欄が開いて主のウィンドウが縮んでも、カーソルの行が隠れないようにする */
   useEffect(() => { if (!input) return; const t = setTimeout(() => { const w = views.current.main; if (w && !w.item) w.dispatch({ effects: EditorView.scrollIntoView(w.state.selection.main.head, { y: "nearest" }) }); }, 50); return () => clearTimeout(t); }, [input?.uid]);
-  /* 会話を開いたら未読を既読にし、直近を右に出す */
+  /* 会話を開いたら未読を既読にする。右のウィンドウは自動で開かない */
   useEffect(() => {
     setFresh((f) => (chat && !working && (!seen.has(goKey(v)) || f === goKey(v)) ? goKey(v) : null));
-    if (!rich) { if (right === "recent") setRight(null); if (chat && !working) setSeen((s) => new Set(s).add(goKey(v))); return; }
+    if (!rich) { if (chat && !working) setSeen((s) => new Set(s).add(goKey(v))); return; }
     prev.current = views.current.main && !views.current.main.item ? views.current.main.state.doc.line(Math.min(at("lastread") + 1, views.current.main.state.doc.lines)).from : null;
-    if (!seen.has(goKey(v))) { setSeen((s) => new Set(s).add(goKey(v))); setRight("recent"); }
+    if (!seen.has(goKey(v))) setSeen((s) => new Set(s).add(goKey(v)));
   }, [key]);
   const count = (name) => LIST.filter((x) => x.sect === name && !hidden.includes(goKey(x.go))).length;
   const onMode = (where) => (m) => { if (focus === where || m !== "NORMAL") setMode((x) => (x === "COMMAND" || x === "TERMINAL" ? x : m)); };
@@ -4376,7 +4405,7 @@ function PC() {
     : v.s === "improvements" ? [["j / k", "改善案を選ぶ"], ["Tab", "次のボタン"], ["Enter", "押す"], ["-", "戻る"]]
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
-    : chat ? [...(right ? [["Ctrl+w l", "右へ"]] : []), ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ["Space i", "直近"], ...tabHint.slice(0, 1), ["-", "戻る"], ["Space", "ほかのキー"]]
+    : chat ? [...(right ? [["Ctrl+w l", "右へ"]] : []), ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ...tabHint.slice(0, 1), ["-", "戻る"], ["Space", "ほかのキー"]]
     : v.s === "issue" ? [...tabHint, ["Space q", "質問"], ["Space c", "指示"], ["Enter", "選ぶ"], ["-", "戻る"]]
     : v.s === "file" ? [["Space q", "質問"], ["Space c", "指示"], ["Space e", "ファイルツリー"], ["-", "戻る"]]
     : [["Enter", "選ぶ"], ["-", "戻る"], ["Space h", "一覧"], ["Space", "ほかのキー"]];
@@ -4595,7 +4624,7 @@ function PC() {
     </div>
   );
 }
-const RIGHT = { messages: "メッセージ", recent: "直近", stock: "ストック", thread: "スレッド", subagents: "サブエージェント", subagent: "サブエージェント", timeline: "タイムライン", task: "タスクの詳細", files: "ファイル", worktree: "worktree" };
+const RIGHT = { messages: "メッセージ", stock: "ストック", thread: "スレッド", subagents: "サブエージェント", subagent: "サブエージェント", timeline: "タイムライン", task: "タスクの詳細", files: "ファイル", worktree: "worktree" };
 
 
 /* ------------------------------------------------------------------ *
@@ -4902,7 +4931,6 @@ function Phone() {
   const [impCheck, setImpCheck] = useState(() => once("phone.impCheck") || null);
   const [offline] = useState(() => !!once("phone.offline"));
   const [title, setTitle] = useState("");
-  const [fold, setFold] = useState(false);
   const [q, setQ] = useState("");
   const timer = useRef(null);
   /* 取り消せる操作 (AI の停止と送った返事) は、5 秒のあいだ「取り消す」を出す。承認と merge の許可は、押したらすぐに実行する */
@@ -5011,9 +5039,14 @@ function Phone() {
       {s.p === "chat" && (<>
         <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
         {s.x.title === LIST[1].title ? (<>
-        <div className="shrink-0 border-b border-line bg-surface text-[13px]">
-          <button onClick={() => setFold((f) => !f)} aria-expanded={!fold} className="w-full h-11 px-4 flex items-center gap-2 text-left"><span className="font-bold text-wait">判断すること 2</span>{stock.length > 0 && <span className="text-accent font-bold">· ストック {stock.length}</span>}{draft.trim() && <span className="text-muted">· 書きかけあり</span>}<span className={`ml-auto text-muted ${fold ? "" : "rotate-180"}`}><Icon d={ICONS.down} s={5} /></span></button>
-          {!fold && ["q1", "q2"].map((id) => <a key={id} href={"#p" + id} onClick={() => setFold(true)} className="flex items-center min-h-[44px] px-4 border-t border-line">{CONV[at(id)].t}</a>)}
+        <div data-sketch-change="recap:概要の帯" className="shrink-0 border-b border-line bg-surface">
+          <button onClick={() => go({ p: "read", kind: "timeline", x: s.x })} className="w-full min-h-[44px] px-4 pt-2 pb-2 flex items-start gap-2 text-left">
+            <span className="flex-1 min-w-0 text-[13px] leading-5">
+              <span className="flex gap-2"><span className="shrink-0 w-12 text-[12px] font-bold text-muted">目的</span><span className="line-clamp-1">{RECAP.purpose}</span></span>
+              <span className="flex gap-2 mt-0.5"><span className="shrink-0 w-12 text-[12px] font-bold text-muted">現状</span><span className="line-clamp-2">{s.x.sect === "作業中" && <span className="font-bold text-doing">(作業中) </span>}{RECAP.status}</span></span>
+            </span>
+            <span className="shrink-0 flex flex-col items-end gap-1"><span className="text-muted text-[18px] leading-5">›</span><span className="text-[11px] text-muted whitespace-nowrap">{RECAP.at}</span></span>
+          </button>
         </div>
         <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
           <div className="text-[12px] text-muted text-right mb-1"><span className="font-bold text-accent">あなた</span> · 8分前</div>
@@ -5221,6 +5254,12 @@ function Phone() {
       {s.p === "read" && (<>
         <Bar title={{ timeline: "タイムライン", files: "ファイル" }[s.kind]} sub={s.x.title} />
         <div className="flex-1 overflow-auto">
+          {s.kind === "timeline" && <div data-sketch-change="recap:概要を先頭に" className="px-4 py-2 border-b border-line text-[15px] leading-6">
+            <div className="flex items-baseline justify-between"><h2 className="text-[13px] font-bold text-muted">概要</h2><span className="text-[11px] text-muted">{RECAP.at} にまとめた</span></div>
+            {[["目的", RECAP.purpose], ["現状", RECAP.status]].map(([h, t]) => <div key={h} className="mt-1.5"><div className="text-[12px] font-bold text-muted">{h}</div><p className={h === "現状" ? "font-medium" : ""}>{t}</p></div>)}
+            {[["決定事項", RECAP.decisions], ["確認待ち", RECAP.pending], ["次の作業", RECAP.next]].map(([h, xs]) => <div key={h} className="mt-1.5"><div className="text-[12px] font-bold text-muted">{h}</div>{xs.length ? <ul>{xs.map((t) => <li key={t} className="flex gap-2"><span className="text-muted">•</span><span>{t}</span></li>)}</ul> : <p className="text-muted">ありません</p>}</div>)}
+          </div>}
+          {s.kind === "timeline" && <h2 data-sketch-change="recap:見出しで分ける" className="px-4 pt-3 pb-1 text-[13px] font-bold text-muted border-b border-line">計画</h2>}
           {s.kind === "timeline" && [task("doing", 0, TASK_NAME, "50.00%", 0, "34分"), ...taskSteps(1)].map((l) => <div key={l.cols[0]} data-sketch-change="phone-time:2 段の行" className="min-h-[44px] py-2 pr-4 flex items-start gap-2 border-b border-line" style={{ paddingLeft: 16 + l.d * 16 }}><span className={`text-[14px] leading-5 ${ST[l.st][1]}`}>{ST[l.st][0]}</span><div className="flex-1 min-w-0"><div className="text-[14px] leading-5 line-clamp-2">{l.cols[0].trim().slice(2)}</div><div className="mt-0.5 flex items-center gap-3 text-[12px] leading-4"><span className={`font-bold ${ST[l.st][1]}`}>{l.cols[1]}</span><span className="font-mono text-muted">{l.cols[2]}</span>{l.cols[3] !== "—" && <span className="text-muted">時間 {l.cols[3]}</span>}</div></div></div>)}
           {s.kind === "files" && FILES.map((f) => <button key={f.t} disabled={f.k === "dir"} className="block w-full min-h-[44px] px-4 text-left border-b border-line font-mono text-[13px] whitespace-pre disabled:text-muted" onClick={() => say("プロトタイプでは、ファイルの中身を省略しています")}>{f.t}</button>)}
         </div>
@@ -5329,9 +5368,8 @@ const SCREENS = [
   ["PC", "issue", "会話・設計・差分を切り替える", "US-009, 014〜016, 063"],
   ["PC", "issue の作成・編集", "下書きと確定、親子・依存・優先度、merge 前の確認の指定", "US-004〜007"],
   ["PC", "会話", "issue にしない壁打ち。/dev-spec を起動する", "US-018, 064"],
-  ["PC", "直近", "会話の状況を思い出すための入口 (右のウィンドウ)", "UC-003"],
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
-  ["PC", "タイムライン", "タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072"],
+  ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定 / 会話とスレッドの一覧", "issue と会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "教訓から AI が作った改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認)・却下する (下の入力欄で理由の文を書く)・直す点を書いて作り直す。sukuna 自身を直す issue の下書きと、基準を直す案。左のツリーの「改善案」に件数", "US-089, UC-017"],
@@ -5339,7 +5377,7 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話と issue、タスクごとの進捗の開閉、issue と会話の検索", "US-028"],
-  ["スマホ", "会話", "判断することの帯、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
+  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
   ["スマホ", "PR の確認 / 止まった issue", "merge の許可、再開", "US-029"],
   ["スマホ", "設計レビュー", "差分を見て承認か差し戻し", "US-029"],
   ["スマホ", "issue の作成", "下書きと確定", "US-004"],
@@ -5366,7 +5404,7 @@ const SHELL = [
   ["読み込み中", "一覧は Skeleton、操作中は Spinner。ウィンドウごとに表示する"],
 ];
 const INTERACTIONS = [
-  ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示し、右に直近を出す"],
+  ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示する"],
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
   ["Esc / Ctrl+[", "入力欄: Insert から Normal へ。Normal で押すと閉じる", "書きかけは会話ごとに残り、i で続きを書ける"],
   ["Ctrl+Enter (Insert でも)", "すぐ送る。AI が作業中なら止めて送る", "届く前の指示は、新しい指示の前に付けて一緒に届く"],
@@ -5377,7 +5415,6 @@ const INTERACTIONS = [
   [moveLabel, "移動元を選び、プロジェクトを 1 件選ぶ", "「ここに移す」で移動を確定する。Esc でやめる"],
   [removeSpaceLabel, "名前を確認する。登録中のプロジェクトがあれば移すか解除するよう案内する", "y で削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
-  ["Space i", "直近を右に開く", "Enter で本文のその場所へ移動し、Ctrl+o で元の位置へ戻る"],
   ["v / V / Ctrl+v → Space q / c", "選んだ箇所に質問 / 指示を書く (引用 1 つごとに 1 件)", "ストックに入り、行の左に ? / ! が付く。印の行でもう一度押すと、その件を直す"],
   ["Space l", "この会話のストックの一覧", "cc で直す、dd で取り消す、u で取り消しを戻す、Enter で引用した箇所へ"],
   ["Space s q / c / a", "質問だけ / 指示だけ / 全部を送る", "質問は 1 件ごとにスレッドになり、指示は 1 つにまとめて届く"],
@@ -5432,6 +5469,15 @@ const CONV_V = { s: "conv", project: "shop-api", conv: 0, tab: 0 };
 const LEFTOVER_DEMO = { [goKey({ s: "conv", project: "shop-api", conv: 1 })]: [["未コミットの変更", "1 件 (src/order/reserve.ts)"], ["未送信のストック", "指示 2 件"]] };
 const issueV = (project, issue, tab) => ({ s: "issue", project, issue, tab });
 const pc = (v, right, extra) => ({ page: "PC", width: 1440, hist: v.s === "home" ? [v] : [{ s: "home" }, v], right: right || null, ...extra });
+/* スマホの会話の上の帯とタイムラインに出す概要 (見本)。features/phone.md「会話の上の概要の帯」 */
+const RECAP = {
+  purpose: "予約 API で、在庫の引き当てを予約の作成と同じトランザクションで行う方法を決める (shop-api の予約 API)",
+  status: "引き当ての方式と期限 30 分は決まりました。期限切れの戻し方と、期限を設定で変えるかの回答を待っています。",
+  decisions: ["在庫が足りないときは、予約を作らずにエラーを返す", "引き当ての期限は 30 分とし、過ぎたら自動で戻す"],
+  pending: ["期限切れの引き当てを戻す方法 (Q1)", "期限の 30 分を設定で変えられるようにするか (Q2)"],
+  next: ["回答を受けて、引き当てを戻す処理を設計する"],
+  at: "13:42",
+};
 const phone = (stack, extra) => ({ page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search"].includes(stack[0]?.p) ? 1 : 0), ...extra });
 const STOCK_DEMO = [
   { id: 1, kind: "指示", text: "期限は設定値から読むようにして", quote: [CONV[at("limit")].t], key: "conv-shop-api--0--0-", line: at("limit"), line2: at("limit"), ckey: "shop-api--0-conv-" },
@@ -5539,7 +5585,7 @@ const SKETCH_VIEWS = {
   "pc-conv--tool-group-open": pc(CONV_V, null, { once: { "pc.toolResults": true, "pc.openResults": { tools: true } } }),
   "pc-conv--tool-results-open": pc(CONV_V, null, { once: { "pc.toolResults": true, "pc.openResults": { tools: true, bash: true } } }),
   "pc-conv--visual": pc(CONV_V, null, { once: { "pc.bufferDemo": "visual" } }),
-  "pc-conv--recent": pc(CONV_V, "recent"),
+  "pc-conv--unread": pc(CONV_V, null),
   "pc-conv--message": pc(CONV_V, null, { once: { "pc.msg": { t: "内容が空です。書いてから送ってください", kind: "error" } } }),
   "pc-conv--messages": pc(CONV_V, "messages", { once: { "pc.msgLog": MSG_LOG_DEMO, "pc.focus": "right" } }),
   "pc-conv--working": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.chatWorking": true } }),
@@ -5572,6 +5618,7 @@ const SKETCH_VIEWS = {
   "pc-issue-working--input": pc(issueV("shop-api", 43, 0), null, { keep: { "pc.queue": QUEUE_DEMO }, once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-issue-working--queue-edit": pc(issueV("shop-api", 43, 0), null, { keep: { "pc.queue": QUEUE_DEMO }, once: { "pc.input": { uid: 1, kind: "預けた指示の編集", id: 2, text: QUEUE_DEMO[1].text } } }),
   "pc-issue-working--timeline": pc(issueV("shop-api", 43, 0), "timeline"),
+  "pc-issue-working--timeline-recap-empty": pc(issueV("shop-api", 43, 0), "timeline", { once: { "pc.tlRecapEmpty": true } }),
   "pc-issue-working--timeline-read-error": pc(issueV("shop-api", 43, 0), "timeline", { once: { "pc.timelineReadError": "cached" } }),
   "pc-issue-working--timeline-read-error-empty": pc(issueV("shop-api", 43, 0), "timeline", { once: { "pc.timelineReadError": "empty" } }),
   "pc-issue-working--task": pc(issueV("shop-api", 43, 0), "task"),
