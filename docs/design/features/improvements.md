@@ -208,7 +208,7 @@
 | 改善の AI | 選択肢 (Claude Code / Codex) | `improvement_provider` | 空 (下の決め方で選ぶ) |
 | 個人の指示のリポジトリ | 値の欄。書ける形はハーネスのリポジトリと同じ 3 つ (`features/harness.md`「ハーネスの設定」) | `personal_repository` | 空 (個人の指示を直す先にしない) |
 | 個人の指示の対象のパス | 値の欄。リポジトリの最上位からのパスを `,` で区切る (例: `agents/`) | `personal_paths` | 空 (リポジトリ全体) |
-| sukuna のプロジェクト | 選択肢。登録したプロジェクトの名前と「選ばない」。sukuna 自身を直す issue を、このプロジェクトに作る | `sukuna_project` (プロジェクトの ID) | 空 (sukuna 自身を直す先にしない) |
+| sukuna のプロジェクト | 選択肢。登録したプロジェクトの名前と「選ばない」。表示中のワークスペースで絞らない。選んだプロジェクトの登録を解除していれば「選ばない」と出す。sukuna 自身を直す issue を、このプロジェクトに作る | `sukuna_project` (プロジェクトの ID) | 空 (sukuna 自身を直す先にしない) |
 
 ```ts
 type ImprovementState = {
@@ -1006,8 +1006,9 @@ PC とスマホの一覧では、複数の改善案にチェックを付けて�
 | `error`、`rejectReason`、`revisionNote`、`replacedBy`、`watchResult` | 改善案の項目から写したもの |
 | `reverts` | 戻す改善案 (`revert`) のとき、戻す改善案の `{ "id", "title" }`。ほかは `null` |
 | `rejectCategory`、`rejectedBy` | AI が除外した理由 (開発者の却下では `null`) と、却下か除外をしたのが開発者 (`developer`) か AI (`ai`) か。却下していなければどちらも `null` |
+| `duplicateOf` | 重複で除外した改善案のとき、重複の相手の改善案の `{ "id", "title" }`。ほかは `null` |
 | `issueDraft` | issue の下書きの改善案のとき `{ "kind", "body" }` (種類と本文の下書き)。差分の改善案では `null` |
-| `createdIssue` | 反映して作った issue の `{ "projectId", "number" }`。作っていなければ `null` |
+| `createdIssue` | 反映して作った issue の `{ "id", "projectId", "number" }`。`id` は、題の下の「#<番号>」から issue を開くために使う。作っていなければ `null` |
 | `sukunaProject` | issue の下書きの改善案のとき、issue を作る先のプロジェクトの `{ "id", "name" }`。設定が空か登録を解除していれば `null`。差分の改善案では `null` |
 | `judgments` | 基準を直す案のとき、使った判断の記録を新しい順に `[{ "improvementId", "title", "kind", "category", "note" }]`。`kind` は `rejected` (開発者の却下)・`regenerated` (作り直し)・`excluded` (AI の除外) のどれか。`category` は AI の除外の理由の値で、ほかは `null`。`note` は却下の理由の文・作り直しの指示・除外の理由のどれか。ほかの改善案では `[]` |
 
@@ -1075,7 +1076,9 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 
 - `personalRepository` は空か、ハーネスのリポジトリと同じ 3 つの形 (500 文字まで) に限る。違えば 400 `invalid_input`
 - `personalPaths` は `,` で区切った相対パスで、`..` を含むものと `/` で始まるものは 400
-- `sukunaProject` は `null` か、登録したプロジェクトの ID に限る。登録していない ID は 400 `invalid_input`
+- `sukunaProject` は `null` か、登録したプロジェクトの ID に限る。登録していない ID は 400 `invalid_input` にする。ただし、保存した値と同じ ID は登録を確かめずに保存する
+  - 理由: 選んだプロジェクトの登録を解除しても、設定には ID が残る。設定の画面はほかの行を保存するときも保存した値を送るので、確かめると改善を止める操作まで断られる
+  - 採らなかった案: 登録を解除するときに設定から消す。解除の処理が改善の設定を書くことになる
 
 ### 一覧のツリーの件数
 
@@ -1204,7 +1207,7 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | PC で改善案を反映する E2E | テスト | `e2e/improvements.spec.ts` | 作る |
 | スマホで改善案を反映する E2E (スマホの端末の設定で流すため、スマホの E2E のファイルに足す) | テスト | `e2e/phone.spec.ts` | 足す |
 | 改善案のテーブルに `issue_kind`・`issue_body`・`issue_id`・`stage`・`reject_category`・`rejected_by`・`checked`・`criteria_id` の列を足し、`checked` は既存の行を偽、新しい行を真にする。既存の却下の行は `rejected_by` を `developer` にする。`lesson_id` と Git の列 (`repository_path`・`default_branch`・`branch`・`base_commit`・`head_commit`) を空を許す形にする。マイグレーションは DESIGN.md「開発・検証コマンド」のマイグレーションの生成で作る | インフラ | `src/shared/db/schema.ts` | 足す |
-| 改善の種類に `criteria`、直す先に `sukuna`、段と AI の除外の理由の値、issue の下書きの形、反映の本文の `headCommit` の `null`、却下の本文の `reason` を必須にする (戻す改善案と基準を直す案を除く)、詳細の応答の `rejectCategory`・`rejectedBy`・`issueDraft`・`createdIssue`・`sukunaProject`・`judgments`、一覧の項目の `stage`。一覧の `lessonStatement` と、詳細の `lesson`・`repository`・`defaultBranch`・`headCommit` を `null` を許す形にする | 共有 | `src/shared/api/improvements.ts` | 足す |
+| 改善の種類に `criteria`、直す先に `sukuna`、段と AI の除外の理由の値、issue の下書きの形、反映の本文の `headCommit` の `null`、却下の本文の `reason` を必須にする (戻す改善案と基準を直す案を除く)、詳細の応答の `rejectCategory`・`rejectedBy`・`duplicateOf`・`issueDraft`・`createdIssue`・`sukunaProject`・`judgments`、一覧の項目の `stage`。一覧の `lessonStatement` と、詳細の `lesson`・`repository`・`defaultBranch`・`headCommit` を `null` を許す形にする | 共有 | `src/shared/api/improvements.ts` | 足す |
 | 改善の設定に `sukuna_project` を足し、PUT の本文の `sukunaProject` を検査する。回の状態の `progress.step` に `criteria` を足す | 共有 | `src/shared/settings/improvement.ts` | 足す |
 | `GET /api/settings` の応答の `improvement` に `sukunaProject` を足す | 共有 | `src/shared/settings/settings-schema.ts` | 足す |
 | 改善案の形の決め方 (直す先から)、改善案を作る AI の基準の文、issue の下書きの形の検査、issue の下書きを作らせる指示の文、基準を直す案を作る条件 (段ごとの件数、前の案の状態、数えない判断の記録)、基準を直す案の指示の文、改善案を作る段の指示の文を返す | ドメイン | `src/runner/modules/flow/domain/improvements.ts` | 足す |
@@ -1216,7 +1219,7 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | 却下で理由の文を受け、教訓の `dismissed_at` を書く。issue の下書きの改善案を、issue の作成と同じトランザクションで反映する。起動時の後始末から issue の下書きの改善案を外す | ユースケース | `src/runner/modules/flow/usecase/apply-improvement.ts` | 足す |
 | 作る会話の無い issue を作る口 (`created_conversation_id` を空にし、`created` の記録を `by: "improvement"` にする)。改善案の反映のトランザクションの中から呼べるようにする | ユースケース | `src/runner/modules/flow/usecase/issue-ops.ts` | 足す |
 | 判断の記録・基準を直す案・作った issue の読み書き、`criteria_id` の付け替え → improvements, lessons, issues, projects, settings | インフラ (Repository) | `src/runner/modules/flow/adapter/improvement-repository.ts` | 足す |
-| 詳細の応答の `issueDraft`・`createdIssue`・`sukunaProject`・`judgments`・`rejectCategory`・`rejectedBy` を組み立てる。issue の下書きの改善案では差分を求めない → improvements, issues, projects, settings | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
+| 詳細の応答の `issueDraft`・`createdIssue`・`sukunaProject`・`judgments`・`rejectCategory`・`rejectedBy`・`duplicateOf` を組み立てる。重複の相手は、除外の理由の末尾の「(重複の相手: <改善案の ID>)」から読む。issue の下書きの改善案では差分を求めない → improvements, issues, projects, settings | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
 | 却下の本文の `reason` を検査してランナーへ渡す (戻す改善案と基準を直す案のほかでは必須) | API ハンドラ | `src/server/modules/flow/adapter/improvement-routes.ts` | 足す |
 | 改善の設定の `sukunaProject` の保存と読み出し | ユースケース | `src/server/modules/settings/usecase/improvement-settings.ts` | 足す |
 | 直す先 `sukuna`・変え方 `criteria` と直す先 `sukuna` の行・段・AI の除外の理由の名前と前の「AI: 」・issue の種類の言葉 | UI | `src/front/lib/improvement-words.ts` | 足す |
