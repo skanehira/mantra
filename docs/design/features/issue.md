@@ -261,7 +261,7 @@ issue を開くと、主のウィンドウに issue の画面が出る。下書�
 
 | 種類 | 足すとき | payload |
 | --- | --- | --- |
-| `created` | 下書きを確定したとき、AI が `issue_create` で作ったとき | `{ "by": "developer" \| "ai", "conversationId": "..." \| null }` |
+| `created` | 下書きを確定したとき、AI が `issue_create` で作ったとき、開発者が issue の下書きの改善案を反映したとき (`features/improvements.md`「issue の下書きの反映」) | `{ "by": "developer" \| "ai" \| "improvement", "conversationId": "..." \| null, "improvementId"?: "..." }`。`improvement` のときは `conversationId` を `null` にし、`improvementId` に改善案の ID を入れる |
 | `edited` | 確定した issue の項目を、開発者か AI が直したとき | `{ "fields": ["priority"], "by": "developer" \| "ai", "conversationId": "..." \| null }` |
 | `comment` | AI が `issue_comment` でコメントを書いたとき | `{ "text": "...", "conversationId": "..." }` |
 

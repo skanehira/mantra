@@ -103,7 +103,7 @@
 | 元の状態 | きっかけ | 移った先 | AI の動き | `cause` | 詳しい決まり |
 | --- | --- | --- | --- | --- | --- |
 | (なし) | 開発者が issue を作る | 下書き | なし | (記録しない) | `features/issue.md` |
-| (なし) | AI がツールで issue を作る | 精査待ち | 精査の AI を始める | `ai_created` | `features/issue.md` (BR-035) |
+| (なし) | AI がツールで issue を作るか、開発者が issue の下書きの改善案を反映する (`features/improvements.md`「issue の下書きの反映」) | 精査待ち | 精査の AI を始める | `ai_created` | `features/issue.md` (BR-035) |
 | 下書き | 開発者が確定する | 精査待ち | 精査の AI を始める | `confirm` | `features/issue.md` |
 | 精査待ち | 精査の結果が「設計へ進む」で、子が無く、設計済みでない | 設計待ち | 設計の AI を始める | `triage_reported` | 本書「精査の結果」 |
 | 精査待ち | 精査の結果が「設計へ進む」で、子が無く、設計済み | 実装待ち | 実装の開始は `features/implementation-flow.md` | `triage_reported` | 本書「設計済みの issue と親の issue」 |

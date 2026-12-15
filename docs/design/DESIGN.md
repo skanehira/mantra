@@ -15,7 +15,7 @@ Claude Code と Codex のエージェントを、プロジェクト・issue・�
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話と issue をボードで見る (UC-001、UC-014)
 - issue を作ると、精査・設計・設計レビュー・実装・merge までを AI が進める自動フロー (UC-007〜UC-012)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)
-- 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する (UC-017、`features/lessons.md`、`features/improvements.md`)
+- 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトか sukuna 自身を直す改善案を作る。開発者が OK したものを反映する。却下の理由がたまると、改善の基準を直す issue の下書きを作る (UC-017、`features/lessons.md`、`features/improvements.md`)
 - 過去の会話の計画を集計し、どの手順に何で時間がかかったかを PC の統計の画面で見せる (UC-018、`features/stats.md`)
 - スマホの画面で、自分待ちの会話と issue を見つけ、返事・承認・停止・issue の作成をする (UC-016、`features/phone.md`)。設定・利用量・作業の統計・ターミナル・worktree・GitHub の取り込み・確定した issue の編集・サブエージェントの表示は PC だけで行う (BR-080)
 
@@ -205,8 +205,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、全体の一時停止、ハーネスのリポジトリと取得の状態、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率など |
 | `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
-| `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`created_at`、`updated_at` | 教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
-| `improvements` | `id`、`lesson_id`、`reverts_id`、`kind`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`state`、`applied_commit`、`applied_at`、`strength`、`reject_reason`、`revision_note`、`replaced_by`、`error`、`watch_result`、`regenerating_since`、`created_at`、`updated_at` | 改善案。`state` は `open` / `applying` / `applied` / `failed` / `rejected` / `superseded` (`features/improvements.md`「改善案の持ち方と状態」) |
+| `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
+| `improvements` | `id`、`lesson_id`、`reverts_id`、`kind`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`issue_kind`、`issue_body`、`issue_id`、`stage`、`state`、`applied_commit`、`applied_at`、`strength`、`reject_reason`、`reject_category`、`rejected_by`、`checked`、`revision_note`、`replaced_by`、`criteria_id`、`error`、`watch_result`、`regenerating_since`、`created_at`、`updated_at` | 改善案。`state` は `open` / `applying` / `applied` / `failed` / `rejected` / `superseded` (`features/improvements.md`「改善案の持ち方と状態」)。issue の下書きの改善案は Git の列が空で、基準を直す案 (`kind` が `criteria`) は `lesson_id` が空である |
 
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はプロバイダーが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・プロバイダー・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/provider.md`「アプリのツール」)。
@@ -266,10 +266,13 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | merge を許可する | `merge_allowed`・`state_changed`・`stage_changed` の `issue_events` への追加、`issues` の更新、指示の `conversation_events` への追加。会話の作業場所の同期と同じ worktree の排他の予約を使う |
 | issue の状態を移す | `issues` の `state` の更新、`issue_events` への追加 |
 | 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
-| まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (同じ種類の候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
+| まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (種類を問わない候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
 | 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く。まとめた反映では、push の後の `applied`・`applied_at`・`strength` と教訓の更新を、リポジトリごとの組で 1 つのトランザクションにまとめる)、`lessons` の `applied_at`・`strength` の更新。戻す改善案では、戻した改善案の教訓の `applied_at`・`strength`・`dismissed_at` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
-| 改善案を却下する | `improvements` の `state`・`reject_reason` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案の却下では `lessons` を更新しない |
-| 改善案を作り直し終える | 新しい改善案の `improvements` への追加と、元の改善案の `state`・`replaced_by` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
+| 改善案を却下する | `improvements` の `state`・`reject_reason`・`rejected_by` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案と基準を直す案の却下では `lessons` を更新しない |
+| issue の下書きの改善案を反映する | `issues` の追加 (精査待ち) と `issue_events` の `created` の追加、`improvements` の `state`・`applied_at`・`issue_id` の更新 (`features/improvements.md`「issue の下書きの反映」) |
+| 改善案を作る AI の除外を保存する | `improvements` の追加 (`rejected`) か状態の更新と、`lessons` の `dismissed_at`・`target`・`project_id`・`merged_into` の更新、重複のときの `lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「案を作る前に AI が確かめること」) |
+| 基準を直す案を保存する | `improvements` の追加と、使った判断の記録の改善案の `criteria_id` の更新 (`features/improvements.md`「基準を直す案を作る」) |
+| 改善案を作り直し終える | 新しい改善案の `improvements` への追加と、元の改善案の `state`・`replaced_by` の更新。基準を直す案では、使った判断の記録の `criteria_id` の付け替えも含む (`features/improvements.md`「改善案の持ち方と状態」) |
 | issue を確定する | `issues` の追加または更新、`issue_dependencies` の入れ替え、`issue_events` への追加 |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
 | CLI 履歴を引き継ぐ | 会話と発言の追加、既存 worktree の保護、引き継ぎ試行の確定、作成した worktree の予約の解除 |
@@ -388,12 +391,12 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
 | GET | `/api/improvements` | 改善案の一覧 | `features/improvements.md` |
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・差分 | `features/improvements.md` |
-| POST | `/api/improvements/:id/apply` | 改善案を直す先の既定ブランチへ commit・push する | `features/improvements.md` |
+| POST | `/api/improvements/:id/apply` | 改善案を直す先の既定ブランチへ commit・push する。issue の下書きの改善案では sukuna のプロジェクトに issue を作る | `features/improvements.md` |
 | POST | `/api/improvements/apply` | チェックした複数の改善案をまとめて反映する。push は直す先のリポジトリごとに 1 回 | `features/improvements.md` |
-| POST | `/api/improvements/:id/reject` | 改善案を却下する | `features/improvements.md` |
+| POST | `/api/improvements/:id/reject` | 理由の文を書いて改善案を却下する | `features/improvements.md` |
 | POST | `/api/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す | `features/improvements.md` |
 | POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る・見張る) を始める | `features/improvements.md` |
-| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス) を保存する | `features/improvements.md` |
+| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) を保存する | `features/improvements.md` |
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 

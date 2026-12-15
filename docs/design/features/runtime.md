@@ -144,7 +144,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `harness_repository` | 画面のサーバー | 開発者の操作で決まる (`features/harness.md`「ハーネスの設定」) |
 | `settings` のキー `harness_state` | ランナー | ハーネスの取得はランナーが行う (`features/harness.md`「ハーネスの取得」) |
-| `settings` のキー `improvement_enabled`、`improvement_provider`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
+| `settings` のキー `improvement_enabled`、`improvement_provider`、`personal_repository`、`personal_paths`、`sukuna_project` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
 | `lesson_scans`、`lesson_candidates`、`lessons`、`improvements` | ランナー | 教訓を拾い、まとめ、改善案を作り、反映するのはランナーである。画面のサーバーは開発者の反映・却下・作り直しをランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` と、復元のときの `flow_paused` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元時の一時停止はデータベースの置き換えと同時に反映する。復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
@@ -221,9 +221,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/flow/projects/:id/stop` | プロジェクトの解除の前に、そのプロジェクトの会話を止める (`features/project-settings.md`「解除」) | なし | `stopped_conversation_ids` |
 | POST | `/harness/refresh` | ハーネスの設定を保存したことを知らせ、取得を始めさせる (`features/harness.md`「ランナーとのやりとり」) | なし | なし (204) |
 | POST | `/harness/refresh-and-wait` | ハーネスを手動で取得し、完了を待つ (`features/harness.md`「ランナーとのやりとり」) | `repository` | `harness` |
-| POST | `/improvements/:id/apply` | 改善案を反映する。反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `headCommit` | `state` (`applying`) |
+| POST | `/improvements/:id/apply` | 改善案を反映する。差分の改善案は反映中にしたら応答を返し、反映は応答の後に続ける。issue の下書きの改善案は issue を作り終えてから応答を返す (`features/improvements.md`「反映の手順」「issue の下書きの反映」) | `headCommit` (issue の下書きの改善案では `null`) | `state` (差分の改善案は `applying`、issue の下書きの改善案は `applied`) |
 | POST | `/improvements/apply` | チェックした複数の改善案をまとめて反映する。すべてを反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`id` と `headCommit` の組。1〜100 件) | `state` (`applying`) |
-| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (500 文字まで、または `null`) | `state` (`rejected`) |
+| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」「基準を直す案を作る」) | `reason` (却下の理由の文。1〜500 文字。戻す改善案と基準を直す案では `null` も可) | `state` (`rejected`) |
 | POST | `/improvements/round` | 手動の回を始める。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | なし | なし (202) |
 | POST | `/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す。作り直しを列に入れたら応答を返す (`features/improvements.md`「改善案の持ち方と状態」) | `note` | なし (202) |
 | POST | `/flow/notify` | issue の項目、プロジェクトの設定、一時停止が変わったことと、PR が GitHub で merge されたのを見たことを自動フローに知らせる | `project_id?`、`issue_id?` | なし |
