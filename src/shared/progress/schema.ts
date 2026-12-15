@@ -19,6 +19,7 @@ export const taskOpSchema = z.object({
   description: z.string().optional(),
   note: z.string().optional(),
   done: z.array(z.number()).optional(),
+  category: z.string().optional(),
 });
 export const timelineCommentSchema = z.strictObject({
   at: z.number(),
@@ -41,7 +42,11 @@ export const timelineEntrySchema = z.object({
   agentId: z.string().optional(),
   ops: z.array(z.unknown()),
 });
-export type TimelineEntry = Omit<z.infer<typeof timelineEntrySchema>, "ops"> & { ops: TaskOp[] };
+export type TimelineEntry = Omit<z.infer<typeof timelineEntrySchema>, "ops"> & {
+  ops: TaskOp[];
+  phase?: number;
+  seq?: number;
+};
 export type TimelineReport = z.infer<typeof timelineReportSchema>;
 
 const taskSchema = z.strictObject({

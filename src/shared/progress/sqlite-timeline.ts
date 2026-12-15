@@ -12,7 +12,15 @@ import type { TimelineSummary } from "./timeline-summary";
 
 type PlanRow = { id: string; timeline_seed: string | null; journal: string | null };
 type EventRow = Omit<TimelineEvent, "payload"> & { payload: string };
-type EntryRow = { id: string; at: number; toolUseId: string; agentId: string | null; ops: string };
+type EntryRow = {
+  id: string;
+  phase: number;
+  seq: number;
+  at: number;
+  toolUseId: string;
+  agentId: string | null;
+  ops: string;
+};
 type SummaryRow = TimelineSummary & { id: string };
 type ReportRow = TimelineReport & { throughSeq: number };
 
@@ -25,17 +33,24 @@ export function readTimelinePlans(database: Database.Database, ids: readonly str
   if (!ids.length) return plans;
   const rows = database
     .prepare(
-      `SELECT conversation_id AS id, at, tool_use_id AS toolUseId, agent_id AS agentId, ops
+      `SELECT conversation_id AS id, phase, seq, at, tool_use_id AS toolUseId, agent_id AS agentId, ops
        FROM timeline_entries
        WHERE conversation_id IN (SELECT value FROM json_each(?))
        ORDER BY conversation_id, phase, seq`,
     )
     .all(JSON.stringify(ids)) as EntryRow[];
-  for (const { id, at, toolUseId, agentId, ops } of rows) {
+  for (const { id, phase, seq, at, toolUseId, agentId, ops } of rows) {
     const parsed = parseTimelineOps(JSON.parse(ops));
     if (!parsed.length) continue;
     const journal = plans.get(id) ?? [];
-    journal.push({ at, toolUseId, ops: parsed, ...(agentId === null ? {} : { agentId }) });
+    journal.push({
+      at,
+      toolUseId,
+      ops: parsed,
+      phase,
+      seq,
+      ...(agentId === null ? {} : { agentId }),
+    });
     plans.set(id, journal);
   }
   return plans;

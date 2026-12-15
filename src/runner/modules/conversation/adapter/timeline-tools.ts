@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { taskOpSchema } from "../../../../shared/progress/schema";
+import { taskCategoryKeys } from "../../../../shared/stats/categories";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { formatTimelinePlan } from "../../../../shared/progress/timeline-format";
 import type { ConversationStore } from "../domain/conversation-store";
@@ -18,6 +19,11 @@ const requiredOperationFields = taskOpSchema.extend({
   description: field(16).optional(),
   note: field(16).optional(),
   done: z.tuple([z.number(), z.number()]).optional(),
+  category: z
+    .enum(taskCategoryKeys, {
+      error: `category は ${taskCategoryKeys.join(" / ")} のどれかで指定してください。`,
+    })
+    .optional(),
 });
 const writeInput = { ops: z.array(requiredOperationFields).min(1).max(100) };
 const writeSchema = z.strictObject(writeInput);

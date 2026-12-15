@@ -183,6 +183,13 @@
       "when": 1797268081920,
       "tag": "0025_improvement_regenerating_since",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797309689606,
+      "tag": "0026_task_categories",
+      "breakpoints": true
     }
   ]
 }

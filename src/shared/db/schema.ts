@@ -265,6 +265,21 @@ export const timelineSummaries = sqliteTable("timeline_summaries", {
   startedAt: integer("started_at"),
 });
 
+export const taskCategories = sqliteTable(
+  "task_categories",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    taskId: text("task_id").notNull(),
+    title: text("title").notNull(),
+    category: text("category"),
+    failures: integer("failures").notNull().default(0),
+    classifiedAt: integer("classified_at"),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.taskId] })],
+);
+
 export const drafts = sqliteTable("drafts", {
   conversationId: text("conversation_id")
     .primaryKey()

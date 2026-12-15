@@ -159,6 +159,7 @@ const expectedColumns: Record<string, string[]> = {
   timeline_reports: ["conversation_id", "through_seq", "created_at", "text"],
   timeline_entries: ["conversation_id", "phase", "seq", "at", "tool_use_id", "agent_id", "ops"],
   timeline_summaries: ["conversation_id", "completed", "task", "started_at"],
+  task_categories: ["conversation_id", "task_id", "title", "category", "failures", "classified_at"],
   drafts: ["conversation_id", "text", "images", "updated_at", "updated_by", "timeline_anchors"],
   queued_instructions: [
     "id",

@@ -279,6 +279,7 @@ describe("左のツリー", () => {
       ["shop-api(自動フロー停止中)", true],
       ["· (題名なし)", false],
       ["○#42 在庫", false],
+      ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
     ]);
@@ -308,6 +309,7 @@ describe("左のツリー", () => {
       ["· 調査", false],
       ["?#42 在庫", true],
       ["·#43 CSV", false],
+      ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
     ]);
@@ -521,8 +523,9 @@ describe("左のツリー", () => {
     const home = screen.getByText("ホーム");
     expect(home.previousElementSibling?.textContent?.endsWith("$main")).toBe(true);
     expect(home.nextElementSibling?.textContent).toBe("$~");
-    expect(treeButtons().slice(-3)).toEqual([
+    expect(treeButtons().slice(-4)).toEqual([
       ["ターミナル ~", false],
+      ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
     ]);
@@ -1023,3 +1026,51 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     ]);
   });
 });
+
+it.each([
+  {
+    name: "統計の画面の外",
+    route: { kind: "home" } as Route,
+    expected: { opened: ["/stats"], reopened: 0, active: "main" },
+  },
+  {
+    name: "統計の画面",
+    route: { kind: "stats" } as Route,
+    expected: { opened: [], reopened: 1, active: "main" },
+  },
+])(
+  "（US-092）$name で左のツリーの「統計」で Enter を押すと、統計の画面を開くか開き直し、主のウィンドウを操作先にする",
+  async ({ route, expected }) => {
+    const { store } = inboxFixture();
+    const navigate = vi.fn();
+    const openStats = vi.fn();
+    const controller = new BufferController({ navigate });
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          tree={
+            <Tree
+              store={store}
+              route={route}
+              terminals={noTerminals}
+              openStats={openStats}
+              motion={fullMotion}
+              schedule={() => () => {}}
+            />
+          }
+          main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+        />,
+      );
+    });
+    const link = screen.getByRole("button", { name: "統計" });
+    act(() => controller.focus("tree"));
+    act(() => link.focus());
+    act(() => press(link, "<CR>"));
+    expect({
+      opened: navigate.mock.calls.map(([url]) => url),
+      reopened: openStats.mock.calls.length,
+      active: controller.snapshot().active,
+    }).toEqual(expected);
+  },
+);
