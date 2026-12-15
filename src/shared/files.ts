@@ -10,12 +10,16 @@ export type FilesResponse = z.infer<typeof filesResponseSchema>;
 export const fileContentResponseSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     path: z.string(),
+    shownPath: z.string().optional(),
+    outside: z.boolean().optional(),
     kind: z.literal("text"),
     size: z.number().int().nonnegative(),
     content: z.string(),
   }),
   z.strictObject({
     path: z.string(),
+    shownPath: z.string().optional(),
+    outside: z.boolean().optional(),
     kind: z.enum(["too_large", "binary"]),
     size: z.number().int().nonnegative(),
   }),

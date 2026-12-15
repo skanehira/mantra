@@ -1,5 +1,6 @@
 import { queuedStockIds } from "../../../shared/conversation/api";
 import { conversationActionHelp, conversationCommands } from "./keymap";
+import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
 import { isTimelineView, projectFileTreeView, type RightView } from "../../buffer/right-window";
@@ -62,6 +63,7 @@ export function createConversationWorkspace(
     stock: stockApi,
     screenProject,
     resumeApi,
+    mainWidth,
   }: {
     progress?: Pick<WorkMonitorOptions, "api" | "storage" | "motion">;
     recap?: { api: RecapApi; storage: TabStorage };
@@ -75,6 +77,7 @@ export function createConversationWorkspace(
     stock?: StockApi;
     screenProject?: (route: Route) => StartProject | null;
     resumeApi?: ResumeApi;
+    mainWidth?: () => number;
   } = {},
 ) {
   const completion = new ConversationCompletion(api, env);
@@ -151,6 +154,7 @@ export function createConversationWorkspace(
   const showConversation = (id: string) => routing.show(`conversation:${id}`);
   type OpenFile = (id: string, path: string, line: number, col: number) => void | Promise<void>;
   let openStockFile: OpenFile | undefined;
+  let sideFilePath: (() => string | undefined) | undefined;
   const stock =
     stockApi &&
     createStockWorkspace({
@@ -191,6 +195,7 @@ export function createConversationWorkspace(
         threadReads.add(thread.shownRead);
       },
       launchSeq: (id, seq) => sessions.get(id)?.launchSeqInBody(seq) ?? null,
+      sidePath: () => sideFilePath?.(),
     });
   const subagents = createSubagentWorkspace({
     controller,
@@ -273,8 +278,10 @@ export function createConversationWorkspace(
       refreshScope: getConversation,
       entryId: () => env.id(),
       stock: stock?.session,
+      mainWidth,
     });
   openStockFile = files?.openFile;
+  sideFilePath = files?.side.path;
   const connection = routing.connection;
   const reloadConversation = (session: ConversationSession) => {
     void session
@@ -301,7 +308,11 @@ export function createConversationWorkspace(
   }
   const subscribeConversation = (session: ConversationSession) => {
     const stop = subscribe(session);
+    const route = parseRoute(controller.options.url ?? "/");
+    const screen = route.kind === "conversation" && route.id === session.id && !route.view;
+    if (screen) files?.enterConversation(session.id);
     return () => {
+      if (screen) files?.leaveConversation(session.id);
       stop();
       const next = parseRoute(controller.options.url ?? "/");
       if (next.kind !== "conversation" || next.id !== session.id || next.view) {
@@ -409,6 +420,7 @@ export function createConversationWorkspace(
     const { current, stack } = controller.right.state();
     return [current, ...stack].some((view) => view?.target === id && isTimelineView(view.view));
   };
+  const wrapConversation = (id: string, page: ReactNode) => (files ? files.split(id, page) : page);
   const conversationScreen = (
     session: ConversationSession,
     route: Route,
@@ -425,7 +437,8 @@ export function createConversationWorkspace(
       kind: "ready",
       title: `会話: ${session.snapshot().data!.conversation.title}`,
       fullWindow: true,
-      content: (
+      content: wrapConversation(
+        session.id,
         <ConversationPage
           key={session.id}
           session={session}
@@ -446,7 +459,7 @@ export function createConversationWorkspace(
               <WaitingActivity monitor={session.monitor} session={session} />
             ) : undefined
           }
-        />
+        />,
       ),
     };
   };

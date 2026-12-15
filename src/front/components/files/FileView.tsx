@@ -16,13 +16,13 @@ import {
 } from "../../lib/files/display";
 import { markdownPreview } from "../../lib/files/markdown-decorations";
 import { markdownImageBase } from "../../lib/files/markdown-images";
-import { relativeFilePath } from "../../lib/files/path-at-cursor";
+import { conversationFilePath } from "../../lib/files/path-at-cursor";
 import { fileDiff } from "../../lib/files/realtime";
 import { fileSource } from "../../lib/stock/quote";
 import type { StockSession } from "../../lib/stock/session";
 import { FileBuffer } from "./FileBuffer";
 
-function contentLines(data?: FileContentResponse, error?: unknown): LineInfo[] {
+export function contentLines(data?: FileContentResponse, error?: unknown): LineInfo[] {
   if (error)
     return [
       {
@@ -76,7 +76,7 @@ export function FileView({
   stock?: StockSession;
 }) {
   const { id, cwd } = scope;
-  const watchedPath = relativeFilePath(path, cwd) ?? path;
+  const watchedPath = conversationFilePath(path, cwd) ?? path;
   const [changed, setChanged] = useState(false);
   const [checksRequested, requestCheck] = useState(0);
   const [dismissedCheck, dismissCheck] = useState(0);
@@ -166,7 +166,7 @@ export function FileView({
       baseline,
       (message) => {
         const diff = fileDiff(message);
-        if (diff && relativeFilePath(diff.path, cwd) === watchedPath) {
+        if (diff && conversationFilePath(diff.path, cwd) === watchedPath) {
           comparison.current?.abort();
           setChanged(true);
         }
@@ -204,7 +204,7 @@ export function FileView({
     : compare.data === "unverified" || compare.error
       ? "ファイルの変更を確認できませんでした。:e で読み直します"
       : null;
-  const title = `${singleLine(path)}  ${data && !error ? `${sizeLabel(data.size)}  ` : ""}読み取り専用`;
+  const title = `${singleLine((!error && data?.shownPath) || path)}  ${data && !error ? `${sizeLabel(data.size)}  ` : ""}読み取り専用`;
   const initial = Math.min(startLine, lines.length - 1);
   const view = fileViewName(files.range, path);
   return (

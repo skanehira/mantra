@@ -34,3 +34,12 @@ test.prop([tree, rem(400), rem(RIGHT_WIDTH.min)])(
     expect(shownRightWidth(width, row, treeWidth)).toBe(RIGHT_WIDTH.min);
   },
 );
+
+test.prop([tree, rem(200), rem(200)])(
+  "会話の横のファイルを出しているあいだは、上限が主のウィンドウに 40rem を残す幅になる",
+  (treeWidth, room, offset) => {
+    const upper = RIGHT_WIDTH.min + room;
+    const row = treeWidth + RIGHT_WIDTH.sideMainMin + upper;
+    expect(shownRightWidth(upper + offset + 1 / 16, row, treeWidth, true)).toBe(upper);
+  },
+);

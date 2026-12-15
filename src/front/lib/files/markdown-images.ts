@@ -66,6 +66,8 @@ export function imageUrl(location: string, base: ImageBase | null): string | nul
     return `/api/local-images?path=${encodeURIComponent(path)}`;
   if (!base) return null;
   const relative = normalize(base.file ? `${folder(base.file)}/${path}` : path);
+  if (base.file?.startsWith("/"))
+    return `/api/local-images?path=${encodeURIComponent(`/${relative}`)}`;
   const scope =
     "project" in base
       ? `projects/${encodeURIComponent(base.project)}`

@@ -40,6 +40,9 @@ type KeymapSaveResult =
   | { kind: "stale"; message: string };
 
 export const NOTIFICATIONS_SIDE = "notifications";
+export const SIDE_FILE = "side";
+const conversationSplitViews = ["conversation", "side-file", "side-markdown-file"];
+export type SideWindowControls = { close(): void; only(fromSide: boolean): void };
 export function windowId(side: string): string {
   return side === "list" || side === "table" ? "main" : side;
 }
@@ -195,6 +198,7 @@ export const linkViews = [
   "subagent",
   "markdown-file",
   "project-markdown-file",
+  "side-markdown-file",
 ];
 export type ControllerOptions = {
   resumeField?: FieldDraft & { interaction: number };
@@ -309,6 +313,8 @@ export class BufferController {
   private state: BufferSnapshot;
   private listeners = new Set<() => void>();
   private windows = new Map<string, WindowRegistration>();
+  private sideControls: SideWindowControls | null = null;
+  private lastConversationSide = "main";
   private configured: KeymapConfig = { version: 1, entries: [] };
   private bindings = resolveKeymap(defaultKeymap, []);
   private visualActions = this.visualActionNames();
@@ -399,7 +405,8 @@ export class BufferController {
       active:
         (active === "right" && !this.right.current) ||
         active === NOTIFICATIONS_SIDE ||
-        (active === "tree" && !treeOpen)
+        (active === "tree" && !treeOpen) ||
+        active === SIDE_FILE
           ? "main"
           : active,
       mode: "NORMAL",
@@ -451,7 +458,12 @@ export class BufferController {
           void this.jumpBack();
         },
       ],
-      ["right.close", "右を閉じる", "ウィンドウ", () => this.closeRight()],
+      [
+        "right.close",
+        "右を閉じる",
+        "ウィンドウ",
+        () => (this.closeSideFile() ? undefined : this.closeRight()),
+      ],
       ["tree.toggle", "ツリーを開く・閉じる", "ウィンドウ", () => this.toggleTree()],
       ["cmdline", "コマンド", "そのほか", () => this.openCommand()],
       [
@@ -482,7 +494,14 @@ export class BufferController {
         "win.up",
         "会話へ",
         "ウィンドウ",
-        () => this.focus(this.state.promptImage === null ? "main" : "prompt"),
+        () =>
+          this.focus(
+            this.state.promptImage !== null
+              ? "prompt"
+              : this.lastConversationSide === SIDE_FILE && this.window(SIDE_FILE)
+                ? SIDE_FILE
+                : "main",
+          ),
       ],
       ["terminal.normal", "Normal モードへ戻る", "そのほか", () => this.update({ mode: "NORMAL" })],
       ["field.increment", "値の欄の数を増やす・次の選択肢", "そのほか", () => this.stepField(1)],
@@ -521,6 +540,15 @@ export class BufferController {
         fromPrompt: name.startsWith("win.") || name === "cmdline",
         run,
       });
+    this.actions.register({
+      name: "win.only",
+      label: "会話の横のファイルを閉じる (横のファイルでは画面いっぱいに開く)",
+      group: "ウィンドウ",
+      where: "会話、会話の横のファイル",
+      fromPrompt: true,
+      views: conversationSplitViews,
+      run: () => this.sideControls?.only(this.state.active === SIDE_FILE),
+    });
     const promptActions: [string, string, string, (() => unknown) | undefined][] = [
       [
         "prompt.submit",
@@ -650,6 +678,8 @@ export class BufferController {
     };
   };
   update(patch: Partial<BufferSnapshot>): void {
+    if (patch.active === "main" || patch.active === SIDE_FILE)
+      this.lastConversationSide = patch.active;
     const previous = this.state;
     const before = previous.command === null ? previous.active : "command";
     const leavesPromptImages =
@@ -1132,7 +1162,7 @@ export class BufferController {
     this.update({ prefix: choices.length ? keys : "", prefixChoices: choices });
   }
   move(direction: number): void {
-    const order = ["tree", "main", "right"].filter((side) => this.windows.has(side));
+    const order = ["tree", "main", SIDE_FILE, "right"].filter((side) => this.windows.has(side));
     const index = Math.max(0, order.indexOf(this.state.active));
     this.focus(order[Math.max(0, Math.min(index + direction, order.length - 1))]);
   }
@@ -1722,7 +1752,8 @@ export class BufferController {
         actions: this.actions,
         commands: this.commands,
         notify: this.notify,
-        quit: () => (this.right.current ? this.closeRight() : this.back()),
+        quit: () =>
+          this.closeSideFile() ? undefined : this.right.current ? this.closeRight() : this.back(),
         jump: (line) =>
           this.window(this.state.active)?.place(
             { line, column: 0, topLine: line },
@@ -2050,7 +2081,33 @@ export class BufferController {
       this.focusMain();
     }
   }
+  private closeSideFile(): boolean {
+    if (this.state.active !== SIDE_FILE || !this.sideControls) return false;
+    this.sideControls.close();
+    return true;
+  }
+  registerSideWindow(controls: SideWindowControls): () => void {
+    this.sideControls = controls;
+    this.update({});
+    return () => {
+      if (this.sideControls !== controls) return;
+      this.sideControls = null;
+      this.update({});
+    };
+  }
+  activate(side: string): void {
+    if (this.window(side)) {
+      this.focus(side);
+      return;
+    }
+    this.positions.setActive(side);
+    this.update({ active: side });
+  }
+  sideWindowShown(): boolean {
+    return this.sideControls !== null;
+  }
   private back(): void {
+    if (this.closeSideFile()) return;
     if (this.state.active === "right") {
       this.previousRight();
       return;

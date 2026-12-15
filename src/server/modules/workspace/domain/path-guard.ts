@@ -49,6 +49,40 @@ export async function guardPath(
   return ok({ path, absolutePath: target.value });
 }
 
+export type OutsideTarget =
+  | { inside: true; path: string }
+  | { inside: false; path: string; absolutePath: string };
+
+function within(root: string, path: string): string | null {
+  const relative = posix.relative(root, path);
+  return relative === ".." || relative.startsWith("../") || isAbsolute(relative) ? null : relative;
+}
+
+export async function locateConversationPath(
+  cwd: string,
+  input: string,
+  fs: Pick<FileSystemPort, "realpath" | "home">,
+): Promise<Result<OutsideTarget, WorkspaceError>> {
+  if (input.includes("\0") || input.includes("\\")) return err(outside);
+  const path = posix.normalize(
+    input.startsWith("~/") ? posix.join(fs.home, input.slice(2)) : input,
+  );
+  const root = await fs.realpath(cwd);
+  if (root.isErr()) return err(root.error);
+  const relative = within(posix.normalize(cwd), path) ?? within(root.value, path);
+  if (relative !== null) return ok({ inside: true, path: relative });
+  const target = await fs.realpath(path);
+  if (target.isErr())
+    return err(
+      target.error.code === "not_found"
+        ? { code: "not_found", message: `ファイルがありません: ${input}` }
+        : target.error,
+    );
+  if (target.value.split("/").includes(".git"))
+    return err({ code: "invalid_input", message: `Git の設定のファイルは開けません: ${input}` });
+  return ok({ inside: false, path, absolutePath: target.value });
+}
+
 export async function normalizeRecordedPath(
   cwd: string,
   input: string,

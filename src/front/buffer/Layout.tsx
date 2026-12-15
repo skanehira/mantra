@@ -96,7 +96,9 @@ export function Layout({
   const row = useRef<HTMLDivElement | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
-  const shown = rowWidth === null ? remembered : shownRightWidth(remembered, rowWidth, treeWidth);
+  const sideShown = controller.sideWindowShown();
+  const shown =
+    rowWidth === null ? remembered : shownRightWidth(remembered, rowWidth, treeWidth, sideShown);
   const resizeKeepingScroll = useCallback(
     (sides: readonly string[], resize: () => void) => {
       const restore = controller.holdScroll(sides);
@@ -151,6 +153,7 @@ export function Layout({
         startWidth + (startX - move.clientX) / rem,
         rowRem,
         tree !== undefined && controller.snapshot().treeOpen ? TREE_WIDTH : 0,
+        controller.sideWindowShown(),
       );
       resizeKeepingScroll(RESIZED_WINDOWS, () => remember(width));
     };
@@ -239,6 +242,7 @@ export function Layout({
             </div>
           ) : null}
           <div
+            data-main-window=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${treeShown ? "border-l border-line" : ""}`}
           >
             {main}

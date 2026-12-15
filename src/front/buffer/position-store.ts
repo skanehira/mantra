@@ -26,6 +26,8 @@ const jumpSchema = z.object({
   line: z.number().int().nonnegative(),
   ...anchor,
 });
+const sideFileSchema = z.object({ path: z.string(), active: z.enum(["main", "side"]) });
+export type RememberedSideFile = z.infer<typeof sideFileSchema>;
 const expansionSchema = z.object({ urgent: z.boolean(), projects: z.array(z.string()) });
 export type TreeExpansion = z.infer<typeof expansionSchema>;
 const schema = z.object({
@@ -36,6 +38,8 @@ const schema = z.object({
   jumps: z.array(jumpSchema),
   rightWidth: z.number().catch(RIGHT_WIDTH.base),
   treeOpen: z.boolean().catch(true),
+  sideFiles: z.array(z.tuple([z.string(), sideFileSchema])).catch([]),
+  sideRatio: z.number().catch(0.5),
 });
 export type SavedPosition = z.infer<typeof positionSchema>;
 export type Jump = z.infer<typeof jumpSchema>;
@@ -53,6 +57,8 @@ export class PositionStore {
     jumps: [],
     rightWidth: RIGHT_WIDTH.base,
     treeOpen: true,
+    sideFiles: [],
+    sideRatio: 0.5,
   };
   private cancelTimer: (() => void) | null = null;
   private storage?: StoragePort;
@@ -99,6 +105,8 @@ export class PositionStore {
         jumps: [],
         rightWidth: RIGHT_WIDTH.base,
         treeOpen: true,
+        sideFiles: [],
+        sideRatio: 0.5,
       };
     }
   }
@@ -124,6 +132,23 @@ export class PositionStore {
   }
   setRightWidth(width: number): void {
     this.data.rightWidth = width;
+    this.changed();
+  }
+  sideFile(conversation: string): RememberedSideFile | null {
+    return this.data.sideFiles.find(([id]) => id === conversation)?.[1] ?? null;
+  }
+  setSideFile(conversation: string, file: RememberedSideFile | null): void {
+    const others = this.data.sideFiles.filter(([id]) => id !== conversation);
+    this.data.sideFiles = (
+      file ? [...others, [conversation, file] as [string, RememberedSideFile]] : others
+    ).slice(-20);
+    this.changed();
+  }
+  sideRatio(): number {
+    return this.data.sideRatio;
+  }
+  setSideRatio(ratio: number): void {
+    this.data.sideRatio = ratio;
     this.changed();
   }
   expansion(): TreeExpansion {

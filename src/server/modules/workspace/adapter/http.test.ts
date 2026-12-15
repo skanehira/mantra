@@ -231,6 +231,144 @@ describe("会話のファイル API", () => {
     expect(await response.json()).toEqual({ error: { code, message } });
   });
 
+  function requestWithHome(path: string, homeDirectory: string) {
+    const app = createApp({
+      build: "test",
+      workspace: createWorkspaceDependencies(() => database.db, undefined, {
+        home: homeDirectory,
+      }),
+    });
+    return app.request(path, undefined, incomingWith("127.0.0.1", 50000));
+  }
+  const contentOf = (path: string, homeDirectory = join(root, "home")) =>
+    requestWithHome(
+      `/api/conversations/c/files/content?path=${encodeURIComponent(path)}`,
+      homeDirectory,
+    );
+
+  it("（US-049）作業ディレクトリの外のファイルを絶対パスで渡すと、読み取って外のファイルとして返す", async () => {
+    const path = join(root, "outside.txt");
+
+    const response = await contentOf(path);
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: {
+        path,
+        shownPath: path,
+        outside: true,
+        kind: "text",
+        size: 15,
+        content: "outside secret\n",
+      },
+    });
+  });
+
+  it("（US-049）~/ で始まるパスは、ホームディレクトリの下のファイルとして読み、見出しのパスは ~/ のまま返す", async () => {
+    const home = join(root, "home");
+    mkdirSync(join(home, "memo"), { recursive: true });
+    writeFileSync(join(home, "memo/a.markdown"), "# 定例\n");
+
+    const response = await contentOf("~/memo/a.markdown", home);
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: {
+        path: join(home, "memo/a.markdown"),
+        shownPath: "~/memo/a.markdown",
+        outside: true,
+        kind: "text",
+        size: 9,
+        content: "# 定例\n",
+      },
+    });
+  });
+
+  it("~/ で始まるパスが作業ディレクトリの中を指すときは、相対パスに直して読む", async () => {
+    const response = await contentOf("~/repo/src/a.ts", root);
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: {
+        path: "src/a.ts",
+        shownPath: "src/a.ts",
+        outside: false,
+        kind: "text",
+        size: 30,
+        content: "あ😀 reserve\nreserve again\n",
+      },
+    });
+  });
+
+  it.each([
+    {
+      name: "実体が外の .git の中にあるシンボリックリンク",
+      prepare: () => {
+        mkdirSync(join(root, "other/.git"), { recursive: true });
+        writeFileSync(join(root, "other/.git/config"), "url = secret");
+        symlinkSync(join(root, "other/.git/config"), join(root, "config-link"));
+        return join(root, "config-link");
+      },
+      status: 400,
+      code: "invalid_input",
+      message: (path: string) => `Git の設定のファイルは開けません: ${path}`,
+    },
+    {
+      name: "外のディレクトリ",
+      prepare: () => {
+        mkdirSync(join(root, "notes"));
+        return join(root, "notes");
+      },
+      status: 400,
+      code: "invalid_input",
+      message: (path: string) => `ディレクトリは開けません: ${path}`,
+    },
+    {
+      name: "外の無いファイル",
+      prepare: () => join(root, "missing.md"),
+      status: 404,
+      code: "not_found",
+      message: (path: string) => `ファイルがありません: ${path}`,
+    },
+    {
+      name: "NUL を含む絶対パス",
+      prepare: () => `${join(root, "outside.txt")}\0`,
+      status: 400,
+      code: "invalid_input",
+      message: () => "会話のディレクトリの外のファイルは開けません",
+    },
+    {
+      name: "\\ を含む絶対パスの外のファイル",
+      prepare: () => {
+        writeFileSync(join(root, "back\\slash.txt"), "外\n");
+        return join(root, "back\\slash.txt");
+      },
+      status: 400,
+      code: "invalid_input",
+      message: () => "会話のディレクトリの外のファイルは開けません",
+    },
+  ])("（US-049）$name は開かずに $status を返す", async ({ prepare, status, code, message }) => {
+    const path = prepare();
+
+    const response = await contentOf(path);
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status,
+      body: { error: { code, message: message(path) } },
+    });
+  });
+
+  it("（US-082）相対パスの ../ で外に出るパスは、外のファイルとしては読まずに拒む", async () => {
+    const response = await request("/api/conversations/c/files/content?path=..%2Foutside.txt");
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 400,
+      body: {
+        error: { code: "invalid_input", message: "会話のディレクトリの外のファイルは開けません" },
+      },
+    });
+  });
+
   it("中身の検索は無視されたファイルとリンクをたどらず文字単位の列と行を返す", async () => {
     const response = await request("/api/conversations/c/search?mode=content&q=reserve");
     expect(response.status).toBe(200);
@@ -576,9 +714,14 @@ describe("会話のファイル API", () => {
       const absolute = await request(
         `/api/conversations/c/files/content?path=${encodeURIComponent(join(cwd, "src/a.ts"))}`,
       );
-      expect(absolute.status).toBe(400);
+      expect(absolute.status).toBe(200);
       expect(await absolute.json()).toEqual({
-        error: { code: "invalid_input", message: "会話のディレクトリの外のファイルは開けません" },
+        path: "src/a.ts",
+        shownPath: "src/a.ts",
+        outside: false,
+        kind: "text",
+        size: 30,
+        content: "あ😀 reserve\nreserve again\n",
       });
     },
   );

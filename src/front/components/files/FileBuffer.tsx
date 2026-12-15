@@ -5,6 +5,7 @@ import type { Extension } from "@codemirror/state";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import type { BufferMarks } from "../../buffer/marks";
 import type { ColumnDef, LineInfo } from "../../buffer/line";
+import type { BufferSide } from "../../buffer/theme";
 
 export function FileBuffer({
   lines,
@@ -20,7 +21,7 @@ export function FileBuffer({
   lines: LineInfo[];
   columns?: ColumnDef[];
   viewName: string;
-  side?: "main" | "right";
+  side?: BufferSide;
   posKey?: string;
   startLine?: number;
   display?: Extension;

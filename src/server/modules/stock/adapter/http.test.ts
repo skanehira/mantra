@@ -1992,6 +1992,26 @@ describe("ストックとスレッド API", () => {
     },
   );
 
+  it("（US-049）作業ディレクトリの外のファイルを絶対パスで引用すると新しい引用として返し、中身を変えると古い扱いにする", async () => {
+    mkdirSync(join(home, "memo"));
+    writeFileSync(join(home, "memo/suite.markdown"), "2 つ目の議題 (5 分)\n");
+    const quote = {
+      kind: "file",
+      mode: "line",
+      path: join(home, "memo/suite.markdown"),
+      text: "2 つ目の議題 (5 分)",
+      start: { line: 1, col: 0 },
+      end: { line: 1, col: 13 },
+    } satisfies Quote;
+    const added = await add(quote);
+    writeFileSync(join(home, "memo/suite.markdown"), "2 つ目の議題 (10 分)\n");
+
+    expect([added, await (await request("/api/conversations/c/stock")).json()]).toEqual([
+      baseItem("s001", { quote }),
+      { items: [baseItem("s001", { quote, stale: true })] },
+    ]);
+  });
+
   it.each([
     { path: "/api/stock/s001", method: "PATCH", body: { text: "編集", state: "stocked" } },
     { path: "/api/threads/t/finish", method: "POST", body: { action: "unknown" } },
