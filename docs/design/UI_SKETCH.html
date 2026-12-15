@@ -883,11 +883,13 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
     <h3 className="text-[13px] font-bold">{title}</h3>{note && <p className="text-[12px] text-muted mt-1">{note}</p>}<div className="mt-2">{children}</div></section>;
   const Row = ({ a, children }) => <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 py-1 text-[14px] leading-6"><span className="text-[13px] text-muted">{a}</span><div className="min-w-0">{children}</div></div>;
   if (!sel) return <div className="imp flex-1 min-h-0 flex">
-    <aside className="w-[21rem] shrink-0 bg-ground border-r border-line p-3 flex flex-col items-stretch justify-start gap-3">
-      <h2 className="text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">0</span></h2>{roundPanel}</aside>
+    <aside className="w-[21rem] shrink-0 bg-ground border-r border-line flex flex-col min-h-0">
+      <h2 className="p-3 text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">0</span></h2>
+      <div className="flex-1" />
+      <div data-sketch-change="imp-check:下部に固定" className="shrink-0 border-t border-line p-3 flex flex-col gap-3">{roundPanel}</div></aside>
     <div data-sketch-change="improvements:0 件" className="flex-1 grid place-items-center text-center px-6"><div className="max-w-[28rem]">
       <p className="text-[15px] font-bold">レビューを待つ改善案はありません</p>
-      <p className="text-[13px] text-muted mt-2 leading-6">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは、左の「今すぐまとめる」を押します。</p></div></div>
+      <p className="text-[13px] text-muted mt-2 leading-6">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは、左下の「今すぐまとめる」を押します。</p></div></div>
   </div>;
   const st = impStateOf(sel, states), cautions = impCautions(sel, st), t = impTarget(sel), k = impKind(sel);
   /* チェックした改善案の帯。確認では、リポジトリごとの件数と、戻す案・検証を緩める案の件数を出す */
@@ -912,8 +914,9 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const toFile = (n) => { setShown((m) => ({ ...m, [n]: true })); detail.current?.querySelector(`[data-imp="file-${n}"]`)?.scrollIntoView({ block: "start" }); };
   return <div className="imp flex-1 min-h-0 flex">
     <aside onKeyDown={listKeys} className="w-[21rem] shrink-0 bg-ground border-r border-line flex flex-col min-h-0">
-      <div className="p-3 flex flex-col gap-3"><h2 className="text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">{waiting}</span></h2>{roundPanel}{checkBar}</div>
-      <div className="flex-1 overflow-auto px-3 pb-3 flex flex-col gap-2">{list.map((x) => <React.Fragment key={x.id}>{Card({ x })}</React.Fragment>)}</div>
+      <h2 className="p-3 text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">{waiting}</span></h2>
+      <div className="flex-1 min-h-0 overflow-auto px-3 pb-3 flex flex-col gap-2">{list.map((x) => <React.Fragment key={x.id}>{Card({ x })}</React.Fragment>)}</div>
+      <div data-sketch-change="imp-check:下部に固定" className="shrink-0 border-t border-line p-3 flex flex-col gap-3">{checkBar}{roundPanel}</div>
     </aside>
     <div ref={detail} className="flex-1 min-w-0 overflow-auto">
       <article className="max-w-[52rem] px-4 py-4 text-[14px] leading-6">
