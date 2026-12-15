@@ -39,6 +39,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       providerSaved: false,
       personalRepository: "",
       personalPaths: "",
+      sukunaProject: null,
       state: {
         lastStartedAt: null,
         lastFinishedAt: null,

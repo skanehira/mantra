@@ -195,11 +195,14 @@ export class RunOptions {
       cwd: conversation.cwd,
       appTools: this.tools.all(conversation.kind),
       ...this.projectSettings(conversation),
-      appendSystemPrompt: this.providers
-        .map((provider) => provider(conversation, harness))
-        .filter(Boolean)
-        .join("\n\n"),
+      appendSystemPrompt: this.instructions(conversation, harness),
     };
+  }
+  instructions(conversation: Conversation, harness: HarnessCurrent | null): string {
+    return this.providers
+      .map((provider) => provider(conversation, harness))
+      .filter(Boolean)
+      .join("\n\n");
   }
   async allowDelivery(
     conversation: Conversation,

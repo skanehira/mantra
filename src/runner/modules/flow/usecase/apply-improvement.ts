@@ -3,7 +3,9 @@ import { improvementErrors } from "../../../../shared/api/improvements";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
   canOperate,
+  isDiffImprovement,
   strengthOf,
+  type DiffImprovementRow,
   type ImprovementRepository,
   type ImprovementRow,
 } from "../domain/improvements";
@@ -20,6 +22,11 @@ type Dependencies = {
   inspect: (diff: string) => Promise<Result<void, string>>;
   refreshHarness: () => void;
   regenerate: (row: ImprovementRow, note: string) => Promise<Result<string, string>>;
+  createIssue: (
+    projectId: string,
+    row: ImprovementRow,
+    within: (issueId: string) => void,
+  ) => Result<{ number: number }, string>;
   log: (message: string, error?: unknown) => void;
 };
 
@@ -33,12 +40,17 @@ const removedProject = {
   code: "conflict",
   message: "直す先のプロジェクトの登録を解除しています。",
 } as const;
+const noSukunaProject = {
+  code: "conflict",
+  message: "sukuna のプロジェクトが選ばれていないか、登録を解除しています。",
+} as const;
 
 export function repositoryName(
   row: Pick<ImprovementRow, "target" | "projectId">,
   repo: Pick<ImprovementRepository, "settings" | "project">,
 ) {
   if (row.target === "project") return repo.project(row.projectId ?? "")?.name ?? "";
+  if (row.target === "sukuna") return repo.settings().sukunaProject?.name ?? "";
   const settings = repo.settings();
   return (
     (row.target === "harness" ? settings.harnessRepository : settings.personalRepository) ?? ""
@@ -67,7 +79,7 @@ export function createImprovementOperations(deps: Dependencies) {
     return ok(row);
   }
 
-  async function settle(row: ImprovementRow) {
+  async function settle(row: DiffImprovementRow) {
     const strength = strengthOf(
       row.kind,
       await git.changedPaths(row.repositoryPath, row.baseCommit, row.headCommit),
@@ -79,7 +91,7 @@ export function createImprovementOperations(deps: Dependencies) {
   }
 
   async function reflect(
-    row: ImprovementRow,
+    row: DiffImprovementRow,
   ): Promise<Result<{ commit: string; origin: boolean }, string>> {
     const name = repositoryName(row, repo);
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -136,7 +148,7 @@ export function createImprovementOperations(deps: Dependencies) {
     return err("既定ブランチが動き続けたので、反映できませんでした。もう一度反映してください");
   }
 
-  async function run(row: ImprovementRow) {
+  async function run(row: DiffImprovementRow) {
     const reflected = await reflect(row).catch(() =>
       err<{ commit: string; origin: boolean }, string>("反映の処理が失敗しました。"),
     );
@@ -156,16 +168,43 @@ export function createImprovementOperations(deps: Dependencies) {
     if (row.target === "harness") deps.refreshHarness();
   }
 
+  function applyIssue(
+    row: ImprovementRow,
+  ): Result<{ state: "applied" | "failed" }, ImprovementOperationError> {
+    const project = repo.settings().sukunaProject;
+    if (!project) return err(noSukunaProject);
+    const at = deps.now();
+    const created = deps.createIssue(project.id, row, (issueId) =>
+      repo.update(row.id, {
+        state: "applied",
+        appliedAt: at,
+        issueId,
+        error: null,
+        updatedAt: at,
+      }),
+    );
+    if (created.isErr()) {
+      write(row.id, {
+        state: "failed",
+        error: `${applyFailure}issue を作れませんでした: ${created.error.split("\n")[0]}`,
+      });
+      return ok({ state: "failed" });
+    }
+    deps.changed(row.id);
+    return ok({ state: "applied" });
+  }
+
   return {
     regenerating: (id: string) => regenerating.has(id),
     apply(
       id: string,
-      headCommit: string,
-    ): Result<{ state: "applying" }, ImprovementOperationError> {
+      headCommit: string | null,
+    ): Result<{ state: "applying" | "applied" | "failed" }, ImprovementOperationError> {
       const checked = operable(id);
       if (checked.isErr()) return err(checked.error);
       const row = checked.value;
       if (row.headCommit !== headCommit) return err(improvementErrors.changed);
+      if (!isDiffImprovement(row)) return applyIssue(row);
       if (row.target === "project" && repo.project(row.projectId ?? "")?.removedAt !== null)
         return err(removedProject);
       write(id, { state: "applying", error: null, appliedCommit: null });
@@ -203,7 +242,7 @@ export function createImprovementOperations(deps: Dependencies) {
     },
     async recover() {
       for (const id of repo.clearRegenerating()) deps.changed(id);
-      for (const row of repo.list(["applying"])) {
+      for (const row of repo.list(["applying"]).filter(isDiffImprovement)) {
         const landed =
           (await git.contains(row.repositoryPath, row.defaultBranch, row.headCommit)) ||
           (row.appliedCommit !== null &&

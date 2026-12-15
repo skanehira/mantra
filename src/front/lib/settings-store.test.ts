@@ -19,6 +19,7 @@ const defaults: Settings = {
     providerSaved: false,
     personalRepository: "",
     personalPaths: "",
+    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,

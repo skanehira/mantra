@@ -8,19 +8,25 @@ export type ConfirmState =
 export type ConfirmEvent =
   | { type: "open" }
   | { type: "reopen" }
-  | { type: "send"; headCommit: string }
+  | { type: "send"; headCommit: string | null }
   | { type: "close"; focusLeft: boolean }
   | { type: "response"; request: number }
   | { type: "failure"; request: number; status: number; message: string }
   | { type: "leave" }
-  | { type: "external"; state: ImprovementState; headCommit: string; shownHead: string }
+  | {
+      type: "external";
+      state: ImprovementState;
+      headCommit: string | null;
+      shownHead: string | null;
+      rejectedBy: "developer" | "ai" | null;
+    }
   | { type: "back" }
   | { type: "tick" }
   | { type: "resize" }
   | { type: "hidden" };
 
 export type ConfirmEffect =
-  | { type: "request"; request: number; headCommit: string }
+  | { type: "request"; request: number; headCommit: string | null }
   | { type: "reload" }
   | { type: "message"; text: string }
   | { type: "focus"; target: "no" | "apply" };
@@ -28,6 +34,7 @@ export type ConfirmEffect =
 export const staleMessage = "改善案が変わったので、読み直しました。もう一度確かめてください";
 export const elsewhereMessage = "ほかの端末で操作されました";
 export const regeneratedMessage = "改善案が作り直されました";
+export const excludedMessage = "AI が除外しました";
 
 export const initialConfirm: ConfirmState = { kind: "idle", issued: 0 };
 
@@ -77,7 +84,15 @@ export function confirmTransition(
     case "external":
       if (state.kind !== "confirming") return stay;
       if (event.state !== "open" && event.state !== "failed")
-        return idle([{ type: "message", text: elsewhereMessage }]);
+        return idle([
+          {
+            type: "message",
+            text:
+              event.state === "rejected" && event.rejectedBy === "ai"
+                ? excludedMessage
+                : elsewhereMessage,
+          },
+        ]);
       if (event.headCommit !== event.shownHead)
         return idle([{ type: "message", text: regeneratedMessage }]);
       return stay;

@@ -1,23 +1,34 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
-import { improvements, lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
-import { lessonStatus } from "../../../../shared/lessons/status";
-import { turnAgentSchema } from "../../../../shared/events";
 import {
-  lessonHarnessSchema,
-  type Lesson,
-  type LessonFields,
-  type LessonQuery,
-} from "../../../../shared/api/lessons";
+  improvements,
+  issues,
+  lessonCandidates,
+  lessons,
+  projects,
+  settings,
+} from "../../../../shared/db/schema";
+import { lessonStatus, lessonTimes, type LessonProposal } from "../../../../shared/lessons/status";
+import { turnAgentSchema } from "../../../../shared/events";
+import { lessonHarnessSchema, type Lesson, type LessonQuery } from "../../../../shared/api/lessons";
 
-export function readLessons(
-  database: OpenedDatabase,
-  filter: LessonQuery & { kind?: LessonFields["kind"] } = {},
-) {
+export function sukunaProjectOf(database: Pick<OpenedDatabase, "db">) {
+  const { db } = database;
+  const id = db.select().from(settings).where(eq(settings.key, "sukuna_project")).get()?.value;
+  if (typeof id !== "string") return null;
+  return (
+    db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(and(eq(projects.id, id), sql`${projects.removedAt} IS NULL`))
+      .get() ?? null
+  );
+}
+
+export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) {
   const { db, sqlite } = database;
   return withReadSnapshot(sqlite, () => {
     const where = and(
-      filter.kind === undefined ? undefined : eq(lessons.kind, filter.kind),
       filter.project === undefined ? undefined : eq(lessons.projectId, filter.project),
       filter.target === undefined ? undefined : eq(lessons.target, filter.target),
     );
@@ -64,26 +75,57 @@ export function readLessons(
       });
       evidence.set(lessonId!, items);
     }
-    const proposals = new Map<string, string[]>();
+    const proposals = new Map<string, LessonProposal[]>();
     for (const row of db
-      .select({ lessonId: improvements.lessonId, state: improvements.state })
+      .select({
+        lessonId: improvements.lessonId,
+        state: improvements.state,
+        appliedAt: improvements.appliedAt,
+        issueState: issues.state,
+        issueClosedAt: issues.closedAt,
+        issueRemoved: projects.removedAt,
+        issueId: improvements.issueId,
+      })
       .from(improvements)
+      .leftJoin(issues, eq(issues.id, improvements.issueId))
+      .leftJoin(projects, eq(projects.id, issues.projectId))
       .all()) {
-      const states = proposals.get(row.lessonId) ?? [];
-      states.push(row.state);
-      proposals.set(row.lessonId, states);
+      if (row.lessonId === null) continue;
+      const items = proposals.get(row.lessonId) ?? [];
+      items.push({
+        state: row.state,
+        appliedAt: row.appliedAt,
+        issue:
+          row.issueId === null
+            ? null
+            : {
+                state: row.issueState ?? "withdrawn",
+                closedAt: row.issueClosedAt,
+                removed: row.issueState === null || row.issueRemoved !== null,
+              },
+      });
+      proposals.set(row.lessonId, items);
     }
+    const sukuna = sukunaProjectOf(database);
     return rows
       .flatMap(({ lesson, project }) => {
-        const { projectId: _id, createdAt: _created, updatedAt: _updated, ...fields } = lesson;
+        const {
+          projectId: _id,
+          createdAt: _created,
+          updatedAt: _updated,
+          mergedInto: _merged,
+          ...fields
+        } = lesson;
         const items = evidence.get(lesson.id) ?? [];
-        const status = lessonStatus(lesson, items, proposals.get(lesson.id) ?? []);
+        const made = proposals.get(lesson.id) ?? [];
+        const status = lessonStatus(lesson, items, made);
         if (filter.status && !filter.status.includes(status)) return [];
         return [
           {
             ...fields,
+            ...lessonTimes(lesson, made),
             project: project ? { id: project.id, name: project.name } : null,
-            removed: project?.removedAt != null,
+            removed: lesson.target === "sukuna" ? sukuna === null : project?.removedAt != null,
             status,
             evidence: items.map(({ conversationStartedAt: _started, ...ev }) => ev),
           },

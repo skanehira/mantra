@@ -110,6 +110,7 @@ export async function startRunnerApp(options: {
   appBin?: string;
   git?: (gh: GhRunner) => RunnerGitPorts;
   harnessGit?: HarnessGit;
+  lessonGroupSize?: number;
 }) {
   const { environment: env, database, log } = options;
   const socket = await reserveRunnerSocket(env.socket);
@@ -284,15 +285,28 @@ export async function startRunnerApp(options: {
     const improvementChanged = (id: string) =>
       changes.publish({ kind: "improvement", improvement_id: id });
     let proposals: ReturnType<typeof createImprovementProposals> | undefined;
+    const lessonInstructions = (id: string) => {
+      const conversation = store.get(id);
+      if (!conversation) return null;
+      const lease = harness.borrow();
+      try {
+        return runtime.runOptions.instructions(conversation, lease?.current ?? null);
+      } finally {
+        lease?.release();
+      }
+    };
     const lessons = createLessonRound({
       repo: lessonRepo,
       clock,
       agent,
+      instructions: lessonInstructions,
       changed: () => changes.publish({ kind: "improvement_state" }),
       log: lessonLog,
-      propose: (targets, round, step) =>
-        proposals?.propose(targets, round, step) ?? Promise.resolve(null),
+      propose: (targets, round, step, review) =>
+        proposals?.propose(targets, round, step, review) ?? Promise.resolve(null),
+      criteria: (round, step) => proposals?.criteria(round, step) ?? Promise.resolve(null),
       watch: (round, step) => proposals?.watch(round, step) ?? Promise.resolve(null),
+      groupSize: options.lessonGroupSize,
     });
     const taskCategories = createTaskCategoryClassifier({
       repo: createTaskCategoryRepository(() => database),
@@ -439,6 +453,20 @@ export async function startRunnerApp(options: {
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       refreshHarness: () => harness.refresh(),
       regenerate: (row, note) => proposals!.regenerate(row, note),
+      createIssue: (projectId, row, within) =>
+        issueOps
+          .createForImprovement(
+            projectId,
+            row.id,
+            {
+              title: row.title,
+              body: row.issueBody ?? "",
+              kind: row.issueKind ?? "enhancement",
+            },
+            within,
+          )
+          .map(({ number }) => ({ number }))
+          .mapErr((error) => error.message),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
     });
@@ -597,7 +625,7 @@ export async function startRunnerApp(options: {
         refreshHarnessAndWait: harness.refreshAndWait,
         improvements: createImprovementHandler({
           operations: improvementOps,
-          exists: (id) => improvementRepo.get(id) !== null,
+          kindOf: (id) => improvementRepo.get(id)?.kind ?? null,
           enabled: () => lessonRepo.enabled(),
           manual: () => lessons.manual(),
         }),

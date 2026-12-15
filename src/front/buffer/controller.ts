@@ -56,6 +56,7 @@ export type PromptSpec = {
   verb: string;
   initialText?: string;
   allowEmpty?: boolean;
+  emptyMessage?: string;
   scope?: string;
   draftBinding?: { kind: "message" } | { kind: "queue"; itemId: string };
   completion?: CompletionSpec;
@@ -1987,7 +1988,7 @@ export class BufferController {
     const promptId = this.state.promptId;
     if (!spec) return false;
     if (!spec.allowEmpty && text.trim() === "") {
-      this.notify("内容が空です。書いてから送ってください", "error");
+      this.notify(spec.emptyMessage ?? "内容が空です。書いてから送ってください", "error");
       return false;
     }
     try {

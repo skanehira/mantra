@@ -17,6 +17,7 @@ export type LessonDependencies = {
   agent: Pick<AgentPort, "complete">;
   log: (message: string, conversationId?: string) => void;
   shutdown: AbortSignal;
+  instructions?: (conversationId: string) => string | null;
   round?: { limit?: CompleteError };
 };
 
@@ -48,6 +49,24 @@ const calls = {
   },
   improvement_edits: {
     title: "改善案の差分を作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_issue: {
+    title: "sukuna の issue の下書きを作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_criteria: {
+    title: "改善の基準を直す issue の下書きを作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_check: {
+    title: "レビュー待ちの改善案を見直す",
     model: "large",
     minutes: 10,
     system: improvementSystem,
@@ -145,7 +164,7 @@ export function createLessonQueue(
       const result = await askLessons(
         deps,
         "lesson_extract",
-        extractionPrompt(scan.context, repo.index(), scan.events),
+        extractionPrompt(scan.context, repo.index(), scan.events, deps.instructions?.(id) ?? null),
         (text) => parseCandidates(text, scan.events[0].seq, scan.events.at(-1)!.seq),
       );
       if (result.isErr()) return result.error;

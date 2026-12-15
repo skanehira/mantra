@@ -3,9 +3,13 @@ import type { ImprovementDetail, ImprovementItem } from "../../shared/api/improv
 import {
   cardStatus,
   cautions,
+  confirmText,
   fileChange,
   headline,
+  judgmentLabel,
   kindWords,
+  operationNote,
+  rejectInput,
   targetNames,
 } from "./improvement-words";
 
@@ -16,6 +20,7 @@ const item: ImprovementItem = {
   project: null,
   title: "題",
   lessonStatement: "教訓",
+  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state: "open",
@@ -35,10 +40,26 @@ const detail = {
   lesson: {} as ImprovementDetail["lesson"],
   files: [],
   rejectReason: null,
+  rejectCategory: null,
+  rejectedBy: null,
+  duplicateOf: null,
   revisionNote: null,
   replacedBy: null,
   watchResult: null,
   reverts: null,
+  issueDraft: null,
+  createdIssue: null,
+  sukunaProject: null,
+  judgments: [],
+} satisfies ImprovementDetail;
+const issueDetail = {
+  ...detail,
+  target: "sukuna",
+  repository: "sukuna",
+  defaultBranch: null,
+  headCommit: null,
+  issueDraft: { kind: "bug", body: "## いま困っていること" },
+  sukunaProject: { id: "s", name: "sukuna" },
 } satisfies ImprovementDetail;
 
 describe("一覧のカードの状態の文", () => {
@@ -146,5 +167,71 @@ describe("題の下の文と気を付ける点", () => {
     expect(cautions({ ...detail, state: "applied", error: "手元の clone が古い" })).toEqual([
       { title: "手元の clone が古いままです", text: "手元の clone が古い" },
     ]);
+  });
+});
+
+describe("sukuna 自身を直す案と基準を直す案の言葉", () => {
+  it("sukuna 自身は、詳細に issue を作るプロジェクトを出す", () => {
+    expect(targetNames("sukuna", null, "sukuna")).toEqual({
+      full: "sukuna 自身",
+      short: "sukuna 自身",
+      where: "sukuna に issue を作る",
+    });
+  });
+
+  it.each([
+    ["add", null, "sukuna の issue を作る"],
+    ["strengthen", null, "sukuna をもう一度直す"],
+    ["criteria", "consolidate", "「教訓をまとめる」の基準を直す"],
+  ] as const)("直す先が sukuna の %s (段 %s) は「%s」", (kind, stage, name) => {
+    expect(kindWords(kind, null, { target: "sukuna", stage }).name).toBe(name);
+  });
+
+  it("基準を直す案の説明には、段の名前を入れる", () => {
+    expect(kindWords("criteria", null, { target: "sukuna", stage: "extract" }).description).toBe(
+      "開発者の却下と作り直し、AI の除外から、「教訓を拾う」のずれをまとめました。反映すると、基準を直す sukuna の issue ができます",
+    );
+  });
+
+  it("issue の下書きの改善案は、作った issue の番号を題の下に出す", () => {
+    expect(
+      headline(
+        {
+          ...issueDetail,
+          state: "applied",
+          createdIssue: { id: "I", projectId: "s", number: 362 },
+        },
+        false,
+      ).text,
+    ).toBe("issue #362 を作りました。精査から自動で進みます");
+  });
+
+  it.each([[{ kind: "criteria" }, "却下しました。使った判断の記録は次の案に使いません"]] as const)(
+    "却下の文は %o なら「%s」",
+    (patch, text) => {
+      expect(headline({ ...detail, ...patch, state: "rejected" }, false).text).toBe(text);
+    },
+  );
+
+  it("issue の下書きの改善案の反映の確認と操作の下の文は、issue を作る先を出す", () => {
+    expect([confirmText(issueDetail), operationNote(issueDetail), operationNote(detail)]).toEqual([
+      "sukuna に issue「題」を作りますか? issue は精査待ちで作ります。",
+      "反映すると、sukuna に精査待ちの issue を作ります。",
+      "反映すると、owner/harness の main ブランチへ直接 commit・push します。PR は作りません。",
+    ]);
+  });
+
+  it.each([
+    ["revert", { target: "書かなくても却下できる。書いた理由は改善案に残る", allowEmpty: true }],
+  ] as const)("%s の改善案の却下の入力欄は %o", (kind, expected) => {
+    expect(rejectInput(kind)).toEqual(expected);
+  });
+
+  it.each([
+    [{ kind: "rejected", category: null }, "却下"],
+    [{ kind: "regenerated", category: null }, "作り直し"],
+    [{ kind: "excluded", category: "sukuna_cause" }, "AI: 原因は sukuna にある"],
+  ] as const)("判断の記録の %o は「%s」", (judgment, label) => {
+    expect(judgmentLabel(judgment)).toBe(label);
   });
 });

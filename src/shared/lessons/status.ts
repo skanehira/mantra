@@ -7,16 +7,50 @@ type Evidence = {
   conversationStartedAt: number;
 };
 
+export type LessonProposal = {
+  state: string;
+  appliedAt: number | null;
+  issue: { state: string; closedAt: number | null; removed: boolean } | null;
+};
+type Times = { appliedAt: number | null; dismissedAt: number | null };
+
+const latest = (values: (number | null)[]) =>
+  values.reduce<number | null>(
+    (max, value) => (value !== null && (max === null || value > max) ? value : max),
+    null,
+  );
+const issueOpen = ({ issue }: LessonProposal) =>
+  issue !== null && !issue.removed && issue.state !== "done" && issue.state !== "withdrawn";
+
+export function lessonTimes(lesson: Times, proposals: readonly LessonProposal[]): Times {
+  const issues = proposals.filter((proposal) => proposal.issue !== null);
+  return {
+    appliedAt: latest([
+      lesson.appliedAt,
+      ...issues.map(({ issue }) => (issue!.state === "done" ? issue!.closedAt : null)),
+    ]),
+    dismissedAt: latest([
+      lesson.dismissedAt,
+      ...issues.map(({ issue, appliedAt }) =>
+        issue!.removed ? appliedAt : issue!.state === "withdrawn" ? issue!.closedAt : null,
+      ),
+    ]),
+  };
+}
+
 export function lessonStatus(
-  {
-    kind,
-    appliedAt,
-    dismissedAt,
-  }: Pick<LessonFields, "kind"> & { appliedAt: number | null; dismissedAt: number | null },
+  lesson: Pick<LessonFields, "kind"> & Times & { mergedInto: string | null },
   evidence: readonly Evidence[],
-  proposals: readonly string[],
+  proposals: readonly LessonProposal[],
 ): LessonStatus {
-  if (proposals.some((state) => ["open", "applying", "failed"].includes(state))) return "proposed";
+  if (lesson.mergedInto !== null) return "merged";
+  if (
+    proposals.some(
+      (proposal) => ["open", "applying", "failed"].includes(proposal.state) || issueOpen(proposal),
+    )
+  )
+    return "proposed";
+  const { appliedAt, dismissedAt } = lessonTimes(lesson, proposals);
   const renewed = dismissedAt !== null && (appliedAt === null || dismissedAt > appliedAt);
   const conversations = new Set(
     evidence
@@ -26,7 +60,7 @@ export function lessonStatus(
   if (renewed && conversations.size < 2) return "dismissed";
   if (appliedAt !== null) {
     const since = renewed ? dismissedAt : appliedAt;
-    return kind !== "praised" && evidence.some((item) => item.conversationStartedAt > since)
+    return lesson.kind !== "praised" && evidence.some((item) => item.conversationStartedAt > since)
       ? "recurred"
       : "applied";
   }
@@ -45,6 +79,6 @@ export function isImprovementTarget({
   return (
     (status === "ready" || status === "recurred") &&
     target !== "none" &&
-    !(target === "project" && removed)
+    !((target === "project" || target === "sukuna") && removed)
   );
 }

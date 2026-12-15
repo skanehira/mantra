@@ -101,7 +101,18 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
         400,
       );
     try {
-      return c.json(saveImprovement(parsed.data, deps));
+      const saved = saveImprovement(parsed.data, deps);
+      if (!saved)
+        return c.json(
+          {
+            error: {
+              code: "invalid_input",
+              message: "sukuna のプロジェクトは、登録したプロジェクトから選んでください。",
+            },
+          },
+          400,
+        );
+      return c.json(saved);
     } catch {
       return c.json(
         { error: { code: "internal", message: "改善の設定を保存できませんでした。" } },

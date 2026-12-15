@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
-import type { ImprovementDetail } from "../../../shared/api/improvements";
+import { optionalRejectReason, type ImprovementDetail } from "../../../shared/api/improvements";
+import { routeUrl } from "../../lib/routes";
 import { cardStatus, headline, targetNames } from "../../lib/improvement-words";
 import {
   createImprovementsStore,
@@ -277,10 +278,13 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
     else next.add(path);
     setOpenFiles(next);
   };
+  const optional = optionalRejectReason(detail.kind);
+  const required = !!sheet && (sheet.kind === "regenerate" || !optional) && !sheet.text.trim();
   const submit = async () => {
     if (!sheet) return;
     try {
-      if (sheet.kind === "reject") await services.api.reject(detail.id, sheet.text.trim() || null);
+      if (sheet.kind === "reject")
+        await services.api.reject(detail.id, sheet.text.trim() ? sheet.text : null);
       else await services.api.regenerate(detail.id, sheet.text);
       setSheet(null);
       navigation.back();
@@ -296,7 +300,10 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
   };
   return (
     <>
-      <TopBar title={`改善案　${names.full} (${detail.repository})`} onBack={navigation.back} />
+      <TopBar
+        title={`改善案　${names.full} (${detail.repository ?? ""})`}
+        onBack={navigation.back}
+      />
       <main className="flex-1 overflow-y-auto px-4 py-3">
         <ImprovementBody
           detail={detail}
@@ -316,6 +323,13 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
             document
               .querySelector("[data-improvement-cautions]")
               ?.scrollIntoView({ block: "start" })
+          }
+          onOpenImprovement={(other) =>
+            navigation.open(routeUrl({ kind: "improvements", id: other }))
+          }
+          onOpenIssue={(issue) => navigation.open(routeUrl({ kind: "issue", id: issue }))}
+          onOpenIssueDraft={() =>
+            document.querySelector("[data-issue-draft]")?.scrollIntoView({ block: "start" })
           }
           phoneDiff={{ open, toggle }}
         />
@@ -338,32 +352,39 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
           <div className="px-4 pt-3">
             <p className="text-[15px] font-bold">{detail.title}</p>
             <p className="mt-1 text-[13px] text-muted">
-              {sheet.kind === "reject"
-                ? "書かなくても却下できます。書いた理由は改善案に残ります。"
-                : "元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。"}
+              {sheet.kind === "regenerate"
+                ? "元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。"
+                : optional
+                  ? "書かなくても却下できます。書いた理由は改善案に残ります。"
+                  : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使います。"}
             </p>
             <textarea
               aria-label={sheet.kind === "reject" ? "却下する理由" : "作り直す点"}
               placeholder={
-                sheet.kind === "reject"
-                  ? "理由を書く (書かなくてもよい)"
-                  : "直してほしい点を書く (必須)"
+                sheet.kind === "regenerate"
+                  ? "直してほしい点を書く (必須)"
+                  : optional
+                    ? "理由を書く (書かなくてもよい)"
+                    : "理由を書く (必須)"
               }
               className="mt-2 block h-28 w-full rounded border border-line p-2 text-[15px]"
               value={sheet.text}
               onChange={(event) => setSheet({ ...sheet, text: event.target.value })}
             />
             {sheet.error ? <p className="mt-1 text-[13px] text-wait">{sheet.error}</p> : null}
-            {sheet.kind === "regenerate" && !sheet.text.trim() ? (
-              <p className="mt-1 text-[13px] text-muted">直す点を書くと作り直せる</p>
-            ) : null}
             <button
               type="button"
-              disabled={sheet.kind === "regenerate" && !sheet.text.trim()}
+              disabled={required}
               className="mt-2 h-11 w-full rounded bg-accent text-[15px] text-white disabled:opacity-60"
               onClick={() => void submit()}
             >
-              {sheet.kind === "reject" ? "却下する" : "作り直す"}
+              {sheet.kind === "regenerate"
+                ? required
+                  ? "直す点を書くと作り直せる"
+                  : "作り直す"
+                : required
+                  ? "理由を書くと却下できる"
+                  : "却下する"}
             </button>
           </div>
         </Sheet>

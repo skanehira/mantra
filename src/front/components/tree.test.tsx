@@ -902,6 +902,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     project: null,
     title: id,
     lessonStatement: "教訓",
+    stage: null,
     evidenceCount: 2,
     loosensVerification: false,
     state,
@@ -916,6 +917,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     providerSaved: false,
     personalRepository: "",
     personalPaths: "",
+    sukunaProject: null,
     state: {
       lastStartedAt: 1,
       lastFinishedAt: null,

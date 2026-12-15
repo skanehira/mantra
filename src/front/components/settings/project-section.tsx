@@ -29,12 +29,15 @@ const removeTitle = "このプロジェクトの登録を解除する";
 const importTitle = "GitHub の issue を下書きとして取り込む";
 const usageTitle = "利用量を見る";
 
+export type ProjectChoice = { id: string; name: string };
+
 export type ProjectSectionOptions = {
   schedule: TimerPort["schedule"];
   workspaces: WorkspaceStore;
   saves?: SettingsSaves;
   api: ProjectSettingsApi;
   projects: InboxStore["projects"];
+  registeredProjects: () => Promise<readonly ProjectChoice[]>;
   subscribeInbox: (receive: (message?: ServerMessage) => void) => () => void;
   projectForConversation?: (id: string) => string | undefined;
 };
@@ -219,6 +222,28 @@ export function useProjectSelection(
   const id = selectedProjectId(index, selectedId);
   const details = useProjectDetails(api, id);
   return { id, index, details };
+}
+
+const projectOnly = ({
+  project_ids,
+  conversation_ids,
+  issue_ids,
+}: Extract<ServerMessage, { type: "changed" }>["payload"]) =>
+  !!project_ids?.length && !conversation_ids?.length && !issue_ids?.length;
+
+export function useRegisteredProjects({
+  registeredProjects,
+  subscribeInbox,
+}: ProjectSectionOptions): readonly ProjectChoice[] | string {
+  const { data, error, mutate } = useSWR("registered-projects", registeredProjects);
+  useEffect(
+    () =>
+      subscribeInbox((message) => {
+        if (!message || (message.type === "changed" && projectOnly(message.payload))) void mutate();
+      }),
+    [mutate, subscribeInbox],
+  );
+  return data ?? (error ? "プロジェクトの一覧を読めませんでした" : "読み込み中");
 }
 
 export function useProjectSection(

@@ -414,6 +414,7 @@ function startDesktop(
   const stopStatsCommand = stats.register();
   const projectUsage = createProjectUsageApi(request);
   const inboxApi = createInboxApi(request);
+  const registeredApi = createInboxApi(restoreConnection.request);
   const inbox = new InboxStore(
     inboxApi,
     {
@@ -506,6 +507,7 @@ function startDesktop(
     workspaces,
     api: createProjectSettingsApi(request, () => running),
     projects: inbox.projects,
+    registeredProjects: () => registeredApi.projects().then((data) => data.projects),
     subscribeInbox: (receive: Parameters<typeof conversations.subscribeChanges>[1]) =>
       conversations.subscribeChanges("inbox", receive),
     projectForConversation: conversations.projectForConversation,

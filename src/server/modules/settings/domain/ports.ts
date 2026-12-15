@@ -20,6 +20,7 @@ export type SettingsDependencies = {
   putFlowPaused(paused: boolean): void;
   putHarnessRepository(repository: string | null): void;
   activeProviders(): Provider[];
+  projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
   refreshHarness(): Promise<void>;
   refreshHarnessAndWait(

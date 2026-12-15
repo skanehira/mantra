@@ -6,6 +6,8 @@ import { eventKey } from "../../buffer/keymap/notation";
 import {
   cardStatus,
   confirmText,
+  operationNote,
+  rejectInput,
   targetNames,
   type LocalOutcome,
 } from "../../lib/improvement-words";
@@ -265,6 +267,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
             state: next.state,
             headCommit: next.headCommit,
             shownHead: previous.headCommit,
+            rejectedBy: next.rejectedBy,
           },
           next,
         );
@@ -279,7 +282,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
     [controller, store, place],
   );
 
-  const choose = (id: string, focusDetail: boolean) => {
+  const choose = (id: string, focusDetail: boolean, reveal = false) => {
     place?.remember({ selected: id, area: focusDetail ? "detail" : "list" });
     if (id !== selected) {
       dispatch({ type: "open" });
@@ -289,7 +292,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         if (selected) delete next[selected];
         return next;
       });
-      void store.select(id);
+      void store.select(id, reveal);
       controller.replaceViewUrl(routeUrl({ kind: "improvements", id }));
     }
     detailPane.current?.scrollTo?.({ top: 0 });
@@ -334,6 +337,11 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
   };
   const openConversation = (conversationId: string, seq: number) =>
     void controller.navigate(`/conversations/${encodeURIComponent(conversationId)}?seq=${seq}`);
+  const openIssue = (id: string) => void controller.navigate(routeUrl({ kind: "issue", id }));
+  const openIssueDraft = () =>
+    host.current
+      ?.querySelector<HTMLElement>("[data-issue-draft]")
+      ?.scrollIntoView({ block: "start" });
   const openFile = (path: string) =>
     host.current?.ownerDocument
       .getElementById(fileAnchor(path))
@@ -350,18 +358,18 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
       requestAnimationFrame(() =>
         host.current?.querySelector<HTMLButtonElement>(`[data-open-input="${kind}"]`)?.focus(),
       );
+    const reject = rejectInput(shown.kind);
     controller.openPrompt({
       label: kind === "reject" ? "却下の理由" : "直す点を書いて作り直す",
       target:
-        kind === "reject"
-          ? "書かなくても却下できる。書いた理由は改善案に残る"
-          : "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す",
+        kind === "reject" ? reject.target : "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す",
       verb: kind === "reject" ? "却下する" : "作り直す",
-      allowEmpty: kind === "reject",
+      allowEmpty: kind === "reject" && reject.allowEmpty,
+      ...(kind === "reject" ? { emptyMessage: "却下の理由を書いてください" } : {}),
       discardOnClose: true,
       escHint: "Esc 閉じる (書いた文は捨てる)",
       async submit(text) {
-        if (kind === "reject") await api.reject(shown.id, text.trim() || null);
+        if (kind === "reject") await api.reject(shown.id, text.trim() ? text : null);
         else await api.regenerate(shown.id, text);
         setLocal((current) => ({
           ...current,
@@ -532,10 +540,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         </div>
       )}
       {confirm.kind === "sending" ? null : (
-        <p className="mt-2 text-[12px] text-muted">
-          反映すると、{detail.repository} の {detail.defaultBranch} ブランチへ直接 commit・push
-          します。PR は作りません。
-        </p>
+        <p className="mt-2 text-[12px] text-muted">{operationNote(detail)}</p>
       )}
     </section>
   ) : null;
@@ -621,6 +626,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
                 onOpenConversation={openConversation}
                 onOpenFile={openFile}
                 onCautions={openCautions}
+                onOpenImprovement={(id) => choose(id, true, true)}
+                onOpenIssue={openIssue}
+                onOpenIssueDraft={openIssueDraft}
               />
             </div>
           ) : entry?.kind === "error" ? (

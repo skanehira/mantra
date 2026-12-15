@@ -14,6 +14,7 @@ const item = (id: string, state: ImprovementItem["state"]): ImprovementItem => (
   project: null,
   title: id,
   lessonStatement: "教訓",
+  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state,
@@ -74,10 +75,17 @@ const detail: ImprovementDetail = {
   },
   files: [],
   rejectReason: null,
+  rejectCategory: null,
+  rejectedBy: null,
+  duplicateOf: null,
   revisionNote: null,
   replacedBy: null,
   watchResult: null,
   reverts: null,
+  issueDraft: null,
+  createdIssue: null,
+  sukunaProject: null,
+  judgments: [],
 };
 
 async function openDetail(apply: () => Promise<unknown>) {
@@ -165,4 +173,15 @@ it("スマホで却下を送れなかったら、シートを開いたまま書�
     view.navigation.current(),
     view.flash.mock.calls,
   ]).toEqual(["送れませんでした: 改善案が変わりました。", "要らない", "/improvements/i1", []]);
+});
+
+it("（US-089）スマホの却下のシートは、理由を書くまで却下できず、書くと却下できる", async () => {
+  await openDetail(async () => ({}));
+  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
+  const sheet = screen.getByRole("dialog", { name: "却下する理由" });
+  expect(within(sheet).getByRole("button", { name: "理由を書くと却下できる" })).toBeDisabled();
+  fireEvent.change(within(sheet).getByRole("textbox", { name: "却下する理由" }), {
+    target: { value: "置き場所が違う" },
+  });
+  expect(within(sheet).getByRole("button", { name: "却下する" })).toBeEnabled();
 });

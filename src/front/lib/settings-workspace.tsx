@@ -7,6 +7,7 @@ import {
   setGlobalFlowPaused,
   useProjectSection,
   useProjectSelection,
+  useRegisteredProjects,
   type ProjectSectionOptions,
 } from "../components/settings/project-section";
 import { settingsPositionKey } from "../components/settings/SettingsForm";
@@ -247,7 +248,15 @@ function ProjectSettingsScreen({
   selection,
 }: ProjectSettingsScreenProps & { selection: ReturnType<typeof useProjectSelection> }) {
   const section = useProjectSection(projects, controller, store, selectedProject, selection);
-  return <SettingsPage store={store} formatTime={formatTime} projectSection={section} />;
+  const registered = useRegisteredProjects(projects);
+  return (
+    <SettingsPage
+      store={store}
+      formatTime={formatTime}
+      projectSection={section}
+      projectChoices={registered}
+    />
+  );
 }
 
 export function loadSettingsScreen(

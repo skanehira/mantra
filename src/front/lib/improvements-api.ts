@@ -46,7 +46,7 @@ export function createImprovementsApi(fetcher: typeof fetch) {
     list: async () =>
       improvementsResponseSchema.parse(await request("/api/improvements")).improvements,
     detail: async (id: string) => improvementDetailSchema.parse(await request(url(id))),
-    apply: (id: string, headCommit: string) => post(`${url(id)}/apply`, { headCommit }),
+    apply: (id: string, headCommit: string | null) => post(`${url(id)}/apply`, { headCommit }),
     reject: (id: string, reason: string | null) => post(`${url(id)}/reject`, { reason }),
     regenerate: (id: string, note: string) => post(`${url(id)}/regenerate`, { note }),
     round: () => post("/api/improvements/round"),
@@ -129,7 +129,7 @@ export function createImprovementsStore(deps: {
       if (id === listRequest) set({ listError: message(error) });
     }
   }
-  async function loadDetail() {
+  async function loadDetail(reveal = false) {
     const selected = state.selected;
     const id = ++detailRequest;
     if (!selected) return;
@@ -137,6 +137,10 @@ export function createImprovementsStore(deps: {
       const detail = await deps.api.detail(selected);
       if (id !== detailRequest || state.selected !== selected) return;
       const previous = state.detail?.kind === "ready" ? state.detail.detail : null;
+      if (reveal && state.items && !state.items.some((item) => item.id === detail.id)) {
+        kept = detail.id;
+        set({ items: [...state.items, detail] });
+      }
       set({ detail: { kind: "ready", detail } });
       if (previous?.id === detail.id) watchers.forEach((watch) => watch(previous, detail));
     } catch (error) {
@@ -160,12 +164,12 @@ export function createImprovementsStore(deps: {
       return;
     }
   }
-  function select(id: string | null) {
+  function select(id: string | null, reveal = false) {
     if (state.selected === id) return Promise.resolve();
     const items = state.items?.filter((item) => item.id !== kept) ?? null;
     kept = null;
     set({ selected: id, detail: id ? { kind: "loading" } : null, items });
-    return loadDetail();
+    return loadDetail(reveal);
   }
   async function reload() {
     await Promise.all([loadList(), loadDetail()]);

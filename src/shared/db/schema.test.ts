@@ -55,6 +55,7 @@ const expectedColumns: Record<string, string[]> = {
     "dismissed_at",
     "created_at",
     "updated_at",
+    "merged_into",
   ],
   improvements: [
     "id",
@@ -72,18 +73,26 @@ const expectedColumns: Record<string, string[]> = {
     "body",
     "loosens_verification",
     "justification",
+    "issue_kind",
+    "issue_body",
+    "issue_id",
+    "stage",
     "state",
     "applied_commit",
     "applied_at",
     "strength",
     "reject_reason",
+    "reject_category",
+    "rejected_by",
+    "checked",
     "revision_note",
     "replaced_by",
+    "criteria_id",
     "error",
     "watch_result",
+    "regenerating_since",
     "created_at",
     "updated_at",
-    "regenerating_since",
   ],
   workspaces: ["id", "name", "created_at"],
   projects: [
@@ -370,6 +379,36 @@ it("CLI の引き継ぎを足す移行後も、既存の会話と worktree は�
       branch: "work",
       keep_after_conversation: 0,
     });
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("issue の下書きの列を足す移行後、既存の改善案は見直しの対象になり、却下の行は開発者の却下になって、新しい行は確かめ済みで入る", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    applyMigrations(sqlite, migrations.slice(0, 27))._unsafeUnwrap();
+    const insert = sqlite.prepare(
+      "INSERT INTO improvements (id, lesson_id, kind, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, created_at, updated_at) VALUES (?, 'l', 'add', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, ?, 1, 1)",
+    );
+    insert.run("open", "open");
+    insert.run("rejected", "rejected");
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    sqlite
+      .prepare(
+        "INSERT INTO improvements (id, kind, target, title, body, loosens_verification, state, created_at, updated_at) VALUES ('new', 'criteria', 'sukuna', 't', 'b', 0, 'open', 2, 2)",
+      )
+      .run();
+
+    expect(
+      sqlite
+        .prepare("SELECT id, checked, rejected_by, head_commit FROM improvements ORDER BY id")
+        .all(),
+    ).toEqual([
+      { id: "new", checked: 1, rejected_by: null, head_commit: null },
+      { id: "open", checked: 0, rejected_by: null, head_commit: "c2" },
+      { id: "rejected", checked: 0, rejected_by: "developer", head_commit: "c2" },
+    ]);
   } finally {
     sqlite.close();
   }

@@ -64,6 +64,7 @@ const settingsSeed: Settings = {
     providerSaved: false,
     personalRepository: "",
     personalPaths: "",
+    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -128,11 +129,18 @@ async function setup(
     beforeSaveSettings?: (patch: ProjectPatch) => Promise<void> | undefined;
     saveSettings?: (updated: ProjectSettings) => Promise<Response>;
     selection?: string;
+    sukunaProject?: string;
+    registered?: { id: string; name: string }[];
+    registeredProjects?: () => Promise<{ id: string; name: string }[]>;
   } = {},
 ) {
   const details = new Map(seed.map((project) => [project.id, { ...project }]));
   let globalPaused = false;
-  const load = vi.fn(async () => ({ ...settingsSeed, flowPaused: globalPaused }));
+  const load = vi.fn(async () => ({
+    ...settingsSeed,
+    flowPaused: globalPaused,
+    improvement: { ...settingsSeed.improvement, sukunaProject: options.sukunaProject ?? null },
+  }));
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     if (typeof input !== "string") throw new Error("文字列の URL を指定してください");
     const path = input;
@@ -288,6 +296,10 @@ async function setup(
     workspaces,
     api: createProjectSettingsApi(fetcher, options.active),
     projects: inbox.projects,
+    registeredProjects:
+      options.registeredProjects ??
+      (async () =>
+        [...(options.registered ?? details.values())].map(({ id, name }) => ({ id, name }))),
     subscribeInbox: (receive: (message?: ServerMessage) => void) =>
       conversation.subscribeChanges("inbox", receive),
   };
@@ -410,6 +422,70 @@ async function setup(
     writes,
   };
 }
+
+it("表示中のワークスペースに無いプロジェクトを sukuna のプロジェクトに選んでいても、欄にその名前が出て、登録したプロジェクトから選び直せる", async () => {
+  const app = await setup([first], "/settings", undefined, {
+    sukunaProject: "p9",
+    registered: [
+      { id: first.id, name: first.name },
+      { id: "p9", name: "sukuna" },
+    ],
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await app.select("sukuna のプロジェクト");
+  const row = app.rows().find((item) => item.textContent?.startsWith("sukuna のプロジェクト"));
+  const shown = row?.textContent;
+  await app.press("Enter");
+  const menu = screen.getByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
+  expect([
+    shown,
+    within(menu)
+      .getAllByRole("menuitemradio")
+      .map((item) => [item.textContent, item.getAttribute("aria-checked")]),
+  ]).toEqual([
+    "sukuna のプロジェクト  sukuna⌄",
+    [
+      ["選ばない", "false"],
+      ["shop-api", "false"],
+      ["sukuna", "true"],
+    ],
+  ]);
+});
+
+it("登録したプロジェクトの一覧を読み込むまでは sukuna のプロジェクトの欄に読み込み中と出し、読めなければその旨を出す", async () => {
+  let fail!: (error: Error) => void;
+  const pending = new Promise<{ id: string; name: string }[]>((_, reject) => {
+    fail = reject;
+  });
+  const app = await setup([first], "/settings", undefined, { registeredProjects: () => pending });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  const shown = () =>
+    app.rows().find((row) => row.textContent?.startsWith("sukuna のプロジェクト"))?.textContent;
+  const loading = shown();
+  await act(async () => fail(new Error("読めない")));
+  expect([loading, shown()]).toEqual([
+    "sukuna のプロジェクト  読み込み中",
+    "sukuna のプロジェクト  プロジェクトの一覧を読めませんでした",
+  ]);
+});
+
+it("プロジェクトの登録の配信を受けると、sukuna のプロジェクトの選択肢を読み直す", async () => {
+  const registered = [{ id: first.id, name: first.name }];
+  const app = await setup([first], "/settings", undefined, { registered });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  registered.push({ id: "p9", name: "sukuna" });
+  await act(async () => app.inboxChanged(["p9"]));
+  await app.select("sukuna のプロジェクト");
+  await app.press("Enter");
+  const menu = screen.getByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
+  await waitFor(() =>
+    expect(
+      within(menu)
+        .getAllByRole("menuitemradio")
+        .map((item) => item.textContent),
+    ).toEqual(["選ばない", "shop-api", "sukuna"]),
+  );
+});
 
 it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API の値に直して PATCH で保存する", async () => {
   const app = await setup();
