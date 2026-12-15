@@ -40,7 +40,7 @@ const date = (at: number) => {
 };
 const num = "text-right tabular-nums";
 const tableColumns = {
-  gridTemplateColumns: "minmax(7.5rem,1fr) 2.5rem 5.5rem 6.5rem 6.5rem minmax(6rem,8rem)",
+  gridTemplateColumns: "minmax(7.5rem,1fr) repeat(4,max-content) minmax(6rem,8rem)",
 };
 
 type Option = { value: string; label: string };
@@ -769,48 +769,46 @@ export function StatsPage({
                     合計の長い順。j / k で選ぶ、l で右へ
                   </span>
                 </h2>
-                <div
-                  className="grid min-h-[26px] items-center gap-x-3 border-b border-line px-5 text-[12px] text-muted"
-                  style={tableColumns}
-                >
-                  <span>{agent ? "種類" : "分類"}</span>
-                  <span className={num}>{agent ? "回数" : "件数"}</span>
-                  <span className={num}>合計</span>
-                  <span className={num}>p50</span>
-                  <span className={num}>p90</span>
-                  <span>分布</span>
-                </div>
-                {rows.map((value, index) => {
-                  const diffs = percentileDiffs(value);
-                  const current = index === row;
-                  const pending = value.key === pendingCategory;
-                  return (
-                    <button
-                      type="button"
-                      key={value.key}
-                      data-stats-row={value.key}
-                      data-stats-row-index={index}
-                      aria-current={current ? "true" : undefined}
-                      className={`grid min-h-[34px] w-full items-center gap-x-3 px-5 text-left focus:outline-none ${current ? "bg-sel shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${pending ? "text-muted" : ""}`}
-                      style={tableColumns}
-                      onClick={() => choose(index)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate" title={value.name}>
-                          {value.name}
+                <div className="grid gap-x-3" style={tableColumns}>
+                  <div className="col-span-full grid min-h-[26px] grid-cols-subgrid items-center gap-x-3 border-b border-line px-5 text-[12px] text-muted">
+                    <span>{agent ? "種類" : "分類"}</span>
+                    <span className={num}>{agent ? "回数" : "件数"}</span>
+                    <span className={num}>合計</span>
+                    <span className={num}>p50</span>
+                    <span className={num}>p90</span>
+                    <span>分布</span>
+                  </div>
+                  {rows.map((value, index) => {
+                    const diffs = percentileDiffs(value);
+                    const current = index === row;
+                    const pending = value.key === pendingCategory;
+                    return (
+                      <button
+                        type="button"
+                        key={value.key}
+                        data-stats-row={value.key}
+                        data-stats-row-index={index}
+                        aria-current={current ? "true" : undefined}
+                        className={`col-span-full grid min-h-[34px] w-full grid-cols-subgrid items-center gap-x-3 px-5 text-left focus:outline-none ${current ? "bg-sel shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${pending ? "text-muted" : ""}`}
+                        onClick={() => choose(index)}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate" title={value.name}>
+                            {value.name}
+                          </span>
+                          {pending ? (
+                            <span className="block text-[11px] leading-4">AI が分類しています</span>
+                          ) : null}
                         </span>
-                        {pending ? (
-                          <span className="block text-[11px] leading-4">AI が分類しています</span>
-                        ) : null}
-                      </span>
-                      <span className={num}>{value.count}</span>
-                      <span className={num}>{formatDuration(value.durationMs)}</span>
-                      <PercentileValue value={value.percentiles.p50} change={diffs.p50} />
-                      <PercentileValue value={value.percentiles.p90} change={diffs.p90} />
-                      <DistributionBar row={value} />
-                    </button>
-                  );
-                })}
+                        <span className={num}>{value.count}</span>
+                        <span className={num}>{formatDuration(value.durationMs)}</span>
+                        <PercentileValue value={value.percentiles.p50} change={diffs.p50} />
+                        <PercentileValue value={value.percentiles.p90} change={diffs.p90} />
+                        <DistributionBar row={value} />
+                      </button>
+                    );
+                  })}
+                </div>
                 <p className="px-5 pt-2 text-[12px] leading-5 text-muted">
                   ↓ ↑ は前の {period}との差。分布は、濃い部分が p25〜p75、縦線が p50、右端の線が
                   p90。下の薄い棒が前の {period}
