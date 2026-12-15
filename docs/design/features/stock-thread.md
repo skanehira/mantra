@@ -465,7 +465,7 @@ src/order/confirm.ts 5〜7 行目
 | Ctrl+o | 移った先 | 移る前の行へ戻る (`features/buffer-ui.md`「ジャンプの履歴」) |
 | zo か Enter | 「… 残り <n> 行」の行 (PC) | 畳んだ引用の全文を開く |
 | zc | 開いた囲みの行 (PC) | 囲みを先頭 8 行に畳み直し、カーソルを「… 残り <n> 行」の行に置く |
-| 押す | 見出しの行の「元の箇所へ」(スマホ) | 会話の引用は、いまの履歴の項目の URL を、押した発言の `seq` を付けた URL に置き換える。続けて、引用の元の `seq` を付けた会話の URL を積んで開く。引用の元の記録が畳んだツールのまとまりの中にあれば、まとまりを開いてからその記録を上端に出す。ブラウザの戻るか画面の上の「戻る」で、押した発言を上端にした会話へ戻る。ファイルの引用は、スレッドの見出しの「元の箇所へ」と同じく、そのファイルを開く (`features/phone.md`「画面ごとの操作」) |
+| 押す | 見出しの行の「元の箇所へ」(スマホ) | 会話の引用は、いまの履歴の項目の URL を、押した発言の `seq` を付けた URL に置き換える。続けて、引用の元の `seq` と `quote=1` を付けた会話の URL を積んで開く。引用の元の記録が畳んだツールのまとまりの中にあれば、まとまりを開いてからその記録を上端に出す。ブラウザの戻るか画面の上の「戻る」で、押した発言を上端にした会話へ戻る。ファイルの引用は、スレッドの見出しの「元の箇所へ」と同じく、そのファイルを開く (`features/phone.md`「画面ごとの操作」) |
 | 押す | 「… 残り <n> 行」の行 (スマホ) | 畳んだ引用の全文を開く |
 
 - 囲みの行の Enter は、行のほかの働き (ファイルを開く行など) より先にする。ファイルを開くには gf を使う。印の行では、今と同じく印を先にする (「印」)
@@ -474,10 +474,10 @@ src/order/confirm.ts 5〜7 行目
 
 | 移る先 | 色を付ける行 |
 | --- | --- |
-| 会話 (PC) | 引用の始まりから終わりまでの行。畳んだまとまりや結果の中なら、開いてから付ける |
-| ファイルの表示 (PC) | 引用の始まりから終わりまでの行番号の行 |
-| 設計の差分、PR の差分 (PC) | 開いた行 1 行だけ。差分の表示は開いた行の位置しか受け取らないためである |
-| 会話 (スマホ) | 引用の元の記録の全体。スマホの会話の URL は `seq` だけを読むためである |
+| 会話 (PC) | 引用の始まりから終わりまでの行。畳んだまとまりや結果の中なら、開いてから付ける。別の画面から会話を開くときは、会話の URL に引用の終わりの記録と行を `quoteEndSeq` と `quoteEndLine` で付ける |
+| ファイルの表示 (PC) | 引用の始まりから終わりまでの行番号の行。ファイルの画面の URL に、引用の終わりの行番号を `end` で付ける |
+| 設計の差分、PR の差分 (PC) | 開いた行 1 行だけ。差分の表示は開いた行の位置しか受け取らないためである。差分の表示の URL に `flash=1` を付ける |
+| 会話 (スマホ) | 引用の元の記録の全体。スマホの会話の URL は、移る先の位置として `seq` だけを持つためである |
 | ファイルの中身 (スマホ) | 開いた行 1 行だけ。ファイルの URL は `line` だけを持つためである |
 
 - スマホの吹き出しでは、見出しの行を 44px の高さで出し、「元の箇所へ」を押せる大きさにする。引用の行は文字を選べない。「あなた」の発言は引用に使わないためである (`features/phone.md`「文字を選んで作る引用」)
@@ -735,8 +735,9 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | スレッドを終える → stock_items、conversations (`closed_at`)、drafts | ユースケース | `src/server/modules/stock/usecase/finish-thread.ts` | 足す |
 | stock_items の読み書き | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | API ハンドラ | API ハンドラ | `src/server/modules/stock/adapter/http.ts` | 足す |
-| 指示の文、スレッドの最初の指示、作業中の注記の組み立て | ドメイン | `src/runner/modules/stock/domain/message-format.ts` | 足す |
-| 引用の行と本文のあいだに空行を置く (指示の文の 1 項目、預けるときの 1 件、スレッドの最初の指示で共有する 1 件の組み立て) | ドメイン | `src/runner/modules/stock/domain/message-format.ts` | 足す |
+| 指示の文の位置の行と 1 項目の組み立て。画面の囲みの見出しとランナーの指示の文が同じ書き方を使う | 共有 | `src/shared/stock-message.ts` | 作る |
+| スレッドの最初の指示と作業中の注記の組み立て | ドメイン | `src/runner/modules/stock/domain/message-format.ts` | 足す |
+| 引用の行と本文のあいだに空行を置く (指示の文の 1 項目、預けるときの 1 件、スレッドの最初の指示で共有する 1 件の組み立て) | 共有 | `src/shared/stock-message.ts` | 足す |
 | 確定事項の案を求める → conversation_events | ユースケース (ランナー) | `src/runner/modules/stock/usecase/propose-thread-finish.ts` | 足す |
 | 終了保存までの実行の予約 → settings (`runner-release:<会話の id>`) | ユースケース (ランナー) | `src/runner/modules/conversation/usecase/release-reservations.ts` | 足す |
 | ストックを送る → stock_items、conversations、queued_instructions、conversation_events、settings | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts` | 足す |
@@ -757,11 +758,13 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | スレッドの一覧で、開いたときにカーソルを置く行を指定できるようにする | UI | `src/front/components/stock/ThreadList.tsx` | 足す |
 | 送った指示の引用の囲みの範囲を求める。発言の本文の行と送った件 (`sentSeq` が発言の `seq` と同じ件) から、件ごとの見出しの行・引用の行の範囲・畳む行を返す。会話の引用の見出しの文を、引用の元の記録の種類から決める | ドメイン | `src/front/lib/stock/sent-quotes.ts` | 作る |
 | 開発者の発言の行に囲みを当てる。会話の引用の見出しの行と「… 残り <n> 行」の行を足し、畳んだ引用の行を外す | UI | `src/front/lib/conversation/lines.ts` | 足す |
-| ストックの件の変化を受けて会話の行を組み直す。引用の畳みの開閉をタブごとに持ち、zo と記録へ移る口で開く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/session.ts` | 足す |
-| 行の情報に囲みの情報 (見出し・中・最後、古い引用、移る先の引用) を足し、囲みの見た目と「元の箇所へ」のボタンを描く | UI | `src/front/buffer/line.ts`、`src/front/buffer/decorate.ts` | 足す |
-| 囲みの行の Enter と「元の箇所へ」で、ストックの一覧の Enter と同じ移る処理を呼ぶ。移る処理に引用の終わりの位置を渡し、移った先の行に 1.5 秒色を付け、メッセージを出す | UI | `src/front/lib/stock/workspace.tsx`、`src/front/buffer/controller.ts` | 足す |
-| ファイルの表示で、開いた行から引用の終わりの行までに 1.5 秒色を付ける | UI | `src/front/lib/files/workspace.tsx` | 足す |
-| スマホの吹き出しに囲みを描き、「元の箇所へ」で履歴の項目を置き換えてから引用の元の `seq` の URL を積む | UI | `src/front/phone/screens/ConversationScreen.tsx`、`src/front/phone/Markdown.tsx` | 足す |
+| ストックの件の変化を受けて会話の行を組み直す。引用の畳みの開閉をタブごとに持ち、zo と記録へ移る口で開く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
+| 行の情報に囲みの情報 (見出し・中・最後、古い引用、移る先の引用) を足し、囲みの見た目と「元の箇所へ」のボタンを描く。囲みの行を前後と別の Markdown のかたまりにし、「元の箇所へ」のクリックを受ける | UI | `src/front/buffer/line.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/theme.ts`、`src/front/buffer/markdown.ts`、`src/front/buffer/Buffer.tsx` | 足す |
+| v で写す文字から、足した見出しの行と「… 残り <n> 行」の行を除く | UI | `src/front/buffer/keymap/apply-vim.ts` | 足す |
+| 囲みの行の Enter と「元の箇所へ」で、ストックの一覧の Enter と同じ移る処理を呼ぶ。移る処理に引用の終わりの位置を渡し、移った先の行に 1.5 秒色を付け、メッセージを出す。別の画面の会話へ移るときは、引用の終わりの位置を URL で渡し、会話の画面が色を付ける | UI | `src/front/lib/stock/workspace.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/flash.ts`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
+| 設計と PR の差分の表示で、`flash=1` の URL で開いた行に 1.5 秒色を付ける。カーソルがその行を離れたら付け直さない | UI | `src/front/items/ItemWindow.tsx`、`src/front/components/listing-buffer.tsx`、`src/front/pages/issue/design-view.tsx`、`src/front/pages/issue/pr-view.tsx` | 足す |
+| ファイルの表示で、開いた行から引用の終わりの行までに 1.5 秒色を付ける。引用の終わりの行はファイルの画面の URL で渡す | UI | `src/front/lib/files/workspace.tsx`、`src/front/components/files/FileView.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
+| スマホの吹き出しに囲みを描き、「元の箇所へ」で履歴の項目を置き換えてから引用の元の `seq` の URL を積む。積む URL に `quote=1` を付け、開いた会話はその記録を含む畳んだまとまりを開いて、記録の全体に 1.5 秒色を付ける | UI | `src/front/phone/screens/ConversationScreen.tsx`、`src/front/index.css` | 足す |
 | ターミナルから開く入力欄に、送り先の会話の補完の元を渡す。会話の画面の組み立てが返す補完の元を、ターミナルの組み立てに渡す | UI と組み立て | `src/front/pages/terminal/terminal-page.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/desktop.tsx` | 足す |
 
 書く列の分担 (`features/runtime.md`「書くプロセスの分担」の表に無い分を本書が決める):
