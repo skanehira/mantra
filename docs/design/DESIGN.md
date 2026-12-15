@@ -267,7 +267,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | issue の状態を移す | `issues` の `state` の更新、`issue_events` への追加 |
 | 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
 | まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (同じ種類の候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
-| 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く。まとめた反映では、1 つの組で積めた改善案をまとめて 1 つのトランザクションで書く)、`lessons` の `applied_at`・`strength` の更新。戻す改善案では、戻した改善案の教訓の `applied_at`・`strength`・`dismissed_at` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
+| 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く。まとめた反映では、push の後の `applied`・`applied_at`・`strength` と教訓の更新を、リポジトリごとの組で 1 つのトランザクションにまとめる)、`lessons` の `applied_at`・`strength` の更新。戻す改善案では、戻した改善案の教訓の `applied_at`・`strength`・`dismissed_at` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
 | 改善案を却下する | `improvements` の `state`・`reject_reason` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案の却下では `lessons` を更新しない |
 | 改善案を作り直し終える | 新しい改善案の `improvements` への追加と、元の改善案の `state`・`replaced_by` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
 | issue を確定する | `issues` の追加または更新、`issue_dependencies` の入れ替え、`issue_events` への追加 |
