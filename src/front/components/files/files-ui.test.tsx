@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { expect, test, vi } from "vite-plus/test";
 import { App } from "../../App";
@@ -11,6 +11,8 @@ import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
+import { PositionStore } from "../../buffer/position-store";
+import type { StockApi } from "../../lib/stock/api";
 import { lineView } from "../../items/item-window.test-support";
 
 const data: Snapshot = {
@@ -69,14 +71,27 @@ function mount(
     childUnavailable?: () => boolean;
     childSeq?: () => number;
     scheduled?: Set<() => void>;
+    mainWidth?: number;
+    halfSecond?: Set<() => void>;
+    storage?: Map<string, string>;
+    stock?: StockApi;
+    other?: { id: string; title: string };
   } = {},
   events: Event[] = [reply, diff],
 ) {
   const history: { url: string; entry?: string }[] = [{ url: initial }];
   const navigation = createNavigation(parseRoute(initial), () => {});
   const visit = (url: string, entry?: string) => navigation.open({ ...parseRoute(url), entry });
+  const storage = watchers.storage;
+  const positions = storage
+    ? new PositionStore({
+        getItem: (name) => storage.get(name) ?? null,
+        setItem: (name, value) => void storage.set(name, value),
+      })
+    : undefined;
   const controller = new BufferController({
     url: initial,
+    positions,
     navigate: (url, entry?: string) => {
       history.push({ url, entry });
       visit(url, entry);
@@ -101,6 +116,7 @@ function mount(
   };
   const fixture = { ...data, conversation: { ...data.conversation, lastSeq: events.at(-1)!.seq } };
   const eventHistory = new Map<string, Event[]>([["c1", events]]);
+  if (watchers.other) eventHistory.set(watchers.other.id, [reply]);
   let lastSeq = fixture.conversation.lastSeq;
   const conversationApi = createConversationApi(async (input) => {
     const path =
@@ -116,6 +132,11 @@ function mount(
         hasMore: false,
       });
     }
+    if (watchers.other && path.endsWith(`/${watchers.other.id}`))
+      return Response.json({
+        ...fixture,
+        conversation: { ...fixture.conversation, ...watchers.other, lastSeq: reply.seq },
+      });
     if (watchers.child && path.endsWith(`/${watchers.child}`)) {
       if (watchers.childUnavailable?.())
         return Response.json(
@@ -207,6 +228,11 @@ function mount(
           callbacks.add(fn);
           return () => callbacks.delete(fn);
         }
+        if (ms === 500 && watchers.halfSecond) {
+          const callbacks = watchers.halfSecond;
+          callbacks.add(fn);
+          return () => callbacks.delete(fn);
+        }
         if (ms === 500) {
           reconnect = fn;
           return () => {
@@ -218,7 +244,7 @@ function mount(
       },
     },
     () => socket,
-    { files: api },
+    { files: api, stock: watchers.stock, mainWidth: () => watchers.mainWidth ?? 0 },
   );
   const stop = workspace.start();
   socket.onopen?.();
@@ -235,6 +261,7 @@ function mount(
   const close = () => {
     mounted.unmount();
     stop();
+    positions?.flush();
   };
   return {
     api,
@@ -1050,9 +1077,9 @@ test.each([
     ],
   },
 ])(
-  "（US-014）$name の結果の本文の行から gf でファイルを開き Ctrl+o で戻ると、その結果とそれを含むまとまりだけが開いて同じ本文の行が画面の先頭に置かれる",
+  "（US-014）$name の結果の本文の行から gf でファイルを会話の横に開き、横のファイルで Ctrl+w o を押して画面いっぱいに開いてから Ctrl+o で戻ると、その結果とそれを含むまとまりだけが開いて同じ本文の行が画面の先頭に置かれる",
   async ({ open, from, returned }) => {
-    const app = mount({}, "/conversations/c1", {}, [
+    const app = mount({}, "/conversations/c1", { mainWidth: 40 }, [
       ...bashRun(1, "cat first.log", "first\nsrc/order.ts:2\nend"),
       ...bashRun(3, "cat second.log", "second\nsrc/order.ts:1\nlast"),
       {
@@ -1078,6 +1105,12 @@ test.each([
       }
       select(conversation, from, "src");
       key(conversation, "g", "f");
+      const side = await buffer(/^src\/order.ts 0.0 KB 読み取り専用$/, "const");
+      act(() => {
+        fireEvent.keyDown(side.contentDOM, { key: "w", ctrlKey: true });
+      });
+      key(side, "o");
+      await waitFor(() => expect(app.url()).toMatch(/^\/conversations\/c1\/file\?/));
       await buffer(/src\/order.ts.*読み取り専用/, "const b");
       scroll.mockClear();
       await act(() => app.controller.jumpBack());
@@ -1778,3 +1811,853 @@ test.each([{ name: "単独CR", separator: "\r" }])(
     }
   },
 );
+
+const sideTitle = /^src\/order.ts 0.0 KB 読み取り専用$/;
+const marked = (title: string | RegExp) =>
+  screen.getByRole("region", { name: title }).querySelector(":scope > div > span.bg-accent") !==
+  null;
+async function openSide() {
+  const conversation = await buffer("会話: 予約", "詳しくは");
+  select(conversation, "詳しくは", "src");
+  key(conversation, "g", "f");
+  const side = await buffer(sideTitle, "const b");
+  return { conversation, side };
+}
+function ctrl(view: EditorView, letter: string) {
+  act(() => {
+    fireEvent.keyDown(view.contentDOM, { key: letter, ctrlKey: true });
+  });
+}
+
+test("（US-049）会話の横に開いたファイルと会話のあいだを Ctrl+w h / Ctrl+w l で移ると、操作中の側の見出しに印が付く", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { conversation, side } = await openSide();
+    const opened = [app.url(), caret(side).line, marked(sideTitle), marked("会話: 予約")];
+    ctrl(side, "w");
+    key(side, "h");
+    const left = [marked(sideTitle), marked("会話: 予約"), document.activeElement];
+    ctrl(conversation, "w");
+    key(conversation, "l");
+
+    expect([opened, left, [marked(sideTitle), document.activeElement]]).toEqual([
+      ["/conversations/c1", 2, true, false],
+      [false, true, conversation.contentDOM],
+      [true, side.contentDOM],
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test.each(["q", "-", ":q", "見出しの閉じるボタン"])(
+  "（US-049）会話の横のファイルで %s を押すと横のファイルが閉じ、会話が主のウィンドウいっぱいに戻る",
+  async (name) => {
+    const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+    try {
+      const { conversation, side } = await openSide();
+      key(side, " ", "e");
+      const tree = await buffer("ファイル", "▸ src");
+      ctrl(tree, "w");
+      key(tree, "h");
+      await waitFor(() => expect(document.activeElement).toBe(side.contentDOM));
+      if (name === ":q") {
+        act(() => app.controller.openCommand("q"));
+        const command = screen.getByRole("textbox", { name: "コマンド" });
+        await act(async () => fireEvent.keyDown(command, { key: "Enter" }));
+      } else if (name === "見出しの閉じるボタン")
+        fireEvent.click(
+          within(screen.getByRole("region", { name: sideTitle })).getByRole("button", {
+            name: "横のファイルを閉じる",
+          }),
+        );
+      else key(side, name);
+
+      await waitFor(() => expect(screen.queryByRole("region", { name: sideTitle })).toBeNull());
+      expect([
+        app.url(),
+        document.activeElement,
+        screen.getByRole("region", { name: "ファイル" }) !== null,
+      ]).toEqual(["/conversations/c1", conversation.contentDOM, true]);
+    } finally {
+      app.close();
+    }
+  },
+);
+
+test("会話のウィンドウで Ctrl+w o を押すと、横のファイルだけを閉じ、フォーカスは会話のまま残る", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { conversation, side } = await openSide();
+    ctrl(side, "w");
+    key(side, "h");
+    ctrl(conversation, "w");
+    key(conversation, "o");
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: sideTitle })).toBeNull());
+    expect([app.url(), document.activeElement]).toEqual([
+      "/conversations/c1",
+      conversation.contentDOM,
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("右のウィンドウのファイルツリーで Ctrl+w o を押しても、横のファイルは閉じず、フォーカスはツリーに残る", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { side } = await openSide();
+    key(side, " ", "e");
+    const tree = await buffer("ファイル", "▸ src");
+    await waitFor(() => expect(document.activeElement).toBe(tree.contentDOM));
+    ctrl(tree, "w");
+    key(tree, "o");
+
+    expect([
+      screen.getByRole("region", { name: sideTitle }) !== null,
+      document.activeElement,
+    ]).toEqual([true, tree.contentDOM]);
+  } finally {
+    app.close();
+  }
+});
+
+test("横のファイルで i を押すと会話の入力欄が開き、Ctrl+w k で横のファイルへ戻る", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { side } = await openSide();
+    key(side, "i");
+    await waitFor(() => expect(app.controller.snapshot().active).toBe("prompt"));
+    const prompt = document.activeElement!;
+    const opened = app.controller.snapshot().prompt !== null;
+    for (const init of [{ key: "Escape" }, { key: "w", ctrlKey: true }, { key: "k" }])
+      act(() => {
+        fireEvent.keyDown(prompt, init);
+      });
+
+    expect(opened).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(side.contentDOM));
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）会話の横のファイルで Ctrl+w o を押すと、そのファイルが画面いっぱいに開き、Ctrl+o で会話に戻る", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { side } = await openSide();
+    ctrl(side, "w");
+    key(side, "o");
+    const full = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const opened = [
+      app.url(),
+      caret(full).line,
+      screen.queryByRole("region", { name: "会話: 予約" }),
+    ];
+    await act(() => app.controller.jumpBack());
+    const back = await buffer("会話: 予約", "詳しくは");
+
+    expect([opened, caret(back).text, screen.queryByRole("region", { name: sideTitle })]).toEqual([
+      ["/conversations/c1/file?path=src%2Forder.ts&line=2", 2, null],
+      "詳しくは (`src/order.ts:2`) です。",
+      null,
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）会話の横のファイルで Ctrl+o を押すと、横のファイルを開いたまま、会話の gf を押した行へ戻る", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    const { conversation, side } = await openSide();
+    key(side, "j");
+    await act(() => app.controller.jumpBack());
+
+    expect([
+      app.url(),
+      document.activeElement,
+      caret(conversation).text,
+      screen.getByRole("region", { name: sideTitle }) !== null,
+    ]).toEqual([
+      "/conversations/c1",
+      conversation.contentDOM,
+      "詳しくは (`src/order.ts:2`) です。",
+      true,
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）会話の横にファイルを出しているときに AI がそのファイルを書き換えると、横のファイルが自動で読み直され、カーソルは同じ行番号に残る", async () => {
+  const timers = new Set<() => void>();
+  const app = mount({}, "/conversations/c1", { mainWidth: 40, halfSecond: timers });
+  try {
+    await openSide();
+    const reads = vi.mocked(app.api.content).mock.calls.length;
+    app.changeText("const a = 1;\nconst b = 10;\nconst c = 3;\n");
+    for (const seq of [3, 4]) {
+      const change = { ...diff, seq };
+      app.record(change);
+      app.setLastSeq(seq);
+      app.publish(change);
+    }
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+    const reloaded = await buffer(sideTitle, "const b = 10;");
+
+    expect([
+      vi.mocked(app.api.content).mock.calls.length - reads,
+      caret(reloaded),
+      app.controller.snapshot().notice,
+    ]).toEqual([
+      1,
+      { line: 2, column: 0, text: "const b = 10;" },
+      { message: "AI が変えた中身を読み直しました: src/order.ts", kind: "info" },
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("横のファイルを AI の変更で自動で読み直すと、ストックの一覧も読み直す", async () => {
+  const timers = new Set<() => void>();
+  const list = vi.fn<StockApi["list"]>(async () => []);
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    halfSecond: timers,
+    stock: stockApi({ list }),
+  });
+  try {
+    await openSide();
+    const listed = list.mock.calls.length;
+    app.changeText("const a = 1;\nconst b = 10;\n");
+    const change = { ...diff, seq: 3 };
+    app.record(change);
+    app.setLastSeq(3);
+    app.publish(change);
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+    await buffer(sideTitle, "const b = 10;");
+
+    await waitFor(() => expect(list.mock.calls.length).toBe(listed + 1));
+  } finally {
+    app.close();
+  }
+});
+
+test("横のファイルを Visual モードで選んでいる途中に AI が変えると、読み直しを待ち、Visual モードを抜けたときに読み直す", async () => {
+  const timers = new Set<() => void>();
+  const app = mount({}, "/conversations/c1", { mainWidth: 40, halfSecond: timers });
+  try {
+    const { side } = await openSide();
+    const reads = vi.mocked(app.api.content).mock.calls.length;
+    key(side, "v");
+    app.changeText("const a = 1;\nconst b = 20;\n");
+    const change = { ...diff, seq: 3 };
+    app.record(change);
+    app.setLastSeq(3);
+    app.publish(change);
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+    const during = vi.mocked(app.api.content).mock.calls.length - reads;
+    key(side, "Escape");
+    await buffer(sideTitle, "const b = 20;");
+
+    expect([during, vi.mocked(app.api.content).mock.calls.length - reads]).toEqual([0, 1]);
+  } finally {
+    app.close();
+  }
+});
+
+test("横のファイルの自動の読み直しでファイルが無くなっていると、横のファイルの中身が「ファイルがありません」に替わる", async () => {
+  const timers = new Set<() => void>();
+  const app = mount({}, "/conversations/c1", { mainWidth: 40, halfSecond: timers });
+  try {
+    await openSide();
+    vi.mocked(app.api.content).mockRejectedValue(
+      new ConversationApiError(404, "not_found", "ファイルがありません: src/order.ts"),
+    );
+    const change = { ...diff, seq: 3 };
+    app.record(change);
+    app.setLastSeq(3);
+    app.publish(change);
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+    const side = await buffer(/^src\/order.ts 読み取り専用$/, "ファイルがありません");
+
+    expect(side.state.doc.toString()).toBe("ファイルがありません: src/order.ts");
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）会話の横にファイルを開いたまま再読み込みすると、同じファイルが同じ行で会話の横に開き直る", async () => {
+  const storage = new Map<string, string>();
+  const first = mount({}, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    await openSide();
+  } finally {
+    first.close();
+  }
+  const reloaded = mount({}, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    const side = await buffer(sideTitle, "const b");
+    expect(caret(side).line).toBe(2);
+  } finally {
+    reloaded.close();
+  }
+});
+
+test("横のファイルを操作したまま再読み込みし、主のウィンドウが 40rem に満たないときは、横のファイルを開かずに会話のウィンドウがフォーカスを持つ", async () => {
+  const storage = new Map<string, string>();
+  const first = mount({}, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    await openSide();
+    await waitFor(() => expect(first.controller.snapshot().active).toBe("side"));
+  } finally {
+    first.close();
+  }
+  const reloaded = mount({}, "/conversations/c1", { mainWidth: 40 - 1 / 16, storage });
+  try {
+    const conversation = await buffer("会話: 予約", "詳しくは");
+    await waitFor(() => expect(document.activeElement).toBe(conversation.contentDOM));
+
+    expect([
+      reloaded.controller.snapshot().active,
+      screen.queryByRole("region", { name: sideTitle }),
+    ]).toEqual(["main", null]);
+  } finally {
+    reloaded.close();
+  }
+});
+
+test.each([
+  { name: "右のツリー", region: "ファイル", text: "▸ src", active: "right" },
+  { name: "会話のウィンドウ", region: "会話: 予約", text: "詳しくは", active: "main" },
+])(
+  "横のファイルを出したまま $name を操作して再読み込みすると、横のファイルを開き直し、フォーカスは $name に残る",
+  async ({ region, text, active }) => {
+    const storage = new Map<string, string>();
+    const first = mount({}, "/conversations/c1", { mainWidth: 40, storage });
+    try {
+      const { side } = await openSide();
+      if (active === "right") {
+        key(side, " ", "e");
+        await buffer("ファイル", "▸ src");
+      } else {
+        ctrl(side, "w");
+        key(side, "h");
+      }
+      await waitFor(() => expect(first.controller.snapshot().active).toBe(active));
+    } finally {
+      first.close();
+    }
+    const reloaded = mount({}, "/conversations/c1", { mainWidth: 40, storage });
+    try {
+      await buffer(sideTitle, "const b");
+      const operated = await buffer(region, text);
+
+      await waitFor(() => expect(document.activeElement).toBe(operated.contentDOM));
+    } finally {
+      reloaded.close();
+    }
+  },
+);
+
+test("会話の横にファイルを出したまま別の会話の画面へ移ると、移った先には横のファイルが無く、元の会話へ戻ると同じファイルが同じ行で横に開き直る", async () => {
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.navigate("/conversations/c2");
+    });
+    await buffer("会話: 見積もり", "詳しくは");
+    const elsewhere = screen.queryByRole("region", { name: sideTitle });
+    await act(async () => {
+      await app.controller.navigate("/conversations/c1");
+    });
+    const side = await buffer(sideTitle, "const b");
+
+    expect([elsewhere, caret(side).line]).toEqual([null, 2]);
+  } finally {
+    app.close();
+  }
+});
+
+test("会話の横にファイルを出したまま別の会話の画面へ移り、移った先で横に開いたファイルを AI が書き換えると、横のファイルが自動で読み直される", async () => {
+  const timers = new Set<() => void>();
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    halfSecond: timers,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.navigate("/conversations/c2");
+    });
+    const conversation = await buffer("会話: 見積もり", "詳しくは");
+    select(conversation, "詳しくは", "src");
+    key(conversation, "g", "f");
+    await buffer(sideTitle, "const b = 2;");
+    app.changeText("const a = 1;\nconst b = 10;\n");
+    app.record(diff, "c2");
+    app.publish(diff, "c2");
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+
+    expect((await buffer(sideTitle, "const b = 10;")).state.doc.toString()).toBe(
+      "const a = 1;\nconst b = 10;\n",
+    );
+  } finally {
+    app.close();
+  }
+});
+
+test("横のファイルで :e を押すと、中身を読み直す", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 });
+  try {
+    await openSide();
+    app.changeText("const a = 1;\nconst b = 5;\n");
+    act(() => app.controller.openCommand("e"));
+    const command = screen.getByRole("textbox", { name: "コマンド" });
+    await act(async () => fireEvent.keyDown(command, { key: "Enter" }));
+
+    expect((await buffer(sideTitle, "const b = 5;")).state.doc.toString()).toBe(
+      "const a = 1;\nconst b = 5;\n",
+    );
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）主のウィンドウが 40rem に満たないときに gf を押すと、会話の横に開かずにファイルを画面いっぱいに開き、幅が足りないことを知らせる", async () => {
+  const app = mount({}, "/conversations/c1", { mainWidth: 40 - 1 / 16 });
+  try {
+    const conversation = await buffer("会話: 予約", "詳しくは");
+    select(conversation, "詳しくは", "src");
+    key(conversation, "g", "f");
+    await buffer(/src\/order.ts.*読み取り専用/, "const b");
+
+    expect([app.url(), app.controller.snapshot().notice]).toEqual([
+      "/conversations/c1/file?path=src%2Forder.ts&line=2",
+      { message: "幅が足りないため、画面いっぱいに開きました", kind: "info" },
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）会話の横にファイルを出しているときに回答の別のパスで gf を押すと横のファイルが差し替わり、無いファイルのパスなら今のファイルが残ってエラーが出る", async () => {
+  const content = vi.fn<FilesApi["content"]>(async (_id, path) => {
+    if (path === "gone.md")
+      throw new ConversationApiError(404, "not_found", "ファイルがありません: gone.md");
+    return { path, kind: "text", size: 12, content: `${path} の中身` };
+  });
+  const reply: Event = {
+    type: "assistant_text",
+    seq: 1,
+    createdAt: 0,
+    payload: { text: "src/order.ts と README.md と gone.md", parent_tool_use_id: null },
+  };
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [reply]);
+  try {
+    const conversation = await buffer("会話: 予約", "README.md");
+    select(conversation, "README.md", "src");
+    key(conversation, "g", "f");
+    await buffer(/^src\/order.ts /, "src/order.ts の中身");
+    act(() => app.controller.focus("main"));
+    select(conversation, "README.md", "README");
+    key(conversation, "g", "f");
+    await buffer(/^README.md /, "README.md の中身");
+    act(() => app.controller.focus("main"));
+    select(conversation, "README.md", "gone");
+    key(conversation, "g", "f");
+    await waitFor(() => expect(app.controller.snapshot().notice?.kind).toBe("error"));
+
+    expect([
+      screen.getByRole("region", { name: /^README.md / }) !== null,
+      app.controller.snapshot().notice,
+    ]).toEqual([true, { message: "ファイルがありません: gone.md", kind: "error" }]);
+  } finally {
+    app.close();
+  }
+});
+
+test.each(["ツールの実行の行の Enter", "ツリーのファイルの行の Enter"])(
+  "（US-049）会話の画面で %s を押すと、ファイルが会話の横に開く",
+  async (name) => {
+    const tool: Event = {
+      type: "tool_use",
+      seq: 3,
+      createdAt: 1,
+      payload: {
+        tool_use_id: "read",
+        name: "Read",
+        input: { file_path: "src/order.ts" },
+        parent_tool_use_id: null,
+      },
+    };
+    const app = mount({}, "/conversations/c1", { mainWidth: 40 }, [reply, diff, tool]);
+    try {
+      const conversation = await buffer("会話: 予約", "詳しくは");
+      if (name.startsWith("ツール")) {
+        await openToolGroups(conversation);
+        select(conversation, "● Read(src/order.ts)");
+        key(conversation, "Enter");
+      } else {
+        key(conversation, " ", "e");
+        const tree = await buffer("ファイル", "▸ src");
+        select(tree, "▸ src");
+        key(tree, "Enter");
+        await waitFor(() => expect(tree.state.doc.toString()).toContain("order.ts"));
+        select(tree, "order.ts");
+        key(tree, "Enter");
+      }
+      const side = await buffer(sideTitle, "const a");
+
+      expect([app.url(), document.activeElement, caret(side).line]).toEqual([
+        "/conversations/c1",
+        side.contentDOM,
+        1,
+      ]);
+    } finally {
+      app.close();
+    }
+  },
+);
+
+test("（US-066）会話の画面のツリーで消えたファイルを選ぶと、会話の横に開かずにエラーが出て、ツリーが読み直される", async () => {
+  const list = vi
+    .fn<FilesApi["list"]>()
+    .mockResolvedValueOnce({ files: ["gone.md"], changed: [], truncated: false })
+    .mockResolvedValue({ files: ["README.md"], changed: [], truncated: false });
+  const app = mount(
+    {
+      list,
+      content: async () => {
+        throw new ConversationApiError(404, "not_found", "ファイルがありません: gone.md");
+      },
+    },
+    "/conversations/c1",
+    { mainWidth: 40 },
+  );
+  try {
+    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    const tree = await buffer("ファイル", "gone.md");
+    select(tree, "gone.md");
+    key(tree, "Enter");
+    await waitFor(() => expect(tree.state.doc.toString()).toContain("README.md"));
+
+    expect([
+      tree.state.doc.toString().includes("gone.md"),
+      app.controller.snapshot().notice,
+      app.url(),
+    ]).toEqual([
+      false,
+      { message: "ファイルがありません: gone.md", kind: "error" },
+      "/conversations/c1",
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+const memo = {
+  path: "/home/me/memo/suite.markdown",
+  shownPath: "~/memo/suite.markdown",
+  outside: true,
+};
+const memoDiff: Event = {
+  ...diff,
+  seq: 3,
+  payload: { ...diff.payload, path: "/home/me/memo/suite.markdown" },
+};
+
+test("（US-049）回答の ~/ のパスで gf を押すと、外のファイルが ~/ の見出しで会話の横に開き、AI がそのファイルを変えると読み直す", async () => {
+  let text = "2 つ目の議題 (5 分)\n";
+  const content = vi.fn<FilesApi["content"]>(async () => ({
+    ...memo,
+    kind: "text",
+    size: 30,
+    content: text,
+  }));
+  const timers = new Set<() => void>();
+  const memoReply: Event = {
+    ...reply,
+    payload: { text: "`~/memo/suite.markdown` を並べ替えました", parent_tool_use_id: null },
+  };
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 40, halfSecond: timers }, [
+    memoReply,
+  ]);
+  try {
+    const conversation = await buffer("会話: 予約", "並べ替えました");
+    select(conversation, "並べ替えました", "memo");
+    key(conversation, "g", "f");
+    await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "(5 分)");
+    text = "2 つ目の議題 (10 分)\n";
+    app.record(memoDiff);
+    app.setLastSeq(3);
+    app.publish(memoDiff);
+    await waitFor(() => expect(timers.size).toBe(1));
+    await act(async () => [...timers].forEach((run) => run()));
+    await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "(10 分)");
+
+    expect(content.mock.calls.map(([, path]) => path)).toEqual([
+      "~/memo/suite.markdown",
+      "/home/me/memo/suite.markdown",
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("会話の横に ~/ のパスで開いたファイルの別の行で gf を押すと、中身を要求し直さずに、横のファイルのカーソルがその行へ移る", async () => {
+  const content = vi.fn<FilesApi["content"]>(async () => ({
+    ...memo,
+    kind: "text",
+    size: 30,
+    content: "1 つ目\n2 つ目\n3 つ目\n",
+  }));
+  const memoReply: Event = {
+    ...reply,
+    payload: {
+      text: "`~/memo/suite.markdown:2` と `~/memo/suite.markdown:3` を見てください",
+      parent_tool_use_id: null,
+    },
+  };
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
+  try {
+    const conversation = await buffer("会話: 予約", "見てください");
+    select(conversation, "見てください", "memo");
+    key(conversation, "g", "f");
+    const side = await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "2 つ目");
+    await waitFor(() => expect(caret(side).line).toBe(2));
+    act(() => app.controller.focus("main"));
+    select(conversation, "見てください", "suite.markdown:3");
+    key(conversation, "g", "f");
+    await waitFor(() => expect(caret(side).line).toBe(3));
+
+    expect([content.mock.calls.length, document.activeElement]).toEqual([1, side.contentDOM]);
+  } finally {
+    app.close();
+  }
+});
+
+test("会話の横に絶対パスで開いた外のファイルを、同じファイルの ~/ のパスの別の行で gf すると、中身を読み直した横のファイルのカーソルがその行に移り、フォーカスが横のファイルに移る", async () => {
+  const content = vi.fn<FilesApi["content"]>(async () => ({
+    ...memo,
+    kind: "text",
+    size: 30,
+    content: "1 つ目\n2 つ目\n3 つ目\n",
+  }));
+  const memoReply: Event = {
+    ...reply,
+    payload: {
+      text: "`/home/me/memo/suite.markdown:2` と `~/memo/suite.markdown:3` を見てください",
+      parent_tool_use_id: null,
+    },
+  };
+  const title = "~/memo/suite.markdown 0.0 KB 読み取り専用";
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
+  try {
+    const conversation = await buffer("会話: 予約", "見てください");
+    select(conversation, "見てください", "home");
+    key(conversation, "g", "f");
+    const first = await buffer(title, "2 つ目");
+    await waitFor(() => expect(caret(first).line).toBe(2));
+    act(() => app.controller.focus("main"));
+    select(conversation, "見てください", "~/memo");
+    key(conversation, "g", "f");
+    await waitFor(() => expect(content).toHaveBeenCalledTimes(2));
+    const side = () => lineView(screen.getByRole("region", { name: title }));
+    await waitFor(() => expect(side()).not.toBe(first));
+
+    await waitFor(() => expect(caret(side()).line).toBe(3));
+    expect(document.activeElement).toBe(side().contentDOM);
+  } finally {
+    app.close();
+  }
+});
+
+test("作業ディレクトリの外のファイルを画面いっぱいに開くと、見出しは ~/ のパスで、AI が変えると知らせる", async () => {
+  const app = mount(
+    {
+      content: async () => ({ ...memo, kind: "text", size: 30, content: "メモ\n" }),
+    },
+    `/conversations/c1/file?path=${encodeURIComponent(memo.path)}&line=1`,
+  );
+  try {
+    await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "メモ");
+    app.record(memoDiff);
+    app.setLastSeq(3);
+    app.publish(memoDiff);
+
+    expect(
+      await screen.findByText("AI がこのファイルを変えました。:e で読み直します", { exact: true }),
+    ).toHaveAttribute("role", "status");
+  } finally {
+    app.close();
+  }
+});
+
+function stockApi(overrides: Partial<StockApi> = {}): StockApi {
+  const unused = async () => {
+    throw new Error("使いません");
+  };
+  return {
+    list: async () => [],
+    threads: async () => [],
+    add: vi.fn<StockApi["add"]>(async (conversationId, body) => ({
+      ...body,
+      id: "s1",
+      conversationId,
+      state: "stocked",
+      stale: false,
+      sentAt: null,
+      sentSeq: null,
+      thread: null,
+      githubCommentUrl: null,
+    })),
+    edit: unused,
+    cancel: unused,
+    restore: unused,
+    send: async () => ({ instructions: { count: 0, delivery: null }, questions: [] }),
+    propose: async () => null,
+    close: unused,
+    finish: unused,
+    ...overrides,
+  };
+}
+
+test.each([
+  {
+    name: "作業ディレクトリの外のファイル",
+    where: "絶対パス",
+    text: "`~/memo/suite.markdown` を並べ替えました",
+    at: "memo",
+    title: "~/memo/suite.markdown 0.0 KB 読み取り専用",
+    shown: "2 つ目の議題 (5 分)",
+    quote: { path: "/home/me/memo/suite.markdown", line: 1, end: 13 },
+  },
+  {
+    name: "Markdown でないファイル",
+    where: "相対パス",
+    text: "詳しくは (`src/order.ts:2`) です。",
+    at: "src",
+    title: sideTitle,
+    shown: "const b = 2;",
+    quote: { path: "src/order.ts", line: 2, end: 12 },
+  },
+])(
+  "（US-049）会話の横に開いた $name で選んだ行を Space q で質問にすると、その会話のストックに入り、引用の位置が $where で書かれる",
+  async ({ text, at, title, shown, quote }) => {
+    const stock = stockApi();
+    const content = vi.fn<FilesApi["content"]>(async (_id, path) =>
+      path.startsWith("~/")
+        ? { ...memo, kind: "text", size: 30, content: "2 つ目の議題 (5 分)\n" }
+        : { path, kind: "text", size: 30, content: "const a = 1;\nconst b = 2;\n" },
+    );
+    const app = mount({ content }, "/conversations/c1", { mainWidth: 40, stock }, [
+      { ...reply, payload: { text, parent_tool_use_id: null } },
+    ]);
+    try {
+      const conversation = await buffer("会話: 予約", text);
+      select(conversation, text, at);
+      key(conversation, "g", "f");
+      const side = await buffer(title, shown);
+      key(side, "V", " ", "q");
+      await act(async () => {
+        app.controller.setPromptDraft("10 分にできますか");
+        await app.controller.submitPrompt("10 分にできますか");
+      });
+
+      expect(stock.add).toHaveBeenCalledWith("c1", {
+        kind: "question",
+        text: "10 分にできますか",
+        quote: {
+          kind: "file",
+          mode: "line",
+          path: quote.path,
+          text: shown,
+          start: { line: quote.line, col: 0 },
+          end: { line: quote.line, col: quote.end },
+        },
+      });
+    } finally {
+      app.close();
+    }
+  },
+);
+
+test("主のウィンドウが 40rem に満たないときに ~/ のパスで gf を押すと、ファイルの画面の URL は応答の絶対パスになり、中身を読み直さない", async () => {
+  const memoReply: Event = {
+    ...reply,
+    payload: { text: "`~/memo/suite.markdown` を並べ替えました", parent_tool_use_id: null },
+  };
+  const content = vi.fn<FilesApi["content"]>(async () => ({
+    ...memo,
+    kind: "text",
+    size: 30,
+    content: "メモ\n",
+  }));
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 0 }, [memoReply]);
+  try {
+    const conversation = await buffer("会話: 予約", "並べ替えました");
+    select(conversation, "並べ替えました", "memo");
+    key(conversation, "g", "f");
+    await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "メモ");
+
+    expect([app.url(), content.mock.calls.length]).toEqual([
+      `/conversations/c1/file?${new URLSearchParams({ path: memo.path, line: "1" })}`,
+      1,
+    ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-049）~/ のパスで開く横のファイルの読み込みを待つあいだに AI がそのファイルを変えると、開いた後に 1 回読み直す", async () => {
+  let finish!: () => void;
+  let text = "2 つ目の議題 (5 分)\n";
+  const content = vi
+    .fn<FilesApi["content"]>()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ ...memo, kind: "text", size: 30, content: "2 つ目の議題 (5 分)\n" });
+        }),
+    )
+    .mockImplementation(async () => ({ ...memo, kind: "text", size: 30, content: text }));
+  const memoReply: Event = {
+    ...reply,
+    payload: { text: "`~/memo/suite.markdown` を並べ替えました", parent_tool_use_id: null },
+  };
+  const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
+  try {
+    const conversation = await buffer("会話: 予約", "並べ替えました");
+    select(conversation, "並べ替えました", "memo");
+    key(conversation, "g", "f");
+    await waitFor(() => expect(content).toHaveBeenCalledTimes(1));
+    text = "2 つ目の議題 (10 分)\n";
+    app.record(memoDiff);
+    app.setLastSeq(3);
+    app.publish(memoDiff);
+    await act(async () => finish());
+    await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "(10 分)");
+
+    expect(content.mock.calls.map(([, path]) => path)).toEqual([
+      "~/memo/suite.markdown",
+      "/home/me/memo/suite.markdown",
+    ]);
+  } finally {
+    app.close();
+  }
+});

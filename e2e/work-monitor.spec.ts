@@ -62,6 +62,10 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   const file = page.getByRole("region", { name: /^monitor-notes\.md / });
   await expect(file.getByText("CSV の検証手順")).toBeVisible();
   await page.keyboard.press("Control+w");
+  await page.keyboard.press("o");
+  await expect(page).toHaveURL(/\/file\?path=monitor-notes\.md/);
+  await expect(file.getByText("CSV の検証手順")).toBeVisible();
+  await page.keyboard.press("Control+w");
   await page.keyboard.press("l");
   await expect(files.getByRole("listbox")).toBeFocused();
   await page.reload();

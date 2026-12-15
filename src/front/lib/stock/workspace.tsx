@@ -1,3 +1,4 @@
+import { sideFileViewNames } from "../files/display";
 import { firstKeys } from "../../buffer/hints";
 import type { Quote, StockItem } from "../../../shared/stock";
 import type { BufferController } from "../../buffer/controller";
@@ -73,6 +74,7 @@ export function createStockWorkspace({
   prepareThread: prepareThreadSession,
   launchSeq,
   observeOverflow = observeOverflowOnScreen,
+  sidePath,
 }: {
   api: StockApi;
   controller: BufferController;
@@ -89,6 +91,7 @@ export function createStockWorkspace({
   prepareThread?(this: void, session: ConversationSession, parentId: string): void;
   launchSeq?(this: void, conversationId: string, seq: number): number | null;
   observeOverflow?: ObserveOverflow;
+  sidePath?: () => string | undefined;
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
@@ -238,6 +241,8 @@ export function createStockWorkspace({
           id === undefined || !launchSeq ? undefined : (seq) => launchSeq(id, seq),
         );
     }
+    const side = sideFileViewNames.includes(view) ? sidePath?.() : undefined;
+    if (side) return (lines: Parameters<typeof fileSource>[1]) => fileSource(side, lines);
     if (view === "file" || view === "markdown-file") {
       const file = new URLSearchParams(route().query).get("path");
       const scope = current()?.scope;

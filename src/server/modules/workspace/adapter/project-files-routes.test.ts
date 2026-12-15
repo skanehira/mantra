@@ -133,19 +133,24 @@ describe("プロジェクトの範囲のファイル API", () => {
     }).toEqual({ status: 200, type: "image/png", body: PNG });
   });
 
-  it("ディレクトリの外を指すパスは、プロジェクトの文で拒む", async () => {
-    const response = await request("/api/projects/p/files/content?path=..%2Foutside.txt");
+  it.each(["..%2Foutside.txt", "outside-absolute"])(
+    "ディレクトリの外を指すパス %s は、プロジェクトの文で拒む",
+    async (path) => {
+      const response = await request(
+        `/api/projects/p/files/content?path=${path === "outside-absolute" ? encodeURIComponent(join(root, "outside.txt")) : path}`,
+      );
 
-    expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 400,
-      body: {
-        error: {
-          code: "invalid_input",
-          message: "プロジェクトのディレクトリの外のファイルは開けません",
+      expect({ status: response.status, body: await response.json() }).toEqual({
+        status: 400,
+        body: {
+          error: {
+            code: "invalid_input",
+            message: "プロジェクトのディレクトリの外のファイルは開けません",
+          },
         },
-      },
-    });
-  });
+      });
+    },
+  );
 
   it("解除したプロジェクトは 404 を返す", async () => {
     database.sqlite

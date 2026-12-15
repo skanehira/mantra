@@ -75,6 +75,7 @@ const windows: [string, string][] = [
   ["<C-w><C-l>", "win.right"],
   ["<C-w>j", "win.down"],
   ["<C-w>k", "win.up"],
+  ["<C-w>o", "win.only"],
 ];
 const promptImages: [string, string][] = [
   ["h", "prompt.image.prev"],

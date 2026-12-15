@@ -9,12 +9,19 @@ export function isMarkdown(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
 }
 
+export const sideFileViewNames: readonly string[] = ["side-file", "side-markdown-file"];
+
 export const fileViewNames: readonly string[] = [
   "file",
   "markdown-file",
   "project-file",
   "project-markdown-file",
+  ...sideFileViewNames,
 ];
+
+export function sideFileViewName(path: string): string {
+  return isMarkdown(path) ? "side-markdown-file" : "side-file";
+}
 
 export function fileViewName(range: "conversation" | "project", path: string): string {
   const view = isMarkdown(path) ? "markdown-file" : "file";

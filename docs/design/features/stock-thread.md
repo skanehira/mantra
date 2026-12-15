@@ -660,7 +660,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | ストックを送る → stock_items、conversations、queued_instructions、conversation_events、settings | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts` | 足す |
 | 届く前の指示を届けたときの `sent_seq`、取り消したときの戻し → stock_items。取り消しの戻しは edit-queue.ts から return-queued.ts を呼ぶ | ユースケース | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/usecase/edit-queue.ts`、`src/server/modules/stock/usecase/return-queued.ts` | 足す |
 | 選んだ範囲から引用を作る (会話・ファイル・設計の差分・PR の差分・ターミナルの行) | UI | `src/front/lib/stock/quote.ts` | 足す |
-| 作業ディレクトリの外のファイルの表示から、`path` を絶対パスにした引用を作る。古い引用の判定は、絶対パスを受ける会話の範囲のファイルの中身の読み取り (`features/files.md`) で読む | UI、ユースケース | `src/front/lib/stock/quote.ts`、`src/server/modules/stock/adapter/dependencies.ts` | 足す |
+| 作業ディレクトリの外のファイルの表示から、`path` を絶対パスにした引用を作る。古い引用の判定は、絶対パスを受ける会話の範囲のファイルの中身の読み取り (`features/files.md`) で読む | UI、ユースケース | `src/front/lib/stock/workspace.tsx`、`src/server/modules/workspace/usecase/read-file.ts` | 足す |
 | `stock.question` と `stock.instruct` に、部品のウィンドウの行単位の選択の範囲を受け取らせる (`range`)。設計と差分の表示では、選んだ行の範囲を `line` の選択として引用を作る | UI | `src/front/lib/stock/workspace.tsx` | 足す |
 | 印の計算 (優先の順、古い引用を除く) | UI | `src/front/lib/stock/marks.ts` | 足す |
 | ストックの一覧とスレッドの一覧。`src/front/items/` の部品のウィンドウ (`ItemWindow`) で描き、スレッドの 1 件は行の部品 (`node`) で描き分ける。進行中と終了のまとまりと並び | UI | `src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadList.tsx` | 足す |

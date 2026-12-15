@@ -2,7 +2,7 @@ import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { BAND_BEFORE_END, BAND_END } from "./band";
 
-export type BufferSide = "tree" | "list" | "table" | "main" | "right";
+export type BufferSide = "tree" | "list" | "table" | "main" | "side" | "right";
 
 export type SideMetrics = {
   fontSize: number;
@@ -15,6 +15,7 @@ const METRICS: Record<BufferSide, SideMetrics> = {
   list: { fontSize: 14, lineHeight: 26, markWidth: 24 },
   table: { fontSize: 14, lineHeight: 26, markWidth: 20 },
   main: { fontSize: 15, lineHeight: 24, markWidth: 20 },
+  side: { fontSize: 15, lineHeight: 24, markWidth: 20 },
   right: { fontSize: 13, lineHeight: 22, markWidth: 16 },
 };
 
@@ -380,6 +381,7 @@ const BUFFER_THEMES: Record<BufferSide, Extension> = {
   list: createBufferTheme("list"),
   table: createBufferTheme("table"),
   main: createBufferTheme("main"),
+  side: createBufferTheme("side"),
   right: createBufferTheme("right"),
 };
 

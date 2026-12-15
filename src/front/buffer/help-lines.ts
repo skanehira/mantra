@@ -90,6 +90,7 @@ const actionOrder = new Map(
     "win.right",
     "win.down",
     "win.up",
+    "win.only",
     "right.close",
     "workspace.select",
     "tree.toggle",

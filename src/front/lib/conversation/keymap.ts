@@ -62,6 +62,8 @@ export const stockQuoteViews = [
   "conversation",
   "file",
   "markdown-file",
+  "side-file",
+  "side-markdown-file",
   "issue-design",
   "issue-diff",
 ];

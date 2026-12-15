@@ -1,9 +1,42 @@
+import { posix } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import type { FileContentResponse } from "../../../../shared/files";
 import { decodeFile, MAX_FILE_BYTES } from "../domain/file-kind";
-import { guardPath } from "../domain/path-guard";
+import { guardPath, locateConversationPath } from "../domain/path-guard";
 import type { WorkspaceDependencies, WorkspaceError } from "../domain/ports";
 import { workspaceContext, type WorkspaceScope } from "./workspace-context";
+
+type Located = { path: string; absolutePath: string; shownPath?: string; outside?: boolean };
+
+function shownOutside(path: string, home: string): string {
+  const relative = posix.relative(home, path);
+  return relative && !relative.startsWith("../") && !posix.isAbsolute(relative)
+    ? `~/${relative}`
+    : path;
+}
+
+async function locate(
+  scope: WorkspaceScope,
+  cwd: string,
+  input: string,
+  rejected: WorkspaceError,
+  deps: WorkspaceDependencies,
+): Promise<Result<Located, WorkspaceError>> {
+  if (scope.kind !== "conversation" || !(input.startsWith("/") || input.startsWith("~/")))
+    return guardPath(cwd, input, deps.fs, rejected);
+  const located = await locateConversationPath(cwd, input, deps.fs);
+  if (located.isErr()) return err(located.error);
+  if (!located.value.inside)
+    return ok({
+      path: located.value.path,
+      absolutePath: located.value.absolutePath,
+      shownPath: shownOutside(located.value.path, deps.fs.home),
+      outside: true,
+    });
+  const guarded = await guardPath(cwd, located.value.path, deps.fs, rejected);
+  if (guarded.isErr()) return err(guarded.error);
+  return ok({ ...guarded.value, shownPath: guarded.value.path, outside: false });
+}
 
 export async function readFile(
   scope: WorkspaceScope,
@@ -12,18 +45,21 @@ export async function readFile(
 ): Promise<Result<FileContentResponse, WorkspaceError>> {
   const context = await workspaceContext(scope, deps);
   if (context.isErr()) return err(context.error);
-  const guarded = await guardPath(context.value.cwd, path, deps.fs, context.value.outside);
-  if (guarded.isErr()) return err(guarded.error);
-  const info = await deps.fs.stat(guarded.value.absolutePath);
+  const located = await locate(scope, context.value.cwd, path, context.value.outside, deps);
+  if (located.isErr()) return err(located.error);
+  const { absolutePath, ...shown } = located.value;
+  const info = await deps.fs.stat(absolutePath);
   if (info.isErr()) return err(info.error);
   if (info.value.directory)
     return err({
       code: "invalid_input",
-      message: "ディレクトリは開けません。ファイルツリーで開いてください",
+      message: shown.outside
+        ? `ディレクトリは開けません: ${path}`
+        : "ディレクトリは開けません。ファイルツリーで開いてください",
     });
-  const base = { path: guarded.value.path, size: info.value.size };
+  const base = { ...shown, size: info.value.size };
   if (base.size > MAX_FILE_BYTES) return ok({ ...base, kind: "too_large" });
-  const bytes = await deps.fs.read(guarded.value.absolutePath);
+  const bytes = await deps.fs.read(absolutePath);
   if (bytes.isErr()) return err(bytes.error);
   return ok({ ...base, ...decodeFile(bytes.value) });
 }

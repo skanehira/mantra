@@ -73,9 +73,17 @@ const METRICS: Record<BufferSide, { fontSize: number; lineHeight: number; markWi
   list: { fontSize: 14, lineHeight: 26, markWidth: 24 },
   table: { fontSize: 14, lineHeight: 26, markWidth: 20 },
   main: { fontSize: 14, lineHeight: 26, markWidth: 20 },
+  side: { fontSize: 14, lineHeight: 26, markWidth: 20 },
   right: { fontSize: 13, lineHeight: 22, markWidth: 16 },
 };
-const PAD_RIGHT: Record<BufferSide, number> = { tree: 8, list: 16, table: 16, main: 16, right: 12 };
+const PAD_RIGHT: Record<BufferSide, number> = {
+  tree: 8,
+  list: 16,
+  table: 16,
+  main: 16,
+  side: 16,
+  right: 12,
+};
 const FULL_PAD_LEFT = 4;
 // scrollWidth は整数に丸めた値で、文字の幅の端数を切り捨てることがある
 const SCROLL_WIDTH_ROUNDING = 1;

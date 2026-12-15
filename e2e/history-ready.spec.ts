@@ -190,6 +190,7 @@ for (const { side, scenario } of cases) {
         region.locator('[role="option"][aria-selected="true"]').getByText(value, { exact: true }),
       ).toBeVisible();
     };
+    if (side === "right") await page.setViewportSize({ width: 1200, height: 900 });
     await page.goto(origin);
     if (side === "right") {
       await page

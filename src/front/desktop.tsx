@@ -449,6 +449,11 @@ function startDesktop(
       resumeApi: createResumeApi(request),
       notifications: center,
       settingsChanged: settings.refreshInBackground,
+      mainWidth: () => {
+        const main = document.querySelector<HTMLElement>("[data-main-window]");
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        return main ? main.getBoundingClientRect().width / rem : 0;
+      },
     },
   );
   const rowActions = {

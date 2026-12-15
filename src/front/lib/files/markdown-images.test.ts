@@ -39,6 +39,12 @@ describe("Markdown の画像の場所の解き方", () => {
       url: local("/Users/me/.cache/shot.png"),
     },
     {
+      name: "作業ディレクトリの外のファイルの表示の相対パス (ファイルのフォルダから解いた絶対パス)",
+      base: { conversation: "c1", file: "/Users/me/memo/a.markdown" },
+      location: "../shots/b.png",
+      url: local("/Users/me/shots/b.png"),
+    },
+    {
       name: "会話に属さない表示の絶対パス",
       base: null,
       location: "/Users/me/shot.png",
