@@ -826,6 +826,64 @@ describe("画面の復元とコピー", () => {
     expect(write.mock.calls).toEqual([["yep"], ["一覧\n"], ["ab"], ["ab"]]);
   });
 
+  const quoteCardLines = (): LineInfo[] => {
+    const quote = {
+      kind: "conversation" as const,
+      mode: "line" as const,
+      text: "a",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 0, col: 1 },
+    };
+    const card = (part: "head" | "body" | "more") => ({
+      itemId: "s",
+      part,
+      last: part === "more",
+      stale: false,
+      quote,
+    });
+    return [
+      { kind: "text", text: "前の発言", seq: 0, seqLine: 0 },
+      { kind: "text", text: "AI の発言から", seq: 1, seqLine: 0 },
+      { kind: "text", text: "AI の発言から", seq: 2, id: "quote-head:s", quoteCard: card("head") },
+      { kind: "text", text: "> 手順 1", seq: 2, seqLine: 0, quoteCard: card("body") },
+      { kind: "text", text: "… 残り 5 行 (Enter か zo で開く)", seq: 2, quoteCard: card("more") },
+      { kind: "text", text: "直して", seq: 2, seqLine: 14 },
+    ];
+  };
+  const yankFrom = async (view: EditorView, line: number, keys: string[]) => {
+    await act(async () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: view.state.doc.line(line + 1).from } });
+    });
+    await act(async () => {
+      for (const name of keys) fireEvent.keyDown(view.contentDOM, { key: name });
+    });
+  };
+
+  it("送った指示の引用の囲みに足した見出しの行と「残り n 行」の行は、途中の行から V で選んで写す文字に含めない", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const controller = new BufferController({
+      clipboard: { secure: true, fallback: vi.fn(), write, notify: vi.fn() },
+    });
+    const { views } = mount(controller, quoteCardLines());
+
+    await yankFrom(views[1], 1, ["V", "G", "y"]);
+
+    expect(write.mock.calls).toEqual([["AI の発言から\n> 手順 1\n直して\n"]]);
+  });
+
+  it("送った指示の引用の囲みの上の行を、上へ向かう動き (ygg) で写すと、本物の行をすべて写す", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const controller = new BufferController({
+      clipboard: { secure: true, fallback: vi.fn(), write, notify: vi.fn() },
+    });
+    const { views } = mount(controller, quoteCardLines());
+
+    await yankFrom(views[1], 1, ["y", "g", "g"]);
+
+    expect(write.mock.calls).toEqual([["前の発言\nAI の発言から\n"]]);
+  });
+
   it("回数付きの行コピーは代替手段に一度渡し、書けなければ通知してレジスタに残す", () => {
     const fallback = vi.fn(() => false);
     const notify = vi.fn();

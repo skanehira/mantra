@@ -845,12 +845,14 @@ export function IssueScreen({
   id,
   page,
   tail,
+  focusSeq,
   services,
 }: {
   id: string;
   notices: PhoneNotices;
   page: IssuePage;
   tail: boolean;
+  focusSeq: number | null;
   services: PhoneServices;
 }) {
   const {
@@ -918,6 +920,7 @@ export function IssueScreen({
           issueStale={!!error}
           id={conversation.id}
           tail={tail}
+          focusSeq={focusSeq}
           services={services.conversations}
           navigation={services.navigation}
           title={() => issueTitle(issue)}

@@ -13,6 +13,8 @@ import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
 import { PositionStore } from "../../buffer/position-store";
 import type { StockApi } from "../../lib/stock/api";
+import type { StockItem } from "../../../shared/stock";
+import { formatStockInstructions } from "../../../shared/stock-message";
 import { lineView } from "../../items/item-window.test-support";
 
 const data: Snapshot = {
@@ -73,6 +75,7 @@ function mount(
     scheduled?: Set<() => void>;
     mainWidth?: number;
     halfSecond?: Set<() => void>;
+    flash?: Set<() => void>;
     storage?: Map<string, string>;
     stock?: StockApi;
     other?: { id: string; title: string };
@@ -225,6 +228,11 @@ function mount(
       schedule: (fn, ms) => {
         if (ms === 1000 && watchers.scheduled) {
           const callbacks = watchers.scheduled;
+          callbacks.add(fn);
+          return () => callbacks.delete(fn);
+        }
+        if (ms === 1500 && watchers.flash) {
+          const callbacks = watchers.flash;
           callbacks.add(fn);
           return () => callbacks.delete(fn);
         }
@@ -2657,6 +2665,226 @@ test("（US-049）~/ のパスで開く横のファイルの読み込みを待�
       "~/memo/suite.markdown",
       "/home/me/memo/suite.markdown",
     ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("引用した箇所のファイルを開くと、開いた行から引用の終わりの行までに 1.5 秒色が付く", async () => {
+  const flash = new Set<() => void>();
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2", { flash });
+  try {
+    const view = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const flashed = () =>
+      Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) => line.textContent);
+    const opened = flashed();
+
+    act(() => flash.forEach((clear) => clear()));
+
+    expect({ opened, afterward: flashed() }).toEqual({
+      opened: ["const a = 1;", "const b = 2;"],
+      afterward: [],
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("引用した箇所のファイルを開いたまま、ストックの一覧の同じ引用で Enter を押すと、範囲にもう一度 1.5 秒色が付く", async () => {
+  const stocked: StockItem = {
+    id: "s3",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "定数をまとめて",
+    quote: {
+      kind: "file",
+      mode: "line",
+      text: "const a = 1;\nconst b = 2;",
+      path: "src/order.ts",
+      start: { line: 1, col: 0 },
+      end: { line: 2, col: 12 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const flash = new Set<() => void>();
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2", {
+    stock: stockApi({ list: async () => [stocked] }),
+    flash,
+  });
+  try {
+    const view = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const flashed = () =>
+      Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) => line.textContent);
+    const first = [...flash];
+    await act(async () => app.controller.run("stock.list"));
+    const list = await screen.findByRole("region", { name: /^ストック: / });
+    await within(list).findByText(/定数をまとめて/);
+    await act(async () => {
+      app.controller.focus("right");
+      app.controller.place(
+        "right",
+        app.controller.windowLines("right").findIndex((line) => line.id === "s3"),
+        0,
+      );
+    });
+
+    await act(async () => app.controller.open());
+    await waitFor(() =>
+      expect(app.controller.snapshot().notice?.message).toBe(
+        "引用した箇所へ移りました。Ctrl+o で戻ります",
+      ),
+    );
+    act(() => first.filter((clear) => flash.has(clear)).forEach((clear) => clear()));
+    const again = await waitFor(() => {
+      expect(flashed()).not.toEqual([]);
+      return flashed();
+    });
+    act(() => [...flash].forEach((clear) => clear()));
+
+    expect({ again, afterward: flashed() }).toEqual({
+      again: ["const a = 1;", "const b = 2;"],
+      afterward: [],
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("送った指示のファイルの引用の囲みで Enter を押すと、ファイルを開いて引用した行に色を付け、Ctrl+o で囲みの行へ戻る", async () => {
+  const quote = {
+    kind: "file" as const,
+    mode: "line" as const,
+    text: "const a = 1;\nconst b = 2;",
+    path: "src/order.ts",
+    start: { line: 1, col: 0 },
+    end: { line: 2, col: 12 },
+  };
+  const sent: StockItem = {
+    id: "s1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "定数をまとめて",
+    quote,
+    state: "sent",
+    stale: false,
+    sentAt: 1,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const message: Event = {
+    type: "user_message",
+    seq: 2,
+    createdAt: 5,
+    payload: { text: formatStockInstructions([sent]), images: [], origin: "stock" },
+  } as Event;
+  const app = mount(
+    {},
+    "/conversations/c1",
+    { stock: stockApi({ list: async () => [sent] }), flash: new Set() },
+    [reply, message],
+  );
+  try {
+    const main = await buffer(/^会話: /, "> const a = 1;");
+    await waitFor(() =>
+      expect(app.controller.windowLines("main").some((line) => line.quoteCard)).toBe(true),
+    );
+    const line = Array.from({ length: main.state.doc.lines }, (_, index) =>
+      main.state.doc.line(index + 1),
+    ).find((entry) => entry.text === "> const b = 2;")!;
+    act(() => {
+      main.focus();
+      main.dispatch({ selection: { anchor: line.from } });
+    });
+
+    key(main, "Enter");
+    const file = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const opened = {
+      url: app.url(),
+      flashed: Array.from(
+        file.contentDOM.querySelectorAll(".cm-quote-flash"),
+        (row) => row.textContent,
+      ),
+      notice: app.controller.snapshot().notice?.message,
+    };
+    await act(async () => {
+      fireEvent.keyDown(file.contentDOM, { key: "o", ctrlKey: true });
+    });
+
+    await waitFor(() =>
+      expect({ opened, back: app.controller.currentLine("main")?.text }).toEqual({
+        opened: {
+          url: "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2",
+          flashed: ["const a = 1;", "const b = 2;"],
+          notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
+        },
+        back: "> const b = 2;",
+      }),
+    );
+  } finally {
+    app.close();
+  }
+});
+
+test("ファイルの画面からストックの一覧の会話の引用で Enter を押すと、会話を開いて引用の始まりから終わりまでの行に色が付く", async () => {
+  const stocked: StockItem = {
+    id: "s2",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "言い回しを揃えて",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: "最初の行です。\n詳しくは (`src/order.ts:2`) です。",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 3 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1", {
+    stock: stockApi({ list: async () => [stocked] }),
+    flash: new Set(),
+  });
+  try {
+    await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    await act(async () => app.controller.run("stock.list"));
+    const list = await screen.findByRole("region", { name: /^ストック: / });
+    const row = await within(list).findByText(/言い回しを揃えて/);
+    await act(async () => {
+      app.controller.focus("right");
+      app.controller.place(
+        "right",
+        app.controller.windowLines("right").findIndex((line) => line.id === "s2"),
+        0,
+      );
+    });
+    expect(row).toBeVisible();
+
+    await act(async () => app.controller.open());
+    const main = await buffer(/^会話: /, "最後の行です。");
+
+    await waitFor(() =>
+      expect({
+        flashed: Array.from(
+          main.contentDOM.querySelectorAll(".cm-quote-flash"),
+          (line) => line.textContent,
+        ),
+        notice: app.controller.snapshot().notice?.message,
+      }).toEqual({
+        flashed: ["最初の行です。", "詳しくは (src/order.ts:2) です。"],
+        notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
+      }),
+    );
   } finally {
     app.close();
   }

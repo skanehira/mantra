@@ -56,6 +56,15 @@ export const VISUAL_CHAR = "cm-buffer-visual-char";
 export const STEADY_CURSOR = "cm-buffer-steady-cursor";
 export const VISUAL_SELECTION = "cm-buffer-visual-selection";
 export const VISUAL_LINE_END_CURSOR = "cm-buffer-visual-line-end-cursor";
+export const QUOTE_LINE = "cm-quote-line";
+export const QUOTE_FIRST = "cm-quote-first";
+export const QUOTE_LAST = "cm-quote-last";
+export const QUOTE_HEAD = "cm-quote-head";
+export const QUOTE_MORE = "cm-quote-more";
+export const QUOTE_SOURCE = "cm-quote-source";
+export const QUOTE_BUTTON = "cm-quote-button";
+export const QUOTE_STALE = "cm-quote-stale";
+export const QUOTE_FLASH = "cm-quote-flash";
 
 const BAND_PAD = "12px";
 
@@ -320,6 +329,72 @@ function createBufferTheme(side: BufferSide): Extension {
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
     [`${activeLine}.${BAND_YOU}`]: { backgroundColor: "var(--color-line)" },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}`]: {
+      "--quote-fill": "var(--color-surface)",
+      "--line-pad": "calc(24px - 1em)",
+      paddingLeft: "24px",
+      paddingRight: "24px",
+      color: "var(--color-ink)",
+      position: "relative",
+      isolation: "isolate",
+      backgroundImage: "none !important",
+    },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}::before`]: {
+      content: '""',
+      position: "absolute",
+      inset: "0 12px",
+      zIndex: "-1",
+      pointerEvents: "none",
+      borderLeft: "1px solid var(--color-line)",
+      borderRight: "1px solid var(--color-line)",
+      backgroundColor: "var(--quote-fill)",
+    },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_FIRST}`]: { paddingTop: "5px" },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_FIRST}::before`]: {
+      top: "4px",
+      borderTop: "1px solid var(--color-line)",
+      borderTopLeftRadius: "6px",
+      borderTopRightRadius: "6px",
+    },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_LAST}`]: { paddingBottom: "5px" },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_LAST}::before`]: {
+      bottom: "4px",
+      borderBottom: "1px solid var(--color-line)",
+      borderBottomLeftRadius: "6px",
+      borderBottomRightRadius: "6px",
+    },
+    [`.cm-line.${QUOTE_HEAD}`]: {
+      fontSize: "12px",
+      color: "var(--color-muted)",
+      position: "relative",
+    },
+    [`.cm-line.${QUOTE_MORE}`]: { fontSize: "12px", color: "var(--color-muted)" },
+    [`.cm-line.${QUOTE_SOURCE}`]: {
+      fontFamily: "var(--font-mono)",
+      fontSize: "13px",
+      whiteSpace: "pre",
+    },
+    [`.${QUOTE_HEAD} .${QUOTE_SOURCE}`]: { fontFamily: "var(--font-mono)" },
+    [`.${QUOTE_BUTTON}`]: {
+      position: "absolute",
+      right: "20px",
+      top: "7px",
+      cursor: "pointer",
+      fontSize: "12px",
+      lineHeight: "16px",
+      color: "var(--color-accent)",
+      fontWeight: "700",
+      border: "1px solid var(--color-accent)",
+      borderRadius: "4px",
+      padding: "0 6px",
+      backgroundColor: "var(--color-surface)",
+    },
+    [`.${QUOTE_STALE}`]: { color: "var(--color-wait)", marginLeft: "1em" },
+    [`${activeLine}.${QUOTE_LINE}`]: { "--quote-fill": "var(--color-sel)" },
+    [`.cm-line.${QUOTE_FLASH}:not(.${BAND_YOU}.${QUOTE_LINE})`]: {
+      backgroundColor: "var(--color-sel) !important",
+    },
+    [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_FLASH}`]: { "--quote-fill": "var(--color-sel)" },
     [`.cm-line.${KIND_CLASS}image`]: {
       containerType: "inline-size",
       whiteSpace: "nowrap",

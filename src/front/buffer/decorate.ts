@@ -1,5 +1,6 @@
 import type { EditorState, Range } from "@codemirror/state";
 import { Decoration, type EditorView, WidgetType } from "@codemirror/view";
+import { stockLocation } from "../../shared/stock-message";
 import { BOUNDARY, bandOf, speakerBand, type Band } from "./band";
 import {
   columnSpans,
@@ -32,6 +33,14 @@ import {
   MENU_NAME,
   MENU_NUMBER,
   MENU_SELECTED,
+  QUOTE_BUTTON,
+  QUOTE_FIRST,
+  QUOTE_HEAD,
+  QUOTE_LAST,
+  QUOTE_LINE,
+  QUOTE_MORE,
+  QUOTE_SOURCE,
+  QUOTE_STALE,
   STRONG,
   TOOL_ELBOW,
   speakerTagClass,
@@ -136,6 +145,14 @@ function lineDecoration(
     if (!isBody(lines[index - 1])) classes.push(BAND_FIRST);
     if (!isBody(lines[end])) classes.push(BAND_LAST);
   }
+  const card = line.quoteCard;
+  if (card) {
+    classes.push(QUOTE_LINE);
+    if (card.part === "head") classes.push(QUOTE_HEAD, QUOTE_FIRST);
+    if (card.last) classes.push(QUOTE_LAST);
+    if (card.part === "more") classes.push(QUOTE_MORE);
+    if (card.part === "body" && card.quote.kind !== "conversation") classes.push(QUOTE_SOURCE);
+  }
   const disclosure = line.disclosure !== undefined && line.id !== undefined;
   if (disclosure)
     classes.push("cursor-pointer", "focus-visible:outline", "focus-visible:-outline-offset-1");
@@ -187,6 +204,59 @@ class MenuDescription extends WidgetType {
     element.textContent = this.text;
     return element;
   }
+}
+
+class QuoteWidget extends WidgetType {
+  private readonly kind: "button" | "stale";
+
+  constructor(kind: "button" | "stale") {
+    super();
+    this.kind = kind;
+  }
+
+  eq(other: QuoteWidget): boolean {
+    return other.kind === this.kind;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const document = view.dom.ownerDocument;
+    if (this.kind === "stale") {
+      const span = document.createElement("span");
+      span.className = QUOTE_STALE;
+      span.textContent = "箇所が古くなっています";
+      return span;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.tabIndex = -1;
+    button.className = QUOTE_BUTTON;
+    button.textContent = "元の箇所へ";
+    return button;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+function quoteDecorations(line: LineInfo, from: number, to: number): Range<Decoration>[] {
+  const card = line.quoteCard;
+  if (!card || card.part === "more") return [];
+  const located = card.quote.kind !== "conversation";
+  if (card.part === "body")
+    return located && line.text.startsWith("> ")
+      ? [Decoration.replace({}).range(from, from + 2)]
+      : [];
+  const ranges: Range<Decoration>[] = [];
+  const label = located ? (stockLocation(card.quote) ?? "") : line.text;
+  const end = line.text.startsWith(label) ? from + label.length : to;
+  if (located && end > from) ranges.push(Decoration.mark({ class: QUOTE_SOURCE }).range(from, end));
+  if (end < to) ranges.push(Decoration.replace({}).range(end, to));
+  if (card.stale)
+    ranges.push(Decoration.widget({ widget: new QuoteWidget("stale"), side: 1 }).range(to));
+  if (card.quote.kind !== "terminal")
+    ranges.push(Decoration.widget({ widget: new QuoteWidget("button"), side: 2 }).range(to));
+  return ranges;
 }
 
 type MenuState = { cursor: number; selected: [number, number] | null };
@@ -297,6 +367,8 @@ export function buildDecorations(
         Decoration.mark({ class: speakerTagClass(band) }).range(docLine.from, docLine.to),
       );
     }
+
+    ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
 
     if (line.kind === "tool" && line.text.startsWith(TOOL_RESULT_HEAD)) {
       const elbow = docLine.from + TOOL_RESULT_HEAD.length - 1;

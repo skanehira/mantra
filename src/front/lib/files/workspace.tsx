@@ -42,8 +42,12 @@ function conversationUrl(id: string): string {
   return rangeUrl("conversation", id);
 }
 
-function fileUrl(range: Range, id: string, path: string, line: number): string {
-  return `${rangeUrl(range, id)}/file?${new URLSearchParams({ path, line: String(line) })}`;
+function fileUrl(range: Range, id: string, path: string, line: number, end?: number): string {
+  return `${rangeUrl(range, id)}/file?${new URLSearchParams({
+    path,
+    line: String(line),
+    ...(end === undefined ? {} : { end: String(end) }),
+  })}`;
 }
 
 function treeKey(range: Range, id: string): string {
@@ -122,14 +126,16 @@ export function createFilesWorkspace({
     column = 0,
     entry?: string,
     remember = true,
+    end?: number,
   ) => {
-    const url = fileUrl(range, id, path, line);
+    const url = fileUrl(range, id, path, line, end);
     const view = fileViewName(range, path);
     const current = routeUrl(currentRoute()) === url ? files.get(url) : undefined;
     if (current) {
       controller.focus("main");
       controller.place("main", line - 1, column);
       current.reload();
+      if (end !== undefined) current.flash(line - 1, end - 1);
       return;
     }
     controller.positions.setPosition(`${url}:main:${view}`, {
@@ -334,6 +340,7 @@ export function createFilesWorkspace({
             url={routeUrl(route)}
             path={path}
             startLine={positive(params.get("line")) - 1}
+            flashEnd={params.has("end") ? positive(params.get("end")) - 1 : undefined}
             initialContent={file?.data}
             onResolved={onResolved}
             stock={file?.stock}
@@ -386,8 +393,14 @@ export function createFilesWorkspace({
         </ConversationSplit>
       );
     },
-    openFile: (id: string, path: string, line: number, column?: number, entry?: string) =>
-      open("conversation", id, path, line, column, entry),
+    openFile: (
+      id: string,
+      path: string,
+      line: number,
+      column?: number,
+      entry?: string,
+      end?: number,
+    ) => open("conversation", id, path, line, column, entry, true, end),
     takePrepared(route: Route): PreparedFile | undefined {
       if (!prepared || prepared.entry !== route.entry || prepared.url !== routeUrl(route))
         return undefined;

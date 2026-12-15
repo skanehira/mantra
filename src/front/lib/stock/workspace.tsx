@@ -1,5 +1,7 @@
 import { sideFileViewNames } from "../files/display";
 import { firstKeys } from "../../buffer/hints";
+import { findSeqLine } from "../../buffer/seq-index";
+import { QUOTE_FLASH_MS } from "../../buffer/flash";
 import type { Quote, StockItem } from "../../../shared/stock";
 import type { BufferController } from "../../buffer/controller";
 import type { ActionContext, ActionDef } from "../../buffer/keymap/registry";
@@ -87,7 +89,14 @@ export function createStockWorkspace({
   syncProvider?(this: void, id: string, error: unknown): Promise<void>;
   refreshProvider?(this: void, id: string, revision?: number): Promise<void>;
   queuedId(this: void, conversation: string, stockId: string): string | undefined;
-  openFile(this: void, id: string, path: string, line: number, col: number): void | Promise<void>;
+  openFile(
+    this: void,
+    id: string,
+    path: string,
+    line: number,
+    col: number,
+    end?: number,
+  ): void | Promise<void>;
   prepareThread?(this: void, session: ConversationSession, parentId: string): void;
   launchSeq?(this: void, conversationId: string, seq: number): number | null;
   observeOverflow?: ObserveOverflow;
@@ -348,7 +357,27 @@ export function createStockWorkspace({
     stock.compose(kind, scope.title, quote);
   }
 
-  async function jump(scope: Scope, quote: Quote) {
+  let stopFlash: (() => void) | undefined;
+  function flash(side: string, from: number | null, to: number | null) {
+    stopFlash?.();
+    if (from === null) return;
+    controller.flashLines(side, { from, to: Math.max(from, to ?? from) });
+    const cancel = env.schedule(() => {
+      stopFlash = undefined;
+      controller.flashLines(side, null);
+    }, QUOTE_FLASH_MS);
+    stopFlash = () => {
+      cancel();
+      stopFlash = undefined;
+      controller.flashLines(side, null);
+    };
+  }
+  function arrived() {
+    const back = firstKeys(controller.entries(), "normal", "jump.back");
+    controller.notify(`引用した箇所へ移りました。${back ? `${back} で戻ります` : ""}`);
+  }
+
+  async function jump(scope: Scope, quote: Quote, show = true) {
     const value = route();
     const place = controller.context();
     if (quote.kind === "terminal") {
@@ -356,7 +385,14 @@ export function createStockWorkspace({
       return;
     }
     if (quote.kind === "file") {
-      await openFile(scope.id, quote.path, quote.start.line, quote.start.col);
+      await openFile(
+        scope.id,
+        quote.path,
+        quote.start.line,
+        quote.start.col,
+        show ? quote.end.line : undefined,
+      );
+      if (show) arrived();
       return;
     }
     controller.pushJump(place.window, place.line);
@@ -366,8 +402,17 @@ export function createStockWorkspace({
         value.id === scope.id &&
         !value.view &&
         controller.placeRecord("main", quote.start.seq, quote.start.line, quote.start.col)
-      )
+      ) {
+        if (!show) return;
+        const lines = controller.windowLines("main");
+        flash(
+          "main",
+          findSeqLine(lines, quote.start.seq, quote.start.line),
+          findSeqLine(lines, quote.end.seq, quote.end.line),
+        );
+        arrived();
         return;
+      }
       await controller.navigate(
         routeUrl({
           kind: "conversation",
@@ -376,10 +421,14 @@ export function createStockWorkspace({
             seq: String(quote.start.seq),
             quoteLine: String(quote.start.line),
             quoteColumn: String(quote.start.col),
+            ...(show
+              ? { quoteEndSeq: String(quote.end.seq), quoteEndLine: String(quote.end.line) }
+              : {}),
           }).toString(),
         }),
         env.id(),
       );
+      if (show) arrived();
     } else if (scope.issueId) {
       await controller.navigate(
         routeUrl({
@@ -403,9 +452,11 @@ export function createStockWorkspace({
                 }
               : {}),
             ...(quote.kind === "pr_diff" && { side: quote.start.side }),
+            ...(show ? { flash: "1" } : {}),
           }).toString(),
         }),
       );
+      if (show) arrived();
     }
   }
 
@@ -422,13 +473,17 @@ export function createStockWorkspace({
       }
       openThread(item.thread.id);
     } else if (item.sentSeq !== null) {
-      void jump(scope, {
-        kind: "conversation",
-        mode: "line",
-        text: item.text,
-        start: { seq: item.sentSeq, line: 0, col: 0 },
-        end: { seq: item.sentSeq, line: 0, col: 0 },
-      });
+      void jump(
+        scope,
+        {
+          kind: "conversation",
+          mode: "line",
+          text: item.text,
+          start: { seq: item.sentSeq, line: 0, col: 0 },
+          end: { seq: item.sentSeq, line: 0, col: 0 },
+        },
+        false,
+      );
     } else {
       const place = controller.context();
       controller.pushJump(place.window, place.line);
@@ -483,7 +538,7 @@ export function createStockWorkspace({
     if (!first.length)
       return controller.notify(
         foldedMarks(ctx, value.stock)
-          ? "この画面の印は、畳んだツールの実行の中にあります"
+          ? "この画面の印は、畳んだ行の中にあります"
           : "この画面に質問・指示の印はありません",
       );
     const next =
@@ -679,6 +734,10 @@ export function createStockWorkspace({
     const scope = scopes.get(item.conversationId);
     if (scope) return jump(scope, item.quote);
   };
+  const jumpQuote = (conversationId: string, quote: Quote) => {
+    const scope = lookup?.(conversationId) ?? scopes.get(conversationId);
+    if (scope) return jump(scope, quote);
+  };
   const jumpThread = (quote: Quote) => {
     const value = current();
     if (value) return jump(value.scope, quote);
@@ -694,6 +753,7 @@ export function createStockWorkspace({
       return stock ? threadSessions.get(stock)?.get(id) : undefined;
     },
     start,
+    jumpQuote,
     enter,
     enterIssue,
     enterReview,

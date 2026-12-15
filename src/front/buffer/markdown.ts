@@ -33,7 +33,8 @@ function messages(state: EditorState) {
     while (
       lines[last + 1]?.markdown &&
       lines[last + 1].seq === line.seq &&
-      lines[last + 1].kind !== "ask"
+      lines[last + 1].kind !== "ask" &&
+      lines[last + 1].quoteCard?.itemId === line.quoteCard?.itemId
     )
       last++;
     const ordinal = counts.get(line.seq) ?? 0;

@@ -31,6 +31,7 @@ import { eventKey, parseKeys } from "./keymap/notation";
 import type { ImeEngine } from "../ime/engine";
 import { clearsMessage, type MessageOwner } from "../shell/messages";
 import type { LocalNotification } from "../lib/notifications";
+import type { FlashRange } from "./flash";
 
 type KeymapSaveResult =
   | Exclude<KeymapPlan, { kind: "save" | "confirm" }>
@@ -119,6 +120,7 @@ export type WindowHandle = {
   scrollCursor(): void;
   holdScroll?(): () => void;
   flush?(): void;
+  flash?(range: FlashRange | null): void;
   directFocus?: boolean;
   items?: ItemKeyTarget;
 };
@@ -1192,6 +1194,9 @@ export class BufferController {
   }
   place(side: string, line: number, column: number): void {
     this.window(side)?.place({ line, column, topLine: line });
+  }
+  flashLines(side: string, range: FlashRange | null): void {
+    this.window(side)?.flash?.(range);
   }
   context(side = this.state.active): ActionContext {
     const window = this.window(side);
