@@ -1,0 +1,351 @@
+# DeepSeek Harness の実行
+
+- 種別: 機能設計書
+- 対象 UC: UC-014 (docs/design/USECASES.md)
+
+## 何を作るか
+
+DeepSeek Harness を 3 つめのエージェントとして動かす機能である。開発者が始めた会話でも、精査・設計・実装の自動フローでも使える。接続先の API プロバイダーは、DGX Spark・Ollama Cloud・DeepSeek Cloud から選ぶ。
+
+**使う人**: 開発者
+
+**流れ**:
+
+1. 設定の画面の「全体」タブで、DeepSeek Harness の置き場所 (手元の clone のディレクトリ) を書く
+2. プロジェクトの設定か「会話の設定」で、エージェントに DeepSeek Harness を選び、API プロバイダーを選ぶ。既定は DGX Spark で、使えないときは次に使える接続先になる
+3. 指示を送ると、DeepSeek Harness が選んだ接続先のモデルで動く。質問、許可の確認、停止、アプリのツール、ハーネスのスキルは、Claude Code と同じ操作で使える
+
+**主な決まり**:
+
+- 接続先の定義と API キーは、DeepSeek Harness の設定に置く。アプリはキーの値を持たない
+- キーか接続先の定義が無い接続先は選べない。設定の画面に、使えない理由を出す
+- 同じ会話の中で API プロバイダーを替えても、会話の文脈は続く。エージェントを替えたときのような引き継ぎは要らない
+- AI の発言は、書きかけの文字ではなく、発言がまとまってから出る
+- 料金、利用枠、サブエージェントの中の発言は出ない。送った発言の取り消しはできない
+- 会話の作業場所を切り替えると、直近の発言を渡した新しい会話として続ける
+- ストックから作るスレッドは、元の会話を分岐できないので、直近の発言を渡した新しい会話として始める
+
+## 部品と設計手法
+
+| 部品 | 選んだ手法 | 選ばなかった手法と理由 |
+| --- | --- | --- |
+| DeepSeek Harness の実行 (ACP のやりとり) | シーケンス, 契約 | 状態機械: 会話の状態の移り変わりは `features/runtime.md`「会話の状態の移り変わり」が持つ。この実行は ACP の知らせを同じ出力に写すだけで、自分では状態を決めない |
+| 起動のたびに渡す設定の層 | 契約 | デシジョンテーブル: 中身は API プロバイダーの値とハーネスの版から一通りに決まり、条件の組み合わせが無い |
+| ACP の出力の写し方 | デシジョンテーブル | 状態機械: 1 つの知らせの写し先は、知らせの種類だけで決まる |
+| 許可の扱いの写し方 | デシジョンテーブル | 状態機械: 値の対応だけで、移り変わる状態を持たない |
+| DeepSeek Harness の置き場所の設定 | 契約 | 状態機械: 保存と検査だけで、取得のような途中の状態を持たない |
+
+## 入出力と振る舞い
+
+### この機能の前提
+
+- AI の実行の Port (`AgentPort`) の契約は `features/runtime.md`「Agent SDK を包む Port」が正本である。本書は、DeepSeek Harness の実物の作りを持つ
+- エージェントと API プロバイダーの値、選び方、会話の設定は `features/agent.md` が正本である
+- DeepSeek Harness (以下 dsh) には、ACP (Agent Client Protocol。標準入出力の上の JSON-RPC 2.0) でつなぐ。起動のプロファイルは `acp` である
+- 動かす dsh は、開発者の fork の手元の clone をビルドしたものである。アプリの依存には入れない
+- dsh の実行は、端末の dsh と同じ設定 (`~/.dsh` の設定の層、キーの置き場所、スキル、`AGENTS.md`) を読み込む。アプリは `~/.dsh` を書き換えない
+- 偽物の指定 (`SUKUNA_AGENT=fake`) は、dsh の実行も同じ偽物 (`ScriptedAgent`) に差し替える
+
+決定: dsh には ACP でつなぐ
+理由: ACP には、会話ごとの中断 (`session/cancel`)、別のプロセスでの再開 (`session/resume`)、許可の確認 (`session/request_permission`)、MCP サーバーの受け渡しがそろう (FEASIBILITY.md「PoC 結果 > dsh-acp」)
+採らなかった案: dsh の SDK の口 (`--profile sdk`)。接続先とモデルが接続全体で 1 つに決まり、返答を中断する口が無い。止めるにはプロセスを終わらせるしかない。ヘッドレスの実行 (`--profile headless`) を番ごとに起動する案は、許可の確認を返せない
+
+### dsh の置き場所の設定
+
+設定の画面の「全体」タブに「DeepSeek Harness」の見出しを置き、次の 1 行を置く。並びは `features/operations.md`「設定の画面」の表に従う。
+
+| 行 | 行の種類 | 値 |
+| --- | --- | --- |
+| 置き場所 | 文字入力欄。空にして保存すると設定を外す | 設定した絶対パスと、その下に状態の文。設定していなければ `未設定` |
+
+状態の文は、保存した置き場所から次の表で決める。`<版>` は `<置き場所>/apps/cli/package.json` の `version` である。
+
+| 置き場所の状態 | 状態の文 |
+| --- | --- |
+| 未設定 | `未設定 (DeepSeek Harness を選べません)` |
+| `<置き場所>/apps/cli/lib/bin.js` がある | `使える (<版>)` |
+| ディレクトリはあるが `apps/cli/lib/bin.js` が無い | `ビルドされていません。<置き場所> で pnpm run build を実行してください。` |
+| ディレクトリが無い | `見つかりません: <置き場所>` |
+
+- 値は `settings` の `dsh.path` に保存する。`~` で始まる値は保存の前にホームディレクトリへ展開する。絶対パスでない値は 400 で断り、「絶対パスか ~ で始まるパスを書いてください。」を出す
+- 状態の文は、`GET /api/settings` を読むたびにランナーがファイルを調べて作る。開発者が clone でビルドし直したあとは、設定の画面を開き直すと新しい版が出る
+- 使える状態でないとき、エージェントの選択肢の「DeepSeek Harness」は選べない。理由は `features/agent.md`「エージェントの値」に従って選択肢の下に出す
+- スマホの画面には出さない (BR-080)
+
+決定: dsh は手元の clone をビルドしたものを、置き場所の設定で指して使う
+理由: 開発者の fork には独自のコミットがあり、開発者は clone で更新とビルドを行う。アプリの依存に版を固定すると、独自のコミットが入らない
+採らなかった案: npm の `@deepseek-ai/dsh` を版を固定して依存に入れる (Codex と同じ入れ方だが、fork の変更が届かない)
+
+### 起動と初期化
+
+ランナーは、dsh の会話の実行 (`AgentSession`) ごとに、dsh のプロセスを 1 つ起動する。モデルの一覧と 1 回きりの呼び出しも、それぞれ短い間だけ動くプロセスを起動する。
+
+- 起動のコマンドは `<ランナーの Node.js の絶対パス> <置き場所>/apps/cli/lib/bin.js --profile acp [--patch <ランタイムのディレクトリ>/presets.patch.yml] --patch <設定の層のファイル>` である。プリセットの層は、ハーネスの版があり、そのファイルがあるときだけ渡す (「ハーネスの渡し方」)。層は後に書いたものが上に重なる。pnpm などの中継のプロセスを挟まない。PID で止めるためである
+- 環境変数 `DSH_PERMISSION_MODE` に、下の「許可の扱い」の値を入れる。ほかの環境変数はランナーのものを引き継ぐ
+- 起動した PID は、Claude Code と Codex の子プロセスと同じく `runner/children` に書く。ランナーの再起動のときの止め方は `features/runtime.md`「ランナーの再起動」に従う
+- 起動したら `initialize` を送る。続けて、新しい会話なら `session/new`、再開なら `session/resume` を送る。どちらにも `cwd` と、下の「アプリのツール」の `mcpServers` を渡す
+- 新しい会話は、設定の層に書いた接続先とモデルで始まる。再開した会話では、応答の `configOptions` の `model` の現在の値が会話の API プロバイダーとモデルと違えば、`session/set_config_option` (`configId` は `model`) で送る (下の「API プロバイダーとモデルの写し方」)
+- effort (`reasoning_effort`) は送らず、dsh の既定にする。`OpenParams` は effort を持たない
+- 再開で `cwd` が dsh の会話を作ったときの作業ディレクトリと違うと、dsh は再開を断る。そのためランナーは、`init` を受けて `session_id` を保存するときに、そのときの `cwd` を `conversations.session_cwd` に保存する
+- ランナーは dsh の会話の実行を開く前に、会話の直列処理の中で `session_cwd` と現在の `cwd` を比べる。比べるのは、`session_id` と `session_cwd` がどちらもあるときだけである。`session_cwd` が現在の `cwd` と違えば、`session_id` と `session_cwd` を空にする。同じトランザクションで区切りの記録 `session_restarted` (`features/runtime.md`「会話の記録の種類」) を書き、新しい会話を始める。作業ディレクトリを変える経路 (開発者の作業場所の切り替え、自動フローが用意した worktree、消した worktree の作り直し) を問わず、この 1 か所で扱う
+- 新しい会話の最初の指示には、エージェントを切り替えたときと同じ規則で、`session_restarted` より前の直近の発言を引用として添える (`features/agent.md`「切り替え先へ渡す発言」)
+- ここまでは前の要求の応答を待ってから次を送る。それより後の要求 (`session/prompt`、`session/cancel`) は、ほかの要求の応答を待たずに送る
+- 1 行 1 件の JSON を読み、要求・応答・知らせに分ける。知らない知らせは読み飛ばす。読めない行は `warn` のログに残して読み飛ばす
+- プロセスが番の途中で終わったら、待っている要求をすべて失敗で解き、保留している許可の確認を断る。番が動いていれば `turn_end` (`subtype` は `error_during_execution`) を出し、実行の出力を終える。標準エラーの最後の行は `warn` のログに残す。ランナーは会話を `failed` (`error`) にする
+
+決定: dsh の会話の実行ごとに、dsh のプロセスを 1 つ起動する
+理由: 渡すハーネスの版と許可の扱いは、プロセスの起動の引数と環境変数で渡す。会話ごとに違う値を使うには、プロセスを分ける必要がある。Codex の実行と同じ後始末の作りで済む
+採らなかった案: 1 つの dsh のプロセスに、すべての会話を載せる (ACP は 1 つの接続で複数の会話を扱えるが、ハーネスの版と許可の扱いを会話ごとに分けられない)
+
+### 設定の層
+
+ランナーは、プロセスを起動するたびに、dsh の設定の層を YAML のファイルに書き、`--patch` で渡す。置き場所はランナーの状態のディレクトリの下 (`<XDG_STATE_HOME>/sukuna/dsh/patch-<実行の ID>.yml`) で、実行を閉じるときに消す。層に書くのは次の 4 つだけである。
+
+| 書くもの | 中身 |
+| --- | --- |
+| 新しい会話の接続先とモデル | ACP の設定の行 (`id: acp`) の `config.provider` と `config.model` に、会話の API プロバイダーの dsh の接続先とモデルを書く。dsh は 2 つの両方を求める。モデルの決め方は「API プロバイダーとモデルの写し方」に従う。モデルの一覧を取る起動では書かない (`features/agent.md`「モデルの一覧」) |
+| クラウドの接続先のキーの名前 | 開発者の `~/.dsh/cordis.patch.yml` に接続先 `ollama-cloud` の定義が無ければ、その `apiKeyEnv` を `OLLAMA_CLOUD_API_KEY` にする。定義があれば書かない。`deepseek-official` は dsh の既定 (`DEEPSEEK_API_KEY`) のままにし、書かない |
+| ハーネスのスキルの置き場所 | ハーネスの版があれば、スキルの設定の行 (`id: skill-filesystem`) の `config.customSkillDirs` を `[<ランタイムのディレクトリ>/skills]` にする (下の「ハーネスの渡し方」)。この行を上書きすると、`~/.dsh` に書いた同じ行の設定は置き換わる |
+| 追加の指示 | システムプロンプトの設定の行 (`id: system-prompt`) の `config.personaSuffix` に、`OpenParams.appendSystemPrompt` を書く。この値はテンプレートで、`{{` は変数として読まれるので、`{{` は `{ {` に置き換えて書く。この行を上書きすると、同じ行の設定がまるごと置き換わる。そのため、ACP のプロファイルの既定の `personaPrefix` (`You are a coding agent powered by the {{model}} model.`) も同じ行に書き直す |
+
+- 接続先 `spark` の定義 (`baseURL`・モデル・コンテキストの上限) は、開発者の `~/.dsh/cordis.patch.yml` にあるものを使う。アプリの層では書かない
+- キーの値は層に書かない。dsh は、起動時の環境変数、`~/.dsh/.credentials.yaml`、作業ディレクトリの `.env`、`~/.dsh/.env` の順にキーを探す
+
+決定: 追加の指示は、システムプロンプトの末尾に足す設定 (`personaSuffix`) で渡す
+理由: ACP の `session/new` は作業ディレクトリと MCP サーバーしか受けず、指示を渡す欄が無い。この設定なら、ハーネスの文、判断の求め方、計画と履歴のツールの指示、自動フローの指示を、再開のたびにシステムプロンプトとして渡せる
+採らなかった案: 最初の指示の前に追加の指示を置く (会話の記録に残り、再開したあとに古い指示が読まれる)
+
+決定: 接続先の定義は開発者の dsh の設定に任せ、アプリの層には既定の接続先とキーの名前だけを書く
+理由: DGX Spark は同時に 1 つの系統しか配信せず、系統を替えるとモデルの名前が変わる。開発者は端末の dsh で使う定義を `~/.dsh` で直している。アプリが同じ定義を別に持つと、系統を替えたときに 2 か所を直すことになる
+採らなかった案: アプリの層で 3 つの接続先をすべて定義する (定義がずれる。キーの無い接続先を定義すると、dsh は選択肢から外すので、定義しても選べない)
+
+<!-- POC_NEEDED: id=dsh-skill-dirs, scope=customSkillDirs で渡したハーネスの dsh/skills のスキルを ACP の dsh が読み、名前で起動できること, risk=medium, blocker=false -->
+
+### API プロバイダーとモデルの写し方
+
+アプリの API プロバイダーの値 (`features/agent.md`「API プロバイダー」) を、dsh の接続先の名前に写す。
+
+| API プロバイダー | dsh の接続先 | キーの環境変数 |
+| --- | --- | --- |
+| `spark` | `spark` | なし |
+| `ollama-cloud` | `ollama-cloud` | `OLLAMA_CLOUD_API_KEY` |
+| `deepseek-cloud` | `deepseek-official` | `DEEPSEEK_API_KEY` |
+
+- ACP の `model` の値は、dsh が `configOptions` で返す文字列 (接続先とモデルの名前の組を JSON にしたもの) である。アプリはこの文字列を作らず、`configOptions` の候補から、接続先とモデルの名前が合うものを選ぶ
+- アプリが保存するモデルの値は、dsh のモデルの名前 (組の 2 つめ。例: `DeepSeek-V4.1-Flash-1017`) である。画面には候補の `name` を出す
+- 会話のモデルが null なら、モデルの一覧 (`features/agent.md`「モデルの一覧」) の、その接続先の候補のうち先頭のモデルを使う。覚えた一覧が無ければ、先に一覧を取る
+- 一覧で、その接続先が使えない (`available` が偽) なら、実行を開かずに会話を `failed` (`error`) にする。止まった理由は「DeepSeek Harness で <API プロバイダーの名前> を使えません。キーが未設定か、DeepSeek Harness の設定にありません。」とする
+- `session/new`・`session/resume`・`session/set_config_option` が失敗したときも、会話を `failed` (`error`) にし、止まった理由に dsh のエラーの文を出す
+
+<!-- POC_NEEDED: id=dsh-ollama-cloud-tools, scope=Ollama Cloud の組み込みの接続先 (openai-responses) で、ツールの呼び出しとその結果を返す往復が動くこと, risk=medium, blocker=false -->
+
+### 許可の扱い
+
+| プロジェクトの許可の扱い | `DSH_PERMISSION_MODE` | 許可の確認が出る操作 |
+| --- | --- | --- |
+| `bypassPermissions` | `danger-full-access` | 出ない |
+| `acceptEdits` | `workspace-write` | サンドボックスが断った操作 (作業ディレクトリの外への書き込みなど) を、AI が改めて許可を求めたとき。作業ディレクトリの中のコマンドは確認なしで動く |
+| `default` | `read-only` | サンドボックスが断った操作 (ファイルの書き込みなど) を、AI が改めて許可を求めたとき |
+
+- dsh のサンドボックスは、断った操作をそのままでは実行しない。許可の確認が出るのは、AI がサンドボックスの外で実行するよう求めたときだけである。AI が求めずに別のやり方に替えたときは、確認は出ない
+
+決定: 許可の扱いの 3 つの値を、dsh の権限のプリセットに写す
+理由: 開発者は、エージェントを替えても同じ値を選べる。dsh のプリセットは Codex のサンドボックスと同じ 3 段で、Codex の写し方と揃う
+採らなかった案: エージェントごとに別の許可の扱いの値を持つ (エージェントを替えるたびに選び直しが要る)。`acceptEdits` を `read-only` に写して、コマンドにも確認を出す (作業ディレクトリの中の書き込みにも確認が要り、「編集だけ確認しない」にならない)
+
+Claude Code と Codex の `acceptEdits` は、作業ディレクトリの中のコマンドにも確認を出す。dsh の `acceptEdits` は出さない。この違いは設定の画面には出さない。
+
+<!-- POC_NEEDED: id=dsh-permission-modes, scope=read-only と workspace-write で、作業ディレクトリの中の書き込みが断られたあと AI が許可を求め、確認が出ること, risk=medium, blocker=false -->
+
+### 操作の作り
+
+| 操作 | ACP での作り |
+| --- | --- |
+| 会話の開始 | `session/new`。応答の `sessionId` を会話の識別子にし、`init` を出す。`OpenParams.sessionId` は使わない。ランナーは `init` を受けてから `session_id` を保存する |
+| 再開 | `session/resume` に保存した `session_id`、`cwd`、`mcpServers` を渡す。dsh は過去の更新を送り直さない |
+| 指示の送信 | `session/prompt` に入力を送る。番が動いているあいだは送らない。開発者が作業中に送った指示は、これまでどおり番の終わりまで預かる (`features/conversation.md`「指示を届ける規則」)。画像は ACP の画像の入力 (`type: image`、base64 の `data` と `mimeType`) にする。会話のモデルが画像の入力を受けないと、dsh は指示を断る。そのときは下の「ACP の出力の写し方」のエラーの扱いで番を失敗にし、dsh のエラーの文を出す |
+| スキルの呼び出し | 送る文の先頭が `/<スキルの名前>` なら、そのまま送る。dsh がスキルの本文を読み込む |
+| 発言の始まりの知らせ | 出さない。dsh の発言は取り消せない (下の「使えないもの」) |
+| 停止 | 動いている番に `session/cancel`。`session/prompt` は `stopReason` が `cancelled` で返る |
+| バックグラウンドのタスクだけを止める | 何もしない。ACP には、番を止めずにバックグラウンドの作業だけを止める口が無い |
+| 発言の手前からの作り直し | 作らない。`initialized()` が「DeepSeek Harness の会話では発言を取り消せません。」で失敗を返す |
+| 分岐 | 作らない。`fork` は「DeepSeek Harness の会話は分岐できません。」で失敗を返す。ストックのスレッドの作り方は `features/stock-thread.md` に従う |
+| 質問 | アプリのツールの質問 (`features/recap.md`「質問の受け取り」) だけを使う。ACP には選択式の質問の口が無い |
+| 許可の確認 | 下の「許可の確認」 |
+| アプリのツール | 下の「アプリのツール」 |
+| 利用量の問い合わせ | 問い合わせない。`usageWindows()` は `available` を偽で返す |
+| モデルの表示名と思考 | `configOptions` の `model` の現在の値の表示名を表示名にする。思考は null、fast mode は偽にする |
+| effort | `configOptions` の `reasoning_effort` の現在の値を `effort` の出力にする |
+| 一覧だけを取る呼び出し | プロセスを起動しない。ランナーが、dsh がスキルを探す置き場所の `SKILL.md` を読み、`name` と `description` を `{ name, description }` にする。置き場所は、プロジェクトの根 (`cwd` から上にたどって最初に `.git` があるディレクトリ) の `.dsh/skills` と `.agents/skills`、渡すハーネスの `<ランタイムのディレクトリ>/skills`、`~/.dsh/skills`、`~/.agents/skills` である。同じ名前は、この順で先のものを使う |
+| 開いている実行の一覧 | 同じく、置き場所の `SKILL.md` を読む |
+| 1 回きりの呼び出し | 下の「1 回きりの呼び出し」 |
+| 閉じる | 標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る。設定の層のファイルを消す |
+
+**会話の途中で API プロバイダーを替える**: 開いている実行に `session/set_config_option` (`configId` は `model`) を送る。値は「API プロバイダーとモデルの写し方」の規則で選ぶ。dsh は会話の記録に接続先を残し、再開したあとも同じ接続先を使う。実行が開いていなければ送らず、次に開くときの初期化で送る。
+
+### 許可の確認
+
+| ACP の要求 | ランナーが呼ぶもの | 返すもの |
+| --- | --- | --- |
+| `session/request_permission` で、対象のツールの呼び出しがアプリのツール (`mcp__sukuna__<名前>`) のもの | 呼ばない | `allow-once` |
+| ほかの `session/request_permission` | `onPermission`。`toolName` と `input` は、同じ `toolCallId` の直前の `tool_call` の写し (下の「ACP の出力の写し方」) から作る。`reason` は `rawInput` の `justification` | 許可なら `allow-once`、拒否なら `reject-once` |
+
+- 開発者が答えるまで要求への応答を保留する。dsh は応答が届くまで待つ
+- `fromSubagent` はいつも偽にする。ACP に回るのは会話の主の AI の確認だけである
+- 停止 (`session/cancel`) を送るときは、保留している確認を `cancelled` で解く
+
+### ACP の出力の写し方
+
+ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を包む Port」の `AgentOutput` に写す。ツールの名前と入力は Claude Code の同じ働きのツールに合わせ、会話の画面の表示の決まりをそのまま使う。
+
+| `sessionUpdate` | 出す `AgentOutput` |
+| --- | --- |
+| (`session/prompt` を送った) | `message_start` |
+| `agent_message_chunk` | `assistant_text` (`uuid` は `<messageId>:text:<同じ messageId の中の順>`)。dsh は発言を 1 度にまとめて送るので、`text_delta` は出さない |
+| `agent_thought_chunk` | 写さない |
+| `tool_call` | `tool_use`。`toolUseId` は `toolCallId`。dsh は種類 (`kind`) をいつも `other` で送るので、ツールの名前 (`title`) と `rawInput` から、下の表で名前と入力を決める |
+| `tool_call_update` で `status` が `completed` か `failed` | `tool_result`。`content` は更新の `content` のテキストをつなげたもの、`isError` は `status` が `failed` のとき真。`diff` は下の表に従う |
+| `usage_update` | `context_usage` (`tokens` は `used`)。`size` はコンテキストの上限として覚える |
+| ほかの `sessionUpdate` | 写さない |
+| (`session/prompt` の応答) | `turn_end` |
+
+| dsh のツールの名前 | `tool_use` の名前と入力 | `tool_result` の `diff` |
+| --- | --- | --- |
+| `bash` | `Bash`、`{ command }` | null |
+| `read` | `Read`、`{ file_path }` | null |
+| `write` | `Write`、`{ file_path, content }` | `change` を `create` にし、`content` に書いた本文を入れる |
+| `edit` | `Edit`、`{ file_path, old_string, new_string }` | `old_string` と `new_string` から作った hunk。`change` は `update` |
+| `grep` | `Grep`、`{ pattern, path }` | null |
+| `glob` | `Glob`、`{ pattern }` | null |
+| `mcp__<サーバー>__<ツール>` | その名前と `rawInput` | null |
+| ほか (`apply_patch`、`subagent` を含む) | dsh のツールの名前と `rawInput` | null |
+
+- dsh のツールの引数の名前 (`file_path`、`old_string`、`new_string`、`content`、`command`、`pattern`) は Claude Code のツールと同じなので、`rawInput` の値をそのまま写す
+- `edit` の hunk は、書き換えの前のファイルを読まずに作る。行番号は 1 から数え、`old_string` と `new_string` の行を削除と追加の行として並べる
+
+- `turn_end` は、`subtype` を `stopReason` から決める。`end_turn` は `success`、`cancelled` と `refusal` と `max_tokens` は `error_during_execution` にする。`usage` はすべて 0、`costUsd` は null、`durationMs` は `session/prompt` を送ってから応答までの時間、`apiDurationMs` は会話の前の番の終わりの記録の値に `durationMs` を足した累計、`contextWindows` は `{ <モデル>: <覚えた size> }` にする
+- `session/prompt` が JSON-RPC のエラーで返ったら、`assistant_error` (`error` はエラーの `message`) と `turn_end` (`subtype` は `error_during_execution`、`terminalReason` は `api_error`) を出す
+- `uuid` は、`tool_use` を `<toolUseId>:tool`、`tool_result` を `<toolUseId>:result` にする
+
+### アプリのツール
+
+アプリのツール (`AppTool`) は、計画と履歴のツールも含めて、MCP サーバー `sukuna` として渡す。dsh からは `mcp__sukuna__<名前>` で見え、Claude Code の会話と同じ名前になる。
+
+1. ランナーは、実行ごとに接続用の一時トークンを発行し、呼び出し元の会話に結び付ける
+2. `session/new` と `session/resume` の `mcpServers` に、stdio の中継 (`command` はランナーの Node.js の絶対パス、`args` は中継の入口、`env` にソケットのパスとトークン) を渡す。中継の入口と IPC は `features/agent.md`「Codex で計画のツールを渡す」と同じものを使う
+3. 中継が公開するのは、その会話の種類に渡すアプリのツール (`features/issue.md`「AI に渡すツール」) のすべてである。呼び出し時にも同じ条件を確かめる
+4. 会話の記録には、呼び出しを `mcp__sukuna__<名前>` で写す。指示の文のツール名は置き換えない
+
+決定: dsh には、アプリのツールをすべて 1 つの MCP サーバー `sukuna` で渡す
+理由: dsh は MCP のツールを `mcp__<サーバー>__<ツール>` の名前で見せるので、Claude Code と同じ名前になり、指示の文を置き換えずに済む。ACP は再開のたびに MCP サーバーを渡し直せるので、再開した会話でもツールが揃う
+採らなかった案: Codex と同じく、計画と履歴のツールとほかのツールを別のサーバーに分ける (Codex で分けた理由は、動的なツールが再開で渡せないためで、dsh には当たらない)
+
+### ハーネスの渡し方
+
+渡すものの表は `features/harness.md`「実行に渡すもの」が正本である。以下の `<ランタイムのディレクトリ>` は `<版のディレクトリ>/dsh` で、無い古い版では版のディレクトリである。dsh の実物は、`<ランタイムのディレクトリ>/skills` を「設定の層」のスキルの置き場所に足し、プリセットの層を `--patch` で渡す。
+
+- dsh はスキルを接頭辞の無い名前で読む。ハーネスの追加の指示は `features/harness.md`「ハーネスの追加の指示」の dsh 向けの文を使う
+- 端末用のハーネスのスキル (`~/.dsh/skills`、`~/.agents/skills` に置いたもの) は止めない。dsh は、同じ名前なら渡したハーネスのスキルを先に使う。プロジェクトの根の `.dsh/skills`・`.agents/skills` に同じ名前があれば、そちらが先になる
+- `init` の `plugins` には、ランタイムのディレクトリの `skills/` に `SKILL.md` が 1 つ以上あれば `{ name: OpenParams.harness.name, path: <ランタイムのディレクトリ>, version: OpenParams.harness.version }` を入れる。dsh が実際に読み込んだかは確かめない。使った版の記録は `features/harness.md`「使った版の記録」に従う
+- 自動フローの指示は、スキルを「Skill ツールで読み込んでください」と書く。dsh ではスキルのツールの名前が `skill` なので、dsh 向けのハーネスの追加の指示で読み替えを伝える (`features/harness.md`「ハーネスの追加の指示」)
+- サブエージェントは、ハーネスが生成したプリセットの層 `<ランタイムのディレクトリ>/presets.patch.yml` を `--patch` で渡して動かす。この層は、プリセットの登録簿、サブエージェントごとのプリセット、`subagent` ツールで選べるプリセットの一覧を持つ。AI は `subagent` ツールの `agent_preset` に名前 (例: `review-impl`) を指定して起動する (FEASIBILITY.md「PoC 結果 > dsh-presets」)
+- プリセットの層は sukuna の層より前に渡す。sukuna の層は、プリセットの層と同じ行を書かない
+- 端末の dsh は、ハーネスの行を `acp` 以外のプロファイルの層に書く (skanehira/harness の `docs/DESIGN.md`「ランタイムへの配り方」)。`acp` のプロファイルには端末用のハーネスが入らないので、sukuna が渡すプリセットと重ならない
+- ランタイムのディレクトリが無い古い版では、`customSkillDirs` に `<版のディレクトリ>/skills` を渡し、プリセットの層は渡さない。サブエージェントは使えない
+
+### 1 回きりの呼び出し
+
+題名の要約、定期レポート、タスクの分類の振り分けは、dsh のヘッドレスの実行で 1 回だけ呼ぶ。
+
+- 起動は `<Node.js> <置き場所>/apps/cli/lib/bin.js --profile headless --json --patch <層のファイル> <prompt>` である。`cwd` はランナーの状態のディレクトリ (`<XDG_STATE_HOME>/sukuna/dsh/once`) にする。`DSH_PERMISSION_MODE` は `read-only` にする
+- 層に書くのは、ヘッドレスの既定のモデルの行 (`agent-default-model`) の接続先とモデルと effort と、「設定の層」のクラウドの接続先のキーの名前の 2 つである。スキルの置き場所と追加の指示は書かない。既定のモデルの値は `features/agent.md`「エージェントとモデルの選び方」の小さいモデルに従う。`CompleteParams.system` は、`prompt` の先頭に置く
+- ヘッドレスの実行は `~/.dsh/.credentials.yaml` を読まない。クラウドの API プロバイダーの会話の題名と定期レポートは、キーを環境変数か `~/.dsh/.env` に置いたときだけ作れる。読めなければ失敗を返し、題名と定期レポートは 1 回きりの呼び出しの失敗の扱いに従う
+- ヘッドレスの実行もツールを持ち、`~/.dsh` に会話の記録を残す。ツールは外さない。`read-only` で書き込みを止める
+- 標準出力の JSON Lines を読み、`final` の `text` を返す。トークンは最後の `step_end` の `usage` から返す。読めなければ 0 を返す
+- `CompleteParams.signal` が中断されたら、プロセスを止めて失敗を返す。60 秒で終わらなければ失敗にする
+
+### 使えないもの
+
+| 機能 | dsh の会話での扱い |
+| --- | --- |
+| 書きかけの文の表示 | 出ない。発言がまとまってから出る |
+| 料金の目安 | `turn_end` の料金は null。ステータス行の料金の要素は出ない |
+| 番ごとのトークン数 | 0 で記録する。利用量の画面の集計に dsh の会話は数えない |
+| 利用枠 | 出ない |
+| サブエージェントの表示 | 出ない。サブエージェントの起動は、dsh のツールの行として出る |
+| 送った発言の取り消し | 出ない。取り消しの操作に「DeepSeek Harness の会話では発言を取り消せません。」を出す |
+| 会話の分岐 | 使えない。ストックのスレッドは新しい会話で始める |
+| 作業場所の切り替え | 作業ディレクトリが変わると、直近の発言を渡した新しい dsh の会話で続く (「起動と初期化」)。それより前の発言は AI の文脈から外れる (履歴のツールでは読める) |
+| CLI の履歴の引き継ぎ | 対象外。`:resume` の一覧に dsh の端末の会話は出ない |
+| バックグラウンドのタスクの数 | 数えない。停止しても、dsh がバックグラウンドで動かすコマンドは止まらない |
+
+## API
+
+### `GET /api/settings` の `dsh`
+
+```ts
+dsh: {
+  path: string | null;
+  status: "none" | "ready" | "not_built" | "missing";
+  version: string | null;
+}
+```
+
+- `status` は「dsh の置き場所の設定」の表の 4 行に対応する。`version` は `ready` のときだけ値を持つ
+
+### `PUT /api/settings/dsh`
+
+- 要求は `{ path: string | null }`。`null` は設定を外す
+- 成功は 200 と `GET /api/settings` の `dsh` と同じ形。保存したら `app` の `settings_changed` を配信する
+- 400 `invalid_input` は、絶対パスでも `~` で始まるパスでもない値。`message` は「絶対パスか ~ で始まるパスを書いてください。」
+
+ランナーの口は `GET /dsh/status` で、`GET /api/settings` の `dsh` と同じ形を返す。
+
+## 実装の配置
+
+| 処理 | 層 | 実装先ファイル | 作る / 足す |
+| --- | --- | --- | --- |
+| dsh のプロセスの起動、ACP の JSON-RPC の読み書き、要求への応答 | アダプター | `src/runner/modules/conversation/adapter/dsh-rpc.ts` | 作る |
+| dsh の実物 (`AgentPort` の各操作、設定の層、許可の扱いの写し方、許可の確認、アプリのツール、ハーネスの渡し方、1 回きりの呼び出し) | アダプター | `src/runner/modules/conversation/adapter/dsh-acp.ts` | 作る |
+| ACP の知らせを `AgentOutput` に写す (「ACP の出力の写し方」) | アダプター | `src/runner/modules/conversation/adapter/dsh-mapping.ts` | 作る |
+| ACP の知らせと要求の Zod のスキーマ (使う項目だけ。知らない項目を許す) | アダプター | `src/runner/modules/conversation/adapter/dsh-protocol.ts` | 作る |
+| dsh の子プロセスの PID の記録と、再起動のときの止め方 | アダプター | `src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
+| アプリのツールをすべて公開する中継の口 | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
+| 置き場所の検査と状態の文 → settings | ユースケース | `src/runner/modules/conversation/usecase/dsh-status.ts` | 作る |
+| ランナーの `GET /dsh/status` | アダプター | `src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/shared/ipc.ts` | 足す |
+| `PUT /api/settings/dsh` の値の展開と保存 → settings | ユースケース | `src/server/modules/settings/usecase/save-dsh.ts` | 作る |
+| `GET /api/settings` の `dsh` と `PUT /api/settings/dsh` の入力の検査とハンドラ | 共有・API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts` | 足す |
+| 設定の画面の「全体」タブの「DeepSeek Harness」の行 | UI | `src/front/pages/settings.tsx` | 足す |
+| 組み立てで、dsh の実物をエージェントの振り分けにつなぐ | インフラ | `src/runner/app.ts` | 足す |
+| ランタイムのディレクトリの決め方に `dsh/` を足す (`features/harness.md`「実行に渡すもの」) | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
+| dsh の会話に、dsh 向けのハーネスの追加の指示の文を選び、`run-options.ts` で決めたランタイムのディレクトリを文に渡す (`features/harness.md`「ハーネスの追加の指示」) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 足す |
+
+## エッジケースの決定
+
+1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする
+2. 上限・境界値: モデルの一覧の読み込みは 8 秒、1 回きりの呼び出しは 60 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする。DGX Spark の同時リクエストの上限は、アプリでは数えない (DESIGN.md「既知の制約」)
+3. エラー時に利用者へ見えるもの: dsh が起動できない、キーが無い、接続先が定義に無いときは、会話を `failed` (`error`) にし、止まった理由を出す (「API プロバイダーとモデルの写し方」)。記録した接続先の定義を `~/.dsh` から消すと、その会話は再開できず同じく失敗にする。開発者は会話の設定で API プロバイダーを選び直せる。画像を受けないモデルに画像を送ったときは、その番を失敗にする
+4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まりは、dsh の実行にも当たる。番が動いているあいだは `session/prompt` を送らない。API プロバイダーの変更は番が動いていないときだけ受ける (`features/agent.md`「会話の設定」)
+5. 再表示時の整合: 設定の画面は、開くたびに置き場所の状態を読み直す
+6. 表示の寿命: 置き場所の状態の文は、設定を読み直すまで出す
+7. 送る前のデータ: 置き場所の欄は、Enter で保存するまで送らない。Esc で欄を閉じると書きかけを捨てる
+8. 状態の移り変わり: 会話の状態の移り変わりは `features/runtime.md`「会話の状態の移り変わり」に従い、dsh の出力も同じ `AgentOutput` で移る
+9. 自動で進むこと: 利用枠切れが無いので、利用枠の自動の再開は起きない。dsh が自分で行う再試行は、ランナーからは見えない
+10. 端末と画面をまたぐこと: 端末の dsh の設定とキーを、アプリの dsh の実行も使う。アプリは `~/.dsh` を書き換えない
+11. 並びと数え方: 1 つの API プロバイダーのモデルの選択肢は、`configOptions` の順に並べる
+
+## テスト方針
+
+| 受け入れ基準 (docs/design/USECASES.md) | レベル |
+| --- | --- |
+| （US-094）設定の画面の「全体」タブで DeepSeek Harness の置き場所を書くと、ビルド済みなら版が出て、ビルドしていなければビルドの案内が出る | 単体 |
+| （US-094）DeepSeek Harness の会話で AI がコマンドを実行してファイルを書き換えると、会話にツールの行と差分が Claude Code の会話と同じ形で並ぶ | 単体 |
+| （US-094）許可の扱いを毎回確認するにした DeepSeek Harness のプロジェクトで AI がファイルを書き換えようとすると、許可の確認が出て、拒否するとファイルは書き換わらない | 単体 |
+| （US-094）DeepSeek Harness の会話で AI がアプリのツールで質問や issue の作成をすると、Claude Code の会話と同じに質問が出て issue が作られる | 単体 |
+| （US-094）ハーネスを設定すると、DeepSeek Harness の会話にもその版のスキルが渡る | 単体 |
+| （US-094）DeepSeek Harness の会話を止めてから続きを送ると、同じ会話の文脈で AI が続ける | 単体 |
+| （US-094）DeepSeek Harness の会話の題名は、Claude Code を呼ばずに DeepSeek Harness で作られる | 単体 |
+
+- 単体は、dsh の代わりに ACP を話す偽のプロセス (台本どおりに知らせを返す Node.js のスクリプト) を起動して確かめる。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)
+
+E2E 対象動線: なし (画面の操作は `features/agent.md` の E2E が通し、この機能は偽物のエージェントの裏にある実物の作りだけを持つ)

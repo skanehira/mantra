@@ -44,10 +44,10 @@
 ### この機能の前提
 
 - 本書は、教訓と候補の持ち方、拾う会話の選び方、拾う AI とまとめる AI の入出力、教訓の状態、`GET /api/lessons` の正本である
-- 改善案の作り方・レビュー・反映・戻し、改善の設定 (止める・改善の AI のプロバイダー・個人の指示のリポジトリ・sukuna のプロジェクト)、開発者の却下・作り直しと AI の除外の記録から基準を直す案を作ることは `features/improvements.md` が持つ
+- 改善案の作り方・レビュー・反映・戻し、改善の設定 (止める・改善の AI のエージェント・個人の指示のリポジトリ・sukuna のプロジェクト)、開発者の却下・作り直しと AI の除外の記録から基準を直す案を作ることは `features/improvements.md` が持つ
 - 教訓・候補・読んだ位置の記録は、ランナーだけが書く (`features/runtime.md`「書くプロセスの分担」)。画面のサーバーは読むだけである
-- 根拠に残すプロバイダー・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
-- AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとプロバイダーの決め方は `features/provider.md`「プロバイダーとモデルの選び方」に従う
+- 根拠に残すエージェント・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
+- AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとエージェントの決め方は `features/agent.md`「エージェントとモデルの選び方」に従う
 
 ### 拾う列
 
@@ -163,7 +163,7 @@
 
 - sukuna が会話に送った発言は、`user_message` のうち `origin` が `flow` (自動フローの指示)・`resume` (再開)・`finish_proposal` (スレッドを終える提案)・`question_rewrite` (質問の書き直し) のものである。記録の種類は `sukuna_message` と書き、開発者の発言と分ける
 - sukuna は、開発者の発言の前に自動フローの指示を足して送ることがある (worktree を作り直した後の最初の発言など)。この発言は記録の上で開発者の発言なので、`user_message` として渡る。拾う AI には、開発者の発言の先頭に sukuna の指示が付くことがあると伝え、その部分を開発者の指摘と取らないよう指示する
-- sukuna が足した指示は、改善を止めていないあいだに、その会話の種類・プロバイダー・いまのハーネスの版で作る。会話を開いたときの文ではなく、拾うときのいまの文になる。50,000 文字を超えるときは、先頭の 50,000 文字までを渡す
+- sukuna が足した指示は、改善を止めていないあいだに、その会話の種類・エージェント・いまのハーネスの版で作る。会話を開いたときの文ではなく、拾うときのいまの文になる。50,000 文字を超えるときは、先頭の 50,000 文字までを渡す
 - 会話の本文が 200,000 文字を超えるときは、読む範囲の最初の開発者の発言と、末尾の 200,000 文字までを渡す。間を省いたことを本文の中に 1 行で書く
 
 **拾う問い**:
@@ -232,7 +232,7 @@
 - アプリは出力を Zod で読む。形が合わない出力は、理由を添えて 1 回だけ呼び直す。2 回とも合わなければ、その会話を失敗として扱う
 - `flagged` が真の候補は、AI が付けた `urgency` にかかわらず `high` で保存する
 - 範囲の外の `seq` を持つ候補と、`statement` が空の候補は捨てる。捨てた件数はランナーのログに出す
-- アプリは各候補に、根拠の範囲の最後の `turn_end` の `agent` (プロバイダー・モデル・effort) と `harness` (名前・版・コミット) を写して保存する。範囲に `turn_end` が無ければ、範囲より後で最初の `turn_end` から写す
+- アプリは各候補に、根拠の範囲の最後の `turn_end` の `agent` (エージェント・モデル・effort) と `harness` (名前・版・コミット) を写して保存する。範囲に `turn_end` が無ければ、範囲より後で最初の `turn_end` から写す
 - アプリは各候補に、会話のプロジェクト (`project_id`)、会話の始まった時刻 (その会話の最初の記録の時刻)、保存した時点の会話の題名も写す。根拠の会話が後で削除されても、再発の判定と `GET /api/lessons` はこの写しを使う
 - 1 つの会話から拾った候補の保存と、その会話の読んだ位置の更新は、1 つのトランザクションで行う (DESIGN.md「トランザクション境界」)
 
@@ -253,7 +253,7 @@
 - sukuna を開発しているプロジェクトの会話でも、原因が sukuna の指示か動きなら `sukuna` にし、そのリポジトリの規約・設計書なら `project` にする
 
 決定: 拾う AI に、sukuna が足した指示と sukuna が送った発言を渡し、直す先に `sukuna` を足す
-理由: 最初の回の改善案 96 件のうち 14 件は、sukuna が会話に入れる指示かランナーの動きが原因だった。直す先がハーネス・個人の指示・プロジェクトの 3 つしかなく、拾う AI は会話の本文に sukuna の指示を見ないので、ハーネスに規則を足す案になった。指示の文は会話の記録に残らないが、会話の種類とプロバイダーから同じ文を作れる。会話は閉じてすぐに拾うので、いまの文と会話を開いたときの文はほとんど変わらない
+理由: 最初の回の改善案 96 件のうち 14 件は、sukuna が会話に入れる指示かランナーの動きが原因だった。直す先がハーネス・個人の指示・プロジェクトの 3 つしかなく、拾う AI は会話の本文に sukuna の指示を見ないので、ハーネスに規則を足す案になった。指示の文は会話の記録に残らないが、会話の種類とエージェントから同じ文を作れる。会話は閉じてすぐに拾うので、いまの文と会話を開いたときの文はほとんど変わらない
 採らなかった案: 会話を開くたびに、足した指示の文を会話の記録に残す (同じ文を会話ごと・再開ごとに保存し、手元の DB が大きくなる)
 
 ### まとめる AI
@@ -393,7 +393,7 @@
           "occurredAt": 1796900000000,
           "flagged": false,
           "note": "開発の流れの外で、索引の不足と画面の遅さを直した",
-          "agent": { "provider": "codex", "model": "GPT-6.2-Sol", "effort": "xhigh" },
+          "agent": { "agent": "codex", "model": "GPT-6.2-Sol", "effort": "xhigh" },
           "harness": { "name": "harness", "version": "0.1.0", "commit": "b80c804a21c1abe2b7996ba06f2fb0f5ab2e043a" }
         }
       ]
@@ -416,7 +416,7 @@
 | 教訓・候補・読んだ位置のテーブル → lessons, lesson_candidates, lesson_scans | インフラ | `src/shared/db/schema.ts` | 足す |
 | `turn_end` の `agent` の形 | 共有 | `src/shared/events.ts` | 足す |
 | 番の終わりに `agent` を書く。実行が最後に受けた `init` のモデルと effort を実行ごとに持ち続け、番の終わりの記録を作る処理 (turnEndEvents) で写す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 改善の設定と回の状態の形 (`improvement_enabled`・`improvement_provider`・`personal_repository`・`personal_paths`・`improvement_state`)。`improvement_provider` が無いときのプロバイダーの決め方 (解除していないプロジェクトの `provider` で最も多いもの、同数なら `claude`。`features/improvements.md`「改善の設定」) | 共有 | `src/shared/settings/improvement.ts` | 作る |
+| 改善の設定と回の状態の形 (`improvement_enabled`・`improvement_agent`・`personal_repository`・`personal_paths`・`improvement_state`)。`improvement_agent` が無いときのエージェントの決め方 (解除していないプロジェクトの `agent` のうち `claude` と `codex` だけを数えて多いもの、同数か無ければ `claude`。`features/improvements.md`「改善の設定」) | 共有 | `src/shared/settings/improvement.ts` | 作る |
 | 拾う AI とまとめる AI の入出力の Zod のスキーマ、`GET /api/lessons` の応答の形 | 共有 | `src/shared/api/lessons.ts` | 作る |
 | 教訓の状態と改善案の対象の求め方。画面のサーバー (`GET /api/lessons`) とランナー (回) の両方から使う | 共有 | `src/shared/lessons/status.ts` | 作る |
 | 拾う会話の選び方、読む範囲、まとめる AI の出力の検査 | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 作る |
@@ -446,7 +446,7 @@
 | ハンドラを `/api` に登録する | インフラ | `src/server/app.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
 
 - テーブルの定義は DESIGN.md「データスキーマ」参照
-- 1 回きりの呼び出しのモデルの大きさは `features/provider.md`「プロバイダーとモデルの選び方」が正本である
+- 1 回きりの呼び出しのモデルの大きさは `features/agent.md`「エージェントとモデルの選び方」が正本である
 
 ## エッジケースの決定
 
@@ -466,7 +466,7 @@
 
 | 受け入れ基準 (docs/design/USECASES.md) | レベル |
 | --- | --- |
-| （US-089）会話を閉じると、すぐにその会話の前に読んだ続きから教訓の候補が拾われ、根拠に会話・発言の範囲・プロバイダー・モデル・effort・ハーネスの版が残る | 結合 |
+| （US-089）会話を閉じると、すぐにその会話の前に読んだ続きから教訓の候補が拾われ、根拠に会話・発言の範囲・エージェント・モデル・effort・ハーネスの版が残る | 結合 |
 | （US-089）issue が完了になると、すぐにその issue の精査・設計・実装の会話から教訓の候補が拾われる | 結合 |
 | （US-089）記録を頼んだ教訓か、次の作業で使うスキルに手順か観点を足す教訓は、5 分後の急ぎの回でまとめられる | 結合 |
 | （US-089）状態が「取り下げ」になった issue の会話からは、教訓の候補が拾われない | 結合 |

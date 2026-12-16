@@ -862,7 +862,7 @@ type KeymapEntry = {
 | `Space /` | `files.grep` | ファイルの中身を検索する | Normal | `files` |
 | `Space f` | `search.open` | issue と会話を検索する | Normal | `conversation-lifecycle` |
 | `Space n` | `conversation.new` | 会話を始めるモーダルを開く (`features/conversation.md`「会話を始めるモーダル」) | Normal | `conversation` |
-| `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `provider` |
+| `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `agent` |
 | `Space b` | `conversation.list` | 会話とスレッドの一覧 (閉じたものを含む) | Normal | `conversation-lifecycle` |
 | `Space z` | `conversation.close` | 会話を締めくくる | Normal (会話) | `conversation-lifecycle` |
 | `Space x` | `agent.stop` | AI を止める | Normal (会話、issue) | `conversation` |
@@ -1114,7 +1114,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 画像のモーダルに加え、開く機能が中身とキーの動きを決めるモーダルを使える。各モーダルの操作は次の機能設計書に従う。
 
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
-- 会話の設定は `features/provider.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
+- 会話の設定は `features/agent.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
 - 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 切り替えの窓は `features/switcher.md`

@@ -228,7 +228,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
     { "id": "01JC…", "name": "shop-api", "workspaceId": "01JA…", "flowPaused": false, "counts": { "decision": 3, "instruction": 1, "working": 2 }, "conversationCount": 3, "issueCount": 7 }
   ],
   "conversations": [
-    { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "provider": "claude" }
+    { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "agent": "claude" }
   ],
   "issues": [
     { "id": "01JD…", "projectId": "01JC…", "number": 42, "title": "在庫の引き当てを追加する", "state": "<issues.state の値>", "sign": "decision", "unread": true, "status": "設計の承認", "priority": "high", "lastActivityAt": 1764140000000 }
@@ -241,7 +241,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 - `conversations` は、登録中のプロジェクトの閉じていない `chat` の会話を全件返す。スレッドと自動フローの会話は入れない
 - `issues` は、登録中のプロジェクトの、完了と取り下げ以外の issue を全件返す
 - `sign`・`unread`・`status`・`lastActivityAt`・`priority` は、一覧のカードと同じ決め方にする (features/inbox.md「GET /api/inbox」)。`status` はカードの 2 行目の文で、空のカードでは空にする
-- `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`provider` は `conversations.provider` の値である
+- `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`agent` は `conversations.agent` の値である
 - 並べ替えは画面が行うので、`conversations` と `issues` の順は決めない
 - 失敗は DESIGN.md「エラー応答」の共通のエラーとする
 
@@ -251,7 +251,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 | --- | --- | --- | --- |
 | 候補の応答の型 | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | 候補の組み立て → workspaces, projects, conversations, issues, worktrees。一覧のカードの組み立てを使う | ユースケース | `src/server/modules/inbox/usecase/build-switcher.ts` | 作る |
-| 会話の作業場所の名前とプロバイダー、ワークスペースの一覧の読み取り。配信の部品が一覧の読み取りを包むときも、この読み取りをそのまま渡す | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/ws-hub.ts` | 足す |
+| 会話の作業場所の名前とエージェント、ワークスペースの一覧の読み取り。配信の部品が一覧の読み取りを包むときも、この読み取りをそのまま渡す | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/ws-hub.ts` | 足す |
 | `GET /api/switcher` の経路 | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 候補の取得 | API クライアント | `src/front/lib/switcher/api.ts` | 作る |
 | 切り替えの窓の遷移 | ドメイン | `src/front/lib/switcher/transition.ts` | 作る |

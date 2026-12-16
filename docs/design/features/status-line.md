@@ -60,7 +60,7 @@ PC のステータス行には、左から次の順で並べる。
 | --- | --- | --- |
 | 会話の画面 (開発者の会話、スレッド、精査・設計・実装の会話) | その会話の全要素 | その会話のもの |
 | issue の画面の「会話」の表示 | その表示に出している会話の全要素 | その表示に出している会話のもの |
-| それ以外 (一覧、issue の「設計」「差分」の表示、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠の要素だけ。解除していないプロジェクトが選んでいるプロバイダーのうち、値のあるものを Claude Code、Codex の順に出す | 出さない |
+| それ以外 (一覧、issue の「設計」「差分」の表示、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠の要素だけ。解除していないプロジェクトが選んでいるエージェントのうち、値のあるものを Claude Code、Codex の順に出す | 出さない |
 
 - 右のウィンドウに出しているスレッドやサブエージェントの値と作業中の表示は出さない。右のウィンドウを操作しているあいだも、主のウィンドウの会話のものを出す
 - 文字列がはみ出すときは末尾から切る。狭い窓では、セッション、モデルの順に見えなくなる。作業中の表示は縮めないので、ステータスラインの文字列が先に切れる。作業中の表示だけでも幅に収まらないときは、その末尾も切れる
@@ -76,10 +76,10 @@ PC のステータス行には、左から次の順で並べる。
 
 | 順 | 要素 | 値 | 書式 | 例 | 出さないとき |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 経過時間 | 現在のセッションで AI が API の応答を待った時間の累計 (ミリ秒)。Codex では、番の始まりから終わりまでの時間の累計 (`features/provider.md`「作業の見張りで使えないもの」) | 1 時間以上は `<時>h<分 2 桁>m`、1 分以上は `<分>m<秒 2 桁>s`、それ未満は `<秒>s`。秒未満は切り捨てる | `1h05m`、`6m37s`、`42s` | 番が 1 度も終わっていない |
+| 1 | 経過時間 | 現在のセッションで AI が API の応答を待った時間の累計 (ミリ秒)。Codex では、番の始まりから終わりまでの時間の累計 (`features/agent.md`「作業の見張りで使えないもの」) | 1 時間以上は `<時>h<分 2 桁>m`、1 分以上は `<分>m<秒 2 桁>s`、それ未満は `<秒>s`。秒未満は切り捨てる | `1h05m`、`6m37s`、`42s` | 番が 1 度も終わっていない |
 | 2 | 料金 | 現在のセッションの料金の目安の累計 (USD) | 0.01 未満は `<$0.01`、ほかは小数 2 桁に丸めて `$` を付ける | `$3.57`、`<$0.01` | 番が 1 度も終わっていないか、料金が null (Codex の会話) |
 | 3 | コンテキスト | コンテキストの使用率 (%) | `ctx:<整数>%`。小数は切り捨てる | `ctx:15%`、`ctx:0%` | 番が 1 度も終わっていないか、コンテキストの大きさが分からない |
-| 4 | 利用枠 | 5 時間と 7 日の使用率 (%) と戻る時刻。会話の画面ではその会話のプロバイダーのもの | 窓ごとに `5h:<整数>% →<月>/<日> <時>:<分>`、`7d:…` と書き、2 つあれば `, ` で区切って 5h を先に置く。解除していないプロジェクトが 2 つのプロバイダーを使っているときは、値が片方だけでも、各プロバイダーの値の先頭に `claude ` か `codex ` を付け、プロバイダーごとに別の要素にする (例: `claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00`)。会話の画面でも同じに付ける。会話のプロバイダーが、解除していないどのプロジェクトにも選ばれていないときも、会話の画面では名前を付ける。使用率は切り捨てる。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする | `5h:36% →12/1 18:00, 7d:78% →12/6 16:00` | 窓の使用率が分からなければ、その窓を出さない。戻る時刻が分からなければ ` →` 以降を出さない |
+| 4 | 利用枠 | 5 時間と 7 日の使用率 (%) と戻る時刻。会話の画面ではその会話のエージェントのもの | 窓ごとに `5h:<整数>% →<月>/<日> <時>:<分>`、`7d:…` と書き、2 つあれば `, ` で区切って 5h を先に置く。解除していないプロジェクトが 2 つのエージェントを使っているときは、値が片方だけでも、各エージェントの値の先頭に `claude ` か `codex ` を付け、エージェントごとに別の要素にする (例: `claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00`)。会話の画面でも同じに付ける。会話のエージェントが、解除していないどのプロジェクトにも選ばれていないときも、会話の画面では名前を付ける。使用率は切り捨てる。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする | `5h:36% →12/1 18:00, 7d:78% →12/6 16:00` | 窓の使用率が分からなければ、その窓を出さない。戻る時刻が分からなければ ` →` 以降を出さない |
 | 5 | モデル | モデルの表示名、effort、思考、fast mode | 4 つを `, ` で区切る。思考が有効なら `think`、fast mode なら `fast` と書く。表示名の ` (` 以降 (例: ` (1M context)`) は落とす | `Opus 5.5, high, think` | 分からない項目と、無効の `think` / `fast` を落とす。4 つとも無ければ要素ごと出さない |
 | 6 | セッション | Agent SDK のセッションの識別子 (Codex ではスレッドの ID) | `sid:<先頭 8 文字>` | `sid:a02857f8` | 会話の識別子がまだ無い (最初の実行が始まる前) |
 
@@ -88,9 +88,9 @@ PC のステータス行には、左から次の順で並べる。
 
 ### 値の集め方
 
-プロバイダーを切り替え、新しいセッションの値を待つ間は利用枠だけを出す。利用量の画面では、どちらのセッションの利用量も集計する (`features/project-settings.md`「利用量」)。
+エージェントを切り替え、新しいセッションの値を待つ間は利用枠だけを出す。利用量の画面では、どちらのセッションの利用量も集計する (`features/project-settings.md`「利用量」)。
 
-ランナーが、会話の実行から値を集める。どのメッセージのどの項目から写すかは `features/runtime.md`「Agent SDK のメッセージからの写し方」が正本で、本書は値の意味を決める。Codex の会話の値の出どころは `features/provider.md`「Codex の実行」「Codex の出力の写し方」に従う。Codex の会話では、思考と fast mode は出さず、料金は null になる
+ランナーが、会話の実行から値を集める。どのメッセージのどの項目から写すかは `features/runtime.md`「Agent SDK のメッセージからの写し方」が正本で、本書は値の意味を決める。Codex の会話の値の出どころは `features/agent.md`「Codex の実行」「Codex の出力の写し方」に従う。Codex の会話では、思考と fast mode は出さず、料金は null になる
 
 | 値 | 集めるとき | 出どころと決まり |
 | --- | --- | --- |
@@ -114,12 +114,12 @@ PC のステータス行には、左から次の順で並べる。
 
 ### 利用枠の取り方
 
-利用枠の使用率は、プロバイダーのアカウント全体の値である。ランナーは、プロバイダー別に、窓ごとに最後に受け取った値を保存する。
+利用枠の使用率は、エージェントのアカウント全体の値である。ランナーは、エージェント別に、窓ごとに最後に受け取った値を保存する。
 
-1. **番の終わりの問い合わせ**: ランナーは番を終えた実行に、プロバイダーごとに 60 秒に 1 回まで問い合わせる。
+1. **番の終わりの問い合わせ**: ランナーは番を終えた実行に、エージェントごとに 60 秒に 1 回まで問い合わせる。
    - Claude Code は `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。`rate_limits.five_hour` と `rate_limits.seven_day` の `utilization` (0〜100) と `resets_at` (ISO 8601) を使う
-   - Codex は `account/rateLimits/read` を呼ぶ。窓の見分け方と値の写し方は [AI のプロバイダーの利用枠](provider.md#利用枠) に従う
-2. **利用枠のイベント**: イベントを受け取ったプロバイダーの窓を更新する。
+   - Codex は `account/rateLimits/read` を呼ぶ。窓の見分け方と値の写し方は [AI のエージェントの利用枠](agent.md#利用枠) に従う
+2. **利用枠のイベント**: イベントを受け取ったエージェントの窓を更新する。
    - Claude Code は `rateLimitType` が `five_hour` か `seven_day` で `utilization` (0〜1) があれば、使用率を 100 倍した値に替え、`resetsAt` (Unix 秒) を使う
    - Codex は `account/rateLimits/updated` を受け取り、問い合わせと同じ規則で値を写す
 
@@ -164,7 +164,7 @@ type UsageWindows = {
 
 - 会話の値は、`GET /api/conversations/:id` の応答の `statusLine` で返す (`features/conversation.md`)。形は `ConversationStatusLine` に `sessionId` (`conversations.session_id`。無ければ null) を足したもので、まだ値が無い会話は `statusLine` の各値が null になる
 - 会話の値が変わったら、ランナーは `conversation_parts` (`status_line`) を知らせ、画面のサーバーは `conversation:<id>` の `changed` (`parts: ["status_line"]`) を配信する。画面は `GET /api/conversations/:id` を読み直す (`features/runtime.md`「配信」)
-- プロジェクトのプロバイダーの保存とプロジェクトの登録・解除で、使っているプロバイダーの組が変わったら、画面のサーバーも `app` の `usage_windows` を配信する
+- プロジェクトのエージェントの保存とプロジェクトの登録・解除で、使っているエージェントの組が変わったら、画面のサーバーも `app` の `usage_windows` を配信する
 - 利用枠が変わったら、ランナーは `usage_windows` を知らせ、画面のサーバーは `app` の `usage_windows` を、`GET /api/usage/windows` の応答と同じ形を `payload` にして全部の接続へ配信する。画面は受け取った値で表示を替える
 - 画面は、開いたときと、つなぎ直したときに `GET /api/usage/windows` で利用枠を読む。配信を受け取るか次の取得を始めたら、進行中だった取得の応答は捨てる
 
@@ -187,7 +187,7 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 
 ### GET `/api/usage/windows`
 
-プロバイダーごとの利用枠の最後の値と、解除していないプロジェクトが選んでいるプロバイダーを返す。まだ値が無いプロバイダーは null である。`providers` は `claude`・`codex` の順に並べる。
+エージェントごとの利用枠の最後の値と、解除していないプロジェクトが選んでいるエージェントを返す。まだ値が無いエージェントは null である。`agents` は `claude`・`codex` の順に並べる。
 
 ```json
 {
@@ -195,11 +195,11 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
     "claude": { "fiveHour": null, "sevenDay": { "percent": 78.0, "resetsAt": 1796540400000 }, "observedAt": 1796200000000 },
     "codex": null
   },
-  "providers": ["claude", "codex"]
+  "agents": ["claude", "codex"]
 }
 ```
 
-- 会話の画面は、`GET /api/conversations/:id` の `provider` のプロバイダーの値を出す
+- 会話の画面は、`GET /api/conversations/:id` の `agent` のエージェントの値を出す
 
 ## 実装の配置
 
@@ -224,9 +224,9 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 | 偽物の台本の `session`・`end` の `values`・`rate_limit` の使用率・`usage_windows` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | インフラ (テスト用の偽物) | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 出力から会話の値を組み立てて保存し、番の終わりに利用量の問い合わせを頼む | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 作る |
-| `conversations.status_line` と `settings` のプロバイダー別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| プロバイダー別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 作る |
-| 利用枠のイベントの使用率をプロバイダー別に保存する → settings | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
+| `conversations.status_line` と `settings` のエージェント別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| エージェント別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 作る |
+| 利用枠のイベントの使用率をエージェント別に保存する → settings | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
 | ランナーの知らせの型 (`conversation_parts` の `status_line`、`usage_windows`) | インフラ | `src/shared/ipc.ts` | 足す |
 | 知らせを受けて `conversation:<id>` の `changed` と `app` の `usage_windows` を配信する | API ハンドラ | `src/server/runtime.ts`、`src/server/ws-hub.ts`、`src/shared/ws.ts` | 足す |
 | `GET /api/conversations/:id` の `statusLine` | API ハンドラ | `src/server/modules/conversation/adapter/http.ts`、`src/server/modules/conversation/adapter/repository.ts` | 足す |
@@ -240,7 +240,7 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 1. 空・最小データ: 番が 1 度も終わっていない会話では、利用枠・モデル・セッションだけが出る。新しい会話の `init` の前は、セッションの識別子もまだ無いので、利用枠だけが出る。スレッドは分岐した時点で識別子を保存するので、`init` の前でもセッションが出る。利用枠もまだ無ければ、位置 4 は空になる
 2. 上限・境界値: 経過時間は 59 秒で `59s`、60 秒で `1m00s`、3600 秒で `1h00m` になる。料金は 0.005 で `<$0.01`、0.01 で `$0.01` になる。使用率は 100 を超えても切り捨てた整数をそのまま出す (例: `ctx:103%`)。はみ出した文字は末尾から切る
 3. エラー時に利用者へ見えるもの: 値が取れないときは要素が出ないだけで、通知もメッセージも出さない。利用量の問い合わせと、モデルの一覧・設定の読み取りの失敗は、ランナーのログに warn で 1 行出す (`features/runtime.md`「ログ」)
-4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体でプロバイダーごとに 60 秒に 1 回までにする。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
+4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体でエージェントごとに 60 秒に 1 回までにする。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
 5. 再表示時の整合: 画面は、会話を開いたときとつなぎ直したときに `GET /api/conversations/:id` と `GET /api/usage/windows` を読む。配信が欠けても、次に読み直したときに最新になる
 6. 表示の寿命: 値は次に新しい値を受け取るまで出し続ける。AI が止まっても、会話を閉じても、最後の値を出す。戻る時刻を過ぎた窓は ` →` 以降だけを消す
 7. 送る前のデータ: 該当なし (この機能は表示だけで、開発者が書くものが無い)

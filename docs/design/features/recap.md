@@ -132,7 +132,7 @@ issue の段階の会話は、一覧に会話の行として出ず、issue の�
 採らなかった案: `tool_use` を記録するときに足す (断られた `report_needs_human` の質問も残る)。ツールの処理の中で足す (呼び出しの記録との前後が決まらず、`seq` を引けない)
 
 決定: AI が判断を求めたことは、AI がツールで渡した質問だけで知る。発言の文章からは拾わない
-理由: 発言から拾うには、番が終わるたびに会話とは別のモデルを呼ぶことになる。呼び出しは番ごとに利用枠を使い、AI のプロバイダーごとに軽い呼び出しの口を用意する必要もある。判断に要る文脈と案を知っているのは、会話をすべて読んでいる会話の AI だけなので、AI が自分で 1 件ずつ渡せば、拾って書き直させる処理も要らない
+理由: 発言から拾うには、番が終わるたびに会話とは別のモデルを呼ぶことになる。呼び出しは番ごとに利用枠を使い、AI のエージェントごとに軽い呼び出しの口を用意する必要もある。判断に要る文脈と案を知っているのは、会話をすべて読んでいる会話の AI だけなので、AI が自分で 1 件ずつ渡せば、拾って書き直させる処理も要らない
 採らなかった案: 選択式の質問のツールだけにする (選択肢の無い問いや頼みごとを渡せない。精査・設計・実装の会話では選択式の質問を使わない)。判断待ちを知らせない (文章で判断を求めて番を終えた会話が指示待ちに並び、判断待ちの通知も出ない)
 
 ### 判断の求め方の指示
@@ -208,7 +208,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 質問を受け取るかの判定と、1 件の文の組み立て (`tool_use` の名前・`parent_tool_use_id`・入力のスキーマ、`tool_result` の `is_error`、`report_needs_human` の選択肢の行)。`ask_developer` の入力のスキーマ。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 作る |
 | `ask_developer` の登録 (`chat` だけに渡す)、入力の検査、戻りの文。手本は `src/runner/modules/conversation/adapter/stage-tool.ts` | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 作る |
 | `tool_result` を保存するトランザクションで、受け取った質問を足す → questions | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 質問を足した記録のあとと、プロバイダーを切り替えたときに出していた `conversation_parts` の `recap` を外す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-provider.ts` | 足す |
+| 質問を足した記録のあとと、エージェントを切り替えたときに出していた `conversation_parts` の `recap` を外す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
 | 知らせと配信の `parts` の値から `recap` を外す | 共有・アダプター | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
 | 判断の求め方の指示の文を、会話の種類で出し分ける。手で済む頼みごとと知らせを渡させない文を足す | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
 | 既読と読んでいた位置の追跡と、開いたときのカーソルの位置。直近の行の組み立て、本文へ移る処理、dd、直近の読み直しを外す | UI | `src/front/lib/recap/session.ts` | 足す |

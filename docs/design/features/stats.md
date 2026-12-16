@@ -130,7 +130,7 @@
    - 振り分けの表 (`task_categories`) に行が無い
    - 行の題名が今の題名と違う。題名を変えたタスクは、失敗の回数を 0 に戻して振り分け直す
 2. 題名が同じで、失敗の回数が 3 以上のタスクは外す
-3. 会話のプロバイダーごとに、100 件ずつに分ける。1 回の処理で呼ぶのは 10 回 (1,000 件) までとし、残りは次の処理に回す
+3. 会話のエージェントごとに、100 件ずつに分ける。1 回の処理で呼ぶのは 10 回 (1,000 件) までとし、残りは次の処理に回す
 4. 1 回の呼び出しに、タスクごとの番号・題名・親のタスクの題名・会話の種類 (開発者の会話・精査・設計・実装) と、上の分類の表を渡す。返す形は「番号と分類のキー」の組の並びとする
 5. 返った組のうち、渡した番号で、分類のキーとして正しいものを保存する。返らなかったタスクと正しくない組のタスクは、失敗の回数を 1 足す
 
@@ -140,7 +140,7 @@
 | 成功したが、応答が組の並びとして読めない | 渡したタスクすべてについて、題名を書き、失敗の回数を 1 足す |
 | 呼び出しの失敗、時間切れ (30 秒)、利用枠切れ | 何も保存しない。その回の残りの呼び出しもしない |
 
-- 呼び出しは `AgentPort.complete` を、そのプロバイダーと `model: "small"`・`purpose: "task_category"`・`title: "タスクの分類を振り分ける"` で呼ぶ。モデルは `features/provider.md`「小さいモデル」の規則で決め、設定は `features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しに従う
+- 呼び出しは `AgentPort.complete` を、そのエージェントと `model: "small"`・`purpose: "task_category"`・`title: "タスクの分類を振り分ける"` で呼ぶ。モデルは `features/agent.md`「小さいモデル」の規則で決め、設定は `features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しに従う
 - 振り分けの処理は 1 つずつ動かし、前の処理が終わる前に次の時刻が来たら、その回は飛ばす
 - 渡すのはタスクと親のタスクの題名と会話の種類だけで、会話の発言とツールの記録は渡さない
 - 失敗はランナーのログに理由だけを残す。題名はログに書かない
@@ -175,7 +175,7 @@
 | 番の中で、上のどれでもない | AI の考え中 |
 
 - 番は、`user_message` か、`turn_end` か `stopped` の後に届いた親の無い `assistant_text`・`tool_use` で始まり、次の `turn_end` か `stopped` で終わる。後者は、バックグラウンドタスクが終わって SDK が指示なしに始めた番である (`features/runtime.md`「番の始まりの番号」)。許可の確認と質問の記録では番を始めない。番の外で、バックグラウンドのサブエージェントが許可を求めることがあるためで、その待ちは表の 2 行目で開発者待ちに入る
-- 生きているバックグラウンドタスクがあるかは、その時刻より前の最後の `background_tasks` の記録で決める。`counted` が `alive` で `parent_task_id` が null のタスクが 1 つ以上あれば、ある (`features/runtime.md`「タスクの集合の記録」)。`background_tasks` の記録が無ければ、無いとみなす。Codex では、動いているサブエージェントだけが記録に入る (`features/provider.md`「作業の見張りで使えないもの」)
+- 生きているバックグラウンドタスクがあるかは、その時刻より前の最後の `background_tasks` の記録で決める。`counted` が `alive` で `parent_task_id` が null のタスクが 1 つ以上あれば、ある (`features/runtime.md`「タスクの集合の記録」)。`background_tasks` の記録が無ければ、無いとみなす。Codex では、動いているサブエージェントだけが記録に入る (`features/agent.md`「作業の見張りで使えないもの」)
 - タスクの始まりの時点の状況は、始まりより前の最後の `user_message`・`turn_end`・`stopped`・`resumed` から決める
 - ツールの呼び出しに結果が無いまま番が終わったときは、番の終わりで呼び出しを終えたものとする
 - 許可の確認と質問は、答えの記録が無くても `stopped` で終えたものとする。止めたときとランナーの再起動では答えの記録が書かれないことがあり、終えないと再開した後の時間がすべて開発者待ちに入るためである
@@ -433,7 +433,7 @@
 | 計画の指示と計画ツールの説明に、分類の付け方を足す | ドメイン | `src/runner/modules/conversation/domain/timeline-instructions.ts` | 足す |
 | 計画ツールの入力の検査で、分類のキー以外をエラーにする | アダプター | `src/runner/modules/conversation/adapter/timeline-tools.ts` | 足す |
 | 振り分けの指示の文と、応答の読み取り (番号と分類のキーの組) | ドメイン | `src/runner/modules/conversation/domain/task-category-prompt.ts` | 作る |
-| 振り分けの処理 (対象の集め方、プロバイダーごとの分け方、呼び出しの回数の上限、10 分ごとの時計、前の処理が終わるまで次を飛ばすこと) | ユースケース | `src/runner/modules/conversation/usecase/classify-task-categories.ts` | 作る |
+| 振り分けの処理 (対象の集め方、エージェントごとの分け方、呼び出しの回数の上限、10 分ごとの時計、前の処理が終わるまで次を飛ばすこと) | ユースケース | `src/runner/modules/conversation/usecase/classify-task-categories.ts` | 作る |
 | 振り分けの表の読み書き → task_categories, timeline_entries, conversations | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-task-categories.ts` | 作る |
 | 振り分けの処理を組み立て、起動のときに始める | 配線 | `src/runner/app.ts`, `src/runner/main.ts` | 足す |
 | 記録の読み出し → conversations, issues, projects, timeline_entries, task_categories, conversation_events | インフラ (Repository) | `src/server/modules/conversation/adapter/stats-repository.ts` | 作る |

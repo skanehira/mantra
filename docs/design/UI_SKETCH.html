@@ -1252,8 +1252,13 @@ const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.pre
   "Space r": "thread.list", "Space a": "subagent.list", "Space o": "issue.new", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
   "Space k": "worktree.list", "Space g": "terminal.open", "Ctrl+]": "terminal.normal" };
 /* ステータスライン (features/status-line.md)。会話を出している画面は全要素、ほかの画面は利用枠だけ */
-/* Claude Code と Codex のプロジェクトがどちらもあるときの見本 (features/status-line.md「出す要素と書式」)。会話の画面はその会話のプロバイダーの値に名前を付ける */
-const providerWindowDemo = (name) => name === "Codex" ? "codex 7d:12% →12/9 9:00" : "claude 7d:78% →12/6 16:00";
+/* Claude Code と Codex のプロジェクトがどちらもあるときの見本 (features/status-line.md「出す要素と書式」)。会話の画面はその会話のエージェントの値に名前を付ける */
+const agentWindowDemo = (name) => name === "Codex" ? "codex 7d:12% →12/9 9:00" : name.startsWith("DeepSeek Harness") ? "ctx:3%" : "claude 7d:78% →12/6 16:00";
+/* 会話の設定の値は「エージェント」か「DeepSeek Harness · <API プロバイダー>」の文字列。区切りの文は、前の値と比べて決める */
+const agentChangeText = (prev, next) => {
+  const [a] = (prev || "Claude Code").split(" · "), [b, api] = next.split(" · ");
+  return a === b ? "API プロバイダーを " + api + " に切り替えました" : "エージェントを " + (api ? b + " (" + api + ")" : b) + " に切り替えました";
+};
 const STATUSLINE_DEMO = { conv: "6m37s | $3.57 | ctx:15% | claude 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8", usage: "claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00" };
 const hk = (a, b, c, action) => ({
   k: "key", cols: [a, b, action || HELP_NAME_BY_DESC[b] || HELP_NAME_BY_KEY[a] || "—", c || "どこでも"],
@@ -1326,8 +1331,11 @@ const FIELDS = {
   個人の指示のリポジトリ: { type: "text", allowEmpty: true },
   個人の指示の対象のパス: { type: "text", allowEmpty: true },
   "sukuna のプロジェクト": { type: "choice", options: opts(["", "選ばない"], "shop-api", "sukuna") },
-  /* プロバイダー (features/provider.md)。モデルの選択肢はプロバイダーの一覧から作る */
-  プロバイダー: { type: "choice", options: opts(["claude", "Claude Code"], ["codex", "Codex"]) },
+  /* エージェント (features/agent.md)。モデルの選択肢はエージェントの一覧から作る */
+  エージェント: { type: "choice", options: opts(["claude", "Claude Code"], ["codex", "Codex"], ["dsh", "DeepSeek Harness"]) },
+  /* API プロバイダー (features/agent.md「API プロバイダー」)。選べるのは DeepSeek Harness だけ */
+  "API プロバイダー": { type: "choice", options: opts(["spark", "DGX Spark"], ["ollama-cloud", "Ollama Cloud"], ["deepseek-cloud", "DeepSeek Cloud"]) },
+  "DeepSeek Harness": { type: "text", allowEmpty: true },
   モデル: { type: "choice", options: opts(["", "Claude Code の既定"], "opus", "sonnet", "haiku") },
   許可の扱い: { type: "choice", options: opts(["bypassPermissions", "確認しない (bypassPermissions)"], ["acceptEdits", "編集だけ確認しない (acceptEdits)"], ["default", "毎回確認する (default)"]) },
   自動で処理する段階: { type: "multi", options: opts("精査", "設計", "実装") },
@@ -1342,7 +1350,7 @@ const FIELDS = {
   優先度: { type: "choice", options: opts("高", "中", "低", "なし") },
   "merge 前の確認": { type: "choice", options: opts("する", "しない") },
 };
-const CONF0 = { "sukuna のプロジェクト": "sukuna", プロバイダー: "claude", モデル: "opus", 許可の扱い: "bypassPermissions", 自動で処理する段階: ["精査", "設計", "実装"], 実装の同時実行: 5, merge: "自動", 設計書の反映のしかた: "直接", 名前: "shop-api", パス: "/Users/me/src/shop-api", "GitHub を使う": "使う", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 改善: "動かす", "改善の AI": "claude", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
+const CONF0 = { "sukuna のプロジェクト": "sukuna", エージェント: "claude", "API プロバイダー": "", "DeepSeek Harness": "/Users/me/dev/deepseek-harness", モデル: "opus", 許可の扱い: "bypassPermissions", 自動で処理する段階: ["精査", "設計", "実装"], 実装の同時実行: 5, merge: "自動", 設計書の反映のしかた: "直接", 名前: "shop-api", パス: "/Users/me/src/shop-api", "GitHub を使う": "使う", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 改善: "動かす", "改善の AI": "claude", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
 const FORM0 = { 題名: "在庫の引き当てを追加する", 本文: "## 背景\n予約の作成時に在庫を引き当てる。\n\n- 期限は `30 分`", 親: "#40", 依存: "", 優先度: "高", "merge 前の確認": "しない" };
 const shownOf = (name, value) => {
   const f = FIELDS[name];
@@ -1759,7 +1767,7 @@ const KEYS = [
   ["]c", "nextMark", "normal"], ["[c", "prevMark", "normal"], ["q", "closeRight", "normal"], ["<C-o>", "jumpBack", "normal"], ["zo", "qjOpen", "normal"], ["zc", "qjClose", "normal"], ["<C-h>", "rback", "normal"],
   ["<C-w>h", "winLeft"], ["<C-w>l", "winRight"], ["<C-w>k", "winUp"], ["<C-w>j", "winDown"], ["<C-w><C-h>", "winLeft"], ["<C-w><C-l>", "winRight"],
   ["<Space>q", "question"], ["<Space>c", "instruct"], ["<Space>sq", "sendq"], ["<Space>sc", "sendc"], ["<Space>sa", "senda"],
-  ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>b", "convs"], ["<Space>z", "closeconv"], ["<Space>,", "providerMenu"], ["<Space>k", "worktree"],
+  ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>b", "convs"], ["<Space>z", "closeconv"], ["<Space>,", "agentMenu"], ["<Space>k", "worktree"],
   ["<Space>h", "home"], ["<Space>o", "issueForm"], ["<Space>g", "terminal"], ["<Space>/", "grep"], ["<Space>f", "search"], ["<Space>n", "starter"], ["<Space>u", "notifications"], ["<Space>w", "workspaceSelect"], ["<Space>p", "switcher"], ["<Space>m", "treeToggle"], ["<Space>x", "stop"],
 ];
 Vim.unmap("<Space>");
@@ -2648,22 +2656,39 @@ function ConversationTitleDemo({ title, titleDemo }) {
 }
 
 function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
-  const [chosen, setChosen] = useState(preferred || current);
-  const changed = chosen !== current;
-  return <form data-sketch-change="conversation-provider:プロバイダーを選ぶ" onSubmit={(e) => { e.preventDefault(); if (changed && !blocked) onSave(chosen); }} className="space-y-3">
+  /* 値は「エージェント」か「DeepSeek Harness · <API プロバイダー>」 (features/agent.md「会話の設定」) */
+  const split = (x) => { const [a, api] = x.split(" · "); return [a, api || (a === "DeepSeek Harness" ? "DGX Spark" : null)]; };
+  const [curAgent, curApi] = split(current);
+  const [pa, papi] = split(preferred || current);
+  const [agent, setAgent] = useState(pa);
+  const [api, setApi] = useState(papi || "DGX Spark");
+  const value = agent === "DeepSeek Harness" ? agent + " · " + api : agent;
+  const agentChanged = agent !== curAgent, apiOnly = !agentChanged && agent === "DeepSeek Harness" && api !== curApi;
+  const changed = agentChanged || apiOnly;
+  const fixedApi = { "Claude Code": "Anthropic", Codex: "OpenAI" };
+  return <form data-sketch-change="conversation-agent:エージェントを選ぶ" onSubmit={(e) => { e.preventDefault(); if (changed && !blocked) onSave(value); }} className="space-y-3">
     <label className="block">
-      <span className="block mb-1 text-[13px] font-medium">プロバイダー</span>
-      {blocked ? <span className="text-[15px]">{current}</span> :
-        <select autoFocus aria-label="プロバイダー" value={chosen} onChange={(e) => setChosen(e.target.value)} className="w-full h-11 px-3 rounded-lg border border-line bg-surface text-[15px]">
-          <option>Claude Code</option><option>Codex</option>
+      <span className="block mb-1 text-[13px] font-medium">エージェント</span>
+      {blocked ? <span className="text-[15px]">{curAgent}</span> :
+        <select autoFocus aria-label="エージェント" value={agent} onChange={(e) => { setAgent(e.target.value); if (e.target.value === "DeepSeek Harness") setApi(curAgent === "DeepSeek Harness" ? curApi : "DGX Spark"); }} className="w-full h-11 px-3 rounded-lg border border-line bg-surface text-[15px]">
+          <option>Claude Code</option><option>Codex</option><option>DeepSeek Harness</option>
         </select>}
     </label>
+    <div data-sketch-change="dsh:会話の接続先" className="block">
+      <span className="block mb-1 text-[13px] font-medium">API プロバイダー</span>
+      {blocked || agent !== "DeepSeek Harness" ? <span className="text-[15px] text-muted">{agent === "DeepSeek Harness" ? curApi : fixedApi[agent]}</span> : <>
+        <select aria-label="API プロバイダー" value={api} onChange={(e) => setApi(e.target.value)} className="w-full h-11 px-3 rounded-lg border border-line bg-surface text-[15px]">
+          <option>DGX Spark</option><option>Ollama Cloud</option><option disabled>DeepSeek Cloud (使えません)</option>
+        </select>
+        <p className="mt-1 text-[12px] text-muted">DeepSeek Harness で DeepSeek Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。</p></>}
+    </div>
     {blocked ? <p className="text-[13px] text-muted">{blocked}</p> : <>
-      {changed && <div className="space-y-2 text-[13px] text-muted leading-relaxed">
-        <p>次の指示から、選んだプロバイダーを使います。会話の履歴と作業場所は残ります。</p>
+      {agentChanged && <div className="space-y-2 text-[13px] text-muted leading-relaxed">
+        <p>次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。</p>
         <p data-sketch-change="history-lookup:引き継ぎと履歴検索">あなたと AI の直近の発言を、テキストで合計 24,000 文字まで自動で引き継ぎます。新しい AI は必要に応じて、この会話の古い発言も検索できます。</p>
         <p>切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。</p>
       </div>}
+      {apiOnly && <p data-sketch-change="dsh:接続先だけを替える" className="text-[13px] text-muted leading-relaxed">次の指示から、選んだ接続先を使います。AI は同じ会話の文脈のまま続けます。</p>}
       <button type="submit" disabled={!changed} className="w-full h-11 rounded-lg bg-accent text-ground text-[14px] font-bold disabled:bg-raised disabled:text-muted">切り替える</button>
     </>}
   </form>;
@@ -3235,7 +3260,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
   const root = useRef(null), find = useRef(null), before = useRef(null);
   const memory=useRef({});
   const name = conf.名前, label = name || "プロジェクト";
-  const update = (k,value) => k==="ワークスペース" ? moveProject(value) : setConf(old => ({...old,[k]:value,...(k==="プロバイダー"?{モデル:""}:{})}));
+  const update = (k,value) => k==="ワークスペース" ? moveProject(value) : setConf(old => ({...old,[k]:value,...(k==="エージェント"?{モデル:"","API プロバイダー":value==="dsh"?"spark":""}:{}),...(k==="API プロバイダー"?{モデル:""}:{})}));
   const target = (k) => root.current?.querySelector('[data-focus="'+k+'"]');
   const [nextFocus,move] = useState(null);
   useLayoutEffect(()=>{
@@ -3259,20 +3284,21 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     keepVisible();
     return ()=>observer.disconnect();
   },[open,editing,scope,query]);
-  const choices = (k) => k==="ワークスペース"?opts(...spaces):k==="モデル" && conf.プロバイダー==="codex" ? opts(["","Codex の既定"],"gpt-5") : FIELDS[k].options;
+  const DSH_MODELS = { spark: ["DeepSeek-V4.1-Flash-1017"], "ollama-cloud": ["deepseek-v4.1-flash:1017", "deepseek-v4-pro:0813"], "deepseek-cloud": [] };
+  const choices = (k) => k==="ワークスペース"?opts(...spaces):k==="モデル" && conf.エージェント==="codex" ? opts(["","Codex の既定"],"gpt-5") : k==="モデル" && conf.エージェント==="dsh" ? opts(["","DeepSeek Harness の既定"],...(DSH_MODELS[conf["API プロバイダー"]]||[])) : FIELDS[k].options;
   const controls = () => [...root.current.querySelectorAll("[data-focus]:not(:disabled)")].filter(el=>!el.closest("[hidden]"));
   useLayoutEffect(()=>{ if(open){const row=target(open); row?.parentElement.scrollIntoView({block:"nearest"}); root.current.querySelector('[aria-selected="true"][role=option]')?.focus();} },[open]);
-  useEffect(()=>{ if(!open && !blocked && !editing && (returning||!v.filter)) (target(returning?"キーの割り当てを開く":v.at || (scope==="project"?"プロバイダー":"ハーネス")) || controls()[0])?.focus(); },[]);
+  useEffect(()=>{ if(!open && !blocked && !editing && (returning||!v.filter)) (target(returning?"キーの割り当てを開く":v.at || (scope==="project"?"エージェント":"ハーネス")) || controls()[0])?.focus(); },[]);
   function switchTo(s){
     setScope(s); setQuery(""); show(null);
-    move(memory.current[s] || (s==="global"?"ハーネス":"プロバイダー"));
+    move(memory.current[s] || (s==="global"?"ハーネス":"エージェント"));
   }
   const keydown = e => {
     if(e.nativeEvent.isComposing||e.metaKey||e.altKey) return;
     const k=e.key, el=e.target;
     const use = ()=>{e.stopPropagation();e.preventDefault()};
     if(el===find.current){
-      if(k==="Escape"){ use(); setQuery(""); move(before.current?.dataset.focus || memory.current[scope] || (scope==="project"?"プロバイダー":"ハーネス")); }
+      if(k==="Escape"){ use(); setQuery(""); move(before.current?.dataset.focus || memory.current[scope] || (scope==="project"?"エージェント":"ハーネス")); }
       else if(k==="Enter"||k==="ArrowDown"){ use(); controls()[0]?.focus(); }
       return;
     }
@@ -3284,7 +3310,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
       return;
     }
     if(k==="/"){ use(); before.current=el; find.current.focus(); find.current.select(); return; }
-    if(k==="Escape" && query){ use(); setQuery(""); move(memory.current[scope] || (scope==="project"?"プロバイダー":"ハーネス")); return; }
+    if(k==="Escape" && query){ use(); setQuery(""); move(memory.current[scope] || (scope==="project"?"エージェント":"ハーネス")); return; }
     if(k===":"){use();command();return;}
     if(k==="-"){use();back();return;}
     if(e.ctrlKey && ["a","x"].includes(k) && el.dataset.focus==="実装の同時実行"){use();increment(k==="a"?1:-1);return;}
@@ -3309,12 +3335,25 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
         onClick={()=>{update(k,o.value); show(null); move(k)}}><span style={{width:16}}>{o.value===value && <PrefIcon name="check"/>}</span>{o.label}</button>)}</div>}
     </div>;
   };
+  /* API プロバイダーの選択肢。使えない接続先 (キーか定義が無い) は選べず、理由を出す (例では DeepSeek Cloud が使えない) */
+  const NO_KEY = ["deepseek-cloud"];
+  const apiChoice = () => {
+    const k="API プロバイダー", value=conf[k], entries=FIELDS[k].options;
+    return <div className="pr-select" onBlur={e=>{if(open===k&&!e.currentTarget.contains(e.relatedTarget))show(null)}}>
+      <button data-focus={k} className="pr-field" aria-label={k} aria-haspopup="listbox" aria-expanded={open===k} onClick={()=>show(open===k?null:k)}>
+        <span>{entries.find(o=>o.value===value)?.label || value}</span><PrefIcon name="down"/></button>
+      {open===k&&<div role="listbox" aria-label={k} className="pr-popup">{entries.map(o=>{const off=NO_KEY.includes(o.value);
+        return <button key={o.value} role="option" aria-selected={o.value===value} aria-disabled={off} tabIndex={-1} className={off?"opacity-50 cursor-not-allowed":""}
+          onClick={()=>{if(off)return; update(k,o.value); show(null); move(k)}}><span style={{width:16}}>{o.value===value && <PrefIcon name="check"/>}</span>{o.label}{off&&<span className="pr-secondary ml-2">使えません</span>}</button>})}
+        <p className="px-3 py-1 text-[12px] text-muted">DeepSeek Harness で DeepSeek Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。</p></div>}
+    </div>;
+  };
   const text = k => editing===k ? <input data-focus={k} autoFocus className="pr-field" aria-label={k} defaultValue={v.edit?.field===k?v.edit.text:conf[k]} onFocus={e=>{e.target.select();e.target.scrollIntoView({block:"nearest"})}} onBlur={()=>{edit(null);setMode("NORMAL")}} onKeyDown={e=>{
     if(e.nativeEvent.isComposing) return;
     if(e.key==="Enter"){
       const val=e.target.value.normalize("NFKC").trim();
       if(k==="実装の同時実行"&&(!/^\d+$/.test(val)||+val<1||+val>20))return;
-      if(!val&&!["ハーネス","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
+      if(!val&&!["ハーネス","DeepSeek Harness","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
       update(k,k==="実装の同時実行"?+val:val);
     }
     if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
@@ -3330,6 +3369,9 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
       row("リポジトリ",text("ハーネス"),conf.ハーネス), row("ハーネスの版",<div className="pr-control">{conf.ハーネス?<><span>{harness.failed?"0.1.0 (40c3e04)":harness.updated?"0.2.0 (8a5bd19、今日 11:52 から使用)":"0.1.0 (40c3e04、今日 10:20 から使用)"}</span><button className="pr-btn" data-focus="更新する" onClick={()=>act("refreshHarness")} disabled={editing==="ハーネス"} aria-disabled={harness.result==="pending"} aria-label={harness.result==="pending"?"ハーネスを更新中":"ハーネスを更新する"}><PrefIcon name="update" size={14}/>{harness.result==="pending"?"更新中…":"更新する"}</button>
         {harness.failed?<span role="status" className="text-wait">取得に失敗: 取得元に接続できませんでした (今日 11:52)</span>
           :["updated","latest"].includes(harness.result)&&<span role="status" className="text-done">{harness.result==="updated"?"✓ 更新しました":"✓ すでに最新版です"}</span>}</>:"未設定 (端末の Claude Code と同じスキルを使う)"}</div>,"更新する")
+    ]),
+    part("DeepSeek Harness","DeepSeek Harness を動かす、手元でビルドした clone の置き場所です。",[
+      row("置き場所",<div className="pr-control" data-sketch-change="dsh:置き場所の行">{text("DeepSeek Harness")}<span className="pr-secondary">{conf["DeepSeek Harness"]?"使える (0.2.2-rc.3)":"未設定 (DeepSeek Harness を選べません)"}</span></div>,conf["DeepSeek Harness"])
     ]),
     part("改善","閉じた会話から教訓を拾い、改善案を作ります。",[
       row("改善",<div className="pr-control" data-sketch-change="improvements:改善の設定"><button className="pr-switch" role="switch" aria-checked={conf.改善==="動かす"} data-focus="改善" onClick={()=>update("改善",conf.改善==="動かす"?"止める":"動かす")}><i/>{conf.改善}</button>
@@ -3349,7 +3391,10 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     ])
   ];
   const projectParts=[
-    part("AI の実行","次に開始または再開する会話と自動フローに適用します。",["プロバイダー","モデル","許可の扱い"].map(k=>row(k,choice(k),conf[k]))),
+    part("AI の実行","次に開始または再開する会話と自動フローに適用します。",[
+      row("エージェント",choice("エージェント"),conf.エージェント),
+      row("API プロバイダー",conf.エージェント==="dsh"?<div data-sketch-change="dsh:接続先を選ぶ" className="w-full">{apiChoice()}</div>:<span data-sketch-change="dsh:固定の接続先" className="pr-secondary">{conf.エージェント==="codex"?"OpenAI":"Anthropic"}</span>,conf["API プロバイダー"]),
+      ...["モデル","許可の扱い"].map(k=>row(k,choice(k),conf[k]))]),
     part("自動フロー",label+" で AI に任せる段階を選びます。",[
       row("このプロジェクト",flow(false,hold),"一時停止 再開"),
       row("自動で処理する段階",<div className="pr-track">{["精査","設計","実装"].map((t,i)=>{
@@ -3635,10 +3680,10 @@ function PC() {
   const [starter, setStarter] = useState(() => once("pc.starter"));
   const [resumePicker, setResumePicker] = useState(() => once("pc.resumePicker"));
   const [switchFinder, setSwitchFinder] = useState(() => once("pc.switchFinder"));
-  const [providerMenu, setProviderMenu] = useState(() => once("pc.providerMenu"));
-  const [providers, setProviders] = useState(() => once("pc.providers") || {});
-  const providerChanges = providers[goKey(v)] || [];
-  const currentProvider = providerChanges.at(-1) || "Claude Code";
+  const [agentMenu, setAgentMenu] = useState(() => once("pc.agentMenu"));
+  const [agents, setAgents] = useState(() => once("pc.agents") || {});
+  const agentChanges = agents[goKey(v)] || [];
+  const currentAgent = agentChanges.at(-1) || "Claude Code";
   const [query, setQuery] = useKept("pc.query", "");
   const [pick, setPick] = useState(0);
   const [offline, setOffline] = useKept("pc.offline", false);
@@ -3871,9 +3916,9 @@ function PC() {
     : [];
   const wtNow = v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
   const rightMarks = right === "worktree" ? Object.fromEntries(proj.worktrees.map(([w], n) => [n, w === wtNow ? "●" : ""]).filter((x) => x[1])) : undefined;
-  if (v.s === "conv" && providerChanges.length) {
-    mainLines = [...mainLines, ...providerChanges.map((name) => ({
-      k: "hint", t: "プロバイダーを " + name + " に切り替えました", change: "conversation-provider:履歴の切り替えの区切り",
+  if (v.s === "conv" && agentChanges.length) {
+    mainLines = [...mainLines, ...agentChanges.map((name, index) => ({
+      k: "hint", t: agentChangeText(agentChanges[index - 1], name), change: "conversation-agent:履歴の切り替えの区切り",
     }))];
   }
   const mainMenu = menuize(mainLines, fieldOpen), rightMenu = menuize(rightLines);
@@ -4177,7 +4222,7 @@ function PC() {
       question: () => (where === "tree" ? showMessage("ツリーには質問を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "質問")),
       instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "指示")),
       sendq: () => send("q"), sendc: () => send("c"), senda: () => send("a"),
-      providerMenu: () => { if (where === "main" && (chat || v.s === "issue")) setProviderMenu({}); },
+      agentMenu: () => { if (where === "main" && (chat || v.s === "issue")) setAgentMenu({}); },
       convs: () => open({ s: "convs" }), closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です。issue は、一覧かプロジェクトの画面で dd を押して取り下げます")),
       home: () => open({ s: "home" }), tree: () => setFocus("tree"), issueForm: () => open({ s: "issueForm" }), terminal: () => { setTermAt(null); open({ s: "terminal" }); },
       grep: () => { setCmd("rg "); setMode("COMMAND"); }, search: () => { setCmd("find "); setMode("COMMAND"); }, stop: () => act("stop"),
@@ -4305,8 +4350,8 @@ function PC() {
     if (e.target.closest?.("[data-sketch-change^='ws:']") && !e.target.closest(".cm-editor")) return;
     if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
     if (msg && !e.nativeEvent?.isComposing) setMsg(null);
-    if (providerMenu && e.key === "Escape") {
-      e.preventDefault(); e.stopPropagation(); setProviderMenu(null); views.current[focus]?.focus(); return;
+    if (agentMenu && e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation(); setAgentMenu(null); views.current[focus]?.focus(); return;
     }
     if (confirm) { e.preventDefault(); e.stopPropagation(); const c = confirm; setConfirm(null); if (e.key === "y") act(c.a, true); return; }
     /* 閉じる前の確認: y で閉じ、ほかのキーでやめる。Command を伴うキーはブラウザに渡す */
@@ -4442,7 +4487,7 @@ function PC() {
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
           right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
-          <button data-sketch-change="conversation-provider:設定を開く" onClick={() => setProviderMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
+          <button data-sketch-change="conversation-agent:設定を開く" onClick={() => setAgentMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
             {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,harness,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
@@ -4536,13 +4581,13 @@ function PC() {
             : <img src={SHOTS[(viewer.k - 1) % SHOTS.length].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'")} alt={`画像 ${viewer.k} / ${viewer.n}`} className="min-h-0 max-w-full rounded border border-line" style={{ maxHeight: "calc(100% - 2rem)" }} />}
         </div>
       )}
-      {providerMenu && <div className="absolute inset-0 bottom-7 z-20 bg-black/40 px-4 pt-24" onMouseDown={(e) => { if (e.target === e.currentTarget) setProviderMenu(null); }}>
+      {agentMenu && <div className="absolute inset-0 bottom-7 z-20 bg-black/40 px-4 pt-24" onMouseDown={(e) => { if (e.target === e.currentTarget) setAgentMenu(null); }}>
         <div role="dialog" aria-label="会話の設定" aria-modal="true" onKeyDown={(e) => e.stopPropagation()} className="mx-auto w-full max-w-md rounded-lg border border-line bg-surface p-4 shadow-float">
-          <div className="flex justify-between items-center mb-3"><h2 className="text-[14px] font-bold">会話の設定</h2><button onClick={() => { setProviderMenu(null); views.current[focus]?.focus(); }} className="rounded text-[13px] text-muted px-2 py-1 hover:bg-raised">閉じる</button></div>
-          <ConversationTitleDemo title={convName(v)} titleDemo={providerMenu.title} />
-          <ConversationSettingsDemo key={currentProvider} current={currentProvider} preferred={providerMenu.preferred}
-            blocked={v.s === "issue" ? "この会話ではプロバイダーを切り替えられません。" : working || (rich && !ansSent) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
-            onSave={(value) => { setProviders((old) => ({ ...old, [goKey(v)]: [...providerChanges, value] })); setProviderMenu({}); }} />
+          <div className="flex justify-between items-center mb-3"><h2 className="text-[14px] font-bold">会話の設定</h2><button onClick={() => { setAgentMenu(null); views.current[focus]?.focus(); }} className="rounded text-[13px] text-muted px-2 py-1 hover:bg-raised">閉じる</button></div>
+          <ConversationTitleDemo title={convName(v)} titleDemo={agentMenu.title} />
+          <ConversationSettingsDemo key={currentAgent} current={currentAgent} preferred={agentMenu.preferred}
+            blocked={v.s === "issue" ? "この会話ではエージェントを切り替えられません。" : working || (rich && !ansSent) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
+            onSave={(value) => { setAgents((old) => ({ ...old, [goKey(v)]: [...agentChanges, value] })); setAgentMenu({}); }} />
         </div>
       </div>}
       {deletingSpace && <div className="absolute inset-0 bottom-14 z-40 bg-slate-950/15" data-sketch-change="ws:削除前の確認">
@@ -4621,7 +4666,7 @@ function PC() {
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
-        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (providerChanges.length ? providerWindowDemo(currentProvider) : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
+        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? agentWindowDemo(currentAgent) : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
         {working && (v.s === "conv" || (v.s === "issue" && v.tab === 0)) && <WorkingStrip thinking={thinking} chat={v.s === "conv"} />}
       </div>
     </div>
@@ -4885,12 +4930,12 @@ function Phone() {
   const [draft, setDraft] = useKept("phone.draft", "");
   const [reply, setReply] = useState(null);
   const [sheet, setSheet] = useState(() => once("phone.sheet"));
-  const [phoneProviders, setPhoneProviders] = useState(() => once("phone.providers") || {});
-  const [providerPreferred] = useState(() => once("phone.providerPreferred"));
+  const [phoneAgents, setPhoneAgents] = useState(() => once("phone.agents") || {});
+  const [agentPreferred] = useState(() => once("phone.agentPreferred"));
   const [phoneTitleDemo] = useState(() => once("phone.titleDemo"));
-  const phoneProviderKey = s.x ? goKey(s.x.go) : "";
-  const phoneProviderChanges = phoneProviders[phoneProviderKey] || [];
-  const phoneProvider = phoneProviderChanges.at(-1) || "Claude Code";
+  const phoneAgentKey = s.x ? goKey(s.x.go) : "";
+  const phoneAgentChanges = phoneAgents[phoneAgentKey] || [];
+  const phoneAgent = phoneAgentChanges.at(-1) || "Claude Code";
   /* 画像のビューア: 並びと見ている画像。URL を変えずに開く */
   const [viewer, setViewer] = useState(() => { const v = once("phone.viewer"); return v === "diagram" ? { list: P_DIAGRAMS, k: 0, diagram: true } : v ? { list: P_SHOTS.tool, k: 0 } : null; });
   const [listSample, setListSample] = useState(() => once("phone.list"));
@@ -4966,7 +5011,7 @@ function Phone() {
   const StatusRow = ({ conv }) => {
     const working = conv && conv.sect === "作業中";
     const priorLine = conv && !conv.fresh ? "6m37s | $3.57 | ctx:15% | claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8" : "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00";
-    const line = conv && phoneProviderChanges.length ? providerWindowDemo(phoneProvider) : priorLine;
+    const line = conv && phoneAgentChanges.length ? agentWindowDemo(phoneAgent) : priorLine;
     return (
       <div data-sketch-change="phone:状況の行" className="shrink-0 h-6 px-3 flex items-center gap-2 border-t border-line bg-surface text-[12px] min-w-0">
         {offline && <span className="text-wait font-bold shrink-0">つながりません</span>}
@@ -5119,7 +5164,7 @@ function Phone() {
               <p>{s.x.why}</p>
               {s.x.sect === "作業中" && <p className="text-[13px] text-doing font-bold">AI が作業中です。送った指示は、今の作業が終わると届きます。</p>}
             </div>
-            {phoneProviderChanges.map((name, index) => <div key={index} data-sketch-change="conversation-provider:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />プロバイダーを {name} に切り替えました<span className="h-px flex-1 bg-line" /></div>)}
+            {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1], name)}<span className="h-px flex-1 bg-line" /></div>)}
             {s.x.stopped && <div className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />止めました<span className="h-px flex-1 bg-line" /></div>}
             {/* 届いていない指示の行。「今すぐ送る」は、AI が作業中なら止めてから、届いていない指示をすべて 1 通にまとめて届ける。書きかけは入力欄に残す */}
             {queue.map((t, n) => <div key={n} className="mt-2 rounded-lg border border-dashed border-line bg-surface px-3 pt-2 text-[14px]">
@@ -5294,13 +5339,13 @@ function Phone() {
       </>)}
       {sheet === "more" && <PSheet onClose={closeSheet} title="この会話">
         {[["timeline", "タイムライン", "50.00%"], ["files", "ファイル", ""]].map(([kind, a, b]) => <Item key={kind} a={a} b={b} onClick={() => { setSheet(null); go({ p: "read", kind, x: s.x }); }} />)}
-        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a="スレッド" b={`${threads.length} 件`} onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="料金・コンテキスト・利用枠" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-provider:設定を開く" className="block"><Item a="会話の設定" b={phoneProvider} onClick={() => setSheet("provider")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
+        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a="スレッド" b={`${threads.length} 件`} onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="料金・コンテキスト・利用枠" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-agent:設定を開く" className="block"><Item a="会話の設定" b={phoneAgent} onClick={() => setSheet("agent")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
       </PSheet>}
-      {sheet === "provider" && <PSheet onClose={closeSheet} title="会話の設定">
+      {sheet === "agent" && <PSheet onClose={closeSheet} title="会話の設定">
         <ConversationTitleDemo title={s.x.title.replace(/^(会話|スレッド): /, "")} titleDemo={phoneTitleDemo} />
-        <ConversationSettingsDemo key={phoneProvider} current={phoneProvider} preferred={providerPreferred === phoneProvider ? null : providerPreferred}
-          blocked={s.x.go.s === "issue" ? "この会話ではプロバイダーを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
-          onSave={(value) => { setPhoneProviders((old) => ({ ...old, [phoneProviderKey]: [...phoneProviderChanges, value] })); }} />
+        <ConversationSettingsDemo key={phoneAgent} current={phoneAgent} preferred={agentPreferred === phoneAgent ? null : agentPreferred}
+          blocked={s.x.go.s === "issue" ? "この会話ではエージェントを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
+          onSave={(value) => { setPhoneAgents((old) => ({ ...old, [phoneAgentKey]: [...phoneAgentChanges, value] })); }} />
       </PSheet>}
       {sheet === "threads" && <PSheet onClose={closeSheet} title="スレッド">
         <div className="-mx-4"><ThreadList phone items={threads.length ? TH_DEMO : []} /></div>
@@ -5343,7 +5388,7 @@ function Phone() {
       </PSheet>}
       {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
       {sheet === "status" && <PSheet onClose={closeSheet} title="状況">
-        {(s.p === "chat" && phoneProviderChanges.length ? [["利用枠", providerWindowDemo(phoneProvider)]] : s.p === "chat" ? [["経過時間", "6m37s"], ["料金", "$3.57"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="h-11 flex items-center justify-between border-b border-line text-[14px]"><span>{a}</span><span className="font-mono text-[12px] text-muted">{b}</span></div>)}
+        {(s.p === "chat" && phoneAgentChanges.length ? [["利用枠", agentWindowDemo(phoneAgent)]] : s.p === "chat" ? [["経過時間", "6m37s"], ["料金", "$3.57"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="h-11 flex items-center justify-between border-b border-line text-[14px]"><span>{a}</span><span className="font-mono text-[12px] text-muted">{b}</span></div>)}
       </PSheet>}
       {sheet === "new" && <PSheet onClose={closeSheet} title="作る"><Item a="会話を始める" b="" onClick={() => { setSheet(null); go({ p: "newconv" }); }} /><Item a="issue を作る" b="" onClick={() => { setSheet(null); go({ p: "new" }); }} /></PSheet>}
       {msg && <div role="status" data-sketch-change={msg.undo ? "phone:取り消しの帯" : undefined} className={`absolute left-3 right-3 z-30 ${sheet ? "top-16" : "bottom-24"} rounded-lg bg-ink text-ground px-3 py-2 text-[14px] shadow-float flex items-center gap-2`}><span className="flex-1">{msg.t}</span>{msg.undo && <button className="font-bold underline h-11 px-3" onClick={() => { const u = msg.undo; setMsg(null); u(); }}>取り消す</button>}</div>}
@@ -5545,11 +5590,13 @@ const SKETCH_VIEWS = {
   "pc-home--tree-long-urgent": pc({ s:"home",longUrgent:true },null,{keep:{"pc.longUrgent":true},once:{"pc.focus":"tree"}}),
   "pc-home--tree-long": pc({ s: "home" }, null, { keep: { "pc.longTitle": true }, once: { "pc.focus": "tree" } }),
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
-  "pc-conv--provider": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { preferred: "Codex" } } }),
-  "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": {} } }),
-  "pc-conv--settings-title": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限" } } } }),
-  "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
-  "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.providerMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
+  "pc-conv--agent": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { preferred: "Codex" } } }),
+  "pc-conv--agent-dsh": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { preferred: "DeepSeek Harness · DGX Spark" } } }),
+  "pc-conv--api-provider": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agents": { [goKey({ ...CONV_V, conv: 1 })]: ["DeepSeek Harness · DGX Spark"] }, "pc.agentMenu": { preferred: "DeepSeek Harness · Ollama Cloud" } } }),
+  "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {} } }),
+  "pc-conv--settings-title": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限" } } } }),
+  "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
+  "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
   "pc-conv--split": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.focus": "side" } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
@@ -5665,7 +5712,9 @@ const SKETCH_VIEWS = {
   "pc-settings--number": pc({s:"settings",project:"shop-api",at:"実装の同時実行"}),
   "pc-settings--editing": pc({s:"settings",project:"shop-api",edit:{field:"既定ブランチ",text:"develop"}}),
   "pc-settings--choice": pc({s:"settings",project:"shop-api",choice:"許可の扱い"}),
-  "pc-settings--provider": pc({s:"settings",project:"shop-api",choice:"プロバイダー"}),
+  "pc-settings--agent": pc({s:"settings",project:"shop-api",choice:"エージェント"}),
+  "pc-settings--dsh": pc({s:"settings",project:"shop-api"}, null, { keep: { "pc.conf2": { ...CONF0, エージェント: "dsh", "API プロバイダー": "spark", モデル: "" } } }),
+  "pc-settings--api-provider": pc({s:"settings",project:"shop-api",choice:"API プロバイダー"}, null, { keep: { "pc.conf2": { ...CONF0, エージェント: "dsh", "API プロバイダー": "spark", モデル: "" } } }),
   "pc-settings--workspace-move": pc({s:"settings",project:"shop-api",choice:"ワークスペース"}),
   "pc-settings--register-target": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "仕事" } } }),
   "pc-settings--register-choose": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "仕事", menu: "list" } } }),
@@ -5706,10 +5755,11 @@ const SKETCH_VIEWS = {
   "phone-chat--picked": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src/order/stock.ts " } }),
   "phone-chat--stock-files": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "指示", "phone.sel": "p1", "phone.note": "見て。@src", "phone.completion": "stock" } }),
   "phone-chat--more": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "more" } }),
-  "phone-chat--provider": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider", "phone.providerPreferred": "Codex" } }),
-  "phone-chat--settings": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider" } }),
-  "phone-chat--settings-title": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "provider", "phone.titleDemo": { draft: "決済 API のリトライ上限" } } }),
-  "phone-chat--provider-changed": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.providers": { [goKey(LIST[5].go)]: ["Codex"] } } }),
+  "phone-chat--agent": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent", "phone.agentPreferred": "Codex" } }),
+  "phone-chat--agent-dsh": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent", "phone.agentPreferred": "DeepSeek Harness · DGX Spark" } }),
+  "phone-chat--settings": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent" } }),
+  "phone-chat--settings-title": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent", "phone.titleDemo": { draft: "決済 API のリトライ上限" } } }),
+  "phone-chat--agent-changed": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.agents": { [goKey(LIST[5].go)]: ["Codex"] } } }),
   "phone-chat--sent": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sent": "期限は設定で変えられるようにして" } }),
   "phone-chat--images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.attach": true } }),
   "phone-chat--image-viewer": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.viewer": true } }),

@@ -35,7 +35,7 @@
 | 登録のパスの補完 (語から探すディレクトリと名前の先頭を決め、候補の行を作る) | デシジョンテーブル | 状態機械: 状態を持つのはディレクトリの中身を覚える部品で、`features/buffer-ui.md` が持つ |
 | `GET /api/path-candidates` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
 | 設定の項目と操作 | なし | 状態機械: 編集と選択は設定画面の共通の欄に従う。各項目は表示する値と保存先を決める |
-| プロバイダーとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のプロバイダーを照合する。応答の新旧は設定の版で決まる |
+| エージェントとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のエージェントを照合する。応答の新旧は設定の版で決まる |
 
 ## 入出力と振る舞い
 
@@ -54,8 +54,9 @@
 
 | 操作 | 画面に起きること | 画面 ID |
 | --- | --- | --- |
-| プロジェクト名のタブを初めて開く | 「AI の実行」のプロバイダーにフォーカスが当たる。モデル、許可の扱いが続く | pc-settings--project |
-| プロバイダーか許可の扱いを開く | 現在値にチェックを付けて選択肢を並べる。プロバイダーを変更するとモデルの候補が切り替わる | pc-settings--provider、pc-settings--choice |
+| プロジェクト名のタブを初めて開く | 「AI の実行」のエージェントにフォーカスが当たる。API プロバイダー、モデル、許可の扱いが続く | pc-settings--project |
+| エージェントか許可の扱いを開く | 現在値にチェックを付けて選択肢を並べる。エージェントを変更すると API プロバイダーとモデルの候補が切り替わる | pc-settings--agent、pc-settings--choice |
+| エージェントが DeepSeek Harness のときに API プロバイダーを開く | 現在値にチェックを付けて 3 つを並べる。使えない接続先 (キーか定義が無い) は選べず、理由を出す。替えるとモデルの候補がその接続先のものに切り替わる | pc-settings--api-provider |
 | 「自動フロー」で精査、設計、実装のどれかを Enter かクリックで切り替える | その段階のチェックだけを切り替えてすぐ保存する。全部外すこともできる | pc-settings--project |
 | 実装の同時実行で「−」「＋」を押す | 1 件ずつ減らすか増やして保存する。件数にフォーカスがあれば Ctrl+a で増やし、Ctrl+x で減らせる | pc-settings--number |
 | 件数、名前、既定ブランチを Enter かクリックで編集する | 件数なら単位を欄の外に出す。名前と既定ブランチは表示中の文字をその場で編集できる | pc-settings--number、pc-settings--editing |
@@ -67,8 +68,9 @@
 
 | 見出し | 項目 | 列 | 書ける値 | 表示と操作 | 画面に出す値の例 | 既定 |
 | --- | --- | --- | --- | --- | --- | --- |
-| AI の実行 | プロバイダー | `provider` | `claude` / `codex` | 単一選択。`Claude Code` (`claude`)、`Codex` (`codex`) の順 | `Claude Code` | `claude` |
-| AI の実行 | モデル | `model` | プロバイダーが `claude` なら `opus` / `sonnet` / `haiku`、`codex` なら Codex のモデルの `id` (1〜100 字。英数字と `.`・`_`・`:`・`-`)。どちらも空 (プロバイダーの既定) を書ける | 単一選択。候補はプロバイダーのモデルの一覧から作る (`features/provider.md`「モデルの一覧」) | `opus`、`GPT-6.2 Sol`。未指定なら `Claude Code の既定` か `Codex の既定` | 空 |
+| AI の実行 | エージェント | `agent` | `claude` / `codex` / `dsh` | 単一選択。`Claude Code` (`claude`)、`Codex` (`codex`)、`DeepSeek Harness` (`dsh`) の順。`DeepSeek Harness` を選べない条件は `features/agent.md`「エージェントの値」に従う | `Claude Code` | `claude` |
+| AI の実行 | API プロバイダー | `api_provider` | エージェントが `dsh` なら `spark` / `ollama-cloud` / `deepseek-cloud`。ほかのエージェントなら null | エージェントが `dsh` なら単一選択。`DGX Spark`、`Ollama Cloud`、`DeepSeek Cloud` の順。ほかのエージェントなら読み取り専用で `Anthropic` か `OpenAI` を出し、フォーカスを移すときは飛ばす (`features/agent.md`「API プロバイダー」) | `DGX Spark`、`Anthropic` | エージェントが `dsh` なら、`features/agent.md`「API プロバイダー」の決め方で選ぶ (多くは `spark`) |
+| AI の実行 | モデル | `model` | エージェントが `claude` なら `opus` / `sonnet` / `haiku`、`codex` なら Codex のモデルの `id`、`dsh` なら dsh のモデルの名前 (`codex` と `dsh` は 1〜100 字。英数字と `.`・`_`・`:`・`-`)。どれも空 (エージェントの既定) を書ける | 単一選択。候補はエージェントのモデルの一覧から作る。`dsh` では API プロバイダーの候補だけを出す (`features/agent.md`「モデルの一覧」) | `opus`、`GPT-6.2 Sol`、`DeepSeek-V4.1-Flash-1017`。未指定なら `Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` | 空 |
 | AI の実行 | 許可の扱い | `permission_mode` | `bypassPermissions` / `acceptEdits` / `default` | 単一選択。`確認しない (bypassPermissions)`、`編集だけ確認しない (acceptEdits)`、`毎回確認する (default)` の順 | `確認しない (bypassPermissions)` | `bypassPermissions` (BR-007) |
 | 自動フロー | このプロジェクト | `flow_paused` | 真 / 偽 | 状態と「一時停止する」か「再開する」のボタン (「一時停止」参照) | `動作中` / `停止中` | 動作中 |
 | 自動フロー | 自動で処理する段階 | `auto_stages` | `triage`・`design`・`impl` から 0〜3 個 | チェックボックスを精査 (`triage`)、設計 (`design`)、実装 (`impl`) の順に並べる | 精査、設計にチェック | 3 つとも |
@@ -93,8 +95,8 @@
 全体の自動フローの一時停止は、`settings` の `flow_paused` に `true` / `false` で持つ。既定は `false` である。
 
 - 「書ける値」は API と列が受ける値である。項目ごとの保存方法は「設定の保存」に従う
-- プロジェクトのプロバイダーは、新しい会話と自動フローの初期値である。個々の会話での変更は `features/provider.md`「会話の設定」に従う
-- 許可の扱いの値は、Agent SDK の `permissionMode` の値をそのまま持ち、会話の実行を開くときにそのまま渡す (`features/runtime.md`「Agent SDK を包む Port」)。Codex の会話では、同じ値を Codex の承認の方針とサンドボックスに写す (`features/provider.md`「Codex の実行」の「許可の扱い」)。`plan` は選べない。AI がファイルを変えられず、自動フローが進まないためである
+- プロジェクトのエージェントは、新しい会話と自動フローの初期値である。個々の会話での変更は `features/agent.md`「会話の設定」に従う
+- 許可の扱いの値は、Agent SDK の `permissionMode` の値をそのまま持ち、会話の実行を開くときにそのまま渡す (`features/runtime.md`「Agent SDK を包む Port」)。Codex の会話では、同じ値を Codex の承認の方針とサンドボックスに写す (`features/agent.md`「Codex の実行」の「許可の扱い」)。DeepSeek Harness の会話では、同じ値を dsh の権限のプリセットに写す (`features/deepseek-harness.md`「許可の扱い」)。`plan` は選べない。AI がファイルを変えられず、自動フローが進まないためである
 - 許可の扱いの API は、日本語の名前 (`確認しない` / `編集だけ確認しない` / `毎回確認する`) も受け、括弧の中の値に直して持つ
 - 許可の扱いごとに、どの操作で許可の確認が出るかは `features/conversation.md` に従う
 - merge は、このプロジェクトで新しく作る issue の「merge 前の確認」の初めの値を決める。`自動` ならしない、`確認する` ならする。開発者が作る issue、AI が作る issue、取り込んだ issue のどれにも当てる
@@ -110,24 +112,24 @@
 - 名前と既定ブランチは API でも検査する。名前を保存したらタブの表示も更新する
 - ワークスペースは移動先と、選んだときの所属先を一緒に送る。同じ所属先を選んだら送らない。保存と配信の順は `features/workspaces.md`「読み込みと配信の順」に従う
 
-プロバイダーとモデルは、一方を保存している間は両方の変更を止める。別のプロバイダーのモデルを誤って保存しないよう、次の順に処理する。
+エージェント・API プロバイダー・モデルは、どれかを保存している間は 3 つとも変更を止める。別のエージェントや接続先のモデルを誤って保存しないよう、次の順に処理する。以下の「エージェント」は、エージェントと API プロバイダーの組を指す。
 
-1. プロバイダーを変えるときは、その値と `model: null` を 1 回の要求で送る。保存できたらモデルをプロバイダーの既定に戻し、選択肢を切り替える
-2. モデルの欄を開くたびに `GET /api/providers/:provider/models` で一覧を読む。読めないときの選択肢と文は `features/provider.md`「モデルの一覧」に従う
-3. モデルを選んだ時点のプロバイダーを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、プロバイダーが変わったら選択と未送信の保存を取り消す
-4. 最新の設定を読めず、プロバイダーを確認できなければ選択を取り消す。モデルの欄の下に「プロバイダーを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
-5. 選択時と同じプロバイダーなら、その値を `expectedProvider` としてモデルと一緒に送る。`Claude Code の既定` か `Codex の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
-6. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にプロバイダーを確かめ直す
+1. エージェントを変えるときは、その値と `model: null` を 1 回の要求で送る。`dsh` に変えるときは `apiProvider` を送らず、サーバーが決める (`features/agent.md`「API プロバイダー」)。ほかに変えるときは `apiProvider: null` を同じ要求で送る。API プロバイダーだけを変えるときも、その値と `model: null` を 1 回の要求で送る。保存できたらモデルを既定に戻し、選択肢を切り替える
+2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。読めないときの選択肢と文は `features/agent.md`「モデルの一覧」に従う
+3. モデルを選んだ時点のエージェントを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、エージェントが変わったら選択と未送信の保存を取り消す
+4. 最新の設定を読めず、エージェントを確認できなければ選択を取り消す。モデルの欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
+5. 選択時と同じエージェントなら、その値を `expectedAgent` (と `expectedApiProvider`) としてモデルと一緒に送る。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
+6. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にエージェントを確かめ直す
 
 取得と保存の応答はプロジェクトごとに `settingsRevision` を比べ、最新の値だけを表示する。同じ版が重ねて届いても、変更を送り直さない。
 
-決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定` か `Codex の既定` で選ぶ。
-理由: 選べるモデルはプロバイダーの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
+決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` で選ぶ。
+理由: 選べるモデルはエージェントの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
 採らなかった案: 文字の欄にし、空を未指定と読む (書き誤りが API に断られるまで分からない)。
 
 #### 値の使われ方
 
-- ランナーは会話の種類を問わず、AI の実行を開くたびにプロジェクトのモデルと許可の扱いを読む。会話のプロバイダーがプロジェクトと違えば、モデルはプロバイダーの既定にする (`features/provider.md`「プロバイダーとモデルの選び方」)。停止・失敗・利用枠切れから会話を再開するときも、その時点の設定を使う。設定が変わっていれば前の実行を閉じて、同じ会話を開き直す。動いている実行には開始時の設定を使い続ける
+- ランナーは会話の種類を問わず、AI の実行を開くたびにプロジェクトのモデルと許可の扱いを読む。会話のエージェントと API プロバイダーの組がプロジェクトと違えば、モデルはエージェントの既定にする (`features/agent.md`「エージェントとモデルの選び方」)。停止・失敗・利用枠切れから会話を再開するときも、その時点の設定を使う。設定が変わっていれば前の実行を閉じて、同じ会話を開き直す。動いている実行には開始時の設定を使い続ける
 - 自動で処理する段階から外した段階の issue には、自動フローは AI を始めない。issue はその状態のまま待つ。開発者は会話で `/dev-triage`、`/dev-feat-spec`、`/dev-impl` を自分で呼び出せる。開発者が始めた会話で手で呼び出しても、issue の状態は変わらない。issue の状態を移すのは、自動フローの会話の報告だけである (`features/issue.md`「AI に渡すツール」)。手で実装を終えた issue は、開発者が取り下げて閉じる
 - 設計書の反映のしかたは、承認したときに読む (`features/design-review.md`)
 - 同時に実装する件数を減らしても、動いている実装は止めない。件数が上限を下回るまで、新しい実装を始めない。増やしたときは、すぐに待っている issue を拾う
@@ -288,7 +290,7 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 - 番の終わりの記録 (`conversation_events` の `turn_end`) を集計する。会話の題名の要約 (`features/conversation.md`「会話の題名」) など、会話の番に記録しない処理の利用量は含めない
 - トークン数は各番の入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
-- 料金が null の番 (Codex の会話。`features/provider.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。料金の差に使う前の番は、同じプロバイダーの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
+- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
 - 料金は、同じ会話で前の番が返した累計との差を数える。最初の番か、累計が減ってリセットされた番では、その番の値を使う
 - 利用量の期間には、イベントの `created_at` が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
 - スレッドの利用量は、元の会話を辿り、いちばん上の会話の issue とプロジェクトに数える。料金の差は各スレッドで求める
@@ -350,7 +352,7 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 ```json
 {
   "id": "01J...", "name": "shop-api", "path": "/Users/me/src/shop-api",
-  "usesGithub": true, "defaultBranch": "main", "provider": "claude",
+  "usesGithub": true, "defaultBranch": "main", "agent": "claude", "apiProvider": null,
   "model": null, "permissionMode": "bypassPermissions",
   "autoStages": ["triage", "design", "impl"], "designMergeMode": "direct", "implConcurrency": 5,
   "confirmBeforeMergeDefault": false, "flowPaused": false, "globalFlowPaused": false, "stopTargetCount": 2,
@@ -368,16 +370,17 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 所属を移すときは `{ workspaceId, expectedWorkspaceId }` だけを送る。両方の ID を必須とし、ほかの設定との混在や形式違反は 400、移動先がなければ 404 とする。保存時の所属が想定と違えば 409 とする。移動時にも `settingsRevision` を 1 増やし、GET `/api/projects/:id` と同じ形で返す。
 
-ほかの設定の変更では、モデルを選んだときのプロバイダーを保存の前提として指定できる。
+ほかの設定の変更では、モデルを選んだときのエージェントを保存の前提として指定できる。
 
-- リクエスト: 変える項目と、必要に応じて `expectedProvider` を送る。
-  `{ "name"?, "usesGithub"?, "defaultBranch"?, "provider"?, "model"?, "permissionMode"?, "autoStages"?, "designMergeMode"?, "implConcurrency"?, "confirmBeforeMergeDefault"?, "flowPaused"?, "expectedProvider"? }`
+- リクエスト: 変える項目と、必要に応じて `expectedAgent` を送る。
+  `{ "name"?, "usesGithub"?, "defaultBranch"?, "agent"?, "apiProvider"?, "model"?, "permissionMode"?, "autoStages"?, "designMergeMode"?, "implConcurrency"?, "confirmBeforeMergeDefault"?, "flowPaused"?, "expectedAgent"?, "expectedApiProvider"? }`
 - 応答: 200 で GET `/api/projects/:id` と同じ形
 - 400 `invalid_input` — 値が「設定の項目」の範囲外か、その規則で指定できる既定ブランチが無い場合。GitHub を使わずに PR で反映するときや、GitHub を使うための `gh repo view` が失敗したときも返す。`message` に理由を書く
-- 409 `conflict`: 名前が重なるか、`expectedProvider` が保存済みの `provider` と一致しない。画面の扱いは「設定の保存」を参照
+- 409 `conflict`: 名前が重なるか、`expectedAgent` と `expectedApiProvider` が保存済みの `agent` と `api_provider` と一致しない。画面の扱いは「設定の保存」を参照
 - 503 `runner_unavailable` は、Codex への切り替え時にランナーの対応を確認できない場合に返す。旧ランナーには更新を案内する。確認方法は `features/runtime.md`「画面のサーバーからランナーへの操作」に従う
-- `expectedProvider` は `claude` か `codex`。サーバーは設定を保存するトランザクションの中で照合し、一致しなければ要求全体を断る。省略した要求では照合を省く
-- `model` は、同じ要求の `provider` か、無ければ保存している `provider` の値として検査する。`provider` を変えて `model` を送らなければ、`model` を null にする
+- `expectedAgent` は `claude`・`codex`・`dsh`。`expectedApiProvider` は「設定の項目」の API プロバイダーの値か null。サーバーは設定を保存するトランザクションの中で照合し、一致しなければ要求全体を断る。省略した要求では照合を省く
+- `apiProvider` は、同じ要求の `agent` か、無ければ保存している `agent` との組で検査する。`dsh` で null、ほかのエージェントで null 以外の値は 400 とする。`agent` を `dsh` に変えて `apiProvider` を送らなければ、`features/agent.md`「API プロバイダー」の決め方で選ぶ。ほかに変えたら null にする
+- `model` は、同じ要求の `agent` と `apiProvider` か、無ければ保存している値として検査する。`agent` か `apiProvider` を変えて `model` を送らなければ、`model` を null にする
 - 1 回の要求の項目をまとめて検査し、すべて通れば保存する。GitHub を使わない設定に変えるとき、既定ブランチが `origin` にしか無ければ、同じ要求で手元のブランチを指定する
 
 ### DELETE `/api/projects/:id`
@@ -488,8 +491,8 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | パスの語の解釈、候補と案内の組み立て。登録欄に渡す候補はディレクトリごとに覚えて絞り込む。欄と補完の接続は `features/workspaces.md`「実装の配置」に従う | UI | `src/front/components/settings/path-completion.ts` | 足す |
 | 「全体」の自動フローとプロジェクトの各項目。設定画面に欄とボタンを渡し、変更を項目ごとに保存する。解除の確認は操作したボタンとプロジェクトで照合する | UI | `src/front/components/settings/project-section.tsx` | 足す |
 | 設定の項目、選択肢、範囲と単位の定義。表示値と API の値の変換 | UI | `src/front/components/settings/project-setting-values.ts` | 足す |
-| プロバイダーの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでの数値の編集とプロバイダーの変更 | E2E | `e2e/project-settings-fields.spec.ts`、`e2e/provider-settings.spec.ts` | 足す |
+| エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
+| プロジェクト名のタブでの数値の編集とエージェントの変更 | E2E | `e2e/project-settings-fields.spec.ts`、`e2e/agent-settings.spec.ts` | 足す |
 | 取り込みの画面、利用量の画面 (部品のウィンドウ `ItemWindow` で描く) | UI | `src/front/pages/github-import.tsx`、`src/front/pages/usage.tsx` | 足す |
 
 - 使う列 (`projects` の `model`・`auto_stages`・`confirm_before_merge_default`、`issues` の `github_number`) と一意の制約の定義は DESIGN.md「データスキーマ」参照
