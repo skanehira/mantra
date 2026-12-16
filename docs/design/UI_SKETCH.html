@@ -508,7 +508,7 @@ const MD_IMAGES = mk([
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
 /* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
-   コードの行の地は ground にして、あなたの帯の raised と見分ける。囲みの記号の行は帯の地のまま。囲みの記号と ** はカーソルの行でだけ出す */
+   コードの行の地は ground にして、あなたの帯の raised と見分ける。囲みの記号の行は帯の地のまま。囲みの記号と ** は選択がかかる行でだけ出す */
 const USER_MD_SRC = ["依存を入れ直した。出力は次のとおり。", "```", "$ vp i", "Packages: +14 -10", "Done in 718ms using pnpm v11.28.5", "```", "**残りの手順**は次の 2 つ。", "- テストを流す", "- 結果を報告する"];
 const USER_MD = mk([
   ["you", "あなた"],
@@ -1087,13 +1087,17 @@ const fileBody = (f) => (/\.md$/.test(f || "") ? ["# 在庫", "", "## 引き当�
   : ["import { db } from \"../db\";", "", "export async function confirmOrder(id: string) {", "  return db.transaction(async (tx) => {", "    await reserve(tx, id);", "    await tx.order.update(id, { status: \"confirmed\" });", "  });", "}"]).map((t) => ({ k: "code", t }));
 /* 会話の横のファイル (files.md「会話の横に開く」)。作業ディレクトリの外のメモを gf で開いた例 */
 const SIDE_FILE = { path: "~/memo/2026-12-11-suite-security.markdown", size: "1.2 KB", lines: ["# suite のセキュリティ定例 (12/11)", "", "## 決めること", "", "- SSO の必須化をいつからにするか (15 分)", "- 脆弱性の通知の窓口を 1 本にするか (10 分)", "- 年次の侵入テストの業者を選ぶ (10 分)", "", "## 参考", "", "- 先月の監査の指摘は 4 件、すべて対応済み", "- 鍵のローテーションの手順書を更新した"].map((t) => ({ k: "text", t })) };
-/* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。記号はカーソルの行でだけ出す */
+/* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。カーソルの行も整えたまま出し、カーソルは見えている文字にだけ止める。記号は選択がかかる行でだけ出す (files.md「記号を出す行」) */
 function SideMarkdown({ lines, cur, onFocus }) {
   return (
     <div tabIndex={-1} onMouseDown={onFocus} className="flex-1 min-h-0 overflow-auto bg-surface py-2 pl-6 pr-4 text-[15px] leading-[24px] outline-none">
       {lines.map((l, n) => {
         const t = l.t;
-        if (n === cur) return <div key={n} className="bg-raised rounded px-1 -mx-1"><span className="bg-accent text-white">{t.slice(0, 1)}</span>{t.slice(1)}</div>;
+        const block = (c) => <span className="bg-accent text-white">{c}</span>;
+        if (n === cur && t.startsWith("- ")) return <div key={n} className="bg-raised rounded pl-5 -indent-3"><span className="inline-block w-3 indent-0 relative -left-3 bg-accent text-white">•</span>{t.slice(2)}</div>;
+        if (n === cur && t.startsWith("# ")) return <div key={n} className="bg-raised rounded text-[20px] leading-[32px] font-bold">{block(t.slice(2, 3))}{t.slice(3)}</div>;
+        if (n === cur && t.startsWith("## ")) return <div key={n} className="bg-raised rounded text-[17px] leading-[28px] font-bold">{block(t.slice(3, 4))}{t.slice(4)}</div>;
+        if (n === cur) return <div key={n} className="bg-raised rounded px-1 -mx-1 min-h-6">{t ? block(t.slice(0, 1)) : block(" ")}{t.slice(1)}</div>;
         if (t.startsWith("# ")) return <div key={n} className="text-[20px] leading-[32px] font-bold">{t.slice(2)}</div>;
         if (t.startsWith("## ")) return <div key={n} className="text-[17px] leading-[28px] font-bold">{t.slice(3)}</div>;
         if (t.startsWith("- ")) return <div key={n} className="pl-5 -indent-3"><span className="inline-block w-3">•</span>{t.slice(2)}</div>;
@@ -5552,6 +5556,7 @@ const SKETCH_VIEWS = {
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),
   "pc-conv--link-read": { width: 720, link: { active: false } },
   "pc-conv--link-cursor": { width: 720, link: { active: true } },
+  "pc-conv--link-select": { width: 720, link: { select: true } },
   "phone-chat--link": { width: 390, link: { mobile: true } },
   "phone-file--link": { width: 390, link: { mobile: true, file: true } },
   "th--view": { width: 420, threadUi: { v: "view" } },
@@ -5781,8 +5786,9 @@ function syncScreen() {
   history.replaceState(null, "", shownId === "custom" ? location.pathname + location.search : "#screen=" + shownId);
   document.querySelector("[data-sketch-screen]")?.setAttribute("data-sketch-screen", shownId);
 }
-/* 本文の Web リンク。PC で「操作ガイド」の「ガ」にカーソルを置いた例では go も試せる。 */
-function LinkSample({ active, mobile, file }) {
+/* 本文の Web リンク。PC で「操作ガイド」の「ガ」にカーソルを置いた例では go も試せる。カーソルの行もリンク名だけを出す。
+   v で選ぶと、選択がかかる行だけ記号と URL を出す (files.md「記号を出す行」) */
+function LinkSample({ active, select, mobile, file }) {
   const guide = "https://example.com/guide";
   const cancelled = useRef(false);
   const pressedAt = useRef(0);
@@ -5817,7 +5823,7 @@ function LinkSample({ active, mobile, file }) {
         if (window.getSelection()?.type !== "Range") window.open(href, "_blank", "noopener,noreferrer");
       }}>{label}</span>
   );
-  const named = (href, label) => active || file ? <>[{link(href, label)}]({link(href)})</> : link(href, label);
+  const named = (href, label) => select || file ? <>[{link(href, label)}]({link(href)})</> : link(href, label);
   if (file) return (
     <main data-sketch-screen={shownId} className="bg-surface overflow-x-auto font-mono text-[13px] leading-6 py-3">
       <div className="w-max min-w-full whitespace-pre" data-sketch-change="link:原文のリンク">
@@ -5846,9 +5852,15 @@ function LinkSample({ active, mobile, file }) {
       <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
         <div className="text-muted font-bold text-[13px]">AI</div>
         <p>予約の変更手順を確認しました。</p>
-        <p className={active ? "bg-raised" : ""} data-sketch-change="link:リンク名と URL">
-          {named(guide, active ? <>操作<span className="bg-accent text-surface rounded-[2px]">ガ</span>イド</> : "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください。
-        </p>
+        {select ? (
+          <p data-sketch-change="link:選択がかかる行の記号と URL">
+            <span className="bg-sel">{named(guide, "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください</span><span className="bg-accent text-surface rounded-[2px]">。</span>
+          </p>
+        ) : (
+          <p className={active ? "bg-raised" : ""} data-sketch-change="link:リンク名と URL">
+            {named(guide, active ? <>操作<span className="bg-accent text-surface rounded-[2px]">ガ</span>イド</> : "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください。
+          </p>
+        )}
         <p>確認用のページは {link("https://example.com/demo")} です。</p>
       </div>
     </main>
