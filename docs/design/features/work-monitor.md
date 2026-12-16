@@ -837,12 +837,13 @@ issue の担当の会話について、作業の状況とタイムラインを�
 | 相談の直接送信・キュー配達・割り込み | ユースケース | `src/runner/modules/conversation/usecase/send.ts`, `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | API ハンドラ | API ハンドラ | `src/server/modules/flow/adapter/progress-routes.ts`, `src/server/modules/conversation/adapter/progress-routes.ts` | 足す |
 | タイムラインとタスクの詳細の右のウィンドウ (報告の本文の行に Markdown の印を付けることを含む)。`src/front/items/` の部品のウィンドウ (`ItemWindow`) で描く。報告の本文は `ItemWindow` が `MarkdownBlock` で描く | UI | `src/front/components/timeline-pane.tsx`, `src/front/components/task-detail-pane.tsx` | 足す |
+| 部品のウィンドウの列の幅を決める純粋な関数。値を折り返す列は上限の幅を持たず、項目名の列の後ろから右のウィンドウの右端まで使う。概要とタスクの詳細の値がこの幅で折り返す。`ItemWindow` が列を描くときに呼ぶ | UI | `src/front/items/column-width.ts` | 作る |
 | `timelineLines` で「タスク名」の行だけに専用の描画を指定する。行の全文を保ち、検索に一致した部分の強調には `LineInfo.node` が受け取る関数を使う | UI | `src/front/components/timeline-pane.tsx` | 足す |
 | 作業中の表示の文 (出力の速さを含む)、印の動き、1 秒ごとの書き換え | UI | `src/front/components/working-line.tsx` | 足す |
 | 出力の速さの求め方 (見本の並びと今の時刻から値を返す純粋な関数) | UI | `src/front/lib/conversation/output-rate.ts` | 作る |
 | 出力の速さの求め方の property テスト | テスト | `src/front/lib/conversation/output-rate.prop.test.ts` | 作る |
 | E2E のタイムラインの準備と更新を、アプリの記録とランナー経由の通知に替える | テスト | `e2e/work-monitor.spec.ts`, `e2e/seed-work-monitor.mjs`, `e2e/start-server.sh` | 足す |
-| 長い題名の親タスクを用意し、右のウィンドウを狭めたときと広げたときのタスク名の表示を確かめる | テスト | `e2e/agent-scripts/conversation.json`, `e2e/work-monitor.spec.ts` | 足す |
+| 長い題名の親タスク、長い説明を持つタスク、長い目的を持つ概要を用意する。右のウィンドウを狭めたときと広げたときに、タスク名の表示と、概要とタスクの詳細の値の折り返しを確かめる | テスト | `e2e/agent-scripts/conversation.json`, `e2e/work-monitor.spec.ts` | 足す |
 | 続きの依頼、相談の前置き、止める操作 | UI | `src/front/lib/work-actions.ts` | 足す |
 | タスクが初めて進行中になった時刻と最後に完了になった時刻を、木を再生するときの変更から求め、API のタスクに足す | 共有 | `src/shared/progress/timeline-replay.ts`, `src/shared/progress/schema.ts` | 足す |
 | タスクにかかった時間の文 (タスクの状態と 2 つの時刻と今の時刻から、`—` か経過の文を返す純粋な関数) | UI | `src/front/lib/timeline-lines.ts` | 足す |
