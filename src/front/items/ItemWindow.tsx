@@ -34,6 +34,7 @@ import {
 import type { BufferMarks } from "../buffer/marks";
 import { findSeqLine } from "../buffer/seq-index";
 import type { BufferSide } from "../buffer/theme";
+import { shownColumnWidth } from "./column-width";
 import { FieldRow } from "./FieldRow";
 import { ItemModel, type ItemSource } from "./item-model";
 import { DiagramRenderer, MarkdownBlock, type MarkdownImages } from "./MarkdownBlock";
@@ -108,14 +109,13 @@ function Columns({
   def: ColumnDef | undefined;
   query: string | null;
 }) {
-  const widths = def?.widths ?? [];
   const cols = line.cols ?? [];
   const spans = columnSpans(line);
   const mark = partMarker(line.text, query);
   return cols.map((text, index) => {
     const { from } = spans[index];
     const gapStart = spans[index - 1]?.to;
-    const width = columnWidth(widths, index);
+    const width = shownColumnWidth(def, index);
     const classes: string[] = [];
     if (line.kind === "pair" && index === 0) classes.push("text-muted");
     if (line.kind === "section" && index === 1)
