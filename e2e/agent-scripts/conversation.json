@@ -522,7 +522,8 @@
                 "id": "encoding",
                 "parent": "csv",
                 "title": "文字コードの判定",
-                "status": "in_progress"
+                "status": "in_progress",
+                "description": "BOM の有無と先頭の数行から文字コードを判定し、判定できないときは Shift_JIS として読み直して、Excel で開いたときに文字化けしないことを確かめる。"
               },
               { "op": "add", "id": "verify", "title": "出荷データの確認" }
             ]
