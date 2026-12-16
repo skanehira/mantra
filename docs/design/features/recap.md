@@ -216,7 +216,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 既読と位置の送信、区切りの記憶 | UI | `src/front/lib/recap/read-tracking.ts` | 足す |
 | 右のウィンドウに出したスレッドの既読の送信。右のウィンドウの表示から直近を外す。別の会話へ移ると直近を閉じる例外の判定と、タブに保存した右の表示を戻すときに読む表示の名前の一覧から `recent` を外す。更新前に直近を開いていたタブでも、中身の無い右のウィンドウを戻さない | UI | `src/front/lib/recap/shown-read.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/buffer/right-window.ts`、`src/front/lib/right-views.ts` | 足す |
 | `conversations` の `recap_seq`・`recap_failed_at` を消す。Drizzle Kit でマイグレーションを生成する (DESIGN.md「開発・検証コマンド」)。生成した SQL が `ALTER TABLE ... DROP COLUMN` の 2 文であることを確かめ、表を作り直す形なら 2 文に書き直す (作り直すと、外部キーの連鎖で子の表の行が消える) | インフラ | `src/shared/db/schema.ts` | 足す |
-| 利用量の画面の注記「質問の一覧の更新などに使った分は含みません」を「会話の題名の要約などに使った分は含みません」に替える (`features/project-settings.md`「利用量」) | UI | `src/front/pages/usage.tsx` | 足す |
+| 利用量の画面の注記から「質問の一覧の更新などに使った分は含みません」を外す。注記の文は `features/project-settings.md`「利用量」に従う | UI | `src/front/pages/usage.tsx` | 足す |
 | 判断の求め方の指示を、会話の実行の追加の指示に登録する。`ask_developer` を登録する。文章の質問を小さいモデルで拾う更新の組み立てを外す | インフラ | `src/runner/app.ts` | 足す |
 
 直近の表示と、質問を判断済みにする処理は持たない。次のファイルは消す。`Space i` の割り当てと動作の名前 `recap.recent` の扱いは `features/buffer-ui.md` が決める。

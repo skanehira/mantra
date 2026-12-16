@@ -310,7 +310,7 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 | effort | `thread/start` と `thread/resume` の応答の effort を `effort` の出力にする |
 | 一覧だけを取る呼び出し | 短いプロセスで `skills/list` (`cwds` に会話の `cwd`。ハーネスを渡すときは先に「ハーネスの渡し方」の設定をする) を呼び、有効なスキルを `{ name, description }` にする。30 秒で返らなければ失敗にする。指示を送らないので、利用枠を使わない |
 | 開いている実行の一覧 | 開いているプロセスで、同じく `skills/list` を呼ぶ |
-| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す (入力は `inputTokens` から `cachedInputTokens` を引いた値) |
+| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`costUsd` は null、`model` は渡したモデル (渡さなければ null) を返す |
 | 1 回きりの呼び出しで同じスレッド・同じ番の `error` を受けたとき | `willRetry` が真なら、それまでの回答と途中の発言の ID を破棄する。再試行後の最後の発言が完了し、番が正常に終わったときだけその本文を返す。新しい回答を読めなければ失敗とする。`willRetry` が偽なら、その後に番の正常終了の知らせが届いても失敗として扱う |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` が中断されたら、そのプロセスを止めて失敗を返す |
 | 閉じる | バックグラウンドの端末ごとに `thread/backgroundTerminals/terminate` を呼ぶ (5 秒で打ち切る)。続けて標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る |
@@ -378,7 +378,7 @@ CLI 履歴から分岐した Codex のセッションを再開するときは、
 
 app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」の `AgentOutput` に写す。ツールの名前と入力は Claude Code の同じ働きのツールに合わせ、会話の画面の表示の決まりをそのまま使う。
 
-写すのは、`threadId` が会話のスレッドの知らせだけである。ほかのスレッド (サブエージェント) の知らせは写さない。ただし、サブエージェントのスレッドの `turn/started` の番の ID だけは覚え、止めるときの `turn/interrupt` に使う。番の ID を知らないサブエージェントは、実行を閉じるときにプロセスと一緒に止まる。サブエージェントの起動と終わりは、会話のスレッドの `collabAgentToolCall` の item から写す。サブエージェントのスレッドの番の終わりを、会話の番の終わりと取り違えないためである。
+写すのは、`threadId` が会話のスレッドの知らせだけである。ほかのスレッド (サブエージェント) の知らせは写さない。ただし、サブエージェントのスレッドの `turn/started` の番の ID だけは覚え、止めるときの `turn/interrupt` に使う。サブエージェントのスレッドの `thread/tokenUsage/updated` だけは、会話の実行が写しの部品の別の口に渡す。渡すのは、起動を写したスレッド (`subagent_started` の `taskId` に当たるスレッド) の知らせである。この口は、スレッドごとに `total` の最後の値だけを覚え、会話のスレッドの `total`・起点・番のトークン数には触れない。そのサブエージェントの `subagent_ended` を出すときに、覚えた値から `tokens` を作って出力に入れる (`features/runtime.md`「サブエージェントの記録」)。`tokens` の 4 つの値は、番の終わりの `usage` と同じ換算で `total` から作り、起点との差は取らない。写しの部品は実行ごとに作るので、覚えた値は実行を閉じると消える。番の ID を知らないサブエージェントは、実行を閉じるときにプロセスと一緒に止まる。サブエージェントの起動と終わりは、会話のスレッドの `collabAgentToolCall` の item から写す。サブエージェントのスレッドの番の終わりを、会話の番の終わりと取り違えないためである。
 
 | 知らせ | 条件 | 出す `AgentOutput` |
 | --- | --- | --- |
@@ -395,7 +395,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | `item/started`・`item/completed` | `webSearch` | `tool_use` と `tool_result` (`name` は `WebSearch`、`input` は `{ query }`) |
 | `item/started` | `collabAgentToolCall` で、サブエージェントを起動するもの | `tool_use` (`name` は `Agent`、`input` は `{ prompt }`、`toolUseId` は item の `id`) |
 | `item/completed` | `collabAgentToolCall` で、サブエージェントを起動するもの | `tool_result` (`content` は起動したスレッドの ID の一覧)。続けて、相手のスレッド (`receiverThreadIds`) ごとに `subagent_started` (`taskId` は相手のスレッドの ID、`toolUseId` は item の `id`、`prompt` は起動の引数、`description` は `prompt` の 1 行目の先頭 40 字、`background` は真)。最後に、動いているサブエージェントの集合の `background_tasks` |
-| `item/completed` | `collabAgentToolCall` で、サブエージェントを閉じるか終わりを待つもの | 終わったサブエージェントごとに `subagent_ended` (`status` は `completed`)。最後に `background_tasks`。同じサブエージェントに 2 回は出さない |
+| `item/completed` | `collabAgentToolCall` で、サブエージェントを閉じるか終わりを待つもの | 終わったサブエージェントごとに `subagent_ended` (`status` は `completed`。覚えた `total` があれば `tokens`)。最後に `background_tasks`。同じサブエージェントに 2 回は出さない |
 | `item/started`・`item/completed` | `subAgentActivity` で、`kind` が終わりを表すもの | 上と同じ `subagent_ended`。`status` は、`completed` なら `completed`、`interrupted` なら `stopped`、失敗なら `failed`。最後に `background_tasks` |
 | `thread/tokenUsage/updated` | | `context_usage` (`tokens` は `last` の `inputTokens`)。`total` は番の利用量のために覚える |
 | `error` | `willRetry` が偽 | `assistant_error` |
@@ -415,7 +415,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 - `account/rateLimits/updated` を受けて、`status` か戻る時刻が前と変わったら、`rate_limit` を出す (`raw` は受けた `rateLimits`)。`status` は、`rateLimitReachedType` が null でなければ `rejected`、どれかの窓の使用率が 75 以上なら `allowed_warning`、ほかは `allowed` にする。`resetsAt` は使用率がいちばん高い窓の戻る時刻 (Unix 秒)、`rateLimitType`・`utilization`・`overageStatus`・`errorCode` は null にする。`rateLimitType` を null にするのは、Claude Code の窓の値を上書きしないためである。`rateLimitReachedType` がクレジット切れ (`workspace_owner_credits_depleted`・`workspace_member_credits_depleted`) なら、`errorCode` を `credits_required` にする。時刻を待っても戻らないので、自動では再開しない
 - 番が `usageLimitExceeded` で失敗したら、`turn_end` の前に `rate_limit` (`status` は `rejected`、`resetsAt` は使用率が 100 の窓の戻る時刻のうち最も早いもの (Unix 秒)、ほかは上と同じ) を出す。`apiKeySpendLimitExceeded`・`projectSpendLimitExceeded`・`organizationSpendLimitExceeded` なら、`errorCode` を `credits_required` にした `rate_limit` を出す。利用枠切れの判定は DESIGN.md「既知の制約」の規則に従い、Claude Code の利用枠のイベントと同じに扱う
 - `rateLimitExceeded` は、Codex が自分で再試行する一時の失敗なので、利用枠切れにしない
-- 利用枠の値の持ち方と画面への出し方は `features/status-line.md`「利用枠の取り方」に従う。Codex の会話の `rate_limit` は、利用量の画面の利用枠の状態 (`settings` の `usage.rate_limit`) には保存しない。利用量の画面は Codex に対応しない (`features/project-settings.md`「利用量」)
+- 利用枠の値の持ち方と画面への出し方は `features/status-line.md`「利用枠の取り方」に従う。Codex の会話の `rate_limit` は、利用量の画面の利用枠の状態 (`settings` の `usage.rate_limit`) には保存しない。利用量の画面は Codex の利用枠の状態を出さず、Codex のトークン数だけを出す (`features/project-settings.md`「利用量」)
 
 ### エージェントごとのタイムラインの扱い
 
@@ -537,6 +537,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | 偽物が `OpenParams` の `agent` を覚え、`models()` に台本の一覧を返す。切り替えのテストでエージェントごとに違う返答を返せるようにする | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | `@openai/codex` を版を固定して依存に足す | 共有 | `./package.json` | 足す |
 | 起動設定と許可、MCP ツールの出力を会話の記録に写す | アダプター | `src/runner/modules/conversation/adapter/codex-app-server.ts`, `src/runner/modules/conversation/adapter/codex-mapping.ts` | 足す |
+| サブエージェントのスレッドの `thread/tokenUsage/updated` を、会話のスレッドでない知らせを捨てる前に、別の口で写しに渡す。写しはスレッドごとの `total` を覚え、`subagent_ended` の `tokens` に入れる。1 回きりの呼び出しが `Completion` を返す | アダプター | `src/runner/modules/conversation/adapter/codex-mapping.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | stdio の中継の入口と、ランナーでの会話ごとの接続の管理 | アダプター | `src/runner/timeline-mcp-relay.mjs`, `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 作る |
 | 中継のビルドと Unix ソケット IPC の配線 | 配線・アダプター | `./vite.config.ts`, `src/runner/main.ts`, `src/runner/app.ts`, `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 | 名前に provider を含むファイルを、agent の名前に改めて作り直す (`provider-handoff.ts`、`sqlite-provider-switch.ts`、`e2e/provider-settings.spec.ts`、`e2e/conversation-provider.spec.ts` から移す) | 共有・E2E | `src/shared/conversation/agent-handoff.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts` | 作る |

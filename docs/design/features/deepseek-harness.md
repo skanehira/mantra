@@ -261,7 +261,7 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 - 層に書くのは、ヘッドレスの既定のモデルの行 (`agent-default-model`) の接続先とモデルと effort と、「設定の層」のクラウドの接続先のキーの名前の 2 つである。スキルの置き場所と追加の指示は書かない。既定のモデルの値は `features/agent.md`「エージェントとモデルの選び方」の小さいモデルに従う。`CompleteParams.system` は、`prompt` の先頭に置く
 - ヘッドレスの実行は `~/.dsh/.credentials.yaml` を読まない。クラウドの API プロバイダーの会話の題名と定期レポートは、キーを環境変数か `~/.dsh/.env` に置いたときだけ作れる。読めなければ失敗を返し、題名と定期レポートは 1 回きりの呼び出しの失敗の扱いに従う
 - ヘッドレスの実行もツールを持ち、`~/.dsh` に会話の記録を残す。ツールは外さない。`read-only` で書き込みを止める
-- 標準出力の JSON Lines を読み、`final` の `text` を返す。トークンは最後の `step_end` の `usage` から返す。読めなければ 0 を返す
+- 標準出力の JSON Lines を読み、`final` の `text` を返す。`Completion.usage` の入力と出力は、最後の `step_end` の `usage` から返す。読めなければ 0 を返す。キャッシュの作成と読み取りは 0、`costUsd` は null、`model` は層に書いたモデルの名前を返す (`features/runtime.md`「Agent SDK を包む Port」)
 - `CompleteParams.signal` が中断されたら、プロセスを止めて失敗を返す。60 秒で終わらなければ失敗にする
 
 ### 使えないもの
@@ -270,7 +270,7 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 | --- | --- |
 | 書きかけの文の表示 | 出ない。発言がまとまってから出る |
 | 料金の目安 | `turn_end` の料金は null。ステータス行の料金の要素は出ない |
-| 番ごとのトークン数 | 0 で記録する。利用量の画面の集計に dsh の会話は数えない |
+| 番ごとのトークン数 | 0 で記録する。利用量の画面の集計に dsh の会話の番は数えない。アプリの AI 呼び出しは数える (`features/project-settings.md`「利用量」) |
 | 利用枠 | 出ない |
 | サブエージェントの表示 | 出ない。サブエージェントの起動は、dsh のツールの行として出る |
 | 送った発言の取り消し | 出ない。取り消しの操作に「DeepSeek Harness の会話では発言を取り消せません。」を出す |
