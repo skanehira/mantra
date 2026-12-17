@@ -5,7 +5,7 @@
 
 ## 目的とスコープ
 
-Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/provider.md`)。Mac Studio で動かし、Tailscale につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。GitHub のリポジトリだけで使う前提とし、登録のときに確かめない (`features/project-settings.md`「登録」)。
+Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/agent.md`)。Mac Studio で動かし、Tailscale につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。GitHub のリポジトリだけで使う前提とし、登録のときに確かめない (`features/project-settings.md`「登録」)。
 
 設計と検証は、開発者 1 人が普段使う場面に絞る。自分で複数のタブを使うことや、操作中に AI が作業を進めることも含む。通常の利用では起きない組み合わせに専用の処理やテストは設けない。
 
@@ -113,7 +113,6 @@ flowchart LR
 ### AI の実行の作り
 
 - 会話で使うエージェントとモデルは `features/agent.md`「エージェントとモデルの選び方」に従う。実行は共通の Port (`AgentPort`) の後ろで選ぶ
-- 会話で使うプロバイダーとモデルは `features/provider.md`「プロバイダーとモデルの選び方」に従う。実行は共通の Port (`AgentPort`) の後ろで選ぶ
 - 1 つの会話は、ランナーの中の 1 本の実行として動かす。開発者の指示は、開いたままの入力の流れに足して送る。Codex では、番が動いていなければ新しい番として、動いていればその番に足して送る
 - ユーザーのスキル、プラグイン、指示ファイル、フックは、端末の Claude Code・Codex・DeepSeek Harness と同じ設定から読む
 - ユーザーのスキル、プラグイン、指示ファイル、フックは、端末の Claude Code と Codex と同じ設定から読む
@@ -127,7 +126,7 @@ flowchart LR
 - どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、会話の種類に合う質問の渡し方を示す (`features/recap.md`「判断の求め方の指示」)
 - ランナーはどの会話でも、開始時と再開時に履歴ツールと共通の指示を AI に渡す。過去の決定やその理由、作業の流れが分からないときは、推測したり開発者に聞き直したりする前に履歴を調べるよう指示する。AI は `history_search` で同じ会話の発言を探し、`history_read` でその発言と前後のやり取りを読める (BR-131、`features/conversation.md`「AI に渡すツール」)
 - 開発者が始めた会話の題名は、最初の指示を、ツールを持たない小さいモデルの別の実行で要約して付ける。開発者はどの会話の題名も変えられる (`features/conversation.md`「会話の題名」)。小さいモデルは、その会話のエージェントのものを使う (`features/agent.md`「エージェントとモデルの選び方」)。タイムラインの定期レポートと会話の概要も、作業の記録を同じエージェントの小さいモデルに 1 回だけ渡して作る (`features/work-monitor.md`「概要と定期レポートの生成」)
-- 開発者が始めた会話の題名は、最初の指示を、ツールを持たない小さいモデルの別の実行で要約して付ける。開発者はどの会話の題名も変えられる (`features/conversation.md`「会話の題名」)。小さいモデルは、その会話のプロバイダーのものを使う (`features/provider.md`「プロバイダーとモデルの選び方」)。タイムラインの定期レポートも、作業の記録を同じプロバイダーの小さいモデルに渡して作る (`features/work-monitor.md`「定期レポートの生成」)
+- 開発者が始めた会話の題名は、最初の指示を、ツールを持たない小さいモデルの別の実行で要約して付ける。開発者はどの会話の題名も変えられる (`features/conversation.md`「会話の題名」)。小さいモデルは、その会話のエージェントのものを使う (`features/agent.md`「エージェントとモデルの選び方」)。タイムラインの定期レポートも、作業の記録を同じエージェントの小さいモデルに渡して作る (`features/work-monitor.md`「定期レポートの生成」)
 
 ## 開発・検証コマンド
 
@@ -161,7 +160,7 @@ flowchart LR
 - ポートは `--port` (開発) と環境変数 `PORT` (本番と E2E) で外から指定する。指定したポートで起動できなければ失敗させる (`--strictPort`)。並列の検証で使う基準のポートは 5180 とし、worktree ごとに 10 ずつずらして使う (5180、5190、5200)
 - データの置き場所は XDG Base Directory の決まりに従い、環境変数 `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` で決まる (`features/operations.md`「データの置き場所」)。テストと E2E は、実行ごとに作った一時ディレクトリの下を 3 つに指定する。ソケットのパスが 103 バイトを超えないよう、テストと E2E は `SUKUNA_RUNNER_SOCKET` も短いパスで指定する
 - テストと E2E は、本物の Claude も Codex も DeepSeek Harness も DGX Spark も GitHub も呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どのエージェントの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
-- テストと E2E は、本物の Claude も Codex も GitHub も呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どちらのプロバイダーの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
+- テストと E2E は、本物の Claude も Codex も GitHub も呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どちらのエージェントの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
 - ユニットテスト (`CI=1 vp test --run`) は、ほかの外界 (`git`、rg、擬似端末、`ps`、シェル、実時間の待ち) も偽物に差し替える。外界の実物を使ってよい場合は 3 つに限る。E2E が通らない呼び出しの形を、アダプタのテストで 1 件ずつ確かめる場合。プロセスをまたぐ振る舞いを確かめる場合。偽物では確かめられない外界の振る舞いにアプリが頼る場合 (例: rg が .gitignore を読む) である。一時ディレクトリのファイルと本物の SQLite はそのまま使う。E2E は外界の実物を使う。外界ごとの扱いと実物で残すテストの一覧は `features/runtime.md`「外界を使うテスト」が正本である
 - 1 回のテスト (`vp test`) が使うワーカーの数の上限は、`vite.config.ts` のルートの `test.maxWorkers` で決める。値は「CPU のコア数 × 0.5 ÷ 5」の小数を切り捨てた数で、1 を下回らない (28 コアのマシンで 2)。0.5 はテストに使ってよいマシンの CPU の割合、5 は同時に流れる全体テストの本数の見込みである
   - 理由: 開発者は複数の会話で同時に AI に実装を頼み、それぞれの AI が全体テストを流す。1 つの会話の中でも、`/dev-impl` のように複数の worktree で並べて実装するスキルがある。vitest の既定の上限はコア数 − 1 で、5 本が重なるとマシンの CPU を使い切り、テストが時間切れで落ちる。28 コアのマシンで 5 本を同時に流すと、マシン全体の CPU の使用率は、上限 2 で平均 41%、上限 3 で平均 62% だった。上限を 9 より上げても 1 本の経過時間はほとんど縮まず、CPU だけが増える (上限 9 で 44.9 s・CPU 305 s、27 で 43.1 s・CPU 452 s)
@@ -195,8 +194,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `workspaces` | `id`、`name`、`created_at` | プロジェクトの表示をまとめる単位。名前は一意で、作成時刻を持つ |
 | `cli_session_imports` | `id`、`project_id`、`agent`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
 | `cli_session_workspaces` | `project_id`、`agent`、`source_session_id`、`worktree_id`、`branch`、`existing_registration`、`creation` | CLI 履歴から作る worktree の予約。Git を操作する前に `creation` へディレクトリの実体、開始コミット、予約固有のロック理由を保存する。引き継ぎが確定すると予約を削除する |
-| `projects` | `id`、`workspace_id`、`name`、`path`、`default_branch`、`provider`、`permission_mode`、`model`、`settings_revision`、`removed_at` | 登録したプロジェクトと、AI の動かし方の設定。`provider` は AI のプロバイダー (`claude` / `codex`)。`model` はそのプロバイダーのモデル。`settings_revision` は設定の取得と保存の順を比べる値 (`features/project-settings.md`「GET `/api/projects/:id`」) |
-| `conversations` | `id`、`project_id`、`kind`、`parent_conversation_id`、`title`、`title_edited_at`、`provider`、`session_id`、`codex_import_tools`、`previous_import_cwd`、`cwd`、`worktree_id`、`removed_worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_read_seq`、`last_position`、`last_activity_at`、`background_tasks`、`background_wait`、`status_line`、`stage`、`stage_changed_at`、`closed_at`、`timeline_seed` | 会話。`timeline_seed` は計画の操作を `timeline_entries` に写す前に、分岐先が引き継いだ操作である。`kind` は `chat` (開発者が始めた会話) / `thread` (スレッド)。`title_edited_at` は開発者が題名を変えた時刻で、空なら開発者はまだ変えていない (`features/conversation.md`「会話の題名」)。`provider` は現在のプロバイダー。設定から変更できる条件は `features/provider.md` に従う。`session_id` はそのプロバイダーの会話の識別子 (Codex ではスレッドの ID) である。`stage` と `stage_changed_at` は、開発者が始めた会話で AI が知らせた工程と、それを受けた時刻である (`features/conversation-stage.md`「AI が知らせる工程」)。`removed_worktree_id` は、作業ディレクトリにしていた開発者の worktree を消したときの、その worktree の id である。次に指示を届けるときに同じパスへ作り直すために使い、作り直すと空に戻る (`features/worktree-terminal.md`「消した worktree を作り直す」)。`previous_import_cwd` は CLI 履歴から移ったときの元の作業ディレクトリ。変更を添えた指示の番が成功すると空に戻る |
+| `projects` | `id`、`workspace_id`、`name`、`path`、`default_branch`、`provider`、`permission_mode`、`model`、`settings_revision`、`removed_at` | 登録したプロジェクトと、AI の動かし方の設定。`provider` は AI のエージェント (`claude` / `codex`)。`model` はそのエージェントのモデル。`settings_revision` は設定の取得と保存の順を比べる値 (`features/project-settings.md`「GET `/api/projects/:id`」) |
+| `conversations` | `id`、`project_id`、`kind`、`parent_conversation_id`、`title`、`title_edited_at`、`provider`、`session_id`、`codex_import_tools`、`previous_import_cwd`、`cwd`、`worktree_id`、`removed_worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_read_seq`、`last_position`、`last_activity_at`、`background_tasks`、`background_wait`、`status_line`、`stage`、`stage_changed_at`、`closed_at`、`timeline_seed` | 会話。`timeline_seed` は計画の操作を `timeline_entries` に写す前に、分岐先が引き継いだ操作である。`kind` は `chat` (開発者が始めた会話) / `thread` (スレッド)。`title_edited_at` は開発者が題名を変えた時刻で、空なら開発者はまだ変えていない (`features/conversation.md`「会話の題名」)。`provider` は現在のエージェント。設定から変更できる条件は `features/agent.md` に従う。`session_id` はそのエージェントの会話の識別子 (Codex ではスレッドの ID) である。`stage` と `stage_changed_at` は、開発者が始めた会話で AI が知らせた工程と、それを受けた時刻である (`features/conversation-stage.md`「AI が知らせる工程」)。`removed_worktree_id` は、作業ディレクトリにしていた開発者の worktree を消したときの、その worktree の id である。次に指示を届けるときに同じパスへ作り直すために使い、作り直すと空に戻る (`features/worktree-terminal.md`「消した worktree を作り直す」)。`previous_import_cwd` は CLI 履歴から移ったときの元の作業ディレクトリ。変更を添えた指示の番が成功すると空に戻る |
 | `conversation_pull_requests` | `conversation_id`、`url`、`source`、`number`、`state`、`is_draft`、`review_decision`、`review_requested`、`checks`、`merged_at`、`head_commit`、`fetched_at`、`fetch_error`、`created_at` | 会話に結びついた GitHub の PR と、最後に読めた状態。`source` は `reported` (AI が知らせた) / `branch` (会話のブランチから見つけた)。`state` は空か `open` / `merged` / `closed` / `not_found` (`not_found` は GitHub に PR が無いと返されたことを示し、数えない)、`checks` は空か `none` / `running` / `failed` / `passed` で、空はまだ一度も読めていないことを示す。`head_commit` は PR の先頭のコミットで、会話の worktree を消すときの未 push の判定にも使う (`features/worktree-terminal.md`) (`features/conversation-stage.md`「PR の確認」) |
 | `conversation_stage_events` | `conversation_id`、`seq`、`stage`、`trigger`、`at` | 会話の工程の移り変わり。`stage` は `reply` / `design` / `design_review` / `implement` / `impl_review` / `pr` / `merged`、`trigger` は `report` / `pull_request` / `reopen` (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `cli_session_imports` | `id`、`project_id`、`provider`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
@@ -212,7 +211,6 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
 | `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
-| `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/provider.md`「質問と許可の確認」に従う |
 | `stock_items` | `id`、`conversation_id`、`kind`、`text`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled` |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章) |
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (開発者が作った worktree) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
@@ -227,8 +225,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
-- `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はプロバイダーが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・プロバイダー・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
-- `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/provider.md`「アプリのツール」)。
+- `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
+- `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
@@ -407,7 +405,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | DELETE | `/api/worktrees/:id` | worktree を消す | `features/worktree-terminal.md` |
 | PUT | `/api/conversations/:id/title` | 会話の題名を変える | `features/conversation.md` |
 | PUT | `/api/conversations/:id/agent` | 会話で使うエージェントを切り替える | `features/agent.md` |
-| PUT | `/api/conversations/:id/provider` | 会話で使うプロバイダーを切り替える | `features/provider.md` |
+| PUT | `/api/conversations/:id/provider` | 会話で使うエージェントを切り替える | `features/agent.md` |
 | PUT | `/api/conversations/:id/workspace` | 会話の作業場所を切り替える | `features/worktree-terminal.md` |
 | POST | `/api/terminals` | ターミナルを開く | `features/worktree-terminal.md` |
 | DELETE | `/api/terminals/:id` | ターミナルを終える | `features/worktree-terminal.md` |
@@ -415,7 +413,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | GET | `/api/path-candidates` | 登録するパスの補完のための、ディレクトリの直下のディレクトリの一覧 (Mac Studio の上のディレクトリ) | `features/project-settings.md` |
 | GET | `/api/projects/:id` | プロジェクトの設定と、解除すると止まる会話の数 | `features/project-settings.md` |
 | GET | `/api/agents/:agent/models` | エージェントのモデルの一覧 (設定の画面のモデルの選択肢) | `features/agent.md` |
-| GET | `/api/providers/:provider/models` | プロバイダーのモデルの一覧 (設定の画面のモデルの選択肢) | `features/provider.md` |
+| GET | `/api/providers/:provider/models` | エージェントのモデルの一覧 (設定の画面のモデルの選択肢) | `features/agent.md` |
 | PATCH | `/api/projects/:id` | プロジェクトの設定を変える | `features/project-settings.md` |
 | DELETE | `/api/projects/:id` | プロジェクトを解除する | `features/project-settings.md` |
 | GET | `/api/usage` | 利用量 | `features/project-settings.md` |
@@ -635,15 +633,13 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Codex の app-server は、Git リポジトリで書き込みのできるスレッドを始めると、信頼設定を `~/.codex/config.toml` に書き足す。永続化を避けるには、スレッドの `config` に `projects` から `trust_level: "trusted"` までを入れ子にして渡す。起動引数 (`-c`) と、ドットで連結した JSON のキーでは永続化を防げない (PoC `codex-app-server`)
 - `ps` のコマンド行では、引数の区切りと値の空白を区別できない。ランナーは macOS で `KERN_PROCARGS2`、Linux で `/proc/<pid>/cmdline` を読み、記録した PID の引数を確認してから停止する
 - Codex の app-server は、名前が `mcp__` で始まる動的なツールの登録を断る。ランナーは動的なツールに `sukuna__<name>` の名前を使う (`features/agent.md`「アプリのツール」)
-- Codex の app-server は、名前が `mcp__` で始まる動的なツールの登録を断る。ランナーは動的なツールに `sukuna__<name>` の名前を使う (`features/provider.md`「アプリのツール」)
 - Codex の動的なツールには、Zod の入力側の JSON Schema を渡す。変換を含むスキーマは、出力側の JSON Schema を生成できない
 - Codex の動的なツールはスレッドの作成時に登録し、分岐と再開で引き継ぐ。既存のスレッドを再開するときに動的なツールは追加できない
 - ランナーは Codex で会話の実行を開くたびに、計画と履歴のツールを MCP サーバー `sukuna_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `sukuna_import` に登録する (`features/agent.md`「アプリのツール」)
-- ランナーは Codex で会話の実行を開くたびに、計画と履歴のツールを MCP サーバー `sukuna_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `sukuna_import` に登録する (`features/provider.md`「アプリのツール」)
 - Codex app-server 0.172.0 は、保存したスレッドを読み直すときに、`thread/resume` の応答より先にスレッドの知らせを配信できる。ランナーは子の起動を知らせた親の ID と、子の ID を保持する。応答で会話のスレッドと一致した親の子を、端末の停止対象に加える ([Codex の実装](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L4593-L4612))。
 - Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/agent.md`「Codex の出力の写し方」)。サブエージェントのスレッドのトークン数の知らせも、届いたときだけ数える。届かなければ数えず、利用量の画面に Codex のサブエージェントの行が出ない
 - Codex app-server 0.177.1 では、親の `thread/turns/list` に子の起動を示す `collabAgentToolCall` が残らないことがある。起動の確認には `subAgentActivity` の子の ID を使い、`thread/read` で役割と応答を確かめる (PoC `codex-harness-runtime-dir`)
-- Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/provider.md`「Codex の出力の写し方」)
+- Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/agent.md`「Codex の出力の写し方」)
 - Codex の `project_doc_max_bytes` はプロジェクトの指示文の量を制限する。題名の要約では、最後のユーザーメッセージの本文を資料として指定する
 - Codex の会話から作業中に分岐すると、実行途中のツールの呼び出しがどう写るかは分からない (FEASIBILITY.md「PoC 結果 > codex-app-server」)
 - Codex の app-server では、動的なツール (`dynamicTools`)、スレッドの途中からの分岐、バックグラウンドの端末の一覧と停止は実験扱いである。`initialize` で `experimentalApi` を宣言しないと断られる。選択式の質問 (`item/tool/requestUserInput`) は開発中の機能で、設定で有効にする。互換を約束する記述は無いので、`@openai/codex` の版を固定し、上げるときは手元の Codex CLI で確かめる (`features/runtime.md`「外界を使うテスト」)
@@ -656,7 +652,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - DeepSeek Harness の ACP は、発言をまとまってから送り、書きかけの文字を送らない。料金と番ごとのトークン数も送らない。会話の分岐と、発言の手前からの作り直しの口も無い (`features/deepseek-harness.md`「使えないもの」)
 - DeepSeek Harness の ACP には、選択式の質問の口が無い。開発者への質問は、アプリのツールの質問だけを使う
 - DeepSeek Harness は、記録した接続先の定義が設定に無いと、その会話を再開できない。接続先の定義は開発者の `~/.dsh` にあり、アプリは書き換えない (PoC `dsh-acp`)
-- Codex の app-server は料金を知らせない。Codex の会話の料金は null で記録し、料金の目安に数えない (`features/provider.md`)
+- Codex の app-server は料金を知らせない。Codex の会話の料金は null で記録し、料金の目安に数えない (`features/agent.md`)
 - Codex の停止 (`turn/interrupt`) は番を止めるが、実行中のコマンドのプロセスはバックグラウンドの端末として残る。停止では、残った端末も止める (PoC `codex-app-server`)
 - Codex で、端末用に入れたプラグインのスキルを止めるには、スキルのパスごとの設定 (`skills.config`) を使う。プラグインの名前で止める設定 (`plugins."<名前>@<marketplace>".enabled`) を起動の引数で渡しても、スキルの一覧から消えない (PoC `codex-app-server`)
 - Agent SDK の停止は、入力を流れとして渡した実行でだけ使える。バックグラウンドへ移ったコマンドは停止では止まらず、終わると AI の番が自動で始まる。停止の操作では、動いているバックグラウンドのタスクも止める (PoC `agent-sdk-interrupt`)
@@ -674,7 +670,6 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Claude Code の会話の記録は、既定で 30 日後に消える。会話の実行には SDK の `settings: { cleanupPeriodDays: 36500 }` を渡し、保存期間を 36,500 日にする。ユーザーの設定ファイルは書き換えない。`0` は無効なので使わない (PoC `session-retention`)
 - 作業中の会話から分岐すると、実行途中のツールの呼び出しが「中断され結果不明」として分岐した側に写る (PoC `agent-sdk-thread`)
 - 利用枠切れは、利用枠の状態を知らせるイベントの「上限に達した」で判定する。Codex では、番の失敗の種類 (`usageLimitExceeded`) から同じイベントを作って判定する (`features/agent.md`「利用枠」)。発言に付くエラーの種類だけでは判定しない (クレジット不足にも同じ種類が付く)。超過分の利用が許可されているときは利用枠切れと扱わない。クレジットの購入が要る場合は、時刻を待っても戻らないので自動では再開しない。戻る時刻は秒単位で、省略されることがある。無いときは 15 分ごとに再開を試みる (PoC `usage-limit-detect`)
-- 利用枠切れは、利用枠の状態を知らせるイベントの「上限に達した」で判定する。Codex では、番の失敗の種類 (`usageLimitExceeded`) から同じイベントを作って判定する (`features/provider.md`「利用枠」)。発言に付くエラーの種類だけでは判定しない (クレジット不足にも同じ種類が付く)。超過分の利用が許可されているときは利用枠切れと扱わない。クレジットの購入が要る場合は、時刻を待っても戻らないので自動では再開しない。戻る時刻は秒単位で、省略されることがある。無いときは 15 分ごとに再開を試みる (PoC `usage-limit-detect`)
 - 上限に達したときのイベントの実物は、まだ観測していない。実装の初期にログへ残し、上の判定を実物で確かめる
 - 利用枠の状態を知らせるイベントは、使用率が閾値を超えたときにしか届かない。ステータス行に使用率を常に出すため、Agent SDK の実験的な利用量の問い合わせを使う。予告なく変わる関数なので、失敗しても値の更新が止まるだけで済むように作る (`features/status-line.md`「利用枠の取り方」、PoC `status-line-sources`)
 - ブラウザと Node.js の `setTimeout` は、2^31-1 ms (約 24.8 日) を超える待ちを渡すと、すぐに起きる。遠い時刻を待つタイマーは、待ちを 2^31-1 ms で切り、起きたら残りの待ちで仕掛け直す ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout#maximum_delay_value)、[Node.js](https://nodejs.org/api/timers.html#settimeoutcallback-delay-args))
@@ -682,7 +677,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - SWR では、キャッシュを提供する部品を外した後に、そのキャッシュの `mutate` を呼ぶと例外が起きる。ワークスペースを切り替えた後に元の設定の応答が届いたら、キャッシュを更新せずに捨てる
 - SWR は同じキーへの再訪で、前に取得した画面を先に出してから読み直す。既定では、2 秒以内の再訪で読み直しも省く。開いた時点の状態で会話の位置を決める画面は、開くたびに再取得し、その初回取得の成功後に一度だけ位置を決める。開き直しで初めの形に戻す表示の状態 (ツールの結果の開閉など) は、画面を読み込む関数でも、その状態を表示する部品の描画の中でも戻さない。画面を離れるとき (右のウィンドウでは、表示がほかに替わったとき) に戻す ([SWR 公式ドキュメント](https://swr.vercel.app/docs/api#options))
 - SWR 2.5.1 で同じキーの要求が重なると、新しい要求が成功した後でも古い要求の失敗が `error` に残る。スマホの画面では、キーごとに最後に始めた要求の失敗だけを知らせる。`keepPreviousData` でキーをまたいで引き継げるのはデータだけなので、同じ担当の詳細を表示し続ける間は取得失敗も画面で保持する
-- SWR 2.5.1 は、キャッシュプロバイダーを作った `SWRConfig` が外れると、更新に必要な管理情報を破棄する。設定画面を離れたあとに届く保存や配信の結果を反映するため、プロジェクトの設定にはアプリ全体のキャッシュプロバイダーを使う。設定画面の読み込みとモデル一覧のキャッシュは、開くたびに作る ([SWR の公式ドキュメント](https://swr.vercel.app/ja/docs/advanced/cache))
+- SWR 2.5.1 は、キャッシュエージェントを作った `SWRConfig` が外れると、更新に必要な管理情報を破棄する。設定画面を離れたあとに届く保存や配信の結果を反映するため、プロジェクトの設定にはアプリ全体のキャッシュエージェントを使う。設定画面の読み込みとモデル一覧のキャッシュは、開くたびに作る ([SWR の公式ドキュメント](https://swr.vercel.app/ja/docs/advanced/cache))
 - SWR は既定で、ウィンドウにフォーカスが戻ったときにも画面を読み直す (`revalidateOnFocus`)。読み直すと、画面を読み込む関数が作り直したストアと props が、表示中の同じ部品に渡る。画面を離れていなくても、部品の ref の callback の後片付けと付け直しが走る。画面を離れたときの処理は、画面を離れると知らされたときだけ後片付けで行う。画面を読み込んだ時点の値を写して渡すと、キャッシュから描くときに古い値を使う。覚えておく値は、読む関数で渡す ([SWR 公式ドキュメント](https://swr.vercel.app/docs/api#options))
 - SWR 2.5.1 の既定のフォーカスの検知は、受け取ったイベントを `setTimeout` の待ち時間の引数に渡す。jsdom のテストで `window` に `focus` を送ると、Node が `TimeoutNaNWarning` を出す。テストでフォーカスによる読み直しを起こすときは、`SWRConfig` に `initFocus` を渡し、受け取った関数を呼ぶ
 - `@lezer/markdown` は `</details>` の次に空行がないと、続く本文も HTML ブロックに含める。原文からリンクを探すときは、解析用の文で折りたたみの開始行・見出し行・終了行をそれぞれ同じ長さの空白に置き換える。これで原文の行と桁を保てる (`features/markdown-fold.md`「折りたたむ範囲の判定」)

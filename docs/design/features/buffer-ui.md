@@ -138,6 +138,13 @@ type QuoteCardPart = {
   stale: boolean; // 古いファイルの引用。見出しに「箇所が古くなっています」を出す
   quote: Quote; // 移る先の引用 (`features/stock-thread.md`「引用の持ち方」)。ターミナルの引用ではボタンを出さない
 };
+type QuoteCardPart = {
+  itemId: string; // 送ったストックの件の id。zo と zc で開け閉めする囲みと、ジャンプの履歴で戻す行を見分ける
+  part: "head" | "body" | "more"; // 見出しの行、引用の行、「… 残り n 行」の行
+  last: boolean; // 囲みの最後の行 (下の枠と角を付ける)
+  stale: boolean; // 古いファイルの引用。見出しに「箇所が古くなっています」を出す
+  quote: Quote; // 移る先の引用 (`features/stock-thread.md`「引用の持ち方」)。ターミナルの引用ではボタンを出さない
+};
 ```
 
 - 会話の行は、元になったイベントの `seq` を持つ。読んでいた位置 (`features/recap.md`) は、カーソルの行の `seq` で決める
@@ -340,6 +347,8 @@ type BufferProps = {
 
 | 操作・状態 | 画面の変化 |
 | --- | --- |
+| Normal で `h` や `l` を押す | ブロックカーソルが文字に沿って移動する。同じ行の中で動く間も、カーソルの文字を見分けられる。Markdown として整えた行では、隠した記号を飛ばして見えている文字にだけ止まる (`features/files.md`「隠した記号とカーソル」) |
+| `v` を押す | カーソルの下の 1 文字が選ばれ、カーソル行を示す背景が消える。Markdown として整えた行は、選択がかかるあいだ、記号を含むソースの文字で出る (`features/files.md`「記号を出す行」) |
 | Normal で `h` や `l` を押す | ブロックカーソルが文字に沿って移動する。同じ行の中で動く間も、カーソルの文字を見分けられる。Markdown として整えた行では、隠した記号を飛ばして見えている文字にだけ止まる (`features/files.md`「隠した記号とカーソル」) |
 | `v` を押す | カーソルの下の 1 文字が選ばれ、カーソル行を示す背景が消える。Markdown として整えた行は、選択がかかるあいだ、記号を含むソースの文字で出る (`features/files.md`「記号を出す行」) |
 | Normal で `h` や `l` を押す | ブロックカーソルが文字に沿って移動する。同じ行の中で動く間も、カーソルの文字を見分けられる |
@@ -1062,7 +1071,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
 - 会話の設定は `features/agent.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
-- 会話の設定は `features/provider.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
 - 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 切り替えの窓は `features/switcher.md`

@@ -249,7 +249,6 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 | 候補の応答の型 | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | 候補の組み立て → workspaces, projects, conversations, worktrees。一覧のカードの組み立てを使う | ユースケース | `src/server/modules/inbox/usecase/build-switcher.ts` | 作る |
 | 会話の作業場所の名前とエージェント、ワークスペースの一覧の読み取り。配信の部品が一覧の読み取りを包むときも、この読み取りをそのまま渡す | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/ws-hub.ts` | 足す |
-| 会話の作業場所の名前とプロバイダー、ワークスペースの一覧の読み取り。配信の部品が一覧の読み取りを包むときも、この読み取りをそのまま渡す | インフラ | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/ws-hub.ts` | 足す |
 | `GET /api/switcher` の経路 | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 候補の取得 | API クライアント | `src/front/lib/switcher/api.ts` | 作る |
 | 切り替えの窓の遷移 | ドメイン | `src/front/lib/switcher/transition.ts` | 作る |
