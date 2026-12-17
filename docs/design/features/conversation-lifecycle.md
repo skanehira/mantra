@@ -104,7 +104,7 @@
 - 画面は UI_SKETCH.html の `pc-conv--close` (閉じる前の確認)、`pc-home--close` (一覧のカードの `dd` から出した閉じる前の確認)、`pc-convs` (会話とスレッドの一覧)、`pc-search` (会話の検索) を手本にする
 - 会話とスレッドの一覧と、会話の検索の結果は、行を選んで開くか操作するだけなので、部品のウィンドウで作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。行番号は出さず、カーソルは行の単位で動く
 - スレッドの行の Enter で右に出すスレッドの本文は、バッファのウィンドウである。その作りは `features/conversation.md` が持つ
-- 本書のキーとコマンドは `features/buffer-ui.md` の表にある: Space z と `:close` (締めくくる)、`dd` (行の対象を取り消す・消す。一覧・ツリー・プロジェクトの画面の会話の行では締めくくる)、Space b と `:convs` (一覧)、Space f と `:find` (検索)
+- 本書のキーとコマンドは `features/buffer-ui.md` の表にある: Space z と `:close` (締めくくる)、`dd` (行の対象を削除する・消す。一覧・ツリー・プロジェクトの画面の会話の行では締めくくる)、Space b と `:convs` (一覧)、Space f と `:find` (検索)
 
 ### 閉じる前の確認
 

@@ -374,6 +374,7 @@ type BufferProps = {
 - `speaker` (発言者の札)、`separator` (区切り)、`colhead` (列の見出し)
 - 開く先 (`target`) の無い `heading` と `section`
 - 文字が空白だけの行 (`skeleton` は除く)
+- 置けない行の印 (`unplaceable`) を付けた行 (例: ストックの一覧の 1 件の本文と引用の段)
 
 カーソルの動きは次のとおりにする。
 
@@ -799,8 +800,8 @@ type KeymapEntry = {
 | Esc、Ctrl+[、`q` | `image.close` | 画像のモーダルを閉じる | 画像のモーダル | `buffer-ui` |
 | `i` / `a` | `prompt.open` | 入力欄を開く。値の欄では、入力欄を開かずに値を書く | Normal | `buffer-ui` (開く)、各機能 (送り先) |
 | `Ctrl+a` / `Ctrl+x` | `field.increment` / `field.decrement` | 値の欄の数を増やす / 減らす。選択肢の欄では次 / 前の選択肢に替える | Normal (設定の数と単一選択) | `buffer-ui` |
-| `dd` | `item.delete` | 対象を取り消す・消す。左のツリーではフォーカスのある対象に使う | Normal | 各機能 |
-| `cc` | `item.edit` | 行の対象を直す | Normal | 各機能 |
+| `dd` | `item.delete` | 対象を削除する・消す。左のツリーではフォーカスのある対象に使う | Normal | 各機能 |
+| `cc` | `item.edit` | 行の対象を編集する | Normal | 各機能 |
 | `u` | `item.undo` | 取り消しを戻す | Normal | 各機能 |
 | `]c` / `[c` | `mark.next` / `mark.prev` | 次 / 前の印へ | Normal | `stock-thread` |
 | `]t` / `[t` | `timeline.next` / `timeline.prev` | 次 / 前のタスクの木を出す | Normal (タイムライン) | `work-monitor` |
