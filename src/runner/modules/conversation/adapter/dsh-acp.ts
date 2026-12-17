@@ -53,6 +53,52 @@ function skillFiles(directory: string) {
     .filter(file);
 }
 
+function claudeHome(options: Options) {
+  return join(options.env.CLAUDE_CONFIG_DIR ?? options.home, ".claude");
+}
+
+/**
+ * dsh のスキルの置き場所のうち、Claude Code のプラグインの今の版のディレクトリ (`<キャッシュ>/<マーケット>/<プラグイン>/<版>`) を返す。
+ * Claude Code は版を入れ替えると前の版を消さず、`.orphaned_at` を置いて古い版にする。それがある版は除く。
+ * dsh は置き場所の直下と `<名前>/SKILL.md` の 2 階層だけを読むので、この下の `skills` を
+ * `customSkillDirs` に渡す。一覧の呼び出しも同じ `skills` を読み、実行と名前が食い違わないようにする。
+ */
+function claudeSkillRoots(options: Options) {
+  const cache = join(claudeHome(options), "plugins", "cache");
+  let markets: string[];
+  try {
+    markets = readdirSync(cache);
+  } catch {
+    return [];
+  }
+  const isDirectory = (path: string) =>
+    statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  const roots = markets.flatMap((market) => {
+    if (!isDirectory(join(cache, market))) return [];
+    return readdirSync(join(cache, market)).flatMap((plugin) => {
+      const path = join(cache, market, plugin);
+      if (!isDirectory(path)) return [];
+      return readdirSync(path)
+        .filter((version) => !file(join(path, version, ".orphaned_at")))
+        .map((version) => join(path, version))
+        .filter(isDirectory);
+    });
+  });
+  return roots.sort();
+}
+
+function remember(entries: Map<string, Command>, path: string) {
+  const header = readFileSync(path, "utf8").match(
+    /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/,
+  )?.[1];
+  if (!header) return;
+  const doc = parseDocument(header);
+  const name = doc.get("name");
+  const description = doc.get("description");
+  if (typeof name === "string" && name && !entries.has(name) && typeof description === "string")
+    entries.set(name, { name, description });
+}
+
 function skills(options: Options, { cwd, harness }: Parameters<AgentPort["commands"]>[0]) {
   const roots: string[] = [];
   for (let dir = cwd; ; dir = dirname(dir)) {
@@ -63,21 +109,16 @@ function skills(options: Options, { cwd, harness }: Parameters<AgentPort["comman
     if (dir === dirname(dir)) break;
   }
   if (harness) roots.push(harness.path);
+  // dsh は置き場所の下の `skills` を読む。Claude Code のプラグインはその `skills` を
+  // `customSkillDirs` に渡すので、一覧では置き場所そのものとして読む
+  const claude = claudeSkillRoots(options).map((root) => join(root, "skills"));
   roots.push(dshHome(options), join(options.home, ".agents"));
   const entries = new Map<string, Command>();
-  for (const root of roots) {
-    for (const path of skillFiles(join(root, "skills"))) {
-      const header = readFileSync(path, "utf8").match(
-        /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/,
-      )?.[1];
-      if (!header) continue;
-      const doc = parseDocument(header);
-      const name = doc.get("name");
-      const description = doc.get("description");
-      if (typeof name === "string" && name && !entries.has(name) && typeof description === "string")
-        entries.set(name, { name, description });
-    }
-  }
+  const scan = (root: string) => {
+    for (const path of skillFiles(root)) remember(entries, path);
+  };
+  for (const root of roots) scan(join(root, "skills"));
+  claude.forEach(scan);
   return [...entries.values()];
 }
 
@@ -298,10 +339,16 @@ class DshSession implements AgentSession {
     const rows: unknown[] = [
       { id: "acp", config: { provider: withPermissions(route.provider), model: route.model } },
     ];
-    if (harness)
+    const roots = claudeSkillRoots(options);
+    if (harness || roots.length)
       rows.push({
         id: "skill-filesystem",
-        config: { customSkillDirs: [join(harness.path, "skills")] },
+        config: {
+          customSkillDirs: [
+            ...(harness ? [join(harness.path, "skills")] : []),
+            ...roots.map((root) => join(root, "skills")),
+          ],
+        },
       });
     rows.push({
       id: "system-prompt",
