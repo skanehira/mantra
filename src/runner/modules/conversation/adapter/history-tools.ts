@@ -80,7 +80,8 @@ export function registerHistoryTools(
     alwaysLoad: true,
     autoAllow: true,
     async handler(value, { conversationId }) {
-      const parsed = read.safeParse(value);
+      // 中継は入力を検査しないので、ほかのツールと同じく形を変える処理もここで通す
+      const parsed = value === null ? read.safeParse({}) : read.safeParse(value);
       if (!parsed.success) return invalid(parsed.error.issues[0]!.message);
       const { seq, offset } = parsed.data;
       try {

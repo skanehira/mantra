@@ -158,3 +158,64 @@ it("催促の入口はトークンの実行のセッションにだけ答え、�
   bridge.closeReminders(run);
   expect((await post({ sessionId: "real", event: "request" })).status).toBe(401);
 });
+
+it("中継は入力を検査せず、ツールの処理に渡して理由の文をそのまま返す", async () => {
+  const app = new Hono();
+  const bridge = createTimelineMcp(
+    "/tmp/runner.sock",
+    "/app/relay.mjs",
+    "/path/node",
+    () => "token",
+  );
+  bridge.register(app);
+  const ask: AppTool = {
+    name: "ask_developer",
+    description: "質問を渡す",
+    input: { questions: [] as never },
+    alwaysLoad: true,
+    handler: async (value) => ({
+      text: JSON.stringify(value),
+      isError: value === null,
+    }),
+  };
+  const config = bridge.open(
+    {
+      cwd: "/app",
+      apiProvider: null,
+      agent: "dsh",
+      resume: true,
+      sessionId: "session",
+      model: null,
+      permissionMode: "default",
+      appendSystemPrompt: "",
+      context: { conversationId: "c", projectId: "project", issueId: null },
+      appTools: [ask],
+      onQuestion: async () => ({}),
+      onPermission: async () => ({ behavior: "allow" }),
+    },
+    "sukuna",
+  );
+  const call = async (body: unknown) => {
+    const response = await app.request("/timeline-mcp/tools", {
+      method: "POST",
+      headers: { "x-sukuna-timeline-token": config.env[timelineMcpTokenKey]! },
+      body: JSON.stringify(body),
+    });
+    return response.json();
+  };
+  expect(await call({ name: "ask_developer", arguments: { unknown: true } })).toEqual({
+    isError: false,
+    content: [{ type: "text", text: '{"unknown":true}' }],
+    structuredContent: { sukunaAccepted: true },
+  });
+  expect(await call({ name: "ask_developer" })).toEqual({
+    isError: false,
+    content: [{ type: "text", text: "{}" }],
+    structuredContent: { sukunaAccepted: true },
+  });
+  expect(await call({ arguments: "no name" })).toEqual({
+    isError: true,
+    content: [{ type: "text", text: "このツールは使えません。" }],
+    structuredContent: { sukunaAccepted: false },
+  });
+});

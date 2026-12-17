@@ -10,7 +10,7 @@ const refused = {
   text: "questions には 1〜20 件の質問を入れ、text は 1〜2,000 字にしてください。",
   isError: true,
 };
-const schema = z.strictObject(askDeveloperInput);
+const schema = z.object(askDeveloperInput);
 
 export function registerAskTool(registry: AppToolRegistry): void {
   registry.register(

@@ -3,7 +3,7 @@ import { issueToolSchemas } from "../issue/schema";
 
 export const askDeveloperInput = {
   questions: z
-    .array(z.strictObject({ text: z.string().min(1).max(2000) }))
+    .array(z.object({ text: z.string().min(1).max(2000) }))
     .min(1)
     .max(20),
 };
@@ -16,7 +16,7 @@ export type QuestionToolUse = {
 };
 export type QuestionToolResult = { tool_use_id: string; is_error: boolean };
 
-const askDeveloperSchema = z.strictObject(askDeveloperInput);
+const askDeveloperSchema = z.object(askDeveloperInput);
 
 export function toolQuestionTexts(use: Omit<QuestionToolUse, "tool_use_id">): string[] | null {
   if (use.parent_tool_use_id !== null) return null;
