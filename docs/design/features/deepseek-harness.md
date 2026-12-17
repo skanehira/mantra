@@ -99,16 +99,18 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 
 ### 設定の層
 
-ランナーは、プロセスを起動するたびに、dsh の設定の層を YAML のファイルに書き、`--patch` で渡す。置き場所はランナーの状態のディレクトリの下 (`<XDG_STATE_HOME>/sukuna/dsh/patch-<実行の ID>.yml`) で、実行を閉じるときに消す。層に書くのは次の 4 つだけである。
+ランナーは、プロセスを起動するたびに、dsh の設定の層を YAML のファイルに書き、`--patch` で渡す。置き場所はランナーの状態のディレクトリの下 (`<XDG_STATE_HOME>/sukuna/dsh/patch-<実行の ID>.yml`) で、実行を閉じるときに消す。会話の実行に渡す設定は次のとおりである。
 
 | 書くもの | 中身 |
 | --- | --- |
 | 新しい会話の接続先とモデル | ACP の設定の行 (`id: acp`) の `config.provider` と `config.model` に、会話の API プロバイダーの dsh の接続先とモデルを書く。dsh は 2 つの両方を求める。モデルの決め方は「API プロバイダーとモデルの写し方」に従う。モデルの一覧を取る起動では書かない (`features/agent.md`「モデルの一覧」) |
-| クラウドの接続先のキーの名前 | 開発者の `~/.dsh/cordis.patch.yml` に接続先 `ollama-cloud` の定義が無ければ、その `apiKeyEnv` を `OLLAMA_CLOUD_API_KEY` にする。定義があれば書かない。`deepseek-official` は dsh の既定 (`DEEPSEEK_API_KEY`) のままにし、書かない |
+| 主の AI の権限 | ACP の設定を読むときに「許可の扱い」の処理を登録する。モデルの一覧を取る起動では指示を送らないので登録しない |
+| クラウドの接続先のキーの名前 | dsh の設定に接続先 `ollama-cloud` の定義が無いときだけ、`apiKeyEnv` に `OLLAMA_CLOUD_API_KEY` を指定する。`deepseek-official` は dsh の既定 (`DEEPSEEK_API_KEY`) のままにし、書かない |
 | ハーネスのスキルの置き場所 | ハーネスの版があれば、スキルの設定の行 (`id: skill-filesystem`) の `config.customSkillDirs` を `[<ランタイムのディレクトリ>/skills]` にする (下の「ハーネスの渡し方」)。この行を上書きすると、`~/.dsh` に書いた同じ行の設定は置き換わる |
 | 追加の指示 | システムプロンプトの設定の行 (`id: system-prompt`) の `config.personaSuffix` に、`OpenParams.appendSystemPrompt` を書く。この値はテンプレートで、`{{` は変数として読まれるので、`{{` は `{ {` に置き換えて書く。この行を上書きすると、同じ行の設定がまるごと置き換わる。そのため、ACP のプロファイルの既定の `personaPrefix` (`You are a coding agent powered by the {{model}} model.`) も同じ行に書き直す |
 
-- 接続先 `spark` の定義 (`baseURL`・モデル・コンテキストの上限) は、開発者の `~/.dsh/cordis.patch.yml` にあるものを使う。アプリの層では書かない
+- dsh は `llm-pi-ai` の `config` 全体を置き換える。そのため、モデルの一覧、会話、ヘッドレスのどの起動でも、dsh の YAML 式 (`!!js`) で元の設定を読み込む。式に指示やキーの値を埋め込まない
+- dsh は起動するプロファイルの設定にホームの設定を重ねる。プロファイルは `acp` か `headless` である。設定ファイルは `~/.dsh/profiles/<プロファイル>/cordis.patch.yml` と `~/.dsh/cordis.patch.yml` である。式では `--patch` の層を除いて、自分自身の読み込みを防ぐ。`spark` など既存の接続先の定義はそのまま使う
 - キーの値は層に書かない。dsh は、起動時の環境変数、`~/.dsh/.credentials.yaml`、作業ディレクトリの `.env`、`~/.dsh/.env` の順にキーを探す
 
 決定: 追加の指示は、システムプロンプトの末尾に足す設定 (`personaSuffix`) で渡す
@@ -118,8 +120,6 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 決定: 接続先の定義は開発者の dsh の設定に任せ、アプリの層には既定の接続先とキーの名前だけを書く
 理由: DGX Spark は同時に 1 つの系統しか配信せず、系統を替えるとモデルの名前が変わる。開発者は端末の dsh で使う定義を `~/.dsh` で直している。アプリが同じ定義を別に持つと、系統を替えたときに 2 か所を直すことになる
 採らなかった案: アプリの層で 3 つの接続先をすべて定義する (定義がずれる。キーの無い接続先を定義すると、dsh は選択肢から外すので、定義しても選べない)
-
-<!-- POC_NEEDED: id=dsh-skill-dirs, scope=customSkillDirs で渡したハーネスの dsh/skills のスキルを ACP の dsh が読み、名前で起動できること, risk=medium, blocker=false -->
 
 ### API プロバイダーとモデルの写し方
 
@@ -147,15 +147,17 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 | `acceptEdits` | `workspace-write` | サンドボックスが断った操作 (作業ディレクトリの外への書き込みなど) を、AI が改めて許可を求めたとき。作業ディレクトリの中のコマンドは確認なしで動く |
 | `default` | `read-only` | サンドボックスが断った操作 (ファイルの書き込みなど) を、AI が改めて許可を求めたとき |
 
+- ランナーは、実行を開くたびにプロジェクトの現在の許可の扱いを渡す。dsh は新しい会話の開始時に既定の権限を設定し、再開時には保存した権限を復元する。どちらの場合も、その直後に設定の層で登録した処理を実行する
+- 主の AI を作るときの通知 (`agent/created`) を受けたら、`permissionPresets.set` で表のプリセットを適用する。サブエージェントの権限は変えない
+- プリセット名とサンドボックスのモードが表の値に一致することを確かめる。承認の方針は `danger-full-access` なら `never`、ほかは `ask` と照合する。適用できないか、いずれかが一致しなければ、指示を処理する前に実行を失敗にする
 - dsh のサンドボックスは、断った操作をそのままでは実行しない。許可の確認が出るのは、AI がサンドボックスの外で実行するよう求めたときだけである。AI が求めずに別のやり方に替えたときは、確認は出ない
+- `read-only` で書き込みの許可を拒否すると、ファイルは作られない。`workspace-write` では作業ディレクトリ内でコマンドの実行と編集ができる (FEASIBILITY.md「PoC 結果 > dsh-permission-modes」)
 
 決定: 許可の扱いの 3 つの値を、dsh の権限のプリセットに写す
 理由: 開発者は、エージェントを替えても同じ値を選べる。dsh のプリセットは Codex のサンドボックスと同じ 3 段で、Codex の写し方と揃う
 採らなかった案: エージェントごとに別の許可の扱いの値を持つ (エージェントを替えるたびに選び直しが要る)。`acceptEdits` を `read-only` に写して、コマンドにも確認を出す (作業ディレクトリの中の書き込みにも確認が要り、「編集だけ確認しない」にならない)
 
 Claude Code と Codex の `acceptEdits` は、作業ディレクトリの中のコマンドにも確認を出す。dsh の `acceptEdits` は出さない。この違いは設定の画面には出さない。
-
-<!-- POC_NEEDED: id=dsh-permission-modes, scope=read-only と workspace-write で、作業ディレクトリの中の書き込みが断られたあと AI が許可を求め、確認が出ること, risk=medium, blocker=false -->
 
 ### 操作の作り
 
@@ -244,7 +246,7 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 
 渡すものの表は `features/harness.md`「実行に渡すもの」が正本である。以下の `<ランタイムのディレクトリ>` は `<版のディレクトリ>/dsh` で、無い古い版では版のディレクトリである。dsh の実物は、`<ランタイムのディレクトリ>/skills` を「設定の層」のスキルの置き場所に足し、プリセットの層を `--patch` で渡す。
 
-- dsh はスキルを接頭辞の無い名前で読む。ハーネスの追加の指示は `features/harness.md`「ハーネスの追加の指示」の dsh 向けの文を使う
+- dsh は `customSkillDirs` のスキルを接頭辞の無い名前で読む (FEASIBILITY.md「PoC 結果 > dsh-skill-dirs」)。ハーネスの追加の指示は `features/harness.md`「ハーネスの追加の指示」の dsh 向けの文を使う
 - 端末用のハーネスのスキル (`~/.dsh/skills`、`~/.agents/skills` に置いたもの) は止めない。dsh は、同じ名前なら渡したハーネスのスキルを先に使う。プロジェクトの根の `.dsh/skills`・`.agents/skills` に同じ名前があれば、そちらが先になる
 - `init` の `plugins` には、ランタイムのディレクトリの `skills/` に `SKILL.md` が 1 つ以上あれば `{ name: OpenParams.harness.name, path: <ランタイムのディレクトリ>, version: OpenParams.harness.version }` を入れる。dsh が実際に読み込んだかは確かめない。使った版の記録は `features/harness.md`「使った版の記録」に従う
 - 自動フローの指示は、スキルを「Skill ツールで読み込んでください」と書く。dsh ではスキルのツールの名前が `skill` なので、dsh 向けのハーネスの追加の指示で読み替えを伝える (`features/harness.md`「ハーネスの追加の指示」)
@@ -257,8 +259,9 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 
 題名の要約、定期レポート、タスクの分類の振り分けは、dsh のヘッドレスの実行で 1 回だけ呼ぶ。
 
-- 起動は `<Node.js> <置き場所>/apps/cli/lib/bin.js --profile headless --json --patch <層のファイル> <prompt>` である。`cwd` はランナーの状態のディレクトリ (`<XDG_STATE_HOME>/sukuna/dsh/once`) にする。`DSH_PERMISSION_MODE` は `read-only` にする
-- 層に書くのは、ヘッドレスの既定のモデルの行 (`agent-default-model`) の接続先とモデルと effort と、「設定の層」のクラウドの接続先のキーの名前の 2 つである。スキルの置き場所と追加の指示は書かない。既定のモデルの値は `features/agent.md`「エージェントとモデルの選び方」の小さいモデルに従う。`CompleteParams.system` は、`prompt` の先頭に置く
+- 起動は `<Node.js> <置き場所>/apps/cli/lib/bin.js --profile headless --patch <層のファイル> --json <prompt>` である。`cwd` はランナーの状態のディレクトリ (`<XDG_STATE_HOME>/sukuna/dsh/once`) にする。`DSH_PERMISSION_MODE` は `read-only` にする
+- ヘッドレスの実行の行 (`headless-runner`) で、起動時の指示と JSON 出力の指定を受け取る。「許可の扱い」と同じ処理を登録し、`read-only` を適用する
+- 層には「設定の層」のクラウドの接続先のキーの名前も書く。既定のモデルの行 (`agent-default-model`) には接続先、モデル、effort を書く。スキルの置き場所と追加の指示は書かない。既定のモデルの値は `features/agent.md`「エージェントとモデルの選び方」の小さいモデルに従う。`CompleteParams.system` は、`prompt` の先頭に置く
 - ヘッドレスの実行は `~/.dsh/.credentials.yaml` を読まない。クラウドの API プロバイダーの会話の題名と定期レポートは、キーを環境変数か `~/.dsh/.env` に置いたときだけ作れる。読めなければ失敗を返し、題名と定期レポートは 1 回きりの呼び出しの失敗の扱いに従う
 - ヘッドレスの実行もツールを持ち、`~/.dsh` に会話の記録を残す。ツールは外さない。`read-only` で書き込みを止める
 - 標準出力の JSON Lines を読み、`final` の `text` を返す。`Completion.usage` の入力と出力は、最後の `step_end` の `usage` から返す。読めなければ 0 を返す。キャッシュの作成と読み取りは 0、`costUsd` は null、`model` は層に書いたモデルの名前を返す (`features/runtime.md`「Agent SDK を包む Port」)
@@ -310,6 +313,7 @@ dsh: {
 | ACP の知らせを `AgentOutput` に写す (「ACP の出力の写し方」) | アダプター | `src/runner/modules/conversation/adapter/dsh-mapping.ts` | 作る |
 | ACP の知らせと要求の Zod のスキーマ (使う項目だけ。知らない項目を許す) | アダプター | `src/runner/modules/conversation/adapter/dsh-protocol.ts` | 作る |
 | dsh の子プロセスの PID の記録と、再起動のときの止め方 | アダプター | `src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
+| dsh の実行が終了したときの許可待ちの解除 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | アプリのツールをすべて公開する中継の口 | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 | 置き場所の検査と状態の文 → settings | ユースケース | `src/runner/modules/conversation/usecase/dsh-status.ts` | 作る |
 | ランナーの `GET /dsh/status` | アダプター | `src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/shared/ipc.ts` | 足す |
@@ -346,6 +350,6 @@ dsh: {
 | （US-094）DeepSeek Harness の会話を止めてから続きを送ると、同じ会話の文脈で AI が続ける | 単体 |
 | （US-094）DeepSeek Harness の会話の題名は、Claude Code を呼ばずに DeepSeek Harness で作られる | 単体 |
 
-- 単体は、dsh の代わりに ACP を話す偽のプロセス (台本どおりに知らせを返す Node.js のスクリプト) を起動して確かめる。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)
+- 単体は、dsh の起動を偽のプロセスに差し替える。テスト内の Node.js のストリームを通して、台本どおりに ACP の通知と要求を送る。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)
 
 E2E 対象動線: なし (画面の操作は `features/agent.md` の E2E が通し、この機能は偽物のエージェントの裏にある実物の作りだけを持つ)

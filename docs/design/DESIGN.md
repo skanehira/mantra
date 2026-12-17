@@ -611,6 +611,11 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - Codex の会話から作業中に分岐すると、実行途中のツールの呼び出しがどう写るかは分からない (FEASIBILITY.md「PoC 結果 > codex-app-server」)
 - Codex の app-server では、動的なツール (`dynamicTools`)、スレッドの途中からの分岐、バックグラウンドの端末の一覧と停止は実験扱いである。`initialize` で `experimentalApi` を宣言しないと断られる。選択式の質問 (`item/tool/requestUserInput`) は開発中の機能で、設定で有効にする。互換を約束する記述は無いので、`@openai/codex` の版を固定し、上げるときは手元の Codex CLI で確かめる (`features/runtime.md`「外界を使うテスト」)
 - Codex の app-server は料金を知らせない。Codex の会話の料金は null で記録し、料金の目安に数えない (`features/agent.md`)
+- 手元の Apple Silicon Mac では、Nix の `nodejs-slim` 24.15.0 で DeepSeek Harness 0.2.2-rc.3 を起動できない。`node-addon-require-builtin unsupported` が出たら、ランナーに ACP の初期化が通る Node.js を使う (例は Vite+ の 26.15.0)
+- DeepSeek Harness の `--patch` は同じ行の `config` 全体を置き換える。接続先を足すときは、dsh がプロファイルとホームの設定を重ねた結果を使う (`features/deepseek-harness.md`「設定の層」)
+- DeepSeek Harness では、保存済みの権限や明示した既定のプリセットが `DSH_PERMISSION_MODE` より優先される。主の AI を作るたびに権限を適用し、指示を処理する前に設定と照合する (`features/deepseek-harness.md`「許可の扱い」)
+- Node.js の `readline` は入力ストリームの `error` を再び送る。子プロセスの出力を読むときは、ストリームと `readline` の両方でエラーを受け、終了処理を一度だけ行う
+- DeepSeek Harness のヘッドレス実行では `--patch` を `--json` の前に置く。後ろに置くと `unknown option '--patch'` で終了する
 - DeepSeek Harness の ACP は、発言をまとまってから送り、書きかけの文字を送らない。料金と番ごとのトークン数も送らない。会話の分岐と、発言の手前からの作り直しの口も無い (`features/deepseek-harness.md`「使えないもの」)
 - DeepSeek Harness の ACP には、選択式の質問の口が無い。開発者への質問は、アプリのツールの質問だけを使う
 - DeepSeek Harness は、記録した接続先の定義が設定に無いと、その会話を再開できない。接続先の定義は開発者の `~/.dsh` にあり、アプリは書き換えない (PoC `dsh-acp`)
