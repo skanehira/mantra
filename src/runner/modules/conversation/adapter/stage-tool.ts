@@ -1,16 +1,19 @@
 import { z } from "zod";
-import { conversationStages } from "../../../../shared/activity/stage";
-import type { ConversationStore } from "../domain/conversation-store";
+import {
+  conversationStages,
+  invalidConversationStageMessage,
+  type ConversationStage,
+} from "../../../../shared/activity/stage";
 import type { AppToolRegistry } from "../usecase/app-tool-registry";
 
-const input = { stage: z.enum(conversationStages) };
+const input = { stage: z.string() };
 const recorded = { text: "記録しました", isError: false };
+const stageSet: ReadonlySet<string> = new Set(conversationStages);
 
 export function registerStageTool(
   registry: AppToolRegistry,
   deps: {
-    store: Pick<ConversationStore, "transaction" | "conversationStage" | "saveConversationStage">;
-    now(): number;
+    report(conversationId: string, stage: ConversationStage): boolean;
     changed(id: string): void;
   },
 ): void {
@@ -18,25 +21,16 @@ export function registerStageTool(
     {
       name: "report_conversation_stage",
       description:
-        "この会話の工程 (reply / design / implement / review / pr / ci / merge) を sukuna に知らせます。sukuna は工程で一覧のカラムを決めます。",
+        "この会話の工程 (reply / design / design_review / implement / impl_review) を sukuna に知らせます。sukuna は工程で一覧のカラムを決めます。",
       input,
       alwaysLoad: true,
       autoAllow: true,
       handler: async (value, context) => {
         const parsed = z.object(input).safeParse(value);
-        if (!parsed.success)
-          return {
-            text: `stage には ${conversationStages.join("・")} のどれかを渡してください。`,
-            isError: true,
-          };
-        const { stage } = parsed.data;
-        const written = deps.store.transaction(() => {
-          const current = deps.store.conversationStage(context.conversationId);
-          if (current?.closedAt === null && (current.stage ?? "reply") === stage) return false;
-          deps.store.saveConversationStage(context.conversationId, stage, deps.now());
-          return true;
-        });
-        if (written) deps.changed(context.conversationId);
+        if (!parsed.success || !stageSet.has(parsed.data.stage))
+          return { text: invalidConversationStageMessage, isError: true };
+        if (deps.report(context.conversationId, parsed.data.stage as ConversationStage))
+          deps.changed(context.conversationId);
         return recorded;
       },
     },

@@ -51,6 +51,38 @@ export function conversationSection(
       return null;
   }
 }
+export type PullRequestSectionContext = {
+  stage: "reply" | "design" | "design_review" | "implement" | "impl_review" | "pr" | "merged";
+  farthest:
+    | "unreadable"
+    | "confirming"
+    | "excluded"
+    | "merged"
+    | "draft"
+    | "checks_failed"
+    | "checks_running"
+    | "changes_requested"
+    | "review_requested"
+    | "review_required"
+    | "merge_wait"
+    | null;
+};
+
+const prWaitingStages = new Set(["checks_running", "review_requested", "confirming"]);
+
+export function refineSectionWithPullRequest(
+  placement: RowPlacement | null,
+  context: PullRequestSectionContext,
+): RowPlacement | null {
+  if (placement === null || placement.section !== "instruction") return placement;
+  if (placement.reason !== "turn_ended" && placement.reason !== "stopped_by_user") return placement;
+  if (context.stage === "merged") return null;
+  if (context.stage !== "pr") return placement;
+  if (context.farthest !== null && prWaitingStages.has(context.farthest))
+    return { section: "working", reason: "pr_waiting" };
+  return placement;
+}
+
 export function issueSection(
   state: IssueState,
   stopReason: IssueStopReason | null,

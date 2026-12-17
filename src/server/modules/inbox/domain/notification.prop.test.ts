@@ -85,3 +85,56 @@ it.each([
     ).toBe(expected);
   },
 );
+
+it.each([
+  {
+    name: "工程が PR の会話は、既読 (unread が偽) でも指示待ちや判断待ちに入ると知らせる",
+    previous: undefined,
+    row: {
+      kind: "conversation" as const,
+      section: "instruction" as const,
+      reason: "turn_ended" as const,
+      unread: false,
+    },
+    options: { isPrStage: true },
+    expected: true,
+  },
+  {
+    name: "工程が PR でない会話は、既読 (unread が偽) なら知らせない",
+    previous: undefined,
+    row: {
+      kind: "conversation" as const,
+      section: "instruction" as const,
+      reason: "turn_ended" as const,
+      unread: false,
+    },
+    options: { isPrStage: false },
+    expected: false,
+  },
+  {
+    name: "pr_waiting から指示待ちに戻った row は、既読で stopped_by_user でも知らせる",
+    previous: "working" as const,
+    row: {
+      kind: "conversation" as const,
+      section: "instruction" as const,
+      reason: "stopped_by_user" as const,
+      unread: false,
+    },
+    options: { prWaitingToInstruction: true },
+    expected: true,
+  },
+  {
+    name: "pr_waiting から pr_waiting のままなら知らせない",
+    previous: "working" as const,
+    row: {
+      kind: "conversation" as const,
+      section: "working" as const,
+      reason: "pr_waiting" as const,
+      unread: false,
+    },
+    options: { prWaitingToInstruction: false },
+    expected: false,
+  },
+])("$name", ({ previous, row, options, expected }) => {
+  expect(startsNotification(previous, row, false, options)).toBe(expected);
+});

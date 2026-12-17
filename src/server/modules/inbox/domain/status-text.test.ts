@@ -40,7 +40,21 @@ it.each([
     "許可の確認: Bash(vp test)",
   ],
   ["turn_ended", { lastText: "AI の発言\n続き" }, "AI の発言", "AI の発言"],
+  [
+    "turn_ended",
+    { lastText: "AI の発言\n続き", pullRequests: "PR #12 · CI の失敗" },
+    "AI の発言",
+    "PR #12 · CI の失敗 · AI の発言",
+  ],
   ["stopped_by_user", {}, "止めました", ""],
+  [
+    "stopped_by_user",
+    { pullRequests: "PR #12 · CI の失敗" },
+    "止めました",
+    "PR #12 · CI の失敗 · 止めました",
+  ],
+  ["pr_waiting", {}, "", ""],
+  ["pr_waiting", { pullRequests: "PR #12 · CI の実行中" }, "PR #12 · CI の実行中", ""],
   [
     "restarted",
     {},

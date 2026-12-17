@@ -42,6 +42,17 @@ describe("ボードのカラムと記号", () => {
       boardPlacement("conversation", null, null, { category: "implement", closed: false }),
     ).toBeNull();
   });
+  it("セクションが無い開いた会話でも、工程の分類が完了なら完了のカラムに完了として出す", () => {
+    expect(boardPlacement("conversation", null, null, { category: "done", closed: false })).toEqual(
+      { column: "done", sign: "done" },
+    );
+  });
+  it("閉じた会話で工程の分類が PR なら、完了のカラムに完了として出す", () => {
+    expect(boardPlacement("conversation", null, null, { category: "pr", closed: true })).toEqual({
+      column: "done",
+      sign: "done",
+    });
+  });
 });
 
 describe("要対応のカードの止まっている段階", () => {

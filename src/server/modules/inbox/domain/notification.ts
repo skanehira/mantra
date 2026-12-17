@@ -17,12 +17,15 @@ export function startsNotification(
   previous: Section | undefined,
   row: Pick<InboxRow, "section" | "reason" | "kind" | "unread">,
   alreadyObserved = false,
+  options: { isPrStage?: boolean; prWaitingToInstruction?: boolean } = {},
 ): boolean {
+  if (alreadyObserved) return false;
+  if (options.prWaitingToInstruction)
+    return row.kind === "conversation" && row.reason !== "thread" && isWaiting(row.section);
   return (
-    !alreadyObserved &&
     row.reason !== "stopped_by_user" &&
     row.reason !== "thread" &&
-    (row.kind !== "conversation" || row.unread) &&
+    (row.kind !== "conversation" || row.unread || options.isPrStage === true) &&
     isWaiting(row.section) &&
     (!isWaiting(previous) || (previous === "instruction" && row.section === "decision"))
   );

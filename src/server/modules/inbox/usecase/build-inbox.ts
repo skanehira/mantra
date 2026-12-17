@@ -1,4 +1,5 @@
-import { objectOf, stageCategory } from "../../../../shared/activity/stage";
+import { decideConversationStage, objectOf } from "../../../../shared/activity/stage";
+import { pullRequestStageLine } from "../../../../shared/pull-request/pr-stage";
 import {
   compareClosedCards,
   compareInboxRows,
@@ -56,7 +57,7 @@ function placeCard(
   const { project } = relations;
   const issue = "state" in target ? target : null;
   const chat = issue === null ? (target as InboxConversation) : null;
-  const category = stageCategory(chat?.stage ?? null);
+  const category = chat === null ? "reply" : conversationCategory(chat);
   const row = refreshRow(relations, target, deps, flowPaused);
   const placement = boardPlacement(
     issue === null ? "conversation" : "issue",
@@ -105,6 +106,8 @@ function placeCard(
         row?.lastActivityAt ??
         (chat === null ? issueLastActivity(issue!, relations) : lastActivity(chat, relations)),
       closedAt: closed ? (issue ?? chat!).closedAt : null,
+      pullRequests: row?.pullRequests ?? closedPullRequestLine(chat),
+      mergedAt: mergedAtOf(chat),
       threadAnswers,
       activity: row?.activity ?? null,
       progress: null,
@@ -171,6 +174,36 @@ export async function buildInbox(
         };
       }),
   };
+}
+
+function conversationCategory(chat: InboxConversation) {
+  return decideConversationStage({
+    conversation: {
+      kind: chat.kind,
+      stage: chat.stage,
+      stageChangedAt: chat.stageChangedAt,
+      closedAt: chat.closedAt,
+    },
+    pullRequests: chat.pullRequests,
+    stageEvents: chat.stageEvents,
+  }).classification;
+}
+
+function closedPullRequestLine(chat: InboxConversation | null): string | null {
+  if (chat === null || chat.closedAt === null) return null;
+  const counted = chat.pullRequests.filter(
+    (pr) => pr.state !== "closed" && pr.state !== "not_found",
+  );
+  return pullRequestStageLine(counted);
+}
+
+function mergedAtOf(chat: InboxConversation | null): number | null {
+  if (chat === null || chat.closedAt !== null) return null;
+  const counted = chat.pullRequests.filter(
+    (pr) => pr.state !== "closed" && pr.state !== "not_found",
+  );
+  if (counted.length === 0 || !counted.every((pr) => pr.state === "merged")) return null;
+  return Math.max(...counted.map((pr) => pr.mergedAt ?? 0));
 }
 
 function findKeptWorktree(

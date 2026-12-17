@@ -131,6 +131,7 @@ type ConversationPart =
   | "background_wait"
   | "status_line"
   | "stage"
+  | "pull_requests"
   | "timeline"
   | "title";
 import { agentPrompt, restartDirectory, switchAgent } from "./switch-agent";

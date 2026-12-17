@@ -69,6 +69,13 @@ export interface ConversationRepository extends MessageRetractionReads {
   discardSecretAnswersBefore(id: string, agentRevision: number): void;
   reconcileSecretAnswers(id?: string): void;
   reopen(id: string): { reopened: string[]; stageCleared: string[] };
+  pullRequestState(id: string): { state: string | null }[];
+  stageEvents(id: string): { stage: string; at: number }[];
+  currentStage(
+    id: string,
+  ): { stage: string | null; stageChangedAt: number | null; closedAt: number | null } | null;
+  saveConversationStage(id: string, stage: string, at: number): void;
+  appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
 }
 export type ImageStorage = {
   save(

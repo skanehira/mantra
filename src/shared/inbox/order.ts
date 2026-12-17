@@ -20,9 +20,11 @@ export function compareUrgentCards(
     compareInboxRows(a, b)
   );
 }
+const completedAt = (card: { closedAt: number | null; mergedAt?: number | null }) =>
+  card.closedAt ?? card.mergedAt ?? 0;
 export function compareClosedCards(
-  a: { id: string; closedAt: number | null },
-  b: { id: string; closedAt: number | null },
+  a: { id: string; closedAt: number | null; mergedAt?: number | null },
+  b: { id: string; closedAt: number | null; mergedAt?: number | null },
 ): number {
-  return (b.closedAt ?? 0) - (a.closedAt ?? 0) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  return completedAt(b) - completedAt(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }

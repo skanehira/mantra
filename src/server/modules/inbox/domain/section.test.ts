@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   conversationSection,
   issueSection,
+  refineSectionWithPullRequest,
   threadNeedsDecision,
   type ConversationFacts,
 } from "./section";
@@ -17,6 +18,65 @@ const idle: ConversationFacts = {
   backgroundTasks: 0,
 };
 const row = (section: string, reason: string) => ({ section, reason });
+describe("PR の工程で待つ行", () => {
+  const instruction = row("instruction", "turn_ended") as {
+    section: "instruction";
+    reason: "turn_ended";
+  };
+  it.each(["checks_running", "review_requested", "confirming"] as const)(
+    "PR の工程でいちばん遠い PR の段階が %s なら、指示待ちの行を作業中 (pr_waiting) に決め直す",
+    (farthest) => {
+      expect(refineSectionWithPullRequest(instruction, { stage: "pr", farthest })).toEqual({
+        section: "working",
+        reason: "pr_waiting",
+      });
+    },
+  );
+  it.each([
+    "unreadable",
+    "draft",
+    "checks_failed",
+    "changes_requested",
+    "review_required",
+    "merge_wait",
+  ] as const)("PR の工程でも段階が %s なら指示待ちのまま", (farthest) => {
+    expect(refineSectionWithPullRequest(instruction, { stage: "pr", farthest })).toEqual(
+      instruction,
+    );
+  });
+  it("PR の工程で merge 済みなら、行のセクションを外す", () => {
+    expect(
+      refineSectionWithPullRequest(instruction, { stage: "merged", farthest: "merged" }),
+    ).toBeNull();
+  });
+  it("工程が PR でなければ指示待ちのまま", () => {
+    expect(
+      refineSectionWithPullRequest(instruction, { stage: "implement", farthest: null }),
+    ).toEqual(instruction);
+  });
+  it("判断待ちの行は決め直さない", () => {
+    const decision = row("decision", "question") as { section: "decision"; reason: "question" };
+    expect(
+      refineSectionWithPullRequest(decision, { stage: "pr", farthest: "checks_running" }),
+    ).toEqual(decision);
+  });
+  it("理由が turn_ended か stopped_by_user でなければ決め直さない", () => {
+    const working = row("working", "working") as { section: "working"; reason: "working" };
+    expect(refineSectionWithPullRequest(working, { stage: "merged", farthest: null })).toEqual(
+      working,
+    );
+  });
+  it("指示待ちの理由が stopped_by_user でも、PR の工程で待つ段階なら pr_waiting に決め直す", () => {
+    const stopped = row("instruction", "stopped_by_user") as {
+      section: "instruction";
+      reason: "stopped_by_user";
+    };
+    expect(
+      refineSectionWithPullRequest(stopped, { stage: "pr", farthest: "checks_running" }),
+    ).toEqual({ section: "working", reason: "pr_waiting" });
+  });
+});
+
 describe("一覧のセクション", () => {
   it.each([
     ["working", null, 0, row("working", "working")],

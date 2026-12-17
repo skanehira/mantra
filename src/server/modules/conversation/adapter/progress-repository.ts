@@ -4,6 +4,8 @@ import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/ope
 import {
   conversations,
   conversationEvents,
+  conversationPullRequests,
+  conversationStageEvents,
   issues,
   issueEvents,
 } from "../../../../shared/db/schema";
@@ -20,10 +22,33 @@ export function createProgressRepository(
   });
   return {
     findConversation: (id) =>
-      Result.fromThrowable(
-        () => db.select().from(conversations).where(eq(conversations.id, id)).get() ?? null,
-        failure,
-      )(),
+      Result.fromThrowable(() => {
+        const row = db.select().from(conversations).where(eq(conversations.id, id)).get();
+        if (row === undefined) return null;
+        const pullRequests = db
+          .select()
+          .from(conversationPullRequests)
+          .where(eq(conversationPullRequests.conversationId, id))
+          .all()
+          .map((pr) => ({
+            number: pr.number,
+            state: pr.state,
+            isDraft: pr.isDraft,
+            reviewDecision: pr.reviewDecision,
+            reviewRequested: pr.reviewRequested,
+            checks: pr.checks,
+            mergedAt: pr.mergedAt,
+            fetchError: pr.fetchError,
+          }));
+        const stageEvents = db
+          .select()
+          .from(conversationStageEvents)
+          .where(eq(conversationStageEvents.conversationId, id))
+          .orderBy(asc(conversationStageEvents.seq))
+          .all()
+          .map((event) => ({ stage: event.stage, at: event.at }));
+        return { ...row, pullRequests, stageEvents };
+      }, failure)(),
     findIssue: (id) =>
       Result.fromThrowable(
         () => db.select().from(issues).where(eq(issues.id, id)).get() ?? null,
@@ -37,7 +62,19 @@ export function createProgressRepository(
             .from(conversations)
             .where(eq(conversations.issueId, issueId))
             .orderBy(desc(conversations.id))
-            .all(),
+            .all()
+            .map((row) => ({
+              id: row.id,
+              kind: row.kind,
+              sessionId: row.sessionId,
+              cwd: row.cwd,
+              runState: row.runState,
+              stage: row.stage,
+              stageChangedAt: row.stageChangedAt,
+              closedAt: row.closedAt,
+              pullRequests: [],
+              stageEvents: [],
+            })),
         failure,
       )(),
     conversationEvents: (id) =>

@@ -198,5 +198,54 @@ agent.rules.push({
     { end: "success" },
   ],
 });
+const stageUrl = "https://github.com/example/shop-api/pull/42";
+const stageMergedMarker = join(cwd, ".git", "e2e-stage-merged");
+const stagePr = (merged) =>
+  JSON.stringify({
+    url: stageUrl,
+    number: 42,
+    state: merged ? "MERGED" : "OPEN",
+    isDraft: false,
+    reviewDecision: "",
+    reviewRequests: [],
+    mergedAt: merged ? "2099-01-01T00:00:00Z" : null,
+    headRefOid: "abcdef0123456789abcdef0123456789abcdef01",
+    statusCheckRollup: [
+      {
+        __typename: "CheckRun",
+        workflowName: "CI",
+        name: "test",
+        status: merged ? "COMPLETED" : "IN_PROGRESS",
+        conclusion: merged ? "SUCCESS" : null,
+        startedAt: "2026-12-01T09:00:00Z",
+      },
+    ],
+  });
+const stageView = `^pr view ${stageUrl} --json `;
+const gh = JSON.parse(readFileSync(join(root, "gh.json"), "utf8"));
+gh.responses.push(
+  response(stageView, stagePr(true), stageMergedMarker),
+  response(stageView, stagePr(false)),
+);
+writeFileSync(join(root, "gh.json"), JSON.stringify(gh));
+agent.rules.push(
+  {
+    match: "^実装して PR を作って$",
+    steps: [
+      { tool: "mcp__sukuna__report_conversation_stage", input: { stage: "implement" } },
+      { tool: "mcp__sukuna__report_pull_request", input: { url: stageUrl } },
+      { text: "実装して PR を作りました。" },
+      { end: "success" },
+    ],
+  },
+  {
+    match: "^PR を merge した$",
+    steps: [
+      { shell: `touch ${shellQuote(stageMergedMarker)}` },
+      { text: "merge しました。" },
+      { end: "success" },
+    ],
+  },
+);
 writeFileSync(join(root, "agent.json"), JSON.stringify(agent));
 writeFileSync(join(root, "pr-review.json"), JSON.stringify({ cwd, tree, branch, base, head, url }));

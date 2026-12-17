@@ -279,5 +279,44 @@ export function createConversationRepository(sqlite: Database.Database): Convers
       }
       return { reopened, stageCleared };
     },
+    pullRequestState: (id) =>
+      sqlite
+        .prepare(
+          "SELECT state FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
+        )
+        .all(id) as { state: string | null }[],
+    stageEvents: (id) =>
+      sqlite
+        .prepare(
+          "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
+        )
+        .all(id) as { stage: string; at: number }[],
+    currentStage: (id) =>
+      (sqlite
+        .prepare(
+          "SELECT stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt FROM conversations WHERE id = ?",
+        )
+        .get(id) as {
+        stage: string | null;
+        stageChangedAt: number | null;
+        closedAt: number | null;
+      } | null) ?? null,
+    saveConversationStage: (id, stage, at) => {
+      sqlite
+        .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")
+        .run(stage, at, id);
+    },
+    appendStageEvent: (id, stage, trigger, at) => {
+      const row = sqlite
+        .prepare(
+          "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
+        )
+        .get(id) as { seq: number };
+      sqlite
+        .prepare(
+          "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(id, row.seq, stage, trigger, at);
+    },
   };
 }

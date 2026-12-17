@@ -88,8 +88,13 @@ export function implementingWell(card: InboxCard, now: number): ImplementingWell
   const busy = card.reason === "working" || card.reason === "background_waiting";
   const stage = busy && card.activity ? stageText(card.activity, now) : null;
   const startedAt = card.tree?.startedAt ?? null;
+  const prWaiting = card.sign === "waiting" && card.pullRequests !== null;
   return {
-    sentence: busy ? (card.tree?.task ?? stage ?? card.status) : card.status,
+    sentence: busy
+      ? (card.tree?.task ?? stage ?? card.status)
+      : prWaiting
+        ? (card.pullRequests ?? card.status)
+        : card.status,
     progress:
       card.progress === null
         ? null
@@ -98,7 +103,9 @@ export function implementingWell(card: InboxCard, now: number): ImplementingWell
           : `${percent(card.progress)} · ${formatStageElapsed(startedAt, clock(now))}`,
     foot:
       card.reason === "working"
-        ? (card.activity?.lastAction ?? "")
+        ? card.pullRequests !== null
+          ? card.pullRequests
+          : (card.activity?.lastAction ?? "")
         : card.reason === "background_waiting"
           ? card.status
           : "",
@@ -110,7 +117,10 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
   const activity = card.reason === "working" ? card.activity : null;
   let status = card.status;
   if (column === "done")
-    status = `${card.sign === "withdrawn" ? "取り下げ" : "完了"} ${formatElapsed(card.closedAt ?? 0, clock(now))}`;
+    status =
+      card.closedAt === null && card.mergedAt !== null
+        ? `merge 済み ${formatElapsed(card.mergedAt, clock(now))}`
+        : `${card.sign === "withdrawn" ? "取り下げ" : "完了"} ${formatElapsed(card.closedAt ?? 0, clock(now))}`;
   else if (column === "draft")
     status = `下書き · ${formatElapsed(card.lastActivityAt, clock(now))}`;
   else if (column === "implementing") status = implementingWell(card, now).sentence;
@@ -120,14 +130,22 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
 
 function cardFoot(card: InboxCard, column: ColumnName, now: number): string {
   if (column === "urgent")
-    return [signWords[card.sign], card.stage, formatElapsed(card.lastActivityAt, clock(now))]
+    return [
+      card.pullRequests,
+      signWords[card.sign],
+      card.stage,
+      formatElapsed(card.lastActivityAt, clock(now)),
+    ]
       .filter(Boolean)
       .join(" ");
   if (column === "waiting" && card.children)
     return `子 ${card.children.closed}/${card.children.total} 完了`;
   if (column === "implementing") return implementingWell(card, now).foot;
-  if (column === "done" && card.keptWorktree)
-    return `worktree を残しました: ${card.keptWorktree.path}`;
+  if (column === "done") {
+    if (card.closedAt !== null && card.pullRequests !== null)
+      return `${card.pullRequests} PR を残して閉じた会話`;
+    if (card.keptWorktree) return `worktree を残しました: ${card.keptWorktree.path}`;
+  }
   return "";
 }
 

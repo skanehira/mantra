@@ -15,7 +15,12 @@ import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
 import type { IssueState, IssueStopReason } from "../issue/state";
-import type { ConversationStage } from "../activity/stage";
+import type {
+  ConversationStage,
+  ConversationStageEventStage,
+  StageTrigger,
+} from "../activity/stage";
+import type { PullRequestChecks, PullRequestState } from "../pull-request/pr-stage";
 import {
   check,
   index,
@@ -53,6 +58,7 @@ type WorktreeOrigin = "user" | "flow";
 type PermissionMode = "bypassPermissions" | "acceptEdits" | "default";
 
 type DesignMergeMode = "direct" | "pr";
+type PullRequestSource = "reported" | "branch";
 
 export const workspaces = sqliteTable(
   "workspaces",
@@ -142,6 +148,46 @@ export const conversations = sqliteTable(
     index("conversations_issue_id_index").on(table.issueId),
     index("conversations_parent_conversation_id_index").on(table.parentConversationId),
   ],
+);
+
+export const conversationPullRequests = sqliteTable(
+  "conversation_pull_requests",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    source: text("source").$type<PullRequestSource>().notNull(),
+    number: integer("number").notNull(),
+    state: text("state").$type<PullRequestState>(),
+    isDraft: integer("is_draft", { mode: "boolean" }).notNull().default(false),
+    reviewDecision: text("review_decision").notNull().default(""),
+    reviewRequested: integer("review_requested", { mode: "boolean" }).notNull().default(false),
+    checks: text("checks").$type<PullRequestChecks>(),
+    mergedAt: integer("merged_at"),
+    headCommit: text("head_commit"),
+    fetchedAt: integer("fetched_at"),
+    fetchError: text("fetch_error").notNull().default(""),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.url] }),
+    index("conversation_pull_requests_state_index").on(table.state),
+  ],
+);
+
+export const conversationStageEvents = sqliteTable(
+  "conversation_stage_events",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    stage: text("stage").$type<ConversationStageEventStage>().notNull(),
+    trigger: text("trigger").$type<StageTrigger>().notNull(),
+    at: integer("at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.seq] })],
 );
 
 export const cliSessionImports = sqliteTable(

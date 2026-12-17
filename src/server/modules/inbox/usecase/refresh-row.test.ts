@@ -32,6 +32,8 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
     closedAt: null,
     stage: null,
     stageChangedAt: null,
+    pullRequests: [],
+    stageEvents: [],
     backgroundWait,
     backgroundTasks: 0,
     events: [

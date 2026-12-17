@@ -1,5 +1,9 @@
 import { lastActionInTurn, toolTarget } from "../../../../shared/activity/last-action";
-import { resolveStage, objectOf } from "../../../../shared/activity/stage";
+import { decideConversationStage, objectOf, resolveStage } from "../../../../shared/activity/stage";
+import {
+  farthestPullRequest,
+  pullRequestStageLine,
+} from "../../../../shared/pull-request/pr-stage";
 import type { InboxRow } from "../../../../shared/inbox/schema";
 import type { InboxConversation, InboxDependencies, InboxIssue } from "../domain/ports";
 import type { ProjectRelations } from "../domain/project-relations";
@@ -13,7 +17,12 @@ import {
   threadAnswerCount,
   unreadConversation,
 } from "../domain/conversation";
-import { conversationSection, issueSection, threadNeedsDecision } from "../domain/section";
+import {
+  conversationSection,
+  issueSection,
+  refineSectionWithPullRequest,
+  threadNeedsDecision,
+} from "../domain/section";
 import { statusText, type StatusContext } from "../domain/status-text";
 
 export function refreshRow(
@@ -28,7 +37,20 @@ export function refreshRow(
     issue === null ? (target as InboxConversation) : assignedConversation(issue, relations);
   const threads = childThreads(conversation, relations);
   const attention = threads.find((t) => threadNeedsDecision(conversationFacts(t)));
-  const placement =
+  const decidedStage =
+    conversation === null
+      ? null
+      : decideConversationStage({
+          conversation: {
+            kind: conversation.kind,
+            stage: conversation.stage,
+            stageChangedAt: conversation.stageChangedAt,
+            closedAt: conversation.closedAt,
+          },
+          pullRequests: conversation.pullRequests,
+          stageEvents: conversation.stageEvents,
+        });
+  const basePlacement =
     issue === null
       ? conversationSection(conversationFacts(target as InboxConversation), attention !== undefined)
       : issueSection(
@@ -37,6 +59,13 @@ export function refreshRow(
           conversation === null ? null : conversationFacts(conversation),
           attention !== undefined,
         );
+  const placement =
+    issue === null && conversation !== null && decidedStage !== null
+      ? refineSectionWithPullRequest(basePlacement, {
+          stage: decidedStage.stage,
+          farthest: farthestStage(conversation),
+        })
+      : basePlacement;
   if (placement === null) return null;
   const threadAnswers = threadAnswerCount(conversation, relations);
   const context = conversation === null ? {} : conversationStatus(conversation, deps);
@@ -51,6 +80,12 @@ export function refreshRow(
         : issue.state === "triage"
           ? "triage"
           : "design";
+  const counted = (conversation?.pullRequests ?? []).filter(
+    (pr) => pr.state !== "closed" && pr.state !== "not_found",
+  );
+  const showPullRequests =
+    counted.length > 0 && (decidedStage?.stage === "pr" || decidedStage?.stage === "merged");
+  const pullRequestsLine = showPullRequests ? pullRequestStageLine(counted) : null;
   const text = statusText(placement.reason, {
     ...context,
     stopped: issue?.state === "stopped",
@@ -58,6 +93,7 @@ export function refreshRow(
     threadAnswers,
     flowPaused: flowPaused || project.flowPaused,
     stageExcluded: stage !== null && !project.autoStages.includes(stage),
+    pullRequests: pullRequestsLine,
     thread:
       attention === undefined
         ? undefined
@@ -75,7 +111,14 @@ export function refreshRow(
         issueState: issue === null ? null : issueActiveState(issue),
         events: issue?.events ?? [],
         turnStartedAt,
-        conversation: { stage: conversation.stage, changedAt: conversation.stageChangedAt },
+        conversation:
+          issue === null && decidedStage !== null
+            ? {
+                stage: conversation.stage,
+                changedAt: conversation.stageChangedAt,
+                conversationStage: decidedStage,
+              }
+            : { stage: conversation.stage, changedAt: conversation.stageChangedAt },
       }),
       ...action,
     };
@@ -107,11 +150,17 @@ export function refreshRow(
     waitingAlive: waiting
       ? (conversation?.backgroundWait?.tasks.some((task) => task.alive) ?? false)
       : null,
+    mergedAt: null,
+    pullRequests: pullRequestsLine,
     issue:
       issue === null
         ? null
         : { number: issue.number, state: issue.state, stopReason: issue.stopReason },
   };
+}
+function farthestStage(c: InboxConversation) {
+  const farthestPr = farthestPullRequest(c.pullRequests);
+  return farthestPr === null || farthestPr.stage === "excluded" ? null : farthestPr.stage;
 }
 function stringOf(value: unknown): string {
   return typeof value === "string" ? value : "";

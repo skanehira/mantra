@@ -13,6 +13,7 @@ export type StatusContext = {
   lastText?: string;
   flowPaused?: boolean;
   stageExcluded?: boolean;
+  pullRequests?: string | null;
   thread?: { status: string; notice: string };
   threadAnswers?: number;
   backgroundWait?: BackgroundWait | null;
@@ -78,10 +79,18 @@ export function statusText(
       break;
     case "turn_ended":
       status = firstLine(input.lastText ?? "");
-      notice = status;
+      notice = input.pullRequests
+        ? status
+          ? `${input.pullRequests} · ${status}`
+          : input.pullRequests
+        : status;
       break;
     case "stopped_by_user":
       status = "止めました";
+      notice = input.pullRequests ? `${input.pullRequests} · 止めました` : "";
+      break;
+    case "pr_waiting":
+      status = input.pullRequests ?? "";
       break;
     case "restarted":
       status = "再起動で止まりました";
