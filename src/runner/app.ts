@@ -115,6 +115,7 @@ export async function startRunnerApp(options: {
   issueReports?: IssueReportsPort;
   titleAgent?: Pick<AgentPort, "complete">;
   timelineRelay?: string;
+  dshReminderRelay?: string;
   appBin?: string;
   git?: (gh: GhRunner) => RunnerGitPorts;
   harnessGit?: HarnessGit;
@@ -221,6 +222,7 @@ export async function startRunnerApp(options: {
         dshPath,
         id: randomUUID,
         timelineMcp,
+        reminderRelay: options.dshReminderRelay,
         spawn: children.spawn,
         previousDuration: (id) => store.statusLine(id)?.apiDurationMs ?? 0,
         models: () => router.models("dsh"),

@@ -54,6 +54,7 @@ try {
 export const runnerApp = await startRunnerApp({
   database: database.value,
   timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
+  dshReminderRelay: fileURLToPath(new URL("./dsh-reminder-relay.mjs", import.meta.url)),
   appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
   environment: environment.value,
   log,

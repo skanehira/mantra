@@ -16,6 +16,14 @@ import { AgentRouter } from "./agent-router";
 import { DshAcp } from "./dsh-acp";
 import { ScriptedAgent } from "./scripted-agent";
 import { createTimelineMcp } from "./timeline-mcp";
+import { startRunnerApp } from "../../../app";
+import {
+  createTempHome,
+  openMigratedDatabase,
+  removeTempHome,
+} from "../../../../shared/db/test-helpers";
+import { testEnvironment } from "../../../../test/directories";
+import { projects } from "../../../../shared/db/schema";
 
 const spark = '["spark","1017"]';
 const cloud = '["deepseek-official","flash"]';
@@ -83,13 +91,16 @@ class Script {
   cwd: string;
   args: string[];
   mode: string | undefined;
+  env: NodeJS.ProcessEnv;
   constructor(
     options: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv },
     probe: boolean,
+    session = false,
   ) {
     this.args = [options.command, ...options.args];
     this.cwd = options.cwd;
     this.mode = options.env.DSH_PERMISSION_MODE;
+    this.env = options.env;
     this.patch = readFileSync(options.args[options.args.lastIndexOf("--patch") + 1]!, "utf8");
     this.child.kill = (signal) => {
       this.signals.push(signal);
@@ -101,6 +112,8 @@ class Script {
       if (frame.method === "initialize") this.reply(frame, { protocolVersion: 1 });
       else if (probe && frame.method === "session/new")
         this.reply(frame, { sessionId: "probe", configOptions: selections(cloud) });
+      else if (session && frame.method === "session/new")
+        this.reply(frame, { sessionId: "real", configOptions: selections(spark) });
       else this.lines.push(frame);
     });
   }
@@ -146,6 +159,7 @@ function fixture(autoProbe = true) {
     id: () => String(++number),
     dshPath: () => "/clone",
     timelineMcp: relay,
+    reminderRelay: "/relay/dsh-reminder-relay.mjs",
     warn,
     previousDuration: () => 90,
     models: () => router.models("dsh"),
@@ -182,8 +196,20 @@ function fixture(autoProbe = true) {
 const full = { sandbox: "danger-full-access", approval: "never", preset: "danger-full-access" };
 const readOnly = { sandbox: "read-only", approval: "ask", preset: "read-only" };
 
+function parsePatch(script: Script) {
+  return parse(script.patch, {
+    customTags: [
+      { tag: "tag:yaml.org,2002:js", resolve: (value: string) => ({ __jsExpr: value }) },
+    ],
+  }) as {
+    id?: string;
+    disabled?: boolean;
+    insert?: { id: string; config?: { __jsExpr?: string } }[];
+  }[];
+}
+
 function applyPatch(script: Script, effective = full, config?: object) {
-  const events = new Map<string, (arg: unknown) => void>();
+  const events = new Map<string, ((arg: unknown) => void)[]>();
   const services = {
     permissionPresets: {
       set(session: typeof effective, mode: string) {
@@ -211,20 +237,24 @@ function applyPatch(script: Script, effective = full, config?: object) {
       { tag: "tag:yaml.org,2002:js", resolve: (value: string) => ({ __jsExpr: value }) },
     ],
   }) as {
-    id: string;
-    config: Record<string, unknown>;
+    id?: string;
+    config?: Record<string, unknown>;
+    insert?: { id: string; name?: string; config?: Record<string, unknown> }[];
   }[];
   const ctx = {
     profileContext: { installAnchor: "/bin", overlays: rows },
-    on: (event: string, listener: (arg: unknown) => void) => events.set(event, listener),
+    on: (event: string, listener: (arg: unknown) => void) => {
+      events.set(event, [...(events.get(event) ?? []), listener]);
+    },
     get: (name: keyof typeof services) => services[name],
     headlessStartup: { task: script.args.at(-1) },
   };
   const scope = {
     ctx,
     process: {
-      env: { DSH_PERMISSION_MODE: script.mode },
-      getBuiltinModule: () => ({ createRequire: () => () => boot }),
+      env: { ...script.env, DSH_PERMISSION_MODE: script.mode },
+      execPath: "/node",
+      getBuiltinModule: () => ({ createRequire: () => () => boot, execFileSync: () => "" }),
     },
   };
   const evaluate = (value: unknown) =>
@@ -232,15 +262,21 @@ function applyPatch(script: Script, effective = full, config?: object) {
       ? runInNewContext(String(value.__jsExpr), scope)
       : value;
   for (const row of rows) {
-    if ("__jsExpr" in row.config) row.config = evaluate(row.config);
-    else for (const [key, value] of Object.entries(row.config)) row.config[key] = evaluate(value);
+    if (row.insert) {
+      for (const entry of row.insert) {
+        if (entry.config && "__jsExpr" in entry.config) entry.config = evaluate(entry.config);
+      }
+    } else if (row.config !== undefined) {
+      if ("__jsExpr" in row.config) row.config = evaluate(row.config);
+      else for (const [key, value] of Object.entries(row.config)) row.config[key] = evaluate(value);
+    }
   }
   return {
     rows,
     services,
     create: (origin?: string) => {
       const session = { ...effective, header: { origin } };
-      events.get("agent/created")?.({ agent: { session } });
+      for (const listener of events.get("agent/created") ?? []) listener({ agent: { session } });
       return session;
     },
   };
@@ -719,6 +755,12 @@ it.each([true, false])(
             personaSuffix: "説明 { { {name}}}",
           },
         },
+        { id: "tool-todo", disabled: true },
+        {
+          insert: [
+            { id: "dsh-reminders", name: "@deepseek-ai/dsh-cordis-client-runner", config: {} },
+          ],
+        },
       ],
     ]);
     expect(await next()).toEqual({ ...init, plugins: [harness] });
@@ -775,7 +817,7 @@ it("Claude Code のプラグインのスキルを、一覧と実行の両方の�
   const { script, next } = await open();
   const { rows } = applyPatch(script, readOnly);
   const row = rows.find(({ id }) => id === "skill-filesystem");
-  expect({ commands: commands._unsafeUnwrap(), dirs: row?.config.customSkillDirs }).toEqual({
+  expect({ commands: commands._unsafeUnwrap(), dirs: row?.config?.customSkillDirs }).toEqual({
     commands: [
       { name: "ux-heuristics", description: "評価" },
       { name: "frontend-design", description: "作り込み" },
@@ -942,4 +984,354 @@ it("一覧を共有している間に題名の生成を中断したら、一覧�
     true,
     1,
   ]);
+});
+
+it("会話の設定の層で組み込みの計画ツールを無効にし、催促の処理の行と環境変数を渡す", async () => {
+  const { open } = fixture();
+  const { script } = await open();
+  const rows = parsePatch(script);
+  expect(rows).toContainEqual({ id: "tool-todo", disabled: true });
+  expect(rows.flatMap((row) => row.insert ?? []).map(({ id }) => id)).toEqual(["dsh-reminders"]);
+  expect([
+    script.env.SUKUNA_REMINDERS_SOCKET,
+    script.env.SUKUNA_REMINDERS_TOKEN,
+    script.env.SUKUNA_REMINDERS_ENTRY,
+  ]).toEqual(["socket", "session-token", "/relay/dsh-reminder-relay.mjs"]);
+});
+
+it.each(["probe", "headless"] as const)(
+  "%s の起動の層には催促の処理の行を書かず、催促の環境変数も渡さない",
+  async (kind) => {
+    const { router, scripts } = fixture();
+    if (kind === "probe") await router.models("dsh");
+    else {
+      const result = router.complete(completion);
+      const script = scripts[0]!;
+      script.emit({ type: "final", text: "x" });
+      script.child.emit("close", 0, null);
+      await result;
+    }
+    const [script] = scripts;
+    const rows = parsePatch(script!);
+    expect(rows.flatMap((row) => row.insert ?? []).map(({ id }) => id)).toEqual([]);
+    expect([
+      script!.env.SUKUNA_REMINDERS_SOCKET,
+      script!.env.SUKUNA_REMINDERS_TOKEN,
+      script!.env.SUKUNA_REMINDERS_ENTRY,
+    ]).toEqual([undefined, undefined, undefined]);
+  },
+);
+
+function loadReminders(script: Script, answer: (args: string[]) => string) {
+  const expression = parsePatch(script)
+    .flatMap((row) => row.insert ?? [])
+    .find(({ id }) => id === "dsh-reminders")?.config?.__jsExpr;
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const calls: {
+    entry: string;
+    args: string[];
+    session: string | undefined;
+    timeout: number | undefined;
+  }[] = [];
+  const ctx = {
+    profileContext: { installAnchor: "/bin" },
+    on: (event: string, handler: (...args: unknown[]) => unknown) => {
+      handlers.set(event, handler);
+    },
+  };
+  const process = {
+    env: {
+      SUKUNA_REMINDERS_SOCKET: script.env.SUKUNA_REMINDERS_SOCKET,
+      SUKUNA_REMINDERS_TOKEN: script.env.SUKUNA_REMINDERS_TOKEN,
+      SUKUNA_REMINDERS_ENTRY: script.env.SUKUNA_REMINDERS_ENTRY,
+    },
+    execPath: "/node",
+    getBuiltinModule: (name: string) =>
+      name === "node:child_process"
+        ? {
+            execFileSync: (
+              _command: string,
+              args: string[],
+              options: { env: Record<string, string>; timeout?: number },
+            ) => {
+              calls.push({
+                entry: args[0]!,
+                args: args.slice(1),
+                session: options.env.SUKUNA_REMINDERS_SESSION,
+                timeout: options.timeout,
+              });
+              return answer(args.slice(1));
+            },
+          }
+        : { createRequire: () => () => ({ createUserMessage: (input: object) => input }) },
+  };
+  runInNewContext(expression!, { ctx, process });
+  return { handlers, calls };
+}
+
+it("催促の処理は主の AI のステップの始まりとツールの終わりを尋ね、返った文を補足に付ける", async () => {
+  const { open } = fixture();
+  const { script } = await open();
+  const { handlers, calls } = loadReminders(script, (args) =>
+    args[0] === "tool" ? "計画を書いてください" : "",
+  );
+  const main = { id: "main", header: {} };
+  const sub = { id: "sub", header: { origin: "subagent" } };
+  const created = handlers.get("agent/created")!;
+  created({ agent: { session: main } });
+  created({ agent: { session: sub } });
+  const event = handlers.get("session/event")!;
+  event(main, { type: "step/start" });
+  event(sub, { type: "step/start" });
+  event(main, { type: "step/end" });
+  const post = handlers.get("tools/post-execute")! as (
+    exec: object,
+    result: object,
+    next: () => Promise<object>,
+  ) => Promise<object>;
+  const downstream = { kind: "accept" };
+  expect(
+    await post(
+      { name: "bash", callId: "call-1", agent: { session: main } },
+      { isError: false },
+      async () => downstream,
+    ),
+  ).toEqual({
+    kind: "accept",
+    additionalContexts: [
+      {
+        content: [{ type: "text", text: "計画を書いてください" }],
+        source: { kind: "dsh-reminders", form: "notice", summary: "計画を書いてください" },
+      },
+    ],
+  });
+  expect(
+    await post(
+      { name: "mcp__sukuna__timeline_tasks", callId: "call-2", agent: { session: main } },
+      { isError: true },
+      async () => downstream,
+    ),
+  ).toMatchObject({ additionalContexts: [{ content: [{ text: "計画を書いてください" }] }] });
+  expect(
+    await post(
+      { name: "bash", callId: "call-3", agent: { session: main } },
+      { isError: false },
+      async () => ({ kind: "block" }),
+    ),
+  ).toMatchObject({ kind: "block" });
+  expect(
+    await post(
+      { name: "bash", callId: "call-4", agent: { session: sub } },
+      { isError: false },
+      async () => downstream,
+    ),
+  ).toEqual(downstream);
+  const entry = "/relay/dsh-reminder-relay.mjs";
+  expect(calls).toEqual([
+    { entry, args: ["request"], session: "main", timeout: 6000 },
+    { entry, args: ["tool", "bash", "call-1", "ok"], session: "main", timeout: 6000 },
+    {
+      entry,
+      args: ["tool", "mcp__sukuna__timeline_tasks", "call-2", "error"],
+      session: "main",
+      timeout: 6000,
+    },
+    { entry, args: ["tool", "bash", "call-3", "error"], session: "main", timeout: 6000 },
+  ]);
+});
+
+it("催促の答えが無いときはツールの結果をそのまま返す", async () => {
+  const { open } = fixture();
+  const { script } = await open();
+  const { handlers } = loadReminders(script, () => "");
+  const main = { id: "main", header: {} };
+  handlers.get("agent/created")!({ agent: { session: main } });
+  const post = handlers.get("tools/post-execute")! as (
+    exec: object,
+    result: object,
+    next: () => Promise<object>,
+  ) => Promise<object>;
+  const downstream = { kind: "accept" };
+  expect(
+    await post(
+      { name: "bash", callId: "call-1", agent: { session: main } },
+      { isError: false },
+      async () => downstream,
+    ),
+  ).toEqual(downstream);
+});
+
+async function dshRunner() {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const app = new Hono();
+  let token = 0;
+  const bridge = createTimelineMcp(
+    join(home, "runner.sock"),
+    "/relay.mjs",
+    "/node",
+    () => `token-${++token}`,
+  );
+  bridge.register(app);
+  const clock = new ManualClock(1000);
+  const scripts: Script[] = [];
+  const dsh = new DshAcp({
+    clock,
+    node: "/node",
+    home,
+    stateDir: home,
+    env: { HOME: home },
+    id: () => String(scripts.length + 1),
+    dshPath: () => "/clone",
+    timelineMcp: bridge,
+    reminderRelay: "/relay/dsh-reminder-relay.mjs",
+    warn: () => {},
+    previousDuration: () => 0,
+    models: () => router.models("dsh"),
+    cachedModels: () => router.cachedDshModels(),
+    spawn: (options) => {
+      const script = new Script(options, false, true);
+      scripts.push(script);
+      return script.child;
+    },
+  });
+  const other = new ScriptedAgent({ rules: [] });
+  const router: AgentRouter = new AgentRouter(other, other, clock, dsh, () => "/clone");
+  database.db
+    .insert(projects)
+    .values({
+      workspaceId: "w",
+      id: "p",
+      name: "project",
+      path: home,
+      defaultBranch: "main",
+      agent: "dsh",
+      apiProvider: "spark",
+      model: "1017",
+    })
+    .run();
+  const runner = await startRunnerApp({
+    database,
+    clock,
+    agent: router,
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  const remind = async (token: string, body: object) => {
+    const response = await app.request("/dsh/reminders", {
+      method: "POST",
+      headers: { "x-sukuna-timeline-token": token },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const start = async () => {
+    const { conversationId: id } = (
+      await runner.runtime.start({
+        projectId: "p",
+        kind: "chat",
+        title: "計画の催促",
+        cwd: home,
+        message: "作業を始める",
+      })
+    )._unsafeUnwrap();
+    const conversation = () =>
+      scripts.find((s) => parsePatch(s).some((row) => row.id === "tool-todo"));
+    await expect.poll(() => conversation()).toBeDefined();
+    const script = conversation()!;
+    await expect.poll(() => runner.runtime.store.get(id)?.sessionId).toBe("real");
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("working");
+    await script.next();
+    return { id, script, token: script.env.SUKUNA_REMINDERS_TOKEN! };
+  };
+  const close = async () => {
+    for (const script of scripts) {
+      for (const frame of script.writes)
+        if (frame.method === "session/prompt") script.reply(frame, { stopReason: "cancelled" });
+    }
+    await runner.shutdown();
+    scripts.forEach((s) => s.child.emit("close", 0, null));
+    database.close();
+    removeTempHome(home);
+  };
+  return { home, database, runner, scripts, remind, start, close, bridge };
+}
+
+const noPlanReminder =
+  "この会話には sukuna の計画がまだありません。複数の手順がある作業では計画を書いてください。";
+const stalePlanReminder =
+  "sukuna の計画がしばらく更新されていません。作業の進み具合を計画に反映してください。";
+
+it("working の会話で計画が無ければ催促の文が返り、次のツールでは返さない", async () => {
+  const f = await dshRunner();
+  try {
+    const { token } = await f.start();
+    const ask = (body: object) => f.remind(token, { sessionId: "real", ...body });
+    expect(await ask({ event: "request" })).toEqual({ status: 200, body: { text: null } });
+    expect(await ask({ event: "tool", name: "bash", callId: "c1", succeeded: true })).toEqual({
+      status: 200,
+      body: { text: noPlanReminder },
+    });
+    expect(await ask({ event: "tool", name: "bash", callId: "c2", succeeded: true })).toEqual({
+      status: 200,
+      body: { text: null },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("会話を閉じたら催促の一時トークンを失効させ、同じトークンの催促を拒否する", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script, token } = await f.start();
+    expect(await f.remind(token, { sessionId: "real", event: "request" })).toEqual({
+      status: 200,
+      body: { text: null },
+    });
+    const closed = script.writes.find((frame) => frame.method === "session/prompt");
+    expect(closed?.method).toBe("session/prompt");
+    script.reply(closed!, { stopReason: "end_turn" });
+    await expect.poll(() => f.runner.runtime.store.get(id)?.runState).toBe("idle");
+    await f.runner.runtime.release(id);
+    expect(await f.remind(token, { sessionId: "real", event: "request" })).toEqual({
+      status: 401,
+      body: { error: "実行が見つかりません。" },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("計画のある会話では直後に計画ツールの成功が無い限り 8 回の要求まで催促が返らない", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script, token } = await f.start();
+    script.update(
+      use("plan", "mcp__sukuna__timeline_tasks", { ops: [{ op: "add", id: "t1", title: "手順" }] }),
+    );
+    script.update(result("plan", "completed", "ok"));
+    await expect
+      .poll(() => f.runner.runtime.store.readTimelineSnapshot((r) => r.timelinePlan(id)).length)
+      .toBeGreaterThan(0);
+    const ask = (body: object) => f.remind(token, { sessionId: "real", ...body });
+    for (let i = 1; i <= 7; i++) {
+      await ask({ event: "request" });
+      expect(
+        await ask({ event: "tool", name: "bash", callId: `b${i}`, succeeded: true }),
+        `${i}`,
+      ).toEqual({ status: 200, body: { text: null } });
+    }
+    await ask({ event: "request" });
+    expect(await ask({ event: "tool", name: "bash", callId: "b8", succeeded: true })).toEqual({
+      status: 200,
+      body: { text: stalePlanReminder },
+    });
+    expect(await ask({ event: "tool", name: "bash", callId: "b9", succeeded: true })).toEqual({
+      status: 200,
+      body: { text: null },
+    });
+  } finally {
+    await f.close();
+  }
 });

@@ -36,6 +36,10 @@ const tools = new Map<string, [string, z.ZodType]>([
   ["glob", ["Glob", z.object({ pattern: z.string() })]],
 ]);
 
+export function toolName(name: string) {
+  return tools.get(name)?.[0] ?? name;
+}
+
 export function mapTool(name: string, input: unknown) {
   const tool = tools.get(name);
   if (tool) {
