@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AgentOutput, DiffOutput, PermissionRequest } from "../domain/agent-port";
 
-import { dshProtocol, type DshConfig } from "./dsh-protocol";
+import { dshProtocol, type DshConfig, type DshSubagent } from "./dsh-protocol";
 import type { ApiProvider, ModelInfo } from "../../../../shared/agent";
 
 const write = z.object({ file_path: z.string(), content: z.string() });
@@ -34,6 +34,7 @@ const tools = new Map<string, [string, z.ZodType]>([
   ["edit", ["Edit", edit]],
   ["grep", ["Grep", z.object({ pattern: z.string(), path: z.string().optional() })]],
   ["glob", ["Glob", z.object({ pattern: z.string() })]],
+  ["subagent", ["Agent", z.unknown()]],
 ]);
 
 export function toolName(name: string) {
@@ -112,6 +113,7 @@ export function configFrom({ configOptions }: DshConfig, probe = false) {
 export class DshMapping {
   private tools = new Map<string, PermissionRequest>();
   private messages = new Map<string, number>();
+  private mainSubagentLaunches = new Set<string>();
   private size?: number;
   model: string;
   constructor(model: string) {
@@ -126,70 +128,164 @@ export class DshMapping {
   finish() {
     this.tools.clear();
     this.messages.clear();
+    this.mainSubagentLaunches.clear();
   }
-  update(update: Record<string, unknown> & { sessionUpdate: string }): AgentOutput | undefined {
+  update(
+    update: Record<string, unknown> & { sessionUpdate: string },
+  ): AgentOutput | AgentOutput[] | undefined {
+    const subagent = dshProtocol.subagent.safeParse(update).data?._meta?.acpSubagent;
+    if (subagent) return this.subagentUpdate(update, subagent);
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const { messageId, content } = dshProtocol.text.parse(update);
-        if (content.type !== "text" || content.text === undefined) return;
-        const index = this.messages.get(messageId) ?? 0;
-        this.messages.set(messageId, index + 1);
-        return {
-          kind: "assistant_text",
-          uuid: `${messageId}:text:${index}`,
-          parentToolUseId: null,
-          text: content.text,
-        };
+        const text = this.assistantText(messageId, content, "");
+        if (text) return { ...text, parentToolUseId: null };
+        return;
       }
       case "usage_update": {
         const { used, size } = dshProtocol.usage.parse(update);
         this.size = size;
         return { kind: "context_usage", tokens: used, model: this.model };
       }
-      case "tool_call": {
-        const { toolCallId: id, title, rawInput } = dshProtocol.call.parse(update);
-        const { name, input } = mapTool(title, rawInput);
-        const reason = dshProtocol.justification.safeParse(rawInput);
-        this.tools.set(id, {
-          requestId: id,
-          toolName: name,
-          input,
-          fromSubagent: false,
-          ...(reason.success ? { reason: reason.data.justification } : {}),
-        });
-        return {
-          kind: "tool_use",
-          uuid: id + ":tool",
-          toolUseId: id,
-          name,
-          input,
-          parentToolUseId: null,
-        };
+      case "tool_call":
+        return this.toolCall(update, "", null);
+      case "tool_call_update":
+        return this.toolResult(update, "", null);
+    }
+  }
+  private assistantText(
+    messageId: string,
+    content: { type: string; text?: string },
+    prefix: string,
+  ): Extract<AgentOutput, { kind: "assistant_text" }> | undefined {
+    if (content.type !== "text" || content.text === undefined) return;
+    const key = prefix + messageId;
+    const index = this.messages.get(key) ?? 0;
+    this.messages.set(key, index + 1);
+    return {
+      kind: "assistant_text",
+      uuid: `${prefix}${messageId}:text:${index}`,
+      parentToolUseId: null,
+      text: content.text,
+    };
+  }
+  private toolCall(
+    update: Record<string, unknown>,
+    prefix: string,
+    parentToolUseId: string | null,
+  ): Extract<AgentOutput, { kind: "tool_use" }> {
+    const { toolCallId: id, title, rawInput } = dshProtocol.call.parse(update);
+    const { name, input } = mapTool(title, rawInput);
+    const reason = dshProtocol.justification.safeParse(rawInput);
+    this.tools.set(id, {
+      requestId: id,
+      toolName: name,
+      input,
+      fromSubagent: false,
+      ...(reason.success ? { reason: reason.data.justification } : {}),
+    });
+    if (parentToolUseId === null && name === "Agent") this.mainSubagentLaunches.add(id);
+    return {
+      kind: "tool_use",
+      uuid: prefix + id + ":tool",
+      toolUseId: id,
+      name,
+      input,
+      parentToolUseId,
+    };
+  }
+  private toolResult(
+    update: Record<string, unknown>,
+    prefix: string,
+    parentToolUseId: string | null,
+  ): Extract<AgentOutput, { kind: "tool_result" }> | undefined {
+    const { toolCallId: id, status, content } = dshProtocol.result.parse(update);
+    if (status !== "completed" && status !== "failed") return;
+    const previous = this.tools.get(id);
+    this.tools.delete(id);
+    const isError = status === "failed";
+    const { images, omittedImages } = resultImages(content ?? []);
+    return {
+      kind: "tool_result",
+      uuid: prefix + id + ":result",
+      toolUseId: id,
+      parentToolUseId,
+      isError,
+      content: (content ?? [])
+        .map((item) => (item.content?.type === "text" ? item.content.text : ""))
+        .join(""),
+      images,
+      omittedImages,
+      diff:
+        !isError && previous ? toolDiff({ name: previous.toolName, input: previous.input }) : null,
+    };
+  }
+  private subagentUpdate(
+    update: Record<string, unknown> & { sessionUpdate: string },
+    subagent: DshSubagent,
+  ): AgentOutput | AgentOutput[] | undefined {
+    const parentToolUseId = subagent.parentToolUseId ?? null;
+    const prefix = `subagent:${subagent.id}:`;
+    if (update.sessionUpdate === "tool_call" && subagent.started) {
+      const callId = subagent.callId ?? null;
+      return [
+        {
+          kind: "background_task",
+          taskId: subagent.id,
+          running: true,
+          toolUseId: parentToolUseId,
+          parentTaskId: null,
+        },
+        {
+          kind: "subagent_started",
+          uuid: `${subagent.id}:subagent_started:${subagent.runId}`,
+          taskId: subagent.id,
+          runId: subagent.runId,
+          toolUseId: callId,
+          background: parentToolUseId !== null && this.mainSubagentLaunches.has(parentToolUseId),
+          description: subagent.description ?? "",
+          subagentType: subagent.subagentType ?? null,
+          prompt: subagent.prompt ?? null,
+        },
+      ];
+    }
+    if (update.sessionUpdate === "tool_call_update" && subagent.ended) {
+      const { ended } = subagent;
+      return [
+        {
+          kind: "background_task",
+          taskId: subagent.id,
+          running: false,
+          toolUseId: parentToolUseId,
+          parentTaskId: null,
+        },
+        {
+          kind: "subagent_ended",
+          uuid: `${subagent.id}:subagent_ended:${subagent.runId}`,
+          taskId: subagent.id,
+          runId: subagent.runId,
+          status: ended.status,
+          summary: ended.summary,
+          usage: ended.usage
+            ? {
+                totalTokens: 0,
+                toolUses: ended.usage.toolUses,
+                durationMs: ended.usage.durationMs,
+              }
+            : null,
+        },
+      ];
+    }
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk": {
+        const { messageId, content } = dshProtocol.text.parse(update);
+        const text = this.assistantText(messageId, content, prefix);
+        return text && { ...text, parentToolUseId };
       }
-      case "tool_call_update": {
-        const { toolCallId: id, status, content } = dshProtocol.result.parse(update);
-        if (status !== "completed" && status !== "failed") return;
-        const previous = this.tools.get(id);
-        this.tools.delete(id);
-        const isError = status === "failed";
-        const { images, omittedImages } = resultImages(content ?? []);
-        return {
-          kind: "tool_result",
-          uuid: id + ":result",
-          toolUseId: id,
-          parentToolUseId: null,
-          isError,
-          content: (content ?? [])
-            .map((item) => (item.content?.type === "text" ? item.content.text : ""))
-            .join(""),
-          images,
-          omittedImages,
-          diff:
-            !isError && previous
-              ? toolDiff({ name: previous.toolName, input: previous.input })
-              : null,
-        };
-      }
+      case "tool_call":
+        return this.toolCall(update, prefix, parentToolUseId);
+      case "tool_call_update":
+        return this.toolResult(update, prefix, parentToolUseId);
     }
   }
 }

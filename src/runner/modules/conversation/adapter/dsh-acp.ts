@@ -446,7 +446,8 @@ class DshSession implements AgentSession {
           const { sessionId, update } = dshProtocol.notification.parse(value);
           if (sessionId !== this.sessionId) return;
           const output = this.mapping?.update(update);
-          if (output) this.queue.push(output);
+          if (!output) return;
+          for (const item of Array.isArray(output) ? output : [output]) this.queue.push(item);
         },
         permission: (value) => this.permission(value),
         closed: (error) => this.fail(error),
