@@ -382,7 +382,7 @@ export class StockSession {
       ? firstKeys(this.controller.entries(), "normal", "item.undo")
       : "u";
     this.controller.notify(
-      `${label(item.kind)}を取り消しました。` + (undo ? `${undo} で戻せます` : ""),
+      `${label(item.kind)}を削除しました。` + (undo ? `${undo} で戻せます` : ""),
     );
   }
 

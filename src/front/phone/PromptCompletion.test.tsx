@@ -298,7 +298,7 @@ it("（US-081）指示を直す欄は会話とは別にファイルを読み、�
   expect(button("before.ts")).toBeTruthy();
   fireEvent.click(button("この会話"));
   fireEvent.click(button("ストック (1 件)"));
-  await act(async () => fireEvent.click(button("直す")));
+  await act(async () => fireEvent.click(button("編集")));
   const instruction = field("指示");
   await write(instruction, "ここを直して。@a");
 

@@ -178,7 +178,7 @@ test("ターミナルの出力を色のついたまま Normal モードで読み
   await page.keyboard.press("l");
   const stock = page.getByRole("region", { name: /^ストック/ });
   await expect(stock.getByText(/ターミナル/)).toBeVisible();
-  await expect(stock.getByText("> AssertionError", { exact: true })).toBeVisible();
+  await expect(stock.getByText("AssertionError", { exact: true }).first()).toBeVisible();
   await capture(page, "ストックに入ったターミナルの引用");
 });
 

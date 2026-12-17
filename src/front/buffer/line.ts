@@ -109,6 +109,8 @@ export type LineInfo = {
   foldSource?: readonly string[];
   foldParents?: readonly MarkdownFold[];
   hiddenBy?: number;
+  unplaceable?: true;
+  skip?: true;
   openEvidence?: (states: FoldStates) => void;
   field?: FieldDef;
 };

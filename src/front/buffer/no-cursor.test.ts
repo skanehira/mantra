@@ -36,6 +36,11 @@ describe("canPlaceCursor", () => {
     expect(canPlaceCursor(text("こんにちは"))).toBe(true);
     expect(canPlaceCursor(line("row", "01H  題名"))).toBe(true);
   });
+
+  it("置けない行の印が付いた行にはカーソルを置けない", () => {
+    expect(canPlaceCursor(line("text", "本文", { unplaceable: true }))).toBe(false);
+    expect(canPlaceCursor(line("note", "引用", { unplaceable: true, open: () => {} }))).toBe(false);
+  });
 });
 
 describe("placeCursor", () => {

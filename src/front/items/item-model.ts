@@ -560,7 +560,12 @@ export class ItemModel {
       this.env.controller?.searchingItems(this.env.side);
     const beforeSearch = searching ? this.searchState?.restore : undefined;
     const range = this.selection(beforeSearch ? this.searchIndex(beforeSearch) : this.cursor);
-    const selectedKeys = range ? previous.slice(range[0], range[1] + 1).map(lineKey) : [];
+    const selectionKeys = (lines: readonly LineInfo[], from: number, to: number) =>
+      lines
+        .slice(from, to + 1)
+        .filter((line) => line.skip !== true)
+        .map(lineKey);
+    const selectedKeys = range ? selectionKeys(previous, range[0], range[1]) : [];
     for (const [name, override] of this.overrides) {
       if (
         (override.state === "saved" && this.edit?.name !== name) ||
@@ -611,10 +616,7 @@ export class ItemModel {
       const same =
         anchor >= 0 &&
         head >= 0 &&
-        this.lines
-          .slice(from, to + 1)
-          .map(lineKey)
-          .join("\n") === selectedKeys.join("\n");
+        selectionKeys(this.lines, from, to).join("\n") === selectedKeys.join("\n");
       if (searching) this.anchor = same ? anchor : null;
       else if (!same) this.exitVisual();
       else {

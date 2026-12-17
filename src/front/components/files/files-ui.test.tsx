@@ -2744,7 +2744,7 @@ test("引用した箇所のファイルを開いたまま、ストックの一�
     const first = [...flash];
     await act(async () => app.controller.run("stock.list"));
     const list = await screen.findByRole("region", { name: /^ストック: / });
-    await within(list).findByText(/定数をまとめて/);
+    await within(list).findAllByText(/定数をまとめて/);
     await act(async () => {
       app.controller.focus("right");
       app.controller.place(
@@ -2933,7 +2933,7 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
     await buffer(/src\/order.ts.*読み取り専用/, "const b");
     await act(async () => app.controller.run("stock.list"));
     const list = await screen.findByRole("region", { name: /^ストック: / });
-    const row = await within(list).findByText(/言い回しを揃えて/);
+    const [row] = await within(list).findAllByText(/言い回しを揃えて/);
     await act(async () => {
       app.controller.focus("right");
       app.controller.place(

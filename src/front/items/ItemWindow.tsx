@@ -526,7 +526,7 @@ function ButtonRun({
               selection !== undefined && index >= selection[0] && index <= selection[1];
             return (
               <div
-                key={line.id ?? offset}
+                key={`${line.id ?? ""}:${index}`}
                 role="option"
                 aria-selected={cursor === index}
                 aria-describedby={here && description ? describedBy : undefined}
@@ -779,6 +779,25 @@ export function ItemWindow({
       if (model.edit?.kind === "choice") model.closeEdit();
       if (pickFocus.current) pickFocus.current(model.lines[picked]);
       else controller?.focusFromPointer(logicalSide);
+      const line = model.lines[picked];
+      if (line?.unplaceable) {
+        if (line.open) {
+          const open = line.open;
+          if (controller)
+            void controller.runMenu(logicalSide, () =>
+              Promise.resolve()
+                .then(open)
+                .catch((error: unknown) =>
+                  controller.notify(
+                    error instanceof Error ? error.message : "開けませんでした",
+                    "error",
+                  ),
+                ),
+            );
+          else void open();
+        }
+        return;
+      }
       model.moveCursor(settleLine(model.lines, model.cursor, picked), { select: true });
     },
     open: (picked: number) => {

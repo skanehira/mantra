@@ -63,7 +63,9 @@ function runStart(lines: readonly LineInfo[], index: number): number {
 }
 
 export function stepLines(lines: readonly LineInfo[], cursor: number, count: number): number {
-  const starts = placeableStarts(lines).filter((start) => runStart(lines, start) === start);
+  const starts = placeableStarts(lines).filter(
+    (start) => runStart(lines, start) === start && lines[start].skip !== true,
+  );
   if (starts.length === 0) return 0;
   const current = runStart(lines, unitStart(lines, cursor));
   let at = starts.indexOf(current);
@@ -84,7 +86,10 @@ export function gotoLine(lines: readonly LineInfo[], cursor: number, number: num
 
 export function offsetLine(lines: readonly LineInfo[], cursor: number, offset: number): number {
   const shown = unitStarts(lines).filter(
-    (index) => lines[index].hiddenBy === undefined && runStart(lines, index) === index,
+    (index) =>
+      lines[index].hiddenBy === undefined &&
+      runStart(lines, index) === index &&
+      lines[index].skip !== true,
   );
   const at = shown.indexOf(runStart(lines, unitStart(lines, cursor)));
   const target = shown[Math.max(0, Math.min(at + offset, shown.length - 1))] ?? 0;

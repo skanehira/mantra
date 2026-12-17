@@ -394,10 +394,10 @@ it("選ばない場合は行を引用し、印のEnterでストックへ移っ�
     });
     await f.press("Enter");
     const right = await screen.findByRole("region", { name: "ストック: 予約の会話" });
-    await waitFor(() =>
-      expect(within(right).getByText("! 会話 直して", { exact: true })).toBeVisible(),
-    );
-    expect(within(right).getByText("> xyzt", { exact: true })).toBeVisible();
+    await waitFor(() => expect(within(right).getByText("指示", { exact: true })).toBeVisible());
+    expect(within(right).getAllByText("直して").length).toBeGreaterThan(0);
+    expect(within(right).getByText("会話", { exact: true })).toBeVisible();
+    expect(within(right).getAllByText("xyzt").length).toBeGreaterThan(0);
     expect(right.querySelectorAll(".cm-editor")).toHaveLength(0);
     await f.press("c", "c");
     expect(f.controller.snapshot().prompt?.initialText).toBe("直して");
@@ -547,11 +547,11 @@ async function openStockForSend() {
   return { f, instruction, sending, requests };
 }
 
-it("ストックの質問を送信中に 3 番を Enter で選んでも、完了後の Enter はカーソルの質問だけを送る", async () => {
+it("ストックの質問を送信中に 4 番を Enter で選んでも、完了後の Enter はカーソルの質問だけを送る", async () => {
   const { f, instruction, sending, requests } = await openStockForSend();
   try {
-    await f.press("2", "Enter");
-    await f.press("3", "Enter");
+    await f.press("4", "Enter");
+    await f.press("5", "Enter");
     await f.update([instruction]);
     await act(async () =>
       sending.resolve({
@@ -571,7 +571,7 @@ it("ストックの送信キーで送信中は番号でも別の送信キーで�
   const { f, sending, requests } = await openStockForSend();
   try {
     await f.press(" ", "s", "q");
-    await f.press("3", "Enter");
+    await f.press("4", "Enter");
     await f.press(" ", "s", "a");
     expect(requests()).toEqual(["questions"]);
     await act(async () => sending.reject(new Error("送信できませんでした")));
@@ -630,6 +630,264 @@ async function sendingFixture(previous: Thread[] = []) {
 }
 const back = { key: "h", ctrlKey: true };
 const threadRegion = (title: string) => screen.findByRole("region", { name: `スレッド: ${title}` });
+
+it("（US-020）ストックを開くと、内訳の帯の下に、質問と指示が種類・本文・引用の 3 段の 1 件として並び、1 件を編集または削除できる", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(itemTexts(stock)).toEqual([
+        "ストック 2 件? 質問 1! 指示 1",
+        "?質問会話",
+        "質問する",
+        "質問する",
+        "1  編集",
+        "2  削除",
+        "!指示会話",
+        "指示する",
+        "指示する",
+        "送る (送り先: 予約の会話)",
+        "3  全部送る (2 件)",
+        "4  質問だけ送る (1 件)",
+        "5  指示だけ送る (1 件)",
+      ]),
+    );
+    expect(within(stock).getByText("ストック 2 件")).toBeVisible();
+    expect(within(stock).getByText("? 質問 1")).toBeVisible();
+    expect(within(stock).getByText("! 指示 1")).toBeVisible();
+    const body = stock.querySelector('[data-kind="text"] .item-text p')!;
+    expect(body.textContent).toBe("質問する");
+    expect(body.className).toContain("font-bold");
+    const quote = stock.querySelector('[data-kind="note"] .item-text p')!;
+    expect(quote.textContent).toBe("質問する");
+    expect(quote.className).toContain("border-l-2");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの一覧で、1 件のすぐ下の「編集」「削除」のボタンを押すと、その 1 件の編集の入力欄が開く / その 1 件が削除されてメッセージが出る", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    expect(
+      [...stock.querySelectorAll('[data-kind="row"] .item-text')].map((row) => row.textContent),
+    ).toEqual(["?質問会話", "!指示会話"]);
+    expect(within(stock).getByText("編集")).toBeVisible();
+    expect(within(stock).getByText("削除")).toBeVisible();
+    await pressOn(f, stock, "編集", "Enter");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("質問する");
+    await act(async () => f.controller.closePrompt());
+    await pressOn(f, stock, "削除", "Enter");
+    expect(f.api.cancel).toHaveBeenCalledWith("q1");
+    expect(f.controller.snapshot().notice?.message).toBe("質問を削除しました。u で戻せます");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの一覧の 1 件の 1 段目で cc / dd を押すと、その 1 件の編集の入力欄が開く / その 1 件が削除されてメッセージが出る", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    await f.press("c", "c");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("質問する");
+    await act(async () => f.controller.closePrompt());
+    await f.press("d", "d");
+    expect(f.api.cancel).toHaveBeenCalledWith("q1");
+    expect(f.controller.snapshot().notice?.message).toBe("質問を削除しました。u で戻せます");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの一覧で j / k を押すと、カーソルは 1 件の 1 段目から次の 1 件の 1 段目へ移り、本文と引用の段には止まらない", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    const selected = () =>
+      stock
+        .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+        ?.getAttribute("data-kind");
+    const stageText = (kind: string) =>
+      [...stock.querySelectorAll(`[data-kind="${kind}"][role="option"] .item-text`)].map(
+        (row) => row.textContent,
+      );
+    expect(selected()).toBe("row");
+    await f.press("j");
+    expect({ kind: selected(), text: cursorText(stock) }).toEqual({
+      kind: "row",
+      text: "!指示会話",
+    });
+    expect(stageText("text")).toEqual(["質問する", "指示する"]);
+    expect(stageText("note").slice(1)).toEqual(["質問する", "指示する"]);
+    expect(stageText("menu").slice(0, 2)).toEqual(["1  編集", "2  削除"]);
+    await f.press("k");
+    expect({ kind: selected(), text: cursorText(stock) }).toEqual({
+      kind: "row",
+      text: "?質問会話",
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの一覧で j / k でカーソルを移すと、「編集」「削除」のメニューの行はカーソルの件のすぐ下へ移り、その件の編集と削除になる", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    const stages = () =>
+      [...stock.querySelectorAll<HTMLElement>('[role="option"][data-kind]')].map((row) => ({
+        kind: row.getAttribute("data-kind"),
+        text: row.querySelector(".item-text")?.textContent ?? "",
+      }));
+    expect(stages()).toEqual([
+      { kind: "note", text: "ストック 2 件? 質問 1! 指示 1" },
+      { kind: "row", text: "?質問会話" },
+      { kind: "text", text: "質問する" },
+      { kind: "note", text: "質問する" },
+      { kind: "menu", text: "1  編集" },
+      { kind: "menu", text: "2  削除" },
+      { kind: "row", text: "!指示会話" },
+      { kind: "text", text: "指示する" },
+      { kind: "note", text: "指示する" },
+      { kind: "section", text: "送る (送り先: 予約の会話)" },
+      { kind: "menu", text: "3  全部送る (2 件)" },
+      { kind: "menu", text: "4  質問だけ送る (1 件)" },
+      { kind: "menu", text: "5  指示だけ送る (1 件)" },
+    ]);
+    await f.press("j");
+    expect(stages()).toEqual([
+      { kind: "note", text: "ストック 2 件? 質問 1! 指示 1" },
+      { kind: "row", text: "?質問会話" },
+      { kind: "text", text: "質問する" },
+      { kind: "note", text: "質問する" },
+      { kind: "row", text: "!指示会話" },
+      { kind: "text", text: "指示する" },
+      { kind: "note", text: "指示する" },
+      { kind: "menu", text: "1  編集" },
+      { kind: "menu", text: "2  削除" },
+      { kind: "section", text: "送る (送り先: 予約の会話)" },
+      { kind: "menu", text: "3  全部送る (2 件)" },
+      { kind: "menu", text: "4  質問だけ送る (1 件)" },
+      { kind: "menu", text: "5  指示だけ送る (1 件)" },
+    ]);
+    expect(
+      stock.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("data-kind"),
+    ).toBe("row");
+    await pressOn(f, stock, "編集", "Enter");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("指示する");
+    await act(async () => f.controller.closePrompt());
+    await pressOn(f, stock, "削除", "Enter");
+    expect(f.api.cancel).toHaveBeenCalledWith("i1");
+    expect(f.controller.snapshot().notice?.message).toBe("指示を削除しました。u で戻せます");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの一覧でカーソルが送るのボタンにあるときは、どの件にも「編集」「削除」のメニューの行を出さず、カーソルの色も付けない", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    act(() => {
+      const view = lineView(stock);
+      view.focus();
+      view.dispatch({ selection: { anchor: 0 } });
+    });
+    await f.press("j", "j", " ", "s", "a");
+    expect(f.api.send).toHaveBeenCalled();
+    await act(async () => {});
+    expect(
+      [
+        ...stock.querySelectorAll<HTMLElement>(
+          '[role="option"][data-kind="row"], [role="option"][data-kind="menu"]',
+        ),
+      ].map(
+        (row) => `${row.getAttribute("data-kind")}:${row.querySelector(".item-text")?.textContent}`,
+      ),
+    ).toEqual([
+      "row:?質問会話",
+      "row:!指示会話",
+      "menu:1  全部送る (2 件)",
+      "menu:2  質問だけ送る (1 件)",
+      "menu:3  指示だけ送る (1 件)",
+    ]);
+    const instructionRow = [...stock.querySelectorAll<HTMLElement>('[data-kind="row"]')].find(
+      (row) => row.querySelector(".item-text")?.textContent?.startsWith("!"),
+    )!;
+    expect(cursorText(stock)).toBe("1  全部送る (2 件)");
+    expect(instructionRow.getAttribute("aria-selected")).toBe("false");
+    const pill = [...instructionRow.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')].find(
+      (span) => span.style.background !== "",
+    )!;
+    expect(pill.style.background).toBe("var(--color-raised)");
+  } finally {
+    f.close();
+  }
+});
+
+it("ストックの一覧の本文と引用の段をクリックすると、その件の 1 段目の open を呼んで引用した箇所へ移る", async () => {
+  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+  const instruction = stockSeed("i1", "指示する", 1);
+  const f = await fixture(conversationLines, "conversation", [question, instruction]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(itemTexts(stock)).toContain("指示する"));
+    const stages = (kind: string) => [
+      ...stock.querySelectorAll<HTMLElement>(`[data-kind="${kind}"][role="option"]`),
+    ];
+    for (const row of [...stages("text"), ...stages("note")]) {
+      const text = row.querySelector(".item-text")!.textContent;
+      if (text !== "指示する" && text !== "質問する") continue;
+      act(() => {
+        fireEvent.mouseDown(row);
+      });
+      await waitFor(() =>
+        expect(f.controller.snapshot().notice?.message).toBe(
+          "引用した箇所へ移りました。Ctrl+o で戻ります",
+        ),
+      );
+    }
+    expect(stages("text").map((row) => row.querySelector(".item-text")!.textContent)).toEqual([
+      "質問する",
+      "指示する",
+    ]);
+  } finally {
+    f.close();
+  }
+});
 
 it("（US-021）Space s a で送って質問からスレッドが 1 つできると、右のウィンドウにそのスレッドが開いてフォーカスが移り、Ctrl+h でスレッドの一覧へ戻る", async () => {
   const f = await sendingFixture();
