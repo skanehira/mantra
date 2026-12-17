@@ -1,5 +1,11 @@
 import type Database from "better-sqlite3";
-import { fixedAgentSchema } from "../../../../shared/agent";
+import {
+  fixedAgentSchema,
+  resolveProjectAgent,
+  type Agent,
+  type ApiProvider,
+} from "../../../../shared/agent";
+import { defaultAgentRead } from "../../../../shared/settings/default-agent";
 import {
   usageWindowsSchema,
   usageWindowsKeys,
@@ -7,10 +13,36 @@ import {
 } from "../../../../shared/status-line";
 
 export function readUsageAgents(db: Database.Database): UsageWindowsResponse["agents"] {
-  const rows = db.prepare("SELECT DISTINCT agent FROM projects WHERE removed_at IS NULL").all() as {
-    agent: string;
-  }[];
-  const active = new Set(rows.map(({ agent }) => agent));
+  const rows = db
+    .prepare(
+      "SELECT agent, api_provider AS apiProvider, model FROM projects WHERE removed_at IS NULL",
+    )
+    .all() as { agent: string | null; apiProvider: string | null; model: string | null }[];
+  const defaults = defaultAgentRead(
+    new Map(
+      (
+        db
+          .prepare(
+            "SELECT key, value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+          )
+          .all() as { key: string; value: string }[]
+      ).map(({ key, value }) => [key, JSON.parse(value) as unknown]),
+    ),
+    rows.map((row) => row.agent as Agent | null),
+  );
+  const active = new Set(
+    rows.map(
+      (row) =>
+        resolveProjectAgent(
+          {
+            agent: row.agent as Agent | null,
+            apiProvider: row.apiProvider as ApiProvider | null,
+            model: row.model,
+          },
+          defaults,
+        ).agent,
+    ),
+  );
   return fixedAgentSchema.options.filter((agent) => active.has(agent));
 }
 

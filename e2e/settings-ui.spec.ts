@@ -123,7 +123,9 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
   await expect(repository).toBeFocused();
   await capture(page, "全体の設定を開いてリポジトリを選択");
   await page.keyboard.press("Shift+Tab");
-  await expect(settings.getByRole("button", { name: "一時停止する" })).toBeFocused();
+  await expect(
+    settings.getByRole("button", { name: "すべてのプロジェクトで全体の設定を使う" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(repository).toBeFocused();
   await page.keyboard.press("l");

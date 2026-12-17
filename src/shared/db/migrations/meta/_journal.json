@@ -225,6 +225,13 @@
       "when": 1797482770409,
       "tag": "0031_silent_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797498987759,
+      "tag": "0032_zippy_clea",
+      "breakpoints": true
     }
   ]
 }

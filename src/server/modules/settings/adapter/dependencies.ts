@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { and, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import {
   unavailableRunnerError,
   dshStatusPath,
   harnessRefreshErrors,
+  agentModelsPath,
 } from "../../../../shared/ipc";
 import { harnessRefreshResponse, harnessTimeoutMs } from "../../../../shared/settings/harness";
 import type { OpenedDatabase } from "../../../../shared/db/open";
@@ -22,6 +23,8 @@ import type { RestoreSupervisor, SettingsDependencies } from "../domain/ports";
 import { readKeymap } from "../usecase/get-settings";
 import { keymapRevision } from "./keymap-revision";
 
+import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
+import { resolveDefaultAgent } from "../../../../shared/agent";
 import { backupFileId } from "../../../../shared/settings/backup-paths";
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
@@ -34,11 +37,13 @@ const settingKeys = [
   "harness_repository",
   "harness_state",
   "improvement_enabled",
-  "improvement_agent",
   "personal_repository",
   "personal_paths",
   "sukuna_project",
   "improvement_state",
+  "default_agent",
+  "default_api_provider",
+  "default_model",
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
 
@@ -51,7 +56,7 @@ export function createSettingsDependencies(
     now: () => number;
     receiptWarning?: (error: unknown) => void;
   },
-  flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(): void },
+  flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(projectIds?: string[]): void },
 ): SettingsDependencies {
   const pendingPaths: { previous: string | null }[] = [];
   function dshPath() {
@@ -172,19 +177,61 @@ export function createSettingsDependencies(
         .onConflictDoUpdate({ target: settings.key, set: { value } })
         .run();
     },
+    putDefaultAgent: ({ agent, apiProvider, model }) =>
+      database().transaction((db) => {
+        for (const [key, value] of [
+          [defaultAgentKeys.agent, agent],
+          [defaultAgentKeys.apiProvider, apiProvider],
+          [defaultAgentKeys.model, model],
+        ] as const)
+          db.run(
+            sql`INSERT INTO settings (key, value) VALUES (${key}, ${JSON.stringify(value)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          );
+      }),
+    registeredProjectIds: () =>
+      database()
+        .select({ id: projects.id })
+        .from(projects)
+        .where(isNull(projects.removedAt))
+        .all()
+        .map((row) => row.id),
+    async models(agent) {
+      const response = await flow
+        ?.runner()
+        .forward("GET", agentModelsPath(agent))
+        .catch(() => undefined);
+      return response ?? new Response(null, { status: 503 });
+    },
     projectRegistered: (id) =>
       !!database()
         .select({ id: projects.id })
         .from(projects)
         .where(and(eq(projects.id, id), isNull(projects.removedAt)))
         .get(),
-    activeAgents: () =>
+    storedProjectAgents: () =>
       database()
         .select({ agent: projects.agent })
         .from(projects)
         .where(isNull(projects.removedAt))
         .all()
         .map((row) => row.agent),
+    defaultAgent: () => {
+      const values = new Map(
+        database()
+          .select()
+          .from(settings)
+          .where(inArray(settings.key, Object.values(defaultAgentKeys)))
+          .all()
+          .map(({ key, value }) => [key, value]),
+      );
+      const storedAgents = database()
+        .select({ agent: projects.agent })
+        .from(projects)
+        .where(isNull(projects.removedAt))
+        .all()
+        .map((row) => row.agent);
+      return resolveDefaultAgent(defaultAgentRead(values, storedAgents));
+    },
     putImprovement: (input) =>
       database().transaction((db) => {
         const values: [string, unknown][] = [
@@ -192,9 +239,6 @@ export function createSettingsDependencies(
           ["personal_repository", input.personalRepository.trim()],
           ["personal_paths", input.personalPaths.trim()],
         ];
-        if (input.agent === null)
-          db.delete(settings).where(eq(settings.key, "improvement_agent")).run();
-        else values.push(["improvement_agent", input.agent]);
         if (input.sukunaProject === null)
           db.delete(settings).where(eq(settings.key, "sukuna_project")).run();
         else values.push(["sukuna_project", input.sukunaProject]);
@@ -251,7 +295,7 @@ export function createSettingsDependencies(
         .forward("POST", "/flow/notify", {})
         .catch(() => {});
     },
-    inboxChanged: () => flow?.inboxChanged(),
+    inboxChanged: (projectIds) => flow?.inboxChanged(projectIds),
   };
 }
 

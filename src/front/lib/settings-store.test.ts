@@ -12,12 +12,11 @@ const defaults: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  defaultAgent: { agent: "claude", apiProvider: null, model: null },
   dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
-    agent: "claude",
-    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -60,6 +59,7 @@ describe("端末間の設定", () => {
         saveHarness: async () => {},
         refreshHarness: async () => defaults.harness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       notify,
     );
@@ -87,6 +87,7 @@ describe("端末間の設定", () => {
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     await store.refresh();
     const olderRequest = store.refresh();
@@ -119,6 +120,7 @@ describe("端末間の設定", () => {
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     await store.refresh();
 
@@ -152,6 +154,7 @@ describe("端末間の設定", () => {
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     await store.refresh();
     const fresh = store.keymap.loadLatest!();
@@ -201,6 +204,7 @@ describe("手動更新と配信", () => {
       saveHarness: async () => {},
       refreshHarness: async () => other.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     const opening = store.open();
     await store.refresh();
@@ -223,6 +227,7 @@ describe("手動更新と配信", () => {
       saveHarness: async () => {},
       refreshHarness: async () => previous.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     const opening = store.open();
     const save = store.keymap.replace([]);
@@ -253,6 +258,7 @@ describe("手動更新と配信", () => {
         saveHarness: (value) => (value === "/one" ? first.promise : second.promise),
         refreshHarness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       notify,
     );
@@ -299,6 +305,7 @@ describe("手動更新と配信", () => {
         saveHarness: async () => {},
         refreshHarness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       notify,
     );
@@ -332,6 +339,7 @@ describe("手動更新と配信", () => {
       saveHarness: async () => {},
       refreshHarness: async () => next.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     await store.refresh();
     const refresh = store.updateHarness();
@@ -385,6 +393,7 @@ describe("手動更新と配信", () => {
         saveHarness: async () => {},
         refreshHarness: async () => next.harness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       notify,
     );
@@ -463,6 +472,7 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   await store.refresh();
   const writing = store.keymap.replace([], "initial", ",");
@@ -485,6 +495,7 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
   const opened = loadSettingsScreen(

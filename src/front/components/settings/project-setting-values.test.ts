@@ -13,6 +13,9 @@ const project: ProjectSettings = {
   agent: "claude",
   apiProvider: null,
   model: "opus",
+  resolvedAgent: "claude",
+  resolvedApiProvider: null,
+  resolvedModel: "opus",
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],
   implConcurrency: 5,
@@ -35,10 +38,29 @@ describe("設定の項目の値の欄", () => {
     sent: unknown;
   }>([
     {
+      label: "エージェント",
+      definition: {
+        type: "choice",
+        options: [
+          ...choices([
+            ["inherit", "全体の設定と同じ (Claude Code)"],
+            ["claude", "Claude Code"],
+            ["codex", "Codex"],
+          ]),
+          { value: "dsh", label: "DeepSeek Harness", disabled: true },
+        ],
+        editable: true,
+      },
+      shown: "Claude Code",
+      write: "inherit",
+      sent: { agent: null },
+    },
+    {
       label: "モデル",
       definition: {
         type: "choice",
         options: choices([
+          ["inherit", "全体の設定と同じ"],
           ["", "Claude Code の既定"],
           ["opus", "opus"],
           ["sonnet", "sonnet"],
@@ -163,4 +185,92 @@ describe("設定の項目の値の欄", () => {
       expect(projectPatch(name, write)).toEqual(sent === null ? null : { id: "p1", patch: sent });
     },
   );
+
+  it("エージェントと API プロバイダーを変えると、組み合わせの合う値をまとめて送る", () => {
+    expect(projectPatch("project.p1.agent", "codex")).toEqual({
+      id: "p1",
+      patch: { agent: "codex", model: null, apiProvider: null },
+    });
+    expect(projectPatch("project.p1.agent", "dsh")).toEqual({
+      id: "p1",
+      patch: { agent: "dsh", model: null },
+    });
+    expect(projectPatch("project.p1.apiProvider", "inherit")).toEqual({
+      id: "p1",
+      patch: { apiProvider: null, model: null },
+    });
+    expect(projectPatch("project.p1.apiProvider", "spark")).toEqual({
+      id: "p1",
+      patch: { apiProvider: "spark", model: null },
+    });
+  });
+
+  it("エージェント・API プロバイダー・モデルが「全体の設定と同じ」のプロジェクトでは、欄に「全体の設定と同じ」を出す", () => {
+    const inherited: ProjectSettings = {
+      ...project,
+      agent: null,
+      apiProvider: null,
+      model: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: null,
+      resolvedModel: null,
+    };
+    const dshInherited: ProjectSettings = {
+      ...inherited,
+      resolvedAgent: "dsh",
+      resolvedApiProvider: "spark",
+    };
+    const value = (settings: ProjectSettings, key: string) =>
+      displayValue(
+        projectField(
+          projectSettings.find((entry) => entry.key === key)!,
+          settings,
+        ),
+      );
+    expect([
+      value(inherited, "agent"),
+      value(dshInherited, "agent"),
+      value(inherited, "model"),
+      value(dshInherited, "apiProvider"),
+    ]).toEqual([
+      "全体の設定と同じ (Claude Code)",
+      "全体の設定と同じ (DeepSeek Harness)",
+      "全体の設定と同じ",
+      "全体の設定と同じ",
+    ]);
+  });
+
+  it("Claude Code でないエージェントでは、API プロバイダーの欄は求めた接続先を読み取り専用で出す", () => {
+    const codex: ProjectSettings = {
+      ...project,
+      agent: "codex",
+      resolvedAgent: "codex",
+      resolvedApiProvider: null,
+    };
+    const setting = projectSettings.find((entry) => entry.key === "apiProvider")!;
+    const field = projectField(setting, codex);
+    expect({ editable: field.editable, type: field.type }).toEqual({
+      editable: false,
+      type: "text",
+    });
+    expect(displayValue(field)).toBe("OpenAI");
+  });
+
+  it("DeepSeek Harness では、API プロバイダーに「全体の設定と同じ」を先頭に置く", () => {
+    const dsh: ProjectSettings = {
+      ...project,
+      agent: "dsh",
+      resolvedAgent: "dsh",
+      resolvedApiProvider: "spark",
+    };
+    const setting = projectSettings.find((entry) => entry.key === "apiProvider")!;
+    const field = projectField(setting, dsh);
+    expect(field.options?.map(({ value, label }) => ({ value, label }))).toEqual([
+      { value: "inherit", label: "全体の設定と同じ" },
+      { value: "spark", label: "DGX Spark" },
+      { value: "ollama-cloud", label: "Ollama Cloud" },
+      { value: "deepseek-cloud", label: "DeepSeek Cloud" },
+    ]);
+    expect(displayValue(field)).toBe("全体の設定と同じ");
+  });
 });

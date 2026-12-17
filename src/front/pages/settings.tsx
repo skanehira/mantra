@@ -1,6 +1,19 @@
 import type { DshStatus } from "../../shared/settings/settings-schema";
-import { dshUnavailable } from "../../shared/agent";
-import { useContext, useSyncExternalStore } from "react";
+import {
+  agentNames,
+  agentSchema,
+  claudeModelList,
+  defaultProvider,
+  dshUnavailable,
+  providerName,
+  providerOptions,
+  providerUnavailable,
+  type ApiProvider,
+  type ModelInfo,
+} from "../../shared/agent";
+import type { DefaultAgentInput } from "../../shared/settings/default-agent";
+import useSWR from "swr";
+import { useContext, useState, useSyncExternalStore } from "react";
 import {
   harnessVersionParts,
   harnessVersionText,
@@ -44,6 +57,11 @@ function dshDescription({ status, path, version }: DshStatus) {
 }
 const harnessField = "settings.harness";
 const improvementPrefix = "settings.improvement.";
+const agentField = "settings.agent";
+const apiProviderField = "settings.apiProvider";
+const modelField = "settings.model";
+const aiDescription =
+  "次に始める会話と自動フローだけが、新しい値で動きます。始まった会話は変わりません。";
 const refreshAction = "settings.refresh";
 const refreshLabel = (state: RefreshState) =>
   state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
@@ -140,8 +158,48 @@ export function SettingsPage({
     controller.subscribe,
     () => controller.snapshot().editingSetting === harnessField,
   );
+  const [aiModelsOpen, setAiModelsOpen] = useState(false);
+  const aiAgent = settings?.defaultAgent.agent;
+  const {
+    data: aiModels,
+    error: aiModelsError,
+    mutate: refreshAiModels,
+  } = useSWR(
+    aiModelsOpen && aiAgent && projectSection?.api
+      ? (["default-agent-models", aiAgent, aiAgent === "dsh" ? settings?.dsh.path : null] as const)
+      : null,
+    ([, selectedAgent]) => projectSection!.api!.models(selectedAgent),
+  );
+  const openAiModels = () => {
+    setAiModelsOpen(true);
+    void refreshAiModels().catch(() => {});
+  };
   const saveField: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
+      if (settings && (name === agentField || name === apiProviderField || name === modelField)) {
+        const saved = settings.defaultAgent;
+        let input: DefaultAgentInput;
+        if (name === agentField) {
+          const agent = agentSchema.parse(value);
+          const providers =
+            agent === "dsh"
+              ? await projectSection?.api
+                  ?.models("dsh")
+                  .then((models) => models.apiProviders)
+                  .catch(() => undefined)
+              : undefined;
+          input = {
+            agent,
+            apiProvider: agent === "dsh" ? defaultProvider(providers) : null,
+            model: null,
+          };
+        } else if (name === apiProviderField) {
+          input = { ...saved, apiProvider: value === "" ? null : (value as ApiProvider) };
+        } else {
+          input = { ...saved, model: value === "" ? null : String(value) };
+        }
+        return store.saveDefaultAgent(input);
+      }
       if (name === dshField) return store.saveDsh(String(value).trim() || null);
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
       if (name.startsWith(improvementPrefix) && settings) {
@@ -149,14 +207,6 @@ export function SettingsPage({
         const key = name.slice(improvementPrefix.length);
         return store.saveImprovement({
           enabled: key === "enabled" ? value === true || value === "true" : saved.enabled,
-          agent:
-            key === "agent"
-              ? value === "codex"
-                ? "codex"
-                : "claude"
-              : saved.agentSaved
-                ? saved.agent
-                : null,
           personalRepository:
             key === "personalRepository" ? String(value).trim() : saved.personalRepository,
           personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
@@ -235,6 +285,114 @@ export function SettingsPage({
       ),
     };
   }
+  const aiDefault = settings.defaultAgent;
+  const aiReady = settings.dsh.status === "ready";
+  const aiProviders = aiModelsError ? undefined : aiModels?.apiProviders;
+  const aiModelErrorPrefix = `${agentNames[aiDefault.agent]} のモデルの一覧を読めませんでした:`;
+  const aiModelListError =
+    aiDefault.agent !== "claude" && aiModelsError instanceof Error
+      ? aiModelsError.message.startsWith(aiModelErrorPrefix)
+        ? aiModelsError.message
+        : `${aiModelErrorPrefix} ${aiModelsError.message}`
+      : undefined;
+  const aiModelsList: ModelInfo[] | undefined =
+    aiDefault.agent === "claude" ? claudeModelList : aiModelsError ? undefined : aiModels?.models;
+  const aiModelOptions: { value: string; label: string }[] = [
+    { value: "", label: `${agentNames[aiDefault.agent]} の既定` },
+    ...(aiDefault.agent === "dsh"
+      ? (aiModelsList ?? []).filter((model) => model.apiProvider === aiDefault.apiProvider)
+      : (aiModelsList ?? [])
+    ).map((model) => ({ value: model.id, label: model.displayName })),
+    ...(aiDefault.agent !== "claude" &&
+    aiModelsList === undefined &&
+    aiDefault.model !== null &&
+    aiDefault.model !== ""
+      ? [{ value: aiDefault.model, label: aiDefault.model }]
+      : []),
+  ];
+  const applyAllDisabled =
+    typeof projectChoices === "string" || projectChoices.length === 0 || !projectSection;
+  const applyAllAction = projectSection?.applyAllAction ?? "";
+  const applyAllLabel = projectSection?.applyAllLabel ?? "";
+  const aiGroup: Group = {
+    heading: "AI の実行",
+    description: aiDescription,
+    rows: [
+      {
+        label: "エージェント",
+        field: {
+          name: agentField,
+          label: "エージェント",
+          type: "choice",
+          value: aiDefault.agent,
+          options: agentSchema.options.map((agent) => ({
+            value: agent,
+            label: agentNames[agent],
+            ...(agent === "dsh" && !aiReady ? { disabled: true } : {}),
+          })),
+          onOpen: openAiModels,
+          editable: true,
+        },
+        ...(!aiReady ? { content: <p className="text-muted">{dshUnavailable}</p> } : {}),
+      },
+      {
+        label: "API プロバイダー",
+        field:
+          aiDefault.agent === "dsh"
+            ? {
+                name: apiProviderField,
+                label: "API プロバイダー",
+                type: "choice",
+                value: aiDefault.apiProvider ?? "",
+                options: providerOptions(aiProviders),
+                onOpen: openAiModels,
+                editable: true,
+              }
+            : {
+                name: apiProviderField,
+                label: "API プロバイダー",
+                type: "text",
+                value: providerName(aiDefault.agent, aiDefault.apiProvider),
+                editable: false,
+              },
+        ...(aiDefault.agent === "dsh" &&
+        !aiModelsError &&
+        aiDefault.apiProvider &&
+        aiModels?.apiProviders.some(
+          (provider) => provider.id === aiDefault.apiProvider && !provider.available,
+        )
+          ? { content: <p className="text-wait">{providerUnavailable(aiDefault.apiProvider)}</p> }
+          : {}),
+      },
+      {
+        label: "モデル",
+        field: {
+          name: modelField,
+          label: "モデル",
+          type: "choice",
+          value: aiDefault.model ?? "",
+          options: aiModelOptions,
+          onOpen: openAiModels,
+          editable: true,
+        },
+        ...(aiModelListError ? { content: <p className="text-wait">{aiModelListError}</p> } : {}),
+      },
+      {
+        label: applyAllLabel,
+        content: (
+          <button
+            type="button"
+            className="pr-btn pr-action"
+            data-focus={applyAllAction}
+            disabled={applyAllDisabled}
+            onClick={() => run(applyAllAction)}
+          >
+            {applyAllLabel}
+          </button>
+        ),
+      },
+    ],
+  };
   const global: Group[] = [
     ...(projectSection
       ? [
@@ -243,6 +401,7 @@ export function SettingsPage({
             description: "すべてのプロジェクトに適用します。",
             rows: [flow("全プロジェクト", settings.flowPaused, projectSection.flowAction)],
           },
+          aiGroup,
         ]
       : []),
     {
@@ -327,20 +486,6 @@ export function SettingsPage({
               ) : null}
             </span>
           ),
-        },
-        {
-          label: "改善の AI",
-          field: {
-            name: `${improvementPrefix}agent`,
-            label: "改善の AI",
-            type: "choice",
-            value: settings.improvement.agent,
-            options: [
-              { value: "claude", label: "Claude Code" },
-              { value: "codex", label: "Codex" },
-            ],
-            editable: true,
-          },
         },
         {
           label: "個人の指示のリポジトリ",

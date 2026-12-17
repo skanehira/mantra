@@ -18,6 +18,8 @@ import {
   improvementStateSchema,
   initialImprovementState,
 } from "../../../../shared/settings/improvement";
+import { resolveDefaultAgent } from "../../../../shared/agent";
+import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { HarnessLease } from "../../settings/usecase/harness";
@@ -102,18 +104,22 @@ export function createLessonRepository(
   return {
     enabled: () => keys.improvement_enabled.parse(setting("improvement_enabled")),
     agent() {
-      const saved = keys.improvement_agent.parse(setting("improvement_agent"));
-      return improvementAgent(
-        saved,
-        saved
-          ? []
-          : db
-              .select({ agent: projects.agent })
-              .from(projects)
-              .where(isNull(projects.removedAt))
-              .all()
-              .map((p) => p.agent),
+      const values = new Map(
+        db
+          .select()
+          .from(settings)
+          .where(inArray(settings.key, Object.values(defaultAgentKeys)))
+          .all()
+          .map(({ key, value }) => [key, value]),
       );
+      const storedAgents = db
+        .select({ agent: projects.agent })
+        .from(projects)
+        .where(isNull(projects.removedAt))
+        .all()
+        .map((project) => project.agent);
+      const defaults = defaultAgentRead(values, storedAgents);
+      return improvementAgent(resolveDefaultAgent(defaults).agent);
     },
     state: () =>
       improvementStateSchema.safeParse(setting("improvement_state")).data ??

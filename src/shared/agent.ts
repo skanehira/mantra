@@ -71,3 +71,57 @@ export function providerOptions(providers: AgentModels["apiProviders"] | undefin
 export function defaultProvider(providers: AgentModels["apiProviders"] | undefined): ApiProvider {
   return providers?.find((p) => p.available)?.id ?? "spark";
 }
+
+export type ProjectAgentValues = {
+  agent: Agent | null;
+  apiProvider: ApiProvider | null;
+  model: string | null;
+};
+
+export type DefaultAgentValues = {
+  agent: Agent | null;
+  apiProvider: ApiProvider | null;
+  model: string | null;
+};
+
+export type ResolvedAgent = {
+  agent: Agent;
+  apiProvider: ApiProvider | null;
+  model: string | null;
+};
+
+export function resolveProjectAgent(
+  project: ProjectAgentValues,
+  settings: DefaultAgentValues,
+): ResolvedAgent {
+  const agent = project.agent ?? settings.agent ?? "claude";
+  const apiProvider =
+    project.apiProvider ?? (agent === "dsh" ? (settings.apiProvider ?? "spark") : null);
+  return { agent, apiProvider, model: project.model ?? settings.model };
+}
+
+export function resolveDefaultAgent(settings: DefaultAgentValues): ResolvedAgent {
+  const agent = settings.agent ?? "claude";
+  return {
+    agent,
+    apiProvider: agent === "dsh" ? (settings.apiProvider ?? "spark") : null,
+    model: settings.model,
+  };
+}
+
+export function defaultAgentFromProjects(agents: readonly (Agent | null)[]): Agent {
+  const counts = new Map<Agent, number>();
+  for (const agent of agents) {
+    if (agent !== null) counts.set(agent, (counts.get(agent) ?? 0) + 1);
+  }
+  let best: Agent = "claude";
+  let bestCount = 0;
+  for (const agent of agentSchema.options) {
+    const count = counts.get(agent) ?? 0;
+    if (count > bestCount) {
+      best = agent;
+      bestCount = count;
+    }
+  }
+  return best;
+}

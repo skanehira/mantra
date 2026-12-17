@@ -3,7 +3,7 @@ import type {
   WorkspaceProject,
   WorkspaceTarget,
 } from "../../../../shared/api/workspaces";
-import type { Agent } from "../../../../shared/agent";
+import type { Agent, DefaultAgentValues } from "../../../../shared/agent";
 import type { Result } from "neverthrow";
 import type { ProjectPatch, ProjectSettings } from "../../../../shared/api/project";
 import type { DirectoryListing } from "./path-candidates";
@@ -40,7 +40,10 @@ export function validProjectName(name: string): boolean {
   return length >= 1 && length <= 40 && !/[\s/\p{Cc}]/u.test(name);
 }
 
-export type ProjectRecord = Omit<ProjectSettings, "stopTargetCount" | "globalFlowPaused"> & {
+export type ProjectRecord = Omit<
+  ProjectSettings,
+  "stopTargetCount" | "globalFlowPaused" | "resolvedAgent" | "resolvedApiProvider" | "resolvedModel"
+> & {
   workspaceId: string | null;
   removedAt: number | null;
 };
@@ -64,6 +67,7 @@ export type ProjectRepository = {
     patch: ProjectPatch & { workspaceId?: string; removedAt?: number | null },
   ): ProjectRecord;
   settings(project: ProjectRecord): ProjectSettings;
+  defaultAgent(): DefaultAgentValues;
 };
 export type WorkspaceRepository = {
   list(): Workspace[];

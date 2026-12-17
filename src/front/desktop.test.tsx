@@ -950,7 +950,9 @@ it("設定の再表示後もエージェントを保存中はモデルも重ね�
   expect(screen.queryAllByRole("menu")).toEqual([]);
   await act(async () => save.fail());
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(screen.getByRole("button", { name: "エージェント" })).toHaveTextContent(/^Claude Code⌄$/);
+  expect(screen.getByRole("button", { name: "エージェント" })).toHaveTextContent(
+    /^全体の設定と同じ \(Claude Code\)⌄$/,
+  );
 });
 
 it.each(["成功", "失敗"])(

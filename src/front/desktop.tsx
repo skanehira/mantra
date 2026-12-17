@@ -511,6 +511,8 @@ function startDesktop(
     registeredProjects: () => registeredApi.projects().then((data) => data.projects),
     subscribeInbox: (receive: Parameters<typeof conversations.subscribeChanges>[1]) =>
       conversations.subscribeChanges("inbox", receive),
+    subscribeSettings: (receive: Parameters<typeof conversations.subscribeChanges>[1]) =>
+      conversations.subscribeChanges("app", receive),
     projectForConversation: conversations.projectForConversation,
   };
   const stopControls = registerWorkspaceControls(

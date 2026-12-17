@@ -14,6 +14,8 @@ import type { SettingsDependencies } from "../domain/ports";
 import { getSettings } from "../usecase/get-settings";
 import { saveKeymap } from "../usecase/save-keymap";
 import { setFlowPaused } from "../usecase/set-flow-paused";
+import { setDefaultAgent } from "../usecase/set-default-agent";
+import { defaultAgentInputSchema } from "../../../../shared/settings/default-agent";
 import { invalidHarnessMessage, saveHarness } from "../usecase/save-harness";
 import { keymapRevision } from "./keymap-revision";
 import { improvementInputSchema } from "../../../../shared/settings/improvement";
@@ -76,6 +78,30 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "自動フローの設定を保存できませんでした。" } },
+        500,
+      );
+    }
+  });
+  app.put("/settings/agent", async (c) => {
+    const parsed = defaultAgentInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json(
+        {
+          error: {
+            code: "invalid_input",
+            message: "エージェント・API プロバイダー・モデルの値を確認してください。",
+          },
+        },
+        400,
+      );
+    try {
+      const result = await setDefaultAgent(parsed.data, deps);
+      return result.ok
+        ? c.json(result.value)
+        : c.json({ error: result.error }, result.error.code === "runner_unavailable" ? 503 : 400);
+    } catch {
+      return c.json(
+        { error: { code: "internal", message: "全体の AI の設定を保存できませんでした。" } },
         500,
       );
     }
