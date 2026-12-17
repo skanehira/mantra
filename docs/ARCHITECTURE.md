@@ -33,10 +33,8 @@ flowchart LR
   end
   subgraph R[ランナー src/runner]
     RI[ipc-socket.ts と ipc-routes.ts<br>操作の受け口] --> RC[conversation<br>会話の実行]
-    RI --> RF[flow<br>自動フロー]
     RC --> RG[Agent SDK の Port]
     RC --> RN[change-feed.ts<br>知らせ]
-    RF --> RC
   end
   BL -- HTTP --> SA
   BR -- WebSocket --> SH
@@ -46,10 +44,9 @@ flowchart LR
   RG -- 子プロセス --> CC[Claude Code]
   SM --- D[(SQLite)]
   RC --- D
-  RF --- D
 ```
 
-画面のサーバーは、開発者の操作のうち AI と issue の状態を変えるものをランナーへ送る。ランナーは結果を SQLite に書き、どの会話・issue が変わったかを知らせる。知らせには、保存した記録の中身を載せない。画面のサーバーは知らせを受けると記録を SQLite から読み、`/ws` で画面に配信する。そのため、画面のサーバーが再起動しても、保存済みの通し番号 (`seq`) から読み直せる。
+画面のサーバーは、開発者の操作のうち AI の実行を変えるものをランナーへ送る。ランナーは結果を SQLite に書き、どの会話が変わったかを知らせる。知らせには、保存した記録の中身を載せない。画面のサーバーは知らせを受けると記録を SQLite から読み、`/ws` で画面に配信する。そのため、画面のサーバーが再起動しても、保存済みの通し番号 (`seq`) から読み直せる。
 
 ## ディレクトリと層
 
@@ -61,7 +58,7 @@ flowchart LR
 - `usecase` は、`adapter`・データベース・フレームワークを import できない。外界は `domain` に置いた Port で受ける
 - `src/front` は、`src/server` と `src/runner` を import できない。画面と共有する型は `src/shared` に置く
 
-3 つの層がそろわないコンテキストもある。画面のサーバーの `modules/issue` の例は DESIGN.md「層と依存の向き」にある。ランナーの `modules/workspace` は `adapter` だけを持つ。
+3 つの層がそろわないコンテキストもある。ランナーの `modules/workspace` は `adapter` だけを持つ。
 
 ### コンテキストごとの受け持ち
 
@@ -72,9 +69,9 @@ flowchart LR
 | `conversation` | `lib/conversation/`、`pages/conversation/` | 指示・下書き・回答などの API と記録の読み取り。AI を動かす操作はランナーへ送る | 会話ごとの Agent SDK の実行、記録の保存、届く前の指示、アプリのツールの登録、利用枠の戻りを待つタイマー |
 | `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、会話の種類ごとの判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
 | `stock` | `lib/stock/`、`components/stock/` | ストックの追加・編集と、送信の受付 | ストックの送信と、スレッドの分岐 |
-| `issue` | `pages/issue/` | issue の一覧・下書き・GitHub からの取り込み | AI に渡す issue のツール (読み書きと、状態の報告) |
-| `flow` | `pages/issue/` の設計と PR の表示 | 設計と PR の閲覧。承認・差し戻し・merge の許可はランナーへ送る | issue の状態の移り変わり、精査・設計・実装の会話の起動、worktree の用意と片付け、`gh` での PR の確認 |
-| `workspace` | `lib/files/`、`lib/worktree-*`、`pages/terminal/` | プロジェクト、worktree、ファイルの読み取りと `rg` での検索、`node-pty` のターミナル | 自動フローが使う worktree の `git` 操作 |
+| `pull-request` | なし | なし | 会話に結びついた PR の確認 (`gh pr view` / `gh pr list --head`)、工程の移り変わりと PR の段階の記録 (`features/conversation-stage.md`「PR の確認」) |
+| `flow` | なし | 改善案の画面 | 教訓・改善案 (`features/lessons.md`、`features/improvements.md`) |
+| `workspace` | `lib/files/`、`lib/worktree-*`、`pages/terminal/` | プロジェクト、worktree、ファイルの読み取りと `rg` での検索、`node-pty` のターミナル | 会話の worktree の `git` 操作 |
 | `inbox` | `lib/inbox-store.ts`、`pages/inbox.tsx`、`pages/project.tsx`、`components/board/`、`components/tree.tsx` | 一覧とプロジェクトの画面のボード、ツリー、通知を出すかの判定 | なし |
 | `settings` | `lib/settings-store.ts`、`pages/settings.tsx` | 設定、キー割り当て、復元の依頼 | SQLite のバックアップ |
 
@@ -90,7 +87,7 @@ flowchart LR
 | `env.ts` | 環境変数の読み取りと、起動を失敗させる検査 |
 | `log.ts` | 1 行 1 件の JSON を出すロガー |
 | `gh/`、`gh-script.ts`、`agent-script.ts` | `gh` の実行器と、`gh` と AI の偽物が読む台本の形 |
-| `issue/`、`recap/`、`conversation/` など | 2 つ以上のプロセスが使うドメインの規則。issue の状態の移り変わりの表 (`issue/state.ts`) もここにある |
+| `activity/`、`pull-request/`、`recap/`、`conversation/` など | 2 つ以上のプロセスが使うドメインの規則。会話の工程の値と分類 (`activity/stage.ts`) と PR の段階の決め方 (`pull-request/pr-stage.ts`) もここにある |
 
 ## 画面 (`src/front`)
 
@@ -106,7 +103,7 @@ URL と画面の対応は `lib/routes.ts` が解析する。今の画面は `she
 
 ### ウィンドウ (バッファと部品のウィンドウ)
 
-ウィンドウは 2 つの作りに分かれる。文字の位置で選んで引用するウィンドウ (会話、スレッド、ファイル、設計の表示、差分の表示、ターミナルの出力) と入力欄は、CodeMirror 6 と `@replit/codemirror-vim` で作ったバッファである。ほかのウィンドウ (ツリー、設定、ヘルプ、issue の作成・編集、右のウィンドウの一覧など) は、React の部品で行を並べる部品のウィンドウである。
+ウィンドウは 2 つの作りに分かれる。文字の位置で選んで引用するウィンドウ (会話、スレッド、ファイル、ターミナルの出力) と入力欄は、CodeMirror 6 と `@replit/codemirror-vim` で作ったバッファである。ほかのウィンドウ (ツリー、設定、ヘルプ、右のウィンドウの一覧など) は、React の部品で行を並べる部品のウィンドウである。
 
 どちらの作りも、同じ行の情報 (`buffer/line.ts` の `LineInfo`) を受け取り、同じ操作 (`BufferHandle`) で行を書き換え、同じ口で `buffer/controller.ts` に登録する。そのため、キーの割り当て、ステータス行、位置の記憶、ジャンプの履歴は、ウィンドウの作りによらず同じに働く。部品のウィンドウは、渡し直した行でも書き換わる。
 
@@ -118,7 +115,7 @@ URL と画面の対応は `lib/routes.ts` が解析する。今の画面は `she
 | --- | --- |
 | `components/listing-buffer.tsx`、`components/lifecycle/LifecycleBuffer.tsx` | 指定で、部品のウィンドウかバッファのどちらか |
 | `components/settings/SettingsBuffer.tsx` | 部品のウィンドウだけ |
-| `components/files/FileBuffer.tsx` | バッファだけ (ファイル、スレッド、差分の表示) |
+| `components/files/FileBuffer.tsx` | バッファだけ (ファイル、スレッド) |
 
 包みを使わない部品のウィンドウの画面 (ファイルツリー、ストック、worktree など) は、`items/ItemWindow.tsx` を直接使う。
 
@@ -144,7 +141,7 @@ URL と画面の対応は `lib/routes.ts` が解析する。今の画面は `she
 
 API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。それらが共通で使う `lib/restore-connection.ts` は、書き込みの要求にデータベースの復元世代のヘッダーを付け、復元で世代が変わって 409 が返ると画面を読み込み直す。
 
-`/ws` の接続は `lib/realtime.ts` の 1 本だけである。画面は見ている対象 (`inbox`、`app`、`conversation:<id>`、`issue:<id>`) を購読し、受け取った `seq` を覚える。ターミナルだけは別の WebSocket (`/ws/terminals/:id`) を使う。
+`/ws` の接続は `lib/realtime.ts` の 1 本だけである。画面は見ている対象 (`inbox`、`app`、`conversation:<id>`、`improvements`、`stats`) を購読し、受け取った `seq` を覚える。ターミナルだけは別の WebSocket (`/ws/terminals/:id`) を使う。
 
 ## 画面のサーバー (`src/server`)
 
@@ -176,7 +173,7 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 
 ## ランナー (`src/runner`)
 
-この節のパスは `src/runner/` からの相対で書く。ただし、会話の実行と自動フローの表のパスは、それぞれ `modules/conversation/` と `modules/flow/` からの相対である。
+この節のパスは `src/runner/` からの相対で書く。ただし、会話の実行と PR の確認の表のパスは、それぞれ `modules/conversation/` と `modules/pull-request/` からの相対である。
 
 入口は `main.ts` で、組み立ては `app.ts` にある。`main.ts` は環境変数を読み、データベースを開いてから `app.ts` に渡し、定期のバックアップを始める。
 
@@ -185,10 +182,10 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 1. ソケットのロックを取り、ほかのランナーが動いていないことを確かめる
 2. 前回の起動で残った Claude Code の子プロセスを止める
 3. AI の実行の Port に、実物か偽物を選んで渡す
-4. 会話の実行、アプリのツール、自動フローを組み立てる
-5. 再起動で止まった会話と自動フローの状態を直す
+4. 会話の実行、アプリのツール、PR の確認を組み立てる
+5. 再起動で止まった会話を直す
 6. ソケットで操作の受け付けを始める
-7. 自動フローの進行を再開する
+7. 60 秒ごとの PR の確認と、起動時の PR の確認を始める
 
 再起動のときの規則は DESIGN.md「横断規約 > ランナーの再起動」に、その手順は `features/runtime.md`「プロセスと起動」「ランナーの再起動」にある。
 
@@ -204,38 +201,31 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 | `domain/event-mapping.ts`、`adapter/sdk-message-mapping.ts` | Agent SDK のメッセージを会話の記録に写す |
 | `adapter/sqlite-conversation-store.ts` | 記録と会話の状態を SQLite に書く |
 | `usecase/run-options.ts` | 会話を開くときの作業ディレクトリ、最初の指示、アプリのツールを、ほかのコンテキストが登録する口 |
-| `usecase/app-tool-registry.ts` | アプリのツールを、会話の種類 (開発者の会話、スレッド、精査、設計、実装) ごとに登録する |
+| `usecase/app-tool-registry.ts` | アプリのツールを、会話の種類 (開発者が始めた会話、スレッド) ごとに登録する |
 
 偽物を使うのは、環境変数 `SUKUNA_AGENT=fake` を渡したときである。`gh` も同じ形で、`SUKUNA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
 
-アプリのツールは、会話ごとに `sukuna` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__sukuna__<ツールの名前>` に見える。issue のツールは `modules/issue/adapter/app-tools.ts` が登録する。
+アプリのツールは、会話ごとに `sukuna` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__sukuna__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
 
-### 自動フロー
+### PR の確認
 
-自動フローは `modules/flow` にある。issue の状態を移すのは、このコンテキストだけである (DESIGN.md「横断規約 > 自動フローと既存のスキル」)。
+PR の確認は `modules/pull-request` にある。会話の工程と PR の段階の決め方は `features/conversation-stage.md` が正本である。
 
 | ファイル | 役割 |
 | --- | --- |
-| `adapter/stage-flow.ts` | プロジェクトごとに、次に進める issue の判定を 1 つずつ順に回す |
-| `domain/evaluate.ts` | issue ごとに、待つか、会話を始めるか、PR を確かめるかを決める |
-| `domain/transition.ts` | `src/shared/issue/state.ts` の表を引いて、状態の移り先を決める |
-| `domain/impl-queue.ts` | 依存・親・優先度で実装の順を決め、同時に実装する件数の上限で切る |
-| `usecase/evaluate-project.ts` | 精査と設計の会話を始め、報告が無ければ催促する |
-| `usecase/start-implementation.ts` | worktree を用意して、実装の会話を始める |
-| `usecase/on-report.ts`、`usecase/on-impl-report.ts` | AI が報告のツールで送った結果を受けて、状態を移す |
-| `adapter/gh-cli.ts` | `gh` で PR の状態と merge を確かめる |
-
-CI の待ちと merge は、実装の AI が `gh` で行う。自動フローは、AI の報告を受けてから `gh` で結果を確かめる。進め方の正本は `features/issue-flow.md` と `features/implementation-flow.md` である。
+| `adapter/gh-pull-requests.ts` | `gh pr view` と `gh pr list --head` で PR を読む |
+| `usecase/watch-pull-requests.ts` | AI の知らせ・番の終わり・60 秒ごと・起動の契機で PR を確かめ、保存し、工程を求め直す |
+| `adapter/pull-request-tool.ts` | AI が `report_pull_request` で知らせた URL を会話に結びつける |
+| `adapter/sqlite-pull-request-store.ts` | `conversation_pull_requests` と `conversation_stage_events` を読み書きする |
 
 ### 操作の受け口と知らせ
 
-`modules/conversation/adapter/ipc-socket.ts` が Unix ドメインソケットで HTTP を受ける。`GET /changes` は知らせの流れとして扱い、ほかの要求は Hono のルート (`modules/conversation/adapter/ipc-routes.ts` と `modules/flow/adapter/` の各ハンドラ) に回す。
+`modules/conversation/adapter/ipc-socket.ts` が Unix ドメインソケットで HTTP を受ける。`GET /changes` は知らせの流れとして扱い、ほかの要求は Hono のルート (`modules/conversation/adapter/ipc-routes.ts` と `modules/pull-request/adapter/` の各ハンドラ) に回す。
 
-`app.ts` は、会話の実行が出す合図を受けて、次の 3 つに振り分ける。
+`app.ts` は、会話の実行が出す合図を受けて、次の 2 つに振り分ける。
 
 - 知らせ: `modules/conversation/adapter/change-feed.ts` が `/changes` に 1 行 1 件の JSON で流す。書いている途中の文字と出力トークンの数は、まとめてから流す
-- 自動で閉じた会話: 番の終わりと同じトランザクションで会話を閉じると、閉じた知らせを流し、会話とスレッドの実行を手放す (`features/conversation-lifecycle.md`「issue を作った会話を自動で閉じる」)
-- 自動フロー: 会話が止まったとき、番が終わったとき、入力を記録したときなどに、その issue の判定をやり直す
+- PR の確認: 番が終わったときに、その会話のブランチの PR と open の PR を確かめる (`features/conversation-stage.md`「PR の確認」)
 
 操作と知らせの形は `src/shared/ipc.ts` が正本で、一覧は `features/runtime.md`「画面のサーバーからランナーへの操作」「ランナーからの知らせ」にある。
 
@@ -282,26 +272,27 @@ sequenceDiagram
 
 間隔と上限の値は `features/runtime.md`「配信 (`/ws`)」にある。
 
-### issue の精査
+### 工程と PR が一覧に出るまで
 
-精査・設計・実装は、どれも「自動フローが会話を始め、AI が報告のツールで結果を返し、自動フローが状態を移す」形で進む。精査を例に流れを示す。
+会話の工程は、AI の知らせと GitHub の PR からアプリが求める (`features/conversation-stage.md`「会話の工程の決め方」)。
 
 ```mermaid
 sequenceDiagram
-  participant F as 自動フロー
+  participant A as 会話の AI
   participant C as 会話の実行
-  participant A as 精査の AI
+  participant P as PR の確認
   participant D as SQLite
-  F->>F: issue が精査待ちになり、プロジェクトの判定を回す
-  F->>C: 精査の会話を始める (最初の指示に dev-triage の手順)
-  C->>A: 最初の指示
-  A->>C: mcp__sukuna__report_triage
-  C->>F: 報告を渡す
-  F->>D: 報告の記録、種別・優先度の更新、状態の移動を 1 つのトランザクションで書く
-  F->>F: プロジェクトの判定をもう一度回す
+  participant G as GitHub
+  A->>C: mcp__sukuna__report_pull_request (PR の URL)
+  C->>D: conversation_pull_requests に 1 行足す
+  C->>P: その PR を確かめる
+  P->>G: gh pr view
+  G-->>P: state・isDraft・checks など
+  P->>D: PR の値と、移った工程を 1 つのトランザクションで書く
+  P->>C: conversation_parts (pull_requests) を知らせる
 ```
 
-報告が無いまま番が終わると、自動フローは 1 回だけ催促する。催促のあとも報告が無ければ、issue を止まった状態 (`stopped`) に移す。状態の移り変わりの正本は `features/issue-flow.md` の表である。
+60 秒ごとと起動時にも PR を読み直す。読んだ結果で AI を始めたり止めたりはしない。
 
 ## 起動の形
 
@@ -322,7 +313,8 @@ sequenceDiagram
 | テーブルとトランザクションの境界 | DESIGN.md「データスキーマ」 |
 | どのプロセスがどの列を書くか | `features/runtime.md`「書くプロセスの分担」 |
 | 画面のサーバーとランナーの間の口、配信、Agent SDK の Port | `features/runtime.md` |
-| issue の状態と自動フロー | `features/issue-flow.md`、`features/implementation-flow.md` |
+| 会話の工程と PR | `features/conversation-stage.md` |
+| 改善案のレビューと反映 | `features/improvements.md` |
 | バッファ、部品のウィンドウ、値の欄、キー割り当て | `features/buffer-ui.md` |
 | 環境変数、データの置き場所、バックアップと復元 | `features/operations.md` |
 | 実装で踏んだ制約 | DESIGN.md「既知の制約」 |

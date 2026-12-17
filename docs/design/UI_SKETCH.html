@@ -1675,7 +1675,7 @@ function linesOf(v, ctx) {
     case "improvements": return [];
     case "issueForm": return [
       ...fieldLines("プロジェクト", ctx.project, null, ctx.fieldUi),
-      /* 本文は「本文」の項目の行と、本文を Markdown として描いたかたまりに分ける (features/issue.md「本文の描き方」) */
+      /* 本文は「本文」の項目の行と、本文を Markdown として描いたかたまりに分ける */
       ...["題名", "本文", "親", "依存", "優先度", "merge 前の確認"].flatMap((n) => n === "本文"
         ? [...fieldLines(n, ctx.form[n], "form", ctx.fieldUi).map((l) => ({ ...l, shown: "", t: n, change: "61:項目の行" })), ...mdLines(ctx.form[n] || "", "61:本文を Markdown で描く")]
         : fieldLines(n, ctx.form[n], "form", ctx.fieldUi)),
