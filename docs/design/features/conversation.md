@@ -1412,6 +1412,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 取り消しの API ハンドラと、ランナーへの操作 | API ハンドラ | `src/server/modules/conversation/adapter/message-routes.ts` | 足す |
 | PC の会話の u で直前の発言を取り消し、`retracted` の発言を出さない。u は、送った発言・届く前の指示の dd・ストックの印の dd のうち、最後に行った操作に働く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/keymap.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/buffer/controller.ts`、`src/front/lib/stock/workspace.tsx` | 足す |
 | 会話の種類ごとに渡すツールの組 (「会話の種類ごとに渡すツール」) と、渡していないツールの呼び出しを断ること | インフラ (ツールの口) | `src/runner/modules/conversation/adapter/app-tools.ts` | 作る |
+| 上のツールの口。このファイルを `modules/conversation` へ移すまでは、いまツールを登録している `src/runner/modules/issue/adapter/app-tools.ts` に `report_pull_request` を足す (ファイルの移動は後の issue が行う) | インフラ (ツールの口) | `src/runner/modules/issue/adapter/app-tools.ts` | 足す |
 | 計画の組み立ての指示の文 (issue ごとの木の立て方と止まったときの記録) と、それを計画ツールを渡す会話の追加の指示に足すこと | ドメイン・配線 | `src/runner/modules/conversation/domain/timeline-instructions.ts`, `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
 | 履歴ツールの入力の検査と発言の取得 | アダプター | `src/runner/modules/conversation/adapter/history-tools.ts` | 足す |
 | 発言の検索と抜粋、履歴の読み方を AI に伝える指示 | ドメイン | `src/runner/modules/conversation/domain/history.ts`、`src/runner/modules/conversation/domain/history-instructions.ts` | 足す |
