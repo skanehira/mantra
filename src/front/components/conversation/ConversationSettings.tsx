@@ -245,15 +245,12 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
             <span id="conversation-provider">{providerName(selected, provider)}</span>
           )}
         </div>
-        {selected === "dsh" && !agentSwitchBlocked
-          ? options
-              .filter((o) => o.disabled)
-              .map((o) => (
-                <p key={o.value} className="text-wait">
-                  {providerUnavailable(o.value)}
-                </p>
-              ))
-          : null}
+        {selected === "dsh" &&
+        !agentSwitchBlocked &&
+        provider &&
+        options.some((o) => o.value === provider && o.disabled) ? (
+          <p className="text-wait">{providerUnavailable(provider)}</p>
+        ) : null}
         {agentSwitchBlocked ? (
           <p className="text-muted">{agentSwitchBlocked}</p>
         ) : (

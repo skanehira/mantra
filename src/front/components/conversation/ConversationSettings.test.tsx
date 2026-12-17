@@ -174,6 +174,48 @@ it("接続先だけを選び直すと会話の継続と回答の破棄を知ら�
   expect(warning).not.toBeInTheDocument();
 });
 
+it("選んでいる接続先が使えるときは、使えない別の接続先の理由を出さない", async () => {
+  const { data, store } = settings({
+    dshReady: async () => true,
+    dshModels: async () => ({
+      models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
+      apiProviders: [
+        { id: "spark", available: true },
+        { id: "ollama-cloud", available: true },
+        { id: "deepseek-cloud", available: false },
+      ],
+    }),
+  });
+  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "ollama-cloud" };
+  await act(() => store.refresh());
+  await waitFor(() =>
+    expect(screen.getByRole("option", { name: "DeepSeek Cloud (使えません)" })).toBeDisabled(),
+  );
+  expect(screen.queryByText(/を使えません。キーが未設定か/)).toBeNull();
+});
+
+it("選んでいる接続先が使えないときは、その理由を出す", async () => {
+  const { data, store } = settings({
+    dshReady: async () => true,
+    dshModels: async () => ({
+      models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
+      apiProviders: [
+        { id: "spark", available: true },
+        { id: "ollama-cloud", available: false },
+        { id: "deepseek-cloud", available: true },
+      ],
+    }),
+  });
+  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "ollama-cloud" };
+  await act(() => store.refresh());
+  expect(
+    await screen.findByText(
+      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/DeepSeek Cloud を使えません|DGX Spark を使えません/)).toBeNull();
+});
+
 it("置き場所の確認中と失敗時は接続先を選べず、失敗の理由を見ながら別のエージェントを選べる", async () => {
   let fail!: (error: Error) => void;
   const { data, store } = settings({
