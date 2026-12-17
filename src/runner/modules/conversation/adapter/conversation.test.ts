@@ -2793,6 +2793,182 @@ describe("裏の作業の生きているかと待っている内訳", () => {
 });
 
 describe("サブエージェントの記録", () => {
+  it("親が同じ続きの回に前の発言を持ち越さず、別の回と重なっても発言ごとの最後の値だけを記録する", async () => {
+    const message = { message: "m1", input: 1, output: 2, cacheCreation: 3, cacheRead: 4 };
+    const end = { status: "completed" } as const;
+    const codex = {
+      agent: "codex",
+      inputTokens: 15,
+      outputTokens: 7,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 5,
+    } as const;
+    const f = fixture({
+      rules: [
+        {
+          match: "^次",
+          steps: [{ subagent: { task: "a", via: "SendMessage", end } }, { end: "success" }],
+        },
+        {
+          match: "",
+          steps: [
+            {
+              subagent: {
+                task: "a",
+                background: true,
+                usage: [message, { ...message, input: 21 }, { ...message, message: "m2" }],
+              },
+            },
+            { subagent: { task: "d", usage: [message], end: { ...end, notify: false } } },
+            { subagent: { task: "d", via: "SendMessage", end } },
+            { subagent: { task: "b", usage: [message], end } },
+            { subagent: { task: "c", end: { ...end, tokens: codex } } },
+            { end: "success" },
+          ],
+        },
+      ],
+    });
+    const id = await f.start("chat", "任せる");
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    f.agent.finishSubagent("a", end);
+    const tokens = () =>
+      f.store
+        .events(id)
+        .flatMap((e) =>
+          e.type === "subagent_ended"
+            ? [{ task: e.payload.task_id, tokens: e.payload.tokens }]
+            : [],
+        );
+    await expect.poll(() => tokens().length).toBe(4);
+    await f.runtime.send(id, send("次"));
+    await expect.poll(tokens).toEqual([
+      { task: "d", tokens: undefined },
+      {
+        task: "b",
+        tokens: {
+          agent: "claude",
+          input_tokens: 1,
+          output_tokens: 2,
+          cache_creation_input_tokens: 3,
+          cache_read_input_tokens: 4,
+        },
+      },
+      {
+        task: "c",
+        tokens: {
+          agent: "codex",
+          input_tokens: 15,
+          output_tokens: 7,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 5,
+        },
+      },
+      {
+        task: "a",
+        tokens: {
+          agent: "claude",
+          input_tokens: 22,
+          output_tokens: 4,
+          cache_creation_input_tokens: 6,
+          cache_read_input_tokens: 8,
+        },
+      },
+      { task: "a", tokens: undefined },
+    ]);
+  });
+
+  const launch = {
+    kind: "tool_use",
+    uuid: "launch",
+    toolUseId: "launch",
+    name: "Agent",
+    input: {},
+    parentToolUseId: null,
+  } as const;
+  const started = {
+    kind: "subagent_started",
+    uuid: "launch-start",
+    taskId: "a",
+    runId: "first",
+    toolUseId: "launch",
+    background: false,
+    description: "レビュー",
+    subagentType: null,
+    prompt: null,
+  } as const;
+  const usage = {
+    kind: "subagent_usage",
+    parentToolUseId: "launch",
+    messageId: "m",
+    tokens: {
+      inputTokens: 21,
+      outputTokens: 2,
+      cacheCreationInputTokens: 3,
+      cacheReadInputTokens: 4,
+    },
+  } as const;
+  const finished = {
+    kind: "subagent_ended",
+    uuid: "launch-end",
+    taskId: "a",
+    runId: "first",
+    status: "completed",
+    summary: "",
+    usage: null,
+  } as const;
+
+  const recordedUsage = {
+    agent: "claude",
+    input_tokens: 21,
+    output_tokens: 2,
+    cache_creation_input_tokens: 3,
+    cache_read_input_tokens: 4,
+  };
+  const endedTokens = (f: ReturnType<typeof fixture>, id: string) =>
+    f.store.events(id).flatMap((e) => (e.type === "subagent_ended" ? [e.payload.tokens] : []));
+
+  it("worktree の排他でサブエージェントの終了を記録し直すときも発言の利用量を残す", async () => {
+    const f = fixture(holdScript);
+    const { id, output } = await startInWorktree(f);
+    output.push(launch);
+    output.push(started);
+    await f.until(id, () => f.store.events(id).at(-1)?.type === "subagent_started");
+    const cleanup = createWorktreeActivity(f.database.directories.state)
+      .acquire(["w"])
+      ._unsafeUnwrap();
+    const timers = f.clock.timers.size;
+    output.push(usage);
+    output.push(finished);
+    await expect.poll(() => f.clock.timers.size).toBeGreaterThan(timers);
+    cleanup.release();
+    await f.clock.advance(100);
+    await f.until(id, () => f.store.events(id).at(-1)?.type === "subagent_ended");
+
+    expect(endedTokens(f, id)).toEqual([recordedUsage]);
+  });
+
+  it("開始や終了の通知が重複しても、SendMessage を親にした発言の利用量を続きの回に記録する", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start("chat", "任せる");
+    const next = { ...started, uuid: "send-start", runId: "second", toolUseId: "send" };
+    const output = agent.outputs[0];
+    output.push(launch);
+    output.push(started);
+    output.push(finished);
+    output.push({ ...launch, uuid: "send", toolUseId: "send", name: "SendMessage" });
+    output.push(next);
+    output.push({ ...usage, parentToolUseId: "send" });
+    output.push(next);
+    output.push(finished);
+    output.push({ ...finished, uuid: "send-end", runId: "second" });
+    output.push(turnEnd("success"));
+    await f.until(id, () => f.store.get(id)?.runState === "idle");
+
+    expect(endedTokens(f, id)).toEqual([undefined, recordedUsage]);
+  });
+
   const subagentScript: AgentScript = {
     rules: [
       {

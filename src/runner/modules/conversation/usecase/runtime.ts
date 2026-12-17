@@ -74,6 +74,7 @@ import {
   type BackgroundTasksRecord,
 } from "../domain/background-tasks";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
+import { rememberUsage, takeTokens, type SubagentUsage } from "../domain/subagent-tokens";
 import { outputEvents, subagentEvent, toolResultEvents } from "../domain/event-mapping";
 import {
   startsAssistantResponse,
@@ -275,6 +276,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   awaitingRebuildResult: boolean;
   initialized: boolean;
   actualModel?: string;
+  subagentUsage: SubagentUsage;
   contextUsage?: ContextUsage | null;
   effort?: string | null;
   harness: (AgentHarness & { commit: string }) | null;
@@ -779,6 +781,7 @@ export class ConversationRuntime {
       streamEnded: false,
       turnActive: false,
       turnWaiters: [],
+      subagentUsage: [],
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
@@ -1670,6 +1673,10 @@ export class ConversationRuntime {
       execution.assistantError = output;
       return;
     }
+    if (output.kind === "subagent_usage") {
+      execution.subagentUsage = rememberUsage(execution.subagentUsage, output);
+      return;
+    }
     if (output.kind === "context_usage") {
       execution.contextUsage = { model: output.model, tokens: output.tokens };
       return;
@@ -1836,7 +1843,7 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "subagent_started" || output.kind === "subagent_ended") {
-      this.recordSubagent(id, output);
+      this.recordSubagent(id, execution, output);
       return;
     }
     this.recordAssistantOutput(
@@ -1921,12 +1928,17 @@ export class ConversationRuntime {
   }
   private recordSubagent(
     id: string,
+    execution: Execution,
     output: Extract<AgentOutput, { kind: "subagent_started" | "subagent_ended" }>,
   ): void {
     const starts = this.store.subagentStarts(id, output.taskId);
+    const start = starts.at(-1);
     if (output.kind === "subagent_ended") {
-      if (!starts.length) return;
-      this.record(id, [subagentEvent(output, starts.at(-1)!.agentToolUseId)]);
+      if (!start) return;
+      const usage = output.tokens ? undefined : takeTokens(execution.subagentUsage, start);
+      if (usage?.tokens) output = { ...output, tokens: usage.tokens };
+      const recorded = this.record(id, [subagentEvent(output, start.agentToolUseId)]);
+      if (usage && recorded.length > 0) execution.subagentUsage = usage.remaining;
       return;
     }
     const agent =
@@ -1942,7 +1954,9 @@ export class ConversationRuntime {
         toolUseId: agent,
         parentTaskId: null,
       });
-    this.record(id, [subagentEvent(output, agent)]);
+    const recorded = this.record(id, [subagentEvent(output, agent)]);
+    if (start && recorded.length > 0)
+      execution.subagentUsage = takeTokens(execution.subagentUsage, start).remaining;
   }
   private countOutputTokens(id: string, output: CountedOutput): void {
     const previous = this.outputTokens.get(id) ?? emptyOutputTokens;

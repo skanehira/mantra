@@ -509,8 +509,7 @@ export class CodexAppServer implements AgentPort {
     let turnId: string | undefined;
     let pendingMessageId: string | undefined;
     let text: string | undefined;
-    let inputTokens = 0;
-    let outputTokens = 0;
+    let usage = codexTokenUsage();
     const sameTurn = (id: unknown) => {
       if (typeof id !== "string" || !id || (turnId !== undefined && turnId !== id)) return false;
       turnId = id;
@@ -567,9 +566,7 @@ export class CodexAppServer implements AgentPort {
           if (!sameTurn(event.params.turn.id)) finish?.(unreadableReply);
           break;
         case "thread/tokenUsage/updated": {
-          const usage = codexTokenUsage(event.params.tokenUsage.total);
-          inputTokens = usage.inputTokens;
-          outputTokens = usage.outputTokens;
+          usage = codexTokenUsage(event.params.tokenUsage.total);
           break;
         }
         case "turn/completed": {
@@ -641,7 +638,7 @@ export class CodexAppServer implements AgentPort {
           ]);
           if (failure) return err(failure);
           if (text === undefined || turn.id !== turnId) return err(unreadableReply);
-          return ok({ text, inputTokens, outputTokens });
+          return ok({ text, usage, model: model?.id ?? null, costUsd: null });
         },
         {
           signal: params.signal,
@@ -1016,7 +1013,12 @@ class CodexSession implements AgentSession {
 
   private emit(event: SessionNotification) {
     const mapper = this.mapper;
-    if (!mapper || ("threadId" in event.params && event.params.threadId !== this.threadId)) return;
+    if (!mapper) return;
+    if ("threadId" in event.params && event.params.threadId !== this.threadId) {
+      if (event.method === "thread/tokenUsage/updated")
+        mapper.recordSubagentUsage(event.params.threadId, event.params.tokenUsage.total);
+      return;
+    }
     if (event.method === "turn/started" || event.method === "turn/completed") {
       const { turn } = event.params;
       if (this.outputTurnId !== turn.id && this.seenMainTurns.has(turn.id)) return;

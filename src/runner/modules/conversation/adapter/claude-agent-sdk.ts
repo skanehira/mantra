@@ -30,6 +30,7 @@ import type {
   Command,
   OpenParams,
   CompleteParams,
+  Completion,
   UsageWindowAnswer,
 } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
@@ -80,6 +81,7 @@ const completionAssistant = z.object({
   message: z
     .object({
       id: z.string().optional(),
+      model: z.string().optional(),
       content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
     })
     .nullable()
@@ -721,7 +723,8 @@ export class ClaudeAgentSdk implements AgentPort {
       });
     let messageId: string | undefined;
     let text: string | undefined;
-    let completion: { text: string; inputTokens: number; outputTokens: number } | undefined;
+    let completion: Completion | undefined;
+    let model: string | null = null;
     let rate: RateLimit | null = null;
     let assistantError: string | null = null;
     const controller = new AbortController();
@@ -764,6 +767,7 @@ export class ClaudeAgentSdk implements AgentPort {
           if (!message) return err(unreadableReply);
           if (!message.id || message.id !== messageId) text = undefined;
           messageId = message.id;
+          model = message.model ?? null;
           for (const block of message.content) {
             if (block.type !== "text") continue;
             if (block.text === undefined) return err(unreadableReply);
@@ -791,8 +795,7 @@ export class ClaudeAgentSdk implements AgentPort {
             }
             if (result?.is_error === false) {
               if (text === undefined) return err(unreadableReply);
-              const { inputTokens, outputTokens } = output.usage;
-              completion = { text, inputTokens, outputTokens };
+              completion = { text, model, usage: output.usage, costUsd: output.costUsd };
             }
           }
         }

@@ -14,6 +14,19 @@ import {
 } from "./test-helpers";
 
 const expectedColumns: Record<string, string[]> = {
+  completion_usage: [
+    "id",
+    "agent",
+    "model",
+    "purpose",
+    "conversation_id",
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "cost_usd",
+    "created_at",
+  ],
   lesson_scans: ["conversation_id", "through_seq", "scanned_at"],
   lesson_candidates: [
     "id",
@@ -255,6 +268,7 @@ const expectedIndexes: {
   unique: boolean;
   partial: boolean;
 }[] = [
+  { table: "completion_usage", columns: ["created_at"], unique: false, partial: false },
   { table: "conversations", columns: ["project_id", "closed_at"], unique: false, partial: false },
   { table: "conversations", columns: ["issue_id"], unique: false, partial: false },
   { table: "conversations", columns: ["parent_conversation_id"], unique: false, partial: false },
@@ -311,6 +325,19 @@ describe("データベースのスキーマ", () => {
       expect(columnNames(opened.sqlite, table)).toEqual(columns);
     }
     expect(existsSync(join(home, "sukuna.db"))).toBe(true);
+  });
+
+  it("会話を削除しても、アプリの AI 呼び出しは会話のない行として残る", () => {
+    const { sqlite } = opened;
+    sqlite.exec(`
+      INSERT INTO conversations(id,project_id,kind,cwd) VALUES('chat','p','chat','/');
+      INSERT INTO completion_usage(id,agent,purpose,conversation_id,input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens,created_at)
+      VALUES('a','codex','title','chat',1,2,0,3,1);
+      DELETE FROM conversations WHERE id='chat';
+    `);
+    expect(sqlite.prepare("SELECT id,conversation_id FROM completion_usage").all()).toEqual([
+      { id: "a", conversation_id: null },
+    ]);
   });
 
   it("教訓の行を削除しても根拠の候補は参照先の番号を保って残る", () => {

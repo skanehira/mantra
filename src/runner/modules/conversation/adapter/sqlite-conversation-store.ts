@@ -1101,12 +1101,15 @@ export class SqliteConversationStore implements ConversationStore {
       insert.run(`${id}:${use.seq}:${index}`, id, use.seq, text);
     return texts.length > 0;
   }
-  subagentStarts(id: string, taskId: string): { agentToolUseId: string | null }[] {
+  subagentStarts(
+    id: string,
+    taskId: string,
+  ): { toolUseId: string | null; agentToolUseId: string | null }[] {
     return this.sqlite
       .prepare(
-        "SELECT json_extract(payload, '$.agent_tool_use_id') AS agentToolUseId FROM conversation_events WHERE conversation_id = ? AND type = 'subagent_started' AND json_extract(payload, '$.task_id') = ? ORDER BY seq",
+        "SELECT json_extract(payload,'$.tool_use_id') AS toolUseId, json_extract(payload, '$.agent_tool_use_id') AS agentToolUseId FROM conversation_events WHERE conversation_id = ? AND type = 'subagent_started' AND json_extract(payload, '$.task_id') = ? ORDER BY seq",
       )
-      .all(id, taskId) as { agentToolUseId: string | null }[];
+      .all(id, taskId) as { toolUseId: string | null; agentToolUseId: string | null }[];
   }
   private retractedBefore(id: string, seq: number) {
     const row = this.sqlite

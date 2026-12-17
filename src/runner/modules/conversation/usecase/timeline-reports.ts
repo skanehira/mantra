@@ -283,6 +283,7 @@ export class TimelineReports {
         system,
         title: "タイムラインの定期レポート",
         purpose: "timeline_report",
+        conversationId: this.id,
         prompt: sections.join("\n\n"),
         signal: controller.signal,
       });

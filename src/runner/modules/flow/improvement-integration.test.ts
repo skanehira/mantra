@@ -1,3 +1,4 @@
+import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { join } from "node:path";
@@ -430,7 +431,7 @@ it("差分の検査に 2 回とも通らなかった教訓は、改善案のブ�
   const broken = { ...proposal, edits: [{ ...proposal.edits[0], old: "- 無い行\n" }] };
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) =>
     params.purpose === "improvement_edits"
-      ? ok({ text: JSON.stringify(broken), inputTokens: 0, outputTokens: 0 })
+      ? ok(completion(JSON.stringify(broken)))
       : complete(params),
   );
   await round();
@@ -624,7 +625,7 @@ it("直す先がハーネスで、差分に認証情報の値があると AI が
   const complete = f.agent.complete.bind(f.agent);
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) =>
     params.purpose === "harness_diff"
-      ? ok({ text: '["credentials_found","project_clear"]', inputTokens: 0, outputTokens: 0 })
+      ? ok(completion('["credentials_found","project_clear"]'))
       : complete(params),
   );
   await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
@@ -811,7 +812,7 @@ function answer(answers: Record<string, unknown>) {
     .spyOn(f.agent, "complete")
     .mockImplementation(async (params) =>
       params.purpose in answers
-        ? ok({ text: JSON.stringify(answers[params.purpose]), inputTokens: 0, outputTokens: 0 })
+        ? ok(completion(JSON.stringify(answers[params.purpose])))
         : complete(params),
     );
 }
@@ -1126,7 +1127,7 @@ it("（US-089）この確かめを入れる前に作ったレビュー待ちの�
     prompts.push(params.prompt);
     const result =
       prompts.length === 1 ? { keep: true } : skip("duplicate", { duplicateOf: old!.id });
-    return ok({ text: JSON.stringify(result), inputTokens: 0, outputTokens: 0 });
+    return ok(completion(JSON.stringify(result)));
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
@@ -1293,11 +1294,7 @@ it("見直しの AI を呼んでいるあいだに開発者が却下した改善
     200,
   );
   spy.mockImplementation(async () =>
-    ok({
-      text: JSON.stringify(skip("duplicate", { duplicateOf: first!.id })),
-      inputTokens: 0,
-      outputTokens: 0,
-    }),
+    ok(completion(JSON.stringify(skip("duplicate", { duplicateOf: first!.id })))),
   );
   release();
   await f.runner.lessons.idle();
@@ -1391,11 +1388,7 @@ it("見直しの AI を呼んでいるあいだに作り直しを始めた改善
     .where(eq(improvements.id, second!.id))
     .run();
   spy.mockImplementation(async () =>
-    ok({
-      text: JSON.stringify(skip("duplicate", { duplicateOf: first!.id })),
-      inputTokens: 0,
-      outputTokens: 0,
-    }),
+    ok(completion(JSON.stringify(skip("duplicate", { duplicateOf: first!.id })))),
   );
   release();
   await f.runner.lessons.idle();
@@ -1435,11 +1428,7 @@ it("見直しの AI を呼んでいるあいだに重複の相手が却下され
     200,
   );
   spy.mockImplementation(async () =>
-    ok({
-      text: JSON.stringify(skip("duplicate", { duplicateOf: first!.id })),
-      inputTokens: 0,
-      outputTokens: 0,
-    }),
+    ok(completion(JSON.stringify(skip("duplicate", { duplicateOf: first!.id })))),
   );
   release();
   await f.runner.lessons.idle();
@@ -1608,7 +1597,7 @@ it("（US-089）まとめて反映するとき、既定ブランチとぶつか�
   const complete = f.agent.complete.bind(f.agent);
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) =>
     params.purpose === "harness_diff" && JSON.stringify(params).includes("secret.md")
-      ? ok({ text: '["credentials_found","project_clear"]', inputTokens: 0, outputTokens: 0 })
+      ? ok(completion('["credentials_found","project_clear"]'))
       : complete(params),
   );
   const before = pushes().length;

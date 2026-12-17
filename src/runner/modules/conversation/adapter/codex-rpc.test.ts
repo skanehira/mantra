@@ -210,8 +210,14 @@ it.each([
       if (expected === "success")
         expect(result._unsafeUnwrap()).toEqual({
           text: "作業の報告",
-          inputTokens: 0,
-          outputTokens: 0,
+          model: "fake",
+          usage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheCreationInputTokens: 0,
+            cacheReadInputTokens: 0,
+          },
+          costUsd: null,
         });
       else expect(result._unsafeUnwrapErr().kind).toBe(expected);
       if (at === "invalid_line" || at === "invalid_last_line")

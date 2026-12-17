@@ -31,16 +31,25 @@ export type ShellCommand = (
 ) => Promise<CommandResult>;
 const runShell: ShellCommand = (command, opts) => runCommand("/bin/sh", ["-c", command], opts);
 
+function scriptTokens(usage?: {
+  input: number;
+  output: number;
+  cacheCreation: number;
+  cacheRead: number;
+}) {
+  return {
+    inputTokens: usage?.input ?? 0,
+    outputTokens: usage?.output ?? 0,
+    cacheCreationInputTokens: usage?.cacheCreation ?? 0,
+    cacheReadInputTokens: usage?.cacheRead ?? 0,
+  };
+}
+
 export function turnEnd(subtype: string): Extract<AgentOutput, { kind: "turn_end" }> {
   return {
     kind: "turn_end",
     subtype,
-    usage: {
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheCreationInputTokens: 0,
-      cacheReadInputTokens: 0,
-    },
+    usage: scriptTokens(),
     costUsd: 0,
     durationMs: 0,
     apiDurationMs: 0,
@@ -117,7 +126,14 @@ export class ScriptedAgent implements AgentPort {
     const completion = this.script.completions.find(
       (c) => c.purpose === params.purpose && new RegExp(c.match).test(params.prompt),
     );
-    return Promise.resolve(ok({ text: completion?.text ?? "", inputTokens: 0, outputTokens: 0 }));
+    return Promise.resolve(
+      ok({
+        text: completion?.text ?? "",
+        usage: scriptTokens(completion?.usage),
+        model: completion?.model ?? null,
+        costUsd: completion?.costUsd ?? null,
+      }),
+    );
   }
   private usageWindows(): Result<UsageWindowsAnswer, AgentError> {
     const answer = this.script.usage_windows;
@@ -321,6 +337,13 @@ export class ScriptedAgent implements AgentPort {
           });
         }
       }
+      for (const usage of spec.usage ?? [])
+        output.push({
+          kind: "subagent_usage",
+          parentToolUseId: launchId,
+          messageId: usage.message,
+          tokens: scriptTokens(usage),
+        });
       const finish = (end: z.output<typeof subagentEndSchema>) => {
         if (end.notify)
           output.push({
@@ -331,6 +354,7 @@ export class ScriptedAgent implements AgentPort {
             status: end.status,
             summary: end.summary,
             usage: null,
+            ...(end.tokens && { tokens: end.tokens }),
           });
         launchResult(id, end.status !== "completed", end.summary, parent);
         if (spec.background && tasks.delete(spec.task)) {

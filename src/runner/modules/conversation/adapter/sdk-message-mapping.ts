@@ -80,6 +80,21 @@ export const sdkResultDetails = z.object({
   result: z.string().optional().catch(undefined),
   api_error_status: z.number().nullish().catch(undefined),
 });
+const assistantUsageSchema = z.looseObject({
+  input_tokens: z.number().optional(),
+  output_tokens: z.number().optional(),
+  cache_creation_input_tokens: z.number().nullable().optional(),
+  cache_read_input_tokens: z.number().nullable().optional(),
+});
+function tokenUsage(usage?: z.infer<typeof assistantUsageSchema>) {
+  return {
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: usage?.output_tokens ?? 0,
+    cacheCreationInputTokens: usage?.cache_creation_input_tokens ?? 0,
+    cacheReadInputTokens: usage?.cache_read_input_tokens ?? 0,
+  };
+}
+
 const messageSchema = z.looseObject({
   type: z.string(),
   subtype: z.string().optional(),
@@ -94,14 +109,9 @@ const messageSchema = z.looseObject({
   message: z
     .object({
       content: z.array(blockSchema),
+      id: z.string().optional(),
       model: z.string().optional(),
-      usage: z
-        .looseObject({
-          input_tokens: z.number().optional(),
-          cache_creation_input_tokens: z.number().nullable().optional(),
-          cache_read_input_tokens: z.number().nullable().optional(),
-        })
-        .optional(),
+      usage: assistantUsageSchema.optional(),
     })
     .optional(),
   event: z
@@ -254,6 +264,13 @@ export function mapSdkMessage(
         });
     }
     const usage = m.message?.usage;
+    if (usage && parentToolUseId !== null && m.message?.id)
+      outputs.push({
+        kind: "subagent_usage",
+        parentToolUseId,
+        messageId: m.message.id,
+        tokens: tokenUsage(usage),
+      });
     if (usage && parentToolUseId === null)
       outputs.push({
         kind: "context_usage",
@@ -322,12 +339,7 @@ export function mapSdkMessage(
         kind: "turn_end",
         subtype: m.subtype ?? "error_during_execution",
         ...(localOnly && { localOnly: true }),
-        usage: {
-          inputTokens: turnUsage?.input_tokens ?? 0,
-          outputTokens: turnUsage?.output_tokens ?? 0,
-          cacheCreationInputTokens: turnUsage?.cache_creation_input_tokens ?? 0,
-          cacheReadInputTokens: turnUsage?.cache_read_input_tokens ?? 0,
-        },
+        usage: tokenUsage(turnUsage),
         costUsd: m.total_cost_usd ?? 0,
         durationMs: m.duration_ms ?? 0,
         apiDurationMs: m.duration_api_ms ?? 0,

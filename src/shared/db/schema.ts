@@ -194,6 +194,26 @@ export const cliSessionWorkspaces = sqliteTable(
   ],
 );
 
+export const completionUsage = sqliteTable(
+  "completion_usage",
+  {
+    id: text("id").primaryKey(),
+    agent: text("agent").$type<Agent>().notNull(),
+    model: text("model"),
+    purpose: text("purpose").notNull(),
+    conversationId: text("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    cacheCreationInputTokens: integer("cache_creation_input_tokens").notNull(),
+    cacheReadInputTokens: integer("cache_read_input_tokens").notNull(),
+    costUsd: real("cost_usd"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("completion_usage_created_at_index").on(table.createdAt)],
+);
+
 export const conversationEvents = sqliteTable(
   "conversation_events",
   {

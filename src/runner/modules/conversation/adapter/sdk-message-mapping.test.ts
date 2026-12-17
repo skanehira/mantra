@@ -644,6 +644,7 @@ describe("ステータスラインの値の見本", () => {
         uuid: "a",
         parent_tool_use_id: null,
         message: {
+          id: "ordinary",
           model: "claude-opus-5-5",
           content: [{ type: "text", text: "はい" }],
           usage: {
@@ -660,7 +661,7 @@ describe("ステータスラインの値の見本", () => {
     ]);
   });
 
-  it("サブエージェントの発言の使用トークンは写さない", () => {
+  it("サブエージェントの発言は親ツールと発言の ID に 4 種のトークンを結びつける", () => {
     expect(
       mapSdkMessage({
         type: "assistant",
@@ -669,11 +670,28 @@ describe("ステータスラインの値の見本", () => {
         message: {
           model: "claude-opus-5-5",
           content: [{ type: "text", text: "はい" }],
-          usage: { input_tokens: 2, output_tokens: 5 },
+          id: "msg1",
+          usage: {
+            input_tokens: 2,
+            output_tokens: 5,
+            cache_creation_input_tokens: 7,
+            cache_read_input_tokens: 9,
+          },
         },
       }),
     ).toEqual([
       { kind: "assistant_text", uuid: "a:text:0", text: "はい", parentToolUseId: "parent" },
+      {
+        kind: "subagent_usage",
+        parentToolUseId: "parent",
+        messageId: "msg1",
+        tokens: {
+          inputTokens: 2,
+          outputTokens: 5,
+          cacheCreationInputTokens: 7,
+          cacheReadInputTokens: 9,
+        },
+      },
     ]);
   });
 

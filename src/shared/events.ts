@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentSchema, apiProviderSchema } from "./agent";
+import { agentSchema, apiProviderSchema, fixedAgentSchema } from "./agent";
 import { timelineInputCommentSchema } from "./progress/schema";
 
 export const turnAgentSchema = z.object({
@@ -85,6 +85,13 @@ export const retractBeforeSchema = z.object({
 });
 const event = <T extends string, S extends z.ZodType>(type: T, payload: S) =>
   z.object({ type: z.literal(type), payload, sdkUuid: z.string().nullable().optional() });
+const tokenUsageSchema = z.object({
+  input_tokens: z.number(),
+  output_tokens: z.number(),
+  cache_creation_input_tokens: z.number(),
+  cache_read_input_tokens: z.number(),
+});
+
 export const eventSchema = z.discriminatedUnion("type", [
   event(
     "user_message",
@@ -176,6 +183,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       status: z.enum(["completed", "failed", "stopped"]),
       summary: z.string(),
       truncated: z.boolean(),
+      tokens: tokenUsageSchema.extend({ agent: fixedAgentSchema }).nullish(),
       usage: z
         .object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() })
         .nullable(),
@@ -221,12 +229,7 @@ export const eventSchema = z.discriminatedUnion("type", [
     "turn_end",
     z.object({
       subtype: z.string(),
-      usage: z.object({
-        input_tokens: z.number(),
-        output_tokens: z.number(),
-        cache_creation_input_tokens: z.number(),
-        cache_read_input_tokens: z.number(),
-      }),
+      usage: tokenUsageSchema,
       cost_usd: z.number().nullable(),
       duration_ms: z.number(),
       permission_denials: z.number(),

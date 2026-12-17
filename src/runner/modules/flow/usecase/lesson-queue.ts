@@ -78,6 +78,7 @@ export async function askLessons<T>(
   purpose: keyof typeof calls,
   prompt: string,
   validate: (text: string, attempt: number) => Result<T, string> | Promise<Result<T, string>>,
+  conversationId?: string,
 ): Promise<Result<T, CompleteError>> {
   const { repo, clock, agent, shutdown } = deps;
   const { title, model, minutes, system } = calls[purpose];
@@ -109,6 +110,7 @@ export async function askLessons<T>(
           apiProvider: null,
           model,
           purpose,
+          ...(conversationId && { conversationId }),
           title,
           system,
           prompt: prompt + correction,
@@ -167,6 +169,7 @@ export function createLessonQueue(
         "lesson_extract",
         extractionPrompt(scan.context, repo.index(), scan.events, deps.instructions?.(id) ?? null),
         (text) => parseCandidates(text, scan.events[0].seq, scan.events.at(-1)!.seq),
+        id,
       );
       if (result.isErr()) return result.error;
       items.push(...evidenceFor(scan, result.value.candidates));

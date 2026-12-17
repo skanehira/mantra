@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
 import type { AgentPort } from "../../conversation/domain/agent-port";
@@ -6,7 +7,7 @@ import { inspectHarnessDiff } from "./inspect-harness-diff";
 
 const diff = "--- a/rules.md\n+++ b/rules.md\n@@ -1 +1 @@\n-規約\n+API キーはログに記録しない\n";
 const safe = '["credentials_clear","project_clear"]';
-const reply = (text: string) => ok({ text, inputTokens: 0, outputTokens: 0 });
+const reply = (text: string) => ok(completion(text));
 function setup() {
   const complete = vi.fn<AgentPort["complete"]>();
   const cancel = vi.fn<() => void>();

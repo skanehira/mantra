@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 import {
@@ -61,7 +62,7 @@ it("分類の無い完了したタスクを、起動のときと 10 分ごとに
     agent: {
       async complete({ signal: _signal, ...params }) {
         calls.push(params);
-        return ok({ text: answers[calls.length - 1]!, inputTokens: 1, outputTokens: 1 });
+        return ok(completion(answers[calls.length - 1]!, 1, 1));
       },
     },
     clock,
@@ -124,7 +125,7 @@ it("前の振り分けが終わる前に次の 10 分が来たら、その回は
       complete() {
         calls++;
         return new Promise((resolve) => {
-          answer = (text) => resolve(ok({ text, inputTokens: 1, outputTokens: 1 }));
+          answer = (text) => resolve(ok(completion(text, 1, 1)));
         });
       },
     },
@@ -161,7 +162,7 @@ it("応答が組の並びとして読めなければ、渡したタスクの題�
   const classifier = createTaskCategoryClassifier({
     repo: createTaskCategoryRepository(() => database),
     agent: {
-      complete: async () => ok({ text: "分類できません", inputTokens: 1, outputTokens: 1 }),
+      complete: async () => ok(completion("分類できません", 1, 1)),
     },
     clock: new ManualClock(1_000),
     log: () => {},

@@ -68,7 +68,14 @@ export type CompleteParams = {
   prompt: string;
   title: string;
   purpose: string;
+  conversationId?: string;
   signal?: AbortSignal;
+};
+export type Completion = {
+  text: string;
+  model: string | null;
+  usage: TokenUsage;
+  costUsd: number | null;
 };
 export type Command = { name: string; description: string };
 export interface AgentPort {
@@ -83,9 +90,7 @@ export interface AgentPort {
       codexImportTools?: boolean;
     },
   ): Promise<Result<{ sessionId: string }, AgentError>>;
-  complete(
-    params: CompleteParams,
-  ): Promise<Result<{ text: string; inputTokens: number; outputTokens: number }, CompleteError>>;
+  complete(params: CompleteParams): Promise<Result<Completion, CompleteError>>;
   commands(params: {
     cwd: string;
     agent: Agent;
@@ -122,6 +127,7 @@ type ObservedUsageWindows = {
   observation?: number;
 };
 export type UsageWindowsAnswer = ObservedUsageWindows & { available: boolean };
+export type SubagentTokens = TokenUsage & { agent: Exclude<Agent, "dsh"> };
 export type TokenUsage = {
   inputTokens: number;
   outputTokens: number;
@@ -219,7 +225,14 @@ export type AgentOutput =
       prompt: string | null;
     }
   | {
+      kind: "subagent_usage";
+      parentToolUseId: string;
+      messageId: string;
+      tokens: TokenUsage;
+    }
+  | {
       kind: "subagent_ended";
+      tokens?: SubagentTokens;
       uuid: string;
       taskId: string;
       runId: string | null;

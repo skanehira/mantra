@@ -355,7 +355,7 @@ const difference = (total: CodexTokens, base: CodexTokens): CodexTokens => ({
   cacheWriteInputTokens: total.cacheWriteInputTokens - base.cacheWriteInputTokens,
   outputTokens: total.outputTokens - base.outputTokens,
 });
-export const codexTokenUsage = (tokens: CodexTokens): TokenUsage => ({
+export const codexTokenUsage = (tokens: CodexTokens = zeroTokens): TokenUsage => ({
   inputTokens: Math.max(0, tokens.inputTokens - tokens.cachedInputTokens),
   outputTokens: Math.max(0, tokens.outputTokens),
   cacheCreationInputTokens: Math.max(0, tokens.cacheWriteInputTokens),
@@ -393,6 +393,11 @@ export class CodexOutput {
 
   private tasks = new Map<string, BackgroundTaskEntry>();
   private finishedTasks = new Set<string>();
+  private subagentTotals = new Map<string, CodexTokens>();
+
+  recordSubagentUsage(threadId: string, total: CodexTokens): void {
+    if (this.tasks.has(threadId)) this.subagentTotals.set(threadId, total);
+  }
   private denials = 0;
 
   private model: string;
@@ -425,8 +430,11 @@ export class CodexOutput {
     for (const taskId of ids) {
       if (!this.tasks.delete(taskId)) continue;
       this.finishedTasks.add(taskId);
+      const total = this.subagentTotals.get(taskId);
+      this.subagentTotals.delete(taskId);
       ended.push({
         kind: "subagent_ended",
+        ...(total && { tokens: { agent: "codex" as const, ...codexTokenUsage(total) } }),
         uuid: `${itemId}:${taskId}:ended`,
         taskId,
         runId: null,

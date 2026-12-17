@@ -69,6 +69,7 @@ export class TitleSummaries {
           agent,
           apiProvider,
           purpose: "title",
+          conversationId: id,
           title: "会話の題名を作る",
           system,
           prompt: request(text),

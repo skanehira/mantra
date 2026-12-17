@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { historyInstructions } from "../../../../runner/modules/conversation/domain/history-instructions";
 import { timelineInstructions } from "../../../../runner/modules/conversation/domain/timeline-instructions";
 import { getRequestListener } from "@hono/node-server";
@@ -1164,7 +1165,7 @@ it("最初の指示はプロジェクトの切り替え後も会話の Codex で
   const codex = new ScriptedAgent({ rules: [], fallback: [{ end: "success" }] });
   const completeCodex = vi
     .spyOn(codex, "complete")
-    .mockResolvedValue(ok({ text: "Codex の題名", inputTokens: 2, outputTokens: 3 }));
+    .mockResolvedValue(ok(completion("Codex の題名", 2, 3)));
   const f = await fixture(undefined, undefined, codex);
   const completeClaude = vi.spyOn(f.agent, "complete");
   f.database.sqlite.prepare("UPDATE projects SET agent = 'codex' WHERE id = 'p'").run();

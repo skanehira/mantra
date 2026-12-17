@@ -605,8 +605,6 @@ it("題名は同じ接続先のヘッドレスで作り、最後のステップ�
   expect((await result)._unsafeUnwrap()).toEqual({
     text: "READMEの修正",
     model: "1017",
-    inputTokens: 20,
-    outputTokens: 3,
     usage: {
       inputTokens: 20,
       outputTokens: 3,
