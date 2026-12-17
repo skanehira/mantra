@@ -30,6 +30,7 @@ export const dshProtocol = {
     ),
   }),
   groups: z.array(group),
+  choices: z.array(choice),
   route: z.tuple([z.string(), z.string()]),
   turn: z.object({ stopReason: z.string() }),
   permission: z.object({ sessionId: z.string(), toolCall }),

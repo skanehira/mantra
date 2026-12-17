@@ -84,7 +84,8 @@ export const routes: Record<ApiProvider, string> = {
 
 export function configFrom({ configOptions }: DshConfig, probe = false) {
   const model = configOptions.find((c) => c.id === "model");
-  const effort = configOptions.find((c) => c.id === "reasoning_effort")?.currentValue;
+  const effort = configOptions.find((c) => c.id === "reasoning_effort");
+  const levels = dshProtocol.choices.safeParse(effort?.options);
   const choices = dshProtocol.groups.parse(model?.options).flatMap((group) => {
     if (probe && group.options.length === 1 && group.options[0]?.value === model?.currentValue)
       return [];
@@ -103,7 +104,8 @@ export function configFrom({ configOptions }: DshConfig, probe = false) {
   return {
     choices,
     current: model?.currentValue,
-    effort: typeof effort === "string" ? effort : null,
+    effort: typeof effort?.currentValue === "string" ? effort.currentValue : null,
+    supportsMaxEffort: levels.success && levels.data.some(({ value }) => value === "max"),
   };
 }
 

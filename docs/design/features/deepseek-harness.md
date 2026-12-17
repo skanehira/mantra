@@ -86,7 +86,8 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 - 起動した PID は、Claude Code と Codex の子プロセスと同じく `runner/children` に書く。ランナーの再起動のときの止め方は `features/runtime.md`「ランナーの再起動」に従う
 - 起動したら `initialize` を送る。続けて、新しい会話なら `session/new`、再開なら `session/resume` を送る。どちらにも `cwd` と、下の「アプリのツール」の `mcpServers` を渡す
 - 新しい会話は、設定の層に書いた接続先とモデルで始まる。再開した会話では、応答の `configOptions` の `model` の現在の値が会話の API プロバイダーとモデルと違えば、`session/set_config_option` (`configId` は `model`) で送る (下の「API プロバイダーとモデルの写し方」)
-- effort (`reasoning_effort`) は送らず、dsh の既定にする。`OpenParams` は effort を持たない
+- 会話の開始・再開時と API プロバイダーの切り替え時に、ランナーはモデルを選んでから推論の強度を設定する。強度を省くと、接続先によっては推論が無効になるためである
+- 選んだモデルの `configOptions` で `reasoning_effort` の候補に `max` があれば、指示を送る前に `session/set_config_option` で `max` を指定する。すでに `max` の場合や、候補に `max` がない場合は、現在の設定をそのまま使う
 - 再開で `cwd` が dsh の会話を作ったときの作業ディレクトリと違うと、dsh は再開を断る。そのためランナーは、`init` を受けて `session_id` を保存するときに、そのときの `cwd` を `conversations.session_cwd` に保存する
 - ランナーは dsh の会話の実行を開く前に、会話の直列処理の中で `session_cwd` と現在の `cwd` を比べる。比べるのは、`session_id` と `session_cwd` がどちらもあるときだけである。`session_cwd` が現在の `cwd` と違えば、`session_id` と `session_cwd` を空にする。同じトランザクションで区切りの記録 `session_restarted` (`features/runtime.md`「会話の記録の種類」) を書き、新しい会話を始める。作業ディレクトリを変える経路 (開発者の作業場所の切り替え、自動フローが用意した worktree、消した worktree の作り直し) を問わず、この 1 か所で扱う
 - 新しい会話の最初の指示には、エージェントを切り替えたときと同じ規則で、`session_restarted` より前の直近の発言を引用として添える (`features/agent.md`「切り替え先へ渡す発言」)

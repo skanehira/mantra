@@ -486,14 +486,17 @@ class DshSession implements AgentSession {
       ({ info }) => info.apiProvider === provider && (model === null || info.id === model),
     );
     if (!selected || !rpc) throw new Error(providerUnavailable(provider));
-    if (selected.value !== config?.current) {
+    const setOption = async (configId: "model" | "reasoning_effort", value: string) => {
       const response = await rpc.request("session/set_config_option", {
         sessionId,
-        configId: "model",
-        value: selected.value,
+        configId,
+        value,
       });
       this.config = configFrom(dshProtocol.config.parse(response));
-    }
+    };
+    if (selected.value !== config?.current) await setOption("model", selected.value);
+    if (this.config?.supportsMaxEffort && this.config.effort !== "max")
+      await setOption("reasoning_effort", "max");
     this.mapping = new DshMapping(selected.info.id);
     const harness = params.harness;
     const plugins = harness && skillFiles(join(harness.path, "skills")).length ? [harness] : [];

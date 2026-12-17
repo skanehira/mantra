@@ -28,7 +28,7 @@ import { projects } from "../../../../shared/db/schema";
 const spark = '["spark","1017"]';
 const cloud = '["deepseek-official","flash"]';
 const ollama = '["ollama-cloud", "beam"]';
-const selections = (currentValue: string) => [
+const selections = (currentValue: string, level = "low", levels = [level]) => [
   {
     id: "model",
     currentValue,
@@ -39,7 +39,11 @@ const selections = (currentValue: string) => [
       { group: "other", options: [{ value: '["other","model"]', name: "Other" }] },
     ],
   },
-  { id: "reasoning_effort", currentValue: "low" },
+  {
+    id: "reasoning_effort",
+    currentValue: level,
+    options: levels.map((value) => ({ value, name: value || "Provider default" })),
+  },
 ];
 const params: OpenParams = {
   agent: "dsh",
@@ -175,12 +179,12 @@ function fixture(autoProbe = true) {
   const other = new ScriptedAgent({ rules: [] });
   const router: AgentRouter = new AgentRouter(other, other, clock, dsh, () => "/clone");
   const started = async () => (await iterator.next()).value as Script;
-  const open = async (overrides: Partial<OpenParams> = {}) => {
+  const open = async (overrides: Partial<OpenParams> = {}, configOptions = selections(spark)) => {
     const session = router.open({ ...params, ...overrides });
     sessions.push(session);
     const script = await started();
     const frame = await script.next();
-    script.reply(frame, { sessionId: "real", configOptions: selections(spark) });
+    script.reply(frame, { sessionId: "real", configOptions });
     const output = session.output[Symbol.asyncIterator]();
     const next = async () => (await output.next()).value as AgentOutput;
     return { session, script, frame, next };
@@ -514,6 +518,43 @@ it("毎回確認する設定では開発者の判断を待ち、書き込みを�
   ]);
 });
 
+it.each([
+  { resume: false, level: "" },
+  { resume: true, level: "low" },
+])(
+  "指示の前に推論の強度を max にして、応答の値を知らせる (再開=$resume)",
+  async ({ resume, level }) => {
+    const { open } = fixture();
+    const { session, script, next } = await open(
+      { resume, sessionId: "real" },
+      selections(spark, level, ["", "low", "max"]),
+    );
+    session.send(text);
+    const change = await script.next();
+    expect([change.method, change.params]).toEqual([
+      "session/set_config_option",
+      { sessionId: "real", configId: "reasoning_effort", value: "max" },
+    ]);
+    script.reply(change, { configOptions: selections(spark, "max") });
+    expect(await next()).toEqual(init);
+    expect(await next()).toEqual({ kind: "effort", level: "max" });
+    expect((await script.next()).method).toBe("session/prompt");
+  },
+);
+
+it.each([
+  { level: "max", options: selections(spark, "max") },
+  { level: "low", options: selections(spark, "low") },
+  { level: null, options: selections(spark).filter(({ id }) => id !== "reasoning_effort") },
+])("すでに max か max を選べないときは $level のまま指示を送る", async ({ level, options }) => {
+  const { open } = fixture();
+  const { session, script, next } = await open({}, options);
+  session.send(text);
+  expect((await script.next()).method).toBe("session/prompt");
+  expect(await next()).toEqual(init);
+  expect(await next()).toEqual({ kind: "effort", level });
+});
+
 it("停止は許可の保留を取り消し、開き直した同じ会話にモデルを切り替えて続きを送る", async () => {
   const { open, clock } = fixture();
   const first = await open({ onPermission: () => new Promise(() => {}) });
@@ -547,7 +588,13 @@ it("停止は許可の保留を取り消し、開き直した同じ会話にモ�
     "session/set_config_option",
     { sessionId: "real", configId: "model", value: ollama },
   ]);
-  resumed.script.reply(change, { configOptions: selections(ollama) });
+  resumed.script.reply(change, { configOptions: selections(ollama, "", ["", "max"]) });
+  const setEffort = await resumed.script.next();
+  expect([setEffort.method, setEffort.params]).toEqual([
+    "session/set_config_option",
+    { sessionId: "real", configId: "reasoning_effort", value: "max" },
+  ]);
+  resumed.script.reply(setEffort, { configOptions: selections(ollama, "max") });
   expect(await resumed.next()).toEqual({ ...init, model: "beam", modelDisplayName: "Beam" });
   const nextPrompt = await resumed.script.next();
   expect(nextPrompt.params).toEqual({
