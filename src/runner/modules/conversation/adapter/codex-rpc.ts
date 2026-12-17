@@ -1,9 +1,9 @@
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 import type { z } from "zod";
 import type { Clock } from "../domain/clock";
+import { readChildOutput } from "./child-output";
 import { codexProtocol } from "./codex-protocol";
 
 type RpcId = string | number;
@@ -99,17 +99,16 @@ export class CodexRpc implements CodexConnection {
     this.child = child;
     this.events = events;
     this.clock = clock;
-    const stdout = createInterface({ input: child.stdout });
-    const stderr = createInterface({ input: child.stderr });
+    const failed = (error: Error) => this.finish(error);
+    const stdout = readChildOutput(child.stdout, failed);
+    const stderr = readChildOutput(child.stderr, failed);
     stdout.on("line", (line) => this.read(line));
     stdout.once("close", () => this.finish(new Error("Codex の標準出力が閉じました。")));
     stderr.on("line", (line) => {
       if (line.trim()) this.stderr = line.slice(-4096);
     });
-    child.once("error", (error) => this.finish(error));
-    child.stdin.on("error", (error) => this.finish(error));
-    child.stdout.on("error", (error) => this.finish(error));
-    child.stderr.on("error", (error) => this.finish(error));
+    child.once("error", failed);
+    child.stdin.on("error", failed);
     child.once("close", (code, signal) => {
       this.processClosed = true;
       this.finish(new Error(`Codex が終了しました: ${code ?? signal}`));

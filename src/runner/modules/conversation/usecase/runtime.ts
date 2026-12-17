@@ -1,3 +1,4 @@
+import { agentNames } from "../../../../shared/agent";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
 import { TimelineReminders } from "./timeline-reminders";
@@ -1531,7 +1532,7 @@ export class ConversationRuntime {
           refusedInterrupt.message,
           { stoppedTasks: null },
         );
-        if (execution.agent === "codex") this.retireEndedExecution(id, execution);
+        if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
         return ok(undefined);
       });
       return;
@@ -1554,14 +1555,15 @@ export class ConversationRuntime {
       });
       return;
     }
-    if (execution.agent === "codex") {
-      execution.question?.reject(new Error("Codex の実行は終了しました。"));
+    if (execution.agent !== "claude") {
+      const message = `${agentNames[execution.agent]} の実行は終了しました。`;
+      execution.question?.reject(new Error(message));
       delete execution.question;
-      execution.permission?.resolve({ behavior: "deny", message: "Codex の実行は終了しました。" });
+      execution.permission?.resolve({ behavior: "deny", message });
       delete execution.permission;
     }
     if (!failure) {
-      if (execution.agent === "codex") this.retireEndedExecution(id, execution);
+      if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
       return;
     }
     const { error } = failure;

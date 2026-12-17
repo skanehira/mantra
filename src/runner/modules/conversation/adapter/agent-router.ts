@@ -84,6 +84,12 @@ export class AgentRouter implements AgentPort {
     return this.port(params.agent).commands(params);
   }
 
+  cachedDshModels() {
+    const cache = this.cache.get("dsh");
+    if (cache?.path === this.dshPath() && cache.expiresAt > this.clock.now()) return cache.models;
+    return undefined;
+  }
+
   async models(agent: Agent) {
     if (agent === "claude") return this.claude.models(agent);
     const path = agent === "dsh" ? this.dshPath() : null;

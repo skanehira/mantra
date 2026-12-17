@@ -6,7 +6,7 @@ import { historyToolSchema } from "./history-tools";
 
 export const timelineMcpName = "sukuna_timeline";
 export const importMcpName = "sukuna_import";
-type RelayName = typeof timelineMcpName | typeof importMcpName;
+type RelayName = typeof timelineMcpName | typeof importMcpName | "sukuna";
 export const timelineMcpTokenKey = "SUKUNA_TIMELINE_TOKEN";
 export const isSessionMcpTool = (name: string) =>
   isTimelineTool(name) || historyToolSchema(name) !== undefined;
@@ -36,9 +36,12 @@ export function createTimelineMcp(
       const token = createToken();
       sessions.set(token, {
         context,
-        appTools: appTools.filter(
-          (tool) => isSessionMcpTool(tool.name) === (server === timelineMcpName),
-        ),
+        appTools:
+          server === "sukuna"
+            ? appTools
+            : appTools.filter(
+                (tool) => isSessionMcpTool(tool.name) === (server === timelineMcpName),
+              ),
       });
       return {
         command: node,

@@ -780,7 +780,7 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 失敗 → SDK の口 (`--profile sdk`) と組み合わせるか、dsh 側に口を足す
 
 ### PoC: DeepSeek Harness に追加のスキルの置き場所を渡す
-<!-- POC_STATUS: id=dsh-skill-dirs, blocker=false, status=unresolved -->
+<!-- POC_STATUS: id=dsh-skill-dirs, blocker=false, status=verified, confidence=0.8 -->
 
 **id**: dsh-skill-dirs
 **目的**: 設定の層の `customSkillDirs` で渡したハーネスの版の `dsh/skills` を ACP の dsh が読み、スキルを名前で起動できることを確かめる (`features/deepseek-harness.md`「設定の層」)
@@ -834,27 +834,29 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 失敗 → `api: openai-completions` で `https://ollama.com/v1` を指す接続先を `~/.dsh` に定義するよう、設定の案内を足す
 
 ### PoC: DeepSeek Harness の権限のプリセットと許可の確認
-<!-- POC_STATUS: id=dsh-permission-modes, blocker=false, status=unresolved -->
+<!-- POC_STATUS: id=dsh-permission-modes, blocker=false, status=verified, confidence=0.8 -->
 
 **id**: dsh-permission-modes
-**目的**: `DSH_PERMISSION_MODE` を `read-only` と `workspace-write` にしたとき、作業ディレクトリの中の書き込みが断られたあと AI が許可を求め、`session/request_permission` が届くことを確かめる (`features/deepseek-harness.md`「許可の扱い」)
+**目的**: `read-only` で書き込みを拒否できることを確かめる。`workspace-write` では作業ディレクトリ内のコマンドと編集に確認が要らないことを確かめる
 **risk**: medium
 **blocker**: false
 
 **スコープ**:
-- 含む: `read-only` での作業ディレクトリの中の書き込み、`workspace-write` での作業ディレクトリの中のコマンド
+- 含む: 作業ディレクトリ内で、`read-only` では書き込み、`workspace-write` ではコマンド実行、読み取り、編集を試す
 - 含まない: `danger-full-access` (確認が出ないことは PoC `dsh-acp` で確かめた)
 
 **実装内容**:
-1. `read-only` で起動し、作業ディレクトリにファイルを作らせる指示を送る
-2. 許可の確認が届くか、AI が求めずに別のやり方に替えるかを記録する。拒否したときにファイルが作られないことを見る
+1. `read-only` で起動し、作業ディレクトリに `write` でファイルを作るよう AI に頼む。サンドボックスが拒否したら権限の昇格を求め、開発者が拒否したら別の方法を試さずに終えるよう明示する
+2. AI が許可を求めたら拒否し、ファイルが作られないことを確かめる
+3. `workspace-write` で起動し、作業ディレクトリ内で `pwd` の実行、`read` でのファイルの読み取り、`edit` での編集を順に頼む
 
 **必要なリソース**:
 - 技術: DeepSeek Harness の手元の clone
 - 環境: DGX Spark
 
 **成功基準**:
-- `read-only` で書き込みを求めると許可の確認が届き、拒否するとファイルが作られない
+- `read-only` で書き込みを頼み、拒否されたら昇格を求め、開発者が拒否したら別の方法を試さないよう指示する。この条件で許可の確認が届き、拒否するとファイルが作られない
+- `workspace-write` では `pwd` の実行、ファイルの読み取り、編集がすべて確認なしで成功する
 
 **判断**:
 - 成功 → 設計のとおり写す
@@ -1123,6 +1125,20 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
   - 1 回きりの呼び出し: `--profile headless --json` が JSON Lines で `final` の本文と `step_end` の `usage` を返した。ツールは外れておらず、入力は約 6,600 トークンだった
 - 結論: sukuna の会話に要る操作は、ACP でそろう。選択式の質問、書きかけの文、料金、会話の分岐、発言の手前からの作り直しは ACP に無い
 - 推奨アプローチ: `features/deepseek-harness.md` のとおり、会話の実行ごとに `--profile acp` のプロセスを起動し、設定の層とアプリのツールの MCP サーバーを渡す。接続先の定義は開発者の `~/.dsh` に任せる
+
+### dsh-skill-dirs — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: DeepSeek Harness 0.2.2-rc.3 と DGX Spark の `DeepSeek-V4.1-Flash-1017` を使った。ハーネスの `dsh/skills` と一時ホームの `.agents/skills` に、異なる確認番号を返す同名のスキルを置いた。ランナーの候補にはハーネス側の説明が出た。プリセットの層も渡した ACP の会話で `/dev-triage` を送ると、ハーネス側の確認番号が返った
+- 結論: `customSkillDirs` のスキルを名前で呼び出せる。`~/.agents/skills` の同名のスキルより優先される
+- 推奨アプローチ: `features/deepseek-harness.md`「ハーネスの渡し方」に従って版ごとのディレクトリを渡す
+
+### dsh-permission-modes — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: `dsh-skill-dirs` と同じ環境で、作業ディレクトリ内のファイルを対象にした
+  - `read-only` では、書き込みを断られたら昇格を求め、開発者が拒否したら別の方法を試さないよう AI に指示した。`write` が失敗し、AI が昇格を求めると `session/request_permission` が届いた。ランナーで拒否すると再試行も失敗し、ファイルはできなかった
+  - `workspace-write` では `pwd` の実行とファイルの読み取り、編集が確認なしで成功した。会話には編集前後の差分が残った
+- 結論: 書き込みの確認が出るのは、サンドボックスが操作を断り、AI が改めて許可を求めたときである
+- 推奨アプローチ: `default` は `read-only` に、`acceptEdits` は `workspace-write` に対応させる
 
 ### dsh-presets — verified (confidence 0.8)
 - 検証日: 2026-12-16

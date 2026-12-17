@@ -67,6 +67,13 @@ function isClaudeCommand(args: string[]): boolean {
 
 function isManagedCommand(args: string[]): boolean {
   if (isClaudeCommand(args)) return true;
+  if (
+    basename(args[0] ?? "") === "node" &&
+    args[1]?.endsWith("/apps/cli/lib/bin.js") &&
+    args[2] === "--profile" &&
+    (args[3] === "acp" || args[3] === "headless")
+  )
+    return true;
   if (!/^codex(?:\.exe)?$/.test(basename(args[0] ?? ""))) return false;
   let index = 1;
   while (args[index] === "-c" || args[index] === "--config") index += 2;

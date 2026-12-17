@@ -70,7 +70,8 @@ import {
 } from "../shared/workspace/owned-worktree-directory";
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
-import { AgentRouter, unavailableDsh } from "./modules/conversation/adapter/agent-router";
+import { DshAcp } from "./modules/conversation/adapter/dsh-acp";
+import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -189,7 +190,31 @@ export async function startRunnerApp(options: {
           }),
       });
       histories = options.cliHistories ?? { claude: claude.cliHistory, codex: codex.cliHistory };
-      return new AgentRouter(claude, codex, clock, unavailableDsh, () => store.dshPath());
+      const dshPath = () => store.dshPath();
+      const dsh = new DshAcp({
+        stateDir: env.directories.state,
+        home: homedir(),
+        env: process.env,
+        node: process.execPath,
+        clock,
+        dshPath,
+        id: randomUUID,
+        timelineMcp,
+        spawn: children.spawn,
+        previousDuration: (id) => store.statusLine(id)?.apiDurationMs ?? 0,
+        models: () => router.models("dsh"),
+        cachedModels: () => router.cachedDshModels(),
+        warn: (message, context) =>
+          log({
+            level: "warn",
+            component: "runner.agent",
+            message,
+            ...(context ? { conversation_id: context.conversationId } : {}),
+            ...(context?.issueId ? { issue_id: context.issueId } : {}),
+          }),
+      });
+      const router: AgentRouter = new AgentRouter(claude, codex, clock, dsh, dshPath);
+      return router;
     }
     const flowRepo = createStageRepository(database, () => clock.now());
     const allows = createFlowGate({
@@ -355,8 +380,8 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions(stageInstructions);
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
-    runtime.runOptions.registerInstructions((_conversation, current) =>
-      harnessInstructions(current),
+    runtime.runOptions.registerInstructions(({ agent }, current) =>
+      harnessInstructions(current, agent),
     );
     runtime.subscribe((signal) => {
       if (signal.type === "autoClosed" || signal.type === "conversationClosed")
