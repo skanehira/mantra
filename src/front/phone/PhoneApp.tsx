@@ -589,6 +589,7 @@ export function mountPhone(): void {
     stock: {
       completion: new ConversationCompletion(api, env),
       api: createStockApi(request),
+      upload: (id, file) => api.upload(id, file),
       id: env.id,
       watch: (id, receive) => routing.subscribe(`conversation:${id}`, receive),
     },

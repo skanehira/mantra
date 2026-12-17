@@ -48,7 +48,7 @@ export function windowId(side: string): string {
   return side === "list" || side === "table" ? "main" : side;
 }
 
-export type PastedImage = { id: string; url: string };
+export type PastedImage = { id: string; url: string; loading?: true };
 export type PromptSpec = {
   label: string;
   registration?: () => ReactNode;
@@ -68,6 +68,7 @@ export type PromptSpec = {
   discardOnClose?: boolean;
   images?: number;
   pastedImages?: PastedImage[];
+  stock?: boolean;
   removeImage?(id: string): void;
   clearImages?(): void | Promise<void>;
   submit(text: string): void | boolean | Promise<void | boolean>;

@@ -61,7 +61,11 @@ function PastedThumbnail({
       aria-label={`画像 ${number}`}
       className={`relative h-20 overflow-hidden rounded border border-line ${selected ? "ring-2 ring-accent" : ""}`}
     >
-      {missing ? (
+      {image.loading ? (
+        <div className="flex h-full w-20 items-center justify-center text-xs text-muted">
+          読み込み中
+        </div>
+      ) : missing ? (
         <div className="flex h-full w-20 items-center justify-center text-xs text-muted">
           見つかりません
         </div>
@@ -674,6 +678,11 @@ export function PromptEditor({
       ) : null}
       <div className="flex items-center gap-3 px-3 pt-2 text-xs">
         <span className="font-bold">{spec.label}</span>
+        {spec.stock && selectedImage !== null ? (
+          <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">
+            画像の段
+          </span>
+        ) : null}
         <span className="text-muted">{spec.target}</span>
       </div>
       {spec.quote?.length ? (
@@ -715,7 +724,9 @@ export function PromptEditor({
           ? hintText(controller, promptImageHints(controller.entries()), "prompt-images")
           : hints.filter(Boolean).join("　")}
         {spec.images ? (
-          <span className="ml-4 text-accent">画像 {spec.images} 件 (送信時に一緒に送る)</span>
+          <span className="ml-4 text-accent">
+            画像 {spec.images} 件 ({spec.stock ? "送るときに一緒に届く" : "送信時に一緒に送る"})
+          </span>
         ) : null}
         {spec.pastedImages?.length && selectedImage === null && mode === "NORMAL" ? (
           <span className="ml-4">

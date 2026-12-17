@@ -67,6 +67,7 @@ describe("差分の行", () => {
   const instruction = (quote: Quote): StockItem => ({
     id: "selected",
     conversationId: "c",
+    images: [],
     kind: "instruction",
     text: "直す",
     quote,

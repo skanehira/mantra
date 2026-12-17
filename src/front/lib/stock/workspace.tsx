@@ -139,6 +139,7 @@ export function createStockWorkspace({
           sync: (error) => syncAgent?.(id, error),
         },
         () => openSentThreads(stock),
+        (file) => conversations.upload(id, file),
       );
       value = stock;
       sessions.set(id, value);

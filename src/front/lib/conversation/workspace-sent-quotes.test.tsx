@@ -66,6 +66,7 @@ const fileQuote: Quote = {
 const sentItem = (id: string, quote: Quote, text: string, stale = false): StockItem => ({
   id,
   conversationId: "c",
+  images: [],
   kind: "instruction",
   quote,
   text,

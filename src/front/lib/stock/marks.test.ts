@@ -13,6 +13,7 @@ const quote = {
 const item = (id: string, fields: Partial<StockItem> = {}): StockItem => ({
   id,
   conversationId: "c",
+  images: [],
   kind: "instruction",
   text: "指示",
   quote,

@@ -20,8 +20,10 @@ export function createStockApi(fetcher: typeof fetch) {
     list: async (id: string) => stockResponseSchema.parse(await request(collection(id))).items,
     add: async (id: string, input: AddStockInput) =>
       stockItemResponseSchema.parse(await request(collection(id), "POST", input)).item,
-    edit: async (id: string, text: string) =>
-      stockItemResponseSchema.parse(await request(item(id), "PATCH", { text })).item,
+    edit: async (id: string, text: string, images?: string[]) =>
+      stockItemResponseSchema.parse(
+        await request(item(id), "PATCH", { text, ...(images === undefined ? {} : { images }) }),
+      ).item,
     cancel: async (id: string) =>
       stockItemResponseSchema.parse(await request(item(id), "DELETE")).item,
     restore: async (id: string) =>

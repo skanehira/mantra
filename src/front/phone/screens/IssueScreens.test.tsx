@@ -1213,6 +1213,7 @@ it("PR の確認で指摘を書いて送ると (応答の前にもう一度押�
   conversation.stockItems.push({
     id: "stock-8",
     conversationId: "impl-1",
+    images: [],
     kind: "question",
     text: "年はどこから取りますか?",
     quote: { kind: "terminal", mode: "line", text: "fetchHolidays()" },
@@ -1226,6 +1227,7 @@ it("PR の確認で指摘を書いて送ると (応答の前にもう一度押�
   conversation.stockItems.push({
     id: "stock-9",
     conversationId: "impl-1",
+    images: [],
     kind: "instruction",
     text: "祝日の年を渡して",
     quote: { kind: "terminal", mode: "line", text: "fetchHolidays()" },

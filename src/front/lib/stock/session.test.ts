@@ -21,6 +21,7 @@ const quote = {
 const saved: StockItem = {
   id: "stock-1",
   conversationId: "c",
+  images: [],
   kind: "instruction",
   text: "次を直す",
   quote,
@@ -342,4 +343,123 @@ it("照合できなかった操作を同じ種類でやり直すときは、新�
   await stock.send("instructions");
 
   expect(vi.mocked(port.send).mock.calls[1]).toEqual(vi.mocked(port.send).mock.calls[0]);
+});
+
+it("画像を貼ると上げているあいだ「読み込み中」の縮小を出し、上げ終えると番号付きの縮小に替える", async () => {
+  const controller = new BufferController();
+  const port = api();
+  let finish!: (value: { image: { id: string } }) => void;
+  const upload = vi.fn(
+    () =>
+      new Promise<{ image: { id: string } }>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const stock = new StockSession(
+    "c",
+    port,
+    controller,
+    () => "click",
+    undefined,
+    undefined,
+    undefined,
+    upload,
+  );
+  stock.compose("question", "会話", quote);
+  controller.snapshot().prompt!.paste!([new File(["a"], "a.png", { type: "image/png" })]);
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([
+    { id: "upload:1", url: "", loading: true },
+  ]);
+  expect(controller.snapshot().prompt?.images).toBe(1);
+  finish({ image: { id: "img-1" } });
+  await vi.waitFor(() =>
+    expect(controller.snapshot().prompt?.pastedImages).toEqual([
+      { id: "img-1", url: "/api/conversations/c/images/img-1" },
+    ]),
+  );
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(File));
+});
+
+it.each([
+  {
+    name: "形式が対象外の画像",
+    files: [new File(["a"], "a.bmp", { type: "image/bmp" })],
+    accepted: 0,
+    notice: { kind: "error", message: "画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです" },
+  },
+  {
+    name: "5 MB を超える画像",
+    files: [new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" })],
+    accepted: 0,
+    notice: { kind: "error", message: "画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです" },
+  },
+  {
+    name: "21 枚目の画像",
+    files: Array.from(
+      { length: 21 },
+      (_, index) => new File(["a"], `${index}.png`, { type: "image/png" }),
+    ),
+    accepted: 20,
+    notice: { kind: "error", message: "画像は 1 件に 20 枚までです" },
+  },
+])(
+  "$name を貼ると上限までを受け付け、超えた分は上げずに知らせる",
+  async ({ files, accepted, notice }) => {
+    const controller = new BufferController();
+    const port = api();
+    const upload = vi.fn(async () => ({ image: { id: `img-${upload.mock.calls.length}` } }));
+    const stock = new StockSession(
+      "c",
+      port,
+      controller,
+      () => "click",
+      undefined,
+      undefined,
+      undefined,
+      upload,
+    );
+    stock.compose("question", "会話", quote);
+    controller.snapshot().prompt!.paste!(files);
+    await vi.waitFor(() => expect(controller.snapshot().prompt?.images).toBe(accepted));
+    expect({
+      uploaded: upload.mock.calls.length,
+      notice: controller.snapshot().notice,
+    }).toEqual({ uploaded: accepted, notice });
+  },
+);
+
+it("画像が見つからずに送らなかった件があると、件数を添えて画像を添え直すよう知らせる", async () => {
+  const controller = new BufferController();
+  const port = api();
+  vi.mocked(port.send).mockResolvedValue({
+    instructions: { count: 0, delivery: null },
+    questions: [
+      {
+        stockId: "q1",
+        ok: false,
+        error: {
+          code: "missing_image",
+          message:
+            "画像が見つからないため、質問を送れませんでした。画像を添付し直して、もう一度送ってください",
+        },
+      },
+    ],
+    failedInstructions: [
+      {
+        stockId: "i1",
+        error: {
+          code: "missing_image",
+          message:
+            "画像が見つからないため、指示を送れませんでした。画像を添付し直して、もう一度送ってください",
+        },
+      },
+    ],
+  });
+  const stock = new StockSession("c", port, controller, () => "click");
+  await stock.send("all");
+  expect(controller.snapshot().notice).toEqual({
+    kind: "error",
+    message:
+      "画像が見つからないため、質問 1 件・指示 1 件を送れませんでした。画像を添付し直して、もう一度送ってください",
+  });
 });

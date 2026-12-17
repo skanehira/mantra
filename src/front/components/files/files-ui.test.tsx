@@ -2543,6 +2543,7 @@ function stockApi(overrides: Partial<StockApi> = {}): StockApi {
     threads: async () => [],
     add: vi.fn<StockApi["add"]>(async (conversationId, body) => ({
       ...body,
+      images: body.images ?? [],
       id: "s1",
       conversationId,
       state: "stocked",
@@ -2713,6 +2714,7 @@ test("引用した箇所のファイルを開いたまま、ストックの一�
   const stocked: StockItem = {
     id: "s3",
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text: "定数をまとめて",
     quote: {
@@ -2837,6 +2839,7 @@ test("送った指示のファイルの引用の囲みで Enter を押すと、�
   const sent: StockItem = {
     id: "s1",
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text: "定数をまとめて",
     quote,
@@ -2905,6 +2908,7 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
   const stocked: StockItem = {
     id: "s2",
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text: "言い回しを揃えて",
     quote: {

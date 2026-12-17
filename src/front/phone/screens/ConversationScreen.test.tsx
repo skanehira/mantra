@@ -2260,6 +2260,122 @@ it("（US-081）AI の回答の文字を選んで質問を書いてストック�
   ]);
 });
 
+it("（US-096）スマホのストックのシートで「+」から画像を選ぶと縮小が並び、外した画像は件に付かず、付けた画像が件に付く", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "期限を決めて"),
+    assistantText(2, "期限は **30 分** です"),
+  ]);
+  let uploaded = 0;
+  fixture.api.upload.mockImplementation(async () => ({ image: { id: `img-${++uploaded}` } }));
+  await open(fixture);
+  selectText("30 分", 0, 4);
+  fireEvent.click(await screen.findByRole("button", { name: "質問" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "この画面を見て" },
+  });
+  const attach = () => screen.getByLabelText("画像を足す");
+  await act(async () => {
+    fireEvent.change(attach(), {
+      target: { files: [new File(["a"], "a.png", { type: "image/png" })] },
+    });
+  });
+  const strip = screen.getByRole("list", { name: "添えた画像" });
+  fireEvent.click(within(strip).getByRole("button", { name: "画像 1 を外す" }));
+  await act(async () => {
+    fireEvent.change(attach(), {
+      target: { files: [new File(["b"], "b.png", { type: "image/png" })] },
+    });
+  });
+  const stripAfter = screen.getByRole("list", { name: "添えた画像" });
+  expect(stripAfter.querySelectorAll("img").length).toBe(1);
+  expect([...stripAfter.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual(
+    ["/api/conversations/c1/images/img-2"],
+  );
+  expect(
+    within(stripAfter)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["添えた画像 1", "画像 1 を外す"]);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+  });
+  expect(fixture.api.upload.mock.calls.map(([, file]) => file.name)).toEqual(["a.png", "b.png"]);
+  expect(fixture.stockApi.add.mock.calls).toEqual([
+    [
+      "c1",
+      {
+        kind: "question",
+        text: "この画面を見て",
+        quote: {
+          kind: "conversation",
+          mode: "char",
+          text: "30 分",
+          start: { seq: 2, line: 0, col: 6 },
+          end: { seq: 2, line: 0, col: 10 },
+        },
+        images: ["img-2"],
+      },
+    ],
+  ]);
+});
+
+it("（US-096）スマホのストックのシートを画像と文を添えて閉じ、同じ範囲を選んで「質問」を押すと、残した文と画像が並ぶ", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "期限を決めて"),
+    assistantText(2, "期限は **30 分** です"),
+  ]);
+  fixture.api.upload.mockImplementation(async () => ({ image: { id: "img-1" } }));
+  await open(fixture);
+  selectText("30 分", 0, 4);
+  fireEvent.click(await screen.findByRole("button", { name: "質問" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "この画面を見て" },
+  });
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText("画像を足す"), {
+      target: { files: [new File(["a"], "a.png", { type: "image/png" })] },
+    });
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  });
+  document.getSelection()!.removeAllRanges();
+  selectText("30 分", 0, 4);
+  act(() => {
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "質問" }));
+  const box = screen.getByRole("textbox", { name: "質問" }) as HTMLTextAreaElement;
+  const strip = screen.getByRole("list", { name: "添えた画像" });
+  const shown = {
+    text: box.value,
+    images: [...strip.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+  };
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+  });
+  expect({ shown, added: fixture.stockApi.add.mock.calls }).toEqual({
+    shown: { text: "この画面を見て", images: ["/api/conversations/c1/images/img-1"] },
+    added: [
+      [
+        "c1",
+        {
+          kind: "question",
+          text: "この画面を見て",
+          quote: {
+            kind: "conversation",
+            mode: "char",
+            text: "30 分",
+            start: { seq: 2, line: 0, col: 6 },
+            end: { seq: 2, line: 0, col: 10 },
+          },
+          images: ["img-1"],
+        },
+      ],
+    ],
+  });
+});
+
 it("（US-081）AI の発言の表で、1 行目の 2 列目から 2 行目の 1 列目までを選んで質問をストックすると、見えていない 3 列目と縦棒も含めて、PC と同じ行と桁の引用にする", async () => {
   const fixture = conversationFixture(snapshot(), [
     userMessage(1, "状態を教えて"),
@@ -2725,6 +2841,7 @@ const questionItem = (text: string): StockItem => ({
   conversationId: "c1",
   kind: "question",
   text,
+  images: [],
   quote: {
     kind: "conversation",
     mode: "line",
@@ -4968,6 +5085,7 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
   const item: StockItem = {
     id: "stock-1",
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text: "この 2 つは順序を逆にして",
     quote: {
@@ -5032,6 +5150,7 @@ it("スマホの issue の担当の会話で、囲みの「元の箇所へ」を
   const item: StockItem = {
     id: "stock-1",
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text: "この 2 つは順序を逆にして",
     quote: {
@@ -5142,6 +5261,7 @@ const sentStock = (id: string, quote: StockItem["quote"], text: string, stale = 
   ({
     id,
     conversationId: "c1",
+    images: [],
     kind: "instruction",
     text,
     quote,

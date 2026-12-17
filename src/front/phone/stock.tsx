@@ -10,6 +10,7 @@ import type { StockApi } from "../lib/stock/api";
 import { quoteSummary } from "../lib/stock/quote";
 import { label, StockSession, type StockHost, type StockPrompt } from "../lib/stock/session";
 import { FlashLine, Sheet } from "./parts";
+import { AttachedImages } from "./images";
 import { ThreadCard, ThreadSectionHead, threadGroups } from "../components/stock/thread-parts";
 import { usePromptCompletion } from "./PromptCompletion";
 import type { PhoneNavigation } from "./routes";
@@ -22,6 +23,7 @@ export type PhoneSelection = {
 export type PhoneStockServices = {
   completion: ConversationCompletion;
   api: StockApi;
+  upload(this: void, id: string, file: File): Promise<{ image: { id: string } }>;
   id(this: void): string;
   watch(this: void, id: string, receive: (message?: ServerMessage) => void): () => void;
 };
@@ -92,6 +94,11 @@ export class PhoneStockHost implements StockHost {
       pending: false,
     });
     this.sheet.openSheet("prompt");
+  }
+  patchPrompt(patch: Partial<StockPrompt>): void {
+    const prompt = this.state.prompt;
+    if (!prompt) return;
+    this.update({ prompt: { ...prompt, ...patch } });
   }
   private hide(): void {
     this.update({ prompt: null, pending: false });
@@ -254,6 +261,8 @@ export function usePhoneStock(
             current: () => conversation?.snapshot().data?.conversation,
             sync: (error) => conversation?.syncAgentOnConflict(error),
           },
+          undefined,
+          (file) => services.stock.upload(id, file),
         )
       : null;
     const subscribe = (listener: () => void) => {
@@ -342,10 +351,33 @@ function StockInput({
 }) {
   const viewer = useSyncExternalStore(host.sheet.subscribe, host.sheet.viewer);
   const completion = usePromptCompletion(prompt.completion!, (value) => host.edit(value), !viewer);
+  const pasted = prompt.pastedImages ?? [];
+  const images = pasted
+    .filter((image) => !image.loading)
+    .map((image, index, all) => ({
+      url: image.url,
+      alt: `画像 ${index + 1} / ${all.length}`,
+    }));
+  const uploading = pasted.length - images.length;
   return (
     <div className="phone-stock-input col-span-full contents compact-prompt:flex compact-prompt:shrink-0 compact-prompt:flex-col compact-prompt:gap-1 compact-prompt:px-4 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:px-1 inline-prompt:py-0">
       {completion.panel}
       <div className="flex min-h-24 flex-col gap-2 compact-prompt:h-11 compact-prompt:min-h-11 compact-prompt:flex-row inline-prompt:min-w-0 inline-prompt:flex-1 inline-prompt:gap-1">
+        <label className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded border border-line text-[20px] font-bold text-accent">
+          <span aria-hidden="true">+</span>
+          <input
+            type="file"
+            aria-label="画像を足す"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = "";
+              if (files.length) prompt.paste?.(files);
+            }}
+          />
+        </label>
         <textarea
           {...completion.input}
           aria-label={prompt.label}
@@ -366,6 +398,17 @@ function StockInput({
           {prompt.verb}
         </button>
       </div>
+      {pasted.length > 0 ? (
+        <div className="shrink-0 px-4 pt-1 compact-prompt:px-0 inline-prompt:px-1">
+          <AttachedImages
+            images={images}
+            uploading={uploading}
+            disabled={false}
+            onOpen={(index) => host.sheet.openViewer(images, index)}
+            onRemove={(index) => prompt.removeImage?.(pasted[index].id)}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
