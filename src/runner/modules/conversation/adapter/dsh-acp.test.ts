@@ -59,6 +59,15 @@ const result = (id: string, status: string, ...text: string[]) => ({
   status,
   content: text.map((text) => ({ type: "content", content: { type: "text", text } })),
 });
+const resultWithImage = (id: string, mimeType: string, data: Buffer) => ({
+  sessionUpdate: "tool_call_update",
+  toolCallId: id,
+  status: "completed",
+  content: [
+    { type: "content", content: { type: "text", text: "<path>shot.png</path>" } },
+    { type: "content", content: { type: "image", data: data.toString("base64"), mimeType } },
+  ],
+});
 type Frame = { jsonrpc: string; id: number; method: string; params: Record<string, unknown> };
 class Script {
   child = Object.assign(new ChildProcess(), {
@@ -410,6 +419,32 @@ it("コマンド、書き換えの差分、確定した発言と使用量を通�
     { ...end, durationMs: 25, apiDurationMs: 115, contextWindows: { "1017": 1000 } },
   ];
   expect(await Promise.all(expected.map(next))).toEqual(expected);
+});
+
+it("画像を返す tool_call_update は画像を画像のブロックに写し、表示できるようにする", async () => {
+  const { open } = fixture();
+  const { session, script, next } = await open();
+  session.send(text);
+  const prompt = await script.next();
+  const png = Buffer.from("png-data");
+  script.update(use("img", "read_image", { file_path: "/tmp/shot.png" }));
+  script.update(resultWithImage("img", "image/png", png));
+  script.reply(prompt, { stopReason: "end_turn" });
+  const outputs: AgentOutput[] = [];
+  for (let i = 0; i < 10; i++) {
+    const output = await next();
+    outputs.push(output);
+    if (output?.kind === "turn_end") break;
+  }
+  expect(outputs[3]).toMatchObject({
+    kind: "tool_use",
+    name: "read_image",
+    input: { file_path: "/tmp/shot.png" },
+  });
+  expect(outputs[4]).toEqual({
+    ...toolResult("img", "<path>shot.png</path>"),
+    images: [{ mediaType: "image/png", data: png }],
+  });
 });
 
 it("毎回確認する設定では開発者の判断を待ち、書き込みを拒否すると差分を記録しない", async () => {

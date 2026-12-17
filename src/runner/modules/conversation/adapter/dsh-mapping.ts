@@ -6,6 +6,27 @@ import type { ApiProvider, ModelInfo } from "../../../../shared/agent";
 
 const write = z.object({ file_path: z.string(), content: z.string() });
 const edit = z.object({ file_path: z.string(), old_string: z.string(), new_string: z.string() });
+const imageMediaTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const canonicalBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+function resultImages(
+  content: readonly { content?: { type: string; data?: string; mimeType?: string } }[],
+): { images: { mediaType: string; data: Buffer }[]; omittedImages: number } {
+  const images: { mediaType: string; data: Buffer }[] = [];
+  let omittedImages = 0;
+  for (const { content: block } of content) {
+    if (block?.type !== "image") continue;
+    const { data, mimeType } = block;
+    if (
+      data &&
+      canonicalBase64.test(data) &&
+      mimeType !== undefined &&
+      imageMediaTypes.includes(mimeType)
+    )
+      images.push({ mediaType: mimeType, data: Buffer.from(data, "base64") });
+    else omittedImages++;
+  }
+  return { images, omittedImages };
+}
 const tools = new Map<string, [string, z.ZodType]>([
   ["bash", ["Bash", z.object({ command: z.string() })]],
   ["write", ["Write", write]],
@@ -100,7 +121,7 @@ export class DshMapping {
     this.tools.clear();
     this.messages.clear();
   }
-  update(update: { sessionUpdate: string }): AgentOutput | undefined {
+  update(update: Record<string, unknown> & { sessionUpdate: string }): AgentOutput | undefined {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const { messageId, content } = dshProtocol.text.parse(update);
@@ -145,6 +166,7 @@ export class DshMapping {
         const previous = this.tools.get(id);
         this.tools.delete(id);
         const isError = status === "failed";
+        const { images, omittedImages } = resultImages(content ?? []);
         return {
           kind: "tool_result",
           uuid: id + ":result",
@@ -154,8 +176,8 @@ export class DshMapping {
           content: (content ?? [])
             .map((item) => (item.content?.type === "text" ? item.content.text : ""))
             .join(""),
-          images: [],
-          omittedImages: 0,
+          images,
+          omittedImages,
           diff:
             !isError && previous
               ? toolDiff({ name: previous.toolName, input: previous.input })

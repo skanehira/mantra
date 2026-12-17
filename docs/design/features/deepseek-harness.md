@@ -206,7 +206,7 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 | `agent_message_chunk` | `assistant_text` (`uuid` は `<messageId>:text:<同じ messageId の中の順>`)。dsh は発言を 1 度にまとめて送るので、`text_delta` は出さない |
 | `agent_thought_chunk` | 写さない |
 | `tool_call` | `tool_use`。`toolUseId` は `toolCallId`。dsh は種類 (`kind`) をいつも `other` で送るので、ツールの名前 (`title`) と `rawInput` から、下の表で名前と入力を決める |
-| `tool_call_update` で `status` が `completed` か `failed` | `tool_result`。`content` は更新の `content` のテキストをつなげたもの、`isError` は `status` が `failed` のとき真。`diff` は下の表に従う |
+| `tool_call_update` で `status` が `completed` か `failed` | `tool_result`。`content` は更新の `content` のテキストをつなげたもの、`isError` は `status` が `failed` のとき真。`diff` は下の表に従う。更新の `content` の画像のブロック (`type` が `image` で、`data` が base64 の `data` と `mimeType` の画像) は、`features/runtime.md`「Agent SDK を包む Port」の `tool_result` の画像の写し方と同じ規則で `images` と `omittedImages` に写す。画像のブロックの `content` は `content` のテキストに混ぜない |
 | `usage_update` | `context_usage` (`tokens` は `used`)。`size` はコンテキストの上限として覚える |
 | ほかの `sessionUpdate` | 写さない |
 | (`session/prompt` の応答) | `turn_end` |
@@ -219,6 +219,7 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 | `edit` | `Edit`、`{ file_path, old_string, new_string }` | `old_string` と `new_string` から作った hunk。`change` は `update` |
 | `grep` | `Grep`、`{ pattern, path }` | null |
 | `glob` | `Glob`、`{ pattern }` | null |
+| `read_image` | `read_image`、`{ file_path }` | null |
 | `mcp__<サーバー>__<ツール>` | その名前と `rawInput` | null |
 | ほか (`apply_patch`、`subagent` を含む) | dsh のツールの名前と `rawInput` | null |
 
