@@ -71,6 +71,37 @@ it("壊れた行を警告して読み飛ばし、接続が切れたら待って�
   expect(closed).toHaveBeenCalledTimes(1);
 });
 
+it.each(["stdout", "stderr"] as const)(
+  "%s の読み取りに失敗したら要求を失敗にし、エラーと終了が重なっても警告と終了を一度だけ伝える",
+  async (stream) => {
+    const { child, rpc, closed, warn } = transport();
+    const request = rpc.request("initialize", {}, z.unknown());
+    const error = new Error("read ECONNRESET");
+
+    child[stream].emit("error", error);
+    child.emit("close", 1, null);
+    child[stream].emit("error", new Error("late error"));
+
+    await expect(request).rejects.toBe(error);
+    expect(warn.mock.calls).toEqual([["Codex の app-server との接続が閉じました。", error]]);
+    expect(closed.mock.calls).toEqual([[error]]);
+  },
+);
+
+it("自分から接続を閉じ始めた後に読み取りが失敗しても、警告も異常終了も通知せずに閉じる", async () => {
+  const { child, rpc, closed, warn } = transport();
+
+  const closing = rpc.close();
+  child.stderr.emit("error", new Error("read ECONNRESET"));
+  child.emit("close", 0, null);
+  child.stderr.emit("end");
+  child.stderr.emit("error", new Error("late error"));
+
+  await expect(closing).resolves.toBeUndefined();
+  expect(warn.mock.calls).toEqual([]);
+  expect(closed.mock.calls).toEqual([]);
+});
+
 it("相手の拒否は Error と元のメッセージで返し、次の要求は同じ接続で受け付ける", async () => {
   const { child, rpc, deliver, closed, warn } = transport();
   const rejected = rpc.request("model/list", {}, z.string());
