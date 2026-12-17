@@ -103,6 +103,11 @@ input, textarea, select { color:var(--ink); }
 .iw-line.app-hang { padding-left:calc(4rem + 12px); text-indent:calc(-4rem - 8px); } .iw-line.app-hang > span { text-indent:0; }
 .iw-right .iw-line.timeline-name { white-space:pre; overflow:hidden; text-overflow:ellipsis; }
 .iw-line.bg-add, .iw-line.bg-del { border-radius:0; }
+.iw-line.app-stock { padding: 0 !important; border-bottom: 1px solid var(--line); border-radius: 0; }
+.iw:focus-within .iw-row:has(> .iw-line.app-stock.iw-cur) { background-color: var(--raised); }
+.iw-row:has(> .iw-line.app-stock) { border-radius: 0; }
+.iw-line.app-stockband { padding: 0 12px 0 14px !important; border-bottom: 1px solid var(--line); border-radius: 0; }
+.iw-line.app-stockband > div { height: 32px; }
 .iw-line.app-skel { background-image:linear-gradient(var(--raised), var(--raised)); background-size:60% 12px; background-repeat:no-repeat; background-position:8px center; animation:pulse 2s cubic-bezier(0.4,0,0.6,1) infinite; }
 /* カーソルの行は行全体の地を raised にする。メニューの行は行に地を付けず、ボタンで示す。操作中でないウィンドウでは地を付けない */
 .iw:focus-within .iw-cur { background-color:var(--raised); }
@@ -1238,7 +1243,7 @@ const HELP = [
   hk("Space x", "AI を止める", "会話"), hk("Enter", "その選択肢で答える", "選択肢の行"),
   { k: "head", t: "質問と指示" },
   hk("Space q", "選んだ箇所に質問を書いてストックする", "範囲選択"), hk("Space c", "選んだ箇所に指示を書いてストックする", "範囲選択"),
-  hk("Space l", "ストックの一覧"), hk("cc / dd", "ストックを直す / 取り消す", "印の行、ストックの一覧"), hk("u", "取り消しを戻す"),
+  hk("Space l", "ストックの一覧"), hk("cc / dd", "ストックを編集 / 削除", "印の行、ストックの一覧"), hk("u", "取り消しを戻す"),
   hk("]c / [c", "次 / 前の印へ"), hk("Space s a", "ストックを全部送る"), hk("Space s q", "質問だけ送る", "会話", "stock.send.questions"),
   hk("Space s c", "指示だけ送る", "会話", "stock.send.instructions"),
   hk("Space s g", "GitHub に投稿する", "範囲選択", "stock.publish"), hk("Space r", "スレッド"), hk("Space a", "サブエージェントの一覧", "会話"),
@@ -1624,7 +1629,7 @@ const SHOT = (accent, title) => "data:image/svg+xml;utf8," + encodeURIComponent(
 const SHOTS = [SHOT("#4f46e5", "予約の一覧"), SHOT("#dc2626", "予約の確認 (エラー)"), SHOT("#059669", "空き枠の検索")];
 /* 行の種類ごとの見た目。上の余白は PAD で持ち、印も同じだけ下げて揃える */
 const LINE = {
-  head: "text-[13px] font-bold text-ink app-head", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
+  head: "text-[13px] font-bold text-ink app-head", stock: "app-stock", stockband: "app-stockband", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
   choice: "", action: "", item: "", wait: "text-wait", add: "font-mono text-[12px] bg-add", del: "font-mono text-[12px] bg-del", code: "font-mono text-[13px] whitespace-pre", tree: "font-mono text-[13px] whitespace-pre",
   dir: "font-mono text-[12px] text-muted whitespace-pre", file: "font-mono text-[13px] whitespace-pre", task: "whitespace-pre", bar: "", sep: "text-accent text-[12px] font-medium", gone: "!leading-[0px]", sect: "whitespace-pre app-head", row: "whitespace-pre", irow: "whitespace-pre",
   act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-doing", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted",
@@ -1739,8 +1744,9 @@ const ACT_DESC = { approve: "設計を承認する", reject: "指摘を書く入
   finish: "指示としてストックに入る", close: "後で印から開ける", halt: "このスレッドだけ", reopen: "続きを書ける", closeconv: "", resume: "止まった段階から続ける",
   restore: "確認のうえ復元する", unregister: "確認のうえ解除する", newconv: "プロジェクトのディレクトリで始める",
   newworktree: "名前を付けて作る", continue: "残りのタスクを進める", answer: "入力欄が開く", reload: "もう一度読み込む",
-  applyImp: "確認のうえ、既定ブランチへ commit・push する", rejectImp: "理由を書く入力欄が開く。理由を書くと却下できる", regenImp: "直す点を書く入力欄が開く" };
-const DANGER = new Set(["halt", "unregister"]);
+  applyImp: "確認のうえ、既定ブランチへ commit・push する", rejectImp: "理由を書く入力欄が開く。理由を書くと却下できる", regenImp: "直す点を書く入力欄が開く",
+  stockedit: "入力欄が開く", stockdel: "削除して u で戻せる" };
+const DANGER = new Set(["halt", "unregister", "stockdel"]);
 /* 値の欄の選択肢を開いているあいだ (open) は、選択肢にだけ 1 から番号を振り、ほかのメニューの行の番号は出さない */
 function menuize(lines, open) {
   let n = 0;
@@ -1959,7 +1965,7 @@ const THEME = (side) => EditorView.theme({
 });
 
 /* カーソルを置けない行: 発言者の札、区切り、見出し、空の行 (開ける見出しは除く)。カーソルは文字のある行にだけ置ける */
-const NOCUR = (l) => !!l && (l.k === "you" || l.k === "ai" || l.k === "sep" || l.k === "ahead" || ((l.k === "head" || l.k === "sect") && !l.go && !l.thread) || (l.k !== "skeleton" && !textOf(l).trim()));
+const NOCUR = (l) => !!l && (l.k === "stockband" || l.k === "you" || l.k === "ai" || l.k === "sep" || l.k === "ahead" || ((l.k === "head" || l.k === "sect") && !l.go && !l.thread) || (l.k !== "skeleton" && !textOf(l).trim()));
 /* ウィンドウごとのカーソルの位置。再読み込みの前に保存する */
 const POS = load("pos", {});
 window.addEventListener("pagehide", () => save("pos", POS));
@@ -2056,6 +2062,7 @@ const ITEM_LOCAL = ["j", "k", "gg", "G", "<C-d>", "<C-u>", "<C-f>", "<C-b>", "{"
 const ITEM_SEQS = [...ITEM_LOCAL, ...KEYS.map(([k]) => k).filter((k) => !ITEM_LOCAL.includes(k))];
 function ItemBody({ l, cur, onFieldText, onFieldSave, onFieldCancel }) {
   if (l.node) return l.node;
+  if (l.k === "stockband") return <div className="flex items-center justify-between gap-2 h-8 text-[12px] font-bold"><span className="text-muted">{l.t}</span><span className="inline-flex items-baseline gap-2.5 whitespace-nowrap font-mono"><span className="text-accent">? 質問 {l.counts.q}</span><span className="text-ink">! 指示 {l.counts.c}</span></span></div>;
   if (l.k === "field") {
     const boxed = cur && l.editable && !l.editing && l.type !== "body";
     return <>
@@ -2107,6 +2114,22 @@ function TermView({ lines, mode, cur, anchor }) {
       : <span key={c} className={inSel(r, c) ? "bg-sel" : ""}>{ch}</span>) : <>{t}{r === lines.length - 1 && "█"}</>}</div>)}
   </pre>;
 }
+/* ストックの一覧の 1 件の部品。スレッドの一覧の 1 件 (ThRow) と同じく、上に種類と位置、中に本文、下に引用を並べる。
+   種類は色付きの小さな四角の印と語で示し、本文は太め、引用は左に細い線を付けて 1 行に切る */
+function StockCard({ s, cur }) {
+  const q = s.quote.slice(0, 1).join("").replace(/^\[[ x]\] /, "");
+  const qq = s.kind === "質問";
+  return <div role="option" aria-label={s.t || s.text} data-stock-card={s.id} className="flex flex-col gap-[5px] py-[10px] pr-3 pl-3.5">
+    <div className="flex items-center gap-1.5 min-w-0 text-[12px] leading-[18px]">
+      <span aria-hidden="true" className="inline-flex w-[18px] h-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold" style={qq ? { color: "var(--accent)", background: "color-mix(in srgb, var(--accent) 11%, transparent)" } : { color: "var(--ink)", background: cur ? "var(--line)" : "var(--raised)" }}>{qq ? "?" : "!"}</span>
+      <span className="shrink-0 text-[11px] text-muted">{s.kind}</span>
+      <span className="min-w-0 truncate ml-auto font-mono text-[11px] text-muted">{s.at ? "会話 " + s.at : "会話"}</span>
+    </div>
+    <p className="m-0 text-[13px] leading-5 font-bold text-ink overflow-wrap-anywhere">{s.text || "（本文なし）"}</p>
+    <p className="m-0 truncate border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted">{q}</p>
+    {s.stale && <p className="m-0 text-[11px] font-bold text-wait">箇所が古くなっています (保存した引用の文を出しています)</p>}
+  </div>;
+}
 function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, range, change, act, onKeys, onMode, onView, onFocus, onLine, onFieldText, onFieldSave, onFieldCancel }) {
   if (crash) throw new Error("demo");
   const host = useRef(null), rows = useRef([]), seq = useRef(""), count = useRef(""), latest = useRef({}), lines = linesProp;
@@ -2117,8 +2140,10 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
     if (t < 0 || t >= lines.length) { t = Math.max(0, Math.min(lines.length - 1, n)); while (t > 0 && NOCUR(lines[t])) t -= d; }
     return Math.max(0, Math.min(lines.length - 1, t));
   };
+  /* ストックの一覧はカーソルを 1 段目 (件の行) に置く。帯 (stockband) は置けない行なので、最初の件から始める */
+  const firstStock = lines.findIndex((l) => l.k === "stock");
   const [cur, setCur] = useState(() => {
-    const top = Math.max(0, lines.findIndex((l) => !["head", "sect"].includes(l.k) && !NOCUR(l)));
+    const top = firstStock >= 0 ? firstStock : Math.max(0, lines.findIndex((l) => !["head", "sect"].includes(l.k) && !NOCUR(l)));
     return place(startLine ?? POS["iw:" + posKey] ?? top);
   });
   const [vis, setVis] = useState(null);
@@ -2127,6 +2152,14 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
   latest.current = { act, onKeys, onMode, onFocus, onLine, lines, cur, vis, range };
   /* 行の並びが変わっても、カーソルは同じ番目の行に残す (置けない行なら次の置ける行へ) */
   useEffect(() => { setCur((c) => place(c)); }, [lines.length]);
+  /* ストックの一覧では、件の行の下にメニューの行が差し込まれる。カーソルは件の行 (k: "stock") に置き、メニューの行 (skip) には止めない */
+  useEffect(() => {
+    setCur((c) => {
+      if (c >= 0 && c < lines.length && lines[c].k === "stock") return c;
+      let at = -1; for (let i = Math.min(c, lines.length - 1); i >= 0; i -= 1) if (lines[i]?.k === "stock") { at = i; break; }
+      return at >= 0 ? at : c;
+    });
+  }, [lines]);
   useEffect(() => {
     POS["iw:" + posKey] = cur; latest.current.onLine?.(cur);
     /* カーソルの行が、ウィンドウの上下 2 行の内側に見えるようにスクロールする */
@@ -2143,7 +2176,7 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
   }, []);
   /* range があるあいだ (値の欄の選択肢を開いているとき) は、カーソルはその範囲の中だけで動く */
   const lo0 = () => latest.current.range?.[0] ?? 0, hi0 = () => latest.current.range?.[1] ?? lines.length - 1;
-  const move = (d, times) => { let c = latest.current.cur; for (let n = 0; n < times; n++) { let t = c + d; while (t >= lo0() && t <= hi0() && NOCUR(lines[t])) t += d; if (t < lo0() || t > hi0()) break; c = t; } setCur(c); };
+  const move = (d, times) => { let c = latest.current.cur; for (let n = 0; n < times; n++) { let t = c + d; while (t >= lo0() && t <= hi0() && (NOCUR(lines[t]) || lines[t].skip)) t += d; if (t < lo0() || t > hi0()) break; c = t; } setCur(c); };
   const page = (frac) => Math.max(1, Math.floor((host.current?.clientHeight || 0) / SIZE[side][1] * frac));
   const copy = (a, b) => { navigator.clipboard?.writeText(lines.slice(a, b + 1).map(textOf).join("\n")).catch(() => { /* コピーできない環境では何もしない */ }); };
   const run = (s, n) => {
@@ -3623,6 +3656,8 @@ function PC() {
   const incTimer = useRef(null);
   const box = useRef(null), notesBox = useRef(null), views = useRef({}), prev = useRef(null), uid = useRef(0), removed = useRef(null), lead = useRef("");
   const [at2, setAt2] = useState({});
+  /* ストックの一覧のカーソルのある件の id。メニューの行をその件の下に出すのに使う */
+  const [stockCur, setStockCur] = useState(null);
 
   /* メッセージは押したキーへの応答で、最新の 1 件だけをステータス行のすぐ上のメッセージ行に出す。時間では消さず、次に操作のキーを押すと消える。
      出したメッセージは :messages の一覧にも古い順に 100 件まで残す (notices.md「メッセージ行」) */
@@ -3784,9 +3819,31 @@ function PC() {
   };
   const askClose = (g, title, from) => { const items = leftoversOf(g); if (items.length) setCloseAsk({ go: g, title, from, items, working: items.some(([n]) => n === "AI の作業") }); else closeNow(g, title, from); };
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
+  const stockCounts = { q: stockHere.filter((s) => s.kind === "質問").length, c: stockHere.filter((s) => s.kind === "指示").length };
+  /* ストックの一覧の 1 件 (features/stock-thread.md「ストックの一覧の行」)。3 段を node で描き、1 段目にだけカーソルを置く。
+     カーソルのある 1 件のすぐ下に、その件の「編集」「削除」のメニューの行を出す (group を件ごとに分ける) */
+  /* 1 件は 1 段目だけがカーソルを置ける行 (node の行)。メニューの行の「編集」「削除」は j / k で止まらず、番号 + Enter で押す */
+  const stockLine = (s, cur) => ({ k: "stock", stock: s.id, node: <StockCard s={s} cur={cur} />, t: `${s.kind === "質問" ? "?" : "!"} ${span(s)}  ${s.text}  ${s.quote.slice(0, 1).join("")}` });
+  /* 1 件のメニューの行は、カーソルのある件の 1 段目に付く。j / k ではそこに止まらず、番号 + Enter で押す */
+  const stockMenu = (s) => [
+    { k: "action", t: "編集", act: "stockedit:" + s.id, group: "stockmenu:" + s.id, d: "入力欄が開く", skip: true },
+    { k: "action", t: "削除", act: "stockdel:" + s.id, group: "stockmenu:" + s.id, d: "削除して u で戻せる", skip: true },
+  ];
+  /* カーソルのある件の下にだけメニューの行を出す。カーソルの行の件の id (stockCur) や印から決める。
+     行の位置 (添え字) で決めると、メニューの行を足したぶんだけ並びがずれ、次の押鍵で違う件に置かれてしまう */
+  const stockBase = [];
+  if (right === "stock" && stockHere.length) stockBase.push({ k: "stockband", t: `ストック ${stockHere.length} 件`, counts: stockCounts });
+  stockHere.forEach((s, i) => {
+    const cur = stockCur !== null ? s.id === stockCur : i === 0;
+    stockBase.push(stockLine(s, cur), ...(cur ? stockMenu(s) : []));
+  });
   const rightLines = right === "stock"
-    ? (stockHere.length ? [...stockHere.flatMap((s) => [{ k: "item", t: `${s.kind === "質問" ? "?" : "!"} ${span(s)}  ${s.text}`, stock: s.id }, ...s.quote.slice(0, 2).map((q) => ({ k: "tool", t: `    > ${q.replace(/^\[[ x]\] /, "")}`, stock: s.id }))]),
-        { k: "head", t: `送る  (送り先: ${dest})` }, { k: "action", t: "全部送る", act: "senda" }, { k: "action", t: "質問だけ送る", act: "sendq" }, { k: "action", t: "指示だけ送る", act: "sendc" }]
+    ? (stockHere.length ? [
+        ...stockBase,
+        { k: "head", t: `送る (送り先: ${dest})` },
+        { k: "action", t: `全部送る (${stockHere.length} 件)`, act: "senda", group: "send" },
+        { k: "action", t: `質問だけ送る (${stockCounts.q} 件)`, act: "sendq", group: "send" },
+        { k: "action", t: `指示だけ送る (${stockCounts.c} 件)`, act: "sendc", group: "send" }]
         : [{ k: "note", t: dest ? "この会話のストックはありません。" : "会話を開くと、ストックを使えます。" }, { k: "note", t: "箇所を v か V で選び、Space q (質問) か Space c (指示) を押します。" }])
     : right === "thread"
     ? (threadsHere.length ? threadsHere.flatMap((t) => [{ k: "head", t: `${t.done ? "✓ 終了" : "? 進行中"}  ${t.text}`, thread: t.id }, ...t.quote.slice(0, 2).map((q) => ({ k: "tool", t: `    > ${q.replace(/^\[[ x]\] /, "")}`, thread: t.id })),
@@ -3912,6 +3969,8 @@ function PC() {
     else if (a === "draft") { /* 結果は画面に見えるので出さない */ }
     else if (a === "submit") open({ s: "project", project });
     else if (a === "sendq") send("q"); else if (a === "sendc") send("c"); else if (a === "senda") send("a");
+    else if (name === "stockedit" && arg) { const s = stock.find((x) => x.id === Number(arg)); if (s) ask(s.kind, { ...s, from: "right" }); }
+    else if (name === "stockdel" && arg) { const s = stock.find((x) => x.id === Number(arg)); if (s) { removed.current = { stock: s }; setStock((x) => x.filter((y) => y.id !== s.id)); showMessage(`${s.kind}を削除しました。u で戻せます`); } }
     else if (["stock", "thread"].includes(a)) openRight(a);
     else if (name === "finish") ask("確定事項", { text: "期限は決済と同じ 30 分とし、設定値から読む", thread: Number(arg) });
     else if (name === "close" && arg) { setThreads((t) => t.map((x) => (String(x.id) === arg ? { ...x, done: true } : x))); showMessage("スレッドを閉じました。元の箇所の印から開けます"); }
@@ -4114,7 +4173,7 @@ function PC() {
         }
         if (where === "main" && v.s === "convs") { const l = mainLines[lineNo("main")]; if (l?.conv) setConfirm({ a: "rmconv:" + l.conv, t: `「${l.cols[0]}」とそのスレッドを削除しますか? 取り消せません` }); return; }
         if (q) { removed.current = { queue: queue.find((y) => y.id === q) }; setQueue((x) => x.filter((y) => y.id !== q)); showMessage("預けた指示を取り消しました。u で戻せます"); }
-        else if (s) { removed.current = { stock: s }; setStock((x) => x.filter((y) => y.id !== s.id)); showMessage(`${s.kind}を取り消しました。u で戻せます`); }
+        else if (s) { removed.current = { stock: s }; setStock((x) => x.filter((y) => y.id !== s.id)); showMessage(`${s.kind}を削除しました。u で戻せます`); }
       },
       edit: () => {
         const q = where === "main" ? queue.find((x) => x.id === mainLines[lineNo("main")]?.queued) : null, s = where === "right" && right === "stock" ? stock.find((y) => y.id === cur()?.stock) : where === "main" ? stockAt(lineNo("main")) : null;
@@ -4316,7 +4375,7 @@ function PC() {
   }, [key]);
   const count = (name) => LIST.filter((x) => x.sect === name && !hidden.includes(goKey(x.go))).length;
   const onMode = (where) => (m) => { if (focus === where || m !== "NORMAL") setMode((x) => (x === "COMMAND" || x === "TERMINAL" ? x : m)); };
-  const bufProps = (where) => ({ act: onAct(where), onKeys, onMode: onMode(where), onView: (w) => { views.current[where] = w; }, onFocus: () => setFocus(where), onLine: (n) => setAt2((x) => (x[where] === n ? x : { ...x, [where]: n })) });
+  const bufProps = (where) => ({ act: onAct(where), onKeys, onMode: onMode(where), onView: (w) => { views.current[where] = w; }, onFocus: () => setFocus(where), onLine: (n) => { setAt2((x) => (x[where] === n ? x : { ...x, [where]: n })); if (where === "right" && right === "stock") setStockCur(rightLines[n]?.stock ?? null); } });
   const issue = null;
   const tabMark = () => null;
   const mainTitle = v.s === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : v.s === "file" && dest ? `${chatV.project} / ${dest} / ${v.file}` : titleOf(v);
@@ -4333,7 +4392,7 @@ function PC() {
     : fieldEdit ? [["Enter", "保存", "15:書いているときのヒント"], ["Esc", "やめる"]]
     : fieldOpen ? [["Enter", "選ぶ", "15:開いた選択肢のヒント"], ["番号 Enter", "選ぶ"], ["Esc", "閉じる"]]
     : /^VISUAL/.test(mode) ? [["Space q", "選んだ箇所に質問"], ["Space c", "選んだ箇所に指示"], ["y", "コピー"], ["Esc", "やめる"]]
-    : hereStock ? [["cc", `この${hereStock.kind}を直す`], ["dd", "取り消す"], ["Space l", "ストックの一覧"], ["Space s a", "全部送る"]]
+    : hereStock ? [["cc", `この${hereStock.kind}を編集`], ["dd", "削除"], ["Space l", "ストックの一覧"], ["Space s a", "全部送る"]]
     : here?.groupKey ? [["Enter", openResults[here.groupKey] ? "ツールの実行を隠す" : "ツールの実行を表示"]]
     : here?.resultKey ? [["Enter", resultOpen(here) ? "結果を隠す" : "結果を表示"]]
     : here?.choice ? [["Enter", "この選択肢を選ぶ (もう一度で外す)"], ["番号 Enter", "番号で選ぶ"], ["i", "入力"]]
@@ -4342,7 +4401,7 @@ function PC() {
     : here?.field && here.editable ? (here.type === "number" ? [["Enter", "書く", "15:数の欄のヒント"], ["Ctrl+a / Ctrl+x", "増やす / 減らす"]]
       : here.type === "choice" || here.type === "multi" ? [["Enter", "選ぶ", "15:選択肢の欄のヒント"]] : here.type === "toggle" ? [["Enter", "切り替える", "15:切り替えの欄のヒント"]] : [["Enter", "書く", "15:文字の欄のヒント"]])
     : here?.wt ? [["Enter", "この worktree に切り替える"], ["dd", "消す"], ["q", "閉じる"]]
-    : here?.stock && focus === "right" ? [["Enter", "引用した箇所へ"], ["cc", "直す"], ["dd", "取り消す"], ["Space s a", "全部送る"], ...backHint, ["q", "閉じる"]]
+    : here?.stock && focus === "right" ? [["Enter", "引用した箇所へ"], ["cc", "編集"], ["dd", "削除"], ["Space s a", "全部送る"], ...backHint, ["q", "閉じる"]]
     : here?.jump !== undefined ? [["Enter", "会話のその場所へ"], ["Ctrl+o", "元の位置へ"], ...backHint, ["q", "閉じる"]]
     : focus === "side" ? [["Ctrl+w h", "会話へ"], ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ["Ctrl+w o", "画面いっぱいに開く"], ["q", "閉じる"]]
     : focus === "right" ? [...(right === "thread" && live.length ? [["i", "返信"]] : []), ["Enter", "選ぶ"], ...backHint, ["q", "閉じる"], ["Ctrl+w h", "左のウィンドウへ"]]
@@ -5223,7 +5282,7 @@ function Phone() {
       </PSheet>}
       {sheet === "stock" && <PSheet onClose={closeSheet} title={`ストック ${stock.length} 件 · 送り先: ${s.x?.title || "会話"}`}>
         {stock.length ? stock.map((x) => <div key={x.id} className="py-1 border-b border-line text-[14px] flex items-center gap-1"><div className="flex-1 min-w-0"><p className="text-[12px] text-muted truncate">&gt; {quoteOf(x)}</p><p className="truncate"><span className="font-bold mr-2">{x.kind}</span>{x.text}</p></div>
-          <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>直す</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("取り消しました"); }}>取り消す</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
+          <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>編集</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("削除しました"); }}>削除</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
         {(() => { const send = (kinds, label) => { const out = stock.filter((x) => kinds.includes(x.kind)); if (!out.length) return say(`送る${label}がありません`); setThreads((t) => [...t, ...out.filter((x) => x.kind === "質問")]); setStock((x) => x.filter((y) => !kinds.includes(y.kind))); setSheet(null); say(`${out.length} 件を送りました。質問はスレッドで答えが返ります`); }; return (
           <div className="mt-3 flex gap-2"><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["質問"], "質問")}>質問だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["指示"], "指示")}>指示だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => send(["質問", "指示"], "もの")}>全部送る</button></div>); })()}
       </PSheet>}
@@ -5325,7 +5384,7 @@ const INTERACTIONS = [
   [removeSpaceLabel, "名前を確認する。登録中のプロジェクトがあれば移すか解除するよう案内する", "y で削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
   ["v / V / Ctrl+v → Space q / c", "選んだ箇所に質問 / 指示を書く (引用 1 つごとに 1 件)", "ストックに入り、行の左に ? / ! が付く。印の行でもう一度押すと、その件を直す"],
-  ["Space l", "この会話のストックの一覧", "cc で直す、dd で取り消す、u で取り消しを戻す、Enter で引用した箇所へ"],
+  ["Space l", "この会話のストックの一覧", "cc で編集、dd で削除、u で削除を戻す、Enter で引用した箇所へ"],
   ["Space s q / c / a", "質問だけ / 指示だけ / 全部を送る", "質問は 1 件ごとにスレッドになり、指示は 1 つにまとめて届く"],
   ["スレッドで「確定事項をまとめて終える」", "AI の案を入力欄に出す", "直して決定すると、指示としてストックに入る"],
   ["選択肢の行で Enter", "その選択肢で答える", "AI が続きを行う"],
@@ -5388,8 +5447,9 @@ const RECAP = {
 };
 const phone = (stack, extra) => ({ page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search"].includes(stack[0]?.p) ? 1 : 0), ...extra });
 const STOCK_DEMO = [
-  { id: 1, kind: "指示", text: "期限は設定値から読むようにして", quote: [CONV[at("limit")].t], key: "conv-shop-api--0--0-", line: at("limit"), line2: at("limit"), ckey: "shop-api--0-conv-" },
-  { id: 2, kind: "質問", text: "定期処理の負荷は問題ない?", quote: [CONV[at("q1") + 1].t], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-" },
+  { id: 1, kind: "指示", text: "期限は設定値から読むようにして", quote: [CONV[at("limit")].t], key: "conv-shop-api--0--0-", line: at("limit"), line2: at("limit"), ckey: "shop-api--0-conv-", at: at("limit") + 1 },
+  { id: 2, kind: "質問", text: "定期処理の負荷は問題ない?", quote: [CONV[at("q1") + 1].t], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-", at: at("q1") + 2 },
+  { id: 3, kind: "指示", text: "定期処理の間隔は 1 分ではなく 5 分に広げて", quote: ["A (推奨): 1 分ごとの定期処理で戻す"], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-", at: at("q1") + 3 },
 ];
 /* ターミナルの Normal モードの画面に出す出力の見本 */
 const TERM_DEMO = ["$ vp test", "", " RUN  v3.2.4 /Users/dev/booking-web", "", " ✓ src/calendar/holiday.test.ts (6 tests) 12ms", " ✗ src/calendar/month.test.ts > 祝日を赤く表示する", "   AssertionError: expected 'black' to be 'red'", "", " Test Files  1 failed | 1 passed (2)", "      Tests  1 failed | 6 passed (7)", "$ "];
