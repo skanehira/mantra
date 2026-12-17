@@ -366,7 +366,7 @@ CLI 履歴から分岐した Codex のセッションを再開するときは、
 3. `initialize` のあと、`skills/extraRoots/set` にランタイムのディレクトリを渡す
 4. 止めるスキルのパスは、版ごとに 1 度、指示を送らない app-server で `skills/extraRoots/set` と `skills/list` を呼んで求め、ランナーのメモリに覚える。ランナーの再起動で消え、次に要るときに求め直す
 
-<!-- POC_NEEDED: id=codex-harness-runtime-dir, scope=skills/extraRoots/set に .codex-plugin/plugin.json だけを持つ codex/ を渡してスキルが一覧に出ることと、agents.<名前>.config_file の上書きでサブエージェントを起動できること, risk=medium, blocker=false -->
+Codex CLI 0.177.1 で skanehira/harness 0.2.0 の `codex/` を `skills/extraRoots/set` に渡すと、版のスキルが `skills/list` に並んだ。端末用のスキルを止め、版の TOML を起動引数で指定すると `harness-smoke-agent` が応答した (FEASIBILITY.md「PoC 結果 > codex-harness-runtime-dir」)。
 
 - `init` の `plugins` には、`skills/list` にランタイムのディレクトリの下のスキルが 1 つでもあれば、`{ name: OpenParams.harness.name, path: <ランタイムのディレクトリ>, version: OpenParams.harness.version }` を入れる。無ければ空にし、`pluginErrors` に `skills/list` の失敗を入れる。使った版の記録は `features/harness.md`「使った版の記録」に従う
 
