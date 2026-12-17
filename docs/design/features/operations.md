@@ -199,7 +199,7 @@ PORT=4580 vp run prod
 - 新しい写しをとるとき、同じ日付のファイルがすでにあれば上書きする
 - バックアップの id は、ファイル名から先頭の `sukuna-` と末尾の `.db` を外したものとする。`sukuna-2026-11-26.db` は `2026-11-26`、`before-restore-20261125-101500.db` は `before-restore-20261125-101500` になる
 - 結果は `settings` の `backup_status` (`{ "lastAt": <時刻>, "lastError": <文か null> }`) に書く。失敗しても、次の 03:00 まで取り直さない
-- 会話の画像 (`images/`) は含めない。復元したあとに無い画像は、会話の表示で見つからないと出す (`features/conversation.md`)
+- 会話の画像 (`images/`) は含めない。復元したあとに無い画像は、会話の表示で見つからないと出す (`features/conversation.md`)。ストックの件に添えた画像も同じで、送る前の件は送らずに残り、送った件はスレッドの見出しと会話の発言で見つからないと出す (`features/stock-thread.md`「画像の持ち方」)
 - 日本語入力の学習 (`ime/`) も含めない。復元しても、学習は復元の前のまま残る (`features/prompt-ime.md`「学習の保存」)
 
 ### 復元

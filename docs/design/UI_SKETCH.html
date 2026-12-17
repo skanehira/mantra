@@ -2493,14 +2493,15 @@ const DIRS = {
   "~/src/shop-api/": [["docs", false], ["src", false]],
 };
 /* 入力欄。Vim と同じくモードを持ち、Vim の操作で編集できる */
-function PromptEditor({ label, onText, initial, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel }) {
+function PromptEditor({ label, onText, initial, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel }) {
   const host = useRef(null), view = useRef(null), latest = useRef({}), imgs = useRef(0);
   /* 本文の全体の語で Ctrl+e を押したときと語を終える候補を入れたときは、次に本文が変わるまでウィンドウを出さない */
   const [pathClosed, setPathClosed] = useState(Boolean(initialClosed)), keepClosed = useRef(false);
   const [text, setText] = useState(initial || ""), [images, setImages] = useState(initialImages || 0), [pmode, setPmode] = useState(imageSel != null ? "IMAGE" : "INSERT");
   const [cur, setCur] = useState((initial || "").length), [csel, setCsel] = useState(0), [closedAt, setClosedAt] = useState(null), [left, setLeft] = useState(12), [spot, setSpot] = useState({ bottom: 0 });
   imgs.current = images;
-  latest.current = { onSubmit, onClose, onMode, onFocus, act, onRecall };
+  latest.current = { onSubmit, onClose, onMode, onImages, onFocus, act, onRecall };
+  useEffect(() => { latest.current.onImages?.(images > 0 && pmode === "IMAGE"); }, [images, pmode]);
   const submit = (now) => latest.current.onSubmit(view.current.state.doc.toString(), imgs.current, now);
   useEffect(() => {
     /* 補完のウィンドウを語の載る行のすぐ下に出す。候補 10 行と下の段の高さがアプリの画面の下端に収まらなければ、すぐ上に出す */
@@ -2585,11 +2586,11 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
       <div ref={host} className="rounded-md bg-surface px-1" />
       {images > 0 && <div aria-label="貼った画像" data-sketch-change="154:縮小と番号" className="mt-1 flex flex-wrap gap-2">{Array.from({ length: images }, (_, n) => <div key={n} {...(n === imageSel ? { "data-sketch-change": "154:選んだ画像" } : {})} className={`relative h-[80px] w-[142px] overflow-hidden rounded bg-surface ${n === imageSel ? "border-2 border-accent" : "border border-line"}`}><img src={SHOTS[n % SHOTS.length]} alt={`貼った画像 ${n + 1}`} className="h-full w-full object-cover" /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span></div>)}</div>}
       <div data-sketch-change={plain && !verbOverride ? undefined : "148:すぐ送る・↑ の案内"} className="text-[12px] text-muted mt-1 flex flex-wrap gap-x-4 items-center">
-        <span className="inline-flex min-w-0">{pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(!plain ? [["Cmd+V", "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
+        <span className="inline-flex min-w-0">{pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(!plain || stocking ? [["Cmd+V", "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
         {skillComplete && pmode === "INSERT" && <span data-sketch-change={plain ? "83:ストックの入力欄の / と @ の案内" : "completion:@ の案内"} className="inline-flex"><Hint items={[["/", "スキル"], ["@", "ファイル"]]} /></span>}
-        {images > 0 && <span className="text-accent">画像 {images} 件 (送信時に一緒に送る)</span>}
+        {images > 0 && <span className="text-accent" data-sketch-change={stocking ? "stock:画像の件数" : undefined}>{stocking ? `画像 ${images} 件 (送るときに一緒に届く)` : `画像 ${images} 件 (送信時に一緒に送る)`}</span>}
         {images > 0 && pmode === "NORMAL" && <span>Ctrl+w j 画像を選ぶ</span>}
-        {!plain && <button type="button" tabIndex={-1} className="underline" onClick={() => setImages((n) => n + 1)}>画像を貼る (見本)</button>}
+        {(!plain || stocking) && <button type="button" tabIndex={-1} className="underline" onClick={() => setImages((n) => n + 1)}>画像を貼る (見本)</button>}
       </div>
     </div>
   );
@@ -2739,6 +2740,8 @@ const Hint = ({ items }) => <span className="truncate min-w-0">{items.map(([k, d
  * PC のプロトタイプ
  * ------------------------------------------------------------------ */
 const DRAFT = {};
+/* 質問と指示の入力欄の書きかけ (文と画像)。印の付いた箇所ごとに、閉じても残す */
+const STOCK_DRAFT = {};
 const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", merge: "merge を許可しますか?", close: "issue を取り下げて閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
 const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", 作り直す点: "直す点を書いて作り直す" };
 const TABLES = new Set(["convs", "project", "help", "settings", "issueForm", "search", "grep", "404", "offline", "loading", "improvements"]);
@@ -3657,6 +3660,8 @@ function PC() {
   useEffect(() => { save("pc.seen", [...seen]); }, [seen]);
   const [sent, setSent] = useKept("pc.sent", []);
   const [input, setInput] = useState(() => once("pc.input"));
+  /* 入力欄の画像の段にいるか。上の段に「画像」の札を出す (stock-thread.md「画像を添えた件の入力欄」) */
+  const [promptImages, setPromptImages] = useState(false);
   const [pathText, setPathText] = useState(input?.kind === "パス" ? input.text : "");
   const [cmd, setCmd] = useState("");
   const [term, setTerm] = useState(() => (load("pc.termDemo", false) ? TERM_DEMO : ["$ "]));
@@ -3973,7 +3978,7 @@ function PC() {
   };
   const cancelEdit = () => { if (!fieldEdit) return; setFieldEdit(null); setMode("NORMAL"); };
 
-  const ask = (kind, extra) => { uid.current += 1; setInput({ uid: uid.current, kind, text: "", ...extra }); setFocus("prompt"); };
+  const ask = (kind, extra) => { uid.current += 1; const d = (kind === "質問" || kind === "指示") && !extra.id ? STOCK_DRAFT[extra.ckey] : null; setInput({ uid: uid.current, kind, text: "", ...(d ? { text: d.text, images: d.images, quote: d.quote } : {}), ...extra }); setFocus("prompt"); };
   const jump = (n) => {
     const w = views.current.main; if (!w) return;
     if (w.item) { w.setLine(n); setFocus("main"); return; }
@@ -4051,15 +4056,17 @@ function PC() {
   const startStock = (where, kind) => {
     if (!dest) return showMessage("送り先の会話がありません。会話か issue を開いてから押してください", "error");
     const old = where === "main" && !views.current.main?.item && !getCM(views.current.main).state.vim.visualMode ? stockAt(lineNo("main")) : null;
-    if (old) return ask(old.kind, { ...old });
+    if (old) return ask(old.kind, { ...old, images: old.images || 0 });
     ask(kind, { ...picked(where), key: where === "main" ? key : "right", ckey, from: where });
   };
   const submit = (text, images, now) => {
     const i = input; if (!i) return;
     const body = text.trim();
-    if (!body && i.kind !== "差し戻し" && !(i.kind === "却下の理由" && i.optional)) { showMessage(i.kind === "却下の理由" ? "却下の理由を書いてください" : "内容が空です。書いてから送ってください", "error"); return; }
-    if (i.kind === "指示" || i.kind === "質問") {
-      setStock((s) => (i.id ? s.map((x) => (x.id === i.id ? { ...x, text: body } : x)) : [...s, { id: Date.now(), kind: i.kind, text: body, quote: i.quote, key: i.key, line: i.line, line2: i.line2, ckey: i.ckey }]));
+    /* ストックの件は、画像だけでも受け付ける。画像は件に付いて、送るときに引用の文と一緒に届く */
+    const stocking = i.kind === "指示" || i.kind === "質問";
+    if (!body && !(stocking && images > 0) && i.kind !== "差し戻し" && !(i.kind === "却下の理由" && i.optional)) { showMessage(i.kind === "却下の理由" ? "却下の理由を書いてください" : "内容が空です。書いてから送ってください", "error"); return; }
+    if (stocking) {
+      setStock((s) => (i.id ? s.map((x) => (x.id === i.id ? { ...x, text: body, images } : x)) : [...s, { id: Date.now(), kind: i.kind, text: body, quote: i.quote, images, key: i.key, line: i.line, line2: i.line2, ckey: i.ckey }]));
     } else if (i.kind === "確定事項") {
       const t = threads.find((x) => x.id === i.thread);
       setStock((s) => [...s, { id: Date.now(), kind: "指示", text: body, quote: ["スレッドの確定事項"], key: t?.key ?? key, line: t?.line ?? 0, line2: t?.line ?? 0, ckey }]);
@@ -4109,7 +4116,15 @@ function PC() {
     if (input?.kind === "パス") { setRegistration(null); returnAfterMove.current=registrationFrom.current; }
     if (input?.kind === "預けた指示の編集") { if (!text.trim()) { showMessage("内容が空です。取り消すときは、届く前の指示の行で dd を押してください", "error"); return; } setQueue((q) => q.map((x) => (x.id === input.id ? { ...x, text: text.trim() } : x))); }
     else if (input?.kind === "プロンプト") { if (text.trim()) { DRAFT[key] = text; showMessage("書きかけを残しました。i で続きを書けます"); } else delete DRAFT[key]; }
-    setFocus(input?.from || "main"); setInput(null); setMode("NORMAL");
+    /* 質問と指示は、閉じても文と画像を捨てない。印の行から開き直すと続きを書ける */
+    else if (input?.kind === "質問" || input?.kind === "指示") {
+      /* 直している件でも、閉じたときは外した画像を件に残す。件から外すのは Enter を押したときだけ */
+      if (!text.trim() && !images) delete STOCK_DRAFT[input.ckey];
+      else if (input.id) setStock((s) => s.map((x) => (x.id === input.id ? { ...x, text: text.trim(), images } : x)));
+      else STOCK_DRAFT[input.ckey] = { text, images, quote: input.quote, kind: input.kind };
+      showMessage("文と画像を残しました。同じ箇所で Space q か Space c を押すと、続きを書けます");
+    }
+    setFocus(input?.from || "main"); setInput(null); setMode("NORMAL"); setPromptImages(false);
   };
   /* 送った指示の引用の囲みから元の箇所へ移る。移った先の範囲に 1.5 秒色を付け、戻り方をメッセージに出す */
   const qjJump = (j) => {
@@ -4522,7 +4537,7 @@ function PC() {
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
           </span> : null} title={right === "stock" || right === "thread" || right === "subagents" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
             sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
-            <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent"
+            <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
@@ -4552,7 +4567,7 @@ function PC() {
       </div>}
       {input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
-          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}</span>
+          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
             <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? (input.optional ? "書かなくても却下できる。書いた理由は改善案に残る" : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う") : input.kind === "作り直す点" ? "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
           <PromptEditor key={input.uid} label={KIND[input.kind]} initial={input.text} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed}
@@ -4560,7 +4575,7 @@ function PC() {
             recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
             onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
             nowVerb={input.kind === "預けた指示の編集" ? (working ? "AI を止めて届く前の指示をすぐ送る" : "届く前の指示をすぐ送る") : null} verbOverride={input.kind === "預けた指示の編集" ? "直す" : null}
-            onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")} />
+            onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onImages={setPromptImages} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")} />
         </div>
       )}
       {leader && (
@@ -4943,6 +4958,8 @@ function Phone() {
   const [tableView] = useState(() => once("phone.table"));
   const [userMd] = useState(() => once("phone.userMd") ?? false);
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
+  /* ストックの質問と指示のシートに添えた画像。ストックすると件に付き、シートを閉じても残る */
+  const [stockAttached, setStockAttached] = useState(() => (once("phone.stock-image") ? [[1280, 800, "#0891b2"]] : []));
   useEffect(() => { syncScreen(); }, [stack]);
   const [note, setNote] = useState(() => once("phone.note") || "");
   const [sample] = useState(() => once("phone.completion"));
@@ -5018,7 +5035,17 @@ function Phone() {
       </div>
     );
   };
-  const closeSheet = () => setSheet(null);
+  /* 質問と指示のシートは、閉じても文と画像を残す。同じ範囲で「質問」「指示」を押すと続きを書ける */
+  const closeSheet = () => {
+    if (sheet === "質問" || sheet === "指示") { STOCK_DRAFT_PHONE.text = note; STOCK_DRAFT_PHONE.images = stockAttached; say("文と画像を残しました。同じ範囲を選んで「質問」「指示」を押すと続きを書けます"); }
+    setSheet(null);
+  };
+  const openStockSheet = (kind, item) => {
+    if (item) setSheet(kind);
+    else { setNote(STOCK_DRAFT_PHONE.text); setStockAttached(STOCK_DRAFT_PHONE.images); setSheet(kind); }
+  };
+  /* 質問と指示のシートの書きかけ (文と画像)。シートを閉じても、ストックするまで持つ */
+  const STOCK_DRAFT_PHONE = { text: "", images: [], quote: null };
   /* 会話を閉じて一覧へ戻る。残りがあれば、先に「会話を閉じますか?」のシートで確かめる (conversation-lifecycle.md「閉じる前の確認」) */
   /* 閉じる前に確かめる残り。未コミットの変更は見本の値 */
   const phoneQ = stock.filter((x) => x.kind === "質問").length, phoneC = stock.length - phoneQ;
@@ -5172,7 +5199,7 @@ function Phone() {
           </div>
         )}
         {offline && <div data-sketch-change="phone:入力欄に残る未送信" className="shrink-0 px-3 py-1 border-t border-line text-[13px] flex items-center gap-2"><span className="text-wait font-bold shrink-0">未送信: つながりません</span><span className="flex-1 truncate text-muted">書いた内容は入力欄に残っています。つながったら送るボタンで送れます</span></div>}
-        {sel && selText && <div data-sketch-change="phone:選んだ範囲の帯" className="shrink-0 px-3 py-2 border-t border-line bg-raised flex items-center gap-2 text-[13px]"><span className="flex-1 truncate text-muted">選んだ範囲: {selText}</span><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => setSheet("質問")}>質問</button><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => setSheet("指示")}>指示</button></div>}
+        {sel && selText && <div data-sketch-change="phone:選んだ範囲の帯" className="shrink-0 px-3 py-2 border-t border-line bg-raised flex items-center gap-2 text-[13px]"><span className="flex-1 truncate text-muted">選んだ範囲: {selText}</span><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => openStockSheet("質問")}>質問</button><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => openStockSheet("指示")}>指示</button></div>}
         <StatusRow conv={s.x} />
         <div data-sketch-change={s.x.fresh ? "newconv:最初の指示を書く入力欄" : undefined} className="shrink-0 border-t border-line bg-surface p-2">
           {attached.length > 0 && <div data-sketch-change="phone-img:添えた画像の縮小" className="flex gap-2 overflow-x-auto px-1 pb-1">{attached.map(([w, h, c], k) => (
@@ -5358,7 +5385,7 @@ function Phone() {
       </PSheet>}
       {sheet === "stock" && <PSheet onClose={closeSheet} title={`ストック ${stock.length} 件 · 送り先: ${s.x?.title || "会話"}`}>
         {stock.length ? stock.map((x) => <div key={x.id} className="py-1 border-b border-line text-[14px] flex items-center gap-1"><div className="flex-1 min-w-0"><p className="text-[12px] text-muted truncate">&gt; {quoteOf(x)}</p><p className="truncate"><span className="font-bold mr-2">{x.kind}</span>{x.text}</p></div>
-          <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setSheet(x.kind); }}>直す</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("取り消しました"); }}>取り消す</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
+          <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>直す</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("取り消しました"); }}>取り消す</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
         {(() => { const send = (kinds, label) => { const out = stock.filter((x) => kinds.includes(x.kind)); if (!out.length) return say(`送る${label}がありません`); setThreads((t) => [...t, ...out.filter((x) => x.kind === "質問")]); setStock((x) => x.filter((y) => !kinds.includes(y.kind))); setSheet(null); say(`${out.length} 件を送りました。質問はスレッドで答えが返ります`); }; return (
           <div className="mt-3 flex gap-2"><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["質問"], "質問")}>質問だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["指示"], "指示")}>指示だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => send(["質問", "指示"], "もの")}>全部送る</button></div>); })()}
       </PSheet>}
@@ -5366,9 +5393,13 @@ function Phone() {
         {sel && sheet !== "reject" && <p className="text-[12px] text-muted border-l-2 border-line pl-2 mb-2">{selText || quoteOf({ id: sel })}</p>}
         {stockCompletion.panel}
         <textarea autoFocus={sample !== "stock"} aria-label="内容" rows={3} {...stockCompletion.input} placeholder={sheet === "reject" ? "直してほしい点を書く (必須)" : "この文について書く"} className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
-        <button disabled={!note.trim()} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
+        {sheet !== "reject" && <>
+          <div aria-label="添えた画像" data-sketch-change="stock:スマホの添えた画像" className="mt-2 flex gap-2 overflow-x-auto">{stockAttached.map(([w, h, c], n) => <div key={n} className="relative shrink-0 h-16 w-16 overflow-hidden rounded border border-line bg-raised"><div className="h-full w-full" style={{ backgroundColor: c }} /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span><button aria-label={`${n + 1} 枚目を外す`} className="absolute right-0 top-0 h-11 w-11 text-right pr-1 text-[13px] font-bold text-ground" onClick={() => setStockAttached((a) => a.filter((_, k) => k !== n))}>×</button></div>)}</div>
+          <button className="mt-2 h-11 px-3 rounded-lg border border-line text-[14px] font-bold text-accent" onClick={() => setStockAttached((a) => [...a, [1280, 800, "#0f766e"]])}>+ 画像</button>
+        </>}
+        <button disabled={sheet === "reject" ? !note.trim() : !note.trim() && !stockAttached.length} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
           if (sheet === "reject") { say("差し戻しました。AI が直します"); pop(); }
-          else { setStock((x) => [...x.filter((y) => y.id !== sel), { id: sel, kind: sheet, text: note.trim(), quote: selText || undefined }]); say(`${sheet}をストックしました。続けて別の箇所にも書けます`); setSel(null); setSelText(null); window.getSelection()?.removeAllRanges(); }
+          else { setStock((x) => [...x.filter((y) => y.id !== sel), { id: sel, kind: sheet, text: note.trim(), quote: selText || undefined, images: stockAttached.length }]); say(`${sheet}をストックしました。続けて別の箇所にも書けます`); setSel(null); setSelText(null); setStockAttached([]); window.getSelection()?.removeAllRanges(); }
           setNote(""); setSheet(null);
         }}>{sheet === "reject" ? "差し戻す" : "ストックする"}</button>
       </PSheet>}
@@ -5652,6 +5683,10 @@ const SKETCH_VIEWS = {
   "pc-conv--input-skills-hidden": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "/work" } } }),
   "pc-conv--input-paths": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "この E2E の設定に合わせて。@~/src/shop-web/" } } }),
   "pc-conv--images": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3 } } }),
+  /* Space c で開いた「指示」の入力欄に、スクリーンショットを貼った状態。画像は件に付き、閉じても残る */
+  "pc-conv--stock--image": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_DEMO }, once: { "pc.input": { uid: 1, kind: "指示", text: "エラー画面はこうなっている。2 枚目の見出しを「予約できません」にして", images: 2, sel: 1, quote: [CONV[at("limit")].t], line: at("limit"), key: "conv-shop-api--0--0-", ckey: "shop-api--0-conv-" } } }),
+  /* 画像を添えた指示を直す入力欄。一覧の行には画像の枚数を出さない */
+  "pc-conv--stock--image-edit": pc(CONV_V, "stock", { keep: { "pc.stock": [{ ...STOCK_DEMO[0], images: 2 }] }, once: { "pc.input": { uid: 1, kind: "指示", id: 1, text: STOCK_DEMO[0].text, images: 2, quote: STOCK_DEMO[0].quote, line: STOCK_DEMO[0].line, line2: STOCK_DEMO[0].line2, key: STOCK_DEMO[0].key, ckey: STOCK_DEMO[0].ckey } } }),
   "pc-conv--images-select": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3, sel: 1 } } }),
   "pc-conv--image-modal": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3, sel: 1 }, "pc.viewer": { k: 2, n: 3 } } }),
   "pc-conv--worktree": pc(CONV_V, "worktree"),
@@ -5770,6 +5805,8 @@ const SKETCH_VIEWS = {
   "phone-chat--select": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sel": "p1", "phone.selText": "在庫が足りないときは、予約を作らずにエラーを返します。" } }),
   "phone-chat--offline": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "期限は設定で変えられるようにして" }, once: { "phone.offline": true } }),
   "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "stock" } }),
+  /* ストックの質問を書くシートに、画像を添えた状態 */
+  "phone-chat--stock-image": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "質問", "phone.sel": "p1", "phone.note": "この画面のエラーはどう直す?", "phone.stock-image": true } }),
   "phone-chat--threads": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [{ id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "threads" } }),
   "phone-chat--close": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "close" } }),
   "phone-chat-working": phone([{ p: "chat", x: LIST[6] }], { keep: { "phone.queue": ["BOM 付きのときも確かめて"] } }),
@@ -6156,10 +6193,13 @@ function ThMenuBtn({ n, main, danger, children }) {
     <span className={`inline-flex items-center justify-center w-[1.4rem] h-5 rounded border font-mono text-[11px] ${main ? "border-surface text-surface" : "border-line text-muted"}`}>{n}</span>{children}
   </span>;
 }
+/* スレッドの見出しに並べる、質問の画像の見本。見出しの幅に入りきらなければ横へスクロールできる */
+const PHONE_Q_IMAGES = [["#0891b2", "エラーの画面"], ["#db2777", "ほかの API の応答"], ["#0f766e", "注文の API の応答"], ["#b45309", "期限切れの画面"]];
 function ThHead({ phone, st = "working", at = "12秒前" }) {
-  return <div className={`border-b border-line ${phone ? "px-4 py-3" : "px-3.5 py-3"} bg-surface`} data-sketch-change="thread-ui:見出し">
+  return <div className={`border-b border-line ${phone ? "px-4 py-3" : "px-3.5 py-3"} bg-surface`} style={{ containerType: "inline-size" }} data-sketch-change="thread-ui:見出し">
     <div className="flex items-center justify-between gap-2"><ThPill st={st} /><span className="text-[12px] text-muted">{at}</span></div>
     <p className="mt-1.5 font-bold text-[15px] leading-snug" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>在庫が足りないときの応答は? 409 と 422 のどちらがよいか、ほかの API と比べて教えて。</p>
+    <div aria-label="質問の画像" data-sketch-change="stock:スレッドの見出しの画像" className="mt-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-line">{PHONE_Q_IMAGES.map(([c, alt]) => <div key={alt} className={`shrink-0 overflow-hidden rounded border border-line bg-ground ${phone ? "h-16 w-16" : "w-[calc((100cqw-0.5rem)/2)] max-w-[214px] aspect-[16/9]"}`}><div className="h-full w-full" style={{ backgroundColor: c }} /><span className="sr-only">{alt}</span></div>)}</div>
     <div className="mt-2 rounded-md bg-ground px-2.5 py-2">
       <div className="flex items-center justify-between gap-2 text-[12px] text-muted mb-1"><span className="truncate">元の会話: 予約 API の壁打ち</span>{phone ? <span className="text-accent font-bold whitespace-nowrap py-2">元の箇所へ</span> : <ThMenuBtn n="1">元の箇所へ</ThMenuBtn>}</div>
       <ThQuote text="在庫が足りないときは、予約を作らずにエラーを返します。" clamp={2} size={13} />
@@ -6206,7 +6246,7 @@ function PhoneThreadChat({ typing, working }) {
 function ThreadUiSample({ v }) {
   const frame = (title, body) => <section className="flex flex-col border border-line bg-surface h-full">
     <div className="relative h-9 shrink-0 pl-4 pr-2 text-[13px] flex items-center justify-between gap-3 text-ink font-bold border-b border-line"><span className="absolute left-[5px] top-1/2 -mt-[3px] w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true" /><span className="truncate min-w-0">{title}</span><span className="text-[12px] font-normal"><span className="font-mono">q</span><span className="text-muted ml-1">閉じる</span></span></div>
-    <div className="flex-1 min-h-0 overflow-hidden">{body}</div></section>;
+    <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto">{body}</div></section>;
   const body = {
     "view": frame("スレッド: 在庫が足りないときの応答は?", <ThreadView />),
     "view-closed": frame("スレッド: 在庫が足りないときの応答は?", <ThreadView closed />),

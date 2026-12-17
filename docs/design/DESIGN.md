@@ -198,7 +198,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
 | `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
-| `stock_items` | `id`、`conversation_id`、`kind`、`text`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id`、`github_comment_url` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled` |
+| `stock_items` | `id`、`conversation_id`、`kind`、`text`、`images`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id`、`github_comment_url` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled`。`images` は件に添えた画像の識別子 (1 件 20 枚まで、BR-147) (`features/stock-thread.md`「画像の持ち方」) |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章) |
 | `issues` | `id`、`project_id`、`number`、`title`、`body`、`kind`、`state`、`stop_reason`、`parent_id`、`priority`、`designed`、`confirm_before_merge`、`pr_url`、`github_number`、`created_conversation_id`、`created_at`、`updated_at`、`closed_at` | issue。`state` は BR-039 の 9 つ |
 | `issue_dependencies` | `issue_id`、`depends_on_id` | 依存 |
@@ -218,7 +218,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
-- 会話の画像 (貼り付けた画像とツールの結果の画像) はデータのディレクトリ (`features/operations.md`「データの置き場所」) の下のファイルで持つ。`drafts.images`、`queued_instructions.images`、`tool_result` の記録の `images` は画像の識別子で指す
+- 会話の画像 (貼り付けた画像とツールの結果の画像) はデータのディレクトリ (`features/operations.md`「データの置き場所」) の下のファイルで持つ。`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` は画像の識別子で指す。ストックの件の画像は、件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、issue の状態から求める (決まりは `features/inbox.md`)
 - `conversations.stage` は、空か `reply` / `design` / `implement` / `review` / `pr` / `ci` / `merge` とする。開発者が始めた会話のカードのカラムは、この値から求める (決まりは `features/inbox.md`「ボードのカラム」)
@@ -266,8 +266,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | ワークスペースの削除 | 対象の存在と、登録中のプロジェクトが無いことを確かめる。解除済みの行の所属を空にし、設定の版を 1 増やしてから対象のワークスペースを消す。解除時刻は変えない |
 | 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」)。計画ツールの呼び出しと成功結果が揃った記録か、サブエージェントの起動の記録を保存したときは、`timeline_entries` の追加か `agent_id` の更新と、`timeline_summaries` の書き直し (`features/work-monitor.md`「計画の持ち方」) |
 | 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
-| ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
-| 届く前の指示を届ける | `queued_instructions` の削除、開発者の発言の `conversation_events` への追加、ストックから来た指示の `stock_items.sent_seq` の更新 |
+| ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加 (件の画像を発言の `images` に含める)、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
+| 届く前の指示を届ける | `queued_instructions` の削除、開発者の発言の `conversation_events` への追加、ストックから来た指示の `stock_items.sent_seq` の更新。外した画像の枚数は、届ける前に読んで知らせる (`features/conversation.md`「見つからないとき」) |
 | 指摘の投稿記録を保存する | 対象の `stock_items` 全件の `github_comment_url` の更新。GitHub との通信はトランザクションの外で行う |
 | merge を許可する | `merge_allowed`・`state_changed`・`stage_changed` の `issue_events` への追加、`issues` の更新、指示の `conversation_events` への追加。会話の作業場所の同期と同じ worktree の排他の予約を使う |
 | issue の状態を移す | `issues` の `state` の更新、`issue_events` への追加 |
@@ -314,7 +314,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/conversations/:id/stop` | AI を止める | `features/conversation.md` |
 | POST | `/api/conversations/:id/resume` | 止まった作業を再開する | `features/conversation.md` |
 | PUT | `/api/conversations/:id/draft` | 書きかけの入力を保存する | `features/conversation.md` |
-| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する | `features/conversation.md` |
+| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する (会話の入力欄とストックの件) | `features/conversation.md` |
 | GET | `/api/conversations/:id/images/:imageId` | 会話の画像 (貼り付けた画像とツールの結果の画像) を返す | `features/conversation.md` |
 | PATCH | `/api/conversations/:id/queue/:itemId` | 届く前の指示を直す | `features/conversation.md` |
 | DELETE | `/api/conversations/:id/queue/:itemId` | 届く前の指示を取り消す | `features/conversation.md` |
