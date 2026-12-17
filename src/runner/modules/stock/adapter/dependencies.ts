@@ -51,6 +51,7 @@ export function createStockSender(db: OpenedDatabase["db"], runtime: Conversatio
     };
     return ok({
       text: formatStockInstructions(quoted),
+      images: items.flatMap((item) => item.images),
       ids: items.map(({ id }) => id),
       check: () => (sameWorkspace() ? null : stockChanged),
       commit() {
@@ -65,5 +66,6 @@ export function createStockSender(db: OpenedDatabase["db"], runtime: Conversatio
     repository,
     receipt: (attemptId, conversationId) => stockSendReceipt(db, attemptId, conversationId),
     stale,
+    images: runtime.options.images,
   });
 }

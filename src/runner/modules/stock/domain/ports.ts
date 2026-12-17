@@ -4,6 +4,7 @@ export type OutgoingStock = StockMessageItem & {
   id: string;
   conversationId: string;
   kind: "question" | "instruction";
+  images: string[];
 };
 
 export type StockReceipt = { at: number; seq?: number; threadId?: string };

@@ -13,6 +13,7 @@ export function createOutgoingStockRepository(db: OpenedDatabase["db"]): Outgoin
           conversationId: stockItems.conversationId,
           kind: stockItems.kind,
           text: stockItems.text,
+          images: stockItems.images,
           quote: stockItems.quote,
         })
         .from(stockItems)

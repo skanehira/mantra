@@ -104,10 +104,14 @@ export async function sendUnlocked(
     const batch = await this.runOptions.prepareStockBatch(c, input.stockIds);
     if (batch.isErr()) return err(batch.error);
     const original = inputContent(input);
-    const formatted = joinDraftContent({ text: batch.value.text, images: [] }, original);
+    const formatted = joinDraftContent(
+      { text: batch.value.text, images: batch.value.images },
+      original,
+    );
     input = {
       ...input,
       text: formatted.text,
+      images: formatted.images,
       timelineAnchors: formatted.timeline_anchors,
       deliveryContext: {
         stockIds: batch.value.ids,

@@ -503,7 +503,13 @@ it.each([
     case: "ストックの指示を添えて送った発言",
     send: async (f: ReturnType<typeof fixture>, id: string) => {
       f.runtime().runOptions.registerStockBatch(async () =>
-        ok({ text: "ストックの指示", ids: ["s1"], check: () => null, commit: () => {} }),
+        ok({
+          text: "ストックの指示",
+          images: [],
+          ids: ["s1"],
+          check: () => null,
+          commit: () => {},
+        }),
       );
       await f.runtime().send(id, {
         text: "待って",

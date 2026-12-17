@@ -12,7 +12,7 @@ export function rejectionFixture() {
   const fixture = designFixture();
   let reported = () => {};
   return Object.assign(fixture, {
-    stock(id: string, kind: "instruction" | "question") {
+    stock(id: string, kind: "instruction" | "question", images: string[] = []) {
       fixture.db
         .insert(stockItems)
         .values({
@@ -21,6 +21,7 @@ export function rejectionFixture() {
           kind,
           state: "stocked",
           text: "在庫を確かめる",
+          images,
           quote: JSON.stringify(quote),
         })
         .run();

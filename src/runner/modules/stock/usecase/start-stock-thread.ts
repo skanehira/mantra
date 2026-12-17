@@ -103,7 +103,7 @@ export async function startStockThread(
         inheritedTimeline,
       },
       {
-        message: { text, images: [], origin: "stock" },
+        message: { text, images: item.images, origin: "stock" },
         acceptance: (threadId) => ({
           events: [],
           check: expired,
