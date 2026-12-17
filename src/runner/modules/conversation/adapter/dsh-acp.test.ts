@@ -12,6 +12,7 @@ import { z } from "zod";
 import { ManualClock } from "../../../../test/manual-clock";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port";
+import { collectSubagents } from "../../../../shared/conversation/subagents";
 import { AgentRouter } from "./agent-router";
 import { DshAcp } from "./dsh-acp";
 import { ScriptedAgent } from "./scripted-agent";
@@ -1378,6 +1379,182 @@ it("計画のある会話では直後に計画ツールの成功が無い限り 
       status: 200,
       body: { text: null },
     });
+  } finally {
+    await f.close();
+  }
+});
+
+const subagentMeta = (meta: Record<string, unknown>) => ({ _meta: { acpSubagent: meta } });
+const subagentStart = (meta: Record<string, unknown> = {}) => ({
+  ...use("subagent:s1", "subagent", {
+    description: "issue #151 の実装",
+    agent_preset: "dev-impl-implementer",
+  }),
+  ...subagentMeta({
+    id: "s1",
+    runId: "r1",
+    callId: "subagent:s1",
+    parentToolUseId: "subagent:s1",
+    description: "issue #151 の実装",
+    subagentType: "dev-impl-implementer",
+    prompt: "issue #151 を実装して",
+    started: { prompt: null, prompt_truncated: false },
+    ...meta,
+  }),
+});
+const subagentEnd = (meta: Record<string, unknown> = {}) => ({
+  sessionUpdate: "tool_call_update",
+  toolCallId: "subagent:s1",
+  status: "completed",
+  ...subagentMeta({
+    id: "s1",
+    runId: "r1",
+    callId: "subagent:s1",
+    parentToolUseId: "subagent:s1",
+    ended: {
+      status: "completed",
+      summary: "実装しました",
+      usage: { durationMs: 1500, toolUses: 2 },
+    },
+    ...meta,
+  }),
+});
+
+it("_meta.acpSubagent 付きの知らせを流すと、サブエージェントの一覧に並び、頼まれたこと・発言とツールの実行・報告が記録される", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script } = await f.start();
+    script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+    script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+    script.update(subagentStart());
+    script.update({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m1",
+      content: { type: "text", text: "調べます" },
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update({
+      ...use("subagent:s1:c1", "bash", { command: "ls" }),
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update({
+      ...result("subagent:s1:c1", "completed", "a.ts"),
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update(subagentEnd());
+    await expect.poll(() => f.runner.runtime.store.events(id).at(-1)?.type).toBe("subagent_ended");
+    const events = f.runner.runtime.store
+      .events(id)
+      .map((e, i) => ({ ...e, seq: i + 1, createdAt: 1000 + i }));
+    const [subagent] = collectSubagents(events);
+    expect(subagent).toMatchObject({
+      description: "issue #151 の実装",
+      subagentType: "dev-impl-implementer",
+      status: "completed",
+      toolUses: 1,
+      runs: [
+        {
+          started: {
+            payload: {
+              prompt: "issue #151 を実装して",
+              prompt_truncated: false,
+              tool_use_id: "subagent:s1",
+              background: true,
+              run_id: "r1",
+            },
+          },
+          end: {
+            payload: {
+              status: "completed",
+              summary: "実装しました",
+              usage: { total_tokens: 0, tool_uses: 2, duration_ms: 1500 },
+            },
+          },
+        },
+      ],
+    });
+    expect(subagent!.runs[0]!.records.map((e) => e.type)).toEqual([
+      "assistant_text",
+      "tool_use",
+      "tool_result",
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("_meta.acpSubagent 付きの終わりの知らせの ended.usage が所要時間とツールの回数になる", async () => {
+  const { open } = fixture();
+  const { session, script, next } = await open();
+  session.send(text);
+  const prompt = await script.next();
+  script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+  script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+  script.update(subagentStart());
+  script.update(subagentEnd());
+  script.reply(prompt, { stopReason: "end_turn" });
+  const outputs: AgentOutput[] = [];
+  for (let i = 0; i < 20; i++) {
+    const output = await next();
+    outputs.push(output);
+    if (output?.kind === "turn_end") break;
+  }
+  expect(
+    outputs.filter((o) => o.kind === "subagent_started" || o.kind === "subagent_ended"),
+  ).toEqual([
+    {
+      kind: "subagent_started",
+      uuid: "s1:subagent_started:r1",
+      taskId: "s1",
+      runId: "r1",
+      toolUseId: "subagent:s1",
+      background: true,
+      description: "issue #151 の実装",
+      subagentType: "dev-impl-implementer",
+      prompt: "issue #151 を実装して",
+    },
+    {
+      kind: "subagent_ended",
+      uuid: "s1:subagent_ended:r1",
+      taskId: "s1",
+      runId: "r1",
+      status: "completed",
+      summary: "実装しました",
+      usage: { totalTokens: 0, toolUses: 2, durationMs: 1500 },
+    },
+  ]);
+});
+
+it("_meta.acpSubagent を送らない dsh ではサブエージェントは一覧に並ばず、会話の本文に起動の行だけが残る", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script } = await f.start();
+    script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+    script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+    await expect
+      .poll(() => f.runner.runtime.store.events(id).some((e) => e.type === "tool_result"))
+      .toBe(true);
+    const events = f.runner.runtime.store
+      .events(id)
+      .map((e, i) => ({ ...e, seq: i + 1, createdAt: 1000 + i }));
+    expect(
+      events.filter((e) => e.type === "tool_use" || e.type === "tool_result").map((e) => e.payload),
+    ).toEqual([
+      {
+        tool_use_id: "subagent:s1",
+        name: "Agent",
+        input: { description: "issue #151 の実装" },
+        parent_tool_use_id: null,
+      },
+      {
+        tool_use_id: "subagent:s1",
+        is_error: false,
+        content: "started subagent dev-impl-implementer",
+        truncated: false,
+        bytes: 37,
+      },
+    ]);
+    expect(collectSubagents(events)).toEqual([]);
   } finally {
     await f.close();
   }
