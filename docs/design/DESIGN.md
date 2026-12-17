@@ -675,6 +675,7 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - Vite+ は SSR のモジュールローダーを閉じたあとに `closeServer` を呼ぶ。起動時に WebSocket の受け口と共有した端末の管理先を閉じ、ジョブの終了を待つ。`SIGINT` でも開発サーバーの終了処理を呼ぶ
 - Chromium では、接続中の WebSocket を閉じると警告が出る。表示先を切り替えた時点で接続中なら、接続した直後に購読せずに閉じる
 - ブラウザの WebSocket API は、制御フレームの Ping/Pong を公開しない。死活確認は `app` の `ping` メッセージで行う。形と間隔は `features/runtime.md`「配信」に従う (WHATWG WebSockets「Ping and Pong frames」)
+- SQLite の複合主キーに含まれる列の名前だけを変えるときは、`ALTER TABLE … RENAME COLUMN` を使う。Drizzle Kit 0.31.11 が生成する SQL は、表を作り直す際に元の表から新しい列名で値を読もうとして失敗することがある
 - SQLite の `PRAGMA journal_mode = WAL` はファイルに残るが、`busy_timeout` と `foreign_keys` は接続ごとの設定である。`journal_mode` と `foreign_keys` はトランザクションの中では変えられない。接続を開いた直後に 3 つとも設定する
 - ロックファイルの PID を読んでから削除する間には、別のプロセスが同じパスを取得できる。読み直すだけではこの競合を防げない。ファイルの作成・確認・削除を OS の排他の中で行う手順は `features/operations.md`「データベースのロック」に従う
 - Node.js の ECDH で得た P-256 の秘密鍵が 32 バイトより短いときは、先頭をゼロで埋める。VAPID の鍵は 32 バイトで保存する
