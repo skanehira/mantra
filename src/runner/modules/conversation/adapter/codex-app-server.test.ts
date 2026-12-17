@@ -1981,11 +1981,6 @@ it("保存済みの Codex スレッドを同じ ID で再開し、目標ごと�
         "before には検索結果の nextBefore を指定するか、指定を省いてください。",
       ],
       ["history_read", { seq: 1, offset: -1 }, "offset には 0 以上の整数を指定してください。"],
-      [
-        "history_read",
-        null,
-        "seq と offset 以外の引数を取り除いてください。取得対象はこの会話に限ります。",
-      ],
     ] as const) {
       const refused = await app.request("/timeline-mcp/tools", {
         method: "POST",
@@ -2306,7 +2301,7 @@ it("CLI から分岐した Codex の再開では利用できるアプリのツ�
       body: JSON.stringify({ name: "create_issue", arguments: { title: " test " } }),
     });
     expect(await response.json()).toEqual({
-      content: [{ type: "text", text: '{"title":"test"}' }],
+      content: [{ type: "text", text: '{"title":" test "}' }],
       isError: false,
       structuredContent: { sukunaAccepted: true },
     });

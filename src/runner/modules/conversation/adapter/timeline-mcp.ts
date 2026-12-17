@@ -117,27 +117,18 @@ export function createTimelineMcp(
       if (!run) return c.json({ error: "実行が見つかりません。" }, 401);
       const value = await c.req.json<unknown>().catch(() => null);
       const call = z
-        .strictObject({ name: z.string(), arguments: z.unknown().optional() })
+        .object({ name: z.string(), arguments: z.unknown().optional() })
         .safeParse(value);
       if (sessions.get(token) !== run) return c.json({ error: "実行が見つかりません。" }, 401);
       const tool = call.success
         ? run.appTools.find(({ name }) => name === call.data.name)
         : undefined;
-      const history = tool && historyToolSchema(tool.name);
-      const args = call.success ? call.data.arguments : undefined;
-      const input = history
-        ? history.safeParse(args === undefined ? {} : args)
-        : tool && z.strictObject(tool.input).safeParse(args ?? {});
+      // 入力の検査は各ツールの処理に任せる。中継で先に検査すると、ツールごとに用意した
+      // 理由の文を捨てて「このツールは使えません。」に変えてしまう。
       const result =
-        tool && input?.success
-          ? await tool.handler(input.data, run.context)
-          : {
-              text:
-                history && input?.success === false
-                  ? input.error.issues[0]!.message
-                  : "このツールは使えません。",
-              isError: true,
-            };
+        tool && call.success
+          ? await tool.handler(call.data.arguments ?? {}, run.context)
+          : { text: "このツールは使えません。", isError: true };
       return c.json({
         isError: result.isError,
         content: [{ type: "text", text: result.text }],

@@ -38,3 +38,21 @@ it("ask_developer は入力のスキーマに合わない呼び出しを断る",
     isError: true,
   });
 });
+
+it("ask_developer は questions と text の外に余計なキーがあっても受け取り、理由を捨てずに返す", async () => {
+  const { tool } = askTool();
+
+  expect(
+    await tool.handler(
+      { questions: [{ q: "Q4", text: "コミットしてよいですか?" }], extra: true },
+      context,
+    ),
+  ).toEqual({
+    text: "開発者に渡しました。答えは、この会話への発言で届きます。質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください",
+    isError: false,
+  });
+  expect(await tool.handler({ questions: [{ q: "Q4", text: "" }] }, context)).toEqual({
+    text: "questions には 1〜20 件の質問を入れ、text は 1〜2,000 字にしてください。",
+    isError: true,
+  });
+});
