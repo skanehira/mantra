@@ -74,6 +74,24 @@ const item = (
   githubCommentUrl: null,
 });
 const response = { ...base, files: [file] };
+const cards = () => {
+  const grouped: { row: string; body: string; all: string }[] = [];
+  for (const element of document.querySelectorAll<HTMLElement>(
+    '[data-kind="row"], [data-kind="text"], [data-kind="note"]',
+  )) {
+    const kind = element.getAttribute("data-kind");
+    const text = element.textContent ?? "";
+    if (kind === "row") grouped.push({ row: text, body: "", all: text });
+    else {
+      const card = grouped.at(-1);
+      if (!card) continue;
+      card.all += text;
+      if (kind === "text") card.body = text;
+    }
+  }
+  return grouped;
+};
+const postedCard = (text: string) => cards().find((card) => card.all.includes(text));
 
 async function fixture(
   initial: PrResponse = response,
@@ -640,7 +658,12 @@ it.each([
     );
     await f.press("y");
     expect(f.api.publish).toHaveBeenCalledExactlyOnceWith("i", ids);
-    await waitFor(() => expect(screen.getByText(/指示 a.*GitHub に投稿済み/)).toBeVisible());
+    await waitFor(() => {
+      const card = postedCard("指示 a");
+      expect(card?.row).toContain("GitHub に投稿済み");
+      expect(card?.body).toBe("指示 a");
+      if (ids.includes("b")) expect(postedCard("指示 b")?.row).not.toContain("GitHub に投稿済み");
+    });
     expect(f.notify.mock.calls).toEqual(notices);
   },
 );
@@ -669,7 +692,11 @@ it.each([
     if (leaveVisual) await f.press("Escape");
     await act(async () => finish());
 
-    await screen.findByText(/指示 a.*GitHub に投稿済み/);
+    await waitFor(() => {
+      const card = postedCard("指示 a");
+      expect(card?.row).toContain("GitHub に投稿済み");
+      expect(card?.body).toBe("指示 a");
+    });
     expect(f.controller.snapshot().mode).toBe(mode);
     if (!leaveVisual) {
       await f.press(" ", "s", "g");
@@ -704,8 +731,8 @@ it.each([
   const editor = lineView(document.activeElement!);
   const rows = f.controller.windowLines("right");
   const start = rows.findIndex(({ id }) => id === "a");
-  const end = rows.findIndex(({ id }) => id === "b") + 1;
-  expect(rows[end].text).toContain("> 位置");
+  const end = rows.findIndex(({ id }) => id === "b");
+  expect(rows[end].text).toContain("指示 b");
   act(() =>
     editor.dispatch({
       selection: {
@@ -724,7 +751,7 @@ it.each([
       : items.filter(({ id }) => id !== removed),
   );
   await f.reloadStock();
-  if (removed === null) await screen.findByText(/指示 inserted/);
+  if (removed === null) await screen.findAllByText(/指示 inserted/);
   else
     await waitFor(() =>
       expect(screen.queryByText(new RegExp(`指示 ${removed}(?:\\s|$)`))).not.toBeInTheDocument(),
@@ -773,10 +800,16 @@ it("PR が閉じても送信済みの行に矢印と投稿済みを表示し、�
   };
   const f = await fixture(response, [sent]);
   await f.press(" ", "l");
-  await screen.findByText(/→.*指示 b.*GitHub に投稿済み/);
+  const sentCard = () =>
+    expect(
+      postedCard("指示 b")?.row.includes("→") &&
+        postedCard("指示 b")?.row.includes("GitHub に投稿済み") &&
+        postedCard("指示 b")?.body,
+    ).toBe("指示 b");
+  await waitFor(sentCard);
   f.set({ ...response, pr: { ...response.pr!, state: "closed" } });
   await f.issueChanged();
-  await screen.findByText(/→.*指示 b.*GitHub に投稿済み/);
+  await waitFor(sentCard);
   f.cursor("指示 b", "right");
   await f.press(" ", "s", "g");
   expect(screen.queryByLabelText("操作の確認")).not.toBeInTheDocument();

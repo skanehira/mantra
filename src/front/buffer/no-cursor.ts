@@ -7,6 +7,7 @@ const NEVER_PLACEABLE: ReadonlySet<LineKind> = new Set<LineKind>([
 ]);
 
 export function canPlaceCursor(line: LineInfo): boolean {
+  if (line.unplaceable) return false;
   if (NEVER_PLACEABLE.has(line.kind)) return false;
   if ((line.kind === "heading" || line.kind === "section") && line.target === undefined) {
     return false;

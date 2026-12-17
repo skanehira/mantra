@@ -190,8 +190,8 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expect(marks.getByText("?", { exact: true })).toBeVisible();
   await press("Space", "l");
   const stock = page.getByRole("region", { name: /^ストック: / });
-  await expect(stock.getByText(/在庫は永続化してください/)).toBeVisible();
-  await expect(stock.getByText(/期限の理由を教えて/)).toBeVisible();
+  await expect(stock.getByText(/在庫は永続化してください/).first()).toBeVisible();
+  await expect(stock.getByText(/期限の理由を教えて/).first()).toBeVisible();
   await capture(page, "質問と指示を見直すストックの一覧");
 
   await press("Space", "s", "a");
@@ -208,7 +208,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expect(page.getByRole("textbox", { name: "確定事項", exact: true })).toBeFocused();
   await capture(page, "確定事項の案が入った入力欄");
   await press("Escape", "Enter");
-  await expect(stock.getByText(/期限は 30 分に統一します/)).toBeVisible();
+  await expect(stock.getByText(/期限は 30 分に統一します/).first()).toBeVisible();
   await capture(page, "スレッドを終えて確定事項が入ったストックの一覧");
 
   await press("Space", "s", "a");

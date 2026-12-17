@@ -181,7 +181,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
   await page.keyboard.press("l");
   const stockWindow = page.getByRole("region", { name: "ストック: 在庫の戻し方", exact: true });
   const buttons = stockWindow.locator('[role="option"][data-kind="menu"]');
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(5);
   const selected = stockWindow.locator('[role="option"][aria-selected="true"]');
   const onButton = stockWindow.locator('[role="option"][data-kind="menu"][aria-selected="true"]');
   await expect(selected).toHaveCount(1);

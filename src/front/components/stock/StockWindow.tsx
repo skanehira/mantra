@@ -4,24 +4,69 @@ import { useEffect } from "react";
 import type { PublishResponse } from "../../../shared/api/pr";
 import { firstKeys } from "../../buffer/hints";
 import { BufferControllerContext, type BufferController } from "../../buffer/controller";
-import type { Quote, StockItem } from "../../../shared/stock";
+import type { StockItem } from "../../../shared/stock";
 import { destinationName } from "../../../shared/agent";
 import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
-import { quoteSummary } from "../../lib/stock/quote";
 import type { StockSession } from "../../lib/stock/session";
 import { ItemWindow } from "../../items/ItemWindow";
+import {
+  StockBand,
+  StockItemBody,
+  StockItemHead,
+  StockItemQuote,
+  StockItemStale,
+  firstLine,
+  staleNotice,
+  stockItemBody,
+  stockItemKindLabel,
+  stockItemMark,
+  stockItemPosition,
+} from "./stock-item-parts";
 
 export const stockView = "stock-list";
 export type PublishStock = (ids: string[]) => Promise<PublishResponse | undefined>;
 
-const firstLine = (value: string) => value.split(/\r?\n/, 1)[0];
-
-export function quotePreview(quote: Quote): LineInfo[] {
-  return quote.text
-    .split("\n")
-    .slice(0, 2)
-    .map((value) => ({ kind: "note", text: `    > ${value}` }));
+function stockItemLines(
+  item: StockItem,
+  cursor: boolean,
+  jump: (this: void, item: StockItem) => void | Promise<void>,
+): LineInfo[] {
+  const open = () => jump(item);
+  return [
+    {
+      kind: "row",
+      id: item.id,
+      text: `${stockItemMark(item)} ${stockItemKindLabel(item)} ${stockItemPosition(item)} ${stockItemBody(item)} ${firstLine(item.quote.text)}`,
+      node: () => <StockItemHead item={item} cursor={cursor} />,
+      open,
+    },
+    {
+      kind: "text",
+      text: stockItemBody(item),
+      unplaceable: true,
+      node: () => <StockItemBody item={item} />,
+      open,
+    },
+    {
+      kind: "note",
+      text: firstLine(item.quote.text),
+      unplaceable: true,
+      node: () => <StockItemQuote item={item} />,
+      open,
+    },
+    ...(item.stale
+      ? [
+          {
+            kind: "note" as const,
+            text: staleNotice,
+            unplaceable: true as const,
+            node: () => <StockItemStale />,
+            open,
+          },
+        ]
+      : []),
+  ];
 }
 
 export function StockWindow({
@@ -40,6 +85,9 @@ export function StockWindow({
   const state = useSyncExternalStore(stock.subscribe, stock.snapshot, stock.snapshot);
   const owner = useContext(BufferControllerContext)!;
   const bindings = useSyncExternalStore(owner.subscribe, owner.bindingSnapshot);
+  useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
+  const cursorId = owner.windowPosition("right")?.id;
+  const rightView = owner.right.current?.view;
   const controller = publication?.controller;
   const publish = publication?.publish;
   useEffect(() => {
@@ -105,27 +153,39 @@ export function StockWindow({
             item.state === "stocked" || (item.kind === "instruction" && item.state === "sent"),
         )
       : items;
-    const rows: LineInfo[] = visible.flatMap((item): LineInfo[] => [
-      {
-        kind: "row",
-        id: item.id,
-        text: `${item.state === "sent" ? "→" : item.kind === "instruction" ? "!" : "?"} ${quoteSummary(item.quote)} ${firstLine(item.text)}${item.githubCommentUrl ? "  GitHub に投稿済み" : ""}`,
-        open: () => jump(item),
-      },
-      ...quotePreview(item.quote).map((line, index) => ({
-        ...line,
-        id: `stock-quote:${item.id}:${index}`,
-      })),
-      ...(item.stale
-        ? [
-            {
-              kind: "note" as const,
-              id: `stock-stale:${item.id}`,
-              text: "    箇所が古くなっています (保存した引用の文を出しています)",
-            },
-          ]
-        : []),
-    ]);
+    const rows: LineInfo[] = [];
+    if (items.length && !state.errors.stock && state.loaded.stock)
+      rows.push({
+        kind: "note",
+        text: `ストック ${items.length} 件 ? 質問 ${questions} ! 指示 ${items.length - questions}`,
+        unplaceable: true,
+        node: () => <StockBand stockSize={items.length} questions={questions} />,
+      });
+    const cursorItem = visible.find((item) => item.id === cursorId);
+    for (const item of visible) {
+      rows.push(...stockItemLines(item, item === cursorItem, jump));
+      if (item === cursorItem && item.state === "stocked" && rightView === stockView)
+        rows.push(
+          {
+            kind: "menu",
+            text: "編集",
+            cols: ["編集", "入力欄が開く"],
+            id: item.id,
+            action: "item.edit",
+            group: `stock-item:${item.id}`,
+            skip: true,
+          },
+          {
+            kind: "menu",
+            text: "削除",
+            cols: ["削除", "削除して u で戻せる"],
+            id: item.id,
+            action: "item.delete",
+            group: `stock-item:${item.id}`,
+            skip: true,
+          },
+        );
+    }
     if (state.errors.stock) rows.push({ kind: "note", text: firstLine(state.errors.stock) });
     else if (!state.loaded.stock) rows.push({ kind: "skeleton", text: "読み込み中" });
     else if (!visible.length) {
@@ -152,22 +212,25 @@ export function StockWindow({
           id: "stock.send.all",
           open: () => stock.send("all", destination),
           main: true,
+          group: "stock-send",
         },
         {
           kind: "menu",
           text: `質問だけ送る (${questions} 件)`,
           id: "stock.send.questions",
           open: () => stock.send("questions", destination),
+          group: "stock-send",
         },
         {
           kind: "menu",
           text: `指示だけ送る (${items.length - questions} 件)`,
           id: "stock.send.instructions",
           open: () => stock.send("instructions", destination),
+          group: "stock-send",
         },
       );
     return rows;
-  }, [state, stock, title, jump, showSentInstructions, bindings]);
+  }, [state, stock, title, jump, showSentInstructions, bindings, cursorId, rightView]);
   return (
     <Frame title={`ストック: ${title}`} side="right">
       <ItemWindow

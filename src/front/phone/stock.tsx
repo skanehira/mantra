@@ -519,14 +519,14 @@ export function StockSheet({
                 className="h-11 px-2 text-[13px] text-accent"
                 onClick={() => session.compose(item.kind, title, item.quote, item)}
               >
-                直す
+                編集
               </button>
               <button
                 type="button"
                 className="h-11 px-2 text-[13px] text-accent"
                 onClick={() => void run(() => session.withdraw(item))}
               >
-                取り消す
+                削除
               </button>
             </div>
           </div>
