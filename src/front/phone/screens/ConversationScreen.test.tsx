@@ -13,7 +13,10 @@ import { ConversationApiError } from "../../lib/conversation/api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
 import type { ServerMessage } from "../../../shared/ws";
 import type { StockItem, Thread } from "../../../shared/stock";
+import { formatStockInstructions } from "../../../shared/stock-message";
 import { ConversationScreen, threadActionRow } from "./ConversationScreen";
+import { appServices, openPhone } from "../app.test-support";
+import { issueView } from "../../pages/issue/issue.test-support";
 
 const scrolled: Element[] = [];
 beforeEach(() => {
@@ -2928,33 +2931,7 @@ it.each([
   }).toEqual({ question: shown, bubbles });
 });
 
-it("答えていない質問とストックがある会話を開くと、上の帯に「判断すること 1 · ストック 1」を出す", async () => {
-  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
-    userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
-  ]);
-  vi.mocked(fixture.services.recap.recent).mockResolvedValue({
-    questions: [{ id: "q2", seq: 2, kind: "choice", text: "期限はどうしますか?" }],
-    pendingPermission: null,
-    draft: { exists: false },
-    counts: { stock: 1, threads: 0, activeThreads: 0, queue: 0 },
-    lastReadSeq: 0,
-    lastPosition: null,
-  });
-  await fixture.stockApi.add("c1", {
-    kind: "question",
-    text: "延ばせますか?",
-    quote: { kind: "terminal", mode: "line", text: "期限" },
-  });
-
-  await open(fixture);
-
-  expect((await screen.findByRole("button", { name: /^判断すること/ })).textContent).toBe(
-    "判断すること 1 · ストック 1",
-  );
-});
-
-it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡した質問の文が AI の発言と同じ見た目で並び、断られた呼び出しはツールの行で出て、帯で選んだ質問へ移る", async () => {
+it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡した質問の文が AI の発言と同じ見た目で並び、断られた呼び出しはツールの行で出る", async () => {
   const ask = (seq: number, id: string, texts: string[]) =>
     ({
       type: "tool_use",
@@ -2982,21 +2959,9 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
     ask(5, "refused", ["断られた問い"]),
     result(6, "refused", true),
   ]);
-  vi.mocked(fixture.services.recap.recent).mockResolvedValue({
-    questions: [
-      { id: "c1:2:0", seq: 2, kind: "text", text: "コミットしてよいですか?" },
-      { id: "c1:2:1", seq: 2, kind: "text", text: "push してよいですか?" },
-    ],
-    pendingPermission: null,
-    draft: { exists: false },
-    counts: { stock: 0, threads: 0, activeThreads: 0, queue: 0 },
-    lastReadSeq: 6,
-    lastPosition: null,
-  });
 
   await open(fixture);
-  fireEvent.click(await screen.findByRole("button", { name: "判断すること 2" }));
-  fireEvent.click(screen.getByRole("button", { name: "push してよいですか?" }));
+  await screen.findByText("確認をお願いします。");
 
   const asked = document.getElementById("event-2");
   expect({
@@ -3004,11 +2969,9 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
     tools: screen
       .getAllByRole("button")
       .flatMap((button) => (button.textContent?.startsWith("●") ? [button.textContent] : [])),
-    scrolled: scrolled.at(-1)?.textContent,
   }).toEqual({
     asked: "AI · 1分前コミットしてよいですか?push してよいですか?",
     tools: ["● ask_developer()"],
-    scrolled: "push してよいですか?",
   });
 });
 
@@ -3668,15 +3631,41 @@ it("「読み込み中」の枠があるときに「送る」を押すと、上�
   });
 });
 
-it("古いプロバイダーへの送信を断られて開き直しても、保存した添付を送り直せる", async () => {
+it("改名前に送り先が変わって未送信のまま残った返事を開くと、保存済みの画像を上書きせず、現在の案内を出す", async () => {
+  const data = withDraft("画像を見て", ["a", "b"]);
+  const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
+  fixture.services.unsent.keepText(
+    "c1",
+    {
+      text: "画像を見て",
+      reason: "旧名称が変更されました。送り先を確認して、もう一度送ってください。",
+      images: false,
+    },
+    data.draft!.updatedAt,
+  );
+
+  await open(fixture);
+
+  expect({
+    images: thumbnails(),
+    saved: fixture.api.saveDraft.mock.calls,
+    notice: screen.getByRole("alert").textContent,
+  }).toEqual({
+    images: ["/api/conversations/c1/images/a", "/api/conversations/c1/images/b"],
+    saved: [],
+    notice: "未送信: エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+  });
+});
+
+it("古いエージェントへの送信を断られて開き直しても、保存した添付を送り直せる", async () => {
   const data = withDraft("画像を見て", ["a", "b"]);
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   fixture.api.send.mockImplementationOnce(async () => {
-    data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+    data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
     throw new ConversationApiError(
       409,
       "conflict",
-      "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
   await open(fixture);
@@ -3684,7 +3673,7 @@ it("古いプロバイダーへの送信を断られて開き直しても、保�
   cleanup();
   fixture.forgetStores();
   await open(fixture);
-  expect(screen.getByRole("alert").textContent).toContain("プロバイダーが変更されました");
+  expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
   expect(thumbnails()).toEqual([
     "/api/conversations/c1/images/a",
     "/api/conversations/c1/images/b",
@@ -3696,11 +3685,11 @@ it("古いプロバイダーへの送信を断られて開き直しても、保�
 
 function switchOnNextSend(fixture: ReturnType<typeof conversationFixture>, data: Snapshot) {
   fixture.api.send.mockImplementationOnce(async () => {
-    data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+    data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
     throw new ConversationApiError(
       409,
       "conflict",
-      "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
 }
@@ -3784,16 +3773,16 @@ it.each(["入力を消去", "新しい送り先に送信"] as const)(
 );
 
 it.each(["確定", "未確定", "別端末が保存"] as const)(
-  "プロバイダー変更後に下書き保存の応答が途切れて開き直すと、保存が%sの添付を識別する",
+  "エージェント変更後に下書き保存の応答が途切れて開き直すと、保存が%sの添付を識別する",
   async (outcome) => {
     const data = withDraft("変更前", ["a", "b"]);
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     fixture.api.send.mockImplementationOnce(async () => {
-      data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+      data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
       throw new ConversationApiError(
         409,
         "conflict",
-        "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+        "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
       );
     });
     let rejectSave!: (error: Error) => void;
@@ -3840,7 +3829,7 @@ it.each(["確定", "未確定", "別端末が保存"] as const)(
           },
     );
     if (outcome !== "別端末が保存")
-      expect(screen.getByRole("alert").textContent).toContain("プロバイダーが変更されました");
+      expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
   },
 );
 
@@ -3850,22 +3839,22 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
     const data = withDraft("保存した書きかけ", []);
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     const boundary = {
-      type: "provider_changed",
+      type: "agent_changed",
       seq: 2,
       createdAt: 2,
       payload: { from: "claude", to: "codex" },
     } as const;
-    const switchProvider = () => {
+    const switchAgent = () => {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 2,
+        agent: "codex",
+        agentRevision: 2,
         lastSeq: 2,
       };
     };
     if (source === "初回履歴") {
       fixture.api.events.mockImplementationOnce(async () => {
-        switchProvider();
+        switchAgent();
         return { events: [userMessage(1, "始めて"), boundary], lastSeq: 2, hasMore: false };
       });
     }
@@ -3874,7 +3863,7 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
       await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
       const store = fixture.stores.get("c1")!;
       if (source === "再接続の再送") store.expectReplay();
-      switchProvider();
+      switchAgent();
       await act(async () =>
         store.receive({
           topic: "conversation:c1",
@@ -3884,7 +3873,7 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
         }),
       );
     }
-    expect(screen.getByText("プロバイダーを Codex に切り替えました")).toBeVisible();
+    expect(screen.getByText("エージェントを Codex に切り替えました")).toBeVisible();
     expect(screen.getByText("Codex", { exact: true })).toBeVisible();
     expect(replyBox().value).toBe(source === "初回履歴" ? "保存した書きかけ" : "入力中の文");
   },
@@ -3905,14 +3894,14 @@ it("古い会話の取得が切り替え後に届いても送り先と入力中�
   );
   const earlier = store.refresh();
   await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
-  data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2, lastSeq: 2 };
+  data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2, lastSeq: 2 };
   await act(async () =>
     store.receive({
       topic: "conversation:c1",
       type: "event",
       seq: 2,
       payload: {
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
         seq: 2,
         created_at: 2,
@@ -3934,7 +3923,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
   "受付記録と切り替えの順でスマホの取り消しを決める: %s",
   async (scenario) => {
     const data = snapshot();
-    data.conversation.providerRevision = 0;
+    data.conversation.agentRevision = 0;
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -3977,13 +3966,13 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
     await act(async () => {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: revision,
+        agent: "codex",
+        agentRevision: revision,
         lastSeq: revision,
       };
       if (revision === 4) store.receiveEvent(assistantText(3, "確認しました"));
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: revision,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -4002,10 +3991,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
       });
       await act(async () => send());
       const [first, again] = fixture.api.send.mock.calls.map(([, body]) => body);
-      expect([first.expectedProviderRevision, again.expectedProviderRevision]).toEqual([
-        0,
-        revision,
-      ]);
+      expect([first.expectedAgentRevision, again.expectedAgentRevision]).toEqual([0, revision]);
       expect(again.clientMessageId).toBe(first.clientMessageId);
       if (scenario === "切り替え後の初受付") {
         expect(within(bar()!).getByRole("button", { name: "取り消す" })).toBeEnabled();
@@ -4043,7 +4029,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
   },
 );
 
-it.each(["AIの応答", "プロバイダーの切り替え"] as const)(
+it.each(["AIの応答", "エージェントの切り替え"] as const)(
   "%sが返事の記録より先に届くと、スマホの取り消しを確定しない",
   async (barrier) => {
     const data = snapshot();
@@ -4067,9 +4053,9 @@ it.each(["AIの応答", "プロバイダーの切り替え"] as const)(
     await act(async () => {
       if (barrier === "AIの応答") store.receiveEvent(assistantText(3, "見ます"));
       else {
-        data.conversation = { ...data.conversation, provider: "codex", providerRevision: 3 };
+        data.conversation = { ...data.conversation, agent: "codex", agentRevision: 3 };
         store.receiveEvent({
-          type: "provider_changed",
+          type: "agent_changed",
           seq: 3,
           createdAt: fixture.clock.now(),
           payload: { from: "claude", to: "codex" },
@@ -4120,7 +4106,7 @@ it.each([
 ])(
   "10分を過ぎた再送では新しい受付を取り消せる（新しい記録がHTTPより先 $eventFirst、旧履歴が先着 $oldFirst）",
   async ({ eventFirst, oldFirst }) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     const serverOffset = oldFirst ? 6_000 : -6_000;
     const oldAcceptedAt = fixture.clock.now() + serverOffset;
@@ -4156,13 +4142,13 @@ it.each([
       fixture.clock.advance(600001);
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       store.receiveEvent(assistantText(3, "見ます"));
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 4,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -4183,8 +4169,8 @@ it.each([
     await act(async () => send());
     const [first, second] = fixture.api.send.mock.calls.map(([, input]) => input);
     expect([
-      first.expectedProviderRevision,
-      second.expectedProviderRevision,
+      first.expectedAgentRevision,
+      second.expectedAgentRevision,
       second.clientMessageId,
     ]).toEqual([0, 4, first.clientMessageId]);
     if (!oldFirst) await act(async () => store.receiveEvent(record(2, first.clientMessageId)));
@@ -4247,7 +4233,7 @@ it.each([
   },
   { condition: "切り替えが先着", elapsed: 1000, recordFirst: true, switched: true, open: false },
 ] as const)("スマホで送信応答を失ってから受付番号なしで再送する: $condition", async (scenario) => {
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   await open(fixture);
   const store = fixture.stores.get("c1")!;
@@ -4302,12 +4288,12 @@ it.each([
     if ("switched" in scenario) {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 3,
+        agent: "codex",
+        agentRevision: 3,
         lastSeq: 3,
       };
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 3,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -4342,7 +4328,7 @@ it.each([
 ] as const)(
   "元の発言を再送して取り消す（状態 $runState、受付番号あり $header）",
   async ({ runState, header }) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4407,7 +4393,7 @@ it.each([
 it.each([-6_000, 0, 6_000])(
   "ブラウザーとの時刻差が %dms でも番号を返さない初受付をスマホで取り消す",
   async (offset) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4455,7 +4441,7 @@ it.each([-6_000, 0, 6_000])(
 it.each(["送信成功", "送信失敗"] as const)(
   "遅れた再送の%sから後で押した停止の帯を保つ",
   async (result) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4539,7 +4525,7 @@ it.each([
   "スマホで長い通信後の初受付を取り消す（前回から $wait ms、Dateあり $date、通信に $delay ms）",
   async ({ date, delay, wait }) => {
     const serverOffset = 600;
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4779,10 +4765,10 @@ it("Dateのない遅着は正しい発言番号を送り、期限切れの拒否
 
 it.each([
   { barrier: "assistant", date: false },
-  { barrier: "provider", date: false },
+  { barrier: "agent", date: false },
   { barrier: "nonretractable", date: false },
   { barrier: "assistant", date: true },
-  { barrier: "provider", date: true },
+  { barrier: "agent", date: true },
   { barrier: "nonretractable", date: true },
   { barrier: "snapshot", date: false },
   { barrier: "assistant", date: false, laterStop: true },
@@ -4795,7 +4781,7 @@ it.each([
     "timesOut" in scenario ||
     "acceptedSeq" in scenario
   );
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   await open(fixture);
   const store = fixture.stores.get("c1")!;
@@ -4808,11 +4794,11 @@ it.each([
   });
   await act(async () => {
     fixture.clock.advance(600_001);
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       await store.refresh();
@@ -4861,11 +4847,11 @@ it.each([
         ? { seq: 3, createdAt: start + 1, type: "resumed", payload: { by: "developer" } }
         : assistantText(3, "初回への返事"),
     );
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       store.receiveEvent({
         seq: 4,
         createdAt: fixture.clock.now() - 1,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       });
     } else
@@ -4974,5 +4960,358 @@ it("スマホで「…」から会話の設定を開いて題名を変えると�
     requests: [["c1", "決済 API のリトライ上限"]],
     heading: "決済 API のリトライ上限",
     field: { value: "決済 API のリトライ上限", readOnly: false },
+  });
+});
+
+it("（US-081）スマホの会話で、送った指示の引用が吹き出しの中で出どころの見出しを付けた囲みに出て、「元の箇所へ」を押すと引用した箇所へ移り、戻ると押した発言へ戻る", async () => {
+  const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
+  const item: StockItem = {
+    id: "stock-1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "この 2 つは順序を逆にして",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: quoted,
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 1 },
+    },
+    state: "sent",
+    stale: false,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
+    assistantText(1, quoted),
+    {
+      ...userMessage(2, formatStockInstructions([item])),
+      payload: { text: formatStockInstructions([item]), images: [], origin: "stock" },
+    } as Event,
+  ]);
+  fixture.stockApi.list.mockResolvedValue([item]);
+  const { services } = appServices("/conversations/c1", {}, fixture);
+  const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
+  await openPhone(services);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  const shown = { card: card.textContent, bubble: card.parentElement?.textContent };
+  scrolled.length = 0;
+
+  await act(async () => {
+    fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+  });
+  const arrived = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => [element.textContent, element.className]);
+  });
+  const opened = navigation.current();
+  scrolled.length = 0;
+  await act(async () => navigation.browserBack());
+  const returned = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => element.textContent?.startsWith("あなた"));
+  });
+
+  expect({ shown, opened, arrived, returned, back: navigation.current() }).toEqual({
+    shown: {
+      card: "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。",
+      bubble:
+        "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。この 2 つは順序を逆にして",
+    },
+    opened: "/conversations/c1?seq=1&quote=1",
+    arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
+    returned: [true],
+    back: "/conversations/c1?seq=2",
+  });
+});
+
+it("スマホの issue の担当の会話で、囲みの「元の箇所へ」を押してから戻ると、押した発言を上端に出す", async () => {
+  const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
+  const item: StockItem = {
+    id: "stock-1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "この 2 つは順序を逆にして",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: quoted,
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 1 },
+    },
+    state: "sent",
+    stale: false,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const fixture = conversationFixture(
+    snapshot({ id: "c1", kind: "impl", lastSeq: 4, lastReadSeq: 4 }),
+    [
+      assistantText(1, quoted),
+      {
+        ...userMessage(2, formatStockInstructions([item])),
+        payload: { text: formatStockInstructions([item]), images: [], origin: "stock" },
+      } as Event,
+      assistantText(3, "直しました"),
+      userMessage(4, "つぎのしじ"),
+    ],
+  );
+  fixture.stockApi.list.mockResolvedValue([item]);
+  const { services } = appServices("/issues/i1/conversation", {}, fixture);
+  vi.mocked(services.issues.get).mockResolvedValue(
+    issueView({
+      id: "i1",
+      state: "implementing",
+      conversations: [{ id: "c1", kind: "impl", runState: "idle" }],
+    }),
+  );
+  const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
+  await openPhone(services);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  await act(async () => {
+    fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+  });
+  await waitFor(() => expect(navigation.current()).toBe("/conversations/c1?seq=1&quote=1"));
+  scrolled.length = 0;
+
+  await act(async () => navigation.browserBack());
+
+  const returned = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return scrolled.map((element) => element.textContent?.endsWith("この 2 つは順序を逆にして"));
+  });
+  expect({ back: navigation.current(), returned }).toEqual({
+    back: "/issues/i1/conversation?seq=2",
+    returned: [true],
+  });
+});
+
+it("スマホで送った指示の引用から移った会話は、引用の元の記録を含む畳んだツールのまとまりを開いて、その記録だけに色を付けて上端に出す", async () => {
+  const fixture = conversationFixture(snapshot({ lastSeq: 4, lastReadSeq: 4 }), [
+    userMessage(1, "読んで"),
+    {
+      type: "tool_use",
+      payload: { tool_use_id: "t1", name: "Read", input: {}, parent_tool_use_id: null },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+    {
+      type: "tool_use",
+      payload: { tool_use_id: "t2", name: "Grep", input: {}, parent_tool_use_id: null },
+      seq: 3,
+      createdAt: 2000,
+    } as never,
+    assistantText(4, "読みました"),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1?seq=3&quote=1");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          focusSeq={3}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  const group = await screen.findByRole("button", { name: /Read/ });
+  const arrived = () =>
+    Array.from(document.querySelectorAll(".quote-arrival"), (element) => element.textContent);
+  const opened = {
+    expanded: group.getAttribute("aria-expanded"),
+    arrived: arrived(),
+    scrolled: scrolled.map((element) => element.textContent),
+  };
+
+  fireEvent.click(group);
+
+  expect({ opened, collapsed: arrived() }).toEqual({
+    opened: { expanded: "true", arrived: ["● Grep()"], scrolled: ["● Grep()"] },
+    collapsed: [],
+  });
+});
+
+const sentStock = (id: string, quote: StockItem["quote"], text: string, stale = false) =>
+  ({
+    id,
+    conversationId: "c1",
+    kind: "instruction",
+    text,
+    quote,
+    state: "sent",
+    stale,
+    sentAt: 2,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  }) satisfies StockItem;
+
+async function openSent(items: StockItem[]) {
+  const text = formatStockInstructions(items);
+  const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
+    assistantText(1, "調べました"),
+    { ...userMessage(2, text), payload: { text, images: [], origin: "stock" } } as Event,
+  ]);
+  fixture.stockApi.list.mockResolvedValue(items);
+  const navigation = createMemoryNavigation("/conversations/c1");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  return navigation;
+}
+
+it("スマホで古くなったファイルの引用の囲みは、位置の行を見出しにして「箇所が古くなっています」を出し、「元の箇所へ」でそのファイルを開く", async () => {
+  const navigation = await openSent([
+    sentStock(
+      "stock-1",
+      {
+        kind: "file",
+        mode: "line",
+        text: "await reserve(tx, id);",
+        path: "src/order/confirm.ts",
+        start: { line: 5, col: 0 },
+        end: { line: 5, col: 21 },
+      },
+      "期限は設定値から",
+      true,
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "src/order/confirm.ts 5 行目" });
+  const text = card.textContent;
+
+  fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
+
+  expect({ text, opened: navigation.current() }).toEqual({
+    text: "src/order/confirm.ts 5 行目箇所が古くなっています元の箇所へawait reserve(tx, id);",
+    opened: "/conversations/c1/file?path=src%2Forder%2Fconfirm.ts&line=5",
+  });
+});
+
+it("スマホでターミナルの引用の囲みには「元の箇所へ」を出さない", async () => {
+  await openSent([
+    sentStock(
+      "stock-1",
+      { kind: "terminal", mode: "line", text: "npm test" },
+      "落ちた理由を調べて",
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "ターミナルの出力から" });
+
+  expect({ text: card.textContent, buttons: within(card).queryAllByRole("button") }).toEqual({
+    text: "ターミナルの出力からnpm test",
+    buttons: [],
+  });
+});
+
+it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 行」で畳まれ、押すと全文が開く", async () => {
+  const long = Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("\n");
+  await openSent([
+    sentStock(
+      "stock-1",
+      {
+        kind: "conversation",
+        mode: "line",
+        text: long,
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 1 },
+      },
+      "夜間の処理は止めずに",
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "AI の発言から" });
+  const folded = card.textContent;
+
+  fireEvent.click(within(card).getByRole("button", { name: "… 残り 5 行 (押すと開く)" }));
+
+  expect({ folded, opened: card.textContent }).toEqual({
+    folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("")}… 残り 5 行 (押すと開く)`,
+    opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("")}`,
+  });
+});
+
+it("（US-093）スマホのスレッドの会話には、概要があっても上の帯を出さない", async () => {
+  const fixture = threadWithParent([], "期限は?");
+  const progress = vi.fn(async () => ({
+    conversationId: "t1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 0,
+        purpose: "期限を決める",
+        status: "期限を調べた",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  }));
+  fixture.services.progress = progress;
+  await openThreadScreen(fixture);
+  await screen.findByRole("region", { name: "スレッドの見出し" });
+  await act(async () => {});
+
+  expect(screen.queryByRole("button", { name: /^目的/ })).toBeNull();
+  expect(screen.getByRole("region", { name: "スレッドの見出し" })).toBeVisible();
+});
+
+it("DeepSeek Harness の返事は送信の応答を待つ間も取り消しの帯を出さない", async () => {
+  const fixture = conversationFixture(snapshot({ agent: "dsh", apiProvider: "spark" }));
+  let deliver!: () => void;
+  fixture.api.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        deliver = () => resolve({ result: "delivered", queueItem: null, retractable: false });
+      }),
+  );
+  await open(fixture);
+  fireEvent.change(replyBox(), { target: { value: "続き" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
+  const pending = screen.queryByRole("status", { name: "取り消しの帯" })?.textContent ?? null;
+  await act(async () => deliver());
+  expect({ sent: fixture.api.send.mock.calls.length, pending }).toEqual({ sent: 1, pending: null });
+});
+
+it("接続先の変更で返事が断られたら再送せず、書きかけを保って新しい接続先を表示する", async () => {
+  const data = snapshot({ agent: "dsh", apiProvider: "spark", agentRevision: 0 });
+  const fixture = conversationFixture(data);
+  fixture.api.send.mockImplementationOnce(async () => {
+    data.conversation = { ...data.conversation, apiProvider: "ollama-cloud", agentRevision: 2 };
+    throw new ConversationApiError(
+      409,
+      "conflict",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+    );
+  });
+  await open(fixture);
+  fireEvent.change(replyBox(), { target: { value: "続き" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
+  expect(screen.getByText("DeepSeek Harness (Ollama Cloud)")).toBeVisible();
+  expect({ sent: fixture.api.send.mock.calls.length, text: replyBox().value }).toEqual({
+    sent: 1,
+    text: "続き",
   });
 });

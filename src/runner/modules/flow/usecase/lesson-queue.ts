@@ -17,14 +17,15 @@ export type LessonDependencies = {
   agent: Pick<AgentPort, "complete">;
   log: (message: string, conversationId?: string) => void;
   shutdown: AbortSignal;
+  instructions?: (conversationId: string) => string | null;
   round?: { limit?: CompleteError };
 };
 
-const providerFailureReasons = {
+const agentFailureReasons = {
   usage_limit: "利用枠切れ",
-  connection: "プロバイダーに接続できませんでした。",
-  execution: "プロバイダーでの実行に失敗しました。",
-  request_rejected: "プロバイダーが要求を拒否しました。",
+  connection: "エージェントに接続できませんでした。",
+  execution: "エージェントでの実行に失敗しました。",
+  request_rejected: "エージェントが要求を拒否しました。",
 };
 
 const calls = {
@@ -52,6 +53,24 @@ const calls = {
     minutes: 10,
     system: improvementSystem,
   },
+  improvement_issue: {
+    title: "sukuna の issue の下書きを作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_criteria: {
+    title: "改善の基準を直す issue の下書きを作る",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
+  improvement_check: {
+    title: "レビュー待ちの改善案を見直す",
+    model: "large",
+    minutes: 10,
+    system: improvementSystem,
+  },
 } as const;
 
 export async function askLessons<T>(
@@ -59,6 +78,7 @@ export async function askLessons<T>(
   purpose: keyof typeof calls,
   prompt: string,
   validate: (text: string, attempt: number) => Result<T, string> | Promise<Result<T, string>>,
+  conversationId?: string,
 ): Promise<Result<T, CompleteError>> {
   const { repo, clock, agent, shutdown } = deps;
   const { title, model, minutes, system } = calls[purpose];
@@ -86,9 +106,11 @@ export async function askLessons<T>(
       const result = await Promise.race([
         stopped,
         agent.complete({
-          provider: repo.provider(),
+          agent: repo.agent(),
+          apiProvider: null,
           model,
           purpose,
+          ...(conversationId && { conversationId }),
           title,
           system,
           prompt: prompt + correction,
@@ -100,7 +122,7 @@ export async function askLessons<T>(
         const { kind }: CompleteError = result.error;
         const failure = {
           kind,
-          message: kind ? providerFailureReasons[kind] : "プロバイダーの呼び出しに失敗しました。",
+          message: kind ? agentFailureReasons[kind] : "エージェントの呼び出しに失敗しました。",
         };
         if (failure.kind === "usage_limit" && deps.round) deps.round.limit ??= failure;
         return err(failure);
@@ -145,8 +167,9 @@ export function createLessonQueue(
       const result = await askLessons(
         deps,
         "lesson_extract",
-        extractionPrompt(scan.context, repo.index(), scan.events),
+        extractionPrompt(scan.context, repo.index(), scan.events, deps.instructions?.(id) ?? null),
         (text) => parseCandidates(text, scan.events[0].seq, scan.events.at(-1)!.seq),
+        id,
       );
       if (result.isErr()) return result.error;
       items.push(...evidenceFor(scan, result.value.candidates));

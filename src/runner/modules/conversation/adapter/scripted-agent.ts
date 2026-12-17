@@ -1,4 +1,4 @@
-import { claudeModelList, type Provider } from "../../../../shared/provider";
+import { claudeModelList, type Agent, type ApiProvider } from "../../../../shared/agent";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { err, ok, type Result } from "neverthrow";
@@ -7,9 +7,7 @@ import {
   type AgentScript,
   type subagentEndSchema,
 } from "../../../../shared/agent-script";
-import { z } from "zod";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { z } from "zod";
 
 type AgentScriptSteps = ReturnType<typeof agentScriptSchema.parse>["rules"][number]["steps"];
 type SubagentSpec = Extract<AgentScriptSteps[number], { subagent: unknown }>["subagent"];
@@ -33,16 +31,25 @@ export type ShellCommand = (
 ) => Promise<CommandResult>;
 const runShell: ShellCommand = (command, opts) => runCommand("/bin/sh", ["-c", command], opts);
 
+function scriptTokens(usage?: {
+  input: number;
+  output: number;
+  cacheCreation: number;
+  cacheRead: number;
+}) {
+  return {
+    inputTokens: usage?.input ?? 0,
+    outputTokens: usage?.output ?? 0,
+    cacheCreationInputTokens: usage?.cacheCreation ?? 0,
+    cacheReadInputTokens: usage?.cacheRead ?? 0,
+  };
+}
+
 export function turnEnd(subtype: string): Extract<AgentOutput, { kind: "turn_end" }> {
   return {
     kind: "turn_end",
     subtype,
-    usage: {
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheCreationInputTokens: 0,
-      cacheReadInputTokens: 0,
-    },
+    usage: scriptTokens(),
     costUsd: 0,
     durationMs: 0,
     apiDurationMs: 0,
@@ -68,16 +75,11 @@ function loadedPlugins(
       plugins: [],
       pluginErrors: [{ path: harness.path, message: "読み込みに失敗しました" }],
     };
-  const plugin = z
-    .object({ name: z.string(), version: z.string().optional() })
-    .parse(JSON.parse(readFileSync(join(harness.path, ".claude-plugin", "plugin.json"), "utf8")));
-  return {
-    plugins: [{ name: plugin.name, path: harness.path, version: plugin.version ?? null }],
-    pluginErrors: [],
-  };
+  return { plugins: [harness], pluginErrors: [] };
 }
 export class ScriptedAgent implements AgentPort {
   readonly opened: OpenParams[] = [];
+  readonly providerChanges: { apiProvider: ApiProvider; model: string | null }[] = [];
   readonly receivedAnswers: { requestId: string; answers: Record<string, string> }[] = [];
   readonly refusedQuestions: { requestId: string; message: string }[] = [];
   readonly permissionDecisions: {
@@ -124,29 +126,50 @@ export class ScriptedAgent implements AgentPort {
     const completion = this.script.completions.find(
       (c) => c.purpose === params.purpose && new RegExp(c.match).test(params.prompt),
     );
-    return Promise.resolve(ok({ text: completion?.text ?? "", inputTokens: 0, outputTokens: 0 }));
+    return Promise.resolve(
+      ok({
+        text: completion?.text ?? "",
+        usage: scriptTokens(completion?.usage),
+        model: completion?.model ?? null,
+        costUsd: completion?.costUsd ?? null,
+      }),
+    );
   }
   private usageWindows(): Result<UsageWindowsAnswer, AgentError> {
     const answer = this.script.usage_windows;
     if (answer === "fail") return err({ message: "利用量の問い合わせに失敗しました。" });
     return ok(answer ?? { available: false, fiveHour: null, sevenDay: null });
   }
-  async models(provider: Provider) {
-    return ok(provider === "claude" ? claudeModelList : this.script.models);
+  async models(agent: Agent) {
+    return ok(
+      agent === "claude"
+        ? claudeModelList
+        : this.script.models.filter((model) => (model.apiProvider !== null) === (agent === "dsh")),
+    );
   }
-  commands(_params: { cwd: string }): Promise<Result<Command[], AgentError>> {
+  commands(_params: Pick<OpenParams, "cwd" | "harness">): Promise<Result<Command[], AgentError>> {
     return Promise.resolve(ok(this.script.commands));
   }
   open(params: OpenParams): AgentSession {
     this.opened.push(params);
     const output = new AsyncQueue<AgentOutput>();
-    const codex = params.provider === "codex";
-    const session = this.script.sessions?.[params.provider] ?? this.script.session ?? fakeSession;
+    const codex = params.agent === "codex";
+    let provider = params.apiProvider;
+    let model = params.model;
+    const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
     const pushInit = () =>
       output.push({
         kind: "init",
         sessionId: params.sessionId,
         ...session,
+        ...(params.agent === "dsh"
+          ? {
+              model:
+                model ??
+                this.script.models.find((m) => m.apiProvider === provider)?.id ??
+                session.model,
+            }
+          : {}),
         ...loadedPlugins(params.harness, this.script.plugin_load),
       });
     pushInit();
@@ -314,6 +337,13 @@ export class ScriptedAgent implements AgentPort {
           });
         }
       }
+      for (const usage of spec.usage ?? [])
+        output.push({
+          kind: "subagent_usage",
+          parentToolUseId: launchId,
+          messageId: usage.message,
+          tokens: scriptTokens(usage),
+        });
       const finish = (end: z.output<typeof subagentEndSchema>) => {
         if (end.notify)
           output.push({
@@ -324,6 +354,7 @@ export class ScriptedAgent implements AgentPort {
             status: end.status,
             summary: end.summary,
             usage: null,
+            ...(end.tokens && { tokens: end.tokens }),
           });
         launchResult(id, end.status !== "completed", end.summary, parent);
         if (spec.background && tasks.delete(spec.task)) {
@@ -496,7 +527,7 @@ export class ScriptedAgent implements AgentPort {
                   contextWindows: { [session.model]: values.contextWindow },
                 }
               : {}),
-            ...(codex ? { costUsd: null } : {}),
+            ...(params.agent !== "claude" ? { costUsd: null } : {}),
             terminalReason: step.terminal_reason ?? null,
           });
           turnOpen = false;
@@ -508,7 +539,7 @@ export class ScriptedAgent implements AgentPort {
     };
     const endTurnWithError = () => {
       const end = turnEnd("error_during_execution");
-      output.push(codex ? { ...end, costUsd: null } : end);
+      output.push(params.agent !== "claude" ? { ...end, costUsd: null } : end);
       turnOpen = false;
     };
     const startTurn = (steps: Steps, after: Steps | undefined, prompt?: string) => {
@@ -560,8 +591,7 @@ export class ScriptedAgent implements AgentPort {
         });
         const rule = this.script.rules.find(
           (r) =>
-            (r.provider === undefined || r.provider === params.provider) &&
-            new RegExp(r.match).test(text),
+            (r.agent === undefined || r.agent === params.agent) && new RegExp(r.match).test(text),
         );
         if (playing) {
           const inserted = (rule?.steps ?? this.script.fallback ?? []).filter(
@@ -576,6 +606,12 @@ export class ScriptedAgent implements AgentPort {
           rule?.after_background,
           uuid,
         );
+      },
+      setApiProvider: async (next, selected) => {
+        provider = next;
+        model = selected;
+        this.providerChanges.push({ apiProvider: next, model: selected });
+        return ok(undefined);
       },
       backgroundTerminals: () => Promise.resolve(ok(false)),
       initialized: () =>

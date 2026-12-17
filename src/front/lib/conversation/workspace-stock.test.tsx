@@ -1,4 +1,4 @@
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import type { StockItem } from "../../../shared/stock";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
@@ -28,7 +28,8 @@ const snapshot: Snapshot = {
     title: "決済",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     parentConversationId: null,
     cwd: "/p",
     worktree: null,
@@ -226,13 +227,9 @@ it("会話の表示で受け取ったスキルの一覧は、同じ会話のス�
   }).toEqual({ asked: 2, rows: ["/dev-spec設計を進める"] });
 });
 
-it.each([
-  ["all", "全部送る"],
-  ["questions", "質問だけ送る"],
-  ["instructions", "指示だけ送る"],
-] as const)("PC のストック一覧とキーの %s は、描画済みの送り先を使う", async (kind, label) => {
+async function openStockDestination(label: string) {
   const data = structuredClone(snapshot);
-  data.conversation.providerRevision = 0;
+  data.conversation.agentRevision = 0;
   const original = structuredClone(data);
   let readLatest = false;
   const api = createConversationApi(async (input) => {
@@ -276,8 +273,8 @@ it.each([
     githubCommentUrl: null,
   };
   const send = vi.fn<StockApi["send"]>(async (_id, body) => {
-    if (body.expectedProviderRevision !== data.conversation.providerRevision)
-      throw new ConversationApiError(409, "conflict", staleProviderMessage);
+    if (body.expectedAgentRevision !== data.conversation.agentRevision)
+      throw new ConversationApiError(409, "conflict", staleAgentMessage);
     return { instructions: { count: 0, delivery: null }, questions: [] };
   });
   const navigation = createNavigation({ kind: "home" }, () => {});
@@ -314,17 +311,35 @@ it.each([
     controller
       .windowLines("right")
       .find((line) => line.kind === "menu" && line.text.includes(label))!;
+  return {
+    controller,
+    menu,
+    send,
+    realtime,
+    data,
+    readCurrent: () => {
+      readLatest = true;
+    },
+  };
+}
+
+it.each([
+  ["all", "全部送る"],
+  ["questions", "質問だけ送る"],
+  ["instructions", "指示だけ送る"],
+] as const)("PC のストック一覧とキーの %s は、描画済みの送り先を使う", async (kind, label) => {
+  const { controller, menu, send, realtime, data, readCurrent } = await openStockDestination(label);
   const oldMenu = menu().open!;
   data.conversation = {
     ...data.conversation,
-    provider: "codex",
-    providerRevision: 2,
+    agent: "codex",
+    agentRevision: 2,
     lastSeq: 2,
   };
   await act(async () => controller.run(`stock.send.${kind}`, controller.context("right")));
   expect(screen.getByText("送る (送り先: 決済 / Claude Code)")).toBeVisible();
 
-  readLatest = true;
+  readCurrent();
   await act(async () => {
     realtime.onmessage?.({
       data: JSON.stringify({
@@ -336,7 +351,7 @@ it.each([
           seq: 2,
           created_at: 2,
           sdk_uuid: null,
-          type: "provider_changed",
+          type: "agent_changed",
           payload: { from: "claude", to: "codex" },
         },
       }),
@@ -346,20 +361,41 @@ it.each([
         topic: "conversation:c",
         seq: 2,
         type: "changed",
-        payload: { parts: ["status_line", "answers", "recap"] },
+        payload: { parts: ["status_line", "answers"] },
       }),
     });
   });
   expect(await screen.findByText("送る (送り先: 決済 / Codex)")).toBeVisible();
   await act(async () => {
-    await expect(oldMenu()).rejects.toThrow(staleProviderMessage);
+    await expect(oldMenu()).rejects.toThrow(staleAgentMessage);
   });
   await act(async () => menu().open!());
   await act(async () => controller.run(`stock.send.${kind}`, controller.context("right")));
-  expect(send.mock.calls.map(([, body]) => [body.kinds, body.expectedProviderRevision])).toEqual([
+  expect(send.mock.calls.map(([, body]) => [body.kinds, body.expectedAgentRevision])).toEqual([
     [kind, 0],
     [kind, 0],
     [kind, 2],
     [kind, 2],
   ]);
+});
+
+it("ストック送信で 409 を受けたら配信を待たずに会話とストックの見出しと案内に新しい接続先を表示する", async () => {
+  const { data, menu, readCurrent, send } = await openStockDestination("全部送る");
+  data.conversation = {
+    ...data.conversation,
+    agent: "dsh",
+    apiProvider: "deepseek-cloud",
+    agentRevision: 2,
+  };
+  readCurrent();
+  await act(async () => {
+    await expect(menu().open!()).rejects.toEqual(
+      new Error(staleAgentMessage + " 現在の送り先は DeepSeek Harness (DeepSeek Cloud) です。"),
+    );
+  });
+  expect(screen.getByRole("button", { name: "会話の設定" }).textContent).toBe(
+    "DeepSeek Harness (DeepSeek Cloud) · 会話の設定",
+  );
+  expect(screen.getByText("送る (送り先: 決済 / DeepSeek Harness (DeepSeek Cloud))")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(1);
 });

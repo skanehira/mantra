@@ -54,7 +54,11 @@ export class SettingsSaves {
   }
 
   savingModel(id: string) {
-    return this.pending.has(`project.${id}.model`) || this.pending.has(`project.${id}.provider`);
+    return (
+      this.pending.has(`project.${id}.apiProvider`) ||
+      this.pending.has(`project.${id}.model`) ||
+      this.pending.has(`project.${id}.agent`)
+    );
   }
 
   async write(

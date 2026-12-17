@@ -199,7 +199,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           const details = tx
             .select({
               id: conversations.id,
-              provider: conversations.provider,
+              agent: conversations.agent,
               path: worktrees.path,
             })
             .from(conversations)
@@ -219,9 +219,9 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
             snapshot,
             workspaces: spaces,
             conversations: new Map(
-              details.map(({ id, provider, path }) => [
+              details.map(({ id, agent, path }) => [
                 id,
-                { provider, worktreeName: path === null ? null : basename(path) },
+                { agent, worktreeName: path === null ? null : basename(path) },
               ]),
             ),
           };

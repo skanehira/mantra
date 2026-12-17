@@ -1,5 +1,6 @@
 import type { MarkdownFold, FoldStates } from "../lib/files/markdown-fold";
 import type { ReactNode } from "react";
+import type { Quote } from "../../shared/stock";
 
 export type LineKind =
   | "heading"
@@ -41,7 +42,7 @@ export type FieldDef = {
   label: string;
   type: "text" | "number" | "choice" | "multi" | "toggle";
   value: FieldValue;
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string; disabled?: boolean }[];
   onOpen?: () => void;
   canEdit?: () => boolean;
   resumeSave?: () => { value: FieldValue; scope?: string; result: Promise<void> } | undefined;
@@ -55,6 +56,18 @@ export type FieldDef = {
   emptyLabel?: string;
   note?: string;
 };
+
+export type QuoteCardPart = {
+  itemId: string;
+  part: "head" | "body" | "more";
+  last: boolean;
+  stale: boolean;
+  quote: Quote;
+};
+
+export function addedQuoteLine(line: LineInfo): boolean {
+  return line.quoteCard !== undefined && line.seqLine === undefined;
+}
 
 export type PartMarker = (part: string, at: number) => ReactNode;
 
@@ -71,6 +84,7 @@ export type LineInfo = {
   action?: string;
   menuTarget?: string;
   editLabel?: string;
+  quoteCard?: QuoteCardPart;
   main?: boolean;
   danger?: boolean;
   done?: boolean;

@@ -3,7 +3,7 @@ import type { Result } from "neverthrow";
 import type { z } from "zod";
 import type { questionsSchema } from "../../../../shared/events";
 
-import type { ModelInfo, Provider } from "../../../../shared/provider";
+import type { ModelInfo, Agent, ApiProvider } from "../../../../shared/agent";
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {
@@ -37,8 +37,10 @@ export type AppTool = {
     ctx: { conversationId: string; projectId: string; issueId: string | null },
   ): Promise<{ text: string; isError: boolean }>;
 };
+export type AgentHarness = { path: string; name: string; version: string | null };
 export type OpenParams = {
-  provider: Provider;
+  agent: Agent;
+  apiProvider: ApiProvider | null;
   sessionId: string;
   resume: boolean;
   codexImportTools?: boolean;
@@ -48,7 +50,7 @@ export type OpenParams = {
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string;
   additionalDirectories?: string[];
-  harness?: { path: string };
+  harness?: AgentHarness;
   appTools: AppTool[];
   timeline?: {
     requestStarted(): void;
@@ -59,31 +61,42 @@ export type OpenParams = {
   onPermission(req: PermissionRequest): Promise<PermissionDecision>;
 };
 export type CompleteParams = {
-  provider: Provider;
+  agent: Agent;
+  apiProvider: ApiProvider | null;
   model: "small" | "medium" | "large";
   system: string;
   prompt: string;
   title: string;
   purpose: string;
+  conversationId?: string;
   signal?: AbortSignal;
+};
+export type Completion = {
+  text: string;
+  model: string | null;
+  usage: TokenUsage;
+  costUsd: number | null;
 };
 export type Command = { name: string; description: string };
 export interface AgentPort {
-  supportsTimelineReminders?(provider: Provider): boolean;
+  supportsTimelineReminders?(agent: Agent): boolean;
   open(params: OpenParams): AgentSession;
   fork(
     sessionId: string,
-    opts: { dir: string; provider: Provider; codexImportTools?: boolean },
+    opts: {
+      dir: string;
+      agent: Agent;
+      apiProvider: ApiProvider | null;
+      codexImportTools?: boolean;
+    },
   ): Promise<Result<{ sessionId: string }, AgentError>>;
-  complete(
-    params: CompleteParams,
-  ): Promise<Result<{ text: string; inputTokens: number; outputTokens: number }, CompleteError>>;
+  complete(params: CompleteParams): Promise<Result<Completion, CompleteError>>;
   commands(params: {
     cwd: string;
-    provider: Provider;
-    harness?: { path: string };
+    agent: Agent;
+    harness?: AgentHarness;
   }): Promise<Result<Command[], AgentError>>;
-  models(provider: Provider): Promise<Result<ModelInfo[], AgentError>>;
+  models(agent: Agent): Promise<Result<ModelInfo[], AgentError>>;
 }
 export interface AgentSession {
   readonly output: AsyncIterable<AgentOutput>;
@@ -94,6 +107,10 @@ export interface AgentSession {
     uuid?: string;
     additionalContext?: string;
   }): void;
+  setApiProvider?(
+    apiProvider: ApiProvider,
+    model: string | null,
+  ): Promise<Result<void, AgentError>>;
   initialized?(): Promise<Result<void, AgentError>>;
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;
@@ -110,6 +127,7 @@ type ObservedUsageWindows = {
   observation?: number;
 };
 export type UsageWindowsAnswer = ObservedUsageWindows & { available: boolean };
+export type SubagentTokens = TokenUsage & { agent: Exclude<Agent, "dsh"> };
 export type TokenUsage = {
   inputTokens: number;
   outputTokens: number;
@@ -207,7 +225,14 @@ export type AgentOutput =
       prompt: string | null;
     }
   | {
+      kind: "subagent_usage";
+      parentToolUseId: string;
+      messageId: string;
+      tokens: TokenUsage;
+    }
+  | {
       kind: "subagent_ended";
+      tokens?: SubagentTokens;
       uuid: string;
       taskId: string;
       runId: string | null;
@@ -232,13 +257,8 @@ export type AgentOutput =
     };
 
 export interface CommandCache {
-  remember(
-    conversationId: string,
-    projectId: string,
-    provider: Provider,
-    commands: Command[],
-  ): void;
+  remember(conversationId: string, projectId: string, agent: Agent, commands: Command[]): void;
   clear(): void;
   forget(conversationId: string): void;
-  read(conversationId: string, projectId: string, provider: Provider): Command[] | undefined;
+  read(conversationId: string, projectId: string, agent: Agent): Command[] | undefined;
 }

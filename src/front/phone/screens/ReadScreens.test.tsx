@@ -1,8 +1,10 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import type { ProgressResponse } from "../../../shared/progress/schema";
 import { appServices, openPhone } from "../app.test-support";
+import { conversationFixture, snapshot, userMessage } from "../phone.test-support";
+import type { ConversationStore } from "../../lib/conversation/conversation-store";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -64,16 +66,15 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
         task("build", "root", "期限を実装する", "in_progress"),
       ],
       history: [],
+      recap: null,
       reports: [],
       comments: [],
       unresolvedComments: [],
     },
   };
   const { services } = appServices("/conversations/c1");
-  services.conversations.progress = vi
-    .fn()
-    .mockResolvedValueOnce(progress)
-    .mockResolvedValue({ ...progress, timeline: null });
+  let current = progress;
+  services.conversations.progress = vi.fn(async () => current);
   let receive: Parameters<LifecycleFeed>[1] = () => {};
   const unsubscribe = vi.fn();
   services.watchTimeline = vi.fn((_topic, listener) => {
@@ -97,13 +98,14 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
     expect.any(Function),
     undefined,
   );
+  current = { ...progress, timeline: null };
   await act(async () =>
     receive({
       topic: "conversation:c1",
       seq: 3,
       type: "event",
       payload: {
-        type: "provider_changed",
+        type: "agent_changed",
         conversation_id: "c1",
         seq: 3,
         created_at: 3,
@@ -146,6 +148,7 @@ it("（US-081）スマホのタイムラインで、各タスクの行の 2 段�
         task("later", "root", "後の作業", "pending", now - 30 * minute),
       ],
       history: [],
+      recap: null,
       reports: [],
       comments: [],
       unresolvedComments: [],
@@ -219,5 +222,156 @@ it("ファイルの一覧で、API がファイルの一部だけを返すと、
 
   expect([...screen.getByRole("main").querySelectorAll("p")].map((row) => row.textContent)).toEqual(
     ["ファイルが多いため、一部だけを出しています"],
+  );
+});
+
+const recapProgress = (
+  recap: NonNullable<ProgressResponse["timeline"]>["recap"],
+): ProgressResponse => ({
+  conversationId: "c1",
+  activity: null,
+  readError: null,
+  timeline: {
+    defaultTreeId: "root",
+    trees: [
+      {
+        id: "root",
+        title: "予約の期限",
+        status: "in_progress",
+        completed: 0.5,
+        parts: { pending: 0, in_progress: 1, completed: 0, blocked: 0 },
+        leaves: { pending: 0, in_progress: 1, completed: 0, blocked: 0, total: 1 },
+        startedAt: null,
+      },
+    ],
+    tasks: [task("root", null, "予約の期限", "in_progress")],
+    history: [],
+    recap,
+    reports: [],
+    comments: [],
+    unresolvedComments: [],
+  },
+});
+
+it("（US-093）スマホで会話を開くと、上の帯に概要の目的と現状が出て、帯を押すとタイムラインの先頭に概要が出て、作業が終わると「(作業中)」が外れる", async () => {
+  const data = snapshot({ runState: "working" });
+  const conversation = conversationFixture(data, [userMessage(1, "始めて")]);
+  const at = new Date(conversation.clock.now());
+  at.setHours(13, 42, 0, 0);
+  const { services } = appServices("/conversations/c1", {}, conversation);
+  const shown = new Set<ConversationStore>();
+  services.conversations.show = (store) => {
+    shown.add(store);
+    return () => shown.delete(store);
+  };
+  services.conversations.progress = vi.fn(async () =>
+    recapProgress({
+      at: at.getTime(),
+      purpose: "注文 CSV の文字化けを直す",
+      status: "書き出しの正常系が終わった",
+      decisions: ["UTF-8 の BOM 付きにする"],
+      pending: [],
+      next: ["BOM 付きのテストを書く", "Excel で確かめる"],
+    }),
+  );
+  await openPhone(services);
+
+  const band = await screen.findByRole("button", { name: /^目的/ });
+  expect(band.textContent).toBe(
+    "目的注文 CSV の文字化けを直す現状(作業中) 書き出しの正常系が終わった›13:42",
+  );
+  await act(async () => fireEvent.click(band));
+
+  expect(screen.getByRole("region", { name: "概要" }).textContent).toBe(
+    [
+      "概要13:42 にまとめた",
+      "目的注文 CSV の文字化けを直す",
+      "現状(作業中) 書き出しの正常系が終わった",
+      "決定事項•UTF-8 の BOM 付きにする",
+      "確認待ちありません",
+      "次の作業•BOM 付きのテストを書く•Excel で確かめる",
+    ].join(""),
+  );
+  expect(screen.getByRole("heading", { name: "計画" })).toBeTruthy();
+
+  data.conversation = { ...data.conversation, runState: "idle" };
+  await act(async () => {
+    for (const store of shown)
+      store.receive({
+        topic: "conversation:c1",
+        seq: 2,
+        type: "state",
+        payload: { run_state: "idle", stop_reason: null, resets_at: null },
+      });
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("region", { name: "概要" }).textContent).toBe(
+      [
+        "概要13:42 にまとめた",
+        "目的注文 CSV の文字化けを直す",
+        "現状書き出しの正常系が終わった",
+        "決定事項•UTF-8 の BOM 付きにする",
+        "確認待ちありません",
+        "次の作業•BOM 付きのテストを書く•Excel で確かめる",
+      ].join(""),
+    ),
+  );
+});
+
+it("（US-093）スマホで概要がまだ無い会話を開くと、上の帯は出ず、タイムラインの先頭に概要がまだ無いことが出る", async () => {
+  const { services } = appServices("/conversations/c1");
+  services.conversations.progress = vi.fn(async () => recapProgress(null));
+  await openPhone(services);
+
+  await screen.findByText("始めて");
+  expect(services.conversations.progress).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
+  expect(screen.queryByRole("button", { name: /^目的/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "タイムライン" }));
+  });
+  expect(screen.getByRole("region", { name: "概要" }).textContent).toBe(
+    "概要概要はまだありません。AI が作業を始めると、3 分ごとにまとめます。",
+  );
+});
+
+it("（US-093）スマホの会話を開いたあとに概要ができると、タイムラインの変化の知らせで上の帯が出る", async () => {
+  const { services, conversation } = appServices("/conversations/c1");
+  const at = new Date(conversation.clock.now());
+  at.setHours(13, 42, 0, 0);
+  let current = recapProgress(null);
+  services.conversations.progress = vi.fn(async () => current);
+  let receive: Parameters<LifecycleFeed>[1] = () => {};
+  services.conversations.watchTimeline = vi.fn((_topic, listener) => {
+    receive = listener;
+    return () => {};
+  });
+  await openPhone(services);
+  await screen.findByText("始めて");
+  expect(services.conversations.watchTimeline).toHaveBeenCalledWith(
+    "conversation:c1",
+    expect.any(Function),
+    undefined,
+  );
+
+  current = recapProgress({
+    at: at.getTime(),
+    purpose: "注文 CSV の文字化けを直す",
+    status: "書き出しの正常系が終わった",
+    decisions: [],
+    pending: [],
+    next: [],
+  });
+  await act(async () =>
+    receive({
+      topic: "conversation:c1",
+      seq: 2,
+      type: "changed",
+      payload: { parts: ["timeline"] },
+    }),
+  );
+
+  expect((await screen.findByRole("button", { name: /^目的/ })).textContent).toBe(
+    "目的注文 CSV の文字化けを直す現状書き出しの正常系が終わった›13:42",
   );
 });

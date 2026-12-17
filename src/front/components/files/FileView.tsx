@@ -21,6 +21,26 @@ import { fileDiff } from "../../lib/files/realtime";
 import { fileSource } from "../../lib/stock/quote";
 import type { StockSession } from "../../lib/stock/session";
 import { FileBuffer } from "./FileBuffer";
+import { QUOTE_FLASH_MS } from "../../buffer/flash";
+import type { BufferHandle } from "../../buffer/Buffer";
+
+type Flashing = { handle: BufferHandle | null; stop?: () => void };
+
+function flashQuote(
+  flashing: Flashing,
+  schedule: FileViewContext["schedule"],
+  from: number,
+  to: number,
+): void {
+  const { handle } = flashing;
+  if (!handle) return;
+  flashing.stop?.();
+  handle.flash?.({ from, to: Math.max(from, to) });
+  flashing.stop = schedule(() => {
+    flashing.stop = undefined;
+    handle.flash?.(null);
+  }, QUOTE_FLASH_MS);
+}
 
 export function contentLines(data?: FileContentResponse, error?: unknown): LineInfo[] {
   if (error)
@@ -62,6 +82,7 @@ export function FileView({
   url,
   path,
   startLine,
+  flashEnd,
   initialContent,
   onResolved,
   stock,
@@ -71,6 +92,7 @@ export function FileView({
   url: string;
   path: string;
   startLine: number;
+  flashEnd?: number;
   initialContent?: FileContentResponse;
   onResolved?: (available: boolean) => void;
   stock?: StockSession;
@@ -83,6 +105,7 @@ export function FileView({
   const comparison = useRef<AbortController | null>(null);
   const replay = useRef<AbortController | null>(null);
   const opening = useRef(initialContent === undefined ? null : scope);
+  const flashing = useRef<Flashing>({ handle: null });
   const markdown = isMarkdown(path);
   const { data, error, isValidating, mutate } = useSWR(
     ["file-content", files.range, id, path],
@@ -195,6 +218,7 @@ export function FileView({
           void mutate().catch(() => undefined);
           void stock?.load("stock");
         },
+        flash: (from, to) => flashQuote(flashing.current, files.schedule, from, to),
       }),
     [files, url, mutate, checksRequested, stock],
   );
@@ -219,6 +243,11 @@ export function FileView({
           lines={lines}
           viewName={view}
           startLine={initial}
+          onReady={(handle) => {
+            flashing.current.handle = handle;
+            if (flashEnd !== undefined)
+              flashQuote(flashing.current, files.schedule, initial, flashEnd);
+          }}
           display={markdown ? preview : syntax}
           marks={stock?.bufferMarks((lines) => fileSource(watchedPath, lines))}
         />

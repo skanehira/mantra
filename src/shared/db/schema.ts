@@ -1,13 +1,16 @@
 import type { LessonFields, LessonStrength, LessonHarness } from "../api/lessons";
 import type {
   ImprovementKind,
+  ImprovementStage,
   ImprovementState,
   ImprovementTarget,
+  IssueDraftKind,
+  RejectCategory,
   WatchResult,
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
-import type { Provider } from "../provider";
+import type { Agent, ApiProvider } from "../agent";
 import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
@@ -73,7 +76,8 @@ export const projects = sqliteTable(
       .$type<PermissionMode>()
       .notNull()
       .default("bypassPermissions"),
-    provider: text("provider").$type<Provider>().notNull().default("claude"),
+    agent: text("agent").$type<Agent>().notNull().default("claude"),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
     designMergeMode: text("design_merge_mode").$type<DesignMergeMode>().notNull().default("direct"),
     autoStages: text("auto_stages", { mode: "json" })
@@ -108,8 +112,10 @@ export const conversations = sqliteTable(
     parentConversationId: text("parent_conversation_id"),
     title: text("title"),
     titleEditedAt: integer("title_edited_at"),
-    provider: text("provider").$type<Provider>().notNull().default("claude"),
+    agent: text("agent").$type<Agent>().notNull().default("claude"),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
     sessionId: text("session_id"),
+    sessionCwd: text("session_cwd"),
     codexImportTools: integer("codex_import_tools", { mode: "boolean" }).notNull().default(false),
     previousImportCwd: text("previous_import_cwd"),
     cwd: text("cwd").notNull(),
@@ -143,7 +149,7 @@ export const cliSessionImports = sqliteTable(
   {
     id: text("id").primaryKey(),
     projectId: text("project_id").notNull(),
-    provider: text("provider").$type<Provider>().notNull(),
+    agent: text("agent").$type<Agent>().notNull(),
     sourceSessionId: text("source_session_id").notNull(),
     forkSessionId: text("fork_session_id"),
     conversationId: text("conversation_id"),
@@ -159,9 +165,9 @@ export const cliSessionImports = sqliteTable(
   },
   (table) => [
     uniqueIndex("cli_session_imports_active")
-      .on(table.projectId, table.provider, table.sourceSessionId)
+      .on(table.projectId, table.agent, table.sourceSessionId)
       .where(sql`${table.state} in ('preparing', 'forked', 'unknown', 'imported')`),
-    index("cli_session_imports_provider_fork").on(table.provider, table.forkSessionId),
+    index("cli_session_imports_agent_fork").on(table.agent, table.forkSessionId),
     index("cli_session_imports_conversation").on(table.conversationId),
   ],
 );
@@ -170,7 +176,7 @@ export const cliSessionWorkspaces = sqliteTable(
   "cli_session_workspaces",
   {
     projectId: text("project_id").notNull(),
-    provider: text("provider").$type<Provider>().notNull(),
+    agent: text("agent").$type<Agent>().notNull(),
     sourceSessionId: text("source_session_id").notNull(),
     worktreeId: text("worktree_id").notNull(),
     branch: text("branch").notNull(),
@@ -183,9 +189,29 @@ export const cliSessionWorkspaces = sqliteTable(
     }>(),
   },
   (table) => [
-    primaryKey({ columns: [table.projectId, table.provider, table.sourceSessionId] }),
+    primaryKey({ columns: [table.projectId, table.agent, table.sourceSessionId] }),
     uniqueIndex("cli_session_workspaces_worktree").on(table.worktreeId),
   ],
+);
+
+export const completionUsage = sqliteTable(
+  "completion_usage",
+  {
+    id: text("id").primaryKey(),
+    agent: text("agent").$type<Agent>().notNull(),
+    model: text("model"),
+    purpose: text("purpose").notNull(),
+    conversationId: text("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    cacheCreationInputTokens: integer("cache_creation_input_tokens").notNull(),
+    cacheReadInputTokens: integer("cache_read_input_tokens").notNull(),
+    costUsd: real("cost_usd"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("completion_usage_created_at_index").on(table.createdAt)],
 );
 
 export const conversationEvents = sqliteTable(
@@ -227,6 +253,7 @@ export const timelineReports = sqliteTable(
     throughSeq: integer("through_seq").notNull(),
     createdAt: integer("created_at").notNull(),
     text: text("text").notNull(),
+    recap: text("recap"),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.throughSeq] })],
 );
@@ -264,6 +291,21 @@ export const timelineSummaries = sqliteTable("timeline_summaries", {
   task: text("task"),
   startedAt: integer("started_at"),
 });
+
+export const taskCategories = sqliteTable(
+  "task_categories",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    taskId: text("task_id").notNull(),
+    title: text("title").notNull(),
+    category: text("category"),
+    failures: integer("failures").notNull().default(0),
+    classifiedAt: integer("classified_at"),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.taskId] })],
+);
 
 export const drafts = sqliteTable("drafts", {
   conversationId: text("conversation_id")
@@ -523,6 +565,7 @@ export const lessons = sqliteTable(
     strength: text("strength").$type<LessonStrength>().notNull().default("none"),
     appliedAt: integer("applied_at"),
     dismissedAt: integer("dismissed_at"),
+    mergedInto: text("merged_into"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -562,27 +605,35 @@ export const improvements = sqliteTable(
   "improvements",
   {
     id: text("id").primaryKey(),
-    lessonId: text("lesson_id").notNull(),
+    lessonId: text("lesson_id"),
     revertsId: text("reverts_id"),
     kind: text("kind").$type<ImprovementKind>().notNull(),
     target: text("target").$type<ImprovementTarget>().notNull(),
     projectId: text("project_id"),
-    repositoryPath: text("repository_path").notNull(),
-    defaultBranch: text("default_branch").notNull(),
-    branch: text("branch").notNull(),
-    baseCommit: text("base_commit").notNull(),
-    headCommit: text("head_commit").notNull(),
+    repositoryPath: text("repository_path"),
+    defaultBranch: text("default_branch"),
+    branch: text("branch"),
+    baseCommit: text("base_commit"),
+    headCommit: text("head_commit"),
     title: text("title").notNull(),
     body: text("body").notNull(),
     loosensVerification: integer("loosens_verification", { mode: "boolean" }).notNull(),
     justification: text("justification"),
+    issueKind: text("issue_kind").$type<IssueDraftKind>(),
+    issueBody: text("issue_body"),
+    issueId: text("issue_id"),
+    stage: text("stage").$type<ImprovementStage>(),
     state: text("state").$type<ImprovementState>().notNull(),
     appliedCommit: text("applied_commit"),
     appliedAt: integer("applied_at"),
     strength: text("strength").$type<LessonStrength>(),
     rejectReason: text("reject_reason"),
+    rejectCategory: text("reject_category").$type<RejectCategory>(),
+    rejectedBy: text("rejected_by").$type<"developer" | "ai">(),
+    checked: integer("checked", { mode: "boolean" }).notNull().default(true),
     revisionNote: text("revision_note"),
     replacedBy: text("replaced_by"),
+    criteriaId: text("criteria_id"),
     error: text("error"),
     watchResult: text("watch_result", { mode: "json" }).$type<WatchResult>(),
     regeneratingSince: integer("regenerating_since"),

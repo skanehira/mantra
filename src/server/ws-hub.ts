@@ -1,5 +1,5 @@
 import {
-  readUsageProviders,
+  readUsageAgents,
   readUsageWindows,
 } from "./modules/conversation/adapter/usage-windows-repository";
 import type Database from "better-sqlite3";
@@ -57,7 +57,7 @@ export class WsHub {
   private seq = 0;
   private runnerConnected = false;
   private database: Database.Database;
-  private providersKey: string;
+  private agentsKey: string;
   private notifications?: ReturnType<typeof createNotifications>;
   private snapshotPending = true;
   private notificationError?: (error: unknown) => void;
@@ -65,7 +65,7 @@ export class WsHub {
   private runStates = new Map<string, RunState>();
   constructor(database: Database.Database, options?: HubOptions) {
     this.database = database;
-    this.providersKey = readUsageProviders(database).join();
+    this.agentsKey = readUsageAgents(database).join();
     this.autoClosed = options?.autoClosed;
     if (!options?.inbox) return;
     const { inbox } = options;
@@ -265,7 +265,7 @@ export class WsHub {
   }
   private usageWindowsChanged(): void {
     const payload = readUsageWindows(this.database);
-    this.providersKey = payload.providers.join();
+    this.agentsKey = payload.agents.join();
     this.broadcast({ topic: "app", seq: ++this.seq, type: "usage_windows", payload });
   }
   improvementsChanged(ids: string[] = []): void {
@@ -323,6 +323,12 @@ export class WsHub {
       });
     return row;
   }
+  conversationRead(id: string): void {
+    const row = this.database
+      .prepare("SELECT project_id, issue_id FROM conversations WHERE id=?")
+      .get(id) as Pick<ConversationRow, "project_id" | "issue_id"> | undefined;
+    if (row) this.inbox([id], row.issue_id ? [row.issue_id] : [], [row.project_id]);
+  }
   notice(notice: RunnerNotice, membershipChanged?: boolean): void {
     if (notice.kind === "conversation") {
       const topic = `conversation:${notice.conversation_id}`;
@@ -368,8 +374,7 @@ export class WsHub {
       this.inbox([], [notice.issue_id], [notice.project_id]);
     } else if (notice.kind === "project") {
       this.inbox([], [], [notice.project_id], membershipChanged);
-      if (this.providersKey !== readUsageProviders(this.database).join())
-        this.usageWindowsChanged();
+      if (this.agentsKey !== readUsageAgents(this.database).join()) this.usageWindowsChanged();
     } else if (notice.kind === "conversation_auto_closed")
       this.autoClosed?.(notice.conversation_id, notice.closed_at);
     else if (notice.kind === "harness" || notice.kind === "improvement_state")

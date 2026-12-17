@@ -1,7 +1,13 @@
-import type {
-  ImprovementDetail,
-  ImprovementItem,
-  ImprovementState,
+import {
+  optionalRejectReason,
+  type ImprovementDetail,
+  type ImprovementItem,
+  type ImprovementKind,
+  type ImprovementStage,
+  type ImprovementState,
+  type IssueDraftKind,
+  type Judgment,
+  type RejectCategory,
 } from "../../shared/api/improvements";
 import type { DesignFile } from "../../shared/api/design";
 import type { Lesson } from "../../shared/api/lessons";
@@ -15,19 +21,62 @@ const regenerateFailurePrefix = "作り直せませんでした: ";
 export function targetNames(
   target: ImprovementItem["target"],
   project: ImprovementItem["project"],
-  repository?: string,
+  repository?: string | null,
 ) {
   const full =
     target === "harness"
       ? "AI の開発手順"
       : target === "personal"
         ? "あなたの共通の指示"
-        : `プロジェクト ${project?.name ?? ""} の設計書・規約`;
+        : target === "sukuna"
+          ? "sukuna 自身"
+          : `プロジェクト ${project?.name ?? ""} の設計書・規約`;
   const short = target === "project" ? `${project?.name ?? ""} の設計書・規約` : full;
   const where =
-    repository === undefined ? "" : target === "harness" ? `ハーネス: ${repository}` : repository;
+    repository === undefined || repository === null
+      ? ""
+      : target === "harness"
+        ? `ハーネス: ${repository}`
+        : target === "sukuna"
+          ? `${repository} に issue を作る`
+          : repository;
   return { full, short, where };
 }
+
+export const stageNames: Record<ImprovementStage, string> = {
+  extract: "教訓を拾う",
+  consolidate: "教訓をまとめる",
+  propose: "改善案を作る",
+};
+export const rejectCategoryNames: Record<RejectCategory, string> = {
+  duplicate: "ほかの案と重複",
+  project_specific: "特定のプロジェクトだけの話",
+  rule_exists: "同じ規則がもうある",
+  sukuna_cause: "原因は sukuna にある",
+};
+export const issueKindNames: Record<IssueDraftKind, string> = {
+  bug: "不具合を直す",
+  enhancement: "機能を足す・変える",
+  refactoring: "作りを見直す",
+};
+
+export function judgmentLabel(judgment: Pick<Judgment, "kind" | "category">) {
+  if (judgment.kind === "regenerated") return "作り直し";
+  if (judgment.kind === "excluded" && judgment.category)
+    return `AI: ${rejectCategoryNames[judgment.category]}`;
+  return "却下";
+}
+
+export function rejectInput(kind: ImprovementKind) {
+  return optionalRejectReason(kind)
+    ? { target: "書かなくても却下できる。書いた理由は改善案に残る", allowEmpty: true }
+    : {
+        target: "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う",
+        allowEmpty: false,
+      };
+}
+
+const issueDraftOf = (detail: Pick<ImprovementDetail, "issueDraft">) => detail.issueDraft !== null;
 
 const strengthNames: Record<Lesson["strength"], string> = {
   none: "未反映",
@@ -38,11 +87,34 @@ const strengthNames: Record<Lesson["strength"], string> = {
 
 export function kindWords(
   kind: ImprovementItem["kind"],
-  lesson: Pick<Lesson, "ruleStatus" | "strength">,
+  lesson: Pick<Lesson, "ruleStatus" | "strength"> | null,
+  shown: { target: ImprovementItem["target"]; stage: ImprovementStage | null } = {
+    target: "harness",
+    stage: null,
+  },
 ) {
+  if (kind === "criteria") {
+    const stage = stageNames[shown.stage ?? "propose"];
+    return {
+      name: `「${stage}」の基準を直す`,
+      description: `開発者の却下と作り直し、AI の除外から、「${stage}」のずれをまとめました。反映すると、基準を直す sukuna の issue ができます`,
+    };
+  }
+  if (shown.target === "sukuna")
+    return kind === "strengthen"
+      ? {
+          name: "sukuna をもう一度直す",
+          description:
+            "前の issue で直した後にも同じことが起きたので、直し方を見直す issue の下書きを作ります",
+        }
+      : {
+          name: "sukuna の issue を作る",
+          description:
+            "原因が sukuna の指示か動きにあるので、直す issue の下書きを作ります。反映すると issue ができ、精査から自動で進みます",
+        };
   switch (kind) {
     case "add":
-      return lesson.ruleStatus === "wrong"
+      return lesson?.ruleStatus === "wrong"
         ? { name: "規約を直す", description: "規約が誤っていたので、書き直すか消します" }
         : { name: "規約を足す", description: "規約が無かったので、新しく書き足します" };
     case "enforce":
@@ -54,7 +126,7 @@ export function kindWords(
     case "strengthen":
       return {
         name: "一段強くする",
-        description: `反映した後にも同じことが起きたので、いまの形 (${strengthNames[lesson.strength]}) より強い形にします`,
+        description: `反映した後にも同じことが起きたので、いまの形 (${strengthNames[lesson?.strength ?? "none"]}) より強い形にします`,
       };
     case "praise":
       return {
@@ -80,7 +152,7 @@ export const directionText: Record<Lesson["direction"], string> = {
   excess: "しなくてよいことをした (やりすぎだった)",
   none: "",
 };
-export const providerName = { claude: "Claude Code", codex: "Codex" } as const;
+export { agentNames as agentName } from "../../shared/agent";
 
 export function fileChange(file: DesignFile) {
   const lines = file.hunks.flatMap((hunk) => hunk.lines);
@@ -152,16 +224,22 @@ export function headline(
       };
     case "applied":
       return {
-        text: `反映しました (コミット ${(detail.appliedCommit ?? detail.headCommit).slice(0, 7)})`,
+        text: detail.createdIssue
+          ? `issue #${detail.createdIssue.number} を作りました。精査から自動で進みます`
+          : `反映しました (コミット ${(detail.appliedCommit ?? detail.headCommit ?? "").slice(0, 7)})`,
         tone: "muted",
         operations: false,
       };
     case "rejected":
       return {
         text:
-          detail.kind === "revert"
-            ? "却下しました。反映した改善はそのまま残ります"
-            : "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
+          detail.rejectedBy === "ai" && detail.rejectCategory
+            ? `AI が除外しました (${rejectCategoryNames[detail.rejectCategory]}): ${detail.rejectReason ?? ""}`
+            : detail.kind === "revert"
+              ? "却下しました。反映した改善はそのまま残ります"
+              : detail.kind === "criteria"
+                ? "却下しました。使った判断の記録は次の案に使いません"
+                : "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
         tone: "muted",
         operations: false,
       };
@@ -206,7 +284,47 @@ export function cautions(
 }
 
 export function confirmText(
-  detail: Pick<ImprovementDetail, "repository" | "defaultBranch" | "title">,
+  detail: Pick<ImprovementDetail, "repository" | "defaultBranch" | "title" | "issueDraft">,
 ) {
-  return `${detail.repository} の ${detail.defaultBranch} ブランチへ「${detail.title}」を commit・push しますか? 取り消せません。`;
+  return issueDraftOf(detail)
+    ? `${detail.repository ?? ""} に issue「${detail.title}」を作りますか? issue は精査待ちで作ります。`
+    : `${detail.repository} の ${detail.defaultBranch} ブランチへ「${detail.title}」を commit・push しますか? 取り消せません。`;
+}
+
+export function operationNote(
+  detail: Pick<ImprovementDetail, "repository" | "defaultBranch" | "issueDraft">,
+) {
+  return issueDraftOf(detail)
+    ? `反映すると、${detail.repository ?? ""} に精査待ちの issue を作ります。`
+    : `反映すると、${detail.repository} の ${detail.defaultBranch} ブランチへ直接 commit・push します。PR は作りません。`;
+}
+
+function countBy(keys: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return [...counts];
+}
+
+export function batchWords(
+  items: readonly Pick<
+    ImprovementItem,
+    "kind" | "target" | "project" | "repository" | "defaultBranch" | "loosensVerification"
+  >[],
+) {
+  const n = items.length;
+  const reverts = items.filter((item) => item.kind === "revert").length;
+  const loosens = items.filter((item) => item.loosensVerification).length;
+  return {
+    heading: `${n} 件をチェックしています`,
+    targets: countBy(items.map((item) => targetNames(item.target, item.project).short))
+      .map(([name, count]) => `${name} ${count} 件`)
+      .join("、"),
+    apply: `チェックした ${n} 件を反映する`,
+    question: `チェックした ${n} 件を commit・push しますか? 取り消せません。`,
+    repositories: countBy(items.map((item) => `${item.repository} の ${item.defaultBranch}`)).map(
+      ([place, count]) => `${place} ブランチへ ${count} 件`,
+    ),
+    reverts: reverts > 0 ? `反映を戻す案が ${reverts} 件あります` : null,
+    loosens: loosens > 0 ? `検証を緩める変更を含む案が ${loosens} 件あります` : null,
+  };
 }

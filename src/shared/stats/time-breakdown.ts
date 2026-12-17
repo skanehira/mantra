@@ -1,0 +1,157 @@
+export type BreakdownRecord = {
+  seq: number;
+  type: string;
+  at: number;
+  toolUseId: string | null;
+  parentToolUseId: string | null;
+  name: string | null;
+  requestId: string | null;
+  agentToolUseId: string | null;
+  backgroundAlive: boolean | null;
+};
+export const partKeys = ["think", "tool", "agent", "developer", "background", "stopped"] as const;
+export type PartKey = (typeof partKeys)[number];
+export type Parts = Record<PartKey, number>;
+export type WorkParts = Pick<Parts, "think" | "tool">;
+
+export const questionTool = "AskUserQuestion";
+export const emptyParts = (): Parts => ({
+  think: 0,
+  tool: 0,
+  agent: 0,
+  developer: 0,
+  background: 0,
+  stopped: 0,
+});
+
+export function subagentIds(records: readonly BreakdownRecord[]): Set<string> {
+  const ids = new Set<string>();
+  for (const record of records) {
+    if (record.type !== "subagent_started") continue;
+    if (record.agentToolUseId !== null) ids.add(record.agentToolUseId);
+    if (record.toolUseId !== null) ids.add(record.toolUseId);
+  }
+  return ids;
+}
+
+function integrate<K extends string>(
+  records: readonly BreakdownRecord[],
+  start: number,
+  end: number,
+  parts: Record<K, number>,
+  machine: { part(): K; apply(record: BreakdownRecord): void },
+): Record<K, number> {
+  let cursor = start;
+  for (const record of records) {
+    const at = Math.min(record.at, end);
+    if (at > cursor) {
+      parts[machine.part()] += at - cursor;
+      cursor = at;
+    }
+    machine.apply(record);
+  }
+  if (end > cursor) parts[machine.part()] += end - cursor;
+  return parts;
+}
+
+export function taskBreakdown(
+  records: readonly BreakdownRecord[],
+  start: number,
+  end: number,
+): Parts {
+  const agents = subagentIds(records);
+  const own = records.filter((record) => record.parentToolUseId === null);
+  let stopped = false;
+  let inTurn = false;
+  let background = false;
+  const waits = new Set<string>();
+  const calls = new Map<string, PartKey>();
+  const endTurn = () => {
+    inTurn = false;
+    calls.clear();
+  };
+  return integrate(own, start, end, emptyParts(), {
+    part() {
+      if (stopped) return "stopped";
+      if (waits.size) return "developer";
+      if (!inTurn) return background ? "background" : "developer";
+      const open = new Set(calls.values());
+      if (open.has("developer")) return "developer";
+      if (open.has("agent")) return "agent";
+      return open.has("tool") ? "tool" : "think";
+    },
+    apply(record) {
+      switch (record.type) {
+        case "user_message":
+          stopped = false;
+          inTurn = true;
+          return;
+        case "assistant_text":
+        case "tool_use":
+          if (!inTurn) {
+            stopped = false;
+            inTurn = true;
+          }
+          if (record.type === "tool_use" && record.toolUseId !== null)
+            calls.set(
+              record.toolUseId,
+              record.name === questionTool
+                ? "developer"
+                : agents.has(record.toolUseId)
+                  ? "agent"
+                  : "tool",
+            );
+          return;
+        case "tool_result":
+          if (record.toolUseId !== null) calls.delete(record.toolUseId);
+          return;
+        case "turn_end":
+          endTurn();
+          return;
+        case "stopped":
+          endTurn();
+          waits.clear();
+          stopped = true;
+          return;
+        case "resumed":
+          stopped = false;
+          return;
+        case "permission_request":
+        case "question":
+          if (record.requestId !== null) waits.add(`${record.type}:${record.requestId}`);
+          return;
+        case "permission_decision":
+          if (record.requestId !== null) waits.delete(`permission_request:${record.requestId}`);
+          return;
+        case "answer":
+          if (record.requestId !== null) waits.delete(`question:${record.requestId}`);
+          return;
+        case "background_tasks":
+          background = record.backgroundAlive === true;
+          return;
+      }
+    },
+  });
+}
+
+export function subagentBreakdown(
+  records: readonly BreakdownRecord[],
+  start: number,
+  end: number,
+): WorkParts {
+  const calls = new Set<string>();
+  return integrate(
+    records,
+    start,
+    end,
+    { think: 0, tool: 0 },
+    {
+      part: () => (calls.size ? "tool" : "think"),
+      apply(record) {
+        if (record.toolUseId === null) return;
+        if (record.type === "tool_use") calls.add(record.toolUseId);
+        if (record.type === "tool_result") calls.delete(record.toolUseId);
+      },
+    },
+  );
+}

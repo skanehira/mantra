@@ -4,11 +4,20 @@ import type { ReadyScreen } from "../../App";
 import type { BufferController } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import {
+  batchWords,
   cardStatus,
   confirmText,
+  operationNote,
+  rejectInput,
   targetNames,
   type LocalOutcome,
 } from "../../lib/improvement-words";
+import {
+  canCheck,
+  pruneChecks,
+  toggleCheck,
+  type ImprovementCheck,
+} from "../../lib/improvement-check";
 import {
   createImprovementsStore,
   ImprovementApiError,
@@ -23,6 +32,12 @@ import {
   type ConfirmEffect,
   type ConfirmEvent,
 } from "./apply-confirm";
+import {
+  batchTransition,
+  initialBatch,
+  type BatchEffect,
+  type BatchEvent,
+} from "./batch-apply-confirm";
 import { fileAnchor, ImprovementBody, toneClass } from "./improvement-detail";
 import { improvementWork } from "../../lib/improvement-work";
 import { WorkProgressBar } from "../../components/working-line";
@@ -34,7 +49,7 @@ const noQuoteMessage =
 const roundText = (at: string) =>
   `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${at}`;
 const keyHints = {
-  list: "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ",
+  list: "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ",
   detail: "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ",
 };
 const focusable = "button, a[href]";
@@ -43,10 +58,15 @@ export type ImprovementsPlace = { selected: string | null; area: "list" | "detai
 type Props = {
   controller: BufferController;
   store: ImprovementsStore;
-  api: Pick<ImprovementsApi, "apply" | "reject" | "regenerate" | "round">;
+  api: Pick<ImprovementsApi, "apply" | "applyMany" | "reject" | "regenerate" | "round">;
   formatTime: (at: number) => string;
-  place?: { remembered: ImprovementsPlace | null; remember: (place: ImprovementsPlace) => void };
+  place?: { read: () => ImprovementsPlace | null; remember: (place: ImprovementsPlace) => void };
+  checks?: {
+    read: () => ImprovementCheck[];
+    remember: (checks: ImprovementCheck[]) => void;
+  };
 };
+const checkHint = "x かカードの左のチェックボックスでチェックすると、まとめて反映できます";
 
 function RoundProgress({ state }: { state: ImprovementState }) {
   const work = improvementWork(state, []);
@@ -91,7 +111,7 @@ function RoundBox({
     }
   };
   return (
-    <div className="mt-2 rounded-md border border-line bg-surface p-2.5 text-[12px] text-muted">
+    <div className="rounded-md border border-line bg-surface p-2.5 text-[12px] text-muted">
       <p>{roundText(state?.lastStartedAt ? formatTime(state.lastStartedAt) : "まだありません")}</p>
       {state?.lastError ? (
         <p className="mt-1 text-wait">最後の回の失敗: {state.lastError}</p>
@@ -122,55 +142,176 @@ function RoundBox({
   );
 }
 
+type CardCheck = { checked: boolean; disabled: boolean; onToggle: () => void };
+
 function Card({
   item,
   selected,
   local,
   formatTime,
+  check,
   onChoose,
 }: {
   item: ImprovementItem;
   selected: boolean;
   local: LocalOutcome | undefined;
   formatTime: (at: number) => string;
+  check: CardCheck | null;
   onChoose: () => void;
 }) {
   const status = cardStatus(item, local);
   return (
-    <button
-      type="button"
-      data-improvement-card={item.id}
-      aria-current={selected ? "true" : undefined}
-      className={`mt-2 block w-full rounded-[6px] border border-line px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${selected ? "bg-sel/40" : "bg-surface"}`}
-      onClick={onChoose}
-    >
-      <div className="line-clamp-2 text-[14px] font-medium">{item.title}</div>
-      <div className="mt-1 flex text-[12px] text-muted">
-        <span className="min-w-0 truncate">{targetNames(item.target, item.project).short}</span>
-        <span className="ml-auto shrink-0 pl-2">{formatTime(item.createdAt)}</span>
-      </div>
-      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
-        <span className={`min-w-0 truncate ${toneClass[status.tone]}`}>{status.text}</span>
-        {item.loosensVerification ? (
-          <span className="rounded border border-wait px-1 text-wait">検証を緩める変更を含む</span>
-        ) : null}
-        {item.kind === "revert" ? (
-          <span className="rounded border border-line px-1">反映を戻す案</span>
-        ) : null}
-      </div>
-    </button>
+    <div className="relative mt-2">
+      {check ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={check.checked}
+          aria-label={`「${item.title}」をチェック`}
+          tabIndex={-1}
+          disabled={check.disabled}
+          className={`absolute top-[11px] left-2.5 grid h-4 w-4 place-items-center rounded-[3px] border text-[11px] leading-none ${check.checked ? "border-accent bg-accent text-white" : "border-muted bg-surface"}`}
+          onClick={check.onToggle}
+        >
+          {check.checked ? "✓" : ""}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        data-improvement-card={item.id}
+        aria-current={selected ? "true" : undefined}
+        className={`block w-full rounded-[6px] border border-line px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${selected ? "bg-sel/40" : "bg-surface"}`}
+        onClick={onChoose}
+      >
+        <div className={`line-clamp-2 text-[14px] font-medium ${check ? "pl-6" : ""}`}>
+          {item.title}
+        </div>
+        <div className="mt-1 flex text-[12px] text-muted">
+          <span className="min-w-0 truncate">{targetNames(item.target, item.project).short}</span>
+          <span className="ml-auto shrink-0 pl-2">{formatTime(item.createdAt)}</span>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
+          <span className={`min-w-0 truncate ${toneClass[status.tone]}`}>{status.text}</span>
+          {item.loosensVerification ? (
+            <span className="rounded border border-wait px-1 text-wait">
+              検証を緩める変更を含む
+            </span>
+          ) : null}
+          {item.kind === "revert" ? (
+            <span className="rounded border border-line px-1">反映を戻す案</span>
+          ) : null}
+        </div>
+      </button>
+    </div>
   );
 }
 
-export function ImprovementsPage({ controller, store, api, formatTime, place }: Props) {
+function CheckBand({
+  items,
+  batch,
+  onSend,
+  onClose,
+}: {
+  items: ImprovementItem[];
+  batch: ReturnType<typeof batchTransition>["state"];
+  onSend: () => void;
+  onClose: (via: "clear" | "answer" | "blur") => void;
+}) {
+  const words = batchWords(items);
+  return (
+    <div className="rounded-md border border-line bg-raised p-2.5 text-[13px]">
+      <p className="leading-5">
+        <span className="font-bold">{words.heading}</span>
+        <span className="block text-[12px] text-muted">{words.targets}</span>
+      </p>
+      {batch.kind === "confirming" ? (
+        <div
+          role="alertdialog"
+          aria-label="まとめた反映の確認"
+          className="mt-2"
+          onBlur={(event) => {
+            const left = !event.currentTarget.contains(event.relatedTarget);
+            if (left && (event.relatedTarget || event.currentTarget.ownerDocument.hasFocus()))
+              onClose("blur");
+          }}
+        >
+          <p className="font-bold [overflow-wrap:anywhere]">{words.question}</p>
+          <ul className="mt-1 text-[12px] leading-5 [overflow-wrap:anywhere]">
+            {words.repositories.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          {words.reverts ? <p className="text-[12px] leading-5">{words.reverts}</p> : null}
+          {words.loosens ? (
+            <p className="text-[12px] leading-5 font-bold text-wait">{words.loosens}</p>
+          ) : null}
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              className="rounded bg-accent px-3 py-1 text-[13px] text-white"
+              onClick={onSend}
+            >
+              はい (y)
+            </button>
+            <button
+              type="button"
+              data-batch-no
+              className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
+              onClick={() => onClose("answer")}
+            >
+              いいえ (n)
+            </button>
+          </div>
+        </div>
+      ) : batch.kind === "sending" ? (
+        <p role="status" className="mt-2 text-doing">
+          {batch.sent.length} 件を反映しています
+        </p>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-batch-apply
+            className="rounded bg-accent px-3 py-1 text-[13px] text-white"
+            onClick={onSend}
+          >
+            {words.apply}
+          </button>
+          <button
+            type="button"
+            className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
+            onClick={() => onClose("clear")}
+          >
+            チェックをすべて外す
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ImprovementsPage({ controller, store, api, formatTime, place, checks }: Props) {
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const host = useRef<HTMLDivElement | null>(null);
+  const storeRef = useRef(store);
+  const carried = useRef<ImprovementDetail | null>(null);
   const detailPane = useRef<HTMLDivElement | null>(null);
   const [confirm, setConfirm] = useState(initialConfirm);
   const [local, setLocal] = useState<Record<string, LocalOutcome>>({});
+  const localRef = useRef(local);
+  const updateLocal = (
+    change: (current: Record<string, LocalOutcome>) => Record<string, LocalOutcome>,
+  ) => {
+    localRef.current = change(localRef.current);
+    setLocal(localRef.current);
+  };
+  const [checked, setChecked] = useState<ImprovementCheck[]>(() => checks?.read() ?? []);
+  const checkedRef = useRef(checked);
+  const [batch, setBatch] = useState(initialBatch);
+  const batchRef = useRef(initialBatch);
   const pendingG = useRef(false);
   const wantDetail = useRef<{ id: string; from: Element | null } | null>(null);
-  const [area, setArea] = useState(place?.remembered?.area ?? "list");
+  const [area, setArea] = useState(() => place?.read()?.area ?? "list");
   const items = snapshot.items ?? [];
   const entry = snapshot.detail;
   const detail = entry?.kind === "ready" ? entry.detail : null;
@@ -187,11 +328,14 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
             ?.focus(),
         );
       else if (effect.type === "message") controller.notify(effect.text, "error");
-      else if (effect.type === "reload") void store.reload();
+      else if (effect.type === "reload") void storeRef.current.reload();
       else if (effect.type === "request" && shown) {
         const request = effect.request;
         api.apply(shown.id, effect.headCommit).then(
-          () => dispatch({ type: "response", request }, shown),
+          () => {
+            dropChecks([shown.id]);
+            dispatch({ type: "response", request }, shown);
+          },
           (error: unknown) =>
             dispatch(
               {
@@ -214,8 +358,60 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
     run(next.effects, shown);
   };
   const dispatchRef = useRef(dispatch);
+  const updateChecks = (next: ImprovementCheck[]) => {
+    checkedRef.current = next;
+    setChecked(next);
+    checks?.remember(next);
+  };
+  const dropChecks = (ids: readonly string[]) =>
+    updateChecks(checkedRef.current.filter((entry) => !ids.includes(entry.id)));
+  const runBatch = (effects: BatchEffect[]) => {
+    for (const effect of effects) {
+      if (effect.type === "focus")
+        requestAnimationFrame(() =>
+          host.current
+            ?.querySelector<HTMLButtonElement>(
+              effect.target === "no" ? "[data-batch-no]" : "[data-batch-apply]",
+            )
+            ?.focus(),
+        );
+      else if (effect.type === "message") controller.notify(effect.text, effect.kind);
+      else if (effect.type === "reload") void storeRef.current.reload();
+      else if (effect.type === "uncheckAll") updateChecks([]);
+      else if (effect.type === "uncheck") dropChecks(effect.ids);
+      else if (effect.type === "request") {
+        const { request, items: sent } = effect;
+        api.applyMany(sent).then(
+          () => {
+            storeRef.current.keep(sent.map((entry) => entry.id));
+            dispatchBatchRef.current({ type: "response", request });
+          },
+          (error: unknown) =>
+            dispatchBatchRef.current({
+              type: "failure",
+              request,
+              status: error instanceof ImprovementApiError ? error.status : 0,
+              message: error instanceof Error ? error.message : "反映できませんでした。",
+              ids: error instanceof ImprovementApiError ? error.ids : [],
+            }),
+        );
+      }
+    }
+  };
+  const dispatchBatch = (event: BatchEvent) => {
+    const next = batchTransition(batchRef.current, event);
+    batchRef.current = next.state;
+    setBatch(next.state);
+    runBatch(next.effects);
+  };
+  const dispatchBatchRef = useRef(dispatchBatch);
+  const operated = (id: string) => localRef.current[id] !== undefined;
+  const pruneRef = useRef((listed: ImprovementItem[]) => {
+    const { removed } = pruneChecks(checkedRef.current, listed, operated);
+    if (removed.length > 0) dispatchBatchRef.current({ type: "external", removed });
+  });
   const settleLocal = useRef((next: ImprovementDetail) => {
-    setLocal((current) => {
+    updateLocal((current) => {
       if (current[next.id] !== "regenerating") return current;
       if (next.state === "superseded") return { ...current, [next.id]: "regenerated" };
       if (!next.error?.startsWith("作り直せませんでした: ")) return current;
@@ -229,6 +425,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
     (element: HTMLDivElement | null) => {
       if (!element) return;
       host.current = element;
+      storeRef.current = store;
       const unregister = controller.registerWindow("main", {
         name: improvementsTitle,
         view: "improvements",
@@ -240,7 +437,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         focus: () => {
           if (element.contains(element.ownerDocument.activeElement)) return;
           const detail =
-            place?.remembered?.area === "detail"
+            place?.read()?.area === "detail"
               ? element.querySelector<HTMLElement>(
                   "[data-improvement-detail] button, [data-improvement-detail] a[href]",
                 )
@@ -257,7 +454,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         place() {},
         scrollCursor() {},
       });
-      const stopWatching = store.watch((previous, next) => {
+      const watched = (previous: ImprovementDetail, next: ImprovementDetail) => {
         settleLocal.current(next);
         dispatchRef.current(
           {
@@ -265,31 +462,63 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
             state: next.state,
             headCommit: next.headCommit,
             shownHead: previous.headCommit,
+            rejectedBy: next.rejectedBy,
           },
           next,
         );
+      };
+      const stopWatching = store.watch(watched);
+      const previous = carried.current;
+      carried.current = null;
+      if (previous) {
+        const shown = store.snapshot().detail;
+        if (shown?.kind === "ready" && shown.detail.id === previous.id)
+          watched(previous, shown.detail);
+        else dispatchRef.current({ type: "open" });
+      }
+      const remembered = checks?.read();
+      if (remembered && remembered !== checkedRef.current) {
+        checkedRef.current = remembered;
+        setChecked(remembered);
+      }
+      const stopListing = store.watchList((listed) => pruneRef.current(listed));
+      const listed = store.snapshot().items;
+      if (listed) pruneRef.current(listed);
+      let leavingFrom: string | undefined;
+      const stopLeaving = controller.onLeave(() => {
+        leavingFrom = controller.options.url;
       });
       return () => {
-        dispatchRef.current({ type: "leave" });
+        if (leavingFrom !== undefined) {
+          const reopened =
+            leavingFrom === controller.options.url && !controller.options.restoringPosition;
+          dispatchRef.current({ type: "leave" });
+          dispatchBatchRef.current({ type: reopened ? "reopen" : "leave" });
+        } else {
+          const shown = store.snapshot().detail;
+          carried.current = shown?.kind === "ready" ? shown.detail : null;
+        }
         host.current = null;
         stopWatching();
+        stopListing();
+        stopLeaving();
         unregister();
       };
     },
-    [controller, store, place],
+    [controller, store, place, checks],
   );
 
-  const choose = (id: string, focusDetail: boolean) => {
+  const choose = (id: string, focusDetail: boolean, reveal = false) => {
     place?.remember({ selected: id, area: focusDetail ? "detail" : "list" });
     if (id !== selected) {
       dispatch({ type: "open" });
       controller.closePrompt();
-      setLocal((current) => {
+      updateLocal((current) => {
         const next = { ...current };
         if (selected) delete next[selected];
         return next;
       });
-      void store.select(id);
+      void store.select(id, reveal);
       controller.replaceViewUrl(routeUrl({ kind: "improvements", id }));
     }
     detailPane.current?.scrollTo?.({ top: 0 });
@@ -334,6 +563,11 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
   };
   const openConversation = (conversationId: string, seq: number) =>
     void controller.navigate(`/conversations/${encodeURIComponent(conversationId)}?seq=${seq}`);
+  const openIssue = (id: string) => void controller.navigate(routeUrl({ kind: "issue", id }));
+  const openIssueDraft = () =>
+    host.current
+      ?.querySelector<HTMLElement>("[data-issue-draft]")
+      ?.scrollIntoView({ block: "start" });
   const openFile = (path: string) =>
     host.current?.ownerDocument
       .getElementById(fileAnchor(path))
@@ -350,20 +584,21 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
       requestAnimationFrame(() =>
         host.current?.querySelector<HTMLButtonElement>(`[data-open-input="${kind}"]`)?.focus(),
       );
+    const reject = rejectInput(shown.kind);
     controller.openPrompt({
       label: kind === "reject" ? "却下の理由" : "直す点を書いて作り直す",
       target:
-        kind === "reject"
-          ? "書かなくても却下できる。書いた理由は改善案に残る"
-          : "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す",
+        kind === "reject" ? reject.target : "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す",
       verb: kind === "reject" ? "却下する" : "作り直す",
-      allowEmpty: kind === "reject",
+      allowEmpty: kind === "reject" && reject.allowEmpty,
+      ...(kind === "reject" ? { emptyMessage: "却下の理由を書いてください" } : {}),
       discardOnClose: true,
       escHint: "Esc 閉じる (書いた文は捨てる)",
       async submit(text) {
-        if (kind === "reject") await api.reject(shown.id, text.trim() || null);
+        if (kind === "reject") await api.reject(shown.id, text.trim() ? text : null);
         else await api.regenerate(shown.id, text);
-        setLocal((current) => ({
+        dropChecks([shown.id]);
+        updateLocal((current) => ({
           ...current,
           [shown.id]: kind === "reject" ? "rejected" : "regenerating",
         }));
@@ -371,6 +606,18 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
       },
       close: focusButton,
     });
+  };
+
+  const shownItem = (entry: ImprovementItem): ImprovementItem =>
+    detail?.id === entry.id
+      ? { ...entry, state: detail.state, error: detail.error, revertError: detail.revertError }
+      : entry;
+  const toggle = (id: string) => {
+    const entry = items.find((candidate) => candidate.id === id);
+    if (!entry || batch.kind === "sending" || !canCheck(shownItem(entry), operated(id))) return;
+    const result = toggleCheck(checkedRef.current, entry);
+    if (result.error) controller.notify(result.error, "error");
+    else updateChecks(result.checks);
   };
 
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -381,6 +628,18 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
       event.preventDefault();
       event.stopPropagation();
     };
+    if (batch.kind === "confirming") {
+      if (key === "y") {
+        stop();
+        dispatchBatch({ type: "send", items: checkedRef.current });
+        return;
+      }
+      if (key === "n" || key === "<Esc>" || key === "<C-[>") {
+        stop();
+        dispatchBatch({ type: "close", via: "answer" });
+        return;
+      }
+    }
     if (confirm.kind === "confirming") {
       if (key === "y") {
         stop();
@@ -394,6 +653,12 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
       }
     }
     const inList = !!target.closest("[data-improvement-list]");
+    if (inList && key === "x") {
+      stop();
+      const id = target.getAttribute("data-improvement-card");
+      if (id) toggle(id);
+      return;
+    }
     const list = cards();
     const index = list.findIndex((card) => card === target);
     if (inList && (key === "j" || key === "<Down>" || key === "k" || key === "<Up>")) {
@@ -532,15 +797,15 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         </div>
       )}
       {confirm.kind === "sending" ? null : (
-        <p className="mt-2 text-[12px] text-muted">
-          反映すると、{detail.repository} の {detail.defaultBranch} ブランチへ直接 commit・push
-          します。PR は作りません。
-        </p>
+        <p className="mt-2 text-[12px] text-muted">{operationNote(detail)}</p>
       )}
     </section>
   ) : null;
 
   const outcome = detail ? local[detail.id] : undefined;
+  const checkedItems = checked.flatMap((check) =>
+    items.filter((entry) => entry.id === check.id).map(shownItem),
+  );
   return (
     <section
       aria-label={improvementsTitle}
@@ -567,35 +832,59 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
         <div
           data-improvement-list
           tabIndex={-1}
-          className="w-[21rem] shrink-0 overflow-y-auto bg-ground px-3 pb-3 @max-[48rem]:w-[16rem]"
+          className="flex w-[21rem] shrink-0 flex-col bg-ground @max-[48rem]:w-[16rem]"
         >
-          <div className="flex items-baseline gap-2 pt-2 text-[13px] font-bold">
+          <div className="flex items-baseline gap-2 px-3 pt-2 text-[13px] font-bold">
             レビューを待つ改善案
             <span className="text-muted">{reviewCount(items)}</span>
           </div>
-          <RoundBox store={store} api={api} controller={controller} formatTime={formatTime} />
-          {items.map((item) => (
-            <Card
-              key={item.id}
-              item={
-                detail?.id === item.id
-                  ? {
-                      ...item,
-                      state: detail.state,
-                      error: detail.error,
-                      revertError: detail.revertError,
-                    }
-                  : item
-              }
-              selected={item.id === selected}
-              local={local[item.id]}
-              formatTime={formatTime}
-              onChoose={() => choose(item.id, true)}
-            />
-          ))}
-          {snapshot.listError ? (
-            <p className="mt-2 text-[13px] text-wait">{snapshot.listError}</p>
-          ) : null}
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            {items.map((entry) => {
+              const shown = shownItem(entry);
+              return (
+                <Card
+                  key={entry.id}
+                  item={shown}
+                  selected={entry.id === selected}
+                  local={local[entry.id]}
+                  formatTime={formatTime}
+                  check={
+                    canCheck(shown, local[entry.id] !== undefined)
+                      ? {
+                          checked: checked.some((check) => check.id === entry.id),
+                          disabled: batch.kind === "sending",
+                          onToggle: () => {
+                            toggle(entry.id);
+                            host.current
+                              ?.querySelector<HTMLElement>(
+                                `[data-improvement-card="${CSS.escape(entry.id)}"]`,
+                              )
+                              ?.focus();
+                          },
+                        }
+                      : null
+                  }
+                  onChoose={() => choose(entry.id, true)}
+                />
+              );
+            })}
+            {snapshot.listError ? (
+              <p className="mt-2 text-[13px] text-wait">{snapshot.listError}</p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 flex-col gap-3 border-t border-line p-3 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-accent">
+            {checkedItems.length > 0 ? (
+              <CheckBand
+                items={checkedItems}
+                batch={batch}
+                onSend={() => dispatchBatch({ type: "send", items: checkedRef.current })}
+                onClose={(via) => dispatchBatch({ type: "close", via })}
+              />
+            ) : items.some((entry) => canCheck(shownItem(entry), local[entry.id] !== undefined)) ? (
+              <p className="text-[12px] leading-5 text-muted">{checkHint}</p>
+            ) : null}
+            <RoundBox store={store} api={api} controller={controller} formatTime={formatTime} />
+          </div>
         </div>
         <div
           ref={detailPane}
@@ -608,7 +897,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
               <p className="mt-1 max-w-[28rem] text-[13px] text-muted">
                 閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2
                 回見つかると、改善案になります。04:00
-                を待たずに作るときは、左の「今すぐまとめる」を押します。
+                を待たずに作るときは、左下の「今すぐまとめる」を押します。
               </p>
             </div>
           ) : detail ? (
@@ -621,6 +910,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, place }: 
                 onOpenConversation={openConversation}
                 onOpenFile={openFile}
                 onCautions={openCautions}
+                onOpenImprovement={(id) => choose(id, true, true)}
+                onOpenIssue={openIssue}
+                onOpenIssueDraft={openIssueDraft}
               />
             </div>
           ) : entry?.kind === "error" ? (
@@ -641,6 +933,7 @@ export function loadImprovementsScreen({
   formatTime,
   id,
   place,
+  checks,
 }: {
   controller: BufferController;
   api: ImprovementsApi;
@@ -648,12 +941,13 @@ export function loadImprovementsScreen({
   formatTime: (at: number) => string;
   id: string | undefined;
   place: NonNullable<Props["place"]>;
+  checks?: Props["checks"];
 }): Promise<ReadyScreen> {
   const store = createImprovementsStore({
     api,
     subscribe,
     settings: api.settings,
-    selected: id ?? place.remembered?.selected ?? null,
+    selected: id ?? place.read()?.selected ?? null,
     listedOnly: !id,
     autoSelect: true,
     missing: () => {
@@ -675,6 +969,7 @@ export function loadImprovementsScreen({
         api={api}
         formatTime={formatTime}
         place={place}
+        checks={checks}
       />
     ),
   }));

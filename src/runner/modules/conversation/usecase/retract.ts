@@ -1,3 +1,4 @@
+import { dshNoRetract } from "../../../../shared/agent";
 import { err, ok, type Result } from "neverthrow";
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { joinDraftContent } from "../../../../shared/progress/draft";
@@ -22,10 +23,12 @@ export function retract(
   return this.serial(
     id,
     async () => {
-      if (!this.store.get(id)) return err({ code: "not_found", message: "会話が見つかりません。" });
+      const conversation = this.store.get(id);
+      if (!conversation) return err({ code: "not_found", message: "会話が見つかりません。" });
       const judged = judgeRetract(this.store.events(id), clientId, this.options.clock.now(), seq);
       if (judged.kind === "missing")
         return err({ code: "not_found", message: "取り消す発言がありません。" });
+      if (conversation.agent === "dsh") return err(conflict(dshNoRetract));
       if (judged.kind === "refused") return err(conflict(judged.message));
       const { message, retract: record } = judged;
       const running = this.executions.get(id);
@@ -82,7 +85,7 @@ async function rebuildAndRecord(
     id,
     [{ type: "retracted", payload: { seq: message.seq, client_id: clientId } }],
     () => {
-      if (record.first) runtime.store.forgetSession(id, runtime.store.providerRevision(id) > 0);
+      if (record.first) runtime.store.forgetSession(id, runtime.store.agentRevision(id) > 0);
       restoreDraft(runtime, id, message, clientId);
     },
   );

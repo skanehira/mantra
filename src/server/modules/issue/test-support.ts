@@ -49,6 +49,7 @@ export function issueFixture(
   let link: RunnerLink;
   let app: ReturnType<typeof createApp>;
   let time = 1000000;
+  let lessonGroupSize: number | undefined;
   let hub: WsHub;
   const notices: RunnerNotice[] = [];
   const logs: string[] = [];
@@ -62,6 +63,7 @@ export function issueFixture(
     );
     runner = await startRunnerApp({
       issueReports: options.issueReports,
+      lessonGroupSize,
       database: runnerDatabase,
       environment: testEnvironment(
         home,
@@ -99,6 +101,7 @@ export function issueFixture(
     opened = openMigratedDatabase(home);
     if (options.ghScript) writeFileSync(join(home, "gh.json"), JSON.stringify(options.ghScript));
     time = 1000000;
+    lessonGroupSize = undefined;
     timers.clear();
     notices.length = 0;
     logs.length = 0;
@@ -183,7 +186,8 @@ export function issueFixture(
     get agent() {
       return agent;
     },
-    async restart() {
+    async restart(next: { lessonGroupSize?: number } = {}) {
+      lessonGroupSize = next.lessonGroupSize ?? lessonGroupSize;
       await runner.shutdown();
       runnerDatabase.close();
       await start();

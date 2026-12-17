@@ -144,6 +144,34 @@ export function workspaceFixture() {
             permission_denials: 0,
           }),
         );
+      sqlite
+        .prepare(
+          "INSERT INTO conversation_events(conversation_id,seq,type,created_at,payload) VALUES('chat',2,'subagent_ended',?,?)",
+        )
+        .run(
+          clock.now(),
+          JSON.stringify({
+            task_id: "child",
+            run_id: null,
+            agent_tool_use_id: "launch",
+            status: "completed",
+            summary: "",
+            truncated: false,
+            usage: null,
+            tokens: {
+              agent: "claude",
+              input_tokens: 10,
+              output_tokens: 1,
+              cache_creation_input_tokens: 2,
+              cache_read_input_tokens: 7,
+            },
+          }),
+        );
+      sqlite
+        .prepare(
+          "INSERT INTO completion_usage(id,agent,purpose,conversation_id,input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens,cost_usd,created_at) VALUES('call','claude','title','chat',6,2,0,0,0.5,?)",
+        )
+        .run(clock.now());
     },
     async startWork() {
       runner = await startRunnerApp({

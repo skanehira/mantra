@@ -29,7 +29,9 @@ type PendingConfirmation = { change: ReturnType<typeof confirmationChange> };
 const confirmations = new WeakMap<Cache, Map<string, PendingConfirmation>>();
 
 const modelSelectionScope = (details: ProjectDetails | undefined) =>
-  details?.project ? `${details.project.provider}:${details.modelSelectionVersion}` : undefined;
+  details?.project
+    ? `${details.project.agent}:${details.project.apiProvider}:${details.modelSelectionVersion}`
+    : undefined;
 
 export function useProjectDetails(api: ProjectSettingsApi, id: string | undefined) {
   const { cache, mutate } = useSWRConfig();
@@ -39,7 +41,7 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
     [cache],
   );
   const apply = useCallback(
-    async (id: string, incoming: ProjectDetailsResult, confirmsProvider = false) => {
+    async (id: string, incoming: ProjectDetailsResult, confirmsAgent = false) => {
       if (!api.active()) return;
       const before = modelSelectionScope(currentDetails(id));
       await mutate<ProjectDetails>(
@@ -48,16 +50,18 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           const readFailed = "error" in incoming;
           const keepCurrent = current && (readFailed || current.revision > incoming.revision);
           const displayed = keepCurrent ? current : incoming;
-          const failed = confirmsProvider && (readFailed || keepCurrent === true);
-          const changedProvider =
-            current?.project != null && current.project.provider !== displayed.project?.provider;
+          const failed = confirmsAgent && (readFailed || keepCurrent === true);
+          const changedAgent =
+            current?.project != null &&
+            (current.project.agent !== displayed.project?.agent ||
+              current.project.apiProvider !== displayed.project?.apiProvider);
           return {
             ...displayed,
-            modelConfirmationFailed: confirmsProvider
+            modelConfirmationFailed: confirmsAgent
               ? failed
               : (current?.modelConfirmationFailed ?? false),
             modelSelectionVersion:
-              (current?.modelSelectionVersion ?? 0) + Number(failed || changedProvider),
+              (current?.modelSelectionVersion ?? 0) + Number(failed || changedAgent),
           };
         },
         { revalidate: false },
@@ -73,12 +77,12 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
   );
 
   const refresh = useCallback(
-    async (id: string, purpose: "confirm-provider" | "display-settings" = "confirm-provider") => {
+    async (id: string, purpose: "confirm-agent" | "display-settings" = "confirm-agent") => {
       if (!api.active()) return;
       const byProject = confirmations.get(cache) ?? new Map<string, PendingConfirmation>();
       confirmations.set(cache, byProject);
       let pending: PendingConfirmation | undefined;
-      if (purpose === "confirm-provider") {
+      if (purpose === "confirm-agent") {
         const previous = byProject.get(id);
         pending = { change: confirmationChange() };
         byProject.set(id, pending);
@@ -120,7 +124,11 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
 
   const update = useCallback(
     async (id: string, request: ProjectPatchRequest, editScope?: string) => {
-      if (request.model !== undefined && request.provider === undefined) {
+      if (
+        request.model !== undefined &&
+        request.agent === undefined &&
+        request.apiProvider === undefined
+      ) {
         const selected = currentDetails(id);
         if (!api.active() || !selected?.project || editScope !== modelSelectionScope(selected))
           return;
@@ -139,14 +147,18 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           editScope !== modelSelectionScope(confirmed)
         )
           return;
-        request = { ...request, expectedProvider: selected.project.provider };
+        request = {
+          ...request,
+          expectedAgent: selected.project.agent,
+          expectedApiProvider: selected.project.apiProvider,
+        };
       }
       let saved: ProjectSettings;
       try {
         saved = await api.update(id, request);
       } catch (error) {
         if (
-          request.expectedProvider !== undefined &&
+          request.expectedAgent !== undefined &&
           error instanceof ProjectSettingsRequestError &&
           error.status === 409
         )

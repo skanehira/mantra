@@ -6,11 +6,9 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import { recapResponseSchema } from "../../../../shared/recap/api";
-import type { RunnerNotice } from "../../../../shared/ipc";
-import { createApp } from "../../../../server/app";
-import { incomingWith } from "../../../../server/modules/identity/test-support";
-import { createRecapDependencies } from "../../../../server/modules/recap/adapter/dependencies";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { questions } from "../../../../shared/db/schema";
+import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
 import { testEnvironment } from "../../../../test/directories";
 import { startRunnerApp } from "../../../app";
 import { ScriptedAgent } from "../../conversation/adapter/scripted-agent";
@@ -54,16 +52,6 @@ async function fixture() {
     environment: testEnvironment(home),
     log: () => {},
   });
-  const notices: RunnerNotice[] = [];
-  runner.changes.subscribe((notice) => notices.push(notice));
-  const api = createApp({
-    build: "test",
-    recap: createRecapDependencies(
-      () => database.db,
-      () => {},
-      () => {},
-    ),
-  });
   cleanups.push(async () => {
     await runner.shutdown();
     database.close();
@@ -71,7 +59,6 @@ async function fixture() {
   });
   return {
     agent,
-    notices,
     start: async (message: string) => {
       const id = (
         await runner.runtime.start({
@@ -99,28 +86,29 @@ async function fixture() {
           )
           .get(id) as { seq: number }
       ).seq,
-    recap: async (id: string) =>
-      recapResponseSchema.parse(
-        await (
-          await api.request(`/api/conversations/${id}/recap`, {}, incomingWith("127.0.0.1", 50000))
-        ).json(),
-      ),
+    awaiting: (id: string) =>
+      database.db
+        .select({
+          id: questions.id,
+          seq: questions.seq,
+          kind: questions.kind,
+          text: questions.text,
+        })
+        .from(questions)
+        .where(and(eq(questions.conversationId, id), awaitingDecision()))
+        .orderBy(asc(questions.seq), sql`${questions}.rowid`)
+        .all(),
   };
 }
 
-it("（US-073）AI が質問を渡すツールで判断を求めると、渡した文が要約されずに 1 件ずつ質問の一覧に加わり、直近の変化が配られる", async () => {
+it("（US-073）AI が質問を渡すツールで判断を求めると、渡した文が要約されずに 1 件ずつ質問の一覧に加わり、その会話が一覧の判断待ちに入る", async () => {
   const f = await fixture();
 
   const id = await f.start("尋ねて");
 
   const seq = f.toolUseSeq(id);
-  expect((await f.recap(id)).questions).toEqual([
+  expect(f.awaiting(id)).toEqual([
     { id: `${id}:${seq}:0`, seq, kind: "text", text: commit },
     { id: `${id}:${seq}:1`, seq, kind: "text", text: table },
   ]);
-  expect(f.notices).toContainEqual({
-    kind: "conversation_parts",
-    conversation_id: id,
-    parts: ["recap"],
-  });
 });

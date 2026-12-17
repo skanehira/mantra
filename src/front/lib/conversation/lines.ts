@@ -1,10 +1,12 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import type { Answers } from "../../../shared/events";
-import { providerNames } from "../../../shared/provider";
+import { agentNames, apiProviderNames } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
-import type { LineInfo } from "../../buffer/line";
+import type { LineInfo, QuoteCardPart } from "../../buffer/line";
+import type { Quote } from "../../../shared/stock";
+import { shownQuoteLines, type SentQuoteRange } from "../stock/sent-quotes";
 import type { Event } from "./types";
 
 const RESULT_HEAD = "  ⎿  ";
@@ -431,7 +433,7 @@ export function retiredPermissionRequests(events: readonly Event[]): ReadonlySet
   for (const event of events) {
     if (event.type === "permission_request") requests.set(event.payload.request_id, event.seq);
     else if (event.type === "permission_decision") requests.delete(event.payload.request_id);
-    else if (event.type === "provider_changed") {
+    else if (event.type === "agent_changed" || event.type === "api_provider_changed") {
       for (const seq of requests.values()) retired.add(seq);
       requests.clear();
     }
@@ -548,9 +550,29 @@ export function eventLines(
           stoppedText(event.payload.reason, event.payload.detail, event.payload.resets_at),
         ),
       ];
-    case "provider_changed":
+    case "agent_changed": {
+      const provider = event.payload.to_api_provider;
+      const suffix = provider ? ` (${apiProviderNames[provider]})` : "";
       return [
-        line("separator", `プロバイダーを ${providerNames[event.payload.to]} に切り替えました`),
+        line(
+          "separator",
+          `エージェントを ${agentNames[event.payload.to]}${suffix} に切り替えました`,
+        ),
+      ];
+    }
+    case "api_provider_changed":
+      return [
+        line(
+          "separator",
+          `API プロバイダーを ${apiProviderNames[event.payload.to]} に切り替えました`,
+        ),
+      ];
+    case "session_restarted":
+      return [
+        line(
+          "separator",
+          "作業場所が変わったので、DeepSeek Harness の新しい会話で続けます。直近の発言を引き継ぎます。",
+        ),
       ];
     case "resumed":
       return [line("separator", "再開しました")];
@@ -566,4 +588,85 @@ export function eventLines(
     default:
       return [];
   }
+}
+
+export type SentQuoteCard = { range: SentQuoteRange; heading: string };
+export type SentQuoteDisplay = {
+  isOpen(itemId: string): boolean;
+  jump(quote: Quote): void;
+  expand(itemId: string): void;
+  more(count: number): string;
+};
+export function quoteHeadId(itemId: string): string {
+  return `quote-head:${itemId}`;
+}
+export function quoteMoreId(itemId: string): string {
+  return `quote-more:${itemId}`;
+}
+function plain(line: LineInfo): LineInfo {
+  const copy = { ...line };
+  delete copy.markdown;
+  return copy;
+}
+export function withSentQuotes(
+  lines: readonly LineInfo[],
+  cards: readonly SentQuoteCard[],
+  display: SentQuoteDisplay,
+): LineInfo[] {
+  const seq = lines[0]?.seq;
+  const at = (seqLine: number) => lines.findIndex((line) => line.seqLine === seqLine);
+  const result: LineInfo[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const card = cards.find(
+      ({ range }) => line.seqLine !== undefined && (range.head ?? range.first) === line.seqLine,
+    );
+    if (!card) {
+      result.push(line);
+      continue;
+    }
+    const { item, head, first, count } = card.range;
+    const { quote } = item;
+    const part = (name: QuoteCardPart["part"], last = false): QuoteCardPart => ({
+      itemId: item.id,
+      part: name,
+      last,
+      stale: item.stale,
+      quote,
+    });
+    const jump = () => display.jump(quote);
+    result.push(
+      head === null
+        ? {
+            kind: "text",
+            text: card.heading,
+            ...(seq === undefined ? {} : { seq }),
+            id: quoteHeadId(item.id),
+            quoteCard: part("head"),
+            open: jump,
+          }
+        : { ...plain(line), quoteCard: part("head"), open: jump },
+    );
+    const shown = display.isOpen(item.id) ? count : shownQuoteLines(count);
+    const start = at(first);
+    for (let offset = 0; offset < shown; offset++) {
+      const body = lines[start + offset];
+      result.push({
+        ...(quote.kind === "conversation" ? body : plain(body)),
+        quoteCard: part("body", offset === count - 1),
+        open: jump,
+      });
+    }
+    if (shown < count)
+      result.push({
+        kind: "text",
+        text: display.more(count - shown),
+        ...(seq === undefined ? {} : { seq }),
+        id: quoteMoreId(item.id),
+        quoteCard: part("more", true),
+        open: () => display.expand(item.id),
+      });
+    index = start + count - 1;
+  }
+  return result;
 }

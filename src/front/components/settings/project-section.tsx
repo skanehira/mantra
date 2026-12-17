@@ -2,7 +2,12 @@ import { useCallback, useRef, useSyncExternalStore, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- バッファの操作と配信の購読を画面の表示期間に登録する
 import { useEffect } from "react";
 import useSWR from "swr";
-import type { ModelInfo } from "../../../shared/provider";
+import {
+  agentNames,
+  providerUnavailable,
+  type AgentModels,
+  type ModelInfo,
+} from "../../../shared/agent";
 import type { ProjectSettings } from "../../../shared/api/project";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import type { ServerMessage } from "../../../shared/ws";
@@ -29,12 +34,15 @@ const removeTitle = "このプロジェクトの登録を解除する";
 const importTitle = "GitHub の issue を下書きとして取り込む";
 const usageTitle = "利用量を見る";
 
+export type ProjectChoice = { id: string; name: string };
+
 export type ProjectSectionOptions = {
   schedule: TimerPort["schedule"];
   workspaces: WorkspaceStore;
   saves?: SettingsSaves;
   api: ProjectSettingsApi;
   projects: InboxStore["projects"];
+  registeredProjects: () => Promise<readonly ProjectChoice[]>;
   subscribeInbox: (receive: (message?: ServerMessage) => void) => () => void;
   projectForConversation?: (id: string) => string | undefined;
 };
@@ -45,6 +53,7 @@ export type ProjectSection = {
   project?: ProjectSettings;
   fields: Record<string, FieldDef>;
   notes: string[];
+  providerNotes?: string[];
   management: { action: string; label: string; danger?: boolean }[];
   problem?: string;
   loading: boolean;
@@ -65,6 +74,8 @@ const forProject = (action: string, id: string) => `${action}:${id}`;
 
 type ModelChoices = {
   entries?: ModelInfo[];
+  providers?: AgentModels["apiProviders"];
+  dshReady: boolean;
   editScope: string | undefined;
   refresh(this: void): void;
   canEdit(this: void): boolean;
@@ -79,13 +90,14 @@ function projectFields(
 ): Record<string, FieldDef> {
   const fields: Record<string, FieldDef> = {};
   for (const setting of projectSettings) {
-    const field = projectField(setting, project, models.entries);
+    const field = projectField(setting, project, models.entries, models.providers, models.dshReady);
     field.resumeSave = () => models.resume(field.name, setting.key === "model");
     if (setting.key === "model") {
       field.onOpen = models.refresh;
       field.editScope = models.editScope;
     }
-    if (setting.key === "model" || setting.key === "provider") field.canEdit = models.canEdit;
+    if (setting.key === "model" || setting.key === "agent" || setting.key === "apiProvider")
+      field.canEdit = models.canEdit;
     fields[setting.key] = field;
   }
   fields.workspace = {
@@ -221,6 +233,28 @@ export function useProjectSelection(
   return { id, index, details };
 }
 
+const projectOnly = ({
+  project_ids,
+  conversation_ids,
+  issue_ids,
+}: Extract<ServerMessage, { type: "changed" }>["payload"]) =>
+  !!project_ids?.length && !conversation_ids?.length && !issue_ids?.length;
+
+export function useRegisteredProjects({
+  registeredProjects,
+  subscribeInbox,
+}: ProjectSectionOptions): readonly ProjectChoice[] | string {
+  const { data, error, mutate } = useSWR("registered-projects", registeredProjects);
+  useEffect(
+    () =>
+      subscribeInbox((message) => {
+        if (!message || (message.type === "changed" && projectOnly(message.payload))) void mutate();
+      }),
+    [mutate, subscribeInbox],
+  );
+  return data ?? (error ? "プロジェクトの一覧を読めませんでした" : "読み込み中");
+}
+
 export function useProjectSection(
   options: ProjectSectionOptions,
   controller: BufferController,
@@ -237,17 +271,19 @@ export function useProjectSection(
   const detailMissing = data?.project === null;
   const missing = selectedId !== null && (!id || detailMissing);
   const project = missing ? undefined : (data?.project ?? undefined);
-  const provider = project?.provider;
+  const agent = project?.agent;
+  const apiProvider = project?.apiProvider ?? null;
   const {
     data: models,
     error: modelError,
     mutate: refreshModels,
-  } = useSWR(provider ? (["provider-models", provider] as const) : null, ([, selectedProvider]) =>
-    api.models(selectedProvider),
+  } = useSWR(
+    agent ? (["agent-models", agent, agent === "dsh" ? settings?.dsh.path : null] as const) : null,
+    ([, selectedAgent]) => api.models(selectedAgent),
   );
-  const listErrorPrefix = "Codex のモデルの一覧を読めませんでした:";
+  const listErrorPrefix = `${agentNames[agent ?? "codex"]} のモデルの一覧を読めませんでした:`;
   const modelListError =
-    provider === "codex" && modelError instanceof Error
+    agent !== "claude" && modelError instanceof Error
       ? modelError.message.startsWith(listErrorPrefix)
         ? modelError.message
         : `${listErrorPrefix} ${modelError.message}`
@@ -347,18 +383,19 @@ export function useProjectSection(
         if (!sent) throw new Error(workspaces.savingNotice());
         return;
       }
-      if (project && name === `project.${project.id}.provider` && value === project.provider)
+      if (project && name === `project.${project.id}.agent` && value === project.agent) return;
+      if (project && name === `project.${project.id}.apiProvider` && value === project.apiProvider)
         return;
       const target = projectPatch(name, value);
       if (!target) return;
       const { id, patch } = target;
       if (selectedId !== null && selectedProjectId(projects.snapshot(), selectedId) !== id)
         throw new Error("プロジェクトが見つかりません");
-      if (patch.model === undefined && patch.provider === undefined) {
+      if (patch.model === undefined && patch.agent === undefined) {
         return updateProject(id, patch);
       }
       const saving = savingModelSettings.get(api) ?? new Set<string>();
-      if (saving.has(id)) throw new Error("プロバイダーかモデルを保存しています");
+      if (saving.has(id)) throw new Error("エージェントかモデルを保存しています");
       savingModelSettings.set(api, saving);
       saving.add(id);
       try {
@@ -392,9 +429,16 @@ export function useProjectSection(
           { action: forProject(removeAction, project.id), label: removeTitle, danger: true },
         ]
       : [{ action: registerAction, label: registerTitle }],
+    providerNotes:
+      agent === "dsh" &&
+      !modelError &&
+      apiProvider &&
+      models?.apiProviders.some((p) => p.id === apiProvider && !p.available)
+        ? [providerUnavailable(apiProvider)]
+        : [],
     notes: [
       ...(data?.modelConfirmationFailed
-        ? ["プロバイダーを確認できませんでした。モデルを選び直してください。"]
+        ? ["エージェントを確認できませんでした。モデルを選び直してください。"]
         : []),
       ...(modelListError ? [modelListError] : []),
     ],
@@ -403,6 +447,8 @@ export function useProjectSection(
       ? projectFields(
           project,
           {
+            providers: modelError ? undefined : models?.apiProviders,
+            dshReady: settings?.dsh.status === "ready",
             entries: modelError ? undefined : models?.models,
             editScope: modelEditScope,
             refresh: () => void refreshModels().catch(() => undefined),

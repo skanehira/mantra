@@ -35,7 +35,7 @@ import {
   type QuotedRules,
   type TextWidth,
 } from "./markdown-table";
-import { blockRanges, blockTheme } from "./markdown-blocks";
+import { blockRanges, blockTheme, Marker } from "./markdown-blocks";
 import {
   CellImage,
   hasImageSyntax,
@@ -52,6 +52,7 @@ import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-lin
 import { markdown } from "./markdown-syntax";
 import { BAND_END } from "../../buffer/band";
 import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
+import type { Concealed } from "./markdown-stops";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
 type SyntaxNode = MarkdownTree["topNode"];
@@ -76,12 +77,15 @@ class ImageLabel extends WidgetType {
     super();
     this.alt = alt;
   }
+  get label(): string {
+    return imageLabel(this.alt);
+  }
   eq(other: ImageLabel): boolean {
     return this.alt === other.alt;
   }
   toDOM(): HTMLElement {
     const span = document.createElement("span");
-    span.textContent = imageLabel(this.alt);
+    span.textContent = this.label;
     span.className = "cm-file-link";
     return span;
   }
@@ -89,7 +93,7 @@ class ImageLabel extends WidgetType {
 
 export function markdownRanges(
   doc: Text,
-  active: number,
+  reveal: ReadonlySet<number>,
   from: number,
   to: number,
   {
@@ -98,12 +102,14 @@ export function markdownRanges(
     available = Number.POSITIVE_INFINITY,
     base = null,
     imageWidth = () => null,
+    window,
   }: {
     tree?: MarkdownTree;
     width?: TextWidth;
     available?: number;
     base?: ImageBase | null;
     imageWidth?: (url: string) => number | null;
+    window?: { from: number; to: number };
   } = {},
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
@@ -118,7 +124,7 @@ export function markdownRanges(
       : new ImageLabel(alt);
   };
   const quotedRules: QuotedRules = new Map();
-  const ranges = markdownSpans(doc, active, from, to, tree).flatMap(
+  const ranges = markdownSpans(doc, reveal, from, to, tree, window).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
         case "cell-break":
@@ -136,7 +142,7 @@ export function markdownRanges(
             doc,
             range.node,
             from,
-            active,
+            reveal,
             width,
             available,
             cellWidth,
@@ -156,7 +162,7 @@ export function markdownRanges(
       }
     },
   );
-  return [...blockRanges(doc, tree, from, active, quotedRules), ...ranges];
+  return [...blockRanges(doc, tree, from, reveal, quotedRules, window), ...ranges];
 }
 
 export type MarkdownSource = {
@@ -417,6 +423,25 @@ export const foldField = StateField.define<ReturnType<typeof foldLayout>>({
 
 type ParsedBlock = { tree: MarkdownTree; links: WebLink[] };
 
+export const holdPointer = StateEffect.define<boolean>();
+const pointerHeld = StateField.define<boolean>({
+  create: () => false,
+  update: (value, tr) =>
+    tr.effects.reduce((held, effect) => (effect.is(holdPointer) ? effect.value : held), value),
+});
+
+function revealedLines(state: EditorState): ReadonlySet<number> {
+  const { doc, selection } = state;
+  const lines = new Set<number>();
+  if (state.field(pointerHeld, false) || selection.ranges.every((range) => range.empty))
+    return lines;
+  const first = doc.lineAt(selection.ranges[0].from).number;
+  const { from, to } = selection.ranges[selection.ranges.length - 1];
+  const last = doc.lineAt(Math.max(from, to - 1)).number;
+  for (let number = first; number <= last; number++) lines.add(number);
+  return lines;
+}
+
 function decorations(
   view: EditorView,
   layout: TableLayout,
@@ -424,7 +449,7 @@ function decorations(
   links: WebLink[],
 ): DecorationSet {
   const { doc, selection } = view.state;
-  const active = doc.lineAt(selection.main.head).number;
+  const reveal = revealedLines(view.state);
   const decorations: Range<Decoration>[] = [];
   const { groups, plain, parser } = view.state.field(foldField);
   const visible = ({ from, to }: { from: number; to: number }) =>
@@ -434,7 +459,7 @@ function decorations(
     let parsed = blocks.get(from);
     if (!parsed) {
       const text = doc.sliceString(from, to);
-      const tree = imageTree ?? parser.parse(text);
+      const tree = imageTree ?? layoutTree(view.state, from, to);
       parsed = {
         tree,
         links: parser === webMarkdown ? markdownLinks(text, { tree, offset: from, plain }) : [],
@@ -462,7 +487,7 @@ function decorations(
     for (const { from, to, tree: imageTree } of group.ranges) {
       const tree = block(from, to, false, imageTree);
       decorations.push(
-        ...markdownRanges(doc, active, from, to, {
+        ...markdownRanges(doc, reveal, from, to, {
           tree,
           width: layout.width,
           available: layout.available,
@@ -540,7 +565,14 @@ const markdownPlugin = ViewPlugin.fromClass(
     update(update: ViewUpdate) {
       const changed = update.startState.field(foldField) !== update.state.field(foldField);
       if (changed) this.blocks.clear();
-      if (this.layout.changed(update) || changed || update.selectionSet || update.viewportChanged) {
+      const held = update.startState.field(pointerHeld) !== update.state.field(pointerHeld);
+      if (
+        this.layout.changed(update) ||
+        changed ||
+        held ||
+        update.selectionSet ||
+        update.viewportChanged
+      ) {
         this.links = [];
         this.decorations = decorations(update.view, this.layout, this.blocks, this.links);
       }
@@ -553,6 +585,7 @@ const markdownPlugin = ViewPlugin.fromClass(
 );
 export const markdownDisplay: Extension = [
   foldField,
+  pointerHeld,
   markdownPlugin,
   mermaidField(
     (state) =>
@@ -573,3 +606,76 @@ export const markdownDisplay: Extension = [
   markdownTheme,
 ];
 export const markdownPreview: Extension = [filePreview.of(true), markdownDisplay];
+
+export function concealedRanges(
+  doc: Text,
+  from: number,
+  to: number,
+  tree?: MarkdownTree,
+  window?: { from: number; to: number },
+): Map<number, Concealed[]> {
+  const lines = new Map<number, Concealed[]>();
+  for (const range of markdownRanges(doc, new Set(), from, to, { tree, window })) {
+    if (!range.value.point || range.from >= range.to) continue;
+    const { widget } = range.value.spec;
+    const line = doc.lineAt(range.from);
+    const found = lines.get(line.number) ?? [];
+    const label =
+      widget instanceof Marker || widget instanceof ImageLabel
+        ? widget.label
+        : widget instanceof CellImage
+          ? ""
+          : undefined;
+    found.push({
+      from: range.from - line.from,
+      to: range.to - line.from,
+      mark: label !== undefined,
+      ...(label === undefined ? {} : { label }),
+    });
+    lines.set(line.number, found);
+  }
+  return lines;
+}
+
+const parsedTrees = new WeakMap<object, Map<number, MarkdownTree>>();
+
+function layoutTree(state: EditorState, from: number, to: number): MarkdownTree {
+  const layout = state.field(foldField);
+  let trees = parsedTrees.get(layout);
+  if (!trees) parsedTrees.set(layout, (trees = new Map()));
+  let tree = trees.get(from);
+  if (!tree) trees.set(from, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
+  return tree;
+}
+
+const concealedLines = new WeakMap<object, Map<number, readonly Concealed[]>>();
+
+function lineRange(state: EditorState, index: number) {
+  const layout = state.field(foldField, false);
+  if (!layout || index < 0 || index >= state.doc.lines) return;
+  const line = state.doc.line(index + 1);
+  return layout.groups
+    .flatMap((group) => group.ranges)
+    .find(({ from, to }) => from <= line.from && line.to <= to);
+}
+
+export function isMarkdownLine(state: EditorState, index: number) {
+  return lineRange(state, index) !== undefined;
+}
+
+export function lineConcealed(state: EditorState, index: number): readonly Concealed[] {
+  const layout = state.field(foldField, false);
+  if (!layout || index < 0 || index >= state.doc.lines) return [];
+  let lines = concealedLines.get(layout);
+  if (!lines) concealedLines.set(layout, (lines = new Map()));
+  const cached = lines.get(index);
+  if (cached) return cached;
+  const line = state.doc.line(index + 1);
+  const range = lineRange(state, index);
+  const tree = range && (range.tree ?? layoutTree(state, range.from, range.to));
+  const found = range
+    ? (concealedRanges(state.doc, range.from, range.to, tree, line).get(line.number) ?? [])
+    : [];
+  lines.set(index, found);
+  return found;
+}

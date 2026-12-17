@@ -42,12 +42,14 @@ const initial = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  dsh: { path: null, status: "none", version: null },
   improvement: {
     enabled: true,
-    provider: "claude",
-    providerSaved: false,
+    agent: "claude",
+    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
+    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -305,7 +307,7 @@ describe("設定と配信", () => {
           name: "a",
           path: "/a",
           defaultBranch: "main",
-          provider: "codex",
+          agent: "codex",
         },
         {
           workspaceId: "w",
@@ -313,7 +315,7 @@ describe("設定と配信", () => {
           name: "b",
           path: "/b",
           defaultBranch: "main",
-          provider: "codex",
+          agent: "codex",
         },
         {
           workspaceId: "w",
@@ -321,7 +323,7 @@ describe("設定と配信", () => {
           name: "c",
           path: "/c",
           defaultBranch: "main",
-          provider: "claude",
+          agent: "claude",
         },
         {
           workspaceId: "w",
@@ -329,7 +331,7 @@ describe("設定と配信", () => {
           name: "d",
           path: "/d",
           defaultBranch: "main",
-          provider: "claude",
+          agent: "claude",
           removedAt: 1,
         },
       ])
@@ -345,26 +347,29 @@ describe("設定と配信", () => {
       });
     const body = {
       enabled: false,
-      provider: "claude",
+      agent: "claude",
       personalRepository: " ~/dotfiles ",
       personalPaths: " agents/ ",
+      sukunaProject: "c",
     };
     const saved = await put(body);
     const improvement = {
       ...initial.improvement,
       enabled: false,
-      provider: "claude",
-      providerSaved: true,
+      agent: "claude",
+      agentSaved: true,
       personalRepository: "~/dotfiles",
       personalPaths: "agents/",
+      sukunaProject: "c",
     };
     expect([saved.status, await saved.json()]).toEqual([200, { improvement }]);
     await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    expect((await put({ ...body, provider: null })).status).toBe(200);
+    expect((await put({ ...body, agent: null, sukunaProject: null })).status).toBe(200);
     expect((await f.read()).improvement).toEqual({
       ...improvement,
-      provider: "codex",
-      providerSaved: false,
+      agent: "codex",
+      agentSaved: false,
+      sukunaProject: null,
     });
   });
 
@@ -372,20 +377,68 @@ describe("設定と配信", () => {
     ["リポジトリの形", { personalRepository: "dotfiles" }],
     ["親を指すパス", { personalPaths: "agents/,../secret" }],
     ["絶対パス", { personalPaths: "/etc" }],
+    ["登録を解除した sukuna のプロジェクト", { sukunaProject: "d" }],
   ])("改善の設定の%sが誤っていれば 400 にして保存しない", async (_name, change) => {
     const f = await fixture();
+    f.database.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "d",
+        name: "d",
+        path: "/d",
+        defaultBranch: "main",
+        agent: "claude",
+        removedAt: 1,
+      })
+      .run();
     const response = await fetch(f.owner + "/api/settings/improvement", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         enabled: true,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
+        sukunaProject: null,
         ...change,
       }),
     });
     expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
+  });
+
+  it("保存した sukuna のプロジェクトの登録を解除していても、同じ値を送ればほかの行を保存できる", async () => {
+    const f = await fixture();
+    f.database.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "d",
+        name: "d",
+        path: "/d",
+        defaultBranch: "main",
+        agent: "claude",
+      })
+      .run();
+    const put = (enabled: boolean) =>
+      fetch(f.owner + "/api/settings/improvement", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enabled,
+          agent: null,
+          personalRepository: "",
+          personalPaths: "",
+          sukunaProject: "d",
+        }),
+      });
+    expect((await put(true)).status).toBe(200);
+    f.database.db.update(projects).set({ removedAt: 1 }).run();
+    const response = await put(false);
+    expect([response.status, (await f.read()).improvement]).toEqual([
+      200,
+      { ...initial.improvement, enabled: false, sukunaProject: "d" },
+    ]);
   });
 
   it("ランナーに取得を頼めなくても、ハーネスのリポジトリを保存して 200 を返す", async () => {

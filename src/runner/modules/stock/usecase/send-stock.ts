@@ -1,4 +1,4 @@
-import { staleProviderMessage } from "../../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../../shared/conversation/agent-switch";
 import { prepareAcceptance } from "../../conversation/usecase/run-options";
 import type { StockSendIpcInput } from "../../../../shared/ipc";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
@@ -36,8 +36,8 @@ export function createSendStock(deps: SendStockDependencies) {
       const receipt = input.attempt_id ? deps.receipt(input.attempt_id, id) : undefined;
       const prior = receipt?.settle(false);
       if (prior) return ok(prior.response);
-      if ((input.expectedProviderRevision ?? 0) !== runtime.store.providerRevision(id))
-        return err(conflict(staleProviderMessage));
+      if ((input.expectedAgentRevision ?? 0) !== runtime.store.agentRevision(id))
+        return err(conflict(staleAgentMessage));
       const ids = input.stockIds === undefined ? undefined : new Set(input.stockIds);
       const selected = repository.list(id).filter((item) => ids === undefined || ids.has(item.id));
       const questions =
@@ -60,14 +60,21 @@ export function createSendStock(deps: SendStockDependencies) {
           : ok<null, DeliveryError>(null);
       if (delivery.isErr()) return err(delivery.error);
       if (questions.length) await runtime.restoreWorktree(id);
-      const source = runtime.store.get(id) ?? parent;
+      const current = runtime.store.get(id) ?? parent;
+      const source = {
+        ...parent,
+        cwd: current.cwd,
+        worktreeId: current.worktreeId,
+        removedWorktreeId: current.removedWorktreeId,
+      };
       const results: StockSendResponse["questions"] = [];
       for (const question of questions) {
         if (expired()) return err(cancelledStockSend);
         const outcome = await startStockThread(
           runtime,
           repository,
-          { ...source, sessionId: sourceSession },
+          source,
+          sourceSession,
           question,
           await deps.stale(question),
           expired,
@@ -120,8 +127,8 @@ async function sendInstructions(
     const failure = check();
     if (failure) throw new StockSendRefused(failure);
   };
-  const markSent = (item: OutgoingStock, now: number, seq?: number) => {
-    if (!repository.markSent(item, { at: now, seq })) throw new StockSendRefused(stockChanged);
+  const markSent = (item: OutgoingStock, now: number) => {
+    if (!repository.markSent(item, { at: now })) throw new StockSendRefused(stockChanged);
   };
   let release: (() => void) | undefined;
   try {
@@ -232,7 +239,14 @@ async function sendInstructions(
     current = runtime.store.get(id) ?? current;
     const result = await runtime.deliver(
       id,
-      instruction,
+      {
+        ...instruction,
+        deliveryContext: {
+          originalRanges: [],
+          ...instruction.deliveryContext,
+          stockIds: items.map(({ id }) => id),
+        },
+      },
       prepareAcceptance(prepared.value, {
         events: [],
         check,
@@ -248,8 +262,7 @@ async function sendInstructions(
         },
         before: () => {
           const now = runtime.options.clock.now();
-          const next = (runtime.store.get(id)?.lastSeq ?? 0) + 1;
-          items.forEach((item) => markSent(item, now, next));
+          items.forEach((item) => markSent(item, now));
           receipt?.instructions(
             { count: items.length, delivery: "delivered" },
             runtime.store.get(id)?.closedAt ?? null,

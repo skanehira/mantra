@@ -1,5 +1,6 @@
+import { completion } from "../../../../test/completion";
 import { afterEach, expect, it } from "vite-plus/test";
-import { err, ok, type Result } from "neverthrow";
+import { err, ok } from "neverthrow";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -10,7 +11,7 @@ import type { LogEntry } from "../../../../shared/log";
 import { serverMessageSchema, type ServerMessage } from "../../../../shared/ws";
 import type { RunnerNotice } from "../../../../shared/ipc";
 import type {
-  AgentError,
+  AgentPort,
   CompleteParams,
 } from "../../../../runner/modules/conversation/domain/agent-port";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
@@ -26,7 +27,7 @@ import { createConversationDependencies } from "./dependencies";
 import { createStockDependencies } from "../../stock/adapter/dependencies";
 import { createWorkspaceDependencies } from "../../workspace/adapter/dependencies";
 
-type Completion = Result<{ text: string; inputTokens: number; outputTokens: number }, AgentError>;
+type Completion = Awaited<ReturnType<AgentPort["complete"]>>;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -135,6 +136,7 @@ async function fixture() {
   const idle = (id: string) =>
     expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
   return {
+    sqlite: database.sqlite,
     clock,
     logs,
     titles,
@@ -250,8 +252,10 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
   await expect.poll(() => f.titles.length).toBe(1);
   expect(f.titles[0]!.params).toEqual({
     model: "small",
-    provider: "claude",
+    agent: "claude",
+    apiProvider: null,
     purpose: "title",
+    conversationId: id,
     title: "会話の題名を作る",
     system,
     prompt: framed(lead + "😀".repeat(2000 - Array.from(lead).length)),
@@ -259,10 +263,57 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
   });
   await f.idle(id);
   expect(await f.shown(id)).toEqual(shownAs(provisional));
+  await f.clock.advance(10);
+  const boundary = f.clock.now() - 30 * 86400000;
+  for (const createdAt of [boundary - 1, boundary]) {
+    f.sqlite
+      .prepare(
+        "INSERT INTO completion_usage(id,agent,purpose,input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens,created_at) VALUES (?, 'codex', 'task_category', 1, 0, 0, 0, ?)",
+      )
+      .run(String(createdAt), createdAt);
+  }
   f.titles[0]!.reply(
-    ok({ text: "在庫の引き当てが二重になる原因の調査", inputTokens: 1, outputTokens: 1 }),
+    ok({
+      text: "在庫の引き当てが二重になる原因の調査",
+      model: "haiku",
+      usage: {
+        inputTokens: 1,
+        outputTokens: 4,
+        cacheCreationInputTokens: 2,
+        cacheReadInputTokens: 3,
+      },
+      costUsd: 0.15,
+    }),
   );
   await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の引き当てが二重になる原因の調査"));
+  expect(f.sqlite.prepare("SELECT * FROM completion_usage ORDER BY created_at").all()).toEqual([
+    {
+      id: String(boundary),
+      agent: "codex",
+      model: null,
+      purpose: "task_category",
+      conversation_id: null,
+      input_tokens: 1,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      cost_usd: null,
+      created_at: boundary,
+    },
+    {
+      id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+      agent: "claude",
+      model: "haiku",
+      purpose: "title",
+      conversation_id: id,
+      input_tokens: 1,
+      output_tokens: 4,
+      cache_creation_input_tokens: 2,
+      cache_read_input_tokens: 3,
+      cost_usd: 0.15,
+      created_at: f.clock.now(),
+    },
+  ]);
   await expect
     .poll(() => f.notices)
     .toContainEqual({
@@ -303,6 +354,7 @@ it("題名の要約が失敗すると、題名は指示の 1 行目の先頭 40 
     ]);
   await f.idle(id);
   expect(await f.shown(id)).toEqual(shownAs(provisional));
+  expect(f.sqlite.prepare("SELECT * FROM completion_usage").all()).toEqual([]);
 });
 
 it("題名の要約が 30 秒以内に返らないと、呼び出しを中断し、題名は指示の 1 行目の先頭 40 文字のまま残る", async () => {
@@ -327,8 +379,9 @@ it("題名の要約が 30 秒以内に返らないと、呼び出しを中断し
         error: new Error("会話の題名の要約が 30 秒以内に終わりませんでした。"),
       },
     ]);
-  f.titles[0]!.reply(ok({ text: "遅れて届いた要約", inputTokens: 1, outputTokens: 1 }));
+  f.titles[0]!.reply(ok(completion("遅れて届いた要約", 1, 1)));
   expect(await f.shown(id)).toEqual(shownAs(provisional));
+  expect(f.sqlite.prepare("SELECT * FROM completion_usage").all()).toEqual([]);
 });
 
 it("2 通目からの指示を送っても、要約を呼び直さず、会話の題名は最初の指示の要約のまま変わらない", async () => {
@@ -339,7 +392,7 @@ it("2 通目からの指示を送っても、要約を呼び直さず、会話�
   await f.idle(id);
   expect(await f.send(id, "続けて、引き当ての処理を直して")).toEqual(delivered);
   await f.idle(id);
-  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+  f.titles[0]!.reply(ok(completion("在庫の調査", 1, 1)));
   await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の調査"));
   expect(await f.send(id, "テストも足して")).toEqual(delivered);
   await f.idle(id);
@@ -356,7 +409,7 @@ it("要約が届いた時点の題名が仮の題名と違うときは、要約�
   await expect.poll(() => f.titles.length).toBe(1);
   await f.idle(id);
   f.rename(id, "手で付けた題名");
-  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+  f.titles[0]!.reply(ok(completion("在庫の調査", 1, 1)));
   await f.shutdown();
   expect(await f.shown(id)).toEqual(shownAs("手で付けた題名"));
 });
@@ -461,7 +514,7 @@ it("保存済みの題名と同じ題名を送ると、何も書かずに同じ�
     status: 200,
     body: { title: provisional },
   });
-  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+  f.titles[0]!.reply(ok(completion("在庫の調査", 1, 1)));
 
   await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の調査"));
 });
@@ -475,7 +528,7 @@ it("開発者が題名を変えた会話では、題名が仮の題名と同じ�
   await f.changeTitle(id, "決済 API のリトライ上限");
   await f.changeTitle(id, provisional);
 
-  f.titles[0]!.reply(ok({ text: "在庫の調査", inputTokens: 1, outputTokens: 1 }));
+  f.titles[0]!.reply(ok(completion("在庫の調査", 1, 1)));
   await f.shutdown();
 
   expect(await f.shown(id)).toEqual(shownAs(provisional));
@@ -529,4 +582,34 @@ it("スレッドの題名を変えると、親の会話のスレッドの一覧�
       conversation_id: parent,
       parts: ["threads"],
     });
+});
+
+it("利用量を書けなくても題名を更新し、記録の失敗をログに残す", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  await f.send(id, first);
+  await expect.poll(() => f.titles.length).toBe(1);
+  f.sqlite.exec("DROP TABLE completion_usage");
+  f.titles[0]!.reply(
+    ok({
+      text: "在庫の調査",
+      model: null,
+      usage: {
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+      costUsd: null,
+    }),
+  );
+  await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の調査"));
+  expect(f.logs.filter((l) => l.component === "runner.agent" && l.level === "warn")).toEqual([
+    {
+      component: "runner.agent",
+      level: "warn",
+      message: "アプリの AI 呼び出しの利用量を保存できませんでした。",
+      error: expect.any(Error),
+    },
+  ]);
 });

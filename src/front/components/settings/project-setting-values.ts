@@ -1,9 +1,12 @@
 import {
+  providerName,
+  providerOptions,
+  type AgentModels,
   claudeModelList,
-  providerNames,
-  providerSchema,
+  agentNames,
+  agentSchema,
   type ModelInfo,
-} from "../../../shared/provider";
+} from "../../../shared/agent";
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
 import type { FieldDef, FieldValue } from "../../buffer/line";
 
@@ -20,16 +23,31 @@ const options = (entries: [string, string][]) =>
 
 export const projectSettings: readonly Setting[] = [
   {
-    key: "provider",
+    key: "agent",
     field: (project) => ({
-      label: "プロバイダー",
+      label: "エージェント",
       type: "choice",
-      value: project.provider,
-      options: options(
-        providerSchema.options.map((provider) => [provider, providerNames[provider]]),
-      ),
+      value: project.agent,
+      options: options(agentSchema.options.map((agent) => [agent, agentNames[agent]])),
       editable: true,
     }),
+  },
+  {
+    key: "apiProvider",
+    field: (project) =>
+      project.agent === "dsh"
+        ? {
+            label: "API プロバイダー",
+            type: "choice",
+            value: project.apiProvider ?? "",
+            editable: true,
+          }
+        : {
+            label: "API プロバイダー",
+            type: "text",
+            value: providerName(project.agent, null),
+            editable: false,
+          },
   },
   {
     key: "model",
@@ -38,11 +56,12 @@ export const projectSettings: readonly Setting[] = [
       type: "choice",
       value: project.model ?? "",
       options: options([
-        ["", `${providerNames[project.provider]} の既定`],
-        ...(project.provider === "claude" ? claudeModelList : (models ?? [])).map(
-          (model): [string, string] => [model.id, model.displayName],
-        ),
-        ...(project.provider === "codex" && models === undefined && project.model
+        ["", `${agentNames[project.agent]} の既定`],
+        ...(project.agent === "claude"
+          ? claudeModelList
+          : (models ?? []).filter((m) => m.apiProvider === project.apiProvider)
+        ).map((model): [string, string] => [model.id, model.displayName]),
+        ...(project.agent !== "claude" && models === undefined && project.model
           ? [[project.model, project.model] as [string, string]]
           : []),
       ]),
@@ -153,8 +172,20 @@ export function projectField(
   setting: Setting,
   project: ProjectSettings,
   models?: ModelInfo[],
+  providers?: AgentModels["apiProviders"],
+  dshReady = false,
 ): FieldDef {
-  return { name: `project.${project.id}.${setting.key}`, ...setting.field(project, models) };
+  const field: FieldDef = {
+    name: `project.${project.id}.${setting.key}`,
+    ...setting.field(project, models),
+  };
+  if (setting.key === "agent" && !dshReady)
+    field.options = field.options?.map((item) =>
+      item.value === "dsh" ? { ...item, disabled: true } : item,
+    );
+  if (setting.key === "apiProvider" && project.agent === "dsh")
+    field.options = providerOptions(providers);
+  return field;
 }
 
 const fieldName = /^project\.(.+)\.([^.]+)$/;
@@ -172,6 +203,10 @@ export function projectPatch(
   const patch = { [setting.key]: setting.toPatch ? setting.toPatch(value) : value };
   return {
     id: match[1],
-    patch: (setting.key === "provider" ? { ...patch, model: null } : patch) as ProjectPatch,
+    patch: (setting.key === "agent"
+      ? { ...patch, model: null, ...(value === "dsh" ? {} : { apiProvider: null }) }
+      : setting.key === "apiProvider"
+        ? { ...patch, model: null }
+        : patch) as ProjectPatch,
   };
 }

@@ -3,7 +3,7 @@ import type {
   WorkspaceProject,
   WorkspaceTarget,
 } from "../../../../shared/api/workspaces";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import type { Result } from "neverthrow";
 import type { ProjectPatch, ProjectSettings } from "../../../../shared/api/project";
 import type { DirectoryListing } from "./path-candidates";
@@ -90,8 +90,9 @@ export type ProjectDependencies = {
   stop(projectId: string): Promise<Result<string[], ProjectError>>;
   reserve(projectId: string): Result<{ release(): void }, ProjectError>;
   changed(projectId: string, membershipChanged?: boolean): Promise<void>;
-  verifyProviderSupport(): Promise<Result<void, ProjectError>>;
-  models(provider: Provider): Promise<Response>;
+  dshReady(): Promise<Result<boolean, ProjectError>>;
+  verifyAgentSupport(): Promise<Result<void, ProjectError>>;
+  models(agent: Agent): Promise<Response>;
   notifications?: {
     dismissProject(id: string, at: number): void;
     restoreProject(id: string): void;

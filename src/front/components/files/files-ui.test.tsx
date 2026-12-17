@@ -6,6 +6,7 @@ import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import type { Event, Snapshot } from "../../lib/conversation/types";
+import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
@@ -13,7 +14,10 @@ import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
 import { PositionStore } from "../../buffer/position-store";
 import type { StockApi } from "../../lib/stock/api";
-import { lineView } from "../../items/item-window.test-support";
+import type { StockItem } from "../../../shared/stock";
+import { formatStockInstructions } from "../../../shared/stock-message";
+import { itemTexts, lineView } from "../../items/item-window.test-support";
+import type { RunState } from "../../../shared/events";
 
 const data: Snapshot = {
   conversation: {
@@ -24,7 +28,8 @@ const data: Snapshot = {
     projectName: "shop",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     parentConversationId: null,
     worktree: null,
     runState: "idle",
@@ -73,9 +78,12 @@ function mount(
     scheduled?: Set<() => void>;
     mainWidth?: number;
     halfSecond?: Set<() => void>;
+    flash?: Set<() => void>;
     storage?: Map<string, string>;
     stock?: StockApi;
     other?: { id: string; title: string };
+    progress?: ProgressApi;
+    runState?: () => RunState;
   } = {},
   events: Event[] = [reply, diff],
 ) {
@@ -153,7 +161,10 @@ function mount(
         },
       });
     }
-    return Response.json({ ...fixture, conversation: { ...fixture.conversation, lastSeq } });
+    return Response.json({
+      ...fixture,
+      conversation: { ...fixture.conversation, lastSeq, runState: watchers.runState?.() ?? "idle" },
+    });
   });
   let text = "const a = 1;\nconst b = 2;\n";
   const api: FilesApi = {
@@ -228,6 +239,11 @@ function mount(
           callbacks.add(fn);
           return () => callbacks.delete(fn);
         }
+        if (ms === 1500 && watchers.flash) {
+          const callbacks = watchers.flash;
+          callbacks.add(fn);
+          return () => callbacks.delete(fn);
+        }
         if (ms === 500 && watchers.halfSecond) {
           const callbacks = watchers.halfSecond;
           callbacks.add(fn);
@@ -244,7 +260,15 @@ function mount(
       },
     },
     () => socket,
-    { files: api, stock: watchers.stock, mainWidth: () => watchers.mainWidth ?? 0 },
+    {
+      files: api,
+      stock: watchers.stock,
+      mainWidth: () => watchers.mainWidth ?? 0,
+      progress: watchers.progress && {
+        api: watchers.progress,
+        storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      },
+    },
   );
   const stop = workspace.start();
   socket.onopen?.();
@@ -1251,16 +1275,17 @@ test("x で開くのが 404 のほかの理由で失敗すると、その文を�
   }
 });
 
-test("（US-077）Markdownは整えた表示で開き、記号はカーソル行にだけ出る", async () => {
+test("（US-077）Markdownは整えた表示で開き、記号は選択がかかる行にだけ出る", async () => {
   const app = mount({}, "/conversations/c1/file?path=README.md&line=3");
   try {
     const file = await buffer(/README.md.*読み取り専用/, "**bold**");
     const lines = () =>
       Array.from(file.contentDOM.querySelectorAll(".cm-line"), (line) => line.textContent);
-    const preview = ["Intro", "", "A **bold** word.", "[画像: diagram]"];
+    const preview = ["Intro", "", "A bold word.", "[画像: diagram]"];
     expect(caret(file)).toMatchObject({ line: 3 });
     await waitFor(() => expect(lines()).toEqual(preview));
     select(file, "# Intro");
+    key(file, "v");
     await waitFor(() =>
       expect(lines()).toEqual(["# Intro", "", "A bold word.", "[画像: diagram]"]),
     );
@@ -1305,7 +1330,7 @@ test("（US-077）画像の記法を含む Markdown のファイルを開くと�
       ["変更前", "/api/conversations/c1/files/image?path=docs%2Fguide%2Fimages%2Fbefore.png", null],
       ["変更後", "/api/local-images?path=%2FUsers%2Fme%2F.cache%2Fafter.png", null],
     ]);
-    expect(lineTexts().slice(0, 3)).toEqual(["# 手順", "[画像: 変更前] [画像: 変更後]", "次の行"]);
+    expect(lineTexts().slice(0, 3)).toEqual(["手順", "[画像: 変更前] [画像: 変更後]", "次の行"]);
     const cellImage = file.contentDOM.querySelector<HTMLImageElement>(
       '.cm-md-cell-image img[alt="表"]',
     )!;
@@ -1724,7 +1749,7 @@ test.each(["通知", "再接続"])(
   },
 );
 
-test("自動リンクはカーソル行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
+test("自動リンクは選択がかかる行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
   const content = [
     "# Links",
     "<https://fixture.test/docs>",
@@ -1748,8 +1773,10 @@ test("自動リンクはカーソル行以外で山括弧を隠し、インラ�
     expect(rendered()[3].textContent).toBe("読む");
     expect(rendered()[4].textContent).toBe("参照リンク");
     select(file, "<https://fixture.test/docs>");
+    key(file, "v");
     expect(caret(file).line).toBe(2);
     expect(rendered()[1].textContent).toBe("<https://fixture.test/docs>");
+    key(file, "Escape");
     select(file, "# Links");
     expect(caret(file).line).toBe(1);
     expect(
@@ -2657,6 +2684,323 @@ test("（US-049）~/ のパスで開く横のファイルの読み込みを待�
       "~/memo/suite.markdown",
       "/home/me/memo/suite.markdown",
     ]);
+  } finally {
+    app.close();
+  }
+});
+
+test("引用した箇所のファイルを開くと、開いた行から引用の終わりの行までに 1.5 秒色が付く", async () => {
+  const flash = new Set<() => void>();
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2", { flash });
+  try {
+    const view = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const flashed = () =>
+      Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) => line.textContent);
+    const opened = flashed();
+
+    act(() => flash.forEach((clear) => clear()));
+
+    expect({ opened, afterward: flashed() }).toEqual({
+      opened: ["const a = 1;", "const b = 2;"],
+      afterward: [],
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("引用した箇所のファイルを開いたまま、ストックの一覧の同じ引用で Enter を押すと、範囲にもう一度 1.5 秒色が付く", async () => {
+  const stocked: StockItem = {
+    id: "s3",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "定数をまとめて",
+    quote: {
+      kind: "file",
+      mode: "line",
+      text: "const a = 1;\nconst b = 2;",
+      path: "src/order.ts",
+      start: { line: 1, col: 0 },
+      end: { line: 2, col: 12 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const flash = new Set<() => void>();
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2", {
+    stock: stockApi({ list: async () => [stocked] }),
+    flash,
+  });
+  try {
+    const view = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const flashed = () =>
+      Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) => line.textContent);
+    const first = [...flash];
+    await act(async () => app.controller.run("stock.list"));
+    const list = await screen.findByRole("region", { name: /^ストック: / });
+    await within(list).findByText(/定数をまとめて/);
+    await act(async () => {
+      app.controller.focus("right");
+      app.controller.place(
+        "right",
+        app.controller.windowLines("right").findIndex((line) => line.id === "s3"),
+        0,
+      );
+    });
+
+    await act(async () => app.controller.open());
+    await waitFor(() =>
+      expect(app.controller.snapshot().notice?.message).toBe(
+        "引用した箇所へ移りました。Ctrl+o で戻ります",
+      ),
+    );
+    act(() => first.filter((clear) => flash.has(clear)).forEach((clear) => clear()));
+    const again = await waitFor(() => {
+      expect(flashed()).not.toEqual([]);
+      return flashed();
+    });
+    act(() => [...flash].forEach((clear) => clear()));
+
+    expect({ again, afterward: flashed() }).toEqual({
+      again: ["const a = 1;", "const b = 2;"],
+      afterward: [],
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-093）タイムラインを開いたまま同じ会話のファイルの表示へ移っても、AI の作業が終わると概要の現状から「(作業中)」が外れる", async () => {
+  let runState: RunState = "working";
+  const progress: ProgressApi = async () => ({
+    conversationId: "c1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 1,
+        purpose: "注文 CSV の文字化けを直す",
+        status: "書き出しの正常系が終わった",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  });
+  const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
+  try {
+    await buffer("会話: 予約", "詳しくは");
+    act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
+    const status = () =>
+      itemTexts(
+        within(screen.getByRole("region", { name: "タイムライン" })).getByRole("listbox"),
+      )[2];
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order.ts.*読み取り専用/, "const a");
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+
+    runState = "idle";
+    app.receive({
+      topic: "conversation:c1",
+      seq: 3,
+      type: "state",
+      payload: { run_state: "idle", stop_reason: null, resets_at: null },
+    });
+
+    await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
+  } finally {
+    app.close();
+  }
+});
+
+test("送った指示のファイルの引用の囲みで Enter を押すと、ファイルを開いて引用した行に色を付け、Ctrl+o で囲みの行へ戻る", async () => {
+  const quote = {
+    kind: "file" as const,
+    mode: "line" as const,
+    text: "const a = 1;\nconst b = 2;",
+    path: "src/order.ts",
+    start: { line: 1, col: 0 },
+    end: { line: 2, col: 12 },
+  };
+  const sent: StockItem = {
+    id: "s1",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "定数をまとめて",
+    quote,
+    state: "sent",
+    stale: false,
+    sentAt: 1,
+    sentSeq: 2,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const message: Event = {
+    type: "user_message",
+    seq: 2,
+    createdAt: 5,
+    payload: { text: formatStockInstructions([sent]), images: [], origin: "stock" },
+  } as Event;
+  const app = mount(
+    {},
+    "/conversations/c1",
+    { stock: stockApi({ list: async () => [sent] }), flash: new Set() },
+    [reply, message],
+  );
+  try {
+    const main = await buffer(/^会話: /, "> const a = 1;");
+    await waitFor(() =>
+      expect(app.controller.windowLines("main").some((line) => line.quoteCard)).toBe(true),
+    );
+    const line = Array.from({ length: main.state.doc.lines }, (_, index) =>
+      main.state.doc.line(index + 1),
+    ).find((entry) => entry.text === "> const b = 2;")!;
+    act(() => {
+      main.focus();
+      main.dispatch({ selection: { anchor: line.from } });
+    });
+
+    key(main, "Enter");
+    const file = await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    const opened = {
+      url: app.url(),
+      flashed: Array.from(
+        file.contentDOM.querySelectorAll(".cm-quote-flash"),
+        (row) => row.textContent,
+      ),
+      notice: app.controller.snapshot().notice?.message,
+    };
+    await act(async () => {
+      fireEvent.keyDown(file.contentDOM, { key: "o", ctrlKey: true });
+    });
+
+    await waitFor(() =>
+      expect({ opened, back: app.controller.currentLine("main")?.text }).toEqual({
+        opened: {
+          url: "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2",
+          flashed: ["const a = 1;", "const b = 2;"],
+          notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
+        },
+        back: "> const b = 2;",
+      }),
+    );
+  } finally {
+    app.close();
+  }
+});
+
+test("ファイルの画面からストックの一覧の会話の引用で Enter を押すと、会話を開いて引用の始まりから終わりまでの行に色が付く", async () => {
+  const stocked: StockItem = {
+    id: "s2",
+    conversationId: "c1",
+    kind: "instruction",
+    text: "言い回しを揃えて",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: "最初の行です。\n詳しくは (`src/order.ts:2`) です。",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 1, col: 3 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1", {
+    stock: stockApi({ list: async () => [stocked] }),
+    flash: new Set(),
+  });
+  try {
+    await buffer(/src\/order.ts.*読み取り専用/, "const b");
+    await act(async () => app.controller.run("stock.list"));
+    const list = await screen.findByRole("region", { name: /^ストック: / });
+    const row = await within(list).findByText(/言い回しを揃えて/);
+    await act(async () => {
+      app.controller.focus("right");
+      app.controller.place(
+        "right",
+        app.controller.windowLines("right").findIndex((line) => line.id === "s2"),
+        0,
+      );
+    });
+    expect(row).toBeVisible();
+
+    await act(async () => app.controller.open());
+    const main = await buffer(/^会話: /, "最後の行です。");
+
+    await waitFor(() =>
+      expect({
+        flashed: Array.from(
+          main.contentDOM.querySelectorAll(".cm-quote-flash"),
+          (line) => line.textContent,
+        ),
+        notice: app.controller.snapshot().notice?.message,
+      }).toEqual({
+        flashed: ["最初の行です。", "詳しくは (src/order.ts:2) です。"],
+        notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
+      }),
+    );
+  } finally {
+    app.close();
+  }
+});
+
+test("（US-093）タイムラインを開いたまま同じ会話のファイルの表示にいるあいだに配信が切れ、その間に AI の作業が終わっても、つながり直すと概要の現状から「(作業中)」が外れる", async () => {
+  let runState: RunState = "working";
+  const progress: ProgressApi = async () => ({
+    conversationId: "c1",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 1,
+        purpose: "注文 CSV の文字化けを直す",
+        status: "書き出しの正常系が終わった",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  });
+  const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
+  try {
+    await buffer("会話: 予約", "詳しくは");
+    act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
+    const status = () =>
+      itemTexts(
+        within(screen.getByRole("region", { name: "タイムライン" })).getByRole("listbox"),
+      )[2];
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order.ts.*読み取り専用/, "const a");
+    await waitFor(() => expect(status()).toBe("現状  (作業中) 書き出しの正常系が終わった"));
+
+    app.disconnect();
+    runState = "idle";
+    app.reconnect();
+
+    await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
   } finally {
     app.close();
   }

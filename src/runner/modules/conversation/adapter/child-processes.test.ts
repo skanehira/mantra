@@ -200,3 +200,35 @@ it.each([
     }
   },
 );
+
+it("記録した PID の DeepSeek Harness は ACP とヘッドレスの両方を止め、別のプロファイルや CLI は残す", async () => {
+  const state = mkdtempSync(join(tmpdir(), "sukuna-dsh-children-"));
+  const bin = "/work/dsh/apps/cli/lib/bin.js";
+  const processes = [
+    [process.execPath, bin, "--profile", "acp", "--patch", "/state/p.yml"],
+    [process.execPath, bin, "--profile", "headless", "--json", "--patch", "/state/q.yml", "題名"],
+    [process.execPath, bin, "--profile", "web"],
+    [process.execPath, "/other/lib/bin.js", "--profile", "acp"],
+    ["/bin/echo", bin, "--profile", "acp"],
+  ];
+  const signals: unknown[] = [];
+  const manager = new ChildProcesses(state, {
+    command: async (pid) => processes[pid - 1] ?? [],
+    kill: (pid, signal) => {
+      signals.push([pid, signal]);
+    },
+    wait: async () => {},
+  });
+  try {
+    writeFileSync(join(state, "runner/children"), "1\n2\n3\n4\n5\n");
+    await manager.cleanup();
+    expect(signals).toEqual([
+      [1, "SIGTERM"],
+      [2, "SIGTERM"],
+      [1, "SIGKILL"],
+      [2, "SIGKILL"],
+    ]);
+  } finally {
+    rmSync(state, { recursive: true, force: true });
+  }
+});

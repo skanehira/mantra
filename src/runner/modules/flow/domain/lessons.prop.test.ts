@@ -1,6 +1,13 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect, it } from "vite-plus/test";
-import { validateConsolidation, lessonGroups, extractionPrompt, parseCandidates } from "./lessons";
+import {
+  validateConsolidation,
+  lessonGroups,
+  extractionPrompt,
+  consolidationPrompt,
+  consolidationTooLarge,
+  parseCandidates,
+} from "./lessons";
 
 const fields = {
   kind: "scope",
@@ -52,7 +59,6 @@ it.each([
   ["知らない候補", [attach, discard, { ...discard, candidate: "c" }]],
   ["寄せ先が無い", [{ ...attach, lesson: "missing" }, discard]],
   ["直す先が無い", [attach, discard, { op: "revise", lesson: "other", statement: "別の文" }]],
-  ["種類が違う", [{ ...fields, op: "create", candidates: ["a"], kind: "misunderstood" }, discard]],
   ["空の教訓", [attach, discard, { op: "create", candidates: [], ...fields }]],
 ] as const)("まとめる操作で %s ときは組を丸ごと拒む", (_, actions) => {
   expect(validateConsolidation(JSON.stringify(actions), group, [lesson]).isErr()).toBe(true);
@@ -67,20 +73,47 @@ it.each([
   );
 });
 
-it("急ぎは high がある種類の全候補を受け取った順に 100 件ずつまとめる", () => {
+it("種類を問わず受け取った順に 100 件ずつまとめ、急ぎは high の候補だけをまとめる", () => {
   const rows = Array.from({ length: 101 }, (_, i) => ({ ...candidate, id: String(i) }));
   const urgent = { ...rows[100], urgency: "high" } as const;
   const other = { ...candidate, id: "other", kind: "ignored_fact" } as const;
-  const pending = [...rows.slice(0, 100), other, urgent];
-  expect(lessonGroups(pending, true)).toEqual([rows.slice(0, 100), [urgent]]);
-  expect(lessonGroups(pending, false)).toEqual([rows.slice(0, 100), [urgent], [other]]);
+  const pending = [...rows.slice(0, 99), other, urgent];
+  expect(lessonGroups(pending, false)).toEqual([[...rows.slice(0, 99), other], [urgent]]);
+  expect(lessonGroups(pending, true)).toEqual([[urgent]]);
 });
 
-it("急ぎの再試行では high が残っていない種類から失敗した候補だけを選ぶ", () => {
+it("急ぎの再試行では、high の候補と前の急ぎの回で失敗した候補を選ぶ", () => {
   const failed = { ...candidate, id: "failed" };
   const recent = { ...candidate, id: "new" };
-  const retry = new Set([failed.id]);
-  expect(lessonGroups([failed, recent], true, retry)).toEqual([[failed]]);
+  const urgent = { ...candidate, id: "urgent", urgency: "high" } as const;
+  expect(lessonGroups([failed, recent, urgent], true, new Set([failed.id]))).toEqual([
+    [failed, urgent],
+  ]);
+});
+
+it("（US-089）まとめる AI が種類の違う候補を 1 つの教訓に寄せると、その組は反映され、教訓の種類は変わらない", () => {
+  const mixed = [
+    { id: "a", projectId: "p", kind: "scope" },
+    { id: "b", projectId: "p", kind: "excess" },
+    { id: "c", projectId: "p", kind: "mechanical" },
+  ] as const;
+  const create = { ...fields, op: "create", candidates: ["a", "b"] };
+  const other = { ...attach, candidate: "c" };
+  const misunderstood = { ...lesson, kind: "misunderstood" } as const;
+  expect(
+    validateConsolidation(JSON.stringify([create, other]), mixed, [misunderstood])._unsafeUnwrap(),
+  ).toEqual([create, other]);
+});
+
+it("まとめる AI には、種類を問わず教訓の文と場面と、プロジェクトの教訓のプロジェクトの名前だけを渡す", () => {
+  const harness = { ...lesson, id: "H", target: "harness", project: null } as const;
+  const prompt = consolidationPrompt([], [lesson, harness]);
+  expect(prompt.split("既存の教訓\n").at(-1)).toBe(
+    JSON.stringify([
+      { id: "L", statement: "範囲を守る", appliesWhen: "着手前", project: "在庫" },
+      { id: "H", statement: "範囲を守る", appliesWhen: "着手前" },
+    ]),
+  );
 });
 
 it("空文、文字数超過、読み取り範囲外の候補だけを捨て、記録の依頼は急ぎにする", () => {
@@ -165,7 +198,7 @@ it("既知の形式の鍵とメールアドレスを候補と教訓で伏せる"
   ).toEqual([attach, discard, { ...revise, appliesWhen: "連絡先が [非公開] のとき" }]);
 });
 
-it("会話の本文に開発者の指示だけを送信時の番号で残す", () => {
+it("会話の本文に開発者の発言と sukuna が送った発言を、記録の種類を分けて送信時の番号で残す", () => {
   const inputs = [
     "developer",
     "queued",
@@ -187,7 +220,7 @@ it("会話の本文に開発者の指示だけを送信時の番号で残す", (
     })),
   );
   expect(prompt.split("会話の本文\n").at(-1)).toBe(
-    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text",
+    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text\n6 sukuna_message flow\n7 sukuna_message resume\n8 sukuna_message finish_proposal\n9 sukuna_message question_rewrite",
   );
 });
 
@@ -243,4 +276,24 @@ it("プロジェクトをまたいだ操作でも、渡していない候補の 
   expect(validateConsolidation(JSON.stringify([op]), group, [lesson])._unsafeUnwrapErr()).toBe(
     "候補の ID が重複しているか、存在しません。",
   );
+});
+
+it("sukuna が足した指示は、会話の本文の前に先頭の 50,000 文字までを渡す", () => {
+  const prompt = extractionPrompt(
+    { projectName: "在庫", kind: "chat", issueTitle: null },
+    null,
+    [],
+    "指" + "a".repeat(50000),
+  );
+  expect(prompt.split("sukuna が足した指示\n").at(-1)).toBe(
+    "指" + "a".repeat(49999) + "\n会話の本文\n",
+  );
+});
+
+it.each([
+  [400000, false],
+  [400001, true],
+])("渡す教訓の文と場面の合計が %i 文字なら、多すぎるかは %s", (length, expected) => {
+  const statement = "あ".repeat(length - 2);
+  expect(consolidationTooLarge([{ ...lesson, statement, appliesWhen: "場面" }])).toBe(expected);
 });

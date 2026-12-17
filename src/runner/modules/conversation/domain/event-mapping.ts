@@ -1,5 +1,5 @@
 import type { ConversationEvent } from "../../../../shared/events";
-import type { AgentOutput } from "./agent-port";
+import type { AgentOutput, TokenUsage } from "./agent-port";
 function cut(text: string, limit: number): string {
   const encoded = new TextEncoder().encode(text);
   if (encoded.length <= limit) return text;
@@ -15,6 +15,15 @@ function cutInput(value: unknown): unknown {
   return value;
 }
 type ToolResultOutput = Extract<AgentOutput, { kind: "tool_result" }>;
+function tokenCounts(usage: TokenUsage) {
+  return {
+    input_tokens: usage.inputTokens,
+    output_tokens: usage.outputTokens,
+    cache_creation_input_tokens: usage.cacheCreationInputTokens,
+    cache_read_input_tokens: usage.cacheReadInputTokens,
+  };
+}
+
 export function subagentEvent(
   output: Extract<AgentOutput, { kind: "subagent_started" | "subagent_ended" }>,
   agentToolUseId: string | null,
@@ -48,6 +57,9 @@ export function subagentEvent(
       status: output.status,
       summary,
       truncated: summary !== output.summary,
+      ...(output.tokens && {
+        tokens: { agent: output.tokens.agent, ...tokenCounts(output.tokens) },
+      }),
       usage: output.usage && {
         total_tokens: output.usage.totalTokens,
         tool_uses: output.usage.toolUses,
@@ -161,12 +173,7 @@ export function outputEvents(output: AgentOutput): ConversationEvent[] {
           type: "turn_end",
           payload: {
             subtype: output.subtype,
-            usage: {
-              input_tokens: output.usage.inputTokens,
-              output_tokens: output.usage.outputTokens,
-              cache_creation_input_tokens: output.usage.cacheCreationInputTokens,
-              cache_read_input_tokens: output.usage.cacheReadInputTokens,
-            },
+            usage: tokenCounts(output.usage),
             cost_usd: output.costUsd,
             duration_ms: output.durationMs,
             permission_denials: output.permissionDenials,

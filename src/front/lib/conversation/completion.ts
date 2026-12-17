@@ -55,7 +55,7 @@ export class ConversationCompletion {
     return release;
   }
 
-  providerChanged(id: string): void {
+  agentChanged(id: string): void {
     const skills = this.skills(id);
     skills.list = { commands: null, failure: null };
     this.stopSkills(skills);

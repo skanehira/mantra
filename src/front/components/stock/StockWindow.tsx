@@ -5,7 +5,7 @@ import type { PublishResponse } from "../../../shared/api/pr";
 import { firstKeys } from "../../buffer/hints";
 import { BufferControllerContext, type BufferController } from "../../buffer/controller";
 import type { Quote, StockItem } from "../../../shared/stock";
-import { providerNames } from "../../../shared/provider";
+import { destinationName } from "../../../shared/agent";
 import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
 import { quoteSummary } from "../../lib/stock/quote";
@@ -140,10 +140,12 @@ export function StockWindow({
         rows.push({ kind: "note", text: `箇所を選び、${hints.join("、")}を書きます。` });
     }
     const destination = state.destination ?? {};
-    const provider = destination.provider ? providerNames[destination.provider] : undefined;
+    const agent = destination.agent
+      ? destinationName(destination.agent, destination.apiProvider)
+      : undefined;
     if (items.length)
       rows.push(
-        { kind: "section", text: `送る (送り先: ${title}${provider ? ` / ${provider}` : ""})` },
+        { kind: "section", text: `送る (送り先: ${title}${agent ? ` / ${agent}` : ""})` },
         {
           kind: "menu",
           text: `全部送る (${items.length} 件)`,

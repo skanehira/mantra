@@ -41,7 +41,7 @@ test("設定の画面で実装の同時実行の行に移って Ctrl+a で 1 増
     await expect(row.getByText("件まで", { exact: true })).toBeVisible();
   };
   await expectLimit("5");
-  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+  await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
   await moveToConcurrency(page);
   await expect(concurrency).toBeFocused();
   await capture(page, "設定の画面で実装の同時実行の行に移った");

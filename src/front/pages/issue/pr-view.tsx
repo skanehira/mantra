@@ -60,7 +60,13 @@ function location(query: string) {
   const line = Number(params.get("line"));
   const col = Number(params.get("col"));
   return path && (side === "old" || side === "new") && Number.isSafeInteger(line) && line > 0
-    ? { path, side, line, col: Number.isSafeInteger(col) && col >= 0 ? col : 0 }
+    ? {
+        path,
+        side,
+        line,
+        col: Number.isSafeInteger(col) && col >= 0 ? col : 0,
+        arrival: params.get("flash") === "1",
+      }
     : null;
 }
 
@@ -371,6 +377,7 @@ function PrReviewBody({
             ? { line: startLine, column: locationToOpen.col }
             : undefined
         }
+        arrival={locationToOpen?.arrival}
         ready={Boolean(data || error)}
         viewName={prView}
       />

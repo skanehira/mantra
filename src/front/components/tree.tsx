@@ -131,8 +131,9 @@ function Dot({ index }: { index: number }) {
   );
 }
 
-function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" }) {
+function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" | "統計" }) {
   const path = {
+    統計: "M3 21h18M6 17V11M11 17V5M16 17v-8M21 17v-4",
     改善案: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
     設定: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4",
     ヘルプ: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3v.2",
@@ -233,11 +234,13 @@ export function Tree({
   motion,
   schedule,
   improvements,
+  openStats,
 }: {
   store: InboxStore;
   route: Route;
   terminals: Pick<TreeTerminalActions, "open">;
   improvements?: ImprovementsStore;
+  openStats?: () => void;
 } & TreeMotion) {
   const controller = useContext(BufferControllerContext)!;
   const state = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
@@ -291,6 +294,7 @@ export function Tree({
     },
   });
   const improvementsLink = link("improvements", "/improvements");
+  const statsLink = link("stats", "/stats");
   const close = () => {
     setQuery(null);
     request("search");
@@ -635,6 +639,18 @@ export function Tree({
         <div
           className={`flex shrink-0 gap-1 p-2 [&_button]:flex-1 [&_button]:justify-center ${improvements ? "" : "border-t border-line"}`}
         >
+          <button
+            type="button"
+            {...statsLink}
+            onClick={() => {
+              if (openStats && current === "/stats") openStats();
+              else statsLink.onClick();
+              controller.focus("main");
+            }}
+          >
+            <Icon name="統計" />
+            統計
+          </button>
           <button type="button" {...link("settings", "/settings")}>
             <Icon name="設定" />
             設定

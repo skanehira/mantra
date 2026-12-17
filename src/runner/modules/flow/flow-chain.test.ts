@@ -206,3 +206,38 @@ it("子を持つ issue は精査の後で親になり、子の実装中にも設
     child: { state: "implementing", stages: ["triage", "impl"], started: ["triage", "impl"] },
   });
 });
+
+it("DeepSeek Harness のプロジェクトでは精査、設計、実装を同じ接続先で開く", async () => {
+  prepareRepository();
+  f.db
+    .update(projects)
+    .set({ agent: "dsh", apiProvider: "ollama-cloud" })
+    .where(eq(projects.id, "p"))
+    .run();
+  f.addIssue("issue", 42, { title: "予約の設計", state: "draft" });
+  await confirm("issue");
+  await expect.poll(() => state("issue")).toBe("design_review");
+  await expect
+    .poll(() => stages("issue").find(({ kind }) => kind === "design")?.runState)
+    .toBe("idle");
+  const submission = designSubmittedSchema.parse(
+    f.events("issue").find(({ type }) => type === "design_submitted")?.payload,
+  );
+  const approval = await f.link.call("POST", "/flow/issues/issue/design/approve", {
+    head_commit: submission.headCommit,
+  });
+  expect(approval._unsafeUnwrap().status).toBe(202);
+  await expect
+    .poll(() =>
+      f.agent.opened.map(({ agent, apiProvider, context }) => [
+        f.runner.runtime.store.get(context.conversationId)?.kind,
+        agent,
+        apiProvider,
+      ]),
+    )
+    .toEqual([
+      ["triage", "dsh", "ollama-cloud"],
+      ["design", "dsh", "ollama-cloud"],
+      ["impl", "dsh", "ollama-cloud"],
+    ]);
+});

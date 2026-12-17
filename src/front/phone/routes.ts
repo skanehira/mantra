@@ -9,7 +9,7 @@ export type PhoneScreen =
   | { kind: "search"; query: string }
   | { kind: "project"; id: string }
   | { kind: "conversation"; id: string; thread: string | null; tail: boolean; seq: number | null }
-  | { kind: "issue"; id: string; tail: boolean }
+  | { kind: "issue"; id: string; tail: boolean; seq: number | null }
   | { kind: "issue-new"; project: string }
   | { kind: "files"; scope: FileScope; query: string }
   | { kind: "file"; scope: FileScope; path: string; line: number | null }
@@ -30,6 +30,10 @@ export function phoneScreen(url: string): PhoneScreen {
   const route = parseRoute(url);
   const params = new URLSearchParams(route.query);
   const tail = params.get("tail") === "1";
+  const seq =
+    Number.isInteger(Number(params.get("seq"))) && params.has("seq")
+      ? Number(params.get("seq"))
+      : null;
   if (route.kind === "home")
     return route.tab === "projects" ? { kind: "projects" } : { kind: "inbox" };
   if (route.kind === "search") return { kind: "search", query: params.get("q") ?? "" };
@@ -42,12 +46,9 @@ export function phoneScreen(url: string): PhoneScreen {
       id: route.id,
       thread: route.thread ?? null,
       tail,
-      seq:
-        Number.isInteger(Number(params.get("seq"))) && params.has("seq")
-          ? Number(params.get("seq"))
-          : null,
+      seq,
     };
-  if (route.kind === "issue" && route.id) return { kind: "issue", id: route.id, tail };
+  if (route.kind === "issue" && route.id) return { kind: "issue", id: route.id, tail, seq };
   if (route.kind === "project" && route.id && route.view === "issue-new")
     return { kind: "issue-new", project: route.id };
   if ((route.kind === "project" || route.kind === "conversation") && route.id) {

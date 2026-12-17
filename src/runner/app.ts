@@ -28,15 +28,16 @@ import { stageInstructions } from "./modules/conversation/domain/stage-instructi
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
 import { createRunnerAllowMerge } from "./modules/flow/adapter/allow-merge-dependencies";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { createGitCli, createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
-import type { Provider } from "../shared/provider";
+import type { Agent, FixedAgent } from "../shared/agent";
 import { homedir } from "node:os";
-import { createHarness, readHarnessPlugin } from "./modules/settings/usecase/harness";
+import { runtimeHarness } from "./modules/conversation/usecase/run-options";
+import { createHarness } from "./modules/settings/usecase/harness";
 import type { HarnessGit } from "./modules/settings/domain/harness-git";
 import { createHarnessGit } from "./modules/settings/adapter/harness-git";
 import {
@@ -69,7 +70,14 @@ import {
 } from "../shared/workspace/owned-worktree-directory";
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
-import { ProviderRouter } from "./modules/conversation/adapter/provider-router";
+import { DshAcp } from "./modules/conversation/adapter/dsh-acp";
+import {
+  type CompletionUsage,
+  recordCompletionUsage,
+  recordingAgent,
+} from "./modules/conversation/usecase/record-completion-usage";
+import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
+import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -91,13 +99,15 @@ import { registerAskTool } from "./modules/recap/adapter/ask-tool";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { createAutoCloseStore } from "./modules/conversation/adapter/auto-close-store";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
+import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
+import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
 
 export async function startRunnerApp(options: {
   database: OpenedDatabase;
   environment: Environment;
   log: Logger;
   agent?: AgentPort;
-  cliHistories?: Record<Provider, CliHistoryPort>;
+  cliHistories?: Record<FixedAgent, CliHistoryPort>;
   clock?: Clock;
   uuid?: () => string;
   children?: ChildProcesses;
@@ -108,6 +118,7 @@ export async function startRunnerApp(options: {
   appBin?: string;
   git?: (gh: GhRunner) => RunnerGitPorts;
   harnessGit?: HarnessGit;
+  lessonGroupSize?: number;
 }) {
   const { environment: env, database, log } = options;
   const socket = await reserveRunnerSocket(env.socket);
@@ -137,7 +148,22 @@ export async function startRunnerApp(options: {
         : undefined;
     let histories =
       options.cliHistories ?? scriptedCliHistories(script?.cli_sessions ?? [], randomUUID);
-    const agent: AgentPort = options.agent ?? (script ? new ScriptedAgent(script) : realAgents());
+    const usageRecorder = {
+      id: ulid,
+      now: () => clock.now(),
+      save: (row: CompletionUsage, cutoff: number) => saveCompletionUsage(database.db, row, cutoff),
+      failed: (error: unknown) =>
+        log({
+          component: "runner.agent",
+          level: "warn",
+          message: "アプリの AI 呼び出しの利用量を保存できませんでした。",
+          error,
+        }),
+    };
+    const agent = recordingAgent(
+      options.agent ?? (script ? new ScriptedAgent(script) : realAgents()),
+      usageRecorder,
+    );
     function realAgents() {
       const claude = new ClaudeAgentSdk(
         undefined,
@@ -168,11 +194,12 @@ export async function startRunnerApp(options: {
             return path;
           }
         },
-        harnessIdentity: (path) => {
-          const plugin = readHarnessPlugin(harnessFiles.read(`${path}/.claude-plugin/plugin.json`));
-          if (!plugin) throw new Error(".claude-plugin/plugin.json を読めません");
-          return plugin;
-        },
+        listHarnessFiles: (directory) =>
+          harnessFiles
+            .list(directory)
+            .filter((file) =>
+              statSync(`${directory}/${file}`, { throwIfNoEntry: false })?.isFile(),
+            ),
         warn: (context, message, error) =>
           log({
             level: "warn",
@@ -184,7 +211,31 @@ export async function startRunnerApp(options: {
           }),
       });
       histories = options.cliHistories ?? { claude: claude.cliHistory, codex: codex.cliHistory };
-      return new ProviderRouter(claude, codex, clock);
+      const dshPath = () => store.dshPath();
+      const dsh = new DshAcp({
+        stateDir: env.directories.state,
+        home: homedir(),
+        env: process.env,
+        node: process.execPath,
+        clock,
+        dshPath,
+        id: randomUUID,
+        timelineMcp,
+        spawn: children.spawn,
+        previousDuration: (id) => store.statusLine(id)?.apiDurationMs ?? 0,
+        models: () => router.models("dsh"),
+        cachedModels: () => router.cachedDshModels(),
+        warn: (message, context) =>
+          log({
+            level: "warn",
+            component: "runner.agent",
+            message,
+            ...(context ? { conversation_id: context.conversationId } : {}),
+            ...(context?.issueId ? { issue_id: context.issueId } : {}),
+          }),
+      });
+      const router: AgentRouter = new AgentRouter(claude, codex, clock, dsh, dshPath);
+      return router;
     }
     const flowRepo = createStageRepository(database, () => clock.now());
     const allows = createFlowGate({
@@ -215,6 +266,24 @@ export async function startRunnerApp(options: {
           error,
         }),
     });
+    const borrowHarness = (agent: Agent) => {
+      const lease = harness.borrow();
+      if (!lease) return null;
+      try {
+        return {
+          harness: runtimeHarness(
+            lease.current,
+            agent,
+            (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+          ),
+          commit: lease.current.commit,
+          release: () => lease.release(),
+        };
+      } catch (error) {
+        lease.release();
+        throw error;
+      }
+    };
     const runtime: ConversationRuntime = new ConversationRuntime({
       canResume: (conversation) =>
         Promise.resolve(
@@ -229,7 +298,7 @@ export async function startRunnerApp(options: {
       toolImages: imageFiles,
       clock,
       commands,
-      harness: { borrow: () => harness.borrow(), samePath: sameRealPath },
+      harness: { borrow: borrowHarness, samePath: sameRealPath },
       autoClose: createAutoCloseStore(database.db, store),
       id: ulid,
       uuid: options.uuid ?? randomUUID,
@@ -282,19 +351,41 @@ export async function startRunnerApp(options: {
     const improvementChanged = (id: string) =>
       changes.publish({ kind: "improvement", improvement_id: id });
     let proposals: ReturnType<typeof createImprovementProposals> | undefined;
+    const lessonInstructions = (id: string) => {
+      const conversation = store.get(id);
+      if (!conversation) return null;
+      const lease = borrowHarness(conversation.agent);
+      try {
+        return runtime.runOptions.instructions(conversation, lease?.harness ?? null);
+      } finally {
+        lease?.release();
+      }
+    };
     const lessons = createLessonRound({
       repo: lessonRepo,
       clock,
       agent,
+      instructions: lessonInstructions,
       changed: () => changes.publish({ kind: "improvement_state" }),
       log: lessonLog,
-      propose: (targets, round, step) =>
-        proposals?.propose(targets, round, step) ?? Promise.resolve(null),
+      propose: (targets, round, step, review) =>
+        proposals?.propose(targets, round, step, review) ?? Promise.resolve(null),
+      criteria: (round, step) => proposals?.criteria(round, step) ?? Promise.resolve(null),
       watch: (round, step) => proposals?.watch(round, step) ?? Promise.resolve(null),
+      groupSize: options.lessonGroupSize,
+    });
+    const taskCategories = createTaskCategoryClassifier({
+      repo: createTaskCategoryRepository(() => database),
+      agent,
+      clock,
+      log: (message, error) =>
+        log({ level: "warn", component: "runner.task_categories", message, error }),
     });
     const titles = new TitleSummaries({
       store: runtime.store,
-      agent: options.titleAgent ?? agent,
+      agent: options.titleAgent
+        ? { complete: recordCompletionUsage(options.titleAgent, usageRecorder) }
+        : agent,
       clock,
       changed: (id) =>
         changes.publish({ kind: "conversation_parts", conversation_id: id, parts: ["title"] }),
@@ -310,10 +401,10 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions((_conversation, current) => issueInstructions(current));
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
-    runtime.runOptions.registerInstructions(({ provider }) => timelineInstructions(provider));
+    runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
-    runtime.runOptions.registerInstructions((_conversation, current) =>
-      harnessInstructions(current),
+    runtime.runOptions.registerInstructions(({ agent }, current) =>
+      harnessInstructions(current, agent),
     );
     runtime.subscribe((signal) => {
       if (signal.type === "autoClosed" || signal.type === "conversationClosed")
@@ -430,6 +521,20 @@ export async function startRunnerApp(options: {
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       refreshHarness: () => harness.refresh(),
       regenerate: (row, note) => proposals!.regenerate(row, note),
+      createIssue: (projectId, row, within) =>
+        issueOps
+          .createForImprovement(
+            projectId,
+            row.id,
+            {
+              title: row.title,
+              body: row.issueBody ?? "",
+              kind: row.issueKind ?? "enhancement",
+            },
+            within,
+          )
+          .map(({ number }) => ({ number }))
+          .mapErr((error) => error.message),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
     });
@@ -588,7 +693,7 @@ export async function startRunnerApp(options: {
         refreshHarnessAndWait: harness.refreshAndWait,
         improvements: createImprovementHandler({
           operations: improvementOps,
-          exists: (id) => improvementRepo.get(id) !== null,
+          kindOf: (id) => improvementRepo.get(id)?.kind ?? null,
           enabled: () => lessonRepo.enabled(),
           manual: () => lessons.manual(),
         }),
@@ -625,6 +730,7 @@ export async function startRunnerApp(options: {
       design,
       harness,
       lessons,
+      taskCategories,
       improvements: improvementOps,
       shutdown: async () => {
         socket.stopAccepting();
@@ -636,6 +742,7 @@ export async function startRunnerApp(options: {
           runtime.shutdown(),
           titles.stop(),
           lessons.stop(),
+          taskCategories.stop(),
           harness.stop(),
           improvementOps.idle(),
         ]);

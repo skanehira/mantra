@@ -22,7 +22,8 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
       projectName: "shop-api",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       parentConversationId: null,
       title: "在庫の戻し方",
       cwd: "/fixture/shop-api",
@@ -124,18 +125,6 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
           },
         });
       if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });
-      if (path === "/api/conversations/c1/recap")
-        return route.fulfill({
-          json: {
-            questions: [],
-            pendingPermission: null,
-            backgroundWait: null,
-            draft: { exists: false },
-            counts: { stock: 2, threads: 0, activeThreads: 0, queue: 0 },
-            lastReadSeq: 2,
-            lastPosition: null,
-          },
-        });
       if (path === "/api/conversations/c1/events")
         return route.fulfill({ json: { events, lastSeq: 2, hasMore: false } });
       if (path === "/api/conversations/c1/draft")

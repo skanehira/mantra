@@ -47,11 +47,15 @@ import { createSettingsApi, createSettingsStore } from "./lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-workspace";
 import { createProjectUsageApi } from "./lib/project-usage-api";
 import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
+import type { ImprovementCheck } from "./lib/improvement-check";
 import {
   loadImprovementsScreen,
   type ImprovementsPlace,
 } from "./pages/improvements/improvements-page";
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
+import { createStatsScreens } from "./lib/stats-workspace";
+import { createStatsApi } from "./lib/stats-api";
+import type { StatsPlace } from "./pages/stats/stats-page";
 import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
@@ -390,8 +394,28 @@ function startDesktop(
   controller.options.keymap = settings.keymap;
   if (settings.snapshot()) void settings.refresh().catch(reportSettingsError);
   const stopUsageCommand = registerUsageCommand(controller);
+  const statsPlaceKey = "sukuna.stats.place";
+  const stats = createStatsScreens({
+    controller,
+    api: createStatsApi(request),
+    place: {
+      remembered: () => {
+        try {
+          const value: unknown = JSON.parse(window.sessionStorage.getItem(statsPlaceKey) ?? "null");
+          return value && typeof value === "object" && "area" in value
+            ? (value as StatsPlace)
+            : null;
+        } catch {
+          return null;
+        }
+      },
+      remember: (place) => window.sessionStorage.setItem(statsPlaceKey, JSON.stringify(place)),
+    },
+  });
+  const stopStatsCommand = stats.register();
   const projectUsage = createProjectUsageApi(request);
   const inboxApi = createInboxApi(request);
+  const registeredApi = createInboxApi(restoreConnection.request);
   const inbox = new InboxStore(
     inboxApi,
     {
@@ -484,6 +508,7 @@ function startDesktop(
     workspaces,
     api: createProjectSettingsApi(request, () => running),
     projects: inbox.projects,
+    registeredProjects: () => registeredApi.projects().then((data) => data.projects),
     subscribeInbox: (receive: Parameters<typeof conversations.subscribeChanges>[1]) =>
       conversations.subscribeChanges("inbox", receive),
     projectForConversation: conversations.projectForConversation,
@@ -543,6 +568,7 @@ function startDesktop(
       return null;
     }
   };
+  let improvementChecks: ImprovementCheck[] = [];
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
@@ -557,11 +583,18 @@ function startDesktop(
         formatTime,
         id: route.id,
         place: {
-          remembered: improvementPlace(),
+          read: improvementPlace,
           remember: (place) =>
             window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
         },
+        checks: {
+          read: () => improvementChecks,
+          remember: (checks) => {
+            improvementChecks = checks;
+          },
+        },
       });
+    if (route.kind === "stats") return stats.load(route.query);
     if (route.kind === "home")
       return {
         kind: "ready",
@@ -726,6 +759,7 @@ function startDesktop(
     saves.clear();
     stopSettingsCommands();
     stopUsageCommand();
+    stopStatsCommand();
     stopRestore();
     stopIssues();
     stopConversations();
@@ -764,6 +798,7 @@ function startDesktop(
         store={inbox}
         route={route}
         improvements={improvementCount}
+        openStats={stats.open}
         terminals={treeTerminals}
         motion={motion}
         schedule={timer.schedule}

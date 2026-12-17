@@ -29,7 +29,6 @@ const normal: [string, string][] = [
   ["<Leader>sg", "stock.publish"],
   ["<Leader>r", "thread.list"],
   ["<Leader>a", "subagent.list"],
-  ["<Leader>i", "recap.recent"],
   ["<Leader>t", "timeline.open"],
   ["<Leader>e", "files.tree"],
   ["<Leader>/", "files.grep"],

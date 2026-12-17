@@ -1,7 +1,7 @@
 import { firstKeys } from "../../buffer/hints";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
-import { providerNames, type Provider } from "../../../shared/provider";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { destinationName, type Agent, type ApiProvider } from "../../../shared/agent";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ConversationApiError } from "../conversation/api";
 import {
   expiredStockSendMessage,
@@ -21,7 +21,7 @@ import type { QuoteSource } from "./quote";
 
 type StockKind = StockItem["kind"];
 type ChangeArea = "stock" | "threads";
-type Destination = { provider?: Provider; providerRevision?: number };
+type Destination = { agent?: Agent; apiProvider?: ApiProvider | null; agentRevision?: number };
 export type QuoteSources = (lines: readonly LineInfo[]) => QuoteSource | readonly QuoteSource[];
 type State = {
   items: StockItem[];
@@ -85,7 +85,7 @@ export class StockSession {
   private readonly requestId: () => string;
   private readonly completion?: ConversationCompletion;
 
-  private readonly provider?: {
+  private readonly agent?: {
     current(): Destination | null | undefined;
     sync(error: unknown): Promise<unknown> | undefined;
   };
@@ -97,7 +97,7 @@ export class StockSession {
     controller: StockHost,
     requestId: () => string,
     completion?: ConversationCompletion,
-    provider?: StockSession["provider"],
+    agent?: StockSession["agent"],
     sending?: StockSession["sending"],
   ) {
     this.id = id;
@@ -105,7 +105,7 @@ export class StockSession {
     this.controller = controller;
     this.requestId = requestId;
     this.completion = completion;
-    this.provider = provider;
+    this.agent = agent;
     this.sending = sending;
   }
 
@@ -277,21 +277,22 @@ export class StockSession {
     this.adopt(await this.api.restore(id));
   }
 
-  adoptDestination({ provider, providerRevision }: Destination) {
+  adoptDestination({ agent, apiProvider, agentRevision }: Destination) {
     const previous = this.state.destination;
-    if ((providerRevision ?? 0) < (previous?.providerRevision ?? 0)) return;
+    if ((agentRevision ?? 0) < (previous?.agentRevision ?? 0)) return;
     if (
       previous &&
-      previous.provider === provider &&
-      previous.providerRevision === providerRevision
+      previous.agent === agent &&
+      previous.apiProvider === apiProvider &&
+      previous.agentRevision === agentRevision
     )
       return;
-    this.publish({ destination: { provider, providerRevision } });
+    this.publish({ destination: { agent, apiProvider, agentRevision } });
   }
 
   async send(
     kinds: StockSendInput["kinds"],
-    displayed = this.state.destination ?? this.provider?.current(),
+    displayed = this.state.destination ?? this.agent?.current(),
   ) {
     const reloadReason = this.reloadBeforeSend;
     if (reloadReason) {
@@ -311,12 +312,12 @@ export class StockSession {
       !pending ||
       (!pending.needsReconciliation && !selection.every((item) => pending!.selection.has(item)))
     ) {
-      const expectedProviderRevision = displayed?.providerRevision;
+      const expectedAgentRevision = displayed?.agentRevision;
       pending = {
         input: {
           kinds,
           clientRequestId: this.requestId(),
-          ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+          ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
         },
         selection: new Set(selection),
       };
@@ -341,15 +342,16 @@ export class StockSession {
         (error.status < 500 || error.code === "worktree_failed")
       ) {
         forget();
-        if (error.status === 409 && error.message === staleProviderMessage) {
-          await this.provider?.sync(error);
-          this.publish({});
-          const current = this.provider?.current();
+        if (error.status === 409 && error.message === staleAgentMessage) {
+          await this.agent?.sync(error);
+          const refreshed = this.agent?.current();
+          if (refreshed) this.adoptDestination(refreshed);
+          const current = this.state.destination;
           const updated =
-            (current?.providerRevision ?? 0) > (pending.input.expectedProviderRevision ?? 0);
-          if (updated && current?.provider)
+            (current?.agentRevision ?? 0) > (pending.input.expectedAgentRevision ?? 0);
+          if (updated && current?.agent)
             throw new Error(
-              `${error.message} 現在の送り先は ${providerNames[current.provider]} です。`,
+              `${error.message} 現在の送り先は ${destinationName(current.agent, current.apiProvider)} です。`,
             );
         }
       }

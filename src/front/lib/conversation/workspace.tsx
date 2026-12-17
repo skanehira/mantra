@@ -14,10 +14,8 @@ import { registerConversationResume } from "../../components/conversation/Conver
 import type { ResumeApi } from "./resume-api";
 import type { StartProject } from "./start-modal";
 import { ConversationPage } from "../../pages/conversation/ConversationPage";
-import { RecapPanel } from "../../components/recap/RecapPanel";
 import { RecapSession } from "../recap/session";
 import { ShownRead } from "../recap/shown-read";
-import { recapActions, recapItemActions } from "../recap/keymap";
 import type { RecapApi } from "../recap/api";
 import type { TabStorage } from "../recap/read-tracking";
 import type { FilesApi } from "../files/api";
@@ -152,7 +150,14 @@ export function createConversationWorkspace(
   const projectForConversation = (id: string) => storedConversation(id)?.projectId;
   const subscribeChanges: LifecycleFeed = routing.subscribe;
   const showConversation = (id: string) => routing.show(`conversation:${id}`);
-  type OpenFile = (id: string, path: string, line: number, col: number) => void | Promise<void>;
+  type OpenFile = (
+    id: string,
+    path: string,
+    line: number,
+    col: number,
+    entry?: string,
+    end?: number,
+  ) => void | Promise<void>;
   let openStockFile: OpenFile | undefined;
   let sideFilePath: (() => string | undefined) | undefined;
   const stock =
@@ -166,19 +171,19 @@ export function createConversationWorkspace(
       subscribe: subscribeChanges,
       subscribeThread: subscribe,
       lookup: (id) => storedConversation(id),
-      syncProvider: async (id, error) => {
+      syncAgent: async (id, error) => {
         const session = sessions.get(id);
-        if (session) await session.store.syncProviderOnConflict(error);
+        if (session) await session.store.syncAgentOnConflict(error);
         else if (error instanceof ConversationApiError && error.status === 409)
           await getConversation(id).catch(() => {});
       },
-      refreshProvider: async (id, revision) => {
+      refreshAgent: async (id, revision) => {
         const session = sessions.get(id);
         if (session && active.has(session)) return;
-        if (revision === undefined || (storedConversation(id)?.providerRevision ?? 0) < revision)
+        if (revision === undefined || (storedConversation(id)?.agentRevision ?? 0) < revision)
           await getSnapshot(id);
       },
-      openFile: (id, path, line, col) => openStockFile?.(id, path, line, col),
+      openFile: (id, path, line, col, end) => openStockFile?.(id, path, line, col, undefined, end),
       queuedId: (id, item) =>
         sessions
           .get(id)
@@ -227,14 +232,12 @@ export function createConversationWorkspace(
   const storedConversation = (id: string) => {
     const session = sessions.get(id)?.snapshot().data?.conversation;
     const file = fileScopes.get(id);
-    if ((file?.providerRevision ?? 0) > (session?.providerRevision ?? 0)) return file;
+    if ((file?.agentRevision ?? 0) > (session?.agentRevision ?? 0)) return file;
     return session ?? file;
   };
   const getSnapshot = async (id: string) => {
     const snapshot = await api.get(id);
-    if (
-      (snapshot.conversation.providerRevision ?? 0) >= (fileScopes.get(id)?.providerRevision ?? 0)
-    )
+    if ((snapshot.conversation.agentRevision ?? 0) >= (fileScopes.get(id)?.agentRevision ?? 0))
       fileScopes.set(id, snapshot.conversation);
     const stored = storedConversation(id);
     if (stored) stock?.updateDestination(id, stored);
@@ -384,6 +387,7 @@ export function createConversationWorkspace(
       if (session && active.has(session)) return;
       if (message) monitor.receive(message);
       else monitor.loaded();
+      if (session && (!message || message.type === "state")) void session.refresh().catch(() => {});
     });
     const unshow = showConversation(id);
     return () => {
@@ -408,6 +412,13 @@ export function createConversationWorkspace(
         schedule: (fn, ms) => env.schedule(fn, ms),
       });
     subagents.attach(session, id);
+    if (stock) {
+      const sent = stock.session(id);
+      const showSent = () => session.showSentQuotes(sent.snapshot().items);
+      sent.subscribe(showSent);
+      showSent();
+      session.openQuote = (quote) => void stock.jumpQuote(id, quote);
+    }
     session.subscribe(() => {
       const stored = storedConversation(id);
       if (stored) stock?.updateDestination(id, stored);
@@ -420,6 +431,8 @@ export function createConversationWorkspace(
     const { current, stack } = controller.right.state();
     return [current, ...stack].some((view) => view?.target === id && isTimelineView(view.view));
   };
+  const recordEnd = (seq: number | undefined, line: number | undefined) =>
+    seq !== undefined && seq > 0 && line !== undefined ? { seq, line } : undefined;
   const wrapConversation = (id: string, page: ReactNode) => (files ? files.split(id, page) : page);
   const conversationScreen = (
     session: ConversationSession,
@@ -447,6 +460,7 @@ export function createConversationWorkspace(
           recordSeq={Number.isSafeInteger(seq) && seq > 0 ? seq : undefined}
           recordLine={nonnegative("quoteLine")}
           recordColumn={nonnegative("quoteColumn")}
+          recordEnd={recordEnd(nonnegative("quoteEndSeq"), nonnegative("quoteEndLine"))}
           queuedStockId={params.get("stock") || undefined}
           marks={stock
             ?.session(session.id)
@@ -705,10 +719,6 @@ export function createConversationWorkspace(
           />
         ) : null;
       }
-      if (view.view === "recent") {
-        const recap = sessions.get(view.target)?.recap;
-        return recap ? <RecapPanel key={view.target} recap={recap} /> : null;
-      }
       return lifecycle?.right(view) ?? null;
     },
     projectForConversation,
@@ -754,15 +764,11 @@ export function createConversationWorkspace(
         : undefined;
       const removeActionHelp = controller.actions.declareHelp([
         ...conversationActionHelp(
-          [
-            ...(recap ? Object.values(recapItemActions) : []),
-            ...(lifecycle ? [listDeleteAction] : []),
-          ],
+          lifecycle ? [listDeleteAction] : [],
           progress !== undefined,
           !!stock,
         ),
         ...(progress ? Object.values(timelineActions) : []),
-        ...(recap ? Object.values(recapActions) : []),
       ]);
       const removeCommandHelp = controller.commands.declareHelp(
         Object.values(conversationCommands),

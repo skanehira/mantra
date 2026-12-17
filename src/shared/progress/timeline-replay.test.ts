@@ -427,6 +427,7 @@ describe("タイムラインの復元", () => {
           agentId: null,
         },
       ],
+      recap: null,
       reports: [
         { at: 180001, text: "新しい報告" },
         { at: 1, text: "古い報告" },

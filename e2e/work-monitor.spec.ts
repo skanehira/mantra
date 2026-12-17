@@ -1,12 +1,41 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import Database from "better-sqlite3";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { databasePath } from "./database-path";
 import { capture } from "./evidence";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 test("キーだけで作業中の会話を見て、タイムラインを開き、AI を止める", async ({ page }) => {
   const home = process.env.SUKUNA_E2E_HOME!;
+  const id = "00000000000000000000000101";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  db.prepare(
+    "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap) VALUES (?, 0, ?, ?, ?)",
+  ).run(
+    id,
+    Date.now(),
+    "- 文字コードの判定を決めた",
+    JSON.stringify({
+      purpose: "注文 CSV を Excel で開いたときに文字化けしないようにする",
+      status: "文字コードの判定を決め、項目の並びを整えています。",
+      decisions: ["書き出しは UTF-8 の BOM 付きにする"],
+      pending: [],
+      next: ["BOM 付きのときのテストを書く"],
+    }),
+  );
+  try {
+    await watchAndStop(page, home);
+  } finally {
+    db.prepare("DELETE FROM timeline_reports WHERE conversation_id = ? AND through_seq = 0").run(
+      id,
+    );
+    db.close();
+  }
+});
+
+async function watchAndStop(page: Page, home: string) {
   writeFileSync(join(home, "shop-api", "monitor-notes.md"), "CSV の検証手順");
   const started = await page.request.post(
     "/api/conversations/00000000000000000000000101/messages",
@@ -32,10 +61,11 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
   await expect(timeline.getByRole("listbox")).toBeFocused();
   await expect(timeline.getByText("報告 (3 分ごと)", { exact: true })).toBeVisible();
-  await capture(page, "タイムラインを開いた状態");
+  await expect(timeline.getByText(/^概要 .*にまとめた/)).toBeVisible();
+  await capture(page, "タイムラインを開き、先頭に会話の概要が出た状態");
 
   const row = timeline.locator('[role="option"][aria-selected="true"]');
-  for (let attempt = 0; attempt < 10; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     if ((await row.textContent())?.includes("CSV の書き出し")) break;
     await page.keyboard.press("j");
   }
@@ -123,7 +153,7 @@ test("キーだけで作業中の会話を見て、タイムラインを開き�
   await expect(working).toHaveCount(0);
   await expect(timeline).toBeVisible();
   await capture(page, "AI を止めて指示待ちになった会話");
-});
+}
 
 test("（US-069）タイムラインを狭めてもタスク名と番号は同じ行に残り、広げると題名の末尾まで見える", async ({
   page,
@@ -155,11 +185,8 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
     await capture(page, "タイムラインを既定の幅で開いた状態");
 
     const edge = page.getByRole("separator", { name: "右のウィンドウの幅" });
-    const pane = timeline.locator("..");
-    for (const [width, clipped, state] of [
-      [16, true, "右を 16rem に狭め、番号と題名の先頭が同じ行に見える状態"],
-      [35, false, "右を広げ、題名の末尾まで見える状態"],
-    ] as const) {
+    const resizeRight = async (width: number, window = timeline) => {
+      const pane = window.locator("..");
       const box = (await edge.boundingBox())!;
       const delta = (await pane.boundingBox())!.width - width * 16;
       await edge.hover();
@@ -167,6 +194,12 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 6 });
       await page.mouse.up();
       await expect.poll(async () => (await pane.boundingBox())!.width).toBe(width * 16);
+    };
+    for (const [width, clipped, state] of [
+      [16, true, "右を 16rem に狭め、番号と題名の先頭が同じ行に見える状態"],
+      [35, false, "右を広げ、題名の末尾まで見える状態"],
+    ] as const) {
+      await resizeRight(width);
 
       const row = (await name.boundingBox())!;
       const next = (await status.boundingBox())!;
@@ -188,6 +221,8 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       await capture(page, state);
     }
 
+    await page.keyboard.press("j");
+    await expect(name).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("]");
     await page.keyboard.press("t");
     const pending = timeline.getByRole("option", { name: /^状態\s+未着手/ });
@@ -199,7 +234,70 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
     await expect(pending).toHaveAttribute("aria-selected", "true");
     await expect(pending.locator("mark").first()).toBeVisible();
     await capture(page, "状態と未着手を続けて検索し、一致した文字と区切りに色が付いた状態");
+
+    const purpose = "注文の文字化けを直し書き出しを確かめる。".repeat(5);
+    const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+    try {
+      db.prepare(
+        "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap) VALUES (?, 0, ?, ?, ?)",
+      ).run(
+        conversation.id,
+        Date.now(),
+        "- 文字コードの判定を始めた",
+        JSON.stringify({
+          purpose,
+          status: "文字コードの判定を調べています。",
+          decisions: [],
+          pending: [],
+          next: [],
+        }),
+      );
+    } finally {
+      db.close();
+    }
+    await page.reload();
+    const purposeRow = timeline.getByRole("option", { name: /^目的/ });
+    await expect(purposeRow).toBeVisible();
+    for (const [width, state] of [
+      [43.75, "右を 700px に広げ、概要の目的が右端まで使って折り返す状態"],
+      [16, "右を 16rem に狭め、概要の目的が右端まで使って折り返す状態"],
+    ] as const) {
+      await resizeRight(width);
+      await expectValueToRightEdge(purposeRow, "目的", purposeRow.getByText(purpose));
+      await capture(page, state);
+    }
+
+    await timeline.getByRole("listbox").focus();
+    await page.keyboard.press("[");
+    await page.keyboard.press("t");
+    const cursor = timeline.locator('[role="option"][aria-selected="true"]');
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if ((await cursor.textContent())?.includes("文字コードの判定")) break;
+      await page.keyboard.press("j");
+    }
+    await expect(cursor).toContainText("文字コードの判定");
+    await page.keyboard.press("Enter");
+    const details = page.getByRole("region", { name: "タスクの詳細", exact: true });
+    const descriptionRow = details.getByRole("option", { name: /^説明/ });
+    await expect(descriptionRow).toBeVisible();
+    for (const [width, state] of [
+      [16, "右を 16rem に狭め、タスクの説明が右端まで使って折り返す状態"],
+      [43.75, "右を 700px に広げ、タスクの説明が右端まで使って折り返す状態"],
+    ] as const) {
+      await resizeRight(width, details);
+      await expectValueToRightEdge(descriptionRow, "説明", descriptionRow.getByText(/^BOM の有無/));
+      await capture(page, state);
+    }
   } finally {
     await request.post(`${path}/stop`);
   }
 });
+
+async function expectValueToRightEdge(row: Locator, label: string, value: Locator) {
+  const line = (await row.boundingBox())!;
+  const name = (await row.getByText(label, { exact: true }).boundingBox())!;
+  const shown = (await value.boundingBox())!;
+  const em = await value.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  const gap = Math.abs(line.x + line.width - 12 - (shown.x + shown.width));
+  expect({ withinTwoEm: gap <= 2 * em, top: shown.y }).toEqual({ withinTwoEm: true, top: name.y });
+}

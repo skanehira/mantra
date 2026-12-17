@@ -4,10 +4,13 @@ import { CodeMirror, getCM, Vim } from "@replit/codemirror-vim";
 import {
   changeFolds,
   foldField,
+  isMarkdownLine,
+  lineConcealed,
   markdownDisplay,
   messageSource,
   type MarkdownSource,
 } from "../lib/files/markdown-decorations";
+import { visibleStops } from "../lib/files/markdown-stops";
 import { foldOpen, setFold } from "../lib/files/markdown-fold";
 import { questionPrefix } from "../lib/conversation/lines";
 import { bandOf } from "./band";
@@ -33,7 +36,8 @@ function messages(state: EditorState) {
     while (
       lines[last + 1]?.markdown &&
       lines[last + 1].seq === line.seq &&
-      lines[last + 1].kind !== "ask"
+      lines[last + 1].kind !== "ask" &&
+      lines[last + 1].quoteCard?.itemId === line.quoteCard?.itemId
     )
       last++;
     const ordinal = counts.get(line.seq) ?? 0;
@@ -119,7 +123,11 @@ export function foldKeys(view: EditorView, event: KeyboardEvent) {
   }
   if (event.target !== view.contentDOM) return;
   const key = eventKey(event);
-  if (key && (!event.ctrlKey || motionKeys[key]) && foldMotion(view, key, "user")) {
+  if (
+    key &&
+    (!event.ctrlKey || motionKeys[key] || scrollKeys.has(key)) &&
+    foldMotion(view, key, "user")
+  ) {
     event.stopImmediatePropagation();
     event.preventDefault();
   }
@@ -142,21 +150,71 @@ const motionKeys: Record<string, string> = {
   "<End>": "$",
 };
 
+const scrollKeys = new Set(["<C-d>", "<C-u>"]);
+const firstStopKeys = new Set(["^", "G", "H", "M", "L", "{", "}"]);
+
+function firstStop(state: EditorState, line: number) {
+  const found = markdownStops(state, line);
+  if (found)
+    return found.stops.find(
+      (stop, index) => found.marks[index] || !/\s/.test(found.text.slice(stop, found.ends[index])),
+    );
+  if (isMarkdownLine(state, line)) return /\S/.exec(state.doc.line(line + 1).text)?.index;
+}
+
+function toFirstStop(view: EditorView, token: string, origin: "user" | "mapping") {
+  const cm = getCM(view);
+  const vim = cm?.state.vim;
+  if (!cm || !vim || vim.visualMode || vim.inputState.operator || vim.expectLiteralNext) return;
+  const pending = vim.inputState.keyBuffer.join("");
+  if (token === "g" ? !/^(?:[1-9]\d*)?g$/.test(pending) : pending !== vimCount(view)) return;
+  Vim.handleKey(cm, token, origin);
+  placeFirstStop(view);
+  return true;
+}
+
+export function placeFirstStop(view: EditorView) {
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const first = firstStop(view.state, line.number - 1);
+  if (first !== undefined && line.from + first !== head)
+    view.dispatch({ selection: EditorSelection.single(line.from + first) });
+}
+
 export function foldMotion(view: EditorView, token: string, origin: "user" | "mapping") {
+  if (scrollKeys.has(token)) return toFirstStop(view, token, origin);
   const key = motionKeys[token] ?? token;
-  const { headings } = view.state.field(foldField);
+  const { headings, groups } = view.state.field(foldField);
   const right = key === "l";
   const left = key === "h";
   const wordEnd = key === "e" || key === "E";
   const word = /^[wWbBeE]$/.test(key);
-  if (!headings.size && !right && !left && !word) return;
-  const direction = key === "j" ? 1 : key === "k" ? -1 : 0;
+  if (!headings.size && !groups.length && !right && !left && !word) return;
   const cm = getCM(view);
   const vim = cm?.state.vim;
   if (!cm || !vim || vim.expectLiteralNext) return;
-  const yank = vim.inputState.operator === "yank";
-  if (vim.inputState.operator && !(yank && word)) return;
+  const current = vim.visualMode ? vim.sel.head : cm.getCursor();
+  const step = key === "j" ? 1 : key === "k" ? -1 : 0;
   const count = vimCount(view);
+  const vertical =
+    headings.size > 0 ||
+    (!vim.visualMode &&
+      step !== 0 &&
+      (vim.lastMotion === moveByLines ||
+        (count !== "" && groups.length > 0) ||
+        markdownStops(view.state, current.line) !== undefined ||
+        markdownStops(view.state, nextRow(view.state, current.line, step)) !== undefined));
+  const direction = vertical ? step : 0;
+  const heading = headings.get(current.line);
+  if (groups.length > 0 && !vim.visualMode && (firstStopKeys.has(key) || key === "g"))
+    return toFirstStop(view, token, origin);
+  const concealed =
+    (right || left) &&
+    !heading &&
+    !vim.visualMode &&
+    markdownStops(view.state, current.line) !== undefined;
+  const yank = vim.inputState.operator === "yank";
+  if (vim.inputState.operator && !(yank && (word || concealed))) return;
   const pending = vim.inputState.keyBuffer.join("");
   const previousEnd = wordEnd && /^(?:[1-9]\d*)?g$/.test(pending);
   if (pending && !count && !previousEnd) return;
@@ -164,8 +222,6 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   const original =
     match && match.query === vim.searchState_?.getQuery() ? match.position : undefined;
   const search = (key === "n" || key === "N") && original !== undefined;
-  const current = vim.visualMode ? vim.sel.head : cm.getCursor();
-  const heading = headings.get(current.line);
   const crossCluster =
     (right || left) &&
     !vim.visualBlock &&
@@ -175,6 +231,7 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   const lineStart = (key === "0" && !count) || key === "^";
   const horizontal =
     crossCluster ||
+    concealed ||
     (heading && (right || left || lineStart)) ||
     (key === "$" && (heading || count));
   if (!direction && !search && !word && !horizontal) return;
@@ -217,6 +274,90 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   return true;
 }
 
+export type MarkdownStops = { text: string; stops: number[]; ends: number[]; marks: boolean[] };
+
+export function markdownStops(state: EditorState, line: number): MarkdownStops | undefined {
+  const concealed = lineConcealed(state, line);
+  if (!concealed.length) return;
+  const text = state.doc.line(line + 1).text;
+  const stops = visibleStops(text, concealed);
+  const marks = stops.map((stop) => concealed.some((range) => range.mark && range.from === stop));
+  const ends = stops.map(
+    (stop, index) =>
+      (marks[index]
+        ? concealed.find((range) => range.mark && range.from === stop)?.to
+        : undefined) ?? findClusterBreak(text, stop),
+  );
+  return { text, stops, ends, marks };
+}
+
+export function concealedCursorLetter(state: EditorState): string | undefined {
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  const concealed = lineConcealed(state, line.number - 1);
+  if (!concealed.length) return;
+  if (!visibleStops(line.text, concealed).length) return "";
+  const label = concealed.find((range) => range.from === head - line.from)?.label;
+  return label?.slice(0, findClusterBreak(label, 0));
+}
+
+function stopIndex(stops: readonly number[], column: number) {
+  return Math.max(
+    0,
+    stops.findLastIndex((stop) => stop <= column),
+  );
+}
+
+function normalStops(cm: CodeMirror, line: number) {
+  const view: EditorView = cm.cm6;
+  return cm.state.vim?.visualMode ? undefined : markdownStops(view.state, line);
+}
+
+type WordLine = {
+  text: string;
+  at: (offset: number) => number;
+  start: (offset: number) => number;
+  offset: (column: number) => number;
+};
+
+function wordLine(text: string, column: number): WordLine {
+  const at = (offset: number) => column + offset;
+  return { text, at, start: at, offset: (ch) => ch - column };
+}
+
+function visibleWords({ text, stops, ends, marks }: MarkdownStops): WordLine {
+  let shown = "";
+  const starts = stops.map((stop, index) => {
+    const at = shown.length;
+    shown += marks[index] ? "\u2022" : text.slice(stop, ends[index]);
+    return at;
+  });
+  const piece = (offset: number) =>
+    Math.max(
+      0,
+      starts.findLastIndex((at) => at <= offset),
+    );
+  return {
+    text: shown,
+    at: (offset) => (offset >= shown.length ? text.length : (stops[piece(offset)] ?? 0)),
+    start: (offset) => {
+      const index = piece(offset);
+      return index > 0 ? ends[index - 1] : 0;
+    },
+    offset: (ch) => starts[stopIndex(stops, ch)] ?? 0,
+  };
+}
+
+function screenStop(cm: CodeMirror, line: number, stops: readonly number[], x: number) {
+  const row = cm.charCoords({ line, ch: 0 }, "div");
+  if (row.bottom <= row.top) return;
+  const found = cm.coordsChar({ left: x, top: (row.top + row.bottom) / 2 }, "div");
+  if (found.line !== line) return;
+  const index = stopIndex(stops, found.ch);
+  const left = cm.charCoords({ line, ch: stops[index] }, "div").left;
+  return stops[left > x + 0.5 && index > 0 ? index - 1 : index];
+}
+
 export function wordColumns(text: string, bigWord: boolean, wordEnd: boolean) {
   if (!text) return wordEnd ? [] : [0];
   const stops: number[] = [];
@@ -247,12 +388,18 @@ Vim.defineMotion("sukunaFoldWords", (cm, head, args, _vim, input) => {
   const forward = args.forward;
   // CodeMirror Vim は forward の移動でコピー範囲の末尾の改行を削る。語末は表示文字の直後までをそのまま使う。
   if (yank && args.wordEnd) args.forward = false;
+  const lineOf = (line: number) => {
+    const fold = headings.get(line);
+    if (fold) return wordLine(fold.column < 0 ? "#" : fold.label, Math.max(0, fold.column));
+    const stops = normalStops(cm, line);
+    return stops ? visibleWords(stops) : wordLine(cm.getLine(line), 0);
+  };
   const destination = (target: typeof head): typeof head | [typeof head, typeof head] => {
     if (!yank || forward || !args.wordEnd) return target;
     const fold = headings.get(head.line);
-    const column = Math.max(0, fold?.column ?? 0);
-    const text = fold ? (fold.column < 0 ? "" : fold.label) : cm.getLine(head.line);
-    return [target, { line: head.line, ch: column + findClusterBreak(text, head.ch - column) }];
+    if (fold?.column === -1) return [target, { line: head.line, ch: 0 }];
+    const { text, at, offset } = lineOf(head.line);
+    return [target, { line: head.line, ch: at(findClusterBreak(text, offset(head.ch))) }];
   };
   const direction = forward ? 1 : -1;
   let remaining = args.repeat;
@@ -260,32 +407,54 @@ Vim.defineMotion("sukunaFoldWords", (cm, head, args, _vim, input) => {
   for (let line = head.line; line >= 0 && line < view.state.doc.lines; line += direction) {
     if (hidden.has(line)) continue;
     const fold = headings.get(line);
-    const column = Math.max(0, fold?.column ?? 0);
-    const text = fold ? (fold.column < 0 ? "#" : fold.label) : cm.getLine(line);
+    const { text, at, start } = lineOf(line);
     const stops = !text && !forward ? [0] : wordColumns(text, !!args.bigWord, !!args.wordEnd);
     for (const offset of forward ? stops : stops.reverse()) {
-      const ch = column + offset;
+      const ch = at(offset);
       if (line === head.line && direction * (ch - head.ch) <= 0) continue;
       if (--remaining === 0) {
         if (yank && forward && args.wordEnd && fold?.column !== -1)
-          return { line, ch: column + findClusterBreak(text, offset) };
-        return destination({ line, ch });
+          return { line, ch: at(findClusterBreak(text, offset)) };
+        return destination({ line, ch: yank && !forward ? start(offset) : ch });
       }
     }
     if (yank && forward) {
-      edge = { line, ch: column + (fold?.column === -1 ? 0 : text.length) };
+      edge = { line, ch: fold?.column === -1 ? at(0) : at(text.length) };
       if (!args.wordEnd && remaining === 1 && text.length) return edge;
     } else {
-      edge = { line, ch: column + (forward ? characterAt(text, text.length) : 0) };
+      edge = { line, ch: forward ? at(characterAt(text, text.length)) : at(0) };
     }
   }
   if (yank && !forward && edge.line === head.line && edge.ch === head.ch) return;
   return destination(edge);
 });
 
-Vim.defineMotion("sukunaFoldHorizontal", (cm, head, args) => {
+function markdownHorizontal(
+  { text, stops, ends }: MarkdownStops,
+  head: { line: number; ch: number },
+  repeat: number,
+  forward: boolean,
+  yank: boolean,
+) {
+  const { line } = head;
+  if (!stops.length) return { line, ch: 0 };
+  const index = stopIndex(stops, head.ch);
+  if (forward) {
+    const target = index + repeat;
+    if (target < stops.length) return { line, ch: stops[target] };
+    return { line, ch: yank ? text.length : stops[stops.length - 1] };
+  }
+  const target = Math.max(0, index - repeat);
+  if (!yank) return { line, ch: stops[target] };
+  return target === index ? head : { line, ch: target > 0 ? ends[target - 1] : 0 };
+}
+
+Vim.defineMotion("sukunaFoldHorizontal", (cm, head, args, _vim, input) => {
   const view: EditorView = cm.cm6;
   const fold = view.state.field(foldField).headings.get(head.line);
+  const stops = fold ? undefined : normalStops(cm, head.line);
+  if (stops)
+    return markdownHorizontal(stops, head, args.repeat, !!args.forward, input.operator === "yank");
   if (fold && fold.column < 0) return { line: head.line, ch: 0 };
   const label = fold?.label ?? cm.getLine(head.line);
   const column = fold?.column ?? 0;
@@ -301,7 +470,41 @@ Vim.defineMotion("sukunaFoldHorizontal", (cm, head, args) => {
   return { line: head.line, ch: column + offset };
 });
 
-Vim.defineMotion("sukunaFoldRows", function moveByLines(cm, head, args, vim) {
+const keepsColumn = new Set([
+  "moveByLines",
+  "moveByDisplayLines",
+  "moveByScroll",
+  "moveToColumn",
+  "moveToEol",
+]);
+
+function rowStops(state: EditorState, line: number) {
+  const found = markdownStops(state, line);
+  if (found) return found;
+  const text = state.doc.line(line + 1).text;
+  const stops = visibleStops(text, []);
+  return {
+    text,
+    stops,
+    ends: stops.map((stop) => findClusterBreak(text, stop)),
+    marks: stops.map(() => false),
+  };
+}
+
+function nextRow(state: EditorState, line: number, direction: number) {
+  const { lines } = state.field(bufferField);
+  const { hidden } = state.field(foldField);
+  let next = line + direction;
+  while (lines[next] && (hidden.has(next) || !canPlaceCursor(lines[next]))) next += direction;
+  return next;
+}
+
+const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines(
+  cm,
+  head,
+  args,
+  vim,
+) {
   const view: EditorView = cm.cm6;
   const lines = view.state.field(bufferField).lines;
   const { hidden, headings } = view.state.field(foldField);
@@ -309,11 +512,22 @@ Vim.defineMotion("sukunaFoldRows", function moveByLines(cm, head, args, vim) {
   if (args.wordEnd) {
     vim.lastHPos = Infinity;
     vim.lastHSPos = cm.charCoords(head, "div").left;
-  } else if (vim.lastMotion !== moveByLines) {
+  } else if (vim.lastMotion !== moveByLines && !keepsColumn.has(vim.lastMotion?.name ?? "")) {
     vim.lastHPos = Math.max(0, head.ch - Math.max(0, headings.get(head.line)?.column ?? 0));
     vim.lastHSPos = cm.charCoords(head, "div").left;
   }
   const position = (line: number) => {
+    const stops = headings.has(line) || vim.visualMode ? undefined : rowStops(view.state, line);
+    if (stops) {
+      if (!stops.stops.length) return { line, ch: 0 };
+      if (vim.lastHPos === Infinity) return { line, ch: stops.stops[stops.stops.length - 1] };
+      return {
+        line,
+        ch:
+          screenStop(cm, line, stops.stops, vim.lastHSPos) ??
+          stops.stops[stopIndex(stops.stops, characterAt(stops.text, vim.lastHPos))],
+      };
+    }
     const fold = headings.get(line);
     const column = Math.max(0, fold?.column ?? 0);
     const text = fold ? (fold.column < 0 ? "" : fold.label) : lines[line].text;
@@ -353,4 +567,152 @@ Vim.defineMotion("sukunaFoldRows", function moveByLines(cm, head, args, vim) {
     current = position(next);
   }
   return current;
+};
+
+Vim.defineMotion("sukunaFoldRows", moveByLines);
+
+type Position = { line: number; ch: number };
+type CharacterSearch = {
+  character: string;
+  forward: boolean;
+  till: boolean;
+  repeat: number;
+  repeated: boolean;
+};
+
+function markdownCharacter(
+  { text, stops, ends, marks }: MarkdownStops,
+  head: Position,
+  { character, forward, till, repeat, repeated }: CharacterSearch,
+  yank: boolean,
+): Position | null {
+  const { line } = head;
+  const index = stopIndex(stops, head.ch);
+  const skip = till && repeated ? 1 : 0;
+  const matches = stops.flatMap((stop, at) =>
+    !marks[at] && text.slice(stop, ends[at]) === character ? [at] : [],
+  );
+  const found = (
+    forward
+      ? matches.filter((at) => at > index + skip)
+      : matches.filter((at) => at < index - skip).reverse()
+  )[repeat - 1];
+  if (found === undefined) return null;
+  if (forward && till) return { line, ch: stops[yank ? found : found - 1] };
+  if (forward) return { line, ch: !yank ? stops[found] : (stops[found + 1] ?? text.length) };
+  if (till) return { line, ch: yank ? ends[found] : stops[found + 1] };
+  return { line, ch: !yank ? stops[found] : found > 0 ? ends[found - 1] : 0 };
+}
+
+function rawCharacter(
+  cm: CodeMirror,
+  repeat: number,
+  forward: boolean,
+  character: string | undefined,
+  head: Position,
+): Position | undefined {
+  if (!character) return;
+  let start = head.ch;
+  let index: number | undefined;
+  for (let n = 0; n < repeat; n++) {
+    const line = cm.getLine(head.line);
+    index = forward ? line.indexOf(character, start + 1) : line.lastIndexOf(character, start - 1);
+    if (index === -1) return;
+    start = index;
+  }
+  if (index !== undefined) return { line: cm.getCursor().line, ch: index };
+}
+
+function recordCharacterSearch(
+  increment: number,
+  { forward, selectedCharacter }: { forward?: boolean; selectedCharacter?: string },
+) {
+  Object.assign(Vim.getVimGlobalState_().lastCharacterSearch, {
+    increment,
+    forward,
+    selectedCharacter,
+  });
+}
+
+Vim.defineMotion("moveToCharacter", (cm, head, args, _vim, input) => {
+  recordCharacterSearch(0, args);
+  const stops = normalStops(cm, head.line);
+  if (!stops)
+    return rawCharacter(cm, args.repeat, !!args.forward, args.selectedCharacter, head) ?? head;
+  const yank = input.operator === "yank";
+  if (yank && args.forward) args.inclusive = false;
+  const search = {
+    character: args.selectedCharacter ?? "",
+    forward: !!args.forward,
+    till: false,
+    repeat: args.repeat,
+    repeated: false,
+  };
+  return markdownCharacter(stops, head, search, yank) ?? head;
 });
+
+Vim.defineMotion("moveTillCharacter", (cm, head, args, _vim, input) => {
+  const increment = args.forward ? -1 : 1;
+  const stops = normalStops(cm, head.line);
+  if (!stops) {
+    const end = rawCharacter(cm, args.repeat, !!args.forward, args.selectedCharacter, head);
+    recordCharacterSearch(increment, args);
+    return end ? { line: end.line, ch: end.ch + increment } : null;
+  }
+  recordCharacterSearch(increment, args);
+  const yank = input.operator === "yank";
+  if (yank && args.forward) args.inclusive = false;
+  const search = {
+    character: args.selectedCharacter ?? "",
+    forward: !!args.forward,
+    till: true,
+    repeat: args.repeat,
+    repeated: false,
+  };
+  return markdownCharacter(stops, head, search, yank);
+});
+
+Vim.defineMotion("repeatLastCharacterSearch", (cm, head, args, _vim, input) => {
+  const last = Vim.getVimGlobalState_().lastCharacterSearch;
+  const forward = args.forward === last.forward;
+  const increment = (last.increment ? 1 : 0) * (forward ? -1 : 1);
+  args.inclusive = forward;
+  const stops = normalStops(cm, head.line);
+  if (!stops) {
+    const from = { line: head.line, ch: head.ch - increment };
+    const end = rawCharacter(cm, args.repeat, forward, last.selectedCharacter, from);
+    return end ? { line: end.line, ch: end.ch + increment } : head;
+  }
+  const yank = input.operator === "yank";
+  if (yank && forward) args.inclusive = false;
+  const search = {
+    character: last.selectedCharacter,
+    forward,
+    till: last.increment !== 0,
+    repeat: args.repeat,
+    repeated: true,
+  };
+  return markdownCharacter(stops, head, search, yank) ?? head;
+});
+
+export function visibleSelection(state: EditorState): EditorSelection | undefined {
+  const { doc, selection } = state;
+  const { from, to, anchor, head } = selection.main;
+  if (selection.ranges.length > 1 || from === to) return;
+  const edge = (position: number, start: boolean) => {
+    const line = doc.lineAt(position);
+    const found = markdownStops(state, line.number - 1);
+    if (!found) return position;
+    const column = position - line.from;
+    if (start) {
+      const index = found.ends.findIndex((end) => column < end);
+      return index < 0 ? line.to : line.from + Math.max(column, found.stops[index]);
+    }
+    const index = found.stops.findLastIndex((stop) => stop < column);
+    return index < 0 ? line.from : line.from + Math.min(column, found.ends[index]);
+  };
+  const start = edge(from, true);
+  const end = Math.max(start, edge(to, false));
+  if (start === from && end === to) return;
+  return EditorSelection.single(anchor <= head ? start : end, anchor <= head ? end : start);
+}

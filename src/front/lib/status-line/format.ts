@@ -3,11 +3,11 @@ import type {
   UsageWindow,
   UsageWindowsResponse,
 } from "../../../shared/status-line";
-import type { Provider } from "../../../shared/provider";
+import type { Agent } from "../../../shared/agent";
 
 export type StatusLineInput = UsageWindowsResponse & {
   conversation: PublicStatusLine | null;
-  conversationProvider?: Provider;
+  conversationAgent?: Agent;
   now: number;
   timeZone?: string;
 };
@@ -63,23 +63,24 @@ export type StatusLineElement = { name: string; value: string };
 
 export function statusLineElements({
   conversation,
-  conversationProvider,
+  conversationAgent,
   windows,
-  providers,
+  agents,
   now,
   timeZone,
 }: StatusLineInput): StatusLineElement[] {
-  const shown = conversationProvider ? [conversationProvider] : providers;
-  const usage = shown.flatMap((provider): StatusLineElement[] => {
-    const reading = windows[provider];
+  const shown = conversationAgent ? [conversationAgent] : agents;
+  const usage = shown.flatMap((agent): StatusLineElement[] => {
+    if (agent === "dsh") return [];
+    const reading = windows[agent];
     if (!reading) return [];
     const formatted = [
       ...usageWindow("5h", reading.fiveHour, now, timeZone),
       ...usageWindow("7d", reading.sevenDay, now, timeZone),
     ].join(", ");
     if (!formatted) return [];
-    const showProviderName = providers.length > 1 || !providers.includes(provider);
-    return [{ name: "利用枠", value: showProviderName ? `${provider} ${formatted}` : formatted }];
+    const showAgentName = agents.length > 1 || !agents.includes(agent);
+    return [{ name: "利用枠", value: showAgentName ? `${agent} ${formatted}` : formatted }];
   });
   const elements = conversation
     ? [

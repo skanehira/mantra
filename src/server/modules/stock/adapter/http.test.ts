@@ -25,7 +25,7 @@ import { incomingWith } from "../../identity/test-support";
 import { createWorkspaceDependencies } from "../../workspace/adapter/dependencies";
 import { createStockDependencies } from "./dependencies";
 import { startRunnerApp } from "../../../../runner/app";
-import { ProviderRouter } from "../../../../runner/modules/conversation/adapter/provider-router";
+import { AgentRouter } from "../../../../runner/modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import { RunnerLink } from "../../../runner-link";
 import { WsHub } from "../../../ws-hub";
@@ -710,7 +710,7 @@ describe("ストックとスレッド API", () => {
   });
 
   it("同時に再送したストックの受付は一度で、期限後は追加したストックを送らない", async () => {
-    const body = { kinds: "all", clientRequestId: "same-click", expectedProviderRevision: 0 };
+    const body = { kinds: "all", clientRequestId: "same-click", expectedAgentRevision: 0 };
     await add();
     const initial = await Promise.all([sendStock(body), sendStock(body)]);
     expect(initial.map((response) => response.status)).toEqual([200, 200]);
@@ -753,7 +753,7 @@ describe("ストックとスレッド API", () => {
     const body = {
       kinds: "instructions",
       clientRequestId: "before-acceptance",
-      expectedProviderRevision: 0,
+      expectedAgentRevision: 0,
     };
     vi.spyOn(link, "forward").mockResolvedValueOnce(
       Response.json(
@@ -782,7 +782,7 @@ describe("ストックとスレッド API", () => {
     const body = {
       kinds: "instructions",
       clientRequestId: "unsent-before-switch",
-      expectedProviderRevision: 0,
+      expectedAgentRevision: 0,
     };
     vi.spyOn(link, "forward").mockResolvedValueOnce(
       Response.json(
@@ -792,19 +792,19 @@ describe("ストックとスレッド API", () => {
     );
     expect((await sendStock(body)).status).toBe(503);
     const switched = (
-      await runner.runtime.switchProvider("c", "codex", 0, () => false)
+      await runner.runtime.switchAgent("c", "codex", 0, () => false)
     )._unsafeUnwrap();
 
     const refused = await sendStock({
       ...body,
-      expectedProviderRevision: switched.provider_revision,
+      expectedAgentRevision: switched.agent_revision,
     });
     expect({ status: refused.status, body: await refused.json() }).toEqual({
       status: 409,
       body: {
         error: {
           code: "conflict",
-          message: "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+          message: "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
         },
       },
     });
@@ -1011,14 +1011,14 @@ describe("ストックとスレッド API", () => {
       );
     });
     const body = { kinds: "instructions", stockIds: [item.id], clientRequestId: "same-client" };
-    const initial = await sendStock({ ...body, expectedProviderRevision: 0 });
+    const initial = await sendStock({ ...body, expectedAgentRevision: 0 });
     expect({ status: initial.status, body: await initial.json() }).toEqual({
       status: 200,
       body: { instructions: { count: 1, delivery: "delivered" }, questions: [] },
     });
     expect((await runner.runtime.stop("c")).isOk()).toBe(true);
     const switched = (
-      await runner.runtime.switchProvider("c", "codex", 0, () => false)
+      await runner.runtime.switchAgent("c", "codex", 0, () => false)
     )._unsafeUnwrap();
     const next = await add();
     expect((await sendStock(body)).status).toBe(200);
@@ -1029,7 +1029,7 @@ describe("ストックとスレッド API", () => {
       (
         await sendStock({
           ...body,
-          expectedProviderRevision: switched.provider_revision,
+          expectedAgentRevision: switched.agent_revision,
           clientRequestId: "changed",
           stockIds: [next.id],
         })
@@ -1047,12 +1047,12 @@ describe("ストックとスレッド API", () => {
     await idle();
     await add();
     await addQuestion("確認して");
-    const body = { kinds: "all", clientRequestId: "stock-retry-1", expectedProviderRevision: 0 };
+    const body = { kinds: "all", clientRequestId: "stock-retry-1", expectedAgentRevision: 0 };
     const initial = await sendStock(body);
     expect(initial.status).toBe(200);
     const receipt = await initial.json();
     expect((await runner.runtime.stop("c")).isOk()).toBe(true);
-    expect((await runner.runtime.switchProvider("c", "codex", 0, () => false)).isOk()).toBe(true);
+    expect((await runner.runtime.switchAgent("c", "codex", 0, () => false)).isOk()).toBe(true);
     const next = await add();
     const retry = await sendStock(body);
     expect(retry.status).toBe(200);
@@ -1383,6 +1383,59 @@ describe("ストックとスレッド API", () => {
     });
   });
 
+  it("作業場所を替えた DeepSeek Harness への一括送信で、引用は区切りの次の発言を指し、質問は新しいスレッドで始まる", async () => {
+    database.sqlite
+      .prepare("UPDATE conversations SET agent='dsh',api_provider='ollama-cloud' WHERE id='c'")
+      .run();
+    expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+    await idle();
+    database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id='c'").run(home);
+    await add();
+    await addQuestion("質問");
+    const response = await sendStock({ kinds: "all" });
+    const events = runner.runtime.store.events("c");
+    const boundary = events.find((e) => e.type === "session_restarted")!;
+    const message = events.findLast((e) => e.type === "user_message")!;
+    expect(message.seq).toBe(boundary.seq + 1);
+    expect
+      .soft(
+        database.sqlite
+          .prepare("SELECT id,state,sent_seq FROM stock_items WHERE kind='instruction'")
+          .get(),
+      )
+      .toEqual({ id: "s001", state: "sent", sent_seq: message.seq });
+    expect(await response.json()).toEqual({
+      instructions: { count: 1, delivery: "delivered" },
+      questions: [{ stockId: "s002", ok: true, threadId: expect.any(String) }],
+    });
+    const [thread] = await listThreads();
+    const { cwd, agent, apiProvider } = runner.runtime.store.get(thread.id)!;
+    expect({ cwd, agent, apiProvider }).toEqual({
+      cwd: home,
+      agent: "dsh",
+      apiProvider: "ollama-cloud",
+    });
+  });
+
+  it("DeepSeek Harness の質問は元の接続先で新しく開き、発言番号なしで親の発言を引用する", async () => {
+    database.sqlite
+      .prepare("UPDATE conversations SET agent='dsh',api_provider='ollama-cloud' WHERE id='c'")
+      .run();
+    expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+    await idle();
+    const fork = vi.spyOn(agent, "fork");
+    await addQuestion("第1の質問");
+    expect((await sendStock({ kinds: "questions" })).status).toBe(200);
+    expect(fork.mock.calls).toEqual([]);
+    expect(
+      agent.opened
+        .slice(1)
+        .map(({ agent, apiProvider, resume }) => ({ agent, apiProvider, resume })),
+    ).toEqual([{ agent: "dsh", apiProvider: "ollama-cloud", resume: false }]);
+    expect(agent.sent.at(-1)?.text).toBe(
+      '元の会話から引き継いだ発言です。以下は履歴の引用です。\n\n開発者: "idle 元の会話"\nAI: "元の会話への応答"\n\n今回の指示:\n次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n\n第1の質問',
+    );
+  });
   it("プロジェクトの切り替え後も、質問のスレッドは元の Codex セッションから分岐する", async () => {
     const codex = new ScriptedAgent({
       rules: [{ match: "^idle 元の会話$", steps: [{ text: "元の応答" }, { end: "success" }] }],
@@ -1390,14 +1443,14 @@ describe("ストックとスレッド API", () => {
     });
     const forkCodex = vi.spyOn(codex, "fork").mockResolvedValue(ok({ sessionId: "codex-thread" }));
     const forkClaude = vi.spyOn(agent, "fork");
-    runner.runtime.options.agent = new ProviderRouter(agent, codex);
-    database.sqlite.prepare("UPDATE projects SET provider='codex' WHERE id='p'").run();
-    database.sqlite.prepare("UPDATE conversations SET provider='codex' WHERE id='c'").run();
+    runner.runtime.options.agent = new AgentRouter(agent, codex);
+    database.sqlite.prepare("UPDATE projects SET agent='codex' WHERE id='p'").run();
+    database.sqlite.prepare("UPDATE conversations SET agent='codex' WHERE id='c'").run();
     expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
     await idle();
     const parent = runner.runtime.store.get("c")!;
     database.sqlite
-      .prepare("UPDATE projects SET provider='claude', model='sonnet' WHERE id='p'")
+      .prepare("UPDATE projects SET agent='claude', model='sonnet' WHERE id='p'")
       .run();
     await addQuestion("第1の質問");
 
@@ -1405,19 +1458,25 @@ describe("ストックとスレッド API", () => {
 
     expect(response.status).toBe(200);
     const [thread] = await listThreads();
-    const { provider, parentConversationId, sessionId } = runner.runtime.store.get(thread.id)!;
-    expect({ provider, parentConversationId, sessionId }).toEqual({
-      provider: "codex",
+    const {
+      agent: threadAgent,
+      parentConversationId,
+      sessionId,
+    } = runner.runtime.store.get(thread.id)!;
+    expect({ agent: threadAgent, parentConversationId, sessionId }).toEqual({
+      agent: "codex",
       parentConversationId: "c",
       sessionId: "codex-thread",
     });
-    expect(forkCodex.mock.calls).toEqual([[parent.sessionId, { dir: cwd, provider: "codex" }]]);
+    expect(forkCodex.mock.calls).toEqual([
+      [parent.sessionId, { dir: cwd, agent: "codex", apiProvider: null }],
+    ]);
     expect(forkClaude).not.toHaveBeenCalled();
     expect(
       codex.opened
         .slice(1)
-        .map(({ provider, sessionId, resume, model }) => ({ provider, sessionId, resume, model })),
-    ).toEqual([{ provider: "codex", sessionId: "codex-thread", resume: true, model: null }]);
+        .map(({ agent, sessionId, resume, model }) => ({ agent, sessionId, resume, model })),
+    ).toEqual([{ agent: "codex", sessionId: "codex-thread", resume: true, model: null }]);
     expect(agent.opened).toEqual([]);
   });
 

@@ -7,8 +7,8 @@ import {
 } from "../../../shared/events";
 import { isSubagentRecord, SubagentOwners } from "../../../shared/conversation/subagents";
 import { countsFromEvent, turnProgress } from "../../../shared/activity/last-action";
-import type { Provider } from "../../../shared/provider";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import type { Agent, ApiProvider } from "../../../shared/agent";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ConversationApiError } from "./api";
 import type { ServerMessage } from "../../../shared/ws";
 import { DraftSync } from "./draft-sync";
@@ -80,7 +80,7 @@ export class ConversationStore {
   private missing = false;
   private appliedFetch = 0;
   private supersededThrough = 0;
-  private providerRevision = 0;
+  private agentRevision = 0;
   private lastAssistantResponse = 0;
   private latestRefresh: Promise<void> | undefined;
   private boundaryRefresh: Promise<void> | undefined;
@@ -101,7 +101,7 @@ export class ConversationStore {
     this.env = env;
     this.hooks = hooks;
     this.state = { data: initial ?? null, version: 0 };
-    this.providerRevision = initial?.conversation.providerRevision ?? 0;
+    this.agentRevision = initial?.conversation.agentRevision ?? 0;
     this.draft = new DraftSync(env.clientId, initial?.draft ?? null);
   }
   snapshot = () => this.state;
@@ -192,7 +192,7 @@ export class ConversationStore {
         if (replay?.through === Infinity) replay.through = next;
         record(null);
         if (failure) throw failure.error;
-        await this.refreshProviderBoundary(current);
+        await this.refreshAgentBoundary(current);
         return !current || current();
       }
       if ((page.hasMore && next <= after) || (!firstPage && this.contiguousSeq <= after)) {
@@ -204,14 +204,11 @@ export class ConversationStore {
       page = await events(after);
     }
   }
-  private async refreshProviderBoundary(current?: () => boolean): Promise<void> {
-    while (
-      (!current || current()) &&
-      this.providerRevision > (this.expectedProviderRevision ?? 0)
-    ) {
-      const revision = this.providerRevision;
+  private async refreshAgentBoundary(current?: () => boolean): Promise<void> {
+    while ((!current || current()) && this.agentRevision > (this.expectedAgentRevision ?? 0)) {
+      const revision = this.agentRevision;
       await this.refresh(false, current);
-      if (this.providerRevision === revision) return;
+      if (this.agentRevision === revision) return;
     }
   }
   refresh(preserveDraft = false, current?: () => boolean): Promise<void> {
@@ -220,15 +217,15 @@ export class ConversationStore {
     const version = draft.readVersion();
     const pending = this.api.get(this.id).then(
       (data) => {
-        const revision = data.conversation.providerRevision ?? 0;
+        const revision = data.conversation.agentRevision ?? 0;
         if (request <= this.supersededThrough || (current && !current())) return;
         if (
-          revision < this.providerRevision ||
-          (revision === this.providerRevision && request < this.appliedFetch)
+          revision < this.agentRevision ||
+          (revision === this.agentRevision && request < this.appliedFetch)
         )
           return;
-        const changed = revision > (this.state.data?.conversation.providerRevision ?? 0);
-        this.providerRevision = revision;
+        const changed = revision > (this.state.data?.conversation.agentRevision ?? 0);
+        this.agentRevision = revision;
         this.appliedFetch = request;
         if (
           !this.state.data &&
@@ -254,11 +251,11 @@ export class ConversationStore {
     this.latestRefresh = pending;
     return pending;
   }
-  get latestProviderRevision(): number {
-    return this.providerRevision;
+  get latestAgentRevision(): number {
+    return this.agentRevision;
   }
-  get expectedProviderRevision(): number | undefined {
-    return this.state.data?.conversation.providerRevision;
+  get expectedAgentRevision(): number | undefined {
+    return this.state.data?.conversation.agentRevision;
   }
   retractionTime(): number {
     return this.env.monotonicNow?.() ?? this.env.now();
@@ -272,14 +269,14 @@ export class ConversationStore {
   retractionState({
     clientId,
     after,
-    providerRevision,
+    agentRevision,
     acceptedSeq,
     beforeRecord,
     retried,
     responseReceivedAt,
     responseDate,
   }: MessageAttempt & {
-    providerRevision: number;
+    agentRevision: number;
     acceptedSeq?: number;
     beforeRecord?: boolean;
     retried?: boolean;
@@ -307,7 +304,7 @@ export class ConversationStore {
     const seq = acceptedSeq ?? message?.seq;
     if (seq === undefined) {
       if (!beforeRecord) return pending;
-      return this.providerRevision > providerRevision || this.lastAssistantResponse > after
+      return this.agentRevision > agentRevision || this.lastAssistantResponse > after
         ? { kind: "closed" }
         : { kind: "open" };
     }
@@ -332,17 +329,23 @@ export class ConversationStore {
       );
       if (retractForMs <= 0) return pending;
     }
-    if (seq <= this.providerRevision || seq < this.lastAssistantResponse) return ineligible;
+    if (seq <= this.agentRevision || seq < this.lastAssistantResponse) return ineligible;
     if (message?.type === "user_message")
       return message.payload.retract ? { kind: "open", seq, retractForMs } : ineligible;
     if (seq <= this.contiguousSeq) return ineligible;
     return beforeRecord ? { kind: "open", seq, retractForMs } : pending;
   }
-  async switchProvider(provider: Provider, expectedRevision: number): Promise<void> {
+  dshReady = () => this.api.dshReady();
+  dshModels = () => this.api.dshModels();
+  async switchAgent(
+    agent: Agent,
+    expectedRevision: number,
+    apiProvider: ApiProvider | null = null,
+  ): Promise<void> {
     try {
-      const saved = await this.api.switchProvider(this.id, provider, expectedRevision);
-      if (saved.providerRevision > this.providerRevision) {
-        this.providerRevision = saved.providerRevision;
+      const saved = await this.api.switchAgent(this.id, agent, expectedRevision, apiProvider);
+      if (saved.agentRevision > this.agentRevision) {
+        this.agentRevision = saved.agentRevision;
         this.emit();
       }
     } catch (error) {
@@ -365,11 +368,11 @@ export class ConversationStore {
     this.emit();
     return saved.title;
   }
-  async syncProviderOnConflict(error: unknown): Promise<boolean> {
+  async syncAgentOnConflict(error: unknown): Promise<boolean> {
     if (
       error instanceof ConversationApiError &&
       error.status === 409 &&
-      error.message === staleProviderMessage
+      error.message === staleAgentMessage
     ) {
       await this.refresh(true).catch(() => {});
       return true;
@@ -414,12 +417,16 @@ export class ConversationStore {
     this.pendingEvents.set(event.seq, event);
     if (event.type === "user_message") this.observedMessages.set(event, this.retractionTime());
     const assistantResponse = startsAssistantResponse(event.type);
-    if (event.type === "provider_changed")
-      this.providerRevision = Math.max(this.providerRevision, event.seq);
+    if (event.type === "agent_changed" || event.type === "api_provider_changed")
+      this.agentRevision = Math.max(this.agentRevision, event.seq);
     if (assistantResponse)
       this.lastAssistantResponse = Math.max(this.lastAssistantResponse, event.seq);
     let next = this.pendingEvents.get(this.contiguousSeq + 1);
-    if (!next && (assistantResponse || event.type === "provider_changed")) this.emit();
+    if (
+      !next &&
+      (assistantResponse || event.type === "agent_changed" || event.type === "api_provider_changed")
+    )
+      this.emit();
     while (next) {
       this.pendingEvents.delete(next.seq);
       this.contiguousSeq = next.seq;
@@ -474,7 +481,7 @@ export class ConversationStore {
       startsAssistantResponse(event.type)
     )
       archived.push(this.archiveQuestion(this.question, undefined, true));
-    if (event.type === "provider_changed" && this.question)
+    if ((event.type === "agent_changed" || event.type === "api_provider_changed") && this.question)
       archived.push(this.archiveQuestion(this.question, undefined, true));
     if (event.type === "question") {
       if (this.question) archived.push(this.archiveQuestion(this.question));
@@ -498,7 +505,7 @@ export class ConversationStore {
   }
   pendingPermission() {
     const permission = this.state.data?.pendingPermission;
-    return permission && permission.seq > this.providerRevision ? permission : null;
+    return permission && permission.seq > this.agentRevision ? permission : null;
   }
   pendingAnswers(): Answers {
     const pending = this.state.data?.pendingAnswers;
@@ -539,9 +546,9 @@ export class ConversationStore {
     const thinking =
       value.data.type === "tool_use" && turnProgress(this.events).action === "考え中";
     this.receiveEvent({ ...value.data, seq: message.seq, createdAt: message.payload.created_at });
-    if (!this.boundaryRefresh && this.providerRevision > (this.expectedProviderRevision ?? 0)) {
+    if (!this.boundaryRefresh && this.agentRevision > (this.expectedAgentRevision ?? 0)) {
       this.boundaryRefresh = Promise.resolve()
-        .then(() => this.refreshProviderBoundary())
+        .then(() => this.refreshAgentBoundary())
         .catch(() => {})
         .finally(() => {
           this.boundaryRefresh = undefined;

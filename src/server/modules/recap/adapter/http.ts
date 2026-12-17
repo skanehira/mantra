@@ -2,9 +2,7 @@ import { Hono, type Context } from "hono";
 import type { Result } from "neverthrow";
 import { saveReadSchema } from "../../../../shared/recap/api";
 import type { RecapDependencies, RecapError } from "../domain/ports";
-import { getRecap } from "../usecase/get-recap";
 import { saveRead } from "../usecase/save-read";
-import { dismissQuestion } from "../usecase/dismiss-question";
 const invalid: RecapError = {
   code: "invalid_input",
   message: "入力の形式が正しくありません。内容を確認してください。",
@@ -36,11 +34,6 @@ export function createRecapRoutes(deps: RecapDependencies): Hono {
     const parsed = saveReadSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: invalid }, 400);
     const result = saveRead(c.req.param("id"), parsed.data, deps);
-    return result.isErr() ? response(c, result) : c.body(null, 204);
-  });
-  app.get("/:id/recap", (c) => response(c, getRecap(c.req.param("id"), deps)));
-  app.post("/:id/questions/:questionId/dismiss", (c) => {
-    const result = dismissQuestion(c.req.param("id"), c.req.param("questionId"), deps);
     return result.isErr() ? response(c, result) : c.body(null, 204);
   });
   return app;

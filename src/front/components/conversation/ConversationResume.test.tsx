@@ -355,7 +355,7 @@ it("切り替え前の質問・選択肢・許可の確認を履歴順に読み�
       type: "permission_request",
       payload: { request_id: "permission", tool_name: "Write", title: "ファイルの更新", input: {} },
     },
-    { seq: 3, createdAt: 0, type: "provider_changed", payload: { from: "claude", to: "codex" } },
+    { seq: 3, createdAt: 0, type: "agent_changed", payload: { from: "claude", to: "codex" } },
   ];
   const { dialog } = await openResume(async (input) => {
     const path = requestPath(input);
@@ -373,7 +373,7 @@ it("切り替え前の質問・選択肢・許可の確認を履歴順に読み�
   const pane = within(dialog.getByRole("region", { name: "プレビュー" }));
   const buffer = await pane.findByRole("textbox", { name: "バッファ" });
   expect(buffer.textContent).toMatch(
-    /Q1\. 保存先は？\s*共有先\s*許可の確認: ファイルの更新（切り替え前の確認）\s*プロバイダーを Codex に切り替えました/,
+    /Q1\. 保存先は？\s*共有先\s*許可の確認: ファイルの更新（切り替え前の確認）\s*エージェントを Codex に切り替えました/,
   );
   expect(within(buffer).queryByRole("button")).toBeNull();
 });

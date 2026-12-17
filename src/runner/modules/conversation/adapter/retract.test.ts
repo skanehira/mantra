@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { afterEach, expect, it } from "vite-plus/test";
 import {
   createTempHome,
@@ -346,7 +347,7 @@ it("worktree の排他を解放してから Codex の番 ID を記録し、取�
   const f = fixture();
   f.database.sqlite
     .prepare(
-      "INSERT INTO projects (id,name,path,default_branch,provider,workspace_id) VALUES ('p','project',?,'main','codex','w')",
+      "INSERT INTO projects (id,name,path,default_branch,agent,workspace_id) VALUES ('p','project',?,'main','codex','w')",
     )
     .run(f.home);
   f.database.sqlite
@@ -609,7 +610,7 @@ it("最初の発言の題名の要約が返る前にその発言を取り消す�
     agent: {
       complete: () =>
         new Promise((resolve) => {
-          reply = (text) => resolve(ok({ text, inputTokens: 0, outputTokens: 0 }));
+          reply = (text) => resolve(ok(completion(text)));
         }),
     },
     clock: f.clock,

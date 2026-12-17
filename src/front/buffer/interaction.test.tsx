@@ -113,6 +113,27 @@ function register(controller: BufferController, name: string, run = vi.fn(), ext
   return run;
 }
 
+it.each([{ shape: "隠した記号の無い行", rows: ["前の行", "  plain 行"], line: 1, column: 2 }])(
+  "（US-024）:<数> で Markdown の $shape へ移ると、行頭の空白を除いた最初の見えている文字に置く",
+  async ({ rows, line: expected, column }) => {
+    const controller = new BufferController();
+    const { views } = mount(
+      controller,
+      rows.map((text) => ({ kind: "text" as const, text, seq: 1, markdown: true })),
+    );
+    const view = views[1];
+
+    await act(() => controller.command("2"));
+
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    expect({ line: line.number - 1, column: head - line.from }).toEqual({
+      line: expected,
+      column,
+    });
+  },
+);
+
 it("Vim検索の入力欄はフォーカスを保ち、検索のEnterでは行を開かない", () => {
   const navigate = vi.fn();
   const controller = new BufferController({ navigate });
@@ -824,6 +845,64 @@ describe("画面の復元とコピー", () => {
     key(main, "y");
     key(main, "w");
     expect(write.mock.calls).toEqual([["yep"], ["一覧\n"], ["ab"], ["ab"]]);
+  });
+
+  const quoteCardLines = (): LineInfo[] => {
+    const quote = {
+      kind: "conversation" as const,
+      mode: "line" as const,
+      text: "a",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 0, col: 1 },
+    };
+    const card = (part: "head" | "body" | "more") => ({
+      itemId: "s",
+      part,
+      last: part === "more",
+      stale: false,
+      quote,
+    });
+    return [
+      { kind: "text", text: "前の発言", seq: 0, seqLine: 0 },
+      { kind: "text", text: "AI の発言から", seq: 1, seqLine: 0 },
+      { kind: "text", text: "AI の発言から", seq: 2, id: "quote-head:s", quoteCard: card("head") },
+      { kind: "text", text: "> 手順 1", seq: 2, seqLine: 0, quoteCard: card("body") },
+      { kind: "text", text: "… 残り 5 行 (Enter か zo で開く)", seq: 2, quoteCard: card("more") },
+      { kind: "text", text: "直して", seq: 2, seqLine: 14 },
+    ];
+  };
+  const yankFrom = async (view: EditorView, line: number, keys: string[]) => {
+    await act(async () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: view.state.doc.line(line + 1).from } });
+    });
+    await act(async () => {
+      for (const name of keys) fireEvent.keyDown(view.contentDOM, { key: name });
+    });
+  };
+
+  it("送った指示の引用の囲みに足した見出しの行と「残り n 行」の行は、途中の行から V で選んで写す文字に含めない", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const controller = new BufferController({
+      clipboard: { secure: true, fallback: vi.fn(), write, notify: vi.fn() },
+    });
+    const { views } = mount(controller, quoteCardLines());
+
+    await yankFrom(views[1], 1, ["V", "G", "y"]);
+
+    expect(write.mock.calls).toEqual([["AI の発言から\n> 手順 1\n直して\n"]]);
+  });
+
+  it("送った指示の引用の囲みの上の行を、上へ向かう動き (ygg) で写すと、本物の行をすべて写す", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const controller = new BufferController({
+      clipboard: { secure: true, fallback: vi.fn(), write, notify: vi.fn() },
+    });
+    const { views } = mount(controller, quoteCardLines());
+
+    await yankFrom(views[1], 1, ["y", "g", "g"]);
+
+    expect(write.mock.calls).toEqual([["前の発言\nAI の発言から\n"]]);
   });
 
   it("回数付きの行コピーは代替手段に一度渡し、書けなければ通知してレジスタに残す", () => {
@@ -2801,7 +2880,7 @@ describe("本文の Web リンク", () => {
     "markdown-file",
     "project-markdown-file",
   ])(
-    "（US-077）%s ではリンク名と表示中の URL を go で開き、回数が付いても一つだけ開く",
+    "（US-077）%s では Normal モードのカーソルの行でもリンク名だけを出し、go で開き、回数が付いても一つだけ開く",
     async (name) => {
       const openLink = vi.fn();
       const file = name.endsWith("markdown-file");
@@ -2815,11 +2894,11 @@ describe("本文の Web リンク", () => {
         within(view.contentDOM)
           .getAllByRole("link")
           .map((node) => node.textContent),
-      ).toEqual(["操作ガイド", url]);
+      ).toEqual(["操作ガイド"]);
       await act(async () => {
         for (const token of "gol3go7lgovgo") key(view, token);
       });
-      expect(openLink.mock.calls).toEqual([[url], [url]]);
+      expect(openLink.mock.calls).toEqual([[url], [url], [url]]);
     },
   );
 
@@ -2969,6 +3048,7 @@ describe("本文の Web リンク", () => {
       handle.replaceAll([{ ...answer, text: text.replace("guide", "other") }]);
       fireEvent.mouseUp(view.contentDOM, { detail: 1 });
     });
+    await act(async () => key(view, "v"));
     expect(
       within(view.contentDOM).getByRole("link", { name: "https://example.com/other" }),
     ).toBeVisible();

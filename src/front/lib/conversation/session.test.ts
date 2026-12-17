@@ -1,7 +1,7 @@
 import { keymapFields } from "../../components/settings/keymap-fields";
 import { helpLines } from "../../buffer/help-lines";
 import { conversationActionHelp } from "./keymap";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ChangeSet } from "@codemirror/state";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { ConversationMessage } from "../../../shared/conversation/api";
@@ -34,7 +34,8 @@ function fixture(
       title: "会話",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      agent: "claude",
+      apiProvider: null,
       parentConversationId: null,
       cwd: "/project",
       worktree: null,
@@ -66,9 +67,12 @@ function fixture(
     },
     projects: async () => [],
     start: async () => ({ conversation: data.conversation }),
-    switchProvider: async (_id, provider, revision) => ({
-      provider,
-      providerRevision: revision + 1,
+    dshReady: async () => false,
+    dshModels: async () => ({ models: [], apiProviders: [] }),
+    switchAgent: async (_id, agent, revision, apiProvider) => ({
+      agent,
+      apiProvider,
+      agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
     send: async () => {
@@ -4841,36 +4845,36 @@ describe("結果が画面に見える操作", () => {
 
 it("古い表示の送信が競合すると送り先を読み直し、書きかけと添付を保つ", async () => {
   const f = fixture();
-  f.data.conversation.providerRevision = 0;
+  f.data.conversation.agentRevision = 0;
   f.data.draft = { text: "確認してから送る", images: ["添付"], updatedAt: 1, updatedBy: "tab" };
   await f.session.load();
   let submissions = 0;
   f.api.send = async (_id, input) => {
     submissions++;
     expect(input).toMatchObject({
-      expectedProviderRevision: 0,
+      expectedAgentRevision: 0,
       text: "確認してから送る",
       images: ["添付"],
     });
-    f.data.conversation.provider = "codex";
-    f.data.conversation.providerRevision = 2;
+    f.data.conversation.agent = "codex";
+    f.data.conversation.agentRevision = 2;
     f.data.draft = null;
     throw new ConversationApiError(
       409,
       "conflict",
-      "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
     );
   };
 
   const disconnect = f.session.connect();
   const draft = f.controller.options.prompt!()!;
-  await expect(draft.submit!(draft.initialText!)).rejects.toThrow(/プロバイダーが変更されました/);
+  await expect(draft.submit!(draft.initialText!)).rejects.toThrow(/エージェントが変更されました/);
   disconnect();
 
   expect(submissions).toBe(1);
   expect(f.session.snapshot().data?.conversation).toMatchObject({
-    provider: "codex",
-    providerRevision: 2,
+    agent: "codex",
+    agentRevision: 2,
   });
   expect(f.session.store.draft.content()).toMatchObject({
     text: "確認してから送る",
@@ -4888,18 +4892,18 @@ it("最新の区切りより古い取得を捨て、同じ変更番号の取得�
       ...f.data,
       conversation: {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: 2,
-        providerSwitchBlocked: null,
+        agent: "codex",
+        agentRevision: 2,
+        agentSwitchBlocked: null,
       },
     },
     {
       ...f.data,
       conversation: {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: 2,
-        providerSwitchBlocked: "作業中",
+        agent: "codex",
+        agentRevision: 2,
+        agentSwitchBlocked: "作業中",
       },
     },
   ];
@@ -4912,7 +4916,7 @@ it("最新の区切りより古い取得を捨て、同じ変更番号の取得�
 
   const old = f.session.refresh();
   f.session.receiveEvent({
-    type: "provider_changed",
+    type: "agent_changed",
     payload: { from: "claude", to: "codex" },
     seq: 2,
     createdAt: 2,
@@ -4925,14 +4929,14 @@ it("最新の区切りより古い取得を捨て、同じ変更番号の取得�
   pending[0]!.resolve();
   await Promise.all([old, first]);
   expect(f.session.snapshot().data?.conversation).toMatchObject({
-    provider: "codex",
-    providerRevision: 2,
-    providerSwitchBlocked: "作業中",
+    agent: "codex",
+    agentRevision: 2,
+    agentSwitchBlocked: "作業中",
   });
 });
 
 it.each(["回答欄", "回答確認", "別操作の確認"] as const)(
-  "プロバイダー変更を受けたときの%s",
+  "エージェント変更を受けたときの%s",
   async (mode) => {
     const { f, controller, disconnect } = await answeringFixture([firstQuestion, anotherQuestion]);
     f.data.pendingAnswers = {
@@ -4948,7 +4952,7 @@ it.each(["回答欄", "回答確認", "別操作の確認"] as const)(
       f.session.receiveEvent({
         seq: 3,
         createdAt: 3,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       });
       expect(controller.snapshot().prompt).toBeNull();
@@ -4965,7 +4969,7 @@ it.each(["先に切り替わる", "受け付けた指示を再送する", "切�
   "取り消しの案内と u の対象は現在の送り先で受け付けた指示に限る（%s）",
   async (order) => {
     const f = fixture();
-    f.data.conversation.providerRevision = 0;
+    f.data.conversation.agentRevision = 0;
     await f.session.load();
     const disconnect = f.session.connect();
     const sent = deferred();
@@ -4973,11 +4977,11 @@ it.each(["先に切り替わる", "受け付けた指示を再送する", "切�
     const change = async () => {
       f.data.conversation = {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: boundarySeq,
+        agent: "codex",
+        agentRevision: boundarySeq,
       };
       f.session.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: boundarySeq,
         createdAt: boundarySeq,
         payload: { from: "claude", to: "codex" },
@@ -5051,7 +5055,7 @@ it.each([
   "切り替え後に受け付けた発言を取り消せる: $source / WSが先 $eventFirst",
   async ({ source, eventFirst }) => {
     const f = fixture();
-    f.data.conversation.providerRevision = 0;
+    f.data.conversation.agentRevision = 0;
     await f.session.load();
     const disconnect = f.session.connect();
     const attempts: { id: string; revision?: number }[] = [];
@@ -5059,12 +5063,12 @@ it.each([
     const change = () => {
       f.data.conversation = {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: 2,
+        agent: "codex",
+        agentRevision: 2,
         lastSeq: 2,
       };
       f.session.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 2,
         createdAt: 2,
         payload: { from: "claude", to: "codex" },
@@ -5093,10 +5097,10 @@ it.each([
       return { draft: null };
     };
     f.api.send = async (_id, input) => {
-      attempts.push({ id: input.clientMessageId, revision: input.expectedProviderRevision });
+      attempts.push({ id: input.clientMessageId, revision: input.expectedAgentRevision });
       if (attempts.length === 1 && source === "古い表示の409") {
         change();
-        throw new ConversationApiError(409, "conflict", staleProviderMessage);
+        throw new ConversationApiError(409, "conflict", staleAgentMessage);
       }
       if (attempts.length === 1 && source === "受付前の通信切れ")
         throw new TypeError("Failed to fetch");
@@ -5105,7 +5109,7 @@ it.each([
     };
     const submit = () => f.controller.options.prompt!()!.submit!("確認して");
     try {
-      if (source === "古い表示の409") await expect(submit()).rejects.toThrow(staleProviderMessage);
+      if (source === "古い表示の409") await expect(submit()).rejects.toThrow(staleAgentMessage);
       else {
         if (source === "受付前の通信切れ")
           await expect(submit()).rejects.toThrow("Failed to fetch");
@@ -5191,7 +5195,7 @@ it.each([
   async ({ header, oldFirst }) => {
     let now = 1;
     const f = fixture("conversation", () => now);
-    f.data.conversation.providerRevision = 0;
+    f.data.conversation.agentRevision = 0;
     await f.session.load();
     const disconnect = f.session.connect();
     let attempt = 0;
@@ -5227,7 +5231,7 @@ it.each([
         throw new TypeError("Failed to fetch");
       }
       expect(input.clientMessageId).toBe(id);
-      expect(input.expectedProviderRevision).toBe(4);
+      expect(input.expectedAgentRevision).toBe(4);
       return {
         result: "delivered",
         queueItem: null,
@@ -5243,12 +5247,12 @@ it.each([
       f.session.receiveEvent(event(3));
       f.data.conversation = {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       f.session.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 4,
         createdAt: 600001,
         payload: { from: "claude", to: "codex" },
@@ -5557,10 +5561,10 @@ it("Dateのない遅着は発言番号でランナーに照合させ、期限切
 
 it.each([
   { barrier: "assistant", date: false },
-  { barrier: "provider", date: false },
+  { barrier: "agent", date: false },
   { barrier: "nonretractable", date: false },
   { barrier: "assistant", date: true },
-  { barrier: "provider", date: true },
+  { barrier: "agent", date: true },
   { barrier: "nonretractable", date: true },
   { barrier: "snapshot", date: false },
   { barrier: "assistant", date: false, laterUndo: true },
@@ -5570,7 +5574,7 @@ it.each([
   const { barrier, date } = scenario;
   let now = 100_000;
   const f = fixture("conversation", () => now);
-  f.data.conversation.providerRevision = 0;
+  f.data.conversation.agentRevision = 0;
   await f.session.load();
   const disconnect = f.session.connect();
   const requests: string[] = [];
@@ -5622,11 +5626,11 @@ it.each([
   try {
     await expect(submit()).rejects.toThrow("Failed to fetch");
     now += 600_001;
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       f.data.conversation = {
         ...f.data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       await f.session.refresh();
@@ -5643,11 +5647,11 @@ it.each([
         ? { seq: 3, createdAt: start + 1, type: "resumed", payload: { by: "developer" } }
         : event(3),
     );
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       f.session.receiveEvent({
         seq: 4,
         createdAt: now - 1,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       });
     } else
@@ -5900,4 +5904,21 @@ it("同じ会話を開き直すと記録番号を指定したキーでその差�
   onTestFinished(f.session.connect());
   await f.controller.run("conversation.diff.2", answerContext);
   expect(f.session.bodyLines().at(-1)?.text).toBe("26 +line26");
+});
+
+it("DeepSeek Harness に発言を届けて u を押すと取り消せない理由を出す", async () => {
+  const f = fixture();
+  f.data.conversation = { ...f.data.conversation, agent: "dsh", apiProvider: "spark" };
+  f.api.send = async () => ({ result: "delivered", queueItem: null, retractable: false });
+  await f.session.load();
+  const disconnect = f.session.connect();
+  try {
+    await f.controller.options.prompt!()!.submit!("そのまま続けて");
+    await f.controller.run("item.undo", answerContext);
+    expect(f.controller.snapshot().notice?.message).toBe(
+      "DeepSeek Harness の会話では発言を取り消せません。",
+    );
+  } finally {
+    disconnect();
+  }
 });

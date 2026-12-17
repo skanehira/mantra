@@ -129,7 +129,8 @@ function snapshot(id: string): Snapshot {
       projectName: "shop-api",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       parentConversationId: null,
       title: id === "c1" ? "予約 API の壁打ち" : "在庫の相談",
       cwd: "/workspace",
@@ -536,6 +537,7 @@ it("ツリーの会話の行の dd で出たモーダルで y を押すと閉じ
     "shop-api",
     "会話: (題名なし)",
     "?#42 在庫の引き当て",
+    "統計",
     "設定",
     "ヘルプ",
   ]);

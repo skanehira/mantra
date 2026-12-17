@@ -36,7 +36,8 @@ const snapshot: Snapshot = {
     title: "#12 の実装",
     kind: "impl",
     issueId: "i",
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     parentConversationId: null,
     cwd: "/repo",
     worktree: null,
@@ -1152,6 +1153,22 @@ it("ストックの一覧から引用した差分の行へ移ると、その行�
   });
 
   expect(f.controller.currentLine("main")?.text).toBe("return days");
+});
+
+it("引用した箇所から PR の差分を開くと、開いた行だけに色が付き、カーソルを動かすと消える", async () => {
+  const f = await fixture(response, [], false, false, {
+    url: `/issues/i/diff?path=${encodeURIComponent(file.path)}&side=new&line=21&col=7&flash=1`,
+  });
+  const arrived = () =>
+    Array.from(
+      document.querySelectorAll(".quote-arrival"),
+      (row) => row.querySelector(".item-text")?.textContent,
+    );
+  const opened = arrived();
+
+  await f.press("k");
+
+  expect({ opened, after: arrived() }).toEqual({ opened: ["return days"], after: [] });
 });
 
 const longFile = {

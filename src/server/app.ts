@@ -8,6 +8,8 @@ import {
   type createGithubImportDependencies,
 } from "./modules/issue/adapter/github-import-routes";
 import { createUsageRoutes } from "./modules/conversation/adapter/usage-routes";
+import { createStatsRoutes } from "./modules/conversation/adapter/stats-routes";
+import type { StatsDependencies } from "./modules/conversation/usecase/get-stats";
 import type { UsageDependencies } from "./modules/conversation/usecase/get-usage";
 import { workspaceIdSchema } from "../shared/api/workspaces";
 import { workspaceNotFound } from "./modules/workspace/usecase/workspaces";
@@ -69,6 +71,7 @@ export type AppOptions = {
   projects?: ProjectDependencies;
   githubImport?: ReturnType<typeof createGithubImportDependencies>;
   usage?: UsageDependencies;
+  stats?: StatsDependencies;
   pr?: PrDependencies;
   lessons?: Parameters<typeof createLessonRoutes>[0];
   improvements?: ImprovementServerDependencies;
@@ -205,6 +208,7 @@ export function createApp(options: AppOptions): Hono {
   if (options.flowMetrics) app.route("/api", createFlowMetricsRoutes(options.flowMetrics));
   if (options.githubImport) app.route("/api", createGithubImportRoutes(options.githubImport));
   if (options.usage) app.route("/api", createUsageRoutes(options.usage));
+  if (options.stats) app.route("/api", createStatsRoutes(options.stats));
   if (options.issues) app.route("/api", createIssueRoutes(options.issues));
   if (options.recap) app.route("/api/conversations", createRecapRoutes(options.recap));
 

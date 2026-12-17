@@ -3,6 +3,7 @@ import { getCM, type Operation, Vim } from "@replit/codemirror-vim";
 import type { EditorView } from "@codemirror/view";
 import type { BufferController, Mode } from "../controller";
 import { copyText } from "../clipboard";
+import { addedQuoteLine } from "../line";
 import { parseKeys } from "./notation";
 import type { BufferSelection } from "../selection";
 import type { ActionContext, KeymapEntry } from "./registry";
@@ -153,10 +154,33 @@ export function applyVim(
         ? { operation: cm.curOp, before: register().keyBuffer }
         : undefined;
   };
+  let selectedFrom = 0;
+  const getSelection = cm.getSelection.bind(cm);
+  cm.getSelection = () => {
+    selectedFrom = Math.min(
+      ...cm.listSelections().flatMap(({ anchor, head }) => [anchor.line, head.line]),
+    );
+    return getSelection();
+  };
   const copyChangedRegister = (before: string[]) => {
     const result = register();
-    if (result.keyBuffer !== before && controller.options.clipboard)
-      void copyText(result.toString(), controller.options.clipboard);
+    if (result.keyBuffer === before || !controller.options.clipboard) return;
+    const lines = controller.windowLines(side);
+    const first = selectedFrom;
+    const text = result.toString();
+    void copyText(
+      lines.some(addedQuoteLine)
+        ? text
+            .split("\n")
+            .filter((part, offset, parts) => {
+              const line = lines[first + offset];
+              const lineEnd = offset === parts.length - 1 && part === "";
+              return lineEnd || line === undefined || !addedQuoteLine(line);
+            })
+            .join("\n")
+        : text,
+      controller.options.clipboard,
+    );
   };
   const copyYank = () => {
     const current = yank;
@@ -307,5 +331,6 @@ export function applyVim(
     cm.off("vim-command-done", beginCommand);
     cm.off("cursorActivity", copyYank);
     cm.off("vim-keypress", syncMode);
+    Reflect.deleteProperty(cm, "getSelection");
   };
 }

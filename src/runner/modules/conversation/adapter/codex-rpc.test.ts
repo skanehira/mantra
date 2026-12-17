@@ -71,6 +71,37 @@ it("壊れた行を警告して読み飛ばし、接続が切れたら待って�
   expect(closed).toHaveBeenCalledTimes(1);
 });
 
+it.each(["stdout", "stderr"] as const)(
+  "%s の読み取りに失敗したら要求を失敗にし、エラーと終了が重なっても警告と終了を一度だけ伝える",
+  async (stream) => {
+    const { child, rpc, closed, warn } = transport();
+    const request = rpc.request("initialize", {}, z.unknown());
+    const error = new Error("read ECONNRESET");
+
+    child[stream].emit("error", error);
+    child.emit("close", 1, null);
+    child[stream].emit("error", new Error("late error"));
+
+    await expect(request).rejects.toBe(error);
+    expect(warn.mock.calls).toEqual([["Codex の app-server との接続が閉じました。", error]]);
+    expect(closed.mock.calls).toEqual([[error]]);
+  },
+);
+
+it("自分から接続を閉じ始めた後に読み取りが失敗しても、警告も異常終了も通知せずに閉じる", async () => {
+  const { child, rpc, closed, warn } = transport();
+
+  const closing = rpc.close();
+  child.stderr.emit("error", new Error("read ECONNRESET"));
+  child.emit("close", 0, null);
+  child.stderr.emit("end");
+  child.stderr.emit("error", new Error("late error"));
+
+  await expect(closing).resolves.toBeUndefined();
+  expect(warn.mock.calls).toEqual([]);
+  expect(closed.mock.calls).toEqual([]);
+});
+
 it("相手の拒否は Error と元のメッセージで返し、次の要求は同じ接続で受け付ける", async () => {
   const { child, rpc, deliver, closed, warn } = transport();
   const rejected = rpc.request("model/list", {}, z.string());
@@ -123,7 +154,7 @@ it.each([
       clock,
       spawn: (_cwd, _flags, events) => new CodexRpc(child, events, clock),
       tools: () => [],
-      harnessIdentity: () => ({ name: "synthetic", version: "1" }),
+      listHarnessFiles: () => [],
       warn,
     });
     child.stdin.on("data", (chunk) => {
@@ -168,7 +199,8 @@ it.each([
     });
     try {
       const result = await agent.complete({
-        provider: "codex",
+        apiProvider: null,
+        agent: "codex",
         model: "small",
         purpose: "timeline_report",
         system: "要約する",
@@ -178,8 +210,14 @@ it.each([
       if (expected === "success")
         expect(result._unsafeUnwrap()).toEqual({
           text: "作業の報告",
-          inputTokens: 0,
-          outputTokens: 0,
+          model: "fake",
+          usage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheCreationInputTokens: 0,
+            cacheReadInputTokens: 0,
+          },
+          costUsd: null,
         });
       else expect(result._unsafeUnwrapErr().kind).toBe(expected);
       if (at === "invalid_line" || at === "invalid_last_line")
@@ -211,7 +249,7 @@ function usageTransport(
     clock: requestClock,
     spawn: (_cwd, _flags, events) => new CodexRpc(child, events, requestClock),
     tools: () => [],
-    harnessIdentity: () => ({ name: "synthetic", version: "1" }),
+    listHarnessFiles: () => [],
     warn: () => {},
   });
   child.stdin.on("data", (chunk) => {
@@ -248,7 +286,8 @@ function usageTransport(
     if (method in replies) deliver({ id, result: replies[method] });
   });
   const params: OpenParams = {
-    provider: "codex",
+    apiProvider: null,
+    agent: "codex",
     sessionId: "synthetic",
     resume: false,
     cwd: "/synthetic",

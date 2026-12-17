@@ -1,3 +1,5 @@
+import { agentModelsSchema } from "../../../shared/agent";
+import { dshStatusSchema } from "../../../shared/settings/settings-schema";
 import type { ConversationApi, MessageResult } from "./types";
 import {
   conversationCommandsSchema,
@@ -71,8 +73,11 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
         projectId,
         workspace: { kind: worktree ? "new_worktree" : "project" },
       }),
-    switchProvider: (id, provider, expectedRevision) =>
-      request(`${path(id)}/provider`, "PUT", { provider, expectedRevision }),
+    dshReady: async () =>
+      dshStatusSchema.parse((await request<{ dsh: unknown }>("/settings")).dsh).status === "ready",
+    dshModels: async () => agentModelsSchema.parse(await request("/agents/dsh/models")),
+    switchAgent: (id, agent, expectedRevision, apiProvider) =>
+      request(`${path(id)}/agent`, "PUT", { agent, expectedRevision, apiProvider }),
     renameTitle: (id, title) => request(`${path(id)}/title`, "PUT", { title }),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {

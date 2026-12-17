@@ -650,13 +650,13 @@ it.each([
       isError: false,
       text: JSON.stringify({ matches: [{ seq: sent.seq, speaker: "開発者", text }] }),
     });
-    const { providerRevision } = await api.switchProvider(id, "codex", 0);
+    const { agentRevision } = await api.switchAgent(id, "codex", 0, null);
     await api.send(id, {
       text: "続き",
       images: [],
       mode: "send",
       clientMessageId: "continue",
-      expectedProviderRevision: providerRevision,
+      expectedAgentRevision: agentRevision,
     });
     await expect.poll(() => agent.sent.length).toBe(3);
     const quotes = agent.sent

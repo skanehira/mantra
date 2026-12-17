@@ -2,15 +2,23 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ImprovementItem } from "../../shared/api/improvements";
 import type { ImprovementView } from "../../shared/settings/improvement";
 import type { ServerMessage } from "../../shared/ws";
-import { createImprovementsStore, ImprovementApiError } from "./improvements-api";
+import {
+  createImprovementsApi,
+  createImprovementsStore,
+  ImprovementApiError,
+} from "./improvements-api";
 
-const item = (id: string): ImprovementItem => ({
+const item = (id: string, extra: Partial<ImprovementItem> = {}): ImprovementItem => ({
   id,
   kind: "add",
   target: "harness",
   project: null,
   title: id,
+  repository: "owner/harness",
+  defaultBranch: "main",
+  headCommit: `${id}-head`,
   lessonStatement: "教訓",
+  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state: "open",
@@ -18,13 +26,15 @@ const item = (id: string): ImprovementItem => ({
   revertError: null,
   regenerating: false,
   createdAt: 1,
+  ...extra,
 });
 const view = (running: boolean): ImprovementView => ({
   enabled: true,
-  provider: "claude",
-  providerSaved: false,
+  agent: "claude",
+  agentSaved: false,
   personalRepository: "",
   personalPaths: "",
+  sukunaProject: null,
   state: {
     lastStartedAt: null,
     lastFinishedAt: null,
@@ -66,6 +76,71 @@ it("選んでいる改善案が読み直しの結果から外れても、別の�
   expect(store.snapshot().items?.map((entry) => entry.id)).toEqual(["a", "b", "c"]);
   void store.select("a");
   expect(store.snapshot().items?.map((entry) => entry.id)).toEqual(["a", "c"]);
+});
+
+it("まとめて反映した改善案は、反映中を読み直す前に反映済みになって外れても、別の改善案を選ぶまで反映済みのカードを同じ位置に残す", async () => {
+  const applying = { state: "applying" as const };
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce([item("a"), item("b"), item("c"), item("d")])
+    .mockResolvedValueOnce([item("a"), item("b", applying), item("d")])
+    .mockResolvedValue([item("a"), item("d")]);
+  const events = feed();
+  const store = createImprovementsStore({
+    api: { list, detail: vi.fn(async () => ({}) as never) },
+    subscribe: events.subscribe,
+    selected: "a",
+  });
+  store.subscribe(() => {});
+  await settle();
+  store.keep(["b", "c"]);
+  events.send("improvements");
+  await settle();
+  events.send("improvements");
+  await settle();
+  expect(store.snapshot().items?.map((entry) => [entry.id, entry.state])).toEqual([
+    ["a", "open"],
+    ["b", "applied"],
+    ["c", "applied"],
+    ["d", "open"],
+  ]);
+  void store.select("d");
+  expect(store.snapshot().items?.map((entry) => entry.id)).toEqual(["a", "d"]);
+});
+
+it("まとめた反映の要求は本文に改善案とコミットを付けて送り、失敗の応答の details.ids を失敗に残す", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json(
+      { error: { code: "conflict", message: "1 件は変わりました。", details: { ids: ["b"] } } },
+      { status: 409 },
+    ),
+  );
+  const api = createImprovementsApi(fetcher as typeof fetch);
+  const failure = (await api
+    .applyMany([{ id: "b", headCommit: "h" }])
+    .catch((error: unknown) => error)) as ImprovementApiError;
+  expect([
+    fetcher.mock.calls,
+    failure instanceof ImprovementApiError,
+    failure.status,
+    failure.message,
+    failure.ids,
+  ]).toEqual([
+    [
+      [
+        "/api/improvements/apply",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ items: [{ id: "b", headCommit: "h" }] }),
+        },
+      ],
+    ],
+    true,
+    409,
+    "1 件は変わりました。",
+    ["b"],
+  ]);
 });
 
 it("URL の改善案が見つからなければ、見つからないことを知らせる", async () => {

@@ -19,7 +19,7 @@ const conversation = (id: string, lastActivityAt: number, projectId = "p") => ({
   status: "",
   lastActivityAt,
   worktreeName: null,
-  provider: "claude" as const,
+  agent: "claude" as const,
 });
 const response: SwitcherResponse = {
   workspaces: [

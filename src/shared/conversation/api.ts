@@ -1,4 +1,10 @@
-import { providerRevisionSchema, providerSchema, type Provider } from "../provider";
+import {
+  apiProviderSchema,
+  type ApiProvider,
+  agentRevisionSchema,
+  agentSchema,
+  type Agent,
+} from "../agent";
 import type { WaitTaskView } from "../activity/background-wait";
 import type { PublicStatusLine } from "../status-line";
 import { z } from "zod";
@@ -25,14 +31,18 @@ export const restoreConversationDraftSchema = z
   );
 export type RestoreConversationDraft = z.infer<typeof restoreConversationDraftSchema>;
 
-export const switchConversationProviderSchema = z.strictObject({
-  provider: providerSchema,
-  expectedRevision: providerRevisionSchema,
-});
+export const switchConversationAgentSchema = z
+  .strictObject({
+    agent: agentSchema,
+    apiProvider: apiProviderSchema.nullable(),
+    expectedRevision: agentRevisionSchema,
+  })
+  .refine(({ agent, apiProvider }) => (agent === "dsh") === (apiProvider !== null));
 export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
-export type ConversationProviderChange = {
-  provider: Provider;
-  providerRevision: number;
+export type ConversationAgentChange = {
+  agent: Agent;
+  apiProvider: ApiProvider | null;
+  agentRevision: number;
 };
 
 export const deliveredMessageSequenceHeader = "X-Sukuna-Message-Seq";
@@ -51,7 +61,7 @@ export const sendConversationMessageSchema = z
     preserveDraft: z.literal(true).optional(),
     stockIds: z.array(z.string().min(1)).min(1).optional(),
     restoreDraft: restoreConversationDraftSchema.optional(),
-    expectedProviderRevision: providerRevisionSchema.optional(),
+    expectedAgentRevision: agentRevisionSchema.optional(),
   })
   .refine(validTimelineAnchors)
   .refine(
@@ -144,9 +154,10 @@ export type PublicConversation = {
   issueId: string | null;
   parentConversationId: string | null;
   title: string;
-  provider: Provider;
-  providerRevision: number;
-  providerSwitchBlocked: string | null;
+  agent: Agent;
+  apiProvider: ApiProvider | null;
+  agentRevision: number;
+  agentSwitchBlocked: string | null;
   cwd: string;
   worktree: { id: string; name: string; branch: string } | null;
   runState: RunState;
@@ -160,7 +171,7 @@ export type PublicConversation = {
 
 export type ConversationSnapshot = {
   conversation: PublicConversation;
-  providerSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
+  agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
   draft: ConversationDraft | null;
   queue: ConversationQueueItem[];
   pendingAnswers: PendingAnswers | null;

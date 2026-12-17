@@ -125,14 +125,20 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
             yield {
               type: "assistant",
               uuid: "a",
-              message: { content: [{ type: "text", text: "要約" }] },
+              message: { model: "haiku-4", content: [{ type: "text", text: "要約" }] },
             };
             yield {
               type: "result",
               subtype:
                 mode === "result" || mode === "usage-limit" ? "error_during_execution" : "success",
               is_error: mode === "result" || mode === "result-flag" || mode === "usage-limit",
-              usage: { input_tokens: 12, output_tokens: 34 },
+              usage: {
+                input_tokens: 12,
+                output_tokens: 34,
+                cache_creation_input_tokens: 56,
+                cache_read_input_tokens: 78,
+              },
+              total_cost_usd: 0.05,
               errors: ["API失敗"],
             };
           },
@@ -148,7 +154,8 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
     });
     const result = await sdk.complete({
       purpose: "summary",
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       model: "small",
       prompt: "要約して",
       system: "system",
@@ -157,7 +164,17 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
     expect({ result: result.isOk() ? result.value : result.error, closed }).toEqual({
       result:
         mode === "success"
-          ? { text: "要約", inputTokens: 12, outputTokens: 34 }
+          ? {
+              text: "要約",
+              model: "haiku-4",
+              usage: {
+                inputTokens: 12,
+                outputTokens: 34,
+                cacheCreationInputTokens: 56,
+                cacheReadInputTokens: 78,
+              },
+              costUsd: 0.05,
+            }
           : {
               message: mode === "startup" ? "起動失敗" : mode === "stream" ? "受信失敗" : "API失敗",
               kind:
@@ -186,7 +203,8 @@ function completeClaude(messages: unknown[]) {
     forkSession: async () => ({ sessionId: "unused" }),
   });
   return agent.complete({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     model: "large",
     purpose: "harness_diff",
     prompt: "差分",
@@ -224,7 +242,17 @@ it("Claude の最後の発言は同じ ID の本文だけを届いた順に連�
     { type: "assistant", parent_tool_use_id: "child", error: null, message: null },
     successResult,
   ]);
-  expect(result._unsafeUnwrap()).toEqual({ text: clearVerdict, inputTokens: 12, outputTokens: 34 });
+  expect(result._unsafeUnwrap()).toEqual({
+    text: clearVerdict,
+    model: null,
+    usage: {
+      inputTokens: 12,
+      outputTokens: 34,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+    },
+    costUsd: 0,
+  });
 });
 
 const clearAssistant = {
@@ -255,7 +283,8 @@ it("Claude の標準出力で最後の発言の JSON が途切れたら成功の
   });
 
   const result = await agent.complete({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     model: "large",
     purpose: "harness_diff",
     prompt: "差分",
@@ -365,7 +394,8 @@ it.each([
     const result = sdk.complete({
       purpose: "title",
       model: size,
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       prompt: "題名を付けて",
       system: "system",
       title: "会話の題名を要約",
@@ -419,7 +449,8 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const params: OpenParams = {
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: true,
     cwd: "/repo",
@@ -568,9 +599,10 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     },
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
-  const harness = { path: "/state/harness/versions/abc" };
+  const harness = { path: "/state/harness/versions/abc", name: "harness", version: null };
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -613,7 +645,8 @@ it("確認なしで使わせるアプリのツールだけを options.allowedToo
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -663,7 +696,8 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
   });
   const received: unknown[] = [];
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -734,7 +768,8 @@ it("canUseTool に agentID があると、質問と許可の確認の要求の f
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -798,7 +833,8 @@ it("バックグラウンドのタスクだけを止める操作は、番を止�
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -895,7 +931,8 @@ it.each(["listed", "failed", "timeout"] as const)(
 
 describe("ステータスラインの値", () => {
   const params: OpenParams = {
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -1237,16 +1274,20 @@ it.each([
       },
     };
     const adapter = new ClaudeAgentSdk(sdk);
-    const result = await adapter.commands({ cwd: "/repo", harness: { path: "/harness" } });
+    const result = await adapter.commands({
+      cwd: "/repo",
+      harness: { path: "/harness", name: "harness", version: null },
+    });
     const session = adapter.open({
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       sessionId: "session",
       resume: true,
       cwd: "/repo",
       model: null,
       permissionMode: "default",
       appendSystemPrompt: "",
-      harness: { path: "/harness" },
+      harness: { path: "/harness", name: "harness", version: null },
       appTools: [
         {
           name: "timeline_tasks",

@@ -6,7 +6,8 @@ import { initOutput, ScriptedAgent, turnEnd } from "./scripted-agent";
 import { registeredCommands } from "../../../../test/registered-commands";
 import type { OpenParams, AgentOutput } from "../domain/agent-port";
 const params: OpenParams = {
-  provider: "claude",
+  apiProvider: null,
+  agent: "claude",
   sessionId: "session",
   resume: false,
   cwd: "/tmp",
@@ -58,6 +59,18 @@ async function drain(iterator: AsyncIterator<AgentOutput>): Promise<AgentOutput[
 }
 
 describe("台本型の AI", () => {
+  it("Codex の生成物だけを渡しても、受け取った名前と版でプラグインを知らせる", async () => {
+    const agent = new ScriptedAgent({ rules: [] });
+    const harness = { path: "/versions/abc/codex", name: "fork", version: "0.2.0" };
+    const session = agent.open({ ...params, agent: "codex", harness });
+    const iterator = session.output[Symbol.asyncIterator]();
+    expect((await iterator.next()).value).toEqual({
+      ...initOutput(params.sessionId),
+      plugins: [harness],
+    });
+    session.close();
+  });
+
   it("最初に一致した規則・fallback・停止・1 回きりの呼び出しで台本を使い、番の始めごとに init を流す", async () => {
     const agent = new ScriptedAgent({
       rules: [
@@ -65,7 +78,17 @@ describe("台本型の AI", () => {
         { match: "hi", steps: [{ text: "wrong" }] },
       ],
       fallback: [{ hold: true }],
-      completions: [{ purpose: "recap", match: "memo", text: "summary" }],
+      completions: [
+        { purpose: "recap", match: "note", text: "short" },
+        {
+          purpose: "recap",
+          match: "memo",
+          text: "summary",
+          usage: { input: 3, output: 4, cacheCreation: 5, cacheRead: 6 },
+          model: "model",
+          costUsd: 0.12,
+        },
+      ],
     });
     const session = agent.open(params);
     const iterator = session.output[Symbol.asyncIterator]();
@@ -89,14 +112,50 @@ describe("台本型の AI", () => {
     );
     expect(
       await agent.complete({
-        provider: "claude",
+        apiProvider: null,
+        agent: "claude",
         model: "small",
         prompt: "memo",
         system: "",
         purpose: "recap",
         title: "要約",
       }),
-    ).toEqual({ value: { text: "summary", inputTokens: 0, outputTokens: 0 } });
+    ).toEqual({
+      value: {
+        text: "summary",
+        model: "model",
+        costUsd: 0.12,
+        usage: {
+          inputTokens: 3,
+          outputTokens: 4,
+          cacheCreationInputTokens: 5,
+          cacheReadInputTokens: 6,
+        },
+      },
+    });
+    expect(
+      await agent.complete({
+        apiProvider: null,
+        agent: "claude",
+        model: "small",
+        prompt: "note",
+        system: "",
+        purpose: "recap",
+        title: "要約",
+      }),
+    ).toEqual({
+      value: {
+        text: "short",
+        model: null,
+        costUsd: null,
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheCreationInputTokens: 0,
+          cacheReadInputTokens: 0,
+        },
+      },
+    });
     session.close();
   });
 

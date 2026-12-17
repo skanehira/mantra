@@ -232,6 +232,55 @@ export function createIssueOps(deps: IssueOpsDeps) {
         });
       return result;
     },
+    createForImprovement(
+      projectId: string,
+      improvementId: string,
+      input: { title: string; body: string; kind: "bug" | "enhancement" | "refactoring" },
+      within: (issueId: string) => void,
+    ) {
+      const result = deps.data.create((repo) => {
+        const project = repo.project(projectId);
+        if (!project) return err(issueNotFound);
+        const now = deps.clock.now();
+        const issue = newIssue(
+          deps.clock.id(),
+          projectId,
+          repo.nextNumber(projectId),
+          now,
+          project.confirmBeforeMergeDefault,
+        );
+        const prepared = prepareIssueWrite(
+          issue,
+          { title: input.title, body: input.body, kind: input.kind },
+          repo.all(projectId),
+          repo.graph(projectId),
+        );
+        if (prepared.error) return err(prepared.error);
+        repo.insert({ ...issue, ...prepared.fields, state: "triage" }, prepared.dependencies);
+        repo.append(
+          issue.id,
+          "state_changed",
+          { from: null, to: "triage", stopReason: null, detail: null, cause: "ai_created" },
+          now,
+        );
+        const event = repo.append(
+          issue.id,
+          "created",
+          { by: "improvement", conversationId: null, improvementId },
+          now,
+        );
+        within(issue.id);
+        return ok({ number: issue.number, event, id: issue.id });
+      });
+      if (result.isOk())
+        deps.notices.publish({
+          kind: "issue",
+          issue_id: result.value.id,
+          project_id: projectId,
+          seq: result.value.event.seq,
+        });
+      return result;
+    },
     comment(id: string, conversationId: string, text: string) {
       const event = deps.data.run((repo) =>
         repo.append(id, "comment", { text, conversationId }, deps.clock.now()),

@@ -1,9 +1,11 @@
+import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
 import { issueFixture } from "../../../server/modules/issue/test-support";
 import {
   conversationEvents,
+  completionUsage,
   conversations,
   lessonCandidates,
   lessons,
@@ -35,7 +37,7 @@ const candidate = {
   note: "索引がなかった",
 } as const;
 const flagged = { ...candidate, flagged: true };
-const agent = { provider: "codex", model: "model-a", effort: "high" };
+const agent = { agent: "codex", model: "model-a", effort: "high" };
 const harness = { name: "harness", version: "1", commit: "a".repeat(40) };
 const f = issueFixture({
   rules: [],
@@ -111,8 +113,9 @@ const state = () =>
   f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()?.value;
 const scanned = () => f.db.select().from(lessonScans).orderBy(lessonScans.conversationId).all();
 const candidates = () => f.db.select().from(lessonCandidates).all();
-const reply = (data: unknown) =>
-  ok({ text: JSON.stringify(data), inputTokens: 0, outputTokens: 0 });
+const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
+const groupSize = 2;
+const fullGroup = <T>(item: T) => Array.from({ length: groupSize }, () => item);
 const proposal = {
   title: "設計の規約に索引を足す",
   body: "索引の確認を足す",
@@ -160,6 +163,29 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
     "4 user_message 追加分\n5 assistant_text 確認",
   ]);
   expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 6, scannedAt: 1000000 }]);
+});
+
+it("（US-089）sukuna が会話に足した指示と、sukuna が会話に送った発言が、教訓を拾う AI に渡る", async () => {
+  const complete = vi.spyOn(f.agent, "complete");
+  seed("s");
+  f.db
+    .insert(conversationEvents)
+    .values({
+      conversationId: "s",
+      seq: 4,
+      type: "user_message",
+      payload: { text: "worktree を作り直しました", images: [], origin: "flow" },
+      createdAt: 14,
+    })
+    .run();
+  f.db.update(conversations).set({ lastSeq: 4 }).where(eq(conversations.id, "s")).run();
+  await close("s");
+  const prompt = complete.mock.calls[0]![0].prompt;
+  const added = f.runner.runtime.runOptions.instructions(f.runner.runtime.store.get("s")!, null);
+  expect(added).toContain("mcp__sukuna__");
+  expect(prompt.split("sukuna が足した指示\n").at(-1)).toBe(
+    `${added}\n会話の本文\n1 user_message s\n2 assistant_text 確認\n4 sukuna_message worktree を作り直しました`,
+  );
 });
 
 it("（US-089）スレッドの終了と親の終了で、読んでいないスレッドだけを拾う", async () => {
@@ -254,7 +280,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
         name: "登録",
         path: "q",
         defaultBranch: "main",
-        provider: "codex",
+        agent: "codex",
       },
       {
         workspaceId: "w",
@@ -263,7 +289,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
         path: "r",
         defaultBranch: "main",
         removedAt: 1,
-        provider: "codex",
+        agent: "codex",
       },
     ])
     .run();
@@ -276,7 +302,20 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
   f.runner.lessons.start();
   await f.runner.lessons.idle();
   expect(candidates().map((item) => item.conversationId)).toEqual(["early", "t", "late"]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.provider, p.model])).toEqual([
+  expect(
+    f.db
+      .select({ purpose: completionUsage.purpose, id: completionUsage.conversationId })
+      .from(completionUsage)
+      .orderBy(completionUsage.purpose, completionUsage.conversationId)
+      .all(),
+  ).toEqual([
+    { purpose: "lesson_consolidate", id: null },
+    { purpose: "lesson_consolidate", id: null },
+    { purpose: "lesson_extract", id: "early" },
+    { purpose: "lesson_extract", id: "late" },
+    { purpose: "lesson_extract", id: "t" },
+  ]);
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
     ["lesson_extract", "claude", "medium"],
     ["lesson_extract", "claude", "medium"],
     ["lesson_extract", "claude", "medium"],
@@ -306,7 +345,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
   seed("without", { closedAt: 1, lastSeq: 2 });
   f.opened.sqlite.exec("DELETE FROM conversation_events WHERE conversation_id='without' AND seq=3");
   setting("improvement_enabled", true);
-  setting("improvement_provider", "codex");
+  setting("improvement_agent", "codex");
   const four = new Date(1000000);
   four.setHours(4, 0, 0, 0);
   if (four.getTime() <= 1000000) four.setDate(four.getDate() + 1);
@@ -318,15 +357,15 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
     { conversationId: "stop", throughSeq: 3, scannedAt: four.getTime() },
     { conversationId: "without", throughSeq: 2, scannedAt: four.getTime() },
   ]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.provider])).toEqual([
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
     ["lesson_consolidate", "codex"],
   ]);
 });
 
-it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で増えた high で時計を延ばさない", async () => {
-  f.db.update(projects).set({ provider: "codex" }).run();
+it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {
+  f.db.update(projects).set({ agent: "codex" }).run();
   f.git.init(f.home);
   const original = f.agent.complete.bind(f.agent);
   const calls: CompleteParams[] = [];
@@ -347,7 +386,7 @@ it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で�
   await f.advanceTo(1300000);
   await f.runner.lessons.idle();
   const [first] = candidates();
-  expect(calls.map((p) => [p.purpose, p.provider])).toEqual([
+  expect(calls.map((p) => [p.purpose, p.agent])).toEqual([
     ["lesson_extract", "codex"],
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
@@ -362,6 +401,7 @@ it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で�
       strength: "none",
       appliedAt: null,
       dismissedAt: null,
+      mergedInto: null,
       createdAt: 1300000,
       updatedAt: 1300000,
     },
@@ -382,11 +422,16 @@ it("（US-089）記録依頼の 5 分後に同じ種類をまとめ、途中で�
 });
 
 it("（US-089）回が手順を進めると、回の状態の進み具合がその手順の全件数と終えた件数で書き替わり、回を終えると消える", async () => {
+  await f.restart({ lessonGroupSize: groupSize });
   f.git.init(f.home);
-  const scope = { ...candidate, kind: "scope" } as const;
+  const scope = { ...candidate, kind: "scope", flagged: true } as const;
   const answers: Record<string, (p: CompleteParams) => unknown> = {
     lesson_extract: (p) =>
-      p.prompt.includes("会話の本文\n1 user_message c") ? [] : [candidate, scope],
+      p.prompt.includes("会話の本文\n1 user_message c")
+        ? []
+        : p.prompt.includes("会話の本文\n1 user_message a")
+          ? fullGroup(candidate).slice(1)
+          : [candidate, scope],
     lesson_consolidate: (p) => {
       const group = candidates().filter((item) => p.prompt.includes(item.id));
       return [
@@ -612,26 +657,38 @@ it("却下済みの教訓でも同じプロジェクトの候補を寄せ、文�
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect(f.db.select().from(lessons).all()).toEqual([
-    { ...saved, statement: "更新後", updatedAt: 1000000 },
+    { ...saved, statement: "更新後", updatedAt: 1000000, mergedInto: null },
   ]);
   expect(candidates().map((row) => [row.lessonId, row.discardReason])).toEqual([
     ["l", null],
     [null, "重複"],
   ]);
   expect(seen).toEqual([
-    [
-      {
-        id: "l",
-        ...fields,
-        project: { id: "p", name: "確認" },
-        strength: "none",
-        status: "dismissed",
-        removed: false,
-        evidence: [],
-        appliedAt: null,
-        dismissedAt: 1,
-      },
-    ],
+    [{ id: "l", statement: fields.statement, appliesWhen: fields.appliesWhen, project: "確認" }],
+  ]);
+});
+
+it("根拠を別の教訓へ移した merged の教訓は、まとめる AI に既存の教訓として渡さない", async () => {
+  const saved = { ...fields, projectId: "p", createdAt: 0, updatedAt: 0 } as const;
+  f.db
+    .insert(lessons)
+    .values([
+      { ...saved, id: "l" },
+      { ...saved, id: "m", statement: "移した教訓", mergedInto: "l" },
+    ])
+    .run();
+  seed("a", { closedAt: 11 });
+  const original = f.agent.complete.bind(f.agent);
+  const seen: unknown[] = [];
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") return original(params);
+    seen.push(JSON.parse(params.prompt.split("既存の教訓\n")[1].split("\n")[0]));
+    return reply([{ op: "attach", candidate: candidates()[0]!.id, lesson: "l" }]);
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(seen).toEqual([
+    [{ id: "l", statement: fields.statement, appliesWhen: fields.appliesWhen, project: "確認" }],
   ]);
 });
 
@@ -658,12 +715,12 @@ it("進行中の抽出を回で二重に登録せず、形が合わなければ�
 });
 
 it.each([
-  ["connection", "プロバイダーに接続できませんでした。"],
-  ["execution", "プロバイダーでの実行に失敗しました。"],
-  ["request_rejected", "プロバイダーが要求を拒否しました。"],
-  [undefined, "プロバイダーの呼び出しに失敗しました。"],
+  ["connection", "エージェントに接続できませんでした。"],
+  ["execution", "エージェントでの実行に失敗しました。"],
+  ["request_rejected", "エージェントが要求を拒否しました。"],
+  [undefined, "エージェントの呼び出しに失敗しました。"],
 ] as const)(
-  "集約の失敗（%s）はプロバイダーが返した文を保存せず、種別に応じて伝える",
+  "集約の失敗（%s）はエージェントが返した文を保存せず、種別に応じて伝える",
   async (kind, reason) => {
     seed("a", { closedAt: 1 });
     vi.spyOn(f.runner.runtime.options.agent, "complete")
@@ -683,22 +740,27 @@ it.each([
   },
 );
 
-it("利用枠切れでない組の失敗はその組だけを戻し、次の種類のまとめを続ける", async () => {
+it("利用枠切れでない組の失敗はその組だけを戻し、次の組のまとめを続ける", async () => {
+  await f.restart({ lessonGroupSize: groupSize });
   seed("a", { closedAt: 10 });
   f.opened.sqlite.exec(
     "CREATE TRIGGER stop_attach BEFORE UPDATE OF lesson_id ON lesson_candidates WHEN NEW.kind='missing_viewpoint' BEGIN SELECT RAISE(ABORT, 'stop'); END",
   );
   f.agent.complete = async (params) => {
     if (params.purpose === "lesson_extract")
-      return reply([candidate, { ...candidate, kind: "scope" }]);
-    const [row] = JSON.parse(params.prompt.split("\n候補\n")[1].split("\n")[0]);
-    return reply([{ op: "create", ...fields, kind: row.kind, candidates: [row.id] }]);
+      return reply([...fullGroup(candidate), { ...candidate, kind: "scope" }]);
+    const rows: { id: string; kind: string }[] = JSON.parse(
+      params.prompt.split("\n候補\n")[1].split("\n")[0],
+    );
+    return reply([
+      { op: "create", ...fields, kind: rows[0]!.kind, candidates: rows.map((row) => row.id) },
+    ]);
   };
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect(f.db.select({ kind: lessons.kind }).from(lessons).all()).toEqual([{ kind: "scope" }]);
   expect(candidates().map((row) => [row.kind, row.lessonId !== null])).toEqual([
-    ["missing_viewpoint", false],
+    ...fullGroup(["missing_viewpoint", false]),
     ["scope", true],
   ]);
 });
@@ -952,13 +1014,14 @@ it("集約で利用枠が切れ続けても、毎日の回のあとに急ぎの�
 it.each(["成功", "形式不備"])(
   "集約中に並行した抽出が利用枠切れになったら、その組の%s後に呼び出しを止める",
   async (result) => {
+    await f.restart({ lessonGroupSize: groupSize });
     seed("a", { closedAt: 1 });
     const merging = deferred();
     const resume = deferred();
     const exhausted = deferred();
     const complete = vi
       .spyOn(f.runner.runtime.options.agent, "complete")
-      .mockResolvedValueOnce(reply([candidate, { ...candidate, kind: "scope" }]))
+      .mockResolvedValueOnce(reply([...fullGroup(candidate), { ...candidate, kind: "scope" }]))
       .mockImplementationOnce(async () => {
         merging.resolve();
         await resume.promise;
@@ -968,7 +1031,9 @@ it.each(["成功", "形式不備"])(
                 {
                   op: "create",
                   ...fields,
-                  candidates: [candidates().find((row) => row.kind === fields.kind)!.id],
+                  candidates: candidates()
+                    .filter((row) => row.kind === fields.kind)
+                    .map((row) => row.id),
                 },
               ]
             : [],
@@ -1030,7 +1095,17 @@ it.each(["会話を削除", "プロジェクトの登録を解除"])(
       scans: scanned(),
       items: candidates(),
       state: state(),
-    }).toEqual({ calls: ["lesson_extract"], scans: [], items: [], state: undefined });
+      usage: f.db
+        .select({ purpose: completionUsage.purpose, id: completionUsage.conversationId })
+        .from(completionUsage)
+        .all(),
+    }).toEqual({
+      calls: ["lesson_extract"],
+      scans: [],
+      items: [],
+      state: undefined,
+      usage: [{ purpose: "lesson_extract", id: change === "会話を削除" ? null : "a" }],
+    });
   },
 );
 
@@ -1181,4 +1256,20 @@ it("認証情報の規約や計測結果は題名から集約まで文章のま�
     source: [{ title }],
     grouped: [{ statement, appliesWhen }],
   });
+});
+
+it("渡す教訓の文と場面が多すぎると、まとめる AI を呼ばずに候補を残し、回の失敗の理由で知らせる", async () => {
+  f.db
+    .insert(lessons)
+    .values({ id: "big", ...fields, statement: "あ".repeat(400000), createdAt: 0, updatedAt: 0 })
+    .run();
+  seed("a", { closedAt: 10 });
+  const complete = vi.spyOn(f.agent, "complete");
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect([
+    complete.mock.calls.map(([p]) => p.purpose),
+    candidates().map((row) => row.lessonId),
+    (state() as { lastError: string }).lastError,
+  ]).toEqual([["lesson_extract"], [null], "教訓が多すぎて、まとめる AI に渡せません"]);
 });

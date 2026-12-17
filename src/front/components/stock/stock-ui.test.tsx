@@ -946,7 +946,8 @@ function threadSnapshot(
       projectName: "予約管理",
       kind: "thread",
       issueId: null,
-      provider: "claude",
+      apiProvider: null,
+      agent: "claude",
       parentConversationId: "c",
       title,
       cwd: "/tmp/shop",
@@ -2049,7 +2050,7 @@ it.each([
   {
     where: "畳んだツールの実行の中にだけある",
     stock: [stockSeed("a", "abcd", 0)],
-    notice: "この画面の印は、畳んだツールの実行の中にあります",
+    notice: "この画面の印は、畳んだ行の中にあります",
   },
   {
     where: "畳んだツールの実行の中にも外にも無い",

@@ -528,6 +528,7 @@ it("実装の完了報告をした番の途中は手動の回でも未読のま�
   const before = f.db.select().from(lessonScans).all();
   expect((await f.runner.runtime.stop(id)).isOk()).toBe(true);
   await f.runner.lessons.idle();
+  const flow = recorded().find((e) => e.type === "user_message")!;
   expect({
     before,
     prompts,
@@ -535,7 +536,12 @@ it("実装の完了報告をした番の途中は手動の回でも未読のま�
   }).toEqual({
     before: [],
     prompts: [
-      seq +
+      (flow.payload as { text: string }).text
+        .split("\n")
+        .map((line) => `${flow.seq} sukuna_message ${line}`)
+        .join("\n") +
+        "\n" +
+        seq +
         " assistant_text 途中の指摘\n" +
         recorded()
           .filter((e) => e.type === "stopped")

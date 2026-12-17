@@ -157,8 +157,13 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
         close(true);
         return;
       }
-      selected.focus();
-      selected.scrollIntoView?.({ block: "nearest" });
+      const target = selected.disabled
+        ? (menu.current?.querySelector("button:enabled") ?? menu.current)
+        : selected;
+      if (target instanceof HTMLElement) {
+        target.focus();
+        target.scrollIntoView?.({ block: "nearest" });
+      }
     }
   }, [option, editing, options]);
   function step(delta: number) {
@@ -191,7 +196,13 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
     }
     if (type === "choice") {
       field.onOpen?.();
-      setOption(options.find((item) => item.value === visible)?.value ?? options[0]?.value ?? null);
+      const enabled = options.filter((item) => !item.disabled);
+      setOption(
+        enabled.find((item) => item.value === visible)?.value ??
+          enabled[0]?.value ??
+          options[0]?.value ??
+          null,
+      );
       controller.update({ field: "choice", editingSetting: name });
     } else {
       restore.current = true;
@@ -349,6 +360,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
         <div
           className="pr-popup"
           role="menu"
+          tabIndex={-1}
           aria-label={label + "の選択肢"}
           ref={menu}
           onKeyDown={(e) => {
@@ -367,12 +379,15 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
             }
             e.preventDefault();
             if (key === "<Esc>") close(true);
-            if (key === "<CR>") (e.target as HTMLButtonElement).click();
+            if (key === "<CR>" && e.target instanceof HTMLButtonElement && !e.target.disabled)
+              e.target.click();
             if (key === "j" || key === "<Down>" || key === "k" || key === "<Up>") {
+              const enabled = options.filter((item) => !item.disabled);
               const next =
-                options.findIndex((o) => o.value === option) +
-                (key === "j" || key === "<Down>" ? 1 : -1);
-              if (options[next]) setOption(options[next].value);
+                enabled.findIndex(
+                  (item) => e.target instanceof HTMLButtonElement && item.value === e.target.value,
+                ) + (key === "j" || key === "<Down>" ? 1 : -1);
+              if (enabled[next]) setOption(enabled[next].value);
             }
           }}
         >
@@ -382,6 +397,8 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
               value={item.value}
               role="menuitemradio"
               type="button"
+              disabled={item.disabled}
+              className="disabled:opacity-60"
               aria-checked={visible === item.value}
               onClick={() => {
                 close(true);
@@ -414,8 +431,8 @@ export function SettingsForm({ controller, section, global, project, save }: For
     settingsPositionKey(controller.options.url ?? "/settings", controller.options.entry),
   );
   const projectName = section?.project?.name ?? "プロジェクト";
-  const provider = section?.fields.provider?.name ?? "settings.project.register";
-  const first = (tab: Tab) => (tab === "global" ? firstGlobal : provider);
+  const agent = section?.fields.agent?.name ?? "settings.project.register";
+  const first = (tab: Tab) => (tab === "global" ? firstGlobal : agent);
   const [remembered] = useState(() =>
     controller.options.restoringPosition === false
       ? undefined

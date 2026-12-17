@@ -27,15 +27,17 @@ export function appServices(
       throw new Error("改善案を用意していません");
     }),
     apply: vi.fn(async () => ({ state: "applying" })),
+    applyMany: vi.fn(async () => ({ state: "applying" })),
     reject: vi.fn(async () => ({ state: "rejected" })),
     regenerate: vi.fn(async () => ({})),
     round: vi.fn(async () => ({})),
     settings: vi.fn(async () => ({
       enabled: true,
-      provider: "claude" as const,
-      providerSaved: false,
+      agent: "claude" as const,
+      agentSaved: false,
       personalRepository: "",
       personalPaths: "",
+      sukunaProject: null,
       state: {
         lastStartedAt: null,
         lastFinishedAt: null,

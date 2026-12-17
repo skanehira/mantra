@@ -1,5 +1,5 @@
 import { cliMessageSchema, cliSessionSchema } from "./conversation/cli-session";
-import { modelInfoSchema, providerSchema } from "./provider";
+import { modelInfoSchema, agentSchema, fixedAgentSchema } from "./agent";
 import { z } from "zod";
 import { hunkSchema, questionsSchema } from "./events";
 const textStepSchema = z.object({
@@ -20,7 +20,22 @@ const toolStepSchema = z.object({
     .optional(),
   images: z.array(z.object({ media_type: z.string(), data: z.string() })).default([]),
 });
+const scriptUsageSchema = z.object({
+  input: z.number(),
+  output: z.number(),
+  cacheCreation: z.number(),
+  cacheRead: z.number(),
+});
 export const subagentEndSchema = z.object({
+  tokens: z
+    .object({
+      agent: fixedAgentSchema,
+      inputTokens: z.number(),
+      outputTokens: z.number(),
+      cacheCreationInputTokens: z.number(),
+      cacheReadInputTokens: z.number(),
+    })
+    .optional(),
   status: z.enum(["completed", "failed", "stopped"]),
   summary: z.string().default(""),
   notify: z.boolean().default(true),
@@ -42,6 +57,7 @@ const subagentStepSchema = z.object({
         .array(z.union([textStepSchema, toolStepSchema, backgroundStepSchema, subagentStepSchema]))
         .default([]);
     },
+    usage: z.array(scriptUsageSchema.extend({ message: z.string() })).optional(),
     end: subagentEndSchema.optional(),
   }),
 });
@@ -100,7 +116,7 @@ export const agentScriptSchema = z.object({
   cli_sessions: z
     .array(
       cliSessionSchema.extend({
-        provider: providerSchema,
+        agent: agentSchema,
         cwd: z.string(),
         messages: z.array(cliMessageSchema),
       }),
@@ -111,6 +127,7 @@ export const agentScriptSchema = z.object({
     .object({
       claude: sessionSchema.optional(),
       codex: sessionSchema.optional(),
+      dsh: sessionSchema.optional(),
     })
     .optional(),
   plugin_load: z.literal("fail").optional(),
@@ -128,14 +145,23 @@ export const agentScriptSchema = z.object({
   rules: z.array(
     z.object({
       match: z.string(),
-      provider: providerSchema.optional(),
+      agent: agentSchema.optional(),
       steps: z.array(stepSchema),
       after_background: z.array(stepSchema).optional(),
     }),
   ),
   fallback: z.array(stepSchema).optional(),
   completions: z
-    .array(z.object({ purpose: z.string(), match: z.string(), text: z.string() }))
+    .array(
+      z.object({
+        purpose: z.string(),
+        match: z.string(),
+        text: z.string(),
+        usage: scriptUsageSchema.optional(),
+        costUsd: z.number().nullish(),
+        model: z.string().nullish(),
+      }),
+    )
     .default([]),
   commands: z.array(z.object({ name: z.string(), description: z.string() })).default([]),
 });

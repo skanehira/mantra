@@ -34,6 +34,7 @@ import {
 import type { BufferMarks } from "../buffer/marks";
 import { findSeqLine } from "../buffer/seq-index";
 import type { BufferSide } from "../buffer/theme";
+import { shownColumnWidth } from "./column-width";
 import { FieldRow } from "./FieldRow";
 import { ItemModel, type ItemSource } from "./item-model";
 import { DiagramRenderer, MarkdownBlock, type MarkdownImages } from "./MarkdownBlock";
@@ -63,6 +64,7 @@ export type ItemWindowProps = {
   placement?: { id: string };
   missingCursorTarget?: string;
   initialPosition?: ItemSource["initialPosition"];
+  arrival?: boolean;
   onReady: (handle: BufferHandle) => void;
   onFieldSave?: SaveField;
   imageBase?: ImageBase;
@@ -107,14 +109,13 @@ function Columns({
   def: ColumnDef | undefined;
   query: string | null;
 }) {
-  const widths = def?.widths ?? [];
   const cols = line.cols ?? [];
   const spans = columnSpans(line);
   const mark = partMarker(line.text, query);
   return cols.map((text, index) => {
     const { from } = spans[index];
     const gapStart = spans[index - 1]?.to;
-    const width = columnWidth(widths, index);
+    const width = shownColumnWidth(def, index);
     const classes: string[] = [];
     if (line.kind === "pair" && index === 0) classes.push("text-muted");
     if (line.kind === "section" && index === 1)
@@ -217,6 +218,7 @@ type RowProps = {
   cursor: boolean;
   active: boolean;
   selected: boolean;
+  arrival: boolean;
   query: string | null;
   mark: string | undefined;
   fieldState: string;
@@ -244,6 +246,7 @@ const Row = memo(function Row({
   cursor,
   active,
   selected,
+  arrival,
   query,
   mark,
   states,
@@ -339,7 +342,7 @@ const Row = memo(function Row({
       data-line={index}
       data-visual={selected ? "" : undefined}
       data-kind={line.kind}
-      className={`flex items-start rounded-md ${rowClass(line, side)} ${background}`}
+      className={`flex items-start rounded-md ${rowClass(line, side)} ${background}${arrival ? " quote-arrival" : ""}`}
       style={{
         minHeight: `${metrics.lineHeight}px`,
         paddingLeft: pad,
@@ -664,6 +667,7 @@ export function ItemWindow({
   placement,
   missingCursorTarget,
   initialPosition,
+  arrival = false,
   onReady,
   onFieldSave,
   imageBase,
@@ -742,7 +746,7 @@ export function ItemWindow({
         startLine,
       ),
   );
-  model.sync({ lines, ready, placement, missingCursorTarget, initialPosition });
+  model.sync({ lines, ready, placement, missingCursorTarget, initialPosition, arrival });
   const [markStore] = useState(() => ({ version: 0 }));
   const subscribeMarks = useCallback(
     (notify: () => void) =>
@@ -847,6 +851,9 @@ export function ItemWindow({
         const line = row?.dataset.line;
         const offset = row ? row.getBoundingClientRect().top - top : 0;
         return () => {
+          if (!preserveRowPosition)
+            for (const element of rows)
+              model.measure(Number(element.dataset.line), element.offsetHeight);
           const same = line && scroller.querySelector<HTMLElement>(`[data-line="${line}"]`);
           if (!same) return;
           const rect = same.getBoundingClientRect();
@@ -973,6 +980,7 @@ export function ItemWindow({
         cursor={model.cursor === index}
         active={active}
         selected={selection !== undefined && index >= selection[0] && index <= selection[1]}
+        arrival={model.arrival === index}
         query={model.highlight}
         mark={markMap?.get(index)}
         fieldState={

@@ -1,0 +1,110 @@
+import { join } from "node:path";
+import Database from "better-sqlite3";
+
+const [home, mode] = process.argv.slice(2);
+const id = "00000000000000000000000136";
+const hour = 3_600_000;
+const planTool = "mcp__sukuna__timeline_tasks";
+const database = new Database(join(home, "data", "sukuna", "sukuna.db"), { fileMustExist: true });
+database.pragma("foreign_keys = ON");
+
+const call = (toolUseId, name, input) => ({
+  tool_use_id: toolUseId,
+  name,
+  input,
+  parent_tool_use_id: null,
+});
+const result = (toolUseId) => ({
+  tool_use_id: toolUseId,
+  is_error: false,
+  content: "ok",
+  truncated: false,
+  bytes: 2,
+});
+
+try {
+  database.transaction(() => {
+    database.prepare("DELETE FROM conversations WHERE id=?").run(id);
+    if (mode === "remove") return;
+    const t0 = Date.now() - 6 * hour;
+    const add = [
+      {
+        op: "add",
+        id: "review",
+        title: "差分をレビューする",
+        category: "review",
+        status: "in_progress",
+      },
+      { op: "add", id: "test", title: "テストを流して確かめる", category: "test" },
+    ];
+    const switchTasks = [
+      { op: "update", id: "review", status: "completed" },
+      { op: "update", id: "test", status: "in_progress" },
+    ];
+    const finish = [{ op: "update", id: "test", status: "completed" }];
+    const events = [
+      [t0, "user_message", { text: "統計を確かめる", images: [], origin: "developer" }],
+      [t0 + 1000, "tool_use", call("plan-1", planTool, { ops: add })],
+      [t0 + 1000, "tool_result", result("plan-1")],
+      [
+        t0 + 2000,
+        "tool_use",
+        call("agent-1", "Agent", { subagent_type: "review-impl", description: "差分を見る" }),
+      ],
+      [
+        t0 + 2000,
+        "subagent_started",
+        {
+          task_id: "task-1",
+          run_id: null,
+          agent_tool_use_id: "agent-1",
+          tool_use_id: null,
+          background: false,
+          description: "差分を見る",
+          subagent_type: "review-impl",
+          prompt: null,
+          prompt_truncated: false,
+        },
+      ],
+      [
+        t0 + 3 * hour - 1000,
+        "subagent_ended",
+        {
+          task_id: "task-1",
+          run_id: null,
+          agent_tool_use_id: "agent-1",
+          status: "completed",
+          summary: "",
+          truncated: false,
+          usage: null,
+        },
+      ],
+      [t0 + 3 * hour, "tool_result", result("agent-1")],
+      [t0 + 3 * hour + 1000, "tool_use", call("plan-2", planTool, { ops: switchTasks })],
+      [t0 + 3 * hour + 1000, "tool_result", result("plan-2")],
+      [t0 + 3 * hour + 2000, "tool_use", call("bash-1", "Bash", { command: "vp test --run" })],
+      [t0 + 5 * hour, "tool_result", result("bash-1")],
+      [t0 + 5 * hour + 1000, "tool_use", call("plan-3", planTool, { ops: finish })],
+      [t0 + 5 * hour + 1000, "tool_result", result("plan-3")],
+    ];
+    database
+      .prepare(
+        "INSERT INTO conversations (id, project_id, kind, cwd, title, last_seq) VALUES (?, 'e2e-shop-api', 'chat', ?, '統計の確かめ', ?)",
+      )
+      .run(id, join(home, "shop-api"), events.length);
+    const event = database.prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    events.forEach(([at, type, payload], index) =>
+      event.run(id, index + 1, type, JSON.stringify(payload), at),
+    );
+    const entry = database.prepare(
+      "INSERT INTO timeline_entries (conversation_id, phase, seq, at, tool_use_id, agent_id, ops) VALUES (?, 1, ?, ?, ?, NULL, ?)",
+    );
+    entry.run(id, 3, t0 + 1000, "plan-1", JSON.stringify(add));
+    entry.run(id, 9, t0 + 3 * hour + 1000, "plan-2", JSON.stringify(switchTasks));
+    entry.run(id, 13, t0 + 5 * hour + 1000, "plan-3", JSON.stringify(finish));
+  })();
+} finally {
+  database.close();
+}

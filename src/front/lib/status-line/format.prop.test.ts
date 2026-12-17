@@ -51,9 +51,9 @@ test.prop([conversation, windows, fc.integer({ min: 0, max: 4_102_444_800_000 })
       : usageCount;
     const line = formatStatusLine({
       conversation: values,
-      conversationProvider: "claude",
+      conversationAgent: "claude",
       windows: { claude: usage, codex: null },
-      providers: ["claude"],
+      agents: ["claude"],
       now,
       timeZone: "UTC",
     });

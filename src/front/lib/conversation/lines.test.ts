@@ -33,11 +33,11 @@ describe("会話の行", () => {
   ] as const)("送り先を $to に切り替えたことを区切りで伝える", ({ from, to, label }) => {
     expect(
       eventLines(
-        { type: "provider_changed", payload: { from, to }, seq: 4, createdAt: 1 },
+        { type: "agent_changed", payload: { from, to }, seq: 4, createdAt: 1 },
         "c1",
         "/project",
       ),
-    ).toEqual([{ kind: "separator", text: `プロバイダーを ${label} に切り替えました`, seq: 4 }]);
+    ).toEqual([{ kind: "separator", text: `エージェントを ${label} に切り替えました`, seq: 4 }]);
   });
   it.each(["edit"] as const)("%sの差分の本文を追加行として表示する", (change) => {
     const diff: Event = {
@@ -503,4 +503,26 @@ describe("会話の行", () => {
       { kind: "separator", text: "質問の書き直しを頼みました", seq: 9 },
     ]);
   });
+});
+
+it.each([
+  {
+    type: "agent_changed",
+    payload: { from: "codex", to: "dsh", to_api_provider: "spark" },
+    text: "エージェントを DeepSeek Harness (DGX Spark) に切り替えました",
+  },
+  {
+    type: "api_provider_changed",
+    payload: { from: "spark", to: "ollama-cloud" },
+    text: "API プロバイダーを Ollama Cloud に切り替えました",
+  },
+  {
+    type: "session_restarted",
+    payload: { from_cwd: "/a", to_cwd: "/b" },
+    text: "作業場所が変わったので、DeepSeek Harness の新しい会話で続けます。直近の発言を引き継ぎます。",
+  },
+] as const)("$type を会話の区切りで示す", ({ type, payload, text }) => {
+  expect(eventLines(event(1, { type, payload }), "c", "/b")).toEqual([
+    { kind: "separator", text, seq: 1 },
+  ]);
 });

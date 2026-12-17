@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { historyInstructions } from "../../../../runner/modules/conversation/domain/history-instructions";
 import { timelineInstructions } from "../../../../runner/modules/conversation/domain/timeline-instructions";
 import { getRequestListener } from "@hono/node-server";
@@ -34,7 +35,7 @@ import type {
   OpenParams,
 } from "../../../../runner/modules/conversation/domain/agent-port";
 import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
-import { ProviderRouter } from "../../../../runner/modules/conversation/adapter/provider-router";
+import { AgentRouter } from "../../../../runner/modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import { registerHistoryTools } from "../../../../runner/modules/conversation/adapter/history-tools";
 import { startRunnerApp } from "../../../../runner/app";
@@ -146,7 +147,7 @@ async function fixture(
     SUKUNA_AGENT_SCRIPT: scriptPath,
   });
   const agent = new RecordingAgent(script);
-  const runAgent = codexAgent ? new ProviderRouter(agent, codexAgent) : agent;
+  const runAgent = codexAgent ? new AgentRouter(agent, codexAgent) : agent;
   const clock = new RunnerClock();
   let uuids = 0;
   const uuid = () => `uuid-${++uuids}`;
@@ -1138,10 +1139,10 @@ it.each([9999, 10000])(
   },
 );
 
-it("公開の会話取得は同じプロジェクトの切り替え前後で、各会話に保存したプロバイダーを返す", async () => {
+it("公開の会話取得は同じプロジェクトの切り替え前後で、各会話に保存したエージェントを返す", async () => {
   const f = await fixture();
   const before = await f.start();
-  f.database.sqlite.prepare("UPDATE projects SET provider = 'codex' WHERE id = 'p'").run();
+  f.database.sqlite.prepare("UPDATE projects SET agent = 'codex' WHERE id = 'p'").run();
   const after = await f.start();
 
   const snapshots = await Promise.all([f.snapshot(before), f.snapshot(after)]);
@@ -1150,13 +1151,13 @@ it("公開の会話取得は同じプロジェクトの切り替え前後で、�
       ({
         status,
         body: {
-          conversation: { id, provider },
+          conversation: { id, agent },
         },
-      }) => ({ status, id, provider }),
+      }) => ({ status, id, agent }),
     ),
   ).toEqual([
-    { status: 200, id: before, provider: "claude" },
-    { status: 200, id: after, provider: "codex" },
+    { status: 200, id: before, agent: "claude" },
+    { status: 200, id: after, agent: "codex" },
   ]);
 });
 
@@ -1164,12 +1165,12 @@ it("最初の指示はプロジェクトの切り替え後も会話の Codex で
   const codex = new ScriptedAgent({ rules: [], fallback: [{ end: "success" }] });
   const completeCodex = vi
     .spyOn(codex, "complete")
-    .mockResolvedValue(ok({ text: "Codex の題名", inputTokens: 2, outputTokens: 3 }));
+    .mockResolvedValue(ok(completion("Codex の題名", 2, 3)));
   const f = await fixture(undefined, undefined, codex);
   const completeClaude = vi.spyOn(f.agent, "complete");
-  f.database.sqlite.prepare("UPDATE projects SET provider = 'codex' WHERE id = 'p'").run();
+  f.database.sqlite.prepare("UPDATE projects SET agent = 'codex' WHERE id = 'p'").run();
   const id = await f.start();
-  f.database.sqlite.prepare("UPDATE projects SET provider = 'claude' WHERE id = 'p'").run();
+  f.database.sqlite.prepare("UPDATE projects SET agent = 'claude' WHERE id = 'p'").run();
 
   expect(await f.send(id, "在庫の変動を調べて")).toEqual(delivered);
   await expect
@@ -1177,16 +1178,16 @@ it("最初の指示はプロジェクトの切り替え後も会話の Codex で
     .toBe("Codex の題名");
 
   expect(
-    completeCodex.mock.calls.map(([{ model, provider, purpose, prompt }]) => ({
+    completeCodex.mock.calls.map(([{ model, agent, purpose, prompt }]) => ({
       model,
-      provider,
+      agent,
       purpose,
       prompt,
     })),
   ).toEqual([
     {
       model: "small",
-      provider: "codex",
+      agent: "codex",
       purpose: "title",
       prompt: expect.stringContaining("<instruction>\n在庫の変動を調べて\n</instruction>"),
     },
@@ -1212,9 +1213,10 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         issueId: null,
         parentConversationId: null,
         title: "新しい会話",
-        provider: "claude",
-        providerRevision: 0,
-        providerSwitchBlocked: null,
+        agent: "claude",
+        apiProvider: null,
+        agentRevision: 0,
+        agentSwitchBlocked: null,
         cwd: f.home,
         worktree: null,
         runState: "idle",
@@ -1230,7 +1232,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       pendingAnswers: null,
       pendingPermission: null,
       backgroundWait: null,
-      providerSwitchPreview: { handoff: false, discardsAnswers: false },
+      agentSwitchPreview: { handoff: false, discardsAnswers: false },
       statusLine: {
         model: null,
         effort: null,
@@ -4230,7 +4232,7 @@ it("Codex の発言を取り消すと、保存した番の ID を渡して開き
     rules: [{ match: "^直して", steps: [{ hold: true }] }],
     fallback: [{ text: "受け取りました" }, { end: "success" }],
   });
-  f.database.sqlite.prepare("UPDATE projects SET provider = 'codex' WHERE id = 'p'").run();
+  f.database.sqlite.prepare("UPDATE projects SET agent = 'codex' WHERE id = 'p'").run();
   const id = await f.start();
   await f.send(id, "最初");
   await settled(f, id, "idle");
@@ -4528,18 +4530,18 @@ it("AI に直接答えると、質問と回答をまとめて検索し、前後�
     }),
   });
   (await runtime.stop(id))._unsafeUnwrap();
-  const changed = (await runtime.switchProvider(id, "codex", 0, () => false))._unsafeUnwrap();
+  const changed = (await runtime.switchAgent(id, "codex", 0, () => false))._unsafeUnwrap();
   (
     await runtime.send(id, {
       text: "続き",
       images: [],
       origin: "developer",
-      expectedProviderRevision: changed.provider_revision,
+      expectedAgentRevision: changed.agent_revision,
     })
   )._unsafeUnwrap();
   await settled(f, id, "idle");
   expect(codex.sent[0].text).toBe(
-    `別のプロバイダーとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "形式を決める"\n開発者: ${JSON.stringify(text)}\nAI: "了解"\n\n今回の指示:\n続き`,
+    `別のエージェントとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "形式を決める"\n開発者: ${JSON.stringify(text)}\nAI: "了解"\n\n今回の指示:\n続き`,
   );
 });
 
@@ -4587,27 +4589,27 @@ it("切り替え後の AI は引き継ぎからはみ出した発言を新しい
     reply("長".repeat(24_001)),
     { type: "stopped", payload: { reason: "user" } },
   ]);
-  const changed = await f.request<{ providerRevision: number }>(
-    `/conversations/${id}/provider`,
-    "PUT",
-    {
-      provider: "codex",
-      expectedRevision: 0,
-    },
-  );
-  expect(changed).toEqual({ status: 200, body: { provider: "codex", providerRevision: 13 } });
+  const changed = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "codex",
+    apiProvider: null,
+    expectedRevision: 0,
+  });
+  expect(changed).toEqual({
+    status: 200,
+    body: { agent: "codex", apiProvider: null, agentRevision: 13 },
+  });
   (
     await runtime.send(id, {
       text: "前の案は？",
       images: [],
       origin: "developer",
-      expectedProviderRevision: changed.body.providerRevision,
+      expectedAgentRevision: changed.body.agentRevision,
     })
   )._unsafeUnwrap();
   await settled(f, id, "idle");
   const opened = codex.opened[0]!;
   expect(codex.sent[0]!.text).toBe(
-    `別のプロバイダーとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 11 です。\n\nAI: … "${"長".repeat(24_000)}"\n\n今回の指示:\n前の案は？`,
+    `別のエージェントとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 11 です。\n\nAI: … "${"長".repeat(24_000)}"\n\n今回の指示:\n前の案は？`,
   );
   const call = (name: string, input: unknown) =>
     opened.appTools.find((tool) => tool.name === name)!.handler(input, opened.context);
@@ -4712,33 +4714,43 @@ it("切り替え後の AI は引き継ぎからはみ出した発言を新しい
   }
 });
 
-it("会話の切り替えは同じプロバイダーなら再記録せず、旧表示からの切り替えと指示を断る", async () => {
+it("会話の切り替えは同じエージェントなら再記録せず、旧表示からの切り替えと指示を断る", async () => {
   const f = await fixture();
   const id = await f.start();
-  const path = `/conversations/${id}/provider`;
-  expect(await f.request(path, "PUT", { provider: "codex", expectedRevision: -1 })).toEqual(
-    invalid,
-  );
-  const changed = await f.request(path, "PUT", { provider: "codex", expectedRevision: 0 });
-  expect(changed).toEqual({ status: 200, body: { provider: "codex", providerRevision: 1 } });
-  expect(await f.request(path, "PUT", { provider: "codex", expectedRevision: 0 })).toEqual(changed);
-  expect((await f.request(path, "PUT", { provider: "claude", expectedRevision: 0 })).status).toBe(
-    409,
-  );
+  const path = `/conversations/${id}/agent`;
+  expect(
+    await f.request(path, "PUT", { agent: "codex", apiProvider: null, expectedRevision: -1 }),
+  ).toEqual(invalid);
+  const changed = await f.request(path, "PUT", {
+    agent: "codex",
+    apiProvider: null,
+    expectedRevision: 0,
+  });
+  expect(changed).toEqual({
+    status: 200,
+    body: { agent: "codex", apiProvider: null, agentRevision: 1 },
+  });
+  expect(
+    await f.request(path, "PUT", { agent: "codex", apiProvider: null, expectedRevision: 0 }),
+  ).toEqual(changed);
+  expect(
+    (await f.request(path, "PUT", { agent: "claude", apiProvider: null, expectedRevision: 0 }))
+      .status,
+  ).toBe(409);
   expect(await f.send(id, "旧画面の指示")).toEqual({
     status: 409,
     body: {
       error: {
         code: "conflict",
-        message: "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+        message: "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
       },
     },
   });
   expect((await f.snapshot(id)).body.conversation).toMatchObject({
-    provider: "codex",
-    providerRevision: 1,
+    agent: "codex",
+    agentRevision: 1,
     lastSeq: 1,
-    providerSwitchBlocked: null,
+    agentSwitchBlocked: null,
   });
   expect(f.agent.sent).toEqual([]);
 });
@@ -4780,8 +4792,9 @@ it("切り替えが確定すると状態を読み直す前に秘密の下書き�
   }
   expect(
     (
-      await f.request(`/conversations/${id}/provider`, "PUT", {
-        provider: "codex",
+      await f.request(`/conversations/${id}/agent`, "PUT", {
+        agent: "codex",
+        apiProvider: null,
         expectedRevision: 0,
       })
     ).status,
@@ -4790,11 +4803,275 @@ it("切り替えが確定すると状態を読み直す前に秘密の下書き�
   expect((await f.runner().runtime.stop(id)).isOk()).toBe(true);
   expect(
     (
-      await f.request(`/conversations/${id}/provider`, "PUT", {
-        provider: "codex",
+      await f.request(`/conversations/${id}/agent`, "PUT", {
+        agent: "codex",
+        apiProvider: null,
         expectedRevision: 0,
       })
     ).status,
   ).toBe(200);
   expect(memory?.has(id)).toBe(false);
+});
+
+async function startDsh(rules: AgentScript["rules"] = []) {
+  const f = await fixture({
+    rules,
+    fallback: [{ text: "応答" }, { end: "success" }],
+    models: [
+      { id: "spark-model", displayName: "Spark", apiProvider: "spark", isDefault: true },
+      { id: "cloud-model", displayName: "Cloud", apiProvider: "ollama-cloud", isDefault: true },
+    ],
+  });
+  f.database.sqlite
+    .prepare("UPDATE projects SET agent='dsh',api_provider='spark',model='spark-model'")
+    .run();
+  f.database.sqlite
+    .prepare("INSERT INTO settings(key,value) VALUES ('dsh.path',?)")
+    .run(JSON.stringify(f.home));
+  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
+  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
+  const id = await f.start();
+  expect(await f.send(id, "最初")).toEqual(delivered);
+  await settled(f, id, "idle");
+  return { f, id };
+}
+
+it("DeepSeek Harness の接続先だけを替えると同じ実行へ新しい設定を渡し、次の指示には引用を足さない", async () => {
+  const { f, id } = await startDsh();
+  const path = "/conversations/" + id;
+  const before = (await f.snapshot(id)).body.conversation;
+  const change = { agent: "dsh", apiProvider: "ollama-cloud", expectedRevision: 0 };
+  expect(
+    await f.request(path + "/agent", "PUT", { ...change, apiProvider: "deepseek-cloud" }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "DeepSeek Harness で DeepSeek Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+      },
+    },
+  });
+  const saved = await f.request(path + "/agent", "PUT", change);
+  expect(saved).toEqual({
+    status: 200,
+    body: { agent: "dsh", apiProvider: "ollama-cloud", agentRevision: before.lastSeq + 1 },
+  });
+  expect(await f.request(path + "/agent", "PUT", change)).toEqual(saved);
+  expect((await f.send(id, "古い画面")).status).toBe(409);
+  expect(
+    await f.request(path + "/messages", "POST", {
+      text: "/次",
+      images: [],
+      clientMessageId: "second",
+      mode: "send",
+      expectedAgentRevision: before.lastSeq + 1,
+    }),
+  ).toEqual(delivered);
+  await settled(f, id, "idle");
+  expect(
+    f.agent.opened.map(({ agent, apiProvider, model }) => ({ agent, apiProvider, model })),
+  ).toEqual([{ agent: "dsh", apiProvider: "spark", model: "spark-model" }]);
+  expect(f.agent.providerChanges).toEqual([{ apiProvider: "ollama-cloud", model: null }]);
+  expect(f.agent.sent.map(({ text }) => text)).toEqual(["最初", "/次"]);
+  expect((await f.snapshot(id)).body.conversation.apiProvider).toBe("ollama-cloud");
+  const events = f.runner().runtime.store.events(id);
+  expect(events.filter((e) => e.type === "api_provider_changed").map((e) => e.payload)).toEqual([
+    { from: "spark", to: "ollama-cloud" },
+  ]);
+  expect(
+    events.filter((e) => e.type === "turn_end").map((e) => e.payload.agent?.apiProvider),
+  ).toEqual(["spark", "ollama-cloud"]);
+});
+
+it("DeepSeek Harness の作業場所を替えると次の指示の前に区切りを記録し、新しいセッションに直近の発言を一度だけ渡す", async () => {
+  const { f, id } = await startDsh();
+  const cwd = join(f.home, "branch");
+  mkdirSync(cwd);
+  f.database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id=?").run(cwd, id);
+  expect((await f.send(id, " /command")).status).toBe(409);
+  expect(await f.send(id, "続き")).toEqual(delivered);
+  await settled(f, id, "idle");
+  expect(await f.send(id, "次")).toEqual(delivered);
+  await settled(f, id, "idle");
+  expect(f.agent.opened.map(({ cwd, resume }) => ({ cwd, resume }))).toEqual([
+    { cwd: f.home, resume: false },
+    { cwd, resume: false },
+  ]);
+  expect(f.agent.sent.map(({ text }) => text)).toEqual([
+    "最初",
+    '作業場所を変更する前の会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "最初"\nAI: "応答"\n\n今回の指示:\n続き',
+    "次",
+  ]);
+  const store = f.runner().runtime.store;
+  expect(store.get(id)?.sessionCwd).toBe(cwd);
+  expect(
+    store
+      .events(id)
+      .filter((e) => e.type === "session_restarted")
+      .map((e) => e.payload),
+  ).toEqual([{ from_cwd: f.home, to_cwd: cwd }]);
+});
+
+it("DeepSeek Harness に届いた発言の取り消しは理由を返し、発言を残す", async () => {
+  const f = await fixture({ rules: [], fallback: [{ hold: true }] });
+  f.database.sqlite.prepare("UPDATE projects SET agent='dsh',api_provider='spark'").run();
+  const id = await f.start();
+  expect(await f.send(id, "依頼", "first")).toEqual(delivered);
+  expect(await f.request("/conversations/" + id + "/messages/first/retract", "POST")).toEqual({
+    status: 409,
+    body: {
+      error: { code: "conflict", message: "DeepSeek Harness の会話では発言を取り消せません。" },
+    },
+  });
+  expect(
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((e) => e.type === "user_message")
+      .map((e) => [e.payload.text, e.payload.retract]),
+  ).toEqual([["依頼", undefined]]);
+});
+
+it("開いた実行で接続先の変更に失敗しても選択は保存し、セッションを保って失敗の理由を記録する", async () => {
+  const { f, id } = await startDsh();
+  const { runtime } = f.runner();
+  const session = runtime.store.get(id)!.sessionId;
+  const execution = runtime.executions.get(id)!;
+  execution.session.setApiProvider = async () => err({ message: "接続先を使用できません" });
+  const changed = await f.request("/conversations/" + id + "/agent", "PUT", {
+    agent: "dsh",
+    apiProvider: "ollama-cloud",
+    expectedRevision: 0,
+  });
+  expect(changed.status).toBe(200);
+  const current = runtime.store.get(id)!;
+  expect([
+    current.agent,
+    current.apiProvider,
+    current.runState,
+    current.sessionId,
+    runtime.store.events(id).at(-1)?.payload,
+  ]).toEqual([
+    "dsh",
+    "ollama-cloud",
+    "failed",
+    session,
+    { reason: "error", detail: "接続先を使用できません", tasks_stopped: true },
+  ]);
+});
+it("開いた実行が接続先の指定に対応していなければ元のセッションを新しい接続先で開き直す", async () => {
+  const { f, id } = await startDsh();
+  const { runtime } = f.runner();
+  const session = runtime.store.get(id)!.sessionId;
+  delete runtime.executions.get(id)!.session.setApiProvider;
+  const changed = await f.request<{ agentRevision: number }>(
+    "/conversations/" + id + "/agent",
+    "PUT",
+    { agent: "dsh", apiProvider: "ollama-cloud", expectedRevision: 0 },
+  );
+  expect(
+    await f.request("/conversations/" + id + "/messages", "POST", {
+      text: "続き",
+      images: [],
+      clientMessageId: "second",
+      mode: "send",
+      expectedAgentRevision: changed.body.agentRevision,
+    }),
+  ).toEqual(delivered);
+  await settled(f, id, "idle");
+  expect(
+    f.agent.opened.slice(1).map(({ resume, sessionId, apiProvider, model }) => ({
+      resume,
+      sessionId,
+      apiProvider,
+      model,
+    })),
+  ).toEqual([{ resume: true, sessionId: session, apiProvider: "ollama-cloud", model: null }]);
+});
+it("DeepSeek Harness の仮の実行を選ぶとほかの AI に送らず、止まった理由を記録する", async () => {
+  const f = await fixture();
+  const { runtime } = f.runner();
+  runtime.options.agent = new AgentRouter(f.agent, f.agent);
+  f.database.sqlite.prepare("UPDATE projects SET agent='dsh',api_provider='spark'").run();
+  const id = await f.start();
+  expect(await f.send(id, "指示")).toEqual(delivered);
+  await settled(f, id, "failed");
+  expect(runtime.store.events(id).at(-1)?.payload).toEqual({
+    reason: "error",
+    detail: "DeepSeek Harness の実行はまだ使えません。",
+    tasks_stopped: true,
+  });
+  expect(f.agent.opened).toEqual([]);
+});
+
+it("会話の接続先を受け取れない旧ランナーには変更を再送せず、更新を案内する", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const calls: unknown[] = [];
+  f.link.call = async (_method, _path, input) => {
+    calls.push(input);
+    return ok({
+      status: 400,
+      body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
+    });
+  };
+  const change = (apiProvider: string | null) =>
+    f.request("/conversations/" + id + "/agent", "PUT", {
+      agent: "dsh",
+      apiProvider,
+      expectedRevision: 0,
+    });
+  expect((await change(null)).status).toBe(400);
+  expect(await change("spark")).toEqual({
+    status: 503,
+    body: {
+      error: {
+        code: "runner_unavailable",
+        message: "ランナーを更新してから、エージェントを切り替えてください。",
+      },
+    },
+  });
+  expect(calls).toEqual([{ agent: "dsh", api_provider: "spark", expected_revision: 0 }]);
+});
+
+it("DeepSeek Harness の取り消しも送信 ID や番号が一致しない発言は 404 にする", async () => {
+  const { f, id } = await startDsh();
+  const path = "/conversations/" + id + "/messages/";
+  const missing = {
+    status: 404,
+    body: { error: { code: "not_found", message: "取り消す発言がありません。" } },
+  };
+  expect(await f.request(path + "missing/retract", "POST")).toEqual(missing);
+  const message = f
+    .runner()
+    .runtime.store.events(id)
+    .find((e) => e.type === "user_message")!;
+  expect(
+    await f.request(
+      path +
+        encodeURIComponent(message.payload.client_ids![0]!) +
+        "/retract?seq=" +
+        (message.seq + 1),
+      "POST",
+    ),
+  ).toEqual(missing);
+});
+
+it("作業場所の変更後の最初の番に失敗しても、再開時に同じ変更前の発言を引用する", async () => {
+  const { f, id } = await startDsh([
+    { match: "続き$", steps: [{ end: "error_during_execution" }] },
+  ]);
+  const cwd = join(f.home, "branch");
+  mkdirSync(cwd);
+  f.database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id=?").run(cwd, id);
+  expect(await f.send(id, "続き")).toEqual(delivered);
+  await settled(f, id, "failed");
+  expect(await f.resume(id)).toEqual(resumeAccepted);
+  await settled(f, id, "idle");
+  expect(f.agent.sent.at(-1)?.text).toBe(
+    '作業場所を変更する前の会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "最初"\nAI: "応答"\n\n今回の指示:\n中断したところから続けてください。',
+  );
 });

@@ -8,7 +8,7 @@ const nameArbitrary = fc
   .map((characters) => characters.join(""));
 
 const editable = fc.record({
-  provider: fc.constantFrom("claude", "codex"),
+  agent: fc.constantFrom("claude", "codex", "dsh"),
   model: fc.constantFrom(null, "opus", "sonnet", "haiku"),
   permissionMode: fc.constantFrom("bypassPermissions", "acceptEdits", "default"),
   autoStages: fc.uniqueArray(fc.constantFrom("triage", "design", "impl")),
@@ -20,25 +20,31 @@ const editable = fc.record({
   defaultBranch: nameArbitrary.map((value) => `feature/${value}`),
 });
 
-test.prop([editable])("設定の欄の値を変えずに保存すると、元と同じ値を送る", (input) => {
-  const project: ProjectSettings = {
-    ...input,
-    id: "fixture",
-    path: "/tmp/fixture",
-    flowPaused: false,
-    settingsRevision: 0,
-    globalFlowPaused: false,
-    stopTargetCount: 0,
-  };
-  for (const setting of projectSettings) {
-    if (setting.key === "path") continue;
-    const field = projectField(setting, project);
-    expect(projectPatch(field.name, field.value)).toEqual({
+test.prop([editable, fc.constantFrom("spark", "deepseek-cloud", "ollama-cloud")])(
+  "設定の欄の値を変えずに保存すると、元と同じ値を送る",
+  (values, provider) => {
+    const input = { ...values, apiProvider: values.agent === "dsh" ? provider : null };
+    const project: ProjectSettings = {
+      ...input,
       id: "fixture",
-      patch: {
-        [setting.key]: input[setting.key],
-        ...(setting.key === "provider" ? { model: null } : {}),
-      },
-    });
-  }
-});
+      path: "/tmp/fixture",
+      flowPaused: false,
+      settingsRevision: 0,
+      globalFlowPaused: false,
+      stopTargetCount: 0,
+    };
+    for (const setting of projectSettings) {
+      if (setting.key === "path" || (setting.key === "apiProvider" && project.agent !== "dsh"))
+        continue;
+      const field = projectField(setting, project);
+      expect(projectPatch(field.name, field.value)).toEqual({
+        id: "fixture",
+        patch: {
+          [setting.key]: input[setting.key],
+          ...(setting.key === "agent" || setting.key === "apiProvider" ? { model: null } : {}),
+          ...(setting.key === "agent" && input.agent !== "dsh" ? { apiProvider: null } : {}),
+        },
+      });
+    }
+  },
+);

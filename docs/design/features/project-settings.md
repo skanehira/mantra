@@ -22,6 +22,7 @@
 - 設定を変えても、動いている AI はそのまま動く。新しい設定は、次に AI を始めるか再開するときから使う
 - 解除しても、リポジトリのファイルとアプリの記録は消さない。同じパスをもう一度登録すると、記録と設定が戻る (BR-066)
 - 解除するときは、そのプロジェクトの会話の AI を止める。y / n の確認で、止める会話の件数を知らせる
+- 利用量は、AI の実行が知らせる利用枠の状態と、会話の番・サブエージェント・アプリが会話の外で呼んだ AI の使用トークン数から出す。Codex と DeepSeek Harness は料金を知らせないので、その料金の目安は出さない
 - 利用量は、AI の実行が知らせる利用枠の状態と、AI の番ごとの使用トークン数から出す
 
 ## 部品と設計手法
@@ -31,6 +32,10 @@
 | 登録のパスの補完 (語から探すディレクトリと名前の先頭を決め、候補の行を作る) | デシジョンテーブル | 状態機械: 状態を持つのはディレクトリの中身を覚える部品で、`features/buffer-ui.md` が持つ |
 | `GET /api/path-candidates` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
 | 設定の項目と操作 | なし | 状態機械: 編集と選択は設定画面の共通の欄に従う。各項目は表示する値と保存先を決める |
+| エージェントとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のエージェントを照合する。応答の新旧は設定の版で決まる |
+| 利用量の集計 (数える記録の選び方、エージェントと内訳への振り分け、期間と表示範囲) | デシジョンテーブル | 状態機械: 集計は保存せず、開くたびに記録から求める。不変条件: 集計の結果を保存しないので、守り続ける約束を持たない |
+| `GET /api/usage` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
+| 利用量の画面 | なし | 状態機械: 開くたびに集計した結果を出すだけである。この設計は出す行を足し、読み込みと失敗の扱いは変えない |
 | プロバイダーとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のプロバイダーを照合する。応答の新旧は設定の版で決まる |
 
 ## 入出力と振る舞い
@@ -53,10 +58,12 @@
 | 名前か既定ブランチを Enter かクリックで編集する | 表示中の文字をその場で編集できる | pc-settings--editing |
 | 「プロジェクト」でワークスペースの候補を開く | 現在の所属先にチェックを付けて候補を出す。移動後の表示は `features/workspaces.md`「PC の操作」に従う | pc-settings--workspace-move |
 
+各項目を次の順に並べ、`projects` の対応する列に保存する。`null` は「全体の設定と同じ」である。
 各項目を次の順に並べ、`projects` の対応する列に保存する。
 
 | 見出し | 項目 | 列 | 書ける値 | 表示と操作 | 画面に出す値の例 | 既定 |
 | --- | --- | --- | --- | --- | --- | --- |
+| AI の実行 | エージェント | `agent` | `claude` / `codex` / `dsh` / null | 単一選択。`全体の設定と同じ` (null)、`Claude Code` (`claude`)、`Codex` (`codex`)、`DeepSeek Harness` (`dsh`) の順。`DeepSeek Harness` を選べない条件は `features/agent.md`「エージェントの値」に従う。`全体の設定と同じ` を選ぶと、右に求めた値を添える (例: `全体の設定と同じ (Claude Code)`) | `Claude Code` | `全体の設定と同じ` (null) |
 | AI の実行 | プロバイダー | `provider` | `claude` / `codex` | 単一選択。`Claude Code` (`claude`)、`Codex` (`codex`) の順 | `Claude Code` | `claude` |
 | AI の実行 | モデル | `model` | プロバイダーが `claude` なら `opus` / `sonnet` / `haiku`、`codex` なら Codex のモデルの `id` (1〜100 字。英数字と `.`・`_`・`:`・`-`)。どちらも空 (プロバイダーの既定) を書ける | 単一選択。候補はプロバイダーのモデルの一覧から作る (`features/provider.md`「モデルの一覧」) | `opus`、`GPT-6.2 Sol`。未指定なら `Claude Code の既定` か `Codex の既定` | 空 |
 | AI の実行 | 許可の扱い | `permission_mode` | `bypassPermissions` / `acceptEdits` / `default` | 単一選択。`確認しない (bypassPermissions)`、`編集だけ確認しない (acceptEdits)`、`毎回確認する (default)` の順 | `確認しない (bypassPermissions)` | `bypassPermissions` (BR-007) |
@@ -74,6 +81,7 @@
 | このプロジェクトの登録を解除する | ボタンは赤で表示する。「解除」の確認を出す |
 
 - 「書ける値」は API と列が受ける値である。項目ごとの保存方法は「設定の保存」に従う
+- プロジェクトのエージェントは、そのプロジェクトで始める会話の初期値である。会話が始まると値はその会話に写り、あとでエージェントを変えてもその会話は変わらない。個々の会話での変更は `features/agent.md`「会話の設定」に従う
 - プロジェクトのプロバイダーは、新しい会話の初期値である。個々の会話での変更は `features/provider.md`「会話の設定」に従う
 - 許可の扱いの値は、Agent SDK の `permissionMode` の値をそのまま持ち、会話の実行を開くときにそのまま渡す (`features/runtime.md`「Agent SDK を包む Port」)。Codex の会話では、同じ値を Codex の承認の方針とサンドボックスに写す (`features/provider.md`「Codex の実行」の「許可の扱い」)。`plan` は選べない。AI がファイルを変えられず、設計書もコードも書けないためである
 - 許可の扱いの API は、日本語の名前 (`確認しない` / `編集だけ確認しない` / `毎回確認する`) も受け、括弧の中の値に直して持つ
@@ -88,6 +96,11 @@
 
 プロバイダーとモデルは、一方を保存している間は両方の変更を止める。別のプロバイダーのモデルを誤って保存しないよう、次の順に処理する。
 
+2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。読めないときの選択肢と文は `features/agent.md`「モデルの一覧」に従う
+4. モデルを選んだ時点のエージェントを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、エージェントが変わったら選択と未送信の保存を取り消す
+5. 最新の設定を読めず、エージェントを確認できなければ選択を取り消す。モデルの欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
+6. 選択時と同じエージェントなら、その値を `expectedAgent` (と `expectedApiProvider`) としてモデルと一緒に送る (3 の照合と同じ値になる)。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
+7. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にエージェントを確かめ直す
 1. プロバイダーを変えるときは、その値と `model: null` を 1 回の要求で送る。保存できたらモデルをプロバイダーの既定に戻し、選択肢を切り替える
 2. モデルの欄を開くたびに `GET /api/providers/:provider/models` で一覧を読む。読めないときの選択肢と文は `features/provider.md`「モデルの一覧」に従う
 3. モデルを選んだ時点のプロバイダーを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、プロバイダーが変わったら選択と未送信の保存を取り消す
@@ -97,6 +110,8 @@
 
 取得と保存の応答はプロジェクトごとに `settingsRevision` を比べ、最新の値だけを表示する。同じ版が重ねて届いても、変更を送り直さない。
 
+決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` で選ぶ。
+理由: 選べるモデルはエージェントの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
 決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定` か `Codex の既定` で選ぶ。
 理由: 選べるモデルはプロバイダーの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
 採らなかった案: 文字の欄にし、空を未指定と読む (書き誤りが API に断られるまで分からない)。
@@ -105,10 +120,33 @@
 
 - ランナーは会話の種類を問わず、AI の実行を開くたびにプロジェクトのモデルと許可の扱いを読む。会話のプロバイダーがプロジェクトと違えば、モデルはプロバイダーの既定にする (`features/provider.md`「プロバイダーとモデルの選び方」)。停止・失敗・利用枠切れから会話を再開するときも、その時点の設定を使う。設定が変わっていれば前の実行を閉じて、同じ会話を開き直す。動いている実行には開始時の設定を使い続ける
 
+### 全体の AI の設定
+
+
+| 行 | 形 | `settings` のキー | 既定 |
+| --- | --- | --- | --- |
+| エージェント | 単一選択。`Claude Code`、`Codex`、`DeepSeek Harness` の順。`DeepSeek Harness` を選べない条件は `features/agent.md`「エージェントの値」に従う | `default_agent` | キーが無ければ、`features/agent.md`「エージェントの値」の決め方で求める |
+| モデル | 単一選択。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` と、エージェントのモデルの一覧 (`features/agent.md`「モデルの一覧」) | `default_model` | キーが無ければ空 (エージェントの既定) |
+
+| 操作 | 画面に起きること |
+| --- | --- |
+
+- 保存したら `GET /api/settings` を読み直し、`app` の `settings_changed` を送る。`inbox` の `changed` も送り、設定の画面はプロジェクトのタブを読み直す
+- この操作の確認は、押したボタンと対象の件数に結び付ける。`n`、Esc、フォーカスが外れて閉じたときは、何も送らない。件数を数え直して変わったら、確認を出し直す。送信中はボタンを押せず、二重には送らない
+
+決定: 「全体の設定と同じ」はプロジェクトのタブの項目にだけ置き、全体のタブには置かず、全体の値そのものを選ばせる
+理由: 全体が自分自身を「全体の設定と同じ」にするのは意味が無い。全体のタブは、プロジェクトが読む先の値を具体的に選ぶ場所にする
+採らなかった案: 全体のタブにも「全体の設定と同じ」を置く (何を指すのか決められず、選べる値が 1 つ増えるだけになる)
+
+決定: 全体の値をプロジェクトに写さず、プロジェクトは null で「全体の設定と同じ」を表し、読むたびに求める
+理由: 全体を変えたときに、全体に従わせたプロジェクトだけが変わる。写すと、全体に従うのか個別に選んだのかが区別できなくなる
+採らなかった案: 全体の値を保存のときに各プロジェクトへ写す (全体を変えたあと、どのプロジェクトが全体に従うのかを追えなくなる)。プロジェクトの列を消して全体の値だけにする (プロジェクトごとに変えられなくなる)
+
 ### 設定が変わったときの知らせ方
 
 設定は画面のサーバーが `projects` に書く。登録、戻す、設定の変更、解除で書いたら、配信の `inbox` の `changed` を送る (`features/runtime.md`「配信」)。`project_ids` にはそのプロジェクトを入れる。ツリー、一覧、プロジェクトの画面、設定の画面は、これを受けて読み直す。
 
+- 配信の `inbox` の `changed` (`features/runtime.md`「配信」)。`projects` に書いたときは `project_ids` にそのプロジェクトを入れる。全体の AI の設定では、解除していないすべてのプロジェクトの ID を入れる。ツリー、一覧、プロジェクトの画面、設定の画面は、これを受けて読み直す
 ランナーには知らせない。ランナーは AI の実行を開くたびに `projects` を読むためである (「値の使われ方」)。
 
 ### 登録
@@ -210,7 +248,10 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | 部分 | 中身 |
 | --- | --- |
 | 利用枠 | 「余裕があります」「残りが少なくなっています」「上限に達しました。15:00 に戻ります」「超過分の利用で続けています」のどれかと、確かめた時刻。まだ記録が無ければ「まだ分かりません。AI が動くと分かります」 |
+| エージェントごとの利用量 | 列はプロジェクトの表と同じである。エージェントの行 (「Claude Code」「Codex」「DeepSeek Harness」) の下に、「会話」「サブエージェント」「アプリの AI 呼び出し」の内訳の行を字下げして並べる。「アプリの AI 呼び出し」の下には、用途の行をさらに字下げして並べる |
 | プロジェクトと会話ごとの利用量 | 列は「名前 / 直近 5 時間のトークン / 直近 7 日のトークン / 直近 7 日の料金の目安」。プロジェクトの行の下に、会話の行を字下げして並べる。会話の行の名前は会話の題名とする |
+
+アプリの AI 呼び出しとは、アプリが会話の外で 1 回きりで呼ぶ AI である (`features/runtime.md`「Agent SDK を包む Port」の `complete`)。会話の題名の要約、タスクの分類、タイムラインの定期レポート、教訓、改善案、ハーネスの差分の検査がこれに当たる。
 | 注記 | 「料金の目安は API の料金に換算した値で、サブスクリプションの請求額ではありません」「会話の題名の要約などに使った分は含みません」 |
 
 **利用枠の状態**:
@@ -220,12 +261,55 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 - `resetsAt` を過ぎていれば「戻る時刻を過ぎました。次に AI が動くと更新されます」を添える
 - 利用量の画面では、利用枠の割合などを示す実験的な情報 (`usage_EXPERIMENTAL` で始まるもの) と、型の定義に無い項目を使わない。実験的な問い合わせを使うのは、ステータス行の利用枠の使用率だけである (`features/status-line.md`「利用枠の取り方」)
 
+**数える記録**:
 **プロジェクトと会話ごとの利用量**:
 
+利用量は 3 種類の記録から求める。どの記録をどの行に数えるかは、次の表で決める。
+
+| --- | --- | --- | --- | --- | --- |
+| 番の終わり (`conversation_events` の `turn_end`) | 会話 | 記録の `agent.agent`。無ければ会話の今のエージェント | 数える | いちばん上の会話のプロジェクトが範囲に入るときだけ数える | Claude Code は、同じ会話の前の番との差。Codex と DeepSeek Harness は null |
+| サブエージェントの終わり (`conversation_events` の `subagent_ended` の `tokens`) | サブエージェント | `tokens.agent` | 数える | 番の終わりと同じ | null (Claude Code では、会話の番の料金に含まれる) |
+| アプリの AI 呼び出しで、`conversation_id` がある行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 番の終わりと同じ | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
+| アプリの AI 呼び出しで、`conversation_id` が null の行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 数えない。「すべて」のときだけ数える | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
+
+- `tokens` が無いか null の `subagent_ended` は数えない。記録の形と、サブエージェントの使用トークン数の足し上げ方は `features/runtime.md`「サブエージェントの記録」に従う
+- `completion_usage` の行の書き方は `features/runtime.md`「アプリの AI 呼び出しの利用量の記録」に従う
+- トークン数は、記録ごとに入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
+- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。DeepSeek Harness はサブエージェントの中の発言を知らせないので、サブエージェントの行も出ない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
 - 番の終わりの記録 (`conversation_events` の `turn_end`) を集計する。会話の題名の要約 (`features/conversation.md`「会話の題名」) など、会話の番に記録しない処理の利用量は含めない
 - トークン数は各番の入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
 - 料金が null の番 (Codex の会話。`features/provider.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。料金の差に使う前の番は、同じプロバイダーの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
 - 料金は、同じ会話で前の番が返した累計との差を数える。最初の番か、累計が減ってリセットされた番では、その番の値を使う
+- 利用量の期間には、記録の時刻 (`created_at`) が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
+
+**表示範囲**:
+
+- 表示範囲の絞り方は、上の表の「ワークスペースを選んでいるとき」の列と `features/workspaces.md`「表示範囲を指定する読み取り」に従う。「すべて」は `workspaceId` を付けない読み取りである
+- 解除したプロジェクトの会話に結びつく記録は、「すべて」のときも数えない
+
+決定: 会話に結びつかないアプリの AI 呼び出しは、「すべて」の表示でだけ数える
+理由: タスクの分類・教訓をまとめる呼び出し・改善案・ハーネスの差分の検査は、複数のプロジェクトの会話かアプリ全体を扱うので、1 つのワークスペースに振り分けられない。表示範囲で絞ってから数える決まり (USECASES.md の US-002) を守るには、範囲を選んでいるときに外すしかない
+採らなかった案: ワークスペースを選んでいても常に数える (選んだ範囲の外の利用量が混ざり、US-002 の決まりに反する)
+
+**エージェントごとの利用量の並びと用途**:
+
+- エージェントの行は「Claude Code」「Codex」「DeepSeek Harness」の順に並べる。直近 7 日のトークンも料金も 0 のエージェントは出さない
+- 内訳の行は「会話」「サブエージェント」「アプリの AI 呼び出し」の順に並べ、直近 7 日のトークンが 0 の行は出さない。用途の行は、直近 7 日のトークンの多い順に並べ、同じなら下の表の順とする
+- 用途の行の名前は、`completion_usage` の `purpose` から次の表で決める
+
+| `purpose` | 用途の行の名前 |
+| --- | --- |
+| `title` | 会話の題名 |
+| `task_category` | タスクの分類 |
+| `timeline_report` | タイムラインの定期レポート |
+| `lesson_extract` | 教訓を拾う |
+| `lesson_consolidate` | 教訓をまとめる |
+| `harness_diff` | ハーネスの差分の検査 |
+| 上のどれでもない値 | その他 |
+
+決定: Codex と DeepSeek Harness の料金の目安は出さず、「—」で示す
+理由: Codex と DeepSeek Harness は料金を知らせない。出すにはアプリがモデルごとの料金表を持つ必要があり、モデルや値段が変わるたびに直すことになる
+採らなかった案: アプリに料金表を持ち、Codex と DeepSeek Harness のトークン数から料金を計算する (料金表の保守が要る)
 - 利用量の期間には、イベントの `created_at` が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
 - スレッドの利用量は、元の会話を辿り、いちばん上の会話とそのプロジェクトに数える。スレッドの行は作らない。料金の差は各スレッドで求める
 
@@ -286,12 +370,15 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 ```json
 {
   "id": "01J...", "name": "shop-api", "path": "/Users/me/src/shop-api",
+  "model": null, "resolvedAgent": "claude", "resolvedApiProvider": null, "resolvedModel": null,
+  "permissionMode": "bypassPermissions",
   "defaultBranch": "main", "provider": "claude",
   "model": null, "permissionMode": "bypassPermissions",
   "stopTargetCount": 2, "settingsRevision": 3
 }
 ```
 
+- `agent`・`apiProvider`・`model` は保存した列の値で、`null` は「全体の設定と同じ」である。`resolvedAgent`・`resolvedApiProvider`・`resolvedModel` は、`features/agent.md`「全体の設定からプロジェクトの値を求める」で求めた値である。`resolvedAgent` と `resolvedApiProvider` は null を返さず、`resolvedModel` だけは空文字 (エージェントの既定) を返してよい
 - `stopTargetCount` は、解除で止める会話の数である。対象は「解除」の 2 と同じで、`run_state` が `working` / `waiting_answer` / `waiting_permission` / `usage_limited` の会話と、`stopped` (`restarted`) の会話と、`idle` で `background_tasks` が 1 以上の会話である
 - `settingsRevision` はプロジェクトごとに 0 から始まる。サーバーは設定の変更、解除、再登録と同じトランザクションで 1 増やす
 - 解除したプロジェクトは 404 `not_found` を返す。解除した時点の `settingsRevision` は応答ヘッダー `x-sukuna-project-settings-revision` に入れる
@@ -302,17 +389,27 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 所属を移すときは `{ workspaceId, expectedWorkspaceId }` だけを送る。両方の ID を必須とし、ほかの設定との混在や形式違反は 400、移動先がなければ 404 とする。保存時の所属が想定と違えば 409 とする。移動時にも `settingsRevision` を 1 増やし、GET `/api/projects/:id` と同じ形で返す。
 
+ほかの設定の変更では、モデルを選んだときのエージェントを保存の前提として指定できる。
 ほかの設定の変更では、モデルを選んだときのプロバイダーを保存の前提として指定できる。
 
+- リクエスト: 変える項目と、必要に応じて `expectedAgent` を送る。
 - リクエスト: 変える項目と、必要に応じて `expectedProvider` を送る。
   `{ "name"?, "defaultBranch"?, "provider"?, "model"?, "permissionMode"?, "expectedProvider"? }`
 - 応答: 200 で GET `/api/projects/:id` と同じ形
 - 400 `invalid_input` — 値が「設定の項目」の範囲外か、その規則で指定できる既定ブランチが無い場合。`message` に理由を書く
 - 409 `conflict`: 名前が重なるか、`expectedProvider` が保存済みの `provider` と一致しない。画面の扱いは「設定の保存」を参照
 - 503 `runner_unavailable` は、Codex への切り替え時にランナーの対応を確認できない場合に返す。旧ランナーには更新を案内する。確認方法は `features/runtime.md`「画面のサーバーからランナーへの操作」に従う
+- `agent` の null は「全体の設定と同じ」である。`apiProvider` と `model` の null も同じで、`null` と、値の無い (省いた) 項目は区別する
+- `model` は、同じ要求の `agent` と `apiProvider` で求めた組か、無ければ保存している組として検査する。`agent` か `apiProvider` を変えて `model` を送らなければ、`model` を null (エージェントの既定) にする。`agent` を null に変えたときは、`model` も null にする
 - `expectedProvider` は `claude` か `codex`。サーバーは設定を保存するトランザクションの中で照合し、一致しなければ要求全体を断る。省略した要求では照合を省く
 - `model` は、同じ要求の `provider` か、無ければ保存している `provider` の値として検査する。`provider` を変えて `model` を送らなければ、`model` を null にする
 - 1 回の要求の項目をまとめて検査し、すべて通れば保存する
+
+### PUT `/api/settings/agent`
+
+
+- リクエスト: `{ "agent": "claude" | "codex" | "dsh", "apiProvider": "spark" | "ollama-cloud" | "deepseek-cloud" | null, "model": string | null }`。3 つとも必須とする。`model` の空文字は「エージェントの既定」である
+- 応答: 200 `{ "agent": "codex", "apiProvider": null, "model": null }`。値は保存した値
 
 ### DELETE `/api/projects/:id`
 
@@ -334,15 +431,58 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 ### GET `/api/usage`
 
+集計の範囲は `features/workspaces.md`「表示範囲を指定する読み取り」と、本書「利用量」の「表示範囲」に従う。
 プロジェクト別の集計範囲は `features/workspaces.md`「表示範囲を指定する読み取り」に従う。
 
 ```json
 {
   "rateLimit": { "status": "allowed_warning", "resetsAt": 1764118800000, "usingOverage": false, "observedAt": 1764110000000 },
   "now": 1764111000000,
+  "agents": [
+    {
+      "agent": "claude",
+      "total": { "tokens5h": 2450000, "tokens7d": 18400000, "costUsd7d": 32.1 },
+      "conversations": { "tokens5h": 900000, "tokens7d": 6000000, "costUsd7d": 31.2 },
+      "subagents": { "tokens5h": 1500000, "tokens7d": 12000000, "costUsd7d": null },
+      "appCalls": {
+        "tokens5h": 50000, "tokens7d": 400000, "costUsd7d": 0.9,
+        "purposes": [
+          { "purpose": "improvement", "tokens5h": 30000, "tokens7d": 260000, "costUsd7d": 0.62 },
+          { "purpose": "timeline_report", "tokens5h": 15000, "tokens7d": 80000, "costUsd7d": 0.10 },
+          { "purpose": "title", "tokens5h": 5000, "tokens7d": 40000, "costUsd7d": 0.08 },
+          { "purpose": "lesson_extract", "tokens5h": 0, "tokens7d": 20000, "costUsd7d": 0.10 }
+        ]
+      }
+    },
+    {
+      "agent": "codex",
+      "total": { "tokens5h": 0, "tokens7d": 2050000, "costUsd7d": null },
+      "conversations": { "tokens5h": 0, "tokens7d": 2000000, "costUsd7d": null },
+      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
+      "appCalls": {
+        "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null,
+        "purposes": [ { "purpose": "title", "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null } ]
+      }
+    },
+    {
+      "agent": "dsh",
+      "total": { "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null },
+      "conversations": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
+      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
+      "appCalls": {
+        "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null,
+        "purposes": [
+          { "purpose": "timeline_report", "tokens5h": 4000, "tokens7d": 20000, "costUsd7d": null },
+          { "purpose": "title", "tokens5h": 0, "tokens7d": 10000, "costUsd7d": null }
+        ]
+      }
+    }
+  ],
   "projects": [
     {
       "projectId": "01J...", "name": "shop-api",
+      "total": { "tokens5h": 2400000, "tokens7d": 20000000, "costUsd7d": 31.2 },
+      "withoutIssue": { "tokens5h": 600000, "tokens7d": 6000000, "costUsd7d": 9.2 }
       "total": { "tokens5h": 1200000, "tokens7d": 8400000, "costUsd7d": 31.2 },
       "conversations": [ { "conversationId": "01J...", "title": "注文 CSV の文字化けを直す", "tokens5h": 900000, "tokens7d": 2100000, "costUsd7d": 8.4 } ]
     }
@@ -352,6 +492,10 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 - `rateLimit` は、記録が無ければ `null` とする
 - `usingOverage` は、保存した `overageStatus` が `allowed` か `allowed_warning` のとき `true` とする
+- `agents` は、直近 7 日のトークンか料金が 0 より大きいエージェントだけを、`claude`、`codex`、`dsh` の順に返す
+- `costUsd7d` は、`agents` と `projects` のどちらでも、本書「利用量」の料金の決まりで求め、null になりうる。`subagents` の `costUsd7d` は常に null である。`total` のトークン数は `conversations`・`subagents`・`appCalls` の和で、料金は 3 つが数えた記録に同じ決まりを当てて求める
+- `purposes` の `purpose` は、`title` / `task_category` / `timeline_report` / `lesson_extract` / `lesson_consolidate` / `improvement` / `harness_diff` / `other` のどれかである。`completion_usage` の `purpose` からの振り分けは本書「利用量」の用途の表に従い、`improvement_` で始まる 5 つを `improvement` にまとめる。直近 7 日のトークンが 0 の用途は返さない
+- `projects` のトークンは、番の終わりとサブエージェントの終わりの和である。料金は番の終わりの料金だけを数える。`projects` の `costUsd7d` が null になりうる点だけが、いまの形からの変更である
 - `conversations` は、開発者が始めた会話の行である。スレッドの分は元の会話に足す (「プロジェクトと会話ごとの利用量」)
 - 直近 7 日に使った量が 0 のプロジェクトと会話は返さない。解除したプロジェクトも返さない
 
@@ -360,11 +504,17 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
 | 設定の項目の検査と既定値、パスの受け付けの規則 | ドメイン | `src/server/modules/workspace/domain/project-settings.ts` | 足す |
+| `GET /api/projects/:id` の `resolvedAgent`・`resolvedApiProvider`・`resolvedModel` の組み立て (保存した列の値と、`features/agent.md`「全体の設定からプロジェクトの値を求める」の関数から作る)。`projectSettingsSchema` に 3 つを足す | API ハンドラ、共有 | `src/server/modules/workspace/adapter/project-repository.ts`、`src/shared/api/project.ts` | 足す |
 | 登録のパスの補完の規則 (探すディレクトリの形の検査、直下のディレクトリの名前の順の並びと 5,000 件の上限、`missing` と `unreadable` の応答) | ドメイン | `src/server/modules/workspace/domain/path-candidates.ts` | 足す |
 | 登録・戻す → projects | ユースケース | `src/server/modules/workspace/usecase/register-project.ts` | 足す |
 | 登録のパスの候補を返す (探すディレクトリの直下を読み、ディレクトリと `.git` の有無を確かめ、規則に当てる) | ユースケース | `src/server/modules/workspace/usecase/list-path-candidates.ts` | 足す |
 | 設定を読む、変える → projects | ユースケース | `src/server/modules/workspace/usecase/get-project.ts`、`src/server/modules/workspace/usecase/update-project.ts` | 足す |
 | 解除 → projects (通知の取り下げは `features/inbox.md` の口を呼ぶ) | ユースケース | `src/server/modules/workspace/usecase/unregister-project.ts` | 足す |
+| 全体の AI の設定を保存し、解除していないすべてのプロジェクトを「全体の設定と同じ」にする → settings, projects | ユースケース | `src/server/modules/settings/usecase/set-default-agent.ts` | 作る |
+| 全体の AI の設定の入力の検査と、`GET /api/settings` の `defaultAgent` の読み出し | 共有、API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts` | 足す |
+| 設定の「全体」の「AI の実行」の 3 行と「すべてのプロジェクトで全体の設定を使う」の確認 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/project-section.tsx` | 足す |
+| 設定の「全体」で選んだエージェントを、プロジェクトのタブへ配信で伝える (`settings_changed` で `GET /api/projects/:id` を読み直す) | UI | `src/front/pages/settings.tsx` | 足す |
+| 「全体の AI の設定」の E2E (`e2e/agent-settings.spec.ts` の「設定の画面」と同じ spec に置く) | E2E | `e2e/agent-settings.spec.ts` | 足す |
 | git の実行 (最上位のパス、既定ブランチ、ブランチの有無) | インフラ (git の Port) | `src/server/modules/workspace/adapter/git-cli.ts` | 足す |
 | ディレクトリの直下の名前と種類、`.git` の有無 (直下の項目と、探すディレクトリ自身) を読む。名前で絞る引数を外し、直下のディレクトリをすべて確かめる。`.git` を確かめられない項目は偽にする。一覧と確かめを合わせて 3 秒で打ち切る (ホームディレクトリの置き換えは登録のパスと共有する)。直下を読む処理と 3 秒の打ち切りは、会話の入力欄の `@` の候補と共有する `directory-reader.ts` を使い、ディレクトリだけを残す (`features/conversation.md`「実装の配置」) | インフラ (`ProjectDependencies` の口) | `src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/adapter/project-dependencies.ts` | 足す |
 | 利用量の集計 (期間、スレッドの付け替え、会話ごとの行) → conversation_events, conversations, projects, settings | ドメイン / ユースケース | `src/server/modules/conversation/domain/usage.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
@@ -378,6 +528,9 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | パスの語の解釈、候補と案内の組み立て。登録欄に渡す候補はディレクトリごとに覚えて絞り込む。欄と補完の接続は `features/workspaces.md`「実装の配置」に従う | UI | `src/front/components/settings/path-completion.ts` | 足す |
 | プロジェクトの各項目。設定画面に欄とボタンを渡し、変更を項目ごとに保存する。解除の確認は操作したボタンとプロジェクトで照合する | UI | `src/front/components/settings/project-section.tsx` | 足す |
 | 設定の項目、選択肢、範囲と単位の定義。表示値と API の値の変換 | UI | `src/front/components/settings/project-setting-values.ts` | 足す |
+| エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
+| プロジェクト名のタブでの数値の編集とエージェントの変更 | E2E | `e2e/project-settings-fields.spec.ts`、`e2e/agent-settings.spec.ts` | 足す |
+| 取り込みの画面、利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/github-import.tsx`、`src/front/pages/usage.tsx` | 足す |
 | プロバイダーの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
 | プロジェクト名のタブでのプロバイダーの変更 | E2E | `e2e/provider-settings.spec.ts` | 足す |
 | 利用量の画面 (部品のウィンドウ `ItemWindow` で描く) | UI | `src/front/pages/usage.tsx` | 足す |
@@ -396,6 +549,12 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 8. **状態の移り変わり**: プロジェクトは 登録中 → (解除) → 解除済み → (同じパスで登録) → 登録中 と移る
 9. **自動で進むこと**: 設定の変更は AI を始めない。利用枠の状態の保存は、AI の実行のイベントだけをきっかけにする。登録のパスの補完は、まだ覚えていないディレクトリの語になったときだけディレクトリを読み、1 文字打つたびには読まない
 10. **端末と画面をまたぐこと**: 設定はサーバーに置き、どの端末でも同じにする。開いている設定の対象とフォーカスはブラウザのタブごとに持つ (方針 P3)
+12. **既存への波及**: 変える挙動に頼る箇所と扱いを次に挙げる
+    - 注記の「会話の題名の要約などに使った分は含みません」は、「利用量」の注記の 5 つの文に置き換える。この文で要素を探す画面の単体テスト (`src/front/pages/usage.test.tsx`) も合わせて直す
+    - 応答に `agents` を足す。`projects` の `costUsd7d` は null を許す形に変え、画面は null を「—」で出す。Codex の会話だけの行は「—」になる。新しい画面のサーバーと旧いランナーが混ざって動くあいだは、`tokens` の無い記録と `completion_usage` の行の無い状態になる。そのあいだ、サブエージェントとアプリの AI 呼び出しの行は出ない
+    - `subagent_ended` に `tokens` を足しても、サブエージェントの表示 (`features/subagent.md`) と作業の統計 (`features/stats.md`) は読まない項目なので変わらない
+    - 1 回きりの呼び出しの戻り値の形を変える。いまの呼び出し元はトークン数を読んでいないので、文字の受け取り方だけを合わせる (`features/runtime.md`「Agent SDK を包む Port」)
+    - 設定の「全体」タブの検索は、新しい見出し「AI の実行」と行を対象にする。初めて開くときのフォーカスは `features/operations.md`「開く先」に従い、変えない
 11. **並びと数え方**: 利用量は、プロジェクトも会話も直近 7 日のトークンの多い順に並べる。同じなら名前の順とし、名前も同じ会話は作った順とする。登録のパスの候補は名前の順 (大文字と小文字を区別しない。同じなら文字コードの順) に並べる
 12. **既存への波及**:
     - 該当なし (登録のときに確かめる値が無く、既存の登録の経路とテストを変えない)
@@ -413,6 +572,14 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | （US-043）プロジェクトのモデルと許可の扱いを設定すると、次に始まる AI からその設定で動く | 結合 |
 | （US-043）設定の許可の扱いで Enter を押すと選択肢が開き、選ぶとその値で保存される | 単体 |
 | （US-061）利用量を開くと、会話とプロジェクトごとの利用量が表示される | 結合 |
+| （US-095）利用量を開くと、エージェントごとに、会話・サブエージェント・アプリの AI 呼び出しの利用量が、アプリの AI 呼び出しの用途の内訳とともに表示される | 結合 |
+| （US-095）ワークスペースを選んで利用量を開くと、会話に結びつかないアプリの AI 呼び出しは数えず、「すべて」を選ぶと数える | 結合 |
+| （US-095）利用量の画面で、Codex と DeepSeek Harness の行とサブエージェントの行の料金の目安は「—」で表示される | 単体 |
+| （US-096）設定の「全体」でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が「全体の設定と同じ」のまま表示される | 結合 |
+| （US-096）始まった会話のあるプロジェクトで、設定の「全体」のエージェントを Codex から Claude Code に変えると、そのプロジェクトの新しい会話は Claude Code で動き、始まった会話は Codex のまま続く | 結合 |
+| （US-096）設定の「全体」でエージェントを Codex にしたあと、プロジェクトのタブでエージェントを Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く | 結合 |
+| （US-096）設定の「全体」でエージェントを変えると、エージェントを「全体の設定と同じ」にしたプロジェクトのタブのエージェントの行も、新しい名前で表示される | 結合 |
+| （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押し、解除済みのプロジェクトが混じっていても、解除済みのプロジェクトの行は変えずに、解除していないプロジェクトだけを「全体の設定と同じ」にする | 結合 |
 
 - パスの補完の単体テストは `GET /api/path-candidates` の応答を偽物に差し替える。API の結合テストでは一時ディレクトリを読む
 - パスの property テストには語と探すディレクトリの一覧を渡す。空と `~` は `~/` と読む。`/` か `~/` で始まり、探す先が Git リポジトリでないときは、候補がすべてそのディレクトリで始まり、絞り込みに合う名前と `/` で終わる。隠しディレクトリの規則にも合う名前はすべて候補に含む。比較では大文字と小文字を区別しない
@@ -423,7 +590,9 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 - 許可の扱いの単体テストでは、選択した値を受け取る API を偽物に差し替える
 - E2E では設定から登録先を確定する。一時リポジトリのパスを途中まで入力し、Enter で候補を入れる。もう一度 Enter で登録し、ツリーと設定に反映されるまでをキーボードで行う
 - 登録を取り消す動線では、左のツリーと設定のそれぞれから登録欄を開き、同じ一時リポジトリを候補に出す。Esc で補完だけを閉じてパス欄にフォーカスが残ること、次の Esc で元のボタンに戻ることを確かめる
+- 設定の「全体」の E2E は、プロジェクトを 2 件にした一時のデータベースを使い、検索で「AI の実行」を出して、「すべてのプロジェクトで全体の設定を使う」に移り、Enter と y で確定する。そのあとプロジェクトのタブを開き、エージェントの行が `全体の設定と同じ` になっていることを確かめる
 
 E2E 対象動線: （US-001）登録先を 1 つ確定してからパスを補完して登録すると、そのワークスペースに切り替わり、ツリーと設定にプロジェクトが出る
 
 E2E 対象動線: （US-001）左のツリーと設定のどちらから登録を始めても、パスの候補を Esc で閉じ、もう一度 Esc を押すと登録せずに元のボタンへ戻る
+

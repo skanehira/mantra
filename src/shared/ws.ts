@@ -64,7 +64,6 @@ export const serverMessageSchema = z
                 "queue",
                 "answers",
                 "draft",
-                "recap",
                 "stock",
                 "threads",
                 "timeline",

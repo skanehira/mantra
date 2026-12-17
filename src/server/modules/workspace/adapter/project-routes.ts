@@ -1,4 +1,4 @@
-import { providerSchema } from "../../../../shared/provider";
+import { agentSchema } from "../../../../shared/agent";
 import { Hono, type Context } from "hono";
 import { err, type Result } from "neverthrow";
 import { z, type ZodError } from "zod";
@@ -39,8 +39,13 @@ const fieldReasons = new Map<string, string>([
   ["workspaceId", "ワークスペースを選び直してください。"],
   ["path", "登録するパスは文字列で指定してください。"],
   ["name", "プロジェクト名は文字列で指定してください。"],
-  ["provider", "プロバイダーは claude か codex を指定してください。"],
-  ["expectedProvider", "モデルを選んだときのプロバイダーは claude か codex を指定してください。"],
+  ["agent", "エージェントは claude、codex、dsh のいずれかを指定してください。"],
+  [
+    "expectedAgent",
+    "モデルを選んだときのエージェントは claude、codex、dsh のいずれかを指定してください。",
+  ],
+  ["apiProvider", "API プロバイダーを選び直してください。"],
+  ["expectedApiProvider", "モデルを選んだときの API プロバイダーを確認してください。"],
   ["model", "モデルの ID は文字列で、未指定は null で指定してください。"],
   [
     "permissionMode",
@@ -155,11 +160,11 @@ export function createProjectRoutes(deps: ProjectDependencies) {
   app.get("/path-candidates", async (c) =>
     respond(c, await listPathCandidates(c.req.query("directory") ?? "", deps)),
   );
-  app.get("/providers/:provider/models", async (c) => {
-    const parsed = providerSchema.safeParse(c.req.param("provider"));
+  app.get("/agents/:agent/models", async (c) => {
+    const parsed = agentSchema.safeParse(c.req.param("agent"));
     if (!parsed.success)
       return c.json(
-        { error: { code: "not_found", message: "プロバイダーが見つかりません。" } },
+        { error: { code: "not_found", message: "エージェントが見つかりません。" } },
         404,
       );
     return deps.models(parsed.data);

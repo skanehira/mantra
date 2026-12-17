@@ -1,3 +1,4 @@
+import { agentNames } from "../../../../shared/agent";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
 import { TimelineReminders } from "./timeline-reminders";
@@ -16,7 +17,7 @@ import {
   queueReceipts,
 } from "./accepted-delivery";
 import { RunOptions } from "./run-options";
-import type { Command, CommandCache } from "../domain/agent-port";
+import type { AgentHarness, Command, CommandCache } from "../domain/agent-port";
 import {
   ConversationWorkspaceChanged,
   ConversationWriteBusy,
@@ -73,6 +74,7 @@ import {
   type BackgroundTasksRecord,
 } from "../domain/background-tasks";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
+import { rememberUsage, takeTokens, type SubagentUsage } from "../domain/subagent-tokens";
 import { outputEvents, subagentEvent, toolResultEvents } from "../domain/event-mapping";
 import {
   startsAssistantResponse,
@@ -90,7 +92,6 @@ import {
 } from "./record-rate-limit";
 import { recordInitStatusLine, recordTurnStatusLine, type ContextUsage } from "./status-line";
 import { UsageWindowsQuery, type UsageWindowsDeps } from "./usage-windows";
-import type { HarnessCurrent } from "../../../../shared/settings/harness";
 import type { TimelineInputComment } from "../../../../shared/progress/schema";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { countsFromEvent } from "../../../../shared/activity/last-action";
@@ -131,9 +132,8 @@ type ConversationPart =
   | "status_line"
   | "stage"
   | "timeline"
-  | "title"
-  | "recap";
-import { providerPrompt, switchProvider } from "./switch-provider";
+  | "title";
+import { agentPrompt, restartDirectory, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
 
 export type RuntimeOptions = {
@@ -163,14 +163,16 @@ export type RuntimeOptions = {
   autoClose?: AutoCloseStore;
 };
 export type HarnessLeases = {
-  borrow(): { current: HarnessCurrent; release(): void } | null;
+  borrow(
+    agent: Conversation["agent"],
+  ): { harness: AgentHarness; commit: string; release(): void } | null;
   samePath(a: string, b: string): boolean;
 };
 export type SendInput = {
   text: string;
   images: string[];
   clientId?: string;
-  expectedProviderRevision?: number;
+  expectedAgentRevision?: number;
   interrupt?: boolean;
   origin: Origin;
   timelineComments?: TimelineInputComment[];
@@ -240,7 +242,7 @@ type BackgroundPlan = {
 
 const flowKinds: readonly string[] = ["triage", "design", "impl"];
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
-type Execution = Pick<OpenParams, "model" | "permissionMode" | "provider"> & {
+type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
   cwd: string;
@@ -274,9 +276,10 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "provider"> & {
   awaitingRebuildResult: boolean;
   initialized: boolean;
   actualModel?: string;
+  subagentUsage: SubagentUsage;
   contextUsage?: ContextUsage | null;
   effort?: string | null;
-  harness: HarnessCurrent | null;
+  harness: (AgentHarness & { commit: string }) | null;
   harnessGeneration: number;
   harnessLoaded: boolean;
 };
@@ -399,7 +402,6 @@ export class ConversationRuntime {
       session: null,
     };
     this.backgroundOutbox.set(id, background.effects);
-    let asked = false;
     const recorded = this.recordWithin(id, () => {
       if (!unchanged()) return [];
       before();
@@ -412,7 +414,7 @@ export class ConversationRuntime {
         this.applyBackgroundTasks(id, { kind: "stopped" });
         background.session = stopping.session;
       }
-      asked = records.filter((record) => this.store.addToolQuestions(id, record)).length > 0;
+      for (const record of records) this.store.addToolQuestions(id, record);
       beforeCommit?.(records);
       return records;
     });
@@ -459,7 +461,6 @@ export class ConversationRuntime {
     if (previous && current && previous !== current)
       this.signal({ type: "runStateChanged", conversationId: id, previous, current });
     if (recorded.some((event) => event.type === "answer")) this.partsChanged(id, ["answers"]);
-    if (asked) this.partsChanged(id, ["recap"]);
     let childWrites: ReadonlySet<number> = new Set();
     try {
       const changes = this.store.timelineChanges(id, recorded);
@@ -618,7 +619,7 @@ export class ConversationRuntime {
     );
     this.scheduleBackgroundTimer(id);
   }
-  providerSwitchBusy(id: string): boolean {
+  agentSwitchBusy(id: string): boolean {
     const execution = this.executions.get(id);
     const held = this.background.get(id)?.state;
     return Boolean(
@@ -671,7 +672,7 @@ export class ConversationRuntime {
   deliverQueue = deliverQueue.bind(this);
   start = start.bind(this);
   send = send.bind(this);
-  switchProvider = switchProvider.bind(this);
+  switchAgent = switchAgent.bind(this);
   renameTitle = renameTitle.bind(this);
   activeTurnSeq(id: string): number | undefined {
     const execution = this.executions.get(id);
@@ -686,12 +687,11 @@ export class ConversationRuntime {
     if (opened) return opened;
     const resumeAt = rebuild === undefined ? this.store.pendingRebuild(c.id) : rebuild;
     let execution: Execution | undefined;
-    const lease = this.options.harness?.borrow() ?? null;
-    const harness = lease?.current ?? null;
+    const lease = this.options.harness?.borrow(c.agent) ?? null;
     let settings: ReturnType<RunOptions["build"]>;
     let session: AgentSession;
     const reminders = new TimelineReminders();
-    const reports = new TimelineReports(c.id, c.provider, c.lastSeq, {
+    const reports = new TimelineReports(c.id, c.agent, c.lastSeq, {
       store: this.store,
       agent: this.options.agent,
       clock: this.options.clock,
@@ -700,7 +700,7 @@ export class ConversationRuntime {
         this.log(id, `タイムラインの定期レポートを生成できませんでした (${reason})。`),
     });
     try {
-      settings = this.runOptions.build(c, harness);
+      settings = this.runOptions.build(c, lease?.harness ?? null);
       session = this.options.agent.open({
         sessionId: c.sessionId ?? this.options.uuid(),
         resume: c.sessionId !== null,
@@ -708,7 +708,7 @@ export class ConversationRuntime {
         ...(resumeAt ? { resumeAt } : {}),
         ...settings,
         context: { conversationId: c.id, projectId: c.projectId, issueId: c.issueId },
-        ...(this.options.agent.supportsTimelineReminders?.(c.provider) && {
+        ...(this.options.agent.supportsTimelineReminders?.(c.agent) && {
           timeline: {
             requestStarted: () => reminders.requestStarted(),
             toolFinished: (tool) => {
@@ -762,7 +762,8 @@ export class ConversationRuntime {
       reports,
       reminders,
       cwd: c.cwd,
-      provider: c.provider,
+      agent: c.agent,
+      apiProvider: c.apiProvider,
       model: settings.model,
       permissionMode: settings.permissionMode,
       worktreeId,
@@ -780,11 +781,12 @@ export class ConversationRuntime {
       streamEnded: false,
       turnActive: false,
       turnWaiters: [],
+      subagentUsage: [],
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
       initialized: false,
-      harness,
+      harness: lease ? { ...lease.harness, commit: lease.commit } : null,
       harnessGeneration: this.harnessGeneration,
       harnessLoaded: false,
     };
@@ -958,8 +960,7 @@ export class ConversationRuntime {
             (settings !== null &&
               (opened.model !== settings.model ||
                 opened.permissionMode !== settings.permissionMode ||
-                (opened.provider === "codex" &&
-                  opened.harnessGeneration !== this.harnessGeneration))) ||
+                opened.harnessGeneration !== this.harnessGeneration)) ||
             opened.cwd !== (acceptance?.workspace?.path ?? c.cwd) ||
             opened.worktreeId !== (acceptance?.workspace?.id ?? worktreeId))
         )
@@ -967,7 +968,18 @@ export class ConversationRuntime {
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
         const { includeQueued, queued, inputs, text, images, missingImages } = prepared.value;
-        const prompt = providerPrompt(this, id, text);
+        const cwd = acceptance?.workspace?.path ?? c.cwd;
+        const from = restartDirectory(c, cwd);
+        const restart: ConversationEvent[] = from
+          ? [{ type: "session_restarted", payload: { from_cwd: from, to_cwd: cwd } }]
+          : [];
+        const prompt = agentPrompt(
+          this,
+          c,
+          text,
+          !!from,
+          newConversation?.agent === "dsh" ? newConversation.parentConversationId : null,
+        );
         if (prompt.isErr()) return err(prompt.error);
         const hasStructuredComments = inputs.some((entry) => entry.timelineComments !== undefined);
         const legacyTexts = legacyDeliveryTexts(inputs);
@@ -1040,15 +1052,16 @@ export class ConversationRuntime {
         try {
           records = this.record(
             id,
-            [...(acceptance?.events ?? []), ...(deferred ? [] : [event])],
+            [...(acceptance?.events ?? []), ...restart, ...(deferred ? [] : [event])],
             () => {
               if (newConversation) createConversation(this.store, newConversation);
               acceptance?.before?.();
+              if (from) this.store.forgetSession(id, true);
               if (options.reopensAfterAcceptance)
                 resumeClosedAt = this.store.get(id)?.closedAt ?? null;
               try {
                 execution =
-                  newConversation || acceptance?.workspace
+                  from || newConversation || acceptance?.workspace
                     ? this.store.withWorkspace(id, (actualId) =>
                         this.execution(this.store.get(id) ?? c, actualId),
                       )
@@ -1062,7 +1075,10 @@ export class ConversationRuntime {
                 if (queued.length) this.store.dequeue(id);
               } else {
                 const seq =
-                  (this.store.get(id)?.lastSeq ?? 0) + (acceptance?.events.length ?? 0) + 1;
+                  (this.store.get(id)?.lastSeq ?? 0) +
+                  (acceptance?.events.length ?? 0) +
+                  restart.length +
+                  1;
                 if (includeQueued) this.store.dequeue(id, seq);
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
               }
@@ -1519,7 +1535,7 @@ export class ConversationRuntime {
           refusedInterrupt.message,
           { stoppedTasks: null },
         );
-        if (execution.provider === "codex") this.retireEndedExecution(id, execution);
+        if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
         return ok(undefined);
       });
       return;
@@ -1542,14 +1558,15 @@ export class ConversationRuntime {
       });
       return;
     }
-    if (execution.provider === "codex") {
-      execution.question?.reject(new Error("Codex の実行は終了しました。"));
+    if (execution.agent !== "claude") {
+      const message = `${agentNames[execution.agent]} の実行は終了しました。`;
+      execution.question?.reject(new Error(message));
       delete execution.question;
-      execution.permission?.resolve({ behavior: "deny", message: "Codex の実行は終了しました。" });
+      execution.permission?.resolve({ behavior: "deny", message });
       delete execution.permission;
     }
     if (!failure) {
-      if (execution.provider === "codex") this.retireEndedExecution(id, execution);
+      if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
       return;
     }
     const { error } = failure;
@@ -1656,6 +1673,10 @@ export class ConversationRuntime {
       execution.assistantError = output;
       return;
     }
+    if (output.kind === "subagent_usage") {
+      execution.subagentUsage = rememberUsage(execution.subagentUsage, output);
+      return;
+    }
     if (output.kind === "context_usage") {
       execution.contextUsage = { model: output.model, tokens: output.tokens };
       return;
@@ -1665,14 +1686,14 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "usage_windows") {
-      recordUsageWindowsEvent(this.usageWindows, execution.provider, output);
+      recordUsageWindowsEvent(this.usageWindows, execution.agent, output);
       return;
     }
     if (output.kind === "rate_limit") {
       execution.rate = output;
-      if (execution.provider === "claude")
+      if (execution.agent === "claude")
         recordRateLimit(this.store, output, this.options.clock.now());
-      recordRateLimitWindow(this.usageWindows, execution.provider, output);
+      recordRateLimitWindow(this.usageWindows, execution.agent, output);
       this.log(id, JSON.stringify(output.raw));
       return;
     }
@@ -1744,14 +1765,14 @@ export class ConversationRuntime {
           }
         },
       );
-      if (execution.provider === "claude") execution.harnessLoaded = false;
+      if (execution.agent === "claude") execution.harnessLoaded = false;
       recordTurnStatusLine(this.statusLineDeps, id, {
         end: output,
         context: execution.contextUsage ?? null,
         effort: execution.effort,
       });
       execution.contextUsage = null;
-      void this.usageQuery.afterTurn(execution.provider, execution.session, (message, error) =>
+      void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
         this.options.warn?.(
           { conversationId: id, issueId: this.store.get(id)?.issueId ?? null },
           message,
@@ -1822,7 +1843,7 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "subagent_started" || output.kind === "subagent_ended") {
-      this.recordSubagent(id, output);
+      this.recordSubagent(id, execution, output);
       return;
     }
     this.recordAssistantOutput(
@@ -1869,7 +1890,7 @@ export class ConversationRuntime {
     normalCompletion: boolean,
   ): ConversationEvent[] {
     const harness = execution.harness;
-    const revision = this.store.providerRevision(id);
+    const revision = this.store.handoffBoundary(id)?.seq ?? 0;
     const inputSeq =
       normalCompletion && revision > 0 && execution.turnActive && execution.startSeq > revision
         ? execution.startSeq
@@ -1881,7 +1902,8 @@ export class ConversationRuntime {
             payload: {
               ...event.payload,
               agent: {
-                provider: execution.provider,
+                agent: execution.agent,
+                apiProvider: execution.apiProvider,
                 model: execution.actualModel ?? null,
                 effort: execution.effort ?? null,
               },
@@ -1906,12 +1928,17 @@ export class ConversationRuntime {
   }
   private recordSubagent(
     id: string,
+    execution: Execution,
     output: Extract<AgentOutput, { kind: "subagent_started" | "subagent_ended" }>,
   ): void {
     const starts = this.store.subagentStarts(id, output.taskId);
+    const start = starts.at(-1);
     if (output.kind === "subagent_ended") {
-      if (!starts.length) return;
-      this.record(id, [subagentEvent(output, starts.at(-1)!.agentToolUseId)]);
+      if (!start) return;
+      const usage = output.tokens ? undefined : takeTokens(execution.subagentUsage, start);
+      if (usage?.tokens) output = { ...output, tokens: usage.tokens };
+      const recorded = this.record(id, [subagentEvent(output, start.agentToolUseId)]);
+      if (usage && recorded.length > 0) execution.subagentUsage = usage.remaining;
       return;
     }
     const agent =
@@ -1927,7 +1954,9 @@ export class ConversationRuntime {
         toolUseId: agent,
         parentTaskId: null,
       });
-    this.record(id, [subagentEvent(output, agent)]);
+    const recorded = this.record(id, [subagentEvent(output, agent)]);
+    if (start && recorded.length > 0)
+      execution.subagentUsage = takeTokens(execution.subagentUsage, start).remaining;
   }
   private countOutputTokens(id: string, output: CountedOutput): void {
     const previous = this.outputTokens.get(id) ?? emptyOutputTokens;
@@ -1972,11 +2001,11 @@ export class ConversationRuntime {
   ): Promise<Command[] | undefined> {
     const conversation = this.store.get(id);
     if (!conversation) return undefined;
-    const { projectId, provider } = conversation;
+    const { projectId, agent } = conversation;
     const commands = await execution.session.commands();
     if (execution.streamEnded || this.executions.get(id) !== execution) return undefined;
     if (execution.harnessGeneration === this.harnessGeneration)
-      this.options.commands?.remember(id, projectId, provider, commands);
+      this.options.commands?.remember(id, projectId, agent, commands);
     return commands;
   }
   harnessChanged(): void {
@@ -1986,8 +2015,8 @@ export class ConversationRuntime {
   async commands(id: string): Promise<Result<CommandsResult, CommandsError>> {
     const conversation = this.store.get(id);
     if (!conversation) return err({ code: "not_found", message: "会話がありません。" });
-    const { projectId, provider } = conversation;
-    const projectKey = `${provider}:${projectId}`;
+    const { projectId, agent } = conversation;
+    const projectKey = `${agent}:${projectId}`;
     const execution = this.executions.get(id);
     if (execution?.initialized && !execution.streamEnded) {
       const live = await this.rememberLiveCommands(id, execution).catch((error: unknown) => {
@@ -1996,7 +2025,7 @@ export class ConversationRuntime {
       });
       if (live) return ok({ commands: live, loading: false });
     }
-    const remembered = this.options.commands?.read(id, projectId, provider);
+    const remembered = this.options.commands?.read(id, projectId, agent);
     if (remembered) return ok({ commands: remembered, loading: false });
     const failure = this.commandFailures.get(projectKey);
     if (failure !== undefined) {
@@ -2007,14 +2036,14 @@ export class ConversationRuntime {
       });
     }
     if (!this.commandLoads.has(projectKey)) {
-      const lease = this.options.harness?.borrow() ?? null;
+      const lease = this.options.harness?.borrow(agent) ?? null;
       const generation = this.harnessGeneration;
       const load = Promise.resolve()
         .then(() =>
           this.options.agent.commands({
             cwd: conversation.cwd,
-            provider,
-            ...(lease ? { harness: { path: lease.current.path } } : {}),
+            agent,
+            ...(lease ? { harness: lease.harness } : {}),
           }),
         )
         .catch((error: unknown) =>
@@ -2022,7 +2051,7 @@ export class ConversationRuntime {
         )
         .then((result) => {
           if (generation !== this.harnessGeneration) return;
-          if (result.isOk()) this.options.commands?.remember(id, projectId, provider, result.value);
+          if (result.isOk()) this.options.commands?.remember(id, projectId, agent, result.value);
           else this.commandFailures.set(projectKey, result.error.message);
         })
         .finally(() => {
@@ -2094,7 +2123,7 @@ export class ConversationRuntime {
       execution,
       request.fromSubagent === true,
       (accepted) => {
-        const revision = this.store.providerRevision(id);
+        const revision = this.store.agentRevision(id);
         const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
         this.recordAssistantOutput(id, accepted, [
           {
@@ -2123,7 +2152,7 @@ export class ConversationRuntime {
       execution,
       request.fromSubagent === true,
       (accepted) => {
-        const revision = this.store.providerRevision(id);
+        const revision = this.store.agentRevision(id);
         const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
         this.recordAssistantOutput(id, accepted, [
           {

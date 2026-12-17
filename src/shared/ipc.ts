@@ -1,6 +1,7 @@
-import { providerRevisionSchema, providerSchema } from "./provider";
+import { apiProviderSchema, agentRevisionSchema, agentSchema } from "./agent";
 import { stockSendSchema } from "./stock";
 import { designCommitSchema } from "./api/design";
+import { applyImprovementsSchema } from "./api/improvements";
 import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
@@ -9,8 +10,8 @@ import { restoreConversationDraftSchema, type PublicConversation } from "./conve
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
 
-export const providerModelsPath = (provider: string) =>
-  `/providers/${encodeURIComponent(provider)}/models`;
+export const dshStatusPath = "/dsh/status";
+export const agentModelsPath = (agent: string) => `/agents/${encodeURIComponent(agent)}/models`;
 
 export const RUNNER_IPC_TIMEOUT_MS = 10_000;
 export const RUNNER_IPC_DEADLINE_HEADER = "x-sukuna-ipc-deadline";
@@ -49,6 +50,10 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
   return () => request.signal.aborted || (Number.isSafeInteger(deadline) && now() >= deadline);
 }
 
+export const runnerApplyImprovementsInput = applyImprovementsSchema;
+export type RunnerApplyImprovementsInput = z.infer<typeof runnerApplyImprovementsInput>;
+export type RunnerApplyImprovementsOutput = { state: "applying" };
+
 export const designRejectionDraftSchema = z.strictObject({
   text: z.string(),
   images: z.array(z.string()),
@@ -68,19 +73,21 @@ export const startConversationSchema = z.object({
   issue_id: z.string().nullable().optional(),
   parent_conversation_id: z.string().nullable().optional(),
 });
-export const switchProviderIpcSchema = z.strictObject({
-  provider: providerSchema,
-  expected_revision: providerRevisionSchema,
+export const switchAgentIpcSchema = z.strictObject({
+  agent: agentSchema,
+  api_provider: apiProviderSchema.nullable(),
+  expected_revision: agentRevisionSchema,
 });
 export const renameTitleIpcSchema = z.strictObject({ title: z.string() });
-export const providerChangeReplySchema = z.object({
-  provider: providerSchema,
-  provider_revision: providerRevisionSchema,
+export const agentChangeReplySchema = z.object({
+  agent: agentSchema,
+  api_provider: apiProviderSchema.nullable(),
+  agent_revision: agentRevisionSchema,
 });
 
 export const sendMessageSchema = z
   .object({
-    expected_provider_revision: providerRevisionSchema.optional(),
+    expected_agent_revision: agentRevisionSchema.optional(),
     receipt_metadata: z.boolean().optional(),
     restore_draft: restoreConversationDraftSchema.optional(),
     stock_ids: z.array(z.string().min(1)).min(1).optional(),
@@ -168,7 +175,6 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
         "queue",
         "answers",
         "draft",
-        "recap",
         "stock",
         "threads",
         "background_tasks",

@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/progress/sqlite-timeline";
 import { timelineSummary } from "../../../../shared/progress/timeline-summary";
 import type { TimelineEntry } from "../../../../shared/progress/schema";
+import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import {
   backgroundWaitSchema,
   type BackgroundWait,
@@ -20,7 +21,8 @@ import type { ConversationStage } from "../../../../shared/activity/stage";
 import { queuedStockIds, queueDeliveryContextSchema } from "../../../../shared/conversation/api";
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
-import { statSync } from "node:fs";
+import { dshStatus } from "../usecase/dsh-status";
+import { readFileSync, statSync } from "node:fs";
 import {
   ConversationWorkspaceChanged,
   ConversationWriteBusy,
@@ -72,11 +74,12 @@ import {
   type UsageWindows,
 } from "../../../../shared/status-line";
 import {
-  readProviderRevision,
+  readAgentRevision,
+  readHandoffBoundary,
   readHistoryMessages,
-  hasProviderTurn,
-} from "../../../../shared/conversation/sqlite-provider-switch";
-import type { Provider } from "../../../../shared/provider";
+  hasAgentTurn,
+} from "../../../../shared/conversation/sqlite-agent-switch";
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "../domain/agent-port";
 import type {
   AcceptedInstruction,
@@ -90,10 +93,18 @@ import type {
   SendResult,
   WorktreeRestoreTarget,
 } from "../domain/conversation-store";
+function dshFileInfo(path: string) {
+  try {
+    return statSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
 const acceptedInputPrefix = "runner-accepted-input:";
 const firstUserMessage =
   "NOT EXISTS (SELECT 1 FROM conversation_events u WHERE u.conversation_id=? AND u.type='user_message' AND u.seq<? AND NOT EXISTS (SELECT 1 FROM conversation_events r WHERE r.conversation_id=u.conversation_id AND r.type='retracted' AND json_extract(r.payload, '$.seq')=u.seq))";
-const selectConversation = `SELECT id, project_id AS projectId, kind, issue_id AS issueId, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, provider, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt FROM conversations`;
+const selectConversation = `SELECT id, project_id AS projectId, kind, issue_id AS issueId, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, agent,api_provider AS apiProvider,session_cwd AS sessionCwd, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt FROM conversations`;
 type ConversationRow = Omit<Conversation, "codexImportTools" | "previousImportCwd"> & {
   codexImportTools: number;
   previousImportCwd: string | null;
@@ -508,12 +519,36 @@ export class SqliteConversationStore implements ConversationStore {
       | undefined;
     return row ? readConversation(row) : null;
   }
+  dshPath(): string | null {
+    const row = this.sqlite.prepare("SELECT value FROM settings WHERE key='dsh.path'").get() as
+      | { value: string }
+      | undefined;
+    const path: unknown = row && JSON.parse(row.value);
+    return typeof path === "string" ? path : null;
+  }
+  dshStatus() {
+    return dshStatus(this.dshPath(), {
+      directory: (path) => dshFileInfo(path)?.isDirectory() ?? false,
+      file: (path) => dshFileInfo(path)?.isFile() ?? false,
+      version: (path) => {
+        try {
+          const value = JSON.parse(readFileSync(path, "utf8"));
+          return typeof value?.version === "string" ? value.version : null;
+        } catch {
+          return null;
+        }
+      },
+    });
+  }
   projectOptions(id: string): ReturnType<ConversationStore["projectOptions"]> {
     return (
       (this.sqlite
-        .prepare("SELECT provider,model,permission_mode AS permissionMode FROM projects WHERE id=?")
+        .prepare(
+          "SELECT agent,api_provider AS apiProvider,model,permission_mode AS permissionMode FROM projects WHERE id=?",
+        )
         .get(id) as ReturnType<ConversationStore["projectOptions"]> | undefined) ?? {
-        provider: "claude",
+        agent: "claude",
+        apiProvider: null,
         model: null,
         permissionMode: "bypassPermissions",
       }
@@ -546,13 +581,13 @@ export class SqliteConversationStore implements ConversationStore {
       )
       .get(projectId, path) as CliImportWorktree;
   }
-  preparedCliWorktree({ projectId, provider, sourceSessionId }: CliImportKey) {
+  preparedCliWorktree({ projectId, agent, sourceSessionId }: CliImportKey) {
     const row = this.sqlite
       .prepare(`SELECT w.id, w.path, c.branch, w.removed_at AS removedAt,
           c.existing_registration AS existingRegistration, c.creation
         FROM cli_session_workspaces c JOIN worktrees w ON w.id=c.worktree_id
-        WHERE c.project_id=? AND c.provider=? AND c.source_session_id=?`)
-      .get(projectId, provider, sourceSessionId) as
+        WHERE c.project_id=? AND c.agent=? AND c.source_session_id=?`)
+      .get(projectId, agent, sourceSessionId) as
       | (Omit<PreparedCliWorktree, "existingRegistration" | "creation"> & {
           existingRegistration: number;
           creation: string | null;
@@ -574,18 +609,18 @@ export class SqliteConversationStore implements ConversationStore {
   ): boolean {
     return this.sqlite
       .transaction(() => {
-        const { projectId, provider, sourceSessionId } = key;
+        const { projectId, agent, sourceSessionId } = key;
         if (!this.cliProject(projectId) || this.preparedCliWorktree(key)) return false;
         if (record.existingRegistration) {
           if (this.liveWorktreeAt(projectId, record.path)?.id !== record.id) return false;
         } else if (!this.addRestoredWorktree({ ...record, projectId })) return false;
         this.sqlite
           .prepare(
-            "INSERT INTO cli_session_workspaces (project_id,provider,source_session_id,worktree_id,branch,existing_registration) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO cli_session_workspaces (project_id,agent,source_session_id,worktree_id,branch,existing_registration) VALUES (?,?,?,?,?,?)",
           )
           .run(
             projectId,
-            provider,
+            agent,
             sourceSessionId,
             record.id,
             record.branch,
@@ -613,19 +648,19 @@ export class SqliteConversationStore implements ConversationStore {
       })
       .immediate();
   }
-  managedSession(provider: Provider, sessionId: string) {
+  managedSession(agent: Agent, sessionId: string) {
     return !!this.sqlite
       .prepare(
-        "SELECT 1 FROM conversations WHERE provider=? AND session_id=? UNION ALL SELECT 1 FROM cli_session_imports WHERE provider=? AND fork_session_id=? LIMIT 1",
+        "SELECT 1 FROM conversations WHERE agent=? AND session_id=? UNION ALL SELECT 1 FROM cli_session_imports WHERE agent=? AND fork_session_id=? LIMIT 1",
       )
-      .get(provider, sessionId, provider, sessionId);
+      .get(agent, sessionId, agent, sessionId);
   }
-  cliImport({ projectId, provider, sourceSessionId }: CliImportKey) {
+  cliImport({ projectId, agent, sourceSessionId }: CliImportKey) {
     const row = this.sqlite
       .prepare(
-        "SELECT id, state, fork_session_id AS forkSessionId, conversation_id AS conversationId, fork_workspace AS forkWorkspace FROM cli_session_imports WHERE project_id=? AND provider=? AND source_session_id=? AND state IN ('preparing', 'forked', 'unknown', 'imported')",
+        "SELECT id, state, fork_session_id AS forkSessionId, conversation_id AS conversationId, fork_workspace AS forkWorkspace FROM cli_session_imports WHERE project_id=? AND agent=? AND source_session_id=? AND state IN ('preparing', 'forked', 'unknown', 'imported')",
       )
-      .get(projectId, provider, sourceSessionId) as
+      .get(projectId, agent, sourceSessionId) as
       | (Omit<CliImportAttempt, "workspace"> & { forkWorkspace: string | null })
       | undefined;
     if (!row) return undefined;
@@ -638,7 +673,7 @@ export class SqliteConversationStore implements ConversationStore {
     };
   }
   beginCliImport(
-    { projectId, provider, sourceSessionId }: CliImportKey,
+    { projectId, agent, sourceSessionId }: CliImportKey,
     id: string,
     workspace: NonNullable<CliImportAttempt["workspace"]>,
     replaced?: string,
@@ -654,9 +689,9 @@ export class SqliteConversationStore implements ConversationStore {
           throw new Error("分岐の試行が変わりました。");
         this.sqlite
           .prepare(
-            "INSERT INTO cli_session_imports (id, project_id, provider, source_session_id, state, fork_workspace) VALUES (?, ?, ?, ?, 'preparing', ?)",
+            "INSERT INTO cli_session_imports (id, project_id, agent, source_session_id, state, fork_workspace) VALUES (?, ?, ?, ?, 'preparing', ?)",
           )
-          .run(id, projectId, provider, sourceSessionId, JSON.stringify(workspace));
+          .run(id, projectId, agent, sourceSessionId, JSON.stringify(workspace));
       })
       .immediate();
   }
@@ -666,7 +701,7 @@ export class SqliteConversationStore implements ConversationStore {
       .run(state, forkSessionId ?? null, id);
   }
   finishCliImport(
-    { projectId, provider, sourceSessionId }: CliImportKey,
+    { projectId, agent, sourceSessionId }: CliImportKey,
     attempt: string,
     conversation: Conversation,
     messages: CliMessage[],
@@ -691,7 +726,7 @@ export class SqliteConversationStore implements ConversationStore {
             "UPDATE conversations SET title=?, run_state='idle', last_activity_at=? WHERE id=?",
           )
           .run(conversation.title, conversation.lastActivityAt, conversation.id);
-        const prepared = this.preparedCliWorktree({ projectId, provider, sourceSessionId });
+        const prepared = this.preparedCliWorktree({ projectId, agent, sourceSessionId });
         if (prepared?.existingRegistration && conversation.worktreeId === prepared.id)
           this.sqlite
             .prepare("UPDATE worktrees SET branch=?, branch_created=1 WHERE id=?")
@@ -702,9 +737,9 @@ export class SqliteConversationStore implements ConversationStore {
             .run(conversation.worktreeId);
         this.sqlite
           .prepare(
-            "DELETE FROM cli_session_workspaces WHERE project_id=? AND provider=? AND source_session_id=?",
+            "DELETE FROM cli_session_workspaces WHERE project_id=? AND agent=? AND source_session_id=?",
           )
-          .run(projectId, provider, sourceSessionId);
+          .run(projectId, agent, sourceSessionId);
         if (
           this.sqlite
             .prepare(
@@ -729,7 +764,7 @@ export class SqliteConversationStore implements ConversationStore {
       () => {
         this.sqlite
           .prepare(
-            `INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, title, provider, session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, title, agent, api_provider,session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
           )
           .run(
             c.id,
@@ -738,7 +773,8 @@ export class SqliteConversationStore implements ConversationStore {
             c.issueId,
             c.parentConversationId,
             c.title,
-            c.provider,
+            c.agent,
+            c.apiProvider,
             c.sessionId,
             Number(c.codexImportTools === true),
             c.previousImportCwd ?? null,
@@ -753,7 +789,11 @@ export class SqliteConversationStore implements ConversationStore {
   }
 
   session(id: string, sessionId: string): void {
-    this.sqlite.prepare("UPDATE conversations SET session_id = ? WHERE id = ?").run(sessionId, id);
+    this.sqlite
+      .prepare(
+        "UPDATE conversations SET session_id = ?,session_cwd=CASE WHEN agent='dsh' THEN cwd END WHERE id = ?",
+      )
+      .run(sessionId, id);
   }
   retractedClient(id: string, clientId: string): boolean {
     return (
@@ -791,7 +831,7 @@ export class SqliteConversationStore implements ConversationStore {
            AND NOT EXISTS (SELECT 1 FROM conversation_events u WHERE u.conversation_id = r.conversation_id AND u.type = 'user_message' AND u.seq > r.seq)
          ORDER BY r.seq DESC LIMIT 1`,
       )
-      .get(id, this.providerRevision(id)) as
+      .get(id, this.agentRevision(id)) as
       | { sessionAt: string | null; dropsTurn: string | null; turnId: string | null }
       | undefined;
     return row?.sessionAt && row.dropsTurn
@@ -810,27 +850,39 @@ export class SqliteConversationStore implements ConversationStore {
              OR (type = 'tool_result' AND json_type(payload, '$.parent_tool_use_id') IS NULL))
          ORDER BY seq DESC LIMIT 1`,
       )
-      .get(id, this.providerRevision(id)) as { sdkUuid: string } | undefined;
+      .get(id, this.agentRevision(id)) as { sdkUuid: string } | undefined;
     return row ? row.sdkUuid.replace(/:(?:text|tool|result):\d+$/, "") : null;
   }
-  providerRevision(id: string): number {
-    return readProviderRevision(this.sqlite, id);
+  agentRevision(id: string): number {
+    return readAgentRevision(this.sqlite, id);
   }
-  providerSwitchBlocked(id: string, liveWork: boolean): string | null {
-    return readPublicConversation(this.sqlite, id, liveWork)?.providerSwitchBlocked ?? null;
+  agentSwitchBlocked(id: string, liveWork: boolean): string | null {
+    return readPublicConversation(this.sqlite, id, liveWork)?.agentSwitchBlocked ?? null;
   }
-  hasProviderTurn(id: string, revision: number): boolean {
-    return hasProviderTurn(this.sqlite, id, revision);
+  hasAgentTurn(id: string, revision: number): boolean {
+    return hasAgentTurn(this.sqlite, id, revision);
   }
   historyMessages(id: string, boundary?: number, direction?: "before" | "from") {
     return readHistoryMessages(this.sqlite, id, boundary, direction);
   }
-  resetForProvider(id: string, provider: Provider): void {
+  handoffBoundary(id: string) {
+    return readHandoffBoundary(this.sqlite, id);
+  }
+  setApiProvider(id: string, provider: ApiProvider) {
+    this.sqlite
+      .prepare("UPDATE conversations SET api_provider=?,stop_reason=NULL,resets_at=NULL WHERE id=?")
+      .run(provider, id);
+    this.retireAnswers(id);
+  }
+  resetForAgent(id: string, agent: Agent, provider: ApiProvider | null): void {
     this.sqlite
       .prepare(
-        "UPDATE conversations SET provider=?, session_id=NULL, codex_import_tools=0, stop_reason=NULL, resets_at=NULL, status_line=NULL WHERE id=?",
+        "UPDATE conversations SET agent=?,api_provider=?,session_cwd=NULL, session_id=NULL, codex_import_tools=0, stop_reason=NULL, resets_at=NULL, status_line=NULL WHERE id=?",
       )
-      .run(provider, id);
+      .run(agent, provider, id);
+    this.retireAnswers(id);
+  }
+  private retireAnswers(id: string) {
     this.sqlite.prepare("DELETE FROM pending_answers WHERE conversation_id=?").run(id);
     this.sqlite
       .prepare(
@@ -841,7 +893,7 @@ export class SqliteConversationStore implements ConversationStore {
   forgetSession(id: string, preserveTitle = false): void {
     this.sqlite
       .prepare(
-        "UPDATE conversations SET session_id = NULL, codex_import_tools = 0, title = CASE WHEN ? OR title_edited_at IS NOT NULL THEN title ELSE NULL END WHERE id = ?",
+        "UPDATE conversations SET session_id = NULL, session_cwd=NULL,codex_import_tools = 0, title = CASE WHEN ? OR title_edited_at IS NOT NULL THEN title ELSE NULL END WHERE id = ?",
       )
       .run(Number(preserveTitle), id);
   }
@@ -868,19 +920,37 @@ export class SqliteConversationStore implements ConversationStore {
         events: (id) => this.events(id),
         timelinePlan: (id) => readTimelinePlans(connection, [id]).get(id) ?? [],
         latestTimelineReport: (id) => readLatestTimelineReport(connection, id),
+        reportTitle: (id) => {
+          const row = connection
+            .prepare(
+              `SELECT c.title, i.number, i.title AS issueTitle FROM conversations c
+               LEFT JOIN issues i ON i.id = c.issue_id WHERE c.id=?`,
+            )
+            .get(id) as
+            | { title: string | null; number: number | null; issueTitle: string | null }
+            | undefined;
+          if (row?.number != null) return `#${row.number} ${row.issueTitle}`;
+          return row?.title ?? "";
+        },
       }),
     );
   }
-  saveTimelineReport(id: string, throughSeq: number, at: number, text: string): boolean {
+  saveTimelineReport(
+    id: string,
+    throughSeq: number,
+    at: number,
+    text: string,
+    recap: TimelineRecap,
+  ): boolean {
     return (
       this.sqlite
         .prepare(
-          `INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text)
-       SELECT id, ?, ?, ? FROM conversations WHERE id=? AND closed_at IS NULL
+          `INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap)
+       SELECT id, ?, ?, ?, ? FROM conversations WHERE id=? AND closed_at IS NULL
          AND run_state NOT IN ('stopped', 'failed', 'usage_limited')
        ON CONFLICT DO NOTHING`,
         )
-        .run(throughSeq, at, text, id).changes > 0
+        .run(throughSeq, at, text, JSON.stringify(recap), id).changes > 0
     );
   }
   timelineChanges(id: string, events: readonly StoredEvent[]) {
@@ -1031,12 +1101,15 @@ export class SqliteConversationStore implements ConversationStore {
       insert.run(`${id}:${use.seq}:${index}`, id, use.seq, text);
     return texts.length > 0;
   }
-  subagentStarts(id: string, taskId: string): { agentToolUseId: string | null }[] {
+  subagentStarts(
+    id: string,
+    taskId: string,
+  ): { toolUseId: string | null; agentToolUseId: string | null }[] {
     return this.sqlite
       .prepare(
-        "SELECT json_extract(payload, '$.agent_tool_use_id') AS agentToolUseId FROM conversation_events WHERE conversation_id = ? AND type = 'subagent_started' AND json_extract(payload, '$.task_id') = ? ORDER BY seq",
+        "SELECT json_extract(payload,'$.tool_use_id') AS toolUseId, json_extract(payload, '$.agent_tool_use_id') AS agentToolUseId FROM conversation_events WHERE conversation_id = ? AND type = 'subagent_started' AND json_extract(payload, '$.task_id') = ? ORDER BY seq",
       )
-      .all(id, taskId) as { agentToolUseId: string | null }[];
+      .all(id, taskId) as { toolUseId: string | null; agentToolUseId: string | null }[];
   }
   private retractedBefore(id: string, seq: number) {
     const row = this.sqlite
@@ -1405,20 +1478,22 @@ export class SqliteConversationStore implements ConversationStore {
       .prepare("UPDATE conversations SET status_line = ? WHERE id = ?")
       .run(JSON.stringify(value), id);
   }
-  usageWindows(provider: Provider): UsageWindows | null {
+  usageWindows(agent: Agent): UsageWindows | null {
+    if (agent === "dsh") return null;
     const row = this.sqlite
       .prepare("SELECT value FROM settings WHERE key = ?")
-      .get(usageWindowsKeys[provider]) as { value: string } | undefined;
+      .get(usageWindowsKeys[agent]) as { value: string } | undefined;
     if (!row) return null;
     const parsed = usageWindowsSchema.safeParse(JSON.parse(row.value));
     return parsed.success ? parsed.data : null;
   }
-  saveUsageWindows(value: UsageWindows, provider: Provider): void {
+  saveUsageWindows(value: UsageWindows, agent: Agent): void {
+    if (agent === "dsh") return;
     this.sqlite
       .prepare(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       )
-      .run(usageWindowsKeys[provider], JSON.stringify(value));
+      .run(usageWindowsKeys[agent], JSON.stringify(value));
   }
   rateLimit(): unknown {
     const row = this.sqlite

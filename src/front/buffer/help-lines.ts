@@ -68,7 +68,6 @@ export const helpGroups: HelpGroup[] = [
   "ウィンドウ",
   "会話",
   "質問と指示",
-  "状況を思い出す",
   "そのほか",
 ];
 const actionOrder = new Map(
@@ -135,7 +134,6 @@ const actionOrder = new Map(
     "stock.publish",
     "thread.list",
     "subagent.list",
-    "recap.recent",
     "menu.prev",
     "menu.next",
     "cmdline",

@@ -20,7 +20,8 @@ const state: Snapshot = {
     title: "会話",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     parentConversationId: null,
     cwd: "/work",
     worktree: null,
@@ -68,6 +69,7 @@ function renderTimeline(trees: Timeline["trees"], defaultTreeId: string) {
       trees,
       tasks: trees.map(({ id, title }) => task(id, null, title)),
       history: [],
+      recap: null,
       reports: [],
       comments: [],
       unresolvedComments: [],
@@ -75,6 +77,7 @@ function renderTimeline(trees: Timeline["trees"], defaultTreeId: string) {
     null,
     false,
     new Date(0),
+    false,
   );
   const { unmount } = render(
     <Layout
@@ -94,19 +97,19 @@ it("タスク名は改行以降を次の行に出し、題名の先頭行の末�
     target: { value: "文字化けを防ぐ" },
   });
 
-  expect(itemTexts(pane).slice(0, 3)).toEqual([
+  expect(itemTexts(pane).slice(3, 6)).toEqual([
     "タスク名  1 / 1  注文 CSV を Excel で開いたときに文字化けを防ぐ",
     "出荷の確認",
     "状態  未着手",
   ]);
-  expect(itemRows(pane)[0].querySelector("mark")?.textContent).toBe("文字化けを防ぐ");
+  expect(itemRows(pane)[3].querySelector("mark")?.textContent).toBe("文字化けを防ぐ");
   unmount();
 });
 
 it("空白 2 文字で上へ検索すると、タスク名の行に移り、2 桁の番号の前後の空白を強調する", () => {
   const trees = Array.from({ length: 10 }, (_, index) => root(String(index + 1), "注文 CSV"));
   const { pane, unmount } = renderTimeline(trees, "10");
-  press(pane, "j?");
+  press(pane, "jj?");
   fireEvent.change(screen.getByRole("textbox", { name: "検索" }), { target: { value: "  " } });
 
   const selected = within(pane).getByRole("option", { selected: true });
@@ -138,6 +141,7 @@ it("報告の本文を報告ごとに Markdown として整え、閉じていな
         trees: [],
         tasks: [],
         history: [],
+        recap: null,
         reports: [
           { at: 2000, text: "新しい報告\n```ts\nconst a = 1;" },
           {
@@ -216,6 +220,7 @@ it("次と前の木に移り、配信で行が増えても同じタスクを選�
       trees: [root("A", "木 A"), root("B", "木 B")],
       tasks: [task("A", null, "木 A"), task("a", "A", "維持する行"), task("B", null, "木 B")],
       history: [],
+      recap: null,
       reports: [],
       comments: [],
       unresolvedComments: [],
@@ -302,6 +307,7 @@ it("次と前の木に移り、配信で行が増えても同じタスクを選�
         trees: [root("A", "木 A")],
         tasks: [task("A", null, "隠れている間に変わったタスク")],
         history: [],
+        recap: null,
         reports: [],
         comments: [],
         unresolvedComments: [],
@@ -377,6 +383,7 @@ it("タイムラインの続きは割り当てたキーとメニューで二重�
         trees: [root("A", "会計")],
         tasks: [task("A", null, "会計")],
         history: [],
+        recap: null,
         reports: [],
         comments: [],
         unresolvedComments: [],
@@ -412,6 +419,80 @@ it("タイムラインの続きは割り当てたキーとメニューで二重�
     expect(send).toHaveBeenCalledTimes(3);
   } finally {
     unmount();
+    disconnect();
+  }
+});
+it("（US-093）会話の作業が終わると、進捗を読み直さずに概要の現状から「(作業中)」が外れる", async () => {
+  const controller = new BufferController({ url: "/conversations/chat" });
+  let runState: Snapshot["conversation"]["runState"] = "working";
+  const session = new ConversationSession(
+    "chat",
+    {
+      get: async () => ({ ...state, conversation: { ...state.conversation, runState } }),
+      events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
+    } as Partial<ConversationApi> as ConversationApi,
+    controller,
+    { clientId: "one", id: () => "one", now: () => 1000, schedule: () => () => {} },
+  );
+  await session.load();
+  const api = vi.fn(async (): Promise<ProgressResponse> => ({
+    conversationId: "chat",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: {
+        at: 1000,
+        purpose: "注文 CSV の文字化けを直す",
+        status: "書き出しの正常系が終わった",
+        decisions: [],
+        pending: [],
+        next: [],
+      },
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  }));
+  const monitor = new WorkMonitor(session, {
+    api,
+    now: () => 1000,
+    schedule: () => () => {},
+    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  });
+  const disconnect = monitor.connect();
+  try {
+    monitor.open();
+    const { unmount } = render(
+      <BufferControllerContext value={controller}>
+        <MonitorPane monitor={monitor} view="timeline" />
+      </BufferControllerContext>,
+    );
+    const window = await within(screen.getByRole("region", { name: "タイムライン" })).findByRole(
+      "listbox",
+    );
+    await waitFor(() =>
+      expect(itemTexts(window)[2]).toBe("現状  (作業中) 書き出しの正常系が終わった"),
+    );
+    const calls = api.mock.calls.length;
+
+    runState = "idle";
+    act(() =>
+      session.receive({
+        topic: "conversation:chat",
+        seq: 1,
+        type: "state",
+        payload: { run_state: "idle", stop_reason: null, resets_at: null },
+      }),
+    );
+
+    await waitFor(() => expect(itemTexts(window)[2]).toBe("現状  書き出しの正常系が終わった"));
+    expect(api).toHaveBeenCalledTimes(calls);
+    unmount();
+  } finally {
     disconnect();
   }
 });

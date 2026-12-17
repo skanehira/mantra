@@ -1,6 +1,11 @@
 import { matchReceivedText } from "../lib/files/received-text";
 import type { WebLink } from "../lib/files/markdown-links";
-import { foldField, webLinkSource, webLinkAt } from "../lib/files/markdown-decorations";
+import {
+  foldField,
+  holdPointer,
+  webLinkSource,
+  webLinkAt,
+} from "../lib/files/markdown-decorations";
 import { useContext, useRef, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- CodeMirror の EditorView は要素の寿命に合わせて 1 度だけ作り、追記は dispatch で当てるため effect が要る
 import { useEffect } from "react";
@@ -72,6 +77,9 @@ import {
   foldKeys,
   foldButton,
   foldMotion,
+  placeFirstStop,
+  visibleSelection,
+  concealedCursorLetter,
 } from "./markdown";
 import { imageResized } from "./image-item";
 import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
@@ -81,10 +89,14 @@ import {
   isMermaidDiagram,
 } from "../lib/files/markdown-mermaid";
 import { headingLines, refreshMarks, type BufferMarks } from "./marks";
+import { flashField, setFlash, type FlashRange } from "./flash";
 import {
   bufferTheme,
+  CONCEALED_CURSOR,
+  CURSOR_LETTER,
   MENU_BUTTON,
   MENU_ON_CURSOR,
+  QUOTE_BUTTON,
   STEADY_CURSOR,
   VISUAL_CHAR,
   VISUAL_LINE_END_CURSOR,
@@ -185,6 +197,7 @@ export type BufferHandle = {
   cursorRevision?(): number;
   pushJump(line: number, record?: { seq: number }): void;
   findSeq(seq: number, seqLine?: number): number | null;
+  flash?(range: FlashRange | null): void;
 };
 
 export type BufferProps = {
@@ -539,7 +552,7 @@ function restoreVisualColumns(view: EditorView, columns: VisualColumns): void {
 
 function sameMenuButton(pressed: LineInfo, current: LineInfo | undefined): boolean {
   return (
-    current?.kind === "menu" &&
+    current?.kind === pressed.kind &&
     current.id === pressed.id &&
     current.seq === pressed.seq &&
     current.seqLine === pressed.seqLine &&
@@ -614,6 +627,7 @@ export function Buffer({
           update.startState.selection.main.head !== update.state.selection.main.head
         )
           cursorRevision++;
+        updateConcealedCursor();
         if (update.selectionSet || update.docChanged) {
           updateMenuCursor();
           rememberSelection();
@@ -642,6 +656,7 @@ export function Buffer({
       gutters.of(bufferGutters()),
       bufferTheme(config.side),
       messageMarkdown,
+      flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
@@ -662,6 +677,12 @@ export function Buffer({
       view.scrollDOM.classList.toggle(VISUAL_CHAR, mode === "VISUAL");
       view.scrollDOM.classList.toggle(STEADY_CURSOR, mode === "NORMAL" || mode === "VISUAL");
     };
+    const updateConcealedCursor = () => {
+      const letter = vimMode(view) === "NORMAL" ? concealedCursorLetter(view.state) : undefined;
+      view.scrollDOM.classList.toggle(CONCEALED_CURSOR, letter !== undefined);
+      if (letter === undefined) view.scrollDOM.style.removeProperty(CURSOR_LETTER);
+      else view.scrollDOM.style.setProperty(CURSOR_LETTER, JSON.stringify(letter));
+    };
     const updateMenuCursor = () => {
       const { state } = view;
       const line = state.doc.lineAt(state.selection.main.head).number - 1;
@@ -674,7 +695,7 @@ export function Buffer({
     updateCursorMode();
     updateMenuCursor();
     viewRef.current = view;
-    if (view.state.field(foldField).all.length) view.dispatch({ selection: view.state.selection });
+    view.dispatch({ selection: view.state.selection });
     if (config.startLine !== undefined)
       view.dispatch({
         effects: EditorView.scrollIntoView(view.state.selection.main.head),
@@ -855,6 +876,10 @@ export function Buffer({
       markdownImages: () => imagesAtCursor(view),
       markdownDiagrams: () => diagramsAtCursor(view),
       flush: () => flushNow(),
+      flash: (range) => {
+        flushNow();
+        view.dispatch({ effects: setFlash.of(range) });
+      },
       position: () => {
         const line = view.state.doc.lineAt(view.state.selection.main.head);
         const info = view.state.field(bufferField).lines[line.number - 1];
@@ -878,7 +903,7 @@ export function Buffer({
       },
       markLines: (line) => headingLines(view.state, line),
       toggleFold: () => toggleHeading(view),
-      place: (position, { restore = false } = {}) => {
+      place: (position, { restore = false, firstCharacter = false } = {}) => {
         const lines = view.state.field(bufferField).lines;
         const byId = position.id ? lines.findIndex((line) => line.id === position.id) : -1;
         const bySeq =
@@ -902,6 +927,7 @@ export function Buffer({
             { y: "start" },
           ),
         });
+        if (firstCharacter) placeFirstStop(view);
       },
       moveCursor: (line) =>
         view.dispatch({
@@ -942,7 +968,9 @@ export function Buffer({
         target instanceof Node && target.nodeType === Node.TEXT_NODE
           ? target.parentElement
           : target;
-      return element instanceof Element ? element.closest(`.${MENU_BUTTON}`) : null;
+      return element instanceof Element
+        ? element.closest(`.${MENU_BUTTON}, .${QUOTE_BUTTON}`)
+        : null;
     };
     const preventButtonSelection = (event: Event) => {
       if (controller && onButton(event)) event.preventDefault();
@@ -956,7 +984,9 @@ export function Buffer({
       event.preventDefault();
       const line = window.lines()[lineAt(button)];
       pressed =
-        event.button === 0 && !controller.busy(logicalSide) && line?.kind === "menu"
+        event.button === 0 &&
+        !controller.busy(logicalSide) &&
+        (line?.kind === "menu" || line?.quoteCard?.part === "head")
           ? { button, line }
           : "cancelled";
     };
@@ -1011,6 +1041,20 @@ export function Buffer({
         link.url === press.link.url
       )
         controller.options.openLink?.(link.url);
+    };
+    let holding = false;
+    const holdSelection = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      holding = true;
+      view.dispatch({ effects: holdPointer.of(true) });
+    };
+    const releaseSelection = () => {
+      if (!holding || viewRef.current !== view) return;
+      holding = false;
+      view.dispatch({
+        effects: holdPointer.of(false),
+        selection: visibleSelection(view.state),
+      });
     };
     const doubleClick = (event: MouseEvent) => {
       if (linkClick || linkElement(event)) return;
@@ -1134,6 +1178,9 @@ export function Buffer({
         flushNow();
         return findSeqLine(view.state.field(bufferField).lines, seq, seqLine);
       },
+      flash(range) {
+        window.flash?.(range);
+      },
     };
     const initialize = () => {
       config.onReady(handle);
@@ -1154,6 +1201,8 @@ export function Buffer({
       controller?.update({});
     };
     view.dom.addEventListener("mousedown", pressLink, true);
+    view.dom.addEventListener("mousedown", holdSelection);
+    view.dom.ownerDocument.defaultView?.addEventListener("mouseup", releaseSelection);
     view.dom.addEventListener("mousemove", moveLink, true);
     view.dom.addEventListener("mouseup", releaseLink, true);
     view.dom.addEventListener("mouseleave", cancelLink);
@@ -1176,6 +1225,8 @@ export function Buffer({
       cm?.off("vim-mode-change", updateCursorMode);
       view.dom.removeEventListener("focusin", focus);
       view.dom.removeEventListener("mousedown", pressLink, true);
+      view.dom.removeEventListener("mousedown", holdSelection);
+      view.dom.ownerDocument.defaultView?.removeEventListener("mouseup", releaseSelection);
       view.dom.removeEventListener("mousemove", moveLink, true);
       view.dom.removeEventListener("mouseup", releaseLink, true);
       view.dom.removeEventListener("mouseleave", cancelLink);

@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
 import type { AgentPort } from "../../conversation/domain/agent-port";
@@ -6,13 +7,13 @@ import { inspectHarnessDiff } from "./inspect-harness-diff";
 
 const diff = "--- a/rules.md\n+++ b/rules.md\n@@ -1 +1 @@\n-規約\n+API キーはログに記録しない\n";
 const safe = '["credentials_clear","project_clear"]';
-const reply = (text: string) => ok({ text, inputTokens: 0, outputTokens: 0 });
+const reply = (text: string) => ok(completion(text));
 function setup() {
   const complete = vi.fn<AgentPort["complete"]>();
   const cancel = vi.fn<() => void>();
   const setTimeout = vi.fn<Clock["setTimeout"]>().mockReturnValue(cancel);
   const deps = {
-    repo: { provider: () => "codex" as const },
+    repo: { agent: () => "codex" as const },
     agent: { complete },
     clock: { setTimeout },
   };
@@ -27,7 +28,8 @@ it("改善の AI に反映用の差分をそのまま一度だけ渡し、両項
   expect(complete.mock.calls).toEqual([
     [
       {
-        provider: "codex",
+        agent: "codex",
+        apiProvider: null,
         model: "large",
         purpose: "harness_diff",
         title: "ハーネスの反映前に差分を検査する",
@@ -73,7 +75,7 @@ it("空の差分は検査に渡さず判定不能にする", async () => {
 
 const failed = "ハーネスの差分を検査できませんでした。";
 it.each(["失敗", "例外"])(
-  "AI の呼び出しの%sではプロバイダーの文を返さず反映を拒む",
+  "AI の呼び出しの%sではエージェントの文を返さず反映を拒む",
   async (failure) => {
     const { deps, complete } = setup();
     if (failure === "例外") complete.mockRejectedValue(new Error("応答の本文"));

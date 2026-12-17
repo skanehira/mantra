@@ -790,7 +790,7 @@ it("CLI の引き継ぎに使った worktree は、最後の別の会話を閉�
     .run(imported.worktreeId);
   f.serverDb.sqlite
     .prepare(
-      "INSERT INTO cli_session_imports (id, project_id, provider, source_session_id, fork_session_id, conversation_id, state) VALUES ('import','p','codex','original','fork',?,'imported')",
+      "INSERT INTO cli_session_imports (id, project_id, agent, source_session_id, fork_session_id, conversation_id, state) VALUES ('import','p','codex','original','fork',?,'imported')",
     )
     .run(imported.id);
 

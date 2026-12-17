@@ -70,6 +70,7 @@
 
 - 会話の実行を開く手順と、Agent SDK に渡す共通の `options` は `features/runtime.md`「Agent SDK を包む Port」に従う。本書は、ハーネスについて足すものだけを決める
 - 設定の画面の作り (`:set`、「全体」タブの行の並び) は `features/operations.md`「設定の画面」に従う。本書は、ハーネスの 2 行の中身を持つ
+- ハーネスのリポジトリの形 (`.claude-plugin/plugin.json` の `name` と `version`、スキルの置き場所 `<ランタイムのディレクトリ>/skills/<スキル名>/SKILL.md`。古い版は版の根の `skills/`) は、ハーネスの側の決まりに従う。sukuna は、この形に合うリポジトリなら fork でも手元の clone でも読む
 - ハーネスのリポジトリの形 (`.claude-plugin/plugin.json` の `name` と `version`、スキルの置き場所 `skills/<スキル名>/SKILL.md`) は、ハーネスの側の決まりに従う。sukuna は、この形に合うリポジトリなら fork でも手元の clone でも読む
 - 版を選んで固定する画面、プロジェクトごとにスキルを選ぶこと、使った版を画面に出すことは、この機能に含めない
 
@@ -142,6 +143,7 @@
 
 ### ハーネスの取得
 
+ランナーが、設定したリポジトリを状態のディレクトリの下に取得し、コミットごとに中身を展開する。展開した 1 つのディレクトリを「版のディレクトリ」と呼ぶ。AI の実行には、その中のランタイムのディレクトリを渡す (「実行に渡すもの」)。ハーネスの名前と版は、現在の版が持つ `name` と `version` (「取得の手順」の 7 で版の根の `.claude-plugin/plugin.json` から読んだ値) を、`OpenParams.harness` の `name` と `version` に入れる。
 ランナーが、設定したリポジトリを状態のディレクトリの下に取得し、コミットごとに中身を展開する。展開した 1 つのディレクトリを「版のディレクトリ」と呼び、AI の実行にはこのパスを渡す。
 
 | パス (状態のディレクトリから) | 中身 |
@@ -213,6 +215,11 @@ type HarnessState = {
 
 ### 実行に渡すもの
 
+ランナーは、AI の実行を呼ぶたびに、そのときの現在の版から次の表のとおりに渡すものを決める。
+
+ハーネスの版は、ランタイムごとの生成物のディレクトリ (`claude/`・`codex/`・`dsh/`) を根に持つ (skanehira/harness の `docs/DESIGN.md`「ランタイムへの配り方」)。以下の `<ランタイムのディレクトリ>` は、Claude Code の会話では `<版のディレクトリ>/claude`、Codex では `<版のディレクトリ>/codex`、DeepSeek Harness では `<版のディレクトリ>/dsh` である。そのディレクトリが無い古い版では、版のディレクトリそのものを使う。
+
+表の `options` の列は Claude Code の会話の渡し方である。Codex の会話は、同じ行で「渡す」とした版を、`features/agent.md`「ハーネスの渡し方」の作りで渡す。DeepSeek Harness の会話は、`features/deepseek-harness.md`「ハーネスの渡し方」の作りで渡す。会話の実行は、開くときに決めたものを閉じるまで使う。再開のたびに決め直す (DESIGN.md「既知の制約」の、再開で設定が戻らない項と同じ扱い)。
 ランナーは、AI の実行を呼ぶたびに、そのときの現在の版から次の表のとおりに渡すものを決める。表の `options` の列は Claude Code の会話の渡し方である。Codex の会話は、同じ行で「渡す」とした版を、`features/provider.md`「ハーネスの渡し方」の作りで渡す。会話の実行は、開くときに決めたものを閉じるまで使う。再開のたびに決め直す (DESIGN.md「既知の制約」の、再開で設定が戻らない項と同じ扱い)。
 
 | 現在の版 | 呼び出しの種類 | `options.plugins` | `options.settings.enabledPlugins` | ハーネスの追加の指示 |
@@ -227,6 +234,10 @@ type HarnessState = {
 - `plugins` で渡したプラグインと同じ名前のプラグインが端末用に入っていれば、渡した方だけが読み込まれる。`enabledPlugins` で `harness@harness` を止めるのは、取得したリポジトリの `name` が `harness` と違うとき (名前を変えた fork など) にも、端末用のハーネスが並んで読み込まれないようにするためである。止めても、渡したプラグインは読み込まれる (FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」)
 - 現在の版が無いときに `enabledPlugins` を渡さないのは、端末用に入れたハーネスのプラグインが、そのときの唯一のスキルの置き場所になりうるためである
 - 現在の版が替わったら、ランナーは覚えたスキルの一覧をすべて消す (`features/runtime.md`「候補の一覧の取り方」)。入力欄の補完に、新しい版のスキルが出るようにするためである
+決定: 版の根ではなく、エージェントに合うランタイムのディレクトリを渡す
+理由: ハーネスは、スキルとサブエージェントをランタイムごとの形式で生成し、各ディレクトリはそのランタイムが読むものだけで完結する。版の根には `skills/` も `agents/` も無い
+採らなかった案: 版の根を渡し、ランタイムごとの形式への変換を sukuna が持つ (ハーネスの生成と同じ変換を sukuna でも持つことになる)
+
 
 ### ハーネスの追加の指示
 
@@ -238,6 +249,15 @@ type HarnessState = {
 このセッションには、ハーネスのプラグイン <name> を読み込んでいます。
 - 指示や手順が、スキルやサブエージェントを接頭辞の無い名前 (dev-triage、dev-impl、review-impl など) で指していても、<name>: の付いた同じ名前のもの (<name>:dev-triage など) を使ってください。
 - <name>: の付いたものが無いときだけ、接頭辞の無い名前のものを使ってください。
+```
+
+DeepSeek Harness の会話で版があるとき (dsh はスキルを接頭辞の無い名前で読むため、上の文の代わりに渡す):
+
+```text
+このセッションには、ハーネス <name> のスキルを読み込んでいます。
+- スキルは接頭辞の無い名前 (dev-triage、dev-impl など) で使ってください。<name>: の付いた名前はありません。
+- スキルの置き場所は <ランタイムのディレクトリ>/skills です。
+- 指示が「Skill ツール」と書いていたら、skill ツールを使ってください。
 ```
 
 版が無いとき:
@@ -266,6 +286,7 @@ type TurnEndHarness = {
 };
 ```
 
+- `loaded` は、`AgentOutput` の `init.plugins` に、渡したランタイムのディレクトリ (「実行に渡すもの」) のパスがあれば真にする。Claude Code は番ごとの `init`、Codex と DeepSeek Harness は実行を開いたときの `init` を使う。Codex と DeepSeek Harness は、同じ実行の次の番にも確認結果を使う。パスは実体のパス (`realpath`) に直して比べる。該当する `init` を受ける前に終わった番では偽にする
 - `loaded` は、`AgentOutput` の `init.plugins` に渡した版のパスがあれば真にする。Claude Code は番ごとの `init`、Codex は実行を開いたときの `init` を使う。Codex は、同じ実行の次の番にも確認結果を使う。パスは実体のパス (`realpath`) に直して比べる。該当する `init` を受ける前に終わった番では偽にする
 - 実行を開いて最初に受けた `init` に渡したパスが無ければ、ランナーはその会話の知らせ (`notice`、`level` は `error`) を 1 回だけ出す。文は「ハーネスのプラグインを読み込めませんでした: <理由>」とし、理由は `init` の `plugin_errors` のうちそのパスの行の `message`、無ければ「理由は分かりません」とする
 - 記録は会話の記録だけに置く。どの版で動いたかは、会話の `turn_end` から読む
@@ -377,11 +398,13 @@ type TurnEndHarness = {
 | 取得の git の実物 (`GIT_TERMINAL_PROMPT=0`、120 秒の期限) | アダプター | `src/runner/modules/settings/adapter/harness-git.ts` | 作る |
 | 取得の手順、10 分の間隔、取得と片付けの列、現在の版、版の貸し借り、片付け → settings (`harness_state`) | ユースケース | `src/runner/modules/settings/usecase/harness.ts` | 作る |
 | 取得のファイルの操作 (版のディレクトリの一覧・名前の付け替え・削除、`plugin.json` の読み取り)、`settings` の `harness_repository` と `harness_state` の読み書き、`init` のパスとの実体のパスでの比べ方 | アダプター | `src/runner/modules/settings/adapter/harness-files.ts` | 作る |
+| ハーネスの追加の指示の文 (版があるとき・無いとき。dsh 向けの文は `features/deepseek-harness.md` の実装が足す) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 作る |
 | ハーネスの追加の指示の文 (版があるとき・無いとき) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 作る |
 | 設定保存と手動更新の依頼を取得の列につなぐ。手動更新は対象の取得の結果を返す | インフラ | `src/runner/app.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | 実行を開くときに現在の版を 1 回だけ借り、その版から `OpenParams.harness` とハーネスの追加の指示を作る (追加の指示を作る処理にも借りた版を渡す)。閉じるときに返す。`turn_end` の `harness` と読み込めなかった知らせ。版が替わったら覚えたスキルの一覧を消す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | `OpenParams.harness` と `init` の `plugins`・`pluginErrors` の型 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | `options.plugins` と `options.settings.enabledPlugins` を渡す (会話の実行と一覧だけを取る呼び出し) | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| Codex の実行と一覧だけを取る呼び出しに、ランタイムのディレクトリと、サブエージェントの定義ごとの `agents.<名前>.config_file` の上書きを渡す (`features/agent.md`「ハーネスの渡し方」)。ハーネスの名前は `harness` の `name` を使い、渡したディレクトリの `plugin.json` は読まない | アダプター・インフラ | `src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/app.ts` | 足す |
 | `init` の `plugins` と `plugin_errors` を写す | アダプター | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | `turn_end` の `payload` の `harness` のスキーマ | 共有 | `src/shared/events.ts` | 足す |
 | 偽物の AI の `init` の `plugins` と台本の `plugin_load` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
@@ -417,6 +440,7 @@ type TurnEndHarness = {
 | （US-086）手動更新中に設定を開き直すと、最新の設定が表示される。開き直す前の応答で完了の表示は出ない | 単体 |
 | （US-086）ハーネスを設定すると、次に始まる会話の AI に、そのリポジトリの最新の版がプラグインとして渡り、端末用に入れたハーネスのプラグインは止められる | 結合 |
 | （US-086）ハーネスを設定すると、AI の実行に、プラグインの名前の付いたスキル (例: harness:dev-impl) を使うよう指示が渡る | 単体 |
+| （US-086）生成物の claude・codex を持つ版を設定すると、Claude Code には版の claude を、Codex には版の codex とサブエージェントの定義を渡す。古い版では版の根を渡す | 単体 |
 | （US-086）AI の番が終わるたびに、その番で使ったハーネスの版とコミットと、プラグインを読み込めたかが会話の記録に残る | 結合 |
 | （US-086）ハーネスを設定していないときは、AI にプラグインを渡さず、スキルが接頭辞の無い名前で見つからなければプラグインの名前の付いたスキルを使うよう指示が渡る | 単体 |
 | （US-086）ハーネスのリポジトリを取得できないときは、ハーネスの版の行に失敗の理由が出て、同じリポジトリで前に取得した版があればそれを使い続ける | 単体 |

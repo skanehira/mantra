@@ -317,15 +317,15 @@ describe("マイグレーション", () => {
   });
 });
 
-it("プロバイダーの列を足すと既存のプロジェクトと会話が Claude Code になり、保存済みモデルを保つ", () => {
+it("エージェントの列を足すと既存のプロジェクトと会話が Claude Code になり、保存済みモデルを保つ", () => {
   const home = createTempHome();
   const opened = openDatabase(directoriesIn(home));
   try {
-    const providerMigration = migrations.findIndex(({ statements }) =>
+    const agentMigration = migrations.findIndex(({ statements }) =>
       statements.some((statement) => statement.includes("ADD `provider`")),
     );
-    expect(providerMigration).toBeGreaterThan(0);
-    applyMigrations(opened.sqlite, migrations.slice(0, providerMigration))._unsafeUnwrap();
+    expect(agentMigration).toBeGreaterThan(0);
+    applyMigrations(opened.sqlite, migrations.slice(0, agentMigration))._unsafeUnwrap();
     opened.sqlite.exec(
       "INSERT INTO projects (id, name, path, default_branch, model) VALUES ('p', 'old', '/work', 'main', 'sonnet')",
     );
@@ -337,16 +337,23 @@ it("プロバイダーの列を足すと既存のプロジェクトと会話が 
 
     expect(
       opened.sqlite
-        .prepare("SELECT provider, model, settings_revision FROM projects WHERE id = 'p'")
+        .prepare("SELECT agent, model, settings_revision,api_provider FROM projects WHERE id = 'p'")
         .get(),
     ).toEqual({
-      provider: "claude",
+      agent: "claude",
+      api_provider: null,
       model: "sonnet",
       settings_revision: 0,
     });
     expect(
-      opened.sqlite.prepare("SELECT provider FROM conversations WHERE id = 'c'").get(),
-    ).toEqual({ provider: "claude" });
+      opened.sqlite
+        .prepare("SELECT agent,api_provider,session_cwd FROM conversations WHERE id = 'c'")
+        .get(),
+    ).toEqual({
+      agent: "claude",
+      api_provider: null,
+      session_cwd: null,
+    });
   } finally {
     opened.close();
     removeTempHome(home);
@@ -378,6 +385,80 @@ it("回答下書きに版を追加しても、保存済みの通常の回答を�
     expect(
       opened.sqlite.prepare("SELECT answers, updated_at, revision FROM pending_answers").get(),
     ).toEqual({ answers: ordinary, updated_at: 123, revision: 0 });
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});
+
+it("エージェントへの改名で、プロジェクト・会話・CLI 履歴・改善の設定と切り替え前の番の根拠を保つ", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const { sqlite } = opened;
+  try {
+    applyMigrations(sqlite, migrations.slice(0, 29))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO projects (id, name, path, default_branch, workspace_id, provider)
+        VALUES ('p', 'old', '/work', 'main', 'w', 'codex');
+      INSERT INTO conversations (id, project_id, kind, cwd, provider)
+        VALUES ('c', 'p', 'chat', '/work', 'codex');
+      INSERT INTO cli_session_imports (id, project_id, provider, source_session_id, state)
+        VALUES ('i', 'p', 'codex', 's', 'preparing');
+      INSERT INTO cli_session_workspaces (project_id, provider, source_session_id, worktree_id, branch, existing_registration)
+        VALUES ('p', 'codex', 's', 'w', 'topic', 0);
+      INSERT INTO settings (key, value) VALUES
+        ('improvement_provider', '"claude"'),
+        ('runner-stock-send:operation:selection', '{"attemptId":"a","expectedProviderRevision":3,"expiresAt":100}');
+      INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES
+        ('c', 1, 'turn_end', '{"subtype":"success"}', 10),
+        ('c', 2, 'turn_end', '{"input_seq":1,"agent":{"provider":"claude","model":"opus","effort":null}}', 20),
+        ('c', 3, 'provider_changed', '{"from":"claude","to":"codex"}', 30);
+      INSERT INTO lesson_candidates (id, conversation_id, project_id, conversation_started_at,
+        seq_from, seq_to, occurred_at, kind, statement, applies_when, rule_status, direction,
+        first_failed_stage, target, flagged, urgency, note, agent, created_at)
+        VALUES ('l','c','p',1,1,2,20,'rule','text','','','','','project',0,'normal','',
+                '{"provider":"claude","model":"opus","effort":null}',30);
+    `);
+
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+
+    for (const table of [
+      "projects",
+      "conversations",
+      "cli_session_imports",
+      "cli_session_workspaces",
+    ]) {
+      expect(sqlite.prepare(`SELECT agent FROM ${table}`).all(), table).toEqual([
+        { agent: "codex" },
+      ]);
+    }
+    expect(
+      sqlite.prepare("SELECT key, value FROM settings WHERE key = 'improvement_agent'").get(),
+    ).toEqual({
+      key: "improvement_agent",
+      value: '"claude"',
+    });
+    const selection = sqlite
+      .prepare("SELECT value FROM settings WHERE key = 'runner-stock-send:operation:selection'")
+      .pluck()
+      .get();
+    expect(JSON.parse(String(selection))).toEqual({
+      attemptId: "a",
+      expectedAgentRevision: 3,
+      expiresAt: 100,
+    });
+    const agent = { agent: "claude", model: "opus", effort: null };
+    const events = sqlite
+      .prepare("SELECT seq, type, payload FROM conversation_events ORDER BY seq")
+      .all() as { seq: number; type: string; payload: string }[];
+    expect(events.map((row) => ({ ...row, payload: JSON.parse(row.payload) }))).toEqual([
+      { seq: 1, type: "turn_end", payload: { subtype: "success" } },
+      { seq: 2, type: "turn_end", payload: { input_seq: 1, agent } },
+      { seq: 3, type: "agent_changed", payload: { from: "claude", to: "codex" } },
+    ]);
+    expect(
+      JSON.parse(String(sqlite.prepare("SELECT agent FROM lesson_candidates").pluck().get())),
+    ).toEqual(agent);
   } finally {
     opened.close();
     removeTempHome(home);

@@ -130,6 +130,7 @@
    - 振り分けの表 (`task_categories`) に行が無い
    - 行の題名が今の題名と違う。題名を変えたタスクは、失敗の回数を 0 に戻して振り分け直す
 2. 題名が同じで、失敗の回数が 3 以上のタスクは外す
+3. 会話のエージェントごとに、100 件ずつに分ける。1 回の処理で呼ぶのは 10 回 (1,000 件) までとし、残りは次の処理に回す
 3. 会話のプロバイダーごとに、100 件ずつに分ける。1 回の処理で呼ぶのは 10 回 (1,000 件) までとし、残りは次の処理に回す
 4. 1 回の呼び出しに、タスクごとの番号・題名・親のタスクの題名と、上の分類の表を渡す。返す形は「番号と分類のキー」の組の並びとする
 5. 返った組のうち、渡した番号で、分類のキーとして正しいものを保存する。返らなかったタスクと正しくない組のタスクは、失敗の回数を 1 足す
@@ -140,6 +141,7 @@
 | 成功したが、応答が組の並びとして読めない | 渡したタスクすべてについて、題名を書き、失敗の回数を 1 足す |
 | 呼び出しの失敗、時間切れ (30 秒)、利用枠切れ | 何も保存しない。その回の残りの呼び出しもしない |
 
+- 呼び出しは `AgentPort.complete` を、そのエージェントと `model: "small"`・`purpose: "task_category"`・`title: "タスクの分類を振り分ける"` で呼ぶ。モデルは `features/agent.md`「小さいモデル」の規則で決め、設定は `features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しに従う
 - 呼び出しは `AgentPort.complete` を、そのプロバイダーと `model: "small"`・`purpose: "task_category"`・`title: "タスクの分類を振り分ける"` で呼ぶ。モデルは `features/provider.md`「小さいモデル」の規則で決め、設定は `features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しに従う
 - 振り分けの処理は 1 つずつ動かし、前の処理が終わる前に次の時刻が来たら、その回は飛ばす
 - 渡すのはタスクと親のタスクの題名だけで、会話の発言とツールの記録は渡さない
@@ -178,6 +180,7 @@
 - 生きているバックグラウンドタスクがあるかは、その時刻より前の最後の `background_tasks` の記録で決める。`counted` が `alive` で `parent_task_id` が null のタスクが 1 つ以上あれば、ある (`features/runtime.md`「タスクの集合の記録」)。`background_tasks` の記録が無ければ、無いとみなす。Codex では、動いているサブエージェントだけが記録に入る (`features/provider.md`「作業の見張りで使えないもの」)
 - タスクの始まりの時点の状況は、始まりより前の最後の `user_message`・`turn_end`・`stopped`・`resumed` から決める
 - ツールの呼び出しに結果が無いまま番が終わったときは、番の終わりで呼び出しを終えたものとする
+- 許可の確認と質問は、答えの記録が無くても `stopped` で終えたものとする。止めたときとランナーの再起動では答えの記録が書かれないことがあり、終えないと再開した後の時間がすべて開発者待ちに入るためである
 - 同時に進行中のタスクが 2 つ以上あれば、重なる時間はそれぞれのタスクに入る。タスクの時間をタイムラインと同じにするためで、合計は実際の経過時間を超えることがある
 - サブエージェントが計画に書いたタスクも、会話の AI の記録で内訳を求める。その時間の多くはサブエージェントに入る
 
@@ -265,6 +268,7 @@
 
 | 出すもの | 出す条件 | 出し方 |
 | --- | --- | --- |
+| p50 の横の差 | 前の期間に同じ行のタスク (回) が 3 件以上あり、差が 0 でない | 短くなれば「↓<差>」を緑 (done) で、長くなれば「↑<差>」を赤 (wait) で出す。差は時間の書き方 (下の表) で書く。例: 「↓7分00秒」 |
 | p50 の横の差 | 前の期間に同じ行のタスク (回) が 3 件以上あり、差が 0 でない | 短くなれば「↓<差>」を緑 (done) で、長くなれば「↑<差>」を赤 (wait) で出す。差は時間の書き方 (下の表) で書く。例: 「↓7分」 |
 | p90 の横の差 | 選んだ期間と前の期間の両方に同じ行のタスク (回) が 10 件以上あり、差が 0 でない | p50 と同じ |
 | 分布の棒 | いつも | 行ごとに 1 本の横棒を置く。p25〜p75 を濃い accent の帯、p50 を ink の縦線、p90 を右端の細い縦線で示し、0 から p90 までを line の細い線でつなぐ |
@@ -429,6 +433,7 @@
 | 計画の指示と計画ツールの説明に、分類の付け方を足す | ドメイン | `src/runner/modules/conversation/domain/timeline-instructions.ts` | 足す |
 | 計画ツールの入力の検査で、分類のキー以外をエラーにする | アダプター | `src/runner/modules/conversation/adapter/timeline-tools.ts` | 足す |
 | 振り分けの指示の文と、応答の読み取り (番号と分類のキーの組) | ドメイン | `src/runner/modules/conversation/domain/task-category-prompt.ts` | 作る |
+| 振り分けの処理 (対象の集め方、エージェントごとの分け方、呼び出しの回数の上限、10 分ごとの時計、前の処理が終わるまで次を飛ばすこと) | ユースケース | `src/runner/modules/conversation/usecase/classify-task-categories.ts` | 作る |
 | 振り分けの処理 (対象の集め方、プロバイダーごとの分け方、呼び出しの回数の上限、10 分ごとの時計、前の処理が終わるまで次を飛ばすこと) | ユースケース | `src/runner/modules/conversation/usecase/classify-task-categories.ts` | 作る |
 | 振り分けの表の読み書き → task_categories, timeline_entries, conversations | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-task-categories.ts` | 作る |
 | 振り分けの処理を組み立て、起動のときに始める | 配線 | `src/runner/app.ts`, `src/runner/main.ts` | 足す |
@@ -441,8 +446,11 @@
 | 統計の API の呼び出し | UI | `src/front/lib/stats-api.ts` | 作る |
 | コマンド `:stats` の登録と、画面の読み込み | UI | `src/front/lib/stats-workspace.tsx` | 作る |
 | 統計の画面の遷移 (状態と出来事から次の状態を返す純粋な関数) | UI | `src/front/pages/stats/stats-state.ts` | 作る |
+| 統計の画面 (題名の行、ワークスペースの複数選択の欄、要約、左の表、右の欄、キーの案内)。すべてのワークスペースを選んでいるときは `workspaces` を付けずに呼ぶ | UI | `src/front/pages/stats/stats-page.tsx` | 作る |
+| 時間の書き方 (画面と左の表の差が使う) | UI | `src/front/pages/stats/stats-format.ts` | 作る |
 | 統計の画面 (題名の行、ワークスペースの複数選択の欄、要約、左の表、右の欄、キーの案内、時間の書き方)。すべてのワークスペースを選んでいるときは `workspaces` を付けずに呼ぶ | UI | `src/front/pages/stats/stats-page.tsx` | 作る |
 | 統計の画面のキーの操作 (フォーカスの場所、`j` / `k`・`gg` / `G`・`h` / `l`・`K`・`Ctrl+a` / `Ctrl+x`・Space、選んでいた行の記憶) | UI | `src/front/pages/stats/stats-keys.ts` | 作る |
+| 会話を開く前に、統計の画面の URL をジャンプの履歴に積む (`Ctrl+o` で戻るため) | UI | `src/front/buffer/controller.ts` | 足す |
 | 左のツリーの下部の「統計」のボタン | UI | `src/front/components/tree.tsx` | 足す |
 | 時間の図 | UI | `src/front/pages/stats/time-mosaic.tsx` | 作る |
 | 画面とコマンドを組み立てる | 配線 | `src/front/desktop.tsx` | 足す |

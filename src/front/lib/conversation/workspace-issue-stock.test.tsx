@@ -30,7 +30,8 @@ const snapshot = (stage: Stage): Snapshot => ({
     title: `#12 の${stages[stage]}`,
     kind: stage,
     issueId: "i",
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     parentConversationId: null,
     cwd: "/reservation-api",
     worktree: null,
@@ -59,8 +60,9 @@ function socket(): RealtimeSocket {
   return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
 }
 
-async function openIssue() {
-  const controller = new BufferController({ url: "/issues/i", navigate: vi.fn() });
+async function openIssue(items: StockItem[] = []) {
+  const navigate = vi.fn<(url: string) => void>();
+  const controller = new BufferController({ url: "/issues/i", navigate });
   const api = createConversationApi(async (input) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const stage: Stage = url.includes("/conversations/triage") ? "triage" : "impl";
@@ -86,7 +88,7 @@ async function openIssue() {
     questions: [],
   }));
   const stockApi = {
-    list: async () => [],
+    list: async () => items,
     threads: async () => [],
     add,
     edit: async () => {
@@ -165,7 +167,7 @@ async function openIssue() {
       await controller.submitPrompt(body);
     });
   };
-  return { controller, add, send, pressOn, stockOn };
+  return { controller, add, send, pressOn, stockOn, navigate };
 }
 
 const quoteOf = (stage: Stage) => ({
@@ -211,4 +213,47 @@ it("issue の画面で会話のメニューの行から精査の会話へ切り�
       ["triage", { kind: "question", text: "なぜ精査で止めたのですか", quote: quoteOf("triage") }],
     ],
   });
+});
+
+it("issue の画面でストックの一覧の設計の差分の引用で Enter を押すと、開いた行に色を付ける印を付けて設計の表示を開く", async () => {
+  const item: StockItem = {
+    id: "design-stock",
+    conversationId: "impl",
+    kind: "instruction",
+    text: "確保の時点を直して",
+    quote: {
+      kind: "design_diff",
+      mode: "line",
+      text: "予約時に確保する",
+      path: "docs/stock.md",
+      start: { line: 8, col: 0 },
+      end: { line: 8, col: 8 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    githubCommentUrl: null,
+  };
+  const f = await openIssue([item]);
+  await screen.findByText("実装で判断を求める文", { exact: true });
+  await act(async () => f.controller.run("stock.list"));
+  await waitFor(() =>
+    expect(f.controller.windowLines("right").some((line) => line.id === "design-stock")).toBe(true),
+  );
+
+  await act(async () => {
+    f.controller.focus("right");
+    f.controller.place(
+      "right",
+      f.controller.windowLines("right").findIndex((line) => line.id === "design-stock"),
+      0,
+    );
+    f.controller.open();
+  });
+
+  expect(f.navigate.mock.calls.map(([url]) => url)).toEqual([
+    "/issues/i/design?path=docs%2Fstock.md&line=8&col=0&quote=%E4%BA%88%E7%B4%84%E6%99%82%E3%81%AB%E7%A2%BA%E4%BF%9D%E3%81%99%E3%82%8B&flash=1",
+  ]);
 });

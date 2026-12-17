@@ -9,7 +9,8 @@ import {
 import type { CliSessionImports } from "../usecase/import-cli-session";
 import { answersChanged } from "../../../../shared/conversation/answers";
 import { withConversationAdmission } from "../usecase/start";
-import { providerSchema } from "../../../../shared/provider";
+import { dshStatusPath } from "../../../../shared/ipc";
+import { agentNames, providerAvailability, agentSchema } from "../../../../shared/agent";
 import { Hono } from "hono";
 import type { Result } from "neverthrow";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import {
   harnessRefreshInput,
   harnessRefreshErrors,
   answerSchema,
-  switchProviderIpcSchema,
+  switchAgentIpcSchema,
   renameTitleIpcSchema,
   checkedAnswerSchema,
   completeReleaseSchema,
@@ -211,8 +212,8 @@ export function createIpcRoutes(
   route("/conversations/:id/finish/propose", empty, (id, _p, _params, cancelled) =>
     proposeThreadFinish(runtime, id, cancelled),
   );
-  route("/conversations/:id/provider", switchProviderIpcSchema, (id, p, _params, cancelled) =>
-    runtime.switchProvider(id, p.provider, p.expected_revision, cancelled),
+  route("/conversations/:id/agent", switchAgentIpcSchema, (id, p, _params, cancelled) =>
+    runtime.switchAgent(id, p.agent, p.expected_revision, cancelled, p.api_provider),
   );
   route("/conversations/:id/title", renameTitleIpcSchema, (id, p, _params, cancelled) =>
     runtime.renameTitle(id, p.title, cancelled),
@@ -226,7 +227,7 @@ export function createIpcRoutes(
         images: p.images,
         interrupt: p.interrupt,
         clientId: p.client_id,
-        expectedProviderRevision: p.expected_provider_revision,
+        expectedAgentRevision: p.expected_agent_revision,
         origin: p.origin,
         timelineComments: p.timeline_comments,
         timelineAnchors: p.timeline_anchors,
@@ -299,20 +300,25 @@ export function createIpcRoutes(
     if (result.isOk()) return c.json(result.value);
     return c.json({ error: result.error }, result.error.code === "not_found" ? 404 : 500);
   });
-  app.get("/providers/:provider/models", async (c) => {
-    const parsed = providerSchema.safeParse(c.req.param("provider"));
+  app.get(dshStatusPath, (c) => c.json(runtime.store.dshStatus()));
+  app.get("/agents/:agent/models", async (c) => {
+    const parsed = agentSchema.safeParse(c.req.param("agent"));
     if (!parsed.success)
       return c.json(
-        { error: { code: "not_found", message: "プロバイダーが見つかりません。" } },
+        { error: { code: "not_found", message: "エージェントが見つかりません。" } },
         404,
       );
     const result = await runtime.options.agent.models(parsed.data);
-    if (result.isOk()) return c.json({ models: result.value });
+    if (result.isOk())
+      return c.json({
+        models: result.value,
+        apiProviders: parsed.data === "dsh" ? providerAvailability(result.value) : [],
+      });
     return c.json(
       {
         error: {
           code: "models_failed",
-          message: `Codex のモデルの一覧を読めませんでした: ${result.error.message}`,
+          message: `${agentNames[parsed.data]} のモデルの一覧を読めませんでした: ${result.error.message}`,
         },
       },
       502,

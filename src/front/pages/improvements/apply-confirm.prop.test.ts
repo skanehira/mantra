@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   confirmTransition,
   elsewhereMessage,
+  excludedMessage,
   regeneratedMessage,
   staleMessage,
   type ConfirmEffect,
@@ -66,7 +67,18 @@ function table(model: Model, event: ConfirmEvent): Expected {
       key("external");
       if (model.kind !== "confirming") return same;
       if (!["open", "failed"].includes(event.state))
-        return { kind: "idle", effects: [{ type: "message", text: elsewhereMessage }] };
+        return {
+          kind: "idle",
+          effects: [
+            {
+              type: "message",
+              text:
+                event.state === "rejected" && event.rejectedBy === "ai"
+                  ? excludedMessage
+                  : elsewhereMessage,
+            },
+          ],
+        };
       if (event.headCommit !== event.shownHead)
         return { kind: "idle", effects: [{ type: "message", text: regeneratedMessage }] };
       return same;
@@ -78,7 +90,20 @@ function table(model: Model, event: ConfirmEvent): Expected {
   }
 }
 
-const event: fc.Arbitrary<ConfirmEvent> = fc.oneof(
+type Which = "current" | "stale";
+type Step =
+  | Exclude<ConfirmEvent, { type: "response" } | { type: "failure" }>
+  | { type: "response"; which: Which }
+  | { type: "failure"; which: Which; status: number };
+const resolve = (step: Step, issued: number): ConfirmEvent => {
+  if (step.type !== "response" && step.type !== "failure") return step;
+  const request = step.which === "current" ? issued : issued - 1;
+  return step.type === "response"
+    ? { type: "response", request }
+    : { type: "failure", request, status: step.status, message: "失敗" };
+};
+const which = fc.constantFrom<Which>("current", "stale");
+const event: fc.Arbitrary<Step> = fc.oneof(
   fc.constant({ type: "open" as const }),
   fc.constant({ type: "reopen" as const }),
   fc.constant({ type: "back" as const }),
@@ -86,35 +111,66 @@ const event: fc.Arbitrary<ConfirmEvent> = fc.oneof(
   fc.constant({ type: "tick" as const }),
   fc.constant({ type: "resize" as const }),
   fc.constant({ type: "hidden" as const }),
-  fc.constantFrom("c1", "c2").map((headCommit) => ({ type: "send" as const, headCommit })),
+  fc.constantFrom("c1", "c2", null).map((headCommit) => ({ type: "send" as const, headCommit })),
   fc.boolean().map((focusLeft) => ({ type: "close" as const, focusLeft })),
-  fc.integer({ min: 0, max: 4 }).map((request) => ({ type: "response" as const, request })),
+  which.map((current) => ({ type: "response" as const, which: current })),
   fc
-    .tuple(fc.integer({ min: 0, max: 4 }), fc.constantFrom(409, 500, 503))
-    .map(([request, status]) => ({ type: "failure" as const, request, status, message: "失敗" })),
+    .tuple(which, fc.constantFrom(409, 500, 503))
+    .map(([current, status]) => ({ type: "failure" as const, which: current, status })),
   fc
     .tuple(
       fc.constantFrom("open", "failed", "applying", "applied", "rejected", "superseded"),
-      fc.constantFrom("c1", "c2"),
+      fc.constantFrom("c1", "c2", null),
+      fc.constantFrom("developer", "ai", null),
     )
-    .map(([state, headCommit]) => ({
+    .map(([state, headCommit, rejectedBy]) => ({
       type: "external" as const,
       state: state as "open",
       headCommit,
       shownHead: "c1",
+      rejectedBy: rejectedBy as "ai" | null,
     })),
 );
 const start: fc.Arbitrary<ConfirmState> = fc
   .tuple(fc.constantFrom<Kind>("idle", "confirming", "sending"), fc.integer({ min: 0, max: 3 }))
   .map(([kind, issued]) => ({ kind, issued }));
 
+const kinds = ["idle", "confirming", "sending"] as const;
+const everyStep: Step[] = [
+  { type: "open" },
+  { type: "reopen" },
+  { type: "back" },
+  { type: "leave" },
+  { type: "send", headCommit: "c1" },
+  { type: "close", focusLeft: true },
+  { type: "close", focusLeft: false },
+  { type: "tick" },
+  { type: "resize" },
+  { type: "hidden" },
+  { type: "response", which: "current" },
+  { type: "response", which: "stale" },
+  { type: "failure", which: "current", status: 409 },
+  { type: "failure", which: "current", status: 500 },
+  { type: "failure", which: "stale", status: 409 },
+  { type: "external", state: "applied", headCommit: "c1", shownHead: "c1", rejectedBy: null },
+  { type: "external", state: "rejected", headCommit: "c1", shownHead: "c1", rejectedBy: "ai" },
+];
+
 it("反映の確認は、状態機械の表のとおりに移って外で起こすことを返し、表のすべての組を通る", () => {
   rows.clear();
+  for (const kind of kinds)
+    for (const step of everyStep) {
+      const model: Model = { kind, issued: 1 };
+      const item = resolve(step, model.issued);
+      const actual = confirmTransition({ kind, issued: 1 }, item);
+      expect({ kind: actual.state.kind, effects: actual.effects }).toEqual(table(model, item));
+    }
   fc.assert(
     fc.property(start, fc.array(event, { maxLength: 30 }), (initial, events) => {
       let state = initial;
       let model: Model = { ...initial };
-      for (const item of events) {
+      for (const step of events) {
+        const item = resolve(step, model.issued);
         const expected = table(model, item);
         const actual = confirmTransition(state, item);
         expect({ kind: actual.state.kind, effects: actual.effects }).toEqual(expected);

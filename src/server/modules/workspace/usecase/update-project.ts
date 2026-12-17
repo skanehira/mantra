@@ -1,7 +1,16 @@
 import { err, ok, type Result } from "neverthrow";
 import type { ProjectWorkspaceMove } from "../../../../shared/api/workspaces";
 import { workspaceNotFound } from "./workspaces";
-import { claudeModels } from "../../../../shared/provider";
+import {
+  agentModelsSchema,
+  agentNames,
+  claudeModels,
+  defaultProvider,
+  dshUnavailable,
+  invalidProvider,
+  providerUnavailable,
+  type AgentModels,
+} from "../../../../shared/agent";
 import type { ProjectPatchRequest, ProjectSettings } from "../../../../shared/api/project";
 import {
   invalidProjectName,
@@ -14,7 +23,7 @@ import {
 
 export async function updateProject(
   id: string,
-  { expectedProvider, ...input }: ProjectPatchRequest,
+  { expectedAgent, expectedApiProvider, ...input }: ProjectPatchRequest,
   deps: ProjectDependencies,
 ): Promise<Result<ProjectSettings, ProjectError>> {
   const first = deps.repository.find(id);
@@ -32,10 +41,13 @@ export async function updateProject(
       };
   }
   const hasUpdate = Object.keys(input).length > 0;
-  if (!hasUpdate && expectedProvider === undefined) return ok(deps.repository.settings(first));
+  if (!hasUpdate && expectedAgent === undefined && expectedApiProvider === undefined)
+    return ok(deps.repository.settings(first));
   const validateBranch =
     !inputError && (input.defaultBranch !== undefined || input.usesGithub !== undefined);
-  let providerSupport: Result<void, ProjectError> | undefined;
+  let dshModels: AgentModels | undefined;
+  let dshChecked = false;
+  let agentSupport: Result<void, ProjectError> | undefined;
   for (;;) {
     const project = deps.repository.find(id);
     if (project?.removedAt !== null) return err(projectNotFound);
@@ -44,34 +56,67 @@ export async function updateProject(
     const validBranch =
       !validateBranch || (await deps.git.hasBranch(project.path, defaultBranch, usesGithub));
     const result = deps.transaction(
-      (): Result<ProjectSettings, ProjectError> | "retry_branch" | "verify_runner" => {
+      ():
+        | Result<ProjectSettings, ProjectError>
+        | "retry_branch"
+        | "verify_runner"
+        | "verify_dsh" => {
         const latest = deps.repository.find(id);
         if (latest?.removedAt !== null) return err(projectNotFound);
-        if (expectedProvider !== undefined && expectedProvider !== latest.provider)
+        if (
+          (expectedAgent !== undefined && expectedAgent !== latest.agent) ||
+          (expectedApiProvider !== undefined && expectedApiProvider !== latest.apiProvider)
+        )
           return err({
             code: "conflict",
-            message: "プロバイダーが変更されました。モデルを選び直してください。",
+            message: "エージェントが変更されました。モデルを選び直してください。",
           });
+        const agent = input.agent ?? latest.agent;
+        if (input.apiProvider !== undefined && (agent === "dsh") !== (input.apiProvider !== null))
+          return err({ code: "invalid_input", message: invalidProvider });
         if (inputError) return err(inputError);
-        const provider = input.provider ?? latest.provider;
+        if (
+          agent === "dsh" &&
+          !dshChecked &&
+          (input.agent || input.apiProvider || input.model != null)
+        )
+          return "verify_dsh";
+        const providers = dshModels?.apiProviders;
+        const apiProvider =
+          input.apiProvider !== undefined
+            ? input.apiProvider
+            : agent !== "dsh"
+              ? null
+              : (latest.apiProvider ?? defaultProvider(providers));
+        if (apiProvider && providers && !providers.some((p) => p.id === apiProvider && p.available))
+          return err({ code: "invalid_input", message: providerUnavailable(apiProvider) });
         if (input.model !== undefined && input.model !== null) {
           const valid =
-            provider === "claude"
+            agent === "claude"
               ? claudeModels.some((model) => model === input.model)
               : /^[A-Za-z0-9._:-]{1,100}$/.test(input.model);
           if (!valid)
             return err({
               code: "invalid_input",
               message:
-                provider === "claude"
+                agent === "claude"
                   ? "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。"
-                  : "Codex のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。",
+                  : `${agentNames[agent]} のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。`,
+            });
+          if (
+            agent === "dsh" &&
+            dshModels &&
+            !dshModels.models.some(
+              (model) => model.apiProvider === apiProvider && model.id === input.model,
+            )
+          )
+            return err({
+              code: "invalid_input",
+              message: "選んだ API プロバイダーのモデルを指定してください。",
             });
         }
-        const patch =
-          provider !== latest.provider && input.model === undefined
-            ? { ...input, model: null }
-            : input;
+        const changed = agent !== latest.agent || apiProvider !== latest.apiProvider;
+        const patch = changed ? { ...input, apiProvider, model: input.model ?? null } : input;
         const updated = { ...latest, ...patch };
         if (
           validateBranch &&
@@ -92,17 +137,30 @@ export async function updateProject(
               ? "指定された既定ブランチが手元にも origin にもありません。"
               : "指定された既定ブランチが手元にありません。",
           });
-        if (provider === "codex" && latest.provider !== provider) {
-          if (providerSupport === undefined) return "verify_runner";
-          if (providerSupport.isErr()) return err(providerSupport.error);
+        if (agent === "codex" && latest.agent !== agent) {
+          if (agentSupport === undefined) return "verify_runner";
+          if (agentSupport.isErr()) return err(agentSupport.error);
         }
         const saved = hasUpdate ? deps.repository.update(id, patch) : latest;
         return ok(deps.repository.settings(saved));
       },
     );
     if (result === "retry_branch") continue;
+    if (result === "verify_dsh") {
+      dshChecked = true;
+      if (input.agent || input.apiProvider) {
+        const ready = await deps.dshReady();
+        if (ready.isErr()) inputError = ready.error;
+        else if (!ready.value) inputError = { code: "invalid_input", message: dshUnavailable };
+        if (inputError) continue;
+      }
+      const response = await deps.models("dsh");
+      if (response.ok)
+        dshModels = agentModelsSchema.safeParse(await response.json().catch(() => null)).data;
+      continue;
+    }
     if (result === "verify_runner") {
-      providerSupport = await deps.verifyProviderSupport();
+      agentSupport = await deps.verifyAgentSupport();
       continue;
     }
     if (result.isErr()) return err(result.error);

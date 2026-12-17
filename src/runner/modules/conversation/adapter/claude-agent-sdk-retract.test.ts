@@ -27,7 +27,8 @@ function open(
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    apiProvider: null,
+    agent: "claude",
     sessionId: "session",
     resume: true,
     cwd: "/repo",

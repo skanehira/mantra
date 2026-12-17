@@ -32,13 +32,15 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     },
     lastRestore: null,
     push: { vapidPublicKey: null },
+    dsh: { path: null, status: "none" as const, version: null },
     harness: { repository: null, status: "none", current: null, error: null },
     improvement: {
       enabled: true,
-      provider: "claude",
-      providerSaved: false,
+      agent: "claude",
+      agentSaved: false,
       personalRepository: "",
       personalPaths: "",
+      sukunaProject: null,
       state: {
         lastStartedAt: null,
         lastFinishedAt: null,
@@ -56,6 +58,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     {
       load,
       replace: async () => current.keymap,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => current.harness,
       saveImprovement: async () => {},

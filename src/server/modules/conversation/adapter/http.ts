@@ -17,7 +17,7 @@ import {
   sendConversationAnswersSchema,
   startPublicConversationSchema,
   switchPublicWorkspaceSchema,
-  switchConversationProviderSchema,
+  switchConversationAgentSchema,
   changeConversationTitleSchema,
 } from "../../../../shared/conversation/api";
 import { validateTitle } from "../../../../shared/conversation/title";
@@ -38,9 +38,13 @@ import { editQueue, cancelQueue } from "../usecase/edit-queue";
 import { uploadImage } from "../usecase/upload-image";
 import { readImage } from "../usecase/read-image";
 import { resumeConversation } from "../usecase/resume";
-import { providerChangeReplySchema } from "../../../../shared/ipc";
+import { agentChangeReplySchema } from "../../../../shared/ipc";
 import type { Context } from "hono";
 const invalid = { code: "invalid_input", message: "入力を確認してください。" };
+const updateAgentRunner = "ランナーを更新してから、エージェントを切り替えてください。";
+const rejectedAgentRequest = z.object({
+  error: z.object({ code: z.literal(invalid.code), message: z.literal(invalid.message) }),
+});
 function respond(
   c: Context,
   result: Result<unknown, { code: string; message: string }>,
@@ -151,28 +155,37 @@ export function createConversationRoutes(
       return c.json({ error: missingConversation }, 404);
     await next();
   });
-  app.put("/conversations/:id/provider", async (c) => {
-    const input = await body(c, switchConversationProviderSchema);
+  app.put("/conversations/:id/agent", async (c) => {
+    const input = await body(c, switchConversationAgentSchema);
     if (!input.success) return c.json({ error: invalid }, 400);
     const result = await deps.runner.call(
       "POST",
-      `/conversations/${encodeURIComponent(c.req.param("id"))}/provider`,
-      { provider: input.data.provider, expected_revision: input.data.expectedRevision },
+      `/conversations/${encodeURIComponent(c.req.param("id"))}/agent`,
       {
-        missingRouteMessage: "ランナーを更新してから、プロバイダーを切り替えてください。",
+        agent: input.data.agent,
+        api_provider: input.data.apiProvider,
+        expected_revision: input.data.expectedRevision,
       },
+      { missingRouteMessage: updateAgentRunner },
     );
+    if (
+      result.isOk() &&
+      result.value.status === 400 &&
+      rejectedAgentRequest.safeParse(result.value.body).success
+    )
+      return c.json({ error: { code: "runner_unavailable", message: updateAgentRunner } }, 503);
     if (result.isErr() || result.value.status !== 200) return wire(c, result);
-    const reply = providerChangeReplySchema.safeParse(result.value.body);
+    const reply = agentChangeReplySchema.safeParse(result.value.body);
     if (!reply.success)
       return c.json(
-        { error: { code: "internal", message: "プロバイダーの変更結果を確認できませんでした。" } },
+        { error: { code: "internal", message: "エージェントの変更結果を確認できませんでした。" } },
         500,
       );
-    deps.repository.discardSecretAnswersBefore(c.req.param("id"), reply.data.provider_revision);
+    deps.repository.discardSecretAnswersBefore(c.req.param("id"), reply.data.agent_revision);
     return c.json({
-      provider: reply.data.provider,
-      providerRevision: reply.data.provider_revision,
+      agent: reply.data.agent,
+      apiProvider: reply.data.api_provider,
+      agentRevision: reply.data.agent_revision,
     });
   });
   app.put("/conversations/:id/title", async (c) => {
@@ -211,12 +224,9 @@ export function createConversationRoutes(
       const pending = deps.repository.pendingAnswers(id);
       return c.json({
         conversation,
-        ...(conversation.providerSwitchBlocked === null
+        ...(conversation.agentSwitchBlocked === null
           ? {
-              providerSwitchPreview: deps.repository.providerSwitchPreview(
-                id,
-                conversation.lastSeq,
-              ),
+              agentSwitchPreview: deps.repository.agentSwitchPreview(id, conversation.lastSeq),
             }
           : {}),
         draft: emptyDraft(deps.repository.draft(id)),

@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/settings/improvement";
 import {
   consolidationPrompt,
+  consolidationTooLarge,
   lessonGroups,
   validateConsolidation,
   type RecordedLesson,
@@ -20,12 +21,20 @@ type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
     targets: RecordedLesson[],
     round: NonNullable<LessonDependencies["round"]>,
     step: StepProgress,
+    review: boolean,
+  ): Promise<string | null>;
+  criteria(
+    round: NonNullable<LessonDependencies["round"]>,
+    step: StepProgress,
   ): Promise<string | null>;
   watch(
     round: NonNullable<LessonDependencies["round"]>,
     step: StepProgress,
   ): Promise<string | null>;
+  groupSize?: number;
 };
+
+const tooManyLessons = "教訓が多すぎて、まとめる AI に渡せません";
 
 const progressInterval = 5000;
 
@@ -96,8 +105,12 @@ export function createLessonRound(options: Dependencies) {
       begin("urgent");
     }, 300000);
   }
-  async function merge(group: PendingCandidate[]) {
-    const existing = repo.lessons(group[0].kind);
+  async function merge(
+    group: PendingCandidate[],
+    touched: Set<string>,
+  ): Promise<{ message: string } | null> {
+    const existing = repo.lessons().filter((lesson) => lesson.status !== "merged");
+    if (consolidationTooLarge(existing)) return { message: tooManyLessons };
     const result = await askLessons(
       deps,
       "lesson_consolidate",
@@ -106,7 +119,8 @@ export function createLessonRound(options: Dependencies) {
     );
     if (result.isErr()) return result.error;
     if (!stop.signal.aborted && repo.enabled())
-      repo.transaction(() => repo.apply(group, result.value, clock.now()));
+      for (const id of repo.transaction(() => repo.apply(group, result.value, clock.now())))
+        touched.add(id);
     return null;
   }
   async function run(kind: RoundKind) {
@@ -132,19 +146,17 @@ export function createLessonRound(options: Dependencies) {
       if (quota) deps.round.limit ??= quota;
       if (!canContinue()) return;
       const pending = repo.pending().filter((item) => !deferred.has(item.id));
-      const kinds = new Set<PendingCandidate["kind"]>();
-      const groups = lessonGroups(pending, urgent, retry);
+      const touched = new Set<string>();
+      const groups = lessonGroups(pending, urgent, retry, options.groupSize);
       startStep("summarize", groups.length);
       for (const group of groups) {
         if (!canContinue()) return;
-        const failure = await merge(group).catch(() => ({
+        const failure = await merge(group, touched).catch(() => ({
           message: "教訓の組を反映できませんでした。",
-          kind: "execution" as const,
         }));
         count("summarize", "done");
         if (!failure) {
           for (const item of group) retry.delete(item.id);
-          kinds.add(group[0].kind);
           continue;
         }
         state.lastError = failure.message;
@@ -158,9 +170,13 @@ export function createLessonRound(options: Dependencies) {
       if (!canContinue()) return;
       const targets = repo
         .lessons()
-        .filter((lesson) => (!urgent || kinds.has(lesson.kind)) && isImprovementTarget(lesson));
+        .filter((lesson) => (!urgent || touched.has(lesson.id)) && isImprovementTarget(lesson));
       state.lastError =
-        (await options.propose(targets, deps.round, stepProgress("propose"))) ?? state.lastError;
+        (await options.propose(targets, deps.round, stepProgress("propose"), !urgent)) ??
+        state.lastError;
+      if (!urgent && canContinue())
+        state.lastError =
+          (await options.criteria(deps.round, stepProgress("criteria"))) ?? state.lastError;
       if (!urgent && canContinue())
         state.lastError =
           (await options.watch(deps.round, stepProgress("watch"))) ?? state.lastError;

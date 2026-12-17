@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { mutate } from "swr";
-import { press } from "./items/item-window.test-support";
+import { itemTexts, press } from "./items/item-window.test-support";
 import { mountDesktop } from "./desktop";
 import type { RealtimeSocket } from "./lib/realtime";
 
@@ -16,6 +16,12 @@ afterEach(async () => {
   history.replaceState(null, "", "/");
   document.body.replaceChildren();
 });
+
+function expectEmptyUsage(scope: Pick<typeof screen, "getAllByRole">) {
+  const empty = scope.getAllByRole("option", { name: "直近 7 日に AI は動いていません" });
+  expect(empty).toHaveLength(2);
+  for (const item of empty) expect(item).toBeVisible();
+}
 
 function pauseResponse() {
   let release!: () => void;
@@ -483,7 +489,7 @@ it("購読要求の配送が遅れても受付まで画面を止め、配信前�
   expect(screen.queryAllByRole("option")).toEqual([]);
   expect(document.getElementById("root")).toHaveAttribute("inert");
   await act(async () => pending.splice(0).forEach(deliver));
-  expect(screen.getByRole("option", { name: "直近 7 日に AI は動いていません" })).toBeVisible();
+  expectEmptyUsage(screen);
   expect(screen.queryAllByRole("option", { name: /注文/ })).toEqual([]);
 });
 
@@ -553,7 +559,7 @@ it("初回接続で購読前に移ったプロジェクトは、購読後の確�
   await f.connect();
   expect(screen.getByRole("button", { name: "個人" })).toBeVisible();
   await act(async () => screen.getByRole("button", { name: "再試行" }).click());
-  expect(screen.getByRole("option", { name: "直近 7 日に AI は動いていません" })).toBeVisible();
+  expectEmptyUsage(screen);
 });
 
 it("再接続の購読直後に所属の変更を受けたら、遅れた確認で移動前の利用量を戻さない", async () => {
@@ -577,7 +583,7 @@ it("再接続の購読直後に所属の変更を受けたら、遅れた確認�
   await f.connect();
   f.move("q", f.personal);
   await f.change();
-  expect(screen.getByRole("option", { name: "直近 7 日に AI は動いていません" })).toBeVisible();
+  expectEmptyUsage(screen);
   await act(async () => release());
   expect(screen.queryAllByRole("option", { name: /注文/ })).toEqual([]);
   expect(socket.sent.map((frame) => JSON.parse(frame))).toEqual([
@@ -606,10 +612,24 @@ it("表示中の所属に別のプロジェクトが加わると利用量を再�
   await f.open("/usage");
   await f.connect();
   const usage = () => within(screen.getByRole("listbox", { name: "利用量" }));
-  expect(usage().getByRole("option", { name: "直近 7 日に AI は動いていません" })).toBeVisible();
+  expectEmptyUsage(usage());
   f.move("q", f.work);
   await f.change();
   expect(usage().getByRole("option", { name: /注文/ })).toBeVisible();
+  const lines = itemTexts(screen.getByRole("listbox", { name: "利用量" }));
+  expect(
+    lines.slice(
+      lines.indexOf("エージェントごとの利用量"),
+      lines.indexOf("プロジェクトと issue ごとの利用量"),
+    ),
+  ).toEqual([
+    "エージェントごとの利用量",
+    "Claude Code  38  38  $1.50",
+    "  会話  10  10  $1.00",
+    "  サブエージェント  20  20  —",
+    "  アプリの AI 呼び出し  8  8  $0.50",
+    "    会話の題名  8  8  $0.50",
+  ]);
 });
 
 it("表示先変更後の設定の再取得が失敗しても、無効にしたキーは動かない", async () => {
@@ -638,6 +658,19 @@ async function openField(name: RegExp) {
   act(() => row.focus());
   fireEvent.keyDown(row, { key: "Enter" });
 }
+
+it("sukuna のプロジェクトの選択肢には、表示中でないワークスペースのプロジェクトも出る", async () => {
+  const f = await setup();
+  await f.open("/settings");
+  await act(async () => fireEvent.click(await screen.findByRole("tab", { name: "全体" })));
+  await openField(/^sukuna のプロジェクト/);
+  const menu = await screen.findByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
+  expect(
+    within(menu)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["選ばない", "予約", "注文"]);
+});
 
 it("同じ設定画面で他のプロジェクトが外れても編集中の値と選択範囲が残る", async () => {
   const f = await setup();
@@ -903,12 +936,12 @@ it("全体設定の保存が遅れて失敗しても後から選んだ作成欄�
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
 });
 
-it("設定の再表示後もプロバイダーを保存中はモデルも重ねて変更できず、失敗を通知する", async () => {
+it("設定の再表示後もエージェントを保存中はモデルも重ねて変更できず、失敗を通知する", async () => {
   const f = await setup();
   f.move("q", f.work);
   await f.open("/settings?project=p");
   await f.connect();
-  await openField(/^プロバイダー$/);
+  await openField(/^エージェント$/);
   const save = pauseSave(f);
   fireEvent.click(screen.getByRole("menuitemradio", { name: /Codex/ }));
   f.move("q", f.personal);
@@ -917,7 +950,7 @@ it("設定の再表示後もプロバイダーを保存中はモデルも重ね�
   expect(screen.queryAllByRole("menu")).toEqual([]);
   await act(async () => save.fail());
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveTextContent(/^Claude Code⌄$/);
+  expect(screen.getByRole("button", { name: "エージェント" })).toHaveTextContent(/^Claude Code⌄$/);
 });
 
 it.each(["成功", "失敗"])(

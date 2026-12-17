@@ -751,6 +751,171 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 成功 → 設計のとおり、ハーネスを渡す実行で `harness@harness` を止める
 - 失敗 → `enabledPlugins` を渡さず、`plugins` で同じ名前を渡したときに渡した方だけが読まれることに頼る
 
+### PoC: DeepSeek Harness を ACP で動かす
+<!-- POC_STATUS: id=dsh-acp, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: dsh-acp
+**目的**: DeepSeek Harness を ACP (`dsh --profile acp`) で動かし、sukuna の会話に要る操作がそろうかを確かめる (`features/deepseek-harness.md`)
+**risk**: high
+**blocker**: false
+
+**スコープ**:
+- 含む: 会話の開始と出力、許可の確認と拒否、中断と続き、別のプロセスでの再開、MCP のツール、会話の途中での接続先の切り替え、`--patch` で渡す設定の層、ヘッドレスの 1 回きりの呼び出し
+- 含まない: Ollama Cloud と DeepSeek Cloud への接続 (キーが要る)、ハーネスのスキルの読み込み
+
+**実装内容**:
+1. 手元の clone のビルドを、Node.js の小さなクライアントから `--profile acp` で起動し、`DSH_HOME` を一時ディレクトリにして `--patch` で DGX Spark の定義を渡す
+2. `initialize` → `session/new` → `session/prompt` で、ファイルを作らせる指示と、作業ディレクトリの外に書かせる指示を送る
+3. `session/cancel`、プロセスの終了と `session/resume`、`session/set_config_option` での接続先の切り替えを順に試す
+
+**必要なリソース**:
+- 技術: DeepSeek Harness の手元の clone (ビルド済み)、Node.js
+- 環境: DeepSeek のモデルを配信している DGX Spark
+
+**成功基準**:
+- 出力・許可の確認・中断・再開・MCP のツール・接続先の切り替えが、ACP の口だけでそろう
+
+**判断**:
+- 成功 → ACP でつなぐ
+- 失敗 → SDK の口 (`--profile sdk`) と組み合わせるか、dsh 側に口を足す
+
+### PoC: DeepSeek Harness に追加のスキルの置き場所を渡す
+<!-- POC_STATUS: id=dsh-skill-dirs, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: dsh-skill-dirs
+**目的**: 設定の層の `customSkillDirs` で渡したハーネスの版の `dsh/skills` を ACP の dsh が読み、スキルを名前で起動できることを確かめる (`features/deepseek-harness.md`「設定の層」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: `--patch` の `skill-filesystem` の行で足したディレクトリのスキルが一覧に出ること、`/<スキルの名前>` で本文が読み込まれること、`~/.agents/skills` に同じ名前があるときにどちらが読まれるか
+- 含まない: スキルの中身の正しさ
+
+**実装内容**:
+1. ハーネスの版の `dsh/skills` を `customSkillDirs` に足した層と、`dsh/presets.patch.yml` の層で `--profile acp` を起動する
+2. `/dev-triage` で始まる指示を送り、スキルの本文が読まれたかを出力で確かめる
+
+**必要なリソース**:
+- 技術: DeepSeek Harness の手元の clone、ハーネスの版のディレクトリ
+- 環境: DGX Spark
+
+**成功基準**:
+- 足したディレクトリのスキルを名前で起動できる
+
+**判断**:
+- 成功 → 設計のとおり `customSkillDirs` で渡す
+- 失敗 → 作業ディレクトリの `.agents/skills` にリンクを置く案を比べる
+
+### PoC: Ollama Cloud でツールを使う
+<!-- POC_STATUS: id=dsh-ollama-cloud-tools, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: dsh-ollama-cloud-tools
+**目的**: dsh の組み込みの接続先 `ollama-cloud` (OpenAI の Responses 形式) で、ツールの呼び出しと結果の往復が動くことを確かめる (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: `OLLAMA_CLOUD_API_KEY` を置いた状態で、ファイルを読ませてから書かせる 2 往復以上のツールの呼び出し
+- 含まない: DeepSeek Cloud (DeepSeek 公式の Anthropic 形式は dsh の既定の経路)
+
+**実装内容**:
+1. 開発者が `~/.dsh` にキーを置き、`--profile acp` で `ollama-cloud` の接続先を選ぶ
+2. ツールを 2 回以上呼ぶ指示を送り、結果を使った返答が来るかを確かめる
+
+**必要なリソース**:
+- 技術: DeepSeek Harness の手元の clone
+- 環境: Ollama Cloud の API キー
+
+**成功基準**:
+- ツールの結果を使った返答が返る
+
+**判断**:
+- 成功 → 組み込みの定義を使う
+- 失敗 → `api: openai-completions` で `https://ollama.com/v1` を指す接続先を `~/.dsh` に定義するよう、設定の案内を足す
+
+### PoC: DeepSeek Harness の権限のプリセットと許可の確認
+<!-- POC_STATUS: id=dsh-permission-modes, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: dsh-permission-modes
+**目的**: `read-only` で書き込みを拒否できることを確かめる。`workspace-write` では作業ディレクトリ内のコマンドと編集に確認が要らないことを確かめる
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: 作業ディレクトリ内で、`read-only` では書き込み、`workspace-write` ではコマンド実行、読み取り、編集を試す
+- 含まない: `danger-full-access` (確認が出ないことは PoC `dsh-acp` で確かめた)
+
+**実装内容**:
+1. `read-only` で起動し、作業ディレクトリに `write` でファイルを作るよう AI に頼む。サンドボックスが拒否したら権限の昇格を求め、開発者が拒否したら別の方法を試さずに終えるよう明示する
+2. AI が許可を求めたら拒否し、ファイルが作られないことを確かめる
+3. `workspace-write` で起動し、作業ディレクトリ内で `pwd` の実行、`read` でのファイルの読み取り、`edit` での編集を順に頼む
+
+**必要なリソース**:
+- 技術: DeepSeek Harness の手元の clone
+- 環境: DGX Spark
+
+**成功基準**:
+- `read-only` で書き込みを頼み、拒否されたら昇格を求め、開発者が拒否したら別の方法を試さないよう指示する。この条件で許可の確認が届き、拒否するとファイルが作られない
+- `workspace-write` では `pwd` の実行、ファイルの読み取り、編集がすべて確認なしで成功する
+
+**判断**:
+- 成功 → 設計のとおり写す
+- 失敗 → 確認が出ないことを「許可の扱い」の表に書き、`default` の写し方を見直す
+
+### PoC: Codex にランタイムのディレクトリでハーネスを渡す
+<!-- POC_STATUS: id=codex-harness-runtime-dir, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: codex-harness-runtime-dir
+**目的**: ハーネスの版の `codex/` (`.codex-plugin/plugin.json` だけを持つ) を `skills/extraRoots/set` に渡してスキルが一覧に出ること、`agents.<名前>.config_file` の上書きで版のサブエージェントを起動できることを確かめる (`features/agent.md`「ハーネスの渡し方」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: `skills/list` に `harness:<スキル名>` が並ぶこと、端末用のハーネスのスキルをパスごとに止められること、版の TOML を指したサブエージェントを起動できること
+- 含まない: Codex の端末への導入 (ハーネスの `tools/install.ts` で確かめ済み)
+
+**実装内容**:
+1. 指示を送らない app-server で、版の `codex/` を `skills/extraRoots/set` に渡し、`skills/list` を読む
+2. `agents.harness-smoke-agent.config_file` を版の TOML に上書きして起動し、動作確認用のスキル `utility-harness-smoke` からサブエージェントを呼ばせる
+
+**必要なリソース**:
+- 技術: Codex CLI、ハーネスの 0.2.0 以降の版
+- 環境: Codex にログイン済みの Mac
+
+**成功基準**:
+- スキルが一覧に出て、サブエージェントが版の定義で動く
+
+**判断**:
+- 成功 → 設計のとおり渡す
+- 失敗 → `<版>/claude` を `skills/extraRoots/set` に渡す案と比べる
+
+### PoC: DeepSeek Harness のプリセットでサブエージェントを動かす
+<!-- POC_STATUS: id=dsh-presets, blocker=false, status=verified, confidence=0.8 -->
+
+**id**: dsh-presets
+**目的**: ACP の dsh で、プリセットとして登録したサブエージェントを起動できることを確かめる (`features/deepseek-harness.md`「ハーネスの渡し方」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: `--patch` で登録簿とプリセットを足したときの起動、名前だけでの起動、ツールの制限
+- 含まない: モデルの指定 (`model` を写すこと)
+
+**実装内容**:
+1. 登録簿、中身の無い既定のプリセット、review-impl のプリセット、`subagent` ツールの `allowedAgentPresets` を `--patch` で渡す
+2. 「サブエージェント review-impl を起動して」とだけ指示する
+
+**必要なリソース**:
+- 技術: DeepSeek Harness の手元の clone
+- 環境: DGX Spark
+
+**成功基準**:
+- 子がプリセットの本文をシステムプロンプトに持って動く
+
+**判断**:
+- 成功 → ハーネスの生成するプリセットの層を渡す
+- 失敗 → サブエージェントを使わない
+
 ## 技術スタック（案）
 
 `fullstack-worker-template` の構成を出発点にし、Cloudflare に依存する部分を Node.js の部品に置き換える。
@@ -924,7 +1089,16 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - トークン: `thread/tokenUsage/updated` はモデルへの要求ごとに届き、番の始まりと終わりの `total` の差は `last` の合計と一致した。`inputTokens` は `cachedInputTokens` を含んだ
 - 型だけで確かめたこと: 利用枠切れは `turn/completed` の `turn.error.codexErrorInfo` (`usageLimitExceeded`・`rateLimitExceeded` など) に、一時の失敗は `error` の知らせの `willRetry` に出る。サブエージェントは `collabAgentToolCall` (`receiverThreadIds` に相手のスレッド) と `subAgentActivity` の item に出る。PoC ではサブエージェントを起動させられなかったので、サブエージェントのスレッドの知らせが同じ接続に届くかは分からない。0.175.0 の型は 0.172.0 から足されただけで、消えたものは無かった
 - 結論: Claude Code の会話で使う機能は、app-server ですべて作れる。書きかけの文、ツールと差分、許可の確認、選択式の質問、アプリのツール、番の途中の指示、停止、再開、分岐、作り直し、スキル、利用枠、モデルの一覧、小さい呼び出しが当たる。`@openai/codex-sdk` は `codex exec` を番ごとに起動するだけで、承認の要求をすぐに断るので使わない
-- 推奨アプローチ: `features/provider.md`「Codex の実行」のとおり、会話の実行ごとに app-server を 1 つ起動し、`experimentalApi` を宣言して、`dynamicTools` でアプリのツールを渡す。スレッドの `config` で `projects.<cwd>.trust_level` を渡す。`@openai/codex` は確かめた 0.172.0 に固定し、上げるときは手元の Codex CLI で確かめる
+- 推奨アプローチ: `features/agent.md`「Codex の実行」のとおり、会話の実行ごとに app-server を 1 つ起動し、`experimentalApi` を宣言して、`dynamicTools` でアプリのツールを渡す。スレッドの `config` で `projects.<cwd>.trust_level` を渡す。`@openai/codex` は確かめた 0.172.0 に固定し、上げるときは手元の Codex CLI で確かめる
+
+### codex-harness-runtime-dir — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: Codex CLI 0.177.1 と skanehira/harness 0.2.0 (`5ec97d3a`) を使った
+  - `skills/extraRoots/set` に版の `codex/` を渡すと、`skills/list` に版と端末用のスキルが 19 件ずつ出た。端末用のパスごとに `skills.config` で無効にすると、有効なハーネスのスキルは版の 19 件だけになった
+  - 起動引数で `agents.harness-smoke-agent.config_file` を上書きした。`config/read` で、版の `codex/agents/harness-smoke-agent.toml` が返った
+  - sukuna の会話で `utility-harness-smoke` を実行した。親は版の `codex/skills/` からスキルを読み、`thread/turns/list` に子の起動と完了が残った。子の `thread/read` で、親の ID、役割 `harness-smoke-agent`、子が返した合言葉が一致した
+- 結論: 版の `codex/` を渡し、端末用のハーネスのスキルをパスごとに無効にした。さらに版の TOML を起動引数で指定すると、同じ版のスキルとサブエージェントを使えた
+- 推奨アプローチ: 会話と候補の一覧の両方で `features/agent.md`「ハーネスの渡し方」に従う
 
 ### agent-rename — verified (confidence 0.8)
 - 検証日: 2026-12-14
@@ -934,5 +1108,54 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - Codex: `thread/name/set` は、番を終えて開いているスレッドにも、別の app-server のプロセスで読み込んでいないスレッドにも通った。スレッドを開いている実行とは別のプロセスから書いても、開いている実行の `thread/read` は新しい名前を返し、次の番の後も残った。名前は `~/.codex/session_index.jsonl` にも書き足された
   - Codex: sukuna が app-server で始めたスレッドは、`source` が `vscode`、`originator` が `sukuna` で、名前は null だった
   - Claude Code: `listSessions` を `includeProgrammatic: false` (端末の `/resume` と同じ条件) で読むと、sukuna が SDK で始めた会話は出なかった。`true` にすると出た
-- 結論: どちらのプロバイダーでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
+- 結論: どちらのエージェントでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
 - 推奨アプローチ: 題名は sukuna の中だけで持ち、エージェント側には書き込まない (`features/conversation.md`「エージェント側の題名」)
+
+### dsh-acp — verified (confidence 0.8)
+- 検証日: 2026-12-16
+- 観測した事実: DeepSeek Harness 0.2.2-rc.3 (開発者の fork の手元の clone) を `--profile acp` で起動し、DGX Spark の `DeepSeek-V4.1-Flash-1017` で確かめた。確かめたことは次のとおりである
+  - 出力: 確定した発言ごとに `agent_thought_chunk`・`agent_message_chunk`・`usage_update` が届いた。書きかけの文字は届かず、思考のあいだは何も届かなかった。`usage_update` は `used` と `size` だけで、料金は無かった
+  - ツール: `tool_call` (`kind` はいつも `other`、`title` に dsh のツールの名前、`rawInput` に引数) と `tool_call_update` (`completed` か `failed`) が届いた
+  - 許可の確認: 作業ディレクトリの外への書き込みがサンドボックスで断られ、モデルが昇格を求めた時点で `session/request_permission` (選択肢は `allow-once` と `reject-once`) が届いた。拒否するとツールは `failed` で終わった
+  - 中断と再開: `session/cancel` で `session/prompt` が `stopReason: cancelled` で返り、同じ会話に次の指示を送れた。バックグラウンドで動く bash のジョブは止まらなかった。プロセスを終えて別のプロセスで `session/resume` すると、過去の更新は送り直されず、次の指示で前の文脈を答えた
+  - MCP: `session/new` の `mcpServers` に stdio のサーバーを渡すと、AI が `mcp__<サーバー>__<ツール>` の名前で呼び、値を使った。再開では渡し直す
+  - 接続先: `session/set_config_option` (`configId` は `model`、値は接続先とモデルの名前の組の JSON) で会話の途中に接続先を替えると、記録に新しい接続先が残り、再開した後もその接続先だった。記録した接続先を定義しない設定で再開すると、`no adapter registered for provider` で失敗した
+  - 設定の層: `--patch` で渡した YAML が `~/.dsh` の層の上に重なった。キーが解決できない接続先は `configOptions` の候補に出なかった
+  - 既定の接続先: ACP の設定の行に接続先だけを書き、モデルを書かないと `session/new` が失敗した。何も書かなければ、DeepSeek 公式のキーが無くても `session/new` は成功した。そのときの `configOptions` には、キーのある接続先 (DGX Spark) のグループと、dsh が既定の接続先 (`deepseek-official`) を現在の値として足した 1 件 (`name` はモデルの名前のまま) だけが並んだ
+  - 1 回きりの呼び出し: `--profile headless --json` が JSON Lines で `final` の本文と `step_end` の `usage` を返した。ツールは外れておらず、入力は約 6,600 トークンだった
+- 結論: sukuna の会話に要る操作は、ACP でそろう。選択式の質問、書きかけの文、料金、会話の分岐、発言の手前からの作り直しは ACP に無い
+- 推奨アプローチ: `features/deepseek-harness.md` のとおり、会話の実行ごとに `--profile acp` のプロセスを起動し、設定の層とアプリのツールの MCP サーバーを渡す。接続先の定義は開発者の `~/.dsh` に任せる
+
+### dsh-skill-dirs — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: DeepSeek Harness 0.2.2-rc.3 と DGX Spark の `DeepSeek-V4.1-Flash-1017` を使った。ハーネスの `dsh/skills` と一時ホームの `.agents/skills` に、異なる確認番号を返す同名のスキルを置いた。ランナーの候補にはハーネス側の説明が出た。プリセットの層も渡した ACP の会話で `/dev-triage` を送ると、ハーネス側の確認番号が返った
+- 結論: `customSkillDirs` のスキルを名前で呼び出せる。`~/.agents/skills` の同名のスキルより優先される
+- 推奨アプローチ: `features/deepseek-harness.md`「ハーネスの渡し方」に従って版ごとのディレクトリを渡す
+
+### dsh-ollama-cloud-tools — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: DeepSeek Harness 0.2.2-rc.3 を `--profile acp` で起動し、組み込みの `ollama-cloud` で `beam` を選んだ
+  - 1 回の指示で `read` と `write` が順に `completed` になった。入力ファイルにだけ書いた確認用の文字列が、出力ファイルの内容と一致した
+  - `https://ollama.com/v1/responses` への 3 回の要求はすべて HTTP 200 だった。2 回目の要求には読み取りの結果が、3 回目には読み取りと書き込みの結果が `function_call_output` として入った
+  - 最後の返答には確認用の文字列と、`write` が返した `Created file` が含まれた。`session/prompt` は `end_turn` で終わった
+- 結論: `beam` は Responses 形式でツールを 2 回続けて呼び、両方の結果を使って返答できた
+- 推奨アプローチ: `features/deepseek-harness.md`「API プロバイダーとモデルの写し方」に従い、開発者が接続先を定義していなければ組み込みの定義を使う
+
+### dsh-permission-modes — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: `dsh-skill-dirs` と同じ環境で、作業ディレクトリ内のファイルを対象にした
+  - `read-only` では、書き込みを断られたら昇格を求め、開発者が拒否したら別の方法を試さないよう AI に指示した。`write` が失敗し、AI が昇格を求めると `session/request_permission` が届いた。ランナーで拒否すると再試行も失敗し、ファイルはできなかった
+  - `workspace-write` では `pwd` の実行とファイルの読み取り、編集が確認なしで成功した。会話には編集前後の差分が残った
+- 結論: 書き込みの確認が出るのは、サンドボックスが操作を断り、AI が改めて許可を求めたときである
+- 推奨アプローチ: `default` は `read-only` に、`acceptEdits` は `workspace-write` に対応させる
+
+### dsh-presets — verified (confidence 0.8)
+- 検証日: 2026-12-16
+- 観測した事実: DGX Spark の `DeepSeek-V4.1-Flash-1017` で、ACP の dsh に `--patch` でプリセットを渡して確かめた
+  - プリセットの登録簿は web の同梱にしか無いので、`--patch` で足した。登録簿は既定のプリセットを必須とするので、中身の無い `host` も足した。ACP の親はどのプリセットにも入らない
+  - review-impl の定義の `name` をプリセットの `id` に、本文を persona の `prefix` に入れると、子は `agent-preset/selected` で起動し、システムプロンプトに本文を含んだ
+  - 「サブエージェント review-impl を起動して」とだけ指示すると、親は `subagent` ツールに `agent_preset: review-impl` を付けた。候補が複数のときは試していない
+  - プリセットにツールの行を並べてもツールは絞れず、子は親と同じツールを持った
+  - `system-prompt` の行を上書きすると、同じ行の設定がまるごと置き換わった。`personaSuffix` だけを渡すと `personaPrefix` が消えた
+- 結論: ACP の dsh でも、プリセットとして渡したサブエージェントを名前で起動できる。ツールは親と同じになる
+- 推奨アプローチ: ハーネスが生成する `dsh/presets.patch.yml` を `--patch` で渡す。使ってよい操作はサブエージェントの定義の本文に書く (ハーネスの決定)

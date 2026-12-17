@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { stages } from "../activity/stage";
+import { timelineRecapSchema } from "./timeline-recap";
 
 export const taskStatusSchema = z.enum(["pending", "in_progress", "completed", "blocked"]);
 const shareSchema = z.strictObject({
@@ -19,6 +20,7 @@ export const taskOpSchema = z.object({
   description: z.string().optional(),
   note: z.string().optional(),
   done: z.array(z.number()).optional(),
+  category: z.string().optional(),
 });
 export const timelineCommentSchema = z.strictObject({
   at: z.number(),
@@ -41,7 +43,11 @@ export const timelineEntrySchema = z.object({
   agentId: z.string().optional(),
   ops: z.array(z.unknown()),
 });
-export type TimelineEntry = Omit<z.infer<typeof timelineEntrySchema>, "ops"> & { ops: TaskOp[] };
+export type TimelineEntry = Omit<z.infer<typeof timelineEntrySchema>, "ops"> & {
+  ops: TaskOp[];
+  phase?: number;
+  seq?: number;
+};
 export type TimelineReport = z.infer<typeof timelineReportSchema>;
 
 const taskSchema = z.strictObject({
@@ -87,6 +93,7 @@ export const timelineSchema = z.strictObject({
       agentId: z.string().nullable(),
     }),
   ),
+  recap: timelineRecapSchema.extend({ at: z.number() }).nullable(),
   reports: z.array(z.strictObject({ at: z.number(), text: z.string() })),
   comments: z.array(timelineCommentSchema),
   unresolvedComments: z.array(unresolvedTimelineCommentSchema),

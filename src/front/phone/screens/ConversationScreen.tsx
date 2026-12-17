@@ -1,9 +1,9 @@
 import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files/markdown-fold";
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { providerNames } from "../../../shared/provider";
+import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
 import { publicAnswers } from "../../../shared/conversation/answers";
@@ -35,6 +35,9 @@ import {
 } from "../../lib/conversation/lines";
 import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
+import { reportTime } from "../../lib/timeline-lines";
+import { noTimelineFeed, timelineChanged } from "./ReadScreens";
 import type { RecapApi } from "../../lib/recap/api";
 import { openPosition } from "../../lib/recap/open-position";
 import {
@@ -50,7 +53,13 @@ import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-
 import { stockMarks, type StockMark } from "../../lib/stock/marks";
 import { completedProposal } from "../../lib/stock/proposal";
 import type { StockSession } from "../../lib/stock/session";
-import type { Quote } from "../../../shared/stock";
+import type { Quote, StockItem } from "../../../shared/stock";
+import {
+  sentQuoteHeading,
+  sentQuoteRanges,
+  shownQuoteLines,
+  type SentQuoteRange,
+} from "../../lib/stock/sent-quotes";
 import {
   observeOverflow,
   openingQuestionBody,
@@ -100,8 +109,9 @@ export type PhoneConversationServices = {
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
   api: Pick<ConversationApi, "upload">;
-  recap: Pick<RecapApi, "read" | "recent">;
+  recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
+  watchTimeline?: LifecycleFeed;
   unsent: UnsentStore;
   env: ConversationEnvironment;
   storage: TabStorage;
@@ -133,7 +143,7 @@ type Quoting = {
 type Reply = {
   attempt?: MessageAttempt;
   delivery: Promise<{ queued: boolean } | undefined>;
-  providerRevision: number;
+  agentRevision: number;
   retried: boolean;
   accepted?: {
     seq?: number;
@@ -153,7 +163,7 @@ const firstInstructionHint =
 
 class PhoneConversation {
   readonly undo: UndoController;
-  private providerRevision = 0;
+  private agentRevision = 0;
   readonly nonce: string;
   loaded = false;
   savedReadSeq = 0;
@@ -263,7 +273,7 @@ class PhoneConversation {
     });
     const stopConnection = this.services.connection.subscribe(() => {
       if (this.services.connection.snapshot()) {
-        this.services.stock.completion.providerChanged(this.store.id);
+        this.services.stock.completion.agentChanged(this.store.id);
         this.saveUnsaved();
       }
     });
@@ -305,7 +315,7 @@ class PhoneConversation {
     this.listeners.forEach((listener) => listener());
   }
   async load(tail: boolean): Promise<Opening> {
-    this.services.stock.completion.providerChanged(this.store.id);
+    this.services.stock.completion.agentChanged(this.store.id);
     await this.store.load();
     const conversation = this.store.state.data!.conversation;
     const opening = rememberOpening(
@@ -337,12 +347,16 @@ class PhoneConversation {
       this.services.unsent.keepText(this.store.id, { text: "", reason: null, images: false });
       return;
     }
+    this.unsent = entry.reason?.endsWith(
+      "が変更されました。送り先を確認して、もう一度送ってください。",
+    )
+      ? staleAgentMessage
+      : entry.reason;
     const saved =
-      entry.reason === staleProviderMessage &&
+      this.unsent === staleAgentMessage &&
       server?.updatedAt === entry.editedAt &&
       server.text === entry.text;
     if (!saved) this.store.draft.edit({ text: entry.text, images: [] }, this.services.env.now());
-    this.unsent = entry.reason;
     this.imagesLost = entry.images && (!saved || server.images.length === 0);
   }
   private restoreUnsentAnswers(): void {
@@ -474,7 +488,7 @@ class PhoneConversation {
       const saved = await this.store.saveDraft();
       if (saved && current()) {
         const restored =
-          this.unsent === staleProviderMessage && draft.receipt()?.updatedAt === editedAt;
+          this.unsent === staleAgentMessage && draft.receipt()?.updatedAt === editedAt;
         this.services.unsent.keepText(
           this.store.id,
           this.unsent === null
@@ -493,7 +507,7 @@ class PhoneConversation {
         this.services.unsent.keepText(
           this.store.id,
           { text, reason: this.unsent, images: images.length > 0 || this.imagesLost },
-          this.unsent === staleProviderMessage ? editedAt : undefined,
+          this.unsent === staleAgentMessage ? editedAt : undefined,
         );
       return false;
     }
@@ -502,7 +516,7 @@ class PhoneConversation {
     for (const event of this.store.events) {
       if (event.seq <= this.seenSeq) continue;
       this.seenSeq = event.seq;
-      if (event.type === "provider_changed") {
+      if (event.type === "agent_changed" || event.type === "api_provider_changed") {
         if (this.localAnswers && this.localAnswers.seq < event.seq) {
           this.localAnswers = null;
           this.cancelAnswerSave?.();
@@ -513,10 +527,10 @@ class PhoneConversation {
           this.services.unsent.keepAnswers(this.store.id, null);
       }
     }
-    const revision = this.store.latestProviderRevision;
-    if (revision > this.providerRevision) {
-      this.providerRevision = revision;
-      this.services.stock.completion.providerChanged(this.store.id);
+    const revision = this.store.latestAgentRevision;
+    if (revision > this.agentRevision) {
+      this.agentRevision = revision;
+      this.services.stock.completion.agentChanged(this.store.id);
     }
     this.updateReplyUndo();
   }
@@ -528,7 +542,7 @@ class PhoneConversation {
     if (!accepted && reply.retried) return;
     const status = this.store.retractionState({
       ...reply.attempt,
-      providerRevision: reply.providerRevision,
+      agentRevision: reply.agentRevision,
       retried: reply.retried,
       acceptedSeq: accepted?.seq,
       responseDate: accepted?.responseDate,
@@ -568,6 +582,7 @@ class PhoneConversation {
     const data = this.store.state.data;
     return (
       data !== null &&
+      data.conversation.agent !== "dsh" &&
       (data.conversation.kind === "chat" || data.conversation.kind === "thread") &&
       (retried ||
         (!this.store.working() && data.queue.length === 0 && data.backgroundWait === null))
@@ -580,7 +595,7 @@ class PhoneConversation {
     this.queueDelivery = null;
     const reply: Reply = {
       delivery: Promise.resolve(undefined),
-      providerRevision: this.store.expectedProviderRevision ?? 0,
+      agentRevision: this.store.expectedAgentRevision ?? 0,
       retried: this.messageAttempt !== null,
     };
     reply.delivery = this.deliver(content, reply);
@@ -611,13 +626,13 @@ class PhoneConversation {
         {
           interrupt: true,
           clientMessageId: this.services.env.id(),
-          expectedProviderRevision: this.store.expectedProviderRevision,
+          expectedAgentRevision: this.store.expectedAgentRevision,
         },
       );
       void this.store.refresh().catch(() => {});
       return { queued: result === "queued" };
     } catch (error) {
-      await this.store.syncProviderOnConflict(error);
+      await this.store.syncAgentOnConflict(error);
       throw error;
     } finally {
       this.sendingNow = false;
@@ -643,7 +658,7 @@ class PhoneConversation {
       const result = await this.services.actions.send(this.store.id, content, {
         interrupt: false,
         clientMessageId: attempt.clientId,
-        expectedProviderRevision: this.store.expectedProviderRevision,
+        expectedAgentRevision: this.store.expectedAgentRevision,
       });
       if (this.reply === reply && result.result === "delivered") {
         reply.accepted = {
@@ -675,7 +690,7 @@ class PhoneConversation {
       if (this.reply !== reply) return;
       if (result.result === "queued") return { queued: true };
     } catch (error) {
-      const providerConflict = await this.store.syncProviderOnConflict(error);
+      const agentConflict = await this.store.syncAgentOnConflict(error);
       this.unsent = reason(error);
       const current = this.store.draft.request();
       this.services.unsent.keepText(
@@ -685,9 +700,9 @@ class PhoneConversation {
           reason: this.unsent,
           images: current.images.length > 0 || this.imagesLost,
         },
-        providerConflict ? current.editedAt : undefined,
+        agentConflict ? current.editedAt : undefined,
       );
-      if (providerConflict) void this.saveDraft();
+      if (agentConflict) void this.saveDraft();
       throw error;
     } finally {
       this.sending = false;
@@ -1008,17 +1023,21 @@ function toolImages(events: readonly Event[], id: string) {
   };
 }
 
+type Arrival = { seq: number; scroll: (element: HTMLElement | null) => void };
+
 function ToolGroup({
   prepared: { item, lines, indexes },
   quoting,
   id,
   cwd,
+  arrival,
   onOpenImages,
 }: {
   prepared: Prepared;
   quoting: Quoting;
   id: string;
   cwd: string;
+  arrival: Arrival | null;
   onOpenImages: OpenImages;
 }) {
   if (item.kind !== "tools") return null;
@@ -1027,6 +1046,20 @@ function ToolGroup({
   const first = uses[0] ? (eventLines(uses[0], id, cwd)[0]?.text ?? "") : "";
   const label = `${first || "● ツールの結果"}${uses.length > 1 ? ` ほか ${uses.length - 1} 件` : ""}`;
   const { images, omitted } = toolImages(item.events, id);
+  const arrivalFrom = arrival ? lines.findIndex((line) => line.seq === arrival.seq) : -1;
+  const arrivalTo = arrival ? lines.findLastIndex((line) => line.seq === arrival.seq) + 1 : -1;
+  const toolLines = (from: number, to: number) =>
+    lines
+      .slice(from, to)
+      .map((line, offset) => (
+        <QuotedLine
+          key={from + offset}
+          line={line}
+          index={indexes[from + offset]}
+          mark={quoteMark(quoting, indexes[from + offset])}
+          number={false}
+        />
+      ));
   return (
     <div className="px-4 py-1">
       <button
@@ -1047,15 +1080,17 @@ function ToolGroup({
       ) : null}
       {open ? (
         <div className="overflow-x-auto font-mono text-xs whitespace-pre text-muted">
-          {lines.map((line, index) => (
-            <QuotedLine
-              key={index}
-              line={line}
-              index={indexes[index]}
-              mark={quoteMark(quoting, indexes[index])}
-              number={false}
-            />
-          ))}
+          {arrival ? (
+            <>
+              {toolLines(0, arrivalFrom)}
+              <div ref={arrival.scroll} className="quote-arrival">
+                {toolLines(arrivalFrom, arrivalTo)}
+              </div>
+              {toolLines(arrivalTo, lines.length)}
+            </>
+          ) : (
+            toolLines(0, lines.length)
+          )}
         </div>
       ) : null}
     </div>
@@ -1166,6 +1201,8 @@ function EventView({
   retiredPermissions,
   firstUnread,
   onOpenImages,
+  sent,
+  openQuote,
 }: {
   initialFolds?: FoldStates;
   prepared: EventPrepared;
@@ -1176,6 +1213,8 @@ function EventView({
   retiredPermissions: ReadonlySet<number>;
   firstUnread: boolean;
   onOpenImages: OpenImages;
+  sent: readonly StockItem[];
+  openQuote: (item: StockItem, seq: number) => void;
 }) {
   const event = prepared.item.event;
   const store = conversation.store;
@@ -1239,7 +1278,16 @@ function EventView({
     return (
       <div id={`event-${event.seq}`} className="flex flex-col items-end px-4 py-2">
         <Speaker who="あなた" at={event.createdAt} now={now} />
-        {text[0]?.markdown ? (
+        {text[0]?.markdown && sent.length ? (
+          <SentQuoteBubble
+            body={text.map((line) => line.text)}
+            items={sent}
+            events={store.events}
+            conversation={id}
+            onOpenImages={onOpenImages}
+            onJump={(item) => openQuote(item, event.seq)}
+          />
+        ) : text[0]?.markdown ? (
           <MarkdownBubble text={source} conversation={id} onOpenImages={onOpenImages} />
         ) : text.length ? (
           <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
@@ -1266,6 +1314,133 @@ function EventView({
     );
   }
   return <Separator text={lines.map((line) => line.text).join(" ")} />;
+}
+
+type BubblePart = { kind: "text"; text: string } | { kind: "card"; range: SentQuoteRange };
+
+function SentQuoteBubble({
+  body,
+  items,
+  events,
+  conversation,
+  onOpenImages,
+  onJump,
+}: {
+  body: readonly string[];
+  items: readonly StockItem[];
+  events: readonly Event[];
+  conversation: string;
+  onOpenImages: OpenImages;
+  onJump: (item: StockItem) => void;
+}) {
+  const ranges = sentQuoteRanges(body, items);
+  if (ranges.length === 0)
+    return (
+      <MarkdownBubble
+        text={body.join("\n")}
+        conversation={conversation}
+        onOpenImages={onOpenImages}
+      />
+    );
+  const parts: BubblePart[] = [];
+  let at = 0;
+  for (const range of ranges) {
+    const start = range.head ?? range.first;
+    if (start > at) parts.push({ kind: "text", text: body.slice(at, start).join("\n") });
+    parts.push({ kind: "card", range });
+    at = range.first + range.count;
+  }
+  if (at < body.length) parts.push({ kind: "text", text: body.slice(at).join("\n") });
+  return (
+    <div className="w-[85%] min-w-0 rounded-lg bg-sel px-3 py-2">
+      {parts.map((part, index) =>
+        part.kind === "text" ? (
+          part.text.trim() ? (
+            <Markdown
+              key={index}
+              text={part.text}
+              imageConversation={conversation}
+              onOpenImages={onOpenImages}
+            />
+          ) : null
+        ) : (
+          <PhoneQuoteCard
+            key={part.range.item.id}
+            item={items.find(({ id }) => id === part.range.item.id)!}
+            lines={body.slice(part.range.first, part.range.first + part.range.count)}
+            heading={sentQuoteHeading(part.range.item.quote, events)}
+            conversation={conversation}
+            onOpenImages={onOpenImages}
+            onJump={onJump}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+function PhoneQuoteCard({
+  item,
+  lines,
+  heading,
+  conversation,
+  onOpenImages,
+  onJump,
+}: {
+  item: StockItem;
+  lines: readonly string[];
+  heading: string;
+  conversation: string;
+  onOpenImages: OpenImages;
+  onJump: (item: StockItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? lines.length : shownQuoteLines(lines.length);
+  const text = lines
+    .slice(0, shown)
+    .map((line) => line.slice(2))
+    .join("\n");
+  const located = item.quote.kind !== "conversation";
+  const target = quoteLocation(item.conversationId, item.quote);
+  return (
+    <div
+      role="group"
+      aria-label={heading}
+      className="my-1 select-none rounded-md border border-line bg-surface text-ink"
+    >
+      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-line pl-3 text-[12px] text-muted">
+        <span className="min-w-0 break-words">
+          <span className={located ? "font-mono" : undefined}>{heading}</span>
+          {item.stale ? <span className="ml-2 text-wait">箇所が古くなっています</span> : null}
+        </span>
+        {target ? (
+          <button
+            type="button"
+            className="h-11 shrink-0 px-3 font-bold text-accent"
+            onClick={() => onJump(item)}
+          >
+            元の箇所へ
+          </button>
+        ) : null}
+      </div>
+      <div className="px-3 py-1.5 text-[14px]">
+        {located ? (
+          <pre className="overflow-x-auto font-mono text-[13px] whitespace-pre">{text}</pre>
+        ) : (
+          <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+        )}
+        {shown < lines.length ? (
+          <button
+            type="button"
+            className="min-h-11 text-left text-[12px] text-muted"
+            onClick={() => setOpen(true)}
+          >
+            … 残り {lines.length - shown} 行 (押すと開く)
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function MarkdownBubble({
@@ -1479,55 +1654,65 @@ function SkillSheet({
   );
 }
 
-function QuestionBand({
+function RecapBand({
   conversation,
-  stocked,
+  navigation,
 }: {
   conversation: PhoneConversation;
-  stocked: number;
+  navigation: PhoneNavigation;
 }) {
-  const store = conversation.store;
-  const [open, setOpen] = useState(false);
-  const lastSeq = store.receivedThrough();
-  const { data } = useSWR(["phone-recap", store.id, lastSeq], () =>
-    conversation.services.recap.recent(store.id),
+  const { services, store } = conversation;
+  const progress = services.progress;
+  const { data } = useLifecycleData(
+    progress ? ["phone-recap", store.id] : null,
+    () => progress!({ kind: "conversation", id: store.id }),
+    services.watchTimeline ?? noTimelineFeed,
+    `conversation:${store.id}`,
+    timelineChanged,
   );
-  const questions = data?.questions ?? [];
-  const drafting = store.draft.content().text.trim() !== "";
-  if (questions.length === 0 && stocked === 0 && !drafting) return null;
-  const label = [
-    questions.length ? `判断すること ${questions.length}` : null,
-    stocked ? `ストック ${stocked}` : null,
-    drafting ? "書きかけあり" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const working = useSyncExternalStore(
+    store.subscribe,
+    () => store.snapshot().data?.conversation.runState === "working",
+  );
+  const recap = data?.timeline?.recap;
+  if (!recap) return null;
+  const label = (text: string) => (
+    <span className="w-12 shrink-0 text-[12px] font-bold text-muted">{text}</span>
+  );
   return (
-    <div className="shrink-0 border-b border-line bg-[color-mix(in_srgb,var(--color-wait)_9%,white)]">
+    <div className="shrink-0 border-b border-line bg-surface">
       <button
         type="button"
-        aria-expanded={open}
-        className="min-h-11 w-full px-4 text-left text-[13px] font-bold text-wait"
-        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
+        onClick={() =>
+          navigation.openOverlay({
+            kind: "timeline",
+            target: { kind: "conversation", id: store.id },
+          })
+        }
       >
-        {label}
+        <span className="min-w-0 flex-1 text-[13px] leading-5">
+          <span className="flex gap-2">
+            {label("目的")}
+            <span className="line-clamp-1">{recap.purpose}</span>
+          </span>
+          <span className="mt-0.5 flex gap-2">
+            {label("現状")}
+            <span className="line-clamp-2">
+              {working ? <span className="font-bold text-doing">(作業中) </span> : null}
+              {recap.status}
+            </span>
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <span aria-hidden="true" className="text-[18px] leading-5 text-muted">
+            ›
+          </span>
+          <span className="text-[11px] whitespace-nowrap text-muted">
+            {reportTime(recap.at, new Date(services.env.now()))}
+          </span>
+        </span>
       </button>
-      {open
-        ? questions.map((question) => (
-            <SheetButton
-              key={question.id}
-              label={question.text.split("\n")[0]}
-              onPress={() => {
-                setOpen(false);
-                const number = question.id.split(":").at(-1);
-                (
-                  document.getElementById(`event-${question.seq}-${number}`) ??
-                  document.getElementById(`event-${question.seq}`)
-                )?.scrollIntoView?.({ block: "start" });
-              }}
-            />
-          ))
-        : null}
     </div>
   );
 }
@@ -1569,7 +1754,7 @@ function ConversationStatus({
       }
       text={formatStatusLine({
         conversation: store.state.data?.statusLine ?? null,
-        conversationProvider: store.state.data?.conversation.provider,
+        conversationAgent: store.state.data?.conversation.agent,
         ...usage,
         now,
       })}
@@ -1584,6 +1769,7 @@ function Timeline({
   tracker,
   hiddenSeq,
   onOpenImages,
+  navigation,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
@@ -1591,17 +1777,28 @@ function Timeline({
   tracker: SelectionTracker;
   hiddenSeq: number | null;
   onOpenImages: OpenImages;
+  navigation: PhoneNavigation;
 }) {
   const store = conversation.store;
   const data = store.state.data!;
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const focusSeq = opening.focusSeq ?? null;
+  const arrival =
+    focusSeq !== null &&
+    new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    const group = arrival
+      ? eventItems(store.events).find(
+          (item) => item.kind === "tools" && item.events.some((event) => event.seq === focusSeq),
+        )
+      : undefined;
+    return new Set(group ? [itemKey(group)] : []);
+  });
   const stockState = useSyncExternalStore(stock.subscribe, stock.snapshot);
   const now = () => conversation.services.env.now();
   const answered = new Map<string, Answers>();
   for (const event of store.events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
   const lastUser = store.events.findLast((event) => event.type === "user_message")?.seq;
-  const focusSeq = opening.focusSeq ?? null;
   const scrollTo =
     focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
@@ -1667,14 +1864,21 @@ function Timeline({
           const { item } = entry;
           const unread = index === unreadIndex;
           const seq = item.kind === "event" ? item.event.seq : null;
+          const inner =
+            arrival &&
+            index === focusIndex &&
+            item.kind === "tools" &&
+            item.events.some((event) => event.seq === focusSeq) &&
+            (!expanded.has(itemKey(item)) || entry.lines.some((line) => line.seq === focusSeq));
           return (
             <div
               key={itemKey(item)}
               ref={
-                index === focusIndex || (!unread && seq !== null && scrollTo === seq)
+                (index === focusIndex && !inner) || (!unread && seq !== null && scrollTo === seq)
                   ? conversation.scrollOnce
                   : undefined
               }
+              className={arrival && index === focusIndex && !inner ? "quote-arrival" : undefined}
             >
               {unread ? (
                 <div
@@ -1690,6 +1894,11 @@ function Timeline({
                   quoting={quoting}
                   id={store.id}
                   cwd={data.conversation.cwd}
+                  arrival={
+                    inner && focusSeq !== null
+                      ? { seq: focusSeq, scroll: conversation.scrollOnce }
+                      : null
+                  }
                   onOpenImages={onOpenImages}
                 />
               ) : (
@@ -1703,6 +1912,8 @@ function Timeline({
                   retiredPermissions={retiredPermissions}
                   firstUnread={item.event.seq === hintSeq}
                   onOpenImages={onOpenImages}
+                  sent={stockState.items.filter((sent) => sent.sentSeq === item.event.seq)}
+                  openQuote={(sent, seq) => openSentQuote(navigation, sent, seq)}
                 />
               )}
             </div>
@@ -1971,8 +2182,8 @@ function ConversationView({
                 onBack={navigation.back}
                 actions={
                   <>
-                    <span className="shrink-0 text-xs text-muted">
-                      {providerNames[data.conversation.provider]}
+                    <span className="min-w-0 max-w-[40%] text-center text-xs text-muted [overflow-wrap:anywhere]">
+                      {destinationName(data.conversation.agent, data.conversation.apiProvider)}
                     </span>
                     {working ? (
                       <button
@@ -1996,7 +2207,7 @@ function ConversationView({
                   </>
                 }
               />
-              <QuestionBand conversation={conversation} stocked={stockCount(stock)} />
+              {parent ? null : <RecapBand conversation={conversation} navigation={navigation} />}
               <main
                 ref={(element) => conversation.followTail(element)}
                 className="min-h-11 flex-1 overflow-y-auto"
@@ -2020,6 +2231,7 @@ function ConversationView({
                   tracker={tracker}
                   hiddenSeq={hiddenSeq}
                   onOpenImages={navigation.openViewer}
+                  navigation={navigation}
                 />
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
@@ -2124,7 +2336,7 @@ function ConversationView({
         <StatusSheet
           elements={statusLineElements({
             conversation: data.statusLine ?? null,
-            conversationProvider: data.conversation.provider,
+            conversationAgent: data.conversation.agent,
             ...usage,
             now,
           })}
@@ -2135,7 +2347,7 @@ function ConversationView({
         <StockSheet
           session={stock}
           title={heading}
-          providerRevision={data.conversation.providerRevision}
+          agentRevision={data.conversation.agentRevision}
           notify={notify}
           onClose={navigation.closeSheet}
         />
@@ -2251,6 +2463,22 @@ function usePhoneThreadHead(
     quote: entry?.quote ?? original?.quote,
     lastActivityAt: entry?.lastActivityAt ?? null,
   };
+}
+
+function openSentQuote(navigation: PhoneNavigation, item: StockItem, seq: number) {
+  const target = quoteLocation(item.conversationId, item.quote);
+  if (!target) return;
+  if (item.quote.kind !== "conversation") {
+    navigation.open(target);
+    return;
+  }
+  const [path, query = ""] = navigation.current().split("?");
+  const params = new URLSearchParams(query);
+  params.delete("tail");
+  params.delete("quote");
+  params.set("seq", String(seq));
+  navigation.replace(`${path}?${params}`);
+  navigation.open(`${target}&quote=1`);
 }
 
 function quoteLocation(parent: string, quote: Quote): string | null {

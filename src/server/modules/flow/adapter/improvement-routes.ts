@@ -1,5 +1,9 @@
 import { Hono } from "hono";
-import { improvementErrors, improvementsQuerySchema } from "../../../../shared/api/improvements";
+import {
+  improvementErrors,
+  improvementsQuerySchema,
+  rejectReasonFor,
+} from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
 import { createDesignGit, createGitCli } from "../../workspace/adapter/git-cli";
@@ -45,11 +49,23 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
       return c.json({ improvements: deps.read.list(query.data.state) });
     })
     .post("/improvements/round", () => forward("/improvements/round"))
+    .post("/improvements/apply", async (c) =>
+      forward("/improvements/apply", await c.req.json().catch(() => null)),
+    )
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);
     })
-    .post("/improvements/:id/:operation{apply|reject|regenerate}", async (c) =>
+    .post("/improvements/:id/reject", async (c) => {
+      const id = c.req.param("id");
+      const kind = deps.read.kind(id);
+      if (kind === null) return c.json({ error: improvementErrors.notFound }, 404);
+      const input = rejectReasonFor(kind, await c.req.json().catch(() => null));
+      if ("error" in input)
+        return c.json({ error: { code: "invalid_input", message: input.error } }, 400);
+      return forward(`/improvements/${encodeURIComponent(id)}/reject`, input);
+    })
+    .post("/improvements/:id/:operation{apply|regenerate}", async (c) =>
       forward(
         `/improvements/${encodeURIComponent(c.req.param("id"))}/${c.req.param("operation")}`,
         await c.req.json().catch(() => null),

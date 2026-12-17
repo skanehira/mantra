@@ -7,7 +7,15 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  improvements,
+  issues,
+  lessonCandidates,
+  lessons,
+  projects,
+} from "../../../../shared/db/schema";
+import { newIssue } from "../../../../shared/issue/rules";
 import { createLessonReader } from "./lesson-read-repository";
 
 let home: string;
@@ -91,7 +99,7 @@ function seedLessons() {
     conversationId: "d",
     occurredAt: 3,
     harness: { name: "h", version: null, commit: "v" },
-    agent: { provider: "codex", model: "M", effort: "high" },
+    agent: { agent: "codex", model: "M", effort: "high" },
   } as const;
   const middle = { ...ev, id: "middle", occurredAt: 2 };
   const saved = {
@@ -138,6 +146,42 @@ it("教訓は最新の根拠順、根拠は古い順に並べ、削除済み会�
   });
 });
 
+it("issue の下書きの改善案で作った issue のプロジェクトの登録を解除していたら、教訓を却下済みにし、改善案の反映の時刻を却下の時刻にする", async () => {
+  const { b } = seedLessons();
+  const { db } = database;
+  db.insert(projects)
+    .values({ workspaceId: "w", id: "q", name: "sukuna", path: `${home}/q`, defaultBranch: "main" })
+    .run();
+  db.insert(issues)
+    .values(newIssue("I", "q", 7, 1, false))
+    .run();
+  db.insert(improvements)
+    .values({
+      id: "d",
+      lessonId: "b",
+      kind: "add",
+      target: "sukuna",
+      title: "t",
+      body: "b",
+      loosensVerification: false,
+      state: "applied",
+      appliedAt: 7,
+      issueId: "I",
+      createdAt: 1,
+      updatedAt: 7,
+    })
+    .run();
+  expect(await get("?target=harness")).toEqual({
+    status: 200,
+    body: { lessons: [{ ...b, status: "proposed" }] },
+  });
+  db.update(projects).set({ removedAt: 8 }).where(eq(projects.id, "q")).run();
+  expect(await get("?target=harness")).toEqual({
+    status: 200,
+    body: { lessons: [{ ...b, status: "dismissed", dismissedAt: 7 }] },
+  });
+});
+
 it("保存済みの根拠に空の仮題が残っていたら、その題名だけ null で返す", async () => {
   const { a } = seedLessons();
   database.sqlite.exec("UPDATE lesson_candidates SET conversation_title='' WHERE id='old'");
@@ -161,7 +205,7 @@ it("プロジェクトの確認中に読み取りが失敗したら、内部の�
 });
 
 it.each([
-  ["agent", '{"provider":"codex"}'],
+  ["agent", '{"agent":"codex"}'],
   ["harness", '{"name":"harness"}'],
 ] as const)(
   "保存済みの根拠の %s が欠けていたら不完全な一覧を返さず読み取り失敗として扱う",

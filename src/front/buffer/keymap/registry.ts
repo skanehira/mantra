@@ -3,13 +3,7 @@ import type { BufferSelection } from "../selection";
 import type { KeymapConfig, KeymapEntry } from "../../../shared/settings/keymap-schema";
 export type { KeymapConfig, KeymapEntry } from "../../../shared/settings/keymap-schema";
 
-export type HelpGroup =
-  | "開く・戻る"
-  | "ウィンドウ"
-  | "会話"
-  | "質問と指示"
-  | "状況を思い出す"
-  | "そのほか";
+export type HelpGroup = "開く・戻る" | "ウィンドウ" | "会話" | "質問と指示" | "そのほか";
 export type SelectedQuote = { mode: "char" | "line"; text: string };
 export type ActionContext = {
   markLines?: number[];

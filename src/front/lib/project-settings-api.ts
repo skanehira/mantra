@@ -1,6 +1,6 @@
 import type { ProjectWorkspaceMove } from "../../shared/api/workspaces";
 import { z } from "zod";
-import { providerModelsSchema, type Provider } from "../../shared/provider";
+import { agentModelsSchema, type Agent } from "../../shared/agent";
 import {
   pathCandidatesSchema,
   projectRegistrationResponseSchema,
@@ -59,10 +59,10 @@ export function createProjectSettingsApi(fetcher: typeof fetch, active = () => t
     },
     get: (id: string) =>
       request(projectPath(id), projectSettingsSchema, "プロジェクトの設定を読み込めませんでした"),
-    models: (provider: Provider) =>
+    models: (agent: Agent) =>
       request(
-        `/api/providers/${provider}/models`,
-        providerModelsSchema,
+        `/api/agents/${agent}/models`,
+        agentModelsSchema,
         "モデルの一覧を読み込めませんでした",
       ),
     register: (path: string, workspaceId?: string) =>

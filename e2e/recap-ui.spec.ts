@@ -3,7 +3,7 @@ import { capture } from "./evidence";
 import { forwardInboxSubscription } from "./fixture-socket";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
-test("API fixtureを使うUIブラウザ確認: 未読の先頭と直近を表示し、再読み込みでも直近を開いたまま戻す", async ({
+test("API fixtureを使うUIブラウザ確認: 未読の先頭を表示し、再読み込みのあとも区切りを残す", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -77,25 +77,6 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭と直近を表�
       }
       if (path.endsWith("/events"))
         return route.fulfill({ json: { events, lastSeq: 4, hasMore: false } });
-      if (path.endsWith("/recap"))
-        return route.fulfill({
-          json: {
-            questions: [
-              {
-                id: "q1",
-                seq: 4,
-                kind: "text",
-                text: "期限切れの引き当てを戻す方法はどちらにしますか?",
-              },
-              { id: "q2", seq: 4, kind: "text", text: "期限を設定で変えられるようにしますか?" },
-            ],
-            pendingPermission: null,
-            draft: { exists: true },
-            counts: { stock: 2, threads: 1, activeThreads: 1, queue: 0 },
-            lastReadSeq: readSeq,
-            lastPosition: 1,
-          },
-        });
       if (path.endsWith("/commands"))
         return route.fulfill({ json: { commands: [], loading: false } });
       if (path === "/api/notifications") return route.fulfill({ json: { notifications: [] } });
@@ -128,7 +109,7 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭と直近を表�
     },
   );
   await page.goto("/conversations/recap-ui?tail=1");
-  await expect(page.getByRole("region", { name: "直近" })).toBeVisible();
+  const conversation = page.getByRole("region", { name: "会話: 予約APIの壁打ち" });
   await expect
     .poll(async () => {
       const region = page.getByRole("region", { name: "会話: 予約APIの壁打ち" });
@@ -145,8 +126,8 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭と直近を表�
     })
     .toBe(true);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await capture(page, "未読の先頭と直近の質問を表示");
+  await capture(page, "未読の先頭を表示");
   await page.reload();
-  await expect(page.getByRole("region", { name: "直近" })).toBeVisible();
+  await expect(conversation.getByText("ここから未読", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });

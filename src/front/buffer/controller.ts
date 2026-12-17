@@ -31,6 +31,7 @@ import { eventKey, parseKeys } from "./keymap/notation";
 import type { ImeEngine } from "../ime/engine";
 import { clearsMessage, type MessageOwner } from "../shell/messages";
 import type { LocalNotification } from "../lib/notifications";
+import type { FlashRange } from "./flash";
 
 type KeymapSaveResult =
   | Exclude<KeymapPlan, { kind: "save" | "confirm" }>
@@ -55,6 +56,7 @@ export type PromptSpec = {
   verb: string;
   initialText?: string;
   allowEmpty?: boolean;
+  emptyMessage?: string;
   scope?: string;
   draftBinding?: { kind: "message" } | { kind: "queue"; itemId: string };
   completion?: CompletionSpec;
@@ -86,6 +88,7 @@ export function promptCloseHint(spec: Pick<PromptSpec, "discardOnClose" | "escHi
 export type PlaceOptions = {
   preserveFocus?: boolean;
   select?: boolean;
+  firstCharacter?: boolean;
   returnToId?: string;
   restore?: boolean;
 };
@@ -119,6 +122,7 @@ export type WindowHandle = {
   scrollCursor(): void;
   holdScroll?(): () => void;
   flush?(): void;
+  flash?(range: FlashRange | null): void;
   directFocus?: boolean;
   items?: ItemKeyTarget;
 };
@@ -1193,6 +1197,9 @@ export class BufferController {
   place(side: string, line: number, column: number): void {
     this.window(side)?.place({ line, column, topLine: line });
   }
+  flashLines(side: string, range: FlashRange | null): void {
+    this.window(side)?.flash?.(range);
+  }
   context(side = this.state.active): ActionContext {
     const window = this.window(side);
     const range = window?.selectionLines?.();
@@ -1757,7 +1764,7 @@ export class BufferController {
         jump: (line) =>
           this.window(this.state.active)?.place(
             { line, column: 0, topLine: line },
-            { select: true },
+            { select: true, firstCharacter: true },
           ),
         save: (entry) => this.proposeKeymap(entry, this.context(this.origin)),
       });
@@ -1982,7 +1989,7 @@ export class BufferController {
     const promptId = this.state.promptId;
     if (!spec) return false;
     if (!spec.allowEmpty && text.trim() === "") {
-      this.notify("内容が空です。書いてから送ってください", "error");
+      this.notify(spec.emptyMessage ?? "内容が空です。書いてから送ってください", "error");
       return false;
     }
     try {
@@ -2196,6 +2203,14 @@ export class BufferController {
       ...(info?.id ? { id: info.id } : {}),
       ...(info?.seq === undefined ? {} : { seq: info.seq }),
       ...(info?.seqLine === undefined ? {} : { seqLine: info.seqLine }),
+    });
+  }
+  pushScreenJump(side: string): void {
+    this.jumps.push({
+      url: this.options.url ?? "/",
+      ...(this.options.entry === undefined ? {} : { entry: this.options.entry }),
+      window: side,
+      line: 0,
     });
   }
   restoreRowOnOpen(side: "main" | "tree", id: string): void {

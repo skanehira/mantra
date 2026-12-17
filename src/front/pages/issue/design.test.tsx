@@ -755,3 +755,26 @@ it("設計の再取得では開閉を保ち、新しい提出では修正方針�
     act(() => view.dispose());
   }
 });
+
+it("引用した箇所から設計の差分を開くと、開いた行だけに色が付き、カーソルを動かすと消える", async () => {
+  const server = stockServer();
+  const view = await renderReview(0, {
+    url:
+      "/issues/issue/design?path=docs%2Fstock.md&line=8&col=0&quoteSide=new&quoteRow=8&flash=1&quote=" +
+      encodeURIComponent("予約時に確保する"),
+    stockFetch: server.stockFetch,
+  });
+  try {
+    await waitFor(() => expect(view.controller.currentLine("main")?.text).toBe("予約時に確保する"));
+    const window = screen.getByRole("listbox");
+    const arrived = Array.from(window.querySelectorAll(".quote-arrival"), (row) => row.textContent);
+    await act(async () => press(window, "j"));
+
+    expect({ arrived, after: window.querySelectorAll(".quote-arrival").length }).toEqual({
+      arrived: ["8予約時に確保する"],
+      after: 0,
+    });
+  } finally {
+    act(() => view.dispose());
+  }
+});

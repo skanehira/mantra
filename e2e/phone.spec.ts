@@ -443,7 +443,7 @@ issueTest(
   },
 );
 
-test("（US-088）スマホからプロバイダーを切り替えると、同じ会話を開いた PC に届く", async ({
+test("（US-088）スマホからエージェントを切り替えると、同じ会話を開いた PC に届く", async ({
   page,
   browser,
   request,
@@ -465,7 +465,7 @@ test("（US-088）スマホからプロバイダーを切り替えると、同�
     await pc.goto(url);
     await pc.getByRole("button", { name: "会話の設定" }).click();
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
-    const pcSelect = pcDialog.getByRole("combobox", { name: "プロバイダー" });
+    const pcSelect = pcDialog.getByRole("combobox", { name: "エージェント" });
     await expect(pcSelect).toBeEnabled();
     await expect(pcSelect).toHaveValue("claude");
 
@@ -474,7 +474,7 @@ test("（US-088）スマホからプロバイダーを切り替えると、同�
     await capture(page, "phone の「この会話」メニュー");
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
-    await settings.getByRole("combobox", { name: "プロバイダー" }).selectOption("codex");
+    await settings.getByRole("combobox", { name: "エージェント" }).selectOption("codex");
     const save = settings.getByRole("button", { name: "切り替える" });
     await capture(page, "phone で Codex を選んだ状態");
     await save.click();
@@ -484,7 +484,7 @@ test("（US-088）スマホからプロバイダーを切り替えると、同�
     await settings.getByRole("button", { name: "閉じる" }).click();
     await expect(settings).toBeHidden();
     await expect(
-      page.locator('[data-event-type="provider_changed"]').filter({ hasText: "Codex" }),
+      page.locator('[data-event-type="agent_changed"]').filter({ hasText: "Codex" }),
     ).toBeVisible();
     await expect(page.getByText("Codex", { exact: true })).toBeVisible();
     await capture(page, "phone で会話に戻ると切り替えの区切りが出る");

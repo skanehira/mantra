@@ -38,10 +38,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   project(id: string): { id: string; path: string } | null;
   readSnapshot<T>(operation: () => T): T;
   conversation(id: string): PublicConversation | null;
-  providerSwitchPreview(
-    id: string,
-    lastSeq: number,
-  ): { handoff: boolean; discardsAnswers: boolean };
+  agentSwitchPreview(id: string, lastSeq: number): { handoff: boolean; discardsAnswers: boolean };
   workspaceSwitchReceipt(
     attempt: WorkspaceSwitchAttempt,
     now: number,
@@ -69,7 +66,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   statusLine(id: string): PublicStatusLine;
   saveAnswers(id: string, pending: PendingAnswers, now: number, secret?: number[]): void;
   discardSecretAnswers(id: string, questionSeq: number): void;
-  discardSecretAnswersBefore(id: string, providerRevision: number): void;
+  discardSecretAnswersBefore(id: string, agentRevision: number): void;
   reconcileSecretAnswers(id?: string): void;
   reopen(id: string): { reopened: string[]; stageCleared: string[] };
 }

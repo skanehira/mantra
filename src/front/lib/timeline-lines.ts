@@ -16,6 +16,8 @@ export const timelineFailure = (hasContent: boolean) =>
     ? "タイムラインを読み込めませんでした。前に読めた内容を出しています。"
     : "タイムラインを読み込めませんでした。";
 
+export const recapEmpty = "概要はまだありません。AI が作業を始めると、3 分ごとにまとめます。";
+
 export const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
 
 export function taskElapsed(

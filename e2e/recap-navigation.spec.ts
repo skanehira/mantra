@@ -107,9 +107,7 @@ test.afterAll(() => {
   }
 });
 
-test("一覧から会話を開き、未読の先頭から直近の質問を選んで本文へ移り、キーだけで回答を送る", async ({
-  page,
-}) => {
+test("一覧から会話を開き、未読の先頭を読んで、キーだけで回答を送る", async ({ page }) => {
   const keys = page.keyboard;
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const conversation = page.getByRole("region", { name: `会話: ${title}`, exact: true });
@@ -131,21 +129,11 @@ test("一覧から会話を開き、未読の先頭から直近の質問を選�
   await capture(page, "一覧で未読の会話を選択");
   await keys.press("Enter");
 
-  const recent = page.getByRole("region", { name: "直近", exact: true });
   await expect(body).toBeFocused();
   await expect(cursor).toHaveText(unread);
   await expect(cursor).toBeInViewport();
   await expect(conversation.getByText("ここから未読", { exact: true })).toBeInViewport();
-  await expect(recent.getByText(question, { exact: true })).toBeVisible();
-  await capture(page, "未読の先頭と右ウィンドウの質問");
-  await keys.press("Control+w");
-  await keys.press("l");
-  await expect(recent.getByRole("listbox")).toBeFocused();
-  await keys.press("Enter");
-  await expect(body).toBeFocused();
-  await expect(cursor).toHaveText(question);
-  await expect(cursor).toBeInViewport();
-  await capture(page, "本文の質問の行にジャンプ");
+  await capture(page, "未読の先頭");
 
   await keys.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();

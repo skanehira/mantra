@@ -6,7 +6,7 @@ import {
   type CliOpenConflict,
   type OpenCliSession,
 } from "../../../../shared/conversation/cli-session";
-import type { Provider } from "../../../../shared/provider";
+import type { FixedAgent } from "../../../../shared/agent";
 import type {
   WorktreeActivity,
   WorktreeActivityLease,
@@ -21,7 +21,7 @@ import {
 import { CliWorktreePreparationFailed, prepareCliWorktree } from "./prepare-cli-worktree";
 import type { RestoreWorktreeGit } from "./restore-worktree";
 
-export type CliImportKey = { projectId: string; provider: Provider; sourceSessionId: string };
+export type CliImportKey = { projectId: string; agent: FixedAgent; sourceSessionId: string };
 type AttemptState = "preparing" | "forked" | "unknown" | "imported" | "failed" | "detached";
 export type CliImportAttempt = {
   id: string;
@@ -70,7 +70,7 @@ export type ImportStore = {
     creation: NonNullable<PreparedCliWorktree["creation"]>,
   ): void;
   abandonCliWorktree(id: string, now: number): void;
-  managedSession(provider: Provider, sessionId: string): boolean;
+  managedSession(agent: FixedAgent, sessionId: string): boolean;
   cliImport(key: CliImportKey): CliImportAttempt | undefined;
   beginCliImport(key: CliImportKey, id: string, workspace: ForkWorkspace, replaced?: string): void;
   updateCliImport(id: string, state: AttemptState, forkSessionId?: string): void;
@@ -100,7 +100,7 @@ export type ImportGit = Omit<RestoreWorktreeGit, "list" | "add"> & {
 };
 type Dependencies = {
   store: ImportStore;
-  histories: Record<Provider, CliHistoryPort>;
+  histories: Record<FixedAgent, CliHistoryPort>;
   git: ImportGit;
   canonical: (path: string) => Promise<string | null>;
   directoryIdentity: (path: string) => string | null;
@@ -319,17 +319,17 @@ export class CliSessionImports {
     return opening ? { session, path: listedPath, flow: false, unproven: "missing" } : null;
   }
 
-  async list(projectId: string, provider: Provider, cursor?: string) {
+  async list(projectId: string, agent: FixedAgent, cursor?: string) {
     const { store, histories } = this.deps;
     const project = store.cliProject(projectId);
     if (!project) return err(missingProject);
     try {
-      const { sessions, nextCursor } = await histories[provider].list(cursor);
+      const { sessions, nextCursor } = await histories[agent].list(cursor);
       const scope = sessions.length ? await this.scope(projectId, project.path) : null;
       const included = scope
         ? await Promise.all(
             sessions.map(async (session) =>
-              !store.managedSession(provider, session.id) && (await this.locate(scope, session))
+              !store.managedSession(agent, session.id) && (await this.locate(scope, session))
                 ? { id: session.id, title: session.title, lastActivityAt: session.lastActivityAt }
                 : null,
             ),
@@ -345,12 +345,12 @@ export class CliSessionImports {
 
   private async sourceSession(key: CliImportKey): Promise<CliSessionMetadata | null> {
     const { store, histories } = this.deps;
-    const { provider, sourceSessionId } = key;
-    if (store.managedSession(provider, sourceSessionId)) return null;
+    const { agent, sourceSessionId } = key;
+    if (store.managedSession(agent, sourceSessionId)) return null;
     const seen = new Set<string>();
     let cursor: string | null = null;
     do {
-      const page = await histories[provider].list(cursor ?? undefined);
+      const page = await histories[agent].list(cursor ?? undefined);
       const session = page.sessions.find(({ id }) => id === sourceSessionId);
       if (session) return session;
       cursor = page.nextCursor;
@@ -360,27 +360,27 @@ export class CliSessionImports {
     return null;
   }
 
-  async messages(projectId: string, provider: Provider, sourceSessionId: string) {
+  async messages(projectId: string, agent: FixedAgent, sourceSessionId: string) {
     const { store, histories } = this.deps;
     const project = store.cliProject(projectId);
     if (!project) return err(missingProject);
     try {
       const scope = await this.scope(projectId, project.path);
-      const session = scope && (await this.sourceSession({ projectId, provider, sourceSessionId }));
+      const session = scope && (await this.sourceSession({ projectId, agent, sourceSessionId }));
       const found = session && (await this.locate(scope, session));
       if (!found) return err(missingHistory);
-      const messages = await histories[provider].messages(found.session);
+      const messages = await histories[agent].messages(found.session);
       return store.cliProject(projectId) ? ok({ messages }) : err(missingProject);
     } catch (error) {
       return err(error instanceof CliHistoryNotFound ? missingHistory : loadFailure);
     }
   }
 
-  open(projectId: string, provider: Provider, sourceSessionId: string, input: OpenCliSession) {
-    const key = JSON.stringify([projectId, provider, sourceSessionId]);
+  open(projectId: string, agent: FixedAgent, sourceSessionId: string, input: OpenCliSession) {
+    const key = JSON.stringify([projectId, agent, sourceSessionId]);
     const existing = this.inFlight.get(key);
     if (existing) return existing;
-    const running = this.import({ projectId, provider, sourceSessionId }, input).finally(() =>
+    const running = this.import({ projectId, agent, sourceSessionId }, input).finally(() =>
       this.inFlight.delete(key),
     );
     this.inFlight.set(key, running);
@@ -464,7 +464,7 @@ export class CliSessionImports {
     input: OpenCliSession,
   ): Promise<Result<{ conversationId: string }, CliError>> {
     const { store, histories, activity, id, changed } = this.deps;
-    const { projectId, provider } = key;
+    const { projectId, agent } = key;
     const project = store.cliProject(projectId);
     if (!project) return err(missingProject);
     try {
@@ -494,7 +494,7 @@ export class CliSessionImports {
         if (sourceRecord.repository !== scope.repository || sourceRecord.cwd !== session.cwd)
           return err(missingHistory);
         try {
-          await histories[provider].messages(session);
+          await histories[agent].messages(session);
         } catch (error) {
           if (error instanceof CliHistoryNotFound) return err(missingHistory);
           throw error;
@@ -623,14 +623,10 @@ export class CliSessionImports {
           );
           let forkReceived = false;
           try {
-            fork = await histories[provider].fork(
-              currentSource.session,
-              current.cwd,
-              (sessionId) => {
-                forkReceived = true;
-                store.updateCliImport(attemptId, "forked", sessionId);
-              },
-            );
+            fork = await histories[agent].fork(currentSource.session, current.cwd, (sessionId) => {
+              forkReceived = true;
+              store.updateCliImport(attemptId, "forked", sessionId);
+            });
           } catch (error) {
             if (forkReceived) return err(openFailure);
             if (error instanceof CliForkOutcomeUnknown) {
@@ -641,7 +637,7 @@ export class CliSessionImports {
             return err(error instanceof CliHistoryNotFound ? missingHistory : openFailure);
           }
         }
-        const messages = await histories[provider].messages({ ...currentSource.session, id: fork });
+        const messages = await histories[agent].messages({ ...currentSource.session, id: fork });
         const sameCwd =
           resolve(currentSource.session.cwd) === resolve(current.cwd) ||
           (currentSource.original?.root === current.checkout.root &&
@@ -671,7 +667,8 @@ export class CliSessionImports {
           {
             id: conversationId,
             projectId,
-            provider,
+            agent,
+            apiProvider: null,
             sessionId: fork,
             cwd: current.cwd,
             worktreeId: current.worktreeId,
@@ -687,7 +684,7 @@ export class CliSessionImports {
             closedAt: null,
             backgroundTasks: 0,
             lastActivityAt: this.deps.now(),
-            codexImportTools: provider === "codex",
+            codexImportTools: agent === "codex",
           },
           messages,
           reserved.value,

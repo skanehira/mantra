@@ -13,10 +13,10 @@ import type { ProjectRunReservation, SendResult } from "../domain/conversation-s
 import type { SendInput } from "./runtime";
 import { activeStates, callerInputAcceptance, conflict, InputRefused } from "./runtime";
 import {
-  providerFirstPromptMessage,
-  staleProviderMessage,
-} from "../../../../shared/conversation/provider-switch";
-import { providerCommandBlocked } from "./switch-provider";
+  agentFirstPromptMessage,
+  staleAgentMessage,
+} from "../../../../shared/conversation/agent-switch";
+import { agentCommandBlocked } from "./switch-agent";
 import { retractMessages } from "../domain/retract";
 
 function retractedResend(runtime: ConversationRuntime, id: string, input: SendInput) {
@@ -85,12 +85,11 @@ export async function sendUnlocked(
     }
   }
   if (
-    (input.expectedProviderRevision ?? 0) !== this.store.providerRevision(id) &&
+    (input.expectedAgentRevision ?? 0) !== this.store.agentRevision(id) &&
     input.origin === "developer"
   )
-    return err(conflict(staleProviderMessage));
-  if (providerCommandBlocked(this, id, input.text))
-    return err(conflict(providerFirstPromptMessage));
+    return err(conflict(staleAgentMessage));
+  if (agentCommandBlocked(this, c, input.text)) return err(conflict(agentFirstPromptMessage));
   const allowed = await this.runOptions.allowDelivery(c, input);
   const refused = acceptance?.check?.();
   if (refused) return err(refused);
@@ -235,6 +234,7 @@ export async function sendUnlocked(
         suffix,
         checkStage: "owner",
         retractable:
+          c.agent !== "dsh" &&
           (c.kind === "chat" || c.kind === "thread") &&
           input.origin === "developer" &&
           input.clientId !== undefined &&

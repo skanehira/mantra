@@ -7,7 +7,7 @@ import {
   type CliMessage,
   type OpenCliSession,
 } from "../../../shared/conversation/cli-session";
-import type { Provider } from "../../../shared/provider";
+import type { FixedAgent } from "../../../shared/agent";
 import { createLifecycleApi } from "../lifecycle/api";
 import { createWorktreeApi } from "../worktree-api";
 import { createConversationRequest } from "./api";
@@ -26,9 +26,9 @@ const page = z.object({
 });
 
 const conversations = (id: string) => `/conversations/${encodeURIComponent(id)}`;
-const sessions = (projectId: string, source: Provider) =>
+const sessions = (projectId: string, source: FixedAgent) =>
   `/projects/${encodeURIComponent(projectId)}/cli-sessions/${source}`;
-const history = (projectId: string, source: Provider, id: string) =>
+const history = (projectId: string, source: FixedAgent, id: string) =>
   `${sessions(projectId, source)}/${encodeURIComponent(id)}`;
 
 function cliEvents(messages: CliMessage[]): Event[] {
@@ -55,10 +55,9 @@ export function createResumeApi(fetcher: typeof fetch) {
     projects: async (signal: AbortSignal) =>
       (await read("/projects", projectList, signal)).projects,
     listSukuna: createLifecycleApi(fetcher).projectConversations,
-    listCli: (project: string, provider: Provider, cursor: string | null, signal: AbortSignal) =>
+    listCli: (project: string, agent: FixedAgent, cursor: string | null, signal: AbortSignal) =>
       read(
-        sessions(project, provider) +
-          (cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`),
+        sessions(project, agent) + (cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`),
         cliSessionListSchema,
         signal,
       ),
@@ -81,19 +80,15 @@ export function createResumeApi(fetcher: typeof fetch) {
     },
     async previewCli(
       project: string,
-      provider: Provider,
+      agent: FixedAgent,
       id: string,
       signal: AbortSignal,
     ): Promise<ResumePreview> {
-      const { messages } = await read(
-        history(project, provider, id),
-        cliSessionHistorySchema,
-        signal,
-      );
+      const { messages } = await read(history(project, agent, id), cliSessionHistorySchema, signal);
       return { cwd: "", events: cliEvents(messages) };
     },
-    openCli: (project: string, provider: Provider, id: string, input: OpenCliSession) =>
-      request(history(project, provider, id) + "/open", "POST", input, async (response) =>
+    openCli: (project: string, agent: FixedAgent, id: string, input: OpenCliSession) =>
+      request(history(project, agent, id) + "/open", "POST", input, async (response) =>
         openedCliSessionSchema.parse(await response.json()),
       ),
   };

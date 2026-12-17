@@ -42,8 +42,8 @@ export function blockLayout({ quotes, lists, marked }: BlockLine): BlockLayout {
   };
 }
 
-class Marker extends WidgetType {
-  private readonly label: string;
+export class Marker extends WidgetType {
+  readonly label: string;
   private readonly width: number;
 
   constructor(label: string, width: number) {
@@ -102,8 +102,9 @@ export function blockRanges(
   doc: Text,
   tree: ReturnType<typeof markdown.parse>,
   offset: number,
-  active: number,
+  reveal: ReadonlySet<number>,
   quotedRules: QuotedRules,
+  window?: { from: number; to: number },
 ): Range<Decoration>[] {
   const states = new Map<number, LineState>();
   const state = (number: number) => {
@@ -123,6 +124,8 @@ export function blockRanges(
   };
 
   tree.iterate({
+    from: window ? window.from - offset : 0,
+    to: window ? window.to - offset : tree.length,
     enter(ref) {
       if (ref.name === "Blockquote") {
         for (const number of lines(ref.node)) state(number).quotes += 1;
@@ -157,7 +160,7 @@ export function blockRanges(
 
   const ranges: Range<Decoration>[] = [];
   for (const [number, line] of states) {
-    if (number === active || (line.quotes === 0 && line.items.length === 0)) continue;
+    if (reveal.has(number) || (line.quotes === 0 && line.items.length === 0)) continue;
     const { from, to } = doc.line(number);
     const innermost = line.items.at(-1);
     const marked = innermost !== undefined && innermost.markerLine === number;

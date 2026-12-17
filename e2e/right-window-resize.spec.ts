@@ -1,4 +1,6 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import Database from "better-sqlite3";
+import { databasePath } from "./database-path";
 import { capture } from "./evidence";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -60,39 +62,56 @@ test.describe("末尾の近くまで読んだ右のウィンドウ", () => {
   test.use({ viewport: { width: 1440, height: 210 } });
 
   test("境目をドラッグして広げると、先頭に見えていた行が同じ位置に残る", async ({ page }) => {
-    await page.goto("/conversations/00000000000000000000000101");
-    await expect(page.getByRole("region", { name: /^会話: / }).getByRole("textbox")).toBeFocused();
-    await page.keyboard.press(" ");
-    await page.keyboard.press("t");
-    const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
-    await expect(timeline.getByRole("listbox")).toBeFocused();
-    const pane = timeline.locator("..");
-    const topLine = () =>
-      timeline.evaluate((element) => {
-        const top = element.querySelector('[role="listbox"]')!.getBoundingClientRect().top;
-        const lines = [...element.querySelectorAll('[role="option"]')];
-        const index = lines.findIndex((line) => line.getBoundingClientRect().bottom > top + 1);
-        return { index, offset: Math.round(top - lines[index]!.getBoundingClientRect().top) };
-      });
-    const edge = page.getByRole("separator", { name: "右のウィンドウの幅" });
-    const drag = async (dx: number) => {
-      const box = (await edge.boundingBox())!;
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + dx, y, { steps: 8 });
-      await page.mouse.up();
-    };
-    await drag(112);
-    await expect.poll(() => width(pane)).toBe(16 * 16);
-    await page.keyboard.press("G");
-    await expect(timeline.locator('[role="option"]').last()).toBeInViewport();
-    const before = await topLine();
-
-    await drag(-464);
-
-    await expect.poll(() => width(pane)).toBe(45 * 16);
-    await expect.poll(topLine).toEqual(before);
+    const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+    const insert = db.prepare(
+      "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text) VALUES ('00000000000000000000000101', ?, ?, ?)",
+    );
+    for (const index of [1, 2, 3, 4])
+      insert.run(-index, Date.now() - index * 60_000, `- 報告 ${index}`);
+    try {
+      await readNearEndAndWiden(page);
+    } finally {
+      db.prepare(
+        "DELETE FROM timeline_reports WHERE conversation_id = '00000000000000000000000101' AND through_seq < 0",
+      ).run();
+      db.close();
+    }
   });
 });
+
+async function readNearEndAndWiden(page: Page) {
+  await page.goto("/conversations/00000000000000000000000101");
+  await expect(page.getByRole("region", { name: /^会話: / }).getByRole("textbox")).toBeFocused();
+  await page.keyboard.press(" ");
+  await page.keyboard.press("t");
+  const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
+  await expect(timeline.getByRole("listbox")).toBeFocused();
+  const pane = timeline.locator("..");
+  const topLine = () =>
+    timeline.evaluate((element) => {
+      const top = element.querySelector('[role="listbox"]')!.getBoundingClientRect().top;
+      const lines = [...element.querySelectorAll('[role="option"]')];
+      const index = lines.findIndex((line) => line.getBoundingClientRect().bottom > top + 1);
+      return { index, offset: Math.round(top - lines[index]!.getBoundingClientRect().top) };
+    });
+  const edge = page.getByRole("separator", { name: "右のウィンドウの幅" });
+  const drag = async (dx: number) => {
+    const box = (await edge.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(112);
+  await expect.poll(() => width(pane)).toBe(16 * 16);
+  await page.keyboard.press("G");
+  await expect(timeline.locator('[role="option"]').last()).toBeInViewport();
+  const before = await topLine();
+
+  await drag(-464);
+
+  await expect.poll(() => width(pane)).toBe(45 * 16);
+  await expect.poll(topLine).toEqual(before);
+}

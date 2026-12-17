@@ -13,8 +13,9 @@ import type {
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { TimelineEntry, TimelineInputComment } from "../../../../shared/progress/schema";
+import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import type { ConversationStatusLine, UsageWindows } from "../../../../shared/status-line";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "./agent-port";
 export type ConversationKind = "chat" | "triage" | "design" | "impl" | "thread";
 export type Conversation = {
@@ -24,7 +25,9 @@ export type Conversation = {
   issueId: string | null;
   parentConversationId: string | null;
   title: string;
-  provider: Provider;
+  agent: Agent;
+  apiProvider: ApiProvider | null;
+  sessionCwd?: string | null;
   sessionId: string | null;
   codexImportTools?: boolean;
   previousImportCwd?: string;
@@ -92,7 +95,13 @@ export const releaseCleanupFailure: ReleaseCleanupFailure = {
 };
 export type ConversationTimelineReader = Pick<ConversationStore, "get" | "events"> & {
   timelinePlan(id: string): TimelineEntry[];
-  latestTimelineReport(id: string): { throughSeq?: number; savedAt?: number; text?: string };
+  latestTimelineReport(id: string): {
+    throughSeq?: number;
+    savedAt?: number;
+    text?: string;
+    recap?: TimelineRecap;
+  };
+  reportTitle(id: string): string;
 };
 export interface ConversationStore extends WorktreeRestoreStore {
   clearPreviousImportCwd(id: string): void;
@@ -114,17 +123,23 @@ export interface ConversationStore extends WorktreeRestoreStore {
   workspaceSwitchSettled(attempt: WorkspaceSwitchAttempt, now: number): boolean;
   recordWorkspaceSwitch(attempt: WorkspaceSwitchAttempt, id: string, now: number): void;
   get(id: string): Conversation | null;
-  providerRevision(id: string): number;
-  providerSwitchBlocked(id: string, liveWork: boolean): string | null;
-  hasProviderTurn(id: string, revision: number): boolean;
+  agentRevision(id: string): number;
+  handoffBoundary(
+    id: string,
+  ): { seq: number; type: "agent_changed" | "session_restarted" } | undefined;
+  setApiProvider(id: string, provider: ApiProvider): void;
+  agentSwitchBlocked(id: string, liveWork: boolean): string | null;
+  hasAgentTurn(id: string, revision: number): boolean;
   historyMessages(
     id: string,
     boundary?: number,
     direction?: "before" | "from",
-  ): Iterable<import("../../../../shared/conversation/provider-handoff").HandoffMessage>;
-  resetForProvider(id: string, provider: Provider): void;
+  ): Iterable<import("../../../../shared/conversation/agent-handoff").HandoffMessage>;
+  resetForAgent(id: string, agent: Agent, provider: ApiProvider | null): void;
+  dshStatus(): import("../../../../shared/settings/settings-schema").DshStatus;
   projectOptions(id: string): {
-    provider: Provider;
+    agent: Agent;
+    apiProvider: ApiProvider | null;
     model: string | null;
     permissionMode: "bypassPermissions" | "acceptEdits" | "default";
   };
@@ -142,14 +157,23 @@ export interface ConversationStore extends WorktreeRestoreStore {
   setBackgroundWait(id: string, wait: BackgroundWait | null): void;
   events(id: string): StoredEvent[];
   readTimelineSnapshot<T>(read: (reader: ConversationTimelineReader) => T): T;
-  saveTimelineReport(id: string, throughSeq: number, at: number, text: string): boolean;
+  saveTimelineReport(
+    id: string,
+    throughSeq: number,
+    at: number,
+    text: string,
+    recap: TimelineRecap,
+  ): boolean;
   timelineChanges(
     id: string,
     events: readonly StoredEvent[],
   ): { changed: boolean; childWrites: ReadonlySet<number> };
   recorded(id: string, sdkUuid: string): boolean;
   hasLaunchTool(id: string, toolUseId: string): boolean;
-  subagentStarts(id: string, taskId: string): { agentToolUseId: string | null }[];
+  subagentStarts(
+    id: string,
+    taskId: string,
+  ): { toolUseId: string | null; agentToolUseId: string | null }[];
   addToolQuestions(id: string, result: StoredEvent): boolean;
   firstInstruction(id: string, seq: number): string | null;
   replaceTitle(id: string, from: string, to: string): boolean;
@@ -177,8 +201,8 @@ export interface ConversationStore extends WorktreeRestoreStore {
   saveRateLimit(value: unknown): void;
   statusLine(id: string): ConversationStatusLine | null;
   saveStatusLine(id: string, value: ConversationStatusLine): void;
-  usageWindows(provider: Provider): UsageWindows | null;
-  saveUsageWindows(value: UsageWindows, provider: Provider): void;
+  usageWindows(agent: Agent): UsageWindows | null;
+  saveUsageWindows(value: UsageWindows, agent: Agent): void;
   reserveRelease(id: string, token: string, milliseconds: number): void;
   clearReleaseInTransaction(id: string, token: string): Result<void, ReleaseCleanupFailure>;
   isUsageTimerRetired(id: string, lastSeq: number): boolean;

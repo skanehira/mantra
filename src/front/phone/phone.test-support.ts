@@ -68,7 +68,8 @@ export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapsho
       title: "期限を決める",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      agent: "claude",
+      apiProvider: null,
       parentConversationId: null,
       cwd: "/project",
       worktree: null,
@@ -162,9 +163,12 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     })),
     projects: vi.fn(async () => []),
     start: vi.fn(async () => ({ conversation: data.conversation })),
-    switchProvider: async (_id, provider, revision) => ({
-      provider,
-      providerRevision: revision + 1,
+    dshReady: async () => false,
+    dshModels: async () => ({ models: [], apiProviders: [] }),
+    switchAgent: async (_id, agent, revision, apiProvider) => ({
+      agent,
+      apiProvider,
+      agentRevision: revision + 1,
     }),
     renameTitle: vi.fn<ConversationApi["renameTitle"]>(async (_id, title) => {
       data.conversation = { ...data.conversation, title };
@@ -286,14 +290,6 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     api,
     recap: {
       read: vi.fn(async () => {}),
-      recent: vi.fn(async () => ({
-        questions: [],
-        pendingPermission: null,
-        draft: { exists: false },
-        counts: { stock: 0, threads: 0, activeThreads: 0, queue: 0 },
-        lastReadSeq: 0,
-        lastPosition: null,
-      })),
     },
     unsent: createUnsentStore(window.localStorage, clock),
     env,

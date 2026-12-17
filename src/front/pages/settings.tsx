@@ -1,3 +1,5 @@
+import type { DshStatus } from "../../shared/settings/settings-schema";
+import { dshUnavailable } from "../../shared/agent";
 import { useContext, useSyncExternalStore } from "react";
 import {
   harnessVersionParts,
@@ -17,7 +19,7 @@ import type { SaveField } from "../buffer/line";
 import { SettingsForm, type Group } from "../components/settings/SettingsForm";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
-import type { ProjectSection } from "../components/settings/project-section";
+import type { ProjectChoice, ProjectSection } from "../components/settings/project-section";
 import type { StartProject } from "../lib/conversation/start-modal";
 import type { ListingResource } from "../lib/inbox-store";
 import type { Route } from "../lib/routes";
@@ -27,6 +29,19 @@ import { WindowError } from "../shell/ShellBoundary";
 
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
+const dshField = "settings.dsh";
+function dshDescription({ status, path, version }: DshStatus) {
+  switch (status) {
+    case "none":
+      return "未設定 (DeepSeek Harness を選べません)";
+    case "ready":
+      return version ? `使える (${version})` : "使える";
+    case "not_built":
+      return `ビルドされていません。${path} で pnpm run build を実行してください。`;
+    case "missing":
+      return `見つかりません: ${path}`;
+  }
+}
 const harnessField = "settings.harness";
 const improvementPrefix = "settings.improvement.";
 const refreshAction = "settings.refresh";
@@ -107,10 +122,12 @@ export function SettingsPage({
   store,
   formatTime,
   projectSection,
+  projectChoices = [],
 }: {
   store: SettingsStore;
   formatTime: (at: number) => string;
   projectSection?: ProjectSection;
+  projectChoices?: readonly ProjectChoice[] | string;
 }) {
   const controller = useContext(BufferControllerContext)!;
   const { actions } = controller;
@@ -125,23 +142,25 @@ export function SettingsPage({
   );
   const saveField: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
+      if (name === dshField) return store.saveDsh(String(value).trim() || null);
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
         const key = name.slice(improvementPrefix.length);
         return store.saveImprovement({
           enabled: key === "enabled" ? value === true || value === "true" : saved.enabled,
-          provider:
-            key === "provider"
+          agent:
+            key === "agent"
               ? value === "codex"
                 ? "codex"
                 : "claude"
-              : saved.providerSaved
-                ? saved.provider
+              : saved.agentSaved
+                ? saved.agent
                 : null,
           personalRepository:
             key === "personalRepository" ? String(value).trim() : saved.personalRepository,
           personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
+          sukunaProject: key === "sukunaProject" ? String(value) || null : saved.sukunaProject,
         });
       }
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
@@ -258,6 +277,26 @@ export function SettingsPage({
       ],
     },
     {
+      heading: "DeepSeek Harness",
+      description: "手元にある DeepSeek Harness のディレクトリを指定します。",
+      rows: [
+        {
+          label: "置き場所",
+          field: {
+            name: dshField,
+            label: "置き場所",
+            type: "text",
+            value: settings.dsh.path ?? "",
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "未設定",
+            resumeSave: () => projectSection?.saves?.resume(dshField),
+          },
+          content: <p className="break-all text-muted">{dshDescription(settings.dsh)}</p>,
+        },
+      ],
+    },
+    {
       heading: "改善",
       description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",
       rows: [
@@ -292,10 +331,10 @@ export function SettingsPage({
         {
           label: "改善の AI",
           field: {
-            name: `${improvementPrefix}provider`,
+            name: `${improvementPrefix}agent`,
             label: "改善の AI",
             type: "choice",
-            value: settings.improvement.provider,
+            value: settings.improvement.agent,
             options: [
               { value: "claude", label: "Claude Code" },
               { value: "codex", label: "Codex" },
@@ -327,6 +366,24 @@ export function SettingsPage({
             emptyLabel: "リポジトリ全体",
           },
         },
+        typeof projectChoices === "string"
+          ? { label: "sukuna のプロジェクト", content: projectChoices }
+          : {
+              label: "sukuna のプロジェクト",
+              field: {
+                name: `${improvementPrefix}sukunaProject`,
+                label: "sukuna のプロジェクト",
+                type: "choice",
+                value: projectChoices.some(({ id }) => id === settings.improvement.sukunaProject)
+                  ? settings.improvement.sukunaProject!
+                  : "",
+                options: [
+                  { value: "", label: "選ばない" },
+                  ...projectChoices.map((project) => ({ value: project.id, label: project.name })),
+                ],
+                editable: true,
+              },
+            },
       ],
     },
     {
@@ -357,13 +414,21 @@ export function SettingsPage({
         ? fields[id].options?.map((option) => option.label).join(" ")
         : undefined,
     content:
-      id === "model"
-        ? projectSection?.notes.map((note) => (
-            <p className="text-wait" key={note}>
-              {note}
-            </p>
-          ))
-        : undefined,
+      id === "agent" && settings.dsh.status !== "ready" ? (
+        <p className="text-muted">{dshUnavailable}</p>
+      ) : id === "apiProvider" ? (
+        projectSection?.providerNotes?.map((note) => (
+          <p key={note} className="text-wait">
+            {note}
+          </p>
+        ))
+      ) : id === "model" ? (
+        projectSection?.notes.map((note) => (
+          <p className="text-wait" key={note}>
+            {note}
+          </p>
+        ))
+      ) : undefined,
   });
   const management =
     projectSection?.management.map((item) => actionRow(item.action, item.label, item.danger)) ?? [];
@@ -372,7 +437,7 @@ export function SettingsPage({
         {
           heading: "AI の実行",
           description: "次に開始または再開する会話と自動フローに適用します。",
-          rows: ["provider", "model", "permissionMode"].map(field),
+          rows: ["agent", "apiProvider", "model", "permissionMode"].map(field),
         },
         {
           heading: "自動フロー",
