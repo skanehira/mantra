@@ -11,7 +11,7 @@ function measured(lines: string[]): [string, { bold: boolean; mono: boolean }][]
     return text.length;
   };
   const doc = Text.of(lines);
-  markdownRanges(doc, 0, 0, doc.length, { width });
+  markdownRanges(doc, new Set(), 0, doc.length, { width });
   return calls;
 }
 
@@ -23,7 +23,7 @@ describe("表のセルの幅の測り方", () => {
     ['[x<br>**abc**](  url  "説明" )', "abc"],
   ])("改行を含む %s は、隠す記号を除いた最も広い行の幅で出す", (source, widest) => {
     const doc = Text.of(["| x |", "| --- |", `| ${source} |`]);
-    const ranges = markdownRanges(doc, 0, 0, doc.length, { width: (text) => text.length });
+    const ranges = markdownRanges(doc, new Set(), 0, doc.length, { width: (text) => text.length });
     const cell = ranges.find(
       ({ from, value }) =>
         from >= doc.line(3).from && value.spec.class?.includes("cm-file-table-cell"),
@@ -53,7 +53,7 @@ describe("表のセルの幅の測り方", () => {
 
   it("使える幅より広い表は、短い列の幅を保ち、長い列だけを縮める", () => {
     const doc = Text.of(["| a | b |", "| --- | --- |", `| 短 | ${"長".repeat(40)} |`]);
-    const ranges = markdownRanges(doc, 0, 0, doc.length, {
+    const ranges = markdownRanges(doc, new Set(), 0, doc.length, {
       width: (text) => text.length,
       available: 20,
     });
@@ -128,22 +128,23 @@ describe("ファイルのプレビューの表の行", () => {
     view = null;
   });
 
-  function open(lines: string[], cursorLine: number): HTMLElement[] {
+  function open(lines: string[], selectedLine: number): HTMLElement[] {
     const parent = document.createElement("div");
     document.body.append(parent);
     const doc = Text.of(lines);
+    const selected = doc.line(selectedLine);
     view = new EditorView({
       parent,
       state: EditorState.create({
         doc,
-        selection: { anchor: doc.line(cursorLine).from },
+        selection: { anchor: selected.from, head: selected.to },
         extensions: [markdownPreview],
       }),
     });
     return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
   }
 
-  it("見出しと本文のセルで改行し、カーソルの行と表の外ではタグをそのまま出す", () => {
+  it("見出しと本文のセルで改行し、選択がかかる行と表の外ではタグをそのまま出す", () => {
     const source = "| 記録<br/>詳細 |";
     const [outside, , head, , active, body] = open(
       ["前<br>後", "", "| 段<br>手順 |", "| --- |", source, "| **一<br/>二**<BR />三 |"],
@@ -164,7 +165,7 @@ describe("ファイルのプレビューの表の行", () => {
       ...(line.getAttribute("style") ?? "").matchAll(new RegExp(`${property}:\\s*([^;]+)`, "g")),
     ].map((match) => match[1].trim());
 
-  it("見出しの上と区切りと各行の下に表の幅の線を引き、カーソルの行には引かない", () => {
+  it("見出しの上と区切りと各行の下に表の幅の線を引き、選択がかかる行には引かない", () => {
     const lines = open(
       ["| 見出し | 説明 |", "| --- | --- |", "| 1 | 長い説明 |", "| 2 | 二 |", "| 3 | 三 |"],
       4,
@@ -187,7 +188,7 @@ describe("ファイルのプレビューの表の行", () => {
 
   it("引用の中の表の行は、引用の縦の線を残したまま、文の頭から横線を引く", () => {
     const [, head, rule, body] = open(
-      ["カーソルの行", "> | a | b |", "> | --- | --- |", "> | c | d |"],
+      ["選んだ行", "> | a | b |", "> | --- | --- |", "> | c | d |"],
       1,
     );
     const bar = "calc(var(--line-pad, 0px) + 0.25em) 0";
@@ -211,7 +212,7 @@ describe("ファイルのプレビューの表の行", () => {
 describe("引用の中の表", () => {
   it("区切りの行の寄せ方で寄せ、空のセルを足さない", () => {
     const doc = Text.of(["> | a | b |", "> | --- | --: |", "> | c | d |"]);
-    const ranges = markdownRanges(doc, 0, 0, doc.length, { width: (text) => text.length });
+    const ranges = markdownRanges(doc, new Set(), 0, doc.length, { width: (text) => text.length });
     const cells = ranges.filter((range) =>
       String(range.value.spec.class ?? "").includes("cm-file-table-cell"),
     );

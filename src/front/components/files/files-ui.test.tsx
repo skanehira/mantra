@@ -1274,16 +1274,17 @@ test("x で開くのが 404 のほかの理由で失敗すると、その文を�
   }
 });
 
-test("（US-077）Markdownは整えた表示で開き、記号はカーソル行にだけ出る", async () => {
+test("（US-077）Markdownは整えた表示で開き、記号は選択がかかる行にだけ出る", async () => {
   const app = mount({}, "/conversations/c1/file?path=README.md&line=3");
   try {
     const file = await buffer(/README.md.*読み取り専用/, "**bold**");
     const lines = () =>
       Array.from(file.contentDOM.querySelectorAll(".cm-line"), (line) => line.textContent);
-    const preview = ["Intro", "", "A **bold** word.", "[画像: diagram]"];
+    const preview = ["Intro", "", "A bold word.", "[画像: diagram]"];
     expect(caret(file)).toMatchObject({ line: 3 });
     await waitFor(() => expect(lines()).toEqual(preview));
     select(file, "# Intro");
+    key(file, "v");
     await waitFor(() =>
       expect(lines()).toEqual(["# Intro", "", "A bold word.", "[画像: diagram]"]),
     );
@@ -1328,7 +1329,7 @@ test("（US-077）画像の記法を含む Markdown のファイルを開くと�
       ["変更前", "/api/conversations/c1/files/image?path=docs%2Fguide%2Fimages%2Fbefore.png", null],
       ["変更後", "/api/local-images?path=%2FUsers%2Fme%2F.cache%2Fafter.png", null],
     ]);
-    expect(lineTexts().slice(0, 3)).toEqual(["# 手順", "[画像: 変更前] [画像: 変更後]", "次の行"]);
+    expect(lineTexts().slice(0, 3)).toEqual(["手順", "[画像: 変更前] [画像: 変更後]", "次の行"]);
     const cellImage = file.contentDOM.querySelector<HTMLImageElement>(
       '.cm-md-cell-image img[alt="表"]',
     )!;
@@ -1747,7 +1748,7 @@ test.each(["通知", "再接続"])(
   },
 );
 
-test("自動リンクはカーソル行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
+test("自動リンクは選択がかかる行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
   const content = [
     "# Links",
     "<https://fixture.test/docs>",
@@ -1771,8 +1772,10 @@ test("自動リンクはカーソル行以外で山括弧を隠し、インラ�
     expect(rendered()[3].textContent).toBe("読む");
     expect(rendered()[4].textContent).toBe("参照リンク");
     select(file, "<https://fixture.test/docs>");
+    key(file, "v");
     expect(caret(file).line).toBe(2);
     expect(rendered()[1].textContent).toBe("<https://fixture.test/docs>");
+    key(file, "Escape");
     select(file, "# Links");
     expect(caret(file).line).toBe(1);
     expect(

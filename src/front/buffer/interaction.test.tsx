@@ -113,6 +113,27 @@ function register(controller: BufferController, name: string, run = vi.fn(), ext
   return run;
 }
 
+it.each([{ shape: "隠した記号の無い行", rows: ["前の行", "  plain 行"], line: 1, column: 2 }])(
+  "（US-024）:<数> で Markdown の $shape へ移ると、行頭の空白を除いた最初の見えている文字に置く",
+  async ({ rows, line: expected, column }) => {
+    const controller = new BufferController();
+    const { views } = mount(
+      controller,
+      rows.map((text) => ({ kind: "text" as const, text, seq: 1, markdown: true })),
+    );
+    const view = views[1];
+
+    await act(() => controller.command("2"));
+
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    expect({ line: line.number - 1, column: head - line.from }).toEqual({
+      line: expected,
+      column,
+    });
+  },
+);
+
 it("Vim検索の入力欄はフォーカスを保ち、検索のEnterでは行を開かない", () => {
   const navigate = vi.fn();
   const controller = new BufferController({ navigate });
@@ -2859,7 +2880,7 @@ describe("本文の Web リンク", () => {
     "markdown-file",
     "project-markdown-file",
   ])(
-    "（US-077）%s ではリンク名と表示中の URL を go で開き、回数が付いても一つだけ開く",
+    "（US-077）%s では Normal モードのカーソルの行でもリンク名だけを出し、go で開き、回数が付いても一つだけ開く",
     async (name) => {
       const openLink = vi.fn();
       const file = name.endsWith("markdown-file");
@@ -2873,11 +2894,11 @@ describe("本文の Web リンク", () => {
         within(view.contentDOM)
           .getAllByRole("link")
           .map((node) => node.textContent),
-      ).toEqual(["操作ガイド", url]);
+      ).toEqual(["操作ガイド"]);
       await act(async () => {
         for (const token of "gol3go7lgovgo") key(view, token);
       });
-      expect(openLink.mock.calls).toEqual([[url], [url]]);
+      expect(openLink.mock.calls).toEqual([[url], [url], [url]]);
     },
   );
 
@@ -3027,6 +3048,7 @@ describe("本文の Web リンク", () => {
       handle.replaceAll([{ ...answer, text: text.replace("guide", "other") }]);
       fireEvent.mouseUp(view.contentDOM, { detail: 1 });
     });
+    await act(async () => key(view, "v"));
     expect(
       within(view.contentDOM).getByRole("link", { name: "https://example.com/other" }),
     ).toBeVisible();

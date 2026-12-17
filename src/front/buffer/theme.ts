@@ -54,6 +54,8 @@ export const STRONG = "cm-strong";
 export const MARK_GUTTER = "cm-mark-gutter";
 export const VISUAL_CHAR = "cm-buffer-visual-char";
 export const STEADY_CURSOR = "cm-buffer-steady-cursor";
+export const CONCEALED_CURSOR = "cm-buffer-concealed-cursor";
+export const CURSOR_LETTER = "--cm-buffer-cursor-letter";
 export const VISUAL_SELECTION = "cm-buffer-visual-selection";
 export const VISUAL_LINE_END_CURSOR = "cm-buffer-visual-line-end-cursor";
 export const QUOTE_LINE = "cm-quote-line";
@@ -441,6 +443,20 @@ function createBufferTheme(side: BufferSide): Extension {
       outline: "none !important",
       color: "inherit !important",
     },
+    [`.${CONCEALED_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary`]: {
+      color: "transparent !important",
+    },
+    [`&.cm-focused > .cm-scroller.${CONCEALED_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary::after`]:
+      {
+        content: `var(${CURSOR_LETTER})`,
+        position: "absolute",
+        top: "0",
+        left: "0",
+        height: "100%",
+        background: "inherit",
+        borderRadius: "inherit",
+        color: "var(--color-surface)",
+      },
     ".cm-vim-panel": {
       backgroundColor: "var(--color-surface)",
       borderTop: "1px solid var(--color-line)",

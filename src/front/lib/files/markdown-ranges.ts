@@ -78,10 +78,11 @@ export function plainDoc(text: string): MarkdownDoc {
 
 export function markdownSpans(
   doc: MarkdownDoc,
-  active: number,
+  reveal: ReadonlySet<number>,
   from: number,
   to: number,
   tree: MarkdownTree = markdown.parse(doc.sliceString(from, to)),
+  window?: { from: number; to: number },
 ): MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
   const hide = (from: number, to: number, image?: MarkdownNode) => {
@@ -89,7 +90,7 @@ export function markdownSpans(
       const line = doc.line(number);
       const start = Math.max(line.from, from);
       const end = Math.min(line.to, to);
-      if (number !== active && start < end) {
+      if (!reveal.has(number) && start < end) {
         ranges.push(
           image
             ? { kind: "hide", from: start, to: end, image }
@@ -105,13 +106,18 @@ export function markdownSpans(
 
   const offset = from;
   tree.iterate({
+    from: window ? window.from - offset : 0,
+    to: window ? window.to - offset : tree.length,
     enter(ref) {
       const name = ref.name;
       const from = ref.from + offset;
       const to = ref.to + offset;
       if (name === "HTMLBlock") return false;
       if (name === "HTMLTag") {
-        if (isCellBreak(ref.node, doc.sliceString(from, to)) && doc.lineAt(from).number !== active)
+        if (
+          isCellBreak(ref.node, doc.sliceString(from, to)) &&
+          !reveal.has(doc.lineAt(from).number)
+        )
           ranges.push({ kind: "cell-break", from, to });
         return false;
       }
@@ -153,7 +159,7 @@ export function markdownSpans(
         }
       } else if (name === "HorizontalRule") {
         const line = doc.lineAt(from);
-        if (line.number !== active)
+        if (!reveal.has(line.number))
           ranges.push({
             kind: "line",
             at: line.from,

@@ -244,7 +244,7 @@ function markdownLines(
   doc: MarkdownDoc,
   tables: SourceTable[],
 ): MarkdownLine[] {
-  const spans = markdownSpans(doc, 0, 0, text.length, tree);
+  const spans = markdownSpans(doc, new Set(), 0, text.length, tree);
   const links = markdownLinks(text, { tree });
   const slice = (from: number, to: number) => text.slice(from, to);
   const hidden: Interval[] = [];
