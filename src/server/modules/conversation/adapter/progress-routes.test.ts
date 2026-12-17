@@ -1305,6 +1305,11 @@ it("購読が無くても定期レポートを保存し、空の生成結果は�
       { at: 1, text: "移行した報告" },
     ];
     await expect.poll(reports).toEqual(first);
+    expect(
+      database.sqlite
+        .prepare("SELECT conversation_id FROM completion_usage WHERE purpose='timeline_report'")
+        .all(),
+    ).toEqual([{ conversation_id: conversationId }]);
     await send("次", 2);
     await clock.advance(180_000);
     expect(await reports()).toEqual(first);

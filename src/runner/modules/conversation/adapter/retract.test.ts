@@ -1,3 +1,4 @@
+import { completion } from "../../../../test/completion";
 import { afterEach, expect, it } from "vite-plus/test";
 import {
   createTempHome,
@@ -609,7 +610,7 @@ it("最初の発言の題名の要約が返る前にその発言を取り消す�
     agent: {
       complete: () =>
         new Promise((resolve) => {
-          reply = (text) => resolve(ok({ text, inputTokens: 0, outputTokens: 0 }));
+          reply = (text) => resolve(ok(completion(text)));
         }),
     },
     clock: f.clock,

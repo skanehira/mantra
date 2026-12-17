@@ -1,9 +1,11 @@
+import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
 import { issueFixture } from "../../../server/modules/issue/test-support";
 import {
   conversationEvents,
+  completionUsage,
   conversations,
   lessonCandidates,
   lessons,
@@ -111,8 +113,7 @@ const state = () =>
   f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()?.value;
 const scanned = () => f.db.select().from(lessonScans).orderBy(lessonScans.conversationId).all();
 const candidates = () => f.db.select().from(lessonCandidates).all();
-const reply = (data: unknown) =>
-  ok({ text: JSON.stringify(data), inputTokens: 0, outputTokens: 0 });
+const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
 const groupSize = 2;
 const fullGroup = <T>(item: T) => Array.from({ length: groupSize }, () => item);
 const proposal = {
@@ -301,6 +302,19 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
   f.runner.lessons.start();
   await f.runner.lessons.idle();
   expect(candidates().map((item) => item.conversationId)).toEqual(["early", "t", "late"]);
+  expect(
+    f.db
+      .select({ purpose: completionUsage.purpose, id: completionUsage.conversationId })
+      .from(completionUsage)
+      .orderBy(completionUsage.purpose, completionUsage.conversationId)
+      .all(),
+  ).toEqual([
+    { purpose: "lesson_consolidate", id: null },
+    { purpose: "lesson_consolidate", id: null },
+    { purpose: "lesson_extract", id: "early" },
+    { purpose: "lesson_extract", id: "late" },
+    { purpose: "lesson_extract", id: "t" },
+  ]);
   expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
     ["lesson_extract", "claude", "medium"],
     ["lesson_extract", "claude", "medium"],
@@ -1081,7 +1095,17 @@ it.each(["会話を削除", "プロジェクトの登録を解除"])(
       scans: scanned(),
       items: candidates(),
       state: state(),
-    }).toEqual({ calls: ["lesson_extract"], scans: [], items: [], state: undefined });
+      usage: f.db
+        .select({ purpose: completionUsage.purpose, id: completionUsage.conversationId })
+        .from(completionUsage)
+        .all(),
+    }).toEqual({
+      calls: ["lesson_extract"],
+      scans: [],
+      items: [],
+      state: undefined,
+      usage: [{ purpose: "lesson_extract", id: change === "会話を削除" ? null : "a" }],
+    });
   },
 );
 

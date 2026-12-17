@@ -402,7 +402,7 @@ it.each([
   ["large", "xhigh", "lesson_consolidate"],
   ["large", "xhigh", "harness_diff"],
 ] as const)(
-  "1 回きりの %s は effort %s で %s の原文を送り、最後の文を返す",
+  "1 回きりの %s は effort %s で %s の原文を送り、最後の文と最後の累計を返す",
   async (size, effort, purpose) => {
     const prompt =
       purpose === "title"
@@ -437,8 +437,23 @@ it.each([
           });
           notify(events, "item/completed", { item: { type: "unknown" } });
         }
+        if (purpose === "title") {
+          const first = {
+            inputTokens: 20,
+            cachedInputTokens: 5,
+            outputTokens: 2,
+            cacheWriteInputTokens: 3,
+          };
+          notify(events, "thread/tokenUsage/updated", {
+            tokenUsage: { total: first, last: first, modelContextWindow: 100 },
+          });
+        }
         notify(events, "thread/tokenUsage/updated", {
-          tokenUsage: { total: usage, last: usage, modelContextWindow: 100 },
+          tokenUsage: {
+            total: { ...usage, cacheWriteInputTokens: 11 },
+            last: usage,
+            modelContextWindow: 100,
+          },
         });
         notify(events, "turn/completed", {
           turn: { id: "turn", status: "completed", durationMs: 10 },
@@ -458,7 +473,17 @@ it.each([
           title: "Title",
         })
       )._unsafeUnwrap(),
-    ).toEqual({ text: "New title", inputTokens: 38, outputTokens: 13 });
+    ).toEqual({
+      text: "New title",
+      model: "default-model",
+      usage: {
+        inputTokens: 38,
+        outputTokens: 13,
+        cacheCreationInputTokens: 11,
+        cacheReadInputTokens: 20,
+      },
+      costUsd: null,
+    });
     expect(connections[0].calls).toContainEqual({
       method: "thread/start",
       params: expect.objectContaining({
@@ -557,7 +582,17 @@ it.each([
       { method: "error", params: { ...params, threadId: "other" } },
       { method: "error", params: { ...params, turnId: "other" } },
     ]);
-    expect(result._unsafeUnwrap()).toEqual({ text, inputTokens: 0, outputTokens: 0 });
+    expect(result._unsafeUnwrap()).toEqual({
+      text,
+      model: "default-model",
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+      costUsd: null,
+    });
     expect(warnings).toEqual([]);
   },
 );
@@ -2344,7 +2379,17 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
     notify(events, "turn/completed", {
       turn: { id: "turn", status: "completed", durationMs: 31000 },
     });
-    expect((await result)._unsafeUnwrap()).toEqual({ text: "[]", inputTokens: 0, outputTokens: 0 });
+    expect((await result)._unsafeUnwrap()).toEqual({
+      text: "[]",
+      model: null,
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+      costUsd: null,
+    });
     const sent = calls
       .filter((c) => c.method === "turn/start" || c.method === "thread/start")
       .map((c) => JSON.parse(JSON.stringify(c.params)));
@@ -2354,5 +2399,71 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
     ]);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("起動した子の最後の累計だけを終了に写し、親の番には加えない", async () => {
+  const { agent, connections } = setup({});
+  const session = agent.open(settings);
+  try {
+    await session.initialized?.();
+    const { events } = connections[0];
+    const item = {
+      type: "collabAgentToolCall",
+      status: "completed",
+      receiverThreadIds: ["child", "silent"],
+    };
+    notify(events, "turn/started", { turn: { id: "turn" } });
+    notify(events, "item/completed", {
+      item: { ...item, id: "start", tool: "spawnAgent", prompt: "check" },
+    });
+    for (const [threadId, total] of [
+      [
+        "child",
+        { inputTokens: 10, cachedInputTokens: 5, outputTokens: 1, cacheWriteInputTokens: 2 },
+      ],
+      ["thread", { ...usage, cacheWriteInputTokens: 4 }],
+      ["child", { ...usage, inputTokens: 90, cacheWriteInputTokens: 4 }],
+    ] as const) {
+      notify(events, "thread/tokenUsage/updated", {
+        threadId,
+        tokenUsage: { total, last: usage, modelContextWindow: 100 },
+      });
+    }
+    notify(events, "item/completed", { item: { ...item, id: "close", tool: "closeAgent" } });
+    notify(events, "turn/completed", { turn: { id: "turn", status: "completed", durationMs: 10 } });
+    const results = [];
+    for await (const event of session.output) {
+      if (event.kind === "subagent_ended")
+        results.push({ task: event.taskId, tokens: event.tokens });
+      if (event.kind === "turn_end") {
+        results.push({ task: "thread", tokens: event.usage });
+        break;
+      }
+    }
+    expect(results).toEqual([
+      {
+        task: "child",
+        tokens: {
+          agent: "codex",
+          inputTokens: 70,
+          outputTokens: 13,
+          cacheCreationInputTokens: 4,
+          cacheReadInputTokens: 20,
+        },
+      },
+      { task: "silent", tokens: undefined },
+      {
+        task: "thread",
+        tokens: {
+          inputTokens: 38,
+          outputTokens: 13,
+          cacheCreationInputTokens: 0,
+          cacheReadInputTokens: 20,
+        },
+      },
+    ]);
+  } finally {
+    session.close();
   }
 });

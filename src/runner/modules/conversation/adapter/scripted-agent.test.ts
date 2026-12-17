@@ -78,7 +78,17 @@ describe("台本型の AI", () => {
         { match: "hi", steps: [{ text: "wrong" }] },
       ],
       fallback: [{ hold: true }],
-      completions: [{ purpose: "recap", match: "memo", text: "summary" }],
+      completions: [
+        { purpose: "recap", match: "note", text: "short" },
+        {
+          purpose: "recap",
+          match: "memo",
+          text: "summary",
+          usage: { input: 3, output: 4, cacheCreation: 5, cacheRead: 6 },
+          model: "model",
+          costUsd: 0.12,
+        },
+      ],
     });
     const session = agent.open(params);
     const iterator = session.output[Symbol.asyncIterator]();
@@ -110,7 +120,42 @@ describe("台本型の AI", () => {
         purpose: "recap",
         title: "要約",
       }),
-    ).toEqual({ value: { text: "summary", inputTokens: 0, outputTokens: 0 } });
+    ).toEqual({
+      value: {
+        text: "summary",
+        model: "model",
+        costUsd: 0.12,
+        usage: {
+          inputTokens: 3,
+          outputTokens: 4,
+          cacheCreationInputTokens: 5,
+          cacheReadInputTokens: 6,
+        },
+      },
+    });
+    expect(
+      await agent.complete({
+        apiProvider: null,
+        agent: "claude",
+        model: "small",
+        prompt: "note",
+        system: "",
+        purpose: "recap",
+        title: "要約",
+      }),
+    ).toEqual({
+      value: {
+        text: "short",
+        model: null,
+        costUsd: null,
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheCreationInputTokens: 0,
+          cacheReadInputTokens: 0,
+        },
+      },
+    });
     session.close();
   });
 

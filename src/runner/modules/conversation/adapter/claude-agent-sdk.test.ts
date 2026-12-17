@@ -125,14 +125,20 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
             yield {
               type: "assistant",
               uuid: "a",
-              message: { content: [{ type: "text", text: "要約" }] },
+              message: { model: "haiku-4", content: [{ type: "text", text: "要約" }] },
             };
             yield {
               type: "result",
               subtype:
                 mode === "result" || mode === "usage-limit" ? "error_during_execution" : "success",
               is_error: mode === "result" || mode === "result-flag" || mode === "usage-limit",
-              usage: { input_tokens: 12, output_tokens: 34 },
+              usage: {
+                input_tokens: 12,
+                output_tokens: 34,
+                cache_creation_input_tokens: 56,
+                cache_read_input_tokens: 78,
+              },
+              total_cost_usd: 0.05,
               errors: ["API失敗"],
             };
           },
@@ -158,7 +164,17 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
     expect({ result: result.isOk() ? result.value : result.error, closed }).toEqual({
       result:
         mode === "success"
-          ? { text: "要約", inputTokens: 12, outputTokens: 34 }
+          ? {
+              text: "要約",
+              model: "haiku-4",
+              usage: {
+                inputTokens: 12,
+                outputTokens: 34,
+                cacheCreationInputTokens: 56,
+                cacheReadInputTokens: 78,
+              },
+              costUsd: 0.05,
+            }
           : {
               message: mode === "startup" ? "起動失敗" : mode === "stream" ? "受信失敗" : "API失敗",
               kind:
@@ -226,7 +242,17 @@ it("Claude の最後の発言は同じ ID の本文だけを届いた順に連�
     { type: "assistant", parent_tool_use_id: "child", error: null, message: null },
     successResult,
   ]);
-  expect(result._unsafeUnwrap()).toEqual({ text: clearVerdict, inputTokens: 12, outputTokens: 34 });
+  expect(result._unsafeUnwrap()).toEqual({
+    text: clearVerdict,
+    model: null,
+    usage: {
+      inputTokens: 12,
+      outputTokens: 34,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+    },
+    costUsd: 0,
+  });
 });
 
 const clearAssistant = {

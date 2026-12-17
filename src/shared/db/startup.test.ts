@@ -381,7 +381,7 @@ describe("起動の処理", () => {
       if (!result.isOk()) throw new Error("起動に失敗しました");
       const opened = result.value;
       try {
-        expect(tableNames(opened.sqlite)).toHaveLength(28);
+        expect(tableNames(opened.sqlite)).toHaveLength(29);
         expect(
           [directories.data, directories.state, directories.runtime].map(
             (directory) => statSync(directory).mode & 0o777,

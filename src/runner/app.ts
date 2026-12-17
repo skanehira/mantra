@@ -71,6 +71,12 @@ import {
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
 import { DshAcp } from "./modules/conversation/adapter/dsh-acp";
+import {
+  type CompletionUsage,
+  recordCompletionUsage,
+  recordingAgent,
+} from "./modules/conversation/usecase/record-completion-usage";
+import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
 import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
@@ -142,7 +148,22 @@ export async function startRunnerApp(options: {
         : undefined;
     let histories =
       options.cliHistories ?? scriptedCliHistories(script?.cli_sessions ?? [], randomUUID);
-    const agent: AgentPort = options.agent ?? (script ? new ScriptedAgent(script) : realAgents());
+    const usageRecorder = {
+      id: ulid,
+      now: () => clock.now(),
+      save: (row: CompletionUsage, cutoff: number) => saveCompletionUsage(database.db, row, cutoff),
+      failed: (error: unknown) =>
+        log({
+          component: "runner.agent",
+          level: "warn",
+          message: "アプリの AI 呼び出しの利用量を保存できませんでした。",
+          error,
+        }),
+    };
+    const agent = recordingAgent(
+      options.agent ?? (script ? new ScriptedAgent(script) : realAgents()),
+      usageRecorder,
+    );
     function realAgents() {
       const claude = new ClaudeAgentSdk(
         undefined,
@@ -362,7 +383,9 @@ export async function startRunnerApp(options: {
     });
     const titles = new TitleSummaries({
       store: runtime.store,
-      agent: options.titleAgent ?? agent,
+      agent: options.titleAgent
+        ? { complete: recordCompletionUsage(options.titleAgent, usageRecorder) }
+        : agent,
       clock,
       changed: (id) =>
         changes.publish({ kind: "conversation_parts", conversation_id: id, parts: ["title"] }),

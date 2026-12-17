@@ -213,8 +213,6 @@ async function headless(options: Options, params: CompleteParams) {
       model: route.model,
       usage,
       costUsd: null,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
     };
   } finally {
     clear();

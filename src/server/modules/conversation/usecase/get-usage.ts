@@ -15,5 +15,10 @@ export type UsageDependencies = {
 
 export function getUsage(deps: UsageDependencies, workspaceId?: string): UsageReport {
   const now = deps.now();
-  return deps.read(now - usagePeriod, now, (records) => summarizeUsage(records, now), workspaceId);
+  return deps.read(
+    now - usagePeriod,
+    now,
+    (records) => summarizeUsage(records, now, workspaceId === undefined),
+    workspaceId,
+  );
 }

@@ -170,7 +170,10 @@ export interface ConversationStore extends WorktreeRestoreStore {
   ): { changed: boolean; childWrites: ReadonlySet<number> };
   recorded(id: string, sdkUuid: string): boolean;
   hasLaunchTool(id: string, toolUseId: string): boolean;
-  subagentStarts(id: string, taskId: string): { agentToolUseId: string | null }[];
+  subagentStarts(
+    id: string,
+    taskId: string,
+  ): { toolUseId: string | null; agentToolUseId: string | null }[];
   addToolQuestions(id: string, result: StoredEvent): boolean;
   firstInstruction(id: string, seq: number): string | null;
   replaceTitle(id: string, from: string, to: string): boolean;
