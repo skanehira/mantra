@@ -106,7 +106,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 | 新しい会話の接続先とモデル | ACP の設定の行 (`id: acp`) の `config.provider` と `config.model` に、会話の API プロバイダーの dsh の接続先とモデルを書く。dsh は 2 つの両方を求める。モデルの決め方は「API プロバイダーとモデルの写し方」に従う。モデルの一覧を取る起動では書かない (`features/agent.md`「モデルの一覧」) |
 | 主の AI の権限 | ACP の設定を読むときに「許可の扱い」の処理を登録する。モデルの一覧を取る起動では指示を送らないので登録しない |
 | クラウドの接続先のキーの名前 | dsh の設定に接続先 `ollama-cloud` の定義が無いときだけ、`apiKeyEnv` に `OLLAMA_CLOUD_API_KEY` を指定する。`deepseek-official` は dsh の既定 (`DEEPSEEK_API_KEY`) のままにし、書かない |
-| ハーネスのスキルの置き場所 | ハーネスの版があれば、スキルの設定の行 (`id: skill-filesystem`) の `config.customSkillDirs` を `[<ランタイムのディレクトリ>/skills]` にする (下の「ハーネスの渡し方」)。この行を上書きすると、`~/.dsh` に書いた同じ行の設定は置き換わる |
+| スキルの置き場所 | スキルの設定の行 (`id: skill-filesystem`) の `config.customSkillDirs` を `[<ランタイムのディレクトリ>/skills, ...Claude Code のプラグインのスキルの置き場所]` にする (下の「ハーネスの渡し方」「Claude Code のプラグインのスキル」)。ハーネスの版が無いときは、Claude Code のプラグインの置き場所だけで、置き場所が 1 つも無ければこの行を書かない。この行を上書きすると、`~/.dsh` に書いた同じ行の設定は置き換わる |
 | 追加の指示 | システムプロンプトの設定の行 (`id: system-prompt`) の `config.personaSuffix` に、`OpenParams.appendSystemPrompt` を書く。この値はテンプレートで、`{{` は変数として読まれるので、`{{` は `{ {` に置き換えて書く。この行を上書きすると、同じ行の設定がまるごと置き換わる。そのため、ACP のプロファイルの既定の `personaPrefix` (`You are a coding agent powered by the {{model}} model.`) も同じ行に書き直す |
 
 - dsh は `llm-pi-ai` の `config` 全体を置き換える。そのため、モデルの一覧、会話、ヘッドレスのどの起動でも、dsh の YAML 式 (`!!js`) で元の設定を読み込む。式に指示やキーの値を埋め込まない
@@ -178,7 +178,7 @@ Claude Code と Codex の `acceptEdits` は、作業ディレクトリの中の�
 | 利用量の問い合わせ | 問い合わせない。`usageWindows()` は `available` を偽で返す |
 | モデルの表示名と思考 | `configOptions` の `model` の現在の値の表示名を表示名にする。思考は null、fast mode は偽にする |
 | effort | `configOptions` の `reasoning_effort` の現在の値を `effort` の出力にする |
-| 一覧だけを取る呼び出し | プロセスを起動しない。ランナーが、dsh がスキルを探す置き場所の `SKILL.md` を読み、`name` と `description` を `{ name, description }` にする。置き場所は、プロジェクトの根 (`cwd` から上にたどって最初に `.git` があるディレクトリ) の `.dsh/skills` と `.agents/skills`、渡すハーネスの `<ランタイムのディレクトリ>/skills`、`~/.dsh/skills`、`~/.agents/skills` である。同じ名前は、この順で先のものを使う |
+| 一覧だけを取る呼び出し | プロセスを起動しない。ランナーが、dsh がスキルを探す置き場所の `SKILL.md` を読み、`name` と `description` を `{ name, description }` にする。置き場所は、プロジェクトの根 (`cwd` から上にたどって最初に `.git` があるディレクトリ) の `.dsh/skills` と `.agents/skills`、渡すハーネスの `<ランタイムのディレクトリ>/skills`、Claude Code のプラグインの `skills` (下の「Claude Code のプラグインのスキル」)、`~/.dsh/skills`、`~/.agents/skills` である。同じ名前は、この順で先のものを使う |
 | 開いている実行の一覧 | 同じく、置き場所の `SKILL.md` を読む |
 | 1 回きりの呼び出し | 下の「1 回きりの呼び出し」 |
 | 閉じる | 標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る。設定の層のファイルを消す |
@@ -254,6 +254,20 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 - プリセットの層は sukuna の層より前に渡す。sukuna の層は、プリセットの層と同じ行を書かない
 - 端末の dsh は、ハーネスの行を `acp` 以外のプロファイルの層に書く (skanehira/harness の `docs/DESIGN.md`「ランタイムへの配り方」)。`acp` のプロファイルには端末用のハーネスが入らないので、sukuna が渡すプリセットと重ならない
 - ランタイムのディレクトリが無い古い版では、`customSkillDirs` に `<版のディレクトリ>/skills` を渡し、プリセットの層は渡さない。サブエージェントは使えない
+
+### Claude Code のプラグインのスキル
+
+frontend-design のような、Claude Code だけに入れたプラグインのスキルも、dsh の会話で使えるようにする。
+
+- 置き場所は `~/.claude` (`CLAUDE_CONFIG_DIR` があればそこ) の `plugins/cache/<マーケット>/<プラグイン>/<版>` である。dsh は置き場所の直下と `<名前>/SKILL.md` の 2 階層だけを読むので、この版のディレクトリの下の `skills` を `customSkillDirs` に渡す
+- 渡す版は、古い版の印 (`.orphaned_at`) が無い版だけにする。Claude Code は版を入れ替えても前の版を消さず、`plugins/cache` の版のディレクトリに `.orphaned_at` を置いて古い版にする。印の無い版がそのプラグインの最新版で、`installed_plugins.json` に書かれた版とも一致する。古い版まで渡すと、一覧と実行で古い版・新しい版の同じ名前が重なる
+- 一覧の呼び出しは、同じ `skills` を読む。置き場所は名前順に並べ、一覧と実行で同じ名前が勝つようにする
+- `~/.claude` の置き場所はハーネスのスキルより後、`~/.dsh` と `~/.agents` より前にする。ハーネスに同じ名前があればハーネスのスキルを先に使い、端末用のスキルより先に使う
+- スキルの置き場所をアプリの設定の画面で選ぶこと、プラグインの有効・無効をアプリで変えることは、この機能に含めない。Claude Code で入れたプラグインがそのまま見えるだけである
+
+決定: Claude Code のプラグインのキャッシュを読まず、その `skills` だけを置き場所として渡す
+理由: キャッシュは `<マーケット>/<プラグイン>/<版>/skills/<スキル>/SKILL.md` の 4 階層で、dsh が読む 2 階層に当たらない。版のディレクトリの `skills` を渡せば、SKILL.md を写さずに読める
+採らなかった案: ハーネスのリポジトリの `dsh/skills` に frontend-design を写す (ハーネスを更新しないと直せず、Claude Code のプラグインの更新に追いつかない)。`~/.agents/skills` に写す (同じく写しの管理が要る)
 
 ### 1 回きりの呼び出し
 

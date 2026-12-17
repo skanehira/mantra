@@ -715,6 +715,57 @@ it("スキルの候補は最寄りのプロジェクト、ハーネス、ホー�
     [paths[0], ...paths].map((description, i) => ({ name: "skill-" + i, description })),
   ]);
 });
+const skill = (root: string, name: string, description: string) => {
+  mkdirSync(join(root, name), { recursive: true });
+  writeFileSync(
+    join(root, name, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\n---\n`,
+  );
+};
+const plugin = (root: string, market: string, name: string, version: string) => {
+  const path = join(root, ".claude/plugins/cache", market, name, version);
+  return { path, skills: join(path, "skills") };
+};
+
+it("Claude Code のプラグインのスキルを、一覧と実行の両方の置き場所に足す", async () => {
+  const { router, home, open } = fixture();
+  const installed = plugin(home, "market", "frontend-design", "1.1.1");
+  skill(installed.skills, "frontend-design", "作り込み");
+  mkdirSync(join(home, ".agents/skills/ux-heuristics"), { recursive: true });
+  writeFileSync(
+    join(home, ".agents/skills/ux-heuristics/SKILL.md"),
+    "---\nname: ux-heuristics\ndescription: 評価\n---\n",
+  );
+  const commands = await router.commands({ agent: "dsh", cwd: home });
+  const { script, next } = await open();
+  const { rows } = applyPatch(script, readOnly);
+  const row = rows.find(({ id }) => id === "skill-filesystem");
+  expect({ commands: commands._unsafeUnwrap(), dirs: row?.config.customSkillDirs }).toEqual({
+    commands: [
+      { name: "ux-heuristics", description: "評価" },
+      { name: "frontend-design", description: "作り込み" },
+    ],
+    dirs: [installed.skills],
+  });
+  expect(await next()).toEqual({ ...init, plugins: [] });
+});
+
+it("キャッシュにある版のうち、古い印の付いた版は読まず、スキルの無い版も置き場所にしない", async () => {
+  const { router, home } = fixture();
+  const current = plugin(home, "market", "skill-creator", "1.0.0");
+  const older = plugin(home, "market", "skill-creator", "0.9.0");
+  const empty = plugin(home, "market", "lsp", "1.0.0");
+  for (const { skills, description } of [
+    { skills: current.skills, description: "新しい" },
+    { skills: older.skills, description: "古い" },
+  ]) {
+    skill(skills, "skill-creator", description);
+  }
+  writeFileSync(join(older.path, ".orphaned_at"), "1796451481517");
+  mkdirSync(empty.path, { recursive: true });
+  const commands = await router.commands({ agent: "dsh", cwd: home });
+  expect(commands._unsafeUnwrap()).toEqual([{ name: "skill-creator", description: "新しい" }]);
+});
 it("プロバイダーが候補に無ければ会話を開かず理由を伝える", async () => {
   const { router, scripts } = fixture();
   await router.models("dsh");
