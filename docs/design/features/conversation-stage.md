@@ -54,27 +54,6 @@
 - 一覧のセクション (判断待ち・指示待ち・作業中) と、PR の段階で要対応に出すかの決め方は `features/inbox.md`「一覧のセクション分け」が持つ
 - GitHub の読み取りは、プロジェクトのディレクトリで `gh` を実行して行う。`gh` が無いときと認証が切れたときは、下の「PR を読む」の読めないときと同じに扱う
 - 表とその列の定義は DESIGN.md「データスキーマ」が正本である
-- この作業の時点では、issue と自動フローがまだ残る。一覧のカラムは、下の「この作業でのカラムへの対応」のとおり、いまのカラム (要対応・応答・精査・設計・実装待ち・実装中・完了) に置く。6 つのカラムへの切り替えと、精査・設計・実装待ちのカラムを消すことは、後の issue が行う
-
-### この作業でのカラムへの対応
-
-この作業の時点では、一覧のカラムは 6 つに切り替わっていない。閉じていない会話は、会話の工程に応じて次のとおり今のカラムに置く。カードの文と記号は `features/inbox.md`「カードの中身」「ボードのカラム」が正本で、ここでは置くカラムだけを決める。後の issue で一覧を 6 つのカラムに切り替えるときは、この節を消す。
-
-| 会話の工程 | 置くカラム | 記号 |
-| --- | --- | --- |
-| 応答 | 応答 | 作業中 |
-| 設計・設計レビュー | 精査・設計 | 作業中 |
-| 実装・実装レビュー | 実装中 | 作業中 |
-| PR | 実装中 | 作業中。AI が止まって理由が `pr_waiting` なら待ち |
-| merge 済み | 完了 | 完了 |
-
-- 精査・設計・実装の会話 (issue の会話) の工程の求め方は、いまのまま残す。`features/work-monitor.md`「作業の状況の求め方」の表の issue の行は、後の issue が消す
-- 「実装待ち」のカラムは issue の行だけが使う。会話は置かない
-- 閉じた会話の置き先は、上の表ではなく `features/inbox.md`「ボードのカラム」の閉じた会話の行で決める。閉じた後の工程の分類が PR か完了なら完了のカラムに置き、応答か設計なら出さない。PR を残したまま閉じた会話は完了のカラムに置き、PR の段階の行の下に `PR を残して閉じた会話` を出す (`features/inbox.md`「カードの中身」)。閉じた後に PR の確認で工程が変われば、その結果で決め直す。閉じた後に読んだ PR が `not_found` か `closed` で数える PR が無くなった会話は、AI が知らせた工程で決め直す
-- `pr_waiting` の会話のカードは、「実装中」に待ちの記号 (`○`) で置く。PR の段階の行は `features/inbox.md`「カードの中身」の書き方で出し、待ちの記号のカードは状況の欄、作業中の記号のカードは補足に出す。この作業では `features/inbox.md`「一覧のセクション分け」の US-093 の振る舞いを「実装中のカラムに待ちの記号で残る」で確かめる。PR のカラムでの確認は後の issue が担う
-- 完了のカラムの閉じていない会話の `Enter` と `dd` は、`features/inbox.md`「一覧の操作」の「会話が閉じているかで決める」決まりに従う (この作業で入れる)
-- 工程が PR の会話を PR の段階で確かめ、`pr_waiting` のセクション分けを決めることは、この作業で入れる。PR の工程の会話の通知の決まり (`features/inbox.md`「通知を出す条件」の工程が PR の行は既読でも出す箇条と、`pr_waiting` の行の箇条) もこの作業で入れる
-- 一覧のカラムの並びは、この作業では変えない。
 
 ### AI が知らせる工程
 
@@ -269,7 +248,6 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 | `report_conversation_stage` の値の検査と記録 → conversations, conversation_stage_events | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
 | 追加の指示の文 | ドメイン | `src/runner/modules/conversation/domain/stage-instructions.ts` | 足す |
 | `report_pull_request` の URL の検査と結びつけ → conversation_pull_requests | アダプター (MCP) | `src/runner/modules/pull-request/adapter/pull-request-tool.ts` | 作る |
-| `report_pull_request` を開発者が始めた会話だけに渡す登録 (いまツールを登録している `src/runner/modules/issue/adapter/app-tools.ts` に足す。このファイルを `modules/conversation` へ移すのは後の issue) | 配線 | `src/runner/modules/issue/adapter/app-tools.ts` | 足す |
 | `gh pr view` と `gh pr list --head` の実行と応答の読み取り | アダプター | `src/runner/modules/pull-request/adapter/gh-pull-requests.ts` | 作る |
 | 取得の契機、重ねない制御、保存、工程の求め直し、知らせ → conversation_pull_requests, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 作る |
 | 表の読み書き → conversation_pull_requests, conversation_stage_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 作る |

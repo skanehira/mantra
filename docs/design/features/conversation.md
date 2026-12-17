@@ -278,7 +278,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | DeepSeek Harness の会話を始め直した (記録の `session_restarted`) | 「作業場所が変わったので、DeepSeek Harness の新しい会話で続けます。直近の発言を引き継ぎます。」の区切りを 1 行出す (`features/deepseek-harness.md`「起動と初期化」) |
 | エージェントを変更した (記録の `provider_changed`) | 「エージェントを Codex に切り替えました」のような区切りを 1 行出す (`features/agent.md`「会話の設定」) |
 | 再開 (記録の `resumed` と、`origin` が `resume` の発言) | 「再開しました」の区切りの行を 1 つ出す。再開の文は開発者の発言としては出さない |
-| 自動で閉じたこと (記録の `auto_closed`。保存済みの記録だけにある) | 「issue #<番号> を作ったので、この会話を閉じました。続きを送ると再開します」の区切りの行。番号が複数なら「issue #12、#13」と並べる |
+| 自動で閉じたこと (記録の `auto_closed`。保存済みの記録だけにある) | 「issue #<番号> を作ったので、この会話を閉じました。続きを送ると再開します」の区切りの行。番号が複数なら「issue #12、#13」と並べる。issue を作る機能と一緒に書く処理は無くなり、前の版の記録を読むときだけに出す |
 | 確定事項の案を求めた文 (`origin` が `finish_proposal`) | 「確定事項の案を求めました」の区切りの行。開発者の発言としては出さない (`features/stock-thread.md`「スレッドを終える」) |
 | 質問の書き直しを頼んだ文 (`origin` が `question_rewrite`。保存済みの記録だけにある) | 「質問の書き直しを頼みました」の区切りの行。開発者の発言としては出さない |
 | 回答を指示にした文 (`origin` が `answer_text`) | 出さない。同じ回答を「送った回答」の行で出す |
@@ -727,8 +727,9 @@ Agent ツール (名前が Task のものを含む) の結果の本文は、サ�
 - ブラウザの貼り付けで届いた画像も、Ctrl+v で読んだ画像と同じに上げる
 - 上げるときは `POST /api/conversations/:id/images` を使い、画面のサーバーがファイルに保存する。返った ID を、開いている入力欄の画像の末尾に足す。会話の指示の入力欄では、続けて書きかけを保存する
 - 画像を受け付けない入力欄 (worktree の名前の入力など) では、クリップボードの文字だけを入れる。画像しか無ければ、メッセージ「この入力欄には画像を添えられません」を出す
-- 書きかけと届く前の指示には、画像の ID の配列を持つ (DESIGN.md「データスキーマ」)
+- 書きかけ、届く前の指示、ストックの件には、画像の ID の配列を持つ (DESIGN.md「データスキーマ」)
 - 指示を届けるとき、ランナーは画像を読み、指示の文と同じ 1 通に付けて AI に送る (BR-008)
+- ストックの質問と指示にも画像を添えられる。上げる口、形式と大きさの上限、1 件の枚数は会話の入力欄と同じで、画像を添えた件の入力欄、件に添えた画像の送り方、スレッドの見出しの画像の出し方は `features/stock-thread.md`「画像の持ち方」「画像を添えた件の入力欄」が正本である
 
 #### 入力欄で確かめて外す
 
@@ -1412,7 +1413,6 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 取り消しの API ハンドラと、ランナーへの操作 | API ハンドラ | `src/server/modules/conversation/adapter/message-routes.ts` | 足す |
 | PC の会話の u で直前の発言を取り消し、`retracted` の発言を出さない。u は、送った発言・届く前の指示の dd・ストックの印の dd のうち、最後に行った操作に働く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/keymap.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/buffer/controller.ts`、`src/front/lib/stock/workspace.tsx` | 足す |
 | 会話の種類ごとに渡すツールの組 (「会話の種類ごとに渡すツール」) と、渡していないツールの呼び出しを断ること | インフラ (ツールの口) | `src/runner/modules/conversation/adapter/app-tools.ts` | 作る |
-| 上のツールの口。このファイルを `modules/conversation` へ移すまでは、いまツールを登録している `src/runner/modules/issue/adapter/app-tools.ts` に `report_pull_request` を足す (ファイルの移動は後の issue が行う) | インフラ (ツールの口) | `src/runner/modules/issue/adapter/app-tools.ts` | 足す |
 | 計画の組み立ての指示の文 (issue ごとの木の立て方と止まったときの記録) と、それを計画ツールを渡す会話の追加の指示に足すこと | ドメイン・配線 | `src/runner/modules/conversation/domain/timeline-instructions.ts`, `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
 | 履歴ツールの入力の検査と発言の取得 | アダプター | `src/runner/modules/conversation/adapter/history-tools.ts` | 足す |
 | 発言の検索と抜粋、履歴の読み方を AI に伝える指示 | ドメイン | `src/runner/modules/conversation/domain/history.ts`、`src/runner/modules/conversation/domain/history-instructions.ts` | 足す |

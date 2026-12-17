@@ -134,7 +134,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `drafts` の通常の保存と貼り付けた画像のファイル | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
 | ツールの結果の画像のファイル | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」) |
 | 取り消した指示を復帰させたときの `drafts` の更新 | ランナー | 指示の受付と同じ取引で書く (`features/conversation.md`「書きかけの入力と未送信」) |
-| `stock_items` の行の追加、`text`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
+| `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
 | `stock_items` の `state` (`stocked` から `sent`)、`sent_at`、`sent_seq`、`thread_conversation_id` (送ったとき) | ランナー | 送ると届けるは、ランナーが会話ごとに 1 列で行う (`features/stock-thread.md`) |
 | `settings` のキー `usage.rate_limit` | ランナー | Claude Code の利用枠のイベントから決まる (`features/project-settings.md`) |
 | `settings` のキー `usage.windows` (Claude Code) と `usage.windows.codex` (Codex) | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
@@ -146,8 +146,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `harness_repository` | 画面のサーバー | 開発者の操作で決まる (`features/harness.md`「ハーネスの設定」) |
 | `settings` のキー `harness_state` | ランナー | ハーネスの取得はランナーが行う (`features/harness.md`「ハーネスの取得」) |
-| `settings` のキー `improvement_enabled`、`improvement_agent`、`personal_repository`、`personal_paths`、`sukuna_project` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
-| `settings` のキー `improvement_enabled`、`improvement_provider`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
+| `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
 | `lesson_scans`、`lesson_candidates`、`lessons`、`improvements` | ランナー | 教訓を拾い、まとめ、改善案を作り、反映するのはランナーである。画面のサーバーは開発者の反映・却下・作り直しをランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
@@ -177,7 +176,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 会話の画像は `<データのディレクトリ>/images/<conversation_id>/<ID>.<拡張子>` に置く (`features/operations.md`「データの置き場所」)。貼り付けた画像は画面のサーバーが書き、ツールの結果の画像はランナーが書く。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
 
-- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録には、データのディレクトリからの相対のパスで残す
+- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録には、データのディレクトリからの相対のパスで残す。ストックの件の画像は、その件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
 - 同じ ID のファイルは、書いたあとに書き換えない
 - 拡張子は、保存するときの形式 (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`) から決める
 - 識別子からファイルを引くときは、`images/<conversation_id>/` の中で `<ID>.` で始まるファイルを探す。無ければ、画像が見つからないとして扱う (`features/conversation.md`)
@@ -216,11 +215,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/harness/refresh` | ハーネスの設定を保存したことを知らせ、取得を始めさせる (`features/harness.md`「ランナーとのやりとり」) | なし | なし (204) |
 | POST | `/harness/refresh-and-wait` | ハーネスを手動で取得し、完了を待つ (`features/harness.md`「ランナーとのやりとり」) | `repository` | `harness` |
 | POST | `/improvements/apply` | チェックした複数の改善案をまとめて反映する。すべてを反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`id` と `headCommit` の組。1〜100 件) | `state` (`applying`) |
-| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」「基準を直す案を作る」) | `reason` (却下の理由の文。1〜500 文字。戻す改善案と基準を直す案では `null` も可) | `state` (`rejected`) |
 | POST | `/improvements/apply` | チェックした複数の改善案をまとめて反映する。すべてを反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`id` と `headCommit` の組。1〜100 件) | `state` (`applying`) |
-| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」「基準を直す案を作る」) | `reason` (却下の理由の文。1〜500 文字。戻す改善案と基準を直す案では `null` も可) | `state` (`rejected`) |
 | POST | `/improvements/:id/apply` | 改善案を反映する。反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `headCommit` | `state` (`applying`) |
-| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (500 文字まで、または `null`) | `state` (`rejected`) |
+| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字。戻す改善案では `null` も可) | `state` (`rejected`) |
 | POST | `/improvements/round` | 手動の回を始める。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | なし | なし (202) |
 | POST | `/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す。作り直しを列に入れたら応答を返す (`features/improvements.md`「改善案の持ち方と状態」) | `note` | なし (202) |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧 | なし | `models`、`apiProviders` (`features/agent.md`「`GET /api/agents/:agent/models`」) |
@@ -262,7 +259,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `working` / `waiting_answer` / `waiting_permission` | `false` | `queued_instructions` に預ける |
 | `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける |
 
-1 通にまとめるときは、各指示の本文を空行 1 つで区切ってつなぐ。画像は、まとめた指示の画像を書いた順に並べる。
+1 通にまとめるときは、各指示の本文を空行 1 つで区切ってつなぐ。画像は、まとめた指示の画像を書いた順に並べる。ストックから送った指示も同じで、件の順に件の画像を並べる (`features/stock-thread.md`「画像の持ち方」)。
 
 質問か許可の確認を保留しているあいだに割り込みか停止が来たら、保留を拒否で解いてから AI を止める。拒否の理由は「開発者が割り込んだ」とする (`features/conversation.md`)。
 

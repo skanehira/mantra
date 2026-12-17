@@ -1,4 +1,6 @@
 import {
+  apiProviderNames,
+  apiProviderSchema,
   providerName,
   providerOptions,
   type AgentModels,
@@ -12,6 +14,8 @@ import type { FieldDef, FieldValue } from "../../buffer/line";
 
 export type EditableProjectSetting = Exclude<keyof ProjectPatch, "flowPaused">;
 
+export const inheritValue = "inherit";
+
 type Setting = {
   key: EditableProjectSetting | "path";
   field: (project: ProjectSettings, models: ModelInfo[] | undefined) => Omit<FieldDef, "name">;
@@ -21,53 +25,68 @@ type Setting = {
 const options = (entries: [string, string][]) =>
   entries.map(([value, label]) => ({ value, label }));
 
+const inherit = (value: FieldValue) => (value === inheritValue ? null : value);
+
 export const projectSettings: readonly Setting[] = [
   {
     key: "agent",
     field: (project) => ({
       label: "エージェント",
       type: "choice",
-      value: project.agent,
-      options: options(agentSchema.options.map((agent) => [agent, agentNames[agent]])),
+      value: project.agent ?? inheritValue,
+      options: options([
+        [inheritValue, `全体の設定と同じ (${agentNames[project.resolvedAgent]})`],
+        ...agentSchema.options.map((agent): [string, string] => [agent, agentNames[agent]]),
+      ]),
       editable: true,
     }),
+    toPatch: inherit,
   },
   {
     key: "apiProvider",
     field: (project) =>
-      project.agent === "dsh"
+      project.resolvedAgent === "dsh"
         ? {
             label: "API プロバイダー",
             type: "choice",
-            value: project.apiProvider ?? "",
+            value: project.apiProvider ?? inheritValue,
+            options: [
+              { value: inheritValue, label: "全体の設定と同じ" },
+              ...apiProviderSchema.options.map((value) => ({
+                value,
+                label: apiProviderNames[value],
+              })),
+            ],
             editable: true,
           }
         : {
             label: "API プロバイダー",
             type: "text",
-            value: providerName(project.agent, null),
+            value: providerName(project.resolvedAgent, project.resolvedApiProvider),
             editable: false,
           },
+    toPatch: inherit,
   },
   {
     key: "model",
     field: (project, models) => ({
       label: "モデル",
       type: "choice",
-      value: project.model ?? "",
+      value: project.model ?? inheritValue,
       options: options([
-        ["", `${agentNames[project.agent]} の既定`],
-        ...(project.agent === "claude"
+        [inheritValue, "全体の設定と同じ"],
+        ["", `${agentNames[project.resolvedAgent]} の既定`],
+        ...(project.resolvedAgent === "claude"
           ? claudeModelList
-          : (models ?? []).filter((m) => m.apiProvider === project.apiProvider)
+          : (models ?? []).filter((m) => m.apiProvider === project.resolvedApiProvider)
         ).map((model): [string, string] => [model.id, model.displayName]),
-        ...(project.agent !== "claude" && models === undefined && project.model
+        ...(project.resolvedAgent !== "claude" && models === undefined && project.model
           ? [[project.model, project.model] as [string, string]]
           : []),
       ]),
       editable: true,
     }),
-    toPatch: (value) => (value === "" ? null : value),
+    toPatch: (value) => (value === inheritValue || value === "" ? null : value),
   },
   {
     key: "permissionMode",
@@ -183,8 +202,11 @@ export function projectField(
     field.options = field.options?.map((item) =>
       item.value === "dsh" ? { ...item, disabled: true } : item,
     );
-  if (setting.key === "apiProvider" && project.agent === "dsh")
-    field.options = providerOptions(providers);
+  if (setting.key === "apiProvider" && project.resolvedAgent === "dsh")
+    field.options = [
+      { value: inheritValue, label: "全体の設定と同じ" },
+      ...providerOptions(providers),
+    ];
   return field;
 }
 
@@ -204,7 +226,9 @@ export function projectPatch(
   return {
     id: match[1],
     patch: (setting.key === "agent"
-      ? { ...patch, model: null, ...(value === "dsh" ? {} : { apiProvider: null }) }
+      ? value === inheritValue
+        ? { agent: null }
+        : { ...patch, model: null, ...(value === "dsh" ? {} : { apiProvider: null }) }
       : setting.key === "apiProvider"
         ? { ...patch, model: null }
         : patch) as ProjectPatch,

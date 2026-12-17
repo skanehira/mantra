@@ -116,6 +116,7 @@ const expectedColumns: Record<string, string[]> = {
     "default_branch",
     "permission_mode",
     "agent",
+    "api_provider",
     "model",
     "design_merge_mode",
     "auto_stages",
@@ -125,7 +126,6 @@ const expectedColumns: Record<string, string[]> = {
     "workspace_id",
     "settings_revision",
     "removed_at",
-    "api_provider",
   ],
   conversations: [
     "id",

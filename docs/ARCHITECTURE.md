@@ -205,7 +205,7 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 
 偽物を使うのは、環境変数 `SUKUNA_AGENT=fake` を渡したときである。`gh` も同じ形で、`SUKUNA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
 
-アプリのツールは、会話ごとに `sukuna` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__sukuna__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。`modules/conversation/adapter/app-tools.ts` に移るまでは、ツールの口は `modules/issue/adapter/app-tools.ts` にある (`report_pull_request` はこのファイルに足す)。
+アプリのツールは、会話ごとに `sukuna` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__sukuna__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
 
 ### PR の確認
 
@@ -299,7 +299,7 @@ sequenceDiagram
 | 形 | 起動のしかた | ランナー |
 | --- | --- | --- |
 | 本番 | `vp run prod` (`scripts/prod.mjs`) が、画面のサーバーとランナーを子プロセスとして起動する | 画面のサーバーとは別の子プロセス |
-| 開発 | `vp dev --port <port> --strictPort` | 開発サーバーが `scripts/dev-runner.ts` で起動する。`src/runner/dev.mjs` が `src/runner`・`src/shared`・`src/server/modules/issue` の変更を見て、ランナーを起動し直す |
+| 開発 | `vp dev --port <port> --strictPort` | 開発サーバーが `scripts/dev-runner.ts` で起動する。`src/runner/dev.mjs` が `src/runner`・`src/shared` の変更を見て、ランナーを起動し直す |
 | ランナーだけ | `vp run dev:runner` | `src/runner/dev.mjs` |
 | E2E | Playwright が `e2e/start-server.sh` を呼ぶ。データのディレクトリを一時ディレクトリに置き、試験用のデータを入れてから `vp dev` を起動する | `e2e/start-server.sh` が `src/runner/dev.mjs` で先に起動する。AI と `gh` は偽物にして、台本どおりに動かす |
 

@@ -27,6 +27,7 @@ import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { createProjectSettingsApi } from "../../lib/project-settings-api";
 import { parseRoute } from "../../lib/routes";
+import { resolveProjectAgent } from "../../../shared/agent";
 import { createSettingsStore } from "../../lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "../../lib/settings-workspace";
 import { keyInit } from "../../items/item-window.test-support";
@@ -40,6 +41,9 @@ const first: ProjectSettings = {
   agent: "claude",
   apiProvider: null,
   model: null,
+  resolvedAgent: "claude",
+  resolvedApiProvider: null,
+  resolvedModel: null,
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],
   implConcurrency: 5,
@@ -51,6 +55,15 @@ const first: ProjectSettings = {
   stopTargetCount: 0,
 };
 const second: ProjectSettings = { ...first, id: "p2", name: "web", path: "/tmp/web" };
+const served = (project: ProjectSettings): ProjectSettings => {
+  const resolved = resolveProjectAgent(project, settingsSeed.defaultAgent);
+  return {
+    ...project,
+    resolvedAgent: resolved.agent,
+    resolvedApiProvider: resolved.apiProvider,
+    resolvedModel: resolved.model,
+  };
+};
 const settingsSeed: Settings = {
   flowPaused: false,
   keymap: { version: 1, entries: [] },
@@ -58,12 +71,11 @@ const settingsSeed: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  defaultAgent: { agent: "claude", apiProvider: null, model: null },
   dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
-    agent: "claude",
-    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -135,14 +147,32 @@ async function setup(
     sukunaProject?: string;
     registered?: { id: string; name: string }[];
     registeredProjects?: () => Promise<{ id: string; name: string }[]>;
+    defaultAgent?: Settings["defaultAgent"];
+    saveDefaultAgent?: (body: Settings["defaultAgent"]) => Response;
   } = {},
 ) {
-  const details = new Map(seed.map((project) => [project.id, { ...project }]));
+  const resolvedFields = (values: Pick<ProjectSettings, "agent" | "apiProvider" | "model">) => {
+    const resolved = resolveProjectAgent(values, settingsSeed.defaultAgent);
+    return {
+      resolvedAgent: resolved.agent,
+      resolvedApiProvider: resolved.apiProvider,
+      resolvedModel: resolved.model,
+    };
+  };
+  const normalize = (project: ProjectSettings): ProjectSettings => ({
+    ...project,
+    ...resolvedFields(project),
+  });
+  const details = new Map(seed.map((project) => [project.id, normalize(project)]));
+  const rawSet = details.set.bind(details);
+  details.set = (id: string, project: ProjectSettings) => rawSet(id, normalize(project));
   let globalPaused = false;
+  let defaultAgent = options.defaultAgent ?? settingsSeed.defaultAgent;
   const load = vi.fn(async () => ({
     ...settingsSeed,
     dsh: options.dsh ?? settingsSeed.dsh,
     flowPaused: globalPaused,
+    defaultAgent,
     improvement: { ...settingsSeed.improvement, sukunaProject: options.sukunaProject ?? null },
   }));
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -190,6 +220,16 @@ async function setup(
       globalPaused = readBody(init).paused;
       return Response.json({ paused: globalPaused });
     }
+    if (path === "/api/settings/agent" && method === "PUT") {
+      const body = readBody(init) as {
+        agent: Settings["defaultAgent"]["agent"];
+        apiProvider: Settings["defaultAgent"]["apiProvider"];
+        model: string | null;
+      };
+      if (options.saveDefaultAgent) return options.saveDefaultAgent(body);
+      defaultAgent = body;
+      return Response.json(defaultAgent);
+    }
     const id = path.split("/").at(-1)!;
     const detail = details.get(id);
     if (detail && method === "GET") return options.readProject?.(detail) ?? Response.json(detail);
@@ -209,7 +249,12 @@ async function setup(
       const pending = options.beforeSaveSettings?.(patch);
       if (pending) await pending;
       const latest = details.get(id)!;
-      const updated = { ...latest, ...patch, settingsRevision: latest.settingsRevision + 1 };
+      const merged = { ...latest, ...patch };
+      const updated = {
+        ...merged,
+        ...resolvedFields(merged),
+        settingsRevision: latest.settingsRevision + 1,
+      };
       if (patch.agent !== undefined && options.saveAgent) return options.saveAgent(updated);
       if (patch.agent === undefined && patch.model !== undefined && options.saveModel)
         return options.saveModel(updated);
@@ -233,6 +278,20 @@ async function setup(
       saveHarness: async () => {},
       refreshHarness: async () => settingsSeed.harness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async (input) => {
+        const response = await fetcher("/api/settings/agent", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data: unknown = await response.json().catch(() => null);
+        if (!response.ok)
+          throw new Error(
+            (data as { error?: { message?: string } } | null)?.error?.message ??
+              "全体の AI の設定を保存できませんでした。",
+          );
+        defaultAgent = data as Settings["defaultAgent"];
+      },
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),
   );
@@ -1060,6 +1119,7 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
   );
   await app.press("Enter");
   expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent)).toEqual([
+    "全体の設定と同じ",
     "Codex の既定",
     "sol",
   ]);
@@ -1093,7 +1153,7 @@ it("エージェントの保存に成功したら、直後の設定の読み直�
   await app.choose("エージェント", "Codex");
 
   expect(app.buffer()).toHaveTextContent("エージェント Codex");
-  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
 });
 
 it("別画面の設定を読んだ後にエージェントの保存が成功したら、読み直しに失敗しても両方を表示する", async () => {
@@ -1118,7 +1178,7 @@ it("別画面の設定を読んだ後にエージェントの保存が成功し�
   });
   expect(screen.getByText("毎回確認する (default)", { exact: true })).toBeVisible();
 
-  const saved = { ...observed, settingsRevision: 2, agent: "codex" as const, model: null };
+  const saved = served({ ...observed, settingsRevision: 2, agent: "codex" as const, model: null });
   failRead = true;
   await act(async () => {
     app.details.set(first.id, saved);
@@ -1126,7 +1186,7 @@ it("別画面の設定を読んだ後にエージェントの保存が成功し�
   });
 
   expect(screen.getByText("Codex", { exact: true })).toBeVisible();
-  expect(screen.getByText("Codex の既定", { exact: true })).toBeVisible();
+  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
   expect(screen.getByText("毎回確認する (default)", { exact: true })).toBeVisible();
 });
 
@@ -1189,7 +1249,7 @@ it("モデルの保存が競合で断られたら、変更通知がなくても�
   expect(app.writes().map(({ body }) => body)).toEqual([
     { model: "opus", expectedAgent: "claude", expectedApiProvider: null },
   ]);
-  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.notify).toHaveBeenCalledWith(message, "error");
 });
 
@@ -1220,7 +1280,7 @@ it.each(["候補で確定する", "保留を確定する"])(
 
     await act(async () => refresh.resolve(Response.json(switched)));
 
-    expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+    expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
     expect(app.writes()).toEqual([]);
   },
 );
@@ -1288,7 +1348,7 @@ it("前の読み直しが失敗しても、最新の読み直しでエージェ�
   expect(app.writes()).toEqual([]);
 
   await act(async () => latestRead.resolve(Response.json(switched)));
-  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes()).toEqual([]);
 });
 
@@ -1309,12 +1369,12 @@ it("通知後の最新の読み直しが失敗したら、待たせていたモ�
   expect(app.buffer()).toHaveTextContent(
     "エージェントを確認できませんでした。モデルを選び直してください。",
   );
-  expect(app.buffer()).toHaveTextContent("モデル Claude Code の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes()).toEqual([]);
 
   const switched = { ...first, agent: "codex", settingsRevision: 2 };
   await act(async () => earlierRead.resolve(Response.json(switched)));
-  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes()).toEqual([]);
 });
 
@@ -1336,7 +1396,7 @@ it("確認に失敗したら、まだ送信待ちに入っていない Ctrl+x �
 
 it.each([
   { agent: "claude", label: "opus", model: "opus" },
-  { agent: "codex", label: "Codex の既定", model: null },
+  { agent: "codex", label: "全体の設定と同じ", model: null },
 ] as const)(
   "読み直しの失敗後の再選択は、現在のエージェントが $agent のときにだけ対応するモデルで保存する",
   async ({ agent, label, model }) => {
@@ -1354,6 +1414,7 @@ it.each([
     await app.select("モデル");
     await app.press("Enter");
     await app.press("j");
+    await app.press("j");
     app.fetcher.mockImplementationOnce((path, init) => {
       expect([path, init?.method ?? "GET"]).toEqual(["/api/projects/p1", "GET"]);
       return retryRead.promise;
@@ -1362,7 +1423,7 @@ it.each([
     expect(app.writes()).toEqual([]);
 
     await act(async () => {
-      const current = { ...first, agent, settingsRevision: 1 };
+      const current = served({ ...first, agent, settingsRevision: 1 });
       app.details.set(first.id, current);
       retryRead.resolve(Response.json(current));
     });
@@ -1397,7 +1458,7 @@ it("最新の読み直しが保存済みの設定より古い版を返したら�
   expect(app.buffer()).toHaveTextContent(
     "エージェントを確認できませんでした。モデルを選び直してください。",
   );
-  expect(app.buffer()).toHaveTextContent("モデル Claude Code の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes()).toEqual([]);
 });
 
@@ -1430,15 +1491,15 @@ it("待っている間に別のエージェントへ切り替わったモデル�
   await act(async () => app.inboxChanged([first.id]));
 
   await act(async () =>
-    changedRead.resolve(Response.json({ ...first, settingsRevision: 1, agent: "codex" })),
+    changedRead.resolve(Response.json(served({ ...first, settingsRevision: 1, agent: "codex" }))),
   );
-  expect(screen.getByText("Codex の既定", { exact: true })).toBeVisible();
+  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
   await app.select("エージェント");
   await app.press("Enter");
   expect(screen.getByRole("menu", { name: "エージェントの選択肢" })).toBeVisible();
   await act(async () => restoredRead.resolve(Response.json({ ...first, settingsRevision: 2 })));
 
-  expect(screen.getByText("Claude Code の既定", { exact: true })).toBeVisible();
+  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
   expect(app.writes()).toEqual([]);
 });
 
@@ -1508,7 +1569,7 @@ it("Claude Code のモデルの保存応答より先に Codex への変更が届
   );
   await act(async () => response.resolve(Response.json(previous)));
 
-  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes().map(({ body }) => body)).toEqual([
     { model: "sonnet", expectedAgent: "claude", expectedApiProvider: null },
   ]);
@@ -1546,7 +1607,13 @@ it("Codex への切替応答より先に別画面で選んだモデルが届く�
 
   expect(app.buffer()).toHaveTextContent("モデル Sol");
   expect(app.writes().map(({ body }) => body)).toEqual([
-    { agent: "codex", model: null, apiProvider: null },
+    {
+      agent: "codex",
+      model: null,
+      apiProvider: null,
+      expectedAgent: "claude",
+      expectedApiProvider: null,
+    },
   ]);
 });
 
@@ -1623,6 +1690,7 @@ it("モデルの送信前にエージェントが切り替わると、同じ ID 
   vi.useFakeTimers();
   try {
     await app.press("<C-a>");
+    await app.press("<C-a>");
     expect(app.buffer()).toHaveTextContent("モデル opus");
 
     await act(async () => {
@@ -1631,7 +1699,7 @@ it("モデルの送信前にエージェントが切り替わると、同じ ID 
     });
     await app.press("j");
 
-    expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+    expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
     expect(app.writes()).toEqual([]);
   } finally {
     vi.useRealTimers();
@@ -1665,6 +1733,7 @@ it("同じエージェントの設定を読み直しても、連続で変更し�
   await app.select("モデル");
   vi.useFakeTimers();
   try {
+    await app.press("<C-a>");
     await app.press("<C-a>");
     await app.press("<C-a>");
     await act(async () => {
@@ -1722,7 +1791,13 @@ it.each([true, false])(
     expect(app.buffer()).toHaveTextContent("モデル sonnet");
     await app.choose("許可の扱い", "毎回確認する (default)");
     expect(app.writes().map(({ body }) => body)).toEqual([
-      { agent: "codex", model: null, apiProvider: null },
+      {
+        agent: "codex",
+        model: null,
+        apiProvider: null,
+        expectedAgent: "claude",
+        expectedApiProvider: null,
+      },
       { permissionMode: "default" },
     ]);
 
@@ -1730,7 +1805,9 @@ it.each([true, false])(
     if (success) {
       await app.select("モデル");
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("Codex の既定"),
+        expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent(
+          "全体の設定と同じ",
+        ),
       );
       await app.choose("モデル", "Sol");
       expect(app.buffer()).toHaveTextContent("毎回確認する (default)");
@@ -1800,7 +1877,7 @@ it.each(["エージェント保存", "モデル保存", "モデル競合"] as co
     expect(app.fetcher).toHaveBeenCalledWith("/api/projects/p1", undefined);
     if (operation === "モデル競合") expect(app.notify).toHaveBeenCalledWith(message, "error");
     else if (operation === "モデル保存") expect(app.buffer()).toHaveTextContent("モデル opus");
-    else expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+    else expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
 
     await app.press("Enter");
     expect(screen.getByRole("menu", { name: "エージェントの選択肢" })).toBeVisible();
@@ -1846,7 +1923,16 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   await app.choose("エージェント", "Codex");
   expect(app.writes().map(({ path, body }) => [path, body])).toEqual([
     ["/api/projects/p1", { model: "sonnet", expectedAgent: "claude", expectedApiProvider: null }],
-    ["/api/projects/p2", { agent: "codex", model: null, apiProvider: null }],
+    [
+      "/api/projects/p2",
+      {
+        agent: "codex",
+        model: null,
+        apiProvider: null,
+        expectedAgent: "claude",
+        expectedApiProvider: null,
+      },
+    ],
   ]);
 
   await act(async () => finish());
@@ -1861,7 +1947,13 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   expect(app.writes().at(-1)).toEqual({
     path: "/api/projects/p1",
     method: "PATCH",
-    body: { agent: "codex", model: null, apiProvider: null },
+    body: {
+      agent: "codex",
+      model: null,
+      apiProvider: null,
+      expectedAgent: "claude",
+      expectedApiProvider: null,
+    },
   });
 });
 
@@ -2158,12 +2250,18 @@ it("DeepSeek Harness の接続先で使えない候補は理由を出して選�
   await app.press("Enter");
   await waitFor(() =>
     expect(app.writes().map((w) => w.body)).toEqual([
-      { apiProvider: "deepseek-cloud", model: null },
+      {
+        apiProvider: "deepseek-cloud",
+        model: null,
+        expectedAgent: "dsh",
+        expectedApiProvider: "spark",
+      },
     ]),
   );
   await app.select("モデル");
   await app.press("Enter");
   expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+    "全体の設定と同じ",
     "DeepSeek Harness の既定",
     "Cloud V3",
   ]);
@@ -2195,7 +2293,7 @@ it("使えない接続先が選ばれているときだけ、使えない理由�
   expect(screen.queryByText(/DeepSeek Cloud を使えません|DGX Spark を使えません/)).toBeNull();
 });
 
-it("使える接続先がないときは候補に留まり、Enter で保存せず Esc や Tab で閉じられる", async () => {
+it("使える接続先がないときは「全体の設定と同じ」にフォーカスが移り、Esc や Tab で閉じられる", async () => {
   const models = deferredResponse();
   const app = await setup(
     [{ ...first, agent: "dsh", apiProvider: "spark" }],
@@ -2220,16 +2318,143 @@ it("使える接続先がないときは候補に留まり、Enter で保存せ�
       }),
     ),
   );
-  const menu = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
-  expect(menu).toHaveFocus();
-  await app.press("Enter");
-  expect(menu).toHaveFocus();
+  expect(screen.getByRole("menu", { name: "API プロバイダーの選択肢" })).toBeVisible();
+  expect(screen.getByRole("menuitemradio", { name: "全体の設定と同じ" })).toHaveFocus();
   await app.press("Escape");
   expect(screen.getByRole("button", { name: "API プロバイダー" })).toHaveFocus();
   await app.press("Enter");
-  expect(screen.getByRole("menu", { name: "API プロバイダーの選択肢" })).toHaveFocus();
+  expect(screen.getByRole("menuitemradio", { name: "全体の設定と同じ" })).toHaveFocus();
   await app.press("Tab");
   expect(screen.getByRole("button", { name: "モデル" })).toHaveFocus();
   expect(app.writes()).toEqual([]);
   expect(app.controller.snapshot().field).toBeNull();
+});
+
+it("設定の全体でエージェントを選ぶと、エージェントに合う API プロバイダーと空のモデルを 1 回の要求で保存する", async () => {
+  const app = await setup([first], "/settings?project=p1");
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await app.select("エージェント");
+  await app.press("Enter");
+  const menu = screen.getByRole("menu", { name: "エージェントの選択肢" });
+  expect(
+    within(menu)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["Claude Code", "Codex", "DeepSeek Harness"]);
+  await act(async () =>
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Codex" })),
+  );
+  await waitFor(() =>
+    expect(app.writes()).toEqual([
+      {
+        path: "/api/settings/agent",
+        method: "PUT",
+        body: { agent: "codex", apiProvider: null, model: null },
+      },
+    ]),
+  );
+  expect(app.buffer()).toHaveTextContent("エージェント Codex");
+  expect(app.buffer()).toHaveTextContent("API プロバイダー OpenAI");
+  expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
+});
+
+it("設定の全体で DeepSeek Harness に変えると、API プロバイダーとモデルの行の選択肢が DeepSeek Harness のものに替わる", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    dsh: { path: "/dsh", status: "ready", version: "1.0" },
+    models: async () =>
+      Response.json({
+        models: [
+          { id: "spark-v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" },
+          {
+            id: "cloud-v4",
+            displayName: "Cloud V4",
+            isDefault: false,
+            apiProvider: "ollama-cloud",
+          },
+        ],
+        apiProviders: [
+          { id: "spark", available: true },
+          { id: "ollama-cloud", available: true },
+          { id: "deepseek-cloud", available: false },
+        ],
+      }),
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await app.choose("エージェント", "DeepSeek Harness");
+  await waitFor(() =>
+    expect(app.writes()).toEqual([
+      {
+        path: "/api/settings/agent",
+        method: "PUT",
+        body: { agent: "dsh", apiProvider: "spark", model: null },
+      },
+    ]),
+  );
+  expect(app.buffer()).toHaveTextContent("エージェント DeepSeek Harness");
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  expect(
+    screen
+      .getByRole("menu", { name: "API プロバイダーの選択肢" })
+      .querySelectorAll("[role=menuitemradio]").length,
+  ).toBe(3);
+  await app.press("Escape");
+  await app.select("モデル");
+  await app.press("Enter");
+  const models = screen.getByRole("menu", { name: "モデルの選択肢" });
+  await waitFor(() =>
+    expect(
+      within(models)
+        .getAllByRole("menuitemradio")
+        .map((item) => item.textContent),
+    ).toEqual(["DeepSeek Harness の既定", "Spark V4"]),
+  );
+  await act(async () =>
+    fireEvent.click(within(models).getByRole("menuitemradio", { name: "Spark V4" })),
+  );
+  await waitFor(() =>
+    expect(app.writes().at(-1)).toEqual({
+      path: "/api/settings/agent",
+      method: "PUT",
+      body: { agent: "dsh", apiProvider: "spark", model: "spark-v4" },
+    }),
+  );
+});
+
+it("「すべてのプロジェクトで全体の設定を使う」を押すと確認が出て、確定すると登録中のプロジェクトを全体の設定と同じにする", async () => {
+  const app = await setup([first, second], "/settings?project=p1");
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await app.select("すべてのプロジェクトで全体の設定を使う");
+  await app.press("Enter");
+  const confirmation = await screen.findByLabelText("操作の確認");
+  expect(confirmation).toHaveTextContent(
+    "2 件のプロジェクトのエージェント・API プロバイダー・モデルを、全体の設定と同じにしますか?",
+  );
+  await act(async () => app.controller.answer(new KeyboardEvent("keydown", { key: "n" })));
+  expect(app.writes()).toEqual([]);
+  await app.press("Enter");
+  await screen.findByLabelText("操作の確認");
+  await act(async () => app.controller.answer(new KeyboardEvent("keydown", { key: "y" })));
+  await waitFor(() =>
+    expect(app.writes()).toEqual([
+      {
+        path: "/api/projects/p1",
+        method: "PATCH",
+        body: { agent: null, expectedAgent: "claude", expectedApiProvider: null },
+      },
+      {
+        path: "/api/projects/p2",
+        method: "PATCH",
+        body: { agent: null, expectedAgent: "claude", expectedApiProvider: null },
+      },
+    ]),
+  );
+});
+
+it("登録中のプロジェクトがないときは「すべてのプロジェクトで全体の設定を使う」を押せない", async () => {
+  await setup([], "/settings");
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  expect(
+    screen.getByRole("button", { name: "すべてのプロジェクトで全体の設定を使う" }),
+  ).toBeDisabled();
 });

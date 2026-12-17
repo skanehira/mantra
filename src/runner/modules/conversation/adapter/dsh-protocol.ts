@@ -10,6 +10,24 @@ const block = z.object({
   mimeType: z.string().optional(),
 });
 
+const subagentEnded = z.object({
+  status: z.enum(["completed", "failed", "stopped"]),
+  summary: z.string(),
+  usage: z.object({ durationMs: z.number(), toolUses: z.number() }).nullish(),
+});
+const acpSubagent = z.object({
+  id: z.string(),
+  runId: z.string(),
+  parentToolUseId: z.string().optional(),
+  callId: z.string().optional(),
+  subagentType: z.string().optional(),
+  description: z.string().optional(),
+  prompt: z.string().optional(),
+  started: z.object({ prompt: z.string().nullable(), prompt_truncated: z.boolean() }).optional(),
+  ended: subagentEnded.optional(),
+});
+const withMeta = z.object({ _meta: z.object({ acpSubagent: acpSubagent.optional() }).optional() });
+
 export const dshProtocol = {
   frame: z.object({
     jsonrpc: z.literal("2.0"),
@@ -30,6 +48,7 @@ export const dshProtocol = {
     ),
   }),
   groups: z.array(group),
+  choices: z.array(choice),
   route: z.tuple([z.string(), z.string()]),
   turn: z.object({ stopReason: z.string() }),
   permission: z.object({ sessionId: z.string(), toolCall }),
@@ -52,6 +71,9 @@ export const dshProtocol = {
     usage: z.unknown().optional(),
   }),
   tokens: z.object({ inputTokens: z.number(), outputTokens: z.number() }),
+  subagent: withMeta,
+  acpSubagent,
 };
 
 export type DshConfig = z.infer<typeof dshProtocol.config>;
+export type DshSubagent = z.infer<typeof acpSubagent>;

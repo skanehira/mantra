@@ -3,6 +3,13 @@ import { keymapSchema } from "./keymap-schema";
 import { restoreStatusSchema } from "./restore-schema";
 import { harnessViewSchema } from "./harness";
 import { improvementViewSchema } from "./improvement";
+import { defaultAgentSchema } from "./default-agent";
+export {
+  defaultAgentSchema,
+  defaultAgentInputSchema,
+  type DefaultAgent,
+  type DefaultAgentInput,
+} from "./default-agent";
 
 export { restoreStatusSchema } from "./restore-schema";
 
@@ -35,6 +42,7 @@ export const settingsSchema = z.object({
   }),
   lastRestore: restoreStatusSchema.nullable(),
   push: z.object({ vapidPublicKey: z.string().nullable() }),
+  defaultAgent: defaultAgentSchema,
   harness: harnessViewSchema,
   dsh: dshStatusSchema,
   improvement: improvementViewSchema,

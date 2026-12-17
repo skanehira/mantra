@@ -33,12 +33,11 @@ const settingsSeed: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  defaultAgent: { agent: "claude", apiProvider: null, model: null },
   dsh: { path: null, status: "none" as const, version: null },
   harness: noHarness,
   improvement: {
     enabled: true,
-    agent: "claude",
-    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -82,6 +81,7 @@ async function renderHarness(
       harness = repository ? { ...ready, repository } : noHarness;
     },
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   await store.refresh();
   const notify = vi.fn();
@@ -142,7 +142,6 @@ describe("ハーネスの 2 行", () => {
       `ハーネスの版  ${version}`,
       "置き場所  未設定✎未設定 (DeepSeek Harness を選べません)",
       "改善  動かす毎日 04:00 (最終: まだありません)",
-      "改善の AI  Claude Code⌄",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
       "sukuna のプロジェクト  選ばない⌄",
@@ -213,7 +212,6 @@ describe("ハーネスの手動更新", () => {
       "ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新する  ✓ すでに最新版です",
       "置き場所  未設定✎未設定 (DeepSeek Harness を選べません)",
       "改善  動かす毎日 04:00 (最終: まだありません)",
-      "改善の AI  Claude Code⌄",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
       "sukuna のプロジェクト  選ばない⌄",
@@ -353,6 +351,7 @@ describe("ハーネスの手動更新", () => {
         saveDsh: async () => {},
         saveHarness: async () => {},
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       notify,
     );
@@ -585,6 +584,7 @@ describe("設定画面", () => {
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
     );
@@ -609,12 +609,11 @@ describe("設定画面", () => {
         runningAiCount: 0,
         lastRestore: null,
         push: { vapidPublicKey: null },
+        defaultAgent: { agent: "claude", apiProvider: null, model: null },
         dsh: { path: null, status: "none" as const, version: null },
         harness: noHarness,
         improvement: {
           enabled: true,
-          agent: "claude",
-          agentSaved: false,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: null,
@@ -640,6 +639,7 @@ describe("設定画面", () => {
       saveHarness: async () => {},
       refreshHarness: async () => noHarness,
       saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
     const { container } = render(
@@ -649,7 +649,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(8, 10)).toEqual([
+      expect(settingsRows().slice(7, 9)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -683,12 +683,11 @@ describe("設定画面", () => {
         runningAiCount: 0,
         lastRestore: null,
         push: { vapidPublicKey: null },
+        defaultAgent: { agent: "claude" as const, apiProvider: null, model: null },
         dsh: { path: null, status: "none" as const, version: null },
         harness: noHarness,
         improvement: {
           enabled: true,
-          agent: "claude" as const,
-          agentSaved: false,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: null,
@@ -714,6 +713,7 @@ describe("設定画面", () => {
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
         saveImprovement: async () => {},
+        saveDefaultAgent: async () => {},
       });
       const navigate = vi.fn();
       const controller = new BufferController({ keymap: store.keymap, navigate });
@@ -725,7 +725,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(8, 10)).toEqual([
+        expect(settingsRows().slice(7, 9)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -780,6 +780,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   const stop = registerSettingsCommands(controller);
   await act(async () => {
@@ -863,6 +864,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   try {
     await act(async () => {
@@ -957,6 +959,7 @@ describe("改善の設定", () => {
       saveDsh: async () => {},
       saveHarness: async () => {},
       saveImprovement,
+      saveDefaultAgent: async () => {},
     });
     await store.refresh();
     const controller = new BufferController({ keymap: store.keymap });
@@ -977,7 +980,7 @@ describe("改善の設定", () => {
     return saveImprovement;
   }
 
-  it("改善の切り替えを押すと、止める値と、保存していない改善の AI の null を送る", async () => {
+  it("改善の切り替えを押すと、止める値とほかの改善の設定を送る", async () => {
     const save = await renderImprovement();
     await act(async () => {
       fireEvent.click(screen.getByRole("switch", { name: "改善" }));
@@ -985,7 +988,6 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1001,7 +1003,6 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1023,7 +1024,6 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        agent: null,
         personalRepository: "",
         personalPaths: "agents/, docs/",
         sukunaProject: null,
@@ -1040,7 +1040,6 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: "p-sukuna",
@@ -1059,7 +1058,6 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1082,49 +1080,9 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: "p-sukuna",
-      }),
-    );
-  });
-
-  it("改善の AI で Codex を選ぶと、Codex を送る", async () => {
-    const save = await renderImprovement();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "改善の AI" }));
-    });
-    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "Codex" })));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        enabled: true,
-        agent: "codex",
-        personalRepository: "",
-        personalPaths: "",
-        sukunaProject: null,
-      }),
-    );
-  });
-
-  it("改善の AI を保存してあれば、ほかの行を保存するときもその値を送る", async () => {
-    const save = await renderImprovement({ agent: "codex", agentSaved: true });
-    act(() => screen.getByRole("button", { name: "個人の指示のリポジトリ" }).focus());
-    await act(async () => {
-      fireEvent.keyDown(document.activeElement!, { key: "Enter" });
-    });
-    const input = screen.getByRole("textbox", { name: "個人の指示のリポジトリ" });
-    await act(async () => {
-      fireEvent.change(input, { target: { value: " ~/dotfiles " } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        enabled: true,
-        agent: "codex",
-        personalRepository: "~/dotfiles",
-        personalPaths: "",
-        sukunaProject: null,
       }),
     );
   });

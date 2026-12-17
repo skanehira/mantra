@@ -107,7 +107,10 @@ const server = serve(
           now: Date.now,
           receiptWarning: restoreReceiptWarning,
         },
-        { runner: getRunnerLink, inboxChanged: () => getWsHub().inbox([], [], [], false) },
+        {
+          runner: getRunnerLink,
+          inboxChanged: (projectIds) => getWsHub().inbox([], [], projectIds ?? [], false),
+        },
       ),
       workspace,
       inbox: {

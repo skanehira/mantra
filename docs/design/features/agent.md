@@ -31,7 +31,7 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 - 会話は始まった時点のエージェントと接続先を使い続ける。全体の設定を変えても、始まった会話は変わらない
 - 質問や許可の確認など、普段の会話の操作はどのエージェントでも使える。DeepSeek Harness では、送った発言の取り消しと、書きかけの文の表示は使えない (BR-130)
 - タイムラインには、どのエージェントでも、会話に記録した計画と定期レポートが出る。エージェントを切り替えたときも、同じ会話の計画と報告を読み直す
-- Codex と DeepSeek Harness は料金を会話に記録しない。料金の目安と、サブエージェントの中の発言は表示できない
+- Codex と DeepSeek Harness は料金を会話に記録しない。料金の目安は表示できない。サブエージェントの表示は、Claude Code と、サブエージェントの記録を送る版の DeepSeek Harness でだけ出る
 
 ## 部品と設計手法
 
@@ -68,7 +68,7 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 
 - プロジェクトの値は `projects.agent` に持ち、登録したときは null (「全体の設定と同じ」) にする。決め方は「全体の設定からプロジェクトの値を求める」に従う
 - アプリ全体の値は `settings` のキー `default_agent`・`default_api_provider`・`default_model` に持つ。置き場と画面の行は `features/project-settings.md`「全体の AI の設定」に従う
-- `default_agent` のキーが無いときの初めの値は、解除していないプロジェクトの保存した `projects.agent` のうち、`claude`・`codex`・`dsh` のいちばん多い値にする。同数か、プロジェクトが 0 件か、すべて null なら `claude` にする。求めた値では数えない。改善の AI が使うエージェントを決めるとき (`features/improvements.md`「改善の設定」) も、同じ数え方をする
+- `default_agent` のキーが無いときの初めの値は、解除していないプロジェクトの保存した `projects.agent` のうち、`claude`・`codex`・`dsh` のいちばん多い値にする。同数か、プロジェクトが 0 件か、すべて null なら `claude` にする。求めた値では数えない
 - 会話で現在使う値は `conversations.agent` に持つ。会話を作るときの決め方は下の表、作ったあとに変更できる条件は「会話の設定」に従う
 - DeepSeek Harness の置き場所が使える状態でないとき (`features/deepseek-harness.md`「dsh の置き場所の設定」)、選択肢の `DeepSeek Harness` は選べない。選択肢の下に「DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。」を出す
 
@@ -106,7 +106,7 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 | モデル | `projects.model` が null なら `settings.default_model`、そうでなければ `projects.model` |
 
 - 求めた値が全体の値を写したものでも、`dsh` でないエージェントの API プロバイダーは null にする。個別に選んだエージェントと、全体の設定から来た API プロバイダーが組み合わさって、使えない組にならないようにするためである
-- 求める関数は `src/shared/agent.ts` に置く。`projects` の行と `settings` の全体の値を渡す純粋な関数で、ランナーと画面のサーバーの両方が呼ぶ。`ConversationStore.projectOptions()`、`ProjectRepository.settings()`、`activeAgents()`、`lesson-repository.ts` の `agent()` は、この関数を呼ぶ
+- 求める関数は `src/shared/agent.ts` に置く。`projects` の行と `settings` の全体の値を渡す純粋な関数で、ランナーと画面のサーバーの両方が呼ぶ。`ConversationStore.projectOptions()`、`ProjectRepository.settings()`、`dependencies.ts` の `defaultAgent()`、`lesson-repository.ts` の `agent()` は、この関数を呼ぶ
 
 - 求めた値は、次の 2 か所でだけ使う。1 つ目は会話の行を作るときの `conversations.agent` と `api_provider` への写しである (下の「エージェントとモデルの選び方」)。2 つ目は会話の実行を開くときのモデルの決め方 (下の「エージェントとモデルの選び方」) である) からエージェントを読むので、この 2 つで足りる
 - 全体の値を変えても、`projects` の行は書き換えない。求めた値は次の読み出しから変わる
@@ -134,13 +134,13 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 | 分岐 (`fork`) | 元の会話の `agent` | (開かない) |
 | 1 回きりの呼び出し (題名の要約と定期レポート) | 対象の会話の `agent` | 下の「小さいモデル」 |
 | 1 回きりの呼び出し (タスクの分類の振り分け) | 振り分けるタスクの会話の `agent` (`features/stats.md`「分類の振り分け」) | 下の「小さいモデル」 |
-| 1 回きりの呼び出し (教訓を拾う AI) | 設定の `improvement_agent`。無ければ `features/improvements.md`「改善の設定」の決め方で選んだエージェント | 下の「中くらいのモデル」 |
+| 1 回きりの呼び出し (教訓を拾う AI) | 全体の設定のエージェント (`settings.default_agent`)。`dsh` なら `claude` (`features/improvements.md`「改善の設定」) | 下の「中くらいのモデル」 |
 | 1 回きりの呼び出し (教訓をまとめる AI、改善案を作る AI、ハーネスに反映する差分を検査する AI) | 拾う AI と同じ | 下の「大きいモデル」 |
 | 一覧だけを取る呼び出し (スキルの候補) | 対象の会話の `agent` | (使わない) |
 | モデルの一覧 (設定の画面) | 問い合わせたエージェント | (使わない) |
 
 - プロジェクトの値の `model` は、プロジェクトの値の組のモデルを指す。会話の組がプロジェクトの値の組と違えば、プロジェクトの値の `model` はその会話の値ではないので使わない (例: Claude Code だけの会話に、Codex のモデルを渡さないため)
-- 題名の要約とタスクの分類は、対象の会話の `agent` を使う。会話の `agent` は写した値なので、全体の設定を変えても変わらない。改善の AI の 1 回きりの呼び出しは、全体の値を読まない (`features/improvements.md`「改善の設定」)
+- 題名の要約とタスクの分類は、対象の会話の `agent` を使う。会話の `agent` は写した値なので、全体の設定を変えても変わらない。改善の AI の 1 回きりの呼び出しは、呼び出すたびに全体の設定のエージェントを読む。全体の設定を変えると、次の改善の AI の呼び出しから新しいエージェントで動く (`features/improvements.md`「改善の設定」)
 - DeepSeek Harness の「エージェントの既定」は、その API プロバイダーの候補のうち先頭のモデルである (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」)
 - 許可の扱い (`projects.permission_mode`) は、どのエージェントにも同じ値を渡す。Codex での意味は「Codex の実行」の「許可の扱い」の表に従い、DeepSeek Harness での意味は `features/deepseek-harness.md`「許可の扱い」に従う
 
@@ -163,7 +163,7 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 | `claude` | `sonnet` と effort `medium` | `opus` と effort `high` |
 | `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
 
-- 中くらいのモデルと大きいモデルを使うのは、改善の AI だけである。改善の AI には DeepSeek Harness を選べないので、`dsh` の行は持たない (`features/improvements.md`「改善の設定」)
+- 中くらいのモデルと大きいモデルを使うのは、改善の AI だけである。改善の AI に DeepSeek Harness は使わない (全体の設定のエージェントが `dsh` のときは `claude` で動かす)。`dsh` の行は持たない (`features/improvements.md`「改善の設定」)
 
 決定: 教訓を拾う AI には中くらいのモデルを使う。教訓の集約、改善案の作成、ハーネスの差分の検査には大きいモデルを使う
 理由: 拾う AI は閉じた会話ごとに動くので回数が多い。集約と改善案の作成は回ごとに行い、出力の質が改善案の質を決める。差分を検査するのはハーネスへの反映時だけで、個別の案件に固有の情報を見分ける必要がある。Codex では名前で指さず、既定のモデルの effort で大きさを分ける (小さいモデルと同じ理由)
@@ -459,7 +459,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | --- | --- | --- | --- |
 | Claude Code | `disallowedTools` に `TodoWrite`、`TaskCreate`、`TaskUpdate`、`TaskList`、`TaskGet` を渡す | 主の AI の要求の開始とツール終了を検出し、次の要求に補足を渡す | 会話に保存した呼び出しと結果を使う |
 | Codex | `update_plan` は残る。追加の指示は sukuna のツールを計画と進捗の記録先に指定する | 実行を開くときの指示を使う。現行の出力が知らせるのは番の開始なので、モデルへの要求の回数には使わない | 別スレッドのツールは会話の記録に入らない。会話の AI が sukuna のツールを呼んで更新する |
-| DeepSeek Harness | `tool-todo` の行を無効にして組み込みの計画ツール (`todo_write`) を外す。追加の指示は sukuna のツールを計画と進捗の記録先に指定する | 主の AI の要求の開始とツール終了を検出し、dsh が次のステップのモデルへの入力に足す補足で渡す (下の「DeepSeek Harness で計画の催促を届ける」) | dsh のサブエージェントのツールは会話の記録に入らない。会話の AI が sukuna のツールを呼んで更新する |
+| DeepSeek Harness | `tool-todo` の行を無効にして組み込みの計画ツール (`todo_write`) を外す。追加の指示は sukuna のツールを計画と進捗の記録先に指定する | 主の AI の要求の開始とツール終了を検出し、dsh が次のステップのモデルへの入力に足す補足で渡す (下の「DeepSeek Harness で計画の催促を届ける」) | サブエージェントの記録を送る版の dsh では、会話に保存した呼び出しと結果を使う。送らない版では入らない。会話の AI が sukuna のツールを呼んで更新する |
 | 今後足すエージェント | 外せる場合は実行の設定で外す。外せない場合は sukuna のツールを使う指示を渡す | 主の AI の要求を数え、動いている同じ番へ補足を安全に渡せる場合に対応する。それ以外は実行を開くときの指示を使う | 会話に記録した呼び出しと結果を使う。記録に無ければ会話の AI が更新する |
 
 - 実行中の催促は任意の機能である。対応しない実装は催促の口を公開しない。Codex の `turn/steer` は「Codex の実行」の指示の送信に使い、催促には使わない
@@ -581,7 +581,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | エージェントの検査と保存、選択時のエージェントの照合、エージェントを替えたときのモデルのリセット。`projectSettingsFields` の `agent`・`apiProvider`・`model` に `.nullable()` を付ける | 共有、ユースケース、API ハンドラ | `src/shared/api/project.ts`、`src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/adapter/project-routes.ts` | 足す |
 | 全体の値とプロジェクトの値から、プロジェクトが使うエージェント・API プロバイダー・モデルを求める。求めた値を `projectOptions()` と設定の応答 (`settings()`) に通す。3 つの項目がどれも「全体の設定と同じ」かを判定する | ドメイン、インフラ | `src/shared/agent.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/workspace/adapter/project-repository.ts` | 足す |
 | `projects.agent`・`api_provider`・`model` の null を許す形にし、新しく登録したプロジェクトを 3 つとも「全体の設定と同じ」にする → projects | 共有、ユースケース | `src/shared/db/schema.ts`、`src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/usecase/register-project.ts` | 足す |
-| 改善の AI の決め方で、プロジェクトのエージェントを求めた値にする → projects, settings | インフラ | `src/runner/modules/flow/adapter/lesson-repository.ts`、`src/server/modules/settings/adapter/dependencies.ts` | 足す |
+| 改善の AI のエージェントを全体の設定のエージェント (`settings.default_agent`) から決め、`dsh` は `claude` にする → settings, projects | 共有、インフラ | `src/shared/settings/improvement.ts`、`src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
 | 全体の値の読み出しと、`expectedAgent` の照合 | ユースケース | `src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/domain/project-settings.ts` | 足す |
 | 設定の画面のエージェント・API プロバイダー・モデルの行と、エージェントごとのモデルの選択肢。選択肢の先頭の「全体の設定と同じ」と、求めた値の表示。選択肢の値は `"inherit"` とし、API へは null を送る | UI | `src/front/components/settings/project-setting-values.ts`、`src/front/components/settings/project-section.tsx` | 足す |
 | 設定の読み直しと保存応答の反映、読み直し中のモデルの送信保留。エージェントを変えないときは `agent` と `apiProvider` を送らない (`project-setting-values.prop.test.ts` の性質を同じ形に直す) | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/project-setting-values.prop.test.ts` | 足す |
@@ -631,7 +631,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 10. 端末と画面をまたぐこと: 端末の Codex の設定とログインを、アプリの Codex の実行も使う。アプリは `~/.codex` の設定ファイルを書き換えない (スレッドの設定の `config.projects`)
 11. 並びと数え方: Codex のモデルの選択肢は `model/list` の順に並べる。API プロバイダーの選択肢は「API プロバイダー」の表の順に並べる。Codex の会話の経過時間は、番の `durationMs` の累計にする。プロジェクトのエージェントと API プロバイダーの選択肢は、先頭に「全体の設定と同じ」を置き、続けて個別の値を並べる。モデルの選択肢は「モデルの一覧」の順で、`features/project-settings.md`「設定の項目」に従って先頭に「全体の設定と同じ」を置く
 12. 既存への波及: 変える挙動に頼る箇所と扱いを次に挙げる
-    - `projects.agent` を読む処理は、全体の値を求めてから使う。求めるのは `ConversationStore.projectOptions()` (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、会話の行の作成と実行を開くときのモデル)、`src/server/modules/workspace/adapter/project-repository.ts` の `settings()` (`GET /api/projects/:id` が返す値)、`src/server/modules/settings/adapter/dependencies.ts` の `activeAgents()` と `src/runner/modules/flow/adapter/lesson-repository.ts` の `agent()` (改善の AI の決め方。`features/improvements.md`「改善の設定」) である。`src/server/modules/workspace/usecase/update-project.ts` は、`PATCH` で届いた値と保存済みの値を比べる照合 (`expectedAgent`) では保存済みの列の値で比べ、保存する値の組み合わせの検査では求めた値を使う
+    - `projects.agent` を読む処理は、全体の値を求めてから使う。求めるのは `ConversationStore.projectOptions()` (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、会話の行の作成と実行を開くときのモデル)、`src/server/modules/workspace/adapter/project-repository.ts` の `settings()` (`GET /api/projects/:id` が返す値)、`src/server/modules/settings/adapter/dependencies.ts` の `defaultAgent()` と `src/runner/modules/flow/adapter/lesson-repository.ts` の `agent()` (全体の設定のエージェントを読む。`features/improvements.md`「改善の設定」) である。`src/server/modules/workspace/usecase/update-project.ts` は、`PATCH` で届いた値と保存済みの値を比べる照合 (`expectedAgent`) では保存済みの列の値で比べ、保存する値の組み合わせの検査では求めた値を使う
     - `src/shared/agent.ts` の `agentSchema` と `apiProviderSchema` は、保存する値の検査に使う。`src/shared/api/project.ts` の `projectSettingsFields` で、`agent`・`apiProvider`・`model` に `.nullable()` を付け、`GET /api/projects/:id` と `PATCH /api/projects/:id` でだけ null を許す。`conversations` の `agent` は null を許さない
     - 画面では「全体の設定と同じ」の選択肢の `value` を `"inherit"` にし、API へは null を送る。`src/front/components/settings/project-setting-values.ts` の `toPatch` で直す
     - エージェントか API プロバイダーを変えるときは、`expectedAgent` と `expectedApiProvider` を必ず送る。null を送るときも同じにする。`src/front/components/settings/project-details.ts` の保存の処理に、null のための分岐が要る

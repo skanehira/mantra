@@ -12,6 +12,7 @@ import { z } from "zod";
 import { ManualClock } from "../../../../test/manual-clock";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port";
+import { collectSubagents } from "../../../../shared/conversation/subagents";
 import { AgentRouter } from "./agent-router";
 import { DshAcp } from "./dsh-acp";
 import { ScriptedAgent } from "./scripted-agent";
@@ -28,7 +29,7 @@ import { projects } from "../../../../shared/db/schema";
 const spark = '["spark","1017"]';
 const cloud = '["deepseek-official","flash"]';
 const ollama = '["ollama-cloud", "beam"]';
-const selections = (currentValue: string) => [
+const selections = (currentValue: string, level = "low", levels = [level]) => [
   {
     id: "model",
     currentValue,
@@ -39,7 +40,11 @@ const selections = (currentValue: string) => [
       { group: "other", options: [{ value: '["other","model"]', name: "Other" }] },
     ],
   },
-  { id: "reasoning_effort", currentValue: "low" },
+  {
+    id: "reasoning_effort",
+    currentValue: level,
+    options: levels.map((value) => ({ value, name: value || "Provider default" })),
+  },
 ];
 const params: OpenParams = {
   agent: "dsh",
@@ -175,12 +180,12 @@ function fixture(autoProbe = true) {
   const other = new ScriptedAgent({ rules: [] });
   const router: AgentRouter = new AgentRouter(other, other, clock, dsh, () => "/clone");
   const started = async () => (await iterator.next()).value as Script;
-  const open = async (overrides: Partial<OpenParams> = {}) => {
+  const open = async (overrides: Partial<OpenParams> = {}, configOptions = selections(spark)) => {
     const session = router.open({ ...params, ...overrides });
     sessions.push(session);
     const script = await started();
     const frame = await script.next();
-    script.reply(frame, { sessionId: "real", configOptions: selections(spark) });
+    script.reply(frame, { sessionId: "real", configOptions });
     const output = session.output[Symbol.asyncIterator]();
     const next = async () => (await output.next()).value as AgentOutput;
     return { session, script, frame, next };
@@ -514,6 +519,43 @@ it("毎回確認する設定では開発者の判断を待ち、書き込みを�
   ]);
 });
 
+it.each([
+  { resume: false, level: "" },
+  { resume: true, level: "low" },
+])(
+  "指示の前に推論の強度を max にして、応答の値を知らせる (再開=$resume)",
+  async ({ resume, level }) => {
+    const { open } = fixture();
+    const { session, script, next } = await open(
+      { resume, sessionId: "real" },
+      selections(spark, level, ["", "low", "max"]),
+    );
+    session.send(text);
+    const change = await script.next();
+    expect([change.method, change.params]).toEqual([
+      "session/set_config_option",
+      { sessionId: "real", configId: "reasoning_effort", value: "max" },
+    ]);
+    script.reply(change, { configOptions: selections(spark, "max") });
+    expect(await next()).toEqual(init);
+    expect(await next()).toEqual({ kind: "effort", level: "max" });
+    expect((await script.next()).method).toBe("session/prompt");
+  },
+);
+
+it.each([
+  { level: "max", options: selections(spark, "max") },
+  { level: "low", options: selections(spark, "low") },
+  { level: null, options: selections(spark).filter(({ id }) => id !== "reasoning_effort") },
+])("すでに max か max を選べないときは $level のまま指示を送る", async ({ level, options }) => {
+  const { open } = fixture();
+  const { session, script, next } = await open({}, options);
+  session.send(text);
+  expect((await script.next()).method).toBe("session/prompt");
+  expect(await next()).toEqual(init);
+  expect(await next()).toEqual({ kind: "effort", level });
+});
+
 it("停止は許可の保留を取り消し、開き直した同じ会話にモデルを切り替えて続きを送る", async () => {
   const { open, clock } = fixture();
   const first = await open({ onPermission: () => new Promise(() => {}) });
@@ -547,7 +589,13 @@ it("停止は許可の保留を取り消し、開き直した同じ会話にモ�
     "session/set_config_option",
     { sessionId: "real", configId: "model", value: ollama },
   ]);
-  resumed.script.reply(change, { configOptions: selections(ollama) });
+  resumed.script.reply(change, { configOptions: selections(ollama, "", ["", "max"]) });
+  const setEffort = await resumed.script.next();
+  expect([setEffort.method, setEffort.params]).toEqual([
+    "session/set_config_option",
+    { sessionId: "real", configId: "reasoning_effort", value: "max" },
+  ]);
+  resumed.script.reply(setEffort, { configOptions: selections(ollama, "max") });
   expect(await resumed.next()).toEqual({ ...init, model: "beam", modelDisplayName: "Beam" });
   const nextPrompt = await resumed.script.next();
   expect(nextPrompt.params).toEqual({
@@ -1331,6 +1379,182 @@ it("計画のある会話では直後に計画ツールの成功が無い限り 
       status: 200,
       body: { text: null },
     });
+  } finally {
+    await f.close();
+  }
+});
+
+const subagentMeta = (meta: Record<string, unknown>) => ({ _meta: { acpSubagent: meta } });
+const subagentStart = (meta: Record<string, unknown> = {}) => ({
+  ...use("subagent:s1", "subagent", {
+    description: "issue #151 の実装",
+    agent_preset: "dev-impl-implementer",
+  }),
+  ...subagentMeta({
+    id: "s1",
+    runId: "r1",
+    callId: "subagent:s1",
+    parentToolUseId: "subagent:s1",
+    description: "issue #151 の実装",
+    subagentType: "dev-impl-implementer",
+    prompt: "issue #151 を実装して",
+    started: { prompt: null, prompt_truncated: false },
+    ...meta,
+  }),
+});
+const subagentEnd = (meta: Record<string, unknown> = {}) => ({
+  sessionUpdate: "tool_call_update",
+  toolCallId: "subagent:s1",
+  status: "completed",
+  ...subagentMeta({
+    id: "s1",
+    runId: "r1",
+    callId: "subagent:s1",
+    parentToolUseId: "subagent:s1",
+    ended: {
+      status: "completed",
+      summary: "実装しました",
+      usage: { durationMs: 1500, toolUses: 2 },
+    },
+    ...meta,
+  }),
+});
+
+it("_meta.acpSubagent 付きの知らせを流すと、サブエージェントの一覧に並び、頼まれたこと・発言とツールの実行・報告が記録される", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script } = await f.start();
+    script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+    script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+    script.update(subagentStart());
+    script.update({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m1",
+      content: { type: "text", text: "調べます" },
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update({
+      ...use("subagent:s1:c1", "bash", { command: "ls" }),
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update({
+      ...result("subagent:s1:c1", "completed", "a.ts"),
+      ...subagentMeta({ id: "s1", runId: "r1", parentToolUseId: "subagent:s1" }),
+    });
+    script.update(subagentEnd());
+    await expect.poll(() => f.runner.runtime.store.events(id).at(-1)?.type).toBe("subagent_ended");
+    const events = f.runner.runtime.store
+      .events(id)
+      .map((e, i) => ({ ...e, seq: i + 1, createdAt: 1000 + i }));
+    const [subagent] = collectSubagents(events);
+    expect(subagent).toMatchObject({
+      description: "issue #151 の実装",
+      subagentType: "dev-impl-implementer",
+      status: "completed",
+      toolUses: 1,
+      runs: [
+        {
+          started: {
+            payload: {
+              prompt: "issue #151 を実装して",
+              prompt_truncated: false,
+              tool_use_id: "subagent:s1",
+              background: true,
+              run_id: "r1",
+            },
+          },
+          end: {
+            payload: {
+              status: "completed",
+              summary: "実装しました",
+              usage: { total_tokens: 0, tool_uses: 2, duration_ms: 1500 },
+            },
+          },
+        },
+      ],
+    });
+    expect(subagent!.runs[0]!.records.map((e) => e.type)).toEqual([
+      "assistant_text",
+      "tool_use",
+      "tool_result",
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("_meta.acpSubagent 付きの終わりの知らせの ended.usage が所要時間とツールの回数になる", async () => {
+  const { open } = fixture();
+  const { session, script, next } = await open();
+  session.send(text);
+  const prompt = await script.next();
+  script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+  script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+  script.update(subagentStart());
+  script.update(subagentEnd());
+  script.reply(prompt, { stopReason: "end_turn" });
+  const outputs: AgentOutput[] = [];
+  for (let i = 0; i < 20; i++) {
+    const output = await next();
+    outputs.push(output);
+    if (output?.kind === "turn_end") break;
+  }
+  expect(
+    outputs.filter((o) => o.kind === "subagent_started" || o.kind === "subagent_ended"),
+  ).toEqual([
+    {
+      kind: "subagent_started",
+      uuid: "s1:subagent_started:r1",
+      taskId: "s1",
+      runId: "r1",
+      toolUseId: "subagent:s1",
+      background: true,
+      description: "issue #151 の実装",
+      subagentType: "dev-impl-implementer",
+      prompt: "issue #151 を実装して",
+    },
+    {
+      kind: "subagent_ended",
+      uuid: "s1:subagent_ended:r1",
+      taskId: "s1",
+      runId: "r1",
+      status: "completed",
+      summary: "実装しました",
+      usage: { totalTokens: 0, toolUses: 2, durationMs: 1500 },
+    },
+  ]);
+});
+
+it("_meta.acpSubagent を送らない dsh ではサブエージェントは一覧に並ばず、会話の本文に起動の行だけが残る", async () => {
+  const f = await dshRunner();
+  try {
+    const { id, script } = await f.start();
+    script.update(use("subagent:s1", "subagent", { description: "issue #151 の実装" }));
+    script.update(result("subagent:s1", "completed", "started subagent dev-impl-implementer"));
+    await expect
+      .poll(() => f.runner.runtime.store.events(id).some((e) => e.type === "tool_result"))
+      .toBe(true);
+    const events = f.runner.runtime.store
+      .events(id)
+      .map((e, i) => ({ ...e, seq: i + 1, createdAt: 1000 + i }));
+    expect(
+      events.filter((e) => e.type === "tool_use" || e.type === "tool_result").map((e) => e.payload),
+    ).toEqual([
+      {
+        tool_use_id: "subagent:s1",
+        name: "Agent",
+        input: { description: "issue #151 の実装" },
+        parent_tool_use_id: null,
+      },
+      {
+        tool_use_id: "subagent:s1",
+        is_error: false,
+        content: "started subagent dev-impl-implementer",
+        truncated: false,
+        bytes: 37,
+      },
+    ]);
+    expect(collectSubagents(events)).toEqual([]);
   } finally {
     await f.close();
   }

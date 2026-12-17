@@ -316,11 +316,11 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
     { purpose: "lesson_extract", id: "t" },
   ]);
   expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
-    ["lesson_extract", "claude", "medium"],
-    ["lesson_extract", "claude", "medium"],
-    ["lesson_extract", "claude", "medium"],
-    ["lesson_consolidate", "claude", "large"],
-    ["lesson_consolidate", "claude", "large"],
+    ["lesson_extract", "codex", "medium"],
+    ["lesson_extract", "codex", "medium"],
+    ["lesson_extract", "codex", "medium"],
+    ["lesson_consolidate", "codex", "large"],
+    ["lesson_consolidate", "codex", "large"],
   ]);
   expect(state()).toEqual({
     lastStartedAt: 1000000,
@@ -345,7 +345,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
   seed("without", { closedAt: 1, lastSeq: 2 });
   f.opened.sqlite.exec("DELETE FROM conversation_events WHERE conversation_id='without' AND seq=3");
   setting("improvement_enabled", true);
-  setting("improvement_agent", "codex");
+  setting("default_agent", "codex");
   const four = new Date(1000000);
   four.setHours(4, 0, 0, 0);
   if (four.getTime() <= 1000000) four.setDate(four.getDate() + 1);
@@ -1272,4 +1272,26 @@ it("渡す教訓の文と場面が多すぎると、まとめる AI を呼ばず
     candidates().map((row) => row.lessonId),
     (state() as { lastError: string }).lastError,
   ]).toEqual([["lesson_extract"], [null], "教訓が多すぎて、まとめる AI に渡せません"]);
+});
+
+it("改善の AI は全体のエージェントを使い、DeepSeek Harness のときは Claude Code で動かす", async () => {
+  setting("default_agent", "dsh");
+  const complete = vi.spyOn(f.agent, "complete");
+  seed("dsh", { closedAt: 10 });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
+    ["lesson_extract", "claude"],
+    ...Array.from({ length: 2 }, () => ["lesson_consolidate", "claude"]),
+  ]);
+
+  setting("default_agent", "codex");
+  complete.mockClear();
+  seed("codex", { closedAt: 20 });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
+    ["lesson_extract", "codex"],
+    ...Array.from({ length: 2 }, () => ["lesson_consolidate", "codex"]),
+  ]);
 });

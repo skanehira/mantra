@@ -1,4 +1,5 @@
 import type { ImprovementInput } from "../../shared/settings/improvement";
+import type { DefaultAgentInput } from "../../shared/settings/default-agent";
 import { z } from "zod";
 import { defaultLeader } from "../../shared/settings/key-notation";
 import {
@@ -28,6 +29,7 @@ type SettingsApi = {
   saveHarness(repository: string | null): Promise<void>;
   refreshHarness(repository: string): Promise<HarnessView>;
   saveImprovement(input: ImprovementInput): Promise<void>;
+  saveDefaultAgent(input: DefaultAgentInput): Promise<void>;
 };
 
 const apiMessage = z.object({ error: z.object({ message: z.string() }) });
@@ -91,6 +93,14 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify({ repository }),
       });
       await body(response, "ハーネスの設定を保存できませんでした。");
+    },
+    async saveDefaultAgent(input) {
+      const response = await fetcher("/api/settings/agent", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      await body(response, "全体の AI の設定を保存できませんでした。");
     },
   };
 }
@@ -270,6 +280,10 @@ export function createSettingsStore(
     await api.saveImprovement(input);
     await refreshAfterSave();
   };
+  const saveDefaultAgent = async (input: DefaultAgentInput) => {
+    await api.saveDefaultAgent(input);
+    await refreshAfterSave();
+  };
   const updateHarness = async (editing = false) => {
     if (!current) return;
     const request = ++nextRequest;
@@ -309,6 +323,7 @@ export function createSettingsStore(
     },
     saveHarness,
     saveImprovement,
+    saveDefaultAgent,
     updateHarness,
     subscribeHarness,
     refreshState: () => manual,

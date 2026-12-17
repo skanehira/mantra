@@ -76,7 +76,7 @@ export const projects = sqliteTable(
       .$type<PermissionMode>()
       .notNull()
       .default("bypassPermissions"),
-    agent: text("agent").$type<Agent>().notNull().default("claude"),
+    agent: text("agent").$type<Agent>(),
     apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
     designMergeMode: text("design_merge_mode").$type<DesignMergeMode>().notNull().default("direct"),

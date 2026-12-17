@@ -106,6 +106,8 @@ flowchart LR
 | Tailscale の HTTPS (`tailscale serve`) で配信して Web Push を使う | サーバーが 0.0.0.0 で待ち受け、`http://macstudio:<port>` で開く。通知は、ページが安全なオリジンとして開かれているときだけ有効にする | `tailscale serve` を使わないと決めたため。`http://macstudio:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定をするか HTTPS で開くと使える (PoC `web-push-tailscale`)。有効にする手段は「未解決の論点」に書く |
 | 追記のたびにエディターの状態を作り直す (UI スケッチの作り) | 追記を transaction の dispatch で行う | 作り直すと、入力途中の回数の指定・ビジュアルモード・検索の入力欄が消え、スクロールの位置も飛ぶ (PoC `codemirror-vim-buffer`) |
 | issue をアプリで管理し、AI にアプリのツールで読み書きさせる | issue は GitHub の issue を使い、AI が会話の中で `gh` で読み書きする | 既存のスキルは `gh` で GitHub の issue を読み書きする。アプリで管理すると、スキルの手順をアプリのツールに読み替えさせる指示が要る |
+| issue をきっかけに、アプリが精査・設計・実装の会話を始めて merge まで進める | 会話はいつも開発者が始め、スキルと開発者の指示のとおりに AI が進める | プロジェクト独自のスキルを使うプロジェクトや、既定ブランチへの直接 push を禁止したプロジェクトでは、アプリが固定した流れとスキルが使いにくい |
+| 登録のときに `gh repo view` で GitHub のリポジトリかを確かめる | 確かめない | GitHub のリポジトリだけで使う前提なので、登録を断る場面は無い (`features/project-settings.md`「登録」) |
 | サーバーを Bun で動かす | Node.js | Agent SDK と擬似端末の部品を Bun で確かめる手間が増える |
 | DeepSeek Harness を SDK の口 (`--profile sdk`) で動かす | ACP (`--profile acp`) | SDK の口は接続先とモデルが接続全体で 1 つで、返答を中断する口が無い (PoC `dsh-acp`) |
 | Codex を `@openai/codex-sdk` で動かす | `codex app-server` | SDK は非対話の `codex exec` を番ごとに起動するだけで、許可の確認・選択式の質問・番の途中への入力・分岐・利用枠を扱えない。`codex exec` は承認の要求をすぐに断る (PoC `codex-app-server`) |
@@ -211,7 +213,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
 | `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
-| `stock_items` | `id`、`conversation_id`、`kind`、`text`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled` |
+| `stock_items` | `id`、`conversation_id`、`kind`、`text`、`images`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled`。`images` は件に添えた画像の識別子 (1 件 20 枚まで、BR-147) (`features/stock-thread.md`「画像の持ち方」) |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章) |
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (開発者が作った worktree) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
@@ -230,7 +232,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
-- 会話の画像 (貼り付けた画像とツールの結果の画像) はデータのディレクトリ (`features/operations.md`「データの置き場所」) の下のファイルで持つ。`drafts.images`、`queued_instructions.images`、`tool_result` の記録の `images` は画像の識別子で指す
+- 会話の画像 (貼り付けた画像とツールの結果の画像) はデータのディレクトリ (`features/operations.md`「データの置き場所」) の下のファイルで持つ。`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` は画像の識別子で指す。ストックの件の画像は、件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
 - `conversations.stage` は、空か `reply` / `design` / `design_review` / `implement` / `impl_review` とし、AI が知らせた工程を持つ。会話の工程は、この値と `conversation_pull_requests` から求める (決まりは `features/conversation-stage.md`「会話の工程の決め方」)
@@ -282,23 +284,23 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 ### issue と自動フローの表と列を消す移行
 
-この移行は、作業の単位を会話だけにした版のデータに合わせる。手順は 1 つのマイグレーションにまとめ、`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
+この移行は、作業の単位を会話だけにした版のデータに合わせる。前の版にある issue と自動フローの表 (`issues`・`issue_dependencies`・`issue_events`・`pr_snapshots`) と、自動フローに関わる列 (`projects` の `uses_github`・`design_merge_mode`・`auto_stages`・`impl_concurrency`・`confirm_before_merge_default`・`flow_paused`、`conversations` の `issue_id`・`no_question_turn_at`、`worktrees` の `issue_id`・`port_slot`、`stock_items` の `github_comment_url`、`improvements` の `reverts_id`・`watch_result`) を消す。手順は 1 つのマイグレーションにまとめ、`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
 
 決定: 精査・設計・実装の会話は消さず、閉じた開発者の会話として残す
 理由: 作業の統計 (`features/stats.md`) と教訓の根拠 (`features/lessons.md`) は、会話の計画と記録を読む。会話を消すと、過去の作業の時間と教訓の根拠を読めなくなる
 採らなかった案: 精査・設計・実装の会話を消す (統計と教訓の根拠が欠ける)
 
-手順は次の順に当てる。
+前の版では `conversations.kind` は `chat` / `thread` のほかに `triage` / `design` / `impl` の 3 つがあった。手順は次の順に当てる。
 
 1. `conversations` の `kind` が `triage` / `design` / `impl` の行は、`kind` を `chat` にし、`stage` と `stage_changed_at` を空にする。`closed_at` が空なら、移行の時刻を入れる
 2. 1 で移した会話と、そのスレッド (`parent_conversation_id` が 1 で移した会話の行) のそれぞれについて、`lesson_scans` に行を書く。`through_seq` はその会話の `last_seq`、`scanned_at` は移行の時刻とし、行があれば書き換える
 3. `worktrees` の `origin` が `flow` の行は、`origin` を `user` にする
-4. `improvements` の `kind` が `revert` の行は、状態によらず消す
+4. `improvements` の `kind` が `revert` の行と、`kind` が `criteria` か `target` が `sukuna` の行は、状態によらず消す。これらは sukuna のプロジェクトに issue の下書きを作る改善案で、issue を作る機能が無くなるためである
 5. `stock_items` のうち、引用 (`quote`) の種類が `design_diff` か `pr_diff` の行は、状態によらず消す。送った指示の本文は会話の記録に残る。消す行を指す `queued_instructions.stock_item_id` は空にする
 6. `notifications` の `target_kind` が `issue` の行を消す。1 で移した会話とそのスレッドを対象にする通知のうち、`dismissed_at` が空の行には、移行の時刻を入れる
-7. `settings` から全体の一時停止のキー (`flow_paused`) の行を消す
+7. `settings` から全体の一時停止のキー (`flow_paused`) と、改善案の下書きを作る先のプロジェクトのキー (`sukuna_project`) の行を消す
 8. 表 `issues`・`issue_dependencies`・`issue_events`・`pr_snapshots` を消す
-9. インデックス `conversations (issue_id)` を消してから、列を消す。消す列は、`projects` の `uses_github`・`design_merge_mode`・`auto_stages`・`impl_concurrency`・`confirm_before_merge_default`・`flow_paused`、`conversations` の `issue_id`・`no_question_turn_at`、`worktrees` の `issue_id`・`port_slot`、`stock_items` の `github_comment_url`、`improvements` の `reverts_id`・`watch_result` である。`projects` を作り直すときは、上の「既定のワークスペースをなくす移行」と同じく、ID と行の並び (`rowid`) を保つ
+9. インデックス `conversations (issue_id)` を消してから、列を消す。消す列は、`projects` の `uses_github`・`design_merge_mode`・`auto_stages`・`impl_concurrency`・`confirm_before_merge_default`・`flow_paused`、`conversations` の `issue_id`・`no_question_turn_at`、`worktrees` の `issue_id`・`port_slot`、`stock_items` の `github_comment_url`、`improvements` の `reverts_id`・`watch_result`・`issue_id`・`issue_kind`・`issue_body`・`criteria_id` である。`projects` を作り直すときは、上の「既定のワークスペースをなくす移行」と同じく、ID と行の並び (`rowid`) を保つ
 
 決定: 移した会話とそのスレッドは、教訓を拾う会話から外す
 理由: 移した会話とそのスレッドは数が多く、閉じた会話として拾う対象に入ると、最初の回でまとめて読み、利用枠を使い切る
@@ -314,15 +316,15 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | ワークスペースの削除 | 対象の存在と、登録中のプロジェクトが無いことを確かめる。解除済みの行の所属を空にし、設定の版を 1 増やしてから対象のワークスペースを消す。解除時刻は変えない |
 | 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」)。計画ツールの呼び出しと成功結果が揃った記録か、サブエージェントの起動の記録を保存したときは、`timeline_entries` の追加か `agent_id` の更新と、`timeline_summaries` の書き直し (`features/work-monitor.md`「計画の持ち方」) |
 | 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
-| ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
-| 届く前の指示を届ける | `queued_instructions` の削除、開発者の発言の `conversation_events` への追加、ストックから来た指示の `stock_items.sent_seq` の更新 |
+| ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加 (件の画像を発言の `images` に含める)、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
+| 届く前の指示を届ける | `queued_instructions` の削除、開発者の発言の `conversation_events` への追加、ストックから来た指示の `stock_items.sent_seq` の更新。外した画像の枚数は、届ける前に読んで知らせる (`features/conversation.md`「見つからないとき」) |
 | 工程の知らせを記録する | `conversations` の `stage`・`stage_changed_at` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
 | PR の値を保存する | `conversation_pull_requests` の行の追加か更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | 会話を開き直す | `conversations` の `closed_at` を空にすること、条件に当たるときの `stage`・`stage_changed_at` を空にすること、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
 | 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
 | まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (種類を問わない候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
 | 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く。まとめた反映では、push の後の `applied`・`applied_at`・`strength` と教訓の更新を、リポジトリごとの組で 1 つのトランザクションにまとめる)、`lessons` の `applied_at`・`strength` の更新。戻す改善案では、戻した改善案の教訓の `applied_at`・`strength`・`dismissed_at` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
-| 改善案を却下する | `improvements` の `state`・`reject_reason`・`rejected_by` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案と基準を直す案の却下では `lessons` を更新しない |
+| 改善案を却下する | `improvements` の `state`・`reject_reason`・`rejected_by` の更新と、`lessons` の `dismissed_at` の更新。戻す改善案の却下では `lessons` を更新しない |
 | 改善案を作る AI の除外を保存する | `improvements` の追加 (`rejected`) か状態の更新と、`lessons` の `dismissed_at`・`target`・`project_id`・`merged_into` の更新、重複のときの `lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「案を作る前に AI が確かめること」) |
 | まとめる AI の出力を反映する | `lessons` の追加と文の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新。まとめる AI を呼んだ組 (同じ種類の候補 100 件まで) ごとに 1 つ (`features/lessons.md`「まとめる AI」) |
 | 改善案を反映し終える | `improvements` の `state`・`applied_at`・`strength` の更新 (`applied_commit` は push の前に書く)、`lessons` の `applied_at`・`strength` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
@@ -362,7 +364,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/conversations/:id/stop` | AI を止める | `features/conversation.md` |
 | POST | `/api/conversations/:id/resume` | 止まった作業を再開する | `features/conversation.md` |
 | PUT | `/api/conversations/:id/draft` | 書きかけの入力を保存する | `features/conversation.md` |
-| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する | `features/conversation.md` |
+| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する (会話の入力欄とストックの件) | `features/conversation.md` |
 | GET | `/api/conversations/:id/images/:imageId` | 会話の画像 (貼り付けた画像とツールの結果の画像) を返す | `features/conversation.md` |
 | PATCH | `/api/conversations/:id/queue/:itemId` | 届く前の指示を直す | `features/conversation.md` |
 | DELETE | `/api/conversations/:id/queue/:itemId` | 届く前の指示を取り消す | `features/conversation.md` |
@@ -436,8 +438,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/improvements/:id/reject` | 改善案を却下する | `features/improvements.md` |
 | POST | `/api/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す | `features/improvements.md` |
 | POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る) を始める | `features/improvements.md` |
-| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) を保存する | `features/improvements.md` |
-| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス) を保存する | `features/improvements.md` |
+| PUT | `/api/settings/improvement` | 改善の設定 (止める、個人の指示のリポジトリと対象のパス) を保存する | `features/improvements.md` |
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
@@ -469,7 +470,7 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 ### エラー応答
 
 - 失敗した API は、HTTP の状態コードと `{ "error": { "code": "<コード>", "message": "<開発者に見せる文>" } }` を返す。`error` には、機能が決めた `details` を足してよい。中身は各機能設計書の「API」節で決める
-- 共通のコード: `unauthorized` (401。ブラウザーのオリジンが一致しない)、`not_found` (404)、`invalid_input` (400。Zod の検査に落ちた)、`conflict` (409。状態が合わない操作)、`runner_unavailable` (503。ランナーにつながらない)、`github_unavailable` (502。GitHub から取得できない)、`internal` (500)
+- 共通のコード: `unauthorized` (401。ブラウザーのオリジンが一致しない)、`not_found` (404)、`invalid_input` (400。Zod の検査に落ちた)、`conflict` (409。状態が合わない操作)、`runner_unavailable` (503。ランナーにつながらない)、`internal` (500)
 - 機能に固有のコードは、各機能設計書の「API」節で足してよい (例: `unanswered_questions`)。HTTP の状態コードは、上の共通のコードと同じ分け方に合わせる
 - `message` は、何が起きたかと、次にできることを日本語で書く。画面は `message` をそのままエラーのメッセージに出す (`features/notices.md`「メッセージ行」)
 - サーバーとランナーの内側では、失敗を neverthrow の `Result` で返し、例外は境界 (API のハンドラ、ランナーの実行の入口) でだけ捕まえる
@@ -499,6 +500,9 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 - ハーネスのスキル (dev-impl など) は sukuna に依存しない。プロジェクト独自のスキルや sukuna の外のエージェントでも同じ手順で動くべきなので、スキルに sukuna のツールや工程を知る手順を入れない。複数の issue を実装するときの計画の木の立て方や、工程と PR を知らせるツールの使い方は、sukuna が会話の実行に追加の指示として渡す (`features/conversation.md`「計画の組み立ての指示」、`features/conversation-stage.md`「AI への追加の指示」)
 - worktree を消す前の merge 済みの PR の確かめでは、`gh` を呼ばない。保存済みの `conversation_pull_requests` の `state` と `head_commit` を使う (`features/worktree-terminal.md`「消す」)
 - 開発者が始めた会話の AI は、工程を `report_conversation_stage` で、作った PR を `report_pull_request` で知らせる。アプリはこの知らせを表示と記録だけに使い、AI を始めることも止めることもしない
+- アプリは GitHub の issue の操作 (作成・下書き・確定・親と依存・優先度・取り下げ・再開・取り込み) と、自動フロー (精査・設計・実装の会話、報告のツール、催促、停止中、依存の待ち、同時実装の上限、一時停止、再起動のあとの続き、issue 用の worktree、設計レビュー、設計書の反映、PR の画面、merge の許可、自動フローの指標と改善案の見張り) を持たない。これらは前の版にあったもので、無くなった
+- 一覧のカードとプロジェクトのボードのカラムは、会話の工程だけで決める。要対応・応答・設計・実装・PR・完了の 6 つで、issue のカードと自動フローの行は無い (`features/inbox.md`「ボードのカラム」)
+- プロジェクトの設定に、自動フロー・同時実行・設計書の反映・merge 前の確認・一時停止・GitHub を使うかの項目は無い (`features/project-settings.md`)
 
 ### ランナーの再起動
 
@@ -745,6 +749,8 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Agent SDK の `stream_event` のうち、`message_delta` の `delta` は `type` を持たず、出力トークンの数は `delta` ではなく `event.usage.output_tokens` にある。`delta.type` を必須にした検査では、この見本ごと捨ててしまう。写し方は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従い、`event` と `delta` は知らない項目を許す形で読む (型は Agent SDK 0.3.332 が使う `@anthropic-ai/sdk` 1.14.0 の `BetaRawMessageDeltaEvent`)
 - Agent SDK の `system` の `task_notification` は、`usage` を `total_tokens`・`tool_uses`・`duration_ms` の形で持つ。`result` の `usage` (`input_tokens`・`output_tokens`) と同じ名前で形が違う。`result` の形だけを許す検査では、`usage` を持つ `task_notification` を見本ごと捨て、サブエージェントの終わりを写せない。`usage` は両方の形を許して読み、メッセージの種類ごとに使う形を選ぶ (型は Agent SDK 0.3.332 の `SDKTaskNotificationMessage`)
 - Agent SDK の発言の始まりの知らせは、`type` が `command_lifecycle` のメッセージで、送った発言の uuid を `command_uuid` に持つ。同じメッセージの `uuid` は知らせ自体の識別子なので、こちらで照らすと発言の始まりを見つけられず、取り消しの中断が始まりを待ち続ける。`command_uuid` と `state` の `started` で照らす。この形と、送る発言の `uuid` は、Agent SDK 0.3.332 の型の定義に無い (`features/runtime.md`「送った発言の取り消し」)
+- Agent SDK の偽物 (`ScriptedAgent`) は、指示を受けるとすぐに番を終える。画面のサーバーは、ランナーが指示を受け付けた応答の後に会話を開き直す。そのため、開き直す前に番の終わりの記録が判定し、自動で閉じることがある。この閉鎖は、続く開き直しで消える。画面のサーバーの送信から自動で閉じる流れを確かめる結合テストでは、送信の応答が返るまで偽物への指示を遅らせる (`src/server/modules/conversation/adapter/auto-close.test.ts`)
+- Drizzle ORM の `text(..., { mode: "json" })` の列は、JS の `null` を書くと SQL の NULL になり、`NOT NULL` 制約に当たる。`settings` の値に `null` を書くときは、`sql` で `JSON.stringify(value)` した文字列を渡す (drizzle-orm 0.45.4)
 
 ## 未解決の論点
 

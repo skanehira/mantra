@@ -97,6 +97,7 @@
 
 - 名前と既定ブランチは API でも検査する。名前を保存したらタブの表示も更新する
 - ワークスペースは移動先と、選んだときの所属先を一緒に送る。同じ所属先を選んだら送らない。保存と配信の順は `features/workspaces.md`「読み込みと配信の順」に従う
+- 自動フローにあった項目 (`auto_stages`・`impl_concurrency`・`design_merge_mode`・`confirm_before_merge_default`・`flow_paused`・`uses_github`) と、その入力欄・検査は無い。`PATCH /api/projects/:id` でこれらを送ると `invalid_input` になる (DESIGN.md「横断規約 > 既存のスキルと GitHub」の「アプリは GitHub の issue の操作…を持たない」と「プロジェクトの設定に…の項目は無い」)。全体の一時停止 (`settings` の `flow_paused`) とキーの `:pause`・`:flow-resume` も無い
 
 エージェントとモデルは、一方を保存している間は両方の変更を止める。別のエージェントのモデルを誤って保存しないよう、次の順に処理する。
 
@@ -288,22 +289,7 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 - `tokens` が無いか null の `subagent_ended` は数えない。記録の形と、サブエージェントの使用トークン数の足し上げ方は `features/runtime.md`「サブエージェントの記録」に従う
 - `completion_usage` の行の書き方は `features/runtime.md`「アプリの AI 呼び出しの利用量の記録」に従う
 - トークン数は、記録ごとに入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
-- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。DeepSeek Harness はサブエージェントの中の発言を知らせないので、サブエージェントの行も出ない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
-利用量は 3 種類の記録から求める。どの記録をどの行に数えるかは、次の表で決める。
-
-| --- | --- | --- | --- | --- | --- |
-| 番の終わり (`conversation_events` の `turn_end`) | 会話 | 記録の `agent.agent`。無ければ会話の今のエージェント | 数える | いちばん上の会話のプロジェクトが範囲に入るときだけ数える | Claude Code は、同じ会話の前の番との差。Codex と DeepSeek Harness は null |
-| サブエージェントの終わり (`conversation_events` の `subagent_ended` の `tokens`) | サブエージェント | `tokens.agent` | 数える | 番の終わりと同じ | null (Claude Code では、会話の番の料金に含まれる) |
-| アプリの AI 呼び出しで、`conversation_id` がある行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 番の終わりと同じ | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
-| アプリの AI 呼び出しで、`conversation_id` が null の行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 数えない。「すべて」のときだけ数える | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
-
-- `tokens` が無いか null の `subagent_ended` は数えない。記録の形と、サブエージェントの使用トークン数の足し上げ方は `features/runtime.md`「サブエージェントの記録」に従う
-- `completion_usage` の行の書き方は `features/runtime.md`「アプリの AI 呼び出しの利用量の記録」に従う
-- トークン数は、記録ごとに入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
-- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。DeepSeek Harness はサブエージェントの中の発言を知らせないので、サブエージェントの行も出ない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
-- 番の終わりの記録 (`conversation_events` の `turn_end`) を集計する。会話の題名の要約 (`features/conversation.md`「会話の題名」) など、会話の番に記録しない処理の利用量は含めない
-- トークン数は各番の入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
-- 料金が null の番 (Codex の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
+- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。DeepSeek Harness は、サブエージェントの記録を送る版でもサブエージェントの回の使用トークン数 (`tokens`) を送らない。そのため DeepSeek Harness の会話ではサブエージェントの行が出ない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
 - 料金は、同じ会話で前の番が返した累計との差を数える。最初の番か、累計が減ってリセットされた番では、その番の値を使う
 - 利用量の期間には、記録の時刻 (`created_at`) が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
 

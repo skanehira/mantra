@@ -22,6 +22,8 @@ import { queuedStockIds, queueDeliveryContextSchema } from "../../../../shared/c
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
 import { dshStatus } from "../usecase/dsh-status";
+import { resolveProjectAgent } from "../../../../shared/agent";
+import { defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { readFileSync, statSync } from "node:fs";
 import {
   ConversationWorkspaceChanged,
@@ -541,18 +543,46 @@ export class SqliteConversationStore implements ConversationStore {
     });
   }
   projectOptions(id: string): ReturnType<ConversationStore["projectOptions"]> {
-    return (
-      (this.sqlite
-        .prepare(
-          "SELECT agent,api_provider AS apiProvider,model,permission_mode AS permissionMode FROM projects WHERE id=?",
-        )
-        .get(id) as ReturnType<ConversationStore["projectOptions"]> | undefined) ?? {
+    const row = this.sqlite
+      .prepare(
+        "SELECT agent,api_provider AS apiProvider,model,permission_mode AS permissionMode FROM projects WHERE id=?",
+      )
+      .get(id) as
+      | {
+          agent: Agent | null;
+          apiProvider: ApiProvider | null;
+          model: string | null;
+          permissionMode: "bypassPermissions" | "acceptEdits" | "default";
+        }
+      | undefined;
+    if (!row)
+      return {
         agent: "claude",
         apiProvider: null,
         model: null,
         permissionMode: "bypassPermissions",
-      }
+      };
+    const values = new Map(
+      (
+        this.sqlite
+          .prepare(
+            "SELECT key,value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+          )
+          .all() as { key: string; value: string }[]
+      ).map((r) => [r.key, JSON.parse(r.value) as unknown]),
     );
+    const storedAgents = (
+      this.sqlite.prepare("SELECT agent FROM projects WHERE removed_at IS NULL").all() as {
+        agent: Agent | null;
+      }[]
+    ).map((entry) => entry.agent);
+    const resolved = resolveProjectAgent(row, defaultAgentRead(values, storedAgents));
+    return {
+      agent: resolved.agent,
+      apiProvider: resolved.apiProvider,
+      model: resolved.model,
+      permissionMode: row.permissionMode,
+    };
   }
   cliProject(id: string) {
     const project = this.sqlite

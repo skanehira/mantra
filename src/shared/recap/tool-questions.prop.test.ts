@@ -8,7 +8,11 @@ const toolUseId = fc.string({ minLength: 1, maxLength: 8 });
 
 const askDeveloper = fc.array(text, { minLength: 1, maxLength: 20 }).map((texts) => ({
   name: "mcp__sukuna__ask_developer",
-  input: { questions: texts.map((value) => ({ text: value })) },
+  input: {
+    questions: texts.map((value, index) =>
+      index === 0 ? { q: "Q1", text: value } : { text: value },
+    ),
+  },
   expected: texts,
 }));
 const needsHuman = fc
@@ -60,7 +64,6 @@ const broken = fc.oneof(
       { questions: [{ text: "" }] },
       { questions: [{ text: "あ".repeat(2001) }] },
       { questions: Array.from({ length: 21 }, () => ({ text: "問い" })) },
-      { questions: [{ text: "問い", extra: true }] },
     )
     .map((input) => ({ use, result }: Case) => ({ use: { ...use, input }, result })),
 );
@@ -77,5 +80,18 @@ test.prop([accepted, broken])(
   (valid, breakCase) => {
     const { use, result } = breakCase(valid);
     expect(receivedQuestions(use, result)).toEqual([]);
+  },
+);
+
+test.prop([fc.array(text, { minLength: 1, maxLength: 20 }), toolUseId])(
+  "ask_developer は questions と text の外に余計なキーがあっても、渡された質問をそのまま読める",
+  (texts, id) => {
+    const use: QuestionToolUse = {
+      tool_use_id: id,
+      name: "mcp__sukuna__ask_developer",
+      input: { questions: texts.map((value) => ({ q: "Q1", text: value })), extra: true },
+      parent_tool_use_id: null,
+    };
+    expect(receivedQuestions(use, { tool_use_id: id, is_error: false })).toEqual(texts);
   },
 );

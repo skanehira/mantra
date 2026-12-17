@@ -249,6 +249,7 @@ it("保存済みの利用枠を返し、登録を解除すると対象のエー�
     .values([
       { key: usageWindowsKeys.claude, value: windows.claude },
       { key: usageWindowsKeys.codex, value: windows.codex },
+      { key: "default_agent", value: "claude" },
     ])
     .run();
   database.db
@@ -283,6 +284,18 @@ it("利用枠をまだ受け取っていなければ各エージェントの利�
   expect({ status: response.status, value: await response.json() }).toEqual({
     status: 200,
     value: { windows: { claude: null, codex: null }, agents: ["claude"] },
+  });
+});
+
+it("default_agent のキーが無ければ、解除していないプロジェクトのいちばん多い保存したエージェントで、利用枠を出すエージェントを決める", async () => {
+  database.sqlite.exec("UPDATE projects SET agent='codex' WHERE id='p'");
+  database.sqlite.exec("UPDATE projects SET agent='codex' WHERE id='removed'");
+
+  const response = await windowsRequest();
+
+  expect({ status: response.status, value: await response.json() }).toEqual({
+    status: 200,
+    value: { windows: { claude: null, codex: null }, agents: ["codex"] },
   });
 });
 
