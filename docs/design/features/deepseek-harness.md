@@ -81,7 +81,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 ランナーは、dsh の会話の実行 (`AgentSession`) ごとに、dsh のプロセスを 1 つ起動する。モデルの一覧と 1 回きりの呼び出しも、それぞれ短い間だけ動くプロセスを起動する。
 
 - 起動のコマンドは `<ランナーの Node.js の絶対パス> <置き場所>/apps/cli/lib/bin.js --profile acp [--patch <ランタイムのディレクトリ>/presets.patch.yml] --patch <設定の層のファイル>` である。プリセットの層は、ハーネスの版があり、そのファイルがあるときだけ渡す (「ハーネスの渡し方」)。層は後に書いたものが上に重なる。pnpm などの中継のプロセスを挟まない。PID で止めるためである
-- 環境変数 `DSH_PERMISSION_MODE` に、下の「許可の扱い」の値を入れる。ほかの環境変数はランナーのものを引き継ぐ
+- 環境変数 `DSH_PERMISSION_MODE` に、下の「許可の扱い」の値を入れる。会話の実行では、`SUKUNA_REMINDERS_SOCKET`・`SUKUNA_REMINDERS_TOKEN`・`SUKUNA_REMINDERS_ENTRY` に、催促の中継がつなぐランナーのソケットのパスと、実行ごとの一時トークンと、中継の入口のパスを入れる (「計画の催促を届ける設定の層」)。ほかの環境変数はランナーのものを引き継ぐ
 - 起動した PID は、Claude Code と Codex の子プロセスと同じく `runner/children` に書く。ランナーの再起動のときの止め方は `features/runtime.md`「ランナーの再起動」に従う
 - 起動したら `initialize` を送る。続けて、新しい会話なら `session/new`、再開なら `session/resume` を送る。どちらにも `cwd` と、下の「アプリのツール」の `mcpServers` を渡す
 - 新しい会話は、設定の層に書いた接続先とモデルで始まる。再開した会話では、応答の `configOptions` の `model` の現在の値が会話の API プロバイダーとモデルと違えば、`session/set_config_option` (`configId` は `model`) で送る (下の「API プロバイダーとモデルの写し方」)
@@ -108,6 +108,8 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 | クラウドの接続先のキーの名前 | dsh の設定に接続先 `ollama-cloud` の定義が無いときだけ、`apiKeyEnv` に `OLLAMA_CLOUD_API_KEY` を指定する。`deepseek-official` は dsh の既定 (`DEEPSEEK_API_KEY`) のままにし、書かない |
 | スキルの置き場所 | スキルの設定の行 (`id: skill-filesystem`) の `config.customSkillDirs` を `[<ランタイムのディレクトリ>/skills, ...Claude Code のプラグインのスキルの置き場所]` にする (下の「ハーネスの渡し方」「Claude Code のプラグインのスキル」)。ハーネスの版が無いときは、Claude Code のプラグインの置き場所だけで、置き場所が 1 つも無ければこの行を書かない。この行を上書きすると、`~/.dsh` に書いた同じ行の設定は置き換わる |
 | 追加の指示 | システムプロンプトの設定の行 (`id: system-prompt`) の `config.personaSuffix` に、`OpenParams.appendSystemPrompt` を書く。この値はテンプレートで、`{{` は変数として読まれるので、`{{` は `{ {` に置き換えて書く。この行を上書きすると、同じ行の設定がまるごと置き換わる。そのため、ACP のプロファイルの既定の `personaPrefix` (`You are a coding agent powered by the {{model}} model.`) も同じ行に書き直す |
+| 組み込みの計画ツール | 計画ツールの設定の行 (`id: tool-todo`) を `disabled: true` にして無効にする (`features/agent.md`「エージェントごとのタイムラインの扱い」)。これで dsh のモデルには `todo_write` が渡らず、計画の記録先は sukuna の `timeline_tasks` だけになる。スキルの一覧に `tool-todo` の行が無い古い dsh でも、行を書いても dsh は当たらない行として無視する |
+| 計画の催促 | 催促の処理の行 (`id: dsh-reminders`) を設定の層に新しく足す (`features/agent.md`「DeepSeek Harness で計画の催促を届ける」)。モデルの一覧を取る起動と、1 回きりの呼び出しでは書かない。ランナーは、実行を開くときだけ環境変数 `SUKUNA_REMINDERS_SOCKET`・`SUKUNA_REMINDERS_TOKEN`・`SUKUNA_REMINDERS_ENTRY` を dsh のプロセスに渡す |
 
 - dsh は `llm-pi-ai` の `config` 全体を置き換える。そのため、モデルの一覧、会話、ヘッドレスのどの起動でも、dsh の YAML 式 (`!!js`) で元の設定を読み込む。式に指示やキーの値を埋め込まない
 - dsh は起動するプロファイルの設定にホームの設定を重ねる。プロファイルは `acp` か `headless` である。設定ファイルは `~/.dsh/profiles/<プロファイル>/cordis.patch.yml` と `~/.dsh/cordis.patch.yml` である。式では `--patch` の層を除いて、自分自身の読み込みを防ぐ。`spark` など既存の接続先の定義はそのまま使う
@@ -243,6 +245,27 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 理由: dsh は MCP のツールを `mcp__<サーバー>__<ツール>` の名前で見せるので、Claude Code と同じ名前になり、指示の文を置き換えずに済む。ACP は再開のたびに MCP サーバーを渡し直せるので、再開した会話でもツールが揃う
 採らなかった案: Codex と同じく、計画と履歴のツールとほかのツールを別のサーバーに分ける (Codex で分けた理由は、動的なツールが再開で渡せないためで、dsh には当たらない)
 
+### 計画の催促を届ける設定の層
+
+`features/agent.md`「DeepSeek Harness で計画の催促を届ける」の催促の処理を、dsh の設定の層に 1 つの行として足す (ACP の行や他の行の `config` に足さない。新しい行の `config` に dsh の YAML 式 (`!!js`) を置く。`id` は `dsh-reminders` とする)。この行は、dsh のプラグインの一覧 (`ctx.on`) に次の処理を登録し、登録の解除を dsh に任せる。dsh のプラグインの `!!js` は設定値に使われているが、`agent/created` の処理を `ctx.on` で登録する式は `withPermissions` (`id: acp` の `config.provider`) で実物の dsh に動いている。同じ書き方で `session/event` と `tools/post-execute` も登録する。
+
+1. 主の AI のセッションを見分ける。`agent/created` の知らせの `agent.session.header.origin` が `subagent` でなければ主の AI、`subagent` ならサブエージェントである。主の AI のセッションだけに当て、サブエージェントのセッションには当てない
+2. 主の AI がステップを始めるとき (`session/event` の `step/start` が主の AI のセッションで届くたび)、モデルへの要求の開始として、ランナーに知らせる
+3. 主の AI のツールの終わりに (`tools/post-execute` の後ろに並べる)、先に `next()` を呼んで後ろの処理の判定 (`accept` か `block`) を受け取り、その呼び出しの ID とツールの名前と、成功したか (`tools/post-execute` に渡された `result` の `isError` が偽で、かつ `next()` の結果の `kind` が `block` でないなら成功) をランナーに送る。返ってきた文があれば、`next()` の結果をそのまま返したうえで、そのステップのツールの結果の後に付ける補足 (`additionalContexts`) として足す
+4. ランナーへは、中継の入口 (`dsh-reminder-relay.mjs`) を短い呼び出しで実行して、実行ごとの一時トークンを付けた HTTP の要求で、ランナーのソケットに送る。dsh のプロセスの環境変数 `SUKUNA_REMINDERS_SOCKET` (ランナーのソケットのパス)、`SUKUNA_REMINDERS_TOKEN` (実行ごとの一時トークン)、`SUKUNA_REMINDERS_ENTRY` (中継の入口のパス) を式が読み、`node <SUKUNA_REMINDERS_ENTRY> request` (ステップの始まり) と `node <SUKUNA_REMINDERS_ENTRY> tool <名前> <callId> <成功したか>` (ツールの終わり。成功したかは `result.isError` が偽なら `ok`、そうでなければ `error`) を呼ぶ。中継は応答の文を標準出力に書く。トークンは会話の記録やログに書かない。中継の入口のパスは、既存の `timeline-mcp-relay.mjs` と同じく、ランナーの入口と同じディレクトリ (開発では `src/runner/`、本番では `dist/runner/`) の `dsh-reminder-relay.mjs` とする (`src/runner/main.ts` が `new URL("./dsh-reminder-relay.mjs", import.meta.url)` で求めて `src/runner/app.ts` へ渡す)
+
+- 処理は、ツールの結果を差し替えたり、ツールの実行を止めたりしない。`tools/post-execute` の後ろに並べ、次の処理 (`next()`) の結果をそのまま返したうえで、返ってきた文を補足に足す。ツールが失敗したときの結果でも、催促の文は足す
+- 補足の文には、dsh の `repeat-tool-reminder` と同じく、出所 (`source` の `kind` と `form: 'notice'`、1 行の要約) を付ける。会話の発言や預かった指示 (`source.kind` が `user`) としては記録しない
+- ランナーへ送れない、または答えが返らないときは、催促を付けずにツールの結果をそのまま返す。催促はあると助かるもので、ツールの実行を失敗にしない
+- 要求の本文には、`sessionId` (dsh のセッションの ID) を入れ、ランナーは開いた実行の `sessionId` と一致する要求だけを数える。主の AI とサブエージェントの見分けは dsh の式の内側でも行うが、ランナーは一致しない要求を催促なしの 200 で返す (dsh の 1 つのプロセスがサブエージェントのセッションも持つため)
+- この行は、モデルの一覧を取る起動と、1 回きりの呼び出し (`--profile headless`) の層には書かない。`SUKUNA_REMINDERS_SOCKET`・`SUKUNA_REMINDERS_TOKEN`・`SUKUNA_REMINDERS_ENTRY` も、会話の実行の起動のときだけ環境変数に入れる。中継の入口は、既存の `timeline-mcp-relay.mjs` と同じく、`vite.config.ts` の runner の入力に `dsh-reminder-relay` を足し、`entryFileNames` の条件に `dsh-reminder-relay` を足して `.mjs` の名前で出力する (DESIGN.md「既知の制約」の「中継の出力名を `.mjs` に固定する」)
+- ランナーは、この入口 (`POST /dsh/reminders`) を受けたら、トークンから実行の会話を引き、`TimelineReminders` に尋ねて文を返す。要求と応答の形は同じ章の「`POST /dsh/reminders`」に定める
+- 中継の要求は 5 秒で打ち切る (既存の `timeline-mcp-relay.mjs` と同じ期限)。打ち切ったら催促を付けずに、ツールの結果をそのまま返す
+
+決定: 催促の処理は、dsh の設定の層の YAML 式 (`!!js`) の行に書く
+理由: dsh のプラグインを作って配るには、開発者が置き場所の clone にファイルを足す必要がある。設定の層なら、ランナーが起動のたびに書く 1 つのファイルで足り、追加の依存も要らない。`withPermissions` と同じ書き方で済む
+採らなかった案: dsh のプラグインを作り、置き場所の dsh の `~/.dsh/cordis.patch.yml` に読ませる (アプリが `~/.dsh` を書き換えないという決まりに反する。開発者の dsh の設定を触る)
+
 ### ハーネスの渡し方
 
 渡すものの表は `features/harness.md`「実行に渡すもの」が正本である。以下の `<ランタイムのディレクトリ>` は `<版のディレクトリ>/dsh` で、無い古い版では版のディレクトリである。dsh の実物は、`<ランタイムのディレクトリ>/skills` を「設定の層」のスキルの置き場所に足し、プリセットの層を `--patch` で渡す。
@@ -319,6 +342,24 @@ dsh: {
 
 ランナーの口は `GET /dsh/status` で、`GET /api/settings` の `dsh` と同じ形を返す。
 
+### `POST /dsh/reminders`
+
+dsh の設定の層に登録した催促の処理 (「計画の催促を届ける設定の層」) が、中継 (`dsh-reminder-relay.mjs`) を通して、ランナーに催促の要否を尋ねる口で、ランナーのソケットに置く。
+
+- 要求のヘッダー `x-sukuna-timeline-token` に、環境変数 `SUKUNA_REMINDERS_TOKEN` の値を付ける。トークンは実行を開くたびに発行し、その実行の会話に結び付けて、実行を閉じるときに消す
+- 要求の本文は `{ sessionId: string, event: "request" }` (主の AI のステップの始まり) か `{ sessionId: string, event: "tool", name: string, callId: string, succeeded: boolean }` (主の AI のツールの終わり)。`succeeded` は `tools/post-execute` に渡された結果の `isError` が偽のとき真にする (ツールの失敗と、ランナーが断った呼び出しは偽)。応答は `{ text: string | null }` で、催促の文が無ければ `text` は `null` にする
+- トークンが無い、または実行が無ければ 401 を返す。それ以外は、`sessionId` が実行のセッションの ID と一致しない要求も、催促の文が無い要求も、`text` を `null` にした 200 で返す。催促の処理は、応答が非 200 か届かないときは催促を付けない
+
+### 計画の催促の判断
+
+ランナーは、`POST /dsh/reminders` を受けたら、トークンに結び付けた会話の実行の `TimelineReminders` に、Claude Code の `PostToolUse` と同じ引き方で尋ね、催促の文を応答で返す。実行が閉じている、または会話の状態が番の動いていない (`working` でない) ときは、催促の文を返さない。要求の数は `event` が `request` のときに `requestStarted` で数え、`event` が `tool` のときに `toolFinished` に渡す。
+
+- `toolFinished` に渡すツールの名前は、dsh が送る名前 (dsh のツールの名前は `bash` など、アプリのツールは `mcp__sukuna__timeline_tasks` など) を、「ACP の出力の写し方」の表で `tool_use` に写す名前と同じに写したもの (Claude Code の写し方と同じ名前: `bash` は `Bash`) にする。成功は要求の `succeeded` を使う
+- `tool/result` の記録は `tools/post-execute` の後に保存される。催促の判断は記録を待たず、`tools/post-execute` に渡された結果の `isError` で成功を決める。別の処理が `block` を返した呼び出しは、式が `next()` の結果の `kind` で知り、`succeeded` を偽にして送る
+- 要求は中継が待つ 5 秒の期限内に答える。ランナーは応答を待たない処理 (記録の保存など) を挟まない
+- 計画の木があるかどうかは、Claude Code の催促と同じく、ランナーが記録の操作の表から再生して確かめる (この記録はツールの結果ではなく、既に保存されている過去の計画の操作を読む)
+- ツールを並行して終えたときは、`POST /dsh/reminders` が同時に複数届く。催促は `TimelineReminders` の数え方 (`features/work-monitor.md`「計画の催促」の「ツールを並行して終えた場合も 1 回にする」) に従い、番の 1 回に 1 つにする
+
 ## 実装の配置
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
@@ -330,6 +371,10 @@ dsh: {
 | dsh の子プロセスの PID の記録と、再起動のときの止め方 | アダプター | `src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
 | dsh の実行が終了したときの許可待ちの解除 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | アプリのツールをすべて公開する中継の口 | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
+| 計画の催促の処理の行 (dsh の設定の層の YAML 式)、催促の入口の環境変数 | アダプター | `src/runner/modules/conversation/adapter/dsh-acp.ts` | 足す |
+| 要求の開始とツールの終了をランナーに送る催促の中継の入口 (実行ごとの一時トークンを付けてランナーのソケットへ HTTP の要求で送る) | アダプター | `src/runner/dsh-reminder-relay.mjs` | 作る |
+| 催促の中継のビルドの入口 (`entryFileNames` で `.mjs` を固定する条件に `dsh-reminder-relay` を足す) と、中継の入口のパスの受け渡し | 配線 | `./vite.config.ts`, `src/runner/main.ts`, `src/runner/app.ts` | 足す |
+| 催促の入口 (`POST /dsh/reminders`)、実行ごとの一時トークンから実行の会話を引く台帳、`TimelineReminders` に尋ねる処理 | アダプター・ユースケース | `src/runner/modules/conversation/adapter/timeline-mcp.ts`, `src/runner/modules/conversation/usecase/runtime.ts`, `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | 置き場所の検査と状態の文 → settings | ユースケース | `src/runner/modules/conversation/usecase/dsh-status.ts` | 作る |
 | ランナーの `GET /dsh/status` | アダプター | `src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/shared/ipc.ts` | 足す |
 | `PUT /api/settings/dsh` の値の展開と保存 → settings | ユースケース | `src/server/modules/settings/usecase/save-dsh.ts` | 作る |
@@ -344,7 +389,7 @@ dsh: {
 1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする
 2. 上限・境界値: モデルの一覧の読み込みは 8 秒、1 回きりの呼び出しは 60 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする。DGX Spark の同時リクエストの上限は、アプリでは数えない (DESIGN.md「既知の制約」)
 3. エラー時に利用者へ見えるもの: dsh が起動できない、キーが無い、接続先が定義に無いときは、会話を `failed` (`error`) にし、止まった理由を出す (「API プロバイダーとモデルの写し方」)。記録した接続先の定義を `~/.dsh` から消すと、その会話は再開できず同じく失敗にする。開発者は会話の設定で API プロバイダーを選び直せる。画像を受けないモデルに画像を送ったときは、その番を失敗にする
-4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まりは、dsh の実行にも当たる。番が動いているあいだは `session/prompt` を送らない。API プロバイダーの変更は番が動いていないときだけ受ける (`features/agent.md`「会話の設定」)
+4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まりは、dsh の実行にも当たる。番が動いているあいだは `session/prompt` を送らない。API プロバイダーの変更は番が動いていないときだけ受ける (`features/agent.md`「会話の設定」)。ツールを並行して終えたときは `POST /dsh/reminders` が同時に複数届く。催促は `TimelineReminders` の数え方に従い、番の 1 回に 1 つにする。`sessionId` が実行のセッションと一致しない要求 (サブエージェントのセッションからのもの) は数えない
 5. 再表示時の整合: 設定の画面は、開くたびに置き場所の状態を読み直す
 6. 表示の寿命: 置き場所の状態の文は、設定を読み直すまで出す
 7. 送る前のデータ: 置き場所の欄は、Enter で保存するまで送らない。Esc で欄を閉じると書きかけを捨てる
@@ -364,7 +409,9 @@ dsh: {
 | （US-094）ハーネスを設定すると、DeepSeek Harness の会話にもその版のスキルが渡る | 単体 |
 | （US-094）DeepSeek Harness の会話を止めてから続きを送ると、同じ会話の文脈で AI が続ける | 単体 |
 | （US-094）DeepSeek Harness の会話の題名は、Claude Code を呼ばずに DeepSeek Harness で作られる | 単体 |
+| （US-094）DeepSeek Harness の会話で、AI に渡すツールに組み込みの計画ツール (`todo_write`) は含まれず、計画は sukuna の `timeline_tasks` に書く | 単体 |
+| （US-094）計画を書かずにツールを実行し続ける DeepSeek Harness の会話では、ランナーが計画の催促を次の手順へ渡し、AI は計画を `timeline_tasks` に書く | 単体 |
 
-- 単体は、dsh の起動を偽のプロセスに差し替える。テスト内の Node.js のストリームを通して、台本どおりに ACP の通知と要求を送る。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)
+- 単体は、dsh の起動を偽のプロセスに差し替える。テスト内の Node.js のストリームを通して、台本どおりに ACP の通知と要求を送る。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)。催促の処理がランナーへ送る要求は、偽の dsh プロセスの代わりにテストから `POST /dsh/reminders` へ直接送る。設定の層の式が催促の処理を登録し、環境変数 `SUKUNA_REMINDERS_SOCKET`・`SUKUNA_REMINDERS_TOKEN`・`SUKUNA_REMINDERS_ENTRY` を読むことは、偽の dsh プロセスが受け取った設定の層と環境変数で確かめる
 
 E2E 対象動線: なし (画面の操作は `features/agent.md` の E2E が通し、この機能は偽物のエージェントの裏にある実物の作りだけを持つ)

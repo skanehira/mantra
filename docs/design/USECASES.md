@@ -1834,6 +1834,8 @@
 - [ ] （US-094）DeepSeek Harness の会話で送った発言を取り消そうとすると、取り消せないことが分かり、発言は AI に届いたまま残る
 - [ ] （US-094）DeepSeek Harness の会話で作業場所を切り替えて指示を送ると、作業場所が変わったことを示す区切りが出て、直近の発言を受け取った新しい DeepSeek Harness の会話で AI が続ける
 - [ ] （US-094）DeepSeek Harness の会話の番は、利用量の画面のトークン数と料金の目安に数えない
+- [ ] （US-094）DeepSeek Harness の会話で、AI に渡すツールに組み込みの計画ツール (`todo_write`) は含まれず、計画は sukuna の `timeline_tasks` に書く
+- [ ] （US-094）計画を書かずにツールを実行し続ける DeepSeek Harness の会話では、ランナーが計画の催促を次の手順へ渡し、AI は計画を `timeline_tasks` に書く
 - [ ] （US-087）差し戻された設計を AI が報告し直すと、AI が指摘を分けた理由の分類が設計の完了の記録に残る
 - [ ] （US-087）実装の AI がレビューの周回ごとに周回の番号と severity ごとの指摘の件数を報告すると、issue の記録に残り、issue の状態と工程は変わらない
 - [ ] （US-087）精査の AI が、merge 済みの issue の不具合を直す issue だと報告すると、直す相手の issue の番号が精査の結果の記録に残る
