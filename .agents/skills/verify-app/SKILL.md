@@ -15,14 +15,14 @@ description: sukuna の動作確認を、本番とは別のデータ・ポート
 - **Claude Code の設定のディレクトリは分けない。** 認証はキーチェーンにあり、`CLAUDE_CONFIG_DIR` を指定するだけで（同じ `~/.claude` を指しても）`Not logged in · Please run /login` になる。中身をシンボリックリンクで揃えても同じだった。`HOME` を一時ディレクトリにするのも駄目で、`vp` が `HOME` から自分の置き場所を探して元の値を戻す。そのため `start.sh` は本物の `~/.claude` を使う
 - **`~/.claude` は空ではない。** 検証の会話も本物のプラグイン・スキル・`CLAUDE.md` を読む。分離できるのは sukuna のデータ（DB・ランナー・ソケット・状態のディレクトリ）だけである
 - **Claude の会話の記録は、止めるときに消す。** 記録は本物の `~/.claude/projects/<作業ディレクトリを - にした名前>/*.jsonl` に残る。`start.sh stop` は、各行の `cwd` が検証の作業ディレクトリ (`<一時ディレクトリ>/project`) の記録だけを消し、空になったディレクトリも消す。本物の会話の記録には触れない。この掃除は `stop` を呼んだときだけ動くので、確かめ終わったら必ず `stop` を呼ぶ
-- **会話の作業ディレクトリは、使っているプロジェクトのスキルをリンクした空のプロジェクト。** ここで `git init` するので、AI に worktree を作らせても元のリポジトリは増えない。`start.sh` が、元のプロジェクトの `.claude/skills`・`.agents/skills` をこのプロジェクトにリンクするので、このスキルは Claude・Codex・dsh のどれからも起動できる
+- **会話の作業ディレクトリは、使っているプロジェクトのスキルをリンクした空のプロジェクト。** ここで `git init` するので、AI に worktree を作らせても元のリポジトリは増えない。`start.sh` が、元のプロジェクトの `.claude/skills`・`.agents/skills` をこのプロジェクトにリンクするので、このスキルは Claude・Codex・dsh のどれからも起動できる（スキルの実体は `.agents/skills/verify-app` にあり、`.claude/skills` と `.dsh/skills` からリンクしている）
 - **`vp build` は本番が使う `dist/` を書き換える。** 動作確認には `vp dev` を使う。ビルドした成果物を確かめたいときだけ `vp build` を流し、終わったら本番を再起動するかどうか開発者に確かめる
 - **本物のツールを呼ぶ。** 動作確認の環境では、会話のエージェントは本物の Claude Code・Codex・DeepSeek Harness で、`gh` も本物である。AI に頼むなら、何をするか（読むだけ・commit しない・push しない・PR を作らない・issue を変えない）を最初の指示に書く
 
 ## 起動する
 
 ```bash
-bash .claude/skills/verify-app/start.sh <worktree の絶対パス> 5180
+bash .agents/skills/verify-app/start.sh <worktree の絶対パス> 5180
 ```
 
 - ポートの既定は 5180。同時に何本か並べるときは 5190、5200 とずらす（`docs/design/DESIGN.md`「開発・検証コマンド」の決まり）
@@ -72,7 +72,7 @@ sqlite3 <DB のパス> "select id, title, run_state from conversations order by 
 ## 片付ける
 
 ```bash
-bash .claude/skills/verify-app/start.sh stop <worktree の絶対パス>
+bash .agents/skills/verify-app/start.sh stop <worktree の絶対パス>
 ```
 
 - 自分のプロセスだけを止め、一時ディレクトリ（データ・ログ・リンク）を消す。ポートが残っていたら止まり、パスを出して失敗する
