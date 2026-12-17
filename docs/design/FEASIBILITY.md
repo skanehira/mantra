@@ -807,7 +807,7 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 失敗 → 作業ディレクトリの `.agents/skills` にリンクを置く案を比べる
 
 ### PoC: Ollama Cloud でツールを使う
-<!-- POC_STATUS: id=dsh-ollama-cloud-tools, blocker=false, status=unresolved -->
+<!-- POC_STATUS: id=dsh-ollama-cloud-tools, blocker=false, status=verified, confidence=0.8 -->
 
 **id**: dsh-ollama-cloud-tools
 **目的**: dsh の組み込みの接続先 `ollama-cloud` (OpenAI の Responses 形式) で、ツールの呼び出しと結果の往復が動くことを確かめる (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」)
@@ -1131,6 +1131,15 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 観測した事実: DeepSeek Harness 0.2.2-rc.3 と DGX Spark の `DeepSeek-V4.1-Flash-1017` を使った。ハーネスの `dsh/skills` と一時ホームの `.agents/skills` に、異なる確認番号を返す同名のスキルを置いた。ランナーの候補にはハーネス側の説明が出た。プリセットの層も渡した ACP の会話で `/dev-triage` を送ると、ハーネス側の確認番号が返った
 - 結論: `customSkillDirs` のスキルを名前で呼び出せる。`~/.agents/skills` の同名のスキルより優先される
 - 推奨アプローチ: `features/deepseek-harness.md`「ハーネスの渡し方」に従って版ごとのディレクトリを渡す
+
+### dsh-ollama-cloud-tools — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: DeepSeek Harness 0.2.2-rc.3 を `--profile acp` で起動し、組み込みの `ollama-cloud` で `beam` を選んだ
+  - 1 回の指示で `read` と `write` が順に `completed` になった。入力ファイルにだけ書いた確認用の文字列が、出力ファイルの内容と一致した
+  - `https://ollama.com/v1/responses` への 3 回の要求はすべて HTTP 200 だった。2 回目の要求には読み取りの結果が、3 回目には読み取りと書き込みの結果が `function_call_output` として入った
+  - 最後の返答には確認用の文字列と、`write` が返した `Created file` が含まれた。`session/prompt` は `end_turn` で終わった
+- 結論: `beam` は Responses 形式でツールを 2 回続けて呼び、両方の結果を使って返答できた
+- 推奨アプローチ: `features/deepseek-harness.md`「API プロバイダーとモデルの写し方」に従い、開発者が接続先を定義していなければ組み込みの定義を使う
 
 ### dsh-permission-modes — verified (confidence 0.8)
 - 検証日: 2026-12-17
