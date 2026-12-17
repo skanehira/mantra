@@ -157,7 +157,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-home--resume-project`、`#screen=pc
 - 表示と再開の対象は、両 CLI の対話で作り、通常の再開一覧に出る会話とする。ランナーの実行環境にある保存先を使い、アーカイブされた履歴は候補から外す。
 - Claude Code には `includeProgrammatic: false` を指定する。
 - Codex には `sourceKinds: ["cli", "vscode"]` と `currentAccountOnly: true` を指定する。ランナーは、応答の `source` が `cli` の履歴と、`source` が `vscode` で `originator` が `codex-tui` の履歴だけを対象にする。固定版の Codex CLI が共有 App Server を使って作った対話は、後者の組み合わせで返る。個別の読み取りと分岐の前にも同じ条件で照合する。
-- Sukuna が管理している会話のセッション識別子と一致する履歴は、元の Sukuna の候補だけを出す。すでに開いた CLI の履歴に対応する Sukuna の会話があれば、その会話を開く。スレッドや issue の作業用会話に対応する履歴は候補に加えない。
+- Sukuna が管理している会話のセッション識別子と一致する履歴は、元の Sukuna の候補だけを出す。すでに開いた CLI の履歴に対応する Sukuna の会話があれば、その会話を開く。スレッドに対応する履歴は候補に加えない。
 - 3 種類の候補を同じ順位の規則で絞り込む。検索語が空なら、更新時刻の新しい順に並べる。CLI の読み込みが続いていれば、一覧の下に知らせを出す。追加の候補が届いても、選択中の候補とプレビューは保つ。
 - CLI の一方が失敗しても、ほかの候補と検索は使える。失敗した出どころの名前と「再試行」を出す。選んだプロジェクトを替えたときは、古い要求の応答を捨てる。
 
@@ -202,7 +202,6 @@ CLI の候補を決めたら、保存済みの発言を引き継いだ Sukuna �
 | プロジェクトのディレクトリ | プロジェクトのディレクトリを使う |
 | 有効な既存の worktree | その worktree のルートを使う |
 | 消失した worktree | 元のパスに作り直す。作り直せなければ、プロジェクトの既定ブランチから新しい worktree を作る |
-| 自動フロー専用の worktree | プロジェクトで使える作業場所を開発者が選ぶ |
 
 - 開発者が作業場所を選んだときは、その場所の所属と存在を確かめて使う。確認中に別の場所へ変わったときは、作業場所の選択へ戻す。
 - 同じパスへの復元には、`features/worktree-terminal.md`「消した worktree を作り直す」の作成場所と開始点の規則を使う。復元できるのは、プロジェクトの `.claude/worktrees/` の直下にあり、ファイルも Git の登録も残っていないパスである。アプリの登録が残っていれば、その登録を使って復元する。
@@ -247,7 +246,6 @@ URL の `:source` には `claude` または `codex` を渡す。`:sessionId` は
 | 会話の履歴を読み取り専用で表示する区画 | UI | `src/front/pages/conversation/ConversationPreview.tsx` | 作る |
 | 履歴を整形する純粋な処理と、ウィンドウ登録から切り離した描画部分を共有する | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/lines.ts`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/buffer/Buffer.tsx` | 足す |
 | モーダルへのコマンド登録、現在のプロジェクトの判定 | UI | `src/front/lib/conversation/workspace.tsx` | 足す |
-| 自動フローのコマンド名と復元時の案内 | UI | `src/front/lib/settings-workspace.tsx`、`src/front/lib/settings-restore.tsx` | 足す |
 | 既存の API の読み取りを使う | API クライアント | `src/front/lib/lifecycle/api.ts`、`src/front/lib/conversation/api.ts` | 足す |
 | CLI の候補・履歴・引き継ぎの API とランナーへの中継 | API ハンドラ、IPC | `src/server/modules/conversation/adapter/http.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | CLI 履歴の取得、所属と作業場所の照合、引き継ぎの処理 | ユースケース | `src/runner/modules/conversation/usecase/import-cli-session.ts`、`src/runner/modules/conversation/usecase/prepare-cli-worktree.ts` | 作る |

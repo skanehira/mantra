@@ -15,7 +15,7 @@
 2. 左のツリーの「改善案」に、レビューを待つ件数が出る。AI が改善案の作業をしているあいだは、回る印と作業の文が出て、教訓をまとめる回では手順の件数と割合も出る。開くと、改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分が出る
 3. 開発者は「反映する」「却下する」「直す点を書いて作り直す」のどれかを選ぶ。スマホでも同じ操作ができる
 4. アプリが改善案を既定ブランチへ反映する。ハーネスでは、AI が認証情報の値と個別プロジェクトの情報を含まないと判定した差分だけを反映し、すぐに新しい版を取り込む
-5. 反映した教訓が再び起きると、もう一段強い形の改善案が出る。反映から 7 日たって、反映の前後 7 日の自動フローの指標が悪くなっていると、戻す改善案が出る
+5. 反映した教訓が再び起きると、もう一段強い形の改善案が出る
 
 **直す先**:
 
@@ -33,7 +33,7 @@
 - 規約が無かった教訓には文を足す案を、規約があるのに守られなかった教訓には、レビューの観点か機械の検査に移す案か、規約を短くする案を作る。規則を消す案も作ってよい
 - レビューの観点・検査・止まる基準を消すか弱める案は、「検証を緩める」の印を付けて出し、その規則が判断を変えていない根拠を添える (BR-136)
 - 却下した改善案の教訓は、却下の後に別々の会話の根拠が 2 件そろうまで、改善案を作らない ([教訓の台帳](lessons.md))
-- 設定の画面で改善を止められる。止めているあいだは、教訓を拾うことから見張ることまで、すべて止まる (BR-137)
+- 設定の画面で改善を止められる。止めているあいだは、教訓を拾うことから改善案を作ることまで、すべて止まる (BR-137)
 
 ## 部品と設計手法
 
@@ -44,7 +44,6 @@
 | 改善案を作る (読むファイルを選ぶ → 差分を作る → 検査して commit する) | シーケンス | 状態機械: 1 件ごとに同じ順で最後まで進み、途中で失敗したら記録して次の教訓へ進む |
 | 改善案の状態 | デシジョンテーブル | 状態機械: 状態はランナーが操作の結果で書き、画面の出来事 (`docs/design/EVENTS.md`) で移る状態ではない。移り変わりは 1 つの表で決まる |
 | 反映 (既定ブランチへの commit・push) | シーケンス | 状態機械: 手順は毎回同じで、失敗したら改善案の状態に理由を書いて終える。途中でランナーが止まったときは、起動時に既定ブランチを見て状態を決める |
-| 反映した改善を見張る | デシジョンテーブル | 不変条件: 戻す案を作るかは、反映からの日数・件数・指標の差の組で決まる |
 | 左のツリーの「改善案」の作業中の表示 | デシジョンテーブル | 状態機械: 表示は、回の状態・改善案の状態・作り直しの途中かの組から読み直すたびに決まり、画面が持つ状態の移り変わりは無い |
 | 改善案の画面 (PC) の反映の確認 | 状態機械 | デシジョンテーブル: 同じ「反映する」「はい (y)」でも、待機・確認中・送信中で結果が違い、別の改善案を選んだあとの応答を反映しない |
 | 改善案の API | 契約 | シーケンス: 画面のサーバーはランナーへ渡して結果を返すだけで、順序の分岐を持たない |
@@ -93,12 +92,12 @@
 
 ### この機能の前提
 
-- 本書は、改善案の持ち方と状態、改善案を作る手順、反映の手順、見張りの判定、改善の設定、`/api/improvements` と `/api/settings/improvement` の正本である
-- 教訓の持ち方・状態・回 (毎日・急ぎ・手動) は `features/lessons.md` が持つ。改善案を作る手順と見張りは、その回の手順 4 と 5 として動く
+- 本書は、改善案の持ち方と状態、改善案を作る手順、反映の手順、改善の設定、`/api/improvements` と `/api/settings/improvement` の正本である
+- 教訓の持ち方・状態・回 (毎日・急ぎ・手動) は `features/lessons.md` が持つ。改善案を作る手順は、その回の手順 4 として動く
 - 改善案と改善の状態の記録はランナーが書く。改善の設定 (`improvement_enabled`・`improvement_provider`・`personal_repository`・`personal_paths`) は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - 反映の Git の操作と失敗の文は、本書「反映の手順」が正本である
-- 差分の形と表示は、設計の差分 (`features/design-review.md`「GET `/api/issues/:id/design`」の `files`) と同じにする
-- 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--detail`、`pc-improvements--confirm`、`pc-improvements--failed`、`pc-improvements--revert`、`pc-improvements--round`、`pc-improvements--empty`、`pc-settings--improvement`、`phone-inbox`、`phone-improvements`、`phone-improvements--round`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--regenerate`、`phone-improvement--revert` を手本にする
+- 差分の形は「GET `/api/improvements/:id`」の `files`、表示は「画面 (PC)」の 8 に従う
+- 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--detail`、`pc-improvements--confirm`、`pc-improvements--failed`、`pc-improvements--round`、`pc-improvements--empty`、`pc-settings--improvement`、`phone-inbox`、`phone-improvements`、`phone-improvements--round`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--regenerate` を手本にする
 - 画面のサーバーとランナーのあいだの口 (反映・却下・作り直し・手動の回)、知らせ (`improvement`)、配信の topic (`improvements`) は `features/runtime.md`「画面のサーバーからランナーへの操作」「ランナーからの知らせ」「配信 (`/ws`)」が正本である
 
 ### 改善の設定
@@ -121,7 +120,7 @@ type ImprovementState = {
   running: boolean; // 回が動いているか
   lastError: string | null; // 最後の回で起きた失敗の 1 行目。失敗が無ければ null
   progress: {
-    step: "pick" | "summarize" | "propose" | "watch"; // いまの手順 (features/lessons.md「回」の手順 2〜5)
+    step: "pick" | "summarize" | "propose"; // いまの手順 (features/lessons.md「回」の手順 2〜4)
     done: number; // この手順で終えた件数
     total: number; // この手順の全件数
   } | null; // 回が動いていないときと、最初の手順を始める前は null
@@ -139,9 +138,8 @@ type ImprovementState = {
 | `pick` (拾い残しを拾う) | 手順を始めたときに拾っている最中の会話と、列で待つ会話。手順のあいだに列へ新しく足された会話も足す。会話の番が動いていて後回しにした会話を、番の終わりに列へ足し直したときも 1 件足す | 拾っている最中の会話か列から取り出した会話を、拾い終えたか、捨てたか、失敗したか、番の終わりまで後回しにしたとき |
 | `summarize` (まとめる) | まとめる組 | 組ごとにまとめる AI の出力を反映したか、失敗したとき |
 | `propose` (改善案を作る) | 改善案の対象になった教訓 | 教訓ごとに改善案を保存したか、飛ばしたとき |
-| `watch` (見張る) | 状態が `applied` で `revert` でない改善案 | 改善案ごとに判定を終えたとき (何もしない行に当たったときを含む) |
 
-- 急ぎの回は見張らないので、`watch` を書かない。回の手順の順と、どの回でどの手順を飛ばすかは `features/lessons.md`「回」に従う
+- 回の手順の順は `features/lessons.md`「回」に従う
 
 - `improvement_provider` が無いときは、解除していないプロジェクトの `provider` で最も多いものを使う。同数か、プロジェクトが無ければ `claude` を使う。Codex だけを入れた環境でも、設定せずに動く (BR-130)。設定の画面の「改善の AI」には、この決め方で選んだプロバイダーを出す
 - 教訓を拾うとき、まとめるとき、改善案を作るとき、ハーネスの差分を検査するときに「改善の AI」のプロバイダーを使う。モデルは `features/provider.md`「プロバイダーとモデルの選び方」に従う
@@ -184,14 +182,13 @@ type ImprovementState = {
 | `enforce` | 状態が `ready` で、`ruleStatus` が `not_followed` | 守られなかった規約を、レビューの観点か機械の検査に移すか、文を短くして目立たせる |
 | `strengthen` | 状態が `recurred` | いまの形 (`strength`) より一段強い形にする。文 → レビューの観点 → 機械の検査の順。すでに機械の検査なら、検査が見逃した理由を直す |
 | `praise` | 状態が `ready` で、`kind` が `praised` | 認められた進め方を、当てはまる場面の規約に書く |
-| `revert` | 見張りで指標が悪くなった反映 | 下の「反映した改善を見張る」で、AI を使わずに作る |
 
 **差分の形**:
 
 ```json
 {
   "title": "レビューの観点に、DB のクエリの索引を足す",
-  "body": "何を直すか、なぜか、どの指標がどう変わると期待するかを 3 文まで",
+  "body": "何を直すか、なぜか、AI の動きがどう変わると期待するかを 3 文まで",
   "loosensVerification": false,
   "justification": null,
   "edits": [
@@ -224,7 +221,6 @@ type ImprovementState = {
 | AI の申告 | 差分の形の `loosensVerification` が真 |
 | アプリの判定 | 直す先がハーネスで、`agents/review-impl.md`、`hooks/` の下、`scripts/` の下、`skills/*/scripts/` の下のファイルから行を消す差分を含む |
 
-- 戻す改善案 (`revert`) には、この判定をしない。反映した改善を元に戻すだけで、反映の前の検証に戻るためである
 - アプリの判定に当たったのに AI が申告していないときは、手順 3 を 1 回だけやり直させ、根拠を求める。それでも根拠が無ければ、印を付けて根拠を「(根拠が示されていません)」として出す
 - 画面では、印のある改善案の先頭に、印と根拠を出す
 
@@ -237,42 +233,35 @@ type ImprovementState = {
 | 項目 | 中身 |
 | --- | --- |
 | `kind` | 上の改善の種類 |
-| `lesson_id` | 対応する教訓。`revert` は、戻す改善案の教訓 |
-| `reverts_id` | `revert` のとき、戻す改善案 |
+| `lesson_id` | 対応する教訓 |
 | `target`、`project_id` | 直す先と、プロジェクトのとき対象のプロジェクト |
 | `repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit` | 手元の clone、既定ブランチ、改善案のブランチ、元にしたコミット、改善案の先頭のコミット |
 | `title`、`body`、`loosens_verification`、`justification` | 差分の形から写したもの |
 | `state` | 下の表 |
 | `applied_commit`、`applied_at` | 既定ブランチに入れたコミットと、反映を終えた時刻。`applied_commit` は push の前に書く (下の「反映の手順」) |
-| `strength` | 反映したときに教訓へ書いた形 (下の箇条書き)。`revert` では空 |
+| `strength` | 反映したときに教訓へ書いた形 (下の箇条書き) |
 | `reject_reason`、`revision_note`、`replaced_by` | 却下の理由、作り直しの指示、作り直した改善案 |
 | `error` | 画面の先頭に出す失敗か注意の 1 行。反映の失敗は「反映できませんでした: 」で、作り直しの失敗は「作り直せませんでした: 」で始める。反映の後に手元の clone を進められなかったときの注意も書く (「反映の手順」の手順 8) |
-| `watch_result` | 見張りの結果 (下の「反映した改善を見張る」) |
 | `regenerating_since` | 作り直しを始めた時刻。作り直しの途中でなければ空 (下の箇条書き) |
 
 | 元の状態 | きっかけ | 移った先 | 起きること |
 | --- | --- | --- | --- |
 | (なし) | 改善案を作り終えた | `open` | 左のツリーの件数に入る |
 | `open`、`failed` | 開発者が「反映する」を選んだ (表示した `headCommit` が一致) | `applying` | `error` と `applied_commit` を空にし、反映の手順を始める。`failed` からは同じ版で反映し直す |
-| `applying` | 反映が成功した (`revert` 以外) | `applied` | 改善案の `strength` を書き、教訓の `applied_at` と `strength` に写す |
-| `applying` | 戻す改善案 (`revert`) の反映が成功した | `applied` | `reverts_id` の改善案が「戻した」改善案になる。教訓の `applied_at` と `strength` を求め直し、`dismissed_at` に反映の時刻を書く (下の箇条書き) |
+| `applying` | 反映が成功した | `applied` | 改善案の `strength` を書き、教訓の `applied_at` と `strength` に写す |
 | `applying` | 反映が失敗した | `failed` | `error` に理由を書く (下の「反映の手順」の失敗の表) |
 | `applying` | 反映中のままランナーが再起動した | `applied` か `failed` | 起動時の後始末で決める (下の箇条書き) |
-| `open`、`failed` | 開発者が「却下する」を選んだ (`revert` 以外) | `rejected` | 教訓の `dismissed_at` を書く。理由は任意 |
-| `open`、`failed` | 開発者が戻す改善案 (`revert`) を却下した | `rejected` | 教訓は変えない。反映した改善はそのまま残る |
-| `open`、`failed` | 開発者が直す点を書いて「作り直す」を選んだ (`revert` 以外) | そのまま | 作り直しをランナーの列に入れる |
+| `open`、`failed` | 開発者が「却下する」を選んだ | `rejected` | 教訓の `dismissed_at` を書く。理由は任意 |
+| `open`、`failed` | 開発者が直す点を書いて「作り直す」を選んだ | そのまま | 作り直しをランナーの列に入れる |
 | `open`、`failed` | 作り直した改善案を作り終えた | `superseded` | 新しい改善案を `open` で足し、`replaced_by` に書く |
 | `open`、`failed` | 作り直しが失敗した | そのまま | `error` に「作り直せませんでした: <理由>」を書く |
 | `open` | 同じリポジトリの別の改善案の反映で、この改善案の差分が既定ブランチに当たらなくなった | `open` のまま | 反映を選んだときに 3-way merge で取り込み、衝突すれば `failed` になる |
 
 - `strength` は、`add` と `praise` で `text`、`enforce` と `strengthen` で差分が変えた形 (レビュー役のファイルなら `review`、検査・フック・スクリプトなら `check`、それ以外は `text`) にする
-- 「戻した」改善案とは、状態が `applied` の戻す改善案の `reverts_id` が指す改善案である。戻した改善案の状態は `applied` のまま変えない
-- 戻す改善案を反映したら、教訓の `applied_at` と `strength` は、その教訓の改善案のうち、状態が `applied` で `revert` でなく、戻していないものの中で最後に反映したものの `applied_at` と `strength` にする。そのような改善案が無ければ、`applied_at` を空、`strength` を `none` にする
 - 状態か `error` を書いたら、ランナーの知らせ `improvement` を出す
 - 作り直しは、回を待たずにランナーの列で始める。作り直す AI には、元の改善案の差分と開発者の指示を足して渡し、元の改善案と同じ教訓・同じ種類で作る。手順は「改善案を作る」の 1 から 8 と同じである
 - 作り直しのあいだ、元の改善案への反映・却下・作り直しは 409 (`conflict`) にし、`message` を「作り直しています。できるまで待ってください」とする。作り直しの途中でランナーが止まったら、元の改善案はそのまま残り、もう一度作り直しを選べる
 - ランナーは、作り直しを列に入れたときに元の改善案の `regenerating_since` に時刻を書き、作り直しを終えたとき (成功・失敗を問わない) に空にする。書いたらランナーの知らせ `improvement` を出す。ランナーの起動時に `regenerating_since` が残っていれば、空にする。作り直しの途中かを画面に知らせるための値で、409 の判定はランナーの中で行う
-- 戻す改善案 (`revert`) は作り直せない。選べる操作は、反映と却下だけである
 - 改善案を消す操作は無い。反映済み・却下・作り直し済みの改善案も行を残す
 - 起動時の後始末: 状態が `applying` の改善案ごとに、既定ブランチ (origin があれば origin の既定ブランチ) に `head_commit` か `applied_commit` が入っているかを `git merge-base --is-ancestor` で確かめる。入っていれば、反映が成功したときと同じく `applied` にして教訓を書く。入っていなければ `failed` にし、`error` に「反映できませんでした: 反映の途中でランナーが止まりました。もう一度反映してください」を書く
 
@@ -282,7 +271,7 @@ type ImprovementState = {
 
 ### 反映の手順
 
-ランナーは、開発者が「反映する」を選ぶと、最新の既定ブランチを基に反映用のコミットを決める。ハーネスでは、戻す改善案を含め、下の「ハーネスの差分の検査」に通った版だけを反映する。個人の指示とプロジェクトにはこの検査を行わない。
+ランナーは、開発者が「反映する」を選ぶと、最新の既定ブランチを基に反映用のコミットを決める。ハーネスでは、下の「ハーネスの差分の検査」に通った版だけを反映する。個人の指示とプロジェクトにはこの検査を行わない。
 
 1. 改善案が `open` か `failed` で、作り直しの途中でなく、要求の `headCommit` が改善案の `head_commit` と同じことを確かめる。直す先がプロジェクトなら、そのプロジェクトの登録を解除していないことも確かめる。どれかが違えば 409 を返す
 2. 状態を `applying` にし、`error` と `applied_commit` を空にして、応答を返す
@@ -331,52 +320,13 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 `["credentials_clear", "project_clear"]` のときだけ検査を通す。差分が空なら AI を呼ばず、判定不能とする。呼び出しの期限は 5 分とし、呼び直さない。失敗の理由は「反映の手順」の表から選び、差分や AI の応答、検出した値を理由やログに写さない。
 
-### 反映した改善を見張る
-
-毎日の回と手動の回の手順 5 で、状態が `applied` の改善案 (`revert` を除く) を見る。急ぎの回では見張らない (`features/lessons.md`「回」)。
-
-| 条件 | すること |
-| --- | --- |
-| 反映から 7 日たっていない | 何もしない |
-| 反映から 7 日以上たち、`watch_result` を書いてあり、`revertError` が無い | 何もしない |
-| 反映から 7 日以上たち、`watch_result` に `revertError` がある | 前の判定の `worsened` のまま、戻す改善案を作り直す。作れたら `revertError` を消し、作れなければ新しい理由で書き換える |
-| 反映から 7 日以上たち、`watch_result` が空 | 反映の前の 7 日と後の 7 日に始まった取り組みで、自動フローの指標を比べる (`features/flow-metrics.md`「指標の定義」)。直す先がプロジェクトならそのプロジェクトだけ、ほかは全プロジェクトで数える。結果を `watch_result` に書く |
-
-比べる指標と、悪くなったとみなす向きは次の 7 つである。
-
-| 指標 | 応答の `pairs` の中の名前 | 種類 | 悪い向き |
-| --- | --- | --- | --- |
-| 人の介入なしで merge まで進んだ割合 | `autonomy.mergedWithoutIntervention` | 割合 | 下がる |
-| 設計の差し戻しの割合 | `designQuality.rejection` | 割合 | 上がる |
-| merge の前の確認で直させた割合 | `designQuality.mergeConfirmRevision` | 割合 | 上がる |
-| 人に判断を任せて止まった割合 | `stopping.parked` | 割合 | 上がる |
-| 報告を催促した割合 | `stopping.nudged` | 割合 | 上がる |
-| レビューの周回数 | `review.rounds` | 平均 (回) | 増える |
-| 初回のレビューの high の件数 | `review.firstRoundHigh` | 平均 (件) | 増える |
-
-- 指標は版の行ごとに数えられるので、前と後の期間ごとに、すべての版の行の分子と分母 (平均は合計と件数) を足し合わせて 1 つの値にする
-- merge のあとの手戻りの割合は比べない。手戻りは merge から 14 日たたないと数えられず、反映から 7 日では後の期間の分母がそろわないためである (`features/flow-metrics.md`「介入と手戻り」)。手戻りが増えたことは、再発した教訓として拾う側で気付く
-- 自動フローの指標は組で読む決まりである (`features/flow-metrics.md`「何を作るか」の「数える指標」)。見張りでは、組の片方 (手戻りの割合) を外すので、人の介入なしで merge まで進んだ割合を単独で比べる。この割合が上がっても良くなったとは読まず、悪くなった向き (下がる) だけを見る
-- 前と後のどちらかで分母か件数が 10 未満の指標は比べない
-- 比べられた指標が 0 件 (どれも分母か件数が 10 未満) なら、`watch_result` を書かず、次の回で判定し直す。反映から 14 日たっても 0 件なら、`worsened` を空の配列にし、`note` に「比べられる件数がそろいませんでした」を書いて終える
-- 割合は、悪い向きに 0.10 以上動いたら悪くなったとみなす
-- 平均は、前の値から悪い向きに 30% 以上動いたら悪くなったとみなす。前の値が 0 の平均は、後の値が 0.5 以上なら悪くなったとみなす
-- `watch_result` は `{ "judgedAt": <判定した時刻>, "worsened": [{ "metric": "<指標の名前>", "before": <前の値>, "after": <後の値> }], "revertError": "<理由>" | null, "note": "<判定の注記>" | null }` とする。悪くなった指標が無ければ `worsened` は空の配列にする。`metric` は上の表の `pairs` の中の名前とする
-- 1 つでも悪くなった指標があれば、`revert` の改善案を作る。作業場所で `git revert --no-commit <applied_commit>` を当ててコミットし、本文に悪くなった指標と前後の値を書く。当てられなければ、`watch_result` の `revertError` に理由の 1 行を書き、回の失敗の理由にも書く。改善案の画面は、この失敗を反映した改善案に出す (「画面 (PC)」)
-- 同じ期間に反映した改善案が複数あれば、どれも同じ指標で比べる。悪くなった指標は、どの改善案のせいかを決めず、期間に反映した改善案それぞれに `revert` を作る。開発者がどれを戻すかを選ぶ
-- 指標の集計は、画面のサーバーの `GET /api/flow-metrics` と同じ関数を使う (「実装の配置」)
-
-決定: 戻すかの判定は、反映から 7 日たってから、反映の前後 7 日に始まった取り組みの指標の差で行い、手戻りの割合は使わない。戻すかどうかは開発者が選ぶ
-理由: 反映した改善が悪く効いていれば、早く戻したい。手戻りの割合は merge から 14 日たたないと数えられないので、手戻りを待つと判定が 28 日の後になる。手戻りが増えたことは、同じ指摘の再発として教訓の側で拾える。見張りは「悪くなっていないか」に絞り、戻すかの判断は開発者に任せる
-採らなかった案: 悪くなったら自動で戻す (原因が別にあっても戻してしまう)。反映から 28 日たってから、前後 14 日を手戻りも含めて比べる (悪く効いた改善が 4 週間残る)。反映から 14 日で、前後 14 日を比べる (後の期間の手戻りがまだ数えられない)
-
 ### 画面
 
 改善案の画面の操作と見た目は、本書の「画面 (PC)」と「画面 (スマホ)」に書く。URL は PC とスマホで同じで、一覧は `/improvements`、改善案を選んだ状態は `/improvements/<識別子>` とする。
 
 #### 画面 (PC)
 
-左のツリーの「改善案」で Enter を押すかクリックすると、主のウィンドウに改善案の画面を開く (UI_SKETCH.html の `pc-improvements`、`pc-improvements--detail`、`pc-improvements--confirm`、`pc-improvements--failed`、`pc-improvements--revert`、`pc-improvements--round`、`pc-improvements--empty`)。ツリーでの置き場所は `features/inbox.md`「左のツリー」に、件数は本書「一覧のツリーの件数」に従う。
+左のツリーの「改善案」で Enter を押すかクリックすると、主のウィンドウに改善案の画面を開く (UI_SKETCH.html の `pc-improvements`、`pc-improvements--detail`、`pc-improvements--confirm`、`pc-improvements--failed`、`pc-improvements--round`、`pc-improvements--empty`)。ツリーでの置き場所は `features/inbox.md`「左のツリー」に、件数は本書「一覧のツリーの件数」に従う。
 
 画面は Vim のバッファでも部品のウィンドウでもなく、カード・見出し・ボタンを React の部品で並べて作る。フォーカスの動かし方と確認の形は、キーの割り当ての画面 (`features/operations.md`「プレフィックスと操作の一覧」) に合わせる。カードの見た目とカーソルは、一覧のボード (`features/inbox.md`「カードの中身」「一覧の操作」) に合わせる。左に一覧のカードを縦に並べ、右に選んだ改善案の詳細を出す。詳細は「何を変えるか → なぜ変えるか → 根拠の会話 → 差分 → 気を付ける点 → 操作」の順に並べる。
 
@@ -401,7 +351,6 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 | `enforce` | 規約を守られる形にする | 規約はあったのに守られなかったので、レビューの観点か機械の検査に移すか、短くして目立たせます |
 | `strengthen` | 一段強くする | 反映した後にも同じことが起きたので、いまの形 (<教訓の `strength`>) より強い形にします。`strength` は `text` を「規約の文」、`review` を「レビューの観点」、`check` を「機械の検査」と書く |
 | `praise` | 認められた進め方を書く | 開発者が認めた進め方を、規約に書きます |
-| `revert` | 反映を戻す | 反映した後に自動フローの指標が悪くなったので、その反映を元に戻します |
 
 **一覧 (左、幅 21rem、地は ground)**:
 
@@ -414,7 +363,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 3. `GET /api/improvements` の改善案のカード。ボードのカードと同じく surface の地、1px の line の枠、角 6px で、次の 3 段を出す
    - 1 段目: 題。14px の中くらいの太さで、2 行まで出して残りを「…」で切る
    - 2 段目: 12px の muted で、直す先の短い名前と、右寄せの作った時刻
-   - 3 段目: 状態の文と、当てはまる印。印は、検証を緩める印のある改善案に wait の枠の「検証を緩める変更を含む」を、戻す改善案に line の枠の「反映を戻す案」を出す。`revertError` のある改善案は、状態の文を wait の太字の「戻す案を作れませんでした」にする
+   - 3 段目: 状態の文と、当てはまる印。印は、検証を緩める印のある改善案に wait の枠の「検証を緩める変更を含む」を出す
    - 状態の文は、`failed` で一覧の項目の `error` があれば「反映に失敗しました: <理由>」とし、`open` で `error` が「作り直せませんでした: 」で始まれば「作り直しに失敗しました: <理由>」とする。理由は `error` から前置きを除いた文で、カードの幅に収まらない分は「…」で切る。どちらも wait の太字で出す
    - 選んで詳細に出しているカードは、地を sel の薄い色にする。キーで選んでいるカード (カーソル) は、ボードのカーソルと同じ accent の 2px の枠で示す (`features/inbox.md`「一覧の操作」)
 
@@ -425,22 +374,20 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
    - 「直す先」: 直す先の名前 (中くらいの太さ) と、その下に muted で「<リポジトリの書き方> の <既定ブランチ> ブランチ」
    - 「変え方」: 変え方の名前 (中くらいの太さ) と、その下に muted で説明の文
    - 「変えるファイル」: ファイルごとに 1 行で、パス (等幅、accent) と、muted の変わり方と行数。押すとそのファイルの差分へ移る
-   - 「AI の説明」: 本文 (`body`)。Markdown として描く。戻す改善案では、本文を気を付ける点に出すので、ここには出さない
-6. 見出し「なぜ変えるか」(戻す改善案では「戻す改善の元になった教訓」)。見出しの下に muted で「会話から拾った教訓です。次から AI がすることを 1 文で書いています」を出す。続けて、教訓の 1 文を左に accent の 2px の線を引いた太字で出し、項目と値の行「当てはまる場面」「これまでの規約」「AI の動き」を出す
+   - 「AI の説明」: 本文 (`body`)。Markdown として描く
+6. 見出し「なぜ変えるか」。見出しの下に muted で「会話から拾った教訓です。次から AI がすることを 1 文で書いています」を出す。続けて、教訓の 1 文を左に accent の 2px の線を引いた太字で出し、項目と値の行「当てはまる場面」「これまでの規約」「AI の動き」を出す
    - 認められた進め方の教訓 (`ruleStatus` と `direction` が `none`) では、「これまでの規約」と「AI の動き」の代わりに、項目と値の行「種類」「開発者がはっきり認めた進め方」を出す
 7. 見出し「根拠の会話  n 件」。見出しの下に muted で「この改善案の元になった会話です。押すと、その発言の位置を開きます」を出す。根拠を起きた順に、1 件 1 つの枠で並べる
    - 枠の 1 段目: 会話の題名 (中くらいの太さ)、muted の等幅の「発言 <`seqFrom`>〜<`seqTo`>」、記録を頼んだ根拠 (`flagged` が真) なら wait の太字の「記録を頼まれた会話」
    - 2 段目: `note` を、左に line の 2px の線を引いて出す
    - 3 段目: 12px の muted で「使った AI: <プロバイダー> / <モデル> / <effort>　ハーネスの版: <版> (<コミットの先頭 7 字>)」。`agent` か `harness` が `null` なら、その値を「(記録なし)」とする
    - 根拠が 1 件で、それが記録を頼んだ根拠なら、枠の上に「開発者が会話で記録を頼んだので、1 件で改善案になりました。」を出す
-8. 見出し「差分  n ファイル」。ファイルごとに枠を置き、枠の上の段に raised の地で、パス (等幅) と muted の変わり方と行数を出す。差分の行は行番号を左に置き、add / del の地で出す。25 行を超えるファイルの差分は、先頭 10 行だけを出し、残りを「残り n 行を開く」のボタンに畳む。25 行以下の差分は畳まない。畳み方は設計の差分と同じにする (`features/design-review.md`「画面」の 4)
+8. 見出し「差分  n ファイル」。ファイルごとに枠を置き、枠の上の段に raised の地で、パス (等幅) と muted の変わり方と行数を出す。差分の行は行番号を左に置き、add / del の地で出す。25 行を超えるファイルの差分は、先頭 10 行だけを出し、残りを「残り n 行を開く」のボタンに畳む。25 行以下の差分は畳まない。バイナリのファイルは、パスと「バイナリのため差分を出しません」だけを出す
 9. 気を付ける点。当てはまるものがあるときだけ、wait の 1px の枠 (角 8px) で囲み、枠の上に wait の太字で「気を付ける点」を出す。項目ごとに、太字の 1 文と、その説明を次の順に出す
    - 「反映に失敗しました」「作り直しに失敗しました」: `error` が「反映できませんでした: 」か「作り直せませんでした: 」で始まるとき。説明は、`error` からその前置きを除いた文
    - 「手元の clone が古いままです」: 状態が `applied` で `error` があるとき (「反映の手順」の手順 8)。説明は `error` の文
-   - 「戻す案を作れませんでした」: `revertError` があるとき。説明は「指標が悪くなりましたが、戻す改善案を作れませんでした: <`revertError`>。次の回でもう一度作ります」
-   - 「反映を戻す案です」: 戻す改善案のとき。説明は「「<`reverts` の題>」の反映を戻します。反映の後に、次の指標が悪くなりました。」と、本文 (`body`) のリスト。本文は、見張りが書いた悪くなった指標と前後の値である
    - 「検証を緩める変更を含みます」: 検証を緩める印があるとき。説明は「レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。」と、muted の「AI が示した根拠: <`justification`>」
-10. 見出し「操作」と、ボタンの並び。状態が `open` か `failed` なら「反映する」(主の操作、accent の地)「却下する」「直す点を書いて作り直す」を出す。戻す改善案では「反映する」「却下する」だけを出す。ほかの状態と、作り直しを送った後は、操作の節を出さない
+10. 見出し「操作」と、ボタンの並び。状態が `open` か `failed` なら「反映する」(主の操作、accent の地)「却下する」「直す点を書いて作り直す」を出す。ほかの状態と、作り直しを送った後は、操作の節を出さない
     - ボタンの下に muted で「反映すると、<リポジトリ> の <既定ブランチ> ブランチへ直接 commit・push します。PR は作りません。」を出す
     - 反映の確認は、ボタンの並びをその場で確認に替えて出す (状態機械「改善案の画面 (PC) の反映の確認」)。確認は raised の地の枠に、太字の確認の文と「はい (y)」(accent の地)「いいえ (n)」を並べる
 
@@ -448,12 +395,12 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 | 改善案の状態 | 題の下の文 | 操作の節 |
 | --- | --- | --- |
-| `open` | 「レビュー待ちです。読んで、反映・却下・作り直しのどれかを選んでください」 | 反映する・却下する・直す点を書いて作り直す (戻す改善案では反映する・却下する) |
+| `open` | 「レビュー待ちです。読んで、反映・却下・作り直しのどれかを選んでください」 | 反映する・却下する・直す点を書いて作り直す |
 | `open` で、作り直しを送った後 (画面が覚えておく) | 「作り直しています。できると一覧に出ます」を doing の色で出す | 出さない |
 | `applying` | 「反映しています: <リポジトリ> の <既定ブランチ> へ commit・push しています」を doing の太字で出す | 出さない |
 | `failed` | 「反映に失敗しました。理由は「気を付ける点」にあります。反映し直すか、作り直すか、却下してください」を wait の太字で出す | `open` と同じ |
 | `applied` | 「反映しました (コミット <`applied_commit` の先頭 7 字>)」 | 出さない |
-| `rejected` | 「却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません」。戻す改善案では「却下しました。反映した改善はそのまま残ります」 | 出さない |
+| `rejected` | 「却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません」 | 出さない |
 | `superseded` | 「作り直しました。新しい改善案は一覧にあります」 | 出さない |
 
 **キーの操作**:
@@ -527,7 +474,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 #### 画面 (スマホ)
 
-スマホでは、一覧のタブのセクションの上に「改善案 n 件」の行を出し、押すと改善案の一覧を開く (UI_SKETCH.html の `phone-inbox`、`phone-improvements`、`phone-improvements--round`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--revert`、`phone-improvement--regenerate`)。画面の作り・戻り方・シートは `features/phone.md` に従う。言葉の決まり、詳細の節の並びと文は PC の「画面 (PC)」と同じにし、ここではスマホで変わる点だけを書く。
+スマホでは、一覧のタブのセクションの上に「改善案 n 件」の行を出し、押すと改善案の一覧を開く (UI_SKETCH.html の `phone-inbox`、`phone-improvements`、`phone-improvements--round`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--regenerate`)。画面の作り・戻り方・シートは `features/phone.md` に従う。言葉の決まり、詳細の節の並びと文は PC の「画面 (PC)」と同じにし、ここではスマホで変わる点だけを書く。
 
 | 画面 | 開発者の操作 | 画面に起きること |
 | --- | --- | --- |
@@ -544,7 +491,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 | 改善案の詳細 | 差分のファイルの見出しを押す | そのファイルの差分を開閉する。開いたときは最初のファイルだけを開いて出す。見出しには、パスと PC と同じ行数を出す。長い差分の畳み方は `features/phone.md`「会話の表示」の 25 行の決まりに従う |
 | 改善案の詳細 | 「反映する」(状態が `open` か `failed` のときだけ出す) | 確認なしで、すぐに表示中の `headCommit` を付けて反映を送る (DESIGN.md「横断規約 > 画面の共通の作り」)。送るあいだはボタンを押せなくし、送れたら改善案の一覧へ戻る。失敗したら詳細に留まり、メッセージに「反映できませんでした: <サーバーのメッセージ>」を出す。409 なら「改善案が変わったので、読み直しました。もう一度確かめてください」を出して読み直す |
 | 改善案の詳細 | 「却下する」 | 「却下する理由」のシートを出す。シートの上に改善案の題を太字で出し、その下に「書かなくても却下できます。書いた理由は改善案に残ります。」を出す。入力欄の空のときの案内は「理由を書く (書かなくてもよい)」にする。空でも「却下する」を押せる。押すと却下を送って改善案の一覧へ戻り、メッセージに「却下しました」を出す |
-| 改善案の詳細 | 「作り直す」(戻す改善案では出さない) | 「作り直す点」のシートを出す。シートの上に改善案の題を太字で出し、その下に「元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。」を出す。入力欄の空のときの案内は「直してほしい点を書く (必須)」にする。空のあいだはボタンを押せず、「直す点を書くと作り直せる」と出す。書いて「作り直す」を押すと作り直しを送って改善案の一覧へ戻り、メッセージに「作り直しを始めました。できると一覧に出ます」を出す |
+| 改善案の詳細 | 「作り直す」 | 「作り直す点」のシートを出す。シートの上に改善案の題を太字で出し、その下に「元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。」を出す。入力欄の空のときの案内は「直してほしい点を書く (必須)」にする。空のあいだはボタンを押せず、「直す点を書くと作り直せる」と出す。書いて「作り直す」を押すと作り直しを送って改善案の一覧へ戻り、メッセージに「作り直しを始めました。できると一覧に出ます」を出す |
 | 改善案の詳細 | シートの「やめる」かシートの外を押す | シートを閉じ、書いた文を捨てる |
 | 改善案の詳細 (`applying`・`applied`・`rejected`・`superseded`) | 開く | 題の下に、PC と同じ状態ごとの文を出す。下のボタンは出さない |
 
@@ -553,7 +500,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - 詳細の項目と値は、項目を 12px の muted で上に、値をその下に出す。画面の幅が狭く、項目と値を横に並べると値が細かく折り返すためである
 - 「変えるファイル」の行と根拠の会話の枠は、高さを 44px 以上にする
 - 却下か作り直しを送れなかったときは、シートを開いたまま書いた文を残し、シートの入力欄の下に wait の色で「送れませんでした: <サーバーのメッセージ>」を出す
-- ボタンは「却下する」「作り直す」「反映する」の順に左から並べ、「反映する」を主の操作の色にする。戻す改善案では「却下する」「反映する」の 2 つを並べる
+- ボタンは「却下する」「作り直す」「反映する」の順に左から並べ、「反映する」を主の操作の色にする
 
 決定: スマホの改善案の入口は、一覧のタブのセクションの上の 1 行にする
 理由: 改善案は AI の作業を止めていないので、判断待ちのセクションに入れると、AI を待たせている行と見分けにくい。下のタブを 1 つ足すと、一覧・プロジェクト・検索の 3 つが狭くなる
@@ -569,7 +516,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 決定: スマホで却下か作り直しを送れなかったことは、画面の下端のメッセージの行ではなく、シートの中に出す
 理由: シートは画面の下端に寄せて開き、メッセージの行を覆う。メッセージの行は 3 秒で消えるので、シートを閉じたときには読めず、送れなかったことに気付けない。シートの中なら、書いた文のすぐ下で読める
-採らなかった案: issue の画面のシートと同じく、メッセージの行に出す (シートに隠れて読めない)
+採らなかった案: メッセージの行に出す (シートに隠れて読めない)
 
 ## API
 
@@ -579,7 +526,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 | クエリ | 形 | 既定 |
 | --- | --- | --- |
-| `state` | `open` / `applying` / `applied` / `failed` / `rejected` / `superseded`。`,` で区切って複数 | `open`・`applying`・`failed` と、`applied` のうち `watch_result` に `revertError` があるもの |
+| `state` | `open` / `applying` / `applied` / `failed` / `rejected` / `superseded`。`,` で区切って複数 | `open`・`applying`・`failed` |
 
 ```json
 {
@@ -595,7 +542,6 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
       "loosensVerification": false,
       "state": "open",
       "error": null,
-      "revertError": null,
       "regenerating": false,
       "createdAt": 1796950000000
     }
@@ -606,7 +552,6 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - 並びは、`open` と `failed` を先に、作った時刻の新しい順とする
 - 400 `invalid_input`: `state` が上の値でない
 - `error` は、改善案の `error` (反映か作り直しの失敗、手元の clone が古い注意の 1 行目) を写したもので、無ければ `null` にする
-- `revertError` は `watch_result` の `revertError` を写したもので、無ければ `null` にする
 - `regenerating` は、改善案の `regenerating_since` があれば真にする。`GET /api/improvements/:id` の応答にも同じ値が入る
 
 ### GET `/api/improvements/:id`
@@ -618,9 +563,32 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 | `body`、`justification` | 差分の形から写したもの |
 | `repository`、`defaultBranch`、`headCommit`、`appliedCommit` | 表示用のリポジトリ名 (ハーネス・個人の指示は設定の値、プロジェクトは名前)、既定ブランチ、改善案の先頭のコミット、既定ブランチに入れたコミット (反映していなければ `null`。題の下の「反映しました (コミット …)」に出す) |
 | `lesson` | `GET /api/lessons` の 1 件の形 (`features/lessons.md`「GET `/api/lessons`」) |
-| `files` | 差分。`features/design-review.md`「GET `/api/issues/:id/design`」の `files` と同じ形。画面のサーバーが手元の clone で `git diff <base_commit> <head_commit>` を求める |
-| `error`、`rejectReason`、`revisionNote`、`replacedBy`、`watchResult` | 改善案の項目から写したもの |
-| `reverts` | 戻す改善案 (`revert`) のとき、戻す改善案の `{ "id", "title" }`。ほかは `null` |
+| `files` | 差分 (下の形)。画面のサーバーが手元の clone で `git diff <base_commit> <head_commit>` を求める |
+| `error`、`rejectReason`、`revisionNote`、`replacedBy` | 改善案の項目から写したもの |
+
+`files` の形:
+
+```json
+[
+  {
+    "path": "agents/review-impl.md",
+    "status": "modified",
+    "binary": false,
+    "hunks": [
+      {
+        "oldStart": 12, "oldLines": 1, "newStart": 12, "newLines": 2,
+        "lines": [
+          { "kind": "ctx", "oldNo": 12, "newNo": 12, "text": "## 観点" },
+          { "kind": "add", "oldNo": null, "newNo": 13, "text": "- DB のクエリを足す変更では、支える索引を実行計画で確かめる" }
+        ]
+      }
+    ]
+  }
+]
+```
+
+- `status` は `added` / `modified` / `deleted` / `renamed` とする。`binary` が真のファイルは `hunks` を空にする
+- `lines[].kind` は `add` (追加) / `del` (削除) / `ctx` (前後の変わらない行) とする。`ctx` の行は `oldNo` と `newNo` の両方を持つ
 
 - 404 `not_found`: 改善案が無い
 - 反映済みでブランチが消えているときは、`applied_commit` の親との差分 (`git diff <applied_commit>^ <applied_commit>`) を `files` に入れる。それも求められなければ `files` を空にする
@@ -650,12 +618,12 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 1. 404 `not_found`: 改善案が無い
 2. 400 `invalid_input`: `note` が空か 2,000 文字を超える
-3. 409 `conflict`: 改善案が `open` か `failed` でない、戻す改善案 (`revert`) である、または作り直しの途中である
+3. 409 `conflict`: 改善案が `open` か `failed` でない、または作り直しの途中である
 4. 503 `runner_unavailable`: ランナーに届かない
 
 ### POST `/api/improvements/round`
 
-本文なし。毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る・見張る。`features/lessons.md`「回」) を始める。画面のサーバーはランナーの口 `POST /improvements/round` へ渡し、ランナーが回を始めたら 202 を返す。回は応答の後に続け、進み具合は `improvement_state` (`running`・`lastKind`) と配信の `app` の `settings_changed` で知らせる。
+本文なし。毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る。`features/lessons.md`「回」) を始める。画面のサーバーはランナーの口 `POST /improvements/round` へ渡し、ランナーが回を始めたら 202 を返す。回は応答の後に続け、進み具合は `improvement_state` (`running`・`lastKind`) と配信の `app` の `settings_changed` で知らせる。
 
 - 409 `conflict`: ほかの回が動いている (`message` は「回が動いています。終わってから、もう一度始めてください」)。改善を止めている (`message` は「改善を止めています。設定の画面で動かしてから始めてください」)
 - 503 `runner_unavailable`: ランナーに届かない
@@ -678,7 +646,7 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 - 左のツリーでの置き場所は `features/inbox.md`「左のツリー」に従う
 
 決定: 件数は `GET /api/improvements` から数え、`GET /api/inbox` には入れない
-理由: 改善案は、会話と issue の一覧とは別の topic の配信で変わる。一覧の API に入れると、改善案が変わるたびに `inbox` へ配信して一覧の全体を読み直すことになる。改善案の API から数えれば、件数と改善案の画面の一覧が同じ応答から決まり、食い違わない
+理由: 改善案は、会話の一覧とは別の topic の配信で変わる。一覧の API に入れると、改善案が変わるたびに `inbox` へ配信して一覧の全体を読み直すことになる。改善案の API から数えれば、件数と改善案の画面の一覧が同じ応答から決まり、食い違わない
 採らなかった案: `GET /api/inbox` の応答に件数を足す (上の理由)
 
 ### 左のツリーの作業中の表示
@@ -693,7 +661,6 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | 回が動いていて、`progress.step` が `pick` | 「会話から教訓を拾っています」 | `progress.total` が 1 以上なら出す |
 | 回が動いていて、`progress.step` が `summarize` | 「教訓をまとめています」 | `progress.total` が 1 以上なら出す |
 | 回が動いていて、`progress.step` が `propose` | 「改善案を作っています」 | `progress.total` が 1 以上なら出す |
-| 回が動いていて、`progress.step` が `watch` | 「反映した改善を見張っています」 | `progress.total` が 1 以上なら出す |
 | `GET /api/improvements` の一覧に状態が `applying` の改善案がある | 「反映しています」 | 出さない |
 | 一覧に `regenerating` が真の改善案がある | 「作り直しています」 | 出さない |
 | どれにも当たらない (作業中でない) | 出さない | 出さない |
@@ -740,22 +707,20 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | 改善案のテーブル → improvements | インフラ | `src/shared/db/schema.ts` | 足す |
 | 改善の設定の PUT の本文の形と検査 | 共有 | `src/shared/settings/improvement.ts` | 足す |
 | `GET /api/settings` の応答の `improvement` の形 | 共有 | `src/shared/settings/settings-schema.ts` | 足す |
-| 差分の形、`/api/improvements` の入出力の形、`watch_result` の形 | 共有 | `src/shared/api/improvements.ts` | 作る |
+| 差分の形、`/api/improvements` の入出力の形 | 共有 | `src/shared/api/improvements.ts` | 作る |
 | ランナーの口 (反映・却下・作り直し・手動の回) と、知らせ `improvement` の形 | 共有 | `src/shared/ipc.ts` | 足す |
 | 配信の topic `improvements` と `changed` の形 | 共有 | `src/shared/ws.ts` | 足す |
-| 指標の集計 (記録の並びから `GET /api/flow-metrics` の `rows` を作る関数) を `src/server/modules/flow/domain/flow-metrics.ts` から移し、画面のサーバーとランナーの両方から使う。テスト (`flow-metrics.test.ts`・`flow-metrics.prop.test.ts`) とテストの補助 (`flow-metrics-test-support.ts`) も、同じ `src/shared/` の下へ移す | 共有 | `src/shared/flow-metrics.ts` | 作る |
-| 集計の関数を移した先から呼ぶ | ユースケース | `src/server/modules/flow/usecase/get-flow-metrics.ts` | 足す |
-| 改善の種類の決め方、差分の形の検査 (当てられるか、対象のパスの外か)、検証を緩める判定、改善案の状態の移り変わり、見張りの判定 (版の行の足し合わせと、悪い向きの判定) | ドメイン | `src/runner/modules/flow/domain/improvements.ts` | 作る |
-| 改善案を作る、作り直す、見張って戻す案を作る | ユースケース | `src/runner/modules/flow/usecase/improvement-proposals.ts` | 作る |
+| 改善の種類の決め方、差分の形の検査 (当てられるか、対象のパスの外か)、検証を緩める判定、改善案の状態の移り変わり | ドメイン | `src/runner/modules/flow/domain/improvements.ts` | 作る |
+| 改善案を作る、作り直す | ユースケース | `src/runner/modules/flow/usecase/improvement-proposals.ts` | 作る |
 | ハーネスの反映用の差分を AI に渡し、判定から反映の可否を決める | ユースケース | `src/runner/modules/flow/usecase/inspect-harness-diff.ts` | 作る |
 | 反映する、却下する、起動時に反映中の改善案を直す | ユースケース | `src/runner/modules/flow/usecase/apply-improvement.ts` | 作る |
 | 改善案の Git の Port (`ImprovementGit`) の型 | ドメイン | `src/runner/modules/flow/domain/improvement-git-port.ts` | 作る |
 | 手元の clone と作業場所、差分を当ててコミット、3-way merge、push、手元の clone の fast-forward、既定ブランチに入ったかの確認 (`ImprovementGit` の本物) | インフラ | `src/runner/modules/flow/adapter/improvement-git.ts` | 作る |
 | `ImprovementGit` の本物を、本物の git で確かめるテスト (`features/runtime.md`「git の偽物」の表の行) | テスト | `src/runner/modules/flow/adapter/improvement-git.test.ts` | 作る |
 | Port の偽物に `ImprovementGit` を足す | テスト | `src/test/fake-git.ts` | 足す |
-| 改善案の読み書きと、見張りの指標のための記録の読み出し → improvements, lessons, conversations, conversation_events, issues, issue_events, projects | インフラ (Repository) | `src/runner/modules/flow/adapter/improvement-repository.ts` | 作る |
+| 改善案の読み書き → improvements, lessons, projects | インフラ (Repository) | `src/runner/modules/flow/adapter/improvement-repository.ts` | 作る |
 | ランナーの口 (反映・却下・作り直し・手動の回) | API ハンドラ | `src/runner/modules/flow/adapter/improvement-handler.ts` | 作る |
-| 回の手順 4 と 5 を呼ぶ。手動の回を始める口 (回が動いているか、改善を止めていれば断る) | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
+| 回の手順 4 を呼ぶ。手動の回を始める口 (回が動いているか、改善を止めていれば断る) | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
 | ランナーの口の登録と、起動時の後始末を呼ぶ | インフラ | `src/runner/main.ts` | 足す |
 | 改善案の読み出しと差分の組み立て。教訓の状態は `src/shared/lessons/status.ts` で求める → improvements, lessons, lesson_candidates, projects | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 作る |
 | `/api/improvements` のハンドラ (`POST /api/improvements/round` を含む) | API ハンドラ | `src/server/modules/flow/adapter/improvement-routes.ts` | 作る |
@@ -782,7 +747,7 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | 改善案のテーブルに `regenerating_since` の列を足す。マイグレーションは DESIGN.md「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に作る | インフラ | `src/shared/db/schema.ts` | 足す |
 | 回の手順を始めるときと 1 件を終えるたびに `progress` を書く。5 秒に 1 回までにまとめ、手順の開始と回の終了では保留中の書き込みを捨てる。回を終えたときと起動時に `null` にする | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
 | 拾う列から会話を取り出し終えたことと、列に会話が足されたことを回へ知らせる口 | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
-| 改善案を作る手順と見張る手順で、教訓と改善案を 1 件終えるたびに回へ知らせる | ユースケース | `src/runner/modules/flow/usecase/improvement-proposals.ts` | 足す |
+| 改善案を作る手順で、教訓を 1 件終えるたびに回へ知らせる | ユースケース | `src/runner/modules/flow/usecase/improvement-proposals.ts` | 足す |
 | 作り直しを列に入れたときと終えたときに `regenerating_since` を書き、起動時に残った値を空にする | ユースケース | `src/runner/modules/flow/usecase/apply-improvement.ts` | 足す |
 | `regenerating_since` の読み書き | インフラ (Repository) | `src/runner/modules/flow/adapter/improvement-repository.ts` | 足す |
 | 一覧の項目の `regenerating` を `regenerating_since` から求める | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
@@ -791,7 +756,7 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | 左のツリーの改善案の読み込みに、回の状態の読み込み (`GET /api/settings` と配信の `app` の `settings_changed`) をつなぐ | UI | `src/front/desktop.tsx` | 足す |
 | 改善案の画面の回の枠に、手順の文と件数と割合、進捗の棒を出す | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
 | 改善案の行の型と Repository の口に `regenerating_since` を足す | ドメイン | `src/runner/modules/flow/domain/improvements.ts` | 足す |
-| 回の進み具合を知らせる口を、改善案を作る手順・見張る手順・拾う列へつなぐ | インフラ | `src/runner/app.ts` | 足す |
+| 回の進み具合を知らせる口を、改善案を作る手順と拾う列へつなぐ | インフラ | `src/runner/app.ts` | 足す |
 | PC で改善案を反映する E2E | テスト | `e2e/improvements.spec.ts` | 作る |
 | スマホで改善案を反映する E2E (スマホの端末の設定で流すため、スマホの E2E のファイルに足す) | テスト | `e2e/phone.spec.ts` | 足す |
 
@@ -800,16 +765,17 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 ## エッジケースの決定
 
 1. **空・最小データ**: 改善案が 0 件なら、ツリーの件数を出さず、画面に「レビューを待つ改善案はありません」と、改善案ができる条件を出す (「画面 (PC)」)。対象の教訓が無い回は、改善案を作らない
-2. **上限・境界値**: 読むファイルは 20 件、中身は合計 150,000 文字まで。改善案の件数と差分の行数には上限を設けない。題は 72 文字、本文は 1,000 文字、却下の理由は 500 文字、作り直しの指示は 2,000 文字まで。改善案を作る AI の期限は 1 回の呼び出しで 10 分である。見張りは反映から 7 日の後に行い、前後とも分母か件数が 10 以上の指標だけを比べる。手戻りの割合は比べない
-3. **エラー時に利用者へ見えるもの**: 反映と作り直しの失敗は、一覧のカードの状態の文と、詳細の題の下の文で知らせ、理由 (`error`) を気を付ける点に出す。作れなかった改善案は画面に出さず、回の失敗の理由として、設定の画面と改善案の画面の教訓をまとめる回の枠に出す。戻す案を作れなかったときは、反映した改善案のカードと気を付ける点にも出す。ランナーに届かなければ 503 の `message` を出す
+2. **上限・境界値**: 読むファイルは 20 件、中身は合計 150,000 文字まで。改善案の件数と差分の行数には上限を設けない。題は 72 文字、本文は 1,000 文字、却下の理由は 500 文字、作り直しの指示は 2,000 文字まで。改善案を作る AI の期限は 1 回の呼び出しで 10 分である
+3. **エラー時に利用者へ見えるもの**: 反映と作り直しの失敗は、一覧のカードの状態の文と、詳細の題の下の文で知らせ、理由 (`error`) を気を付ける点に出す。作れなかった改善案は画面に出さず、回の失敗の理由として、設定の画面と改善案の画面の教訓をまとめる回の枠に出す。ランナーに届かなければ 503 の `message` を出す
 4. **並行操作・二重実行**: 反映の要求は表示した `headCommit` を付け、違えば 409 にする。同じ改善案への反映・却下・作り直しは、ランナーの列で 1 つずつ行い、先に受けた操作の後は状態が合わず 409 になる。作り直しの途中の改善案への操作も 409 にする。同じリポジトリの 2 件を続けて反映するときは、2 件目を 3-way merge で取り込む。origin の先端が反映の途中で進んだときは、push が拒まれて `failed` になる
 5. **再表示時の整合**: 画面は、配信の `improvements` の `changed` と、画面を開いたときに読み直す。状態は保存した値を返す。操作の後に残す一覧のカードは画面が覚えており、開き直すと消える
 6. **表示の寿命**: 反映・却下・作り直しの後の結果の文とカードは、別の改善案を選ぶまで出す。反映済み・却下・作り直し済みの改善案は、一覧の既定の絞り込みから外れる。反映の確認は時間では消さず、別の改善案を選ぶか画面を離れると消す。「まとめています」と左のツリーの作業中の表示は、回の状態の `running` が偽になるまで出す。反映と作り直しの作業中の表示は、改善案の状態が `applying` でなくなるか `regenerating` が偽になるまで出す。改善案ができても通知は出さない (「改善案を作る」)
 7. **送る前のデータ**: 却下の理由と作り直しの指示の書きかけは、画面を離れると捨てる (改善案ごとの下書きは持たない)
 8. **状態の移り変わり**: 改善案の状態は「改善案の持ち方と状態」の表、PC の反映の確認は状態機械の表で決めた
-9. **自動で進むこと**: 改善案を作ることは毎日の回・急ぎの回・手動の回で、見張りは毎日の回と手動の回で動く (`features/lessons.md`「回」)。反映の成功後、直す先がハーネスなら、すぐにハーネスを取得する。失敗した反映と作り直しは自動でやり直さない。作れなかった戻す案は、次の回で作り直す。反映中のままランナーが再起動したら、起動時の後始末で `applied` か `failed` にする。作り直しの途中のままランナーが再起動したら、起動時に `regenerating_since` を空にする
+9. **自動で進むこと**: 改善案を作ることは毎日の回・急ぎの回・手動の回で動く (`features/lessons.md`「回」)。反映の成功後、直す先がハーネスなら、すぐにハーネスを取得する。失敗した反映と作り直しは自動でやり直さない。反映中のままランナーが再起動したら、起動時の後始末で `applied` か `failed` にする。作り直しの途中のままランナーが再起動したら、起動時に `regenerating_since` を空にする
 10. **端末と画面をまたぐこと**: 改善案と状態はサーバーにあり、PC とスマホで同じものを読む。PC の反映の確認の状態と、作り直しを送った後の表示と、操作の後に残す一覧のカードは、タブごとに持つ。ほかのタブ・読み込み直した後・スマホでは、作り直しの途中の改善案も `open` か `failed` のまま操作の欄のボタンを出し、選んだ操作は 409 の「作り直しています。できるまで待ってください」になる。一覧の `regenerating` は左のツリーの作業中の表示だけに使い、改善案の画面のカードと操作の欄はこの値で変えない
-11. **並びと数え方**: 一覧は `open` と `failed` を先に、作った時刻の新しい順。ツリーとスマホの一覧の件数は `open` と `failed` の件数 (「一覧のツリーの件数」)。見張りの 7 日と、比べる前後 7 日は `applied_at` から数える
+11. **並びと数え方**: 一覧は `open` と `failed` を先に、作った時刻の新しい順。ツリーとスマホの一覧の件数は `open` と `failed` の件数 (「一覧のツリーの件数」)
+12. **既存への波及**: 保存済みの改善案のうち、種類が「改善案を作る」の表に無いもの (`revert`) は、状態によらず移行で消す (DESIGN.md「issue と自動フローの表と列を消す移行」)
 
 ## テスト方針
 
@@ -821,7 +787,6 @@ PUT の本文は `{ "enabled": boolean, "provider": "claude" | "codex" | null, "
 | （US-089）改善案を却下すると、その教訓は、却下の後に別々の会話の根拠が 2 件そろうまで改善案を作らない | 結合 |
 | （US-089）直す点を書いて作り直すと、元の改善案は作り直し済みになり、同じ教訓の新しい改善案ができる | 結合 |
 | （US-089）レビューの観点や検査のファイルから行を消す改善案には、「検証を緩める」の印と根拠が出る | 単体 |
-| （US-089）反映から 7 日たって、反映の前後 7 日の自動フローの指標が悪くなっていると、戻す改善案ができる | 単体 |
 | （US-089）個人の指示の対象のパスの外を変える差分は、改善案にならない | 単体 |
 | （US-089）既定ブランチが改善案の後に進んでいても、ぶつからなければ取り込んで反映し、ぶつかれば失敗の理由が出る | 結合 |
 | （US-089）改善の AI に Claude Code を選ぶと、教訓を拾う AI は sonnet、まとめる AI と改善案を作る AI は opus で動く | 単体 |
@@ -839,4 +804,4 @@ E2E 対象動線: （US-089）スマホで改善案を開いて「反映する�
 - 結合は、本物の SQLite と、改善案の Git の Port (`ImprovementGit`) の偽物 (`features/runtime.md`「git の偽物」の Port の偽物) と、Agent SDK の偽物で確かめる。本物の git でしか確かめられない呼び出しは、`features/runtime.md`「git の偽物」の「本物の git で確かめる呼び出し」の表に従い、アダプタのテストで確かめる。偽物の 1 回きりの呼び出しは、`purpose` が `improvement_files`、`improvement_edits`、`harness_diff` (ハーネスの差分の検査) の台本を返す
 - E2E は、前提データとして改善案を入れたリポジトリと bare の origin を用意し、push の後に origin の既定ブランチの先頭が改善案の内容になったことを確かめる
 - 左のツリーの作業中の表示の決め方は入出力を持たない関数なので、`src/front/lib/improvement-work.prop.test.ts` の property テストでも確かめる。正の性質には「割合は 0.00% 以上 100.00% 以下で、`done` が `total` より小さければ 100.00% にならない」を入れる
-- 改善の種類の決め方、差分の形の検査、見張りの判定は入出力を持たない関数なので、`src/runner/modules/flow/domain/improvements.prop.test.ts` の property テストでも確かめる。正の性質には「対象のパスの中だけを変える差分は、検査を通る」と「反映の前後 7 日の分母か件数がどちらも 10 以上で、手戻りの割合を除くどれかの割合が 0.10 以上か、どれかの平均が 30% 以上悪くなったときに限り、戻す案を作る」と「手戻りの割合だけが悪くなっても、戻す案を作らない」を入れる
+- 改善の種類の決め方と差分の形の検査は入出力を持たない関数なので、`src/runner/modules/flow/domain/improvements.prop.test.ts` の property テストでも確かめる。正の性質には「対象のパスの中だけを変える差分は、検査を通る」を入れる

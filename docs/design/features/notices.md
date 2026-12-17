@@ -13,7 +13,7 @@
 
 1. どのワークスペースの AI が判断を待っても、画面の右上に通知のカードが出て、数秒で引っ込む。表示中でないワークスペースの通知には、そのワークスペースの名前が付く
 2. Space u を押すと、通知の領域が開き、消していない通知が新しい順に並ぶ
-3. 通知を選ぶとその会話か issue へ移り、その通知は消える。ほかのワークスペースの通知なら、表示先をそのワークスペースに切り替えてから開く。開き先の無い通知は、選ぶと消える。× や dd で、開かずに消すこともできる
+3. 通知を選ぶとその会話へ移り、その通知は消える。ほかのワークスペースの通知なら、表示先をそのワークスペースに切り替えてから開く。開き先の無い通知は、選ぶと消える。× や dd で、開かずに消すこともできる
 4. 操作を誤ると (例: 空の入力欄で送る)、ステータス行のすぐ上のメッセージ行に理由が出る。次のキーを押すと消える
 
 **通知とメッセージの違い**:
@@ -63,8 +63,8 @@
 
 | 知らせの種類 | 例 | 出し方 |
 | --- | --- | --- |
-| 判断待ち・指示待ち | 設計の承認を待っています、AI の最後の発言の 1 行目 | 通知 (サーバーに残す) |
-| AI 側の知らせ | 設計書を反映できませんでした、画像 2 件が見つからないため、外して届けました | 通知 (サーバーに残す) |
+| 判断待ち・指示待ち | 許可の確認: Bash(npm test)、AI の最後の発言の 1 行目 | 通知 (サーバーに残す) |
+| AI 側の知らせ | 画像 2 件が見つからないため、外して届けました | 通知 (サーバーに残す) |
 | このタブだけの出来事 | アプリが更新されました、確定事項の案が届きました、復元の結果 | 通知 (このタブだけ) |
 | 押したキーへの応答で、対応が要る | 内容が空です。書いてから送ってください、会話を開いてから使えます、操作の API の失敗 | エラーのメッセージ |
 | 押したキーへの応答で、ほかに手がかりが無い | 見つかりません: <語>、これより先に印はありません、預けた指示を取り消しました。u で戻せます | メッセージ |
@@ -100,16 +100,13 @@
 | 続きを依頼しました、続きの依頼を預けました | 会話の画面では作業中の表示に戻るか、預けた指示の行が出る |
 | 「<質問か指示>の入力をやめました」 | 入力欄が閉じる |
 | 確定事項を指示としてストックに入れ、スレッドを終えました | 右のウィンドウがストックの一覧に移り、指示の行が出る |
-| 下書きを保存しました | 1 つ前の画面へ戻る。下書きはプロジェクトの画面の下書きのカラムに出る |
 | キーの割り当てを既定に戻しました | 設定の画面の件数が変わる |
 | <プロジェクト> で会話を始めました (プロジェクトのディレクトリ)、worktree <名前> を作り、その中で会話を始めました | 新しい会話の画面へ移り、見出しに作業場所が出る |
 | 「worktree <名前> を作りました」「worktree <名前> に切り替えました」「worktree <名前> を消しました」(worktree の一覧) | 一覧の行が変わる |
-| 承認しました。設計書を反映し、実装を始めます、差し戻しました。設計した会話の続きで直します、merge を許可しました、issue を再開しました、確定しました。AI が精査を始めます | 表示が会話か新しい状態に切り替わる |
 | <欄の名前>を書き換えました | 欄に新しい値が出る |
-| 自動フローを一時停止しました、自動フローを再開しました、プロジェクトを登録しました、プロジェクトの登録を解除しました | メニューの行か一覧が変わる |
+| プロジェクトを登録しました、プロジェクトの登録を解除しました | メニューの行か一覧が変わる |
 | 会話とそのスレッドを削除しました、スレッドを削除しました | 行が一覧から消える |
 | 利用枠が戻ったため、作業を再開しました | 作業中の表示に戻る |
-| issue を取り下げて閉じました | カードが完了のカラムへ移る。依存する issue を停止中にしたときだけ、メッセージ「依存する #<番号>、#<番号> を停止中にしました」を出す |
 
 ### メッセージ行
 
@@ -246,10 +243,10 @@
 | 通知の種類 | 題名 | 本文 | 開き先 |
 | --- | --- | --- | --- |
 | 判断待ち・指示待ち | `features/inbox.md`「通知の文面」の題名 | 同「通知の本文」 | 同「開く先」 |
-| AI 側の知らせ | 判断待ち・指示待ちと同じ形の題名 (下の「AI 側の知らせ」) | ランナーが送った文。120 字で切る | 対象の issue か会話 (下の「AI 側の知らせ」) |
+| AI 側の知らせ | 判断待ち・指示待ちと同じ形の題名 (下の「AI 側の知らせ」) | ランナーが送った文。120 字で切る | 対象の会話 (下の「AI 側の知らせ」) |
 | アプリの更新 | `sukuna` | アプリが更新されました。選ぶと読み直して新しい版にします | なし (選ぶと読み直す) |
 | 確定事項の案が届いた | `スレッド: <スレッドの題名>` | 確定事項の案が届きました。スレッドの「確定事項をまとめて終える」から開けます | そのスレッド (`/conversations/<元の会話の識別子>?thread=<スレッドの識別子>`) |
-| 復元が済んだ | `sukuna` | `<MM/DD HH:mm>` のバックアップから戻しました。自動フローを一時停止しています。:flow-resume で再開します | なし |
+| 復元が済んだ | `sukuna` | `<MM/DD HH:mm>` のバックアップから戻しました | なし |
 | 復元に失敗した、結果を確認できなかった | `sukuna` | 失敗の理由 (`features/operations.md`「復元」) | なし |
 
 - 判断待ち・指示待ちの印は、通知を作った理由が指示待ち (`turn_ended`) なら指示待ち、ほかは判断待ちとする
@@ -267,7 +264,7 @@
 - AI 側の知らせは、対象を見ても、判断待ちと指示待ちが解けても消さない。失敗が直ったかは開発者が確かめるためである
 - 同じ対象の判断待ち・指示待ちの通知を新しく記録したら、前の判断待ち・指示待ちの通知は消える (`features/inbox.md`「ほかの端末の通知を消す」)。例: 指示待ちから判断待ちへ移ったら、指示待ちのカードは判断待ちのカードに置き換わる
 - バックアップから復元したときは、復元したデータベースの消していない通知をそのまま並べる。その時点で対応が要った出来事で、一覧の要対応のカードと揃うためである
-- 消した通知を戻す操作は無い。対応の要る会話と issue は、一覧の要対応のカラムから開ける
+- 消した通知を戻す操作は無い。対応の要る会話は、一覧の要対応のカラムから開ける
 - 画面は、起動したときと、サーバーにつなぎ直したときに `GET /api/notifications` で一覧を読み直す。読み直すまでのあいだは、最後に取得した一覧を出す
 - 通知を消しても、要対応のカード、未読の印、タブの題名の件数 (`features/inbox.md`「画面の通知の領域とタブの題名」) は変えない
 
@@ -280,8 +277,8 @@
 ランナーが画面に向けて送る知らせ (`features/runtime.md` の `notice`) は、すべて AI 側の知らせの通知にする。
 
 - 画面のサーバーは、ランナーの `notice` を受けたら、`notifications` に 1 行を足し、全部の接続へ `notification` を配る。足す行の `reason` は、`notice` の `level` が `error` なら `alert_error`、`info` なら `alert_info` とする。`notifications` に列は足さない
-- 対象は、`conversation_id` があればその会話、無ければ `issue_id` の issue とする。開き先は、会話なら `features/inbox.md`「通知の文面」の開く先と同じにし、issue なら `/issues/<識別子>` とする。設計の流れの失敗は設計の会話を付けて送るので、選ぶとその会話が開く (`features/design-review.md`)
-- 題名は、issue と issue の会話 (精査・設計・実装) なら `#<番号> <題名> (<プロジェクト名>)`、開発者が始めた会話なら `<題名> (<プロジェクト名>)`、スレッドなら `スレッド: <スレッドの題名> (<プロジェクト名>)` とする
+- 対象は、`notice` の `conversation_id` の会話とする。開き先は `features/inbox.md`「通知の文面」の開く先と同じにする
+- 題名は、開発者が始めた会話なら `<題名> (<プロジェクト名>)`、スレッドなら `スレッド: <スレッドの題名> (<プロジェクト名>)` とする
 - 本文は `notice` の `message` とし、120 字で切る
 - ランナーは、同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは `notice` を送らない。失敗は判断待ちの通知「失敗: <理由>」で知らせるので、同じ出来事でカードが 2 枚並ばないためである
 - 見ている対象の知らせも出す。会話の画面には、指示を届けられなかったことなどが出ないためである
@@ -321,7 +318,7 @@ type Response = { notifications: NotificationItem[] };
 - `url` は、対象の種類と識別子から、本書「AI 側の知らせ」と `features/inbox.md`「通知の文面」の開く先の決まりで求める。対象が消えていれば、その通知を返さない
 - 作った時刻が同じ通知は、識別子の大きい順に並べる
 - `workspace` は、一覧を読むのと同じ時点の所属で決める。対象のプロジェクトが登録中でないか所属を持たない通知は返さない
-- 解除したプロジェクトの会話と issue の通知は返さない (解除のときに消しているためである)
+- 解除したプロジェクトの会話の通知は返さない (解除のときに消しているためである)
 
 ### POST /api/notifications/dismiss
 
@@ -362,7 +359,7 @@ type Response = { dismissed: string[] }; // 今回消した通知の識別子
 | `:messages` のコマンドと右のウィンドウ「メッセージ」 | UI | `src/front/shell/MessagesWindow.tsx` | 作る |
 | 選択した範囲のメッセージと、すべてのワークスペースの通知を表示する。ほかのワークスペースの通知を選んだら、開いた後に消す通知の識別子を持って表示先を切り替え、切り替えた後の画面の通知の置き場に渡す。識別子は、切り替え後の画面が開き先を開くか、開けないと決まった時点で捨てる。開き終える前に利用者が別の表示先か画面を選んだときも捨てる | UI | `src/front/desktop.tsx`、`src/front/App.tsx`、`src/front/buffer/Layout.tsx` | 足す |
 | `notify` を、メッセージを出す関数に置き換える。キーの受け口でメッセージを消す。`Space u` の割り当て | UI | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/keymap/defaults.ts` | 足す |
-| 各機能の知らせを「通知とメッセージの分け方」で振り分け、出さない知らせを消す | UI | `src/front/lib/work-actions.ts`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/files/workspace.tsx`、`src/front/lib/subagent/workspace.tsx`、`src/front/lib/recap/session.ts`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/lib/build-check.ts`、`src/front/buffer/clipboard.ts`、`src/front/buffer/terminal.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/items/item-model.ts`、`src/front/items/ItemWindow.tsx`、`src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/github-import.tsx`、`src/front/pages/issue/issue-form.tsx`、`src/front/pages/issue/issue-page.tsx`、`src/front/pages/issue/issue-workspace.tsx`、`src/front/pages/issue/design-view.tsx`、`src/front/pages/issue/pr-view.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/lifecycle/ConversationList.tsx`、`src/front/components/conversation/ConversationStart.tsx` | 足す |
+| 各機能の知らせを「通知とメッセージの分け方」で振り分け、出さない知らせを消す | UI | `src/front/lib/work-actions.ts`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/files/workspace.tsx`、`src/front/lib/subagent/workspace.tsx`、`src/front/lib/recap/session.ts`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/lib/build-check.ts`、`src/front/buffer/clipboard.ts`、`src/front/buffer/terminal.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/items/item-model.ts`、`src/front/items/ItemWindow.tsx`、`src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/lifecycle/ConversationList.tsx`、`src/front/components/conversation/ConversationStart.tsx` | 足す |
 | 通知の一覧と消す API → notifications | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 通知の一覧の読み出し (対象のプロジェクトのいまの所属のワークスペースの識別子と名前を付ける)、識別子での消去、AI 側の知らせを待ちの取り下げと 1 回だけの照合から外す、同じ対象の前の判断待ち・指示待ちの通知の消去 → notifications | インフラ (Repository) | `src/server/modules/inbox/adapter/notification-repository.ts` | 足す |
 | 判断待ち・指示待ちの通知の配信を `notification` に替える。消したときに `notification_dismissed` を配る。消す経路は、見た・待ちが解けた・新しい通知で置き換わった・取り下げの 4 つである。配る `NotificationItem` に `workspace` を付ける。AI 側の知らせの記録 → notifications | ユースケース | `src/server/modules/inbox/usecase/notify.ts` | 足す |
@@ -394,13 +391,13 @@ type Response = { dismissed: string[] }; // 今回消した通知の識別子
 | --- | --- |
 | （US-034）表示中でないワークスペースの会話が判断待ちになると、右上にそのワークスペースの名前を添えた通知が出る。`Space u` で開いた通知の一覧からその通知を選ぶと、表示先がそのワークスペースに切り替わってその会話が開き、キー操作を続けられる | E2E |
 | （US-034）表示中のワークスペースの会話が判断待ちになると、ワークスペースの名前の付かない通知が出る。表示中でないワークスペースの会話が判断待ちになっても、タブの題名の件数は増えない | 単体 |
-| （US-034）通知の一覧で通知を選ぶと、その会話か issue が開き、その通知は一覧から消える | 単体 |
+| （US-034）通知の一覧で通知を選ぶと、その会話が開き、その通知は一覧から消える | 単体 |
 | （US-034）開き先の無い通知を選ぶか、通知を × か `dd` で消すと、画面を移らずにその通知だけが消える | 単体 |
 | （US-034）「すべて消す」を押すと、表示中かどうかを問わず、一覧に出ているすべてのワークスペースの通知が消える | 単体 |
 | （US-034）確定事項の案の通知は、表示先を切り替えても消えず、表示中でないワークスペースの名前が付いて残る | 単体 |
 | （US-034）未消去の通知は、タブの表示先にかかわらず、ページを読み直しても別の PC で開いても並ぶ。1 台で消すとほかの端末からも消える | 結合 |
 | （US-034）通知を消しても、一覧の要対応のカードとタブの題名の件数は変わらない | 単体 |
-| （US-034）設計書を反映できなかったり、預けた指示の画像が見つからずに外して届けたりすると、AI 側の知らせの通知が出る。その会話を一覧から開いても残り、通知を選んで開くか消すまで残る | 結合 |
+| （US-034）預けた指示の画像が見つからずに外して届けると、AI 側の知らせの通知が出る。その会話を一覧から開いても残り、通知を選んで開くか消すまで残る | 結合 |
 | （US-024）`Space u` で通知の領域に移り、`j` / `k` で通知を選んで Enter で開くか `dd` で消し、`Esc` で元のウィンドウへ戻るまでをキーボードだけで行える | 単体 |
 | （US-024）空の入力欄で送るなど操作を誤ると、ステータス行のすぐ上に 1 行が出て理由がエラーのメッセージで出る。次のキーを押すと消え、その行も無くなる | 単体 |
 | （US-024）`:messages` を実行すると、このタブで表示先を選んでから出したメッセージだけが古い順に右のウィンドウに並ぶ | 単体 |

@@ -58,9 +58,8 @@ PC のステータス行には、左から次の順で並べる。
 
 | 主のウィンドウの画面 | 出す値 | 作業中の表示 |
 | --- | --- | --- |
-| 会話の画面 (開発者の会話、スレッド、精査・設計・実装の会話) | その会話の全要素 | その会話のもの |
-| issue の画面の「会話」の表示 | その表示に出している会話の全要素 | その表示に出している会話のもの |
-| それ以外 (一覧、issue の「設計」「差分」の表示、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠の要素だけ。解除していないプロジェクトが選んでいるプロバイダーのうち、値のあるものを Claude Code、Codex の順に出す | 出さない |
+| 会話の画面 (開発者の会話、スレッド) | その会話の全要素 | その会話のもの |
+| それ以外 (一覧、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠の要素だけ。解除していないプロジェクトが選んでいるプロバイダーのうち、値のあるものを Claude Code、Codex の順に出す | 出さない |
 
 - 右のウィンドウに出しているスレッドやサブエージェントの値と作業中の表示は出さない。右のウィンドウを操作しているあいだも、主のウィンドウの会話のものを出す
 - 文字列がはみ出すときは末尾から切る。狭い窓では、セッション、モデルの順に見えなくなる。作業中の表示は縮めないので、ステータスラインの文字列が先に切れる。作業中の表示だけでも幅に収まらないときは、その末尾も切れる
@@ -170,7 +169,7 @@ type UsageWindows = {
 
 ### 画面の変化
 
-UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステータス行が手本である。作業中の表示を出したステータス行は、`pc-conv--working`・`pc-issue-working`・`pc-issue-working--thinking` が手本である。
+UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステータス行が手本である。作業中の表示を出したステータス行は、`pc-conv--working` が手本である。
 
 | 操作・きっかけ | 画面に起きること |
 | --- | --- |
@@ -210,12 +209,11 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 | 主のウィンドウの画面から出す値を選び、会話の値と利用枠を購読する。利用枠の戻る時刻を過ぎたら描画し直す | UI | `src/front/lib/status-line/use-status-line.ts` | 作る |
 | モードの札に続けてワークスペース名を表示し、接続状態と AI の値を並べる | UI (土台) | `src/front/buffer/StatusLine.tsx` | 足す |
 | 作業中の表示の場所をステータス行に通す。作業中の表示は自分で購読して書き換わる部品として渡し、ステータスラインの文字列には混ぜない (印の 120 ミリ秒ごとの書き換えで、画面全体を描き直さないため) | UI (土台) | `src/front/buffer/Layout.tsx`、`src/front/App.tsx`、`src/front/desktop.tsx` | 足す |
-| 主のウィンドウの画面から、作業中の表示を出す会話を選ぶ (値を出す会話と同じ選び方。issue の画面は「会話」の表示のときだけ) | UI | `src/front/lib/conversation/workspace.tsx` | 足す |
+| 主のウィンドウの画面から、作業中の表示を出す会話を選ぶ (値を出す会話と同じ選び方) | UI | `src/front/lib/conversation/workspace.tsx` | 足す |
 | ステータス行のヒントと状況の登録の仕組みを消す (`setHints`、`currentHints`、`registerStatusItem`、`statusItems`、行の `status`)。入力欄の画像の段の下の段の案内は、入力欄が自分で組み立てる (`features/buffer-ui.md`「入力欄」)。`hints.ts` は入力欄の下の段とコマンド行の案内に残す | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/line.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/buffer/hints.ts` | 足す |
-| 各画面の `setHints` と `registerStatusItem` の呼び出しを消す | UI | `src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/issue/issue-page.tsx`、`src/front/pages/issue/issue-form.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/listing-buffer.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/work-monitor.tsx`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/subagent/workspace.tsx` | 足す |
+| 各画面の `setHints` と `registerStatusItem` の呼び出しを消す | UI | `src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/listing-buffer.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/work-monitor.tsx`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/subagent/workspace.tsx` | 足す |
 | 画像のモーダルのキーの案内を、ステータス行からモーダルの名前の行へ移す (`features/buffer-ui.md`「画像のモーダル」) | UI | `src/front/buffer/ImageModal.tsx` | 足す |
 | ターミナルの入力のモードで、見出しに Normal へ戻るキーを出す (`features/worktree-terminal.md`) | UI | `src/front/pages/terminal/terminal-page.tsx` | 足す |
-| ツリーの `flowPaused` に全体の一時停止を含める (`features/inbox.md`「GET /api/projects」) | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts` | 足す |
 | ヘルプの行に動作の名前の桁を足し、先頭の `note` の行に `:map` の使い方を書く (`features/operations.md`「ヘルプの画面」) | UI | `src/front/buffer/help-lines.ts`、`src/front/pages/help.tsx` | 足す |
 | `conversations.status_line` の列を足すマイグレーション (`drizzle-kit` が作る次の番号のファイル) とスキーマ | インフラ | `src/shared/db/schema.ts` | 足す |
 | Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
@@ -260,7 +258,6 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 | （US-083）ステータス行に、キーのヒント・件数・ウィンドウの名前・「:h ヘルプ」が出ない | 単体 |
 | （US-083）利用枠の問い合わせが失敗しても、会話は止まらず、利用枠の要素は前の値のまま出る | 結合 |
 | （US-083）ヘルプの画面で、キーを割り当て直せる動作の行に `:map` で使う名前が出て、組み込みのキーとコマンドの行は「—」になる | 単体 |
-| （US-083）全体の自動フローを一時停止すると、ツリーのすべてのプロジェクト名に「(自動フロー停止中)」が付く | 結合 |
 | （US-083）ターミナルの入力中は、見出しの右に、今の割り当ての Normal へ戻るキーが出る | 単体 |
 
 E2E 対象動線: なし (番の終わりの値が画面まで届かない不具合は起こりにくい。各層のテストで確かめる。下の決定を参照)

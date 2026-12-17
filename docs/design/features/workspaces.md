@@ -25,7 +25,7 @@
 - 表示するワークスペースはタブごとに選ぶ。ツリーを閉じても画面下で名前が分かる
 - 「すべてのワークスペース」は表示先にだけ使い、所属先にはならない。新しいタブで自動では選ばない (BR-138)
 - 非表示のプロジェクトでも AI は動き続ける。表示先を変えても通知や未読は残る
-- ほかのワークスペースの通知を選ぶと、表示先をそのワークスペースに切り替えて、その会話か issue を開く
+- ほかのワークスペースの通知を選ぶと、表示先をそのワークスペースに切り替えて、その会話を開く
 - スマホでは引き続き全プロジェクトを扱う
 
 ## 部品と設計手法
@@ -152,7 +152,7 @@
 | 登録先を確定する | パス欄にフォーカスを移し、空ならホーム直下の候補を出す。候補がある間は「Esc 候補を閉じる」と案内する | pc-settings--register-candidates |
 | Git リポジトリの候補を選ぶ | 補完したパスと「Enter 登録する」「Esc キャンセル」の案内を出す。「登録する」が有効になる | pc-settings--register-repo |
 | 登録に成功する | 登録先に切り替え、ツリーにプロジェクトを追加して設定のプロジェクト名のタブを開く。「すべて」の表示中は表示先を変えない | pc-settings--registered |
-| 設定の「ワークスペース」で別の所属先を選ぶ | 成功したら移動先で同じプロジェクトのタブを開く。「すべて」の表示中は表示先を変えずに同じタブを開く。元の所属から外し、会話、issue、設定、作業場所、実行を保つ | pc-settings--workspace-move |
+| 設定の「ワークスペース」で別の所属先を選ぶ | 成功したら移動先で同じプロジェクトのタブを開く。「すべて」の表示中は表示先を変えずに同じタブを開く。元の所属から外し、会話、設定、作業場所、実行を保つ | pc-settings--workspace-move |
 | ワークスペースを表示中に左上の現在名を押す | 作成の下に「登録済みのプロジェクトを移す」を置く。区切り線の下に「このワークスペースを削除」を赤で出す | pc-home--workspace-actions |
 | 移動先のメニューか空の一覧で「登録済みのプロジェクトを移す」を選ぶ | 移動元から移動先へ矢印を引き、移動元の欄にフォーカスを置く。「ここに移す」は無効 | pc-home--workspace-source |
 | 「移動元」を選ぶ | 「移すプロジェクト」に名前と件数を出す。空なら「移せるプロジェクトはありません。移動元を選び直してください。」と出す | pc-home--workspace-no-projects |
@@ -195,7 +195,7 @@
 
 決定: 登録中のプロジェクトがあるワークスペースは削除できないようにする。
 理由: 決まった既定のワークスペースを持たないので、中のプロジェクトの移し先が決まらない。開発者が移すか登録を解除してから消せば、プロジェクトが意図しない所属先へ動かない。
-採らなかった案: 削除の確認で移し先を選ばせる (確認に選ぶ欄が増え、ほかにワークスペースが無いと選べない)。中のプロジェクトの登録を解除して消す (そのプロジェクトの AI と自動フローが止まる)。決まった既定のワークスペースへ移す (消せない特別なワークスペースが要る)。
+採らなかった案: 削除の確認で移し先を選ばせる (確認に選ぶ欄が増え、ほかにワークスペースが無いと選べない)。中のプロジェクトの登録を解除して消す (そのプロジェクトの会話の AI が止まる)。決まった既定のワークスペースへ移す (消せない特別なワークスペースが要る)。
 
 ### 登録先を先に選ぶ
 
@@ -231,16 +231,16 @@
 
 ### 表示する範囲
 
-PC ではタブごとに選んだワークスペースの所属で表示を決める。「すべて」を選んだタブでは、登録中の全プロジェクトを範囲にする。スマホの表示と、サーバーが実行する自動フローの範囲は変えない。
+PC ではタブごとに選んだワークスペースの所属で表示を決める。「すべて」を選んだタブでは、登録中の全プロジェクトを範囲にする。スマホの表示は変えない。
 
 | 対象 | PC の表示と操作 |
 | --- | --- |
-| ツリー、ボード、タブの題名 | 要対応、プロジェクト、会話、issue、プロジェクトのターミナル、未読数を選択先に絞る。完了を 10 件に絞る前に所属を判定する |
-| 検索、履歴、操作の候補 | 検索の上限や件数を求める前に絞る。会話の再開、新規会話、issue 作成、プロジェクトの設定と利用量にも同じ範囲を使う。設定の検索では「全体」と対象のプロジェクトの項目だけを探す |
+| ツリー、ボード、タブの題名 | 要対応、プロジェクト、会話、プロジェクトのターミナル、未読数を選択先に絞る。完了を 10 件に絞る前に所属を判定する |
+| 検索、履歴、操作の候補 | 検索の上限や件数を求める前に絞る。会話の再開、新規会話、プロジェクトの設定と利用量にも同じ範囲を使う。設定の検索では「全体」と対象のプロジェクトの項目だけを探す |
 | 右側と下部の表示 | 同じ URL のままでも切り替え時に確認と入力途中のキーを破棄し、右のウィンドウ、画像、入力、補完、履歴の候補、メッセージ、会話固有のステータス表示を外す。元のプロジェクトの操作を再実行できる状態を残さない |
 | 通知 | 表示先に絞らず、すべてのワークスペースの未消去分を並べる。表示先を切り替えたら、切り替え前のバナーを消す。並べ方は notices.md「ほかのワークスペースの通知」に従う |
 | 切り替えの窓 | 表示先に絞らず、すべてのワークスペースの候補を並べる。並べ方と開き方は switcher.md に従う |
-| 共通の機能 | アプリの更新、復元結果、全体設定、アカウントの利用枠は共通。全体の一時停止もすべてのプロジェクトに効く |
+| 共通の機能 | アプリの更新、復元結果、全体設定、アカウントの利用枠は共通 |
 | 所属を持たない情報 | ホームのターミナルは全体で共有し、切り替え時に本文を閉じる。開き直すと同じシェルを表示する |
 
 「移動先でプロジェクトを選ぶ」に限り、選択した移動元のプロジェクト名と件数をモーダル内に出す。パスや会話は取得しない。閉じたら候補を破棄し、タブの検索、履歴、通知、画面キャッシュに残さない。
@@ -275,7 +275,7 @@ PC ではタブごとに選んだワークスペースの所属で表示を決�
 
 再確認が済むまで画面を隠し、操作を保留する。途中で所属の変更が届いたら古い結果を捨てて確かめ直す。確認中に接続が切れた場合や、購読の要求から 45 秒以内に受付の応答が届かない場合は、名前の選択と再試行を案内する。
 
-1. PC はワークスペース一覧を読み、選択先を確かめてから一覧、ツリー、通知を取得する。作成、削除、所属変更の保存後はサーバーが `inbox` の `changed` を配信する。所属変更は登録中の対象 ID を `project_ids` にまとめて 1 回送り、作成と空の削除では空配列を送る。所属を変えない設定や端末の更新には `membership_changed: false` を添える。PC はこの印があるときと、会話や issue の ID があるときは所属を読み直さない
+1. PC はワークスペース一覧を読み、選択先を確かめてから一覧、ツリー、通知を取得する。作成、削除、所属変更の保存後はサーバーが `inbox` の `changed` を配信する。所属変更は登録中の対象 ID を `project_ids` にまとめて 1 回送り、作成と空の削除では空配列を送る。所属を変えない設定や端末の更新には `membership_changed: false` を添える。PC はこの印があるときと、会話の ID があるときは所属を読み直さない
 2. PC は所属の変更、再接続、復元時に一覧と表示対象を再確認する。復元世代が変わればタブの選択も再検証する。作成と削除の配信では `project_ids` が空でも候補と現在の表示先の有無を確認する。未選択のタブも候補の更新を受け取る
 3. PC はサーバーからの新着通知を直接描画せず、通知の一覧を表示先に絞らずに取り直す。配信された ID がその応答に含まれる場合だけバナーの対象にする。再取得だけで過去のバナーを再生しない。所属の変更が届いたときも通知の一覧を取り直し、カードのワークスペースの名前を新しくする
 4. 非同期の応答はタブの選択先と要求の番号が両方一致するときだけ反映する。A → B → A の順に選び直しても最初の A の応答は使わない。切り替え後に届いた保存結果は再取得に使い、元の画面へ移動しない
@@ -292,9 +292,9 @@ PC ではタブごとに選んだワークスペースの所属で表示を決�
 | --- | --- | --- |
 | GET `/api/workspaces` | 200 `{ workspaces: [{ id, name, projectIds }] }`。空の所属先も含む。ワークスペースが 1 つも無ければ空配列を返す。各 `projectIds` は登録中のプロジェクトの ID を登録順に並べる | 取得に失敗したら共通のエラー |
 | POST `/api/workspaces` に `{ name }` | 201 `{ id, name, projectIds: [] }` | 名前の形式違反は 400、同名と「すべてのワークスペース」は 409 |
-| GET `/api/workspaces/:id/contains?kind=issue&target=...` | 200 `{ included: boolean }`。`kind` は `issue`、`conversation`、`terminal` で、`target` は対象の ID。対象のプロジェクトが登録中かつ指定先に所属するときだけ真。`:id` に `all` を渡すと、対象のプロジェクトが登録中なら所属先によらず真 | 形式違反は 400。対象がないときは偽。所属先がないときは 404 |
+| GET `/api/workspaces/:id/contains?kind=conversation&target=...` | 200 `{ included: boolean }`。`kind` は `conversation`、`terminal` で、`target` は対象の ID。対象のプロジェクトが登録中かつ指定先に所属するときだけ真。`:id` に `all` を渡すと、対象のプロジェクトが登録中なら所属先によらず真 | 形式違反は 400。対象がないときは偽。所属先がないときは 404 |
 
-一覧は所属と名前を同じ時点で読む。プロジェクト自体は `projectIds` で、閉じた会話、スレッド、issue、終了後も出力が残るプロジェクトのターミナルは `contains` で確認できる。ホームのターミナルはツリーの共通の行で確認する。同じ場所のシェルをプロジェクトから先に開いた場合は、タブでホームから開いた記録と端末の存在で確認する。
+一覧は所属と名前を同じ時点で読む。プロジェクト自体は `projectIds` で、閉じた会話、スレッド、終了後も出力が残るプロジェクトのターミナルは `contains` で確認できる。ホームのターミナルはツリーの共通の行で確認する。同じ場所のシェルをプロジェクトから先に開いた場合は、タブでホームから開いた記録と端末の存在で確認する。
 
 ### 移動元の候補と削除
 
@@ -303,7 +303,7 @@ PC ではタブごとに選んだワークスペースの所属で表示を決�
 | GET `/api/workspaces/:id/projects` | 200 `{ projects: [{ id, name }] }`。指定した所属先で登録中のものを登録順に返す。0 件は空配列 | ID の形式違反は 400。所属先がなければ 404 |
 | DELETE `/api/workspaces/:id` (本文なし) | 204。対象を削除し、解除済みのプロジェクトの所属を空にする | ID の形式違反は 400、対象がなければ 404。登録中のプロジェクトが 1 件でもあれば 409 で、メッセージは「「<名前>」には登録中のプロジェクトが <件数> 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。」 |
 
-- 候補は所属先の存在と同じ時点で読む。表示範囲を絞ったツリーの取得とは分け、会話や issue を応答に含めない
+- 候補は所属先の存在と同じ時点で読む。表示範囲を絞ったツリーの取得とは分け、会話を応答に含めない
 - エラーは DESIGN.md「エラー応答」に従う
 - 削除では、登録中のプロジェクトが無いことの検査と書き込みを同じトランザクションで行う。書き込みの失敗は 500 とし、全体を取り消す。失敗時に変更を配信しない
 
@@ -323,12 +323,12 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | --- | --- | --- | --- |
 | 名前、所属、表示範囲の入出力 | 共有 | `src/shared/api/workspaces.ts` | 作る |
 | テーブル定義と移行 → workspaces、projects。`projects.workspace_id` の既定値を外し、空を許す。移行は `vp exec drizzle-kit generate` で `src/shared/db/migrations/` に生成し、固定 ID の「デフォルト」の扱い (DESIGN.md「データスキーマ」) を書き足す | DB | `src/shared/db/schema.ts` | 足す |
-| 作成、候補の取得、所属確認、削除 → workspaces、projects、issues、conversations | ユースケース | `src/server/modules/workspace/usecase/workspaces.ts` | 作る |
+| 作成、候補の取得、所属確認、削除 → workspaces、projects、conversations | ユースケース | `src/server/modules/workspace/usecase/workspaces.ts` | 作る |
 | 一覧、候補の取得、名前の保存、所属の一括更新と削除 → workspaces、projects | インフラ | `src/server/modules/workspace/adapter/workspace-repository.ts` | 作る |
 | 作成・取得・削除の経路と配信、表示範囲の検査 | API | `src/server/app.ts`、`src/server/dev.ts`、`src/server/main.ts`、`src/server/ws-hub.ts`、`src/server/runtime.ts`、`src/shared/ws.ts`、`src/server/modules/workspace/adapter/project-routes.ts`、`src/server/modules/workspace/adapter/project-dependencies.ts` | 足す |
 | 登録、復元、移動 → projects、workspaces | 共有・サーバー | `src/shared/api/project.ts`、`src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/usecase/register-project.ts`、`src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/adapter/project-repository.ts` | 足す |
 | ツリー、ボード、通知 → projects、notifications | サーバー | `src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/usecase/notify.ts`、`src/server/modules/inbox/adapter/routes.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/inbox/adapter/notification-repository.ts`、`src/server/modules/inbox/domain/notification.ts` | 足す |
-| 検索、利用量 → projects、conversations、issues | サーバー | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-http.ts`、`src/server/modules/conversation/adapter/lifecycle-repository.ts`、`src/server/modules/conversation/usecase/search.ts`、`src/server/modules/conversation/adapter/usage-routes.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
+| 検索、利用量 → projects、conversations | サーバー | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-http.ts`、`src/server/modules/conversation/adapter/lifecycle-repository.ts`、`src/server/modules/conversation/usecase/search.ts`、`src/server/modules/conversation/adapter/usage-routes.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
 | シェル終了後の所属の確認 | サーバー | `src/server/modules/workspace/domain/terminal-ports.ts`、`src/server/modules/workspace/adapter/pty-session.ts` | 足す |
 | 空の一覧、端末の表示と復元、タブ共通の復元結果 | UI | `src/front/lib/worktree-workspace.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/shell/MessagesWindow.tsx`、`src/front/components/board/Board.tsx` | 足す |
 | 移動候補の表示の遷移 | ドメイン | `src/front/lib/workspaces/move-candidates.ts` | 作る |
@@ -337,7 +337,7 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | 削除を確認するメッセージ行と左上の表示 | UI | `src/front/shell/MessageLine.tsx` | 足す |
 | タブの表示範囲の遷移 | ドメイン | `src/front/lib/workspaces/transition.ts` | 作る |
 | 固定 ID の既定のワークスペースへの依存を外す (一覧の並べ替えで固定 ID を先頭にする処理、プロジェクトの記録の所属を空にできる型、所属を移して消す処理を含む)。登録の要求で所属先を必須にする。空でないワークスペースの削除を断る。削除の後とワークスペースが 0 件のときの画面 | 共有・サーバー・UI | `src/shared/api/workspaces.ts`、`src/shared/api/project.ts`、`src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/adapter/project-repository.ts`、`src/server/modules/workspace/usecase/register-project.ts`、`src/server/modules/workspace/usecase/workspaces.ts`、`src/server/modules/workspace/adapter/workspace-repository.ts`、`src/front/lib/workspaces/store.ts`、`src/front/components/WorkspacePicker.tsx`、`src/front/desktop.tsx`、`src/test/workspace-fixture.ts`、`e2e/conversation-ui.spec.ts`、`e2e/lifecycle-ui.spec.ts`、`e2e/recap-ui.spec.ts` | 足す |
-| テストと E2E の前提データで、プロジェクトの行を所属付きで作る。前提データはワークスペースを 1 件作り、登録中のプロジェクトをそこに入れる。所属の無い登録中の行は検査の制約 (DESIGN.md「データスキーマ」) で入らないので、残りは `CI=1 vp test --run` と `vp run e2e` の失敗で見つかる | テスト | `src/test/workspace-fixture.ts`、`src/server/modules/inbox/test-support.ts`、`e2e/seed-project.mjs`、`e2e/design-review-fixture.ts`、`e2e/project-registration.spec.ts`、`e2e/conversation-provider.spec.ts`、`e2e/provider-settings.spec.ts` | 足す |
+| テストと E2E の前提データで、プロジェクトの行を所属付きで作る。前提データはワークスペースを 1 件作り、登録中のプロジェクトをそこに入れる。所属の無い登録中の行は検査の制約 (DESIGN.md「データスキーマ」) で入らないので、残りは `CI=1 vp test --run` と `vp run e2e` の失敗で見つかる | テスト | `src/test/workspace-fixture.ts`、`src/server/modules/inbox/test-support.ts`、`e2e/seed-project.mjs`、`e2e/project-registration.spec.ts`、`e2e/conversation-provider.spec.ts`、`e2e/provider-settings.spec.ts` | 足す |
 | 選択、所属の確認と復元、候補の取得、削除の確認と保存 | UI | `src/front/lib/workspaces/api.ts`、`src/front/lib/workspaces/store.ts` | 足す |
 | 通知から表示先を切り替えて開き先を開く (「画面の切り替えと復元」の 9〜11)。開いた後に消す通知の識別子を、切り替えた後の画面に渡す。通知の一覧の取得に表示範囲を付けない | UI | `src/front/lib/workspaces/store.ts`、`src/front/lib/workspaces/api.ts`、`src/front/desktop.tsx` | 足す |
 | 表示の切り替えと操作履歴 | UI | `src/front/desktop.tsx`、`src/front/lib/browser.ts`、`src/front/lib/realtime.ts`、`src/front/buffer/position-store.ts`、`src/front/buffer/controller.ts`、`src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/defaults.ts` | 足す |
@@ -345,12 +345,12 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | 登録欄の表示とフォーカスの引き継ぎ。パス欄は PromptEditor を経由せずに描き、補完のウィンドウと本文の全体の語の処理を共有する | UI | `src/front/buffer/Layout.tsx`、`src/front/buffer/controller.ts`、`src/front/desktop.tsx`、`src/front/buffer/CompletionWindow.tsx`、`src/front/buffer/completion-window.ts` | 足す |
 | ツリーと設定から開く登録欄、所属の変更 | UI | `src/front/components/tree.tsx`、`src/front/components/settings/project-details.ts`、`src/front/buffer/StatusLine.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/lib/project-settings-api.ts` | 足す |
 | 所属を確認し直して同じ設定欄に戻るときの保存中の値と応答の引き継ぎ | UI | `src/front/components/settings/field-saves.ts` | 足す |
-| 一覧、通知、直近のプロジェクト | UI | `src/front/pages/inbox.tsx`、`src/front/lib/notifications.ts`、`src/front/pages/issue/issue-workspace.tsx` | 足す |
+| 一覧、通知、直近のプロジェクト | UI | `src/front/pages/inbox.tsx`、`src/front/lib/notifications.ts` | 足す |
 | 左のツリーと設定からの登録、補完と取消後のフォーカス | E2E | `e2e/project-registration.spec.ts` | 足す |
 | 共有前の切り替え、移動と削除、「すべて」を選んで全プロジェクトが並ぶ動線 | E2E | `e2e/workspaces.spec.ts` | 作る |
 | 「すべて」の予約の値 `all` と表示名の定数。名前の形式の検査 (`workspaceNameSchema`) には入れない | 共有 | `src/shared/api/workspaces.ts` | 足す |
 | 作成時に、前後の空白を除いた名前が「すべてのワークスペース」なら 409 と「この名前は使用中です。」で断る | ユースケース | `src/server/modules/workspace/usecase/workspaces.ts` | 足す |
-| `contains` の `:id` に `all` を受け付け、登録中なら真を返す → projects、issues、conversations | API・ユースケース・インフラ | `src/server/modules/workspace/adapter/project-routes.ts`、`src/server/modules/workspace/usecase/workspaces.ts`、`src/server/modules/workspace/adapter/workspace-repository.ts` | 足す |
+| `contains` の `:id` に `all` を受け付け、登録中なら真を返す → projects、conversations | API・ユースケース・インフラ | `src/server/modules/workspace/adapter/project-routes.ts`、`src/server/modules/workspace/usecase/workspaces.ts`、`src/server/modules/workspace/adapter/workspace-repository.ts` | 足す |
 | 「すべて」の選択と保存、全所属をまとめた表示先、所属の変更と削除で選び直さないこと、登録・移動の後に表示先を保つこと、初回の候補の件数 | UI | `src/front/lib/workspaces/store.ts`、`src/front/lib/workspaces/transition.ts` | 足す |
 | 「すべて」の表示中は読み取りに `workspaceId` を付けない | UI | `src/front/lib/workspaces/api.ts` | 足す |
 | 候補の先頭の「すべてのワークスペース」と区切り線、移動と削除の操作を外すこと、登録先を空で始めること、作成欄で予約の名前を「この名前は使用中です。」と送る前に断ること | UI | `src/front/components/WorkspacePicker.tsx`、`src/front/components/MoveProjectDialog.tsx` (空の一覧の移動ボタン) | 足す |
@@ -386,11 +386,11 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | UC-001: （US-002）切り替えても別の所属の未読、通知、下書き、実行中の AI とターミナルが保たれる | 結合 |
 | UC-001: （US-002）別タブの所属変更、再読み込み、戻る操作、直接の URL、遅い応答で対象外の情報を表示しない (通知の領域と切り替えの窓を除く) | 結合 |
 | UC-001: （US-002）ツリーを閉じても現在名が分かり、Space w で選択先を変えられる | 単体 |
-| UC-001: （US-002）左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースのプロジェクトの会話と issue が見出しなしで並ぶ | E2E |
+| UC-001: （US-002）左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースのプロジェクトの会話が見出しなしで並ぶ | E2E |
 | UC-001: （US-002）「すべて」の表示中は、検索、要対応、未読数、利用量を全プロジェクトで数え、移動と削除の操作を出さない | 結合 |
 | UC-001: （US-002）「すべて」の表示中に別タブでワークスペースの削除やプロジェクトの移動があっても、表示先を変えずに表示を更新する | 結合 |
 | UC-001: （US-002）保存した選択のない新しいタブでは「すべて」を自動で選ばず、候補の件数にも数えない | 単体 |
-| UC-001: （US-002）「すべて」の表示中は、直接の URL、再読み込み、「すべて」で開いた画面へ戻る操作で、どのワークスペースの会話と issue も開ける。登録を解除したプロジェクトのものは開かない | 結合 |
+| UC-001: （US-002）「すべて」の表示中は、直接の URL、再読み込み、「すべて」で開いた画面へ戻る操作で、どのワークスペースの会話も開ける。登録を解除したプロジェクトのものは開かない | 結合 |
 | UC-014: （US-001）「すべて」の表示中に登録欄を開くと登録先が空で始まり、登録しても表示先は「すべて」のまま設定にそのプロジェクトが出る | 結合 |
 | UC-014: （US-001）「すべて」の表示中に設定で所属を移すと、欄には今の所属先が出ており、移した後も表示先は「すべて」のまま同じ設定を開いている | 結合 |
 | UC-014: （US-001）「すべて」の表示中にワークスペースを作成すると、新しい空のワークスペースの一覧に切り替わる | 単体 |
@@ -419,7 +419,7 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 
 E2E 対象動線: UC-001: （US-002）別のワークスペースに切り替えると、開いていた会話と右の表示が消え、ツリーとボードに選択先のプロジェクトだけが出る
 
-E2E 対象動線: UC-001: （US-002）左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースのプロジェクトの会話と issue が見出しなしで並ぶ
+E2E 対象動線: UC-001: （US-002）左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースのプロジェクトの会話が見出しなしで並ぶ
 
 E2E 対象動線: UC-014: （US-001）移動先で移動元と登録済みのプロジェクトを 1 件選び、「ここに移す」を押すと、移動先のツリーと設定にそのプロジェクトが出る
 

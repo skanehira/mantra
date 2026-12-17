@@ -42,7 +42,7 @@
 - 質問の一覧 (`questions`) は、選択式の質問と文章の質問の両方を持つ。選択式はランナーが質問を受けたときに追加し、回答を送ると回答済みにする (`features/conversation.md`)。文章の質問は、AI がツールで渡した質問を本書の受け取り (「質問の受け取り」) が追加する。開発者が dd で判断済みにすると回答済みにする。後に開発者の発言がある文章の質問は、回答済みでなくても判断待ちに数えない (「判断待ちの質問」)
 - 一覧の「判断待ち」の判定 (BR-073) と未読の印 (BR-004) は、本書が持つ質問の一覧と既読の位置を `features/inbox.md` が読んで決める
 - 文章の質問は番の途中で足すので、番が終わった時点で質問の一覧は決まっている。一覧は、番の終わりにほかの処理を待たずにセクションを決めて通知する
-- 文章の質問を渡すツールと、そのツールを会話の種類ごとにどう渡すかは `features/issue.md`「AI に渡すツール」が持つ。ツールの呼び出しを会話の本文にどう出すかは `features/conversation.md`「会話に並べる行」が持つ
+- 文章の質問を渡すツールと、そのツールを会話の種類ごとにどう渡すかは `features/conversation.md`「AI に渡すツール」が持つ。ツールの呼び出しを会話の本文にどう出すかは `features/conversation.md`「会話に並べる行」が持つ
 - ストックとスレッドの件数は `features/stock-thread.md` から読む
 
 ### 会話を開いたときの位置
@@ -105,12 +105,10 @@
 開発者が質問を読んだ後に送った発言は、`origin` が `developer`・`interrupt`・`stock`・`answer_text` の `user_message` とする (`origin` の値は `features/runtime.md`「会話の記録の種類」)。一覧の「最後にしたこと」などが使う「開発者の発言」より狭く、次のものは数えない。
 
 - 届く前の指示を番の終わりに届けた文 (`queued`)。AI の作業中に書いた指示なので、開発者はその番の最後の質問を読む前に書いている
-- 自動フローが送った文 (`flow`)、再開の文 (`resume`)、確定事項の案を求めた文 (`finish_proposal`)、保存済みの記録にある、質問の書き直しを頼んだ文 (`question_rewrite`)。開発者が書いた文ではない
+- 再開の文 (`resume`)、確定事項の案を求めた文 (`finish_proposal`)、保存済みの記録にある、質問の書き直しを頼んだ文 (`question_rewrite`)。開発者が書いた文ではない
 - 選択式の質問への回答 (`answer` の記録)。`user_message` ではない
 
 選択式の質問は `answered` だけで決まる。待たなくなった選択式の質問の扱いは `features/inbox.md`「一覧のセクション分け」に従う。
-
-issue の段階の会話は、一覧に会話の行として出ず、issue の行は会話の質問を数えない (`features/inbox.md`)。そのため issue の会話では、変わるのは直近だけである。
 
 例: 開発者が始めた会話で、AI が `ask_developer` で「手元のサーバーを止めますか?」を渡して番を終える。開発者が「止めなくていい」と送ると、その質問は直近と一覧の判断待ちから外れる。開発者が質問に触れずに別の作業を頼んでも、同じく外れる。AI の作業中に預けておいた指示が番の終わりに届いただけでは外れない。
 
@@ -118,7 +116,7 @@ issue の段階の会話は、一覧に会話の行として出ず、issue の�
 理由: 開発者が次の発言を送った時点で、それより前の質問への判断は済んでいる。開発者が質問に触れずに次を頼んだときも同じである。アプリは、発言がどの質問に答えたかを読み取らない。読み出しの条件にすると、すでに残っている質問にも効く
 採らなかった案: 開発者の発言を記録するときに `answered` を書く (すでに残っている質問を直すデータの移行が別に要る)。発言がどの質問に答えたかを別のモデルに判定させる (番ごとに呼び出しが増え、外れるかがそのモデルの読み方に左右される)
 
-- 条件は、直近の API、一覧の判断待ちの判定 (`features/inbox.md`)、issue を作った会話を自動で閉じる判定 (`features/conversation-lifecycle.md`) の 3 か所で同じにする。3 か所の読み出しはどれも Drizzle で書かれているので、条件は Drizzle の `sql` の WHERE の断片として 1 か所に置き、3 か所から使う (「実装の配置」)
+- 条件は、直近の API と一覧の判断待ちの判定 (`features/inbox.md`) の 2 か所で同じにする。2 か所の読み出しはどちらも Drizzle で書かれているので、条件は Drizzle の `sql` の WHERE の断片として 1 か所に置き、2 か所から使う (「実装の配置」)
 
 ### 質問を判断済みにする
 
@@ -137,42 +135,39 @@ issue の段階の会話は、一覧に会話の行として出ず、issue の�
 | 会話の種類 (`conversations.kind`) | 質問を渡すツール | 1 件の文 |
 | --- | --- | --- |
 | `chat` | `ask_developer` | `questions` の 1 件の `text` |
-| `triage`、`design`、`impl` | `report_needs_human` | `questions` の 1 件の `text`。`options` が 1 件以上あれば、`text` の後に空の行を 1 つはさみ、選択肢を 1 つずつ「- <選択肢>」の行にして続ける。`options` が無いか空なら、`text` だけにする |
 | `thread` | 渡さない | スレッドの AI は、判断を求める文を発言に書く (「判断の求め方の指示」) |
 
-- ツールの引数と戻り、渡す会話の種類は `features/issue.md`「AI に渡すツール」が正本である
+- ツールの引数と戻り、渡す会話の種類は `features/conversation.md`「AI に渡すツール」が正本である
 - ランナーは、会話の記録に `tool_result` を保存するとき、同じトランザクションで質問を足す。足すのは、次のすべてを満たすときだけである
   - 同じ会話に、同じ `tool_use_id` の `tool_use` がある
-  - その `tool_use` の `name` が `mcp__sukuna__ask_developer` か `mcp__sukuna__report_needs_human` である
+  - その `tool_use` の `name` が `mcp__sukuna__ask_developer` である
   - その `tool_use` の `parent_tool_use_id` が空である。サブエージェントの呼び出しからは足さない
   - `tool_result` の `is_error` が偽である
   - `tool_use` の `input` が、そのツールの入力のスキーマに合う
 - 足す行は、質問 1 件につき `questions` の 1 行とする。`kind` は `text`、`seq` はその `tool_use` の `seq`、`answered` は偽、`id` は `<会話の id>:<tool_use の seq>:<質問の番号>` とする。質問の番号は、引数の `questions` の中の 0 から始まる位置である
 - 足したら、`conversation:<id>` へ `changed` (`recap`) を出す。開いている直近は、これを受けて読み直す
 - 呼び出しを記録したあと、結果が記録されないまま会話が止まるか、ランナーが落ちたときは、質問を足さない。本文には、その呼び出しをふつうのツールの実行の行で出す (`features/conversation.md`「会話に並べる行」)。AI は再開のあとで、要るなら渡し直す
-- サブエージェントの呼び出しは、ツールが成功を返しても質問を足さない。サブエージェントの記録は会話の本文に出ず、直近から移る先が無いためである。`ask_developer` の説明に、サブエージェントからは呼ばないことを書く (`features/issue.md`「AI に渡すツール」)
-- 停止中の issue の会話は `report_needs_human` を受け付けない (`features/issue-flow.md`「人の判断が要るとき」)。そのとき AI が文章で問い直した質問は、直近に出ない。issue の行は停止中として一覧の判断待ちに出ているので、開発者は issue の会話を開いてその文を読む
+- サブエージェントの呼び出しは、ツールが成功を返しても質問を足さない。サブエージェントの記録は会話の本文に出ず、直近から移る先が無いためである。`ask_developer` の説明に、サブエージェントからは呼ばないことを書く (`features/conversation.md`「AI に渡すツール」)
 - 例: 開発者が始めた会話で、AI が `ask_developer` に「この変更をコミットしてよいですか? (認証の修正の続きです)」を渡して番を終える。直近の「判断すること」にこの文が出て、一覧ではその会話が判断待ちに入る
 
 決定: 質問は、成功したツールの結果を記録するときに足し、`seq` は呼び出しの `tool_use` のものにする
-理由: 結果が届くまで、ツールが入力を受け付けたかは分からない。`report_needs_human` は、issue の状態が合わなければ断る。結果を待てば、断られた呼び出しの質問を足さずに済む。`seq` を呼び出しのものにするのは、本文が質問の文を呼び出しの位置に出すためである。ツールの処理の中で足すと、呼び出しの記録より先に処理が走ることがあり、`seq` が決まらない
-採らなかった案: `tool_use` を記録するときに足す (断られた `report_needs_human` の質問も残る)。ツールの処理の中で足す (呼び出しの記録との前後が決まらず、`seq` を引けない)
+理由: 結果が届くまで、ツールが入力を受け付けたかは分からない。ツールは、入力がスキーマに合わなければ断る。結果を待てば、断られた呼び出しの質問を足さずに済む。`seq` を呼び出しのものにするのは、本文が質問の文を呼び出しの位置に出すためである。ツールの処理の中で足すと、呼び出しの記録より先に処理が走ることがあり、`seq` が決まらない
+採らなかった案: `tool_use` を記録するときに足す (断られた呼び出しの質問も残る)。ツールの処理の中で足す (呼び出しの記録との前後が決まらず、`seq` を引けない)
 
 決定: AI が判断を求めたことは、AI がツールで渡した質問だけで知る。発言の文章からは拾わない
 理由: 発言から拾うには、番が終わるたびに会話とは別のモデルを呼ぶことになる。呼び出しは番ごとに利用枠を使い、AI のプロバイダーごとに軽い呼び出しの口を用意する必要もある。判断に要る文脈と案を知っているのは、会話をすべて読んでいる会話の AI だけなので、AI が自分で 1 件ずつ渡せば、拾って書き直させる処理も要らない
-採らなかった案: 選択式の質問のツールだけにする (選択肢の無い問いや頼みごとを渡せない。精査・設計・実装の会話では選択式の質問を使わない)。判断待ちを知らせない (文章で判断を求めて番を終えた会話が指示待ちに並び、判断待ちの通知も出ない)
+採らなかった案: 選択式の質問のツールだけにする (選択肢の無い問いや頼みごとを渡せない)。判断待ちを知らせない (文章で判断を求めて番を終えた会話が指示待ちに並び、判断待ちの通知も出ない)
 
 ### 判断の求め方の指示
 
 ランナーは、すべての会話の AI に、判断の求め方の指示をシステムプロンプトの追記として渡す (BR-117)。開発者が会話を読み返さずに、直近の 1 件だけで判断できるようにするためである。
 
-- 渡し方は `features/conversation.md`「AI の実行の設定」の追加の指示に従い、issue の扱いの追加の指示 (`features/issue.md`) と並べて渡す
+- 渡し方は `features/conversation.md`「AI の実行の設定」の追加の指示に従い、工程の指示 (`features/conversation-stage.md`「AI への追加の指示」) と並べて渡す
 - 文は、会話の種類で次のとおりに出し分ける。`<質問を渡す文>` の行だけが替わり、ほかの行は同じである
 
 | 会話の種類 | `<質問を渡す文>` |
 | --- | --- |
 | `chat` | 判断を求めるときは、mcp__sukuna__ask_developer で、判断することを 1 件ずつ渡してください。渡した 1 件ずつが、画面の右の「判断すること」と一覧の「判断待ち」に出ます。発言の文章だけに書いた問いは、開発者に知らされません。渡した文は会話の本文にもそのまま出るので、同じ文を発言にも書かないでください。質問への回答や報告は先に発言に書き、mcp__sukuna__ask_developer は番の最後に呼んでください。呼んだあとは、質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください。 |
-| `triage`、`design`、`impl` | 判断を求めるときは、mcp__sukuna__report_needs_human の questions に、判断することを 1 件ずつ入れてください。入れた 1 件ずつが、画面の右の「判断すること」に出ます。選択肢を options に入れたときは、同じ案を text に書かないでください。 |
 | `thread` | 判断を求めるときは、発言に書いてください。開発者はこのスレッドを開いて読みます。 |
 
 ```text
@@ -200,7 +195,7 @@ Q1. 部品ごとに選んだ手法を書く表を、どの書式にしますか?
 
 決定: スレッドには質問を渡すツールを渡さず、判断を求める文は発言に書かせる
 理由: PC では、スレッドは右のウィンドウに開くもので、直近は主のウィンドウの会話にしか出ない。一覧も、スレッドの判断待ちを実行の状態だけで決める (`features/inbox.md`「一覧のセクション分け」のスレッドの扱い)。PC には渡した質問を出す場所が無い。スマホでは、スレッドを会話の画面で開き、上の帯に「判断すること」を出す (`features/phone.md`)。この帯にも、スレッドの AI が発言に書いた問いは出ない
-採らなかった案: スレッドにも `ask_developer` を渡し、一覧のスレッドの判断待ちに質問を数える (スレッドの質問で元の会話の行が判断待ちに入り、通知も増える。この issue の範囲を超える)
+採らなかった案: スレッドにも `ask_developer` を渡し、一覧のスレッドの判断待ちに質問を数える (スレッドの質問で元の会話の行が判断待ちに入り、通知も増える)
 
 ## API
 
@@ -248,13 +243,13 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 未読の先頭と開いたときの位置の決め方 | ドメイン | `src/front/lib/recap/open-position.ts` | 足す |
 | 既読と読んでいた位置の保存 → conversations | ユースケース | `src/server/modules/recap/usecase/save-read.ts` | 足す |
 | 直近の組み立て → conversations、conversation_events、questions、drafts、queued_instructions、stock_items | ユースケース | `src/server/modules/recap/usecase/get-recap.ts` | 足す |
-| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片。直近・一覧・自動で閉じる判定の 3 か所が使う | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
+| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片。直近と一覧の 2 か所が使う | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
 | 判断待ちの質問の読み出し (直近の `questions`、一覧の判断待ちの数) | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | 質問を判断済みにする → questions。配信を出す | ユースケース | `src/server/modules/recap/usecase/dismiss-question.ts` | 足す |
 | API のハンドラ (既読、直近、判断済みにする) | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
 | API の入出力のスキーマとエラーの形 | ドメイン | `src/shared/recap/api.ts`、`src/shared/recap/ports.ts`、`src/server/modules/recap/domain/ports.ts` | 足す |
 | テーブルの読み書き | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| 質問を受け取るかの判定と、1 件の文の組み立て (`tool_use` の名前・`parent_tool_use_id`・入力のスキーマ、`tool_result` の `is_error`、`report_needs_human` の選択肢の行)。`ask_developer` の入力のスキーマ。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 作る |
+| 質問を受け取るかの判定と、1 件の文の組み立て (`tool_use` の名前・`parent_tool_use_id`・入力のスキーマ、`tool_result` の `is_error`。保存済みの記録の `report_needs_human` の選択肢の行は、画面の AI の質問の行だけが使う)。`ask_developer` の入力のスキーマ。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 作る |
 | `ask_developer` の登録 (`chat` だけに渡す)、入力の検査、戻りの文。手本は `src/runner/modules/conversation/adapter/stage-tool.ts` | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 作る |
 | `tool_result` を保存するトランザクションで、受け取った質問を足す → questions | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 質問を足した記録のあとに `conversation_parts` (`recap`) を出す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
@@ -276,7 +271,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 - `src/runner/modules/recap/usecase/update-recap.ts`、`src/runner/modules/recap/usecase/save-recap.ts`
 - 上のファイルのテスト
 
-`src/runner/modules/recap/adapter/repository.ts` にある自動で閉じる判定の読み書きは、`features/conversation-lifecycle.md`「実装の配置」の置き場へ移す。発言の出どころの `question_rewrite` と `user_message` の `question_ids` は、保存済みの記録を読むために `src/shared/events.ts` に残す。ランナーは、この出どころの発言をもう送らない。
+発言の出どころの `question_rewrite` と `user_message` の `question_ids` は、保存済みの記録を読むために `src/shared/events.ts` に残す。ランナーは、この出どころの発言をもう送らない。
 
 書く列の分担 (`features/runtime.md`「書くプロセスの分担」の表に無い分を本書が決める):
 
@@ -288,7 +283,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 ## エッジケースの決定
 
 1. 空・最小データ: AI の応答が 1 件も無い会話では、区切りも直近も出さない。質問が無ければ「判断すること 0」の見出しの下に「ありません」を出す
-2. 上限・境界値: 1 回の呼び出しで渡せる質問の件数と 1 件の文の長さは、ツールの入力のスキーマで決める (`features/issue.md`「AI に渡すツール」)。スキーマに合わない呼び出しは、ツールが断り、質問を足さない
+2. 上限・境界値: 1 回の呼び出しで渡せる質問の件数と 1 件の文の長さは、ツールの入力のスキーマで決める (`features/conversation.md`「AI に渡すツール」)。スキーマに合わない呼び出しは、ツールが断り、質問を足さない
 3. エラー時に利用者へ見えるもの: ツールが断った呼び出しは、AI にエラーの文が返るだけで、直近には何も足さない。AI が渡し直すまで、判断することに出ない。判断済みにする操作の失敗は `message` をエラーのメッセージに出す
 4. 並行操作・二重実行: AI が同じ質問を 2 回渡すと、2 件の質問として並ぶ。要らない方は dd で外す。呼び出しの記録と結果の記録のあいだで会話が止まったときは、質問を足さない (「質問の受け取り」)。2 つのタブの既読は大きい方を残し、読んでいた位置は後から届いた方を残す。同じ質問を 2 つのタブで判断済みにしても、2 回目は何もせずに 204 を返す
 5. 再表示時の整合: 直近は開くたびに API で読み直す。質問を足した配信と、判断済みにした配信を受けたら、開いている直近を読み直す
@@ -318,7 +313,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | （US-073）会話の AI には、判断を求めるときに、会話の種類に合うツールで、決めること・文脈・選べる案をひとまとまりにして 1 件ずつ渡す指示が渡り、スレッドの AI には、同じまとまりを発言に書く指示が渡る | 単体 |
 | （US-024）会話を開いてから、質問を選んで本文へ移動するまでを、Vim と同じ操作感のキーボード操作だけで行える | E2E |
 
-- 結合のテストは、本物の SQLite と Agent SDK の偽物で通す。偽物は、台本で `mcp__sukuna__ask_developer` と `mcp__sukuna__report_needs_human` を呼び、登録した処理を実際に通す (`features/runtime.md`「偽物 (`ScriptedAgent`)」)
+- 結合のテストは、本物の SQLite と Agent SDK の偽物で通す。偽物は、台本で `mcp__sukuna__ask_developer` を呼び、登録した処理を実際に通す (`features/runtime.md`「偽物 (`ScriptedAgent`)」)
 - 画面の単体のテストは、API の呼び出しを偽物に差し替え、カーソルの行・区切りの行・右のウィンドウの行を確かめる
 - 質問を受け取るかの判定と 1 件の文の組み立ては入出力を持たない関数なので、property テスト (`tool-questions.prop.test.ts`) で「足すのは、受け取りの 5 つの条件をすべて満たすときに限る」を確かめる。seed の扱いは DESIGN.md「開発・検証コマンド」に従う
 - E2E は、前提データ (イベントと文章の質問) で未読のある会話を用意し、一覧と会話の層をまたいで通す
