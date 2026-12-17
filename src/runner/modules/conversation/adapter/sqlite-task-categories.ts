@@ -3,7 +3,7 @@ import { readTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { isTaskCategory } from "../../../../shared/stats/categories";
 import type { ConversationKind } from "../domain/conversation-store";
 import type { SavedCategory, TaskCategoryRepository } from "../usecase/classify-task-categories";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 
 export function createTaskCategoryRepository(
   database: () => OpenedDatabase,
@@ -14,11 +14,11 @@ export function createTaskCategoryRepository(
       return sqlite.transaction(() => {
         const rows = sqlite
           .prepare(
-            `SELECT id, kind, provider FROM conversations c
+            `SELECT id, kind, agent FROM conversations c
              WHERE EXISTS (SELECT 1 FROM timeline_entries t WHERE t.conversation_id = c.id)
              ORDER BY id`,
           )
-          .all() as { id: string; kind: ConversationKind; provider: Provider }[];
+          .all() as { id: string; kind: ConversationKind; agent: Agent }[];
         const plans = readTimelinePlans(
           sqlite,
           rows.map(({ id }) => id),

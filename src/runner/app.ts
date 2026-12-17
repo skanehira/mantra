@@ -34,7 +34,7 @@ import { createGitCli, createWorktreeGit } from "../server/modules/workspace/ada
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
-import type { Provider } from "../shared/provider";
+import type { Agent } from "../shared/agent";
 import { homedir } from "node:os";
 import { createHarness, readHarnessPlugin } from "./modules/settings/usecase/harness";
 import type { HarnessGit } from "./modules/settings/domain/harness-git";
@@ -69,7 +69,7 @@ import {
 } from "../shared/workspace/owned-worktree-directory";
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
-import { ProviderRouter } from "./modules/conversation/adapter/provider-router";
+import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -99,7 +99,7 @@ export async function startRunnerApp(options: {
   environment: Environment;
   log: Logger;
   agent?: AgentPort;
-  cliHistories?: Record<Provider, CliHistoryPort>;
+  cliHistories?: Record<Agent, CliHistoryPort>;
   clock?: Clock;
   uuid?: () => string;
   children?: ChildProcesses;
@@ -187,7 +187,7 @@ export async function startRunnerApp(options: {
           }),
       });
       histories = options.cliHistories ?? { claude: claude.cliHistory, codex: codex.cliHistory };
-      return new ProviderRouter(claude, codex, clock);
+      return new AgentRouter(claude, codex, clock);
     }
     const flowRepo = createStageRepository(database, () => clock.now());
     const allows = createFlowGate({
@@ -333,7 +333,7 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions((_conversation, current) => issueInstructions(current));
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
-    runtime.runOptions.registerInstructions(({ provider }) => timelineInstructions(provider));
+    runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
     runtime.runOptions.registerInstructions((_conversation, current) =>
       harnessInstructions(current),

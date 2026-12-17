@@ -30,7 +30,7 @@ const snapshot = (stage: Stage): Snapshot => ({
     title: `#12 の${stages[stage]}`,
     kind: stage,
     issueId: "i",
-    provider: "claude",
+    agent: "claude",
     parentConversationId: null,
     cwd: "/reservation-api",
     worktree: null,

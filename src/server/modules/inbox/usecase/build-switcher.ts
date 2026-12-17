@@ -38,7 +38,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
           title: c.title ?? "",
           ...cardFields(byKey.get(`conversation:${c.id}`)),
           worktreeName: detail?.worktreeName ?? null,
-          provider: detail?.provider ?? "claude",
+          agent: detail?.agent ?? "claude",
         };
       });
     const issues = project.issues

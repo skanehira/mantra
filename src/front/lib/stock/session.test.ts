@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
 import { ConversationApiError } from "../conversation/api";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import {
   expiredStockSendMessage,
   unresolvedStockSendMessage,
@@ -157,13 +157,13 @@ it("ストック送信の通信が途切れたら同じ要求で照合し、古�
   const port = api();
   vi.mocked(port.send)
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-    .mockRejectedValueOnce(new ConversationApiError(409, "conflict", staleProviderMessage));
-  let current = { provider: "claude" as "claude" | "codex", providerRevision: 0 };
+    .mockRejectedValueOnce(new ConversationApiError(409, "conflict", staleAgentMessage));
+  let current = { agent: "claude" as "claude" | "codex", agentRevision: 0 };
   let sequence = 0;
   const stock = new StockSession("c", port, controller, () => `click-${++sequence}`, undefined, {
     current: () => current,
     sync: async () => {
-      current = { provider: "codex", providerRevision: 10 };
+      current = { agent: "codex", agentRevision: 10 };
     },
   });
   await expect(stock.send("all")).rejects.toThrow("Failed to fetch");
@@ -171,7 +171,7 @@ it("ストック送信の通信が途切れたら同じ要求で照合し、古�
   const [first, retry] = vi.mocked(port.send).mock.calls;
   expect(first).toEqual([
     "c",
-    { kinds: "all", clientRequestId: "click-1", expectedProviderRevision: 0 },
+    { kinds: "all", clientRequestId: "click-1", expectedAgentRevision: 0 },
   ]);
   expect(retry).toEqual(first);
   expect(vi.mocked(port.send).mock.calls).toHaveLength(2);
@@ -179,7 +179,7 @@ it("ストック送信の通信が途切れたら同じ要求で照合し、古�
   expect(vi.mocked(port.send).mock.lastCall?.[1]).toEqual({
     kinds: "all",
     clientRequestId: "click-2",
-    expectedProviderRevision: 10,
+    expectedAgentRevision: 10,
   });
 });
 
@@ -209,7 +209,7 @@ it("期限切れの一覧を読み直せない間は別の種類も送らず、�
     .mockResolvedValueOnce([saved])
     .mockRejectedValue(new Error("一覧が読めない"));
   let sequence = 0;
-  let providerRevision = 0;
+  let agentRevision = 0;
   const stock = new StockSession(
     "c",
     port,
@@ -217,7 +217,7 @@ it("期限切れの一覧を読み直せない間は別の種類も送らず、�
     () => `click-${++sequence}`,
     undefined,
     {
-      current: () => ({ provider: "claude", providerRevision }),
+      current: () => ({ agent: "claude", agentRevision }),
       sync: () => undefined,
     },
   );
@@ -226,11 +226,11 @@ it("期限切れの一覧を読み直せない間は別の種類も送らず、�
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
     .mockRejectedValueOnce(new ConversationApiError(500, "internal", expiredStockSendMessage));
   await expect(stock.send("all")).rejects.toThrow("Failed to fetch");
-  providerRevision = 4;
+  agentRevision = 4;
   await expect(stock.send("all")).rejects.toThrow(expiredStockSendMessage);
   await expect(stock.send("questions")).rejects.toThrow(expiredStockSendMessage);
   expect(stock.snapshot().items).toEqual([saved]);
-  const original = { kinds: "all", clientRequestId: "click-1", expectedProviderRevision: 0 };
+  const original = { kinds: "all", clientRequestId: "click-1", expectedAgentRevision: 0 };
   expect(vi.mocked(port.send).mock.calls).toEqual([
     ["c", original],
     ["c", original],
@@ -244,7 +244,7 @@ it("期限切れの一覧を読み直せない間は別の種類も送らず、�
   expect(port.send).toHaveBeenLastCalledWith("c", {
     kinds: "questions",
     clientRequestId: "click-2",
-    expectedProviderRevision: 4,
+    expectedAgentRevision: 4,
   });
 });
 

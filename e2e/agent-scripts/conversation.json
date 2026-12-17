@@ -39,12 +39,12 @@
       ]
     },
     {
-      "provider": "claude",
+      "agent": "claude",
       "match": "会話の切り替えを試す$",
       "steps": [{ "text": "Claude Code で会話の前提を整理しました。" }, { "end": "success" }]
     },
     {
-      "provider": "codex",
+      "agent": "codex",
       "match": "会話の切り替えを試す$",
       "steps": [{ "text": "Codex で引き継いだ会話を続けました。" }, { "end": "success" }]
     },
@@ -650,7 +650,7 @@
     },
     {
       "match": "^新しい作業場所で続きを確認します。$",
-      "provider": "codex",
+      "agent": "codex",
       "steps": [{ "text": "新しい worktree で続きの指示を受け取りました。" }, { "end": "success" }]
     }
   ],

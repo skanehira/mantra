@@ -101,7 +101,7 @@ test("（US-027）設定でプレフィックスと会話のキーを変更し�
   await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await capture(page, "プロジェクトのディレクトリで会話を開始");
   await command("set");
-  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+  await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
   await page.keyboard.press("h");
   await open.click();
   const reset = keys.getByRole("button", { name: "すべて既定に戻す" });

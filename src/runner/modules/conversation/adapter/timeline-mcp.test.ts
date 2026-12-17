@@ -22,7 +22,7 @@ it("中継のトークンは実行元の会話の計画にだけ使え、実行�
   };
   const params = (id: string): OpenParams => ({
     cwd: "/app",
-    provider: "codex",
+    agent: "codex",
     resume: true,
     sessionId: id,
     model: null,

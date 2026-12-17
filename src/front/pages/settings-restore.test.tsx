@@ -35,8 +35,8 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     harness: { repository: null, status: "none", current: null, error: null },
     improvement: {
       enabled: true,
-      provider: "claude",
-      providerSaved: false,
+      agent: "claude",
+      agentSaved: false,
       personalRepository: "",
       personalPaths: "",
       sukunaProject: null,

@@ -39,7 +39,7 @@ export function issueApi(issue: IssueView): IssueApi {
       path: "/reservation-api",
       usesGithub: false,
       defaultBranch: "main",
-      provider: "claude",
+      agent: "claude",
       model: null,
       permissionMode: "default",
       autoStages: ["triage"],

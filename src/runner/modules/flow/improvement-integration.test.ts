@@ -206,7 +206,7 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
   ]);
   expect(f.git.branchHead(f.home, row!.branch!)).toBe(row!.headCommit);
   expect(f.git.worktreePaths(f.home)).toEqual([f.home]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.provider, p.model])).toEqual([
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
     ["improvement_files", "claude", "large"],
     ["improvement_edits", "claude", "large"],
   ]);

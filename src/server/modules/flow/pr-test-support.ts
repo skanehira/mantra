@@ -93,7 +93,7 @@ export function prFixture(options: { interruptBusy?: () => Promise<void>; gh?: G
       fork: (sessionId, opts) => agent.fork(sessionId, opts),
       complete: (params) => agent.complete(params),
       commands: (params) => agent.commands(params),
-      models: (provider) => agent.models(provider),
+      models: (selectedAgent) => agent.models(selectedAgent),
     },
     images: createImageFiles(home),
     clock: systemClock,

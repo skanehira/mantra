@@ -916,8 +916,8 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
   });
   const view = (state: Partial<ImprovementState>): ImprovementView => ({
     enabled: true,
-    provider: "claude",
-    providerSaved: false,
+    agent: "claude",
+    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,

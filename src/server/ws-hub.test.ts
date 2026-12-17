@@ -236,7 +236,7 @@ it("ランナーの利用枠の知らせを、購読によらず全部の接続�
     topic: "app",
     seq: 1,
     type: "usage_windows",
-    payload: { windows: { claude: windows, codex: null }, providers: [] },
+    payload: { windows: { claude: windows, codex: null }, agents: [] },
   };
   expect({ watching: watching.sent, other: other.sent }).toEqual({
     watching: [

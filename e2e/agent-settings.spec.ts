@@ -13,8 +13,8 @@ async function openSetting(page: Page, label: string) {
   return page.getByRole("menu", { name: `${label}の選択肢` });
 }
 
-test("プロバイダーを Codex に替えると、モデルの既定と選択肢が替わる", async ({ page }) => {
-  const path = join(process.env.SUKUNA_E2E_HOME!, "provider-settings");
+test("エージェントを Codex に替えると、モデルの既定と選択肢が替わる", async ({ page }) => {
+  const path = join(process.env.SUKUNA_E2E_HOME!, "agent-settings");
   mkdirSync(path, { recursive: true });
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   const registered = await page.request.post("/api/projects", {
@@ -25,13 +25,13 @@ test("プロバイダーを Codex に替えると、モデルの既定と選択�
 
   await page.goto(`/settings?project=${encodeURIComponent(project.id)}`);
   const settings = page.getByRole("region", { name: "設定" });
-  await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
-  const providers = await openSetting(page, "プロバイダー");
-  await expect(providers.getByRole("menuitemradio", { checked: true })).toBeVisible();
-  await capture(page, "Claude Code を使っているプロジェクトのプロバイダーの選択肢");
+  await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
+  const agents = await openSetting(page, "エージェント");
+  await expect(agents.getByRole("menuitemradio", { checked: true })).toBeVisible();
+  await capture(page, "Claude Code を使っているプロジェクトのエージェントの選択肢");
 
-  await providers.getByRole("menuitemradio", { name: /Codex/ }).click();
-  await expect(providers).toBeHidden();
+  await agents.getByRole("menuitemradio", { name: /Codex/ }).click();
+  await expect(agents).toBeHidden();
   await expect(settings.getByText("Codex の既定", { exact: true })).toBeVisible();
   await capture(page, "Codex に切り替えた後の設定");
 

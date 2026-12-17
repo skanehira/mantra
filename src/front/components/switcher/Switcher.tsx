@@ -2,7 +2,7 @@ import { useId, useSyncExternalStore } from "react";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { CardSign, SwitcherResponse } from "../../../shared/inbox/schema";
-import { providerNames } from "../../../shared/provider";
+import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { issueLabels } from "../../lib/lifecycle/rows";
 import { projectColor } from "../../lib/project-color";
@@ -430,7 +430,7 @@ function detailOf(candidate: Candidate): string {
           candidate.worktreeName === null
             ? "プロジェクトのディレクトリ"
             : `worktree: ${candidate.worktreeName}`,
-          providerNames[candidate.provider],
+          agentNames[candidate.agent],
         ]
       : candidate.kind === "issue"
         ? [

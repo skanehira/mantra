@@ -916,12 +916,12 @@ it("全体設定の保存が遅れて失敗しても後から選んだ作成欄�
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
 });
 
-it("設定の再表示後もプロバイダーを保存中はモデルも重ねて変更できず、失敗を通知する", async () => {
+it("設定の再表示後もエージェントを保存中はモデルも重ねて変更できず、失敗を通知する", async () => {
   const f = await setup();
   f.move("q", f.work);
   await f.open("/settings?project=p");
   await f.connect();
-  await openField(/^プロバイダー$/);
+  await openField(/^エージェント$/);
   const save = pauseSave(f);
   fireEvent.click(screen.getByRole("menuitemradio", { name: /Codex/ }));
   f.move("q", f.personal);
@@ -930,7 +930,7 @@ it("設定の再表示後もプロバイダーを保存中はモデルも重ね�
   expect(screen.queryAllByRole("menu")).toEqual([]);
   await act(async () => save.fail());
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(screen.getByRole("button", { name: "プロバイダー" })).toHaveTextContent(/^Claude Code⌄$/);
+  expect(screen.getByRole("button", { name: "エージェント" })).toHaveTextContent(/^Claude Code⌄$/);
 });
 
 it.each(["成功", "失敗"])(

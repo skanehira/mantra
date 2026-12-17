@@ -56,7 +56,7 @@ const response: SwitcherResponse = {
       status: "質問 2 件: 期限切れの戻し方",
       lastActivityAt: minutes(5),
       worktreeName: null,
-      provider: "claude",
+      agent: "claude",
     },
     {
       id: "readme",
@@ -67,7 +67,7 @@ const response: SwitcherResponse = {
       status: "構成の案を 3 つ出しました",
       lastActivityAt: minutes(8),
       worktreeName: "docs-rewrite",
-      provider: "codex",
+      agent: "codex",
     },
   ],
   issues: [

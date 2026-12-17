@@ -71,8 +71,8 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
         projectId,
         workspace: { kind: worktree ? "new_worktree" : "project" },
       }),
-    switchProvider: (id, provider, expectedRevision) =>
-      request(`${path(id)}/provider`, "PUT", { provider, expectedRevision }),
+    switchAgent: (id, agent, expectedRevision) =>
+      request(`${path(id)}/agent`, "PUT", { agent, expectedRevision }),
     renameTitle: (id, title) => request(`${path(id)}/title`, "PUT", { title }),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {

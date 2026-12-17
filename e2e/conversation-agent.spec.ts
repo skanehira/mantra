@@ -10,7 +10,7 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   page,
   request,
 }) => {
-  const path = mkdtempSync(join(process.env.SUKUNA_E2E_HOME!, "conversation-provider-"));
+  const path = mkdtempSync(join(process.env.SUKUNA_E2E_HOME!, "conversation-agent-"));
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   execFileSync("git", [
     "-C",
@@ -34,7 +34,7 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   await expect(registration).toBeOK();
   const { project } = (await registration.json()) as { project: { id: string } };
   const created = await request.post("/api/conversations", {
-    data: { projectId: project.id, workspace: { kind: "new_worktree", name: "provider-worktree" } },
+    data: { projectId: project.id, workspace: { kind: "new_worktree", name: "agent-worktree" } },
   });
   await expect(created).toBeOK();
   const { conversation } = (await created.json()) as {
@@ -59,7 +59,7 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   await page.keyboard.press("Space");
   await page.keyboard.press(",");
   const dialog = page.getByRole("dialog", { name: "会話の設定" });
-  const select = dialog.getByRole("combobox", { name: "プロバイダー" });
+  const select = dialog.getByRole("combobox", { name: "エージェント" });
   await expect(select).toBeEnabled();
   await expect(select).toHaveValue("claude");
   await capture(page, "PC で開いた会話の設定");

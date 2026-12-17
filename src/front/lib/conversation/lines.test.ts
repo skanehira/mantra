@@ -33,11 +33,11 @@ describe("会話の行", () => {
   ] as const)("送り先を $to に切り替えたことを区切りで伝える", ({ from, to, label }) => {
     expect(
       eventLines(
-        { type: "provider_changed", payload: { from, to }, seq: 4, createdAt: 1 },
+        { type: "agent_changed", payload: { from, to }, seq: 4, createdAt: 1 },
         "c1",
         "/project",
       ),
-    ).toEqual([{ kind: "separator", text: `プロバイダーを ${label} に切り替えました`, seq: 4 }]);
+    ).toEqual([{ kind: "separator", text: `エージェントを ${label} に切り替えました`, seq: 4 }]);
   });
   it.each(["edit"] as const)("%sの差分の本文を追加行として表示する", (change) => {
     const diff: Event = {

@@ -102,7 +102,7 @@ const expectedColumns: Record<string, string[]> = {
     "uses_github",
     "default_branch",
     "permission_mode",
-    "provider",
+    "agent",
     "model",
     "design_merge_mode",
     "auto_stages",
@@ -138,7 +138,7 @@ const expectedColumns: Record<string, string[]> = {
     "stage",
     "stage_changed_at",
     "removed_worktree_id",
-    "provider",
+    "agent",
     "timeline_seed",
     "codex_import_tools",
     "previous_import_cwd",
@@ -147,7 +147,7 @@ const expectedColumns: Record<string, string[]> = {
   cli_session_imports: [
     "id",
     "project_id",
-    "provider",
+    "agent",
     "source_session_id",
     "fork_session_id",
     "conversation_id",
@@ -156,7 +156,7 @@ const expectedColumns: Record<string, string[]> = {
   ],
   cli_session_workspaces: [
     "project_id",
-    "provider",
+    "agent",
     "source_session_id",
     "worktree_id",
     "branch",
@@ -360,11 +360,11 @@ it("CLI の引き継ぎを足す移行後も、既存の会話と worktree は�
     expect(
       sqlite
         .prepare(
-          "SELECT provider, session_id, worktree_id, codex_import_tools, previous_import_cwd FROM conversations WHERE id='c'",
+          "SELECT agent, session_id, worktree_id, codex_import_tools, previous_import_cwd FROM conversations WHERE id='c'",
         )
         .get(),
     ).toEqual({
-      provider: "codex",
+      agent: "codex",
       session_id: "old-session",
       worktree_id: "w",
       codex_import_tools: 0,

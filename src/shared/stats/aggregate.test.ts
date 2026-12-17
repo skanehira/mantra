@@ -22,7 +22,7 @@ function conversation(over: Partial<StatsConversationInput> = {}): StatsConversa
   return {
     id: "c1",
     title: "#1 会話",
-    provider: "claude",
+    agent: "claude",
     planCalls: new Map(
       journal.filter((entry) => entry.phase === 1).map((entry) => [entry.toolUseId, entry.seq!]),
     ),

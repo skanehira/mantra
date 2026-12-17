@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import type { PublicConversation } from "./api";
-import { providerSwitchBlocked } from "./provider-switch";
+import { agentSwitchBlocked } from "./agent-switch";
 
 export function readPublicConversation(
   sqlite: Database.Database,
@@ -9,10 +9,10 @@ export function readPublicConversation(
 ): PublicConversation | null {
   const row = sqlite
     .prepare(
-      "SELECT c.id,c.project_id AS projectId,COALESCE(p.name,'') AS projectName,c.kind,c.issue_id AS issueId,c.parent_conversation_id AS parentConversationId,COALESCE(c.title,'新しい会話') AS title,c.provider,c.cwd,c.worktree_id AS worktreeId,w.path AS worktreePath,w.branch AS worktreeBranch,c.run_state AS runState,c.stop_reason AS stopReason,c.resets_at AS resetsAt,c.last_seq AS lastSeq,c.last_read_seq AS lastReadSeq,c.last_position AS lastPosition,c.closed_at AS closedAt,COALESCE((SELECT MAX(e.seq) FROM conversation_events e WHERE e.conversation_id=c.id AND e.type='provider_changed'),0) AS providerRevision,p.removed_at IS NOT NULL AS projectRemoved,c.background_tasks AS backgroundTasks,c.background_wait IS NOT NULL AS backgroundWait, EXISTS (SELECT 1 FROM queued_instructions q WHERE q.conversation_id=c.id) AS queued FROM conversations c LEFT JOIN projects p ON p.id=c.project_id LEFT JOIN worktrees w ON w.id=c.worktree_id WHERE c.id=?",
+      "SELECT c.id,c.project_id AS projectId,COALESCE(p.name,'') AS projectName,c.kind,c.issue_id AS issueId,c.parent_conversation_id AS parentConversationId,COALESCE(c.title,'新しい会話') AS title,c.agent,c.cwd,c.worktree_id AS worktreeId,w.path AS worktreePath,w.branch AS worktreeBranch,c.run_state AS runState,c.stop_reason AS stopReason,c.resets_at AS resetsAt,c.last_seq AS lastSeq,c.last_read_seq AS lastReadSeq,c.last_position AS lastPosition,c.closed_at AS closedAt,COALESCE((SELECT MAX(e.seq) FROM conversation_events e WHERE e.conversation_id=c.id AND e.type='agent_changed'),0) AS agentRevision,p.removed_at IS NOT NULL AS projectRemoved,c.background_tasks AS backgroundTasks,c.background_wait IS NOT NULL AS backgroundWait, EXISTS (SELECT 1 FROM queued_instructions q WHERE q.conversation_id=c.id) AS queued FROM conversations c LEFT JOIN projects p ON p.id=c.project_id LEFT JOIN worktrees w ON w.id=c.worktree_id WHERE c.id=?",
     )
     .get(id) as
-    | (Omit<PublicConversation, "worktree" | "providerSwitchBlocked"> & {
+    | (Omit<PublicConversation, "worktree" | "agentSwitchBlocked"> & {
         projectRemoved: number;
         backgroundTasks: number;
         backgroundWait: number;
@@ -35,7 +35,7 @@ export function readPublicConversation(
   } = row;
   return {
     ...conversation,
-    providerSwitchBlocked: providerSwitchBlocked({
+    agentSwitchBlocked: agentSwitchBlocked({
       ...conversation,
       backgroundTasks,
       liveWork: liveWork || Boolean(backgroundWait),

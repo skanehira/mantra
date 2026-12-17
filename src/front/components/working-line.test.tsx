@@ -63,7 +63,7 @@ async function open({
       title: "会話",
       kind: issueStage ? "impl" : "chat",
       issueId: issueStage ? "i" : null,
-      provider: "claude",
+      agent: "claude",
       parentConversationId: null,
       cwd: "/work",
       worktree: null,

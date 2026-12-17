@@ -3,9 +3,9 @@ import { publicAnswers, sameAnswers } from "../../../../shared/conversation/answ
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
 import type Database from "better-sqlite3";
 import {
-  readProviderRevision,
-  readProviderSwitchPreview,
-} from "../../../../shared/conversation/sqlite-provider-switch";
+  readAgentRevision,
+  readAgentSwitchPreview,
+} from "../../../../shared/conversation/sqlite-agent-switch";
 import { readPublicConversation } from "../../../../shared/conversation/sqlite-public-conversation";
 import {
   hasQuestionBefore,
@@ -32,9 +32,9 @@ import { commentsFromAnchors, timelineAnchorSchema } from "../../../../shared/pr
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
 export function createConversationRepository(sqlite: Database.Database): ConversationRepository {
   const secretDrafts = new Map<string, PendingAnswerDraft>();
-  const discardSecretAnswersBefore = (id: string, providerRevision: number) => {
+  const discardSecretAnswersBefore = (id: string, agentRevision: number) => {
     const draft = secretDrafts.get(id);
-    if (draft && draft.questionSeq < providerRevision) secretDrafts.delete(id);
+    if (draft && draft.questionSeq < agentRevision) secretDrafts.delete(id);
   };
   const queue = (id: string): QueueItem[] =>
     (
@@ -95,7 +95,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         | undefined) ?? null,
     readSnapshot: (operation) => sqlite.transaction(operation).deferred(),
     conversation: (id) => readPublicConversation(sqlite, id),
-    providerSwitchPreview: (id, lastSeq) => readProviderSwitchPreview(sqlite, id, lastSeq),
+    agentSwitchPreview: (id, lastSeq) => readAgentSwitchPreview(sqlite, id, lastSeq),
     workspaceSwitchReceipt: (attempt, now) => readWorkspaceSwitchReceipt(sqlite, attempt, now),
     cancelWorkspaceSwitch: (id, attempt, now) =>
       writeWorkspaceSwitchReceipt(sqlite, attempt, { conversationId: id, conversation: null }, now),
@@ -248,7 +248,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     reconcileSecretAnswers: (id) => {
       const ids = id === undefined ? secretDrafts.keys() : [id];
       for (const id of ids)
-        if (secretDrafts.has(id)) discardSecretAnswersBefore(id, readProviderRevision(sqlite, id));
+        if (secretDrafts.has(id)) discardSecretAnswersBefore(id, readAgentRevision(sqlite, id));
     },
     discardSecretAnswers: (id, questionSeq) => {
       if (secretDrafts.get(id)?.questionSeq === questionSeq) secretDrafts.delete(id);

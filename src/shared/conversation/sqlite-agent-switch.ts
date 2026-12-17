@@ -1,18 +1,18 @@
 import { eventSchema } from "../events";
 import { formatAnswerMessage } from "./answers";
-import { hasHandoffMessage, type HandoffMessage } from "./provider-handoff";
+import { hasHandoffMessage, type HandoffMessage } from "./agent-handoff";
 import type Database from "better-sqlite3";
 
-export function readProviderRevision(sqlite: Database.Database, id: string): number {
+export function readAgentRevision(sqlite: Database.Database, id: string): number {
   const row = sqlite
     .prepare(
-      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type='provider_changed' ORDER BY seq DESC LIMIT 1",
+      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type='agent_changed' ORDER BY seq DESC LIMIT 1",
     )
     .get(id) as { seq: number } | undefined;
   return row?.seq ?? 0;
 }
 
-export function hasProviderTurn(sqlite: Database.Database, id: string, revision: number): boolean {
+export function hasAgentTurn(sqlite: Database.Database, id: string, revision: number): boolean {
   return (
     sqlite
       .prepare(
@@ -69,7 +69,7 @@ export function* readHistoryMessages(
          AND ((
            SELECT MAX(edge.seq) FROM conversation_events AS edge
            WHERE edge.conversation_id=e.conversation_id AND edge.seq<=e.seq
-             AND edge.type IN ('user_message', 'turn_end', 'provider_changed', 'stopped', 'retracted')
+             AND edge.type IN ('user_message', 'turn_end', 'agent_changed', 'stopped', 'retracted')
          ) IN (
            SELECT json_extract(r.payload, '$.seq') FROM conversation_events AS r
            WHERE r.conversation_id=? AND r.type='retracted'
@@ -88,9 +88,9 @@ export function* readHistoryMessages(
   }
 }
 
-export function readProviderSwitchPreview(sqlite: Database.Database, id: string, lastSeq: number) {
+export function readAgentSwitchPreview(sqlite: Database.Database, id: string, lastSeq: number) {
   const handoff = hasHandoffMessage(readHistoryMessages(sqlite, id, lastSeq + 1));
-  const revision = readProviderRevision(sqlite, id);
+  const revision = readAgentRevision(sqlite, id);
   const unanswered = sqlite
     .prepare(
       `SELECT 1 FROM questions AS q

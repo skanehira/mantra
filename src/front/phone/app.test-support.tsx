@@ -33,8 +33,8 @@ export function appServices(
     round: vi.fn(async () => ({})),
     settings: vi.fn(async () => ({
       enabled: true,
-      provider: "claude" as const,
-      providerSaved: false,
+      agent: "claude" as const,
+      agentSaved: false,
       personalRepository: "",
       personalPaths: "",
       sukunaProject: null,

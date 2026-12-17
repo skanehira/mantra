@@ -1,6 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { capHandoff, type HandoffMessage } from "./provider-handoff";
+import { capHandoff, type HandoffMessage } from "./agent-handoff";
 
 const message = fc.record({
   speaker: fc.constantFrom<HandoffMessage["speaker"]>("開発者", "AI"),

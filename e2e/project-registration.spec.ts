@@ -73,7 +73,7 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
     const tree = page.getByRole("region", { name: "sukuna" });
     await expect(tree.getByText("tools-ui", { exact: true })).toBeVisible();
     await expect(settings.getByRole("tab", { name: "tools-ui", selected: true })).toBeVisible();
-    await expect(settings.getByRole("button", { name: "プロバイダー" })).toBeFocused();
+    await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
     await expect(
       page
         .locator("[data-tree-panel]")

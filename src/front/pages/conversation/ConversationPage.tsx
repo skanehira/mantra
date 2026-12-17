@@ -73,7 +73,7 @@ export function ConversationPage({
           <ConversationSettingsButton
             store={session.store}
             controller={session.controller}
-            provider={data.conversation.provider}
+            agent={data.conversation.agent}
           />
         ) : undefined
       }

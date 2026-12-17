@@ -148,7 +148,7 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
     });
     const result = await sdk.complete({
       purpose: "summary",
-      provider: "claude",
+      agent: "claude",
       model: "small",
       prompt: "要約して",
       system: "system",
@@ -186,7 +186,7 @@ function completeClaude(messages: unknown[]) {
     forkSession: async () => ({ sessionId: "unused" }),
   });
   return agent.complete({
-    provider: "claude",
+    agent: "claude",
     model: "large",
     purpose: "harness_diff",
     prompt: "差分",
@@ -255,7 +255,7 @@ it("Claude の標準出力で最後の発言の JSON が途切れたら成功の
   });
 
   const result = await agent.complete({
-    provider: "claude",
+    agent: "claude",
     model: "large",
     purpose: "harness_diff",
     prompt: "差分",
@@ -365,7 +365,7 @@ it.each([
     const result = sdk.complete({
       purpose: "title",
       model: size,
-      provider: "claude",
+      agent: "claude",
       prompt: "題名を付けて",
       system: "system",
       title: "会話の題名を要約",
@@ -419,7 +419,7 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const params: OpenParams = {
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: true,
     cwd: "/repo",
@@ -570,7 +570,7 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
   });
   const harness = { path: "/state/harness/versions/abc" };
   const session = sdk.open({
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -613,7 +613,7 @@ it("確認なしで使わせるアプリのツールだけを options.allowedToo
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -663,7 +663,7 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
   });
   const received: unknown[] = [];
   const session = sdk.open({
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -734,7 +734,7 @@ it("canUseTool に agentID があると、質問と許可の確認の要求の f
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -798,7 +798,7 @@ it("バックグラウンドのタスクだけを止める操作は、番を止�
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -895,7 +895,7 @@ it.each(["listed", "failed", "timeout"] as const)(
 
 describe("ステータスラインの値", () => {
   const params: OpenParams = {
-    provider: "claude",
+    agent: "claude",
     sessionId: "session",
     resume: false,
     cwd: "/repo",
@@ -1239,7 +1239,7 @@ it.each([
     const adapter = new ClaudeAgentSdk(sdk);
     const result = await adapter.commands({ cwd: "/repo", harness: { path: "/harness" } });
     const session = adapter.open({
-      provider: "claude",
+      agent: "claude",
       sessionId: "session",
       resume: true,
       cwd: "/repo",

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { HandoffMessage } from "../../../../shared/conversation/provider-handoff";
+import type { HandoffMessage } from "../../../../shared/conversation/agent-handoff";
 import type { ConversationStore } from "../domain/conversation-store";
 import { historyExcerpt, searchHistory } from "../domain/history";
 import type { AppToolRegistry } from "../usecase/app-tool-registry";

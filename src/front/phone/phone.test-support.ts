@@ -68,7 +68,7 @@ export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapsho
       title: "期限を決める",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      agent: "claude",
       parentConversationId: null,
       cwd: "/project",
       worktree: null,
@@ -162,9 +162,9 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     })),
     projects: vi.fn(async () => []),
     start: vi.fn(async () => ({ conversation: data.conversation })),
-    switchProvider: async (_id, provider, revision) => ({
-      provider,
-      providerRevision: revision + 1,
+    switchAgent: async (_id, agent, revision) => ({
+      agent,
+      agentRevision: revision + 1,
     }),
     renameTitle: vi.fn<ConversationApi["renameTitle"]>(async (_id, title) => {
       data.conversation = { ...data.conversation, title };

@@ -44,8 +44,8 @@ const initial = {
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
-    provider: "claude",
-    providerSaved: false,
+    agent: "claude",
+    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -306,7 +306,7 @@ describe("設定と配信", () => {
           name: "a",
           path: "/a",
           defaultBranch: "main",
-          provider: "codex",
+          agent: "codex",
         },
         {
           workspaceId: "w",
@@ -314,7 +314,7 @@ describe("設定と配信", () => {
           name: "b",
           path: "/b",
           defaultBranch: "main",
-          provider: "codex",
+          agent: "codex",
         },
         {
           workspaceId: "w",
@@ -322,7 +322,7 @@ describe("設定と配信", () => {
           name: "c",
           path: "/c",
           defaultBranch: "main",
-          provider: "claude",
+          agent: "claude",
         },
         {
           workspaceId: "w",
@@ -330,7 +330,7 @@ describe("設定と配信", () => {
           name: "d",
           path: "/d",
           defaultBranch: "main",
-          provider: "claude",
+          agent: "claude",
           removedAt: 1,
         },
       ])
@@ -346,7 +346,7 @@ describe("設定と配信", () => {
       });
     const body = {
       enabled: false,
-      provider: "claude",
+      agent: "claude",
       personalRepository: " ~/dotfiles ",
       personalPaths: " agents/ ",
       sukunaProject: "c",
@@ -355,19 +355,19 @@ describe("設定と配信", () => {
     const improvement = {
       ...initial.improvement,
       enabled: false,
-      provider: "claude",
-      providerSaved: true,
+      agent: "claude",
+      agentSaved: true,
       personalRepository: "~/dotfiles",
       personalPaths: "agents/",
       sukunaProject: "c",
     };
     expect([saved.status, await saved.json()]).toEqual([200, { improvement }]);
     await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    expect((await put({ ...body, provider: null, sukunaProject: null })).status).toBe(200);
+    expect((await put({ ...body, agent: null, sukunaProject: null })).status).toBe(200);
     expect((await f.read()).improvement).toEqual({
       ...improvement,
-      provider: "codex",
-      providerSaved: false,
+      agent: "codex",
+      agentSaved: false,
       sukunaProject: null,
     });
   });
@@ -387,7 +387,7 @@ describe("設定と配信", () => {
         name: "d",
         path: "/d",
         defaultBranch: "main",
-        provider: "claude",
+        agent: "claude",
         removedAt: 1,
       })
       .run();
@@ -396,7 +396,7 @@ describe("設定と配信", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         enabled: true,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -416,7 +416,7 @@ describe("設定と配信", () => {
         name: "d",
         path: "/d",
         defaultBranch: "main",
-        provider: "claude",
+        agent: "claude",
       })
       .run();
     const put = (enabled: boolean) =>
@@ -425,7 +425,7 @@ describe("設定と配信", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           enabled,
-          provider: null,
+          agent: null,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: "d",

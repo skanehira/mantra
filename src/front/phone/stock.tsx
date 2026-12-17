@@ -252,7 +252,7 @@ export function usePhoneStock(
           services.stock.completion,
           {
             current: () => conversation?.snapshot().data?.conversation,
-            sync: (error) => conversation?.syncProviderOnConflict(error),
+            sync: (error) => conversation?.syncAgentOnConflict(error),
           },
         )
       : null;
@@ -260,15 +260,15 @@ export function usePhoneStock(
       if (!session) return () => {};
       const stopSession = session.subscribe(listener);
       const { completion } = services.stock;
-      if (!conversation) completion.providerChanged(session.id);
+      if (!conversation) completion.agentChanged(session.id);
       const stopWatch = services.stock.watch(session.id, (message) => {
         if (
           !conversation &&
           (!message ||
             message.type === "resync" ||
-            (message.type === "event" && message.payload.type === "provider_changed"))
+            (message.type === "event" && message.payload.type === "agent_changed"))
         )
-          completion.providerChanged(session.id);
+          completion.agentChanged(session.id);
         session.receive(message);
       });
       const stopNavigation = host.watchNavigation(services);
@@ -431,13 +431,13 @@ const sendLabels: [StockSendInput["kinds"], string][] = [
 export function StockSheet({
   session,
   title,
-  providerRevision,
+  agentRevision,
   onClose,
   notify,
 }: {
   session: StockSession;
   title: string;
-  providerRevision?: number;
+  agentRevision?: number;
   onClose: () => void;
   notify: (text: string) => void;
 }) {
@@ -496,7 +496,7 @@ export function StockSheet({
             className="h-11 flex-1 rounded border border-line text-[13px] font-bold disabled:opacity-50"
             onClick={() => {
               setSending(true);
-              void run(() => session.send(kinds, { providerRevision })).finally(() =>
+              void run(() => session.send(kinds, { agentRevision })).finally(() =>
                 setSending(false),
               );
             }}

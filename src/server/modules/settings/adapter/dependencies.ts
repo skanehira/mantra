@@ -28,7 +28,7 @@ const settingKeys = [
   "harness_repository",
   "harness_state",
   "improvement_enabled",
-  "improvement_provider",
+  "improvement_agent",
   "personal_repository",
   "personal_paths",
   "sukuna_project",
@@ -123,13 +123,13 @@ export function createSettingsDependencies(
         .from(projects)
         .where(and(eq(projects.id, id), isNull(projects.removedAt)))
         .get(),
-    activeProviders: () =>
+    activeAgents: () =>
       database()
-        .select({ provider: projects.provider })
+        .select({ agent: projects.agent })
         .from(projects)
         .where(isNull(projects.removedAt))
         .all()
-        .map((row) => row.provider),
+        .map((row) => row.agent),
     putImprovement: (input) =>
       database().transaction((db) => {
         const values: [string, unknown][] = [
@@ -137,9 +137,9 @@ export function createSettingsDependencies(
           ["personal_repository", input.personalRepository.trim()],
           ["personal_paths", input.personalPaths.trim()],
         ];
-        if (input.provider === null)
-          db.delete(settings).where(eq(settings.key, "improvement_provider")).run();
-        else values.push(["improvement_provider", input.provider]);
+        if (input.agent === null)
+          db.delete(settings).where(eq(settings.key, "improvement_agent")).run();
+        else values.push(["improvement_agent", input.agent]);
         if (input.sukunaProject === null)
           db.delete(settings).where(eq(settings.key, "sukuna_project")).run();
         else values.push(["sukuna_project", input.sukunaProject]);

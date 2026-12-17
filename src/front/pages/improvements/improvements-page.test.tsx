@@ -187,8 +187,8 @@ it("回が手順を進めているあいだは、まとめる回の枠に、い�
   await open(async () => ({}), undefined, {
     round: {
       enabled: true,
-      provider: "claude",
-      providerSaved: false,
+      agent: "claude",
+      agentSaved: false,
       personalRepository: "",
       personalPaths: "",
       sukunaProject: null,

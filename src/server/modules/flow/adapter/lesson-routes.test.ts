@@ -99,7 +99,7 @@ function seedLessons() {
     conversationId: "d",
     occurredAt: 3,
     harness: { name: "h", version: null, commit: "v" },
-    agent: { provider: "codex", model: "M", effort: "high" },
+    agent: { agent: "codex", model: "M", effort: "high" },
   } as const;
   const middle = { ...ev, id: "middle", occurredAt: 2 };
   const saved = {
@@ -205,7 +205,7 @@ it("プロジェクトの確認中に読み取りが失敗したら、内部の�
 });
 
 it.each([
-  ["agent", '{"provider":"codex"}'],
+  ["agent", '{"agent":"codex"}'],
   ["harness", '{"name":"harness"}'],
 ] as const)(
   "保存済みの根拠の %s が欠けていたら不完全な一覧を返さず読み取り失敗として扱う",

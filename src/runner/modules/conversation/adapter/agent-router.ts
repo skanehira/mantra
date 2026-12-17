@@ -1,5 +1,5 @@
 import { err, ok } from "neverthrow";
-import type { ModelInfo, Provider } from "../../../../shared/provider";
+import type { ModelInfo, Agent } from "../../../../shared/agent";
 import type { AgentPort, CompleteParams, OpenParams } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import { systemClock } from "./system-clock";
@@ -7,7 +7,7 @@ import { systemClock } from "./system-clock";
 const modelCacheMs = 10 * 60_000;
 const modelTimeoutMs = 8_000;
 
-export class ProviderRouter implements AgentPort {
+export class AgentRouter implements AgentPort {
   private codexModels?: { models: ModelInfo[]; expiresAt: number };
   private codexModelLoad?: ReturnType<AgentPort["models"]>;
 
@@ -21,32 +21,32 @@ export class ProviderRouter implements AgentPort {
     this.clock = clock;
   }
 
-  private agent(provider: Provider): AgentPort {
-    return provider === "claude" ? this.claude : this.codex;
+  private port(agent: Agent): AgentPort {
+    return agent === "claude" ? this.claude : this.codex;
   }
 
-  supportsTimelineReminders(provider: Provider) {
-    return this.agent(provider).supportsTimelineReminders?.(provider) ?? false;
+  supportsTimelineReminders(agent: Agent) {
+    return this.port(agent).supportsTimelineReminders?.(agent) ?? false;
   }
 
   open(params: OpenParams) {
-    return this.agent(params.provider).open(params);
+    return this.port(params.agent).open(params);
   }
 
   async fork(sessionId: string, opts: Parameters<AgentPort["fork"]>[1]) {
-    return this.agent(opts.provider).fork(sessionId, opts);
+    return this.port(opts.agent).fork(sessionId, opts);
   }
 
   async complete(params: CompleteParams) {
-    return this.agent(params.provider).complete(params);
+    return this.port(params.agent).complete(params);
   }
 
   async commands(params: Parameters<AgentPort["commands"]>[0]) {
-    return this.agent(params.provider).commands(params);
+    return this.port(params.agent).commands(params);
   }
 
-  async models(provider: Provider) {
-    if (provider === "claude") return this.claude.models(provider);
+  async models(agent: Agent) {
+    if (agent === "claude") return this.claude.models(agent);
     if (this.codexModels && this.codexModels.expiresAt > this.clock.now())
       return ok(this.codexModels.models);
     if (!this.codexModelLoad)

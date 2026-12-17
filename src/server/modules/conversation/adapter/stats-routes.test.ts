@@ -65,7 +65,7 @@ function conversation(
   id: string,
   projectId: string,
   kind: "chat" | "thread" | "impl",
-  extra: { title?: string; issueId?: string; provider?: "claude" | "codex" } = {},
+  extra: { title?: string; issueId?: string; agent?: "claude" | "codex" } = {},
 ) {
   database.db
     .insert(conversations)
@@ -387,7 +387,7 @@ describe("GET /api/stats", () => {
       [t0 + 70_000, "subagent_started", { ...started("task-2", null), description: "別の確認" }],
       [t0 + 80_000, "subagent_ended", ended("task-2", null)],
     ]);
-    conversation("codex", "p1", "chat", { provider: "codex" });
+    conversation("codex", "p1", "chat", { agent: "codex" });
     events("codex", [
       [t0, "subagent_started", started("task-3", "agent-3")],
       [t0 + 5000, "subagent_ended", ended("task-3", "agent-3")],

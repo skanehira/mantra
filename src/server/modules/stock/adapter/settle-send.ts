@@ -6,8 +6,8 @@ import type { OpenedDatabase } from "../../../../shared/db/open";
 import { conversations, stockItems } from "../../../../shared/db/schema";
 import { STOCK_SEND_SETTLEMENT_TIMEOUT_MS } from "../../../../shared/ipc";
 import { stockSendOperation, stockSendReceipt } from "../../../../shared/stock-send-receipts";
-import { readProviderRevision } from "../../../../shared/conversation/sqlite-provider-switch";
-import { staleProviderMessage } from "../../../../shared/conversation/provider-switch";
+import { readAgentRevision } from "../../../../shared/conversation/sqlite-agent-switch";
+import { staleAgentMessage } from "../../../../shared/conversation/agent-switch";
 import {
   expiredStockSendMessage,
   unresolvedStockSendMessage,
@@ -108,7 +108,7 @@ export function createStockSendPreparation(
   clock: RetryClock = systemClock,
   newAttemptId: () => string = randomUUID,
 ): StockDependencies["prepareSend"] {
-  return (id, { kinds, stockIds, expectedProviderRevision = 0 }, operationId) =>
+  return (id, { kinds, stockIds, expectedAgentRevision = 0 }, operationId) =>
     withSettlementRetry(() => {
       const opened = database();
       return transaction(opened, (tx): StockSendPreparation => {
@@ -139,14 +139,14 @@ export function createStockSendPreparation(
         if (saved && previous?.settle(false))
           return { status: "received", attemptId: saved.attemptId };
 
-        const revision = readProviderRevision(opened.sqlite, id);
+        const revision = readAgentRevision(opened.sqlite, id);
         const stale: StockSendPreparation = {
           status: "refused",
-          error: { code: "conflict", message: staleProviderMessage },
+          error: { code: "conflict", message: staleAgentMessage },
         };
         if (
-          revision !== expectedProviderRevision ||
-          (saved && saved.expectedProviderRevision !== revision)
+          revision !== expectedAgentRevision ||
+          (saved && saved.expectedAgentRevision !== revision)
         )
           return stale;
 
@@ -166,7 +166,7 @@ export function createStockSendPreparation(
             )
             .map((item) => item.id);
           selected = operation.save(
-            { kinds, stockIds: ids, expectedProviderRevision },
+            { kinds, stockIds: ids, expectedAgentRevision },
             newAttemptId(),
           );
         }
@@ -179,7 +179,7 @@ export function createStockSendPreparation(
             kinds: selected?.kinds ?? kinds,
             stockIds: selected?.stockIds ?? stockIds,
             attempt_id: selected?.attemptId ?? newAttemptId(),
-            ...(revision === 0 ? {} : { expectedProviderRevision: revision }),
+            ...(revision === 0 ? {} : { expectedAgentRevision: revision }),
           },
         };
       });

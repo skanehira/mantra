@@ -129,7 +129,7 @@ function snapshot(id: string): Snapshot {
       projectName: "shop-api",
       kind: "chat",
       issueId: null,
-      provider: "claude",
+      agent: "claude",
       parentConversationId: null,
       title: id === "c1" ? "予約 API の壁打ち" : "在庫の相談",
       cwd: "/workspace",

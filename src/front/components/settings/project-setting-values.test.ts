@@ -10,7 +10,7 @@ const project: ProjectSettings = {
   path: "/Users/me/src/shop-api",
   usesGithub: true,
   defaultBranch: "main",
-  provider: "claude",
+  agent: "claude",
   model: "opus",
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],

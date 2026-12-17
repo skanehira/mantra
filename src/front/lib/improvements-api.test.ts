@@ -30,8 +30,8 @@ const item = (id: string, extra: Partial<ImprovementItem> = {}): ImprovementItem
 });
 const view = (running: boolean): ImprovementView => ({
   enabled: true,
-  provider: "claude",
-  providerSaved: false,
+  agent: "claude",
+  agentSaved: false,
   personalRepository: "",
   personalPaths: "",
   sukunaProject: null,

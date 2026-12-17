@@ -105,7 +105,7 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
       seq: 3,
       type: "event",
       payload: {
-        type: "provider_changed",
+        type: "agent_changed",
         conversation_id: "c1",
         seq: 3,
         created_at: 3,

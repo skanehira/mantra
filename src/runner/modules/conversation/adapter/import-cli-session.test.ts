@@ -241,7 +241,7 @@ it("同時の確定と再度開く要求で分岐が一度だけ作られ、分�
     .get(worktree) as { id: string; keep: number };
   expect(record.keep).toBe(1);
   expect(store.get(opened.conversationId)).toMatchObject({
-    provider: "codex",
+    agent: "codex",
     sessionId: "forked",
     cwd: worktree,
     worktreeId: record.id,
@@ -636,8 +636,8 @@ it("Git の一覧にだけ残る worktree のリンクが切れた履歴を、�
   ]);
 });
 
-it("消えた作業場所を選び直して引き継ぐと、元プロバイダーの分岐先へその場所で続きを送る", async () => {
-  database.sqlite.prepare("UPDATE projects SET provider='claude' WHERE id='p'").run();
+it("消えた作業場所を選び直して引き継ぐと、元エージェントの分岐先へその場所で続きを送る", async () => {
+  database.sqlite.prepare("UPDATE projects SET agent='claude' WHERE id='p'").run();
   database.sqlite
     .prepare(
       "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('alternative','p',?,'feature','user')",
@@ -695,7 +695,7 @@ it("消えた作業場所を選び直して引き継ぐと、元プロバイダ�
     expect(sent.status).toBe(200);
     expect(agent.opened).toMatchObject([
       {
-        provider: "codex",
+        agent: "codex",
         cwd: worktree,
         resume: true,
         sessionId: "forked",
@@ -947,12 +947,12 @@ it.each(["履歴時刻より前", "Codex の履歴と同じ秒"] as const)(
     fixture.addWorktree(cwd, "replacement");
     expect(physicalDirectory(cwd)).toBe(emptyDirectory);
     const at = timing === "履歴時刻より前" ? 25_123 : 25_000;
-    const provider = timing === "履歴時刻より前" ? "claude" : "codex";
+    const agent = timing === "履歴時刻より前" ? "claude" : "codex";
     const { create, codex } = testImports(fixture.git, cwd, at, {
       directoryBirthtime: () => 24_900,
       registrationBirthtime: () => 25_456,
     });
-    if (provider === "codex") {
+    if (agent === "codex") {
       codex.list.mockResolvedValue({
         sessions: [
           {
@@ -968,11 +968,11 @@ it.each(["履歴時刻より前", "Codex の履歴と同じ秒"] as const)(
     }
     const service = create();
 
-    expect((await service.list("p", provider))._unsafeUnwrap().sessions).toEqual([]);
-    expect((await service.messages("p", provider, "source"))._unsafeUnwrapErr().code).toBe(
+    expect((await service.list("p", agent))._unsafeUnwrap().sessions).toEqual([]);
+    expect((await service.messages("p", agent, "source"))._unsafeUnwrapErr().code).toBe(
       "not_found",
     );
-    const opened = await service.open("p", provider, "source", { workspace: { kind: "project" } });
+    const opened = await service.open("p", agent, "source", { workspace: { kind: "project" } });
     expect(opened._unsafeUnwrapErr().message).toBe(
       "履歴を記録した作業場所を確認できませんでした。",
     );
@@ -982,13 +982,13 @@ it.each(["履歴時刻より前", "Codex の履歴と同じ秒"] as const)(
 
 it.each(["claude", "codex"] as const)(
   "履歴の最終更新が置換後でも、元の作業場所が未登録なら新しい checkout を採用しない（%s）",
-  async (provider) => {
+  async (agent) => {
     let registeredAt = 19;
     let lastActivityAt = 20;
     const { create, ...histories } = dependencies({
       registrationBirthtime: () => registeredAt,
     });
-    const history = histories[provider];
+    const history = histories[agent];
     history.list.mockImplementation(async () => ({
       sessions: [
         {
@@ -1002,17 +1002,17 @@ it.each(["claude", "codex"] as const)(
       nextCursor: null,
     }));
     const service = create();
-    expect((await service.list("p", provider))._unsafeUnwrap().sessions).toEqual([
+    expect((await service.list("p", agent))._unsafeUnwrap().sessions).toEqual([
       { id: "source", title: "履歴", lastActivityAt: 20 },
     ]);
 
     registeredAt = 30;
     lastActivityAt = 40;
-    expect((await service.list("p", provider))._unsafeUnwrap().sessions).toEqual([]);
-    expect((await service.messages("p", provider, "source"))._unsafeUnwrapErr().code).toBe(
+    expect((await service.list("p", agent))._unsafeUnwrap().sessions).toEqual([]);
+    expect((await service.messages("p", agent, "source"))._unsafeUnwrapErr().code).toBe(
       "not_found",
     );
-    expect((await service.open("p", provider, "source", {}))._unsafeUnwrapErr().code).toBe(
+    expect((await service.open("p", agent, "source", {}))._unsafeUnwrapErr().code).toBe(
       "not_found",
     );
     expect(history.fork).not.toHaveBeenCalled();
@@ -1197,7 +1197,7 @@ it.each(["project", "worktree"] as const)(
     codex.messages.mockImplementationOnce(async () => {
       const { path, branch } = store.preparedCliWorktree({
         projectId: "p",
-        provider: "codex",
+        agent: "codex",
         sourceSessionId: "source",
       })!;
       fixture.fake.removeWorktree(path);
@@ -1233,7 +1233,7 @@ it("同じパスとブランチの復元予約を別コミットの checkout が
   );
   const reservation = store.preparedCliWorktree({
     projectId: "p",
-    provider: "codex",
+    agent: "codex",
     sourceSessionId: "source",
   })!;
   fixture.fake.checkout(project, { branch: "external" });
@@ -1407,7 +1407,7 @@ it("分岐を受け取った worktree を同名ブランチで置き換えても
   );
   const prepared = store.preparedCliWorktree({
     projectId: "p",
-    provider: "codex",
+    agent: "codex",
     sourceSessionId: "source",
   })!;
   fixture.fake.removeWorktree(prepared.path);
@@ -1431,7 +1431,7 @@ it.each([
     const spy = vi.spyOn(git, "add").mockImplementationOnce(async (...input) => {
       const booking = store.preparedCliWorktree({
         projectId: "p",
-        provider: "codex",
+        agent: "codex",
         sourceSessionId: "source",
       });
       expect(booking).toMatchObject({

@@ -1,9 +1,4 @@
-import {
-  claudeModelList,
-  providerNames,
-  providerSchema,
-  type ModelInfo,
-} from "../../../shared/provider";
+import { claudeModelList, agentNames, agentSchema, type ModelInfo } from "../../../shared/agent";
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
 import type { FieldDef, FieldValue } from "../../buffer/line";
 
@@ -20,14 +15,12 @@ const options = (entries: [string, string][]) =>
 
 export const projectSettings: readonly Setting[] = [
   {
-    key: "provider",
+    key: "agent",
     field: (project) => ({
-      label: "プロバイダー",
+      label: "エージェント",
       type: "choice",
-      value: project.provider,
-      options: options(
-        providerSchema.options.map((provider) => [provider, providerNames[provider]]),
-      ),
+      value: project.agent,
+      options: options(agentSchema.options.map((agent) => [agent, agentNames[agent]])),
       editable: true,
     }),
   },
@@ -38,11 +31,11 @@ export const projectSettings: readonly Setting[] = [
       type: "choice",
       value: project.model ?? "",
       options: options([
-        ["", `${providerNames[project.provider]} の既定`],
-        ...(project.provider === "claude" ? claudeModelList : (models ?? [])).map(
+        ["", `${agentNames[project.agent]} の既定`],
+        ...(project.agent === "claude" ? claudeModelList : (models ?? [])).map(
           (model): [string, string] => [model.id, model.displayName],
         ),
-        ...(project.provider === "codex" && models === undefined && project.model
+        ...(project.agent === "codex" && models === undefined && project.model
           ? [[project.model, project.model] as [string, string]]
           : []),
       ]),
@@ -172,6 +165,6 @@ export function projectPatch(
   const patch = { [setting.key]: setting.toPatch ? setting.toPatch(value) : value };
   return {
     id: match[1],
-    patch: (setting.key === "provider" ? { ...patch, model: null } : patch) as ProjectPatch,
+    patch: (setting.key === "agent" ? { ...patch, model: null } : patch) as ProjectPatch,
   };
 }

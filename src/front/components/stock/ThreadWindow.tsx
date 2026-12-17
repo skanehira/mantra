@@ -336,7 +336,7 @@ export function ThreadWindow({
           <ConversationSettingsButton
             store={session.store}
             controller={controller}
-            provider={target.provider}
+            agent={target.agent}
           />
         ) : undefined
       }

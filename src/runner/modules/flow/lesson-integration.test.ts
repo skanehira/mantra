@@ -35,7 +35,7 @@ const candidate = {
   note: "索引がなかった",
 } as const;
 const flagged = { ...candidate, flagged: true };
-const agent = { provider: "codex", model: "model-a", effort: "high" };
+const agent = { agent: "codex", model: "model-a", effort: "high" };
 const harness = { name: "harness", version: "1", commit: "a".repeat(40) };
 const f = issueFixture({
   rules: [],
@@ -279,7 +279,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
         name: "登録",
         path: "q",
         defaultBranch: "main",
-        provider: "codex",
+        agent: "codex",
       },
       {
         workspaceId: "w",
@@ -288,7 +288,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
         path: "r",
         defaultBranch: "main",
         removedAt: 1,
-        provider: "codex",
+        agent: "codex",
       },
     ])
     .run();
@@ -301,7 +301,7 @@ it("（US-089）起動時は過去の閉じた会話を古い順に読み、取�
   f.runner.lessons.start();
   await f.runner.lessons.idle();
   expect(candidates().map((item) => item.conversationId)).toEqual(["early", "t", "late"]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.provider, p.model])).toEqual([
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
     ["lesson_extract", "claude", "medium"],
     ["lesson_extract", "claude", "medium"],
     ["lesson_extract", "claude", "medium"],
@@ -331,7 +331,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
   seed("without", { closedAt: 1, lastSeq: 2 });
   f.opened.sqlite.exec("DELETE FROM conversation_events WHERE conversation_id='without' AND seq=3");
   setting("improvement_enabled", true);
-  setting("improvement_provider", "codex");
+  setting("improvement_agent", "codex");
   const four = new Date(1000000);
   four.setHours(4, 0, 0, 0);
   if (four.getTime() <= 1000000) four.setDate(four.getDate() + 1);
@@ -343,7 +343,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
     { conversationId: "stop", throughSeq: 3, scannedAt: four.getTime() },
     { conversationId: "without", throughSeq: 2, scannedAt: four.getTime() },
   ]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.provider])).toEqual([
+  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
     ["lesson_consolidate", "codex"],
@@ -351,7 +351,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
 });
 
 it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {
-  f.db.update(projects).set({ provider: "codex" }).run();
+  f.db.update(projects).set({ agent: "codex" }).run();
   f.git.init(f.home);
   const original = f.agent.complete.bind(f.agent);
   const calls: CompleteParams[] = [];
@@ -372,7 +372,7 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
   await f.advanceTo(1300000);
   await f.runner.lessons.idle();
   const [first] = candidates();
-  expect(calls.map((p) => [p.purpose, p.provider])).toEqual([
+  expect(calls.map((p) => [p.purpose, p.agent])).toEqual([
     ["lesson_extract", "codex"],
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
@@ -701,12 +701,12 @@ it("進行中の抽出を回で二重に登録せず、形が合わなければ�
 });
 
 it.each([
-  ["connection", "プロバイダーに接続できませんでした。"],
-  ["execution", "プロバイダーでの実行に失敗しました。"],
-  ["request_rejected", "プロバイダーが要求を拒否しました。"],
-  [undefined, "プロバイダーの呼び出しに失敗しました。"],
+  ["connection", "エージェントに接続できませんでした。"],
+  ["execution", "エージェントでの実行に失敗しました。"],
+  ["request_rejected", "エージェントが要求を拒否しました。"],
+  [undefined, "エージェントの呼び出しに失敗しました。"],
 ] as const)(
-  "集約の失敗（%s）はプロバイダーが返した文を保存せず、種別に応じて伝える",
+  "集約の失敗（%s）はエージェントが返した文を保存せず、種別に応じて伝える",
   async (kind, reason) => {
     seed("a", { closedAt: 1 });
     vi.spyOn(f.runner.runtime.options.agent, "complete")

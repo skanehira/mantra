@@ -908,7 +908,7 @@ it("停止前の記録がないissueは会話なしの進捗を返す", async ()
     body: { conversationId: null, activity: null, timeline: null, readError: null },
   });
 });
-it("プロバイダーのセッションが無い会話でも作業状況とタイムラインを返す", async () => {
+it("エージェントのセッションが無い会話でも作業状況とタイムラインを返す", async () => {
   seedConversation();
   database.db.update(conversations).set({ sessionId: null }).run();
   const response = await app().request(
@@ -1743,13 +1743,13 @@ it.each([
     label: "停止理由なし",
     terminalReason: undefined,
     limited: false,
-    reason: "プロバイダーでの実行",
+    reason: "エージェントでの実行",
   },
   {
     label: "blocking_limit",
     terminalReason: "blocking_limit",
     limited: false,
-    reason: "プロバイダーでの実行",
+    reason: "エージェントでの実行",
   },
   { label: "利用枠の拒否", terminalReason: "blocking_limit", limited: true, reason: "利用枠切れ" },
 ])(
@@ -1861,11 +1861,11 @@ it.each([
 
 it.each([
   { kind: "usage_limit", reason: "利用枠切れ" },
-  { kind: "connection", reason: "プロバイダーとの接続" },
-  { kind: "request_rejected", reason: "プロバイダーによる要求の拒否" },
-  { kind: "execution", reason: "プロバイダーでの実行" },
-  { kind: undefined, reason: "プロバイダーによる生成" },
-] as const)("プロバイダーの失敗はランナーのログに $reason と記録する", async ({ kind, reason }) => {
+  { kind: "connection", reason: "エージェントとの接続" },
+  { kind: "request_rejected", reason: "エージェントによる要求の拒否" },
+  { kind: "execution", reason: "エージェントでの実行" },
+  { kind: undefined, reason: "エージェントによる生成" },
+] as const)("エージェントの失敗はランナーのログに $reason と記録する", async ({ kind, reason }) => {
   const clock = new ManualClock(10_000);
   const log = vi.fn();
   const agent: AgentPort = new ScriptedAgent({

@@ -20,7 +20,7 @@ it("ハーネスの版があるとき、issue の型のファイルを版のデ�
   const path = "/state/harness/versions/abc";
   const file = harnessRow("ある")
     .replace(/^`(.*)`$/, "$1")
-    .replace("<版のディレクトリ>", path);
+    .replace("<ランタイムのディレクトリ>", path);
   expect(issueInstructions({ path })).toBe(expected.replace("<issue の型のファイル>", file));
 });
 

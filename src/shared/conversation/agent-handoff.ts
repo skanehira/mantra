@@ -1,5 +1,5 @@
 export type HandoffMessage = { seq: number; speaker: "開発者" | "AI"; text: string };
-export const providerHandoffLimit = 24_000;
+export const agentHandoffLimit = 24_000;
 
 export function hasHandoffMessage(messages: Iterable<HandoffMessage>): boolean {
   const iterator = messages[Symbol.iterator]();
@@ -11,7 +11,7 @@ export function hasHandoffMessage(messages: Iterable<HandoffMessage>): boolean {
 }
 
 export function capHandoff(newestFirst: Iterable<HandoffMessage>) {
-  let remaining = providerHandoffLimit;
+  let remaining = agentHandoffLimit;
   const recent: (HandoffMessage & { truncated: boolean })[] = [];
   for (const message of newestFirst) {
     const points = Array.from(message.text);

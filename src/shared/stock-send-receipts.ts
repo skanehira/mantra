@@ -10,7 +10,7 @@ type InstructionReceipt = {
   instructions: StockSendResponse["instructions"];
   closedAt: number | null;
 };
-type Selection = Required<Pick<StockSendInput, "kinds" | "stockIds" | "expectedProviderRevision">>;
+type Selection = Required<Pick<StockSendInput, "kinds" | "stockIds" | "expectedAgentRevision">>;
 type Operation = Selection & { attemptId: string; expiresAt: number };
 type Plan = {
   conversationId: string;

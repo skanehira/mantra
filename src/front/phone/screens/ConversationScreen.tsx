@@ -1,9 +1,9 @@
 import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files/markdown-fold";
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
-import { staleProviderMessage } from "../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { providerNames } from "../../../shared/provider";
+import { agentNames } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
 import { publicAnswers } from "../../../shared/conversation/answers";
@@ -143,7 +143,7 @@ type Quoting = {
 type Reply = {
   attempt?: MessageAttempt;
   delivery: Promise<{ queued: boolean } | undefined>;
-  providerRevision: number;
+  agentRevision: number;
   retried: boolean;
   accepted?: {
     seq?: number;
@@ -163,7 +163,7 @@ const firstInstructionHint =
 
 class PhoneConversation {
   readonly undo: UndoController;
-  private providerRevision = 0;
+  private agentRevision = 0;
   readonly nonce: string;
   loaded = false;
   savedReadSeq = 0;
@@ -273,7 +273,7 @@ class PhoneConversation {
     });
     const stopConnection = this.services.connection.subscribe(() => {
       if (this.services.connection.snapshot()) {
-        this.services.stock.completion.providerChanged(this.store.id);
+        this.services.stock.completion.agentChanged(this.store.id);
         this.saveUnsaved();
       }
     });
@@ -315,7 +315,7 @@ class PhoneConversation {
     this.listeners.forEach((listener) => listener());
   }
   async load(tail: boolean): Promise<Opening> {
-    this.services.stock.completion.providerChanged(this.store.id);
+    this.services.stock.completion.agentChanged(this.store.id);
     await this.store.load();
     const conversation = this.store.state.data!.conversation;
     const opening = rememberOpening(
@@ -347,12 +347,16 @@ class PhoneConversation {
       this.services.unsent.keepText(this.store.id, { text: "", reason: null, images: false });
       return;
     }
+    this.unsent = entry.reason?.endsWith(
+      "が変更されました。送り先を確認して、もう一度送ってください。",
+    )
+      ? staleAgentMessage
+      : entry.reason;
     const saved =
-      entry.reason === staleProviderMessage &&
+      this.unsent === staleAgentMessage &&
       server?.updatedAt === entry.editedAt &&
       server.text === entry.text;
     if (!saved) this.store.draft.edit({ text: entry.text, images: [] }, this.services.env.now());
-    this.unsent = entry.reason;
     this.imagesLost = entry.images && (!saved || server.images.length === 0);
   }
   private restoreUnsentAnswers(): void {
@@ -484,7 +488,7 @@ class PhoneConversation {
       const saved = await this.store.saveDraft();
       if (saved && current()) {
         const restored =
-          this.unsent === staleProviderMessage && draft.receipt()?.updatedAt === editedAt;
+          this.unsent === staleAgentMessage && draft.receipt()?.updatedAt === editedAt;
         this.services.unsent.keepText(
           this.store.id,
           this.unsent === null
@@ -503,7 +507,7 @@ class PhoneConversation {
         this.services.unsent.keepText(
           this.store.id,
           { text, reason: this.unsent, images: images.length > 0 || this.imagesLost },
-          this.unsent === staleProviderMessage ? editedAt : undefined,
+          this.unsent === staleAgentMessage ? editedAt : undefined,
         );
       return false;
     }
@@ -512,7 +516,7 @@ class PhoneConversation {
     for (const event of this.store.events) {
       if (event.seq <= this.seenSeq) continue;
       this.seenSeq = event.seq;
-      if (event.type === "provider_changed") {
+      if (event.type === "agent_changed") {
         if (this.localAnswers && this.localAnswers.seq < event.seq) {
           this.localAnswers = null;
           this.cancelAnswerSave?.();
@@ -523,10 +527,10 @@ class PhoneConversation {
           this.services.unsent.keepAnswers(this.store.id, null);
       }
     }
-    const revision = this.store.latestProviderRevision;
-    if (revision > this.providerRevision) {
-      this.providerRevision = revision;
-      this.services.stock.completion.providerChanged(this.store.id);
+    const revision = this.store.latestAgentRevision;
+    if (revision > this.agentRevision) {
+      this.agentRevision = revision;
+      this.services.stock.completion.agentChanged(this.store.id);
     }
     this.updateReplyUndo();
   }
@@ -538,7 +542,7 @@ class PhoneConversation {
     if (!accepted && reply.retried) return;
     const status = this.store.retractionState({
       ...reply.attempt,
-      providerRevision: reply.providerRevision,
+      agentRevision: reply.agentRevision,
       retried: reply.retried,
       acceptedSeq: accepted?.seq,
       responseDate: accepted?.responseDate,
@@ -590,7 +594,7 @@ class PhoneConversation {
     this.queueDelivery = null;
     const reply: Reply = {
       delivery: Promise.resolve(undefined),
-      providerRevision: this.store.expectedProviderRevision ?? 0,
+      agentRevision: this.store.expectedAgentRevision ?? 0,
       retried: this.messageAttempt !== null,
     };
     reply.delivery = this.deliver(content, reply);
@@ -621,13 +625,13 @@ class PhoneConversation {
         {
           interrupt: true,
           clientMessageId: this.services.env.id(),
-          expectedProviderRevision: this.store.expectedProviderRevision,
+          expectedAgentRevision: this.store.expectedAgentRevision,
         },
       );
       void this.store.refresh().catch(() => {});
       return { queued: result === "queued" };
     } catch (error) {
-      await this.store.syncProviderOnConflict(error);
+      await this.store.syncAgentOnConflict(error);
       throw error;
     } finally {
       this.sendingNow = false;
@@ -653,7 +657,7 @@ class PhoneConversation {
       const result = await this.services.actions.send(this.store.id, content, {
         interrupt: false,
         clientMessageId: attempt.clientId,
-        expectedProviderRevision: this.store.expectedProviderRevision,
+        expectedAgentRevision: this.store.expectedAgentRevision,
       });
       if (this.reply === reply && result.result === "delivered") {
         reply.accepted = {
@@ -685,7 +689,7 @@ class PhoneConversation {
       if (this.reply !== reply) return;
       if (result.result === "queued") return { queued: true };
     } catch (error) {
-      const providerConflict = await this.store.syncProviderOnConflict(error);
+      const agentConflict = await this.store.syncAgentOnConflict(error);
       this.unsent = reason(error);
       const current = this.store.draft.request();
       this.services.unsent.keepText(
@@ -695,9 +699,9 @@ class PhoneConversation {
           reason: this.unsent,
           images: current.images.length > 0 || this.imagesLost,
         },
-        providerConflict ? current.editedAt : undefined,
+        agentConflict ? current.editedAt : undefined,
       );
-      if (providerConflict) void this.saveDraft();
+      if (agentConflict) void this.saveDraft();
       throw error;
     } finally {
       this.sending = false;
@@ -1749,7 +1753,7 @@ function ConversationStatus({
       }
       text={formatStatusLine({
         conversation: store.state.data?.statusLine ?? null,
-        conversationProvider: store.state.data?.conversation.provider,
+        conversationAgent: store.state.data?.conversation.agent,
         ...usage,
         now,
       })}
@@ -2178,7 +2182,7 @@ function ConversationView({
                 actions={
                   <>
                     <span className="shrink-0 text-xs text-muted">
-                      {providerNames[data.conversation.provider]}
+                      {agentNames[data.conversation.agent]}
                     </span>
                     {working ? (
                       <button
@@ -2331,7 +2335,7 @@ function ConversationView({
         <StatusSheet
           elements={statusLineElements({
             conversation: data.statusLine ?? null,
-            conversationProvider: data.conversation.provider,
+            conversationAgent: data.conversation.agent,
             ...usage,
             now,
           })}
@@ -2342,7 +2346,7 @@ function ConversationView({
         <StockSheet
           session={stock}
           title={heading}
-          providerRevision={data.conversation.providerRevision}
+          agentRevision={data.conversation.agentRevision}
           notify={notify}
           onClose={navigation.closeSheet}
         />

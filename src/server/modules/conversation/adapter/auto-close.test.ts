@@ -73,7 +73,7 @@ const agent: AgentPort = {
   fork: (...args) => scripted.fork(...args),
   complete: (params) => scripted.complete(params),
   commands: (params) => scripted.commands(params),
-  models: (provider) => scripted.models(provider),
+  models: (agent) => scripted.models(agent),
   open(params) {
     const session = scripted.open(params);
     return {

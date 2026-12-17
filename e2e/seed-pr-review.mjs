@@ -123,7 +123,7 @@ const agent = JSON.parse(readFileSync(originalAgentScript, "utf8"));
 agent.cli_sessions = [
   {
     id: "resume-claude",
-    provider: "claude",
+    agent: "claude",
     title: "予約 API の壁打ち",
     cwd: join(root, "resume-project"),
     lastActivityAt: Date.now() - 300_000,
@@ -134,7 +134,7 @@ agent.cli_sessions = [
   },
   {
     id: "resume-codex",
-    provider: "codex",
+    agent: "codex",
     title: "決済の再試行テストを整理する",
     cwd: join(root, "resume-deleted-worktree"),
     lastActivityAt: Date.now() - 600_000,
@@ -145,7 +145,7 @@ agent.cli_sessions = [
   },
   {
     id: "resume-other",
-    provider: "codex",
+    agent: "codex",
     title: "別プロジェクトの決済の再試行テスト",
     cwd: join(root, "pr-review-repo"),
     lastActivityAt: Date.now() - 300_000,

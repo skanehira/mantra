@@ -54,7 +54,7 @@ const snapshot: Snapshot = {
     title: "再開",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    agent: "claude",
     parentConversationId: null,
     cwd: "/p",
     worktree: null,

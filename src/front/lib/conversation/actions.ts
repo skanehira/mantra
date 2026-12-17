@@ -6,7 +6,7 @@ export type SendOptions = {
   interrupt: boolean;
   clientMessageId: string;
   stockIds?: string[];
-  expectedProviderRevision?: number;
+  expectedAgentRevision?: number;
 };
 
 export type ConversationActions = ReturnType<typeof createConversationActions>;
@@ -17,7 +17,7 @@ export function createConversationActions(api: ConversationApi) {
       this: void,
       id: string,
       content: DraftContent,
-      { interrupt, clientMessageId, stockIds = [], expectedProviderRevision }: SendOptions,
+      { interrupt, clientMessageId, stockIds = [], expectedAgentRevision }: SendOptions,
     ): Promise<MessageResult> {
       const anchors = content.timeline_anchors;
       return api.send(id, {
@@ -25,7 +25,7 @@ export function createConversationActions(api: ConversationApi) {
         images: content.images,
         mode: interrupt ? "interrupt" : "send",
         clientMessageId,
-        ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+        ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
         ...(stockIds.length > 0 && { stockIds }),
         ...(anchors === undefined
           ? {}
@@ -41,14 +41,14 @@ export function createConversationActions(api: ConversationApi) {
       this: void,
       id: string,
       clientMessageId: string,
-      expectedProviderRevision?: number,
+      expectedAgentRevision?: number,
     ): Promise<MessageResult> {
       return api.send(id, {
         text: "",
         images: [],
         mode: "send",
         clientMessageId,
-        ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+        ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
       });
     },
     async saveAnswers(

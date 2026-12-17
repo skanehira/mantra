@@ -171,16 +171,16 @@ export function createConversationWorkspace(
       subscribe: subscribeChanges,
       subscribeThread: subscribe,
       lookup: (id) => storedConversation(id),
-      syncProvider: async (id, error) => {
+      syncAgent: async (id, error) => {
         const session = sessions.get(id);
-        if (session) await session.store.syncProviderOnConflict(error);
+        if (session) await session.store.syncAgentOnConflict(error);
         else if (error instanceof ConversationApiError && error.status === 409)
           await getConversation(id).catch(() => {});
       },
-      refreshProvider: async (id, revision) => {
+      refreshAgent: async (id, revision) => {
         const session = sessions.get(id);
         if (session && active.has(session)) return;
-        if (revision === undefined || (storedConversation(id)?.providerRevision ?? 0) < revision)
+        if (revision === undefined || (storedConversation(id)?.agentRevision ?? 0) < revision)
           await getSnapshot(id);
       },
       openFile: (id, path, line, col, end) => openStockFile?.(id, path, line, col, undefined, end),
@@ -232,14 +232,12 @@ export function createConversationWorkspace(
   const storedConversation = (id: string) => {
     const session = sessions.get(id)?.snapshot().data?.conversation;
     const file = fileScopes.get(id);
-    if ((file?.providerRevision ?? 0) > (session?.providerRevision ?? 0)) return file;
+    if ((file?.agentRevision ?? 0) > (session?.agentRevision ?? 0)) return file;
     return session ?? file;
   };
   const getSnapshot = async (id: string) => {
     const snapshot = await api.get(id);
-    if (
-      (snapshot.conversation.providerRevision ?? 0) >= (fileScopes.get(id)?.providerRevision ?? 0)
-    )
+    if ((snapshot.conversation.agentRevision ?? 0) >= (fileScopes.get(id)?.agentRevision ?? 0))
       fileScopes.set(id, snapshot.conversation);
     const stored = storedConversation(id);
     if (stored) stock?.updateDestination(id, stored);

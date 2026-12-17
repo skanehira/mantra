@@ -5,7 +5,7 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import type { AgentScript } from "../../../../shared/agent-script";
 import type { UsageWindows } from "../../../../shared/status-line";
 import { ConversationRuntime, type RuntimeSignal } from "../usecase/runtime";
@@ -15,7 +15,7 @@ import { CodexAppServer } from "./codex-app-server";
 import type { CodexConnection, CodexRpcEvents } from "./codex-rpc";
 import { CommandCache } from "./command-cache";
 import { createIpcRoutes } from "./ipc-routes";
-import { ProviderRouter } from "./provider-router";
+import { AgentRouter } from "./agent-router";
 import { createImageFiles } from "./image-files";
 import { ScriptedAgent } from "./scripted-agent";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
@@ -49,12 +49,12 @@ function runtimeFixture(
   const database = openMigratedDatabase(home);
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
   if (previousWindows) store.saveUsageWindows(previousWindows, "claude");
-  const setProvider = (provider: Provider, model: string | null = null) =>
+  const setAgent = (agent: Agent, model: string | null = null) =>
     database.sqlite
       .prepare(
-        "INSERT INTO projects (id,name,path,default_branch,provider,model,workspace_id) VALUES ('p','project','/tmp','main',?,?,'w') ON CONFLICT(id) DO UPDATE SET provider=excluded.provider, model=excluded.model",
+        "INSERT INTO projects (id,name,path,default_branch,agent,model,workspace_id) VALUES ('p','project','/tmp','main',?,?,'w') ON CONFLICT(id) DO UPDATE SET agent=excluded.agent, model=excluded.model",
       )
-      .run(provider, model);
+      .run(agent, model);
   const signals: RuntimeSignal[] = [];
   const windows: UsageWindows[] = [];
   const warnings: string[] = [];
@@ -101,7 +101,7 @@ function runtimeFixture(
     (
       await runtime.start({ projectId: "p", kind: "chat", cwd: "/tmp", title: "会話", message })
     )._unsafeUnwrap().conversationId;
-  return { store, runtime, signals, windows, warnings, start, turnEnds, setProvider };
+  return { store, runtime, signals, windows, warnings, start, turnEnds, setAgent };
 }
 
 describe("会話の実行からステータスラインの値を集める", () => {
@@ -129,7 +129,7 @@ describe("会話の実行からステータスラインの値を集める", () =
       windows: f.windows,
       saved: f.store.usageWindows("claude"),
     }).toEqual({
-      turnAgent: { provider: "claude", model: "claude-opus-5-5", effort: "high" },
+      turnAgent: { agent: "claude", model: "claude-opus-5-5", effort: "high" },
       statusLine: {
         model: "Opus 5.5",
         effort: "high",
@@ -243,27 +243,27 @@ it("実行を開くときの予期しない例外は IPC に公開しない", as
   });
 });
 
-it("プロバイダーを変更したプロジェクトの会話を再開すると、保存済みのプロバイダーの既定で実行する", async () => {
+it("エージェントを変更したプロジェクトの会話を再開すると、保存済みのエージェントの既定で実行する", async () => {
   const claude = new ScriptedAgent({ rules: [], fallback: [{ end: "success" }] });
   const codex = new ScriptedAgent(noSteps);
-  const f = runtimeFixture(new ProviderRouter(claude, codex));
-  f.setProvider("claude", "sonnet");
+  const f = runtimeFixture(new AgentRouter(claude, codex));
+  f.setAgent("claude", "sonnet");
   const id = await f.start();
   f.store.session(id, "original-session");
   f.runtime.record(id, [{ type: "stopped", payload: { reason: "restarted" } }]);
-  f.setProvider("codex", "sol");
+  f.setAgent("codex", "sol");
 
   const response = await post(f)(`/conversations/${id}/resume`, {});
 
   expect(response.status).toBe(200);
   expect(
-    claude.opened.map(({ provider, model, resume, sessionId }) => ({
-      provider,
+    claude.opened.map(({ agent, model, resume, sessionId }) => ({
+      agent,
       model,
       resume,
       sessionId,
     })),
-  ).toEqual([{ provider: "claude", model: null, resume: true, sessionId: "original-session" }]);
+  ).toEqual([{ agent: "claude", model: null, resume: true, sessionId: "original-session" }]);
   expect(codex.opened).toEqual([]);
 });
 
@@ -272,34 +272,34 @@ it("プロジェクトを切り替えても元の Codex セッションを分岐
   const codex = new ScriptedAgent(noSteps);
   const forkClaude = vi.spyOn(claude, "fork");
   const forkCodex = vi.spyOn(codex, "fork").mockResolvedValue(ok({ sessionId: "codex-child" }));
-  const f = runtimeFixture(new ProviderRouter(claude, codex));
-  f.setProvider("codex", "sol");
+  const f = runtimeFixture(new AgentRouter(claude, codex));
+  f.setAgent("codex", "sol");
   const parent = await f.start();
   f.store.session(parent, "codex-parent");
-  f.setProvider("claude", "sonnet");
+  f.setAgent("claude", "sonnet");
   const request = post(f);
 
   const forked = await request(`/conversations/${parent}/fork`, { title: "分岐", kind: "thread" });
   expect(forked.status).toBe(200);
   const id = forked.body.conversation_id;
-  const { provider, parentConversationId, sessionId } = f.store.get(id)!;
-  expect({ provider, parentConversationId, sessionId }).toEqual({
-    provider: "codex",
+  const { agent, parentConversationId, sessionId } = f.store.get(id)!;
+  expect({ agent, parentConversationId, sessionId }).toEqual({
+    agent: "codex",
     parentConversationId: parent,
     sessionId: "codex-child",
   });
   expect((await request(`/conversations/${id}/messages`, sendInput)).status).toBe(200);
 
-  expect(forkCodex.mock.calls).toEqual([["codex-parent", { dir: "/tmp", provider: "codex" }]]);
+  expect(forkCodex.mock.calls).toEqual([["codex-parent", { dir: "/tmp", agent: "codex" }]]);
   expect(forkClaude).not.toHaveBeenCalled();
   expect(
-    codex.opened.map(({ provider, sessionId, resume, model }) => ({
-      provider,
+    codex.opened.map(({ agent, sessionId, resume, model }) => ({
+      agent,
       sessionId,
       resume,
       model,
     })),
-  ).toEqual([{ provider: "codex", sessionId: "codex-child", resume: true, model: null }]);
+  ).toEqual([{ agent: "codex", sessionId: "codex-child", resume: true, model: null }]);
   expect(claude.opened).toEqual([]);
 });
 
@@ -307,7 +307,7 @@ const claudeCommands = [{ name: "claude-command", description: "Claude Code の�
 const codexCommands = [{ name: "codex-command", description: "Codex のスキル" }];
 const flushCommands = () => new Promise((resolve) => setImmediate(resolve));
 
-it("同じプロジェクトでもプロバイダー別にスキルを読み込み、同じ組の会話でその一覧を再利用する", async () => {
+it("同じプロジェクトでもエージェント別にスキルを読み込み、同じ組の会話でその一覧を再利用する", async () => {
   const claude = new ScriptedAgent(noSteps);
   let answer!: () => void;
   const readClaude = vi.fn<AgentPort["commands"]>(
@@ -318,11 +318,11 @@ it("同じプロジェクトでもプロバイダー別にスキルを読み込�
   );
   claude.commands = readClaude;
   const codex = new ScriptedAgent({ ...noSteps, commands: codexCommands });
-  const f = runtimeFixture(new ProviderRouter(claude, codex));
-  f.setProvider("claude");
+  const f = runtimeFixture(new AgentRouter(claude, codex));
+  f.setAgent("claude");
   const claudeFirst = await f.start();
   const claudeSecond = await f.start();
-  f.setProvider("codex");
+  f.setAgent("codex");
   const codexFirst = await f.start();
   const codexSecond = await f.start();
   const read = async (id: string) => (await f.runtime.commands(id))._unsafeUnwrap();
@@ -340,14 +340,14 @@ it("同じプロジェクトでもプロバイダー別にスキルを読み込�
   expect(await read(codexFirst)).toEqual({ commands: codexCommands, loading: false });
 });
 
-it("スキル一覧の読み込み失敗は同じプロジェクトの別プロバイダーに渡さない", async () => {
+it("スキル一覧の読み込み失敗は同じプロジェクトの別エージェントに渡さない", async () => {
   const claude = new ScriptedAgent(noSteps);
   claude.commands = async () => err({ message: "Claude Code の失敗" });
   const codex = new ScriptedAgent({ ...noSteps, commands: codexCommands });
-  const f = runtimeFixture(new ProviderRouter(claude, codex));
-  f.setProvider("claude");
+  const f = runtimeFixture(new AgentRouter(claude, codex));
+  f.setAgent("claude");
   const claudeId = await f.start();
-  f.setProvider("codex");
+  f.setAgent("codex");
   const codexId = await f.start();
 
   await f.runtime.commands(claudeId);
@@ -454,7 +454,7 @@ function codexFixture(
   };
 }
 
-it("利用枠イベントの窓をプロバイダー別に保存し、利用量画面には Claude Code の状態を残す", async () => {
+it("利用枠イベントの窓をエージェント別に保存し、利用量画面には Claude Code の状態を残す", async () => {
   const claude = new ScriptedAgent({
     rules: [],
     fallback: [
@@ -470,10 +470,10 @@ it("利用枠イベントの窓をプロバイダー別に保存し、利用量�
     ],
   });
   const codex = codexFixture();
-  const f = runtimeFixture(new ProviderRouter(claude, codex.agent));
-  f.setProvider("claude");
+  const f = runtimeFixture(new AgentRouter(claude, codex.agent));
+  f.setAgent("claude");
   await f.turnEnds(await f.start("Claude Code へ依頼"), 1);
-  f.setProvider("codex");
+  f.setAgent("codex");
   const id = await f.start("Codex へ依頼");
   await expect.poll(() => codex.turns.length).toBe(1);
   codex.notifyLimits({
@@ -506,7 +506,7 @@ it("利用枠イベントの窓をプロバイダー別に保存し、利用量�
 it("開始の応答が来なくても、Codex が番の終了を知らせると停止が完了する", async () => {
   const codex = codexFixture(undefined, undefined, { holdStart: new Promise(() => {}) });
   const f = runtimeFixture(codex.agent);
-  f.setProvider("codex");
+  f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   const stopped = f.runtime.stop(id);
@@ -523,7 +523,7 @@ it("開始の応答が来なくても、Codex が番の終了を知らせると�
 it("互いに開いた Codex の実行で疎な知らせが交互に来ても、アカウントの窓が残る", async () => {
   const codex = codexFixture();
   const f = runtimeFixture(codex.agent);
-  f.setProvider("codex");
+  f.setAgent("codex");
   await f.start("最初の指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   const first = codex.events;
@@ -563,7 +563,7 @@ it("まだ通知を受けていない Codex の実行も、保存済みの窓の
     previousUsageWindows: () => f.store.usageWindows("codex"),
   });
   const f: ReturnType<typeof runtimeFixture> = runtimeFixture(codex.agent);
-  f.setProvider("codex");
+  f.setAgent("codex");
   f.store.saveUsageWindows(windows, "codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
@@ -590,7 +590,7 @@ it("停止した Codex の実行は版を返し、次のスキル一覧を取り
       samePath: (left, right) => left === right,
     },
   });
-  f.setProvider("codex");
+  f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   const consuming = f.runtime.executions.get(id)?.consuming;
@@ -648,7 +648,7 @@ it("Codex が同じスレッドを利用枠から再開するとき、更新し�
       samePath: (left, right) => left === right,
     },
   });
-  f.setProvider("codex");
+  f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   codex.notifyLimits({ primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 100 } });
@@ -677,7 +677,7 @@ it("Codex が同じスレッドを利用枠から再開するとき、更新し�
 it("同じ文面の Codex の質問に対する秘密の回答を、対応する ID にだけ返す", async () => {
   const codex = codexFixture();
   const f = runtimeFixture(codex.agent);
-  f.setProvider("codex");
+  f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   const response = codex.events.request(19, "item/tool/requestUserInput", {

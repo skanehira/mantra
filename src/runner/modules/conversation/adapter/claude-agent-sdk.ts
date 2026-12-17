@@ -1,4 +1,4 @@
-import { claudeModelList } from "../../../../shared/provider";
+import { claudeModelList } from "../../../../shared/agent";
 import {
   query,
   forkSession,

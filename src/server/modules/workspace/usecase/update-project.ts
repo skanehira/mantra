@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import type { ProjectWorkspaceMove } from "../../../../shared/api/workspaces";
 import { workspaceNotFound } from "./workspaces";
-import { claudeModels } from "../../../../shared/provider";
+import { claudeModels } from "../../../../shared/agent";
 import type { ProjectPatchRequest, ProjectSettings } from "../../../../shared/api/project";
 import {
   invalidProjectName,
@@ -14,7 +14,7 @@ import {
 
 export async function updateProject(
   id: string,
-  { expectedProvider, ...input }: ProjectPatchRequest,
+  { expectedAgent, ...input }: ProjectPatchRequest,
   deps: ProjectDependencies,
 ): Promise<Result<ProjectSettings, ProjectError>> {
   const first = deps.repository.find(id);
@@ -32,10 +32,10 @@ export async function updateProject(
       };
   }
   const hasUpdate = Object.keys(input).length > 0;
-  if (!hasUpdate && expectedProvider === undefined) return ok(deps.repository.settings(first));
+  if (!hasUpdate && expectedAgent === undefined) return ok(deps.repository.settings(first));
   const validateBranch =
     !inputError && (input.defaultBranch !== undefined || input.usesGithub !== undefined);
-  let providerSupport: Result<void, ProjectError> | undefined;
+  let agentSupport: Result<void, ProjectError> | undefined;
   for (;;) {
     const project = deps.repository.find(id);
     if (project?.removedAt !== null) return err(projectNotFound);
@@ -47,31 +47,29 @@ export async function updateProject(
       (): Result<ProjectSettings, ProjectError> | "retry_branch" | "verify_runner" => {
         const latest = deps.repository.find(id);
         if (latest?.removedAt !== null) return err(projectNotFound);
-        if (expectedProvider !== undefined && expectedProvider !== latest.provider)
+        if (expectedAgent !== undefined && expectedAgent !== latest.agent)
           return err({
             code: "conflict",
-            message: "プロバイダーが変更されました。モデルを選び直してください。",
+            message: "エージェントが変更されました。モデルを選び直してください。",
           });
         if (inputError) return err(inputError);
-        const provider = input.provider ?? latest.provider;
+        const agent = input.agent ?? latest.agent;
         if (input.model !== undefined && input.model !== null) {
           const valid =
-            provider === "claude"
+            agent === "claude"
               ? claudeModels.some((model) => model === input.model)
               : /^[A-Za-z0-9._:-]{1,100}$/.test(input.model);
           if (!valid)
             return err({
               code: "invalid_input",
               message:
-                provider === "claude"
+                agent === "claude"
                   ? "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。"
                   : "Codex のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。",
             });
         }
         const patch =
-          provider !== latest.provider && input.model === undefined
-            ? { ...input, model: null }
-            : input;
+          agent !== latest.agent && input.model === undefined ? { ...input, model: null } : input;
         const updated = { ...latest, ...patch };
         if (
           validateBranch &&
@@ -92,9 +90,9 @@ export async function updateProject(
               ? "指定された既定ブランチが手元にも origin にもありません。"
               : "指定された既定ブランチが手元にありません。",
           });
-        if (provider === "codex" && latest.provider !== provider) {
-          if (providerSupport === undefined) return "verify_runner";
-          if (providerSupport.isErr()) return err(providerSupport.error);
+        if (agent === "codex" && latest.agent !== agent) {
+          if (agentSupport === undefined) return "verify_runner";
+          if (agentSupport.isErr()) return err(agentSupport.error);
         }
         const saved = hasUpdate ? deps.repository.update(id, patch) : latest;
         return ok(deps.repository.settings(saved));
@@ -102,7 +100,7 @@ export async function updateProject(
     );
     if (result === "retry_branch") continue;
     if (result === "verify_runner") {
-      providerSupport = await deps.verifyProviderSupport();
+      agentSupport = await deps.verifyAgentSupport();
       continue;
     }
     if (result.isErr()) return err(result.error);

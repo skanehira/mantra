@@ -30,8 +30,8 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       harness: { repository: null, status: "none", current: null, error: null },
       improvement: {
         enabled: true,
-        provider: "claude",
-        providerSaved: false,
+        agent: "claude",
+        agentSaved: false,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,

@@ -204,11 +204,11 @@ it("ランナーが保存した利用枠の最後の値を返す", async () => {
   const response = await windowsRequest();
   expect({ status: response.status, value: await response.json() }).toEqual({
     status: 200,
-    value: { windows: { claude: windows, codex: null }, providers: ["claude"] },
+    value: { windows: { claude: windows, codex: null }, agents: ["claude"] },
   });
 });
 
-it("保存済みの利用枠を返し、登録を解除すると対象のプロバイダーだけを一覧から外す", async () => {
+it("保存済みの利用枠を返し、登録を解除すると対象のエージェントだけを一覧から外す", async () => {
   const windows = {
     claude: {
       fiveHour: null,
@@ -236,14 +236,14 @@ it("保存済みの利用枠を返し、登録を解除すると対象のプロ�
       name: "Codex",
       path: home + "/codex",
       defaultBranch: "main",
-      provider: "codex",
+      agent: "codex",
     })
     .run();
 
   const joined = await windowsRequest();
   expect({ status: joined.status, value: await joined.json() }).toEqual({
     status: 200,
-    value: { windows, providers: ["claude", "codex"] },
+    value: { windows, agents: ["claude", "codex"] },
   });
 
   database.sqlite.prepare("UPDATE projects SET removed_at = ? WHERE id = 'codex'").run(now);
@@ -251,15 +251,15 @@ it("保存済みの利用枠を返し、登録を解除すると対象のプロ�
 
   expect({ status: removed.status, value: await removed.json() }).toEqual({
     status: 200,
-    value: { windows, providers: ["claude"] },
+    value: { windows, agents: ["claude"] },
   });
 });
 
-it("利用枠をまだ受け取っていなければ各プロバイダーの利用枠を null で返す", async () => {
+it("利用枠をまだ受け取っていなければ各エージェントの利用枠を null で返す", async () => {
   const response = await windowsRequest();
   expect({ status: response.status, value: await response.json() }).toEqual({
     status: 200,
-    value: { windows: { claude: null, codex: null }, providers: ["claude"] },
+    value: { windows: { claude: null, codex: null }, agents: ["claude"] },
   });
 });
 
@@ -282,7 +282,7 @@ it("料金が null の番を挟むと、トークンには含め、料金の差�
   });
 });
 
-it("同じプロバイダーに戻したあとの累計料金は切り替え前の累計との差を取らない", async () => {
+it("同じエージェントに戻したあとの累計料金は切り替え前の累計との差を取らない", async () => {
   seedConversation("switched");
   turn("switched", 1, now - hour, 4, 8);
   database.db
@@ -292,14 +292,14 @@ it("同じプロバイダーに戻したあとの累計料金は切り替え前�
         conversationId: "switched",
         seq: 2,
         createdAt: now - hour,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       },
       {
         conversationId: "switched",
         seq: 4,
         createdAt: now - hour,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "codex", to: "claude" },
       },
     ])

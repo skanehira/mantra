@@ -10,7 +10,7 @@ import {
   issueKindNames,
   judgmentLabel,
   kindWords,
-  providerName,
+  agentName,
   ruleStatusText,
   targetNames,
   type Tone,
@@ -359,7 +359,7 @@ export function ImprovementBody({
               <p className="mt-1 text-[12px] text-muted">
                 {`使った AI: ${
                   item.agent
-                    ? `${providerName[item.agent.provider]} / ${item.agent.model} / ${item.agent.effort}`
+                    ? `${agentName[item.agent.agent]} / ${item.agent.model} / ${item.agent.effort}`
                     : "(記録なし)"
                 }　ハーネスの版: ${
                   item.harness

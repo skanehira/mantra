@@ -160,8 +160,8 @@ it("会話でスキルを押してから指を離すまでに語が変わった�
   expect(document.activeElement).toBe(reply);
 });
 
-it("（US-081）会話のプロバイダーの変更が先に届くと、遅れて届いた旧一覧を捨て、再接続時は新しい一覧を待つ", async () => {
-  const data = snapshot({ providerRevision: 0 });
+it("（US-081）会話のエージェントの変更が先に届くと、遅れて届いた旧一覧を捨て、再接続時は新しい一覧を待つ", async () => {
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data);
   const { services } = appServices("/conversations/c1", {}, fixture);
   const old = deferred<Commands>();
@@ -172,7 +172,7 @@ it("（US-081）会話のプロバイダーの変更が先に届くと、遅れ�
     .mockReturnValue(next.promise);
   await openPhone(services);
   await write(field(), "/");
-  data.conversation = { ...data.conversation, provider: "codex", providerRevision: 1 };
+  data.conversation = { ...data.conversation, agent: "codex", agentRevision: 1 };
   await act(async () => fixture.stores.get("c1")!.refresh());
   await act(async () => old.resolve(skills("old")));
   expect(
@@ -242,7 +242,7 @@ it("（US-081）ファイルから質問を書くときは送り先のスキル�
         created_at: 1,
         seq: 1,
         sdk_uuid: null,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       },
     }),
@@ -324,7 +324,7 @@ it("スキルが該当しない語のまま切り替えの記録が届くと、�
   await act(async () =>
     conversation.stores.get("c1")!.receiveEvent({
       seq: 2,
-      type: "provider_changed",
+      type: "agent_changed",
       createdAt: 2000,
       payload: { from: "claude", to: "codex" },
     }),
@@ -335,7 +335,7 @@ it("スキルが該当しない語のまま切り替えの記録が届くと、�
 });
 
 it("先行する記録が未着でも切り替え通知で旧スキルを捨て、詳細や記録の到着で新一覧を取り消さない", async () => {
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data, [userMessage(1, "開始")]);
   const { services } = appServices("/conversations/c1", {}, fixture);
   const old = deferred<Commands>();
@@ -356,18 +356,18 @@ it("先行する記録が未着でも切り替え通知で旧スキルを捨て�
         created_at: 3000,
         seq: 3,
         sdk_uuid: null,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       },
     });
     old.resolve(skills("old"));
   });
   expect(screen.getByText("スキルを読み込んでいます…")).toBeTruthy();
-  expect(store.expectedProviderRevision).toBe(0);
+  expect(store.expectedAgentRevision).toBe(0);
 
   await act(async () => {
     store.receiveEvent(userMessage(2, "次の指示"));
-    details.resolve(snapshot({ provider: "codex", providerRevision: 3 }));
+    details.resolve(snapshot({ agent: "codex", agentRevision: 3 }));
     next.resolve(skills("new"));
   });
   fireEvent.click(button("/new"));
@@ -376,7 +376,7 @@ it("先行する記録が未着でも切り替え通知で旧スキルを捨て�
 });
 
 it("設定で切り替えを保存すると会話の再取得中も「足す」から新しいスキルだけを選べる", async () => {
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data);
   const { services } = appServices("/conversations/c1", {}, fixture);
   fixture.api.commands.mockResolvedValueOnce(skills("old")).mockResolvedValue(skills("new"));
@@ -386,15 +386,15 @@ it("設定で切り替えを保存すると会話の再取得中も「足す」�
   fixture.api.get.mockReturnValue(details.promise);
   let saving: Promise<void>;
   await act(async () => {
-    saving = store.switchProvider("codex", 0);
+    saving = store.switchAgent("codex", 0);
   });
   fireEvent.click(button("足す"));
   fireEvent.click(button("スキル"));
   fireEvent.click(button("/new"));
   expect(field().value).toBe("/new ");
-  expect(store.expectedProviderRevision).toBe(0);
+  expect(store.expectedAgentRevision).toBe(0);
   await act(async () => {
-    details.resolve(snapshot({ provider: "codex", providerRevision: 1 }));
+    details.resolve(snapshot({ agent: "codex", agentRevision: 1 }));
     await saving;
   });
   expect(fixture.api.commands.mock.calls).toEqual([["c1"], ["c1"]]);

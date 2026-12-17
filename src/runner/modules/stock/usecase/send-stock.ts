@@ -1,4 +1,4 @@
-import { staleProviderMessage } from "../../../../shared/conversation/provider-switch";
+import { staleAgentMessage } from "../../../../shared/conversation/agent-switch";
 import { prepareAcceptance } from "../../conversation/usecase/run-options";
 import type { StockSendIpcInput } from "../../../../shared/ipc";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
@@ -36,8 +36,8 @@ export function createSendStock(deps: SendStockDependencies) {
       const receipt = input.attempt_id ? deps.receipt(input.attempt_id, id) : undefined;
       const prior = receipt?.settle(false);
       if (prior) return ok(prior.response);
-      if ((input.expectedProviderRevision ?? 0) !== runtime.store.providerRevision(id))
-        return err(conflict(staleProviderMessage));
+      if ((input.expectedAgentRevision ?? 0) !== runtime.store.agentRevision(id))
+        return err(conflict(staleAgentMessage));
       const ids = input.stockIds === undefined ? undefined : new Set(input.stockIds);
       const selected = repository.list(id).filter((item) => ids === undefined || ids.has(item.id));
       const questions =

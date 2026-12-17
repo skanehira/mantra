@@ -102,7 +102,7 @@ it("分類の無い完了したタスクを、起動のときと 10 分ごとに
       },
     ],
     calls: ["調べる", "調べ直す"].map((title) => ({
-      provider: "claude",
+      agent: "claude",
       model: "small",
       purpose: "task_category",
       title: "タスクの分類を振り分ける",
@@ -183,7 +183,7 @@ it("応答が組の並びとして読めなければ、渡したタスクの題�
 it("振り分けの呼び出しが 30 秒以内に終わらなければ、何も保存せずにその回を終え、次の 10 分の回で振り分け直す。ランナーを止めて中断した呼び出しは時間切れとしてログに書かない", async () => {
   database.db
     .insert(conversations)
-    .values({ id: "c2", projectId: "p", kind: "chat", cwd: home, provider: "codex" })
+    .values({ id: "c2", projectId: "p", kind: "chat", cwd: home, agent: "codex" })
     .run();
   database.db
     .insert(timelineEntries)
@@ -203,8 +203,8 @@ it("振り分けの呼び出しが 30 秒以内に終わらなければ、何も
   const classifier = createTaskCategoryClassifier({
     repo: createTaskCategoryRepository(() => database),
     agent: {
-      complete({ provider }) {
-        calls.push(provider);
+      complete({ agent }) {
+        calls.push(agent);
         return new Promise(() => {});
       },
     },
@@ -239,7 +239,7 @@ it("振り分けの呼び出しが 30 秒以内に終わらなければ、何も
 it("呼び出しに失敗すると何も保存せず、その回の残りの呼び出しもしない", async () => {
   database.db
     .insert(conversations)
-    .values({ id: "c2", projectId: "p", kind: "chat", cwd: home, provider: "codex" })
+    .values({ id: "c2", projectId: "p", kind: "chat", cwd: home, agent: "codex" })
     .run();
   database.db
     .insert(timelineEntries)

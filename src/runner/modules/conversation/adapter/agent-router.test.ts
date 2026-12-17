@@ -1,10 +1,10 @@
 import { expect, it } from "vite-plus/test";
-import { ProviderRouter } from "./provider-router";
+import { AgentRouter } from "./agent-router";
 import { ScriptedAgent } from "./scripted-agent";
 import type { OpenParams } from "../domain/agent-port";
 
 const params: OpenParams = {
-  provider: "codex",
+  agent: "codex",
   sessionId: "session",
   resume: false,
   cwd: "/project",
@@ -20,7 +20,7 @@ const params: OpenParams = {
 it("Codex の実行を渡すと、その実行で会話を開く", () => {
   const claude = new ScriptedAgent({ rules: [], fallback: [] });
   const codex = new ScriptedAgent({ rules: [], fallback: [] });
-  const router = new ProviderRouter(claude, codex);
+  const router = new AgentRouter(claude, codex);
 
   router.open(params).close();
 
@@ -34,12 +34,12 @@ it("Codex のモデル一覧を返して 10 分間使い回し、期限が来た
   const codex = new ScriptedAgent({ rules: [], fallback: [], models });
   let calls = 0;
   const read = codex.models.bind(codex);
-  codex.models = (provider) => {
+  codex.models = (agent) => {
     calls++;
-    return read(provider);
+    return read(agent);
   };
   let time = 200;
-  const router = new ProviderRouter(claude, codex, { now: () => time, setTimeout: () => () => {} });
+  const router = new AgentRouter(claude, codex, { now: () => time, setTimeout: () => () => {} });
 
   expect((await router.models("codex"))._unsafeUnwrap()).toEqual(models);
   time += 599_999;
@@ -57,7 +57,7 @@ it("Codex のモデル一覧が届かなければ 8 秒で失敗する", async (
   codex.models = () => new Promise(() => {});
   let now = 0;
   let deadline: { at: number; reply: () => void } | undefined;
-  const router = new ProviderRouter(claude, codex, {
+  const router = new AgentRouter(claude, codex, {
     now: () => now,
     setTimeout: (reply, ms) => {
       deadline = { at: now + ms, reply };
