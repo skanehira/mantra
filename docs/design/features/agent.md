@@ -12,7 +12,7 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 **流れ**:
 
 1. 設定の「全体」タブで、アプリ全体で使うエージェント・API プロバイダー・モデルを選ぶ。そのあとで登録するプロジェクトは、この値で始まる
-2. プロジェクトの設定で、そのプロジェクトで使うエージェント・API プロバイダー・モデルを選ぶ。「全体の設定と同じ」のままなら全体の値に従い、全体を変えると、そのプロジェクトで次に始める会話と自動フローの AI がその値に変わる
+2. プロジェクトの設定で、そのプロジェクトで使うエージェント・API プロバイダー・モデルを選ぶ。「全体の設定と同じ」のままなら全体の値に従い、全体を変えると、そのプロジェクトで次に始める会話の AI がその値に変わる
 3. 開発者が始めた会話で「会話の設定」を開き、その会話で使うエージェントと API プロバイダーを選ぶ
 4. 次の指示から、選んだエージェントと接続先で AI が動く
 
@@ -26,7 +26,7 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 
 - エージェントを切り替えても、画面で読める履歴と作業場所を保つ。新しい AI には直近の発言を渡す。AI は同じ会話の過去の発言を検索し、その前後を読める。質問に答えて決めた内容も対象になる (BR-129、BR-131)
 - DeepSeek Harness の会話で API プロバイダーだけを替えたときは、同じ AI が文脈を保ったまま続ける (BR-146)
-- issue の自動フローは作成時のプロジェクト設定で動く。ストックから作るスレッドは、元の会話のエージェントと API プロバイダーを継ぐ (BR-129)
+- ストックから作るスレッドは、元の会話のエージェントと API プロバイダーを継ぐ (BR-129)
 - プロジェクトは「全体の設定と同じ」にできる。そのあいだは全体の値を読み、全体を変えるとそのプロジェクトも変わる
 - 会話は始まった時点のエージェントと接続先を使い続ける。全体の設定を変えても、始まった会話は変わらない
 - 質問や許可の確認など、普段の会話の操作はどのエージェントでも使える。DeepSeek Harness では、送った発言の取り消しと、書きかけの文の表示は使えない (BR-130)
@@ -108,7 +108,7 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 - 求めた値が全体の値を写したものでも、`dsh` でないエージェントの API プロバイダーは null にする。個別に選んだエージェントと、全体の設定から来た API プロバイダーが組み合わさって、使えない組にならないようにするためである
 - 求める関数は `src/shared/agent.ts` に置く。`projects` の行と `settings` の全体の値を渡す純粋な関数で、ランナーと画面のサーバーの両方が呼ぶ。`ConversationStore.projectOptions()`、`ProjectRepository.settings()`、`dependencies.ts` の `defaultAgent()`、`lesson-repository.ts` の `agent()` は、この関数を呼ぶ
 
-- 求めた値は、次の 2 か所でだけ使う。1 つ目は会話の行を作るときの `conversations.agent` と `api_provider` への写しである (下の「エージェントとモデルの選び方」)。2 つ目は会話の実行を開くときのモデルの決め方 (下の「エージェントとモデルの選び方」) である。自動フローの AI も、会話の行 (写した値) からエージェントを読むので、この 2 つで足りる
+- 求めた値は、次の 2 か所でだけ使う。1 つ目は会話の行を作るときの `conversations.agent` と `api_provider` への写しである (下の「エージェントとモデルの選び方」)。2 つ目は会話の実行を開くときのモデルの決め方 (下の「エージェントとモデルの選び方」) である) からエージェントを読むので、この 2 つで足りる
 - 全体の値を変えても、`projects` の行は書き換えない。求めた値は次の読み出しから変わる
 - 始まった会話の `conversations.agent` と `api_provider` は変えない。実行を開くときのモデルだけを、求めた値から決める (`features/project-settings.md`「値の使われ方」)。会話の組 (下の「エージェントとモデルの選び方」) が求めた値の組と同じなら、求めた値のモデルで開く。組が違えば、会話のエージェントの既定のモデルで開く
 - 全体の値を変えても、始まった会話のエージェントは変わらない。Claude Code の会話は、全体のエージェントを変えたあとも、Claude Code の既定のモデル (または会話の組が合えば求めた値のモデル) で開く
@@ -171,7 +171,7 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 
 ### 会話の設定
 
-「会話の設定」には、上に題名の欄、下に「エージェント」と「API プロバイダー」の行を置く。題名の欄はどの会話でも使え、振る舞いは `features/conversation.md`「会話の題名」が正本である。開発者が始めた会話では、エージェントと API プロバイダーを変更できる。自動フローの会話とスレッドでは、現在の値を確認できる。
+「会話の設定」には、上に題名の欄、下に「エージェント」と「API プロバイダー」の行を置く。題名の欄はどの会話でも使え、振る舞いは `features/conversation.md`「会話の題名」が正本である。開発者が始めた会話では、エージェントと API プロバイダーを変更できる。スレッドでは、現在の値を確認できる。
 
 「API プロバイダー」の行は、選んでいるエージェントが DeepSeek Harness のときだけ選択肢を出す。Claude Code と Codex のときは、「API プロバイダー」の表の名前 (`Anthropic`・`OpenAI`) を読み取り専用で出す。
 
@@ -192,7 +192,7 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 
 | 会話 | 状態 | 結果 |
 | --- | --- | --- |
-| issue の自動フローまたはスレッド | どれでも | 「この会話ではエージェントを切り替えられません。」 |
+| スレッド | どれでも | 「この会話ではエージェントを切り替えられません。」 |
 | 開発者が始めた会話 | 閉じている、締めくくり中、プロジェクトの登録が解除されている | 「開いている会話で切り替えられます。」。登録が解除された場合は「プロジェクトの登録が解除されています。」 |
 | 開発者が始めた会話 | 作業中、質問や許可の回答待ち、裏の作業が残っている | 「AI の作業や回答待ちが終わると切り替えられます。」 |
 | 開発者が始めた会話 | 上に当てはまらず、届く前の指示が残っている | 「届く前の指示を送るか取り消すと切り替えられます。」 |
@@ -236,7 +236,7 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 
 #### 切り替え先へ渡す発言
 
-ランナーは、引き継ぎと履歴ツール (`features/issue.md`「AI に渡すツール」) に使う発言を、同じ規則で会話の記録から選ぶ。
+ランナーは、引き継ぎと履歴ツール (`features/conversation.md`「AI に渡すツール」) に使う発言を、同じ規則で会話の記録から選ぶ。
 
 - 開発者の指示と会話本文に出る AI の発言のうち、本文があるものを対象にする。指示は `origin` が `developer`、`queued`、`interrupt`、`answer_text` の配達済みの発言とする。
 - AI の質問に直接答えた場合は、質問と回答を開発者の 1 発言として扱う。発言番号には回答の記録 (`as_message` が偽の `answer`) の番号を使う。同じ会話で回答より前に出た質問のうち、`request_id` が一致する最後の質問と組み合わせる。対応する質問がなければ、その回答は使わない。
@@ -322,7 +322,7 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 
 決定: 許可の扱いの 3 つの値を、Codex の承認の方針とサンドボックスの組に写す
 理由: 開発者は、エージェントを替えても同じ値を選べ、同じ程度の確認を受ける。Codex には Claude Code と同じ名前の値が無いので、確認が出る操作が最も近い組を選ぶ
-採らなかった案: エージェントごとに別の許可の扱いの値を持つ (エージェントを替えるたびに選び直しが要り、自動フローの既定の「確認しない」が崩れうる)
+採らなかった案: エージェントごとに別の許可の扱いの値を持つ (エージェントを替えるたびに選び直しが要る)
 
 **操作の作り**:
 
@@ -375,9 +375,9 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 
 - 計画と履歴のツールは「Codex で計画のツールを渡す」に従う。ほかのアプリのツール (`AppTool`) は、Sukuna でスレッドを作るときに `dynamicTools` (`type` は `function`) で渡す。名前は `sukuna__<name>`、入力の形は Zod のスキーマを JSON Schema に直したものにする
 - app-server の要求 `item/tool/call` を受けたら、名前の `sukuna__` を外して `AppTool` を引き、`handler` を `OpenParams.context` で呼ぶ。結果は `{ contentItems: [{ type: "inputText", text }], success: !isError }` で返す
-- その会話の種類に渡すツール (`features/issue.md`「AI に渡すツール」) に無い名前には、`handler` を呼ばずに `success` を偽にして「このツールはこの会話では使えません: <name>」を返す。分岐したスレッドは元の会話のツールを引き継ぎ、スレッドに渡さない報告のツールも AI から見えるためである
+- その会話の種類に渡すツール (`features/conversation.md`「AI に渡すツール」) に無い名前には、`handler` を呼ばずに `success` を偽にして「このツールはこの会話では使えません: <name>」を返す。分岐したスレッドは元の会話のツールを引き継ぎ、スレッドに渡さない報告のツールも AI から見えるためである
 - アプリのツールには許可の確認を出さない。動的なツールは、Codex の承認の方針に関係なく呼ばれる
-- 会話の記録では、アプリのツールの呼び出しを `mcp__sukuna__<name>` の名前で写す (「Codex の出力の写し方」)。会話の画面の issue のツールの行の決まり (`features/conversation.md`) をそのまま使うためである
+- 会話の記録では、アプリのツールの呼び出しを `mcp__sukuna__<name>` の名前で写す (「Codex の出力の写し方」)。会話の画面のツールの行の決まり (`features/conversation.md`) をそのまま使うためである
 - アプリのツール名を Codex 用に置き換えるのは、追加の指示と今回届ける指示の中だけにする。計画と履歴のツールは `mcp__sukuna_timeline__<名前>` にする。ほかの `mcp__sukuna__<名前>` は、登録先に応じて `sukuna__<名前>` か `mcp__sukuna_import__<名前>` にする
 - 自動で添える引用は、今回の指示と分けて扱う。本文を選んだ後でツール名を置き換えると、元の発言と異なる文になり、24,000 文字を超えることもある。引用内のツール名は変換しない。本文に「今回の指示:」と書かれていても、その文字列で境目を判定しない
 
@@ -631,7 +631,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 10. 端末と画面をまたぐこと: 端末の Codex の設定とログインを、アプリの Codex の実行も使う。アプリは `~/.codex` の設定ファイルを書き換えない (スレッドの設定の `config.projects`)
 11. 並びと数え方: Codex のモデルの選択肢は `model/list` の順に並べる。API プロバイダーの選択肢は「API プロバイダー」の表の順に並べる。Codex の会話の経過時間は、番の `durationMs` の累計にする。プロジェクトのエージェントと API プロバイダーの選択肢は、先頭に「全体の設定と同じ」を置き、続けて個別の値を並べる。モデルの選択肢は「モデルの一覧」の順で、`features/project-settings.md`「設定の項目」に従って先頭に「全体の設定と同じ」を置く
 12. 既存への波及: 変える挙動に頼る箇所と扱いを次に挙げる
-    - `projects.agent` を読む処理は、全体の値を求めてから使う。求めるのは `ConversationStore.projectOptions()` (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、会話の行の作成と実行を開くときのモデル)、`src/server/modules/workspace/adapter/project-repository.ts` の `settings()` (`GET /api/projects/:id` が返す値)、`src/server/modules/settings/adapter/dependencies.ts` の `defaultAgent()` と `src/runner/modules/flow/adapter/lesson-repository.ts` の `agent()` (全体の設定のエージェントを読む。`features/improvements.md`「改善の設定」) である。自動フローはプロジェクトのエージェントを読まず、会話の行 (写した値) から読むので変えない。`src/server/modules/workspace/usecase/update-project.ts` は、`PATCH` で届いた値と保存済みの値を比べる照合 (`expectedAgent`) では保存済みの列の値で比べ、保存する値の組み合わせの検査では求めた値を使う
+    - `projects.agent` を読む処理は、全体の値を求めてから使う。求めるのは `ConversationStore.projectOptions()` (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、会話の行の作成と実行を開くときのモデル)、`src/server/modules/workspace/adapter/project-repository.ts` の `settings()` (`GET /api/projects/:id` が返す値)、`src/server/modules/settings/adapter/dependencies.ts` の `defaultAgent()` と `src/runner/modules/flow/adapter/lesson-repository.ts` の `agent()` (全体の設定のエージェントを読む。`features/improvements.md`「改善の設定」) である。`src/server/modules/workspace/usecase/update-project.ts` は、`PATCH` で届いた値と保存済みの値を比べる照合 (`expectedAgent`) では保存済みの列の値で比べ、保存する値の組み合わせの検査では求めた値を使う
     - `src/shared/agent.ts` の `agentSchema` と `apiProviderSchema` は、保存する値の検査に使う。`src/shared/api/project.ts` の `projectSettingsFields` で、`agent`・`apiProvider`・`model` に `.nullable()` を付け、`GET /api/projects/:id` と `PATCH /api/projects/:id` でだけ null を許す。`conversations` の `agent` は null を許さない
     - 画面では「全体の設定と同じ」の選択肢の `value` を `"inherit"` にし、API へは null を送る。`src/front/components/settings/project-setting-values.ts` の `toPatch` で直す
     - エージェントか API プロバイダーを変えるときは、`expectedAgent` と `expectedApiProvider` を必ず送る。null を送るときも同じにする。`src/front/components/settings/project-details.ts` の保存の処理に、null のための分岐が要る
@@ -647,7 +647,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | （US-088）Codex の会話で AI がコマンドを実行してファイルを書き換えると、会話にツールの行と差分が Claude Code の会話と同じ形で並ぶ | 単体 |
 | （US-088）許可の扱いを毎回確認するにした Codex のプロジェクトで AI がファイルを書き換えようとすると、許可の確認が出て、拒否するとファイルは書き換わらない | 単体 |
 | （US-088）Codex の会話で AI が選択式の質問をすると、質問が会話に出て、答えると AI が続きを行う | 単体 |
-| （US-088）Codex の会話で AI がアプリのツールで issue を作ると、issue が作られ、工程の知らせも Claude Code の会話と同じに届く | 単体 |
+| （US-088）Codex の会話で AI がアプリのツールで工程を知らせると、工程が記録され、Claude Code の会話と同じに届く | 単体 |
 | （US-088）Codex の会話から分岐したスレッドは、元の会話の文脈を持って Codex で動く | 単体 |
 | （US-088）Codex の会話で送った発言を取り消すと、AI の文脈からもその発言が消える | 単体 |
 | （US-088）ハーネスを設定すると、Codex の会話にもその版のスキルが渡り、端末用に入れたハーネスのスキルは止められる | 単体 |
@@ -675,7 +675,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | （US-094）キーか定義が無いために DeepSeek Harness で使えない API プロバイダーは、選択肢に出るが選べず、使えない理由が分かる | 単体 |
 | （US-094）DeepSeek Harness の会話で、会話の設定から API プロバイダーを Ollama Cloud に替えると、引き継ぎの案内は出ず、次の指示から同じ会話の文脈のまま新しい接続先で AI が動く | 結合 |
 | （US-094）Claude Code か Codex の会話の設定では、API プロバイダーの行に Anthropic か OpenAI が読み取り専用で出る | 単体 |
-| （US-094）エージェントを DeepSeek Harness にしたプロジェクトで issue を作ると、精査・設計・実装の AI が DeepSeek Harness で動く | 結合 |
+| （US-094）エージェントを DeepSeek Harness にしたプロジェクトで会話を始めると、その会話の AI が DeepSeek Harness で動く | 結合 |
 | （US-094）DeepSeek Harness の会話からストックの質問を送ると、元の会話と同じエージェントと API プロバイダーで、直近の発言を受け取ったスレッドが始まる | 結合 |
 | （US-094）DeepSeek Harness の会話で送った発言を取り消そうとすると、取り消せないことが分かり、発言は AI に届いたまま残る | 単体 |
 | （US-094）DeepSeek Harness の会話で作業場所を切り替えて指示を送ると、作業場所が変わったことを示す区切りが出て、直近の発言を受け取った新しい DeepSeek Harness の会話で AI が続ける | 結合 |

@@ -5,7 +5,7 @@
 
 ## 何を作るか
 
-DeepSeek Harness を 3 つめのエージェントとして動かす機能である。開発者が始めた会話でも、精査・設計・実装の自動フローでも使える。接続先の API プロバイダーは、DGX Spark・Ollama Cloud・DeepSeek Cloud から選ぶ。
+DeepSeek Harness を 3 つめのエージェントとして動かす機能である。開発者が始めた会話でも、スレッドでも使える。接続先の API プロバイダーは、DGX Spark・Ollama Cloud・DeepSeek Cloud から選ぶ。
 
 **使う人**: 開発者
 
@@ -89,7 +89,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 - 会話の開始・再開時と API プロバイダーの切り替え時に、ランナーはモデルを選んでから推論の強度を設定する。強度を省くと、接続先によっては推論が無効になるためである
 - 選んだモデルの `configOptions` で `reasoning_effort` の候補に `max` があれば、指示を送る前に `session/set_config_option` で `max` を指定する。すでに `max` の場合や、候補に `max` がない場合は、現在の設定をそのまま使う
 - 再開で `cwd` が dsh の会話を作ったときの作業ディレクトリと違うと、dsh は再開を断る。そのためランナーは、`init` を受けて `session_id` を保存するときに、そのときの `cwd` を `conversations.session_cwd` に保存する
-- ランナーは dsh の会話の実行を開く前に、会話の直列処理の中で `session_cwd` と現在の `cwd` を比べる。比べるのは、`session_id` と `session_cwd` がどちらもあるときだけである。`session_cwd` が現在の `cwd` と違えば、`session_id` と `session_cwd` を空にする。同じトランザクションで区切りの記録 `session_restarted` (`features/runtime.md`「会話の記録の種類」) を書き、新しい会話を始める。作業ディレクトリを変える経路 (開発者の作業場所の切り替え、自動フローが用意した worktree、消した worktree の作り直し) を問わず、この 1 か所で扱う
+- ランナーは dsh の会話の実行を開く前に、会話の直列処理の中で `session_cwd` と現在の `cwd` を比べる。比べるのは、`session_id` と `session_cwd` がどちらもあるときだけである。`session_cwd` が現在の `cwd` と違えば、`session_id` と `session_cwd` を空にする。同じトランザクションで区切りの記録 `session_restarted` (`features/runtime.md`「会話の記録の種類」) を書き、新しい会話を始める。作業ディレクトリを変える経路 (開発者の作業場所の切り替え、消した worktree の作り直し) を問わず、この 1 か所で扱う
 - 新しい会話の最初の指示には、エージェントを切り替えたときと同じ規則で、`session_restarted` より前の直近の発言を引用として添える (`features/agent.md`「切り替え先へ渡す発言」)
 - ここまでは前の要求の応答を待ってから次を送る。それより後の要求 (`session/prompt`、`session/cancel`) は、ほかの要求の応答を待たずに送る
 - 1 行 1 件の JSON を読み、要求・応答・知らせに分ける。知らない知らせは読み飛ばす。読めない行は `warn` のログに残して読み飛ばす
@@ -118,7 +118,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 - キーの値は層に書かない。dsh は、起動時の環境変数、`~/.dsh/.credentials.yaml`、作業ディレクトリの `.env`、`~/.dsh/.env` の順にキーを探す
 
 決定: 追加の指示は、システムプロンプトの末尾に足す設定 (`personaSuffix`) で渡す
-理由: ACP の `session/new` は作業ディレクトリと MCP サーバーしか受けず、指示を渡す欄が無い。この設定なら、ハーネスの文、判断の求め方、計画と履歴のツールの指示、自動フローの指示を、再開のたびにシステムプロンプトとして渡せる
+理由: ACP の `session/new` は作業ディレクトリと MCP サーバーしか受けず、指示を渡す欄が無い。この設定なら、ハーネスの文、判断の求め方、計画と履歴のツールの指示、工程と PR の指示を、再開のたびにシステムプロンプトとして渡せる
 採らなかった案: 最初の指示の前に追加の指示を置く (会話の記録に残り、再開したあとに古い指示が読まれる)
 
 決定: 接続先の定義は開発者の dsh の設定に任せ、アプリの層には既定の接続先とキーの名前だけを書く
@@ -279,7 +279,7 @@ dsh のサブエージェントの記録は、fork の dsh が ACP の知らせ�
 
 1. ランナーは、実行ごとに接続用の一時トークンを発行し、呼び出し元の会話に結び付ける
 2. `session/new` と `session/resume` の `mcpServers` に、stdio の中継 (`command` はランナーの Node.js の絶対パス、`args` は中継の入口、`env` にソケットのパスとトークン) を渡す。中継の入口と IPC は `features/agent.md`「Codex で計画のツールを渡す」と同じものを使う
-3. 中継が公開するのは、その会話の種類に渡すアプリのツール (`features/issue.md`「AI に渡すツール」) のすべてである。呼び出し時にも同じ条件を確かめる
+3. 中継が公開するのは、その会話の種類に渡すアプリのツール (`features/conversation.md`「AI に渡すツール」) のすべてである。呼び出し時にも同じ条件を確かめる
 4. 会話の記録には、呼び出しを `mcp__sukuna__<名前>` で写す。指示の文のツール名は置き換えない
 
 決定: dsh には、アプリのツールをすべて 1 つの MCP サーバー `sukuna` で渡す
@@ -314,7 +314,7 @@ dsh のサブエージェントの記録は、fork の dsh が ACP の知らせ�
 - dsh は `customSkillDirs` のスキルを接頭辞の無い名前で読む (FEASIBILITY.md「PoC 結果 > dsh-skill-dirs」)。ハーネスの追加の指示は `features/harness.md`「ハーネスの追加の指示」の dsh 向けの文を使う
 - 端末用のハーネスのスキル (`~/.dsh/skills`、`~/.agents/skills` に置いたもの) は止めない。dsh は、同じ名前なら渡したハーネスのスキルを先に使う。プロジェクトの根の `.dsh/skills`・`.agents/skills` に同じ名前があれば、そちらが先になる
 - `init` の `plugins` には、ランタイムのディレクトリの `skills/` に `SKILL.md` が 1 つ以上あれば `{ name: OpenParams.harness.name, path: <ランタイムのディレクトリ>, version: OpenParams.harness.version }` を入れる。dsh が実際に読み込んだかは確かめない。使った版の記録は `features/harness.md`「使った版の記録」に従う
-- 自動フローの指示は、スキルを「Skill ツールで読み込んでください」と書く。dsh ではスキルのツールの名前が `skill` なので、dsh 向けのハーネスの追加の指示で読み替えを伝える (`features/harness.md`「ハーネスの追加の指示」)
+- 工程と PR の指示 (追加の指示) は、スキルを「Skill ツールで読み込んでください」と書く。dsh ではスキルのツールの名前が `skill` なので、dsh 向けのハーネスの追加の指示で読み替えを伝える (`features/harness.md`「ハーネスの追加の指示」)
 - サブエージェントは、ハーネスが生成したプリセットの層 `<ランタイムのディレクトリ>/presets.patch.yml` を `--patch` で渡して動かす。この層は、プリセットの登録簿、サブエージェントごとのプリセット、`subagent` ツールで選べるプリセットの一覧を持つ。AI は `subagent` ツールの `agent_preset` に名前 (例: `review-impl`) を指定して起動する (FEASIBILITY.md「PoC 結果 > dsh-presets」)
 - プリセットの層は sukuna の層より前に渡す。sukuna の層は、プリセットの層と同じ行を書かない
 - 端末の dsh は、ハーネスの行を `acp` 以外のプロファイルの層に書く (skanehira/harness の `docs/DESIGN.md`「ランタイムへの配り方」)。`acp` のプロファイルには端末用のハーネスが入らないので、sukuna が渡すプリセットと重ならない
@@ -497,7 +497,7 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 | （US-094）設定の画面の「全体」タブで DeepSeek Harness の置き場所を書くと、ビルド済みなら版が出て、ビルドしていなければビルドの案内が出る | 単体 |
 | （US-094）DeepSeek Harness の会話で AI がコマンドを実行してファイルを書き換えると、会話にツールの行と差分が Claude Code の会話と同じ形で並ぶ | 単体 |
 | （US-094）許可の扱いを毎回確認するにした DeepSeek Harness のプロジェクトで AI がファイルを書き換えようとすると、許可の確認が出て、拒否するとファイルは書き換わらない | 単体 |
-| （US-094）DeepSeek Harness の会話で AI がアプリのツールで質問や issue の作成をすると、Claude Code の会話と同じに質問が出て issue が作られる | 単体 |
+| （US-094）DeepSeek Harness の会話で AI がアプリのツールで質問を渡すと、Claude Code の会話と同じに質問が出る | 単体 |
 | （US-094）ハーネスを設定すると、DeepSeek Harness の会話にもその版のスキルが渡る | 単体 |
 | （US-094）DeepSeek Harness の会話を止めてから続きを送ると、同じ会話の文脈で AI が続ける | 単体 |
 | （US-094）DeepSeek Harness の会話の題名は、Claude Code を呼ばずに DeepSeek Harness で作られる | 単体 |
