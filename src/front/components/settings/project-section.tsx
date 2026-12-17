@@ -272,6 +272,7 @@ export function useProjectSection(
   const missing = selectedId !== null && (!id || detailMissing);
   const project = missing ? undefined : (data?.project ?? undefined);
   const agent = project?.agent;
+  const apiProvider = project?.apiProvider ?? null;
   const {
     data: models,
     error: modelError,
@@ -429,8 +430,11 @@ export function useProjectSection(
         ]
       : [{ action: registerAction, label: registerTitle }],
     providerNotes:
-      agent === "dsh" && !modelError
-        ? models?.apiProviders.filter((p) => !p.available).map((p) => providerUnavailable(p.id))
+      agent === "dsh" &&
+      !modelError &&
+      apiProvider &&
+      models?.apiProviders.some((p) => p.id === apiProvider && !p.available)
+        ? [providerUnavailable(apiProvider)]
         : [],
     notes: [
       ...(data?.modelConfirmationFailed

@@ -2153,11 +2153,7 @@ it("DeepSeek Harness の接続先で使えない候補は理由を出して選�
   expect(
     await screen.findByRole("menuitemradio", { name: "Ollama Cloud (使えません)" }),
   ).toBeDisabled();
-  expect(
-    screen.getByText(
-      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
-    ),
-  ).toBeVisible();
+  expect(screen.queryByText(/を使えません。キーが未設定か/)).toBeNull();
   await app.press("j");
   await app.press("Enter");
   await waitFor(() =>
@@ -2171,6 +2167,32 @@ it("DeepSeek Harness の接続先で使えない候補は理由を出して選�
     "DeepSeek Harness の既定",
     "Cloud V3",
   ]);
+});
+
+it("使えない接続先が選ばれているときだけ、使えない理由をプロバイダーの下に出す", async () => {
+  await setup(
+    [{ ...first, agent: "dsh", apiProvider: "ollama-cloud", model: "v4" }],
+    "/settings",
+    undefined,
+    {
+      dsh: { path: "/dsh", status: "ready", version: "1.0" },
+      models: async () =>
+        Response.json({
+          models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
+          apiProviders: [
+            { id: "spark", available: true },
+            { id: "ollama-cloud", available: false },
+            { id: "deepseek-cloud", available: true },
+          ],
+        }),
+    },
+  );
+  expect(
+    await screen.findByText(
+      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/DeepSeek Cloud を使えません|DGX Spark を使えません/)).toBeNull();
 });
 
 it("使える接続先がないときは候補に留まり、Enter で保存せず Esc や Tab で閉じられる", async () => {
