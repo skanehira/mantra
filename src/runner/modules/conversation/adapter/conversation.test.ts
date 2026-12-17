@@ -3503,3 +3503,28 @@ it.each(["番号指定", "IDのみ"] as const)(
     ).toMatchObject({ code: "not_found" });
   },
 );
+
+it("DeepSeek Harness が許可待ちで終了したら保留を拒否し、遅れた許可を受け付けない", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  f.database.sqlite
+    .prepare("UPDATE conversations SET agent='dsh',api_provider='spark' WHERE id=?")
+    .run(id);
+  await f.runtime.send(id, send("run"));
+  const decision = vi.fn();
+  void agent.opened[0]!.onPermission({ requestId: "p", toolName: "Write", input: {} }).then(
+    decision,
+  );
+  await f.until(id, () => f.store.get(id)?.runState === "waiting_permission");
+  agent.outputs[0]!.push(turnEnd("error_during_execution"));
+  agent.outputs[0]!.close();
+  await f.until(id, () => f.store.get(id)?.runState === "failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  const late = await f.runtime.permission(id, "p", { behavior: "allow" });
+  expect([decision.mock.calls, late.isErr()]).toEqual([
+    [[{ behavior: "deny", message: "DeepSeek Harness の実行は終了しました。" }]],
+    true,
+  ]);
+});
