@@ -14,6 +14,11 @@ export const stockSendSchema = z.strictObject({
   expectedAgentRevision: agentRevisionSchema.optional(),
 });
 export type StockSendInput = z.infer<typeof stockSendSchema>;
+export const stockImageIdSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+export const stockImagesSchema = z.array(stockImageIdSchema).max(20);
+export type StockImages = z.infer<typeof stockImagesSchema>;
+export const missingStockImageMessage = (kind: "question" | "instruction") =>
+  `画像が見つからないため、${kind === "question" ? "質問" : "指示"}を送れませんでした。画像を添付し直して、もう一度送ってください`;
 export const stockSendResponseSchema = z.strictObject({
   instructions: z.strictObject({
     count: z.number().int().nonnegative(),
@@ -26,12 +31,23 @@ export const stockSendResponseSchema = z.strictObject({
         stockId: z.string(),
         ok: z.literal(false),
         error: z.strictObject({
-          code: z.enum(["no_session", "fork_failed"]),
+          code: z.enum(["no_session", "fork_failed", "missing_image"]),
           message: z.string(),
         }),
       }),
     ]),
   ),
+  failedInstructions: z
+    .array(
+      z.strictObject({
+        stockId: z.string(),
+        error: z.strictObject({
+          code: z.literal("missing_image"),
+          message: z.string(),
+        }),
+      }),
+    )
+    .optional(),
 });
 export type StockSendResponse = z.infer<typeof stockSendResponseSchema>;
 
@@ -40,7 +56,10 @@ const textWithin = (min: number, max: number) =>
     const length = Array.from(text).length;
     return length >= min && length <= max;
   });
-export const stockTextSchema = textWithin(1, 10_000);
+export const stockTextSchema = textWithin(0, 10_000);
+export const requiredStockTextSchema = stockTextSchema.refine((text) => text.length > 0, {
+  message: "本文は 1 文字以上にしてください",
+});
 const mode = z.enum(["char", "line", "block"]);
 const base = { mode, text: textWithin(0, 20_000) };
 const position = { line: z.number().int().positive(), col: z.number().int().nonnegative() };
@@ -89,14 +108,22 @@ export const quoteSchema = z.discriminatedUnion("kind", [
 export type Quote = z.infer<typeof quoteSchema>;
 export const stockStateSchema = z.enum(["stocked", "sent", "cancelled"]);
 export type StockState = z.infer<typeof stockStateSchema>;
-export const addStockSchema = z.strictObject({
-  kind: z.enum(["question", "instruction"]),
-  text: stockTextSchema,
-  quote: quoteSchema,
-});
-export type AddStockInput = z.infer<typeof addStockSchema>;
+export const addStockSchema = z
+  .strictObject({
+    kind: z.enum(["question", "instruction"]),
+    text: stockTextSchema,
+    quote: quoteSchema,
+    images: stockImagesSchema.default([]),
+  })
+  .refine((input) => input.text.length > 0 || input.images.length > 0);
+export type AddStockInput = z.input<typeof addStockSchema>;
+export type AddStockParams = z.output<typeof addStockSchema>;
 export const patchStockSchema = z.union([
-  z.strictObject({ text: stockTextSchema }),
+  z
+    .strictObject({ text: stockTextSchema, images: stockImagesSchema.optional() })
+    .refine(
+      (input) => input.text.length > 0 || (input.images !== undefined && input.images.length > 0),
+    ),
   z.strictObject({ state: z.literal("stocked") }),
 ]);
 export const threadProposalSequenceHeader = "X-Sukuna-Proposal-Seq";
@@ -105,7 +132,7 @@ export const finishThreadSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("propose") }),
   z.strictObject({
     action: z.literal("stock"),
-    text: stockTextSchema.refine((text) => text.trim().length > 0),
+    text: requiredStockTextSchema.refine((text) => text.trim().length > 0),
   }),
 ]);
 export type FinishThreadInput = z.infer<typeof finishThreadSchema>;
@@ -120,6 +147,7 @@ export const stockItemSchema = z.strictObject({
   conversationId: z.string(),
   kind: z.enum(["question", "instruction"]),
   text: z.string(),
+  images: stockImagesSchema,
   quote: quoteSchema,
   state: stockStateSchema,
   stale: z.boolean(),

@@ -1,6 +1,6 @@
 import type { Result } from "neverthrow";
 import type {
-  AddStockInput,
+  AddStockParams,
   Quote,
   StockItem,
   StockState,
@@ -8,6 +8,7 @@ import type {
   StockSendInput,
   StockSendResponse,
 } from "../../../../shared/stock";
+export type StockUpdate = { text?: string; images?: string[] };
 import type { StockSendIpcInput } from "../../../../shared/ipc";
 import type { FileContentResponse } from "../../../../shared/files";
 export type StockError = {
@@ -32,12 +33,13 @@ export interface StockRepositoryPort {
   conversation(id: string): Result<StockConversation | undefined, StockError>;
   list(id: string): Result<StockRecord[], StockError>;
   get(id: string): Result<StockRecord | undefined, StockError>;
-  add(id: string, conversationId: string, input: AddStockInput): Result<StockRecord, StockError>;
+  add(id: string, conversationId: string, input: AddStockParams): Result<StockRecord, StockError>;
   update(
     id: string,
     from: StockState,
     to: StockState,
-    text?: string,
+    change?: StockUpdate,
+    fromImages?: string[],
   ): Result<StockRecord | undefined, StockError>;
   threads(id: string): Result<ThreadRecord[], StockError>;
   finishTransaction<T>(operation: (store: ThreadFinishStore) => T): Result<T, StockError>;

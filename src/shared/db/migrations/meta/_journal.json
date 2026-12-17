@@ -232,6 +232,13 @@
       "when": 1797498987759,
       "tag": "0032_zippy_clea",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797513617729,
+      "tag": "0033_even_champions",
+      "breakpoints": true
     }
   ]
 }

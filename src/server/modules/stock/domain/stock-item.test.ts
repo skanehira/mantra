@@ -50,9 +50,58 @@ describe("ストックの入力と状態", () => {
   });
   it.each([0, 1, 10_000, 10_001])("本文 %i 文字の境界を検査する", (length) => {
     expect(
-      addStockSchema.safeParse({ kind: "instruction", text: "あ".repeat(length), quote: terminal })
-        .success,
-    ).toBe(length >= 1 && length <= 10_000);
+      addStockSchema.safeParse({
+        kind: "instruction",
+        text: "あ".repeat(length),
+        quote: terminal,
+        images: ["01J00000000000000000000001"],
+      }).success,
+    ).toBe(length <= 10_000);
+  });
+  it("本文が空でも画像が 1 枚あれば受け付け、本文も画像も空なら拒む", () => {
+    const image = "01J00000000000000000000001";
+    expect({
+      emptyTextWithImage: addStockSchema.safeParse({
+        kind: "question",
+        text: "",
+        quote: terminal,
+        images: [image],
+      }).success,
+      emptyTextWithoutImage: addStockSchema.safeParse({
+        kind: "question",
+        text: "",
+        quote: terminal,
+        images: [],
+      }).success,
+    }).toEqual({ emptyTextWithImage: true, emptyTextWithoutImage: false });
+  });
+  it("省略した images は空の配列になる", () => {
+    expect(
+      addStockSchema.parse({ kind: "instruction", text: "a", quote: terminal }).images,
+    ).toEqual([]);
+  });
+  it.each([20, 21])("件の画像は %i 枚の境界で受け付けを決める", (count) => {
+    const images = Array.from(
+      { length: count },
+      (_, index) => `01J000000000000000000000${String(index).padStart(2, "0")}`,
+    );
+    expect(
+      addStockSchema.safeParse({ kind: "instruction", text: "a", quote: terminal, images }).success,
+    ).toBe(count <= 20);
+  });
+  it.each([
+    { images: ["not-ulid"] },
+    { images: ["01J00000000000000000000001", ""] },
+    { images: [42] },
+  ])("画像の識別子の形が違うと拒む ($images)", ({ images }) => {
+    expect(
+      addStockSchema.safeParse({
+        kind: "instruction",
+        text: "a",
+        quote: terminal,
+        images,
+      }).success,
+    ).toBe(false);
   });
   it.each([20_000, 20_001])("引用の文 %i 文字の境界を検査する", (length) => {
     expect(
@@ -65,12 +114,33 @@ describe("ストックの入力と状態", () => {
   });
   it.each([
     { text: "" },
+    { text: "", images: [] },
     { text: "a", state: "stocked" },
     { state: "sent" },
     {},
     { text: "a", quote: terminal },
+    {
+      text: "a",
+      images: Array.from(
+        { length: 21 },
+        (_, i) => `01J000000000000000000000${String(i).padStart(2, "0")}`,
+      ),
+    },
+    { text: "a", images: ["bad"] },
   ])("編集と復元の入力を混ぜられない (%j)", (input) => {
     expect(patchStockSchema.safeParse(input).success).toBe(false);
+  });
+  it("編集では本文が空でも画像があれば受け付け、images を省略できる", () => {
+    const image = "01J00000000000000000000001";
+    expect({
+      emptyTextWithImage: patchStockSchema.safeParse({ text: "", images: [image] }).success,
+      textOnly: patchStockSchema.parse({ text: "a" }),
+      withImages: patchStockSchema.parse({ text: "a", images: [image] }),
+    }).toEqual({
+      emptyTextWithImage: true,
+      textOnly: { text: "a" },
+      withImages: { text: "a", images: [image] },
+    });
   });
   it.each(["stocked", "sent", "cancelled"] as const)("%s から許された操作だけが通る", (state) => {
     expect(

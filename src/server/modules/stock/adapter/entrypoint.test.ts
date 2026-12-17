@@ -113,6 +113,7 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
       conversationId: "c",
       kind: "question",
       text: "質問",
+      images: [],
       quote,
       state: "stocked",
       stale: false,

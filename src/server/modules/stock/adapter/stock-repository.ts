@@ -18,6 +18,7 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
     conversationId: stock.conversationId,
     kind: stock.kind,
     text: stock.text,
+    images: stock.images,
     quote: quoteSchema.parse(JSON.parse(stock.quote ?? "null")),
     state: stock.state,
     sentAt: stock.sentAt,
@@ -85,19 +86,33 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
           .values({
             id,
             conversationId,
-            ...input,
+            kind: input.kind,
+            text: input.text,
+            images: input.images,
             quote: JSON.stringify(input.quote),
             state: "stocked",
           })
           .run();
         return read(id)!;
       }),
-    update: (id, from, to, text) =>
+    update: (id, from, to, change, fromImages) =>
       guard(() => {
         const updated = database()
           .update(stockItems)
-          .set({ state: to, ...(text === undefined ? {} : { text }) })
-          .where(and(eq(stockItems.id, id), eq(stockItems.state, from)))
+          .set({
+            state: to,
+            ...(change?.text === undefined ? {} : { text: change.text }),
+            ...(change?.images === undefined ? {} : { images: change.images }),
+          })
+          .where(
+            and(
+              eq(stockItems.id, id),
+              eq(stockItems.state, from),
+              ...(change?.images === undefined || fromImages === undefined
+                ? []
+                : [sql`${stockItems.images} = ${JSON.stringify(fromImages)}`]),
+            ),
+          )
           .returning({ id: stockItems.id })
           .get();
         return updated === undefined ? undefined : read(id);

@@ -374,6 +374,10 @@ export const stockItems = sqliteTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     kind: text("kind").$type<StockKind>().notNull(),
     text: text("text").notNull(),
+    images: text("images", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     quote: text("quote"),
     state: text("state").$type<StockState>().notNull(),
     sentAt: integer("sent_at"),
