@@ -62,6 +62,8 @@ function implConversation(values: Partial<InboxConversation> = {}): InboxConvers
     closedAt: null,
     stage: null,
     stageChangedAt: null,
+    pullRequests: [],
+    stageEvents: [],
     backgroundWait: null,
     backgroundTasks: 0,
     events: [],
@@ -71,6 +73,23 @@ function implConversation(values: Partial<InboxConversation> = {}): InboxConvers
 }
 function chatConversation(id: string, values: Partial<InboxConversation>): InboxConversation {
   return implConversation({ id, kind: "chat", issueId: null, title: id, ...values });
+}
+function pullRequest(
+  values: Partial<InboxConversation["pullRequests"][number]>,
+): InboxConversation["pullRequests"][number] {
+  return {
+    url: "https://github.com/o/r/pull/12",
+    number: 12,
+    state: "open",
+    isDraft: false,
+    reviewDecision: "",
+    reviewRequested: false,
+    checks: "none",
+    mergedAt: null,
+    headCommit: "abc",
+    fetchError: "",
+    ...values,
+  };
 }
 function project(values: Partial<InboxProject>): InboxProject {
   return {
@@ -107,6 +126,8 @@ function card(number: number, values: Partial<InboxCard>): InboxCard {
     progress: null,
     tree: null,
     waitingAlive: null,
+    pullRequests: null,
+    mergedAt: null,
     children: null,
     keptWorktree: null,
     issue: { number, state: "done", stopReason: null },
@@ -416,7 +437,7 @@ describe("ボードの組み立て", () => {
               chatConversation("closed-impl", {
                 closedAt: 50,
                 lastActivityAt: 40,
-                stage: "review",
+                stage: "impl_review",
                 stageChangedAt: 30,
               }),
             ],
@@ -462,6 +483,128 @@ describe("ボードの組み立て", () => {
         status: "子の完了を待つ",
         children: { closed: 2, total: 3 },
         issue: { number: 1, state: "ready", stopReason: null },
+      }),
+    ]);
+  });
+  it("開いた PR を持つ会話のカードは、工程が PR なので実装中カラムに待ちとして出て、PR の段階の行を持つ", async () => {
+    const board = await buildInbox(
+      {
+        flowPaused: false,
+        projects: [
+          project({
+            conversations: [
+              chatConversation("pr-open", {
+                runState: "idle",
+                stage: "implement",
+                pullRequests: [pullRequest({ checks: "running" })],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "implementing")?.cards).toEqual([
+      card(0, {
+        key: "conversation:pr-open",
+        kind: "conversation",
+        id: "pr-open",
+        title: "会話: pr-open",
+        sign: "waiting",
+        section: "working",
+        reason: "pr_waiting",
+        status: "PR #12 · CI の実行中",
+        pullRequests: "PR #12 · CI の実行中",
+        stage: null,
+        issue: null,
+      }),
+    ]);
+  });
+  it("すべて merge された PR を持つ閉じていない会話のカードは、完了カラムに完了として出て、merge の時刻を持つ", async () => {
+    const board = await buildInbox(
+      {
+        flowPaused: false,
+        projects: [
+          project({
+            conversations: [
+              chatConversation("merged", {
+                runState: "idle",
+                stage: "implement",
+                pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
+                stageEvents: [{ stage: "merged", at: 5_000 }],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "done")?.cards).toEqual([
+      card(0, {
+        key: "conversation:merged",
+        kind: "conversation",
+        id: "merged",
+        title: "会話: merged",
+        sign: "done",
+        section: null,
+        reason: null,
+        mergedAt: 5_000,
+        issue: null,
+      }),
+    ]);
+  });
+  it("PR を残したまま閉じた会話のカードは、完了カラムに出て、PR の段階の行を持つ", async () => {
+    const board = await buildInbox(
+      {
+        flowPaused: false,
+        projects: [
+          project({
+            conversations: [
+              chatConversation("closed-pr", {
+                closedAt: 40,
+                stage: "implement",
+                pullRequests: [pullRequest({ checks: "running" })],
+              }),
+              chatConversation("closed-merged", {
+                closedAt: 40,
+                stage: "implement",
+                pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
+                stageEvents: [{ stage: "merged", at: 5_000 }],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "done")?.cards).toEqual([
+      card(0, {
+        key: "conversation:closed-pr",
+        kind: "conversation",
+        id: "closed-pr",
+        title: "会話: closed-pr",
+        sign: "done",
+        section: null,
+        reason: null,
+        pullRequests: "PR #12 · CI の実行中",
+        closedAt: 40,
+        issue: null,
+      }),
+      card(0, {
+        key: "conversation:closed-merged",
+        kind: "conversation",
+        id: "closed-merged",
+        title: "会話: closed-merged",
+        sign: "done",
+        section: null,
+        reason: null,
+        pullRequests: "PR #12 · merge 済み",
+        closedAt: 40,
+        mergedAt: null,
+        issue: null,
       }),
     ]);
   });

@@ -1,9 +1,14 @@
 import { setTimeout } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { and, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { conversations, stockItems } from "../../../../shared/db/schema";
+import {
+  conversationPullRequests,
+  conversationStageEvents,
+  conversations,
+  stockItems,
+} from "../../../../shared/db/schema";
 import { STOCK_SEND_SETTLEMENT_TIMEOUT_MS } from "../../../../shared/ipc";
 import { stockSendOperation, stockSendReceipt } from "../../../../shared/stock-send-receipts";
 import { readAgentRevision } from "../../../../shared/conversation/sqlite-agent-switch";
@@ -81,6 +86,45 @@ function settle(
         .set({ closedAt: null })
         .where(and(eq(conversations.id, id), eq(conversations.closedAt, closedAt)))
         .run().changes === 1;
+    if (reopened) {
+      const events = tx
+        .select({ stage: conversationStageEvents.stage })
+        .from(conversationStageEvents)
+        .where(eq(conversationStageEvents.conversationId, id))
+        .orderBy(desc(conversationStageEvents.seq))
+        .all();
+      const prs = tx
+        .select({ state: conversationPullRequests.state })
+        .from(conversationPullRequests)
+        .where(eq(conversationPullRequests.conversationId, id))
+        .all();
+      const counted = prs.filter((pr) => pr.state !== "closed" && pr.state !== "not_found");
+      const stage =
+        counted.length === 0
+          ? "reply"
+          : counted.every((pr) => pr.state === "merged")
+            ? "merged"
+            : "pr";
+      const last = events[0]?.stage ?? "reply";
+      if (last !== stage) {
+        const row = tx
+          .select({ seq: conversationStageEvents.seq })
+          .from(conversationStageEvents)
+          .where(eq(conversationStageEvents.conversationId, id))
+          .orderBy(desc(conversationStageEvents.seq))
+          .limit(1)
+          .get();
+        tx.insert(conversationStageEvents)
+          .values({
+            conversationId: id,
+            seq: (row?.seq ?? 0) + 1,
+            stage,
+            trigger: "reopen",
+            at: Date.now(),
+          })
+          .run();
+      }
+    }
     return { recovered: saved?.response ?? null, reopened, stageCleared };
   });
 }

@@ -1,6 +1,10 @@
 import { err, ok, type Result } from "neverthrow";
 import { lastActionInTurn } from "../../../../shared/activity/last-action";
-import { resolveStage, type ActivityEvent } from "../../../../shared/activity/stage";
+import {
+  decideConversationStage,
+  resolveStage,
+  type ActivityEvent,
+} from "../../../../shared/activity/stage";
 import type { ProgressResponse } from "../../../../shared/progress/schema";
 import type {
   ProgressConversation,
@@ -31,11 +35,25 @@ export async function assembleProgress(
   issue?: { state: string; events: readonly ActivityEvent[] },
 ): Promise<ProgressResponse> {
   const { turnStartedAt, ...action } = lastActionInTurn(events, conversation.cwd);
+  const decided = decideConversationStage({
+    conversation: {
+      kind: conversation.kind,
+      stage: conversation.stage,
+      stageChangedAt: conversation.stageChangedAt,
+      closedAt: conversation.closedAt,
+    },
+    pullRequests: conversation.pullRequests,
+    stageEvents: conversation.stageEvents,
+  });
   const stage = resolveStage({
     issueState: issue?.state ?? null,
     events: issue?.events ?? [],
     turnStartedAt,
-    conversation: { stage: conversation.stage, changedAt: conversation.stageChangedAt },
+    conversation: {
+      stage: conversation.stage,
+      changedAt: conversation.stageChangedAt,
+      ...(conversation.kind === "chat" ? { conversationStage: decided } : {}),
+    },
   });
   const read = deps.repository.readTimelineSnapshot((reader) => reader.timeline(conversation.id));
   const timeline = read.isOk() ? replayTimeline(read.value) : null;

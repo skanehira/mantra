@@ -1,7 +1,10 @@
 import { ok } from "neverthrow";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
-import { SqliteConversationStore } from "../../../../runner/modules/conversation/adapter/sqlite-conversation-store";
 import { registerStageTool } from "../../../../runner/modules/conversation/adapter/stage-tool";
+import { createGhPullRequests } from "../../../../runner/modules/pull-request/adapter/gh-pull-requests";
+import { createSqlitePullRequestStore } from "../../../../runner/modules/pull-request/adapter/sqlite-pull-request-store";
+import { createWatchPullRequests } from "../../../../runner/modules/pull-request/usecase/watch-pull-requests";
+import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
 import { AppToolRegistry } from "../../../../runner/modules/conversation/usecase/app-tool-registry";
 import { openDatabase, type OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -42,9 +45,17 @@ beforeEach(() => {
   );
   for (const id of ["before", "after"]) insert.run(id, home, reportedBeforeClose, closedAt);
   const registry = new AppToolRegistry();
-  registerStageTool(registry, {
-    store: new SqliteConversationStore(runnerDb.sqlite, runnerDb.directories.state),
+  const pullRequests = createWatchPullRequests({
+    store: createSqlitePullRequestStore(runnerDb.sqlite),
+    gh: createGhPullRequests(
+      new ScriptedGh({ responses: [], fallback: { stdout: "", stderr: "", exit_code: 1 } }),
+    ),
     now: () => reportedAfterAcceptance,
+    changed: () => {},
+    log: () => {},
+  });
+  registerStageTool(registry, {
+    report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
     changed: () => {},
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;

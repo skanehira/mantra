@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  conversationPullRequests,
+  conversationStageEvents,
   conversations,
   issues,
   notifications,
@@ -451,6 +453,389 @@ describe("表示と再起動からの通知", () => {
           dismissedAt: null,
         },
       ],
+    ]);
+  });
+});
+
+describe("PR の工程の会話の通知", () => {
+  const f = inboxFixture();
+  function fixture(now = 1000) {
+    let at = now;
+    let id = 0;
+    const hub = new WsHub(f.sqlite, {
+      inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+      now: () => at,
+      id: () => String(++id),
+    });
+    const messages: ServerMessage[] = [];
+    const client = {
+      bufferedAmount: 0,
+      send: (raw: string) => messages.push(serverMessageSchema.parse(JSON.parse(raw))),
+      close: () => {},
+    };
+    hub.add(client);
+    hub.receive(client, { op: "shown", topics: [] });
+    return {
+      hub,
+      at: (value: number) => {
+        at = value;
+      },
+      refresh: (projectId = "p") => hub.inbox([], [], [projectId]),
+      stored: () => f.db.select().from(notifications).all(),
+    };
+  }
+  function prConversation(id: string) {
+    f.conversation(id, {
+      runState: "working",
+      stage: "implement",
+      stageChangedAt: 100,
+      lastActivityAt: 100,
+    });
+    f.db
+      .insert(conversationStageEvents)
+      .values({ conversationId: id, seq: 1, stage: "pr", trigger: "pull_request", at: 100 })
+      .run();
+  }
+  function addPullRequest(
+    conversationId: string,
+    values: Partial<typeof conversationPullRequests.$inferInsert> = {},
+  ) {
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId,
+        url: "https://github.com/o/r/pull/12",
+        source: "reported",
+        number: 12,
+        state: "open",
+        isDraft: false,
+        reviewDecision: "",
+        reviewRequested: false,
+        checks: "running",
+        mergedAt: null,
+        headCommit: "aaa",
+        fetchedAt: 100,
+        fetchError: "",
+        createdAt: 100,
+        ...values,
+      })
+      .run();
+  }
+  const setPr = (values: Partial<typeof conversationPullRequests.$inferInsert>) =>
+    f.db
+      .update(conversationPullRequests)
+      .set(values)
+      .where(eq(conversationPullRequests.conversationId, "c"))
+      .run();
+
+  it("PR の工程の会話は、PR の段階が CI の失敗で指示待ちに入ると、既読でも通知を出す", () => {
+    const x = fixture();
+    prConversation("c");
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", lastSeq: 1, lastReadSeq: 1 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    addPullRequest("c", { checks: "failed" });
+    x.refresh();
+    expect(x.stored().map(({ reason, body }) => ({ reason, body }))).toEqual([
+      { reason: "turn_ended", body: "PR #12 · CI の失敗 · PR を作りました" },
+    ]);
+  });
+
+  it("PR の工程の会話が CI の実行中で pr_waiting のあいだは通知せず、CI が失敗して指示待ちに戻ると通知を出す", () => {
+    const x = fixture();
+    prConversation("c");
+    addPullRequest("c", { checks: "running" });
+    f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+    x.refresh();
+    expect(x.stored()).toEqual([]);
+
+    x.at(2000);
+    setPr({ checks: "failed" });
+    x.refresh();
+    expect(x.stored().map(({ reason, createdAt }) => ({ reason, createdAt }))).toEqual([
+      { reason: "turn_ended", createdAt: 2000 },
+    ]);
+  });
+
+  it("pr_waiting から自分で止めた指示待ちに戻ったときも通知を出す", () => {
+    const x = fixture();
+    prConversation("c");
+    addPullRequest("c", { checks: "running" });
+    f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+    x.refresh();
+    expect(x.stored()).toEqual([]);
+
+    x.at(2000);
+    setPr({ checks: "failed" });
+    f.db
+      .update(conversations)
+      .set({ runState: "stopped", stopReason: "user" })
+      .where(eq(conversations.id, "c"))
+      .run();
+    x.refresh();
+    expect(x.stored().map(({ reason, body }) => ({ reason, body }))).toEqual([
+      { reason: "stopped_by_user", body: "PR #12 · CI の失敗 · 止めました" },
+    ]);
+  });
+
+  it("PR の工程の会話は、同じ PR の段階のまま再起動しても通知し直さない。先頭のコミットが変わると新しい契機として通知する", () => {
+    const x = fixture();
+    prConversation("c");
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", lastSeq: 1, lastReadSeq: 0 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    addPullRequest("c", { checks: "failed", headCommit: "aaa" });
+    x.refresh();
+    expect(x.stored()).toHaveLength(1);
+
+    const restarted = fixture(3000);
+    restarted.refresh();
+    expect(restarted.stored()).toHaveLength(1);
+
+    setPr({ headCommit: "bbb" });
+    const restartedAgain = fixture(4000);
+    restartedAgain.refresh();
+    expect(restartedAgain.stored().map(({ id }) => id)).toEqual(["1", "2"]);
+  });
+
+  it("PR の工程の会話は、いちばん遠い PR の段階か番号が変わると新しい契機として通知し、同じ組のままなら通知し直さない", () => {
+    let nextId = 0;
+    const restart = (now: number) => {
+      let at = now;
+      const hub = new WsHub(f.sqlite, {
+        inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+        now: () => at,
+        id: () => String(++nextId),
+      });
+      const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
+      hub.add(client);
+      hub.receive(client, { op: "shown", topics: [] });
+      return (projectId = "p") => hub.inbox([], [], [projectId]);
+    };
+    const x = fixture();
+    prConversation("c");
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", lastSeq: 1, lastReadSeq: 0 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    addPullRequest("c", { checks: "failed", headCommit: "aaa" });
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "c",
+        url: "https://github.com/o/r/pull/13",
+        source: "reported",
+        number: 13,
+        state: "open",
+        isDraft: false,
+        reviewDecision: "REVIEW_REQUIRED",
+        reviewRequested: false,
+        checks: "passed",
+        mergedAt: null,
+        headCommit: "aaa",
+        fetchedAt: 100,
+        fetchError: "",
+        createdAt: 100,
+      })
+      .run();
+    x.refresh();
+    expect(x.stored().map(({ id }) => id)).toEqual(["1"]);
+
+    restart(1500)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1"]);
+
+    setPr({ checks: "passed", reviewDecision: "REVIEW_REQUIRED" });
+    restart(2000)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1", "2"]);
+
+    restart(2500)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1", "2"]);
+
+    f.db
+      .update(conversationPullRequests)
+      .set({ state: "closed" })
+      .where(eq(conversationPullRequests.number, 12))
+      .run();
+    restart(3000)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1", "2", "3"]);
+  });
+
+  it("いちばん遠い PR の先頭のコミットが変わると、先頭でない PR ではなくその PR の値を照合して通知する", () => {
+    let nextId = 0;
+    const restart = (now: number) => {
+      let at = now;
+      const hub = new WsHub(f.sqlite, {
+        inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+        now: () => at,
+        id: () => String(++nextId),
+      });
+      const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
+      hub.add(client);
+      hub.receive(client, { op: "shown", topics: [] });
+      return (projectId = "p") => hub.inbox([], [], [projectId]);
+    };
+    prConversation("c");
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", lastSeq: 1, lastReadSeq: 0 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    addPullRequest("c", { number: 12, checks: "passed", headCommit: "first" });
+    addPullRequest("c", {
+      number: 13,
+      url: "https://github.com/o/r/pull/13",
+      checks: "failed",
+      headCommit: "aaa",
+    });
+    restart(1000)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1"]);
+
+    restart(1500)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1"]);
+
+    f.db
+      .update(conversationPullRequests)
+      .set({ headCommit: "bbb" })
+      .where(eq(conversationPullRequests.number, 13))
+      .run();
+    restart(2000)("p");
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["1", "2"]);
+  });
+
+  it("pr_waiting から自分で止めた指示待ちに戻った通知は、再起動しても同じ PR の組なら出し直さず、指示待ちに移るとまた通知する", () => {
+    let nextId = 0;
+    const restart = (now: number) => {
+      let at = now;
+      const hub = new WsHub(f.sqlite, {
+        inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+        now: () => at,
+        id: () => String(++nextId),
+      });
+      const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
+      hub.add(client);
+      hub.receive(client, { op: "shown", topics: [] });
+      return {
+        at: (value: number) => {
+          at = value;
+        },
+        refresh: (projectId = "p") => hub.inbox([], [], [projectId]),
+        stored: () => f.db.select().from(notifications).all(),
+      };
+    };
+    const x = restart(1000);
+    prConversation("c");
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 900);
+    f.event("c", 2, "stopped", { reason: "user" }, 950);
+    f.db
+      .update(conversations)
+      .set({ runState: "stopped", stopReason: "user", lastSeq: 2, lastReadSeq: 0 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    addPullRequest("c", { checks: "running" });
+    x.refresh();
+    expect(x.stored()).toEqual([]);
+
+    setPr({ checks: "failed" });
+    x.at(2000);
+    x.refresh();
+    expect(x.stored().map(({ reason }) => reason)).toEqual(["stopped_by_user"]);
+
+    const same = restart(2500);
+    same.refresh();
+    expect(same.stored().map(({ id, reason }) => ({ id, reason }))).toEqual([
+      { id: "1", reason: "stopped_by_user" },
+    ]);
+
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", stopReason: null })
+      .where(eq(conversations.id, "c"))
+      .run();
+    const moved = restart(3000);
+    moved.refresh();
+    expect(moved.stored().map(({ reason }) => reason)).toEqual(["stopped_by_user", "turn_ended"]);
+  });
+
+  it("PR がすべて merge された会話は通知を出さず、前の待ちの状態も消すので、その後に指示待ちへ戻ると通知を出す", () => {
+    const x = fixture();
+    prConversation("c");
+    f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+    addPullRequest("c", { checks: "running" });
+    x.refresh();
+    expect(x.stored()).toEqual([]);
+
+    x.at(2000);
+    setPr({ state: "merged", mergedAt: 2000 });
+    x.refresh();
+    expect(x.stored()).toEqual([]);
+
+    x.at(3000);
+    f.db
+      .update(conversations)
+      .set({
+        runState: "idle",
+        stage: "implement",
+        stageChangedAt: 3000,
+        lastSeq: 1,
+        lastReadSeq: 0,
+      })
+      .where(eq(conversations.id, "c"))
+      .run();
+    f.event("c", 1, "assistant_text", { text: "続きを進めます" }, 3000);
+    x.refresh();
+    expect(x.stored().map(({ reason, createdAt }) => ({ reason, createdAt }))).toEqual([
+      { reason: "turn_ended", createdAt: 3000 },
     ]);
   });
 });

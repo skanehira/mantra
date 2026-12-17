@@ -33,9 +33,15 @@ function fixture(stage: ConversationStage | null) {
     .run(stage, stage === null ? null : 100);
   const changed: string[] = [];
   const registry = new AppToolRegistry();
+  const store = new SqliteConversationStore(database.sqlite, database.directories.state);
   registerStageTool(registry, {
-    store: new SqliteConversationStore(database.sqlite, database.directories.state),
-    now: () => 500,
+    report: (id, next) => {
+      const current = store.conversationStage(id);
+      if (current === null || current.closedAt !== null || (current.stage ?? "reply") === next)
+        return false;
+      store.saveConversationStage(id, next, 500);
+      return true;
+    },
     changed: (id) => changed.push(id),
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
@@ -54,8 +60,8 @@ function fixture(stage: ConversationStage | null) {
 describe("会話の工程を知らせるツール", () => {
   it("開いている会話で、今と違う工程を知らせると、工程と受けた時刻を書いて変化を知らせる", async () => {
     const f = fixture("implement");
-    expect(await f.report("review")).toEqual({ text: "記録しました", isError: false });
-    expect(f.saved()).toEqual({ stage: "review", changedAt: 500 });
+    expect(await f.report("impl_review")).toEqual({ text: "記録しました", isError: false });
+    expect(f.saved()).toEqual({ stage: "impl_review", changedAt: 500 });
     expect(f.changed).toEqual(["c"]);
   });
 
@@ -75,7 +81,7 @@ describe("会話の工程を知らせるツール", () => {
   it("範囲の外の工程は受け付けず、工程を変えない", async () => {
     const f = fixture(null);
     expect(await f.report("triage")).toEqual({
-      text: "stage には reply・design・implement・review・pr・ci・merge のどれかを渡してください。",
+      text: "工程は reply・design・design_review・implement・impl_review のどれかを指定してください",
       isError: true,
     });
     expect(f.saved()).toEqual({ stage: null, changedAt: null });

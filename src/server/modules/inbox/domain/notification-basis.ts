@@ -1,11 +1,47 @@
-import { objectOf } from "../../../../shared/activity/stage";
+import { decideConversationStage, objectOf } from "../../../../shared/activity/stage";
 import type { InboxRow } from "../../../../shared/inbox/schema";
+import { farthestPullRequest } from "../../../../shared/pull-request/pr-stage";
 import { conversationFacts } from "./conversation";
 import { isWaiting } from "./notification";
 import type { InboxConversation, InboxIssue } from "./ports";
 import { conversationSection, issueSection } from "./section";
 
+function prStageBasis(conversation: InboxConversation, reason: InboxRow["reason"]) {
+  const farthest = farthestPullRequest(conversation.pullRequests);
+  const headCommit =
+    farthest === null
+      ? null
+      : (conversation.pullRequests.find((pr) => pr.number === farthest.number)?.headCommit ?? null);
+  return {
+    at: conversation.lastActivityAt ?? 0,
+    marker: JSON.stringify([
+      rowReason(reason),
+      conversation.id,
+      farthest?.number ?? null,
+      farthest?.stage ?? null,
+      headCommit,
+    ]),
+  };
+}
+
+function isPrStage(conversation: InboxConversation): boolean {
+  return (
+    decideConversationStage({
+      conversation: {
+        kind: conversation.kind,
+        stage: conversation.stage,
+        stageChangedAt: conversation.stageChangedAt,
+        closedAt: conversation.closedAt,
+      },
+      pullRequests: conversation.pullRequests,
+      stageEvents: conversation.stageEvents,
+    }).stage === "pr"
+  );
+}
+
 function conversationBasis(conversation: InboxConversation, reason: InboxRow["reason"]) {
+  if (isPrStage(conversation) && (reason === "turn_ended" || reason === "stopped_by_user"))
+    return prStageBasis(conversation, reason);
   const event = conversation.events.findLast((item) => {
     switch (reason) {
       case "question":

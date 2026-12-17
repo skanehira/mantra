@@ -255,6 +255,33 @@ describe("マイグレーション", () => {
     }
   });
 
+  it("会話の工程と PR の表を足す移行は、review を impl_review に、pr・ci・merge を implement に書き換える", () => {
+    const home = createTempHome();
+    const opened = openDatabase(directoriesIn(home));
+    try {
+      const before = migrations.findIndex(({ tag }) => tag.startsWith("0034_"));
+      expect(before).toBeGreaterThan(0);
+      expect(applyMigrations(opened.sqlite, migrations.slice(0, before)).isOk()).toBe(true);
+      opened.sqlite.exec(
+        "INSERT INTO conversations (id, project_id, kind, cwd, stage) VALUES ('d','p','chat','/work','design'), ('r','p','chat','/work','review'), ('p','p','chat','/work','pr'), ('c','p','chat','/work','ci'), ('m','p','chat','/work','merge'), ('s','p','chat','/work',NULL)",
+      );
+      expect(applyMigrations(opened.sqlite, migrations).isOk()).toBe(true);
+      expect(
+        opened.sqlite.prepare("SELECT id, stage FROM conversations ORDER BY id").all(),
+      ).toEqual([
+        { id: "c", stage: "implement" },
+        { id: "d", stage: "design" },
+        { id: "m", stage: "implement" },
+        { id: "p", stage: "implement" },
+        { id: "r", stage: "impl_review" },
+        { id: "s", stage: null },
+      ]);
+    } finally {
+      opened.close();
+      removeTempHome(home);
+    }
+  });
+
   it("当て済みのデータベースにもう一度当てても、何も変わらない", () => {
     const home = createTempHome();
     const opened = openMigratedDatabase(home);

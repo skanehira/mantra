@@ -6,6 +6,8 @@ import {
   projects,
   conversations,
   conversationEvents,
+  conversationPullRequests,
+  conversationStageEvents,
   questions,
   issues,
   issueEvents,
@@ -143,6 +145,24 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
       db.select().from(worktrees).where(inArray(worktrees.projectId, projectIds)).all(),
       (worktree) => worktree.projectId,
     );
+    const pullRequestRows = groupBy(
+      db
+        .select()
+        .from(conversationPullRequests)
+        .where(inArray(conversationPullRequests.conversationId, conversationIds))
+        .orderBy(asc(conversationPullRequests.number), asc(conversationPullRequests.url))
+        .all(),
+      (pr) => pr.conversationId,
+    );
+    const stageEventRows = groupBy(
+      db
+        .select()
+        .from(conversationStageEvents)
+        .where(inArray(conversationStageEvents.conversationId, conversationIds))
+        .orderBy(asc(conversationStageEvents.seq))
+        .all(),
+      (event) => event.conversationId,
+    );
 
     return ok({
       flowPaused:
@@ -154,6 +174,22 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           backgroundWait: conversation.backgroundWait
             ? backgroundWaitSchema.parse(JSON.parse(conversation.backgroundWait))
             : null,
+          pullRequests: (pullRequestRows.get(conversation.id) ?? []).map((pr) => ({
+            url: pr.url,
+            number: pr.number,
+            state: pr.state,
+            isDraft: pr.isDraft,
+            reviewDecision: pr.reviewDecision,
+            reviewRequested: pr.reviewRequested,
+            checks: pr.checks,
+            mergedAt: pr.mergedAt,
+            headCommit: pr.headCommit,
+            fetchError: pr.fetchError,
+          })),
+          stageEvents: (stageEventRows.get(conversation.id) ?? []).map((event) => ({
+            stage: event.stage,
+            at: event.at,
+          })),
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

@@ -22,6 +22,7 @@ export const reasonSchema = z.enum([
   "ci_failed",
   "merge_confirm",
   "dependency_withdrawn",
+  "pr_waiting",
 ]);
 const projectSchema = z.strictObject({ id: z.string(), name: z.string() });
 export const inboxRowSchema = z.strictObject({
@@ -40,6 +41,8 @@ export const inboxRowSchema = z.strictObject({
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   waitingAlive: z.boolean().nullable(),
+  pullRequests: z.string().nullable(),
+  mergedAt: z.number().nullable(),
   issue: z
     .strictObject({
       number: z.number(),
@@ -79,10 +82,12 @@ export const inboxCardSchema = z.strictObject({
   status: z.string(),
   notice: z.string(),
   stage: z.string().nullable(),
+  pullRequests: z.string().nullable(),
   unread: z.boolean(),
   priority: z.enum(["high", "medium", "low"]).nullable(),
   lastActivityAt: z.number(),
   closedAt: z.number().nullable(),
+  mergedAt: z.number().nullable(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   progress: z.number().nullable(),

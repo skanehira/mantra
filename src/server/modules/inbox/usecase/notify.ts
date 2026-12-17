@@ -20,6 +20,7 @@ import {
   type NotificationItem,
 } from "../../../../shared/inbox/notification";
 import { refreshRow } from "./refresh-row";
+import { decideConversationStage } from "../../../../shared/activity/stage";
 
 type Section = InboxRow["section"];
 
@@ -34,6 +35,7 @@ export function createNotifications(deps: {
   id(): string;
 }) {
   const placements = new Map<string, Map<string, Section>>();
+  const lastReasons = new Map<string, Map<string, InboxRow["reason"]>>();
 
   function* rows(project: InboxProject, flowPaused: boolean) {
     const relations = projectRelations(project);
@@ -49,18 +51,28 @@ export function createNotifications(deps: {
       const thread = conversation?.kind === "thread";
       const parentId = thread ? conversation.parentConversationId : null;
       if (thread && (parentId === null || conversations.get(parentId)?.closedAt !== null)) continue;
+      const kindOf =
+        conversation === undefined
+          ? null
+          : decideConversationStage({
+              conversation: {
+                kind: conversation.kind,
+                stage: conversation.stage,
+                stageChangedAt: conversation.stageChangedAt,
+                closedAt: conversation.closedAt,
+              },
+              pullRequests: conversation.pullRequests,
+              stageEvents: conversation.stageEvents,
+            }).stage;
+      const isPrStage = conversation !== undefined && kindOf === "pr";
       yield {
         row,
         conversation,
         thread,
         parentId,
-        basis: isWaiting(row.section)
-          ? notificationBasis(
-              row,
-              target,
-              issue ? (assignedConversation(issue, relations) ?? undefined) : undefined,
-            )
-          : null,
+        isPrStage,
+        assigned: issue ? (assignedConversation(issue, relations) ?? undefined) : undefined,
+        target,
       };
     }
   }
@@ -78,18 +90,27 @@ export function createNotifications(deps: {
       url: string;
     }[] = [];
     const updated = new Map<string, Map<string, Section>>();
+    const updatedReasons = new Map<string, Map<string, InboxRow["reason"]>>();
     const waiting = new Set<string>();
     const markers = new Map<string, Record<string, string>>();
 
     for (const project of projects) {
       const previous = placements.get(project.id);
+      const previousReasons = lastReasons.get(project.id);
       const saved = deps.repository.markers(project.id);
       const next = new Map<string, Section>();
+      const nextReasons = new Map<string, InboxRow["reason"]>();
       const nextMarkers: Record<string, string> = {};
       updated.set(project.id, next);
-      for (const { row, conversation, thread, parentId, basis } of rows(project, flowPaused)) {
-        next.set(row.key, row.section);
+      updatedReasons.set(project.id, nextReasons);
+      for (const { row, conversation, thread, parentId, assigned, target, isPrStage } of rows(
+        project,
+        flowPaused,
+      )) {
+        nextReasons.set(row.key, row.reason);
         if (!isWaiting(row.section)) continue;
+        const basis = notificationBasis(row, target, assigned);
+        next.set(row.key, row.section);
         const viewed =
           seen.has(row.key) || (parentId !== null && seen.has("conversation:" + parentId));
         if (!viewed) waiting.add(row.key);
@@ -98,7 +119,12 @@ export function createNotifications(deps: {
 
         const last = previous?.get(row.key);
         const lastMarker = saved[row.key];
-        if (!startsNotification(last, row, last === undefined && lastMarker === basis.marker))
+        if (
+          !startsNotification(last, row, last === undefined && lastMarker === basis.marker, {
+            isPrStage,
+            prWaitingToInstruction: previousReasons?.get(row.key) === "pr_waiting",
+          })
+        )
           continue;
         const subject = conversation ? conversation.title || "(題名なし)" : row.title;
         const title = (thread ? "スレッド: " : "") + subject + " (" + project.name + ")";
@@ -165,6 +191,9 @@ export function createNotifications(deps: {
     if (projectId === undefined) placements.clear();
     else placements.delete(projectId);
     updated.forEach((value, id) => placements.set(id, value));
+    if (projectId === undefined) lastReasons.clear();
+    else lastReasons.delete(projectId);
+    updatedReasons.forEach((value, id) => lastReasons.set(id, value));
     announceDismissed(dismissed);
     for (const push of notices) {
       const [row] = deps.repository.list(1, [push.id]);
@@ -226,8 +255,13 @@ export function createNotifications(deps: {
       if (snapshot.isErr() || !snapshot.value.projects[0])
         throw new Error("再登録したプロジェクトの通知状態を取得できませんでした。");
       const markers: Record<string, string> = {};
-      for (const { row, basis } of rows(snapshot.value.projects[0], snapshot.value.flowPaused))
+      for (const { row, target, assigned } of rows(
+        snapshot.value.projects[0],
+        snapshot.value.flowPaused,
+      )) {
+        const basis = isWaiting(row.section) ? notificationBasis(row, target, assigned) : null;
         if (basis) markers[row.key] = basis.marker;
+      }
       deps.repository.saveMarkers(id, markers);
     },
     seen() {

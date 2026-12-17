@@ -147,6 +147,103 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     expect(implementingWell(implementing(patch), later)).toEqual(expected);
   });
 
+  it("PR の段階の会話のカードは、待ちの記号なら文を、作業中の記号なら補足を PR の段階の行にする", () => {
+    const prWaiting = card({
+      kind: "conversation",
+      key: "conversation:c",
+      id: "c",
+      title: "会話: PR の確認",
+      sign: "waiting",
+      section: "working",
+      reason: "pr_waiting",
+      status: "状況の文は使わない",
+      pullRequests: "PR #12 · CI の実行中",
+      issue: null,
+    });
+    expect(
+      cardItem(prWaiting, "implementing", {
+        now: later,
+        showProject: true,
+        colorOf: () => "",
+        motion: fullMotion,
+        schedule: () => () => {},
+      }).copy,
+    ).toBe("会話: PR の確認\nPR #12 · CI の実行中");
+    const prWorking = card({
+      ...prWaiting,
+      sign: "working",
+      section: "working",
+      reason: "working",
+      activity: {
+        ...working.activity,
+        stage: "pr",
+        stageLabel: "PR",
+        stageStartedAt: later - 660_000,
+      },
+    });
+    expect(implementingWell(prWorking, later)).toMatchObject({
+      sentence: "PR 11分",
+      foot: "PR #12 · CI の実行中",
+    });
+  });
+
+  it("要対応のカードは、PR の段階の行を先頭に、記号の語・止まっている工程・経過を続けて補足にする", () => {
+    const urgent = card({
+      sign: "instruction",
+      section: "instruction",
+      reason: "turn_ended",
+      status: "CI の失敗を直します",
+      stage: "PR",
+      pullRequests: "PR #12 · CI の失敗",
+      lastActivityAt: later - 60_000,
+    });
+    expect(
+      cardItem(urgent, "urgent", {
+        now: later,
+        showProject: true,
+        colorOf: () => "",
+        motion: fullMotion,
+        schedule: () => () => {},
+      }).copy,
+    ).toBe("会話: 予約 API の壁打ち\nCI の失敗を直します\nPR #12 · CI の失敗 指示待ち PR 1分前");
+  });
+
+  it("PR を残したまま閉じた会話の完了のカードは、PR の段階の行と PR を残して閉じた会話を補足にする", () => {
+    const closedWithPullRequest = card({
+      sign: "done",
+      section: null,
+      reason: null,
+      closedAt: later - 60_000,
+      pullRequests: "PR #12 · merge 待ち",
+    });
+    expect(
+      cardItem(closedWithPullRequest, "done", {
+        now: later,
+        showProject: true,
+        colorOf: () => "",
+        motion: fullMotion,
+        schedule: () => () => {},
+      }).copy,
+    ).toBe("会話: 予約 API の壁打ち\n完了 1分前\nPR #12 · merge 待ち PR を残して閉じた会話");
+  });
+
+  it("PR がすべて merge された閉じていない会話は、完了のカラムで merge 済みと経過を出す", () => {
+    expect(
+      cardStatus(
+        card({
+          sign: "done",
+          section: null,
+          reason: null,
+          closedAt: null,
+          mergedAt: later - 60_000,
+          pullRequests: "PR #12 · merge 済み",
+        }),
+        "done",
+        later,
+      ),
+    ).toBe("merge 済み 1分前");
+  });
+
   it("yy で写す文は、題名・文・進捗の行・補足を改行でつなぐ", () => {
     const item = cardItem(implementing({}), "implementing", {
       now: later,

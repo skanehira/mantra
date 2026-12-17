@@ -1,5 +1,10 @@
 import type { Result } from "neverthrow";
-import type { ActivityEvent, ConversationStage } from "../../../../shared/activity/stage";
+import type {
+  ActivityEvent,
+  ConversationStage,
+  StagePullRequest,
+  StageHistoryRow,
+} from "../../../../shared/activity/stage";
 import type {
   readTimeline,
   readTimelineSummaries,
@@ -14,6 +19,9 @@ export type ProgressConversation = {
   runState: string;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  closedAt: number | null;
+  pullRequests: StagePullRequest[];
+  stageEvents: StageHistoryRow[];
 };
 export type ProgressIssue = { id: string; state: string };
 export type ProgressError = { code: "not_found" | "internal"; message: string };

@@ -1100,6 +1100,9 @@ it("次の切り替えで期限を迎えた操作記録だけを掃除する", a
       f.serverDb.sqlite.prepare("SELECT key FROM settings ORDER BY key").all() as { key: string }[]
     ).map(({ key }) => key);
 
+  f.serverDb.sqlite
+    .prepare("DELETE FROM settings WHERE key = 'pull_request_branch_scan_done'")
+    .run();
   expect((await f.switchTo(id, target.id)).status).toBe(200);
   const [old] = keys();
   await f.clock.advance(1);

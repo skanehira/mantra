@@ -22,10 +22,28 @@ export type InboxConversation = {
   closedAt: number | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  pullRequests: InboxPullRequest[];
+  stageEvents: InboxStageEvent[];
   backgroundWait: BackgroundWait | null;
   backgroundTasks: number;
   events: ProgressEvent[];
   questions: string[];
+};
+export type InboxPullRequest = {
+  url: string;
+  number: number;
+  state: "open" | "merged" | "closed" | "not_found" | null;
+  isDraft: boolean;
+  reviewDecision: string;
+  reviewRequested: boolean;
+  checks: "none" | "running" | "failed" | "passed" | null;
+  mergedAt: number | null;
+  headCommit: string | null;
+  fetchError: string;
+};
+export type InboxStageEvent = {
+  stage: string;
+  at: number;
 };
 export type InboxIssue = {
   id: string;

@@ -26,6 +26,10 @@ import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { issueInstructions } from "./modules/issue/domain/issue-instructions";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
+import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
+import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
+import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
+import { createWatchPullRequests } from "./modules/pull-request/usecase/watch-pull-requests";
 import { createRunnerAllowMerge } from "./modules/flow/adapter/allow-merge-dependencies";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -635,17 +639,59 @@ export async function startRunnerApp(options: {
       flow: issueOps,
       reports: options.issueReports ?? flow.reports,
     });
-    registerStageTool(runtime.tools, {
-      store,
+    const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
+    const pullRequests = createWatchPullRequests({
+      store: pullRequestStore,
+      gh: createGhPullRequests(gh),
       now: () => clock.now(),
+      changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
+      log: (message, error) =>
+        log({ level: "warn", component: "runner.pull_request", message, error }),
+    });
+    runtime.subscribe((signal) => {
+      if (signal.type === "turnEnded" || signal.type === "stopped")
+        void pullRequests.turnEnded(signal.conversationId).catch((error: unknown) =>
+          log({
+            level: "warn",
+            component: "runner.pull_request",
+            conversation_id: signal.conversationId,
+            message: "会話の番の終わりの PR の確認に失敗しました。",
+            error,
+          }),
+        );
+    });
+    registerStageTool(runtime.tools, {
+      report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
     });
+    registerPullRequestTool(runtime.tools, { watch: pullRequests });
     registerAskTool(runtime.tools);
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
     harness.start();
     await flow.recoverBeforeConversations();
     recover(runtime);
+    void pullRequests
+      .recoverAfterMigration(async (conversationIds) => {
+        for (const id of conversationIds) await pullRequests.branchScan(id);
+      })
+      .catch((error: unknown) =>
+        log({
+          level: "warn",
+          component: "runner.pull_request",
+          message: "移行のあとの PR の確認に失敗しました。",
+          error,
+        }),
+      );
+    void pullRequests.poll().catch((error: unknown) =>
+      log({
+        level: "warn",
+        component: "runner.pull_request",
+        message: "PR の確認に失敗しました。",
+        error,
+      }),
+    );
+    pullRequests.start();
     const cliImports = new CliSessionImports({
       store,
       histories,
@@ -737,11 +783,13 @@ export async function startRunnerApp(options: {
       shutdown: async () => {
         socket.stopAccepting();
         terminalCleanup.stop();
+        pullRequests.stop();
         await flow.stop();
         await design.drain();
         improvementStop.abort();
         await Promise.all([
           runtime.shutdown(),
+          pullRequests.idle(),
           titles.stop(),
           lessons.stop(),
           taskCategories.stop(),

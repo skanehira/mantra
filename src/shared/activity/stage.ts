@@ -2,12 +2,15 @@ export const STAGE_LABELS = {
   reply: "応答",
   triage: "精査",
   design: "設計",
+  design_review: "設計レビュー",
   implement: "実装",
+  impl_review: "実装レビュー",
   review: "レビュー",
   pr: "PR",
   ci: "CI 待ち",
   ci_fix: "CI の修正",
   merge: "merge",
+  merged: "merge 済み",
 } as const;
 export type Stage = keyof typeof STAGE_LABELS;
 export const stages = Object.keys(STAGE_LABELS) as [Stage, ...Stage[]];
@@ -15,29 +18,144 @@ export type ActivityEvent = { type: string; payload: unknown; createdAt: number 
 export const conversationStages = [
   "reply",
   "design",
+  "design_review",
   "implement",
-  "review",
-  "pr",
-  "ci",
-  "merge",
+  "impl_review",
 ] as const;
 export type ConversationStage = (typeof conversationStages)[number];
-export type StageCategory = "reply" | "design" | "implement";
-export type ConversationStageRecord = {
-  stage: ConversationStage | null;
-  changedAt: number | null;
+export const conversationStageEventStages = [...conversationStages, "pr", "merged"] as const;
+export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
+export const stageTriggers = ["report", "pull_request", "reopen"] as const;
+export type StageTrigger = (typeof stageTriggers)[number];
+export type StageCategory = "reply" | "design" | "implement" | "pr" | "done";
+
+export const conversationStageLabels: Record<ConversationStageEventStage, string> = {
+  reply: "応答",
+  design: "設計",
+  design_review: "設計レビュー",
+  implement: "実装",
+  impl_review: "実装レビュー",
+  pr: "PR",
+  merged: "merge 済み",
 };
 
-export function stageCategory(stage: ConversationStage | null): StageCategory {
+export const conversationStagePromptValues = "reply・design・design_review・implement・impl_review";
+export const invalidConversationStageMessage = `工程は ${conversationStagePromptValues} のどれかを指定してください`;
+
+export type StageConversation = {
+  kind: string;
+  stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  closedAt: number | null;
+};
+
+export type StagePullRequest = {
+  number: number;
+  state: string | null;
+  isDraft: boolean;
+  reviewDecision: string;
+  reviewRequested: boolean;
+  checks: string | null;
+  mergedAt: number | null;
+  fetchError: string;
+};
+
+export type ConversationStageValue = ConversationStageEventStage;
+
+export type DecidedConversationStage = {
+  stage: ConversationStageValue;
+  classification: StageCategory;
+  start: number | null;
+};
+
+export type StageHistoryRow = {
+  stage: string;
+  at: number;
+};
+
+export function countsPullRequest(pr: Pick<StagePullRequest, "state">): boolean {
+  return pr.state !== "closed" && pr.state !== "not_found";
+}
+
+export function decideConversationStage(input: {
+  conversation: StageConversation;
+  pullRequests: readonly StagePullRequest[];
+  stageEvents: readonly StageHistoryRow[];
+}): DecidedConversationStage {
+  const { conversation, pullRequests, stageEvents } = input;
+  const own = (conversation.stage ?? "reply") as ConversationStageValue;
+  const ownStart = conversation.stage === null ? null : conversation.stageChangedAt;
+  if (conversation.kind !== "chat")
+    return { stage: own, classification: classifyStage(own), start: ownStart };
+  const counted = pullRequests.filter(countsPullRequest);
+  if (counted.length === 0)
+    return { stage: own, classification: classifyStage(own), start: ownStart };
+  const allMerged = counted.every((pr) => pr.state === "merged");
+  if (!allMerged) {
+    const last = stageEvents.findLast((event) => event.stage === "pr");
+    return { stage: "pr", classification: "pr", start: last?.at ?? conversation.stageChangedAt };
+  }
+  const latestMerge = Math.max(...counted.map((pr) => pr.mergedAt ?? 0));
+  if (conversation.stageChangedAt !== null && conversation.stageChangedAt > latestMerge)
+    return { stage: own, classification: classifyStage(own), start: ownStart };
+  const last = stageEvents.findLast((event) => event.stage === "merged");
+  return { stage: "merged", classification: "done", start: last?.at ?? latestMerge };
+}
+
+export function classifyStage(stage: ConversationStageEventStage | null): StageCategory {
   if (stage === null || stage === "reply") return "reply";
-  return stage === "design" ? "design" : "implement";
+  if (stage === "design" || stage === "design_review") return "design";
+  if (stage === "implement" || stage === "impl_review") return "implement";
+  if (stage === "pr") return "pr";
+  return "done";
+}
+
+export function stageCategory(stage: ConversationStage | null): StageCategory {
+  return classifyStage(stage);
+}
+
+export function normalizedStage(stage: ConversationStage | null): ConversationStage {
+  return stage ?? "reply";
+}
+
+export function shouldWriteReportedStage(input: {
+  current: {
+    stage: ConversationStage | null;
+    closedAt: number | null;
+    stageChangedAt: number | null;
+  };
+  reported: ConversationStage;
+  pullRequests: readonly StagePullRequest[];
+}): boolean {
+  const { current, reported, pullRequests } = input;
+  const mergedAfter = pullRequests.some(
+    (pr) =>
+      pr.state === "merged" &&
+      (current.stageChangedAt === null || (pr.mergedAt ?? 0) > current.stageChangedAt),
+  );
+  return !(
+    normalizedStage(current.stage) === reported &&
+    current.closedAt === null &&
+    !mergedAfter
+  );
+}
+
+export function nextStageEvent(
+  previous: ConversationStageEventStage | null,
+  decided: ConversationStageValue,
+): ConversationStageEventStage | null {
+  return (previous ?? "reply") === decided ? null : decided;
 }
 
 export function resolveStage(input: {
   issueState: string | null;
   events: readonly ActivityEvent[];
   turnStartedAt: number;
-  conversation?: ConversationStageRecord;
+  conversation?: {
+    stage: ConversationStage | null;
+    changedAt: number | null;
+    conversationStage?: DecidedConversationStage;
+  };
 }): { stage: Stage; stageLabel: string; stageStartedAt: number } {
   const { issueState, events, turnStartedAt, conversation } = input;
   const changes = events.filter((event) => event.type === "state_changed");
@@ -46,7 +164,15 @@ export function resolveStage(input: {
   let stage: Stage = "reply";
   let stageStartedAt = turnStartedAt;
   let round: unknown;
-  if (conversation?.stage && conversation.stage !== "reply" && conversation.changedAt !== null) {
+  if (conversation?.conversationStage) {
+    const decided = conversation.conversationStage;
+    stage = decided.stage;
+    stageStartedAt = decided.start ?? conversation.changedAt ?? turnStartedAt;
+  } else if (
+    conversation?.stage &&
+    conversation.stage !== "reply" &&
+    conversation.changedAt !== null
+  ) {
     stage = conversation.stage;
     stageStartedAt = conversation.changedAt;
   } else if (issueState === "triage" || issueState === "design") {

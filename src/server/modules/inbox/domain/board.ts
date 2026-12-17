@@ -9,6 +9,8 @@ const conversationColumns: Record<StageCategory, ColumnName> = {
   reply: "reply",
   design: "prepare",
   implement: "implementing",
+  pr: "implementing",
+  done: "done",
 };
 
 export function boardPlacement(
@@ -20,17 +22,26 @@ export function boardPlacement(
   if (placement?.section === "decision" || placement?.section === "instruction")
     return { column: "urgent", sign: placement.section };
   if (placement?.section === "working") {
-    const sign = placement.reason === "flow_waiting" ? "waiting" : "working";
+    const sign =
+      placement.reason === "flow_waiting" || placement.reason === "pr_waiting"
+        ? "waiting"
+        : "working";
     if (kind === "conversation")
-      return { column: conversationColumns[conversation.category], sign: "working" };
+      return {
+        column: conversationColumns[conversation.category],
+        sign: placement.reason === "pr_waiting" ? "waiting" : "working",
+      };
     if (state === "triage" || state === "design") return { column: "prepare", sign };
     if (state === "implementing") return { column: "implementing", sign };
     return null;
   }
-  if (kind === "conversation")
-    return conversation.closed && conversation.category === "implement"
-      ? { column: "done", sign: "done" }
-      : null;
+  if (kind === "conversation") {
+    if (conversation.category === "done") return { column: "done", sign: "done" };
+    if (!conversation.closed) return null;
+    if (conversation.category === "implement" || conversation.category === "pr")
+      return { column: "done", sign: "done" };
+    return null;
+  }
   switch (state) {
     case "ready":
       return { column: "waiting", sign: "waiting" };
@@ -60,6 +71,8 @@ const categoryNames: Record<StageCategory, string> = {
   reply: "応答",
   design: "設計",
   implement: "実装中",
+  pr: "PR",
+  done: "merge 済み",
 };
 
 export function urgentStage(

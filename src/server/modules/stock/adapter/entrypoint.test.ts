@@ -59,6 +59,7 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
     expect(scheduled).toEqual([harnessRefreshIntervalMs]);
     expect(db.prepare("SELECT key,value FROM settings ORDER BY key").all()).toEqual([
       { key: "fixture-setting", value: JSON.stringify({ kept: true }) },
+      { key: "pull_request_branch_scan_done", value: "true" },
     ]);
     writeFileSync(join(home, "quote.txt"), "引用");
     const quote = {

@@ -14,6 +14,23 @@ import {
 } from "./test-helpers";
 
 const expectedColumns: Record<string, string[]> = {
+  conversation_pull_requests: [
+    "conversation_id",
+    "url",
+    "source",
+    "number",
+    "state",
+    "is_draft",
+    "review_decision",
+    "review_requested",
+    "checks",
+    "merged_at",
+    "head_commit",
+    "fetched_at",
+    "fetch_error",
+    "created_at",
+  ],
+  conversation_stage_events: ["conversation_id", "seq", "stage", "trigger", "at"],
   completion_usage: [
     "id",
     "agent",
@@ -273,6 +290,7 @@ const expectedIndexes: {
   { table: "conversations", columns: ["project_id", "closed_at"], unique: false, partial: false },
   { table: "conversations", columns: ["issue_id"], unique: false, partial: false },
   { table: "conversations", columns: ["parent_conversation_id"], unique: false, partial: false },
+  { table: "conversation_pull_requests", columns: ["state"], unique: false, partial: false },
   {
     table: "conversation_events",
     columns: ["conversation_id", "type", null, "seq"],

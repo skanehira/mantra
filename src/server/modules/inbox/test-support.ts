@@ -125,6 +125,8 @@ export function expectedRow(values: Partial<InboxRow>): InboxRow {
     threadAnswers: 0,
     activity: null,
     waitingAlive: null,
+    pullRequests: null,
+    mergedAt: null,
     issue: null,
     ...values,
   };

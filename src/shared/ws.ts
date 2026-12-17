@@ -72,6 +72,7 @@ export const serverMessageSchema = z
                 "status_line",
                 "title",
                 "stage",
+                "pull_requests",
               ]),
             )
             .optional(),
