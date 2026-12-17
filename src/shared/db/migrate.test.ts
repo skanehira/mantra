@@ -337,15 +337,22 @@ it("エージェントの列を足すと既存のプロジェクトと会話が 
 
     expect(
       opened.sqlite
-        .prepare("SELECT agent, model, settings_revision FROM projects WHERE id = 'p'")
+        .prepare("SELECT agent, model, settings_revision,api_provider FROM projects WHERE id = 'p'")
         .get(),
     ).toEqual({
       agent: "claude",
+      api_provider: null,
       model: "sonnet",
       settings_revision: 0,
     });
-    expect(opened.sqlite.prepare("SELECT agent FROM conversations WHERE id = 'c'").get()).toEqual({
+    expect(
+      opened.sqlite
+        .prepare("SELECT agent,api_provider,session_cwd FROM conversations WHERE id = 'c'")
+        .get(),
+    ).toEqual({
       agent: "claude",
+      api_provider: null,
+      session_cwd: null,
     });
   } finally {
     opened.close();

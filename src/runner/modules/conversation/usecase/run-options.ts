@@ -173,11 +173,15 @@ export class RunOptions {
   }
   projectSettings(
     conversation: Conversation,
-  ): Pick<OpenParams, "agent" | "model" | "permissionMode"> {
+  ): Pick<OpenParams, "agent" | "apiProvider" | "model" | "permissionMode"> {
     const project = this.store.projectOptions(conversation.projectId);
     return {
       agent: conversation.agent,
-      model: project.agent === conversation.agent ? project.model : null,
+      apiProvider: conversation.apiProvider,
+      model:
+        project.agent === conversation.agent && project.apiProvider === conversation.apiProvider
+          ? project.model
+          : null,
       permissionMode: project.permissionMode,
     };
   }
@@ -187,6 +191,7 @@ export class RunOptions {
   ): Pick<
     OpenParams,
     | "agent"
+    | "apiProvider"
     | "cwd"
     | "model"
     | "permissionMode"

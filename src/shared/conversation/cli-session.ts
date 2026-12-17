@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { agentSchema } from "../agent";
+import { fixedAgentSchema } from "../agent";
 
 export const cliSessionParamsSchema = z.object({
   id: z.string().min(1),
-  source: agentSchema,
+  source: fixedAgentSchema,
 });
 export const cliSessionDetailParamsSchema = cliSessionParamsSchema.extend({
   sessionId: z.string().min(1),

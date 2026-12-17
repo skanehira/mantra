@@ -89,7 +89,7 @@ export async function sendUnlocked(
     input.origin === "developer"
   )
     return err(conflict(staleAgentMessage));
-  if (agentCommandBlocked(this, id, input.text)) return err(conflict(agentFirstPromptMessage));
+  if (agentCommandBlocked(this, c, input.text)) return err(conflict(agentFirstPromptMessage));
   const allowed = await this.runOptions.allowDelivery(c, input);
   const refused = acceptance?.check?.();
   if (refused) return err(refused);
@@ -234,6 +234,7 @@ export async function sendUnlocked(
         suffix,
         checkStage: "owner",
         retractable:
+          c.agent !== "dsh" &&
           (c.kind === "chat" || c.kind === "thread") &&
           input.origin === "developer" &&
           input.clientId !== undefined &&

@@ -30,6 +30,7 @@ const tool: AppTool = {
 const stageTool = { ...tool, name: "report_stage" };
 const context = { conversationId: "chat", projectId: "project", issueId: null };
 const settings: OpenParams = {
+  apiProvider: null,
   agent: "codex",
   sessionId: "source",
   resume: false,
@@ -244,7 +245,9 @@ it("開いたスレッドからの分岐は同じプロセスに頼み、分岐�
     method: "thread/resume",
     params: expect.objectContaining({ cwd, config: expect.objectContaining(config) }),
   });
-  expect((await agent.fork("source", { dir: cwd, agent: "codex" }))._unsafeUnwrap()).toEqual({
+  expect(
+    (await agent.fork("source", { dir: cwd, apiProvider: null, agent: "codex" }))._unsafeUnwrap(),
+  ).toEqual({
     sessionId: "fork",
   });
   expect(connections).toHaveLength(1);
@@ -446,6 +449,7 @@ it.each([
     expect(
       (
         await agent.complete({
+          apiProvider: null,
           agent: "codex",
           model: size,
           purpose,
@@ -525,6 +529,7 @@ async function completeVerdict(
     },
   });
   const result = await agent.complete({
+    apiProvider: null,
     agent: "codex",
     model: "large",
     purpose: "harness_diff",
@@ -924,6 +929,7 @@ it.each([
     },
   });
   const result = await agent.complete({
+    apiProvider: null,
     agent: "codex",
     model: "small",
     purpose: "timeline_report",
@@ -952,6 +958,7 @@ it.each([
       },
     });
     const result = await agent.complete({
+      apiProvider: null,
       agent: "codex",
       model: size,
       purpose,
@@ -975,6 +982,7 @@ it("題名の中断は番が終わる前でも子プロセスを閉じてすぐ�
     },
   });
   const result = await agent.complete({
+    apiProvider: null,
     agent: "codex",
     model: "small",
     purpose: "title",
@@ -2282,7 +2290,12 @@ it("CLI 由来の親から分岐すると別の App Server に頼み、分岐先
     await parent.initialized?.();
     let settled = false;
     const fork = agent
-      .fork("source", { dir: "/project", agent: "codex", codexImportTools: true })
+      .fork("source", {
+        dir: "/project",
+        apiProvider: null,
+        agent: "codex",
+        codexImportTools: true,
+      })
       .then((result) => {
         settled = true;
         return result;
@@ -2315,6 +2328,7 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
       },
     });
     const result = agent.complete({
+      apiProvider: null,
       agent: "codex",
       model: "medium",
       purpose: "lesson_extract",

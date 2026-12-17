@@ -106,6 +106,7 @@ export async function askLessons<T>(
         stopped,
         agent.complete({
           agent: repo.agent(),
+          apiProvider: null,
           model,
           purpose,
           title,

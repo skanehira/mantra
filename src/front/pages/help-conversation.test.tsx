@@ -23,6 +23,7 @@ const emptySettings: Settings = {
   runningAiCount: 1,
   lastRestore: null,
   push: { vapidPublicKey: null },
+  dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
@@ -50,6 +51,7 @@ const conversation: Snapshot = {
     title: "予約 API",
     kind: "chat",
     issueId: null,
+    apiProvider: null,
     agent: "claude",
     parentConversationId: null,
     cwd: "/project",
@@ -464,6 +466,9 @@ describe("設定の通常操作", () => {
       { ...conversationBinding, to: { action: "settings.keymap-reset" } },
     ]);
     await act(async () => fireEvent.keyDown(input, { key: "j" }));
+    const location = within(settings).getByRole("button", { name: "置き場所" });
+    expect(location).toHaveFocus();
+    await act(async () => fireEvent.keyDown(location, { key: "j" }));
     expect(within(settings).getByRole("switch", { name: "改善" })).toHaveFocus();
     expect(screen.queryByLabelText("操作の確認")).toBeNull();
   });

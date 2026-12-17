@@ -313,3 +313,16 @@ it("同じエージェントに戻したあとの累計料金は切り替え前�
     projects: [{ projectId: "p", total: { tokens5h: 40, tokens7d: 40, costUsd7d: 13 } }],
   });
 });
+
+it("DeepSeek Harness の番は利用量を集計せず、切り替え前の番は残す", async () => {
+  seedConversation("chat");
+  turn("chat", 1, now, 5, 1);
+  const before = await (await request()).json();
+  turn("chat", 2, now, 500, 25);
+  database.sqlite
+    .prepare(
+      "UPDATE conversation_events SET payload=json_set(payload,'$.agent',json_object('agent','dsh','model','v4','effort',null,'apiProvider','spark')) WHERE seq=2",
+    )
+    .run();
+  expect(await (await request()).json()).toEqual(before);
+});

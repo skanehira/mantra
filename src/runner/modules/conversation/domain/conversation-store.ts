@@ -15,7 +15,7 @@ import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { TimelineEntry, TimelineInputComment } from "../../../../shared/progress/schema";
 import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import type { ConversationStatusLine, UsageWindows } from "../../../../shared/status-line";
-import type { Agent } from "../../../../shared/agent";
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "./agent-port";
 export type ConversationKind = "chat" | "triage" | "design" | "impl" | "thread";
 export type Conversation = {
@@ -26,6 +26,8 @@ export type Conversation = {
   parentConversationId: string | null;
   title: string;
   agent: Agent;
+  apiProvider: ApiProvider | null;
+  sessionCwd?: string | null;
   sessionId: string | null;
   codexImportTools?: boolean;
   previousImportCwd?: string;
@@ -122,6 +124,10 @@ export interface ConversationStore extends WorktreeRestoreStore {
   recordWorkspaceSwitch(attempt: WorkspaceSwitchAttempt, id: string, now: number): void;
   get(id: string): Conversation | null;
   agentRevision(id: string): number;
+  handoffBoundary(
+    id: string,
+  ): { seq: number; type: "agent_changed" | "session_restarted" } | undefined;
+  setApiProvider(id: string, provider: ApiProvider): void;
   agentSwitchBlocked(id: string, liveWork: boolean): string | null;
   hasAgentTurn(id: string, revision: number): boolean;
   historyMessages(
@@ -129,9 +135,11 @@ export interface ConversationStore extends WorktreeRestoreStore {
     boundary?: number,
     direction?: "before" | "from",
   ): Iterable<import("../../../../shared/conversation/agent-handoff").HandoffMessage>;
-  resetForAgent(id: string, agent: Agent): void;
+  resetForAgent(id: string, agent: Agent, provider: ApiProvider | null): void;
+  dshStatus(): import("../../../../shared/settings/settings-schema").DshStatus;
   projectOptions(id: string): {
     agent: Agent;
+    apiProvider: ApiProvider | null;
     model: string | null;
     permissionMode: "bypassPermissions" | "acceptEdits" | "default";
   };

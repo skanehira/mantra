@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentSchema } from "../agent";
+import { agentSchema, apiProviderSchema } from "../agent";
 
 import { workspaceIdSchema } from "./workspaces";
 
@@ -15,6 +15,7 @@ export const projectRegistrationSchema = z.strictObject({
 
 const projectSettingsFields = {
   agent: agentSchema,
+  apiProvider: apiProviderSchema.nullable(),
   model,
   permissionMode,
   autoStages: z
@@ -52,6 +53,7 @@ export const projectPatchSchema = z
   .strictObject({
     ...projectSettingsFields,
     expectedAgent: agentSchema,
+    expectedApiProvider: apiProviderSchema.nullable(),
     permissionMode: z
       .enum([
         "bypassPermissions",
@@ -89,7 +91,7 @@ export type ProjectRegistration = z.infer<typeof projectRegistrationSchema>;
 export type ProjectRegistered = z.infer<typeof projectRegistrationResponseSchema>;
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 export type ProjectPatchRequest = z.infer<typeof projectPatchSchema>;
-export type ProjectPatch = Omit<ProjectPatchRequest, "expectedAgent">;
+export type ProjectPatch = Omit<ProjectPatchRequest, "expectedAgent" | "expectedApiProvider">;
 
 export const pathCandidatesSchema = z.object({
   entries: z.array(z.object({ name: z.string(), repository: z.boolean() })),

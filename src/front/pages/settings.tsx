@@ -1,3 +1,5 @@
+import type { DshStatus } from "../../shared/settings/settings-schema";
+import { dshUnavailable } from "../../shared/agent";
 import { useContext, useSyncExternalStore } from "react";
 import {
   harnessVersionParts,
@@ -27,6 +29,19 @@ import { WindowError } from "../shell/ShellBoundary";
 
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
+const dshField = "settings.dsh";
+function dshDescription({ status, path, version }: DshStatus) {
+  switch (status) {
+    case "none":
+      return "未設定 (DeepSeek Harness を選べません)";
+    case "ready":
+      return version ? `使える (${version})` : "使える";
+    case "not_built":
+      return `ビルドされていません。${path} で pnpm run build を実行してください。`;
+    case "missing":
+      return `見つかりません: ${path}`;
+  }
+}
 const harnessField = "settings.harness";
 const improvementPrefix = "settings.improvement.";
 const refreshAction = "settings.refresh";
@@ -127,6 +142,7 @@ export function SettingsPage({
   );
   const saveField: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
+      if (name === dshField) return store.saveDsh(String(value).trim() || null);
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
@@ -261,6 +277,26 @@ export function SettingsPage({
       ],
     },
     {
+      heading: "DeepSeek Harness",
+      description: "手元にある DeepSeek Harness のディレクトリを指定します。",
+      rows: [
+        {
+          label: "置き場所",
+          field: {
+            name: dshField,
+            label: "置き場所",
+            type: "text",
+            value: settings.dsh.path ?? "",
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "未設定",
+            resumeSave: () => projectSection?.saves?.resume(dshField),
+          },
+          content: <p className="break-all text-muted">{dshDescription(settings.dsh)}</p>,
+        },
+      ],
+    },
+    {
       heading: "改善",
       description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",
       rows: [
@@ -378,13 +414,21 @@ export function SettingsPage({
         ? fields[id].options?.map((option) => option.label).join(" ")
         : undefined,
     content:
-      id === "model"
-        ? projectSection?.notes.map((note) => (
-            <p className="text-wait" key={note}>
-              {note}
-            </p>
-          ))
-        : undefined,
+      id === "agent" && settings.dsh.status !== "ready" ? (
+        <p className="text-muted">{dshUnavailable}</p>
+      ) : id === "apiProvider" ? (
+        projectSection?.providerNotes?.map((note) => (
+          <p key={note} className="text-wait">
+            {note}
+          </p>
+        ))
+      ) : id === "model" ? (
+        projectSection?.notes.map((note) => (
+          <p className="text-wait" key={note}>
+            {note}
+          </p>
+        ))
+      ) : undefined,
   });
   const management =
     projectSection?.management.map((item) => actionRow(item.action, item.label, item.danger)) ?? [];
@@ -393,7 +437,7 @@ export function SettingsPage({
         {
           heading: "AI の実行",
           description: "次に開始または再開する会話と自動フローに適用します。",
-          rows: ["agent", "model", "permissionMode"].map(field),
+          rows: ["agent", "apiProvider", "model", "permissionMode"].map(field),
         },
         {
           heading: "自動フロー",

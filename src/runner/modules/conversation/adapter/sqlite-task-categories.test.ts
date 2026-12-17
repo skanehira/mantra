@@ -103,6 +103,7 @@ it("分類の無い完了したタスクを、起動のときと 10 分ごとに
     ],
     calls: ["調べる", "調べ直す"].map((title) => ({
       agent: "claude",
+      apiProvider: null,
       model: "small",
       purpose: "task_category",
       title: "タスクの分類を振り分ける",

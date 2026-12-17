@@ -35,6 +35,7 @@ function fixture(
       kind: "chat",
       issueId: null,
       agent: "claude",
+      apiProvider: null,
       parentConversationId: null,
       cwd: "/project",
       worktree: null,
@@ -66,8 +67,11 @@ function fixture(
     },
     projects: async () => [],
     start: async () => ({ conversation: data.conversation }),
-    switchAgent: async (_id, agent, revision) => ({
+    dshReady: async () => false,
+    dshModels: async () => ({ models: [], apiProviders: [] }),
+    switchAgent: async (_id, agent, revision, apiProvider) => ({
       agent,
+      apiProvider,
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
@@ -5900,4 +5904,21 @@ it("同じ会話を開き直すと記録番号を指定したキーでその差�
   onTestFinished(f.session.connect());
   await f.controller.run("conversation.diff.2", answerContext);
   expect(f.session.bodyLines().at(-1)?.text).toBe("26 +line26");
+});
+
+it("DeepSeek Harness に発言を届けて u を押すと取り消せない理由を出す", async () => {
+  const f = fixture();
+  f.data.conversation = { ...f.data.conversation, agent: "dsh", apiProvider: "spark" };
+  f.api.send = async () => ({ result: "delivered", queueItem: null, retractable: false });
+  await f.session.load();
+  const disconnect = f.session.connect();
+  try {
+    await f.controller.options.prompt!()!.submit!("そのまま続けて");
+    await f.controller.run("item.undo", answerContext);
+    expect(f.controller.snapshot().notice?.message).toBe(
+      "DeepSeek Harness の会話では発言を取り消せません。",
+    );
+  } finally {
+    disconnect();
+  }
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffectEvent, useMemo, useRef, useSyncExternalStore } fr
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 表示中のスレッドだけを購読し、スレッド用のキーと入力欄とウィンドウの外のボタンを登録する
 import { useEffect } from "react";
 import useSWR from "swr";
+import { destinationName } from "../../../shared/agent";
 import type { Quote } from "../../../shared/stock";
 import { isThreadRight } from "../../buffer/right-window";
 import type { BufferController, OuterButton } from "../../buffer/controller";
@@ -336,7 +337,7 @@ export function ThreadWindow({
           <ConversationSettingsButton
             store={session.store}
             controller={controller}
-            agent={target.agent}
+            destination={destinationName(target.agent, target.apiProvider)}
           />
         ) : undefined
       }

@@ -3,7 +3,12 @@ import { z } from "zod";
 import { harnessRefreshInput, harnessRefreshErrors } from "../../../../shared/ipc";
 import { refreshHarness } from "../usecase/refresh-harness";
 import { restoreBackupIdSchema, restoreIdSchema } from "../../../../shared/settings/restore-schema";
-import { flowPausedSchema, harnessInputSchema } from "../../../../shared/settings/settings-schema";
+import { saveDsh } from "../usecase/save-dsh";
+import {
+  dshInputSchema,
+  flowPausedSchema,
+  harnessInputSchema,
+} from "../../../../shared/settings/settings-schema";
 import { keymapInputSchema } from "../../../../shared/settings/keymap-schema";
 import type { SettingsDependencies } from "../domain/ports";
 import { getSettings } from "../usecase/get-settings";
@@ -19,7 +24,9 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
   app.get("/settings", async (c) => {
     try {
-      const settings = await getSettings(deps);
+      const result = await getSettings(deps);
+      if (result.isErr()) return c.json({ error: result.error }, 503);
+      const settings = result.value;
       return c.json(settings, 200, {
         "Cache-Control": "no-store",
         "X-Keymap-Revision": keymapRevision(settings.keymap),
@@ -72,6 +79,18 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
         500,
       );
     }
+  });
+  app.put("/settings/dsh", async (c) => {
+    const parsed = dshInputSchema.safeParse(await c.req.json().catch(() => null));
+    const saved = parsed.success ? await saveDsh(parsed.data.path, deps) : null;
+    if (!saved)
+      return c.json(
+        {
+          error: { code: "invalid_input", message: "絶対パスか ~ で始まるパスを書いてください。" },
+        },
+        400,
+      );
+    return saved.isErr() ? c.json({ error: saved.error }, 503) : c.json(saved.value);
   });
   app.put("/settings/harness", async (c) => {
     const parsed = harnessInputSchema.safeParse(await c.req.json().catch(() => null));

@@ -40,6 +40,7 @@ const snapshot: Snapshot = {
     kind: "chat",
     issueId: null,
     agent: "claude",
+    apiProvider: null,
     parentConversationId: null,
     cwd: "/project",
     worktree: null,
@@ -92,8 +93,11 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
     projects: async () => [],
     start: async () => ({ conversation: snapshot.conversation }),
-    switchAgent: async (_id, agent, revision) => ({
+    dshReady: async () => false,
+    dshModels: async () => ({ models: [], apiProviders: [] }),
+    switchAgent: async (_id, agent, revision, apiProvider) => ({
       agent,
+      apiProvider,
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
@@ -3961,7 +3965,7 @@ describe("（US-015）送った発言の取り消し", () => {
 
 it("切り替え先を選ぶと自動で渡す上限と同じ会話の古い発言も検索できることを知らせる", async () => {
   await mount();
-  fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
   const dialog = within(screen.getByRole("dialog", { name: "会話の設定" }));
   const select = dialog.getByRole("combobox", { name: "エージェント" });
   fireEvent.change(select, { target: { value: "codex" } });
@@ -3979,7 +3983,7 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
     await mount();
     const view = main();
     view.focus();
-    fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
     const select = within(dialog).getByRole("combobox", { name: "エージェント" });
@@ -3995,7 +3999,7 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
 
 it("会話の設定で「閉じる」から Tab を押すと、題名の欄に移る", async () => {
   await mount();
-  fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const close = within(dialog).getByRole("button", { name: "閉じる" });
   close.focus();
@@ -4007,7 +4011,7 @@ it("会話の設定で「閉じる」から Tab を押すと、題名の欄に�
 
 it("会話の設定は、題名の欄でかな漢字を変換している途中の Esc では閉じない", async () => {
   await mount();
-  fireEvent.click(screen.getByRole("button", { name: "会話の設定" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const field = within(dialog).getByRole("textbox", { name: "題名" });
 

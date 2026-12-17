@@ -1,5 +1,19 @@
 {
-  "models": [{ "id": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": true }],
+  "models": [
+    { "id": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": true },
+    {
+      "id": "DeepSeek-V4.1-Flash-1017",
+      "displayName": "DeepSeek-V4.1-Flash-1017",
+      "apiProvider": "spark",
+      "isDefault": true
+    },
+    {
+      "id": "v4-cloud",
+      "displayName": "DeepSeek V4 Cloud",
+      "apiProvider": "ollama-cloud",
+      "isDefault": true
+    }
+  ],
   "session": {
     "model": "claude-opus-5-5",
     "modelDisplayName": "Opus 5.5",

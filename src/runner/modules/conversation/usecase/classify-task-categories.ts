@@ -1,6 +1,6 @@
 import type { TimelineEntry } from "../../../../shared/progress/schema";
 import { replayTaskSpans } from "../../../../shared/progress/timeline-replay";
-import type { Agent } from "../../../../shared/agent";
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { TaskCategory } from "../../../../shared/stats/categories";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
@@ -16,6 +16,7 @@ export type PlannedConversation = {
   id: string;
   kind: ConversationKind;
   agent: Agent;
+  apiProvider: ApiProvider | null;
   journal: readonly TimelineEntry[];
 };
 export type CategoryTarget = {
@@ -25,6 +26,7 @@ export type CategoryTarget = {
   parentTitle: string | null;
   kind: ConversationKind;
   agent: Agent;
+  apiProvider: ApiProvider | null;
   failures: number;
 };
 export type CategoryResult = {
@@ -67,6 +69,7 @@ export function classificationTargets(
           parentTitle: span.parentTitle,
           kind: conversation.kind,
           agent: conversation.agent,
+          apiProvider: conversation.apiProvider,
           failures: same ? row.failures : 0,
         },
       ];
@@ -75,9 +78,11 @@ export function classificationTargets(
 }
 
 export function batches(targets: readonly CategoryTarget[]): CategoryTarget[][] {
-  const byAgent = new Map<Agent, CategoryTarget[]>();
-  for (const target of targets)
-    byAgent.set(target.agent, [...(byAgent.get(target.agent) ?? []), target]);
+  const byAgent = new Map<string, CategoryTarget[]>();
+  for (const target of targets) {
+    const key = `${target.agent}:${target.apiProvider}`;
+    byAgent.set(key, [...(byAgent.get(key) ?? []), target]);
+  }
   const list: CategoryTarget[][] = [];
   for (const group of byAgent.values())
     for (let index = 0; index < group.length; index += batchSize)
@@ -109,6 +114,7 @@ export function createTaskCategoryClassifier(deps: {
       const result = await Promise.race([
         agent.complete({
           agent: batch[0]!.agent,
+          apiProvider: batch[0]!.apiProvider,
           model: "small",
           purpose: "task_category",
           title: "タスクの分類を振り分ける",

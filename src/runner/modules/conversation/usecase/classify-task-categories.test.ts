@@ -7,6 +7,7 @@ const plan = {
   id: "c1",
   kind: "chat" as const,
   agent: "claude" as const,
+  apiProvider: null,
   journal: [
     {
       at: 1,
@@ -78,6 +79,7 @@ describe("振り分けの呼び出しの分け方", () => {
       parentTitle: null,
       kind: "chat",
       agent,
+      apiProvider: null,
       failures: 0,
     }));
   it.each([

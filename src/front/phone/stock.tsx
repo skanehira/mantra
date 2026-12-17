@@ -266,7 +266,9 @@ export function usePhoneStock(
           !conversation &&
           (!message ||
             message.type === "resync" ||
-            (message.type === "event" && message.payload.type === "agent_changed"))
+            (message.type === "event" &&
+              (message.payload.type === "agent_changed" ||
+                message.payload.type === "api_provider_changed")))
         )
           completion.agentChanged(session.id);
         session.receive(message);

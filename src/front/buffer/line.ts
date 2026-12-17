@@ -42,7 +42,7 @@ export type FieldDef = {
   label: string;
   type: "text" | "number" | "choice" | "multi" | "toggle";
   value: FieldValue;
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string; disabled?: boolean }[];
   onOpen?: () => void;
   canEdit?: () => boolean;
   resumeSave?: () => { value: FieldValue; scope?: string; result: Promise<void> } | undefined;

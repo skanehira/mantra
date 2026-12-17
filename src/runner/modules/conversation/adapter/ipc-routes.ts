@@ -9,7 +9,8 @@ import {
 import type { CliSessionImports } from "../usecase/import-cli-session";
 import { answersChanged } from "../../../../shared/conversation/answers";
 import { withConversationAdmission } from "../usecase/start";
-import { agentSchema } from "../../../../shared/agent";
+import { dshStatusPath } from "../../../../shared/ipc";
+import { agentNames, providerAvailability, agentSchema } from "../../../../shared/agent";
 import { Hono } from "hono";
 import type { Result } from "neverthrow";
 import { z } from "zod";
@@ -212,7 +213,7 @@ export function createIpcRoutes(
     proposeThreadFinish(runtime, id, cancelled),
   );
   route("/conversations/:id/agent", switchAgentIpcSchema, (id, p, _params, cancelled) =>
-    runtime.switchAgent(id, p.agent, p.expected_revision, cancelled),
+    runtime.switchAgent(id, p.agent, p.expected_revision, cancelled, p.api_provider),
   );
   route("/conversations/:id/title", renameTitleIpcSchema, (id, p, _params, cancelled) =>
     runtime.renameTitle(id, p.title, cancelled),
@@ -299,6 +300,7 @@ export function createIpcRoutes(
     if (result.isOk()) return c.json(result.value);
     return c.json({ error: result.error }, result.error.code === "not_found" ? 404 : 500);
   });
+  app.get(dshStatusPath, (c) => c.json(runtime.store.dshStatus()));
   app.get("/agents/:agent/models", async (c) => {
     const parsed = agentSchema.safeParse(c.req.param("agent"));
     if (!parsed.success)
@@ -307,12 +309,16 @@ export function createIpcRoutes(
         404,
       );
     const result = await runtime.options.agent.models(parsed.data);
-    if (result.isOk()) return c.json({ models: result.value });
+    if (result.isOk())
+      return c.json({
+        models: result.value,
+        apiProviders: parsed.data === "dsh" ? providerAvailability(result.value) : [],
+      });
     return c.json(
       {
         error: {
           code: "models_failed",
-          message: `Codex のモデルの一覧を読めませんでした: ${result.error.message}`,
+          message: `${agentNames[parsed.data]} のモデルの一覧を読めませんでした: ${result.error.message}`,
         },
       },
       502,

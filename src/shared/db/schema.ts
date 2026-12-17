@@ -10,7 +10,7 @@ import type {
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
-import type { Agent } from "../agent";
+import type { Agent, ApiProvider } from "../agent";
 import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
@@ -77,6 +77,7 @@ export const projects = sqliteTable(
       .notNull()
       .default("bypassPermissions"),
     agent: text("agent").$type<Agent>().notNull().default("claude"),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
     designMergeMode: text("design_merge_mode").$type<DesignMergeMode>().notNull().default("direct"),
     autoStages: text("auto_stages", { mode: "json" })
@@ -112,7 +113,9 @@ export const conversations = sqliteTable(
     title: text("title"),
     titleEditedAt: integer("title_edited_at"),
     agent: text("agent").$type<Agent>().notNull().default("claude"),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
     sessionId: text("session_id"),
+    sessionCwd: text("session_cwd"),
     codexImportTools: integer("codex_import_tools", { mode: "boolean" }).notNull().default(false),
     previousImportCwd: text("previous_import_cwd"),
     cwd: text("cwd").notNull(),

@@ -7,21 +7,60 @@ import { systemClock } from "./system-clock";
 const modelCacheMs = 10 * 60_000;
 const modelTimeoutMs = 8_000;
 
-export class AgentRouter implements AgentPort {
-  private codexModels?: { models: ModelInfo[]; expiresAt: number };
-  private codexModelLoad?: ReturnType<AgentPort["models"]>;
+const unavailable = async () => err({ message: "DeepSeek Harness の実行はまだ使えません。" });
+export const unavailableDsh: AgentPort = {
+  open: () => ({
+    output: {
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          throw new Error("DeepSeek Harness の実行はまだ使えません。");
+        },
+      }),
+    },
+    send: () => {},
+    close: () => {},
+    interrupt: async () => {},
+    stopBackgroundTasks: async () => {},
+    commands: async () => [],
+    usageWindows: unavailable,
+  }),
+  models: unavailable,
+  complete: unavailable,
+  commands: unavailable,
+  fork: unavailable,
+};
 
+type ModelCache = {
+  path: string | null;
+  models?: ModelInfo[];
+  expiresAt: number;
+  pending?: ReturnType<AgentPort["models"]>;
+};
+
+export class AgentRouter implements AgentPort {
+  private readonly cache = new Map<Agent, ModelCache>();
+  private readonly dsh: AgentPort;
+  private readonly dshPath: () => string | null;
   private readonly claude: AgentPort;
   private readonly codex: AgentPort;
   private readonly clock: Clock;
 
-  constructor(claude: AgentPort, codex: AgentPort, clock: Clock = systemClock) {
+  constructor(
+    claude: AgentPort,
+    codex: AgentPort,
+    clock: Clock = systemClock,
+    dsh: AgentPort = unavailableDsh,
+    dshPath: () => string | null = () => null,
+  ) {
     this.claude = claude;
     this.codex = codex;
     this.clock = clock;
+    this.dsh = dsh;
+    this.dshPath = dshPath;
   }
 
   private port(agent: Agent): AgentPort {
+    if (agent === "dsh") return this.dsh;
     return agent === "claude" ? this.claude : this.codex;
   }
 
@@ -47,16 +86,18 @@ export class AgentRouter implements AgentPort {
 
   async models(agent: Agent) {
     if (agent === "claude") return this.claude.models(agent);
-    if (this.codexModels && this.codexModels.expiresAt > this.clock.now())
-      return ok(this.codexModels.models);
-    if (!this.codexModelLoad)
-      this.codexModelLoad = this.loadCodexModels(this.codex).finally(() => {
-        this.codexModelLoad = undefined;
-      });
-    return this.codexModelLoad;
+    const path = agent === "dsh" ? this.dshPath() : null;
+    const previous = this.cache.get(agent);
+    const cache: ModelCache = previous?.path === path ? previous : { path, expiresAt: 0 };
+    this.cache.set(agent, cache);
+    if (cache.models && cache.expiresAt > this.clock.now()) return ok(cache.models);
+    cache.pending ??= this.loadModels(agent, cache).finally(() => {
+      delete cache.pending;
+    });
+    return cache.pending;
   }
 
-  private async loadCodexModels(agent: AgentPort): ReturnType<AgentPort["models"]> {
+  private async loadModels(agent: Agent, cache: ModelCache): ReturnType<AgentPort["models"]> {
     let cancel = () => {};
     try {
       const deadline = new Promise<never>((_resolve, reject) => {
@@ -65,9 +106,11 @@ export class AgentRouter implements AgentPort {
           modelTimeoutMs,
         );
       });
-      const result = await Promise.race([agent.models("codex"), deadline]);
-      if (result.isOk())
-        this.codexModels = { models: result.value, expiresAt: this.clock.now() + modelCacheMs };
+      const result = await Promise.race([this.port(agent).models(agent), deadline]);
+      if (result.isOk()) {
+        cache.models = result.value;
+        cache.expiresAt = this.clock.now() + (agent === "dsh" ? 60_000 : modelCacheMs);
+      }
       return result;
     } catch (error) {
       return err({ message: error instanceof Error ? error.message : String(error) });

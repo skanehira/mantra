@@ -38,6 +38,7 @@ const first: ProjectSettings = {
   usesGithub: true,
   defaultBranch: "main",
   agent: "claude",
+  apiProvider: null,
   model: null,
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],
@@ -57,6 +58,7 @@ const settingsSeed: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
@@ -120,6 +122,7 @@ async function setup(
   responseError?: string,
   options: {
     strictMode?: boolean;
+    dsh?: Settings["dsh"];
     navigation?: NavigationPort;
     active?: () => boolean;
     models?: (agent: ProjectSettings["agent"]) => Promise<Response>;
@@ -138,6 +141,7 @@ async function setup(
   let globalPaused = false;
   const load = vi.fn(async () => ({
     ...settingsSeed,
+    dsh: options.dsh ?? settingsSeed.dsh,
     flowPaused: globalPaused,
     improvement: { ...settingsSeed.improvement, sukunaProject: options.sukunaProject ?? null },
   }));
@@ -145,10 +149,11 @@ async function setup(
     if (typeof input !== "string") throw new Error("文字列の URL を指定してください");
     const path = input;
     const method = init?.method ?? "GET";
+    if (path === "/api/agents/dsh/models" && options.models) return options.models("dsh");
     if (path === "/api/agents/claude/models" || path === "/api/agents/codex/models")
       return (
         options.models?.(path === "/api/agents/claude/models" ? "claude" : "codex") ??
-        Response.json({ models: [] })
+        Response.json({ apiProviders: [], models: [] })
       );
     if (path === "/api/issues/closed-issue" && method === "GET") {
       return Response.json({ issue: { projectId: second.id } });
@@ -196,7 +201,11 @@ async function setup(
         other.projectIds.push(id);
         return Response.json(detail);
       }
-      const { expectedAgent: _, ...patch } = projectPatchSchema.parse(readBody(init));
+      const {
+        expectedAgent: _,
+        expectedApiProvider: _provider,
+        ...patch
+      } = projectPatchSchema.parse(readBody(init));
       const pending = options.beforeSaveSettings?.(patch);
       if (pending) await pending;
       const latest = details.get(id)!;
@@ -220,6 +229,7 @@ async function setup(
     {
       load,
       replace: async (entries) => ({ version: 1, entries }),
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => settingsSeed.harness,
       saveImprovement: async () => {},
@@ -515,8 +525,8 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
       { autoStages: ["triage", "design"] },
       { implConcurrency: 8 },
       { confirmBeforeMergeDefault: true },
-      { model: "opus", expectedAgent: "claude" },
-      { model: null, expectedAgent: "claude" },
+      { model: "opus", expectedAgent: "claude", expectedApiProvider: null },
+      { model: null, expectedAgent: "claude", expectedApiProvider: null },
       { implConcurrency: 5 },
     ].map((body) => ({ path: "/api/projects/p1", method: "PATCH", body })),
   );
@@ -549,6 +559,7 @@ it("設計順に値と操作を並べ、パスとフローの状態行を編集�
   await app.select("このプロジェクトの登録を解除する");
   expect(app.rows().map((row) => row.firstElementChild?.textContent)).toEqual([
     "エージェント",
+    "API プロバイダー",
     "モデル",
     "許可の扱い",
     "このプロジェクト",
@@ -566,7 +577,7 @@ it("設計順に値と操作を並べ、パスとフローの状態行を編集�
     "プロジェクトを登録する",
     "このプロジェクトの登録を解除する",
   ]);
-  for (const text of [first.path, "動作中"]) {
+  for (const text of [first.path, "動作中", "Anthropic"]) {
     const value = screen.getByText(text);
     expect(value.closest("button,input")).toBeNull();
     fireEvent.click(value);
@@ -919,7 +930,10 @@ it.each([
   let answer!: (response: Response) => void;
   let reads = 0;
   const list = (ids: string[]) =>
-    Response.json({ models: ids.map((id) => ({ id, displayName: id, isDefault: false })) });
+    Response.json({
+      apiProviders: [],
+      models: ids.map((id) => ({ id, displayName: id, isDefault: false })),
+    });
   const app = await setup([{ ...first, agent: "codex", model: "sol" }], "/settings", undefined, {
     models: async () =>
       reads++ === 0
@@ -946,7 +960,7 @@ it.each([
       {
         path: "/api/projects/p1",
         method: "PATCH",
-        body: { model: saved, expectedAgent: "codex" },
+        body: { model: saved, expectedAgent: "codex", expectedApiProvider: null },
       },
     ]);
   }
@@ -1050,7 +1064,12 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
     "sol",
   ]);
   await act(async () => {
-    retry.resolve(Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: true }] }));
+    retry.resolve(
+      Response.json({
+        apiProviders: [],
+        models: [{ id: "sol", displayName: "Sol", isDefault: true }],
+      }),
+    );
   });
   expect(screen.queryByText(currentFailure)).not.toBeInTheDocument();
 });
@@ -1168,7 +1187,7 @@ it("モデルの保存が競合で断られたら、変更通知がなくても�
   await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "opus" })));
 
   expect(app.writes().map(({ body }) => body)).toEqual([
-    { model: "opus", expectedAgent: "claude" },
+    { model: "opus", expectedAgent: "claude", expectedApiProvider: null },
   ]);
   expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
   expect(app.notify).toHaveBeenCalledWith(message, "error");
@@ -1242,7 +1261,7 @@ it.each([
     }
 
     expect(app.writes().map(({ body }) => body)).toEqual([
-      { model: "opus", expectedAgent: "claude" },
+      { model: "opus", expectedAgent: "claude", expectedApiProvider: null },
     ]);
     expect(app.buffer()).toHaveTextContent("モデル opus");
   },
@@ -1349,7 +1368,7 @@ it.each([
     });
     expect(app.buffer()).toHaveTextContent(`モデル ${label}`);
     expect(app.writes().map(({ body }) => body)).toEqual(
-      model === null ? [] : [{ model, expectedAgent: "claude" }],
+      model === null ? [] : [{ model, expectedAgent: "claude", expectedApiProvider: null }],
     );
   },
 );
@@ -1491,7 +1510,7 @@ it("Claude Code のモデルの保存応答より先に Codex への変更が届
 
   expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
   expect(app.writes().map(({ body }) => body)).toEqual([
-    { model: "sonnet", expectedAgent: "claude" },
+    { model: "sonnet", expectedAgent: "claude", expectedApiProvider: null },
   ]);
 });
 
@@ -1499,7 +1518,10 @@ it("Codex への切替応答より先に別画面で選んだモデルが届く�
   const response = deferredResponse();
   const app = await setup([{ ...first, model: "sonnet" }], "/settings", undefined, {
     models: async () =>
-      Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: false }] }),
+      Response.json({
+        apiProviders: [],
+        models: [{ id: "sol", displayName: "Sol", isDefault: false }],
+      }),
     saveAgent: async (updated) => {
       app.details.set(first.id, updated);
       return response.promise;
@@ -1523,7 +1545,9 @@ it("Codex への切替応答より先に別画面で選んだモデルが届く�
   await act(async () => response.resolve(Response.json(previous)));
 
   expect(app.buffer()).toHaveTextContent("モデル Sol");
-  expect(app.writes().map(({ body }) => body)).toEqual([{ agent: "codex", model: null }]);
+  expect(app.writes().map(({ body }) => body)).toEqual([
+    { agent: "codex", model: null, apiProvider: null },
+  ]);
 });
 
 it("別画面で保存前のモデルに戻した場合も、古い保存応答で表示を書き換えない", async () => {
@@ -1557,7 +1581,10 @@ it("配信による設定の読み直しが保存後の読み直しより遅れ�
   const notificationRead = deferredResponse();
   const app = await setup([{ ...first, model: "sonnet" }], "/settings", undefined, {
     models: async () =>
-      Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: false }] }),
+      Response.json({
+        apiProviders: [],
+        models: [{ id: "sol", displayName: "Sol", isDefault: false }],
+      }),
     saveAgent: async (updated) => {
       app.details.set(first.id, updated);
       return response.promise;
@@ -1587,7 +1614,10 @@ it("配信による設定の読み直しが保存後の読み直しより遅れ�
 it("モデルの送信前にエージェントが切り替わると、同じ ID が候補にあっても以前の変更を送らない", async () => {
   const app = await setup([first], "/settings", undefined, {
     models: async () =>
-      Response.json({ models: [{ id: "opus", displayName: "Opus", isDefault: false }] }),
+      Response.json({
+        apiProviders: [],
+        models: [{ id: "opus", displayName: "Opus", isDefault: false }],
+      }),
   });
   await app.select("モデル");
   vi.useFakeTimers();
@@ -1611,7 +1641,10 @@ it("モデルの送信前にエージェントが切り替わると、同じ ID 
 it("モデル一覧を開いている間にエージェントが切り替わると、以前の選択を閉じて新しい値を保つ", async () => {
   const app = await setup([first], "/settings", undefined, {
     models: async () =>
-      Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: false }] }),
+      Response.json({
+        apiProviders: [],
+        models: [{ id: "sol", displayName: "Sol", isDefault: false }],
+      }),
   });
 
   await app.select("モデル");
@@ -1645,7 +1678,7 @@ it("同じエージェントの設定を読み直しても、連続で変更し�
     await act(async () => vi.advanceTimersByTimeAsync(500));
 
     expect(app.writes().map(({ body }) => body)).toEqual([
-      { model: "sonnet", expectedAgent: "claude" },
+      { model: "sonnet", expectedAgent: "claude", expectedApiProvider: null },
     ]);
   } finally {
     vi.useRealTimers();
@@ -1658,7 +1691,10 @@ it.each([true, false])(
     let finish!: () => void;
     const app = await setup([{ ...first, model: "sonnet" }], "/settings", undefined, {
       models: async () =>
-        Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: false }] }),
+        Response.json({
+          apiProviders: [],
+          models: [{ id: "sol", displayName: "Sol", isDefault: false }],
+        }),
       saveAgent: async (updated) =>
         new Promise((resolve) => {
           finish = () => {
@@ -1686,7 +1722,7 @@ it.each([true, false])(
     expect(app.buffer()).toHaveTextContent("モデル sonnet");
     await app.choose("許可の扱い", "毎回確認する (default)");
     expect(app.writes().map(({ body }) => body)).toEqual([
-      { agent: "codex", model: null },
+      { agent: "codex", model: null, apiProvider: null },
       { permissionMode: "default" },
     ]);
 
@@ -1698,14 +1734,22 @@ it.each([true, false])(
       );
       await app.choose("モデル", "Sol");
       expect(app.buffer()).toHaveTextContent("毎回確認する (default)");
-      expect(app.writes().at(-1)?.body).toEqual({ model: "sol", expectedAgent: "codex" });
+      expect(app.writes().at(-1)?.body).toEqual({
+        model: "sol",
+        expectedAgent: "codex",
+        expectedApiProvider: null,
+      });
     } else {
       await app.select("モデル");
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sonnet"),
       );
       await app.choose("モデル", "haiku");
-      expect(app.writes().at(-1)?.body).toEqual({ model: "haiku", expectedAgent: "claude" });
+      expect(app.writes().at(-1)?.body).toEqual({
+        model: "haiku",
+        expectedAgent: "claude",
+        expectedApiProvider: null,
+      });
     }
   },
 );
@@ -1730,7 +1774,10 @@ it.each(["エージェント保存", "モデル保存", "モデル競合"] as co
       saveAgent: deferSave,
       saveModel: deferSave,
       models: async () =>
-        Response.json({ models: [{ id: "sol", displayName: "Sol", isDefault: false }] }),
+        Response.json({
+          apiProviders: [],
+          models: [{ id: "sol", displayName: "Sol", isDefault: false }],
+        }),
       readProject: (project) =>
         holdRead ? refresh.promise : Promise.resolve(Response.json(project)),
     });
@@ -1768,7 +1815,7 @@ it.each(["エージェント保存", "モデル保存", "モデル競合"] as co
       await act(async () => refresh.resolve(Response.json(app.details.get(first.id))));
     }
     expect(app.writes().map(({ body }) => body)).toEqual([
-      { model: next.model, expectedAgent: next.agent },
+      { model: next.model, expectedAgent: next.agent, expectedApiProvider: null },
     ]);
   },
 );
@@ -1798,8 +1845,8 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   expect(await screen.findByRole("tab", { name: "web", selected: true })).toBeVisible();
   await app.choose("エージェント", "Codex");
   expect(app.writes().map(({ path, body }) => [path, body])).toEqual([
-    ["/api/projects/p1", { model: "sonnet", expectedAgent: "claude" }],
-    ["/api/projects/p2", { agent: "codex", model: null }],
+    ["/api/projects/p1", { model: "sonnet", expectedAgent: "claude", expectedApiProvider: null }],
+    ["/api/projects/p2", { agent: "codex", model: null, apiProvider: null }],
   ]);
 
   await act(async () => finish());
@@ -1814,7 +1861,7 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
   expect(app.writes().at(-1)).toEqual({
     path: "/api/projects/p1",
     method: "PATCH",
-    body: { agent: "codex", model: null },
+    body: { agent: "codex", model: null, apiProvider: null },
   });
 });
 
@@ -2078,4 +2125,89 @@ it("名前の保存中でも全体の更新を選べて、遅い応答はリポ�
   expect(field).toHaveFocus();
   expect(field).toHaveValue("other/repo");
   expect(refresh).toBeDisabled();
+});
+
+it("DeepSeek Harness の接続先で使えない候補は理由を出して選べず、次の候補を選ぶとモデルを戻す", async () => {
+  const app = await setup(
+    [{ ...first, agent: "dsh", apiProvider: "spark", model: "v4" }],
+    "/settings",
+    undefined,
+    {
+      dsh: { path: "/dsh", status: "ready", version: "1.0" },
+      models: async () =>
+        Response.json({
+          models: [
+            { id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" },
+            { id: "v3", displayName: "Cloud V3", isDefault: true, apiProvider: "deepseek-cloud" },
+          ],
+          apiProviders: [
+            { id: "spark", available: true },
+            { id: "ollama-cloud", available: false },
+            { id: "deepseek-cloud", available: true },
+          ],
+        }),
+    },
+  );
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  expect(
+    await screen.findByRole("menuitemradio", { name: "Ollama Cloud (使えません)" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByText(
+      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+    ),
+  ).toBeVisible();
+  await app.press("j");
+  await app.press("Enter");
+  await waitFor(() =>
+    expect(app.writes().map((w) => w.body)).toEqual([
+      { apiProvider: "deepseek-cloud", model: null },
+    ]),
+  );
+  await app.select("モデル");
+  await app.press("Enter");
+  expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+    "DeepSeek Harness の既定",
+    "Cloud V3",
+  ]);
+});
+
+it("使える接続先がないときは候補に留まり、Enter で保存せず Esc や Tab で閉じられる", async () => {
+  const models = deferredResponse();
+  const app = await setup(
+    [{ ...first, agent: "dsh", apiProvider: "spark" }],
+    "/settings",
+    undefined,
+    {
+      dsh: { path: "/dsh", status: "ready", version: "1.0" },
+      models: () => models.promise,
+    },
+  );
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  expect(screen.getByRole("menuitemradio", { name: "DGX Spark" })).toHaveFocus();
+  await act(async () =>
+    models.resolve(
+      Response.json({
+        models: [],
+        apiProviders: ["spark", "ollama-cloud", "deepseek-cloud"].map((id) => ({
+          id,
+          available: false,
+        })),
+      }),
+    ),
+  );
+  const menu = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  expect(menu).toHaveFocus();
+  await app.press("Enter");
+  expect(menu).toHaveFocus();
+  await app.press("Escape");
+  expect(screen.getByRole("button", { name: "API プロバイダー" })).toHaveFocus();
+  await app.press("Enter");
+  expect(screen.getByRole("menu", { name: "API プロバイダーの選択肢" })).toHaveFocus();
+  await app.press("Tab");
+  expect(screen.getByRole("button", { name: "モデル" })).toHaveFocus();
+  expect(app.writes()).toEqual([]);
+  expect(app.controller.snapshot().field).toBeNull();
 });

@@ -34,9 +34,17 @@ export function stepNumber(value: number, delta: number, min?: number, max?: num
 export function stepChoice(field: FieldDef, value: FieldValue, delta: number): string {
   const options = field.options ?? [];
   const index = options.findIndex((option) => option.value === String(value));
-  if (index < 0) return String(value);
-  const next = Math.min(options.length - 1, Math.max(0, index + delta));
-  return options[next]?.value ?? String(value);
+  if (index < 0 || delta === 0) return String(value);
+  let next = String(value);
+  const step = Math.sign(delta);
+  let remaining = Math.abs(delta);
+  for (let i = index + step; i >= 0 && i < options.length; i += step) {
+    const item = options[i]!;
+    if (item.disabled) continue;
+    next = item.value;
+    if (--remaining === 0) break;
+  }
+  return next;
 }
 
 export function stepField(field: FieldDef, value: FieldValue, delta: number): FieldValue {

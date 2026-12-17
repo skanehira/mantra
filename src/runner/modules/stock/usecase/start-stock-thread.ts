@@ -10,7 +10,7 @@ import { cancelledStockSend, stockChanged, StockSendRefused } from "./stock-send
 type QuestionResult = StockSendResponse["questions"][number];
 
 export function canForkStockHistory(runtime: ConversationRuntime, source: Conversation): boolean {
-  const revision = runtime.store.agentRevision(source.id);
+  const revision = runtime.store.handoffBoundary(source.id)?.seq ?? 0;
   if (revision > 0)
     return source.sessionId !== null && runtime.store.hasAgentTurn(source.id, revision);
   return (
@@ -32,6 +32,7 @@ export async function startStockThread(
   runtime: ConversationRuntime,
   repository: OutgoingStockRepository,
   source: Conversation,
+  sourceSession: string | null,
   item: OutgoingStock,
   stale: boolean,
   cancelled: () => boolean,
@@ -42,29 +43,30 @@ export async function startStockThread(
     ok: false,
     error: { code: "fork_failed", message: `スレッドを始められませんでした。${detail}` },
   });
-  if (source.sessionId === null)
+  if (sourceSession === null)
     return {
       stockId: item.id,
       ok: false,
       error: {
         code: "no_session",
-        message:
-          runtime.store.agentRevision(source.id) > 0
-            ? agentFirstThreadMessage
-            : "元の会話に AI の応答がまだ無いため、スレッドを始められません",
+        message: runtime.store.handoffBoundary(source.id)
+          ? agentFirstThreadMessage
+          : "元の会話に AI の応答がまだ無いため、スレッドを始められません",
       },
     };
   if (cancelled() || runtime.closing) return fail(cancelledStockSend.message);
+  const sameParent = (current: Conversation | null) =>
+    current?.id === source.id &&
+    current.projectId === source.projectId &&
+    current.cwd === source.cwd &&
+    current.worktreeId === source.worktreeId &&
+    current.agent === source.agent &&
+    current.apiProvider === source.apiProvider &&
+    (source.agent === "dsh" || current.sessionId === sourceSession);
   try {
     const snapshot = runtime.store.readTimelineSnapshot((reader) => {
       const parent = reader.get(source.id);
-      if (
-        !parent ||
-        parent.cwd !== source.cwd ||
-        parent.worktreeId !== source.worktreeId ||
-        parent.sessionId !== source.sessionId
-      )
-        return null;
+      if (!parent || !sameParent(parent)) return null;
       return {
         parentActive: activeStates.includes(parent.runState),
         inheritedTimeline: reader.timelinePlan(source.id),
@@ -72,12 +74,17 @@ export async function startStockThread(
     });
     if (snapshot === null) return fail(stockChanged.message);
     const { parentActive, inheritedTimeline } = snapshot;
-    const fork = await runtime.options.agent.fork(source.sessionId, {
-      dir: source.cwd,
-      agent: source.agent,
-      ...(source.codexImportTools && { codexImportTools: true }),
-    });
-    if (fork.isErr()) return fail(fork.error.message);
+    let sessionId: string | undefined;
+    if (source.agent !== "dsh") {
+      const fork = await runtime.options.agent.fork(sourceSession, {
+        dir: source.cwd,
+        agent: source.agent,
+        apiProvider: source.apiProvider,
+        ...(source.codexImportTools && { codexImportTools: true }),
+      });
+      if (fork.isErr()) return fail(fork.error.message);
+      sessionId = fork.value.sessionId;
+    }
     const text = formatThreadQuestion({ ...item, stale }, parentActive);
     const expired = () => (cancelled() || runtime.closing ? cancelledStockSend : null);
     const started = await runtime.start(
@@ -91,7 +98,7 @@ export async function startStockThread(
         title: Array.from(item.text.split(/\r?\n/, 1)[0] ?? "")
           .slice(0, 40)
           .join(""),
-        sessionId: fork.value.sessionId,
+        sessionId,
         codexImportTools: source.codexImportTools,
         inheritedTimeline,
       },
@@ -103,13 +110,7 @@ export async function startStockThread(
           checkBeforeCommit: expired,
           before: () => {
             const latest = runtime.store.get(source.id);
-            if (
-              !latest ||
-              latest.cwd !== source.cwd ||
-              latest.worktreeId !== source.worktreeId ||
-              latest.sessionId !== source.sessionId
-            )
-              throw new StockSendRefused(stockChanged);
+            if (!sameParent(latest)) throw new StockSendRefused(stockChanged);
             if (!repository.markSent(item, { at: runtime.options.clock.now(), threadId }))
               throw new StockSendRefused(stockChanged);
             receipt?.question({ stockId: item.id, ok: true, threadId });

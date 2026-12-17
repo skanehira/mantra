@@ -148,6 +148,7 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
     });
     const result = await sdk.complete({
       purpose: "summary",
+      apiProvider: null,
       agent: "claude",
       model: "small",
       prompt: "要約して",
@@ -186,6 +187,7 @@ function completeClaude(messages: unknown[]) {
     forkSession: async () => ({ sessionId: "unused" }),
   });
   return agent.complete({
+    apiProvider: null,
     agent: "claude",
     model: "large",
     purpose: "harness_diff",
@@ -255,6 +257,7 @@ it("Claude の標準出力で最後の発言の JSON が途切れたら成功の
   });
 
   const result = await agent.complete({
+    apiProvider: null,
     agent: "claude",
     model: "large",
     purpose: "harness_diff",
@@ -365,6 +368,7 @@ it.each([
     const result = sdk.complete({
       purpose: "title",
       model: size,
+      apiProvider: null,
       agent: "claude",
       prompt: "題名を付けて",
       system: "system",
@@ -419,6 +423,7 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const params: OpenParams = {
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: true,
@@ -570,6 +575,7 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
   });
   const harness = { path: "/state/harness/versions/abc", name: "harness", version: null };
   const session = sdk.open({
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -613,6 +619,7 @@ it("確認なしで使わせるアプリのツールだけを options.allowedToo
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -663,6 +670,7 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
   });
   const received: unknown[] = [];
   const session = sdk.open({
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -734,6 +742,7 @@ it("canUseTool に agentID があると、質問と許可の確認の要求の f
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -798,6 +807,7 @@ it("バックグラウンドのタスクだけを止める操作は、番を止�
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
   const session = sdk.open({
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -895,6 +905,7 @@ it.each(["listed", "failed", "timeout"] as const)(
 
 describe("ステータスラインの値", () => {
   const params: OpenParams = {
+    apiProvider: null,
     agent: "claude",
     sessionId: "session",
     resume: false,
@@ -1242,6 +1253,7 @@ it.each([
       harness: { path: "/harness", name: "harness", version: null },
     });
     const session = adapter.open({
+      apiProvider: null,
       agent: "claude",
       sessionId: "session",
       resume: true,

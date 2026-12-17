@@ -1,4 +1,4 @@
-import type { Agent } from "../../../shared/agent";
+import type { Agent, ApiProvider, AgentModels } from "../../../shared/agent";
 import type { PublicStatusLine } from "../../../shared/status-line";
 import type { Answers, ConversationEvent, RunState, StopReason } from "../../../shared/events";
 import type {
@@ -28,6 +28,7 @@ export type Conversation = {
   parentConversationId: string | null;
   title: string;
   agent: Agent;
+  apiProvider: ApiProvider | null;
   agentRevision?: number;
   agentSwitchBlocked?: string | null;
   cwd: string;
@@ -78,11 +79,14 @@ export type ConversationApi = {
     projectId: string,
     worktree: boolean,
   ): Promise<{ conversation: Conversation; notice?: string | null }>;
+  dshReady(): Promise<boolean>;
+  dshModels(): Promise<AgentModels>;
   switchAgent(
     this: void,
     id: string,
     agent: Agent,
     expectedRevision: number,
+    apiProvider: ApiProvider | null,
   ): Promise<ConversationAgentChange>;
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;

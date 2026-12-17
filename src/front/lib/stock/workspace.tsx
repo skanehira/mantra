@@ -32,6 +32,7 @@ const designView = "issue-design";
 type Scope = Pick<Conversation, "id" | "title" | "issueId" | "agentRevision"> & {
   cwd?: string;
   agent?: Conversation["agent"];
+  apiProvider?: Conversation["apiProvider"];
 };
 export function designMarks(stock: StockSession, lines: readonly LineInfo[]) {
   const paths = new Set(lines.flatMap(({ designDiff }) => (designDiff ? [designDiff.path] : [])));
@@ -186,7 +187,11 @@ export function createStockWorkspace({
     const stopReceiving = subscribe(`conversation:${value.id}`, (message) => {
       store.receive(message);
       if (!message || message.type === "resync") void refreshAgent?.(value.id).catch(() => {});
-      else if (message.type === "event" && message.payload.type === "agent_changed")
+      else if (
+        message.type === "event" &&
+        (message.payload.type === "agent_changed" ||
+          message.payload.type === "api_provider_changed")
+      )
         void refreshAgent?.(value.id, message.seq).catch(() => {});
     });
     active = {

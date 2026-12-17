@@ -22,6 +22,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
       projectName: "shop-api",
       kind: "chat",
       issueId: null,
+      apiProvider: null,
       agent: "claude",
       parentConversationId: null,
       title: "在庫の戻し方",

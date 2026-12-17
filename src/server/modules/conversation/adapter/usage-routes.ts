@@ -62,7 +62,7 @@ export function createUsageDependencies(
             previousCost: sql<number | null>`(
             SELECT json_extract(prior.payload, '$.cost_usd') FROM conversation_events AS prior
             WHERE prior.conversation_id = conversation_events.conversation_id
-              AND prior.seq < conversation_events.seq AND prior.type = 'turn_end'
+              AND prior.seq < conversation_events.seq AND prior.type = 'turn_end' AND json_extract(prior.payload, '$.agent.agent') IS NOT 'dsh'
               AND json_extract(prior.payload, '$.cost_usd') IS NOT NULL
               AND NOT EXISTS (
                 SELECT 1 FROM conversation_events AS boundary
@@ -74,6 +74,7 @@ export function createUsageDependencies(
           })
           .from(conversationEvents)
           .where(sql`${conversationEvents.type} = 'turn_end'
+            AND json_extract(${conversationEvents.payload}, '$.agent.agent') IS NOT 'dsh'
             AND ${conversationEvents.createdAt} BETWEEN ${from} AND ${until}`)
           .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
           .all();

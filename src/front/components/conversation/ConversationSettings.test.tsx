@@ -1,18 +1,19 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vite-plus/test";
 import { conversationFixture, snapshot } from "../../phone/phone.test-support";
 import { ConversationApiError } from "../../lib/conversation/api";
+import type { ConversationApi } from "../../lib/conversation/types";
 import { ConversationStore } from "../../lib/conversation/conversation-store";
 import { ConversationSettings } from "./ConversationSettings";
 
 afterEach(() => cleanup());
 
-function settings() {
+function settings(options: Partial<Pick<ConversationApi, "dshReady" | "dshModels">> = {}) {
   const data = snapshot({ title: "在庫の調査" });
   const fixture = conversationFixture(data);
   const store = new ConversationStore(
     "c1",
-    fixture.api,
+    { ...fixture.api, ...options },
     { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
     { initial: structuredClone(data) },
   );
@@ -22,10 +23,10 @@ function settings() {
   return { data, fixture, store, field, button };
 }
 
-it("題名の欄に 100 文字を超える題名を打つと、「変える」を押せず、欄の下に理由が出る", () => {
+it("題名の欄に 100 文字を超える題名を打つと、「変える」を押せず、欄の下に理由が出る", async () => {
   const { field, button } = settings();
 
-  fireEvent.change(field, { target: { value: "😀".repeat(101) } });
+  await act(async () => fireEvent.change(field, { target: { value: "😀".repeat(101) } }));
 
   expect({
     disabled: (button as HTMLButtonElement).disabled,
@@ -138,4 +139,78 @@ it("題名を保存したあとの読み直しでほかの端末が付けた題�
     value: "別の端末で付けた題名",
     title: "別の端末で付けた題名",
   });
+});
+
+it.each([
+  ["claude", "Anthropic"],
+  ["codex", "OpenAI"],
+] as const)("%s の会話では API プロバイダーが読み取り専用になる", async (agent, label) => {
+  const { data, store } = settings();
+  data.conversation = { ...data.conversation, agent };
+  await act(() => store.refresh());
+  expect(screen.getByText(label).tagName).toBe("SPAN");
+  expect(screen.queryByRole("combobox", { name: "API プロバイダー" })).toBeNull();
+});
+
+it("接続先だけを選び直すと会話の継続と回答の破棄を知らせ、引き継ぎの案内は出さない", async () => {
+  const { data, store } = settings({ dshReady: async () => true });
+  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "spark" };
+  data.agentSwitchPreview = { handoff: true, discardsAnswers: true };
+  await act(() => store.refresh());
+  const select = screen.getByRole("combobox", { name: "API プロバイダー" });
+  expect(select).toBeEnabled();
+  fireEvent.change(select, { target: { value: "ollama-cloud" } });
+  expect(
+    screen.getByText("次の指示から、選んだ接続先を使います。AI は同じ会話の文脈のまま続けます。"),
+  ).toBeVisible();
+  expect(
+    screen.queryByText(
+      "次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。",
+    ),
+  ).toBeNull();
+  const warning = screen.getByText("未回答の質問は履歴に残ります。書きかけの回答は破棄します。");
+  expect(warning).toBeVisible();
+  fireEvent.change(select, { target: { value: "spark" } });
+  expect(warning).not.toBeInTheDocument();
+});
+
+it("置き場所の確認中と失敗時は接続先を選べず、失敗の理由を見ながら別のエージェントを選べる", async () => {
+  let fail!: (error: Error) => void;
+  const { data, store } = settings({
+    dshReady: () =>
+      new Promise<boolean>((_, reject) => {
+        fail = reject;
+      }),
+  });
+  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "spark" };
+  await act(() => store.refresh());
+  const provider = screen.getByRole("combobox", { name: "API プロバイダー" });
+  expect(provider).toBeDisabled();
+  const message = "AI を動かすプロセスにつながりません。";
+  await act(async () => fail(new ConversationApiError(503, "runner_unavailable", message)));
+  expect(screen.getByRole("alert").textContent).toBe(message);
+  expect(provider).toBeDisabled();
+  fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
+    target: { value: "codex" },
+  });
+  expect(screen.getByRole("button", { name: "切り替える" })).toBeEnabled();
+});
+
+it("置き場所が使えてモデル一覧だけを読めないときは DGX Spark を選んで保存できる", async () => {
+  settings({
+    dshReady: async () => true,
+    dshModels: async () => {
+      throw new Error("一覧を読めません");
+    },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("option", { name: "DeepSeek Harness" })).toBeEnabled(),
+  );
+  await act(async () =>
+    fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
+      target: { value: "dsh" },
+    }),
+  );
+  expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("spark");
+  expect(screen.getByRole("button", { name: "切り替える" })).toBeEnabled();
 });

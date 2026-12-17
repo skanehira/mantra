@@ -55,7 +55,9 @@ function timelineRows(data: ProgressResponse["timeline"]) {
 
 export const noTimelineFeed: LifecycleFeed = () => () => {};
 export const timelineChanged = (message: ServerMessage) =>
-  (message.type === "event" && message.payload.type === "agent_changed") ||
+  (message.type === "event" &&
+    (message.payload.type === "agent_changed" ||
+      message.payload.type === "api_provider_changed")) ||
   (message.type === "changed" && message.payload.parts?.includes("timeline") === true);
 
 type Recap = NonNullable<ProgressResponse["timeline"]>["recap"];

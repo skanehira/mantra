@@ -11,6 +11,7 @@ const project: ProjectSettings = {
   usesGithub: true,
   defaultBranch: "main",
   agent: "claude",
+  apiProvider: null,
   model: "opus",
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],

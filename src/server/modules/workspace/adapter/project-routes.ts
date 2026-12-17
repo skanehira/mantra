@@ -39,8 +39,13 @@ const fieldReasons = new Map<string, string>([
   ["workspaceId", "ワークスペースを選び直してください。"],
   ["path", "登録するパスは文字列で指定してください。"],
   ["name", "プロジェクト名は文字列で指定してください。"],
-  ["agent", "エージェントは claude か codex を指定してください。"],
-  ["expectedAgent", "モデルを選んだときのエージェントは claude か codex を指定してください。"],
+  ["agent", "エージェントは claude、codex、dsh のいずれかを指定してください。"],
+  [
+    "expectedAgent",
+    "モデルを選んだときのエージェントは claude、codex、dsh のいずれかを指定してください。",
+  ],
+  ["apiProvider", "API プロバイダーを選び直してください。"],
+  ["expectedApiProvider", "モデルを選んだときの API プロバイダーを確認してください。"],
   ["model", "モデルの ID は文字列で、未指定は null で指定してください。"],
   [
     "permissionMode",

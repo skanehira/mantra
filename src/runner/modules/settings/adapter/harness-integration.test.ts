@@ -42,7 +42,7 @@ const source = "https://github.com/me/harness.git";
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
 const ended = (loaded: boolean, agent = "claude") => ({
-  agent: { agent, model: "fake", effort: agent === "codex" ? "high" : null },
+  agent: { agent, apiProvider: null, model: "fake", effort: agent === "codex" ? "high" : null },
   subtype: "success",
   usage: {
     input_tokens: 0,

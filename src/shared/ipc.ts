@@ -1,4 +1,4 @@
-import { agentRevisionSchema, agentSchema } from "./agent";
+import { apiProviderSchema, agentRevisionSchema, agentSchema } from "./agent";
 import { stockSendSchema } from "./stock";
 import { designCommitSchema } from "./api/design";
 import { applyImprovementsSchema } from "./api/improvements";
@@ -10,6 +10,7 @@ import { restoreConversationDraftSchema, type PublicConversation } from "./conve
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
 
+export const dshStatusPath = "/dsh/status";
 export const agentModelsPath = (agent: string) => `/agents/${encodeURIComponent(agent)}/models`;
 
 export const RUNNER_IPC_TIMEOUT_MS = 10_000;
@@ -74,11 +75,13 @@ export const startConversationSchema = z.object({
 });
 export const switchAgentIpcSchema = z.strictObject({
   agent: agentSchema,
+  api_provider: apiProviderSchema.nullable(),
   expected_revision: agentRevisionSchema,
 });
 export const renameTitleIpcSchema = z.strictObject({ title: z.string() });
 export const agentChangeReplySchema = z.object({
   agent: agentSchema,
+  api_provider: apiProviderSchema.nullable(),
   agent_revision: agentRevisionSchema,
 });
 

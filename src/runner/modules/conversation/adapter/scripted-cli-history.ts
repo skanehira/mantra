@@ -9,7 +9,7 @@ import {
 export function scriptedCliHistories(
   fixtures: (CliSessionMetadata & { agent: Agent; messages: CliMessage[] })[],
   id: () => string,
-): Record<Agent, CliHistoryPort> {
+): Record<Exclude<Agent, "dsh">, CliHistoryPort> {
   const history = (agent: Agent): CliHistoryPort => {
     const sources = fixtures.filter((fixture) => fixture.agent === agent);
     const transcripts = new Map(sources.map(({ id, messages }) => [id, messages]));

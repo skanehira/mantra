@@ -90,6 +90,7 @@ export type ProjectDependencies = {
   stop(projectId: string): Promise<Result<string[], ProjectError>>;
   reserve(projectId: string): Result<{ release(): void }, ProjectError>;
   changed(projectId: string, membershipChanged?: boolean): Promise<void>;
+  dshReady(): Promise<Result<boolean, ProjectError>>;
   verifyAgentSupport(): Promise<Result<void, ProjectError>>;
   models(agent: Agent): Promise<Response>;
   notifications?: {

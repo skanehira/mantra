@@ -112,6 +112,7 @@ const expectedColumns: Record<string, string[]> = {
     "workspace_id",
     "settings_revision",
     "removed_at",
+    "api_provider",
   ],
   conversations: [
     "id",
@@ -143,6 +144,8 @@ const expectedColumns: Record<string, string[]> = {
     "codex_import_tools",
     "previous_import_cwd",
     "title_edited_at",
+    "api_provider",
+    "session_cwd",
   ],
   cli_session_imports: [
     "id",

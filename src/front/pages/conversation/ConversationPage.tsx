@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { ConversationSettingsButton } from "../../components/conversation/ConversationSettings";
+import { destinationName } from "../../../shared/agent";
 import { queuedStockIds } from "../../../shared/conversation/api";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 会話画面のキーと入力欄の操作を登録し、画面を離れると解除する
 import { useEffect } from "react";
@@ -63,21 +64,28 @@ export function ConversationPage({
   useEffect(() => {
     session.surround(head, footer);
   }, [session, head, footer]);
+  const destination =
+    data && destinationName(data.conversation.agent, data.conversation.apiProvider);
   return (
     <Frame
       title={title ?? (data ? `会話: ${data.conversation.title}` : "会話")}
       side="main"
       active
       aside={
-        data ? (
+        destination ? (
           <ConversationSettingsButton
             store={session.store}
             controller={session.controller}
-            agent={data.conversation.agent}
+            destination={destination}
           />
         ) : undefined
       }
     >
+      {destination ? (
+        <p aria-hidden="true" className="shrink-0 px-4 pb-1 text-xs text-muted @min-[28rem]:hidden">
+          送り先: {destination}
+        </p>
+      ) : null}
       {tabs}
       <Buffer
         side="main"

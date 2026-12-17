@@ -251,6 +251,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
   expect(f.titles[0]!.params).toEqual({
     model: "small",
     agent: "claude",
+    apiProvider: null,
     purpose: "title",
     title: "会話の題名を作る",
     system,

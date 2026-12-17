@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { lineView } from "../../items/item-window.test-support";
@@ -9,7 +10,7 @@ import { createNavigation } from "../../shell/navigation";
 import type { RealtimeSocket } from "../realtime";
 import { createRecapApi, type RecapApi } from "../recap/api";
 import type { StockApi } from "../stock/api";
-import { createConversationApi } from "./api";
+import { ConversationApiError, createConversationApi } from "./api";
 import type { Event, Snapshot } from "./types";
 import { createConversationWorkspace } from "./workspace";
 
@@ -35,6 +36,7 @@ const conversation = (id: string, title: string, parent: string | null): Snapsho
     title,
     kind: parent ? "thread" : "chat",
     issueId: null,
+    apiProvider: null,
     agent: "claude",
     parentConversationId: parent,
     cwd: "/p",
@@ -94,14 +96,14 @@ const stockApi = {
 function socket(): RealtimeSocket {
   return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
 }
-async function openConversation() {
+async function openConversation(conversationApi = api) {
   const timers = new Set<{ run: () => void; ms: number }>();
   const read = vi.fn<RecapApi["read"]>(async () => {});
   const navigation = createNavigation({ kind: "home" }, () => {});
   const controller = new BufferController({ navigate: navigation.navigate });
   const realtime = socket();
   const workspace = createConversationWorkspace(
-    api,
+    conversationApi,
     controller,
     {
       clientId: "tab",
@@ -180,6 +182,44 @@ async function openConversation() {
     });
   return { controller, workspace, threadReads, openThread, receive, runTimers, realtime, timers };
 }
+
+it("主の会話の送信が 409 になると、会話の設定の説明は読み直した接続先になり、スレッドは元の接続先を保つ", async () => {
+  let switched = false;
+  const { controller, openThread } = await openConversation({
+    ...api,
+    get: async (id) => {
+      const data = await api.get(id);
+      const changed = switched && id === "c";
+      data.conversation = {
+        ...data.conversation,
+        agent: "dsh",
+        apiProvider: changed ? "ollama-cloud" : "spark",
+        agentRevision: changed ? 2 : 0,
+      };
+      return data;
+    },
+    send: async () => {
+      switched = true;
+      throw new ConversationApiError(409, "conflict", staleAgentMessage);
+    },
+  });
+  await openThread();
+  const main = within(screen.getByRole("region", { name: "会話: 決済" }));
+  const thread = within(screen.getByRole("region", { name: "スレッド: 前提のスレッド" }));
+
+  await act(async () => {
+    await expect(controller.options.prompt!()!.submit!("調べて")).rejects.toThrow(
+      staleAgentMessage,
+    );
+  });
+
+  expect(main.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
+    "DeepSeek Harness (Ollama Cloud)",
+  );
+  expect(thread.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
+    "DeepSeek Harness (DGX Spark)",
+  );
+});
 
 it("右のウィンドウにスレッドを開くと、スレッドの最後の記録まで既読を送る", async () => {
   const { threadReads, openThread } = await openConversation();
