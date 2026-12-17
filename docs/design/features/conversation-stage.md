@@ -74,6 +74,7 @@
 
 - 空と `reply` は、どちらも応答として扱う。比べるときは空を `reply` と読み替える
 - `report_conversation_stage` と `report_pull_request` は、どちらも開発者に許可を確かめずに実行する (`features/conversation.md`「AI に渡すツール」)
+- `report_conversation_stage` と `report_pull_request` は、開発者が始めた会話 (`chat`) にだけ渡す。ツールの登録で会話の種類を `chat` に限る (`features/conversation.md`「会話の種類ごとに渡すツール」)
 - ツールの入力は `stage` (上の表の空以外の値) だけである。表に無い値は、ツールの失敗「工程は reply・design・design_review・implement・impl_review のどれかを指定してください」を返し、何も書かない
 - ランナーは、受けた工程が保存してある工程 (`conversations.stage`) と同じで、会話の `closed_at` が空で、`stage_changed_at` より後に merge された PR が無ければ、何も書かずに「記録しました」を返す。同じ知らせで工程の経過を数え直さないためである。merge の後に同じ工程を知らせ直したときは時刻を書き直すので、会話の工程は merge 済みから知らせた工程に戻る (下の「会話の工程の決め方」)
 - 工程が違うか `closed_at` が入っていれば、`conversations.stage` と `conversations.stage_changed_at` (受けた時刻) を書き、「記録しました」を返す。同じトランザクションで下の「工程の移り変わりの記録」を行う。続けて、知らせ `conversation_parts` (`stage`) を出す (`features/runtime.md`「ランナーからの知らせ」)
