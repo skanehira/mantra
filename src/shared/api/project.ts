@@ -14,7 +14,7 @@ export const projectRegistrationSchema = z.strictObject({
 });
 
 const projectSettingsFields = {
-  agent: agentSchema,
+  agent: agentSchema.nullable(),
   apiProvider: apiProviderSchema.nullable(),
   model,
   permissionMode,
@@ -44,6 +44,9 @@ export const projectSettingsRevisionHeader = "x-sukuna-project-settings-revision
 
 export const projectSettingsSchema = projectIdentity.extend({
   ...projectSettingsFields,
+  resolvedAgent: agentSchema,
+  resolvedApiProvider: apiProviderSchema.nullable(),
+  resolvedModel: model,
   settingsRevision: z.number().int().nonnegative(),
   globalFlowPaused: z.boolean(),
   stopTargetCount: z.number().int().nonnegative(),
@@ -52,7 +55,7 @@ export const projectSettingsSchema = projectIdentity.extend({
 export const projectPatchSchema = z
   .strictObject({
     ...projectSettingsFields,
-    expectedAgent: agentSchema,
+    expectedAgent: agentSchema.nullable(),
     expectedApiProvider: apiProviderSchema.nullable(),
     permissionMode: z
       .enum([

@@ -464,3 +464,36 @@ it("エージェントへの改名で、プロジェクト・会話・CLI 履歴
     removeTempHome(home);
   }
 });
+
+it("プロジェクトのエージェントを null にできるようにしても、既存の値と登録順を保ち、新しく登録したプロジェクトは「全体の設定と同じ」になる", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  try {
+    const agentNullable = migrations.findIndex(({ tag }) => tag.startsWith("0032_"));
+    expect(agentNullable).toBeGreaterThan(0);
+    applyMigrations(opened.sqlite, migrations.slice(0, agentNullable))._unsafeUnwrap();
+    opened.sqlite.exec("INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0)");
+    opened.sqlite.exec(
+      "INSERT INTO projects (id, name, path, default_branch, agent, workspace_id) VALUES " +
+        "('a', 'a', '/a', 'main', 'codex', 'w'), ('b', 'b', '/b', 'main', 'dsh', 'w')",
+    );
+
+    applyMigrations(opened.sqlite, migrations)._unsafeUnwrap();
+
+    expect(
+      opened.sqlite.prepare("SELECT rowid, id, agent FROM projects ORDER BY rowid").all(),
+    ).toEqual([
+      { rowid: 1, id: "a", agent: "codex" },
+      { rowid: 2, id: "b", agent: "dsh" },
+    ]);
+    opened.sqlite.exec(
+      "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('c', 'c', '/c', 'main', 'w')",
+    );
+    expect(opened.sqlite.prepare("SELECT agent FROM projects WHERE id = 'c'").get()).toEqual({
+      agent: null,
+    });
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});

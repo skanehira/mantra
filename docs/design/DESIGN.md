@@ -402,7 +402,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | POST | `/api/improvements/:id/reject` | 理由の文を書いて改善案を却下する | `features/improvements.md` |
 | POST | `/api/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す | `features/improvements.md` |
 | POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る・見張る) を始める | `features/improvements.md` |
-| PUT | `/api/settings/improvement` | 改善の設定 (止める、改善の AI、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) を保存する | `features/improvements.md` |
+| PUT | `/api/settings/improvement` | 改善の設定 (止める、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) を保存する | `features/improvements.md` |
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
@@ -714,6 +714,7 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - Agent SDK の `system` の `task_notification` は、`usage` を `total_tokens`・`tool_uses`・`duration_ms` の形で持つ。`result` の `usage` (`input_tokens`・`output_tokens`) と同じ名前で形が違う。`result` の形だけを許す検査では、`usage` を持つ `task_notification` を見本ごと捨て、サブエージェントの終わりを写せない。`usage` は両方の形を許して読み、メッセージの種類ごとに使う形を選ぶ (型は Agent SDK 0.3.332 の `SDKTaskNotificationMessage`)
 - Agent SDK の発言の始まりの知らせは、`type` が `command_lifecycle` のメッセージで、送った発言の uuid を `command_uuid` に持つ。同じメッセージの `uuid` は知らせ自体の識別子なので、こちらで照らすと発言の始まりを見つけられず、取り消しの中断が始まりを待ち続ける。`command_uuid` と `state` の `started` で照らす。この形と、送る発言の `uuid` は、Agent SDK 0.3.332 の型の定義に無い (`features/runtime.md`「送った発言の取り消し」)
 - Agent SDK の偽物 (`ScriptedAgent`) は、指示を受けるとすぐに番を終える。画面のサーバーは、ランナーが指示を受け付けた応答の後に会話を開き直す。そのため、開き直す前に番の終わりの記録が判定し、自動で閉じることがある。この閉鎖は、続く開き直しで消える。画面のサーバーの送信から自動で閉じる流れを確かめる結合テストでは、送信の応答が返るまで偽物への指示を遅らせる (`src/server/modules/conversation/adapter/auto-close.test.ts`)
+- Drizzle ORM の `text(..., { mode: "json" })` の列は、JS の `null` を書くと SQL の NULL になり、`NOT NULL` 制約に当たる。`settings` の値に `null` を書くときは、`sql` で `JSON.stringify(value)` した文字列を渡す (drizzle-orm 0.45.4)
 
 ## 未解決の論点
 

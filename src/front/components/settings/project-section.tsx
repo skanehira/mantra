@@ -21,7 +21,12 @@ import type { SettingsStore } from "../../lib/settings-store";
 import type { WorkspaceStore } from "../../lib/workspaces/store";
 import { useInitialProjectDetails, useProjectDetails } from "./project-details";
 import type { SettingsSaves } from "./field-saves";
-import { projectField, projectPatch, projectSettings } from "./project-setting-values";
+import {
+  inheritValue,
+  projectField,
+  projectPatch,
+  projectSettings,
+} from "./project-setting-values";
 
 const flowAction = "settings.flow.toggle";
 const projectFlowAction = "settings.project-flow.toggle";
@@ -29,6 +34,8 @@ const registerAction = "settings.project.register";
 const removeAction = "settings.project.remove";
 const importAction = "settings.project.github-import";
 const usageAction = "settings.project.usage";
+export const applyAllAction = "settings.agent.apply-to-all";
+export const applyAllLabel = "すべてのプロジェクトで全体の設定を使う";
 const registerTitle = "プロジェクトを登録する";
 const removeTitle = "このプロジェクトの登録を解除する";
 const importTitle = "GitHub の issue を下書きとして取り込む";
@@ -44,6 +51,7 @@ export type ProjectSectionOptions = {
   projects: InboxStore["projects"];
   registeredProjects: () => Promise<readonly ProjectChoice[]>;
   subscribeInbox: (receive: (message?: ServerMessage) => void) => () => void;
+  subscribeSettings?: (receive: (message?: ServerMessage) => void) => () => void;
   projectForConversation?: (id: string) => string | undefined;
 };
 
@@ -64,6 +72,9 @@ export type ProjectSection = {
   missingProject?: { onHome: () => void; onReload: () => void };
   saves?: SettingsSaves;
   saveField?: (...args: Parameters<SaveField>) => Promise<ProjectSettings | void>;
+  api?: ProjectSettingsApi;
+  applyAllAction: string;
+  applyAllLabel: string;
 };
 
 export const projectSettingsUrl = (id: string) => `/settings?project=${encodeURIComponent(id)}`;
@@ -223,6 +234,115 @@ function useProjectRemoval(
   );
 }
 
+type ApplyAll = {
+  isCurrent: () => boolean;
+  confirmation: BufferSnapshot["confirmation"];
+  cancel?: () => void;
+  count: number;
+  context: ActionContext;
+};
+
+function useApplyAllProjects(controller: BufferController, options: ProjectSectionOptions) {
+  const pending = useRef<ApplyAll | null>(null);
+  const trigger = useRef<(context: ActionContext) => Promise<void>>(async () => {});
+  useEffect(() => {
+    const clear = () => {
+      const operation = pending.current;
+      pending.current = null;
+      operation?.cancel?.();
+    };
+    const recheck = () => {
+      const operation = pending.current;
+      if (!operation) return;
+      if (!operation.isCurrent() || controller.snapshot().confirmation !== operation.confirmation) {
+        clear();
+        return;
+      }
+      void options
+        .registeredProjects()
+        .then((registered) => {
+          if (pending.current !== operation) return;
+          if (registered.length === operation.count) return;
+          clear();
+          void trigger.current(operation.context);
+        })
+        .catch(() => {});
+    };
+    const unsubscribeController = controller.subscribe(recheck);
+    const unsubscribeProjects = options.projects.subscribe(recheck);
+    return () => {
+      unsubscribeController();
+      unsubscribeProjects();
+      clear();
+    };
+  }, [controller, options]);
+
+  const applyAll = useCallback(
+    async (context: ActionContext) => {
+      const opening = controller.screenOpening();
+      const interaction = controller.interactionRevision();
+      const { promptId } = controller.snapshot();
+      const isCurrent = () => {
+        const state = controller.snapshot();
+        return (
+          controller.screenOpening() === opening &&
+          state.active === context.window &&
+          state.mode === "NORMAL" &&
+          state.promptId === promptId &&
+          !state.prompt &&
+          state.command === null
+        );
+      };
+      const isStillWaiting = () => isCurrent() && controller.interactionRevision() === interaction;
+      if (!isCurrent() || controller.snapshot().confirmation) return;
+      const operation: ApplyAll = {
+        isCurrent: isStillWaiting,
+        confirmation: null,
+        count: 0,
+        context,
+      };
+      pending.current = operation;
+      try {
+        const registered = await options.registeredProjects();
+        if (pending.current !== operation || !isStillWaiting() || registered.length === 0) return;
+        const ids = registered.map((project) => project.id);
+        operation.count = ids.length;
+        pending.current = null;
+        const cancel = controller.confirm(
+          `${ids.length} 件のプロジェクトのエージェント・API プロバイダー・モデルを、全体の設定と同じにしますか?`,
+          context,
+          async () => {
+            if (!isCurrent()) return;
+            for (const id of ids) {
+              const current = await options.api.get(id);
+              await options.api.update(id, {
+                agent: null,
+                expectedAgent: current.agent,
+                expectedApiProvider: current.apiProvider,
+              });
+            }
+            await options.projects.refresh();
+          },
+        );
+        pending.current = {
+          isCurrent,
+          confirmation: controller.snapshot().confirmation,
+          cancel,
+          count: ids.length,
+          context,
+        };
+      } catch (error) {
+        if (pending.current === operation && isStillWaiting()) throw error;
+      } finally {
+        if (pending.current === operation) pending.current = null;
+      }
+    },
+    [controller, options],
+  );
+  trigger.current = applyAll;
+  return applyAll;
+}
+
 export function useProjectSelection(
   { api, projects }: ProjectSectionOptions,
   selectedId: string | null,
@@ -271,8 +391,8 @@ export function useProjectSection(
   const detailMissing = data?.project === null;
   const missing = selectedId !== null && (!id || detailMissing);
   const project = missing ? undefined : (data?.project ?? undefined);
-  const agent = project?.agent;
-  const apiProvider = project?.apiProvider ?? null;
+  const agent = project?.resolvedAgent;
+  const apiProvider = project?.resolvedApiProvider ?? null;
   const {
     data: models,
     error: modelError,
@@ -294,6 +414,7 @@ export function useProjectSection(
     selectedId,
     detailMissing || missing,
   );
+  const applyAll = useApplyAllProjects(controller, options);
   useEffect(() => {
     if (!id) return;
     const stopInbox = subscribeInbox((message) => {
@@ -302,6 +423,13 @@ export function useProjectSection(
     });
     return stopInbox;
   }, [id, refreshProject, subscribeInbox]);
+  const subscribeSettings = options.subscribeSettings;
+  useEffect(() => {
+    if (!id || !subscribeSettings) return;
+    return subscribeSettings((message) => {
+      if (message?.type === "settings_changed") void refreshProject(id, "display-settings");
+    });
+  }, [id, refreshProject, subscribeSettings]);
 
   useEffect(() => {
     if (!settings) return;
@@ -322,6 +450,7 @@ export function useProjectSection(
       act(flowAction, flowLabel(settings.flowPaused), () =>
         setGlobalFlowPaused(api, store, !settings.flowPaused),
       ),
+      act(applyAllAction, applyAllLabel, (context) => applyAll(context)),
       act(registerAction, registerTitle, () => controller.options.workspace?.register()),
     ];
     if (project) {
@@ -348,6 +477,7 @@ export function useProjectSection(
     return () => remove.forEach((unregister) => unregister());
   }, [
     api,
+    applyAll,
     confirmRemoval,
     controller,
     project,
@@ -383,8 +513,17 @@ export function useProjectSection(
         if (!sent) throw new Error(workspaces.savingNotice());
         return;
       }
-      if (project && name === `project.${project.id}.agent` && value === project.agent) return;
-      if (project && name === `project.${project.id}.apiProvider` && value === project.apiProvider)
+      if (
+        project &&
+        name === `project.${project.id}.agent` &&
+        value === (project.agent ?? inheritValue)
+      )
+        return;
+      if (
+        project &&
+        name === `project.${project.id}.apiProvider` &&
+        value === (project.apiProvider ?? inheritValue)
+      )
         return;
       const target = projectPatch(name, value);
       if (!target) return;
@@ -466,6 +605,9 @@ export function useProjectSection(
       : {},
     startAtProject: selectedId !== null,
     saveField,
+    api,
+    applyAllAction,
+    applyAllLabel,
     waitingForProject: selectedId !== null && waiting,
     ...(missing || (!project && problem)
       ? {

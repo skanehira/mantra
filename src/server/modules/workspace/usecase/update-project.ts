@@ -9,6 +9,7 @@ import {
   dshUnavailable,
   invalidProvider,
   providerUnavailable,
+  resolveProjectAgent,
   type AgentModels,
 } from "../../../../shared/agent";
 import type { ProjectPatchRequest, ProjectSettings } from "../../../../shared/api/project";
@@ -20,6 +21,12 @@ import {
   type ProjectDependencies,
   type ProjectError,
 } from "../domain/project-settings";
+
+const agentNullWithOtherFields: ProjectError = {
+  code: "invalid_input",
+  message:
+    "エージェントを「全体の設定と同じ」にするときは、API プロバイダーとモデルを一緒に指定できません。",
+};
 
 export async function updateProject(
   id: string,
@@ -39,6 +46,11 @@ export async function updateProject(
         message:
           github.reason ?? "GitHub を使うには、origin に GitHub のリポジトリを指定してください。",
       };
+  } else if (
+    input.agent === null &&
+    (input.apiProvider !== undefined || input.model !== undefined)
+  ) {
+    inputError = agentNullWithOtherFields;
   }
   const hasUpdate = Object.keys(input).length > 0;
   if (!hasUpdate && expectedAgent === undefined && expectedApiProvider === undefined)
@@ -71,23 +83,42 @@ export async function updateProject(
             code: "conflict",
             message: "エージェントが変更されました。モデルを選び直してください。",
           });
-        const agent = input.agent ?? latest.agent;
+        const defaults = deps.repository.defaultAgent();
+        const previous = resolveProjectAgent(
+          { agent: latest.agent, apiProvider: latest.apiProvider, model: latest.model },
+          defaults,
+        );
+        const storedAgent = input.agent !== undefined ? input.agent : latest.agent;
+        const agent = resolveProjectAgent(
+          { agent: storedAgent, apiProvider: null, model: null },
+          defaults,
+        ).agent;
         if (input.apiProvider !== undefined && (agent === "dsh") !== (input.apiProvider !== null))
           return err({ code: "invalid_input", message: invalidProvider });
         if (inputError) return err(inputError);
         if (
           agent === "dsh" &&
           !dshChecked &&
-          (input.agent || input.apiProvider || input.model != null)
+          (input.agent !== undefined ||
+            input.apiProvider !== undefined ||
+            input.model !== undefined)
         )
           return "verify_dsh";
         const providers = dshModels?.apiProviders;
         const apiProvider =
-          input.apiProvider !== undefined
-            ? input.apiProvider
-            : agent !== "dsh"
-              ? null
-              : (latest.apiProvider ?? defaultProvider(providers));
+          input.agent === null
+            ? null
+            : input.apiProvider !== undefined
+              ? input.apiProvider
+              : agent !== "dsh"
+                ? null
+                : input.agent !== undefined
+                  ? defaultProvider(providers)
+                  : latest.apiProvider;
+        const resolvedApiProvider = resolveProjectAgent(
+          { agent: storedAgent, apiProvider, model: null },
+          defaults,
+        ).apiProvider;
         if (apiProvider && providers && !providers.some((p) => p.id === apiProvider && p.available))
           return err({ code: "invalid_input", message: providerUnavailable(apiProvider) });
         if (input.model !== undefined && input.model !== null) {
@@ -107,7 +138,7 @@ export async function updateProject(
             agent === "dsh" &&
             dshModels &&
             !dshModels.models.some(
-              (model) => model.apiProvider === apiProvider && model.id === input.model,
+              (model) => model.apiProvider === resolvedApiProvider && model.id === input.model,
             )
           )
             return err({
@@ -115,8 +146,11 @@ export async function updateProject(
               message: "選んだ API プロバイダーのモデルを指定してください。",
             });
         }
-        const changed = agent !== latest.agent || apiProvider !== latest.apiProvider;
-        const patch = changed ? { ...input, apiProvider, model: input.model ?? null } : input;
+        const agentApiProviderChanged =
+          storedAgent !== latest.agent || apiProvider !== latest.apiProvider;
+        const patch: ProjectPatchRequest = agentApiProviderChanged
+          ? { ...input, agent: storedAgent, apiProvider, model: input.model ?? null }
+          : input;
         const updated = { ...latest, ...patch };
         if (
           validateBranch &&
@@ -137,7 +171,7 @@ export async function updateProject(
               ? "指定された既定ブランチが手元にも origin にもありません。"
               : "指定された既定ブランチが手元にありません。",
           });
-        if (agent === "codex" && latest.agent !== agent) {
+        if (agent === "codex" && previous.agent !== "codex") {
           if (agentSupport === undefined) return "verify_runner";
           if (agentSupport.isErr()) return err(agentSupport.error);
         }
@@ -148,7 +182,7 @@ export async function updateProject(
     if (result === "retry_branch") continue;
     if (result === "verify_dsh") {
       dshChecked = true;
-      if (input.agent || input.apiProvider) {
+      if (input.agent !== undefined || input.apiProvider !== undefined) {
         const ready = await deps.dshReady();
         if (ready.isErr()) inputError = ready.error;
         else if (!ready.value) inputError = { code: "invalid_input", message: dshUnavailable };

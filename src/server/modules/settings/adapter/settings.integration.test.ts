@@ -41,12 +41,11 @@ const initial = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  defaultAgent: { agent: "claude", apiProvider: null, model: null },
   harness: { repository: null, status: "none", current: null, error: null },
   dsh: { path: null, status: "none", version: null },
   improvement: {
     enabled: true,
-    agent: "claude",
-    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -87,7 +86,10 @@ describe("設定と配信", () => {
         directoriesIn(home),
         () => hub.settingsChanged(),
         undefined,
-        { runner: () => ({ forward: runner }), inboxChanged: () => {} },
+        {
+          runner: () => ({ forward: runner }),
+          inboxChanged: (projectIds) => hub.inbox([], [], projectIds ?? [], false),
+        },
       ),
     });
     const serve = async (address: string) => {
@@ -296,7 +298,7 @@ describe("設定と配信", () => {
     expect(requests).toEqual(["POST /harness/refresh", "POST /harness/refresh"]);
   });
 
-  it("改善の設定を保存すると、空白を除いて書き、設定の変更を配信し、AI を戻すと解除していないプロジェクトの多い方で選ぶ", async () => {
+  it("改善の設定を保存すると、空白を除いて書き、設定の変更を配信する", async () => {
     const f = await fixture();
     f.database.db
       .insert(projects)
@@ -306,14 +308,6 @@ describe("設定と配信", () => {
           id: "a",
           name: "a",
           path: "/a",
-          defaultBranch: "main",
-          agent: "codex",
-        },
-        {
-          workspaceId: "w",
-          id: "b",
-          name: "b",
-          path: "/b",
           defaultBranch: "main",
           agent: "codex",
         },
@@ -347,7 +341,6 @@ describe("設定と配信", () => {
       });
     const body = {
       enabled: false,
-      agent: "claude",
       personalRepository: " ~/dotfiles ",
       personalPaths: " agents/ ",
       sukunaProject: "c",
@@ -356,21 +349,33 @@ describe("設定と配信", () => {
     const improvement = {
       ...initial.improvement,
       enabled: false,
-      agent: "claude",
-      agentSaved: true,
       personalRepository: "~/dotfiles",
       personalPaths: "agents/",
       sukunaProject: "c",
     };
     expect([saved.status, await saved.json()]).toEqual([200, { improvement }]);
     await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    expect((await put({ ...body, agent: null, sukunaProject: null })).status).toBe(200);
+    expect((await put({ ...body, sukunaProject: null })).status).toBe(200);
     expect((await f.read()).improvement).toEqual({
       ...improvement,
-      agent: "codex",
-      agentSaved: false,
       sukunaProject: null,
     });
+  });
+
+  it("改善の設定の本文に agent を入れても受け付けず、保存しない", async () => {
+    const f = await fixture();
+    const response = await fetch(f.owner + "/api/settings/improvement", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        enabled: false,
+        agent: "codex",
+        personalRepository: "",
+        personalPaths: "",
+        sukunaProject: null,
+      }),
+    });
+    expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
   });
 
   it.each([
@@ -397,7 +402,6 @@ describe("設定と配信", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         enabled: true,
-        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -426,7 +430,6 @@ describe("設定と配信", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           enabled,
-          agent: null,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: "d",
@@ -692,6 +695,149 @@ describe("設定と配信", () => {
     expect(await f.read()).toEqual({ ...initial, keymap });
   });
 
+  it("全体の AI の設定の初期値は、default_agent のキーが無ければ保存したプロジェクトのエージェントの多い値にする", async () => {
+    const f = await fixture();
+    expect((await f.read()).defaultAgent).toEqual({
+      agent: "claude",
+      apiProvider: null,
+      model: null,
+    });
+    f.database.db
+      .insert(projects)
+      .values([
+        { workspaceId: "w", id: "a", name: "a", path: "/a", defaultBranch: "main", agent: "codex" },
+        { workspaceId: "w", id: "b", name: "b", path: "/b", defaultBranch: "main", agent: "codex" },
+        {
+          workspaceId: "w",
+          id: "c",
+          name: "c",
+          path: "/c",
+          defaultBranch: "main",
+          agent: "claude",
+        },
+        {
+          workspaceId: "w",
+          id: "d",
+          name: "d",
+          path: "/d",
+          defaultBranch: "main",
+          agent: "claude",
+          removedAt: 1,
+        },
+      ])
+      .run();
+    expect((await f.read()).defaultAgent).toEqual({
+      agent: "codex",
+      apiProvider: null,
+      model: null,
+    });
+    f.database.db.insert(settings).values({ key: "default_agent", value: "claude" }).run();
+    expect((await f.read()).defaultAgent).toEqual({
+      agent: "claude",
+      apiProvider: null,
+      model: null,
+    });
+  });
+
+  it("全体の AI の設定を保存すると、設定に書き、ランナーに知らせ、設定の変更とすべての登録中のプロジェクトの変更を配信する", async () => {
+    const requests: string[] = [];
+    const f = await fixture(undefined, (method, path) => {
+      requests.push(`${method} ${path}`);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    f.database.db
+      .insert(projects)
+      .values([
+        {
+          workspaceId: "w",
+          id: "a",
+          name: "a",
+          path: "/a",
+          defaultBranch: "main",
+          agent: "claude",
+        },
+        {
+          workspaceId: "w",
+          id: "b",
+          name: "b",
+          path: "/b",
+          defaultBranch: "main",
+          removedAt: 1,
+        },
+      ])
+      .run();
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const received: ServerMessage[] = [];
+    ws.on("message", (raw: Buffer) => received.push(JSON.parse(raw.toString()) as ServerMessage));
+    ws.send(JSON.stringify({ op: "subscribe", topic: "inbox", ack: true }));
+    await waitForEvents(received, 1);
+    received.length = 0;
+    const put = await fetch(f.owner + "/api/settings/agent", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agent: "codex", apiProvider: null, model: "gpt-6.2" }),
+    });
+    expect(put.status).toBe(200);
+    expect(await put.json()).toEqual({ agent: "codex", apiProvider: null, model: "gpt-6.2" });
+    expect((await f.read()).defaultAgent).toEqual({
+      agent: "codex",
+      apiProvider: null,
+      model: "gpt-6.2",
+    });
+    expect(requests).toEqual(["POST /flow/notify"]);
+    await waitForEvents(received, 2);
+    expect(received.map(({ topic, type, payload }) => ({ topic, type, payload }))).toEqual([
+      { topic: "app", type: "settings_changed", payload: {} },
+      {
+        topic: "inbox",
+        type: "changed",
+        payload: {
+          conversation_ids: [],
+          issue_ids: [],
+          project_ids: ["a"],
+          membership_changed: false,
+        },
+      },
+    ]);
+  });
+
+  it("全体の AI の設定は、エージェントと API プロバイダーの組やモデルの形が合わないと保存せず 400 を返す", async () => {
+    const f = await fixture();
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/agent", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const invalid = { error: { code: "invalid_input" } };
+    const cases: [unknown, string][] = [
+      [{ agent: "claude" }, "エージェント・API プロバイダー・モデルの値を確認してください。"],
+      [
+        { agent: "codex", apiProvider: "spark", model: null },
+        "エージェントと API プロバイダーの組み合わせを確認してください。",
+      ],
+      [
+        { agent: "claude", apiProvider: null, model: "gpt-6.2" },
+        "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。",
+      ],
+      [
+        { agent: "codex", apiProvider: null, model: "日本語" },
+        "Codex のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。",
+      ],
+      [
+        { agent: "dsh", apiProvider: "spark", model: null },
+        "DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。",
+      ],
+    ];
+    for (const [body, message] of cases) {
+      const response = await put(body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ ...invalid, error: { ...invalid.error, message } });
+    }
+    expect((await f.read()).defaultAgent).toEqual(initial.defaultAgent);
+  });
+
   it("Tailscale の接続へ記録を再送し、LAN からの HTTP と WebSocket は切断する", async () => {
     const f = await fixture();
     f.database.db
@@ -721,6 +867,12 @@ describe("設定と配信", () => {
     await expect(once(rejected, "open")).rejects.toThrow();
   });
 });
+
+async function waitForEvents(messages: ServerMessage[], count: number) {
+  for (let attempt = 0; attempt < 100 && messages.length < count; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(messages.length).toBeGreaterThanOrEqual(count);
+}
 
 function close(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {

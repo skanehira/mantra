@@ -146,7 +146,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `harness_repository` | 画面のサーバー | 開発者の操作で決まる (`features/harness.md`「ハーネスの設定」) |
 | `settings` のキー `harness_state` | ランナー | ハーネスの取得はランナーが行う (`features/harness.md`「ハーネスの取得」) |
-| `settings` のキー `improvement_enabled`、`improvement_agent`、`personal_repository`、`personal_paths`、`sukuna_project` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
+| `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths`、`sukuna_project` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
 | `lesson_scans`、`lesson_candidates`、`lessons`、`improvements` | ランナー | 教訓を拾い、まとめ、改善案を作り、反映するのはランナーである。画面のサーバーは開発者の反映・却下・作り直しをランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` と、復元のときの `flow_paused` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元時の一時停止はデータベースの置き換えと同時に反映する。復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |

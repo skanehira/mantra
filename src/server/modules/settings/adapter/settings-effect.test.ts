@@ -1,9 +1,11 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
-import { conversations, issues, projects } from "../../../../shared/db/schema";
+import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
+import { ok } from "neverthrow";
+import { conversations, issues, projects, workspaces } from "../../../../shared/db/schema";
 import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
 import type { ServerMessage } from "../../../../shared/ws";
 import { createApp } from "../../../app";
@@ -94,6 +96,83 @@ function request(path: string, method = "GET", body?: unknown) {
 
 function changeProject(patch: object) {
   return request("/api/projects/p", "PATCH", patch);
+}
+
+const workspaceId = "01J0000000000000000000000W";
+
+function changeProjectById(id: string, patch: object) {
+  return request(`/api/projects/${encodeURIComponent(id)}`, "PATCH", patch);
+}
+
+function putDefaultAgent(body: {
+  agent: "claude" | "codex" | "dsh";
+  apiProvider: "spark" | "ollama-cloud" | "deepseek-cloud" | null;
+  model: string | null;
+}) {
+  return request("/api/settings/agent", "PUT", body);
+}
+
+function storedProject(id: string) {
+  return flow.db
+    .select({
+      agent: projects.agent,
+      apiProvider: projects.apiProvider,
+      model: projects.model,
+    })
+    .from(projects)
+    .where(eq(projects.id, id))
+    .get();
+}
+
+async function registerProject(path: string) {
+  flow.db.insert(workspaces).values({ id: workspaceId, name: "仕事", createdAt: 0 }).run();
+  const registered = await request("/api/projects", "POST", { path, workspaceId });
+  expect(registered.status).toBe(201);
+  const { project } = z
+    .object({ project: z.object({ id: z.string() }) })
+    .parse(await registered.json());
+  return project.id;
+}
+
+async function chatIn(projectId: string, text: string) {
+  const response = await request("/api/conversations", "POST", {
+    projectId,
+    workspace: { kind: "project" },
+  });
+  expect(response.status).toBe(201);
+  const { conversation } = z
+    .object({ conversation: z.object({ id: z.string() }) })
+    .parse(await response.json());
+  await send(conversation.id, text);
+  await expect.poll(() => opened(conversation.id)).toHaveLength(1);
+  return conversation.id;
+}
+
+async function useDshModels() {
+  mkdirSync(join(cwd, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(cwd, "apps/cli/lib/bin.js"), "");
+  writeFileSync(join(cwd, "apps/cli/package.json"), '{"version":"1.2.3"}');
+  expect((await request("/api/settings/dsh", "PUT", { path: cwd })).status).toBe(200);
+  const agent: AgentPort = flow.agent;
+  agent.models = async (requested) =>
+    ok(
+      requested === "dsh"
+        ? [
+            {
+              id: "spark-model",
+              displayName: "Spark Model",
+              isDefault: true,
+              apiProvider: "spark" as const,
+            },
+            {
+              id: "cloud-model",
+              displayName: "Cloud Model",
+              isDefault: true,
+              apiProvider: "deepseek-cloud" as const,
+            },
+          ]
+        : [],
+    );
 }
 
 function pause(paused: boolean) {
@@ -350,4 +429,191 @@ it("プロジェクトだけを一時停止するとそのプロジェクトの�
   await expect.poll(() => openedIssue("other-active")).toHaveLength(1);
   expect(openedIssue("project-paused")).toHaveLength(0);
   expect(issueState("project-paused")).toBe("triage");
+});
+
+it("（US-096）設定の全体でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が全体の設定と同じのまま表示される", async () => {
+  expect((await putDefaultAgent({ agent: "codex", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  const path = join(cwd, "later");
+  mkdirSync(path);
+  flow.git.init(path, { message: "base" });
+  const id = await registerProject(path);
+
+  expect(await (await request(`/api/projects/${id}`)).json()).toMatchObject({
+    agent: null,
+    apiProvider: null,
+    model: null,
+    resolvedAgent: "codex",
+    resolvedApiProvider: null,
+    resolvedModel: null,
+  });
+  expect(storedProject(id)).toEqual({ agent: null, apiProvider: null, model: null });
+
+  const conversation = await chatIn(id, "こんにちは");
+  expect(opened(conversation)[0]).toMatchObject({ agent: "codex", apiProvider: null });
+});
+
+it("（US-096）始まった会話のあるプロジェクトで、全体のエージェントを Codex から Claude Code に変えると、新しい会話は Claude Code で動き、始まった会話は Codex のまま続く", async () => {
+  expect((await putDefaultAgent({ agent: "codex", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  const before = await chat("変更前の指示");
+  expect(opened(before)[0]).toMatchObject({ agent: "codex", apiProvider: null });
+  const row = () =>
+    flow.db
+      .select({ agent: conversations.agent, apiProvider: conversations.apiProvider })
+      .from(conversations)
+      .where(eq(conversations.id, before))
+      .get();
+  expect(row()).toEqual({ agent: "codex", apiProvider: null });
+
+  expect((await putDefaultAgent({ agent: "claude", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  expect(row()).toEqual({ agent: "codex", apiProvider: null });
+  expect(opened(before)).toHaveLength(1);
+
+  const after = await chat("変更後の指示");
+  expect(opened(after)[0]).toMatchObject({ agent: "claude", apiProvider: null });
+  expect(
+    flow.db
+      .select({ agent: conversations.agent })
+      .from(conversations)
+      .where(eq(conversations.id, after))
+      .get(),
+  ).toEqual({ agent: "claude" });
+});
+
+it("（US-096）全体でエージェントを Codex にしたあと、プロジェクトで Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く", async () => {
+  expect((await putDefaultAgent({ agent: "codex", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  expect(
+    (await changeProject({ agent: "claude", expectedAgent: null, expectedApiProvider: null }))
+      .status,
+  ).toBe(200);
+
+  const id = await chat("個別のエージェントの指示");
+  expect(opened(id)[0]).toMatchObject({ agent: "claude", apiProvider: null });
+  expect(storedProject("p")).toEqual({ agent: "claude", apiProvider: null, model: null });
+});
+
+it("（US-096）全体のエージェントを変えると、全体の設定と同じにしたプロジェクトのタブのエージェントの行も新しい名前で表示される", async () => {
+  expect((await putDefaultAgent({ agent: "codex", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  expect(await (await request("/api/projects/p")).json()).toMatchObject({
+    agent: null,
+    resolvedAgent: "codex",
+  });
+  expect(storedProject("p")?.agent).toBeNull();
+
+  expect((await putDefaultAgent({ agent: "claude", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  expect(await (await request("/api/projects/p")).json()).toMatchObject({
+    agent: null,
+    resolvedAgent: "claude",
+  });
+  expect(storedProject("p")?.agent).toBeNull();
+});
+
+it("（US-096）すべてのプロジェクトで全体の設定を使うと、解除していないプロジェクトだけが全体の設定と同じになる", async () => {
+  const path = join(cwd, "other");
+  mkdirSync(path);
+  flow.git.init(path, { message: "base" });
+  const id = await registerProject(path);
+  flow.db
+    .insert(projects)
+    .values({
+      id: "removed",
+      name: "解除済み",
+      path: join(cwd, "removed"),
+      defaultBranch: "main",
+      agent: "codex",
+      apiProvider: null,
+      model: "gpt",
+      removedAt: 1,
+      workspaceId: "w",
+    })
+    .run();
+  for (const projectId of ["p", id])
+    expect(
+      (
+        await changeProjectById(projectId, {
+          agent: "codex",
+          expectedAgent: null,
+          expectedApiProvider: null,
+          model: "gpt",
+        })
+      ).status,
+    ).toBe(200);
+
+  for (const projectId of ["p", id]) {
+    const current = await (await request(`/api/projects/${projectId}`)).json();
+    expect(
+      (
+        await changeProjectById(projectId, {
+          agent: null,
+          expectedAgent: current.agent,
+          expectedApiProvider: current.apiProvider,
+        })
+      ).status,
+    ).toBe(200);
+  }
+  for (const projectId of ["p", id])
+    expect(storedProject(projectId)).toEqual({ agent: null, apiProvider: null, model: null });
+  expect(storedProject("removed")).toEqual({ agent: "codex", apiProvider: null, model: "gpt" });
+});
+
+it("（US-096）全体のエージェントを DeepSeek Harness に変えると全体の API プロバイダーとモデルが DeepSeek Harness のものになり、使える接続先が無いときは保存を断る", async () => {
+  await useDshModels();
+  const saved = await putDefaultAgent({
+    agent: "dsh",
+    apiProvider: "deepseek-cloud",
+    model: "cloud-model",
+  });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({
+    agent: "dsh",
+    apiProvider: "deepseek-cloud",
+    model: "cloud-model",
+  });
+  expect(await (await request("/api/settings")).json()).toMatchObject({
+    defaultAgent: { agent: "dsh", apiProvider: "deepseek-cloud", model: "cloud-model" },
+  });
+  expect(await (await request("/api/projects/p")).json()).toMatchObject({
+    agent: null,
+    apiProvider: null,
+    model: "opus",
+    resolvedAgent: "dsh",
+    resolvedApiProvider: "deepseek-cloud",
+    resolvedModel: "opus",
+  });
+  flow.db.update(projects).set({ model: null }).where(eq(projects.id, "p")).run();
+  expect(await (await request("/api/projects/p")).json()).toMatchObject({
+    agent: null,
+    apiProvider: null,
+    model: null,
+    resolvedAgent: "dsh",
+    resolvedApiProvider: "deepseek-cloud",
+    resolvedModel: "cloud-model",
+  });
+
+  const agent: AgentPort = flow.agent;
+  agent.models = async () => ok([]);
+  const refused = await putDefaultAgent({
+    agent: "dsh",
+    apiProvider: "spark",
+    model: null,
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toEqual({
+    error: {
+      code: "invalid_input",
+      message:
+        "DeepSeek Harness で DGX Spark を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+    },
+  });
 });

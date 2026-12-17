@@ -48,6 +48,7 @@ export async function getSettings(
     },
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,
     push: { vapidPublicKey },
+    defaultAgent: deps.defaultAgent(),
     harness: readHarness(values),
     dsh: dsh.value,
     improvement: readImprovement(deps),

@@ -53,7 +53,10 @@ function createDevApp({
       getDatabase().directories,
       () => getWsHub().settingsChanged(),
       undefined,
-      { runner: getRunnerLink, inboxChanged: () => getWsHub().inbox([], [], [], false) },
+      {
+        runner: getRunnerLink,
+        inboxChanged: (projectIds) => getWsHub().inbox([], [], projectIds ?? [], false),
+      },
     ),
     workspace,
     inbox: {

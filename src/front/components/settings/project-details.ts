@@ -152,6 +152,23 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           expectedAgent: selected.project.agent,
           expectedApiProvider: selected.project.apiProvider,
         };
+      } else if (
+        (request.agent !== undefined ||
+          request.apiProvider !== undefined ||
+          request.model !== undefined) &&
+        (request.expectedAgent === undefined || request.expectedApiProvider === undefined)
+      ) {
+        const stored = currentDetails(id)?.project;
+        if (stored)
+          request = {
+            ...request,
+            expectedAgent:
+              request.expectedAgent === undefined ? stored.agent : request.expectedAgent,
+            expectedApiProvider:
+              request.expectedApiProvider === undefined
+                ? stored.apiProvider
+                : request.expectedApiProvider,
+          };
       }
       let saved: ProjectSettings;
       try {

@@ -5,17 +5,15 @@ import {
 } from "../../../../shared/settings/improvement";
 import type { SettingsDependencies } from "../domain/ports";
 
-export function readImprovement(
-  deps: Pick<SettingsDependencies, "readValues" | "activeAgents">,
-): ImprovementView {
-  return improvementView(deps.readValues(), deps.activeAgents());
+export function readImprovement(deps: Pick<SettingsDependencies, "readValues">): ImprovementView {
+  return improvementView(deps.readValues());
 }
 
 export function saveImprovement(
   input: ImprovementInput,
   deps: Pick<
     SettingsDependencies,
-    "putImprovement" | "changed" | "readValues" | "activeAgents" | "projectRegistered"
+    "putImprovement" | "changed" | "readValues" | "projectRegistered"
   >,
 ): { improvement: ImprovementView } | null {
   const chosen = input.sukunaProject;

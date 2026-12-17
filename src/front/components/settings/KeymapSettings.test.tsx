@@ -27,12 +27,11 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       runningAiCount: 0,
       lastRestore: null,
       push: { vapidPublicKey: null },
+      defaultAgent: { agent: "claude", apiProvider: null, model: null },
       dsh: { path: null, status: "none" as const, version: null },
       harness: { repository: null, status: "none", current: null, error: null },
       improvement: {
         enabled: true,
-        agent: "claude",
-        agentSaved: false,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -54,6 +53,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       throw new Error("キーの割り当てからハーネスを更新できません");
     },
     saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();

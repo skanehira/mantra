@@ -23,12 +23,11 @@ const emptySettings: Settings = {
   runningAiCount: 1,
   lastRestore: null,
   push: { vapidPublicKey: null },
+  defaultAgent: { agent: "claude", apiProvider: null, model: null },
   dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
-    agent: "claude",
-    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
