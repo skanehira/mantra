@@ -164,13 +164,16 @@ export default defineConfig({
       input: {
         main: "src/runner/main.ts",
         "timeline-mcp-relay": "src/runner/timeline-mcp-relay.mjs",
+        "dsh-reminder-relay": "src/runner/dsh-reminder-relay.mjs",
       },
       build: {
         outDir: "dist/runner",
         rolldownOptions: {
           output: {
             entryFileNames: ({ name }) =>
-              name === "timeline-mcp-relay" ? "[name].mjs" : "[name].js",
+              name === "timeline-mcp-relay" || name === "dsh-reminder-relay"
+                ? "[name].mjs"
+                : "[name].js",
           },
         },
       },

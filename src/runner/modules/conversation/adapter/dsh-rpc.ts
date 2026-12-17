@@ -24,7 +24,14 @@ export type DshProcessOptions = {
   }): DshProcess;
   warn(message: string, context?: OpenParams["context"]): void;
 };
-type Launch = { cwd: string; mode: string; patch: string; presets?: string; prompt?: string };
+type Launch = {
+  cwd: string;
+  mode: string;
+  patch: string;
+  presets?: string;
+  prompt?: string;
+  env?: Record<string, string>;
+};
 type ProcessEvents = { line(line: string): void; closed(error?: Error): void };
 const unreadableLine = "DeepSeek Harness の行を読めませんでした。";
 
@@ -60,7 +67,7 @@ export function startDsh(options: DshProcessOptions, launch: Launch, events: Pro
       command: options.node,
       args: [binary, ...args],
       cwd: launch.cwd,
-      env: { ...options.env, DSH_PERMISSION_MODE: launch.mode },
+      env: { ...options.env, DSH_PERMISSION_MODE: launch.mode, ...launch.env },
     });
   } catch (error) {
     rmSync(patch, { force: true });

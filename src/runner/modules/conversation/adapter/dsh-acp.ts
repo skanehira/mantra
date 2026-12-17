@@ -21,11 +21,18 @@ import type {
 import { dshProtocol } from "./dsh-protocol";
 import { configFrom, DshMapping, routes } from "./dsh-mapping";
 import { DshRpc, DshResponseError, startDsh, type DshProcessOptions } from "./dsh-rpc";
-import { timelineMcpTokenKey, type TimelineMcp } from "./timeline-mcp";
+import {
+  remindersSessionKey,
+  remindersTokenKey,
+  timelineMcpTokenKey,
+  type OpenedReminders,
+  type TimelineMcp,
+} from "./timeline-mcp";
 
 type Options = DshProcessOptions & {
   home: string;
   timelineMcp?: TimelineMcp;
+  reminderRelay?: string;
   models(): ReturnType<AgentPort["models"]>;
   cachedModels(): ModelInfo[] | undefined;
   previousDuration(id: string): number;
@@ -138,6 +145,57 @@ function withPermissions(value: string) {
       })
       return ${JSON.stringify(value)}
     })()`,
+  };
+}
+
+const remindersPlugin = "@deepseek-ai/dsh-cordis-client-runner";
+
+function remindersRow() {
+  return {
+    id: "dsh-reminders",
+    name: remindersPlugin,
+    config: {
+      __jsExpr: `(() => {
+        const { execFileSync } = process.getBuiltinModule("node:child_process")
+        const { createRequire } = process.getBuiltinModule("node:module")
+        const { createUserMessage } = createRequire(ctx.profileContext.installAnchor)("@deepseek-ai/dsh-llm")
+        const entry = process.env.SUKUNA_REMINDERS_ENTRY
+        const main = new Set()
+        const ask = (sessionId, args) => {
+          try {
+            return execFileSync(process.execPath, [entry, ...args], {
+              env: { ...process.env, ${remindersSessionKey}: sessionId },
+              timeout: 6000,
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
+            }).trim()
+          } catch {
+            return ""
+          }
+        }
+        ctx.on("agent/created", ({ agent: { session } }) => {
+          if (session.header.origin !== "subagent") main.add(session.id)
+        })
+        ctx.on("session/event", (session, event) => {
+          if (event.type !== "step/start" || !main.has(session.id)) return
+          ask(session.id, ["request"])
+        })
+        ctx.on("tools/post-execute", async (exec, result, next) => {
+          const downstream = await next()
+          const session = exec.agent?.session
+          if (!session || !main.has(session.id)) return downstream
+          const succeeded = !result.isError && downstream.kind !== "block"
+          const text = ask(session.id, ["tool", exec.name, exec.callId, succeeded ? "ok" : "error"])
+          if (!text) return downstream
+          const context = createUserMessage({
+            content: [{ type: "text", text }],
+            source: { kind: "dsh-reminders", form: "notice", summary: text },
+          })
+          return { ...downstream, additionalContexts: [...(downstream.additionalContexts ?? []), context] }
+        })
+        return {}
+      })()`,
+    },
   };
 }
 
@@ -291,6 +349,9 @@ export class DshAcp implements AgentPort {
   async fork() {
     return err({ message: "DeepSeek Harness の会話は分岐できません。" });
   }
+  supportsTimelineReminders() {
+    return true;
+  }
   open(params: OpenParams) {
     return new DshSession(this.options, params);
   }
@@ -302,6 +363,7 @@ class DshSession implements AgentSession {
   private ready: Promise<void>;
   private rpc?: DshRpc;
   private relay?: ReturnType<TimelineMcp["open"]>;
+  private reminders?: OpenedReminders;
   private sessionId = "";
   private mapping?: DshMapping;
   private config?: ReturnType<typeof configFrom>;
@@ -326,9 +388,13 @@ class DshSession implements AgentSession {
     if (this.failure) throw this.failure;
   }
   private safeMessage(error: unknown) {
-    const token = this.relay?.env[timelineMcpTokenKey];
-    const text = message(error);
-    return token ? text.replaceAll(token, "[REDACTED]") : text;
+    const tokens = [
+      this.relay?.env[timelineMcpTokenKey],
+      this.reminders?.relay.env[remindersTokenKey],
+    ].filter((token): token is string => Boolean(token));
+    let text = message(error);
+    for (const token of tokens) text = text.replaceAll(token, "[REDACTED]");
+    return text;
   }
   private async connect() {
     const { options, params } = this;
@@ -357,6 +423,11 @@ class DshSession implements AgentSession {
         personaSuffix: params.appendSystemPrompt.replace(/\{(?=\{)/g, "{ "),
       },
     });
+    rows.push({ id: "tool-todo", disabled: true });
+    if (options.timelineMcp?.openReminders && options.reminderRelay) {
+      this.reminders = options.timelineMcp.openReminders(params, options.reminderRelay);
+      rows.push({ insert: [remindersRow()] });
+    }
     const preset =
       harness && basename(harness.path) === "dsh"
         ? join(harness.path, "presets.patch.yml")
@@ -368,6 +439,7 @@ class DshSession implements AgentSession {
         mode: mode[params.permissionMode],
         patch: inheritProviders + stringify(rows),
         presets: preset && file(preset) ? preset : undefined,
+        ...(this.reminders ? { env: this.reminders.relay.env } : {}),
       },
       {
         notification: (value) => {
@@ -404,6 +476,7 @@ class DshSession implements AgentSession {
     const id = params.resume ? params.sessionId : response.sessionId;
     if (!id) throw new Error("DeepSeek Harness の会話の識別子がありません。");
     this.sessionId = id;
+    this.reminders?.bind(id);
     this.config = configFrom(response);
     await this.configure(params.apiProvider!, route.model);
   }
@@ -551,6 +624,7 @@ class DshSession implements AgentSession {
     this.closed = true;
     this.cancelPermissions();
     if (this.relay) this.options.timelineMcp?.close(this.relay);
+    if (this.reminders) this.options.timelineMcp?.closeReminders?.(this.reminders);
     this.rpc?.close();
     this.queue.close();
   }
