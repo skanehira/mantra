@@ -427,6 +427,7 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 | 見出し | 表示と操作 |
 | --- | --- |
 | 自動フロー | 「全プロジェクト」の状態と操作。対象は選択中のワークスペースに限らない。実行中の処理の扱いは `features/project-settings.md` に従う |
+| AI の実行 | 「エージェント」「API プロバイダー」「モデル」をこの順に置き、その下に「すべてのプロジェクトで全体の設定を使う」を置く。見出しの名はプロジェクトのタブと同じで、タブで区別する。このタブは全体の値を直接選び、「全体の設定と同じ」の項目は置かない。新しいプロジェクトと、全体の設定に従わせたプロジェクトが使う。行の形と保存は `features/project-settings.md`「全体の AI の設定」に従う |
 | ハーネス | 「リポジトリ」と「ハーネスの版」。手動更新と結果は `features/harness.md`「設定の画面」に従う |
 | DeepSeek Harness | 「置き場所」。値と状態の文は `features/deepseek-harness.md`「dsh の置き場所の設定」に従う |
 | 改善 | 「改善」「改善の AI」「個人の指示のリポジトリ」「個人の指示の対象のパス」「sukuna のプロジェクト」をこの順に置く。「改善」の右には毎日の回の時刻と、最後の回の失敗を出す。形と保存は `features/improvements.md`「改善の設定」に従う |
@@ -446,7 +447,7 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 
 - 通常のボタン・入力欄に表示名と役割を付ける。選択中のタブ、展開、チェック、無効、エラーを読み上げでも区別できるようにする。共通キーと入力の優先順位は `features/buffer-ui.md`「設定と左のツリーのキー」に従う
 - タブと検索欄は上部に残す。見出しと説明、項目名、操作する部品を左から並べる。主のウィンドウが 860 px 以下なら見出しと説明を上に移す。610 px 以下では検索欄を次の段に、455 px 以下では項目名を値の上に移す。長い名前やパスは折り返す。フォーカス先や候補が隠れるときは表示範囲を調整する
-- 数値と単一選択の Ctrl+a / Ctrl+x、全角数字の扱い、検査、保存待ちと失敗時の値は `features/buffer-ui.md`「値の欄」の規則を使う。項目を離れるときは保留していた変更を送る。二重送信を防ぎ、応答で別の欄からフォーカスを奪わない
+- 数値と単一選択の Ctrl+a / Ctrl+x、全角数字の扱い、検査、保存待ちと失敗時の値は `features/buffer-ui.md`「値の欄」の規則を使う。項目を離れるときは保留していた変更を送る。例外は「AI の実行」の 3 行で、選んだ時点で送り、保留しない (`features/project-settings.md`「設定の保存」)。二重送信を防ぎ、応答で別の欄からフォーカスを奪わない
 - 配信を受けて設定を読み直しても、編集中の値を上書きしない。入力を復元するのは同じプロジェクトの同じ項目に限る。全体の設定は項目で照合する
 
 ### エージェントが多いときの応答
@@ -499,11 +500,13 @@ BR-072 は、次の作りで満たす。
   },
   "lastRestore": { "backupId": "2026-11-25", "at": 1764033300000, "status": "done", "message": null },
   "push": { "vapidPublicKey": "BEl6…" },
+  "defaultAgent": { "agent": "claude", "apiProvider": null, "model": null },
   "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null }
 }
 ```
 
 - `flowPaused` は全体の自動フローの一時停止 (`settings` の `flow_paused`) で、設定の「全体」タブの自動フローに使う。値の意味と変え方は `features/project-settings.md` が持つ
+- `defaultAgent` は、アプリ全体で使うエージェント・API プロバイダー・モデルである (`settings` の `default_agent`・`default_api_provider`・`default_model`)。`model` は null か文字列で、null と空文字はどちらもエージェントの既定を指す。`apiProvider` は求めたエージェントが `dsh` のときだけ値を持つ。値の意味と保存は `features/project-settings.md`「全体の AI の設定」が持つ
 - `runningAiCount` は、解除していない全プロジェクトの会話のうち、`run_state` が `working` / `waiting_answer` / `waiting_permission` のものの数である。復元の確認の件数に使う
 - `backup.items` は新しい順に返す。`id` はバックアップの id (上の「バックアップ」)、`kind` は `daily` か `before_restore` である
 - `lastRestore` は、復元をしたことが無ければ `null` にする。`status` は `done` か `failed` である

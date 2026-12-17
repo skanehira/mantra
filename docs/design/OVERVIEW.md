@@ -10,7 +10,7 @@ Claude Code・Codex・DeepSeek Harness のエージェントを、プロジェ�
 
 - Mac Studio で動かし、Tailscale につないだ PC とスマホのブラウザから使う。使うのは開発者 1 人である
 - PC の画面は Vim と同じキーで操作する。マウスを使わずに、読む・選ぶ・指示するができる。スマホの画面はタッチで操作する
-- 3 つのエージェントからプロジェクトの既定を選び、開発者が始めた会話では途中で切り替えられる。DeepSeek Harness では接続先も選べる ([AI のエージェント](features/agent.md))
+- 3 つのエージェントからアプリ全体とプロジェクトの既定を選び、会話では途中でも切り替えられる。DeepSeek Harness では接続先も選べる ([AI のエージェント](features/agent.md))
 - AI は、画面を開いているかどうかに関係なく動き続ける。開発者は、対応が要るものを一覧と、PC の画面の右上の通知で受け取る
 
 ## だれが何をするか
@@ -118,7 +118,7 @@ stateDiagram-v2
 | issue を進める | [PR のレビュー](features/pr-review.md) | PR を読み、直させるか merge を許可する |
 | worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する。動いているターミナルには左のツリーから戻れる |
 | 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録し、全体とプロジェクトのタブを切り替えて AI の動かし方と自動フローを設定する |
-| 設定と運用 | [AI のエージェント](features/agent.md) | プロジェクトの既定と会話で使うエージェントと、DeepSeek Harness の接続先を選ぶ |
+| 設定と運用 | [AI のエージェント](features/agent.md) | アプリ全体・プロジェクト・会話のエージェントと、DeepSeek Harness の接続先を選ぶ |
 | 設定と運用 | [DeepSeek Harness の実行](features/deepseek-harness.md) | 手元でビルドした DeepSeek Harness を、選んだ接続先で動かす |
 | 設定と運用 | [ハーネスの読み込み](features/harness.md) | ハーネスを自動または手動で取得し、AI にプラグインとして渡して、番ごとに使った版を記録する |
 | 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、手順の分類ごとやサブエージェントの種類ごとに、かかった時間とその内訳、時間の長い呼び出しを PC の画面で見せる |
