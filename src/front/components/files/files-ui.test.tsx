@@ -28,6 +28,7 @@ const data: Snapshot = {
     projectName: "shop",
     kind: "chat",
     issueId: null,
+    apiProvider: null,
     agent: "claude",
     parentConversationId: null,
     worktree: null,

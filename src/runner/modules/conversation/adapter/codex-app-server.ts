@@ -342,7 +342,14 @@ export class CodexAppServer implements AgentPort {
   async models(): ReturnType<AgentPort["models"]> {
     try {
       const models = await this.short(this.options.stateDir, modelTimeout, readModels);
-      return ok(models.map(({ id, displayName, isDefault }) => ({ id, displayName, isDefault })));
+      return ok(
+        models.map(({ id, displayName, isDefault }) => ({
+          id,
+          displayName,
+          isDefault,
+          apiProvider: null,
+        })),
+      );
     } catch (error) {
       return errorResult(error);
     }

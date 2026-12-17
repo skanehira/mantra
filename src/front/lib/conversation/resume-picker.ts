@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cliOpenConflictSchema, type CliWorkspace } from "../../../shared/conversation/cli-session";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import type { Agent } from "../../../shared/agent";
+import type { FixedAgent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import { bufferDisclosure } from "../../buffer/line";
@@ -59,7 +59,7 @@ export class ResumePicker {
   private machine = initialResume;
   private readonly watches = new Set<() => void>();
   private readonly requests = new Map<ResumeSlot, AbortController>();
-  private readonly sourceCursors: Partial<Record<Agent, string | null>> = {};
+  private readonly sourceCursors: Partial<Record<FixedAgent, string | null>> = {};
   private readonly all: Partial<Record<Source | "projects", ResumeCandidate[]>> = {};
   private readonly removed = new Set<string>();
   private stop: (() => void) | undefined;
@@ -246,7 +246,7 @@ export class ResumePicker {
       this.projectMissing,
     );
   }
-  private loadCli(agent: Agent) {
+  private loadCli(agent: FixedAgent) {
     const project = this.state.project!;
     return this.read(
       agent,

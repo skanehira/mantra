@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { agentSchema, type Agent } from "../agent";
+import { fixedAgentSchema, type Agent } from "../agent";
 import { readHarnessRepository } from "./harness";
 
 export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
-  improvement_agent: agentSchema.nullable().default(null),
+  improvement_agent: fixedAgentSchema.nullable().default(null),
   personal_repository: z.string().default(""),
   personal_paths: z.string().default(""),
   sukuna_project: z.string().nullable().default(null),
@@ -39,9 +39,15 @@ export const initialImprovementState: ImprovementState = {
   progress: null,
 };
 
-export function improvementAgent(saved: Agent | null, active: readonly Agent[]): Agent {
+export function improvementAgent(
+  saved: Exclude<Agent, "dsh"> | null,
+  active: readonly Agent[],
+): Exclude<Agent, "dsh"> {
   return (
-    saved ?? (active.filter((p) => p === "codex").length > active.length / 2 ? "codex" : "claude")
+    saved ??
+    (active.filter((p) => p === "codex").length > active.filter((p) => p === "claude").length
+      ? "codex"
+      : "claude")
   );
 }
 
@@ -54,7 +60,7 @@ const validPaths = (value: string) =>
 
 export const improvementInputSchema = z.strictObject({
   enabled: z.boolean(),
-  agent: agentSchema.nullable(),
+  agent: fixedAgentSchema.nullable(),
   personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
   personalPaths: z.string().refine(validPaths),
   sukunaProject: z.string().min(1).nullable(),
@@ -63,7 +69,7 @@ export type ImprovementInput = z.infer<typeof improvementInputSchema>;
 
 export const improvementViewSchema = z.object({
   enabled: z.boolean(),
-  agent: agentSchema,
+  agent: fixedAgentSchema,
   agentSaved: z.boolean(),
   personalRepository: z.string(),
   personalPaths: z.string(),

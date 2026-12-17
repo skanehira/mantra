@@ -152,7 +152,7 @@ export const directionText: Record<Lesson["direction"], string> = {
   excess: "しなくてよいことをした (やりすぎだった)",
   none: "",
 };
-export const agentName = { claude: "Claude Code", codex: "Codex" } as const;
+export { agentNames as agentName } from "../../shared/agent";
 
 export function fileChange(file: DesignFile) {
   const lines = file.hunks.flatMap((hunk) => hunk.lines);

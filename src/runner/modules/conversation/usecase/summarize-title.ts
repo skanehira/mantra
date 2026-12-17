@@ -1,4 +1,4 @@
-import type { Agent } from "../../../../shared/agent";
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
@@ -33,8 +33,8 @@ export class TitleSummaries {
     if (text === null || text.trim() === "") return;
     const conversation = this.deps.store.get(id);
     if (!conversation) return;
-    const job = this.summarize(id, seq, text, conversation.agent).finally(() =>
-      this.running.delete(job),
+    const job = this.summarize(id, seq, text, conversation.agent, conversation.apiProvider).finally(
+      () => this.running.delete(job),
     );
     this.running.add(job);
   }
@@ -44,7 +44,13 @@ export class TitleSummaries {
     await Promise.all(this.running);
   }
 
-  private async summarize(id: string, seq: number, text: string, agent: Agent): Promise<void> {
+  private async summarize(
+    id: string,
+    seq: number,
+    text: string,
+    agent: Agent,
+    apiProvider: ApiProvider | null,
+  ): Promise<void> {
     const deadline = new AbortController();
     const signal = AbortSignal.any([this.shutdown.signal, deadline.signal]);
     const timeout = this.deps.clock.setTimeout(
@@ -61,6 +67,7 @@ export class TitleSummaries {
         this.deps.agent.complete({
           model: "small",
           agent,
+          apiProvider,
           purpose: "title",
           title: "会話の題名を作る",
           system,

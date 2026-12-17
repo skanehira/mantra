@@ -55,6 +55,7 @@ export class UsageWindowsQuery {
     session: Pick<AgentSession, "usageWindows">,
     warn: (message: string, error: unknown) => void,
   ): Promise<void> {
+    if (agent === "dsh") return;
     const now = this.deps.clock.now();
     const last = this.lastQueriedAt.get(agent);
     if (last !== undefined && now - last < USAGE_QUERY_INTERVAL_MS) return;

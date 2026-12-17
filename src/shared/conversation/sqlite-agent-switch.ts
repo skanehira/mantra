@@ -6,10 +6,18 @@ import type Database from "better-sqlite3";
 export function readAgentRevision(sqlite: Database.Database, id: string): number {
   const row = sqlite
     .prepare(
-      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type='agent_changed' ORDER BY seq DESC LIMIT 1",
+      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type IN ('agent_changed','api_provider_changed') ORDER BY seq DESC LIMIT 1",
     )
     .get(id) as { seq: number } | undefined;
   return row?.seq ?? 0;
+}
+
+export function readHandoffBoundary(sqlite: Database.Database, id: string) {
+  return sqlite
+    .prepare(
+      "SELECT seq,type FROM conversation_events WHERE conversation_id=? AND type IN ('agent_changed','session_restarted') ORDER BY seq DESC LIMIT 1",
+    )
+    .get(id) as { seq: number; type: "agent_changed" | "session_restarted" } | undefined;
 }
 
 export function hasAgentTurn(sqlite: Database.Database, id: string, revision: number): boolean {

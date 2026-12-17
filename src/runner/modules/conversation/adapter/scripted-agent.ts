@@ -1,4 +1,4 @@
-import { claudeModelList, type Agent } from "../../../../shared/agent";
+import { claudeModelList, type Agent, type ApiProvider } from "../../../../shared/agent";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { err, ok, type Result } from "neverthrow";
@@ -70,6 +70,7 @@ function loadedPlugins(
 }
 export class ScriptedAgent implements AgentPort {
   readonly opened: OpenParams[] = [];
+  readonly providerChanges: { apiProvider: ApiProvider; model: string | null }[] = [];
   readonly receivedAnswers: { requestId: string; answers: Record<string, string> }[] = [];
   readonly refusedQuestions: { requestId: string; message: string }[] = [];
   readonly permissionDecisions: {
@@ -124,7 +125,11 @@ export class ScriptedAgent implements AgentPort {
     return ok(answer ?? { available: false, fiveHour: null, sevenDay: null });
   }
   async models(agent: Agent) {
-    return ok(agent === "claude" ? claudeModelList : this.script.models);
+    return ok(
+      agent === "claude"
+        ? claudeModelList
+        : this.script.models.filter((model) => (model.apiProvider !== null) === (agent === "dsh")),
+    );
   }
   commands(_params: Pick<OpenParams, "cwd" | "harness">): Promise<Result<Command[], AgentError>> {
     return Promise.resolve(ok(this.script.commands));
@@ -133,12 +138,22 @@ export class ScriptedAgent implements AgentPort {
     this.opened.push(params);
     const output = new AsyncQueue<AgentOutput>();
     const codex = params.agent === "codex";
+    let provider = params.apiProvider;
+    let model = params.model;
     const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
     const pushInit = () =>
       output.push({
         kind: "init",
         sessionId: params.sessionId,
         ...session,
+        ...(params.agent === "dsh"
+          ? {
+              model:
+                model ??
+                this.script.models.find((m) => m.apiProvider === provider)?.id ??
+                session.model,
+            }
+          : {}),
         ...loadedPlugins(params.harness, this.script.plugin_load),
       });
     pushInit();
@@ -488,7 +503,7 @@ export class ScriptedAgent implements AgentPort {
                   contextWindows: { [session.model]: values.contextWindow },
                 }
               : {}),
-            ...(codex ? { costUsd: null } : {}),
+            ...(params.agent !== "claude" ? { costUsd: null } : {}),
             terminalReason: step.terminal_reason ?? null,
           });
           turnOpen = false;
@@ -500,7 +515,7 @@ export class ScriptedAgent implements AgentPort {
     };
     const endTurnWithError = () => {
       const end = turnEnd("error_during_execution");
-      output.push(codex ? { ...end, costUsd: null } : end);
+      output.push(params.agent !== "claude" ? { ...end, costUsd: null } : end);
       turnOpen = false;
     };
     const startTurn = (steps: Steps, after: Steps | undefined, prompt?: string) => {
@@ -567,6 +582,12 @@ export class ScriptedAgent implements AgentPort {
           rule?.after_background,
           uuid,
         );
+      },
+      setApiProvider: async (next, selected) => {
+        provider = next;
+        model = selected;
+        this.providerChanges.push({ apiProvider: next, model: selected });
+        return ok(undefined);
       },
       backgroundTerminals: () => Promise.resolve(ok(false)),
       initialized: () =>

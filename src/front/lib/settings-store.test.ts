@@ -12,6 +12,7 @@ const defaults: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
+  dsh: { path: null, status: "none" as const, version: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
@@ -55,6 +56,7 @@ describe("端末間の設定", () => {
           .mockRejectedValueOnce(new Error("起動時の失敗"))
           .mockRejectedValueOnce(error),
         replace: async () => defaults.keymap,
+        saveDsh: async () => {},
         saveHarness: async () => {},
         refreshHarness: async () => defaults.harness,
         saveImprovement: async () => {},
@@ -81,6 +83,7 @@ describe("端末間の設定", () => {
     const store = createSettingsStore({
       load: read,
       replace: async () => local,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
@@ -112,6 +115,7 @@ describe("端末間の設定", () => {
     const store = createSettingsStore({
       load,
       replace: async () => defaults.keymap,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
@@ -144,6 +148,7 @@ describe("端末間の設定", () => {
     const store = createSettingsStore({
       load,
       replace: async () => defaults.keymap,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => defaults.harness,
       saveImprovement: async () => {},
@@ -192,6 +197,7 @@ describe("手動更新と配信", () => {
     const store = createSettingsStore({
       load: vi.fn(async (): Promise<Settings> => other).mockImplementationOnce(() => stale.promise),
       replace: async () => defaults.keymap,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => other.harness,
       saveImprovement: async () => {},
@@ -213,6 +219,7 @@ describe("手動更新と配信", () => {
         .mockImplementationOnce(() => stale.promise)
         .mockRejectedValueOnce(error),
       replace: () => writing.promise,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => previous.harness,
       saveImprovement: async () => {},
@@ -242,6 +249,7 @@ describe("手動更新と配信", () => {
             return reload.promise;
           }),
         replace: async () => defaults.keymap,
+        saveDsh: async () => {},
         saveHarness: (value) => (value === "/one" ? first.promise : second.promise),
         refreshHarness,
         saveImprovement: async () => {},
@@ -287,6 +295,7 @@ describe("手動更新と配信", () => {
           })
           .mockRejectedValueOnce(error),
         replace: async () => defaults.keymap,
+        saveDsh: async () => {},
         saveHarness: async () => {},
         refreshHarness,
         saveImprovement: async () => {},
@@ -319,6 +328,7 @@ describe("手動更新と配信", () => {
           return stale.promise;
         }),
       replace: async () => defaults.keymap,
+      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => next.harness,
       saveImprovement: async () => {},
@@ -371,6 +381,7 @@ describe("手動更新と配信", () => {
           })
           .mockRejectedValueOnce(new Error("設定を読み込めませんでした。")),
         replace: async () => defaults.keymap,
+        saveDsh: async () => {},
         saveHarness: async () => {},
         refreshHarness: async () => next.harness,
         saveImprovement: async () => {},
@@ -448,6 +459,7 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
   const store = createSettingsStore({
     load,
     replace: () => later.promise,
+    saveDsh: async () => {},
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
     saveImprovement: async () => {},
@@ -469,6 +481,7 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
   const store = createSettingsStore({
     load,
     replace: async () => defaults.keymap,
+    saveDsh: async () => {},
     saveHarness: async () => {},
     refreshHarness: async () => defaults.harness,
     saveImprovement: async () => {},

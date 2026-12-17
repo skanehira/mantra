@@ -29,7 +29,9 @@ type PendingConfirmation = { change: ReturnType<typeof confirmationChange> };
 const confirmations = new WeakMap<Cache, Map<string, PendingConfirmation>>();
 
 const modelSelectionScope = (details: ProjectDetails | undefined) =>
-  details?.project ? `${details.project.agent}:${details.modelSelectionVersion}` : undefined;
+  details?.project
+    ? `${details.project.agent}:${details.project.apiProvider}:${details.modelSelectionVersion}`
+    : undefined;
 
 export function useProjectDetails(api: ProjectSettingsApi, id: string | undefined) {
   const { cache, mutate } = useSWRConfig();
@@ -50,7 +52,9 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           const displayed = keepCurrent ? current : incoming;
           const failed = confirmsAgent && (readFailed || keepCurrent === true);
           const changedAgent =
-            current?.project != null && current.project.agent !== displayed.project?.agent;
+            current?.project != null &&
+            (current.project.agent !== displayed.project?.agent ||
+              current.project.apiProvider !== displayed.project?.apiProvider);
           return {
             ...displayed,
             modelConfirmationFailed: confirmsAgent
@@ -120,7 +124,11 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
 
   const update = useCallback(
     async (id: string, request: ProjectPatchRequest, editScope?: string) => {
-      if (request.model !== undefined && request.agent === undefined) {
+      if (
+        request.model !== undefined &&
+        request.agent === undefined &&
+        request.apiProvider === undefined
+      ) {
         const selected = currentDetails(id);
         if (!api.active() || !selected?.project || editScope !== modelSelectionScope(selected))
           return;
@@ -139,7 +147,11 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           editScope !== modelSelectionScope(confirmed)
         )
           return;
-        request = { ...request, expectedAgent: selected.project.agent };
+        request = {
+          ...request,
+          expectedAgent: selected.project.agent,
+          expectedApiProvider: selected.project.apiProvider,
+        };
       }
       let saved: ProjectSettings;
       try {

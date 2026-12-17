@@ -17,6 +17,14 @@ const backupItemSchema = z.object({
   sizeBytes: z.number().int().nonnegative(),
 });
 export const flowPausedSchema = z.strictObject({ paused: z.boolean() });
+export const dshStatusSchema = z.object({
+  path: z.string().nullable(),
+  status: z.enum(["none", "ready", "not_built", "missing"]),
+  version: z.string().nullable(),
+});
+export type DshStatus = z.infer<typeof dshStatusSchema>;
+export const noDsh: DshStatus = { path: null, status: "none", version: null };
+export const dshInputSchema = z.strictObject({ path: z.string().nullable() });
 export const settingsSchema = z.object({
   keymap: keymapSchema,
   flowPaused: z.boolean(),
@@ -28,6 +36,7 @@ export const settingsSchema = z.object({
   lastRestore: restoreStatusSchema.nullable(),
   push: z.object({ vapidPublicKey: z.string().nullable() }),
   harness: harnessViewSchema,
+  dsh: dshStatusSchema,
   improvement: improvementViewSchema,
 });
 export const harnessInputSchema = z.object({ repository: z.string().nullable() });

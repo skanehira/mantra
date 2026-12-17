@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import type { FieldDef } from "../buffer/line";
-import { readNumber, stepNumber } from "./field-value";
+import { readNumber, stepChoice, stepNumber } from "./field-value";
 
 const fullWidth = (text: string) =>
   text.replace(/\d/g, (digit) => String.fromCharCode("０".charCodeAt(0) + Number(digit)));
@@ -48,3 +48,32 @@ test.prop([
 ])("増減した数は、範囲の中ならそのまま、外なら近い方の端になる", ([{ min, max }, value], delta) => {
   expect(stepNumber(value, delta, min, max)).toBe(Math.min(max, Math.max(min, value + delta)));
 });
+
+test.prop([
+  fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }),
+  fc.integer({ min: -9, max: 9 }),
+])(
+  "単一選択は現在値が使えなくても指定方向の有効な候補だけを数えて端で止まる",
+  (disabled, delta) => {
+    const options = disabled.map((value, index) => ({
+      value: String(index),
+      label: String(index),
+      disabled: value,
+    }));
+    for (const [index, current] of options.entries()) {
+      const candidates = (
+        delta > 0 ? options.slice(index + 1) : options.slice(0, index).reverse()
+      ).filter((item) => !item.disabled);
+      const next = candidates.slice(0, Math.abs(delta)).at(-1);
+      const field: FieldDef = {
+        name: "choice",
+        label: "候補",
+        type: "choice",
+        value: current.value,
+        editable: true,
+        options,
+      };
+      expect(stepChoice(field, current.value, delta)).toBe(next?.value ?? current.value);
+    }
+  },
+);

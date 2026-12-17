@@ -1,6 +1,6 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import type { Answers } from "../../../shared/events";
-import { agentNames } from "../../../shared/agent";
+import { agentNames, apiProviderNames } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
@@ -433,7 +433,7 @@ export function retiredPermissionRequests(events: readonly Event[]): ReadonlySet
   for (const event of events) {
     if (event.type === "permission_request") requests.set(event.payload.request_id, event.seq);
     else if (event.type === "permission_decision") requests.delete(event.payload.request_id);
-    else if (event.type === "agent_changed") {
+    else if (event.type === "agent_changed" || event.type === "api_provider_changed") {
       for (const seq of requests.values()) retired.add(seq);
       requests.clear();
     }
@@ -550,8 +550,30 @@ export function eventLines(
           stoppedText(event.payload.reason, event.payload.detail, event.payload.resets_at),
         ),
       ];
-    case "agent_changed":
-      return [line("separator", `エージェントを ${agentNames[event.payload.to]} に切り替えました`)];
+    case "agent_changed": {
+      const provider = event.payload.to_api_provider;
+      const suffix = provider ? ` (${apiProviderNames[provider]})` : "";
+      return [
+        line(
+          "separator",
+          `エージェントを ${agentNames[event.payload.to]}${suffix} に切り替えました`,
+        ),
+      ];
+    }
+    case "api_provider_changed":
+      return [
+        line(
+          "separator",
+          `API プロバイダーを ${apiProviderNames[event.payload.to]} に切り替えました`,
+        ),
+      ];
+    case "session_restarted":
+      return [
+        line(
+          "separator",
+          "作業場所が変わったので、DeepSeek Harness の新しい会話で続けます。直近の発言を引き継ぎます。",
+        ),
+      ];
     case "resumed":
       return [line("separator", "再開しました")];
     case "auto_closed": {

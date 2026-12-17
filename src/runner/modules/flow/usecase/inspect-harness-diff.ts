@@ -61,6 +61,7 @@ export async function inspectHarnessDiff(
       timeout,
       agent.complete({
         agent: repo.agent(),
+        apiProvider: null,
         model: "large",
         purpose: "harness_diff",
         title: "ハーネスの反映前に差分を検査する",

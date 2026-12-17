@@ -42,6 +42,7 @@ const initial = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   harness: { repository: null, status: "none", current: null, error: null },
+  dsh: { path: null, status: "none", version: null },
   improvement: {
     enabled: true,
     agent: "claude",

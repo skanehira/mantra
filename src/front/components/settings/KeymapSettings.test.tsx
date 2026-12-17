@@ -27,6 +27,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       runningAiCount: 0,
       lastRestore: null,
       push: { vapidPublicKey: null },
+      dsh: { path: null, status: "none" as const, version: null },
       harness: { repository: null, status: "none", current: null, error: null },
       improvement: {
         enabled: true,
@@ -47,6 +48,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       },
     }),
     replace,
+    saveDsh: async () => {},
     saveHarness: async () => {},
     refreshHarness: async () => {
       throw new Error("キーの割り当てからハーネスを更新できません");

@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { agentSchema } from "./agent";
+import { agentSchema, apiProviderSchema } from "./agent";
 import { timelineInputCommentSchema } from "./progress/schema";
 
 export const turnAgentSchema = z.object({
   agent: agentSchema,
+  apiProvider: apiProviderSchema.nullable().optional(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
 });
@@ -254,7 +255,16 @@ export const eventSchema = z.discriminatedUnion("type", [
       tasks_stopped: z.literal(true).optional(),
     }),
   ),
-  event("agent_changed", z.object({ from: agentSchema, to: agentSchema })),
+  event(
+    "agent_changed",
+    z.object({
+      from: agentSchema,
+      to: agentSchema,
+      to_api_provider: apiProviderSchema.nullable().optional(),
+    }),
+  ),
+  event("api_provider_changed", z.object({ from: apiProviderSchema, to: apiProviderSchema })),
+  event("session_restarted", z.object({ from_cwd: z.string(), to_cwd: z.string() })),
   event("resumed", z.object({ by: z.enum(["developer", "usage_limit", "flow"]) })),
   event("retracted", z.object({ seq: z.number().int().positive(), client_id: z.string() })),
   event("auto_closed", z.object({ issues: z.array(z.number().int().positive()) })),
@@ -290,6 +300,8 @@ export function endsPartialReply(event: ConversationEvent): boolean {
   return (
     event.type === "turn_end" ||
     event.type === "agent_changed" ||
+    event.type === "api_provider_changed" ||
+    event.type === "session_restarted" ||
     event.type === "retracted" ||
     (event.type === "assistant_text" && event.payload.parent_tool_use_id === null)
   );

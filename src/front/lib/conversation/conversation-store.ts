@@ -7,7 +7,7 @@ import {
 } from "../../../shared/events";
 import { isSubagentRecord, SubagentOwners } from "../../../shared/conversation/subagents";
 import { countsFromEvent, turnProgress } from "../../../shared/activity/last-action";
-import type { Agent } from "../../../shared/agent";
+import type { Agent, ApiProvider } from "../../../shared/agent";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ConversationApiError } from "./api";
 import type { ServerMessage } from "../../../shared/ws";
@@ -335,9 +335,15 @@ export class ConversationStore {
     if (seq <= this.contiguousSeq) return ineligible;
     return beforeRecord ? { kind: "open", seq, retractForMs } : pending;
   }
-  async switchAgent(agent: Agent, expectedRevision: number): Promise<void> {
+  dshReady = () => this.api.dshReady();
+  dshModels = () => this.api.dshModels();
+  async switchAgent(
+    agent: Agent,
+    expectedRevision: number,
+    apiProvider: ApiProvider | null = null,
+  ): Promise<void> {
     try {
-      const saved = await this.api.switchAgent(this.id, agent, expectedRevision);
+      const saved = await this.api.switchAgent(this.id, agent, expectedRevision, apiProvider);
       if (saved.agentRevision > this.agentRevision) {
         this.agentRevision = saved.agentRevision;
         this.emit();
@@ -411,12 +417,16 @@ export class ConversationStore {
     this.pendingEvents.set(event.seq, event);
     if (event.type === "user_message") this.observedMessages.set(event, this.retractionTime());
     const assistantResponse = startsAssistantResponse(event.type);
-    if (event.type === "agent_changed")
+    if (event.type === "agent_changed" || event.type === "api_provider_changed")
       this.agentRevision = Math.max(this.agentRevision, event.seq);
     if (assistantResponse)
       this.lastAssistantResponse = Math.max(this.lastAssistantResponse, event.seq);
     let next = this.pendingEvents.get(this.contiguousSeq + 1);
-    if (!next && (assistantResponse || event.type === "agent_changed")) this.emit();
+    if (
+      !next &&
+      (assistantResponse || event.type === "agent_changed" || event.type === "api_provider_changed")
+    )
+      this.emit();
     while (next) {
       this.pendingEvents.delete(next.seq);
       this.contiguousSeq = next.seq;
@@ -471,7 +481,7 @@ export class ConversationStore {
       startsAssistantResponse(event.type)
     )
       archived.push(this.archiveQuestion(this.question, undefined, true));
-    if (event.type === "agent_changed" && this.question)
+    if ((event.type === "agent_changed" || event.type === "api_provider_changed") && this.question)
       archived.push(this.archiveQuestion(this.question, undefined, true));
     if (event.type === "question") {
       if (this.question) archived.push(this.archiveQuestion(this.question));

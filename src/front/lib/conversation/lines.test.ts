@@ -504,3 +504,25 @@ describe("会話の行", () => {
     ]);
   });
 });
+
+it.each([
+  {
+    type: "agent_changed",
+    payload: { from: "codex", to: "dsh", to_api_provider: "spark" },
+    text: "エージェントを DeepSeek Harness (DGX Spark) に切り替えました",
+  },
+  {
+    type: "api_provider_changed",
+    payload: { from: "spark", to: "ollama-cloud" },
+    text: "API プロバイダーを Ollama Cloud に切り替えました",
+  },
+  {
+    type: "session_restarted",
+    payload: { from_cwd: "/a", to_cwd: "/b" },
+    text: "作業場所が変わったので、DeepSeek Harness の新しい会話で続けます。直近の発言を引き継ぎます。",
+  },
+] as const)("$type を会話の区切りで示す", ({ type, payload, text }) => {
+  expect(eventLines(event(1, { type, payload }), "c", "/b")).toEqual([
+    { kind: "separator", text, seq: 1 },
+  ]);
+});

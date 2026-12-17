@@ -15,3 +15,7 @@ it("進み具合を足す前に保存した回の状態は、進み具合を nul
     progress: null,
   });
 });
+
+it("改善の AI の既定を決めるときは DeepSeek Harness を数えない", () => {
+  expect(improvementView(new Map(), ["codex", "dsh"]).agent).toBe("codex");
+});

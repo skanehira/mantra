@@ -946,6 +946,7 @@ function threadSnapshot(
       projectName: "予約管理",
       kind: "thread",
       issueId: null,
+      apiProvider: null,
       agent: "claude",
       parentConversationId: "c",
       title,

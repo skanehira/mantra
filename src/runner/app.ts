@@ -34,7 +34,7 @@ import { createGitCli, createWorktreeGit } from "../server/modules/workspace/ada
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
-import type { Agent } from "../shared/agent";
+import type { FixedAgent } from "../shared/agent";
 import { homedir } from "node:os";
 import { runtimeHarness } from "./modules/conversation/usecase/run-options";
 import { createHarness } from "./modules/settings/usecase/harness";
@@ -70,7 +70,7 @@ import {
 } from "../shared/workspace/owned-worktree-directory";
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
-import { AgentRouter } from "./modules/conversation/adapter/agent-router";
+import { AgentRouter, unavailableDsh } from "./modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -100,7 +100,7 @@ export async function startRunnerApp(options: {
   environment: Environment;
   log: Logger;
   agent?: AgentPort;
-  cliHistories?: Record<Agent, CliHistoryPort>;
+  cliHistories?: Record<FixedAgent, CliHistoryPort>;
   clock?: Clock;
   uuid?: () => string;
   children?: ChildProcesses;
@@ -189,7 +189,7 @@ export async function startRunnerApp(options: {
           }),
       });
       histories = options.cliHistories ?? { claude: claude.cliHistory, codex: codex.cliHistory };
-      return new AgentRouter(claude, codex, clock);
+      return new AgentRouter(claude, codex, clock, unavailableDsh, () => store.dshPath());
     }
     const flowRepo = createStageRepository(database, () => clock.now());
     const allows = createFlowGate({

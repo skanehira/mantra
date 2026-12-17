@@ -71,6 +71,7 @@ export function statusLineElements({
 }: StatusLineInput): StatusLineElement[] {
   const shown = conversationAgent ? [conversationAgent] : agents;
   const usage = shown.flatMap((agent): StatusLineElement[] => {
+    if (agent === "dsh") return [];
     const reading = windows[agent];
     if (!reading) return [];
     const formatted = [

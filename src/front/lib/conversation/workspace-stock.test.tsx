@@ -28,6 +28,7 @@ const snapshot: Snapshot = {
     title: "決済",
     kind: "chat",
     issueId: null,
+    apiProvider: null,
     agent: "claude",
     parentConversationId: null,
     cwd: "/p",
@@ -226,11 +227,7 @@ it("会話の表示で受け取ったスキルの一覧は、同じ会話のス�
   }).toEqual({ asked: 2, rows: ["/dev-spec設計を進める"] });
 });
 
-it.each([
-  ["all", "全部送る"],
-  ["questions", "質問だけ送る"],
-  ["instructions", "指示だけ送る"],
-] as const)("PC のストック一覧とキーの %s は、描画済みの送り先を使う", async (kind, label) => {
+async function openStockDestination(label: string) {
   const data = structuredClone(snapshot);
   data.conversation.agentRevision = 0;
   const original = structuredClone(data);
@@ -314,6 +311,24 @@ it.each([
     controller
       .windowLines("right")
       .find((line) => line.kind === "menu" && line.text.includes(label))!;
+  return {
+    controller,
+    menu,
+    send,
+    realtime,
+    data,
+    readCurrent: () => {
+      readLatest = true;
+    },
+  };
+}
+
+it.each([
+  ["all", "全部送る"],
+  ["questions", "質問だけ送る"],
+  ["instructions", "指示だけ送る"],
+] as const)("PC のストック一覧とキーの %s は、描画済みの送り先を使う", async (kind, label) => {
+  const { controller, menu, send, realtime, data, readCurrent } = await openStockDestination(label);
   const oldMenu = menu().open!;
   data.conversation = {
     ...data.conversation,
@@ -324,7 +339,7 @@ it.each([
   await act(async () => controller.run(`stock.send.${kind}`, controller.context("right")));
   expect(screen.getByText("送る (送り先: 決済 / Claude Code)")).toBeVisible();
 
-  readLatest = true;
+  readCurrent();
   await act(async () => {
     realtime.onmessage?.({
       data: JSON.stringify({
@@ -362,4 +377,25 @@ it.each([
     [kind, 2],
     [kind, 2],
   ]);
+});
+
+it("ストック送信で 409 を受けたら配信を待たずに会話とストックの見出しと案内に新しい接続先を表示する", async () => {
+  const { data, menu, readCurrent, send } = await openStockDestination("全部送る");
+  data.conversation = {
+    ...data.conversation,
+    agent: "dsh",
+    apiProvider: "deepseek-cloud",
+    agentRevision: 2,
+  };
+  readCurrent();
+  await act(async () => {
+    await expect(menu().open!()).rejects.toEqual(
+      new Error(staleAgentMessage + " 現在の送り先は DeepSeek Harness (DeepSeek Cloud) です。"),
+    );
+  });
+  expect(screen.getByRole("button", { name: "会話の設定" }).textContent).toBe(
+    "DeepSeek Harness (DeepSeek Cloud) · 会話の設定",
+  );
+  expect(screen.getByText("送る (送り先: 決済 / DeepSeek Harness (DeepSeek Cloud))")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(1);
 });

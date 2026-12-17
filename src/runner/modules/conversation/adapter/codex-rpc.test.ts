@@ -168,6 +168,7 @@ it.each([
     });
     try {
       const result = await agent.complete({
+        apiProvider: null,
         agent: "codex",
         model: "small",
         purpose: "timeline_report",
@@ -248,6 +249,7 @@ function usageTransport(
     if (method in replies) deliver({ id, result: replies[method] });
   });
   const params: OpenParams = {
+    apiProvider: null,
     agent: "codex",
     sessionId: "synthetic",
     resume: false,

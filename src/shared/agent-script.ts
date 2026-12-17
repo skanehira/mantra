@@ -111,6 +111,7 @@ export const agentScriptSchema = z.object({
     .object({
       claude: sessionSchema.optional(),
       codex: sessionSchema.optional(),
+      dsh: sessionSchema.optional(),
     })
     .optional(),
   plugin_load: z.literal("fail").optional(),

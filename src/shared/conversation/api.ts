@@ -1,4 +1,10 @@
-import { agentRevisionSchema, agentSchema, type Agent } from "../agent";
+import {
+  apiProviderSchema,
+  type ApiProvider,
+  agentRevisionSchema,
+  agentSchema,
+  type Agent,
+} from "../agent";
 import type { WaitTaskView } from "../activity/background-wait";
 import type { PublicStatusLine } from "../status-line";
 import { z } from "zod";
@@ -25,13 +31,17 @@ export const restoreConversationDraftSchema = z
   );
 export type RestoreConversationDraft = z.infer<typeof restoreConversationDraftSchema>;
 
-export const switchConversationAgentSchema = z.strictObject({
-  agent: agentSchema,
-  expectedRevision: agentRevisionSchema,
-});
+export const switchConversationAgentSchema = z
+  .strictObject({
+    agent: agentSchema,
+    apiProvider: apiProviderSchema.nullable(),
+    expectedRevision: agentRevisionSchema,
+  })
+  .refine(({ agent, apiProvider }) => (agent === "dsh") === (apiProvider !== null));
 export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
 export type ConversationAgentChange = {
   agent: Agent;
+  apiProvider: ApiProvider | null;
   agentRevision: number;
 };
 
@@ -145,6 +155,7 @@ export type PublicConversation = {
   parentConversationId: string | null;
   title: string;
   agent: Agent;
+  apiProvider: ApiProvider | null;
   agentRevision: number;
   agentSwitchBlocked: string | null;
   cwd: string;

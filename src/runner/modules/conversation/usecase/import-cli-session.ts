@@ -6,7 +6,7 @@ import {
   type CliOpenConflict,
   type OpenCliSession,
 } from "../../../../shared/conversation/cli-session";
-import type { Agent } from "../../../../shared/agent";
+import type { FixedAgent } from "../../../../shared/agent";
 import type {
   WorktreeActivity,
   WorktreeActivityLease,
@@ -21,7 +21,7 @@ import {
 import { CliWorktreePreparationFailed, prepareCliWorktree } from "./prepare-cli-worktree";
 import type { RestoreWorktreeGit } from "./restore-worktree";
 
-export type CliImportKey = { projectId: string; agent: Agent; sourceSessionId: string };
+export type CliImportKey = { projectId: string; agent: FixedAgent; sourceSessionId: string };
 type AttemptState = "preparing" | "forked" | "unknown" | "imported" | "failed" | "detached";
 export type CliImportAttempt = {
   id: string;
@@ -70,7 +70,7 @@ export type ImportStore = {
     creation: NonNullable<PreparedCliWorktree["creation"]>,
   ): void;
   abandonCliWorktree(id: string, now: number): void;
-  managedSession(agent: Agent, sessionId: string): boolean;
+  managedSession(agent: FixedAgent, sessionId: string): boolean;
   cliImport(key: CliImportKey): CliImportAttempt | undefined;
   beginCliImport(key: CliImportKey, id: string, workspace: ForkWorkspace, replaced?: string): void;
   updateCliImport(id: string, state: AttemptState, forkSessionId?: string): void;
@@ -100,7 +100,7 @@ export type ImportGit = Omit<RestoreWorktreeGit, "list" | "add"> & {
 };
 type Dependencies = {
   store: ImportStore;
-  histories: Record<Agent, CliHistoryPort>;
+  histories: Record<FixedAgent, CliHistoryPort>;
   git: ImportGit;
   canonical: (path: string) => Promise<string | null>;
   directoryIdentity: (path: string) => string | null;
@@ -319,7 +319,7 @@ export class CliSessionImports {
     return opening ? { session, path: listedPath, flow: false, unproven: "missing" } : null;
   }
 
-  async list(projectId: string, agent: Agent, cursor?: string) {
+  async list(projectId: string, agent: FixedAgent, cursor?: string) {
     const { store, histories } = this.deps;
     const project = store.cliProject(projectId);
     if (!project) return err(missingProject);
@@ -360,7 +360,7 @@ export class CliSessionImports {
     return null;
   }
 
-  async messages(projectId: string, agent: Agent, sourceSessionId: string) {
+  async messages(projectId: string, agent: FixedAgent, sourceSessionId: string) {
     const { store, histories } = this.deps;
     const project = store.cliProject(projectId);
     if (!project) return err(missingProject);
@@ -376,7 +376,7 @@ export class CliSessionImports {
     }
   }
 
-  open(projectId: string, agent: Agent, sourceSessionId: string, input: OpenCliSession) {
+  open(projectId: string, agent: FixedAgent, sourceSessionId: string, input: OpenCliSession) {
     const key = JSON.stringify([projectId, agent, sourceSessionId]);
     const existing = this.inFlight.get(key);
     if (existing) return existing;
@@ -668,6 +668,7 @@ export class CliSessionImports {
             id: conversationId,
             projectId,
             agent,
+            apiProvider: null,
             sessionId: fork,
             cwd: current.cwd,
             worktreeId: current.worktreeId,

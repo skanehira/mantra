@@ -2,7 +2,12 @@ import { useCallback, useRef, useSyncExternalStore, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- バッファの操作と配信の購読を画面の表示期間に登録する
 import { useEffect } from "react";
 import useSWR from "swr";
-import type { ModelInfo } from "../../../shared/agent";
+import {
+  agentNames,
+  providerUnavailable,
+  type AgentModels,
+  type ModelInfo,
+} from "../../../shared/agent";
 import type { ProjectSettings } from "../../../shared/api/project";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import type { ServerMessage } from "../../../shared/ws";
@@ -48,6 +53,7 @@ export type ProjectSection = {
   project?: ProjectSettings;
   fields: Record<string, FieldDef>;
   notes: string[];
+  providerNotes?: string[];
   management: { action: string; label: string; danger?: boolean }[];
   problem?: string;
   loading: boolean;
@@ -68,6 +74,8 @@ const forProject = (action: string, id: string) => `${action}:${id}`;
 
 type ModelChoices = {
   entries?: ModelInfo[];
+  providers?: AgentModels["apiProviders"];
+  dshReady: boolean;
   editScope: string | undefined;
   refresh(this: void): void;
   canEdit(this: void): boolean;
@@ -82,13 +90,14 @@ function projectFields(
 ): Record<string, FieldDef> {
   const fields: Record<string, FieldDef> = {};
   for (const setting of projectSettings) {
-    const field = projectField(setting, project, models.entries);
+    const field = projectField(setting, project, models.entries, models.providers, models.dshReady);
     field.resumeSave = () => models.resume(field.name, setting.key === "model");
     if (setting.key === "model") {
       field.onOpen = models.refresh;
       field.editScope = models.editScope;
     }
-    if (setting.key === "model" || setting.key === "agent") field.canEdit = models.canEdit;
+    if (setting.key === "model" || setting.key === "agent" || setting.key === "apiProvider")
+      field.canEdit = models.canEdit;
     fields[setting.key] = field;
   }
   fields.workspace = {
@@ -267,12 +276,13 @@ export function useProjectSection(
     data: models,
     error: modelError,
     mutate: refreshModels,
-  } = useSWR(agent ? (["agent-models", agent] as const) : null, ([, selectedAgent]) =>
-    api.models(selectedAgent),
+  } = useSWR(
+    agent ? (["agent-models", agent, agent === "dsh" ? settings?.dsh.path : null] as const) : null,
+    ([, selectedAgent]) => api.models(selectedAgent),
   );
-  const listErrorPrefix = "Codex のモデルの一覧を読めませんでした:";
+  const listErrorPrefix = `${agentNames[agent ?? "codex"]} のモデルの一覧を読めませんでした:`;
   const modelListError =
-    agent === "codex" && modelError instanceof Error
+    agent !== "claude" && modelError instanceof Error
       ? modelError.message.startsWith(listErrorPrefix)
         ? modelError.message
         : `${listErrorPrefix} ${modelError.message}`
@@ -373,6 +383,8 @@ export function useProjectSection(
         return;
       }
       if (project && name === `project.${project.id}.agent` && value === project.agent) return;
+      if (project && name === `project.${project.id}.apiProvider` && value === project.apiProvider)
+        return;
       const target = projectPatch(name, value);
       if (!target) return;
       const { id, patch } = target;
@@ -416,6 +428,10 @@ export function useProjectSection(
           { action: forProject(removeAction, project.id), label: removeTitle, danger: true },
         ]
       : [{ action: registerAction, label: registerTitle }],
+    providerNotes:
+      agent === "dsh" && !modelError
+        ? models?.apiProviders.filter((p) => !p.available).map((p) => providerUnavailable(p.id))
+        : [],
     notes: [
       ...(data?.modelConfirmationFailed
         ? ["エージェントを確認できませんでした。モデルを選び直してください。"]
@@ -427,6 +443,8 @@ export function useProjectSection(
       ? projectFields(
           project,
           {
+            providers: modelError ? undefined : models?.apiProviders,
+            dshReady: settings?.dsh.status === "ready",
             entries: modelError ? undefined : models?.models,
             editScope: modelEditScope,
             refresh: () => void refreshModels().catch(() => undefined),

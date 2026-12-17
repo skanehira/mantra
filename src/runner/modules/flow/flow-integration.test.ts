@@ -2065,6 +2065,7 @@ it.each([
       issueId: "i",
       parentConversationId: null,
       agent: "claude" as const,
+      apiProvider: null,
       title: "",
       sessionId: null,
       cwd: "",

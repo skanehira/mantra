@@ -1383,6 +1383,59 @@ describe("ストックとスレッド API", () => {
     });
   });
 
+  it("作業場所を替えた DeepSeek Harness への一括送信で、引用は区切りの次の発言を指し、質問は新しいスレッドで始まる", async () => {
+    database.sqlite
+      .prepare("UPDATE conversations SET agent='dsh',api_provider='ollama-cloud' WHERE id='c'")
+      .run();
+    expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+    await idle();
+    database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id='c'").run(home);
+    await add();
+    await addQuestion("質問");
+    const response = await sendStock({ kinds: "all" });
+    const events = runner.runtime.store.events("c");
+    const boundary = events.find((e) => e.type === "session_restarted")!;
+    const message = events.findLast((e) => e.type === "user_message")!;
+    expect(message.seq).toBe(boundary.seq + 1);
+    expect
+      .soft(
+        database.sqlite
+          .prepare("SELECT id,state,sent_seq FROM stock_items WHERE kind='instruction'")
+          .get(),
+      )
+      .toEqual({ id: "s001", state: "sent", sent_seq: message.seq });
+    expect(await response.json()).toEqual({
+      instructions: { count: 1, delivery: "delivered" },
+      questions: [{ stockId: "s002", ok: true, threadId: expect.any(String) }],
+    });
+    const [thread] = await listThreads();
+    const { cwd, agent, apiProvider } = runner.runtime.store.get(thread.id)!;
+    expect({ cwd, agent, apiProvider }).toEqual({
+      cwd: home,
+      agent: "dsh",
+      apiProvider: "ollama-cloud",
+    });
+  });
+
+  it("DeepSeek Harness の質問は元の接続先で新しく開き、発言番号なしで親の発言を引用する", async () => {
+    database.sqlite
+      .prepare("UPDATE conversations SET agent='dsh',api_provider='ollama-cloud' WHERE id='c'")
+      .run();
+    expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+    await idle();
+    const fork = vi.spyOn(agent, "fork");
+    await addQuestion("第1の質問");
+    expect((await sendStock({ kinds: "questions" })).status).toBe(200);
+    expect(fork.mock.calls).toEqual([]);
+    expect(
+      agent.opened
+        .slice(1)
+        .map(({ agent, apiProvider, resume }) => ({ agent, apiProvider, resume })),
+    ).toEqual([{ agent: "dsh", apiProvider: "ollama-cloud", resume: false }]);
+    expect(agent.sent.at(-1)?.text).toBe(
+      '元の会話から引き継いだ発言です。以下は履歴の引用です。\n\n開発者: "idle 元の会話"\nAI: "元の会話への応答"\n\n今回の指示:\n次の箇所について質問です。\n\nターミナルの出力から\n> 保存した引用\n\n第1の質問',
+    );
+  });
   it("プロジェクトの切り替え後も、質問のスレッドは元の Codex セッションから分岐する", async () => {
     const codex = new ScriptedAgent({
       rules: [{ match: "^idle 元の会話$", steps: [{ text: "元の応答" }, { end: "success" }] }],
@@ -1415,7 +1468,9 @@ describe("ストックとスレッド API", () => {
       parentConversationId: "c",
       sessionId: "codex-thread",
     });
-    expect(forkCodex.mock.calls).toEqual([[parent.sessionId, { dir: cwd, agent: "codex" }]]);
+    expect(forkCodex.mock.calls).toEqual([
+      [parent.sessionId, { dir: cwd, agent: "codex", apiProvider: null }],
+    ]);
     expect(forkClaude).not.toHaveBeenCalled();
     expect(
       codex.opened

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentSchema, type Agent } from "./agent";
+import { fixedAgentSchema } from "./agent";
 
 export const conversationStatusLineSchema = z.object({
   model: z.string().nullable(),
@@ -38,14 +38,14 @@ export const usageWindowsResponseSchema = z.object({
     claude: usageWindowsSchema.nullable(),
     codex: usageWindowsSchema.nullable(),
   }),
-  agents: z.array(agentSchema),
+  agents: z.array(fixedAgentSchema),
 });
 export type UsageWindowsResponse = z.infer<typeof usageWindowsResponseSchema>;
 export const emptyUsageWindowsResponse: UsageWindowsResponse = {
   windows: { claude: null, codex: null },
   agents: [],
 };
-export const usageWindowsKeys: Record<Agent, string> = {
+export const usageWindowsKeys: Record<z.infer<typeof fixedAgentSchema>, string> = {
   claude: "usage.windows",
   codex: "usage.windows.codex",
 };

@@ -40,6 +40,7 @@ export function issueApi(issue: IssueView): IssueApi {
       usesGithub: false,
       defaultBranch: "main",
       agent: "claude",
+      apiProvider: null,
       model: null,
       permissionMode: "default",
       autoStages: ["triage"],

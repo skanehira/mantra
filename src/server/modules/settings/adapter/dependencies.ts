@@ -1,10 +1,16 @@
+import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { err, ok } from "neverthrow";
-import { harnessRefreshErrors } from "../../../../shared/ipc";
+import { dshStatusSchema, noDsh } from "../../../../shared/settings/settings-schema";
+import {
+  unavailableRunnerError,
+  dshStatusPath,
+  harnessRefreshErrors,
+} from "../../../../shared/ipc";
 import { harnessRefreshResponse, harnessTimeoutMs } from "../../../../shared/settings/harness";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { Directories } from "../../../../shared/env";
@@ -47,6 +53,24 @@ export function createSettingsDependencies(
   },
   flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(): void },
 ): SettingsDependencies {
+  const pendingPaths: { previous: string | null }[] = [];
+  function dshPath() {
+    const value = database()
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, "dsh.path"))
+      .get()?.value;
+    return typeof value === "string" ? value : null;
+  }
+  function putDshPath(value: string | null) {
+    if (value === null) database().delete(settings).where(eq(settings.key, "dsh.path")).run();
+    else
+      database()
+        .insert(settings)
+        .values({ key: "dsh.path", value })
+        .onConflictDoUpdate({ target: settings.key, set: { value } })
+        .run();
+  }
   const files = createRestoreFiles(directories, restore?.receiptWarning);
   return {
     requestRestore: (backupId) =>
@@ -66,6 +90,37 @@ export function createSettingsDependencies(
         .get();
       const saved = restoreReceiptSchema.safeParse(row?.value).data;
       return saved?.requestId === id ? saved : undefined;
+    },
+    home: homedir,
+    stageDshPath(value) {
+      const change = { previous: dshPath() };
+      putDshPath(value);
+      pendingPaths.push(change);
+      return (saved) => {
+        const index = pendingPaths.indexOf(change);
+        if (index < 0) return;
+        if (saved) {
+          pendingPaths.splice(0, index + 1);
+          return;
+        }
+        pendingPaths.splice(index, 1);
+        const next = pendingPaths[index];
+        if (next) next.previous = change.previous;
+        else if (dshPath() === value) putDshPath(change.previous);
+      };
+    },
+    async dshStatus() {
+      const path = dshPath();
+      if (!path) return ok(noDsh);
+      const response = await flow
+        ?.runner()
+        .forward("GET", dshStatusPath)
+        .catch(() => undefined);
+      if (!response?.ok) return err(unavailableRunnerError);
+      const parsed = dshStatusSchema.safeParse(await response.json().catch(() => null));
+      return parsed.success && parsed.data.path === path
+        ? ok(parsed.data)
+        : err(unavailableRunnerError);
     },
     readValues: () =>
       new Map(

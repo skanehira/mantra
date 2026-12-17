@@ -2919,7 +2919,7 @@ function switchAgent(
   return createIpcRoutes(f.runtime, () => {}).request(`/conversations/${id}/agent`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ agent, expected_revision }),
+    body: JSON.stringify({ agent, api_provider: null, expected_revision }),
   });
 }
 

@@ -69,6 +69,7 @@ export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapsho
       kind: "chat",
       issueId: null,
       agent: "claude",
+      apiProvider: null,
       parentConversationId: null,
       cwd: "/project",
       worktree: null,
@@ -162,8 +163,11 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     })),
     projects: vi.fn(async () => []),
     start: vi.fn(async () => ({ conversation: data.conversation })),
-    switchAgent: async (_id, agent, revision) => ({
+    dshReady: async () => false,
+    dshModels: async () => ({ models: [], apiProviders: [] }),
+    switchAgent: async (_id, agent, revision, apiProvider) => ({
       agent,
+      apiProvider,
       agentRevision: revision + 1,
     }),
     renameTitle: vi.fn<ConversationApi["renameTitle"]>(async (_id, title) => {

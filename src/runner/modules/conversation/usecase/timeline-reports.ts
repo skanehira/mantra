@@ -278,6 +278,7 @@ export class TimelineReports {
       );
       const completion = agent.complete({
         agent: this.agent,
+        apiProvider: store.get(this.id)?.apiProvider ?? null,
         model: "small",
         system,
         title: "タイムラインの定期レポート",

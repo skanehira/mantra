@@ -5277,3 +5277,41 @@ it("（US-093）スマホのスレッドの会話には、概要があっても�
   expect(screen.queryByRole("button", { name: /^目的/ })).toBeNull();
   expect(screen.getByRole("region", { name: "スレッドの見出し" })).toBeVisible();
 });
+
+it("DeepSeek Harness の返事は送信の応答を待つ間も取り消しの帯を出さない", async () => {
+  const fixture = conversationFixture(snapshot({ agent: "dsh", apiProvider: "spark" }));
+  let deliver!: () => void;
+  fixture.api.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        deliver = () => resolve({ result: "delivered", queueItem: null, retractable: false });
+      }),
+  );
+  await open(fixture);
+  fireEvent.change(replyBox(), { target: { value: "続き" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
+  const pending = screen.queryByRole("status", { name: "取り消しの帯" })?.textContent ?? null;
+  await act(async () => deliver());
+  expect({ sent: fixture.api.send.mock.calls.length, pending }).toEqual({ sent: 1, pending: null });
+});
+
+it("接続先の変更で返事が断られたら再送せず、書きかけを保って新しい接続先を表示する", async () => {
+  const data = snapshot({ agent: "dsh", apiProvider: "spark", agentRevision: 0 });
+  const fixture = conversationFixture(data);
+  fixture.api.send.mockImplementationOnce(async () => {
+    data.conversation = { ...data.conversation, apiProvider: "ollama-cloud", agentRevision: 2 };
+    throw new ConversationApiError(
+      409,
+      "conflict",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+    );
+  });
+  await open(fixture);
+  fireEvent.change(replyBox(), { target: { value: "続き" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
+  expect(screen.getByText("DeepSeek Harness (Ollama Cloud)")).toBeVisible();
+  expect({ sent: fixture.api.send.mock.calls.length, text: replyBox().value }).toEqual({
+    sent: 1,
+    text: "続き",
+  });
+});

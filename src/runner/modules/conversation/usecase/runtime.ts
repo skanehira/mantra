@@ -131,7 +131,7 @@ type ConversationPart =
   | "stage"
   | "timeline"
   | "title";
-import { agentPrompt, switchAgent } from "./switch-agent";
+import { agentPrompt, restartDirectory, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
 
 export type RuntimeOptions = {
@@ -240,7 +240,7 @@ type BackgroundPlan = {
 
 const flowKinds: readonly string[] = ["triage", "design", "impl"];
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
-type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent"> & {
+type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
   cwd: string;
@@ -760,6 +760,7 @@ export class ConversationRuntime {
       reminders,
       cwd: c.cwd,
       agent: c.agent,
+      apiProvider: c.apiProvider,
       model: settings.model,
       permissionMode: settings.permissionMode,
       worktreeId,
@@ -963,7 +964,18 @@ export class ConversationRuntime {
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
         const { includeQueued, queued, inputs, text, images, missingImages } = prepared.value;
-        const prompt = agentPrompt(this, id, text);
+        const cwd = acceptance?.workspace?.path ?? c.cwd;
+        const from = restartDirectory(c, cwd);
+        const restart: ConversationEvent[] = from
+          ? [{ type: "session_restarted", payload: { from_cwd: from, to_cwd: cwd } }]
+          : [];
+        const prompt = agentPrompt(
+          this,
+          c,
+          text,
+          !!from,
+          newConversation?.agent === "dsh" ? newConversation.parentConversationId : null,
+        );
         if (prompt.isErr()) return err(prompt.error);
         const hasStructuredComments = inputs.some((entry) => entry.timelineComments !== undefined);
         const legacyTexts = legacyDeliveryTexts(inputs);
@@ -1036,15 +1048,16 @@ export class ConversationRuntime {
         try {
           records = this.record(
             id,
-            [...(acceptance?.events ?? []), ...(deferred ? [] : [event])],
+            [...(acceptance?.events ?? []), ...restart, ...(deferred ? [] : [event])],
             () => {
               if (newConversation) createConversation(this.store, newConversation);
               acceptance?.before?.();
+              if (from) this.store.forgetSession(id, true);
               if (options.reopensAfterAcceptance)
                 resumeClosedAt = this.store.get(id)?.closedAt ?? null;
               try {
                 execution =
-                  newConversation || acceptance?.workspace
+                  from || newConversation || acceptance?.workspace
                     ? this.store.withWorkspace(id, (actualId) =>
                         this.execution(this.store.get(id) ?? c, actualId),
                       )
@@ -1058,7 +1071,10 @@ export class ConversationRuntime {
                 if (queued.length) this.store.dequeue(id);
               } else {
                 const seq =
-                  (this.store.get(id)?.lastSeq ?? 0) + (acceptance?.events.length ?? 0) + 1;
+                  (this.store.get(id)?.lastSeq ?? 0) +
+                  (acceptance?.events.length ?? 0) +
+                  restart.length +
+                  1;
                 if (includeQueued) this.store.dequeue(id, seq);
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
               }
@@ -1865,7 +1881,7 @@ export class ConversationRuntime {
     normalCompletion: boolean,
   ): ConversationEvent[] {
     const harness = execution.harness;
-    const revision = this.store.agentRevision(id);
+    const revision = this.store.handoffBoundary(id)?.seq ?? 0;
     const inputSeq =
       normalCompletion && revision > 0 && execution.turnActive && execution.startSeq > revision
         ? execution.startSeq
@@ -1878,6 +1894,7 @@ export class ConversationRuntime {
               ...event.payload,
               agent: {
                 agent: execution.agent,
+                apiProvider: execution.apiProvider,
                 model: execution.actualModel ?? null,
                 effort: execution.effort ?? null,
               },

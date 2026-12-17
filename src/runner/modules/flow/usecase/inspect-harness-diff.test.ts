@@ -28,6 +28,7 @@ it("改善の AI に反映用の差分をそのまま一度だけ渡し、両項
     [
       {
         agent: "codex",
+        apiProvider: null,
         model: "large",
         purpose: "harness_diff",
         title: "ハーネスの反映前に差分を検査する",

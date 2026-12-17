@@ -5,7 +5,7 @@ import {
 import { createWorkspaceApi } from "../../../../front/lib/workspaces/api";
 import { createProjectSettingsApi } from "../../../../front/lib/project-settings-api";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -24,7 +24,7 @@ import {
 } from "../../../../shared/api/project";
 import { agentModelsPath } from "../../../../shared/ipc";
 import type { ServerMessage } from "../../../../shared/ws";
-import { notifications } from "../../../../shared/db/schema";
+import { notifications, settings } from "../../../../shared/db/schema";
 import { createLifecycleDependencies } from "../../conversation/adapter/lifecycle-dependencies";
 import { createUsageDependencies } from "../../conversation/adapter/usage-routes";
 import { createInboxRepository } from "../../inbox/adapter/inbox-repository";
@@ -33,6 +33,7 @@ import { createApp } from "../../../app";
 import { RunnerLink, runnerUnavailable } from "../../../runner-link";
 import { WsHub } from "../../../ws-hub";
 import { incomingWith } from "../../identity/test-support";
+import { createSettingsDependencies } from "../../settings/adapter/dependencies";
 import { createProjectDependencies } from "./project-dependencies";
 import { createWorktreeDependencies } from "./worktree-dependencies";
 import { FakeGit } from "../../../../test/fake-git";
@@ -52,6 +53,7 @@ const defaultSettings = {
   usesGithub: false,
   defaultBranch: "main",
   agent: "claude",
+  apiProvider: null,
   model: null,
   permissionMode: "bypassPermissions",
   autoStages: ["triage", "design", "impl"],
@@ -195,6 +197,13 @@ async function fixture(
   });
   const app = createApp({
     build: "test",
+    settings: createSettingsDependencies(
+      () => database.db,
+      directoriesIn(home),
+      () => hub.settingsChanged(),
+      undefined,
+      { runner: () => ({ forward }), inboxChanged: () => {} },
+    ),
     usage: createUsageDependencies(() => database, clock.now),
     lifecycle: createLifecycleDependencies({
       database: () => database,
@@ -292,6 +301,7 @@ async function fixture(
   }
   return {
     agent,
+    subscribeSettings: () => hub.receive(client, { op: "subscribe", topic: "app" }),
     calls,
     clock,
     database,
@@ -1644,7 +1654,10 @@ it("エージェントのモデルの一覧をランナーから読み、未知�
 
   expect(await f.request("/api/agents/codex/models")).toEqual({
     status: 200,
-    body: { models: [{ id: "codex-test", displayName: "Codex Test", isDefault: true }] },
+    body: {
+      models: [{ id: "codex-test", displayName: "Codex Test", isDefault: true, apiProvider: null }],
+      apiProviders: [],
+    },
   });
   expect(await f.request("/api/agents/unknown/models")).toEqual({
     status: 404,
@@ -2208,3 +2221,274 @@ it.each(["配信が先", "応答が先", "応答断"])(
       ]);
   },
 );
+
+it("DeepSeek Harness はビルド済みのときだけ使え、利用できる最初の接続先を保存する", async () => {
+  const f = await fixture();
+  await f.register();
+  const path = "/api/projects/p1";
+  const change = { agent: "dsh" };
+  expect(await f.request(path, "PATCH", change)).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。",
+      },
+    },
+  });
+  f.database.db.insert(settings).values({ key: "dsh.path", value: f.home }).run();
+  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
+  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
+  const models = [
+    { id: "a", displayName: "A", isDefault: true, apiProvider: "ollama-cloud" },
+    { id: "b", displayName: "B", isDefault: false, apiProvider: "deepseek-cloud" },
+  ] as const;
+  f.agent.models = async () => ok([...models]);
+  expect(await f.request("/api/agents/dsh/models")).toEqual({
+    status: 200,
+    body: {
+      models,
+      apiProviders: [
+        { id: "spark", available: false },
+        { id: "ollama-cloud", available: true },
+        { id: "deepseek-cloud", available: true },
+      ],
+    },
+  });
+  const before = await f.request(path);
+  const changed = await f.request(path, "PATCH", { ...change, model: "a" });
+  expect(changed).toEqual({
+    status: 200,
+    body: {
+      ...before.body,
+      agent: "dsh",
+      apiProvider: "ollama-cloud",
+      model: "a",
+      settingsRevision: 1,
+    },
+  });
+  expect(await f.request(path, "PATCH", { apiProvider: "spark" })).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "DeepSeek Harness で DGX Spark を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+      },
+    },
+  });
+  const switched = await f.request(path, "PATCH", { apiProvider: "deepseek-cloud" });
+  expect(switched).toEqual({
+    status: 200,
+    body: { ...changed.body, apiProvider: "deepseek-cloud", model: null, settingsRevision: 2 },
+  });
+  expect(
+    (
+      await f.request(path, "PATCH", {
+        expectedAgent: "dsh",
+        expectedApiProvider: "ollama-cloud",
+        model: "a",
+      })
+    ).status,
+  ).toBe(409);
+  expect((await f.request(path, "PATCH", { apiProvider: null })).status).toBe(400);
+  expect(await f.request(path, "PATCH", { agent: "claude" })).toEqual({
+    status: 200,
+    body: { ...before.body, settingsRevision: 3 },
+  });
+  expect((await f.request(path, "PATCH", { apiProvider: "spark" })).status).toBe(400);
+});
+
+it("置き場所を保存するとビルドの状態が返り、設定を開き直すと新しい版を読み直す", async () => {
+  const f = await fixture();
+  const save = (path: string | null) => f.request("/api/settings/dsh", "PUT", { path });
+  expect(await save("relative")).toEqual({
+    status: 400,
+    body: {
+      error: { code: "invalid_input", message: "絶対パスか ~ で始まるパスを書いてください。" },
+    },
+  });
+  expect(await save(f.home)).toEqual({
+    status: 200,
+    body: { path: f.home, status: "not_built", version: null },
+  });
+  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
+  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
+  expect((await f.request("/api/settings")).body.dsh).toEqual({
+    path: f.home,
+    status: "ready",
+    version: "1.2.3",
+  });
+  expect(await save(null)).toEqual({
+    status: 200,
+    body: { path: null, status: "none", version: null },
+  });
+});
+
+it("DeepSeek Harness の一覧を読めなければ DGX Spark を使い、一覧が空なら保存しない", async () => {
+  const f = await fixture();
+  await f.register();
+  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
+  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
+  await f.request("/api/settings/dsh", "PUT", { path: f.home });
+  const path = "/api/projects/p1";
+  const before = await f.request(path);
+  expect((await f.request(path, "PATCH", { agent: "dsh" })).status).toBe(400);
+  expect(await f.request(path)).toEqual(before);
+  const agent: AgentPort = f.agent;
+  agent.models = async () => err({ message: "接続失敗" });
+  expect(await f.request(path, "PATCH", { agent: "dsh" })).toEqual({
+    status: 200,
+    body: { ...before.body, agent: "dsh", apiProvider: "spark", settingsRevision: 1 },
+  });
+});
+
+it("置き場所をランナーで確認できない間は、設定の取得と DeepSeek Harness の選択に接続エラーを返す", async () => {
+  const f = await fixture();
+  await f.register();
+  f.database.db.insert(settings).values({ key: "dsh.path", value: f.home }).run();
+  f.setUnavailable();
+  const unavailable = { status: 503, body: { error: runnerUnavailable } };
+  expect(await f.request("/api/settings")).toEqual(unavailable);
+  expect(await f.request("/api/projects/p1", "PATCH", { agent: "dsh" })).toEqual(unavailable);
+});
+
+it("従来のモデル一覧に接続先を補い、Codex への変更を許可する", async () => {
+  const model = { id: "sonnet", displayName: "Sonnet", isDefault: false };
+  const f = await fixture({ agentSupportResponse: async () => Response.json({ models: [model] }) });
+  await f.register();
+  expect(await f.request("/api/agents/claude/models")).toEqual({
+    status: 200,
+    body: { models: [{ ...model, apiProvider: null }], apiProviders: [] },
+  });
+  expect((await f.request("/api/projects/p1", "PATCH", { agent: "codex" })).status).toBe(200);
+});
+
+it("壊れたモデル一覧を返すランナーには Codex への変更を要求できない", async () => {
+  const f = await fixture({
+    agentSupportResponse: async () => Response.json({ models: [{ id: "sonnet" }] }),
+  });
+  await f.register();
+  expect((await f.request("/api/projects/p1", "PATCH", { agent: "codex" })).status).toBe(503);
+});
+
+it("DeepSeek Harness では指定した接続先か保存済みの接続先で選べるモデルだけを保存する", async () => {
+  const f = await fixture();
+  await f.register();
+  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
+  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
+  await f.request("/api/settings/dsh", "PUT", { path: f.home });
+  f.agent.models = async () =>
+    ok([
+      { id: "common", displayName: "共通", isDefault: true, apiProvider: "spark" as const },
+      { id: "common", displayName: "共通", isDefault: true, apiProvider: "ollama-cloud" as const },
+      {
+        id: "cloud",
+        displayName: "クラウド",
+        isDefault: false,
+        apiProvider: "ollama-cloud" as const,
+      },
+    ]);
+  const path = "/api/projects/p1";
+  const patch = (body: unknown) => f.request(path, "PATCH", body);
+  expect((await patch({ agent: "dsh", apiProvider: "spark", model: "cloud" })).status).toBe(400);
+  expect((await patch({ agent: "dsh", model: "cloud" })).status).toBe(400);
+  const saved = await patch({ agent: "dsh", apiProvider: "spark", model: "common" });
+  expect(saved.status).toBe(200);
+  expect(
+    (await patch({ expectedAgent: "dsh", expectedApiProvider: "spark", model: "cloud" })).status,
+  ).toBe(400);
+  expect(await f.request(path)).toEqual(saved);
+});
+
+it("接続先の組み合わせの誤りはランナーが不通でも入力エラーを返し、競合があれば優先する", async () => {
+  const f = await fixture();
+  await f.register();
+  f.setUnavailable();
+  const patch = (body: unknown) => f.request("/api/projects/p1", "PATCH", body);
+  const invalid = {
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "エージェントと API プロバイダーの組み合わせを確認してください。",
+      },
+    },
+  };
+  expect(await patch({ agent: "dsh", apiProvider: null })).toEqual(invalid);
+  expect(await patch({ agent: "codex", apiProvider: "spark" })).toEqual(invalid);
+  expect(f.calls.filter((c) => c.method === "GET")).toEqual([]);
+  expect(await patch({ apiProvider: "spark" })).toEqual(invalid);
+  expect((await patch({ apiProvider: "spark", expectedAgent: "dsh" })).status).toBe(409);
+});
+
+it("置き場所と bin.js の情報を取得できなくても、状態を返して設定を開き直せる", async () => {
+  const f = await fixture();
+  const save = (path: string) => f.request("/api/settings/dsh", "PUT", { path });
+  const invalid = join(f.home, "bad\0path");
+  expect(await save(invalid)).toEqual({
+    status: 200,
+    body: { path: invalid, status: "missing", version: null },
+  });
+  symlinkSync("apps", join(f.home, "apps"));
+  const notBuilt = { path: f.home, status: "not_built", version: null };
+  expect(await save(f.home)).toEqual({ status: 200, body: notBuilt });
+  expect((await f.request("/api/settings")).body.dsh).toEqual(notBuilt);
+});
+
+it("置き場所の確認が失敗したら未設定や以前のパスを保ち、変更を配信しない", async () => {
+  const f = await fixture();
+  f.subscribeSettings();
+  f.setUnavailable();
+  const save = () => f.request("/api/settings/dsh", "PUT", { path: f.home });
+  expect((await save()).status).toBe(503);
+  expect((await f.request("/api/settings")).body.dsh).toEqual({
+    path: null,
+    status: "none",
+    version: null,
+  });
+  f.database.db.insert(settings).values({ key: "dsh.path", value: "/original" }).run();
+  expect((await save()).status).toBe(503);
+  expect(
+    f.database.sqlite.prepare("SELECT value FROM settings WHERE key='dsh.path'").get(),
+  ).toEqual({ value: JSON.stringify("/original") });
+  expect(f.messages.filter((m) => m.type === "settings_changed")).toEqual([]);
+});
+
+it("先の置き場所の確認が遅れて失敗しても、後から成功した保存を巻き戻さない", async () => {
+  const f = await fixture();
+  f.subscribeSettings();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached!: () => void;
+  const started = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  f.beforeStop(async () => {
+    reached();
+    await wait;
+  });
+  const pending = f.request("/api/settings/dsh", "PUT", { path: f.home });
+  await started;
+  try {
+    expect(f.database.sqlite.inTransaction).toBe(false);
+    f.beforeStop(async () => {});
+    expect((await f.request("/api/settings/dsh", "PUT", { path: f.repository })).status).toBe(200);
+    f.setUnavailable();
+  } finally {
+    release();
+  }
+  expect((await pending).status).toBe(503);
+  expect(
+    f.database.sqlite.prepare("SELECT value FROM settings WHERE key='dsh.path'").get(),
+  ).toEqual({ value: JSON.stringify(f.repository) });
+  expect(f.messages.filter((m) => m.type === "settings_changed")).toEqual([
+    { topic: "app", seq: expect.any(Number), type: "settings_changed", payload: {} },
+  ]);
+});

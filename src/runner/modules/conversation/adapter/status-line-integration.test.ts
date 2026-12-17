@@ -129,7 +129,7 @@ describe("会話の実行からステータスラインの値を集める", () =
       windows: f.windows,
       saved: f.store.usageWindows("claude"),
     }).toEqual({
-      turnAgent: { agent: "claude", model: "claude-opus-5-5", effort: "high" },
+      turnAgent: { agent: "claude", apiProvider: null, model: "claude-opus-5-5", effort: "high" },
       statusLine: {
         model: "Opus 5.5",
         effort: "high",
@@ -290,7 +290,9 @@ it("プロジェクトを切り替えても元の Codex セッションを分岐
   });
   expect((await request(`/conversations/${id}/messages`, sendInput)).status).toBe(200);
 
-  expect(forkCodex.mock.calls).toEqual([["codex-parent", { dir: "/tmp", agent: "codex" }]]);
+  expect(forkCodex.mock.calls).toEqual([
+    ["codex-parent", { dir: "/tmp", agent: "codex", apiProvider: null }],
+  ]);
   expect(forkClaude).not.toHaveBeenCalled();
   expect(
     codex.opened.map(({ agent, sessionId, resume, model }) => ({

@@ -34,7 +34,7 @@ export function wasQuestionSuperseded(
       `SELECT 1
        FROM conversation_events AS instruction
        WHERE instruction.conversation_id = ? AND instruction.seq > ?
-         AND (instruction.type = 'agent_changed' OR (instruction.type = 'user_message'
+         AND (instruction.type IN ('agent_changed','api_provider_changed') OR (instruction.type = 'user_message'
          AND json_extract(instruction.payload, '$.origin') <> 'answer_text'
          AND (
            SELECT next.type

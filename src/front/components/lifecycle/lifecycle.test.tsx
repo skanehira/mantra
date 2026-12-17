@@ -33,6 +33,7 @@ function conversation(id: string): Snapshot {
       projectName: "予約",
       kind: thread ? "thread" : id === "issue-conv" ? "issue" : "chat",
       issueId: id === "issue-conv" ? "i1" : null,
+      apiProvider: null,
       agent: "claude",
       parentConversationId: thread ? (id === "t-issue" ? "issue-conv" : "c1") : null,
       title: thread ? "在庫の質問" : "在庫の設計",

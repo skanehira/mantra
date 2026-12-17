@@ -3,7 +3,7 @@ import type { Result } from "neverthrow";
 import type { z } from "zod";
 import type { questionsSchema } from "../../../../shared/events";
 
-import type { ModelInfo, Agent } from "../../../../shared/agent";
+import type { ModelInfo, Agent, ApiProvider } from "../../../../shared/agent";
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {
@@ -40,6 +40,7 @@ export type AppTool = {
 export type AgentHarness = { path: string; name: string; version: string | null };
 export type OpenParams = {
   agent: Agent;
+  apiProvider: ApiProvider | null;
   sessionId: string;
   resume: boolean;
   codexImportTools?: boolean;
@@ -61,6 +62,7 @@ export type OpenParams = {
 };
 export type CompleteParams = {
   agent: Agent;
+  apiProvider: ApiProvider | null;
   model: "small" | "medium" | "large";
   system: string;
   prompt: string;
@@ -74,7 +76,12 @@ export interface AgentPort {
   open(params: OpenParams): AgentSession;
   fork(
     sessionId: string,
-    opts: { dir: string; agent: Agent; codexImportTools?: boolean },
+    opts: {
+      dir: string;
+      agent: Agent;
+      apiProvider: ApiProvider | null;
+      codexImportTools?: boolean;
+    },
   ): Promise<Result<{ sessionId: string }, AgentError>>;
   complete(
     params: CompleteParams,
@@ -95,6 +102,10 @@ export interface AgentSession {
     uuid?: string;
     additionalContext?: string;
   }): void;
+  setApiProvider?(
+    apiProvider: ApiProvider,
+    model: string | null,
+  ): Promise<Result<void, AgentError>>;
   initialized?(): Promise<Result<void, AgentError>>;
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;

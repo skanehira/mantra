@@ -41,6 +41,10 @@ import { resumeConversation } from "../usecase/resume";
 import { agentChangeReplySchema } from "../../../../shared/ipc";
 import type { Context } from "hono";
 const invalid = { code: "invalid_input", message: "入力を確認してください。" };
+const updateAgentRunner = "ランナーを更新してから、エージェントを切り替えてください。";
+const rejectedAgentRequest = z.object({
+  error: z.object({ code: z.literal(invalid.code), message: z.literal(invalid.message) }),
+});
 function respond(
   c: Context,
   result: Result<unknown, { code: string; message: string }>,
@@ -157,11 +161,19 @@ export function createConversationRoutes(
     const result = await deps.runner.call(
       "POST",
       `/conversations/${encodeURIComponent(c.req.param("id"))}/agent`,
-      { agent: input.data.agent, expected_revision: input.data.expectedRevision },
       {
-        missingRouteMessage: "ランナーを更新してから、エージェントを切り替えてください。",
+        agent: input.data.agent,
+        api_provider: input.data.apiProvider,
+        expected_revision: input.data.expectedRevision,
       },
+      { missingRouteMessage: updateAgentRunner },
     );
+    if (
+      result.isOk() &&
+      result.value.status === 400 &&
+      rejectedAgentRequest.safeParse(result.value.body).success
+    )
+      return c.json({ error: { code: "runner_unavailable", message: updateAgentRunner } }, 503);
     if (result.isErr() || result.value.status !== 200) return wire(c, result);
     const reply = agentChangeReplySchema.safeParse(result.value.body);
     if (!reply.success)
@@ -172,6 +184,7 @@ export function createConversationRoutes(
     deps.repository.discardSecretAnswersBefore(c.req.param("id"), reply.data.agent_revision);
     return c.json({
       agent: reply.data.agent,
+      apiProvider: reply.data.api_provider,
       agentRevision: reply.data.agent_revision,
     });
   });

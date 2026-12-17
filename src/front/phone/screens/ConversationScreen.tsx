@@ -3,7 +3,7 @@ import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { agentNames } from "../../../shared/agent";
+import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
 import { publicAnswers } from "../../../shared/conversation/answers";
@@ -516,7 +516,7 @@ class PhoneConversation {
     for (const event of this.store.events) {
       if (event.seq <= this.seenSeq) continue;
       this.seenSeq = event.seq;
-      if (event.type === "agent_changed") {
+      if (event.type === "agent_changed" || event.type === "api_provider_changed") {
         if (this.localAnswers && this.localAnswers.seq < event.seq) {
           this.localAnswers = null;
           this.cancelAnswerSave?.();
@@ -582,6 +582,7 @@ class PhoneConversation {
     const data = this.store.state.data;
     return (
       data !== null &&
+      data.conversation.agent !== "dsh" &&
       (data.conversation.kind === "chat" || data.conversation.kind === "thread") &&
       (retried ||
         (!this.store.working() && data.queue.length === 0 && data.backgroundWait === null))
@@ -2181,8 +2182,8 @@ function ConversationView({
                 onBack={navigation.back}
                 actions={
                   <>
-                    <span className="shrink-0 text-xs text-muted">
-                      {agentNames[data.conversation.agent]}
+                    <span className="min-w-0 max-w-[40%] text-center text-xs text-muted [overflow-wrap:anywhere]">
+                      {destinationName(data.conversation.agent, data.conversation.apiProvider)}
                     </span>
                     {working ? (
                       <button
