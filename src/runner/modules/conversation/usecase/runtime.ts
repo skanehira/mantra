@@ -16,7 +16,7 @@ import {
   queueReceipts,
 } from "./accepted-delivery";
 import { RunOptions } from "./run-options";
-import type { Command, CommandCache } from "../domain/agent-port";
+import type { AgentHarness, Command, CommandCache } from "../domain/agent-port";
 import {
   ConversationWorkspaceChanged,
   ConversationWriteBusy,
@@ -90,7 +90,6 @@ import {
 } from "./record-rate-limit";
 import { recordInitStatusLine, recordTurnStatusLine, type ContextUsage } from "./status-line";
 import { UsageWindowsQuery, type UsageWindowsDeps } from "./usage-windows";
-import type { HarnessCurrent } from "../../../../shared/settings/harness";
 import type { TimelineInputComment } from "../../../../shared/progress/schema";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { countsFromEvent } from "../../../../shared/activity/last-action";
@@ -162,7 +161,9 @@ export type RuntimeOptions = {
   autoClose?: AutoCloseStore;
 };
 export type HarnessLeases = {
-  borrow(): { current: HarnessCurrent; release(): void } | null;
+  borrow(
+    agent: Conversation["agent"],
+  ): { harness: AgentHarness; commit: string; release(): void } | null;
   samePath(a: string, b: string): boolean;
 };
 export type SendInput = {
@@ -275,7 +276,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent"> & {
   actualModel?: string;
   contextUsage?: ContextUsage | null;
   effort?: string | null;
-  harness: HarnessCurrent | null;
+  harness: (AgentHarness & { commit: string }) | null;
   harnessGeneration: number;
   harnessLoaded: boolean;
 };
@@ -683,8 +684,7 @@ export class ConversationRuntime {
     if (opened) return opened;
     const resumeAt = rebuild === undefined ? this.store.pendingRebuild(c.id) : rebuild;
     let execution: Execution | undefined;
-    const lease = this.options.harness?.borrow() ?? null;
-    const harness = lease?.current ?? null;
+    const lease = this.options.harness?.borrow(c.agent) ?? null;
     let settings: ReturnType<RunOptions["build"]>;
     let session: AgentSession;
     const reminders = new TimelineReminders();
@@ -697,7 +697,7 @@ export class ConversationRuntime {
         this.log(id, `タイムラインの定期レポートを生成できませんでした (${reason})。`),
     });
     try {
-      settings = this.runOptions.build(c, harness);
+      settings = this.runOptions.build(c, lease?.harness ?? null);
       session = this.options.agent.open({
         sessionId: c.sessionId ?? this.options.uuid(),
         resume: c.sessionId !== null,
@@ -781,7 +781,7 @@ export class ConversationRuntime {
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
       initialized: false,
-      harness,
+      harness: lease ? { ...lease.harness, commit: lease.commit } : null,
       harnessGeneration: this.harnessGeneration,
       harnessLoaded: false,
     };
@@ -955,8 +955,7 @@ export class ConversationRuntime {
             (settings !== null &&
               (opened.model !== settings.model ||
                 opened.permissionMode !== settings.permissionMode ||
-                (opened.agent === "codex" &&
-                  opened.harnessGeneration !== this.harnessGeneration))) ||
+                opened.harnessGeneration !== this.harnessGeneration)) ||
             opened.cwd !== (acceptance?.workspace?.path ?? c.cwd) ||
             opened.worktreeId !== (acceptance?.workspace?.id ?? worktreeId))
         )
@@ -2004,14 +2003,14 @@ export class ConversationRuntime {
       });
     }
     if (!this.commandLoads.has(projectKey)) {
-      const lease = this.options.harness?.borrow() ?? null;
+      const lease = this.options.harness?.borrow(agent) ?? null;
       const generation = this.harnessGeneration;
       const load = Promise.resolve()
         .then(() =>
           this.options.agent.commands({
             cwd: conversation.cwd,
             agent,
-            ...(lease ? { harness: { path: lease.current.path } } : {}),
+            ...(lease ? { harness: lease.harness } : {}),
           }),
         )
         .catch((error: unknown) =>

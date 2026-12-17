@@ -568,7 +568,7 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     },
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
-  const harness = { path: "/state/harness/versions/abc" };
+  const harness = { path: "/state/harness/versions/abc", name: "harness", version: null };
   const session = sdk.open({
     agent: "claude",
     sessionId: "session",
@@ -1237,7 +1237,10 @@ it.each([
       },
     };
     const adapter = new ClaudeAgentSdk(sdk);
-    const result = await adapter.commands({ cwd: "/repo", harness: { path: "/harness" } });
+    const result = await adapter.commands({
+      cwd: "/repo",
+      harness: { path: "/harness", name: "harness", version: null },
+    });
     const session = adapter.open({
       agent: "claude",
       sessionId: "session",
@@ -1246,7 +1249,7 @@ it.each([
       model: null,
       permissionMode: "default",
       appendSystemPrompt: "",
-      harness: { path: "/harness" },
+      harness: { path: "/harness", name: "harness", version: null },
       appTools: [
         {
           name: "timeline_tasks",

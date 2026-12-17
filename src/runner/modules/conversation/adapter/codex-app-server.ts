@@ -11,6 +11,7 @@ import { z } from "zod";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { UsageWindows } from "../../../../shared/status-line";
 import type {
+  AgentHarness,
   AgentOutput,
   AgentPort,
   AgentSession,
@@ -119,13 +120,12 @@ const isWithin = (directory: string, path: string) => {
   );
 };
 
-type HarnessIdentity = { name: string; version: string | null };
 type CodexOptions = {
   spawn: SpawnCodex;
   stateDir: string;
   timelineMcp?: TimelineMcp;
   tools(): AppTool[];
-  harnessIdentity(path: string): HarnessIdentity;
+  listHarnessFiles(directory: string): string[];
   canonicalPath?(path: string): string;
   warn(context: OpenParams["context"] | undefined, message: string, error: unknown): void;
   clock?: Clock;
@@ -276,7 +276,7 @@ export class CodexAppServer implements AgentPort {
     }
   }
 
-  private disabledSkills(cwd: string, path: string, identity: HarnessIdentity): Promise<string[]> {
+  private flagsForHarness(cwd: string, { path, name }: AgentHarness): Promise<string[]> {
     const withinVersion = (skillPath: string) =>
       isWithin(
         this.options.canonicalPath?.(path) ?? path,
@@ -292,18 +292,27 @@ export class CodexAppServer implements AgentPort {
           skills
             .filter(
               (skill) =>
-                skill.enabled &&
-                skill.name.startsWith(`${identity.name}:`) &&
-                !withinVersion(skill.path),
+                skill.enabled && skill.name.startsWith(`${name}:`) && !withinVersion(skill.path),
             )
             .map((skill) => skill.path),
         ),
       );
-      if (!paths.size) return [];
+      const agents = `${path}/agents`;
+      const tomlString = (value: string) => JSON.stringify(value).replaceAll("\x7f", "\\u007f");
+      const roles = this.options
+        .listHarnessFiles(agents)
+        .filter((file) => file.endsWith(".toml") && file !== ".toml")
+        .map((file) => {
+          const role = tomlString(file.slice(0, -".toml".length));
+          return `${role}={config_file=${tomlString(`${agents}/${file}`)}}`;
+        });
+      const flags = roles.length ? ["-c", `agents={${roles.join(",")}}`] : [];
+      if (!paths.size) return flags;
       for (const { skills } of data) {
         for (const skill of skills) if (!skill.enabled) paths.add(skill.path);
       }
       return [
+        ...flags,
         "-c",
         `skills.config=[${[...paths].map((skill) => `{path=${JSON.stringify(skill)},enabled=false}`).join(",")}]`,
       ];
@@ -322,7 +331,7 @@ export class CodexAppServer implements AgentPort {
       this.options,
       this.clock,
       this.limits,
-      (path, identity) => this.disabledSkills(params.cwd, path, identity),
+      (harness) => this.flagsForHarness(params.cwd, harness),
       (id, rpc) => {
         if (rpc) this.live.set(id, rpc);
         else this.live.delete(id);
@@ -343,9 +352,7 @@ export class CodexAppServer implements AgentPort {
     const { cwd, harness } = params;
     try {
       const load = async () => {
-        const flags = harness
-          ? await this.disabledSkills(cwd, harness.path, this.options.harnessIdentity(harness.path))
-          : [];
+        const flags = harness ? await this.flagsForHarness(cwd, harness) : [];
         return this.short(
           cwd,
           defaultTimeout,
@@ -682,7 +689,7 @@ class CodexSession implements AgentSession {
   private options: CodexOptions;
   private clock: Clock;
   private limits: CodexAccountLimits;
-  private disabledSkills: (path: string, identity: HarnessIdentity) => Promise<string[]>;
+  private flagsForHarness: (harness: AgentHarness) => Promise<string[]>;
   private registerLive: (id: string, rpc?: CodexConnection) => void;
 
   constructor(
@@ -690,14 +697,14 @@ class CodexSession implements AgentSession {
     options: CodexOptions,
     clock: Clock,
     limits: CodexAccountLimits,
-    disabledSkills: (path: string, identity: HarnessIdentity) => Promise<string[]>,
+    flagsForHarness: (harness: AgentHarness) => Promise<string[]>,
     registerLive: (id: string, rpc?: CodexConnection) => void,
   ) {
     this.params = params;
     this.options = options;
     this.clock = clock;
     this.limits = limits;
-    this.disabledSkills = disabledSkills;
+    this.flagsForHarness = flagsForHarness;
     this.registerLive = registerLive;
     this.ready = codexDeadline(this.clock, defaultTimeout, this.openThread()).catch(
       (error: unknown) => {
@@ -729,13 +736,10 @@ class CodexSession implements AgentSession {
     const { params } = this;
     const { cwd, harness } = params;
     let flags: string[] = [];
-    let identity: HarnessIdentity | undefined;
     let harnessError: string | undefined;
     if (harness) {
       try {
-        const plugin = this.options.harnessIdentity(harness.path);
-        flags = await this.disabledSkills(harness.path, plugin);
-        identity = plugin;
+        flags = await this.flagsForHarness(harness);
       } catch (error) {
         harnessError = codexErrorMessage(error);
       }
@@ -750,11 +754,10 @@ class CodexSession implements AgentSession {
     this.rpc = rpc;
     await initialize(rpc);
     if (this.closed) return;
-    if (harness && identity) {
+    if (harness && harnessError === undefined) {
       try {
         await addSkills(rpc, harness.path);
       } catch (error) {
-        identity = undefined;
         harnessError = codexErrorMessage(error);
       }
     }
@@ -840,7 +843,7 @@ class CodexSession implements AgentSession {
     if (params.model && models && !models.some((model) => model.id === params.model))
       throw new Error(`Codex のモデルが見つかりません: ${params.model}`);
     let loaded = false;
-    if (harness && identity) {
+    if (harness && harnessError === undefined) {
       try {
         const skills = await codexDeadline(this.clock, modelTimeout, readSkills(rpc, cwd));
         this.liveSkills = Promise.resolve(commandsFrom(skills));
@@ -869,7 +872,7 @@ class CodexSession implements AgentSession {
             },
           ]
         : [];
-    const plugin = harness && identity && loaded ? [{ ...identity, path: harness.path }] : [];
+    const plugin = harness && loaded ? [harness] : [];
     this.mapper = new CodexOutput(
       opened.model,
       this.options.previousDuration?.(params.context.conversationId) ?? 0,

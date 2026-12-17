@@ -37,9 +37,7 @@ const unreadablePlugin = ".claude-plugin/plugin.json を読めません";
 class FetchFailed extends Error {}
 class FetchStopped extends Error {}
 
-export function readHarnessPlugin(
-  text: string | null,
-): { name: string; version: string | null } | null {
+function readHarnessPlugin(text: string | null): { name: string; version: string | null } | null {
   if (text === null) return null;
   let plugin: unknown;
   try {

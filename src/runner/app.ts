@@ -28,7 +28,7 @@ import { stageInstructions } from "./modules/conversation/domain/stage-instructi
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
 import { createRunnerAllowMerge } from "./modules/flow/adapter/allow-merge-dependencies";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { createGitCli, createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
@@ -36,7 +36,8 @@ import { CliSessionImports } from "./modules/conversation/usecase/import-cli-ses
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
 import type { Agent } from "../shared/agent";
 import { homedir } from "node:os";
-import { createHarness, readHarnessPlugin } from "./modules/settings/usecase/harness";
+import { runtimeHarness } from "./modules/conversation/usecase/run-options";
+import { createHarness } from "./modules/settings/usecase/harness";
 import type { HarnessGit } from "./modules/settings/domain/harness-git";
 import { createHarnessGit } from "./modules/settings/adapter/harness-git";
 import {
@@ -171,11 +172,12 @@ export async function startRunnerApp(options: {
             return path;
           }
         },
-        harnessIdentity: (path) => {
-          const plugin = readHarnessPlugin(harnessFiles.read(`${path}/.claude-plugin/plugin.json`));
-          if (!plugin) throw new Error(".claude-plugin/plugin.json を読めません");
-          return plugin;
-        },
+        listHarnessFiles: (directory) =>
+          harnessFiles
+            .list(directory)
+            .filter((file) =>
+              statSync(`${directory}/${file}`, { throwIfNoEntry: false })?.isFile(),
+            ),
         warn: (context, message, error) =>
           log({
             level: "warn",
@@ -218,6 +220,24 @@ export async function startRunnerApp(options: {
           error,
         }),
     });
+    const borrowHarness = (agent: Agent) => {
+      const lease = harness.borrow();
+      if (!lease) return null;
+      try {
+        return {
+          harness: runtimeHarness(
+            lease.current,
+            agent,
+            (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+          ),
+          commit: lease.current.commit,
+          release: () => lease.release(),
+        };
+      } catch (error) {
+        lease.release();
+        throw error;
+      }
+    };
     const runtime: ConversationRuntime = new ConversationRuntime({
       canResume: (conversation) =>
         Promise.resolve(
@@ -232,7 +252,7 @@ export async function startRunnerApp(options: {
       toolImages: imageFiles,
       clock,
       commands,
-      harness: { borrow: () => harness.borrow(), samePath: sameRealPath },
+      harness: { borrow: borrowHarness, samePath: sameRealPath },
       autoClose: createAutoCloseStore(database.db, store),
       id: ulid,
       uuid: options.uuid ?? randomUUID,
@@ -288,9 +308,9 @@ export async function startRunnerApp(options: {
     const lessonInstructions = (id: string) => {
       const conversation = store.get(id);
       if (!conversation) return null;
-      const lease = harness.borrow();
+      const lease = borrowHarness(conversation.agent);
       try {
-        return runtime.runOptions.instructions(conversation, lease?.current ?? null);
+        return runtime.runOptions.instructions(conversation, lease?.harness ?? null);
       } finally {
         lease?.release();
       }
