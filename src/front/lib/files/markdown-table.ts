@@ -328,7 +328,7 @@ export function tableRanges(
   doc: Text,
   table: SyntaxNode,
   offset: number,
-  active: number,
+  reveal: ReadonlySet<number>,
   width: TextWidth,
   available: number,
   imageWidth: ImageWidth,
@@ -387,7 +387,7 @@ export function tableRanges(
     else if (widget) ranges.push(Decoration.widget({ widget, side: 1 }).range(from));
   };
   for (const row of rows) {
-    if (row.line === active) continue;
+    if (reveal.has(row.line)) continue;
     addRule(row.line, row.head ? "top" : "bottom");
     const line = doc.line(row.line);
     let cursor = line.from;
@@ -411,7 +411,7 @@ export function tableRanges(
     }
     gap(cursor, line.to, next, columns, row.head);
   }
-  if (rule !== null && rule !== active) {
+  if (rule !== null && !reveal.has(rule)) {
     addRule(rule, "middle");
     const line = doc.line(rule);
     ranges.push(Decoration.line({ class: RULE }).range(line.from));

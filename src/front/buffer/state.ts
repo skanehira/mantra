@@ -4,8 +4,10 @@ import {
   revealReply,
   confirmReply,
   foldField,
+  lineConcealed,
 } from "../lib/files/markdown-decorations";
 import { foldOpen, setFold } from "../lib/files/markdown-fold";
+import { stopAt, visibleStops } from "../lib/files/markdown-stops";
 import {
   Annotation,
   EditorSelection,
@@ -328,10 +330,16 @@ export function bufferCursorFilter(
   }
   const current = lines[line];
   if (current === undefined || canPlaceCursor(current)) {
-    if (!tr.selection || vim?.visualMode) return tr;
+    const leaving = tr.startState.selection.ranges.some((range) => !range.empty);
+    if (!tr.selection || (vim?.visualMode && !leaving)) return tr;
     const row = tr.newDoc.line(line + 1);
     const offset = selection.main.head - row.from;
-    const cursor = offset >= row.length ? offset : characterAt(row.text, offset);
+    const concealed = lineConcealed(tr.state, line);
+    const cursor = concealed.length
+      ? stopAt(visibleStops(row.text, concealed), offset)
+      : offset >= row.length
+        ? offset
+        : characterAt(row.text, offset);
     if (cursor === offset && !match) return tr;
     return [
       tr,
@@ -344,12 +352,15 @@ export function bufferCursorFilter(
   }
   const previous = tr.startState.doc.lineAt(tr.startState.selection.main.head).number - 1;
   const resolved = placeCursor(lines, previous, line);
+  const row = tr.newDoc.line(resolved + 1);
+  const concealed = lineConcealed(tr.state, resolved);
+  const cursor = concealed.length ? stopAt(visibleStops(row.text, concealed), 0) : 0;
   const annotated = tr.annotation(bufferChangeAnnotation) === true;
   return {
     changes: tr.changes,
     effects: tr.effects,
     ...(annotated ? { annotations: bufferChangeAnnotation.of(true) } : {}),
-    selection: EditorSelection.single(tr.newDoc.line(resolved + 1).from),
+    selection: EditorSelection.single(row.from + cursor),
     scrollIntoView: tr.scrollIntoView,
   };
 }

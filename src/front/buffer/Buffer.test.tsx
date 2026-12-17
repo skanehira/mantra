@@ -1,11 +1,12 @@
 import { conversationDisplay } from "../pages/conversation/tool-images";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ChangeSet, EditorState } from "@codemirror/state";
+import { ChangeSet, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { getCM } from "@replit/codemirror-vim";
+import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
+import { CONCEALED_CURSOR, CURSOR_LETTER } from "./theme";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import type { ColumnDef, LineInfo } from "./line";
 
@@ -809,11 +810,79 @@ describe("AI の発言の Markdown の表示", () => {
     expect(view.state.doc.line(4).text).toBe("**太字** と `origin/main`");
   });
 
-  it("カーソルの行では記号を出す", () => {
+  it("（US-077）Normal モードのカーソルを置いた行も、記号を隠して整えて出す", () => {
     const { view } = mount({ lines: [ai("**太字**", 1), ai("次の行", 1)] });
 
-    expect(view.contentDOM.textContent).toContain("**太字**");
-    expect(texts(view, ".cm-file-strong")).toEqual(["**太字**"]);
+    expect(cursorLine(view)).toBe(0);
+    expect(texts(view, ".cm-line")).toEqual(["太字", "次の行"]);
+  });
+
+  it.each([
+    { mode: "v", press: { key: "v" }, from: 1, to: "4" },
+    { mode: "V", press: { key: "V" }, from: 1, to: "4" },
+    { mode: "下へ伸ばした Ctrl+v", press: { key: "v", ctrlKey: true }, from: 1, to: "4" },
+    { mode: "上へ伸ばした Ctrl+v", press: { key: "v", ctrlKey: true }, from: 3, to: "2" },
+  ])(
+    "（US-077）$mode で選ぶと、選択がかかる行だけを記号を含むソースの文字で出し、y でコピーすると整えた表示に戻る",
+    ({ press, from, to }) => {
+      const { handle, view } = mount({
+        lines: [
+          ai("- 前", 1),
+          ai("**一二三四五**", 1),
+          ai("`短`", 1),
+          ai("**六七八九十**", 1),
+          ai("- 後", 1),
+        ],
+      });
+      act(() => handle.jumpTo(from, { column: 5 }));
+      view.focus();
+      for (const event of [press, { key: to }, { key: "G" }, { key: "5" }, { key: "l" }])
+        fireEvent.keyDown(view.contentDOM, event);
+
+      expect(texts(view, ".cm-line")).toEqual([
+        "•前",
+        "**一二三四五**",
+        "`短`",
+        "**六七八九十**",
+        "•後",
+      ]);
+
+      fireEvent.keyDown(view.contentDOM, { key: "y" });
+
+      expect(texts(view, ".cm-line")).toEqual(["•前", "一二三四五", "短", "六七八九十", "•後"]);
+    },
+  );
+
+  it("（US-077）マウスでリンクの角括弧から URL までを選ぶあいだは整えたまま出し、ボタンを離すと選択がかかる行をソースの文字で出して、両端の外の隠した記号を選択に含めない", () => {
+    const link = "[操作ガイド](https://example.com/guide)";
+    const { view } = mount({ lines: [ai("前", 1), ai(`${link} です`, 1)] });
+    const line = view.state.doc.line(2);
+    fireEvent.mouseDown(view.contentDOM, { button: 0, detail: 1 });
+    act(() => view.dispatch({ selection: { anchor: line.from, head: line.from + 34 } }));
+
+    expect(texts(view, ".cm-line")).toEqual(["前", "操作ガイド です"]);
+
+    fireEvent.mouseUp(window, { button: 0, detail: 1 });
+
+    expect(texts(view, ".cm-line")).toEqual(["前", `${link} です`]);
+    const { main } = view.state.selection;
+    expect(view.state.sliceDoc(main.from, main.to)).toBe("操作ガイド");
+  });
+
+  it("（US-077）選択を出したままマウスのボタンを押すと、押した位置をソースの文字で出した表示で求める", () => {
+    const { handle, view } = mount({ lines: [ai("前", 1), ai("**太字**の行", 1)] });
+    act(() => handle.jumpTo(1, { column: 2 }));
+    view.focus();
+    fireEvent.keyDown(view.contentDOM, { key: "v" });
+    const shown: string[][] = [];
+    vi.spyOn(view, "posAndSideAtCoords").mockImplementation(() => {
+      shown.push(texts(view, ".cm-line"));
+      return { pos: view.state.doc.line(2).from, assoc: 1 };
+    });
+
+    fireEvent.mouseDown(view.contentDOM, { button: 0, detail: 1, clientX: 1, clientY: 1 });
+
+    expect(shown[0]).toEqual(["前", "**太字**の行"]);
   });
 
   it("発言ごとに分けて読み、閉じていないコードの囲みが次の発言へ及ばない", () => {
@@ -993,8 +1062,10 @@ describe("AI の発言の Markdown の表示", () => {
       expect(body.map((cell) => cell.style.textAlign)).toEqual(["", "right"]);
     });
 
-    it("カーソルの行は、記号を含めたソースのまま出す", () => {
+    it("選択がかかる行は、記号を含めたソースのまま出す", () => {
       const { view } = mount({ lines: table, startLine: 3 });
+      view.focus();
+      fireEvent.keyDown(view.contentDOM, { key: "v" });
 
       expect(rows(view)).toHaveLength(2);
       expect(view.contentDOM.textContent).toContain("| とても長いセル | **1** |");
@@ -1290,6 +1361,271 @@ it("開いた節の最後の行が画像の並びでも、並びと節の後の�
 
   expect([...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent)).toEqual(
     ["R", "[画像: 画面]", "後"],
+  );
+});
+
+describe("（US-024）隠した記号とカーソル", () => {
+  const md = (value: string) => text(value, { seq: 1, markdown: true });
+  const link = "[操作ガイド](https://example.com/guide)";
+  const press = (view: EditorView, keys: string[]) => {
+    view.focus();
+    for (const key of keys) fireEvent.keyDown(view.contentDOM, { key });
+  };
+  const caret = (view: EditorView) => {
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    return { line: line.number - 1, column: head - line.from };
+  };
+  const start = (rows: string[], line: number, column: number) => {
+    const mounted = mount({ lines: rows.map(md) });
+    act(() => mounted.handle.jumpTo(line, { column }));
+    return mounted.view;
+  };
+
+  it.each([
+    { name: "l は隠した ** を飛ばす", rows: ["前の**太字**です"], from: 1, keys: "l", to: 4 },
+    {
+      name: "回数付きの l は見えている文字で数える",
+      rows: ["前の**太字**です"],
+      from: 1,
+      keys: "3l",
+      to: 8,
+    },
+    {
+      name: "回数付きの h は見えている文字で数える",
+      rows: ["前の**太字**です"],
+      from: 8,
+      keys: "2h",
+      to: 4,
+    },
+    {
+      name: "w は見えている文字だけで単語を区切る",
+      rows: ["foo**bar** baz"],
+      from: 0,
+      keys: "w",
+      to: 11,
+    },
+    {
+      name: "b は見えている文字だけで単語を区切る",
+      rows: ["**foo**bar baz"],
+      from: 11,
+      keys: "b",
+      to: 2,
+    },
+    {
+      name: "e は見えている文字だけで単語を区切る",
+      rows: ["foo**bar** baz"],
+      from: 0,
+      keys: "e",
+      to: 7,
+    },
+    {
+      name: "f は見えている文字だけから探す",
+      rows: ["x [y](https://a.test) a"],
+      from: 0,
+      keys: "fa",
+      to: 22,
+    },
+    {
+      name: "t は見えている文字だけから探す",
+      rows: ["x [y](https://a.test) a"],
+      from: 0,
+      keys: "ta",
+      to: 21,
+    },
+    {
+      name: "F は見えている文字だけから探す",
+      rows: ["a x [y](https://a.test) z"],
+      from: 24,
+      keys: "Fa",
+      to: 0,
+    },
+    {
+      name: "T は見えている文字だけから探す",
+      rows: ["a x [y](https://a.test) z"],
+      from: 24,
+      keys: "Ta",
+      to: 1,
+    },
+    {
+      name: "; は前の f の続きを見えている文字だけから探す",
+      rows: ["x [y](https://a.test) a b a"],
+      from: 0,
+      keys: "fa;",
+      to: 26,
+    },
+  ])("Normal モードの $name", ({ rows, from, keys, to }) => {
+    const view = start(rows, 0, from);
+
+    press(view, keys.split(""));
+
+    expect(caret(view)).toEqual({ line: 0, column: to });
+  });
+
+  it("$ の後の j は、移った行の最後の見えている文字へ移る", () => {
+    const view = start(["前の**太字**", "**次**の行**です**"], 0, 1);
+
+    press(view, ["$", "j"]);
+
+    expect(caret(view)).toEqual({ line: 1, column: 10 });
+  });
+
+  it("Ctrl+d で移った行では、最初の見えている文字に置く", () => {
+    const view = start(["前の行です", "**太字**の行"], 0, 3);
+
+    press(view, ["1"]);
+    fireEvent.keyDown(view.contentDOM, { key: "d", ctrlKey: true });
+
+    expect(caret(view)).toEqual({ line: 1, column: 2 });
+  });
+
+  it("隠した記号のある行から j で Markdown でない行へ移ると、画面の上の同じ横の位置にある文字に置く", () => {
+    const source = "[guide](https://example.com/very/long/url) で終わる";
+    const { handle, view } = mount({
+      lines: [md(source), text("● Bash(ls -la /some/path/that/is/quite/long/here/and/more)")],
+    });
+    act(() => handle.jumpTo(0, { column: source.indexOf("で") }));
+    const shown = (line: number, ch: number) =>
+      line === 1 ? ch : ch <= 0 ? 0 : ch < 6 ? ch - 1 : ch < 42 ? 5 : ch - 37;
+    const cm = getCM(view)!;
+    vi.spyOn(cm, "charCoords").mockImplementation(({ line, ch }) => ({
+      left: shown(line, ch) * 10,
+      right: shown(line, ch) * 10 + 10,
+      top: line * 20,
+      bottom: line * 20 + 20,
+    }));
+    vi.spyOn(cm, "coordsChar").mockImplementation(({ left, top }) => ({
+      line: Math.floor(top / 20),
+      ch: Math.floor(left / 10),
+    }));
+
+    press(view, ["j"]);
+
+    expect(caret(view)).toEqual({ line: 1, column: 6 });
+  });
+
+  it.each([
+    { keys: "G", rows: ["前の行", "  **太字**の行"], from: { line: 0, column: 1 }, line: 1 },
+    { keys: "gg", rows: ["  **太字**の行", "後の行"], from: { line: 1, column: 1 }, line: 0 },
+    { keys: "^", rows: ["前の行", "  **太字**の行"], from: { line: 1, column: 8 }, line: 1 },
+    {
+      keys: "}",
+      rows: ["前の行", "", "  **太字**の行", "", "後の行"],
+      from: { line: 0, column: 1 },
+      line: 2,
+    },
+    {
+      keys: "{",
+      rows: ["前の行", "", "  **太字**の行", "", "後の行"],
+      from: { line: 4, column: 1 },
+      line: 2,
+    },
+  ])(
+    "$keys は、行頭の空白の後に隠した記号が続く行で、空白を除いた最初の見えている文字に置く",
+    ({ keys, rows, from, line }) => {
+      const view = start(rows, from.line, from.column);
+
+      press(view, keys.split(""));
+
+      expect(caret(view)).toEqual({ line, column: 4 });
+    },
+  );
+
+  it("y} は段落の終わりまでを写し、カーソルを写し始めの位置に残して行の最初の見えている文字へ置き直さない", () => {
+    const view = start(["前の**行**です", "", "後の行"], 0, 1);
+
+    press(view, ["y", "}"]);
+
+    expect({
+      copied: Vim.getVimGlobalState_().registerController.getRegister('"').toString(),
+      caret: caret(view),
+    }).toEqual({ copied: "の**行**です", caret: { line: 0, column: 1 } });
+  });
+
+  it("クリックなどで置けない行に着いて次の置ける行へ移るときも、隠した記号の中でなく見えている文字に置く", () => {
+    const view = start(["前の行", "", "**太字**の行"], 0, 1);
+
+    act(() =>
+      view.dispatch({
+        selection: EditorSelection.single(view.state.doc.line(2).from),
+        userEvent: "select.pointer",
+      }),
+    );
+
+    expect(caret(view)).toEqual({ line: 2, column: 2 });
+  });
+
+  const blockLetter = (view: EditorView) =>
+    view.scrollDOM.classList.contains(CONCEALED_CURSOR)
+      ? (JSON.parse(view.scrollDOM.style.getPropertyValue(CURSOR_LETTER)) as string)
+      : null;
+
+  it.each([
+    { name: "箇条書きの印の上では印の文字", rows: ["- 項目"], line: 0, column: 0, letter: "•" },
+    {
+      name: "見えている文字の上ではソースの文字",
+      rows: ["- 項目"],
+      line: 0,
+      column: 2,
+      letter: null,
+    },
+  ])("Normal モードのブロックカーソルは、$name を出す", ({ rows, line, column, letter }) => {
+    const view = start(rows, line, column);
+
+    expect(blockLetter(view)).toBe(letter);
+  });
+
+  it("表の区切りの行でビジュアルモードに入るとソースの文字をブロックに出し、抜けると空白の 1 マスに戻す", () => {
+    const view = start(["| a | b |", "| --- | --- |", "| 1 | 2 |"], 1, 0);
+
+    press(view, ["v"]);
+
+    expect(blockLetter(view)).toBe(null);
+
+    press(view, ["Escape"]);
+
+    expect(blockLetter(view)).toBe("");
+  });
+
+  it("選択を抜けたときにカーソルが隠した記号の上にあれば、直前の見えている文字へ移す", () => {
+    const view = start(["前の**太字**"], 0, 1);
+
+    press(view, ["v", "l", "Escape"]);
+
+    expect(caret(view)).toEqual({ line: 0, column: 1 });
+  });
+
+  it("検索の一致がリンクの URL にあると、リンク名の最後の文字に置き、n で次の一致へ進む", () => {
+    const view = start(["前", `${link} と ${link}`], 0, 0);
+    press(view, ["/"]);
+    const input = view.dom.querySelector<HTMLInputElement>(".cm-vim-panel input")!;
+    fireEvent.input(input, { target: { value: "example" } });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+
+    expect(caret(view)).toEqual({ line: 1, column: 5 });
+
+    press(view, ["n"]);
+
+    expect(caret(view)).toEqual({ line: 1, column: 42 });
+  });
+
+  it.each([
+    { keys: "yl", rows: ["前の**太字**"], from: 1, copied: "の**" },
+    { keys: "yw", rows: ["foo**bar** baz"], from: 0, copied: "foo**bar** " },
+    { keys: "ye", rows: ["foo**bar** baz"], from: 0, copied: "foo**bar**" },
+    { keys: "yb", rows: ["**foo** baz"], from: 8, copied: "**foo** " },
+    { keys: "yf字", rows: ["前の**太字**です"], from: 1, copied: "の**太字**" },
+    { keys: "yh", rows: ["**前**の太字"], from: 6, copied: "**の" },
+    { keys: "yF太", rows: ["前の**太字**です"], from: 9, copied: "**太字**で" },
+  ])(
+    "$keys は行き先を Normal の移動と同じに決め、隠した記号を含めて写す",
+    ({ keys, rows, from, copied }) => {
+      const view = start(rows, 0, from);
+
+      press(view, keys.split(""));
+
+      expect(Vim.getVimGlobalState_().registerController.getRegister('"').toString()).toBe(copied);
+    },
   );
 });
 

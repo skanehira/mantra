@@ -11,7 +11,7 @@ test.prop([
   const lines = lengths.map((length) => "字".repeat(length) + "**末尾**");
   const widest = lines[lengths.indexOf(Math.max(...lengths))];
   const doc = Text.of(["| a | b |", "| --- | --- |", `| ${lines.join(tag)} | ${widest} |`]);
-  const cells = markdownRanges(doc, 0, 0, doc.length)
+  const cells = markdownRanges(doc, new Set(), 0, doc.length)
     .filter(({ value }) => value.spec.class?.includes("cm-file-table-cell"))
     .map(({ value }) => value.spec.attributes.style);
 

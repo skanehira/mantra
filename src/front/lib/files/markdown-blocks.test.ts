@@ -70,20 +70,27 @@ describe("リストの出し方", () => {
     expect(em(paragraph, "padding-left")).toBe(em(item, "padding-left"));
     expect(em(paragraph, "text-indent")).toBe(0);
   });
+});
 
-  it("カーソルの行は、記号を含めたソースのまま出す", () => {
+describe("記号を出す行", () => {
+  it("（US-077）選択の終わりが次の行の頭にあり、その行の文字を 1 つも含まないときは、その行を整えたまま出す", () => {
     const parent = document.createElement("div");
     document.body.append(parent);
     view = new EditorView({
       parent,
-      state: EditorState.create({ doc: "- 項目\n- 二", extensions: [markdownPreview] }),
+      state: EditorState.create({
+        doc: "- 項目\n- 二",
+        selection: { anchor: 0, head: 5 },
+        extensions: [markdownPreview],
+      }),
     });
-    const [cursor, other] = view.contentDOM.querySelectorAll<HTMLElement>(".cm-line");
 
-    expect(cursor.textContent).toBe("- 項目");
-    expect(cursor.getAttribute("style") ?? "").not.toContain("padding-left");
-    expect(other.textContent).toBe("•二");
-    expect(other.getAttribute("style") ?? "").toContain("padding-left");
+    expect(
+      [...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent),
+    ).toEqual(["- 項目", "•二"]);
+    expect(view.contentDOM.querySelector(".cm-line")!.getAttribute("style") ?? "").not.toContain(
+      "padding-left",
+    );
   });
 });
 

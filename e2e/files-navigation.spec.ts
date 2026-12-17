@@ -223,3 +223,79 @@ test("Markdown のファイルの Mermaid の図を描き、図の中の HTML �
   await page.keyboard.press("j");
   await expect.poll(natural).toEqual({ natural: true, moved: true });
 });
+
+test("（US-077）Markdown のファイルを v で選ぶと、選択がかかる行だけが記号を含むソースの文字で表示され、Esc で選択を抜けると整えた表示に戻る", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.SUKUNA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  const url = "https://example.com/manuals/inventory/reservation/very/long/path/to/the/guide";
+  writeFileSync(
+    join(home, fileConversation, "NOTES.md"),
+    [
+      "# 在庫のメモ",
+      "",
+      "- alpha **beta** gamma delta",
+      `- see [guide](${url}) now`,
+      "- **bold** words here too",
+      "- last **item**",
+      "",
+      "plain words for the column check",
+      "",
+    ].join("\n"),
+  );
+
+  await page.goto(`/conversations/${fileConversation}/file?path=NOTES.md&line=3`);
+  const file = page.getByRole("region", { name: /^NOTES\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  const line = (index: number) => file.locator(".cm-line").nth(index);
+  const cursor = file.locator(".cm-vimCursorLayer .cm-cursor-primary");
+  const cursorX = async () => (await cursor.boundingBox())!.x;
+  await expect(line(2)).not.toContainText("**");
+  for (const key of ["w", "w", "w"]) await page.keyboard.press(key);
+  await expect(cursor).toHaveText("g");
+  const start = await cursorX();
+  await capture(page, "Normal モードのカーソルの行も整えて出した Markdown のファイル");
+
+  await page.keyboard.press("j");
+  await expect(cursor).toHaveText("o");
+  await expect(line(3)).not.toContainText(url);
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+  await page.keyboard.press("j");
+  await expect(cursor).toHaveText("h");
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+  for (const key of ["j", "j", "j"]) await page.keyboard.press(key);
+  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText(
+    "plain words for the column check",
+  );
+  const width = (await cursor.boundingBox())!.width;
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
+  for (const key of ["k", "k", "k", "k", "k"]) await page.keyboard.press(key);
+  await expect(cursor).toHaveText("g");
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+
+  for (const key of ["5", "j", "h", "l"]) await page.keyboard.press(key);
+  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText(
+    "plain words for the column check",
+  );
+  const plain = await cursorX();
+  for (const key of ["4", "k"]) await page.keyboard.press(key);
+  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText("•see guide now");
+  expect(Math.abs((await cursorX()) - plain)).toBeLessThan(width);
+  await page.keyboard.press("k");
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("v");
+  await page.keyboard.press("j");
+  await expect(line(3)).toContainText(`[guide](${url})`);
+  await expect(line(4)).toContainText("**bold**");
+  await expect(line(2)).not.toContainText("**");
+  await expect(line(5)).not.toContainText("**");
+  await capture(page, "v で 2 行を選び、選択がかかる行だけに記号と URL が出た状態");
+
+  await page.keyboard.press("Escape");
+  await expect(line(3)).not.toContainText(url);
+  await expect(line(4)).not.toContainText("**");
+  await capture(page, "Esc で選択を抜けて整えた表示に戻った状態");
+});

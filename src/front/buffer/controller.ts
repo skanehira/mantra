@@ -88,6 +88,7 @@ export function promptCloseHint(spec: Pick<PromptSpec, "discardOnClose" | "escHi
 export type PlaceOptions = {
   preserveFocus?: boolean;
   select?: boolean;
+  firstCharacter?: boolean;
   returnToId?: string;
   restore?: boolean;
 };
@@ -1763,7 +1764,7 @@ export class BufferController {
         jump: (line) =>
           this.window(this.state.active)?.place(
             { line, column: 0, topLine: line },
-            { select: true },
+            { select: true, firstCharacter: true },
           ),
         save: (entry) => this.proposeKeymap(entry, this.context(this.origin)),
       });
