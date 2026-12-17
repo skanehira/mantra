@@ -76,6 +76,7 @@ const quote = (text: string): Quote => ({ kind: "terminal", mode: "line", text }
 const item = (id: string, kind: StockItem["kind"], text: string): StockItem => ({
   id,
   conversationId: "c",
+  images: [],
   kind,
   text,
   quote: quote(`${text}の箇所`),

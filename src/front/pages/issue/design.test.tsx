@@ -379,6 +379,7 @@ function stockServer() {
     const item = {
       ...body,
       id: `stock-${stored.length}`,
+      images: [],
       conversationId: "design",
       stale: false,
       state: "stocked",
@@ -535,6 +536,7 @@ it("引用の位置を開いて Space c を押すと追加行のパスと行を�
       const item = {
         ...body,
         id: "stock",
+        images: [],
         conversationId: "design",
         stale: false,
         state: "stocked",

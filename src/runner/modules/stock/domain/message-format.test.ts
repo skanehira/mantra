@@ -60,6 +60,16 @@ it("元の会話の作業継続を伝える注記は作業中のスレッドに�
   expect(formatThreadQuestion(item, true)).toBe(`${notice}\n\n${question}`);
 });
 
+it("本文が空で画像だけの質問は、本文の代わりに画像について質問する文を書き、引用は同じ形で付ける", () => {
+  const item = { quote: quotes[1], text: "", images: ["01J00000000000000000000001"] };
+  expect(formatThreadQuestion(item, false)).toBe(
+    "次の箇所について、画像について質問です。\n\nmain.ts 5〜7 行目\n> 選んだ行\n> \n> 最後の行\n\n",
+  );
+  expect(formatThreadQuestion({ quote: quotes[1], text: "", images: [] }, false)).toBe(
+    "次の箇所について質問です。\n\nmain.ts 5〜7 行目\n> 選んだ行\n> \n> 最後の行\n\n",
+  );
+});
+
 it("PR 差分の同じ側の範囲は側の名前を一度だけ出す", () => {
   const quote = {
     ...selection,

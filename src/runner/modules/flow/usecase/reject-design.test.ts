@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { rejectionFixture } from "../reject-design-test-support";
 
@@ -64,6 +66,29 @@ describe("設計レビューの差し戻しを既存の送信口から届ける"
       sentSeq: f.messages()[0].seq,
     });
     expect(f.item("質問")?.state).toBe("stocked");
+  });
+
+  it("設計レビューの差し戻しで受理した件の画像を、届ける発言に入れる", async () => {
+    const image = "01J00000000000000000000001";
+    mkdirSync(join(f.home, "images", "design"), { recursive: true });
+    writeFileSync(
+      join(f.home, "images", "design", `${image}.png`),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    await f.prepare();
+    f.stock("指示", "instruction", [image]);
+    const response = await f.request("/api/issues/issue/design/reject", "POST", { text: "" });
+    expect(response.status).toBe(202);
+    await expect.poll(f.messages).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          images: [{ path: `images/design/${image}.png`, media_type: "image/png" }],
+        }),
+      }),
+    ]);
   });
 
   it.each(["  期限も見直す  ", ""])(

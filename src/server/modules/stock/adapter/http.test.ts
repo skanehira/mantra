@@ -61,6 +61,7 @@ describe("ストックとスレッド API", () => {
     conversationId: "c",
     kind: "instruction",
     text: "指示",
+    images: [],
     quote: terminal,
     state: "stocked",
     stale: false,
@@ -2078,7 +2079,7 @@ describe("ストックとスレッド API", () => {
     const response = await request(path, method, body);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
-      error: { code: "invalid_input", message: "質問・指示と引用の入力を確認してください" },
+      error: { code: "invalid_input", message: "質問・指示、引用、画像の入力を確認してください" },
     });
   });
   it.each([
@@ -2093,7 +2094,7 @@ describe("ストックとスレッド API", () => {
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
-      error: { code: "invalid_input", message: "質問・指示と引用の入力を確認してください" },
+      error: { code: "invalid_input", message: "質問・指示、引用、画像の入力を確認してください" },
     });
   });
   function thread(id = "t", closedAt: number | null = null) {
@@ -3182,10 +3183,244 @@ describe("ストックとスレッド API", () => {
       const response = await request("/api/conversations/c/stock", "POST", input);
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({
-        error: { code: "invalid_input", message: "質問・指示と引用の入力を確認してください" },
+        error: { code: "invalid_input", message: "質問・指示、引用、画像の入力を確認してください" },
       });
     },
   );
+  describe("画像を添えたストック", () => {
+    const first = "01J00000000000000000000001";
+    const second = "01J00000000000000000000002";
+    const missingImage = "01J00000000000000000000003";
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const save = (imageId: string) => {
+      const directory = join(home, "images", "c");
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, `${imageId}.png`), png);
+    };
+    const addWithImages = async (
+      kind: "instruction" | "question",
+      text: string,
+      images: string[],
+    ) => {
+      const response = await request("/api/conversations/c/stock", "POST", {
+        kind,
+        text,
+        quote: terminal,
+        images,
+      });
+      expect(response.status).toBe(201);
+      return stockItemSchema.parse(((await response.json()) as { item: unknown }).item);
+    };
+    const imagesOf = (conversationId: string) =>
+      runner.runtime.store
+        .events(conversationId)
+        .filter((event) => event.type === "user_message")
+        .map((event) => event.payload.images);
+    let sent: { sessionId: string; text: string; images: number }[] = [];
+    let parentOutput: { push(value: AgentOutput): unknown } | undefined;
+    beforeEach(() => {
+      const open = agent.open.bind(agent);
+      sent = [];
+      parentOutput = undefined;
+      agent.open = (params) => {
+        const session = open(params);
+        if (params.context.conversationId === "c")
+          parentOutput = session.output as unknown as typeof parentOutput;
+        return {
+          ...session,
+          send: (message) => {
+            sent.push({
+              sessionId: params.sessionId,
+              text: message.text,
+              images: message.images.length,
+            });
+            session.send(message);
+          },
+        };
+      };
+    });
+    it("画像を添えた質問を送ると、スレッドの最初の指示に画像が付き、スレッドの一覧に画像の件が並ぶ", async () => {
+      save(first);
+      expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+      await idle();
+      const question = await addWithImages("question", "期限の理由は?", [first]);
+      expect(question.images).toEqual([first]);
+      const response = await sendStock({ kinds: "questions" });
+      expect(response.status).toBe(200);
+      const [thread] = await listThreads();
+      expect(await response.json()).toEqual({
+        instructions: { count: 0, delivery: null },
+        questions: [{ stockId: question.id, ok: true, threadId: thread!.id }],
+      });
+      expect(imagesOf(thread!.id)).toEqual([
+        [{ path: `images/c/${first}.png`, media_type: "image/png" }],
+      ]);
+      expect(sent.at(-1)).toMatchObject({ sessionId: expect.any(String), images: 1 });
+      const image = await conversationApp.request(
+        `/api/conversations/${thread!.id}/images/${first}`,
+        {},
+        incomingWith("127.0.0.1", 50000),
+      );
+      expect({
+        status: image.status,
+        contentType: image.headers.get("content-type"),
+        body: Buffer.from(await image.arrayBuffer()),
+      }).toEqual({ status: 200, contentType: "image/png", body: png });
+    });
+    it("画像を添えた指示を送ると、まとめた 1 通に件の順の画像が付き、会話の発言に画像が並ぶ", async () => {
+      save(first);
+      save(second);
+      expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+      await idle();
+      await addWithImages("instruction", "1 件目", [second, first]);
+      await addWithImages("instruction", "2 件目", [first]);
+      const response = await sendStock({ kinds: "instructions" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        instructions: { count: 2, delivery: "delivered" },
+        questions: [],
+      });
+      expect(imagesOf("c")).toEqual([
+        [],
+        [
+          { path: `images/c/${second}.png`, media_type: "image/png" },
+          { path: `images/c/${first}.png`, media_type: "image/png" },
+          { path: `images/c/${first}.png`, media_type: "image/png" },
+        ],
+      ]);
+      expect(sent.at(-1)).toMatchObject({ images: 3 });
+    });
+    it("AI が作業中に画像を添えた指示を送ると、預けた指示に画像が控えられ、届くと付いて届く", async () => {
+      save(first);
+      save(second);
+      expect((await send("c", "hold:作業中")).isOk()).toBe(true);
+      await vi.waitFor(() => expect(runner.runtime.store.get("c")?.runState).toBe("working"));
+      await addWithImages("instruction", "1 件目", [second, first]);
+      const response = await sendStock({ kinds: "instructions" });
+      expect(await response.json()).toEqual({
+        instructions: { count: 1, delivery: "queued" },
+        questions: [],
+      });
+      expect(runner.runtime.store.queue("c").map(({ images }) => images)).toEqual([
+        [second, first],
+      ]);
+      parentOutput!.push(turnEnd("success"));
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.at(-1)).toMatchObject({ images: 2 });
+      expect(imagesOf("c").at(-1)).toEqual([
+        { path: `images/c/${second}.png`, media_type: "image/png" },
+        { path: `images/c/${first}.png`, media_type: "image/png" },
+      ]);
+    });
+    it("送る件の画像のファイルが見つからないと、その件は送らず stocked のまま残り、failedInstructions に送らなかった件だけを返す", async () => {
+      save(first);
+      expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+      await idle();
+      const sentItem = await addWithImages("instruction", "見つかる指示", [first]);
+      const missingItem = await addWithImages("instruction", "見つからない指示", [missingImage]);
+      const missingQuestion = await addWithImages("question", "見つからない質問", [missingImage]);
+      const response = await sendStock({ kinds: "all" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        instructions: { count: 1, delivery: "delivered" },
+        questions: [
+          {
+            stockId: missingQuestion.id,
+            ok: false,
+            error: {
+              code: "missing_image",
+              message:
+                "画像が見つからないため、質問を送れませんでした。画像を添付し直して、もう一度送ってください",
+            },
+          },
+        ],
+        failedInstructions: [
+          {
+            stockId: missingItem.id,
+            error: {
+              code: "missing_image",
+              message:
+                "画像が見つからないため、指示を送れませんでした。画像を添付し直して、もう一度送ってください",
+            },
+          },
+        ],
+      });
+      const { items } = stockResponseSchema.parse(
+        await (await request("/api/conversations/c/stock")).json(),
+      );
+      expect(items.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: sentItem.id, state: "sent" },
+        { id: missingItem.id, state: "stocked" },
+        { id: missingQuestion.id, state: "stocked" },
+      ]);
+      expect(imagesOf("c")).toEqual([
+        [],
+        [{ path: `images/c/${first}.png`, media_type: "image/png" }],
+      ]);
+      expect(await listThreads()).toEqual([]);
+    });
+    it("質問だけを送るときは、画像のファイルが見つからない指示を failedInstructions に混ぜず、指示を stocked のまま残す", async () => {
+      save(first);
+      expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
+      await idle();
+      const question = await addWithImages("question", "見つかる質問", [first]);
+      const missingItem = await addWithImages("instruction", "見つからない指示", [missingImage]);
+      const response = await sendStock({ kinds: "questions" });
+      expect(response.status).toBe(200);
+      const [thread] = await listThreads();
+      expect(await response.json()).toEqual({
+        instructions: { count: 0, delivery: null },
+        questions: [{ stockId: question.id, ok: true, threadId: thread!.id }],
+      });
+      const { items } = stockResponseSchema.parse(
+        await (await request("/api/conversations/c/stock")).json(),
+      );
+      expect(items.map(({ id, state }) => ({ id, state }))).toEqual([
+        { id: question.id, state: "sent" },
+        { id: missingItem.id, state: "stocked" },
+      ]);
+    });
+    it("画像を添えた件を直すときは images を差し替え、省略したときは画像を変えず、画像が空でも本文が空でもない状態なら受け付ける", async () => {
+      save(first);
+      save(second);
+      const item = await addWithImages("instruction", "元の指示", [first]);
+      const replaced = await request(`/api/stock/${item.id}`, "PATCH", {
+        text: "直した指示",
+        images: [second],
+      });
+      expect(replaced.status).toBe(200);
+      expect(await replaced.json()).toEqual({
+        item: baseItem("s001", { text: "直した指示", images: [second] }),
+      });
+      const kept = await request(`/api/stock/${item.id}`, "PATCH", { text: "さらに直した指示" });
+      expect(await kept.json()).toEqual({
+        item: baseItem("s001", { text: "さらに直した指示", images: [second] }),
+      });
+      const textOnly = await request(`/api/stock/${item.id}`, "PATCH", {
+        text: "",
+        images: [],
+      });
+      expect(textOnly.status).toBe(400);
+    });
+    it("預けてから届くときに画像のファイルが消えていると、見つかった画像だけを付けて届け、外した数を知らせる", async () => {
+      save(first);
+      save(second);
+      expect((await send("c", "hold:作業中")).isOk()).toBe(true);
+      await vi.waitFor(() => expect(runner.runtime.store.get("c")?.runState).toBe("working"));
+      await addWithImages("instruction", "1 件目", [first, second]);
+      expect((await sendStock({ kinds: "instructions" })).status).toBe(200);
+      rmSync(join(home, "images", "c", `${second}.png`));
+      parentOutput!.push(turnEnd("success"));
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.at(-1)).toMatchObject({ images: 1 });
+      expect(imagesOf("c").at(-1)).toEqual([
+        { path: `images/c/${first}.png`, media_type: "image/png" },
+      ]);
+    });
+  });
 });
 
 it("ストックの状態を条件にした更新は、先に送られた件の本文を上書きしない", async () => {
@@ -3201,6 +3436,7 @@ it("ストックの状態を条件にした更新は、先に送られた件の�
       .add("s", "c", {
         kind: "instruction",
         text: "元の指示",
+        images: [],
         quote: { kind: "terminal", mode: "line", text: "引用" },
       })
       ._unsafeUnwrap();
@@ -3209,6 +3445,7 @@ it("ストックの状態を条件にした更新は、先に送られた件の�
       conversationId: "c",
       kind: "instruction",
       text: "元の指示",
+      images: [],
       quote: { kind: "terminal", mode: "line", text: "引用" },
       state: "sent",
       sentAt: null,
@@ -3217,19 +3454,59 @@ it("ストックの状態を条件にした更新は、先に送られた件の�
       githubCommentUrl: null,
     });
     expect(
-      repository.update("s", "stocked", "stocked", "書き換え")._unsafeUnwrap(),
+      repository.update("s", "stocked", "stocked", { text: "書き換え" })._unsafeUnwrap(),
     ).toBeUndefined();
     expect(repository.get("s")._unsafeUnwrap()).toEqual({
       id: "s",
       conversationId: "c",
       kind: "instruction",
       text: "元の指示",
+      images: [],
       quote: { kind: "terminal", mode: "line", text: "引用" },
       state: "sent",
       sentAt: null,
       sentSeq: null,
       thread: null,
       githubCommentUrl: null,
+    });
+  } finally {
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("ストックの画像の更新は、元の画像を条件に付け、先に画像を変えた相手の値を上書きしない", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  try {
+    database.sqlite
+      .prepare("INSERT INTO conversations (id,project_id,kind,cwd) VALUES ('c','p','chat',?)")
+      .run(home);
+    const { createStockRepository } = await import("./stock-repository");
+    const repository = createStockRepository(() => database.db);
+    const first = "01J00000000000000000000001";
+    const second = "01J00000000000000000000002";
+    repository
+      .add("s", "c", {
+        kind: "instruction",
+        text: "元の指示",
+        images: [first],
+        quote: { kind: "terminal", mode: "line", text: "引用" },
+      })
+      ._unsafeUnwrap();
+    expect(
+      repository
+        .update("s", "stocked", "stocked", { text: "直した指示", images: [second] }, [first])
+        ._unsafeUnwrap(),
+    ).toMatchObject({ text: "直した指示", images: [second] });
+    expect(
+      repository
+        .update("s", "stocked", "stocked", { text: "書き換え", images: [] }, [first])
+        ._unsafeUnwrap(),
+    ).toBeUndefined();
+    expect(repository.get("s")._unsafeUnwrap()).toMatchObject({
+      text: "直した指示",
+      images: [second],
     });
   } finally {
     database.close();

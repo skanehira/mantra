@@ -31,7 +31,7 @@ function response<T>(c: Context, result: Result<T, StockError>, success: 200 | 2
 }
 const invalid = (c: Context) =>
   c.json(
-    { error: { code: "invalid_input", message: "質問・指示と引用の入力を確認してください" } },
+    { error: { code: "invalid_input", message: "質問・指示、引用、画像の入力を確認してください" } },
     400,
   );
 export function createStockRoutes(deps: StockDependencies): Hono {
@@ -52,7 +52,7 @@ export function createStockRoutes(deps: StockDependencies): Hono {
     return response(
       c,
       await ("text" in input.data
-        ? edit(c.req.param("id"), input.data.text, deps)
+        ? edit(c.req.param("id"), input.data.text, input.data.images, deps)
         : restore(c.req.param("id"), deps)),
     );
   });

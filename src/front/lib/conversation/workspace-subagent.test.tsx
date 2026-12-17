@@ -247,6 +247,7 @@ it("サブエージェントのツールの行を引用した質問の印は、�
   const quoted: StockItem = {
     id: "q",
     conversationId: "c",
+    images: [],
     kind: "question",
     text: "なぜ読む?",
     quote: {

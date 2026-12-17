@@ -226,6 +226,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     const item: StockItem = {
       id: `stock-${stockItems.length + 1}`,
       conversationId,
+      images: [],
       ...input,
       state: "stocked",
       stale: false,
@@ -325,6 +326,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     stock: {
       completion: new ConversationCompletion(api, env),
       api: stockApi,
+      upload: api.upload,
       id: env.id,
       watch: () => () => {},
     },

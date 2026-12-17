@@ -179,7 +179,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録には、データのディレクトリからの相対のパスで残す。ストックの件の画像は、その件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
 - 同じ ID のファイルは、書いたあとに書き換えない
 - 拡張子は、保存するときの形式 (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`) から決める
-- 識別子からファイルを引くときは、`images/<conversation_id>/` の中で `<ID>.` で始まるファイルを探す。無ければ、画像が見つからないとして扱う (`features/conversation.md`)
+- 識別子からファイルを引くときは、`images/<conversation_id>/` の中で `<ID>.` で始まるファイルを探す。無ければ、画像が見つからないとして扱う (`features/conversation.md`)。スレッドの会話から引くときは、見つからなければ `images/<元の会話の id>/` も探す。ストックの質問の画像は、件を持つ元の会話のディレクトリに置くためである (`features/stock-thread.md`「画像の持ち方」)
 
 この表に無いテーブルと列の書き手は、そのテーブルを持つ機能設計書が決める。ストックとスレッドは `features/stock-thread.md`、質問の一覧は `features/recap.md` の「書く列の分担」の表にある。2 つのプロセスが書くテーブルは、SQLite の WAL と書き込みのロックで直列にする (「マイグレーション」の接続の設定)。
 

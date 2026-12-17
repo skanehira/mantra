@@ -122,6 +122,10 @@ export function conversationImageUrl(conversationId: string, imageId: string): s
 function imageIdOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]*$/, "");
 }
+export function conversationImageUrlFromPath(path: string): string | null {
+  const match = /^images\/([^/]+)\/([^/.]+)\.[^./]+$/.exec(path);
+  return match ? conversationImageUrl(match[1], match[2]) : null;
+}
 function toolLabel(name: string, input: unknown, cwd: string): string {
   const tool = name.startsWith("mcp__") ? name.split("__").at(-1)! : name;
   return `${tool}(${toolSubject(name, input, cwd)})`;

@@ -62,6 +62,7 @@ const item = (
 ): StockItem => ({
   id,
   conversationId: "c",
+  images: [],
   kind,
   text: `指示 ${id}`,
   state,

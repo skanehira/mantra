@@ -1,8 +1,8 @@
 import { err, ok } from "neverthrow";
-import type { AddStockInput } from "../../../../shared/stock";
+import type { AddStockParams } from "../../../../shared/stock";
 import type { StockDependencies } from "../domain/ports";
 import { present } from "./present";
-export async function add(id: string, input: AddStockInput, deps: StockDependencies) {
+export async function add(id: string, input: AddStockParams, deps: StockDependencies) {
   const conversation = deps.repository.conversation(id);
   if (conversation.isErr()) return err(conversation.error);
   if (!conversation.value) return err({ code: "not_found" as const, message: "会話がありません" });

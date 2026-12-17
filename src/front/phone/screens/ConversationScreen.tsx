@@ -27,6 +27,7 @@ import {
   askedLines,
   askedTexts,
   conversationImageUrl,
+  conversationImageUrlFromPath,
   eventLines,
   retiredPermissionRequests,
   retiredPermissionText,
@@ -67,6 +68,7 @@ import {
   threadElapsed,
   threadStatus,
   type ObserveOverflow,
+  type ThreadImage,
 } from "../../components/stock/thread-parts";
 import { AttachedImages, ImageStrip, useViewerScope } from "../images";
 import {
@@ -2419,6 +2421,7 @@ type PhoneThreadHeadData = {
   question: string | undefined;
   quote: Quote | undefined;
   lastActivityAt: number | null;
+  images: ThreadImage[];
 };
 
 function usePhoneThreadHead(
@@ -2462,6 +2465,10 @@ function usePhoneThreadHead(
     question: original?.text,
     quote: entry?.quote ?? original?.quote,
     lastActivityAt: entry?.lastActivityAt ?? null,
+    images: (original?.images ?? []).map((imageId, index) => ({
+      url: conversationImageUrl(parent ?? "", imageId),
+      alt: `質問の画像 ${index + 1}`,
+    })),
   };
 }
 
@@ -2489,6 +2496,15 @@ function quoteLocation(parent: string, quote: Quote): string | null {
   return null;
 }
 
+function firstQuestionImages(events: readonly Event[]): ThreadImage[] {
+  const first = events.find((event) => event.type === "user_message");
+  if (first?.type !== "user_message") return [];
+  return first.payload.images.flatMap((image, index) => {
+    const url = conversationImageUrlFromPath(image.path);
+    return url ? [{ url, alt: `質問の画像 ${index + 1}` }] : [];
+  });
+}
+
 function PhoneThreadHead({
   conversation,
   parent,
@@ -2507,6 +2523,7 @@ function PhoneThreadHead({
   if (!head) return null;
   const thread = conversation.store.state.data!.conversation;
   const target = head.quote ? quoteLocation(parent, head.quote) : null;
+  const images = head.images.length ? head.images : firstQuestionImages(conversation.store.events);
   return (
     <ThreadHead
       phone
@@ -2516,8 +2533,10 @@ function PhoneThreadHead({
         conversation.services.env.now(),
       )}
       question={question}
+      images={images}
       observeQuestion={conversation.services.observeOverflow ?? observeOverflow}
       onQuestionOverflow={onQuestionOverflow}
+      onOpenImage={(index) => navigation.openViewer(images, index)}
       parentTitle={head.parentTitle}
       quote={head.quote?.text ?? ""}
       action={

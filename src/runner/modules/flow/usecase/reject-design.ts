@@ -173,7 +173,7 @@ export function createRejectDesign(
         const result = await deliver(
           id,
           current,
-          { text, origin: "developer", images: [] },
+          { text, origin: "developer", images: items.flatMap((item) => item.images) },
           "reject",
           {
             events: [],
@@ -193,7 +193,7 @@ export function createRejectDesign(
             callerCancelled,
             draft: input.draft?.text === input.text ? input.draft : undefined,
             stockIds: ids,
-            original: { text: authoredText, images: [] },
+            original: { text: authoredText, images: items.flatMap((item) => item.images) },
           },
         );
         if (result.isErr()) return err(result.error);

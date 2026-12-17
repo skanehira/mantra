@@ -256,6 +256,7 @@ async function openStockDestination(label: string) {
   const item: StockItem = {
     id: "s",
     conversationId: "c",
+    images: [],
     kind: "instruction",
     quote: {
       kind: "conversation",

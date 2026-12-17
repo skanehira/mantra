@@ -16,6 +16,8 @@ import type { ConversationSession } from "../../lib/conversation/session";
 import type { ConversationApi } from "../../lib/conversation/types";
 import { completedProposal } from "../../lib/stock/proposal";
 import { conversationDisplay } from "../../pages/conversation/tool-images";
+import { conversationImageUrl, conversationImageUrlFromPath } from "../../lib/conversation/lines";
+import type { ThreadImage } from "./thread-parts";
 import type { StockSession } from "../../lib/stock/session";
 import { FileBuffer } from "../files/FileBuffer";
 import type { LifecycleFeed } from "../lifecycle/use-lifecycle";
@@ -240,6 +242,17 @@ export function ThreadWindow({
     (input?.type === "user_message"
       ? openingQuestionBody(input.payload.text)
       : (conversation?.title ?? ""));
+  const questionImages: ThreadImage[] = original
+    ? original.images.map((imageId, index) => ({
+        url: conversationImageUrl(stock.id, imageId),
+        alt: `質問の画像 ${index + 1}`,
+      }))
+    : input?.type === "user_message"
+      ? input.payload.images.flatMap((image, index) => {
+          const url = conversationImageUrlFromPath(image.path);
+          return url ? [{ url, alt: `質問の画像 ${index + 1}` }] : [];
+        })
+      : [];
   const jumpTo = quote && quote.kind !== "terminal" ? quote : undefined;
   const proposeFinish = async () => {
     if (pending.current) return;
@@ -351,9 +364,16 @@ export function ThreadWindow({
               now(),
             )}
             question={question}
+            images={questionImages}
             parentTitle={parentTitle}
             quote={quote?.text ?? ""}
             observeQuestion={observeQuestion}
+            onOpenImage={(index) =>
+              controller.openImageModal(
+                questionImages.map(({ url }) => url),
+                index,
+              )
+            }
             onQuestionOverflow={showOpeningQuestion}
             action={
               before.length ? (

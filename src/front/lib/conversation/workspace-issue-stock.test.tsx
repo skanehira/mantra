@@ -74,6 +74,7 @@ async function openIssue(items: StockItem[] = []) {
   });
   const add = vi.fn<StockApi["add"]>(async (id, input): Promise<StockItem> => ({
     ...input,
+    images: input.images ?? [],
     id: `${id}-stock`,
     conversationId: id,
     stale: false,
@@ -219,6 +220,7 @@ it("issue の画面でストックの一覧の設計の差分の引用で Enter 
   const item: StockItem = {
     id: "design-stock",
     conversationId: "impl",
+    images: [],
     kind: "instruction",
     text: "確保の時点を直して",
     quote: {

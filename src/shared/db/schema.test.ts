@@ -211,6 +211,7 @@ const expectedColumns: Record<string, string[]> = {
     "sent_seq",
     "thread_conversation_id",
     "github_comment_url",
+    "images",
   ],
   questions: ["id", "conversation_id", "seq", "kind", "text", "answered"],
   issues: [

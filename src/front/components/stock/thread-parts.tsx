@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import type { RunState } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { Thread } from "../../../shared/stock";
@@ -207,25 +207,65 @@ export function ThreadSectionHead({ label, count }: { label: string; count: numb
   );
 }
 
+export type ThreadImage = { url: string; alt: string };
+
+function ThreadHeadImage({
+  image,
+  phone,
+  onOpen,
+}: {
+  image: ThreadImage;
+  phone: boolean;
+  onOpen?: () => void;
+}) {
+  const [missing, setMissing] = useState(false);
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={image.alt}
+      className={`relative shrink-0 overflow-hidden rounded border border-line bg-ground ${phone ? "h-16 w-16" : "w-[calc((100cqw-0.5rem)/2)] max-w-[214px]"}`}
+      onClick={onOpen}
+    >
+      {missing ? (
+        <span className="grid aspect-[16/9] w-full place-items-center px-2 text-center text-[12px] text-muted">
+          画像が見つかりません
+        </span>
+      ) : (
+        <img
+          src={image.url}
+          alt={image.alt}
+          className={phone ? "h-full w-full object-cover" : "block h-auto w-full"}
+          onError={() => setMissing(true)}
+        />
+      )}
+    </button>
+  );
+}
+
 export function ThreadHead({
   status,
   elapsed,
   question,
+  images = [],
   parentTitle,
   quote,
   action,
   observeQuestion,
   onQuestionOverflow,
+  onOpenImage,
   phone = false,
 }: {
   status: ThreadStatus;
   elapsed: string | null;
   question: string;
+  images?: readonly ThreadImage[];
   parentTitle: string;
   quote: string;
   action?: ReactNode;
   observeQuestion: ObserveOverflow;
   onQuestionOverflow(this: void, overflowing: boolean): void;
+  onOpenImage?(this: void, index: number): void;
   phone?: boolean;
 }) {
   const watchQuestion = useCallback(
@@ -237,6 +277,7 @@ export function ThreadHead({
     <section
       aria-label="スレッドの見出し"
       className={`border-b border-line bg-surface py-3 ${phone ? "px-4" : "px-3.5"}`}
+      style={phone ? undefined : { containerType: "inline-size" }}
     >
       <div className="flex items-center justify-between gap-2">
         <StatusPill status={status} />
@@ -249,6 +290,22 @@ export function ThreadHead({
       >
         {question}
       </p>
+      {images.length > 0 ? (
+        <div
+          role="group"
+          aria-label="質問の画像"
+          className="mt-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:bg-line"
+        >
+          {images.map((image, index) => (
+            <ThreadHeadImage
+              key={`${index}:${image.url}`}
+              image={image}
+              phone={phone}
+              onOpen={() => onOpenImage?.(index)}
+            />
+          ))}
+        </div>
+      ) : null}
       <div className="mt-2 rounded-md bg-ground px-2.5 py-2">
         <div className="mb-1 flex items-center justify-between gap-2 text-[12px] text-muted">
           <span className="min-w-0 truncate">元の会話: {parentTitle}</span>

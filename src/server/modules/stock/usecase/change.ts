@@ -1,11 +1,11 @@
 import { err, ok } from "neverthrow";
-import type { StockDependencies } from "../domain/ports";
+import type { StockDependencies, StockUpdate } from "../domain/ports";
 import { stockConflict, transitionStock } from "../domain/stock-item";
 import { present } from "./present";
 export async function change(
   id: string,
   action: "edit" | "cancel" | "restore",
-  text: string | undefined,
+  update: StockUpdate | undefined,
   deps: StockDependencies,
 ) {
   const current = deps.repository.get(id);
@@ -13,7 +13,13 @@ export async function change(
   if (!current.value) return err({ code: "not_found" as const, message: "質問・指示がありません" });
   const next = transitionStock(current.value.state, action);
   if (next.isErr()) return err(next.error);
-  const updated = deps.repository.update(id, current.value.state, next.value, text);
+  const updated = deps.repository.update(
+    id,
+    current.value.state,
+    next.value,
+    update,
+    current.value.images,
+  );
   if (updated.isErr()) return err(updated.error);
   if (!updated.value) return err(stockConflict);
   deps.changed(updated.value.conversationId, ["stock"]);

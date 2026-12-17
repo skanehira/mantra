@@ -3,7 +3,8 @@ import { prepareAcceptance } from "../../conversation/usecase/run-options";
 import type { StockSendIpcInput } from "../../../../shared/ipc";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
 import { err, ok, type Result } from "neverthrow";
-import type { StockSendResponse } from "../../../../shared/stock";
+import { missingStockImageMessage, type StockSendResponse } from "../../../../shared/stock";
+import type { ImagePort } from "../../conversation/domain/image-port";
 import {
   activeStates,
   conflict,
@@ -23,6 +24,12 @@ export type SendStockDependencies = {
   repository: OutgoingStockRepository;
   stale(item: OutgoingStock): Promise<boolean>;
   receipt(attemptId: string, conversationId: string): StockSendReceipt;
+  images: ImagePort;
+};
+
+const imageAvailable = (deps: SendStockDependencies, conversationId: string, imageId: string) => {
+  const image = deps.images.read(conversationId, imageId);
+  return image.isOk() || image.error.code !== "invalid_input";
 };
 
 export function createSendStock(deps: SendStockDependencies) {
@@ -40,10 +47,24 @@ export function createSendStock(deps: SendStockDependencies) {
         return err(conflict(staleAgentMessage));
       const ids = input.stockIds === undefined ? undefined : new Set(input.stockIds);
       const selected = repository.list(id).filter((item) => ids === undefined || ids.has(item.id));
+      const hasMissingImages = (item: OutgoingStock) =>
+        item.images.some((imageId) => !imageAvailable(deps, item.conversationId, imageId));
+      const failedInstructions = selected
+        .filter((item) => item.kind === "instruction" && input.kinds !== "questions")
+        .filter(hasMissingImages)
+        .map((item) => ({
+          stockId: item.id,
+          error: {
+            code: "missing_image" as const,
+            message: missingStockImageMessage("instruction"),
+          },
+        }));
+      const instructions =
+        input.kinds === "questions"
+          ? []
+          : selected.filter((item) => item.kind === "instruction" && !hasMissingImages(item));
       const questions =
         input.kinds === "instructions" ? [] : selected.filter((item) => item.kind === "question");
-      const instructions =
-        input.kinds === "questions" ? [] : selected.filter((item) => item.kind === "instruction");
       if (
         receipt &&
         !runtime.store.transaction(
@@ -53,13 +74,17 @@ export function createSendStock(deps: SendStockDependencies) {
         return err(cancelledStockSend);
       const expired = () => cancelled() || runtime.closing || receipt?.isActive() === false;
       const sourceSession =
-        questions.length && canForkStockHistory(runtime, parent) ? parent.sessionId : null;
+        questions.some((question) => !hasMissingImages(question)) &&
+        canForkStockHistory(runtime, parent)
+          ? parent.sessionId
+          : null;
       const delivery =
         instructions.length > 0
           ? await sendInstructions(parent, instructions, deps, expired, receipt)
           : ok<null, DeliveryError>(null);
       if (delivery.isErr()) return err(delivery.error);
-      if (questions.length) await runtime.restoreWorktree(id);
+      if (questions.some((question) => !hasMissingImages(question)))
+        await runtime.restoreWorktree(id);
       const current = runtime.store.get(id) ?? parent;
       const source = {
         ...parent,
@@ -70,16 +95,25 @@ export function createSendStock(deps: SendStockDependencies) {
       const results: StockSendResponse["questions"] = [];
       for (const question of questions) {
         if (expired()) return err(cancelledStockSend);
-        const outcome = await startStockThread(
-          runtime,
-          repository,
-          source,
-          sourceSession,
-          question,
-          await deps.stale(question),
-          expired,
-          receipt,
-        );
+        const outcome: StockSendResponse["questions"][number] = hasMissingImages(question)
+          ? {
+              stockId: question.id,
+              ok: false,
+              error: {
+                code: "missing_image",
+                message: missingStockImageMessage("question"),
+              },
+            }
+          : await startStockThread(
+              runtime,
+              repository,
+              source,
+              sourceSession,
+              question,
+              await deps.stale(question),
+              expired,
+              receipt,
+            );
         if (!outcome.ok && receipt)
           runtime.store.transaction(() => {
             if (!expired()) receipt.question(outcome);
@@ -90,6 +124,7 @@ export function createSendStock(deps: SendStockDependencies) {
       const response = {
         instructions: { count: instructions.length, delivery: delivery.value },
         questions: results,
+        ...(failedInstructions.length ? { failedInstructions } : {}),
       };
       if (receipt) runtime.store.transaction(() => receipt.complete(response));
       return ok(response);
@@ -133,7 +168,8 @@ async function sendInstructions(
   let release: (() => void) | undefined;
   try {
     let messages = await withStaleQuotes();
-    const input = { text: formatStockInstructions(messages), origin: "stock" as const, images: [] };
+    const images = items.flatMap((item) => item.images);
+    const input = { text: formatStockInstructions(messages), origin: "stock" as const, images };
     verify();
     const allowed = await runtime.runOptions.allowDelivery(parent, input);
     if (allowed.isErr()) return err(allowed.error);
@@ -192,7 +228,7 @@ async function sendInstructions(
                 conversationId: id,
                 stockItemId: item.id,
                 text: formatStockItem(item),
-                images: [],
+                images: item.images,
                 position: last + index + 1,
                 clientId: null,
                 createdAt: now,

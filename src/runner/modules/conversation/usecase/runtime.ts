@@ -826,7 +826,12 @@ export class ConversationRuntime {
     input: SendInput,
     options: Pick<
       DeliveryOptions,
-      "afterAcceptance" | "includeQueued" | "omitMissingImages" | "prefix" | "suffix"
+      | "afterAcceptance"
+      | "includeQueued"
+      | "omitMissingImages"
+      | "prefix"
+      | "suffix"
+      | "newConversation"
     > = {},
   ) {
     const includeQueued = options.includeQueued ?? !options.afterAcceptance;
@@ -844,8 +849,15 @@ export class ConversationRuntime {
       });
     const images: LoadedImage[] = [];
     let missingImages = 0;
+    const conversation = this.store.get(id) ?? options.newConversation;
+    const parentId = conversation?.kind === "thread" ? conversation.parentConversationId : null;
+    const readImage = (imageId: string) => {
+      const own = this.options.images.read(id, imageId);
+      if (own.isOk() || own.error.code === "internal" || !parentId) return own;
+      return this.options.images.read(parentId, imageId);
+    };
     for (const imageId of imageIds) {
-      const image = this.options.images.read(id, imageId);
+      const image = readImage(imageId);
       if (image.isErr()) {
         if (!options.omitMissingImages || image.error.code !== "invalid_input")
           return err<never, OperationError>(image.error);

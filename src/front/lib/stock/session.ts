@@ -1,5 +1,7 @@
 import { firstKeys } from "../../buffer/hints";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
+import type { PastedImage } from "../../buffer/controller";
+import { conversationImageUrl } from "../conversation/lines";
 import { destinationName, type Agent, type ApiProvider } from "../../../shared/agent";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ConversationApiError } from "../conversation/api";
@@ -47,16 +49,28 @@ export type StockPrompt = {
   completion?: ReturnType<ConversationCompletion["spec"]>;
   discardOnClose: boolean;
   allowEmpty: boolean;
+  images?: number;
+  pastedImages?: PastedImage[];
+  removeImage?(id: string): void;
+  clearImages?(): void;
+  paste?(files: File[]): void;
+  stock?: boolean;
   submit(text: string): Promise<void | boolean>;
   close(this: void, text: string): void;
 };
 export type StockHost = {
   entries?(): KeymapEntry[];
   openPrompt(spec: StockPrompt): void;
+  patchPrompt?(patch: Partial<StockPrompt>): void;
   snapshot(): { promptId: number; prompt: unknown };
   promptText(): string;
   notify(message: string, kind?: "error" | "info"): void;
 };
+export type StockUpload = (file: File) => Promise<{ image: { id: string } }>;
+const allowedImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const maxImageBytes = 5 * 1024 * 1024;
+const maxImages = 20;
+type StockDraft = { text: string; images: string[] };
 
 export class StockSession {
   private state: State = {
@@ -90,6 +104,8 @@ export class StockSession {
     sync(error: unknown): Promise<unknown> | undefined;
   };
   private readonly sending?: () => (threadIds: string[]) => void;
+  private readonly upload?: StockUpload;
+  private readonly drafts = new Map<string, StockDraft>();
 
   constructor(
     id: string,
@@ -99,6 +115,7 @@ export class StockSession {
     completion?: ConversationCompletion,
     agent?: StockSession["agent"],
     sending?: StockSession["sending"],
+    upload?: StockUpload,
   ) {
     this.id = id;
     this.api = api;
@@ -107,6 +124,7 @@ export class StockSession {
     this.completion = completion;
     this.agent = agent;
     this.sending = sending;
+    this.upload = upload;
   }
 
   snapshot = () => this.state;
@@ -220,28 +238,120 @@ export class StockSession {
     let editing = original;
     let pending = false;
     const name = label(kind);
+    const restored = original ? undefined : this.drafts.get("new");
+    let images = [...(original?.images ?? restored?.images ?? [])];
+    const uploads = new Map<string, Promise<void>>();
+    let uploadSequence = 0;
     const clear = () => {
       if (this.state.draft?.token === token) this.publish({ draft: undefined });
+    };
+    const pastedImages = (): PastedImage[] => [
+      ...images.map((id) => ({ id, url: conversationImageUrl(this.id, id) })),
+      ...[...uploads.keys()].map((id) => ({ id, url: "", loading: true })),
+    ];
+    const sync = () => {
+      this.controller.patchPrompt?.({
+        images: images.length + uploads.size,
+        pastedImages: pastedImages(),
+      });
+    };
+    const remove = (id: string) => {
+      if (uploads.delete(id)) {
+        sync();
+        return;
+      }
+      if (!images.includes(id)) return;
+      images = images.filter((image) => image !== id);
+      sync();
+    };
+    const paste = (files: File[]) => {
+      for (const file of files) {
+        if (!allowedImageTypes.includes(file.type) || file.size > maxImageBytes) {
+          this.controller.notify("画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです", "error");
+          return;
+        }
+        if (images.length + uploads.size >= maxImages) {
+          this.controller.notify("画像は 1 件に 20 枚までです", "error");
+          return;
+        }
+        if (!this.upload) continue;
+        const uploadId = `upload:${++uploadSequence}`;
+        const upload = this.upload(file)
+          .then(({ image }) => {
+            if (!uploads.delete(uploadId)) return;
+            images = [...images, image.id];
+            sync();
+          })
+          .catch((error: unknown) => {
+            uploads.delete(uploadId);
+            sync();
+            this.controller.notify(errorMessage(error), "error");
+          });
+        uploads.set(uploadId, upload);
+        sync();
+      }
+    };
+    const saveOnClose = (text: string) => {
+      if (pending) return;
+      if (editing) {
+        if (text === editing.text) return;
+        if (!text.trim() && editing.images.length === 0) return;
+        const target = editing;
+        const saving =
+          text.trim() || target.images.length === 0
+            ? this.api.edit(target.id, text)
+            : this.api.edit(target.id, text, target.images);
+        void saving
+          .then((saved) => this.adopt(saved))
+          .catch((error: unknown) => this.controller.notify(errorMessage(error), "error"));
+        return;
+      }
+      if (!text.trim() && images.length === 0) {
+        this.drafts.delete("new");
+        return;
+      }
+      this.drafts.set("new", { text, images: [...images] });
     };
     this.controller.openPrompt({
       label: name,
       target: `会話: ${title}`,
       verb: "ストックする",
-      initialText: original?.text,
+      initialText: original?.text ?? restored?.text,
       quote: quote.text.split("\n"),
       completion: this.completion?.spec(this.id),
-      discardOnClose: true,
+      discardOnClose: false,
       allowEmpty: true,
+      stock: true,
+      images: images.length,
+      pastedImages: pastedImages(),
+      removeImage: remove,
+      clearImages: () => {
+        images = [];
+        sync();
+      },
+      paste,
       submit: async (text) => {
         if (pending) return false;
-        if (!text.trim()) throw new Error("内容が空です。書いてからストックしてください");
+        if (uploads.size) await Promise.allSettled(uploads.values());
+        if (!text.trim() && images.length === 0)
+          throw new Error("内容が空です。書いてからストックしてください");
         const prompt = this.controller.snapshot().promptId;
         pending = true;
         try {
+          const imagesChanged =
+            editing !== undefined && JSON.stringify(images) !== JSON.stringify(editing.images);
           const saved = editing
-            ? await this.api.edit(editing.id, text)
-            : await this.api.add(this.id, { kind, text, quote });
+            ? imagesChanged
+              ? await this.api.edit(editing.id, text, images)
+              : await this.api.edit(editing.id, text)
+            : await this.api.add(this.id, {
+                kind,
+                text,
+                quote,
+                ...(images.length ? { images: [...images] } : {}),
+              });
           editing = saved;
+          if (!original) this.drafts.delete("new");
           this.adopt(saved);
           const current = this.controller.snapshot();
           if (
@@ -254,7 +364,10 @@ export class StockSession {
           pending = false;
         }
       },
-      close: () => clear(),
+      close: (text) => {
+        clear();
+        saveOnClose(text);
+      },
     });
     if (!original?.stale) this.publish({ draft: { token, quote } });
   }
@@ -363,7 +476,22 @@ export class StockSession {
     );
     sent?.(threads);
     await this.load();
-    const failed = result.questions.filter((question) => !question.ok);
+    const missing = result.questions.flatMap((question) =>
+      !question.ok && question.error.code === "missing_image" ? [question] : [],
+    );
+    const failedInstructions = result.failedInstructions ?? [];
+    const missingParts = [
+      ...(missing.length ? [`質問 ${missing.length} 件`] : []),
+      ...(failedInstructions.length ? [`指示 ${failedInstructions.length} 件`] : []),
+    ];
+    if (missingParts.length)
+      this.controller.notify(
+        `画像が見つからないため、${missingParts.join("・")}を送れませんでした。画像を添付し直して、もう一度送ってください`,
+        "error",
+      );
+    const failed = result.questions.flatMap((question) =>
+      !question.ok && question.error.code !== "missing_image" ? [question] : [],
+    );
     const delivered = threads.length + result.instructions.count;
     if (failed.length) {
       const reasons = [...new Set(failed.map(({ error }) => error.message))].join("、");
@@ -372,7 +500,7 @@ export class StockSession {
         "error",
       );
     }
-    if (!delivered && !failed.length)
+    if (!delivered && !failed.length && !missingParts.length)
       this.controller.notify(
         kinds === "questions"
           ? "送る質問がありません"

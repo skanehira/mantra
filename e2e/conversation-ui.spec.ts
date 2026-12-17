@@ -79,6 +79,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
   const stocked = (id: string, kind: StockItem["kind"], text: string): StockItem => ({
     id,
     conversationId: "c1",
+    images: [],
     kind,
     text,
     quote,

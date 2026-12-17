@@ -23,6 +23,7 @@ export type PreparedDelivery = {
 };
 export type PreparedStockBatch = {
   text: string;
+  images: string[];
   ids: string[];
   check(): OperationError | null;
   commit(): void;

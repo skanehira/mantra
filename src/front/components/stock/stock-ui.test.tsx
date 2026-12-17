@@ -47,6 +47,7 @@ async function fixture(
     add: vi.fn<StockApi["add"]>(async (conversationId, body) => {
       const item: StockItem = {
         ...body,
+        images: body.images ?? [],
         id: "a",
         conversationId,
         state: "stocked",
@@ -59,8 +60,12 @@ async function fixture(
       items = [item];
       return item;
     }),
-    edit: vi.fn<StockApi["edit"]>(async (id, text) => {
-      const edited = { ...items.find((item) => item.id === id)!, text };
+    edit: vi.fn<StockApi["edit"]>(async (id, text, images) => {
+      const edited = {
+        ...items.find((item) => item.id === id)!,
+        text,
+        ...(images === undefined ? {} : { images }),
+      };
       items = [edited];
       return edited;
     }),
@@ -423,6 +428,7 @@ it("装飾を表示したMarkdownの選択がソースの位置になり、配�
       {
         id: "a",
         conversationId: "c",
+        images: [],
         kind: "question",
         text: "見出しの質問",
         quote,
@@ -509,6 +515,7 @@ it("Vで選んだ二行は最後の行の行末まで指示に入れる", async 
 const stockSeed = (id: string, text: string, start: number, end = start): StockItem => ({
   id,
   conversationId: "c",
+  images: [],
   kind: "instruction",
   text,
   state: "stocked",
@@ -977,6 +984,7 @@ async function openThread(
     others = [],
     runState = "idle",
     questionText = "abcd",
+    images = [],
     threadQuote,
     observeOverflow,
   }: {
@@ -986,6 +994,7 @@ async function openThread(
     runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
     others?: { id: string; title: string; events: Event[] }[];
     questionText?: string;
+    images?: string[];
     threadQuote?: StockItem["quote"];
     observeOverflow?: ObserveOverflow;
   } = {},
@@ -1030,6 +1039,7 @@ async function openThread(
       {
         ...question,
         text: questionText,
+        images,
         kind: "question",
         state: "sent",
         sentAt: 1,
@@ -2108,7 +2118,7 @@ it("非引用の行で分かれても ]c と [c は同じ件を再び数えな�
   }
 });
 
-it("引用品の入力欄は先頭5行と残件数を示し、未保存文を捨てると案内する", async () => {
+it("引用品の入力欄は先頭5行と残件数を示し、閉じても書きかけは残すと案内する", async () => {
   const f = await fixture(conversationLines, "conversation", [
     stockSeed("a", "一\n二\n三\n四\n五\n六", 0),
   ]);
@@ -2119,7 +2129,7 @@ it("引用品の入力欄は先頭5行と残件数を示し、未保存文を捨
     expect(screen.getByText("…ほか 1 行", { exact: true })).toBeVisible();
     await f.press("Escape");
     expect(
-      screen.getByText("Enter ストックする Esc 閉じる (書きかけは捨てる)", { exact: true }),
+      screen.getByText("Enter ストックする Esc 閉じる (書きかけは残る)", { exact: true }),
     ).toBeVisible();
   } finally {
     f.close();
@@ -2360,4 +2370,216 @@ it("ストックの質問と指示のヘルプは送信できる表示に限り�
     ),
   ).toEqual([[{ action: "stock.question" }], [{ action: "stock.instruct" }]]);
   f.close();
+});
+
+function imageUploads() {
+  let uploaded = 0;
+  return {
+    api: createConversationApi(async (path, init) => {
+      if (path === "/api/conversations/c/images" && init?.method === "POST")
+        return Response.json({
+          image: { id: `img-${++uploaded}`, mediaType: "image/png", bytes: 1 },
+        });
+      return new Response(null, { status: 404 });
+    }),
+  };
+}
+const pastedImageSources = () =>
+  within(screen.getByRole("listbox", { name: "貼った画像" }))
+    .queryAllByRole("img")
+    .map((image) => image.getAttribute("src"));
+const pasteImages = async (input: EditorView, ...names: string[]) => {
+  await act(async () => {
+    fireEvent.paste(input.contentDOM, {
+      clipboardData: {
+        files: names.map((name) => new File([name], name, { type: "image/png" })),
+      },
+    });
+  });
+};
+
+it("（US-096）PC の質問の入力欄で画像を貼ると縮小が番号付きで並び、Ctrl+w j で画像の段に移って d で外し、Enter でストックすると外した画像が件に残らない", async () => {
+  const f = await fixture(conversationLines, "conversation", [], imageUploads().api);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    const input = await promptView("質問");
+    await pasteImages(input, "a.png", "b.png");
+    await waitFor(() =>
+      expect(pastedImageSources()).toEqual([
+        "/api/conversations/c/images/img-1",
+        "/api/conversations/c/images/img-2",
+      ]),
+    );
+    expect(
+      within(screen.getByRole("listbox", { name: "貼った画像" }))
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("aria-label")),
+    ).toEqual(["画像 1", "画像 2"]);
+    expect(screen.getByText("画像 2 件 (送るときに一緒に届く)", { exact: true })).toBeVisible();
+    await f.press("Escape", { key: "w", ctrlKey: true }, "j");
+    expect(screen.getByText("画像の段", { exact: true })).toBeVisible();
+    await f.press("h", "d");
+    await waitFor(() =>
+      expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-2"]),
+    );
+    await f.press("Escape");
+    write(input, "この画面を直して");
+    await f.press("Enter");
+    await waitFor(() => expect(f.api.add).toHaveBeenCalledTimes(1));
+    expect(f.api.add.mock.calls[0]).toEqual([
+      "c",
+      {
+        kind: "question",
+        text: "この画面を直して",
+        quote: {
+          kind: "conversation",
+          mode: "line",
+          text: "abcd",
+          start: { seq: 1, line: 0, col: 0 },
+          end: { seq: 1, line: 0, col: 4 },
+        },
+        images: ["img-2"],
+      },
+    ]);
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-096）質問と指示の入力欄で文と画像があるまま Esc で閉じ、同じ箇所で開き直すと文と画像が出る", async () => {
+  const f = await fixture(conversationLines, "conversation", [], imageUploads().api);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    const input = await promptView("質問");
+    await pasteImages(input, "a.png");
+    await waitFor(() =>
+      expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-1"]),
+    );
+    write(input, "期限の理由を教えて");
+    await f.press("Escape", "Escape");
+    expect(f.api.add).not.toHaveBeenCalled();
+    expect(f.controller.snapshot().prompt).toBeNull();
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    const reopened = await promptView("質問");
+    expect(reopened.state.doc.toString()).toBe("期限の理由を教えて");
+    expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-1"]);
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-096）画像だけを添えて本文を空のまま Enter を押すとストックに入り、本文も画像も無ければ内容が空だと知らせる", async () => {
+  const f = await fixture(conversationLines, "conversation", [], imageUploads().api);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await promptView("質問");
+    await f.press("Escape", "Enter");
+    expect(f.controller.snapshot().notice).toEqual({
+      kind: "error",
+      message: "内容が空です。書いてからストックしてください",
+    });
+    const input = await promptView("質問");
+    await pasteImages(input, "a.png");
+    await waitFor(() =>
+      expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-1"]),
+    );
+    await f.press("Escape", "Enter");
+    await waitFor(() => expect(f.api.add).toHaveBeenCalledTimes(1));
+    expect(f.api.add.mock.calls[0]).toEqual([
+      "c",
+      {
+        kind: "question",
+        text: "",
+        quote: {
+          kind: "conversation",
+          mode: "line",
+          text: "abcd",
+          start: { seq: 1, line: 0, col: 0 },
+          end: { seq: 1, line: 0, col: 4 },
+        },
+        images: ["img-1"],
+      },
+    ]);
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-096）直す入力欄で画像を外して Esc で閉じると、外した画像は件に残したまま文だけを保存し、開き直すと画像が出る", async () => {
+  const item: StockItem = {
+    ...stockSeed("a", "最初の指示", 0),
+    kind: "question",
+    images: ["img-1"],
+  };
+  const f = await fixture(conversationLines, "conversation", [item], imageUploads().api);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    const input = await promptView("質問");
+    expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-1"]);
+    await f.press("Escape", { key: "w", ctrlKey: true }, "j", "d");
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "貼った画像" })).toBeNull());
+    write(input, "直した指示");
+    await f.press("Escape");
+    await waitFor(() => expect(f.api.edit).toHaveBeenCalledTimes(1));
+    expect(f.api.edit.mock.calls[0]).toEqual(["a", "直した指示"]);
+    await waitFor(() => expect(f.api.list).toHaveBeenCalled());
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await waitFor(() =>
+      expect(pastedImageSources()).toEqual(["/api/conversations/c/images/img-1"]),
+    );
+    expect((await promptView("質問")).state.doc.toString()).toBe("直した指示");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-096）直す入力欄で画像を外して Enter を押すと、外した画像を件から外して保存する", async () => {
+  const item: StockItem = {
+    ...stockSeed("a", "最初の指示", 0),
+    kind: "question",
+    images: ["img-1"],
+  };
+  const f = await fixture(conversationLines, "conversation", [item], imageUploads().api);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await promptView("質問");
+    await f.press("Escape", { key: "w", ctrlKey: true }, "j", "d");
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "貼った画像" })).toBeNull());
+    await f.press("Enter");
+    await waitFor(() => expect(f.api.edit).toHaveBeenCalledTimes(1));
+    expect(f.api.edit.mock.calls[0]).toEqual(["a", "最初の指示", []]);
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-096）スレッドの見出しに質問の画像を縮小で並べ、画像のファイルが見つからないときはその場所に「画像が見つかりません」を出す", async () => {
+  const { f, thread } = await openThread([], { images: ["img-1", "img-2"] });
+  try {
+    const head = within(thread).getByRole("region", { name: "スレッドの見出し" });
+    const pictures = within(head).getByRole("group", { name: "質問の画像" });
+    const buttons = within(pictures).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "質問の画像 1",
+      "質問の画像 2",
+    ]);
+    expect([...pictures.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual(
+      ["/api/conversations/c/images/img-1", "/api/conversations/c/images/img-2"],
+    );
+    await act(async () => {
+      fireEvent.error(buttons[0].querySelector("img")!);
+    });
+    expect(within(buttons[0]).getByText("画像が見つかりません", { exact: true })).toBeVisible();
+    expect(buttons[0].querySelector("img")).toBeNull();
+    expect(within(buttons[1]).queryByText("画像が見つかりません", { exact: true })).toBeNull();
+  } finally {
+    f.close();
+  }
 });
