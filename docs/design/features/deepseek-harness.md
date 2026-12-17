@@ -137,7 +137,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 - 一覧で、その接続先が使えない (`available` が偽) なら、実行を開かずに会話を `failed` (`error`) にする。止まった理由は「DeepSeek Harness で <API プロバイダーの名前> を使えません。キーが未設定か、DeepSeek Harness の設定にありません。」とする
 - `session/new`・`session/resume`・`session/set_config_option` が失敗したときも、会話を `failed` (`error`) にし、止まった理由に dsh のエラーの文を出す
 
-<!-- POC_NEEDED: id=dsh-ollama-cloud-tools, scope=Ollama Cloud の組み込みの接続先 (openai-responses) で、ツールの呼び出しとその結果を返す往復が動くこと, risk=medium, blocker=false -->
+開発者が `ollama-cloud` を定義していなければ、dsh 組み込みの Responses 形式 (`openai-responses`) を使う。`beam` はファイルの読み書きの結果を使って返答できた (FEASIBILITY.md「PoC 結果 > dsh-ollama-cloud-tools」)。
 
 ### 許可の扱い
 
