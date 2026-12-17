@@ -246,7 +246,7 @@ dsh のサブエージェントの記録は、fork の dsh が ACP の知らせ�
 
 | 知らせ (`_meta.acpSubagent` 付き) | 出す `AgentOutput` |
 | --- | --- |
-| `started` が付いた `tool_call` (回の始まり) | `background_task` (`running` は真、`type` は `local_agent`、`toolUseId` は `parentToolUseId`) と `subagent_started` (`uuid` は `<id>:subagent_started:<runId>`、`taskId` は `id`、`runId` は `runId`、`toolUseId` は `callId`、`background` は `parentToolUseId` が主の会話の `subagent` の `tool_use_id` なら真、そうでなければ偽、`description` は `description`、`subagentType` は `subagentType`、`prompt` は `prompt`) |
+| `started` が付いた `tool_call` (回の始まり) | `background_task` (`running` は真、`toolUseId` は `parentToolUseId`) と `subagent_started` (`uuid` は `<id>:subagent_started:<runId>`、`taskId` は `id`、`runId` は `runId`、`toolUseId` は `callId`、`background` は `parentToolUseId` が主の会話の `subagent` の `tool_use_id` なら真、そうでなければ偽、`description` は `description`、`subagentType` は `subagentType`、`prompt` は `prompt`) |
 | `started` も `ended` も付かない `agent_message_chunk`・`tool_call`・`tool_call_update` (回の途中) | 主の AI の知らせと同じ規則 (上の「ACP の出力の写し方」の表) で写し、`parentToolUseId` を `parentToolUseId` にする。`uuid` の前には `subagent:<id>:` を付ける |
 | `ended` が付いた `tool_call_update` (回の終わり) | `background_task` (`running` は偽) と `subagent_ended` (`uuid` は `<id>:subagent_ended:<runId>`、`taskId` は `id`、`runId` は `runId`、`status` は `ended.status`、`summary` は `ended.summary`、`usage` は `ended.usage` を `{ totalTokens: 0, toolUses, durationMs }` に写したもの、`tokens` は無し) |
 | ほかの知らせ | 何も出さない |
@@ -262,15 +262,15 @@ dsh のサブエージェントの記録は、fork の dsh が ACP の知らせ�
 - dsh は子の `tool/call` の数 (`toolUses`) と回の時間 (`durationMs`) を回ごとに数えて終わりの知らせに載せる。サブエージェントの詳細の区切りの行の「(所要時間 · ツール n 回)」は、この `usage` で出る。サブエージェントの一覧と詳細の先頭の「ツール n 回」は、`tool_use` の記録の数から出すので、子の `tool_call` を写した `tool_use` の数になる
 - 作業の統計のサブエージェントの種類の内訳は、`usage` にはよらず、回の記録 (`parent_tool_use_id` 付きの `tool_use` と `tool_result`) と `subagent_started`・`subagent_ended` の時刻から求める (`features/stats.md`「サブエージェントの中の内訳」)。時間の長い呼び出しと時間の長い回も並ぶ。終わりの知らせが来ない回は、前景の回なら起動したツールの結果の時刻を終わりにして数え、終わりの時刻が決まらない回は数えない (`features/stats.md`「サブエージェントの中の内訳」)
 - 利用量の画面のサブエージェントの行は、`tokens` (`subagent_ended` の使用トークン数) を持つ記録だけを数える (`features/project-settings.md`「利用量」)。dsh は `subagent_ended` に `tokens` を入れないので、dsh の会話のサブエージェントは利用量の画面に数えない
-- 転送に対応していない dsh では、子の回の始まりの知らせが届かないので、`subagent_started` を書かない。`subagent` ツールを `Agent` に写した起動の行が、`features/subagent.md`「サブエージェントの束ね方」の規則で 1 回目の始まりの行になり、一覧に状況「不明」で並ぶ。選んでも子の記録が無いので、表示には起動の行の結果 (`started subagent <名前>`) だけが出る
+- 転送に対応していない dsh では、子の回の始まりの知らせが届かないので、`subagent_started` を書かない。`subagent` ツールを `Agent` に写した起動の行は、`features/subagent.md`「サブエージェントの束ね方」の規則でどのサブエージェントにも属する記録が無い起動の行になるので、一覧には並ばない。会話の本文の起動の行はこれまでどおり出る。起動の行で Enter を押すと「このツールの実行では、サブエージェントが始まっていません」を出す
 - 子の回の終わりの知らせが来ないまま会話が止まったときは、ランナーは `subagent_ended` を書かない。状況は、`features/subagent.md`「回と状況」の表のとおりになる
   - 始まりの知らせを写した回 (`subagent_started` がある) は、その回の始まりより後にタスクも止まる点 (`features/subagent.md`「回と状況」) が来れば「止まった」になる。来ない回は「動作中」のまま残る
   - 前景の回 (`background` が偽の回) は、起動の結果の `tool_result` が届くと完了か失敗に決まる。`is_error` が真で、その後に会話の AI の発言もツールの実行も挟まずにタスクも止まる点があれば「止まった」になる (`features/subagent.md`「回と状況」)
-  - 始まりの知らせが来ていない回 (`subagent_started` が無い、転送に対応していない dsh の起動の行) は、状況を決めない。`stopped` の `reason` が `user` でも「不明」のまま残る
+  - 始まりの知らせが来ていない回 (`subagent_started` が無い、転送に対応していない dsh の起動の行) は、状況を決めない。`stopped` の `reason` が `user` でも「不明」のまま残る。転送に対応していない dsh の起動の行は一覧に並ばないので、一覧に状況が出るのは、記録は届くが始まりの知らせが来なかった回だけである
 - dsh の実行が止まるときに `tasks_stopped: true` を足すかは、`features/runtime.md`「バックグラウンドのタスクの数」の規則に従う。dsh のプロセスが落ちたとき (`reason` は `error`) は実行を閉じて書くので、`tasks_stopped: true` を足さない。割り込みが失敗して次の指示を受理できなかったときだけ足す
 
 決定: アプリは、dsh の `subagent` ツールを `Agent` に写し、子の記録は `_meta.acpSubagent` があるときだけ写す
-理由: サブエージェントの表示は、Claude Code の `Agent` (旧 `Task`) の起動の行と `parent_tool_use_id` 付きの記録を使う。dsh の記録を同じ形に写せば、一覧と表示の組み立てを変えずに済む。`_meta` が無い知らせは、これまでどおり主の AI の知らせとして写る。転送に対応していない dsh では、`subagent` の起動の行が一覧に「不明」で並び、子の記録は出ない
+理由: サブエージェントの表示は、Claude Code の `Agent` (旧 `Task`) の起動の行と `parent_tool_use_id` 付きの記録を使う。dsh の記録を同じ形に写せば、一覧と表示の組み立てを変えずに済む。`_meta` が無い知らせは、これまでどおり主の AI の知らせとして写る。転送に対応していない dsh では、`subagent` の起動の行に属する記録が無いので一覧には並ばず、子の記録も出ない
 採らなかった案: dsh 専用の一覧をアプリで別に作る (Claude Code と Codex の一覧と二重になり、画面と束ね方の規則が増える)。転送が無い dsh では `subagent` を `Agent` に写さない (dsh のツールの名前を決める規則が、知らせの有無で変わる)
 
 ### アプリのツール
@@ -477,7 +477,7 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 
 ## エッジケースの決定
 
-1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする。転送に対応していない dsh では、`subagent` ツールを `Agent` に写した起動の行が `features/subagent.md`「サブエージェントの束ね方」の規則で一覧に並び、状況は「不明」になる
+1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする。転送に対応していない dsh では、`subagent` ツールを `Agent` に写した起動の行に属する記録が無いので、`features/subagent.md`「サブエージェントの束ね方」の規則で一覧に並ばない。会話の本文の起動の行はこれまでどおり出る
 2. 上限・境界値: モデルの一覧の読み込みは 8 秒、1 回きりの呼び出しは 60 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする。DGX Spark の同時リクエストの上限は、アプリでは数えない (DESIGN.md「既知の制約」)。サブエージェントの依頼の文は `subagent_started` の `prompt` と同じく 16 KiB、最後の発言の `summary` は 64 KiB で切る (`features/runtime.md`「サブエージェントの記録」)
 3. エラー時に利用者へ見えるもの: dsh が起動できない、キーが無い、接続先が定義に無いときは、会話を `failed` (`error`) にし、止まった理由を出す (「API プロバイダーとモデルの写し方」)。記録した接続先の定義を `~/.dsh` から消すと、その会話は再開できず同じく失敗にする。開発者は会話の設定で API プロバイダーを選び直せる。画像を受けないモデルに画像を送ったときは、その番を失敗にする
 4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まりは、dsh の実行にも当たる。番が動いているあいだは `session/prompt` を送らない。API プロバイダーの変更は番が動いていないときだけ受ける (`features/agent.md`「会話の設定」)。ツールを並行して終えたときは `POST /dsh/reminders` が同時に複数届く。催促は `TimelineReminders` の数え方に従い、番の 1 回に 1 つにする。`sessionId` が実行のセッションと一致しない要求 (サブエージェントのセッションからのもの) は数えない
@@ -505,7 +505,7 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 | （US-094）計画を書かずにツールを実行し続ける DeepSeek Harness の会話では、ランナーが計画の催促を次の手順へ渡し、AI は計画を `timeline_tasks` に書く | 単体 |
 | （US-094）サブエージェントの記録を送る DeepSeek Harness では、AI がサブエージェントを起動して作業を任せると、サブエージェントの一覧にその作業が並び、選ぶと頼まれたこと・発言とツールの実行・報告が見える | 単体 |
 | （US-094）サブエージェントの記録を送る DeepSeek Harness でサブエージェントに作業を任せると、サブエージェントの一覧と詳細に、回の所要時間とツールの回数が出る | 単体 |
-| （US-094）サブエージェントの記録を送らない DeepSeek Harness では、起動したサブエージェントは一覧に状況が「不明」で並び、選んでも中身は出ない | 単体 |
+| （US-094）サブエージェントの記録を送らない DeepSeek Harness では、起動したサブエージェントは一覧に並ばず、会話の本文の起動の行はこれまでどおり出る | 単体 |
 
 E2E 対象動線: なし
 
