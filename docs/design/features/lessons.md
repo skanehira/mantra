@@ -44,7 +44,7 @@
 ### この機能の前提
 
 - 本書は、教訓と候補の持ち方、拾う会話の選び方、拾う AI とまとめる AI の入出力、教訓の状態、`GET /api/lessons` の正本である
-- 改善案の作り方・レビュー・反映・戻し、改善の設定 (止める・改善の AI のエージェント・個人の指示のリポジトリ・sukuna のプロジェクト)、開発者の却下・作り直しと AI の除外の記録から基準を直す案を作ることは `features/improvements.md` が持つ
+- 改善案の作り方・レビュー・反映・戻し、改善の設定 (止める・個人の指示のリポジトリ・sukuna のプロジェクト)、開発者の却下・作り直しと AI の除外の記録から基準を直す案を作ることは `features/improvements.md` が持つ
 - 教訓・候補・読んだ位置の記録は、ランナーだけが書く (`features/runtime.md`「書くプロセスの分担」)。画面のサーバーは読むだけである
 - 根拠に残すエージェント・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
 - AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとエージェントの決め方は `features/agent.md`「エージェントとモデルの選び方」に従う
@@ -416,7 +416,7 @@
 | 教訓・候補・読んだ位置のテーブル → lessons, lesson_candidates, lesson_scans | インフラ | `src/shared/db/schema.ts` | 足す |
 | `turn_end` の `agent` の形 | 共有 | `src/shared/events.ts` | 足す |
 | 番の終わりに `agent` を書く。実行が最後に受けた `init` のモデルと effort を実行ごとに持ち続け、番の終わりの記録を作る処理 (turnEndEvents) で写す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 改善の設定と回の状態の形 (`improvement_enabled`・`improvement_agent`・`personal_repository`・`personal_paths`・`improvement_state`)。`improvement_agent` が無いときのエージェントの決め方 (解除していないプロジェクトの `agent` のうち `claude` と `codex` だけを数えて多いもの、同数か無ければ `claude`。`features/improvements.md`「改善の設定」) | 共有 | `src/shared/settings/improvement.ts` | 作る |
+| 改善の設定と回の状態の形 (`improvement_enabled`・`personal_repository`・`personal_paths`・`improvement_state`)。改善の AI のエージェントの決め方 (全体の設定のエージェント。`dsh` なら `claude`。`features/improvements.md`「改善の設定」) | 共有 | `src/shared/settings/improvement.ts` | 作る |
 | 拾う AI とまとめる AI の入出力の Zod のスキーマ、`GET /api/lessons` の応答の形 | 共有 | `src/shared/api/lessons.ts` | 作る |
 | 教訓の状態と改善案の対象の求め方。画面のサーバー (`GET /api/lessons`) とランナー (回) の両方から使う | 共有 | `src/shared/lessons/status.ts` | 作る |
 | 拾う会話の選び方、読む範囲、まとめる AI の出力の検査 | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 作る |

@@ -1327,7 +1327,6 @@ const FIELDS = {
   ハーネス: { type: "text", allowEmpty: true },
   /* 改善の設定 (features/improvements.md「改善の設定」) */
   改善: { type: "toggle", options: opts("動かす", "止める") },
-  "改善の AI": { type: "choice", options: opts(["claude", "Claude Code"], ["codex", "Codex"]) },
   個人の指示のリポジトリ: { type: "text", allowEmpty: true },
   個人の指示の対象のパス: { type: "text", allowEmpty: true },
   "sukuna のプロジェクト": { type: "choice", options: opts(["", "選ばない"], "shop-api", "sukuna") },
@@ -1350,7 +1349,7 @@ const FIELDS = {
   優先度: { type: "choice", options: opts("高", "中", "低", "なし") },
   "merge 前の確認": { type: "choice", options: opts("する", "しない") },
 };
-const CONF0 = { "sukuna のプロジェクト": "sukuna", エージェント: "claude", "API プロバイダー": "", "DeepSeek Harness": "/Users/me/dev/deepseek-harness", モデル: "opus", 許可の扱い: "bypassPermissions", 自動で処理する段階: ["精査", "設計", "実装"], 実装の同時実行: 5, merge: "自動", 設計書の反映のしかた: "直接", 名前: "shop-api", パス: "/Users/me/src/shop-api", "GitHub を使う": "使う", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 改善: "動かす", "改善の AI": "claude", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
+const CONF0 = { "sukuna のプロジェクト": "sukuna", エージェント: "claude", "API プロバイダー": "", "DeepSeek Harness": "/Users/me/dev/deepseek-harness", モデル: "opus", 許可の扱い: "bypassPermissions", 自動で処理する段階: ["精査", "設計", "実装"], 実装の同時実行: 5, merge: "自動", 設計書の反映のしかた: "直接", 名前: "shop-api", パス: "/Users/me/src/shop-api", "GitHub を使う": "使う", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
 const FORM0 = { 題名: "在庫の引き当てを追加する", 本文: "## 背景\n予約の作成時に在庫を引き当てる。\n\n- 期限は `30 分`", 親: "#40", 依存: "", 優先度: "高", "merge 前の確認": "しない" };
 const shownOf = (name, value) => {
   const f = FIELDS[name];
@@ -3376,7 +3375,6 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     part("改善","閉じた会話から教訓を拾い、改善案を作ります。",[
       row("改善",<div className="pr-control" data-sketch-change="improvements:改善の設定"><button className="pr-switch" role="switch" aria-checked={conf.改善==="動かす"} data-focus="改善" onClick={()=>update("改善",conf.改善==="動かす"?"止める":"動かす")}><i/>{conf.改善}</button>
         <span className="pr-secondary">毎日 04:00 (最終: 今日 04:00)</span>{improvementError&&<span role="status" className="text-wait">最後の回の失敗: 作業場所を作れませんでした (skanehira/dotfiles): リポジトリを取得できません</span>}</div>,"動かす 止める"),
-      row("改善の AI",choice("改善の AI"),conf["改善の AI"]),
       row("個人の指示のリポジトリ",text("個人の指示のリポジトリ"),conf.個人の指示のリポジトリ),
       row("個人の指示の対象のパス",text("個人の指示の対象のパス"),conf.個人の指示の対象のパス),
       row("sukuna のプロジェクト",choice("sukuna のプロジェクト"),conf["sukuna のプロジェクト"])

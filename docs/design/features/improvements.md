@@ -44,7 +44,7 @@
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
-| 改善の設定 (止める、改善の AI のエージェント、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) | 契約 | 状態機械: 値を保存して次の回から使うだけで、移り変わる状態を持たない |
+| 改善の設定 (止める、個人の指示のリポジトリと対象のパス、sukuna のプロジェクト) | 契約 | 状態機械: 値を保存して次の回から使うだけで、移り変わる状態を持たない |
 | 改善案の形 (差分の改善案と、issue の下書きの改善案) | デシジョンテーブル | 状態機械: どちらの形にするかは直す先だけで決まり、形ごとに作り方・反映・画面の出し方が分かれる |
 | 基準を直す案を作る (判断の記録を段ごとに数える → AI が issue の下書きを作る) | シーケンス、デシジョンテーブル | 状態機械: 回の手順の 1 つとして毎回同じ順で進む。案を作るかは、段ごとのたまった件数と、前の案の状態の組で決まる |
 | 案を作る前の AI の確かめ (除外の理由・教訓への影響・除外の形の検査) | デシジョンテーブル、契約 | 状態機械: 除外するかは AI の出力と直す先・根拠のプロジェクトの組で 1 回決まり、改善案の状態の移り変わりは「改善案の持ち方と状態」の表が持つ |
@@ -191,7 +191,7 @@
 
 - 本書は、改善案の持ち方と状態、改善案を作る手順、基準を直す案を作る手順、反映の手順、見張りの判定、改善の設定、`/api/improvements` と `/api/settings/improvement` の正本である
 - 教訓の持ち方・状態・回 (毎日・急ぎ・手動) は `features/lessons.md` が持つ。改善案を作る手順、基準を直す案を作る手順、見張りは、その回の手順 4、5、6 として動く
-- 改善案と改善の状態の記録はランナーが書く。改善の設定 (`improvement_enabled`・`improvement_agent`・`personal_repository`・`personal_paths`・`sukuna_project`) は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
+- 改善案と改善の状態の記録はランナーが書く。改善の設定 (`improvement_enabled`・`personal_repository`・`personal_paths`・`sukuna_project`) は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - 反映の Git の操作と失敗の文は、本書「反映の手順」が正本である
 - 差分の形と表示は、設計の差分 (`features/design-review.md`「GET `/api/issues/:id/design`」の `files`) と同じにする
 - 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--detail`、`pc-improvements--confirm`、`pc-improvements--select`、`pc-improvements--batch-confirm`、`pc-improvements--failed`、`pc-improvements--revert`、`pc-improvements--round`、`pc-improvements--empty`、`pc-improvements--reject`、`pc-improvements--issue`、`pc-improvements--criteria`、`pc-settings--improvement`、`phone-inbox`、`phone-improvements`、`phone-improvements--select`、`phone-improvements--round`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--regenerate`、`phone-improvement--revert`、`phone-improvement--reject`、`phone-improvement--issue` を手本にする
@@ -205,7 +205,6 @@
 | 行 | 形 | `settings` のキー | 既定 |
 | --- | --- | --- | --- |
 | 改善 | 切り替え (動かす / 止める)。右に「毎日 04:00 (最終: <`lastFullStartedAt` の時刻>)」を出し、最後の回に失敗があれば、その右に続けて wait の色で「最後の回の失敗: <`lastError`>」を出す | `improvement_enabled` (真偽)、`improvement_state` (下の形) | 動かす |
-| 改善の AI | 選択肢 (Claude Code / Codex) | `improvement_agent` | 空 (下の決め方で選ぶ) |
 | 個人の指示のリポジトリ | 値の欄。書ける形はハーネスのリポジトリと同じ 3 つ (`features/harness.md`「ハーネスの設定」) | `personal_repository` | 空 (個人の指示を直す先にしない) |
 | 個人の指示の対象のパス | 値の欄。リポジトリの最上位からのパスを `,` で区切る (例: `agents/`) | `personal_paths` | 空 (リポジトリ全体) |
 | sukuna のプロジェクト | 選択肢。登録したプロジェクトの名前と「選ばない」。表示中のワークスペースで絞らない。選んだプロジェクトの登録を解除していれば「選ばない」と出す。sukuna 自身を直す issue を、このプロジェクトに作る | `sukuna_project` (プロジェクトの ID) | 空 (sukuna 自身を直す先にしない) |
@@ -242,8 +241,8 @@ type ImprovementState = {
 
 - 急ぎの回は基準を見直さず、見張らないので、`criteria` と `watch` を書かない。回の手順の順と、どの回でどの手順を飛ばすかは `features/lessons.md`「回」に従う
 
-- `improvement_agent` が無いときは、解除していないプロジェクトの `agent` のうち `claude` と `codex` だけを数え、多いものを使う。同数か、数えるプロジェクトが無ければ `claude` を使う。改善の AI に DeepSeek Harness (`dsh`) は使わない (`features/agent.md`「中くらいのモデルと大きいモデル」)。Codex だけを入れた環境でも、設定せずに動く (BR-130)。設定の画面の「改善の AI」には、この決め方で選んだエージェントを出す
-- 教訓を拾うとき、まとめるとき、改善案を作るとき、ハーネスの差分を検査するときに「改善の AI」のエージェントを使う。モデルは `features/agent.md`「エージェントとモデルの選び方」に従う
+- 改善の AI のエージェントは、全体の設定のエージェント (`settings.default_agent`、`features/agent.md`「全体の設定からプロジェクトの値を求める」で求めた値) を使う。求めた値が DeepSeek Harness (`dsh`) のときは、Claude Code (`claude`) にする。改善の AI に DeepSeek Harness は使わない (`features/agent.md`「中くらいのモデルと大きいモデル」)。Codex だけを入れた環境でも、設定せずに動く (BR-130)
+- 教訓を拾うとき、まとめるとき、改善案を作るとき、ハーネスの差分を検査するときに、このエージェントを使う。モデルは `features/agent.md`「エージェントとモデルの選び方」に従う
 - 個人の指示のリポジトリが空なら、`target` が `personal` の教訓の改善案を作らない (台帳に残す)
 - ハーネスのリポジトリが空なら、`target` が `harness` の教訓の改善案を作らない
 - sukuna のプロジェクトが空か、選んだプロジェクトの登録を解除していれば、`target` が `sukuna` の教訓の改善案も、基準を直す案も作らない (台帳と判断の記録に残す)。選んだプロジェクトの登録を解除する前に作った issue の下書きの改善案の反映は 409 にする (「反映の手順」)
@@ -1070,9 +1069,9 @@ PC とスマホの一覧では、複数の改善案にチェックを付けて�
 
 ### `GET /api/settings` の `improvement` と、PUT `/api/settings/improvement`
 
-`GET /api/settings` の応答に、`improvement: { enabled, agent, agentSaved, personalRepository, personalPaths, sukunaProject, state }` を足す (`sukunaProject` は選んだプロジェクトの ID か `null`) (`state` は上の `ImprovementState`)。`agent` は、保存した値が無ければ「改善の設定」の決め方で選んだエージェントにする。保存した値があるかは `agentSaved` (真偽) で返す。
+`GET /api/settings` の応答に、`improvement: { enabled, personalRepository, personalPaths, sukunaProject, state }` を足す (`sukunaProject` は選んだプロジェクトの ID か `null`) (`state` は上の `ImprovementState`)。
 
-PUT の本文は `{ "enabled": boolean, "agent": "claude" | "codex" | null, "personalRepository": string, "personalPaths": string, "sukunaProject": string | null }`。`agent` の `null` は、保存した値を消し、「改善の設定」の決め方に戻す。設定の画面は、開発者が「改善の AI」を選び直したときだけ値を送り、ほかの行を保存するときは `GET /api/settings` で読んだ保存の値 (無ければ `null`) を送る。
+PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalPaths": string, "sukunaProject": string | null }`。`agent` の欄は持たない (改善の AI のエージェントは全体の設定のエージェントを使う。上と「改善の設定」)。本文に知らない項目があれば 400 `invalid_input` にする。旧版の画面が送る `agent` は受け付けない。旧版が保存した `settings` の `improvement_agent` の値は読まない。マイグレーションでも消さず、そのまま残す (読む処理と書く処理を消すだけにしたいため)。
 
 - `personalRepository` は空か、ハーネスのリポジトリと同じ 3 つの形 (500 文字まで) に限る。違えば 400 `invalid_input`
 - `personalPaths` は `,` で区切った相対パスで、`..` を含むものと `/` で始まるものは 400
@@ -1150,7 +1149,7 @@ PUT の本文は `{ "enabled": boolean, "agent": "claude" | "codex" | null, "per
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
 | 改善案のテーブル → improvements | インフラ | `src/shared/db/schema.ts` | 足す |
-| 改善の設定の PUT の本文の形と検査 | 共有 | `src/shared/settings/improvement.ts` | 足す |
+| 改善の設定の PUT の本文の形と検査、改善の AI のエージェントの決め方 (全体の値が `dsh` なら `claude`) | 共有 | `src/shared/settings/improvement.ts` | 足す |
 | `GET /api/settings` の応答の `improvement` の形 | 共有 | `src/shared/settings/settings-schema.ts` | 足す |
 | 差分の形、`/api/improvements` の入出力の形、`watch_result` の形 | 共有 | `src/shared/api/improvements.ts` | 作る |
 | ランナーの口 (反映・却下・作り直し・手動の回) と、知らせ `improvement` の形 | 共有 | `src/shared/ipc.ts` | 足す |
@@ -1184,7 +1183,7 @@ PUT の本文は `{ "enabled": boolean, "agent": "claude" | "codex" | null, "per
 | `/improvements` と `/improvements/<識別子>` の URL を読み書きする | ドメイン | `src/front/lib/routes.ts` | 足す |
 | 主のウィンドウに改善案の画面を開く | UI | `src/front/desktop.tsx` | 足す |
 | 左のツリーの下部に固定した「改善案」と件数。配信の `improvements` を購読して読み直す | UI | `src/front/components/tree.tsx` | 足す |
-| 設定の画面の「全体」タブの「改善」の 4 項目と、「改善」の項目の回の時刻と失敗の理由 (`PUT /api/settings/improvement`) | UI | `src/front/pages/settings.tsx` | 足す |
+| 設定の画面の「全体」タブの「改善」の 4 項目 (改善・個人の指示のリポジトリ・個人の指示の対象のパス・sukuna のプロジェクト)と、「改善」の項目の回の時刻と失敗の理由 (`PUT /api/settings/improvement`) | UI | `src/front/pages/settings.tsx` | 足す |
 | スマホの改善案の一覧と詳細、教訓をまとめる回の行 (回の状態の読み直しと `POST /api/improvements/round`)、差分のファイルの開閉、却下と作り直しのシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 作る |
 | スマホの一覧のタブの「改善案 n 件」の行。配信の `improvements` を購読して読み直す | UI | `src/front/phone/screens/ListScreens.tsx` | 足す |
 | スマホの URL から改善案の画面への振り分け | UI | `src/front/phone/routes.ts`、`src/front/phone/PhoneApp.tsx` | 足す |
@@ -1275,7 +1274,7 @@ PUT の本文は `{ "enabled": boolean, "agent": "claude" | "codex" | null, "per
 | （US-089）反映から 7 日たって、反映の前後 7 日の自動フローの指標が悪くなっていると、戻す改善案ができる | 単体 |
 | （US-089）個人の指示の対象のパスの外を変える差分は、改善案にならない | 単体 |
 | （US-089）既定ブランチが改善案の後に進んでいても、ぶつからなければ取り込んで反映し、ぶつかれば失敗の理由が出る | 結合 |
-| （US-089）改善の AI に Claude Code を選ぶと、教訓を拾う AI は sonnet、まとめる AI と改善案を作る AI は opus で動く | 単体 |
+| （US-089）全体の既定エージェントを Claude Code にしたとき、教訓を拾う AI は sonnet、まとめる AI と改善案を作る AI は opus で動く。全体の既定エージェントが DeepSeek Harness のときは、改善の AI は Claude Code で動く | 単体 |
 | （US-089）設定の画面で改善を止めると、次の毎日の回は教訓を拾わず改善案も作らない | 結合 |
 | （US-089）改善案の画面で今すぐまとめるを押すと、毎日の回を待たずに回が始まる | 結合 |
 | （US-089）急ぎの回でまとめられた教訓が改善案の対象なら、その回で改善案ができる | 結合 |
