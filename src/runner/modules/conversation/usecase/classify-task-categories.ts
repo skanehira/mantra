@@ -1,6 +1,6 @@
 import type { TimelineEntry } from "../../../../shared/progress/schema";
 import { replayTaskSpans } from "../../../../shared/progress/timeline-replay";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import type { TaskCategory } from "../../../../shared/stats/categories";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
@@ -15,7 +15,7 @@ export type SavedCategory = { title: string; category: TaskCategory | null; fail
 export type PlannedConversation = {
   id: string;
   kind: ConversationKind;
-  provider: Provider;
+  agent: Agent;
   journal: readonly TimelineEntry[];
 };
 export type CategoryTarget = {
@@ -24,7 +24,7 @@ export type CategoryTarget = {
   title: string;
   parentTitle: string | null;
   kind: ConversationKind;
-  provider: Provider;
+  agent: Agent;
   failures: number;
 };
 export type CategoryResult = {
@@ -66,7 +66,7 @@ export function classificationTargets(
           title: span.title,
           parentTitle: span.parentTitle,
           kind: conversation.kind,
-          provider: conversation.provider,
+          agent: conversation.agent,
           failures: same ? row.failures : 0,
         },
       ];
@@ -75,11 +75,11 @@ export function classificationTargets(
 }
 
 export function batches(targets: readonly CategoryTarget[]): CategoryTarget[][] {
-  const byProvider = new Map<Provider, CategoryTarget[]>();
+  const byAgent = new Map<Agent, CategoryTarget[]>();
   for (const target of targets)
-    byProvider.set(target.provider, [...(byProvider.get(target.provider) ?? []), target]);
+    byAgent.set(target.agent, [...(byAgent.get(target.agent) ?? []), target]);
   const list: CategoryTarget[][] = [];
-  for (const group of byProvider.values())
+  for (const group of byAgent.values())
     for (let index = 0; index < group.length; index += batchSize)
       list.push(group.slice(index, index + batchSize));
   return list.slice(0, callLimit);
@@ -108,7 +108,7 @@ export function createTaskCategoryClassifier(deps: {
       });
       const result = await Promise.race([
         agent.complete({
-          provider: batch[0]!.provider,
+          agent: batch[0]!.agent,
           model: "small",
           purpose: "task_category",
           title: "タスクの分類を振り分ける",

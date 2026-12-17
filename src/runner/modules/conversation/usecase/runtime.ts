@@ -132,7 +132,7 @@ type ConversationPart =
   | "stage"
   | "timeline"
   | "title";
-import { providerPrompt, switchProvider } from "./switch-provider";
+import { agentPrompt, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
 
 export type RuntimeOptions = {
@@ -169,7 +169,7 @@ export type SendInput = {
   text: string;
   images: string[];
   clientId?: string;
-  expectedProviderRevision?: number;
+  expectedAgentRevision?: number;
   interrupt?: boolean;
   origin: Origin;
   timelineComments?: TimelineInputComment[];
@@ -239,7 +239,7 @@ type BackgroundPlan = {
 
 const flowKinds: readonly string[] = ["triage", "design", "impl"];
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
-type Execution = Pick<OpenParams, "model" | "permissionMode" | "provider"> & {
+type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
   cwd: string;
@@ -615,7 +615,7 @@ export class ConversationRuntime {
     );
     this.scheduleBackgroundTimer(id);
   }
-  providerSwitchBusy(id: string): boolean {
+  agentSwitchBusy(id: string): boolean {
     const execution = this.executions.get(id);
     const held = this.background.get(id)?.state;
     return Boolean(
@@ -668,7 +668,7 @@ export class ConversationRuntime {
   deliverQueue = deliverQueue.bind(this);
   start = start.bind(this);
   send = send.bind(this);
-  switchProvider = switchProvider.bind(this);
+  switchAgent = switchAgent.bind(this);
   renameTitle = renameTitle.bind(this);
   activeTurnSeq(id: string): number | undefined {
     const execution = this.executions.get(id);
@@ -688,7 +688,7 @@ export class ConversationRuntime {
     let settings: ReturnType<RunOptions["build"]>;
     let session: AgentSession;
     const reminders = new TimelineReminders();
-    const reports = new TimelineReports(c.id, c.provider, c.lastSeq, {
+    const reports = new TimelineReports(c.id, c.agent, c.lastSeq, {
       store: this.store,
       agent: this.options.agent,
       clock: this.options.clock,
@@ -705,7 +705,7 @@ export class ConversationRuntime {
         ...(resumeAt ? { resumeAt } : {}),
         ...settings,
         context: { conversationId: c.id, projectId: c.projectId, issueId: c.issueId },
-        ...(this.options.agent.supportsTimelineReminders?.(c.provider) && {
+        ...(this.options.agent.supportsTimelineReminders?.(c.agent) && {
           timeline: {
             requestStarted: () => reminders.requestStarted(),
             toolFinished: (tool) => {
@@ -759,7 +759,7 @@ export class ConversationRuntime {
       reports,
       reminders,
       cwd: c.cwd,
-      provider: c.provider,
+      agent: c.agent,
       model: settings.model,
       permissionMode: settings.permissionMode,
       worktreeId,
@@ -955,7 +955,7 @@ export class ConversationRuntime {
             (settings !== null &&
               (opened.model !== settings.model ||
                 opened.permissionMode !== settings.permissionMode ||
-                (opened.provider === "codex" &&
+                (opened.agent === "codex" &&
                   opened.harnessGeneration !== this.harnessGeneration))) ||
             opened.cwd !== (acceptance?.workspace?.path ?? c.cwd) ||
             opened.worktreeId !== (acceptance?.workspace?.id ?? worktreeId))
@@ -964,7 +964,7 @@ export class ConversationRuntime {
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
         const { includeQueued, queued, inputs, text, images, missingImages } = prepared.value;
-        const prompt = providerPrompt(this, id, text);
+        const prompt = agentPrompt(this, id, text);
         if (prompt.isErr()) return err(prompt.error);
         const hasStructuredComments = inputs.some((entry) => entry.timelineComments !== undefined);
         const legacyTexts = legacyDeliveryTexts(inputs);
@@ -1516,7 +1516,7 @@ export class ConversationRuntime {
           refusedInterrupt.message,
           { stoppedTasks: null },
         );
-        if (execution.provider === "codex") this.retireEndedExecution(id, execution);
+        if (execution.agent === "codex") this.retireEndedExecution(id, execution);
         return ok(undefined);
       });
       return;
@@ -1539,14 +1539,14 @@ export class ConversationRuntime {
       });
       return;
     }
-    if (execution.provider === "codex") {
+    if (execution.agent === "codex") {
       execution.question?.reject(new Error("Codex の実行は終了しました。"));
       delete execution.question;
       execution.permission?.resolve({ behavior: "deny", message: "Codex の実行は終了しました。" });
       delete execution.permission;
     }
     if (!failure) {
-      if (execution.provider === "codex") this.retireEndedExecution(id, execution);
+      if (execution.agent === "codex") this.retireEndedExecution(id, execution);
       return;
     }
     const { error } = failure;
@@ -1662,14 +1662,14 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "usage_windows") {
-      recordUsageWindowsEvent(this.usageWindows, execution.provider, output);
+      recordUsageWindowsEvent(this.usageWindows, execution.agent, output);
       return;
     }
     if (output.kind === "rate_limit") {
       execution.rate = output;
-      if (execution.provider === "claude")
+      if (execution.agent === "claude")
         recordRateLimit(this.store, output, this.options.clock.now());
-      recordRateLimitWindow(this.usageWindows, execution.provider, output);
+      recordRateLimitWindow(this.usageWindows, execution.agent, output);
       this.log(id, JSON.stringify(output.raw));
       return;
     }
@@ -1741,14 +1741,14 @@ export class ConversationRuntime {
           }
         },
       );
-      if (execution.provider === "claude") execution.harnessLoaded = false;
+      if (execution.agent === "claude") execution.harnessLoaded = false;
       recordTurnStatusLine(this.statusLineDeps, id, {
         end: output,
         context: execution.contextUsage ?? null,
         effort: execution.effort,
       });
       execution.contextUsage = null;
-      void this.usageQuery.afterTurn(execution.provider, execution.session, (message, error) =>
+      void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
         this.options.warn?.(
           { conversationId: id, issueId: this.store.get(id)?.issueId ?? null },
           message,
@@ -1866,7 +1866,7 @@ export class ConversationRuntime {
     normalCompletion: boolean,
   ): ConversationEvent[] {
     const harness = execution.harness;
-    const revision = this.store.providerRevision(id);
+    const revision = this.store.agentRevision(id);
     const inputSeq =
       normalCompletion && revision > 0 && execution.turnActive && execution.startSeq > revision
         ? execution.startSeq
@@ -1878,7 +1878,7 @@ export class ConversationRuntime {
             payload: {
               ...event.payload,
               agent: {
-                provider: execution.provider,
+                agent: execution.agent,
                 model: execution.actualModel ?? null,
                 effort: execution.effort ?? null,
               },
@@ -1969,11 +1969,11 @@ export class ConversationRuntime {
   ): Promise<Command[] | undefined> {
     const conversation = this.store.get(id);
     if (!conversation) return undefined;
-    const { projectId, provider } = conversation;
+    const { projectId, agent } = conversation;
     const commands = await execution.session.commands();
     if (execution.streamEnded || this.executions.get(id) !== execution) return undefined;
     if (execution.harnessGeneration === this.harnessGeneration)
-      this.options.commands?.remember(id, projectId, provider, commands);
+      this.options.commands?.remember(id, projectId, agent, commands);
     return commands;
   }
   harnessChanged(): void {
@@ -1983,8 +1983,8 @@ export class ConversationRuntime {
   async commands(id: string): Promise<Result<CommandsResult, CommandsError>> {
     const conversation = this.store.get(id);
     if (!conversation) return err({ code: "not_found", message: "会話がありません。" });
-    const { projectId, provider } = conversation;
-    const projectKey = `${provider}:${projectId}`;
+    const { projectId, agent } = conversation;
+    const projectKey = `${agent}:${projectId}`;
     const execution = this.executions.get(id);
     if (execution?.initialized && !execution.streamEnded) {
       const live = await this.rememberLiveCommands(id, execution).catch((error: unknown) => {
@@ -1993,7 +1993,7 @@ export class ConversationRuntime {
       });
       if (live) return ok({ commands: live, loading: false });
     }
-    const remembered = this.options.commands?.read(id, projectId, provider);
+    const remembered = this.options.commands?.read(id, projectId, agent);
     if (remembered) return ok({ commands: remembered, loading: false });
     const failure = this.commandFailures.get(projectKey);
     if (failure !== undefined) {
@@ -2010,7 +2010,7 @@ export class ConversationRuntime {
         .then(() =>
           this.options.agent.commands({
             cwd: conversation.cwd,
-            provider,
+            agent,
             ...(lease ? { harness: { path: lease.current.path } } : {}),
           }),
         )
@@ -2019,7 +2019,7 @@ export class ConversationRuntime {
         )
         .then((result) => {
           if (generation !== this.harnessGeneration) return;
-          if (result.isOk()) this.options.commands?.remember(id, projectId, provider, result.value);
+          if (result.isOk()) this.options.commands?.remember(id, projectId, agent, result.value);
           else this.commandFailures.set(projectKey, result.error.message);
         })
         .finally(() => {
@@ -2091,7 +2091,7 @@ export class ConversationRuntime {
       execution,
       request.fromSubagent === true,
       (accepted) => {
-        const revision = this.store.providerRevision(id);
+        const revision = this.store.agentRevision(id);
         const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
         this.recordAssistantOutput(id, accepted, [
           {
@@ -2120,7 +2120,7 @@ export class ConversationRuntime {
       execution,
       request.fromSubagent === true,
       (accepted) => {
-        const revision = this.store.providerRevision(id);
+        const revision = this.store.agentRevision(id);
         const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
         this.recordAssistantOutput(id, accepted, [
           {

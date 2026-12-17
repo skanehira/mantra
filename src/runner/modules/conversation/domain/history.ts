@@ -1,4 +1,4 @@
-import type { HandoffMessage } from "../../../../shared/conversation/provider-handoff";
+import type { HandoffMessage } from "../../../../shared/conversation/agent-handoff";
 
 export function historyExcerpt(message: HandoffMessage, offset = 0, length = 2_000) {
   const points = Array.from(message.text);

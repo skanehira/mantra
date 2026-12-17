@@ -115,7 +115,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       .run();
     f.conversation("ask", {
       title: "予約 API の壁打ち",
-      provider: "codex",
+      agent: "codex",
       cwd: "/p/.worktrees/try-cache",
       worktreeId: "wt",
       lastSeq: 3,
@@ -187,7 +187,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           status: "質問 1 件: 方針は?",
           lastActivityAt: 100,
           worktreeName: "try-cache",
-          provider: "codex",
+          agent: "codex",
         },
         {
           id: "untitled",
@@ -198,7 +198,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           status: "",
           lastActivityAt: 100,
           worktreeName: null,
-          provider: "claude",
+          agent: "claude",
         },
       ],
       issues: [

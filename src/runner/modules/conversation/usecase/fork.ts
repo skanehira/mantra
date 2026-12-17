@@ -1,6 +1,6 @@
 import { err, type Result } from "neverthrow";
 import { conflict, type ConversationRuntime, type DeliveryError } from "./runtime";
-import { providerFirstThreadMessage } from "../../../../shared/conversation/provider-switch";
+import { agentFirstThreadMessage } from "../../../../shared/conversation/agent-switch";
 import { withConversationAdmission } from "./start";
 
 export function fork(
@@ -10,9 +10,9 @@ export function fork(
   callerCancelled = () => false,
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
   return withConversationAdmission(this, id, "thread", callerCancelled, async (admitted) => {
-    const revision = this.store.providerRevision(id);
-    if (revision > 0 && !this.store.hasProviderTurn(id, revision))
-      return err(conflict(providerFirstThreadMessage));
+    const revision = this.store.agentRevision(id);
+    if (revision > 0 && !this.store.hasAgentTurn(id, revision))
+      return err(conflict(agentFirstThreadMessage));
     if (admitted.sessionId === null) return err(conflict());
     await this.restoreWorktree(id);
     const snapshot = this.store.readTimelineSnapshot((reader) => {
@@ -24,7 +24,7 @@ export function fork(
     const { parent, sessionId, inheritedTimeline } = snapshot;
     const forked = await this.options.agent.fork(sessionId, {
       dir: parent.cwd,
-      provider: parent.provider,
+      agent: parent.agent,
       ...(parent.codexImportTools && { codexImportTools: true }),
     });
     if (forked.isErr()) return err({ code: "internal", message: forked.error.message });

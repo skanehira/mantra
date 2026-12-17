@@ -168,7 +168,7 @@ it.each([
     });
     try {
       const result = await agent.complete({
-        provider: "codex",
+        agent: "codex",
         model: "small",
         purpose: "timeline_report",
         system: "要約する",
@@ -248,7 +248,7 @@ function usageTransport(
     if (method in replies) deliver({ id, result: replies[method] });
   });
   const params: OpenParams = {
-    provider: "codex",
+    agent: "codex",
     sessionId: "synthetic",
     resume: false,
     cwd: "/synthetic",

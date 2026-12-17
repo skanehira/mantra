@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { providerSchema, type Provider } from "./provider";
+import { agentSchema, type Agent } from "./agent";
 
 export const conversationStatusLineSchema = z.object({
   model: z.string().nullable(),
@@ -38,14 +38,14 @@ export const usageWindowsResponseSchema = z.object({
     claude: usageWindowsSchema.nullable(),
     codex: usageWindowsSchema.nullable(),
   }),
-  providers: z.array(providerSchema),
+  agents: z.array(agentSchema),
 });
 export type UsageWindowsResponse = z.infer<typeof usageWindowsResponseSchema>;
 export const emptyUsageWindowsResponse: UsageWindowsResponse = {
   windows: { claude: null, codex: null },
-  providers: [],
+  agents: [],
 };
-export const usageWindowsKeys: Record<Provider, string> = {
+export const usageWindowsKeys: Record<Agent, string> = {
   claude: "usage.windows",
   codex: "usage.windows.codex",
 };

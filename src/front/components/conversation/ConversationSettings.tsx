@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { providerNames, providerSchema, type Provider } from "../../../shared/provider";
-import { providerHandoffLimit } from "../../../shared/conversation/provider-handoff";
-import { providerFirstPromptMessage } from "../../../shared/conversation/provider-switch";
+import { agentNames, agentSchema, type Agent } from "../../../shared/agent";
+import { agentHandoffLimit } from "../../../shared/conversation/agent-handoff";
+import { agentFirstPromptMessage } from "../../../shared/conversation/agent-switch";
 import type { ConversationStore } from "../../lib/conversation/conversation-store";
 import { ConversationApiError } from "../../lib/conversation/api";
 import {
@@ -18,11 +18,11 @@ const heading = "会話の設定";
 export function ConversationSettingsButton({
   store,
   controller,
-  provider,
+  agent,
 }: {
   store: ConversationStore;
   controller: BufferController;
-  provider: Provider;
+  agent: Agent;
 }) {
   return (
     <button
@@ -32,7 +32,7 @@ export function ConversationSettingsButton({
       onMouseDown={(event) => event.stopPropagation()}
       onClick={() => openConversationSettings(store, controller)}
     >
-      {providerNames[provider]} · 会話の設定
+      {agentNames[agent]} · 会話の設定
     </button>
   );
 }
@@ -94,23 +94,23 @@ export function openConversationSettings(store: ConversationStore, controller: B
 
 export function ConversationSettings({ store }: { store: ConversationStore }) {
   const { data } = useSyncExternalStore(store.subscribe, store.snapshot);
-  const [choice, setChoice] = useState<{ provider: Provider; revision: number } | null>(null);
+  const [choice, setChoice] = useState<{ agent: Agent; revision: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!data) return null;
-  const { provider, providerSwitchBlocked } = data.conversation;
-  const revision = data.conversation.providerRevision ?? 0;
-  const selected = choice?.revision === revision ? choice.provider : provider;
-  const different = selected !== provider;
+  const { agent, agentSwitchBlocked } = data.conversation;
+  const revision = data.conversation.agentRevision ?? 0;
+  const selected = choice?.revision === revision ? choice.agent : agent;
+  const different = selected !== agent;
   const save = async () => {
-    if (!different || saving || providerSwitchBlocked) return;
+    if (!different || saving || agentSwitchBlocked) return;
     setSaving(true);
     setError(null);
     try {
-      await store.switchProvider(selected, revision);
+      await store.switchAgent(selected, revision);
     } catch (failure) {
       setError(
-        failure instanceof Error ? failure.message : "プロバイダーを切り替えられませんでした。",
+        failure instanceof Error ? failure.message : "エージェントを切り替えられませんでした。",
       );
     } finally {
       setSaving(false);
@@ -127,44 +127,44 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
         }}
       >
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor="conversation-provider" className="font-bold">
-            プロバイダー
+          <label htmlFor="conversation-agent" className="font-bold">
+            エージェント
           </label>
-          {providerSwitchBlocked ? (
-            <span id="conversation-provider">{providerNames[provider]}</span>
+          {agentSwitchBlocked ? (
+            <span id="conversation-agent">{agentNames[agent]}</span>
           ) : (
             <select
-              id="conversation-provider"
+              id="conversation-agent"
               className="min-h-11 min-w-32 rounded-md border border-line bg-ground px-2 disabled:opacity-60"
               value={selected}
               disabled={saving}
               onChange={(event) => {
                 setError(null);
-                setChoice({ provider: providerSchema.parse(event.currentTarget.value), revision });
+                setChoice({ agent: agentSchema.parse(event.currentTarget.value), revision });
               }}
             >
-              {providerSchema.options.map((value) => (
+              {agentSchema.options.map((value) => (
                 <option key={value} value={value}>
-                  {providerNames[value]}
+                  {agentNames[value]}
                 </option>
               ))}
             </select>
           )}
         </div>
-        {providerSwitchBlocked ? (
-          <p className="text-muted">{providerSwitchBlocked}</p>
+        {agentSwitchBlocked ? (
+          <p className="text-muted">{agentSwitchBlocked}</p>
         ) : (
           <>
             {different ? (
               <div className="space-y-2 leading-relaxed text-muted">
-                <p>次の指示から、選んだプロバイダーを使います。会話の履歴と作業場所は残ります。</p>
+                <p>次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。</p>
                 <p>
                   あなたと AI の直近の発言を、テキストで合計{" "}
-                  {providerHandoffLimit.toLocaleString("ja-JP")} 文字まで自動で引き継ぎます。新しい
-                  AI は必要に応じて、この会話の古い発言も検索できます。
+                  {agentHandoffLimit.toLocaleString("ja-JP")} 文字まで自動で引き継ぎます。新しい AI
+                  は必要に応じて、この会話の古い発言も検索できます。
                 </p>
-                {data.providerSwitchPreview?.handoff ? <p>{providerFirstPromptMessage}</p> : null}
-                {data.providerSwitchPreview?.discardsAnswers ? (
+                {data.agentSwitchPreview?.handoff ? <p>{agentFirstPromptMessage}</p> : null}
+                {data.agentSwitchPreview?.discardsAnswers ? (
                   <p>未回答の質問は履歴に残ります。書きかけの回答は破棄します。</p>
                 ) : null}
               </div>

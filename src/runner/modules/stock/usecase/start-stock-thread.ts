@@ -1,4 +1,4 @@
-import { providerFirstThreadMessage } from "../../../../shared/conversation/provider-switch";
+import { agentFirstThreadMessage } from "../../../../shared/conversation/agent-switch";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
 import type { Conversation } from "../../conversation/domain/conversation-store";
 import { activeStates, type ConversationRuntime } from "../../conversation/usecase/runtime";
@@ -10,9 +10,9 @@ import { cancelledStockSend, stockChanged, StockSendRefused } from "./stock-send
 type QuestionResult = StockSendResponse["questions"][number];
 
 export function canForkStockHistory(runtime: ConversationRuntime, source: Conversation): boolean {
-  const revision = runtime.store.providerRevision(source.id);
+  const revision = runtime.store.agentRevision(source.id);
   if (revision > 0)
-    return source.sessionId !== null && runtime.store.hasProviderTurn(source.id, revision);
+    return source.sessionId !== null && runtime.store.hasAgentTurn(source.id, revision);
   return (
     source.sessionId !== null &&
     runtime.store
@@ -49,8 +49,8 @@ export async function startStockThread(
       error: {
         code: "no_session",
         message:
-          runtime.store.providerRevision(source.id) > 0
-            ? providerFirstThreadMessage
+          runtime.store.agentRevision(source.id) > 0
+            ? agentFirstThreadMessage
             : "元の会話に AI の応答がまだ無いため、スレッドを始められません",
       },
     };
@@ -74,7 +74,7 @@ export async function startStockThread(
     const { parentActive, inheritedTimeline } = snapshot;
     const fork = await runtime.options.agent.fork(source.sessionId, {
       dir: source.cwd,
-      provider: source.provider,
+      agent: source.agent,
       ...(source.codexImportTools && { codexImportTools: true }),
     });
     if (fork.isErr()) return fail(fork.error.message);

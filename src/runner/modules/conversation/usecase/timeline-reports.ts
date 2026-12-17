@@ -1,6 +1,6 @@
 import { isTimelineWrite, replayTimeline } from "../../../../shared/progress/timeline-replay";
 import type { StoredEvent } from "../../../../shared/events";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import { formatTimelinePlan } from "../../../../shared/progress/timeline-format";
 import { readRecapReply } from "../../../../shared/progress/timeline-recap";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
@@ -13,11 +13,11 @@ const interval = 3 * 60_000;
 const timeout = 30_000;
 const recordsLimit = 10 * 1024;
 const omission = "（古い記録の一部を省略しました）";
-const providerFailureReasons = {
+const agentFailureReasons = {
   usage_limit: "利用枠切れ",
-  connection: "プロバイダーとの接続",
-  execution: "プロバイダーでの実行",
-  request_rejected: "プロバイダーによる要求の拒否",
+  connection: "エージェントとの接続",
+  execution: "エージェントでの実行",
+  request_rejected: "エージェントによる要求の拒否",
 };
 const system = [
   "資料に書かれた作業から、会話の概要と、前回の報告から進んだことを日本語でまとめ、次の形の JSON だけを返してください。",
@@ -150,13 +150,13 @@ export class TimelineReports {
   private failedAt?: number;
 
   private readonly id: string;
-  private readonly provider: Provider;
+  private readonly agent: Agent;
   private readonly openedAfter: number;
   private readonly deps: Dependencies;
 
-  constructor(id: string, provider: Provider, openedAfter: number, deps: Dependencies) {
+  constructor(id: string, agent: Agent, openedAfter: number, deps: Dependencies) {
     this.id = id;
-    this.provider = provider;
+    this.agent = agent;
     this.openedAfter = openedAfter;
     this.deps = deps;
   }
@@ -272,12 +272,12 @@ export class TimelineReports {
         `現在の計画:\n${plan}`,
         `今回の作業記録:\n${records}`,
       ];
-      phase = "プロバイダーによる生成";
+      phase = "エージェントによる生成";
       const aborted = new Promise<null>((resolve) =>
         controller.signal.addEventListener("abort", () => resolve(null), { once: true }),
       );
       const completion = agent.complete({
-        provider: this.provider,
+        agent: this.agent,
         model: "small",
         system,
         title: "タイムラインの定期レポート",
@@ -292,7 +292,7 @@ export class TimelineReports {
         return;
       }
       if (answer.isErr()) {
-        this.failure(answer.error.kind ? providerFailureReasons[answer.error.kind] : phase);
+        this.failure(answer.error.kind ? agentFailureReasons[answer.error.kind] : phase);
         return;
       }
       if (!answer.value.text.trim()) {

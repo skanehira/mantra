@@ -29,9 +29,9 @@ import { StockSession, type QuoteSources } from "./session";
 
 const designView = "issue-design";
 
-type Scope = Pick<Conversation, "id" | "title" | "issueId" | "providerRevision"> & {
+type Scope = Pick<Conversation, "id" | "title" | "issueId" | "agentRevision"> & {
   cwd?: string;
-  provider?: Conversation["provider"];
+  agent?: Conversation["agent"];
 };
 export function designMarks(stock: StockSession, lines: readonly LineInfo[]) {
   const paths = new Set(lines.flatMap(({ designDiff }) => (designDiff ? [designDiff.path] : [])));
@@ -71,8 +71,8 @@ export function createStockWorkspace({
   openFile,
   queuedId,
   lookup,
-  syncProvider,
-  refreshProvider,
+  syncAgent,
+  refreshAgent,
   prepareThread: prepareThreadSession,
   launchSeq,
   observeOverflow = observeOverflowOnScreen,
@@ -86,8 +86,8 @@ export function createStockWorkspace({
   subscribe: LifecycleFeed;
   subscribeThread(this: void, session: ConversationSession, reload: () => void): () => void;
   lookup?(this: void, id: string): Scope | undefined;
-  syncProvider?(this: void, id: string, error: unknown): Promise<void>;
-  refreshProvider?(this: void, id: string, revision?: number): Promise<void>;
+  syncAgent?(this: void, id: string, error: unknown): Promise<void>;
+  refreshAgent?(this: void, id: string, revision?: number): Promise<void>;
   queuedId(this: void, conversation: string, stockId: string): string | undefined;
   openFile(
     this: void,
@@ -135,7 +135,7 @@ export function createStockWorkspace({
         completion,
         {
           current: () => lookup?.(id) ?? scopes.get(id),
-          sync: (error) => syncProvider?.(id, error),
+          sync: (error) => syncAgent?.(id, error),
         },
         () => openSentThreads(stock),
       );
@@ -185,9 +185,9 @@ export function createStockWorkspace({
     leave();
     const stopReceiving = subscribe(`conversation:${value.id}`, (message) => {
       store.receive(message);
-      if (!message || message.type === "resync") void refreshProvider?.(value.id).catch(() => {});
-      else if (message.type === "event" && message.payload.type === "provider_changed")
-        void refreshProvider?.(value.id, message.seq).catch(() => {});
+      if (!message || message.type === "resync") void refreshAgent?.(value.id).catch(() => {});
+      else if (message.type === "event" && message.payload.type === "agent_changed")
+        void refreshAgent?.(value.id, message.seq).catch(() => {});
     });
     active = {
       id: value.id,

@@ -3,7 +3,7 @@ import type { Result } from "neverthrow";
 import type { z } from "zod";
 import type { questionsSchema } from "../../../../shared/events";
 
-import type { ModelInfo, Provider } from "../../../../shared/provider";
+import type { ModelInfo, Agent } from "../../../../shared/agent";
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {
@@ -38,7 +38,7 @@ export type AppTool = {
   ): Promise<{ text: string; isError: boolean }>;
 };
 export type OpenParams = {
-  provider: Provider;
+  agent: Agent;
   sessionId: string;
   resume: boolean;
   codexImportTools?: boolean;
@@ -59,7 +59,7 @@ export type OpenParams = {
   onPermission(req: PermissionRequest): Promise<PermissionDecision>;
 };
 export type CompleteParams = {
-  provider: Provider;
+  agent: Agent;
   model: "small" | "medium" | "large";
   system: string;
   prompt: string;
@@ -69,21 +69,21 @@ export type CompleteParams = {
 };
 export type Command = { name: string; description: string };
 export interface AgentPort {
-  supportsTimelineReminders?(provider: Provider): boolean;
+  supportsTimelineReminders?(agent: Agent): boolean;
   open(params: OpenParams): AgentSession;
   fork(
     sessionId: string,
-    opts: { dir: string; provider: Provider; codexImportTools?: boolean },
+    opts: { dir: string; agent: Agent; codexImportTools?: boolean },
   ): Promise<Result<{ sessionId: string }, AgentError>>;
   complete(
     params: CompleteParams,
   ): Promise<Result<{ text: string; inputTokens: number; outputTokens: number }, CompleteError>>;
   commands(params: {
     cwd: string;
-    provider: Provider;
+    agent: Agent;
     harness?: { path: string };
   }): Promise<Result<Command[], AgentError>>;
-  models(provider: Provider): Promise<Result<ModelInfo[], AgentError>>;
+  models(agent: Agent): Promise<Result<ModelInfo[], AgentError>>;
 }
 export interface AgentSession {
   readonly output: AsyncIterable<AgentOutput>;
@@ -232,13 +232,8 @@ export type AgentOutput =
     };
 
 export interface CommandCache {
-  remember(
-    conversationId: string,
-    projectId: string,
-    provider: Provider,
-    commands: Command[],
-  ): void;
+  remember(conversationId: string, projectId: string, agent: Agent, commands: Command[]): void;
   clear(): void;
   forget(conversationId: string): void;
-  read(conversationId: string, projectId: string, provider: Provider): Command[] | undefined;
+  read(conversationId: string, projectId: string, agent: Agent): Command[] | undefined;
 }

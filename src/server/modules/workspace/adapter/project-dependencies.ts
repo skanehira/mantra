@@ -6,9 +6,9 @@ import { err, ok } from "neverthrow";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { createGhRunner, type GhRunner } from "../../../../shared/gh/gh-runner";
-import { projectStopResponseSchema, providerModelsPath } from "../../../../shared/ipc";
+import { projectStopResponseSchema, agentModelsPath } from "../../../../shared/ipc";
 import { reserveProjectActivity } from "../../../../shared/project/sqlite-project-run-activity";
-import { providerModelsSchema } from "../../../../shared/provider";
+import { agentModelsSchema } from "../../../../shared/agent";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
 import { createProjectGithub } from "../../issue/adapter/gh-cli";
 import type { DirectoryEntry, DirectoryListing } from "../domain/path-candidates";
@@ -28,7 +28,7 @@ import {
   type ReadWait,
 } from "./directory-reader";
 
-const updateRunnerMessage = "ランナーを更新してから、プロバイダーを Codex に変更してください。";
+const updateRunnerMessage = "ランナーを更新してから、エージェントを Codex に変更してください。";
 const runnerError = z.object({
   error: z.object({ code: z.literal("runner_unavailable"), message: z.string() }),
 });
@@ -125,15 +125,13 @@ export function createProjectDependencies(
           });
     },
     notifications: options.notifications,
-    models: (provider) => options.runner().forward("GET", providerModelsPath(provider)),
-    async verifyProviderSupport() {
-      const response = await options
-        .runner()
-        .forward("GET", providerModelsPath("claude"), undefined, {
-          missingRouteMessage: updateRunnerMessage,
-        });
+    models: (agent) => options.runner().forward("GET", agentModelsPath(agent)),
+    async verifyAgentSupport() {
+      const response = await options.runner().forward("GET", agentModelsPath("claude"), undefined, {
+        missingRouteMessage: updateRunnerMessage,
+      });
       const body: unknown = await response.json().catch(() => undefined);
-      if (response.ok && providerModelsSchema.safeParse(body).success) return ok(undefined);
+      if (response.ok && agentModelsSchema.safeParse(body).success) return ok(undefined);
       if (response.status === 503)
         return err(runnerError.safeParse(body).data?.error ?? runnerUnavailable);
       return err({ code: "runner_unavailable", message: updateRunnerMessage });

@@ -414,8 +414,8 @@ export function SettingsForm({ controller, section, global, project, save }: For
     settingsPositionKey(controller.options.url ?? "/settings", controller.options.entry),
   );
   const projectName = section?.project?.name ?? "プロジェクト";
-  const provider = section?.fields.provider?.name ?? "settings.project.register";
-  const first = (tab: Tab) => (tab === "global" ? firstGlobal : provider);
+  const agent = section?.fields.agent?.name ?? "settings.project.register";
+  const first = (tab: Tab) => (tab === "global" ? firstGlobal : agent);
   const [remembered] = useState(() =>
     controller.options.restoringPosition === false
       ? undefined

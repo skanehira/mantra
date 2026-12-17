@@ -41,8 +41,8 @@ import { FakeHarnessGit } from "./harness-test-support";
 const source = "https://github.com/me/harness.git";
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
-const ended = (loaded: boolean, provider = "claude") => ({
-  agent: { provider, model: "fake", effort: provider === "codex" ? "high" : null },
+const ended = (loaded: boolean, agent = "claude") => ({
+  agent: { agent, model: "fake", effort: agent === "codex" ? "high" : null },
   subtype: "success",
   usage: {
     input_tokens: 0,
@@ -79,7 +79,7 @@ class TurnInitAgent extends ScriptedAgent {
       output,
       send: () => {
         if (this.turnsWithInit.shift()) {
-          if (params.provider === "codex") output.push({ kind: "effort", level: "high" });
+          if (params.agent === "codex") output.push({ kind: "effort", level: "high" });
           output.push({
             ...initOutput(params.sessionId),
             plugins: [{ name: "harness", path: params.harness!.path, version: "0.1.0" }],
@@ -286,7 +286,7 @@ it("Codex は実行を開いたときに読み込んだハーネスの版を次�
   const t = await startWithHarness(undefined, new TurnInitAgent([true, false]));
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id, name, path, default_branch, provider, workspace_id) VALUES ('p', 'Project', ?, 'main', 'codex', 'w')",
+      "INSERT INTO projects (id, name, path, default_branch, agent, workspace_id) VALUES ('p', 'Project', ?, 'main', 'codex', 'w')",
     )
     .run(home);
   const id = await t.chat("1 番目");

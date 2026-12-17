@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cliOpenConflictSchema, type CliWorkspace } from "../../../shared/conversation/cli-session";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import type { Provider } from "../../../shared/provider";
+import type { Agent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import { bufferDisclosure } from "../../buffer/line";
@@ -59,7 +59,7 @@ export class ResumePicker {
   private machine = initialResume;
   private readonly watches = new Set<() => void>();
   private readonly requests = new Map<ResumeSlot, AbortController>();
-  private readonly sourceCursors: Partial<Record<Provider, string | null>> = {};
+  private readonly sourceCursors: Partial<Record<Agent, string | null>> = {};
   private readonly all: Partial<Record<Source | "projects", ResumeCandidate[]>> = {};
   private readonly removed = new Set<string>();
   private stop: (() => void) | undefined;
@@ -226,7 +226,7 @@ export class ResumePicker {
   }
   private loadConversations() {
     void this.loadSukuna();
-    for (const provider of ["claude", "codex"] as const) void this.loadCli(provider);
+    for (const agent of ["claude", "codex"] as const) void this.loadCli(agent);
   }
   private loadSukuna() {
     const project = this.state.project!;
@@ -246,25 +246,25 @@ export class ResumePicker {
       this.projectMissing,
     );
   }
-  private loadCli(provider: Provider) {
+  private loadCli(agent: Agent) {
     const project = this.state.project!;
     return this.read(
-      provider,
+      agent,
       async (signal) => {
-        let cursor = this.sourceCursors[provider] ?? null;
+        let cursor = this.sourceCursors[agent] ?? null;
         const seen = new Set<string | null>();
         do {
           seen.add(cursor);
-          const page = await this.api.listCli(project.id, provider, cursor, signal);
+          const page = await this.api.listCli(project.id, agent, cursor, signal);
           signal.throwIfAborted();
           const combined = new Map(
-            (this.all[provider] ?? []).map((candidate) => [candidate.id, candidate]),
+            (this.all[agent] ?? []).map((candidate) => [candidate.id, candidate]),
           );
           for (const row of page.sessions)
-            combined.set(row.id, { ...row, title: row.title || noTitle, source: provider });
-          this.all[provider] = [...combined.values()];
+            combined.set(row.id, { ...row, title: row.title || noTitle, source: agent });
+          this.all[agent] = [...combined.values()];
           cursor = page.nextCursor;
-          this.sourceCursors[provider] = cursor;
+          this.sourceCursors[agent] = cursor;
           this.refreshCandidates();
           if (seen.has(cursor) && cursor !== null)
             throw new Error("CLI の候補のページが進みませんでした。");

@@ -1,4 +1,4 @@
-import { claudeModelList, type Provider } from "../../../../shared/provider";
+import { claudeModelList, type Agent } from "../../../../shared/agent";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { err, ok, type Result } from "neverthrow";
@@ -131,8 +131,8 @@ export class ScriptedAgent implements AgentPort {
     if (answer === "fail") return err({ message: "利用量の問い合わせに失敗しました。" });
     return ok(answer ?? { available: false, fiveHour: null, sevenDay: null });
   }
-  async models(provider: Provider) {
-    return ok(provider === "claude" ? claudeModelList : this.script.models);
+  async models(agent: Agent) {
+    return ok(agent === "claude" ? claudeModelList : this.script.models);
   }
   commands(_params: { cwd: string }): Promise<Result<Command[], AgentError>> {
     return Promise.resolve(ok(this.script.commands));
@@ -140,8 +140,8 @@ export class ScriptedAgent implements AgentPort {
   open(params: OpenParams): AgentSession {
     this.opened.push(params);
     const output = new AsyncQueue<AgentOutput>();
-    const codex = params.provider === "codex";
-    const session = this.script.sessions?.[params.provider] ?? this.script.session ?? fakeSession;
+    const codex = params.agent === "codex";
+    const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
     const pushInit = () =>
       output.push({
         kind: "init",
@@ -560,8 +560,7 @@ export class ScriptedAgent implements AgentPort {
         });
         const rule = this.script.rules.find(
           (r) =>
-            (r.provider === undefined || r.provider === params.provider) &&
-            new RegExp(r.match).test(text),
+            (r.agent === undefined || r.agent === params.agent) && new RegExp(r.match).test(text),
         );
         if (playing) {
           const inserted = (rule?.steps ?? this.script.fallback ?? []).filter(

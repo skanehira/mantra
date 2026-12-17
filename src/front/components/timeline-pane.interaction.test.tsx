@@ -20,7 +20,7 @@ const state: Snapshot = {
     title: "会話",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    agent: "claude",
     parentConversationId: null,
     cwd: "/work",
     worktree: null,

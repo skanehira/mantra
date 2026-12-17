@@ -30,7 +30,7 @@ export async function answer(
           e.payload.request_id === requestId &&
           (questionSeq === undefined || e.seq === questionSeq),
       );
-    if (question?.type !== "question" || question.seq <= this.store.providerRevision(id))
+    if (question?.type !== "question" || question.seq <= this.store.agentRevision(id))
       return err(conflict());
     const secret = new Set(question.payload.secret ?? []);
     const forRecord = Object.fromEntries(

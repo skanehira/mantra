@@ -2,7 +2,7 @@ import { useCallback, useRef, useSyncExternalStore, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- バッファの操作と配信の購読を画面の表示期間に登録する
 import { useEffect } from "react";
 import useSWR from "swr";
-import type { ModelInfo } from "../../../shared/provider";
+import type { ModelInfo } from "../../../shared/agent";
 import type { ProjectSettings } from "../../../shared/api/project";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import type { ServerMessage } from "../../../shared/ws";
@@ -88,7 +88,7 @@ function projectFields(
       field.onOpen = models.refresh;
       field.editScope = models.editScope;
     }
-    if (setting.key === "model" || setting.key === "provider") field.canEdit = models.canEdit;
+    if (setting.key === "model" || setting.key === "agent") field.canEdit = models.canEdit;
     fields[setting.key] = field;
   }
   fields.workspace = {
@@ -262,17 +262,17 @@ export function useProjectSection(
   const detailMissing = data?.project === null;
   const missing = selectedId !== null && (!id || detailMissing);
   const project = missing ? undefined : (data?.project ?? undefined);
-  const provider = project?.provider;
+  const agent = project?.agent;
   const {
     data: models,
     error: modelError,
     mutate: refreshModels,
-  } = useSWR(provider ? (["provider-models", provider] as const) : null, ([, selectedProvider]) =>
-    api.models(selectedProvider),
+  } = useSWR(agent ? (["agent-models", agent] as const) : null, ([, selectedAgent]) =>
+    api.models(selectedAgent),
   );
   const listErrorPrefix = "Codex のモデルの一覧を読めませんでした:";
   const modelListError =
-    provider === "codex" && modelError instanceof Error
+    agent === "codex" && modelError instanceof Error
       ? modelError.message.startsWith(listErrorPrefix)
         ? modelError.message
         : `${listErrorPrefix} ${modelError.message}`
@@ -372,18 +372,17 @@ export function useProjectSection(
         if (!sent) throw new Error(workspaces.savingNotice());
         return;
       }
-      if (project && name === `project.${project.id}.provider` && value === project.provider)
-        return;
+      if (project && name === `project.${project.id}.agent` && value === project.agent) return;
       const target = projectPatch(name, value);
       if (!target) return;
       const { id, patch } = target;
       if (selectedId !== null && selectedProjectId(projects.snapshot(), selectedId) !== id)
         throw new Error("プロジェクトが見つかりません");
-      if (patch.model === undefined && patch.provider === undefined) {
+      if (patch.model === undefined && patch.agent === undefined) {
         return updateProject(id, patch);
       }
       const saving = savingModelSettings.get(api) ?? new Set<string>();
-      if (saving.has(id)) throw new Error("プロバイダーかモデルを保存しています");
+      if (saving.has(id)) throw new Error("エージェントかモデルを保存しています");
       savingModelSettings.set(api, saving);
       saving.add(id);
       try {
@@ -419,7 +418,7 @@ export function useProjectSection(
       : [{ action: registerAction, label: registerTitle }],
     notes: [
       ...(data?.modelConfirmationFailed
-        ? ["プロバイダーを確認できませんでした。モデルを選び直してください。"]
+        ? ["エージェントを確認できませんでした。モデルを選び直してください。"]
         : []),
       ...(modelListError ? [modelListError] : []),
     ],

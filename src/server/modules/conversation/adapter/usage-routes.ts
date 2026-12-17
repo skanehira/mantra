@@ -66,7 +66,7 @@ export function createUsageDependencies(
               AND json_extract(prior.payload, '$.cost_usd') IS NOT NULL
               AND NOT EXISTS (
                 SELECT 1 FROM conversation_events AS boundary
-                WHERE boundary.conversation_id=prior.conversation_id AND boundary.type='provider_changed'
+                WHERE boundary.conversation_id=prior.conversation_id AND boundary.type='agent_changed'
                   AND boundary.seq > prior.seq AND boundary.seq < conversation_events.seq
               )
             ORDER BY prior.seq DESC LIMIT 1

@@ -21,11 +21,11 @@ export type LessonDependencies = {
   round?: { limit?: CompleteError };
 };
 
-const providerFailureReasons = {
+const agentFailureReasons = {
   usage_limit: "利用枠切れ",
-  connection: "プロバイダーに接続できませんでした。",
-  execution: "プロバイダーでの実行に失敗しました。",
-  request_rejected: "プロバイダーが要求を拒否しました。",
+  connection: "エージェントに接続できませんでした。",
+  execution: "エージェントでの実行に失敗しました。",
+  request_rejected: "エージェントが要求を拒否しました。",
 };
 
 const calls = {
@@ -105,7 +105,7 @@ export async function askLessons<T>(
       const result = await Promise.race([
         stopped,
         agent.complete({
-          provider: repo.provider(),
+          agent: repo.agent(),
           model,
           purpose,
           title,
@@ -119,7 +119,7 @@ export async function askLessons<T>(
         const { kind }: CompleteError = result.error;
         const failure = {
           kind,
-          message: kind ? providerFailureReasons[kind] : "プロバイダーの呼び出しに失敗しました。",
+          message: kind ? agentFailureReasons[kind] : "エージェントの呼び出しに失敗しました。",
         };
         if (failure.kind === "usage_limit" && deps.round) deps.round.limit ??= failure;
         return err(failure);

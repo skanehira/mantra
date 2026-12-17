@@ -1,7 +1,7 @@
 import type { StatsCall, StatsGroup, StatsItem, StatsResponse, StatsRow } from "../api/stats";
 import type { TimelineEntry } from "../progress/schema";
 import { replayTaskSpans, type PlanCall, type TaskSpan } from "../progress/timeline-replay";
-import type { Provider } from "../provider";
+import type { Agent } from "../agent";
 import { categoryName, pendingCategory, taskCategoryKeys, type TaskCategory } from "./categories";
 import {
   partKeys,
@@ -23,7 +23,7 @@ export type ClassifiedTask = { title: string; category: TaskCategory | null };
 export type StatsConversationInput = {
   id: string;
   title: string;
-  provider: Provider;
+  agent: Agent;
   journal: readonly TimelineEntry[];
   planCalls: ReadonlyMap<string, number>;
   classified: ReadonlyMap<string, ClassifiedTask>;
@@ -227,7 +227,7 @@ function agentRuns(
     const end = result.at;
     const list = windows.current(end) ? current : windows.previous(end) ? previous : null;
     if (!list || excludedOnly(started.at)) continue;
-    if (conversation.provider === "codex" || started.agentToolUseId === null) {
+    if (conversation.agent === "codex" || started.agentToolUseId === null) {
       if (list === current) noRecord++;
       continue;
     }

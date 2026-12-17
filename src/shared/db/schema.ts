@@ -10,7 +10,7 @@ import type {
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
-import type { Provider } from "../provider";
+import type { Agent } from "../agent";
 import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
@@ -76,7 +76,7 @@ export const projects = sqliteTable(
       .$type<PermissionMode>()
       .notNull()
       .default("bypassPermissions"),
-    provider: text("provider").$type<Provider>().notNull().default("claude"),
+    agent: text("agent").$type<Agent>().notNull().default("claude"),
     model: text("model"),
     designMergeMode: text("design_merge_mode").$type<DesignMergeMode>().notNull().default("direct"),
     autoStages: text("auto_stages", { mode: "json" })
@@ -111,7 +111,7 @@ export const conversations = sqliteTable(
     parentConversationId: text("parent_conversation_id"),
     title: text("title"),
     titleEditedAt: integer("title_edited_at"),
-    provider: text("provider").$type<Provider>().notNull().default("claude"),
+    agent: text("agent").$type<Agent>().notNull().default("claude"),
     sessionId: text("session_id"),
     codexImportTools: integer("codex_import_tools", { mode: "boolean" }).notNull().default(false),
     previousImportCwd: text("previous_import_cwd"),
@@ -146,7 +146,7 @@ export const cliSessionImports = sqliteTable(
   {
     id: text("id").primaryKey(),
     projectId: text("project_id").notNull(),
-    provider: text("provider").$type<Provider>().notNull(),
+    agent: text("agent").$type<Agent>().notNull(),
     sourceSessionId: text("source_session_id").notNull(),
     forkSessionId: text("fork_session_id"),
     conversationId: text("conversation_id"),
@@ -162,9 +162,9 @@ export const cliSessionImports = sqliteTable(
   },
   (table) => [
     uniqueIndex("cli_session_imports_active")
-      .on(table.projectId, table.provider, table.sourceSessionId)
+      .on(table.projectId, table.agent, table.sourceSessionId)
       .where(sql`${table.state} in ('preparing', 'forked', 'unknown', 'imported')`),
-    index("cli_session_imports_provider_fork").on(table.provider, table.forkSessionId),
+    index("cli_session_imports_agent_fork").on(table.agent, table.forkSessionId),
     index("cli_session_imports_conversation").on(table.conversationId),
   ],
 );
@@ -173,7 +173,7 @@ export const cliSessionWorkspaces = sqliteTable(
   "cli_session_workspaces",
   {
     projectId: text("project_id").notNull(),
-    provider: text("provider").$type<Provider>().notNull(),
+    agent: text("agent").$type<Agent>().notNull(),
     sourceSessionId: text("source_session_id").notNull(),
     worktreeId: text("worktree_id").notNull(),
     branch: text("branch").notNull(),
@@ -186,7 +186,7 @@ export const cliSessionWorkspaces = sqliteTable(
     }>(),
   },
   (table) => [
-    primaryKey({ columns: [table.projectId, table.provider, table.sourceSessionId] }),
+    primaryKey({ columns: [table.projectId, table.agent, table.sourceSessionId] }),
     uniqueIndex("cli_session_workspaces_worktree").on(table.worktreeId),
   ],
 );

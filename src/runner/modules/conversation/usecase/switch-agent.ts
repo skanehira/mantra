@@ -1,17 +1,17 @@
 import { err, ok } from "neverthrow";
 import { unavailableRunnerError } from "../../../../shared/ipc";
-import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/provider-handoff";
-import type { Provider } from "../../../../shared/provider";
+import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/agent-handoff";
+import type { Agent } from "../../../../shared/agent";
 import {
-  providerFirstPromptMessage,
-  providerSwitchClosed,
-} from "../../../../shared/conversation/provider-switch";
+  agentFirstPromptMessage,
+  agentSwitchClosed,
+} from "../../../../shared/conversation/agent-switch";
 import { conflict, InputRefused, type ConversationRuntime } from "./runtime";
 
-export function switchProvider(
+export function switchAgent(
   this: ConversationRuntime,
   id: string,
-  provider: Provider,
+  agent: Agent,
   expectedRevision: number,
   cancelled: () => boolean,
 ) {
@@ -23,22 +23,22 @@ export function switchProvider(
         const conversation = this.store.get(id);
         if (!conversation)
           throw new InputRefused({ code: "not_found", message: "会話が見つかりません。" });
-        const revision = this.store.providerRevision(id);
-        if (conversation.provider === provider) return { conversation, revision, changed: false };
+        const revision = this.store.agentRevision(id);
+        if (conversation.agent === agent) return { conversation, revision, changed: false };
         if (revision !== expectedRevision)
           throw new InputRefused(
-            conflict("プロバイダーが変更されました。現在の設定を確認してください。"),
+            conflict("エージェントが変更されました。現在の設定を確認してください。"),
           );
         if (this.closing || this.releases.has(id))
-          throw new InputRefused(conflict(providerSwitchClosed));
-        const blocked = this.store.providerSwitchBlocked(id, this.providerSwitchBusy(id));
+          throw new InputRefused(conflict(agentSwitchClosed));
+        const blocked = this.store.agentSwitchBlocked(id, this.agentSwitchBusy(id));
         if (blocked) throw new InputRefused(conflict(blocked));
         return { conversation, revision, changed: true };
       };
       const initial = read();
-      if (!initial.changed) return ok({ provider, provider_revision: initial.revision });
+      if (!initial.changed) return ok({ agent, agent_revision: initial.revision });
       const execution = this.executions.get(id);
-      if (execution?.provider === "codex" && !execution.streamEnded) {
+      if (execution?.agent === "codex" && !execution.streamEnded) {
         const background = await execution.session.backgroundTerminals?.();
         read();
         if (!background || background.isErr())
@@ -51,18 +51,18 @@ export function switchProvider(
         await this.closeExecution(id, execution);
       }
       const current = read();
-      if (!current.changed) return ok({ provider, provider_revision: current.revision });
+      if (!current.changed) return ok({ agent, agent_revision: current.revision });
       const [boundary] = this.record(
         id,
         [
           {
-            type: "provider_changed",
-            payload: { from: current.conversation.provider, to: provider },
+            type: "agent_changed",
+            payload: { from: current.conversation.agent, to: agent },
           },
         ],
         () => {
           read();
-          this.store.resetForProvider(id, provider);
+          this.store.resetForAgent(id, agent);
         },
         undefined,
         () => {
@@ -72,27 +72,27 @@ export function switchProvider(
       this.timers.cancel(id);
       this.options.commands?.forget(id);
       this.partsChanged(id, ["status_line", "answers"]);
-      return ok({ provider, provider_revision: boundary!.seq });
+      return ok({ agent, agent_revision: boundary!.seq });
     },
     cancelled,
   );
 }
 
 function pendingHandoff(runtime: ConversationRuntime, id: string) {
-  const revision = runtime.store.providerRevision(id);
-  return revision > 0 && !runtime.store.hasProviderTurn(id, revision)
+  const revision = runtime.store.agentRevision(id);
+  return revision > 0 && !runtime.store.hasAgentTurn(id, revision)
     ? runtime.store.historyMessages(id, revision)
     : [];
 }
 
-export function providerCommandBlocked(runtime: ConversationRuntime, id: string, text: string) {
+export function agentCommandBlocked(runtime: ConversationRuntime, id: string, text: string) {
   return text.trimStart().startsWith("/") && hasHandoffMessage(pendingHandoff(runtime, id));
 }
 
-export function providerPrompt(runtime: ConversationRuntime, id: string, text: string) {
+export function agentPrompt(runtime: ConversationRuntime, id: string, text: string) {
   if (text.trimStart().startsWith("/"))
-    return providerCommandBlocked(runtime, id, text)
-      ? err(conflict(providerFirstPromptMessage))
+    return agentCommandBlocked(runtime, id, text)
+      ? err(conflict(agentFirstPromptMessage))
       : ok({ text });
   const history = capHandoff(pendingHandoff(runtime, id));
   if (!history.length) return ok({ text });
@@ -102,6 +102,6 @@ export function providerPrompt(runtime: ConversationRuntime, id: string, text: s
         `${speaker}: ${truncated ? "… " : ""}${JSON.stringify(text)}`,
     )
     .join("\n");
-  const prefix = `別のプロバイダーとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は ${history[0]!.seq} です。\n\n${quotes}\n\n今回の指示:\n`;
+  const prefix = `別のエージェントとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は ${history[0]!.seq} です。\n\n${quotes}\n\n今回の指示:\n`;
   return ok({ text: prefix + text, instructionOffset: prefix.length });
 }

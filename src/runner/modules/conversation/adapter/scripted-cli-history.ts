@@ -1,5 +1,5 @@
 import type { CliMessage } from "../../../../shared/conversation/cli-session";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import {
   CliHistoryNotFound,
   type CliHistoryPort,
@@ -7,11 +7,11 @@ import {
 } from "../usecase/cli-history-port";
 
 export function scriptedCliHistories(
-  fixtures: (CliSessionMetadata & { provider: Provider; messages: CliMessage[] })[],
+  fixtures: (CliSessionMetadata & { agent: Agent; messages: CliMessage[] })[],
   id: () => string,
-): Record<Provider, CliHistoryPort> {
-  const history = (provider: Provider): CliHistoryPort => {
-    const sources = fixtures.filter((fixture) => fixture.provider === provider);
+): Record<Agent, CliHistoryPort> {
+  const history = (agent: Agent): CliHistoryPort => {
+    const sources = fixtures.filter((fixture) => fixture.agent === agent);
     const transcripts = new Map(sources.map(({ id, messages }) => [id, messages]));
     return {
       async list() {

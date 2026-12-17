@@ -61,7 +61,7 @@ it("ストック送信の準備は時計を使ってロックの解放を待ち�
     },
   });
   runner.sqlite.exec("BEGIN IMMEDIATE");
-  const preparing = prepare("c", { kinds: "all", expectedProviderRevision: 0 }, "new-operation");
+  const preparing = prepare("c", { kinds: "all", expectedAgentRevision: 0 }, "new-operation");
   try {
     expect(waits).toEqual([50]);
   } finally {

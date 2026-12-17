@@ -50,11 +50,11 @@ export function createConversation(store: ConversationStore, conversation: Conve
   const parent = conversation.parentConversationId
     ? store.get(conversation.parentConversationId)
     : null;
-  const provider =
+  const agent =
     conversation.kind === "thread" && parent
-      ? parent.provider
-      : store.projectOptions(conversation.projectId).provider;
-  store.create({ ...conversation, provider });
+      ? parent.agent
+      : store.projectOptions(conversation.projectId).agent;
+  store.create({ ...conversation, agent });
 }
 
 export async function start(
@@ -88,7 +88,7 @@ export async function start(
     issueId: input.issueId ?? null,
     parentConversationId: input.parentConversationId ?? null,
     title: input.title,
-    provider: parent?.provider ?? this.store.projectOptions(input.projectId).provider,
+    agent: parent?.agent ?? this.store.projectOptions(input.projectId).agent,
     sessionId: input.sessionId ?? null,
     ...(input.codexImportTools && { codexImportTools: true }),
     cwd: input.cwd,

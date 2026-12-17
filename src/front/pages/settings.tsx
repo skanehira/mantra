@@ -133,13 +133,13 @@ export function SettingsPage({
         const key = name.slice(improvementPrefix.length);
         return store.saveImprovement({
           enabled: key === "enabled" ? value === true || value === "true" : saved.enabled,
-          provider:
-            key === "provider"
+          agent:
+            key === "agent"
               ? value === "codex"
                 ? "codex"
                 : "claude"
-              : saved.providerSaved
-                ? saved.provider
+              : saved.agentSaved
+                ? saved.agent
                 : null,
           personalRepository:
             key === "personalRepository" ? String(value).trim() : saved.personalRepository,
@@ -295,10 +295,10 @@ export function SettingsPage({
         {
           label: "改善の AI",
           field: {
-            name: `${improvementPrefix}provider`,
+            name: `${improvementPrefix}agent`,
             label: "改善の AI",
             type: "choice",
-            value: settings.improvement.provider,
+            value: settings.improvement.agent,
             options: [
               { value: "claude", label: "Claude Code" },
               { value: "codex", label: "Codex" },
@@ -393,7 +393,7 @@ export function SettingsPage({
         {
           heading: "AI の実行",
           description: "次に開始または再開する会話と自動フローに適用します。",
-          rows: ["provider", "model", "permissionMode"].map(field),
+          rows: ["agent", "model", "permissionMode"].map(field),
         },
         {
           heading: "自動フロー",

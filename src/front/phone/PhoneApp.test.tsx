@@ -472,7 +472,7 @@ it("スマホでは利用枠の戻る時刻が過ぎると、一覧と会話の�
     conversation: { subscribe: () => () => {}, snapshot: () => null },
     subscribeApp: () => () => {},
     fetchWindows: async () => ({
-      providers: ["claude"],
+      agents: ["claude"],
       windows: {
         claude: {
           fiveHour: { percent: 25, resetsAt: time + 1_000 },

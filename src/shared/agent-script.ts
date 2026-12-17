@@ -1,5 +1,5 @@
 import { cliMessageSchema, cliSessionSchema } from "./conversation/cli-session";
-import { modelInfoSchema, providerSchema } from "./provider";
+import { modelInfoSchema, agentSchema } from "./agent";
 import { z } from "zod";
 import { hunkSchema, questionsSchema } from "./events";
 const textStepSchema = z.object({
@@ -100,7 +100,7 @@ export const agentScriptSchema = z.object({
   cli_sessions: z
     .array(
       cliSessionSchema.extend({
-        provider: providerSchema,
+        agent: agentSchema,
         cwd: z.string(),
         messages: z.array(cliMessageSchema),
       }),
@@ -128,7 +128,7 @@ export const agentScriptSchema = z.object({
   rules: z.array(
     z.object({
       match: z.string(),
-      provider: providerSchema.optional(),
+      agent: agentSchema.optional(),
       steps: z.array(stepSchema),
       after_background: z.array(stepSchema).optional(),
     }),

@@ -35,7 +35,7 @@ test.prop([fc.array(target, { maxLength: 12 }), fc.array(target, { maxLength: 12
         status: "",
         lastActivityAt: updated,
         worktreeName: null,
-        provider: "claude",
+        agent: "claude",
       })),
       issues: issues.map(({ updated }, index) => ({
         id: `i${index}`,

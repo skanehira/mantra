@@ -2,7 +2,7 @@ import { err, ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { readTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTaskSpans } from "../../../../shared/progress/timeline-replay";
-import type { Provider } from "../../../../shared/provider";
+import type { Agent } from "../../../../shared/agent";
 import type {
   ClassifiedTask,
   StatsConversationInput,
@@ -28,7 +28,7 @@ const projectOutside = {
 type ConversationRow = {
   id: string;
   title: string | null;
-  provider: Provider;
+  agent: Agent;
   issueNumber: number | null;
   issueTitle: string | null;
 };
@@ -101,7 +101,7 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
            AND e.type IN ('subagent_started', 'subagent_ended') AND e.created_at >= @lower)`;
   const rows = sqlite
     .prepare(
-      `SELECT c.id, c.title, c.provider, i.number AS issueNumber, i.title AS issueTitle
+      `SELECT c.id, c.title, c.agent, i.number AS issueNumber, i.title AS issueTitle
        FROM conversations c LEFT JOIN issues i ON i.id = c.issue_id
        WHERE ${relevant}
          AND (@projects IS NULL OR c.project_id IN (SELECT value FROM json_each(@projects)))
@@ -132,7 +132,7 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
           row.issueNumber === null
             ? (row.title ?? "")
             : `#${row.issueNumber} ${row.issueTitle ?? ""}`,
-        provider: row.provider,
+        agent: row.agent,
         journal,
         planCalls: planCalls.get(row.id) ?? new Map(),
         classified: classified.get(row.id) ?? new Map(),

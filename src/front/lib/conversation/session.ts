@@ -115,7 +115,7 @@ type QueueUndo = {
   item: QueueItem;
   draft: CancelledDraft | null;
   pending?: UndoRequest;
-  stockRequest?: { clientRequestId: string; expectedProviderRevision?: number };
+  stockRequest?: { clientRequestId: string; expectedAgentRevision?: number };
 };
 type QueueEdit = {
   item: QueueItem;
@@ -222,7 +222,7 @@ export class ConversationSession {
     responseReceivedAt: number;
     targetSeq?: number;
     responseDate?: number;
-    providerRevision: number;
+    agentRevision: number;
     retried: boolean;
     available: boolean;
     order: number;
@@ -346,11 +346,11 @@ export class ConversationSession {
     return this.id;
   }
   private adopt(data: Snapshot, preserveDraft: boolean, readVersion: number): void {
-    const previousRevision = this.store.expectedProviderRevision ?? 0;
+    const previousRevision = this.store.expectedAgentRevision ?? 0;
     this.state = { ...this.state, data };
-    if ((data.conversation.providerRevision ?? 0) > previousRevision) {
-      this.completion.providerChanged(this.id);
-      this.dismissRetiredAnswers(data.conversation.providerRevision!);
+    if ((data.conversation.agentRevision ?? 0) > previousRevision) {
+      this.completion.agentChanged(this.id);
+      this.dismissRetiredAnswers(data.conversation.agentRevision!);
     }
     this.updateRetractable();
     const result =
@@ -414,9 +414,9 @@ export class ConversationSession {
       async () => {
         this.requireUndoResult();
         try {
-          await this.actions.sendQueue(this.id, this.env.id(), this.store.expectedProviderRevision);
+          await this.actions.sendQueue(this.id, this.env.id(), this.store.expectedAgentRevision);
         } catch (error) {
-          await this.store.syncProviderOnConflict(error);
+          await this.store.syncAgentOnConflict(error);
           throw error;
         }
         await this.refresh();
@@ -852,7 +852,7 @@ export class ConversationSession {
   }
   private applyEvent(event: Event, owner: string | null, archived: readonly ArchivedQuestion[]) {
     if (owner !== null) this.recordOwners.set(event.seq, owner);
-    if (event.type === "provider_changed") {
+    if (event.type === "agent_changed") {
       this.dismissRetiredAnswers(event.seq);
       const retired = retiredPermissionRequests(this.events);
       for (const block of this.blocks) {
@@ -1546,7 +1546,7 @@ export class ConversationSession {
   }
   private sendEditedQueue(text: string): Promise<boolean> {
     this.requireUndoResult();
-    const expectedProviderRevision = this.store.expectedProviderRevision;
+    const expectedAgentRevision = this.store.expectedAgentRevision;
     const editing = this.queueEditing!;
     this.syncQueueText(editing, text);
     return this.holdQueueEdit(
@@ -1562,10 +1562,10 @@ export class ConversationSession {
             images: [],
             mode: "interrupt",
             clientMessageId: editing.messageId,
-            ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+            ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
           });
         } catch (error) {
-          await this.store.syncProviderOnConflict(error);
+          await this.store.syncAgentOnConflict(error);
           if (this.queueEditing === editing)
             this.controller.patchPrompt({ unsent: this.reason(error) });
           throw error;
@@ -1681,11 +1681,11 @@ export class ConversationSession {
   }
   async continueTimeline(title: string): Promise<void> {
     this.requireUndoResult();
-    const expectedProviderRevision = this.store.expectedProviderRevision;
+    const expectedAgentRevision = this.store.expectedAgentRevision;
     await continueWork(title, (text) =>
       this.api
         .send(this.id, {
-          ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+          ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
           text,
           images: [],
           mode: "send",
@@ -1694,7 +1694,7 @@ export class ConversationSession {
           timeline_comments: [],
         })
         .catch(async (error: unknown) => {
-          await this.store.syncProviderOnConflict(error);
+          await this.store.syncAgentOnConflict(error);
           throw error;
         }),
     );
@@ -1967,7 +1967,7 @@ export class ConversationSession {
     try {
       if (!this.online) throw new Error("サーバーにつながりません");
       if (hasUnlocatedEdits({ text, ...structured })) throw new Error(unlocatedConsultationNotice);
-      const expectedProviderRevision = this.store.expectedProviderRevision;
+      const expectedAgentRevision = this.store.expectedAgentRevision;
       const retried = this.message !== null;
       this.message ??= this.store.startMessageAttempt();
       const submitted = this.message;
@@ -1981,7 +1981,7 @@ export class ConversationSession {
           interrupt,
           clientMessageId: submitted.clientId,
           stockIds,
-          expectedProviderRevision,
+          expectedAgentRevision,
         },
       );
       const responseReceivedAt = this.store.retractionTime();
@@ -1993,7 +1993,7 @@ export class ConversationSession {
           responseDate: result.responseDate,
           responseReceivedAt,
           retried,
-          providerRevision: expectedProviderRevision ?? 0,
+          agentRevision: expectedAgentRevision ?? 0,
         };
         if (result.retractable !== false && this.store.retractionState(target).kind !== "closed") {
           this.clearRetractable();
@@ -2011,7 +2011,7 @@ export class ConversationSession {
       );
       return unchanged;
     } catch (error) {
-      if (await this.store.syncProviderOnConflict(error)) void this.saveDraft();
+      if (await this.store.syncAgentOnConflict(error)) void this.saveDraft();
       if (submissionIsOpen()) this.controller.patchPrompt({ unsent: this.reason(error) });
       throw error;
     }
@@ -2221,7 +2221,7 @@ export class ConversationSession {
     await this.settleQueueEditWork(undo.item.id);
     if (this.undo !== undo || this.queueOperation) return;
     this.queueOperation = true;
-    const expectedProviderRevision = this.store.expectedProviderRevision;
+    const expectedAgentRevision = this.store.expectedAgentRevision;
     try {
       const { item } = undo;
       const stocks = queuedStockIds(item);
@@ -2231,14 +2231,14 @@ export class ConversationSession {
       if (undo.pending) {
         await this.api.send(this.id, {
           ...undo.pending.message,
-          ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+          ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
           ...(stocks.length ? { stockIds: [...stocks] } : {}),
         });
         this.reconcileRestoredDraft(undo);
       } else if (stocks.length) {
         undo.stockRequest ??= {
           clientRequestId: this.env.id(),
-          ...(expectedProviderRevision === undefined ? {} : { expectedProviderRevision }),
+          ...(expectedAgentRevision === undefined ? {} : { expectedAgentRevision }),
         };
         await this.api.sendStock(this.id, {
           kinds: "instructions",
@@ -2250,15 +2250,15 @@ export class ConversationSession {
       const failedSave = this.deferredDraftSave?.local === this.draft && !(await this.saveDraft());
       await this.refresh(failedSave);
     } catch (error) {
-      const providerConflict = await this.store.syncProviderOnConflict(error);
+      const agentConflict = await this.store.syncAgentOnConflict(error);
       const expiredStockSend =
         undo.stockRequest &&
         error instanceof ConversationApiError &&
         error.message === expiredStockSendMessage;
-      if (providerConflict || expiredStockSend) undo.stockRequest = undefined;
+      if (agentConflict || expiredStockSend) undo.stockRequest = undefined;
       if (expiredStockSend) await this.refresh().catch(() => {});
       if (
-        !providerConflict &&
+        !agentConflict &&
         error instanceof ConversationApiError &&
         error.status === 409 &&
         undo.pending

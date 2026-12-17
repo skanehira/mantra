@@ -13,7 +13,7 @@ import {
   conversationEvents,
 } from "../../../../shared/db/schema";
 import {
-  improvementProvider,
+  improvementAgent,
   improvementSettingsSchema,
   improvementStateSchema,
   initialImprovementState,
@@ -101,18 +101,18 @@ export function createLessonRepository(
   let cached: { path: string; index: string } | undefined;
   return {
     enabled: () => keys.improvement_enabled.parse(setting("improvement_enabled")),
-    provider() {
-      const saved = keys.improvement_provider.parse(setting("improvement_provider"));
-      return improvementProvider(
+    agent() {
+      const saved = keys.improvement_agent.parse(setting("improvement_agent"));
+      return improvementAgent(
         saved,
         saved
           ? []
           : db
-              .select({ provider: projects.provider })
+              .select({ agent: projects.agent })
               .from(projects)
               .where(isNull(projects.removedAt))
               .all()
-              .map((p) => p.provider),
+              .map((p) => p.agent),
       );
     },
     state: () =>

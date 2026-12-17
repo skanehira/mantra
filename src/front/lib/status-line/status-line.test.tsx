@@ -50,7 +50,7 @@ const snapshot: Snapshot = {
     title: "決済",
     kind: "chat",
     issueId: null,
-    provider: "claude",
+    agent: "claude",
     parentConversationId: null,
     cwd: "/p",
     worktree: null,
@@ -156,7 +156,7 @@ async function openApp(
     subscribeApp: (receive) => workspace.subscribeChanges("app", receive),
     fetchWindows: async () => ({
       windows: { claude: fetched[Math.min(reads++, fetched.length - 1)] ?? null, codex: null },
-      providers: ["claude"],
+      agents: ["claude"],
     }),
     now: clock.now,
     schedule: clock.schedule,
@@ -362,7 +362,7 @@ describe("ステータス行", () => {
       seq: 1,
       type: "usage_windows",
       payload: {
-        providers: ["claude", "codex"],
+        agents: ["claude", "codex"],
         windows: {
           claude: { ...windows, fiveHour: { percent: 36, resetsAt: null } },
           codex: { ...windows, fiveHour: { percent: 52, resetsAt: null }, sevenDay: null },
@@ -439,14 +439,14 @@ describe("ステータス行", () => {
 });
 
 it.each(["配信", "再接続後の読み込み"])(
-  "古い利用枠の読み込みが、%sによるプロバイダーの組を上書きしない",
+  "古い利用枠の読み込みが、%sによるエージェントの組を上書きしない",
   async (update) => {
     const old: UsageWindowsResponse = {
-      providers: ["claude"],
+      agents: ["claude"],
       windows: { claude: windows, codex: null },
     };
     const latest: UsageWindowsResponse = {
-      providers: ["codex"],
+      agents: ["codex"],
       windows: { claude: windows, codex: windows },
     };
     let receive!: (message?: ServerMessage) => void;

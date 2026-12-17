@@ -6,7 +6,7 @@ import { initOutput, ScriptedAgent, turnEnd } from "./scripted-agent";
 import { registeredCommands } from "../../../../test/registered-commands";
 import type { OpenParams, AgentOutput } from "../domain/agent-port";
 const params: OpenParams = {
-  provider: "claude",
+  agent: "claude",
   sessionId: "session",
   resume: false,
   cwd: "/tmp",
@@ -89,7 +89,7 @@ describe("台本型の AI", () => {
     );
     expect(
       await agent.complete({
-        provider: "claude",
+        agent: "claude",
         model: "small",
         prompt: "memo",
         system: "",

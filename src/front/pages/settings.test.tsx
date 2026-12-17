@@ -36,8 +36,8 @@ const settingsSeed: Settings = {
   harness: noHarness,
   improvement: {
     enabled: true,
-    provider: "claude",
-    providerSaved: false,
+    agent: "claude",
+    agentSaved: false,
     personalRepository: "",
     personalPaths: "",
     sukunaProject: null,
@@ -605,8 +605,8 @@ describe("設定画面", () => {
         harness: noHarness,
         improvement: {
           enabled: true,
-          provider: "claude",
-          providerSaved: false,
+          agent: "claude",
+          agentSaved: false,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: null,
@@ -677,8 +677,8 @@ describe("設定画面", () => {
         harness: noHarness,
         improvement: {
           enabled: true,
-          provider: "claude" as const,
-          providerSaved: false,
+          agent: "claude" as const,
+          agentSaved: false,
           personalRepository: "",
           personalPaths: "",
           sukunaProject: null,
@@ -971,7 +971,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -987,7 +987,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1009,7 +1009,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "agents/, docs/",
         sukunaProject: null,
@@ -1026,7 +1026,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: "p-sukuna",
@@ -1045,7 +1045,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1068,7 +1068,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: false,
-        provider: null,
+        agent: null,
         personalRepository: "",
         personalPaths: "",
         sukunaProject: "p-sukuna",
@@ -1085,7 +1085,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        provider: "codex",
+        agent: "codex",
         personalRepository: "",
         personalPaths: "",
         sukunaProject: null,
@@ -1094,7 +1094,7 @@ describe("改善の設定", () => {
   });
 
   it("改善の AI を保存してあれば、ほかの行を保存するときもその値を送る", async () => {
-    const save = await renderImprovement({ provider: "codex", providerSaved: true });
+    const save = await renderImprovement({ agent: "codex", agentSaved: true });
     act(() => screen.getByRole("button", { name: "個人の指示のリポジトリ" }).focus());
     await act(async () => {
       fireEvent.keyDown(document.activeElement!, { key: "Enter" });
@@ -1107,7 +1107,7 @@ describe("改善の設定", () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         enabled: true,
-        provider: "codex",
+        agent: "codex",
         personalRepository: "~/dotfiles",
         personalPaths: "",
         sukunaProject: null,

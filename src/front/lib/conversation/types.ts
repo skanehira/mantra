@@ -1,9 +1,9 @@
-import type { Provider } from "../../../shared/provider";
+import type { Agent } from "../../../shared/agent";
 import type { PublicStatusLine } from "../../../shared/status-line";
 import type { Answers, ConversationEvent, RunState, StopReason } from "../../../shared/events";
 import type {
   ConversationContent,
-  ConversationProviderChange,
+  ConversationAgentChange,
   ConversationDirectory,
   ConversationDraft,
   ConversationDraftRequest,
@@ -27,9 +27,9 @@ export type Conversation = {
   issueId: string | null;
   parentConversationId: string | null;
   title: string;
-  provider: Provider;
-  providerRevision?: number;
-  providerSwitchBlocked?: string | null;
+  agent: Agent;
+  agentRevision?: number;
+  agentSwitchBlocked?: string | null;
   cwd: string;
   worktree: { id: string; name: string; branch: string } | null;
   runState: RunState;
@@ -48,7 +48,7 @@ export type Snapshot = {
   pendingPermission: { requestId: string; seq: number; toolName: string; summary: string } | null;
   backgroundWait: BackgroundWaitView | null;
   statusLine?: PublicStatusLine;
-  providerSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
+  agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
 };
 export type Commands = { commands: { name: string; description: string }[]; loading: boolean };
 export type FileList = { files: string[]; truncated: boolean };
@@ -78,12 +78,12 @@ export type ConversationApi = {
     projectId: string,
     worktree: boolean,
   ): Promise<{ conversation: Conversation; notice?: string | null }>;
-  switchProvider(
+  switchAgent(
     this: void,
     id: string,
-    provider: Provider,
+    agent: Agent,
     expectedRevision: number,
-  ): Promise<ConversationProviderChange>;
+  ): Promise<ConversationAgentChange>;
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(

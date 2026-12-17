@@ -3631,15 +3631,41 @@ it("「読み込み中」の枠があるときに「送る」を押すと、上�
   });
 });
 
-it("古いプロバイダーへの送信を断られて開き直しても、保存した添付を送り直せる", async () => {
+it("改名前に送り先が変わって未送信のまま残った返事を開くと、保存済みの画像を上書きせず、現在の案内を出す", async () => {
+  const data = withDraft("画像を見て", ["a", "b"]);
+  const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
+  fixture.services.unsent.keepText(
+    "c1",
+    {
+      text: "画像を見て",
+      reason: "旧名称が変更されました。送り先を確認して、もう一度送ってください。",
+      images: false,
+    },
+    data.draft!.updatedAt,
+  );
+
+  await open(fixture);
+
+  expect({
+    images: thumbnails(),
+    saved: fixture.api.saveDraft.mock.calls,
+    notice: screen.getByRole("alert").textContent,
+  }).toEqual({
+    images: ["/api/conversations/c1/images/a", "/api/conversations/c1/images/b"],
+    saved: [],
+    notice: "未送信: エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+  });
+});
+
+it("古いエージェントへの送信を断られて開き直しても、保存した添付を送り直せる", async () => {
   const data = withDraft("画像を見て", ["a", "b"]);
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   fixture.api.send.mockImplementationOnce(async () => {
-    data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+    data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
     throw new ConversationApiError(
       409,
       "conflict",
-      "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
   await open(fixture);
@@ -3647,7 +3673,7 @@ it("古いプロバイダーへの送信を断られて開き直しても、保�
   cleanup();
   fixture.forgetStores();
   await open(fixture);
-  expect(screen.getByRole("alert").textContent).toContain("プロバイダーが変更されました");
+  expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
   expect(thumbnails()).toEqual([
     "/api/conversations/c1/images/a",
     "/api/conversations/c1/images/b",
@@ -3659,11 +3685,11 @@ it("古いプロバイダーへの送信を断られて開き直しても、保�
 
 function switchOnNextSend(fixture: ReturnType<typeof conversationFixture>, data: Snapshot) {
   fixture.api.send.mockImplementationOnce(async () => {
-    data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+    data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
     throw new ConversationApiError(
       409,
       "conflict",
-      "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
 }
@@ -3747,16 +3773,16 @@ it.each(["入力を消去", "新しい送り先に送信"] as const)(
 );
 
 it.each(["確定", "未確定", "別端末が保存"] as const)(
-  "プロバイダー変更後に下書き保存の応答が途切れて開き直すと、保存が%sの添付を識別する",
+  "エージェント変更後に下書き保存の応答が途切れて開き直すと、保存が%sの添付を識別する",
   async (outcome) => {
     const data = withDraft("変更前", ["a", "b"]);
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     fixture.api.send.mockImplementationOnce(async () => {
-      data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2 };
+      data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2 };
       throw new ConversationApiError(
         409,
         "conflict",
-        "プロバイダーが変更されました。送り先を確認して、もう一度送ってください。",
+        "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
       );
     });
     let rejectSave!: (error: Error) => void;
@@ -3803,7 +3829,7 @@ it.each(["確定", "未確定", "別端末が保存"] as const)(
           },
     );
     if (outcome !== "別端末が保存")
-      expect(screen.getByRole("alert").textContent).toContain("プロバイダーが変更されました");
+      expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
   },
 );
 
@@ -3813,22 +3839,22 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
     const data = withDraft("保存した書きかけ", []);
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     const boundary = {
-      type: "provider_changed",
+      type: "agent_changed",
       seq: 2,
       createdAt: 2,
       payload: { from: "claude", to: "codex" },
     } as const;
-    const switchProvider = () => {
+    const switchAgent = () => {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 2,
+        agent: "codex",
+        agentRevision: 2,
         lastSeq: 2,
       };
     };
     if (source === "初回履歴") {
       fixture.api.events.mockImplementationOnce(async () => {
-        switchProvider();
+        switchAgent();
         return { events: [userMessage(1, "始めて"), boundary], lastSeq: 2, hasMore: false };
       });
     }
@@ -3837,7 +3863,7 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
       await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
       const store = fixture.stores.get("c1")!;
       if (source === "再接続の再送") store.expectReplay();
-      switchProvider();
+      switchAgent();
       await act(async () =>
         store.receive({
           topic: "conversation:c1",
@@ -3847,7 +3873,7 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
         }),
       );
     }
-    expect(screen.getByText("プロバイダーを Codex に切り替えました")).toBeVisible();
+    expect(screen.getByText("エージェントを Codex に切り替えました")).toBeVisible();
     expect(screen.getByText("Codex", { exact: true })).toBeVisible();
     expect(replyBox().value).toBe(source === "初回履歴" ? "保存した書きかけ" : "入力中の文");
   },
@@ -3868,14 +3894,14 @@ it("古い会話の取得が切り替え後に届いても送り先と入力中�
   );
   const earlier = store.refresh();
   await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
-  data.conversation = { ...data.conversation, provider: "codex", providerRevision: 2, lastSeq: 2 };
+  data.conversation = { ...data.conversation, agent: "codex", agentRevision: 2, lastSeq: 2 };
   await act(async () =>
     store.receive({
       topic: "conversation:c1",
       type: "event",
       seq: 2,
       payload: {
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
         seq: 2,
         created_at: 2,
@@ -3897,7 +3923,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
   "受付記録と切り替えの順でスマホの取り消しを決める: %s",
   async (scenario) => {
     const data = snapshot();
-    data.conversation.providerRevision = 0;
+    data.conversation.agentRevision = 0;
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -3940,13 +3966,13 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
     await act(async () => {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: revision,
+        agent: "codex",
+        agentRevision: revision,
         lastSeq: revision,
       };
       if (revision === 4) store.receiveEvent(assistantText(3, "確認しました"));
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: revision,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -3965,10 +3991,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
       });
       await act(async () => send());
       const [first, again] = fixture.api.send.mock.calls.map(([, body]) => body);
-      expect([first.expectedProviderRevision, again.expectedProviderRevision]).toEqual([
-        0,
-        revision,
-      ]);
+      expect([first.expectedAgentRevision, again.expectedAgentRevision]).toEqual([0, revision]);
       expect(again.clientMessageId).toBe(first.clientMessageId);
       if (scenario === "切り替え後の初受付") {
         expect(within(bar()!).getByRole("button", { name: "取り消す" })).toBeEnabled();
@@ -4006,7 +4029,7 @@ it.each(["旧受付の手動再送", "旧受付のHTTPだけが遅着", "切り�
   },
 );
 
-it.each(["AIの応答", "プロバイダーの切り替え"] as const)(
+it.each(["AIの応答", "エージェントの切り替え"] as const)(
   "%sが返事の記録より先に届くと、スマホの取り消しを確定しない",
   async (barrier) => {
     const data = snapshot();
@@ -4030,9 +4053,9 @@ it.each(["AIの応答", "プロバイダーの切り替え"] as const)(
     await act(async () => {
       if (barrier === "AIの応答") store.receiveEvent(assistantText(3, "見ます"));
       else {
-        data.conversation = { ...data.conversation, provider: "codex", providerRevision: 3 };
+        data.conversation = { ...data.conversation, agent: "codex", agentRevision: 3 };
         store.receiveEvent({
-          type: "provider_changed",
+          type: "agent_changed",
           seq: 3,
           createdAt: fixture.clock.now(),
           payload: { from: "claude", to: "codex" },
@@ -4083,7 +4106,7 @@ it.each([
 ])(
   "10分を過ぎた再送では新しい受付を取り消せる（新しい記録がHTTPより先 $eventFirst、旧履歴が先着 $oldFirst）",
   async ({ eventFirst, oldFirst }) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     const serverOffset = oldFirst ? 6_000 : -6_000;
     const oldAcceptedAt = fixture.clock.now() + serverOffset;
@@ -4119,13 +4142,13 @@ it.each([
       fixture.clock.advance(600001);
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       store.receiveEvent(assistantText(3, "見ます"));
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 4,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -4146,8 +4169,8 @@ it.each([
     await act(async () => send());
     const [first, second] = fixture.api.send.mock.calls.map(([, input]) => input);
     expect([
-      first.expectedProviderRevision,
-      second.expectedProviderRevision,
+      first.expectedAgentRevision,
+      second.expectedAgentRevision,
       second.clientMessageId,
     ]).toEqual([0, 4, first.clientMessageId]);
     if (!oldFirst) await act(async () => store.receiveEvent(record(2, first.clientMessageId)));
@@ -4210,7 +4233,7 @@ it.each([
   },
   { condition: "切り替えが先着", elapsed: 1000, recordFirst: true, switched: true, open: false },
 ] as const)("スマホで送信応答を失ってから受付番号なしで再送する: $condition", async (scenario) => {
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   await open(fixture);
   const store = fixture.stores.get("c1")!;
@@ -4265,12 +4288,12 @@ it.each([
     if ("switched" in scenario) {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 3,
+        agent: "codex",
+        agentRevision: 3,
         lastSeq: 3,
       };
       store.receiveEvent({
-        type: "provider_changed",
+        type: "agent_changed",
         seq: 3,
         createdAt: fixture.clock.now(),
         payload: { from: "claude", to: "codex" },
@@ -4305,7 +4328,7 @@ it.each([
 ] as const)(
   "元の発言を再送して取り消す（状態 $runState、受付番号あり $header）",
   async ({ runState, header }) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4370,7 +4393,7 @@ it.each([
 it.each([-6_000, 0, 6_000])(
   "ブラウザーとの時刻差が %dms でも番号を返さない初受付をスマホで取り消す",
   async (offset) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4418,7 +4441,7 @@ it.each([-6_000, 0, 6_000])(
 it.each(["送信成功", "送信失敗"] as const)(
   "遅れた再送の%sから後で押した停止の帯を保つ",
   async (result) => {
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4502,7 +4525,7 @@ it.each([
   "スマホで長い通信後の初受付を取り消す（前回から $wait ms、Dateあり $date、通信に $delay ms）",
   async ({ date, delay, wait }) => {
     const serverOffset = 600;
-    const data = snapshot({ providerRevision: 0 });
+    const data = snapshot({ agentRevision: 0 });
     const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
     await open(fixture);
     const store = fixture.stores.get("c1")!;
@@ -4742,10 +4765,10 @@ it("Dateのない遅着は正しい発言番号を送り、期限切れの拒否
 
 it.each([
   { barrier: "assistant", date: false },
-  { barrier: "provider", date: false },
+  { barrier: "agent", date: false },
   { barrier: "nonretractable", date: false },
   { barrier: "assistant", date: true },
-  { barrier: "provider", date: true },
+  { barrier: "agent", date: true },
   { barrier: "nonretractable", date: true },
   { barrier: "snapshot", date: false },
   { barrier: "assistant", date: false, laterStop: true },
@@ -4758,7 +4781,7 @@ it.each([
     "timesOut" in scenario ||
     "acceptedSeq" in scenario
   );
-  const data = snapshot({ providerRevision: 0 });
+  const data = snapshot({ agentRevision: 0 });
   const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
   await open(fixture);
   const store = fixture.stores.get("c1")!;
@@ -4771,11 +4794,11 @@ it.each([
   });
   await act(async () => {
     fixture.clock.advance(600_001);
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       data.conversation = {
         ...data.conversation,
-        provider: "codex",
-        providerRevision: 4,
+        agent: "codex",
+        agentRevision: 4,
         lastSeq: 4,
       };
       await store.refresh();
@@ -4824,11 +4847,11 @@ it.each([
         ? { seq: 3, createdAt: start + 1, type: "resumed", payload: { by: "developer" } }
         : assistantText(3, "初回への返事"),
     );
-    if (barrier === "provider") {
+    if (barrier === "agent") {
       store.receiveEvent({
         seq: 4,
         createdAt: fixture.clock.now() - 1,
-        type: "provider_changed",
+        type: "agent_changed",
         payload: { from: "claude", to: "codex" },
       });
     } else

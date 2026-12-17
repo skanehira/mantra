@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { issueStateSchema, issueStopReasonSchema } from "../issue/state";
 import { progressResponseSchema } from "../progress/schema";
-import { providerSchema } from "../provider";
+import { agentSchema } from "../agent";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -180,7 +180,7 @@ export const switcherResponseSchema = z.strictObject({
     z.strictObject({
       ...switcherTarget,
       worktreeName: z.string().nullable(),
-      provider: providerSchema,
+      agent: agentSchema,
     }),
   ),
   issues: z.array(

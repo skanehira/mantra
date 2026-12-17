@@ -6,7 +6,7 @@ import { readCategoryPairs } from "../domain/task-category-prompt";
 const plan = {
   id: "c1",
   kind: "chat" as const,
-  provider: "claude" as const,
+  agent: "claude" as const,
   journal: [
     {
       at: 1,
@@ -70,19 +70,19 @@ describe("振り分けの応答の読み取り", () => {
 });
 
 describe("振り分けの呼び出しの分け方", () => {
-  const targets = (provider: "claude" | "codex", count: number): CategoryTarget[] =>
+  const targets = (agent: "claude" | "codex", count: number): CategoryTarget[] =>
     Array.from({ length: count }, (_, index) => ({
-      conversationId: provider,
+      conversationId: agent,
       taskId: String(index),
       title: "題",
       parentTitle: null,
       kind: "chat",
-      provider,
+      agent,
       failures: 0,
     }));
   it.each([
     {
-      name: "会話のプロバイダーごとに 100 件ずつに分ける",
+      name: "会話のエージェントごとに 100 件ずつに分ける",
       input: [...targets("claude", 150), ...targets("codex", 30)],
       expected: [
         ["claude", 100],
@@ -96,6 +96,6 @@ describe("振り分けの呼び出しの分け方", () => {
       expected: Array.from({ length: 10 }, () => ["claude", 100]),
     },
   ])("$name", ({ input, expected }) => {
-    expect(batches(input).map((batch) => [batch[0]!.provider, batch.length])).toEqual(expected);
+    expect(batches(input).map((batch) => [batch[0]!.agent, batch.length])).toEqual(expected);
   });
 });

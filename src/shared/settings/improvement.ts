@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { providerSchema, type Provider } from "../provider";
+import { agentSchema, type Agent } from "../agent";
 import { readHarnessRepository } from "./harness";
 
 export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
-  improvement_provider: providerSchema.nullable().default(null),
+  improvement_agent: agentSchema.nullable().default(null),
   personal_repository: z.string().default(""),
   personal_paths: z.string().default(""),
   sukuna_project: z.string().nullable().default(null),
@@ -39,7 +39,7 @@ export const initialImprovementState: ImprovementState = {
   progress: null,
 };
 
-export function improvementProvider(saved: Provider | null, active: readonly Provider[]): Provider {
+export function improvementAgent(saved: Agent | null, active: readonly Agent[]): Agent {
   return (
     saved ?? (active.filter((p) => p === "codex").length > active.length / 2 ? "codex" : "claude")
   );
@@ -54,7 +54,7 @@ const validPaths = (value: string) =>
 
 export const improvementInputSchema = z.strictObject({
   enabled: z.boolean(),
-  provider: providerSchema.nullable(),
+  agent: agentSchema.nullable(),
   personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
   personalPaths: z.string().refine(validPaths),
   sukunaProject: z.string().min(1).nullable(),
@@ -63,8 +63,8 @@ export type ImprovementInput = z.infer<typeof improvementInputSchema>;
 
 export const improvementViewSchema = z.object({
   enabled: z.boolean(),
-  provider: providerSchema,
-  providerSaved: z.boolean(),
+  agent: agentSchema,
+  agentSaved: z.boolean(),
   personalRepository: z.string(),
   personalPaths: z.string(),
   sukunaProject: z.string().nullable(),
@@ -74,16 +74,16 @@ export type ImprovementView = z.infer<typeof improvementViewSchema>;
 
 export function improvementView(
   values: Map<string, unknown>,
-  active: readonly Provider[],
+  active: readonly Agent[],
 ): ImprovementView {
   const keys = improvementSettingsSchema.shape;
   const read = <T>(schema: z.ZodType<T>, key: string, fallback: T) =>
     schema.safeParse(values.get(key)).data ?? fallback;
-  const saved = read(keys.improvement_provider, "improvement_provider", null);
+  const saved = read(keys.improvement_agent, "improvement_agent", null);
   return {
     enabled: read(keys.improvement_enabled, "improvement_enabled", true),
-    provider: improvementProvider(saved, active),
-    providerSaved: saved !== null,
+    agent: improvementAgent(saved, active),
+    agentSaved: saved !== null,
     personalRepository: read(keys.personal_repository, "personal_repository", ""),
     personalPaths: read(keys.personal_paths, "personal_paths", ""),
     sukunaProject: read(keys.sukuna_project, "sukuna_project", null),
