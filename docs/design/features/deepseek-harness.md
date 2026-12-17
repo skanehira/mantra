@@ -21,7 +21,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 - キーか接続先の定義が無い接続先は選べない。設定の画面に、使えない理由を出す
 - 同じ会話の中で API プロバイダーを替えても、会話の文脈は続く。エージェントを替えたときのような引き継ぎは要らない
 - AI の発言は、書きかけの文字ではなく、発言がまとまってから出る
-- 料金、利用枠、サブエージェントの中の発言は出ない。送った発言の取り消しはできない
+- 料金、利用枠は出ない。サブエージェントの表示は、サブエージェントの記録を送る版の DeepSeek Harness でだけ出る。送った発言の取り消しはできない
 - 会話の作業場所を切り替えると、直近の発言を渡した新しい会話として続ける
 - ストックから作るスレッドは、元の会話を分岐できないので、直近の発言を渡した新しい会話として始める
 
@@ -34,6 +34,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 | ACP の出力の写し方 | デシジョンテーブル | 状態機械: 1 つの知らせの写し先は、知らせの種類だけで決まる |
 | 許可の扱いの写し方 | デシジョンテーブル | 状態機械: 値の対応だけで、移り変わる状態を持たない |
 | DeepSeek Harness の置き場所の設定 | 契約 | 状態機械: 保存と検査だけで、取得のような途中の状態を持たない |
+| dsh のサブエージェントの記録の写し方 | デシジョンテーブル, 契約 | 状態機械: 知らせの写し先は知らせの種類だけで決まる。サブエージェントの回と状況は `features/subagent.md`「回と状況」が記録から求め、この実行は状態を持たない |
 
 ## 入出力と振る舞い
 
@@ -151,6 +152,7 @@ DeepSeek Harness を 3 つめのエージェントとして動かす機能であ
 
 - ランナーは、実行を開くたびにプロジェクトの現在の許可の扱いを渡す。dsh は新しい会話の開始時に既定の権限を設定し、再開時には保存した権限を復元する。どちらの場合も、その直後に設定の層で登録した処理を実行する
 - 主の AI を作るときの通知 (`agent/created`) を受けたら、`permissionPresets.set` で表のプリセットを適用する。サブエージェントの権限は変えない
+- サブエージェントは、起動した時点の主の AI の権限を引き継ぐ。dsh は、サブエージェントの承認の方針を `never` に固定し、サンドボックスの外で実行するよう求めた操作を、確認を出さずに拒否する。サブエージェントの許可の確認は、アプリに届かない
 - プリセット名とサンドボックスのモードが表の値に一致することを確かめる。承認の方針は `danger-full-access` なら `never`、ほかは `ask` と照合する。適用できないか、いずれかが一致しなければ、指示を処理する前に実行を失敗にする
 - dsh のサンドボックスは、断った操作をそのままでは実行しない。許可の確認が出るのは、AI がサンドボックスの外で実行するよう求めたときだけである。AI が求めずに別のやり方に替えたときは、確認は出ない
 - `read-only` で書き込みの許可を拒否すると、ファイルは作られない。`workspace-write` では作業ディレクトリ内でコマンドの実行と編集ができる (FEASIBILITY.md「PoC 結果 > dsh-permission-modes」)
@@ -195,7 +197,7 @@ Claude Code と Codex の `acceptEdits` は、作業ディレクトリの中の�
 | ほかの `session/request_permission` | `onPermission`。`toolName` と `input` は、同じ `toolCallId` の直前の `tool_call` の写し (下の「ACP の出力の写し方」) から作る。`reason` は `rawInput` の `justification` | 許可なら `allow-once`、拒否なら `reject-once` |
 
 - 開発者が答えるまで要求への応答を保留する。dsh は応答が届くまで待つ
-- `fromSubagent` はいつも偽にする。ACP に回るのは会話の主の AI の確認だけである
+- `fromSubagent` はいつも偽にする。ACP に回るのは会話の主の AI の確認だけである (サブエージェントの操作は「許可の扱い」の規則で処理する)
 - 停止 (`session/cancel`) を送るときは、保留している確認を `cancelled` で解く
 
 ### ACP の出力の写し方
@@ -223,7 +225,8 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 | `glob` | `Glob`、`{ pattern }` | null |
 | `read_image` | `read_image`、`{ file_path }` | null |
 | `mcp__<サーバー>__<ツール>` | その名前と `rawInput` | null |
-| ほか (`apply_patch`、`subagent` を含む) | dsh のツールの名前と `rawInput` | null |
+| `subagent` | `Agent`、`rawInput` をそのまま入れる | 起動の結果の文だけを入れる (下の「dsh のサブエージェント」) |
+| ほか (`apply_patch` を含む) | dsh のツールの名前と `rawInput` | null |
 
 - dsh のツールの引数の名前 (`file_path`、`old_string`、`new_string`、`content`、`command`、`pattern`) は Claude Code のツールと同じなので、`rawInput` の値をそのまま写す
 - `edit` の hunk は、書き換えの前のファイルを読まずに作る。行番号は 1 から数え、`old_string` と `new_string` の行を削除と追加の行として並べる
@@ -231,6 +234,43 @@ ACP の知らせ (`session/update`) を、`features/runtime.md`「Agent SDK を�
 - `turn_end` は、`subtype` を `stopReason` から決める。`end_turn` は `success`、`cancelled` と `refusal` と `max_tokens` は `error_during_execution` にする。`usage` はすべて 0、`costUsd` は null、`durationMs` は `session/prompt` を送ってから応答までの時間、`apiDurationMs` は会話の前の番の終わりの記録の値に `durationMs` を足した累計、`contextWindows` は `{ <モデル>: <覚えた size> }` にする
 - `session/prompt` が JSON-RPC のエラーで返ったら、`assistant_error` (`error` はエラーの `message`) と `turn_end` (`subtype` は `error_during_execution`、`terminalReason` は `api_error`) を出す
 - `uuid` は、`tool_use` を `<toolUseId>:tool`、`tool_result` を `<toolUseId>:result` にする
+
+### dsh のサブエージェント
+
+dsh のサブエージェントの記録は、fork の dsh が ACP の知らせに付ける `_meta.acpSubagent` から写す。`_meta` の形は下の「ACP の `_meta.acpSubagent`」で、dsh の fork の実物が作る。アプリは、サブエージェントの記録を `parent_tool_use_id` と `subagent_started` / `subagent_ended` で束ね、あとは `features/subagent.md`「サブエージェントの束ね方」の規則で並べる。
+
+- `_meta.acpSubagent` が付いた知らせを、その `id` と `runId` のサブエージェントの回の記録として写す。知らせの種類で次の表のとおりに分ける
+- `_meta.acpSubagent` が付いていない知らせは、これまでどおり主の AI の知らせとして写す。主の AI の知らせに `_meta.acpSubagent` は付かない (主か子かは `_meta` の有無だけで決まる)
+- `_meta.acpSubagent` を送らない dsh (転送に対応していない版) では、`_meta` の付いた知らせが届かない。主の会話はこれまでどおり動く
+
+| 知らせ (`_meta.acpSubagent` 付き) | 出す `AgentOutput` |
+| --- | --- |
+| `started` が付いた `tool_call` (回の始まり) | `background_task` (`running` は真、`type` は `local_agent`、`toolUseId` は `parentToolUseId`) と `subagent_started` (`uuid` は `<id>:subagent_started:<runId>`、`taskId` は `id`、`runId` は `runId`、`toolUseId` は `callId`、`background` は `parentToolUseId` が主の会話の `subagent` の `tool_use_id` なら真、そうでなければ偽、`description` は `description`、`subagentType` は `subagentType`、`prompt` は `prompt`) |
+| `started` も `ended` も付かない `agent_message_chunk`・`tool_call`・`tool_call_update` (回の途中) | 主の AI の知らせと同じ規則 (上の「ACP の出力の写し方」の表) で写し、`parentToolUseId` を `parentToolUseId` にする。`uuid` の前には `subagent:<id>:` を付ける |
+| `ended` が付いた `tool_call_update` (回の終わり) | `background_task` (`running` は偽) と `subagent_ended` (`uuid` は `<id>:subagent_ended:<runId>`、`taskId` は `id`、`runId` は `runId`、`status` は `ended.status`、`summary` は `ended.summary`、`usage` は `ended.usage` を `{ totalTokens: 0, toolUses, durationMs }` に写したもの、`tokens` は無し) |
+| ほかの知らせ | 何も出さない |
+
+- アプリは、dsh の `subagent` ツールを `Agent` の名前で記録する。起動の結果の文 (`started subagent <名前>`) は `tool_result` の `content` にする。これで、サブエージェントの起動の行が `features/subagent.md`「サブエージェントの束ね方」の起動の行になり、一覧に出る
+- 子のツールの入力と差分、結果の画像は、主の AI のツールと同じ表と規則で写す。子の `tool_result` の `diff` は、その子のツールの実行から作る
+- 子の `tool_use` の `toolUseId` には、知らせの `toolCallId` (`subagent:<id>:<dsh の callId>`) をそのまま入れる。主のツールの実行と重ならず、子の `tool_result` と `diff` の `tool_use_id` と揃う
+- 子の記録の順は、ACP で届いた順である。dsh は始まりの知らせをその回の最初の知らせより前に、終わりの知らせを最後の知らせより後に送る
+- 子の記録の `parent_tool_use_id` は、その回を始めたツールの起動の `callId` である。1 回目は主の会話の `subagent` ツールの起動、続きの回はその回を始めたツールの起動 (`features/subagent.md`「サブエージェントの束ね方」のとおり、`subagent_started` の `agent_tool_use_id` は起動の行を、記録は回ごとの `parent_tool_use_id` を指す)。孫の `parent_tool_use_id` は、親の子を起動した `subagent` ツールの起動 (`parent_tool_use_id` を持つ `tool_use`) になる
+- 子のツールの `tool_call_update` の `status` は `completed` か `failed` である。子の `tool_use` と主のツールの実行は `subagent:` の接頭辞で区別する
+- 子の `usage_update` と `agent_thought_chunk` は、dsh が送らない (主の使用量の表示を子の値で上書きしないため)。届いても写さない
+- 子の `subagent_ended` の `summary` は、dsh が回の最後の発言 (無ければ止まった理由) から作る。`usage` は `ended.usage` から作る。`totalTokens` は、dsh が子のトークン数を送らないので 0 にする (`features/runtime.md`「サブエージェントの記録」のとおり、`total_tokens` は回の合計としても使わない)。`toolUses` と `durationMs` は `ended.usage` の値をそのまま写す。`usage` が届かないときは null にする
+- dsh は子の `tool/call` の数 (`toolUses`) と回の時間 (`durationMs`) を回ごとに数えて終わりの知らせに載せる。サブエージェントの詳細の区切りの行の「(所要時間 · ツール n 回)」は、この `usage` で出る。サブエージェントの一覧と詳細の先頭の「ツール n 回」は、`tool_use` の記録の数から出すので、子の `tool_call` を写した `tool_use` の数になる
+- 作業の統計のサブエージェントの種類の内訳は、`usage` にはよらず、回の記録 (`parent_tool_use_id` 付きの `tool_use` と `tool_result`) と `subagent_started`・`subagent_ended` の時刻から求める (`features/stats.md`「サブエージェントの中の内訳」)。時間の長い呼び出しと時間の長い回も並ぶ。終わりの知らせが来ない回は、前景の回なら起動したツールの結果の時刻を終わりにして数え、終わりの時刻が決まらない回は数えない (`features/stats.md`「サブエージェントの中の内訳」)
+- 利用量の画面のサブエージェントの行は、`tokens` (`subagent_ended` の使用トークン数) を持つ記録だけを数える (`features/project-settings.md`「利用量」)。dsh は `subagent_ended` に `tokens` を入れないので、dsh の会話のサブエージェントは利用量の画面に数えない
+- 転送に対応していない dsh では、子の回の始まりの知らせが届かないので、`subagent_started` を書かない。`subagent` ツールを `Agent` に写した起動の行が、`features/subagent.md`「サブエージェントの束ね方」の規則で 1 回目の始まりの行になり、一覧に状況「不明」で並ぶ。選んでも子の記録が無いので、表示には起動の行の結果 (`started subagent <名前>`) だけが出る
+- 子の回の終わりの知らせが来ないまま会話が止まったときは、ランナーは `subagent_ended` を書かない。状況は、`features/subagent.md`「回と状況」の表のとおりになる
+  - 始まりの知らせを写した回 (`subagent_started` がある) は、その回の始まりより後にタスクも止まる点 (`features/subagent.md`「回と状況」) が来れば「止まった」になる。来ない回は「動作中」のまま残る
+  - 前景の回 (`background` が偽の回) は、起動の結果の `tool_result` が届くと完了か失敗に決まる。`is_error` が真で、その後に会話の AI の発言もツールの実行も挟まずにタスクも止まる点があれば「止まった」になる (`features/subagent.md`「回と状況」)
+  - 始まりの知らせが来ていない回 (`subagent_started` が無い、転送に対応していない dsh の起動の行) は、状況を決めない。`stopped` の `reason` が `user` でも「不明」のまま残る
+- dsh の実行が止まるときに `tasks_stopped: true` を足すかは、`features/runtime.md`「バックグラウンドのタスクの数」の規則に従う。dsh のプロセスが落ちたとき (`reason` は `error`) は実行を閉じて書くので、`tasks_stopped: true` を足さない。割り込みが失敗して次の指示を受理できなかったときだけ足す
+
+決定: アプリは、dsh の `subagent` ツールを `Agent` に写し、子の記録は `_meta.acpSubagent` があるときだけ写す
+理由: サブエージェントの表示は、Claude Code の `Agent` (旧 `Task`) の起動の行と `parent_tool_use_id` 付きの記録を使う。dsh の記録を同じ形に写せば、一覧と表示の組み立てを変えずに済む。`_meta` が無い知らせは、これまでどおり主の AI の知らせとして写る。転送に対応していない dsh では、`subagent` の起動の行が一覧に「不明」で並び、子の記録は出ない
+採らなかった案: dsh 専用の一覧をアプリで別に作る (Claude Code と Codex の一覧と二重になり、画面と束ね方の規則が増える)。転送が無い dsh では `subagent` を `Agent` に写さない (dsh のツールの名前を決める規則が、知らせの有無で変わる)
 
 ### アプリのツール
 
@@ -311,9 +351,12 @@ frontend-design のような、Claude Code だけに入れたプラグインの�
 | --- | --- |
 | 書きかけの文の表示 | 出ない。発言がまとまってから出る |
 | 料金の目安 | `turn_end` の料金は null。ステータス行の料金の要素は出ない |
+| サブエージェントの権限の確認 | 出ない。サブエージェントの操作は、起動した時点の主の AI の権限で決まり、確認を出さずに拒否される (「許可の扱い」) |
+| サブエージェントの使用トークン数 | 出ない。利用量の画面のサブエージェントの行に数えない |
+| サブエージェントの表示 | `_meta.acpSubagent` を送らない版の dsh では出ない (送る版では出る。「dsh のサブエージェント」) |
+| サブエージェントの所要時間とツールの回数 | 回の終わりの知らせ (`ended.usage`) が届いた回だけ出る。dsh のプロセスが落ちた回と `_meta.acpSubagent` を送らない版では出ない (「dsh のサブエージェント」) |
 | 番ごとのトークン数 | 0 で記録する。利用量の画面の集計に dsh の会話の番は数えない。アプリの AI 呼び出しは数える (`features/project-settings.md`「利用量」) |
 | 利用枠 | 出ない |
-| サブエージェントの表示 | 出ない。サブエージェントの起動は、dsh のツールの行として出る |
 | 送った発言の取り消し | 出ない。取り消しの操作に「DeepSeek Harness の会話では発言を取り消せません。」を出す |
 | 会話の分岐 | 使えない。ストックのスレッドは新しい会話で始める |
 | 作業場所の切り替え | 作業ディレクトリが変わると、直近の発言を渡した新しい dsh の会話で続く (「起動と初期化」)。それより前の発言は AI の文脈から外れる (履歴のツールでは読める) |
@@ -321,6 +364,53 @@ frontend-design のような、Claude Code だけに入れたプラグインの�
 | バックグラウンドのタスクの数 | 数えない。停止しても、dsh がバックグラウンドで動かすコマンドは止まらない |
 
 ## API
+
+### ACP の `_meta.acpSubagent`
+
+dsh の fork は、サブエージェントの知らせを主のセッション ID の `session/update` で送り、`update._meta.acpSubagent` を付ける。`_meta` は ACP の拡張点で、値の形を決めるのは送り手と受け手の間の約束である。標準のクライアントは値を読まない。
+
+```ts
+sessionUpdate: {
+  _meta: {
+    acpSubagent: {
+      id: string;                // サブエージェントのセッションの ID
+      runId: string;             // 1 回の始まりから終わりまでの ID
+      parentToolUseId: string;   // この回を始めた起動の toolCallId。1 回目は主の会話の subagent の起動、続きの回はその回を始めた起動
+      parentSessionId?: string;  // この子の直接の親のセッションの ID
+      callId?: string;           // 始まりの知らせでは、その回を始めた subagent ツールの tool/call の callId (dsh の exec.callId)。ほかの知らせでは、その回の始まりの callId と同じ値
+      subagentType?: string;     // dsh のプリセットの名前 (agent_preset)
+      description?: string;      // 起動の説明
+      prompt?: string;           // 依頼の文
+      started?: { prompt: string | null; prompt_truncated: boolean }; // 始まりの知らせだけ
+      ended?: {                  // 終わりの知らせだけ
+        status: "completed" | "failed" | "stopped";
+        summary: string;         // 最後の発言のテキスト、無ければ止まった理由
+        usage: { durationMs: number; toolUses: number }; // 回の始まりから終わりまでの時間と、その回の子のツールの実行の数
+      };
+    };
+  };
+}
+```
+
+- dsh が送る知らせは、次の 3 種類である。どれも既存の標準の `sessionUpdate` の形を保つ。知らせの `sessionId` は主のまま
+  - 始まり: `tool_call` (`toolCallId` は `subagent:<id>`、`title` は `subagent`、`kind` は `other`、`status` は `in_progress`) に `_meta.acpSubagent` (`runId`、`started` を付ける) を付ける。アプリはこれを `subagent_started` にする
+  - 途中: 子のセッションの `assistant/message`・`tool/call`・`tool/result` を、`_meta.acpSubagent` (`id`、`parentSessionId`、`parentToolUseId`、`runId`) を付けた `agent_message_chunk`・`tool_call`・`tool_call_update` で送る。子の `tool_call` と `tool_call_update` の `toolCallId` は、子のセッションの中で一意な dsh の `callId` に接頭辞 `subagent:` を付けたもの (`subagent:<id>:<dsh の callId>`) にして、主のツールの実行と重ならないようにする。子の `tool_call_update` の `content` には主の `tool_call_update` と同じ形のテキストと画像のブロックを入れ、`status` は `completed` か `failed` に限る。子の `usage_update` と `agent_thought_chunk` は送らない (主の使用量の表示を子の値で上書きしないため)
+  - 終わり: `tool_call_update` (`toolCallId` は `subagent:<id>`、`status` は `completed`、`failed`、`stopped` のどれか) に `_meta.acpSubagent` (`runId`、`ended` を付ける) を付ける。アプリはこれを `subagent_ended` にする。`ended.usage` の `durationMs` は、dsh の `subagent/start` の時刻から `subagent/end` の時刻までのミリ秒である。`toolUses` は、その `runId` のあいだにその子のセッションで起きた `tool/call` の数である。孫のセッションの `tool/call` は数えない
+- 次の 2 つは、fork の dsh が守る約束である (アプリの実装は、この形を偽のプロセスの台本で確かめる)
+  - `_meta.acpSubagent` は、サブエージェントの知らせにだけ付く。主の AI の知らせには付かない (アプリは `_meta` の有無で子と主を分ける)
+  - 始まり・終わりの知らせの `_meta.acpSubagent` には `runId` と `callId` を必ず入れ、途中の知らせには `id`、`runId`、`parentToolUseId` を必ず入れる
+  - 終わりの知らせの `ended.status` と `tool_call_update` の `status` は、dsh の回の `stopReason` (dsh の `subagent/end` の値) から次の表で決める
+
+| dsh の `stopReason` | `ended.status` | `tool_call_update` の `status` |
+| --- | --- | --- |
+| `completed` | `completed` | `completed` |
+| `aborted` | `stopped` | `failed` |
+| `error`・`max-tokens`・`refusal` | `failed` | `failed` |
+| そのほか | `failed` | `failed` |
+
+- fork の dsh と合わせるときは、fork の ACP ブリッジのテスト (`packages/acp/acp/tests`) で、この節の形の知らせが送られることを確かめる
+- 子の知らせの `session/request_permission` は送らない (dsh は子の承認をサブエージェントの権限の規則で処理する)
+- 標準の ACP クライアントは、`_meta` の値を前提にしないので、同じ知らせを受けても主のセッションの更新として読むことができる
 
 ### `GET /api/settings` の `dsh`
 
@@ -366,8 +456,8 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 | --- | --- | --- | --- |
 | dsh のプロセスの起動、ACP の JSON-RPC の読み書き、要求への応答 | アダプター | `src/runner/modules/conversation/adapter/dsh-rpc.ts` | 作る |
 | dsh の実物 (`AgentPort` の各操作、設定の層、許可の扱いの写し方、許可の確認、アプリのツール、ハーネスの渡し方、1 回きりの呼び出し) | アダプター | `src/runner/modules/conversation/adapter/dsh-acp.ts` | 作る |
-| ACP の知らせを `AgentOutput` に写す (「ACP の出力の写し方」) | アダプター | `src/runner/modules/conversation/adapter/dsh-mapping.ts` | 作る |
-| ACP の知らせと要求の Zod のスキーマ (使う項目だけ。知らない項目を許す) | アダプター | `src/runner/modules/conversation/adapter/dsh-protocol.ts` | 作る |
+| ACP の知らせを `AgentOutput` に写す (「ACP の出力の写し方」「dsh のサブエージェント」: `subagent` ツールを `Agent` に写す、`_meta.acpSubagent` 付きの知らせを `parentToolUseId` と `subagent_started` / `subagent_ended` に写す) | アダプター | `src/runner/modules/conversation/adapter/dsh-mapping.ts` | 作る |
+| ACP の知らせと要求の Zod のスキーマ (使う項目だけ。知らない項目を許す。`_meta` の `acpSubagent` を読む) | アダプター | `src/runner/modules/conversation/adapter/dsh-protocol.ts` | 作る |
 | dsh の子プロセスの PID の記録と、再起動のときの止め方 | アダプター | `src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
 | dsh の実行が終了したときの許可待ちの解除 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | アプリのツールをすべて公開する中継の口 | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
@@ -386,8 +476,8 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 
 ## エッジケースの決定
 
-1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする
-2. 上限・境界値: モデルの一覧の読み込みは 8 秒、1 回きりの呼び出しは 60 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする。DGX Spark の同時リクエストの上限は、アプリでは数えない (DESIGN.md「既知の制約」)
+1. 空・最小データ: 置き場所が未設定なら、DeepSeek Harness を選べない。すでに dsh を選んだプロジェクトと会話は、実行を開くときに「DeepSeek Harness の置き場所が設定されていません。」で `failed` (`error`) にする。転送に対応していない dsh では、`subagent` ツールを `Agent` に写した起動の行が `features/subagent.md`「サブエージェントの束ね方」の規則で一覧に並び、状況は「不明」になる
+2. 上限・境界値: モデルの一覧の読み込みは 8 秒、1 回きりの呼び出しは 60 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする。DGX Spark の同時リクエストの上限は、アプリでは数えない (DESIGN.md「既知の制約」)。サブエージェントの依頼の文は `subagent_started` の `prompt` と同じく 16 KiB、最後の発言の `summary` は 64 KiB で切る (`features/runtime.md`「サブエージェントの記録」)
 3. エラー時に利用者へ見えるもの: dsh が起動できない、キーが無い、接続先が定義に無いときは、会話を `failed` (`error`) にし、止まった理由を出す (「API プロバイダーとモデルの写し方」)。記録した接続先の定義を `~/.dsh` から消すと、その会話は再開できず同じく失敗にする。開発者は会話の設定で API プロバイダーを選び直せる。画像を受けないモデルに画像を送ったときは、その番を失敗にする
 4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まりは、dsh の実行にも当たる。番が動いているあいだは `session/prompt` を送らない。API プロバイダーの変更は番が動いていないときだけ受ける (`features/agent.md`「会話の設定」)。ツールを並行して終えたときは `POST /dsh/reminders` が同時に複数届く。催促は `TimelineReminders` の数え方に従い、番の 1 回に 1 つにする。`sessionId` が実行のセッションと一致しない要求 (サブエージェントのセッションからのもの) は数えない
 5. 再表示時の整合: 設定の画面は、開くたびに置き場所の状態を読み直す
@@ -396,7 +486,8 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 8. 状態の移り変わり: 会話の状態の移り変わりは `features/runtime.md`「会話の状態の移り変わり」に従い、dsh の出力も同じ `AgentOutput` で移る
 9. 自動で進むこと: 利用枠切れが無いので、利用枠の自動の再開は起きない。dsh が自分で行う再試行は、ランナーからは見えない
 10. 端末と画面をまたぐこと: 端末の dsh の設定とキーを、アプリの dsh の実行も使う。アプリは `~/.dsh` を書き換えない
-11. 並びと数え方: 1 つの API プロバイダーのモデルの選択肢は、`configOptions` の順に並べる
+11. 並びと数え方: 1 つの API プロバイダーのモデルの選択肢は、`configOptions` の順に並べる。サブエージェントの一覧の並びと数え方は、`features/subagent.md`「一覧の見出しと行」に従う
+12. 既存への波及: dsh の `subagent` ツールを `Agent` に写すと、起動の行の Enter がサブエージェントの表示を開く対象になる (`features/conversation.md`「会話に並べる行」)。`isLaunchTool` は `Agent` と `Task` の名前で起動の行を決めるので、dsh の `subagent` ツールはこの名前のまま写す。転送に対応していない dsh では子の記録が無いので、Enter で「このツールの実行では、サブエージェントが始まっていません」を出す。dsh の会話の `subagent` ツールの結果の Markdown 表示 (`features/conversation.md`「ツールの結果を開く・隠す」) は `Agent` の結果と同じになる。サブエージェントの一覧の空表示の案内 (`features/subagent.md`「一覧の見出しと行」) の「Agent ツール」は変えない (dsh のツールも `Agent` の名前で記録するため)。`features/agent.md`「何を作るか」「エージェントごとのタイムラインの扱い」と `features/project-settings.md`「利用量」が、dsh はサブエージェントの中の発言を表示できないと書いている箇所は、記録を送る版の dsh では出すと直している
 
 ## テスト方針
 
@@ -411,7 +502,12 @@ dsh の設定の層に登録した催促の処理 (「計画の催促を届け�
 | （US-094）DeepSeek Harness の会話の題名は、Claude Code を呼ばずに DeepSeek Harness で作られる | 単体 |
 | （US-094）DeepSeek Harness の会話で、AI に渡すツールに組み込みの計画ツール (`todo_write`) は含まれず、計画は sukuna の `timeline_tasks` に書く | 単体 |
 | （US-094）計画を書かずにツールを実行し続ける DeepSeek Harness の会話では、ランナーが計画の催促を次の手順へ渡し、AI は計画を `timeline_tasks` に書く | 単体 |
+| （US-094）サブエージェントの記録を送る DeepSeek Harness では、AI がサブエージェントを起動して作業を任せると、サブエージェントの一覧にその作業が並び、選ぶと頼まれたこと・発言とツールの実行・報告が見える | 単体 |
+| （US-094）サブエージェントの記録を送る DeepSeek Harness でサブエージェントに作業を任せると、サブエージェントの一覧と詳細に、回の所要時間とツールの回数が出る | 単体 |
+| （US-094）サブエージェントの記録を送らない DeepSeek Harness では、起動したサブエージェントは一覧に状況が「不明」で並び、選んでも中身は出ない | 単体 |
+
+E2E 対象動線: なし
 
 - 単体は、dsh の起動を偽のプロセスに差し替える。テスト内の Node.js のストリームを通して、台本どおりに ACP の通知と要求を送る。本物の dsh と DGX Spark は呼ばない (DESIGN.md「開発・検証コマンド」)。催促の処理がランナーへ送る要求は、偽の dsh プロセスの代わりにテストから `POST /dsh/reminders` へ直接送る。設定の層の式が催促の処理を登録し、環境変数 `SUKUNA_REMINDERS_SOCKET`・`SUKUNA_REMINDERS_TOKEN`・`SUKUNA_REMINDERS_ENTRY` を読むことは、偽の dsh プロセスが受け取った設定の層と環境変数で確かめる
 
-E2E 対象動線: なし (画面の操作は `features/agent.md` の E2E が通し、この機能は偽物のエージェントの裏にある実物の作りだけを持つ)
+- 単体の偽のプロセスの台本には、`_meta.acpSubagent` 付きの知らせと付かない知らせの両方を流す。付く方の終わりの知らせには `ended.usage` (`durationMs` と `toolUses`) を入れる
