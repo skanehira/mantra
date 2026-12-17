@@ -3,7 +3,12 @@ import { z } from "zod";
 const choice = z.object({ value: z.string(), name: z.string() });
 const group = z.object({ group: z.string(), options: z.array(choice) });
 const toolCall = z.object({ toolCallId: z.string() });
-const block = z.object({ type: z.string(), text: z.string().optional() });
+const block = z.object({
+  type: z.string(),
+  text: z.string().optional(),
+  data: z.string().optional(),
+  mimeType: z.string().optional(),
+});
 
 export const dshProtocol = {
   frame: z.object({
