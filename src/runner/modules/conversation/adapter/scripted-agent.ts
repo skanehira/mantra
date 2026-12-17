@@ -7,9 +7,7 @@ import {
   type AgentScript,
   type subagentEndSchema,
 } from "../../../../shared/agent-script";
-import { z } from "zod";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { z } from "zod";
 
 type AgentScriptSteps = ReturnType<typeof agentScriptSchema.parse>["rules"][number]["steps"];
 type SubagentSpec = Extract<AgentScriptSteps[number], { subagent: unknown }>["subagent"];
@@ -68,13 +66,7 @@ function loadedPlugins(
       plugins: [],
       pluginErrors: [{ path: harness.path, message: "読み込みに失敗しました" }],
     };
-  const plugin = z
-    .object({ name: z.string(), version: z.string().optional() })
-    .parse(JSON.parse(readFileSync(join(harness.path, ".claude-plugin", "plugin.json"), "utf8")));
-  return {
-    plugins: [{ name: plugin.name, path: harness.path, version: plugin.version ?? null }],
-    pluginErrors: [],
-  };
+  return { plugins: [harness], pluginErrors: [] };
 }
 export class ScriptedAgent implements AgentPort {
   readonly opened: OpenParams[] = [];
@@ -134,7 +126,7 @@ export class ScriptedAgent implements AgentPort {
   async models(agent: Agent) {
     return ok(agent === "claude" ? claudeModelList : this.script.models);
   }
-  commands(_params: { cwd: string }): Promise<Result<Command[], AgentError>> {
+  commands(_params: Pick<OpenParams, "cwd" | "harness">): Promise<Result<Command[], AgentError>> {
     return Promise.resolve(ok(this.script.commands));
   }
   open(params: OpenParams): AgentSession {

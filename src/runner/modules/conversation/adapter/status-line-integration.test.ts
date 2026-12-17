@@ -428,7 +428,7 @@ function codexFixture(
       };
     },
     tools: () => [],
-    harnessIdentity: () => ({ name: "fixture", version: "1" }),
+    listHarnessFiles: () => [],
     warn: () => {},
   });
   const complete = (error?: string) =>
@@ -578,13 +578,8 @@ it("停止した Codex の実行は版を返し、次のスキル一覧を取り
   const f = runtimeFixture(codex.agent, undefined, {
     harness: {
       borrow: () => ({
-        current: {
-          name: "fixture",
-          version: "1",
-          commit: "a".repeat(40),
-          path: "/synthetic/harness",
-          preparedAt: 0,
-        },
+        harness: { name: "fixture", version: "1", path: "/synthetic/harness" },
+        commit: "a".repeat(40),
         release,
       }),
       samePath: (left, right) => left === right,
@@ -635,13 +630,8 @@ it("Codex が同じスレッドを利用枠から再開するとき、更新し�
       borrow: () => {
         const borrowed = version;
         return {
-          current: {
-            name: "fixture",
-            version: borrowed,
-            commit: borrowed.repeat(40),
-            path: "/synthetic/" + borrowed,
-            preparedAt: now,
-          },
+          harness: { name: "fixture", version: borrowed, path: "/synthetic/" + borrowed },
+          commit: borrowed.repeat(40),
           release: () => released(borrowed),
         };
       },

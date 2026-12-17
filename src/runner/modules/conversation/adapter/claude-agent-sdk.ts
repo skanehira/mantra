@@ -105,7 +105,7 @@ const usageWindow = (window: RateLimitWindow): UsageWindowAnswer => {
 };
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
-const harnessOptions = (harness: { path: string } | undefined) =>
+const harnessOptions = (harness: OpenParams["harness"]) =>
   harness
     ? {
         plugins: [{ type: "local" as const, path: harness.path }],
@@ -548,7 +548,7 @@ export class ClaudeAgentSdk implements AgentPort {
   async models() {
     return ok(claudeModelList);
   }
-  async commands(params: { cwd: string; harness?: { path: string } }) {
+  async commands(params: Pick<OpenParams, "cwd" | "harness">) {
     const input = new AsyncQueue<SDKUserMessage>();
     const harness = harnessOptions(params.harness);
     let run: QueryLike | undefined;

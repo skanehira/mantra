@@ -861,7 +861,7 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 失敗 → 確認が出ないことを「許可の扱い」の表に書き、`default` の写し方を見直す
 
 ### PoC: Codex にランタイムのディレクトリでハーネスを渡す
-<!-- POC_STATUS: id=codex-harness-runtime-dir, blocker=false, status=unresolved -->
+<!-- POC_STATUS: id=codex-harness-runtime-dir, blocker=false, status=verified, confidence=0.8 -->
 
 **id**: codex-harness-runtime-dir
 **目的**: ハーネスの版の `codex/` (`.codex-plugin/plugin.json` だけを持つ) を `skills/extraRoots/set` に渡してスキルが一覧に出ること、`agents.<名前>.config_file` の上書きで版のサブエージェントを起動できることを確かめる (`features/agent.md`「ハーネスの渡し方」)
@@ -1088,6 +1088,15 @@ UC-001〜UC-016 の全部を対象にする。Mac Studio に常駐し、Claude C
 - 型だけで確かめたこと: 利用枠切れは `turn/completed` の `turn.error.codexErrorInfo` (`usageLimitExceeded`・`rateLimitExceeded` など) に、一時の失敗は `error` の知らせの `willRetry` に出る。サブエージェントは `collabAgentToolCall` (`receiverThreadIds` に相手のスレッド) と `subAgentActivity` の item に出る。PoC ではサブエージェントを起動させられなかったので、サブエージェントのスレッドの知らせが同じ接続に届くかは分からない。0.175.0 の型は 0.172.0 から足されただけで、消えたものは無かった
 - 結論: Claude Code の会話で使う機能は、app-server ですべて作れる。書きかけの文、ツールと差分、許可の確認、選択式の質問、アプリのツール、番の途中の指示、停止、再開、分岐、作り直し、スキル、利用枠、モデルの一覧、小さい呼び出しが当たる。`@openai/codex-sdk` は `codex exec` を番ごとに起動するだけで、承認の要求をすぐに断るので使わない
 - 推奨アプローチ: `features/agent.md`「Codex の実行」のとおり、会話の実行ごとに app-server を 1 つ起動し、`experimentalApi` を宣言して、`dynamicTools` でアプリのツールを渡す。スレッドの `config` で `projects.<cwd>.trust_level` を渡す。`@openai/codex` は確かめた 0.172.0 に固定し、上げるときは手元の Codex CLI で確かめる
+
+### codex-harness-runtime-dir — verified (confidence 0.8)
+- 検証日: 2026-12-17
+- 観測した事実: Codex CLI 0.177.1 と skanehira/harness 0.2.0 (`5ec97d3a`) を使った
+  - `skills/extraRoots/set` に版の `codex/` を渡すと、`skills/list` に版と端末用のスキルが 19 件ずつ出た。端末用のパスごとに `skills.config` で無効にすると、有効なハーネスのスキルは版の 19 件だけになった
+  - 起動引数で `agents.harness-smoke-agent.config_file` を上書きした。`config/read` で、版の `codex/agents/harness-smoke-agent.toml` が返った
+  - sukuna の会話で `utility-harness-smoke` を実行した。親は版の `codex/skills/` からスキルを読み、`thread/turns/list` に子の起動と完了が残った。子の `thread/read` で、親の ID、役割 `harness-smoke-agent`、子が返した合言葉が一致した
+- 結論: 版の `codex/` を渡し、端末用のハーネスのスキルをパスごとに無効にした。さらに版の TOML を起動引数で指定すると、同じ版のスキルとサブエージェントを使えた
+- 推奨アプローチ: 会話と候補の一覧の両方で `features/agent.md`「ハーネスの渡し方」に従う
 
 ### agent-rename — verified (confidence 0.8)
 - 検証日: 2026-12-14

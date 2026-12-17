@@ -37,6 +37,7 @@ export type AppTool = {
     ctx: { conversationId: string; projectId: string; issueId: string | null },
   ): Promise<{ text: string; isError: boolean }>;
 };
+export type AgentHarness = { path: string; name: string; version: string | null };
 export type OpenParams = {
   agent: Agent;
   sessionId: string;
@@ -48,7 +49,7 @@ export type OpenParams = {
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string;
   additionalDirectories?: string[];
-  harness?: { path: string };
+  harness?: AgentHarness;
   appTools: AppTool[];
   timeline?: {
     requestStarted(): void;
@@ -81,7 +82,7 @@ export interface AgentPort {
   commands(params: {
     cwd: string;
     agent: Agent;
-    harness?: { path: string };
+    harness?: AgentHarness;
   }): Promise<Result<Command[], AgentError>>;
   models(agent: Agent): Promise<Result<ModelInfo[], AgentError>>;
 }

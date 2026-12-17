@@ -606,6 +606,7 @@ issue の状態の移り変わりは `features/issue-flow.md` の表が正本で
 - ランナーは Codex で会話の実行を開くたびに、計画と履歴のツールを MCP サーバー `sukuna_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `sukuna_import` に登録する (`features/agent.md`「アプリのツール」)
 - Codex app-server 0.172.0 は、保存したスレッドを読み直すときに、`thread/resume` の応答より先にスレッドの知らせを配信できる。ランナーは子の起動を知らせた親の ID と、子の ID を保持する。応答で会話のスレッドと一致した親の子を、端末の停止対象に加える ([Codex の実装](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L4593-L4612))。
 - Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/agent.md`「Codex の出力の写し方」)。サブエージェントのスレッドのトークン数の知らせも、届いたときだけ数える。届かなければ数えず、利用量の画面に Codex のサブエージェントの行が出ない
+- Codex app-server 0.177.1 では、親の `thread/turns/list` に子の起動を示す `collabAgentToolCall` が残らないことがある。起動の確認には `subAgentActivity` の子の ID を使い、`thread/read` で役割と応答を確かめる (PoC `codex-harness-runtime-dir`)
 - Codex の `project_doc_max_bytes` はプロジェクトの指示文の量を制限する。題名の要約では、最後のユーザーメッセージの本文を資料として指定する
 - Codex の会話から作業中に分岐すると、実行途中のツールの呼び出しがどう写るかは分からない (FEASIBILITY.md「PoC 結果 > codex-app-server」)
 - Codex の app-server では、動的なツール (`dynamicTools`)、スレッドの途中からの分岐、バックグラウンドの端末の一覧と停止は実験扱いである。`initialize` で `experimentalApi` を宣言しないと断られる。選択式の質問 (`item/tool/requestUserInput`) は開発中の機能で、設定で有効にする。互換を約束する記述は無いので、`@openai/codex` の版を固定し、上げるときは手元の Codex CLI で確かめる (`features/runtime.md`「外界を使うテスト」)

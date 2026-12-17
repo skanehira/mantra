@@ -16,8 +16,8 @@ const harnessRow = (current: "ある" | "無い") =>
     .at(-1)!
     .replace(/ \|$/, "");
 
-it("ハーネスの版があるとき、issue の型のファイルを版のディレクトリの絶対パスで指す", () => {
-  const path = "/state/harness/versions/abc";
+it("ハーネスの版があるとき、issue の型のファイルをランタイムのディレクトリの絶対パスで指す", () => {
+  const path = "/state/harness/versions/abc/codex";
   const file = harnessRow("ある")
     .replace(/^`(.*)`$/, "$1")
     .replace("<ランタイムのディレクトリ>", path);

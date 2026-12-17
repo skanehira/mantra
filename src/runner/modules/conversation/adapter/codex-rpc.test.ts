@@ -123,7 +123,7 @@ it.each([
       clock,
       spawn: (_cwd, _flags, events) => new CodexRpc(child, events, clock),
       tools: () => [],
-      harnessIdentity: () => ({ name: "synthetic", version: "1" }),
+      listHarnessFiles: () => [],
       warn,
     });
     child.stdin.on("data", (chunk) => {
@@ -211,7 +211,7 @@ function usageTransport(
     clock: requestClock,
     spawn: (_cwd, _flags, events) => new CodexRpc(child, events, requestClock),
     tools: () => [],
-    harnessIdentity: () => ({ name: "synthetic", version: "1" }),
+    listHarnessFiles: () => [],
     warn: () => {},
   });
   child.stdin.on("data", (chunk) => {

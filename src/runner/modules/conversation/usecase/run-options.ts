@@ -2,7 +2,7 @@ import type { SendResult } from "../domain/conversation-store";
 import type { AppToolRegistry } from "./app-tool-registry";
 import { err, ok, type Result } from "neverthrow";
 import type { Conversation, ConversationStore } from "../domain/conversation-store";
-import type { OpenParams } from "../domain/agent-port";
+import type { AgentHarness, OpenParams } from "../domain/agent-port";
 import type { HarnessCurrent } from "../../../../shared/settings/harness";
 import {
   conflict,
@@ -64,6 +64,16 @@ export function prepareAcceptance(prepared: PreparedDelivery, acceptance?: Input
   };
 }
 
+export function runtimeHarness(
+  current: HarnessCurrent,
+  agent: Conversation["agent"],
+  isDirectory: (path: string) => boolean,
+): AgentHarness {
+  const { name, version, path } = current;
+  const directory = `${path}/${agent}`;
+  return { name, version, path: isDirectory(directory) ? directory : path };
+}
+
 export class RunOptions {
   private startGuard?: (conversation: Conversation, checkOwner: boolean) => OperationError | null;
   private sdkTurnRequestGuard?: (conversation: Conversation) => boolean;
@@ -71,8 +81,7 @@ export class RunOptions {
   private queuePreparer?: QueuePreparer;
   private designReview?: DesignReviewDelivery;
   private stockBatch?: StockBatchPreparer;
-  private providers: ((conversation: Conversation, harness: HarnessCurrent | null) => string)[] =
-    [];
+  private providers: ((conversation: Conversation, harness: AgentHarness | null) => string)[] = [];
   private directories: ((conversation: Conversation) => string[])[] = [];
   private guards: ((
     conversation: Conversation,
@@ -85,7 +94,7 @@ export class RunOptions {
     this.tools = tools;
   }
   registerInstructions(
-    provider: (conversation: Conversation, harness: HarnessCurrent | null) => string,
+    provider: (conversation: Conversation, harness: AgentHarness | null) => string,
   ): void {
     this.providers.push(provider);
   }
@@ -174,7 +183,7 @@ export class RunOptions {
   }
   build(
     conversation: Conversation,
-    harness: HarnessCurrent | null = null,
+    harness: AgentHarness | null = null,
   ): Pick<
     OpenParams,
     | "agent"
@@ -191,14 +200,14 @@ export class RunOptions {
     ];
     return {
       ...(directories.length ? { additionalDirectories: directories } : {}),
-      ...(harness ? { harness: { path: harness.path } } : {}),
+      ...(harness ? { harness } : {}),
       cwd: conversation.cwd,
       appTools: this.tools.all(conversation.kind),
       ...this.projectSettings(conversation),
       appendSystemPrompt: this.instructions(conversation, harness),
     };
   }
-  instructions(conversation: Conversation, harness: HarnessCurrent | null): string {
+  instructions(conversation: Conversation, harness: AgentHarness | null): string {
     return this.providers
       .map((provider) => provider(conversation, harness))
       .filter(Boolean)

@@ -1,9 +1,9 @@
 import { historyInstructions } from "../../conversation/domain/history-instructions";
 import { timelineInstructions } from "../../conversation/domain/timeline-instructions";
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ok, type Result } from "neverthrow";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -104,7 +104,7 @@ class VersionListAgent extends ScriptedAgent {
   }
   override commands(params: {
     cwd: string;
-    harness?: { path: string };
+    harness?: OpenParams["harness"];
   }): Promise<Result<Command[], AgentError>> {
     const name = basename(params.harness!.path);
     this.listed.push(name);
@@ -174,8 +174,8 @@ it("ハーネスを設定すると、次に開く会話の実行に最新の版�
   await t.chat("次の相談");
 
   expect(t.agent.opened.map((opened) => opened.harness)).toEqual([
-    { path: join(t.versions, commitA) },
-    { path: join(t.versions, commitB) },
+    { path: join(t.versions, commitA), name: "harness", version: "0.1.0" },
+    { path: join(t.versions, commitB), name: "harness", version: "0.2.0" },
   ]);
   const instructions = (commit: string) =>
     [
@@ -194,6 +194,56 @@ it("ハーネスを設定すると、次に開く会話の実行に最新の版�
   (await t.app.runtime.release(first))._unsafeUnwrap();
   await t.app.harness.idle();
   expect(readdirSync(t.versions)).toEqual([commitB]);
+});
+
+it("Claude Code は版が替わっても会話の続きには元の版を使い、失敗から再開するときに同じセッションを新版で開き直す", async () => {
+  const t = await startWithHarness(
+    undefined,
+    new ScriptedAgent({
+      rules: [{ match: "^続き", steps: [{ end: "error_during_execution" }] }],
+      fallback: [{ end: "success" }],
+    }),
+  );
+  const first = join(t.versions, commitA, "claude");
+  const next = join(t.versions, commitB, "claude");
+  mkdirSync(first);
+  const id = await t.chat("最初の相談");
+  const sessionId = t.app.runtime.store.get(id)!.sessionId;
+
+  t.git.plugin(source, commitB, { name: "harness", version: "0.2.0" });
+  t.app.harness.refresh();
+  await t.app.harness.idle();
+  mkdirSync(next);
+  (await t.app.runtime.send(id, { text: "続き", images: [], origin: "developer" }))._unsafeUnwrap();
+  await expect.poll(() => t.app.runtime.store.get(id)?.runState).toBe("failed");
+  (await t.app.runtime.resume(id))._unsafeUnwrap();
+  await expect.poll(() => t.turnEnds(id).length).toBe(3);
+  await t.app.harness.idle();
+
+  expect(t.agent.opened.map((p) => [p.sessionId, p.resume, p.harness?.path])).toEqual([
+    [sessionId, false, first],
+    [sessionId, true, next],
+  ]);
+  expect(t.turnEnds(id).map((turn) => turn.harness?.commit)).toEqual([commitA, commitA, commitB]);
+  expect(readdirSync(t.versions)).toEqual([commitB]);
+});
+
+it("一覧と会話と issue の型に同じ生成物を使い、そのパスで読み込みを記録する", async () => {
+  const t = await startWithHarness();
+  const path = join(t.versions, commitA, "claude");
+  mkdirSync(path);
+  const harness = { path, name: "harness", version: "0.1.0" };
+  const commands = vi.spyOn(t.agent, "commands");
+  const id = (
+    await t.app.runtime.start({ projectId: "p", kind: "chat", title: "会話", cwd: home })
+  )._unsafeUnwrap().conversationId;
+  await t.app.runtime.commands(id);
+  expect(commands.mock.calls).toEqual([[{ cwd: home, agent: "claude", harness }]]);
+
+  await t.app.runtime.send(id, { text: "相談", images: [], origin: "developer" });
+  await expect.poll(() => t.turnEnd(id)).toEqual(ended(true));
+  expect(t.agent.opened[0].harness).toEqual(harness);
+  expect(t.agent.opened[0].appendSystemPrompt.split("\n\n")[0]).toBe(issueInstructions({ path }));
 });
 
 it("番が終わると、その番で使った版とコミットと、プラグインを読み込めたことを会話の記録に残す", async () => {

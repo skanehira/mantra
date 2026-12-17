@@ -1,6 +1,4 @@
-import type { HarnessCurrent } from "../../../../shared/settings/harness";
-
-export function issueInstructions(harness: Pick<HarnessCurrent, "path"> | null): string {
+export function issueInstructions(harness: { path: string } | null): string {
   const template = harness
     ? `${harness.path}/skills/dev-spec/references/issue-template.md`
     : "dev-spec のスキル (接頭辞の無い名前で見つからなければ harness:dev-spec) のディレクトリにある references/issue-template.md";
