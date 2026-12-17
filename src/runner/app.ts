@@ -34,7 +34,7 @@ import { createGitCli, createWorktreeGit } from "../server/modules/workspace/ada
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
-import type { FixedAgent } from "../shared/agent";
+import type { Agent, FixedAgent } from "../shared/agent";
 import { homedir } from "node:os";
 import { runtimeHarness } from "./modules/conversation/usecase/run-options";
 import { createHarness } from "./modules/settings/usecase/harness";
