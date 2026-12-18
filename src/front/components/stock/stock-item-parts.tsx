@@ -1,11 +1,11 @@
 import type { StockItem } from "../../../shared/stock";
 import { quoteSummary } from "../../lib/stock/quote";
 
-export const stockItemKindLabel = (item: Pick<StockItem, "kind" | "state">) =>
-  item.state === "sent" ? "送った指示" : item.kind === "question" ? "質問" : "指示";
+export const stockItemKindLabel = (item: Pick<StockItem, "kind">) =>
+  item.kind === "question" ? "質問" : "指示";
 
-export const stockItemMark = (item: Pick<StockItem, "kind" | "state">) =>
-  item.state === "sent" ? "→" : item.kind === "question" ? "?" : "!";
+export const stockItemMark = (item: Pick<StockItem, "kind">) =>
+  item.kind === "question" ? "?" : "!";
 
 export const firstLine = (value: string) => value.split(/\r?\n/, 1)[0];
 
