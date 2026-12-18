@@ -87,7 +87,7 @@ export function evaluateConversation(
     (unreadConversation(conversation) || threadAnswers > 0);
   const lastActivityAt = lastActivity(conversation, relations);
   const mergedAt =
-    !closed && counted.length > 0 && counted.every((pr) => pr.state === "merged")
+    !closed && decided.stage === "merged"
       ? Math.max(...counted.map((pr) => pr.mergedAt ?? 0))
       : null;
   const designCompletedAt =

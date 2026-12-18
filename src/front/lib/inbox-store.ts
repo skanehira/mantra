@@ -24,20 +24,29 @@ export class InboxApiError extends Error {
     this.status = status;
   }
 }
-export function createInboxApi(fetcher: typeof fetch): InboxApi {
-  async function request<T>(path: string, schema: z.ZodType<T>, method = "GET"): Promise<T> {
-    const response = await fetcher(path, { method });
-    if (!response.ok) {
-      const failure = errorResponseSchema.safeParse(await response.json().catch(() => null));
-      throw new InboxApiError(
-        failure.success ? failure.data.error.code : "network_error",
-        failure.success
-          ? failure.data.error.message
-          : "一覧を取得できませんでした。再読み込みしてください。",
-        response.status,
-      );
+export function createInboxApi(
+  fetcher: typeof fetch,
+  deadline = () => AbortSignal.timeout(10_000),
+): InboxApi {
+  async function request<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+    const signal = deadline();
+    try {
+      const response = await fetcher(path, { method: "GET", cache: "no-store", signal });
+      if (!response.ok) {
+        const failure = errorResponseSchema.safeParse(await response.json().catch(() => null));
+        throw new InboxApiError(
+          failure.success ? failure.data.error.code : "network_error",
+          failure.success
+            ? failure.data.error.message
+            : "一覧を取得できませんでした。再読み込みしてください。",
+          response.status,
+        );
+      }
+      return schema.parse(await response.json());
+    } catch (error) {
+      if (signal.aborted) throw new InboxApiError("timeout", "一覧の取得がタイムアウトしました。");
+      throw error;
     }
-    return schema.parse(await response.json());
   }
   return {
     inbox: ({ project, closed }) => {
@@ -237,7 +246,8 @@ export class ListingResource<T> {
             this.queuedRefresh?.after !== this.pending &&
             this.retries > 0 &&
             (error instanceof TypeError ||
-              (error instanceof InboxApiError && (error.status ?? 0) >= 500))
+              (error instanceof InboxApiError &&
+                (error.code === "timeout" || (error.status ?? 0) >= 500)))
           ) {
             this.retries--;
             this.changed = true;
