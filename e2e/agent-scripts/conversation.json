@@ -6,16 +6,16 @@
       "isDefault": true
     },
     {
-      "id": "DeepSeek-V4.1-Flash-1017",
-      "displayName": "DeepSeek-V4.1-Flash-1017",
-      "apiProvider": "spark",
+      "id": "deepseek-v4.1-flash:1214",
+      "displayName": "deepseek-v4.1-flash:1214 (既定)",
+      "apiProvider": "ollama-cloud",
       "isDefault": true
     },
     {
-      "id": "v4-cloud",
-      "displayName": "DeepSeek V4 Cloud",
+      "id": "qwen3:cloud",
+      "displayName": "qwen3:cloud",
       "apiProvider": "ollama-cloud",
-      "isDefault": true
+      "isDefault": false
     }
   ],
   "session": {
@@ -865,6 +865,40 @@
         },
         {
           "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^使用量を測る デフォルト$",
+      "steps": [
+        {
+          "text": "デフォルトで動きました。"
+        },
+        {
+          "end": "success",
+          "usage": {
+            "input": 1000,
+            "output": 500,
+            "cacheCreation": 100,
+            "cacheRead": 400
+          }
+        }
+      ]
+    },
+    {
+      "match": "^使用量を測る クラウド$",
+      "steps": [
+        {
+          "text": "クラウドで動きました。"
+        },
+        {
+          "end": "success",
+          "usage": {
+            "input": 2000,
+            "output": 1000,
+            "cacheCreation": 200,
+            "cacheRead": 800
+          }
         }
       ]
     }

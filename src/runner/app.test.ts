@@ -94,7 +94,7 @@ it("並行する2会話の全ログに対象の会話とissueを載せる", asyn
       expect([...new Set(messages.map((entry) => entry.message))].sort()).toEqual(
         [
           JSON.stringify({ rate_limit_info: { status: "rejected", resetsAt: 123 } }),
-          "番が終わりました: error_during_execution; cost_usd=0; duration_ms=0",
+          "番が終わりました: error_during_execution; duration_ms=0",
           "会話が止まりました: usage_limit",
           "会話が止まりました: error",
           "会話の合図の受け手が失敗しました。",

@@ -4,11 +4,11 @@ import { useEffect } from "react";
 import useSWR from "swr";
 import {
   agentNames,
-  providerUnavailable,
+  ollamaDefaultModel,
   type AgentModels,
   type ModelInfo,
 } from "../../../shared/agent";
-import type { ProjectSettings } from "../../../shared/api/project";
+import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferController, BufferSnapshot } from "../../buffer/controller";
@@ -78,8 +78,10 @@ const forProject = (action: string, id: string) => `${action}:${id}`;
 type ModelChoices = {
   entries?: ModelInfo[];
   providers?: AgentModels["apiProviders"];
-  dshReady: boolean;
   editScope: string | undefined;
+  pending: boolean;
+  openToken: number;
+  cancelPending(this: void): void;
   refresh(this: void): void;
   canEdit(this: void): boolean;
   resume(name: string, model: boolean): ReturnType<SettingsSaves["resume"]>;
@@ -93,11 +95,28 @@ function projectFields(
 ): Record<string, FieldDef> {
   const fields: Record<string, FieldDef> = {};
   for (const setting of projectSettings) {
-    const field = projectField(setting, project, models.entries, models.providers, models.dshReady);
+    const shown =
+      models.pending && setting.key === "model"
+        ? {
+            ...project,
+            resolvedAgent: "claude" as const,
+            resolvedApiProvider: "ollama-cloud" as const,
+          }
+        : project;
+    const field = projectField(setting, shown, models.entries, models.providers);
     field.resumeSave = () => models.resume(field.name, setting.key === "model");
+    if (models.pending && setting.key === "apiProvider") field.value = "ollama-cloud";
+    if (models.pending && setting.key === "model") {
+      field.value = "";
+      field.options = field.options?.filter((option) => option.value !== inheritValue);
+    }
     if (setting.key === "model") {
       field.onOpen = models.refresh;
       field.editScope = models.editScope;
+      if (models.pending) field.openToken = models.openToken;
+      field.onCancel = () => {
+        if (models.pending) models.cancelPending();
+      };
     }
     if (setting.key === "model" || setting.key === "agent" || setting.key === "apiProvider")
       field.canEdit = models.canEdit;
@@ -296,15 +315,20 @@ function useApplyAllProjects(controller: BufferController, options: ProjectSecti
           context,
           async () => {
             if (!isCurrent()) return;
-            for (const id of ids) {
-              const current = await options.api.get(id);
-              await options.api.update(id, {
-                agent: null,
-                expectedAgent: current.agent,
-                expectedApiProvider: current.apiProvider,
-              });
+            try {
+              for (const id of ids) {
+                const current = await options.api.get(id);
+                await options.api.update(id, {
+                  agent: null,
+                  expectedAgent: current.agent,
+                  expectedApiProvider: current.apiProvider,
+                  expectedResolvedAgent: current.resolvedAgent,
+                  expectedResolvedApiProvider: current.resolvedApiProvider,
+                });
+              }
+            } finally {
+              await options.projects.refresh();
             }
-            await options.projects.refresh();
           },
         );
         pending.current = {
@@ -360,14 +384,17 @@ export function useRegisteredProjects({
 export function useProjectSection(
   options: ProjectSectionOptions,
   controller: BufferController,
-  store: SettingsStore,
+  _store: SettingsStore,
   selectedId: string | null,
   { id, index, details }: ReturnType<typeof useProjectSelection>,
 ): ProjectSection {
   const { api, projects, subscribeInbox, workspaces } = options;
   const membership = useSyncExternalStore(workspaces.subscribe, workspaces.snapshot);
   const [operation] = useState(() => workspaces.operation());
-  const settings = useSyncExternalStore(store.subscribe, store.snapshot);
+  const [pendingCloudId, setPendingCloudId] = useState<string | null>(null);
+  const [cloudEmptyId, setCloudEmptyId] = useState<string | null>(null);
+  const [cloudOpenToken, setCloudOpenToken] = useState(0);
+  const [pendingCloudModels, setPendingCloudModels] = useState<ModelInfo[] | null>(null);
   const { data, error, modelEditScope, refresh: refreshProject, update: updateProject } = details;
   useInitialProjectDetails(id, refreshProject);
   const detailMissing = data?.project === null;
@@ -376,16 +403,29 @@ export function useProjectSection(
   const agent = project?.resolvedAgent;
   const apiProvider = project?.resolvedApiProvider ?? null;
   const {
+    data: availability,
+    error: availabilityError,
+    mutate: refreshAvailability,
+  } = useSWR(agent === "claude" ? (["agent-models-availability", "claude"] as const) : null, () =>
+    api.models("claude"),
+  );
+  const pendingCloud = project !== undefined && pendingCloudId === project.id;
+  const modelProvider = pendingCloud ? "ollama-cloud" : apiProvider;
+  const {
     data: models,
     error: modelError,
     mutate: refreshModels,
   } = useSWR(
-    agent ? (["agent-models", agent, agent === "dsh" ? settings?.dsh.path : null] as const) : null,
-    ([, selectedAgent]) => api.models(selectedAgent),
+    agent ? (["agent-models", agent, modelProvider ?? "none"] as const) : null,
+    ([, selectedAgent, selectedProvider]) =>
+      api.models(
+        selectedAgent,
+        selectedProvider === "none" ? undefined : (selectedProvider as "default" | "ollama-cloud"),
+      ),
   );
   const listErrorPrefix = `${agentNames[agent ?? "codex"]} のモデルの一覧を読めませんでした:`;
   const modelListError =
-    agent !== "claude" && modelError instanceof Error
+    modelError instanceof Error && !(agent === "claude" && modelProvider === "default")
       ? modelError.message.startsWith(listErrorPrefix)
         ? modelError.message
         : `${listErrorPrefix} ${modelError.message}`
@@ -414,7 +454,6 @@ export function useProjectSection(
   }, [id, refreshProject, subscribeSettings]);
 
   useEffect(() => {
-    if (!settings) return;
     const act = (
       name: string,
       label: string,
@@ -478,15 +517,59 @@ export function useProjectSection(
       if (
         project &&
         name === `project.${project.id}.apiProvider` &&
-        value === (project.apiProvider ?? inheritValue)
+        value === (project.apiProvider ?? inheritValue) &&
+        !pendingCloud
       )
         return;
-      const target = projectPatch(name, value);
+      if (project && name === `project.${project.id}.apiProvider` && value === "ollama-cloud") {
+        const cloud = await api.models("claude", "ollama-cloud");
+        const available =
+          cloud.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ?? false;
+        if (!available)
+          throw new Error(
+            "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+          );
+        if (!cloud.models.some((model) => model.id === ollamaDefaultModel)) {
+          if (cloud.models.length === 0) {
+            setPendingCloudId(null);
+            setCloudEmptyId(project.id);
+            return;
+          }
+          await refreshModels(cloud, { revalidate: false });
+          setPendingCloudModels(cloud.models);
+          setPendingCloudId(project.id);
+          setCloudEmptyId(null);
+          setCloudOpenToken((token) => token + 1);
+          throw new Error("既定のモデルを利用できません。別のモデルを選んでください。");
+        }
+        setPendingCloudId(null);
+        setPendingCloudModels(null);
+        setCloudEmptyId(null);
+      }
+      const target: { id: string; patch: ProjectPatch } | null =
+        project && pendingCloud && name === `project.${project.id}.model`
+          ? {
+              id: project.id,
+              patch:
+                value === inheritValue
+                  ? { apiProvider: null, model: null }
+                  : { apiProvider: "ollama-cloud", model: String(value) },
+            }
+          : projectPatch(name, value);
       if (!target) return;
+      if (name.endsWith(".agent") || (name.endsWith(".apiProvider") && value !== "ollama-cloud")) {
+        setPendingCloudId(null);
+        setPendingCloudModels(null);
+        setCloudEmptyId(null);
+      }
       const { id, patch } = target;
       if (selectedId !== null && selectedProjectId(projects.snapshot(), selectedId) !== id)
         throw new Error("プロジェクトが見つかりません");
-      if (patch.model === undefined && patch.agent === undefined) {
+      const aiUpdate =
+        patch.model !== undefined || patch.agent !== undefined || patch.apiProvider !== undefined;
+      const modelOnly =
+        patch.model !== undefined && patch.agent === undefined && patch.apiProvider === undefined;
+      if (!aiUpdate) {
         return updateProject(id, patch);
       }
       const saving = savingModelSettings.get(api) ?? new Set<string>();
@@ -494,12 +577,26 @@ export function useProjectSection(
       savingModelSettings.set(api, saving);
       saving.add(id);
       try {
-        return await updateProject(id, patch, editScope);
+        const saved = await updateProject(id, patch, modelOnly ? editScope : undefined);
+        if (pendingCloud) setPendingCloudId(null);
+        setPendingCloudModels(null);
+        setCloudEmptyId(null);
+        return saved;
       } finally {
         saving.delete(id);
       }
     },
-    [api, projects, selectedId, project, updateProject, workspaces, operation, membership],
+    [
+      api,
+      projects,
+      selectedId,
+      project,
+      updateProject,
+      workspaces,
+      operation,
+      membership,
+      pendingCloud,
+    ],
   );
 
   const listingError = index.error?.message;
@@ -522,28 +619,55 @@ export function useProjectSection(
         ]
       : [{ action: registerAction, label: registerTitle }],
     providerNotes:
-      agent === "dsh" &&
-      !modelError &&
-      apiProvider &&
-      models?.apiProviders.some((p) => p.id === apiProvider && !p.available)
-        ? [providerUnavailable(apiProvider)]
+      agent === "claude"
+        ? [
+            ...(!availability && availabilityError
+              ? ["Ollama Cloud の利用可否を確認できませんでした。"]
+              : []),
+            ...(availability &&
+            !availability.apiProviders.some(
+              (provider) => provider.id === "ollama-cloud" && provider.available,
+            )
+              ? [
+                  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+                ]
+              : []),
+          ]
         : [],
     notes: [
       ...(data?.modelConfirmationFailed
         ? ["エージェントを確認できませんでした。モデルを選び直してください。"]
         : []),
-      ...(modelListError ? [modelListError] : []),
+      ...(pendingCloud
+        ? ["既定のモデルを利用できません。別のモデルを選んでください。"]
+        : project !== undefined && cloudEmptyId === project.id
+          ? ["Ollama Cloud で使えるモデルがありません。設定を開き直してください。"]
+          : []),
+      ...(modelListError ? [modelListError, "設定を開き直すと読み込み直します。"] : []),
     ],
     saves: options.saves,
     fields: project
       ? projectFields(
           project,
           {
-            providers: modelError ? undefined : models?.apiProviders,
-            dshReady: settings?.dsh.status === "ready",
-            entries: modelError ? undefined : models?.models,
+            providers: availabilityError ? undefined : availability?.apiProviders,
+            entries:
+              pendingCloud && pendingCloudModels
+                ? pendingCloudModels
+                : modelError
+                  ? undefined
+                  : models?.models,
             editScope: modelEditScope,
-            refresh: () => void refreshModels().catch(() => undefined),
+            pending: pendingCloud,
+            openToken: cloudOpenToken,
+            cancelPending: () => {
+              setPendingCloudId(null);
+              setPendingCloudModels(null);
+            },
+            refresh: () => {
+              void refreshModels().catch(() => undefined);
+              void refreshAvailability().catch(() => undefined);
+            },
             canEdit: () =>
               !savingModelSettings.get(api)?.has(project.id) &&
               !options.saves?.savingModel(project.id),

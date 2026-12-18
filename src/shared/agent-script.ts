@@ -1,5 +1,5 @@
 import { cliMessageSchema, cliSessionSchema } from "./conversation/cli-session";
-import { modelInfoSchema, agentSchema, fixedAgentSchema } from "./agent";
+import { modelInfoSchema, agentSchema } from "./agent";
 import { z } from "zod";
 import { hunkSchema, questionsSchema } from "./events";
 const textStepSchema = z.object({
@@ -29,7 +29,8 @@ const scriptUsageSchema = z.object({
 export const subagentEndSchema = z.object({
   tokens: z
     .object({
-      agent: fixedAgentSchema,
+      agent: z.literal("codex"),
+      model: z.string().nullable().optional(),
       inputTokens: z.number(),
       outputTokens: z.number(),
       cacheCreationInputTokens: z.number(),
@@ -57,7 +58,7 @@ const subagentStepSchema = z.object({
         .array(z.union([textStepSchema, toolStepSchema, backgroundStepSchema, subagentStepSchema]))
         .default([]);
     },
-    usage: z.array(scriptUsageSchema.extend({ message: z.string() })).optional(),
+    messages: z.array(z.string()).optional(),
     end: subagentEndSchema.optional(),
   }),
 });
@@ -88,10 +89,10 @@ const stepSchema = z.union([
   z.object({
     end: z.string(),
     terminal_reason: z.string().optional(),
+    usage: scriptUsageSchema.optional(),
     values: z
       .object({
         apiDurationMs: z.number(),
-        costUsd: z.number().nullable(),
         contextTokens: z.number(),
         contextWindow: z.number(),
         effort: z.string().nullable(),
@@ -127,9 +128,24 @@ export const agentScriptSchema = z.object({
     .object({
       claude: sessionSchema.optional(),
       codex: sessionSchema.optional(),
-      dsh: sessionSchema.optional(),
     })
     .optional(),
+  ollama_available: z.boolean().default(true),
+  models_failed: z.boolean().default(false),
+  subagent_history: z
+    .array(
+      z.union([
+        z.literal("fail"),
+        z.array(
+          z.object({
+            messageId: z.string(),
+            model: z.string().nullable(),
+            usage: scriptUsageSchema.nullable(),
+          }),
+        ),
+      ]),
+    )
+    .default([]),
   plugin_load: z.literal("fail").optional(),
   usage_windows: z
     .union([
@@ -158,7 +174,6 @@ export const agentScriptSchema = z.object({
         match: z.string(),
         text: z.string(),
         usage: scriptUsageSchema.optional(),
-        costUsd: z.number().nullish(),
         model: z.string().nullish(),
       }),
     )

@@ -38,7 +38,6 @@ const statusLine: PublicStatusLine = {
   thinking: true,
   fast: false,
   apiDurationMs: 397_000,
-  costUsd: 3.57,
   contextPercent: 15.2,
   sessionId: "a02857f8-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
 };
@@ -49,7 +48,7 @@ const snapshot: Snapshot = {
     projectName: "p",
     title: "決済",
     kind: "chat",
-    apiProvider: null,
+    apiProvider: "default",
     agent: "claude",
     parentConversationId: null,
     cwd: "/p",
@@ -189,10 +188,10 @@ describe("ステータス行", () => {
     await act(async () => controller.navigate("/conversations/c"));
     await waitFor(() =>
       expect(status()).toBe(
-        "NORMAL6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8",
+        "NORMAL6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
-    served = { ...snapshot, statusLine: { ...statusLine, costUsd: 4.12 } };
+    served = { ...snapshot, statusLine: { ...statusLine, contextPercent: 22.5 } };
     message({
       topic: "conversation:c",
       seq: 1,
@@ -201,7 +200,7 @@ describe("ステータス行", () => {
     });
     await waitFor(() =>
       expect(status()).toBe(
-        "NORMAL6m37s | $4.12 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8",
+        "NORMAL6m37s | ctx:22% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
   });
@@ -212,7 +211,7 @@ describe("ステータス行", () => {
     await act(async () => controller.navigate("/conversations/c"));
     await waitFor(() =>
       expect(status()).toBe(
-        "NORMAL個人開発6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8· 考え中…",
+        "NORMAL個人開発6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8· 考え中…",
       ),
     );
     const conversation = screen.getByRole("region", { name: "会話: 決済" });
@@ -303,7 +302,7 @@ describe("ステータス行", () => {
     await act(async () => controller.navigate("/conversations/c"));
     await waitFor(() =>
       expect(status()).toBe(
-        "NORMAL6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8",
+        "NORMAL6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
     await act(async () => controller.navigate("/conversations/c/file?path=a.ts"));

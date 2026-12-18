@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { agentEnvironment, readEnvironment, resolveDirectories } from "./env";
+import {
+  agentEnvironment,
+  ollamaCloudEnvironment,
+  readEnvironment,
+  resolveDirectories,
+} from "./env";
 
 describe("起動の環境変数", () => {
   it.each([
@@ -83,6 +88,7 @@ describe("起動の環境変数", () => {
       agentScript: "/script",
       ghScript: null,
       anthyDictionary: "/dic/anthy.dic",
+      ollamaApiKey: null,
       logLevel: "info",
     });
     expect(
@@ -104,9 +110,23 @@ describe("起動の環境変数", () => {
       agentScript: null,
       ghScript: null,
       anthyDictionary: null,
+      ollamaApiKey: null,
       logLevel: "info",
     });
   });
+  it.each([
+    ["runner", "secret", "secret"],
+    ["runner", "", null],
+    ["server", "secret", null],
+  ] as const)(
+    "%s の OLLAMA_API_KEY が %j のとき ollamaApiKey は %j になる",
+    (role, value, expected) => {
+      expect(
+        readEnvironment(role, { OLLAMA_API_KEY: value }, "/home/test", () => false)._unsafeUnwrap()
+          .ollamaApiKey,
+      ).toBe(expected);
+    },
+  );
 });
 
 describe("データの置き場所", () => {
@@ -168,6 +188,48 @@ describe("AI に渡す環境変数", () => {
       agentEnvironment({ NODE_ENV: "production", HOME: "/h" }, "/repo/node_modules/.bin"),
     ).toEqual({
       HOME: "/h",
+    });
+  });
+});
+
+describe("Ollama Cloud の環境変数", () => {
+  it("Ollama Cloud の実行には専用の接続先と認証を渡し、ほかの認証・接続先・モデルの指定を引き継がない", () => {
+    expect(
+      ollamaCloudEnvironment(
+        {
+          PATH: "/usr/bin",
+          ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+          ANTHROPIC_AUTH_TOKEN: "old",
+          ANTHROPIC_API_KEY: "old-key",
+          ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+          CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "0",
+          CLAUDE_CONFIG_DIR: "/config",
+          OLLAMA_API_KEY: "secret",
+          HOME: "/home/test",
+        },
+        "secret",
+        "deepseek-v4.1-flash:1214",
+      ),
+    ).toEqual({
+      PATH: "/usr/bin",
+      CLAUDE_CONFIG_DIR: "/config",
+      HOME: "/home/test",
+      ANTHROPIC_BASE_URL: "https://ollama.com",
+      ANTHROPIC_AUTH_TOKEN: "secret",
+      ANTHROPIC_API_KEY: "",
+      CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "deepseek-v4.1-flash:1214",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "deepseek-v4.1-flash:1214",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "deepseek-v4.1-flash:1214",
+      CLAUDE_CODE_SUBAGENT_MODEL: "deepseek-v4.1-flash:1214",
+      CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+    });
+  });
+
+  it("AI に渡す共通の環境から OLLAMA_API_KEY を外す", () => {
+    expect(agentEnvironment({ PATH: "/usr/bin", OLLAMA_API_KEY: "secret" }, undefined)).toEqual({
+      PATH: "/usr/bin",
     });
   });
 });

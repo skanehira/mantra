@@ -18,6 +18,17 @@ const params: OpenParams = {
   onPermission: async () => ({ behavior: "allow" }),
 };
 
+it("Claude Code の実行を渡すと、その実行で会話を開く", () => {
+  const claude = new ScriptedAgent({ rules: [], fallback: [] });
+  const codex = new ScriptedAgent({ rules: [], fallback: [] });
+  const router = new AgentRouter(claude, codex);
+
+  router.open({ ...params, agent: "claude", apiProvider: "default" }).close();
+
+  expect(claude.opened).toEqual([{ ...params, agent: "claude", apiProvider: "default" }]);
+  expect(codex.opened).toEqual([]);
+});
+
 it("Codex の実行を渡すと、その実行で会話を開く", () => {
   const claude = new ScriptedAgent({ rules: [], fallback: [] });
   const codex = new ScriptedAgent({ rules: [], fallback: [] });
@@ -35,16 +46,20 @@ it("Codex のモデル一覧を返して 10 分間使い回し、期限が来た
   const codex = new ScriptedAgent({ rules: [], fallback: [], models });
   let calls = 0;
   const read = codex.models.bind(codex);
-  codex.models = (agent) => {
+  codex.models = (agent, apiProvider) => {
     calls++;
-    return read(agent);
+    return read(agent, apiProvider);
   };
   let time = 200;
   const router = new AgentRouter(claude, codex, { now: () => time, setTimeout: () => () => {} });
+  const expected = {
+    models: [...models],
+    apiProviders: [],
+  };
 
-  expect((await router.models("codex"))._unsafeUnwrap()).toEqual(models);
+  expect((await router.models("codex"))._unsafeUnwrap()).toEqual(expected);
   time += 599_999;
-  expect((await router.models("codex"))._unsafeUnwrap()).toEqual(models);
+  expect((await router.models("codex"))._unsafeUnwrap()).toEqual(expected);
   expect(calls).toBe(1);
   time++;
   await router.models("codex");
@@ -84,37 +99,45 @@ it("Codex のモデル一覧が届かなければ 8 秒で失敗する", async (
   expect(outcome?._unsafeUnwrapErr()).toEqual({ message: "8 秒たっても届きませんでした" });
 });
 
-it("DeepSeek Harness の候補は 1 分経つか置き場所が変わると取り直す", async () => {
-  const other = new ScriptedAgent({ rules: [] });
-  const dsh = new ScriptedAgent({
-    rules: [],
-    models: [{ id: "v4", displayName: "V4", isDefault: true, apiProvider: "spark" }],
-  });
-  let path = "/one";
-  let now = 0;
-  let calls = 0;
-  const models = dsh.models.bind(dsh);
-  dsh.models = (agent) => {
-    calls++;
-    return models(agent);
+it("Claude Code の候補は接続先を指定してそのまま選んだ実行へ問い合わせ、ランナー側の控えを使う", async () => {
+  const cloud = {
+    models: [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud" as const,
+      },
+    ],
+    apiProviders: [
+      { id: "default" as const, available: true },
+      { id: "ollama-cloud" as const, available: true },
+    ],
   };
-  const router = new AgentRouter(
-    other,
-    other,
-    { now: () => now, setTimeout: () => () => {} },
-    dsh,
-    () => path,
-  );
-  expect((await router.models("dsh"))._unsafeUnwrap()).toEqual([
-    { id: "v4", displayName: "V4", isDefault: true, apiProvider: "spark" },
+  const claude = new ScriptedAgent({
+    rules: [],
+    models: [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud",
+      },
+    ],
+  });
+  const calls: [string, string | undefined][] = [];
+  const read = claude.models.bind(claude);
+  claude.models = (agent, apiProvider) => {
+    calls.push([agent, apiProvider]);
+    return read(agent, apiProvider);
+  };
+  const codex = new ScriptedAgent({ rules: [], fallback: [] });
+  const router = new AgentRouter(claude, codex, { now: () => 0, setTimeout: () => () => {} });
+
+  expect((await router.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual(cloud);
+  expect((await router.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual(cloud);
+  expect(calls).toEqual([
+    ["claude", "ollama-cloud"],
+    ["claude", "ollama-cloud"],
   ]);
-  now = 59999;
-  await router.models("dsh");
-  expect(calls).toBe(1);
-  now++;
-  await router.models("dsh");
-  expect(calls).toBe(2);
-  path = "/two";
-  await router.models("dsh");
-  expect(calls).toBe(3);
 });

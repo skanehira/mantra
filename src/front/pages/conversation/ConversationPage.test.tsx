@@ -92,11 +92,27 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
     projects: async () => [],
     start: async () => ({ conversation: snapshot.conversation }),
-    dshReady: async () => false,
-    dshModels: async () => ({ models: [], apiProviders: [] }),
-    switchAgent: async (_id, agent, revision, apiProvider) => ({
+    models: async () => ({ models: [], apiProviders: [] }),
+    projectSettings: async (projectId) => ({
+      id: projectId,
+      name: "shop-api",
+      path: "/project",
+      defaultBranch: "main",
+      permissionMode: "bypassPermissions",
+      agent: null,
+      apiProvider: null,
+      model: null,
+      modelApiProvider: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+      settingsRevision: 1,
+      stopTargetCount: 0,
+    }),
+    switchAgent: async (_id, agent, revision, apiProvider, modelOverride) => ({
       agent,
       apiProvider,
+      modelOverride,
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
@@ -1862,7 +1878,6 @@ describe("会話の画面", () => {
             cache_creation_input_tokens: 0,
             cache_read_input_tokens: 0,
           },
-          cost_usd: 0,
           duration_ms: 0,
           permission_denials: 0,
         },
@@ -3985,7 +4000,7 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
-    const select = within(dialog).getByRole("combobox", { name: "エージェント" });
+    const select = within(dialog).getByRole("combobox", { name: "モデル" });
     fireEvent.keyDown(dialog, { key: "Tab" });
     expect(close).toHaveFocus();
     fireEvent.keyDown(close, { key: "Tab", shiftKey: true });

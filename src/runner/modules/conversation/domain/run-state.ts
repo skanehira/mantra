@@ -3,6 +3,7 @@ export function nextRunState(state: RunState, event: ConversationEvent): RunStat
   switch (event.type) {
     case "api_provider_changed":
     case "agent_changed":
+    case "model_changed":
       return "idle";
     case "answer":
       return event.payload.as_message ? state : "working";

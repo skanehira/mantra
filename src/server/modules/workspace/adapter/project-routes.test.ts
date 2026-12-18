@@ -5,7 +5,7 @@ import {
 import { createWorkspaceApi } from "../../../../front/lib/workspaces/api";
 import { createProjectSettingsApi } from "../../../../front/lib/project-settings-api";
 import { createServer } from "node:http";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -20,6 +20,8 @@ import {
 import { openDatabase } from "../../../../shared/db/open";
 import { projectSettingsSchema } from "../../../../shared/api/project";
 import { agentModelsPath } from "../../../../shared/ipc";
+import { resolveProjectAgent } from "../../../../shared/agent";
+import { defaultAgentRead } from "../../../../shared/settings/default-agent";
 import type { ServerMessage } from "../../../../shared/ws";
 import { notifications, projects, settings } from "../../../../shared/db/schema";
 import { createLifecycleDependencies } from "../../conversation/adapter/lifecycle-dependencies";
@@ -49,8 +51,9 @@ const defaultSettings = {
   agent: null,
   apiProvider: null,
   model: null,
+  modelApiProvider: null,
   resolvedAgent: "claude",
-  resolvedApiProvider: null,
+  resolvedApiProvider: "default",
   resolvedModel: null,
   permissionMode: "bypassPermissions",
   settingsRevision: 0,
@@ -66,6 +69,14 @@ async function fixture(
     agentSupportResponse?: () => Promise<Response | undefined>;
     legacyRunner?: boolean;
     codexModelLookupFails?: boolean;
+    modelLookupFails?: (agent: string, apiProvider?: string) => boolean;
+    modelsResponse?: (agent: string, apiProvider?: string) => Response | undefined;
+    ollamaModels?: {
+      id: string;
+      displayName: string;
+      isDefault: boolean;
+      apiProvider: "ollama-cloud";
+    }[];
     running?: () => { id: string; projectId: string | null; name: string; worktreeId: null }[];
   } = {},
 ) {
@@ -80,7 +91,10 @@ async function fixture(
   const clock = new WorkspaceClock();
   const environment = testEnvironment(home);
   const agent = new ScriptedAgent({
-    models: [{ id: "codex-test", displayName: "Codex Test", isDefault: true }],
+    models: [
+      { id: "codex-test", displayName: "Codex Test", isDefault: true },
+      ...(options.ollamaModels ?? []),
+    ],
     rules: [
       {
         match: "^limit$",
@@ -97,10 +111,13 @@ async function fixture(
     fallback: [{ text: "作業中" }, { hold: true }],
   });
   const modelAgent: AgentPort = agent;
-  if (options.codexModelLookupFails) {
+  if (options.codexModelLookupFails || options.modelLookupFails) {
     const models = modelAgent.models.bind(modelAgent);
-    modelAgent.models = async (agent) =>
-      agent === "codex" ? err({ message: "Codex のモデルに接続できません" }) : models(agent);
+    modelAgent.models = async (agentName, apiProvider) =>
+      options.modelLookupFails?.(agentName, apiProvider) ||
+      (options.codexModelLookupFails && agentName === "codex")
+        ? err({ message: "モデルの一覧に接続できません" })
+        : models(agentName, apiProvider);
   }
   const runner = await startRunnerApp({
     database,
@@ -136,11 +153,24 @@ async function fixture(
   let beforeStop: (() => Promise<void>) | undefined;
   let afterStop: (() => Promise<void>) | undefined;
   const { agentSupportResponse } = options;
-  const forward: RunnerLink["forward"] = async (method, path, input, options) => {
+  const forward: RunnerLink["forward"] = async (method, path, input, callOptions) => {
     calls.push({ method, path, ...(input === undefined ? {} : { input }) });
     if (path === "/flow/notify") return Response.json({});
     if (path === agentModelsPath("claude") && agentSupportResponse) {
       const response = await agentSupportResponse();
+      if (response) return response;
+    }
+    if (path.startsWith("/agents/") && path.includes("/models") && options.modelsResponse) {
+      const url = new URL(path, "http://localhost");
+      const agentName = path.startsWith("/agents/claude/")
+        ? "claude"
+        : path.startsWith("/agents/codex/")
+          ? "codex"
+          : "unknown";
+      const response = options.modelsResponse(
+        agentName,
+        url.searchParams.get("apiProvider") ?? undefined,
+      );
       if (response) return response;
     }
     await beforeStop?.();
@@ -149,7 +179,7 @@ async function fixture(
       if (result.isErr()) return Response.json({ error: result.error }, { status: 503 });
       throw new Error("存在しないソケットへ接続しました");
     }
-    const response = await link.call(method, path, input, options);
+    const response = await link.call(method, path, input, callOptions);
     await afterStop?.();
     return response.isErr()
       ? Response.json({ error: response.error }, { status: 503 })
@@ -257,6 +287,53 @@ async function fixture(
       incomingWith("127.0.0.1", 1234),
     );
   async function request(path: string, method = "GET", body?: unknown) {
+    if (
+      method === "PATCH" &&
+      /^\/api\/projects\/[^/]+$/.test(path) &&
+      body !== null &&
+      typeof body === "object"
+    ) {
+      const patch = body as Record<string, unknown>;
+      if ("agent" in patch || "apiProvider" in patch || "model" in patch) {
+        const id = decodeURIComponent(path.split("/").at(-1)!);
+        const row = database.sqlite
+          .prepare(
+            "SELECT agent, api_provider AS apiProvider, model, model_api_provider AS modelApiProvider FROM projects WHERE id=?",
+          )
+          .get(id) as
+          | {
+              agent: "claude" | "codex" | null;
+              apiProvider: "default" | "ollama-cloud" | null;
+              model: string | null;
+              modelApiProvider: "default" | "ollama-cloud" | null;
+            }
+          | undefined;
+        if (row) {
+          const values = new Map(
+            (
+              database.sqlite
+                .prepare(
+                  "SELECT key, value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+                )
+                .all() as { key: string; value: string }[]
+            ).map((entry) => [entry.key, JSON.parse(entry.value) as unknown]),
+          );
+          const storedAgents = (
+            database.sqlite
+              .prepare("SELECT agent FROM projects WHERE removed_at IS NULL")
+              .all() as { agent: "claude" | "codex" | null }[]
+          ).map((entry) => entry.agent);
+          const resolved = resolveProjectAgent(row, defaultAgentRead(values, storedAgents));
+          body = {
+            expectedAgent: row.agent,
+            expectedApiProvider: row.apiProvider,
+            expectedResolvedAgent: resolved.agent,
+            expectedResolvedApiProvider: resolved.apiProvider,
+            ...patch,
+          };
+        }
+      }
+    }
     const response = await fetchApi(path, method, body);
     return { status: response.status, body: await response.json().catch(() => null) };
   }
@@ -386,7 +463,13 @@ it("設定を全項目で検査し、一部が不正な間は書き込みも配�
   expect(await f.request("/api/projects/p1")).toEqual({ status: 200, body: original });
   f.fake.branch(f.repository, "release");
   const patch = { defaultBranch: "release", model: "sonnet", permissionMode: "acceptEdits" };
-  const updated = { ...original, ...patch, resolvedModel: "sonnet", settingsRevision: 1 };
+  const updated = {
+    ...original,
+    ...patch,
+    modelApiProvider: "default",
+    resolvedModel: "sonnet",
+    settingsRevision: 1,
+  };
   expect(await f.request("/api/projects/p1", "PATCH", patch)).toEqual({
     status: 200,
     body: updated,
@@ -937,7 +1020,9 @@ it("エージェントだけを替えると、以前のモデルを保存した�
       ...(before.body as Record<string, unknown>),
       agent: "codex",
       model: null,
+      modelApiProvider: null,
       resolvedAgent: "codex",
+      resolvedApiProvider: null,
       resolvedModel: null,
       settingsRevision: 2,
     },
@@ -948,7 +1033,7 @@ it("エージェントだけを替えると、以前のモデルを保存した�
 
 it("利用中のエージェントに Codex が加わるときと外れるときに利用枠を配信する", async () => {
   const f = await fixture();
-  f.database.db.insert(settings).values({ key: "default_agent", value: "claude" }).run();
+  f.database.sqlite.exec("UPDATE settings SET value='\"claude\"' WHERE key='default_agent'");
   await f.register();
   const second = join(f.home, "second");
   f.fake.init(second, { files: { "README.md": "fixture\n" } });
@@ -1008,7 +1093,7 @@ it("モデルの保存前の確認中にエージェントが変わると、保�
     body: {
       error: {
         code: "conflict",
-        message: "エージェントが変更されました。モデルを選び直してください。",
+        message: "設定が変更されました。読み直してから選び直してください。",
       },
     },
   });
@@ -1037,7 +1122,7 @@ it("無効な名前を含むモデル保存でも、選んだエージェント�
     body: {
       error: {
         code: "conflict",
-        message: "エージェントが変更されました。モデルを選び直してください。",
+        message: "設定が変更されました。読み直してから選び直してください。",
       },
     },
   });
@@ -1063,7 +1148,7 @@ it("ランナーの対応確認に失敗しても、その間にエージェン�
   const path = "/api/projects/p1";
   const pending = f.request(path, "PATCH", {
     agent: "codex",
-    model: "sol",
+    model: "codex-test",
     expectedAgent: null,
   });
   let changed;
@@ -1081,7 +1166,7 @@ it("ランナーの対応確認に失敗しても、その間にエージェン�
     body: {
       error: {
         code: "conflict",
-        message: "エージェントが変更されました。モデルを選び直してください。",
+        message: "設定が変更されました。読み直してから選び直してください。",
       },
     },
   });
@@ -1102,7 +1187,7 @@ it("無効な Codex のモデル ID で PATCH すると、保存済みのエー�
       error: {
         code: "invalid_input",
         message:
-          "Codex のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。",
+          "モデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字か、未指定を表す null で指定してください。",
       },
     },
   });
@@ -1120,7 +1205,7 @@ it("プロジェクトの切り替え後も、以前の会話は元のエージ�
       title: "以前",
     })
   )._unsafeUnwrap();
-  await f.request("/api/projects/p1", "PATCH", { agent: "codex", model: "codex-test:1.2" });
+  await f.request("/api/projects/p1", "PATCH", { agent: "codex", model: "codex-test" });
 
   const newId = await f.start("done", "idle");
   (
@@ -1128,7 +1213,7 @@ it("プロジェクトの切り替え後も、以前の会話は元のエージ�
   )._unsafeUnwrap();
 
   expect(f.agent.opened.map(({ agent, model }) => ({ agent, model }))).toEqual([
-    { agent: "codex", model: "codex-test:1.2" },
+    { agent: "codex", model: "codex-test" },
     { agent: "claude", model: null },
   ]);
   expect(f.runner.runtime.store.get(newId)?.agent).toBe("codex");
@@ -1590,158 +1675,6 @@ it.each(["配信が先", "応答が先", "応答断"])(
   },
 );
 
-it("DeepSeek Harness はビルド済みのときだけ使え、利用できる最初の接続先を保存する", async () => {
-  const f = await fixture();
-  await f.register();
-  const path = "/api/projects/p1";
-  const change = { agent: "dsh" };
-  expect(await f.request(path, "PATCH", change)).toEqual({
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message:
-          "DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。",
-      },
-    },
-  });
-  f.database.db.insert(settings).values({ key: "dsh.path", value: f.home }).run();
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
-  const models = [
-    { id: "a", displayName: "A", isDefault: true, apiProvider: "ollama-cloud" },
-    { id: "b", displayName: "B", isDefault: false, apiProvider: "deepseek-cloud" },
-  ] as const;
-  f.agent.models = async () => ok([...models]);
-  expect(await f.request("/api/agents/dsh/models")).toEqual({
-    status: 200,
-    body: {
-      models,
-      apiProviders: [
-        { id: "spark", available: false },
-        { id: "ollama-cloud", available: true },
-        { id: "deepseek-cloud", available: true },
-      ],
-    },
-  });
-  const before = await f.request(path);
-  const changed = await f.request(path, "PATCH", { ...change, model: "a" });
-  expect(changed).toEqual({
-    status: 200,
-    body: {
-      ...before.body,
-      agent: "dsh",
-      apiProvider: "ollama-cloud",
-      model: "a",
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "ollama-cloud",
-      resolvedModel: "a",
-      settingsRevision: 1,
-    },
-  });
-  expect(await f.request(path, "PATCH", { apiProvider: "spark" })).toEqual({
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message:
-          "DeepSeek Harness で DGX Spark を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
-      },
-    },
-  });
-  const switched = await f.request(path, "PATCH", { apiProvider: "deepseek-cloud" });
-  expect(switched).toEqual({
-    status: 200,
-    body: {
-      ...changed.body,
-      apiProvider: "deepseek-cloud",
-      model: null,
-      resolvedApiProvider: "deepseek-cloud",
-      resolvedModel: null,
-      settingsRevision: 2,
-    },
-  });
-  expect(
-    (
-      await f.request(path, "PATCH", {
-        expectedAgent: "dsh",
-        expectedApiProvider: "ollama-cloud",
-        model: "a",
-      })
-    ).status,
-  ).toBe(409);
-  expect((await f.request(path, "PATCH", { apiProvider: null })).status).toBe(400);
-  expect(await f.request(path, "PATCH", { agent: "claude" })).toEqual({
-    status: 200,
-    body: { ...before.body, agent: "claude", settingsRevision: 3 },
-  });
-  expect((await f.request(path, "PATCH", { apiProvider: "spark" })).status).toBe(400);
-});
-
-it("置き場所を保存するとビルドの状態が返り、設定を開き直すと新しい版を読み直す", async () => {
-  const f = await fixture();
-  const save = (path: string | null) => f.request("/api/settings/dsh", "PUT", { path });
-  expect(await save("relative")).toEqual({
-    status: 400,
-    body: {
-      error: { code: "invalid_input", message: "絶対パスか ~ で始まるパスを書いてください。" },
-    },
-  });
-  expect(await save(f.home)).toEqual({
-    status: 200,
-    body: { path: f.home, status: "not_built", version: null },
-  });
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
-  expect((await f.request("/api/settings")).body.dsh).toEqual({
-    path: f.home,
-    status: "ready",
-    version: "1.2.3",
-  });
-  expect(await save(null)).toEqual({
-    status: 200,
-    body: { path: null, status: "none", version: null },
-  });
-});
-
-it("DeepSeek Harness の一覧を読めなければ DGX Spark を使い、一覧が空なら保存しない", async () => {
-  const f = await fixture();
-  await f.register();
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
-  await f.request("/api/settings/dsh", "PUT", { path: f.home });
-  const path = "/api/projects/p1";
-  const before = await f.request(path);
-  expect((await f.request(path, "PATCH", { agent: "dsh" })).status).toBe(400);
-  expect(await f.request(path)).toEqual(before);
-  const agent: AgentPort = f.agent;
-  agent.models = async () => err({ message: "接続失敗" });
-  expect(await f.request(path, "PATCH", { agent: "dsh" })).toEqual({
-    status: 200,
-    body: {
-      ...before.body,
-      agent: "dsh",
-      apiProvider: "spark",
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "spark",
-      settingsRevision: 1,
-    },
-  });
-});
-
-it("置き場所をランナーで確認できない間は、設定の取得と DeepSeek Harness の選択に接続エラーを返す", async () => {
-  const f = await fixture();
-  await f.register();
-  f.database.db.insert(settings).values({ key: "dsh.path", value: f.home }).run();
-  f.setUnavailable();
-  const unavailable = { status: 503, body: { error: runnerUnavailable } };
-  expect(await f.request("/api/settings")).toEqual(unavailable);
-  expect(await f.request("/api/projects/p1", "PATCH", { agent: "dsh" })).toEqual(unavailable);
-});
-
 it("従来のモデル一覧に接続先を補い、Codex への変更を許可する", async () => {
   const model = { id: "sonnet", displayName: "Sonnet", isDefault: false };
   const f = await fixture({ agentSupportResponse: async () => Response.json({ models: [model] }) });
@@ -1761,123 +1694,6 @@ it("壊れたモデル一覧を返すランナーには Codex への変更を要
   expect((await f.request("/api/projects/p1", "PATCH", { agent: "codex" })).status).toBe(503);
 });
 
-it("DeepSeek Harness では指定した接続先か保存済みの接続先で選べるモデルだけを保存する", async () => {
-  const f = await fixture();
-  await f.register();
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  await f.request("/api/settings/dsh", "PUT", { path: f.home });
-  f.agent.models = async () =>
-    ok([
-      { id: "common", displayName: "共通", isDefault: true, apiProvider: "spark" as const },
-      { id: "common", displayName: "共通", isDefault: true, apiProvider: "ollama-cloud" as const },
-      {
-        id: "cloud",
-        displayName: "クラウド",
-        isDefault: false,
-        apiProvider: "ollama-cloud" as const,
-      },
-    ]);
-  const path = "/api/projects/p1";
-  const patch = (body: unknown) => f.request(path, "PATCH", body);
-  expect((await patch({ agent: "dsh", apiProvider: "spark", model: "cloud" })).status).toBe(400);
-  expect((await patch({ agent: "dsh", model: "cloud" })).status).toBe(400);
-  const saved = await patch({ agent: "dsh", apiProvider: "spark", model: "common" });
-  expect(saved.status).toBe(200);
-  expect(
-    (await patch({ expectedAgent: "dsh", expectedApiProvider: "spark", model: "cloud" })).status,
-  ).toBe(400);
-  expect(await f.request(path)).toEqual(saved);
-});
-
-it("接続先の組み合わせの誤りはランナーが不通でも入力エラーを返し、競合があれば優先する", async () => {
-  const f = await fixture();
-  await f.register();
-  f.setUnavailable();
-  const patch = (body: unknown) => f.request("/api/projects/p1", "PATCH", body);
-  const invalid = {
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message: "エージェントと API プロバイダーの組み合わせを確認してください。",
-      },
-    },
-  };
-  expect(await patch({ agent: "dsh", apiProvider: null })).toEqual(invalid);
-  expect(await patch({ agent: "codex", apiProvider: "spark" })).toEqual(invalid);
-  expect(f.calls.filter((c) => c.method === "GET")).toEqual([]);
-  expect(await patch({ apiProvider: "spark" })).toEqual(invalid);
-  expect((await patch({ apiProvider: "spark", expectedAgent: "dsh" })).status).toBe(409);
-});
-
-it("置き場所と bin.js の情報を取得できなくても、状態を返して設定を開き直せる", async () => {
-  const f = await fixture();
-  const save = (path: string) => f.request("/api/settings/dsh", "PUT", { path });
-  const invalid = join(f.home, "bad\0path");
-  expect(await save(invalid)).toEqual({
-    status: 200,
-    body: { path: invalid, status: "missing", version: null },
-  });
-  symlinkSync("apps", join(f.home, "apps"));
-  const notBuilt = { path: f.home, status: "not_built", version: null };
-  expect(await save(f.home)).toEqual({ status: 200, body: notBuilt });
-  expect((await f.request("/api/settings")).body.dsh).toEqual(notBuilt);
-});
-
-it("置き場所の確認が失敗したら未設定や以前のパスを保ち、変更を配信しない", async () => {
-  const f = await fixture();
-  f.subscribeSettings();
-  f.setUnavailable();
-  const save = () => f.request("/api/settings/dsh", "PUT", { path: f.home });
-  expect((await save()).status).toBe(503);
-  expect((await f.request("/api/settings")).body.dsh).toEqual({
-    path: null,
-    status: "none",
-    version: null,
-  });
-  f.database.db.insert(settings).values({ key: "dsh.path", value: "/original" }).run();
-  expect((await save()).status).toBe(503);
-  expect(
-    f.database.sqlite.prepare("SELECT value FROM settings WHERE key='dsh.path'").get(),
-  ).toEqual({ value: JSON.stringify("/original") });
-  expect(f.messages.filter((m) => m.type === "settings_changed")).toEqual([]);
-});
-
-it("先の置き場所の確認が遅れて失敗しても、後から成功した保存を巻き戻さない", async () => {
-  const f = await fixture();
-  f.subscribeSettings();
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let reached!: () => void;
-  const started = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  f.beforeStop(async () => {
-    reached();
-    await wait;
-  });
-  const pending = f.request("/api/settings/dsh", "PUT", { path: f.home });
-  await started;
-  try {
-    expect(f.database.sqlite.inTransaction).toBe(false);
-    f.beforeStop(async () => {});
-    expect((await f.request("/api/settings/dsh", "PUT", { path: f.repository })).status).toBe(200);
-    f.setUnavailable();
-  } finally {
-    release();
-  }
-  expect((await pending).status).toBe(503);
-  expect(
-    f.database.sqlite.prepare("SELECT value FROM settings WHERE key='dsh.path'").get(),
-  ).toEqual({ value: JSON.stringify(f.repository) });
-  expect(f.messages.filter((m) => m.type === "settings_changed")).toEqual([
-    { topic: "app", seq: expect.any(Number), type: "settings_changed", payload: {} },
-  ]);
-});
-
 it("登録したばかりのプロジェクトは全体の設定と同じで、全体の値を変えると求めた値だけが変わる", async () => {
   const f = await fixture();
   expect((await f.register()).status).toBe(201);
@@ -1894,11 +1710,15 @@ it("登録したばかりのプロジェクトは全体の設定と同じで、�
   f.database.db
     .insert(settings)
     .values([
-      { key: "default_agent", value: "dsh" },
+      { key: "default_agent", value: "claude" },
       { key: "default_api_provider", value: "ollama-cloud" },
-      { key: "default_model", value: "v4-cloud" },
+      { key: "default_model", value: "deepseek-v4.1-flash:1214" },
     ])
+    .onConflictDoNothing()
     .run();
+  f.database.sqlite.exec(
+    "UPDATE settings SET value='\"claude\"' WHERE key='default_agent'; UPDATE settings SET value='\"ollama-cloud\"' WHERE key='default_api_provider'; UPDATE settings SET value='\"deepseek-v4.1-flash:1214\"' WHERE key='default_model';",
+  );
   expect(await f.request("/api/projects/p1")).toEqual({
     status: 200,
     body: {
@@ -1906,9 +1726,9 @@ it("登録したばかりのプロジェクトは全体の設定と同じで、�
       id: "p1",
       name: "shop-api",
       path: f.repository,
-      resolvedAgent: "dsh",
+      resolvedAgent: "claude",
       resolvedApiProvider: "ollama-cloud",
-      resolvedModel: "v4-cloud",
+      resolvedModel: "deepseek-v4.1-flash:1214",
     },
   });
   expect(
@@ -1928,18 +1748,14 @@ it("登録したばかりのプロジェクトは全体の設定と同じで、�
       agent: "codex",
       resolvedAgent: "codex",
       resolvedApiProvider: null,
-      resolvedModel: "v4-cloud",
+      resolvedModel: null,
       settingsRevision: 1,
     },
   });
-  f.database.db
-    .insert(settings)
-    .values({ key: "default_model", value: "gpt-7" })
-    .onConflictDoUpdate({ target: settings.key, set: { value: "gpt-7" } })
-    .run();
+  f.database.sqlite.exec("UPDATE settings SET value='\"gpt-7\"' WHERE key='default_model'");
   expect(
     ((await f.request("/api/projects/p1")).body as Record<string, unknown>).resolvedModel,
-  ).toBe("gpt-7");
+  ).toBe(null);
 });
 
 it("PATCH で agent に null を送ると、API プロバイダーとモデルも null にし、一緒に送ると 400 を返す", async () => {
@@ -1993,78 +1809,11 @@ it("PATCH で agent に null を送ると、API プロバイダーとモデル�
       apiProvider: null,
       model: null,
       resolvedAgent: "claude",
-      resolvedApiProvider: null,
+      resolvedApiProvider: "default",
       resolvedModel: null,
       settingsRevision: 3,
     },
   });
-});
-
-it("全体のエージェントが DeepSeek Harness のときに PATCH で agent に null を送ると、api_provider は null で保存され、全体の接続先を使う", async () => {
-  const f = await fixture();
-  await f.register();
-  f.database.db.insert(settings).values({ key: "dsh.path", value: f.home }).run();
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
-  f.agent.models = async () =>
-    ok([
-      { id: "a", displayName: "A", isDefault: true, apiProvider: "deepseek-cloud" },
-      { id: "b", displayName: "B", isDefault: false, apiProvider: "ollama-cloud" },
-    ]);
-  f.database.db
-    .insert(settings)
-    .values([
-      { key: "default_agent", value: "dsh" },
-      { key: "default_api_provider", value: "deepseek-cloud" },
-    ])
-    .run();
-  const individual = await f.request("/api/projects/p1", "PATCH", {
-    agent: "dsh",
-    apiProvider: "ollama-cloud",
-    expectedAgent: null,
-    expectedApiProvider: null,
-  });
-  expect(individual).toEqual({
-    status: 200,
-    body: {
-      ...defaultSettings,
-      id: "p1",
-      name: "shop-api",
-      path: f.repository,
-      agent: "dsh",
-      apiProvider: "ollama-cloud",
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "ollama-cloud",
-      resolvedModel: null,
-      settingsRevision: 1,
-    },
-  });
-
-  const saved = await f.request("/api/projects/p1", "PATCH", {
-    agent: null,
-    expectedAgent: "dsh",
-    expectedApiProvider: "ollama-cloud",
-  });
-
-  expect(saved).toEqual({
-    status: 200,
-    body: {
-      ...defaultSettings,
-      id: "p1",
-      name: "shop-api",
-      path: f.repository,
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "deepseek-cloud",
-      resolvedModel: null,
-      settingsRevision: 2,
-    },
-  });
-  expect(
-    f.database.sqlite
-      .prepare("SELECT agent, api_provider, model FROM projects WHERE id='p1'")
-      .get(),
-  ).toEqual({ agent: null, api_provider: null, model: null });
 });
 
 it("PATCH の expectedAgent は保存済みの agent と照合し、null でも一致と不一致を判定する", async () => {
@@ -2100,6 +1849,9 @@ it("PATCH の expectedAgent は保存済みの agent と照合し、null でも�
 it("default_agent のキーが無ければ、解除していないプロジェクトのいちばん多い保存したエージェントで、全体の設定と同じプロジェクトのエージェントを決める", async () => {
   const f = await fixture();
   await f.register();
+  f.database.sqlite.exec(
+    "DELETE FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+  );
   f.database.db
     .insert(projects)
     .values([
@@ -2140,6 +1892,374 @@ it("default_agent のキーが無ければ、解除していないプロジェ�
       name: "shop-api",
       path: f.repository,
       resolvedAgent: "codex",
+      resolvedApiProvider: null,
+    },
+  });
+});
+
+it("プロジェクトが全体の設定を継承している間に全体の接続先が変わったら、古い前提のモデル保存を 409 で断る", async () => {
+  const f = await fixture();
+  await f.register();
+  const before = await f.request("/api/projects/p1");
+  expect(before.body).toMatchObject({
+    agent: null,
+    apiProvider: null,
+    resolvedAgent: "claude",
+    resolvedApiProvider: "default",
+  });
+  f.database.sqlite.exec(
+    "UPDATE settings SET value='\"ollama-cloud\"' WHERE key='default_api_provider'; UPDATE settings SET value='\"deepseek-v4.1-flash:1214\"' WHERE key='default_model';",
+  );
+  const stale = await f.request("/api/projects/p1", "PATCH", {
+    model: "opus",
+    expectedAgent: null,
+    expectedApiProvider: null,
+    expectedResolvedAgent: "claude",
+    expectedResolvedApiProvider: "default",
+  });
+  expect(stale).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "設定が変更されました。読み直してから選び直してください。",
+      },
+    },
+  });
+  expect(await f.request("/api/projects/p1")).toEqual({
+    status: 200,
+    body: {
+      ...(before.body as object),
+      resolvedApiProvider: "ollama-cloud",
+      resolvedModel: "deepseek-v4.1-flash:1214",
+    },
+  });
+});
+
+const ollamaModels = [
+  {
+    id: "deepseek-v4.1-flash:1214",
+    displayName: "deepseek-v4.1-flash:1214 (既定)",
+    isDefault: true,
+    apiProvider: "ollama-cloud" as const,
+  },
+  {
+    id: "qwen3:cloud",
+    displayName: "qwen3:cloud",
+    isDefault: false,
+    apiProvider: "ollama-cloud" as const,
+  },
+];
+
+it("AI 以外の設定を変える PATCH は、Ollama Cloud のモデル一覧を取得できなくても保存できる", async () => {
+  let failure: "runner" | "key" | null = null;
+  const f = await fixture({
+    ollamaModels,
+    modelsResponse: (agent, apiProvider) => {
+      if (agent !== "claude" || apiProvider !== "ollama-cloud" || failure === null)
+        return undefined;
+      if (failure === "runner")
+        return Response.json(
+          { error: { code: "runner_unavailable", message: "つながりません" } },
+          { status: 503 },
+        );
+      return Response.json({
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: false },
+        ],
+        models: [],
+      });
+    },
+  });
+  await f.register();
+  const path = "/api/projects/p1";
+  expect(
+    (await f.request(path, "PATCH", { apiProvider: "ollama-cloud", model: "qwen3:cloud" })).status,
+  ).toBe(200);
+
+  failure = "runner";
+  expect(await f.request(path, "PATCH", { name: "renamed" })).toMatchObject({
+    status: 200,
+    body: { name: "renamed", apiProvider: "ollama-cloud", model: "qwen3:cloud" },
+  });
+  expect((await f.request(path, "PATCH", { permissionMode: "default" })).status).toBe(200);
+  expect((await f.request(path, "PATCH", { defaultBranch: "main" })).status).toBe(200);
+  expect((await f.request(path, "PATCH", { model: "qwen3:cloud" })).status).toBe(503);
+
+  failure = "key";
+  expect((await f.request(path, "PATCH", { permissionMode: "acceptEdits" })).status).toBe(200);
+  expect(await f.request(path, "PATCH", { model: "qwen3:cloud" })).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+      },
+    },
+  });
+});
+
+it("個別のモデルを保存したプロジェクトをエージェント全体の設定と同じにすると、modelApiProvider も null になる", async () => {
+  const f = await fixture({ ollamaModels });
+  await f.register();
+  const path = "/api/projects/p1";
+  const saved = await f.request(path, "PATCH", {
+    apiProvider: "ollama-cloud",
+    model: "qwen3:cloud",
+  });
+  expect(saved.body).toMatchObject({
+    apiProvider: "ollama-cloud",
+    model: "qwen3:cloud",
+    modelApiProvider: "ollama-cloud",
+  });
+  expect(await f.request(path, "PATCH", { agent: null })).toMatchObject({
+    status: 200,
+    body: {
+      agent: null,
+      apiProvider: null,
+      model: null,
+      modelApiProvider: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+    },
+  });
+});
+
+it("Codex のモデル一覧を取得できない間、保存済みのモデルは保存でき、新しい任意の ID は断る", async () => {
+  let failing = false;
+  const f = await fixture({ modelLookupFails: (agent) => failing && agent === "codex" });
+  await f.register();
+  const path = "/api/projects/p1";
+  expect((await f.request(path, "PATCH", { agent: "codex", model: "codex-test" })).status).toBe(
+    200,
+  );
+  failing = true;
+  expect((await f.request("/api/agents/codex/models")).status).toBe(502);
+  expect(await f.request(path, "PATCH", { agent: "codex", model: "codex-test" })).toMatchObject({
+    status: 200,
+    body: { agent: "codex", model: "codex-test" },
+  });
+  expect(await f.request(path, "PATCH", { model: "other-model" })).toEqual({
+    status: 400,
+    body: {
+      error: { code: "invalid_input", message: "Codex のモデルの一覧から選んでください。" },
+    },
+  });
+});
+
+it("PATCH で Ollama Cloud の既定のモデルが一覧に無ければ、選んだモデルと一緒でも保存せず 400 を返す", async () => {
+  const f = await fixture({
+    ollamaModels: [
+      {
+        id: "qwen3:cloud",
+        displayName: "qwen3:cloud",
+        isDefault: false,
+        apiProvider: "ollama-cloud",
+      },
+    ],
+  });
+  await f.register();
+  const path = "/api/projects/p1";
+  const before = await f.request(path);
+  for (const body of [
+    { apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" },
+    { apiProvider: "ollama-cloud" },
+  ])
+    expect(await f.request(path, "PATCH", body)).toEqual({
+      status: 400,
+      body: {
+        error: {
+          code: "invalid_input",
+          message: "既定のモデルを利用できません。別のモデルを選んでください。",
+        },
+      },
+    });
+  expect(
+    await f.request(path, "PATCH", { apiProvider: "ollama-cloud", model: "unknown:model" }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: { code: "invalid_input", message: "選んだ接続先のモデルを指定してください。" },
+    },
+  });
+  expect(await f.request(path)).toEqual(before);
+  expect(
+    await f.request(path, "PATCH", { apiProvider: "ollama-cloud", model: "qwen3:cloud" }),
+  ).toMatchObject({
+    status: 200,
+    body: {
+      apiProvider: "ollama-cloud",
+      model: "qwen3:cloud",
+      modelApiProvider: "ollama-cloud",
+      resolvedApiProvider: "ollama-cloud",
+      resolvedModel: "qwen3:cloud",
+    },
+  });
+});
+
+it("PATCH で Ollama Cloud のキーが無ければ保存せず 400 を返す", async () => {
+  const f = await fixture({
+    ollamaModels,
+    modelsResponse: (agent, apiProvider) =>
+      agent === "claude" && apiProvider === "ollama-cloud"
+        ? Response.json({
+            apiProviders: [
+              { id: "default", available: true },
+              { id: "ollama-cloud", available: false },
+            ],
+            models: [],
+          })
+        : undefined,
+  });
+  await f.register();
+  const path = "/api/projects/p1";
+  const before = await f.request(path);
+  expect(
+    await f.request(path, "PATCH", {
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+      },
+    },
+  });
+  expect(await f.request(path)).toEqual(before);
+});
+
+it("AI の設定を変える PATCH で変更前の設定が欠けていると 400 を返し、AI 以外は照合を要さず保存する", async () => {
+  const f = await fixture();
+  await f.register();
+  const path = "/api/projects/p1";
+  const raw = async (body: unknown) => {
+    const response = await f.fetchApi(path, "PATCH", body);
+    return { status: response.status, body: await response.json() };
+  };
+  const missing = {
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "AI の設定を変更するときは、変更前の設定を確認してください。",
+      },
+    },
+  };
+  expect(await raw({ model: "sonnet" })).toEqual(missing);
+  expect(
+    await raw({
+      model: "sonnet",
+      expectedAgent: null,
+      expectedApiProvider: null,
+      expectedResolvedAgent: "claude",
+    }),
+  ).toEqual(missing);
+  expect(await raw({ name: "renamed" })).toMatchObject({ status: 200, body: { name: "renamed" } });
+});
+
+it("エージェントのモデル一覧で Ollama Cloud を指定でき、未知の接続先や Codex への指定は 400 を返す", async () => {
+  const f = await fixture({ ollamaModels });
+  expect(await f.request("/api/agents/claude/models?apiProvider=ollama-cloud")).toEqual({
+    status: 200,
+    body: {
+      models: ollamaModels,
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: true },
+      ],
+    },
+  });
+  expect(await f.request("/api/agents/claude/models?apiProvider=spark")).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message: "API プロバイダーを確認してください。" } },
+  });
+  expect(await f.request("/api/agents/codex/models?apiProvider=ollama-cloud")).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message: "API プロバイダーを確認してください。" } },
+  });
+});
+
+it("同じ API プロバイダーを指定し直しても、モデルを省けば保存済みのモデルを保つ", async () => {
+  const f = await fixture({ ollamaModels });
+  await f.register();
+  const path = "/api/projects/p1";
+  expect(
+    (await f.request(path, "PATCH", { apiProvider: "ollama-cloud", model: "qwen3:cloud" })).status,
+  ).toBe(200);
+  expect(await f.request(path, "PATCH", { apiProvider: "ollama-cloud" })).toMatchObject({
+    status: 200,
+    body: { apiProvider: "ollama-cloud", model: "qwen3:cloud" },
+  });
+  expect(await f.request(path, "PATCH", { apiProvider: "default" })).toMatchObject({
+    status: 200,
+    body: { apiProvider: "default", model: null, modelApiProvider: null },
+  });
+  expect((await f.request(path, "PATCH", { model: "sonnet" })).status).toBe(200);
+  expect(await f.request(path, "PATCH", { apiProvider: "default" })).toMatchObject({
+    status: 200,
+    body: { apiProvider: "default", model: "sonnet", modelApiProvider: "default" },
+  });
+  expect((await f.request(path, "PATCH", { agent: "codex" })).status).toBe(200);
+  expect(
+    await f.request(path, "PATCH", { agent: "claude", apiProvider: "ollama-cloud" }),
+  ).toMatchObject({
+    status: 200,
+    body: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+      modelApiProvider: "ollama-cloud",
+    },
+  });
+});
+
+it("プロジェクトで Ollama Cloud のモデルを選んでも、全体の設定と他のプロジェクトは変わらない", async () => {
+  const f = await fixture({ ollamaModels });
+  await f.register();
+  const second = join(f.home, "second");
+  f.fake.init(second, { files: { "README.md": "fixture\n" } });
+  await f.register(second);
+  expect(
+    (
+      await f.request("/api/projects/p1", "PATCH", {
+        apiProvider: "ollama-cloud",
+        model: "qwen3:cloud",
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    f.database.sqlite
+      .prepare(
+        "SELECT key, value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model') ORDER BY key",
+      )
+      .all(),
+  ).toEqual([
+    { key: "default_agent", value: '"claude"' },
+    { key: "default_api_provider", value: '"default"' },
+  ]);
+  expect(await f.request("/api/projects/p2")).toMatchObject({
+    status: 200,
+    body: {
+      agent: null,
+      apiProvider: null,
+      model: null,
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+    },
+  });
+  expect(await f.request("/api/projects/p1")).toMatchObject({
+    status: 200,
+    body: {
+      apiProvider: "ollama-cloud",
+      model: "qwen3:cloud",
+      resolvedModel: "qwen3:cloud",
     },
   });
 });

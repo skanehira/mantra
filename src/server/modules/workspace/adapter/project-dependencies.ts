@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { dshStatusSchema } from "../../../../shared/settings/settings-schema";
-import { dshStatusPath, projectStopResponseSchema, agentModelsPath } from "../../../../shared/ipc";
+import { projectStopResponseSchema, agentModelsPath } from "../../../../shared/ipc";
 import { reserveProjectActivity } from "../../../../shared/project/sqlite-project-run-activity";
-import { agentModelsSchema } from "../../../../shared/agent";
+import { agentModelsSchema, type ApiProvider } from "../../../../shared/agent";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
 import type { DirectoryEntry, DirectoryListing } from "../domain/path-candidates";
 import type { ProjectDependencies } from "../domain/project-settings";
@@ -119,9 +118,9 @@ export function createProjectDependencies(
           });
     },
     notifications: options.notifications,
-    async models(agent) {
-      const response = await options.runner().forward("GET", agentModelsPath(agent));
-      if (agent === "dsh" || !response.ok) return response;
+    async models(agent, apiProvider?: ApiProvider) {
+      const response = await options.runner().forward("GET", agentModelsPath(agent, apiProvider));
+      if (!response.ok) return response;
       const parsed = fixedAgentModelsSchema.safeParse(await response.json().catch(() => undefined));
       return parsed.success
         ? Response.json(parsed.data)
@@ -129,12 +128,6 @@ export function createProjectDependencies(
             { error: { code: "runner_unavailable", message: updateRunnerMessage } },
             { status: 503 },
           );
-    },
-    async dshReady() {
-      const response = await options.runner().forward("GET", dshStatusPath);
-      if (!response.ok) return err(runnerUnavailable);
-      const parsed = dshStatusSchema.safeParse(await response.json().catch(() => null));
-      return parsed.success ? ok(parsed.data.status === "ready") : err(runnerUnavailable);
     },
     async verifyAgentSupport() {
       const response = await options.runner().forward("GET", agentModelsPath("claude"), undefined, {

@@ -1,15 +1,14 @@
-import type { DshStatus } from "../../shared/settings/settings-schema";
 import {
   agentNames,
   agentSchema,
+  apiProviderNames,
   claudeModelList,
-  defaultProvider,
-  dshUnavailable,
+  defaultModelLabel,
+  ollamaDefaultModel,
+  ollamaDefaultModelLabel,
   providerName,
-  providerOptions,
-  providerUnavailable,
+  type AgentModels,
   type ApiProvider,
-  type ModelInfo,
 } from "../../shared/agent";
 import type { DefaultAgentInput } from "../../shared/settings/default-agent";
 import useSWR from "swr";
@@ -42,26 +41,11 @@ import { WindowError } from "../shell/ShellBoundary";
 
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
-const dshField = "settings.dsh";
-function dshDescription({ status, path, version }: DshStatus) {
-  switch (status) {
-    case "none":
-      return "未設定 (DeepSeek Harness を選べません)";
-    case "ready":
-      return version ? `使える (${version})` : "使える";
-    case "not_built":
-      return `ビルドされていません。${path} で pnpm run build を実行してください。`;
-    case "missing":
-      return `見つかりません: ${path}`;
-  }
-}
 const harnessField = "settings.harness";
 const improvementPrefix = "settings.improvement.";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
 const modelField = "settings.model";
-const aiDescription =
-  "次に始める会話と自動フローだけが、新しい値で動きます。始まった会話は変わりません。";
 const refreshAction = "settings.refresh";
 const refreshLabel = (state: RefreshState) =>
   state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
@@ -159,48 +143,143 @@ export function SettingsPage({
     () => controller.snapshot().editingSetting === harnessField,
   );
   const [aiModelsOpen, setAiModelsOpen] = useState(false);
-  const aiAgent = settings?.defaultAgent.agent;
+  const [pendingCloud, setPendingCloud] = useState(false);
+  const [cloudEmpty, setCloudEmpty] = useState(false);
+  const [cloudOpenToken, setCloudOpenToken] = useState(0);
+  const [pendingCloudModels, setPendingCloudModels] = useState<AgentModels | null>(null);
+  const aiDefaultSettings = settings?.defaultAgent;
+  const aiAgent = aiDefaultSettings?.agent;
+  const aiProvider =
+    aiAgent === "claude"
+      ? pendingCloud
+        ? "ollama-cloud"
+        : (aiDefaultSettings?.apiProvider ?? "default")
+      : undefined;
+  const settingsApi = projectSection?.api;
+  const {
+    data: aiAvailability,
+    error: aiAvailabilityError,
+    mutate: refreshAvailability,
+  } = useSWR(
+    settingsApi && aiAgent === "claude" ? (["default-agent-availability"] as const) : null,
+    () => settingsApi!.models("claude"),
+    { shouldRetryOnError: false },
+  );
+  const modelListWanted =
+    aiModelsOpen || pendingCloud || (aiAgent === "claude" && aiProvider === "ollama-cloud");
   const {
     data: aiModels,
     error: aiModelsError,
     mutate: refreshAiModels,
   } = useSWR(
-    aiModelsOpen && aiAgent && projectSection?.api
-      ? (["default-agent-models", aiAgent, aiAgent === "dsh" ? settings?.dsh.path : null] as const)
+    settingsApi && modelListWanted && aiAgent
+      ? (["default-agent-models", aiAgent, aiProvider ?? "none"] as const)
       : null,
-    ([, selectedAgent]) => projectSection!.api!.models(selectedAgent),
+    ([, selectedAgent, selectedProvider]) =>
+      settingsApi!.models(
+        selectedAgent,
+        selectedProvider === "none" ? undefined : (selectedProvider as "default" | "ollama-cloud"),
+      ),
+    { shouldRetryOnError: false },
   );
   const openAiModels = () => {
     setAiModelsOpen(true);
     void refreshAiModels().catch(() => {});
   };
+  const refreshAiAvailability = () => {
+    void refreshAvailability().catch(() => {});
+  };
+  const [savingAi, setSavingAi] = useState<ReadonlySet<string>>(() => new Set());
+  const aiCanEdit = () => savingAi.size === 0;
   const saveField: SaveField = async (name, value, editScope, draft) => {
+    const aiField = name === agentField || name === apiProviderField || name === modelField;
+    if (aiField) setSavingAi((current) => new Set(current).add(name));
+    try {
+      return await saveFieldValue(name, value, editScope, draft);
+    } finally {
+      if (aiField)
+        setSavingAi((current) => {
+          const next = new Set(current);
+          next.delete(name);
+          return next;
+        });
+    }
+  };
+  const saveFieldValue: SaveField = async (name, value, editScope, draft) => {
     const send = async () => {
       if (settings && (name === agentField || name === apiProviderField || name === modelField)) {
         const saved = settings.defaultAgent;
-        let input: DefaultAgentInput;
         if (name === agentField) {
           const agent = agentSchema.parse(value);
-          const providers =
-            agent === "dsh"
-              ? await projectSection?.api
-                  ?.models("dsh")
-                  .then((models) => models.apiProviders)
-                  .catch(() => undefined)
-              : undefined;
-          input = {
-            agent,
-            apiProvider: agent === "dsh" ? defaultProvider(providers) : null,
-            model: null,
-          };
-        } else if (name === apiProviderField) {
-          input = { ...saved, apiProvider: value === "" ? null : (value as ApiProvider) };
-        } else {
-          input = { ...saved, model: value === "" ? null : String(value) };
+          setPendingCloud(false);
+          setPendingCloudModels(null);
+          setCloudEmpty(false);
+          if (agent === saved.agent) return;
+          const input: DefaultAgentInput =
+            agent === "codex"
+              ? { agent, apiProvider: null, model: null }
+              : { agent, apiProvider: "default", model: null };
+          return store.saveDefaultAgent(input);
         }
-        return store.saveDefaultAgent(input);
+        if (name === apiProviderField) {
+          const provider = String(value) as ApiProvider;
+          if (provider === "default") {
+            setPendingCloud(false);
+            setPendingCloudModels(null);
+            setCloudEmpty(false);
+            if ((saved.apiProvider ?? "default") === "default") return;
+            return store.saveDefaultAgent({ ...saved, apiProvider: "default", model: null });
+          }
+          if (saved.apiProvider === "ollama-cloud" && !pendingCloud) return;
+          if (!settingsApi) throw new Error("Ollama Cloud の利用可否を確認できませんでした。");
+          const cloud = await settingsApi.models("claude", "ollama-cloud").catch(() => null);
+          const available =
+            cloud?.apiProviders.find((entry) => entry.id === "ollama-cloud")?.available ?? false;
+          if (!cloud) throw new Error("Ollama Cloud の利用可否を確認できませんでした。");
+          if (!available)
+            throw new Error(
+              "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+            );
+          if (!cloud.models.some((model) => model.id === ollamaDefaultModel)) {
+            if (cloud.models.length === 0) {
+              setPendingCloud(false);
+              setPendingCloudModels(null);
+              setCloudEmpty(true);
+              return;
+            }
+            await refreshAiModels(cloud, { revalidate: false });
+            setPendingCloudModels(cloud);
+            setPendingCloud(true);
+            setCloudEmpty(false);
+            setCloudOpenToken((token) => token + 1);
+            throw new Error("既定のモデルを利用できません。別のモデルを選んでください。");
+          }
+          setPendingCloud(false);
+          setPendingCloudModels(null);
+          setCloudEmpty(false);
+          return store.saveDefaultAgent({
+            agent: "claude",
+            apiProvider: "ollama-cloud",
+            model: ollamaDefaultModel,
+          });
+        }
+        if (pendingCloud) {
+          const input: DefaultAgentInput = {
+            agent: "claude",
+            apiProvider: "ollama-cloud",
+            model: value === "" ? null : String(value),
+          };
+          await store.saveDefaultAgent(input);
+          setPendingCloud(false);
+          setPendingCloudModels(null);
+          setCloudEmpty(false);
+          return;
+        }
+        return store.saveDefaultAgent({
+          ...saved,
+          model: value === "" ? null : String(value),
+        });
       }
-      if (name === dshField) return store.saveDsh(String(value).trim() || null);
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
@@ -266,37 +345,72 @@ export function SettingsPage({
     };
   }
   const aiDefault = settings.defaultAgent;
-  const aiReady = settings.dsh.status === "ready";
-  const aiProviders = aiModelsError ? undefined : aiModels?.apiProviders;
-  const aiModelErrorPrefix = `${agentNames[aiDefault.agent]} のモデルの一覧を読めませんでした:`;
-  const aiModelListError =
-    aiDefault.agent !== "claude" && aiModelsError instanceof Error
-      ? aiModelsError.message.startsWith(aiModelErrorPrefix)
+  const cloudAvailable =
+    aiAvailability?.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ===
+    true;
+  const modelListPrefix = `${agentNames[aiDefault.agent]} のモデルの一覧を読めませんでした:`;
+  const modelListError =
+    aiModelsError instanceof Error && !(aiDefault.agent === "claude" && aiProvider === "default")
+      ? aiModelsError.message.startsWith(modelListPrefix)
         ? aiModelsError.message
-        : `${aiModelErrorPrefix} ${aiModelsError.message}`
+        : `${modelListPrefix} ${aiModelsError.message}`
       : undefined;
-  const aiModelsList: ModelInfo[] | undefined =
-    aiDefault.agent === "claude" ? claudeModelList : aiModelsError ? undefined : aiModels?.models;
-  const aiModelOptions: { value: string; label: string }[] = [
-    { value: "", label: `${agentNames[aiDefault.agent]} の既定` },
-    ...(aiDefault.agent === "dsh"
-      ? (aiModelsList ?? []).filter((model) => model.apiProvider === aiDefault.apiProvider)
-      : (aiModelsList ?? [])
-    ).map((model) => ({ value: model.id, label: model.displayName })),
-    ...(aiDefault.agent !== "claude" &&
-    aiModelsList === undefined &&
-    aiDefault.model !== null &&
-    aiDefault.model !== ""
-      ? [{ value: aiDefault.model, label: aiDefault.model }]
-      : []),
-  ];
+  type ModelOption = { value: string; label: string; disabled?: boolean };
+  const aiModelOptions: ModelOption[] = ((): ModelOption[] => {
+    if (aiDefault.agent === "codex")
+      return [
+        { value: "", label: "Codex の既定" },
+        ...(aiModels && !aiModelsError
+          ? aiModels.models.map((model) => ({ value: model.id, label: model.displayName }))
+          : aiDefault.model !== null && aiDefault.model !== ""
+            ? [{ value: aiDefault.model, label: aiDefault.model }]
+            : []),
+      ];
+    if (aiProvider === "ollama-cloud") {
+      const source = pendingCloud && pendingCloudModels ? pendingCloudModels : aiModels;
+      const list = source && !aiModelsError ? source.models : undefined;
+      const savedModel =
+        aiDefault.apiProvider === "ollama-cloud" ? (aiDefault.model ?? null) : null;
+      if (list) {
+        const options: ModelOption[] = list.map((model) => ({
+          value: model.id,
+          label: model.displayName,
+        }));
+        if (savedModel !== null && !list.some((model) => model.id === savedModel))
+          options.push({
+            value: savedModel,
+            label: `${savedModel} (新しい選択には使えません)`,
+            disabled: true,
+          });
+        return options;
+      }
+      const fallback: ModelOption[] = [
+        { value: ollamaDefaultModel, label: ollamaDefaultModelLabel },
+      ];
+      if (savedModel !== null && savedModel !== ollamaDefaultModel)
+        fallback.push({ value: savedModel, label: savedModel });
+      return fallback;
+    }
+    return [
+      { value: "", label: defaultModelLabel("claude", "default") },
+      ...claudeModelList.map((model) => ({ value: model.id, label: model.displayName })),
+    ];
+  })();
   const applyAllDisabled =
     typeof projectChoices === "string" || projectChoices.length === 0 || !projectSection;
   const applyAllAction = projectSection?.applyAllAction ?? "";
   const applyAllLabel = projectSection?.applyAllLabel ?? "";
+  const providerNotice = !aiAvailability
+    ? aiAvailabilityError
+      ? "Ollama Cloud の利用可否を確認できませんでした。"
+      : "Ollama Cloud の利用可否を確認しています…"
+    : !cloudAvailable
+      ? "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。"
+      : undefined;
   const aiGroup: Group = {
     heading: "AI の実行",
-    description: aiDescription,
+    description:
+      "次に始める会話と改善処理が、新しい値で動きます。改善処理では、ほかの接続先の会話の内容や差分も、ここで選んだ接続先に送ります。",
     rows: [
       {
         label: "エージェント",
@@ -308,40 +422,45 @@ export function SettingsPage({
           options: agentSchema.options.map((agent) => ({
             value: agent,
             label: agentNames[agent],
-            ...(agent === "dsh" && !aiReady ? { disabled: true } : {}),
           })),
           onOpen: openAiModels,
+          canEdit: aiCanEdit,
           editable: true,
         },
-        ...(!aiReady ? { content: <p className="text-muted">{dshUnavailable}</p> } : {}),
       },
       {
         label: "API プロバイダー",
         field:
-          aiDefault.agent === "dsh"
+          aiDefault.agent === "claude"
             ? {
                 name: apiProviderField,
                 label: "API プロバイダー",
                 type: "choice",
-                value: aiDefault.apiProvider ?? "",
-                options: providerOptions(aiProviders),
-                onOpen: openAiModels,
+                value: pendingCloud ? "ollama-cloud" : (aiDefault.apiProvider ?? "default"),
+                options: [
+                  { value: "default", label: apiProviderNames.default },
+                  {
+                    value: "ollama-cloud",
+                    label: apiProviderNames["ollama-cloud"],
+                    disabled: !cloudAvailable,
+                  },
+                ],
+                onOpen: () => {
+                  refreshAiAvailability();
+                  openAiModels();
+                },
+                canEdit: aiCanEdit,
                 editable: true,
               }
             : {
                 name: apiProviderField,
                 label: "API プロバイダー",
                 type: "text",
-                value: providerName(aiDefault.agent, aiDefault.apiProvider),
+                value: providerName("codex", null),
                 editable: false,
               },
-        ...(aiDefault.agent === "dsh" &&
-        !aiModelsError &&
-        aiDefault.apiProvider &&
-        aiModels?.apiProviders.some(
-          (provider) => provider.id === aiDefault.apiProvider && !provider.available,
-        )
-          ? { content: <p className="text-wait">{providerUnavailable(aiDefault.apiProvider)}</p> }
+        ...(aiDefault.agent === "claude" && providerNotice
+          ? { content: <p className="text-wait">{providerNotice}</p> }
           : {}),
       },
       {
@@ -350,12 +469,40 @@ export function SettingsPage({
           name: modelField,
           label: "モデル",
           type: "choice",
-          value: aiDefault.model ?? "",
+          value: pendingCloud ? "" : (aiDefault.model ?? ""),
           options: aiModelOptions,
           onOpen: openAiModels,
+          onCancel: () => setPendingCloud(false),
+          canEdit: aiCanEdit,
+          ...(pendingCloud ? { openToken: cloudOpenToken } : {}),
           editable: true,
         },
-        ...(aiModelListError ? { content: <p className="text-wait">{aiModelListError}</p> } : {}),
+        ...(pendingCloud
+          ? {
+              content: (
+                <p className="text-wait">
+                  既定のモデルを利用できません。別のモデルを選んでください。
+                </p>
+              ),
+            }
+          : cloudEmpty
+            ? {
+                content: (
+                  <p className="text-wait">
+                    Ollama Cloud で使えるモデルがありません。設定を開き直してください。
+                  </p>
+                ),
+              }
+            : modelListError
+              ? {
+                  content: (
+                    <>
+                      <p className="text-wait">{modelListError}</p>
+                      <p className="text-wait">設定を開き直すと読み込み直します。</p>
+                    </>
+                  ),
+                }
+              : {}),
       },
       {
         label: applyAllLabel,
@@ -403,26 +550,6 @@ export function SettingsPage({
             editing || saving,
             () => void store.updateHarness(editing),
           ),
-        },
-      ],
-    },
-    {
-      heading: "DeepSeek Harness",
-      description: "手元にある DeepSeek Harness のディレクトリを指定します。",
-      rows: [
-        {
-          label: "置き場所",
-          field: {
-            name: dshField,
-            label: "置き場所",
-            type: "text",
-            value: settings.dsh.path ?? "",
-            editable: true,
-            allowEmpty: true,
-            emptyLabel: "未設定",
-            resumeSave: () => projectSection?.saves?.resume(dshField),
-          },
-          content: <p className="break-all text-muted">{dshDescription(settings.dsh)}</p>,
         },
       ],
     },
@@ -512,21 +639,19 @@ export function SettingsPage({
         ? fields[id].options?.map((option) => option.label).join(" ")
         : undefined,
     content:
-      id === "agent" && settings.dsh.status !== "ready" ? (
-        <p className="text-muted">{dshUnavailable}</p>
-      ) : id === "apiProvider" ? (
-        projectSection?.providerNotes?.map((note) => (
-          <p key={note} className="text-wait">
-            {note}
-          </p>
-        ))
-      ) : id === "model" ? (
-        projectSection?.notes.map((note) => (
-          <p className="text-wait" key={note}>
-            {note}
-          </p>
-        ))
-      ) : undefined,
+      id === "apiProvider"
+        ? projectSection?.providerNotes?.map((note) => (
+            <p key={note} className="text-wait">
+              {note}
+            </p>
+          ))
+        : id === "model"
+          ? projectSection?.notes.map((note) => (
+              <p className="text-wait" key={note}>
+                {note}
+              </p>
+            ))
+          : undefined,
   });
   const management =
     projectSection?.management.map((item) => actionRow(item.action, item.label, item.danger)) ?? [];

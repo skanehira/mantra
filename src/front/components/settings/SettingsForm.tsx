@@ -78,13 +78,14 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
     if (controller.snapshot().editingSetting === name)
       controller.update({ field: null, editingSetting: undefined, mode: "NORMAL" });
   }
-  function close(refocus: boolean) {
+  function close(refocus: boolean, cancel = false) {
     restore.current = refocus;
     saves?.discardDraft(name);
     setDraft(undefined);
     setOption(null);
     setError(false);
     leave();
+    if (cancel) field.onCancel?.();
   }
   function finish(result: Promise<void>, show: FieldValue | undefined) {
     setSaving(true);
@@ -168,6 +169,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
   }, [option, editing, options]);
   function step(delta: number) {
     if (!canEdit() || !schedule) return;
+    field.onOpen?.();
     const next = stepField(field, visible, delta);
     if (next === visible) return;
     if (pending.current) pending.current();
@@ -209,6 +211,12 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
       setDraft(String(visible));
     }
   };
+  const openToken = useRef(field.openToken);
+  useLayoutEffect(() => {
+    if (field.openToken === undefined || field.openToken === openToken.current) return;
+    openToken.current = field.openToken;
+    if (!saving && canEdit() && draft === undefined && option === null) open();
+  }, [field.openToken, saving, draft, option]);
   if (!shown) return null;
   if (!field.editable) return <span className="pr-secondary">{displayValue(field)}</span>;
   const common = { "aria-disabled": !canEdit(), "data-focus": name, "aria-label": label };
@@ -309,6 +317,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
       onKeyDown={(event) => {
         if (type === "number" || type === "choice")
           focusKey(controller, event, "settings", local, step);
+        if (event.key === "Escape") field.onCancel?.();
       }}
       onClick={open}
     >
@@ -352,7 +361,9 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
     <div
       className="pr-select"
       onBlur={(e) => {
-        if (option !== null && !e.currentTarget.contains(e.relatedTarget)) close(false);
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        if (option !== null) close(false, true);
+        else field.onCancel?.();
       }}
     >
       {element}
@@ -369,7 +380,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
             const key = eventKey(e);
             if (key === "<Tab>" || key === "<S-Tab>") {
               e.preventDefault();
-              close(false);
+              close(false, true);
               moveFocus(
                 e.currentTarget.closest<HTMLElement>("[data-settings-form]")!,
                 key,
@@ -378,7 +389,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
               return;
             }
             e.preventDefault();
-            if (key === "<Esc>") close(true);
+            if (key === "<Esc>") close(true, true);
             if (key === "<CR>" && e.target instanceof HTMLButtonElement && !e.target.disabled)
               e.target.click();
             if (key === "j" || key === "<Down>" || key === "k" || key === "<Up>") {

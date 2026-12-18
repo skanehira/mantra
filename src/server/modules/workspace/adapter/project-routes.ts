@@ -1,4 +1,4 @@
-import { agentSchema } from "../../../../shared/agent";
+import { agentSchema, apiProviderSchema } from "../../../../shared/agent";
 import { Hono, type Context } from "hono";
 import { err, type Result } from "neverthrow";
 import { z, type ZodError } from "zod";
@@ -39,14 +39,20 @@ const fieldReasons = new Map<string, string>([
   ["workspaceId", "ワークスペースを選び直してください。"],
   ["path", "登録するパスは文字列で指定してください。"],
   ["name", "プロジェクト名は文字列で指定してください。"],
-  ["agent", "エージェントは claude、codex、dsh のいずれかを指定してください。"],
+  ["agent", "エージェントは claude、codex のいずれかを指定してください。"],
   [
     "expectedAgent",
-    "モデルを選んだときのエージェントは claude、codex、dsh のいずれかを指定してください。",
+    "モデルを選んだときのエージェントは claude、codex のいずれかを指定してください。",
   ],
+  ["modelApiProvider", "モデルを選んだときの接続先を確認してください。"],
+  ["expectedResolvedAgent", "エージェントの実効値を確認してください。"],
+  ["expectedResolvedApiProvider", "接続先の実効値を確認してください。"],
   ["apiProvider", "API プロバイダーを選び直してください。"],
   ["expectedApiProvider", "モデルを選んだときの API プロバイダーを確認してください。"],
-  ["model", "モデルの ID は文字列で、未指定は null で指定してください。"],
+  [
+    "model",
+    "モデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字か、未指定を表す null で指定してください。",
+  ],
   [
     "permissionMode",
     "許可の扱いは bypassPermissions、acceptEdits、default のいずれかを指定してください。",
@@ -158,7 +164,18 @@ export function createProjectRoutes(deps: ProjectDependencies) {
         { error: { code: "not_found", message: "エージェントが見つかりません。" } },
         404,
       );
-    return deps.models(parsed.data);
+    const rawProvider = c.req.query("apiProvider");
+    let apiProvider: z.infer<typeof apiProviderSchema> | undefined;
+    if (rawProvider !== undefined) {
+      const provider = apiProviderSchema.safeParse(rawProvider);
+      if (!provider.success || parsed.data !== "claude")
+        return c.json(
+          { error: { code: "invalid_input", message: "API プロバイダーを確認してください。" } },
+          400,
+        );
+      apiProvider = provider.data;
+    }
+    return deps.models(parsed.data, apiProvider);
   });
   app.get("/projects/:id", (c) => {
     const result = getProject(c.req.param("id"), deps);

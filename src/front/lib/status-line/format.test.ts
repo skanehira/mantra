@@ -11,7 +11,6 @@ const conversation: PublicStatusLine = {
   thinking: true,
   fast: false,
   apiDurationMs: 397_000,
-  costUsd: 3.57,
   contextPercent: 15.2,
   sessionId: "a02857f8-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
 };
@@ -30,14 +29,15 @@ const format = (
     windows: { claude: usage, codex: null },
     agents: ["claude"],
     conversationAgent: overrides === null ? undefined : "claude",
+    conversationApiProvider: overrides === null ? undefined : "default",
     now: at,
     timeZone: "Asia/Tokyo",
   });
 
 describe("ステータスラインの文字列", () => {
-  it("会話の全要素を、Claude Code と同じ順と書式で ` | ` で区切って並べる", () => {
+  it("会話の全要素を、決まった順と書式で ` | ` で区切って並べる", () => {
     expect(format({})).toBe(
-      "6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8",
+      "6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
     );
   });
 
@@ -49,30 +49,50 @@ describe("ステータスラインの文字列", () => {
     expect(format(null, null)).toBe("");
   });
 
+  it("Ollama Cloud の会話では利用枠を出さず、プロバイダー名も Ollama Cloud にする", () => {
+    expect(
+      formatStatusLine({
+        conversation,
+        windows: { claude: windows, codex: null },
+        agents: ["claude"],
+        conversationAgent: "claude",
+        conversationApiProvider: "ollama-cloud",
+        now,
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toBe("6m37s | ctx:15% | Ollama Cloud / Opus 5.5, high, think | sid:a02857f8");
+  });
+
   it.each([
     {
-      name: "番が終わっていない会話は、経過時間・料金・コンテキストを区切りごと出さない",
-      values: { apiDurationMs: null, costUsd: null, contextPercent: null, effort: null },
+      name: "番が終わっていない会話は、経過時間とコンテキストを区切りごと出さない",
+      values: { apiDurationMs: null, contextPercent: null, effort: null },
       usage: windows,
-      expected: "7d:78% →12/6 16:00 | Opus 5.5, think | sid:a02857f8",
+      expected: "7d:78% →12/6 16:00 | デフォルト / Opus 5.5, think | sid:a02857f8",
     },
     {
       name: "利用枠が無ければ、利用枠の要素を区切りごと出さない",
       values: {},
       usage: null,
-      expected: "6m37s | $3.57 | ctx:15% | Opus 5.5, high, think | sid:a02857f8",
+      expected: "6m37s | ctx:15% | デフォルト / Opus 5.5, high, think | sid:a02857f8",
     },
     {
       name: "モデルの 4 項目がどれも無ければ、モデルの要素を区切りごと出さない",
       values: { model: null, effort: null, thinking: false, fast: null },
       usage: windows,
-      expected: "6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | sid:a02857f8",
+      expected: "6m37s | ctx:15% | 7d:78% →12/6 16:00 | sid:a02857f8",
+    },
+    {
+      name: "モデルが不明でも effort があればプロバイダー名と / を省いて出す",
+      values: { model: null, effort: "high" },
+      usage: windows,
+      expected: "6m37s | ctx:15% | 7d:78% →12/6 16:00 | high, think | sid:a02857f8",
     },
     {
       name: "セッションの識別子がまだ無ければ、セッションの要素を出さない",
       values: { sessionId: null },
       usage: windows,
-      expected: "6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think",
+      expected: "6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think",
     },
   ])("$name", ({ values, usage, expected }) => {
     expect(format(values, usage)).toBe(expected);
@@ -89,19 +109,11 @@ describe("ステータスラインの文字列", () => {
   });
 
   it.each([
-    { costUsd: 0, expected: "<$0.01" },
-    { costUsd: 0.01, expected: "$0.01" },
-    { costUsd: 3.567, expected: "$3.57" },
-  ])("料金 $costUsd ドルは $expected と書く", ({ costUsd, expected }) => {
-    expect(format({ costUsd }, null).split(" | ")[1]).toBe(expected);
-  });
-
-  it.each([
     { contextPercent: 0, expected: "ctx:0%" },
     { contextPercent: 15.99, expected: "ctx:15%" },
     { contextPercent: 103.4, expected: "ctx:103%" },
   ])("コンテキストの使用率 $contextPercent は $expected と書く", ({ contextPercent, expected }) => {
-    expect(format({ contextPercent }, null).split(" | ")[2]).toBe(expected);
+    expect(format({ contextPercent }, null).split(" | ")[1]).toBe(expected);
   });
 
   it.each([
@@ -164,15 +176,15 @@ describe("ステータスラインの文字列", () => {
     {
       name: "表示名の ` (` 以降を落とす",
       values: { model: "Opus 5.5 (1M context)" },
-      expected: "Opus 5.5, high, think",
+      expected: "デフォルト / Opus 5.5, high, think",
     },
     {
       name: "fast mode なら fast を足し、無効の思考は落とす",
       values: { thinking: false, fast: true },
-      expected: "Opus 5.5, high, fast",
+      expected: "デフォルト / Opus 5.5, high, fast",
     },
   ])("モデルの要素は、$name", ({ values, expected }) => {
-    expect(format({ ...values, sessionId: null }, null).split(" | ")[3]).toBe(expected);
+    expect(format({ ...values, sessionId: null }, null).split(" | ")[2]).toBe(expected);
   });
 });
 

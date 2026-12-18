@@ -1,4 +1,10 @@
-import { claudeModelList, type Agent, type ApiProvider } from "../../../../shared/agent";
+import {
+  claudeModelList,
+  type Agent,
+  type AgentModels,
+  type ApiProvider,
+  type ModelInfo,
+} from "../../../../shared/agent";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { err, ok, type Result } from "neverthrow";
@@ -23,6 +29,7 @@ import type {
   OpenParams,
   CompleteParams,
   UsageWindowsAnswer,
+  SubagentHistory,
 } from "../domain/agent-port";
 
 export type ShellCommand = (
@@ -31,12 +38,14 @@ export type ShellCommand = (
 ) => Promise<CommandResult>;
 const runShell: ShellCommand = (command, opts) => runCommand("/bin/sh", ["-c", command], opts);
 
-function scriptTokens(usage?: {
-  input: number;
-  output: number;
-  cacheCreation: number;
-  cacheRead: number;
-}) {
+function scriptTokens(
+  usage?: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+  } | null,
+) {
   return {
     inputTokens: usage?.input ?? 0,
     outputTokens: usage?.output ?? 0,
@@ -45,12 +54,15 @@ function scriptTokens(usage?: {
   };
 }
 
-export function turnEnd(subtype: string): Extract<AgentOutput, { kind: "turn_end" }> {
+export function turnEnd(
+  subtype: string,
+  model: string | null = "fake",
+): Extract<AgentOutput, { kind: "turn_end" }> {
   return {
     kind: "turn_end",
     subtype,
     usage: scriptTokens(),
-    costUsd: 0,
+    model,
     durationMs: 0,
     apiDurationMs: 0,
     contextWindows: {},
@@ -79,7 +91,7 @@ function loadedPlugins(
 }
 export class ScriptedAgent implements AgentPort {
   readonly opened: OpenParams[] = [];
-  readonly providerChanges: { apiProvider: ApiProvider; model: string | null }[] = [];
+  private historyIndex = 0;
   readonly receivedAnswers: { requestId: string; answers: Record<string, string> }[] = [];
   readonly refusedQuestions: { requestId: string; message: string }[] = [];
   readonly permissionDecisions: {
@@ -131,7 +143,6 @@ export class ScriptedAgent implements AgentPort {
         text: completion?.text ?? "",
         usage: scriptTokens(completion?.usage),
         model: completion?.model ?? null,
-        costUsd: completion?.costUsd ?? null,
       }),
     );
   }
@@ -140,43 +151,72 @@ export class ScriptedAgent implements AgentPort {
     if (answer === "fail") return err({ message: "利用量の問い合わせに失敗しました。" });
     return ok(answer ?? { available: false, fiveHour: null, sevenDay: null });
   }
-  async models(agent: Agent) {
-    return ok(
-      agent === "claude"
-        ? claudeModelList
-        : this.script.models.filter((model) => (model.apiProvider !== null) === (agent === "dsh")),
-    );
+  readonly subagentHistory: SubagentHistory = {
+    read: () => {
+      const response = this.script.subagent_history[this.historyIndex++];
+      if (response === "fail") return Promise.resolve(err({ message: "履歴を読めませんでした。" }));
+      if (response === undefined) return Promise.resolve(ok([]));
+      return Promise.resolve(
+        ok(
+          response.map((entry) => ({
+            messageId: entry.messageId,
+            model: entry.model,
+            usage: entry.usage ? scriptTokens(entry.usage) : null,
+          })),
+        ),
+      );
+    },
+  };
+  async models(agent: Agent, apiProvider?: ApiProvider): Promise<Result<AgentModels, AgentError>> {
+    const apiProviders: AgentModels["apiProviders"] = [
+      { id: "default", available: true },
+      { id: "ollama-cloud", available: this.script.ollama_available },
+    ];
+    if (this.script.models_failed && (apiProvider === "ollama-cloud" || agent === "codex"))
+      return err({ message: "モデルの一覧を取得できませんでした。" });
+    if (agent === "claude") {
+      if (apiProvider === "ollama-cloud") {
+        if (!this.script.ollama_available) return ok({ models: [], apiProviders });
+        const models: ModelInfo[] = this.script.models.filter(
+          (model) => model.apiProvider === "ollama-cloud",
+        );
+        return ok({ models, apiProviders });
+      }
+      return ok({ models: [...claudeModelList], apiProviders });
+    }
+    return ok({
+      models: this.script.models.filter((model) => model.apiProvider === null),
+      apiProviders: [],
+    });
   }
-  commands(_params: Pick<OpenParams, "cwd" | "harness">): Promise<Result<Command[], AgentError>> {
+  commands(
+    _params: Pick<OpenParams, "cwd" | "harness" | "agent" | "apiProvider" | "model">,
+  ): Promise<Result<Command[], AgentError>> {
     return Promise.resolve(ok(this.script.commands));
   }
   open(params: OpenParams): AgentSession {
     this.opened.push(params);
     const output = new AsyncQueue<AgentOutput>();
     const codex = params.agent === "codex";
-    let provider = params.apiProvider;
-    let model = params.model;
     const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
+    const actualModel =
+      params.apiProvider === "ollama-cloud" ? (params.model ?? session.model) : session.model;
+    const actualDisplayName =
+      params.apiProvider === "ollama-cloud" ? actualModel : session.modelDisplayName;
     const pushInit = () =>
       output.push({
         kind: "init",
         sessionId: params.sessionId,
         ...session,
-        ...(params.agent === "dsh"
-          ? {
-              model:
-                model ??
-                this.script.models.find((m) => m.apiProvider === provider)?.id ??
-                session.model,
-            }
-          : {}),
+        model: actualModel,
+        modelDisplayName: actualDisplayName,
         ...loadedPlugins(params.harness, this.script.plugin_load),
       });
     pushInit();
     let turnsStarted = 0;
     const rebuildRefused =
       params.resumeAt !== undefined && this.script.resume_drops_turn === "refuse";
-    if (params.resumeAt && !rebuildRefused) output.push(turnEnd("success"));
+    if (params.resumeAt && !rebuildRefused) output.push(turnEnd("success", actualModel));
     let cancelled = false;
     let release: (() => void) | null = null;
     let running = Promise.resolve();
@@ -337,12 +377,11 @@ export class ScriptedAgent implements AgentPort {
           });
         }
       }
-      for (const usage of spec.usage ?? [])
+      for (const messageId of spec.messages ?? [])
         output.push({
-          kind: "subagent_usage",
+          kind: "subagent_message",
           parentToolUseId: launchId,
-          messageId: usage.message,
-          tokens: scriptTokens(usage),
+          messageId,
         });
       const finish = (end: z.output<typeof subagentEndSchema>) => {
         if (end.notify)
@@ -354,7 +393,17 @@ export class ScriptedAgent implements AgentPort {
             status: end.status,
             summary: end.summary,
             usage: null,
-            ...(end.tokens && { tokens: end.tokens }),
+            ...(end.tokens && {
+              tokens: {
+                agent: end.tokens.agent,
+                apiProvider: null,
+                model: end.tokens.model ?? null,
+                inputTokens: end.tokens.inputTokens,
+                outputTokens: end.tokens.outputTokens,
+                cacheCreationInputTokens: end.tokens.cacheCreationInputTokens,
+                cacheReadInputTokens: end.tokens.cacheReadInputTokens,
+              },
+            }),
           });
         launchResult(id, end.status !== "completed", end.summary, parent);
         if (spec.background && tasks.delete(spec.task)) {
@@ -519,15 +568,14 @@ export class ScriptedAgent implements AgentPort {
             output.push({ kind: "effort", level: values.effort });
           }
           output.push({
-            ...turnEnd(step.end),
+            ...turnEnd(step.end, actualModel),
+            ...(step.usage ? { usage: scriptTokens(step.usage) } : {}),
             ...(values
               ? {
                   apiDurationMs: values.apiDurationMs,
-                  costUsd: values.costUsd,
-                  contextWindows: { [session.model]: values.contextWindow },
+                  contextWindows: { [actualModel]: values.contextWindow },
                 }
               : {}),
-            ...(params.agent !== "claude" ? { costUsd: null } : {}),
             terminalReason: step.terminal_reason ?? null,
           });
           turnOpen = false;
@@ -538,8 +586,7 @@ export class ScriptedAgent implements AgentPort {
       if (cancelled && !ended) endTurnWithError();
     };
     const endTurnWithError = () => {
-      const end = turnEnd("error_during_execution");
-      output.push(params.agent !== "claude" ? { ...end, costUsd: null } : end);
+      output.push(turnEnd("error_during_execution", actualModel));
       turnOpen = false;
     };
     const startTurn = (steps: Steps, after: Steps | undefined, prompt?: string) => {
@@ -606,12 +653,6 @@ export class ScriptedAgent implements AgentPort {
           rule?.after_background,
           uuid,
         );
-      },
-      setApiProvider: async (next, selected) => {
-        provider = next;
-        model = selected;
-        this.providerChanges.push({ apiProvider: next, model: selected });
-        return ok(undefined);
       },
       backgroundTerminals: () => Promise.resolve(ok(false)),
       initialized: () =>

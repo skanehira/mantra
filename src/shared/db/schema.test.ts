@@ -43,6 +43,7 @@ const expectedColumns: Record<string, string[]> = {
     "cache_read_input_tokens",
     "cost_usd",
     "created_at",
+    "api_provider",
   ],
   lesson_scans: ["conversation_id", "through_seq", "scanned_at"],
   lesson_candidates: [
@@ -131,6 +132,7 @@ const expectedColumns: Record<string, string[]> = {
     "workspace_id",
     "settings_revision",
     "removed_at",
+    "model_api_provider",
   ],
   conversations: [
     "id",
@@ -162,6 +164,17 @@ const expectedColumns: Record<string, string[]> = {
     "title_edited_at",
     "api_provider",
     "session_cwd",
+    "model_override",
+  ],
+  subagent_usage: [
+    "conversation_id",
+    "start_seq",
+    "end_seq",
+    "api_provider",
+    "usage_by_model",
+    "session_id",
+    "cwd",
+    "message_ids",
   ],
   cli_session_imports: [
     "id",

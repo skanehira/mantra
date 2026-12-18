@@ -1095,11 +1095,12 @@ it("次の切り替えで期限を迎えた操作記録だけを掃除する", a
   f.serverDb.sqlite
     .prepare("DELETE FROM settings WHERE key = 'pull_request_branch_scan_done'")
     .run();
+  const switchKeys = () => keys().filter((key) => key.startsWith("runner-workspace-switch:"));
   expect((await f.switchTo(id, target.id)).status).toBe(200);
-  const [old] = keys();
+  const [old] = switchKeys();
   await f.clock.advance(1);
   expect((await f.switchTo(id, newer.id)).status).toBe(200);
-  const [stillValid] = keys().filter((key) => key !== old);
+  const [stillValid] = switchKeys().filter((key) => key !== old);
   f.serverDb.sqlite
     .prepare("INSERT INTO settings (key,value) VALUES ('setting-control',?)")
     .run('{"expiresAt":1}');
@@ -1109,7 +1110,9 @@ it("次の切り替えで期限を迎えた操作記録だけを掃除する", a
 
   const stored = keys();
   expect(stored).toContain("setting-control");
+  expect(old).toBeDefined();
   expect(stored).not.toContain(old);
+  expect(stillValid).toBeDefined();
   expect(stored).toContain(stillValid);
   expect(stored.filter((key) => key.startsWith("runner-workspace-switch:"))).toHaveLength(2);
 });

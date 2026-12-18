@@ -58,6 +58,8 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
     const db = getDatabase().sqlite;
     expect(scheduled).toEqual([harnessRefreshIntervalMs]);
     expect(db.prepare("SELECT key,value FROM settings ORDER BY key").all()).toEqual([
+      { key: "default_agent", value: JSON.stringify("claude") },
+      { key: "default_api_provider", value: JSON.stringify("default") },
       { key: "fixture-setting", value: JSON.stringify({ kept: true }) },
       { key: "pull_request_branch_scan_done", value: "true" },
     ]);

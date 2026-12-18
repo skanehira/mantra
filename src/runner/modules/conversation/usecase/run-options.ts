@@ -1,3 +1,8 @@
+import {
+  conversationModelFor,
+  effectiveApiProvider,
+  type ApiProvider,
+} from "../../../../shared/agent";
 import type { SendResult } from "../domain/conversation-store";
 import type { AppToolRegistry } from "./app-tool-registry";
 import { err, ok, type Result } from "neverthrow";
@@ -176,13 +181,17 @@ export class RunOptions {
     conversation: Conversation,
   ): Pick<OpenParams, "agent" | "apiProvider" | "model" | "permissionMode"> {
     const project = this.store.projectOptions(conversation.projectId);
+    const apiProvider: ApiProvider | null = effectiveApiProvider(
+      conversation.agent,
+      conversation.apiProvider,
+    );
     return {
       agent: conversation.agent,
-      apiProvider: conversation.apiProvider,
-      model:
-        project.agent === conversation.agent && project.apiProvider === conversation.apiProvider
-          ? project.model
-          : null,
+      apiProvider,
+      model: conversationModelFor(
+        { ...conversation, apiProvider },
+        { ...project, apiProvider: effectiveApiProvider(project.agent, project.apiProvider) },
+      ),
       permissionMode: project.permissionMode,
     };
   }

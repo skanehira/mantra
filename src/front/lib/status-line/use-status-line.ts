@@ -5,13 +5,14 @@ import {
   type PublicStatusLine,
   type UsageWindowsResponse,
 } from "../../../shared/status-line";
-import type { Agent } from "../../../shared/agent";
+import type { Agent, ApiProvider } from "../../../shared/agent";
 import type { ServerMessage } from "../../../shared/ws";
 import { formatStatusLine } from "./format";
 
 export type StatusLineValues = {
   conversation: PublicStatusLine | null;
   conversationAgent?: Agent;
+  conversationApiProvider?: ApiProvider | null;
   usage: UsageWindowsResponse;
   now: number;
 };
@@ -33,7 +34,10 @@ function nextReset(windows: UsageWindowsResponse["windows"], now: number): numbe
 export function createStatusLineSource(deps: {
   conversation: {
     subscribe(this: void, listener: () => void): () => void;
-    snapshot(this: void): { conversation: { agent: Agent }; statusLine?: PublicStatusLine } | null;
+    snapshot(this: void): {
+      conversation: { agent: Agent; apiProvider: ApiProvider | null };
+      statusLine?: PublicStatusLine;
+    } | null;
   };
   subscribeApp(this: void, receive: (message?: ServerMessage) => void): () => void;
   fetchWindows(this: void): Promise<UsageWindowsResponse>;
@@ -81,13 +85,15 @@ export function createStatusLineSource(deps: {
       const detail = deps.conversation.snapshot();
       const conversation = detail?.statusLine ?? null;
       const conversationAgent = detail?.conversation.agent;
+      const conversationApiProvider = detail?.conversation.apiProvider ?? null;
       if (
         values.conversation !== conversation ||
         values.conversationAgent !== conversationAgent ||
+        values.conversationApiProvider !== conversationApiProvider ||
         values.usage !== usage ||
         values.now !== now
       )
-        values = { conversation, conversationAgent, usage, now };
+        values = { conversation, conversationAgent, conversationApiProvider, usage, now };
       return values;
     },
     start() {
@@ -122,6 +128,7 @@ export function useStatusLine(source: StatusLineSource = none): string {
   return formatStatusLine({
     conversation: values.conversation,
     conversationAgent: values.conversationAgent,
+    conversationApiProvider: values.conversationApiProvider,
     ...values.usage,
     now: values.now,
     ...(source.timeZone === undefined ? {} : { timeZone: source.timeZone }),

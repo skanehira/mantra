@@ -13,12 +13,11 @@ import {
   conversationEvents,
 } from "../../../../shared/db/schema";
 import {
-  improvementAgent,
   improvementSettingsSchema,
   improvementStateSchema,
   initialImprovementState,
 } from "../../../../shared/settings/improvement";
-import { resolveDefaultAgent } from "../../../../shared/agent";
+import { selectedModelFor, resolveDefaultAgent } from "../../../../shared/agent";
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
@@ -100,7 +99,7 @@ export function createLessonRepository(
   let cached: { path: string; index: string } | undefined;
   return {
     enabled: () => keys.improvement_enabled.parse(setting("improvement_enabled")),
-    agent() {
+    agentSettings() {
       const values = new Map(
         db
           .select()
@@ -116,7 +115,12 @@ export function createLessonRepository(
         .all()
         .map((project) => project.agent);
       const defaults = defaultAgentRead(values, storedAgents);
-      return improvementAgent(resolveDefaultAgent(defaults).agent);
+      const resolved = resolveDefaultAgent(defaults);
+      return {
+        agent: resolved.agent,
+        apiProvider: resolved.apiProvider,
+        selectedModel: selectedModelFor(resolved.agent, resolved.apiProvider, resolved.model),
+      };
     },
     state: () =>
       improvementStateSchema.safeParse(setting("improvement_state")).data ??

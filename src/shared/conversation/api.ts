@@ -31,17 +31,25 @@ export const restoreConversationDraftSchema = z
   );
 export type RestoreConversationDraft = z.infer<typeof restoreConversationDraftSchema>;
 
+const modelOverrideSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9._:-]{1,100}$/)
+  .nullable();
 export const switchConversationAgentSchema = z
   .strictObject({
     agent: agentSchema,
     apiProvider: apiProviderSchema.nullable(),
+    modelOverride: modelOverrideSchema,
     expectedRevision: agentRevisionSchema,
   })
-  .refine(({ agent, apiProvider }) => (agent === "dsh") === (apiProvider !== null));
+  .refine(({ agent, apiProvider, modelOverride }) =>
+    agent === "claude" ? apiProvider !== null : apiProvider === null && modelOverride === null,
+  );
 export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;
+  modelOverride: string | null;
   agentRevision: number;
 };
 
@@ -155,6 +163,10 @@ export type PublicConversation = {
   title: string;
   agent: Agent;
   apiProvider: ApiProvider | null;
+  modelOverride: string | null;
+  resolvedModel?: string | null;
+  inheritedModel?: string | null;
+  inheritsProjectModel?: boolean;
   agentRevision: number;
   agentSwitchBlocked: string | null;
   cwd: string;

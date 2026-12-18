@@ -3756,7 +3756,7 @@ it("改名前に送り先が変わって未送信のまま残った返事を開�
   }).toEqual({
     images: ["/api/conversations/c1/images/a", "/api/conversations/c1/images/b"],
     saved: [],
-    notice: "未送信: エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+    notice: "未送信: AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
   });
 });
 
@@ -3768,7 +3768,7 @@ it("古いエージェントへの送信を断られて開き直しても、保�
     throw new ConversationApiError(
       409,
       "conflict",
-      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+      "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
   await open(fixture);
@@ -3776,7 +3776,7 @@ it("古いエージェントへの送信を断られて開き直しても、保�
   cleanup();
   fixture.forgetStores();
   await open(fixture);
-  expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
+  expect(screen.getByRole("alert").textContent).toContain("AI の設定が変更されました");
   expect(thumbnails()).toEqual([
     "/api/conversations/c1/images/a",
     "/api/conversations/c1/images/b",
@@ -3792,7 +3792,7 @@ function switchOnNextSend(fixture: ReturnType<typeof conversationFixture>, data:
     throw new ConversationApiError(
       409,
       "conflict",
-      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+      "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
 }
@@ -3885,7 +3885,7 @@ it.each(["確定", "未確定", "別端末が保存"] as const)(
       throw new ConversationApiError(
         409,
         "conflict",
-        "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+        "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
       );
     });
     let rejectSave!: (error: Error) => void;
@@ -3932,7 +3932,7 @@ it.each(["確定", "未確定", "別端末が保存"] as const)(
           },
     );
     if (outcome !== "別端末が保存")
-      expect(screen.getByRole("alert").textContent).toContain("エージェントが変更されました");
+      expect(screen.getByRole("alert").textContent).toContain("AI の設定が変更されました");
   },
 );
 
@@ -5318,38 +5318,21 @@ it("（US-093）スマホのスレッドの会話には、概要があっても�
   expect(screen.getByRole("region", { name: "スレッドの見出し" })).toBeVisible();
 });
 
-it("DeepSeek Harness の返事は送信の応答を待つ間も取り消しの帯を出さない", async () => {
-  const fixture = conversationFixture(snapshot({ agent: "dsh", apiProvider: "spark" }));
-  let deliver!: () => void;
-  fixture.api.send.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        deliver = () => resolve({ result: "delivered", queueItem: null, retractable: false });
-      }),
-  );
-  await open(fixture);
-  fireEvent.change(replyBox(), { target: { value: "続き" } });
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
-  const pending = screen.queryByRole("status", { name: "取り消しの帯" })?.textContent ?? null;
-  await act(async () => deliver());
-  expect({ sent: fixture.api.send.mock.calls.length, pending }).toEqual({ sent: 1, pending: null });
-});
-
 it("接続先の変更で返事が断られたら再送せず、書きかけを保って新しい接続先を表示する", async () => {
-  const data = snapshot({ agent: "dsh", apiProvider: "spark", agentRevision: 0 });
+  const data = snapshot({ agent: "claude", apiProvider: "default", agentRevision: 0 });
   const fixture = conversationFixture(data);
   fixture.api.send.mockImplementationOnce(async () => {
     data.conversation = { ...data.conversation, apiProvider: "ollama-cloud", agentRevision: 2 };
     throw new ConversationApiError(
       409,
       "conflict",
-      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+      "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
     );
   });
   await open(fixture);
   fireEvent.change(replyBox(), { target: { value: "続き" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
-  expect(screen.getByText("DeepSeek Harness (Ollama Cloud)")).toBeVisible();
+  expect(screen.getByText("Claude Code (Ollama Cloud)")).toBeVisible();
   expect({ sent: fixture.api.send.mock.calls.length, text: replyBox().value }).toEqual({
     sent: 1,
     text: "続き",

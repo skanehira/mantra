@@ -297,7 +297,6 @@ it("会話の状態に、番の終わりまでに集めたステータスライ�
         end: "success",
         values: {
           apiDurationMs: 397_000,
-          costUsd: 3.57,
           contextTokens: 152_000,
           contextWindow: 1_000_000,
           effort: "high",
@@ -320,7 +319,6 @@ it("会話の状態に、番の終わりまでに集めたステータスライ�
       thinking: true,
       fast: false,
       apiDurationMs: 397_000,
-      costUsd: 3.57,
       contextPercent: 15.2,
       sessionId,
     },
@@ -1194,7 +1192,11 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         parentConversationId: null,
         title: "新しい会話",
         agent: "claude",
-        apiProvider: null,
+        apiProvider: "default",
+        modelOverride: null,
+        resolvedModel: "sonnet",
+        inheritedModel: "sonnet",
+        inheritsProjectModel: true,
         agentRevision: 0,
         agentSwitchBlocked: null,
         cwd: f.home,
@@ -1219,7 +1221,6 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         thinking: null,
         fast: null,
         apiDurationMs: null,
-        costUsd: null,
         contextPercent: null,
         sessionId: null,
       },
@@ -4568,11 +4569,12 @@ it("切り替え後の AI は引き継ぎからはみ出した発言を新しい
   const changed = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
     agent: "codex",
     apiProvider: null,
+    modelOverride: null,
     expectedRevision: 0,
   });
   expect(changed).toEqual({
     status: 200,
-    body: { agent: "codex", apiProvider: null, agentRevision: 13 },
+    body: { agent: "codex", apiProvider: null, modelOverride: null, agentRevision: 13 },
   });
   (
     await runtime.send(id, {
@@ -4695,30 +4697,47 @@ it("会話の切り替えは同じエージェントなら再記録せず、旧�
   const id = await f.start();
   const path = `/conversations/${id}/agent`;
   expect(
-    await f.request(path, "PUT", { agent: "codex", apiProvider: null, expectedRevision: -1 }),
+    await f.request(path, "PUT", {
+      agent: "codex",
+      apiProvider: null,
+      modelOverride: null,
+      expectedRevision: -1,
+    }),
   ).toEqual(invalid);
   const changed = await f.request(path, "PUT", {
     agent: "codex",
     apiProvider: null,
+    modelOverride: null,
     expectedRevision: 0,
   });
   expect(changed).toEqual({
     status: 200,
-    body: { agent: "codex", apiProvider: null, agentRevision: 1 },
+    body: { agent: "codex", apiProvider: null, modelOverride: null, agentRevision: 1 },
   });
   expect(
-    await f.request(path, "PUT", { agent: "codex", apiProvider: null, expectedRevision: 0 }),
+    await f.request(path, "PUT", {
+      agent: "codex",
+      apiProvider: null,
+      modelOverride: null,
+      expectedRevision: 0,
+    }),
   ).toEqual(changed);
   expect(
-    (await f.request(path, "PUT", { agent: "claude", apiProvider: null, expectedRevision: 0 }))
-      .status,
+    (
+      await f.request(path, "PUT", {
+        agent: "claude",
+        apiProvider: "default",
+        modelOverride: null,
+        expectedRevision: 0,
+      })
+    ).status,
   ).toBe(409);
   expect(await f.send(id, "旧画面の指示")).toEqual({
     status: 409,
     body: {
       error: {
         code: "conflict",
-        message: "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+        message: "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
       },
     },
   });
@@ -4771,6 +4790,7 @@ it("切り替えが確定すると状態を読み直す前に秘密の下書き�
       await f.request(`/conversations/${id}/agent`, "PUT", {
         agent: "codex",
         apiProvider: null,
+        modelOverride: null,
         expectedRevision: 0,
       })
     ).status,
@@ -4782,6 +4802,7 @@ it("切り替えが確定すると状態を読み直す前に秘密の下書き�
       await f.request(`/conversations/${id}/agent`, "PUT", {
         agent: "codex",
         apiProvider: null,
+        modelOverride: null,
         expectedRevision: 0,
       })
     ).status,
@@ -4789,265 +4810,569 @@ it("切り替えが確定すると状態を読み直す前に秘密の下書き�
   expect(memory?.has(id)).toBe(false);
 });
 
-async function startDsh(rules: AgentScript["rules"] = []) {
+const cloudModelList = [
+  {
+    id: "deepseek-v4.1-flash:1214",
+    displayName: "deepseek-v4.1-flash:1214 (既定)",
+    isDefault: true,
+    apiProvider: "ollama-cloud" as const,
+  },
+  {
+    id: "qwen3:cloud",
+    displayName: "qwen3:cloud",
+    isDefault: false,
+    apiProvider: "ollama-cloud" as const,
+  },
+];
+
+it("Codex への切り替えに個別モデルを渡すと 400 を返し、保存済みの値を変えない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const path = `/conversations/${id}/agent`;
+  expect(
+    await f.request(path, "PUT", {
+      agent: "codex",
+      apiProvider: null,
+      modelOverride: "gpt-x",
+      expectedRevision: 0,
+    }),
+  ).toEqual(invalid);
+  expect(
+    await f.request(path, "PUT", {
+      agent: "claude",
+      apiProvider: null,
+      modelOverride: null,
+      expectedRevision: 0,
+    }),
+  ).toEqual(invalid);
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: null,
+    agentRevision: 0,
+  });
+});
+
+it("Claude Code の接続先やモデルだけを替えると区切りと変更番号を記録し、同じセッションを新しい設定で再開する", async () => {
   const f = await fixture({
-    rules,
-    fallback: [{ text: "応答" }, { end: "success" }],
-    models: [
-      { id: "spark-model", displayName: "Spark", apiProvider: "spark", isDefault: true },
-      { id: "cloud-model", displayName: "Cloud", apiProvider: "ollama-cloud", isDefault: true },
+    models: cloudModelList,
+    rules: [
+      { match: "^一回目$", steps: [{ text: "一" }, { end: "success" }] },
+      { match: "^二回目$", steps: [{ text: "二" }, { end: "success" }] },
+      { match: "^三回目$", steps: [{ text: "三" }, { end: "success" }] },
     ],
   });
-  f.database.sqlite
-    .prepare("UPDATE projects SET agent='dsh',api_provider='spark',model='spark-model'")
-    .run();
-  f.database.sqlite
-    .prepare("INSERT INTO settings(key,value) VALUES ('dsh.path',?)")
-    .run(JSON.stringify(f.home));
-  mkdirSync(join(f.home, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(f.home, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(f.home, "apps/cli/package.json"), '{"version":"1.2.3"}');
   const id = await f.start();
-  expect(await f.send(id, "最初")).toEqual(delivered);
-  await settled(f, id, "idle");
-  return { f, id };
-}
+  const turnEnds = () =>
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "turn_end").length;
+  const sendAt = (text: string, clientId: string, expectedAgentRevision: number) =>
+    f.request<{ result: string }>(`/conversations/${id}/messages`, "POST", {
+      text,
+      images: [],
+      clientMessageId: clientId,
+      mode: "send",
+      expectedAgentRevision,
+    });
+  const switches = () =>
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter(
+        (event) =>
+          event.type === "agent_changed" ||
+          event.type === "api_provider_changed" ||
+          event.type === "model_changed",
+      )
+      .map((event) => ({ seq: event.seq, type: event.type, payload: event.payload }));
 
-it("DeepSeek Harness の接続先だけを替えると同じ実行へ新しい設定を渡し、次の指示には引用を足さない", async () => {
-  const { f, id } = await startDsh();
-  const path = "/conversations/" + id;
-  const before = (await f.snapshot(id)).body.conversation;
-  const change = { agent: "dsh", apiProvider: "ollama-cloud", expectedRevision: 0 };
+  expect(await f.send(id, "一回目", "m1")).toEqual(delivered);
+  await expect.poll(turnEnds).toBe(1);
+
+  const first = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "deepseek-v4.1-flash:1214",
+    expectedRevision: 0,
+  });
+  expect(first.status).toBe(200);
+  expect(first.body.agentRevision).toBe(4);
+  expect((await f.snapshot(id)).body.conversation.agentRevision).toBe(first.body.agentRevision);
+  expect(switches()).toEqual([
+    {
+      seq: 4,
+      type: "api_provider_changed",
+      payload: {
+        from: "default",
+        to: "ollama-cloud",
+        from_model_override: null,
+        to_model_override: "deepseek-v4.1-flash:1214",
+      },
+    },
+  ]);
+
+  expect(await sendAt("二回目", "m2", 0)).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
+      },
+    },
+  });
+  expect(await sendAt("二回目", "m2", first.body.agentRevision)).toEqual({
+    status: 202,
+    body: { result: "delivered", queueItem: null },
+  });
+  await expect.poll(turnEnds).toBe(2);
+
+  const second = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "qwen3:cloud",
+    expectedRevision: first.body.agentRevision,
+  });
+  expect(second.status).toBe(200);
+  expect(second.body.agentRevision).toBe(8);
+  expect((await f.snapshot(id)).body.conversation.agentRevision).toBe(second.body.agentRevision);
+  expect(switches().at(-1)).toEqual({
+    seq: 8,
+    type: "model_changed",
+    payload: { from: "deepseek-v4.1-flash:1214", to: "qwen3:cloud" },
+  });
+
+  expect(await sendAt("三回目", "m3", second.body.agentRevision)).toEqual({
+    status: 202,
+    body: { result: "delivered", queueItem: null },
+  });
+  await expect.poll(turnEnds).toBe(3);
+  const opened = f.agent.opened;
   expect(
-    await f.request(path + "/agent", "PUT", { ...change, apiProvider: "deepseek-cloud" }),
+    opened.map(({ agent, apiProvider, model, sessionId, resume }) => ({
+      agent,
+      apiProvider,
+      model,
+      sessionId,
+      resume,
+    })),
+  ).toEqual([
+    {
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
+      sessionId: opened[0]!.sessionId,
+      resume: false,
+    },
+    {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+      sessionId: opened[0]!.sessionId,
+      resume: true,
+    },
+    {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "qwen3:cloud",
+      sessionId: opened[0]!.sessionId,
+      resume: true,
+    },
+  ]);
+
+  const back = await f.request(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: null,
+    expectedRevision: second.body.agentRevision,
+  });
+  expect(back.status).toBe(200);
+  expect(switches().at(-1)).toEqual({
+    seq: 12,
+    type: "api_provider_changed",
+    payload: {
+      from: "ollama-cloud",
+      to: "default",
+      from_model_override: "qwen3:cloud",
+      to_model_override: null,
+    },
+  });
+});
+
+it("分岐したスレッドは分岐時の接続先と個別モデルを写す", async () => {
+  const f = await fixture({
+    models: cloudModelList,
+    rules: [{ match: "^一回目$", steps: [{ text: "一" }, { end: "success" }] }],
+  });
+  const id = await f.start();
+  expect(await f.send(id, "一回目", "m1")).toEqual(delivered);
+  await expect
+    .poll(
+      () =>
+        f
+          .runner()
+          .runtime.store.events(id)
+          .filter((event) => event.type === "turn_end").length,
+    )
+    .toBe(1);
+  expect(
+    (
+      await f.request(`/conversations/${id}/agent`, "PUT", {
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        modelOverride: "qwen3:cloud",
+        expectedRevision: 0,
+      })
+    ).status,
+  ).toBe(200);
+
+  const forked = await f.runner().runtime.fork(id, { title: "分岐", kind: "thread" });
+  if (forked.isErr()) throw new Error(JSON.stringify(forked.error));
+  expect((await f.snapshot(forked.value.conversationId)).body.conversation).toMatchObject({
+    kind: "thread",
+    parentConversationId: id,
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "qwen3:cloud",
+    resolvedModel: "qwen3:cloud",
+  });
+});
+
+it("接続先を替えると変更前の未回答の質問を閉じ、変更前の発言を取り消せなくする", async () => {
+  const f = await fixture({
+    models: cloudModelList,
+    rules: [
+      { match: "^質問$", steps: [{ text: "相談があります。" }, { ask: [question("Q1")] }] },
+      { match: "^次の指示$", steps: [{ end: "success" }] },
+    ],
+  });
+  const id = await f.start();
+  expect(await f.send(id, "質問", "ask")).toEqual(delivered);
+  await settled(f, id, "waiting_answer");
+  const questionSeq = f
+    .runner()
+    .runtime.store.events(id)
+    .find((event) => event.type === "question")!.seq;
+  const answersPath = `/conversations/${id}/answers`;
+  const pending = { questionSeq, answers: { "0": { choices: ["A"], text: null } } };
+  expect(await f.request(answersPath, "PUT", pending)).toEqual({
+    status: 200,
+    body: { pendingAnswers: pending },
+  });
+  expect((await f.request(`/conversations/${id}/stop`, "POST")).status).toBe(202);
+  expect(await f.send(id, "次の指示", "next")).toEqual(delivered);
+  await settled(f, id, "idle");
+  expect((await f.snapshot(id)).body.agentSwitchPreview).toEqual({
+    handoff: true,
+    discardsAnswers: true,
+  });
+  const message = f
+    .runner()
+    .runtime.store.events(id)
+    .findLast((event) => event.type === "user_message")!;
+  const retractable = async () => {
+    const response = await f.app.request(
+      `/api/conversations/${id}/messages`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          text: "次の指示",
+          images: [],
+          clientMessageId: "next",
+          mode: "send",
+        }),
+      },
+      incomingWith("127.0.0.1", 1),
+    );
+    expect(response.status).toBe(202);
+    return response.headers.get("X-Sukuna-Message-Retractable");
+  };
+  expect(await retractable()).toBe("true");
+
+  expect(
+    (
+      await f.request(`/conversations/${id}/agent`, "PUT", {
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        modelOverride: "deepseek-v4.1-flash:1214",
+        expectedRevision: 0,
+      })
+    ).status,
+  ).toBe(200);
+  expect(await retractable()).toBe("false");
+
+  const after = await f.snapshot(id);
+  expect({
+    pendingAnswers: after.body.pendingAnswers,
+    discardsAnswers: after.body.agentSwitchPreview?.discardsAnswers,
+  }).toEqual({ pendingAnswers: null, discardsAnswers: false });
+  expect(await f.request(answersPath, "PUT", pending)).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "回答する質問が変わりました。読み直してください。",
+      },
+    },
+  });
+  expect(
+    await f.request(`/conversations/${id}/messages/next/retract?seq=${message.seq}`, "POST"),
+  ).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "この発言は取り消せません" } },
+  });
+});
+
+it("モデルだけを替えると変更前の未回答の質問を閉じ、変更前の発言を取り消せなくする", async () => {
+  const f = await fixture({
+    models: cloudModelList,
+    rules: [
+      { match: "^質問$", steps: [{ text: "相談があります。" }, { ask: [question("Q1")] }] },
+      { match: "^次の指示$", steps: [{ end: "success" }] },
+    ],
+  });
+  const id = await f.start();
+  expect(await f.send(id, "質問", "ask")).toEqual(delivered);
+  await settled(f, id, "waiting_answer");
+  const questionSeq = f
+    .runner()
+    .runtime.store.events(id)
+    .find((event) => event.type === "question")!.seq;
+  const answersPath = `/conversations/${id}/answers`;
+  const pending = { questionSeq, answers: { "0": { choices: ["A"], text: null } } };
+  expect(await f.request(answersPath, "PUT", pending)).toEqual({
+    status: 200,
+    body: { pendingAnswers: pending },
+  });
+  expect((await f.request(`/conversations/${id}/stop`, "POST")).status).toBe(202);
+  expect(await f.send(id, "次の指示", "next")).toEqual(delivered);
+  await settled(f, id, "idle");
+  const message = f
+    .runner()
+    .runtime.store.events(id)
+    .findLast((event) => event.type === "user_message")!;
+  const retractable = async () => {
+    const response = await f.app.request(
+      `/api/conversations/${id}/messages`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          text: "次の指示",
+          images: [],
+          clientMessageId: "next",
+          mode: "send",
+        }),
+      },
+      incomingWith("127.0.0.1", 1),
+    );
+    expect(response.status).toBe(202);
+    return response.headers.get("X-Sukuna-Message-Retractable");
+  };
+  expect(await retractable()).toBe("true");
+
+  const switched = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: "sonnet",
+    expectedRevision: 0,
+  });
+  expect(switched.status).toBe(200);
+  expect(
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "model_changed")
+      .map((event) => event.payload),
+  ).toEqual([{ from: null, to: "sonnet" }]);
+  expect((await f.snapshot(id)).body.conversation.agentRevision).toBe(switched.body.agentRevision);
+  expect(await retractable()).toBe("false");
+  const after = await f.snapshot(id);
+  expect({
+    pendingAnswers: after.body.pendingAnswers,
+    discardsAnswers: after.body.agentSwitchPreview?.discardsAnswers,
+  }).toEqual({ pendingAnswers: null, discardsAnswers: false });
+  expect(await f.request(answersPath, "PUT", pending)).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "回答する質問が変わりました。読み直してください。",
+      },
+    },
+  });
+  expect(
+    await f.request(`/conversations/${id}/messages/next/retract?seq=${message.seq}`, "POST"),
+  ).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "この発言は取り消せません" } },
+  });
+});
+
+it("モデルの個別指定を解除すると、接続先がプロジェクトと同じならそのモデルを、違えば接続先の既定を使う", async () => {
+  const f = await fixture({
+    models: cloudModelList,
+    rules: [
+      { match: "^一回目$", steps: [{ text: "一" }, { end: "success" }] },
+      { match: "^二回目$", steps: [{ text: "二" }, { end: "success" }] },
+      { match: "^三回目$", steps: [{ text: "三" }, { end: "success" }] },
+      { match: "^四回目$", steps: [{ text: "四" }, { end: "success" }] },
+    ],
+  });
+  f.database.sqlite.prepare("UPDATE projects SET model='sonnet' WHERE id='p'").run();
+  const id = await f.start();
+  const turnEnds = () =>
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "turn_end").length;
+  const sendNext = async (text: string, clientId: string, expectedAgentRevision: number) => {
+    expect(
+      await f.request(`/conversations/${id}/messages`, "POST", {
+        text,
+        images: [],
+        clientMessageId: clientId,
+        mode: "send",
+        expectedAgentRevision,
+      }),
+    ).toEqual({ status: 202, body: { result: "delivered", queueItem: null } });
+  };
+  const modelView = async () => {
+    const { conversation } = (await f.snapshot(id)).body;
+    return {
+      modelOverride: conversation.modelOverride,
+      resolvedModel: conversation.resolvedModel,
+      inheritedModel: conversation.inheritedModel,
+      inheritsProjectModel: conversation.inheritsProjectModel,
+    };
+  };
+
+  expect(await f.send(id, "一回目", "m1")).toEqual(delivered);
+  await expect.poll(turnEnds).toBe(1);
+  expect(await modelView()).toEqual({
+    modelOverride: null,
+    resolvedModel: "sonnet",
+    inheritedModel: "sonnet",
+    inheritsProjectModel: true,
+  });
+  expect(f.agent.opened[0]?.model).toBe("sonnet");
+
+  const switched = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "qwen3:cloud",
+    expectedRevision: 0,
+  });
+  expect(switched.status).toBe(200);
+  expect(await modelView()).toEqual({
+    modelOverride: "qwen3:cloud",
+    resolvedModel: "qwen3:cloud",
+    inheritedModel: "deepseek-v4.1-flash:1214",
+    inheritsProjectModel: false,
+  });
+  await sendNext("二回目", "m2", switched.body.agentRevision);
+  await expect.poll(turnEnds).toBe(2);
+  expect(f.agent.opened[1]).toMatchObject({
+    apiProvider: "ollama-cloud",
+    model: "qwen3:cloud",
+  });
+
+  const cleared = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: null,
+    expectedRevision: switched.body.agentRevision,
+  });
+  expect(cleared.status).toBe(200);
+  expect(await modelView()).toEqual({
+    modelOverride: null,
+    resolvedModel: "deepseek-v4.1-flash:1214",
+    inheritedModel: "deepseek-v4.1-flash:1214",
+    inheritsProjectModel: false,
+  });
+  await sendNext("三回目", "m3", cleared.body.agentRevision);
+  await expect.poll(turnEnds).toBe(3);
+  expect(f.agent.opened[2]).toMatchObject({
+    apiProvider: "ollama-cloud",
+    model: "deepseek-v4.1-flash:1214",
+  });
+
+  const back = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: null,
+    expectedRevision: cleared.body.agentRevision,
+  });
+  expect(back.status).toBe(200);
+  expect(await modelView()).toEqual({
+    modelOverride: null,
+    resolvedModel: "sonnet",
+    inheritedModel: "sonnet",
+    inheritsProjectModel: true,
+  });
+  await sendNext("四回目", "m4", back.body.agentRevision);
+  await expect.poll(turnEnds).toBe(4);
+  expect(f.agent.opened[3]).toMatchObject({ apiProvider: "default", model: "sonnet" });
+});
+
+it("Ollama Cloud の一覧の取得に失敗している間も会話のモデルを既定の 1214 版に戻せる", async () => {
+  const f = await fixture({ models_failed: true, rules: [] });
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET agent='claude', api_provider='ollama-cloud', model_override='qwen3:cloud' WHERE id=?",
+    )
+    .run(id);
+  const changed = await f.request(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "deepseek-v4.1-flash:1214",
+    expectedRevision: 0,
+  });
+  expect(changed).toEqual({
+    status: 200,
+    body: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      modelOverride: "deepseek-v4.1-flash:1214",
+      agentRevision: 1,
+    },
+  });
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    modelOverride: "deepseek-v4.1-flash:1214",
+    resolvedModel: "deepseek-v4.1-flash:1214",
+    agentRevision: 1,
+  });
+});
+
+it("Ollama Cloud の一覧の取得に失敗している間は保存していないモデルへの変更を 400 で断る", async () => {
+  const f = await fixture({ models_failed: true, rules: [] });
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET agent='claude', api_provider='ollama-cloud', model_override='qwen3:cloud' WHERE id=?",
+    )
+    .run(id);
+  expect(
+    await f.request(`/conversations/${id}/agent`, "PUT", {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      modelOverride: "unknown-model:cloud",
+      expectedRevision: 0,
+    }),
   ).toEqual({
     status: 400,
     body: {
       error: {
         code: "invalid_input",
-        message:
-          "DeepSeek Harness で DeepSeek Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+        message: "選んだ API プロバイダーのモデルを指定してください。",
       },
     },
   });
-  const saved = await f.request(path + "/agent", "PUT", change);
-  expect(saved).toEqual({
-    status: 200,
-    body: { agent: "dsh", apiProvider: "ollama-cloud", agentRevision: before.lastSeq + 1 },
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    modelOverride: "qwen3:cloud",
+    agentRevision: 0,
   });
-  expect(await f.request(path + "/agent", "PUT", change)).toEqual(saved);
-  expect((await f.send(id, "古い画面")).status).toBe(409);
-  expect(
-    await f.request(path + "/messages", "POST", {
-      text: "/次",
-      images: [],
-      clientMessageId: "second",
-      mode: "send",
-      expectedAgentRevision: before.lastSeq + 1,
-    }),
-  ).toEqual(delivered);
-  await settled(f, id, "idle");
-  expect(
-    f.agent.opened.map(({ agent, apiProvider, model }) => ({ agent, apiProvider, model })),
-  ).toEqual([{ agent: "dsh", apiProvider: "spark", model: "spark-model" }]);
-  expect(f.agent.providerChanges).toEqual([{ apiProvider: "ollama-cloud", model: null }]);
-  expect(f.agent.sent.map(({ text }) => text)).toEqual(["最初", "/次"]);
-  expect((await f.snapshot(id)).body.conversation.apiProvider).toBe("ollama-cloud");
-  const events = f.runner().runtime.store.events(id);
-  expect(events.filter((e) => e.type === "api_provider_changed").map((e) => e.payload)).toEqual([
-    { from: "spark", to: "ollama-cloud" },
-  ]);
-  expect(
-    events.filter((e) => e.type === "turn_end").map((e) => e.payload.agent?.apiProvider),
-  ).toEqual(["spark", "ollama-cloud"]);
-});
-
-it("DeepSeek Harness の作業場所を替えると次の指示の前に区切りを記録し、新しいセッションに直近の発言を一度だけ渡す", async () => {
-  const { f, id } = await startDsh();
-  const cwd = join(f.home, "branch");
-  mkdirSync(cwd);
-  f.database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id=?").run(cwd, id);
-  expect((await f.send(id, " /command")).status).toBe(409);
-  expect(await f.send(id, "続き")).toEqual(delivered);
-  await settled(f, id, "idle");
-  expect(await f.send(id, "次")).toEqual(delivered);
-  await settled(f, id, "idle");
-  expect(f.agent.opened.map(({ cwd, resume }) => ({ cwd, resume }))).toEqual([
-    { cwd: f.home, resume: false },
-    { cwd, resume: false },
-  ]);
-  expect(f.agent.sent.map(({ text }) => text)).toEqual([
-    "最初",
-    '作業場所を変更する前の会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "最初"\nAI: "応答"\n\n今回の指示:\n続き',
-    "次",
-  ]);
-  const store = f.runner().runtime.store;
-  expect(store.get(id)?.sessionCwd).toBe(cwd);
-  expect(
-    store
-      .events(id)
-      .filter((e) => e.type === "session_restarted")
-      .map((e) => e.payload),
-  ).toEqual([{ from_cwd: f.home, to_cwd: cwd }]);
-});
-
-it("DeepSeek Harness に届いた発言の取り消しは理由を返し、発言を残す", async () => {
-  const f = await fixture({ rules: [], fallback: [{ hold: true }] });
-  f.database.sqlite.prepare("UPDATE projects SET agent='dsh',api_provider='spark'").run();
-  const id = await f.start();
-  expect(await f.send(id, "依頼", "first")).toEqual(delivered);
-  expect(await f.request("/conversations/" + id + "/messages/first/retract", "POST")).toEqual({
-    status: 409,
-    body: {
-      error: { code: "conflict", message: "DeepSeek Harness の会話では発言を取り消せません。" },
-    },
-  });
-  expect(
-    f
-      .runner()
-      .runtime.store.events(id)
-      .filter((e) => e.type === "user_message")
-      .map((e) => [e.payload.text, e.payload.retract]),
-  ).toEqual([["依頼", undefined]]);
-});
-
-it("開いた実行で接続先の変更に失敗しても選択は保存し、セッションを保って失敗の理由を記録する", async () => {
-  const { f, id } = await startDsh();
-  const { runtime } = f.runner();
-  const session = runtime.store.get(id)!.sessionId;
-  const execution = runtime.executions.get(id)!;
-  execution.session.setApiProvider = async () => err({ message: "接続先を使用できません" });
-  const changed = await f.request("/conversations/" + id + "/agent", "PUT", {
-    agent: "dsh",
-    apiProvider: "ollama-cloud",
-    expectedRevision: 0,
-  });
-  expect(changed.status).toBe(200);
-  const current = runtime.store.get(id)!;
-  expect([
-    current.agent,
-    current.apiProvider,
-    current.runState,
-    current.sessionId,
-    runtime.store.events(id).at(-1)?.payload,
-  ]).toEqual([
-    "dsh",
-    "ollama-cloud",
-    "failed",
-    session,
-    { reason: "error", detail: "接続先を使用できません", tasks_stopped: true },
-  ]);
-});
-it("開いた実行が接続先の指定に対応していなければ元のセッションを新しい接続先で開き直す", async () => {
-  const { f, id } = await startDsh();
-  const { runtime } = f.runner();
-  const session = runtime.store.get(id)!.sessionId;
-  delete runtime.executions.get(id)!.session.setApiProvider;
-  const changed = await f.request<{ agentRevision: number }>(
-    "/conversations/" + id + "/agent",
-    "PUT",
-    { agent: "dsh", apiProvider: "ollama-cloud", expectedRevision: 0 },
-  );
-  expect(
-    await f.request("/conversations/" + id + "/messages", "POST", {
-      text: "続き",
-      images: [],
-      clientMessageId: "second",
-      mode: "send",
-      expectedAgentRevision: changed.body.agentRevision,
-    }),
-  ).toEqual(delivered);
-  await settled(f, id, "idle");
-  expect(
-    f.agent.opened.slice(1).map(({ resume, sessionId, apiProvider, model }) => ({
-      resume,
-      sessionId,
-      apiProvider,
-      model,
-    })),
-  ).toEqual([{ resume: true, sessionId: session, apiProvider: "ollama-cloud", model: null }]);
-});
-it("DeepSeek Harness の仮の実行を選ぶとほかの AI に送らず、止まった理由を記録する", async () => {
-  const f = await fixture();
-  const { runtime } = f.runner();
-  runtime.options.agent = new AgentRouter(f.agent, f.agent);
-  f.database.sqlite.prepare("UPDATE projects SET agent='dsh',api_provider='spark'").run();
-  const id = await f.start();
-  expect(await f.send(id, "指示")).toEqual(delivered);
-  await settled(f, id, "failed");
-  expect(runtime.store.events(id).at(-1)?.payload).toEqual({
-    reason: "error",
-    detail: "DeepSeek Harness の実行はまだ使えません。",
-    tasks_stopped: true,
-  });
-  expect(f.agent.opened).toEqual([]);
-});
-
-it("会話の接続先を受け取れない旧ランナーには変更を再送せず、更新を案内する", async () => {
-  const f = await fixture();
-  const id = await f.start();
-  const calls: unknown[] = [];
-  f.link.call = async (_method, _path, input) => {
-    calls.push(input);
-    return ok({
-      status: 400,
-      body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
-    });
-  };
-  const change = (apiProvider: string | null) =>
-    f.request("/conversations/" + id + "/agent", "PUT", {
-      agent: "dsh",
-      apiProvider,
-      expectedRevision: 0,
-    });
-  expect((await change(null)).status).toBe(400);
-  expect(await change("spark")).toEqual({
-    status: 503,
-    body: {
-      error: {
-        code: "runner_unavailable",
-        message: "ランナーを更新してから、エージェントを切り替えてください。",
-      },
-    },
-  });
-  expect(calls).toEqual([{ agent: "dsh", api_provider: "spark", expected_revision: 0 }]);
-});
-
-it("DeepSeek Harness の取り消しも送信 ID や番号が一致しない発言は 404 にする", async () => {
-  const { f, id } = await startDsh();
-  const path = "/conversations/" + id + "/messages/";
-  const missing = {
-    status: 404,
-    body: { error: { code: "not_found", message: "取り消す発言がありません。" } },
-  };
-  expect(await f.request(path + "missing/retract", "POST")).toEqual(missing);
-  const message = f
-    .runner()
-    .runtime.store.events(id)
-    .find((e) => e.type === "user_message")!;
-  expect(
-    await f.request(
-      path +
-        encodeURIComponent(message.payload.client_ids![0]!) +
-        "/retract?seq=" +
-        (message.seq + 1),
-      "POST",
-    ),
-  ).toEqual(missing);
-});
-
-it("作業場所の変更後の最初の番に失敗しても、再開時に同じ変更前の発言を引用する", async () => {
-  const { f, id } = await startDsh([
-    { match: "続き$", steps: [{ end: "error_during_execution" }] },
-  ]);
-  const cwd = join(f.home, "branch");
-  mkdirSync(cwd);
-  f.database.sqlite.prepare("UPDATE conversations SET cwd=? WHERE id=?").run(cwd, id);
-  expect(await f.send(id, "続き")).toEqual(delivered);
-  await settled(f, id, "failed");
-  expect(await f.resume(id)).toEqual(resumeAccepted);
-  await settled(f, id, "idle");
-  expect(f.agent.sent.at(-1)?.text).toBe(
-    '作業場所を変更する前の会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は 1 です。\n\n開発者: "最初"\nAI: "応答"\n\n今回の指示:\n中断したところから続けてください。',
-  );
 });

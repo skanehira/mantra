@@ -3,14 +3,17 @@ import useSWR from "swr";
 import {
   agentNames,
   agentSchema,
-  defaultProvider,
-  dshUnavailable,
   apiProviderSchema,
+  claudeModelList,
+  defaultModelFor,
+  defaultModelLabel,
+  effectiveApiProvider,
+  ollamaDefaultModel,
+  ollamaDefaultModelLabel,
   providerName,
-  providerOptions,
-  providerUnavailable,
   type ApiProvider,
   type Agent,
+  type ModelInfo,
 } from "../../../shared/agent";
 import { agentHandoffLimit } from "../../../shared/conversation/agent-handoff";
 import { agentFirstPromptMessage } from "../../../shared/conversation/agent-switch";
@@ -26,6 +29,17 @@ import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 
 const heading = "会話の設定";
+const inheritModel = "__inherit__";
+const ollamaKeyMissing =
+  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。";
+
+type Choice = {
+  agent: Agent;
+  apiProvider: ApiProvider | null;
+  modelOverride: string | null;
+  revision: number;
+  projectDefaults?: boolean;
+};
 
 export function ConversationSettingsButton({
   store,
@@ -109,58 +123,178 @@ export function openConversationSettings(store: ConversationStore, controller: B
   controller.openModal(modal);
 }
 
+function modelCandidates(
+  agent: Agent,
+  provider: ApiProvider | null,
+  models: { models: ModelInfo[] } | undefined,
+  savedModel: string | null,
+  savedProvider: ApiProvider | null,
+): ModelInfo[] {
+  if (agent === "claude" && (provider ?? "default") === "default") return [...claudeModelList];
+  if (agent === "claude" && provider === "ollama-cloud" && models === undefined) {
+    const cloudSaved = savedProvider === "ollama-cloud" ? savedModel : null;
+    return [
+      {
+        id: ollamaDefaultModel,
+        displayName: ollamaDefaultModelLabel,
+        isDefault: true,
+        apiProvider: "ollama-cloud",
+      },
+      ...(cloudSaved && cloudSaved !== ollamaDefaultModel
+        ? [
+            {
+              id: cloudSaved,
+              displayName: cloudSaved,
+              isDefault: false,
+              apiProvider: "ollama-cloud" as const,
+            },
+          ]
+        : []),
+    ];
+  }
+  return models?.models ?? [];
+}
+
 export function ConversationSettings({ store }: { store: ConversationStore }) {
   const { data } = useSyncExternalStore(store.subscribe, store.snapshot);
-  const [choice, setChoice] = useState<{
-    agent: Agent;
-    revision: number;
-    apiProvider?: ApiProvider;
-  } | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const active = choice?.revision === (data?.conversation.agentRevision ?? 0) ? choice : null;
-  const selected = active?.agent ?? data?.conversation.agent ?? "claude";
-  const editable = data && !data.conversation.agentSwitchBlocked;
-  const { data: dshReady, error: readyError } = useSWR(
-    editable ? ["dsh-ready", store.dshReady] : null,
-    store.dshReady,
-    {
-      shouldRetryOnError: false,
-    },
-  );
-  const ready = dshReady === true && !readyError;
-  const {
-    data: models,
-    error: modelError,
-    isLoading,
-  } = useSWR(
-    editable && selected === "dsh" && ready ? ["dsh-models", store.dshModels] : null,
-    store.dshModels,
+  const conversation = data?.conversation;
+  const revision = conversation?.agentRevision ?? 0;
+  const active = choice?.revision === revision ? choice : null;
+  const savedAgent = conversation?.agent ?? "claude";
+  const savedProvider = effectiveApiProvider(savedAgent, conversation?.apiProvider ?? null);
+  const savedModel = conversation?.modelOverride ?? null;
+  const editable = data !== undefined && !conversation?.agentSwitchBlocked;
+  const { data: project } = useSWR(
+    editable && conversation && savedAgent === "codex"
+      ? (["conversation-project", conversation.projectId] as const)
+      : null,
+    () => store.projectSettings(conversation!.projectId),
     { shouldRetryOnError: false },
   );
-  if (!data) return null;
-  const { agent, agentSwitchBlocked } = data.conversation;
-  const revision = data.conversation.agentRevision ?? 0;
-  const providers = modelError ? undefined : models?.apiProviders;
-  const options = providerOptions(providers);
-  const provider =
-    selected === "dsh"
-      ? (active?.apiProvider ??
-        (agent === "dsh" ? data.conversation.apiProvider : null) ??
-        defaultProvider(providers))
-      : null;
-  const different = selected !== agent || provider !== data.conversation.apiProvider;
+  const projectProvider: ApiProvider =
+    project?.resolvedAgent === "claude" ? (project.resolvedApiProvider ?? "default") : "default";
+  const selectedAgent = active?.agent ?? savedAgent;
+  const selectedProvider =
+    selectedAgent === "codex"
+      ? null
+      : active !== null
+        ? active.projectDefaults
+          ? projectProvider
+          : active.apiProvider
+        : savedProvider;
+  const selectedModel =
+    selectedAgent === "codex" ? null : active !== null ? active.modelOverride : savedModel;
+  const {
+    data: availability,
+    error: availabilityError,
+    mutate: refreshAvailability,
+  } = useSWR(
+    editable && conversation ? (["conversation-availability", conversation.id] as const) : null,
+    () => store.models("claude"),
+    { shouldRetryOnError: false },
+  );
+  const cloudAvailable =
+    availability?.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ===
+    true;
+  const wantsModels =
+    editable && selectedAgent === "claude" ? selectedProvider !== "default" : false;
+  const {
+    data: models,
+    error: modelsError,
+    mutate: refreshModels,
+  } = useSWR(
+    editable && conversation && (selectedAgent === "codex" || wantsModels)
+      ? ([
+          "conversation-models",
+          conversation.id,
+          selectedAgent,
+          selectedProvider ?? "none",
+        ] as const)
+      : null,
+    () => store.models(selectedAgent, selectedProvider ?? undefined),
+    { shouldRetryOnError: false },
+  );
+  if (!data || !conversation) return null;
+  const { agentSwitchBlocked } = conversation;
+  const currentProvider = selectedProvider ?? "default";
+  const cloudModelsLoaded = models !== undefined && !modelsError;
+  const defaultMissing =
+    selectedAgent === "claude" &&
+    currentProvider === "ollama-cloud" &&
+    cloudModelsLoaded &&
+    !models!.models.some((model) => model.id === ollamaDefaultModel);
+  const switchingToCloud =
+    selectedAgent === "claude" &&
+    currentProvider === "ollama-cloud" &&
+    savedProvider !== "ollama-cloud";
+  const list = modelCandidates(selectedAgent, selectedProvider, models, savedModel, savedProvider);
+  const modelInherits =
+    selectedAgent === savedAgent &&
+    effectiveApiProvider(selectedAgent, selectedProvider) === savedProvider;
+  const inheritLabel = modelInherits
+    ? conversation.inheritsProjectModel
+      ? `プロジェクトに従う (${conversation.inheritedModel ?? defaultModelLabel(selectedAgent, selectedProvider)})`
+      : `接続先の既定 (${conversation.inheritedModel ?? defaultModelLabel(selectedAgent, selectedProvider)})`
+    : `接続先の既定 (${
+        defaultModelFor(selectedAgent, selectedProvider) ??
+        defaultModelLabel(selectedAgent, selectedProvider)
+      })`;
+  const modelOptions = list.map((model) => ({ value: model.id, label: model.displayName }));
+  if (
+    selectedModel !== null &&
+    selectedModel !== ollamaDefaultModel &&
+    !modelOptions.some((option) => option.value === selectedModel)
+  )
+    modelOptions.push({
+      value: selectedModel,
+      label: cloudModelsLoaded ? `${selectedModel} (新しい選択には使えません)` : selectedModel,
+      ...(cloudModelsLoaded ? { disabled: true } : {}),
+    });
+  const effectiveModel = selectedModel ?? inheritModel;
+  const different =
+    selectedAgent !== savedAgent ||
+    (selectedAgent === "claude" ? currentProvider : null) !==
+      (savedAgent === "claude" ? savedProvider : null) ||
+    (selectedAgent === "claude" ? selectedModel : null) !==
+      (savedAgent === "claude" ? savedModel : null);
+  const providerChanged =
+    selectedAgent === savedAgent && selectedAgent === "claude" && currentProvider !== savedProvider;
+  const defaultModelNeedsChoice =
+    defaultMissing && (selectedModel === null || selectedModel === ollamaDefaultModel);
+  const availabilityFailed = availabilityError !== undefined && availability === undefined;
   const disabled =
     !different ||
     saving ||
-    (selected === "dsh" &&
-      (!ready || isLoading || options.some((o) => o.value === provider && o.disabled)));
+    (switchingToCloud && !cloudAvailable) ||
+    (switchingToCloud && availabilityFailed) ||
+    defaultModelNeedsChoice;
+  const changeProvider = (provider: ApiProvider) => {
+    setError(null);
+    let modelOverride: string | null;
+    if (selectedAgent === savedAgent && provider === savedProvider) modelOverride = savedModel;
+    else if (provider === "default") modelOverride = null;
+    else modelOverride = ollamaDefaultModel;
+    setChoice({
+      agent: selectedAgent,
+      apiProvider: provider,
+      modelOverride,
+      revision,
+    });
+  };
   const save = async () => {
     if (disabled || agentSwitchBlocked) return;
     setSaving(true);
     setError(null);
     try {
-      await store.switchAgent(selected, revision, provider);
+      await store.switchAgent(
+        selectedAgent,
+        revision,
+        selectedAgent === "claude" ? currentProvider : null,
+        selectedAgent === "claude" ? selectedModel : null,
+      );
     } catch (failure) {
       setChoice(null);
       setError(
@@ -169,10 +303,16 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     } finally {
       setSaving(false);
     }
+    void refreshAvailability().catch(() => {});
+    void refreshModels().catch(() => {});
+  };
+  const modelLabel = (model: string | null) => {
+    if (model !== null) return model;
+    return conversation.resolvedModel ?? defaultModelLabel(selectedAgent, selectedProvider);
   };
   return (
     <div className="flex flex-col text-sm">
-      <ConversationTitleField store={store} saved={data.conversation.title} />
+      <ConversationTitleField store={store} saved={conversation.title} />
       <form
         className="flex flex-col gap-3 px-4 py-4 text-sm"
         onSubmit={(event) => {
@@ -185,81 +325,152 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
             エージェント
           </label>
           {agentSwitchBlocked ? (
-            <span id="conversation-agent">{agentNames[agent]}</span>
+            <span id="conversation-agent">{agentNames[selectedAgent]}</span>
           ) : (
             <select
               id="conversation-agent"
               className="min-h-11 min-w-32 rounded-md border border-line bg-ground px-2 disabled:opacity-60"
-              value={selected}
+              value={selectedAgent}
               disabled={saving}
               onChange={(event) => {
                 setError(null);
-                setChoice({ agent: agentSchema.parse(event.currentTarget.value), revision });
+                const agent = agentSchema.parse(event.currentTarget.value);
+                if (agent === savedAgent) {
+                  setChoice(null);
+                  return;
+                }
+                const fromCodexToClaude = agent === "claude" && savedAgent === "codex";
+                setChoice({
+                  agent,
+                  apiProvider:
+                    agent === "claude"
+                      ? fromCodexToClaude && project === undefined
+                        ? "default"
+                        : fromCodexToClaude
+                          ? projectProvider
+                          : "default"
+                      : null,
+                  modelOverride: null,
+                  revision,
+                  ...(fromCodexToClaude && project === undefined ? { projectDefaults: true } : {}),
+                });
               }}
             >
               {agentSchema.options.map((value) => (
-                <option key={value} value={value} disabled={value === "dsh" && !ready}>
+                <option key={value} value={value}>
                   {agentNames[value]}
                 </option>
               ))}
             </select>
           )}
         </div>
-        {editable && readyError ? (
-          <p role="alert" className="text-wait">
-            {readyError instanceof ConversationApiError
-              ? readyError.message
-              : "DeepSeek Harness の置き場所を確認できませんでした。"}
-          </p>
-        ) : editable && !ready ? (
-          <p className="text-muted">
-            {dshReady === false ? dshUnavailable : "DeepSeek Harness の置き場所を確認しています…"}
-          </p>
-        ) : null}
         <div className="flex items-center justify-between gap-3">
           <label htmlFor="conversation-provider" className="font-bold">
             API プロバイダー
           </label>
-          {selected === "dsh" && !agentSwitchBlocked ? (
+          {selectedAgent === "claude" && !agentSwitchBlocked ? (
             <select
               id="conversation-provider"
               className="min-h-11 min-w-0 max-w-[60%] rounded-md border border-line bg-ground px-2 disabled:opacity-60"
-              value={provider ?? ""}
-              disabled={saving || !ready || isLoading}
+              value={currentProvider}
+              disabled={saving || (availabilityFailed && switchingToCloud)}
               onChange={(event) => {
-                setError(null);
-                setChoice({
-                  agent: selected,
-                  apiProvider: apiProviderSchema.parse(event.currentTarget.value),
-                  revision,
-                });
+                changeProvider(apiProviderSchema.parse(event.currentTarget.value));
               }}
             >
-              {options.map((option) => (
-                <option key={option.value} value={option.value} disabled={option.disabled}>
-                  {option.label}
-                </option>
-              ))}
+              <option value="default">{providerName("claude", "default")}</option>
+              <option
+                value="ollama-cloud"
+                disabled={!cloudAvailable && savedProvider !== "ollama-cloud"}
+              >
+                {providerName("claude", "ollama-cloud")}
+              </option>
             </select>
           ) : (
-            <span id="conversation-provider">{providerName(selected, provider)}</span>
+            <span id="conversation-provider">{providerName(selectedAgent, selectedProvider)}</span>
           )}
         </div>
-        {selected === "dsh" &&
+        {selectedAgent === "claude" &&
         !agentSwitchBlocked &&
-        provider &&
-        options.some((o) => o.value === provider && o.disabled) ? (
-          <p className="text-wait">{providerUnavailable(provider)}</p>
+        availability !== undefined &&
+        !cloudAvailable ? (
+          <p className="text-wait">{ollamaKeyMissing}</p>
+        ) : null}
+        {selectedAgent === "claude" &&
+        !agentSwitchBlocked &&
+        availabilityFailed &&
+        currentProvider !== "ollama-cloud" ? (
+          <p className="text-wait">Ollama Cloud の利用可否を確認できませんでした。</p>
+        ) : null}
+        {selectedAgent === "claude" ? (
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <label htmlFor="conversation-model" className="font-bold">
+              モデル
+            </label>
+            {agentSwitchBlocked ? (
+              <span id="conversation-model">{modelLabel(selectedModel)}</span>
+            ) : (
+              <select
+                id="conversation-model"
+                className="min-h-11 min-w-0 rounded-md border border-line bg-ground px-2 disabled:opacity-60 sm:max-w-[60%]"
+                value={effectiveModel}
+                disabled={saving || (wantsModels && modelsError !== undefined && switchingToCloud)}
+                onChange={(event) => {
+                  setError(null);
+                  const value = event.currentTarget.value;
+                  setChoice({
+                    agent: selectedAgent,
+                    apiProvider: currentProvider,
+                    modelOverride: value === inheritModel ? null : value,
+                    revision,
+                  });
+                }}
+              >
+                {defaultModelNeedsChoice ? (
+                  <option value="" disabled>
+                    モデルを選んでください
+                  </option>
+                ) : null}
+                <option value={inheritModel}>{inheritLabel}</option>
+                {modelOptions.map((option) => (
+                  <option
+                    key={option.value}
+                    value={option.value}
+                    disabled={"disabled" in option && option.disabled === true}
+                  >
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {selectedModel !== null && selectedModel.length > 20 && !agentSwitchBlocked ? (
+              <p className="text-xs text-muted [overflow-wrap:anywhere]">{selectedModel}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {selectedAgent === "claude" &&
+        !agentSwitchBlocked &&
+        currentProvider === "ollama-cloud" &&
+        defaultModelNeedsChoice ? (
+          <p className="text-wait">既定のモデルを利用できません。別のモデルを選んでください。</p>
+        ) : null}
+        {selectedAgent === "claude" &&
+        !agentSwitchBlocked &&
+        modelsError !== undefined &&
+        currentProvider === "ollama-cloud" ? (
+          <>
+            <p className="text-wait">
+              Ollama Cloud のモデルの一覧を読み込めませんでした:{" "}
+              {modelsError instanceof Error ? modelsError.message : "取得できませんでした"}
+            </p>
+            <p className="text-wait">設定を開き直すと読み込み直します。</p>
+          </>
         ) : null}
         {agentSwitchBlocked ? (
           <p className="text-muted">{agentSwitchBlocked}</p>
         ) : (
           <>
-            {different && selected === agent ? (
-              <p className="text-muted">
-                次の指示から、選んだ接続先を使います。AI は同じ会話の文脈のまま続けます。
-              </p>
-            ) : different ? (
+            {different && selectedAgent !== savedAgent ? (
               <div className="space-y-2 leading-relaxed text-muted">
                 <p>次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。</p>
                 <p>
@@ -269,6 +480,12 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
                 </p>
                 {data.agentSwitchPreview?.handoff ? <p>{agentFirstPromptMessage}</p> : null}
               </div>
+            ) : different && providerChanged ? (
+              <p className="text-muted">
+                {currentProvider === "ollama-cloud"
+                  ? "次の指示と一緒に、これまでの発言やツールの結果も Ollama Cloud に送ります。"
+                  : "次の指示と一緒に、これまでの発言やツールの結果もデフォルトの接続先に送ります。"}
+              </p>
             ) : null}
             {different && data.agentSwitchPreview?.discardsAnswers ? (
               <p className="text-muted">

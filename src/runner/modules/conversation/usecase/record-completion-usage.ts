@@ -1,8 +1,8 @@
 import type { AgentPort, CompleteParams, Completion, TokenUsage } from "../domain/agent-port";
 
 export type CompletionUsage = TokenUsage &
-  Pick<CompleteParams, "agent" | "purpose"> &
-  Pick<Completion, "model" | "costUsd"> & {
+  Pick<CompleteParams, "agent" | "apiProvider" | "purpose"> &
+  Pick<Completion, "model"> & {
     id: string;
     conversationId: string | null;
     createdAt: number;
@@ -26,18 +26,18 @@ export function recordCompletionUsage(
     void completion.then(
       (result) => {
         if (result.isErr() || params.signal?.aborted) return;
-        const { model, usage, costUsd } = result.value;
+        const { model, usage } = result.value;
         try {
           const createdAt = deps.now();
           deps.save(
             {
               id: deps.id(),
               agent: params.agent,
+              apiProvider: params.apiProvider,
               purpose: params.purpose,
               conversationId: params.conversationId ?? null,
               model,
               ...usage,
-              costUsd,
               createdAt,
             },
             createdAt - retentionMs,
@@ -53,12 +53,14 @@ export function recordCompletionUsage(
 }
 
 export function recordingAgent(port: AgentPort, deps: Dependencies): AgentPort {
-  return {
+  const wrapped: AgentPort = {
     supportsTimelineReminders: (agent) => port.supportsTimelineReminders?.(agent) ?? false,
     open: (params) => port.open(params),
     commands: (params) => port.commands(params),
-    models: (agent) => port.models(agent),
+    models: (agent, apiProvider) => port.models(agent, apiProvider),
     fork: (id, opts) => port.fork(id, opts),
     complete: recordCompletionUsage(port, deps),
   };
+  if (port.subagentHistory) wrapped.subagentHistory = port.subagentHistory;
+  return wrapped;
 }

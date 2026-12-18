@@ -1,41 +1,32 @@
-import type { AgentOutput, SubagentTokens, TokenUsage } from "./agent-port";
+import type { SavedSubagentMessage } from "./agent-port";
+import type { ModelTokens } from "../../../../shared/events";
 
-type Report = Omit<Extract<AgentOutput, { kind: "subagent_usage" }>, "kind">;
-export type SubagentUsage = readonly Report[];
+const empty = () => ({
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_creation_input_tokens: 0,
+  cache_read_input_tokens: 0,
+});
 
-export function rememberUsage(pending: SubagentUsage, report: Report): SubagentUsage {
-  return [
-    ...pending.filter(
-      (r) => r.parentToolUseId !== report.parentToolUseId || r.messageId !== report.messageId,
-    ),
-    report,
-  ];
-}
-
-export function takeTokens(
-  pending: SubagentUsage,
-  start: { toolUseId: string | null; agentToolUseId: string | null },
-) {
-  const messages = new Map<string, TokenUsage>();
-  const remaining = pending.filter((r) => {
-    if (r.parentToolUseId !== start.toolUseId && r.parentToolUseId !== start.agentToolUseId)
-      return true;
-    messages.set(r.messageId, r.tokens);
-    return false;
-  });
-  if (messages.size === 0) return { remaining, tokens: undefined };
-  const tokens: SubagentTokens = {
-    agent: "claude",
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationInputTokens: 0,
-    cacheReadInputTokens: 0,
-  };
-  for (const usage of messages.values()) {
-    tokens.inputTokens += usage.inputTokens;
-    tokens.outputTokens += usage.outputTokens;
-    tokens.cacheCreationInputTokens += usage.cacheCreationInputTokens;
-    tokens.cacheReadInputTokens += usage.cacheReadInputTokens;
+export function subagentTokensFromHistory(
+  messages: readonly SavedSubagentMessage[],
+  messageIds: readonly string[],
+): ModelTokens[] | null {
+  if (messageIds.length === 0) return null;
+  const wanted = new Set(messageIds);
+  const byId = new Map<string, SavedSubagentMessage>();
+  for (const message of messages)
+    if (wanted.has(message.messageId)) byId.set(message.messageId, message);
+  if (wanted.size !== byId.size) return null;
+  const grouped = new Map<string | null, ReturnType<typeof empty>>();
+  for (const message of byId.values()) {
+    if (!message.usage) return null;
+    const bucket = grouped.get(message.model) ?? empty();
+    bucket.input_tokens += message.usage.inputTokens;
+    bucket.output_tokens += message.usage.outputTokens;
+    bucket.cache_creation_input_tokens += message.usage.cacheCreationInputTokens;
+    bucket.cache_read_input_tokens += message.usage.cacheReadInputTokens;
+    grouped.set(message.model, bucket);
   }
-  return { remaining, tokens };
+  return [...grouped].map(([model, tokens]) => ({ model, ...tokens }));
 }

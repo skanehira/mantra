@@ -204,6 +204,35 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
   );
 });
 
+it("全体設定が Ollama Cloud のとき、改善案の作成とレビュー待ちの見直しはその接続先とモデルを使う", async () => {
+  prepare();
+  setting("default_agent", "claude");
+  setting("default_api_provider", "ollama-cloud");
+  setting("default_model", "deepseek-v4.1-flash:1214");
+  const complete = f.agent.complete.bind(f.agent);
+  const calls: [string, string, string | null, string | null][] = [];
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    calls.push([params.purpose, params.agent, params.apiProvider, params.selectedModel]);
+    if (params.purpose === "improvement_check")
+      return ok(completion(JSON.stringify({ keep: true })));
+    return complete(params);
+  });
+  lesson("L");
+  lesson("M");
+  await round();
+  f.db.update(improvements).set({ checked: false }).run();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(calls).toEqual([
+    ["improvement_files", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["improvement_edits", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["improvement_files", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["improvement_edits", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["improvement_check", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["improvement_check", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+  ]);
+});
+
 it("（US-089）改善案を却下すると、却下の後に別々の会話の根拠が 2 件そろうまで、その教訓の改善案を作らない", async () => {
   prepare();
   lesson();
@@ -378,6 +407,27 @@ it("直す先がハーネスなら、反映の差分を検査してから push �
     f.git.branchHead(harness, "main"),
     refresh.mock.calls.length,
   ]).toEqual([["harness_diff"], row!.headCommit, row!.headCommit, 1]);
+});
+
+it("全体設定が Ollama Cloud のとき、反映前の差分検査も全体の接続先とモデルを使う", async () => {
+  const harness = join(f.home, "harness");
+  prepare(harness);
+  setting("harness_repository", harness);
+  setting("default_agent", "claude");
+  setting("default_api_provider", "ollama-cloud");
+  setting("default_model", "deepseek-v4.1-flash:1214");
+  lesson("H", "harness");
+  await round();
+  const [row] = rows();
+  const complete = f.agent.complete.bind(f.agent);
+  const calls: [string, string, string | null, string | null][] = [];
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    calls.push([params.purpose, params.agent, params.apiProvider, params.selectedModel]);
+    return complete(params);
+  });
+  await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
+  await f.runner.improvements.idle();
+  expect(calls).toEqual([["harness_diff", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"]]);
 });
 
 it("作業場所を作れなかった教訓は飛ばし、回の失敗の理由に書く", async () => {

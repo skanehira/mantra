@@ -1,6 +1,6 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import type { Answers } from "../../../shared/events";
-import { agentNames, apiProviderNames } from "../../../shared/agent";
+import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
@@ -418,7 +418,11 @@ export function retiredPermissionRequests(events: readonly Event[]): ReadonlySet
   for (const event of events) {
     if (event.type === "permission_request") requests.set(event.payload.request_id, event.seq);
     else if (event.type === "permission_decision") requests.delete(event.payload.request_id);
-    else if (event.type === "agent_changed" || event.type === "api_provider_changed") {
+    else if (
+      event.type === "agent_changed" ||
+      event.type === "api_provider_changed" ||
+      event.type === "model_changed"
+    ) {
       for (const seq of requests.values()) retired.add(seq);
       requests.clear();
     }
@@ -536,19 +540,33 @@ export function eventLines(
       ];
     case "agent_changed": {
       const provider = event.payload.to_api_provider;
-      const suffix = provider ? ` (${apiProviderNames[provider]})` : "";
+      const model = event.payload.to_model_override;
+      const parts = [provider ? legacyProviderName(provider) : "", model ?? ""].filter(Boolean);
+      const suffix = parts.length ? ` (${parts.join(" / ")})` : "";
       return [
         line(
           "separator",
-          `エージェントを ${agentNames[event.payload.to]}${suffix} に切り替えました`,
+          `エージェントを ${legacyAgentNames[event.payload.to]}${suffix} に切り替えました`,
         ),
       ];
     }
-    case "api_provider_changed":
+    case "api_provider_changed": {
+      const model = event.payload.to_model_override;
+      const suffix = model ? `（モデル: ${model}）` : "";
       return [
         line(
           "separator",
-          `API プロバイダーを ${apiProviderNames[event.payload.to]} に切り替えました`,
+          `API プロバイダーを ${legacyProviderName(event.payload.to)} に切り替えました${suffix}`,
+        ),
+      ];
+    }
+    case "model_changed":
+      return [
+        line(
+          "separator",
+          event.payload.to === null
+            ? "モデルの個別指定を外しました"
+            : `モデルを ${event.payload.to} に切り替えました`,
         ),
       ];
     case "session_restarted":

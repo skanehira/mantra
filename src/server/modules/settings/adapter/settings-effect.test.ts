@@ -1,10 +1,10 @@
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
-import { ok } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { conversations, projects, workspaces } from "../../../../shared/db/schema";
 import type { ServerMessage } from "../../../../shared/ws";
 import { createApp } from "../../../app";
@@ -99,11 +99,20 @@ function changeProjectById(id: string, patch: object) {
 }
 
 function putDefaultAgent(body: {
-  agent: "claude" | "codex" | "dsh";
-  apiProvider: "spark" | "ollama-cloud" | "deepseek-cloud" | null;
+  agent: "claude" | "codex";
+  apiProvider: "default" | "ollama-cloud" | null;
   model: string | null;
 }) {
   return request("/api/settings/agent", "PUT", body);
+}
+
+async function putDefaultAgentResult(body: {
+  agent: "claude" | "codex";
+  apiProvider: "default" | "ollama-cloud" | null;
+  model: string | null;
+}) {
+  const response = await putDefaultAgent(body);
+  return { status: response.status, body: await response.json() };
 }
 
 function storedProject(id: string) {
@@ -140,33 +149,6 @@ async function chatIn(projectId: string, text: string) {
   await send(conversation.id, text);
   await expect.poll(() => opened(conversation.id)).toHaveLength(1);
   return conversation.id;
-}
-
-async function useDshModels() {
-  mkdirSync(join(cwd, "apps/cli/lib"), { recursive: true });
-  writeFileSync(join(cwd, "apps/cli/lib/bin.js"), "");
-  writeFileSync(join(cwd, "apps/cli/package.json"), '{"version":"1.2.3"}');
-  expect((await request("/api/settings/dsh", "PUT", { path: cwd })).status).toBe(200);
-  const agent: AgentPort = flow.agent;
-  agent.models = async (requested) =>
-    ok(
-      requested === "dsh"
-        ? [
-            {
-              id: "spark-model",
-              displayName: "Spark Model",
-              isDefault: true,
-              apiProvider: "spark" as const,
-            },
-            {
-              id: "cloud-model",
-              displayName: "Cloud Model",
-              isDefault: true,
-              apiProvider: "deepseek-cloud" as const,
-            },
-          ]
-        : [],
-    );
 }
 
 async function chat(text: string) {
@@ -212,9 +194,18 @@ it("新しい実行と再開に保存後のモデルと許可を渡し、実行�
   const old = opened(previous)[0]!;
   expect(old).toMatchObject({ model: "opus", permissionMode: "default", resume: false });
 
-  expect((await changeProject({ model: "sonnet", permissionMode: "acceptEdits" })).status).toBe(
-    200,
-  );
+  expect(
+    (
+      await changeProject({
+        model: "sonnet",
+        permissionMode: "acceptEdits",
+        expectedAgent: null,
+        expectedApiProvider: null,
+        expectedResolvedAgent: "claude",
+        expectedResolvedApiProvider: "default",
+      })
+    ).status,
+  ).toBe(200);
   const next = await chat("設定の変更後");
   expect(opened(next)).toEqual([
     {
@@ -261,9 +252,18 @@ it.each([
   const first = opened(id)[0]!;
   expect(first).toMatchObject({ model: "opus", permissionMode: "default", resume: false });
 
-  expect((await changeProject({ model: "sonnet", permissionMode: "acceptEdits" })).status).toBe(
-    200,
-  );
+  expect(
+    (
+      await changeProject({
+        model: "sonnet",
+        permissionMode: "acceptEdits",
+        expectedAgent: null,
+        expectedApiProvider: null,
+        expectedResolvedAgent: "claude",
+        expectedResolvedApiProvider: "default",
+      })
+    ).status,
+  ).toBe(200);
   if (timer) {
     await flow.advanceTo(1_079_999);
     expect(runState(id)).toBe("usage_limited");
@@ -297,9 +297,18 @@ it("正常に番が終わった会話は既存の実行で次の指示を受け�
   const id = await chat("正常終了");
   await expect.poll(() => runState(id)).toBe("idle");
   const first = opened(id)[0]!;
-  expect((await changeProject({ model: "sonnet", permissionMode: "acceptEdits" })).status).toBe(
-    200,
-  );
+  expect(
+    (
+      await changeProject({
+        model: "sonnet",
+        permissionMode: "acceptEdits",
+        expectedAgent: null,
+        expectedApiProvider: null,
+        expectedResolvedAgent: "claude",
+        expectedResolvedApiProvider: "default",
+      })
+    ).status,
+  ).toBe(200);
 
   await send(id, "同じ実行への次の指示");
   await expect
@@ -325,6 +334,7 @@ it("（US-096）設定の全体でエージェントを Codex にすると、あ
     agent: null,
     apiProvider: null,
     model: null,
+    modelApiProvider: null,
     resolvedAgent: "codex",
     resolvedApiProvider: null,
     resolvedModel: null,
@@ -349,14 +359,14 @@ it("（US-096）始まった会話のあるプロジェクトで、全体のエ�
       .get();
   expect(row()).toEqual({ agent: "codex", apiProvider: null });
 
-  expect((await putDefaultAgent({ agent: "claude", apiProvider: null, model: null })).status).toBe(
-    200,
-  );
+  expect(
+    (await putDefaultAgent({ agent: "claude", apiProvider: "default", model: null })).status,
+  ).toBe(200);
   expect(row()).toEqual({ agent: "codex", apiProvider: null });
   expect(opened(before)).toHaveLength(1);
 
   const after = await chat("変更後の指示");
-  expect(opened(after)[0]).toMatchObject({ agent: "claude", apiProvider: null });
+  expect(opened(after)[0]).toMatchObject({ agent: "claude", apiProvider: "default" });
   expect(
     flow.db
       .select({ agent: conversations.agent })
@@ -371,12 +381,19 @@ it("（US-096）全体でエージェントを Codex にしたあと、プロジ
     200,
   );
   expect(
-    (await changeProject({ agent: "claude", expectedAgent: null, expectedApiProvider: null }))
-      .status,
+    (
+      await changeProject({
+        agent: "claude",
+        expectedAgent: null,
+        expectedApiProvider: null,
+        expectedResolvedAgent: "codex",
+        expectedResolvedApiProvider: null,
+      })
+    ).status,
   ).toBe(200);
 
   const id = await chat("個別のエージェントの指示");
-  expect(opened(id)[0]).toMatchObject({ agent: "claude", apiProvider: null });
+  expect(opened(id)[0]).toMatchObject({ agent: "claude", apiProvider: "default" });
   expect(storedProject("p")).toEqual({ agent: "claude", apiProvider: null, model: null });
 });
 
@@ -390,9 +407,9 @@ it("（US-096）全体のエージェントを変えると、全体の設定と�
   });
   expect(storedProject("p")?.agent).toBeNull();
 
-  expect((await putDefaultAgent({ agent: "claude", apiProvider: null, model: null })).status).toBe(
-    200,
-  );
+  expect(
+    (await putDefaultAgent({ agent: "claude", apiProvider: "default", model: null })).status,
+  ).toBe(200);
   expect(await (await request("/api/projects/p")).json()).toMatchObject({
     agent: null,
     resolvedAgent: "claude",
@@ -426,7 +443,8 @@ it("（US-096）すべてのプロジェクトで全体の設定を使うと、�
           agent: "codex",
           expectedAgent: null,
           expectedApiProvider: null,
-          model: "gpt",
+          expectedResolvedAgent: "claude",
+          expectedResolvedApiProvider: "default",
         })
       ).status,
     ).toBe(200);
@@ -439,6 +457,8 @@ it("（US-096）すべてのプロジェクトで全体の設定を使うと、�
           agent: null,
           expectedAgent: current.agent,
           expectedApiProvider: current.apiProvider,
+          expectedResolvedAgent: current.resolvedAgent,
+          expectedResolvedApiProvider: current.resolvedApiProvider,
         })
       ).status,
     ).toBe(200);
@@ -448,53 +468,175 @@ it("（US-096）すべてのプロジェクトで全体の設定を使うと、�
   expect(storedProject("removed")).toEqual({ agent: "codex", apiProvider: null, model: "gpt" });
 });
 
-it("（US-096）全体のエージェントを DeepSeek Harness に変えると全体の API プロバイダーとモデルが DeepSeek Harness のものになり、使える接続先が無いときは保存を断る", async () => {
-  await useDshModels();
+it("（US-097）全体の API プロバイダーを Ollama Cloud に変えると全体のモデルが既定になり、キーが無いときは保存を断る", async () => {
+  const agent: AgentPort = flow.agent;
+  const cloud = {
+    models: [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud" as const,
+      },
+    ],
+    apiProviders: [
+      { id: "default" as const, available: true },
+      { id: "ollama-cloud" as const, available: true },
+    ],
+  };
+  agent.models = async () => ok(cloud);
   const saved = await putDefaultAgent({
-    agent: "dsh",
-    apiProvider: "deepseek-cloud",
-    model: "cloud-model",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "deepseek-v4.1-flash:1214",
   });
   expect(saved.status).toBe(200);
   expect(await saved.json()).toEqual({
-    agent: "dsh",
-    apiProvider: "deepseek-cloud",
-    model: "cloud-model",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "deepseek-v4.1-flash:1214",
   });
   expect(await (await request("/api/settings")).json()).toMatchObject({
-    defaultAgent: { agent: "dsh", apiProvider: "deepseek-cloud", model: "cloud-model" },
+    defaultAgent: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
   });
   expect(await (await request("/api/projects/p")).json()).toMatchObject({
     agent: null,
     apiProvider: null,
     model: "opus",
-    resolvedAgent: "dsh",
-    resolvedApiProvider: "deepseek-cloud",
-    resolvedModel: "opus",
+    resolvedAgent: "claude",
+    resolvedApiProvider: "ollama-cloud",
+    resolvedModel: "deepseek-v4.1-flash:1214",
   });
   flow.db.update(projects).set({ model: null }).where(eq(projects.id, "p")).run();
   expect(await (await request("/api/projects/p")).json()).toMatchObject({
     agent: null,
     apiProvider: null,
     model: null,
-    resolvedAgent: "dsh",
-    resolvedApiProvider: "deepseek-cloud",
-    resolvedModel: "cloud-model",
+    resolvedAgent: "claude",
+    resolvedApiProvider: "ollama-cloud",
+    resolvedModel: "deepseek-v4.1-flash:1214",
   });
 
-  const agent: AgentPort = flow.agent;
-  agent.models = async () => ok([]);
+  agent.models = async () =>
+    ok({
+      models: [],
+      apiProviders: [
+        { id: "default" as const, available: true },
+        { id: "ollama-cloud" as const, available: false },
+      ],
+    });
   const refused = await putDefaultAgent({
-    agent: "dsh",
-    apiProvider: "spark",
-    model: null,
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "deepseek-v4.1-flash:1214",
   });
   expect(refused.status).toBe(400);
   expect(await refused.json()).toEqual({
     error: {
       code: "invalid_input",
-      message:
-        "DeepSeek Harness で DGX Spark を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
+      message: "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
     },
+  });
+});
+
+it("（US-097）全体の Ollama Cloud のモデルは一覧と照合し、既定が無いときは別モデルと接続先の同時保存だけを受け付ける", async () => {
+  const agent: AgentPort = flow.agent;
+  const cloud = (models: { id: string; displayName: string; isDefault: boolean }[]) =>
+    ok({
+      models: models.map((model) => ({ ...model, apiProvider: "ollama-cloud" as const })),
+      apiProviders: [
+        { id: "default" as const, available: true },
+        { id: "ollama-cloud" as const, available: true },
+      ],
+    });
+  agent.models = async (_agent, apiProvider) =>
+    apiProvider === "ollama-cloud"
+      ? cloud([{ id: "qwen3:cloud", displayName: "qwen3:cloud", isDefault: false }])
+      : ok({ models: [], apiProviders: [] });
+
+  expect(
+    await putDefaultAgentResult({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "既定のモデルを利用できません。別のモデルを選んでください。",
+      },
+    },
+  });
+  expect(
+    await putDefaultAgentResult({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "unknown:model",
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: { code: "invalid_input", message: "選んだ接続先のモデルを指定してください。" },
+    },
+  });
+  expect(await (await request("/api/settings")).json()).toMatchObject({
+    defaultAgent: { agent: "claude", apiProvider: "default", model: null },
+  });
+  const saved = await putDefaultAgent({
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "qwen3:cloud",
+  });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "qwen3:cloud",
+  });
+});
+
+it("Codex のモデル一覧を取得できないとき、全体のモデルは既定と保存済みだけを受け付ける", async () => {
+  const agent: AgentPort = flow.agent;
+  const codex = (ids: string[]) =>
+    ok({
+      models: ids.map((id) => ({
+        id,
+        displayName: id,
+        isDefault: id === "gpt-x",
+        apiProvider: null,
+      })),
+      apiProviders: [],
+    });
+  agent.models = async (selected) =>
+    selected === "codex" ? codex(["gpt-x", "gpt-y"]) : ok({ models: [], apiProviders: [] });
+  expect(
+    (await putDefaultAgent({ agent: "codex", apiProvider: null, model: "gpt-x" })).status,
+  ).toBe(200);
+  agent.models = async (selected) =>
+    selected === "codex"
+      ? err({ message: "モデルの一覧を取得できませんでした。" })
+      : ok({ models: [], apiProviders: [] });
+  expect(
+    (await putDefaultAgent({ agent: "codex", apiProvider: null, model: "gpt-x" })).status,
+  ).toBe(200);
+  expect((await putDefaultAgent({ agent: "codex", apiProvider: null, model: null })).status).toBe(
+    200,
+  );
+  expect(
+    await putDefaultAgentResult({ agent: "codex", apiProvider: null, model: "gpt-new" }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: { code: "invalid_input", message: "Codex のモデルの一覧から選んでください。" },
+    },
+  });
+  expect(await (await request("/api/settings")).json()).toMatchObject({
+    defaultAgent: { agent: "codex", apiProvider: null, model: null },
   });
 });

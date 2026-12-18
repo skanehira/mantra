@@ -199,6 +199,7 @@ it.each([
     });
     try {
       const result = await agent.complete({
+        selectedModel: null,
         apiProvider: null,
         agent: "codex",
         model: "small",
@@ -217,7 +218,6 @@ it.each([
             cacheCreationInputTokens: 0,
             cacheReadInputTokens: 0,
           },
-          costUsd: null,
         });
       else expect(result._unsafeUnwrapErr().kind).toBe(expected);
       if (at === "invalid_line" || at === "invalid_last_line")

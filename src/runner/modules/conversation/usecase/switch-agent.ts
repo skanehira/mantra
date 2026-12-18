@@ -3,17 +3,46 @@ import { unavailableRunnerError } from "../../../../shared/ipc";
 import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/agent-handoff";
 import type { Conversation } from "../domain/conversation-store";
 import {
-  dshUnavailable,
-  invalidProvider,
-  providerUnavailable,
+  claudeModels,
+  effectiveApiProvider,
+  modelIdSchema,
+  ollamaDefaultModel,
   type ApiProvider,
   type Agent,
 } from "../../../../shared/agent";
 import {
   agentFirstPromptMessage,
   agentSwitchClosed,
+  staleAgentMessage,
 } from "../../../../shared/conversation/agent-switch";
 import { conflict, InputRefused, type ConversationRuntime } from "./runtime";
+
+const ollamaKeyMissing =
+  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。";
+
+function validateModelChoice(
+  agent: Agent,
+  apiProvider: ApiProvider | null,
+  modelOverride: string | null,
+): string | null {
+  if (agent === "codex") {
+    if (apiProvider !== null)
+      return "エージェントと API プロバイダーの組み合わせを確認してください。";
+    if (modelOverride !== null) return "Codex では個別のモデルを指定できません。";
+    return null;
+  }
+  if (apiProvider !== "default" && apiProvider !== "ollama-cloud")
+    return "エージェントと API プロバイダーの組み合わせを確認してください。";
+  if (modelOverride === null) return null;
+  if (apiProvider === "default") {
+    return (claudeModels as readonly string[]).includes(modelOverride)
+      ? null
+      : "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。";
+  }
+  return modelIdSchema.safeParse(modelOverride).success
+    ? null
+    : "Ollama Cloud のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。";
+}
 
 export function switchAgent(
   this: ConversationRuntime,
@@ -22,6 +51,7 @@ export function switchAgent(
   expectedRevision: number,
   cancelled: () => boolean,
   apiProvider: ApiProvider | null = null,
+  modelOverride: string | null = null,
 ) {
   return this.serial(
     id,
@@ -32,35 +62,70 @@ export function switchAgent(
         if (!conversation)
           throw new InputRefused({ code: "not_found", message: "会話が見つかりません。" });
         const revision = this.store.agentRevision(id);
-        if (conversation.agent === agent && conversation.apiProvider === apiProvider)
-          return { conversation, revision, changed: false };
-        if (revision !== expectedRevision)
-          throw new InputRefused(
-            conflict("エージェントが変更されました。現在の設定を確認してください。"),
-          );
+        const same =
+          conversation.agent === agent &&
+          conversation.apiProvider === apiProvider &&
+          (conversation.modelOverride ?? null) === modelOverride;
+        if (same) return { conversation, revision, changed: false };
+        if (revision !== expectedRevision) throw new InputRefused(conflict(staleAgentMessage));
         if (this.closing || this.releases.has(id))
           throw new InputRefused(conflict(agentSwitchClosed));
         const blocked = this.store.agentSwitchBlocked(id, this.agentSwitchBusy(id));
         if (blocked) throw new InputRefused(conflict(blocked));
         return { conversation, revision, changed: true };
       };
-      if ((agent === "dsh") !== (apiProvider !== null))
-        throw new InputRefused({ code: "invalid_input", message: invalidProvider });
+      const normalizedProvider =
+        agent === "codex" ? null : apiProvider === null ? "default" : apiProvider;
+      const inputError = validateModelChoice(
+        agent,
+        agent === "codex" ? apiProvider : normalizedProvider,
+        modelOverride,
+      );
+      if (inputError) throw new InputRefused({ code: "invalid_input", message: inputError });
+      const normalizedModel = agent === "codex" ? null : modelOverride;
       const initial = read();
       if (!initial.changed)
-        return ok({ agent, api_provider: apiProvider, agent_revision: initial.revision });
-      if (apiProvider) {
-        if (this.store.dshStatus().status !== "ready")
-          throw new InputRefused({ code: "invalid_input", message: dshUnavailable });
-        const models = await this.options.agent.models(agent);
-        if (models.isOk() && !models.value.some((model) => model.apiProvider === apiProvider))
-          throw new InputRefused({
-            code: "invalid_input",
-            message: providerUnavailable(apiProvider),
-          });
+        return ok({
+          agent,
+          api_provider: apiProvider,
+          model_override: modelOverride,
+          agent_revision: initial.revision,
+        });
+      const cloudSelected = agent === "claude" && normalizedProvider === "ollama-cloud";
+      const switchingToCloud =
+        cloudSelected &&
+        effectiveApiProvider(initial.conversation.agent, initial.conversation.apiProvider) !==
+          "ollama-cloud";
+      if (switchingToCloud || (cloudSelected && normalizedModel !== null)) {
+        const models = await this.options.agent.models("claude", "ollama-cloud");
+        if (switchingToCloud && models.isOk()) {
+          const available =
+            models.value.apiProviders.find((row) => row.id === "ollama-cloud")?.available ?? false;
+          if (!available)
+            throw new InputRefused({ code: "invalid_input", message: ollamaKeyMissing });
+        }
+        if (switchingToCloud && models.isErr())
+          throw new InputRefused({ code: "invalid_input", message: ollamaKeyMissing });
+        if (normalizedModel !== null) {
+          const allowed = models.isOk()
+            ? models.value.models.some((row) => row.id === normalizedModel)
+            : normalizedModel === (initial.conversation.modelOverride ?? null) ||
+              normalizedModel === ollamaDefaultModel;
+          if (!allowed)
+            throw new InputRefused({
+              code: "invalid_input",
+              message: "選んだ API プロバイダーのモデルを指定してください。",
+            });
+        }
         read();
       }
-      const providerOnly = initial.conversation.agent === agent;
+      if (agent === "claude" && normalizedProvider === "default" && normalizedModel !== null) {
+        if (!(claudeModels as readonly string[]).includes(normalizedModel))
+          throw new InputRefused({
+            code: "invalid_input",
+            message: "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。",
+          });
+      }
       const execution = this.executions.get(id);
       if (execution?.agent === "codex" && !execution.streamEnded) {
         const background = await execution.session.backgroundTerminals?.();
@@ -70,38 +135,55 @@ export function switchAgent(
         if (background.value)
           return err(conflict("Codex の裏で動いているコマンドが終わってから切り替えてください。"));
       }
-      if (
-        execution &&
-        (!providerOnly || !execution.session.setApiProvider || execution.streamEnded) &&
-        this.executions.get(id) === execution
-      ) {
+      if (execution && this.executions.get(id) === execution) {
         read();
         await this.closeExecution(id, execution);
       }
       const current = read();
       if (!current.changed)
-        return ok({ agent, api_provider: apiProvider, agent_revision: current.revision });
+        return ok({
+          agent,
+          api_provider: apiProvider,
+          model_override: modelOverride,
+          agent_revision: current.revision,
+        });
+      const previous = current.conversation;
+      const previousProvider = effectiveApiProvider(previous.agent, previous.apiProvider);
+      const nextProvider = effectiveApiProvider(agent, normalizedProvider);
+      const agentChanged = previous.agent !== agent;
+      const providerChanged = !agentChanged && previousProvider !== nextProvider;
+      const event = agentChanged
+        ? {
+            type: "agent_changed" as const,
+            payload: {
+              from: previous.agent,
+              to: agent,
+              to_api_provider: normalizedProvider,
+              to_model_override: normalizedModel,
+            },
+          }
+        : providerChanged
+          ? {
+              type: "api_provider_changed" as const,
+              payload: {
+                from: previousProvider ?? "default",
+                to: nextProvider ?? "default",
+                from_model_override: previous.modelOverride ?? null,
+                to_model_override: normalizedModel,
+              },
+            }
+          : {
+              type: "model_changed" as const,
+              payload: { from: previous.modelOverride ?? null, to: normalizedModel },
+            };
       const [boundary] = this.record(
         id,
-        [
-          providerOnly && current.conversation.apiProvider && apiProvider
-            ? {
-                type: "api_provider_changed",
-                payload: { from: current.conversation.apiProvider, to: apiProvider },
-              }
-            : {
-                type: "agent_changed",
-                payload: {
-                  from: current.conversation.agent,
-                  to: agent,
-                  to_api_provider: apiProvider,
-                },
-              },
-        ],
+        [event],
         () => {
           read();
-          if (providerOnly && apiProvider) this.store.setApiProvider(id, apiProvider);
-          else this.store.resetForAgent(id, agent, apiProvider);
+          if (agentChanged)
+            this.store.resetForAgent(id, agent, normalizedProvider, normalizedModel);
+          else this.store.setProviderAndModel(id, normalizedProvider, normalizedModel);
         },
         undefined,
         () => {
@@ -109,40 +191,28 @@ export function switchAgent(
         },
       );
       this.timers.cancel(id);
-      if (
-        providerOnly &&
-        apiProvider &&
-        execution?.session.setApiProvider &&
-        this.executions.get(id) === execution
-      ) {
-        const { model } = this.runOptions.projectSettings({ ...current.conversation, apiProvider });
-        const result = await execution.session
-          .setApiProvider(apiProvider, model)
-          .catch((error: unknown) =>
-            err({ message: error instanceof Error ? error.message : String(error) }),
-          );
-        if (result.isErr()) {
-          await this.closeExecution(id, execution);
-          this.record(id, [
-            { type: "stopped", payload: { reason: "error", detail: result.error.message } },
-          ]);
-        } else {
-          execution.apiProvider = apiProvider;
-          execution.model = model;
-        }
+      if (!agentChanged) {
+        const status = this.store.statusLine(id);
+        if (status)
+          this.store.saveStatusLine(id, {
+            ...status,
+            model: null,
+            effort: null,
+            thinking: null,
+            fast: null,
+          });
       }
       this.options.commands?.forget(id);
       this.partsChanged(id, ["status_line", "answers"]);
-      return ok({ agent, api_provider: apiProvider, agent_revision: boundary!.seq });
+      return ok({
+        agent,
+        api_provider: normalizedProvider,
+        model_override: normalizedModel,
+        agent_revision: boundary!.seq,
+      });
     },
     cancelled,
   );
-}
-
-export function restartDirectory(c: Conversation, cwd = c.cwd) {
-  return c.agent === "dsh" && c.sessionId && c.sessionCwd && c.sessionCwd !== cwd
-    ? c.sessionCwd
-    : null;
 }
 
 function pendingHandoff(runtime: ConversationRuntime, id: string) {
@@ -161,8 +231,7 @@ export function agentCommandBlocked(
 ) {
   return (
     text.trimStart().startsWith("/") &&
-    (!!restartDirectory(conversation) ||
-      hasHandoffMessage(pendingHandoff(runtime, conversation.id)?.messages ?? []))
+    hasHandoffMessage(pendingHandoff(runtime, conversation.id)?.messages ?? [])
   );
 }
 

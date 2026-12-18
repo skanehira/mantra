@@ -77,6 +77,7 @@ export const projects = sqliteTable(
     agent: text("agent").$type<Agent>(),
     apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
+    modelApiProvider: text("model_api_provider").$type<ApiProvider>(),
     workspaceId: text("workspace_id"),
     settingsRevision: integer("settings_revision").notNull().default(0),
     removedAt: integer("removed_at"),
@@ -101,6 +102,7 @@ export const conversations = sqliteTable(
     titleEditedAt: integer("title_edited_at"),
     agent: text("agent").$type<Agent>().notNull().default("claude"),
     apiProvider: text("api_provider").$type<ApiProvider>(),
+    modelOverride: text("model_override"),
     sessionId: text("session_id"),
     sessionCwd: text("session_cwd"),
     codexImportTools: integer("codex_import_tools", { mode: "boolean" }).notNull().default(false),
@@ -224,6 +226,7 @@ export const completionUsage = sqliteTable(
   {
     id: text("id").primaryKey(),
     agent: text("agent").$type<Agent>().notNull(),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
     purpose: text("purpose").notNull(),
     conversationId: text("conversation_id").references(() => conversations.id, {
@@ -237,6 +240,31 @@ export const completionUsage = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [index("completion_usage_created_at_index").on(table.createdAt)],
+);
+
+export const subagentUsage = sqliteTable(
+  "subagent_usage",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    startSeq: integer("start_seq").notNull(),
+    endSeq: integer("end_seq").notNull(),
+    apiProvider: text("api_provider").$type<ApiProvider>(),
+    usageByModel: text("usage_by_model", { mode: "json" }).$type<
+      {
+        model: string | null;
+        input_tokens: number;
+        output_tokens: number;
+        cache_creation_input_tokens: number;
+        cache_read_input_tokens: number;
+      }[]
+    >(),
+    sessionId: text("session_id"),
+    cwd: text("cwd"),
+    messageIds: text("message_ids", { mode: "json" }).$type<string[]>(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.startSeq] })],
 );
 
 export const conversationEvents = sqliteTable(

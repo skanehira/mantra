@@ -20,7 +20,6 @@ const saved: ConversationStatusLine = {
   thinking: false,
   fast: true,
   apiDurationMs: 1_000,
-  costUsd: 0.5,
   contextPercent: 3,
 };
 
@@ -58,7 +57,6 @@ function fixture(previous: ConversationStatusLine | null = saved) {
 const end = {
   ...turnEnd("success"),
   apiDurationMs: 397_000,
-  costUsd: 3.57,
   contextWindows: { "claude-opus-5-5": 1_000_000 },
   fast: false,
 };
@@ -91,7 +89,6 @@ describe("会話のステータスラインの値", () => {
       thinking: false,
       fast: false,
       apiDurationMs: 397_000,
-      costUsd: 3.57,
       contextPercent: 15.2,
     });
   });
@@ -153,7 +150,6 @@ describe("会話のステータスラインの値", () => {
       thinking: null,
       fast: true,
       apiDurationMs: null,
-      costUsd: null,
       contextPercent: null,
     });
   });

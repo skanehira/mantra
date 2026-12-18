@@ -1,4 +1,3 @@
-import type { UsageTotals } from "../../../../shared/api/usage";
 import { incomingWith } from "../../identity/test-support";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 import { createApp } from "../../../app";
@@ -13,13 +12,14 @@ import {
   completionUsage,
   conversationEvents,
   projects,
+  subagentUsage,
   workspaces,
   settings,
 } from "../../../../shared/db/schema";
 import { usageWindowsKeys } from "../../../../shared/status-line";
 import { createUsageDependencies } from "./usage-routes";
-
 import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
+
 const workspaceId = "01J00000000000000000000000";
 const hour = 60 * 60 * 1000;
 const now = 10 * 24 * hour;
@@ -69,13 +69,31 @@ function seedConversation(id: string, parent: string | null = null, projectId = 
     })
     .run();
 }
+
+function tokens(input: number, output = 0, cacheCreation = 0, cacheRead = 0) {
+  return {
+    input_tokens: input,
+    output_tokens: output,
+    cache_creation_input_tokens: cacheCreation,
+    cache_read_input_tokens: cacheRead,
+  };
+}
+
 function turn(
   conversationId: string,
   seq: number,
   createdAt: number,
-  input: number,
-  cost: number | null,
-  otherTokens = { output_tokens: 3, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 },
+  usage: ReturnType<typeof tokens>,
+  agent: {
+    agent: "claude" | "codex" | "dsh";
+    apiProvider?: "default" | "ollama-cloud" | null;
+    model?: string | null;
+  } | null = {
+    agent: "claude",
+    apiProvider: "default",
+    model: "claude-x",
+  },
+  extra: Record<string, unknown> = {},
 ) {
   database.db
     .insert(conversationEvents)
@@ -86,17 +104,16 @@ function turn(
       type: "turn_end",
       payload: {
         subtype: "success",
-        usage: {
-          input_tokens: input,
-          ...otherTokens,
-        },
-        cost_usd: cost,
+        usage,
         duration_ms: 40,
         permission_denials: 0,
+        ...(agent ? { agent: { ...agent, effort: null } } : {}),
+        ...extra,
       },
     })
     .run();
 }
+
 function request(query = "") {
   return createApp({
     build: "test",
@@ -112,62 +129,413 @@ function request(query = "") {
   }).request("/api/usage" + query, undefined, incomingWith("127.0.0.1", 5000));
 }
 
-const unused = { tokens5h: 0, tokens7d: 0, costUsd7d: null };
-function conversationOnly(agent: string, totals: UsageTotals) {
-  return {
-    agent,
-    total: totals,
-    conversations: totals,
-    subagents: unused,
-    appCalls: { ...unused, purposes: [] },
-  };
-}
+const emptyTotals = { tokens5h: 0, tokens7d: 0 };
+const appCall = (
+  id: string,
+  purpose: string,
+  inputTokens: number,
+  conversationId: string | null = null,
+  extra: Partial<typeof completionUsage.$inferInsert> = {},
+) => ({
+  id,
+  agent: "claude" as const,
+  apiProvider: "default" as const,
+  model: "claude-small",
+  purpose,
+  conversationId,
+  inputTokens,
+  outputTokens: 0,
+  cacheCreationInputTokens: 0,
+  cacheReadInputTokens: 0,
+  costUsd: null,
+  createdAt: now,
+  ...extra,
+});
 
-it("期間の境界にある番とスレッドを元の会話に数え、累計料金の差だけを集計する", async () => {
+it("期間の境界にある番とスレッドを元の会話に数え、プロバイダーとモデル別に集計する", async () => {
   seedConversation("main");
   seedConversation("thread", "main");
   seedConversation("nested", "thread");
   seedConversation("ordinary");
   seedConversation("historical", null, "removed");
-  turn("main", 1, now - 7 * 24 * hour - 1, 101, 4);
-  turn("main", 2, now - 7 * 24 * hour, 4, 5);
-  turn("main", 3, now - 5 * hour - 1, 8, 7);
-  turn("main", 4, now - 5 * hour, 16, 8);
-  turn("thread", 1, now - hour, 24, 3);
-  turn("nested", 1, now - 2 * hour, 1, 1);
-  turn("ordinary", 1, now - 2 * hour, 2, 2);
-  turn("historical", 1, now - 2 * hour, 48, 4);
+  turn("main", 1, now - 7 * 24 * hour - 1, tokens(101));
+  turn("main", 2, now - 7 * 24 * hour, tokens(4));
+  turn("main", 3, now - 5 * hour - 1, tokens(8));
+  turn("main", 4, now - 5 * hour, tokens(16));
+  turn("thread", 1, now - hour, tokens(24, 3, 1, 2), {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "deepseek-v4.1-flash:1214",
+  });
+  turn("nested", 1, now - 2 * hour, tokens(1));
+  turn("ordinary", 1, now - 2 * hour, tokens(2));
+  turn("historical", 1, now - 2 * hour, tokens(48));
   const response = await request();
   expect({ status: response.status, value: await response.json() }).toEqual({
     status: 200,
     value: {
       now,
       rateLimit: null,
-      agents: [conversationOnly("claude", { tokens5h: 67, tokens7d: 91, costUsd7d: 10 })],
+      models: [
+        { provider: "default", model: "claude-x", tokens5h: 19, tokens7d: 31 },
+        {
+          provider: "ollama-cloud",
+          model: "deepseek-v4.1-flash:1214",
+          tokens5h: 30,
+          tokens7d: 30,
+        },
+      ],
+      agents: [
+        {
+          agent: "claude",
+          total: { tokens5h: 49, tokens7d: 61 },
+          conversations: { tokens5h: 49, tokens7d: 61 },
+          subagents: emptyTotals,
+          appCalls: { ...emptyTotals, purposes: [] },
+        },
+      ],
       projects: [
         {
           projectId: "p",
           name: "在庫",
-          total: { tokens5h: 67, tokens7d: 91, costUsd7d: 10 },
+          total: { tokens5h: 49, tokens7d: 61 },
           conversations: [
             {
               conversationId: "main",
               title: "main",
-              tokens5h: 59,
-              tokens7d: 83,
-              costUsd7d: 8,
+              tokens5h: 47,
+              tokens7d: 59,
             },
             {
               conversationId: "ordinary",
               title: "ordinary",
-              tokens5h: 8,
-              tokens7d: 8,
-              costUsd7d: 2,
+              tokens5h: 2,
+              tokens7d: 2,
             },
           ],
         },
       ],
     },
+  });
+});
+
+it("金額を含む過去の記録でも料金を返さず、トークン数は引き続き集計する", async () => {
+  seedConversation("chat");
+  turn("chat", 1, now, tokens(10), undefined, { cost_usd: 12.5 });
+  database.db
+    .insert(completionUsage)
+    .values([appCall("call", "title", 5, "chat", { costUsd: 2.5 })])
+    .run();
+  const response = await request();
+  const text = await response.text();
+  expect(text).not.toMatch(/cost|料金|costUsd/i);
+  const parsed = JSON.parse(text);
+  expect(parsed.agents[0].total).toEqual({ tokens5h: 15, tokens7d: 15 });
+});
+
+it("usage_by_model がある番は内訳だけをモデル別に使い、エージェントとプロジェクトには usage を足す", async () => {
+  seedConversation("chat");
+  turn(
+    "chat",
+    1,
+    now,
+    tokens(100),
+    { agent: "claude", apiProvider: "ollama-cloud", model: null },
+    {
+      usage_by_model: [
+        { model: "m1", ...tokens(60) },
+        { model: "m2", ...tokens(40) },
+      ],
+    },
+  );
+  expect(await (await request()).json()).toEqual({
+    now,
+    rateLimit: null,
+    models: [
+      { provider: "ollama-cloud", model: "m1", tokens5h: 60, tokens7d: 60 },
+      { provider: "ollama-cloud", model: "m2", tokens5h: 40, tokens7d: 40 },
+    ],
+    agents: [
+      {
+        agent: "claude",
+        total: { tokens5h: 100, tokens7d: 100 },
+        conversations: { tokens5h: 100, tokens7d: 100 },
+        subagents: emptyTotals,
+        appCalls: { ...emptyTotals, purposes: [] },
+      },
+    ],
+    projects: [
+      {
+        projectId: "p",
+        name: "在庫",
+        total: { tokens5h: 100, tokens7d: 100 },
+        conversations: [{ conversationId: "chat", title: "chat", tokens5h: 100, tokens7d: 100 }],
+      },
+    ],
+  });
+});
+
+it("同じモデルでもプロバイダーが違えば別の行に分け、エージェントやモデルが無い過去の番は不明として数える", async () => {
+  seedConversation("chat");
+  turn("chat", 1, now, tokens(10), {
+    agent: "claude",
+    apiProvider: "default",
+    model: "same",
+  });
+  turn("chat", 2, now, tokens(20), {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "same",
+  });
+  turn("chat", 3, now, tokens(30), null);
+  turn(
+    "chat",
+    4,
+    now,
+    tokens(40),
+    { agent: "claude", apiProvider: "default", model: "same" },
+    {
+      usage_by_model: [
+        { model: "part", ...tokens(25) },
+        { model: null, ...tokens(15) },
+      ],
+    },
+  );
+  const report = await (await request()).json();
+  expect(report.models).toEqual([
+    { provider: null, model: null, tokens5h: 30, tokens7d: 30 },
+    { provider: "default", model: "part", tokens5h: 25, tokens7d: 25 },
+    { provider: "ollama-cloud", model: "same", tokens5h: 20, tokens7d: 20 },
+    { provider: "default", model: null, tokens5h: 15, tokens7d: 15 },
+    { provider: "default", model: "same", tokens5h: 10, tokens7d: 10 },
+  ]);
+  expect(report.agents.map(({ agent }: { agent: string | null }) => agent)).toEqual([
+    "claude",
+    null,
+  ]);
+  expect(report.agents[1].total).toEqual({ tokens5h: 30, tokens7d: 30 });
+});
+
+it("DeepSeek Harness の会話の番は集計から除き、過去の単発呼び出しは DeepSeek Harness の行に数える", async () => {
+  seedConversation("chat");
+  turn("chat", 1, now, tokens(5), {
+    agent: "claude",
+    apiProvider: "default",
+    model: "claude-x",
+  });
+  turn("chat", 2, now, tokens(500), { agent: "dsh", apiProvider: null, model: "v4" });
+  database.db
+    .insert(completionUsage)
+    .values([
+      appCall("dsh-call", "title", 30, "chat", {
+        agent: "dsh" as never,
+        apiProvider: null,
+        model: null,
+      }),
+      appCall("legacy-claude", "title", 7, "chat", {
+        apiProvider: null,
+        model: null,
+      }),
+    ])
+    .run();
+  const report = await (await request()).json();
+  expect(report.agents).toEqual([
+    {
+      agent: "claude",
+      total: { tokens5h: 12, tokens7d: 12 },
+      conversations: { tokens5h: 5, tokens7d: 5 },
+      subagents: emptyTotals,
+      appCalls: {
+        tokens5h: 7,
+        tokens7d: 7,
+        purposes: [{ purpose: "title", tokens5h: 7, tokens7d: 7 }],
+      },
+    },
+    {
+      agent: "dsh",
+      total: { tokens5h: 30, tokens7d: 30 },
+      conversations: emptyTotals,
+      subagents: emptyTotals,
+      appCalls: {
+        tokens5h: 30,
+        tokens7d: 30,
+        purposes: [{ purpose: "title", tokens5h: 30, tokens7d: 30 }],
+      },
+    },
+  ]);
+  expect(report.models).toEqual([
+    { provider: null, model: null, tokens5h: 30, tokens7d: 30 },
+    { provider: "default", model: null, tokens5h: 7, tokens7d: 7 },
+    { provider: "default", model: "claude-x", tokens5h: 5, tokens7d: 5 },
+  ]);
+});
+
+it("子の利用量は subagent_usage の確定した内訳だけを終了時刻で数え、対応する行が無い Codex の子は保存した tokens を使う", async () => {
+  seedConversation("chat");
+  seedConversation("thread", "chat");
+  database.db
+    .insert(subagentUsage)
+    .values([
+      {
+        conversationId: "thread",
+        startSeq: 1,
+        endSeq: 2,
+        apiProvider: "default",
+        usageByModel: [{ model: "child-model", ...tokens(11, 2, 1, 1) }],
+        sessionId: null,
+        cwd: null,
+        messageIds: null,
+      },
+      {
+        conversationId: "thread",
+        startSeq: 3,
+        endSeq: 4,
+        apiProvider: "default",
+        usageByModel: null,
+        sessionId: null,
+        cwd: null,
+        messageIds: null,
+      },
+    ])
+    .run();
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: "thread",
+        seq: 1,
+        createdAt: now - 3 * hour,
+        type: "subagent_started",
+        payload: {},
+      },
+      {
+        conversationId: "thread",
+        seq: 2,
+        createdAt: now - hour,
+        type: "subagent_ended",
+        payload: { tokens: { agent: "claude", ...tokens(99) } },
+      },
+      {
+        conversationId: "thread",
+        seq: 3,
+        createdAt: now - 3 * hour,
+        type: "subagent_started",
+        payload: {},
+      },
+      {
+        conversationId: "thread",
+        seq: 4,
+        createdAt: now - hour,
+        type: "subagent_ended",
+        payload: { tokens: { agent: "claude", ...tokens(88) } },
+      },
+      {
+        conversationId: "chat",
+        seq: 1,
+        createdAt: now,
+        type: "subagent_ended",
+        payload: {
+          task_id: "codex-child",
+          run_id: null,
+          agent_tool_use_id: null,
+          status: "completed",
+          summary: "",
+          truncated: false,
+          usage: null,
+          tokens: { agent: "codex", api_provider: null, model: "gpt-x", ...tokens(20) },
+        },
+      },
+    ])
+    .run();
+  const report = await (await request()).json();
+  expect(report.models).toEqual([
+    { provider: "openai", model: "gpt-x", tokens5h: 20, tokens7d: 20 },
+    { provider: "default", model: "child-model", tokens5h: 15, tokens7d: 15 },
+  ]);
+  expect(report.agents).toEqual([
+    {
+      agent: "claude",
+      total: { tokens5h: 15, tokens7d: 15 },
+      conversations: emptyTotals,
+      subagents: { tokens5h: 15, tokens7d: 15 },
+      appCalls: { ...emptyTotals, purposes: [] },
+    },
+    {
+      agent: "codex",
+      total: { tokens5h: 20, tokens7d: 20 },
+      conversations: emptyTotals,
+      subagents: { tokens5h: 20, tokens7d: 20 },
+      appCalls: { ...emptyTotals, purposes: [] },
+    },
+  ]);
+  expect(report.projects[0].conversations).toEqual([
+    { conversationId: "chat", title: "chat", tokens5h: 35, tokens7d: 35 },
+  ]);
+});
+
+it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会話に結びつかない呼び出しはすべてのときだけ数える", async () => {
+  seedConversation("chat");
+  seedConversation("elsewhere", null, "empty");
+  database.sqlite
+    .prepare("UPDATE projects SET workspace_id=? WHERE id='empty'")
+    .run("01J00000000000000000000001");
+  database.db
+    .insert(completionUsage)
+    .values([
+      appCall("in-chat", "title", 5, "chat"),
+      appCall("elsewhere", "title", 30, "elsewhere"),
+      appCall("category", "task_category", 5),
+      appCall("unknown", "improvement_new", 1),
+      appCall("lesson", "lesson_consolidate", 4),
+      appCall("diff", "harness_diff", 3),
+      ...["files", "edits", "issue", "criteria", "check"].map((k) =>
+        appCall(`improvement-${k}`, `improvement_${k}`, 2),
+      ),
+    ])
+    .run();
+  expect(await (await request("?workspaceId=" + workspaceId)).json()).toEqual({
+    now,
+    rateLimit: null,
+    models: [{ provider: "default", model: "claude-small", tokens5h: 5, tokens7d: 5 }],
+    agents: [
+      {
+        agent: "claude",
+        total: { tokens5h: 5, tokens7d: 5 },
+        conversations: emptyTotals,
+        subagents: emptyTotals,
+        appCalls: {
+          tokens5h: 5,
+          tokens7d: 5,
+          purposes: [{ purpose: "title", tokens5h: 5, tokens7d: 5 }],
+        },
+      },
+    ],
+    projects: [],
+  });
+  const all = await (await request()).json();
+  expect(all.projects).toEqual([]);
+  expect(all.agents[0].appCalls.purposes).toEqual([
+    { purpose: "title", tokens5h: 35, tokens7d: 35 },
+    { purpose: "improvement", tokens5h: 10, tokens7d: 10 },
+    { purpose: "task_category", tokens5h: 5, tokens7d: 5 },
+    { purpose: "lesson_consolidate", tokens5h: 4, tokens7d: 4 },
+    { purpose: "harness_diff", tokens5h: 3, tokens7d: 3 },
+    { purpose: "other", tokens5h: 1, tokens7d: 1 },
+  ]);
+});
+
+it("利用に 0 の行は返さず、解除したプロジェクトの会話は数えない", async () => {
+  seedConversation("zero");
+  seedConversation("removed-chat", null, "removed");
+  turn("zero", 1, now, tokens(0));
+  turn("removed-chat", 1, now, tokens(50));
+  const response = await request();
+  expect(await response.json()).toEqual({
+    now,
+    rateLimit: null,
+    models: [],
+    agents: [],
+    projects: [],
   });
 });
 
@@ -184,20 +552,17 @@ it("保存された超過利用と観測日時を返す", async () => {
       },
     })
     .run();
-  const response = await request();
-  expect({ status: response.status, value: await response.json() }).toEqual({
-    status: 200,
-    value: {
-      now,
-      agents: [],
-      projects: [],
-      rateLimit: {
-        status: "rejected",
-        resetsAt: now + hour,
-        observedAt: now - 1,
-        usingOverage: true,
-      },
+  expect(await (await request()).json()).toEqual({
+    now,
+    rateLimit: {
+      status: "rejected",
+      resetsAt: now + hour,
+      observedAt: now - 1,
+      usingOverage: true,
     },
+    models: [],
+    agents: [],
+    projects: [],
   });
 });
 
@@ -218,34 +583,31 @@ it("ランナーが保存した利用枠の最後の値を返す", async () => {
     observedAt: now - 1,
   };
   database.db.insert(settings).values({ key: "usage.windows", value: windows }).run();
-  const response = await windowsRequest();
-  expect({ status: response.status, value: await response.json() }).toEqual({
-    status: 200,
-    value: { windows: { claude: windows, codex: null }, agents: ["claude"] },
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows: { claude: windows, codex: null },
+    agents: ["claude"],
   });
 });
 
-it("保存済みの利用枠を返し、登録を解除すると対象のエージェントだけを一覧から外す", async () => {
+it("登録中のプロジェクトの設定から利用枠の対象を決め、Ollama Cloud だけのプロジェクトでは claude を出さず、解除すると外す", async () => {
   const windows = {
-    claude: {
-      fiveHour: null,
-      sevenDay: { percent: 78, resetsAt: 1_796_540_400_000 },
-      observedAt: now - 1,
-    },
-    codex: {
-      fiveHour: { percent: 23, resetsAt: null },
-      sevenDay: null,
-      observedAt: now,
-    },
+    claude: { fiveHour: null, sevenDay: { percent: 78, resetsAt: 1 }, observedAt: now },
+    codex: { fiveHour: { percent: 23, resetsAt: null }, sevenDay: null, observedAt: now },
   };
   database.db
     .insert(settings)
     .values([
       { key: usageWindowsKeys.claude, value: windows.claude },
       { key: usageWindowsKeys.codex, value: windows.codex },
-      { key: "default_agent", value: "claude" },
     ])
     .run();
+  database.sqlite.exec(
+    "UPDATE projects SET agent='claude', api_provider='ollama-cloud' WHERE id IN ('p','empty')",
+  );
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows,
+    agents: [],
+  });
   database.db
     .insert(projects)
     .values({
@@ -257,439 +619,34 @@ it("保存済みの利用枠を返し、登録を解除すると対象のエー�
       agent: "codex",
     })
     .run();
-
-  const joined = await windowsRequest();
-  expect({ status: joined.status, value: await joined.json() }).toEqual({
-    status: 200,
-    value: { windows, agents: ["claude", "codex"] },
-  });
-
-  database.sqlite.prepare("UPDATE projects SET removed_at = ? WHERE id = 'codex'").run(now);
-  const removed = await windowsRequest();
-
-  expect({ status: removed.status, value: await removed.json() }).toEqual({
-    status: 200,
-    value: { windows, agents: ["claude"] },
-  });
+  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["codex"] });
+  database.sqlite.exec("UPDATE projects SET agent='claude', api_provider='default' WHERE id='p'");
+  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["claude", "codex"] });
+  database.sqlite.exec("UPDATE projects SET removed_at = 1 WHERE id='codex'");
+  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["claude"] });
 });
 
-it("利用枠をまだ受け取っていなければ各エージェントの利用枠を null で返す", async () => {
-  const response = await windowsRequest();
-  expect({ status: response.status, value: await response.json() }).toEqual({
-    status: 200,
-    value: { windows: { claude: null, codex: null }, agents: ["claude"] },
-  });
-});
-
-it("default_agent のキーが無ければ、解除していないプロジェクトのいちばん多い保存したエージェントで、利用枠を出すエージェントを決める", async () => {
-  database.sqlite.exec("UPDATE projects SET agent='codex' WHERE id='p'");
-  database.sqlite.exec("UPDATE projects SET agent='codex' WHERE id='removed'");
-
-  const response = await windowsRequest();
-
-  expect({ status: response.status, value: await response.json() }).toEqual({
-    status: 200,
-    value: { windows: { claude: null, codex: null }, agents: ["codex"] },
-  });
-});
-
-it("料金が null の番を挟むと、トークンには含め、料金の差は直前に料金があった番から求める", async () => {
-  seedConversation("main");
-  turn("main", 1, now - 8 * 24 * hour, 100, 3);
-  turn("main", 2, now - hour, 5, null);
-  turn("main", 3, now, 1, 4);
-
-  const response = await request();
-
-  const totals = { tokens5h: 18, tokens7d: 18, costUsd7d: 1 };
-  expect({ status: response.status, value: await response.json() }).toEqual({
-    status: 200,
-    value: {
-      now,
-      rateLimit: null,
-      agents: [conversationOnly("claude", totals)],
-      projects: [
-        {
-          projectId: "p",
-          name: "在庫",
-          total: totals,
-          conversations: [{ conversationId: "main", title: "main", ...totals }],
-        },
-      ],
-    },
-  });
-});
-
-it("同じエージェントに戻したあとの累計料金は切り替え前の累計との差を取らない", async () => {
-  seedConversation("switched");
-  turn("switched", 1, now - hour, 4, 8);
-  database.db
-    .insert(conversationEvents)
-    .values([
-      {
-        conversationId: "switched",
-        seq: 2,
-        createdAt: now - hour,
-        type: "agent_changed",
-        payload: { from: "claude", to: "codex" },
-      },
-      {
-        conversationId: "switched",
-        seq: 4,
-        createdAt: now - hour,
-        type: "agent_changed",
-        payload: { from: "codex", to: "claude" },
-      },
-    ])
-    .run();
-  turn("switched", 3, now - hour, 4, null);
-  turn("switched", 5, now - hour, 4, 2);
-  turn("switched", 6, now - hour, 4, 5);
-
-  const response = await request();
-  expect(await response.json()).toMatchObject({
-    projects: [{ projectId: "p", total: { tokens5h: 40, tokens7d: 40, costUsd7d: 13 } }],
-  });
-});
-
-it("DeepSeek Harness の番は利用量を集計せず、切り替え前の番は残す", async () => {
+it("同じセッションで接続先を往復しても、各番のトークンはその番のプロバイダーとモデルの行に 1 回ずつ加わる", async () => {
   seedConversation("chat");
-  turn("chat", 1, now, 5, 1);
-  const before = await (await request()).json();
-  turn("chat", 2, now, 500, 25);
-  database.sqlite
-    .prepare(
-      "UPDATE conversation_events SET payload=json_set(payload,'$.agent',json_object('agent','dsh','model','v4','effort',null,'apiProvider','spark')) WHERE seq=2",
-    )
-    .run();
-  expect(await (await request()).json()).toEqual(before);
-});
-
-function call(id: string, purpose: string, input: number, conversationId: string | null = null) {
-  return {
-    id,
-    agent: "claude" as const,
-    purpose,
-    conversationId,
-    inputTokens: input,
-    outputTokens: 0,
-    cacheCreationInputTokens: 0,
-    cacheReadInputTokens: 0,
-    costUsd: 0.25,
-    createdAt: now,
-  };
-}
-
-function subagentEnd(task: string) {
-  return {
-    task_id: task,
-    run_id: null,
-    agent_tool_use_id: "launch",
-    status: "completed",
-    summary: "",
-    truncated: false,
-    usage: { total_tokens: 9000, tool_uses: 3, duration_ms: 200 },
-    tokens: {
-      agent: "claude",
-      input_tokens: 1,
-      output_tokens: 2,
-      cache_creation_input_tokens: 3,
-      cache_read_input_tokens: 4,
-    },
-  };
-}
-
-it("利用量の読み取りは最上位の会話の所属で絞り、DeepSeek Harness の番を外す", () => {
-  database.sqlite
-    .prepare("UPDATE projects SET workspace_id=? WHERE id='empty'")
-    .run("01J00000000000000000000001");
-  seedConversation("root");
-  seedConversation("thread", "root", "empty");
-  seedConversation("nested", "thread");
-  seedConversation("other", null, "empty");
-  seedConversation("otherThread", "other");
-  seedConversation("removed", null, "removed");
-  database.sqlite.exec("UPDATE conversations SET agent='dsh' WHERE id='thread'");
-  for (const id of ["nested", "otherThread", "removed"]) {
-    turn(id, 1, now, 10, 2);
-    database.db
-      .insert(conversationEvents)
-      .values({
-        conversationId: id,
-        seq: 2,
-        createdAt: now,
-        type: "subagent_ended",
-        payload: subagentEnd(id),
-      })
-      .run();
-  }
-  turn("root", 1, now, 0, null);
-  turn("thread", 1, now - 1, 3, 1);
-  turn("thread", 2, now, 5, 3);
-  turn("thread", 3, now, 0, null);
-  database.sqlite.exec(`
-    UPDATE conversation_events SET payload=json_set(payload, '$.agent', json_object('agent','dsh','model',null,'effort',null))
-      WHERE conversation_id='root';
-    UPDATE conversation_events SET payload=json_set(payload, '$.agent', json_object('agent','claude','model',null,'effort',null))
-      WHERE conversation_id='thread' AND seq IN (1,2);
-  `);
-  database.db
-    .insert(completionUsage)
-    .values([
-      { ...call("dsh", "title", 3, "thread"), agent: "dsh", costUsd: null },
-      call("other", "title", 1, "otherThread"),
-      call("removed", "title", 1, "removed"),
-      call("global", "task_category", 1),
-    ])
-    .run();
-
-  const deps = createUsageDependencies(() => database);
-  const read = (workspace?: string) =>
-    deps.read(
-      now,
-      now,
-      ({ events, calls }) => ({
-        events: Array.from(events, ({ conversationId, type, previousCost }) => [
-          conversationId,
-          type,
-          previousCost,
-        ]),
-        calls: Array.from(calls, (row) => row.conversationId).sort((a, b) =>
-          (a ?? "").localeCompare(b ?? ""),
-        ),
-      }),
-      workspace,
-    );
-
-  expect(read(workspaceId)).toEqual({
-    events: [
-      ["nested", "turn_end", null],
-      ["nested", "subagent_ended", null],
-      ["thread", "turn_end", 1],
-    ],
-    calls: ["thread"],
+  turn("chat", 1, now, tokens(10), {
+    agent: "claude",
+    apiProvider: "default",
+    model: "same",
   });
-  expect(read()).toEqual({
-    events: [
-      ["nested", "turn_end", null],
-      ["nested", "subagent_ended", null],
-      ["otherThread", "turn_end", null],
-      ["otherThread", "subagent_ended", null],
-      ["thread", "turn_end", 1],
-    ],
-    calls: [null, "otherThread", "thread"],
+  turn("chat", 2, now, tokens(20), {
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    model: "same",
   });
-});
-
-it("スレッドのサブエージェントを終了時刻で元の会話に加え、アプリの呼び出しはエージェントにだけ加える", async () => {
-  seedConversation("root");
-  seedConversation("thread", "root");
-  seedConversation("elsewhere", null, "empty");
-  database.sqlite
-    .prepare("UPDATE projects SET workspace_id=? WHERE id='empty'")
-    .run("01J00000000000000000000001");
-  turn("root", 1, now, 4, 3);
-  const week = 7 * 24 * hour;
-  database.db
-    .insert(conversationEvents)
-    .values(
-      [week + 1, week, 5 * hour + 1, 5 * hour, 1, 0].map((age, i) => ({
-        conversationId: "thread",
-        seq: i + 1,
-        createdAt: now - age,
-        type: "subagent_ended",
-        payload: {
-          ...subagentEnd(String(i)),
-          ...(i === 4 ? { tokens: null } : i === 5 ? { tokens: undefined } : {}),
-        },
-      })),
-    )
-    .run();
-  database.db
-    .insert(completionUsage)
-    .values([
-      call("elsewhere", "title", 30, "elsewhere"),
-      {
-        ...call("a", "title", 1, "thread"),
-        outputTokens: 2,
-        cacheCreationInputTokens: 3,
-        cacheReadInputTokens: 4,
-        createdAt: now - 5 * hour,
-      },
-      { ...call("b", "timeline_report", 10, "root"), createdAt: now - week },
-      { ...call("c", "lesson_extract", 50, "root"), createdAt: now - week - 1 },
-      { ...call("d", "lesson_extract", 60, "root"), createdAt: now + 1 },
-      { ...call("e", "lesson_extract", 1, "root"), createdAt: now - 5 * hour - 1 },
-    ])
-    .run();
-  const project = { tokens5h: 20, tokens7d: 40, costUsd7d: 3 };
-  expect(await (await request("?workspaceId=" + workspaceId)).json()).toEqual({
-    now,
-    rateLimit: null,
-    agents: [
-      {
-        agent: "claude",
-        total: { tokens5h: 30, tokens7d: 61, costUsd7d: 3.75 },
-        conversations: { tokens5h: 10, tokens7d: 10, costUsd7d: 3 },
-        subagents: { tokens5h: 10, tokens7d: 30, costUsd7d: null },
-        appCalls: {
-          tokens5h: 10,
-          tokens7d: 21,
-          costUsd7d: 0.75,
-          purposes: [
-            { purpose: "title", tokens5h: 10, tokens7d: 10, costUsd7d: 0.25 },
-            { purpose: "timeline_report", tokens5h: 0, tokens7d: 10, costUsd7d: 0.25 },
-            { purpose: "lesson_extract", tokens5h: 0, tokens7d: 1, costUsd7d: 0.25 },
-          ],
-        },
-      },
-    ],
-    projects: [
-      {
-        projectId: "p",
-        name: "在庫",
-        total: project,
-        conversations: [{ conversationId: "root", title: "root", ...project }],
-      },
-    ],
+  turn("chat", 3, now, tokens(30), {
+    agent: "claude",
+    apiProvider: "default",
+    model: "same",
   });
-});
-
-it("会話のない呼び出しはすべてのときだけ用途別にまとめ、解除済みの会話はどちらでも数えない", async () => {
-  seedConversation("removed", null, "removed");
-  database.db
-    .insert(completionUsage)
-    .values([
-      call("removed", "title", 900, "removed"),
-      call("category", "task_category", 5),
-      call("unknown", "improvement_new", 1),
-      call("lesson", "lesson_consolidate", 4),
-      call("diff", "harness_diff", 3),
-      ...["files", "edits", "issue", "criteria", "check"].map((k) =>
-        call(k, "improvement_" + k, 2),
-      ),
-    ])
-    .run();
-  expect(await (await request("?workspaceId=" + workspaceId)).json()).toEqual({
-    now,
-    rateLimit: null,
-    agents: [],
-    projects: [],
-  });
-  const total = { tokens5h: 23, tokens7d: 23, costUsd7d: 2.25 };
-  expect(await (await request()).json()).toEqual({
-    now,
-    rateLimit: null,
-    projects: [],
-    agents: [
-      {
-        agent: "claude",
-        total,
-        conversations: unused,
-        subagents: unused,
-        appCalls: {
-          ...total,
-          purposes: [
-            { purpose: "improvement", tokens5h: 10, tokens7d: 10, costUsd7d: 1.25 },
-            { purpose: "task_category", tokens5h: 5, tokens7d: 5, costUsd7d: 0.25 },
-            { purpose: "lesson_consolidate", tokens5h: 4, tokens7d: 4, costUsd7d: 0.25 },
-            { purpose: "harness_diff", tokens5h: 3, tokens7d: 3, costUsd7d: 0.25 },
-            { purpose: "other", tokens5h: 1, tokens7d: 1, costUsd7d: 0.25 },
-          ],
-        },
-      },
-    ],
-  });
-});
-
-it("料金が分かる番が 0 ドルでも合計の料金に数え、利用量がすべて 0 の行は返さない", async () => {
-  seedConversation("codex");
-  database.sqlite.exec("UPDATE conversations SET agent='codex' WHERE id='codex'");
-  turn("codex", 1, now, 14, null);
-  seedConversation("local");
-  seedConversation("idle");
-  seedConversation("another", null, "empty");
-  for (const id of ["local", "idle", "another"]) {
-    turn(id, 1, now, 0, 0, {
-      output_tokens: 0,
-      cache_read_input_tokens: 0,
-      cache_creation_input_tokens: 0,
-    });
-  }
-
-  const total = { tokens5h: 20, tokens7d: 20, costUsd7d: 0 };
-  expect(await (await request()).json()).toEqual({
-    now,
-    rateLimit: null,
-    agents: [conversationOnly("codex", { ...total, costUsd7d: null })],
-    projects: [
-      {
-        projectId: "p",
-        name: "在庫",
-        total,
-        conversations: [
-          { conversationId: "codex", title: "codex", tokens5h: 20, tokens7d: 20, costUsd7d: null },
-        ],
-      },
-    ],
-  });
-});
-
-it("番のエージェントを優先し、未記録なら会話の今の値を使い、料金のない行は null にする", async () => {
-  seedConversation("legacy");
-  database.sqlite.exec("UPDATE conversations SET agent='codex' WHERE id='legacy'");
-  seedConversation("changed");
-  turn("legacy", 1, now, 1, null);
-  turn("changed", 1, now, 2, null);
-  database.sqlite.exec(
-    "UPDATE conversation_events SET payload=json_set(payload,'$.agent',json_object('agent','codex','model','v','effort',null,'apiProvider',null)) WHERE conversation_id='changed'",
-  );
-  database.db
-    .insert(completionUsage)
-    .values([
-      { ...call("dsh", "title", 4, "changed"), agent: "dsh", costUsd: null },
-      call("claude", "title", 0),
-    ])
-    .run();
-  const project = { tokens5h: 15, tokens7d: 15, costUsd7d: null };
-  const app = { tokens5h: 4, tokens7d: 4, costUsd7d: null };
-  const charge = { tokens5h: 0, tokens7d: 0, costUsd7d: 0.25 };
-  expect(await (await request()).json()).toEqual({
-    now,
-    rateLimit: null,
-    projects: [
-      {
-        projectId: "p",
-        name: "在庫",
-        total: project,
-        conversations: [
-          {
-            conversationId: "changed",
-            title: "changed",
-            tokens5h: 8,
-            tokens7d: 8,
-            costUsd7d: null,
-          },
-          { conversationId: "legacy", title: "legacy", tokens5h: 7, tokens7d: 7, costUsd7d: null },
-        ],
-      },
-    ],
-    agents: [
-      {
-        agent: "claude",
-        total: charge,
-        conversations: unused,
-        subagents: unused,
-        appCalls: { ...charge, purposes: [] },
-      },
-      conversationOnly("codex", project),
-      {
-        agent: "dsh",
-        total: app,
-        conversations: unused,
-        subagents: unused,
-        appCalls: { ...app, purposes: [{ purpose: "title", ...app }] },
-      },
-    ],
-  });
+  const report = await (await request()).json();
+  expect(report.models).toEqual([
+    { provider: "default", model: "same", tokens5h: 40, tokens7d: 40 },
+    { provider: "ollama-cloud", model: "same", tokens5h: 20, tokens7d: 20 },
+  ]);
+  expect(report.agents[0].total).toEqual({ tokens5h: 60, tokens7d: 60 });
 });

@@ -16,7 +16,13 @@ import { ManualClock } from "../../../../test/manual-clock";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReminders } from "../usecase/timeline-reminders";
 import { describe, expect, it } from "vite-plus/test";
-import { ClaudeAgentSdk, type QueryLike, type SdkApi } from "./claude-agent-sdk";
+import {
+  ClaudeAgentSdk,
+  sanitizeOllamaError,
+  type QueryLike,
+  type SdkApi,
+} from "./claude-agent-sdk";
+import { OllamaCloud } from "./ollama-cloud";
 import { CliForkOutcomeUnknown, CliHistoryNotFound } from "../usecase/cli-history-port";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type {
@@ -153,6 +159,7 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
       forkSession: () => Promise.resolve({ sessionId: "fork" }),
     });
     const result = await sdk.complete({
+      selectedModel: null,
       purpose: "summary",
       apiProvider: null,
       agent: "claude",
@@ -173,7 +180,6 @@ it.each(["success", "startup", "stream", "result", "result-flag", "usage-limit"]
                 cacheCreationInputTokens: 56,
                 cacheReadInputTokens: 78,
               },
-              costUsd: 0.05,
             }
           : {
               message: mode === "startup" ? "起動失敗" : mode === "stream" ? "受信失敗" : "API失敗",
@@ -203,6 +209,7 @@ function completeClaude(messages: unknown[]) {
     forkSession: async () => ({ sessionId: "unused" }),
   });
   return agent.complete({
+    selectedModel: null,
     apiProvider: null,
     agent: "claude",
     model: "large",
@@ -251,7 +258,6 @@ it("Claude の最後の発言は同じ ID の本文だけを届いた順に連�
       cacheCreationInputTokens: 0,
       cacheReadInputTokens: 0,
     },
-    costUsd: 0,
   });
 });
 
@@ -283,6 +289,7 @@ it("Claude の標準出力で最後の発言の JSON が途切れたら成功の
   });
 
   const result = await agent.complete({
+    selectedModel: null,
     apiProvider: null,
     agent: "claude",
     model: "large",
@@ -392,6 +399,7 @@ it.each([
       forkSession: async () => ({ sessionId: "unused" }),
     });
     const result = sdk.complete({
+      selectedModel: null,
       purpose: "title",
       model: size,
       apiProvider: null,
@@ -616,7 +624,13 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
   session.close();
-  await sdk.commands({ cwd: "/repo", harness });
+  await sdk.commands({
+    agent: "claude",
+    apiProvider: "default",
+    model: null,
+    cwd: "/repo",
+    harness,
+  });
 
   const plugins = [{ type: "local", path: "/state/harness/versions/abc" }];
   const enabledPlugins = { "harness@harness": false };
@@ -902,7 +916,12 @@ it.each(["listed", "failed", "timeout"] as const)(
         },
       },
     );
-    const pending = sdk.commands({ cwd: "/repo" });
+    const pending = sdk.commands({
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
+      cwd: "/repo",
+    });
     await Promise.resolve();
     if (mode === "timeout") await timers[0]?.fire();
     const result = await pending;
@@ -1275,6 +1294,9 @@ it.each([
     };
     const adapter = new ClaudeAgentSdk(sdk);
     const result = await adapter.commands({
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
       cwd: "/repo",
       harness: { path: "/harness", name: "harness", version: null },
     });
@@ -1895,4 +1917,313 @@ it.each([
     sdk.cliHistory.fork(session, "/other", (id) => forkIds.push(id)),
   ).rejects.toBeInstanceOf(expected);
   expect(forkIds).toEqual([]);
+});
+
+function openParams(overrides: Partial<OpenParams> = {}): OpenParams {
+  return {
+    agent: "claude",
+    apiProvider: "default",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "bypassPermissions",
+    appendSystemPrompt: "",
+    appTools: [],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+    ...overrides,
+  };
+}
+
+it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数が混ざらず、子のモデルにも選んだモデルを渡す", () => {
+  const seen: Options[] = [];
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk(
+    {
+      query: (args) => {
+        seen.push(args.options!);
+        return {
+          [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => messages.close(),
+        };
+      },
+      forkSession: async () => ({ sessionId: "fork" }),
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      ollama: new OllamaCloud({ apiKey: () => "ollama-secret" }),
+      environment: () => ({
+        PATH: "/usr/bin",
+        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        ANTHROPIC_AUTH_TOKEN: "anthropic-secret",
+        OLLAMA_API_KEY: "ollama-secret",
+      }),
+    },
+  );
+  const plain = sdk.open(openParams({ apiProvider: "default", sessionId: "plain" }));
+  const cloud = sdk.open(
+    openParams({
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+      sessionId: "cloud",
+    }),
+  );
+  plain.close();
+  cloud.close();
+  expect(seen).toHaveLength(2);
+  expect(seen[0]?.env).toBeUndefined();
+  expect(seen[1]?.env).toEqual({
+    PATH: "/usr/bin",
+    ANTHROPIC_BASE_URL: "https://ollama.com",
+    ANTHROPIC_AUTH_TOKEN: "ollama-secret",
+    ANTHROPIC_API_KEY: "",
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    ANTHROPIC_DEFAULT_OPUS_MODEL: "deepseek-v4.1-flash:1214",
+    ANTHROPIC_DEFAULT_SONNET_MODEL: "deepseek-v4.1-flash:1214",
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: "deepseek-v4.1-flash:1214",
+    CLAUDE_CODE_SUBAGENT_MODEL: "deepseek-v4.1-flash:1214",
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+  });
+});
+
+it("キーが無ければ Ollama Cloud の実行を開かず、デフォルトへ切り替えずに失敗する", async () => {
+  let queries = 0;
+  const sdk = new ClaudeAgentSdk({
+    query: () => {
+      queries++;
+      throw new Error("起動しない");
+    },
+    forkSession: async () => ({ sessionId: "fork" }),
+  });
+  const session = sdk.open(
+    openParams({ apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" }),
+  );
+  await expect(session.output[Symbol.asyncIterator]().next()).rejects.toThrow(/OLLAMA_API_KEY/);
+  const result = await sdk.complete({
+    selectedModel: "deepseek-v4.1-flash:1214",
+    apiProvider: "ollama-cloud",
+    agent: "claude",
+    model: "small",
+    purpose: "title",
+    prompt: "題名",
+    system: "system",
+    title: "題名",
+  });
+  expect(queries).toBe(0);
+  expect(result._unsafeUnwrapErr()).toMatchObject({
+    message: expect.stringContaining("OLLAMA_API_KEY"),
+  });
+});
+
+it("Ollama Cloud の利用枠は問い合わせず、モデルの一覧はキーの有無と取得結果で返す", async () => {
+  const key = { value: "secret" as string | null };
+  const fetchMock = async () =>
+    Response.json({
+      models: [
+        { model: "deepseek-v4.1-flash:1214", capabilities: ["tools", "thinking"] },
+        { model: "qwen3:cloud", capabilities: ["tools"] },
+        { model: "no-tools", capabilities: ["thinking"] },
+        { model: "bad id!", capabilities: ["tools"] },
+      ],
+    });
+  let usageQueried = 0;
+  const sdk = new ClaudeAgentSdk(
+    {
+      query: () => ({
+        [Symbol.asyncIterator]: () => new AsyncQueue<unknown>()[Symbol.asyncIterator](),
+        interrupt: async () => {},
+        stopTask: async () => {},
+        supportedCommands: async () => [],
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+          usageQueried++;
+          return { rate_limits_available: true, rate_limits: null } as never;
+        },
+        close: () => {},
+      }),
+      forkSession: async () => ({ sessionId: "fork" }),
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      ollama: new OllamaCloud({ apiKey: () => key.value, fetch: fetchMock as typeof fetch }),
+      environment: () => ({ PATH: "/usr/bin" }),
+    },
+  );
+  const session = sdk.open(
+    openParams({ apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" }),
+  );
+  expect((await session.usageWindows())._unsafeUnwrap()).toEqual({
+    available: false,
+    fiveHour: null,
+    sevenDay: null,
+  });
+  expect(usageQueried).toBe(0);
+  session.close();
+  expect((await sdk.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual({
+    models: [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud",
+      },
+      {
+        id: "qwen3:cloud",
+        displayName: "qwen3:cloud",
+        isDefault: false,
+        apiProvider: "ollama-cloud",
+      },
+    ],
+    apiProviders: [
+      { id: "default", available: true },
+      { id: "ollama-cloud", available: true },
+    ],
+  });
+  expect((await sdk.models("claude"))._unsafeUnwrap().apiProviders).toEqual([
+    { id: "default", available: true },
+    { id: "ollama-cloud", available: true },
+  ]);
+  key.value = null;
+  expect((await sdk.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual({
+    models: [],
+    apiProviders: [
+      { id: "default", available: true },
+      { id: "ollama-cloud", available: false },
+    ],
+  });
+  const broken = new ClaudeAgentSdk(
+    {
+      query: () => {
+        throw new Error("使わない");
+      },
+      forkSession: async () => ({ sessionId: "fork" }),
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      ollama: new OllamaCloud({
+        apiKey: () => "secret",
+        fetch: (async () => new Response(null, { status: 500 })) as typeof fetch,
+      }),
+      environment: () => ({ PATH: "/usr/bin" }),
+    },
+  );
+  expect((await broken.models("claude", "ollama-cloud"))._unsafeUnwrapErr()).toEqual({
+    message: "Ollama Cloud のモデルの一覧を取得できませんでした。",
+  });
+});
+
+it("Ollama Cloud のエラーは認証・モデル・時間切れ・ツール非対応・その他に分け、元の文を残さない", () => {
+  expect(sanitizeOllamaError("401 unauthorized: invalid token sk-secret")).toBe(
+    "Ollama Cloud の認証に失敗しました。ランナーの OLLAMA_API_KEY を確認してください。",
+  );
+  expect(sanitizeOllamaError("404 model not found")).toBe(
+    "Ollama Cloud で選んだモデルを使えません。モデルを選び直してください。",
+  );
+  expect(sanitizeOllamaError("request timed out")).toBe(
+    "Ollama Cloud の応答が時間切れになりました。もう一度試してください。",
+  );
+  expect(sanitizeOllamaError("tool calling failed")).toBe(
+    "Ollama Cloud のモデルはこのツールに対応していません。別のモデルを選んでください。",
+  );
+  expect(sanitizeOllamaError("boom sk-secret")).toBe(
+    "Ollama Cloud の実行に失敗しました。もう一度試してください。",
+  );
+});
+
+it("サブエージェントの履歴は同じ発言 ID を 1 度だけ数え、応答が確定した発言だけトークンとモデルを返す", async () => {
+  const calls: unknown[] = [];
+  const sdk = new ClaudeAgentSdk({
+    query: () => {
+      throw new Error("使わない");
+    },
+    getSubagentMessages: async (sessionId, taskId, options) => {
+      calls.push([sessionId, taskId, options]);
+      return [
+        {
+          type: "assistant",
+          message: {
+            id: "msg1",
+            model: "claude-sonnet-4-6",
+            stop_reason: null,
+            usage: { input_tokens: 1, output_tokens: 2 },
+          },
+        },
+        {
+          type: "assistant",
+          message: {
+            id: "msg1",
+            model: "claude-sonnet-4-6",
+            stop_reason: "end_turn",
+            usage: {
+              input_tokens: 10,
+              output_tokens: 20,
+              cache_creation_input_tokens: 3,
+              cache_read_input_tokens: 4,
+            },
+          },
+        },
+        {
+          type: "assistant",
+          message: {
+            id: "msg2",
+            model: "claude-haiku-4-5",
+            stop_reason: null,
+            usage: { input_tokens: 5, output_tokens: 6 },
+          },
+        },
+        { type: "user", message: { id: "u1" } },
+        { type: "assistant", message: { model: "no-id" } },
+      ] as never;
+    },
+    forkSession: async () => ({ sessionId: "fork" }),
+  });
+  const result = await sdk.subagentHistory.read("session", "task", "/repo");
+  expect(result._unsafeUnwrap()).toEqual([
+    {
+      messageId: "msg1",
+      model: "claude-sonnet-4-6",
+      usage: {
+        inputTokens: 10,
+        outputTokens: 20,
+        cacheCreationInputTokens: 3,
+        cacheReadInputTokens: 4,
+      },
+    },
+    { messageId: "msg2", model: "claude-haiku-4-5", usage: null },
+  ]);
+  expect(calls[0]).toEqual(["session", "task", { dir: "/repo" }]);
+});
+
+it("サブエージェントの履歴が読めないときは失敗を返す", async () => {
+  const sdk = new ClaudeAgentSdk({
+    query: () => {
+      throw new Error("使わない");
+    },
+    getSubagentMessages: async () => {
+      throw new Error("読めません");
+    },
+    forkSession: async () => ({ sessionId: "fork" }),
+  });
+  expect((await sdk.subagentHistory.read("session", "task"))._unsafeUnwrapErr()).toEqual({
+    message: "読めません",
+  });
+  const none = new ClaudeAgentSdk({
+    query: () => {
+      throw new Error("使わない");
+    },
+    forkSession: async () => ({ sessionId: "fork" }),
+  });
+  expect((await none.subagentHistory.read("session", "task"))._unsafeUnwrapErr()).toEqual({
+    message: "Claude Code の履歴を取得できませんでした。",
+  });
 });

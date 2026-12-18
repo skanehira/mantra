@@ -342,14 +342,15 @@ export class CodexAppServer implements AgentPort {
   async models(): ReturnType<AgentPort["models"]> {
     try {
       const models = await this.short(this.options.stateDir, modelTimeout, readModels);
-      return ok(
-        models.map(({ id, displayName, isDefault }) => ({
+      return ok({
+        models: models.map(({ id, displayName, isDefault }) => ({
           id,
           displayName,
           isDefault,
           apiProvider: null,
         })),
-      );
+        apiProviders: [],
+      });
     } catch (error) {
       return errorResult(error);
     }
@@ -638,7 +639,7 @@ export class CodexAppServer implements AgentPort {
           ]);
           if (failure) return err(failure);
           if (text === undefined || turn.id !== turnId) return err(unreadableReply);
-          return ok({ text, usage, model: model?.id ?? null, costUsd: null });
+          return ok({ text, usage, model: model?.id ?? null });
         },
         {
           signal: params.signal,

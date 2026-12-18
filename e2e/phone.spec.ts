@@ -441,3 +441,86 @@ improvementTest(
     await capture(page, "反映するを押すと確認なしで反映が始まり、改善案の一覧へ戻る");
   },
 );
+
+test("（US-097）スマホの会話の設定で Claude Code のモデルだけを変えると PC にも届き、次の指示に前の文脈が残る", async ({
+  page,
+  browser,
+  request,
+  baseURL,
+}) => {
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  expect(created.ok()).toBe(true);
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const url = `/conversations/${conversation.id}`;
+  const sent = await request.post(`/api/conversations/${conversation.id}/messages`, {
+    data: {
+      text: "会話の切り替えを試す",
+      images: [],
+      mode: "send",
+      clientMessageId: randomUUID(),
+    },
+  });
+  expect(sent.ok()).toBe(true);
+  const turns = async () => {
+    const response = await request.get(`/api/conversations/${conversation.id}/events?after=0`);
+    const body = (await response.json()) as { events: { type: string }[] };
+    return body.events.filter((event) => event.type === "turn_end").length;
+  };
+  await expect.poll(turns).toBe(1);
+  const desktop = await browser.newContext({
+    ...devices["Desktop Chrome"],
+    baseURL,
+    viewport: { width: 1200, height: 850 },
+  });
+  try {
+    const pc = await desktop.newPage();
+    await pc.goto(url);
+    await pc.getByRole("button", { name: "会話の設定" }).click();
+    const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
+    const pcModel = pcDialog.getByRole("combobox", { name: "モデル" });
+    await expect(pcDialog.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue(
+      "default",
+    );
+    await expect(pcModel).toBeEnabled();
+
+    await page.goto(url);
+    await expect(
+      page.getByText("Claude Code で会話の前提を整理しました。", { exact: true }).first(),
+    ).toBeVisible();
+    await capture(page, "スマホで会話を開いた初期表示");
+    await page.getByRole("button", { name: "この会話", exact: true }).click();
+    await page.getByRole("button", { name: "会話の設定", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "会話の設定" });
+    const model = settings.getByRole("combobox", { name: "モデル" });
+    await expect(model).toBeEnabled();
+    await model.selectOption("sonnet");
+    const save = settings.getByRole("button", { name: "切り替える" });
+    const saved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/conversations/${conversation.id}/agent` &&
+        response.request().method() === "PUT",
+    );
+    await capture(page, "スマホで Claude Code のモデルに sonnet を選んだ状態");
+    await save.click();
+    expect((await saved).ok()).toBe(true);
+    await expect(pcModel).toHaveValue("sonnet");
+    await expect(pcDialog.getByRole("button", { name: "切り替える" })).toBeDisabled();
+    await capture(pc, "スマホのモデル変更が desktop の会話の設定に届く");
+    await settings.getByRole("button", { name: "閉じる" }).click();
+    await expect(settings).toBeHidden();
+    await expect(page.getByText("モデルを sonnet に切り替えました", { exact: true })).toBeVisible();
+
+    const reply = page.getByRole("textbox", { name: "返事" });
+    await reply.fill("会話の切り替えを試す");
+    await page.getByRole("button", { name: "送る", exact: true }).click();
+    await expect.poll(turns).toBe(2);
+    await expect(
+      page.getByText("Claude Code で会話の前提を整理しました。", { exact: true }).first(),
+    ).toBeVisible();
+    await capture(page, "モデルを変えたあとも前の文脈と同じ会話で続ける");
+  } finally {
+    await desktop.close();
+  }
+});

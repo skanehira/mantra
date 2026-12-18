@@ -5,16 +5,11 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { err, ok } from "neverthrow";
-import { dshStatusSchema, noDsh } from "../../../../shared/settings/settings-schema";
-import {
-  unavailableRunnerError,
-  dshStatusPath,
-  harnessRefreshErrors,
-  agentModelsPath,
-} from "../../../../shared/ipc";
+import { harnessRefreshErrors, agentModelsPath } from "../../../../shared/ipc";
 import { harnessRefreshResponse, harnessTimeoutMs } from "../../../../shared/settings/harness";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { Directories } from "../../../../shared/env";
+import type { ApiProvider } from "../../../../shared/agent";
 import { conversations, projects, settings } from "../../../../shared/db/schema";
 import { restoreReceiptSchema } from "../../../../shared/settings/restore-schema";
 import type { BackupItem } from "../../../../shared/settings/settings-schema";
@@ -56,24 +51,6 @@ export function createSettingsDependencies(
   },
   flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(projectIds?: string[]): void },
 ): SettingsDependencies {
-  const pendingPaths: { previous: string | null }[] = [];
-  function dshPath() {
-    const value = database()
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, "dsh.path"))
-      .get()?.value;
-    return typeof value === "string" ? value : null;
-  }
-  function putDshPath(value: string | null) {
-    if (value === null) database().delete(settings).where(eq(settings.key, "dsh.path")).run();
-    else
-      database()
-        .insert(settings)
-        .values({ key: "dsh.path", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
-  }
   const files = createRestoreFiles(directories, restore?.receiptWarning);
   return {
     requestRestore: (backupId) =>
@@ -95,36 +72,6 @@ export function createSettingsDependencies(
       return saved?.requestId === id ? saved : undefined;
     },
     home: homedir,
-    stageDshPath(value) {
-      const change = { previous: dshPath() };
-      putDshPath(value);
-      pendingPaths.push(change);
-      return (saved) => {
-        const index = pendingPaths.indexOf(change);
-        if (index < 0) return;
-        if (saved) {
-          pendingPaths.splice(0, index + 1);
-          return;
-        }
-        pendingPaths.splice(index, 1);
-        const next = pendingPaths[index];
-        if (next) next.previous = change.previous;
-        else if (dshPath() === value) putDshPath(change.previous);
-      };
-    },
-    async dshStatus() {
-      const path = dshPath();
-      if (!path) return ok(noDsh);
-      const response = await flow
-        ?.runner()
-        .forward("GET", dshStatusPath)
-        .catch(() => undefined);
-      if (!response?.ok) return err(unavailableRunnerError);
-      const parsed = dshStatusSchema.safeParse(await response.json().catch(() => null));
-      return parsed.success && parsed.data.path === path
-        ? ok(parsed.data)
-        : err(unavailableRunnerError);
-    },
     readValues: () =>
       new Map(
         database()
@@ -186,10 +133,10 @@ export function createSettingsDependencies(
         .where(isNull(projects.removedAt))
         .all()
         .map((row) => row.id),
-    async models(agent) {
+    async models(agent, apiProvider?: ApiProvider) {
       const response = await flow
         ?.runner()
-        .forward("GET", agentModelsPath(agent))
+        .forward("GET", agentModelsPath(agent, apiProvider))
         .catch(() => undefined);
       return response ?? new Response(null, { status: 503 });
     },
@@ -206,6 +153,23 @@ export function createSettingsDependencies(
         .where(isNull(projects.removedAt))
         .all()
         .map((row) => row.agent),
+    storedDefaultAgent: () => {
+      const values = new Map(
+        database()
+          .select()
+          .from(settings)
+          .where(inArray(settings.key, Object.values(defaultAgentKeys)))
+          .all()
+          .map(({ key, value }) => [key, value]),
+      );
+      const storedAgents = database()
+        .select({ agent: projects.agent })
+        .from(projects)
+        .where(isNull(projects.removedAt))
+        .all()
+        .map((row) => row.agent);
+      return defaultAgentRead(values, storedAgents);
+    },
     defaultAgent: () => {
       const values = new Map(
         database()

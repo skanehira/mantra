@@ -17,6 +17,7 @@ export type PlannedConversation = {
   kind: ConversationKind;
   agent: Agent;
   apiProvider: ApiProvider | null;
+  selectedModel: string | null;
   journal: readonly TimelineEntry[];
 };
 export type CategoryTarget = {
@@ -27,6 +28,7 @@ export type CategoryTarget = {
   kind: ConversationKind;
   agent: Agent;
   apiProvider: ApiProvider | null;
+  selectedModel: string | null;
   failures: number;
 };
 export type CategoryResult = {
@@ -42,6 +44,7 @@ export type TaskCategoryRepository = {
     conversations: PlannedConversation[];
     saved: ReadonlyMap<string, ReadonlyMap<string, SavedCategory>>;
   };
+  valid(targets: readonly CategoryTarget[]): boolean;
   save(results: readonly CategoryResult[]): void;
 };
 
@@ -70,6 +73,7 @@ export function classificationTargets(
           kind: conversation.kind,
           agent: conversation.agent,
           apiProvider: conversation.apiProvider,
+          selectedModel: conversation.selectedModel,
           failures: same ? row.failures : 0,
         },
       ];
@@ -80,7 +84,7 @@ export function classificationTargets(
 export function batches(targets: readonly CategoryTarget[]): CategoryTarget[][] {
   const byAgent = new Map<string, CategoryTarget[]>();
   for (const target of targets) {
-    const key = `${target.agent}:${target.apiProvider}`;
+    const key = `${target.agent}:${target.apiProvider}:${target.selectedModel ?? ""}`;
     byAgent.set(key, [...(byAgent.get(key) ?? []), target]);
   }
   const list: CategoryTarget[][] = [];
@@ -101,7 +105,9 @@ export function createTaskCategoryClassifier(deps: {
   let running: Promise<void> | undefined;
   let cancel: (() => void) | undefined;
 
-  async function call(batch: CategoryTarget[]): Promise<Map<number, TaskCategory> | null | "stop"> {
+  async function call(
+    batch: CategoryTarget[],
+  ): Promise<Map<number, TaskCategory> | null | "stop" | "discard"> {
     const deadline = new AbortController();
     const signal = AbortSignal.any([shutdown.signal, deadline.signal]);
     const timer = clock.setTimeout(() => deadline.abort(), timeoutMs);
@@ -111,10 +117,12 @@ export function createTaskCategoryClassifier(deps: {
         onAbort = () => resolve("stop");
         signal.addEventListener("abort", onAbort, { once: true });
       });
+      if (!repo.valid(batch)) return "discard";
       const result = await Promise.race([
         agent.complete({
           agent: batch[0]!.agent,
           apiProvider: batch[0]!.apiProvider,
+          selectedModel: batch[0]!.selectedModel,
           model: "small",
           purpose: "task_category",
           title: "タスクの分類を振り分ける",
@@ -135,6 +143,7 @@ export function createTaskCategoryClassifier(deps: {
         log(`タスクの分類を振り分けられませんでした: ${result.error.message}`);
         return "stop";
       }
+      if (!repo.valid(batch)) return "discard";
       return readCategoryPairs(
         result.value.text,
         batch.map((_target, index) => index + 1),
@@ -152,6 +161,7 @@ export function createTaskCategoryClassifier(deps: {
         if (shutdown.signal.aborted) return;
         const pairs = await call(batch);
         if (pairs === "stop") return;
+        if (pairs === "discard") continue;
         const now = clock.now();
         repo.save(
           batch.map((target, index) => {

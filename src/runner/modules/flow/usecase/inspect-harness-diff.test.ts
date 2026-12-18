@@ -13,7 +13,9 @@ function setup() {
   const cancel = vi.fn<() => void>();
   const setTimeout = vi.fn<Clock["setTimeout"]>().mockReturnValue(cancel);
   const deps = {
-    repo: { agent: () => "codex" as const },
+    repo: {
+      agentSettings: () => ({ agent: "codex" as const, apiProvider: null, selectedModel: null }),
+    },
     agent: { complete },
     clock: { setTimeout },
   };
@@ -30,6 +32,7 @@ it("改善の AI に反映用の差分をそのまま一度だけ渡し、両項
       {
         agent: "codex",
         apiProvider: null,
+        selectedModel: null,
         model: "large",
         purpose: "harness_diff",
         title: "ハーネスの反映前に差分を検査する",

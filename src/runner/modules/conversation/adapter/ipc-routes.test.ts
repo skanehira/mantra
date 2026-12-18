@@ -120,7 +120,9 @@ class ListingAgent extends ScriptedAgent {
   listed: string[] = [];
   results: { release: () => void; done: Promise<unknown> }[] = [];
   failures: string[] = [];
-  override commands(params: { cwd: string }): Promise<Result<Command[], AgentError>> {
+  override commands(
+    params: Parameters<ScriptedAgent["commands"]>[0],
+  ): Promise<Result<Command[], AgentError>> {
     this.listed.push(params.cwd);
     let release = () => {};
     const gate = new Promise<void>((resolve) => {

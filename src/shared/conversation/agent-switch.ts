@@ -1,7 +1,7 @@
 import type { RunState } from "../events";
 
 export const staleAgentMessage =
-  "エージェントが変更されました。送り先を確認して、もう一度送ってください。";
+  "AI の設定が変更されました。送り先を確認して、もう一度送ってください。";
 export const agentFirstPromptMessage =
   "切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。";
 export const agentFirstThreadMessage = "切り替え先で一度やり取りしてから、質問を送ってください。";

@@ -127,13 +127,18 @@ export function workspaceFixture() {
           clock.now(),
           JSON.stringify({
             subtype: "success",
+            agent: {
+              agent: "claude",
+              api_provider: "default",
+              model: "claude-opus-5-5",
+              effort: null,
+            },
             usage: {
               input_tokens: 1,
               output_tokens: 2,
               cache_read_input_tokens: 3,
               cache_creation_input_tokens: 4,
             },
-            cost_usd: 1,
             duration_ms: 10,
             permission_denials: 0,
           }),
@@ -154,6 +159,8 @@ export function workspaceFixture() {
             usage: null,
             tokens: {
               agent: "claude",
+              api_provider: "default",
+              model: "claude-opus-5-5",
               input_tokens: 10,
               output_tokens: 1,
               cache_creation_input_tokens: 2,

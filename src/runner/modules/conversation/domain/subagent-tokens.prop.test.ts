@@ -1,51 +1,58 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { rememberUsage, takeTokens, type SubagentUsage } from "./subagent-tokens";
+import { subagentTokensFromHistory } from "./subagent-tokens";
+import type { SavedSubagentMessage } from "./agent-port";
 
-const n = fc.nat(1000);
-const report = fc.record({
-  parentToolUseId: fc.constantFrom("launch", "send", "other"),
-  messageId: fc.constantFrom("m1", "m2", "m3"),
-  tokens: fc.record({
-    inputTokens: n,
-    outputTokens: n,
-    cacheCreationInputTokens: n,
-    cacheReadInputTokens: n,
-  }),
+const model = fc.constantFrom<string | null>("m-a", "m-b", null);
+const count = fc.integer({ min: 0, max: 500 });
+const message = fc.record({
+  messageId: fc.string({ minLength: 1, maxLength: 6 }),
+  model,
+  usage: fc.option(
+    fc.record({
+      inputTokens: count,
+      outputTokens: count,
+      cacheCreationInputTokens: count,
+      cacheReadInputTokens: count,
+    }),
+    { nil: null },
+  ),
 });
 
-test.prop([fc.array(report, { minLength: 1, maxLength: 40 })])(
-  "複数の回の発言は各回で最後の値だけを数え、集計した回から順に消える",
-  (reports) => {
-    let pending: SubagentUsage = [];
-    for (const r of reports) pending = rememberUsage(pending, r);
-    for (const [toolUseId, agentToolUseId] of [
-      ["send", "launch"],
-      ["other", "other"],
-    ]) {
-      const expected = ["m1", "m2", "m3"].flatMap((id) => {
-        const last = reports.findLast(
-          (r) => r.messageId === id && [toolUseId, agentToolUseId].includes(r.parentToolUseId),
-        );
-        return last ? [last.tokens] : [];
-      });
-      const result = takeTokens(pending, { toolUseId, agentToolUseId });
-      const sum = (key: keyof (typeof expected)[number]) =>
-        expected.reduce((s, t) => s + t[key], 0);
-      expect(result.tokens).toEqual(
-        expected.length
-          ? {
-              agent: "claude",
-              inputTokens: sum("inputTokens"),
-              outputTokens: sum("outputTokens"),
-              cacheCreationInputTokens: sum("cacheCreationInputTokens"),
-              cacheReadInputTokens: sum("cacheReadInputTokens"),
-            }
-          : undefined,
+test.prop({ entries: fc.array(message, { maxLength: 12 }) })(
+  "発言の ID ごとに最後の値だけを使い、同じ ID は 1 回だけ数え、モデルごとに合計する",
+  ({ entries }) => {
+    const last = new Map<string, SavedSubagentMessage>();
+    for (const entry of entries) last.set(entry.messageId, entry);
+    const ids = [...last.keys()];
+    const result = subagentTokensFromHistory(entries, ids);
+    if (result === null) {
+      expect(last.size === 0 || [...last.values()].some((entry) => entry.usage === null)).toBe(
+        true,
       );
-      pending = result.remaining;
-      expect(takeTokens(pending, { toolUseId, agentToolUseId }).tokens).toBeUndefined();
+      return;
     }
-    expect(pending).toEqual([]);
+    const expected = new Map<string | null, { input: number; output: number }>();
+    for (const entry of last.values()) {
+      const bucket = expected.get(entry.model) ?? { input: 0, output: 0 };
+      bucket.input += entry.usage!.inputTokens;
+      bucket.output += entry.usage!.outputTokens;
+      expected.set(entry.model, bucket);
+    }
+    expect(result.length).toBe(expected.size);
+    for (const row of result) {
+      expect(row.input_tokens).toBe(expected.get(row.model)!.input);
+      expect(row.output_tokens).toBe(expected.get(row.model)!.output);
+    }
+  },
+);
+
+test.prop({ entries: fc.array(message, { maxLength: 8 }) })(
+  "対象の発言 ID が 1 つでも欠けているか未確定なら null を返す",
+  ({ entries }) => {
+    if (!entries.length) return;
+    const ids = [...new Set(entries.map((entry) => entry.messageId))];
+    const missing = subagentTokensFromHistory(entries, [...ids, "missing-id"]);
+    expect(missing).toBeNull();
   },
 );

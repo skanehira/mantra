@@ -41,7 +41,15 @@ export function judgeRetract(
       (event.payload.client_ids ?? []).includes(clientId),
   );
   if (!message || retracted.has(message.seq)) return { kind: "missing" };
-  if (events.some((event) => event.type === "agent_changed" && event.seq > message.seq))
+  if (
+    events.some(
+      (event) =>
+        (event.type === "agent_changed" ||
+          event.type === "api_provider_changed" ||
+          event.type === "model_changed") &&
+        event.seq > message.seq,
+    )
+  )
     return { kind: "refused", message: retractMessages.notRetractable };
   const retract = message.payload.retract;
   if (!retract) return { kind: "refused", message: retractMessages.notRetractable };

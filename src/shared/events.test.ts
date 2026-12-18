@@ -16,7 +16,6 @@ it("書きかけを消すのは会話の AI の発言と番の終わりで、サ
         cache_creation_input_tokens: 0,
         cache_read_input_tokens: 0,
       },
-      cost_usd: 0,
       duration_ms: 0,
       permission_denials: 0,
     },

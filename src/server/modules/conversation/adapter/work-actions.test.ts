@@ -650,7 +650,7 @@ it.each([
       isError: false,
       text: JSON.stringify({ matches: [{ seq: sent.seq, speaker: "開発者", text }] }),
     });
-    const { agentRevision } = await api.switchAgent(id, "codex", 0, null);
+    const { agentRevision } = await api.switchAgent(id, "codex", 0, null, null);
     await api.send(id, {
       text: "続き",
       images: [],

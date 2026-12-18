@@ -1,9 +1,13 @@
 import type { HarnessView } from "../../../../shared/settings/harness";
 import type { ImprovementInput } from "../../../../shared/settings/improvement";
-import type { Agent, ApiProvider, ResolvedAgent } from "../../../../shared/agent";
+import type {
+  Agent,
+  ApiProvider,
+  DefaultAgentValues,
+  ResolvedAgent,
+} from "../../../../shared/agent";
 import type { KeymapConfig } from "../../../../shared/settings/keymap-schema";
-import type { unavailableRunnerError } from "../../../../shared/ipc";
-import type { BackupItem, DshStatus } from "../../../../shared/settings/settings-schema";
+import type { BackupItem } from "../../../../shared/settings/settings-schema";
 import type { Result } from "neverthrow";
 import type { RestoreLookup } from "../../../../shared/settings/restore-schema";
 
@@ -13,8 +17,6 @@ export type RestoreSupervisor = {
 
 export type SettingsDependencies = {
   home(): string;
-  stageDshPath(path: string | null): (saved: boolean) => void;
-  dshStatus(): Promise<Result<DshStatus, typeof unavailableRunnerError>>;
   readValues(): Map<string, unknown>;
   countRunningAi(): number;
   listBackups(): Promise<BackupItem[]>;
@@ -27,10 +29,11 @@ export type SettingsDependencies = {
     model: string | null;
   }): void;
   registeredProjectIds(): string[];
-  models(agent: Agent): Promise<Response>;
+  models(agent: Agent, apiProvider?: ApiProvider): Promise<Response>;
   putHarnessRepository(repository: string | null): void;
   defaultAgent(): ResolvedAgent;
-  storedProjectAgents(): (Agent | null)[];
+  storedDefaultAgent(): DefaultAgentValues;
+  storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
   refreshHarness(): Promise<void>;

@@ -1,12 +1,13 @@
 import {
-  apiProviderNames,
-  apiProviderSchema,
-  providerName,
-  providerOptions,
-  type AgentModels,
-  claudeModelList,
   agentNames,
   agentSchema,
+  apiProviderNames,
+  claudeModelList,
+  defaultModelLabel,
+  ollamaDefaultModel,
+  ollamaDefaultModelLabel,
+  providerName,
+  type AgentModels,
   type ModelInfo,
 } from "../../../shared/agent";
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
@@ -18,7 +19,11 @@ export const inheritValue = "inherit";
 
 type Setting = {
   key: EditableProjectSetting | "path";
-  field: (project: ProjectSettings, models: ModelInfo[] | undefined) => Omit<FieldDef, "name">;
+  field: (
+    project: ProjectSettings,
+    models: ModelInfo[] | undefined,
+    providers: AgentModels["apiProviders"] | undefined,
+  ) => Omit<FieldDef, "name">;
   toPatch?: (value: FieldValue) => unknown;
 };
 
@@ -27,6 +32,41 @@ const options = (entries: [string, string][]) =>
 
 const inherit = (value: FieldValue) => (value === inheritValue ? null : value);
 
+function modelProviderMatches(project: ProjectSettings): boolean {
+  if (project.model === null) return false;
+  if (project.resolvedAgent === "claude")
+    return (project.modelApiProvider ?? "default") === project.resolvedApiProvider;
+  return project.resolvedApiProvider === null;
+}
+
+function modelOptions(project: ProjectSettings, models: ModelInfo[] | undefined) {
+  const saved = modelProviderMatches(project) ? project.model : null;
+  const list =
+    project.resolvedAgent === "claude" && project.resolvedApiProvider === "default"
+      ? claudeModelList
+      : project.resolvedAgent === "claude" && project.resolvedApiProvider === "ollama-cloud"
+        ? models
+          ? models.filter((model) => model.apiProvider === "ollama-cloud")
+          : [
+              {
+                id: ollamaDefaultModel,
+                displayName: ollamaDefaultModelLabel,
+                isDefault: true,
+                apiProvider: "ollama-cloud" as const,
+              },
+            ]
+        : (models ?? []);
+  const entries = list.map((model) => ({ value: model.id, label: model.displayName }));
+  const found = saved !== null && list.some((model) => model.id === saved);
+  if (saved !== null && !found)
+    entries.push({
+      value: saved,
+      label: models ? `${saved} (新しい選択には使えません)` : saved,
+      ...(models ? { disabled: true } : {}),
+    });
+  return entries;
+}
+
 export const projectSettings: readonly Setting[] = [
   {
     key: "agent",
@@ -34,37 +74,47 @@ export const projectSettings: readonly Setting[] = [
       label: "エージェント",
       type: "choice",
       value: project.agent ?? inheritValue,
-      options: options([
-        [inheritValue, `全体の設定と同じ (${agentNames[project.resolvedAgent]})`],
-        ...agentSchema.options.map((agent): [string, string] => [agent, agentNames[agent]]),
-      ]),
+      options: [
+        {
+          value: inheritValue,
+          label: `全体の設定と同じ (${agentNames[project.resolvedAgent]})`,
+        },
+        ...agentSchema.options.map((agent) => ({ value: agent, label: agentNames[agent] })),
+      ],
       editable: true,
     }),
     toPatch: inherit,
   },
   {
     key: "apiProvider",
-    field: (project) =>
-      project.resolvedAgent === "dsh"
-        ? {
-            label: "API プロバイダー",
-            type: "choice",
-            value: project.apiProvider ?? inheritValue,
-            options: [
-              { value: inheritValue, label: "全体の設定と同じ" },
-              ...apiProviderSchema.options.map((value) => ({
-                value,
-                label: apiProviderNames[value],
-              })),
-            ],
-            editable: true,
-          }
-        : {
-            label: "API プロバイダー",
-            type: "text",
-            value: providerName(project.resolvedAgent, project.resolvedApiProvider),
-            editable: false,
+    field: (project, _models, providers) => {
+      if (project.resolvedAgent === "codex")
+        return {
+          label: "API プロバイダー",
+          type: "text",
+          value: providerName("codex", null),
+          editable: false,
+        };
+      const available = providers?.find((provider) => provider.id === "ollama-cloud")?.available;
+      return {
+        label: "API プロバイダー",
+        type: "choice",
+        value: project.apiProvider ?? inheritValue,
+        options: [
+          {
+            value: inheritValue,
+            label: `全体の設定と同じ (${apiProviderNames[project.resolvedApiProvider ?? "default"]})`,
           },
+          { value: "default", label: apiProviderNames.default },
+          {
+            value: "ollama-cloud",
+            label: apiProviderNames["ollama-cloud"],
+            ...(available !== true ? { disabled: true } : {}),
+          },
+        ],
+        editable: true,
+      };
+    },
     toPatch: inherit,
   },
   {
@@ -72,21 +122,17 @@ export const projectSettings: readonly Setting[] = [
     field: (project, models) => ({
       label: "モデル",
       type: "choice",
-      value: project.model ?? inheritValue,
-      options: options([
-        [inheritValue, "全体の設定と同じ"],
-        ["", `${agentNames[project.resolvedAgent]} の既定`],
-        ...(project.resolvedAgent === "claude"
-          ? claudeModelList
-          : (models ?? []).filter((m) => m.apiProvider === project.resolvedApiProvider)
-        ).map((model): [string, string] => [model.id, model.displayName]),
-        ...(project.resolvedAgent !== "claude" && models === undefined && project.model
-          ? [[project.model, project.model] as [string, string]]
-          : []),
-      ]),
+      value: modelProviderMatches(project) ? (project.model ?? inheritValue) : inheritValue,
+      options: [
+        {
+          value: inheritValue,
+          label: `全体の設定と同じ (${project.resolvedModel ?? defaultModelLabel(project.resolvedAgent, project.resolvedApiProvider)})`,
+        },
+        ...modelOptions(project, models),
+      ],
       editable: true,
     }),
-    toPatch: (value) => (value === inheritValue || value === "" ? null : value),
+    toPatch: inherit,
   },
   {
     key: "permissionMode",
@@ -126,22 +172,11 @@ export function projectField(
   project: ProjectSettings,
   models?: ModelInfo[],
   providers?: AgentModels["apiProviders"],
-  dshReady = false,
 ): FieldDef {
-  const field: FieldDef = {
+  return {
     name: `project.${project.id}.${setting.key}`,
-    ...setting.field(project, models),
+    ...setting.field(project, models, providers),
   };
-  if (setting.key === "agent" && !dshReady)
-    field.options = field.options?.map((item) =>
-      item.value === "dsh" ? { ...item, disabled: true } : item,
-    );
-  if (setting.key === "apiProvider" && project.resolvedAgent === "dsh")
-    field.options = [
-      { value: inheritValue, label: "全体の設定と同じ" },
-      ...providerOptions(providers),
-    ];
-  return field;
 }
 
 const fieldName = /^project\.(.+)\.([^.]+)$/;
@@ -157,14 +192,5 @@ export function projectPatch(
   const setting = projectSettings.find((entry) => entry.key === match?.[2]);
   if (!match || !setting || setting.key === "path") return null;
   const patch = { [setting.key]: setting.toPatch ? setting.toPatch(value) : value };
-  return {
-    id: match[1],
-    patch: (setting.key === "agent"
-      ? value === inheritValue
-        ? { agent: null }
-        : { ...patch, model: null, ...(value === "dsh" ? {} : { apiProvider: null }) }
-      : setting.key === "apiProvider"
-        ? { ...patch, model: null }
-        : patch) as ProjectPatch,
-  };
+  return { id: match[1], patch: patch as ProjectPatch };
 }

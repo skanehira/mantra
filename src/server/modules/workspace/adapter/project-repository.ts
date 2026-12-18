@@ -57,13 +57,17 @@ export function createProjectRepository(database: () => OpenedDatabase): Project
         .get(),
     settings({ removedAt: _removedAt, workspaceId: _workspaceId, ...project }) {
       const { sqlite } = database();
-      const { agent, apiProvider, model, ...rest } = project;
-      const resolved = resolveProjectAgent({ agent, apiProvider, model }, defaultAgent());
+      const { agent, apiProvider, model, modelApiProvider, ...rest } = project;
+      const resolved = resolveProjectAgent(
+        { agent, apiProvider, model, modelApiProvider },
+        defaultAgent(),
+      );
       return {
         ...rest,
         agent,
         apiProvider,
         model,
+        modelApiProvider,
         resolvedAgent: resolved.agent,
         resolvedApiProvider: resolved.apiProvider,
         resolvedModel: resolved.model,

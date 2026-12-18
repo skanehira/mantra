@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { agentSchema, apiProviderSchema } from "../agent";
+import type { ApiProvider } from "../agent";
+import { agentSchema, apiProviderSchema, modelIdSchema } from "../agent";
 
 import { workspaceIdSchema } from "./workspaces";
 
-const model = z.string().nullable();
+const model = modelIdSchema.nullable();
 const permissionMode = z.enum(["bypassPermissions", "acceptEdits", "default"]);
 
 export const projectRegistrationSchema = z.strictObject({
@@ -17,6 +18,10 @@ const projectSettingsFields = {
   apiProvider: apiProviderSchema.nullable(),
   model,
   permissionMode,
+};
+const projectReadFields = {
+  ...projectSettingsFields,
+  modelApiProvider: apiProviderSchema.nullable(),
 };
 
 const projectIdentity = z.object({
@@ -33,7 +38,7 @@ export const projectRegistrationResponseSchema = z.object({
 export const projectSettingsRevisionHeader = "x-sukuna-project-settings-revision";
 
 export const projectSettingsSchema = projectIdentity.extend({
-  ...projectSettingsFields,
+  ...projectReadFields,
   resolvedAgent: agentSchema,
   resolvedApiProvider: apiProviderSchema.nullable(),
   resolvedModel: model,
@@ -46,6 +51,8 @@ export const projectPatchSchema = z
     ...projectSettingsFields,
     expectedAgent: agentSchema.nullable(),
     expectedApiProvider: apiProviderSchema.nullable(),
+    expectedResolvedAgent: agentSchema,
+    expectedResolvedApiProvider: apiProviderSchema.nullable(),
     permissionMode: z
       .enum([
         "bypassPermissions",
@@ -82,7 +89,10 @@ export type ProjectRegistration = z.infer<typeof projectRegistrationSchema>;
 export type ProjectRegistered = z.infer<typeof projectRegistrationResponseSchema>;
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 export type ProjectPatchRequest = z.infer<typeof projectPatchSchema>;
-export type ProjectPatch = Omit<ProjectPatchRequest, "expectedAgent" | "expectedApiProvider">;
+export type ProjectPatch = Omit<
+  ProjectPatchRequest,
+  "expectedAgent" | "expectedApiProvider" | "expectedResolvedAgent" | "expectedResolvedApiProvider"
+> & { modelApiProvider?: ApiProvider | null };
 
 export const pathCandidatesSchema = z.object({
   entries: z.array(z.object({ name: z.string(), repository: z.boolean() })),

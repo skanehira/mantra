@@ -12,7 +12,7 @@ import {
 } from "../../../../shared/api/lessons";
 import { turnAgentSchema, type TurnAgent } from "../../../../shared/events";
 import type { ImprovementState } from "../../../../shared/settings/improvement";
-import type { Agent } from "../../../../shared/agent";
+import type { ApiProvider, Agent } from "../../../../shared/agent";
 import type { Origin } from "../../../../shared/events";
 
 export type LessonEvent = { seq: number; type: string; payload: unknown };
@@ -272,7 +272,7 @@ export type RecordedLesson = Lesson & { removed: boolean };
 
 export interface LessonRepository {
   enabled(): boolean;
-  agent(): Agent;
+  agentSettings(): { agent: Agent; apiProvider: ApiProvider | null; selectedModel: string | null };
   state(): ImprovementState;
   writeState(state: ImprovementState): void;
   conversationIds(parentId: string): string[];

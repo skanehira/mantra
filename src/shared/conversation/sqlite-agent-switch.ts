@@ -6,7 +6,7 @@ import type Database from "better-sqlite3";
 export function readAgentRevision(sqlite: Database.Database, id: string): number {
   const row = sqlite
     .prepare(
-      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type IN ('agent_changed','api_provider_changed') ORDER BY seq DESC LIMIT 1",
+      "SELECT seq FROM conversation_events WHERE conversation_id=? AND type IN ('agent_changed','api_provider_changed','model_changed') ORDER BY seq DESC LIMIT 1",
     )
     .get(id) as { seq: number } | undefined;
   return row?.seq ?? 0;

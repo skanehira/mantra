@@ -27,6 +27,17 @@ describe("部品のウィンドウの列の幅", () => {
     },
   );
 
+  it("折り返す列が最後でなければ、指定の幅と画面の幅の割合の小さいほうの幅のままになる", () => {
+    expect(
+      shown({ name: "usage-model", widths: [20, 36, 17, 17], wrap: [false, true, false, false] }),
+    ).toEqual([
+      "min(20rem, 19.1cqw)",
+      "min(36rem, 34.4cqw)",
+      "min(17rem, 16.2cqw)",
+      "min(17rem, 16.2cqw)",
+    ]);
+  });
+
   it("折り返さない行定義の列は、指定の幅と画面の幅の割合の小さいほうの幅のままになる", () => {
     expect(shown({ name: "action", widths: [1.4, 16, 0] })).toEqual([
       "min(1.4rem, 4.4cqw)",

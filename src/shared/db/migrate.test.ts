@@ -385,6 +385,8 @@ describe("マイグレーション", () => {
         { id: "n5", dismissed_at: null },
       ]);
       expect(sqlite.prepare("SELECT key, value FROM settings ORDER BY key").all()).toEqual([
+        { key: "default_agent", value: '"claude"' },
+        { key: "default_api_provider", value: '"default"' },
         { key: "theme", value: "dark" },
       ]);
       expect(
@@ -672,10 +674,12 @@ it("プロジェクトのエージェントを null にできるようにして�
     applyMigrations(opened.sqlite, migrations)._unsafeUnwrap();
 
     expect(
-      opened.sqlite.prepare("SELECT rowid, id, agent FROM projects ORDER BY rowid").all(),
+      opened.sqlite
+        .prepare("SELECT rowid, id, agent, api_provider FROM projects ORDER BY rowid")
+        .all(),
     ).toEqual([
-      { rowid: 1, id: "a", agent: "codex" },
-      { rowid: 2, id: "b", agent: "dsh" },
+      { rowid: 1, id: "a", agent: "codex", api_provider: null },
+      { rowid: 2, id: "b", agent: "claude", api_provider: "default" },
     ]);
     opened.sqlite.exec(
       "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('c', 'c', '/c', 'main', 'w')",
@@ -683,6 +687,143 @@ it("プロジェクトのエージェントを null にできるようにして�
     expect(opened.sqlite.prepare("SELECT agent FROM projects WHERE id = 'c'").get()).toEqual({
       agent: null,
     });
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});
+
+it("Claude の接続先とモデルの移行は、dsh の設定を Claude のデフォルトに移し、dsh 用の接続先とモデルを消し、有効なモデルを保つ", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const { sqlite } = opened;
+  try {
+    const before = migrations.findIndex(({ tag }) => tag.startsWith("0036_"));
+    expect(before).toBeGreaterThan(0);
+    applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0);
+      INSERT INTO projects (id, name, path, default_branch, agent, api_provider, model, workspace_id, settings_revision, removed_at) VALUES
+        ('p1', 'one', '/one', 'main', 'dsh', 'spark', 'deepseek-v4', 'w', 2, NULL),
+        ('p2', 'two', '/two', 'main', NULL, 'ollama-cloud', 'deepseek-v4', 'w', 0, NULL),
+        ('p3', 'three', '/three', 'main', 'claude', NULL, 'sonnet', 'w', 1, NULL),
+        ('p4', 'four', '/four', 'main', 'codex', NULL, 'gpt-6.2', 'w', 4, NULL),
+        ('p5', 'five', '/five', 'main', 'dsh', 'spark', 'old', 'w', 5, 10),
+        ('p6', 'six', '/six', 'main', NULL, NULL, 'sonnet', 'w', 6, NULL);
+      INSERT INTO settings (key, value) VALUES ('dsh.path', '"/tmp/dsh"'), ('default_agent', '"claude"'), ('default_api_provider', 'null'), ('default_model', '"opus"');
+      INSERT INTO conversations (id, project_id, kind, cwd, agent, api_provider) VALUES
+        ('c1', 'p1', 'chat', '/one', 'dsh', 'spark'),
+        ('c2', 'p1', 'chat', '/one', 'codex', NULL);
+      INSERT INTO completion_usage (id, agent, model, purpose, input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, cost_usd, created_at)
+        VALUES ('u1', 'claude', 'claude-x', 'title', 1, 2, 0, 0, 0.5, 10);
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+
+    expect(
+      sqlite
+        .prepare(
+          "SELECT id, agent, api_provider, model, model_api_provider, settings_revision FROM projects ORDER BY rowid",
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "p1",
+        agent: "claude",
+        api_provider: "default",
+        model: null,
+        model_api_provider: null,
+        settings_revision: 3,
+      },
+      {
+        id: "p2",
+        agent: null,
+        api_provider: null,
+        model: null,
+        model_api_provider: null,
+        settings_revision: 1,
+      },
+      {
+        id: "p3",
+        agent: "claude",
+        api_provider: null,
+        model: "sonnet",
+        model_api_provider: "default",
+        settings_revision: 1,
+      },
+      {
+        id: "p4",
+        agent: "codex",
+        api_provider: null,
+        model: "gpt-6.2",
+        model_api_provider: null,
+        settings_revision: 4,
+      },
+      {
+        id: "p5",
+        agent: "claude",
+        api_provider: "default",
+        model: null,
+        model_api_provider: null,
+        settings_revision: 6,
+      },
+      {
+        id: "p6",
+        agent: null,
+        api_provider: null,
+        model: "sonnet",
+        model_api_provider: "default",
+        settings_revision: 6,
+      },
+    ]);
+    expect(sqlite.prepare("SELECT key, value FROM settings ORDER BY key").all()).toEqual([
+      { key: "default_agent", value: '"claude"' },
+      { key: "default_api_provider", value: '"default"' },
+      { key: "default_model", value: '"opus"' },
+    ]);
+    expect(
+      sqlite
+        .prepare("SELECT id, agent, api_provider, model_override FROM conversations ORDER BY id")
+        .all(),
+    ).toEqual([
+      { id: "c1", agent: "dsh", api_provider: "spark", model_override: null },
+      { id: "c2", agent: "codex", api_provider: null, model_override: null },
+    ]);
+    expect(sqlite.prepare("SELECT id, api_provider, cost_usd FROM completion_usage").all()).toEqual(
+      [{ id: "u1", api_provider: null, cost_usd: 0.5 }],
+    );
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM subagent_usage").get()).toEqual({
+      count: 0,
+    });
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});
+
+it("全体のエージェントが未設定の移行では、登録中のプロジェクトの明示値の最多を選び、dsh なら Claude のデフォルトにする", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const { sqlite } = opened;
+  try {
+    const before = migrations.findIndex(({ tag }) => tag.startsWith("0036_"));
+    applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0);
+      INSERT INTO projects (id, name, path, default_branch, agent, api_provider, model, workspace_id) VALUES
+        ('a', 'a', '/a', 'main', 'dsh', 'spark', 'm', 'w'),
+        ('b', 'b', '/b', 'main', 'dsh', 'deepseek-cloud', 'm2', 'w'),
+        ('c', 'c', '/c', 'main', 'codex', NULL, 'gpt', 'w'),
+        ('d', 'd', '/d', 'main', 'claude', NULL, 'haiku', 'w');
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(
+      sqlite
+        .prepare("SELECT key, value FROM settings WHERE key LIKE 'default_%' ORDER BY key")
+        .all(),
+    ).toEqual([
+      { key: "default_agent", value: '"claude"' },
+      { key: "default_api_provider", value: '"default"' },
+    ]);
   } finally {
     opened.close();
     removeTempHome(home);

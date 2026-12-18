@@ -66,11 +66,27 @@ function fixture(
     },
     projects: async () => [],
     start: async () => ({ conversation: data.conversation }),
-    dshReady: async () => false,
-    dshModels: async () => ({ models: [], apiProviders: [] }),
-    switchAgent: async (_id, agent, revision, apiProvider) => ({
+    models: async () => ({ models: [], apiProviders: [] }),
+    projectSettings: async (projectId) => ({
+      id: projectId,
+      name: data.conversation.projectName,
+      path: data.conversation.cwd,
+      defaultBranch: "main",
+      permissionMode: "bypassPermissions",
+      agent: null,
+      apiProvider: null,
+      model: null,
+      modelApiProvider: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+      settingsRevision: 1,
+      stopTargetCount: 0,
+    }),
+    switchAgent: async (_id, agent, revision, apiProvider, modelOverride) => ({
       agent,
       apiProvider,
+      modelOverride,
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
@@ -1428,7 +1444,6 @@ it("次の番が出力なしで終わった場合、前の質問の送信確認�
           cache_creation_input_tokens: 0,
           cache_read_input_tokens: 0,
         },
-        cost_usd: 0,
         duration_ms: 0,
         permission_denials: 0,
       },
@@ -2229,7 +2244,6 @@ it("ツールの実行と結果のあいだに行を出さない記録が挟ま�
           cache_creation_input_tokens: 0,
           cache_read_input_tokens: 0,
         },
-        cost_usd: 0,
         duration_ms: 0,
         permission_denials: 0,
       },
@@ -4867,13 +4881,13 @@ it("古い表示の送信が競合すると送り先を読み直し、書きか�
     throw new ConversationApiError(
       409,
       "conflict",
-      "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+      "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
     );
   };
 
   const disconnect = f.session.connect();
   const draft = f.controller.options.prompt!()!;
-  await expect(draft.submit!(draft.initialText!)).rejects.toThrow(/エージェントが変更されました/);
+  await expect(draft.submit!(draft.initialText!)).rejects.toThrow(/AI の設定が変更されました/);
   disconnect();
 
   expect(submissions).toBe(1);
@@ -5909,21 +5923,4 @@ it("同じ会話を開き直すと記録番号を指定したキーでその差�
   onTestFinished(f.session.connect());
   await f.controller.run("conversation.diff.2", answerContext);
   expect(f.session.bodyLines().at(-1)?.text).toBe("26 +line26");
-});
-
-it("DeepSeek Harness に発言を届けて u を押すと取り消せない理由を出す", async () => {
-  const f = fixture();
-  f.data.conversation = { ...f.data.conversation, agent: "dsh", apiProvider: "spark" };
-  f.api.send = async () => ({ result: "delivered", queueItem: null, retractable: false });
-  await f.session.load();
-  const disconnect = f.session.connect();
-  try {
-    await f.controller.options.prompt!()!.submit!("そのまま続けて");
-    await f.controller.run("item.undo", answerContext);
-    expect(f.controller.snapshot().notice?.message).toBe(
-      "DeepSeek Harness の会話では発言を取り消せません。",
-    );
-  } finally {
-    disconnect();
-  }
 });

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { improvementAgent, improvementView } from "./improvement";
+import { improvementView } from "./improvement";
 
 it("進み具合を足す前に保存した回の状態は、進み具合を null として読み、ほかの項目を保つ", () => {
   const saved = {
@@ -14,12 +14,4 @@ it("進み具合を足す前に保存した回の状態は、進み具合を nul
     ...saved,
     progress: null,
   });
-});
-
-it("改善の AI のエージェントは、全体の値が DeepSeek Harness なら Claude Code にして、ほかは全体の値のままにする", () => {
-  expect([improvementAgent("dsh"), improvementAgent("codex"), improvementAgent("claude")]).toEqual([
-    "claude",
-    "codex",
-    "claude",
-  ]);
 });

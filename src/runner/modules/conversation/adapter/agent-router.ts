@@ -1,5 +1,5 @@
 import { err, ok } from "neverthrow";
-import type { ModelInfo, Agent } from "../../../../shared/agent";
+import type { Agent, AgentModels, ApiProvider } from "../../../../shared/agent";
 import type { AgentPort, CompleteParams, OpenParams } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import { systemClock } from "./system-clock";
@@ -7,61 +7,30 @@ import { systemClock } from "./system-clock";
 const modelCacheMs = 10 * 60_000;
 const modelTimeoutMs = 8_000;
 
-const unavailable = async () => err({ message: "DeepSeek Harness の実行はまだ使えません。" });
-export const unavailableDsh: AgentPort = {
-  open: () => ({
-    output: {
-      [Symbol.asyncIterator]: () => ({
-        next: async () => {
-          throw new Error("DeepSeek Harness の実行はまだ使えません。");
-        },
-      }),
-    },
-    send: () => {},
-    close: () => {},
-    interrupt: async () => {},
-    stopBackgroundTasks: async () => {},
-    commands: async () => [],
-    usageWindows: unavailable,
-  }),
-  models: unavailable,
-  complete: unavailable,
-  commands: unavailable,
-  fork: unavailable,
-};
-
 type ModelCache = {
-  path: string | null;
-  models?: ModelInfo[];
+  models?: AgentModels;
   expiresAt: number;
   pending?: ReturnType<AgentPort["models"]>;
 };
 
 export class AgentRouter implements AgentPort {
-  private readonly cache = new Map<Agent, ModelCache>();
-  private readonly dsh: AgentPort;
-  private readonly dshPath: () => string | null;
+  private readonly cache = new Map<string, ModelCache>();
   private readonly claude: AgentPort;
   private readonly codex: AgentPort;
   private readonly clock: Clock;
 
-  constructor(
-    claude: AgentPort,
-    codex: AgentPort,
-    clock: Clock = systemClock,
-    dsh: AgentPort = unavailableDsh,
-    dshPath: () => string | null = () => null,
-  ) {
+  constructor(claude: AgentPort, codex: AgentPort, clock: Clock = systemClock) {
     this.claude = claude;
     this.codex = codex;
     this.clock = clock;
-    this.dsh = dsh;
-    this.dshPath = dshPath;
   }
 
   private port(agent: Agent): AgentPort {
-    if (agent === "dsh") return this.dsh;
     return agent === "claude" ? this.claude : this.codex;
+  }
+
+  get subagentHistory() {
+    return this.claude.subagentHistory ?? this.codex.subagentHistory;
   }
 
   supportsTimelineReminders(agent: Agent) {
@@ -84,18 +53,12 @@ export class AgentRouter implements AgentPort {
     return this.port(params.agent).commands(params);
   }
 
-  cachedDshModels() {
-    const cache = this.cache.get("dsh");
-    if (cache?.path === this.dshPath() && cache.expiresAt > this.clock.now()) return cache.models;
-    return undefined;
-  }
-
-  async models(agent: Agent) {
-    if (agent === "claude") return this.claude.models(agent);
-    const path = agent === "dsh" ? this.dshPath() : null;
-    const previous = this.cache.get(agent);
-    const cache: ModelCache = previous?.path === path ? previous : { path, expiresAt: 0 };
-    this.cache.set(agent, cache);
+  async models(agent: Agent, apiProvider?: ApiProvider) {
+    if (agent === "claude") return this.claude.models(agent, apiProvider);
+    const key = agent;
+    const previous = this.cache.get(key);
+    const cache: ModelCache = previous ?? { expiresAt: 0 };
+    this.cache.set(key, cache);
     if (cache.models && cache.expiresAt > this.clock.now()) return ok(cache.models);
     cache.pending ??= this.loadModels(agent, cache).finally(() => {
       delete cache.pending;
@@ -115,7 +78,7 @@ export class AgentRouter implements AgentPort {
       const result = await Promise.race([this.port(agent).models(agent), deadline]);
       if (result.isOk()) {
         cache.models = result.value;
-        cache.expiresAt = this.clock.now() + (agent === "dsh" ? 60_000 : modelCacheMs);
+        cache.expiresAt = this.clock.now() + modelCacheMs;
       }
       return result;
     } catch (error) {

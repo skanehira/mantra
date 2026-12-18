@@ -3,7 +3,7 @@ import type { Result } from "neverthrow";
 import type { z } from "zod";
 import type { questionsSchema } from "../../../../shared/events";
 
-import type { ModelInfo, Agent, ApiProvider } from "../../../../shared/agent";
+import type { Agent, AgentModels, ApiProvider } from "../../../../shared/agent";
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {
@@ -64,6 +64,7 @@ export type CompleteParams = {
   agent: Agent;
   apiProvider: ApiProvider | null;
   model: "small" | "medium" | "large";
+  selectedModel: string | null;
   system: string;
   prompt: string;
   title: string;
@@ -75,8 +76,19 @@ export type Completion = {
   text: string;
   model: string | null;
   usage: TokenUsage;
-  costUsd: number | null;
 };
+export type SavedSubagentMessage = {
+  messageId: string;
+  model: string | null;
+  usage: TokenUsage | null;
+};
+export interface SubagentHistory {
+  read(
+    sessionId: string,
+    taskId: string,
+    cwd?: string | null,
+  ): Promise<Result<SavedSubagentMessage[], AgentError>>;
+}
 export type Command = { name: string; description: string };
 export interface AgentPort {
   supportsTimelineReminders?(agent: Agent): boolean;
@@ -94,9 +106,12 @@ export interface AgentPort {
   commands(params: {
     cwd: string;
     agent: Agent;
+    apiProvider: ApiProvider | null;
+    model: string | null;
     harness?: AgentHarness;
   }): Promise<Result<Command[], AgentError>>;
-  models(agent: Agent): Promise<Result<ModelInfo[], AgentError>>;
+  models(agent: Agent, apiProvider?: ApiProvider): Promise<Result<AgentModels, AgentError>>;
+  subagentHistory?: SubagentHistory;
 }
 export interface AgentSession {
   readonly output: AsyncIterable<AgentOutput>;
@@ -107,10 +122,6 @@ export interface AgentSession {
     uuid?: string;
     additionalContext?: string;
   }): void;
-  setApiProvider?(
-    apiProvider: ApiProvider,
-    model: string | null,
-  ): Promise<Result<void, AgentError>>;
   initialized?(): Promise<Result<void, AgentError>>;
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;
@@ -127,7 +138,11 @@ type ObservedUsageWindows = {
   observation?: number;
 };
 export type UsageWindowsAnswer = ObservedUsageWindows & { available: boolean };
-export type SubagentTokens = TokenUsage & { agent: Exclude<Agent, "dsh"> };
+export type SubagentTokens = TokenUsage & {
+  agent: "codex";
+  apiProvider: null;
+  model: string | null;
+};
 export type TokenUsage = {
   inputTokens: number;
   outputTokens: number;
@@ -166,9 +181,19 @@ export type AgentOutput =
       pluginErrors: { path: string | null; message: string }[];
     }
   | { kind: "text_delta"; text: string; parentToolUseId: string | null }
-  | { kind: "message_start"; parentToolUseId: string | null }
+  | {
+      kind: "message_start";
+      parentToolUseId: string | null;
+      messageId?: string;
+      model?: string | null;
+    }
   | { kind: "output_chars"; characters: number; parentToolUseId: string | null }
-  | { kind: "message_usage"; outputTokens: number; parentToolUseId: string | null }
+  | {
+      kind: "message_usage";
+      outputTokens: number;
+      parentToolUseId: string | null;
+      usage?: TokenUsage;
+    }
   | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null }
   | { kind: "context_usage"; model: string; tokens: number }
   | { kind: "effort"; level: string | null }
@@ -224,12 +249,7 @@ export type AgentOutput =
       subagentType: string | null;
       prompt: string | null;
     }
-  | {
-      kind: "subagent_usage";
-      parentToolUseId: string;
-      messageId: string;
-      tokens: TokenUsage;
-    }
+  | { kind: "subagent_message"; parentToolUseId: string; messageId: string | null }
   | {
       kind: "subagent_ended";
       tokens?: SubagentTokens;
@@ -238,14 +258,15 @@ export type AgentOutput =
       runId: string | null;
       status: "completed" | "failed" | "stopped";
       summary: string;
-      usage: { totalTokens: number; toolUses: number; durationMs: number } | null;
+      usage: { toolUses: number; durationMs: number } | null;
     }
   | {
       kind: "turn_end";
       subtype: string;
       localOnly?: true;
       usage: TokenUsage;
-      costUsd: number | null;
+      model: string | null;
+      usageByModel?: (TokenUsage & { model: string | null })[];
       durationMs: number;
       apiDurationMs: number;
       contextWindows: Record<string, number>;
@@ -257,8 +278,15 @@ export type AgentOutput =
     };
 
 export interface CommandCache {
-  remember(conversationId: string, projectId: string, agent: Agent, commands: Command[]): void;
+  remember(
+    conversationId: string,
+    key: { projectId: string; agent: Agent; apiProvider: ApiProvider | null; model: string | null },
+    commands: Command[],
+  ): void;
   clear(): void;
   forget(conversationId: string): void;
-  read(conversationId: string, projectId: string, agent: Agent): Command[] | undefined;
+  read(
+    conversationId: string,
+    key: { projectId: string; agent: Agent; apiProvider: ApiProvider | null; model: string | null },
+  ): Command[] | undefined;
 }

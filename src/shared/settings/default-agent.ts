@@ -3,8 +3,8 @@ import {
   agentSchema,
   apiProviderSchema,
   defaultAgentFromProjects,
-  type Agent,
   type DefaultAgentValues,
+  type LegacyAgent,
 } from "../agent";
 
 export const defaultAgentKeys = {
@@ -30,13 +30,13 @@ export type DefaultAgentInput = z.infer<typeof defaultAgentInputSchema>;
 
 export function defaultAgentRead(
   values: ReadonlyMap<string, unknown>,
-  storedProjectAgents: readonly (Agent | null)[] = [],
+  storedProjectAgents: readonly (LegacyAgent | null)[] = [],
 ): DefaultAgentValues {
   const agent =
     agentSchema.safeParse(values.get(defaultAgentKeys.agent)).data ??
     defaultAgentFromProjects(storedProjectAgents);
-  const apiProvider =
-    apiProviderSchema.safeParse(values.get(defaultAgentKeys.apiProvider)).data ?? null;
+  const parsedProvider = apiProviderSchema.safeParse(values.get(defaultAgentKeys.apiProvider)).data;
+  const apiProvider = agent === "codex" ? null : (parsedProvider ?? "default");
   const rawModel = values.get(defaultAgentKeys.model);
   const model = rawModel === "" ? null : (defaultModelSchema.safeParse(rawModel).data ?? null);
   return { agent, apiProvider, model };

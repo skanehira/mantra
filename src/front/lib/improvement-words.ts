@@ -92,7 +92,7 @@ export const directionText: Record<Lesson["direction"], string> = {
   excess: "しなくてよいことをした (やりすぎだった)",
   none: "",
 };
-export { agentNames as agentName } from "../../shared/agent";
+export { legacyAgentNames as agentName } from "../../shared/agent";
 
 export function fileChange(file: DiffFile) {
   const lines = file.hunks.flatMap((hunk) => hunk.lines);

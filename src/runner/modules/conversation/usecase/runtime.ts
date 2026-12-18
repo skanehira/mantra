@@ -1,4 +1,5 @@
-import { agentNames } from "../../../../shared/agent";
+import { agentNames, type ApiProvider } from "../../../../shared/agent";
+import { SubagentUsageRecorder } from "./record-subagent-usage";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
 import { TimelineReminders } from "./timeline-reminders";
@@ -73,7 +74,6 @@ import {
   type BackgroundTasksRecord,
 } from "../domain/background-tasks";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
-import { rememberUsage, takeTokens, type SubagentUsage } from "../domain/subagent-tokens";
 import { outputEvents, subagentEvent, toolResultEvents } from "../domain/event-mapping";
 import {
   startsAssistantResponse,
@@ -132,7 +132,7 @@ type ConversationPart =
   | "pull_requests"
   | "timeline"
   | "title";
-import { agentPrompt, restartDirectory, switchAgent } from "./switch-agent";
+import { agentPrompt, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
 
 export type RuntimeOptions = {
@@ -230,6 +230,17 @@ type BackgroundPlan = {
 };
 
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
+type SubagentStart = {
+  startSeq: number;
+  runId: string | null;
+  toolUseId: string | null;
+  agentToolUseId: string | null;
+  background: boolean;
+  sessionId: string | null;
+  cwd: string;
+  apiProvider: ApiProvider | null;
+  messageIds: Set<string>;
+};
 type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
@@ -263,8 +274,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   retracting?: number;
   awaitingRebuildResult: boolean;
   initialized: boolean;
-  actualModel?: string;
-  subagentUsage: SubagentUsage;
+  subagentStarts: Map<string, SubagentStart[]>;
   contextUsage?: ContextUsage | null;
   effort?: string | null;
   harness: (AgentHarness & { commit: string }) | null;
@@ -304,6 +314,7 @@ export class ConversationRuntime {
   options: RuntimeOptions;
   private usageWindows: UsageWindowsDeps;
   private usageQuery: UsageWindowsQuery;
+  private subagentUsage: SubagentUsageRecorder;
   constructor(options: RuntimeOptions) {
     this.options = options;
     this.store = options.store;
@@ -320,6 +331,13 @@ export class ConversationRuntime {
     this.releases = new ReleaseReservations(this, (conversationId) =>
       this.signal({ type: "conversationClosed", conversationId }),
     );
+    this.subagentUsage = new SubagentUsageRecorder({
+      store: options.store,
+      history: () => this.options.agent.subagentHistory,
+      clock: options.clock,
+      warn: (message, error) => this.log("", message, error),
+    });
+    this.subagentUsage.recover();
   }
   subscribe(listener: (signal: RuntimeSignal) => void | Promise<void>): () => void {
     this.listeners.add(listener);
@@ -746,8 +764,8 @@ export class ConversationRuntime {
       reports,
       reminders,
       cwd: c.cwd,
-      agent: c.agent,
-      apiProvider: c.apiProvider,
+      agent: settings.agent,
+      apiProvider: settings.apiProvider,
       model: settings.model,
       permissionMode: settings.permissionMode,
       worktreeId,
@@ -765,7 +783,7 @@ export class ConversationRuntime {
       streamEnded: false,
       turnActive: false,
       turnWaiters: [],
-      subagentUsage: [],
+      subagentStarts: new Map(),
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
@@ -964,18 +982,7 @@ export class ConversationRuntime {
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
         const { includeQueued, queued, inputs, text, images, missingImages } = prepared.value;
-        const cwd = acceptance?.workspace?.path ?? c.cwd;
-        const from = restartDirectory(c, cwd);
-        const restart: ConversationEvent[] = from
-          ? [{ type: "session_restarted", payload: { from_cwd: from, to_cwd: cwd } }]
-          : [];
-        const prompt = agentPrompt(
-          this,
-          c,
-          text,
-          !!from,
-          newConversation?.agent === "dsh" ? newConversation.parentConversationId : null,
-        );
+        const prompt = agentPrompt(this, c, text, false, null);
         if (prompt.isErr()) return err(prompt.error);
         const hasStructuredComments = inputs.some((entry) => entry.timelineComments !== undefined);
         const legacyTexts = legacyDeliveryTexts(inputs);
@@ -1048,16 +1055,15 @@ export class ConversationRuntime {
         try {
           records = this.record(
             id,
-            [...(acceptance?.events ?? []), ...restart, ...(deferred ? [] : [event])],
+            [...(acceptance?.events ?? []), ...(deferred ? [] : [event])],
             () => {
               if (newConversation) createConversation(this.store, newConversation);
               acceptance?.before?.();
-              if (from) this.store.forgetSession(id, true);
               if (options.reopensAfterAcceptance)
                 resumeClosedAt = this.store.get(id)?.closedAt ?? null;
               try {
                 execution =
-                  from || newConversation || acceptance?.workspace
+                  newConversation || acceptance?.workspace
                     ? this.store.withWorkspace(id, (actualId) =>
                         this.execution(this.store.get(id) ?? c, actualId),
                       )
@@ -1071,10 +1077,7 @@ export class ConversationRuntime {
                 if (queued.length) this.store.dequeue(id);
               } else {
                 const seq =
-                  (this.store.get(id)?.lastSeq ?? 0) +
-                  (acceptance?.events.length ?? 0) +
-                  restart.length +
-                  1;
+                  (this.store.get(id)?.lastSeq ?? 0) + (acceptance?.events.length ?? 0) + 1;
                 if (includeQueued) this.store.dequeue(id, seq);
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
               }
@@ -1646,7 +1649,6 @@ export class ConversationRuntime {
       this.store.transaction(() => this.store.session(id, output.sessionId));
       recordInitStatusLine(this.statusLineDeps, id, output, sessionSaved);
       this.checkHarness(id, execution, output);
-      execution.actualModel = output.model;
       execution.initialized = true;
       void this.rememberLiveCommands(id, execution).catch((error: unknown) =>
         this.log(id, "スキルの一覧を取れませんでした。", error),
@@ -1669,8 +1671,8 @@ export class ConversationRuntime {
       execution.assistantError = output;
       return;
     }
-    if (output.kind === "subagent_usage") {
-      execution.subagentUsage = rememberUsage(execution.subagentUsage, output);
+    if (output.kind === "subagent_message") {
+      this.rememberSubagentMessage(execution, output);
       return;
     }
     if (output.kind === "context_usage") {
@@ -1682,15 +1684,20 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "usage_windows") {
+      if (execution.agent === "claude" && execution.apiProvider !== "default") return;
       recordUsageWindowsEvent(this.usageWindows, execution.agent, output);
       return;
     }
     if (output.kind === "rate_limit") {
+      if (execution.agent === "claude" && execution.apiProvider !== "default") return;
       execution.rate = output;
-      if (execution.agent === "claude")
+      if (execution.agent === "claude") {
         recordRateLimit(this.store, output, this.options.clock.now());
-      recordRateLimitWindow(this.usageWindows, execution.agent, output);
-      this.log(id, JSON.stringify(output.raw));
+        recordRateLimitWindow(this.usageWindows, execution.agent, output);
+        this.log(id, JSON.stringify(output.raw));
+      } else {
+        recordRateLimitWindow(this.usageWindows, execution.agent, output);
+      }
       return;
     }
     if (output.kind === "turn_end") {
@@ -1766,9 +1773,11 @@ export class ConversationRuntime {
         effort: execution.effort,
       });
       execution.contextUsage = null;
-      void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
-        this.options.warn?.({ conversationId: id }, message, error),
-      );
+      if (!(execution.agent === "claude" && execution.apiProvider !== "default"))
+        void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
+          this.options.warn?.({ conversationId: id }, message, error),
+        );
+      this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)
         this.signal({
@@ -1778,10 +1787,7 @@ export class ConversationRuntime {
           endSeq: end.seq,
           subtype: output.subtype,
         });
-      this.log(
-        id,
-        `番が終わりました: ${output.subtype}; cost_usd=${output.costUsd}; duration_ms=${output.durationMs}`,
-      );
+      this.log(id, `番が終わりました: ${output.subtype}; duration_ms=${output.durationMs}`);
       const intent = execution.intent;
       const finishedSeq = execution.startSeq;
       const reopening = execution.reopening;
@@ -1832,15 +1838,29 @@ export class ConversationRuntime {
       this.recordSubagent(id, execution, output);
       return;
     }
-    this.recordAssistantOutput(
-      id,
-      execution,
-      output.kind === "tool_result"
-        ? toolResultEvents(output, (image) =>
-            this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image),
-          )
-        : outputEvents(output),
-    );
+    if (output.kind === "tool_result") {
+      const events = toolResultEvents(output, (image) =>
+        this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image),
+      );
+      const matched = this.subagentStartsForTool(execution, output.toolUseId);
+      const completed: { start: SubagentStart; endSeq: number }[] = [];
+      this.recordAssistantOutput(id, execution, events, (recorded) => {
+        const result = recorded.find((event) => event.type === "tool_result");
+        if (!result) return;
+        for (const start of matched) {
+          this.createSubagentRow(id, execution, start, result.seq);
+          completed.push({ start, endSeq: result.seq });
+        }
+      });
+      this.removeSubagentStarts(
+        execution,
+        completed.map((entry) => entry.start),
+      );
+      for (const entry of completed)
+        this.subagentUsage.ended(id, entry.start.startSeq, entry.endSeq);
+      return;
+    }
+    this.recordAssistantOutput(id, execution, outputEvents(output));
   }
   private checkHarness(
     id: string,
@@ -1878,7 +1898,7 @@ export class ConversationRuntime {
               agent: {
                 agent: execution.agent,
                 apiProvider: execution.apiProvider,
-                model: execution.actualModel ?? null,
+                model: output.model ?? null,
                 effort: execution.effort ?? null,
               },
               ...(inputSeq === undefined ? {} : { input_seq: inputSeq }),
@@ -1900,6 +1920,59 @@ export class ConversationRuntime {
   private get statusLineDeps() {
     return { store: this.store, changed: (id: string) => this.partsChanged(id, ["status_line"]) };
   }
+  private rememberSubagentMessage(
+    execution: Execution,
+    output: Extract<AgentOutput, { kind: "subagent_message" }>,
+  ): void {
+    if (output.messageId === null) return;
+    for (const starts of execution.subagentStarts.values())
+      for (const start of starts)
+        if (
+          start.toolUseId === output.parentToolUseId ||
+          start.agentToolUseId === output.parentToolUseId
+        )
+          start.messageIds.add(output.messageId);
+  }
+  private createSubagentRow(
+    id: string,
+    execution: Execution,
+    start: SubagentStart,
+    endSeq: number,
+  ): void {
+    if (execution.agent !== "claude") return;
+    const messageIds = [...start.messageIds];
+    const retrievable = start.sessionId !== null && messageIds.length > 0;
+    this.store.createSubagentUsage({
+      conversationId: id,
+      startSeq: start.startSeq,
+      endSeq,
+      apiProvider: start.apiProvider,
+      usageByModel: null,
+      sessionId: retrievable ? start.sessionId : null,
+      cwd: retrievable ? start.cwd : null,
+      messageIds: retrievable ? messageIds : null,
+    });
+  }
+  private subagentStartsForTool(execution: Execution, toolUseId: string): SubagentStart[] {
+    const matched: SubagentStart[] = [];
+    for (const starts of execution.subagentStarts.values())
+      for (const start of starts)
+        if (
+          !start.background &&
+          (start.toolUseId === toolUseId || start.agentToolUseId === toolUseId)
+        )
+          matched.push(start);
+    return matched;
+  }
+  private removeSubagentStarts(execution: Execution, starts: readonly SubagentStart[]): void {
+    if (starts.length === 0) return;
+    const removed = new Set(starts);
+    for (const [taskId, active] of execution.subagentStarts) {
+      const kept = active.filter((entry) => !removed.has(entry));
+      if (kept.length) execution.subagentStarts.set(taskId, kept);
+      else execution.subagentStarts.delete(taskId);
+    }
+  }
   private recordSubagent(
     id: string,
     execution: Execution,
@@ -1909,10 +1982,29 @@ export class ConversationRuntime {
     const start = starts.at(-1);
     if (output.kind === "subagent_ended") {
       if (!start) return;
-      const usage = output.tokens ? undefined : takeTokens(execution.subagentUsage, start);
-      if (usage?.tokens) output = { ...output, tokens: usage.tokens };
-      const recorded = this.record(id, [subagentEvent(output, start.agentToolUseId)]);
-      if (usage && recorded.length > 0) execution.subagentUsage = usage.remaining;
+      const active = execution.subagentStarts.get(output.taskId) ?? [];
+      const index =
+        output.runId === null
+          ? active.length - 1
+          : active.findLastIndex((entry) => entry.runId === output.runId);
+      const matched = index >= 0 ? active[index] : active.at(-1);
+      let ended: { seq: number } | undefined;
+      this.record(
+        id,
+        [subagentEvent(output, start.agentToolUseId)],
+        undefined,
+        undefined,
+        (records) => {
+          const end = records.find((record) => record.type === "subagent_ended");
+          if (!end || !matched) return;
+          ended = end;
+          this.createSubagentRow(id, execution, matched, end.seq);
+        },
+      );
+      if (ended && matched) {
+        this.removeSubagentStarts(execution, [matched]);
+        this.subagentUsage.ended(id, matched.startSeq, ended.seq);
+      }
       return;
     }
     const agent =
@@ -1929,8 +2021,23 @@ export class ConversationRuntime {
         parentTaskId: null,
       });
     const recorded = this.record(id, [subagentEvent(output, agent)]);
-    if (start && recorded.length > 0)
-      execution.subagentUsage = takeTokens(execution.subagentUsage, start).remaining;
+    const startRecord = recorded.find((record) => record.type === "subagent_started");
+    if (startRecord) {
+      const conversation = this.store.get(id);
+      const list = execution.subagentStarts.get(output.taskId) ?? [];
+      list.push({
+        startSeq: startRecord.seq,
+        runId: output.runId,
+        toolUseId: output.toolUseId,
+        agentToolUseId: agent,
+        background: output.background,
+        sessionId: conversation?.sessionId ?? null,
+        cwd: execution.cwd,
+        apiProvider: execution.apiProvider,
+        messageIds: new Set(),
+      });
+      execution.subagentStarts.set(output.taskId, list);
+    }
   }
   private countOutputTokens(id: string, output: CountedOutput): void {
     const previous = this.outputTokens.get(id) ?? emptyOutputTokens;
@@ -1949,14 +2056,19 @@ export class ConversationRuntime {
     this.log(id, "ツールの結果の画像を保存できませんでした。", written.error.message);
     return null;
   }
-  private recordAssistantOutput(id: string, execution: Execution, events: ConversationEvent[]) {
+  private recordAssistantOutput(
+    id: string,
+    execution: Execution,
+    events: ConversationEvent[],
+    beforeCommit?: (recorded: readonly StoredEvent[]) => void,
+  ) {
     if (
       !execution.turnActive ||
       execution.responseStarted ||
       execution.inputOrigin === "answer_text" ||
       !events.some((event) => startsAssistantResponse(event.type))
     ) {
-      this.record(id, events);
+      this.record(id, events, undefined, undefined, beforeCommit);
       return;
     }
 
@@ -1965,9 +2077,19 @@ export class ConversationRuntime {
     this.record(id, events, undefined, undefined, (recorded) => {
       started = recorded.some((event) => startsAssistantResponse(event.type));
       if (started) answersChanged = this.store.clearQuestionsBefore(id, execution.startSeq);
+      beforeCommit?.(recorded);
     });
     execution.responseStarted = started;
     if (answersChanged) this.partsChanged(id, ["answers"]);
+  }
+  private commandKey(conversation: Conversation) {
+    const settings = this.runOptions.projectSettings(conversation);
+    return {
+      projectId: conversation.projectId,
+      agent: settings.agent,
+      apiProvider: settings.apiProvider,
+      model: settings.model,
+    };
   }
   private async rememberLiveCommands(
     id: string,
@@ -1975,11 +2097,11 @@ export class ConversationRuntime {
   ): Promise<Command[] | undefined> {
     const conversation = this.store.get(id);
     if (!conversation) return undefined;
-    const { projectId, agent } = conversation;
+    const key = this.commandKey(conversation);
     const commands = await execution.session.commands();
     if (execution.streamEnded || this.executions.get(id) !== execution) return undefined;
     if (execution.harnessGeneration === this.harnessGeneration)
-      this.options.commands?.remember(id, projectId, agent, commands);
+      this.options.commands?.remember(id, key, commands);
     return commands;
   }
   harnessChanged(): void {
@@ -1989,8 +2111,9 @@ export class ConversationRuntime {
   async commands(id: string): Promise<Result<CommandsResult, CommandsError>> {
     const conversation = this.store.get(id);
     if (!conversation) return err({ code: "not_found", message: "会話がありません。" });
-    const { projectId, agent } = conversation;
-    const projectKey = `${agent}:${projectId}`;
+    const { agent } = conversation;
+    const key = this.commandKey(conversation);
+    const projectKey = JSON.stringify(key);
     const execution = this.executions.get(id);
     if (execution?.initialized && !execution.streamEnded) {
       const live = await this.rememberLiveCommands(id, execution).catch((error: unknown) => {
@@ -1999,7 +2122,7 @@ export class ConversationRuntime {
       });
       if (live) return ok({ commands: live, loading: false });
     }
-    const remembered = this.options.commands?.read(id, projectId, agent);
+    const remembered = this.options.commands?.read(id, key);
     if (remembered) return ok({ commands: remembered, loading: false });
     const failure = this.commandFailures.get(projectKey);
     if (failure !== undefined) {
@@ -2017,6 +2140,8 @@ export class ConversationRuntime {
           this.options.agent.commands({
             cwd: conversation.cwd,
             agent,
+            apiProvider: key.apiProvider,
+            model: key.model,
             ...(lease ? { harness: lease.harness } : {}),
           }),
         )
@@ -2025,7 +2150,7 @@ export class ConversationRuntime {
         )
         .then((result) => {
           if (generation !== this.harnessGeneration) return;
-          if (result.isOk()) this.options.commands?.remember(id, projectId, agent, result.value);
+          if (result.isOk()) this.options.commands?.remember(id, key, result.value);
           else this.commandFailures.set(projectKey, result.error.message);
         })
         .finally(() => {
@@ -2212,6 +2337,7 @@ export class ConversationRuntime {
   async shutdown(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    this.subagentUsage.close();
     this.timers.clear();
     for (const entry of this.background.values()) entry.cancelTimer?.();
     this.background.clear();
