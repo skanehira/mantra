@@ -139,7 +139,6 @@ function AppStatusRow({ services }: { services: PhoneConversationServices }) {
   return (
     <StatusRow
       connected={connected}
-      working={null}
       text={formatStatusLine({ conversation: null, ...usage, now })}
     />
   );

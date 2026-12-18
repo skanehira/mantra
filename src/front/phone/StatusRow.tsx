@@ -1,20 +1,12 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore } from "react";
 import { turnProgress } from "../../shared/activity/last-action";
 import { WorkingLine, type MotionPreference, type Schedule } from "../components/working-line";
 import type { ConversationStore } from "../lib/conversation/conversation-store";
 import type { StatusLineElement } from "../lib/status-line/format";
 import { Sheet } from "./parts";
 
-export function StatusRow({
-  connected,
-  working,
-  text,
-}: {
-  connected: boolean;
-  working: ReactNode;
-  text: string;
-}) {
-  if (connected && !working && !text) return null;
+export function StatusRow({ connected, text }: { connected: boolean; text: string }) {
+  if (connected && !text) return null;
   return (
     <div
       role="status"
@@ -22,9 +14,6 @@ export function StatusRow({
       className="flex h-6 shrink-0 items-center gap-2 overflow-hidden border-t border-line bg-ground px-3 text-xs"
     >
       {connected ? null : <span className="shrink-0 font-bold text-wait">つながりません</span>}
-      {working ? (
-        <span className="shrink-0 whitespace-nowrap text-doing tabular-nums">{working}</span>
-      ) : null}
       {text ? (
         <span className="min-w-0 truncate whitespace-nowrap font-mono text-muted">{text}</span>
       ) : null}
@@ -51,20 +40,22 @@ export function ConversationWorking({
   if (data?.conversation.runState !== "working") return null;
   const turn = turnProgress(store.events);
   return (
-    <WorkingLine
-      status={{
-        action: turn.action,
-        turnStartedAt: turn.startedAt,
-        outputTokens: signals.outputTokens,
-        samples: signals.samples,
-        heldRate: signals.heldRate,
-        online: signals.online,
-        stage,
-      }}
-      still={reduced || !signals.online}
-      now={now}
-      schedule={schedule}
-    />
+    <span aria-label="作業中の状況" aria-live="off" className="tabular-nums text-doing">
+      <WorkingLine
+        status={{
+          action: turn.action,
+          turnStartedAt: turn.startedAt,
+          outputTokens: signals.outputTokens,
+          samples: signals.samples,
+          heldRate: signals.heldRate,
+          online: signals.online,
+          stage,
+        }}
+        still={reduced || !signals.online}
+        now={now}
+        schedule={schedule}
+      />
+    </span>
   );
 }
 

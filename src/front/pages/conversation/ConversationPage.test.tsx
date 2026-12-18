@@ -19,6 +19,7 @@ import { board, card, inboxFixture, pageOptions } from "../../lib/inbox.test-sup
 import { InboxPage } from "../inbox";
 import { Tree } from "../../components/tree";
 import { Buffer } from "../../buffer/Buffer";
+import { bufferField } from "../../buffer/state";
 import { conversationActionHelp } from "../../lib/conversation/keymap";
 import { Layout } from "../../buffer/Layout";
 import { ConversationSession, type ConversationEnvironment } from "../../lib/conversation/session";
@@ -4779,4 +4780,124 @@ it("会話の許可を押してから離すまでに同じ依頼が再配信さ�
     fireEvent.click(button());
   });
   expect(permission.mock.calls).toEqual([["c1", "a", "allow"]]);
+});
+
+describe("作業中の表示の置き場所", () => {
+  const reply = (seq: number, text: string): Event => ({
+    seq,
+    createdAt: seq,
+    type: "assistant_text",
+    payload: { text, parent_tool_use_id: null },
+  });
+  const queued = (id: string, text: string, position: number): Snapshot["queue"][number] => ({
+    id,
+    text,
+    images: [],
+    position,
+    stockItemId: null,
+    clientId: null,
+    createdAt: position,
+  });
+  async function mountWorking(events: Event[], queue: Snapshot["queue"] = []) {
+    const data = structuredClone(snapshot);
+    data.conversation.runState = "working";
+    data.conversation.lastSeq = events.at(-1)?.seq ?? 0;
+    data.queue = queue;
+    const api = fakeApi({
+      get: async () => structuredClone(data),
+      events: async (_id, after) => ({
+        events: events.filter((event) => event.seq > after),
+        lastSeq: data.conversation.lastSeq,
+        hasMore: false,
+      }),
+    });
+    return mount(api, events);
+  }
+  const host = () =>
+    within(screen.getByRole("region", { name: "会話: 予約 API" }))
+      .getByLabelText("作業中の状況")
+      .closest<HTMLElement>(".cm-working")!;
+  const lines = () => [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+  const lineWith = (text: string) => lines().find((line) => line.textContent === text)!;
+
+  it("（US-078）AI が作業中のあいだ、作業中の表示は会話の本文の末尾の最後の行のすぐ下に出て、ステータス行には出ない", async () => {
+    await mountWorking([reply(1, "最後の行")]);
+
+    const working = host();
+    const linesBefore = lines().map((line) => line.textContent);
+    expect({
+      previous: working.previousElementSibling?.textContent,
+      next: working.nextElementSibling,
+      inLines: linesBefore.some((text) => text?.includes("考え中")),
+      status: screen.getByRole("status").querySelector('[aria-label="作業中の状況"]'),
+      bufferLines: main()
+        .state.field(bufferField)
+        .lines.some((line) => line.text.includes("考え中")),
+    }).toEqual({
+      previous: "最後の行",
+      next: null,
+      inLines: false,
+      status: null,
+      bufferLines: false,
+    });
+  });
+
+  it("（US-078）AI がまだ何も出力していない番では、作業中の表示は最後の行 (開発者の発言) のすぐ下に出る", async () => {
+    await mountWorking([
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "実装して", images: [], origin: "developer" },
+      },
+    ]);
+
+    expect(host().previousElementSibling?.textContent).toBe("実装して");
+  });
+
+  it("（US-078）AI が出力を書き進めると、作業中の表示は新しい最後の行のすぐ下に移り、届く前の指示の行はその下に残る", async () => {
+    const { session } = await mountWorking(
+      [reply(1, "最初の行")],
+      [queued("q1", "BOM 付きのときも確かめて", 1)],
+    );
+    const queue = lineWith("届く前の指示: BOM 付きのときも確かめて");
+    expect({
+      previous: host().previousElementSibling?.textContent,
+      next: host().nextElementSibling?.textContent,
+      color: getComputedStyle(queue).color,
+      queueClass: queue.className,
+    }).toEqual({
+      previous: "最初の行",
+      next: "届く前の指示: BOM 付きのときも確かめて",
+      color: "var(--color-muted)",
+      queueClass: expect.stringContaining("cm-kind-queued"),
+    });
+
+    await act(async () => {
+      session.receiveEvent(reply(2, "次の行"));
+      await flush();
+    });
+
+    expect({
+      previous: host().previousElementSibling?.textContent,
+      next: host().nextElementSibling?.textContent,
+    }).toEqual({
+      previous: "次の行",
+      next: "届く前の指示: BOM 付きのときも確かめて",
+    });
+  });
+
+  it("（US-078）末尾について行くとき、カーソルは最後に置ける行に残り、作業中の表示には乗らない", async () => {
+    const { session, controller } = await mountWorking([reply(1, "最初の行")]);
+    key(main(), "G");
+    await flush();
+    expect(controller.currentLine()?.text).toBe("最初の行");
+
+    await act(async () => {
+      session.receiveEvent(reply(2, "次の行"));
+      await flush();
+    });
+
+    expect(controller.currentLine()?.text).toBe("次の行");
+  });
 });

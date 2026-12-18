@@ -32,14 +32,7 @@ import type { StockApi } from "../stock/api";
 import { conversationSource } from "../stock/quote";
 import { createStockWorkspace } from "../stock/workspace";
 import type { InboxStore } from "../inbox-store";
-import {
-  MonitorPane,
-  WaitingActivity,
-  WorkMonitor,
-  type ShownWork,
-  type ShownWorkSource,
-  type WorkMonitorOptions,
-} from "./work-monitor";
+import { MonitorPane, WaitingActivity, WorkMonitor, type WorkMonitorOptions } from "./work-monitor";
 import { timelineActions } from "../work-actions";
 import { createSubagentWorkspace } from "../subagent/workspace";
 
@@ -191,6 +184,7 @@ export function createConversationWorkspace(
       },
       launchSeq: (id, seq) => sessions.get(id)?.launchSeqInBody(seq) ?? null,
       sidePath: () => sideFilePath?.(),
+      ...(progress?.motion === undefined ? {} : { motion: progress.motion }),
     });
   const subagents = createSubagentWorkspace({
     controller,
@@ -548,23 +542,9 @@ export function createConversationWorkspace(
       return shownSession(parseRoute(controller.options.url ?? "/"))?.snapshot().data ?? null;
     },
   };
-  let shownWork: ShownWork | null = null;
-  const working: ShownWorkSource = {
-    subscribe: statusLine.subscribe,
-    snapshot() {
-      const route = parseRoute(controller.options.url ?? "/");
-      const session = shownSession(route);
-      const monitor = session?.monitor;
-      if (!session || !monitor) shownWork = null;
-      else if (shownWork?.session !== session || shownWork.monitor !== monitor)
-        shownWork = { session, monitor };
-      return shownWork;
-    },
-  };
   return {
     completion,
     statusLine,
-    working,
     loadScreen,
     loadConversation,
     stockSession: stock?.session,

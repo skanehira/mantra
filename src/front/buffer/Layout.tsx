@@ -32,7 +32,6 @@ export type LayoutProps = {
   disconnected?: boolean;
   notifications?: ReactNode;
   statusText?: string;
-  working?: ReactNode;
 };
 export function Layout({
   tree,
@@ -43,7 +42,6 @@ export function Layout({
   disconnected,
   notifications,
   statusText = "",
-  working,
 }: LayoutProps) {
   const [local] = useState(() => new BufferController());
   const controller = supplied ?? local;
@@ -285,7 +283,6 @@ export function Layout({
           workspaceName={controller.options.workspace?.name}
           disconnected={disconnected}
           text={statusText}
-          working={working}
         />
       </div>
     </BufferControllerContext>

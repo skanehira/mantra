@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { BufferSnapshot } from "./controller";
 const colors = {
   NORMAL: "bg-muted",
@@ -16,13 +15,11 @@ export function StatusLine({
   workspaceName,
   disconnected = false,
   text,
-  working,
 }: {
   state: BufferSnapshot;
   workspaceName?: string;
   disconnected?: boolean;
   text: string;
-  working?: ReactNode;
 }) {
   const mode = state.workspaceMode ?? (state.modalInsert ? "INSERT" : state.mode);
   return (
@@ -49,7 +46,6 @@ export function StatusLine({
       {text ? (
         <span className="min-w-0 truncate whitespace-nowrap font-mono text-ink">{text}</span>
       ) : null}
-      {working}
     </div>
   );
 }

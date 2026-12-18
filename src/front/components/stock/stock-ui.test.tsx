@@ -2408,6 +2408,26 @@ it("後の取り消しが409で拒否されたときは先に成功した件を�
   }
 });
 
+it("（US-078）PC の右のウィンドウで開くスレッドでも、AI が作業中のあいだ、そのスレッドの最後の行のすぐ下に作業中の表示が出る", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null, runState: "working" });
+  try {
+    const working = await within(thread).findByLabelText("作業中の状況");
+    await waitFor(() => expect(within(thread).getByText("期限は 30 分")).toBeVisible());
+    const host = working.closest(".cm-working")!;
+    const content = host.closest(".cm-content")!;
+    const last = [...content.querySelectorAll(".cm-line")].findLast(
+      (line) => line.textContent === "期限は 30 分",
+    )!;
+    expect({
+      previous: host.previousElementSibling?.textContent,
+      next: last.nextElementSibling === host,
+      stage: working.textContent?.includes(" / "),
+    }).toEqual({ previous: "期限は 30 分", next: true, stage: false });
+  } finally {
+    f.close();
+  }
+});
+
 it("作業中のスレッドの AI を止めると、止める要求を送り、メッセージは出さない", async () => {
   const { f, thread, stopped } = await openThread([], { closedAt: null, runState: "working" });
   try {

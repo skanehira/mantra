@@ -271,7 +271,16 @@ function createBufferTheme(side: BufferSide): Extension {
       fontSize: "13px",
       whiteSpace: "pre",
     },
-    [`.cm-line.${KIND_CLASS}queued`]: { color: "var(--color-doing)" },
+    [`.cm-line.${KIND_CLASS}queued`]: { color: "var(--color-muted)" },
+    [".cm-working"]: {
+      color: "var(--color-doing)",
+      fontVariantNumeric: "tabular-nums",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      padding: `0 ${side === "tree" ? "8px" : side === "right" ? "12px" : "16px"} 0 ${linePad}`,
+      lineHeight: `${metrics.lineHeight}px`,
+    },
     [`.cm-line.${KIND_CLASS}row`]: { whiteSpace: "pre" },
     [`.cm-line.${KIND_CLASS}section`]: { whiteSpace: "pre", fontSize: "13px", fontWeight: "700" },
     [`.cm-line.${KIND_CLASS}section > span:nth-child(2)`]: {

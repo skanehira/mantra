@@ -19,6 +19,7 @@ import { ConversationApiError } from "../conversation/api";
 import type { ConversationApi, Conversation } from "../conversation/types";
 import { ConversationSession, type ConversationEnvironment } from "../conversation/session";
 import type { ConversationCompletion } from "../conversation/completion";
+import type { MotionPreference } from "../../components/working-line";
 import { relativeFilePath } from "../files/path-at-cursor";
 import { parseRoute, routeUrl } from "../routes";
 import type { StockApi } from "./api";
@@ -59,6 +60,7 @@ export function createStockWorkspace({
   launchSeq,
   observeOverflow = observeOverflowOnScreen,
   sidePath,
+  motion,
 }: {
   api: StockApi;
   controller: BufferController;
@@ -83,6 +85,7 @@ export function createStockWorkspace({
   launchSeq?(this: void, conversationId: string, seq: number): number | null;
   observeOverflow?: ObserveOverflow;
   sidePath?: () => string | undefined;
+  motion?: MotionPreference;
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
@@ -707,6 +710,7 @@ export function createStockWorkspace({
             finished={finishThread}
             missing={missingThread}
             now={() => env.now()}
+            {...(motion === undefined ? {} : { motion })}
             observeQuestion={observeOverflow}
           />
         );

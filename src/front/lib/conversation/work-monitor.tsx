@@ -1,6 +1,8 @@
 import { useMemo, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 右に表示する会話の配信を、表示を閉じるまで購読する
 import { useEffect } from "react";
+import { StateField, type EditorState, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { TaskDetailPane, taskDetailLines } from "../../components/task-detail-pane";
 import {
   TimelinePane,
@@ -15,6 +17,8 @@ import { progressResponseSchema, type ProgressResponse } from "../../../shared/p
 import type { ServerMessage } from "../../../shared/ws";
 import type { ActionContext, ActionInfo } from "../../buffer/keymap/registry";
 import { isTimelineView } from "../../buffer/right-window";
+import { bufferField } from "../../buffer/state";
+import { tailPartRange } from "../../buffer/tail";
 import { timelineFailure, timelineNote } from "../timeline-lines";
 import type { TabStorage } from "../recap/read-tracking";
 import { timelineActions } from "../work-actions";
@@ -333,11 +337,46 @@ export function WaitingActivity({
   );
 }
 
+export type WorkingSource = {
+  subscribe(this: void, listener: () => void): () => void;
+  snapshot(this: void): { data: { activity?: ProgressResponse["activity"] } | null };
+  now: () => number;
+  schedule: (fn: () => void, ms: number) => () => void;
+  motion: MotionPreference;
+};
+
+const noProgress = { data: null };
+const fallbackSources = new WeakMap<ConversationSession, Map<MotionPreference, WorkingSource>>();
+
+export function workingSource(
+  session: ConversationSession,
+  motion: MotionPreference = fullMotion,
+): WorkingSource {
+  if (session.monitor) return session.monitor;
+  let sources = fallbackSources.get(session);
+  if (!sources) {
+    sources = new Map();
+    fallbackSources.set(session, sources);
+  }
+  let source = sources.get(motion);
+  if (!source) {
+    source = {
+      subscribe: () => () => {},
+      snapshot: () => noProgress,
+      now: () => session.clock.now(),
+      schedule: (fn, ms) => session.clock.schedule(fn, ms),
+      motion,
+    };
+    sources.set(motion, source);
+  }
+  return source;
+}
+
 export function WorkingActivity({
   monitor,
   session,
 }: {
-  monitor: WorkMonitor;
+  monitor: WorkingSource;
   session: ConversationSession;
 }) {
   const { data: progress } = useSyncExternalStore(monitor.subscribe, monitor.snapshot);
@@ -375,13 +414,49 @@ export function WorkingActivity({
   );
 }
 
-export type ShownWork = { session: ConversationSession; monitor: WorkMonitor };
-export type ShownWorkSource = {
-  subscribe(this: void, listener: () => void): () => void;
-  snapshot(this: void): ShownWork | null;
-};
+class WorkingWidget extends WidgetType {
+  private readonly host: HTMLElement;
 
-export function ShownWorking({ source }: { source: ShownWorkSource }) {
-  const shown = useSyncExternalStore(source.subscribe, source.snapshot);
-  return shown ? <WorkingActivity monitor={shown.monitor} session={shown.session} /> : null;
+  constructor(host: HTMLElement) {
+    super();
+    this.host = host;
+  }
+
+  eq(other: WorkingWidget): boolean {
+    return other.host === this.host;
+  }
+
+  toDOM(): HTMLElement {
+    return this.host;
+  }
+}
+
+function workingDecorations(state: EditorState, widget: WorkingWidget): DecorationSet {
+  const { content } = state.field(bufferField);
+  const index = tailPartRange(content, "queue").from;
+  const range =
+    index === 0
+      ? Decoration.widget({
+          widget,
+          block: true,
+          side: state.doc.length === 0 ? 1 : -1,
+        }).range(0)
+      : Decoration.widget({ widget, block: true, side: 1 }).range(
+          state.doc.line(Math.min(index, state.doc.lines)).to,
+        );
+  return Decoration.set([range], true);
+}
+
+export type WorkingTarget = { session: ConversationSession; source: WorkingSource };
+
+export function workingDisplay(host: HTMLElement): Extension {
+  const widget = new WorkingWidget(host);
+  return StateField.define<DecorationSet>({
+    create: (state) => workingDecorations(state, widget),
+    update: (current, { state, startState }) =>
+      state.field(bufferField).content === startState.field(bufferField).content
+        ? current
+        : workingDecorations(state, widget),
+    provide: (field) => EditorView.decorations.from(field),
+  });
 }

@@ -1384,14 +1384,50 @@ it("「画像は添え直してください」を出している会話で、つ�
   });
 });
 
-it("（US-083）AI が作業中の会話を開くと、画面の下の行に作業中の表示が出る", async () => {
+it("（US-083）AI が作業中の会話を開くと、会話の本文の末尾の最後の行のすぐ下に作業中の表示が出て、画面の下の状況の行には出ない", async () => {
   const fixture = conversationFixture(snapshot({ runState: "working" }), [
     userMessage(1, "実装して"),
   ]);
 
   await open(fixture, true);
 
-  expect(screen.getByRole("status", { name: "状況の行" }).textContent).toBe("· 考え中… (1分39秒)");
+  const main = screen.getByRole("main");
+  const working = within(main).getByLabelText("作業中の状況");
+  const last = screen.getByText("実装して");
+  expect({
+    text: working.textContent,
+    afterLast: Boolean(last.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING),
+    status:
+      screen
+        .queryByRole("status", { name: "状況の行" })
+        ?.querySelector('[aria-label="作業中の状況"]') ?? null,
+  }).toEqual({ text: "· 考え中… (1分39秒)", afterLast: true, status: null });
+});
+
+it("（US-083）AI が質問を待つあいだは、会話の本文の末尾に作業中の表示の余白を残さない", async () => {
+  const data = snapshot({ runState: "working" });
+  const fixture = conversationFixture(data, [
+    userMessage(1, "期限を決めて"),
+    question(2, ["30 分", "1 時間"]),
+  ]);
+  await open(fixture, true);
+  const main = screen.getByRole("main");
+  const working = within(main).getByLabelText("作業中の状況").textContent;
+  await act(async () => {
+    data.conversation = { ...data.conversation, runState: "waiting_answer" };
+    await fixture.stores.get("c1")!.refresh();
+  });
+  const frame = screen.getByRole("group", { name: "Q1" });
+  expect({
+    working,
+    waiting: {
+      trailing: Boolean(main.lastElementChild?.contains(frame)),
+      label: within(main).queryByLabelText("作業中の状況") === null,
+    },
+  }).toEqual({
+    working: "· 考え中… (1分39秒)",
+    waiting: { trailing: true, label: true },
+  });
 });
 
 it("文章で答える欄の保存がつながらずに失敗すると、端末に残して開き直しても欄に戻り、つながったらサーバーに保存して端末に残した回答を消す", async () => {
@@ -5336,5 +5372,33 @@ it("接続先の変更で返事が断られたら再送せず、書きかけを�
   expect({ sent: fixture.api.send.mock.calls.length, text: replyBox().value }).toEqual({
     sent: 1,
     text: "続き",
+  });
+});
+
+it("（US-029）スマホの届く前の指示の行に「届いていない指示」の札が出ない", async () => {
+  const data = snapshot({ runState: "working" });
+  data.queue = [queued("q1", "BOM 付きのときも確かめて", 1)];
+  await open(conversationFixture(data, [userMessage(1, "実装して")]), true);
+
+  expect({
+    row: screen.getByText("BOM 付きのときも確かめて").parentElement?.textContent,
+    badge: screen.queryByText("届いていない指示"),
+  }).toEqual({ row: "BOM 付きのときも確かめて今すぐ送る取り消す", badge: null });
+});
+
+it("（US-029）スマホの会話で、AI が作業中でも、作業中であることや指示が作業の終わりに届くことを説明する文は出ない", async () => {
+  const data = snapshot({ runState: "working" });
+  data.queue = [queued("q1", "BOM 付きのときも確かめて", 1)];
+  await open(conversationFixture(data, [userMessage(1, "実装して")]), true);
+  const main = screen.getByRole("main");
+
+  expect({
+    working: within(main).getByLabelText("作業中の状況").textContent,
+    queue: screen.getByText("BOM 付きのときも確かめて").textContent,
+    explains: /作業中|作業の終わり|終わりに届|届きます/.test(main.textContent ?? ""),
+  }).toEqual({
+    working: "· 考え中… (1分39秒)",
+    queue: "BOM 付きのときも確かめて",
+    explains: false,
   });
 });
