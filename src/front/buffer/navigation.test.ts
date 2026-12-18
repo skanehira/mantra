@@ -262,32 +262,12 @@ describe("コピー", () => {
       ["クリップボードに書けませんでした。Vim のレジスタには入っています", "error"],
     ]);
   });
-  it("macOS かをプラットフォームの名前で決め、読んだ中身を画像のファイルと文字に分ける", async () => {
-    const blobs: Record<string, Blob> = {
-      "image/png": new Blob(["png"], { type: "image/png" }),
-      "text/plain": new Blob(["貼る文字"], { type: "text/plain" }),
-    };
-    const navigator = (platform: string) =>
-      ({
-        platform,
-        clipboard: {
-          read: async () => [
-            { types: Object.keys(blobs), getType: async (type: string) => blobs[type] },
-          ],
-        },
-      }) as unknown as Navigator;
-    const mac = browserClipboard(document, navigator("MacIntel"), true, vi.fn());
-    const content = await mac.read!();
-    expect({
-      mac: mac.mac,
-      other: browserClipboard(document, navigator("Win32"), true, vi.fn()).mac,
-      images: content.images.map((file) => [file.name, file.type]),
-      text: content.text,
-    }).toEqual({
+  it("macOS かをプラットフォームの名前で決める", () => {
+    const platformIsMac = (platform: string) =>
+      browserClipboard(document, { platform } as Navigator, true, vi.fn()).mac;
+    expect({ mac: platformIsMac("MacIntel"), other: platformIsMac("Win32") }).toEqual({
       mac: true,
       other: false,
-      images: [["clipboard.png", "image/png"]],
-      text: "貼る文字",
     });
   });
 });

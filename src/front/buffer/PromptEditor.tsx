@@ -9,6 +9,7 @@ import { insertionError } from "./prompt-shell";
 import { defaultKeymap, history, isolateHistory } from "@codemirror/commands";
 import { keymap } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
+import { alignPasteCursors, alignPromptSelections } from "./prompt-selection";
 import {
   promptCloseHint,
   type BufferController,
@@ -17,7 +18,6 @@ import {
 } from "./controller";
 import { firstKeys, resolveHints } from "./hints";
 import { applyVim, vimMode } from "./keymap/apply-vim";
-import { pasteClipboard } from "./clipboard";
 import { eventKey } from "./keymap/notation";
 import {
   CompletionWindow,
@@ -394,6 +394,8 @@ export function PromptEditor({
         extensions: [
           vim(),
           history(),
+          EditorState.allowMultipleSelections.of(true),
+          EditorView.domEventHandlers({ paste: alignPasteCursors }),
           drawSelection(),
           promptImeExtension,
           keymap.of(defaultKeymap),
@@ -437,6 +439,7 @@ export function PromptEditor({
       }),
     });
     const cm = getCM(view)!;
+    alignPromptSelections(cm);
     const imeWindowPlace = windowPlacer();
     imePlacer.current = imeWindowPlace.attach;
     const measureIme = () =>
@@ -636,25 +639,12 @@ export function PromptEditor({
         return;
       } else if (token === "<Tab>") {
         consumed = true;
-      } else if (token === "<C-v>" && state?.insertMode && controller.options.clipboard?.mac) {
-        consumed = true;
-        void pasteClipboard(controller.options.clipboard, {
-          paste:
-            spec.paste &&
-            ((images) => {
-              if (!running && !destroyed) spec.paste?.(images);
-            }),
-          insert: (text) => {
-            if (destroyed || running) return;
-            const { from, to } = view.state.selection.main;
-            view.dispatch({
-              changes: { from, to, insert: text },
-              selection: { anchor: from + text.length },
-              scrollIntoView: true,
-            });
-          },
-          notify: controller.notify,
-        });
+      } else if (
+        state?.insertMode &&
+        (token === "<C-v>" ||
+          (token === "<M-v>" && state.mode === "replace" && controller.options.clipboard?.mac))
+      ) {
+        event.stopPropagation();
       } else if (token === ":" && !state?.insertMode && !controller.snapshot().prefix && !action) {
         consumed = true;
         controller.openCommand();
@@ -667,14 +657,22 @@ export function PromptEditor({
     const paste = (event: ClipboardEvent) => {
       if (running) {
         event.preventDefault();
+        event.stopPropagation();
         return;
       }
-      const images = [...(event.clipboardData?.files ?? [])].filter((file) =>
-        file.type.startsWith("image/"),
-      );
+      const data = event.clipboardData;
+      const images = [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
       if (images.length && spec.paste) {
         event.preventDefault();
+        event.stopPropagation();
+        if (vimMode(view) === "NORMAL") {
+          Vim.handleKey(cm, "a", "user");
+          alignPasteCursors(event, view);
+        }
         spec.paste(images);
+      } else if (!data?.getData("text/plain") && !data?.getData("text/uri-list")) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     };
     const replace = () => {
@@ -746,8 +744,7 @@ export function PromptEditor({
       available(keys),
   );
   const previous = firstKeys(promptEntries, "prompt", "prompt.prev");
-  const clipboard = controller.options.clipboard;
-  const commandPaste = clipboard?.mac && !clipboard.secure;
+  const commandPaste = controller.options.clipboard?.mac;
   const paste = commandPaste ? "<M-v>" : "<C-v>";
   const availableForInput = (key: string) => {
     if (!available(key)) return false;

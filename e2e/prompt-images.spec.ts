@@ -4,15 +4,12 @@ import { startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("macOS の入力欄で Ctrl+v を押すと、クリップボードの画像の縮小が番号付きで並び、送ると発言の下に画像が出る", async ({
+test("（US-047）PC の入力欄にブラウザから画像を貼ると、縮小が番号付きで並び、送ると発言の下に画像が出る", async ({
   page,
   context,
   baseURL,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
-  });
+  await context.grantPermissions(["clipboard-write"], { origin: baseURL });
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   await expect(inbox.getByRole("listbox")).toBeFocused();
@@ -38,19 +35,20 @@ test("macOS の入力欄で Ctrl+v を押すと、クリップボードの画像
   await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("この画面を確認して");
-  await page.keyboard.press("Control+v");
+  await page.keyboard.press("ControlOrMeta+v");
 
-  const thumbnail = page
+  const first = page
     .getByRole("listbox", { name: "貼った画像" })
-    .getByRole("option", { name: "画像 1" })
-    .getByRole("img", { name: "画像 1" });
+    .getByRole("option", { name: "画像 1" });
+  await expect(first.getByText("1", { exact: true })).toBeVisible();
+  const thumbnail = first.getByRole("img", { name: "画像 1" });
   await expect(thumbnail).toBeVisible();
   await expect
     .poll(() => thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth), {
       timeout: 10_000,
     })
     .toBeGreaterThan(0);
-  await capture(page, "Ctrl+v で貼った画像の縮小が番号 1 で並んだ状態");
+  await capture(page, "ブラウザから貼った画像の縮小が番号 1 で並んだ状態");
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");

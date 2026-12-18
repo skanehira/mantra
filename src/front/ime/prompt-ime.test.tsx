@@ -385,6 +385,36 @@ describe("日本語入力のキー", () => {
 });
 
 describe("ほかのキーの前の確定", () => {
+  it("macOS で未確定の文字を Ctrl+v で確定し、Cmd+V では確定した直後に貼り付ける", async () => {
+    const { controller, view, press, typeKeys, preedit } = await mount();
+    controller.options.clipboard = {
+      mac: true,
+      secure: false,
+      write: vi.fn(),
+      fallback: vi.fn(),
+      notify: vi.fn(),
+    };
+    await press("j", { ctrlKey: true });
+    await typeKeys("ka");
+    await press("v", { ctrlKey: true });
+    expect({
+      text: view.state.doc.toString(),
+      preedit: preedit(),
+      notice: controller.snapshot().notice,
+    }).toEqual({ text: "か", preedit: "", notice: null });
+    await typeKeys("ki");
+    const passed = fireEvent.keyDown(view.contentDOM, { key: "v", metaKey: true });
+    expect({ passed, text: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      passed: true,
+      text: "かき",
+      preedit: "",
+    });
+    fireEvent.paste(view.contentDOM, {
+      clipboardData: { files: [], getData: () => "追加" },
+    });
+    expect(view.state.doc.toString()).toBe("かき追加");
+  });
+
   it("未確定の文字があって Esc を押すと、確定してから Normal モードへ移る", async () => {
     const { view, press, typeKeys, label } = await mount();
     await press("j", { ctrlKey: true });

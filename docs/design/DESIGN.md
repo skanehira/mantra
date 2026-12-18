@@ -677,7 +677,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - シェルに `NODE_ENV=production` があると、`vp test` は React の本番用の版を読む。部品のテストは `React.act is not a function` で軒並み落ちる。ランナーは AI に渡す環境変数からこの変数を外す (`features/operations.md`「起動」)。ほかのシェルでは `env -u NODE_ENV CI=1 vp test --run` のように外して流す
 - worktree (`.claude/worktrees/` の下) で `vp` を呼ぶと、PATH の順によっては元のチェックアウトの `node_modules/.bin/vp` が動く。その `vp` では、fast-check の property テストが `Vitest failed to find the current suite` で落ちる。ランナーは AI に渡す PATH からアプリの `node_modules/.bin` を外す (`features/operations.md`「起動」)。ほかのシェルでは `./node_modules/.bin/vp` を指定して流す
 - `http://macstudio:<port>` は安全なオリジンではない。Service Worker、通知の許可、Web Push の購読、クリップボードの読み取り (Clipboard API の `read`) は使えない。使えるかは実行時に判定し、使えないときは通知の購読を試みない (PoC `web-push-tailscale`)。クリップボードの扱いは `features/conversation.md`「貼り付けた画像」に従う
-- Playwright の `Desktop Chrome` は `navigator.userAgentData.platform` を `Windows` にする。macOS かの判定は `navigator.platform` で行い、E2E では `addInitScript` で `navigator.platform` を差し替える
+- Playwright の `Desktop Chrome` は `navigator.userAgentData.platform` を `Windows` にする。macOS かどうかは `navigator.platform` で判定する。画像の貼り付けを確かめる E2E では、実行する OS の貼り付けキーを `ControlOrMeta+v` で指定する
 - Playwright のテスト内で作る別のブラウザコンテキストは、テストの端末設定を継ぐ。スマホのテストから PC の画面を開くときは、`Desktop Chrome` の端末設定を指定する。
 - Chromium では右クリックで文字を選ぶことがある。会話のボタンで単語を選んで Vim のビジュアルモードに入らないよう、ボタン内だけ `selectstart` を取り消す
 - Chromium では、フォーカスのあるボタンに `disabled` を付けるとフォーカスが外れる。保存中もフォーカスを保つボタンには `aria-disabled` を付け、クリックとキーの処理でも操作を止める
@@ -744,14 +744,18 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - CodeMirror は文書に取り付けたテーマの CSS を保持する。静的なテーマは、種類ごとに同じ拡張を再利用する
 - CodeMirror の更新中は、表示位置などのレイアウトを読み取れない。Vim のイベントに反応して表示位置を読む処理は、更新が終わってから呼ぶ
 - CodeMirror のエディターを広げて折り返しが減ると、末尾の近くを見ていた場合に先頭の行が上へずれる。ブラウザが `scrollTop` を新しい上限に詰め、CodeMirror がそこから先頭より上の行の縮みの分をさらに引くためである。幅を変える前に `EditorView.scrollSnapshot()` で位置を取り、新しい幅を DOM に当ててから、その効果を dispatch して戻す
-- CodeMirror Vim の Replace では、未割り当ての Ctrl+v や Cmd+V でカーソル位置の文字が v に置き換わる。入力欄では、ブラウザの貼り付けを妨げずにこの上書きを防ぐ (`features/buffer-ui.md`「入力欄」)
+- macOS の CodeMirror では Ctrl+v で 1 ページ下へ移動する。CodeMirror Vim の Replace では、未割り当ての Ctrl+v や Cmd+V でカーソル位置の文字が v に置き換わる。入力欄では、割り当てを調べた後にこれらのキーをブラウザに渡し、移動と上書きを防ぐ (`features/buffer-ui.md`「入力欄」)
+- CodeMirror は空文字を貼ると選択範囲を消す。CodeMirror Vim は文字が届かなくても Insert に入る。入力欄では、画像を添えたときや貼れる内容がないときに、貼り付けのイベントをどちらにも渡さない
+- CodeMirror Vim は矩形の各行に同じ桁を使う。入力欄では各行でサロゲートペア全体を選び、挿入には各行の左端か右端を使う。ブラウザから Normal や Visual で貼るときは Vim がカーソルを 1 単位進めるので、文字の途中なら直後に移す
+- CodeMirror Vim は選択範囲に矩形を貼るとき、文字列の長さを行数に使う。入力欄ではレジスタの文字列を改行で分け、選んだ文字を消した位置に 1 行ずつ貼る
+- CodeMirror Vim は矩形への挿入を `.` で繰り返すとき、下から選んだ矩形の行数を負の値から求める。入力欄では始点と終点の行番号の差の絶対値に 1 を足す
 - 検索中に会話からサブエージェントの一覧に移るときは、先に検索欄を閉じる。閉じる処理が遅れて本文にフォーカスを戻さないようにする
 - CodeMirror Vim は、文字単位の選択端が行末の文字にあると、その文字の右にカーソルを描くことがある。読み取り専用バッファでは、Vim が持つ文字の位置にカーソルを描く
 - CodeMirror Vim の単語移動は、絵文字や結合文字の途中を単語の境界として扱うことがある。読み取り専用バッファでは表示文字ごとに単語を判定し、単語の先頭と末尾にある表示文字の先頭の桁へ移る。通常の移動、文字選択、`y` に続く単語移動では、閉じた中身と折りたたみのタグを飛ばす。コピーには両端の間の原文を使う
 - CodeMirror Vim の上下の移動は、直前の移動が上下の移動・`$`・`|`・スクロールのときだけ前の横の位置を使い、ほかの移動の後は今の桁を取り直す。読み取り専用バッファで上下の移動を自前で定義するときも、直前の移動を同じ条件で判定する。判定しないと、`$` の後の `j` が行の最後の文字へ移らない
 - CodeMirror Vim の `noremap` にキー列をまとめて渡すと、アプリが定義した移動を使えず、複数の操作に対して `cursorActivity` が最後に 1 回しか届かない。読み取り専用バッファでは、割り当てたキーを 1 つずつ直接入力と同じ移動の判定に通す。別の割り当ては展開しない。検索語やコマンドは途中の文字を移動と誤らないように、確定か取り消しまでをまとめて Vim に渡す
 - CodeMirror Vim は `y` に続くキーを待つ間も `vim-keypress` を通知する。`vim-command-done` はコピーの実行前に届く。同じ操作の `cursorActivity` で無名レジスタの配列が入れ替わったときに、コピーした文字をクリップボードに書く。検索欄の Enter でコピーが完了するときは、Vim の操作の外でレジスタが変わるため、検索欄が Enter を処理した直後に確かめる
-- CodeMirror Vim は、絵文字を 1 文字選ぶときと `y` でコピーするときに選択の末尾をそれぞれ 1 単位進め、次の文字までコピーすることがある。文字単位の選択では、Vim の両端をそれぞれの表示文字の先頭にそろえる。CodeMirror の選択範囲は最後の表示文字の直後までとする
+- CodeMirror Vim は、絵文字を 1 文字選ぶときと `y` や `d` を押したときに選択の末尾をそれぞれ 1 単位進め、次の文字まで含めることがある。文字単位の選択では、Vim の両端をそれぞれの表示文字の先頭にそろえる。CodeMirror の選択範囲は最後の表示文字の直後までとする
 - CodeMirror Vim は、Vim の操作の外で置かれた選択を、主の範囲だけから自分の選択に写し直す。ビジュアルモードの選択を外から置くと、矩形の範囲の始まりの行が失われ、次の上下の移動で範囲が崩れる。ビジュアルモードの選択を動かすときは、Vim の motion を定義して実行し、範囲を Vim に作らせる
 - CodeMirror Vim は、プログラムから渡したキーを、利用者が打ちかけたキー (回数や `f` など) の続きとして読む。続けたキーがどの割り当てにも当たらなければ、motion は実行されず、打ちかけのキーも消える。motion を渡す前に Vim の入力の状態 (`inputState`・`status`・`expectLiteralNext`) を空のものに替え、実行の後に元へ戻す
 - CodeMirror Vim は、Vim の操作でカーソルが動くと、カーソルが見える位置まで表示を動かす。利用者の移動ではない motion (行を置き換えた後に矩形を作り直すなど) では、表示を動かす処理を止めて実行する。`EditorView.scrollSnapshot()` で取った位置は、文書の全体を 1 つの変更で替える置き換えをまたぐと保てないので、表示を戻す方法には使わない

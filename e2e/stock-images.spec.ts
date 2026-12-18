@@ -25,10 +25,7 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   request,
   baseURL,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
-  await page.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
-  });
+  await context.grantPermissions(["clipboard-write"], { origin: baseURL });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -63,11 +60,12 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   await press("Space", "q");
   await expect(page.getByRole("textbox", { name: "質問", exact: true })).toBeFocused();
   await pasteScreenshot(page);
-  await press("Control+v");
-  const questionThumbnail = page
+  await press("ControlOrMeta+v");
+  const first = page
     .getByRole("listbox", { name: "貼った画像" })
-    .getByRole("option", { name: "画像 1" })
-    .getByRole("img", { name: "画像 1" });
+    .getByRole("option", { name: "画像 1" });
+  await expect(first.getByText("1", { exact: true })).toBeVisible();
+  const questionThumbnail = first.getByRole("img", { name: "画像 1" });
   await expect(questionThumbnail).toBeVisible();
   await expect
     .poll(() => questionThumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth), {
@@ -82,11 +80,9 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   await press("j");
   await press("Space", "c");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
-  await press("Control+v");
-  const instructionThumbnail = page
-    .getByRole("listbox", { name: "貼った画像" })
-    .getByRole("option", { name: "画像 1" })
-    .getByRole("img", { name: "画像 1" });
+  await press("ControlOrMeta+v");
+  await expect(first.getByText("1", { exact: true })).toBeVisible();
+  const instructionThumbnail = first.getByRole("img", { name: "画像 1" });
   await expect(instructionThumbnail).toBeVisible();
   await expect
     .poll(() => instructionThumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth), {
