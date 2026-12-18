@@ -177,6 +177,7 @@ flowchart LR
 | `OLLAMA_API_KEY` | ランナーの Ollama Cloud 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う |
 | `SUKUNA_AGENT`、`SUKUNA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `SUKUNA_GH` | `gh` を偽物に差し替える指定 |
+| `SUKUNA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) |
 | `SUKUNA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `SUKUNA_LOG_LEVEL` | ログの細かさ |
 | `SUKUNA_RESTORE_DELAY_MS`、`SUKUNA_RESTORE_KILL_MS` | `vp run prod` の復元で、2 つのプロセスに終わるよう伝えるまでの待ちと、強制で止めるまでの上限。テストが短くするために使う |
@@ -347,12 +348,13 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 
 この移行は、改善案を教訓をまとめた変更セットとコメントのやりとりに合わせる。`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
 
-1. 表 `improvement_lessons` (`improvement_id`・`lesson_id` の組を主キー、`lesson_id` の索引) と `improvement_comments` (`id` を主キー、`improvement_id` の索引) を足す
-2. `improvements` に `source` (既定 `lessons`)、`judgments` (JSON、既定 null)、`replying_since` (既定 null) の列を足す
+1. 表 `improvement_lessons` (`improvement_id`・`lesson_id` の組を主キー、`lesson_id` の索引)、`improvement_items` (`id` を主キー、`improvement_id` の索引)、`improvement_comments` (`id` を主キー、`item_id` の索引)、`improvement_apply_runs`、`improvement_failure_messages` (`id` を主キー、`thread_id` の索引) を足す
+2. `improvements` に `source` (既定 `lessons`) と `judgments` (JSON、既定 null) の列を足す
 3. `improvements` で、`rejected_by` が `ai` の行と、`state` が `superseded` の行を消す
 4. 残った `improvements` の行のうち、`lesson_id` の値が空でない行の組を `improvement_lessons` に写す
-5. `improvements` から `lesson_id`・`kind`・`stage`・`checked`・`revision_note`・`replaced_by`・`regenerating_since`・`reject_category`・`rejected_by`・`strength` の列を消す
-6. `improvement_lessons` と `improvement_comments` に、対応する `improvements` の行を消すときに一緒に消す外部キーを付ける
+5. `improvements` から `lesson_id`・`kind`・`stage`・`checked`・`revision_note`・`replaced_by`・`regenerating_since`・`reject_category`・`rejected_by`・`strength`・`reject_reason`・`error` の列を消す
+6. `improvement_lessons`・`improvement_items`・`improvement_comments` に、対応する改善案か変更の単位を消すときに一緒に消す外部キーを付ける
+7. 保存済みの改善案の変更の単位は、起動時の後始末で既定ブランチとの差分のファイルから作る
 
 - 保存済みの改善案の状態はそのまま使う。旧い失敗の理由の文は直さない
 - 改善の状態 (`improvement_state`) に `criteriaCheckedAt` を足す。保存済みの値に無ければ `null` として読む
@@ -375,11 +377,11 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | 会話を開き直す | `conversations` の `closed_at` を空にすること、条件に当たるときの `stage`・`stage_changed_at` を空にすること、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
 | 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
 | 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
-| 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新 (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
+| 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`、`target` が `app`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新 (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
 | コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新 (`features/improvements.md`「コメントと AI の返信」) |
 | 変更の単位を採用・却下する | `improvement_items` の `state`・`reject_reason`・`conflict_resolved` の更新と、改善案に残る変更が無くなったときの `improvements.state` と教訓の `dismissed_at` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
 | 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映 (`features/improvements.md`「反映に失敗したときの AI との会話」) |
-| 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `state`・`error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は push の前に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
+| 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `state`・`error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの直す先では push の前に、アプリでは merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
 | 変更の単位を却下する | `improvement_items` の `state`・`reject_reason` の更新と、改善案に残る変更が無くなったときの `improvements.state` と `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
 | CLI 履歴を引き継ぐ | 会話と発言の追加、既存 worktree の保護、引き継ぎ試行の確定、作成した worktree の予約の解除 |

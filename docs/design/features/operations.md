@@ -109,6 +109,7 @@ PORT=4580 vp run prod
 | `SUKUNA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
 | `SUKUNA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`SUKUNA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`SUKUNA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
 | `SUKUNA_GH` | `gh` の偽物の台本のファイルのパス。あると `gh` を偽物にする | 無し (実物を使う) | 画面のサーバー、ランナー | 本番の起動である (両方) |
+| `SUKUNA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) | 無し (ランナーの起動に使うファイルの 2 つ上のディレクトリ) | ランナー | 本番の起動である (ランナー) |
 | `SUKUNA_ANTHY_DIC` | 入力欄の日本語入力の辞書 (anthy-unicode の `anthy.dic`) のファイルのパス | 無し (決まった場所を探す。`features/prompt-ime.md`「辞書の配信」) | 画面のサーバー | なし (日本語入力を使うときに、ファイルが無ければ辞書が無いと、読めなければ読めないと知らせる) |
 | `SUKUNA_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` | 画面のサーバー、ランナー | なし |
 | `SUKUNA_RESTORE_DELAY_MS` | 「復元」の手順 3 で、2 つのプロセスに終わるよう伝えるまで待つミリ秒。テストが短くするために使う | `2000` | `vp run prod` (`scripts/prod.mjs`) | なし |
