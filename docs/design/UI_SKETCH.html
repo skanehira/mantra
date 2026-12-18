@@ -1316,6 +1316,7 @@ const HELP = [
   hk("Tab", "候補を入れる", "入力欄 (開いた機能が候補の出し方を渡したとき)", "prompt.completion.accept"),
   hk("Ctrl+n", "次の候補", "補完", "prompt.completion.next"),
   hk("Ctrl+p", "前の候補", "補完", "prompt.completion.prev"),
+  hk("!", "コマンドを実行して結果を確認する", "入力欄 (日本語入力がオフの Insert の空行)"),
   hk("Ctrl+j", "日本語入力を切り替える", "日本語入力", "prompt.ime.toggle"),
   hk("Space", "変換する", "日本語入力", "prompt.ime.convert"),
   hk("Enter", "確定する", "日本語入力", "prompt.ime.commit"),
@@ -2531,6 +2532,9 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
   /* 本文の全体の語で Ctrl+e を押したときと語を終える候補を入れたときは、次に本文が変わるまでウィンドウを出さない */
   const [pathClosed, setPathClosed] = useState(Boolean(initialClosed)), keepClosed = useRef(false);
   const [text, setText] = useState(initial || ""), [images, setImages] = useState(initialImages || 0), [pmode, setPmode] = useState(imageSel != null ? "IMAGE" : "INSERT");
+  const [japanese, setJapanese] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [singleCaret, setSingleCaret] = useState(true);
   const [cur, setCur] = useState((initial || "").length), [csel, setCsel] = useState(0), [closedAt, setClosedAt] = useState(null), [left, setLeft] = useState(12), [spot, setSpot] = useState({ bottom: 0 });
   imgs.current = images;
   latest.current = { onSubmit, onClose, onMode, onImages, onFocus, act, onRecall };
@@ -2555,6 +2559,7 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
         if (u.docChanged || u.selectionSet) {
           const head = u.state.selection.main.head, tok = completionToken(u.state.doc.toString(), head, pathComplete);
           setCur(head);
+          setSingleCaret(u.state.selection.ranges.length === 1 && u.state.selection.main.empty);
           if (tok) placeWin(u.view, tok);
         }
       })] }) });
@@ -2593,6 +2598,9 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
   const onKey = (e) => {
     if (e.nativeEvent.isComposing || !view.current) return;
     const vs = getCM(view.current).state.vim, eat = () => { e.preventDefault(); e.stopPropagation(); };
+    if (!pathComplete && pmode === "INSERT" && e.ctrlKey && e.key === "j") {
+      eat(); setJapanese(!japanese); return;
+    }
     /* Replace で修飾キー付きの v が本文を上書きしないようにする。ブラウザの貼り付けは止めない。 */
     if (vs.mode === "replace" && e.key === "v" && !e.altKey && !e.shiftKey &&
         ((e.ctrlKey && !e.metaKey) || (mac && e.metaKey && !e.ctrlKey))) {
@@ -2624,12 +2632,14 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
   const verb = verbOverride || (stocking ? "ストックする" : plain ? plainVerb || "決定する" : working ? "預ける (今の作業が終わると届く)" : "送る");
   const now = nowVerb || (working && !stocking ? "AI を止めてすぐ送る" : verb.split(" ")[0]), up = recall ? [["↑", recall]] : [];
   return (
-    <div onKeyDownCapture={onKey}>
+    <div onKeyDownCapture={onKey} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
       {shown.length > 0 && <CompletionWindow cands={shown} sel={Math.min(csel, shown.length - 1)} left={left} spot={spot} onPick={pick} />}
       <div ref={host} className="rounded-md bg-surface px-1" />
       {images > 0 && <div aria-label="貼った画像" data-sketch-change="154:縮小と番号" className="mt-1 flex flex-wrap gap-2">{Array.from({ length: images }, (_, n) => <div key={n} {...(n === imageSel ? { "data-sketch-change": "154:選んだ画像" } : {})} className={`relative h-[80px] w-[142px] overflow-hidden rounded bg-surface ${n === imageSel ? "border-2 border-accent" : "border border-line"}`}><img src={SHOTS[n % SHOTS.length]} alt={`貼った画像 ${n + 1}`} className="h-full w-full object-cover" /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span></div>)}</div>}
       <div data-sketch-change={plain && !verbOverride ? undefined : "148:すぐ送る・↑ の案内"} className="text-[12px] text-muted mt-1 flex flex-wrap gap-x-4 items-center">
         <span className="inline-flex min-w-0">{pmode.startsWith("VISUAL") ? <Hint items={[["Esc", "Normal へ"]]} /> : pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" || pmode === "REPLACE" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(acceptsImages ? [[pasteKey, "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
+        {!pathComplete && pmode === "INSERT" && japanese && <Hint items={[["Ctrl+j", "日本語入力を止める"]]} />}
+        {!pathComplete && pmode === "INSERT" && !japanese && !composing && singleCaret && !text.split("\n")[text.slice(0, cur).split("\n").length - 1] && <Hint items={[["!", "コマンド"]]} />}
         {skillComplete && pmode === "INSERT" && <span data-sketch-change={plain ? "83:ストックの入力欄の / と @ の案内" : "completion:@ の案内"} className="inline-flex"><Hint items={[["/", "スキル"], ["@", "ファイル"]]} /></span>}
         {images > 0 && <span className="text-accent" data-sketch-change={stocking ? "stock:画像の件数" : undefined}>{stocking ? `画像 ${images} 件 (送るときに一緒に届く)` : `画像 ${images} 件 (送信時に一緒に送る)`}</span>}
         {images > 0 && pmode === "NORMAL" && <span>Ctrl+w j 画像を選ぶ</span>}
@@ -5489,6 +5499,7 @@ function Phone() {
  * 文書のページ
  * ------------------------------------------------------------------ */
 const SCREENS = [
+  ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・PR・完了のカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
   ["PC", "プロジェクト", "一覧と同じ 6 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
@@ -5526,6 +5537,7 @@ const SHELL = [
   ["読み込み中", "一覧は Skeleton、操作中は Spinner。ウィンドウごとに表示する"],
 ];
 const INTERACTIONS = [
+  ["日本語入力をオフにして入力欄の空行で !", "Tab で補完、Enter で実行", "結果を見て Enter で挿入、Esc で破棄。#screen=pc-shell-draft から見本を試せる。区切りのない出力は pc-shell-manual から Ctrl+] で選ぶ。"],
   ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示する"],
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
   ["Esc / Ctrl+[", "入力欄: Insert から Normal へ。Normal で押すと閉じる", "書きかけは会話ごとに残り、i で続きを書ける"],
@@ -5623,6 +5635,8 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
   once: { "pc.keyDemo": demo }, keep: { "pc.conf2": { ...CONF0, ...values } },
 });
 const SKETCH_VIEWS = {
+  ...Object.fromEntries(["draft", "ime", "open", "complete", "ready", "manual", "unmapped", "pick", "select", "review", "long", "inserted"].map(step =>
+    ["pc-shell-" + step, pc(CONV_V, null, { width: 780, once: { "pc.shellDemo": step } })])),
   "pc-home": pc({ s: "home" }),
   "pc-home--improvements-round": pc({ s: "home" }, null, { keep: { "pc.impRound": "running" } }),
   "pc-home--improvements-applying": pc({ s: "home" }, null, { keep: { "pc.impWork": "applying" } }),
@@ -6297,6 +6311,96 @@ function ThreadUiSample({ v }) {
   }[v];
   return <main data-sketch-screen={shownId} className={v.startsWith("phone") ? "bg-ground" : "bg-ground p-3"} style={{ height: v.startsWith("phone") ? 780 : 640 }}>{body}</main>;
 }
+/* PC 共通の入力欄で ! を打つ見本。実行と補完は見本データで表し、端末には接続しない。 */
+function PromptShellSample() {
+  const [step, setStep] = useState(wanted.slice("pc-shell-".length));
+  const [japanese, setJapanese] = useState(wanted === "pc-shell-ime");
+  const manual = step === "manual" || step === "unmapped";
+  const typing = manual || ["open", "complete", "ready"].includes(step);
+  const select = step === "select" || step === "pick";
+  const review = step === "review" || step === "long";
+  const active = typing || select || review;
+  const inserted = step === "inserted";
+  const command = "cat src/booking.ts";
+  const [cursor, setCursor] = useState(step === "select" ? 2 : 3);
+  const [anchor, setAnchor] = useState(step === "select" ? 1 : null);
+  const [message, setMessage] = useState("");
+  const selected = anchor !== null;
+  const shown = useRef(null);
+  const longResult = wanted === "pc-shell-long" && (step === "long" || inserted);
+  const lines = ["export const HOLD_MINUTES = 30;", "export const CANCEL_HOURS = 24;"];
+  const rows = ["$ " + command, ...lines, "$ "];
+  const inSelection = i => selected && i >= Math.min(anchor, cursor) && i <= Math.max(anchor, cursor);
+  const result = longResult ? Array.from({length: 28}, (_, i) => i + 1 + "  " + "src/booking/".repeat(8) + "index.ts") : selected ? rows.filter((_, i) => inSelection(i)) : lines;
+  const hints = select ? [["j k", "移動"], ["V", "行を選ぶ"], ["Enter", "結果を確認"], ["Esc", "本文に戻る"]]
+    : typing ? [["Tab", "補完"], ["Enter", "実行"], [step === "unmapped" ? "Ctrl+Shift+Enter" : "Ctrl+]", manual ? "出力を選ぶ" : "本文に戻る"]]
+    : review ? [["Enter", "本文に挿入"], ["Esc", "結果を破棄"]]
+    : [["Esc", "Normal へ"], ["Ctrl+Enter", "送る"], ["/", "スキル"], ["@", "ファイル"], ...(!inserted && !japanese ? [["!", "コマンド"]] : []), ["Ctrl+j", japanese ? "日本語入力を止める" : "日本語入力"], [navigator.platform.startsWith("Mac") ? "Cmd+V" : "Ctrl+v", "貼り付け"]];
+  const caret = <span className="inline-block h-4 align-middle border-l-2 border-accent" />;
+  const mode = select ? (selected ? "VISUAL LINE" : "NORMAL") : active ? "TERMINAL" : japanese ? "INSERT あ" : "INSERT";
+  const onKey = (e) => {
+    if (e.isComposing || e.repeat) return;
+    const cancel = e.key === "Escape" || (e.ctrlKey && e.key === "[");
+    const leave = e.ctrlKey && (step === "unmapped" ? e.shiftKey && e.key === "Enter" : e.key === "]");
+    const enter = e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+    setMessage("");
+    if (!active && e.ctrlKey && e.key === "j") setJapanese(!japanese);
+    else if (!japanese && (step === "draft" || step === "ime") && e.key === "!") { setAnchor(null); setStep("open"); }
+    else if (typing && leave) setStep(manual ? "pick" : "draft");
+    else if (typing && !manual && e.key === "Tab") setStep(step === "complete" ? "ready" : "complete");
+    else if (step === "ready" && enter) setStep("review");
+    else if ((review || select) && cancel) setStep("draft");
+    else if (select && enter) {
+      if (selected) setStep("review");
+      else setMessage("出力を選んでください");
+    }
+    else if (select && e.key === "V") setAnchor(selected ? null : cursor);
+    else if (select && ["j", "k"].includes(e.key)) setCursor(Math.min(rows.length - 1, Math.max(0, cursor + (e.key === "j" ? 1 : -1))));
+    else if (review && enter) setStep("inserted");
+    else if (review && ["ArrowUp","ArrowDown","PageUp","PageDown"].includes(e.key)) {
+      const delta = e.key.startsWith("Page") ? shown.current.clientHeight : 24;
+      shown.current.scrollTop += e.key.endsWith("Up") ? -delta : delta;
+    }
+    else return;
+    e.preventDefault();
+  };
+  return <main data-sketch-screen={wanted} className="bg-surface pt-3 text-ink outline-none"
+    tabIndex={0} ref={el => el?.focus({preventScroll:true})} onKeyDown={onKey}>
+    <section className="mx-2 mb-2 rounded-lg border border-accent bg-raised shadow-lg text-[15px] leading-6">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs">
+        <strong className={active ? "text-doing" : ""}>{typing ? "! コマンド" : select ? "出力を選ぶ" : review ? "実行結果" : "指示"}</strong>
+        {typing ? <span className="inline-flex gap-3 font-mono"><span>{manual ? "sh" : "zsh"}</span><span>~/src/shop-api</span></span>
+          : (select || review) && <span className="font-mono">{step === "long" ? "cat paths.txt" : command}</span>}
+        <span className={"text-muted " + (active ? "ml-auto" : "")}>会話: 予約 API の壁打ち</span>
+        {inserted && <strong className="ml-auto text-done">結果を {result.length} 行挿入しました</strong>}
+      </header>
+      <div className="px-3 py-2">
+        <div>{longResult ? "この一覧を確認して。" : "この 2 つの期限がどこで使われているか調べて。"}</div>
+        {!active && !inserted && <div>{caret}</div>}
+        {active && <div ref={shown} className="mt-1 px-2 py-1 text-[14px] leading-6 border-l-2 border-doing bg-surface rounded-r-md max-h-40 overflow-y-auto whitespace-pre-wrap break-all" style={{fontFamily:'"JetBrains Mono", monospace'}}>
+          {typing && !manual && <div><span className="text-doing">% </span>{step === "open" ? "" : step === "complete" ? "cat src/booking.t" : command}<span className="inline-block w-2 bg-ink h-4 align-middle" /></div>}
+          {step === "complete" && <div>booking.test.ts  booking.ts</div>}
+          {(select || manual) && rows.map((line, i) => <div key={i} className={select && inSelection(i) ? "bg-sel" : ""}>
+            {select && !selected && i === cursor ? <><span className="bg-accent text-surface">{line[0]}</span>{line.slice(1)}</> : line}
+          </div>)}
+          {review && result.map(line => <div key={line}>{line}</div>)}
+        </div>}
+        {inserted && <div className="max-h-40 overflow-auto break-all">{result.map((line, i) => <div key={line}>{line}{i === result.length - 1 && caret}</div>)}</div>}
+      </div>
+      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pb-2 text-xs text-muted">
+        {hints.map(([key, action]) => <span key={key}><span className="font-mono text-ink">{key}</span> {action}</span>)}
+        {message && <span role="alert" className="text-wait">{message}</span>}
+        {review && <span className="ml-auto text-ink">挿入するまで下書きに保存しません</span>}
+      </footer>
+    </section>
+    <div className="flex h-7 items-center gap-4 overflow-hidden border-t border-line bg-ground px-2 text-xs whitespace-nowrap">
+      <span className={"rounded font-mono px-2 font-bold text-ground " + (select ? (selected ? "bg-accent" : "bg-muted") : active ? "bg-doing" : "bg-done")}>{mode}</span>
+      <strong>仕事</strong>
+      <span className="font-mono truncate">6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8</span>
+    </div>
+  </main>;
+}
+
 function App() {
   const [p, setP] = useKept("page", "PC");
   useEffect(() => { syncScreen(); }, [p]);
@@ -6308,7 +6412,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(SKETCH_VIEWS[wanted]?.once?.["pc.shellDemo"] ? <PromptShellSample /> : statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 </body>
 </html>

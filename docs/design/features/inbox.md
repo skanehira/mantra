@@ -398,7 +398,7 @@ PR の段階の行は、会話の工程が PR のカードと、PR を残した�
 | 中央の先頭 | 「要対応」の開閉ボタンに、展開時は下向き、畳んだときは右向きの矢印を付ける。右端に要対応の件数を wait の色で出す。展開すると、一覧のボードの要対応と同じ項目を同じ順で出す |
 | 中央の続き | 横線の下に「プロジェクト」と「＋」を並べる。「＋」は「プロジェクトを登録する」ボタンで、登録先を先に選ぶ (`features/workspaces.md`「登録先を先に選ぶ」) |
 | プロジェクトごと | 登録した順に並べる。各見出しは左から開閉の矢印、色の四角、名前、件数の順。開閉ボタンと名前のボタンを分け、子の左には縦線を引く |
-| 中央の末尾 | ホームで動いているターミナルがあれば「ホーム」の見出しとその項目を出す。ここは畳まない |
+| 中央の末尾 | ホームで動いている通常のターミナルがあれば「ホーム」の見出しとその項目を出す。ここは畳まない |
 | 下部に固定 | 境目に線を引き、アイコン付きの「改善案」を置く。その下にアイコン付きの「統計」「設定」「ヘルプ」を横に並べる。「統計」は作業の統計の画面を開く (`features/stats.md`「統計の画面」)。それぞれの画面を主のウィンドウに開く。「改善案」の右端には、レビューを待つ改善案の件数を accent の色で出し、0 件なら件数を出さない。AI が改善案の作業をしているあいだは、アイコンを回る印に替え、下に作業の文と回の進み具合を足す。件数の決め方、作業中の表示、開く画面は `features/improvements.md`「一覧のツリーの件数」「左のツリーの作業中の表示」「画面 (PC)」に従う |
 
 幅は 15rem とし、縦にスクロールするのは中央だけとする。フォーカスを移した項目は上下の固定部分に隠れない位置に出す。ツリー全体の表示と非表示は `features/buffer-ui.md`「左のツリーの開閉」に従う。
@@ -689,7 +689,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 
 ### GET /api/projects
 
-左のツリーに出す要対応の行と、プロジェクトとその会話と動いているターミナルを返す。
+左のツリーに出す要対応の行、プロジェクトとその会話、動いている通常のターミナルを返す。
 
 ```json
 {
@@ -713,8 +713,8 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `urgent` の各項目の `lastActivityAt` は、同じカードの最後の更新時刻 (Unix 時刻、ミリ秒) である。ボードを開いていないときもツリーの取得だけで経過を出せる
 - `urgent` の `title` はカードと同じ表記で返す。会話の表示では先頭の `会話: ` だけを吹き出しに替える。プロジェクトの下では `conversations` の題名をそのまま吹き出しに続ける
 - `conversations` は、閉じていない `chat` の会話を、始めた順に全件返す。`urgent` にあるものも含める
-- `terminals` は、そのプロジェクトで動いているターミナルを、新しいシェルを開いた順に全件返す。終わったターミナルは含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
-- `homeTerminals` は、ホームのディレクトリで開いた動いているターミナルを、新しいシェルを開いた順に返す。`name` は `~` である (`features/worktree-terminal.md`「開く場所」)
+- `terminals` は、そのプロジェクトで動いている通常のターミナルを、開いた順に返す。終了したものと入力欄の一時端末は含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
+- `homeTerminals` は、ホームのディレクトリで動いている通常のターミナルを、開いた順に返す。`name` は `~` である (`features/worktree-terminal.md`「開く場所」)
 - 要対応とプロジェクトの両方にある対象は、それぞれの見出しを展開したときに出す。`Space n` の候補は `projects` の名前を使う (`features/conversation.md`「会話を始めるモーダル」)
 - `sign` と `unread` の決め方は「GET /api/inbox」のカードと同じにする
 - `counts` は、そのプロジェクトのカードのうち、記号が判断待ち・指示待ち・作業中のものの枚数である。`urgent` にあるものも数える
@@ -762,8 +762,8 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | ボードの応答とツリーの応答のスキーマ (`pullRequests`・`mergedAt` を足し、`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外す。カラムの `name` は「エッジケースの決定」12 のとおりにする。issue の行にしか使わない理由 `design_review`・`flow_waiting` と、ツリーの `issues`・`issueCount` も外す)。要対応の各項目にも `lastActivityAt` を必須とする | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や merge 済みの会話の完了のカード、実装のカラムのカードの進捗と `tree`) → conversations, conversation_events, questions, conversation_pull_requests, conversation_stage_events, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 変化を受けた行の計算し直し (通知の判定に渡す) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
-| 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いているターミナルをまとめる → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts` | 足す |
-| 動いているターミナルの一覧を読む Port。実物は、`src/server/app.ts` で workspace のモジュールのターミナルの一覧を読む口を渡す (`features/worktree-terminal.md`「実装の配置」) | ドメイン | `src/server/modules/inbox/domain/ports.ts` | 足す |
+| 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナルをまとめる → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts` | 足す |
+| 動いている通常のターミナルの一覧を読む Port。実物は、`src/server/app.ts` で workspace のモジュールのターミナルの一覧を読む口を渡す (`features/worktree-terminal.md`「実装の配置」) | ドメイン | `src/server/modules/inbox/domain/ports.ts` | 足す |
 | 通知を出すかの判定 (工程が PR の行は既読でも出すこと、`pr_waiting` から指示待ちに戻った行の契機を含む)、取り下げ (会話を閉じたとき・会話の削除・プロジェクトの解除から呼ぶ口を含む) → notifications (見ている対象は `features/runtime.md` の `ws-hub.ts` から読む) | ユースケース | `src/server/modules/inbox/usecase/notify.ts` | 足す |
 | Web Push の送信の Port → push_subscriptions | ドメイン | `src/server/modules/inbox/domain/push-port.ts` | 足す |
 | Web Push の送信 (`web-push` の実物) → push_subscriptions | アダプター | `src/server/modules/inbox/adapter/web-push.ts` | 作る |

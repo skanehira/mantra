@@ -108,8 +108,9 @@ stateDiagram-v2
 | 会話する | [ファイル](features/files.md) | 会話が動いているディレクトリか、プロジェクトのディレクトリのファイルを探して読む。回答のパスのファイルは会話の横に並べて読む |
 | 会話する | [会話の締めくくり](features/conversation-lifecycle.md) | 残りがあれば尋ねてから閉じ、あとから探して再開する。閉じると、使い終えた worktree とアプリが作ったブランチを条件に従って消す。worktree を消した会話を再開すると、同じ場所に worktree を作り直す |
 | 会話する | [プロジェクトの会話を探す](features/conversation-resume.md) | 題名で絞り込んで履歴を確かめ、Sukuna・Claude Code・Codex CLI の会話を開く |
+| 会話する | [入力欄のコマンド](features/prompt-shell.md) | PC の入力欄でコマンドを実行し、出力を確かめてから本文に入れる |
 | 会話する | [入力欄の日本語入力](features/prompt-ime.md) | OS の IME を切り替えずに、入力欄でローマ字を打って日本語に変換する |
-| worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する。動いているターミナルには左のツリーから戻れる |
+| worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する。通常のターミナルには左のツリーから戻れる |
 | 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録し、全体とプロジェクトごとに AI の動かし方を設定する。プロバイダーとモデル別のトークン数を比べる |
 | 設定と運用 | [AI のエージェント](features/agent.md) | 全体、プロジェクト、会話の設定で Claude Code の接続先とモデルを選ぶ |
 | 設定と運用 | [ハーネスの読み込み](features/harness.md) | ハーネスを自動または手動で取得し、AI にプラグインとして渡して、番ごとに使った版を記録する |

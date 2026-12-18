@@ -11,6 +11,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 
 作るもの:
 
+- PC の共通の Vim 入力欄でコマンドを実行する。シェルの補完を使い、確認したテキストを本文に入れる。挿入後の本文は 10 万文字までで、欄ごとの制限も守る (UC-002、`features/prompt-shell.md`)
 - 会話で承認された設計を、新しい会話と worktree で実装する (UC-002、`features/design-implementation.md`)
 - 会話で AI に作業を頼み、発言・ツールの実行・差分を読み、質問に答える (UC-002〜UC-006)
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話をボードで見る (UC-001、UC-014)
@@ -138,6 +139,7 @@ flowchart LR
 | ビルド済みサーバーの結合テスト (`scripts/test-built-server.ts`) | `vp build && vp run test:built-server` |
 | マイグレーションの生成 | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
+| 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `SUKUNA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
 | 変異テスト (全体) | `vp run mutation` |
 | 変異テスト (ファイルを指定) | `vp run mutation --mutate <パス>[,<パス>]` |
 | 変異テスト (基準から変えた行) | `vp run mutation:changed [<基準の ref>]` (既定は `origin/main`) |
@@ -379,7 +381,7 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | DELETE | `/api/workspaces/:id` | 登録中のプロジェクトが無いワークスペースを削除する | `features/workspaces.md` |
 | GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する。`:id` が `all` なら登録中かを確認する | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
-| GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いているターミナル | `features/inbox.md` |
+| GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いている通常のターミナル | `features/inbox.md` |
 | GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・閉じていない会話 | `features/switcher.md` |
 | POST | `/api/push/subscriptions` | 通知の購読の登録 | `features/inbox.md` |
 | DELETE | `/api/push/subscriptions/:id` | 通知の購読の解除 | `features/inbox.md` |
@@ -471,11 +473,12 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
-WebSocket は 2 本とする。
+WebSocket の接続先は次の 3 つとする。
 
 | パス | 概要 | 機能設計書 |
 | --- | --- | --- |
 | `/ws` | サーバーから画面への配信 (会話のイベント、一覧の変化、通知)。形は「横断規約 > 配信」 | 横断規約 |
+| `/ws/prompt-shell` | 入力欄で開く一時端末の起動と入出力 | `features/prompt-shell.md` |
 | `/ws/terminals/:id` | ターミナルの入出力 | `features/worktree-terminal.md` |
 
 AI に渡すアプリのツールは、API とは別に `features/conversation.md`「AI に渡すツール」に書く。工程と PR を知らせるツールは `features/conversation-stage.md` が正本である。
@@ -517,7 +520,7 @@ P1 の例外が 1 つある。引用に質問か指示を書いている途中�
 - `/ws` にも HTTP と同じ接続範囲とホスト名の検証を適用する。ブラウザーからの変更要求と WebSocket は、Origin があるときに接続先と一致することを確かめる。画面は、見ている対象 (一覧、会話) を購読として送り、サーバーはその対象の変化だけを配信する。死活確認の `app` の `ping` は購読によらず全接続へ送る (`features/runtime.md`「配信」)
 - 配信の 1 件は `{ "topic": "<対象>", "seq": <通し番号>, "type": "<種類>", "payload": { ... } }` とする。画面は、受け取った `seq` を覚え、つなぎ直したときに続きから受け取る
 - 配信が途切れたあいだの分は、つなぎ直したときに API で読み直す。配信だけを頼りに画面の状態を作らない
-- 画面の入力 (指示の送信、停止など) は WebSocket ではなく API で送る
+- 指示の送信や停止には HTTP API を使う。通常のターミナルと入力欄の一時端末では、キー入力と出力を専用の WebSocket でやりとりする
 
 ### 既存のスキルと GitHub
 
