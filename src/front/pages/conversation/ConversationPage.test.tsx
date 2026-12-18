@@ -1,3 +1,4 @@
+import { fakePromptShell, insertOutput } from "../../buffer/prompt-shell.test-support";
 import { deferred } from "../../deferred.test-support";
 import type { KeymapConfig } from "../../buffer/keymap/registry";
 import { sameDraftReceipt } from "../../../shared/conversation/api";
@@ -3404,6 +3405,215 @@ describe("届く前の指示を入力欄で直す", () => {
       screen.getByRole("textbox", { name: controller.snapshot().prompt!.label }),
     )!;
 
+  const finishTarget = { projectId: "p1", conversationId: "c1", worktreeId: null };
+  async function finishPrompt(text = "前\n") {
+    const { api, data } = workingApi();
+    data.draft = { text, images: [], updatedAt: 1, updatedBy: "other" };
+    const { controller, session } = await mount(api);
+    const submit = vi.fn(async () => {});
+    act(() => session.proposeFinish("", submit));
+    return { api, data, controller, session, submit };
+  }
+  function focusEnd(controller: BufferController) {
+    act(() => controller.focus("prompt"));
+    const editor = input(controller);
+    act(() => editor.dispatch({ selection: { anchor: editor.state.doc.length } }));
+  }
+  it("確定事項の端末を開く前に共有下書きが変われば、最新の空行に結果を挿入して保存する", async () => {
+    const { api, data, controller, session } = await finishPrompt();
+    data.draft = { images: [], updatedBy: "other", text: "更新した本文\n", updatedAt: 2 };
+    await act(() => session.refresh());
+    focusEnd(controller);
+    await insertOutput(controller, finishTarget, "結果");
+    await act(async () => controller.closePrompt());
+    expect(vi.mocked(api.saveDraft).mock.calls.map(([, body]) => body.text)).toEqual([
+      "更新した本文\n結果",
+    ]);
+  });
+  it("確定事項で結果を破棄した後に別端末が保存したら、欄を閉じるだけで上書きしない", async () => {
+    const { api, data, controller, session } = await finishPrompt();
+    const f = fakePromptShell(controller, finishTarget);
+    await f.start();
+    f.opened();
+    f.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+    f.press("Escape");
+    data.draft = { images: [], updatedBy: "other", text: "更新\n", updatedAt: 2 };
+    await act(() => session.refresh());
+    await act(async () => controller.closePrompt());
+    act(() => session.proposeFinish("", async () => {}));
+    expect([controller.promptText(), vi.mocked(api.saveDraft).mock.calls]).toEqual(["更新\n", []]);
+  });
+  it("共有下書きから空行が消えていれば、確定事項で ! を押しても本文だけを更新する", async () => {
+    const { data, controller, session } = await finishPrompt();
+    const f = fakePromptShell(controller, finishTarget);
+    data.draft = { images: [], updatedBy: "other", text: "新しい本文", updatedAt: 2 };
+    await act(() => session.refresh());
+    focusEnd(controller);
+    await act(async () => f.press("!"));
+    expect([controller.promptText(), f.connect.mock.calls]).toEqual(["新しい本文", []]);
+  });
+  it("結果を挿入して保存した確定事項が別端末で変わったら、古い結果をストックに入れない", async () => {
+    const { controller, session, data, submit } = await finishPrompt("");
+    await insertOutput(controller, finishTarget, "結果");
+    await act(() => session.saveDraft());
+    data.draft = { text: "更新", images: [], updatedAt: 2000, updatedBy: "other" };
+    await act(() => session.refresh());
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect([
+      controller.snapshot().prompt?.label,
+      controller.promptText(),
+      submit.mock.calls,
+    ]).toEqual(["確定事項", "更新", []]);
+  });
+  async function finishDuringSave() {
+    const f = await finishPrompt("");
+    const response = deferred<Awaited<ReturnType<ConversationApi["saveDraft"]>>>();
+    vi.mocked(f.api.saveDraft).mockReturnValueOnce(response.promise);
+    await insertOutput(f.controller, finishTarget, "結果");
+    const saving = f.session.saveDraft();
+    const finishing = f.controller.submitPrompt(f.controller.promptText());
+    const respond = (text: string) =>
+      act(async () => {
+        response.resolve({
+          applied: false,
+          draft: { text, images: [], updatedAt: 2000, updatedBy: "other" },
+        });
+        await Promise.all([saving, finishing]);
+      });
+    return { ...f, respond };
+  }
+  it("確定事項の保存待ちに別端末の本文が届いたら、再び確定するまで新しい本文を欄に残す", async () => {
+    const { controller, submit, respond } = await finishDuringSave();
+    await respond("別端末の本文");
+    expect([controller.snapshot().prompt?.label, submit.mock.calls]).toEqual(["確定事項", []]);
+    expect(input(controller).state.doc.toString()).toBe("別端末の本文");
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(submit).toHaveBeenCalledWith("別端末の本文", expect.any(Function));
+  });
+  it("確定事項の保存待ちに別端末から同じ本文が届いたら、そのままストックに入れる", async () => {
+    const { controller, submit, respond } = await finishDuringSave();
+    await respond("結果");
+    expect(submit).toHaveBeenCalledWith("結果", expect.any(Function));
+    expect(controller.snapshot().prompt).toBeNull();
+  });
+  it("確定事項の保存待ちに手元で追記したら、古い本文を確定せず追記した下書きを保存する", async () => {
+    const { controller, api, submit, respond } = await finishDuringSave();
+    type(input(controller), "を追記");
+    await respond("結果");
+    expect({
+      text: input(controller).state.doc.toString(),
+      saved: vi.mocked(api.saveDraft).mock.calls.map(([, body]) => body.text),
+      submitted: submit.mock.calls,
+    }).toEqual({ text: "結果を追記", saved: ["結果", "結果を追記"], submitted: [] });
+  });
+  it("確定事項の保存待ちに同じ本文で欄を開き直したら、前の確定操作は取り消す", async () => {
+    const { controller, session, submit, respond } = await finishDuringSave();
+    act(() => controller.closePrompt());
+    act(() => session.proposeFinish("", async () => {}));
+    await respond("結果");
+    expect([input(controller).state.doc.toString(), submit.mock.calls]).toEqual(["結果", []]);
+  });
+  it("保存前の確定事項は別端末で下書きが変わっても手元の編集に結果を加えて保存する", async () => {
+    const { controller, session, api, data } = await finishPrompt("");
+    type(input(controller), "手元\n");
+    data.draft = { text: "更新", images: [], updatedAt: 2, updatedBy: "other" };
+    await act(() => session.refresh());
+    act(() => controller.focus("prompt"));
+    await insertOutput(controller, finishTarget, "結果");
+    await act(async () => controller.closePrompt());
+    expect(vi.mocked(api.saveDraft).mock.calls.map(([, body]) => body.text)).toEqual([
+      "手元\n結果",
+    ]);
+  });
+  it("確認中の確定事項をほかの端末で更新すると新しい本文を表示し、閉じても古い本文を保存しない", async () => {
+    const { api, data } = workingApi();
+    data.draft = { text: "前\n", images: [], updatedAt: 1, updatedBy: "other" };
+    const { controller, session } = await mount(api);
+    act(() => session.proposeFinish("", async () => {}));
+    const f = fakePromptShell(controller, {
+      projectId: "p1",
+      conversationId: "c1",
+      worktreeId: null,
+    });
+    await f.start();
+    f.opened();
+    f.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+    data.draft = { ...data.draft, text: "更新\n", updatedAt: 2 };
+    await act(() => session.refresh());
+    expect([controller.snapshot().mode, controller.promptText()]).toEqual(["INSERT", "更新\n"]);
+    act(() => controller.closePrompt());
+    expect(vi.mocked(api.saveDraft).mock.calls).toEqual([]);
+  });
+  it("預けた指示の確認は別件の追加時には保ち、本文が替わったら新しい引用と画像を使う", async () => {
+    const { api, data } = workingApi();
+    const item = { ...queued("q1", "指示\n> 引用\n\n前\n", 1), stockItemId: "s" };
+    data.queue = [item];
+    const { controller, session } = await mount(api);
+    key(main(), "i");
+    key(input(controller), "ArrowUp");
+    await flush();
+    const f = fakePromptShell(controller, {
+      projectId: "p1",
+      conversationId: "c1",
+      worktreeId: null,
+    });
+    await f.start();
+    f.opened();
+    f.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+    data.queue.push(queued("q2", "別件", 2));
+    await act(() => session.refresh());
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("結果");
+    data.queue[0] = { ...item, text: "指示\n> 新しい引用\n\n更新\n", images: ["photo"] };
+    await act(() => session.refresh());
+    expect([controller.snapshot().mode, controller.promptText()]).toEqual(["INSERT", "更新\n"]);
+    type(input(controller), "追記");
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(vi.mocked(api.editQueue).mock.calls).toEqual([
+      ["c1", "q1", { text: "指示\n> 新しい引用\n\n更新\n追記", images: ["photo"] }],
+    ]);
+  });
+  it("預けた指示を手元でも編集してあれば、別の端末での更新時に端末だけを閉じる", async () => {
+    const { api, data } = workingApi();
+    const { controller, session } = await mount(api);
+    key(main(), "i");
+    key(input(controller), "ArrowUp");
+    await flush();
+    const original = controller.promptText();
+    type(input(controller), "追記\n");
+    const f = fakePromptShell(controller, {
+      projectId: "p1",
+      conversationId: "c1",
+      worktreeId: null,
+    });
+    await f.start();
+    data.queue[1] = { ...data.queue[1], text: "更新", images: ["other-image"] };
+    await act(() => session.refresh());
+    expect([controller.promptText(), f.disconnect.mock.calls]).toEqual([original + "追記\n", [[]]]);
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(vi.mocked(api.editQueue).mock.calls).toEqual([
+      ["c1", "q2", { text: original + "追記\n", images: ["other-image"] }],
+    ]);
+  });
+  it("預けた指示では引用を戻す長さも含め、確認した結果だけを保存する", async () => {
+    const { api, data } = workingApi();
+    const head = "指示\n> 引用\n\n";
+    data.queue = [{ ...queued("q1", head + "本文\n", 1), stockItemId: "s" }];
+    const { controller } = await mount(api);
+    key(main(), "i");
+    key(input(controller), "ArrowUp");
+    await flush();
+    const target = { projectId: "p1", conversationId: "c1", worktreeId: null };
+    await insertOutput(controller, target, "a".repeat(99997));
+    expect([controller.promptText(), controller.snapshot().notice?.message]).toEqual([
+      "本文\n",
+      "本文と合わせて 10 万文字を超えます。出力を絞って実行してください",
+    ]);
+    await insertOutput(controller, target, "出力");
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(
+      vi.mocked(api.editQueue).mock.calls.map(([id, item, body]) => [id, item, body.text]),
+    ).toEqual([["c1", "q1", head + "本文\n出力"]]);
+  });
   it("↑ で届く前の指示を新しい順に呼び出し、↓ で書きかけに戻ると、書きかけが元のまま残っている", async () => {
     const { api } = workingApi();
     const { controller } = await mount(api);
@@ -4396,6 +4606,110 @@ it("右スレッドで番号から許可を処理している間は拒否のキ�
     ["c1", "req", "allow"],
     ["c1", "req", "deny"],
   ]);
+});
+
+it.each([
+  {
+    via: "エージェント変更",
+    event: { type: "agent_changed", payload: { from: "claude", to: "codex" } },
+  },
+  {
+    via: "接続先変更",
+    event: { type: "api_provider_changed", payload: { from: "default", to: "ollama-cloud" } },
+  },
+  { via: "モデル変更", event: { type: "model_changed", payload: { from: null, to: "sonnet" } } },
+  { via: "設定変更後の詳細の再取得", event: null },
+] as const)(
+  "$via で回答欄と結果を閉じ、変更が重ねて届いても理由を一度だけ知らせる",
+  async ({ event }) => {
+    const data = structuredClone(snapshot);
+    const { controller, session } = await mount(
+      fakeApi({ get: async () => structuredClone(data) }),
+      [question],
+    );
+    await act(() =>
+      controller.run("conversation.answer.0", { view: "conversation", window: "main", line: 0 }),
+    );
+    act(() => controller.focus("prompt"));
+    const f = fakePromptShell(controller, {
+      projectId: "p1",
+      conversationId: "c1",
+      worktreeId: null,
+    });
+    await f.start();
+    f.opened();
+    f.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+    const notices = vi.spyOn(controller, "notify");
+    data.conversation.agentRevision = 2;
+    const boundary: Event = {
+      ...(event ?? { type: "model_changed", payload: { from: null, to: "sonnet" } }),
+      seq: 2,
+      createdAt: 2,
+    };
+    if (event) act(() => session.receiveEvent(boundary));
+    else await act(() => session.refresh());
+    expect([
+      controller.snapshot().prompt,
+      controller.hasPromptShell(),
+      session.hasQuestion(),
+    ]).toEqual([null, false, false]);
+    key(main(), "i");
+    act(() => session.receiveEvent(boundary));
+    await act(() => session.refresh());
+    expect([controller.snapshot().prompt?.label, notices.mock.calls]).toEqual([
+      "指示",
+      [["回答する質問が変わりました。読み直してください。", "error"]],
+    ]);
+  },
+);
+
+it("別の設問の回答では確認を保ち、同じ設問の更新で入れ替え、回答済みなら閉じて知らせる", async () => {
+  const answers = { 0: { choices: [], text: "元\n" }, 1: { choices: [], text: "別" } };
+  const api = fakeApi({
+    get: async () => ({
+      ...snapshot,
+      pendingAnswers: { questionSeq: 1, answers: structuredClone(answers) },
+    }),
+  });
+  const { controller, session } = await mount(api, [question]);
+  await act(() =>
+    controller.run("conversation.answer.0", { view: "conversation", window: "main", line: 0 }),
+  );
+  expect(controller.promptText()).toBe("元\n");
+  act(() => controller.focus("prompt"));
+  const answer = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Q1 への回答" }))!;
+  act(() => answer.dispatch({ selection: { anchor: answer.state.doc.length } }));
+  const f = fakePromptShell(controller, {
+    projectId: "p1",
+    conversationId: "c1",
+    worktreeId: null,
+  });
+  await f.start();
+  f.opened();
+  f.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+  answers[1].text = "ほかの回答";
+  await act(() => session.refresh());
+  expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("結果");
+  answers[0].text = "更新\n";
+  await act(() => session.refresh());
+  expect([controller.promptText(), controller.snapshot().mode]).toEqual(["更新\n", "INSERT"]);
+  act(() => controller.focus("prompt"));
+  act(() => answer.dispatch({ selection: { anchor: answer.state.doc.length } }));
+  await f.start();
+  act(() =>
+    session.receiveEvent({
+      type: "answer",
+      seq: 2,
+      createdAt: 2,
+      payload: { request_id: "q1", as_message: false, answers },
+    }),
+  );
+  expect([
+    controller.snapshot().prompt,
+    controller.snapshot().notice?.message,
+    f.disconnect.mock.calls,
+    vi.mocked(api.saveAnswers).mock.calls,
+  ]).toEqual([null, "この質問には、回答を送ってあります", [[], []], []]);
 });
 
 it("文章回答の確定を保存中に会話へ戻っても、更新前の回答を送信しない", async () => {

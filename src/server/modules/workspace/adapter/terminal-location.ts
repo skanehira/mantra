@@ -9,7 +9,7 @@ export function createTerminalLocation(
   database: () => OpenedDatabase["db"],
   home: string,
 ): TerminalDependencies["location"] {
-  return (input) => {
+  return (input, prompt) => {
     const { projectId } = input;
     if (projectId === null)
       return ok({
@@ -33,7 +33,11 @@ export function createTerminalLocation(
           input.conversationId === null
             ? null
             : db
-                .select({ cwd: conversations.cwd })
+                .select({
+                  cwd: conversations.cwd,
+                  removed: conversations.removedWorktreeId,
+                  worktree: conversations.worktreeId,
+                })
                 .from(conversations)
                 .where(
                   and(
@@ -44,6 +48,11 @@ export function createTerminalLocation(
                 .get();
         if (conversation === undefined)
           return err({ code: "not_found" as const, message: "会話がありません" });
+        if (prompt && conversation?.removed)
+          return err({
+            code: "conflict" as const,
+            message: "worktree がありません。作業場所を選び直してください",
+          });
         const projectWorktree = and(
           eq(worktrees.projectId, projectId),
           isNull(worktrees.removedAt),
@@ -69,6 +78,8 @@ export function createTerminalLocation(
               .where(and(projectWorktree, eq(worktrees.path, path)))
               .get()?.id) ??
           null;
+        if (prompt && conversation?.worktree && conversation.worktree !== derivedWorktreeId)
+          return err({ code: "not_found" as const, message: "worktree がありません" });
         return ok({
           projectId,
           worktreeId: derivedWorktreeId,

@@ -781,7 +781,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - TypeScript 7 には JS の API が無い。Stryker は既定で `tsconfig.json` をこの API で読み書きするので、`TypeError: ts.parseConfigFileTextToJson is not a function` で起動に失敗する。`stryker.config.json` の `tsconfigFile` に存在しないファイルの名前を指定して、この処理を止める。このリポジトリの tsconfig は Stryker の sandbox の外を参照しないので、書き換えは要らない
 - Vite は `import.meta.glob` の引数を、文字列と object のリテラルとしてしか読めない。Stryker が引数を変異させると、そのモジュールを import するテストが `Parse failed` で落ちる。`import.meta.glob` の呼び出しは `// Stryker disable all: <理由>` と `// Stryker restore all` で囲む
 - Vite+ の `vp` は、自分の Node.js と pnpm の置き場所も `XDG_DATA_HOME` などから決める。テストと E2E が一時の XDG の環境変数で `vp` を起動するときは、`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を起動元の値に固定する。固定しないと、`vp` が一時ディレクトリに Node.js と pnpm を入れ直し、起動が 10 秒ほど遅れる ([Vite+ の公式ドキュメント](https://viteplus.dev/guide/global-cli))
-- macOS の `fs.watch` は、ディレクトリの変更を FSEvents の通知で受ける ([Node.js の公式ドキュメント](https://nodejs.org/api/fs.html#availability))。負荷が高いと、通知が数秒遅れるか届かない。開発用ランナーは通知を使わず、`src/runner/dev-watch.ts` で 200 ms ごとにファイルを走査して変更に気付く
+- macOS の `fs.watch` は、ディレクトリの変更を FSEvents の通知で受ける ([Node.js の公式ドキュメント](https://nodejs.org/api/fs.html#availability))。負荷が高いと、通知が数秒遅れるか届かない。開発用ランナーは `src/runner/dev-watch.ts` で 200 ms ごとにファイルを走査する。入力欄の一時端末では、監視役がシェルを起動すると専用の一時ディレクトリにファイルを作る。画面サーバーは起動を待つ間だけ、15 ms ごとにそのファイルの有無を確かめる
 - Vite+ の `vp` は、自分の環境を用意し終えた印を `$XDG_STATE_HOME/vite-plus/self-setup/` に置く。テストが一時の `XDG_STATE_HOME` で `vp` を起動すると、印が無いので、起動のたびに環境を用意し直す (`Preparing vite-plus environment`。共有の `VP_BIN_DIR` のシムを作り直し、シェルのプロファイルへの書き込みを試みる)。`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を固定しても (上の項目)、この印の置き場所は変わらない。用意し直しが同時に走ると、シムの作成がぶつかり `File exists (os error 17)` で失敗する。`src/runner/dev.test.ts` だけを 6 本同時に流すのを 3 回繰り返すと、`vp run dev:runner` で起動する形では 18 本中 15 本が落ち、`node src/runner/dev.mjs` を直接起動する形では 0 本だった (2026-12-04)。確かめた版は、グローバルの `vp` が v1.0.0、プロジェクトの vite-plus が v1.3.0 である。`vp test` で流すテストは、確かめる振る舞いが `vp` の起動そのものでない限り、`vp` を子のプロセスとして起動しない。`vp dev` を起動する `src/server/dev-startup.test.ts` と、E2E の `e2e/start-server.sh` には、この衝突のおそれが残る
 - `src/runner/dev.test.ts` は、子のプロセスで開発用ランナーを起動する結合テストである。`src` 全体を変異の対象にすると、Stryker の初回のテスト実行で落ちる。`stryker.config.json` の `ignorePatterns` で、Stryker の sandbox から外す。いつものテストでは流れる
 - 変異テストにかかる時間は、ファイルによって大きく変わる。28 スレッドの Mac では、`notation.ts` (jsdom の project のテストが流れる。変異 189 件) が 2 分 41 秒、`transition.ts` (node の project。変異 273 件) が 10 秒である
@@ -789,6 +789,8 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - `node-pty` の終了操作は、擬似端末で直接起動したプロセスだけを止める。監視役が生きている間に、macOS では制御端末、Linux ではセッションでジョブの所属を確認して止める
 - Linux のファイルシステムは、削除したディレクトリの inode 番号を再利用できる。端末が動く間は作業ディレクトリのファイル記述子を開いたままにし、同じパスに作り直したディレクトリと区別する
 - 端末の作業ディレクトリに入るには、検索権限が要る。macOS では `O_SEARCH` でファイル記述子を取得する。Linux では検索権限を確かめてから `O_PATH` で取得する
+- zsh は `RCS` を無効にすると後続の起動ファイルを読まない。一時端末では最後に読んだファイルで実行前後の通知を登録し、`PROMPT_SP` を無効にする。`LOCAL_OPTIONS` が有効だと、関数内で `PROMPT_SP` を無効にしても関数を抜けると元に戻るためである
+- xterm.js はモード設定の制御列 (CSI) で先頭から 32 個までの主パラメータを読む。一時端末も同じ範囲で代替バッファへの切り替えを判定する。途中のベルやコロン以降の副パラメータはモード番号に含めない
 - xterm.js が送る制御列は端末のモードによって変わる。たとえば ↑ は通常の `ESC [ A` からアプリケーションカーソルモードの `ESC O A` に変わる。複数打の途中では、`onData` で受け取った列を保留する
 - xterm.js の装飾 (`registerDecoration`) は、代替バッファ (vim・less などの全画面のプログラムが使う画面) のあいだは作れない。ターミナルの Normal モードのカーソルは、端末の上に重ねた要素で描く (`features/buffer-ui.md`「ターミナルの Normal モード」)
 - xterm.js の印 (`registerMarker`) は、ブラウザ版では代替バッファでも作れ、画面がスクロールすると上へ動いて消える。`@xterm/headless` は代替バッファでは印を作らない。ターミナルの Normal モードは、代替バッファのあいだは印を置かない

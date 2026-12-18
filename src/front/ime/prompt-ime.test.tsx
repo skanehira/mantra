@@ -493,3 +493,18 @@ it("日本語入力が Ctrl+Enter を確定に使う間だけ、すぐ送れる�
   expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+j 日本語入力を止める");
   expect(interrupt.mock.calls).toEqual([]);
 });
+
+it.each([false, true])(
+  "日本語入力中は ! が未確定に入りコマンド案内を出さない (ASCII %s)",
+  async (ascii) => {
+    const { press, preedit } = await mount({
+      extra: { shell: { target: { projectId: "p", conversationId: "c", worktreeId: null } } },
+    });
+    expect(screen.getByText(/! コマンド/)).toBeVisible();
+    await press("j", { ctrlKey: true });
+    if (ascii) await press(";");
+    expect(screen.queryByText(/! コマンド/)).toBeNull();
+    await press("!");
+    expect(preedit()).toBe("!");
+  },
+);

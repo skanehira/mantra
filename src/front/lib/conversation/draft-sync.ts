@@ -91,3 +91,10 @@ export function sameDraftContent(left: DraftContent, right: DraftContent | null)
     left.images.every((id, index) => id === next.images[index])
   );
 }
+
+export function mergePromptImages(base: string[], local: string[], remote: string[]): string[] {
+  return [
+    ...remote.filter((id) => !base.includes(id) || local.includes(id)),
+    ...local.filter((id) => !base.includes(id) && !remote.includes(id)),
+  ];
+}

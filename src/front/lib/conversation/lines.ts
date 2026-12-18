@@ -1,5 +1,5 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
-import type { Answers } from "../../../shared/events";
+import { changesAgentSettings, type Answers } from "../../../shared/events";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
@@ -427,11 +427,7 @@ export function retiredPermissionRequests(events: readonly Event[]): ReadonlySet
   for (const event of events) {
     if (event.type === "permission_request") requests.set(event.payload.request_id, event.seq);
     else if (event.type === "permission_decision") requests.delete(event.payload.request_id);
-    else if (
-      event.type === "agent_changed" ||
-      event.type === "api_provider_changed" ||
-      event.type === "model_changed"
-    ) {
+    else if (changesAgentSettings(event.type)) {
       for (const seq of requests.values()) retired.add(seq);
       requests.clear();
     }

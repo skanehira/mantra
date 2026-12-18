@@ -28,7 +28,7 @@ import {
 } from "../../../shared/progress/draft";
 import { consultationContent, mapTimelineAnchors, replaceRange } from "./timeline-draft";
 import { consultationPrefix, continueWork } from "../work-actions";
-import { endsPartialReply, type Answers } from "../../../shared/events";
+import { changesAgentSettings, endsPartialReply, type Answers } from "../../../shared/events";
 import { isLaunchTool, isSubagentRecord } from "../../../shared/conversation/subagents";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferHandle } from "../../buffer/Buffer";
@@ -45,7 +45,7 @@ import type { WorkMonitor } from "./work-monitor";
 import type { RecapSession } from "../recap/session";
 import type { ShownRead } from "../recap/shown-read";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
-import { DraftSync, sameDraftContent } from "./draft-sync";
+import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
   ConversationStore,
   type ArchivedQuestion,
@@ -250,7 +250,9 @@ export class ConversationSession {
     remove(): void;
   };
   private readonly questionRemovers: (() => void)[] = [];
-  private answerPrompt: { questionSeq: number; promptId: number } | undefined;
+  private answerPrompt:
+    | { questionSeq: number; index: number; text: string; promptId: number }
+    | undefined;
   private answerConfirmation: { questionSeq: number; dismiss: () => void } | undefined;
   private readonly view: "conversation" | "stock-thread";
   private readonly completion: ConversationCompletion;
@@ -283,6 +285,13 @@ export class ConversationSession {
       hooks: {
         adopt: (data, preserveDraft, readVersion) => this.adopt(data, preserveDraft, readVersion),
         event: (event, owner, archived) => this.applyEvent(event, owner, archived),
+        agentChanged: (revision) => {
+          this.dismissRetiredAnswers(revision, "回答する質問が変わりました。読み直してください。");
+          if (this.store.question && !this.question) {
+            this.installQuestionActions();
+            this.refreshTail();
+          }
+        },
         received: () => {
           this.updateRetractable();
           this.recap?.received();
@@ -317,7 +326,8 @@ export class ConversationSession {
     return this.store.online;
   }
   private get question() {
-    return this.store.question;
+    const question = this.store.question;
+    return question && question.seq > this.store.latestAgentRevision ? question : null;
   }
   get snapshot() {
     return this.store.snapshot;
@@ -352,11 +362,10 @@ export class ConversationSession {
   }
   private adopt(data: Snapshot, preserveDraft: boolean, readVersion: number): void {
     const previousRevision = this.store.expectedAgentRevision ?? 0;
+    const previousDraft = this.state.data?.draft;
     this.state = { ...this.state, data };
-    if ((data.conversation.agentRevision ?? 0) > previousRevision) {
+    if ((data.conversation.agentRevision ?? 0) > previousRevision)
       this.completion.agentChanged(this.id);
-      this.dismissRetiredAnswers(data.conversation.agentRevision!);
-    }
     this.updateRetractable();
     const result =
       preserveDraft || this.undo?.pending
@@ -364,6 +373,26 @@ export class ConversationSession {
         : this.draft.receive(data.draft, readVersion);
     if (result.notice && this.queueEditing) this.heldDraftNotice = result.notice;
     else if (result.notice) this.controller.notify(result.notice);
+    const { prompt, promptId } = this.controller.snapshot();
+    if (prompt?.scope === this.id) {
+      const binding = prompt.draftBinding;
+      if (
+        (binding?.kind === "message" || binding?.kind === "finish") &&
+        result.notice &&
+        !result.replaced
+      )
+        this.controller.syncPromptSource(previousDraft?.text ?? "", data.draft?.text ?? "", true);
+      if (binding?.kind === "queue" && this.queueEditing?.item.id === binding.itemId) {
+        const item = data.queue.find((value) => value.id === binding.itemId);
+        if (item) this.syncQueueSource(this.queueEditing, item);
+      }
+      const answer = this.answerPrompt;
+      if (answer && answer.promptId === promptId && answer.questionSeq === this.question?.seq) {
+        const text = this.answersForCurrentQuestion()[answer.index]?.text ?? "";
+        this.controller.syncPromptSource(answer.text, text);
+        answer.text = text;
+      }
+    }
     this.syncDraftPrompt({ replaceText: result.replaced });
     for (const editing of this.queueEdits)
       if (!data.queue.some((item) => item.id === editing.item.id)) editing.judgeRequested = true;
@@ -884,8 +913,7 @@ export class ConversationSession {
   }
   private applyEvent(event: Event, owner: string | null, archived: readonly ArchivedQuestion[]) {
     if (owner !== null) this.recordOwners.set(event.seq, owner);
-    if (event.type === "agent_changed" || event.type === "api_provider_changed") {
-      this.dismissRetiredAnswers(event.seq);
+    if (changesAgentSettings(event.type)) {
       const retired = retiredPermissionRequests(this.events);
       for (const block of this.blocks) {
         if (block.event.type !== "permission_request" || !retired.has(block.event.seq)) continue;
@@ -983,10 +1011,12 @@ export class ConversationSession {
     return withImageModal(lines, (urls, index) => this.controller.openImageModal(urls, index));
   }
   private archiveQuestion({ question, answers, chronological }: ArchivedQuestion): void {
-    if (this.answerConfirmation?.questionSeq === question.seq) {
-      this.answerConfirmation.dismiss();
-      this.answerConfirmation = undefined;
-    }
+    this.dismissRetiredAnswers(
+      question.seq,
+      answers
+        ? "この質問には、回答を送ってあります"
+        : "回答する質問が変わりました。読み直してください。",
+    );
     this.installQuestionActions();
     this.setTail("question", []);
     const lines = questionDisplayLines(question, answers ?? {}, answers ? "answered" : "retired");
@@ -1041,12 +1071,14 @@ export class ConversationSession {
         ),
       );
       register(numberedConversationAction(`conversation.answer.${index}`)!, (context) => {
+        const initialText = this.answersForCurrentQuestion()[index]?.text ?? "";
         this.controller.openPrompt({
           label: `Q${index + 1} への回答`,
           target: this.state.data!.conversation.title,
           verb: "決める",
+          shell: { target: this.shellTarget() },
           scope: this.id,
-          initialText: this.answersForCurrentQuestion()[index]?.text ?? "",
+          initialText,
           submit: async (text) => {
             if (this.controller.busy(context.window)) return false;
             await this.controller.runMenu(context.window, async () => {
@@ -1062,20 +1094,26 @@ export class ConversationSession {
           },
         });
         this.answerPrompt = {
+          index,
+          text: initialText,
           questionSeq: question.seq,
           promptId: this.controller.snapshot().promptId,
         };
       });
     });
   }
-  private dismissRetiredAnswers(revision: number): void {
+  private dismissRetiredAnswers(through: number, reason?: string): void {
     const prompt = this.answerPrompt;
-    if (prompt && prompt.questionSeq < revision) {
-      if (this.controller.snapshot().promptId === prompt.promptId) this.controller.closePrompt();
+    if (prompt && prompt.questionSeq <= through) {
+      const current = this.controller.snapshot();
+      if (current.prompt && current.promptId === prompt.promptId) {
+        this.controller.closePrompt();
+        if (reason) this.controller.notify(reason, "error");
+      }
       this.answerPrompt = undefined;
     }
     const confirmation = this.answerConfirmation;
-    if (confirmation && confirmation.questionSeq < revision) {
+    if (confirmation && confirmation.questionSeq <= through) {
       confirmation.dismiss();
       this.answerConfirmation = undefined;
     }
@@ -1246,6 +1284,13 @@ export class ConversationSession {
   private sortedQueue(): QueueItem[] {
     return [...(this.state.data?.queue ?? [])].sort((a, b) => a.position - b.position);
   }
+  private shellTarget() {
+    return {
+      projectId: this.state.data!.conversation.projectId,
+      conversationId: this.id,
+      worktreeId: null,
+    };
+  }
   private promptChrome(stockIds?: string[]): Partial<PromptSpec> {
     const editing = this.queueEditing;
     const queue = this.sortedQueue();
@@ -1253,6 +1298,7 @@ export class ConversationSession {
       const index = queue.findIndex((item) => item.id === editing.item.id);
       const older = index > 0;
       return {
+        shell: { target: this.shellTarget(), reserved: editing.head.length + editing.tail.length },
         label: `預けた指示を直す (${index + 1} / ${queue.length} 件目)`,
         verb: "直す",
         escHint: "閉じる (直した内容は残る)",
@@ -1269,6 +1315,7 @@ export class ConversationSession {
     }
     const recall = stockIds === undefined && queue.length > 0;
     return {
+      shell: { target: this.shellTarget() },
       label: this.view === "stock-thread" ? "返信" : "指示",
       verb: "送る",
       escHint: undefined,
@@ -1397,6 +1444,26 @@ export class ConversationSession {
         images: editing.content.images.length,
         pastedImages: this.pastedImages(editing.content.images),
       });
+  }
+  private syncQueueSource(editing: QueueEdit, item: QueueItem): void {
+    const next = queueEdit(item);
+    const base = editing.base;
+    if (
+      sameDraftContent(next.content, base) &&
+      editing.head === next.head &&
+      editing.tail === next.tail
+    )
+      return;
+    const merged = {
+      ...(editing.content.text === base.text ? next.content : editing.content),
+      images: mergePromptImages(base.images, editing.content.images, next.content.images),
+    };
+    if (!sameDraftContent(merged, editing.content)) editing.content = merged;
+    editing.base = next.content;
+    editing.item = item;
+    editing.head = next.head;
+    editing.tail = next.tail;
+    this.controller.syncPromptSource(base.text, next.content.text);
   }
   private syncQueueText(editing: QueueEdit, text: string): void {
     if (this.queueEditing === editing && text !== editing.content.text)
@@ -1650,6 +1717,7 @@ export class ConversationSession {
     this.controller.openPrompt({
       label: "差し戻し",
       verb: "差し戻す",
+      shell: { target: this.shellTarget() },
       target,
       scope: this.id,
       draftBinding: { kind: "message" },
@@ -1822,6 +1890,10 @@ export class ConversationSession {
       if (main && listed) this.controller.patchPrompt(chrome);
       return;
     }
+    if (prompt.draftBinding?.kind === "finish") {
+      if (replaceText && this.controller.hasPromptShell()) this.controller.refreshFinishText();
+      return;
+    }
     if (prompt.draftBinding?.kind !== "message") return;
     const draft = this.draft.content();
     if (replaceText) this.controller.replacePromptText(draft.text);
@@ -1845,15 +1917,17 @@ export class ConversationSession {
       label: "確定事項",
       target: `スレッド: ${this.state.data!.conversation.title}`,
       verb: "ストックして終える",
+      shell: { target: this.shellTarget(), max: 10000 },
+      draftBinding: { kind: "finish", currentText: () => this.draft.content().text },
       scope: this.id,
       initialText: draft.text,
       allowEmpty: true,
       change: (text) => this.editDraft(text),
-      close: (text) => {
-        if (text !== this.draft.content().text) this.editDraft(text);
+      close: () => {
         void this.saveDraft();
       },
       submit: async (text) => {
+        if (this.controller.refreshFinishText()) return false;
         if (!text.trim()) throw new Error("内容が空です。書いてからストックしてください");
         if (this.finishingDraft) return false;
         this.requireUndoResult();
@@ -1863,13 +1937,20 @@ export class ConversationSession {
         const opening = this.controller.screenOpening();
         const right = this.controller.right.openingRevision();
         const interaction = this.controller.interactionRevision();
+        const sameInput = () => {
+          const state = this.controller.snapshot();
+          return (
+            state.promptId === promptId &&
+            state.prompt?.scope === this.id &&
+            state.prompt.draftBinding?.kind === "finish" &&
+            this.controller.promptText() === text
+          );
+        };
         const stillCurrent = () => {
           const state = this.controller.snapshot();
           return (
             state.active === "prompt" &&
-            state.prompt?.scope === this.id &&
-            state.promptId === promptId &&
-            this.controller.promptText() === text &&
+            sameInput() &&
             this.controller.screenOpening() === opening &&
             this.controller.right.openingRevision() === right &&
             this.controller.interactionRevision() === interaction &&
@@ -1881,6 +1962,11 @@ export class ConversationSession {
         this.cancelSave = null;
         try {
           await Promise.all(this.draftWrites);
+          if (!sameInput()) return false;
+          if (this.draft !== draft || draft.version() !== version) {
+            this.controller.refreshFinishText();
+            return false;
+          }
           await submit(text, stillCurrent);
           if (this.draft === draft && draft.version() === version)
             this.draft = new DraftSync(this.env.clientId, null);

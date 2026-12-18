@@ -18,8 +18,30 @@ const terminalOptions = {
   },
 } as const;
 
-export const createTerminalSurface: CreateSurface = (host, input) => {
-  const term = new Terminal(terminalOptions);
+export const createTerminalSurface: CreateSurface = (host, input) =>
+  createSurface(host, input, false);
+export const createPromptSurface: CreateSurface = (host, input) => createSurface(host, input, true);
+const createSurface = (
+  host: HTMLDivElement,
+  input: (value: string) => void,
+  prompt: boolean,
+): ReturnType<CreateSurface> => {
+  const term = new Terminal(
+    prompt
+      ? {
+          ...terminalOptions,
+          rows: 1,
+          fontSize: 14,
+          lineHeight: 4 / 3,
+          theme: {
+            background: "#ffffff",
+            foreground: "#1a1d24",
+            cursor: "#1a1d24",
+            selectionBackground: "#dde1ff",
+          },
+        }
+      : terminalOptions,
+  );
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(host);
@@ -33,7 +55,9 @@ export const createTerminalSurface: CreateSurface = (host, input) => {
       const size = fit.proposeDimensions();
       if (size) {
         const cols = Math.max(2, Math.min(500, size.cols));
-        const rows = Math.max(1, Math.min(200, size.rows));
+        const rows = prompt
+          ? Math.min(6, Math.max(1, buffer().baseY + buffer().cursorY + 1, term.rows))
+          : Math.max(1, Math.min(200, size.rows));
         if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
       }
       return { cols: term.cols, rows: term.rows };

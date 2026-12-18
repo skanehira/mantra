@@ -1,5 +1,6 @@
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import {
+  changesAgentSettings,
   endsPartialReply,
   eventSchema,
   startsAssistantResponse,
@@ -40,6 +41,7 @@ export type ConversationStoreHooks = {
   adopt?(data: Snapshot, preserveDraft: boolean, readVersion: number): void;
   event?(event: Event, owner: string | null, archived: readonly ArchivedQuestion[]): void;
   received?(): void;
+  agentChanged?(revision: number): void;
   delta?(): void;
   changed?(): void;
 };
@@ -225,7 +227,7 @@ export class ConversationStore {
         )
           return;
         const changed = revision > (this.state.data?.conversation.agentRevision ?? 0);
-        this.agentRevision = revision;
+        this.advanceAgentRevision(revision);
         this.appliedFetch = request;
         if (
           !this.state.data &&
@@ -250,6 +252,11 @@ export class ConversationStore {
     );
     this.latestRefresh = pending;
     return pending;
+  }
+  private advanceAgentRevision(revision: number): void {
+    if (revision <= this.agentRevision) return;
+    this.agentRevision = revision;
+    this.hooks.agentChanged?.(revision);
   }
   get latestAgentRevision(): number {
     return this.agentRevision;
@@ -352,7 +359,7 @@ export class ConversationStore {
         modelOverride,
       );
       if (saved.agentRevision > this.agentRevision) {
-        this.agentRevision = saved.agentRevision;
+        this.advanceAgentRevision(saved.agentRevision);
         this.emit();
       }
     } catch (error) {
@@ -424,16 +431,12 @@ export class ConversationStore {
     this.pendingEvents.set(event.seq, event);
     if (event.type === "user_message") this.observedMessages.set(event, this.retractionTime());
     const assistantResponse = startsAssistantResponse(event.type);
-    if (event.type === "agent_changed" || event.type === "api_provider_changed")
-      this.agentRevision = Math.max(this.agentRevision, event.seq);
+    const settingsChange = changesAgentSettings(event.type);
+    if (settingsChange) this.advanceAgentRevision(event.seq);
     if (assistantResponse)
       this.lastAssistantResponse = Math.max(this.lastAssistantResponse, event.seq);
     let next = this.pendingEvents.get(this.contiguousSeq + 1);
-    if (
-      !next &&
-      (assistantResponse || event.type === "agent_changed" || event.type === "api_provider_changed")
-    )
-      this.emit();
+    if (!next && (assistantResponse || settingsChange)) this.emit();
     while (next) {
       this.pendingEvents.delete(next.seq);
       this.contiguousSeq = next.seq;
@@ -488,7 +491,7 @@ export class ConversationStore {
       startsAssistantResponse(event.type)
     )
       archived.push(this.archiveQuestion(this.question, undefined, true));
-    if ((event.type === "agent_changed" || event.type === "api_provider_changed") && this.question)
+    if (changesAgentSettings(event.type) && this.question)
       archived.push(this.archiveQuestion(this.question, undefined, true));
     if (event.type === "question") {
       if (this.question) archived.push(this.archiveQuestion(this.question));

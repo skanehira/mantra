@@ -322,12 +322,13 @@ export const assistantResponseEventTypes: readonly ConversationEvent["type"][] =
 export function startsAssistantResponse(type: ConversationEvent["type"]): boolean {
   return assistantResponseEventTypes.includes(type);
 }
+export function changesAgentSettings(type: ConversationEvent["type"]): boolean {
+  return type === "agent_changed" || type === "api_provider_changed" || type === "model_changed";
+}
 export function endsPartialReply(event: ConversationEvent): boolean {
   return (
     event.type === "turn_end" ||
-    event.type === "agent_changed" ||
-    event.type === "api_provider_changed" ||
-    event.type === "model_changed" ||
+    changesAgentSettings(event.type) ||
     event.type === "session_restarted" ||
     event.type === "retracted" ||
     (event.type === "assistant_text" && event.payload.parent_tool_use_id === null)

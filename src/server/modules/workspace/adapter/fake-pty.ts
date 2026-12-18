@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import type { IPty, spawn } from "node-pty";
 
 type Listener<T> = (value: T) => void;
@@ -15,6 +16,13 @@ export class FakePty {
     this.args = args;
     this.env = env;
     this.pid = pid;
+  }
+  get running() {
+    return !this.exited;
+  }
+  startShell() {
+    const [, , , marker] = this.args.slice(this.args.indexOf("--") + 1);
+    if (marker) writeFileSync(marker, "1");
   }
   onData(listener: Listener<string>) {
     this.dataListeners.add(listener);
@@ -48,8 +56,10 @@ export class FakePty {
 export function fakePtySpawner() {
   const spawned: FakePty[] = [];
   let pid = 100_000;
-  return {
+
+  const spawner = {
     spawned,
+    autoStart: true,
     spawn: ((
       _file: string,
       args: string[] | string,
@@ -57,6 +67,7 @@ export function fakePtySpawner() {
     ) => {
       const pty = new FakePty(typeof args === "string" ? [args] : args, options?.env ?? {}, ++pid);
       spawned.push(pty);
+      if (spawner.autoStart) pty.startShell();
       return pty as unknown as IPty;
     }) as typeof spawn,
     stopJobs: async (pty: Pick<IPty, "pid">) => {
@@ -68,4 +79,5 @@ export function fakePtySpawner() {
       return pty;
     },
   };
+  return spawner;
 }

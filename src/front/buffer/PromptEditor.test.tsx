@@ -1,3 +1,5 @@
+import { helpLines } from "./help-lines";
+import { fakePromptShell } from "./prompt-shell.test-support";
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -1573,4 +1575,311 @@ it("Ctrl+v を前の項目に使うときは先頭行でだけ移動を案内し
   expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け");
   act(() => view.dispatch({ selection: { anchor: 0 } }));
   expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 前へ");
+});
+
+describe("空行で開く一時端末", () => {
+  const shell = { target: { projectId: "p", conversationId: "c", worktreeId: null } };
+  function setup(text = "", extra: Partial<PromptSpec> = {}) {
+    const change = vi.fn();
+    const editor = mount(text, { shell, change, ...extra });
+    return { ...editor, change, ...fakePromptShell(editor.controller, shell.target) };
+  }
+  it("起動中に変えた幅を開いた応答の後、保留した入力の前に一度だけ渡す", async () => {
+    const f = setup();
+    await f.start();
+    f.width(41);
+    f.press("a");
+    f.width(36);
+    expect(f.send.mock.calls).toEqual([]);
+    f.opened();
+    f.width(36);
+    f.width(42);
+    expect(f.send.mock.calls).toEqual([
+      [{ type: "resize", cols: 36, rows: 1 }],
+      [{ type: "input", data: "a" }],
+      [{ type: "resize", cols: 42, rows: 1 }],
+    ]);
+  });
+  it("スクロールと同じ幅の再描画では選択を保ち、幅が変われば選択を抜ける", async () => {
+    const f = setup();
+    await f.start();
+    f.opened();
+    f.press("Enter");
+    f.press("]", { ctrlKey: true });
+    f.press("V");
+    f.scroll();
+    f.width(48);
+    expect(f.controller.snapshot().mode).toBe("VISUAL LINE");
+    f.width(30);
+    f.press("Enter");
+    expect([f.controller.snapshot().mode, f.controller.snapshot().notice?.message]).toEqual([
+      "NORMAL",
+      "出力を選んでください",
+    ]);
+  });
+  it("ドラッグ直後のクリックで選択が消えず、次に押すと選択を解除する", async () => {
+    const f = setup();
+    await f.start();
+    f.opened();
+    f.press("Enter");
+    f.press("]", { ctrlKey: true });
+    const panel = screen.getByRole("region", { name: "出力を選ぶ" });
+    const host = panel.firstElementChild!;
+    fireEvent.mouseDown(host);
+    f.drag();
+    fireEvent.mouseUp(host);
+    fireEvent.click(host);
+    expect([document.activeElement === panel, f.controller.snapshot().mode]).toEqual([
+      true,
+      "VISUAL",
+    ]);
+    fireEvent.mouseDown(host);
+    expect(f.controller.snapshot().mode).toBe("NORMAL");
+    f.drag();
+    fireEvent.mouseUp(host);
+    fireEvent.click(host);
+    f.press("Enter");
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("文");
+  });
+  it("切断後の確認でもページを離れたら結果を破棄し、購読を終える", async () => {
+    const f = setup();
+    await f.start();
+    f.opened();
+    f.output(result);
+    act(() => f.leave.forEach((fn) => fn()));
+    expect([f.controller.snapshot().mode, f.controller.promptText(), f.leave.size]).toEqual([
+      "INSERT",
+      "",
+      0,
+    ]);
+  });
+  it("最後の挿入行数は端末を開き直して中止しても次の編集まで残る", async () => {
+    const f = setup();
+    await f.start();
+    f.opened();
+    f.output("\x1b]133;C\x07abc\r\n\r\n\x1b]133;D\x07");
+    f.press("Enter");
+    await f.start();
+    f.press("]", { ctrlKey: true });
+    expect(screen.getByText("結果を 2 行挿入しました")).toBeVisible();
+    expect(screen.getByText("本文に戻りました")).toBeInTheDocument();
+    type(f.view, "追記");
+    expect([f.controller.promptText(), screen.queryByText("結果を 2 行挿入しました")]).toEqual([
+      "abc\n追記",
+      null,
+    ]);
+  });
+  it.each([
+    ["prompt", "prompt.interrupt", "! はほかの操作に割り当てられているためコマンドを開けません"],
+    [
+      "prompt-ime",
+      "prompt.ime.toggle",
+      "! はほかの操作に割り当てられているためコマンドを開けません",
+    ],
+    ["prompt-completion", "prompt.completion.next", "! コマンド (補完の候補が出ていないとき)"],
+  ] as const)(
+    "! を %s に割り当てるとヘルプにも制限と代わりの戻るキーを出す",
+    async (context, action, expected) => {
+      const { controller } = setup();
+      await loadKeys(controller, [
+        { context, keys: "!", to: { action } },
+        { context: "terminal", keys: "<C-]>", to: null },
+      ]);
+      const help = helpLines(controller.entries(), controller.actions, controller.commands);
+      expect(help.find((line) => line.text.startsWith("入力欄の空行"))?.text).toBe(
+        "入力欄の空行 (Insert・日本語入力オフ)  " +
+          expected +
+          "　Ctrl+Shift+Enter 本文に戻る・出力を選ぶ　Enter 本文に挿入　Esc 結果を破棄",
+      );
+    },
+  );
+  it("通常の端末の戻るキーを外しても Ctrl+Shift+Enter で選んだ範囲を確認し、挿入できる", async () => {
+    const f = setup();
+    await loadKeys(f.controller, [{ context: "terminal", keys: "<C-]>", to: null }]);
+    await f.start();
+    f.opened();
+    const back = () => f.press("Enter", { ctrlKey: true, shiftKey: true });
+    f.press("Enter");
+    expect(screen.getByText("Tab 補完 Enter 実行 Ctrl+Shift+Enter 出力を選ぶ")).toBeVisible();
+    back();
+    f.press("Enter");
+    expect(f.controller.snapshot().notice?.message).toBe("出力を選んでください");
+    f.press("V");
+    f.press("Enter");
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("文");
+    f.press("Enter");
+    expect(f.controller.promptText()).toBe("文");
+  });
+  it("! が入力欄の別の操作に割り当てられていれば空行にも案内を出さず開かない", async () => {
+    const f = setup();
+    await loadKeys(f.controller, [
+      { context: "prompt", keys: "!", to: { action: "prompt.submit" } },
+    ]);
+    expect(screen.queryByText(/! コマンド/)).toBeNull();
+    await act(async () => {
+      key(f.view, "!");
+    });
+    expect([f.controller.snapshot().mode, f.connect.mock.calls]).toEqual(["INSERT", []]);
+  });
+  it("Ctrl+] の直後に選択して確定したキーを最後の描画が終わってから順に反映する", async () => {
+    const f = setup();
+    await f.start();
+    f.opened();
+    f.press("Enter");
+    let finish!: () => void;
+    f.write.mockImplementationOnce((_, done) => {
+      finish = done;
+    });
+    f.output("文");
+    f.press("]", { ctrlKey: true });
+    f.press("V");
+    f.press("Enter");
+    expect(screen.getByRole("region", { name: "出力を選ぶ" })).toBeVisible();
+    act(() => finish());
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("文");
+  });
+  it("確認した後に編集を禁止されたら結果を挿入せず元の理由を残す", async () => {
+    const allowChange = vi.fn(() => true);
+    const f = setup("", { allowChange });
+    await f.start();
+    f.opened();
+    f.output(result);
+    allowChange.mockImplementation(() => {
+      f.controller.notify("取り消し中", "error");
+      return false;
+    });
+    f.press("Enter");
+    expect([
+      f.controller.promptText(),
+      f.controller.snapshot().notice?.message,
+      f.controller.snapshot().mode,
+    ]).toEqual(["", "取り消し中", "INSERT"]);
+  });
+  it("確認中に送り先が変わった場合、同じ文でも結果を破棄する", async () => {
+    const f = setup("文\n");
+    await f.start();
+    f.opened();
+    f.output(result);
+    act(() =>
+      f.controller.patchPrompt({ shell: { target: { ...shell.target, conversationId: "other" } } }),
+    );
+    expect([f.controller.snapshot().mode, f.controller.promptText()]).toEqual(["INSERT", "文\n"]);
+  });
+  it("挿入時の Enter を押し続けても余分な改行は増えず、次の編集と挿入を別々に取り消せる", async () => {
+    const f = setup("文\n");
+    await f.start();
+    f.opened();
+    f.output(result);
+    f.press("Enter");
+    f.press("Enter", { repeat: true });
+    type(f.view, "追記");
+    key(f.view, "Escape");
+    key(f.view, "u");
+    expect(f.controller.promptText()).toBe("文\n!結果\n二行目");
+    key(f.view, "u");
+    expect(f.controller.promptText()).toBe("文\n");
+  });
+  const result = "\x1b]133;C\x07!結果\r\n二行目\r\n\x1b]133;D;1\x07";
+  it("空行の直接入力で開き、起動中の入力だけを一度渡し、確認するまで下書きと送信を止める", async () => {
+    const f = setup("指示\n");
+    expect(screen.getByText(/! コマンド/)).toBeVisible();
+    await f.start();
+    f.press("a");
+    f.press("Enter");
+    expect(f.send.mock.calls).toEqual([]);
+    f.opened();
+    expect(f.send.mock.calls).toEqual([[{ type: "input", data: "a" }]]);
+    expect(screen.getByText("zsh /example")).toBeVisible();
+    f.output("候補\r\n$ cmd\r\n\x1b]13");
+    f.output(result.slice(4));
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("!結果\n二行目");
+    expect(f.disconnect).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await f.controller.submitPrompt("指示\n", true);
+    });
+    f.press("Enter", { repeat: true });
+    f.press("Enter", { isComposing: true });
+    f.press("Enter", { ctrlKey: true });
+    expect([f.change.mock.calls, f.submit.mock.calls, f.controller.promptText()]).toEqual([
+      [],
+      [],
+      "指示\n",
+    ]);
+    f.press("Enter");
+    expect([
+      f.change.mock.calls.map(([text]) => text),
+      f.submit.mock.calls,
+      f.view.state.selection.main.head,
+      f.view.hasFocus,
+    ]).toEqual([["指示\n!結果\n二行目"], [], 10, true]);
+    expect(screen.getByText("結果を 2 行挿入しました")).toBeVisible();
+    key(f.view, "Escape");
+    key(f.view, "u");
+    expect(f.controller.promptText()).toBe("指示\n");
+  });
+  it("引用と画像があるときも Esc で結果だけを破棄して元の位置に戻す", async () => {
+    const f = setup("前\n\n後", {
+      quote: ["出典"],
+      pastedImages: [{ id: "photo", url: "/photo" }],
+    });
+    act(() => f.view.dispatch({ selection: { anchor: 2 } }));
+    await f.start();
+    f.opened();
+    f.output(result);
+    f.press("Escape");
+    expect([
+      f.view.state.selection.main.head,
+      f.view.state.doc.toString(),
+      f.change.mock.calls,
+      f.controller.snapshot().mode,
+    ]).toEqual([2, "前\n\n後", [], "INSERT"]);
+    expect(screen.getByRole("option", { name: "画像 1" })).toBeVisible();
+    expect(screen.getByText(/出典/)).toBeVisible();
+  });
+  it("文中、本文の復元、IME の変換中では開かず、空行に戻したら開く", async () => {
+    const f = setup(" ");
+    key(f.view, "!");
+    act(() => f.controller.replacePromptText("!"));
+    act(() => f.controller.replacePromptText(""));
+    key(f.view, "!", false, { isComposing: true });
+    expect(f.connect.mock.calls).toEqual([]);
+    await f.start();
+    f.press("]", { ctrlKey: true });
+    expect([
+      f.controller.promptText(),
+      f.controller.snapshot().mode,
+      f.disconnect.mock.calls,
+    ]).toEqual(["", "INSERT", [[]]]);
+  });
+  it.each(["外部の更新", "同じ文の別の項目", "画面移動"])("%s で古い確認を閉じる", async (kind) => {
+    const f = setup("指示\n");
+    await f.start();
+    f.opened();
+    f.output(result);
+    act(() => {
+      if (kind === "画面移動") f.controller.beginNavigation();
+      else if (kind === "外部の更新") f.controller.replacePromptText("新しい本文");
+      else f.controller.showPromptItem({ label: "別の項目" }, "指示\n");
+    });
+    expect([screen.queryByRole("region", { name: "実行結果" }), f.controller.promptText()]).toEqual(
+      [null, kind === "外部の更新" ? "新しい本文" : "指示\n"],
+    );
+  });
+  it.each([
+    ["切断", "端末との接続が切れました。もう一度 ! で開いてください。"],
+    ["空", "出力がありません"],
+    ["上限", "本文と合わせて 10 万文字を超えます。出力を絞って実行してください"],
+  ])("%s のとき理由を知らせ元の本文を残す", async (kind, message) => {
+    const f = setup("本文\n");
+    await f.start();
+    f.opened();
+    if (kind === "切断") f.lost();
+    else f.output("\x1b]133;C\x07" + (kind === "空" ? "" : "x".repeat(99998)) + "\x1b]133;D\x07");
+    expect([
+      f.controller.snapshot().notice?.message,
+      f.view.hasFocus,
+      f.controller.promptText(),
+      f.connect.mock.calls.length,
+    ]).toEqual([message, true, "本文\n", 1]);
+  });
 });

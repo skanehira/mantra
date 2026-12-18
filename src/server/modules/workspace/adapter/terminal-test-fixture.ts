@@ -19,7 +19,7 @@ import { createApp } from "../../../app";
 import { createInboxRepository, formatResetTime } from "../../inbox/adapter/inbox-repository";
 import { createUpgradeHandler } from "../../../runtime";
 import { createPtySessions, type StopTerminalJobs } from "./pty-session";
-import { createWorktreeDependencies } from "./worktree-dependencies";
+import { createWorktreeDependencies, createTerminalDependencies } from "./worktree-dependencies";
 
 export function nextMatching<T>(
   history: T[],
@@ -155,6 +155,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
         PATH: "/usr/bin:/bin",
         SHELL: "/bin/sh",
         SUKUNA_TEST: "private-fixture",
+        OLLAMA_API_KEY: "private-fixture",
       },
       maxRunning: runningLimit,
       changed: (projectId) => f.changedProjects.push(projectId),
@@ -182,7 +183,13 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
     await once(server, "listening");
     f.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    server.on("upgrade", createUpgradeHandler({ terminals: f.sessions }));
+    server.on(
+      "upgrade",
+      createUpgradeHandler({
+        terminals: f.sessions,
+        promptShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
+      }),
+    );
   });
 
   afterEach(async () => {

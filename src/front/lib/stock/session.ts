@@ -1,3 +1,4 @@
+import { mergePromptImages } from "../conversation/draft-sync";
 import { firstKeys } from "../../buffer/hints";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
 import type { PastedImage } from "../../buffer/controller";
@@ -23,7 +24,12 @@ import type { QuoteSource } from "./quote";
 
 type StockKind = StockItem["kind"];
 type ChangeArea = "stock" | "threads";
-type Destination = { agent?: Agent; apiProvider?: ApiProvider | null; agentRevision?: number };
+type Destination = {
+  projectId?: string;
+  agent?: Agent;
+  apiProvider?: ApiProvider | null;
+  agentRevision?: number;
+};
 export type QuoteSources = (lines: readonly LineInfo[]) => QuoteSource | readonly QuoteSource[];
 type State = {
   items: StockItem[];
@@ -41,6 +47,7 @@ const errorMessage = (error: unknown) =>
 export const label = (kind: StockKind) => (kind === "question" ? "質問" : "指示");
 
 export type StockPrompt = {
+  shell?: import("../../buffer/prompt-shell").ShellSpec;
   label: string;
   target: string;
   verb: string;
@@ -62,6 +69,7 @@ export type StockHost = {
   entries?(): KeymapEntry[];
   openPrompt(spec: StockPrompt): void;
   patchPrompt?(patch: Partial<StockPrompt>): void;
+  syncPromptSource?(previous: string, next: string): void;
   snapshot(): { promptId: number; prompt: unknown };
   promptText(): string;
   notify(message: string, kind?: "error" | "info"): void;
@@ -105,6 +113,7 @@ export class StockSession {
   };
   private readonly sending?: () => (threadIds: string[]) => void;
   private readonly upload?: StockUpload;
+  private syncEditing?: (items: StockItem[]) => void;
   private readonly drafts = new Map<string, StockDraft>();
 
   constructor(
@@ -157,6 +166,7 @@ export class StockSession {
           if (this.expiredSends.has(pending.input)) this.sends.delete(kind);
         this.expiredSends.clear();
         this.reloadBeforeSend = undefined;
+        this.syncEditing?.(items);
         this.publish({
           items,
           loaded: { ...this.state.loaded, stock: true },
@@ -230,9 +240,16 @@ export class StockSession {
     void this.load("stock");
   }
 
-  compose(kind: StockKind, title: string, quote: Quote, original?: StockItem) {
+  compose(
+    kind: StockKind,
+    title: string,
+    quote: Quote,
+    original?: StockItem,
+    projectId = this.agent?.current()?.projectId,
+  ) {
     const token = {};
     let editing = original;
+    let unavailable: string | undefined;
     let pending = false;
     const name = label(kind);
     const restored = original ? undefined : this.drafts.get("new");
@@ -240,6 +257,7 @@ export class StockSession {
     const uploads = new Map<string, Promise<void>>();
     let uploadSequence = 0;
     const clear = () => {
+      if (this.syncEditing === syncEditing) this.syncEditing = undefined;
       if (this.state.draft?.token === token) this.publish({ draft: undefined });
     };
     const pastedImages = (): PastedImage[] => [
@@ -251,6 +269,34 @@ export class StockSession {
         images: images.length + uploads.size,
         pastedImages: pastedImages(),
       });
+    };
+    const syncEditing = (items: StockItem[]) => {
+      const current = this.controller.snapshot();
+      if (
+        !editing ||
+        !current.prompt ||
+        current.promptId !== promptId ||
+        !this.controller.syncPromptSource
+      )
+        return;
+      const item = items.find((item) => item.id === editing?.id);
+      if (!item || item.state !== "stocked") {
+        unavailable =
+          item?.state === "sent"
+            ? `この${name}はすでに送っています`
+            : `この${name}はストックから削除されました`;
+        this.controller.patchPrompt?.({ shell: undefined });
+        this.controller.notify(unavailable, "error");
+        this.syncEditing = undefined;
+        return;
+      }
+      this.controller.syncPromptSource(editing.text, item.text);
+      const merged = mergePromptImages(editing.images, images, item.images);
+      if (JSON.stringify(images) !== JSON.stringify(merged)) {
+        images = merged;
+        sync();
+      }
+      editing = item;
     };
     const remove = (id: string) => {
       if (uploads.delete(id)) {
@@ -289,7 +335,7 @@ export class StockSession {
       }
     };
     const saveOnClose = (text: string) => {
-      if (pending) return;
+      if (pending || unavailable) return;
       if (editing) {
         if (text === editing.text) return;
         if (!text.trim() && editing.images.length === 0) return;
@@ -313,6 +359,11 @@ export class StockSession {
       label: name,
       target: `会話: ${title}`,
       verb: "ストックする",
+      ...(projectId
+        ? {
+            shell: { target: { projectId, conversationId: this.id, worktreeId: null }, max: 10000 },
+          }
+        : {}),
       initialText: original?.text ?? restored?.text,
       quote: quote.text.split("\n"),
       completion: this.completion?.spec(this.id),
@@ -330,6 +381,7 @@ export class StockSession {
       submit: async (text) => {
         if (pending) return false;
         if (uploads.size) await Promise.allSettled(uploads.values());
+        if (unavailable) throw new Error(unavailable);
         if (!text.trim() && images.length === 0)
           throw new Error("内容が空です。書いてからストックしてください");
         const prompt = this.controller.snapshot().promptId;
@@ -366,6 +418,8 @@ export class StockSession {
         saveOnClose(text);
       },
     });
+    const { promptId } = this.controller.snapshot();
+    if (original && this.controller.syncPromptSource) this.syncEditing = syncEditing;
     if (!original?.stale) this.publish({ draft: { token, quote } });
   }
 

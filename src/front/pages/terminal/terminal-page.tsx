@@ -60,7 +60,9 @@ export type TerminalQuoteText = { mode: "char" | "line"; text: string };
 
 export function createTerminalComposer(
   controller: BufferController,
-  findDestination: (id: string) => Promise<Pick<Conversation, "title"> | null>,
+  findDestination: (
+    id: string,
+  ) => Promise<(Pick<Conversation, "title"> & { projectId?: string }) | null>,
   stock: StockApi,
   completion: ConversationCompletion,
   id: () => string,
@@ -98,6 +100,8 @@ export function createTerminalComposer(
         mode: selected.mode,
         text: selected.text,
       },
+      undefined,
+      target.projectId,
     );
   };
 }
@@ -145,7 +149,15 @@ export function registerTerminalOpen(
   });
 }
 
-function NormalOverlay({ normal, surface }: { normal: TerminalNormal; surface: TerminalSurface }) {
+export function NormalOverlay({
+  normal,
+  surface,
+  prompt = false,
+}: {
+  prompt?: boolean;
+  normal: TerminalNormal;
+  surface: TerminalSurface;
+}) {
   const geometry = surface.geometry();
   if (!geometry) return null;
   const { top, height } = surface.viewport();
@@ -163,7 +175,7 @@ function NormalOverlay({ normal, surface }: { normal: TerminalNormal; surface: T
     <>
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-10 overflow-hidden mix-blend-screen"
+        className={`pointer-events-none absolute inset-0 z-10 overflow-hidden ${prompt ? "mix-blend-multiply" : "mix-blend-screen"}`}
       >
         {normal.matches().map((match) => (
           <span
@@ -178,7 +190,7 @@ function NormalOverlay({ normal, surface }: { normal: TerminalNormal; surface: T
         {row >= top && row < top + height ? (
           <span
             data-terminal-cursor=""
-            className="absolute bg-accent text-center font-mono text-[13px] text-surface"
+            className={`absolute bg-accent text-center font-mono text-surface ${prompt ? "text-[14px]" : "text-[13px]"}`}
             style={box(row, col, Math.max(1, cell?.width ?? 1))}
           >
             {cell?.char ?? ""}

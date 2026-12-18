@@ -4,7 +4,9 @@ import { useRef, useState } from "react";
 import { useEffect } from "react";
 import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, drawSelection } from "@codemirror/view";
-import { defaultKeymap, history } from "@codemirror/commands";
+import { PromptShell, PromptSession } from "./PromptShell";
+import { insertionError } from "./prompt-shell";
+import { defaultKeymap, history, isolateHistory } from "@codemirror/commands";
 import { keymap } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 import {
@@ -228,11 +230,34 @@ export function PromptEditor({
     answer: CompletionAnswer;
     selected: number;
   } | null>(null);
+  const [shell, setShell] = useState<PromptSession | null>(null);
+  const [empty, setEmpty] = useState(false);
+  const [status, setStatus] = useState("");
+  const [insertedLines, setInsertedLines] = useState(0);
+  const [, refresh] = useState(0);
   const initial = useRef(spec);
   useEffect(() => {
     if (!host.current) return;
     const spec = initial.current;
     const text = controller.promptText();
+    let running: PromptSession | null = null;
+    let composing = false;
+    let inserted = false;
+    const emptyLine = (state: EditorState) =>
+      !composing &&
+      state.selection.ranges.length === 1 &&
+      state.selection.main.empty &&
+      state.doc.lineAt(state.selection.main.head).length === 0;
+    const startComposition = () => {
+      composing = true;
+      setEmpty(false);
+      refreshCompletion();
+    };
+    const endComposition = () => {
+      composing = false;
+      setEmpty(emptyLine(view.state));
+      refreshCompletion();
+    };
     let submitting = false;
     let externalChange = false;
     let destroyed = false;
@@ -296,7 +321,7 @@ export function PromptEditor({
       return Math.max(kept, 0);
     };
     const refreshCompletion = () => {
-      if (!ready || destroyed || !sources.length) return;
+      if (!ready || destroyed || running || !sources.length) return;
       const { main } = view.state.selection;
       const word =
         cm.state.vim?.insertMode &&
@@ -379,7 +404,8 @@ export function PromptEditor({
             (transaction) =>
               externalChange ||
               !transaction.docChanged ||
-              spec.allowChange?.(transaction.newDoc.toString(), transaction.changes) !== false,
+              (!running &&
+                spec.allowChange?.(transaction.newDoc.toString(), transaction.changes) !== false),
           ),
           EditorView.contentAttributes.of(() => ({
             "aria-label": controller.snapshot().prompt?.label ?? spec.label,
@@ -391,9 +417,14 @@ export function PromptEditor({
             "&.cm-focused": { outline: "none" },
           }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged || update.selectionSet || update.focusChanged)
+            if (update.docChanged || update.selectionSet || update.focusChanged) {
               setLine(cursorLine(update.state));
+              setEmpty(emptyLine(update.state));
+            }
             if (update.docChanged) {
+              inserted = false;
+              setInsertedLines(0);
+              setStatus("");
               if (!keepingClosed) wholeClosed = false;
               const text = update.state.doc.toString();
               controller.setPromptDraft(text);
@@ -462,7 +493,73 @@ export function PromptEditor({
       refreshCompletion();
     };
     cm.on("vim-mode-change", syncMode);
+    const startShell = () => {
+      const { prompt, promptId } = controller.snapshot();
+      const port = controller.options.promptShell;
+      if (!port || !prompt?.shell || running) return;
+      if (controller.refreshFinishText() && !emptyLine(view.state)) return;
+      const { doc, selection } = view.state;
+      const body = doc.toString();
+      const from = selection.main.head;
+      const current = () =>
+        !destroyed && controller.snapshot().promptId === promptId && view.state.doc === doc
+          ? controller.snapshot().prompt
+          : null;
+      showCompletion(null);
+      setStatus("");
+      const session = new PromptSession({
+        controller,
+        port,
+        spec: prompt.shell,
+        before: body.slice(0, Math.max(0, from - 1)),
+        after: body.slice(from + 1),
+        changed: () => refresh((value) => value + 1),
+        accepts: (insert) => {
+          const target = current();
+          if (!target?.shell) return false;
+          const error = insertionError(body, insert, target.shell);
+          if (error) {
+            controller.notify(error, "error");
+            return false;
+          }
+          return (
+            target.allowChange?.(
+              body.slice(0, from) + insert + body.slice(from),
+              view.state.changes({ from, insert }),
+            ) !== false
+          );
+        },
+        finish: (focus, insert) => {
+          running = null;
+          if (destroyed) return;
+          setShell(null);
+          if (!current()) return;
+          if (controller.snapshot().active === "prompt") controller.update({ mode: "INSERT" });
+          if (!focus) return;
+          if (host.current) host.current.hidden = false;
+          if (insert !== undefined) {
+            view.dispatch({
+              changes: { from, insert },
+              selection: { anchor: from + insert.length },
+              annotations: isolateHistory.of("full"),
+              scrollIntoView: true,
+            });
+            inserted = true;
+            setInsertedLines(insert.split("\n").length);
+          } else setStatus("本文に戻りました");
+          view.focus();
+        },
+      });
+      running = session;
+      setShell(session);
+    };
     const receive = (event: KeyboardEvent) => {
+      if (running || (inserted && event.key === "Enter" && event.repeat)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        running?.focus();
+        return;
+      }
       if (event.isComposing || controller.snapshot().confirmation) return;
       const token = eventKey(event);
       const state = cm.state.vim;
@@ -481,6 +578,21 @@ export function PromptEditor({
         consumed = true;
       } else if (token && completionKey(token)) {
         consumed = true;
+      } else if (
+        token === "!" &&
+        !event.repeat &&
+        !controller.contextAction("prompt", "!") &&
+        !state?.expectLiteralNext &&
+        !controller.snapshot().prefix &&
+        vimMode(view) === "INSERT" &&
+        controller.snapshot().ime === "off" &&
+        !view.composing &&
+        emptyLine(view.state) &&
+        controller.snapshot().prompt?.shell &&
+        controller.options.promptShell
+      ) {
+        consumed = true;
+        startShell();
       } else if (token === "<Esc>") {
         consumed = true;
         if (state?.insertMode || state?.visualMode) Vim.handleKey(cm, "<Esc>", "user");
@@ -527,9 +639,13 @@ export function PromptEditor({
       } else if (token === "<C-v>" && state?.insertMode && controller.options.clipboard?.mac) {
         consumed = true;
         void pasteClipboard(controller.options.clipboard, {
-          paste: spec.paste && ((images) => spec.paste?.(images)),
+          paste:
+            spec.paste &&
+            ((images) => {
+              if (!running && !destroyed) spec.paste?.(images);
+            }),
           insert: (text) => {
-            if (destroyed) return;
+            if (destroyed || running) return;
             const { from, to } = view.state.selection.main;
             view.dispatch({
               changes: { from, to, insert: text },
@@ -549,6 +665,10 @@ export function PromptEditor({
       }
     };
     const paste = (event: ClipboardEvent) => {
+      if (running) {
+        event.preventDefault();
+        return;
+      }
       const images = [...(event.clipboardData?.files ?? [])].filter((file) =>
         file.type.startsWith("image/"),
       );
@@ -567,8 +687,8 @@ export function PromptEditor({
     if (frame.current) frameResizes.observe(frame.current);
     view.dom.addEventListener("keydown", receive, true);
     view.dom.addEventListener("paste", paste, true);
-    view.contentDOM.addEventListener("compositionstart", refreshCompletion);
-    view.contentDOM.addEventListener("compositionend", refreshCompletion);
+    view.contentDOM.addEventListener("compositionstart", startComposition);
+    view.contentDOM.addEventListener("compositionend", endComposition);
     const unsubscribeCompletion = spec.completion?.subscribe(refreshCompletion);
     const removeKeys = applyVim(view, controller, "prompt", "prompt");
     const focus = () => controller.focus("prompt");
@@ -586,9 +706,10 @@ export function PromptEditor({
     if (active === "prompt" && !workspaceMode && !workspaceMenu) controller.focus("prompt");
     return () => {
       destroyed = true;
+      running?.discard();
       unsubscribeCompletion?.();
-      view.contentDOM.removeEventListener("compositionstart", refreshCompletion);
-      view.contentDOM.removeEventListener("compositionend", refreshCompletion);
+      view.contentDOM.removeEventListener("compositionstart", startComposition);
+      view.contentDOM.removeEventListener("compositionend", endComposition);
       removeFlush();
       ime?.dispose();
       removeLabel();
@@ -645,6 +766,14 @@ export function PromptEditor({
             : null,
         )
       : []),
+    spec.shell &&
+      active &&
+      empty &&
+      mode === "INSERT" &&
+      imeStatus === "off" &&
+      available("!") &&
+      !controller.contextAction("prompt", "!") &&
+      "! コマンド",
     toggle &&
       mode === "INSERT" &&
       `${toggle} ${imeStatus === "off" ? "日本語入力" : "日本語入力を止める"}`,
@@ -657,7 +786,7 @@ export function PromptEditor({
   return (
     <div
       ref={frame}
-      className={`relative mx-2 mb-2 shrink-0 rounded-lg border ${active ? "border-accent" : "border-line"} bg-raised shadow-lg`}
+      className={`relative mx-2 mb-2 shrink-0 rounded-lg border ${shell ? "max-h-[80vh] overflow-auto" : ""} ${active ? "border-accent" : "border-line"} bg-raised shadow-lg`}
       aria-label={spec.label}
     >
       {imeWindow ? (
@@ -676,14 +805,23 @@ export function PromptEditor({
           pick={(index) => picker.current(index)}
         />
       ) : null}
-      <div className="flex items-center gap-3 px-3 pt-2 text-xs">
-        <span className="font-bold">{spec.label}</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs break-all">
+        <span className={shell ? "font-bold text-doing" : "font-bold"}>
+          {shell?.title ?? spec.label}
+        </span>
+        {shell?.detail ? <span className="font-mono">{shell.detail}</span> : null}
         {spec.stock && selectedImage !== null ? (
           <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">
             画像の段
           </span>
         ) : null}
         <span className="text-muted">{spec.target}</span>
+        <span aria-live="polite" className="ml-auto font-bold text-done">
+          {insertedLines ? "結果を " + insertedLines + " 行挿入しました" : null}
+        </span>
+        <span aria-live="polite" className="sr-only">
+          {shell ? (shell.starting ? "起動中" : shell.title) : status}
+        </span>
       </div>
       {spec.quote?.length ? (
         <div className="px-3 text-xs text-muted">
@@ -696,7 +834,8 @@ export function PromptEditor({
           {spec.quote.length > 5 ? <div>…ほか {spec.quote.length - 5} 行</div> : null}
         </div>
       ) : null}
-      <div ref={host} />
+      <div ref={host} hidden={!!shell} />
+      {shell ? <PromptShell session={shell} /> : null}
       {spec.pastedImages?.length ? (
         <div
           ref={imageRow}
@@ -720,9 +859,14 @@ export function PromptEditor({
         <div className="px-3 pb-2 text-[13px] text-wait">未送信: {spec.unsent}</div>
       ) : null}
       <div className="px-3 pb-2 text-xs text-muted">
-        {selectedImage !== null
-          ? hintText(controller, promptImageHints(controller.entries()), "prompt-images")
-          : hints.filter(Boolean).join("　")}
+        {shell
+          ? shell.hints
+          : selectedImage !== null
+            ? hintText(controller, promptImageHints(controller.entries()), "prompt-images")
+            : hints.filter(Boolean).join("　")}
+        {shell?.result ? (
+          <span className="ml-4 text-ink">挿入するまで下書きに保存しません</span>
+        ) : null}
         {spec.images ? (
           <span className="ml-4 text-accent">
             画像 {spec.images} 件 ({spec.stock ? "送るときに一緒に届く" : "送信時に一緒に送る"})

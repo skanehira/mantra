@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { statSync, type BigIntStats } from "node:fs";
+import { statSync, writeFileSync, type BigIntStats } from "node:fs";
 import { constants } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -155,6 +155,7 @@ export async function superviseTerminal(
   shell: string,
   cwd: string,
   directoryKey: string,
+  started?: string,
 ): Promise<void> {
   const pid = process.pid;
   const ptsName =
@@ -185,6 +186,7 @@ export async function superviseTerminal(
       stdio: "inherit",
       env: { ...process.env, PWD: cwd },
     });
+    if (started) child.once("spawn", () => writeFileSync(started, "1", { mode: 0o600 }));
     child.once("exit", (code, signal) => resolve({ code, signal }));
     child.once("error", () => {
       if (!openedDirectoryMatches(cwd, directoryKey)) {

@@ -40,7 +40,13 @@ export class TerminalInput {
     this.pending = "";
     if (text) this.send(text);
   };
-  constructor(controller: BufferController, send: (text: string) => void) {
+  private readonly leavePrompt?: () => void;
+  constructor(
+    controller: BufferController,
+    send: (text: string) => void,
+    leavePrompt?: () => void,
+  ) {
+    this.leavePrompt = leavePrompt;
     this.controller = controller;
     this.send = send;
   }
@@ -68,6 +74,11 @@ export class TerminalInput {
           entry.to.action === "terminal.normal",
       );
 
+    if (this.leavePrompt && entries.length === 0 && token === "<C-S-CR>") {
+      event.preventDefault();
+      this.leavePrompt();
+      return true;
+    }
     const hold = (keys: string) => {
       if (event.isComposing || !entries.some((entry) => entry.keys.startsWith(keys))) return false;
       this.prefix = keys;
@@ -75,7 +86,8 @@ export class TerminalInput {
         event.preventDefault();
         this.pending = "";
         this.flush();
-        this.controller.update({ mode: "NORMAL" });
+        if (this.leavePrompt) this.leavePrompt();
+        else this.controller.update({ mode: "NORMAL" });
       } else {
         this.awaitingData = true;
         this.unsubscribe ??= this.controller.onInputReset(this.flush);

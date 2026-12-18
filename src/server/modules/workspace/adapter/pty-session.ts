@@ -10,13 +10,21 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
+import { basename } from "node:path";
 import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawn, type IPty } from "node-pty";
 import { ulid } from "ulid";
 import type { TerminalOutputFrame } from "../../../../shared/api/terminal";
+import type { Logger } from "../../../../shared/log";
 import { checkRunningTerminals } from "../domain/terminal-limit";
-import type { TerminalError, TerminalSessionsPort } from "../domain/terminal-ports";
+import { preparePromptShell } from "./prompt-shell-init";
+import type {
+  TerminalLocation,
+  SendPromptOutput,
+  TerminalError,
+  TerminalSessionsPort,
+} from "../domain/terminal-ports";
 import { stopTerminalJobs, terminalDirectoryKey } from "./terminal-jobs";
 import supervisorCode from "./terminal-jobs.ts?raw";
 
@@ -60,6 +68,7 @@ function openSession(
   directoryFd: number,
   stopJobs: StopTerminalJobs,
   exited: () => void,
+  prompt?: SendPromptOutput,
 ) {
   const terminal = new Terminal({
     cols,
@@ -89,6 +98,7 @@ function openSession(
     }
     terminal.write(data, () => {
       queuedOutput -= data.length;
+      prompt?.({ type: "output", data });
       for (const send of clients) send({ type: "output", data });
       if (paused && running && queuedOutput <= RESUME_OUTPUT_AT) {
         paused = false;
@@ -102,6 +112,7 @@ function openSession(
     closeSync(directoryFd);
     terminal.write("", () => {
       exitFrame = { type: "exit", code: exitCode, signal: signal || null };
+      prompt?.(exitFrame);
       for (const send of clients) send(exitFrame);
       clients.clear();
       markExited();
@@ -170,6 +181,9 @@ function openSession(
 }
 
 type Session = ReturnType<typeof openSession> & {
+  key: string;
+  shell: string;
+  ready: Promise<boolean>;
   id: string;
   projectId: string | null;
   worktreeId: string | null;
@@ -207,18 +221,27 @@ function openSearchableDirectory(cwd: string): number {
   return openSync(cwd, constants.O_RDONLY | constants.O_DIRECTORY);
 }
 
+async function endAll(sessions: Session[]) {
+  const outcomes = await Promise.allSettled(sessions.map((session) => session.end()));
+  const failed = outcomes.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 export function createPtySessions(
   options: {
     env?: NodeJS.ProcessEnv;
     spawn?: typeof spawn;
     stopJobs?: StopTerminalJobs;
     maxRunning?: number;
+    log?: Logger;
+    retryDelay?: () => Promise<void>;
     changed?: (projectId: string | null) => void;
   } = {},
 ): PtySessions {
   const paths = new Map<string, Session>();
   const directories = new Map<string, Session>();
   const ids = new Map<string, Session>();
+  const prompts = new Set<Session>();
   let closed = false;
 
   function byPath(path: string, includeMissing = false): Session | undefined {
@@ -228,7 +251,134 @@ export function createPtySessions(
     return undefined;
   }
 
+  function start(
+    location: TerminalLocation,
+    size: { cols: number; rows: number },
+    cwd: string,
+    key: string,
+    session?: Session,
+    prompt?: SendPromptOutput,
+  ): Result<Session, TerminalError> {
+    const limited = checkRunningTerminals(
+      [...ids.values(), ...prompts].filter((old) => old.running).length,
+      options.maxRunning,
+    );
+    if (limited.isErr()) return err(limited.error);
+
+    const env = options.env ?? process.env;
+    const shellEnv = Object.fromEntries(
+      Object.entries(env).filter(([key]) => !key.startsWith("SUKUNA_") && key !== "OLLAMA_API_KEY"),
+    );
+    const id = ulid();
+    const shell = env.SHELL || "/bin/zsh";
+    let startup: ReturnType<typeof preparePromptShell> | undefined;
+    let pty: IPty | undefined;
+    let directoryFd: number | undefined;
+    try {
+      directoryFd = openSearchableDirectory(cwd);
+      if (terminalDirectoryKey(fstatSync(directoryFd, { bigint: true })) !== key)
+        return err({
+          code: "conflict",
+          message: "ターミナルの作業ディレクトリが変わりました。開き直してください。",
+        });
+      if (prompt) startup = preparePromptShell(shellEnv, shell);
+      pty = (options.spawn ?? spawn)(
+        process.execPath,
+        [
+          "--input-type=module-typescript",
+          "--eval",
+          `${supervisorCode}\nawait superviseTerminal(...process.argv.slice(1));`,
+          "--",
+          shell,
+          cwd,
+          key,
+          ...(startup ? [startup.marker] : []),
+        ],
+        {
+          cwd: "/",
+          cols: size.cols,
+          rows: size.rows,
+          env: { ...shellEnv, TERM },
+          name: TERM,
+        },
+      );
+      const opened = openSession(
+        pty,
+        size.cols,
+        size.rows,
+        directoryFd,
+        options.stopJobs ?? stopTerminalJobs,
+        () => {
+          if (prompt) {
+            prompts.delete(next);
+            startup?.cleanup();
+            void next.dispose();
+          } else if (!closed) options.changed?.(location.projectId);
+        },
+        prompt,
+      );
+      directoryFd = undefined;
+      const next = Object.assign(opened, {
+        id,
+        key,
+        shell: basename(shell),
+        ready: startup?.ready() ?? Promise.resolve(true),
+        projectId: location.projectId,
+        worktreeId: location.worktreeId,
+        name: location.name,
+        paths: new Set([cwd, location.path]),
+        destinations: session?.destinations ?? new Map<string | null, string>(),
+      });
+      return ok(next);
+    } catch {
+      startup?.cleanup();
+      pty?.kill("SIGKILL");
+      return err({
+        code: "internal",
+        message: "シェルを開けませんでした。設定を確かめてください。",
+      });
+    } finally {
+      if (directoryFd !== undefined) closeSync(directoryFd);
+    }
+  }
+
+  async function releasePrompt(session: Session) {
+    while (prompts.has(session) && session.running) {
+      try {
+        await session.end();
+        return;
+      } catch {
+        options.log?.({
+          level: "warn",
+          component: "server.terminal",
+          message: "一時端末の終了を確認できません。再試行します。",
+        });
+        await (options.retryDelay?.() ?? sleep(1000, undefined, { ref: false }));
+      }
+    }
+  }
+
   return {
+    openPrompt(location, size, send) {
+      if (closed) return err({ code: "conflict", message: "端末を終了しています。" });
+      const found = directoryAt(location.path);
+      if (found.isErr()) return err(found.error);
+      const { cwd, key } = found.value;
+      const opened = start(location, size, cwd, key, undefined, send);
+      if (opened.isErr()) return err(opened.error);
+      const session = opened.value;
+      prompts.add(session);
+      return ok({
+        cwd,
+        shell: session.shell,
+        ready: session.ready,
+        input: (data) => session.connection.input(data),
+        resize: (cols, rows) => session.connection.resize(cols, rows),
+        end: () => {
+          void releasePrompt(session);
+        },
+      });
+    },
     open(location, size) {
       if (closed) return err({ code: "conflict", message: "端末を終了しています。" });
       const found = directoryAt(location.path);
@@ -237,83 +387,18 @@ export function createPtySessions(
       let session = directories.get(key);
       const reused = session?.running ?? false;
       if (!session || !session.running) {
-        const limited = checkRunningTerminals(
-          [...ids.values()].filter((old) => old.running).length,
-          options.maxRunning,
-        );
-        if (limited.isErr()) return err(limited.error);
-
-        const env = options.env ?? process.env;
-        const shellEnv = Object.fromEntries(
-          Object.entries(env).filter(([key]) => !key.startsWith("SUKUNA_")),
-        );
-        const id = ulid();
-        let pty: IPty | undefined;
-        let directoryFd: number | undefined;
-        try {
-          directoryFd = openSearchableDirectory(cwd);
-          if (terminalDirectoryKey(fstatSync(directoryFd, { bigint: true })) !== key)
-            return err({
-              code: "conflict",
-              message: "ターミナルの作業ディレクトリが変わりました。開き直してください。",
-            });
-          pty = (options.spawn ?? spawn)(
-            process.execPath,
-            [
-              "--input-type=module-typescript",
-              "--eval",
-              `${supervisorCode}\nawait superviseTerminal(...process.argv.slice(1));`,
-              "--",
-              env.SHELL || "/bin/zsh",
-              cwd,
-              key,
-            ],
-            {
-              cwd: "/",
-              cols: size.cols,
-              rows: size.rows,
-              env: { ...shellEnv, TERM },
-              name: TERM,
-            },
-          );
-          const opened = openSession(
-            pty,
-            size.cols,
-            size.rows,
-            directoryFd,
-            options.stopJobs ?? stopTerminalJobs,
-            () => {
-              if (!closed) options.changed?.(location.projectId);
-            },
-          );
-          directoryFd = undefined;
-          const next = Object.assign(opened, {
-            id,
-            projectId: location.projectId,
-            worktreeId: location.worktreeId,
-            name: location.name,
-            paths: new Set([cwd]),
-            destinations: session?.destinations ?? new Map<string | null, string>(),
-          });
-          if (session) {
-            ids.delete(session.id);
-            for (const alias of session.paths)
-              if (paths.get(alias) === session) paths.delete(alias);
-            void session.dispose();
-          }
-          directories.set(key, next);
-          ids.set(next.id, next);
-          session = next;
-          options.changed?.(location.projectId);
-        } catch {
-          pty?.kill("SIGKILL");
-          return err({
-            code: "internal",
-            message: "シェルを開けませんでした。設定を確かめてください。",
-          });
-        } finally {
-          if (directoryFd !== undefined) closeSync(directoryFd);
+        const result = start(location, size, cwd, key, session);
+        if (result.isErr()) return err(result.error);
+        const next = result.value;
+        if (session) {
+          ids.delete(session.id);
+          for (const alias of session.paths) if (paths.get(alias) === session) paths.delete(alias);
+          void session.dispose();
         }
+        directories.set(key, next);
+        ids.set(next.id, next);
+        session = next;
+        options.changed?.(location.projectId);
       }
 
       session.paths.add(location.path);
@@ -345,13 +430,19 @@ export function createPtySessions(
       if (current.isErr() || current.value.cwd !== path || current.value.key !== directoryKey)
         return;
       const session = directories.get(directoryKey);
-      if (session?.running && session.worktreeId !== worktreeId) return;
-      return async () => {
-        if (session?.running) await session.end();
-      };
+      const all = [...prompts].filter((item) => item.key === directoryKey);
+      if (session) all.push(session);
+      if (all.some((item) => item.running && item.worktreeId !== worktreeId)) return;
+      return () => endAll(all);
     },
     async endAt(path) {
-      await byPath(path, true)?.end();
+      const current = directoryAt(path);
+      const matching = [...prompts].filter((item) =>
+        current.isOk() ? item.key === current.value.key : item.paths.has(path),
+      );
+      const ordinary = byPath(path, true);
+      if (ordinary) matching.push(ordinary);
+      await endAll(matching);
     },
     async end(id) {
       const session = ids.get(id);
@@ -374,15 +465,17 @@ export function createPtySessions(
     async close() {
       closed = true;
       const sessions = [...ids.values()];
-      ids.clear();
-      paths.clear();
-      directories.clear();
-      await Promise.all(
-        sessions.map(async (session) => {
-          await session.end();
+      try {
+        await endAll([...prompts, ...sessions]);
+      } finally {
+        for (const session of sessions) {
+          if (session.running) continue;
+          ids.delete(session.id);
+          directories.delete(session.key);
+          for (const path of session.paths) if (paths.get(path) === session) paths.delete(path);
           await session.dispose();
-        }),
-      );
+        }
+      }
     },
   };
 }
