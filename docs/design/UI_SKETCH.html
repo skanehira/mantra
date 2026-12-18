@@ -1230,15 +1230,19 @@ const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.pre
 /* Claude Code と Codex のプロジェクトがどちらもあるときの見本 (features/status-line.md「出す要素と書式」)。会話の画面はその会話のエージェントの値に名前を付ける */
 const CLOUD_DEFAULT = "deepseek-v4.1-flash:1214";
 const CLOUD_MODELS = [CLOUD_DEFAULT, "deepseek-v4.1-flash:1017", "deepseek-v4-pro:0813", "glm-5.2", "kimi-k2.6", "minimax-m3"];
+const cloudWindow = ["利用枠", "ollama m:27% →12/15 18:30"];
+const cloudStatus = [["経過時間", "1h13m"], ["コンテキスト", "ctx:93%"], cloudWindow, ["モデル", "Ollama Cloud / " + CLOUD_DEFAULT + ", medium, think"], ["セッション", "sid:a02857f8"]];
+const cloudLine = cloudStatus.map(([, value]) => value).join(" | ");
 // Claude Code の接続先やモデルを変更した直後。次の実行でモデルが判明するまで名前は出さない。
-const changedStatus = (changes) => {
+const initialAgentFor = (cloud) => cloud ? "Claude Code · Ollama Cloud · " + CLOUD_DEFAULT : "Claude Code";
+const changedStatus = (changes, cloud) => {
   const next = changes.at(-1);
-  if (next === "Codex") return [["利用枠", "codex 7d:12% →12/9 9:00"]];
-  const windows = next.includes("Ollama Cloud") ? [] : [["利用枠", "claude 7d:78% →12/6 16:00"]];
+  if (next === "Codex") return [["利用枠", "codex 7d:12% →12/9 09:00"]];
+  const windows = next.includes("Ollama Cloud") ? [cloudWindow] : [["利用枠", "claude 7d:78% →12/6 16:00"]];
   if (changes.includes("Codex")) return windows;
-  return [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ...windows, ["セッション", "sid:a02857f8"]];
+  return cloud ? [cloudStatus[0], ...windows, cloudStatus.at(-1)] : [["経過時間", "6m37s"], ...windows, ["セッション", "sid:a02857f8"]];
 };
-const changedLine = (changes) => changedStatus(changes).map(([, value]) => value).join(" | ");
+const changedLine = (changes, cloud) => changedStatus(changes, cloud).map(([, value]) => value).join(" | ");
 const agentChangeText = (prev, next) => {
   const [a, oldApi="デフォルト"] = (prev || "Claude Code").split(" · ");
   const [b, api="デフォルト", model] = next.split(" · ");
@@ -1288,7 +1292,7 @@ function usageRows(empty) {
     { k: "note", t: "会話に結びつかない呼び出しは「すべて」でだけ数えます。" },
   ];
 }
-const STATUSLINE_DEMO = { conv: "6m37s | ctx:15% | claude 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8", usage: "claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00" };
+const STATUSLINE_DEMO = { conv: "6m37s | ctx:15% | claude 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8", usage: "claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 09:00" };
 const hk = (a, b, c, action) => ({
   k: "key", cols: [a, b, action || HELP_NAME_BY_DESC[b] || HELP_NAME_BY_KEY[a] || "—", c || "どこでも"],
 });
@@ -3745,7 +3749,7 @@ function PC() {
   const [agentMenu, setAgentMenu] = useState(() => once("pc.agentMenu"));
   const [agents, setAgents] = useState(() => once("pc.agents") || {});
   const agentChanges = agents[goKey(v)] || [];
-  const currentAgent = agentChanges.at(-1) || "Claude Code";
+  const currentAgent = agentChanges.at(-1) || initialAgentFor(v.cloud);
   const [query, setQuery] = useKept("pc.query", "");
   const [pick, setPick] = useState(0);
   const [offline, setOffline] = useKept("pc.offline", false);
@@ -4019,7 +4023,7 @@ function PC() {
   const rightMarks = right === "worktree" ? Object.fromEntries(proj.worktrees.map(([w], n) => [n, w === wtNow ? "●" : ""]).filter((x) => x[1])) : undefined;
   if (v.s === "conv" && agentChanges.length) {
     mainLines = [...mainLines, ...agentChanges.map((name, index) => ({
-      k: "hint", t: agentChangeText(agentChanges[index - 1], name), change: "conversation-agent:履歴の切り替えの区切り",
+      k: "hint", t: agentChangeText(agentChanges[index - 1] ?? initialAgentFor(v.cloud), name), change: "conversation-agent:履歴の切り替えの区切り",
     }))];
   }
   const mainMenu = menuize(mainLines, fieldOpen), rightMenu = menuize(rightLines);
@@ -4778,7 +4782,7 @@ function PC() {
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
-        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges) : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
+        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges, v.cloud) : v.cloud ? cloudLine : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage + (v.cloud ? " | " + cloudWindow[1] : "")}</span>
       </div>
     </div>
   );
@@ -5043,7 +5047,7 @@ function Phone() {
   const [phoneTitleDemo] = useState(() => once("phone.titleDemo"));
   const phoneAgentKey = s.x ? goKey(s.x.go) : "";
   const phoneAgentChanges = phoneAgents[phoneAgentKey] || [];
-  const phoneAgent = phoneAgentChanges.at(-1) || "Claude Code";
+  const phoneAgent = phoneAgentChanges.at(-1) || initialAgentFor(s.x?.cloud);
   /* 画像のビューア: 並びと見ている画像。URL を変えずに開く */
   const [viewer, setViewer] = useState(() => { const v = once("phone.viewer"); return v === "diagram" ? { list: P_DIAGRAMS, k: 0, diagram: true } : v ? { list: P_SHOTS.tool, k: 0 } : null; });
   const [listSample, setListSample] = useState(() => once("phone.list"));
@@ -5119,8 +5123,8 @@ function Phone() {
   );
   /* 状況の行: 画面の下端に 1 行。つながりとステータスラインの文字列を出す。押せない。全部の値は会話の「…」の「状況」のシートで見せる */
   const StatusRow = ({ conv }) => {
-    const priorLine = conv && !conv.fresh ? "6m37s | ctx:15% | claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8" : "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00";
-    const line = conv && phoneAgentChanges.length ? changedLine(phoneAgentChanges) : conv?.handoff === "implementation" ? implementationLine : priorLine;
+    const priorLine = conv && !conv.fresh ? "6m37s | ctx:15% | claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8" : "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 09:00";
+    const line = conv && phoneAgentChanges.length ? changedLine(phoneAgentChanges, conv.cloud) : conv?.cloud ? cloudLine : conv?.handoff === "implementation" ? implementationLine : priorLine;
     return (
       <div data-sketch-change="phone:状況の行" className="shrink-0 h-6 px-3 flex items-center gap-2 border-t border-line bg-surface text-[12px] min-w-0">
         {offline && <span className="text-wait font-bold shrink-0">つながりません</span>}
@@ -5294,7 +5298,7 @@ function Phone() {
               <p>{s.x.why}</p>
             </div>
             {s.x.sect === "作業中" && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 11分</p>}
-            {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1], name)}<span className="h-px flex-1 bg-line" /></div>)}
+            {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1] ?? initialAgentFor(s.x?.cloud), name)}<span className="h-px flex-1 bg-line" /></div>)}
             {s.x.stopped && <div className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />止めました<span className="h-px flex-1 bg-line" /></div>}
             {/* 届いていない指示の行。「今すぐ送る」は、AI が作業中なら止めてから、届いていない指示をすべて 1 通にまとめて届ける。書きかけは入力欄に残す */}
             {queue.map((t, n) => <div key={n} className="mt-2 rounded-lg border border-dashed border-line bg-surface px-3 pt-2 text-[14px]">
@@ -5477,7 +5481,7 @@ function Phone() {
       </PSheet>}
       {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
       {sheet === "status" && <PSheet onClose={closeSheet} title="状況">
-        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges) : s.x?.handoff === "implementation" ? implementationStatus : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
+        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges, s.x?.cloud) : s.x?.cloud ? cloudStatus : s.x?.handoff === "implementation" ? implementationStatus : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 09:00"]]).map(([a, b]) => <div key={a} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
       </PSheet>}
       {sheet === "new" && <PSheet onClose={closeSheet} title="作る"><Item a="会話を始める" b="" onClick={() => { setSheet(null); go({ p: "newconv" }); }} /></PSheet>}
       {msg && <div role="status" data-sketch-change={msg.undo ? "phone:取り消しの帯" : undefined} className={`absolute left-3 right-3 z-30 ${sheet ? "top-16" : "bottom-24"} rounded-lg bg-ink text-ground px-3 py-2 text-[14px] shadow-float flex items-center gap-2`}><span className="flex-1">{msg.t}</span>{msg.undo && <button className="font-bold underline h-11 px-3" onClick={() => { const u = msg.undo; setMsg(null); u(); }}>取り消す</button>}</div>}
@@ -5679,6 +5683,8 @@ const SKETCH_VIEWS = {
   "pc-home--tree-search": pc({s:"home",navQuery:"在庫"},null,{once:{"pc.focus":"tree"}}),
   "pc-home--tree-long-urgent": pc({ s:"home",longUrgent:true },null,{keep:{"pc.longUrgent":true},once:{"pc.focus":"tree"}}),
   "pc-home--tree-long": pc({ s: "home" }, null, { keep: { "pc.longTitle": true }, once: { "pc.focus": "tree" } }),
+  "pc-conv--cloud": pc({ ...CONV_V, conv: 1, cloud: true }),
+  "pc-home--cloud": pc({ s: "home", cloud: true }),
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
   "pc-conv--status": pc({ ...CONV_V, conv: 1 }),
   "pc-conv--provider-select": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {preferred:"選択可"} } }),
@@ -5846,6 +5852,8 @@ const SKETCH_VIEWS = {
   "phone-chat--picked": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src/order/stock.ts " } }),
   "phone-chat--stock-files": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "指示", "phone.sel": "p1", "phone.note": "見て。@src", "phone.completion": "stock" } }),
   "phone-chat--more": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "more" } }),
+  "phone-chat--cloud": phone([{ p: "chat", x: { ...LIST[3], cloud: true } }]),
+  "phone-chat--cloud-status": phone([{ p: "chat", x: { ...LIST[3], cloud: true } }], { once: { "phone.sheet": "status" } }),
   "phone-chat--cloud-switch": phone([{ p: "chat", x: LIST[3] }], { once: { "phone.sheet": "status", "phone.agents": { [goKey(LIST[3].go)]: ["Claude Code · Ollama Cloud · " + CLOUD_DEFAULT] } } }),
   "phone-chat--status": phone([{ p: "chat", x: LIST[3] }], { once: { "phone.sheet": "status" } }),
   "phone-chat--provider-select": phone([{ p: "chat", x: LIST[3] }], { once: { "phone.sheet": "agent", "phone.agentPreferred": "選択可" } }),

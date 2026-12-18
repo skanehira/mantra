@@ -33,6 +33,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
+| 主の応答とコンテキストの入力数 | シーケンス | 状態機械: 番の区切りは実行側が持つ。ここで決めるのは発言と使用量を対応させる順である |
 | 会話の工程の列の書き手 (ランナーと画面のサーバー) | 不変条件 | 状態機械: 列の値の移り方は `features/conversation-stage.md`「AI が知らせる工程」が持つ。本書が守るのは、2 つのプロセスが書いても後の知らせを上書きしない約束だけである |
 | 設計の完了と実装用の会話の初回指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/design-implementation.md` が持つ |
 | 知らせ `conversation_parts` の `stage`・`pull_requests` と配信の `stage` | 契約 | シーケンス: 送る順は既存の `conversation_parts` と同じで、足すのは `parts` の値だけである |
@@ -74,7 +75,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 2. データベースを開き、マイグレーションを当てる (「マイグレーション」)
 3. ソケットのファイルがあれば接続を試す。つながったらほかのランナーが動いているので、起動を失敗させる。つながらなければファイルを消す
 4. 前回の起動で残った Claude Code の子プロセスを止める (「ランナーの再起動」)
-5. 会話の状態を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
+5. 保存済みの Ollama Cloud の月枠を消す。会話の状態を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
 6. ソケットで待ち受けを始める
 7. PR の確認を始める (`features/conversation-stage.md`「PR の確認」)
 
@@ -138,7 +139,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
 | `stock_items` の `state` (`stocked` から `sent`)、`sent_at`、`sent_seq`、`thread_conversation_id` (送ったとき) | ランナー | 送ると届けるは、ランナーが会話ごとに 1 列で行う (`features/stock-thread.md`) |
 | `settings` のキー `usage.rate_limit` | ランナー | Claude Code の利用枠のイベントから決まる (`features/project-settings.md`) |
-| `settings` のキー `usage.windows` (Claude Code) と `usage.windows.codex` (Codex) | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
+| `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
 | `settings` のキー `runner-release:<会話の id>` | ランナー | 終了保存までの実行の予約 (`features/stock-thread.md`「終了の予約に使う内部の口」) |
 | `settings` のキー `runner-workspace-switch:<要求の UUID>` | ランナー、画面のサーバー | ランナーが切り替え結果を、画面のサーバーが取消しを書く (`features/worktree-terminal.md` の作業場所の切り替え API) |
 | `settings` の `runner-stock-send:` で始まるキー | ランナー、画面のサーバー | ストック送信の受付結果と取消し (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」) |
@@ -286,7 +287,7 @@ type RunnerNotice =
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程)
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態)
-- ランナーは、`settings` の `usage.windows` か `usage.windows.codex` を書き替えたときに `usage_windows` を知らせる
+- 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `improvement` は、改善案を足したときと、改善案の状態か `error` か `regenerating_since` を書き替えたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
@@ -444,13 +445,14 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `stream_event` の `content_block_delta` の `thinking_delta`・`input_json_delta` | `output_chars` (`thinking` か `partial_json` の文字数) | 書かない。出力トークンの数の見積もりに足す |
 | `stream_event` の `message_delta` | `message_usage` (`outputTokens`) | 書かない。出力トークンの見積もりを置き換える。主の AI では発言ごとの最終値をモデル別の内訳にも使う |
 | `assistant` の `content` の `text` | `assistant_text` | `assistant_text` |
-| `assistant` の `message.usage` (サブエージェントでないもの) | `context_usage` (`model`、入力・キャッシュの作成・キャッシュの読み取りのトークンの和) | 書かない。番の中で最後の値を、番の終わりのコンテキストの使用率に使う |
+| デフォルトの `assistant` の `message.usage` (主の AI) | `context_usage` (モデルと入力・キャッシュ作成・読み取りの合計) | 書かない。番の最後の値を使う |
+| Ollama Cloud の主の応答の確定値 | `result` で `turn_end` の直前に `context_usage` を最大 1 件 | 書かない。下の規則で確定した最後の応答だけを使う |
 | `assistant` で `parent_tool_use_id` があるもの | `subagent_message` (`parentToolUseId`、`messageId`) | 発言の ID を控え、保存済みの履歴と照合する (本書「サブエージェントの記録」)。ここで届く `message.usage` は集計しない |
 | `assistant` の `content` の `tool_use` | `tool_use` | `tool_use` |
 | `user` の `content` の `tool_result` | `tool_result` | `tool_result` |
 | `user` の `tool_use_result` の `structuredPatch` (Edit、Write の `update`) | `tool_result` の `diff` | `diff` (`hunks`) |
 | `user` の `tool_use_result` の `type: "create"` (Write) | `tool_result` の `diff` | `diff` (`content`) |
-| `result` | `turn_end` (`usage`、モデルの内訳、`duration_api_ms`、各モデルの `contextWindow`、`fast_mode_state`) | `turn_end`。止まった理由があれば続けて `stopped`。ステータスラインの値は `conversations.status_line` に写す |
+| `result` | `turn_end` (`usage`、モデルの内訳、`duration_api_ms`、モデルごとの上限 (Ollama Cloud は「Agent SDK を包む Port」参照)、`fast_mode_state`) | `turn_end`。止まった理由があれば続けて `stopped`。ステータスラインの値は `conversations.status_line` に写す |
 | `assistant` の `error` | `assistant_error` | 書かない。番の終わりの理由の判定に使う |
 | 「デフォルト」の `rate_limit_event` | `rate_limit` | 書かない。会話ごとに最後の 1 件を覚え、受け取ったままの形をログに出す。`settings` の `usage.rate_limit` に保存する (形は `features/project-settings.md`「利用量」)。`rateLimitType` と `utilization` があれば `usage.windows` も替える (`features/status-line.md`「利用枠の取り方」) |
 | Stop のフックの入力 (`agent_id` が無いもの) | `effort` (`effort.level`。無ければ null) | 書かない。番の終わりに `conversations.status_line` の effort に写す |
@@ -473,6 +475,10 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 - 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を書かない。記録されない画像のファイルを残さないためである
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
 - `tool_use` の `input` は、文字の値ごとに 16 KiB までとし、超えた分は切る
+- Ollama Cloud のステータス行には、主の AI の最後の応答で確定した入力だけを渡す。主の `message_start` で今回の発言 ID とモデルを覚え、前の候補を外す。子の開始、発言、使用量はこの組を変えない
+- 同じ応答の最後の `message_delta.usage` で `input_tokens` が数ならその値を使う。キャッシュ作成と読み取りもその応答の値を使い、通知にない区分だけを同じ発言の値から補う。キャッシュの記録自体がなければ 0 とする。入力 0 は欠損と区別する
+- 出力数だけの通知やストリームのない応答では、同じ発言の `assistant` に終了理由と入力数がそろったときだけその値を使える。開始通知がなければ主の発言 ID で区別する。暫定の `assistant` で確定値を上書きしない。異なる ID や番の値を継ぎ足さない
+- `result` で候補を読み取ってから、番ごとに忘れる。中断や失敗でも次の番に持ち越さない。ID やモデル、入力数が確かめられなければ使用率は不明とする。上限の選び方は `features/status-line.md`「コンテキストの計算」に従う。以下の利用量の集計とは分ける
 - 主の AI の番の `usage` は、子を含まない `result.usage` の 4 区分をそのまま使う。`modelUsage` は子や補助処理を含む累計なので、利用量に加えない。ここから使うのはコンテキストの大きさだけである
 - 主の AI の `message_start` の `message.id` と `message.model` を、対応する `message_delta` の最後の `usage` に結び付ける。`assistant` に同じ ID でモデル名があれば補える。番の中で同じ ID は 1 回だけ数え、番が終わるたびに忘れる
 - どの発言にも同じモデルを使ったと分かれば、`agent.model` にその ID を入れる。複数または不明なら null にする。複数のモデルにまたがるときは、発言ごとの値をモデル別に足す。モデルを特定できない発言は null の行にまとめる。4 区分ごとの和がすべて `result.usage` と一致したときだけ `usage_by_model` を書く。内訳を確かめられないときは、番全体をモデル不明として扱う
@@ -929,7 +935,7 @@ type ClientMessage =
 - 画面のつなぎ直しの間隔は、0.5 秒から倍にして 8 秒までとし、つながったら 0.5 秒に戻す
 - 切れてから 3 秒つながらないとき、画面はつながらないことを表示する (表示は DESIGN.md「アプリシェル」)
 
-ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` を送る。
+ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` と、SQLite から読み直した `usage_windows` を送る。起動時の月枠の消去は購読開始前のため、全接続への配信で反映する。
 画面との接続を保ったままランナーとつなぎ直した場合も、サーバーは購読中の会話へ `changed` (`timeline`) を送る。定期レポートは会話の記録の再送では届かないためである。
 
 画面は購読を送る前に、つなぎ先のデータベースを `GET /api/me` で確かめる。復元で置き換わったときの扱いは `features/operations.md`「復元」に従う。
@@ -1010,7 +1016,7 @@ interface AgentSession {
   usageWindows(): Promise<Result<UsageWindowsAnswer, AgentError>>; // 利用量の問い合わせ (features/status-line.md「利用枠の取り方」)
   close(): void;
 }
-type UsageWindowsAnswer = { available: boolean; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer }; // Codex の窓の写し方は features/agent.md「利用枠」
+type UsageWindowsAnswer = { available: boolean; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer; monthly?: UsageWindowAnswer; observation?: number }; // Codex の窓の写し方は features/agent.md「利用枠」
 type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null; // null は窓が無い (値を消す)。percent は 0〜100 で、null は窓があって使用率が無い (値を変えない)。resetsAt は Unix ミリ秒
 type Command = { name: string; description: string }; // name は先頭の / を含まない (例: "dev-spec"、"codex:review")。Codex ではスキルの名前
 type AgentOutput =
@@ -1062,6 +1068,7 @@ type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInpu
 | 質問への回答 | `canUseTool` の `AskUserQuestion` を `onQuestion` が返すまで保留し、`{ behavior: "allow", updatedInput: { questions, answers } }` を返す。`onQuestion` が断ったら、その文で `{ behavior: "deny" }` を返す |
 | 許可の確認 | `AskUserQuestion` 以外の `canUseTool` は、許可の扱いに関係なく `onPermission` に回し、開発者に確かめる。`allowedTools` に入れたツールは、SDK が `canUseTool` を呼ばずに許可する |
 | サブエージェントの要求 | `canUseTool` の `options.agentID` があれば、`onQuestion` と `onPermission` に渡す要求の `fromSubagent` を真にする。ランナーは、番が動いていないときのサブエージェントの要求を断る (本書「質問と許可の確認を受け付ける番」) |
+| Ollama Cloud の上限 | 各番の最初の主の要求で `features/status-line.md`「コンテキストの計算」に従って取得を始める。実行を開き直さない番も同じである。最後の主の応答に対応するモデルと番を照合し、`ClaudeAgentSdk` が `turn_end` を渡す前に `contextWindows` を組み立てる。両上限の小さいほうを実際のモデル ID に対応させ、片方でも不明なら空にする。生の SDK の値に戻さない |
 | モデルの表示名と思考 | `init` を受けたら、「デフォルト」では `supportedModels()` から表示名を探す。Ollama Cloud では実行中のモデル ID を表示する (`features/status-line.md`「値の集め方」)。思考は `resolveSettings({ cwd })` の `alwaysThinkingEnabled` から決める。読み出しの失敗では該当する値を null にし、実行を続ける |
 | effort | `options.hooks.Stop` にフックを 1 つ渡し、入力の `agent_id` が無ければ `effort.level` を `effort` の出力にする。フックは何も返さず、番の終わり方を変えない |
 | 「デフォルト」の利用量の問い合わせ | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。関数が無いとき、例外のとき、10 秒で返らないときは失敗にする。`rate_limits_available` を `available` に、`rate_limits.five_hour` / `seven_day` の `utilization` と `resets_at` (ISO 8601 を Unix ミリ秒に直す) を写す |
@@ -1194,7 +1201,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna",
 | 最上位の `session` (`{ "model": "claude-opus-5-5", "modelDisplayName": "Opus 5.5", "thinking": true, "fast": false }`) | `init` にこの値を載せる。無ければ `model` は `"fake"`、ほかは null と偽にする |
 | `end` の段に添える `values` (例: `{ "end": "success", "values": { "apiDurationMs": 397000, "contextTokens": 152000, "contextWindow": 1000000, "effort": "high" } }`) | `turn_end` の前に `context_usage` と `effort` を流し、`turn_end` の `apiDurationMs`・`contextWindows` にこの値を入れる。無ければ `context_usage` と `effort` を流さず、`turn_end` の値は 0 と空にする |
 | `rate_limit` の段の `rateLimitType` と `utilization` | `rate_limit` の同じ項目に入れる |
-| 最上位の `usage_windows` (`{ "available": true, "fiveHour": null, "sevenDay": { "percent": 78, "resetsAt": 1796540400000 } }` か `"fail"`) | `usageWindows()` の答えにする。`"fail"` なら失敗を返す。無ければ `available: false` を返す |
+| 最上位の `usage_windows` (月枠の例は `{ "available": true, "fiveHour": null, "sevenDay": null, "monthly": { "percent": 27.5, "resetsAt": 1797327000000 } }` か `"fail"`) | `usageWindows()` の答えにする。`"fail"` なら失敗を返す。無ければ `available: false` を返す |
 
 `subagent` の段は `{ "subagent": { "task": "a1", "description": "説明", "prompt": "依頼の文", "via": "Agent", "steps": [...], "end": { "status": "completed", "summary": "報告の文" } } }` の形にする。
 
@@ -1559,7 +1566,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 偽物の `ask` の段が断られたときに、断りの文を覚えて次の段へ進む | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 偽物の AI が、番の途中で受けた指示の段を同じ番に差し込む (本書「偽物 (`ScriptedAgent`)」) | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 利用枠の戻りを待つタイマー | ユースケース | `src/runner/modules/conversation/usecase/usage-limit-timer.ts` | 足す |
-| 接続先に応じた利用枠の問い合わせと保存 → settings (`usage.rate_limit`、`usage.windows`) | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts`、`src/runner/modules/conversation/usecase/usage-windows.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
+| 接続先に応じた利用枠の問い合わせと保存 → settings (`usage.rate_limit` と接続先別の利用枠) | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts`、`src/runner/modules/conversation/usecase/usage-windows.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 記録の保存 → `conversation_events`、`conversations` | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | SDK の実物と、SDK のメッセージからの写し | インフラ | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | 分岐で、`dir` を付けた `forkSession` が失敗したら `dir` を外して呼び直す | インフラ | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |

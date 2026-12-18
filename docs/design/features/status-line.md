@@ -20,13 +20,15 @@
 - 並びと書式は、開発者が Claude Code で使っているステータスラインを参考にする (BR-112)
 - 値が分からない要素は出さない (BR-112)。例えば、利用枠を 1 度も受け取っていなければ利用枠の要素が無い
 - ツリーを閉じても、ステータス行で今のワークスペース名を確認できる。キーのヒント、件数、ウィンドウの名前は出さない
-- モデル名の前にプロバイダー名を添える。Ollama Cloud の会話では利用枠を出さない
+- コンテキストの使用率は、その会話のモデルで使える上限から求める。利用枠は接続先ごとに分け、Ollama Cloud では契約の月枠を出す
 - Claude Code の 2 行目にある許可の扱いの行は出さない
 
 ## 部品と設計手法
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
+| コンテキストの使用率 | デシジョンテーブル | 状態機械: 計算に使うのは今回の応答と上限だけである |
+| 利用枠の取得と配信 | シーケンス, 契約 | 状態機械: 各接続先から最後に得た値と時刻で表示が決まる |
 | セッションの状況の表示 | 契約 | 状態機械: 表示は現在のセッションの値と接続先を読むだけで、実行の状態は会話が持つ |
 
 ## 入出力と振る舞い
@@ -55,8 +57,8 @@ PC のステータス行には、左から次の順で並べる。
 
 | 主のウィンドウの画面 | 出す値 |
 | --- | --- |
-| 会話・スレッド | 分かっている値。Ollama Cloud では利用枠を出さない |
-| それ以外 (一覧、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠だけ。`GET /api/usage/windows` が返す `agents` の順に、値のあるものを出す |
+| 会話・スレッド | 会話の値と、その会話の接続先の利用枠。モデル名がまだなくても接続先で決める |
+| それ以外 (一覧、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠だけ。`GET /api/usage/windows` が返す `providers` の順に、値のあるものを出す |
 
 - 右のウィンドウに出しているスレッドやサブエージェントの値は出さない。右のウィンドウを操作しているあいだも、主のウィンドウの会話の値を出す
 - 狭い窓では、ステータスラインの文字列を末尾から切る。セッション、モデル、プロバイダーの順に見えなくなる
@@ -74,13 +76,13 @@ PC のステータス行には、左から次の順で並べる。
 | --- | --- | --- | --- | --- | --- |
 | 1 | 経過時間 | 現在のセッションで AI が API の応答を待った時間の累計 (ミリ秒)。Codex では、番の始まりから終わりまでの時間の累計 (`features/agent.md`「作業の見張りで使えないもの」) | 1 時間以上は `<時>h<分 2 桁>m`、1 分以上は `<分>m<秒 2 桁>s`、それ未満は `<秒>s`。秒未満は切り捨てる | `1h05m`、`6m37s`、`42s` | 番が 1 度も終わっていない |
 | 2 | コンテキスト | コンテキストの使用率 (%) | `ctx:<整数>%`。小数は切り捨てる | `ctx:15%`、`ctx:0%` | 番が 1 度も終わっていないか、コンテキストの大きさが分からない |
-| 3 | 利用枠 | 5 時間と 7 日の使用率 (%) と戻る時刻 | 窓ごとに `5h:<整数>% →<月>/<日> <時>:<分>`、`7d:…` と書く。2 つあれば `, ` で区切って 5h を先に置く | `5h:36% →12/1 18:00, 7d:78% →12/6 16:00` | 使用率が分からない窓は出さない。戻る時刻が分からなければ ` →` 以降を出さない |
+| 3 | 利用枠 | 接続先の使用率と枠が戻る時刻 | デフォルトと Codex は `5h:<整数>%`、`7d:<整数>%` の順に `, ` で区切る。Ollama Cloud の月枠は `m:<整数>%`。各値に ` →<月>/<日> <時>:<分>` を添える | `m:27% →12/15 18:30` | 不明な枠は省く。5 時間と 7 日の枠で時刻が分からなければ矢印以降を省く |
 | 4 | モデル | プロバイダーとモデルの表示名、effort、思考、fast mode | 名前は `<プロバイダー> / <モデル>` と書き、続く項目を `, ` で区切る。思考が有効なら `think`、fast mode なら `fast` を添える | `デフォルト / Opus 5.5, high, think` | 不明な項目と無効の `think` / `fast` は省く。モデルが不明ならプロバイダー名と `/` も省き、残りの項目が無ければ要素ごと出さない |
 | 5 | セッション | Agent SDK のセッションの識別子 (Codex ではスレッドの ID) | `sid:<先頭 8 文字>` | `sid:a02857f8` | 会話の識別子がまだ無い (最初の実行が始まる前) |
 
 - モデルの表示名は ` (` 以降を省く (例: ` (1M context)`)。Ollama Cloud なら `Ollama Cloud / deepseek-v4.1-flash:1214`、Codex なら `OpenAI / GPT-6.2 Sol` のように出す
 - 利用枠の使用率は切り捨てる。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする
-- `agents` に 2 つのエージェントがあれば、値が片方だけでも `claude ` か `codex ` を先頭に付ける。両方の値があれば別の要素にする (例: `claude 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00`)。会話の画面では、その会話のエージェントが `agents` に無いときにも名前を付ける
+- 一覧の対象が複数あるときと、対象外の接続先で会話を開いたときは、利用枠に名前を付ける。デフォルトは `claude`、Codex は `codex`、Ollama Cloud は `ollama` とする。例は `claude 7d:78% →12/6 16:00 | ollama m:27% →12/15 18:30`。値のある接続先だけを、1 件ずつ別の要素にする
 - 使用率が 0 なら `ctx:0%` や `7d:0%` と出す
 - 書式は、入力の組み合わせの多い純粋な関数にする (AGENTS.md「テスト」の property テストの対象)
 
@@ -88,9 +90,9 @@ PC のステータス行には、左から次の順で並べる。
 
 会話の AI の設定を変えたときは、PC とスマホで次のように表示する。
 
-- Claude Code の接続先かモデルだけを変えたときは、セッションの識別子、経過時間、直前の番のコンテキストの使用率を残す。前のモデル名、effort、思考、fast mode は消す。次の `init` でモデルが分かるまでプロバイダー名も出さない
+- Claude Code の接続先かモデルを替えたら、セッションの識別子と経過時間を残す。上限の違うモデルで前の使用率を見せないよう、コンテキストの使用率もモデル名、effort、思考、fast mode と一緒に消す。次の `init` でモデルが分かるまでプロバイダー名は添えない
 - Claude Code と Codex の間で変えたときは、前のセッションの識別子とステータス行の会話ごとの値をすべて消す
-- 利用枠は変更先のものだけを出す。Ollama Cloud では出さない。トークン数は `features/project-settings.md`「利用量」に従って実行時のプロバイダーとモデルごとに集計する
+- 利用枠は変更先のものだけを出す。トークン数は `features/project-settings.md`「利用量」に従って実行時のプロバイダーとモデルごとに集計する
 
 ランナーが会話の実行から値を集める。Claude Code の値は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従う。Codex の値は `features/agent.md`「Codex の実行」「Codex の出力の写し方」に従い、思考と fast mode は出さない。
 
@@ -102,7 +104,7 @@ PC のステータス行には、左から次の順で並べる。
 | fast mode | `init` と番の終わり | `fast_mode_state` が `on` なら有効とする |
 | effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
 | 経過時間 | 番の終わり | 番の終わりの `duration_api_ms`。同じセッションの再開をまたいだ累計である |
-| コンテキストの使用率 | 番の終わり | 番の中で最後に届いた、サブエージェントでない AI の発言の使用トークン (入力、キャッシュの作成、キャッシュの読み取りの和) を、番の終わりの `modelUsage` のそのモデルの `contextWindow` で割って 100 倍する |
+| コンテキストの使用率 | 番の終わり | 下の「コンテキストの計算」に従う |
 | 利用枠 | 番の終わりと、利用枠のイベントを受けたとき | 下の「利用枠の取り方」 |
 | セッションの識別子 | 会話の `session_id` を保存したとき | `conversations.session_id` |
 
@@ -110,15 +112,44 @@ PC のステータス行には、左から次の順で並べる。
 理由: アプリは effort を Agent SDK に渡さないので、Claude Code の設定とモデルで決まる。フックの入力は、モデルに合わせて下げた後の、その番で実際に使った値を持つ。`init` には effort が無い。
 採らなかった案: Claude Code の有効な設定の `effortLevel` を読む (モデルが受けない effort に下がったときに、実際の値と違う)。
 
-決定: コンテキストの使用率は、最後の AI の発言の使用トークンから計算する。
-理由: Claude Code のステータスラインと同じ計算で、Agent SDK への問い合わせを足さずに済む。
-採らなかった案: 番の終わりにコンテキストの内訳 (`getContextUsage`) を問い合わせる (番ごとに問い合わせが 1 往復増える。値は同じになる)。
+### コンテキストの計算
+
+最後に主の AI が応答したときの入力トークン数を、その応答で使える上限で割って 100 倍する。出力、子の分、番全体の累計は足さない。表示するときだけ小数を切り捨てる。
+
+| 実行時の接続先 | 入力 | 上限 |
+| --- | --- | --- |
+| Claude Code のデフォルト | 最後の主の発言の入力、キャッシュ作成、キャッシュ読み取りの和 | 同じモデルの `modelUsage[モデル ID].contextWindow` |
+| Claude Code の Ollama Cloud | 最後の主の応答で確定した同じ 3 項目の和。確定の条件は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従う | 同じモデルについて、Claude Code の上限と Ollama Cloud のモデルの上限のうち小さいほう |
+| Codex | `last.inputTokens`。キャッシュ分を再度足さない | 同じスレッドの `modelContextWindow` (`features/agent.md`「Codex の出力の写し方」) |
+
+Claude Code の上限は応答のモデル ID と完全に一致するキーで引く。一致しないときだけ、末尾のコンテキスト指定 (例 `[1m]`) を除いて一致する候補が 1 件なら使う。タグの `:1214` などは除かない。上限を固定したり、別のモデルやサブエージェントの値で補ったりしない。
+
+Ollama Cloud では、ランナーが番ごとに最初の主の要求を始めるときに [モデルの情報](https://docs.ollama.com/api-reference/show-model-details) を並行して取得する。
+
+- `POST https://ollama.com/api/show` に認証情報を付けず、本文に `{"model":"<実行するモデルの ID>"}` だけを送る。`model_info` の `general.architecture` の値を使い、同じオブジェクトの `<その値>.context_length` を読む
+- 接続先とタグを含むモデル ID ごとに取得中の要求を共有する。成功した値はランナーのメモリに 60 秒間置く。同じ実行を再利用するときも番の開始時に期限を調べ、期限切れなら取り直す。番の途中で期限を迎えても、その番の値は使える
+- 応答のモデルが一致しない、取得に失敗した、または番の終了に間に合わない場合、その番の上限は不明とする。遅れた応答で終了済みの番の値は書き替えない。取得に失敗した場合は次の番で再試行する。生成や自動圧縮の設定は変えない
+
+| 入力と上限の条件 (上から最初に当たる行) | 会話に残す使用率 |
+| --- | --- |
+| ローカルのコマンドだけで AI への要求がない | 同じモデルで最後に得た値 |
+| Ollama Cloud の入力が未確定、または必要な上限が一方でも不明 | null |
+| デフォルトか Codex で、実行開始からモデルが変わらず、測定値が届かない | 同じモデルで最後に得た値 |
+| モデルを識別できない、または変更後の測定値が届かない | null |
+| 入力が非負の整数でない、上限が正の整数でない、または入力が上限を超える | null |
+| それ以外 | 0〜100% の計算結果 |
+
+決定: Ollama Cloud では、最後の応答の確定値と両方の上限を使う。
+理由: 生成中の入力数は後で訂正されることがある。Claude Code の上限が同じでも、モデルごとに使える量は違う。
+採らなかった案: 100% を超えた値を 100% と出す。まだ入力できる会話も上限に達したように見える。
 
 ### 利用枠の取り方
 
-利用枠は Claude Code のデフォルト接続と Codex のアカウントごとに扱う。ランナーは窓ごとに最後に受け取った値を保存する。Ollama Cloud では利用枠を問い合わせず、利用枠のイベントでも Anthropic の値を更新しない。
+ランナーは実行時の接続先ごとに利用枠を問い合わせる。同じ契約の月枠を使うモデルは、会話やスレッドをまたいで一つの枠を共有する。表示用の枠から、会話の停止や自動再開を決めない。
 
-1. **番の終わりの問い合わせ**: ランナーは番を終えた実行に、エージェントごとに 60 秒に 1 回まで問い合わせる。
+#### デフォルトと Codex
+
+1. **番の終わりの問い合わせ**: ランナーは番を終えた実行に、接続先ごとに 60 秒に 1 回まで問い合わせる。
    - Claude Code は `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。`rate_limits.five_hour` と `rate_limits.seven_day` の `utilization` (0〜100) と `resets_at` (ISO 8601) を使う
    - Codex は `account/rateLimits/read` を呼ぶ。窓の見分け方と値の写し方は [AI のエージェントの利用枠](agent.md#利用枠) に従う
 2. **利用枠のイベント**: イベントを受け取ったエージェントの窓を更新する。
@@ -130,13 +161,36 @@ PC のステータス行には、左から次の順で並べる。
 - 利用枠のイベントに `resetsAt` が無ければ、使用率だけを替え、戻る時刻は前の値を残す
 - 戻る時刻を過ぎた窓は、次に値を受け取るまで、使用率を出したまま ` →` 以降だけを出さない。過ぎた時刻を出し続けないためである
 
-決定: 利用枠の使用率は、実験的な利用量の問い合わせで取る。利用枠のイベントの値でも上書きする。
+決定: Claude Code のデフォルトの利用枠は、実験的な利用量の問い合わせで取る。利用枠のイベントの値でも上書きする。
 理由: 利用枠のイベントは、使用率が閾値 (例: 75%) を超えたときにしか届かず、届く間隔も一定でない。それより低い使用率は、問い合わせでしか取れない。問い合わせが無くなったり形が変わったりしても、値が更新されなくなるだけで、会話は止まらない。
 採らなかった案: 利用枠のイベントだけを使う (使用率が閾値を超えるまで利用枠の要素が出ない)。
 
+#### Ollama Cloud の月枠
+
+ランナーは Ollama Cloud の番の終わりに [Balance API](https://docs.ollama.com/api/balance) から月枠を読む。モデルの情報や月枠の取得で、会話の開始や完了を待たせない。どちらも 8 秒で打ち切る。
+
+1. ランナーの `OLLAMA_API_KEY` を Bearer 認証に使い、`GET https://ollama.com/api/balance` に問い合わせる。リダイレクトには従わない。キーの扱いは `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う
+2. `included` の月枠の総額を A (`allowance_usd`)、残高を B (`balance_usd`) とする。金額は有限の数で、A > 0、0 ≦ B ≦ A を満たすことを確かめる。`period.from` 以上、`period.until` 未満の期間だけを使う。どちらも UTC の日時である
+3. 使用率は `(A − B) × 100 ÷ A` とし、十進の計算で整数の境界をまたぐ誤差を避ける。例えば総額 100、残高 72.5 なら 27.5% なので `m:27%` と出す。枠が戻る時刻は `period.until` とする。追加購入分の `purchased` は含めない
+4. 保存と配信は「値の持ち方」「画面への届け方」に従う。キー、金額、応答本文は DB やログに残さず、画面にも送らない。失敗のログは処理名と失敗の種類だけにする
+
+- 問い合わせはランナー全体で 60 秒に 1 回まで。同時に終わった番の分は一度に済ませ、失敗も 1 回と数える。429 のときは `Retry-After` の秒数も経過するまで待つ。次の番の終了が再試行の機会になる。キーがなければ問い合わせない
+- 通信失敗や 429、サーバーの障害では、有効期間内の前回値を残す。認証拒否、月枠のない契約、金額や期間の不備では月枠を消す。新しい月の値を受け取るまでは期限切れの枠を出さない。0% は未取得と区別する
+- Claude Code の利用量の問い合わせや利用枠のイベントは使わない。Anthropic の枠、確認時刻、利用枠切れの判定を更新しない。`usage.rate_limit` と利用量の画面のトークン集計は `features/project-settings.md`「利用量」に従う
+
+決定: 利用枠の期間は契約から取得する。
+理由: 月枠が戻る日は契約によって違う。月枠を使い切っても追加購入分があれば使い続けられる。
+採らなかった案: [利用履歴](https://docs.ollama.com/api/cloud-usage) の直近 7 日や 30 日の合計を使う。集計の開始日が契約の更新日と一致しない。
+
 ### 値の持ち方
 
-会話ごとの値は `conversations.status_line` に持つ。利用枠は `settings` の `usage.windows` (Claude Code のデフォルト接続) と `usage.windows.codex` (Codex) に持つ。どちらもランナーだけが JSON の文字列で書く (`features/runtime.md`「書くプロセスの分担」)。
+会話ごとの値は `conversations.status_line` に、接続先ごとの枠は次の `settings` のキーに持つ。どちらもランナーだけが JSON で書く (`features/runtime.md`「書くプロセスの分担」)。
+
+| 利用枠の識別子 | 接続先 | キー | 値のある窓 |
+| --- | --- | --- | --- |
+| `claude` | Claude Code のデフォルト | `usage.windows` | 5 時間、7 日 |
+| `codex` | Codex の OpenAI | `usage.windows.codex` | 5 時間、7 日 |
+| `ollama-cloud` | Claude Code の Ollama Cloud | `usage.windows.ollama-cloud` | 月枠だけ |
 
 ```ts
 // conversations.status_line。まだ値が無い会話は null
@@ -149,38 +203,43 @@ type ConversationStatusLine = {
   contextPercent: number | null; // 0〜100 の実数
 };
 
-// settings の usage.windows (Claude Code) と usage.windows.codex (Codex) の値
+// settings の接続先ごとの値。月枠がない JSON も読める
 type UsageWindows = {
   fiveHour: { percent: number; resetsAt: number | null } | null; // percent は 0〜100 の実数、resetsAt は Unix ミリ秒
   sevenDay: { percent: number; resetsAt: number | null } | null;
+  monthly?: { percent: number; resetsAt: number } | null; // 月枠の使用率と期間の終わり (Unix ミリ秒)
   observedAt: number; // Unix ミリ秒
 };
 ```
 
-- 同じ Claude Code の設定変更では、`apiDurationMs` と `contextPercent` だけを残し、ほかの 4 項目を null にする。値が未記録なら null のままとする。別のエージェントへの変更では `status_line` 全体を null にする
+- Claude Code の接続先やモデルを替えたときは、`apiDurationMs` 以外を null にする。値が未記録なら null のままとする。別のエージェントへの変更では `status_line` 全体を null にする
 - `init` でモデル・思考・fast mode を書く。プロバイダー名はモデル名に含めず、「値の集め方」の規則で画面が添える。番の終わりには表の「番の終わり」の値を書き替える
 - スレッドは分岐直後の値が null で、最初の実行の `init` から値が入る。利用枠にはスレッド自身の接続先を使う
-- 値が変わらなければ書かない
+- `init` でモデルの表示名が替わった場合も、前のモデルの使用率を消す。保存済みの範囲外の使用率は API でその項目だけ null として返す。番の累計から復元せず、次の番で測り直す。DB の移行は要らない
+- 割合と更新日時が同じなら書き直さない。月枠を消すときも、ほかの接続先の値は変えない
 
 ### 画面への届け方
 
 - 会話の値は、`GET /api/conversations/:id` の応答の `statusLine` で返す (`features/conversation.md`)。形は `ConversationStatusLine` に `sessionId` (`conversations.session_id`。無ければ null) を足したもので、まだ値が無い会話は `statusLine` の各値が null になる
 - 会話の値が変わったら、ランナーは `conversation_parts` (`status_line`) を知らせ、画面のサーバーは `conversation:<id>` の `changed` (`parts: ["status_line"]`) を配信する。画面は `GET /api/conversations/:id` を読み直す (`features/runtime.md`「配信」)
-- 全体やプロジェクトの設定の保存、プロジェクトの登録や解除で `agents` が変わったら、画面のサーバーも `app` の `usage_windows` を配信する
+- 画面のサーバーがランナーと接続したら、利用枠と一覧の対象を SQLite から読み直す。変更の有無にかかわらず `app` の `usage_windows` を全接続に配信する。再起動時に消した月枠も、ブラウザの接続を保ったまま画面から消える
+- 全体やプロジェクトの設定の保存、プロジェクトの登録や解除で `providers` が変わったら、画面のサーバーも `app` の `usage_windows` を配信する
 - 利用枠が変わったら、ランナーは `usage_windows` を知らせ、画面のサーバーは `app` の `usage_windows` を、`GET /api/usage/windows` の応答と同じ形を `payload` にして全部の接続へ配信する。画面は受け取った値で表示を替える
 - 画面は、開いたときと、つなぎ直したときに `GET /api/usage/windows` で利用枠を読む。配信を受け取るか次の取得を始めたら、進行中だった取得の応答は捨てる
 
 ### 画面の変化
 
-UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステータス行が手本である。
+UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例である。スマホでは `phone-chat--cloud` と `phone-chat--cloud-status` を参照する。
 
 | 操作・きっかけ | 画面に起きること |
 | --- | --- |
 | 会話を開く | モードの札とワークスペース名に続けて、値の分かる項目を出す。モデルにはその会話のプロバイダー名を添える |
 | AI の番が終わる | 経過時間・コンテキストの使用率・effort が新しい値に変わる。利用枠を問い合わせた番では、利用枠も変わる |
+| Ollama Cloud に切り替える | 変更先の月枠が有効ならすぐ出す。次の応答の確定まで前のコンテキストの使用率は出さない |
+| 月枠の更新日時になる | 月枠を区切りごと消す。開いたままのスマホの「状況」も同時に更新する |
 | 一覧や設定へ移る | ステータス行に、モードの札、ワークスペース名、分かっている利用枠が出る |
 | AI が作業を始める (指示を送る、再開する、質問や許可の確認に答える) | ステータス行の値は変わらない。作業中の表示は会話の本文の末尾に出る (`features/work-monitor.md`「作業中の会話の表示」) |
-| サーバーとつながらなくなる | ワークスペース名の右に「つながりません」が出る。値は最後に受け取ったまま残る |
+| サーバーとつながらなくなる | ワークスペース名の右に「つながりません」が出る。最後に受け取った値を残し、月枠は期限で消す |
 
 ## API
 
@@ -188,19 +247,22 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 
 ### GET `/api/usage/windows`
 
-`windows` は Claude Code のデフォルト接続と Codex の利用枠の最後の値を返す。まだ値が無ければ null である。`agents` は、登録中のプロジェクトの設定から求めた接続先のうち、利用枠の対象だけを `claude`、`codex` の順に返す。Claude Code を使うプロジェクトがすべて Ollama Cloud なら、`claude` を含めない。
+`windows` は接続先ごとの最後の値を返す。値が無い接続先は null とする。`providers` は、登録中のプロジェクトの実効接続先を「値の持ち方」の識別子で重複なく表す。表の順に並べる。Ollama Cloud はエージェントの種類に加えない。
 
 ```json
 {
   "windows": {
-    "claude": { "fiveHour": null, "sevenDay": { "percent": 78.0, "resetsAt": 1796540400000 }, "observedAt": 1796200000000 },
-    "codex": null
+    "claude": { "fiveHour": null, "sevenDay": { "percent": 78, "resetsAt": 1796540400000 }, "observedAt": 1796200000000 },
+    "codex": null,
+    "ollama-cloud": { "fiveHour": null, "sevenDay": null, "monthly": { "percent": 27.5, "resetsAt": 1797327000000 }, "observedAt": 1796200000000 }
   },
-  "agents": ["claude", "codex"]
+  "agents": ["claude", "codex"],
+  "providers": ["claude", "codex", "ollama-cloud"]
 }
 ```
 
-- 会話の画面では、`GET /api/conversations/:id` の `conversation.agent` と `conversation.apiProvider` で表示する利用枠を決める。Ollama Cloud で開いた会話では、ほかのプロジェクトで `claude` の利用枠を取得していても出さない
+- `agents` は互換のため `providers` から `ollama-cloud` を除いた配列とする。古い応答や配信に `providers` がなければ `agents` を使う。月枠がなければ不明として扱う
+- 一覧は `providers` にある接続先の値を出す。PC は主の会話、スマホは開いた会話かスレッドを基準とする。登録状況にかかわらず、対象の `conversation.agent` と `conversation.apiProvider` で枠を選ぶ。`statusLine` が届く前も別の枠で補わない
 
 ## 実装の配置
 
@@ -218,16 +280,21 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 | ヘルプの行に動作の名前の桁を足し、先頭の `note` の行に `:map` の使い方を書く (`features/operations.md`「ヘルプの画面」) | UI | `src/front/buffer/help-lines.ts`、`src/front/pages/help.tsx` | 足す |
 | ステータス行の保存値と API で返す値の型 → conversations (`status_line`) | 共有、インフラ | `src/shared/status-line.ts`、`src/shared/db/schema.ts` | 足す |
 | Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
-| モデルの表示名・思考の設定を `init` で読み、Stop のフックで effort を受け、デフォルト接続でだけ `usageWindows()` を呼ぶ | インフラ (Agent SDK の Port) | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| モデルの表示名・思考の設定を `init` で読み、Stop のフックで effort を受け、利用枠と上限の取得先を接続先で選ぶ | インフラ (Agent SDK の Port) | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | `init`・`assistant`・`result`・`rate_limit_event` から値を写す (`model`、`message.usage`、`duration_api_ms`、`modelUsage`、`fast_mode_state`、`rateLimitType`、`utilization`) | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | 偽物の台本の `session`・`end` の `values`・`rate_limit` の使用率・`usage_windows` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | インフラ (テスト用の偽物) | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
+| 主の応答ごとに確定した入力とモデルを対応させ、Ollama Cloud の番の最後に渡す | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
+| ランナーが起動して操作を受け付ける前に保存済みの月枠を消す | ランナー | `src/runner/app.ts` | 足す |
+| モデルの上限と契約の月枠の取得、検証、同時取得の共有 | インフラ | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 足す |
+| 接続先とモデルを替えたときに使用率を消す | ユースケース | `src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
+| スマホで会話とスレッドの接続先を状況の行とシートへ渡す | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 出力から会話の値を組み立てて保存し、番の終わりに利用量の問い合わせを頼む | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 作る |
-| `conversations.status_line` と `settings` のエージェント別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| エージェント別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 作る |
+| `conversations.status_line` と `settings` の接続先別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 接続先別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 作る |
 | 利用枠のイベントの使用率をエージェント別に保存する → settings | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
 | ランナーの知らせの型 (`conversation_parts` の `status_line`、`usage_windows`) | インフラ | `src/shared/ipc.ts` | 足す |
-| 知らせを受けて `conversation:<id>` の `changed` と `app` の `usage_windows` を配信する | API ハンドラ | `src/server/runtime.ts`、`src/server/ws-hub.ts`、`src/shared/ws.ts` | 足す |
+| 会話の変化を配信する。利用枠の変更とランナーへの再接続で全接続に枠を配信する | API ハンドラ | `src/server/runtime.ts`、`src/server/ws-hub.ts`、`src/shared/ws.ts` | 足す |
 | `GET /api/conversations/:id` の `statusLine` | API ハンドラ | `src/server/modules/conversation/adapter/http.ts`、`src/server/modules/conversation/adapter/repository.ts` | 足す |
 | `GET /api/usage/windows` と、利用枠の対象になる接続先の判定 → projects, settings | API ハンドラ、インフラ | `src/server/modules/conversation/adapter/usage-routes.ts`、`src/server/modules/conversation/adapter/usage-windows-repository.ts` | 足す |
 
@@ -237,17 +304,17 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 ## エッジケースの決定
 
 1. 空・最小データ: 新規の会話は、最初の `init` までは利用枠だけを出す。スレッドは、分岐した時点で保存したセッションの識別子も出せる。`init` でモデルが分かったらプロバイダー名と一緒に出す。表示できる要素がなければ位置 4 は空になる
-2. 上限・境界値: 経過時間は 59 秒で `59s`、60 秒で `1m00s`、3600 秒で `1h00m` になる。使用率は 100 を超えても切り捨てた整数をそのまま出す (例: `ctx:103%`)。はみ出した文字は末尾から切る
+2. 上限・境界値: 経過時間は 59 秒で `59s`、60 秒で `1m00s`、3600 秒で `1h00m` になる。コンテキストと月枠は 0% と 100% の両端を含む。範囲外の値は画面でも省く。小数の切り捨ては範囲の確認後に行う
 3. エラー時に利用者へ見えるもの: 値が取れないときは要素が出ないだけで、通知もメッセージも出さない。利用量の問い合わせと、モデルの一覧・設定の読み取りの失敗は、ランナーのログに warn で 1 行出す (`features/runtime.md`「ログ」)
-4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体でエージェントごとに 60 秒に 1 回までにする。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
+4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体で接続先ごとに 60 秒に 1 回までにする。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
 5. 再表示時の整合: 画面は、会話を開いたときとつなぎ直したときに `GET /api/conversations/:id` と `GET /api/usage/windows` を読む。配信が欠けても、次に読み直したときに最新になる
-6. 表示の寿命: 同じ設定のままなら、AI が止まっても会話を閉じても最後の値を出す。実行を開き直したときは「値の持ち方」に従う。戻る時刻を過ぎた窓は ` →` 以降だけを消す
+6. 表示の寿命: 同じ設定のままなら、AI が止まっても会話を閉じても最後の値を出す。実行を開き直したときは「値の持ち方」に従う。5 時間と 7 日の窓は戻る時刻に矢印以降を消す。月枠は枠ごと消す。次の更新までがタイマーの上限を超えるときは分けて待つ。再接続後の取得と配信では期限を判定し直す
 7. 送る前のデータ: 該当なし (この機能は表示だけで、開発者が書くものが無い)
-8. 状態の移り変わり: 値は `init` と番の終わりと利用枠のイベントで変わる。ランナーが再起動しても、保存した値は残る
+8. 状態の移り変わり: 設定の変更、実行の開始、番の終了、利用枠の通知、期間の終了を反映する。ランナーの再起動後もデフォルトと Codex の保存値を使う。Ollama Cloud は契約の異なるキーに替わることがあるため、起動時に月枠だけを消し、次の取得で表示する
 9. 自動で進むこと: 利用量の問い合わせは、番の終わりにランナーが自動で行う。番が終わらなければ問い合わせない (時間だけで問い合わせない)
 10. 端末と画面をまたぐこと: 値はサーバーに持つので、どの端末でも同じ値が出る。時刻の書式だけは、ブラウザの地域の時刻で出す
 11. 並びと数え方: 経過時間は API の応答を待った時間の累計にする。Codex の会話は、番の始まりから終わりまでの時間 (待ち時間を含む) の累計にする
-12. 既存への波及: PC とスマホで同じ書式を使う。保存済みの値に今の型にない項目があっても、必要な値だけを取り出して画面に返す。`format.test.ts`、`format.prop.test.ts`、`status-line.test.tsx` とランナーのテストは、モデルと接続先の組に合わせる。配信での更新は経過時間や使用率の変化で確かめる。ステータス行の作業中の表示を外したので、`src/front/buffer/StatusLine.test.tsx` のステータス行の並びのテストから、作業中の表示の prop を外す
+12. 既存への波及: PC とスマホは同じ書式を使う。行の高さやキー操作は変えない。狭い画面では末尾を切り、スマホのシートでは折り返す。読み上げには既存の `status` とシートの項目名を使う。アプリの更新は DESIGN.md「インフラ」に従い、ランナーと画面のサーバーを一緒に更新し、ブラウザで読み直す。保存値と配信の互換性は「値の持ち方」と「API」に従う
 
 ## テスト方針
 
@@ -255,21 +322,32 @@ UI_SKETCH.html の `pc-conv--cursor` (会話) と `pc-home` (一覧) のステ�
 | --- | --- |
 | （US-083）会話を開くと、ステータス行のモードの札とワークスペース名に続き、その会話の経過時間・コンテキストの使用率・利用枠・プロバイダーとモデル・セッションが `6m37s \| ctx:15% \| 7d:78% →12/6 16:00 \| デフォルト / Opus 5.5, high, think \| sid:a02857f8` の形で並ぶ | 単体 |
 | （US-083）AI の番が終わると、ステータス行の経過時間とコンテキストの使用率が、その番の終わりの値に変わる | 単体 |
+| （US-083）Ollama Cloud の会話では、最後の応答で確定した入力が 939,176 トークン、使える上限が 1,000,000 トークンなら `ctx:93%` と出る | 結合 |
+| （US-083）Claude Code の上限が同じでも、Ollama Cloud のモデルの上限がそれより小さければ、そのモデルの上限で使用率を計算する | 結合 |
+| （US-083）使用率が 100% を超える保存値は会話を開いても出ない。Ollama Cloud で入力数や上限が分からない番は、前の使用率も出ない | 結合 |
+| （US-083）Claude Code の接続先やモデルを替えると前のコンテキストの使用率が消え、次の応答で新しい値が出る | 結合 |
+| （US-083）PC では右に別のスレッドを開いても、主の会話が Ollama Cloud なら月枠の使用率と更新日時が `m:27% →12/15 18:30` の形で出る。追加購入分や他社の枠は含めない | 結合 |
+| （US-083）ランナーの再起動、認証拒否、契約の更新日時で、開いたままの画面からも Ollama Cloud の月枠が消える。次の取得に成功すると再び出る | 結合 |
+| （US-083）登録中のプロジェクトで接続先だけを替えると、一覧の利用枠も切り替わる。同じ接続先の月枠は一つだけ出る | 結合 |
 | （US-083）値が分からない要素は、区切りごとステータス行に出ない | 単体 |
 | （US-083）会話を出していない PC の一覧には、ステータス行にモードの札、現在のワークスペース名、分かっている利用枠が出る | 単体 |
 | （US-083）ステータス行に、キーのヒント・件数・ウィンドウの名前・「:h ヘルプ」が出ない | 単体 |
-| （US-083）利用枠の問い合わせが失敗しても、会話は止まらず、利用枠の要素は前の値のまま出る | 結合 |
+| （US-083）利用枠の通信に失敗しても会話は止まらず、前回の値が残る。月枠は契約の更新日時まで残る | 結合 |
 | （US-083）ヘルプの画面で、キーを割り当て直せる動作の行に `:map` で使う名前が出て、組み込みのキーとコマンドの行は「—」になる | 単体 |
 | （US-083）ターミナルの入力中は、見出しの右に、今の割り当ての Normal へ戻るキーが出る | 単体 |
 
 E2E 対象動線: なし (番の終わりの値が画面まで届かない不具合は起こりにくい。各層のテストで確かめる。下の決定を参照)
 
 - 結合テストは、本物の SQLite と Agent SDK の偽物で確かめる。偽物の台本に、モデル、番の終わりの値、利用枠のイベント、利用量の問い合わせの応答を書く (`features/runtime.md`「偽物 (`ScriptedAgent`)」)
-- 接続先やモデルだけを変えた直後は、PC とスマホで元のセッションの識別子、経過時間、コンテキストの使用率だけが会話ごとの値として残る。新しい実行の開始時にモデルとプロバイダーが一緒に出ることを確かめる
+- `sdk-message-mapping.test.ts` と `status-line-integration.test.ts` で、生成途中の 2,187,034 が、同じ応答の確定値 (入力 3,112、作成 0、読み取り 936,064) に置き換わることを確かめる。上限が 1,000,000 と 1,048,576 なら 93%、入力 65,536 で上限が 1,000,000 と 131,072 なら 50% になる
+- 子の発言の割り込み、複数応答、出力数しかない通知、タグ違い、期限切れ、切り替え後の遅い応答も確かめる。`status-line.test.ts` の上限不明時の前回値はデフォルトの同じモデルで守る。初期化時にモデル名が替わる例は前の使用率を消す
+- `claude-agent-sdk.test.ts` と `usage-windows.test.ts` では通信を差し替える。月枠、認証拒否、429、他社との同時実行を試す。Ollama Cloud から Anthropic に問い合わせないことも確かめる
+- `ws-hub.test.ts` では、ブラウザとの接続を維持したままランナーだけが再起動した場合も、月枠のない値が届くことを確かめる。配信の通し番号と応答全体の期待値は `project-routes.test.ts` と合わせて見直す
+- `usage.test.ts` と `status-line.test.tsx` で、登録先を替えたときの配信、再接続、一覧と会話の違いを確かめる。`format.test.ts` の 103.4% の例は非表示とする。組み合わせの多い計算と書式は property テストで確かめる。入力が増えると同じ上限での使用率は下がらず、残高が増えると同じ月枠での使用率は上がらない
 - 表の 1 行目の単体テストでは、プロバイダーとモデルの組、要素の並び、区切り、経過時間・使用率・戻る時刻の書き方を完全一致で確かめる
 - 時刻の書式は、単体テストで時計とタイムゾーンを固定して確かめる
 - 利用量の問い合わせが、番が続けて終わっても 60 秒に 1 回までしか呼ばれず、失敗した問い合わせも数に入ることを、時計を差し替えた単体テストで確かめる。戻る時刻を過ぎた窓で ` →` 以降が消えることは、書式の関数の単体テストで確かめる
-- 書式の関数は property テストで、出した文字列を ` | ` で分けた要素の数が、値のある要素の数と一致することを確かめる
+- 書式の関数は property テストで、出した文字列を ` | ` で分けた要素の数が、有効な値のある要素の数と一致することを確かめる
 
 決定: ステータス行には E2E を置かず、表の 2 行目は層ごとのテストをあわせて確かめる。
 理由: 保存した値が画面に出るまでの道は、会話のほかの変化と同じ読み直しを通るので、ここだけが届かない不具合は起こりにくい。E2E を置くと、1 本数秒かかるうえ、書式を変えるたびに単体テストと一緒に直すことになる。表の 2 行目は、次のテストをあわせて確かめたことにする。
