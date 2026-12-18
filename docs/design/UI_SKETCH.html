@@ -2524,7 +2524,9 @@ const DIRS = {
   "~/src/shop-api/": [["docs", false], ["src", false]],
 };
 /* 入力欄。Vim と同じくモードを持ち、Vim の操作で編集できる */
-function PromptEditor({ label, onText, initial, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel }) {
+function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel }) {
+  const mac = navigator.platform.startsWith("Mac");
+  const pasteKey = mac ? "Cmd+V" : "Ctrl+v";
   const host = useRef(null), view = useRef(null), latest = useRef({}), imgs = useRef(0);
   /* 本文の全体の語で Ctrl+e を押したときと語を終える候補を入れたときは、次に本文が変わるまでウィンドウを出さない */
   const [pathClosed, setPathClosed] = useState(Boolean(initialClosed)), keepClosed = useRef(false);
@@ -2544,10 +2546,10 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
       setLeft(Math.max(8, at.left - box.left - 12));
       setSpot(below ? { top: end.bottom - box.top } : { bottom: box.bottom - at.top });
     };
-    view.current = new EditorView({ parent: host.current, state: EditorState.create({ doc: initial || "", selection: { anchor: (initial || "").length }, extensions: [vim(), drawSelection(), EditorView.lineWrapping,
+    view.current = new EditorView({ parent: host.current, state: EditorState.create({ doc: initial || "", selection: { anchor: (initial || "").length }, extensions: [vim(), EditorState.allowMultipleSelections.of(true), drawSelection(), EditorView.lineWrapping,
       EditorView.contentAttributes.of({ "aria-label": label }), THEME("prompt"), EditorView.theme({ "&": { maxHeight: "10rem" } }),
       EditorView.domEventHandlers({ focus: () => { latest.current.onFocus?.(); },
-        paste: (e) => { if ([...(e.clipboardData?.items || [])].some((i) => i.type.startsWith("image/"))) { setImages((n) => n + 1); return true; } return false; } }),
+        paste: (e) => { if (acceptsImages && [...(e.clipboardData?.items || [])].some((i) => i.type.startsWith("image/"))) { setImages((n) => n + 1); return true; } return false; } }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) { onText?.(u.state.doc.toString()); setText(u.state.doc.toString()); setCsel(0); if (!keepClosed.current) setPathClosed(false); }
         if (u.docChanged || u.selectionSet) {
@@ -2561,6 +2563,9 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
     HANDLERS.set(view.current, (name) => { if (name === "enter") submit(false); else latest.current.act?.(name); });
     onView?.(view.current);
     if (imageSel != null) latest.current.onMode?.("IMAGE"); else { view.current.focus(); Vim.handleKey(cm, "i"); latest.current.onMode?.("INSERT"); }
+    if (initialBlock) {
+      for (const key of ["<Esc>", "g", "g", "0", "<C-v>", "j", "j", "l"]) Vim.handleKey(cm, key, "user");
+    }
     /* 開いた直後の語にも置き場所を決める (更新が終わってから位置を読む) */
     requestAnimationFrame(() => { const v = view.current; if (!v) return; const tok = completionToken(v.state.doc.toString(), v.state.selection.main.head, pathComplete); if (tok) placeWin(v, tok); });
     return () => { onView?.(null); view.current.destroy(); view.current = null; };
@@ -2588,6 +2593,12 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
   const onKey = (e) => {
     if (e.nativeEvent.isComposing || !view.current) return;
     const vs = getCM(view.current).state.vim, eat = () => { e.preventDefault(); e.stopPropagation(); };
+    /* Replace で修飾キー付きの v が本文を上書きしないようにする。ブラウザの貼り付けは止めない。 */
+    if (vs.mode === "replace" && e.key === "v" && !e.altKey && !e.shiftKey &&
+        ((e.ctrlKey && !e.metaKey) || (mac && e.metaKey && !e.ctrlKey))) {
+      e.stopPropagation();
+      return;
+    }
     /* 補完のウィンドウに候補が並んでいるあいだは、選ぶキー・入れるキー・閉じるキーを先に受ける */
     const ctrl = e.ctrlKey && !e.metaKey && !e.altKey;
     if (shown.length && ((ctrl && e.key === "n") || e.key === "ArrowDown")) { eat(); setCsel((n) => (n + 1) % Math.min(shown.length, 100)); }
@@ -2600,6 +2611,7 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
       const submitButton = form.querySelector("[data-register-submit]");
       (e.shiftKey || submitButton.disabled ? target : submitButton).focus();
     }
+    else if (vs.insertMode && e.key === "Tab" && !e.shiftKey) eat();
     else if (shown.length && ctrl && e.key === "e") { eat(); if (tok.kind === "path") setPathClosed(true); else setClosedAt(tok.start); }
     /* 改行を入れない欄 (登録の欄) では、ウィンドウが出ていないときの Insert の Enter で送る */
     else if (pathComplete && e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && vs.insertMode) { eat(); submit(false); }
@@ -2617,11 +2629,11 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
       <div ref={host} className="rounded-md bg-surface px-1" />
       {images > 0 && <div aria-label="貼った画像" data-sketch-change="154:縮小と番号" className="mt-1 flex flex-wrap gap-2">{Array.from({ length: images }, (_, n) => <div key={n} {...(n === imageSel ? { "data-sketch-change": "154:選んだ画像" } : {})} className={`relative h-[80px] w-[142px] overflow-hidden rounded bg-surface ${n === imageSel ? "border-2 border-accent" : "border border-line"}`}><img src={SHOTS[n % SHOTS.length]} alt={`貼った画像 ${n + 1}`} className="h-full w-full object-cover" /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span></div>)}</div>}
       <div data-sketch-change={plain && !verbOverride ? undefined : "148:すぐ送る・↑ の案内"} className="text-[12px] text-muted mt-1 flex flex-wrap gap-x-4 items-center">
-        <span className="inline-flex min-w-0">{pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(!plain || stocking ? [["Cmd+V", "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
+        <span className="inline-flex min-w-0">{pmode.startsWith("VISUAL") ? <Hint items={[["Esc", "Normal へ"]]} /> : pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" || pmode === "REPLACE" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(acceptsImages ? [[pasteKey, "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
         {skillComplete && pmode === "INSERT" && <span data-sketch-change={plain ? "83:ストックの入力欄の / と @ の案内" : "completion:@ の案内"} className="inline-flex"><Hint items={[["/", "スキル"], ["@", "ファイル"]]} /></span>}
         {images > 0 && <span className="text-accent" data-sketch-change={stocking ? "stock:画像の件数" : undefined}>{stocking ? `画像 ${images} 件 (送るときに一緒に届く)` : `画像 ${images} 件 (送信時に一緒に送る)`}</span>}
         {images > 0 && pmode === "NORMAL" && <span>Ctrl+w j 画像を選ぶ</span>}
-        {(!plain || stocking) && <button type="button" tabIndex={-1} className="underline" onClick={() => setImages((n) => n + 1)}>画像を貼る (見本)</button>}
+        {acceptsImages && <button type="button" tabIndex={-1} className="underline" onClick={() => setImages((n) => n + 1)}>画像を貼る (見本)</button>}
       </div>
     </div>
   );
@@ -4647,7 +4659,7 @@ function PC() {
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
             <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? (input.optional ? "書かなくても却下できる。書いた理由は改善案に残る" : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う") : input.kind === "作り直す点" ? "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
-          <PromptEditor key={input.uid} label={KIND[input.kind]} initial={input.text} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed}
+          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
             recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
             onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
@@ -5518,6 +5530,8 @@ const INTERACTIONS = [
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
   ["Esc / Ctrl+[", "入力欄: Insert から Normal へ。Normal で押すと閉じる", "書きかけは会話ごとに残り、i で続きを書ける"],
   ["Ctrl+Enter (Insert でも)", "すぐ送る。AI が作業中なら止めて送る", "届く前の指示は、新しい指示の前に付けて一緒に届く"],
+  ["Ctrl+v (入力欄の Normal)", "矩形を選ぶ", "j / k で行を広げ、h / l で幅を変える。d で選んだ部分をまとめて削除する"],
+  ["貼り付け (入力欄の Insert と Replace)", "macOS は Cmd+V、Windows と Linux は Ctrl+v", "ブラウザの貼り付けを使う。macOS の Ctrl+v では貼り付けない"],
   ["↑ (入力欄の先頭の行)", "届く前の指示を新しい順に呼び出して直す", "↓ で書きかけに戻る。直したあと Ctrl+Enter で、届く前の指示をすぐ届ける"],
   ["/ (入力欄の先頭) / @", "スキル / ファイルの候補のウィンドウを出す", "続けて打って絞り、Ctrl+n / Ctrl+p で選び、Enter で入れる。Ctrl+e で閉じる"],
   ["Space w", "ワークスペースの名前を選ぶ", "切り替えると選択先の一覧を開く"],
@@ -5723,6 +5737,7 @@ const SKETCH_VIEWS = {
   "pc-conv--subagents-min": pc(CONV_V, "subagents", { keep: { "pc.rightW": 16, "pc.rstack": ["thread"] }, once: { "pc.focus": "right" } }),
   "pc-conv--subagent": pc(CONV_V, "subagent"),
   "pc-conv--input": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  "pc-conv--input-block": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "仮：在庫の確認\n仮：注文の登録\n仮：決済の取消", block: true } } }),
   "pc-conv--input-skills": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "/dev" } } }),
   "pc-conv--input-files": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "注文の確定で在庫が引けない。@order" } } }),
   "pc-conv--input-files-lines": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "注文の確定で在庫が引けない。\n確定の API の流れを読んで、在庫を引く所を直して。\n対象のファイルは @order" } } }),
