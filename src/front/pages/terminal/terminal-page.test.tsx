@@ -3,12 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { expect, it, vi } from "vite-plus/test";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import { ConversationCompletion, type CompletionApi } from "../../lib/conversation/completion";
+import { StockSession } from "../../lib/stock/session";
 import { createStockApi } from "../../lib/stock/api";
 import { createWorktreeLocation, worktreeSelection } from "../../lib/worktree-location";
 import { createWorktreeApi } from "../../lib/worktree-api";
 import { createTerminalRestart, createWorktreeWorkspace } from "../../lib/worktree-workspace";
 import { parseRoute } from "../../lib/routes";
 import type { TerminalOutputFrame } from "../../../shared/api/terminal";
+import { insertOutput } from "../../buffer/prompt-shell.test-support";
 import { Layout } from "../../buffer/Layout";
 import { BufferController } from "../../buffer/controller";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
@@ -66,6 +68,7 @@ function mount(
     requests.push(body);
     return Response.json({
       item: {
+        images: [],
         ...body,
         id: "stocked",
         conversationId: destination,
@@ -88,6 +91,16 @@ function mount(
       directory: async () => ({ entries: [], truncated: false, status: "listed" }),
     } satisfies CompletionApi,
     noClock,
+  );
+  const stockSession = new StockSession(
+    destination ?? "",
+    stock,
+    controller,
+    () => "click",
+    completion,
+    undefined,
+    undefined,
+    async () => ({ image: { id: "01JQ0YBSE6KDN7CV8VSND02ERY" } }),
   );
   const key = vi.fn();
   const writes: (() => void)[] = [];
@@ -195,13 +208,10 @@ function mount(
           remember={remember}
           initialMode="input"
           rememberMode={vi.fn()}
-          compose={createTerminalComposer(
-            controller,
-            findDestination,
-            stock,
-            completion,
-            () => "click",
-          )}
+          compose={createTerminalComposer(controller, findDestination, (id) => {
+            expect(id).toBe(destination);
+            return stockSession;
+          })}
         />
       }
     />,
@@ -445,6 +455,51 @@ it.each([
   },
 );
 
+it("端末の質問で挿入した結果と画像は閉じても残り、開き直した指示の引用と一緒に保存される", async () => {
+  const ui = mount(undefined, "dest", false, async () => ({
+    title: "会話",
+    projectId: "dest-project",
+  }));
+  await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "first\r\nsecond" });
+  normal(ui);
+  await ui.press({ key: " " }, { key: "q" });
+  const input = await screen.findByRole("textbox", { name: "質問" });
+  await act(async () => {
+    fireEvent.paste(input, {
+      clipboardData: { files: [new File(["png"], "photo.png", { type: "image/png" })] },
+    });
+  });
+  await insertOutput(
+    ui.controller,
+    { projectId: "dest-project", conversationId: "dest", worktreeId: null },
+    "確認した結果",
+  );
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.keyDown(input, { key: "Escape" });
+  await ui.press({ key: "k" }, { key: " " }, { key: "c" });
+  const reopened = await screen.findByRole("textbox", { name: "指示" });
+  expect([ui.controller.promptText(), ui.requests]).toEqual(["確認した結果", []]);
+  expect(screen.getByRole("option", { name: "画像 1" })).toBeVisible();
+  await act(async () => {
+    fireEvent.keyDown(reopened, { key: "Escape" });
+    fireEvent.keyDown(reopened, { key: "Enter" });
+  });
+  expect(ui.requests).toEqual([
+    {
+      kind: "instruction",
+      text: "確認した結果",
+      images: ["01JQ0YBSE6KDN7CV8VSND02ERY"],
+      quote: { kind: "terminal", text: "first", mode: "line" },
+    },
+  ]);
+  await ui.press({ key: " " }, { key: "q" });
+  await screen.findByRole("textbox", { name: "質問" });
+  expect([ui.controller.promptText(), ui.controller.snapshot().prompt?.pastedImages]).toEqual([
+    "",
+    [],
+  ]);
+});
+
 it("（US-082）Normal で Space c を押して開いた「指示」の入力欄で @ に続けて名前の一部を打つと、ターミナルの送り先の会話の作業ディレクトリのファイルが候補のウィンドウに並ぶ", async () => {
   const ui = mount(undefined, "c");
   await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "command output" });
@@ -656,9 +711,7 @@ it.each([
       controller,
       api: createWorktreeApi(fetcher),
       conversations: createConversationApi(fetcher),
-      stock: createStockApi(fetcher),
-      id: () => "click",
-      completion: new ConversationCompletion(createConversationApi(fetcher), noClock),
+      stockSession: vi.fn(),
     });
     const storageKey = "sukuna:terminal:term";
     const unregister = workspace.start();
@@ -1035,9 +1088,7 @@ it("（US-068）プロジェクトを開いていない一覧で Space g を押�
     controller,
     api: createWorktreeApi(fetcher),
     conversations: createConversationApi(fetcher),
-    stock: createStockApi(fetcher),
-    id: () => "click",
-    completion: new ConversationCompletion(createConversationApi(fetcher), noClock),
+    stockSession: vi.fn(),
   });
   const unregister = workspace.start();
   try {
@@ -1098,9 +1149,7 @@ it("プロジェクトが決まらない一覧で worktree の一覧を開こう
     controller,
     api: createWorktreeApi(fetcher),
     conversations: createConversationApi(fetcher),
-    stock: createStockApi(fetcher),
-    id: () => "click",
-    completion: new ConversationCompletion(createConversationApi(fetcher), noClock),
+    stockSession: vi.fn(),
   });
   const unregister = workspace.start();
   try {
@@ -1136,9 +1185,7 @@ function treeWorkspace(
     controller,
     api: createWorktreeApi(fetcher),
     conversations: createConversationApi(fetcher),
-    stock: createStockApi(fetcher),
-    id: () => "click",
-    completion: new ConversationCompletion(createConversationApi(fetcher), noClock),
+    stockSession: vi.fn(),
   });
   const urlsAtJump: (string | undefined)[] = [];
   const pushJump = () => {

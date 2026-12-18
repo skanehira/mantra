@@ -42,11 +42,10 @@ export class PromptSession {
   private writes = 0;
   private afterDraw?: () => void;
   private pendingSelection: KeyboardEvent[] = [];
-  private count = "";
   private drawing = false;
   private command = "";
   private location = "";
-  private search = "";
+  private lineNumber = "";
   private commandLine?: TerminalMarker | null;
   private initialSize?: { cols: number; rows: number };
   private size?: { cols: number; rows: number };
@@ -88,7 +87,9 @@ export class PromptSession {
   get hints() {
     if (this.result) return "Enter 本文に挿入　Esc 結果を破棄";
     if (this.selecting)
-      return this.search || "j k 移動　V 行を選ぶ　v 文字を選ぶ　Enter 結果を確認　Esc 本文に戻る";
+      return (
+        this.lineNumber || "j k 移動　V 行を選ぶ　v 文字を選ぶ　Enter 結果を確認　Esc 本文に戻る"
+      );
     const back =
       firstKeys(this.opts.controller.entries(), "terminal", "terminal.normal") ??
       "Ctrl+Shift+Enter";
@@ -145,6 +146,7 @@ export class PromptSession {
     const term = this.surface;
     if (!term || this.step("resize") !== "fit") return;
     const next = term.fit();
+    if (this.selecting && !this.hasOutputStart()) return;
     if (next.cols === this.size?.cols && next.rows === this.size.rows) return;
     this.size = next;
     if (this.phase === "terminal") this.connection?.send({ type: "resize", ...next });
@@ -264,6 +266,11 @@ export class PromptSession {
     this.opts.controller.update({ mode: "TERMINAL" });
     this.opts.changed();
   }
+  private hasOutputStart() {
+    if (!this.marker?.disposed()) return true;
+    this.fail("出力の先頭が失われました。出力を絞って実行してください");
+    return false;
+  }
   private leave() {
     const term = this.surface;
     if (!this.manual || !term) return this.finish("cancel");
@@ -272,9 +279,7 @@ export class PromptSession {
     term.setNormal(true);
     this.panel?.focus();
     this.whenDrawn(() => {
-      if (!this.selecting) return;
-      if (this.marker?.disposed())
-        return this.fail("出力の先頭が失われました。出力を絞って実行してください");
+      if (!this.selecting || !this.hasOutputStart()) return;
       const draw = (fn: () => void) => {
         this.drawing = true;
         try {
@@ -291,7 +296,15 @@ export class PromptSession {
           selectLines: (from, to) => draw(() => term.selectLines(from, to)),
           clearSelection: () => draw(() => term.clearSelection()),
         },
-        { side: "prompt", text: terminalText, changed: this.opts.changed },
+        {
+          side: "prompt",
+          text: terminalText,
+          changed: this.opts.changed,
+          openLineNumber: () => {
+            this.lineNumber = ":";
+            this.opts.changed();
+          },
+        },
       ));
       normal.enter();
       normal.place(lastOutputRow(term.rows(), 0));
@@ -309,7 +322,7 @@ export class PromptSession {
       term.onChange((change) => {
         if (!this.selecting) return;
         if (change === "scroll") this.opts.changed();
-        else normal.reset();
+        else if (this.hasOutputStart()) normal.reset();
       });
     });
     this.opts.changed();
@@ -360,50 +373,37 @@ export class PromptSession {
       ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)
     )
       return;
-    event.preventDefault();
     event.stopPropagation();
-    if (key === "<Esc>") return this.finish("cancel");
-    if (native.repeat && native.key === "Enter") return;
-    if (this.result) {
-      if (key === "<CR>") this.finish(this.opts.accepts(this.result.text) ? "confirm" : "cancel");
-      return;
+    if (key === "<Esc>") this.finish("cancel");
+    else if (!(native.repeat && native.key === "Enter")) {
+      if (this.selecting) this.selectionKey(native);
+      else if (this.result && key === "<CR>")
+        this.finish(this.opts.accepts(this.result.text) ? "confirm" : "cancel");
     }
-    this.selectionKey(native);
+    event.preventDefault();
   };
   private selectionKey(native: KeyboardEvent) {
     if (!this.normal) {
-      this.pendingSelection.push(native);
+      this.pendingSelection.push(new KeyboardEvent("keydown", native));
       return;
     }
     const key = eventKey(native);
     if (!key) return;
-    if (this.search) {
+    if (this.lineNumber) {
       if (key === "<CR>") {
-        if (this.search.startsWith(":"))
-          this.normal.place(Math.max(0, Number(this.search.slice(1)) - 1));
-        else {
-          const query = this.search.slice(1);
-          const direction = this.search.startsWith("/") ? 1 : -1;
-          this.opts.controller.lastSearch = { query, direction };
-          this.normal.search(query, direction, false);
-        }
-        this.search = "";
-      } else if (key === "<BS>") this.search = this.search.slice(0, -1);
-      else if (native.key.length === 1 && (!this.search.startsWith(":") || /^\d$/.test(native.key)))
-        this.search += native.key;
+        this.normal.place(Math.max(0, Number(this.lineNumber.slice(1)) - 1));
+        this.lineNumber = "";
+      } else if (key === "<BS>") this.lineNumber = this.lineNumber.slice(0, -1);
+      else if (/^\d$/.test(key)) this.lineNumber += key;
       this.opts.changed();
     } else if (key === "<CR>") {
+      this.fit();
+      if (!this.selecting) return;
       const selected = this.normal.selectedQuote();
       if (!selected?.text) return this.opts.controller.notify("出力を選んでください", "error");
       this.review({ text: selected.text });
-    } else if (key === "/" || key === "?" || key === ":") {
-      this.search = key;
-      this.opts.changed();
-    } else if (/^\d$/.test(key) && (key !== "0" || this.count)) {
-      this.count = (this.count + key).slice(0, 5);
     } else {
-      this.normal.builtin(key, this.count ? Number(this.count) : undefined);
-      this.count = "";
+      this.opts.controller.receiveItemKey(native, "prompt", "terminal-output", this.normal.target);
     }
   }
 }

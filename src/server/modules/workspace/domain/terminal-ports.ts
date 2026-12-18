@@ -27,7 +27,8 @@ export type RunningTerminal = {
 };
 
 export type PromptSession = {
-  ready: Promise<boolean>;
+  spawned: Promise<boolean>;
+  waitForInputMode(): true | Promise<boolean>;
   cwd: string;
   shell: string;
   input(data: string): void;

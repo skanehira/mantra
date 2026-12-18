@@ -126,9 +126,19 @@ const createSurface = (
       };
     },
     observe(resize) {
-      const observer = new ResizeObserver(resize);
+      let frame: number | undefined;
+      const observer = new ResizeObserver(() => {
+        if (!prompt) return resize();
+        frame ??= requestAnimationFrame(() => {
+          frame = undefined;
+          resize();
+        });
+      });
       observer.observe(host);
-      return () => observer.disconnect();
+      return () => {
+        observer.disconnect();
+        if (frame !== undefined) cancelAnimationFrame(frame);
+      };
     },
     onKey: (handler) => term.attachCustomKeyEventHandler(handler),
     dispose: () => {

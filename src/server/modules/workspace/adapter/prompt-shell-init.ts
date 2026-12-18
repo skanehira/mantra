@@ -73,7 +73,7 @@ export function preparePromptShell(env: NodeJS.ProcessEnv, shell: string) {
     let exited: boolean | undefined;
     return {
       marker,
-      async ready() {
+      async spawned() {
         while (exited === undefined && !existsSync(marker)) await sleep(15);
         return exited ?? true;
       },

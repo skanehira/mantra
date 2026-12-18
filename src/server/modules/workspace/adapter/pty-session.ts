@@ -25,7 +25,7 @@ import type {
   TerminalError,
   TerminalSessionsPort,
 } from "../domain/terminal-ports";
-import { stopTerminalJobs, terminalDirectoryKey } from "./terminal-jobs";
+import { stopTerminalJobs, terminalDirectoryKey, waitForInputMode } from "./terminal-jobs";
 import supervisorCode from "./terminal-jobs.ts?raw";
 
 const require = createRequire(import.meta.url);
@@ -60,6 +60,7 @@ export type PtySessions = TerminalSessionsPort & {
 };
 
 export type StopTerminalJobs = typeof stopTerminalJobs;
+type WaitForInputMode = (...args: Parameters<typeof waitForInputMode>) => true | Promise<boolean>;
 
 function openSession(
   pty: IPty,
@@ -69,6 +70,7 @@ function openSession(
   stopJobs: StopTerminalJobs,
   exited: () => void,
   prompt?: SendPromptOutput,
+  waitInput: WaitForInputMode = waitForInputMode,
 ) {
   const terminal = new Terminal({
     cols,
@@ -119,6 +121,10 @@ function openSession(
     });
   });
 
+  const active = () => running && !ending;
+  const write = (data: string) => {
+    if (active()) pty.write(data);
+  };
   const connection: TerminalConnection = {
     subscribe(send) {
       let subscribed = true;
@@ -138,9 +144,7 @@ function openSession(
         clients.delete(send);
       };
     },
-    input(data) {
-      if (running && !ending) pty.write(data);
-    },
+    input: write,
     resize(cols, rows) {
       if (!running || ending) return;
       pty.resize(cols, rows);
@@ -150,6 +154,7 @@ function openSession(
 
   return {
     connection,
+    waitForInputMode: () => waitInput(pty, active),
     get running() {
       return running;
     },
@@ -183,7 +188,7 @@ function openSession(
 type Session = ReturnType<typeof openSession> & {
   key: string;
   shell: string;
-  ready: Promise<boolean>;
+  spawned: Promise<boolean>;
   id: string;
   projectId: string | null;
   worktreeId: string | null;
@@ -232,6 +237,7 @@ export function createPtySessions(
     env?: NodeJS.ProcessEnv;
     spawn?: typeof spawn;
     stopJobs?: StopTerminalJobs;
+    waitForInputMode?: WaitForInputMode;
     maxRunning?: number;
     log?: Logger;
     retryDelay?: () => Promise<void>;
@@ -316,13 +322,14 @@ export function createPtySessions(
           } else if (!closed) options.changed?.(location.projectId);
         },
         prompt,
+        options.waitForInputMode,
       );
       directoryFd = undefined;
       const next = Object.assign(opened, {
         id,
         key,
         shell: basename(shell),
-        ready: startup?.ready() ?? Promise.resolve(true),
+        spawned: startup?.spawned() ?? Promise.resolve(true),
         projectId: location.projectId,
         worktreeId: location.worktreeId,
         name: location.name,
@@ -371,7 +378,8 @@ export function createPtySessions(
       return ok({
         cwd,
         shell: session.shell,
-        ready: session.ready,
+        spawned: session.spawned,
+        waitForInputMode: session.waitForInputMode,
         input: (data) => session.connection.input(data),
         resize: (cols, rows) => session.connection.resize(cols, rows),
         end: () => {

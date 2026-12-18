@@ -51,6 +51,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     baseUrl: "",
     terminalPid: 0,
     spawnPty: pty.spawn,
+    waitForInputMode: (): true | Promise<boolean> => true,
     rawOutput: [] as string[],
     changedProjects: [] as (string | null)[],
     rawListeners: new Set<(data: string) => void>(),
@@ -149,6 +150,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     f.changedProjects = [];
     f.rawListeners = new Set();
     f.spawnPty = pty.spawn;
+    f.waitForInputMode = () => true;
     f.sessions = createPtySessions({
       env: {
         HOME: f.root,
@@ -158,6 +160,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
         OLLAMA_API_KEY: "private-fixture",
       },
       maxRunning: runningLimit,
+      waitForInputMode: () => f.waitForInputMode(),
       changed: (projectId) => f.changedProjects.push(projectId),
       ...(pty.stopJobs ? { stopJobs: pty.stopJobs } : {}),
       spawn: (...args) => {

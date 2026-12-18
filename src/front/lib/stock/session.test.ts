@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
+import { deferred } from "../../deferred.test-support";
 import { ConversationApiError } from "../conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import {
@@ -8,7 +9,7 @@ import {
   type StockItem,
 } from "../../../shared/stock";
 import type { StockApi } from "./api";
-import { StockSession } from "./session";
+import { StockSession, type StockUpload } from "./session";
 
 const quote = {
   kind: "file",
@@ -377,6 +378,105 @@ it("画像を貼ると上げているあいだ「読み込み中」の縮小を�
     ]),
   );
   expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(File));
+});
+
+function pendingImage() {
+  const controller = new BufferController();
+  const port = api();
+  const first = deferred<{ image: { id: string } }>();
+  const second = deferred<{ image: { id: string } }>();
+  const upload = vi
+    .fn<StockUpload>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  const stock = new StockSession(
+    "c",
+    port,
+    controller,
+    () => "click",
+    undefined,
+    undefined,
+    undefined,
+    upload,
+  );
+  const paste = () =>
+    controller.snapshot().prompt!.paste!([new File(["a"], "a.png", { type: "image/png" })]);
+  stock.compose("question", "会話", quote);
+  paste();
+  return { controller, port, stock, first, second, paste };
+}
+
+it("画像だけの書きかけを開き直して連続で決定しても、読み込みを待って新しい引用と種別で一度だけ保存する", async () => {
+  const { controller, port, stock, first } = pendingImage();
+  controller.closePrompt("");
+  const next = { ...quote, text: "second" };
+  stock.compose("instruction", "会話", next);
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([
+    { id: "upload:1", url: "", loading: true },
+  ]);
+  const save = controller.submitPrompt("");
+  const repeat = controller.submitPrompt("");
+  expect(port.add).not.toHaveBeenCalled();
+  first.resolve({ image: { id: "img-1" } });
+  await Promise.all([save, repeat]);
+  expect(port.add).toHaveBeenCalledExactlyOnceWith("c", {
+    kind: "instruction",
+    text: "",
+    quote: next,
+    images: ["img-1"],
+  });
+  stock.compose("question", "会話", quote);
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([]);
+});
+
+it("別の会話の欄で届いた画像は表示を上書きせず、元の会話の書きかけに残る", async () => {
+  const { controller, port, stock, first } = pendingImage();
+  controller.closePrompt("結果");
+  const other = new StockSession("b", port, controller, () => "click");
+  other.compose("instruction", "別の会話", quote);
+  first.resolve({ image: { id: "img-a" } });
+  await first.promise;
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([]);
+  controller.closePrompt();
+  stock.compose("question", "会話", quote);
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([
+    { id: "img-a", url: "/api/conversations/c/images/img-a" },
+  ]);
+});
+
+it("編集の欄を開いている間に新規の画像の読み込みが失敗したら、新規の欄に戻ったときに知らせる", async () => {
+  const { controller, stock, first } = pendingImage();
+  controller.closePrompt("結果");
+  stock.compose("instruction", "会話", quote, { ...saved, images: ["edit"] });
+  first.reject(new Error("画像を保存できません"));
+  await first.promise.catch(() => {});
+  expect([controller.snapshot().prompt?.pastedImages, controller.snapshot().notice]).toEqual([
+    [{ id: "edit", url: "/api/conversations/c/images/edit" }],
+    null,
+  ]);
+  controller.closePrompt();
+  stock.compose("question", "会話", quote);
+  expect([controller.snapshot().prompt?.pastedImages, controller.snapshot().notice]).toEqual([
+    [],
+    { kind: "error", message: "画像を保存できません" },
+  ]);
+});
+
+it("開き直して追加した画像は、先に貼って外した画像の完了で入れ替わらない", async () => {
+  const { controller, port, stock, first, second, paste } = pendingImage();
+  controller.closePrompt("結果");
+  stock.compose("question", "会話", quote);
+  paste();
+  controller.snapshot().prompt!.removeImage!("upload:1");
+  first.resolve({ image: { id: "removed" } });
+  second.resolve({ image: { id: "kept" } });
+  await controller.submitPrompt("結果");
+  expect(port.add).toHaveBeenCalledExactlyOnceWith("c", {
+    kind: "question",
+    text: "結果",
+    quote,
+    images: ["kept"],
+  });
 });
 
 it.each([

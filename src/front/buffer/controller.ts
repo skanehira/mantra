@@ -347,6 +347,7 @@ export class BufferController {
     this.numberedLines = undefined;
     this.state = { ...this.state, prefix: "", prefixChoices: [], number: "" };
     this.windows.forEach(({ handle }) => handle.items?.clearPending?.());
+    this.shell?.normal?.target.clearPending?.();
     this.inputResets.forEach((reset) => reset());
   }
   private keymapListeners = new Set<() => void>();
@@ -387,11 +388,20 @@ export class BufferController {
   private promptOrigin = "main";
   private rightUnavailable = false;
   private promptDraft = "";
-  private shell?: { focus(): void; discard(): void };
+  private shell?: {
+    focus(): void;
+    discard(): void;
+    normal?: Pick<import("./terminal").TerminalNormal, "visual" | "target">;
+  };
   registerPromptShell(shell: NonNullable<BufferController["shell"]>) {
     this.shell = shell;
     return () => {
-      if (this.shell === shell) this.shell = undefined;
+      if (this.shell !== shell) return;
+      this.shell = undefined;
+      if (shell.normal) {
+        this.itemSearch = null;
+        this.update({ command: null, number: "", prefix: "" });
+      }
     };
   }
   private opening = 0;
@@ -902,6 +912,7 @@ export class BufferController {
       if (entry.context !== context || entry.to === null || !entry.keys.startsWith(keys))
         return false;
       if ("keys" in entry.to) return true;
+      if (this.shell?.normal && (context === "normal" || context === "visual")) return false;
       const kinds = lines(entry);
       if (kinds && (lineKind === undefined || !kinds.includes(lineKind))) return false;
       return this.canRun(entry.to.action, view, prompt);
@@ -1610,14 +1621,17 @@ export class BufferController {
     }
     return handled;
   }
+  private searchTarget(side: string) {
+    return side === "prompt" ? this.shell?.normal?.target : this.window(side)?.items;
+  }
   openItemSearch(side: string, direction: 1 | -1): void {
     this.startCommand(direction === 1 ? "/" : "?");
-    this.itemSearch = { side, direction, owner: this.window(side)?.items };
+    this.itemSearch = { side, direction, owner: this.searchTarget(side) };
     if (this.commandText) this.commandInput(this.commandText);
   }
   private currentItemSearch() {
     const search = this.itemSearch;
-    return search?.owner && search.owner === this.window(search.side)?.items ? search : null;
+    return search?.owner && search.owner === this.searchTarget(search.side) ? search : null;
   }
   searchingItems(side: string): boolean {
     return this.currentItemSearch()?.side === side;
@@ -1742,7 +1756,11 @@ export class BufferController {
     const item = this.currentItemSearch();
     this.itemSearch = null;
     item?.owner?.endSearch();
-    this.update({ command: null, mode: "NORMAL" });
+    const visual = this.shell?.normal?.visual;
+    this.update({
+      command: null,
+      mode: visual === "line" ? "VISUAL LINE" : visual ? "VISUAL" : "NORMAL",
+    });
     this.restoreInputFocus(this.origin);
   }
   async command(input: string): Promise<void> {

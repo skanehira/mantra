@@ -78,7 +78,14 @@ export type StockUpload = (file: File) => Promise<{ image: { id: string } }>;
 const allowedImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const maxImageBytes = 5 * 1024 * 1024;
 const maxImages = 20;
-type StockDraft = { text: string; images: string[] };
+type StockDraft = {
+  text?: string;
+  images: string[];
+  uploads: Map<string, Promise<void>>;
+  uploadSequence: number;
+  promptId?: number;
+  uploadError?: string;
+};
 
 export class StockSession {
   private state: State = {
@@ -114,7 +121,7 @@ export class StockSession {
   private readonly sending?: () => (threadIds: string[]) => void;
   private readonly upload?: StockUpload;
   private syncEditing?: (items: StockItem[]) => void;
-  private readonly drafts = new Map<string, StockDraft>();
+  private newDraft?: StockDraft;
 
   constructor(
     id: string,
@@ -252,33 +259,36 @@ export class StockSession {
     let unavailable: string | undefined;
     let pending = false;
     const name = label(kind);
-    const restored = original ? undefined : this.drafts.get("new");
-    let images = [...(original?.images ?? restored?.images ?? [])];
-    const uploads = new Map<string, Promise<void>>();
-    let uploadSequence = 0;
+    const draft: StockDraft = (original ? undefined : this.newDraft) ?? {
+      text: original?.text,
+      images: [...(original?.images ?? [])],
+      uploads: new Map(),
+      uploadSequence: 0,
+    };
+    const { uploads } = draft;
     const clear = () => {
       if (this.syncEditing === syncEditing) this.syncEditing = undefined;
       if (this.state.draft?.token === token) this.publish({ draft: undefined });
     };
     const pastedImages = (): PastedImage[] => [
-      ...images.map((id) => ({ id, url: conversationImageUrl(this.id, id) })),
+      ...draft.images
+        .filter((id) => !uploads.has(id))
+        .map((id) => ({ id, url: conversationImageUrl(this.id, id) })),
       ...[...uploads.keys()].map((id) => ({ id, url: "", loading: true })),
     ];
+    const visible = () => {
+      const current = this.controller.snapshot();
+      return !!current.prompt && current.promptId === draft.promptId;
+    };
     const sync = () => {
+      if (!visible()) return;
       this.controller.patchPrompt?.({
-        images: images.length + uploads.size,
+        images: draft.images.length,
         pastedImages: pastedImages(),
       });
     };
     const syncEditing = (items: StockItem[]) => {
-      const current = this.controller.snapshot();
-      if (
-        !editing ||
-        !current.prompt ||
-        current.promptId !== promptId ||
-        !this.controller.syncPromptSource
-      )
-        return;
+      if (!editing || !visible() || !this.controller.syncPromptSource) return;
       const item = items.find((item) => item.id === editing?.id);
       if (!item || item.state !== "stocked") {
         unavailable =
@@ -291,20 +301,17 @@ export class StockSession {
         return;
       }
       this.controller.syncPromptSource(editing.text, item.text);
-      const merged = mergePromptImages(editing.images, images, item.images);
-      if (JSON.stringify(images) !== JSON.stringify(merged)) {
-        images = merged;
+      const merged = mergePromptImages(editing.images, draft.images, item.images);
+      if (JSON.stringify(draft.images) !== JSON.stringify(merged)) {
+        draft.images = merged;
         sync();
       }
       editing = item;
     };
     const remove = (id: string) => {
-      if (uploads.delete(id)) {
-        sync();
-        return;
-      }
-      if (!images.includes(id)) return;
-      images = images.filter((image) => image !== id);
+      if (!draft.images.includes(id)) return;
+      uploads.delete(id);
+      draft.images = draft.images.filter((image) => image !== id);
       sync();
     };
     const paste = (files: File[]) => {
@@ -313,23 +320,25 @@ export class StockSession {
           this.controller.notify("画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです", "error");
           return;
         }
-        if (images.length + uploads.size >= maxImages) {
+        if (draft.images.length >= maxImages) {
           this.controller.notify("画像は 1 件に 20 枚までです", "error");
           return;
         }
         if (!this.upload) continue;
-        const uploadId = `upload:${++uploadSequence}`;
+        const uploadId = `upload:${++draft.uploadSequence}`;
         const upload = this.upload(file)
           .then(({ image }) => {
             if (!uploads.delete(uploadId)) return;
-            images = [...images, image.id];
+            draft.images = draft.images.map((id) => (id === uploadId ? image.id : id));
             sync();
           })
           .catch((error: unknown) => {
-            uploads.delete(uploadId);
-            sync();
-            this.controller.notify(errorMessage(error), "error");
+            if (!uploads.has(uploadId)) return;
+            remove(uploadId);
+            if (visible()) this.controller.notify(errorMessage(error), "error");
+            else draft.uploadError = errorMessage(error);
           });
+        draft.images = [...draft.images, uploadId];
         uploads.set(uploadId, upload);
         sync();
       }
@@ -349,11 +358,8 @@ export class StockSession {
           .catch((error: unknown) => this.controller.notify(errorMessage(error), "error"));
         return;
       }
-      if (!text.trim() && images.length === 0) {
-        this.drafts.delete("new");
-        return;
-      }
-      this.drafts.set("new", { text, images: [...images] });
+      draft.text = text;
+      this.newDraft = text.trim() || draft.images.length ? draft : undefined;
     };
     this.controller.openPrompt({
       label: name,
@@ -364,29 +370,30 @@ export class StockSession {
             shell: { target: { projectId, conversationId: this.id, worktreeId: null }, max: 10000 },
           }
         : {}),
-      initialText: original?.text ?? restored?.text,
+      initialText: draft.text,
       quote: quote.text.split("\n"),
       completion: this.completion?.spec(this.id),
       discardOnClose: false,
       allowEmpty: true,
       stock: true,
-      images: images.length,
+      images: draft.images.length,
       pastedImages: pastedImages(),
       removeImage: remove,
       clearImages: () => {
-        images = [];
+        uploads.clear();
+        draft.images = [];
         sync();
       },
       paste,
       submit: async (text) => {
         if (pending) return false;
-        if (uploads.size) await Promise.allSettled(uploads.values());
-        if (unavailable) throw new Error(unavailable);
-        if (!text.trim() && images.length === 0)
-          throw new Error("内容が空です。書いてからストックしてください");
-        const prompt = this.controller.snapshot().promptId;
         pending = true;
         try {
+          while (uploads.size) await Promise.allSettled(uploads.values());
+          if (unavailable) throw new Error(unavailable);
+          const { images } = draft;
+          if (!text.trim() && images.length === 0)
+            throw new Error("内容が空です。書いてからストックしてください");
           const imagesChanged =
             editing !== undefined && JSON.stringify(images) !== JSON.stringify(editing.images);
           const saved = editing
@@ -400,15 +407,8 @@ export class StockSession {
                 ...(images.length ? { images: [...images] } : {}),
               });
           editing = saved;
-          if (!original) this.drafts.delete("new");
           this.adopt(saved);
-          const current = this.controller.snapshot();
-          if (
-            current.promptId === prompt &&
-            current.prompt &&
-            this.controller.promptText() === text
-          )
-            clear();
+          if (visible() && this.controller.promptText() === text) clear();
         } finally {
           pending = false;
         }
@@ -418,7 +418,12 @@ export class StockSession {
         saveOnClose(text);
       },
     });
-    const { promptId } = this.controller.snapshot();
+    draft.promptId = this.controller.snapshot().promptId;
+    if (!original) this.newDraft = undefined;
+    if (draft.uploadError) {
+      this.controller.notify(draft.uploadError, "error");
+      draft.uploadError = undefined;
+    }
     if (original && this.controller.syncPromptSource) this.syncEditing = syncEditing;
     if (!original?.stale) this.publish({ draft: { token, quote } });
   }

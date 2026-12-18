@@ -151,6 +151,19 @@ function openedDirectoryMatches(cwd: string, key: string): boolean {
   }
 }
 
+export async function waitForInputMode(pty: Pick<IPty, "pid">, active: () => boolean) {
+  const tty = "ptsName" in pty ? pty.ptsName : undefined;
+  if (typeof tty !== "string" || !/^\/dev\/(?:ttys[0-9a-z]+|pts\/\d+)$/.test(tty)) return false;
+  const args = [process.platform === "darwin" ? "-f" : "-F", tty, "-a"];
+  const deadline = performance.now() + 5000;
+  while (active() && performance.now() < deadline) {
+    const { stdout } = await ps("/bin/stty", args, { encoding: "utf8", timeout: 1000 });
+    if (/(?:^|\s)-icanon(?:\s|;|$)/.test(stdout)) return true;
+    await sleep(30);
+  }
+  return false;
+}
+
 export async function superviseTerminal(
   shell: string,
   cwd: string,

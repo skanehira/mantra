@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { createPtySessions } from "./pty-session";
 import { once } from "node:events";
 import { WebSocket } from "ws";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { fakePtySpawner } from "./fake-pty";
 import { terminalFixture } from "./terminal-test-fixture";
 
@@ -13,6 +13,14 @@ describe("入力欄専用の擬似端末", () => {
   afterEach(() => {
     pty.autoStart = true;
   });
+  function pendingMode() {
+    let ready!: () => void;
+    const wait = new Promise<boolean>((resolve) => {
+      ready = () => resolve(true);
+    });
+    f.waitForInputMode = () => wait;
+    return ready;
+  }
   async function connect(origin = f.baseUrl) {
     const socket = new WebSocket(f.baseUrl + "/ws/prompt-shell", { origin });
     f.clients.push(socket);
@@ -129,6 +137,96 @@ describe("入力欄専用の擬似端末", () => {
       message: "入力は 64 KiB までです。分けて送ってください。",
     });
     expect(pty.latest().written).toEqual([data]);
+  });
+  it("起動直後に長いコマンドと続きのキーが届くと行単位の入力が解除されるまで待ち、一度だけ順に渡す", async () => {
+    const ready = pendingMode();
+    const client = await open();
+    const child = pty.latest();
+    const prefix = "x".repeat(1023);
+    client.send({ type: "input", data: prefix });
+    client.send({ type: "input", data: "猫" });
+    client.send({ type: "input", data: "末尾" });
+    client.send({ type: "input", data: "\r" });
+    client.send({ type: "resize", cols: 50, rows: 6 });
+    await vi.waitFor(() => expect(child.resized).toEqual([{ cols: 50, rows: 6 }]), { interval: 1 });
+    expect(child.written).toEqual([prefix]);
+    ready();
+    await vi.waitFor(() => expect(child.written.join("")).toBe(prefix + "猫末尾\r"), {
+      interval: 1,
+    });
+  });
+  it.each([
+    { key: "←", data: "\x1b[D" },
+    { key: "Backspace", data: "echo AB\x7f" },
+  ])(
+    "起動時の短い返事はそのまま渡し、$key を含む入力から後は編集できるまで保留する",
+    async ({ data }) => {
+      const ready = pendingMode();
+      const client = await open();
+      const child = pty.latest();
+      for (const input of ["ok", "\r", data, "end", "\r"])
+        client.send({ type: "input", data: input });
+      client.send({ type: "resize", cols: 55, rows: 4 });
+      await vi.waitFor(() => expect(child.resized).toEqual([{ cols: 55, rows: 4 }]), {
+        interval: 1,
+      });
+      expect(child.written).toEqual(["ok", "\r"]);
+      ready();
+      await vi.waitFor(() => expect(child.written.join("")).toBe("ok\r" + data + "end\r"), {
+        interval: 1,
+      });
+    },
+  );
+  it("行の削除をシェルに渡せないときは、削除前のコマンドを実行せずに打ち切る", async () => {
+    f.waitForInputMode = async () => false;
+    const client = await open();
+    for (const data of ["echo old", "\x15", "echo new", "\r"]) client.send({ type: "input", data });
+    expect(await client.next()).toEqual({
+      type: "error",
+      code: "internal",
+      message: "シェルが編集キーを受け取れません。起動設定を確かめてください。",
+    });
+    expect(pty.latest().written).toEqual(["echo old"]);
+  });
+  it("開いた後の最初の貼り付けが分割されて 128 KiB を超えても、全文と Enter を順に渡す", async () => {
+    const ready = pendingMode();
+    const client = await open();
+    const child = pty.latest();
+    const frames = ["a".repeat(1023), "b".repeat(65536), "c".repeat(65535)];
+    for (const data of frames) client.send({ type: "input", data });
+    client.send({ type: "resize", cols: 51, rows: 5 });
+    await vi.waitFor(() => expect(child.resized).toEqual([{ cols: 51, rows: 5 }]), { interval: 1 });
+    client.send({ type: "input", data: "d".repeat(65536) });
+    client.send({ type: "input", data: "\r" });
+    ready();
+    await vi.waitFor(
+      () => expect(child.written.join("")).toBe(frames.join("") + "d".repeat(65536) + "\r"),
+      { interval: 1 },
+    );
+  });
+  it("長い入力を安全に渡せないときは、コマンドも続く Enter も渡さずに失敗を返す", async () => {
+    f.waitForInputMode = async () => false;
+    const client = await open();
+    client.send({ type: "input", data: "x".repeat(1024) });
+    client.send({ type: "input", data: "\r" });
+    expect(await client.next()).toEqual({
+      type: "error",
+      code: "internal",
+      message: "シェルが長い入力を受け取れません。コマンドを短くしてください。",
+    });
+    expect(pty.latest().written).toEqual([]);
+  });
+  it("入力モードの確認中に切断したら保留したコマンドを渡さない", async () => {
+    const ready = pendingMode();
+    const client = await open();
+    const child = pty.latest();
+    client.send({ type: "input", data: "x".repeat(2000) });
+    client.socket.close();
+    await once(client.socket, "close");
+    ready();
+    await vi.waitFor(() => expect([child.written, child.running]).toEqual([[], false]), {
+      interval: 1,
+    });
   });
   it("シェルを起動できないときは失敗を通知し再試行しない", async () => {
     const previous = f.spawnPty;

@@ -1584,6 +1584,36 @@ describe("空行で開く一時端末", () => {
     const editor = mount(text, { shell, change, ...extra });
     return { ...editor, change, ...fakePromptShell(editor.controller, shell.target) };
   }
+  it("端末の読み込み前に打ったリダイレクトと編集キーを制御列にして一度だけ渡す", async () => {
+    const f = setup();
+    f.press("!");
+    for (const key of ["a", ">", "b", "Delete", "Home", "End", "PageUp", "PageDown", "F1", "F12"])
+      f.press(key);
+    f.press("[", { ctrlKey: true });
+    f.press("Enter");
+    await act(async () => {});
+    f.press("c");
+    f.opened();
+    expect(f.send.mock.calls).toEqual([
+      [{ type: "input", data: "a>b\x1b[3~\x1b[H\x1b[F\x1b[5~\x1b[6~\x1bOP\x1b[24~\x1bc" }],
+    ]);
+  });
+  it("選択中の幅変更で出力の先頭が失われたら本文へ戻し、選び直しを案内する", async () => {
+    const f = setup("前\n");
+    await f.start();
+    f.opened();
+    f.press("Enter");
+    f.press("]", { ctrlKey: true });
+    f.press("V");
+    f.disposed.mockReturnValue(true);
+    f.width(20);
+    expect([
+      f.controller.snapshot().mode,
+      f.controller.promptText(),
+      f.controller.snapshot().notice?.message,
+    ]).toEqual(["INSERT", "前\n", "出力の先頭が失われました。出力を絞って実行してください"]);
+    expect(f.view.hasFocus).toBe(true);
+  });
   it("起動中に変えた幅を開いた応答の後、保留した入力の前に一度だけ渡す", async () => {
     const f = setup();
     await f.start();
@@ -1599,6 +1629,92 @@ describe("空行で開く一時端末", () => {
       [{ type: "input", data: "a" }],
       [{ type: "resize", cols: 42, rows: 1 }],
     ]);
+  });
+  async function selection(entries: KeymapEntry[] = []) {
+    const f = setup();
+    await loadKeys(f.controller, entries);
+    f.rows.mockReturnValue(
+      ["one", "two", "$"].map((text) => ({
+        wrapped: false,
+        cells: Array.from(text, (char) => ({ char, width: 1 })),
+      })),
+    );
+    await f.start();
+    f.opened();
+    f.press("Enter");
+    f.press("]", { ctrlKey: true });
+    return f;
+  }
+  it("出力を選ぶときも通常端末の Normal と Visual の割り当てを使い、画面の操作は呼ばない", async () => {
+    const f = await selection([
+      { context: "normal", keys: "JJ", to: { keys: "gg" } },
+      { context: "visual", keys: "K", to: { keys: "j" } },
+      { context: "normal", keys: "X", to: { action: "tree.toggle" } },
+    ]);
+    const tree = f.controller.snapshot().treeOpen;
+    f.press("X");
+    f.press("J");
+    f.press("J");
+    f.press("V");
+    f.press("K");
+    f.press("Enter");
+    expect([
+      f.controller.snapshot().treeOpen,
+      screen.getByRole("region", { name: "実行結果" }).textContent,
+    ]).toEqual([tree, "one\ntwo"]);
+  });
+  it("出力の移動で J:、行選択で : を割り当てると行番号の入力より先に使う", async () => {
+    const f = await selection([
+      { context: "normal", keys: "J:", to: { keys: "gg" } },
+      { context: "visual", keys: ":", to: { keys: "j" } },
+    ]);
+    for (const key of ["J", ":", "V", ":", "Enter"]) f.press(key);
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("one\ntwo");
+  });
+  it("未割り当ての : で行番号を指定した後の移動には、直前の回数や打ちかけのキーを使わない", async () => {
+    const f = await selection();
+    for (const key of ["2", "g", ":", "1", "Enter", "V", "j", "Enter"]) f.press(key);
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("one\ntwo");
+  });
+  it("選択中の検索は打つたびに一致を示し、かな漢字の確定では閉じず、決定後も行選択と検索語を保つ", async () => {
+    const f = await selection();
+    f.press("V");
+    f.press("?");
+    const search = screen.getByRole("textbox", { name: "検索" });
+    const cursor = () => document.querySelector("[data-terminal-cursor]")?.textContent;
+    fireEvent.change(search, { target: { value: "o" } });
+    f.press("Enter", { isComposing: true });
+    expect([
+      f.controller.snapshot().mode,
+      cursor(),
+      document.querySelectorAll("[data-terminal-match]").length,
+    ]).toEqual(["COMMAND", "o", 2]);
+    fireEvent.change(search, { target: { value: "one" } });
+    expect(document.querySelectorAll("[data-terminal-match]")).toHaveLength(1);
+    f.press("Enter");
+    f.press("/");
+    f.press("Enter");
+    expect([f.controller.snapshot().mode, f.controller.lastSearch]).toEqual([
+      "VISUAL LINE",
+      { query: "one", direction: -1 },
+    ]);
+    expect(screen.getByRole("region", { name: "出力を選ぶ" })).toHaveFocus();
+    f.press("Enter");
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("one\ntwo\n$");
+  });
+  it("文字選択で前方検索を Ctrl+[ でやめると元の位置へ戻り、次の Ctrl+[ で本文へ戻る", async () => {
+    const f = await selection();
+    f.press("v");
+    f.press("/");
+    fireEvent.change(screen.getByRole("textbox", { name: "検索" }), { target: { value: "two" } });
+    expect(document.querySelector("[data-terminal-cursor]")?.textContent).toBe("t");
+    f.press("[", { ctrlKey: true });
+    expect([
+      f.controller.snapshot().mode,
+      document.querySelector("[data-terminal-cursor]")?.textContent,
+    ]).toEqual(["VISUAL", "$"]);
+    f.press("[", { ctrlKey: true });
+    expect(f.view.hasFocus).toBe(true);
   });
   it("スクロールと同じ幅の再描画では選択を保ち、幅が変われば選択を抜ける", async () => {
     const f = setup();

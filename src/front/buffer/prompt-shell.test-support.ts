@@ -18,6 +18,11 @@ export function fakePromptShell(controller: BufferController, target: PromptShel
   let changed!: (change: "scroll" | "resize") => void;
   let selected!: () => void;
   let cols = 48;
+  const disposed = vi.fn(() => false);
+  const rows = vi.fn<import("./terminal").TerminalView["rows"]>(() => ({
+    length: 1,
+    at: () => ({ wrapped: false, cells: [{ char: "文", width: 2 }] }),
+  }));
   const leave = new Set<() => void>();
   controller.options.promptShell = {
     onLeave(handler: () => void) {
@@ -33,12 +38,9 @@ export function fakePromptShell(controller: BufferController, target: PromptShel
       write,
       reset: vi.fn(),
       scrollToBottom: vi.fn(),
-      rows: () => ({
-        length: 1,
-        at: () => ({ wrapped: false, cells: [{ char: "文", width: 2 }] }),
-      }),
+      rows,
       cursor: () => ({ row: 0, col: 1 }),
-      viewport: () => ({ top: 0, height: 1 }),
+      viewport: () => ({ top: 0, height: rows().length }),
       cols: () => cols,
       alternate: () => false,
       scrollToLine: vi.fn(),
@@ -55,7 +57,7 @@ export function fakePromptShell(controller: BufferController, target: PromptShel
         changed = fn;
         return () => {};
       },
-      marker: () => null,
+      marker: () => ({ disposed, line: () => 0, dispose: vi.fn() }),
       setNormal: vi.fn(),
       geometry: () => ({ left: 0, top: 0, width: 8, height: 24 }),
       observe: (fn) => {
@@ -80,6 +82,8 @@ export function fakePromptShell(controller: BufferController, target: PromptShel
     fireEvent.keyDown(document.activeElement!, { key, ...options });
   return {
     leave,
+    disposed,
+    rows,
     drag: () => act(() => selected()),
     scroll: () => act(() => changed("scroll")),
     width: (next: number) =>

@@ -10,9 +10,7 @@ import type { KeymapEntry } from "../../buffer/keymap/registry";
 import { eventKey } from "../../buffer/keymap/notation";
 import { TerminalInput, TerminalNormal, type TerminalRemoved } from "../../buffer/terminal";
 import type { Conversation } from "../../lib/conversation/types";
-import type { ConversationCompletion } from "../../lib/conversation/completion";
-import type { StockApi } from "../../lib/stock/api";
-import { StockSession } from "../../lib/stock/session";
+import type { StockSession } from "../../lib/stock/session";
 import type { FindWorktreeLocation } from "../../lib/worktree-location";
 import { parseRoute } from "../../lib/routes";
 import { terminalText } from "./terminal-lines";
@@ -63,9 +61,7 @@ export function createTerminalComposer(
   findDestination: (
     id: string,
   ) => Promise<(Pick<Conversation, "title"> & { projectId?: string }) | null>,
-  stock: StockApi,
-  completion: ConversationCompletion,
-  id: () => string,
+  stockSession: (conversationId: string) => StockSession,
 ) {
   const missing = "送り先の会話がありません。会話を開いてから押してください";
   return async function compose(
@@ -92,7 +88,7 @@ export function createTerminalComposer(
       controller.notify(missing, "error");
       return "missing";
     }
-    new StockSession(conversationId, stock, controller, id, completion).compose(
+    stockSession(conversationId).compose(
       kind,
       target.title,
       {
