@@ -13,6 +13,8 @@ import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
 import { ConversationApiError } from "../../lib/conversation/api";
 import type { ConversationSession } from "../../lib/conversation/session";
+import { workingSource } from "../../lib/conversation/work-monitor";
+import type { MotionPreference } from "../working-line";
 import type { ConversationApi } from "../../lib/conversation/types";
 import { completedProposal } from "../../lib/stock/proposal";
 import { conversationDisplay } from "../../pages/conversation/tool-images";
@@ -58,6 +60,7 @@ export function ThreadWindow({
   finished,
   missing,
   now,
+  motion,
   observeQuestion,
 }: {
   session: ConversationSession;
@@ -72,6 +75,7 @@ export function ThreadWindow({
   finished(this: void): void;
   missing(this: void, id: string, parent: string): void;
   now(this: void): number;
+  motion?: MotionPreference;
   observeQuestion: ObserveOverflow;
 }) {
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
@@ -391,6 +395,7 @@ export function ThreadWindow({
             lines={emptyLines}
             menuStart={before.length + 1}
             display={conversationDisplay(id)}
+            working={{ session, source: workingSource(session, motion) }}
             onReady={(handle) => session.bind(handle)}
             key={before.length}
           />

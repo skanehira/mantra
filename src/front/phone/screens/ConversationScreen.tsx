@@ -1729,29 +1729,9 @@ function ConversationStatus({
     services.windows.subscribe,
     services.windows.snapshot,
   );
-  const { data: progress } = useSWR(
-    services.progress && store.working() ? ["phone-progress", store.id] : null,
-    () => services.progress!({ kind: "conversation", id: store.id }),
-  );
-  const activity = progress?.activity;
   return (
     <StatusRow
       connected={connected}
-      working={
-        store.working() ? (
-          <ConversationWorking
-            store={store}
-            stage={
-              activity && activity.stage !== "reply"
-                ? { label: activity.stageLabel, startedAt: activity.stageStartedAt }
-                : null
-            }
-            motion={services.motion}
-            now={() => services.env.now()}
-            schedule={(callback, ms) => services.env.schedule(callback, ms)}
-          />
-        ) : null
-      }
       text={formatStatusLine({
         conversation: store.state.data?.statusLine ?? null,
         conversationAgent: store.state.data?.conversation.agent,
@@ -1759,6 +1739,35 @@ function ConversationStatus({
         now,
       })}
     />
+  );
+}
+
+function ConversationWorkingRow({ conversation }: { conversation: PhoneConversation }) {
+  const { services, store } = conversation;
+  const working = useSyncExternalStore(
+    store.subscribe,
+    () => store.state.data?.conversation.runState === "working",
+  );
+  const { data: progress } = useSWR(
+    services.progress && working ? ["phone-progress", store.id] : null,
+    () => services.progress!({ kind: "conversation", id: store.id }),
+  );
+  if (!working) return null;
+  const activity = progress?.activity;
+  return (
+    <div className="mx-4 my-2 text-[15px] leading-6">
+      <ConversationWorking
+        store={store}
+        stage={
+          activity && activity.stage !== "reply"
+            ? { label: activity.stageLabel, startedAt: activity.stageStartedAt }
+            : null
+        }
+        motion={services.motion}
+        now={() => services.env.now()}
+        schedule={(callback, ms) => services.env.schedule(callback, ms)}
+      />
+    </div>
   );
 }
 
@@ -1972,14 +1981,12 @@ function Timeline({
         </div>
       ) : null}
       <ResumeRow conversation={conversation} />
+      <ConversationWorkingRow conversation={conversation} />
       {queue.map((item) => (
         <div
           key={item.id}
           className="mx-4 my-2 flex flex-wrap items-start gap-2 rounded-lg border border-dashed border-line px-2 pt-2"
         >
-          <span className="shrink-0 rounded bg-raised px-1 text-xs text-muted">
-            届いていない指示
-          </span>
           <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px]">{item.text}</p>
           <div className="flex basis-full justify-end gap-1">
             <button

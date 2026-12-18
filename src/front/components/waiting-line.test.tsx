@@ -5,7 +5,7 @@ import { App } from "../App";
 import { BufferController } from "../buffer/controller";
 import { createConversationApi } from "../lib/conversation/api";
 import { ConversationSession } from "../lib/conversation/session";
-import { ShownWorking, WaitingActivity, WorkMonitor } from "../lib/conversation/work-monitor";
+import { WaitingActivity, WorkMonitor } from "../lib/conversation/work-monitor";
 import { createConversationWorkspace } from "../lib/conversation/workspace";
 import type { ConversationApi, Snapshot } from "../lib/conversation/types";
 import type { RealtimeSocket } from "../lib/realtime";
@@ -134,7 +134,6 @@ async function openInApp(backgroundWait: BackgroundWaitView | null) {
         navigation={navigation}
         loadScreen={workspace.loadScreen}
         connection={workspace.connection}
-        working={<ShownWorking source={workspace.working} />}
       />
     </SWRConfig>,
   );
@@ -151,7 +150,7 @@ async function openInApp(backgroundWait: BackgroundWaitView | null) {
     shown: () => ({
       statusLine:
         within(screen.getByRole("status")).queryByLabelText("作業中の状況")?.textContent ?? null,
-      conversation: conversation.querySelector('[aria-label="作業中の状況"]'),
+      conversation: conversation.querySelector('[aria-label="作業中の状況"]')?.textContent ?? null,
     }),
   };
 }
@@ -247,7 +246,7 @@ it("待っている内訳の変わった知らせを受けると読み直し、�
   expect(strip()).toBeNull();
 });
 
-it("AI が作業中に移ると、下端の待っている内訳の表示を消し、作業中の表示を会話の下端ではなくステータス行に出す", async () => {
+it("AI が作業中に移ると、下端の待っている内訳の表示を消し、作業中の表示を会話の本文に出してステータス行には出さない", async () => {
   const { current, receive, strip, shown } = await openInApp({ tasks: [command(true, now)] });
   await waitFor(() => expect(strip()).not.toBeNull());
   current.snapshot = {
@@ -261,6 +260,6 @@ it("AI が作業中に移ると、下端の待っている内訳の表示を消�
     payload: { run_state: "working", stop_reason: null, resets_at: null },
   });
 
-  await waitFor(() => expect(shown()).toEqual({ statusLine: "· 考え中…", conversation: null }));
+  await waitFor(() => expect(shown()).toEqual({ statusLine: null, conversation: "· 考え中…" }));
   expect(strip()).toBeNull();
 });

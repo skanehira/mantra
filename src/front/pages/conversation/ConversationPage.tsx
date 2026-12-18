@@ -9,7 +9,11 @@ import type { BufferMarks } from "../../buffer/marks";
 import { Frame } from "../../buffer/Frame";
 import type { ColumnDef } from "../../buffer/line";
 import type { ConversationSession } from "../../lib/conversation/session";
-import type { WorkMonitor } from "../../lib/conversation/work-monitor";
+import {
+  workingSource,
+  type WorkMonitor,
+  type WorkingTarget,
+} from "../../lib/conversation/work-monitor";
 import { conversationDisplay } from "./tool-images";
 
 const loading = [{ kind: "skeleton" as const, text: "読み込み中" }];
@@ -57,6 +61,10 @@ export function ConversationPage({
   }, [session, subscribe, monitor]);
   const destination =
     data && destinationName(data.conversation.agent, data.conversation.apiProvider);
+  const working: WorkingTarget = {
+    session,
+    source: monitor ?? workingSource(session),
+  };
   return (
     <Frame
       title={title ?? (data ? `会話: ${data.conversation.title}` : "会話")}
@@ -84,6 +92,7 @@ export function ConversationPage({
         posKey={positionKey ?? `/conversations/${session.id}:main`}
         lines={loading}
         display={conversationDisplay(session.id)}
+        working={working}
         marks={marks}
         columns={columns}
         followTail

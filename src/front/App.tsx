@@ -72,7 +72,6 @@ type AppProps = {
   renderRight?: (view: RightView) => ReactNode;
   renderTree?: (route: Route) => ReactNode;
   statusLine?: StatusLineSource;
-  working?: ReactNode;
 };
 
 export function App({
@@ -88,7 +87,6 @@ export function App({
   renderRight,
   renderTree,
   statusLine,
-  working,
 }: AppProps = {}) {
   const [localNavigation] = useState(() => createNavigation({ kind: "home" }, () => undefined));
   const navigation = suppliedNavigation ?? localNavigation;
@@ -127,7 +125,6 @@ export function App({
         controller={controller}
         disconnected={!connected}
         statusText={statusText}
-        working={working}
         notifications={notifications}
         renderRight={renderRight}
         tree={

@@ -242,6 +242,7 @@ export class ConversationSession {
   private readonly actions: ConversationActions;
   readonly controller: BufferController;
   private env: ConversationEnvironment;
+  readonly clock: Pick<ConversationEnvironment, "now" | "schedule">;
   private permissionBinding?: {
     seq: number;
     requestId: string;
@@ -272,6 +273,10 @@ export class ConversationSession {
     this.actions = createConversationActions(api);
     this.controller = controller;
     this.env = env;
+    this.clock = {
+      now: () => env.now(),
+      schedule: (callback, ms) => env.schedule(callback, ms),
+    };
     this.store = new ConversationStore(id, api, env, {
       initial,
       hooks: {

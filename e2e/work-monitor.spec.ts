@@ -51,7 +51,7 @@ async function watchAndStop(page: Page, home: string) {
   expect(started.ok()).toBe(true);
   await page.goto("/conversations/00000000000000000000000101");
   const conversation = page.getByRole("region", { name: /^会話: / });
-  const working = page.getByRole("status").getByLabel("作業中の状況");
+  const working = conversation.getByLabel("作業中の状況");
   await expect(working).toBeVisible();
   await expect(conversation.getByRole("textbox")).toBeFocused();
   await capture(page, "作業中の会話");

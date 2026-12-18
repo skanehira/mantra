@@ -6,7 +6,8 @@ import {
   webLinkSource,
   webLinkAt,
 } from "../lib/files/markdown-decorations";
-import { useContext, useRef, useSyncExternalStore } from "react";
+import { useContext, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 // oxlint-disable-next-line no-restricted-imports -- CodeMirror の EditorView は要素の寿命に合わせて 1 度だけ作り、追記は dispatch で当てるため effect が要る
 import { useEffect } from "react";
 import {
@@ -90,6 +91,11 @@ import {
 } from "../lib/files/markdown-mermaid";
 import { headingLines, refreshMarks, type BufferMarks } from "./marks";
 import { flashField, setFlash, type FlashRange } from "./flash";
+import {
+  WorkingActivity,
+  workingDisplay,
+  type WorkingTarget,
+} from "../lib/conversation/work-monitor";
 import {
   bufferTheme,
   CONCEALED_CURSOR,
@@ -216,6 +222,7 @@ export type BufferProps = {
   temporary?: boolean;
   ready?: boolean;
   menuStart?: number;
+  working?: WorkingTarget;
   onReady: (handle: BufferHandle) => void;
 };
 
@@ -580,6 +587,7 @@ export function Buffer({
   temporary = false,
   ready = true,
   menuStart = 1,
+  working,
   onReady,
 }: BufferProps) {
   const controller = useContext(BufferControllerContext);
@@ -588,6 +596,22 @@ export function Buffer({
   useSyncExternalStore(
     controller?.subscribe ?? (() => () => {}),
     controller?.snapshot ?? (() => null),
+  );
+  const [workingHost] = useState<HTMLElement | null>(() => {
+    if (!working) return null;
+    const host = document.createElement("div");
+    host.className = "cm-working";
+    return host;
+  });
+  const workingNode = useMemo(
+    () =>
+      working && workingHost
+        ? createPortal(
+            <WorkingActivity monitor={working.source} session={working.session} />,
+            workingHost,
+          )
+        : null,
+    [working, workingHost],
   );
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -660,6 +684,7 @@ export function Buffer({
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
+      ...(workingHost ? [workingDisplay(workingHost)] : []),
       tailFollowing.of(config.followTail),
       EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "バッファ" }),
     ];
@@ -1265,6 +1290,7 @@ export function Buffer({
         />
       ) : null}
       <div ref={hostRef} className="flex min-h-0 flex-1 flex-col [&>.cm-editor]:flex-1" />
+      {workingNode}
     </div>
   );
 }

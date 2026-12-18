@@ -85,7 +85,6 @@ import { createWorktreeWorkspace, homeTerminalRecord } from "./lib/worktree-work
 import { tabVisibility, watchVisibility } from "./lib/visibility";
 import { createUsageWindowsApi } from "./lib/status-line/api";
 import { createStatusLineSource } from "./lib/status-line/use-status-line";
-import { ShownWorking } from "./lib/conversation/work-monitor";
 import { createImeEngine } from "./ime/engine";
 import { loadAnthyWasm } from "./ime/anthy-wasm";
 import { allWorkspacesId } from "../shared/api/workspaces";
@@ -762,7 +761,6 @@ function startDesktop(
       restore.right(view) ??
       worktrees.renderRight(view) ??
       conversations.renderRight(view),
-    working: <ShownWorking source={conversations.working} />,
   };
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;

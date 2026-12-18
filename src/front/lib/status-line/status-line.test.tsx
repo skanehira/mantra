@@ -12,7 +12,6 @@ import { InboxPage } from "../../pages/inbox";
 import { createNavigation } from "../../shell/navigation";
 import { createConversationApi } from "../conversation/api";
 import type { Event, Snapshot } from "../conversation/types";
-import { ShownWorking } from "../conversation/work-monitor";
 import { createConversationWorkspace } from "../conversation/workspace";
 import { inboxFixture, pageOptions } from "../inbox.test-support";
 import type { RealtimeSocket } from "../realtime";
@@ -169,7 +168,6 @@ async function openApp(
         loadScreen={workspace.loadScreen}
         connection={workspace.connection}
         statusLine={source}
-        working={<ShownWorking source={workspace.working} />}
       />
     </SWRConfig>,
   );
@@ -205,25 +203,31 @@ describe("ステータス行", () => {
     );
   });
 
-  it("（US-078）AI が作業中の会話を開くと、作業中の表示がステータスラインの文字列のすぐ右に出て会話のウィンドウの下端には出ず、一覧へ移ると消える", async () => {
+  it("（US-078）AI が作業中の会話を開くと、作業中の表示は会話の本文に出てステータス行には出ず、一覧へ移ると消える", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
     const { controller } = await openApp([windows], { progress }, "個人開発");
     await act(async () => controller.navigate("/conversations/c"));
     await waitFor(() =>
       expect(status()).toBe(
-        "NORMAL個人開発6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8· 考え中…",
+        "NORMAL個人開発6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
     const conversation = screen.getByRole("region", { name: "会話: 決済" });
+    await waitFor(() =>
+      expect(within(conversation).getByLabelText("作業中の状況").textContent).toBe("· 考え中…"),
+    );
     const shown = {
-      statusLine: within(screen.getByRole("status")).getByLabelText("作業中の状況").textContent,
-      conversation: conversation.querySelector('[aria-label="作業中の状況"]'),
+      statusLine: within(screen.getByRole("status")).queryByLabelText("作業中の状況") !== null,
+      conversation: conversation.querySelector('[aria-label="作業中の状況"]')?.textContent ?? null,
     };
 
     await act(async () => controller.navigate("/"));
 
     await waitFor(() => expect(status()).toBe("NORMAL個人開発7d:78% →12/6 16:00"));
-    expect(shown).toEqual({ statusLine: "· 考え中…", conversation: null });
+    expect({ shown, after: screen.queryByLabelText("作業中の状況") }).toEqual({
+      shown: { statusLine: false, conversation: "· 考え中…" },
+      after: null,
+    });
   });
 
   it("つなぎ直した後に再送された番の始まりでは見本を置き換えず、再送の後に受けたトークンの数から速さを求める", async () => {
@@ -231,7 +235,8 @@ describe("ステータス行", () => {
     const { controller, realtime, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("status")).queryByLabelText("作業中の状況")?.textContent;
+      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+        ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     const started: Event = {
       seq: 1,
@@ -262,7 +267,8 @@ describe("ステータス行", () => {
     const { controller, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("status")).queryByLabelText("作業中の状況")?.textContent;
+      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+        ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     await act(async () => controller.navigate("/"));
     const started: Event = {
