@@ -418,6 +418,30 @@ input, textarea, select { color:var(--ink); }
   .p-meter b { font-size:13px; }
   .p-tasks li { gap:5px; }
 }
+/* 会話と文書の Markdown。本文の外には適用しない。 */
+.md-sample { font:400 14px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif; color:#1f2328; word-break:normal; overflow-wrap:anywhere; padding-left:12px; box-shadow:inset 3px 0 0 #bfc0c2 }
+.md-sample.md-file { font-size:16px; padding-left:0; box-shadow:none }
+.md-sample h2 { font-size:1.5em; line-height:1.25; padding-bottom:.3em; border-bottom:1px solid #d1d9e0b3 }
+.md-sample :is(h2,strong,th) { font-weight:600 }
+.md-sample > :not(:last-child) { margin-bottom:16px }
+.md-sample ul { list-style:disc outside; padding-inline-start:2em }
+.md-sample ul ul { list-style-type:circle }
+.md-sample li + li { margin-top:.25em }
+.md-sample code, .md-sample kbd { padding:.2em .4em; border-radius:6px; background:#818b981f; font:85%/1.5 ui-monospace,Menlo,monospace }
+.md-sample kbd { border:1px solid #d1d9e0; box-shadow:inset 0 -1px 0 #d1d9e0; background:#f6f8fa }
+.md-sample blockquote { padding:0 1em; border-left:.25em solid #d1d9e0; color:#59636e }
+.md-sample summary { cursor:pointer; font-weight:600; padding-block:4px }
+.md-sample table, .md-table { border-collapse:collapse; margin-top:8px }
+.md-table { font:400 14px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif; color:#1f2328 }
+.md-sample th, .md-table th { text-align:center; font-weight:600 }
+:is(.md-sample,.md-table) :is(td,th) { padding:6px 13px; border:1px solid #d1d9e0 }
+:is(.md-sample,.md-table) tr:nth-child(even) { background:#f6f8fa }
+.md-sample td.md-source { white-space:pre-wrap; border:0; padding-inline:0 }
+.md-sample a { color:#0969da; text-decoration:underline }
+.md-sample .md-picture { vertical-align:middle; cursor:zoom-in; max-width:100% }
+.md-sample img { max-width:100%; height:auto; max-height:256px; object-fit:contain }
+.md-sample .md-diagram img { max-height:50vh }
+@media (max-width: 480px) { .md-sample summary { padding-block:12px } }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -482,14 +506,14 @@ const TOOL_RESULTS = mk([
   ["ai", "AI"],
   ["text", "テストはすべて通りました。Issue #42 は承認待ちです。"],
 ]);
-/* AI の発言に Markdown の画像の記法がある会話。画像の行は「[画像: <代わりの文>]」の文字で出す */
+/* 画像を記述した位置で読み、同じ画像の説明は重ねない。 */
 const MD_IMAGES = mk([
   ["you", "あなた"],
   ["text", "差し戻しの指摘に沿って、予約の一覧の画面を撮り直して報告して。"],
   ["ai", "AI"],
   ["text", "予約の一覧の画面を撮り、設計レビューに報告しました。"],
   ["text", "変更後: 予約の一覧の上に、空き枠の検索の欄が出ます。"],
-  ["text", "[画像: 変更後 (予約の一覧)] [画像: 変更前]", { mdImage: true }],
+  ["text", "", { mdImage: true }],
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
 /* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
@@ -561,14 +585,7 @@ const MD_MERMAID = mk([
   ["text", "予約の確定までの流れを図にして。"],
   ["ai", "AI"],
   ["text", "予約の確定までの流れです。"],
-  ["code", "```mermaid"],
-  ["code", "graph TD"],
-  ["code", "  A[空き枠を検索] --> B[枠を選ぶ]"],
-  ["code", "  B --> C[在庫を引き当てる]"],
-  ["code", "  C --> D[支払いを受ける]"],
-  ["code", "  D --> E[予約を確定する]"],
-  ["code", "  E --> F[確認のメールを送る]"],
-  ["code", "```", { mermaid: true }],
+  ["text", "", { mermaid: true }],
   ["text", "在庫を引き当ててから 30 分のうちに支払いが無ければ、引き当てを戻します。"],
 ]);
 const MD_MERMAID_TALL = MD_MERMAID.map((l) => (l.mermaid ? { ...l, mermaid: "tall" } : l));
@@ -2231,23 +2248,23 @@ class ShotWidget extends WidgetType {
     return box;
   }
 }
-/* Markdown の画像。行の文字の下に、ツールの結果の画像の並びと同じ見た目で横に並べ、行には数えない。番号は重ねず、選べない */
+/* この会話は、独立した段落に画像を 2 枚置く例。 */
 class MdImageWidget extends WidgetType {
   constructor(alt) { super(); this.alt = alt; }
   eq(o) { return o.alt === this.alt; }
   toDOM() {
     const box = document.createElement("div");
     box.className = "app-mdimage";
-    box.setAttribute("data-sketch-change", "md-image:行の下の画像の並び");
+    box.setAttribute("data-sketch-change", "md-image:本文の画像");
     const img = document.createElement("img");
     img.src = SHOTS[0].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'"); img.alt = this.alt;
     const item = document.createElement("span");
     item.className = "app-shot-item";
     item.append(img);
-    /* 読み込めない画像は、ツールの結果の並びと同じく、高さ 4rem の枠に「画像が見つかりません」を出す */
+    /* 読み込めない画像には元の代替テキストを添える。 */
     const missing = document.createElement("span");
     missing.className = "app-shot-item app-mdimage-missing";
-    missing.textContent = "画像が見つかりません";
+    missing.textContent = "画像が見つかりません（変更前）";
     box.append(item, missing);
     return box;
   }
@@ -2319,7 +2336,6 @@ function decorate(lines, doc, demo) {
     if (l.qhead && l.stale) b.add(line.from + l.qsrcLen, line.to, Decoration.mark({ class: "app-qcard-stale" }));
     if (l.qhead && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 1 }));
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
-    if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
     if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
     if (l.mermaid) b.add(line.to, line.to, Decoration.widget({ widget: new MermaidWidget(l.mermaid === "tall" ? MERMAID_TALL : MERMAID_STEPS), block: true, side: 1 }));
     if ((l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
@@ -2390,7 +2406,7 @@ const THEME = (side) => EditorView.theme({
   ".app-mermaid svg": { maxWidth: "100%", height: "auto" },
   ".app-mdimage-missing": { height: "4rem", lineHeight: "4rem", padding: "0 12px", fontSize: "13px", color: "var(--muted)", verticalAlign: "top" },
   ".app-mdimage::-webkit-scrollbar": { height: "8px" }, ".app-mdimage::-webkit-scrollbar-thumb": { backgroundColor: "var(--line)", borderRadius: "4px" },
-  ".app-mdimage": { whiteSpace: "nowrap", overflowX: "auto", lineHeight: "0", padding: "4px 16px 8px 16px", marginLeft: "8px", containerType: "inline-size", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
+  ".app-mdimage": { display: "flex", flexWrap: "wrap", gap: "8px", lineHeight: "0", padding: "4px 16px 8px 16px", marginLeft: "8px", containerType: "inline-size", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
   ".cm-line.app-skel": { backgroundImage: "linear-gradient(var(--raised), var(--raised))", backgroundSize: "60% 12px", backgroundRepeat: "no-repeat", backgroundPosition: "8px center", animation: "pulse 2s cubic-bezier(0.4,0,0.6,1) infinite" },
   ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "var(--muted)", fontFamily: MONO, fontSize: "12px" },
   ".app-sign .cm-gutterElement": { width: SIGN_W[side] + "px", textAlign: "center", color: "var(--accent)", fontWeight: "700", fontSize: side === "list" ? "8px" : "12px" },
@@ -5161,7 +5177,7 @@ const ICONS = {
 };
 /* スマホの会話の画像 (phone.md「会話の画像」)。見本の画像はスケッチの中で描く架空のスクリーンショット */
 const P_SHOT = (w, h, c) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'><rect width='${w}' height='${h}' fill='#f4f4f5'/><rect width='${w}' height='${h * 0.12}' fill='${c}'/><rect x='${w * 0.06}' y='${h * 0.22}' width='${w * 0.5}' height='${h * 0.07}' rx='4' fill='#d4d4d8'/><rect x='${w * 0.06}' y='${h * 0.36}' width='${w * 0.88}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.46}' width='${w * 0.8}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.62}' width='${w * 0.3}' height='${h * 0.12}' rx='6' fill='${c}'/></svg>`);
-const P_SHOTS = { sent: [[1280, 800, "#2563eb"]], tool: [[1280, 800, "#16a34a"], [1170, 2532, "#9333ea"]], md: [[1600, 400, "#ea580c"]] };
+const P_SHOTS = { sent: [[1280, 800, "#2563eb"]], tool: [[1280, 800, "#16a34a"], [1170, 2532, "#9333ea"]], md: [[1600, 400, "#ea580c"], [1280, 800, "#0d9488"], [1280, 800, "#7c3aed"]] };
 /* 高さ 10rem の枠に縦横比を保って収める。2 枚以上なら、次の画像の端が見えるよう幅を並びの幅 - 24px までにする。右寄せは収まるときだけ (先頭の ml-auto) */
 function PImgs({ list, num = true, right = false, onOpen, mark }) {
   return (
@@ -5210,20 +5226,29 @@ const P_TABLE = {
     ["reopened", "docs/design/features/conversation-lifecycle.md の手順で開き直した", "アプリ"],
   ],
 };
-const P_TABLE_IMG = {
-  head: ["画面", "スクリーンショット"],
-  rows: [["予約の一覧", "[画像: 予約の一覧]"], ["予約の作成", "[画像: 予約の作成]"]],
-};
+/* 同じ発言の文中に 1 枚、表のセルに 2 枚。拡大したときは 3 枚を原文の順にたどる。 */
+function PBodyImage({ index, title, width, onOpen }) {
+  const list = P_SHOTS.md;
+  return <button type="button" className="max-w-full align-middle" aria-label={title + "を拡大"} onClick={() => onOpen({ list, k: index })}>
+    <img alt={title} width={width} className="max-w-full h-auto" src={P_SHOT(...list[index])} />
+  </button>;
+}
+function PTableImages({ onOpen }) {
+  return <PTable code={false} fits mark="phone-table:セル内の画像" table={{
+    head: ["画面", "スクリーンショット"],
+    rows: ["予約の一覧", "予約の作成"].map((title, index) => [title,
+      <PBodyImage index={index + 1} title={title} width={144} onOpen={onOpen} />]),
+  }} />;
+}
 /* スマホの Markdown の表: 列を揃えた表にし、画面より広い分は表だけを横に送る。セルは 16 字分の幅までで折り返す。右端の影は、右に続きがある状態を描いた固定の絵 (左の影と、送り切ったら消える動きは描かない) */
 function PTable({ table, scrolled = false, code = true, fits = false, mark }) {
-  const cell = "border border-line px-2 py-1 text-left align-top";
-  const box = (c) => <div className="max-w-[16em] w-max break-words">{c}</div>;
+  const box = (c) => <div className="max-w-[16em] w-max mx-auto break-words">{c}</div>;
   return (
     <div data-sketch-change={mark} className="relative">
       <div className="overflow-x-auto" ref={(el) => { if (el && scrolled) setTimeout(() => { el.scrollLeft = el.scrollWidth; }, 50); }}>
-      <table className="w-max border-collapse text-[14px] leading-snug select-text">
-        <thead><tr>{table.head.map((h) => <th key={h} className={`${cell} bg-raised font-bold`}>{box(h)}</th>)}</tr></thead>
-        <tbody>{table.rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} className={cell}>{box(m === 0 && code ? <code className="rounded bg-raised px-0.5 font-mono text-[13px]">{c}</code> : c)}</td>)}</tr>)}</tbody>
+      <table className="md-table w-max select-text">
+        <thead><tr>{table.head.map((h) => <th key={h}>{box(h)}</th>)}</tr></thead>
+        <tbody>{table.rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m}><div className="max-w-[16em] w-max break-words">{m === 0 && code ? <code className="rounded bg-raised px-0.5 font-mono text-[13px]">{c}</code> : c}</div></td>)}</tr>)}</tbody>
       </table>
       </div>
       {fits ? null : scrolled ? <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-black/15 to-transparent" /> : <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-black/15 to-transparent" />}
@@ -5595,8 +5620,8 @@ function Phone() {
               <button className="min-h-11 w-full truncate text-left pl-3 font-mono text-[13px] text-muted">● Bash(npx playwright screenshot) ほか 1 件</button>
               <div className="pl-3"><PImgs list={P_SHOTS.tool} mark="phone-img:ツールの結果の画像" onOpen={(k) => setViewer({ list: P_SHOTS.tool, k })} /></div>
             </div>
-            <p className="select-text">予約の画面は次のとおりです。<br /><span className="text-muted select-none">[画像: 予約の画面]</span></p>
-            <PImgs list={P_SHOTS.md} num={false} mark="phone-img:Markdown の画像" onOpen={(k) => setViewer({ list: P_SHOTS.md, k })} />
+            <p className="select-text">予約の画面は次のとおりです。</p>
+            <p data-sketch-change="phone-img:Markdown の画像"><PBodyImage index={0} title="予約の画面" onOpen={setViewer} /></p>
             <p className="select-text">予約の流れは次のとおりです。</p>
             <PDiagram steps={P_DIAGRAMS[0]} onOpen={() => setViewer({ list: P_DIAGRAMS, k: 0, diagram: true })} />
             <div ref={(el) => { if (el && tableView && tableView !== "images") setTimeout(() => el.scrollIntoView({ block: "center" }), 0); }} className="space-y-2">
@@ -5605,8 +5630,7 @@ function Phone() {
             </div>
             <div ref={(el) => { if (el && tableView === "images") setTimeout(() => el.scrollIntoView({ block: "center" }), 0); }} className="space-y-2">
               <p className="select-text">直した画面は次のとおりです。</p>
-              <PTable table={P_TABLE_IMG} code={false} fits />
-              <PImgs list={[[1280, 800, "#0d9488"], [1280, 800, "#7c3aed"]]} num={false} mark={tableView === "images" ? "phone-table:表の下の画像" : undefined} onOpen={(k) => setViewer({ list: [[1280, 800, "#0d9488"], [1280, 800, "#7c3aed"]], k })} />
+              <PTableImages onOpen={setViewer} />
             </div>
             <Diff file="docs/design/features/stock.md" rows={["12 - 在庫は出荷時に減らす。", "12 + 在庫は予約の作成時に引き当て、出荷時に減らす。", "13 + 引き当ては 30 分で期限切れになる。"]} />
             <div id="pq1" className="rounded-lg bg-surface border border-line p-3">
@@ -5870,6 +5894,7 @@ function Phone() {
  * 文書のページ
  * ------------------------------------------------------------------ */
 const SCREENS = [
+  ["PC・スマホ", "Markdown の表示", "会話で画像や図を読み、PC では v と Esc で選択と解除を試す。#screen=pc-md--comment / pc-md--file / pc-md--selected / phone-md--comment"],
   ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・PR・完了のカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
@@ -5939,12 +5964,13 @@ function Table({ head, rows }) {
   return <table className="w-full text-sm border-collapse"><thead><tr>{head.map((h) => <th key={h} className="text-left border-b border-line py-2 pr-6">{h}</th>)}</tr></thead><tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} className="border-b border-line py-3 pr-6 align-top">{c}</td>)}</tr>)}</tbody></table>;
 }
 const POLICY = [
+  ["Markdown", "本文はシステムの書体。会話とレポートは 14px・行高 21px、ファイルのプレビューは 16px・行高 24px。リストの字下げは 2em。"],
   ["トーン", "シンプルでモダン。余白と文字の強弱で構造を示し、線と色は最小限にする"],
   ["明るさ", "ライトだけ。ダークは作らない"],
-  ["書体", "画面の文字は Zen Kaku Gothic New。等幅 (Cica、無ければ JetBrains Mono) はコード・キー・プロジェクト名にだけ使う"],
+  ["書体", "Markdown の本文を除き、画面の文字は Zen Kaku Gothic New。等幅 (Cica、無ければ JetBrains Mono) はコード・キー・プロジェクト名にだけ使う"],
   ["配色", "ground #f4f5f7 / surface #ffffff / raised #eceef2 / line #e1e4ea / ink #1a1d24 / muted #646c7c"],
   ["状態の色", "強調と選択は accent (青紫)、完了は done (緑)、作業中は doing (黄)、判断待ちと失敗は wait (赤)。差分は add と del。それ以外は ink と muted だけ"],
-  ["寸法の段", "詰めた配置にする。文字は 12 / 13 / 14 / 15px、余白は 4 / 8 / 12 / 16px だけを使う。会話の本文は 15px・行の高さ 24px で、幅は主のウィンドウいっぱいまで使う (右のウィンドウを開くと、その分だけ狭くなる)。一覧と表の形の画面は 14px・26px、右のウィンドウは 13px・22px、ツリーは 13px・26px"],
+  ["寸法の段", "詰めた配置にする。Markdown の本文を除き、文字は 12 / 13 / 14 / 15px、余白は 4 / 8 / 12 / 16px だけを使う。会話の原文の行は 15px・行の高さ 24px で、幅は主のウィンドウいっぱいまで使う (右のウィンドウを開くと、その分だけ狭くなる)。一覧と表の形の画面は 14px・26px、右のウィンドウは 13px・22px、ツリーは 13px・26px"],
   ["影", "2 段だけ。入力欄と通知の領域は float、スマホの外枠は overlay"],
   ["操作の一覧", "操作と選択肢は、番号付きのボタンとして横に並べる。主の操作は強調色で塗り、カーソルのあるボタンには選択の地と輪郭を付けて、並びの下に実行すると起きることを出す。h / l でボタンを選び、Enter か番号を押してから Enter で実行する"],
   ["形", "外枠は角丸 12px、入力欄は 8px、行とボタンは 6px。影は浮いている部品 (入力欄・通知の領域) にだけ付ける"],
@@ -6082,6 +6108,11 @@ const SKETCH_VIEWS = {
   "pc-stats--empty": { width: 1280, stats: { empty: true } },
   "pc-stats--loading": { width: 1280, stats: { state: "loading" } },
   "pc-stats--error": { width: 1280, stats: { state: "error" } },
+  "pc-md--comment": { width: 600, mdBody: { expanded: true } },
+  "pc-md--file": { width: 600, mdBody: { file: true, expanded: true } },
+  "pc-md--selected": { width: 600, mdBody: { selected: true, expanded: true } },
+  "phone-md--comment": { width: 390, mdBody: { mobile: true, expanded: true } },
+  "phone-md--zoom": { width: 390, mdBody: { mobile: true, expanded: true, zoom: true, media: true } },
   "pc-conv--md-fold-closed": { width: 720, fold: { expanded: false } },
   "pc-conv--md-fold-open": { width: 720, fold: { expanded: true } },
   "phone-chat--md-fold-closed": { width: 390, fold: { mobile: true, expanded: false } },
@@ -6267,7 +6298,7 @@ const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["proje
 const sigOf = (page, v, right, top) => (page === "PC" ? ["PC", v.s, ...(V_KEYS[v.s] || []).map((k) => v[k] ?? 0), right || ""].join("|") : page === "スマホ" ? ["SP", top.p, top.id || "", top.kind || "", top.x?.title || ""].join("|") : page);
 const defSig = (d) => sigOf(d.page, d.hist?.[d.hist.length - 1], d.right, d.stack?.[d.stack.length - 1]);
 const curSig = () => sigOf(load("page", "PC"), load("pc.hist", [{ s: "home" }]).slice(-1)[0], load("pc.right", null), load("phone.stack", [{ p: "inbox" }]).slice(-1)[0]);
-const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].threadUi && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
+const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].mdBody && !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].threadUi && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
 function applyScreen(id) {
   const d = SKETCH_VIEWS[id];
   try { Object.keys(sessionStorage).filter((k) => k.startsWith("sketch:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* 保存できない環境では何もしない */ }
@@ -6280,13 +6311,14 @@ function applyScreen(id) {
 }
 /* 同じ画面 ID のまま再読み込みしたときは、覚えている状態 (カーソルやストック) をそのまま使う */
 const wanted = new URLSearchParams(location.hash.slice(1)).get("screen");
+const mdSample = SKETCH_VIEWS[wanted]?.mdBody;
 const foldSample = SKETCH_VIEWS[wanted]?.fold;
 const linkSample = SKETCH_VIEWS[wanted]?.link || SKETCH_VIEWS[wanted]?.threadUi;
 const threadSample = SKETCH_VIEWS[wanted]?.threadUi;
 const statsSample = SKETCH_VIEWS[wanted]?.stats;
-if (wanted && SKETCH_VIEWS[wanted] && !foldSample && !linkSample && !statsSample && load("screen", null) !== wanted) applyScreen(wanted);
+if (wanted && SKETCH_VIEWS[wanted] && !mdSample && !foldSample && !linkSample && !statsSample && load("screen", null) !== wanted) applyScreen(wanted);
 let lastSig = curSig();
-let shownId = foldSample || linkSample || statsSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
+let shownId = mdSample || foldSample || linkSample || statsSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
 window.SKETCH_SCREENS = Object.keys(SKETCH_VIEWS).map((id) => (SKETCH_VIEWS[id].width ? { id, width: SKETCH_VIEWS[id].width } : id));
 function syncScreen() {
   const sig = curSig();
@@ -6527,6 +6559,73 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
     </main>
   );
 }
+/* features/markdown-rendering.md。会話と README で同じ原文の字下げや改行を比べる。 */
+function MarkdownBodySample({ file, mobile, selected, expanded, zoom, media }) {
+  const [raw, setRaw] = useState(!!selected);
+  const [large, setLarge] = useState(null);
+  const shot = SHOTS[0];
+  const steps = media ? MERMAID_TALL : MERMAID_STEPS.slice(0, 3);
+  const diagram = "data:image/svg+xml;utf8," + encodeURIComponent(mermaidSvg(steps));
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === "Escape") { if (large) setLarge(null); else setRaw(false); }
+      if (!mobile && !large && e.key === "v") setRaw(true);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [mobile, large]);
+  const picture = (src, label, width) =>
+    <button className="md-picture" aria-label={label + "を拡大"}
+      onClick={(e) => mobile || e.detail === 0 ? setLarge({ src, label }) : e.currentTarget.focus()}
+      onDoubleClick={() => setLarge({ src, label })}>
+      <img src={src} width={width} alt={label} />
+    </button>;
+  return (
+    <main data-sketch-screen={shownId} className="bg-surface p-4">
+      <header className="text-xs text-muted mb-2">{file ? "README.md　読み取り専用" : mobile ? "AI · 2分前" : <b className="rounded bg-raised text-ink px-1.5 py-0.5">AI</b>}</header>
+      <article className={"md-sample" + (file ? " md-file" : "")} style={zoom ? { zoom: 1.35 } : undefined} data-sketch-change="md:本文">
+        <h2>変更の確認</h2>
+        <p>差分を確認します。{file ? " " : <br />}コメントはまとめて送ります。</p>
+        <ul>
+          <li>ファイルごとに変更箇所を確認</li>
+          <li>コメントを選んで<strong>採用</strong></li>
+          <li>キーボード操作
+            <ul>
+              <li>ファイル名にフォーカス</li>
+              <li><code>i</code> でコメント欄に移動</li>
+              <li><code>Esc</code> で入力を終えて、元の変更箇所に戻る</li>
+            </ul>
+          </li>
+        </ul>
+        <blockquote>これは<strong>「重要」</strong>です。<br />確認後に <kbd>Enter</kbd> で送ります。</blockquote>
+        <details open={expanded || raw}>
+          <summary>確認する画面</summary>
+          <div className="overflow-x-auto">
+            <table>
+              <thead><tr><th>画面</th><th>変更後</th></tr></thead>
+              <tbody>
+                <tr><td>予約の一覧</td><td>{picture(shot, "予約の一覧", 156)}</td></tr>
+                {raw ? <tr><td className="md-source" colSpan={2}>| 予約の詳細 | [<a className="bg-sel" href="https://example.com/details" target="_blank" rel="noreferrer">仕様</a>](<a href="https://example.com/details" target="_blank" rel="noreferrer">https://example.com/details</a>) |</td></tr> :
+                  <tr><td>予約の詳細</td><td><a href="https://example.com/details" target="_blank" rel="noreferrer">仕様</a></td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <p>予約の流れは次のとおりです。</p>
+        {mobile
+          ? <PDiagram steps={steps} onOpen={() => setLarge({ src: diagram, label: "予約の流れ" })} />
+          : <div className="md-diagram">{picture(diagram, "予約の流れ", 220)}</div>}
+      </article>
+      {large && <div className="fixed inset-0 bg-black/60 flex items-center justify-center" role="dialog" aria-label={large.label} onClick={() => setLarge(null)}>
+        <div className="bg-white p-3 rounded-lg max-w-[95vw] max-h-[90vh] overflow-auto">
+          <button autoFocus type="button" className="block ml-auto min-h-11 px-2 text-sm">閉じる</button>
+          <img src={large.src} alt={large.label} />
+        </div>
+      </div>}
+    </main>
+  );
+}
+
 /* 見出しで開閉できる Markdown の本文。前後の文と、折りたたむ部分だけを見せる。 */
 function MarkdownFoldSample({ issue, mobile, expanded }) {
   const table = {
@@ -6785,7 +6884,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(SKETCH_VIEWS[wanted]?.once?.["pc.shellDemo"] ? <PromptShellSample /> : statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(mdSample ? <MarkdownBodySample {...mdSample} /> : SKETCH_VIEWS[wanted]?.once?.["pc.shellDemo"] ? <PromptShellSample /> : statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 </body>
 </html>
