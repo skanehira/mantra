@@ -630,6 +630,38 @@ const OTHER = {
   "決済の再試行テストを整理する": ["決済の再試行で、同じ処理を二度行わないか確認して。", "一時エラーから復帰するケースと、再試行の上限に達するケースがあります。重複した通知を受けるケースも加えると確認できます。"],
 };
 const otherConv = (name) => { const t = OTHER[name] || ["この会話を始めます。", "どうぞ。"]; return mk([["you", "あなた"], ["text", t[0]], ["ai", "AI"], ...t.slice(1).map((x) => [x.startsWith("●") ? "tool" : "text", x])]); };
+/* 実装の依頼を受け付けた後の 2 つの会話。リンクは発言の外に置く。 */
+const HANDOFF = {
+  design: "予約の取消期限の設計",
+  implementation: "実装 · 予約の取消期限",
+  turns: [
+    ["ai", "AI", "予約開始の 24 時間前まで取り消せる設計です。承認後に別の会話で実装を始めます。"],
+    ["you", "あなた", "承認します。期限を過ぎた場合もテストしてください。"],
+    ["ai", "AI", "実装に使うスキルを指定してください。会話とプロジェクトに指定がないため、実装はまだ始めていません。"],
+    ["you", "あなた", "今回は api-build を使ってください。"],
+    ["ai", "AI", "設計書を反映し、実装を新しい会話に依頼しました。"],
+  ],
+  start: [
+    ["ai", "sukuna", "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build\n追加の指示　期限を過ぎた場合もテストしてください。"],
+    ["ai", "AI", "設計書を確認しました。予約開始の 24 時間前と、期限を過ぎた場合のテストを書きます。"],
+  ],
+};
+const implementationStatus = [["経過時間", "1m54s"], ["コンテキスト", "ctx:4%"], ["利用枠", "claude 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:b73120ce"]];
+const implementationLine = implementationStatus.map(([, value]) => value).join(" | ");
+const handoffWorking = "✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 1分";
+const handoffView = (handoff) => ({ s: "conv", project: "shop-api", tab: 0, handoff, conv: handoff === "design" ? 7 : 8 });
+const handoffOther = (part) => part === "design" ? "implementation" : "design";
+const handoffLabel = (part) => (part === "design" ? "実装の会話へ　" : "設計の会話へ　") + HANDOFF[handoffOther(part)];
+const handoffTurns = (part) => part === "design" ? HANDOFF.turns : HANDOFF.start;
+const handoffPC = (part) => {
+  const lines = mk(handoffTurns(part).flatMap(([kind, speaker, text]) =>
+    [[kind, speaker], ...text.split("\n").map((line) => ["text", line])]));
+  lines.splice(part === "design" ? lines.length : lines.length - 2, 0,
+    { k: "related", t: handoffLabel(part), go: handoffView(handoffOther(part)) });
+  if (part === "implementation") lines.push({ k:"working", t:handoffWorking });
+  return lines;
+};
+const handoffPhone = (part) => ({p: "chat", x: {project:"shop-api", go:handoffView(part), title:HANDOFF[part], handoff:part, sect:part === "design" ? "完了" : "作業中", why:part === "design" ? "設計完了" : "実装 1分"}});
 const WORKING_HEAD = [
   ["you", "あなた"],
   ["text", "#43 の実装を進めてください。"],
@@ -1666,7 +1698,7 @@ function linesOf(v, ctx) {
   }
 }
 const TABS = ["会話", "設計", "差分"];
-function convNameOf(v) { return RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
+function convNameOf(v) { return HANDOFF[v.handoff] || RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
@@ -1687,7 +1719,7 @@ const LINE = {
   dir: "font-mono text-[12px] text-muted whitespace-pre", file: "font-mono text-[13px] whitespace-pre", task: "whitespace-pre", bar: "", sep: "text-accent text-[12px] font-medium", gone: "!leading-[0px]", sect: "whitespace-pre app-head", row: "whitespace-pre", irow: "whitespace-pre",
   act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-muted", working: "text-doing tabular-nums whitespace-nowrap overflow-hidden text-ellipsis", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted",
 };
-const PAD = { head: 14, you: 4, ai: 4, sect: 8 };
+const PAD = { related: 8, head: 14, you: 4, ai: 4, sect: 8 };
 /* メニューの行の並びの前後の空きは、並び (app-btnrow) の余白で持つ */
 const GAP = 0;
 const isAct = (l) => !!l && l.k === "act";
@@ -1786,7 +1818,7 @@ class Sign extends GutterMarker { constructor(t, pad) { super(); this.t = t; thi
 /* 印の桁は、印が無くても同じ幅を取る (印が付いたときに本文が横へずれないようにする) */
 const signGutter = (lines, marks) => gutter({ class: "app-sign", renderEmptyElements: true, lineMarker: (v, b) => { const n = v.state.doc.lineAt(b.from).number - 1, m = marks?.[n]; return m ? new Sign(m, padTop(lines, n)) : null; } });
 const BAR = ["text-done", "text-doing", "text-wait", "text-line"];
-const END = new Set(["sep", "gone", "head", "queued", "sect", "row", "note", "working"]);
+const END = new Set(["related", "sep", "gone", "head", "queued", "sect", "row", "note", "working"]);
 const MAIN_ACT = new Set(["closeconv", "sendanswers", "senda", "approve", "submit", "merge", "applyImp"]);
 const colsOf = (l) => l.cols.map((c) => c || "—");
 const textOf = (l) => l.cols ? colsOf(l).join("  ") : l.k === "flow" ? l.parts.map(([st, t]) => `${ST[st][0]} ${t}`).join("  ›  ") : l.k === "bar" ? "━".repeat(l.parts.reduce((a, b) => a + b)) : (l.t || "");
@@ -1922,6 +1954,7 @@ function decorate(lines, doc, demo) {
     }
     const qcCls = l.qc ? " app-qline" + (l.qhead ? " app-qline-a app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
     b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    if (l.k === "related") b.add(line.from, line.to, Decoration.mark({ class: "text-accent underline underline-offset-4 cursor-pointer" }));
     if (l.bold) b.add(line.from + l.bold[0], line.from + l.bold[1], Decoration.mark({ class: "font-bold" }));
     if (l.qhead && l.mono) b.add(line.from, line.from + l.qsrcLen, Decoration.mark({ class: "font-mono" }));
     if (l.qhead && l.stale) b.add(line.from + l.qsrcLen, line.to, Decoration.mark({ class: "app-qcard-stale" }));
@@ -3758,7 +3791,7 @@ function PC() {
   const [noteCur, setNoteCur] = useState(0), [noteBtn, setNoteBtn] = useState(0);
   const noteFrom = useRef("main"), noteKey = useRef("");
   const isChat = (x) => x.s === "conv" || (x.s === "issue" && (x.tab || 0) === 0);
-  const isWorking = (x) => x.s === "conv" && x.project === "shop-api" && x.conv === 3;
+  const isWorking = (x) => x.handoff === "implementation" || x.s === "conv" && x.project === "shop-api" && x.conv === 3;
   const hasUnread = (x) => isChat(x) && !isWorking(x) && !seen.has(goKey(x)) && (x.s === "issue" || (x.s === "conv" && x.project === "shop-api" && !x.conv));
   /* 画面を開く。replace のときは履歴に積まない (issue の中の表示の切り替え) */
   const open = useCallback((g, replace) => {
@@ -3834,6 +3867,7 @@ function PC() {
     ...projectsHere.flatMap((p) => [
       { k: "head", t: p.id + (p.auto ? "" : "  (自動の処理なし)"), go: { s: "project", project: p.id } },
       ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  会話: ${v.longUrgent&&p.id==="shop-api"&&n===0?LONG_CONV:c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
+      ...(p.id === "shop-api" && (v.handoff || v.handoffBoard) ? ["implementation", "design"].map(part => ({ k:"item", t:"  会話: " + HANDOFF[part], go:handoffView(part) })) : []),
       /* 動いているターミナルを、会話の後に開いた順で並べる。記号は $ (muted) で、要対応と件数には入れない */
       ...(p.terminals || []).filter((w) => !termGone.includes(`${p.id}/${w}`)).map((w) => ({ k: "item", t: `  ターミナル: ${w}`, go: { s: "terminal", project: p.id, conv: `t:${w}` }, term: w })),
     ]),
@@ -3862,6 +3896,12 @@ function PC() {
         : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
       ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る  (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])]
     : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, harness, refreshHarness, improvementError }, impStates, impNone, impRound });
+  if (v.handoff) mainLines = handoffPC(v.handoff);
+  if (v.handoffBoard) mainLines = [
+    card({ col:"実装", project:"shop-api", title:"会話: " + HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
+    card({ col:"完了", project:"shop-api", title:"会話: " + HANDOFF.design, l2:"設計完了 1分前", tone:"done", go:handoffView("design") }),
+    ...mainLines,
+  ];
   mainLines = mainLines.flatMap((l) => l.groupKey ?
     [{ ...l, t: `${openResults[l.groupKey] ? "▾ ツールの実行を隠す" : "▸ ツールの実行を表示"} (${l.count})` }, ...(openResults[l.groupKey] ? l.details : [])] : [l]);
   mainLines = mainLines.flatMap((l) => l.resultKey ?
@@ -3881,6 +3921,10 @@ function PC() {
   const isNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
   const stateOf = {}; PROJECTS.forEach((p) => boardLines(seen, hidden, waiting, p.id, []).forEach((c) => { if (c.k === "card") stateOf[goKey(c.go)] = c; }));
   const urgentCards = boardLines(seen, hidden, waiting).filter((c) => c.col === "要対応" && inSpace(c.project));
+  if (v.handoff || v.handoffBoard) {
+    stateOf[goKey(handoffView("design"))] = {project:"shop-api", tone:"done"};
+    stateOf[goKey(handoffView("implementation"))] = {project:"shop-api", tone:"doing"};
+  }
   const countOf = (pid) => { const xs = Object.values(stateOf).filter((c) => c.project === pid); return ["wait", "ask", "doing"].map((t) => [t, xs.filter((c) => c.tone === t).length]).filter(([, n]) => n); };
   const treeLines = [
     treeLines0[0],
@@ -3949,7 +3993,7 @@ function PC() {
     : right === "messages" ? (msgLog.length ? msgLog.map((m) => ({ k: m.kind === "error" ? "wait" : "text", t: `${m.at}  ${m.kind === "error" ? "! " : ""}${m.t}` })) : [{ k: "note", t: "メッセージはありません" }])
     : right === "worktree" ? [...proj.worktrees.map(([w, br, use]) => ({ k: "wt", cols: [w, br, use], act: "worktree:" + w, wt: w })), { k: "text", t: "" }, { k: "action", t: "worktree を作る", act: "newworktree" }, { k: "note", t: "● は、いま開いている会話か issue が動いている場所です。" }, { k: "note", t: "main はプロジェクトのディレクトリで、worktree を作らない会話はここで動きます。" }]
     : [];
-  const wtNow = v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
+  const wtNow = v.handoff ? (v.handoff === "design" ? "chat-20261206-1420" : "chat-20261206-1530") : v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
   const rightMarks = right === "worktree" ? Object.fromEntries(proj.worktrees.map(([w], n) => [n, w === wtNow ? "●" : ""]).filter((x) => x[1])) : undefined;
   if (v.s === "conv" && agentChanges.length) {
     mainLines = [...mainLines, ...agentChanges.map((name, index) => ({
@@ -4554,7 +4598,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} />}
         </Frame>
@@ -4712,7 +4756,7 @@ function PC() {
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
-        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges) : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
+        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges) : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
       </div>
     </div>
   );
@@ -5054,7 +5098,7 @@ function Phone() {
   /* 状況の行: 画面の下端に 1 行。つながりとステータスラインの文字列を出す。押せない。全部の値は会話の「…」の「状況」のシートで見せる */
   const StatusRow = ({ conv }) => {
     const priorLine = conv && !conv.fresh ? "6m37s | ctx:15% | claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8" : "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00";
-    const line = conv && phoneAgentChanges.length ? changedLine(phoneAgentChanges) : priorLine;
+    const line = conv && phoneAgentChanges.length ? changedLine(phoneAgentChanges) : conv?.handoff === "implementation" ? implementationLine : priorLine;
     return (
       <div data-sketch-change="phone:状況の行" className="shrink-0 h-6 px-3 flex items-center gap-2 border-t border-line bg-surface text-[12px] min-w-0">
         {offline && <span className="text-wait font-bold shrink-0">つながりません</span>}
@@ -5136,7 +5180,7 @@ function Phone() {
         <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <SearchRow key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む 会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
       </>)}
       {s.p === "chat" && (<>
-        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
+        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
         {s.x.title === LIST[1].title ? (<>
         <div data-sketch-change="recap:概要の帯" className="shrink-0 border-b border-line bg-surface">
           <button onClick={() => go({ p: "read", kind: "timeline", x: s.x })} className="w-full min-h-[44px] px-4 pt-2 pb-2 flex items-start gap-2 text-left">
@@ -5204,7 +5248,20 @@ function Phone() {
               </div>)}
           </div>
         </div>
-        </>) : s.x.fresh ? (
+        </>) : s.x.handoff ? (
+          <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
+            {handoffTurns(s.x.handoff).map(([kind, speaker, text], n) =>
+              <React.Fragment key={n}>
+                <div className={kind === "you" ? "flex flex-col items-end" : "border-l-2 border-line pl-3"}>
+                  <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
+                  <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] rounded-lg bg-sel px-3 py-2" : "")}>{text}</p>
+                </div>
+                {n === (s.x.handoff === "design" ? HANDOFF.turns.length - 1 : 0) &&
+                  <button className="block min-h-11 text-left font-medium text-accent underline underline-offset-4 break-words" onClick={() => go(handoffPhone(handoffOther(s.x.handoff)))}>{handoffLabel(s.x.handoff)}</button>}
+              </React.Fragment>)}
+            {s.x.handoff === "implementation" && <p className="text-[13px] text-doing tabular-nums">{handoffWorking}</p>}
+          </div>
+        ) : s.x.fresh ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
             <p data-sketch-change="newconv:空の会話の案内" className="text-muted">指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。</p>
           </div>
@@ -5398,7 +5455,7 @@ function Phone() {
       </PSheet>}
       {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
       {sheet === "status" && <PSheet onClose={closeSheet} title="状況">
-        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges) : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
+        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges) : s.x?.handoff === "implementation" ? implementationStatus : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00"]]).map(([a, b]) => <div key={a} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
       </PSheet>}
       {sheet === "new" && <PSheet onClose={closeSheet} title="作る"><Item a="会話を始める" b="" onClick={() => { setSheet(null); go({ p: "newconv" }); }} /></PSheet>}
       {msg && <div role="status" data-sketch-change={msg.undo ? "phone:取り消しの帯" : undefined} className={`absolute left-3 right-3 z-30 ${sheet ? "top-16" : "bottom-24"} rounded-lg bg-ink text-ground px-3 py-2 text-[14px] shadow-float flex items-center gap-2`}><span className="flex-1">{msg.t}</span>{msg.undo && <button className="font-bold underline h-11 px-3" onClick={() => { const u = msg.undo; setMsg(null); u(); }}>取り消す</button>}</div>}
@@ -5643,6 +5700,11 @@ const SKETCH_VIEWS = {
   "pc-conv--message": pc(CONV_V, null, { once: { "pc.msg": { t: "内容が空です。書いてから送ってください", kind: "error" } } }),
   "pc-conv--messages": pc(CONV_V, "messages", { once: { "pc.msgLog": MSG_LOG_DEMO, "pc.focus": "right" } }),
   "pc-conv--working": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.chatWorking": true } }),
+  "pc-handoff-board": pc({ s:"home", handoffBoard:true }, null, { keep: { "nav.hide.仕事": true } }),
+  "pc-handoff-design": pc(handoffView("design"), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
+  "pc-handoff-implementation": pc(handoffView("implementation"), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
+  "phone-handoff-design": phone([handoffPhone("design")]),
+  "phone-handoff-implementation": phone([handoffPhone("implementation")]),
   "pc-conv-working": pc(CSV_V),
   "pc-conv-working--thinking": pc(CSV_V, null, { once: { "pc.thinking": true } }),
   "pc-conv-waiting": pc(CSV_V, null, { once: { "pc.waiting": "alive" } }),
