@@ -4,7 +4,7 @@ import { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { WebSocket, WebSocketServer } from "ws";
 import { eq } from "drizzle-orm";
-import { conversations } from "../../../../shared/db/schema";
+import { conversationPullRequests, conversations } from "../../../../shared/db/schema";
 import { clientMessageSchema } from "../../../../shared/ws";
 import { InboxStore, createInboxApi } from "../../../../front/lib/inbox-store";
 import { Realtime, type RealtimeSocket } from "../../../../front/lib/realtime";
@@ -13,6 +13,141 @@ import { inboxFixture } from "../test-support";
 
 describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
   const f = inboxFixture();
+  it("同じ会話で設計完了や判断待ちを行き来し、次の作業や PR に移っても、ツリーとボードの記号が揃う", async () => {
+    f.conversation("c");
+    const api = createInboxApi(async (path) =>
+      f.request(path instanceof Request ? path.url : path.toString()),
+    );
+    const placement = async () => {
+      const tree = await api.projects();
+      const board = await api.inbox({ project: "p", closed: false });
+      return {
+        tree: tree.projects.find(({ id }) => id === "p")?.conversations[0]?.sign,
+        board: board.columns.flatMap(({ name, cards }) => cards.map(({ sign }) => [name, sign])),
+      };
+    };
+    for (const [stage, runState, stopReason, column, sign] of [
+      ["reply", "working", null, "reply", "working"],
+      ["design", "working", null, "design", "working"],
+      ["design_review", "idle", null, "urgent", "instruction"],
+      ["design_completed", "working", null, "done", "working"],
+      ["design_completed", "idle", null, "done", "done"],
+      ["design_completed", "waiting_answer", null, "urgent", "decision"],
+      ["design_completed", "waiting_permission", null, "urgent", "decision"],
+      ["design_completed", "failed", "error", "urgent", "decision"],
+      ["design_completed", "usage_limited", "usage_limit", "urgent", "decision"],
+      ["design_completed", "stopped", "restarted", "urgent", "decision"],
+      ["design_completed", "stopped", "user", "done", "done"],
+      ["implement", "working", null, "implement", "working"],
+      ["impl_review", "idle", null, "urgent", "instruction"],
+    ] as const) {
+      f.db
+        .update(conversations)
+        .set({ stage, stageChangedAt: 100, runState, stopReason })
+        .where(eq(conversations.id, "c"))
+        .run();
+      expect(await placement(), [stage, runState, stopReason].join("/")).toEqual({
+        tree: sign,
+        board: [[column, sign]],
+      });
+    }
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "c",
+        url: "https://github.com/o/r/pull/1",
+        source: "reported",
+        number: 1,
+        state: "open",
+        checks: "running",
+        createdAt: 200,
+      })
+      .run();
+    expect(await placement()).toEqual({ tree: "waiting", board: [["pr", "waiting"]] });
+    f.db
+      .update(conversationPullRequests)
+      .set({ state: "merged", mergedAt: 300 })
+      .where(eq(conversationPullRequests.conversationId, "c"))
+      .run();
+    expect(await placement()).toEqual({ tree: "done", board: [["done", "done"]] });
+    const completionTimes = async () =>
+      (await api.inbox({ project: "p", closed: false })).columns.flatMap(({ cards }) =>
+        cards.map(({ designCompletedAt, mergedAt }) => ({ designCompletedAt, mergedAt })),
+      );
+    expect(await completionTimes()).toEqual([{ designCompletedAt: null, mergedAt: 300 }]);
+    f.db
+      .update(conversations)
+      .set({ stage: "design_completed", stageChangedAt: 400 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    expect(await completionTimes()).toEqual([{ designCompletedAt: 400, mergedAt: null }]);
+  });
+
+  it("設計完了の前に始めたツリーの取得が応答しなくても、変更通知で完了と件数を取り直す", async () => {
+    f.conversation("c", { stage: "design_review", stageChangedAt: 100 });
+    vi.useFakeTimers();
+    const deadline = new AbortController();
+    let blocked = false;
+    const api = createInboxApi(
+      async (path, init) => {
+        if (!blocked) return f.request(path instanceof Request ? path.url : path.toString());
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+        });
+      },
+      () => (blocked ? deadline : new AbortController()).signal,
+    );
+    const store = new InboxStore(api, {
+      now: () => Date.now(),
+      schedule: (fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+      storage: { getItem: () => null, setItem: () => {} },
+    });
+    const tree = () => {
+      const data = store.projects.snapshot().data;
+      const project = data?.projects.find(({ id }) => id === "p");
+      return {
+        sign: project?.conversations[0]?.sign,
+        counts: project?.counts,
+        urgent: data?.urgent.map(({ id }) => id),
+      };
+    };
+    const stop = store.projects.subscribe(() => {});
+    try {
+      await store.projects.load();
+      expect(tree()).toEqual({
+        sign: "instruction",
+        counts: { decision: 0, instruction: 1, working: 0 },
+        urgent: ["c"],
+      });
+      blocked = true;
+      void store.projects.refresh();
+      f.db
+        .update(conversations)
+        .set({ stage: "design_completed", stageChangedAt: 200 })
+        .where(eq(conversations.id, "c"))
+        .run();
+      store.receive({ topic: "inbox", type: "changed", seq: 1, payload: { project_ids: ["p"] } });
+      await vi.advanceTimersByTimeAsync(1000);
+      blocked = false;
+      deadline.abort();
+      await vi.advanceTimersToNextTimerAsync();
+      expect(tree()).toEqual({
+        sign: "done",
+        counts: { decision: 0, instruction: 0, working: 0 },
+        urgent: [],
+      });
+    } finally {
+      stop();
+      store.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("（US-002）開いたままrun_stateが変わると、changedを購読してカードが新しいカラムへ移る", async () => {
     f.conversation("c", { runState: "working" });
     const server = serve({

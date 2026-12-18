@@ -13,20 +13,24 @@ const projects: ProjectsResponse = { urgent: [], projects: [], homeTerminals: []
 const projectBoard: InboxResponse = board({
   reply: [card({ title: "会話: プロジェクトのボード" })],
 });
-function fixture() {
+function fixture(onData?: (data: ProjectsResponse) => void) {
   vi.useFakeTimers();
   const api = {
     inbox: vi.fn(async (query: BoardQuery) => (query.project === undefined ? empty : projectBoard)),
     projects: vi.fn(async () => projects),
   } satisfies InboxApi;
-  const store = new InboxStore(api, {
-    now: () => Date.now(),
-    schedule: (fn, ms) => {
-      const id = setTimeout(fn, ms);
-      return () => clearTimeout(id);
+  const store = new InboxStore(
+    api,
+    {
+      now: () => Date.now(),
+      schedule: (fn, ms) => {
+        const id = setTimeout(fn, ms);
+        return () => clearTimeout(id);
+      },
+      storage: new MapStorage(),
     },
-    storage: new MapStorage(),
-  });
+    onData,
+  );
   return { api, store };
 }
 class MapStorage {
@@ -289,6 +293,45 @@ describe("一覧のchangedの間隔", () => {
 });
 
 describe("一覧の読み直し", () => {
+  it("ツリーを閉じて定期更新がなくても、10秒で応答しない取得を打ち切りタブの件数を更新する", async () => {
+    const counts: number[] = [];
+    const { api, store } = fixture((data) => counts.push(data.urgent.length));
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    let aborted = false;
+    const stalled = createInboxApi(
+      (_, init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              reject(init.signal?.reason);
+            },
+            {
+              once: true,
+            },
+          );
+        }),
+    );
+    api.projects.mockImplementationOnce(stalled.projects);
+    try {
+      void store.reload();
+      await vi.advanceTimersByTimeAsync(9999);
+      expect({ aborted, counts }).toEqual({ aborted: false, counts: [] });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(aborted).toBe(true);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(counts).toEqual([0]);
+    } finally {
+      timeout.mockRestore();
+      store.dispose();
+    }
+  });
+
   it("読み直しの途中で完了を展開しても、そのあと全件を取得する", async () => {
     const { api, store } = fixture();
     const stop = store.board("p").subscribe(() => {});
