@@ -502,7 +502,8 @@ BR-072 は、次の作りで満たす。
   "lastRestore": { "backupId": "2026-11-25", "at": 1764033300000, "status": "done", "message": null },
   "push": { "vapidPublicKey": "BEl6…" },
   "defaultAgent": { "agent": "claude", "apiProvider": "default", "model": null },
-  "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null }
+  "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null },
+  "improvement": { "enabled": true, "personalRepository": "", "personalPaths": "", "state": { "running": false, "progress": null, "criteriaCheckedAt": null, "lastFullStartedAt": null, "lastKind": null, "lastStartedAt": null, "lastFinishedAt": null, "lastError": null } }
 }
 ```
 
@@ -512,6 +513,7 @@ BR-072 は、次の作りで満たす。
 - `push.vapidPublicKey` は、通知の購読に使う VAPID の公開鍵である (`features/inbox.md`)
 - `defaultAgent` は全体の AI の設定である (`features/project-settings.md`「全体の AI の設定」)。API キーは返さない
 - `harness` は、ハーネスのリポジトリと取得の状態である。形と値の決め方は `features/harness.md`「`GET /api/settings` の `harness`」が持つ
+- `improvement` は、改善を止めているかと、個人の指示のリポジトリ・対象のパス、改善の回の状態である。形と値の決め方は `features/improvements.md`「`GET /api/settings` の `improvement` と、PUT `/api/settings/improvement`」が持つ
 
 ### PUT /api/settings/keymap
 

@@ -150,7 +150,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `harness_state` | ランナー | ハーネスの取得はランナーが行う (`features/harness.md`「ハーネスの取得」) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
-| `lesson_scans`、`lesson_candidates`、`lessons`、`improvements` | ランナー | 教訓を拾い、まとめ、改善案を作り、反映するのはランナーである。画面のサーバーは開発者の反映・却下・作り直しをランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
+| `lesson_scans`、`lesson_candidates`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -215,12 +215,12 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/flow/projects/:id/stop` | プロジェクトの解除の前に、そのプロジェクトの会話を止める (`features/project-settings.md`「解除」) | なし | `stopped_conversation_ids` |
 | POST | `/harness/refresh` | ハーネスの設定を保存したことを知らせ、取得を始めさせる (`features/harness.md`「ランナーとのやりとり」) | なし | なし (204) |
 | POST | `/harness/refresh-and-wait` | ハーネスを手動で取得し、完了を待つ (`features/harness.md`「ランナーとのやりとり」) | `repository` | `harness` |
-| POST | `/improvements/apply` | チェックした複数の改善案をまとめて反映する。すべてを反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`id` と `headCommit` の組。1〜100 件) | `state` (`applying`) |
-| POST | `/improvements/apply` | チェックした複数の改善案をまとめて反映する。すべてを反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`id` と `headCommit` の組。1〜100 件) | `state` (`applying`) |
-| POST | `/improvements/:id/apply` | 改善案を反映する。反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `headCommit` | `state` (`applying`) |
-| POST | `/improvements/:id/reject` | 改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字。戻す改善案では `null` も可) | `state` (`rejected`) |
+| POST | `/improvements/apply` | 採用した変更の単位をまとめて最新の既定ブランチに当て直して反映する。反映の回を作って反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`itemId` と `headCommit` の配列)、`retryRunId?` | `runId`、`state` (`applying`) |
+| POST | `/improvements/apply/:runId/messages` | 反映に失敗したときの AI との会話にメッセージを送り、返信を頼む。保存して返信を列に入れたら応答を返す (`features/improvements.md`「反映に失敗したときの AI との会話」) | `body` (1〜2,000 文字) | `message` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
+| POST | `/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す (`features/improvements.md`「改善案の持ち方と状態」) | `adopted` (真偽) | `state` (`adopted` / `open`) |
+| POST | `/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字) | `state` (`rejected`) |
+| POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントを保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字) | `comment` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
 | POST | `/improvements/round` | 手動の回を始める。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | なし | なし (202) |
-| POST | `/improvements/:id/regenerate` | 直す点を添えて改善案を作り直す。作り直しを列に入れたら応答を返す (`features/improvements.md`「改善案の持ち方と状態」) | `note` | なし (202) |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |
@@ -229,7 +229,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `only_idle` を指定して終了を予約する場合、ランナーは同じ会話で先に届いた操作を処理してから状態を読む。作業中、回答待ち、許可待ちなら、AI を止めずに 409 を返す
 - 状態が合わない操作は 409 (`conflict`) を返す。例: 作業中でない会話の停止、再開できない状態の会話の再開、待っていない許可の確認への答え
 - ランナーが操作の途中で予期しない失敗をしたときは、500 (`internal`) を返す。`message` は、どの操作でも「操作に失敗しました。もう一度操作してください。」とし、ログには `runner.ipc` の `error` の行で原因を残す。会話の直列処理の中で失敗したときだけは、`message` を「会話の操作に失敗しました。もう一度操作してください。」とする。直列処理の中で動く操作の例は、指示を送る、再開である。会話を始める操作でも、直列処理に入る前の保存で失敗したときは「操作に失敗しました。もう一度操作してください。」になる
-  - 理由: 予期しない失敗を受け止める処理は 1 つで、会話の操作のほかに、改善案の操作 (`/improvements`)、プロジェクトの停止、ハーネスの更新も受け持つ。会話と名指す文にすると、たとえば改善案の作り直しが失敗したときに、画面に会話の操作の失敗と出る
+  - 理由: 予期しない失敗を受け止める処理は 1 つで、会話の操作のほかに、改善案の操作 (`/improvements`)、プロジェクトの停止、ハーネスの更新も受け持つ。会話と名指す文にすると、たとえば改善案のコメントの返信が失敗したときに、画面に会話の操作の失敗と出る
   - 採らなかった案: 改善案などの操作ごとに専用の受け止めを置き、操作の名前を入れた文を返す。操作を足すたびに受け止めも足す必要があり、足し忘れた操作では会話の失敗の文に戻る
 - 再開できるのは、`stopped` (`restarted`)・`failed`・`usage_limited` の会話だけである (`features/conversation.md`)
 - ランナーにつながらない、応答期限 (原則 10 秒) を過ぎた、または知らせの流れが切れた場合、画面のサーバーは API に 503 (`runner_unavailable`) を返す。`message` は「AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。」とする。作業場所の切り替えは共有 SQLite で確定を確認し、`features/worktree-terminal.md` の PUT の規則に従って応答する
@@ -271,7 +271,6 @@ type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number }
-  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "timeline")[] }
   | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "timeline")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
@@ -285,13 +284,11 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程)
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態)
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
-- `improvement` は、改善案を足したときと、改善案の状態か `error` か `regenerating_since` を書き替えたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
+- `improvement` は、改善案か変更の単位を足したときと、改善案か変更の単位の状態・`error`・`head_commit`・題・本文・`replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
-- AI がツールで渡した質問を質問の一覧に足しても、`conversation_parts` は出さない。一覧は番の終わりの `run_state` の変化で読み直す (`features/recap.md`「質問の受け取り」)
 - AI がツールで渡した質問を質問の一覧に足したときも、`conversation_parts` (`recap`) を出す (`features/recap.md`「質問の受け取り」)
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
@@ -921,7 +918,6 @@ type ClientMessage =
   | `conversation_parts` で、上に当たらない | 出す |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
-- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
 - 画面のサーバーは、通常のターミナルでシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
@@ -1075,7 +1071,7 @@ type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInpu
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` と `settings.enabledPlugins` も渡す (`features/harness.md`「実行に渡すもの」)。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
 | 1 回きりの呼び出し | `query` に `tools: []`、`settingSources: []`、`persistSession: false`、`maxTurns: 1` と `title` を渡す。「デフォルト」では `CompleteParams.model` の大きさに応じたモデルと effort を使う。Ollama Cloud では `selectedModel` を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す |
-| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「ハーネスの差分の検査」) |
+| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「コメントと AI の返信」「改善案を作る基準と、基準を直す案」「反映の手順」「ハーネスの差分の検査」) |
 
 ランナーは会話ごとに操作を順に処理し、同じ会話の実行を 2 つ開かない。最初の指示を送るときに `AgentSession` を開き、番が終わっても次の指示に使う。会話を手放すときや、作業場所、接続先、モデルが変わるときは実行を閉じる。古い実行の出力を読み終えてから、次の指示に合わせて新しい設定で同じ `session_id` を再開する。エージェント自体を替えたときの引き継ぎは `features/agent.md`「会話の設定」に従う。
 
@@ -1374,7 +1370,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/server/modules/workspace/adapter/rg.ts` | `check-ignore --no-index` | `src/server/modules/workspace/adapter/rg.test.ts` |
 | `src/server/modules/workspace/adapter/git-cli.ts` | 入力欄の `@` の候補のディレクトリの API が、作業ディレクトリの中で .gitignore で除く名前を判定する `check-ignore -z --stdin` | `src/server/modules/workspace/adapter/directory-routes.test.ts` |
 | `src/runner/modules/settings/adapter/harness-git.ts` | 取得元の読み取りは `url.<base>.insteadOf` の書き換えを受けない。取得できない取得元で `clone --mirror` が失敗し、出力の 1 行目を理由として返す | `src/runner/modules/settings/adapter/harness-git.test.ts` |
-| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、作業場所を作る `fetch` と `worktree add -b`、作業場所のファイルを並べる `ls-files -z`、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、作業場所を消す `worktree remove --force`、反映の 3-way merge が衝突したときの失敗、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor` (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
+| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、作業場所のファイルを並べる `ls-files -z`、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
 
 - この 5 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
 
@@ -1400,13 +1396,13 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
   - `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`: `Completion.usage` の 4 つの値
   - 既存の `cost_usd` 列は新規の行では null のままにする。保存済みの行の金額は読み出さない
   - `created_at`: 呼び出しが返った時刻
-- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
+- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・当て直し・基準の見直し、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
 - 失敗した呼び出し (中断、期限切れ、エラー) は書かない。使ったトークン数が返らないためである
 - 書き込みに失敗しても、呼び出しの結果はそのまま呼び出し元に返し、失敗をログに残す
 - 行を書くときに、`created_at` が 30 日より古い行を消す。利用量の画面が読むのは直近 7 日だけである
 
 決定: アプリの AI 呼び出しの利用量は、会話の記録ではなく専用の表 `completion_usage` に書く
-理由: 教訓をまとめる呼び出し・改善案・ハーネスの差分の検査は、どの会話にも属さない。会話の記録には会話の ID が要るので書けない
+理由: 教訓をまとめる呼び出し・改善案の処理・ハーネスの差分の検査は、どの会話にも属さない。会話の記録には会話の ID が要るので書けない
 採らなかった案: `settings` に用途ごとの合計を足し込む (期間で区切れず、直近 5 時間と 7 日を出せない)
 
 ### ランナーの再起動
@@ -1439,7 +1435,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 待ちの消えた許可の確認に答えると、409 を返す。`message` は「AI を動かすプロセスが再起動したため、この確認は無効になりました。指示を送って続けてください。」とする
 - 再開は、保存した `session_id` と `cwd` で `open` し、「再開」の文を送る (「再開と利用枠の戻り」)
 - 届く前の指示は、再起動では消さない。止まった会話の分は、開発者が届けるまで残す
-- 反映中 (`applying`) のまま残った改善案は、`features/improvements.md`「改善案の持ち方と状態」の起動時の後始末に従って直す
+- 反映中 (`applying`) のまま残った改善案と、コメントへの返信の途中 (`replying_since` が残る) の改善案は、`features/improvements.md`「改善案の持ち方と状態」の起動時の後始末に従って直す
 
 ### 送った発言の取り消し
 
@@ -1655,7 +1651,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 許可の確認に許可か拒否で答えると、AI はその答えで続ける | 結合 |
 | 分岐すると、新しい会話の行が元の会話を親として先に作られ、最初の指示がその会話に届く | 結合 |
 | ランナーが止まっているときに画面のサーバーへ操作を送ると、503 と runner_unavailable が返る | 結合 |
-| ランナーの操作の途中で予期しない失敗が起きると、500 と internal が返り、`message` は「操作に失敗しました。もう一度操作してください。」になり、ログに原因が残る。改善案の作り直しの保存が失敗したときも同じ文になる | 結合 |
+| ランナーの操作の途中で予期しない失敗が起きると、500 と internal が返り、`message` は「操作に失敗しました。もう一度操作してください。」になり、ログに原因が残る。改善案のコメントの保存や返信の保存が失敗したときも同じ文になる | 結合 |
 | 購読を最後の番号つきでつなぎ直すと、その後の記録だけが順に届き、1,000 件を超えるときは読み直しの合図が届く | 結合 |
 | 画面のサーバーを作り直しても、ランナーの作業は続き、つなぎ直した画面に途中の記録が届く | 結合 |
 | ランナーが再起動すると、作業中・回答待ち・許可待ちだった会話は、前の状態を記録に残して止まった扱いになり、指示が届くまで動かない | 結合 |

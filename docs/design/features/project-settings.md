@@ -319,7 +319,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 | `timeline_report` | タイムラインの定期レポート |
 | `lesson_extract` | 教訓を拾う |
 | `lesson_consolidate` | 教訓をまとめる |
-| `improvement_files`、`improvement_edits`、`improvement_issue`、`improvement_criteria`、`improvement_check` | 改善案を作る |
+| `improvement_group`、`improvement_files`、`improvement_edits`、`improvement_reapply_files`、`improvement_reapply_edits`、`improvement_comment_files`、`improvement_comment_reply`、`improvement_failure_files`、`improvement_failure_reply`、`criteria_update` | 改善案を作る・反映の失敗を AI と直す |
 | `harness_diff` | ハーネスの差分の検査 |
 | 上のどれでもない値 | その他 |
 
@@ -504,7 +504,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 - `rateLimit` は利用枠の記録が無ければ `null`。記録があれば `status`、`resetsAt`、`observedAt` と `usingOverage` を返す。`usingOverage` は `overageStatus` が `allowed` か `allowed_warning` のときに真とする
 - `models` の各行には `provider`、`model`、`tokens5h`、`tokens7d` を入れる。値と順序は「プロバイダーとモデルの決め方」に従う。`model` はモデル ID の文字列か `null` である
 - `agents` の `total` は `conversations`・`subagents`・`appCalls` の和である。どちらの期間でも、各エージェントの `total` の合計と `models` の合計は一致する
-- `purposes` では「利用量」の表で「改善案を作る」に当たる 5 種類を `improvement`、「その他」を `other` とし、ほかは記録した用途の値を使う。直近 7 日のトークンが 0 の用途は返さない
+- `purposes` では「利用量」の表で「改善案を作る」に当たる用途を `improvement`、「その他」を `other` とし、ほかは記録した用途の値を使う。直近 7 日のトークンが 0 の用途は返さない
 - `projects` の `total` はそのプロジェクトの `conversations` の和である。各会話にはスレッドの分も含める
 - 直近 7 日のトークン数が 0 の組、エージェント、プロジェクト、会話の行は返さない
 
