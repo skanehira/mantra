@@ -1,88 +1,54 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ImprovementDetail, ImprovementItem } from "../../shared/api/improvements";
 import {
-  batchWords,
-  cardStatus,
-  cautions,
-  confirmText,
+  canOperateItem,
+  failureText,
   fileChange,
-  headline,
   kindWords,
-  operationNote,
-  rejectInput,
-  targetNames,
+  itemStateWords,
+  rangeText,
+  targetWords,
 } from "./improvement-words";
 
-const item: ImprovementItem = {
-  id: "i",
-  kind: "add",
-  target: "harness",
-  project: null,
-  title: "題",
-  repository: "owner/harness",
-  defaultBranch: "main",
-  headCommit: "abc1234def",
-  lessonStatement: "教訓",
-  evidenceCount: 2,
-  loosensVerification: false,
-  state: "open",
-  error: null,
-  regenerating: false,
-  createdAt: 1,
-};
-const detail = {
-  ...item,
-  body: "- 設計の差し戻しの割合: 10% → 30%",
-  justification: null,
-  repository: "owner/harness",
-  defaultBranch: "main",
-  headCommit: "abcdef0123",
-  appliedCommit: null,
-  lesson: {} as ImprovementDetail["lesson"],
-  files: [],
-  rejectReason: null,
-  rejectCategory: null,
-  rejectedBy: null,
-  duplicateOf: null,
-  revisionNote: null,
-  replacedBy: null,
-} satisfies ImprovementDetail;
-
-describe("一覧のカードの状態の文", () => {
-  it.each([
-    [
-      { state: "failed", error: "反映できませんでした: 衝突しました" },
-      "反映に失敗しました: 衝突しました",
-      "wait-strong",
-    ],
-    [
-      { state: "open", error: "作り直せませんでした: 期限切れ" },
-      "作り直しに失敗しました: 期限切れ",
-      "wait-strong",
-    ],
-    [{ state: "applying" }, "反映しています", "doing-strong"],
-    [{ state: "open" }, "レビュー待ち", "muted"],
-  ] as const)("%o は「%s」", (patch, text, tone) => {
-    expect(cardStatus({ ...item, ...patch })).toEqual({ text, tone });
-  });
-
-  it("操作の後に画面が覚えておく結果は、サーバーの状態より先に出す", () => {
-    expect(cardStatus(item, "regenerating")).toEqual({ text: "作り直しています", tone: "doing" });
-  });
-});
-
 describe("直す先と変え方の言葉", () => {
-  it("プロジェクトはカードに短い名前、詳細に長い名前とリポジトリを出す", () => {
-    expect(targetNames("project", { id: "p", name: "在庫" }, "在庫")).toEqual({
+  it("直す先ごとに、画面に出す名前とリポジトリを返す", () => {
+    const base = {
+      source: "lessons" as const,
+      repository: "owner/harness",
+      project: null,
+    };
+    expect(targetWords({ ...base, target: "harness" })).toEqual({
+      full: "AI の開発手順",
+      short: "AI の開発手順",
+      where: "ハーネス: owner/harness",
+      note: "ハーネス: owner/harness",
+    });
+    expect(targetWords({ ...base, target: "personal" }).full).toBe("あなたの共通の指示");
+    expect(
+      targetWords({
+        ...base,
+        target: "project",
+        project: { id: "p", name: "在庫" },
+        repository: "在庫",
+      }),
+    ).toEqual({
       full: "プロジェクト 在庫 の設計書・規約",
       short: "在庫 の設計書・規約",
       where: "在庫",
+      note: "在庫",
+    });
+    expect(targetWords({ ...base, source: "criteria", target: "app" })).toEqual({
+      full: "改善案を作る基準",
+      short: "改善案を作る基準",
+      where: "このアプリの docs/improvement-criteria.md",
+      note: "このアプリの docs/improvement-criteria.md",
     });
   });
 
   it.each([
     ["add", "wrong", "規約を直す"],
     ["add", "absent", "規約を足す"],
+    ["enforce", "not_followed", "規約を守られる形にする"],
+    ["praise", "none", "認められた進め方を書く"],
   ] as const)("%s で規約が %s なら %s", (kind, ruleStatus, name) => {
     expect(kindWords(kind, { ruleStatus, strength: "none" }).name).toBe(name);
   });
@@ -106,101 +72,29 @@ describe("直す先と変え方の言葉", () => {
       }),
     ).toBe("新しいファイル、追加 2 行");
   });
-});
 
-describe("題の下の文と気を付ける点", () => {
-  it("作り直しを送った後は、操作の節を出さずに作り直し中の文を出す", () => {
-    expect(headline(detail, true)).toEqual({
-      text: "作り直しています。できると一覧に出ます",
-      tone: "doing",
-      operations: false,
-    });
+  it("変更の単位の状態と操作できるかは、状態と返信中かの組で決まる", () => {
+    expect(itemStateWords("open")).toEqual({ text: "レビュー待ち", tone: "muted" });
+    expect(itemStateWords("adopted")).toEqual({ text: "採用済み", tone: "done" });
+    expect(itemStateWords("applying")).toEqual({ text: "反映しています", tone: "doing-strong" });
+    expect(canOperateItem({ state: "open", replying: false })).toBe(true);
+    expect(canOperateItem({ state: "adopted", replying: false })).toBe(true);
+    expect(canOperateItem({ state: "open", replying: true })).toBe(false);
+    expect(canOperateItem({ state: "applying", replying: false })).toBe(false);
+    expect(canOperateItem({ state: "rejected", replying: false })).toBe(false);
   });
 
-  it("反映済みは、反映したコミットの先頭 7 字を出す", () => {
-    expect(headline({ ...detail, state: "applied", appliedCommit: "1234567890" }, false).text).toBe(
-      "反映しました (コミット 1234567)",
-    );
-  });
-
-  it("反映の失敗と検証を緩める印を、決めた順に並べる", () => {
+  it("行範囲と失敗の文を組み立てる", () => {
+    expect(rangeText({ start: 58, end: 59 })).toBe("行 58〜59");
+    expect(rangeText({ start: 58, end: 58 })).toBe("行 58");
     expect(
-      cautions({
-        ...detail,
-        error: "反映できませんでした: push を拒まれました",
-        loosensVerification: true,
-        justification: "60 日で 0 件",
+      failureText({
+        repository: "owner/harness",
+        path: "a.md",
+        range: { start: 1, end: 2 },
+        itemId: "i",
+        reason: "push を拒まれました",
       }),
-    ).toEqual([
-      { title: "反映に失敗しました", text: "push を拒まれました" },
-      {
-        title: "検証を緩める変更を含みます",
-        text: "レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。",
-        extra: "AI が示した根拠: 60 日で 0 件",
-      },
-    ]);
-  });
-
-  it("反映済みで注意が残っていれば、手元の clone が古いことを出す", () => {
-    expect(cautions({ ...detail, state: "applied", error: "手元の clone が古い" })).toEqual([
-      { title: "手元の clone が古いままです", text: "手元の clone が古い" },
-    ]);
-  });
-
-  it("反映の確認と操作の下の文は、リポジトリと既定ブランチを出す", () => {
-    expect([confirmText(detail), operationNote(detail)]).toEqual([
-      "owner/harness の main ブランチへ「題」を commit・push しますか? 取り消せません。",
-      "反映すると、owner/harness の main ブランチへ直接 commit・push します。PR は作りません。",
-    ]);
-  });
-
-  it("却下の入力欄は理由を書くことを求める", () => {
-    expect(rejectInput).toEqual({
-      target: "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う",
-      allowEmpty: false,
-    });
-  });
-});
-
-describe("まとめた反映の帯と確認の言葉", () => {
-  const project = { id: "p", name: "在庫" };
-  it("直す先ごとの件数、リポジトリと既定ブランチごとの件数、検証を緩める案の件数を出す", () => {
-    const entries: ImprovementItem[] = [
-      { ...item, id: "a" },
-      { ...item, id: "b" },
-      {
-        ...item,
-        id: "c",
-        target: "project",
-        project,
-        repository: "在庫",
-        loosensVerification: true,
-      },
-      { ...item, id: "d", loosensVerification: true },
-      { ...item, id: "e", target: "personal", repository: "~/dotfiles", defaultBranch: "trunk" },
-    ];
-    expect(batchWords(entries)).toEqual({
-      heading: "5 件をチェックしています",
-      targets: "AI の開発手順 3 件、在庫 の設計書・規約 1 件、あなたの共通の指示 1 件",
-      apply: "チェックした 5 件を反映する",
-      question: "チェックした 5 件を commit・push しますか? 取り消せません。",
-      repositories: [
-        "owner/harness の main ブランチへ 3 件",
-        "在庫 の main ブランチへ 1 件",
-        "~/dotfiles の trunk ブランチへ 1 件",
-      ],
-      loosens: "検証を緩める変更を含む案が 2 件あります",
-    });
-  });
-
-  it("検証を緩める案が無ければ、その行を出さない", () => {
-    expect(batchWords([item])).toEqual({
-      heading: "1 件をチェックしています",
-      targets: "AI の開発手順 1 件",
-      apply: "チェックした 1 件を反映する",
-      question: "チェックした 1 件を commit・push しますか? 取り消せません。",
-      repositories: ["owner/harness の main ブランチへ 1 件"],
-      loosens: null,
-    });
+    ).toBe("push を拒まれました — owner/harness の a.md — 行 1〜2");
   });
 });

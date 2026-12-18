@@ -38,7 +38,7 @@ it.each([
   },
 );
 
-it.each(["open", "applying", "failed"])("改善案が %s なら却下後も提案中にする", (state) => {
+it.each(["open", "applying"])("改善案が %s なら却下後も提案中にする", (state) => {
   expect(lessonStatus({ ...lesson, dismissedAt: 1 }, [first], [proposal(state)])).toBe("proposed");
 });
 

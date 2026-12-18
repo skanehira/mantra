@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { afterEach, beforeEach } from "vite-plus/test";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,11 +17,14 @@ import { WsHub } from "../../server/ws-hub";
 import { testEnvironment } from "../directories";
 import { FakeGit } from "../fake-git";
 import { registeredCommands, type RegisteredCommand } from "../registered-commands";
+import { defaultCriteria } from "../../runner/modules/flow/domain/improvements";
+import type { ImprovementGitHub } from "../../runner/modules/flow/domain/improvement-github-port";
 
 export function flowFixture(
   script: AgentScript = { rules: [], fallback: [{ hold: true }] },
   options: {
     commands?: (git: FakeGit) => Record<string, RegisteredCommand>;
+    improvementGithub?: ImprovementGitHub;
   } = {},
 ) {
   let fake = new FakeGit();
@@ -44,11 +48,15 @@ export function flowFixture(
       randomUUID,
       options.commands ? registeredCommands(options.commands(fake)) : undefined,
     );
+    const appRepository = join(home, "app");
+    fake.init(appRepository, { files: { "docs/improvement-criteria.md": defaultCriteria } });
     runner = await startRunnerApp({
       lessonGroupSize,
       database: runnerDatabase,
       environment: testEnvironment(home),
       agent,
+      appRepository,
+      improvementGithub: options.improvementGithub,
       git: () => fake.runnerPorts(),
       clock: {
         now: () => time,

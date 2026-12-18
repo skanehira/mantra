@@ -1,23 +1,23 @@
 import { z } from "zod";
 import { lessonsResponse } from "./lessons";
 
+export const improvementSources = z.enum(["lessons", "criteria"]);
+export type ImprovementSource = z.infer<typeof improvementSources>;
+export const improvementTargets = z.enum(["harness", "personal", "project", "app"]);
+export type ImprovementTarget = z.infer<typeof improvementTargets>;
+export const improvementStates = z.enum(["open", "applying", "applied", "rejected"]);
+export type ImprovementState = z.infer<typeof improvementStates>;
+export const improvementItemStates = z.enum(["open", "adopted", "rejected", "applying", "applied"]);
+export type ImprovementItemState = z.infer<typeof improvementItemStates>;
 export const improvementKinds = z.enum(["add", "enforce", "strengthen", "praise"]);
 export type ImprovementKind = z.infer<typeof improvementKinds>;
-export const improvementStates = z.enum([
-  "open",
-  "applying",
-  "applied",
-  "failed",
-  "rejected",
-  "superseded",
-]);
-export type ImprovementState = z.infer<typeof improvementStates>;
-export const improvementTargets = z.enum(["harness", "personal", "project"]);
-export type ImprovementTarget = z.infer<typeof improvementTargets>;
-export const improvementStages = z.enum(["extract", "consolidate", "propose"]);
-export type ImprovementStage = z.infer<typeof improvementStages>;
-export const rejectCategories = z.enum(["duplicate", "project_specific", "rule_exists"]);
-export type RejectCategory = z.infer<typeof rejectCategories>;
+export const improvementSkipReasons = z.enum(["duplicate", "project_specific", "rule_exists"]);
+export type ImprovementSkipReason = z.infer<typeof improvementSkipReasons>;
+export const commentAuthors = z.enum(["developer", "ai"]);
+export type CommentAuthor = z.infer<typeof commentAuthors>;
+export const applyRunStates = z.enum(["applying", "done", "failed"]);
+export type ApplyRunState = z.infer<typeof applyRunStates>;
+
 const filePath = z.string().trim().min(1);
 export const improvementEditSchema = z.discriminatedUnion("op", [
   z.strictObject({
@@ -30,24 +30,42 @@ export const improvementEditSchema = z.discriminatedUnion("op", [
   z.strictObject({ path: filePath, op: z.literal("delete") }),
 ]);
 export type ImprovementEdit = z.infer<typeof improvementEditSchema>;
+
+export const maxTitleLength = 72;
+export const maxBodyLength = 1000;
+export const maxRejectReasonLength = 500;
+export const maxMessageLength = 2000;
+
+const titleText = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((text) => Array.from(text).length <= maxTitleLength, "題は 72 文字までにしてください。");
+const bodyText = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (text) => Array.from(text).length <= maxBodyLength,
+    "本文は 1,000 文字までにしてください。",
+  );
+const messageText = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((text) => Array.from(text).length <= maxMessageLength, "2,000 文字までにしてください。");
+
 export const improvementProposalSchema = z.strictObject({
-  title: z
-    .string()
-    .trim()
-    .min(1)
-    .refine((text) => Array.from(text).length <= 72, "題は 72 文字までにしてください。"),
-  body: z
-    .string()
-    .trim()
-    .min(1)
-    .refine((text) => Array.from(text).length <= 1000, "本文は 1,000 文字までにしてください。"),
+  title: titleText,
+  body: bodyText,
   loosensVerification: z.boolean(),
   justification: z.string().trim().min(1).nullable(),
   edits: z.array(improvementEditSchema).min(1),
 });
 export type ImprovementProposal = z.infer<typeof improvementProposalSchema>;
+
 export const improvementSkipSchema = z.strictObject({
-  skip: rejectCategories,
+  skip: improvementSkipReasons,
   duplicateOf: z.string().nullable(),
   path: z.string().nullable(),
   reason: z
@@ -57,10 +75,67 @@ export const improvementSkipSchema = z.strictObject({
     .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。"),
 });
 export type ImprovementSkip = z.infer<typeof improvementSkipSchema>;
-export const improvementCheckSchema = z.union([
-  z.strictObject({ keep: z.literal(true) }),
-  improvementSkipSchema,
+
+export const improvementGroupActionSchema = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("attach"),
+    lessons: z.array(z.string().min(1)).min(1),
+    improvement: z.string().min(1),
+  }),
+  z.strictObject({ op: z.literal("create"), lessons: z.array(z.string().min(1)).min(1) }),
+  z.strictObject({
+    op: z.literal("skip"),
+    lesson: z.string().min(1),
+    skip: improvementSkipReasons,
+    duplicateOf: z.string().nullable(),
+    path: z.string().nullable(),
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。"),
+  }),
 ]);
+export type ImprovementGroupAction = z.infer<typeof improvementGroupActionSchema>;
+
+export const editOutcomeSchema = z.object({
+  title: titleText.nullable(),
+  body: bodyText.nullable(),
+  loosensVerification: z.boolean(),
+  justification: z.string().trim().min(1).nullable(),
+  edits: z.array(improvementEditSchema).nullable(),
+});
+export type EditOutcome = z.infer<typeof editOutcomeSchema>;
+
+export const commentReplySchema = z.strictObject({
+  reply: messageText,
+  edits: z.array(improvementEditSchema).nullable(),
+  title: titleText.nullable(),
+  body: bodyText.nullable(),
+  loosensVerification: z.boolean(),
+  justification: z.string().trim().min(1).nullable(),
+});
+export type CommentReply = z.infer<typeof commentReplySchema>;
+
+export const reapplyOutcomeSchema = z.strictObject({
+  comment: messageText,
+  loosensVerification: z.boolean(),
+  justification: z.string().trim().min(1).nullable(),
+  edits: z.array(improvementEditSchema).min(1),
+});
+export type ReapplyOutcome = z.infer<typeof reapplyOutcomeSchema>;
+
+export const criteriaOutcomeSchema = z.union([
+  z.strictObject({ change: z.literal(false) }),
+  z.strictObject({
+    change: z.literal(true),
+    title: titleText,
+    body: bodyText,
+    edits: z.array(improvementEditSchema).min(1),
+  }),
+]);
+export type CriteriaOutcome = z.infer<typeof criteriaOutcomeSchema>;
+
 export const improvementFileSelectionSchema = z.array(z.string());
 export const diffFileSchema = z.object({
   path: z.string(),
@@ -85,6 +160,101 @@ export const diffFileSchema = z.object({
 });
 export type DiffFile = z.infer<typeof diffFileSchema>;
 
+export const improvementCommentSchema = z.object({
+  id: z.string(),
+  author: commentAuthors,
+  body: z.string(),
+  changedDiff: z.boolean(),
+  failed: z.boolean(),
+  createdAt: z.number(),
+});
+export type ImprovementComment = z.infer<typeof improvementCommentSchema>;
+
+export const improvementJudgmentSchema = z.object({
+  improvementId: z.string(),
+  title: z.string(),
+  reason: z.string(),
+  rejectedAt: z.number(),
+});
+export type ImprovementJudgment = z.infer<typeof improvementJudgmentSchema>;
+
+export const lineRangeSchema = z.object({ start: z.number().int(), end: z.number().int() });
+export type LineRange = z.infer<typeof lineRangeSchema>;
+
+export const improvementFailureSchema = z.object({
+  repository: z.string(),
+  path: z.string().nullable(),
+  range: lineRangeSchema.nullable(),
+  itemId: z.string().nullable(),
+  reason: z.string(),
+});
+export type ImprovementFailure = z.infer<typeof improvementFailureSchema>;
+
+export const improvementItemViewSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  state: improvementItemStates,
+  conflictResolved: z.boolean(),
+  replying: z.boolean(),
+  rejectReason: z.string().nullable(),
+  error: z.string().nullable(),
+  range: lineRangeSchema,
+  loosensVerification: z.boolean(),
+  justification: z.string().nullable(),
+  why: z.string(),
+  cautions: z.array(z.tuple([z.string(), z.string()])),
+  diff: diffFileSchema,
+  comments: z.array(improvementCommentSchema),
+});
+export type ImprovementItemView = z.infer<typeof improvementItemViewSchema>;
+
+export const improvementLessonSchema = lessonsResponse.shape.lessons.element.extend({
+  improvementKind: improvementKinds,
+});
+export type ImprovementLesson = z.infer<typeof improvementLessonSchema>;
+
+export const improvementSchema = z.object({
+  id: z.string(),
+  source: improvementSources,
+  target: improvementTargets,
+  project: z.object({ id: z.string(), name: z.string() }).nullable(),
+  title: z.string(),
+  body: z.string(),
+  justification: z.string().nullable(),
+  repository: z.string(),
+  repositoryPath: z.string(),
+  defaultBranch: z.string(),
+  branch: z.string(),
+  baseCommit: z.string(),
+  headCommit: z.string(),
+  state: improvementStates,
+  loosensVerification: z.boolean(),
+  createdAt: z.number(),
+  appliedCommit: z.string().nullable(),
+  lessons: z.array(improvementLessonSchema),
+  judgments: z.array(improvementJudgmentSchema),
+  items: z.array(improvementItemViewSchema),
+});
+export type Improvement = z.infer<typeof improvementSchema>;
+export type ImprovementDetail = Improvement;
+
+export const lastApplySchema = z.object({
+  id: z.string(),
+  state: applyRunStates,
+  appliedCount: z.number().int(),
+  failures: z.array(improvementFailureSchema),
+  messages: z.array(improvementCommentSchema),
+  createdAt: z.number(),
+  finishedAt: z.number().nullable(),
+});
+export type LastApply = z.infer<typeof lastApplySchema>;
+
+export const improvementsResponseSchema = z.object({
+  improvements: z.array(improvementSchema),
+  lastApply: lastApplySchema.nullable(),
+});
+export type ImprovementsResponse = z.infer<typeof improvementsResponseSchema>;
+
 export const improvementsQuerySchema = z.object({
   state: z
     .string()
@@ -93,74 +263,66 @@ export const improvementsQuerySchema = z.object({
     .optional(),
 });
 
-export const improvementItemSchema = z.object({
-  id: z.string(),
-  kind: improvementKinds,
-  target: improvementTargets,
-  project: z.object({ id: z.string(), name: z.string() }).nullable(),
-  title: z.string(),
-  repository: z.string().nullable(),
-  defaultBranch: z.string().nullable(),
-  headCommit: z.string().nullable(),
-  lessonStatement: z.string().nullable(),
-  evidenceCount: z.number().int(),
-  loosensVerification: z.boolean(),
-  state: improvementStates,
-  error: z.string().nullable(),
-  regenerating: z.boolean(),
-  createdAt: z.number(),
-});
-export type ImprovementItem = z.infer<typeof improvementItemSchema>;
-export const improvementsResponseSchema = z.object({
-  improvements: z.array(improvementItemSchema),
-});
-
-export const improvementDetailSchema = improvementItemSchema.extend({
-  body: z.string(),
-  justification: z.string().nullable(),
-  appliedCommit: z.string().nullable(),
-  lesson: lessonsResponse.shape.lessons.element.nullable(),
-  files: z.array(diffFileSchema),
-  rejectReason: z.string().nullable(),
-  rejectCategory: rejectCategories.nullable(),
-  rejectedBy: z.enum(["developer", "ai"]).nullable(),
-  duplicateOf: z.object({ id: z.string(), title: z.string() }).nullable(),
-  revisionNote: z.string().nullable(),
-  replacedBy: z.string().nullable(),
-});
-export type ImprovementDetail = z.infer<typeof improvementDetailSchema>;
-
-export const applyImprovementSchema = z.object({ headCommit: z.string().min(1).nullable() });
-export const maxApplyItems = 100;
-export const applyImprovementsSchema = z.object({
+export const adoptImprovementItemSchema = z.strictObject({ adopted: z.boolean() });
+export const rejectImprovementItemSchema = z.strictObject({ reason: z.string() });
+export const commentImprovementItemSchema = z.strictObject({ body: z.string() });
+export const failureMessageSchema = z.strictObject({ body: z.string() });
+export const applyImprovementsSchema = z.strictObject({
   items: z
-    .array(z.object({ id: z.string().min(1), headCommit: z.string().min(1) }))
-    .min(1)
-    .max(maxApplyItems)
-    .refine((items) => new Set(items.map((item) => item.id)).size === items.length),
+    .array(z.strictObject({ itemId: z.string().min(1), headCommit: z.string().min(1) }))
+    .min(1),
+  retryRunId: z.string().min(1).optional(),
 });
-export const rejectImprovementSchema = z.object({ reason: z.string().nullable() });
+export type ApplyImprovementsInput = z.infer<typeof applyImprovementsSchema>;
 
-export function rejectReasonFor(body: unknown): { reason: string } | { error: string } {
-  const parsed = rejectImprovementSchema.safeParse(body);
-  if (!parsed.success) return { error: "却下の理由を文で書いてください。" };
-  const { reason } = parsed.data;
-  if (reason !== null && Array.from(reason).length > 500)
-    return { error: "却下の理由は 500 文字までにしてください。" };
-  if (reason === null || reason.trim() === "") return { error: "却下の理由を書いてください。" };
-  return { reason };
+export function validatedItemText(
+  body: unknown,
+  field: "reason" | "body",
+): { value: string } | { error: string } {
+  const parsed = (
+    field === "reason" ? rejectImprovementItemSchema : commentImprovementItemSchema
+  ).safeParse(body);
+  if (!parsed.success) return { error: "本文を文で書いてください。" };
+  const raw = "reason" in parsed.data ? parsed.data.reason : parsed.data.body;
+  const max = field === "reason" ? maxRejectReasonLength : maxMessageLength;
+  if (raw.trim() === "")
+    return {
+      error: field === "reason" ? "却下の理由を書いてください。" : "コメントを書いてください。",
+    };
+  if (Array.from(raw).length > max)
+    return {
+      error:
+        field === "reason"
+          ? "却下の理由は 500 文字までにしてください。"
+          : "コメントは 2,000 文字までにしてください。",
+    };
+  return { value: raw };
 }
-export const regenerateImprovementSchema = z.object({
-  note: z.string().refine((text) => text.trim().length > 0 && Array.from(text).length <= 2000),
-});
 
 export const improvementErrors = {
   notFound: { code: "not_found", message: "改善案が見つかりません。" },
+  itemNotFound: { code: "not_found", message: "変更の単位が見つかりません。" },
+  runNotFound: { code: "not_found", message: "反映の回が見つかりません。" },
   changed: {
     code: "conflict",
-    message: "改善案が変わりました。読み直して、もう一度確かめてください。",
+    message: "改善案が変わりました。読み直して、もう一度確かめてください",
   },
-  regenerating: { code: "conflict", message: "作り直しています。できるまで待ってください" },
+  replying: {
+    code: "conflict",
+    message: "AI が返信しています。終わるまで待ってください",
+  },
+  applying: {
+    code: "conflict",
+    message: "変更を反映しています。終わるまで待ってください",
+  },
+  applyRunning: {
+    code: "conflict",
+    message: "反映しています。終わるまで待ってください",
+  },
+  removedProject: {
+    code: "conflict",
+    message: "直す先のプロジェクトの登録を解除しています。",
+  },
   roundRunning: {
     code: "conflict",
     message: "回が動いています。終わってから、もう一度始めてください",
@@ -169,8 +331,6 @@ export const improvementErrors = {
     code: "conflict",
     message: "改善を止めています。設定の画面で動かしてから始めてください",
   },
+  itemUnavailable: { code: "conflict", message: "この変更の単位は操作できません。" },
+  runNotFailed: { code: "conflict", message: "失敗した反映ではありません。" },
 } as const;
-
-export function duplicateOfReason(reason: string | null) {
-  return reason?.match(/\(重複の相手: ([^)]+)\)$/)?.[1] ?? null;
-}

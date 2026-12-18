@@ -90,8 +90,7 @@ const expectedColumns: Record<string, string[]> = {
   ],
   improvements: [
     "id",
-    "lesson_id",
-    "kind",
+    "source",
     "target",
     "project_id",
     "repository_path",
@@ -103,21 +102,45 @@ const expectedColumns: Record<string, string[]> = {
     "body",
     "loosens_verification",
     "justification",
-    "stage",
+    "judgments",
     "state",
     "applied_commit",
     "applied_at",
-    "strength",
-    "reject_reason",
-    "reject_category",
-    "rejected_by",
-    "checked",
-    "revision_note",
-    "replaced_by",
-    "error",
-    "regenerating_since",
     "created_at",
     "updated_at",
+  ],
+  improvement_lessons: ["improvement_id", "lesson_id"],
+  improvement_items: [
+    "id",
+    "improvement_id",
+    "path",
+    "state",
+    "reject_reason",
+    "replying_since",
+    "conflict_resolved",
+    "error",
+    "created_at",
+    "updated_at",
+  ],
+  improvement_comments: ["id", "item_id", "author", "body", "changed_diff", "failed", "created_at"],
+  improvement_apply_runs: [
+    "id",
+    "thread_id",
+    "state",
+    "item_ids",
+    "failures",
+    "applied_count",
+    "created_at",
+    "finished_at",
+  ],
+  improvement_failure_messages: [
+    "id",
+    "thread_id",
+    "author",
+    "body",
+    "changed_diff",
+    "failed",
+    "created_at",
   ],
   workspaces: ["id", "name", "created_at"],
   projects: [
@@ -408,31 +431,52 @@ it("CLI の引き継ぎを足す移行後も、既存の会話と worktree は�
   }
 });
 
-it("issue の下書きの列を足す移行後、既存の改善案は見直しの対象になり、却下の行は開発者の却下になって、新しい行は確かめ済みで入る", () => {
+it("改善案を変更セットとコメントに合わせる移行で、AI が除外した行と作り直した行を消し、教訓の対応を写して古い列を消す", () => {
   const sqlite = new Database(":memory:");
   try {
-    applyMigrations(sqlite, migrations.slice(0, 27))._unsafeUnwrap();
+    applyMigrations(sqlite, migrations.slice(0, 28))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO lessons (id, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, created_at, updated_at)
+      VALUES ('l', 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 1, 1);
+    `);
     const insert = sqlite.prepare(
-      "INSERT INTO improvements (id, lesson_id, kind, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, created_at, updated_at) VALUES (?, 'l', 'add', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, ?, 1, 1)",
+      "INSERT INTO improvements (id, lesson_id, kind, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, rejected_by, created_at, updated_at) VALUES (?, 'l', 'add', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, ?, ?, 1, 1)",
     );
-    insert.run("open", "open");
-    insert.run("rejected", "rejected");
+    insert.run("open", "open", null);
+    insert.run("rejected", "rejected", "developer");
+    insert.run("ai-rejected", "rejected", "ai");
+    insert.run("superseded", "superseded", null);
     applyMigrations(sqlite, migrations)._unsafeUnwrap();
-    sqlite
-      .prepare(
-        "INSERT INTO improvements (id, kind, target, title, body, loosens_verification, state, created_at, updated_at) VALUES ('new', 'criteria', 'sukuna', 't', 'b', 0, 'open', 2, 2)",
-      )
-      .run();
-
     expect(
       sqlite
-        .prepare("SELECT id, checked, rejected_by, head_commit FROM improvements ORDER BY id")
+        .prepare("SELECT id, source, target, state, head_commit FROM improvements ORDER BY id")
         .all(),
     ).toEqual([
-      { id: "new", checked: 1, rejected_by: null, head_commit: null },
-      { id: "open", checked: 0, rejected_by: null, head_commit: "c2" },
-      { id: "rejected", checked: 0, rejected_by: "developer", head_commit: "c2" },
+      { id: "open", source: "lessons", target: "harness", state: "open", head_commit: "c2" },
+      {
+        id: "rejected",
+        source: "lessons",
+        target: "harness",
+        state: "rejected",
+        head_commit: "c2",
+      },
     ]);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT improvement_id, lesson_id FROM improvement_lessons ORDER BY improvement_id",
+        )
+        .all(),
+    ).toEqual([
+      { improvement_id: "open", lesson_id: "l" },
+      { improvement_id: "rejected", lesson_id: "l" },
+    ]);
+    expect(
+      sqlite
+        .prepare("SELECT name FROM pragma_table_info('improvements')")
+        .all()
+        .map((row) => (row as { name: string }).name),
+    ).not.toEqual(expect.arrayContaining(["lesson_id", "kind", "checked", "rejected_by"]));
   } finally {
     sqlite.close();
   }

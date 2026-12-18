@@ -166,10 +166,11 @@ function ImprovementsLink({
   link: Record<string, unknown>;
   motion: TreeMotion;
 }) {
-  const { items, round } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { data, round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
-  const count = reviewCount(items ?? []);
-  const work = improvementWork(round?.state ?? null, items ?? []);
+  const items = data?.improvements ?? [];
+  const count = reviewCount(items);
+  const work = improvementWork(round?.state ?? null, items);
   const chip = count > 0 ? <span className="ml-auto text-accent">{count}</span> : null;
   const label = [
     "改善案",

@@ -21,7 +21,6 @@ type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
     targets: RecordedLesson[],
     round: NonNullable<LessonDependencies["round"]>,
     step: StepProgress,
-    review: boolean,
   ): Promise<string | null>;
   groupSize?: number;
 };
@@ -164,8 +163,7 @@ export function createLessonRound(options: Dependencies) {
         .lessons()
         .filter((lesson) => (!urgent || touched.has(lesson.id)) && isImprovementTarget(lesson));
       state.lastError =
-        (await options.propose(targets, deps.round, stepProgress("propose"), !urgent)) ??
-        state.lastError;
+        (await options.propose(targets, deps.round, stepProgress("propose"))) ?? state.lastError;
     } catch {
       state.lastError = "教訓をまとめられませんでした。次の回でやり直します。";
     } finally {
@@ -174,6 +172,7 @@ export function createLessonRound(options: Dependencies) {
       progress = null;
       write({
         ...state,
+        criteriaCheckedAt: repo.state().criteriaCheckedAt,
         lastFinishedAt: clock.now(),
         running: false,
         lastError: state.lastError?.split(/\r?\n/)[0] ?? null,

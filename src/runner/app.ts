@@ -4,7 +4,12 @@ import { createImprovementRepository } from "./modules/flow/adapter/improvement-
 import { createImprovementGit } from "./modules/flow/adapter/improvement-git";
 import { createImprovementHandler } from "./modules/flow/adapter/improvement-handler";
 import { createImprovementProposals } from "./modules/flow/usecase/improvement-proposals";
-import { createImprovementOperations } from "./modules/flow/usecase/apply-improvement";
+import { createImprovementApply } from "./modules/flow/usecase/apply-improvement";
+import { createImprovementComments } from "./modules/flow/usecase/improvement-comments";
+import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
+import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
+import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
+import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
 import { createTimelineMcp } from "./modules/conversation/adapter/timeline-mcp";
 import { registerTimelineTools } from "./modules/conversation/adapter/timeline-tools";
@@ -108,6 +113,8 @@ export async function startRunnerApp(options: {
   appBin?: string;
   git?: () => RunnerGitPorts;
   harnessGit?: HarnessGit;
+  improvementGithub?: ReturnType<typeof createImprovementGitHub>;
+  appRepository?: string;
   lessonGroupSize?: number;
 }) {
   const { environment: env, database, log } = options;
@@ -316,8 +323,8 @@ export async function startRunnerApp(options: {
       instructions: lessonInstructions,
       changed: () => changes.publish({ kind: "improvement_state" }),
       log: lessonLog,
-      propose: (targets, round, step, review) =>
-        proposals?.propose(targets, round, step, review) ?? Promise.resolve(null),
+      propose: (targets, round, step) =>
+        proposals?.propose(targets, round, step) ?? Promise.resolve(null),
       groupSize: options.lessonGroupSize,
     });
     const taskCategories = createTaskCategoryClassifier({
@@ -405,7 +412,6 @@ export async function startRunnerApp(options: {
           ...(signal.reason === "api_error" && signal.detail ? { error: signal.detail } : {}),
         });
     });
-    const gh = createGhRunner(env.ghScript);
     const git = options.git?.() ?? createRunnerGitPorts();
     const improvementGit =
       git.improvement ??
@@ -414,30 +420,76 @@ export async function startRunnerApp(options: {
         home: homedir(),
         stop: improvementStop.signal,
       });
+    const appRepository = options.appRepository ?? process.cwd();
+    const gh = createGhRunner(env.ghScript);
+    const improvementGithub = options.improvementGithub ?? createImprovementGitHub(gh);
+    const improvementQueue = createImprovementQueue((message, error) =>
+      log({ level: "error", component: "runner.improvements", message, error }),
+    );
+    const improvementAsk = {
+      repo: lessonRepo,
+      clock,
+      agent,
+      log: lessonLog,
+      shutdown: improvementStop.signal,
+    };
     proposals = createImprovementProposals({
-      lessons: {
-        repo: lessonRepo,
-        clock,
-        agent,
-        log: lessonLog,
-        shutdown: improvementStop.signal,
-      },
+      lessons: improvementAsk,
       improvements: improvementRepo,
       git: improvementGit,
       id: ulid,
       state: env.directories.state,
+      appRepository,
+      changed: improvementChanged,
+      stateChanged: () => changes.publish({ kind: "improvement_state" }),
+    });
+    const improvementItems = createImprovementItems({
+      repo: improvementRepo,
+      now: () => clock.now(),
       changed: improvementChanged,
     });
-    const improvementOps = createImprovementOperations({
+    const improvementComments = createImprovementComments({
       repo: improvementRepo,
       git: improvementGit,
+      ask: improvementAsk,
+      queue: improvementQueue,
+      id: ulid,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      state: env.directories.state,
+      appRepository,
+    });
+    const improvementFailureChat = createImprovementFailureChat({
+      repo: improvementRepo,
+      git: improvementGit,
+      ask: improvementAsk,
+      queue: improvementQueue,
+      id: ulid,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      state: env.directories.state,
+      appRepository,
+    });
+    const sleep = (milliseconds: number) =>
+      new Promise<void>((resolve) => {
+        clock.setTimeout(() => resolve(), milliseconds);
+      });
+    const improvementOps = createImprovementApply({
+      repo: improvementRepo,
+      git: improvementGit,
+      github: improvementGithub,
+      ask: improvementAsk,
+      queue: improvementQueue,
+      id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       refreshHarness: () => harness.refresh(),
-      regenerate: (row, note) => proposals!.regenerate(row, note),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
+      state: env.directories.state,
+      appRepository,
+      sleep,
     });
     const restoringActivity = createWorktreeActivity(database.directories.state);
     const fetchDeadline = () => AbortSignal.timeout(5_000);
@@ -579,7 +631,9 @@ export async function startRunnerApp(options: {
         refreshHarnessAndWait: harness.refreshAndWait,
         improvements: createImprovementHandler({
           operations: improvementOps,
-          kindOf: (id) => improvementRepo.get(id)?.kind ?? null,
+          items: improvementItems,
+          comments: improvementComments,
+          failureChat: improvementFailureChat,
           enabled: () => lessonRepo.enabled(),
           manual: () => lessons.manual(),
         }),
@@ -595,7 +649,13 @@ export async function startRunnerApp(options: {
       harness,
       lessons,
       taskCategories,
-      improvements: improvementOps,
+      improvements: {
+        ...improvementOps,
+        async recover() {
+          improvementFailureChat.recover();
+          await improvementOps.recover();
+        },
+      },
       shutdown: async () => {
         socket.stopAccepting();
         pullRequests.stop();

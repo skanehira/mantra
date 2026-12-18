@@ -1,212 +1,210 @@
-import { fc } from "@fast-check/vitest";
-import { expect, it } from "vite-plus/test";
+import { fc, test } from "@fast-check/vitest";
+import { expect } from "vite-plus/test";
 import {
   confirmTransition,
-  elsewhereMessage,
-  excludedMessage,
-  regeneratedMessage,
-  staleMessage,
+  initialConfirm,
   type ConfirmEffect,
   type ConfirmEvent,
   type ConfirmState,
 } from "./apply-confirm";
 
-type Kind = ConfirmState["kind"];
-type Model = { kind: Kind; issued: number };
-type Expected = { kind: Kind; effects: ConfirmEffect[] };
-const rows = new Set<string>();
-
-function table(model: Model, event: ConfirmEvent): Expected {
-  const same = { kind: model.kind, effects: [] };
-  const key = (name: string) => rows.add(`${model.kind}:${name}`);
+function expected(
+  state: ConfirmState,
+  event: ConfirmEvent,
+): { state: ConfirmState; effects: ConfirmEffect[] } {
+  const status = state.status;
   switch (event.type) {
     case "open":
-      key("open");
-      return { kind: "idle", effects: [] };
-    case "reopen":
-      key("reopen");
-      return { kind: "idle", effects: [] };
-    case "back":
-      key("back");
-      return { kind: "idle", effects: [] };
-    case "send":
-      key("send");
-      if (model.kind === "idle")
-        return { kind: "confirming", effects: [{ type: "focus", target: "no" }] };
-      if (model.kind === "confirming")
-        return {
-          kind: "sending",
-          effects: [{ type: "request", request: model.issued + 1, headCommit: event.headCommit }],
-        };
-      return same;
-    case "close":
-      key("close");
-      if (model.kind !== "confirming") return same;
-      return { kind: "idle", effects: event.focusLeft ? [] : [{ type: "focus", target: "apply" }] };
-    case "response": {
-      const current = model.kind === "sending" && event.request === model.issued;
-      key(current ? "response" : "staleResponse");
-      return current ? { kind: "idle", effects: [{ type: "reload" }] } : same;
-    }
-    case "failure": {
-      const current = model.kind === "sending" && event.request === model.issued;
-      key(current ? "failure" : "staleFailure");
-      if (!current) return same;
+      if (status === "idle") return { state, effects: [{ type: "reload" }] };
+      if (status === "confirming") return { state: initialConfirm, effects: [{ type: "reload" }] };
       return {
-        kind: "idle",
-        effects:
-          event.status === 409
-            ? [{ type: "message", text: staleMessage }, { type: "reload" }]
-            : [{ type: "message", text: event.message }],
+        state: initialConfirm,
+        effects: [{ type: "detach" }, { type: "reload" }],
       };
-    }
-    case "leave":
-      key("leave");
-      return { kind: "idle", effects: [] };
-    case "external":
-      key("external");
-      if (model.kind !== "confirming") return same;
-      if (!["open", "failed"].includes(event.state))
-        return {
-          kind: "idle",
-          effects: [
-            {
-              type: "message",
-              text:
-                event.state === "rejected" && event.rejectedBy === "ai"
-                  ? excludedMessage
-                  : elsewhereMessage,
-            },
-          ],
-        };
-      if (event.headCommit !== event.shownHead)
-        return { kind: "idle", effects: [{ type: "message", text: regeneratedMessage }] };
-      return same;
-    case "tick":
+    case "reopen":
+      return {
+        state: initialConfirm,
+        effects: [
+          ...(status === "sending" ? [{ type: "detach" as const }] : []),
+          { type: "reload" as const },
+        ],
+      };
+    case "close":
+      if (status !== "confirming") return { state, effects: [] };
+      return {
+        state: initialConfirm,
+        effects: event.focusOutside ? [] : [{ type: "focus", target: "apply" }],
+      };
+    case "request":
+      if (status === "idle") {
+        if (event.adoptedCount < 1) return { state, effects: [] };
+        return { state: { status: "confirming" }, effects: [{ type: "focus", target: "no" }] };
+      }
+      if (status === "confirming")
+        return { state: { status: "sending" }, effects: [{ type: "send" }] };
+      return { state, effects: [] };
+    case "response":
+      if (status !== "sending") return { state, effects: [] };
+      return {
+        state: initialConfirm,
+        effects:
+          event.status === 202
+            ? [{ type: "reload" }, { type: "message", text: "反映しています" }]
+            : [],
+      };
+    case "failure":
+      if (status !== "sending") return { state, effects: [] };
+      return {
+        state: initialConfirm,
+        effects: [
+          { type: "error", text: event.message },
+          ...(event.status === 409 ? [{ type: "reload" as const }] : []),
+        ],
+      };
+    case "leaveScreen":
+    case "historyBack":
+      return {
+        state: initialConfirm,
+        effects: status === "sending" ? [{ type: "detach" }] : [],
+      };
+    case "externalUpdate":
+      if (status === "idle") return { state, effects: [{ type: "reload" }] };
+      if (status === "sending") return { state, effects: [{ type: "reload" }] };
+      {
+        const effects: ConfirmEffect[] = [{ type: "reload" }];
+        if (event.replyingOrApplyingAdded) effects.push({ type: "disableOperations" });
+        if (event.adoptedChanged || event.headCommitChanged) {
+          effects.push({ type: "message", text: "採用した変更が変わりました" });
+          return { state: initialConfirm, effects };
+        }
+        return { state, effects };
+      }
+    case "time":
     case "resize":
     case "hidden":
-      key(event.type);
-      return same;
+    case "delete":
+      return { state, effects: [] };
   }
 }
 
-type Which = "current" | "stale";
-type Step =
-  | Exclude<ConfirmEvent, { type: "response" } | { type: "failure" }>
-  | { type: "response"; which: Which }
-  | { type: "failure"; which: Which; status: number };
-const resolve = (step: Step, issued: number): ConfirmEvent => {
-  if (step.type !== "response" && step.type !== "failure") return step;
-  const request = step.which === "current" ? issued : issued - 1;
-  return step.type === "response"
-    ? { type: "response", request }
-    : { type: "failure", request, status: step.status, message: "失敗" };
-};
-const which = fc.constantFrom<Which>("current", "stale");
-const event: fc.Arbitrary<Step> = fc.oneof(
-  fc.constant({ type: "open" as const }),
-  fc.constant({ type: "reopen" as const }),
-  fc.constant({ type: "back" as const }),
-  fc.constant({ type: "leave" as const }),
-  fc.constant({ type: "tick" as const }),
-  fc.constant({ type: "resize" as const }),
-  fc.constant({ type: "hidden" as const }),
-  fc.constantFrom("c1", "c2", null).map((headCommit) => ({ type: "send" as const, headCommit })),
-  fc.boolean().map((focusLeft) => ({ type: "close" as const, focusLeft })),
-  which.map((current) => ({ type: "response" as const, which: current })),
-  fc
-    .tuple(which, fc.constantFrom(409, 500, 503))
-    .map(([current, status]) => ({ type: "failure" as const, which: current, status })),
-  fc
-    .tuple(
-      fc.constantFrom("open", "failed", "applying", "applied", "rejected", "superseded"),
-      fc.constantFrom("c1", "c2", null),
-      fc.constantFrom("developer", "ai", null),
-    )
-    .map(([state, headCommit, rejectedBy]) => ({
-      type: "external" as const,
-      state: state as "open",
-      headCommit,
-      shownHead: "c1",
-      rejectedBy: rejectedBy as "ai" | null,
-    })),
-);
-const start: fc.Arbitrary<ConfirmState> = fc
-  .tuple(fc.constantFrom<Kind>("idle", "confirming", "sending"), fc.integer({ min: 0, max: 3 }))
-  .map(([kind, issued]) => ({ kind, issued }));
-
-const kinds = ["idle", "confirming", "sending"] as const;
-const everyStep: Step[] = [
-  { type: "open" },
-  { type: "reopen" },
-  { type: "back" },
-  { type: "leave" },
-  { type: "send", headCommit: "c1" },
-  { type: "close", focusLeft: true },
-  { type: "close", focusLeft: false },
-  { type: "tick" },
-  { type: "resize" },
-  { type: "hidden" },
-  { type: "response", which: "current" },
-  { type: "response", which: "stale" },
-  { type: "failure", which: "current", status: 409 },
-  { type: "failure", which: "current", status: 500 },
-  { type: "failure", which: "stale", status: 409 },
-  { type: "external", state: "applied", headCommit: "c1", shownHead: "c1", rejectedBy: null },
-  { type: "external", state: "rejected", headCommit: "c1", shownHead: "c1", rejectedBy: "ai" },
+const states: ConfirmState[] = [
+  { status: "idle" },
+  { status: "confirming" },
+  { status: "sending" },
 ];
+const events: fc.Arbitrary<ConfirmEvent> = fc.oneof(
+  fc.constant<ConfirmEvent>({ type: "open" }),
+  fc.constant<ConfirmEvent>({ type: "reopen" }),
+  fc.record({ type: fc.constant("close" as const), focusOutside: fc.boolean() }),
+  fc.record({
+    type: fc.constant("request" as const),
+    adoptedCount: fc.integer({ min: 0, max: 3 }),
+  }),
+  fc.record({ type: fc.constant("response" as const), status: fc.constantFrom(200, 202, 500) }),
+  fc.record({
+    type: fc.constant("failure" as const),
+    status: fc.constantFrom(409, 500, 503),
+    message: fc.constant("失敗"),
+  }),
+  fc.constant<ConfirmEvent>({ type: "leaveScreen" }),
+  fc.constant<ConfirmEvent>({ type: "historyBack" }),
+  fc.record({
+    type: fc.constant("externalUpdate" as const),
+    adoptedChanged: fc.boolean(),
+    headCommitChanged: fc.boolean(),
+    replyingOrApplyingAdded: fc.boolean(),
+  }),
+  fc.constant<ConfirmEvent>({ type: "time" }),
+  fc.constant<ConfirmEvent>({ type: "resize" }),
+  fc.constant<ConfirmEvent>({ type: "hidden" }),
+  fc.constant<ConfirmEvent>({ type: "delete" }),
+);
 
-it("反映の確認は、状態機械の表のとおりに移って外で起こすことを返し、表のすべての組を通る", () => {
-  rows.clear();
-  for (const kind of kinds)
-    for (const step of everyStep) {
-      const model: Model = { kind, issued: 1 };
-      const item = resolve(step, model.issued);
-      const actual = confirmTransition({ kind, issued: 1 }, item);
-      expect({ kind: actual.state.kind, effects: actual.effects }).toEqual(table(model, item));
+test.prop([fc.constantFrom(...states), fc.array(events, { maxLength: 8 })])(
+  "反映の確認の遷移の列は、状態と出来事の表のとおりになる",
+  (initial, sequence) => {
+    let state = initial;
+    for (const event of sequence) {
+      const result = confirmTransition(state, event);
+      expect(result).toEqual(expected(state, event));
+      state = result.state;
     }
-  fc.assert(
-    fc.property(start, fc.array(event, { maxLength: 30 }), (initial, events) => {
-      let state = initial;
-      let model: Model = { ...initial };
-      for (const step of events) {
-        const item = resolve(step, model.issued);
-        const expected = table(model, item);
-        const actual = confirmTransition(state, item);
-        expect({ kind: actual.state.kind, effects: actual.effects }).toEqual(expected);
-        const request = expected.effects.find((effect) => effect.type === "request");
-        model = {
-          kind: expected.kind,
-          issued: request?.type === "request" ? request.request : model.issued,
-        };
-        state = actual.state;
-        expect(state.issued).toBe(model.issued);
-      }
-    }),
-    { numRuns: 400 },
-  );
-  const names = [
-    "open",
-    "reopen",
-    "back",
-    "leave",
-    "send",
-    "close",
-    "response",
-    "staleResponse",
-    "failure",
-    "staleFailure",
-    "external",
-    "tick",
-    "resize",
-    "hidden",
+  },
+);
+
+test("表のすべての組で、実装の結果が表と一致する", () => {
+  const eventCases: { key: string; event: ConfirmEvent }[] = [
+    { key: "open", event: { type: "open" } },
+    { key: "reopen", event: { type: "reopen" } },
+    { key: "close", event: { type: "close", focusOutside: false } },
+    { key: "close-outside", event: { type: "close", focusOutside: true } },
+    { key: "request-empty", event: { type: "request", adoptedCount: 0 } },
+    { key: "request", event: { type: "request", adoptedCount: 1 } },
+    { key: "response-202", event: { type: "response", status: 202 } },
+    { key: "response-200", event: { type: "response", status: 200 } },
+    { key: "failure-409", event: { type: "failure", status: 409, message: "衝突" } },
+    { key: "failure-500", event: { type: "failure", status: 500, message: "失敗" } },
+    { key: "leaveScreen", event: { type: "leaveScreen" } },
+    { key: "historyBack", event: { type: "historyBack" } },
+    {
+      key: "externalUpdate-none",
+      event: {
+        type: "externalUpdate",
+        adoptedChanged: false,
+        headCommitChanged: false,
+        replyingOrApplyingAdded: false,
+      },
+    },
+    {
+      key: "externalUpdate-adopted",
+      event: {
+        type: "externalUpdate",
+        adoptedChanged: true,
+        headCommitChanged: false,
+        replyingOrApplyingAdded: false,
+      },
+    },
+    {
+      key: "externalUpdate-head",
+      event: {
+        type: "externalUpdate",
+        adoptedChanged: false,
+        headCommitChanged: true,
+        replyingOrApplyingAdded: false,
+      },
+    },
+    {
+      key: "externalUpdate-replying",
+      event: {
+        type: "externalUpdate",
+        adoptedChanged: false,
+        headCommitChanged: false,
+        replyingOrApplyingAdded: true,
+      },
+    },
+    {
+      key: "externalUpdate-all",
+      event: {
+        type: "externalUpdate",
+        adoptedChanged: true,
+        headCommitChanged: true,
+        replyingOrApplyingAdded: true,
+      },
+    },
+    { key: "time", event: { type: "time" } },
+    { key: "resize", event: { type: "resize" } },
+    { key: "hidden", event: { type: "hidden" } },
+    { key: "delete", event: { type: "delete" } },
   ];
-  const reachable = (kind: Kind, name: string) =>
-    !((name === "response" || name === "failure") && kind !== "sending");
-  const missing = (["idle", "confirming", "sending"] as const)
-    .flatMap((kind) =>
-      names.filter((name) => reachable(kind, name)).map((name) => `${kind}:${name}`),
-    )
-    .filter((pair) => !rows.has(pair));
-  expect(missing).toEqual([]);
+  const visited = new Set<string>();
+  for (const state of states)
+    for (const { key, event } of eventCases) {
+      expect(confirmTransition(state, event)).toEqual(expected(state, event));
+      visited.add(`${state.status}:${key}`);
+    }
+  const all = new Set(
+    states.flatMap((state) => eventCases.map(({ key }) => `${state.status}:${key}`)),
+  );
+  expect([...all].filter((pair) => !visited.has(pair))).toEqual([]);
+  expect(visited.size).toBe(all.size);
 });

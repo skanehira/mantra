@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { err, ok, type Result } from "neverthrow";
-import { runCommand, type CommandOptions, type CommandResult } from "../../../../shared/command";
+import { runCommand, type CommandResult } from "../../../../shared/command";
 import { harnessSource, harnessTimeoutMs } from "../../../../shared/settings/harness";
-import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
+import { gitMessage } from "../../../../shared/workspace/isolated-merge-tree";
 import type { ImprovementGit, ImprovementGitError } from "../domain/improvement-git-port";
 
 const gitEnv = { GIT_TERMINAL_PROMPT: "0" };
@@ -42,14 +42,6 @@ export function createImprovementGit(options: {
       stdin,
       signal: AbortSignal.any([stop, AbortSignal.timeout(harnessTimeoutMs)]),
     });
-  const runner = {
-    run: (args: string[], opts: CommandOptions) =>
-      runCommand("git", args, {
-        ...opts,
-        env: { ...gitEnv, ...opts.env },
-        signal: AbortSignal.any([stop, AbortSignal.timeout(harnessTimeoutMs)]),
-      }),
-  };
   const failure = (result: CommandResult): ImprovementGitError => ({ message: gitMessage(result) });
   const checked = async (
     cwd: string,
@@ -127,22 +119,34 @@ export function createImprovementGit(options: {
         const match = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(listed.value);
         if (match) return ok(match[1]!);
       }
-      return checked(repositoryPath, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      if (await hasOrigin(repositoryPath)) {
+        const branch = await checked(repositoryPath, [
+          "symbolic-ref",
+          "--quiet",
+          "--short",
+          "HEAD",
+        ]);
+        if (branch.isOk()) return branch;
+      }
+      const head = await checked(repositoryPath, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      return head.isErr() ? ok("main") : head;
     },
-    async addWorkspace({ repositoryPath, defaultBranch, path, branch }) {
-      const tip = await fetchTip(repositoryPath, defaultBranch);
-      if (tip.isErr()) return err(tip.error);
+    async addWorkspace({ repositoryPath, path, commit }) {
       await mkdir(dirname(path), { recursive: true });
       const added = await checked(repositoryPath, [
         "worktree",
         "add",
         "-q",
-        "-b",
-        branch,
+        "--detach",
         path,
-        tip.value.tip,
+        commit,
       ]);
-      return added.map(() => ({ baseCommit: tip.value.tip }));
+      return added.map(() => undefined);
+    },
+    async updateBranch(repositoryPath, branch, commit) {
+      return (await checked(repositoryPath, ["update-ref", `refs/heads/${branch}`, commit])).map(
+        () => undefined,
+      );
     },
     async listFiles(workspace) {
       const listed = await run(workspace, ["ls-files", "-z"]);
@@ -177,36 +181,15 @@ export function createImprovementGit(options: {
       const added = await checked(workspace, ["add", "-A", "--", ...changes.keys()]);
       return added.isErr() ? err(added.error) : commitHead(workspace, message);
     },
-    async revert(workspace, commit, message) {
-      const reverted = await run(workspace, ["revert", "--no-commit", commit]);
-      if (reverted.exitCode !== 0) {
-        await run(workspace, ["revert", "--abort"]);
-        return err(failure(reverted));
-      }
-      return commitHead(workspace, message);
-    },
     async removeWorkspace(repositoryPath, path) {
       await run(repositoryPath, ["worktree", "remove", "--force", path]);
       await rm(path, { recursive: true, force: true });
       await run(repositoryPath, ["worktree", "prune"]);
     },
-    async deleteBranch(repositoryPath, branch) {
+    async removeBranch(repositoryPath, branch) {
       await run(repositoryPath, ["branch", "-D", branch]);
     },
-    async merge(repositoryPath, { tip, base, head, message }) {
-      const merged = await isolatedMergeTree(runner, repositoryPath, tip, base, head, "repository");
-      if (merged.isErr()) return err({ ...merged.error, conflict: false });
-      if (merged.value.exitCode === 1) return err({ message: "conflict", conflict: true });
-      if (merged.value.exitCode !== 0) return err({ ...failure(merged.value), conflict: false });
-      const tree = merged.value.stdout.split(/[\0\n]/)[0]!;
-      const commit = await checked(
-        repositoryPath,
-        ["commit-tree", tree, "-p", tip, "-F", "-"],
-        message,
-      );
-      return commit.isErr() ? err({ ...commit.error, conflict: false }) : ok(commit.value);
-    },
-    async diff(repositoryPath, from, to) {
+    async diff(repositoryPath, from, to, path) {
       const result = await run(repositoryPath, [
         "diff",
         "--no-ext-diff",
@@ -215,6 +198,7 @@ export function createImprovementGit(options: {
         from,
         to,
         "--",
+        ...(path ? [path] : []),
       ]);
       return result.exitCode === 0 ? ok(result.stdout) : err(failure(result));
     },
@@ -231,6 +215,21 @@ export function createImprovementGit(options: {
           `${commit}:refs/heads/${defaultBranch}`,
         ])
       ).map(() => undefined);
+    },
+    hasOrigin: (repositoryPath) => hasOrigin(repositoryPath),
+    async pushBranch(repositoryPath, branch, commit, forceWithLease) {
+      return (
+        await checked(repositoryPath, [
+          "push",
+          "-q",
+          ...(forceWithLease ? ["--force-with-lease"] : []),
+          "origin",
+          `${commit}:refs/heads/${branch}`,
+        ])
+      ).map(() => undefined);
+    },
+    async deleteRemoteBranch(repositoryPath, branch) {
+      await run(repositoryPath, ["push", "-q", "origin", "--delete", branch]);
     },
     async advance(repositoryPath, { defaultBranch, from, to }) {
       const current = await checked(repositoryPath, [

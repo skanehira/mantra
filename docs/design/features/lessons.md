@@ -298,7 +298,7 @@
 | 状態 | 条件 (上から順に見て最初に当てはまる行) | 改善案の対象か |
 | --- | --- | --- |
 | `merged` | `merged_into` がある (改善案を作る AI が重複として除外し、根拠を別の教訓へ移した) | 対象でない |
-| `proposed` | `improvement_lessons` で結びついた改善案が状態 `open` (レビュー待ち)・`applying` (反映中)・`failed` (反映に失敗) である | 対象でない (重ねて作らない) |
+| `proposed` | `improvement_lessons` で結びついた改善案が状態 `open` (レビュー待ち)・`applying` (反映中) である | 対象でない (重ねて作らない) |
 | `dismissed` | `dismissed_at` があり、`applied_at` が空か `dismissed_at` より前で、`dismissed_at` より後に起きた根拠が別々の会話から 2 件そろっていない | 対象でない |
 | `recurred` | `kind` が `praised` でなく、`applied_at` があり、`applied_at` と `dismissed_at` の遅い方より後に始まった会話の根拠がある | 対象。もう一段強い形の案を作る |
 | `applied` | `applied_at` がある | 対象でない |

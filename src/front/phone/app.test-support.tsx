@@ -21,14 +21,33 @@ export function appServices(
 ) {
   const flash = createFlash(conversation.clock.schedule);
   const improvementsApi = {
-    list: vi.fn(async () => []),
+    list: vi.fn(async () => ({ improvements: [], lastApply: null })),
     detail: vi.fn(async () => {
       throw new Error("改善案を用意していません");
     }),
-    apply: vi.fn(async () => ({ state: "applying" })),
-    applyMany: vi.fn(async () => ({ state: "applying" })),
-    reject: vi.fn(async () => ({ state: "rejected" })),
-    regenerate: vi.fn(async () => ({})),
+    adopt: vi.fn(async () => ({ state: "adopted" as const })),
+    reject: vi.fn(async () => ({ state: "rejected" as const })),
+    comment: vi.fn(async () => ({
+      comment: {
+        id: "c",
+        author: "developer" as const,
+        body: "",
+        changedDiff: false,
+        failed: false,
+        createdAt: 1,
+      },
+    })),
+    apply: vi.fn(async () => ({ runId: "r", state: "applying" as const })),
+    failureMessage: vi.fn(async () => ({
+      message: {
+        id: "m",
+        author: "developer" as const,
+        body: "",
+        changedDiff: false,
+        failed: false,
+        createdAt: 1,
+      },
+    })),
     round: vi.fn(async () => ({})),
     settings: vi.fn(async () => ({
       enabled: true,
@@ -42,6 +61,7 @@ export function appServices(
         running: false,
         lastError: null,
         progress: null,
+        criteriaCheckedAt: null,
       },
     })),
   } satisfies ImprovementsApi;

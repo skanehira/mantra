@@ -75,6 +75,7 @@ const settingsSeed: Settings = {
       lastFinishedAt: null,
       lastKind: null,
       lastFullStartedAt: null,
+      criteriaCheckedAt: null,
       running: false,
       lastError: null,
       progress: null,

@@ -125,11 +125,16 @@ function purposeOf(purpose: string): UsagePurpose {
     case "lesson_consolidate":
     case "harness_diff":
       return purpose;
+    case "improvement_group":
     case "improvement_files":
     case "improvement_edits":
-    case "improvement_issue":
-    case "improvement_criteria":
-    case "improvement_check":
+    case "improvement_comment_files":
+    case "improvement_comment_reply":
+    case "improvement_failure_files":
+    case "improvement_failure_reply":
+    case "improvement_reapply_files":
+    case "improvement_reapply_edits":
+    case "criteria_update":
       return "improvement";
     default:
       return "other";

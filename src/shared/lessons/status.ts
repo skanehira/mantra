@@ -16,7 +16,7 @@ export function lessonStatus(
   proposals: readonly LessonProposal[],
 ): LessonStatus {
   if (lesson.mergedInto !== null) return "merged";
-  if (proposals.some((proposal) => ["open", "applying", "failed"].includes(proposal.state)))
+  if (proposals.some((proposal) => ["open", "applying"].includes(proposal.state)))
     return "proposed";
   const { appliedAt, dismissedAt } = lesson;
   const renewed = dismissedAt !== null && (appliedAt === null || dismissedAt > appliedAt);

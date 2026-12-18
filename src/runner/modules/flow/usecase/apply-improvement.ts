@@ -1,355 +1,1032 @@
+import { basename } from "node:path";
 import { err, ok, type Result } from "neverthrow";
-import { improvementErrors } from "../../../../shared/api/improvements";
-import type {
-  RunnerApplyImprovementsInput,
-  RunnerApplyImprovementsOutput,
-} from "../../../../shared/ipc";
-import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
-  applyGroups,
-  canOperate,
+  improvementErrors,
+  type ImprovementFailure,
+  type ImprovementItemState,
+  type LineRange,
+} from "../../../../shared/api/improvements";
+import type { LessonStrength } from "../../../../shared/api/lessons";
+import type { ImprovementGit } from "../domain/improvement-git-port";
+import type { ImprovementGitHub, ImprovementPullRequest } from "../domain/improvement-github-port";
+import {
+  checkReapply,
   commitMessage,
-  failedOnApply,
-  isDiffImprovement,
+  lessonText,
+  maxSelectedFiles,
+  parseFileSelection,
+  parsePaths,
+  reapplyPrompt,
+  selectContents,
   strengthOf,
-  type DiffImprovementRow,
+  type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
+  type ProposalContext,
 } from "../domain/improvements";
+import { askLessons, type LessonDependencies } from "./lesson-queue";
+import { improvementLessons, itemEditPaths } from "./improvement-context";
+import { improvementWorkspace } from "./improvement-workspace";
+import { improvementStateOf, recomputeImprovement } from "./improvement-items";
+import type { ImprovementOperationError } from "./improvement-items";
+import type { ImprovementQueue } from "./improvement-queue";
 
-export type ImprovementOperationError = {
-  code: "not_found" | "conflict";
-  message: string;
-  details?: { ids: string[] };
-};
-type Dependencies = {
+export type ApplyDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
+  github: ImprovementGitHub;
+  ask: Omit<LessonDependencies, "round">;
+  queue: ImprovementQueue;
+  id: () => string;
   now: () => number;
   changed: (id: string) => void;
-  inspect: (diff: string) => Promise<Result<void, string>>;
   refreshHarness: () => void;
-  regenerate: (row: ImprovementRow, note: string) => Promise<Result<string, string>>;
+  inspect: (diff: string) => Promise<Result<void, string>>;
   log: (message: string, error?: unknown) => void;
+  state: string;
+  appRepository: string;
+  sleep: (milliseconds: number) => Promise<void>;
 };
 
-const applyFailure = "反映できませんでした: ";
-const regenerateFailure = "作り直せませんでした: ";
 const staleClone =
   "手元の clone が古いので、新しい版はまだ取り込めません。手元で pull してください";
 const interruptedReason = "反映の途中でランナーが止まりました。もう一度反映してください";
-const conflicted =
-  "既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します";
-const removedProject = {
-  code: "conflict",
-  message: "直す先のプロジェクトの登録を解除しています。",
-} as const;
+const cannotReapply =
+  "最新の内容に変更を当て直せませんでした。もう一度反映するか、AI と話して直してください";
+const reapplyAiFailed = "最新の内容に変更を当て直す AI の呼び出しに失敗しました。";
+const unexpectedFailure = "反映の処理が失敗しました。";
+const applyRunMoved =
+  "既定ブランチが動き続けたので、反映できませんでした。もう一度反映してください";
 
-export function repositoryName(
-  row: Pick<ImprovementRow, "target" | "projectId">,
-  repo: Pick<ImprovementRepository, "settings" | "project">,
-) {
-  if (row.target === "project") return repo.project(row.projectId ?? "")?.name ?? "";
-  const settings = repo.settings();
-  return (
-    (row.target === "harness" ? settings.harnessRepository : settings.personalRepository) ?? ""
-  );
+function lineRangeOfDiff(diff: string): LineRange | null {
+  let oldNo = 0;
+  let newNo = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  const include = (value: number) => {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  };
+  for (const line of diff.split("\n")) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (header) {
+      oldNo = Number(header[1]);
+      newNo = Number(header[3]);
+      continue;
+    }
+    if (line.startsWith("+") && !line.startsWith("+++")) {
+      newNo++;
+      include(newNo);
+      continue;
+    }
+    if (line.startsWith("-") && !line.startsWith("---")) {
+      oldNo++;
+      include(oldNo);
+      continue;
+    }
+    if (line.startsWith(" ")) {
+      oldNo++;
+      newNo++;
+    }
+  }
+  return min === Infinity ? null : { start: min, end: max };
 }
 
-export function createImprovementOperations(deps: Dependencies) {
-  const { repo, git } = deps;
-  const regenerating = new Set<string>();
-  let queue: Promise<void> = Promise.resolve();
-  const enqueue = (job: () => Promise<void>) => {
-    const next = queue.then(job).catch((error) => deps.log("改善案の操作に失敗しました。", error));
-    queue = next;
-    return next;
+function diffLineSets(diff: string) {
+  const files = new Map<string, { add: Map<string, number>; del: Map<string, number> }>();
+  let current: string | null = null;
+  const ensure = (path: string) => {
+    let entry = files.get(path);
+    if (!entry) {
+      entry = { add: new Map(), del: new Map() };
+      files.set(path, entry);
+    }
+    return entry;
   };
-  const write = (id: string, fields: Partial<ImprovementRow>) => {
-    repo.update(id, { ...fields, updatedAt: deps.now() });
-    deps.changed(id);
-  };
+  const bump = (map: Map<string, number>, line: string) => map.set(line, (map.get(line) ?? 0) + 1);
+  for (const line of diff.split("\n")) {
+    const gitHeader = /^diff --git a\/.+ b\/(.+)$/.exec(line);
+    if (gitHeader) {
+      current = gitHeader[1]!;
+      ensure(current);
+      continue;
+    }
+    if (line.startsWith("+++ ")) {
+      const path = line.slice(4).trim();
+      if (path !== "/dev/null") {
+        current = path.replace(/^b\//, "");
+        ensure(current);
+      }
+      continue;
+    }
+    if (line.startsWith("--- ")) {
+      const path = line.slice(4).trim();
+      if (current === null && path !== "/dev/null") {
+        current = path.replace(/^a\//, "");
+        ensure(current);
+      }
+      continue;
+    }
+    if (current === null) continue;
+    if (line.startsWith("+") && !line.startsWith("+++")) {
+      bump(ensure(current).add, line.slice(1));
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      bump(ensure(current).del, line.slice(1));
+    }
+  }
+  return files;
+}
 
-  function operable(id: string): Result<ImprovementRow, ImprovementOperationError> {
-    const row = repo.get(id);
-    if (!row) return err(improvementErrors.notFound);
-    if (regenerating.has(id)) return err(improvementErrors.regenerating);
-    if (!canOperate(row.state)) return err(improvementErrors.changed);
-    return ok(row);
+function sameLineMap(left: Map<string, number>, right: Map<string, number>) {
+  if (left.size !== right.size) return false;
+  for (const [key, value] of left) if (right.get(key) !== value) return false;
+  return true;
+}
+
+function sameDiff(
+  oldDiff: string,
+  newDiff: string,
+  oldPaths: readonly string[],
+  newPaths: readonly string[],
+) {
+  const oldSet = [...oldPaths].sort();
+  const newSet = [...newPaths].sort();
+  if (oldSet.length !== newSet.length || oldSet.some((path, index) => path !== newSet[index]))
+    return false;
+  const oldMap = diffLineSets(oldDiff);
+  const newMap = diffLineSets(newDiff);
+  const paths = new Set([...oldMap.keys(), ...newMap.keys()]);
+  for (const path of paths) {
+    const a = oldMap.get(path) ?? { add: new Map(), del: new Map() };
+    const b = newMap.get(path) ?? { add: new Map(), del: new Map() };
+    if (!sameLineMap(a.add, b.add) || !sameLineMap(a.del, b.del)) return false;
+  }
+  return true;
+}
+
+function repositoryName(improvement: ImprovementRow, repo: ImprovementRepository): string {
+  if (improvement.target === "project")
+    return repo.project(improvement.projectId ?? "")?.name ?? "";
+  if (improvement.target === "harness") return repo.settings().harnessRepository ?? "";
+  if (improvement.target === "personal") return repo.settings().personalRepository ?? "";
+  return improvement.repositoryPath ? basename(improvement.repositoryPath) : "";
+}
+
+function isAbsoluteClone(value: string) {
+  return value.startsWith("/") || value.startsWith("~/");
+}
+
+export function createImprovementApply(deps: ApplyDependencies) {
+  const { repo, git, github, ask, queue, id } = deps;
+  const workspace = improvementWorkspace({
+    git,
+    state: deps.state,
+    id,
+    appRepository: deps.appRepository,
+  });
+  let activeRun: string | null = null;
+  const runForcePush = new Map<string, boolean>();
+
+  async function fastForwardClone(
+    improvement: ImprovementRow,
+    selected: readonly ImprovementItemRow[],
+  ) {
+    const settings = repo.settings();
+    const configured =
+      improvement.target === "harness"
+        ? settings.harnessRepository
+        : improvement.target === "personal"
+          ? settings.personalRepository
+          : null;
+    if (
+      !configured ||
+      !isAbsoluteClone(configured) ||
+      !improvement.repositoryPath ||
+      !improvement.defaultBranch
+    )
+      return;
+    if (!(await git.hasOrigin(improvement.repositoryPath))) return;
+    if (await git.fastForward(improvement.repositoryPath, improvement.defaultBranch)) return;
+    const at = deps.now();
+    for (const item of selected) repo.updateItem(item.id, { error: staleClone, updatedAt: at });
+    deps.changed(improvement.id);
   }
 
-  const failRows = (ids: readonly string[], reason: string) => {
-    for (const id of ids)
-      write(id, { state: "failed", error: applyFailure + reason.split("\n")[0] });
-  };
-
-  async function settle(rows: readonly DiffImprovementRow[], origin: boolean) {
-    const [first] = rows;
-    if (!first) return;
-    const entries = await Promise.all(
-      rows.map(async (row) => ({
-        row,
-        strength: strengthOf(
-          row.kind,
-          await git.changedPaths(row.repositoryPath, row.baseCommit, row.headCommit),
-        ),
-      })),
-    );
-    repo.finishApply(entries, deps.now());
-    for (const row of rows) deps.changed(row.id);
-    for (const row of rows) await git.deleteBranch(row.repositoryPath, row.branch);
-    const local = rows.some((row) => {
-      const configured = repositoryName(row, repo);
-      return (
-        row.target !== "project" && (configured.startsWith("/") || configured.startsWith("~/"))
-      );
+  function failItems(
+    items: readonly ImprovementItemRow[],
+    state: ImprovementItemState,
+    conflictResolved: boolean,
+    error: string | null = null,
+  ) {
+    const at = deps.now();
+    const affected = new Set(items.map((item) => item.improvementId));
+    repo.transaction(() => {
+      for (const item of items)
+        repo.updateItem(item.id, {
+          state,
+          conflictResolved,
+          error,
+          updatedAt: at,
+        });
+      for (const improvementId of affected) recomputeImprovement(repo, improvementId, at);
     });
-    if (local && origin && !(await git.fastForward(first.repositoryPath, first.defaultBranch)))
-      for (const row of rows) write(row.id, { error: staleClone });
+    for (const improvementId of affected) deps.changed(improvementId);
   }
 
-  const touchesHarness = (rows: readonly DiffImprovementRow[]) =>
-    rows.some((row) => row.target === "harness");
+  async function failureEntry(
+    improvement: ImprovementRow,
+    items: readonly ImprovementItemRow[],
+    reason: string,
+  ): Promise<ImprovementFailure> {
+    const item = items[0] ?? null;
+    let range: LineRange | null = null;
+    if (item && improvement.repositoryPath && improvement.baseCommit && improvement.headCommit) {
+      const diff = await git.diff(
+        improvement.repositoryPath,
+        improvement.baseCommit,
+        improvement.headCommit,
+        item.path,
+      );
+      if (diff.isOk()) range = lineRangeOfDiff(diff.value);
+    }
+    return {
+      repository: repositoryName(improvement, repo),
+      path: item?.path ?? null,
+      range,
+      itemId: item?.id ?? null,
+      reason,
+    };
+  }
 
-  async function applyGroup(group: readonly DiffImprovementRow[]): Promise<DiffImprovementRow[]> {
-    const [first] = group;
-    if (!first) return [];
-    const { repositoryPath, defaultBranch } = first;
-    const name = repositoryName(first, repo);
-    let candidates = group;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const ids = candidates.map((row) => row.id);
+  function finishImprovementSuccess(
+    improvement: ImprovementRow,
+    items: readonly ImprovementItemRow[],
+    applied: {
+      baseCommit: string;
+      headCommit: string;
+      appliedCommit: string;
+      strength: LessonStrength;
+      loosensVerification: boolean;
+      justification: string | null;
+      advance: boolean;
+    },
+  ) {
+    const at = deps.now();
+    let fullyApplied = false;
+    repo.transaction(() => {
+      repo.update(improvement.id, {
+        ...(applied.advance
+          ? { baseCommit: applied.baseCommit, headCommit: applied.headCommit }
+          : {}),
+        appliedCommit: applied.appliedCommit,
+        loosensVerification: applied.loosensVerification,
+        justification: applied.justification,
+        updatedAt: at,
+      });
+      for (const item of items)
+        repo.updateItem(item.id, { state: "applied", error: null, updatedAt: at });
+      const state = improvementStateOf(repo.items(improvement.id));
+      if (state === "applied") {
+        fullyApplied = true;
+        repo.update(improvement.id, { state: "applied", appliedAt: at, updatedAt: at });
+        if (improvement.source === "lessons")
+          repo.applyLessons(repo.lessonIds(improvement.id), applied.strength, at);
+      } else repo.update(improvement.id, { state, updatedAt: at });
+    });
+    deps.changed(improvement.id);
+    return fullyApplied;
+  }
+
+  async function fetchCriteria(): Promise<Result<string, string>> {
+    const criteria = await workspace.loadCriteria();
+    return criteria.isErr() ? err(criteria.error) : ok(criteria.value.text);
+  }
+
+  type Outcome =
+    | { kind: "applied"; harness: boolean; count: number }
+    | { kind: "conflictResolved" }
+    | { kind: "failed"; failures: ImprovementFailure[]; harness: boolean };
+
+  async function applyImprovement(
+    improvement: ImprovementRow,
+    selected: ImprovementItemRow[],
+    runId: string,
+  ): Promise<Outcome> {
+    const repositoryPath = improvement.repositoryPath;
+    const defaultBranch = improvement.defaultBranch;
+    const branch = improvement.branch;
+    const baseCommit = improvement.baseCommit;
+    const headCommit = improvement.headCommit;
+    if (!repositoryPath || !defaultBranch || !branch || !baseCommit || !headCommit) {
+      const failure = await failureEntry(improvement, selected, "改善案のブランチがありません。");
+      failItems(selected, "adopted", false);
+      return { kind: "failed", failures: [failure], harness: false };
+    }
+    const lessonIds = repo.lessonIds(improvement.id);
+    const lessons = improvementLessons(repo, improvement.id);
+    const targetPaths = itemEditPaths(improvement, repo.settings(), parsePaths);
+    const headContents = await workspace.withWorkspace(
+      repositoryPath,
+      `head-${id()}`,
+      headCommit,
+      async (ws) => {
+        const contents = new Map<string, string | null>();
+        for (const item of selected) contents.set(item.path, await git.readFile(ws, item.path));
+        return ok(contents);
+      },
+    );
+    if (headContents.isErr()) {
+      const failure = await failureEntry(improvement, selected, unexpectedFailure);
+      failItems(selected, "adopted", false);
+      return { kind: "failed", failures: [failure], harness: false };
+    }
+    const selectedHead = await workspace.withWorkspace(
+      repositoryPath,
+      `selected-${id()}`,
+      baseCommit,
+      async (ws) => {
+        const committed = await git.commit(
+          ws,
+          headContents.value as Map<string, string | null>,
+          commitMessage(improvement.title, improvement.body, lessonIds),
+        );
+        return committed.mapErr((error) => error.message);
+      },
+    );
+    if (selectedHead.isErr()) {
+      const failure = await failureEntry(improvement, selected, unexpectedFailure);
+      failItems(selected, "adopted", false);
+      return { kind: "failed", failures: [failure], harness: false };
+    }
+    const adoptedDiff = (await git.diff(repositoryPath, baseCommit, selectedHead.value)).unwrapOr(
+      "",
+    );
+    const adoptedPaths = await git.changedPaths(repositoryPath, baseCommit, selectedHead.value);
+    const selectedIds = new Set(selected.map((item) => item.id));
+    const partial = repo
+      .items(improvement.id)
+      .some(
+        (item) => !selectedIds.has(item.id) && (item.state === "open" || item.state === "adopted"),
+      );
+
+    const revertWith = async (
+      reason: string,
+      options: { conflict?: boolean; repositoryLevel?: boolean; harness?: boolean } = {},
+    ): Promise<Outcome> => {
+      failItems(selected, options.conflict ? "open" : "adopted", options.conflict === true);
+      if (options.repositoryLevel) {
+        return {
+          kind: "failed",
+          failures: [
+            {
+              repository: repositoryName(improvement, repo),
+              path: null,
+              range: null,
+              itemId: null,
+              reason,
+            },
+          ],
+          harness: false,
+        };
+      }
+      return {
+        kind: "failed",
+        failures: [await failureEntry(improvement, selected, reason)],
+        harness: options.harness === true,
+      };
+    };
+
+    let attempts = 0;
+    for (;;) {
+      if (attempts >= 3) return revertWith(applyRunMoved, { repositoryLevel: true });
       const fetched = await git.fetchTip(repositoryPath, defaultBranch);
       if (fetched.isErr()) {
-        failRows(
-          failedOnApply("fetch", { item: "", group: ids, stacked: [] }),
-          fetched.error.fetch
-            ? `origin から既定ブランチを取得できませんでした: ${fetched.error.message}。時間をおいて、もう一度反映してください`
-            : fetched.error.message,
-        );
-        return [];
+        const reason = fetched.error.fetch
+          ? `origin から既定ブランチを取得できませんでした: ${fetched.error.message}。時間をおいて、もう一度反映してください`
+          : fetched.error.message;
+        return revertWith(reason, { repositoryLevel: true });
       }
-      const { tip, origin } = fetched.value;
-      const stacked: DiffImprovementRow[] = [];
-      const scope = (item: string) => ({ item, group: ids, stacked: stacked.map((row) => row.id) });
-      let top = tip;
-      for (const row of candidates) {
-        let commit = row.headCommit;
-        if (top !== row.baseCommit) {
-          const merged = await git.merge(repositoryPath, {
-            tip: top,
-            base: row.baseCommit,
-            head: row.headCommit,
-            message: commitMessage(row.title, row.body, row.lessonId),
-          });
-          if (merged.isErr()) {
-            failRows(
-              failedOnApply(merged.error.conflict ? "conflict" : "merge", scope(row.id)),
-              merged.error.conflict ? conflicted : merged.error.message,
+      const tip = fetched.value.tip;
+      const origin = fetched.value.origin;
+      let newHead = selectedHead.value;
+      let loosensVerification = improvement.loosensVerification;
+      let justification = improvement.justification;
+      if (tip !== baseCommit) {
+        const criteria = await fetchCriteria();
+        if (criteria.isErr()) return revertWith(reapplyAiFailed, { conflict: true });
+        const context: ProposalContext = {
+          criteria: criteria.value,
+          lessons,
+          target: improvement.target,
+          projectName: improvement.projectId
+            ? (repo.project(improvement.projectId)?.name ?? null)
+            : null,
+          personalPaths: parsePaths(repo.settings().personalPaths),
+          source: improvement.source,
+          existingFiles: [],
+          judgments: (improvement.judgments ?? []).map((judgment) => ({
+            title: judgment.title,
+            reason: judgment.reason,
+          })),
+          revision: {
+            title: improvement.title,
+            body: improvement.body,
+            diff: adoptedDiff,
+            note: "",
+          },
+        };
+        const reapply = await workspace.withWorkspace(
+          repositoryPath,
+          `reapply-${id()}`,
+          tip,
+          async (
+            ws,
+          ): Promise<
+            Result<
+              | {
+                  kind: "outcome";
+                  newHead: string;
+                  comment: string;
+                  loosensVerification: boolean;
+                  justification: string | null;
+                }
+              | { kind: "failed"; reason: string; conflict: boolean },
+              never
+            >
+          > => {
+            const listed = await git.listFiles(ws);
+            if (listed.isErr())
+              return ok({ kind: "failed" as const, reason: listed.error.message, conflict: true });
+            const files = listed.value;
+            const tracked = new Set(files.map((file) => file.path));
+            const tipDiff = (await git.diff(repositoryPath, baseCommit, tip)).unwrapOr("");
+            const selectionPrompt = [
+              `最新の内容に変更を当て直すために読むファイルを ${maxSelectedFiles} 件まで選び、パスの JSON 配列だけを返す。`,
+              "改善案を作る基準",
+              criteria.value,
+              "改善案の題と本文",
+              JSON.stringify({ title: improvement.title, body: improvement.body }),
+              improvement.source === "lessons" ? "関係する教訓" : "判断の記録",
+              improvement.source === "lessons"
+                ? lessonText(lessons)
+                : JSON.stringify(improvement.judgments ?? []),
+              "採用した変更の読んでいた差分",
+              adoptedDiff,
+              "最新の既定ブランチとの差分",
+              tipDiff,
+              "ファイルの一覧 (パスと大きさ)",
+              files.map(({ path, size }) => `${path} ${size}`).join("\n"),
+            ].join("\n");
+            const selection = await askLessons(
+              ask,
+              "improvement_reapply_files",
+              selectionPrompt,
+              (text) => parseFileSelection(text, tracked),
             );
-            continue;
-          }
-          commit = merged.value;
-        }
-        if (row.target === "harness") {
-          const diff = await git.diff(repositoryPath, top, commit);
-          const inspected = await deps.inspect(diff.unwrapOr(""));
-          if (inspected.isErr()) {
-            failRows(failedOnApply("inspection", scope(row.id)), inspected.error);
-            continue;
-          }
-        }
-        repo.update(row.id, { appliedCommit: commit, updatedAt: deps.now() });
-        stacked.push(row);
-        top = commit;
-      }
-      if (stacked.length === 0) return [];
-      if (origin) {
-        const pushed = await git.push(repositoryPath, top, defaultBranch);
-        if (pushed.isErr()) {
-          failRows(
-            failedOnApply("push", scope("")),
-            `push を拒まれました: ${pushed.error.message}。既定ブランチが保護されているなら、却下するか、手元で入れてください`,
-          );
-          return [];
-        }
-        await settle(stacked, true);
-        return stacked;
-      }
-      const advanced = await git.advance(repositoryPath, { defaultBranch, from: tip, to: top });
-      if (advanced.isOk()) {
-        await settle(stacked, false);
-        return stacked;
-      }
-      if (advanced.error.kind === "dirty") {
-        failRows(
-          failedOnApply("dirty", scope("")),
-          `${name} の作業ツリーに未コミットの変更があります。片付けてから、もう一度反映してください`,
+            if (selection.isErr())
+              return ok({
+                kind: "failed" as const,
+                reason: selection.error.message,
+                conflict: true,
+              });
+            const selectedPaths = [...selection.value];
+            for (const item of selected)
+              if (tracked.has(item.path) && !selectedPaths.includes(item.path))
+                selectedPaths.unshift(item.path);
+            const contents = selectContents(
+              await Promise.all(
+                selectedPaths.map(async (path) => ({
+                  path,
+                  content: (await git.readFile(ws, path)) ?? "",
+                })),
+              ),
+            );
+            const outcome = await askLessons(
+              ask,
+              "improvement_reapply_edits",
+              reapplyPrompt(context, tipDiff, files, contents),
+              async (text, attempt) => {
+                const read = new Map<string, string | null>();
+                try {
+                  const value = JSON.parse(text) as { edits?: { path?: unknown }[] };
+                  for (const edit of Array.isArray(value.edits) ? value.edits : [])
+                    if (typeof edit?.path === "string" && tracked.has(edit.path))
+                      read.set(edit.path, await git.readFile(ws, edit.path));
+                } catch {
+                  read.clear();
+                }
+                return checkReapply(text, attempt, {
+                  target: improvement.target,
+                  source: improvement.source,
+                  paths: targetPaths,
+                  read: (path) => read.get(path) ?? null,
+                });
+              },
+            );
+            if (outcome.isErr())
+              return ok({
+                kind: "failed" as const,
+                reason: outcome.error.message.includes("2 回とも反映できませんでした")
+                  ? cannotReapply
+                  : reapplyAiFailed,
+                conflict: true,
+              });
+            const committed = await git.commit(
+              ws,
+              new Map([...outcome.value.changes].map(([path, change]) => [path, change.after])),
+              commitMessage(improvement.title, improvement.body, lessonIds),
+            );
+            if (committed.isErr())
+              return ok({ kind: "failed" as const, reason: cannotReapply, conflict: true });
+            return ok({
+              kind: "outcome" as const,
+              newHead: committed.value,
+              comment: outcome.value.comment,
+              loosensVerification: outcome.value.loosensVerification,
+              justification: outcome.value.justification,
+            });
+          },
         );
-        return [];
+        if (reapply.isErr()) return revertWith(reapply.error, { conflict: true });
+        if (reapply.value.kind === "failed")
+          return revertWith(reapply.value.reason, { conflict: reapply.value.conflict });
+        newHead = reapply.value.newHead;
+        loosensVerification = reapply.value.loosensVerification;
+        justification = reapply.value.justification;
+        const updatedBranch = await git.updateBranch(repositoryPath, branch, newHead);
+        if (updatedBranch.isErr())
+          return revertWith(updatedBranch.error.message, { conflict: true });
+        const newPaths = await git.changedPaths(repositoryPath, tip, newHead);
+        const newDiff = (await git.diff(repositoryPath, tip, newHead)).unwrapOr("");
+        const same = sameDiff(adoptedDiff, newDiff, adoptedPaths, newPaths);
+        if (!same) {
+          const at = deps.now();
+          repo.transaction(() => {
+            repo.update(improvement.id, {
+              baseCommit: tip,
+              headCommit: newHead,
+              loosensVerification,
+              justification,
+              state: "open",
+              updatedAt: at,
+            });
+            for (const item of selected) {
+              repo.updateItem(item.id, {
+                state: "open",
+                conflictResolved: true,
+                error: reapply.value.kind === "outcome" ? reapply.value.comment : null,
+                updatedAt: at,
+              });
+              repo.addComment({
+                id: id(),
+                itemId: item.id,
+                author: "ai",
+                body: reapply.value.kind === "outcome" ? reapply.value.comment : "",
+                changedDiff: true,
+                failed: false,
+                createdAt: at,
+              });
+            }
+            recomputeImprovement(repo, improvement.id, at);
+          });
+          deps.changed(improvement.id);
+          return { kind: "conflictResolved" };
+        }
       }
-      if (advanced.error.kind === "failed") {
-        failRows(failedOnApply("advance", scope("")), advanced.error.message);
-        return [];
+
+      if (improvement.target === "harness") {
+        const diff = await git.diff(repositoryPath, tip, newHead);
+        const inspected = await deps.inspect(diff.unwrapOr(""));
+        if (inspected.isErr()) {
+          return revertWith(inspected.error);
+        }
       }
-      candidates = stacked;
+
+      let appliedCommit = newHead;
+      if (improvement.target === "app") {
+        const prResult = await applyApp(improvement, {
+          repositoryPath,
+          defaultBranch,
+          branch,
+          newHead,
+          forceWithLease: runForcePush.get(runId) === true,
+        });
+        if (prResult.isErr()) {
+          return revertWith(prResult.error);
+        }
+        appliedCommit = prResult.value;
+      } else {
+        const at = deps.now();
+        repo.update(improvement.id, {
+          ...(partial ? {} : { baseCommit: tip, headCommit: newHead }),
+          appliedCommit,
+          loosensVerification,
+          justification,
+          updatedAt: at,
+        });
+        const name = repositoryName(improvement, repo);
+        if (origin) {
+          const pushed = await git.push(repositoryPath, newHead, defaultBranch);
+          if (pushed.isErr()) {
+            const again = await git.fetchTip(repositoryPath, defaultBranch);
+            if (again.isOk() && again.value.tip !== tip) {
+              attempts++;
+              continue;
+            }
+            if (again.isOk()) {
+              return revertWith(
+                `push を拒まれました: ${pushed.error.message}。既定ブランチが保護されているなら、却下するか、手元で入れてください`,
+                { repositoryLevel: true },
+              );
+            }
+            return revertWith(
+              `origin から既定ブランチを取得できませんでした: ${again.error.message}。時間をおいて、もう一度反映してください`,
+              { repositoryLevel: true },
+            );
+          }
+        } else {
+          const advanced = await git.advance(repositoryPath, {
+            defaultBranch,
+            from: tip,
+            to: newHead,
+          });
+          if (advanced.isErr()) {
+            if (advanced.error.kind === "dirty")
+              return revertWith(
+                `${name} の作業ツリーに未コミットの変更があります。片付けてから、もう一度反映してください`,
+                { repositoryLevel: true },
+              );
+            if (advanced.error.kind === "failed")
+              return revertWith(advanced.error.message, { repositoryLevel: true });
+            attempts++;
+            continue;
+          }
+        }
+      }
+      const strength = strengthOf(await git.changedPaths(repositoryPath, tip, newHead));
+      const fullyApplied = finishImprovementSuccess(improvement, selected, {
+        baseCommit: tip,
+        headCommit: newHead,
+        appliedCommit,
+        strength,
+        loosensVerification,
+        justification,
+        advance: !partial,
+      });
+      if (!partial) {
+        if (improvement.target === "app") {
+          await git.deleteRemoteBranch(repositoryPath, branch);
+          await git.removeBranch(repositoryPath, branch);
+        } else {
+          await git.removeBranch(repositoryPath, branch);
+        }
+      }
+      if (!partial && fullyApplied) await fastForwardClone(improvement, selected);
+      return {
+        kind: "applied",
+        harness: improvement.target === "harness",
+        count: selected.length,
+      };
     }
-    failRows(
-      failedOnApply("moved", { item: "", group: [], stacked: candidates.map((row) => row.id) }),
-      "既定ブランチが動き続けたので、反映できませんでした。もう一度反映してください",
-    );
-    return [];
   }
 
-  async function settleLanded(ids: readonly string[], reason: string): Promise<boolean> {
-    const applying = ids
-      .map((id) => repo.get(id))
-      .filter(
-        (row): row is DiffImprovementRow => row?.state === "applying" && isDiffImprovement(row),
-      );
-    let harness = false;
-    for (const group of applyGroups(applying)) {
-      const landed: DiffImprovementRow[] = [];
-      for (const row of group) {
-        const inside =
-          (await git.contains(row.repositoryPath, row.defaultBranch, row.headCommit)) ||
-          (row.appliedCommit !== null &&
-            (await git.contains(row.repositoryPath, row.defaultBranch, row.appliedCommit)));
-        if (inside) landed.push(row);
-        else failRows([row.id], reason);
-      }
-      const [first] = landed;
-      if (!first) continue;
-      const fetched = await git.fetchTip(first.repositoryPath, first.defaultBranch);
-      await settle(landed, fetched.isOk() && fetched.value.origin);
-      if (touchesHarness(landed)) harness = true;
+  async function applyApp(
+    improvement: ImprovementRow,
+    input: {
+      repositoryPath: string;
+      defaultBranch: string;
+      branch: string;
+      newHead: string;
+      forceWithLease: boolean;
+    },
+  ): Promise<Result<string, string>> {
+    const { repositoryPath, defaultBranch, branch, newHead } = input;
+    if (!(await git.hasOrigin(repositoryPath)))
+      return err("アプリのリポジトリに origin がありません。");
+    const pushed = await git.pushBranch(repositoryPath, branch, newHead, input.forceWithLease);
+    if (pushed.isErr())
+      return err(`アプリのリポジトリへ push できませんでした: ${pushed.error.message}`);
+    let pr: ImprovementPullRequest | null;
+    const existing = await github.openPullRequest(repositoryPath, branch);
+    if (existing.isErr()) return err(`アプリの PR を作れませんでした: ${existing.error.message}`);
+    if (existing.value) pr = existing.value;
+    else {
+      const created = await github.createPullRequest(repositoryPath, {
+        base: defaultBranch,
+        head: branch,
+        title: improvement.title,
+        body: improvement.body,
+      });
+      if (created.isErr()) return err(`アプリの PR を作れませんでした: ${created.error.message}`);
+      pr = created.value;
     }
-    return harness;
+    let view = await github.viewPullRequest(repositoryPath, pr);
+    if (view.isErr()) return err(`アプリの PR を merge できませんでした: ${view.error.message}`);
+    for (let i = 0; i < 12 && view.value.headRefOid !== newHead; i++) {
+      await deps.sleep(10_000);
+      view = await github.viewPullRequest(repositoryPath, pr);
+      if (view.isErr()) return err(`アプリの PR を merge できませんでした: ${view.error.message}`);
+    }
+    if (view.value.headRefOid !== newHead)
+      return err("push したコミットが PR の先頭になりませんでした。もう一度反映してください");
+    let checks = view.value;
+    if (checks.checks === "none") {
+      for (let i = 0; i < 12 && checks.checks === "none"; i++) {
+        await deps.sleep(10_000);
+        const next = await github.viewPullRequest(repositoryPath, pr);
+        if (next.isErr())
+          return err(`アプリの PR を merge できませんでした: ${next.error.message}`);
+        checks = next.value;
+      }
+      if (checks.checks === "none") checks = { ...checks, checks: "passed" };
+    }
+    for (let waited = 0; ; waited++) {
+      if (checks.checks === "failed") {
+        const names = checks.failedChecks
+          .map((check) => (check.link ? `${check.name} ${check.link}` : check.name))
+          .join("、");
+        return err(`アプリの CI が失敗しました: ${names}`);
+      }
+      if (checks.checks === "passed" || checks.checks === "none") break;
+      if (waited >= 30)
+        return err("アプリの CI が終わるのを待ちましたが、15 分たっても終わりませんでした");
+      await deps.sleep(30_000);
+      const next = await github.viewPullRequest(repositoryPath, pr);
+      if (next.isErr()) return err(`アプリの PR を merge できませんでした: ${next.error.message}`);
+      checks = next.value;
+    }
+    const merged = await github.mergePullRequest(repositoryPath, { pr, head: newHead });
+    if (merged.isErr())
+      return err(`アプリの PR を merge できませんでした: ${merged.error.message}`);
+    const verified = await github.viewPullRequest(repositoryPath, pr);
+    if (verified.isErr())
+      return err(`アプリの PR を merge できませんでした: ${verified.error.message}`);
+    if (verified.value.state !== "merged" || !verified.value.mergeCommit)
+      return err("アプリの PR を merge できませんでした: PR が merge されませんでした");
+    return ok(verified.value.mergeCommit);
   }
 
-  async function applyAll(rows: readonly DiffImprovementRow[]) {
+  async function processRun(runId: string) {
+    const run = repo.getRun(runId);
+    if (!run) return;
+    const failures: ImprovementFailure[] = [];
+    let appliedCount = 0;
     let harness = false;
+    const touched = new Set<string>();
     try {
-      for (const group of applyGroups(rows))
-        if (touchesHarness(await applyGroup(group))) harness = true;
+      const items = run.itemIds
+        .map((itemId) => repo.getItem(itemId))
+        .filter((item): item is ImprovementItemRow => item !== null);
+      const groups = new Map<string, ImprovementItemRow[]>();
+      for (const item of items) {
+        groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
+        touched.add(item.improvementId);
+      }
+      for (const [improvementId, selected] of groups) {
+        const improvement = repo.get(improvementId);
+        if (!improvement) continue;
+        const outcome = await applyImprovement(improvement, selected, runId);
+        if (outcome.kind === "applied") {
+          appliedCount += outcome.count;
+          harness = harness || outcome.harness;
+        } else if (outcome.kind === "failed") {
+          failures.push(...outcome.failures);
+          harness = harness || outcome.harness;
+        }
+      }
     } catch (error) {
       deps.log("改善案の反映に失敗しました。", error);
-      if (
-        await settleLanded(
-          rows.map((row) => row.id),
-          "反映の処理が失敗しました。",
-        )
-      )
-        harness = true;
+      failures.push({
+        repository: "",
+        path: null,
+        range: null,
+        itemId: null,
+        reason: unexpectedFailure,
+      });
+      await settleUnexpected(runId);
     }
+    const at = deps.now();
+    const state = failures.length > 0 ? "failed" : "done";
+    const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
+    repo.updateRun(runId, {
+      state,
+      failures,
+      appliedCount,
+      finishedAt: at,
+      threadId,
+    });
+    for (const improvementId of touched) deps.changed(improvementId);
     if (harness) deps.refreshHarness();
+    activeRun = null;
+    runForcePush.delete(runId);
   }
 
-  function start(rows: readonly DiffImprovementRow[]) {
-    for (const row of rows) write(row.id, { state: "applying", error: null, appliedCommit: null });
-    void enqueue(() =>
-      applyAll(
-        rows.map((row) => ({ ...row, state: "applying", error: null, appliedCommit: null })),
-      ),
-    );
+  async function settleUnexpected(runId: string) {
+    const run = repo.getRun(runId);
+    if (!run) return;
+    for (const itemId of run.itemIds) {
+      const item = repo.getItem(itemId);
+      if (!item || item.state !== "applying") continue;
+      failItems([item], "adopted", false);
+    }
   }
 
   return {
-    regenerating: (id: string) => regenerating.has(id),
-    apply(
-      id: string,
-      headCommit: string | null,
-    ): Result<{ state: "applying" | "applied" | "failed" }, ImprovementOperationError> {
-      const checked = operable(id);
-      if (checked.isErr()) return err(checked.error);
-      const row = checked.value;
-      if (row.headCommit !== headCommit) return err(improvementErrors.changed);
-      if (!isDiffImprovement(row)) return err(improvementErrors.changed);
-      if (row.target === "project" && repo.project(row.projectId ?? "")?.removedAt !== null)
-        return err(removedProject);
-      start([row]);
-      return ok({ state: "applying" });
-    },
-    applyMany(
-      items: RunnerApplyImprovementsInput["items"],
-    ): Result<RunnerApplyImprovementsOutput, ImprovementOperationError> {
-      const found = items.map((item) => ({ item, row: repo.get(item.id) }));
-      const missing = found.filter(({ row }) => !row).map(({ item }) => item.id);
-      if (missing.length > 0)
-        return err({ ...improvementErrors.notFound, details: { ids: missing } });
-      const blocked = {
-        changed: [] as string[],
-        regenerating: [] as string[],
-        removed: [] as string[],
-      };
-      for (const { item, row } of found) {
-        if (regenerating.has(item.id)) blocked.regenerating.push(item.id);
-        else if (
-          !canOperate(row!.state) ||
-          row!.headCommit !== item.headCommit ||
-          !isDiffImprovement(row!)
-        )
-          blocked.changed.push(item.id);
-        else if (
-          row!.target === "project" &&
-          repo.project(row!.projectId ?? "")?.removedAt !== null
-        )
-          blocked.removed.push(item.id);
+    apply(input: {
+      items: readonly { itemId: string; headCommit: string }[];
+      retryRunId?: string;
+    }): Result<{ runId: string; state: "applying" }, ImprovementOperationError> {
+      if (activeRun !== null || repo.applyingRuns().length > 0)
+        return err(improvementErrors.applyRunning);
+      const found = input.items.map((entry) => ({ entry, item: repo.getItem(entry.itemId) }));
+      const missing = found.filter(({ item }) => item === null).map(({ entry }) => entry.itemId);
+      if (missing.length > 0) return err(improvementErrors.itemNotFound);
+      let retry:
+        | {
+            threadId: string | null;
+          }
+        | undefined;
+      if (input.retryRunId !== undefined) {
+        const previous = repo.getRun(input.retryRunId);
+        if (!previous) return err(improvementErrors.runNotFound);
+        if (previous.state !== "failed") return err(improvementErrors.runNotFailed);
+        retry = { threadId: previous.threadId ?? previous.id };
       }
-      const conflicting = new Set(Object.values(blocked).flat());
-      if (conflicting.size > 0)
-        return err({
-          code: "conflict",
-          message: [
-            blocked.changed.length
-              ? `${blocked.changed.length} 件は、ほかの操作で変わりました。`
-              : "",
-            blocked.regenerating.length
-              ? `${blocked.regenerating.length} 件は作り直しています。できるまで待ってください。`
-              : "",
-            blocked.removed.length
-              ? `${blocked.removed.length} 件は、直す先のプロジェクトの登録を解除しています。`
-              : "",
-            "チェックを外したので、確かめてもう一度反映してください",
-          ].join(""),
-          details: { ids: items.map((item) => item.id).filter((id) => conflicting.has(id)) },
+      for (const { entry, item } of found) {
+        const improvement = repo.get(item!.improvementId);
+        if (!improvement) return err(improvementErrors.notFound);
+        if (item!.replyingSince !== null) return err(improvementErrors.replying);
+        if (item!.state === "applying") return err(improvementErrors.applying);
+        if (item!.state !== "adopted") return err(improvementErrors.itemUnavailable);
+        if (improvement.headCommit !== entry.headCommit) return err(improvementErrors.changed);
+        if (
+          improvement.target === "project" &&
+          repo.project(improvement.projectId ?? "")?.removedAt !== null
+        )
+          return err(improvementErrors.removedProject);
+      }
+      const at = deps.now();
+      const runId = id();
+      const improvementIds = new Set(found.map(({ item }) => item!.improvementId));
+      repo.transaction(() => {
+        repo.insertRun({
+          id: runId,
+          threadId: retry?.threadId ?? null,
+          state: "applying",
+          itemIds: found.map(({ entry }) => entry.itemId),
+          failures: [],
+          appliedCount: 0,
+          createdAt: at,
+          finishedAt: null,
         });
-      start(found.map(({ row }) => row!).filter(isDiffImprovement));
-      return ok({ state: "applying" });
-    },
-    reject(
-      id: string,
-      reason: string | null,
-    ): Result<{ state: "rejected" }, ImprovementOperationError> {
-      const checked = operable(id);
-      if (checked.isErr()) return err(checked.error);
-      repo.reject(checked.value, reason, deps.now());
-      deps.changed(id);
-      return ok({ state: "rejected" });
-    },
-    regenerate(id: string, note: string): Result<void, ImprovementOperationError> {
-      const checked = operable(id);
-      if (checked.isErr()) return err(checked.error);
-      write(id, { regeneratingSince: deps.now() });
-      regenerating.add(id);
-      void enqueue(async () => {
-        try {
-          const current = repo.get(id);
-          if (!current || !canOperate(current.state)) return;
-          const result = await deps.regenerate(current, note);
-          if (result.isErr()) write(id, { error: regenerateFailure + result.error.split("\n")[0] });
-        } finally {
-          regenerating.delete(id);
-          write(id, { regeneratingSince: null });
+        for (const { item } of found)
+          repo.updateItem(item!.id, { state: "applying", error: null, updatedAt: at });
+        for (const improvementId of improvementIds) {
+          repo.update(improvementId, { state: "applying", updatedAt: at });
         }
       });
-      return ok(undefined);
+      activeRun = runId;
+      runForcePush.set(runId, input.retryRunId !== undefined);
+      for (const improvementId of improvementIds) deps.changed(improvementId);
+      void queue.enqueue(() => processRun(runId));
+      void runId;
+      return ok({ runId, state: "applying" });
     },
     async recover() {
-      for (const id of repo.clearRegenerating()) deps.changed(id);
-      const applying = repo.list(["applying"]).map((row) => row.id);
-      if (await settleLanded(applying, interruptedReason)) deps.refreshHarness();
+      for (const item of repo.allItems().filter((item) => item.replyingSince !== null)) {
+        repo.updateItem(item.id, { replyingSince: null, updatedAt: deps.now() });
+        deps.changed(item.improvementId);
+      }
+      for (const improvement of repo.list(["open", "applying", "applied", "rejected"])) {
+        if (repo.items(improvement.id).length > 0) continue;
+        if (!improvement.repositoryPath || !improvement.baseCommit || !improvement.headCommit)
+          continue;
+        const paths = await git.changedPaths(
+          improvement.repositoryPath,
+          improvement.baseCommit,
+          improvement.headCommit,
+        );
+        if (paths.length === 0) continue;
+        const at = deps.now();
+        const state: ImprovementItemState =
+          improvement.state === "applied"
+            ? "applied"
+            : improvement.state === "rejected"
+              ? "rejected"
+              : "open";
+        repo.transaction(() => {
+          repo.insertItems(
+            paths.map((path) => ({
+              id: id(),
+              improvementId: improvement.id,
+              path,
+              state,
+              rejectReason: null,
+              replyingSince: null,
+              conflictResolved: false,
+              error: null,
+              createdAt: at,
+              updatedAt: at,
+            })),
+          );
+        });
+        deps.changed(improvement.id);
+      }
+      let harness = false;
+      for (const run of repo.applyingRuns()) {
+        const failures: ImprovementFailure[] = [];
+        let appliedCount = 0;
+        const items = run.itemIds
+          .map((itemId) => repo.getItem(itemId))
+          .filter((item): item is ImprovementItemRow => item !== null && item.state === "applying");
+        const groups = new Map<string, ImprovementItemRow[]>();
+        for (const item of items)
+          groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
+        for (const [improvementId, selected] of groups) {
+          const improvement = repo.get(improvementId);
+          if (!improvement) continue;
+          let landed = false;
+          let mergeCommit: string | null = null;
+          if (improvement.target === "app" && improvement.branch) {
+            const merged = await github.mergedPullRequest(
+              improvement.repositoryPath ?? "",
+              improvement.branch,
+            );
+            mergeCommit = merged.isOk() ? merged.value : null;
+            landed = mergeCommit !== null;
+          } else if (
+            improvement.repositoryPath &&
+            improvement.defaultBranch &&
+            (improvement.headCommit || improvement.appliedCommit)
+          ) {
+            const commit = improvement.headCommit ?? improvement.appliedCommit!;
+            landed = await git.contains(
+              improvement.repositoryPath,
+              improvement.defaultBranch,
+              commit,
+            );
+            if (improvement.appliedCommit)
+              landed =
+                landed ||
+                (await git.contains(
+                  improvement.repositoryPath,
+                  improvement.defaultBranch,
+                  improvement.appliedCommit,
+                ));
+          }
+          if (landed) {
+            const strength = strengthOf(
+              improvement.repositoryPath && improvement.baseCommit && improvement.headCommit
+                ? await git.changedPaths(
+                    improvement.repositoryPath,
+                    improvement.baseCommit,
+                    improvement.headCommit,
+                  )
+                : [],
+            );
+            const fully = finishImprovementSuccess(improvement, selected, {
+              baseCommit: improvement.baseCommit ?? "",
+              headCommit: improvement.headCommit ?? "",
+              appliedCommit:
+                mergeCommit ?? improvement.appliedCommit ?? improvement.headCommit ?? "",
+              strength,
+              loosensVerification: improvement.loosensVerification,
+              justification: improvement.justification,
+              advance: true,
+            });
+            appliedCount += selected.length;
+            if (improvement.repositoryPath && improvement.branch) {
+              if (improvement.target === "app") {
+                await git.deleteRemoteBranch(improvement.repositoryPath, improvement.branch);
+                await git.removeBranch(improvement.repositoryPath, improvement.branch);
+              } else await git.removeBranch(improvement.repositoryPath, improvement.branch);
+            }
+            if (fully) {
+              if (improvement.target === "harness") harness = true;
+              await fastForwardClone(improvement, selected);
+            }
+          } else {
+            failItems(selected, "adopted", false);
+            failures.push(await failureEntry(improvement, selected, interruptedReason));
+          }
+        }
+        const at = deps.now();
+        const state = failures.length > 0 ? "failed" : "done";
+        repo.updateRun(run.id, {
+          state,
+          failures,
+          appliedCount,
+          finishedAt: at,
+          threadId: state === "failed" && !run.threadId ? run.id : run.threadId,
+        });
+        for (const item of items) deps.changed(item.improvementId);
+      }
+      const stray = repo.allItems().filter((item) => item.state === "applying");
+      if (stray.length > 0) failItems(stray, "adopted", false);
+      if (harness) deps.refreshHarness();
     },
-    idle: () => queue,
+    idle: () => queue.idle(),
   };
 }
+
+export type ImprovementOperations = ReturnType<typeof createImprovementApply>;

@@ -1,10 +1,13 @@
 import type { LessonFields, LessonStrength, LessonHarness } from "../api/lessons";
 import type {
-  ImprovementKind,
-  ImprovementStage,
+  CommentAuthor,
+  ImprovementFailure,
+  ImprovementItemState,
+  ImprovementJudgment,
+  ImprovementSkipReason,
+  ImprovementSource,
   ImprovementState,
   ImprovementTarget,
-  RejectCategory,
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
@@ -611,8 +614,7 @@ export const improvements = sqliteTable(
   "improvements",
   {
     id: text("id").primaryKey(),
-    lessonId: text("lesson_id"),
-    kind: text("kind").$type<ImprovementKind>().notNull(),
+    source: text("source").$type<ImprovementSource>().notNull().default("lessons"),
     target: text("target").$type<ImprovementTarget>().notNull(),
     projectId: text("project_id"),
     repositoryPath: text("repository_path"),
@@ -624,24 +626,90 @@ export const improvements = sqliteTable(
     body: text("body").notNull(),
     loosensVerification: integer("loosens_verification", { mode: "boolean" }).notNull(),
     justification: text("justification"),
-    stage: text("stage").$type<ImprovementStage>(),
+    judgments: text("judgments", { mode: "json" }).$type<ImprovementJudgment[]>(),
     state: text("state").$type<ImprovementState>().notNull(),
     appliedCommit: text("applied_commit"),
     appliedAt: integer("applied_at"),
-    strength: text("strength").$type<LessonStrength>(),
-    rejectReason: text("reject_reason"),
-    rejectCategory: text("reject_category").$type<RejectCategory>(),
-    rejectedBy: text("rejected_by").$type<"developer" | "ai">(),
-    checked: integer("checked", { mode: "boolean" }).notNull().default(true),
-    revisionNote: text("revision_note"),
-    replacedBy: text("replaced_by"),
-    error: text("error"),
-    regeneratingSince: integer("regenerating_since"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
+  (table) => [index("improvements_state_created").on(table.state, table.createdAt)],
+);
+
+export const improvementLessons = sqliteTable(
+  "improvement_lessons",
+  {
+    improvementId: text("improvement_id")
+      .notNull()
+      .references(() => improvements.id, { onDelete: "cascade" }),
+    lessonId: text("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+  },
   (table) => [
-    index("improvements_lesson").on(table.lessonId),
-    index("improvements_state_created").on(table.state, table.createdAt),
+    primaryKey({ columns: [table.improvementId, table.lessonId] }),
+    index("improvement_lessons_lesson").on(table.lessonId),
   ],
 );
+
+export const improvementItems = sqliteTable(
+  "improvement_items",
+  {
+    id: text("id").primaryKey(),
+    improvementId: text("improvement_id")
+      .notNull()
+      .references(() => improvements.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    state: text("state").$type<ImprovementItemState>().notNull(),
+    rejectReason: text("reject_reason"),
+    replyingSince: integer("replying_since"),
+    conflictResolved: integer("conflict_resolved", { mode: "boolean" }).notNull().default(false),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("improvement_items_improvement").on(table.improvementId)],
+);
+
+export const improvementComments = sqliteTable(
+  "improvement_comments",
+  {
+    id: text("id").primaryKey(),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => improvementItems.id, { onDelete: "cascade" }),
+    author: text("author").$type<CommentAuthor>().notNull(),
+    body: text("body").notNull(),
+    changedDiff: integer("changed_diff", { mode: "boolean" }).notNull(),
+    failed: integer("failed", { mode: "boolean" }).notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("improvement_comments_item").on(table.itemId)],
+);
+
+export const improvementApplyRuns = sqliteTable("improvement_apply_runs", {
+  id: text("id").primaryKey(),
+  threadId: text("thread_id"),
+  state: text("state").$type<"applying" | "done" | "failed">().notNull(),
+  itemIds: text("item_ids", { mode: "json" }).$type<string[]>().notNull(),
+  failures: text("failures", { mode: "json" }).$type<ImprovementFailure[]>().notNull(),
+  appliedCount: integer("applied_count").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  finishedAt: integer("finished_at"),
+});
+
+export const improvementFailureMessages = sqliteTable(
+  "improvement_failure_messages",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id").notNull(),
+    author: text("author").$type<CommentAuthor>().notNull(),
+    body: text("body").notNull(),
+    changedDiff: integer("changed_diff", { mode: "boolean" }).notNull(),
+    failed: integer("failed", { mode: "boolean" }).notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("improvement_failure_messages_thread").on(table.threadId)],
+);
+
+export type ImprovementSkipReasonRow = ImprovementSkipReason;

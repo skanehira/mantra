@@ -830,7 +830,7 @@ const IMP_TARGET = {
   プロジェクト: (x) => ({ name: `プロジェクト ${x.project} の設計書・規約`, note: x.repo }),
 };
 const impTarget = (x) => x.source === "criteria"
-  ? { name: "改善案を作る基準", note: `ハーネス: ${x.repo} の docs/improvement-criteria.md` }
+  ? { name: "改善案を作る基準", note: "このアプリの docs/improvement-criteria.md" }
   : IMP_TARGET[x.target](x);
 const IMP_STRENGTH = { none: "まだ無い", text: "規約の文", review: "レビューの観点", check: "機械の検査" };
 /* 改善の種類。add は規約の状態で「足す」と「直す」を分ける */
@@ -881,7 +881,7 @@ const IMPROVEMENTS = [
     evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "  12 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [{ author: "ai", time: "今日 05:02", changedDiff: true, body: "既定ブランチの変更と在庫の索引の行がぶつかったので、自動で直しました。ぶつかった箇所を含めて、もう一度提案しなおしています。" }] },
-  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "昨日 04:00",
+  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "skanehira/sukuna", branch: "main", state: "open", ago: "昨日 04:00",
     body: "直近の 2 件の却下は、既存の規則に似た文を足す案だった。基準に「既存の規則と重なる案は、文を足さずに既存の規則を直す案にする」を 1 行足す。",
     lessons: [],
     judgments: [
@@ -896,23 +896,20 @@ const IMP_ROUND = { last: "今日 04:00" };
 const impStateOf = (x, states = {}) => states[x.id] || x.state;
 /* カードとスマホの一覧に出す、直す先の短い名前 */
 const impWhere = (x) => x.source === "criteria" ? "改善案を作る基準" : (x.target === "プロジェクト" ? `${x.project} の設計書・規約` : impTarget(x).name);
-const IMP_STATUS = { open: ["レビュー待ち", "text-muted"], failed: ["反映に失敗しました", "text-wait font-bold"], applying: ["反映しています", "text-doing font-bold"], applied: ["反映しました", "text-done"], rejected: ["却下しました", "text-muted"] };
+const IMP_STATUS = { open: ["レビュー待ち", "text-muted"], applying: ["反映しています", "text-doing font-bold"], applied: ["反映しました", "text-done"], rejected: ["却下しました", "text-muted"] };
 const impStatus = (x, states) => IMP_STATUS[impStateOf(x, states)][0];
-const impShortError = (x) => x.error && x.error.startsWith("反映できませんでした: ") ? x.error.slice("反映できませんでした: ".length) : x.error;
-const impCardWord = (x, st) => st === "failed" && x.error ? `反映に失敗しました: ${impShortError(x)}` : st === "open" && x.error ? x.error : IMP_STATUS[st][0];
+const impCardWord = (x, st) => st === "open" && x.error ? x.error : IMP_STATUS[st][0];
 const impLines = (f) => [f.add ? `追加 ${f.add} 行` : "", f.del ? `削除 ${f.del} 行` : ""].filter(Boolean).join("、");
-const impCanOperate = (x, st) => ["open", "failed"].includes(st) && !x.replying;
+const impCanOperate = (x, st) => st === "open" && !x.replying;
 /* 状態ごとの、題の下の文 */
 const impResult = (x, states) => ({
   open: "レビュー待ちです。読んで、反映・却下・コメントのどれかを選んでください",
-  failed: "反映に失敗しました。理由は「気を付ける点」にあります。反映し直すか、コメントで直すか、却下してください",
   applying: `反映しています: ${x.repo} の ${x.branch} へ当て直して、commit・push しています`,
   applied: "反映しました (コミット 3f2a9c1)",
   rejected: x.source === "criteria" ? "却下しました。基準は変わりません" : "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
 }[impStateOf(x, states)]);
 /* 気を付ける点。[見出しの文, 中身] の並び */
 const impCautions = (x, st) => [
-  ...(st === "failed" && x.error ? [["反映に失敗しました", <p>{impShortError(x)}</p>]] : []),
   ...(st === "open" && x.error ? [["最新の内容に当て直しました", <p>{x.error}</p>]] : []),
   ...(st === "applied" && x.error ? [["手元の clone が古いままです", <p>{x.error}</p>]] : []),
   ...(x.loosens ? [["検証を緩める変更を含みます", <><p>レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。</p><p className="text-muted">AI が示した根拠: {x.loosens}</p></>]] : []),
@@ -978,7 +975,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const rootRef = useRef(null);
   const tkey = (impId, fi) => `${impId}:${fi}:0`;
   const ekey = (impId, fi) => `${impId}:${fi}`;
-  const basePending = none ? [] : IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, states)));
+  const basePending = none ? [] : IMPROVEMENTS.filter((x) => ["open", "applying"].includes(impStateOf(x, states)));
   const items = [];
   basePending.forEach((sel) => {
     (sel.files || []).forEach((f, fi) => {
@@ -4153,7 +4150,7 @@ function PC() {
   /* 反映の確認の見本では、カーソルを「反映する」のボタンに置く */
   const [impCursor] = useState(() => once("pc.impDemo"));
   const [impRound, setImpRound] = useKept("pc.impRound", null);
-  const impCount = impNone ? 0 : IMPROVEMENTS.filter((x) => ["open", "failed"].includes(impStateOf(x, impStates))).length;
+  const impCount = impNone ? 0 : IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "open").length;
   const refreshHarness = () => {
     if (!conf.ハーネス || fieldEdit?.field === "ハーネス" || harness.result === "pending") return;
     const request = { ...harness, result: "pending" };
@@ -5463,7 +5460,7 @@ function Phone() {
   const [queue, setQueue] = useKept("phone.queue", []);
   /* 改善案の状態 (反映・却下の後)。PC と同じ改善案を読む */
   const [impStates, setImpStates] = useKept("phone.impStates", {});
-  const impOpen = IMPROVEMENTS.filter((x) => ["open", "failed"].includes(impStateOf(x, impStates)));
+  const impOpen = IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "open");
   const [impShown, setImpShown] = useState({});
   /* 差分までスクロールした見本 */
   const [impScroll] = useState(() => once("phone.impScroll"));
@@ -5710,7 +5707,7 @@ function Phone() {
             <p className="text-[12px] text-muted leading-5">{impRound === "running" ? <span className="text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています。終わると一覧を読み直します</span> : `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${IMP_ROUND.last}`}</p>
             <button disabled={impRound === "running"} onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
           </div>
-          {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), tone = (pst === "failed" || (pst === "open" && x.error)) ? "text-wait font-bold" : IMP_STATUS[pst][1], word = impCardWord(x, pst); return (
+          {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), tone = (pst === "open" && x.error) ? "text-wait font-bold" : IMP_STATUS[pst][1], word = impCardWord(x, pst); return (
             <button key={x.id} onClick={() => go({ p: "improvement", id: x.id })}
               className="w-full min-h-[48px] text-left flex flex-col gap-1 px-4 py-3 border-b border-line active:bg-raised">
               <span className="text-[15px] font-medium leading-6 line-clamp-2">{x.title}</span>
@@ -5774,7 +5771,7 @@ function Phone() {
         {operable ? <Foot>
           <button className="flex-1 h-12 rounded-lg border border-line font-bold" onClick={() => { setNote(""); setSheet("impReject"); }}>却下する</button>
           <button className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold" onClick={() => { setImpStates((m) => ({ ...m, [x.id]: "applying" })); pop(); }}>反映する</button>
-        </Foot> : ["open", "failed"].includes(st) && x.replying ? <div className="shrink-0 px-4 py-3 border-t border-line bg-surface text-center text-[13px] text-doing">AI が返信しています。終わると操作できます</div> : <StatusRow />}
+        </Foot> : st === "open" && x.replying ? <div className="shrink-0 px-4 py-3 border-t border-line bg-surface text-center text-[13px] text-doing">AI が返信しています。終わると操作できます</div> : <StatusRow />}
       </>); })()}
       {s.p === "stopped" && (<>
         <Bar title={s.x.title} sub={`${s.x.project} · 止まっています · ${s.x.ago}`} />

@@ -1,6 +1,11 @@
-import { eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
+  improvementApplyRuns,
+  improvementComments,
+  improvementFailureMessages,
+  improvementItems,
+  improvementLessons,
   improvements,
   lessonCandidates,
   lessons,
@@ -8,12 +13,18 @@ import {
   settings,
 } from "../../../../shared/db/schema";
 import { improvementSettingsSchema } from "../../../../shared/settings/improvement";
-import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { LessonStrength } from "../../../../shared/api/lessons";
+import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
+import type { ImprovementJudgment } from "../../../../shared/api/improvements";
 import type {
-  DiffImprovementRow,
-  ExclusionTarget,
+  ImprovementApplyRunRow,
+  ImprovementCommentRow,
+  ImprovementFailureMessageRow,
+  ImprovementItemRow,
   ImprovementRepository,
+  ImprovementRow,
+  ImprovementWithLessons,
+  LessonEffect,
 } from "../domain/improvements";
 
 export function createImprovementRepository(database: OpenedDatabase): ImprovementRepository {
@@ -21,50 +32,19 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
   const setting = (key: string) =>
     db.select().from(settings).where(eq(settings.key, key)).get()?.value;
   const keys = improvementSettingsSchema.shape;
-  function affect(lessonId: string, { effect, now }: ExclusionTarget) {
-    const l = lessons;
-    switch (effect.kind) {
-      case "merge": {
-        const into = db
-          .select({ lessonId: improvements.lessonId })
-          .from(improvements)
-          .where(eq(improvements.id, effect.into))
-          .get()?.lessonId;
-        if (!into) throw new Error("重複の相手の改善案の教訓が見つかりません。");
-        db.update(lessonCandidates)
-          .set({ lessonId: into })
-          .where(eq(lessonCandidates.lessonId, lessonId))
-          .run();
-        db.update(l).set({ mergedInto: into, updatedAt: now }).where(eq(l.id, lessonId)).run();
-        return;
-      }
-      case "project":
-        db.update(l)
-          .set({
-            target: "project",
-            projectId: effect.projectId,
-            appliedAt: null,
-            strength: "none",
-            updatedAt: now,
-          })
-          .where(eq(l.id, lessonId))
-          .run();
-        return;
-      case "dismiss":
-        db.update(l).set({ dismissedAt: now, updatedAt: now }).where(eq(l.id, lessonId)).run();
-        return;
-    }
-  }
-  function finish(row: DiffImprovementRow, strength: LessonStrength | null, appliedAt: number) {
-    db.update(improvements)
-      .set({ state: "applied", appliedAt, strength, updatedAt: appliedAt })
-      .where(eq(improvements.id, row.id))
-      .run();
-    db.update(lessons)
-      .set({ appliedAt, strength: strength ?? "none", updatedAt: appliedAt })
-      .where(eq(lessons.id, row.lessonId))
-      .run();
-  }
+  const asImprovement = (row: typeof improvements.$inferSelect): ImprovementRow => ({
+    ...row,
+    judgments: row.judgments ?? null,
+  });
+  const asItem = (row: typeof improvementItems.$inferSelect): ImprovementItemRow => row;
+  const asComment = (row: typeof improvementComments.$inferSelect): ImprovementCommentRow => row;
+  const asRun = (row: typeof improvementApplyRuns.$inferSelect): ImprovementApplyRunRow => ({
+    ...row,
+  });
+  const asFailure = (
+    row: typeof improvementFailureMessages.$inferSelect,
+  ): ImprovementFailureMessageRow => row;
+
   return {
     settings() {
       const harness = setting("harness_repository");
@@ -73,15 +53,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         personalRepository: keys.personal_repository.parse(setting("personal_repository")) || null,
         personalPaths: keys.personal_paths.parse(setting("personal_paths")),
       };
-    },
-    evidenceProjects(lessonId) {
-      return db
-        .selectDistinct({ id: projects.id, name: projects.name })
-        .from(lessonCandidates)
-        .innerJoin(projects, eq(projects.id, lessonCandidates.projectId))
-        .where(eq(lessonCandidates.lessonId, lessonId))
-        .orderBy(projects.name)
-        .all();
     },
     project(id) {
       return (
@@ -98,7 +69,58 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
       );
     },
     lesson: (id) => readLessons(database).find((lesson) => lesson.id === id) ?? null,
-    get: (id) => db.select().from(improvements).where(eq(improvements.id, id)).get() ?? null,
+    lessons: () => readLessons(database),
+    evidenceProjects(lessonId) {
+      return db
+        .selectDistinct({ id: projects.id, name: projects.name })
+        .from(lessonCandidates)
+        .innerJoin(projects, eq(projects.id, lessonCandidates.projectId))
+        .where(eq(lessonCandidates.lessonId, lessonId))
+        .orderBy(projects.name)
+        .all();
+    },
+    evidenceProjectNames(lessonId) {
+      return db
+        .select({ name: projects.name })
+        .from(lessonCandidates)
+        .leftJoin(projects, eq(projects.id, lessonCandidates.projectId))
+        .where(eq(lessonCandidates.lessonId, lessonId))
+        .orderBy(lessonCandidates.occurredAt, lessonCandidates.id)
+        .all()
+        .map((row) => row.name ?? null);
+    },
+    existing() {
+      const rows = db
+        .select()
+        .from(improvements)
+        .where(and(eq(improvements.source, "lessons"), eq(improvements.state, "open")))
+        .orderBy(improvements.createdAt)
+        .all();
+      const allItems = db.select().from(improvementItems).all();
+      const allLinks = db
+        .select({
+          improvementId: improvementLessons.improvementId,
+          id: lessons.id,
+          statement: lessons.statement,
+        })
+        .from(improvementLessons)
+        .innerJoin(lessons, eq(lessons.id, improvementLessons.lessonId))
+        .all();
+      return rows.map((row): ImprovementWithLessons => ({
+        ...asImprovement(row),
+        lessons: allLinks
+          .filter((link) => link.improvementId === row.id)
+          .map(({ id, statement }) => ({ id, statement })),
+        files: allItems.filter((item) => item.improvementId === row.id).map((item) => item.path),
+        attachable: !allItems.some(
+          (item) => item.improvementId === row.id && item.replyingSince !== null,
+        ),
+      }));
+    },
+    get: (id) => {
+      const row = db.select().from(improvements).where(eq(improvements.id, id)).get();
+      return row ? asImprovement(row) : null;
+    },
     insert(row) {
       db.insert(improvements).values(row).run();
     },
@@ -110,99 +132,217 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .select()
         .from(improvements)
         .where(inArray(improvements.state, states))
-        .orderBy(improvements.createdAt)
-        .all(),
-    finishApply(entries, appliedAt) {
-      sqlite
-        .transaction(() => {
-          for (const { row, strength } of entries) finish(row, strength, appliedAt);
-        })
-        .immediate();
+        .all()
+        .map(asImprovement),
+    addLessons(improvementId, lessonIds) {
+      for (const lessonId of new Set(lessonIds))
+        db.insert(improvementLessons)
+          .values({ improvementId, lessonId })
+          .onConflictDoNothing()
+          .run();
     },
-    reject(row, reason, now) {
-      sqlite
-        .transaction(() => {
-          db.update(improvements)
-            .set({
-              state: "rejected",
-              rejectReason: reason,
-              rejectedBy: "developer",
+    lessonIds: (improvementId) =>
+      db
+        .select({ lessonId: improvementLessons.lessonId })
+        .from(improvementLessons)
+        .where(eq(improvementLessons.improvementId, improvementId))
+        .all()
+        .map((row) => row.lessonId),
+    items: (improvementId) =>
+      db
+        .select()
+        .from(improvementItems)
+        .where(eq(improvementItems.improvementId, improvementId))
+        .orderBy(improvementItems.path)
+        .all()
+        .map(asItem),
+    allItems: () =>
+      db.select().from(improvementItems).orderBy(improvementItems.path).all().map(asItem),
+    getItem: (id) => {
+      const row = db.select().from(improvementItems).where(eq(improvementItems.id, id)).get();
+      return row ? asItem(row) : null;
+    },
+    insertItems(rows) {
+      for (const row of rows) db.insert(improvementItems).values(row).run();
+    },
+    updateItem(id, fields) {
+      db.update(improvementItems).set(fields).where(eq(improvementItems.id, id)).run();
+    },
+    deleteItem(id) {
+      db.delete(improvementItems).where(eq(improvementItems.id, id)).run();
+    },
+    syncItemPaths(improvementId, paths, now, id) {
+      const existing = db
+        .select()
+        .from(improvementItems)
+        .where(eq(improvementItems.improvementId, improvementId))
+        .all();
+      const wanted = new Set(paths);
+      for (const item of existing)
+        if (!wanted.has(item.path))
+          db.delete(improvementItems).where(eq(improvementItems.id, item.id)).run();
+      const have = new Set(existing.map((item) => item.path));
+      for (const path of paths)
+        if (!have.has(path))
+          db.insert(improvementItems)
+            .values({
+              id: id(),
+              improvementId,
+              path,
+              state: "open",
+              rejectReason: null,
+              replyingSince: null,
+              conflictResolved: false,
+              error: null,
+              createdAt: now,
               updatedAt: now,
             })
-            .where(eq(improvements.id, row.id))
             .run();
-          if (row.lessonId !== null)
-            db.update(lessons)
-              .set({ dismissedAt: now, updatedAt: now })
-              .where(eq(lessons.id, row.lessonId))
-              .run();
-        })
-        .immediate();
     },
-    exclude(row, target) {
-      sqlite
-        .transaction(() => {
-          db.insert(improvements).values(row).run();
-          affect(target.lessonId, target);
-        })
-        .immediate();
-    },
-    excludeExisting(row, fields, target) {
-      return sqlite
-        .transaction(() => {
-          const current = db.select().from(improvements).where(eq(improvements.id, row.id)).get();
-          if (
-            !current ||
-            !["open", "failed"].includes(current.state) ||
-            current.regeneratingSince !== null
-          )
-            return false;
-          if (target.effect.kind === "merge") {
-            const other = db
-              .select()
-              .from(improvements)
-              .where(eq(improvements.id, target.effect.into))
-              .get();
-            if (!other || !["open", "failed"].includes(other.state)) return false;
-          }
-          db.update(improvements)
-            .set({
-              ...fields,
-              state: "rejected",
-              rejectedBy: "ai",
-              updatedAt: target.now,
-            })
-            .where(eq(improvements.id, row.id))
-            .run();
-          affect(target.lessonId, target);
-          return true;
-        })
-        .immediate();
-    },
-    supersede(previous, next, note) {
-      sqlite
-        .transaction(() => {
-          db.insert(improvements).values(next).run();
-          db.update(improvements)
-            .set({
-              state: "superseded",
-              replacedBy: next.id,
-              revisionNote: note,
-              updatedAt: next.createdAt,
-            })
-            .where(eq(improvements.id, previous.id))
-            .run();
-        })
-        .immediate();
-    },
-    clearRegenerating() {
-      return db
-        .update(improvements)
-        .set({ regeneratingSince: null })
-        .where(isNotNull(improvements.regeneratingSince))
-        .returning({ id: improvements.id })
+    comments: (itemId) =>
+      db
+        .select()
+        .from(improvementComments)
+        .where(eq(improvementComments.itemId, itemId))
+        .orderBy(improvementComments.createdAt, improvementComments.id)
         .all()
-        .map((row) => row.id);
+        .map(asComment),
+    allComments: () =>
+      db
+        .select()
+        .from(improvementComments)
+        .orderBy(improvementComments.createdAt, improvementComments.id)
+        .all()
+        .map(asComment),
+    addComment(row) {
+      db.insert(improvementComments).values(row).run();
+    },
+    applyingRuns() {
+      return db
+        .select()
+        .from(improvementApplyRuns)
+        .where(eq(improvementApplyRuns.state, "applying"))
+        .all()
+        .map(asRun);
+    },
+    latestRun() {
+      const row = db
+        .select()
+        .from(improvementApplyRuns)
+        .orderBy(improvementApplyRuns.createdAt, improvementApplyRuns.id)
+        .all()
+        .at(-1);
+      return row ? asRun(row) : null;
+    },
+    getRun: (id) => {
+      const row = db
+        .select()
+        .from(improvementApplyRuns)
+        .where(eq(improvementApplyRuns.id, id))
+        .get();
+      return row ? asRun(row) : null;
+    },
+    insertRun(row) {
+      db.insert(improvementApplyRuns).values(row).run();
+    },
+    updateRun(id, fields) {
+      db.update(improvementApplyRuns).set(fields).where(eq(improvementApplyRuns.id, id)).run();
+    },
+    newRejections(since) {
+      const rows = db
+        .select({
+          improvementId: improvementItems.improvementId,
+          title: improvements.title,
+          reason: improvementItems.rejectReason,
+          rejectedAt: improvementItems.updatedAt,
+        })
+        .from(improvementItems)
+        .innerJoin(improvements, eq(improvements.id, improvementItems.improvementId))
+        .where(eq(improvementItems.state, "rejected"))
+        .all()
+        .filter(
+          (row) =>
+            row.reason !== null &&
+            row.reason.trim() !== "" &&
+            (since === null || row.rejectedAt > since),
+        )
+        .sort((a, b) => b.rejectedAt - a.rejectedAt)
+        .slice(0, 100);
+      const seen = new Set<string>();
+      const result: ImprovementJudgment[] = [];
+      for (const row of rows) {
+        const key = `${row.improvementId}\0${row.reason}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push({
+          improvementId: row.improvementId,
+          title: row.title,
+          reason: row.reason!,
+          rejectedAt: row.rejectedAt,
+        });
+      }
+      return result;
+    },
+    failureMessages: (threadId) =>
+      db
+        .select()
+        .from(improvementFailureMessages)
+        .where(eq(improvementFailureMessages.threadId, threadId))
+        .orderBy(improvementFailureMessages.createdAt, improvementFailureMessages.id)
+        .all()
+        .map(asFailure),
+    addFailureMessage(row) {
+      db.insert(improvementFailureMessages).values(row).run();
+    },
+    transaction(action) {
+      return sqlite.transaction(action).immediate();
+    },
+    excludeLesson(lessonId, effect: LessonEffect, now) {
+      switch (effect.kind) {
+        case "merge":
+          db.update(lessonCandidates)
+            .set({ lessonId: effect.into })
+            .where(eq(lessonCandidates.lessonId, lessonId))
+            .run();
+          db.update(lessons)
+            .set({ mergedInto: effect.into, updatedAt: now })
+            .where(eq(lessons.id, lessonId))
+            .run();
+          return;
+        case "project":
+          db.update(lessons)
+            .set({
+              target: "project",
+              projectId: effect.projectId,
+              appliedAt: null,
+              strength: "none",
+              updatedAt: now,
+            })
+            .where(eq(lessons.id, lessonId))
+            .run();
+          return;
+        case "dismiss":
+          db.update(lessons)
+            .set({ dismissedAt: now, updatedAt: now })
+            .where(eq(lessons.id, lessonId))
+            .run();
+          return;
+      }
+    },
+    dismissLessons(lessonIds, now) {
+      if (lessonIds.length === 0) return;
+      for (const lessonId of lessonIds)
+        db.update(lessons)
+          .set({ dismissedAt: now, updatedAt: now })
+          .where(eq(lessons.id, lessonId))
+          .run();
+    },
+    applyLessons(lessonIds, strength: LessonStrength, now) {
+      for (const lessonId of lessonIds)
+        db.update(lessons)
+          .set({ appliedAt: now, strength, updatedAt: now })
+          .where(eq(lessons.id, lessonId))
+          .run();
     },
   };
 }

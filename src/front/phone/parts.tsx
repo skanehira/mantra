@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useId, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
 
@@ -203,6 +203,7 @@ export function Sheet({
   closeLabel = "閉じる",
   fitInput,
   details,
+  describedBy,
   children,
 }: {
   title: string;
@@ -210,8 +211,10 @@ export function Sheet({
   closeLabel?: string;
   fitInput?: boolean;
   details?: ReactNode;
+  describedBy?: string;
   children: ReactNode;
 }) {
+  const descriptionId = useId();
   return (
     <div
       className={`phone-sheet fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}
@@ -220,9 +223,15 @@ export function Sheet({
       <div
         role="dialog"
         aria-label={title}
+        aria-describedby={describedBy ? descriptionId : undefined}
         className={`${fitInput ? "phone-stock-sheet flex max-h-full flex-col compact-prompt:pb-0" : "max-h-[80%]"} overflow-y-auto rounded-t-xl bg-surface pb-4`}
         onClick={(event) => event.stopPropagation()}
       >
+        {describedBy ? (
+          <p id={descriptionId} className="sr-only">
+            {describedBy}
+          </p>
+        ) : null}
         <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
           <div className="flex shrink-0 items-center border-b border-line px-4">
             <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>

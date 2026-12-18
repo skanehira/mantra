@@ -1,37 +1,35 @@
 import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
-import type { CompleteError } from "../../conversation/domain/agent-port";
 import type { ImprovementGit } from "../domain/improvement-git-port";
+import type { ImprovementTarget } from "../../../../shared/api/improvements";
 import {
-  allowedSkips,
+  checkCriteriaOutcome,
   checkProposal,
-  checkReview,
   commitMessage,
+  criteriaPath,
+  criteriaPrompt,
+  defaultCriteria,
   editsPrompt,
   fileSelectionPrompt,
-  improvementKind,
-  improvementRow,
+  groupingPrompt,
+  hasFlaggedEvidence,
   insidePaths,
-  isDiffImprovement,
   parseFileSelection,
   parsePaths,
-  reviewPrompt,
   selectContents,
   skipEffect,
-  skipReason,
-  skipTitle,
-  type DiffImprovementRow,
-  type Duplicate,
+  truncateCriteria,
+  validateGrouping,
+  type GroupingExisting,
+  type GroupingLesson,
   type ImprovementRepository,
   type ImprovementRow,
-  type LessonImprovementKind,
   type ProposalContext,
-  type ProposalInput,
+  type SkipContext,
 } from "../domain/improvements";
 import type { RecordedLesson } from "../domain/lessons";
 import type { StepProgress } from "./lesson-round";
 import { askLessons, type LessonDependencies } from "./lesson-queue";
-import type { ImprovementSkip } from "../../../../shared/api/improvements";
 
 export type ProposalDependencies = {
   lessons: Omit<LessonDependencies, "round">;
@@ -39,18 +37,24 @@ export type ProposalDependencies = {
   git: ImprovementGit;
   id: () => string;
   state: string;
+  appRepository: string;
   changed: (id: string) => void;
+  stateChanged: () => void;
 };
-type Round = { limit?: CompleteError };
+
+type Round = NonNullable<LessonDependencies["round"]>;
 type Repository = { path: string; defaultBranch: string };
-type Drafted = { row: ImprovementRow } | { skip: ImprovementSkip };
+type DraftOutcome =
+  | { kind: "proposal"; improvement: ImprovementRow; lessonIds: string[] }
+  | { kind: "skip" }
+  | { kind: "defer" };
 
 export function createImprovementProposals(deps: ProposalDependencies) {
   const { improvements: repo, git, lessons } = deps;
   const now = () => lessons.clock.now();
 
   async function repository(
-    target: RecordedLesson["target"],
+    target: ImprovementTarget,
     projectId: string | null,
   ): Promise<Result<Repository | null, string>> {
     if (target === "project") {
@@ -70,90 +74,108 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return ok({ path: cloned.value, defaultBranch: branch.value });
   }
 
-  async function withWorkspace<T>(
-    target: Repository,
-    id: string,
-    work: (workspace: string, baseCommit: string) => Promise<Result<T, string>>,
-    keep: (value: T) => boolean = () => true,
-  ): Promise<Result<T, string>> {
-    const branch = `sukuna/improve-${id}`;
-    const workspace = join(deps.state, "improvements", "worktrees", id);
+  async function readAtTip(
+    repositoryPath: string,
+    defaultBranch: string,
+    path: string,
+  ): Promise<Result<{ tip: string; content: string }, string>> {
+    const fetched = await git.fetchTip(repositoryPath, defaultBranch);
+    if (fetched.isErr()) return err(fetched.error.message);
+    const workspace = join(deps.state, "improvements", "worktrees", `read-${deps.id()}`);
     const added = await git.addWorkspace({
-      repositoryPath: target.path,
-      defaultBranch: target.defaultBranch,
+      repositoryPath,
       path: workspace,
-      branch,
+      commit: fetched.value.tip,
     });
-    if (added.isErr()) return err(`作業場所を作れませんでした: ${added.error.message}`);
-    let kept = false;
+    if (added.isErr()) return err(added.error.message);
     try {
-      const result = await work(workspace, added.value.baseCommit);
-      kept = result.isOk() && keep(result.value);
-      return result;
+      const content = await git.readFile(workspace, path);
+      if (content === null) return err("改善案を作る基準のファイルを読めませんでした。");
+      return ok({ tip: fetched.value.tip, content });
     } finally {
-      await git.removeWorkspace(target.path, workspace);
-      if (!kept) await git.deleteBranch(target.path, branch);
+      await git.removeWorkspace(repositoryPath, workspace);
     }
   }
 
-  function duplicates(
-    lesson: Pick<RecordedLesson, "target" | "project">,
-    pool: readonly ImprovementRow[],
-    statements: ReadonlyMap<string, string>,
-  ): Duplicate[] {
-    return pool
-      .filter(
-        (row) =>
-          row.target === lesson.target &&
-          (lesson.target !== "project" || row.projectId === (lesson.project?.id ?? null)),
-      )
-      .map((row) => ({
-        id: row.id,
-        title: row.title,
-        lessonStatement: statements.get(row.lessonId ?? "") ?? "",
-        target: row.target,
-      }));
+  async function loadCriteria(): Promise<
+    Result<{ repository: Repository; tip: string; text: string }, string>
+  > {
+    const branch = await git.defaultBranch(deps.appRepository);
+    if (branch.isErr()) return err("改善案を作る基準のファイルを読めませんでした。");
+    const repository = { path: deps.appRepository, defaultBranch: branch.value };
+    const read = await readAtTip(repository.path, repository.defaultBranch, criteriaPath);
+    if (read.isErr()) return err(read.error);
+    return ok({
+      repository,
+      tip: read.value.tip,
+      text: truncateCriteria(read.value.content),
+    });
   }
 
-  function context(
-    lesson: RecordedLesson,
-    pool: readonly ImprovementRow[],
-    statements: ReadonlyMap<string, string>,
-  ): ProposalContext {
-    return {
-      duplicates: duplicates(lesson, pool, statements),
-      projects: repo.evidenceProjects(lesson.id).map((project) => project.name),
+  async function withWorkspace<T>(
+    repository: Repository,
+    workspaceId: string,
+    commit: string,
+    work: (workspace: string) => Promise<Result<T, string>>,
+  ): Promise<Result<T, string>> {
+    const workspace = join(deps.state, "improvements", "worktrees", workspaceId);
+    let added = await git.addWorkspace({
+      repositoryPath: repository.path,
+      path: workspace,
+      commit,
+    });
+    if (added.isErr()) {
+      await git.removeWorkspace(repository.path, workspace);
+      added = await git.addWorkspace({ repositoryPath: repository.path, path: workspace, commit });
+    }
+    if (added.isErr()) return err(`作業場所を作れませんでした: ${added.error.message}`);
+    try {
+      return await work(workspace);
+    } finally {
+      await git.removeWorkspace(repository.path, workspace);
+    }
+  }
+
+  async function draft(options: {
+    id: string;
+    attach?: ImprovementRow;
+    repository: Repository;
+    lessons: RecordedLesson[];
+    allLessons: RecordedLesson[];
+    target: ImprovementTarget;
+    projectId: string | null;
+    projectName: string | null;
+    criteria: string;
+    existingFiles: string[];
+    personalPaths: string[];
+    round: Round;
+  }): Promise<Result<DraftOutcome, string>> {
+    const { id, attach, repository, lessons: targetLessons, allLessons, criteria } = options;
+    const attachMode = attach !== undefined;
+    const branch = attach?.branch ?? `sukuna/improve-${id}`;
+    const ask: LessonDependencies = {
+      ...deps.lessons,
+      repo: attachMode ? { ...deps.lessons.repo, enabled: () => true } : deps.lessons.repo,
+      round: options.round,
     };
-  }
-
-  function skipContext(
-    lesson: RecordedLesson,
-    found: ProposalContext,
-    readPaths: ReadonlySet<string>,
-  ) {
-    return {
-      allowed: allowedSkips(lesson),
-      duplicates: found.duplicates.map((item) => item.id),
-      readPaths,
+    const paths = options.target === "personal" ? options.personalPaths : [];
+    const context: ProposalContext = {
+      criteria,
+      lessons: allLessons,
+      target: options.target,
+      projectName: options.projectName,
+      personalPaths: paths,
+      source: "lessons",
+      existingFiles: options.existingFiles,
     };
-  }
-
-  async function draft(
-    input: ProposalInput,
-    round: Round,
-    target: Repository,
-    id: string,
-    found?: ProposalContext,
-  ): Promise<Result<Drafted, string>> {
-    const { lesson, kind } = input;
-    const paths = lesson.target === "personal" ? parsePaths(repo.settings().personalPaths) : [];
-    const ask = input.revision
-      ? { ...lessons, repo: { ...lessons.repo, enabled: () => true }, round }
-      : { ...lessons, round };
+    const fetched = await git.fetchTip(repository.path, repository.defaultBranch);
+    if (fetched.isErr()) return err(fetched.error.message);
+    const tip = fetched.value.tip;
     return withWorkspace(
-      target,
+      repository,
       id,
-      async (workspace, baseCommit): Promise<Result<Drafted, string>> => {
+      tip,
+      async (workspace): Promise<Result<DraftOutcome, string>> => {
         const listed = await git.listFiles(workspace);
         if (listed.isErr()) return err(listed.error.message);
         const files = listed.value.filter((file) => insidePaths(file.path, paths));
@@ -161,7 +183,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         const selected = await askLessons(
           ask,
           "improvement_files",
-          fileSelectionPrompt(input, files, found),
+          fileSelectionPrompt(context, files, "create"),
           (text) => parseFileSelection(text, tracked),
         );
         if (selected.isErr()) return err(selected.error.message);
@@ -174,276 +196,462 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           ),
         );
         const readPaths = new Set(contents.map((item) => item.path));
+        const flagged = hasFlaggedEvidence(targetLessons);
+        const ruleExistsAllowed = !attachMode && !flagged;
+        const allowed = ruleExistsAllowed ? (["rule_exists"] as const) : [];
+        const skipContext: SkipContext | undefined = allowed.length
+          ? { allowed, duplicates: [], readPaths }
+          : undefined;
         const checked = await askLessons(
           ask,
           "improvement_edits",
-          editsPrompt(input, files, contents, found),
+          editsPrompt(context, files, contents, ruleExistsAllowed),
           async (text, attempt) => {
             const read = new Map<string, string | null>();
             try {
-              const value = JSON.parse(text) as { edits?: { path?: unknown }[] };
+              const value = JSON.parse(text) as { edits?: { path?: unknown; op?: unknown }[] };
               for (const edit of Array.isArray(value.edits) ? value.edits : [])
                 if (typeof edit?.path === "string" && tracked.has(edit.path))
                   read.set(edit.path, await git.readFile(workspace, edit.path));
             } catch {
               read.clear();
             }
-            const base = {
-              target: lesson.target as ImprovementRow["target"],
+            const result = checkProposal(text, attempt, {
+              target: options.target,
               paths,
-              read: (path: string) => read.get(path) ?? null,
-            };
-            return found
-              ? checkProposal(text, attempt, {
-                  ...base,
-                  skip: skipContext(lesson, found, readPaths),
-                })
-              : checkProposal(text, attempt, base);
+              read: (path) => read.get(path) ?? null,
+              ...(skipContext ? { skip: skipContext } : {}),
+            });
+            if (result.isErr()) return result;
+            if ("skip" in result.value) return ok(result.value);
+            const changed = [...result.value.changes.keys()];
+            const overlap = changed.filter((path) => options.existingFiles.includes(path));
+            if (overlap.length > 0)
+              return err(
+                `変えるファイルが、ほかのレビュー待ちの案と同じです: ${overlap.join(", ")}`,
+              );
+            if (options.target === "personal") {
+              const outside = changed.filter((path) => !insidePaths(path, paths));
+              if (outside.length > 0)
+                return err(`対象のパスの外のファイルは変えられません: ${outside.join(", ")}`);
+            }
+            return ok(result.value);
           },
         );
         if (checked.isErr()) return err(checked.error.message);
-        if ("skip" in checked.value) return ok({ skip: checked.value.skip });
+        if ("skip" in checked.value) return ok({ kind: "skip" });
+        if (attach) {
+          const current = repo.get(attach.id);
+          const busy = repo.items(attach.id).some((item) => item.replyingSince !== null);
+          if (!current || current.state !== "open" || busy) return ok({ kind: "defer" });
+        }
         const { proposal, changes } = checked.value;
         const committed = await git.commit(
           workspace,
           new Map([...changes].map(([path, { after }]) => [path, after])),
-          commitMessage(proposal.title, proposal.body, lesson.id),
+          commitMessage(
+            proposal.title,
+            proposal.body,
+            targetLessons.map((lesson) => lesson.id),
+          ),
         );
         if (committed.isErr()) return err(committed.error.message);
-        return ok({
-          row: improvementRow({
-            id,
-            lessonId: lesson.id,
-            kind,
-            target: lesson.target as ImprovementRow["target"],
-            projectId: lesson.target === "project" ? (lesson.project?.id ?? null) : null,
-            repositoryPath: target.path,
-            defaultBranch: target.defaultBranch,
-            branch: `sukuna/improve-${id}`,
-            baseCommit,
-            headCommit: committed.value,
+        const headCommit = committed.value;
+        const changedPaths = await git.changedPaths(repository.path, tip, headCommit);
+        if (changedPaths.length === 0) return err("差分が空です。");
+        const updatedBranch = await git.updateBranch(repository.path, branch, headCommit);
+        if (updatedBranch.isErr()) return err(updatedBranch.error.message);
+        const at = now();
+        let saved: ImprovementRow;
+        if (attach) {
+          saved = {
+            ...attach,
             title: proposal.title,
             body: proposal.body,
             loosensVerification: proposal.loosensVerification,
             justification: proposal.justification,
-            createdAt: now(),
-          }),
+            baseCommit: tip,
+            headCommit,
+            state: "open",
+            updatedAt: at,
+          };
+          repo.transaction(() => {
+            repo.update(attach.id, {
+              title: saved.title,
+              body: saved.body,
+              loosensVerification: saved.loosensVerification,
+              justification: saved.justification,
+              baseCommit: tip,
+              headCommit,
+              state: "open",
+              updatedAt: at,
+            });
+            repo.addLessons(
+              attach.id,
+              targetLessons.map((lesson) => lesson.id),
+            );
+            repo.syncItemPaths(attach.id, changedPaths, at, deps.id);
+          });
+        } else {
+          saved = {
+            id,
+            source: "lessons",
+            target: options.target,
+            projectId: options.projectId,
+            repositoryPath: repository.path,
+            defaultBranch: repository.defaultBranch,
+            branch,
+            baseCommit: tip,
+            headCommit,
+            title: proposal.title,
+            body: proposal.body,
+            loosensVerification: proposal.loosensVerification,
+            justification: proposal.justification,
+            judgments: null,
+            state: "open",
+            appliedCommit: null,
+            appliedAt: null,
+            createdAt: at,
+            updatedAt: at,
+          };
+          repo.transaction(() => {
+            repo.insert(saved);
+            repo.addLessons(
+              id,
+              targetLessons.map((lesson) => lesson.id),
+            );
+            repo.syncItemPaths(id, changedPaths, at, deps.id);
+          });
+        }
+        return ok({
+          kind: "proposal" as const,
+          improvement: saved,
+          lessonIds: targetLessons.map((lesson) => lesson.id),
         });
       },
-      (value) => "row" in value,
     );
   }
 
-  function exclude(
-    id: string,
-    lesson: RecordedLesson,
-    kind: LessonImprovementKind,
-    skip: ImprovementSkip,
-  ) {
-    const at = now();
-    const row = improvementRow({
-      id,
-      lessonId: lesson.id,
-      kind,
-      target: lesson.target as ImprovementRow["target"],
-      projectId: lesson.target === "project" ? (lesson.project?.id ?? null) : null,
-      title: skipTitle(lesson.statement),
-      body: skip.reason,
-      state: "rejected",
-      rejectedBy: "ai",
-      rejectCategory: skip.skip,
-      rejectReason: skipReason(skip),
-      createdAt: at,
-    });
-    const effect = skipEffect(
-      skip,
-      repo.evidenceProjects(lesson.id).map((project) => project.id),
-    );
-    repo.exclude(row, { lessonId: lesson.id, effect, now: at });
-    deps.changed(id);
+  function groupingLesson(lesson: RecordedLesson): GroupingLesson {
+    const projectNames = repo.evidenceProjectNames(lesson.id);
+    return {
+      id: lesson.id,
+      statement: lesson.statement,
+      appliesWhen: lesson.appliesWhen,
+      kind: lesson.kind,
+      ruleStatus: lesson.ruleStatus,
+      direction: lesson.direction,
+      firstFailedStage: lesson.firstFailedStage,
+      strength: lesson.strength,
+      target: lesson.target as GroupingLesson["target"],
+      projectId: lesson.project?.id ?? null,
+      flagged: hasFlaggedEvidence([lesson]),
+      evidence: lesson.evidence.map((item, index) => ({
+        note: item.note,
+        flagged: item.flagged,
+        project: projectNames[index] ?? null,
+      })),
+    };
   }
 
-  async function proposeOne(
-    lesson: RecordedLesson,
+  async function applyGroup(
+    group: RecordedLesson[],
+    criteria: string,
     round: Round,
-    made: ImprovementRow[],
-    statements: ReadonlyMap<string, string>,
+    done: () => void,
   ): Promise<string | null> {
-    const kind = improvementKind(lesson);
-    if (!kind) return null;
-    const found = context(lesson, [...repo.list(["open", "failed"]), ...made], statements);
-    const id = deps.id();
-    const target = await repository(lesson.target, lesson.project?.id ?? null);
-    if (target.isErr()) return `作業場所を作れませんでした: ${target.error}`;
-    if (!target.value) return null;
-    const drafted = await draft({ lesson, kind }, round, target.value, id, found).catch(() =>
-      err<Drafted, string>("改善案を作れませんでした。"),
-    );
-    if (drafted.isErr()) return drafted.error;
-    if ("skip" in drafted.value) {
-      exclude(id, lesson, kind, drafted.value.skip);
+    const [first] = group;
+    if (!first) return null;
+    const target = first.target as GroupingLesson["target"];
+    const projectId = first.project?.id ?? null;
+    const existingPool = () =>
+      repo
+        .existing()
+        .filter(
+          (row) => row.target === target && (target !== "project" || row.projectId === projectId),
+        );
+    const repositoryResult = await repository(target, projectId);
+    if (repositoryResult.isErr()) {
+      for (const _ of group) done();
+      return `作業場所を作れませんでした: ${repositoryResult.error}`;
+    }
+    const repositoryValue = repositoryResult.value;
+    if (!repositoryValue) {
+      for (const _ of group) done();
       return null;
     }
-    repo.insert(drafted.value.row);
-    made.push(drafted.value.row);
-    deps.changed(id);
-    return null;
-  }
-
-  async function defaultContents(
-    row: DiffImprovementRow,
-    paths: readonly string[],
-  ): Promise<{ path: string; content: string }[]> {
-    const id = deps.id();
-    const result = await withWorkspace(
-      { path: row.repositoryPath, defaultBranch: row.defaultBranch },
-      id,
-      async (workspace) =>
-        ok(
-          await Promise.all(
-            paths.map(async (path) => ({
-              path,
-              content: (await git.readFile(workspace, path)) ?? "",
-            })),
-          ),
-        ),
-      () => false,
-    );
-    return selectContents(result.unwrapOr([]));
-  }
-
-  async function reviewOne(
-    row: ImprovementRow,
-    round: Round,
-    pool: readonly ImprovementRow[],
-    statements: ReadonlyMap<string, string>,
-  ): Promise<void> {
-    const lesson = row.lessonId ? repo.lesson(row.lessonId) : null;
-    if (!lesson) return;
-    if (!isDiffImprovement(row)) return;
-    const diffRow = row;
-    const paths = await git.changedPaths(
-      diffRow.repositoryPath,
-      diffRow.baseCommit,
-      diffRow.headCommit,
-    );
-    const contents = await defaultContents(diffRow, paths);
-    const diff = (
-      await git.diff(diffRow.repositoryPath, diffRow.baseCommit, diffRow.headCommit)
-    ).unwrapOr("");
-    const found = context(
-      lesson,
-      pool.filter((other) => other.id !== row.id),
-      statements,
-    );
-    const skips = skipContext(lesson, found, new Set(contents.map((item) => item.path)));
-    const result = await askLessons(
-      { ...lessons, round },
-      "improvement_check",
-      reviewPrompt({ row, diff, lesson, contents, context: found, allowed: skips.allowed }),
-      (text) => checkReview(text, skips),
-    );
-    if (result.isErr()) return;
-    if (result.value === null) {
-      repo.update(row.id, { checked: true });
-      return;
+    const pool = existingPool();
+    const groupLessons = group.map(groupingLesson);
+    const existingForPrompt: GroupingExisting[] = pool.map((row) => ({
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      target: row.target,
+      projectId: row.projectId,
+      lessons: row.lessons,
+      files: row.files,
+      attachable: row.attachable,
+    }));
+    let actions;
+    try {
+      const result = await askLessons(
+        { ...deps.lessons, round },
+        "improvement_group",
+        groupingPrompt(criteria, groupLessons, existingForPrompt),
+        (text) => validateGrouping(text, groupLessons, existingForPrompt),
+      );
+      if (result.isErr()) {
+        for (const _ of group) done();
+        return result.error.message;
+      }
+      actions = result.value;
+    } catch {
+      for (const _ of group) done();
+      return "改善案の組分けの AI を呼べませんでした。";
     }
-    const skip = result.value;
-    const at = now();
-    const excluded = repo.excludeExisting(
-      row,
-      { rejectCategory: skip.skip, rejectReason: skipReason(skip) },
-      {
-        lessonId: lesson.id,
-        effect: skipEffect(
+    let failure: string | null = null;
+    const personalPaths = parsePaths(repo.settings().personalPaths);
+    const lessonById = new Map(group.map((lesson) => [lesson.id, lesson]));
+    for (const action of actions) {
+      if (action.op === "skip") {
+        const lesson = lessonById.get(action.lesson)!;
+        const skip = {
+          skip: action.skip,
+          duplicateOf: action.duplicateOf,
+          path: action.path,
+          reason: action.reason,
+        };
+        const at = now();
+        const effect = skipEffect(
           skip,
-          repo.evidenceProjects(lesson.id).map((project) => project.id),
-        ),
-        now: at,
+          repo.evidenceProjects(lesson.id).map((item) => item.id),
+        );
+        repo.transaction(() => repo.excludeLesson(lesson.id, effect, at));
+        done();
+        continue;
+      }
+      if (action.op === "attach") {
+        const currentPool = existingPool();
+        const targetImprovement = currentPool.find(
+          (row) => row.id === action.improvement && row.attachable,
+        );
+        if (!targetImprovement) {
+          for (const _ of action.lessons) done();
+          continue;
+        }
+        const newLessons = action.lessons
+          .map((id) => lessonById.get(id))
+          .filter((lesson): lesson is RecordedLesson => lesson !== undefined);
+        const existingLessonIds = repo.lessonIds(targetImprovement.id);
+        const allLessons = [
+          ...existingLessonIds
+            .map((id) => repo.lesson(id))
+            .filter((lesson): lesson is RecordedLesson => lesson !== null),
+          ...newLessons,
+        ];
+        const existingFiles = currentPool
+          .filter((row) => row.id !== targetImprovement.id)
+          .flatMap((row) => row.files);
+        const drafted = await draft({
+          id: deps.id(),
+          attach: targetImprovement,
+          repository: repositoryValue,
+          lessons: newLessons,
+          allLessons,
+          target,
+          projectId,
+          projectName: first.project?.name ?? null,
+          criteria,
+          existingFiles,
+          personalPaths,
+          round,
+        }).catch(() => err("改善案を作れませんでした。"));
+        if (drafted.isErr()) failure ??= drafted.error;
+        else if (drafted.value.kind === "proposal") deps.changed(targetImprovement.id);
+        else if (drafted.value.kind === "skip") {
+          const at = now();
+          repo.transaction(() => {
+            for (const lesson of newLessons) repo.excludeLesson(lesson.id, { kind: "dismiss" }, at);
+          });
+        }
+        for (const _ of action.lessons) done();
+        continue;
+      }
+      const newLessons = action.lessons
+        .map((id) => lessonById.get(id))
+        .filter((lesson): lesson is RecordedLesson => lesson !== undefined);
+      const currentPool = existingPool();
+      const existingFiles = currentPool.flatMap((row) => row.files);
+      const id = deps.id();
+      const drafted = await draft({
+        id,
+        repository: repositoryValue,
+        lessons: newLessons,
+        allLessons: newLessons,
+        target,
+        projectId,
+        projectName: first.project?.name ?? null,
+        criteria,
+        existingFiles,
+        personalPaths,
+        round,
+      }).catch(() => err("改善案を作れませんでした。"));
+      if (drafted.isErr()) failure ??= drafted.error;
+      else if (drafted.value.kind === "proposal") deps.changed(id);
+      else if (drafted.value.kind === "skip") {
+        const at = now();
+        repo.transaction(() => {
+          for (const lesson of newLessons) repo.excludeLesson(lesson.id, { kind: "dismiss" }, at);
+        });
+      }
+      for (const _ of action.lessons) done();
+    }
+    return failure;
+  }
+
+  async function reviewCriteria(
+    criteria: { repository: Repository; tip: string; text: string },
+    round: Round,
+  ): Promise<string | null> {
+    const checkedAt = lessons.repo.state().criteriaCheckedAt;
+    const judgments = repo.newRejections(checkedAt);
+    if (judgments.length === 0) return null;
+    const result = await askLessons(
+      { ...deps.lessons, round },
+      "criteria_update",
+      criteriaPrompt(criteria.text, judgments),
+      (text) =>
+        checkCriteriaOutcome(text, (path) => (path === criteriaPath ? criteria.text : null)),
+    );
+    if (result.isErr()) return result.error.message;
+    const outcome = result.value;
+    const newest = Math.max(...judgments.map((item) => item.rejectedAt));
+    if (!outcome.change) {
+      const state = lessons.repo.state();
+      lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
+      deps.stateChanged();
+      return null;
+    }
+    const id = deps.id();
+    const branch = `sukuna/improve-${id}`;
+    const fetched = await git.fetchTip(criteria.repository.path, criteria.repository.defaultBranch);
+    if (fetched.isErr()) return fetched.error.message;
+    const tip = fetched.value.tip;
+    const committed = await withWorkspace(
+      criteria.repository,
+      id,
+      tip,
+      async (workspace): Promise<Result<string, string>> => {
+        const current = await git.readFile(workspace, criteriaPath);
+        if (current === null) return err("改善案を作る基準のファイルを読めませんでした。");
+        const changes = new Map<string, string | null>();
+        for (const [path, change] of outcome.changes) changes.set(path, change.after);
+        if (changes.size === 0) return err("差分が空です。");
+        const result = await git.commit(
+          workspace,
+          changes,
+          commitMessage(outcome.title, outcome.body, []),
+        );
+        if (result.isErr()) return err(result.error.message);
+        return ok(result.value);
       },
     );
-    if (!excluded) return;
-    await git.deleteBranch(diffRow.repositoryPath, diffRow.branch);
-    deps.changed(row.id);
+    if (committed.isErr()) return committed.error;
+    const headCommit = committed.value;
+    const changedPaths = await git.changedPaths(criteria.repository.path, tip, headCommit);
+    if (changedPaths.length === 0) return "差分が空です。";
+    const updatedBranch = await git.updateBranch(criteria.repository.path, branch, headCommit);
+    if (updatedBranch.isErr()) return updatedBranch.error.message;
+    const at = now();
+    const row: ImprovementRow = {
+      id,
+      source: "criteria",
+      target: "app",
+      projectId: null,
+      repositoryPath: criteria.repository.path,
+      defaultBranch: criteria.repository.defaultBranch,
+      branch,
+      baseCommit: tip,
+      headCommit,
+      title: outcome.title,
+      body: outcome.body,
+      loosensVerification: false,
+      justification: null,
+      judgments,
+      state: "open",
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    repo.transaction(() => {
+      repo.insert(row);
+      repo.syncItemPaths(id, changedPaths, at, deps.id);
+    });
+    const state = lessons.repo.state();
+    lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
+    deps.changed(id);
+    deps.stateChanged();
+    return null;
   }
 
   async function propose(
     targets: RecordedLesson[],
     round: Round,
     step: StepProgress,
-    review = false,
   ): Promise<string | null> {
+    const criteriaResult = await loadCriteria();
+    if (criteriaResult.isErr()) return criteriaResult.error;
+    const criteria = criteriaResult.value;
+    const newJudgments = repo.newRejections(lessons.repo.state().criteriaCheckedAt);
+    step.start(targets.length + (newJudgments.length > 0 ? 1 : 0));
     let failure: string | null = null;
-    const reviewing = review ? repo.list(["open", "failed"]).filter((row) => !row.checked) : [];
-    step.start(targets.length + reviewing.length);
-    const statements = new Map(
-      lessons.repo.lessons().map((lesson) => [lesson.id, lesson.statement]),
-    );
-    const stopped = () => !!round.limit || lessons.shutdown.aborted || !lessons.repo.enabled();
-    for (const row of reviewing) {
-      if (stopped()) break;
-      const pool = repo
-        .list(["open", "failed"])
-        .filter((other) => other.checked || other.createdAt < row.createdAt);
-      try {
-        await reviewOne(row, round, pool, statements);
-      } catch {
-        failure = "レビュー待ちの改善案を見直せませんでした。";
-      } finally {
-        step.done();
+    const groups = new Map<string, RecordedLesson[]>();
+    for (const lesson of [...targets].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const key = `${lesson.target}\0${lesson.project?.id ?? ""}`;
+      groups.set(key, [...(groups.get(key) ?? []), lesson]);
+    }
+    const stopped = () =>
+      !!round.limit || deps.lessons.shutdown.aborted || !deps.lessons.repo.enabled();
+    for (const lessonsInTarget of groups.values()) {
+      for (let index = 0; index < lessonsInTarget.length; index += 100) {
+        const chunk = lessonsInTarget.slice(index, index + 100);
+        if (stopped()) {
+          for (const _ of chunk) step.done();
+          continue;
+        }
+        let groupFailure: string | null = null;
+        let completed = false;
+        try {
+          const done = () => {
+            completed = true;
+            step.done();
+          };
+          groupFailure = await applyGroup(chunk, criteria.text, round, done);
+          if (!completed) for (const _ of chunk) step.done();
+          completed = true;
+        } catch {
+          groupFailure = "改善案を作れませんでした。";
+          if (!completed) for (const _ of chunk) step.done();
+        }
+        failure ??= groupFailure;
       }
     }
-    const made: ImprovementRow[] = [];
-    for (const lesson of targets) {
-      if (stopped()) break;
-      failure = (await proposeOne(lesson, round, made, statements)) ?? failure;
+    if (!stopped() && newJudgments.length > 0) {
+      try {
+        const criteriaFailure = await reviewCriteria(criteria, round);
+        failure ??= criteriaFailure;
+      } catch {
+        failure ??= "改善案を作る基準を見直せませんでした。";
+      }
+      step.done();
+    } else if (newJudgments.length > 0) {
       step.done();
     }
     return failure;
   }
 
-  async function regenerate(
-    previous: ImprovementRow,
-    note: string,
-  ): Promise<Result<string, string>> {
-    const id = deps.id();
-    const lesson = previous.lessonId ? repo.lesson(previous.lessonId) : null;
-    if (!lesson) return err("教訓が見つかりません。");
-    if (!isDiffImprovement(previous)) return err("改善案を作り直せません。");
-    const diff = await git.diff(previous.repositoryPath, previous.baseCommit, previous.headCommit);
-    const target = await repository(lesson.target, previous.projectId);
-    if (target.isErr()) return err(target.error);
-    if (!target.value) return err("直す先のリポジトリが設定されていません。");
-    const drafted = await draft(
-      {
-        lesson,
-        kind: previous.kind,
-        revision: {
-          title: previous.title,
-          body: previous.body,
-          diff: diff.unwrapOr(""),
-          note,
-        },
-      },
-      {},
-      target.value,
-      id,
-    );
-    if (drafted.isErr()) return err(drafted.error);
-    if (!("row" in drafted.value)) return err("改善案を作れませんでした。");
-    return finishRegenerate(previous, drafted.value.row, note);
-  }
-
-  function finishRegenerate(
-    previous: ImprovementRow,
-    next: ImprovementRow,
-    note: string,
-  ): Result<string, string> {
-    repo.supersede(previous, next, note);
-    deps.changed(next.id);
-    deps.changed(previous.id);
-    return ok(next.id);
-  }
-
-  return { propose, regenerate };
+  return { propose };
 }
+
+export { defaultCriteria };
