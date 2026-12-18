@@ -1214,12 +1214,18 @@ const agentChangeText = (prev, next) => {
   if (oldApi !== api) return "API プロバイダーを " + api + (model ? " (" + model + ")" : "") + " に切り替えました";
   return model ? "モデルを " + model + " に切り替えました" : "モデルの個別指定を外しました";
 };
+function formatTokenCount(tokens) {
+  if (tokens < 1000) return `${tokens}`;
+  const [unit, suffix] = tokens < 1000000 ? [100, "k"] : tokens < 1000000000 ? [100000, "M"] : [100000000, "B"];
+  const tenths = Math.floor(tokens / unit);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}${suffix}`;
+}
 function usageRows(empty) {
   const title = (t) => ({ k: "head", t });
   const quota = [title("Claude Code（デフォルト）の利用枠"), { k: "text", t: "余裕があります　12/1 14:20 確認" }];
   if (empty) return [...quota, title("プロバイダー・モデル別の利用量"), { k: "note", t: "直近 7 日のトークンの記録はありません" }];
   const row = (cells, header = false, depth = 0) => {
-    const cols = cells.map(c => c.toLocaleString("ja-JP"));
+    const cols = cells.map(c => typeof c === "number" ? formatTokenCount(c) : c);
     const names = cols.length - 2;
     return { k: "usage", t: cols.join("  "), node:
       <div className={"grid gap-x-3 items-baseline py-0.5 " + (header ? "text-muted text-[12px] border-b border-line" : depth ? "" : "font-medium")}
@@ -1232,19 +1238,19 @@ function usageRows(empty) {
   return [
     ...quota, title("プロバイダー・モデル別の利用量"),
     row(["プロバイダー", "モデル", "直近 5 時間のトークン", "直近 7 日のトークン"], true),
-    row(["Ollama Cloud", CLOUD_DEFAULT, 2400000, 18000000]),
+    row(["Ollama Cloud", CLOUD_DEFAULT, 2400000, 1180000000]),
     row(["デフォルト", "claude-haiku-4-5-20251001", 50000, 400000]),
     row(["OpenAI", "不明", 0, 12300]),
     title("エージェントごとの利用量"), totals,
-    row(["Claude Code", 2450000, 18400000]),
-    row(["会話", 900000, 6000000], false, 1),
-    row(["サブエージェント", 1500000, 12000000], false, 1),
+    row(["Claude Code", 2450000, 1180400000]),
+    row(["会話", 900000, 1176000000], false, 1),
+    row(["サブエージェント", 1500000, 4000000], false, 1),
     row(["アプリの AI 呼び出し", 50000, 400000], false, 1),
     row(["会話の題名", 50000, 400000], false, 2),
     row(["Codex", 0, 12300]), row(["会話", 0, 12300], false, 1),
     title("プロジェクトと会話ごとの利用量"), totals,
-    row(["shop-api", 2400000, 18012300]),
-    row(["注文 CSV の文字化けを直す", 2400000, 18000000], false, 1),
+    row(["shop-api", 2400000, 1180012300]),
+    row(["注文 CSV の文字化けを直す", 2400000, 1180000000], false, 1),
     row(["エラー処理の調査", 0, 12300], false, 1),
     { k: "note", t: "プロジェクト別の集計にはアプリの AI 呼び出しを含めません。" },
     { k: "note", t: "会話に結びつかない呼び出しは「すべて」でだけ数えます。" },
