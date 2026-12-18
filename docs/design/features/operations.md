@@ -61,7 +61,8 @@
 起動の前提:
 
 - Mac Studio が Tailscale につながっている
-- Node.js、`git`、`gh` が入っている。AI のエージェントに使うもの (Claude Code か Codex。両方でもよい) に、この Mac でログインしている。Codex CLI はアプリの依存に入るので、別に入れなくてよい (`features/agent.md`)
+- Node.js、`git`、`gh` が入っている。Claude Code の「デフォルト」と Codex は、この Mac で使うエージェントにログインしておく。Codex CLI はアプリの依存に入るので、別に入れなくてよい
+- Ollama Cloud を使う場合は、起動前にランナーの環境変数 `OLLAMA_API_KEY` にキーを設定する。キーを替えたらランナーを起動し直す。認証の手順は `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う
 
 起動の手順:
 
@@ -84,7 +85,9 @@ PORT=4580 vp run prod
 - 両方のプロセスのログは、ファイルに書かない。`vp run prod` を動かしている端末の標準出力と標準エラーに出る
 - 起動に失敗したときは、その理由が同じ端末に出る
 
-ランナーは、AI (Claude Code と Codex) の子プロセスに渡す環境変数から、本番の起動で足された値を外す。外すのは `NODE_ENV`、`PORT`、PATH の中のアプリの `node_modules/.bin` の 3 つである。ほかの変数と PATH のほかのディレクトリは、順を変えずにそのまま渡す。
+ランナーは、AI を起動するたびに子プロセスの環境変数を用意する。`NODE_ENV`、`PORT`、PATH にあるアプリの `node_modules/.bin` を外す。PATH のほかのディレクトリは、順を変えずに渡す。
+
+`OLLAMA_API_KEY` は子プロセスの共通の環境変数から外す。Ollama Cloud で Claude Code を動かすときだけ、専用の環境変数をその実行に渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。ランナー自身の環境変数や端末の設定を書き換えない。並行する別の会話や、次に起動する AI に接続先や認証情報を引き継がせないためである。
 
 決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す
 理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`SUKUNA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
@@ -101,6 +104,7 @@ PORT=4580 vp run prod
 | `XDG_RUNTIME_DIR` | 実行時のディレクトリの親 | 無し (状態のディレクトリを使う) | 画面のサーバー、ランナー、復元の処理 | `XDG_DATA_HOME` と同じ |
 | `PORT` | 画面のサーバーが 0.0.0.0 で待ち受けるポートの番号 (1〜65535) | `4580` (`vp run prod` は、指定が無ければ `5173` を渡す) | 画面のサーバー | 番号として読めないか、そのポートで待ち受けられない (画面のサーバー) |
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決。ランナーが子プロセスに渡す | なし |
+| `OLLAMA_API_KEY` | Ollama Cloud の API キー | 無し | ランナー | なし。未設定または空なら Ollama Cloud の実行だけを断る |
 | `SUKUNA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
 | `SUKUNA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
 | `SUKUNA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`SUKUNA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`SUKUNA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
@@ -113,7 +117,7 @@ PORT=4580 vp run prod
 
 - 起動を失敗させるときは、理由をログに出して終わる。`vp run prod` は、もう一方のプロセスも止めて終わる (「起動」)
 - 偽物の台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」と「`gh` の偽物」が持つ
-- 環境変数の読み取りと、起動を失敗させる検査は、両方のプロセスが共有の 1 か所で行う (`features/runtime.md`「実装の配置」の `src/shared/env.ts`)。例外として、置き場所のディレクトリの確かめは、ディレクトリを作るときに `src/shared/db/startup.ts` で行う
+- 起動時の環境変数の読み取りと検査は、両方のプロセスで `src/shared/env.ts` を使う。ディレクトリの置き場所は、作成時に `src/shared/db/startup.ts` で確かめる。Ollama Cloud のキーはランナーだけが使い、画面のサーバーには利用可否だけを返す
 
 ### データの置き場所
 
@@ -152,7 +156,7 @@ PORT=4580 vp run prod
 
 | パス | 中身 | 書くプロセス |
 | --- | --- | --- |
-| `runner/children` | ランナーが起動した Claude Code の子プロセスの PID (`features/runtime.md`「ランナーの再起動」) | ランナー |
+| `runner/children` | ランナーが起動した Claude Code と Codex の子プロセスの PID (`features/runtime.md`「ランナーの再起動」) | ランナー |
 | `worktree-leases/` | worktree の共有排他に使うファイル (`features/worktree-terminal.md`「実装の配置」) | 両方 |
 | `project-run-leases/` | プロジェクトの実行の共有排他に使うファイル | 両方 |
 | `db.lock` | マイグレーションと復元の置き換えのあいだだけ取る、排他のロックのファイル (下の「データベースのロック」) | 両方、復元の処理 |
@@ -425,8 +429,8 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 
 | 見出し | 表示と操作 |
 | --- | --- |
+| AI の実行 | 全体の既定を選ぶ。項目と保存の操作は `features/project-settings.md`「全体の AI の設定」に従う |
 | ハーネス | 「リポジトリ」と「ハーネスの版」。手動更新と結果は `features/harness.md`「設定の画面」に従う |
-| DeepSeek Harness | 「置き場所」。値と状態の文は `features/deepseek-harness.md`「dsh の置き場所の設定」に従う |
 | 改善 | 「改善」「個人の指示のリポジトリ」「個人の指示の対象のパス」をこの順に置く。「改善」の右には毎日の回の時刻と、最後の回の失敗を出す。形と保存は `features/improvements.md`「改善の設定」に従う |
 | バックアップ | 「自動バックアップ」に毎日の時刻、「前回の保存」に日時と日数を出す。失敗時は失敗の表示と記録された日時・理由を出す。日時は端末の時刻で表示する。「バックアップから復元する」で「復元」の一覧を開く |
 | キーの割り当て | プレフィックスと変更した項目の件数を示し、「キーの割り当てを開く」を置く |
@@ -497,7 +501,7 @@ BR-072 は、次の作りで満たす。
   },
   "lastRestore": { "backupId": "2026-11-25", "at": 1764033300000, "status": "done", "message": null },
   "push": { "vapidPublicKey": "BEl6…" },
-  "defaultAgent": { "agent": "claude", "apiProvider": null, "model": null },
+  "defaultAgent": { "agent": "claude", "apiProvider": "default", "model": null },
   "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null }
 }
 ```
@@ -506,6 +510,7 @@ BR-072 は、次の作りで満たす。
 - `backup.items` は新しい順に返す。`id` はバックアップの id (上の「バックアップ」)、`kind` は `daily` か `before_restore` である
 - `lastRestore` は、復元をしたことが無ければ `null` にする。`status` は `done` か `failed` である
 - `push.vapidPublicKey` は、通知の購読に使う VAPID の公開鍵である (`features/inbox.md`)
+- `defaultAgent` は全体の AI の設定である (`features/project-settings.md`「全体の AI の設定」)。API キーは返さない
 - `harness` は、ハーネスのリポジトリと取得の状態である。形と値の決め方は `features/harness.md`「`GET /api/settings` の `harness`」が持つ
 
 ### PUT /api/settings/keymap
@@ -561,7 +566,7 @@ BR-072 は、次の作りで満たす。
 | 起動のときに `vapid.json` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
 | 画面のサーバーの入口で、復元の依頼の実物と `vapid.json` の用意を渡し、ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
 | ランナーの入口で、ログのファイルの整理を外す | インフラ | `src/runner/main.ts` | 足す |
-| AI に渡す環境変数から `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す (「起動」)。ランナーの入口がアプリの `node_modules/.bin` のパスを求め、子プロセスを起動する処理が外した環境変数を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
+| AI ごとに渡す環境変数を組み立てる (「起動」)。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替える | ビルド | `vite.config.ts` | 足す |
 | 接続範囲と `/api/me` | TCP の入り口と API ハンドラ | `src/server/network-access.ts`、`src/server/modules/settings/adapter/server-state.ts` | 足す |
 | `db.lock` の取り方、ロックの中でのマイグレーションの呼び出し (当て方は `features/runtime.md` の `migrate.ts`)、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |

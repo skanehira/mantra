@@ -48,12 +48,8 @@
 - 本書は、教訓と候補の持ち方、拾う会話の選び方、拾う AI とまとめる AI の入出力、教訓の状態、`GET /api/lessons` の正本である
 - 改善案の作り方・レビュー・反映・戻し、改善の設定 (止める・個人の指示のリポジトリ)、開発者の却下・作り直しと AI の除外の記録は `features/improvements.md` が持つ
 - 教訓・候補・読んだ位置の記録は、ランナーだけが書く (`features/runtime.md`「書くプロセスの分担」)。画面のサーバーは読むだけである
-- 根拠に残すエージェント・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
-- AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとエージェントの決め方は `features/agent.md`「エージェントとモデルの選び方」に従う
-- 根拠に残すエージェント・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
-- AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとエージェントの決め方は `features/agent.md`「エージェントとモデルの選び方」に従う
-- 根拠に残すエージェント・モデル・effort は、会話の記録 `turn_end` の `agent` から読む。`agent` は本機能が足す項目で、形は `features/runtime.md`「会話の記録の種類」が持つ。ハーネスの版は `turn_end` の `harness` から読む (`features/harness.md`「使った版の記録」)
-- AI の呼び出しは、`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しを使う。モデルとエージェントの決め方は `features/agent.md`「エージェントとモデルの選び方」に従う
+- 教訓の根拠には、その番の AI とハーネスの記録を残す。どの番から写すかは「拾う AI」、記録の形は `features/runtime.md`「会話の記録の種類」に従う
+- 教訓を拾う AI とまとめる AI は `features/improvements.md`「改善の設定」に従い、全体の設定の接続先を使う。呼び出しは `features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出しに従う
 
 ### 拾う列
 
@@ -122,7 +118,7 @@
 - 利用枠が切れて失敗したら、その回の残りの AI の呼び出しをすべて飛ばす。次の回で続きから行う
 
 決定: まとめる頻度を候補の急ぎ具合で変える。急ぎの候補は 5 分後の急ぎの回で、ほかは毎日 04:00 の回でまとめ、開発者は手動の回もすぐ始められる
-理由: 開発の流れのスキル (例: dev-spec) に手順を足したいときは、次の作業でその手順を足したスキルを使いたい (開発者の判断)。04:00 まで待つと、並行で動かしている次の作業が、手順の足りないスキルのまま進む。急ぎでない改善は 1 日 1 回で足りる。まとめる AI と改善案を作る AI は大きいモデルなので、呼ぶ回数を絞る。5 分待つのは、同じころに閉じた会話の候補を 1 回でまとめるためである
+理由: 開発の流れのスキル (例: dev-spec) に手順を足したいときは、次の作業でその手順を足したスキルを使いたい (開発者の判断)。04:00 まで待つと、並行で動かしている次の作業が、手順の足りないスキルのまま進む。急ぎでない改善は 1 日 1 回で足りる。教訓をまとめる処理と改善案の作成は、AI を呼ぶ回数を絞る。5 分待つのは、同じころに閉じた会話の候補を 1 回でまとめるためである
 採らなかった案: 毎日 1 回だけまとめる (次の作業で使う手順を直すのが翌朝になる)。閉じるたびに毎回まとめる (大きいモデルの呼び出しが、閉じた会話の数だけ増える)
 
 決定: まとめる AI は種類で分けずに呼び、1 回の呼び出しには、候補 100 件までと、`merged` を除く既にあるすべての教訓の文と当てはまる場面を渡す。種類は分類の印として残し、束ねる判断には使わない
@@ -250,7 +246,7 @@
 - アプリは出力を Zod で読む。形が合わない出力は、理由を添えて 1 回だけ呼び直す。2 回とも合わなければ、その会話を失敗として扱う
 - `flagged` が真の候補は、AI が付けた `urgency` にかかわらず `high` で保存する
 - 範囲の外の `seq` を持つ候補と、`statement` が空の候補は捨てる。捨てた件数はランナーのログに出す
-- アプリは各候補に、根拠の範囲の最後の `turn_end` の `agent` (エージェント・モデル・effort) と `harness` (名前・版・コミット) を写して保存する。範囲に `turn_end` が無ければ、範囲より後で最初の `turn_end` から写す
+- 候補ごとに、根拠の範囲の最後の `turn_end` から `agent` (エージェント、API プロバイダー、モデル、effort) と `harness` (名前、版、コミット) を写す。範囲内に無ければ、範囲より後で最初の `turn_end` から写す。教訓の抽出に使った AI の設定はここに入れない
 - アプリは各候補に、会話のプロジェクト (`project_id`)、会話の始まった時刻 (その会話の最初の記録の時刻)、保存した時点の会話の題名も写す。根拠の会話が後で削除されても、再発の判定と `GET /api/lessons` はこの写しを使う
 - 1 つの会話から拾った候補の保存と、その会話の読んだ位置の更新は、1 つのトランザクションで行う (DESIGN.md「トランザクション境界」)
 
@@ -431,8 +427,7 @@
           "occurredAt": 1796900000000,
           "flagged": false,
           "note": "開発の流れの外で、索引の不足と画面の遅さを直した",
-          "agent": { "agent": "codex", "model": "GPT-6.2-Sol", "effort": "xhigh" },
-          "agent": { "provider": "codex", "model": "GPT-6.2-Sol", "effort": "xhigh" },
+          "agent": { "agent": "codex", "apiProvider": null, "model": "GPT-6.2-Sol", "effort": "xhigh" },
           "harness": { "name": "harness", "version": "0.1.0", "commit": "b80c804a21c1abe2b7996ba06f2fb0f5ab2e043a" }
         }
       ]
@@ -454,7 +449,7 @@
 | 教訓・候補・読んだ位置のテーブル → lessons, lesson_candidates, lesson_scans | インフラ | `src/shared/db/schema.ts` | 足す |
 | `turn_end` の `agent` の形 | 共有 | `src/shared/events.ts` | 足す |
 | 番の終わりに `agent` を書く。実行が最後に受けた `init` のモデルと effort を実行ごとに持ち続け、番の終わりの記録を作る処理 (turnEndEvents) で写す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 改善の設定と回の状態の形 (`improvement_enabled`・`personal_repository`・`personal_paths`・`improvement_state`)。改善の AI のエージェントの決め方 (全体の設定のエージェント。`dsh` なら `claude`。`features/improvements.md`「改善の設定」) | 共有 | `src/shared/settings/improvement.ts` | 作る |
+| 改善の設定と回の状態の形 (`improvement_enabled`・`personal_repository`・`personal_paths`・`improvement_state`) | 共有 | `src/shared/settings/improvement.ts` | 作る |
 | 拾う AI とまとめる AI の入出力の Zod のスキーマ、`GET /api/lessons` の応答の形 | 共有 | `src/shared/api/lessons.ts` | 作る |
 | 教訓の状態と改善案の対象の求め方。画面のサーバー (`GET /api/lessons`) とランナー (回) の両方から使う | 共有 | `src/shared/lessons/status.ts` | 作る |
 | 拾う会話の選び方、読む範囲、まとめる AI の出力の検査 | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 作る |
@@ -465,12 +460,12 @@
 | 会話から sukuna が足した指示の文を作る口。ランナーが会話を開くときと同じ組み立てを使う | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
 | 会話から sukuna が足した指示の文を作る口を、拾う列へつなぐ | インフラ | `src/runner/app.ts` | 足す |
 | 回 (毎日・急ぎ・手動) の時計と始め方、回の種類ごとに行う手順、拾い残しの選び方、まとめる AI の呼び出しと反映 | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 作る |
-| 拾う列。会話を足す口、重ねて足さない決まり、1 件ずつ拾う AI を呼んで候補を保存すること、`high` の候補で急ぎの回の時計を始めること | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 作る |
+| 拾う列と 1 回きりの AI 呼び出し。全体の設定から接続先とモデルを求める。候補の保存と急ぎの回の時計の開始 | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 作る |
 | 終了の予約を解除したとき (会話を閉じた、スレッドを終えた)、`closed_at` があれば合図 `conversationClosed` を出す | ユースケース | `src/runner/modules/conversation/usecase/release-reservations.ts` | 足す |
 | 合図 `conversationClosed` の型 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 合図 `conversationClosed` を拾う列へつなぎ、列を組み立てる | インフラ | `src/runner/app.ts` | 足す |
-| 会話の本文とハーネスの目次の読み出し、教訓・候補・読んだ位置の読み書き、教訓の状態のための改善案の読み出し → conversations, conversation_events, projects, lessons, lesson_candidates, lesson_scans, improvements | インフラ (Repository) | `src/runner/modules/flow/adapter/lesson-repository.ts` | 作る |
-| 1 回きりの呼び出しに、モデルの大きさ (`small` / `medium` / `large`) を足す | インフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| AI の設定と会話の本文、ハーネスの目次、改善案の読み出し。教訓・候補・読んだ位置の読み書き → settings, conversations, conversation_events, projects, lessons, lesson_candidates, lesson_scans, improvements | インフラ (Repository) | `src/runner/modules/flow/adapter/lesson-repository.ts` | 作る |
+| 1 回きりの呼び出しに、接続先と用途ごとのモデル指定を渡す | インフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 回を組み立てて起動時に動かす | インフラ | `src/runner/main.ts` | 足す |
 | ランナーの知らせ `improvement_state` の形 | 共有 | `src/shared/ipc.ts` | 足す |
 | `improvement_state` の知らせを受けて、配信の `app` に `settings_changed` を送る | インフラ | `src/server/ws-hub.ts` | 足す |
@@ -496,6 +491,7 @@
 10. **端末と画面をまたぐこと**: 台帳はサーバーにあり、どの端末から読んでも同じ値を返す
 11. **並びと数え方**: 拾う列は足された順に読む。回は、拾い残しを閉じた時刻の古い順 (「拾う会話の選び方」) に列へ足す。まとめる AI には、種類を問わず、候補を拾った時刻の古い順に渡す。根拠を数えるときは、同じ会話の候補を 1 件と数える。根拠の起きた時刻は範囲の最後の記録の時刻、会話の始まった時刻は会話の最初の記録の時刻とする
 11. **並びと数え方**: 拾う列は足された順に読む。回は、拾い残しを閉じた時刻の古い順 (「拾う会話の選び方」) に列へ足す。まとめる AI には、種類ごとに、候補を拾った時刻の古い順に渡す。根拠を数えるときは、同じ会話の候補を 1 件と数える。根拠の起きた時刻は範囲の最後の記録の時刻、会話の始まった時刻は会話の最初の記録の時刻とする
+12. **既存への波及**: 記録に接続先が無い場合は、現在の設定で補わない。
 
 ## テスト方針
 

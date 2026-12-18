@@ -6,24 +6,25 @@
 
 ## 何を作るか
 
-リポジトリをプロジェクトとして登録・解除し、AI の動かし方をプロジェクトごとに設定し、利用量を確かめる機能である。
+リポジトリをプロジェクトとして登録・解除し、AI の設定と利用量を確かめる機能である。
 
 **使う人**: 開発者
 
 **流れ**:
 
 1. 左のツリーか設定から登録を始める。ワークスペースを選び、パスの候補をたどって GitHub のリポジトリを登録する
-2. 設定でプロジェクト名のタブを開く。エージェント、モデル、許可の扱い、名前、既定ブランチを項目ごとに変える
-3. 利用量の画面で、利用枠の状態と、プロジェクトと会話ごとの利用量を見る
+2. 設定の「全体」でエージェントとモデルを選ぶ。Claude Code では API プロバイダーを「デフォルト」と Ollama Cloud から選べる
+3. プロジェクト名のタブで、全体と別の値を使う項目を選ぶ。許可の扱い、名前、既定ブランチもここで変える
+4. 利用量の画面で利用枠を確かめ、直近 5 時間と 7 日間のトークン数をプロバイダーとモデルの組ごとに見る
 
 **主な決まり**:
 
 - Git のリポジトリではないパスは登録しない。GitHub のリポジトリだけで使う前提で、登録のときに GitHub のリポジトリかは確かめない
-- 設定を変えても、動いている AI はそのまま動く。新しい設定は、次に AI を始めるか再開するときから使う
+- 全体のモデルを引き継ぐのは、エージェントと接続先が全体と同じプロジェクトだけである
+- 全体やプロジェクトの設定を変えても、動いている AI と、始まった会話のエージェントと接続先は変わらない
 - 解除しても、リポジトリのファイルとアプリの記録は消さない。同じパスをもう一度登録すると、記録と設定が戻る (BR-066)
 - 解除するときは、そのプロジェクトの会話の AI を止める。y / n の確認で、止める会話の件数を知らせる
-- 利用量は、AI の実行が知らせる利用枠の状態と、会話の番・サブエージェント・アプリが会話の外で呼んだ AI の使用トークン数から出す。Codex と DeepSeek Harness は料金を知らせないので、その料金の目安は出さない
-- 利用量は、AI の実行が知らせる利用枠の状態と、AI の番ごとの使用トークン数から出す
+- 会話、サブエージェント、アプリの AI 呼び出しが使ったトークンを数える。エージェントと用途の内訳や、プロジェクトごとの利用量も見られる
 
 ## 部品と設計手法
 
@@ -32,44 +33,41 @@
 | 登録のパスの補完 (語から探すディレクトリと名前の先頭を決め、候補の行を作る) | デシジョンテーブル | 状態機械: 状態を持つのはディレクトリの中身を覚える部品で、`features/buffer-ui.md` が持つ |
 | `GET /api/path-candidates` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
 | 設定の項目と操作 | なし | 状態機械: 編集と選択は設定画面の共通の欄に従う。各項目は表示する値と保存先を決める |
-| エージェントとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のエージェントを照合する。応答の新旧は設定の版で決まる |
-| 利用量の集計 (数える記録の選び方、エージェントと内訳への振り分け、期間と表示範囲) | デシジョンテーブル | 状態機械: 集計は保存せず、開くたびに記録から求める。不変条件: 集計の結果を保存しないので、守り続ける約束を持たない |
+| 全体とプロジェクトの AI の設定 | シーケンス, 契約 | 状態機械: 候補と保存する値は選んだ項目と最新の設定から決まる。欄の操作は共通の部品が扱う |
+| 利用量の集計 (対象の記録、プロバイダーとモデル、エージェントと内訳、期間と表示範囲) | デシジョンテーブル | 状態機械: 集計は保存せず、開くたびに記録から求める |
 | `GET /api/usage` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
-| 利用量の画面 | なし | 状態機械: 開くたびに集計した結果を出すだけである。この設計は出す行を足し、読み込みと失敗の扱いは変えない |
-| エージェントとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のエージェントを照合する。応答の新旧は設定の版で決まる |
-| 利用量の集計 (数える記録の選び方、エージェントと内訳への振り分け、期間と表示範囲) | デシジョンテーブル | 状態機械: 集計は保存せず、開くたびに記録から求める。不変条件: 集計の結果を保存しないので、守り続ける約束を持たない |
-| `GET /api/usage` | 契約 | シーケンス: 1 回の要求と応答だけで、送り合う順が無い |
-| 利用量の画面 | なし | 状態機械: 開くたびに集計した結果を出すだけである。この設計は出す行を足し、読み込みと失敗の扱いは変えない |
-| エージェントとモデルの保存 | シーケンス | 状態機械: 選択時と保存時のエージェントを照合する。応答の新旧は設定の版で決まる |
+| 利用量の画面 | なし | 状態機械: 開くたびに集計した結果を出すだけである |
 
 ## 入出力と振る舞い
 
 ### この機能の前提
 
 - PC で選べるプロジェクトと表示の範囲は `features/workspaces.md`「表示する範囲」に従う
-- AI の実行の始め方 (Agent SDK に渡すモデルと許可の扱い) は `features/runtime.md` と `features/conversation.md` に従う。本書は、渡す値をどこから読むかを決める
-- タブ、設定の検索と共通の欄は `features/operations.md`「設定の画面」、キーは `features/buffer-ui.md`「設定と左のツリーのキー」に従う。本書ではプロジェクトの各項目を扱う
+- 全体とプロジェクトの設定、利用量は PC だけで開く (BR-080)。PC とスマホの「会話の設定」は `features/agent.md`「会話の設定」に従う
+- タブ、設定の検索と共通の欄は `features/operations.md`「設定の画面」、キーは `features/buffer-ui.md`「設定と左のツリーのキー」に従う
 - 利用量は部品のウィンドウで開く。行番号と文字の上のカーソルは出さない (`features/buffer-ui.md`「ウィンドウの作り分け」)
 
 ### 設定の項目
 
-プロジェクト名のタブでは、AI の実行の設定を上部に、登録情報と管理の操作を下部にまとめる。各項目のボタンや欄に直接フォーカスを移して操作する (BR-108)。表の画面 ID は UI_SKETCH.html を指す。
+「全体」とプロジェクト名の両タブに「AI の実行」を置く。エージェント、API プロバイダー、モデルの順に、各欄を直接操作する (BR-108)。プロジェクト名のタブでは許可の扱いが続き、その下に登録情報と管理の操作を置く。
 
-| 操作 | 画面に起きること | 画面 ID |
+| 操作 | 画面に起きること | UI_SKETCH.html の画面 ID |
 | --- | --- | --- |
-| プロジェクト名のタブを初めて開く | 「AI の実行」のエージェントにフォーカスが当たる。モデル、許可の扱いが続く | pc-settings--project |
-| エージェントか許可の扱いを開く | 現在値にチェックを付けて選択肢を並べる。エージェントを変更するとモデルの候補が切り替わる | pc-settings--provider、pc-settings--choice |
+| プロジェクト名のタブを初めて開く | 「AI の実行」のエージェントにフォーカスが当たる | pc-settings--project |
+| エージェントか許可の扱いを開く | 現在値にチェックを付けて候補を並べる。エージェントを変えると接続先とモデルの候補が替わる | pc-settings--agent、pc-settings--choice |
+| Claude Code の「API プロバイダー」を Enter かクリックで開く | 「デフォルト」と「Ollama Cloud」から選べる。プロジェクトには先頭に「全体の設定と同じ」も出す | pc-settings--provider-picker |
+| 「全体」で Ollama Cloud を選ぶ | モデルに `deepseek-v4.1-flash:1214` が入る。モデルの欄で別の候補を選べる | pc-settings--cloud |
+| プロジェクトだけで Ollama Cloud を選ぶ | そのプロジェクトでも `deepseek-v4.1-flash:1214` が選ばれる。「全体」の値は変わらない | pc-settings--cloud-project |
 | 名前か既定ブランチを Enter かクリックで編集する | 表示中の文字をその場で編集できる | pc-settings--editing |
 | 「プロジェクト」でワークスペースの候補を開く | 現在の所属先にチェックを付けて候補を出す。移動後の表示は `features/workspaces.md`「PC の操作」に従う | pc-settings--workspace-move |
 
-各項目を次の順に並べ、`projects` の対応する列に保存する。`null` は「全体の設定と同じ」である。
-各項目を次の順に並べ、`projects` の対応する列に保存する。
+プロジェクトのタブで「全体の設定と同じ」を選んだ項目は `null` で保存する。全体の設定と組み合わせて実際に使う値を求める規則は `features/agent.md`「全体の設定からプロジェクトの値を求める」に従う。
 
-| 見出し | 項目 | 列 | 書ける値 | 表示と操作 | 画面に出す値の例 | 既定 |
+| 見出し | 項目 | `projects` の列 | 書ける値 | 表示と操作 | 画面に出す値の例 | 既定 |
 | --- | --- | --- | --- | --- | --- | --- |
-| AI の実行 | エージェント | `agent` | `claude` / `codex` / `dsh` / null | 単一選択。`全体の設定と同じ` (null)、`Claude Code` (`claude`)、`Codex` (`codex`)、`DeepSeek Harness` (`dsh`) の順。`DeepSeek Harness` を選べない条件は `features/agent.md`「エージェントの値」に従う。`全体の設定と同じ` を選ぶと、右に求めた値を添える (例: `全体の設定と同じ (Claude Code)`) | `Claude Code` | `全体の設定と同じ` (null) |
-| AI の実行 | エージェント | `provider` | `claude` / `codex` | 単一選択。`Claude Code` (`claude`)、`Codex` (`codex`) の順 | `Claude Code` | `claude` |
-| AI の実行 | モデル | `model` | エージェントが `claude` なら `opus` / `sonnet` / `haiku`、`codex` なら Codex のモデルの `id` (1〜100 字。英数字と `.`・`_`・`:`・`-`)。どちらも空 (エージェントの既定) を書ける | 単一選択。候補はエージェントのモデルの一覧から作る (`features/agent.md`「モデルの一覧」) | `opus`、`GPT-6.2 Sol`。未指定なら `Claude Code の既定` か `Codex の既定` | 空 |
+| AI の実行 | エージェント | `agent` | `claude` / `codex` / null | 「全体の設定と同じ」、Claude Code、Codex の順 | 全体の設定と同じ (Claude Code) | 全体の設定と同じ |
+| AI の実行 | API プロバイダー | `api_provider` | `default` / `ollama-cloud` / null | Claude Code で選べる。Codex は OpenAI を読み取り専用で表示する | デフォルト、Ollama Cloud | 全体の設定と同じ |
+| AI の実行 | モデル | `model` | 選んだエージェントと接続先のモデル ID / null | 「全体の設定と同じ」を先頭に、現在の接続先の候補だけを並べる | `opus`、`deepseek-v4.1-flash:1214`、`GPT-6.2 Sol` | 全体の設定と同じ |
 | AI の実行 | 許可の扱い | `permission_mode` | `bypassPermissions` / `acceptEdits` / `default` | 単一選択。`確認しない (bypassPermissions)`、`編集だけ確認しない (acceptEdits)`、`毎回確認する (default)` の順 | `確認しない (bypassPermissions)` | `bypassPermissions` (BR-007) |
 | プロジェクト | 名前 | `name` | 1〜40 字。空白と `/` を含まない。登録中のプロジェクトの中で重ならない | 文字入力。空にできない | `shop-api` | パスの最後のディレクトリ名 |
 | プロジェクト | ワークスペース | `workspace_id` | 既存の所属先を 1 つ | 単一選択。名前を選ぶと所属先を移す | 個人開発 | 登録時の選択 |
@@ -84,82 +82,64 @@
 | プロジェクトを登録する | `features/workspaces.md`「登録先を先に選ぶ」の登録欄を開く |
 | このプロジェクトの登録を解除する | ボタンは赤で表示する。「解除」の確認を出す |
 
-- 「書ける値」は API と列が受ける値である。項目ごとの保存方法は「設定の保存」に従う
-- プロジェクトのエージェントは、そのプロジェクトで始める会話の初期値である。会話が始まると値はその会話に写り、あとでエージェントを変えてもその会話は変わらない。個々の会話での変更は `features/agent.md`「会話の設定」に従う
-- プロジェクトのエージェントは、新しい会話の初期値である。個々の会話での変更は `features/agent.md`「会話の設定」に従う
+- 「全体の設定と同じ」を選んだ欄には、実際に使う値を添える。モデルを個別に選ばず、エージェントと接続先の組が全体と違うときは、その組の既定を示す。例えば全体が Claude Code でプロジェクトが Codex なら「Codex の既定」となる
+- 候補の並びと読み込みに失敗したときの表示は `features/agent.md`「モデルの一覧」に従う。長いモデル名の折り返し、選択中と無効の読み上げは `features/operations.md`「表示と操作」に従う
 - 許可の扱いの値は、Agent SDK の `permissionMode` の値をそのまま持ち、会話の実行を開くときにそのまま渡す (`features/runtime.md`「Agent SDK を包む Port」)。Codex の会話では、同じ値を Codex の承認の方針とサンドボックスに写す (`features/agent.md`「Codex の実行」の「許可の扱い」)。`plan` は選べない。AI がファイルを変えられず、設計書もコードも書けないためである
 - 許可の扱いの API は、日本語の名前 (`確認しない` / `編集だけ確認しない` / `毎回確認する`) も受け、括弧の中の値に直して持つ
 - 許可の扱いごとに、どの操作で許可の確認が出るかは `features/conversation.md` に従う
 
 #### 設定の保存
 
-プロジェクトの設定は、変更した項目ごとに `PATCH /api/projects/:id` に送る。選択肢では表示名に対応する値を送る。入力値の検査、保存までの待ち時間、保存中の操作と失敗時の表示は `features/buffer-ui.md`「値の欄」に従う。
+「AI の実行」のエージェント、API プロバイダー、モデルは、選んだときに保存する。Enter、クリック、Ctrl+a / Ctrl+x のどれでも、保存を待つ間は同じタブの 3 項目を変更できない。別の接続先の候補を誤って保存しないよう、次の順で処理する。
+
+1. Claude Code の API プロバイダーを選ぶときは、画面が `GET /api/agents/claude/models` で接続先の利用可否を確かめる。確認中と確認に失敗したときは Ollama Cloud を選べない。ランナーの `OLLAMA_API_KEY` が未設定か空なら、Ollama Cloud を無効にする。欄の下に `features/agent.md`「Claude Code から Ollama Cloud に接続する」の案内を出す。キーの値は画面で入力も保存もせず、ランナーからも受け取らない
+2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。Ollama Cloud のときだけ `?apiProvider=ollama-cloud` を付ける。候補はタブの対象と組ごとに分ける。同じ欄でも最後に開いたときの応答だけを使う。読み込み中は今の組で使う値を表示しておく
+3. キーがあっても一覧を読めなければ、Ollama Cloud の既定のモデルと、同じ接続先で保存したモデルを候補に残す。正常な一覧から消えたモデルの扱いは `features/agent.md`「モデルの一覧」に従う。キーが無ければ保存済みの値を保ち、別の接続先へ自動で切り替えない。欄を開き直すと再び確認する
+4. エージェントか API プロバイダーを変えるときは、モデルも同じ要求で保存する。Ollama Cloud を個別に選んだときは既定のモデル ID を送り、ほかはモデルの指定を外す。正常に取れた一覧に既定が無い場合だけ、次の「既定が配信されていない場合」に従う。プロジェクトでエージェントを「全体の設定と同じ」に戻すときの送り方は「PATCH `/api/projects/:id`」に従う
+5. モデルを選んだときの組を控える。配信で設定を読み直している間は送信を待ち、組が変わったら候補と未送信の選択を取り消す。最新の組を確かめられなければ、欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選ぶときも読み直す
+6. 画面は「全体」の変更を `PUT /api/settings/agent` に、プロジェクトの変更を `PATCH /api/projects/:id` に送る。プロジェクトでは選択時の保存値と実効値を「PATCH `/api/projects/:id`」の規則で渡す。成功したら応答の値を表示する。競合したら理由を表示し、最新の設定を読み直してから選び直せるようにする
+
+**既定が配信されていない場合**
+
+全体とプロジェクトでは、Ollama Cloud を選んでも接続先だけを先に保存しない。「既定のモデルを利用できません。別のモデルを選んでください。」と表示し、モデルの候補を開く。使えるモデルを一つ選んだ時点で、接続先とモデルをまとめて保存する。Esc、欄の外への移動、タブの切り替えでは保存前の値に戻す。使えるモデルが 0 件なら、選択を戻して開き直す案内を出す。会話ではモデルを選ぶまで「切り替える」を無効にする。例は `pc-settings--cloud-missing`。通信の失敗と、取得できた一覧に既定が無い場合を区別する。
+
+プロジェクトのほかの設定は、項目ごとに `PATCH /api/projects/:id` へ送る。入力値の検査、保存までの待ち時間、保存中の操作と失敗時の表示は `features/buffer-ui.md`「値の欄」に従う。
 
 - 名前と既定ブランチは API でも検査する。名前を保存したらタブの表示も更新する
 - ワークスペースは移動先と、選んだときの所属先を一緒に送る。同じ所属先を選んだら送らない。保存と配信の順は `features/workspaces.md`「読み込みと配信の順」に従う
 - 自動フローにあった項目 (`auto_stages`・`impl_concurrency`・`design_merge_mode`・`confirm_before_merge_default`・`flow_paused`・`uses_github`) と、その入力欄・検査は無い。`PATCH /api/projects/:id` でこれらを送ると `invalid_input` になる (DESIGN.md「横断規約 > 既存のスキルと GitHub」の「アプリは GitHub の issue の操作…を持たない」と「プロジェクトの設定に…の項目は無い」)。全体の一時停止 (`settings` の `flow_paused`) とキーの `:pause`・`:flow-resume` も無い
 
-エージェントとモデルは、一方を保存している間は両方の変更を止める。別のエージェントのモデルを誤って保存しないよう、次の順に処理する。
-
-2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。読めないときの選択肢と文は `features/agent.md`「モデルの一覧」に従う
-4. モデルを選んだ時点のエージェントを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、エージェントが変わったら選択と未送信の保存を取り消す
-5. 最新の設定を読めず、エージェントを確認できなければ選択を取り消す。モデルの欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
-6. 選択時と同じエージェントなら、その値を `expectedAgent` (と `expectedApiProvider`) としてモデルと一緒に送る (3 の照合と同じ値になる)。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
-7. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にエージェントを確かめ直す
-2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。読めないときの選択肢と文は `features/agent.md`「モデルの一覧」に従う
-4. モデルを選んだ時点のエージェントを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、エージェントが変わったら選択と未送信の保存を取り消す
-5. 最新の設定を読めず、エージェントを確認できなければ選択を取り消す。モデルの欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
-6. 選択時と同じエージェントなら、その値を `expectedAgent` (と `expectedApiProvider`) としてモデルと一緒に送る (3 の照合と同じ値になる)。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
-7. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にエージェントを確かめ直す
-1. エージェントを変えるときは、その値と `model: null` を 1 回の要求で送る。保存できたらモデルをエージェントの既定に戻し、選択肢を切り替える
-2. モデルの欄を開くたびに `GET /api/providers/:provider/models` で一覧を読む。読めないときの選択肢と文は `features/agent.md`「モデルの一覧」に従う
-3. モデルを選んだ時点のエージェントを控える。Enter、クリック、Ctrl+a / Ctrl+x のどの操作でも同じとする。設定の変更の知らせが届いたら設定を読み直す。確認中はモデルの保存を保留し、エージェントが変わったら選択と未送信の保存を取り消す
-4. 最新の設定を読めず、エージェントを確認できなければ選択を取り消す。モデルの欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選んだときも設定を読み直す。解除済みならプロジェクトが見つからないことを伝える
-5. 選択時と同じエージェントなら、その値を `expectedProvider` としてモデルと一緒に送る。`Claude Code の既定` か `Codex の既定` を選んだときは `model` を `null` にし、ほかはモデルの `id` にする
-6. 保存が成功したら応答の値を表示する。モデルの保存が競合で断られたらエラーを出す。いずれも再び変更できるようにし、裏で設定を読み直す。競合後は次のモデルを送る前にエージェントを確かめ直す
-
-取得と保存の応答はプロジェクトごとに `settingsRevision` を比べ、最新の値だけを表示する。同じ版が重ねて届いても、変更を送り直さない。
-
-決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` で選ぶ。
-理由: 選べるモデルはエージェントの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
-決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` で選ぶ。
-理由: 選べるモデルはエージェントの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
-決定: モデルは選択肢の欄にし、未指定を選択肢 `Claude Code の既定` か `Codex の既定` で選ぶ。
-理由: 選べるモデルはエージェントの一覧で決まるので、選ぶだけにすれば書き誤りが起きない。
-採らなかった案: 文字の欄にし、空を未指定と読む (書き誤りが API に断られるまで分からない)。
-
 #### 値の使われ方
 
-- ランナーは会話の種類を問わず、AI の実行を開くたびにプロジェクトのモデルと許可の扱いを読む。会話のエージェントがプロジェクトと違えば、モデルはエージェントの既定にする (`features/agent.md`「エージェントとモデルの選び方」)。停止・失敗・利用枠切れから会話を再開するときも、その時点の設定を使う。設定が変わっていれば前の実行を閉じて、同じ会話を開き直す。動いている実行には開始時の設定を使い続ける
+新しい会話のエージェントと API プロバイダーは、会話を作るときにプロジェクトの設定から決める。全体やプロジェクトの設定を変えても、既存の会話の接続先を変えない。個々の会話での変更は `features/agent.md`「会話の設定」に従う。
+
+実行を開くときのモデルと、改善などで 1 回だけ AI を呼ぶときのモデルは `features/agent.md`「エージェントとモデルの選び方」に従う。ランナーは実行を開くたびに許可の扱いを読み直す。動いている実行には開始時の設定を使い続ける。
 
 ### 全体の AI の設定
 
+「全体」には、プロジェクトが引き継ぐ値を直接指定する。全体の設定を保存してもプロジェクトごとの指定は書き換えない。改善処理でどの会話の内容や差分を送るかは、選ぶ前から欄に示す (`features/agent.md`「API プロバイダー」)。
 
 | 行 | 形 | `settings` のキー | 既定 |
 | --- | --- | --- | --- |
-| エージェント | 単一選択。`Claude Code`、`Codex`、`DeepSeek Harness` の順。`DeepSeek Harness` を選べない条件は `features/agent.md`「エージェントの値」に従う | `default_agent` | キーが無ければ、`features/agent.md`「エージェントの値」の決め方で求める |
-| モデル | 単一選択。`Claude Code の既定`・`Codex の既定`・`DeepSeek Harness の既定` と、エージェントのモデルの一覧 (`features/agent.md`「モデルの一覧」) | `default_model` | キーが無ければ空 (エージェントの既定) |
+| エージェント | Claude Code、Codex から選ぶ | `default_agent` | キーが無ければ登録中のプロジェクトで個別に指定したエージェントのうち多い方。同数か指定が無ければ Claude Code |
+| API プロバイダー | Claude Code は「デフォルト」と Ollama Cloud から選ぶ。Codex は OpenAI の表示のみ | `default_api_provider` | Claude Code は `default`、Codex は null |
+| モデル | `features/agent.md`「モデルの一覧」の候補から選ぶ | `default_model` | 接続先の既定 |
+
+3 行の下に「すべてのプロジェクトで全体の設定を使う」を置く。
 
 | 操作 | 画面に起きること |
 | --- | --- |
+| ボタンを押す | ワークスペースを問わず、登録中のプロジェクトの件数を示す。3 項目を「全体の設定と同じ」に戻すかを確認する。0 件なら保存の要求は送らない |
+| y で確定する | 対象ごとに最新の設定を読み、エージェントを「全体の設定と同じ」に戻す要求を順に送る。解除済みのプロジェクトや許可の扱いは変えない |
+| n、Esc、またはフォーカスを移して閉じる | 何も変更しない |
 
-- 保存したら `GET /api/settings` を読み直し、`app` の `settings_changed` を送る。`inbox` の `changed` も送り、設定の画面はプロジェクトのタブを読み直す
-- この操作の確認は、押したボタンと対象の件数に結び付ける。`n`、Esc、フォーカスが外れて閉じたときは、何も送らない。件数を数え直して変わったら、確認を出し直す。送信中はボタンを押せず、二重には送らない
-
-決定: 「全体の設定と同じ」はプロジェクトのタブの項目にだけ置き、全体のタブには置かず、全体の値そのものを選ばせる
-理由: 全体が自分自身を「全体の設定と同じ」にするのは意味が無い。全体のタブは、プロジェクトが読む先の値を具体的に選ぶ場所にする
-採らなかった案: 全体のタブにも「全体の設定と同じ」を置く (何を指すのか決められず、選べる値が 1 つ増えるだけになる)
-
-決定: 全体の値をプロジェクトに写さず、プロジェクトは null で「全体の設定と同じ」を表し、読むたびに求める
-理由: 全体を変えたときに、全体に従わせたプロジェクトだけが変わる。写すと、全体に従うのか個別に選んだのかが区別できなくなる
-採らなかった案: 全体の値を保存のときに各プロジェクトへ写す (全体を変えたあと、どのプロジェクトが全体に従うのかを追えなくなる)。プロジェクトの列を消して全体の値だけにする (プロジェクトごとに変えられなくなる)
+確認中に件数が変わったら確認を出し直す。送信中は重ねて送らない。途中で失敗したら、保存できた分は残し、失敗を知らせて一覧を読み直す。
 
 ### 設定が変わったときの知らせ方
 
-設定は画面のサーバーが `projects` に書く。登録、戻す、設定の変更、解除で書いたら、配信の `inbox` の `changed` を送る (`features/runtime.md`「配信」)。`project_ids` にはそのプロジェクトを入れる。ツリー、一覧、プロジェクトの画面、設定の画面は、これを受けて読み直す。
+画面のサーバーは保存が済むと `inbox` の `changed` を送る (`features/runtime.md`「配信」)。登録、復元、個別の設定、解除では `project_ids` に対象のプロジェクトを入れる。全体の設定では登録中の全プロジェクトを入れ、`app` の `settings_changed` も送る。
 
-- 配信の `inbox` の `changed` (`features/runtime.md`「配信」)。`projects` に書いたときは `project_ids` にそのプロジェクトを入れる。全体の AI の設定では、解除していないすべてのプロジェクトの ID を入れる。ツリー、一覧、プロジェクトの画面、設定の画面は、これを受けて読み直す
-ランナーには知らせない。ランナーは AI の実行を開くたびに `projects` を読むためである (「値の使われ方」)。
+設定画面は全体の変更を受けたら `GET /api/settings` と、開いているプロジェクトの設定を読み直す。取得と保存の応答はプロジェクトごとに `settingsRevision` を比べる。全体の変更だけなら版が変わらないため、同じ版では後から始めた読み直しを優先する。通知が重複しても保存を送り直さない。
 
 ### 登録
 
@@ -255,73 +235,67 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 ### 利用量
 
-利用量の画面は、設定のボタン「利用量を見る」か、コマンド `:usage` で主のウィンドウに開く。
+PC の設定で「利用量を見る」を押すか、`:usage` を実行すると、主のウィンドウに利用枠とトークン数が出る。選んだワークスペースで使った量を、直近 5 時間と直近 7 日の 2 つの期間で比べられる。
 
-| 部分 | 中身 |
+| 操作と条件 | 画面に起きること | UI_SKETCH.html の画面 ID |
+| --- | --- | --- |
+| 利用量を開く | 利用枠の下に「プロバイダー・モデル別の利用量」を表示する。エージェント、プロジェクトの表が続く | pc-usage |
+| 直近 7 日に利用がない範囲で開く | 利用枠の表示は残し、「直近 7 日のトークンの記録はありません」と表示する | pc-usage--empty |
+| 表の行へ移る | プロバイダー、モデル ID、各期間のトークン数を行単位で検索、選択、コピーできる | pc-usage |
+
+| 見出し | 表示する内容 |
 | --- | --- |
-| 利用枠 | 「余裕があります」「残りが少なくなっています」「上限に達しました。15:00 に戻ります」「超過分の利用で続けています」のどれかと、確かめた時刻。まだ記録が無ければ「まだ分かりません。AI が動くと分かります」 |
-| エージェントごとの利用量 | 列はプロジェクトの表と同じである。エージェントの行 (「Claude Code」「Codex」「DeepSeek Harness」) の下に、「会話」「サブエージェント」「アプリの AI 呼び出し」の内訳の行を字下げして並べる。「アプリの AI 呼び出し」の下には、用途の行をさらに字下げして並べる |
-| プロジェクトと会話ごとの利用量 | 列は「名前 / 直近 5 時間のトークン / 直近 7 日のトークン / 直近 7 日の料金の目安」。プロジェクトの行の下に、会話の行を字下げして並べる。会話の行の名前は会話の題名とする |
+| Claude Code（デフォルト）の利用枠 | 「余裕があります」「残りが少なくなっています」「上限に達しました。15:00 に戻ります」「超過分の利用で続けています」のいずれかと確認時刻。記録が無ければ「まだ分かりません。Claude Code のデフォルト接続で利用枠の通知を受けると表示します」 |
+| プロバイダー・モデル別の利用量 | 「プロバイダー」「モデル」「直近 5 時間のトークン」「直近 7 日のトークン」の 4 列。実行時のプロバイダーとモデル ID の組ごとに 1 行を出す |
+| エージェントごとの利用量 | 「名前」「直近 5 時間のトークン」「直近 7 日のトークン」の 3 列。エージェントの下に「会話」「サブエージェント」「アプリの AI 呼び出し」を字下げする。アプリの呼び出しには用途も付ける |
+| プロジェクトと会話ごとの利用量 | 列はエージェントの表と同じ。プロジェクトの下に会話の題名を字下げして並べる。同じ題名でも会話ごとに 1 行を出す |
 
-アプリの AI 呼び出しとは、アプリが会話の外で 1 回きりで呼ぶ AI である (`features/runtime.md`「Agent SDK を包む Port」の `complete`)。会話の題名の要約、タスクの分類、タイムラインの定期レポート、教訓、改善案、ハーネスの差分の検査がこれに当たる。
+トークン数は整数を 3 桁ごとにカンマで区切り、右にそろえる。例えば、7 日間に 12,300 トークン使い、直近 5 時間に使っていなければ、左から「0」「12,300」と表示する。列の見出しと単位は読み上げでも区別できるようにする。幅が狭いときは長いモデル ID を欄内で折り返し、行の移動やコピーでは 1 行として扱う (`features/buffer-ui.md`「部品のウィンドウの操作」)。
 
-アプリの AI 呼び出しとは、アプリが会話の外で 1 回きりで呼ぶ AI である (`features/runtime.md`「Agent SDK を包む Port」の `complete`)。会話の題名の要約、タスクの分類、タイムラインの定期レポート、教訓、改善案、ハーネスの差分の検査がこれに当たる。
-| 注記 | 「料金の目安は API の料金に換算した値で、サブスクリプションの請求額ではありません」「会話の題名の要約などに使った分は含みません」 |
+表の下には、アプリの AI 呼び出しをプロジェクト別の集計に含めないことを示す。会話に結びつかない呼び出しは「すべて」でだけ数えることも添える。
 
 **利用枠の状態**:
 
-- ランナーは、AI の実行が知らせる利用枠の状態のイベント (`rate_limit_event`) を受けるたびに、その `rate_limit_info` を `settings` の `usage.rate_limit` に保存する。形は `{ "status": "allowed" | "allowed_warning" | "rejected", "resetsAt": <Unix ミリ秒 | null>, "overageStatus": <文字列 | null>, "observedAt": <Unix ミリ秒> }` とする。`resetsAt` は、イベントの Unix 秒を 1000 倍して入れる
+- ランナーが `settings` の `usage.rate_limit` に保存するのは、Claude Code の「デフォルト」で受けた `rate_limit_event` の `rate_limit_info` だけである。Ollama Cloud や Codex を使っても、この利用枠の状態と確認時刻を更新しない
+- 保存する値は `{ "status": "allowed" | "allowed_warning" | "rejected", "resetsAt": <Unix ミリ秒 | null>, "overageStatus": <文字列 | null>, "observedAt": <Unix ミリ秒> }` とする。`resetsAt` にはイベントの Unix 秒を 1000 倍して入れる
 - 画面の文は `status` から決める。`rejected` でも、`overageStatus` が `allowed` か `allowed_warning` なら「超過分の利用で続けています」とする (DESIGN.md「既知の制約」の利用枠切れの判定と同じ規則)
-- `resetsAt` を過ぎていれば「戻る時刻を過ぎました。次に AI が動くと更新されます」を添える
+- `resetsAt` を過ぎていれば「戻る時刻を過ぎました。Claude Code のデフォルト接続で次の通知を受けると更新します」を添える
 - 利用量の画面では、利用枠の割合などを示す実験的な情報 (`usage_EXPERIMENTAL` で始まるもの) と、型の定義に無い項目を使わない。実験的な問い合わせを使うのは、ステータス行の利用枠の使用率だけである (`features/status-line.md`「利用枠の取り方」)
 
-**数える記録**:
-**プロジェクトと会話ごとの利用量**:
+**数える記録**
 
-利用量は 3 種類の記録から求める。どの記録をどの行に数えるかは、次の表で決める。
+トークン数は、入力、出力、キャッシュの作成と読み取りの合計である。各記録のトークン数を、プロバイダーとモデルの表、エージェントの表でそれぞれ 1 回ずつ数える。2 つの表は同じ利用量を別の観点で示すため、両方の合計を足さない。
 
-| --- | --- | --- | --- | --- | --- |
-| 番の終わり (`conversation_events` の `turn_end`) | 会話 | 記録の `agent.agent`。無ければ会話の今のエージェント | 数える | いちばん上の会話のプロジェクトが範囲に入るときだけ数える | Claude Code は、同じ会話の前の番との差。Codex と DeepSeek Harness は null |
-| サブエージェントの終わり (`conversation_events` の `subagent_ended` の `tokens`) | サブエージェント | `tokens.agent` | 数える | 番の終わりと同じ | null (Claude Code では、会話の番の料金に含まれる) |
-| アプリの AI 呼び出しで、`conversation_id` がある行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 番の終わりと同じ | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
-| アプリの AI 呼び出しで、`conversation_id` が null の行 (`completion_usage`) | アプリの AI 呼び出しと、その用途の行 | 行の `agent` | 数えない | 数えない。「すべて」のときだけ数える | 行の `cost_usd` (Codex と DeepSeek Harness は null) |
+| 記録 | エージェントの内訳 | 数える値 | プロジェクトの集計 | ワークスペースを選んでいるとき |
+| --- | --- | --- | --- | --- |
+| 会話の番の終わり (`turn_end`) | 会話 | その番の `usage`。Claude Code では主の会話の `result.usage` を使う。モデル別に分ける規則は次の節に従う | 数える | いちばん上の会話のプロジェクトが範囲に入るときだけ数える |
+| 子の実行に対応する `subagent_usage` の行がある | サブエージェント | 確定した `usage_by_model` の各モデルの分。未確定なら数えない | 確定した分を数える | 番の終わりと同じ |
+| 子の終了記録 (`subagent_ended`) に対応する `subagent_usage` の行がない | サブエージェント | `subagent_ended.tokens` があればその回の分。無ければ数えない | 記録のある分を数える | 番の終わりと同じ |
+| 会話に結びつく `completion_usage` | アプリの AI 呼び出しと用途の行 | 単発の呼び出し 1 回の分 | 数えない | 番の終わりと同じ |
+| 会話に結びつかない `completion_usage` | アプリの AI 呼び出しと用途の行 | 単発の呼び出し 1 回の分 | 数えない | 数えない。「すべて」のときだけ数える |
 
-- `tokens` が無いか null の `subagent_ended` は数えない。記録の形と、サブエージェントの使用トークン数の足し上げ方は `features/runtime.md`「サブエージェントの記録」に従う
-- `completion_usage` の行の書き方は `features/runtime.md`「アプリの AI 呼び出しの利用量の記録」に従う
-- トークン数は、記録ごとに入力、出力、キャッシュの作成、キャッシュの読み取りの合計とする
-- 料金が null の番 (Codex と DeepSeek Harness の会話。`features/agent.md`) は、料金の合計に入れず、前の番との差の基準にも使わない。DeepSeek Harness の番はトークン数が 0 なので、トークン数の合計にも数えない (`features/deepseek-harness.md`「使えないもの」)。DeepSeek Harness は、サブエージェントの記録を送る版でもサブエージェントの回の使用トークン数 (`tokens`) を送らない。そのため DeepSeek Harness の会話ではサブエージェントの行が出ない。料金の差に使う前の番は、同じエージェントの区切りの内側から探す。利用量の画面は、Codex の利用枠の状態を出さない
-- 料金は、同じ会話で前の番が返した累計との差を数える。最初の番か、累計が減ってリセットされた番では、その番の値を使う
-- 利用量の期間には、記録の時刻 (`created_at`) が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
+- Claude Code の子は、確定した発言を一度ずつ数え、モデルごとにまとめた内訳を使う。会話 ID と開始記録の番号で子の 1 回を区別する。内訳が未確定でも、回全体の値や終了通知の合計を代わりに使わない。記録方法は `features/runtime.md`「サブエージェントの記録」に従う
+- アプリが AI を 1 回だけ呼ぶときの記録は `features/runtime.md`「アプリの AI 呼び出しの利用量の記録」に従う。会話に結びついても番の分には含めない
+- スレッドの分は元の会話をたどり、いちばん上の会話とそのプロジェクトに数える。スレッドの行は作らない
+- 各期間には、集計時刻から 5 時間前または 7 日前ちょうどの記録も含める。時刻は番と単発の呼び出しでは各記録の `created_at` を使う。子は終了時刻で数える。`subagent_usage` がある回では `end_seq` が指す記録の時刻を使う。前景で動いた子の終了通知がないときは、起動ツールの結果がこれに当たる
+- 過去の利用量は DESIGN.md「Claude の接続先とモデルの移行」に従う。移行先のエージェントに付け替えない
 
-**表示範囲**:
+**プロバイダーとモデルの決め方**
 
-- 表示範囲の絞り方は、上の表の「ワークスペースを選んでいるとき」の列と `features/workspaces.md`「表示範囲を指定する読み取り」に従う。「すべて」は `workspaceId` を付けない読み取りである
-- 解除したプロジェクトの会話に結びつく記録は、「すべて」のときも数えない
+プロバイダーは実行時に選んだ接続先、モデルは実際の応答の ID である。Claude Code の「デフォルト」は端末の接続設定に従う。接続先の URL や事業者を推測せず「デフォルト」にまとめる。プロバイダーが同じでもモデル ID が違えば行を分ける。モデル ID が同じでもプロバイダーが違えば別の行にする。Ollama Cloud を使った Claude Code の番は、モデルの表では Ollama Cloud、エージェントの表では Claude Code に数える。
 
-決定: 会話に結びつかないアプリの AI 呼び出しは、「すべて」の表示でだけ数える
-理由: タスクの分類・教訓をまとめる呼び出し・改善案・ハーネスの差分の検査は、複数のプロジェクトの会話かアプリ全体を扱うので、1 つのワークスペースに振り分けられない。表示範囲で絞ってから数える決まり (USECASES.md の US-002) を守るには、範囲を選んでいるときに外すしかない
-採らなかった案: ワークスペースを選んでいても常に数える (選んだ範囲の外の利用量が混ざり、US-002 の決まりに反する)
+| 実行時の記録 | API の `provider` | 表示 |
+| --- | --- | --- |
+| Claude Code の「デフォルト」。接続先を選べなかった時期の Claude Code も含む | `default` | デフォルト |
+| Ollama Cloud | `ollama-cloud` | Ollama Cloud |
+| Codex | `openai` | OpenAI |
+| プロバイダーを特定できない | `null` | 不明 |
 
-**エージェントごとの利用量の並びと用途**:
+番の接続先は `turn_end.agent` から読む。モデル別の表では `usage_by_model` があればその内訳だけを使い、無ければ `agent.model` の行に `usage` を足す。エージェント別とプロジェクト別の表には `usage` だけを足す。子は「数える記録」の表で選んだ記録、単発の呼び出しは `completion_usage` の接続先とモデルを使う。
 
-- エージェントの行は「Claude Code」「Codex」「DeepSeek Harness」の順に並べる。直近 7 日のトークンも料金も 0 のエージェントは出さない
-- 内訳の行は「会話」「サブエージェント」「アプリの AI 呼び出し」の順に並べ、直近 7 日のトークンが 0 の行は出さない。用途の行は、直近 7 日のトークンの多い順に並べ、同じなら下の表の順とする
-- 用途の行の名前は、`completion_usage` の `purpose` から次の表で決める
+過去の番に `agent` 自体がないときは、エージェントの内訳を「不明」(`agents[].agent` が null) として最後に置く。このときプロバイダーとモデルも「不明」とする。過去の記録にモデル ID がなければ、API は `model` に `null` を返し、画面はモデルの列に「不明」と表示する。分かる方の値は残す。今の設定やモデル名の一部から過去のプロバイダーを推測しない。親のモデルで子の不明なモデルを補わない。
 
-| `purpose` | 用途の行の名前 |
-| --- | --- |
-| `title` | 会話の題名 |
-| `task_category` | タスクの分類 |
-| `timeline_report` | タイムラインの定期レポート |
-| `lesson_extract` | 教訓を拾う |
-| `lesson_consolidate` | 教訓をまとめる |
-| `harness_diff` | ハーネスの差分の検査 |
-| 上のどれでもない値 | その他 |
-
-決定: Codex と DeepSeek Harness の料金の目安は出さず、「—」で示す
-理由: Codex と DeepSeek Harness は料金を知らせない。出すにはアプリがモデルごとの料金表を持つ必要があり、モデルや値段が変わるたびに直すことになる
-採らなかった案: アプリに料金表を持ち、Codex と DeepSeek Harness のトークン数から料金を計算する (料金表の保守が要る)
-- 利用量の期間には、記録の時刻 (`created_at`) が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
+7 日間のトークン数が多い順に並べる。同じなら `provider`、次にモデル ID の文字コード順とし、各項目の `null` は値のあるものの後に置く。
 
 **表示範囲**:
 
@@ -334,7 +308,7 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 **エージェントごとの利用量の並びと用途**:
 
-- エージェントの行は「Claude Code」「Codex」「DeepSeek Harness」の順に並べる。直近 7 日のトークンも料金も 0 のエージェントは出さない
+- エージェントの行は「Claude Code」「Codex」「DeepSeek Harness」(過去の利用分)、「不明」の順に並べる。直近 7 日のトークンが 0 のエージェントは出さない
 - 内訳の行は「会話」「サブエージェント」「アプリの AI 呼び出し」の順に並べ、直近 7 日のトークンが 0 の行は出さない。用途の行は、直近 7 日のトークンの多い順に並べ、同じなら下の表の順とする
 - 用途の行の名前は、`completion_usage` の `purpose` から次の表で決める
 
@@ -345,16 +319,9 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | `timeline_report` | タイムラインの定期レポート |
 | `lesson_extract` | 教訓を拾う |
 | `lesson_consolidate` | 教訓をまとめる |
+| `improvement_files`、`improvement_edits`、`improvement_issue`、`improvement_criteria`、`improvement_check` | 改善案を作る |
 | `harness_diff` | ハーネスの差分の検査 |
 | 上のどれでもない値 | その他 |
-
-決定: Codex と DeepSeek Harness の料金の目安は出さず、「—」で示す
-理由: Codex と DeepSeek Harness は料金を知らせない。出すにはアプリがモデルごとの料金表を持つ必要があり、モデルや値段が変わるたびに直すことになる
-採らなかった案: アプリに料金表を持ち、Codex と DeepSeek Harness のトークン数から料金を計算する (料金表の保守が要る)
-- 利用量の期間には、イベントの `created_at` が「今の時刻 − 5 時間」か「今の時刻 − 7 日」ちょうどを含む。直前の番が期間外でも、料金の差を出す基準には使う
-- スレッドの利用量は、元の会話を辿り、いちばん上の会話とそのプロジェクトに数える。スレッドの行は作らない。料金の差は各スレッドで求める
-
-トークンと料金の値の意味は [FEASIBILITY.md「PoC 結果 > usage-per-turn」](../FEASIBILITY.md#usage-per-turn--verified-confidence-095) に従う。記録する値の形は `features/runtime.md`「Agent SDK のメッセージからの写し方」を参照する。
 
 ## API
 
@@ -406,54 +373,67 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 
 ### GET `/api/projects/:id`
 
-設定の画面が読む。
+設定画面に保存値と実際に使う値を返す。例は、エージェントを全体から引き継ぎ、プロジェクトで Ollama Cloud を選んだ場合である。
 
 ```json
 {
   "id": "01J...", "name": "shop-api", "path": "/Users/me/src/shop-api",
-  "model": null, "resolvedAgent": "claude", "resolvedApiProvider": null, "resolvedModel": null,
-  "permissionMode": "bypassPermissions",
-  "model": null, "resolvedAgent": "claude", "resolvedApiProvider": null, "resolvedModel": null,
-  "permissionMode": "bypassPermissions",
-  "defaultBranch": "main", "provider": "claude",
-  "model": null, "permissionMode": "bypassPermissions",
+  "defaultBranch": "main", "permissionMode": "bypassPermissions",
+  "agent": null, "apiProvider": "ollama-cloud",
+  "model": "deepseek-v4.1-flash:1214", "modelApiProvider": "ollama-cloud",
+  "resolvedAgent": "claude", "resolvedApiProvider": "ollama-cloud",
+  "resolvedModel": "deepseek-v4.1-flash:1214",
   "stopTargetCount": 2, "settingsRevision": 3
 }
 ```
 
-- `agent`・`apiProvider`・`model` は保存した列の値で、`null` は「全体の設定と同じ」である。`resolvedAgent`・`resolvedApiProvider`・`resolvedModel` は、`features/agent.md`「全体の設定からプロジェクトの値を求める」で求めた値である。`resolvedAgent` と `resolvedApiProvider` は null を返さず、`resolvedModel` だけは空文字 (エージェントの既定) を返してよい
-- `stopTargetCount` は、解除で止める会話の数である。対象は「解除」の 2 と同じで、`run_state` が `working` / `waiting_answer` / `waiting_permission` / `usage_limited` の会話と、`stopped` (`restarted`) の会話と、`idle` で `background_tasks` が 1 以上の会話である
-- `settingsRevision` はプロジェクトごとに 0 から始まる。サーバーは設定の変更、解除、再登録と同じトランザクションで 1 増やす
+- `agent`・`apiProvider`・`model` は保存値で、`null` は「全体の設定と同じ」を表す。`modelApiProvider` は個別にモデルを保存したときの接続先である
+- `resolvedAgent`・`resolvedApiProvider`・`resolvedModel` は `features/agent.md`「全体の設定からプロジェクトの値を求める」で求める。`resolvedApiProvider` は Claude Code なら `default` か `ollama-cloud`、Codex なら `null` である
+- 全体の設定が変わり、保存したモデルの接続先と今の接続先が違う間は、保存したモデルを候補や現在値として表示しない。実際に使うモデルを表示し、元の組に戻るまで個別の指定を残す。開発者がモデルを選び直せば、その指定を置き換える
+- `stopTargetCount` は「解除」で止める会話の数である。登録先は `GET /api/workspaces` の `projectIds` で照合する
+- `settingsRevision` はプロジェクトごとに 0 から始まる。設定の変更、解除、再登録と同じトランザクションで 1 増やす
 - 解除したプロジェクトは 404 `not_found` を返す。解除した時点の `settingsRevision` は応答ヘッダー `x-sukuna-project-settings-revision` に入れる
-
-登録先は `GET /api/workspaces` の `projectIds` で照合する。
 
 ### PATCH `/api/projects/:id`
 
-所属を移すときは `{ workspaceId, expectedWorkspaceId }` だけを送る。両方の ID を必須とし、ほかの設定との混在や形式違反は 400、移動先がなければ 404 とする。保存時の所属が想定と違えば 409 とする。移動時にも `settingsRevision` を 1 増やし、GET `/api/projects/:id` と同じ形で返す。
+所属を移すときは `{ workspaceId, expectedWorkspaceId }` だけを送る。両方の ID が必要で、ほかの設定との混在や形式違反は 400、移動先がなければ 404 とする。保存時の所属が想定と違えば 409 とする。
 
-ほかの設定の変更では、モデルを選んだときのエージェントを保存の前提として指定できる。
+ほかの設定では `name`、`defaultBranch` と「AI の実行」の 4 項目 (`agent`、`apiProvider`、`model`、`permissionMode`) の変更を受ける。項目の省略と `null` を区別する。要求の内容をまとめて検査し、すべて通ったときだけ 1 回のトランザクションで保存する。
 
-- リクエスト: 変える項目と、必要に応じて `expectedAgent` を送る。
-- リクエスト: 変える項目と、必要に応じて `expectedProvider` を送る。
-  `{ "name"?, "defaultBranch"?, "provider"?, "model"?, "permissionMode"?, "expectedProvider"? }`
-- 応答: 200 で GET `/api/projects/:id` と同じ形
-- 400 `invalid_input` — 値が「設定の項目」の範囲外か、その規則で指定できる既定ブランチが無い場合。`message` に理由を書く
-- 409 `conflict`: 名前が重なるか、`expectedProvider` が保存済みの `provider` と一致しない。画面の扱いは「設定の保存」を参照
-- 503 `runner_unavailable` は、Codex への切り替え時にランナーの対応を確認できない場合に返す。旧ランナーには更新を案内する。確認方法は `features/runtime.md`「画面のサーバーからランナーへの操作」に従う
-- `agent` の null は「全体の設定と同じ」である。`apiProvider` と `model` の null も同じで、`null` と、値の無い (省いた) 項目は区別する
-- `model` は、同じ要求の `agent` と `apiProvider` で求めた組か、無ければ保存している組として検査する。`agent` か `apiProvider` を変えて `model` を送らなければ、`model` を null (エージェントの既定) にする。`agent` を null に変えたときは、`model` も null にする
-- `agent` の null は「全体の設定と同じ」である。`apiProvider` と `model` の null も同じで、`null` と、値の無い (省いた) 項目は区別する
-- `model` は、同じ要求の `agent` と `apiProvider` で求めた組か、無ければ保存している組として検査する。`agent` か `apiProvider` を変えて `model` を送らなければ、`model` を null (エージェントの既定) にする。`agent` を null に変えたときは、`model` も null にする
-- `expectedProvider` は `claude` か `codex`。サーバーは設定を保存するトランザクションの中で照合し、一致しなければ要求全体を断る。省略した要求では照合を省く
-- `model` は、同じ要求の `provider` か、無ければ保存している `provider` の値として検査する。`provider` を変えて `model` を送らなければ、`model` を null にする
-- 1 回の要求の項目をまとめて検査し、すべて通れば保存する
+| 「AI の実行」で変えるもの | 要求の例 | 保存の決まり |
+| --- | --- | --- |
+| エージェントを全体に合わせる | `{"agent":null}` | エージェント、API プロバイダー、モデルをすべて null にする。`apiProvider` や `model` を一緒に指定すると 400 |
+| エージェントを個別に指定する | `{"agent":"codex"}` | エージェントを替えるとき、省いた接続先とモデルは null に戻す |
+| API プロバイダーを個別に指定する | `{"apiProvider":"ollama-cloud","model":"deepseek-v4.1-flash:1214"}` | Claude Code で選べる。接続先を変えてモデルを省いたときは Ollama Cloud なら既定の ID、「デフォルト」なら null を保存する |
+| API プロバイダーを全体に合わせる | `{"apiProvider":null}` | 接続先とモデルを null に戻す |
+| モデルだけを変える | `{"model":"sonnet"}` | 今の組で使えるモデルの ID を保存する。`null` なら個別の指定を解除する |
+
+個別のモデルと一緒に、そのモデルを選んだときの接続先を `projects.model_api_provider` に保存する。保存する値はサーバーが組から決める。Claude Code で個別のモデルを選んだ場合は `default` か `ollama-cloud` とする。Codex の場合も、モデルの個別指定を外した場合も `null` にする。
+
+上の表は変更する値だけを示す。AI の設定を変更するときは次の照合用の 4 項目を必須とする。ほかの設定の変更には不要である。
+
+- `expectedAgent` と `expectedApiProvider` は、選択時のプロジェクトの保存値である。継承中は null を渡す。
+- `expectedResolvedAgent` と `expectedResolvedApiProvider` は、選択時に全体の設定を反映した変更前の実効値である。
+- サーバーは保存のトランザクションで最新の全体設定を読み、変更前の保存値と実効値をそれぞれ照合する。不一致は 409 とし、何も保存しない。一致したときだけ、要求を反映した後の組とモデルを検査する。
+
+- 成功時は所属の移動も含めて 200 で GET `/api/projects/:id` と同じ形を返す
+- 値が「設定の項目」の範囲外、または指定した既定ブランチが無ければ 400 `invalid_input` を返す
+- 名前が重なるか、選択時の保存値か実効値と一致しなければ 409 `conflict` を返す。要求の一部も保存しない
+- Codex への変更時にランナーの対応を確認できなければ 503 `runner_unavailable` を返す。旧ランナーには更新を案内する (`features/runtime.md`「画面のサーバーからランナーへの操作」)
+- Ollama Cloud を選ぶときの検査は「PUT `/api/settings/agent`」と共通である
 
 ### PUT `/api/settings/agent`
 
+`agent`、`apiProvider`、`model` の 3 項目を必須とし、まとめて `settings` に保存する。成功時は保存した 3 項目を 200 で返す。`GET /api/settings` の `defaultAgent` も同じ形である。
 
-- リクエスト: `{ "agent": "claude" | "codex" | "dsh", "apiProvider": "spark" | "ollama-cloud" | "deepseek-cloud" | null, "model": string | null }`。3 つとも必須とする。`model` の空文字は「エージェントの既定」である
-- 応答: 200 `{ "agent": "codex", "apiProvider": null, "model": null }`。値は保存した値
+| `agent` | `apiProvider` | `model` |
+| --- | --- | --- |
+| `claude` | `default` | `null` (Claude Code の既定)、`opus`、`sonnet`、`haiku` |
+| `claude` | `ollama-cloud` | Ollama Cloud で使えるモデルの ID。選択時の既定は `deepseek-v4.1-flash:1214` |
+| `codex` | `null` | `null` (Codex の既定) または Codex のモデル ID。英数字と `.`・`_`・`:`・`-` で 1〜100 字 |
+
+組が合わない値は 400 `invalid_input` で断る。Ollama Cloud を選ぶときはランナーでキーの有無を確かめる。モデルは既定も含めて `features/agent.md`「モデルの一覧」の候補と照合する。キーが無い場合と、使えないモデルを指定した場合は 400 `invalid_input` を返す。ランナーに接続できない場合は 503 `runner_unavailable` とする。一覧が読めないときの例外は「設定の保存」に従う。どの場合も失敗時は保存値を変えない。
+
 ### DELETE `/api/projects/:id`
 
 - 応答: 200 `{ "stoppedConversationIds": ["01J..."] }`
@@ -475,143 +455,80 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 ### GET `/api/usage`
 
 集計の範囲は `features/workspaces.md`「表示範囲を指定する読み取り」と、本書「利用量」の「表示範囲」に従う。
-プロジェクト別の集計範囲は `features/workspaces.md`「表示範囲を指定する読み取り」に従う。
+
+応答は利用枠と、プロバイダー・モデル別、エージェント別、プロジェクト別のトークン数を返す。各行の `tokens5h` は直近 5 時間、`tokens7d` は直近 7 日の合計である。該当する記録がなければ `models`、`agents`、`projects` は空の配列になる。
 
 ```json
 {
-  "rateLimit": { "status": "allowed_warning", "resetsAt": 1764118800000, "usingOverage": false, "observedAt": 1764110000000 },
+  "rateLimit": null,
   "now": 1764111000000,
-  "agents": [
-    {
-      "agent": "claude",
-      "total": { "tokens5h": 2450000, "tokens7d": 18400000, "costUsd7d": 32.1 },
-      "conversations": { "tokens5h": 900000, "tokens7d": 6000000, "costUsd7d": 31.2 },
-      "subagents": { "tokens5h": 1500000, "tokens7d": 12000000, "costUsd7d": null },
-      "appCalls": {
-        "tokens5h": 50000, "tokens7d": 400000, "costUsd7d": 0.9,
-        "purposes": [
-          { "purpose": "improvement", "tokens5h": 30000, "tokens7d": 260000, "costUsd7d": 0.62 },
-          { "purpose": "timeline_report", "tokens5h": 15000, "tokens7d": 80000, "costUsd7d": 0.10 },
-          { "purpose": "title", "tokens5h": 5000, "tokens7d": 40000, "costUsd7d": 0.08 },
-          { "purpose": "lesson_extract", "tokens5h": 0, "tokens7d": 20000, "costUsd7d": 0.10 }
-        ]
-      }
-    },
-    {
-      "agent": "codex",
-      "total": { "tokens5h": 0, "tokens7d": 2050000, "costUsd7d": null },
-      "conversations": { "tokens5h": 0, "tokens7d": 2000000, "costUsd7d": null },
-      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "appCalls": {
-        "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null,
-        "purposes": [ { "purpose": "title", "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null } ]
-      }
-    },
-    {
-      "agent": "dsh",
-      "total": { "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null },
-      "conversations": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "appCalls": {
-        "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null,
-        "purposes": [
-          { "purpose": "timeline_report", "tokens5h": 4000, "tokens7d": 20000, "costUsd7d": null },
-          { "purpose": "title", "tokens5h": 0, "tokens7d": 10000, "costUsd7d": null }
-        ]
-      }
-    }
+  "models": [
+    { "provider": "ollama-cloud", "model": "deepseek-v4.1-flash:1214", "tokens5h": 2400000, "tokens7d": 18000000 },
+    { "provider": "default", "model": "claude-haiku-4-5-20251001", "tokens5h": 50000, "tokens7d": 400000 },
+    { "provider": "openai", "model": null, "tokens5h": 0, "tokens7d": 12300 }
   ],
   "agents": [
     {
       "agent": "claude",
-      "total": { "tokens5h": 2450000, "tokens7d": 18400000, "costUsd7d": 32.1 },
-      "conversations": { "tokens5h": 900000, "tokens7d": 6000000, "costUsd7d": 31.2 },
-      "subagents": { "tokens5h": 1500000, "tokens7d": 12000000, "costUsd7d": null },
+      "total": { "tokens5h": 2450000, "tokens7d": 18400000 },
+      "conversations": { "tokens5h": 900000, "tokens7d": 6000000 },
+      "subagents": { "tokens5h": 1500000, "tokens7d": 12000000 },
       "appCalls": {
-        "tokens5h": 50000, "tokens7d": 400000, "costUsd7d": 0.9,
+        "tokens5h": 50000, "tokens7d": 400000,
         "purposes": [
-          { "purpose": "improvement", "tokens5h": 30000, "tokens7d": 260000, "costUsd7d": 0.62 },
-          { "purpose": "timeline_report", "tokens5h": 15000, "tokens7d": 80000, "costUsd7d": 0.10 },
-          { "purpose": "title", "tokens5h": 5000, "tokens7d": 40000, "costUsd7d": 0.08 },
-          { "purpose": "lesson_extract", "tokens5h": 0, "tokens7d": 20000, "costUsd7d": 0.10 }
+          { "purpose": "title", "tokens5h": 50000, "tokens7d": 400000 }
         ]
       }
     },
     {
       "agent": "codex",
-      "total": { "tokens5h": 0, "tokens7d": 2050000, "costUsd7d": null },
-      "conversations": { "tokens5h": 0, "tokens7d": 2000000, "costUsd7d": null },
-      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "appCalls": {
-        "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null,
-        "purposes": [ { "purpose": "title", "tokens5h": 0, "tokens7d": 50000, "costUsd7d": null } ]
-      }
-    },
-    {
-      "agent": "dsh",
-      "total": { "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null },
-      "conversations": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "subagents": { "tokens5h": 0, "tokens7d": 0, "costUsd7d": null },
-      "appCalls": {
-        "tokens5h": 4000, "tokens7d": 30000, "costUsd7d": null,
-        "purposes": [
-          { "purpose": "timeline_report", "tokens5h": 4000, "tokens7d": 20000, "costUsd7d": null },
-          { "purpose": "title", "tokens5h": 0, "tokens7d": 10000, "costUsd7d": null }
-        ]
-      }
+      "total": { "tokens5h": 0, "tokens7d": 12300 },
+      "conversations": { "tokens5h": 0, "tokens7d": 12300 },
+      "subagents": { "tokens5h": 0, "tokens7d": 0 },
+      "appCalls": { "tokens5h": 0, "tokens7d": 0, "purposes": [] }
     }
   ],
   "projects": [
     {
       "projectId": "01J...", "name": "shop-api",
-      "total": { "tokens5h": 2400000, "tokens7d": 20000000, "costUsd7d": 31.2 },
-      "withoutIssue": { "tokens5h": 600000, "tokens7d": 6000000, "costUsd7d": 9.2 }
-      "total": { "tokens5h": 2400000, "tokens7d": 20000000, "costUsd7d": 31.2 },
-      "withoutIssue": { "tokens5h": 600000, "tokens7d": 6000000, "costUsd7d": 9.2 }
-      "total": { "tokens5h": 1200000, "tokens7d": 8400000, "costUsd7d": 31.2 },
-      "conversations": [ { "conversationId": "01J...", "title": "注文 CSV の文字化けを直す", "tokens5h": 900000, "tokens7d": 2100000, "costUsd7d": 8.4 } ]
+      "total": { "tokens5h": 2400000, "tokens7d": 18012300 },
+      "conversations": [
+        { "conversationId": "01K...", "title": "注文 CSV の文字化けを直す", "tokens5h": 2400000, "tokens7d": 18000000 },
+        { "conversationId": "01L...", "title": "エラー処理の調査", "tokens5h": 0, "tokens7d": 12300 }
+      ]
     }
   ]
 }
 ```
 
-- `rateLimit` は、記録が無ければ `null` とする
-- `usingOverage` は、保存した `overageStatus` が `allowed` か `allowed_warning` のとき `true` とする
-- `agents` は、直近 7 日のトークンか料金が 0 より大きいエージェントだけを、`claude`、`codex`、`dsh` の順に返す
-- `costUsd7d` は、`agents` と `projects` のどちらでも、本書「利用量」の料金の決まりで求め、null になりうる。`subagents` の `costUsd7d` は常に null である。`total` のトークン数は `conversations`・`subagents`・`appCalls` の和で、料金は 3 つが数えた記録に同じ決まりを当てて求める
-- `purposes` の `purpose` は、`title` / `task_category` / `timeline_report` / `lesson_extract` / `lesson_consolidate` / `improvement` / `harness_diff` / `other` のどれかである。`completion_usage` の `purpose` からの振り分けは本書「利用量」の用途の表に従い、`improvement_` で始まる 5 つを `improvement` にまとめる。直近 7 日のトークンが 0 の用途は返さない
-- `projects` のトークンは、番の終わりとサブエージェントの終わりの和である。料金は番の終わりの料金だけを数える。`projects` の `costUsd7d` が null になりうる点だけが、いまの形からの変更である
-- `agents` は、直近 7 日のトークンか料金が 0 より大きいエージェントだけを、`claude`、`codex`、`dsh` の順に返す
-- `costUsd7d` は、`agents` と `projects` のどちらでも、本書「利用量」の料金の決まりで求め、null になりうる。`subagents` の `costUsd7d` は常に null である。`total` のトークン数は `conversations`・`subagents`・`appCalls` の和で、料金は 3 つが数えた記録に同じ決まりを当てて求める
-- `purposes` の `purpose` は、`title` / `task_category` / `timeline_report` / `lesson_extract` / `lesson_consolidate` / `improvement` / `harness_diff` / `other` のどれかである。`completion_usage` の `purpose` からの振り分けは本書「利用量」の用途の表に従い、`improvement_` で始まる 5 つを `improvement` にまとめる。直近 7 日のトークンが 0 の用途は返さない
-- `projects` のトークンは、番の終わりとサブエージェントの終わりの和である。料金は番の終わりの料金だけを数える。`projects` の `costUsd7d` が null になりうる点だけが、いまの形からの変更である
-- `conversations` は、開発者が始めた会話の行である。スレッドの分は元の会話に足す (「プロジェクトと会話ごとの利用量」)
-- 直近 7 日に使った量が 0 のプロジェクトと会話は返さない。解除したプロジェクトも返さない
+- `rateLimit` は利用枠の記録が無ければ `null`。記録があれば `status`、`resetsAt`、`observedAt` と `usingOverage` を返す。`usingOverage` は `overageStatus` が `allowed` か `allowed_warning` のときに真とする
+- `models` の各行には `provider`、`model`、`tokens5h`、`tokens7d` を入れる。値と順序は「プロバイダーとモデルの決め方」に従う。`model` はモデル ID の文字列か `null` である
+- `agents` の `total` は `conversations`・`subagents`・`appCalls` の和である。どちらの期間でも、各エージェントの `total` の合計と `models` の合計は一致する
+- `purposes` では「利用量」の表で「改善案を作る」に当たる 5 種類を `improvement`、「その他」を `other` とし、ほかは記録した用途の値を使う。直近 7 日のトークンが 0 の用途は返さない
+- `projects` の `total` はそのプロジェクトの `conversations` の和である。各会話にはスレッドの分も含める
+- 直近 7 日のトークン数が 0 の組、エージェント、プロジェクト、会話の行は返さない
 
 ## 実装の配置
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
 | 設定の項目の検査と既定値、パスの受け付けの規則 | ドメイン | `src/server/modules/workspace/domain/project-settings.ts` | 足す |
-| `GET /api/projects/:id` の `resolvedAgent`・`resolvedApiProvider`・`resolvedModel` の組み立て (保存した列の値と、`features/agent.md`「全体の設定からプロジェクトの値を求める」の関数から作る)。`projectSettingsSchema` に 3 つを足す | API ハンドラ、共有 | `src/server/modules/workspace/adapter/project-repository.ts`、`src/shared/api/project.ts` | 足す |
+| プロジェクトの設定を読み、保存値と実際に使う値を返す → projects, settings | インフラ、共有 | `src/server/modules/workspace/adapter/project-repository.ts`、`src/shared/api/project.ts` | 足す |
+| 接続先とモデルの組の検査、全体の設定から使う値を求める規則 | 共有 | `src/shared/agent.ts`、`src/shared/settings/default-agent.ts` | 足す |
 | 登録のパスの補完の規則 (探すディレクトリの形の検査、直下のディレクトリの名前の順の並びと 5,000 件の上限、`missing` と `unreadable` の応答) | ドメイン | `src/server/modules/workspace/domain/path-candidates.ts` | 足す |
 | 登録・戻す → projects | ユースケース | `src/server/modules/workspace/usecase/register-project.ts` | 足す |
 | 登録のパスの候補を返す (探すディレクトリの直下を読み、ディレクトリと `.git` の有無を確かめ、規則に当てる) | ユースケース | `src/server/modules/workspace/usecase/list-path-candidates.ts` | 足す |
 | 設定を読む、変える → projects | ユースケース | `src/server/modules/workspace/usecase/get-project.ts`、`src/server/modules/workspace/usecase/update-project.ts` | 足す |
 | 解除 → projects (通知の取り下げは `features/inbox.md` の口を呼ぶ) | ユースケース | `src/server/modules/workspace/usecase/unregister-project.ts` | 足す |
-| 全体の AI の設定を保存し、解除していないすべてのプロジェクトを「全体の設定と同じ」にする → settings, projects | ユースケース | `src/server/modules/settings/usecase/set-default-agent.ts` | 作る |
-| 全体の AI の設定の入力の検査と、`GET /api/settings` の `defaultAgent` の読み出し | 共有、API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts` | 足す |
-| 設定の「全体」の「AI の実行」の 3 行と「すべてのプロジェクトで全体の設定を使う」の確認 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/project-section.tsx` | 足す |
-| 設定の「全体」で選んだエージェントを、プロジェクトのタブへ配信で伝える (`settings_changed` で `GET /api/projects/:id` を読み直す) | UI | `src/front/pages/settings.tsx` | 足す |
-| 「全体の AI の設定」の E2E (`e2e/agent-settings.spec.ts` の「設定の画面」と同じ spec に置く) | E2E | `e2e/agent-settings.spec.ts` | 足す |
-| 全体の AI の設定の入力の検査と、`GET /api/settings` の `defaultAgent` の読み出し | 共有、API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts` | 足す |
-| 設定の「全体」の「AI の実行」の 3 行と「すべてのプロジェクトで全体の設定を使う」の確認 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/project-section.tsx` | 足す |
-| 設定の「全体」で選んだエージェントを、プロジェクトのタブへ配信で伝える (`settings_changed` で `GET /api/projects/:id` を読み直す) | UI | `src/front/pages/settings.tsx` | 足す |
-| 「全体の AI の設定」の E2E (`e2e/agent-settings.spec.ts` の「設定の画面」と同じ spec に置く) | E2E | `e2e/agent-settings.spec.ts` | 足す |
+| 全体の AI の設定の検査と保存 → settings | ユースケース | `src/server/modules/settings/usecase/set-default-agent.ts` | 足す |
+| 全体の AI の設定の入出力、モデルの問い合わせと設定の配信 | 共有、API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/domain/ports.ts` | 足す |
+| 「全体」の「AI の実行」の選択肢と保存 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts` | 足す |
+| 一括適用の確認、配信でのプロジェクト設定の読み直し、モデルの問い合わせ | UI | `src/front/components/settings/project-section.tsx`、`src/front/lib/project-settings-api.ts` | 足す |
 | git の実行 (最上位のパス、既定ブランチ、ブランチの有無) | インフラ (git の Port) | `src/server/modules/workspace/adapter/git-cli.ts` | 足す |
 | ディレクトリの直下の名前と種類、`.git` の有無 (直下の項目と、探すディレクトリ自身) を読む。名前で絞る引数を外し、直下のディレクトリをすべて確かめる。`.git` を確かめられない項目は偽にする。一覧と確かめを合わせて 3 秒で打ち切る (ホームディレクトリの置き換えは登録のパスと共有する)。直下を読む処理と 3 秒の打ち切りは、会話の入力欄の `@` の候補と共有する `directory-reader.ts` を使い、ディレクトリだけを残す (`features/conversation.md`「実装の配置」) | インフラ (`ProjectDependencies` の口) | `src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/adapter/project-dependencies.ts` | 足す |
-| 利用量の集計 (期間、スレッドの付け替え、会話ごとの行) → conversation_events, conversations, projects, settings | ドメイン / ユースケース | `src/server/modules/conversation/domain/usage.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
-| API ハンドラ (プロジェクト、登録のパスの候補、利用量) | API ハンドラ | `src/server/modules/workspace/adapter/project-routes.ts`、`src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
+| 利用量の集計 (期間、プロバイダーとモデル別の合計、エージェントとプロジェクトの内訳) → conversation_events, subagent_usage, completion_usage, conversations, projects, settings | ドメイン / ユースケース | `src/server/modules/conversation/domain/usage.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
+| プロジェクトと登録のパスの候補 | API ハンドラ | `src/server/modules/workspace/adapter/project-routes.ts` | 足す |
+| ワークスペースと期間で絞った記録、子の終了記録とモデル別の内訳の照合 → conversation_events, subagent_usage, completion_usage, conversations, projects, settings | API ハンドラ、インフラ | `src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
 | 解除の前に会話を止める (`/flow/projects/:id/stop`) → conversations, conversation_events | ユースケース | `src/runner/modules/flow/usecase/stop-project.ts` | 足す |
 | 解除で止める会話の条件 (`stopTargetCount` と `/flow/projects/:id/stop` が使う) → conversations | 共有 | `src/shared/project/stop-targets.ts` | 足す |
 | 利用枠の状態を保存する → settings (`features/runtime.md` のランナーの会話の実行が作る。本機能は保存した値を読む) | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
@@ -621,45 +538,32 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | パスの語の解釈、候補と案内の組み立て。登録欄に渡す候補はディレクトリごとに覚えて絞り込む。欄と補完の接続は `features/workspaces.md`「実装の配置」に従う | UI | `src/front/components/settings/path-completion.ts` | 足す |
 | プロジェクトの各項目。設定画面に欄とボタンを渡し、変更を項目ごとに保存する。解除の確認は操作したボタンとプロジェクトで照合する | UI | `src/front/components/settings/project-section.tsx` | 足す |
 | 設定の項目、選択肢、範囲と単位の定義。表示値と API の値の変換 | UI | `src/front/components/settings/project-setting-values.ts` | 足す |
-| エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/agent-settings.spec.ts` | 足す |
-| 利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/usage.tsx` | 足す |
-| エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/agent-settings.spec.ts` | 足す |
-| 利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/usage.tsx` | 足す |
-| エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/provider-settings.spec.ts` | 足す |
-| 利用量の画面 (部品のウィンドウ `ItemWindow` で描く) | UI | `src/front/pages/usage.tsx` | 足す |
+| 選んだ組と設定の版の確認、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
+| 全体とプロジェクトの設定の変更 | E2E | `e2e/agent-settings.spec.ts` | 足す |
+| 利用量の画面。プロバイダーとモデル、エージェントと用途、プロジェクトの内訳 | UI | `src/front/pages/usage.tsx` | 足す |
+| 設定から利用量を開き、接続先の変更前後のトークン数を確かめる | E2E | `e2e/conversation-agent.spec.ts` | 足す |
+| 利用量の集計、API と画面の確認 | テスト | `src/server/modules/conversation/domain/usage.prop.test.ts`、`src/server/modules/conversation/adapter/usage.test.ts`、`src/front/pages/usage.test.tsx` | 足す |
 
-- 使う列 (`projects` の `model`・`settings_revision`) の定義は DESIGN.md「データスキーマ」参照
+設定の列と移行は DESIGN.md「データスキーマ」「Claude の接続先とモデルの移行」に従う。
 
 ## エッジケースの決定
 
-1. **空・最小データ**: プロジェクトが 0 件のときの表示と登録は `features/operations.md`「開く先」に従う。利用量が 0 なら「直近 7 日に AI は動いていません」を出す。登録先を確定してパス欄が空なら、ホームディレクトリの直下を補完のウィンドウに出す
-2. **上限・境界値**: 名前は 1〜40 字とする。登録のパスの候補は 1 つのディレクトリで 5,000 件まで返し、補完のウィンドウに並べるのは 100 件までとする (`features/buffer-ui.md`「補完のウィンドウ」)。期間の境目は「今の時刻 − 5 時間」「今の時刻 − 7 日」ちょうどを含む。利用量の会話の行の数に上限は設けない
-3. **エラー時に利用者へ見えるもの**: 登録と設定の失敗は、`message` をエラーのメッセージに出す。登録に失敗しても登録先とパスを残す。設定の欄の戻し方は「設定の保存」と `features/buffer-ui.md`「値の欄」に従う。登録のパスの補完で、探すディレクトリが読めないときと API が失敗したときは、エラーのメッセージではなく、補完のウィンドウに案内を出す。探すディレクトリが無いときと、探さない形の本文では、ウィンドウを出さない (「登録のパスの補完」)。接続範囲は DESIGN.md「横断規約 > 接続範囲」参照
-4. **並行操作・二重実行**: 登録中のパスには `conflict` を返す。所属の競合は 409 とし、ほかの設定は項目ごとに後から書いた値が残る。書いている欄の値は、配信で読み直しても書き換えない (`features/buffer-ui.md`「値の欄」)。登録のパスの補完は読むだけなので、ほかの操作と重なっても互いに影響しない。読み込みを待つあいだも打てて、前のディレクトリの応答が後から届いても、そのディレクトリの覚えた中身になるだけで、いま打っている語の候補は変えない
+1. **空・最小データ**: プロジェクトが 0 件のときの表示と登録は `features/operations.md`「開く先」に従う。直近 7 日の合計が 0 なら「利用量」の記録がないときの案内を出す。登録先を確定してパス欄が空なら、ホームディレクトリの直下を補完のウィンドウに出す
+2. **上限・境界値**: 名前は 1〜40 字とする。登録のパスの候補は 1 つのディレクトリで 5,000 件まで返し、補完のウィンドウに並べるのは 100 件までとする (`features/buffer-ui.md`「補完のウィンドウ」)。期間の境目は「今の時刻 − 5 時間」「今の時刻 − 7 日」ちょうどを含む。プロバイダーとモデルの組の数に上限は設けない
+3. **エラー時に利用者へ見えるもの**: 登録、設定、利用量の取得に失敗したら `message` をエラーのメッセージに出す。利用量を読めなければ空の表で代用せず、開き直すと再び取得する。登録に失敗しても登録先とパスを残す。設定の欄の戻し方は「設定の保存」と `features/buffer-ui.md`「値の欄」に従う。登録のパスの補完で、探すディレクトリが読めないときと API が失敗したときは、エラーのメッセージではなく、補完のウィンドウに案内を出す。探すディレクトリが無いときと、探さない形の本文では、ウィンドウを出さない (「登録のパスの補完」)。接続範囲は DESIGN.md「横断規約 > 接続範囲」参照
+4. **並行操作・二重実行**: 登録中のパスには `conflict` を返す。所属や選択時の保存値の競合は 409 とする。AI の設定の保存中は「設定の保存」に従い、ほかの設定は項目ごとに後から書いた値が残る。書いている欄の値は、配信で読み直しても書き換えない (`features/buffer-ui.md`「値の欄」)。登録のパスの補完は読むだけなので、ほかの操作と重なっても互いに影響しない。読み込みを待つあいだも打てて、前のディレクトリの応答が後から届いても、そのディレクトリの覚えた中身になるだけで、いま打っている語の候補は変えない
 5. **再表示時の整合**: 設定の画面は、開くたびと、配信の `inbox` の `changed` の `project_ids` に開いているプロジェクトがあるたびに、GET `/api/projects/:id` を読み直す。利用量の画面は開くたびに集計する。表示中の再集計は所属の変更時だけ行う。登録のパスの候補のディレクトリの中身は、入力欄を開いているあいだだけ覚え、次に開いたときに読み直す
-6. **表示の寿命**: 利用枠の状態は、次のイベントを受けるまで同じ表示を残す。登録のパスの補完のウィンドウの寿命は `features/buffer-ui.md`「補完のウィンドウ」に従う
+6. **表示の寿命**: 利用枠は「利用量」で対象にした次のイベントを受けるまで同じ表示を残す。登録のパスの補完のウィンドウの寿命は `features/buffer-ui.md`「補完のウィンドウ」に従う
 7. **送る前のデータ**: 設定の書きかけはブラウザだけに置く。文字と数値の編集をやめる条件は `features/operations.md`「設定の画面」、登録先とパスを保つ条件は `features/workspaces.md`「登録先を先に選ぶ」に従う
 8. **状態の移り変わり**: プロジェクトは 登録中 → (解除) → 解除済み → (同じパスで登録) → 登録中 と移る
 9. **自動で進むこと**: 設定の変更は AI を始めない。利用枠の状態の保存は、AI の実行のイベントだけをきっかけにする。登録のパスの補完は、まだ覚えていないディレクトリの語になったときだけディレクトリを読み、1 文字打つたびには読まない
 10. **端末と画面をまたぐこと**: 設定はサーバーに置き、どの端末でも同じにする。開いている設定の対象とフォーカスはブラウザのタブごとに持つ (方針 P3)
-12. **既存への波及**: 変える挙動に頼る箇所と扱いを次に挙げる
-    - 注記の「会話の題名の要約などに使った分は含みません」は、「利用量」の注記の 5 つの文に置き換える。この文で要素を探す画面の単体テスト (`src/front/pages/usage.test.tsx`) も合わせて直す
-    - 応答に `agents` を足す。`projects` の `costUsd7d` は null を許す形に変え、画面は null を「—」で出す。Codex の会話だけの行は「—」になる。新しい画面のサーバーと旧いランナーが混ざって動くあいだは、`tokens` の無い記録と `completion_usage` の行の無い状態になる。そのあいだ、サブエージェントとアプリの AI 呼び出しの行は出ない
-    - `subagent_ended` に `tokens` を足しても、サブエージェントの表示 (`features/subagent.md`) と作業の統計 (`features/stats.md`) は読まない項目なので変わらない
-    - 1 回きりの呼び出しの戻り値の形を変える。いまの呼び出し元はトークン数を読んでいないので、文字の受け取り方だけを合わせる (`features/runtime.md`「Agent SDK を包む Port」)
-    - 設定の「全体」タブの検索は、新しい見出し「AI の実行」と行を対象にする。初めて開くときのフォーカスは `features/operations.md`「開く先」に従い、変えない
-12. **既存への波及**: 変える挙動に頼る箇所と扱いを次に挙げる
-    - 注記の「会話の題名の要約などに使った分は含みません」は、「利用量」の注記の 5 つの文に置き換える。この文で要素を探す画面の単体テスト (`src/front/pages/usage.test.tsx`) も合わせて直す
-    - 応答に `agents` を足す。`projects` の `costUsd7d` は null を許す形に変え、画面は null を「—」で出す。Codex の会話だけの行は「—」になる。新しい画面のサーバーと旧いランナーが混ざって動くあいだは、`tokens` の無い記録と `completion_usage` の行の無い状態になる。そのあいだ、サブエージェントとアプリの AI 呼び出しの行は出ない
-    - `subagent_ended` に `tokens` を足しても、サブエージェントの表示 (`features/subagent.md`) と作業の統計 (`features/stats.md`) は読まない項目なので変わらない
-    - 1 回きりの呼び出しの戻り値の形を変える。いまの呼び出し元はトークン数を読んでいないので、文字の受け取り方だけを合わせる (`features/runtime.md`「Agent SDK を包む Port」)
-    - 設定の「全体」タブの検索は、新しい見出し「AI の実行」と行を対象にする。初めて開くときのフォーカスは `features/operations.md`「開く先」に従い、変えない
-11. **並びと数え方**: 利用量は、プロジェクトも会話も直近 7 日のトークンの多い順に並べる。同じなら名前の順とし、名前も同じ会話は作った順とする。登録のパスの候補は名前の順 (大文字と小文字を区別しない。同じなら文字コードの順) に並べる
+11. **並びと数え方**: 利用量の組とエージェントの並びは「利用量」に従う。プロジェクトとその中の会話は直近 7 日のトークンが多い順に並べる。同数なら名前順、同じ題名の会話は作成順にする。登録のパスの候補は名前の順 (大文字と小文字を区別しない。同じなら文字コードの順) に並べる
 12. **既存への波及**:
-    - 該当なし (登録のときに確かめる値が無く、既存の登録の経路とテストを変えない)
+    - 全体やプロジェクトで DeepSeek Harness を明示した設定は、Claude Code の「デフォルト」でモデルを指定しない設定に移す。移行した設定で、過去の会話やスレッドの記録を書き換えない。過去のトークン数は「利用量」に従って数える
+    - 旧ランナーから接続先の利用可否を取得できないときは、Ollama Cloud を選択できない。Codex への変更は「PATCH `/api/projects/:id`」の確認に従う
+    - 「AI の実行」の 3 項目は両タブで検索できる。最初のフォーカスは `features/operations.md`「開く先」に従う。候補と保存値に合わせ、`project-setting-values.test.ts`、`project-setting-values.prop.test.ts`、`project-section.test.tsx`、`settings.test.tsx` と `e2e/agent-settings.spec.ts` の前提をそろえる
+    - 全体とプロジェクトの保存、モデルの問い合わせを扱う `settings.integration.test.ts` と `project-routes.test.ts` の入力と応答を合わせる。利用量のテストでは `usage.prop.test.ts`、`usage.test.ts`、`usage.test.tsx` の前提を新しい集計と列に合わせる
 
 ## テスト方針
 
@@ -674,28 +578,26 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | （US-043）プロジェクトのモデルと許可の扱いを設定すると、次に始まる AI からその設定で動く | 結合 |
 | （US-043）設定の許可の扱いで Enter を押すと選択肢が開き、選ぶとその値で保存される | 単体 |
 | （US-061）利用量を開くと、会話とプロジェクトごとの利用量が表示される | 結合 |
+| （US-095）PC の設定で「利用量を見る」を押すと、プロバイダーとモデルの組ごとに直近 5 時間と直近 7 日のトークン数が表示される | E2E |
+| （US-095）金額を含む過去の記録があっても、利用量と会話の状況には料金が出ず、トークン数は引き続き集計される | 結合 |
+| （US-095）同じモデルでもプロバイダーが違えば別の行に分かれ、過去の記録で分からない項目だけが「不明」と表示される | 結合 |
+| （US-095）サブエージェントが複数回 AI を呼ぶと、確定した各呼び出しのトークンがモデル別に 1 回ずつ加わる | 結合 |
+| （US-095）直近 7 日にトークンの記録がないときも、利用枠の表示を残し、トークンの記録がないことを示す | 単体 |
 | （US-095）利用量を開くと、エージェントごとに、会話・サブエージェント・アプリの AI 呼び出しの利用量が、アプリの AI 呼び出しの用途の内訳とともに表示される | 結合 |
 | （US-095）ワークスペースを選んで利用量を開くと、会話に結びつかないアプリの AI 呼び出しは数えず、「すべて」を選ぶと数える | 結合 |
-| （US-095）利用量の画面で、Codex と DeepSeek Harness の行とサブエージェントの行の料金の目安は「—」で表示される | 単体 |
-| （US-096）設定の「全体」でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が「全体の設定と同じ」のまま表示される | 結合 |
-| （US-096）始まった会話のあるプロジェクトで、設定の「全体」のエージェントを Codex から Claude Code に変えると、そのプロジェクトの新しい会話は Claude Code で動き、始まった会話は Codex のまま続く | 結合 |
-| （US-096）設定の「全体」でエージェントを Codex にしたあと、プロジェクトのタブでエージェントを Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く | 結合 |
-| （US-096）設定の「全体」でエージェントを変えると、エージェントを「全体の設定と同じ」にしたプロジェクトのタブのエージェントの行も、新しい名前で表示される | 結合 |
-| （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押し、解除済みのプロジェクトが混じっていても、解除済みのプロジェクトの行は変えずに、解除していないプロジェクトだけを「全体の設定と同じ」にする | 結合 |
-| （US-095）利用量を開くと、エージェントごとに、会話・サブエージェント・アプリの AI 呼び出しの利用量が、アプリの AI 呼び出しの用途の内訳とともに表示される | 結合 |
-| （US-095）ワークスペースを選んで利用量を開くと、会話に結びつかないアプリの AI 呼び出しは数えず、「すべて」を選ぶと数える | 結合 |
-| （US-095）利用量の画面で、Codex と DeepSeek Harness の行とサブエージェントの行の料金の目安は「—」で表示される | 単体 |
-| （US-096）設定の「全体」でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が「全体の設定と同じ」のまま表示される | 結合 |
-| （US-096）始まった会話のあるプロジェクトで、設定の「全体」のエージェントを Codex から Claude Code に変えると、そのプロジェクトの新しい会話は Claude Code で動き、始まった会話は Codex のまま続く | 結合 |
-| （US-096）設定の「全体」でエージェントを Codex にしたあと、プロジェクトのタブでエージェントを Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く | 結合 |
-| （US-096）設定の「全体」でエージェントを変えると、エージェントを「全体の設定と同じ」にしたプロジェクトのタブのエージェントの行も、新しい名前で表示される | 結合 |
-| （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押し、解除済みのプロジェクトが混じっていても、解除済みのプロジェクトの行は変えずに、解除していないプロジェクトだけを「全体の設定と同じ」にする | 結合 |
+| （US-097）設定の「全体」でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が「全体の設定と同じ」のまま表示される | 結合 |
+| （US-097）始まった会話のあるプロジェクトで、設定の「全体」のエージェントを Codex から Claude Code に変えると、そのプロジェクトの新しい会話は Claude Code で動き、始まった会話は Codex のまま続く | 結合 |
+| （US-097）設定の「全体」でエージェントを Codex にしたあと、プロジェクトのタブでエージェントを Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く | 結合 |
+| （US-097）設定の「全体」でエージェントを変えると、エージェントを「全体の設定と同じ」にしたプロジェクトのタブのエージェントの行も、新しい名前で表示される | 結合 |
+| （US-097）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押すと確認が出て、確定すると登録中の全プロジェクトのエージェント・API プロバイダー・モデルが「全体の設定と同じ」になる | E2E |
+| （US-097）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押し、解除済みのプロジェクトが混じっていても、解除済みのプロジェクトの行は変えずに、解除していないプロジェクトだけを「全体の設定と同じ」にする | 結合 |
 
 - パスの補完の単体テストは `GET /api/path-candidates` の応答を偽物に差し替える。API の結合テストでは一時ディレクトリを読む
 - パスの property テストには語と探すディレクトリの一覧を渡す。空と `~` は `~/` と読む。`/` か `~/` で始まり、探す先が Git リポジトリでないときは、候補がすべてそのディレクトリで始まり、絞り込みに合う名前と `/` で終わる。隠しディレクトリの規則にも合う名前はすべて候補に含む。比較では大文字と小文字を区別しない
 - 結合: 画面のサーバーとランナーを、本物の SQLite と、git の Port の偽物 (`features/runtime.md`「git の偽物」) で動かす。Agent SDK は台本どおりにイベントを流す偽物に差し替える
-- 設定の行は、偽物の Agent SDK が受け取った実行の設定 (モデルと許可の扱い) の全体を比べる。設定を変える前に始めた会話には、前の値が渡り続けることも確かめる
-- 利用量の行は、`turn_end` の記録を前提データで入れ、スレッドの分が元の会話に数えられること、5 時間と 7 日の境目の内と外を確かめる。画面の数の書式 (桁の区切り、料金の小数 2 桁) は単体で確かめる
+- AI の設定の前提には、全体の値を引き継ぐプロジェクトと、個別の接続先やモデルを選んだプロジェクトを使う。Ollama Cloud のモデルの一覧は外部への通信を偽物に差し替える
+- 利用量の E2E は同じ会話で接続先とモデルを変更し、変更前後の行に各番のトークンが分かれていることを設定から確かめる。画面を開き直しても数は変わらない
+- 利用量のテストでは、端末の接続先を変更していても Claude Code の既定経路は「デフォルト」に数えることを確かめる。同じモデルを異なるプロバイダーで使った記録、複数のモデルを使った子の記録、内訳のない過去の記録を使う。時計は固定し、5 時間と 7 日の境目の内と外に記録を置く
 - 解除の行は、解除の後にプロジェクトの一覧に出ないことと、リポジトリのファイルが残っていることを確かめる。作業中の会話が `stopped` (`user`) になり、同じパスを登録し直しても動かないことも確かめる
 - 許可の扱いの単体テストでは、選択した値を受け取る API を偽物に差し替える
 - E2E では設定から登録先を確定する。一時リポジトリのパスを途中まで入力し、Enter で候補を入れる。もう一度 Enter で登録し、ツリーと設定に反映されるまでをキーボードで行う
@@ -706,4 +608,6 @@ E2E 対象動線: （US-001）登録先を 1 つ確定してからパスを補�
 
 E2E 対象動線: （US-001）左のツリーと設定のどちらから登録を始めても、パスの候補を Esc で閉じ、もう一度 Esc を押すと登録せずに元のボタンへ戻る
 
+E2E 対象動線: （US-095）PC の設定で「利用量を見る」を押すと、プロバイダーとモデルの組ごとに直近 5 時間と直近 7 日のトークン数が表示される
 
+E2E 対象動線: （US-097）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押すと確認が出て、確定すると登録中の全プロジェクトのエージェント・API プロバイダー・モデルが「全体の設定と同じ」になる

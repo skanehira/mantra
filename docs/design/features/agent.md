@@ -5,33 +5,23 @@
 
 ## 何を作るか
 
-AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ機能である。DeepSeek Harness では、接続先の API プロバイダーも選べる。選ぶ場所は、アプリ全体の既定と、プロジェクトの既定と、開発者が始めた個々の会話である。
+Claude Code と Codex を選び、Claude Code では接続先とモデルも選べる。
 
 **使う人**: 開発者
 
 **流れ**:
 
-1. 設定の「全体」タブで、アプリ全体で使うエージェント・API プロバイダー・モデルを選ぶ。そのあとで登録するプロジェクトは、この値で始まる
-2. プロジェクトの設定で、そのプロジェクトで使うエージェント・API プロバイダー・モデルを選ぶ。「全体の設定と同じ」のままなら全体の値に従い、全体を変えると、そのプロジェクトで次に始める会話の AI がその値に変わる
-3. 開発者が始めた会話で「会話の設定」を開き、その会話で使うエージェントと API プロバイダーを選ぶ
-4. 次の指示から、選んだエージェントと接続先で AI が動く
-
-| エージェント | API プロバイダー |
-| --- | --- |
-| Claude Code | Anthropic (変えられない) |
-| Codex | OpenAI (変えられない) |
-| DeepSeek Harness | DGX Spark (既定。使えなければ次に使えるもの)・Ollama Cloud・DeepSeek Cloud から選ぶ |
+1. PC の設定で「全体」を開き、新しい会話に使うエージェントを選ぶ
+2. Claude Code なら、デフォルトか Ollama Cloud を選んでモデルを決める
+3. プロジェクトごとに違う値を使うときは、そのプロジェクトのタブで変更する
+4. 進行中の会話だけ設定を変えたいときは、作業が終わってから PC かスマホで「会話の設定」を開く
 
 **主な決まり**:
 
-- エージェントを切り替えても、画面で読める履歴と作業場所を保つ。新しい AI には直近の発言を渡す。AI は同じ会話の過去の発言を検索し、その前後を読める。質問に答えて決めた内容も対象になる (BR-129、BR-131)
-- DeepSeek Harness の会話で API プロバイダーだけを替えたときは、同じ AI が文脈を保ったまま続ける (BR-146)
-- ストックから作るスレッドは、元の会話のエージェントと API プロバイダーを継ぐ (BR-129)
-- プロジェクトは「全体の設定と同じ」にできる。そのあいだは全体の値を読み、全体を変えるとそのプロジェクトも変わる
-- 会話は始まった時点のエージェントと接続先を使い続ける。全体の設定を変えても、始まった会話は変わらない
-- 質問や許可の確認など、普段の会話の操作はどのエージェントでも使える。DeepSeek Harness では、送った発言の取り消しと、書きかけの文の表示は使えない (BR-130)
-- タイムラインには、どのエージェントでも、会話に記録した計画と定期レポートが出る。エージェントを切り替えたときも、同じ会話の計画と報告を読み直す
-- Codex と DeepSeek Harness は料金を会話に記録しない。料金の目安は表示できない。サブエージェントの表示は、Claude Code と、サブエージェントの記録を送る版の DeepSeek Harness でだけ出る
+- プロジェクトごとに全体の設定を継げる。開始済みの会話の接続先は、その会話で変更するまで変わらない (BR-129)
+- Claude Code の接続先やモデルを変えても同じ会話の文脈で続けられる (BR-148)
+- エージェントを替えると、次の AI に直近の発言を渡す。古い発言は同じ会話の中で検索できる (BR-131)
+- ストックの質問は分岐したときのエージェントと接続先で続く (BR-129)
 
 ## 部品と設計手法
 
@@ -46,13 +36,13 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 | モデルの一覧 | 契約 | 状態機械: 一覧は問い合わせの結果を返すだけで、状態を持たない |
 | エージェントごとの計画と履歴のツール、計画の催促 | 契約 | 状態機械: 会話の実行状態と催促の条件はランナーが管理する。ここでは各エージェントの実行へ渡せるものを決める |
 | 自動引き継ぎと履歴ツールで読む発言 | 不変条件 | 状態機械: 発言を選ぶときは会話の記録を読むだけで、状態を変えない |
+| Claude Code の接続とモデル一覧 | シーケンス, 契約 | 状態機械: 既存の実行と設定の保存手順を使い、接続先ごとに独立した状態は増やさない |
 
 ## 入出力と振る舞い
 
 ### この機能の前提
 
-- AI の実行の Port (`AgentPort`) の契約は `features/runtime.md`「Agent SDK を包む Port」が正本である。本書は、エージェントと API プロバイダーを選ぶ規則と、Codex の実物の作りを持つ。DeepSeek Harness の実物の作りは `features/deepseek-harness.md` が持つ
-- 汎用のエージェントの SDK (pi など) で、任意の API プロバイダーにつなぐことは扱わない。API プロバイダーを選べるのは DeepSeek Harness だけである
+- AI の実行の Port (`AgentPort`) の契約は `features/runtime.md`「Agent SDK を包む Port」が正本である。本書は、エージェントと API プロバイダーを選ぶ規則と、Codex の実物の作りを持つ。
 - プロジェクトの設定の項目と画面の行は `features/project-settings.md`「設定の項目」が正本である。本書は、エージェントごとのモデルの選択肢を持つ
 - Codex には、Codex CLI の `codex app-server` (標準入出力の上の JSON-RPC) でつなぐ。Codex CLI は、依存に版を固定して入れる `@openai/codex` のものを使う (DESIGN.md「技術選定」)
 - Codex の実行は、端末の Codex と同じ設定 (`~/.codex` の設定・ログイン・スキル・プラグイン・`AGENTS.md`・hooks) を読み込む。例外は、ハーネスを渡す実行で止める端末用のハーネスのスキルと、版の定義で上書きするサブエージェントの定義だけである (「ハーネスの渡し方」)
@@ -60,97 +50,68 @@ AI のエージェントを Claude Code・Codex・DeepSeek Harness から選ぶ�
 
 ### エージェントの値
 
-| 値 | 画面の名前 | 実物 |
+| 値 | 画面の名前 | 実行 |
 | --- | --- | --- |
-| `claude` | `Claude Code` | Claude Agent SDK を包む実物 (`features/runtime.md`「Agent SDK を包む Port」) |
-| `codex` | `Codex` | `codex app-server` を包む実物 (本書「Codex の実行」) |
-| `dsh` | `DeepSeek Harness` | `dsh --profile acp` を包む実物 (`features/deepseek-harness.md`) |
+| `claude` | Claude Code | Claude Agent SDK。会話用と単発用の両方で接続先を選ぶ |
+| `codex` | Codex | `codex app-server`。OpenAI 固定。既存の認証、モデル選択、CLI 履歴の取り込みを保つ |
 
-- プロジェクトの値は `projects.agent` に持ち、登録したときは null (「全体の設定と同じ」) にする。決め方は「全体の設定からプロジェクトの値を求める」に従う
-- アプリ全体の値は `settings` のキー `default_agent`・`default_api_provider`・`default_model` に持つ。置き場と画面の行は `features/project-settings.md`「全体の AI の設定」に従う
-- `default_agent` のキーが無いときの初めの値は、解除していないプロジェクトの保存した `projects.agent` のうち、`claude`・`codex`・`dsh` のいちばん多い値にする。同数か、プロジェクトが 0 件か、すべて null なら `claude` にする。求めた値では数えない
-- 会話で現在使う値は `conversations.agent` に持つ。会話を作るときの決め方は下の表、作ったあとに変更できる条件は「会話の設定」に従う
-- DeepSeek Harness の置き場所が使える状態でないとき (`features/deepseek-harness.md`「dsh の置き場所の設定」)、選択肢の `DeepSeek Harness` は選べない。選択肢の下に「DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。」を出す
+設定の保存先、移行時の値と履歴の互換性は DESIGN.md「Claude の接続先とモデルの移行」に従う。
 
 ### API プロバイダー
 
-API プロバイダーは、エージェントがつなぐ API の接続先である。DeepSeek Harness だけが選べる。
-
-| エージェント | 値 | 画面の名前 | 既定 |
+| エージェント | 表示 | 実効値 | モデルの既定 |
 | --- | --- | --- | --- |
-| `claude` | (持たない) | `Anthropic` | — |
-| `codex` | (持たない) | `OpenAI` | — |
-| `dsh` | `spark` | `DGX Spark` | 既定 |
-| `dsh` | `ollama-cloud` | `Ollama Cloud` | |
-| `dsh` | `deepseek-cloud` | `DeepSeek Cloud` | |
+| Claude Code | デフォルト | `default` | Claude Code の既定。端末の接続設定をそのまま使う |
+| Claude Code | Ollama Cloud | `ollama-cloud` | `deepseek-v4.1-flash:1214`。バージョンなしの名前に置き換えない |
+| Codex | OpenAI | null | Codex の既定 |
 
-- プロジェクトの値は `projects.api_provider`、会話の値は `conversations.api_provider` に持つ。エージェントが `claude` と `codex` のときは null で、画面には上の表の名前を読み取り専用で出す
-- アプリ全体の値は `settings` の `default_api_provider` に持ち、画面は `features/project-settings.md`「全体の AI の設定」に従う。プロジェクトと会話が null のときは、この値を使う
-- エージェントを `dsh` に替えたとき、値が null なら、使える API プロバイダーのうち表の順で先頭のものにする。モデルの一覧を取れないときは `spark` にする。一覧を取れて、使える API プロバイダーが 1 つも無いときは、下のサーバーの決まりで保存を断る。`dsh` から別のエージェントに替えたときは null に戻す
-- 値ごとの dsh の接続先の名前とキーの置き場所は `features/deepseek-harness.md`「API プロバイダーとモデルの写し方」に従う
-- キーが無いか、`~/.dsh` に定義が無いために使えない接続先は、選択肢に出したまま選べなくする。選択肢には「使えません」を添え、選んでいる接続先が使えないときだけ、下に「DeepSeek Harness で <画面の名前> を使えません。キーが未設定か、DeepSeek Harness の設定にありません。」を出す。使えるかは「モデルの一覧」と同じ問い合わせで分かる
-- サーバーは、次の 2 つの保存の要求を 400 `invalid_input` で断る。DeepSeek Harness の置き場所が使える状態でないときの `dsh` と、モデルの一覧で使えないと分かった API プロバイダーである。一覧を取れないときは断らない。`message` は上の文か「DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。」である
-
-決定: API プロバイダーは、エージェントとは別の値として持ち、DeepSeek Harness だけが選べる
-理由: Claude Code と Codex は、それぞれの会社の API につなぐのが最善で、接続先を替える必要が無い。DeepSeek のモデルは DGX Spark とクラウドの両方で動くので、同じ DeepSeek Harness のまま接続先を替えたい
-採らなかった案: エージェントと接続先の組を 1 つの値にする (例: `dsh-spark`)。接続先だけを替えるときにエージェントの切り替えと区別できず、文脈の引き継ぎが要るように見える
+- 全体・プロジェクトの設定は PC 専用である。既存の「AI の実行」の「エージェント」「API プロバイダー」「モデル」を使う。
+- Claude Code では「デフォルト」「Ollama Cloud」の順に出す。プロジェクトでは先頭に「全体の設定と同じ」を足す。Codex では OpenAI を表示するだけである。
+- クリックか Enter で候補を開き、上下キーか j / k で移動し、Enter かクリックで保存する。Esc は未確定の選択を捨てる。Ctrl+a / Ctrl+x でも選べない候補は飛ばす。
+- 全体の設定には、改善処理で別の接続先の会話の内容や差分も全体の接続先に送ることを選択前から明示する。ハーネスの版や端末側の設定は書き換えない。
+- 保存が始まったら関連する3欄を止める。完了時の照合と失敗からの復帰は `features/project-settings.md` に従う。操作例は `pc-settings--provider-picker`、`pc-settings--cloud`、`pc-settings--cloud-project`。
 
 ### 全体の設定からプロジェクトの値を求める
 
-プロジェクトのエージェント・API プロバイダー・モデルは、どれも「全体の設定と同じ」でよい。項目ごとに、次の表で求めた値を、そのプロジェクトの値として使う。求めた値は保存せず、読むたびに求める。
+「組」はエージェントと実効接続先の組み合わせを指す。全体とプロジェクトから次の順で決める。null はプロジェクトでの個別指定なしを表す。
 
-| 項目 | 求めた値 |
-| --- | --- |
-| エージェント | `projects.agent` が null なら `settings.default_agent`、そうでなければ `projects.agent` |
-| API プロバイダー | `projects.api_provider` が null なら、求めたエージェントが `dsh` のとき `settings.default_api_provider`、そうでなければ null。そうでなければ `projects.api_provider` |
-| モデル | `projects.model` が null なら `settings.default_model`、そうでなければ `projects.model` |
+| 項目 | 条件 (項目ごとに上から先に合う行) | 使う値 |
+| --- | --- | --- |
+| エージェント | 個別指定あり | そのエージェント |
+| エージェント | 個別指定なし | 全体のエージェント |
+| 接続先 | Codex | null。継承元の Claude 用の接続先は使わない |
+| 接続先 | Claude Code で個別指定あり | その接続先 |
+| 接続先 | Claude Code で個別指定なし | 全体が Claude Code ならその接続先、ほかはデフォルト |
+| モデル | 個別指定があり、指定時の接続先と今の実効接続先が同じ | そのモデル |
+| モデル | 上記以外で全体と同じ組 | 全体のモデル。未指定ならその接続先の既定 |
+| モデル | 上記以外で全体と違う組 | その接続先の既定 |
 
-- 求めた値が全体の値を写したものでも、`dsh` でないエージェントの API プロバイダーは null にする。個別に選んだエージェントと、全体の設定から来た API プロバイダーが組み合わさって、使えない組にならないようにするためである
-- 求める関数は `src/shared/agent.ts` に置く。`projects` の行と `settings` の全体の値を渡す純粋な関数で、ランナーと画面のサーバーの両方が呼ぶ。`ConversationStore.projectOptions()`、`ProjectRepository.settings()`、`dependencies.ts` の `defaultAgent()`、`lesson-repository.ts` の `agent()` は、この関数を呼ぶ
-
-- 求めた値は、次の 2 か所でだけ使う。1 つ目は会話の行を作るときの `conversations.agent` と `api_provider` への写しである (下の「エージェントとモデルの選び方」)。2 つ目は会話の実行を開くときのモデルの決め方 (下の「エージェントとモデルの選び方」) である) からエージェントを読むので、この 2 つで足りる
-- 全体の値を変えても、`projects` の行は書き換えない。求めた値は次の読み出しから変わる
-- 始まった会話の `conversations.agent` と `api_provider` は変えない。実行を開くときのモデルだけを、求めた値から決める (`features/project-settings.md`「値の使われ方」)。会話の組 (下の「エージェントとモデルの選び方」) が求めた値の組と同じなら、求めた値のモデルで開く。組が違えば、会話のエージェントの既定のモデルで開く
-- 全体の値を変えても、始まった会話のエージェントは変わらない。Claude Code の会話は、全体のエージェントを変えたあとも、Claude Code の既定のモデル (または会話の組が合えば求めた値のモデル) で開く
-- プロジェクトのエージェントを個別の値にしたとき、API プロバイダーとモデルが「全体の設定と同じ」のままなら、その項目は全体の値を使う。全体のエージェントが `dsh` でないときは、API プロバイダーは null である
-- プロジェクトの API プロバイダーを個別に選べるのは、求めたエージェントが `dsh` のときだけである。プロジェクトのモデルは、求めたエージェントと API プロバイダーの組のモデルである
-
-決定: プロジェクトの「全体の設定と同じ」は、項目ごとに持ち、保存は null にする
-理由: 全体の値を変えたときに、追従させたプロジェクトだけを変えられる。項目ごとに決めれば、エージェントだけ個別にし、モデルは全体に従わせられる
-採らなかった案: 全体の値を保存時に各プロジェクトへ写す (全体を変えたあとで全体に従うのか個別なのかを区別できなくなる)
+- 実効値は `src/shared/agent.ts` で読み出しのたびに求める。全体の変更ではプロジェクトの行を書き換えない。個別モデルには選んだ時の接続先も記録し、全体を替えて組が合わなくなれば使わない。組が戻れば再び適用する。
+- 接続先を個別に変更すると、直前のモデルを外す。Ollama Cloud なら利用可能な初期値の ID を保存し、デフォルトなら個別モデルを未指定にする。プロジェクトで「全体の設定と同じ」を選んだ欄は null に戻す。
+- 「すべてのプロジェクトで全体の設定を使う」は解除済みを除く全プロジェクトの個別指定とモデルの接続先を確認後にまとめて消す。既存会話を変更しない。
 
 ### エージェントとモデルの選び方
 
-ランナーは、AI を呼ぶたびに、次の表でエージェントとモデルを決める。上の行から順に見て、最初に当てはまる行を使う。API プロバイダーは、どの行でもエージェントと同じところから写す (例: スレッドなら元の会話の `api_provider`)。「プロジェクトの値」は、上の「全体の設定からプロジェクトの値を求める」で求めた値である。
-
-「組」とは、エージェントと、そのエージェントが `dsh` なら API プロバイダー、ほかは null の 2 つである。組が同じか違うかは、この 2 つを比べて決める。
-
-| 呼び出し | エージェント | モデル |
+| 呼び出し | エージェントと接続先 | モデル |
 | --- | --- | --- |
-| スレッドの会話の行を作る (ストックの質問、`features/stock-thread.md`) | 元の会話の `agent` を写す | (開かない) |
-| 会話の行を作る (`chat`、`triage`、`design`、`impl`) | プロジェクトの値の `agent` を写す | (開かない) |
-| 会話の実行を開く (新しい会話、再開、開き直し、分岐した直後) で、会話の `agent` と `api_provider` の組がプロジェクトの値と同じ | 会話の `agent` | プロジェクトの値の `model`。null ならエージェントの既定 |
-| 会話の実行を開く で、会話の組がプロジェクトの値の組と違う | 会話の `agent` | null (会話のエージェントの既定) |
-| 分岐 (`fork`) | 元の会話の `agent` | (開かない) |
-| 1 回きりの呼び出し (題名の要約と定期レポート) | 対象の会話の `agent` | 下の「小さいモデル」 |
-| 1 回きりの呼び出し (タスクの分類の振り分け) | 振り分けるタスクの会話の `agent` (`features/stats.md`「分類の振り分け」) | 下の「小さいモデル」 |
-| 1 回きりの呼び出し (教訓を拾う AI) | 全体の設定のエージェント (`settings.default_agent`)。`dsh` なら `claude` (`features/improvements.md`「改善の設定」) | 下の「中くらいのモデル」 |
-| 1 回きりの呼び出し (教訓をまとめる AI、改善案を作る AI、ハーネスに反映する差分を検査する AI) | 拾う AI と同じ | 下の「大きいモデル」 |
-| 一覧だけを取る呼び出し (スキルの候補) | 対象の会話の `agent` | (使わない) |
-| モデルの一覧 (設定の画面) | 問い合わせたエージェント | (使わない) |
+| 新しい会話 | プロジェクトの実効値を写す | 個別指定なし |
+| CLI 履歴から分岐 | 元のエージェント。Claude はデフォルトで始める | 個別指定なし |
+| ストックの質問 | 親の現在の組を写す | 親の個別指定も写す。以後は親を変更しても追従しない |
+| 実行を開く・再開する | 会話に保存した組 | 会話の個別指定を優先。なければプロジェクトと同じ組ならその実効モデル、違えば接続先の既定 |
+| 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud は会話の実効モデル。ほかは小さいモデル |
+| 教訓の抽出、集約、改善案、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud は全体の実効モデル。ほかは抽出に中くらい、残りに大きいモデル |
+| モデル・スキルの一覧 | 選んだ組。候補の取得で推論を始めない | スキル取得時はその組のモデルを使う |
 
-- プロジェクトの値の `model` は、プロジェクトの値の組のモデルを指す。会話の組がプロジェクトの値の組と違えば、プロジェクトの値の `model` はその会話の値ではないので使わない (例: Claude Code だけの会話に、Codex のモデルを渡さないため)
-- 題名の要約とタスクの分類は、対象の会話の `agent` を使う。会話の `agent` は写した値なので、全体の設定を変えても変わらない。改善の AI の 1 回きりの呼び出しは、呼び出すたびに全体の設定のエージェントを読む。全体の設定を変えると、次の改善の AI の呼び出しから新しいエージェントで動く (`features/improvements.md`「改善の設定」)
-- DeepSeek Harness の「エージェントの既定」は、その API プロバイダーの候補のうち先頭のモデルである (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」)
-- 許可の扱い (`projects.permission_mode`) は、どのエージェントにも同じ値を渡す。Codex での意味は「Codex の実行」の「許可の扱い」の表に従い、DeepSeek Harness での意味は `features/deepseek-harness.md`「許可の扱い」に従う
+全体やプロジェクトの値を変更しても実行中の会話は止めない。モデルを継承する会話は次に実行を開くときに読み直す。会話の個別指定は設定変更やプロセスの再起動で失わない。
+
+タスク分類は接続先が違う会話を同じ要求に入れない。Ollama Cloud ではモデルごとにも分ける。送信直前に対象会話の組と指定を確認し、古い処理は破棄する。すでに送信済みの呼び出しの利用量には開始時の組を使う。
 
 **小さいモデル**:
 
 | エージェント | モデル | effort |
 | --- | --- | --- |
-| `claude` | `haiku` | `low` (`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出し) |
+| Claude Code のデフォルト | `haiku` | `low` (`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出し) |
 | `codex` | モデルの一覧で既定 (`isDefault`) のモデル。既定のモデルが無ければ、モデルを渡さずに Codex の既定で呼ぶ | そのモデルの `supportedReasoningEfforts` の先頭の値 (低い順に並ぶ)。既定のモデルが無ければ effort も渡さない |
-| `dsh` | 対象の会話の API プロバイダーの、エージェントの既定のモデル | `low` |
 
 決定: Codex の小さいモデルは、モデルの一覧の既定のモデルを、最も低い effort で使う
 理由: Codex のモデルの名前は版とアカウントで変わり、決まった名前で指すと動かなくなる。既定のモデルは必ず一覧にある
@@ -160,31 +121,49 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 
 | エージェント | 中くらいのモデル | 大きいモデル |
 | --- | --- | --- |
-| `claude` | `sonnet` と effort `medium` | `opus` と effort `high` |
+| Claude Code のデフォルト | `sonnet` と effort `medium` | `opus` と effort `high` |
 | `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
 
-- 中くらいのモデルと大きいモデルを使うのは、改善の AI だけである。改善の AI に DeepSeek Harness は使わない (全体の設定のエージェントが `dsh` のときは `claude` で動かす)。`dsh` の行は持たない (`features/improvements.md`「改善の設定」)
+### Claude Code から Ollama Cloud に接続する
 
-決定: 教訓を拾う AI には中くらいのモデルを使う。教訓の集約、改善案の作成、ハーネスの差分の検査には大きいモデルを使う
-理由: 拾う AI は閉じた会話ごとに動くので回数が多い。集約と改善案の作成は回ごとに行い、出力の質が改善案の質を決める。差分を検査するのはハーネスへの反映時だけで、個別の案件に固有の情報を見分ける必要がある。Codex では名前で指さず、既定のモデルの effort で大きさを分ける (小さいモデルと同じ理由)
-採らなかった案: どの役も大きいモデルにする (利用枠を数倍使う)。どの役も中くらいのモデルにする (改善案の質が下がるおそれがある)
+ランナーが [Ollama Cloud の直結手順](https://docs.ollama.com/integrations/claude-code#connect-directly-to-ollamas-cloud) に従い、Claude Agent SDK の実行ごとに接続先を指定する。Ollama のローカルサーバーや中継プロキシを必要としない。
+
+1. ランナーの環境変数 `OLLAMA_API_KEY` が未設定か空なら処理を始めない。設定画面では Ollama Cloud を選べないようにし、「Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。」と表示する。保存済みの値は残し、デフォルトへの変更は妨げない。
+2. Claude Code の実行用に環境を複製し、別の認証、接続先、クラウドの選択やモデルを指定する環境変数を引き継がない。親の環境、設定ファイル、Codex と他の会話には書き込まない。選択モデルは `options.model` に渡す。
+3. 次の表の値をその実行の `options.env` に渡す。子プロセスの起動処理で失わない。設定ファイルの読み込み自体は止めず、指示、許可、スキル、MCP とハーネスを保つ。単発生成は従来どおりツールを渡さない。
+4. 失敗は対象の会話か単発処理だけに返す。認証、モデル名、ツール非対応や時間切れを区別し、キーや上流の応答本文を表示しない。デフォルトや別モデルへの自動切り替えは行わない。
+
+| 実行専用の変数 | 値 |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` | `https://ollama.com` |
+| `ANTHROPIC_AUTH_TOKEN` | `OLLAMA_API_KEY` の値。Bearer 認証だけに使う |
+| `ANTHROPIC_API_KEY` | 空文字。Anthropic のキーを送らない |
+| `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` | `1`。[Claude Code の接続設定](https://code.claude.com/docs/en/env-vars)による上書きを防ぐ |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` | 選んだモデル。子や補助呼び出しが Claude 用の別名を送らないようにする |
+| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | `1`。[子のモデルの固定](https://code.claude.com/docs/en/sub-agents)を有効にし、子の定義や起動時のモデル指定よりも選択モデルを優先する |
+
+`OLLAMA_API_KEY` 自体は子の環境に複製しない。キーをコマンド引数、API 応答、DB、ログ、エラー、テスト証跡に書かない。個人の dsh 設定からキーを読み出さない。アプリの設定に秘密の入力欄は作らない。
+
+会話、再開、分岐後の実行、補完、単発生成のすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名や非対応の推論強度を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
+
+[Anthropic の案内](https://code.claude.com/docs/en/llm-gateway)では非 Claude モデルへの転送はサポート外である。[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、ホスト側の Web 検索や高度なツール制御は前提にしない。
 
 ### 会話の設定
 
-「会話の設定」には、上に題名の欄、下に「エージェント」と「API プロバイダー」の行を置く。題名の欄はどの会話でも使え、振る舞いは `features/conversation.md`「会話の題名」が正本である。開発者が始めた会話では、エージェントと API プロバイダーを変更できる。スレッドでは、現在の値を確認できる。
-
-「API プロバイダー」の行は、選んでいるエージェントが DeepSeek Harness のときだけ選択肢を出す。Claude Code と Codex のときは、「API プロバイダー」の表の名前 (`Anthropic`・`OpenAI`) を読み取り専用で出す。
+題名は AI の設定と別に保存する。会話の「モデル」は Claude Code を選んだときにだけ表示する。スレッドと変更できない状態では現在値を表示する。
 
 | 操作 | 画面に起きること |
 | --- | --- |
 | PC で会話の見出しの「会話の設定」を押す。Normal では Space , でも開ける | 「会話の設定」のダイアログを開く。閉じたら開く前の位置へ戻る |
 | スマホで「…」から「会話の設定」を押す | 「会話の設定」のシートを開く。戻ると会話に戻る |
-| 設定を開く | 保存済みのエージェントと API プロバイダーを表示する。変更できるときは「エージェント」の行に「Claude Code」「Codex」「DeepSeek Harness」と「切り替える」を出す。現在の値を選んでいる間はボタンを押せない |
-| エージェントに DeepSeek Harness を選ぶ | 「API プロバイダー」の行に「DGX Spark」「Ollama Cloud」「DeepSeek Cloud」を出し、使える接続先のうち表の順で先頭のもの (例: `DGX Spark`) を選んだ状態にする。使えない接続先は選べず、理由を行の下に出す (「API プロバイダー」) |
-| DeepSeek Harness の会話で、API プロバイダーだけを別の値に選ぶ | 「次の指示から、選んだ接続先を使います。AI は同じ会話の文脈のまま続けます。」を出す。引き継ぎの案内は出さない |
+| 開く | 題名、エージェント、API プロバイダー、Claude Code のモデルを表示する。PC は Tab と矢印キーまたはマウス、スマホはタップで選ぶ |
+| Claude Code を選ぶ | 同じエージェントを選び直す場合は保存した組とモデルに戻す。Codex から替える場合はプロジェクトが Claude Code ならその組、ほかはデフォルトで始める |
+| 接続先を選ぶ | モデル候補を入れ替え、Ollama Cloud なら `deepseek-v4.1-flash:1214` を選ぶ。配信終了時は「モデルの一覧」に従う。デフォルトに替えたときは個別指定なしとする |
+| モデルを選ぶ | この会話にだけ適用する。「プロジェクトに従う」には実効値を添える。組が違うなら「接続先の既定」とその値を示す。いずれも選ぶと個別指定を解除する |
+| Claude Code の接続先だけ、または接続先とモデルを変更 | 「次の指示と一緒に、これまでの発言やツールの結果も Ollama Cloud に送ります。」のように送信先を明示する。モデルだけなら送信先の変更案内は出さない |
+| Codex を選ぶ | 接続先は OpenAI と表示し、モデルの個別指定を外す |
 | 別のエージェントを選ぶ | 「次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。あなたと AI の直近の発言を、テキストで合計 24,000 文字まで自動で引き継ぎます。新しい AI は必要に応じて、この会話の古い発言も検索できます。」を出す。引き継ぐ発言がある場合の案内は「切り替え先へ渡す発言」に従う |
-| 切り替えを確定する前に現在のエージェントを選び直す | 引き継ぎの案内を消し、「切り替える」を押せない状態に戻す |
-| 「切り替える」を押す | 保存が終わるまで項目を操作できない。成功すると新しい値を表示し、会話に区切りを出す。区切りの文は `features/conversation.md` の区切りの表に従う (例: 「エージェントを DeepSeek Harness (DGX Spark) に切り替えました」「API プロバイダーを Ollama Cloud に切り替えました」) |
+| 「切り替える」を押す | 変更があるときだけ押せる。3項目をまとめて保存し、完了まで再操作を止める。成功後に区切りと現在値を出す。確定前に閉じると変更を捨てる |
 | 保存に失敗する | メニューに理由を出し、現在の値と変更できるかどうかを読み直す。もう一度操作できる状態に戻す |
 | ほかの端末から切り替わる | 最新のエージェントと選べる状態を表示し、変更前の画面で選んでいた値は取り消す。書きかけは保つ |
 
@@ -198,42 +177,38 @@ API プロバイダーは、エージェントがつなぐ API の接続先で�
 | 開発者が始めた会話 | 上に当てはまらず、届く前の指示が残っている | 「届く前の指示を送るか取り消すと切り替えられます。」 |
 | 開発者が始めた会話 | 上に当てはまらず、入力待ち、停止中、失敗、または利用枠切れ | 変更できる |
 
+PC は `pc-conv--provider-select`、スマホは `phone-chat--provider-select`。長いモデル名は選択欄の下に全体を折り返して示す。会話の一覧取得中と失敗時の扱いは「モデルの一覧」に従う。狭い幅ではモデル欄をラベルの下に置く。回転後もスクロールして確定とキャンセルに届くようにする。
+
 #### 保存と次の実行
 
-1. ランナーは、同じ会話の送信・再開・分岐・終了と同じ直列処理の中で会話を読み直す。変更条件と、画面が見ていた変更の番号を照合する。
+1. ランナーは同じ会話の送信・再開・分岐・終了と同じ直列処理の中で会話を読み直す。保存値がすべて同じなら実行には触れず、現在の値を返す。変更時は変更条件と画面が見ていた変更の番号を照合する。
 2. 前の実行が残っていれば、切り替えられるか実行に確かめる。問い合わせの終了後は、その実行の番やタスクが動いていないことと、変更条件を同期で検査してから閉じる。出力処理の終了を待ったあとに、変更条件と要求の有効性を再検査する。
-3. エージェントの変更、区切りの記録、現在の AI の識別子と実行の状態の初期化を同じトランザクションで行う。会話は入力待ちになる。前の利用枠の自動再開を取り消す。すでに実行を待っていた再開も、直列処理の内側で状態を照合して取りやめる。
-4. 会話の画面に更新を配信する。状況の表示、スキル候補、タイムラインは新しいエージェントとセッションの値で読み直す。利用量の集計は、切り替えの前後を別のセッションとして数える。
-5. 次の指示から新しいエージェントでセッションを開く。同じエージェントへ戻す場合も、切り替え前のセッションは使わず、新しいセッションで始める。
+3. 1 回のトランザクションで設定を書き、次の表のうち最初に該当する区切りを 1 件だけ保存する。最新の3種類の区切りの最大 `seq` を `agentRevision` とする。区切りがなければ 0 とする。
+4. 前の利用枠の自動再開を取り消し、待機中だった再開も直列処理の中で取りやめる。入力待ちに戻し、停止理由と復帰時刻を消す。会話のステータス行の値は設定と同時に更新する。残す値と消す値は `features/status-line.md`「値の集め方」に従う。表示、スキル候補、タイムラインを読み直す。
+5. 次の指示を受けて初めて新しい設定で実行を開く。変更だけでは推論を始めない。
+
+| 変わった値 | 区切り | 次の実行 |
+| --- | --- | --- |
+| エージェント | `agent_changed`。変更前後と新しい接続先・モデル指定 | 実行 ID と実行場所の記録を消し、新しいセッションに「切り替え先へ渡す発言」を添える。元に戻しても同様 |
+| 同じ Claude Code の接続先 | `api_provider_changed`。接続先の前後とモデル指定の前後 | 同じセッションを再開する |
+| 同じ Claude Code のモデル指定のみ | `model_changed`。モデル指定の前後 | 同じセッションを再開する |
+| 変更なし | 作らない | 実行に触れない |
+
+会話 ID、題名、作業場所、発言、画像、指示の書きかけ、ストック、既存スレッドは保つ。未回答の確認や取り消しは次の規則に従う。
 
 - 開いている Codex の実行は、同じプロセスで `thread/backgroundTerminals/list` を最後のページまで読む。裏の端末が残っていれば「Codex の裏で動いているコマンドが終わってから切り替えてください。」と返す。期限内に確認できなければ「Codex の裏の作業を確認できませんでした。」と返す。どちらも 409 とし、実行を閉じない。
-- 区切りは `agent_changed` として記録する。値は変更前と変更後のエージェント。最新の区切りの `seq` を変更の番号として使い、変更が無い会話では 0 とする。
-- 会話 ID、題名、作業場所、発言、書きかけ、ストック、すでに作ったスレッドは保つ。会話の現在の `session_id` と `session_cwd`、停止の理由、利用枠が戻る時刻、現在の実行の状況 (`status_line`) は null にする。コード上の実行と UI の再取得は「API」と「実装の配置」に従う。
 - 変更前に出た未回答の選択式の質問と許可の確認は履歴に残し、回答の操作を閉じる。未送信の回答は変更と同時に破棄する。対象があるときは「未回答の質問は履歴に残ります。書きかけの回答は破棄します。」と確定前に案内する。
 - 画面サーバーは変更の確定を受け取ると、区切りより前の質問の秘密の下書きをメモリから消す。ランナーへの再接続時は、保存済みの区切りと照合して消す。
 - 古い画面から変更前の質問や許可の確認に対する保存・送信が届いたら、区切りと対象の記録の番号を照合して 409 を返す。別の AI への指示には変換しない。
 - 変更に先立つ最後の発言の取り消しは、切り替えの時点で締め切る。切り替えたあとに送った最初の発言を取り消すと、切り替えた状態で次の入力を待つ。会話の題名や過去の履歴を消さない。
-- 新しいスレッドは、切り替え先で最初の番が正常に終わってから作れる。それまでは、ストックの質問を残し「切り替え先で一度やり取りしてから、質問を送ってください。」を返す。動いている既存のスレッドは、それぞれのセッションで続く。
 
 #### API プロバイダーだけを替える
 
-DeepSeek Harness の会話で、エージェントを替えずに API プロバイダーだけを替えたときは、上の「保存と次の実行」の手順のうち、次のとおりに読み替える。変更できる条件の表は同じものを使う。
+Claude Code の接続先やモデルだけを替える場合は、実行を閉じても `session_id` と `session_cwd` を保つ。開始前で ID がなければ新規に開く。再開できない場合は失敗を表示し、指示を新しいセッションに自動で送り直さない。
 
-| 「保存と次の実行」の箇所 | API プロバイダーだけを替えるとき |
-| --- | --- |
-| 2. の前の実行 | 閉じない。番やタスクが動いていないことと変更条件だけを確かめる |
-| 3. の記録 | `api_provider_changed` (値は変更前と変更後の API プロバイダー) を記録する。会話の `session_id` は保つ。会話は入力待ちになり、止まった理由は空になる |
-| 5. の次の実行 | 同じセッションを続ける。開いている実行が `setApiProvider()` を持てば、すぐにそれで新しい接続先を送る (dsh の実物は `session/set_config_option` を送る)。持たない実行は閉じ、次に実行を開くときの初期化で送る (`features/deepseek-harness.md`「操作の作り」) |
-| 引き継ぎ | 行わない。同じ AI が同じ文脈で続ける |
+この変更では履歴の引用や、スラッシュコマンドと分岐の制限を追加しない。直前にエージェントも替えてまだ正常終了していない場合は、その変更による引き継ぎと制限が残る。「切り替え先へ渡す発言」の区切りと、以下の分岐待ちは `agent_changed` に限る。
 
-- 変更の番号には、`agent_changed` と `api_provider_changed` のうち最新の記録の `seq` を使う。どちらの変更も、送り先の確認 (「指示を送る画面が確認したエージェント」) の対象にする
-- エージェントと API プロバイダーを同時に替えたとき (例: Codex から DeepSeek Harness の Ollama Cloud へ) は、エージェントの変更として扱い、`agent_changed` に変更後の API プロバイダーも入れる
-- `set_config_option` が失敗したら、変更は保存したまま、番を始める前に会話を `failed` (`error`) にし、止まった理由に dsh のエラーの文を出す。開発者は API プロバイダーを選び直せる
-
-決定: API プロバイダーだけを替えるときは、同じ dsh のセッションを続ける
-理由: dsh は会話の途中で接続先を替えても、それまでの文脈を保ち、再開した後も新しい接続先を使う (FEASIBILITY.md「PoC 結果 > dsh-acp」)。新しいセッションにすると、直近の発言しか渡らず、文脈が欠ける
-採らなかった案: エージェントの変更と同じに、新しいセッションを始めて直近の発言を引き継ぐ (文脈を保てるのに捨てることになる)
-
+- 異なるエージェントに替えた後の新しいスレッドは、切り替え先で最初の番が正常に終わってから作れる。それまでは、ストックの質問を残し「切り替え先で一度やり取りしてから、質問を送ってください。」を返す。動いている既存のスレッドは、それぞれのセッションで続く。
 #### 切り替え先へ渡す発言
 
 ランナーは、引き継ぎと履歴ツール (`features/conversation.md`「AI に渡すツール」) に使う発言を、同じ規則で会話の記録から選ぶ。
@@ -250,31 +225,26 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 理由: 長い会話の途中で AI を替えても、開発者が過去の決定を説明し直さずに済むようにする。
 採らなかった案: 最初の指示にすべての発言を添える。長い会話では、次の作業に使う文脈の余裕が減り、入力に収まらないこともある。
 
-引き継ぎは、切り替え先で最初の番が正常に終わるまで、届ける指示に添える。ランナーは、最後の区切りより後の通常の番の終了記録を見て、引き継ぎが済んだかを判定する。ここで区切りと呼ぶのは、エージェントの変更 (`agent_changed`) と、DeepSeek Harness の会話を新しいセッションで始め直した記録 (`session_restarted`、`features/deepseek-harness.md`「起動と初期化」) だけである。API プロバイダーだけの変更 (`api_provider_changed`) は、同じセッションが続くので区切りにしない。スレッドを作れるまでの待ちと、先頭が `/` の指示を断る判定も、同じ区切りで行う。この記録の `input_seq` は `features/runtime.md`「会話の記録の種類」に従う。
+引き継ぎは、切り替え先で最初の番が正常に終わるまで、届ける指示に添える。ランナーは、最後の区切りより後の通常の番の終了記録を見て、引き継ぎが済んだかを判定する。ここで区切りと呼ぶのは `agent_changed` だけである。API プロバイダーだけの変更 (`api_provider_changed`) は、同じセッションが続くので区切りにしない。スレッドを作れるまでの待ちと、先頭が `/` の指示を断る判定も、同じ区切りで行う。この記録の `input_seq` は `features/runtime.md`「会話の記録の種類」に従う。
 
 - 最新の区切りより前の本文を、新しいものから合計 24,000 Unicode コードポイントまで選ぶ。上限で欠ける発言は末尾を使い、省略を示す。渡すときは発言順に戻し、各発言に話者を添える。AI がそこから前後を読めるように、引用の冒頭に先頭の発言番号 (`conversation_events.seq`) を示す。対象が無ければ通常の最初の指示として届ける。
 - AI に渡す入力では、履歴を引用として囲み、今回届ける指示と区別する。アプリの記録や画面には開発者の今回の指示だけを残す。初回の実行や番の開始が失敗した場合も、次の指示や再開に渡す。最初の発言を取り消した場合は、書きかけを送るときに同じ規則で組み立てる。
-- 引き継ぐ発言がある状態では、空白を除いた先頭が `/` の指示を 409 `conflict` で断り、書きかけを保つ。DeepSeek Harness の会話で `session_id` と `session_cwd` があり、`session_cwd` が現在の `cwd` と違うときも、まだ `session_restarted` を書く前だが、引き継ぐ発言がある状態として扱う。切り替え先で最初の番が正常に終わったら、切り替え先のコマンドを通常どおり使える。変更を確定する前と対象となる入力を断るときに「切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。」と案内する。
+- 引き継ぐ発言がある状態では、空白を除いた先頭が `/` の指示を 409 `conflict` で断り、書きかけを保つ。切り替え先で最初の番が正常に終わったら、切り替え先のコマンドを通常どおり使える。変更を確定する前と対象となる入力を断るときに「切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。」と案内する。
 
 ### モデルの一覧
 
-設定の画面のモデルの行の選択肢は、プロジェクトのエージェントのモデルの一覧から作る。
+会話の設定でも、全体とプロジェクトの設定と同じ取得先・検査規則を使う。会話の設定を開いたときと候補を開き直したときに利用可否を調べる。利用可否の取得中や取得に失敗した場合は、Ollama Cloud への変更を止める。キーがあり候補の読み込みだけに失敗した場合は下記の候補を使える。接続先を替えて元に戻すと保存していたモデルの選択に戻す。
 
-| エージェント | 一覧の出どころ | 選択肢 |
-| --- | --- | --- |
-| `claude` | 決まった 3 つ | `Claude Code の既定`・`opus`・`sonnet`・`haiku` |
-| `codex` | `codex app-server` の `model/list` | `Codex の既定` と、一覧のモデルの表示名 (`displayName`) を一覧の順に。値はモデルの `id` |
-| `dsh` | dsh の `session/new` の応答の `configOptions` の `model` の候補 | プロジェクトの API プロバイダーの候補だけを、`DeepSeek Harness の既定` に続けて候補の順に。表示は候補の `name`、値は dsh のモデルの名前 (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」) |
+- デフォルトでは Claude Code の既定、`opus`、`sonnet`、`haiku` を選べる。Ollama Cloud のキーや一覧の有無は影響しない。
+- Ollama Cloud では、ランナーが [公開カタログ](https://ollama.com/api/tags) を認証情報なしで取得する。`models` のうち `capabilities` に `tools` を含む行の `model` を ID とし、同じ ID は先頭だけを残す。空や不正な形式は除く。
+- [1214 版の ID](https://ollama.com/library/deepseek-v4.1-flash:1214-cloud) を「deepseek-v4.1-flash:1214 (既定)」として先頭に置き、残りは取得順とする。入力値は1〜100文字の英数字、`.`、`_`、`:`、`-` に限る。
+- クラウドは同時の問い合わせをまとめ、成功結果を1分間だけ保つ。8秒の期限、通信失敗、壊れた応答の場合はエラーを表示する。開き直すと再取得する。候補に残すのは既定の1214版と、その接続先の保存済みモデルだけとし、失敗を理由に他の任意の ID は受け付けない。
+- 正常な一覧から消えた保存値は表示を残し、新しい選択には使えない旨を添える。既定の1214版が無いときは別モデルを自動選択せず、`features/project-settings.md`「既定が配信されていない場合」に従う。正常な空配列もこれに含める。既存の指定で実行できない場合はエラーと再選択の案内を出す。
+- Codex は `Codex の既定` と `model/list` の一覧を使う。次の規則は Codex に限る。
 
 - ランナーが一覧を取り、10 分のあいだメモリに覚える。取るたびに、指示を送らない app-server を起動し、`initialize` と `model/list` (`nextCursor` が null になるまで続けて読む) のあと閉じる。8 秒で読み終わらなければ失敗にする。画面のサーバーとランナーのあいだの応答待ち (10 秒) より前に、失敗を返すためである
 - 画面のサーバーは、ランナーの `GET /agents/:agent/models` で一覧を読む (DESIGN.md「API 一覧」の `GET /api/agents/:agent/models`)
 - 一覧を取れないときは、選択肢を `Codex の既定` と、いま保存している値だけにし、選択肢の下に「Codex のモデルの一覧を読めませんでした: <理由>」を出す
-- dsh の一覧は、指示を送らない dsh のプロセスを、ランナーの状態のディレクトリ (`<XDG_STATE_HOME>/sukuna/dsh/probe`) を作業ディレクトリにして起動し、`initialize` と `session/new` の応答の `configOptions` から作る。設定の層には、接続先とモデルを書かない (dsh の既定の接続先で始める)。8 秒で読み終わらなければ失敗にする。起動のたびに、dsh の会話の記録が `~/.dsh` に 1 件残る
-- `configOptions` の `model` の候補は、dsh の接続先ごとのグループに分かれる。dsh は、既定の接続先のモデルが一覧に無いときだけ、それを 1 件として足す。そのため、既定の接続先のグループの候補が現在の値の 1 件だけなら、その接続先は使えないものとして扱い、その 1 件を一覧から除く。候補が 2 件以上あれば、足した 1 件ではないので除かない。キーが無い接続先のグループは、そもそも出ない (FEASIBILITY.md「PoC 結果 > dsh-acp」)
-- 一覧の応答には、API プロバイダーごとに使えるか (`available`) も入れる。使えない API プロバイダーは、設定の画面で選べない (「API プロバイダー」)
-- dsh の一覧を覚える時間は 1 分にする。開発者がキーを足してから選べるようになるまでの待ちを短くするためである。ランナーは、一覧を覚えたときの置き場所を一緒に覚え、`settings` の `dsh.path` が変わっていれば覚えた一覧を捨てる
-- dsh の一覧を取るのは、設定の画面で選択肢を作るとき、エージェントか API プロバイダーを保存するとき、モデルが null の会話を開くとき、小さいモデルの 1 回きりの呼び出しのときである。どの場面でも、覚えた一覧があればそれを使う。起動のたびに、中身の無い会話の記録が `~/.dsh` に 1 件残る
-- dsh の一覧を取れないときは、選択肢を `DeepSeek Harness の既定` と、いま保存している値だけにし、選択肢の下に「DeepSeek Harness のモデルの一覧を読めませんでした: <理由>」を出す
 
 ### Codex の実行
 
@@ -344,7 +314,7 @@ DeepSeek Harness の会話で、エージェントを替えずに API プロバ�
 | effort | `thread/start` と `thread/resume` の応答の effort を `effort` の出力にする |
 | 一覧だけを取る呼び出し | 短いプロセスで `skills/list` (`cwds` に会話の `cwd`。ハーネスを渡すときは先に「ハーネスの渡し方」の設定をする) を呼び、有効なスキルを `{ name, description }` にする。30 秒で返らなければ失敗にする。指示を送らないので、利用枠を使わない |
 | 開いている実行の一覧 | 開いているプロセスで、同じく `skills/list` を呼ぶ |
-| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`costUsd` は null、`model` は渡したモデル (渡さなければ null) を返す |
+| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`model` は応答で確認した実際のモデル ID を返す。分からなければ null にする |
 | 1 回きりの呼び出しで同じスレッド・同じ番の `error` を受けたとき | `willRetry` が真なら、それまでの回答と途中の発言の ID を破棄する。再試行後の最後の発言が完了し、番が正常に終わったときだけその本文を返す。新しい回答を読めなければ失敗とする。`willRetry` が偽なら、その後に番の正常終了の知らせが届いても失敗として扱う |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` が中断されたら、そのプロセスを止めて失敗を返す |
 | 閉じる | バックグラウンドの端末ごとに `thread/backgroundTerminals/terminate` を呼ぶ (5 秒で打ち切る)。続けて標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る |
@@ -439,7 +409,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 - `background_tasks` の集合は、起動して終わりを写していないサブエージェントの全部である。各要素は `taskId` が相手のスレッドの ID、`taskType` が `local_agent`、`subagentType` と `parentTaskId` が null、`description` が `subagent_started` と同じ、`ambient` が偽である。数え方は `features/runtime.md`「バックグラウンドのタスクの数」に従う
 - `uuid` は、`tool_use` を `<toolUseId>:tool`、`tool_result` を `<toolUseId>:result` にする。1 つの item から複数の記録を出しても、記録の `sdk_uuid` が重ならないようにするためである
 - `reasoning` の item と、ほかの知らない item は写さない
-- `turn_end` は、`subtype` を番の `status` から決める (`completed` は `success`、`interrupted` は `error_during_execution`、`failed` は `error_during_execution`)。`usage` は、番の終わりまでに受けた最後の `total` から、起点の `total` を引いた差にする。起点は、番の `turn/started` より前に最後に受けた `total` で、どの番の知らせかは問わない (再開した直後は、それまでの累計が前の番の ID で届くため)。起点が無ければ、その番で最初に受けた知らせの `total` から `last` を引いた値を起点にする。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`costUsd` は null にする。`durationMs` は番の `durationMs`、`apiDurationMs` は会話の前の番の終わりの記録の値に番の `durationMs` を足した累計 (前の記録が無ければ番の値) にする。`contextWindows` は `{ <モデル>: modelContextWindow }` にする
+- `turn_end` は、`subtype` を番の `status` から決める (`completed` は `success`、`interrupted` は `error_during_execution`、`failed` は `error_during_execution`)。`usage` は、番の終わりまでに受けた最後の `total` から、起点の `total` を引いた差にする。起点は、番の `turn/started` より前に最後に受けた `total` で、どの番の知らせかは問わない (再開した直後は、それまでの累計が前の番の ID で届くため)。起点が無ければ、その番で最初に受けた知らせの `total` から `last` を引いた値を起点にする。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。実際に使ったモデル ID が分からなければ `agent.model` は null にする。`durationMs` は番の `durationMs`、`apiDurationMs` は会話の前の番の終わりの記録の値に番の `durationMs` を足した累計 (前の記録が無ければ番の値) にする。`contextWindows` は `{ <モデル>: modelContextWindow }` にする
 - `turn_end` の `terminalReason` は、番の `error.codexErrorInfo` が利用枠切れでない失敗なら `api_error`、それ以外は null にする
 
 **利用枠**:
@@ -459,29 +429,10 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | --- | --- | --- | --- |
 | Claude Code | `disallowedTools` に `TodoWrite`、`TaskCreate`、`TaskUpdate`、`TaskList`、`TaskGet` を渡す | 主の AI の要求の開始とツール終了を検出し、次の要求に補足を渡す | 会話に保存した呼び出しと結果を使う |
 | Codex | `update_plan` は残る。追加の指示は sukuna のツールを計画と進捗の記録先に指定する | 実行を開くときの指示を使う。現行の出力が知らせるのは番の開始なので、モデルへの要求の回数には使わない | 別スレッドのツールは会話の記録に入らない。会話の AI が sukuna のツールを呼んで更新する |
-| DeepSeek Harness | `tool-todo` の行を無効にして組み込みの計画ツール (`todo_write`) を外す。追加の指示は sukuna のツールを計画と進捗の記録先に指定する | 主の AI の要求の開始とツール終了を検出し、dsh が次のステップのモデルへの入力に足す補足で渡す (下の「DeepSeek Harness で計画の催促を届ける」) | サブエージェントの記録を送る版の dsh では、会話に保存した呼び出しと結果を使う。送らない版では入らない。会話の AI が sukuna のツールを呼んで更新する |
 | 今後足すエージェント | 外せる場合は実行の設定で外す。外せない場合は sukuna のツールを使う指示を渡す | 主の AI の要求を数え、動いている同じ番へ補足を安全に渡せる場合に対応する。それ以外は実行を開くときの指示を使う | 会話に記録した呼び出しと結果を使う。記録に無ければ会話の AI が更新する |
 
 - 実行中の催促は任意の機能である。対応しない実装は催促の口を公開しない。Codex の `turn/steer` は「Codex の実行」の指示の送信に使い、催促には使わない
 - Codex の計画ツールは、既存のスレッドを再開するときも渡せるように「Codex で計画のツールを渡す」の方法で渡す
-
-#### DeepSeek Harness で計画の催促を届ける
-
-DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け取る。Claude Code と同じ「この会話には sukuna の計画がまだありません」と「sukuna の計画がしばらく更新されていません」の催促を、次の流れで届ける。
-
-1. ランナーは、実行を開くたびに、dsh の実行の設定の層に催促の処理の行 (`id: dsh-reminders`) を足し、ランナーのソケットのパスと実行ごとの一時トークンと中継の入口のパスを環境変数で渡す (`features/deepseek-harness.md`「計画の催促を届ける設定の層」)
-2. 処理は、主の AI のセッションで、ステップの始まりとツールの終わりを検出し、中継を通してランナーに催促が要るかを尋ねる。サブエージェントのセッションには当てない
-3. ランナーは、`features/work-monitor.md`「計画の催促」の表で要否を決め、催促の文を返す。返らなければ何も付けない
-4. 返った文は、そのステップのツールの結果の後にモデルへ渡す補足 (`additionalContexts`) になり、次のステップの前にモデルへの入力に足される。補足は、dsh の `repeat-tool-reminder` と同じく、会話の発言や預かった指示と区別できる出所 (`source`) と 1 行の要約を持つ。会話の発言や預かった指示としては保存しない
-
-- ツールの成功は、dsh の `tools/post-execute` に渡された結果 (`result`) の `isError` と、後ろの処理の判定 (`next()` の `kind` が `block` でない) で決める。結果の記録 (`tool/result`) は `tools/post-execute` の後に保存されるので、記録を待たずに成功を決める。dsh のツールの失敗と、ランナーが断ったツールの呼び出しは、成功として数えない
-- 催促の処理は、ツールの実行を止めたり、結果を差し替えたりしない。判断はランナーが持つ。dsh 側の処理は、数えることと、返った文を届けることだけをする。ランナーが 5 秒以内に答えないときは、催促を付けずにツールの結果をそのまま返す
-- モデルの一覧を取る起動と、1 回きりの呼び出し (題名の要約・定期レポート・タスクの分類) には、催促の処理を登録しない
-- 要求と応答の形、環境変数、中継の入口、サブエージェントのセッションと見分け方は `features/deepseek-harness.md`「計画の催促を届ける設定の層」「`POST /dsh/reminders`」「計画の催促の判断」が持つ
-
-決定: dsh の催促は、ツールの結果に付ける補足 (`tools/post-execute` の `additionalContexts`) で届ける
-理由: dsh の `repeat-tool-reminder` と同じ仕組みで、次のステップのモデルへの入力に足せる。ACP の `session/prompt` は番の実行中に重ねて送れない (`a prompt is already in flight`) ので、実行中のモデルに文を届けるには、この口しか無い
-採らなかった案: 番が終わったところで `session/prompt` で follow-up を送る (モデルが作業を終えた後に知らせることになり、進行中のタイムラインに出ない。dsh は番の実行中の `session/prompt` を断る)
 
 #### Codex で計画のツールを渡す
 
@@ -505,11 +456,9 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 ### 作業の見張りで使えないもの
 
 - サブエージェントのツールの記録: タイムラインへの反映は「エージェントごとのタイムラインの扱い」に従う
-- 料金の目安: Codex は料金を知らせないので、Codex の会話の `turn_end` の料金は null になる。ステータス行の料金の要素は出ず、利用量の料金の目安は null の番を数えない
 - 経過時間: Codex は API の応答を待った時間を知らせないので、Codex の会話の経過時間は、番の始まりから終わりまでの時間 (質問や許可の確認を待った時間を含む) の累計になる
 - バックグラウンドの端末: Codex の会話の裏の作業として数えるのは、動いているサブエージェントだけである。番が終わっても残るコマンドの端末は数えず、停止と実行を閉じるときに止める
 - 使えないアプリのツール: Codex の会話の AI には、その会話の種類に渡さないアプリのツールも見える。呼ぶと、ランナーが断る (「アプリのツール」)
-- DeepSeek Harness の会話で使えないものは `features/deepseek-harness.md`「使えないもの」に従う
 
 ## API
 
@@ -517,9 +466,10 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 
 ### `PUT /api/conversations/:id/agent`
 
-- 要求は `{ agent: "claude" | "codex" | "dsh", apiProvider: "spark" | "ollama-cloud" | "deepseek-cloud" | null, expectedRevision: number }`。変更の番号は、会話の状態の `agentRevision` から送る。`agent` が `dsh` なら `apiProvider` は null にできない。ほかのエージェントなら null でなければならない
-- 成功は 200 と `{ agent, apiProvider, agentRevision }`。現在値と同じ要求は、同じ値と番号で返し、記録を増やさない。現在と別の値に変更する要求で番号が一致しなければ 409 とする。`agent` が同じで `apiProvider` だけが違う要求は、「API プロバイダーだけを替える」に従う
-- 400 `invalid_input` は値の範囲外と、`agent` と `apiProvider` の組が合わない要求と、「API プロバイダー」でサーバーが断るとした要求 (置き場所が使えない状態の `dsh`、使えない API プロバイダー)。404 `not_found` は会話が無い。409 `conflict` は変更条件を満たさないか表示が古い。503 `runner_unavailable` はランナーに接続できない場合。切り替え前の条件を満たさない場合は「会話の設定」の理由を返す。
+- 要求は `{ agent, apiProvider, modelOverride, expectedRevision }`。`modelOverride` は選んだモデル ID、個別指定なしなら null。Claude Code は `default` か `ollama-cloud` を必ず指定し、Codex では接続先と個別モデルの両方を null にする。画面とランナーの間では `api_provider`、`model_override`、`expected_revision` とする。
+- 成功は 200 と `{ agent, apiProvider, modelOverride, agentRevision }`。保存値がすべて同じなら現在の番号を返し、記録は増やさない。
+- `GET /api/conversations/:id` には現在の `modelOverride` と実行を開き直したときの `resolvedModel`、個別指定を外したときの `inheritedModel` を含める。どれもモデル ID か null。`inheritsProjectModel` でプロジェクトと組が一致するかを伝える。
+- 不正な組、指定不能なモデル、新たに選ぶ接続先のキー不足は 400 `invalid_input`。会話なしは 404、変更不可や変更番号の不一致は 409 `conflict`。ランナーの停止や版の不一致は 503 とし、入力を維持する。
 - `GET /api/conversations/:id` の `conversation` に `agentRevision` と `agentSwitchBlocked` を含める。後者に保存済みの状態から分かる変更不可の理由を入れ、理由が無ければ null とする。ランナーは、締めくくりの予約など実行中に分かる条件も保存の直前に照合する。
 - 保存済みの状態で変更できる場合は、`GET /api/conversations/:id` の応答に `agentSwitchPreview` を含める。`handoff` は引き継ぐ発言があるときに真、`discardsAnswers` は未回答の選択式の質問か許可の確認が残っているときに真である。
 - 成功後、会話のイベントと `changed` を既存の購読へ流す。取得した番号が現在の表示より古い場合は応答を反映しない。同じ番号の取得が重なった場合は、先に始めた取得の応答で後の応答を上書きしない。
@@ -533,19 +483,17 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | ストックの指示や質問を送る | `POST /api/conversations/:id/stock/send` の `expectedAgentRevision` |
 
 - 画面は、操作した時点で表示していた `agentRevision` を送る。ランナーは、会話の直列処理で受付を確定する前に照合する。番号が省略された要求は 0 として扱う。
-- 先に受け付けた送信を通信の失敗で送り直した場合は、照合する前に既存の受付結果を返す。未受付の要求で番号が異なる場合は、`409 conflict` と「エージェントが変更されました。送り先を確認して、もう一度送ってください。」を返す。
+- 先に受け付けた送信を通信の失敗で送り直した場合は、照合する前に既存の受付結果を返す。未受付の要求で番号が異なる場合は、`409 conflict` と「AI の設定が変更されました。送り先を確認して、もう一度送ってください。」を返す。
 - この 409 では、番を始めず、書きかけ・添付・ストックを保つ。画面は会話を読み直し、送り先を表示する。自動では送り直さない。
 
 ### `GET /api/agents/:agent/models`
 
 エージェントのモデルの一覧を返す。設定の画面のモデルの行の選択肢に使う。
 
-- `:agent` は `claude`・`codex`・`dsh`。ほかの値は 404 `not_found`
-- 応答 200: `{ models: { id: string; displayName: string; isDefault: boolean; apiProvider: string | null }[]; apiProviders: { id: string; available: boolean }[] }`。`claude` は `opus`・`sonnet`・`haiku` の 3 つで、`isDefault` はどれも偽
-- `apiProvider` と `apiProviders` は `dsh` のときだけ値を持つ。ほかのエージェントでは `apiProvider` は null、`apiProviders` は空の配列にする。`dsh` の `apiProviders` は 3 つの値を「API プロバイダー」の表の順に並べ、dsh が足した 1 件を除いて候補が 1 つでもある値の `available` を真にする
-- ランナーが一覧を取れなければ 502 `models_failed` を返す。`message` は「<エージェントの画面の名前> のモデルの一覧を読めませんでした: <理由>」とする。ランナーにつながらなければ、DESIGN.md「エラー応答」の決まりに従う
-
-ランナーの口は `GET /agents/:agent/models` で、同じ形を返す。
+- `:agent` は `claude` と `codex` に限る。他は 404。Claude のみ `?apiProvider=ollama-cloud` を受け付ける。省略時と `default` は固定の Claude 用候補を返し、Ollama に問い合わせない。未知の値や Codex への指定は 400。
+- 応答 200 は `{ models: { id, displayName, isDefault, apiProvider }[], apiProviders: { id, available }[] }`。Claude は候補ごとに実効接続先を示す。デフォルトは常に利用可能、クラウドはキーがあれば利用可能とする。未設定ならクラウドの候補は空。Codex は `apiProvider` が null、`apiProviders` は空。
+- クラウドの候補は「モデルの一覧」の規則を使う。既定 ID の `isDefault` だけを真にする。Claude の固定3候補はすべて偽。取得に失敗したら 502 `models_failed` と秘匿値を含まない説明を返す。
+- ランナーの `GET /agents/:agent/models` でも同じクエリと応答を使う。キャッシュはエージェントと接続先の組ごとに分ける。キーそのものは返さない。
 
 ## 実装の配置
 
@@ -553,7 +501,7 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | --- | --- | --- | --- |
 | エージェントの値の Zod のスキーマと画面の名前 | 共有 | `src/shared/agent.ts` | 作る |
 | `projects.agent` は null を許し、列の既定も null にする。`conversations.agent` は `claude` を既定にして、null を許さない (SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) → projects, conversations | 共有 | `src/shared/db/schema.ts` | 足す |
-| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` の `costUsd` を null も許す形にする。`prompt_started` と `resumeAt` に番の ID を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` に実行時のモデル別の内訳を渡せるようにする。`prompt_started` と `resumeAt` に番の ID を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | 呼び出しの `agent` で実物を選ぶ `AgentPort` | アダプター | `src/runner/modules/conversation/adapter/agent-router.ts` | 作る |
 | 会話の行を作るときの `agent` の決め方と、実行を開くときのモデルの決め方 (「エージェントとモデルの選び方」) | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/fork.ts` | 足す |
 | 会話の `agent` の読み書き → conversations | アダプター | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/domain/conversation-store.ts` | 足す |
@@ -569,8 +517,8 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | 最初の入力の組み立てと、区切りを越える再開点・取り消し・分岐の制限 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts` | 足す |
 | PC とスマホが共用する設定フォーム。引き継ぎの案内には本文を切り詰める処理と同じ上限を使う | UI | `src/front/components/conversation/ConversationSettings.tsx` | 足す |
 | 見出しと「…」からフォームを開く操作、キーの案内、更新の取得と区切りの表示 | UI | `src/front/pages/conversation/ConversationPage.tsx`、`src/front/lib/conversation/keymap.ts`、`src/front/buffer/keymap/defaults.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/lines.ts`、`src/front/phone/screens/ConversationScreen.tsx` | 足す |
-| 小さいモデルの呼び出しに会話の `agent` を渡す | ユースケース | `src/runner/modules/conversation/usecase/summarize-title.ts` | 足す |
-| スキルの一覧の覚え方を、プロジェクトとエージェントの組で分ける | アダプター | `src/runner/modules/conversation/adapter/command-cache.ts` | 足す |
+| 単発の呼び出しに対象の組とモデルを渡す | ユースケース | `src/runner/modules/conversation/usecase/summarize-title.ts` | 足す |
+| スキルの一覧の覚え方を、プロジェクト、エージェント、接続先、モデルの組で分ける | アダプター | `src/runner/modules/conversation/adapter/command-cache.ts` | 足す |
 | app-server のプロセスの起動、JSON-RPC の読み書き、要求への応答 | アダプター | `src/runner/modules/conversation/adapter/codex-rpc.ts` | 作る |
 | Codex の実物 (`AgentPort` の各操作、スレッドの設定、許可の扱いの写し方、質問と許可の確認、アプリのツール、ハーネスの渡し方、利用枠) | アダプター | `src/runner/modules/conversation/adapter/codex-app-server.ts` | 作る |
 | app-server の知らせを `AgentOutput` に写す (「Codex の出力の写し方」) | アダプター | `src/runner/modules/conversation/adapter/codex-mapping.ts` | 作る |
@@ -581,61 +529,47 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | エージェントの検査と保存、選択時のエージェントの照合、エージェントを替えたときのモデルのリセット。`projectSettingsFields` の `agent`・`apiProvider`・`model` に `.nullable()` を付ける | 共有、ユースケース、API ハンドラ | `src/shared/api/project.ts`、`src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/adapter/project-routes.ts` | 足す |
 | 全体の値とプロジェクトの値から、プロジェクトが使うエージェント・API プロバイダー・モデルを求める。求めた値を `projectOptions()` と設定の応答 (`settings()`) に通す。3 つの項目がどれも「全体の設定と同じ」かを判定する | ドメイン、インフラ | `src/shared/agent.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/workspace/adapter/project-repository.ts` | 足す |
 | `projects.agent`・`api_provider`・`model` の null を許す形にし、新しく登録したプロジェクトを 3 つとも「全体の設定と同じ」にする → projects | 共有、ユースケース | `src/shared/db/schema.ts`、`src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/usecase/register-project.ts` | 足す |
-| 改善の AI のエージェントを全体の設定のエージェント (`settings.default_agent`) から決め、`dsh` は `claude` にする → settings, projects | 共有、インフラ | `src/shared/settings/improvement.ts`、`src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
-| 全体の値の読み出しと、`expectedAgent` の照合 | ユースケース | `src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/domain/project-settings.ts` | 足す |
+| 全体の接続先とモデルを改善処理に渡す → settings | 共有、インフラ | `src/shared/settings/improvement.ts`、`src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
+| 全体の値の読み出しと、保存値と実効値の照合 | ユースケース | `src/server/modules/workspace/usecase/update-project.ts`、`src/server/modules/workspace/domain/project-settings.ts` | 足す |
 | 設定の画面のエージェント・API プロバイダー・モデルの行と、エージェントごとのモデルの選択肢。選択肢の先頭の「全体の設定と同じ」と、求めた値の表示。選択肢の値は `"inherit"` とし、API へは null を送る | UI | `src/front/components/settings/project-setting-values.ts`、`src/front/components/settings/project-section.tsx` | 足す |
-| 設定の読み直しと保存応答の反映、読み直し中のモデルの送信保留。エージェントを変えないときは `agent` と `apiProvider` を送らない (`project-setting-values.prop.test.ts` の性質を同じ形に直す) | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/project-setting-values.prop.test.ts` | 足す |
-| `turn_end` の `cost_usd` の null と、`user_message` の `retract.turn_id` のスキーマ | 共有 | `src/shared/events.ts` | 足す |
+| 設定の読み直しと保存応答の反映、読み直し中のモデルの送信保留。モデルだけを変えるときは `agent` と `apiProvider` を送らない (`project-setting-values.prop.test.ts` の性質を同じ形に直す) | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/project-setting-values.prop.test.ts` | 足す |
+| `turn_end` の `usage_by_model` と、`user_message` の `retract.turn_id` のスキーマ | 共有 | `src/shared/events.ts` | 足す |
 | 利用枠をエージェントごとに持つ形 (`GET /api/usage/windows` と配信の `usage_windows` の形) | 共有 | `src/shared/status-line.ts`、`src/shared/ws.ts` | 足す |
 | 利用枠の問い合わせと保存を、エージェントごとのキー (`usage.windows.codex`) に分ける。Codex の会話の `rate_limit` は `usage.rate_limit` に保存しない → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts`、`src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
-| 実行を開くときに `OpenParams.agent` とモデルを渡し、候補の一覧をプロジェクトとエージェントの組で覚える | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
+| 実行を開くときに `OpenParams.agent` とモデルを渡し、候補の一覧をプロジェクト、エージェント、接続先、モデルの組で覚える | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | ストックのスレッドを作るときに、元の会話のエージェントを写して分岐する | ユースケース | `src/runner/modules/stock/usecase/start-stock-thread.ts` | 足す |
-| `GET /api/usage/windows` のエージェントごとの形と、`GET /api/usage` の料金が null の番を除く集計 | API ハンドラ | `src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
-| ステータス行の利用枠の要素を、エージェントの名前を付けて並べる。料金が null なら料金の要素を出さない | UI | `src/front/lib/status-line/format.ts`、`src/front/lib/status-line/use-status-line.ts`、`src/front/lib/status-line/api.ts` | 足す |
+| `GET /api/usage/windows` のエージェントごとの形と、`GET /api/usage` のプロバイダーとモデル別の集計 | API ハンドラ | `src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
+| ステータス行の利用枠の要素を、エージェントの名前を付けて並べる。モデル名にプロバイダー名を添える | UI | `src/front/lib/status-line/format.ts`、`src/front/lib/status-line/use-status-line.ts`、`src/front/lib/status-line/api.ts` | 足す |
 | 偽物が `OpenParams` の `agent` を覚え、`models()` に台本の一覧を返す。切り替えのテストでエージェントごとに違う返答を返せるようにする | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | `@openai/codex` を版を固定して依存に足す | 共有 | `./package.json` | 足す |
 | 起動設定と許可、MCP ツールの出力を会話の記録に写す | アダプター | `src/runner/modules/conversation/adapter/codex-app-server.ts`, `src/runner/modules/conversation/adapter/codex-mapping.ts` | 足す |
 | サブエージェントのスレッドの `thread/tokenUsage/updated` を、会話のスレッドでない知らせを捨てる前に、別の口で写しに渡す。写しはスレッドごとの `total` を覚え、`subagent_ended` の `tokens` に入れる。1 回きりの呼び出しが `Completion` を返す | アダプター | `src/runner/modules/conversation/adapter/codex-mapping.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | stdio の中継の入口と、ランナーでの会話ごとの接続の管理 | アダプター | `src/runner/timeline-mcp-relay.mjs`, `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 作る |
 | 中継のビルドと Unix ソケット IPC の配線 | 配線・アダプター | `./vite.config.ts`, `src/runner/main.ts`, `src/runner/app.ts`, `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
-| 名前に provider を含むファイルを、agent の名前に改めて作り直す (`provider-handoff.ts`、`sqlite-provider-switch.ts`、`e2e/provider-settings.spec.ts`、`e2e/conversation-provider.spec.ts` から移す) | 共有・E2E | `src/shared/conversation/agent-handoff.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts` | 作る |
-| エージェントの値に `dsh` を足し、API プロバイダーの値の Zod のスキーマと画面の名前を足す。全体の値とプロジェクトの値から求めた値を返す関数を足す | 共有 | `src/shared/agent.ts` | 足す |
-| `projects.agent`・`api_provider`・`model` の列を null にして、既定を null にするマイグレーション (SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) → projects | 共有 | `src/shared/db/schema.ts` | 足す |
-| `projects.api_provider`・`conversations.api_provider`・`conversations.session_cwd` の列と、列を足すマイグレーション (既定は null。SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) → projects, conversations | 共有 | `src/shared/db/schema.ts` | 足す |
-| `OpenParams`・`CompleteParams`・`fork` に `apiProvider` を足す。開いている実行の API プロバイダーを替える `setApiProvider()` を `AgentSession` に足す (実装しない実物は持たない) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
-| 呼び出しの `agent` で dsh の実物も選ぶ。dsh のモデルの一覧を 1 分覚える | アダプター | `src/runner/modules/conversation/adapter/agent-router.ts` | 足す |
-| 会話の行を作るときと実行を開くときの `api_provider` の写し方と、モデルの決め方 | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts` | 足す |
-| 会話の `api_provider` の読み書きと `api_provider_changed` の区切りの保存 → conversations, conversation_events | インフラ・共有 | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/shared/events.ts` | 足す |
-| API プロバイダーだけを替える直列処理と、開いている実行への送り直し | ユースケース | `src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
-| 会話の設定の API の `apiProvider` と、モデルの一覧の `apiProvider`・`apiProviders` | 共有・API ハンドラ | `src/shared/conversation/api.ts`、`src/shared/agent.ts`、`src/server/modules/conversation/adapter/http.ts`、`src/server/modules/workspace/adapter/project-routes.ts` | 足す |
-| プロジェクトの `apiProvider` と `expectedApiProvider` の検査と保存 → projects | 共有・ユースケース | `src/shared/api/project.ts`、`src/server/modules/workspace/usecase/update-project.ts` | 足す |
-| 設定の画面の「API プロバイダー」の行と、接続先ごとのモデルの選択肢 | UI | `src/front/components/settings/project-setting-values.ts`、`src/front/components/settings/project-section.tsx`、`src/front/components/settings/project-details.ts` | 足す |
-| 会話の設定の変更と、モデルの一覧の `apiProviders` をランナーの口で受け渡す | 共有・アダプター | `src/shared/ipc.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
-| DeepSeek Harness の会話の発言を取り消せない種類にし、取り消しの操作を断る (`features/runtime.md`「送った発言の取り消し」) | ユースケース | `src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/retract.ts` | 足す |
-| DeepSeek Harness の会話の `session_cwd` を保存し、実行を開く前に現在の `cwd` と違えば `session_restarted` を記録して、直近の発言を渡した新しい会話を始める (`features/deepseek-harness.md`「起動と初期化」) → conversations, conversation_events | ユースケース・インフラ | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 利用量の集計から DeepSeek Harness の番を外す (`features/deepseek-harness.md`「使えないもの」) | API ハンドラ | `src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
-| 偽物が `OpenParams` の `apiProvider` を覚え、`setApiProvider()` を持ち、`dsh` の `models()` に接続先ごとの候補と `available` を返す | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
-| 会話の設定のフォームの「API プロバイダー」の行と、区切りの表示 | UI | `src/front/components/conversation/ConversationSettings.tsx`、`src/front/lib/conversation/lines.ts` | 足す |
+| 保存用の旧値と選択可能な値の区別、接続先ごとの既定モデルと継承 | 共有 | `src/shared/agent.ts`、`src/shared/settings/default-agent.ts` | 足す |
+| 旧記録の読み出し、`src/shared/db/migrations/` に追加する移行 → settings, projects, conversations, completion_usage, subagent_usage | データ | `src/shared/db/schema.ts` | 足す |
+| Ollama Cloud の公開モデルの取得、検証、認証のある実行の準備 | アダプター | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 作る |
+| 実行ごとの環境、子へのキーの受け渡し、接続先別の結果の扱い | アダプター | `src/shared/env.ts`、`src/runner/modules/conversation/adapter/agent-router.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| モデル指定の保存・取得、変更の番号 → conversations, conversation_events | 共有、ユースケース | `src/shared/events.ts`、`src/shared/ipc.ts`、`src/shared/conversation/api.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
+| 実行の開き直しと候補 → conversations | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/shared/conversation/agent-switch.ts` | 足す |
+| 会話ごとの接続先・モデル選択、古い表示からの誤送信防止 | UI | `src/front/components/conversation/ConversationSettings.tsx`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/lines.ts` | 足す |
+
+dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping.ts`、`dsh-protocol.ts`、`dsh-rpc.ts`、`dsh-status.ts` と `src/runner/dsh-reminder-relay.mjs` を外す。`timeline-mcp.ts` は Codex の中継を残し、dsh の催促だけを外す。`src/runner/main.ts`、`src/runner/app.ts`、`vite.config.ts` の配線も外す。`src/server/modules/settings/usecase/save-dsh.ts`、該当するルート、画面の導入欄を外す。履歴表示で使う値や子プロセスの回収は残す。
 
 ## エッジケースの決定
 
-1. 空・最小データ: 今あるプロジェクトと会話は、マイグレーションで `agent` が `claude`、`api_provider` が null のまま残り、どれも個別の値として扱う。全体のキーが無ければ、全体のエージェントは `claude`、API プロバイダーとモデルは「全体の設定と同じ」として読む。新しく登録したプロジェクトは、エージェント・API プロバイダー・モデルを「全体の設定と同じ」にする。求めたモデルが null なら、エージェントの既定のモデルで開く。Codex のモデルの一覧が空なら、選択肢は `Codex の既定` だけにする
-2. 上限・境界値: モデルの一覧は、Codex は 10 分、DeepSeek Harness は 1 分覚え (`dsh.path` が変われば捨てる)、8 秒で読み終わらなければ失敗にする。一覧だけを取る呼び出しは 30 秒、利用量の問い合わせは 10 秒で失敗にする。閉じるときは SIGTERM から 5 秒で SIGKILL にする
-3. エラー時に利用者へ見えるもの: DeepSeek Harness のエラーの見え方は `features/deepseek-harness.md`「エッジケースの決定」に従う。Codex CLI にログインしていないときと、app-server が起動できないときは、会話を `failed` (`error`) にする。止まった理由の説明は `features/conversation.md`「状態と止まった理由」に従い、ログインしていないときは「認証に失敗しました。この Mac の Codex にログインし直してください」を出す。会話を失敗に移すので、AI 側の知らせは出さない (`features/notices.md`)。保存したモデルが一覧に無くなったときは、`thread/start` の失敗として同じに扱う。モデルの一覧を読めないときは「モデルの一覧」の文を出す
-4. 並行操作・二重実行: 会話ごとに操作を 1 列に並べるランナーの決まり (`features/runtime.md`「Agent SDK を包む Port」) は、Codex の実行にも当たる。番が動いているあいだに届ける指示は `turn/steer` で同じ番に足す。`turn/steer` と番の終わりが重なったら、`turn/start` で送り直す。プロジェクトのエージェントを、会話が動いているあいだに替えても、その会話は止めない。会話の API プロバイダーの変更も、エージェントの変更と同じ条件で、番が動いていないときだけ受ける
-5. 再表示時の整合: 画面は現在のエージェントに対応するモデルの選択肢を表示する。プロジェクトのタブは、求めた値と、どの項目を全体の設定と同じにしたかを `GET /api/projects/:id` で読む。全体の値を変えると、そのタブは配信の `app` の `settings_changed` で読み直す。設定の再取得と保存が重なったときの扱いは、`features/project-settings.md`「設定の項目」に従う
-6. 表示の寿命: モデルの一覧を読めなかった文は、次に一覧を読めるか、設定の画面を閉じるまで出す
-7. 送る前のデータ: 「会話の設定」では「切り替える」を押すまで選択を保存しない。確定せずに閉じると選択を破棄する。プロジェクトの設定では選んだらすぐ保存する
-8. 状態の移り変わり: 会話の状態の移り変わりは `features/runtime.md`「会話の状態の移り変わり」に従い、Codex の出力も同じ `AgentOutput` で移る。エージェントを変更したときの状態は「保存と次の実行」に、API プロバイダーだけを替えたときの状態は「API プロバイダーだけを替える」に従う
-9. 自動で進むこと: 利用枠切れからの自動の再開 (`features/runtime.md`「再開と利用枠の戻り」) は、Codex の会話でも、写した `rate_limit` の戻る時刻で行う。一時の失敗 (`willRetry` が真) は Codex が再試行する。ランナーからは呼び直さない。1 回きりの呼び出しで返す回答は「Codex の実行」に従う
-10. 端末と画面をまたぐこと: 端末の Codex の設定とログインを、アプリの Codex の実行も使う。アプリは `~/.codex` の設定ファイルを書き換えない (スレッドの設定の `config.projects`)
-11. 並びと数え方: Codex のモデルの選択肢は `model/list` の順に並べる。API プロバイダーの選択肢は「API プロバイダー」の表の順に並べる。Codex の会話の経過時間は、番の `durationMs` の累計にする。プロジェクトのエージェントと API プロバイダーの選択肢は、先頭に「全体の設定と同じ」を置き、続けて個別の値を並べる。モデルの選択肢は「モデルの一覧」の順で、`features/project-settings.md`「設定の項目」に従って先頭に「全体の設定と同じ」を置く
-12. 既存への波及: 変える挙動に頼る箇所と扱いを次に挙げる
-    - `projects.agent` を読む処理は、全体の値を求めてから使う。求めるのは `ConversationStore.projectOptions()` (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、会話の行の作成と実行を開くときのモデル)、`src/server/modules/workspace/adapter/project-repository.ts` の `settings()` (`GET /api/projects/:id` が返す値)、`src/server/modules/settings/adapter/dependencies.ts` の `defaultAgent()` と `src/runner/modules/flow/adapter/lesson-repository.ts` の `agent()` (全体の設定のエージェントを読む。`features/improvements.md`「改善の設定」) である。`src/server/modules/workspace/usecase/update-project.ts` は、`PATCH` で届いた値と保存済みの値を比べる照合 (`expectedAgent`) では保存済みの列の値で比べ、保存する値の組み合わせの検査では求めた値を使う
-    - `src/shared/agent.ts` の `agentSchema` と `apiProviderSchema` は、保存する値の検査に使う。`src/shared/api/project.ts` の `projectSettingsFields` で、`agent`・`apiProvider`・`model` に `.nullable()` を付け、`GET /api/projects/:id` と `PATCH /api/projects/:id` でだけ null を許す。`conversations` の `agent` は null を許さない
-    - 画面では「全体の設定と同じ」の選択肢の `value` を `"inherit"` にし、API へは null を送る。`src/front/components/settings/project-setting-values.ts` の `toPatch` で直す
-    - エージェントか API プロバイダーを変えるときは、`expectedAgent` と `expectedApiProvider` を必ず送る。null を送るときも同じにする。`src/front/components/settings/project-details.ts` の保存の処理に、null のための分岐が要る
-    - 設定の画面の単体テストと E2E は、プロジェクトのエージェントの選択肢の先頭が「全体の設定と同じ」になることを前提にする。`e2e/agent-settings.spec.ts` は、次の 3 か所を直す。選択肢の一覧で最初に開く「エージェント」の操作 (`openSetting(page, "エージェント")`) は、選択肢の先頭が「全体の設定と同じ (Claude Code)」になるので、現在値は `expect(menuitemradio, { checked: true, name: "全体の設定と同じ (Claude Code)" })` で確かめる。Codex に切り替える操作は、`/Codex/` の部分一致だと「全体の設定と同じ (Codex)」にも当たるので、`{ name: "Codex", exact: true }` で選ぶ。モデルは同じく表示名で選ぶ。`src/front/components/settings/project-section.test.tsx` も表示名で確かめる
+1. 空・最小データ: 新規プロジェクトは全体を継承。全体の値がないときは DESIGN.md の移行規則に従う。
+2. 上限・境界値: 「モデルの一覧」と「切り替え先へ渡す発言」に従う。長い候補は折り返し、候補内をスクロールできるようにする。
+3. エラー: キー不足と一覧の失敗を区別する。取得失敗時は選択欄の下に理由と開き直す案内を出す。通信復旧時も確認なく指示を再送しない。
+4. 並行操作: 確定前に同じ会話の変更番号と状態を再確認する。切り替えや再選択の後で届いた古い一覧や保存応答は捨てる。
+5. 再表示: 開くたびに保存値と利用可否を読む。接続先を変更したらスキル候補のキャッシュを破棄する。
+6. 表示の寿命: 区切りは履歴に残す。送信先の案内は接続先を元に戻すか閉じると消す。
+7. 送る前のデータ: 選択は確定まで端末内だけに保持する。競合時の下書きと画像は「指示を送る画面が確認したエージェント」に従う。
+8. 状態の移り変わり: 実行状態は `features/runtime.md`、切り替え時の結果は「保存と次の実行」に従う。
+9. 自動処理: 前の利用枠の再開予約と待機済みの再開を取り消す。切り替え自体は生成を始めない。
+10. 端末間: 保存した組と個別指定を共有し、他端末での変更を受けたら設定を再取得する。選択中の候補は同期しない。
+11. 順序: 接続先とモデルの順は「API プロバイダー」「モデルの一覧」に従う。Codex の経過時間は番の `durationMs` の累計である。
+12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。
 
 ## テスト方針
 
@@ -643,11 +577,11 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | --- | --- |
 | （US-088）設定の画面でプロジェクトのエージェントを Codex に替えると、モデルの行が `Codex の既定` に戻り、選択肢が Codex のモデルの一覧に替わる | E2E |
 | （US-088）エージェントを Codex にしたプロジェクトで会話を始めると、その会話の AI は Codex で動き、プロジェクトの設定を替える前に Claude Code で始めた会話は Claude Code のまま続く | 結合 |
-| （US-088）Claude Code と Codex のプロジェクトがどちらもあるとき、一覧の画面のステータス行に、2 つのエージェントの利用枠が `claude` と `codex` の名前を付けて並ぶ | 単体 |
+| （US-088）Claude Code のデフォルト接続と Codex のプロジェクトがどちらもあるとき、一覧の画面のステータス行に、2 つのエージェントの利用枠が `claude` と `codex` の名前を付けて並ぶ | 単体 |
 | （US-088）Codex の会話で AI がコマンドを実行してファイルを書き換えると、会話にツールの行と差分が Claude Code の会話と同じ形で並ぶ | 単体 |
 | （US-088）許可の扱いを毎回確認するにした Codex のプロジェクトで AI がファイルを書き換えようとすると、許可の確認が出て、拒否するとファイルは書き換わらない | 単体 |
 | （US-088）Codex の会話で AI が選択式の質問をすると、質問が会話に出て、答えると AI が続きを行う | 単体 |
-| （US-088）Codex の会話で AI がアプリのツールで工程を知らせると、工程が記録され、Claude Code の会話と同じに届く | 単体 |
+| （US-088）Codex の会話で AI がアプリのツールで工程を知らせると、Claude Code の会話と同じに工程が記録される | 単体 |
 | （US-088）Codex の会話から分岐したスレッドは、元の会話の文脈を持って Codex で動く | 単体 |
 | （US-088）Codex の会話で送った発言を取り消すと、AI の文脈からもその発言が消える | 単体 |
 | （US-088）ハーネスを設定すると、Codex の会話にもその版のスキルが渡り、端末用に入れたハーネスのスキルは止められる | 単体 |
@@ -671,38 +605,49 @@ DeepSeek Harness の会話でも、主の AI が番の途中で催促を受け�
 | （US-088）長い発言の検索結果から続きをたどると、絵文字を含む本文も抜粋の開始位置から末尾まで欠けずに読める | 単体 |
 | （US-088）AI が別の会話の指定や範囲外の発言番号で履歴を求めると、本文を返さずに条件の直し方を伝える | 結合 |
 | （US-088）切り替え前の表示から指示を送ると、新しい AI には届かず、書きかけを残してエージェントの変更が表示される | 結合 |
-| （US-094）設定の画面でプロジェクトのエージェントを DeepSeek Harness に替えると、API プロバイダーの行が `DGX Spark` になって選べるようになり、モデルの選択肢が DGX Spark のモデルに替わる | E2E |
-| （US-094）キーか定義が無いために DeepSeek Harness で使えない API プロバイダーは、選択肢に出るが選べず、使えない理由が分かる | 単体 |
-| （US-094）DeepSeek Harness の会話で、会話の設定から API プロバイダーを Ollama Cloud に替えると、引き継ぎの案内は出ず、次の指示から同じ会話の文脈のまま新しい接続先で AI が動く | 結合 |
-| （US-094）Claude Code か Codex の会話の設定では、API プロバイダーの行に Anthropic か OpenAI が読み取り専用で出る | 単体 |
-| （US-094）エージェントを DeepSeek Harness にしたプロジェクトで会話を始めると、その会話の AI が DeepSeek Harness で動く | 結合 |
-| （US-094）DeepSeek Harness の会話からストックの質問を送ると、元の会話と同じエージェントと API プロバイダーで、直近の発言を受け取ったスレッドが始まる | 結合 |
-| （US-094）DeepSeek Harness の会話で送った発言を取り消そうとすると、取り消せないことが分かり、発言は AI に届いたまま残る | 単体 |
-| （US-094）DeepSeek Harness の会話で作業場所を切り替えて指示を送ると、作業場所が変わったことを示す区切りが出て、直近の発言を受け取った新しい DeepSeek Harness の会話で AI が続ける | 結合 |
-| （US-094）DeepSeek Harness の会話の番は、利用量の画面のトークン数と料金の目安に数えない | 単体 |
-| （US-096）設定の「全体」でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が「全体の設定と同じ」のまま表示される | 結合 |
-| （US-096）始まった会話のあるプロジェクトで、設定の「全体」のエージェントを Codex から Claude Code に変えると、そのプロジェクトの新しい会話は Claude Code で動き、始まった会話は Codex のまま続く | 結合 |
-| （US-096）設定の「全体」でエージェントを Codex にしたあと、プロジェクトのタブでエージェントを Claude Code にしたプロジェクトで会話を始めると、その会話は Claude Code で動く | 結合 |
-| （US-096）設定の「全体」でエージェントを変えると、エージェントを「全体の設定と同じ」にしたプロジェクトのタブのエージェントの行も、新しい名前で表示される | 結合 |
-| （US-096）設定の「全体」でエージェントを DeepSeek Harness に変えると、API プロバイダーとモデルの行の選択肢が DeepSeek Harness のものに替わる | 結合 |
-| （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押すと確認が出て、確定すると登録中の全プロジェクトのエージェント・API プロバイダー・モデルが「全体の設定と同じ」になる | 結合 |
-| （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押し、解除済みのプロジェクトが混じっていても、解除済みのプロジェクトの行は変えずに、解除していないプロジェクトだけを「全体の設定と同じ」にする | 結合 |
+| （US-097）新しい会話で選べるのは Claude Code と Codex だけになる。全体やプロジェクトで dsh を指定していた場合は Claude Code のデフォルトで始まる | 結合 |
+| （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Ollama Cloud」を選ぶと、モデルは deepseek-v4.1-flash:1214 になり、別のツール対応モデルも選べる | E2E |
+| （US-097）プロジェクトで Ollama Cloud のモデルを個別に選ぶと、新しい会話でそのモデルを使い、全体設定と他のプロジェクトは変わらない | E2E |
+| （US-097）PC の「会話の設定」で Claude Code の接続先とモデルを選び「切り替える」を押すと、同じ会話の次の指示からその組を使う | E2E |
+| （US-097）スマホの「この会話」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る | E2E |
+| （US-097）デフォルトに戻すと Claude Code のモデルを選べる。Codex では接続先は OpenAI と表示され、会話にモデル欄は出ない | 結合 |
+| （US-097）プロジェクトが全体の設定を継ぐとき、異なるエージェントや接続先のモデルを組み合わせない | 単体 |
+| （US-097）会話でモデルの個別指定を解除すると、接続先がプロジェクトと同じならそのモデルを使い、違えば接続先の既定を使う | 結合 |
+| （US-097）作業中や回答待ちの切り替えと、変更前の画面からの送信を断り、書きかけと添付を残す | 結合 |
+| （US-097）キーのない環境では Ollama Cloud を新たに選べない。保存済みの接続先で実行できなくても他の接続先に送らない | 結合 |
+| （US-097）モデルの取得に失敗しても既定と保存済みの候補を残し、開き直せば再取得できる | 結合 |
+| （US-097）Ollama Cloud とデフォルトを同時に使っても接続先と認証情報が混ざらず、Ollama Cloud の子の作業にも選んだモデルが渡る | 結合 |
+| （US-097）Claude Code の接続先やモデルだけを変更しても同じセッションで再開し、分岐したスレッドには分岐時の接続先とモデル指定が残る | 結合 |
+| （US-097）Ollama Cloud の会話の題名、概要、定期レポート、タスク分類には対象の会話のモデルを使う | 結合 |
+| （US-097）全体設定が Ollama Cloud のとき、教訓の抽出と集約、改善案の作成、反映前の差分検査に全体で選んだモデルを使う | 結合 |
+| （US-097）Ollama Cloud で使ったトークンは Ollama Cloud の行に加わり、Anthropic の利用枠と確認時刻は変わらない | 結合 |
+| （US-097）正常な一覧に既定の1214版が無いとき、別の対応モデルを選んでから接続先と一緒に保存でき、キャンセルすると元の設定が残る | 結合 |
+| （US-097）プロジェクトが全体を継承中に全体の接続先が変わると、古い候補からのモデル保存を断る | 結合 |
+| （US-097）同じセッションで接続先を往復しても、各番のトークンはその番のプロバイダーとモデルの行に 1 回だけ加わる | 結合 |
+
 E2E 対象動線: （US-088）設定の画面でプロジェクトのエージェントを Codex に替えると、モデルの行が `Codex の既定` に戻り、選択肢が Codex のモデルの一覧に替わる
 
 E2E 対象動線: （US-088）会話の設定で Claude Code から Codex に切り替えると、同じ会話で過去の発言と作業場所を確認でき、次に送った指示から Codex で動く
 
 E2E 対象動線: （US-088）スマホの「この会話」から「会話の設定」を開いてエージェントを変更でき、PC にも変更が届く
 
-E2E 対象動線: （US-094）設定の画面でプロジェクトのエージェントを DeepSeek Harness に替えると、API プロバイダーの行が `DGX Spark` になって選べるようになり、モデルの選択肢が DGX Spark のモデルに替わる
+E2E 対象動線: （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Ollama Cloud」を選ぶと、モデルは deepseek-v4.1-flash:1214 になり、別のツール対応モデルも選べる
 
-E2E 対象動線: （US-096）設定の「全体」で「すべてのプロジェクトで全体の設定を使う」を押すと確認が出て、確定すると登録中の全プロジェクトのエージェント・API プロバイダー・モデルが「全体の設定と同じ」になる
+E2E 対象動線: （US-097）プロジェクトで Ollama Cloud のモデルを個別に選ぶと、新しい会話でそのモデルを使い、全体設定と他のプロジェクトは変わらない
 
-- 結合と E2E は、本物の SQLite と AI の偽物 (`ScriptedAgent`) で確かめる。偽物は `OpenParams` の `agent` と `apiProvider` を覚え、`setApiProvider()` を持って替えた接続先を覚え、`models()` に台本のモデルの一覧を返す
+E2E 対象動線: （US-097）PC の「会話の設定」で Claude Code の接続先とモデルを選び「切り替える」を押すと、同じ会話の次の指示からその組を使う
+
+E2E 対象動線: （US-097）スマホの「この会話」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る
+
+- 結合と E2E は、本物の SQLite と AI の偽物 (`ScriptedAgent`) で確かめる。偽物は `OpenParams` の `agent` と `apiProvider` を覚え、同じ ID で開き直すときのモデルも覚え、`models()` に台本のモデルの一覧を返す
 - 履歴の結合テストでは、引き継ぎの上限を超える本文と、同じ検索語を含む対象外の発言や別の会話を用意する。切り替え先で引用の先頭の発言番号からさかのぼり、対象の発言だけを検索・取得できることを確かめる。
 - Codex に送る直前の入力で、引用の本文がちょうど 24,000 文字のときも原文が保たれることを確かめる。引用と今回の指示には、変換すると長くなる同じツール名を含める。
 - エージェントごとの結合テストでは、Claude Code の SDK と Codex の通信相手をそれぞれ偽物にする。会話の開始・再開時に、指示に書いた名前で履歴ツールを呼べることを確かめる。Codex では既存のスレッドと CLI 由来のスレッドも再開し、計画と同じ MCP サーバーにだけ登録されることを確かめる。
 - PC の切り替えの E2E は、切り替えの前後で同じ会話 ID と worktree を確認する。偽物は、開いたときのエージェントに応じて違う返答を返す。切り替え先の返答が、元の会話の履歴の続きに出ることを確かめる。
-- 結合テストは、古い画面からの同時送信、質問への回答、切り替え直後の失敗と取り消しを確かめる。切り替え後の分岐、セッションをまたぐ料金、Codex の裏の端末が残るときの拒否も確かめる。
+- 結合テストは、古い画面からの同時送信、質問への回答、切り替え直後の失敗と取り消しを確かめる。切り替え後の分岐、再開前後のトークン数、Codex の裏の端末が残るときの拒否も確かめる。
 - 全体の設定の結合テストでは、全体の値を `settings` の行に直接入れて、プロジェクトの行は書き換えない。求めた値だけが変わることと、会話の行 (`conversations.agent` と `api_provider`) が変わらないことを確かめる
-- エージェントを DeepSeek Harness にしたときの全体の値は、偽物のモデルの一覧で使える接続先を返す。使える接続先が無いときに保存を断ることを確かめる
 - Codex の実物の単体は、app-server のプロセスを偽物の JSON-RPC の相手に差し替えて確かめる。偽物は、台本どおりに知らせを流し、要求を送り、受けた要求と応答を覚える。本物の Codex CLI は、テストから呼ばない (DESIGN.md「開発・検証コマンド」)
+
+- 継承と切り替えの規則は property テストで、保存後の再読込、組が違うモデルを渡さないこと、同じ要求の再送が履歴を増やさないことを確かめる。
+- 単発と会話を模擬サーバーで同時に開き、個人設定に別の接続先を与えても送信先と認証が混ざらないことを検査する。実際の秘密は使わない。
+- 実機確認では隔離した会話に公開してよいテストデータだけを入れる。1214 版でツール結果を使う応答、モデル変更後の継続、停止と再開を確認する。実キーが必要な確認は CI に入れない。検証用のキーが無ければ実施範囲を報告し、模擬試験と区別する。

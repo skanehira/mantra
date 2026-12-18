@@ -751,117 +751,6 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 成功 → 設計のとおり、ハーネスを渡す実行で `harness@harness` を止める
 - 失敗 → `enabledPlugins` を渡さず、`plugins` で同じ名前を渡したときに渡した方だけが読まれることに頼る
 
-### PoC: DeepSeek Harness を ACP で動かす
-<!-- POC_STATUS: id=dsh-acp, blocker=false, status=verified, confidence=0.8 -->
-
-**id**: dsh-acp
-**目的**: DeepSeek Harness を ACP (`dsh --profile acp`) で動かし、sukuna の会話に要る操作がそろうかを確かめる (`features/deepseek-harness.md`)
-**risk**: high
-**blocker**: false
-
-**スコープ**:
-- 含む: 会話の開始と出力、許可の確認と拒否、中断と続き、別のプロセスでの再開、MCP のツール、会話の途中での接続先の切り替え、`--patch` で渡す設定の層、ヘッドレスの 1 回きりの呼び出し
-- 含まない: Ollama Cloud と DeepSeek Cloud への接続 (キーが要る)、ハーネスのスキルの読み込み
-
-**実装内容**:
-1. 手元の clone のビルドを、Node.js の小さなクライアントから `--profile acp` で起動し、`DSH_HOME` を一時ディレクトリにして `--patch` で DGX Spark の定義を渡す
-2. `initialize` → `session/new` → `session/prompt` で、ファイルを作らせる指示と、作業ディレクトリの外に書かせる指示を送る
-3. `session/cancel`、プロセスの終了と `session/resume`、`session/set_config_option` での接続先の切り替えを順に試す
-
-**必要なリソース**:
-- 技術: DeepSeek Harness の手元の clone (ビルド済み)、Node.js
-- 環境: DeepSeek のモデルを配信している DGX Spark
-
-**成功基準**:
-- 出力・許可の確認・中断・再開・MCP のツール・接続先の切り替えが、ACP の口だけでそろう
-
-**判断**:
-- 成功 → ACP でつなぐ
-- 失敗 → SDK の口 (`--profile sdk`) と組み合わせるか、dsh 側に口を足す
-
-### PoC: DeepSeek Harness に追加のスキルの置き場所を渡す
-<!-- POC_STATUS: id=dsh-skill-dirs, blocker=false, status=verified, confidence=0.8 -->
-
-**id**: dsh-skill-dirs
-**目的**: 設定の層の `customSkillDirs` で渡したハーネスの版の `dsh/skills` を ACP の dsh が読み、スキルを名前で起動できることを確かめる (`features/deepseek-harness.md`「設定の層」)
-**risk**: medium
-**blocker**: false
-
-**スコープ**:
-- 含む: `--patch` の `skill-filesystem` の行で足したディレクトリのスキルが一覧に出ること、`/<スキルの名前>` で本文が読み込まれること、`~/.agents/skills` に同じ名前があるときにどちらが読まれるか
-- 含まない: スキルの中身の正しさ
-
-**実装内容**:
-1. ハーネスの版の `dsh/skills` を `customSkillDirs` に足した層と、`dsh/presets.patch.yml` の層で `--profile acp` を起動する
-2. `/dev-triage` で始まる指示を送り、スキルの本文が読まれたかを出力で確かめる
-
-**必要なリソース**:
-- 技術: DeepSeek Harness の手元の clone、ハーネスの版のディレクトリ
-- 環境: DGX Spark
-
-**成功基準**:
-- 足したディレクトリのスキルを名前で起動できる
-
-**判断**:
-- 成功 → 設計のとおり `customSkillDirs` で渡す
-- 失敗 → 作業ディレクトリの `.agents/skills` にリンクを置く案を比べる
-
-### PoC: Ollama Cloud でツールを使う
-<!-- POC_STATUS: id=dsh-ollama-cloud-tools, blocker=false, status=verified, confidence=0.8 -->
-
-**id**: dsh-ollama-cloud-tools
-**目的**: dsh の組み込みの接続先 `ollama-cloud` (OpenAI の Responses 形式) で、ツールの呼び出しと結果の往復が動くことを確かめる (`features/deepseek-harness.md`「API プロバイダーとモデルの写し方」)
-**risk**: medium
-**blocker**: false
-
-**スコープ**:
-- 含む: `OLLAMA_CLOUD_API_KEY` を置いた状態で、ファイルを読ませてから書かせる 2 往復以上のツールの呼び出し
-- 含まない: DeepSeek Cloud (DeepSeek 公式の Anthropic 形式は dsh の既定の経路)
-
-**実装内容**:
-1. 開発者が `~/.dsh` にキーを置き、`--profile acp` で `ollama-cloud` の接続先を選ぶ
-2. ツールを 2 回以上呼ぶ指示を送り、結果を使った返答が来るかを確かめる
-
-**必要なリソース**:
-- 技術: DeepSeek Harness の手元の clone
-- 環境: Ollama Cloud の API キー
-
-**成功基準**:
-- ツールの結果を使った返答が返る
-
-**判断**:
-- 成功 → 組み込みの定義を使う
-- 失敗 → `api: openai-completions` で `https://ollama.com/v1` を指す接続先を `~/.dsh` に定義するよう、設定の案内を足す
-
-### PoC: DeepSeek Harness の権限のプリセットと許可の確認
-<!-- POC_STATUS: id=dsh-permission-modes, blocker=false, status=verified, confidence=0.8 -->
-
-**id**: dsh-permission-modes
-**目的**: `read-only` で書き込みを拒否できることを確かめる。`workspace-write` では作業ディレクトリ内のコマンドと編集に確認が要らないことを確かめる
-**risk**: medium
-**blocker**: false
-
-**スコープ**:
-- 含む: 作業ディレクトリ内で、`read-only` では書き込み、`workspace-write` ではコマンド実行、読み取り、編集を試す
-- 含まない: `danger-full-access` (確認が出ないことは PoC `dsh-acp` で確かめた)
-
-**実装内容**:
-1. `read-only` で起動し、作業ディレクトリに `write` でファイルを作るよう AI に頼む。サンドボックスが拒否したら権限の昇格を求め、開発者が拒否したら別の方法を試さずに終えるよう明示する
-2. AI が許可を求めたら拒否し、ファイルが作られないことを確かめる
-3. `workspace-write` で起動し、作業ディレクトリ内で `pwd` の実行、`read` でのファイルの読み取り、`edit` での編集を順に頼む
-
-**必要なリソース**:
-- 技術: DeepSeek Harness の手元の clone
-- 環境: DGX Spark
-
-**成功基準**:
-- `read-only` で書き込みを頼み、拒否されたら昇格を求め、開発者が拒否したら別の方法を試さないよう指示する。この条件で許可の確認が届き、拒否するとファイルが作られない
-- `workspace-write` では `pwd` の実行、ファイルの読み取り、編集がすべて確認なしで成功する
-
-**判断**:
-- 成功 → 設計のとおり写す
-- 失敗 → 確認が出ないことを「許可の扱い」の表に書き、`default` の写し方を見直す
-
 ### PoC: Codex にランタイムのディレクトリでハーネスを渡す
 <!-- POC_STATUS: id=codex-harness-runtime-dir, blocker=false, status=verified, confidence=0.8 -->
 
@@ -888,33 +777,6 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 **判断**:
 - 成功 → 設計のとおり渡す
 - 失敗 → `<版>/claude` を `skills/extraRoots/set` に渡す案と比べる
-
-### PoC: DeepSeek Harness のプリセットでサブエージェントを動かす
-<!-- POC_STATUS: id=dsh-presets, blocker=false, status=verified, confidence=0.8 -->
-
-**id**: dsh-presets
-**目的**: ACP の dsh で、プリセットとして登録したサブエージェントを起動できることを確かめる (`features/deepseek-harness.md`「ハーネスの渡し方」)
-**risk**: medium
-**blocker**: false
-
-**スコープ**:
-- 含む: `--patch` で登録簿とプリセットを足したときの起動、名前だけでの起動、ツールの制限
-- 含まない: モデルの指定 (`model` を写すこと)
-
-**実装内容**:
-1. 登録簿、中身の無い既定のプリセット、review-impl のプリセット、`subagent` ツールの `allowedAgentPresets` を `--patch` で渡す
-2. 「サブエージェント review-impl を起動して」とだけ指示する
-
-**必要なリソース**:
-- 技術: DeepSeek Harness の手元の clone
-- 環境: DGX Spark
-
-**成功基準**:
-- 子がプリセットの本文をシステムプロンプトに持って動く
-
-**判断**:
-- 成功 → ハーネスの生成するプリセットの層を渡す
-- 失敗 → サブエージェントを使わない
 
 ## 技術スタック（案）
 
@@ -946,8 +808,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 検証日: 2026-11-28
 - 観測した事実: Claude Agent SDK 0.3.332 と Claude Code 2.1.332 を使い、既知のトークン数を返すローカル Messages API に接続した。同じ実行で 2 番を送り、同じ会話の再開と、その会話から分岐したスレッドでも各 1 番を送った。4 番の `result.usage` の入力は 201、102、53、43 で、各番の応答と一致した。出力とキャッシュの作成・読み取りも各番の応答に一致した。同じ会話の `result.total_cost_usd` は 0.00036335、0.00052980、0.00062445 で、再開をまたいで累計になった。分岐先の最初は 0.00007445 で、その番の料金だけだった
 - 結論: トークン数は番ごと、料金は会話ごとの累計だった。スレッドには元の会話の料金が継承されなかった。既知の応答を使って SDK の集計を検証した
-- 推奨アプローチ: トークンは各番の値を足す。料金は、同じ会話の前の番との差を足す。集計の開始時刻より前の番も料金の差の基準にする。スレッドの料金の差を求めてから、元の会話の利用量に足す
-
+- 推奨アプローチ: トークン数は各番の値を 1 回ずつ足す。スレッドも同じ方法で数える。金額の観測値は使わない
 
 ### agent-sdk-conversation — verified (confidence 0.88)
 - 検証日: 2026-11-26
@@ -1012,7 +873,6 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 結論: 成功基準をすべて満たした
 - 推奨アプローチ: Vite+ の 1 プロジェクトで、開発中は 1 プロセスにする。vite.config.ts に @hono/vite-dev-server を entry: 'src/server/dev.ts'、exclude: [/^(?!\/api(\/|$)).*/]、injectClientScript: false で置き、/api だけを Hono に渡す。WebSocket は Hono の upgradeWebSocket を使わず、ws の WebSocketServer({ noServer: true }) を包んだ upgrade ハンドラを 1 つ作る。開発中は自作の Vite プラグインが httpServer の 'upgrade' でそのハンドラを呼び、本番は @hono/node-server の serve() の戻り値に同じハンドラを付ける。DB 接続・イベントの配信・upgrade ハンドラはプロセスに 1 つの module (src/server/runtime.ts) に置き、API のファイルを編集しても保たれるようにする。ビルドは vite.config.ts の environments (client → dist/client、server → dist/server、consumer: 'server'、input: src/server/main.ts) と builder.buildApp で、vp build 1 回にまとめる。本番は node dist/server/main.js で、serveStatic で dist/client を配り、/api と /ws も同じポートで受ける。better-sqlite3 と node-pty は成果物に同梱せず、node_modules から読み込む (FEASIBILITY の代替案 3 と同じ形)。なので配置先には node_modules が要る。テストは test.projects で 1 つの設定にまとめる (front: jsdom + setupFiles + globals、server: node + 本物の SQLite :memory:)。SQLite のドライバは better-sqlite3 を推奨する
 
-
 ### agent-sdk-commands — verified (confidence 0.85)
 - 検証日: 2026-12-01
 - 観測した事実: SDK のこのリポジトリの版を Mac で動かした。値を出さない入力の流れで `query` を開き、指示を送らずに `supportedCommands()` を呼ぶと、224〜225 件の一覧が 1.8〜7.5 秒で返った。一覧には次の 4 種類が入っていた。`cwd` の `.claude/skills` に置いたスキルは、説明の末尾が「(project)」だった。`~/.claude/skills` のスキルは「(user)」だった。プラグインのスキルは名前が `codex:review` の形で、組み込みのコマンドは `builtin` が真だった。名前は先頭の `/` を含まなかった。`close()` の 3 秒後には子プロセスが残らず、`~/.claude/projects` に会話の記録は作られなかった
@@ -1041,14 +901,13 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 検証日: 2026-12-01
 - 観測した事実: Agent SDK 0.3.332 (Claude Code 2.1.332) で、ストリーミングの入力で 2 番を送る実行と、文字列の入力で新規 1 回と再開 2 回の実行を動かした。`result` の `total_cost_usd` と `duration_api_ms` は、再開をまたいで増え続けた (1324 → 2681 → 3646 ミリ秒)。`duration_ms` は回ごとの値だった。Stop のフックの入力に `effort: { level: "high" }` が入った。`init` には effort と思考の項目が無く、モデルの ID (`claude-opus-5-5`) と `fast_mode_state` があった。`supportedModels()` は `opus` の行に表示名 `Opus 5.5` と解決後の ID `claude-opus-5-5` を返し、`default` の行の表示名は `Default (recommended)` だった。`getContextUsage({ detail: "summary" })` の割合 (4%、5%) は、最後の発言の入力・キャッシュの作成・キャッシュの読み取りの和を `contextWindow` (1,000,000) で割った値と一致した。`rate_limit_event` は 1 回目の番にだけ届き、`rateLimitType: "seven_day"`、`utilization: 0.82`、`surpassedThreshold: 0.75` を持っていた。2 回目の番には届かなかった。利用量の問い合わせ (`usage_EXPERIMENTAL_…({ skipBehaviors: true })`) は、番ごとに `seven_day.utilization: 83` (0〜100) と `resets_at` (ISO 8601) を返し、`five_hour` は null だった。`resolveSettings({ cwd })` の有効な設定には `alwaysThinkingEnabled: true` と `effortLevel: "medium"` があり、フックの effort (`high`) と違った
 - 結論: Claude Code のステータスラインの要素は、経過時間・料金・コンテキスト・モデル・effort・セッションを型のある値から取れる。利用枠の使用率は、閾値を超えたときのイベントにしか載らないので、常に出すには実験的な問い合わせが要る
-- 推奨アプローチ: 経過時間と料金は `result` の `duration_api_ms` と `total_cost_usd` を使う。effort は Stop のフックの入力から取り、設定の `effortLevel` は使わない (モデルに合わせて下がった値と違う)。コンテキストの使用率は最後の発言の使用トークンと `modelUsage` の `contextWindow` から計算する。利用枠は番の終わりに実験的な問い合わせを使い、型のある `rate_limit_event` の `utilization` でも上書きする。問い合わせが無くなっても値が更新されないだけで済むように作る
+- 推奨アプローチ: 経過時間は `result` の `duration_api_ms` を使う。effort は Stop のフックの入力から取り、設定の `effortLevel` は使わない (モデルに合わせて下がった値と違う)。コンテキストの使用率は最後の発言の使用トークンと `modelUsage` の `contextWindow` から計算する。利用枠は番の終わりに実験的な問い合わせを使い、型のある `rate_limit_event` の `utilization` でも上書きする。問い合わせが無くなっても値が更新されないだけで済むように作る
 
 ### anthy-wasm — verified (confidence 0.85)
 - 検証日: 2026-12-06
 - 観測した事実: anthy-unicode (`1.0.0.20260213-3-gfc2260c`) の変換のライブラリは、パッチなしで emcc 6.0.9 でビルドできた。手で書いたのは `config.h` と `CONF_DIR` の指定だけである。wasm は 268,373 バイト (gzip で 128,708 バイト)、辞書は 20,239,368 バイト (brotli で 4,786,680 バイト) だった。MEMFS に置いた辞書で `anthy_init` は成功し、初期化の後に辞書のファイルを消しても変換は動いた。MEMFS は mmap のたびにヒープへ写すので、ヒープは約 21MB になった。「きょうはいいてんきだね」の変換、文節の伸び縮み、確定の結果は、vime (ネイティブ) と Node とヘッドレスの Chromium で一致した。10 文の比較では、文節の区切り・第一候補・候補の集合が 33 文節すべてで一致し、同点の候補の並びだけが 3 文節で違った。違いは libc の qsort の実装の差だった。Chromium で、初期化は合わせて約 30ms、10 文字の変換は中央値 1.2ms、伸び縮みは 0.3ms だった。57 文字の読みの変換は Node で 8.9ms だった。emscripten の `getpwuid` は NULL を返すので HOME は環境変数から決まり、`XDG_CONFIG_HOME` を指定すると学習はその下の `anthy/` に書かれた。学習のファイルを取り出して新しいインスタンスに書き戻すと、確定した候補が先頭に出た。変換だけでも学習のファイルに追記された。ファイルのロックは何もせずに成功を返すので、タブをまたいだ排他は無い
 - 結論: 成功基準 4 つを満たした。ライブラリは LGPL 2.1 以降で、辞書は GPL の alt-cannadic などを元にしているので、辞書は同梱せずに Mac のものを配る
 - 推奨アプローチ: 変換のライブラリを WASM にしてリポジトリに入れ、辞書はサーバーが Mac の anthy-unicode の辞書を配る。Anthy はメインスレッドから同期に呼ぶ。学習はファイルを取り出してサーバーに保存し、読み込みのときに書き戻す (`features/prompt-ime.md`)
-
 
 ### anthy-private-dic — verified (confidence 0.8)
 - 検証日: 2026-12-09
@@ -1111,6 +970,30 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 結論: どちらのエージェントでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
 - 推奨アプローチ: 題名は sukuna の中だけで持ち、エージェント側には書き込まない (`features/conversation.md`「エージェント側の題名」)
 
+### Claude Agent SDK の Ollama Cloud 用の接続設定
+
+- [Ollama の案内](https://docs.ollama.com/integrations/claude-code) と [1214 版のモデル情報](https://ollama.com/library/deepseek-v4.1-flash:1214-cloud) を使う。直結で指定する名前は `deepseek-v4.1-flash:1214`。公開カタログの `capabilities` に `tools` を含む。
+- Claude Agent SDK 0.3.332 の接続先に模擬サーバーを使い、ダミーの認証情報で確認した。Claude の設定ファイルに別の接続先とキーがあると、環境変数3つだけではそちらに届いた。`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` を加えると指定先の `/v1/messages` に届いた。Bearer だけが送られ、モデル ID は指定したものと一致した。
+- 検証日: 2026-12-18
+- 同じ SDK から Ollama Cloud の 1214 版に接続した。ツールを 2 回使う回答、停止と再開を確認した。隔離した現行の sukuna でも、環境変数で接続先を指定し、会話と Explore の子の応答を確認した。設定画面から切り替える動作は実装後に検証する。
+
+#### 子が AI を 2 回呼んだときのトークン数
+
+SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID で照合した。
+
+| 試行 | 終了通知 | 途中の `assistant` を集計した値 | 保存後の 1 回目と 2 回目 | 合計 |
+| --- | ---: | ---: | --- | ---: |
+| 1 | 2,107 | 3,651 | 2,074 と 2,107 | 4,181 |
+| 2 | 2,074 | 3,605 | 2,041 と 2,074 | 4,115 |
+
+- 終了通知は最後の呼び出しだけを示した。途中の `assistant.message.usage` は各呼び出しの開始時点の値で、出力を含まなかった。
+- `getSubagentMessages` に親のセッション ID と子の `task_id` を渡した。終了直後に最初の発言しか返らなかった試行でも、読み直すと 2 件の確定値を取得できた。
+- 会話の `result.usage` は主の番の分である。子を含む `result.modelUsage` を主の分として足すと、子を重ねて数えてしまう。保存と集計の規則は `features/runtime.md`「サブエージェントの記録」に従う。
+
+## dsh の実測記録
+
+以下は保存済みデータの由来を示す。現行の選択肢や起動方法には含めない。
+
 ### dsh-acp — verified (confidence 0.8)
 - 検証日: 2026-12-16
 - 観測した事実: DeepSeek Harness 0.2.2-rc.3 (開発者の fork の手元の clone) を `--profile acp` で起動し、DGX Spark の `DeepSeek-V4.1-Flash-1017` で確かめた。確かめたことは次のとおりである
@@ -1124,13 +1007,11 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - 既定の接続先: ACP の設定の行に接続先だけを書き、モデルを書かないと `session/new` が失敗した。何も書かなければ、DeepSeek 公式のキーが無くても `session/new` は成功した。そのときの `configOptions` には、キーのある接続先 (DGX Spark) のグループと、dsh が既定の接続先 (`deepseek-official`) を現在の値として足した 1 件 (`name` はモデルの名前のまま) だけが並んだ
   - 1 回きりの呼び出し: `--profile headless --json` が JSON Lines で `final` の本文と `step_end` の `usage` を返した。ツールは外れておらず、入力は約 6,600 トークンだった
 - 結論: sukuna の会話に要る操作は、ACP でそろう。選択式の質問、書きかけの文、料金、会話の分岐、発言の手前からの作り直しは ACP に無い
-- 推奨アプローチ: `features/deepseek-harness.md` のとおり、会話の実行ごとに `--profile acp` のプロセスを起動し、設定の層とアプリのツールの MCP サーバーを渡す。接続先の定義は開発者の `~/.dsh` に任せる
 
 ### dsh-skill-dirs — verified (confidence 0.8)
 - 検証日: 2026-12-17
 - 観測した事実: DeepSeek Harness 0.2.2-rc.3 と DGX Spark の `DeepSeek-V4.1-Flash-1017` を使った。ハーネスの `dsh/skills` と一時ホームの `.agents/skills` に、異なる確認番号を返す同名のスキルを置いた。ランナーの候補にはハーネス側の説明が出た。プリセットの層も渡した ACP の会話で `/dev-triage` を送ると、ハーネス側の確認番号が返った
 - 結論: `customSkillDirs` のスキルを名前で呼び出せる。`~/.agents/skills` の同名のスキルより優先される
-- 推奨アプローチ: `features/deepseek-harness.md`「ハーネスの渡し方」に従って版ごとのディレクトリを渡す
 
 ### dsh-ollama-cloud-tools — verified (confidence 0.8)
 - 検証日: 2026-12-17
@@ -1139,7 +1020,6 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - `https://ollama.com/v1/responses` への 3 回の要求はすべて HTTP 200 だった。2 回目の要求には読み取りの結果が、3 回目には読み取りと書き込みの結果が `function_call_output` として入った
   - 最後の返答には確認用の文字列と、`write` が返した `Created file` が含まれた。`session/prompt` は `end_turn` で終わった
 - 結論: `beam` は Responses 形式でツールを 2 回続けて呼び、両方の結果を使って返答できた
-- 推奨アプローチ: `features/deepseek-harness.md`「API プロバイダーとモデルの写し方」に従い、開発者が接続先を定義していなければ組み込みの定義を使う
 
 ### dsh-permission-modes — verified (confidence 0.8)
 - 検証日: 2026-12-17
@@ -1147,7 +1027,6 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - `read-only` では、書き込みを断られたら昇格を求め、開発者が拒否したら別の方法を試さないよう AI に指示した。`write` が失敗し、AI が昇格を求めると `session/request_permission` が届いた。ランナーで拒否すると再試行も失敗し、ファイルはできなかった
   - `workspace-write` では `pwd` の実行とファイルの読み取り、編集が確認なしで成功した。会話には編集前後の差分が残った
 - 結論: 書き込みの確認が出るのは、サンドボックスが操作を断り、AI が改めて許可を求めたときである
-- 推奨アプローチ: `default` は `read-only` に、`acceptEdits` は `workspace-write` に対応させる
 
 ### dsh-presets — verified (confidence 0.8)
 - 検証日: 2026-12-16
@@ -1158,4 +1037,3 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - プリセットにツールの行を並べてもツールは絞れず、子は親と同じツールを持った
   - `system-prompt` の行を上書きすると、同じ行の設定がまるごと置き換わった。`personaSuffix` だけを渡すと `personaPrefix` が消えた
 - 結論: ACP の dsh でも、プリセットとして渡したサブエージェントを名前で起動できる。ツールは親と同じになる
-- 推奨アプローチ: ハーネスが生成する `dsh/presets.patch.yml` を `--patch` で渡す。使ってよい操作はサブエージェントの定義の本文に書く (ハーネスの決定)

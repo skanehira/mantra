@@ -20,7 +20,7 @@
 **主な決まり**:
 
 - 開発者が始めた Sukuna の会話と、Sukuna が動く端末に保存された CLI の対話履歴を探せる。
-- CLI の会話を開くと、元と同じエージェントで続きを送れる。
+- CLI の会話を開くと、元と同じエージェントで続きを送れる。Claude Code の接続先はデフォルトで始める。
 - CLI の会話で使っていた worktree が消えたら、同じパスに作り直す。復元できなければ、そのプロジェクトに新しい worktree を作る。
 - 別の作業ディレクトリで続けるときは、再開後の最初の指示に作業場所の変更を添えて AI に伝える。
 
@@ -187,7 +187,7 @@ CLI の候補を決めたら、保存済みの発言を引き継いだ Sukuna �
 - プロジェクト・エージェント・元のセッション識別子の組に、有効な引き継ぎの記録を 1 件持つ。失敗した試行と削除済みの会話の記録は、有効な引き継ぎから外す。分岐を要求する前に、その試行の識別子と進行中の状態を保存する。重複した要求はランナーでまとめる。分岐先の識別子を受け取ったら先に記録し、再試行では同じ分岐先を使う。処理が再起動し、決着した記録が無ければ成否不明として扱う。会話と発言を確定するまでは、会話一覧に出さない。
 - 分岐の成否が分からず識別子も取得できなかったときは、「分岐の結果を確認できませんでした」を出す。自動で分岐を作り直さない。「もう一度分岐する」で送る要求に、不明になった試行の識別子を含める。ランナーは、保存した同じ試行が成否不明のときだけ、その試行を失敗にして新しい試行の行を同時に作る。その行で新たに分岐する。通常の再送やランナー再起動でも、この規則を使う。
 - 取り込んだ会話を削除するときは、元の CLI 履歴からその会話への関連も同時に外す。元の履歴が残っていれば、改めて Sukuna で開ける。Sukuna の分岐先だと把握できた識別子は、CLI の新しい候補から除く。
-- 選んだ CLI のエージェントを会話のエージェントにする。会話の登録処理にエージェントを明示して保存する。モデルと許可の扱いは、通常の会話で再開するときの規則を使う。
+- 選んだ CLI のエージェントを会話に保存する。Claude Code ならプロジェクトの接続先を問わず `default`、Codex なら `null` で始める。会話のモデル指定はどちらも空にする。次の指示に使うモデルは `features/agent.md`「エージェントとモデルの選び方」に従い、許可は通常の会話と同じに扱う。
 - CLI の会話から引き継いだ既存の worktree は、会話を閉じたり削除したりしても残す。その扱いは worktree 自体に保存する。別の Sukuna の会話が最後に閉じられた場合も残す。
 - 引き継ぎに使う worktree は、閉じる操作と同じ排他で確保する。排他を取った後もその checkout が存在し、同じ Git 管理領域に属するか確かめる。既存 worktree の保護と会話の保存は、同じトランザクションで確定する。引き継ぎの完了か失敗まで排他を持つ。
 - Codex の固定版の `thread/fork` と `thread/resume` に `dynamicTools` は無い。CLI 由来の Codex の会話では、ランナーが登録する会話ごとの MCP 経由で Sukuna のツールを使えるようにする。「Codex で計画のツールを渡す」で使う一時接続と取り消しを再利用する。ツールの登録先、指示に書く名前、会話の記録と許可の扱いは `features/agent.md`「アプリのツール」に従う。
@@ -248,7 +248,7 @@ URL の `:source` には `claude` または `codex` を渡す。`:sessionId` は
 | モーダルへのコマンド登録、現在のプロジェクトの判定 | UI | `src/front/lib/conversation/workspace.tsx` | 足す |
 | 既存の API の読み取りを使う | API クライアント | `src/front/lib/lifecycle/api.ts`、`src/front/lib/conversation/api.ts` | 足す |
 | CLI の候補・履歴・引き継ぎの API とランナーへの中継 | API ハンドラ、IPC | `src/server/modules/conversation/adapter/http.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
-| CLI 履歴の取得、所属と作業場所の照合、引き継ぎの処理 | ユースケース | `src/runner/modules/conversation/usecase/import-cli-session.ts`、`src/runner/modules/conversation/usecase/prepare-cli-worktree.ts` | 作る |
+| CLI 履歴の取得、所属と作業場所の照合、引き継ぎ先の接続先とモデル指定の初期化 | ユースケース | `src/runner/modules/conversation/usecase/import-cli-session.ts`、`src/runner/modules/conversation/usecase/prepare-cli-worktree.ts` | 作る |
 | CLI 引き継ぎのモーダルの遷移 | UI | `src/front/lib/conversation/import-cli-transition.ts` | 作る |
 | CLI 履歴の一覧・記録・分岐と MCP の登録 | ランナーのアダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 引き継ぎの試行と作業場所の予約、会話と発言の書き込み、削除との連動 | ランナー、サーバー、共有 | `src/shared/db/schema.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/adapter/lifecycle-repository.ts` | 足す |
@@ -269,6 +269,7 @@ URL の `:source` には `claude` または `codex` を渡す。`:sessionId` は
 9. **自動で進むこと**: 状態機械の表で決めた。
 10. **端末と画面をまたぐこと**: モーダルの状態は開いたタブの中だけで持つ。
 11. **並びと数え方**: 「候補を絞り込む」に従う。
+12. **既存への波及**: CLI から取り込んだ会話をもう一度開いても、接続先やモデル指定を初期化し直さない。
 
 ## テスト方針
 
