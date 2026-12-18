@@ -75,6 +75,9 @@ it.each([
 
 it("default_agent のキーが無ければ、解除していないプロジェクトのいちばん多い保存したエージェントで、会話のエージェントを決める", () => {
   database.sqlite.exec(
+    "DELETE FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+  );
+  database.sqlite.exec(
     "INSERT INTO projects (id,name,path,default_branch,workspace_id,agent) VALUES ('codex','codex','/codex','main','w','codex'), ('removed-claude','removed-claude','/rc','main','w','claude')",
   );
   database.sqlite.exec("UPDATE projects SET removed_at = 1 WHERE id = 'removed-claude'");

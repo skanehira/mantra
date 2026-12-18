@@ -1,4 +1,4 @@
-import { ok, err, type Result } from "neverthrow";
+import { ok, type Result } from "neverthrow";
 import type { unavailableRunnerError } from "../../../../shared/ipc";
 import { defaultLeader } from "../../../../shared/settings/key-notation";
 import { keymapSchema } from "../../../../shared/settings/keymap-schema";
@@ -27,12 +27,10 @@ export function readHarness(values: Map<string, unknown>): Settings["harness"] {
 export async function getSettings(
   deps: SettingsDependencies,
 ): Promise<Result<Settings, typeof unavailableRunnerError>> {
-  const [items, vapidPublicKey, dsh] = await Promise.all([
+  const [items, vapidPublicKey] = await Promise.all([
     deps.listBackups(),
     deps.readVapidPublicKey(),
-    deps.dshStatus(),
   ]);
-  if (dsh.isErr()) return err(dsh.error);
   const values = deps.readValues();
   return ok({
     keymap: readKeymap(values.get("keymap")),
@@ -49,7 +47,6 @@ export async function getSettings(
     push: { vapidPublicKey },
     defaultAgent: deps.defaultAgent(),
     harness: readHarness(values),
-    dsh: dsh.value,
     improvement: readImprovement(deps),
   });
 }

@@ -1,5 +1,4 @@
-import { agentModelsSchema } from "../../../shared/agent";
-import { dshStatusSchema } from "../../../shared/settings/settings-schema";
+import { agentModelsSchema, type Agent, type ApiProvider } from "../../../shared/agent";
 import type { ConversationApi, MessageResult } from "./types";
 import {
   conversationCommandsSchema,
@@ -8,6 +7,7 @@ import {
   deliveredMessageRetractableHeader,
 } from "../../../shared/conversation/api";
 import { filesResponseSchema } from "../../../shared/files";
+import { projectSettingsSchema } from "../../../shared/api/project";
 
 export class ConversationApiError extends Error {
   status: number;
@@ -73,11 +73,16 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
         projectId,
         workspace: { kind: worktree ? "new_worktree" : "project" },
       }),
-    dshReady: async () =>
-      dshStatusSchema.parse((await request<{ dsh: unknown }>("/settings")).dsh).status === "ready",
-    dshModels: async () => agentModelsSchema.parse(await request("/agents/dsh/models")),
-    switchAgent: (id, agent, expectedRevision, apiProvider) =>
-      request(`${path(id)}/agent`, "PUT", { agent, expectedRevision, apiProvider }),
+    models: async (agent: Agent, apiProvider?: ApiProvider) =>
+      agentModelsSchema.parse(
+        await request(
+          `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`,
+        ),
+      ),
+    projectSettings: async (projectId: string) =>
+      projectSettingsSchema.parse(await request(`/projects/${encodeURIComponent(projectId)}`)),
+    switchAgent: (id, agent, expectedRevision, apiProvider, modelOverride) =>
+      request(`${path(id)}/agent`, "PUT", { agent, expectedRevision, apiProvider, modelOverride }),
     renameTitle: (id, title) => request(`${path(id)}/title`, "PUT", { title }),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {

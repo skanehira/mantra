@@ -12,8 +12,9 @@ const project: ProjectSettings = {
   agent: "claude",
   apiProvider: null,
   model: "opus",
+  modelApiProvider: "default",
   resolvedAgent: "claude",
-  resolvedApiProvider: null,
+  resolvedApiProvider: "default",
   resolvedModel: "opus",
   permissionMode: "bypassPermissions",
   settingsRevision: 0,
@@ -21,6 +22,21 @@ const project: ProjectSettings = {
 };
 const choices = (entries: [string, string][]) =>
   entries.map(([value, label]) => ({ value, label }));
+const available = [
+  { id: "default" as const, available: true },
+  { id: "ollama-cloud" as const, available: true },
+];
+const fieldOf = (
+  key: string,
+  settings: ProjectSettings = project,
+  models?: Parameters<typeof projectField>[2],
+) =>
+  projectField(
+    projectSettings.find((entry) => entry.key === key)!,
+    settings,
+    models,
+    available,
+  );
 
 describe("設定の項目の値の欄", () => {
   it.each<{
@@ -34,14 +50,11 @@ describe("設定の項目の値の欄", () => {
       label: "エージェント",
       definition: {
         type: "choice",
-        options: [
-          ...choices([
-            ["inherit", "全体の設定と同じ (Claude Code)"],
-            ["claude", "Claude Code"],
-            ["codex", "Codex"],
-          ]),
-          { value: "dsh", label: "DeepSeek Harness", disabled: true },
-        ],
+        options: choices([
+          ["inherit", "全体の設定と同じ (Claude Code)"],
+          ["claude", "Claude Code"],
+          ["codex", "Codex"],
+        ]),
         editable: true,
       },
       shown: "Claude Code",
@@ -49,12 +62,26 @@ describe("設定の項目の値の欄", () => {
       sent: { agent: null },
     },
     {
+      label: "API プロバイダー",
+      definition: {
+        type: "choice",
+        options: [
+          { value: "inherit", label: "全体の設定と同じ (デフォルト)" },
+          { value: "default", label: "デフォルト" },
+          { value: "ollama-cloud", label: "Ollama Cloud" },
+        ],
+        editable: true,
+      },
+      shown: "全体の設定と同じ (デフォルト)",
+      write: "inherit",
+      sent: { apiProvider: null },
+    },
+    {
       label: "モデル",
       definition: {
         type: "choice",
         options: choices([
-          ["inherit", "全体の設定と同じ"],
-          ["", "Claude Code の既定"],
+          ["inherit", "全体の設定と同じ (opus)"],
           ["opus", "opus"],
           ["sonnet", "sonnet"],
           ["haiku", "haiku"],
@@ -62,7 +89,7 @@ describe("設定の項目の値の欄", () => {
         editable: true,
       },
       shown: "opus",
-      write: "",
+      write: "inherit",
       sent: { model: null },
     },
     {
@@ -105,101 +132,144 @@ describe("設定の項目の値の欄", () => {
     "$label の欄の定義と、書いた値から API に送る値",
     ({ label, definition, shown, write, sent }) => {
       const setting = projectSettings.find(
-        (entry) => projectField(entry, project).label === label,
+        (entry) => projectField(entry, project, undefined, available).label === label,
       )!;
-      const { name, value: _value, ...field } = projectField(setting, project);
+      const {
+        name,
+        value: _value,
+        ...field
+      } = projectField(setting, project, undefined, available);
 
       expect(field).toEqual({ label, ...definition });
-      expect(displayValue(projectField(setting, project))).toBe(shown);
+      expect(displayValue(projectField(setting, project, undefined, available))).toBe(shown);
       expect(projectPatch(name, write)).toEqual(sent === null ? null : { id: "p1", patch: sent });
     },
   );
 
-  it("エージェントと API プロバイダーを変えると、組み合わせの合う値をまとめて送る", () => {
+  it("エージェントや接続先を替えるときは、その項目だけを送り、後始末はサーバーに任せる", () => {
     expect(projectPatch("project.p1.agent", "codex")).toEqual({
       id: "p1",
-      patch: { agent: "codex", model: null, apiProvider: null },
+      patch: { agent: "codex" },
     });
-    expect(projectPatch("project.p1.agent", "dsh")).toEqual({
+    expect(projectPatch("project.p1.apiProvider", "ollama-cloud")).toEqual({
       id: "p1",
-      patch: { agent: "dsh", model: null },
+      patch: { apiProvider: "ollama-cloud" },
     });
     expect(projectPatch("project.p1.apiProvider", "inherit")).toEqual({
       id: "p1",
-      patch: { apiProvider: null, model: null },
-    });
-    expect(projectPatch("project.p1.apiProvider", "spark")).toEqual({
-      id: "p1",
-      patch: { apiProvider: "spark", model: null },
+      patch: { apiProvider: null },
     });
   });
 
-  it("エージェント・API プロバイダー・モデルが「全体の設定と同じ」のプロジェクトでは、欄に「全体の設定と同じ」を出す", () => {
+  it("エージェント・API プロバイダー・モデルが「全体の設定と同じ」のプロジェクトでは、実際に使う値を添えて出す", () => {
     const inherited: ProjectSettings = {
       ...project,
       agent: null,
       apiProvider: null,
       model: null,
+      modelApiProvider: null,
       resolvedAgent: "claude",
-      resolvedApiProvider: null,
-      resolvedModel: null,
+      resolvedApiProvider: "ollama-cloud",
+      resolvedModel: "deepseek-v4.1-flash:1214",
     };
-    const dshInherited: ProjectSettings = {
-      ...inherited,
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "spark",
-    };
-    const value = (settings: ProjectSettings, key: string) =>
-      displayValue(
-        projectField(
-          projectSettings.find((entry) => entry.key === key)!,
-          settings,
-        ),
-      );
     expect([
-      value(inherited, "agent"),
-      value(dshInherited, "agent"),
-      value(inherited, "model"),
-      value(dshInherited, "apiProvider"),
+      displayValue(fieldOf("agent", inherited)),
+      displayValue(fieldOf("apiProvider", inherited)),
+      displayValue(fieldOf("model", inherited)),
+      displayValue(
+        fieldOf("model", {
+          ...inherited,
+          resolvedApiProvider: "default",
+          resolvedModel: null,
+        }),
+      ),
     ]).toEqual([
       "全体の設定と同じ (Claude Code)",
-      "全体の設定と同じ (DeepSeek Harness)",
-      "全体の設定と同じ",
-      "全体の設定と同じ",
+      "全体の設定と同じ (Ollama Cloud)",
+      "全体の設定と同じ (deepseek-v4.1-flash:1214)",
+      "全体の設定と同じ (Claude Code の既定)",
     ]);
   });
 
-  it("Claude Code でないエージェントでは、API プロバイダーの欄は求めた接続先を読み取り専用で出す", () => {
+  it("Codex のプロジェクトでは API プロバイダーを OpenAI の読み取り専用で出し、モデルは Codex の候補を出す", () => {
     const codex: ProjectSettings = {
       ...project,
       agent: "codex",
+      apiProvider: null,
+      model: "gpt-x",
+      modelApiProvider: null,
       resolvedAgent: "codex",
       resolvedApiProvider: null,
+      resolvedModel: "gpt-x",
     };
-    const setting = projectSettings.find((entry) => entry.key === "apiProvider")!;
-    const field = projectField(setting, codex);
-    expect({ editable: field.editable, type: field.type }).toEqual({
+    const provider = fieldOf("apiProvider", codex);
+    expect({ editable: provider.editable, type: provider.type }).toEqual({
       editable: false,
       type: "text",
     });
-    expect(displayValue(field)).toBe("OpenAI");
+    expect(displayValue(provider)).toBe("OpenAI");
+    const model = projectField(
+      projectSettings.find((entry) => entry.key === "model")!,
+      codex,
+      [{ id: "gpt-y", displayName: "GPT Y", isDefault: true, apiProvider: null }],
+      available,
+    );
+    expect(model.options).toEqual([
+      { value: "inherit", label: "全体の設定と同じ (gpt-x)" },
+      { value: "gpt-y", label: "GPT Y" },
+      { value: "gpt-x", label: "gpt-x (新しい選択には使えません)", disabled: true },
+    ]);
+    expect(model.value).toBe("gpt-x");
   });
 
-  it("DeepSeek Harness では、API プロバイダーに「全体の設定と同じ」を先頭に置く", () => {
-    const dsh: ProjectSettings = {
+  it("Claude Code の API プロバイダーは利用可否で Ollama Cloud を無効にし、モデルは選んだ接続先の候補だけを出す", () => {
+    const cloud: ProjectSettings = {
       ...project,
-      agent: "dsh",
-      resolvedAgent: "dsh",
-      resolvedApiProvider: "spark",
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "sonnet",
+      modelApiProvider: "default",
+      resolvedAgent: "claude",
+      resolvedApiProvider: "ollama-cloud",
+      resolvedModel: "deepseek-v4.1-flash:1214",
     };
-    const setting = projectSettings.find((entry) => entry.key === "apiProvider")!;
-    const field = projectField(setting, dsh);
-    expect(field.options?.map(({ value, label }) => ({ value, label }))).toEqual([
-      { value: "inherit", label: "全体の設定と同じ" },
-      { value: "spark", label: "DGX Spark" },
-      { value: "ollama-cloud", label: "Ollama Cloud" },
-      { value: "deepseek-cloud", label: "DeepSeek Cloud" },
+    const provider = projectField(
+      projectSettings.find((entry) => entry.key === "apiProvider")!,
+      cloud,
+      undefined,
+      [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: false },
+      ],
+    );
+    expect(provider.options).toEqual([
+      { value: "inherit", label: "全体の設定と同じ (Ollama Cloud)" },
+      { value: "default", label: "デフォルト" },
+      { value: "ollama-cloud", label: "Ollama Cloud", disabled: true },
     ]);
-    expect(displayValue(field)).toBe("全体の設定と同じ");
+    const model = fieldOf("model", cloud, [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud",
+      },
+    ]);
+    expect(model.value).toBe("inherit");
+    expect(model.options).toEqual([
+      {
+        value: "inherit",
+        label: "全体の設定と同じ (deepseek-v4.1-flash:1214)",
+      },
+      {
+        value: "deepseek-v4.1-flash:1214",
+        label: "deepseek-v4.1-flash:1214 (既定)",
+      },
+    ]);
+    const fallback = fieldOf("model", cloud);
+    expect(fallback.options?.map(({ value }) => value)).toEqual([
+      "inherit",
+      "deepseek-v4.1-flash:1214",
+    ]);
   });
 });

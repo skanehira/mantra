@@ -8,7 +8,12 @@ import type { MessageDependencies, MessageRetractionReads } from "../domain/mess
 
 export function createMessageRetractionReads(sqlite: Database.Database): MessageRetractionReads {
   const clientMatches = `EXISTS (SELECT 1 FROM json_each(event.payload, '$.client_ids') WHERE value = ?)`;
-  const blockedTypes = ["agent_changed", ...assistantResponseEventTypes];
+  const blockedTypes = [
+    "agent_changed",
+    "api_provider_changed",
+    "model_changed",
+    ...assistantResponseEventTypes,
+  ];
   const byReceipt = sqlite.prepare(`
     SELECT COALESCE(
       (SELECT json_extract(receipt.value, '$.received_at')

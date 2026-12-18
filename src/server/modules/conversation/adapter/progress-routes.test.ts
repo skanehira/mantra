@@ -17,7 +17,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import { conversations, conversationEvents } from "../../../../shared/db/schema";
+import { conversations, conversationEvents, projects } from "../../../../shared/db/schema";
 import { createProgressRepository } from "./progress-repository";
 import { progressResponseSchema } from "../../../../shared/progress/schema";
 import { startRunnerApp } from "../../../../runner/app";
@@ -2060,6 +2060,62 @@ it("概要と報告を作る入力には、最新の報告の先頭 1 KiB だけ
             ?.split("\n\n")[0],
       )
       .toBe("a".repeat(1024));
+  } finally {
+    await runner.shutdown();
+  }
+});
+
+it("Ollama Cloud の会話の定期レポートには、その会話の接続先とモデルを使う", async () => {
+  const clock = new ManualClock(10_000);
+  database.db
+    .insert(projects)
+    .values({
+      id: "ollama-project",
+      workspaceId: "w",
+      name: "ollama",
+      path: home,
+      defaultBranch: "main",
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "qwen3:cloud",
+      modelApiProvider: "ollama-cloud",
+    })
+    .run();
+  const agent = new ScriptedAgent({
+    rules: [{ match: "^依頼$", steps: [{ text: "調査した" }, { end: "success" }] }],
+    completions: [
+      { purpose: "timeline_report", match: "今回の作業記録", text: reportReply("報告") },
+    ],
+  });
+  const complete = vi.spyOn(agent, "complete");
+  const runner = await startRunnerApp({
+    database,
+    agent,
+    clock,
+    environment: testEnvironment(home),
+    log: () => {},
+  });
+  try {
+    const { conversationId: id } = (
+      await runner.runtime.start({
+        projectId: "ollama-project",
+        kind: "chat",
+        title: "レポート",
+        cwd: home,
+      })
+    )._unsafeUnwrap();
+    (
+      await runner.runtime.send(id, { text: "依頼", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
+    await clock.advance(180_000);
+    const request = complete.mock.calls.find(([entry]) => entry.purpose === "timeline_report");
+    expect(request?.[0]).toMatchObject({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      selectedModel: "qwen3:cloud",
+      purpose: "timeline_report",
+    });
   } finally {
     await runner.shutdown();
   }

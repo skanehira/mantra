@@ -164,6 +164,7 @@ export function createConversationRoutes(
       {
         agent: input.data.agent,
         api_provider: input.data.apiProvider,
+        model_override: input.data.modelOverride,
         expected_revision: input.data.expectedRevision,
       },
       { missingRouteMessage: updateAgentRunner },
@@ -185,6 +186,7 @@ export function createConversationRoutes(
     return c.json({
       agent: reply.data.agent,
       apiProvider: reply.data.api_provider,
+      modelOverride: reply.data.model_override,
       agentRevision: reply.data.agent_revision,
     });
   });

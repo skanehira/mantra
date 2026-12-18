@@ -3,11 +3,12 @@ import type {
   UsageWindow,
   UsageWindowsResponse,
 } from "../../../shared/status-line";
-import type { Agent } from "../../../shared/agent";
+import { providerName, type Agent, type ApiProvider } from "../../../shared/agent";
 
 export type StatusLineInput = UsageWindowsResponse & {
   conversation: PublicStatusLine | null;
   conversationAgent?: Agent;
+  conversationApiProvider?: ApiProvider | null;
   now: number;
   timeZone?: string;
 };
@@ -21,8 +22,6 @@ function duration(ms: number): string {
   if (seconds >= 60) return `${Math.floor(seconds / 60)}m${pad(seconds % 60)}s`;
   return `${seconds}s`;
 }
-
-const cost = (usd: number) => (usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 
 function resetTime(at: number, timeZone: string | undefined): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -52,11 +51,20 @@ function usageWindow(
   return [`${label}:${Math.floor(window.percent)}%${reset}`];
 }
 
-function model(values: PublicStatusLine): string {
+function model(
+  values: PublicStatusLine,
+  agent: Agent | undefined,
+  apiProvider: ApiProvider | null | undefined,
+): string {
   const name = values.model?.split(" (")[0] ?? "";
-  return [name, values.effort ?? "", values.thinking ? "think" : "", values.fast ? "fast" : ""]
-    .filter((part) => part !== "")
-    .join(", ");
+  const rest = [
+    values.effort ?? "",
+    values.thinking ? "think" : "",
+    values.fast ? "fast" : "",
+  ].filter((part) => part !== "");
+  if (name === "") return rest.join(", ");
+  const provider = providerName(agent ?? "claude", apiProvider ?? "default");
+  return [`${provider} / ${name}`, ...rest].join(", ");
 }
 
 export type StatusLineElement = { name: string; value: string };
@@ -64,31 +72,36 @@ export type StatusLineElement = { name: string; value: string };
 export function statusLineElements({
   conversation,
   conversationAgent,
+  conversationApiProvider,
   windows,
   agents,
   now,
   timeZone,
 }: StatusLineInput): StatusLineElement[] {
+  const ollamaCloud =
+    conversation !== null &&
+    conversationAgent === "claude" &&
+    (conversationApiProvider ?? "default") === "ollama-cloud";
   const shown = conversationAgent ? [conversationAgent] : agents;
-  const usage = shown.flatMap((agent): StatusLineElement[] => {
-    if (agent === "dsh") return [];
-    const reading = windows[agent];
-    if (!reading) return [];
-    const formatted = [
-      ...usageWindow("5h", reading.fiveHour, now, timeZone),
-      ...usageWindow("7d", reading.sevenDay, now, timeZone),
-    ].join(", ");
-    if (!formatted) return [];
-    const showAgentName = agents.length > 1 || !agents.includes(agent);
-    return [{ name: "利用枠", value: showAgentName ? `${agent} ${formatted}` : formatted }];
-  });
+  const usage = ollamaCloud
+    ? []
+    : shown.flatMap((agent): StatusLineElement[] => {
+        const reading = windows[agent];
+        if (!reading) return [];
+        const formatted = [
+          ...usageWindow("5h", reading.fiveHour, now, timeZone),
+          ...usageWindow("7d", reading.sevenDay, now, timeZone),
+        ].join(", ");
+        if (!formatted) return [];
+        const showAgentName = agents.length > 1 || !agents.includes(agent);
+        return [{ name: "利用枠", value: showAgentName ? `${agent} ${formatted}` : formatted }];
+      });
   const elements = conversation
     ? [
         {
           name: "経過時間",
           value: conversation.apiDurationMs === null ? "" : duration(conversation.apiDurationMs),
         },
-        { name: "料金", value: conversation.costUsd === null ? "" : cost(conversation.costUsd) },
         {
           name: "コンテキスト",
           value:
@@ -97,7 +110,10 @@ export function statusLineElements({
               : `ctx:${Math.floor(conversation.contextPercent)}%`,
         },
         ...usage,
-        { name: "モデル", value: model(conversation) },
+        {
+          name: "モデル",
+          value: model(conversation, conversationAgent, conversationApiProvider),
+        },
         {
           name: "セッション",
           value: conversation.sessionId === null ? "" : `sid:${conversation.sessionId.slice(0, 8)}`,

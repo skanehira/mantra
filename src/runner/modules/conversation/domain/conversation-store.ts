@@ -26,6 +26,7 @@ export type Conversation = {
   title: string;
   agent: Agent;
   apiProvider: ApiProvider | null;
+  modelOverride?: string | null;
   sessionCwd?: string | null;
   sessionId: string | null;
   codexImportTools?: boolean;
@@ -126,7 +127,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
   handoffBoundary(
     id: string,
   ): { seq: number; type: "agent_changed" | "session_restarted" } | undefined;
-  setApiProvider(id: string, provider: ApiProvider): void;
+  setProviderAndModel(id: string, provider: ApiProvider | null, modelOverride: string | null): void;
   agentSwitchBlocked(id: string, liveWork: boolean): string | null;
   hasAgentTurn(id: string, revision: number): boolean;
   historyMessages(
@@ -134,14 +135,60 @@ export interface ConversationStore extends WorktreeRestoreStore {
     boundary?: number,
     direction?: "before" | "from",
   ): Iterable<import("../../../../shared/conversation/agent-handoff").HandoffMessage>;
-  resetForAgent(id: string, agent: Agent, provider: ApiProvider | null): void;
-  dshStatus(): import("../../../../shared/settings/settings-schema").DshStatus;
+  resetForAgent(
+    id: string,
+    agent: Agent,
+    provider: ApiProvider | null,
+    modelOverride: string | null,
+  ): void;
   projectOptions(id: string): {
     agent: Agent;
     apiProvider: ApiProvider | null;
     model: string | null;
     permissionMode: "bypassPermissions" | "acceptEdits" | "default";
   };
+  createSubagentUsage(row: {
+    conversationId: string;
+    startSeq: number;
+    endSeq: number;
+    apiProvider: ApiProvider | null;
+    usageByModel:
+      | {
+          model: string | null;
+          input_tokens: number;
+          output_tokens: number;
+          cache_creation_input_tokens: number;
+          cache_read_input_tokens: number;
+        }[]
+      | null;
+    sessionId: string | null;
+    cwd: string | null;
+    messageIds: string[] | null;
+  }): boolean;
+  saveSubagentUsageByModel(
+    conversationId: string,
+    startSeq: number,
+    endSeq: number,
+    usageByModel: {
+      model: string | null;
+      input_tokens: number;
+      output_tokens: number;
+      cache_creation_input_tokens: number;
+      cache_read_input_tokens: number;
+    }[],
+  ): boolean;
+  pendingSubagentUsage(): {
+    conversationId: string;
+    startSeq: number;
+    endSeq: number;
+    taskId: string;
+    apiProvider: ApiProvider | null;
+    sessionId: string;
+    cwd: string;
+    messageIds: string[];
+    endedAt: number;
+  }[];
+  abandonSubagentUsage(conversationId: string, startSeq: number): void;
   list(): Conversation[];
   create(conversation: Conversation): void;
   session(id: string, sessionId: string): void;

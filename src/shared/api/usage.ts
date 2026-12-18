@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentSchema } from "../agent";
+import { legacyAgentSchema } from "../agent";
 
 export const usagePurposeSchema = z.enum([
   "title",
@@ -16,8 +16,8 @@ export type UsagePurpose = z.infer<typeof usagePurposeSchema>;
 const totals = z.object({
   tokens5h: z.number(),
   tokens7d: z.number(),
-  costUsd7d: z.number().nullable(),
 });
+export const usageModelProviderSchema = z.enum(["default", "ollama-cloud", "openai"]).nullable();
 export const rateLimitReadingSchema = z.object({
   status: z.enum(["allowed", "allowed_warning", "rejected"]),
   resetsAt: z.number().nullable(),
@@ -32,12 +32,18 @@ export const usageResponseSchema = z.object({
     })
     .nullable(),
   now: z.number(),
+  models: z.array(
+    totals.extend({
+      provider: usageModelProviderSchema,
+      model: z.string().nullable(),
+    }),
+  ),
   agents: z.array(
     z.object({
-      agent: agentSchema,
+      agent: legacyAgentSchema.nullable(),
       total: totals,
       conversations: totals,
-      subagents: totals.extend({ costUsd7d: z.null() }),
+      subagents: totals,
       appCalls: totals.extend({
         purposes: z.array(totals.extend({ purpose: usagePurposeSchema })),
       }),

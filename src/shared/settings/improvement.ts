@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { type Agent } from "../agent";
 import { readHarnessRepository } from "./harness";
 
 export const improvementSettingsSchema = z.object({
@@ -36,10 +35,6 @@ export const initialImprovementState: ImprovementState = {
   lastError: null,
   progress: null,
 };
-
-export function improvementAgent(agent: Agent): Exclude<Agent, "dsh"> {
-  return agent === "dsh" ? "claude" : agent;
-}
 
 const validPaths = (value: string) =>
   value

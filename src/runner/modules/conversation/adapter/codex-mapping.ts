@@ -396,7 +396,8 @@ export class CodexOutput {
   private subagentTotals = new Map<string, CodexTokens>();
 
   recordSubagentUsage(threadId: string, total: CodexTokens): void {
-    if (this.tasks.has(threadId)) this.subagentTotals.set(threadId, total);
+    if (!this.tasks.has(threadId)) return;
+    this.subagentTotals.set(threadId, total);
   }
   private denials = 0;
 
@@ -430,11 +431,18 @@ export class CodexOutput {
     for (const taskId of ids) {
       if (!this.tasks.delete(taskId)) continue;
       this.finishedTasks.add(taskId);
-      const total = this.subagentTotals.get(taskId);
+      const recorded = this.subagentTotals.get(taskId);
       this.subagentTotals.delete(taskId);
       ended.push({
         kind: "subagent_ended",
-        ...(total && { tokens: { agent: "codex" as const, ...codexTokenUsage(total) } }),
+        ...(recorded && {
+          tokens: {
+            agent: "codex" as const,
+            apiProvider: null,
+            model: null,
+            ...codexTokenUsage(recorded),
+          },
+        }),
         uuid: `${itemId}:${taskId}:ended`,
         taskId,
         runId: null,
@@ -508,7 +516,7 @@ export class CodexOutput {
       kind: "turn_end",
       subtype: turn.status === "completed" ? "success" : "error_during_execution",
       usage: codexTokenUsage(usage),
-      costUsd: null,
+      model: this.model,
       durationMs,
       apiDurationMs: this.duration,
       contextWindows: this.contextWindow === null ? {} : { [this.model]: this.contextWindow },

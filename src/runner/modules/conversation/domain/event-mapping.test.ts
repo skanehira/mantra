@@ -53,7 +53,7 @@ describe("サブエージェントの記録の写し", () => {
         status: "failed",
         summary: "読めません",
         truncated: false,
-        usage: { total_tokens: 1200, tool_uses: 3, duration_ms: 4500 },
+        usage: { tool_uses: 3, duration_ms: 4500 },
       },
     });
   });

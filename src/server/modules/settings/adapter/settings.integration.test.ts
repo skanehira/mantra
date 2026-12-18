@@ -40,9 +40,8 @@ const initial = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
-  defaultAgent: { agent: "claude", apiProvider: null, model: null },
+  defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   harness: { repository: null, status: "none", current: null, error: null },
-  dsh: { path: null, status: "none", version: null },
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -253,6 +252,13 @@ describe("設定と配信", () => {
     const requests: string[] = [];
     const f = await fixture(undefined, (method, path) => {
       requests.push(`${method} ${path}`);
+      if (path === "/agents/codex/models")
+        return Promise.resolve(
+          Response.json({
+            models: [{ id: "gpt-6.2", displayName: "GPT", isDefault: true, apiProvider: null }],
+            apiProviders: [],
+          }),
+        );
       return Promise.resolve(new Response(null, { status: 204 }));
     });
     const ws = f.connect(f.owner);
@@ -652,9 +658,12 @@ describe("設定と配信", () => {
 
   it("全体の AI の設定の初期値は、default_agent のキーが無ければ保存したプロジェクトのエージェントの多い値にする", async () => {
     const f = await fixture();
+    f.database.sqlite.exec(
+      "DELETE FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+    );
     expect((await f.read()).defaultAgent).toEqual({
       agent: "claude",
-      apiProvider: null,
+      apiProvider: "default",
       model: null,
     });
     f.database.db
@@ -689,7 +698,7 @@ describe("設定と配信", () => {
     f.database.db.insert(settings).values({ key: "default_agent", value: "claude" }).run();
     expect((await f.read()).defaultAgent).toEqual({
       agent: "claude",
-      apiProvider: null,
+      apiProvider: "default",
       model: null,
     });
   });
@@ -698,6 +707,13 @@ describe("設定と配信", () => {
     const requests: string[] = [];
     const f = await fixture(undefined, (method, path) => {
       requests.push(`${method} ${path}`);
+      if (path === "/agents/codex/models")
+        return Promise.resolve(
+          Response.json({
+            models: [{ id: "gpt-6.2", displayName: "GPT", isDefault: true, apiProvider: null }],
+            apiProviders: [],
+          }),
+        );
       return Promise.resolve(new Response(null, { status: 204 }));
     });
     f.database.db
@@ -740,7 +756,7 @@ describe("設定と配信", () => {
       apiProvider: null,
       model: "gpt-6.2",
     });
-    expect(requests).toEqual([]);
+    expect(requests).toEqual(["GET /agents/codex/models"]);
     await waitForEvents(received, 2);
     expect(received.map(({ topic, type, payload }) => ({ topic, type, payload }))).toEqual([
       { topic: "app", type: "settings_changed", payload: {} },
@@ -768,11 +784,11 @@ describe("設定と配信", () => {
     const cases: [unknown, string][] = [
       [{ agent: "claude" }, "エージェント・API プロバイダー・モデルの値を確認してください。"],
       [
-        { agent: "codex", apiProvider: "spark", model: null },
+        { agent: "codex", apiProvider: "default", model: null },
         "エージェントと API プロバイダーの組み合わせを確認してください。",
       ],
       [
-        { agent: "claude", apiProvider: null, model: "gpt-6.2" },
+        { agent: "claude", apiProvider: "default", model: "gpt-6.2" },
         "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。",
       ],
       [
@@ -780,8 +796,8 @@ describe("設定と配信", () => {
         "Codex のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。",
       ],
       [
-        { agent: "dsh", apiProvider: "spark", model: null },
-        "DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。",
+        { agent: "claude", apiProvider: "ollama-cloud", model: null },
+        "Ollama Cloud のモデルを指定してください。",
       ],
     ];
     for (const [body, message] of cases) {

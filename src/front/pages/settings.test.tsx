@@ -32,8 +32,7 @@ const settingsSeed: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
-  defaultAgent: { agent: "claude", apiProvider: null, model: null },
-  dsh: { path: null, status: "none" as const, version: null },
+  defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   harness: noHarness,
   improvement: {
     enabled: true,
@@ -65,15 +64,13 @@ async function renderHarness(
   initial = noHarness,
   refreshHarness = vi.fn(async (_repository: string): Promise<Settings["harness"]> => initial),
   keymap: KeymapConfig = settingsSeed.keymap,
-  dsh: Settings["dsh"] = settingsSeed.dsh,
 ) {
   let harness = initial;
-  const load = vi.fn(async () => ({ ...settingsSeed, harness, keymap, dsh }));
+  const load = vi.fn(async () => ({ ...settingsSeed, harness, keymap }));
   const store = createSettingsStore({
     load,
     replace: async (entries) => ({ version: 1, entries }),
     refreshHarness,
-    saveDsh: async () => {},
     saveHarness: async (repository) => {
       await saveHarness(repository);
       harness = repository ? { ...ready, repository } : noHarness;
@@ -138,7 +135,6 @@ describe("ハーネスの 2 行", () => {
     const rows = (harness: string, version: string) => [
       `リポジトリ  ${harness}✎`,
       `ハーネスの版  ${version}`,
-      "置き場所  未設定✎未設定 (DeepSeek Harness を選べません)",
       "改善  動かす毎日 04:00 (最終: まだありません)",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
@@ -201,7 +197,6 @@ describe("ハーネスの手動更新", () => {
     expect(within(view.buffer()).getByRole("status").textContent).toBe("✓ すでに最新版です");
     expect(settingsRows().slice(1)).toEqual([
       "ハーネスの版  0.1.0 (40c3e04、時刻1 から使用)  更新する  ✓ すでに最新版です",
-      "置き場所  未設定✎未設定 (DeepSeek Harness を選べません)",
       "改善  動かす毎日 04:00 (最終: まだありません)",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
@@ -344,7 +339,6 @@ describe("ハーネスの手動更新", () => {
         load,
         replace,
         refreshHarness: async () => pending,
-        saveDsh: async () => {},
         saveHarness: async () => {},
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
@@ -576,7 +570,6 @@ describe("設定画面", () => {
       {
         load,
         replace,
-        saveDsh: async () => {},
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
         saveImprovement: async () => {},
@@ -604,8 +597,7 @@ describe("設定画面", () => {
         runningAiCount: 0,
         lastRestore: null,
         push: { vapidPublicKey: null },
-        defaultAgent: { agent: "claude", apiProvider: null, model: null },
-        dsh: { path: null, status: "none" as const, version: null },
+        defaultAgent: { agent: "claude", apiProvider: "default", model: null },
         harness: noHarness,
         improvement: {
           enabled: true,
@@ -629,7 +621,6 @@ describe("設定画面", () => {
         },
       }),
       replace: async (entries) => ({ version: 1, entries }),
-      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => noHarness,
       saveImprovement: async () => {},
@@ -643,7 +634,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(6, 8)).toEqual([
+      expect(settingsRows().slice(5, 7)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -677,7 +668,6 @@ describe("設定画面", () => {
         lastRestore: null,
         push: { vapidPublicKey: null },
         defaultAgent: { agent: "claude" as const, apiProvider: null, model: null },
-        dsh: { path: null, status: "none" as const, version: null },
         harness: noHarness,
         improvement: {
           enabled: true,
@@ -701,7 +691,6 @@ describe("設定画面", () => {
       const store = createSettingsStore({
         load,
         replace,
-        saveDsh: async () => {},
         saveHarness: async () => {},
         refreshHarness: async () => noHarness,
         saveImprovement: async () => {},
@@ -717,7 +706,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(6, 8)).toEqual([
+        expect(settingsRows().slice(5, 7)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -768,7 +757,6 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
   const store = createSettingsStore({
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
-    saveDsh: async () => {},
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
     saveImprovement: async () => {},
@@ -852,7 +840,6 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
   const store = createSettingsStore({
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
-    saveDsh: async () => {},
     saveHarness: async () => {},
     refreshHarness: async () => noHarness,
     saveImprovement: async () => {},
@@ -948,7 +935,6 @@ describe("改善の設定", () => {
       load: async () => ({ ...settingsSeed, improvement }),
       replace: async (entries) => ({ version: 1, entries }),
       refreshHarness: async () => noHarness,
-      saveDsh: async () => {},
       saveHarness: async () => {},
       saveImprovement,
       saveDefaultAgent: async () => {},
@@ -1020,23 +1006,3 @@ describe("改善の設定", () => {
     );
   });
 });
-
-it.each([
-  { status: "ready", version: "1.2.3", text: "使える (1.2.3)" },
-  {
-    status: "not_built",
-    version: null,
-    text: "ビルドされていません。/dsh で pnpm run build を実行してください。",
-  },
-  { status: "missing", version: null, text: "見つかりません: /dsh" },
-] as const)(
-  "全体タブで DeepSeek Harness が $status のとき、置き場所と状態を示す",
-  async ({ status, version, text }) => {
-    await renderHarness(async () => {}, undefined, undefined, undefined, {
-      path: "/dsh",
-      status,
-      version,
-    });
-    expect(screen.getByText(text).closest(".pr-row")?.textContent).toBe("置き場所  /dsh✎" + text);
-  },
-);

@@ -335,15 +335,22 @@ export class ConversationStore {
     if (seq <= this.contiguousSeq) return ineligible;
     return beforeRecord ? { kind: "open", seq, retractForMs } : pending;
   }
-  dshReady = () => this.api.dshReady();
-  dshModels = () => this.api.dshModels();
+  models = (agent: Agent, apiProvider?: ApiProvider) => this.api.models(agent, apiProvider);
+  projectSettings = (projectId: string) => this.api.projectSettings(projectId);
   async switchAgent(
     agent: Agent,
     expectedRevision: number,
     apiProvider: ApiProvider | null = null,
+    modelOverride: string | null = null,
   ): Promise<void> {
     try {
-      const saved = await this.api.switchAgent(this.id, agent, expectedRevision, apiProvider);
+      const saved = await this.api.switchAgent(
+        this.id,
+        agent,
+        expectedRevision,
+        apiProvider,
+        modelOverride,
+      );
       if (saved.agentRevision > this.agentRevision) {
         this.agentRevision = saved.agentRevision;
         this.emit();

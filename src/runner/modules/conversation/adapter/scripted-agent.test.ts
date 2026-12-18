@@ -86,7 +86,6 @@ describe("台本型の AI", () => {
           text: "summary",
           usage: { input: 3, output: 4, cacheCreation: 5, cacheRead: 6 },
           model: "model",
-          costUsd: 0.12,
         },
       ],
     });
@@ -112,6 +111,7 @@ describe("台本型の AI", () => {
     );
     expect(
       await agent.complete({
+        selectedModel: null,
         apiProvider: null,
         agent: "claude",
         model: "small",
@@ -124,7 +124,6 @@ describe("台本型の AI", () => {
       value: {
         text: "summary",
         model: "model",
-        costUsd: 0.12,
         usage: {
           inputTokens: 3,
           outputTokens: 4,
@@ -135,6 +134,7 @@ describe("台本型の AI", () => {
     });
     expect(
       await agent.complete({
+        selectedModel: null,
         apiProvider: null,
         agent: "claude",
         model: "small",
@@ -147,7 +147,6 @@ describe("台本型の AI", () => {
       value: {
         text: "short",
         model: null,
-        costUsd: null,
         usage: {
           inputTokens: 0,
           outputTokens: 0,
@@ -854,7 +853,6 @@ describe("ステータスラインの値の台本", () => {
           end: "success",
           values: {
             apiDurationMs: 397_000,
-            costUsd: 3.57,
             contextTokens: 152_000,
             contextWindow: 1_000_000,
             effort: "high",
@@ -878,9 +876,8 @@ describe("ステータスラインの値の台本", () => {
       { kind: "context_usage", model: "claude-opus-5-5", tokens: 152_000 },
       { kind: "effort", level: "high" },
       {
-        ...turnEnd("success"),
+        ...turnEnd("success", "claude-opus-5-5"),
         apiDurationMs: 397_000,
-        costUsd: 3.57,
         contextWindows: { "claude-opus-5-5": 1_000_000 },
       },
     ]);
@@ -911,7 +908,7 @@ describe("ステータスラインの値の台本", () => {
           cacheCreationInputTokens: 0,
           cacheReadInputTokens: 0,
         },
-        costUsd: 0,
+        model: "fake",
         durationMs: 0,
         apiDurationMs: 0,
         contextWindows: {},

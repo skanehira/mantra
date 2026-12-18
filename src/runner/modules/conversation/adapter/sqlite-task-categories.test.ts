@@ -16,6 +16,7 @@ import {
 import { ManualClock } from "../../../../test/manual-clock";
 import type { CompleteParams } from "../domain/agent-port";
 import {
+  classificationTargets,
   classifyIntervalMs,
   createTaskCategoryClassifier,
 } from "../usecase/classify-task-categories";
@@ -104,7 +105,8 @@ it("分類の無い完了したタスクを、起動のときと 10 分ごとに
     ],
     calls: ["調べる", "調べ直す"].map((title) => ({
       agent: "claude",
-      apiProvider: null,
+      apiProvider: "default",
+      selectedModel: null,
       model: "small",
       purpose: "task_category",
       title: "タスクの分類を振り分ける",
@@ -274,4 +276,60 @@ it("呼び出しに失敗すると何も保存せず、その回の残りの呼�
     calls: 1,
     rows: [],
   });
+});
+
+it("Ollama Cloud の会話のタスク分類には、その会話の接続先とモデルの個別指定を使う", async () => {
+  database.db
+    .update(conversations)
+    .set({ agent: "claude", apiProvider: "ollama-cloud", modelOverride: "qwen3:cloud" })
+    .run();
+  entry(1, [{ op: "add", id: "a", title: "調べる", status: "completed" }]);
+  const calls: Omit<CompleteParams, "signal">[] = [];
+  const classifier = createTaskCategoryClassifier({
+    repo: createTaskCategoryRepository(() => database),
+    agent: {
+      async complete({ signal: _signal, ...params }) {
+        calls.push(params);
+        return ok(completion('[{"id":1,"category":"read"}]', 1, 1));
+      },
+    },
+    clock: new ManualClock(1_000),
+    log: () => {},
+  });
+  classifier.start();
+  await classifier.idle();
+  await classifier.stop();
+  expect(calls[0]).toMatchObject({
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    selectedModel: "qwen3:cloud",
+    purpose: "task_category",
+  });
+});
+
+it("分類の対象を作った後に会話の接続先が変わったら、古い接続先のモデルで分類しない", async () => {
+  entry(1, [{ op: "add", id: "a", title: "調べる", status: "completed" }]);
+  const repo = createTaskCategoryRepository(() => database);
+  const read = repo.read();
+  const targets = classificationTargets(read.conversations, read.saved);
+  expect(repo.valid(targets)).toBe(true);
+  database.db.update(conversations).set({ apiProvider: "ollama-cloud" }).run();
+  expect(repo.valid(targets)).toBe(false);
+  const calls: Omit<CompleteParams, "signal">[] = [];
+  const classifier = createTaskCategoryClassifier({
+    repo: { ...repo, valid: () => false },
+    agent: {
+      async complete({ signal: _signal, ...params }) {
+        calls.push(params);
+        return ok(completion('[{"id":1,"category":"read"}]', 1, 1));
+      },
+    },
+    clock: new ManualClock(1_000),
+    log: () => {},
+  });
+  classifier.start();
+  await classifier.idle();
+  await classifier.stop();
+  expect(calls).toEqual([]);
+  expect(database.db.select().from(taskCategories).all()).toEqual([]);
 });

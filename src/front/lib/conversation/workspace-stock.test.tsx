@@ -305,7 +305,7 @@ async function openStockDestination(label: string) {
     expect(controller.windowLines("main").map((line) => line.text)).toContain("調べました"),
   );
   await act(async () => controller.run("stock.list"));
-  expect(await screen.findByText("送る (送り先: 決済 / Claude Code)")).toBeVisible();
+  expect(await screen.findByText("送る (送り先: 決済 / Claude Code (デフォルト))")).toBeVisible();
   const menu = () =>
     controller
       .windowLines("right")
@@ -336,7 +336,7 @@ it.each([
     lastSeq: 2,
   };
   await act(async () => controller.run(`stock.send.${kind}`, controller.context("right")));
-  expect(screen.getByText("送る (送り先: 決済 / Claude Code)")).toBeVisible();
+  expect(screen.getByText("送る (送り先: 決済 / Claude Code (デフォルト))")).toBeVisible();
 
   readCurrent();
   await act(async () => {
@@ -382,19 +382,19 @@ it("ストック送信で 409 を受けたら配信を待たずに会話とス�
   const { data, menu, readCurrent, send } = await openStockDestination("全部送る");
   data.conversation = {
     ...data.conversation,
-    agent: "dsh",
-    apiProvider: "deepseek-cloud",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
     agentRevision: 2,
   };
   readCurrent();
   await act(async () => {
     await expect(menu().open!()).rejects.toEqual(
-      new Error(staleAgentMessage + " 現在の送り先は DeepSeek Harness (DeepSeek Cloud) です。"),
+      new Error(staleAgentMessage + " 現在の送り先は Claude Code (Ollama Cloud) です。"),
     );
   });
   expect(screen.getByRole("button", { name: "会話の設定" }).textContent).toBe(
-    "DeepSeek Harness (DeepSeek Cloud) · 会話の設定",
+    "Claude Code (Ollama Cloud) · 会話の設定",
   );
-  expect(screen.getByText("送る (送り先: 決済 / DeepSeek Harness (DeepSeek Cloud))")).toBeVisible();
+  expect(screen.getByText("送る (送り先: 決済 / Claude Code (Ollama Cloud))")).toBeVisible();
   expect(send).toHaveBeenCalledTimes(1);
 });

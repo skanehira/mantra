@@ -40,8 +40,9 @@ const first: ProjectSettings = {
   agent: "claude",
   apiProvider: null,
   model: null,
+  modelApiProvider: null,
   resolvedAgent: "claude",
-  resolvedApiProvider: null,
+  resolvedApiProvider: "default",
   resolvedModel: null,
   permissionMode: "bypassPermissions",
   settingsRevision: 0,
@@ -63,8 +64,7 @@ const settingsSeed: Settings = {
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
-  defaultAgent: { agent: "claude", apiProvider: null, model: null },
-  dsh: { path: null, status: "none" as const, version: null },
+  defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
@@ -125,10 +125,9 @@ async function setup(
   responseError?: string,
   options: {
     strictMode?: boolean;
-    dsh?: Settings["dsh"];
     navigation?: NavigationPort;
     active?: () => boolean;
-    models?: (agent: ProjectSettings["agent"]) => Promise<Response>;
+    models?: (agent: "claude" | "codex", apiProvider?: string | null) => Promise<Response>;
     saveAgent?: (updated: ProjectSettings) => Promise<Response>;
     saveModel?: (updated: ProjectSettings) => Promise<Response>;
     readProject?: (project: ProjectSettings) => Promise<Response>;
@@ -137,7 +136,7 @@ async function setup(
     selection?: string;
     registeredProjects?: () => Promise<{ id: string; name: string }[]>;
     defaultAgent?: Settings["defaultAgent"];
-    saveDefaultAgent?: (body: Settings["defaultAgent"]) => Response;
+    saveDefaultAgent?: (body: Settings["defaultAgent"]) => Response | Promise<Response>;
   } = {},
 ) {
   const resolvedFields = (values: Pick<ProjectSettings, "agent" | "apiProvider" | "model">) => {
@@ -158,19 +157,27 @@ async function setup(
   let defaultAgent = options.defaultAgent ?? settingsSeed.defaultAgent;
   const load = vi.fn(async () => ({
     ...settingsSeed,
-    dsh: options.dsh ?? settingsSeed.dsh,
     defaultAgent,
   }));
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     if (typeof input !== "string") throw new Error("文字列の URL を指定してください");
     const path = input;
     const method = init?.method ?? "GET";
-    if (path === "/api/agents/dsh/models" && options.models) return options.models("dsh");
-    if (path === "/api/agents/claude/models" || path === "/api/agents/codex/models")
+    if (path.startsWith("/api/agents/") && path.includes("/models")) {
+      const url = new URL(path, "http://localhost");
+      const agent = path.includes("/agents/claude/") ? "claude" : "codex";
+      const apiProvider = url.searchParams.get("apiProvider");
       return (
-        options.models?.(path === "/api/agents/claude/models" ? "claude" : "codex") ??
-        Response.json({ apiProviders: [], models: [] })
+        options.models?.(agent, apiProvider) ??
+        Response.json({
+          apiProviders: [
+            { id: "default", available: true },
+            { id: "ollama-cloud", available: false },
+          ],
+          models: [],
+        })
       );
+    }
     if (path.startsWith("/api/path-candidates?") && method === "GET") {
       const directory = new URLSearchParams(path.split("?")[1]).get("directory") ?? "";
       return Response.json(
@@ -222,12 +229,41 @@ async function setup(
       const {
         expectedAgent: _,
         expectedApiProvider: _provider,
+        expectedResolvedAgent: _resolvedAgent,
+        expectedResolvedApiProvider: _resolvedApiProvider,
         ...patch
       } = projectPatchSchema.parse(readBody(init));
       const pending = options.beforeSaveSettings?.(patch);
       if (pending) await pending;
       const latest = details.get(id)!;
       const merged = { ...latest, ...patch };
+      if (patch.agent === null) {
+        merged.apiProvider = null;
+        merged.model = null;
+        merged.modelApiProvider = null;
+      } else {
+        if (
+          patch.agent !== undefined &&
+          patch.agent !== latest.agent &&
+          patch.model === undefined
+        ) {
+          merged.model = null;
+          merged.modelApiProvider = null;
+        }
+        if (patch.apiProvider !== undefined) {
+          merged.model = patch.apiProvider === "ollama-cloud" ? "deepseek-v4.1-flash:1214" : null;
+          merged.modelApiProvider = patch.apiProvider === "ollama-cloud" ? "ollama-cloud" : null;
+        }
+        if (patch.model !== undefined) {
+          const projectProvider =
+            merged.apiProvider ??
+            (settingsSeed.defaultAgent.agent === "claude"
+              ? (settingsSeed.defaultAgent.apiProvider ?? "default")
+              : "default");
+          merged.modelApiProvider =
+            patch.model === null ? null : merged.agent === "codex" ? null : projectProvider;
+        }
+      }
       const updated = {
         ...merged,
         ...resolvedFields(merged),
@@ -252,7 +288,6 @@ async function setup(
     {
       load,
       replace: async (entries) => ({ version: 1, entries }),
-      saveDsh: async () => {},
       saveHarness: async () => {},
       refreshHarness: async () => settingsSeed.harness,
       saveImprovement: async () => {},
@@ -398,7 +433,7 @@ async function setup(
     act(() => control.focus());
     expect(control).toHaveFocus();
   };
-  const writes = () =>
+  const rawWrites = () =>
     fetcher.mock.calls.flatMap(([path, init]) =>
       typeof path === "string" && init?.method && init.method !== "GET"
         ? [
@@ -410,6 +445,17 @@ async function setup(
           ]
         : [],
     );
+  const writes = () =>
+    rawWrites().map((write) => {
+      if (write.method !== "PATCH" || write.body === null || typeof write.body !== "object")
+        return write;
+      const {
+        expectedResolvedAgent: _a,
+        expectedResolvedApiProvider: _p,
+        ...body
+      } = write.body as Record<string, unknown>;
+      return { ...write, body };
+    });
   const receive = (message: ServerMessage) => socket.onmessage?.({ data: JSON.stringify(message) });
   let inboxSeq = 0;
   const inboxChanged = (ids: string[]) =>
@@ -458,6 +504,7 @@ async function setup(
     select,
     typeAndSave,
     writes,
+    rawWrites,
   };
 }
 
@@ -478,7 +525,7 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
   await app.press("Enter");
   await app.writeField("名前", "shop-api2");
   await app.choose("モデル", "opus");
-  await app.choose("モデル", "Claude Code の既定");
+  await app.choose("モデル", "全体の設定と同じ (opus)");
   await app.select("既定ブランチ");
   await app.press("Enter");
   await app.writeField("既定ブランチ", "trunk");
@@ -527,7 +574,7 @@ it("設計順に値と操作を並べ、パスと読み取り専用の値を編�
     "プロジェクトを登録する",
     "このプロジェクトの登録を解除する",
   ]);
-  for (const text of [first.path, "Anthropic"]) {
+  for (const text of [first.path]) {
     const value = screen.getByText(text);
     expect(value.closest("button,input")).toBeNull();
     fireEvent.click(value);
@@ -833,12 +880,14 @@ it.each([
       models: ids.map((id) => ({ id, displayName: id, isDefault: false })),
     });
   const app = await setup([{ ...first, agent: "codex", model: "sol" }], "/settings", undefined, {
-    models: async () =>
-      reads++ === 0
-        ? list(["sol"])
-        : new Promise((resolve) => {
-            answer = resolve;
-          }),
+    models: async (agent) =>
+      agent === "claude"
+        ? Response.json({ apiProviders: [], models: [] })
+        : reads++ === 0
+          ? list(["sol"])
+          : new Promise((resolve) => {
+              answer = resolve;
+            }),
   });
   await app.select("モデル");
   await waitFor(() =>
@@ -850,7 +899,10 @@ it.each([
 
   await act(async () => answer(list(next)));
   if (saved === null) {
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("menu", { name: "モデルの選択肢" })).toBeVisible();
+    expect(
+      screen.getByRole("menuitemradio", { name: "sol (新しい選択には使えません)" }),
+    ).toBeDisabled();
     expect(app.writes()).toEqual([]);
   } else {
     await app.press("Enter");
@@ -910,18 +962,19 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
   const previousFailure = `${error} 以前の取得に失敗しました`;
   const currentFailure = `${error} 今回の取得に失敗しました`;
   const failed = (message: string) => Response.json({ error: { message } }, { status: 502 });
-  const models = vi
+  const codexModels = vi
     .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(failed(previousFailure))
     .mockReturnValueOnce(fresh.promise)
     .mockReturnValue(retry.promise);
   const app = await setup([{ ...first, agent: "codex", model: "sol" }], "/settings", undefined, {
-    models,
+    models: async (agent) =>
+      agent === "claude" ? Response.json({ apiProviders: [], models: [] }) : codexModels(),
   });
   expect(await screen.findByText(previousFailure)).toBeVisible();
 
   await app.reopen();
-  await waitFor(() => expect(models).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(codexModels).toHaveBeenCalledTimes(2));
 
   expect(screen.queryByText(previousFailure)).not.toBeInTheDocument();
   await act(async () => fresh.resolve(failed(currentFailure)));
@@ -932,8 +985,7 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
   );
   await app.press("Enter");
   expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent)).toEqual([
-    "全体の設定と同じ",
-    "Codex の既定",
+    "全体の設定と同じ (sol)",
     "sol",
   ]);
   await act(async () => {
@@ -999,7 +1051,7 @@ it("別画面の設定を読んだ後にエージェントの保存が成功し�
   });
 
   expect(screen.getByText("Codex", { exact: true })).toBeVisible();
-  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
+  expect(screen.getByText(/^全体の設定と同じ/)).toBeVisible();
   expect(screen.getByText("毎回確認する (default)", { exact: true })).toBeVisible();
 });
 
@@ -1227,7 +1279,6 @@ it.each([
     await app.select("モデル");
     await app.press("Enter");
     await app.press("j");
-    await app.press("j");
     app.fetcher.mockImplementationOnce((path, init) => {
       expect([path, init?.method ?? "GET"]).toEqual(["/api/projects/p1", "GET"]);
       return retryRead.promise;
@@ -1306,13 +1357,13 @@ it("待っている間に別のエージェントへ切り替わったモデル�
   await act(async () =>
     changedRead.resolve(Response.json(served({ ...first, settingsRevision: 1, agent: "codex" }))),
   );
-  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   await app.select("エージェント");
   await app.press("Enter");
   expect(screen.getByRole("menu", { name: "エージェントの選択肢" })).toBeVisible();
   await act(async () => restoredRead.resolve(Response.json({ ...first, settingsRevision: 2 })));
 
-  expect(screen.getByText("全体の設定と同じ", { exact: true })).toBeVisible();
+  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
   expect(app.writes()).toEqual([]);
 });
 
@@ -1422,8 +1473,6 @@ it("Codex への切替応答より先に別画面で選んだモデルが届く�
   expect(app.writes().map(({ body }) => body)).toEqual([
     {
       agent: "codex",
-      model: null,
-      apiProvider: null,
       expectedAgent: "claude",
       expectedApiProvider: null,
     },
@@ -1503,7 +1552,6 @@ it("モデルの送信前にエージェントが切り替わると、同じ ID 
   vi.useFakeTimers();
   try {
     await app.press("<C-a>");
-    await app.press("<C-a>");
     expect(app.buffer()).toHaveTextContent("モデル opus");
 
     await act(async () => {
@@ -1546,7 +1594,6 @@ it("同じエージェントの設定を読み直しても、連続で変更し�
   await app.select("モデル");
   vi.useFakeTimers();
   try {
-    await app.press("<C-a>");
     await app.press("<C-a>");
     await app.press("<C-a>");
     await act(async () => {
@@ -1606,8 +1653,6 @@ it.each([true, false])(
     expect(app.writes().map(({ body }) => body)).toEqual([
       {
         agent: "codex",
-        model: null,
-        apiProvider: null,
         expectedAgent: "claude",
         expectedApiProvider: null,
       },
@@ -1740,8 +1785,6 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
       "/api/projects/p2",
       {
         agent: "codex",
-        model: null,
-        apiProvider: null,
         expectedAgent: "claude",
         expectedApiProvider: null,
       },
@@ -1762,8 +1805,6 @@ it("モデルの保存待ちに設定を開き直しても、応答までは同�
     method: "PATCH",
     body: {
       agent: "codex",
-      model: null,
-      apiProvider: null,
       expectedAgent: "claude",
       expectedApiProvider: null,
     },
@@ -1984,118 +2025,182 @@ it("名前の保存中でも全体の更新を選べて、遅い応答はリポ�
   expect(refresh).toBeDisabled();
 });
 
-it("DeepSeek Harness の接続先で使えない候補は理由を出して選べず、次の候補を選ぶとモデルを戻す", async () => {
+it("Claude Code の API プロバイダーで使えない Ollama Cloud は選べず、デフォルトを選ぶと保存する", async () => {
   const app = await setup(
-    [{ ...first, agent: "dsh", apiProvider: "spark", model: "v4" }],
+    [
+      {
+        ...first,
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        model: "deepseek-v4.1-flash:1214",
+        modelApiProvider: "ollama-cloud",
+      },
+    ],
     "/settings",
     undefined,
     {
-      dsh: { path: "/dsh", status: "ready", version: "1.0" },
-      models: async () =>
-        Response.json({
-          models: [
-            { id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" },
-            { id: "v3", displayName: "Cloud V3", isDefault: true, apiProvider: "deepseek-cloud" },
-          ],
-          apiProviders: [
-            { id: "spark", available: true },
-            { id: "ollama-cloud", available: false },
-            { id: "deepseek-cloud", available: true },
-          ],
-        }),
+      models: async (agent, apiProvider) =>
+        agent === "claude" && apiProvider === "ollama-cloud"
+          ? Response.json({
+              models: [
+                {
+                  id: "deepseek-v4.1-flash:1214",
+                  displayName: "deepseek-v4.1-flash:1214 (既定)",
+                  isDefault: true,
+                  apiProvider: "ollama-cloud",
+                },
+              ],
+              apiProviders: [
+                { id: "default", available: true },
+                { id: "ollama-cloud", available: false },
+              ],
+            })
+          : Response.json({
+              models: [],
+              apiProviders: [
+                { id: "default", available: true },
+                { id: "ollama-cloud", available: false },
+              ],
+            }),
     },
   );
   await app.select("API プロバイダー");
   await app.press("Enter");
   expect(
-    await screen.findByRole("menuitemradio", { name: "Ollama Cloud (使えません)" }),
-  ).toBeDisabled();
-  expect(screen.queryByText(/を使えません。キーが未設定か/)).toBeNull();
+    await screen.findByText(/Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY/),
+  ).toBeVisible();
+  expect(await screen.findByRole("menuitemradio", { name: "Ollama Cloud" })).toBeDisabled();
   await app.press("j");
   await app.press("Enter");
   await waitFor(() =>
     expect(app.writes().map((w) => w.body)).toEqual([
-      {
-        apiProvider: "deepseek-cloud",
-        model: null,
-        expectedAgent: "dsh",
-        expectedApiProvider: "spark",
-      },
+      expect.objectContaining({ apiProvider: "default" }),
     ]),
+  );
+});
+
+it("Ollama Cloud の既定が一覧に無いとき、Esc で元の接続先に戻し、使えるモデルが 0 件なら開き直す案内を出す", async () => {
+  let models: {
+    id: string;
+    displayName: string;
+    isDefault: boolean;
+    apiProvider: "ollama-cloud";
+  }[] = [
+    {
+      id: "qwen3:cloud",
+      displayName: "qwen3:cloud",
+      isDefault: false,
+      apiProvider: "ollama-cloud",
+    },
+  ];
+  const app = await setup([first], "/settings", undefined, {
+    models: async (agent, apiProvider) =>
+      Response.json({
+        models: agent === "claude" && apiProvider === "ollama-cloud" ? models : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: true },
+        ],
+      }),
+  });
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  const menu = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  expect(
+    await screen.findByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+  ).toBeVisible();
+  expect(app.writes()).toEqual([]);
+  await app.press("Escape");
+  await waitFor(() =>
+    expect(
+      screen.queryByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+    ).toBeNull(),
+  );
+  expect(app.writes()).toEqual([]);
+
+  models = [];
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  const again = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(again).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  expect(
+    await screen.findByText("Ollama Cloud で使えるモデルがありません。設定を開き直してください。"),
+  ).toBeVisible();
+  expect(app.writes()).toEqual([]);
+});
+
+it("モデルの一覧を読み込めないときは既定と保存済みの候補を残し、開き直すと取り直す", async () => {
+  let fail = true;
+  const app = await setup(
+    [
+      {
+        ...first,
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        model: "deepseek-v4.1-flash:1214",
+        modelApiProvider: "ollama-cloud",
+      },
+    ],
+    "/settings?project=p1",
+    undefined,
+    {
+      models: async (agent, apiProvider) =>
+        agent === "claude" && apiProvider === "ollama-cloud" && fail
+          ? Response.json({ error: { code: "models_failed", message: "失敗" } }, { status: 502 })
+          : Response.json({
+              models: [
+                {
+                  id: "deepseek-v4.1-flash:1214",
+                  displayName: "deepseek-v4.1-flash:1214 (既定)",
+                  isDefault: true,
+                  apiProvider: "ollama-cloud",
+                },
+                {
+                  id: "qwen3:cloud",
+                  displayName: "qwen3:cloud",
+                  isDefault: false,
+                  apiProvider: "ollama-cloud",
+                },
+              ],
+              apiProviders: [
+                { id: "default", available: true },
+                { id: "ollama-cloud", available: true },
+              ],
+            }),
+    },
   );
   await app.select("モデル");
   await app.press("Enter");
-  expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
-    "全体の設定と同じ",
-    "DeepSeek Harness の既定",
-    "Cloud V3",
-  ]);
-});
-
-it("使えない接続先が選ばれているときだけ、使えない理由をプロバイダーの下に出す", async () => {
-  await setup(
-    [{ ...first, agent: "dsh", apiProvider: "ollama-cloud", model: "v4" }],
-    "/settings",
-    undefined,
-    {
-      dsh: { path: "/dsh", status: "ready", version: "1.0" },
-      models: async () =>
-        Response.json({
-          models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
-          apiProviders: [
-            { id: "spark", available: true },
-            { id: "ollama-cloud", available: false },
-            { id: "deepseek-cloud", available: true },
-          ],
-        }),
-    },
-  );
-  expect(
-    await screen.findByText(
-      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
-    ),
-  ).toBeVisible();
-  expect(screen.queryByText(/DeepSeek Cloud を使えません|DGX Spark を使えません/)).toBeNull();
-});
-
-it("使える接続先がないときは「全体の設定と同じ」にフォーカスが移り、Esc や Tab で閉じられる", async () => {
-  const models = deferredResponse();
-  const app = await setup(
-    [{ ...first, agent: "dsh", apiProvider: "spark" }],
-    "/settings",
-    undefined,
-    {
-      dsh: { path: "/dsh", status: "ready", version: "1.0" },
-      models: () => models.promise,
-    },
-  );
-  await app.select("API プロバイダー");
-  await app.press("Enter");
-  expect(screen.getByRole("menuitemradio", { name: "DGX Spark" })).toHaveFocus();
-  await act(async () =>
-    models.resolve(
-      Response.json({
-        models: [],
-        apiProviders: ["spark", "ollama-cloud", "deepseek-cloud"].map((id) => ({
-          id,
-          available: false,
-        })),
-      }),
+  const menu = screen.getByRole("menu", { name: "モデルの選択肢" });
+  await waitFor(() =>
+    expect(
+      within(menu)
+        .getAllByRole("menuitemradio")
+        .map((item) => item.textContent),
+    ).toEqual(
+      ["全体の設定と同じ (deepseek-v4.1-flash:1214)", "deepseek-v4.1-flash:1214 (既定)"][0] === ""
+        ? []
+        : ["全体の設定と同じ (deepseek-v4.1-flash:1214)", "deepseek-v4.1-flash:1214 (既定)"],
     ),
   );
-  expect(screen.getByRole("menu", { name: "API プロバイダーの選択肢" })).toBeVisible();
-  expect(screen.getByRole("menuitemradio", { name: "全体の設定と同じ" })).toHaveFocus();
+  expect(screen.getByText(/モデルの一覧を読めませんでした/)).toBeVisible();
   await app.press("Escape");
-  expect(screen.getByRole("button", { name: "API プロバイダー" })).toHaveFocus();
+  fail = false;
+  await app.select("モデル");
   await app.press("Enter");
-  expect(screen.getByRole("menuitemradio", { name: "全体の設定と同じ" })).toHaveFocus();
-  await app.press("Tab");
-  expect(screen.getByRole("button", { name: "モデル" })).toHaveFocus();
-  expect(app.writes()).toEqual([]);
-  expect(app.controller.snapshot().field).toBeNull();
+  await waitFor(() =>
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toContain(
+      "qwen3:cloud",
+    ),
+  );
 });
 
-it("設定の全体でエージェントを選ぶと、エージェントに合う API プロバイダーと空のモデルを 1 回の要求で保存する", async () => {
+it("設定の全体でエージェントを選ぶと、Claude Code のデフォルトに戻して保存する", async () => {
   const app = await setup([first], "/settings?project=p1");
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
   await app.select("エージェント");
@@ -2105,7 +2210,7 @@ it("設定の全体でエージェントを選ぶと、エージェントに合�
     within(menu)
       .getAllByRole("menuitemradio")
       .map((item) => item.textContent),
-  ).toEqual(["Claude Code", "Codex", "DeepSeek Harness"]);
+  ).toEqual(["Claude Code", "Codex"]);
   await act(async () =>
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Codex" })),
   );
@@ -2123,65 +2228,52 @@ it("設定の全体でエージェントを選ぶと、エージェントに合�
   expect(app.buffer()).toHaveTextContent("モデル Codex の既定");
 });
 
-it("設定の全体で DeepSeek Harness に変えると、API プロバイダーとモデルの行の選択肢が DeepSeek Harness のものに替わる", async () => {
+it("設定の全体で Ollama Cloud を選ぶと既定のモデルを入れ、既定が一覧に無ければ別モデルを選んでから保存する", async () => {
   const app = await setup([first], "/settings?project=p1", undefined, {
-    dsh: { path: "/dsh", status: "ready", version: "1.0" },
-    models: async () =>
-      Response.json({
-        models: [
-          { id: "spark-v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" },
-          {
-            id: "cloud-v4",
-            displayName: "Cloud V4",
-            isDefault: false,
-            apiProvider: "ollama-cloud",
-          },
-        ],
-        apiProviders: [
-          { id: "spark", available: true },
-          { id: "ollama-cloud", available: true },
-          { id: "deepseek-cloud", available: false },
-        ],
-      }),
+    models: async (agent, apiProvider) =>
+      agent === "claude" && apiProvider === "ollama-cloud"
+        ? Response.json({
+            models: [
+              {
+                id: "qwen3:cloud",
+                displayName: "qwen3:cloud",
+                isDefault: false,
+                apiProvider: "ollama-cloud",
+              },
+            ],
+            apiProviders: [
+              { id: "default", available: true },
+              { id: "ollama-cloud", available: true },
+            ],
+          })
+        : Response.json({
+            models: [],
+            apiProviders: [
+              { id: "default", available: true },
+              { id: "ollama-cloud", available: true },
+            ],
+          }),
   });
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  await app.choose("エージェント", "DeepSeek Harness");
-  await waitFor(() =>
-    expect(app.writes()).toEqual([
-      {
-        path: "/api/settings/agent",
-        method: "PUT",
-        body: { agent: "dsh", apiProvider: "spark", model: null },
-      },
-    ]),
-  );
-  expect(app.buffer()).toHaveTextContent("エージェント DeepSeek Harness");
   await app.select("API プロバイダー");
   await app.press("Enter");
-  expect(
-    screen
-      .getByRole("menu", { name: "API プロバイダーの選択肢" })
-      .querySelectorAll("[role=menuitemradio]").length,
-  ).toBe(3);
-  await app.press("Escape");
-  await app.select("モデル");
-  await app.press("Enter");
-  const models = screen.getByRole("menu", { name: "モデルの選択肢" });
-  await waitFor(() =>
-    expect(
-      within(models)
-        .getAllByRole("menuitemradio")
-        .map((item) => item.textContent),
-    ).toEqual(["DeepSeek Harness の既定", "Spark V4"]),
-  );
+  const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
   await act(async () =>
-    fireEvent.click(within(models).getByRole("menuitemradio", { name: "Spark V4" })),
+    fireEvent.click(within(providers).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  expect(
+    await screen.findByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+  ).toBeVisible();
+  expect(app.writes()).toEqual([]);
+  const models = await screen.findByRole("menu", { name: "モデルの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(models).getByRole("menuitemradio", { name: "qwen3:cloud" })),
   );
   await waitFor(() =>
     expect(app.writes().at(-1)).toEqual({
       path: "/api/settings/agent",
       method: "PUT",
-      body: { agent: "dsh", apiProvider: "spark", model: "spark-v4" },
+      body: { agent: "claude", apiProvider: "ollama-cloud", model: "qwen3:cloud" },
     }),
   );
 });
@@ -2201,16 +2293,28 @@ it("「すべてのプロジェクトで全体の設定を使う」を押すと�
   await screen.findByLabelText("操作の確認");
   await act(async () => app.controller.answer(new KeyboardEvent("keydown", { key: "y" })));
   await waitFor(() =>
-    expect(app.writes()).toEqual([
+    expect(app.rawWrites()).toEqual([
       {
         path: "/api/projects/p1",
         method: "PATCH",
-        body: { agent: null, expectedAgent: "claude", expectedApiProvider: null },
+        body: {
+          agent: null,
+          expectedAgent: "claude",
+          expectedApiProvider: null,
+          expectedResolvedAgent: "claude",
+          expectedResolvedApiProvider: "default",
+        },
       },
       {
         path: "/api/projects/p2",
         method: "PATCH",
-        body: { agent: null, expectedAgent: "claude", expectedApiProvider: null },
+        body: {
+          agent: null,
+          expectedAgent: "claude",
+          expectedApiProvider: null,
+          expectedResolvedAgent: "claude",
+          expectedResolvedApiProvider: "default",
+        },
       },
     ]),
   );
@@ -2222,4 +2326,245 @@ it("登録中のプロジェクトがないときは「すべてのプロジェ�
   expect(
     screen.getByRole("button", { name: "すべてのプロジェクトで全体の設定を使う" }),
   ).toBeDisabled();
+});
+
+it("プロジェクトで既定のモデルが無い Ollama Cloud を選ぶと Ollama Cloud の候補を開き、選んだモデルと接続先をまとめて保存する", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    models: async (agent, apiProvider) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "ollama-cloud"
+            ? [
+                {
+                  id: "qwen3:cloud",
+                  displayName: "qwen3:cloud",
+                  isDefault: false,
+                  apiProvider: "ollama-cloud",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: true },
+        ],
+      }),
+  });
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(providers).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  expect(
+    await screen.findByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+  ).toBeVisible();
+  expect(app.writes()).toEqual([]);
+  const models = screen.getByRole("menu", { name: "モデルの選択肢" });
+  expect(
+    within(models)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["qwen3:cloud"]);
+  await act(async () =>
+    fireEvent.click(within(models).getByRole("menuitemradio", { name: "qwen3:cloud" })),
+  );
+  await waitFor(() =>
+    expect(app.writes()).toEqual([
+      {
+        path: "/api/projects/p1",
+        method: "PATCH",
+        body: {
+          apiProvider: "ollama-cloud",
+          model: "qwen3:cloud",
+          expectedAgent: "claude",
+          expectedApiProvider: null,
+        },
+      },
+    ]),
+  );
+});
+
+it("設定の全体を開くと Ollama Cloud の利用可否を取得し、欄を開く前の Ctrl+a でも Ollama Cloud を選べる", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    models: async (agent, apiProvider) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "ollama-cloud"
+            ? [
+                {
+                  id: "deepseek-v4.1-flash:1214",
+                  displayName: "deepseek-v4.1-flash:1214 (既定)",
+                  isDefault: true,
+                  apiProvider: "ollama-cloud",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: true },
+        ],
+      }),
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await waitFor(() =>
+    expect(
+      app.fetcher.mock.calls.some(
+        ([path, init]) => path === "/api/agents/claude/models" && (init?.method ?? "GET") === "GET",
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
+  );
+  await app.select("API プロバイダー");
+  vi.useFakeTimers();
+  try {
+    await app.press("<C-a>");
+    expect(app.buffer()).toHaveTextContent("API プロバイダー Ollama Cloud");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(app.writes()).toEqual([
+      {
+        path: "/api/settings/agent",
+        method: "PUT",
+        body: {
+          agent: "claude",
+          apiProvider: "ollama-cloud",
+          model: "deepseek-v4.1-flash:1214",
+        },
+      },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("全体で Ollama Cloud の一覧に既定が無いとき、別の接続先で保存したモデルを候補に出さない", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    defaultAgent: { agent: "claude", apiProvider: "default", model: "sonnet" },
+    models: async (agent, apiProvider) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "ollama-cloud"
+            ? [
+                {
+                  id: "qwen3:cloud",
+                  displayName: "qwen3:cloud",
+                  isDefault: false,
+                  apiProvider: "ollama-cloud",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: true },
+        ],
+      }),
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await waitFor(() =>
+    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
+  );
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(providers).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  await screen.findByText("既定のモデルを利用できません。別のモデルを選んでください。");
+  const models = await screen.findByRole("menu", { name: "モデルの選択肢" });
+  expect(
+    within(models)
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["qwen3:cloud"]);
+});
+
+it("全体タブの 3 項目は保存を待つ間は変更できず、失敗すると解除される", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  let calls = 0;
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    saveDefaultAgent: (body) => {
+      calls++;
+      return calls === 1 ? pending : Response.json(body);
+    },
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await app.select("エージェント");
+  await app.press("Enter");
+  await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "Codex" })));
+  await waitFor(() => expect(calls).toBe(1));
+  expect(screen.getByRole("button", { name: "モデル" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "API プロバイダー" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await app.select("モデル");
+  await app.press("Enter");
+  expect(screen.queryByRole("menu", { name: "モデルの選択肢" })).toBeNull();
+  await act(async () =>
+    finish(
+      Response.json(
+        { error: { message: "全体の AI の設定を保存できませんでした。" } },
+        { status: 400 },
+      ),
+    ),
+  );
+  await waitFor(() =>
+    expect(app.notify).toHaveBeenCalledWith("全体の AI の設定を保存できませんでした。", "error"),
+  );
+  expect(screen.getByRole("button", { name: "モデル" })).toHaveAttribute("aria-disabled", "false");
+});
+
+it("全体タブで保存済みのエージェントや接続先を選び直しても、接続先とモデルを既定に戻さない", async () => {
+  const app = await setup([first], "/settings?project=p1", undefined, {
+    defaultAgent: { agent: "claude", apiProvider: "ollama-cloud", model: "qwen3:cloud" },
+    models: async (agent, apiProvider) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "ollama-cloud"
+            ? [
+                {
+                  id: "deepseek-v4.1-flash:1214",
+                  displayName: "deepseek-v4.1-flash:1214 (既定)",
+                  isDefault: true,
+                  apiProvider: "ollama-cloud",
+                },
+                {
+                  id: "qwen3:cloud",
+                  displayName: "qwen3:cloud",
+                  isDefault: false,
+                  apiProvider: "ollama-cloud",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: true },
+        ],
+      }),
+  });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+  await waitFor(() =>
+    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
+  );
+  await app.select("エージェント");
+  await app.press("Enter");
+  const agentMenu = screen.getByRole("menu", { name: "エージェントの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(agentMenu).getByRole("menuitemradio", { name: "Claude Code" })),
+  );
+  await app.select("API プロバイダー");
+  await app.press("Enter");
+  const providerMenu = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+  await act(async () =>
+    fireEvent.click(within(providerMenu).getByRole("menuitemradio", { name: "Ollama Cloud" })),
+  );
+  expect(app.writes()).toEqual([]);
+  expect(app.buffer()).toHaveTextContent("API プロバイダー Ollama Cloud");
+  expect(app.buffer()).toHaveTextContent("モデル qwen3:cloud");
 });

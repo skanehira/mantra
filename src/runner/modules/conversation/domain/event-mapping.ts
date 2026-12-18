@@ -58,10 +58,14 @@ export function subagentEvent(
       summary,
       truncated: summary !== output.summary,
       ...(output.tokens && {
-        tokens: { agent: output.tokens.agent, ...tokenCounts(output.tokens) },
+        tokens: {
+          agent: output.tokens.agent,
+          api_provider: output.tokens.apiProvider,
+          model: output.tokens.model,
+          ...tokenCounts(output.tokens),
+        },
       }),
       usage: output.usage && {
-        total_tokens: output.usage.totalTokens,
         tool_uses: output.usage.toolUses,
         duration_ms: output.usage.durationMs,
       },
@@ -174,7 +178,12 @@ export function outputEvents(output: AgentOutput): ConversationEvent[] {
           payload: {
             subtype: output.subtype,
             usage: tokenCounts(output.usage),
-            cost_usd: output.costUsd,
+            ...(output.usageByModel && {
+              usage_by_model: output.usageByModel.map((entry) => ({
+                model: entry.model,
+                ...tokenCounts(entry),
+              })),
+            }),
             duration_ms: output.durationMs,
             permission_denials: output.permissionDenials,
             ...(output.terminalReason === null ? {} : { terminal_reason: output.terminalReason }),

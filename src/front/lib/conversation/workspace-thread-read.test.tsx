@@ -199,8 +199,8 @@ it("主の会話の送信が 409 になると、会話の設定の説明は読�
       const changed = switched && id === "c";
       data.conversation = {
         ...data.conversation,
-        agent: "dsh",
-        apiProvider: changed ? "ollama-cloud" : "spark",
+        agent: "claude",
+        apiProvider: changed ? "ollama-cloud" : "default",
         agentRevision: changed ? 2 : 0,
       };
       return data;
@@ -221,10 +221,10 @@ it("主の会話の送信が 409 になると、会話の設定の説明は読�
   });
 
   expect(main.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
-    "DeepSeek Harness (Ollama Cloud)",
+    "Claude Code (Ollama Cloud)",
   );
   expect(thread.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
-    "DeepSeek Harness (DGX Spark)",
+    "Claude Code (デフォルト)",
   );
 });
 

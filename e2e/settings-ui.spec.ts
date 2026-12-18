@@ -131,6 +131,8 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
   await page.keyboard.press("l");
   await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
   await page.keyboard.press("j");
+  await expect(settings.getByRole("button", { name: "API プロバイダー" })).toBeFocused();
+  await page.keyboard.press("j");
   await expect(model).toBeFocused();
   await page.keyboard.press("j");
   await expect(settings.getByRole("button", { name: "許可の扱い" })).toBeFocused();

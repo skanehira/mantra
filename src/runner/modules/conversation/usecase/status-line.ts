@@ -59,7 +59,6 @@ export function recordTurnStatusLine(
     id,
     {
       apiDurationMs: turn.end.apiDurationMs,
-      costUsd: turn.end.costUsd,
       ...(turn.context && window ? { contextPercent: (turn.context.tokens * 100) / window } : {}),
       fast: turn.end.fast,
       ...(turn.effort === undefined ? {} : { effort: turn.effort }),

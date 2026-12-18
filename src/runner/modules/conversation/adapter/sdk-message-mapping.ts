@@ -1,5 +1,54 @@
 import { z } from "zod";
-import type { AgentOutput, DiffOutput } from "../domain/agent-port";
+import type { AgentOutput, DiffOutput, TokenUsage } from "../domain/agent-port";
+
+export type TurnUsageTracker = {
+  currentId: string | null;
+  messages: Map<string, { model: string | null; usage: TokenUsage | null }>;
+};
+export function createTurnUsageTracker(): TurnUsageTracker {
+  return { currentId: null, messages: new Map() };
+}
+const emptyTokens = (): TokenUsage => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheCreationInputTokens: 0,
+  cacheReadInputTokens: 0,
+});
+const addTokens = (target: TokenUsage, source: TokenUsage) => {
+  target.inputTokens += source.inputTokens;
+  target.outputTokens += source.outputTokens;
+  target.cacheCreationInputTokens += source.cacheCreationInputTokens;
+  target.cacheReadInputTokens += source.cacheReadInputTokens;
+};
+const sameTokens = (a: TokenUsage, b: TokenUsage) =>
+  a.inputTokens === b.inputTokens &&
+  a.outputTokens === b.outputTokens &&
+  a.cacheCreationInputTokens === b.cacheCreationInputTokens &&
+  a.cacheReadInputTokens === b.cacheReadInputTokens;
+function summarizeTurn(
+  tracker: TurnUsageTracker,
+  total: TokenUsage,
+): { model: string | null; usageByModel: (TokenUsage & { model: string | null })[] | undefined } {
+  const entries = [...tracker.messages.values()].filter(
+    (entry): entry is { model: string | null; usage: TokenUsage } => entry.usage !== null,
+  );
+  if (entries.length === 0) return { model: null, usageByModel: undefined };
+  const sum = emptyTokens();
+  for (const entry of entries) addTokens(sum, entry.usage);
+  if (!sameTokens(sum, total)) return { model: null, usageByModel: undefined };
+  const models = new Set(entries.map((entry) => entry.model));
+  const model = models.size === 1 ? [...models][0]! : null;
+  const grouped = new Map<string | null, TokenUsage>();
+  for (const entry of entries) {
+    const bucket = grouped.get(entry.model) ?? emptyTokens();
+    addTokens(bucket, entry.usage);
+    grouped.set(entry.model, bucket);
+  }
+  return {
+    model,
+    usageByModel: [...grouped].map(([entryModel, usage]) => ({ model: entryModel, ...usage })),
+  };
+}
 
 const blockSchema = z.looseObject({
   type: z.string(),
@@ -81,12 +130,12 @@ export const sdkResultDetails = z.object({
   api_error_status: z.number().nullish().catch(undefined),
 });
 const assistantUsageSchema = z.looseObject({
-  input_tokens: z.number().optional(),
-  output_tokens: z.number().optional(),
+  input_tokens: z.number().nullable().optional(),
+  output_tokens: z.number().nullable().optional(),
   cache_creation_input_tokens: z.number().nullable().optional(),
   cache_read_input_tokens: z.number().nullable().optional(),
 });
-function tokenUsage(usage?: z.infer<typeof assistantUsageSchema>) {
+function tokenUsage(usage?: z.infer<typeof assistantUsageSchema>): TokenUsage {
   return {
     inputTokens: usage?.input_tokens ?? 0,
     outputTokens: usage?.output_tokens ?? 0,
@@ -125,7 +174,13 @@ const messageSchema = z.looseObject({
           partial_json: z.string().optional(),
         })
         .optional(),
-      usage: z.looseObject({ output_tokens: z.number() }).optional(),
+      usage: assistantUsageSchema.optional(),
+      message: z
+        .looseObject({
+          id: z.string().optional(),
+          model: z.string().optional(),
+        })
+        .optional(),
     })
     .optional(),
   tool_use_result: z.unknown().optional(),
@@ -184,10 +239,42 @@ const messageSchema = z.looseObject({
 function streamOutputs(
   event: z.infer<typeof messageSchema>["event"],
   parentToolUseId: string | null,
+  tracker?: TurnUsageTracker,
 ): AgentOutput[] {
-  if (event?.type === "message_start") return [{ kind: "message_start", parentToolUseId }];
-  if (event?.type === "message_delta" && event.usage)
-    return [{ kind: "message_usage", outputTokens: event.usage.output_tokens, parentToolUseId }];
+  if (event?.type === "message_start") {
+    const messageId = event.message?.id ?? null;
+    const model = event.message?.model ?? null;
+    if (tracker && messageId !== null) {
+      tracker.currentId = messageId;
+      const entry = tracker.messages.get(messageId) ?? { model, usage: null };
+      if (entry.model === null && model !== null) entry.model = model;
+      tracker.messages.set(messageId, entry);
+    }
+    return [
+      {
+        kind: "message_start",
+        parentToolUseId,
+        ...(messageId === null ? {} : { messageId }),
+        ...(model === null ? {} : { model }),
+      },
+    ];
+  }
+  if (event?.type === "message_delta" && event.usage) {
+    const usage = tokenUsage(event.usage);
+    if (tracker && parentToolUseId === null && tracker.currentId !== null) {
+      const entry = tracker.messages.get(tracker.currentId) ?? { model: null, usage: null };
+      entry.usage = usage;
+      tracker.messages.set(tracker.currentId, entry);
+    }
+    return [
+      {
+        kind: "message_usage",
+        outputTokens: usage.outputTokens,
+        parentToolUseId,
+        usage,
+      },
+    ];
+  }
   if (event?.type !== "content_block_delta") return [];
   const { delta } = event;
   if (delta?.type === "text_delta")
@@ -213,6 +300,7 @@ function taskEdge(
 export function mapSdkMessage(
   raw: unknown,
   previousTasks: ReadonlySet<string> = new Set(),
+  tracker?: TurnUsageTracker,
 ): AgentOutput[] {
   const parsed = messageSchema.safeParse(raw);
   if (!parsed.success) return [];
@@ -240,7 +328,7 @@ export function mapSdkMessage(
       },
     ];
   }
-  if (m.type === "stream_event") return streamOutputs(m.event, parentToolUseId);
+  if (m.type === "stream_event") return streamOutputs(m.event, parentToolUseId, tracker);
   if (m.type === "command_lifecycle" && m.state === "started" && m.command_uuid)
     return [{ kind: "prompt_started", uuid: m.command_uuid }];
   if (m.type === "assistant") {
@@ -264,12 +352,11 @@ export function mapSdkMessage(
         });
     }
     const usage = m.message?.usage;
-    if (usage && parentToolUseId !== null && m.message?.id)
+    if (parentToolUseId !== null && m.message?.id)
       outputs.push({
-        kind: "subagent_usage",
+        kind: "subagent_message",
         parentToolUseId,
         messageId: m.message.id,
-        tokens: tokenUsage(usage),
       });
     if (usage && parentToolUseId === null)
       outputs.push({
@@ -280,6 +367,13 @@ export function mapSdkMessage(
           (usage.cache_creation_input_tokens ?? 0) +
           (usage.cache_read_input_tokens ?? 0),
       });
+    if (parentToolUseId === null && m.message?.id && tracker) {
+      const id = m.message.id;
+      const entry = tracker.messages.get(id) ?? { model: null, usage: null };
+      if (m.message.model) entry.model = m.message.model;
+      if (usage) entry.usage = tokenUsage(usage);
+      tracker.messages.set(id, entry);
+    }
     return outputs;
   }
   if (m.type === "user")
@@ -334,13 +428,22 @@ export function mapSdkMessage(
       turnUsage.output_tokens === 0 &&
       !turnUsage.cache_creation_input_tokens &&
       !turnUsage.cache_read_input_tokens;
+    const usage = tokenUsage(turnUsage);
+    const summary = tracker
+      ? summarizeTurn(tracker, usage)
+      : { model: null, usageByModel: undefined };
+    if (tracker) {
+      tracker.messages.clear();
+      tracker.currentId = null;
+    }
     return [
       {
         kind: "turn_end",
         subtype: m.subtype ?? "error_during_execution",
         ...(localOnly && { localOnly: true }),
-        usage: tokenUsage(turnUsage),
-        costUsd: m.total_cost_usd ?? 0,
+        usage,
+        model: summary.model,
+        ...(summary.usageByModel ? { usageByModel: summary.usageByModel } : {}),
         durationMs: m.duration_ms ?? 0,
         apiDurationMs: m.duration_api_ms ?? 0,
         contextWindows: Object.fromEntries(
@@ -432,7 +535,6 @@ export function mapSdkMessage(
         summary: m.summary ?? "",
         usage: taskUsage
           ? {
-              totalTokens: taskUsage.total_tokens,
               toolUses: taskUsage.tool_uses,
               durationMs: taskUsage.duration_ms,
             }

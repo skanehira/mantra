@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { afterEach, expect, it } from "vite-plus/test";
 import { conversationFixture, snapshot } from "../../phone/phone.test-support";
 import { ConversationApiError } from "../../lib/conversation/api";
@@ -6,9 +7,17 @@ import type { ConversationApi } from "../../lib/conversation/types";
 import { ConversationStore } from "../../lib/conversation/conversation-store";
 import { ConversationSettings } from "./ConversationSettings";
 
+function renderSettings(store: ConversationStore) {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <ConversationSettings store={store} />
+    </SWRConfig>,
+  );
+}
+
 afterEach(() => cleanup());
 
-function settings(options: Partial<Pick<ConversationApi, "dshReady" | "dshModels">> = {}) {
+function settings(options: Partial<Pick<ConversationApi, "models">> = {}) {
   const data = snapshot({ title: "在庫の調査" });
   const fixture = conversationFixture(data);
   const store = new ConversationStore(
@@ -17,7 +26,7 @@ function settings(options: Partial<Pick<ConversationApi, "dshReady" | "dshModels
     { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
     { initial: structuredClone(data) },
   );
-  render(<ConversationSettings store={store} />);
+  renderSettings(store);
   const field = screen.getByRole("textbox", { name: "題名" }) as HTMLInputElement;
   const button = screen.getByRole("button", { name: "変える" });
   return { data, fixture, store, field, button };
@@ -141,118 +150,424 @@ it("題名を保存したあとの読み直しでほかの端末が付けた題�
   });
 });
 
-it.each([
-  ["claude", "Anthropic"],
-  ["codex", "OpenAI"],
-] as const)("%s の会話では API プロバイダーが読み取り専用になる", async (agent, label) => {
+const cloudModels = [
+  {
+    id: "deepseek-v4.1-flash:1214",
+    displayName: "deepseek-v4.1-flash:1214 (既定)",
+    isDefault: true,
+    apiProvider: "ollama-cloud" as const,
+  },
+  {
+    id: "qwen3:cloud",
+    displayName: "qwen3:cloud",
+    isDefault: false,
+    apiProvider: "ollama-cloud" as const,
+  },
+];
+const available = [
+  { id: "default" as const, available: true },
+  { id: "ollama-cloud" as const, available: true },
+];
+
+it("Codex の会話では API プロバイダーが OpenAI の読み取り専用になり、モデル欄は出ない", async () => {
   const { data, store } = settings();
-  data.conversation = { ...data.conversation, agent };
+  data.conversation = { ...data.conversation, agent: "codex", apiProvider: null };
   await act(() => store.refresh());
-  expect(screen.getByText(label).tagName).toBe("SPAN");
+  expect(screen.getByText("OpenAI").tagName).toBe("SPAN");
   expect(screen.queryByRole("combobox", { name: "API プロバイダー" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "モデル" })).toBeNull();
 });
 
-it("接続先だけを選び直すと会話の継続と回答の破棄を知らせ、引き継ぎの案内は出さない", async () => {
-  const { data, store } = settings({ dshReady: async () => true });
-  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "spark" };
+it("接続先だけを選び直すと送信先と回答の破棄を知らせ、引き継ぎの案内は出さない", async () => {
+  const { data, store, fixture } = settings({
+    models: async (agent) =>
+      agent === "claude"
+        ? { models: cloudModels, apiProviders: available }
+        : { models: [], apiProviders: [] },
+  });
   data.agentSwitchPreview = { handoff: true, discardsAnswers: true };
   await act(() => store.refresh());
+  await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
   const select = screen.getByRole("combobox", { name: "API プロバイダー" });
-  expect(select).toBeEnabled();
   fireEvent.change(select, { target: { value: "ollama-cloud" } });
   expect(
-    screen.getByText("次の指示から、選んだ接続先を使います。AI は同じ会話の文脈のまま続けます。"),
+    screen.getByText("次の指示と一緒に、これまでの発言やツールの結果も Ollama Cloud に送ります。"),
   ).toBeVisible();
   expect(
     screen.queryByText(
       "次の指示から、選んだエージェントを使います。会話の履歴と作業場所は残ります。",
     ),
   ).toBeNull();
-  const warning = screen.getByText("未回答の質問は履歴に残ります。書きかけの回答は破棄します。");
-  expect(warning).toBeVisible();
-  fireEvent.change(select, { target: { value: "spark" } });
-  expect(warning).not.toBeInTheDocument();
-});
-
-it("選んでいる接続先が使えるときは、使えない別の接続先の理由を出さない", async () => {
-  const { data, store } = settings({
-    dshReady: async () => true,
-    dshModels: async () => ({
-      models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
-      apiProviders: [
-        { id: "spark", available: true },
-        { id: "ollama-cloud", available: true },
-        { id: "deepseek-cloud", available: false },
-      ],
-    }),
-  });
-  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "ollama-cloud" };
-  await act(() => store.refresh());
-  await waitFor(() =>
-    expect(screen.getByRole("option", { name: "DeepSeek Cloud (使えません)" })).toBeDisabled(),
-  );
-  expect(screen.queryByText(/を使えません。キーが未設定か/)).toBeNull();
-});
-
-it("選んでいる接続先が使えないときは、その理由を出す", async () => {
-  const { data, store } = settings({
-    dshReady: async () => true,
-    dshModels: async () => ({
-      models: [{ id: "v4", displayName: "Spark V4", isDefault: true, apiProvider: "spark" }],
-      apiProviders: [
-        { id: "spark", available: true },
-        { id: "ollama-cloud", available: false },
-        { id: "deepseek-cloud", available: true },
-      ],
-    }),
-  });
-  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "ollama-cloud" };
-  await act(() => store.refresh());
   expect(
-    await screen.findByText(
-      "DeepSeek Harness で Ollama Cloud を使えません。キーが未設定か、DeepSeek Harness の設定にありません。",
-    ),
+    screen.getByText("未回答の質問は履歴に残ります。書きかけの回答は破棄します。"),
   ).toBeVisible();
-  expect(screen.queryByText(/DeepSeek Cloud を使えません|DGX Spark を使えません/)).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "切り替える" })));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith(
+    "c1",
+    "claude",
+    0,
+    "ollama-cloud",
+    "deepseek-v4.1-flash:1214",
+  );
 });
 
-it("置き場所の確認中と失敗時は接続先を選べず、失敗の理由を見ながら別のエージェントを選べる", async () => {
-  let fail!: (error: Error) => void;
-  const { data, store } = settings({
-    dshReady: () =>
-      new Promise<boolean>((_, reject) => {
-        fail = reject;
-      }),
+it("モデルだけを替えると送信先の案内は出さず、選んだモデルを個別指定として送る", async () => {
+  const { fixture } = settings();
+  fireEvent.change(screen.getByRole("combobox", { name: "モデル" }), {
+    target: { value: "sonnet" },
   });
-  data.conversation = { ...data.conversation, agent: "dsh", apiProvider: "spark" };
-  await act(() => store.refresh());
-  const provider = screen.getByRole("combobox", { name: "API プロバイダー" });
-  expect(provider).toBeDisabled();
-  const message = "AI を動かすプロセスにつながりません。";
-  await act(async () => fail(new ConversationApiError(503, "runner_unavailable", message)));
-  expect(screen.getByRole("alert").textContent).toBe(message);
-  expect(provider).toBeDisabled();
-  fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
-    target: { value: "codex" },
-  });
-  expect(screen.getByRole("button", { name: "切り替える" })).toBeEnabled();
+  expect(screen.queryByText(/これまでの発言やツールの結果も/)).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "切り替える" })));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith("c1", "claude", 0, "default", "sonnet");
 });
 
-it("置き場所が使えてモデル一覧だけを読めないときは DGX Spark を選んで保存できる", async () => {
+it("Ollama Cloud で既定のモデルが一覧に無いときはモデルを選ぶまで切り替えを無効にし、接続先とモデルをまとめて送る", async () => {
+  const { fixture } = settings({
+    models: async (agent, apiProvider) =>
+      agent === "claude"
+        ? {
+            models:
+              apiProvider === "ollama-cloud"
+                ? cloudModels.filter((model) => model.id !== "deepseek-v4.1-flash:1214")
+                : [],
+            apiProviders: available,
+          }
+        : { models: [], apiProviders: [] },
+  });
+  await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+  fireEvent.change(screen.getByRole("combobox", { name: "API プロバイダー" }), {
+    target: { value: "ollama-cloud" },
+  });
+  expect(
+    await screen.findByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+  ).toBeVisible();
+  const save = screen.getByRole("button", { name: "切り替える" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  await act(async () =>
+    fireEvent.change(screen.getByRole("combobox", { name: "モデル" }), {
+      target: { value: "qwen3:cloud" },
+    }),
+  );
+  expect(
+    screen.queryByText("既定のモデルを利用できません。別のモデルを選んでください。"),
+  ).toBeNull();
+  expect(save.disabled).toBe(false);
+  await act(async () => fireEvent.click(save));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith(
+    "c1",
+    "claude",
+    0,
+    "ollama-cloud",
+    "qwen3:cloud",
+  );
+});
+
+it("キーのない環境では Ollama Cloud を選べず、理由を出し、デフォルトは選んだままにできる", async () => {
   settings({
-    dshReady: async () => true,
-    dshModels: async () => {
-      throw new Error("一覧を読めません");
+    models: async () => ({
+      models: [],
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: false },
+      ],
+    }),
+  });
+  await waitFor(() =>
+    expect(screen.getByText(/Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY/)).toBeVisible(),
+  );
+  expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
+  expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toBeEnabled();
+});
+
+it("利用可否の取得に失敗したときは Ollama Cloud を選べず、理由を出す", async () => {
+  settings({
+    models: async () => {
+      throw new Error("つながりません");
     },
   });
-  await waitFor(() =>
-    expect(screen.getByRole("option", { name: "DeepSeek Harness" })).toBeEnabled(),
+  expect(await screen.findByText("Ollama Cloud の利用可否を確認できませんでした。")).toBeVisible();
+  expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
+});
+
+it("モデルの取得に失敗しても既定と保存済みの候補を残し、開き直すと取り直す", async () => {
+  const data = snapshot({
+    title: "在庫の調査",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: null,
+  });
+  const fixture = conversationFixture(data);
+  let fail = true;
+  const models = async (agent: "claude" | "codex", apiProvider?: "default" | "ollama-cloud") => {
+    if (apiProvider === "ollama-cloud" && fail) throw new Error("一覧を読めませんでした");
+    if (apiProvider === "ollama-cloud") return { models: cloudModels, apiProviders: available };
+    if (agent === "claude") return { models: [], apiProviders: available };
+    return { models: [], apiProviders: [] };
+  };
+  const store = new ConversationStore(
+    "c1",
+    { ...fixture.api, models },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
   );
-  await act(async () =>
-    fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
-      target: { value: "dsh" },
+  const view = renderSettings(store);
+  await waitFor(() =>
+    expect(screen.getByText(/Ollama Cloud のモデルの一覧を読み込めませんでした/)).toBeVisible(),
+  );
+  expect(
+    screen.getByRole("option", { name: "deepseek-v4.1-flash:1214 (既定)" }),
+  ).toBeInTheDocument();
+  view.unmount();
+  fail = false;
+  renderSettings(store);
+  expect(await screen.findByRole("option", { name: "qwen3:cloud" })).toBeInTheDocument();
+});
+
+it("長いモデル名は選択欄の下に全体を折り返して出し、保存できる", async () => {
+  const long = "deepseek-v4.1-flash:1214-some-very-long-model-id";
+  const data = snapshot({
+    title: "在庫の調査",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: long,
+    resolvedModel: long,
+    inheritedModel: "deepseek-v4.1-flash:1214",
+    inheritsProjectModel: false,
+  });
+  const fixture = conversationFixture(data);
+  const store = new ConversationStore(
+    "c1",
+    {
+      ...fixture.api,
+      models: async (agent, apiProvider) =>
+        agent === "claude"
+          ? {
+              models:
+                apiProvider === "ollama-cloud"
+                  ? [
+                      {
+                        id: long,
+                        displayName: long,
+                        isDefault: false,
+                        apiProvider: "ollama-cloud" as const,
+                      },
+                    ]
+                  : [],
+              apiProviders: available,
+            }
+          : { models: [], apiProviders: [] },
+    },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "モデル" })).toHaveValue(long));
+  expect([...document.querySelectorAll("p")].some((element) => element.textContent === long)).toBe(
+    true,
+  );
+});
+
+it("保存に失敗すると理由を出し、もう一度操作できる状態に戻る", async () => {
+  const { fixture } = settings();
+  fixture.api.switchAgent.mockRejectedValueOnce(
+    new ConversationApiError(409, "conflict", "AI の設定が変更されました。"),
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "モデル" }), {
+    target: { value: "sonnet" },
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "切り替える" })));
+  expect(await screen.findByRole("alert")).toHaveTextContent("AI の設定が変更されました。");
+  fireEvent.change(screen.getByRole("combobox", { name: "モデル" }), {
+    target: { value: "haiku" },
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "切り替える" })));
+  expect(fixture.api.switchAgent).toHaveBeenLastCalledWith("c1", "claude", 0, "default", "haiku");
+});
+
+it("変更できない状態では現在値を表示し、理由を出す", async () => {
+  const { data, store } = settings();
+  data.conversation = {
+    ...data.conversation,
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "deepseek-v4.1-flash:1214",
+    resolvedModel: "deepseek-v4.1-flash:1214",
+    agentSwitchBlocked: "AI の作業や回答待ちが終わると切り替えられます。",
+  };
+  await act(() => store.refresh());
+  expect(screen.getByText("Claude Code")).toBeVisible();
+  expect(screen.getByText("Ollama Cloud")).toBeVisible();
+  expect(screen.getByText("deepseek-v4.1-flash:1214")).toBeVisible();
+  expect(screen.getByText("AI の作業や回答待ちが終わると切り替えられます。")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "切り替える" })).toBeNull();
+});
+
+const projectSettingsFixture = {
+  id: "p1",
+  name: "shop-api",
+  path: "/project",
+  defaultBranch: "main",
+  permissionMode: "bypassPermissions" as const,
+  agent: null,
+  apiProvider: null,
+  model: null,
+  modelApiProvider: null,
+  resolvedAgent: "claude" as const,
+  resolvedApiProvider: "ollama-cloud" as const,
+  resolvedModel: "deepseek-v4.1-flash:1214",
+  settingsRevision: 1,
+  stopTargetCount: 0,
+};
+const claudeModels = async (agent: "claude" | "codex", apiProvider?: "default" | "ollama-cloud") =>
+  agent === "claude"
+    ? { models: apiProvider === "ollama-cloud" ? cloudModels : [], apiProviders: available }
+    : { models: [], apiProviders: [] };
+
+it("保存済みの個別モデルを解除する選択肢を選ぶと個別指定なしになり、null を送って保存できる", async () => {
+  const data = snapshot({
+    title: "在庫の調査",
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: "sonnet",
+    resolvedModel: "sonnet",
+    inheritedModel: "sonnet",
+    inheritsProjectModel: true,
+  });
+  const fixture = conversationFixture(data);
+  const store = new ConversationStore(
+    "c1",
+    { ...fixture.api, models: claudeModels },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+  const select = screen.getByRole("combobox", { name: "モデル" }) as HTMLSelectElement;
+  expect(select.value).toBe("sonnet");
+  fireEvent.change(select, { target: { value: "__inherit__" } });
+  expect(select.value).toBe("__inherit__");
+  const save = screen.getByRole("button", { name: "切り替える" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(false);
+  await act(async () => fireEvent.click(save));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith("c1", "claude", 0, "default", null);
+});
+
+it("保存済みの Claude Code を選び直すと、保存した接続先とモデルに戻り保存できない", async () => {
+  const data = snapshot({
+    title: "在庫の調査",
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    modelOverride: "qwen3:cloud",
+    resolvedModel: "qwen3:cloud",
+    inheritedModel: "deepseek-v4.1-flash:1214",
+    inheritsProjectModel: false,
+  });
+  const fixture = conversationFixture(data);
+  const store = new ConversationStore(
+    "c1",
+    { ...fixture.api, models: claudeModels },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  const agent = screen.getByRole("combobox", { name: "エージェント" });
+  fireEvent.change(agent, { target: { value: "codex" } });
+  expect(screen.getByText("OpenAI")).toBeVisible();
+  fireEvent.change(agent, { target: { value: "claude" } });
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "モデル" })).toHaveValue("qwen3:cloud"),
+  );
+  expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("ollama-cloud");
+  expect((screen.getByRole("button", { name: "切り替える" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+});
+
+it("Codex の会話で Claude Code を選ぶと、プロジェクトの接続先で始まり、個別指定なしで保存する", async () => {
+  const data = snapshot({ title: "在庫の調査", agent: "codex", apiProvider: null });
+  const fixture = conversationFixture(data);
+  fixture.api.projectSettings.mockResolvedValue(projectSettingsFixture);
+  const store = new ConversationStore(
+    "c1",
+    { ...fixture.api, models: claudeModels },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  await waitFor(() => expect(fixture.api.projectSettings).toHaveBeenCalledWith("p1"));
+  fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
+    target: { value: "claude" },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("ollama-cloud"),
+  );
+  expect(screen.getByRole("combobox", { name: "モデル" })).toHaveValue("__inherit__");
+  await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+  const save = screen.getByRole("button", { name: "切り替える" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(false);
+  await act(async () => fireEvent.click(save));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith("c1", "claude", 0, "ollama-cloud", null);
+});
+
+it("Codex の会話でプロジェクトの読み込みが終わる前に Claude Code を選んでも、届いた接続先に切り替える", async () => {
+  const data = snapshot({ title: "在庫の調査", agent: "codex", apiProvider: null });
+  const fixture = conversationFixture(data);
+  let resolveProject!: (value: typeof projectSettingsFixture) => void;
+  fixture.api.projectSettings.mockReturnValue(
+    new Promise((resolve) => {
+      resolveProject = resolve;
     }),
   );
-  expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("spark");
-  expect(screen.getByRole("button", { name: "切り替える" })).toBeEnabled();
+  const store = new ConversationStore(
+    "c1",
+    { ...fixture.api, models: claudeModels },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  fireEvent.change(screen.getByRole("combobox", { name: "エージェント" }), {
+    target: { value: "claude" },
+  });
+  expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("default");
+  await act(async () => resolveProject(projectSettingsFixture));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue("ollama-cloud"),
+  );
+});
+
+it("モデル一覧の取得に失敗しても、別の接続先で保存したモデルを Ollama Cloud の候補に出さない", async () => {
+  const data = snapshot({
+    title: "在庫の調査",
+    agent: "claude",
+    apiProvider: "default",
+    modelOverride: "sonnet",
+    resolvedModel: "sonnet",
+    inheritedModel: "sonnet",
+    inheritsProjectModel: true,
+  });
+  const fixture = conversationFixture(data);
+  const store = new ConversationStore(
+    "c1",
+    {
+      ...fixture.api,
+      models: async (agent, apiProvider) => {
+        if (agent === "claude" && apiProvider === "ollama-cloud")
+          throw new Error("一覧を読めませんでした");
+        return { models: [], apiProviders: available };
+      },
+    },
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    { initial: structuredClone(data) },
+  );
+  renderSettings(store);
+  await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+  fireEvent.change(screen.getByRole("combobox", { name: "API プロバイダー" }), {
+    target: { value: "ollama-cloud" },
+  });
+  await screen.findByText(/Ollama Cloud のモデルの一覧を読み込めませんでした/);
+  expect(
+    [...screen.getByRole("combobox", { name: "モデル" }).querySelectorAll("option")].map(
+      (option) => option.textContent,
+    ),
+  ).toEqual(["接続先の既定 (deepseek-v4.1-flash:1214)", "deepseek-v4.1-flash:1214 (既定)"]);
 });

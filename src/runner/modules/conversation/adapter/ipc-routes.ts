@@ -9,8 +9,7 @@ import {
 import type { CliSessionImports } from "../usecase/import-cli-session";
 import { answersChanged } from "../../../../shared/conversation/answers";
 import { withConversationAdmission } from "../usecase/start";
-import { dshStatusPath } from "../../../../shared/ipc";
-import { agentNames, providerAvailability, agentSchema } from "../../../../shared/agent";
+import { agentNames, agentSchema, apiProviderSchema } from "../../../../shared/agent";
 import { Hono } from "hono";
 import type { Result } from "neverthrow";
 import { z } from "zod";
@@ -206,7 +205,14 @@ export function createIpcRoutes(
     proposeThreadFinish(runtime, id, cancelled),
   );
   route("/conversations/:id/agent", switchAgentIpcSchema, (id, p, _params, cancelled) =>
-    runtime.switchAgent(id, p.agent, p.expected_revision, cancelled, p.api_provider),
+    runtime.switchAgent(
+      id,
+      p.agent,
+      p.expected_revision,
+      cancelled,
+      p.api_provider,
+      p.model_override,
+    ),
   );
   route("/conversations/:id/title", renameTitleIpcSchema, (id, p, _params, cancelled) =>
     runtime.renameTitle(id, p.title, cancelled),
@@ -293,7 +299,6 @@ export function createIpcRoutes(
     if (result.isOk()) return c.json(result.value);
     return c.json({ error: result.error }, result.error.code === "not_found" ? 404 : 500);
   });
-  app.get(dshStatusPath, (c) => c.json(runtime.store.dshStatus()));
   app.get("/agents/:agent/models", async (c) => {
     const parsed = agentSchema.safeParse(c.req.param("agent"));
     if (!parsed.success)
@@ -301,12 +306,19 @@ export function createIpcRoutes(
         { error: { code: "not_found", message: "エージェントが見つかりません。" } },
         404,
       );
-    const result = await runtime.options.agent.models(parsed.data);
-    if (result.isOk())
-      return c.json({
-        models: result.value,
-        apiProviders: parsed.data === "dsh" ? providerAvailability(result.value) : [],
-      });
+    const rawProvider = c.req.query("apiProvider");
+    let apiProvider: z.infer<typeof apiProviderSchema> | undefined;
+    if (rawProvider !== undefined) {
+      const provider = apiProviderSchema.safeParse(rawProvider);
+      if (!provider.success || parsed.data !== "claude")
+        return c.json(
+          { error: { code: "invalid_input", message: "API プロバイダーを確認してください。" } },
+          400,
+        );
+      apiProvider = provider.data;
+    }
+    const result = await runtime.options.agent.models(parsed.data, apiProvider);
+    if (result.isOk()) return c.json(result.value);
     return c.json(
       {
         error: {

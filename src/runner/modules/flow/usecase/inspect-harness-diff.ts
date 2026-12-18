@@ -44,7 +44,7 @@ export async function inspectHarnessDiff(
     agent,
     clock,
   }: {
-    repo: Pick<LessonRepository, "agent">;
+    repo: Pick<LessonRepository, "agentSettings">;
     agent: Pick<AgentPort, "complete">;
     clock: Pick<Clock, "setTimeout">;
   },
@@ -57,11 +57,13 @@ export async function inspectHarnessDiff(
     const timeout = new Promise<null>((resolve) =>
       controller.signal.addEventListener("abort", () => resolve(null), { once: true }),
     );
+    const settings = repo.agentSettings();
     const result = await Promise.race([
       timeout,
       agent.complete({
-        agent: repo.agent(),
-        apiProvider: null,
+        agent: settings.agent,
+        apiProvider: settings.apiProvider,
+        selectedModel: settings.selectedModel,
         model: "large",
         purpose: "harness_diff",
         title: "ハーネスの反映前に差分を検査する",

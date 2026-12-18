@@ -91,11 +91,13 @@ export async function askLessons<T>(
         abort = () => resolve(cancelled());
         signal.addEventListener("abort", abort, { once: true });
       });
+      const settings = repo.agentSettings();
       const result = await Promise.race([
         stopped,
         agent.complete({
-          agent: repo.agent(),
-          apiProvider: null,
+          agent: settings.agent,
+          apiProvider: settings.apiProvider,
+          selectedModel: settings.selectedModel,
           model,
           purpose,
           ...(conversationId && { conversationId }),

@@ -21,7 +21,6 @@ const conversation = fc.option(
     thinking: fc.option(fc.boolean(), { nil: null }),
     fast: fc.option(fc.boolean(), { nil: null }),
     apiDurationMs: amount,
-    costUsd: amount,
     contextPercent: amount,
     sessionId: fc.option(fc.uuid(), { nil: null }),
   }),
@@ -39,7 +38,6 @@ test.prop([conversation, windows, fc.integer({ min: 0, max: 4_102_444_800_000 })
     const valued = values
       ? [
           values.apiDurationMs !== null,
-          values.costUsd !== null,
           values.contextPercent !== null,
           usageCount === 1,
           values.model !== null ||
@@ -52,6 +50,7 @@ test.prop([conversation, windows, fc.integer({ min: 0, max: 4_102_444_800_000 })
     const line = formatStatusLine({
       conversation: values,
       conversationAgent: "claude",
+      conversationApiProvider: "default",
       windows: { claude: usage, codex: null },
       agents: ["claude"],
       now,

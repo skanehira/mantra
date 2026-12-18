@@ -60,7 +60,6 @@ import {
   removeCancelledDraft,
   type CancelledDraft,
 } from "./queue-undo";
-import { dshNoRetract } from "../../../shared/agent";
 import { ConversationApiError } from "./api";
 import { bandAfter, type Band } from "../../buffer/band";
 import {
@@ -2209,10 +2208,6 @@ export class ConversationSession {
     else this.controller.openPrompt(this.prompt());
   }
   private async undoQueue(): Promise<void> {
-    if (!this.undo && this.state.data?.conversation.agent === "dsh") {
-      this.controller.notify(dshNoRetract);
-      return;
-    }
     const undo = this.undo;
     if (!undo || this.queueOperation) return;
     await this.settleQueueEditWork(undo.item.id);

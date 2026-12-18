@@ -13,6 +13,7 @@ import type {
   SendConversationAnswers,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
+import type { ProjectSettings } from "../../../shared/api/project";
 
 export type Event = ConversationEvent & { seq: number; createdAt: number };
 export type DraftContent = ConversationContent;
@@ -28,6 +29,10 @@ export type Conversation = {
   title: string;
   agent: Agent;
   apiProvider: ApiProvider | null;
+  modelOverride?: string | null;
+  resolvedModel?: string | null;
+  inheritedModel?: string | null;
+  inheritsProjectModel?: boolean;
   agentRevision?: number;
   agentSwitchBlocked?: string | null;
   cwd: string;
@@ -77,14 +82,15 @@ export type ConversationApi = {
     projectId: string,
     worktree: boolean,
   ): Promise<{ conversation: Conversation; notice?: string | null }>;
-  dshReady(): Promise<boolean>;
-  dshModels(): Promise<AgentModels>;
+  models(this: void, agent: Agent, apiProvider?: ApiProvider): Promise<AgentModels>;
+  projectSettings(this: void, projectId: string): Promise<ProjectSettings>;
   switchAgent(
     this: void,
     id: string,
     agent: Agent,
     expectedRevision: number,
     apiProvider: ApiProvider | null,
+    modelOverride: string | null,
   ): Promise<ConversationAgentChange>;
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;

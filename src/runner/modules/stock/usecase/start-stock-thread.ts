@@ -62,7 +62,8 @@ export async function startStockThread(
     current.worktreeId === source.worktreeId &&
     current.agent === source.agent &&
     current.apiProvider === source.apiProvider &&
-    (source.agent === "dsh" || current.sessionId === sourceSession);
+    current.modelOverride === source.modelOverride &&
+    current.sessionId === sourceSession;
   try {
     const snapshot = runtime.store.readTimelineSnapshot((reader) => {
       const parent = reader.get(source.id);
@@ -74,17 +75,14 @@ export async function startStockThread(
     });
     if (snapshot === null) return fail(stockChanged.message);
     const { parentActive, inheritedTimeline } = snapshot;
-    let sessionId: string | undefined;
-    if (source.agent !== "dsh") {
-      const fork = await runtime.options.agent.fork(sourceSession, {
-        dir: source.cwd,
-        agent: source.agent,
-        apiProvider: source.apiProvider,
-        ...(source.codexImportTools && { codexImportTools: true }),
-      });
-      if (fork.isErr()) return fail(fork.error.message);
-      sessionId = fork.value.sessionId;
-    }
+    const fork = await runtime.options.agent.fork(sourceSession, {
+      dir: source.cwd,
+      agent: source.agent,
+      apiProvider: source.apiProvider,
+      ...(source.codexImportTools && { codexImportTools: true }),
+    });
+    if (fork.isErr()) return fail(fork.error.message);
+    const sessionId = fork.value.sessionId;
     const text = formatThreadQuestion({ ...item, stale }, parentActive);
     const expired = () => (cancelled() || runtime.closing ? cancelledStockSend : null);
     const started = await runtime.start(

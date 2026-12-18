@@ -25,7 +25,6 @@ type ReadPurpose = "open" | "save" | "restore" | "keymap" | "initial-keymap";
 type SettingsApi = {
   load(): Promise<SettingsRead>;
   replace(entries: KeymapEntry[], revision?: string, leader?: string): Promise<KeymapConfig | null>;
-  saveDsh(path: string | null): Promise<void>;
   saveHarness(repository: string | null): Promise<void>;
   refreshHarness(repository: string): Promise<HarnessView>;
   saveImprovement(input: ImprovementInput): Promise<void>;
@@ -77,14 +76,6 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify(input),
       });
       await body(response, "改善の設定を保存できませんでした。");
-    },
-    async saveDsh(path) {
-      const response = await fetcher("/api/settings/dsh", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path }),
-      });
-      await body(response, "DeepSeek Harness の置き場所を保存できませんでした。");
     },
     async saveHarness(repository) {
       const response = await fetcher("/api/settings/harness", {
@@ -317,10 +308,6 @@ export function createSettingsStore(
     refreshAfterSave,
     readForRestore: () => readLatest("restore"),
     keymap,
-    async saveDsh(path: string | null) {
-      await api.saveDsh(path);
-      await refreshAfterSave();
-    },
     saveHarness,
     saveImprovement,
     saveDefaultAgent,

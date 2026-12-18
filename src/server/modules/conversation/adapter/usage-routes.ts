@@ -7,7 +7,9 @@ import {
   conversationEvents,
   projects,
   settings,
+  subagentUsage,
 } from "../../../../shared/db/schema";
+import type { ModelTokens } from "../../../../shared/events";
 import { getUsage, type UsageDependencies } from "../usecase/get-usage";
 import { readUsageWindows } from "./usage-windows-repository";
 
@@ -59,32 +61,42 @@ export function createUsageDependencies(
         const events = db
           .select({
             conversationId: conversationEvents.conversationId,
+            seq: conversationEvents.seq,
             createdAt: conversationEvents.createdAt,
             type: conversationEvents.type,
             payload: conversationEvents.payload,
-            previousCost: sql<number | null>`CASE WHEN conversation_events.type='turn_end' THEN (
-            SELECT json_extract(prior.payload, '$.cost_usd') FROM conversation_events AS prior
-            WHERE prior.conversation_id = conversation_events.conversation_id
-              AND prior.seq < conversation_events.seq AND prior.type = 'turn_end'
-              AND coalesce(json_extract(prior.payload, '$.agent.agent'), conversations.agent) <> 'dsh'
-              AND json_extract(prior.payload, '$.cost_usd') IS NOT NULL
-              AND NOT EXISTS (
-                SELECT 1 FROM conversation_events AS boundary
-                WHERE boundary.conversation_id=prior.conversation_id AND boundary.type='agent_changed'
-                  AND boundary.seq > prior.seq AND boundary.seq < conversation_events.seq
-              )
-            ORDER BY prior.seq DESC LIMIT 1
-          ) END`,
           })
           .from(conversationEvents)
           .innerJoin(conversations, eq(conversations.id, conversationEvents.conversationId))
           .where(sql`${conversationEvents.conversationId} IN (${visibleConversations})
             AND ${conversationEvents.createdAt} BETWEEN ${from} AND ${until}
-            AND (${conversationEvents.type} = 'subagent_ended' OR
-              (${conversationEvents.type} = 'turn_end' AND
-                coalesce(json_extract(${conversationEvents.payload}, '$.agent.agent'), ${conversations.agent}) <> 'dsh'))`)
+            AND ${conversationEvents.type} IN ('turn_end', 'subagent_ended')`)
           .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
           .all();
+        const subagentRows = db
+          .select({
+            conversationId: subagentUsage.conversationId,
+            startSeq: subagentUsage.startSeq,
+            endSeq: subagentUsage.endSeq,
+            apiProvider: subagentUsage.apiProvider,
+            usageByModel: subagentUsage.usageByModel,
+            endedAt: conversationEvents.createdAt,
+          })
+          .from(subagentUsage)
+          .innerJoin(
+            conversationEvents,
+            and(
+              eq(conversationEvents.conversationId, subagentUsage.conversationId),
+              eq(conversationEvents.seq, subagentUsage.endSeq),
+            ),
+          )
+          .where(sql`${subagentUsage.conversationId} IN (${visibleConversations})
+            AND ${conversationEvents.createdAt} BETWEEN ${from} AND ${until}`)
+          .all()
+          .map((row) => ({
+            ...row,
+            usageByModel: row.usageByModel as ModelTokens[] | null,
+          }));
         const calls = db
           .select()
           .from(completionUsage)
@@ -102,6 +114,7 @@ export function createUsageDependencies(
           projects: active,
           conversations: threads,
           events,
+          subagentUsage: subagentRows,
           calls,
           rateLimit: reading?.value,
         });

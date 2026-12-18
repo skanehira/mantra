@@ -18,9 +18,9 @@ afterEach(async () => {
 });
 
 function expectEmptyUsage(scope: Pick<typeof screen, "getAllByRole">) {
-  const empty = scope.getAllByRole("option", { name: "直近 7 日に AI は動いていません" });
-  expect(empty).toHaveLength(2);
-  for (const item of empty) expect(item).toBeVisible();
+  const empty = scope.getAllByRole("option", { name: "直近 7 日のトークンの記録はありません" });
+  expect(empty).toHaveLength(1);
+  expect(empty[0]).toBeVisible();
 }
 
 function pauseResponse() {
@@ -622,11 +622,12 @@ it("表示中の所属に別のプロジェクトが加わると利用量を再�
     ),
   ).toEqual([
     "エージェントごとの利用量",
-    "Claude Code  38  38  $1.50",
-    "  会話  10  10  $1.00",
-    "  サブエージェント  20  20  —",
-    "  アプリの AI 呼び出し  8  8  $0.50",
-    "    会話の題名  8  8  $0.50",
+    "名前  直近 5 時間のトークン  直近 7 日のトークン",
+    "Claude Code  38  38",
+    "  会話  10  10",
+    "  サブエージェント  20  20",
+    "  アプリの AI 呼び出し  8  8",
+    "    会話の題名  8  8",
   ]);
 });
 

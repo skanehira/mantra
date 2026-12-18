@@ -1,6 +1,11 @@
 import { isTimelineWrite, replayTimeline } from "../../../../shared/progress/timeline-replay";
 import type { StoredEvent } from "../../../../shared/events";
-import type { Agent } from "../../../../shared/agent";
+import {
+  conversationModelFor,
+  effectiveApiProvider,
+  selectedModelFor,
+  type Agent,
+} from "../../../../shared/agent";
 import { formatTimelinePlan } from "../../../../shared/progress/timeline-format";
 import { readRecapReply } from "../../../../shared/progress/timeline-recap";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
@@ -276,9 +281,23 @@ export class TimelineReports {
       const aborted = new Promise<null>((resolve) =>
         controller.signal.addEventListener("abort", () => resolve(null), { once: true }),
       );
+      const target = store.get(this.id);
+      const targetAgent = target?.agent ?? this.agent;
+      const targetProvider = effectiveApiProvider(targetAgent, target?.apiProvider ?? null);
+      const project = store.projectOptions(target?.projectId ?? "");
+      const targetModel = target
+        ? conversationModelFor(
+            { ...target, apiProvider: targetProvider },
+            {
+              ...project,
+              apiProvider: effectiveApiProvider(project.agent, project.apiProvider),
+            },
+          )
+        : null;
       const completion = agent.complete({
-        agent: this.agent,
-        apiProvider: store.get(this.id)?.apiProvider ?? null,
+        agent: targetAgent,
+        apiProvider: targetProvider,
+        selectedModel: selectedModelFor(targetAgent, targetProvider, targetModel),
         model: "small",
         system,
         title: "タイムラインの定期レポート",

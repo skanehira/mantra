@@ -27,7 +27,6 @@ afterEach(async () => {
 
 const values = {
   apiDurationMs: 397_000,
-  costUsd: 3.57,
   contextTokens: 152_000,
   contextWindow: 1_000_000,
   effort: "high",
@@ -129,14 +128,18 @@ describe("会話の実行からステータスラインの値を集める", () =
       windows: f.windows,
       saved: f.store.usageWindows("claude"),
     }).toEqual({
-      turnAgent: { agent: "claude", apiProvider: null, model: "claude-opus-5-5", effort: "high" },
+      turnAgent: {
+        agent: "claude",
+        apiProvider: "default",
+        model: "claude-opus-5-5",
+        effort: "high",
+      },
       statusLine: {
         model: "Opus 5.5",
         effort: "high",
         thinking: true,
         fast: false,
         apiDurationMs: 397_000,
-        costUsd: 3.57,
         contextPercent: 15.2,
       },
       parts: 2,
@@ -701,4 +704,187 @@ it("同じ文面の Codex の質問に対する秘密の回答を、対応する
   });
   codex.complete();
   await f.turnEnds(id, 1);
+});
+
+describe("接続先を替えた会話の番", () => {
+  it("Ollama Cloud の番は利用枠のイベントも問い合わせも使わず、プロバイダーとモデルを番に記録する", async () => {
+    const f = fixture({
+      session: {
+        model: "claude-opus-5-5",
+        modelDisplayName: "Opus 5.5",
+        thinking: true,
+        fast: false,
+      },
+      usage_windows: { available: true, fiveHour: null, sevenDay },
+      models: [
+        {
+          id: "qwen3:cloud",
+          displayName: "qwen3:cloud",
+          isDefault: false,
+          apiProvider: "ollama-cloud",
+        },
+      ],
+      rules: [
+        {
+          match: "こんにちは",
+          steps: [{ text: "了解しました。" }, { end: "success", values }],
+        },
+        {
+          match: "続けて",
+          steps: [
+            {
+              rate_limit: {
+                status: "rejected",
+                rateLimitType: "seven_day",
+                utilization: 0.9,
+                resetsAt: 1_796_540_400,
+              },
+            },
+            { text: "続けました。" },
+            { end: "success", values },
+          ],
+        },
+      ],
+      fallback: [{ end: "success" }],
+    });
+    const id = await f.start("こんにちは");
+    await f.turnEnds(id, 1);
+    const switched = await f.runtime.switchAgent(
+      id,
+      "claude",
+      0,
+      () => false,
+      "ollama-cloud",
+      "qwen3:cloud",
+    );
+    if (switched.isErr()) throw new Error("SWITCH:" + JSON.stringify(switched.error));
+    expect(
+      f.store
+        .events(id)
+        .filter((event) => event.type === "api_provider_changed")
+        .map((event) => event.payload),
+    ).toEqual([
+      {
+        from: "default",
+        to: "ollama-cloud",
+        from_model_override: null,
+        to_model_override: "qwen3:cloud",
+      },
+    ]);
+    const sent = await f.runtime.send(id, {
+      text: "続けて",
+      images: [],
+      origin: "developer",
+      clientId: "next",
+      expectedAgentRevision: switched.value.agent_revision,
+    });
+    if (sent.isErr()) throw new Error("SEND:" + JSON.stringify(sent.error));
+    await f.turnEnds(id, 2);
+    await new Promise((resolve) => setImmediate(resolve));
+    const turnEnds = f.store
+      .events(id)
+      .filter((event) => event.type === "turn_end")
+      .map((event) => (event.payload as { agent?: unknown }).agent);
+    expect(turnEnds).toEqual([
+      { agent: "claude", apiProvider: "default", model: "claude-opus-5-5", effort: "high" },
+      { agent: "claude", apiProvider: "ollama-cloud", model: "qwen3:cloud", effort: "high" },
+    ]);
+    expect({
+      windows: f.windows,
+      saved: f.store.usageWindows("claude"),
+      rateLimit: f.store.rateLimit(),
+    }).toEqual({
+      windows: [{ fiveHour: null, sevenDay, observedAt: 5_000 }],
+      saved: { fiveHour: null, sevenDay, observedAt: 5_000 },
+      rateLimit: null,
+    });
+  });
+
+  it("接続先だけやモデルだけを替えると api_provider_changed と model_changed を記録する", async () => {
+    const models = [
+      {
+        id: "deepseek-v4.1-flash:1214",
+        displayName: "deepseek-v4.1-flash:1214 (既定)",
+        isDefault: true,
+        apiProvider: "ollama-cloud" as const,
+      },
+      {
+        id: "qwen3:cloud",
+        displayName: "qwen3:cloud",
+        isDefault: false,
+        apiProvider: "ollama-cloud" as const,
+      },
+    ];
+    const f = fixture({
+      models,
+      rules: [],
+      fallback: [{ end: "success" }],
+    });
+    const id = await f.start("こんにちは");
+    await f.turnEnds(id, 1);
+    const changes = () =>
+      f.store
+        .events(id)
+        .filter(
+          (event) =>
+            event.type === "agent_changed" ||
+            event.type === "api_provider_changed" ||
+            event.type === "model_changed",
+        )
+        .map((event) => ({ type: event.type, payload: event.payload }));
+
+    const toCloud = await f.runtime.switchAgent(
+      id,
+      "claude",
+      0,
+      () => false,
+      "ollama-cloud",
+      "qwen3:cloud",
+    );
+    if (toCloud.isErr()) throw new Error("SWITCH:" + JSON.stringify(toCloud.error));
+    expect(changes()).toEqual([
+      {
+        type: "api_provider_changed",
+        payload: {
+          from: "default",
+          to: "ollama-cloud",
+          from_model_override: null,
+          to_model_override: "qwen3:cloud",
+        },
+      },
+    ]);
+
+    const toModel = await f.runtime.switchAgent(
+      id,
+      "claude",
+      toCloud.value.agent_revision,
+      () => false,
+      "ollama-cloud",
+      "deepseek-v4.1-flash:1214",
+    );
+    if (toModel.isErr()) throw new Error("SWITCH:" + JSON.stringify(toModel.error));
+    expect(changes().at(-1)).toEqual({
+      type: "model_changed",
+      payload: { from: "qwen3:cloud", to: "deepseek-v4.1-flash:1214" },
+    });
+
+    const toDefault = await f.runtime.switchAgent(
+      id,
+      "claude",
+      toModel.value.agent_revision,
+      () => false,
+      "default",
+      null,
+    );
+    if (toDefault.isErr()) throw new Error("SWITCH:" + JSON.stringify(toDefault.error));
+    expect(changes().at(-1)).toEqual({
+      type: "api_provider_changed",
+      payload: {
+        from: "ollama-cloud",
+        to: "default",
+        from_model_override: "deepseek-v4.1-flash:1214",
+        to_model_override: null,
+      },
+    });
+  });
 });

@@ -1,47 +1,98 @@
 import { z } from "zod";
 
-export const fixedAgentSchema = z.enum(["claude", "codex"]);
-export const agentSchema = z.enum([...fixedAgentSchema.options, "dsh"]);
-export const apiProviderSchema = z.enum(["spark", "ollama-cloud", "deepseek-cloud"]);
-export type ApiProvider = z.infer<typeof apiProviderSchema>;
-export const apiProviderNames: Record<ApiProvider, string> = {
-  spark: "DGX Spark",
-  "ollama-cloud": "Ollama Cloud",
-  "deepseek-cloud": "DeepSeek Cloud",
-};
-export function providerName(agent: Agent, provider: ApiProvider | null) {
-  if (agent === "claude") return "Anthropic";
-  if (agent === "codex") return "OpenAI";
-  return provider ? apiProviderNames[provider] : "未設定";
-}
-export const dshNoRetract = "DeepSeek Harness の会話では発言を取り消せません。";
-export const dshUnavailable =
-  "DeepSeek Harness を使うには、設定の「全体」タブで置き場所を書き、ビルドしてください。";
-export const providerUnavailable = (id: ApiProvider) =>
-  `DeepSeek Harness で ${apiProviderNames[id]} を使えません。キーが未設定か、DeepSeek Harness の設定にありません。`;
-export const invalidProvider = "エージェントと API プロバイダーの組み合わせを確認してください。";
+export const agentSchema = z.enum(["claude", "codex"]);
+export const fixedAgentSchema = agentSchema;
+export const legacyAgentSchema = z.enum(["claude", "codex", "dsh"]);
+export const apiProviderSchema = z.enum(["default", "ollama-cloud"]);
+export const legacyApiProviderSchema = z.enum([
+  "default",
+  "ollama-cloud",
+  "spark",
+  "deepseek-cloud",
+]);
 
-export const agentRevisionSchema = z.number().int().nonnegative();
-export type FixedAgent = z.infer<typeof fixedAgentSchema>;
 export type Agent = z.infer<typeof agentSchema>;
+export type FixedAgent = Agent;
+export type LegacyAgent = z.infer<typeof legacyAgentSchema>;
+export type ApiProvider = z.infer<typeof apiProviderSchema>;
+export type LegacyApiProvider = z.infer<typeof legacyApiProviderSchema>;
 
 export const agentNames: Record<Agent, string> = {
   claude: "Claude Code",
   codex: "Codex",
+};
+export const legacyAgentNames: Record<LegacyAgent, string> = {
+  ...agentNames,
   dsh: "DeepSeek Harness",
 };
-export function destinationName(agent: Agent, provider: ApiProvider | null | undefined) {
-  return agent === "dsh" && provider
-    ? `${agentNames[agent]} (${apiProviderNames[provider]})`
-    : agentNames[agent];
+export const apiProviderNames: Record<ApiProvider, string> = {
+  default: "デフォルト",
+  "ollama-cloud": "Ollama Cloud",
+};
+
+export const ollamaDefaultModel = "deepseek-v4.1-flash:1214";
+export const ollamaDefaultModelLabel = `${ollamaDefaultModel} (既定)`;
+export const modelIdSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
+export const claudeDefaultModelLabel = "Claude Code の既定";
+export const codexDefaultModelLabel = "Codex の既定";
+
+export function effectiveApiProvider(
+  agent: Agent,
+  apiProvider: ApiProvider | null | undefined,
+): ApiProvider | null {
+  if (agent === "codex") return null;
+  return apiProvider ?? "default";
 }
+
+export function providerName(agent: Agent, apiProvider: ApiProvider | null | undefined): string {
+  if (agent === "codex") return "OpenAI";
+  return apiProviderNames[apiProvider ?? "default"];
+}
+
+export function defaultModelFor(
+  agent: Agent,
+  apiProvider: ApiProvider | null | undefined,
+): string | null {
+  return effectiveApiProvider(agent, apiProvider) === "ollama-cloud" ? ollamaDefaultModel : null;
+}
+
+export function defaultModelLabel(agent: Agent, apiProvider: ApiProvider | null | undefined) {
+  if (agent === "codex") return codexDefaultModelLabel;
+  return (apiProvider ?? "default") === "ollama-cloud"
+    ? ollamaDefaultModelLabel
+    : claudeDefaultModelLabel;
+}
+
+export const agentRevisionSchema = z.number().int().nonnegative();
+
+const legacyProviderLabels: Record<LegacyApiProvider, string> = {
+  default: "デフォルト",
+  "ollama-cloud": "Ollama Cloud",
+  spark: "DGX Spark",
+  "deepseek-cloud": "DeepSeek Cloud",
+};
+
+export function destinationName(
+  agent: LegacyAgent,
+  apiProvider?: LegacyApiProvider | null,
+): string {
+  if (agent === "dsh")
+    return `${legacyAgentNames.dsh}${apiProvider ? ` (${legacyProviderLabels[apiProvider]})` : ""}`;
+  if (agent === "codex") return agentNames.codex;
+  return `${agentNames.claude} (${apiProvider ? legacyProviderLabels[apiProvider] : "デフォルト"})`;
+}
+
+export function legacyProviderName(provider: LegacyApiProvider | null | undefined): string {
+  return provider ? legacyProviderLabels[provider] : "不明";
+}
+
 export const claudeModels = ["opus", "sonnet", "haiku"] as const;
 
 export const claudeModelList = claudeModels.map((id) => ({
   id,
   displayName: id,
   isDefault: false,
-  apiProvider: null,
+  apiProvider: "default" as const,
 }));
 
 export const modelInfoSchema = z.object({
@@ -56,26 +107,12 @@ export const agentModelsSchema = z.object({
   apiProviders: z.array(z.object({ id: apiProviderSchema, available: z.boolean() })),
 });
 export type AgentModels = z.infer<typeof agentModelsSchema>;
-export function providerAvailability(models: readonly ModelInfo[]) {
-  return apiProviderSchema.options.map((id) => ({
-    id,
-    available: models.some((model) => model.apiProvider === id),
-  }));
-}
-export function providerOptions(providers: AgentModels["apiProviders"] | undefined) {
-  return apiProviderSchema.options.map((value) => {
-    const disabled = providers?.find((p) => p.id === value)?.available === false;
-    return { value, label: apiProviderNames[value] + (disabled ? " (使えません)" : ""), disabled };
-  });
-}
-export function defaultProvider(providers: AgentModels["apiProviders"] | undefined): ApiProvider {
-  return providers?.find((p) => p.available)?.id ?? "spark";
-}
 
 export type ProjectAgentValues = {
   agent: Agent | null;
   apiProvider: ApiProvider | null;
   model: string | null;
+  modelApiProvider?: ApiProvider | null;
 };
 
 export type DefaultAgentValues = {
@@ -90,38 +127,84 @@ export type ResolvedAgent = {
   model: string | null;
 };
 
+export function resolveDefaultAgent(settings: DefaultAgentValues): ResolvedAgent {
+  const agent = settings.agent ?? "claude";
+  if (agent === "codex") return { agent, apiProvider: null, model: settings.model ?? null };
+  const apiProvider = settings.apiProvider ?? "default";
+  return {
+    agent,
+    apiProvider,
+    model: settings.model ?? defaultModelFor(agent, apiProvider),
+  };
+}
+
 export function resolveProjectAgent(
   project: ProjectAgentValues,
   settings: DefaultAgentValues,
 ): ResolvedAgent {
-  const agent = project.agent ?? settings.agent ?? "claude";
+  const defaults = resolveDefaultAgent(settings);
+  const agent = project.agent ?? defaults.agent;
+  if (agent === "codex") {
+    const sameGroup = defaults.agent === "codex";
+    const individual = project.model !== null && (project.modelApiProvider ?? null) === null;
+    return {
+      agent,
+      apiProvider: null,
+      model: individual ? project.model : sameGroup ? (defaults.model ?? null) : null,
+    };
+  }
   const apiProvider =
-    project.apiProvider ?? (agent === "dsh" ? (settings.apiProvider ?? "spark") : null);
-  return { agent, apiProvider, model: project.model ?? settings.model };
-}
-
-export function resolveDefaultAgent(settings: DefaultAgentValues): ResolvedAgent {
-  const agent = settings.agent ?? "claude";
+    project.apiProvider ??
+    (defaults.agent === "claude" ? (defaults.apiProvider ?? "default") : "default");
+  const sameGroup = defaults.agent === "claude" && defaults.apiProvider === apiProvider;
+  const individual =
+    project.model !== null && (project.modelApiProvider ?? "default") === apiProvider;
   return {
     agent,
-    apiProvider: agent === "dsh" ? (settings.apiProvider ?? "spark") : null,
-    model: settings.model,
+    apiProvider,
+    model: individual
+      ? project.model
+      : sameGroup
+        ? (defaults.model ?? defaultModelFor(agent, apiProvider))
+        : defaultModelFor(agent, apiProvider),
   };
 }
 
-export function defaultAgentFromProjects(agents: readonly (Agent | null)[]): Agent {
-  const counts = new Map<Agent, number>();
+export function conversationModelFor(
+  conversation: {
+    agent: Agent;
+    apiProvider: ApiProvider | null;
+    modelOverride?: string | null;
+  },
+  project: { agent: Agent; apiProvider: ApiProvider | null; model: string | null },
+): string | null {
+  if (conversation.modelOverride != null) return conversation.modelOverride;
+  const apiProvider = effectiveApiProvider(conversation.agent, conversation.apiProvider);
+  const sameGroup = project.agent === conversation.agent && project.apiProvider === apiProvider;
+  return sameGroup ? project.model : defaultModelFor(conversation.agent, apiProvider);
+}
+
+export function selectedModelFor(
+  agent: Agent,
+  apiProvider: ApiProvider | null,
+  model: string | null,
+): string | null {
+  return agent === "claude" && apiProvider === "ollama-cloud" ? model : null;
+}
+
+export function defaultAgentFromProjects(agents: readonly (LegacyAgent | null)[]): Agent {
+  const counts = new Map<LegacyAgent, number>();
   for (const agent of agents) {
     if (agent !== null) counts.set(agent, (counts.get(agent) ?? 0) + 1);
   }
-  let best: Agent = "claude";
+  let best: LegacyAgent = "claude";
   let bestCount = 0;
-  for (const agent of agentSchema.options) {
+  for (const agent of legacyAgentSchema.options) {
     const count = counts.get(agent) ?? 0;
     if (count > bestCount) {
       best = agent;
       bestCount = count;
     }
   }
-  return best;
+  return best === "dsh" ? "claude" : best;
 }

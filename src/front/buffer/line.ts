@@ -44,6 +44,8 @@ export type FieldDef = {
   value: FieldValue;
   options?: { value: string; label: string; disabled?: boolean }[];
   onOpen?: () => void;
+  onCancel?: () => void;
+  openToken?: number;
   canEdit?: () => boolean;
   resumeSave?: () => { value: FieldValue; scope?: string; result: Promise<void> } | undefined;
   editScope?: string;

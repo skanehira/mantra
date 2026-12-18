@@ -238,7 +238,6 @@ export async function sendUnlocked(
         suffix,
         checkStage: "owner",
         retractable:
-          c.agent !== "dsh" &&
           (c.kind === "chat" || c.kind === "thread") &&
           input.origin === "developer" &&
           input.clientId !== undefined &&

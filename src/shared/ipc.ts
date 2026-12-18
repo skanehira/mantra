@@ -9,8 +9,8 @@ import { restoreConversationDraftSchema, type PublicConversation } from "./conve
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
 
-export const dshStatusPath = "/dsh/status";
-export const agentModelsPath = (agent: string) => `/agents/${encodeURIComponent(agent)}/models`;
+export const agentModelsPath = (agent: string, apiProvider?: string) =>
+  `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`;
 
 export const RUNNER_IPC_TIMEOUT_MS = 10_000;
 export const RUNNER_IPC_DEADLINE_HEADER = "x-sukuna-ipc-deadline";
@@ -62,15 +62,24 @@ export const startConversationSchema = z.object({
   worktree_id: z.string().nullable().optional(),
   parent_conversation_id: z.string().nullable().optional(),
 });
-export const switchAgentIpcSchema = z.strictObject({
-  agent: agentSchema,
-  api_provider: apiProviderSchema.nullable(),
-  expected_revision: agentRevisionSchema,
-});
+export const switchAgentIpcSchema = z
+  .strictObject({
+    agent: agentSchema,
+    api_provider: apiProviderSchema.nullable(),
+    model_override: z
+      .string()
+      .regex(/^[A-Za-z0-9._:-]{1,100}$/)
+      .nullable(),
+    expected_revision: agentRevisionSchema,
+  })
+  .refine(({ agent, api_provider, model_override }) =>
+    agent === "claude" ? api_provider !== null : api_provider === null && model_override === null,
+  );
 export const renameTitleIpcSchema = z.strictObject({ title: z.string() });
 export const agentChangeReplySchema = z.object({
   agent: agentSchema,
   api_provider: apiProviderSchema.nullable(),
+  model_override: z.string().nullable(),
   agent_revision: agentRevisionSchema,
 });
 

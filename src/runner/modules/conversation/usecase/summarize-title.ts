@@ -1,11 +1,20 @@
-import type { Agent, ApiProvider } from "../../../../shared/agent";
+import {
+  conversationModelFor,
+  effectiveApiProvider,
+  selectedModelFor,
+  type Agent,
+  type ApiProvider,
+} from "../../../../shared/agent";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
 import { provisionalTitle, summaryTitle } from "../domain/title";
 
 type Dependencies = {
-  store: Pick<ConversationStore, "firstInstruction" | "get" | "replaceTitle" | "retractedMessage">;
+  store: Pick<
+    ConversationStore,
+    "firstInstruction" | "get" | "replaceTitle" | "retractedMessage" | "projectOptions"
+  >;
   agent: Pick<AgentPort, "complete">;
   clock: Clock;
   changed: (id: string) => void;
@@ -33,9 +42,20 @@ export class TitleSummaries {
     if (text === null || text.trim() === "") return;
     const conversation = this.deps.store.get(id);
     if (!conversation) return;
-    const job = this.summarize(id, seq, text, conversation.agent, conversation.apiProvider).finally(
-      () => this.running.delete(job),
+    const project = this.deps.store.projectOptions(conversation.projectId);
+    const apiProvider = effectiveApiProvider(conversation.agent, conversation.apiProvider);
+    const model = conversationModelFor(
+      { ...conversation, apiProvider },
+      { ...project, apiProvider: effectiveApiProvider(project.agent, project.apiProvider) },
     );
+    const job = this.summarize(
+      id,
+      seq,
+      text,
+      conversation.agent,
+      apiProvider,
+      selectedModelFor(conversation.agent, apiProvider, model),
+    ).finally(() => this.running.delete(job));
     this.running.add(job);
   }
 
@@ -50,6 +70,7 @@ export class TitleSummaries {
     text: string,
     agent: Agent,
     apiProvider: ApiProvider | null,
+    selectedModel: string | null,
   ): Promise<void> {
     const deadline = new AbortController();
     const signal = AbortSignal.any([this.shutdown.signal, deadline.signal]);
@@ -68,6 +89,7 @@ export class TitleSummaries {
           model: "small",
           agent,
           apiProvider,
+          selectedModel,
           purpose: "title",
           conversationId: id,
           title: "会話の題名を作る",

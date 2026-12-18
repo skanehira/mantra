@@ -11,7 +11,7 @@ import { SqliteConversationStore } from "../adapter/sqlite-conversation-store";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port";
 import { err, ok } from "neverthrow";
-import { noUsageWindows, turnEnd, ScriptedAgent } from "../adapter/scripted-agent";
+import { initOutput, noUsageWindows, turnEnd, ScriptedAgent } from "../adapter/scripted-agent";
 import { ConversationRuntime, type RuntimeSignal } from "../usecase/runtime";
 import type { AgentScript } from "../../../../shared/agent-script";
 import type { Clock } from "../domain/clock";
@@ -2663,180 +2663,337 @@ describe("裏の作業の生きているかと待っている内訳", () => {
 });
 
 describe("サブエージェントの記録", () => {
-  it("親が同じ続きの回に前の発言を持ち越さず、別の回と重なっても発言ごとの最後の値だけを記録する", async () => {
-    const message = { message: "m1", input: 1, output: 2, cacheCreation: 3, cacheRead: 4 };
-    const end = { status: "completed" } as const;
-    const codex = {
-      agent: "codex",
-      inputTokens: 15,
-      outputTokens: 7,
-      cacheCreationInputTokens: 0,
-      cacheReadInputTokens: 5,
-    } as const;
+  const rows = (f: ReturnType<typeof fixture>, id: string) =>
+    (
+      f.database.sqlite
+        .prepare(
+          `SELECT start_seq AS startSeq, end_seq AS endSeq, api_provider AS apiProvider,
+                  usage_by_model AS usageByModel, session_id AS sessionId, cwd, message_ids AS messageIds
+           FROM subagent_usage WHERE conversation_id=? ORDER BY start_seq`,
+        )
+        .all(id) as {
+        startSeq: number;
+        endSeq: number;
+        apiProvider: string | null;
+        usageByModel: string | null;
+        sessionId: string | null;
+        cwd: string | null;
+        messageIds: string | null;
+      }[]
+    ).map((row) => ({
+      ...row,
+      usageByModel: row.usageByModel === null ? null : JSON.parse(row.usageByModel),
+      messageIds: row.messageIds === null ? null : JSON.parse(row.messageIds),
+    }));
+
+  it("子の発言の ID を集め、終了で行を作り、履歴がそろったらモデル別の内訳を確定して再読の情報を消す", async () => {
+    const m1 = {
+      messageId: "m1",
+      model: "model-a",
+      usage: { input: 10, output: 2, cacheCreation: 1, cacheRead: 1 },
+    };
+    const m2 = {
+      messageId: "m2",
+      model: null,
+      usage: { input: 5, output: 1, cacheCreation: 0, cacheRead: 0 },
+    };
     const f = fixture({
       rules: [
         {
-          match: "^次",
-          steps: [{ subagent: { task: "a", via: "SendMessage", end } }, { end: "success" }],
-        },
-        {
-          match: "",
+          match: "^任せる",
           steps: [
             {
               subagent: {
                 task: "a",
-                background: true,
-                usage: [message, { ...message, input: 21 }, { ...message, message: "m2" }],
+                messages: ["m1", "m2"],
+                end: { status: "completed", summary: "終わり" },
               },
             },
-            { subagent: { task: "d", usage: [message], end: { ...end, notify: false } } },
-            { subagent: { task: "d", via: "SendMessage", end } },
-            { subagent: { task: "b", usage: [message], end } },
-            { subagent: { task: "c", end: { ...end, tokens: codex } } },
+            { end: "success" },
+          ],
+        },
+      ],
+      subagent_history: [[m1], [m1], [m1], [m1], [m1, m2]],
+    });
+    const id = await f.start("chat", "任せる");
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    await expect.poll(() => rows(f, id).length).toBe(1);
+    const [row] = rows(f, id);
+    expect(row).toMatchObject({
+      apiProvider: "default",
+      usageByModel: null,
+      sessionId: "session-1",
+      cwd: "/tmp",
+      messageIds: ["m1", "m2"],
+    });
+    const ended = f.store.events(id).find((e) => e.type === "subagent_ended")!;
+    expect(row!.endSeq).toBe(ended.seq);
+
+    await f.clock.advance(1_000);
+    await expect
+      .poll(() => rows(f, id)[0]?.usageByModel)
+      .toEqual([
+        {
+          model: "model-a",
+          input_tokens: 10,
+          output_tokens: 2,
+          cache_creation_input_tokens: 1,
+          cache_read_input_tokens: 1,
+        },
+        {
+          model: null,
+          input_tokens: 5,
+          output_tokens: 1,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+      ]);
+    expect(rows(f, id)[0]).toMatchObject({ sessionId: null, cwd: null, messageIds: null });
+  });
+
+  it("同じ子への続きの依頼は開始の番号を分け、発言の ID ごとに回の内訳を確定する", async () => {
+    const m1 = {
+      messageId: "m1",
+      model: "model-a",
+      usage: { input: 10, output: 2, cacheCreation: 0, cacheRead: 0 },
+    };
+    const m2 = {
+      messageId: "m2",
+      model: "model-a",
+      usage: { input: 20, output: 3, cacheCreation: 0, cacheRead: 0 },
+    };
+    const f = fixture({
+      rules: [
+        {
+          match: "^任せる",
+          steps: [
+            { subagent: { task: "a", messages: ["m1"], end: { status: "completed" } } },
+            {
+              subagent: {
+                task: "a",
+                via: "SendMessage",
+                messages: ["m2"],
+                end: { status: "completed" },
+              },
+            },
+            { end: "success" },
+          ],
+        },
+      ],
+      subagent_history: [
+        [m1, m2],
+        [m1, m2],
+      ],
+    });
+    const id = await f.start("chat", "任せる");
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    await expect
+      .poll(() => rows(f, id).map((row) => row.usageByModel))
+      .toEqual([
+        [
+          {
+            model: "model-a",
+            input_tokens: 10,
+            output_tokens: 2,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        ],
+        [
+          {
+            model: "model-a",
+            input_tokens: 20,
+            output_tokens: 3,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        ],
+      ]);
+    expect(rows(f, id)[0]!.startSeq).not.toBe(rows(f, id)[1]!.startSeq);
+  });
+
+  it("終了通知の無い前景の子は起動ツールの結果を終了として行を作り、通知が重複しても 1 行にする", async () => {
+    const m1 = {
+      messageId: "m1",
+      model: "model-a",
+      usage: { input: 3, output: 4, cacheCreation: 0, cacheRead: 0 },
+    };
+    const f = fixture({
+      rules: [
+        {
+          match: "^任せる",
+          steps: [
+            {
+              subagent: {
+                task: "f",
+                messages: ["m1"],
+                end: { status: "completed", notify: false },
+              },
+            },
+            {
+              subagent: {
+                task: "g",
+                messages: ["m1"],
+                end: { status: "completed" },
+              },
+            },
+            { end: "success" },
+          ],
+        },
+      ],
+      subagent_history: [[m1], [m1]],
+    });
+    const id = await f.start("chat", "任せる");
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    await expect.poll(() => rows(f, id).length).toBe(2);
+    const events = f.store.events(id);
+    const fRow = rows(f, id).find((row) => events[row.endSeq - 1]?.type === "tool_result");
+    expect(fRow).toBeDefined();
+    expect(rows(f, id).filter((row) => row.endSeq === fRow!.endSeq)).toHaveLength(1);
+    await expect
+      .poll(() => rows(f, id).map((row) => row.usageByModel?.[0]?.model))
+      .toEqual(["model-a", "model-a"]);
+  });
+
+  it("Codex の子は subagent_ended の tokens に最後の累計とモデル ID を入れ、subagent_usage の行は作らない", async () => {
+    const f = fixture({
+      rules: [
+        {
+          match: "^任せる",
+          steps: [
+            {
+              subagent: {
+                task: "c",
+                end: {
+                  status: "completed",
+                  tokens: {
+                    agent: "codex",
+                    model: "gpt-x",
+                    inputTokens: 15,
+                    outputTokens: 7,
+                    cacheCreationInputTokens: 0,
+                    cacheReadInputTokens: 5,
+                  },
+                },
+              },
+            },
             { end: "success" },
           ],
         },
       ],
     });
-    const id = await f.start("chat", "任せる");
+    const id = await f.start("chat");
+    const switched = await f.runtime.switchAgent(id, "codex", 0, () => false);
+    if (switched.isErr()) throw new Error("SWITCH:" + JSON.stringify(switched.error));
+    const sent = await f.runtime.send(id, {
+      ...send("任せる"),
+      expectedAgentRevision: switched.value.agent_revision,
+    });
+    if (sent.isErr()) throw new Error("SEND:" + JSON.stringify(sent.error));
     await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
-    f.agent.finishSubagent("a", end);
-    const tokens = () =>
+    expect(rows(f, id)).toEqual([]);
+    expect(
       f.store
         .events(id)
-        .flatMap((e) =>
-          e.type === "subagent_ended"
-            ? [{ task: e.payload.task_id, tokens: e.payload.tokens }]
-            : [],
-        );
-    await expect.poll(() => tokens().length).toBe(4);
-    await f.runtime.send(id, send("次"));
-    await expect.poll(tokens).toEqual([
-      { task: "d", tokens: undefined },
+        .flatMap((event) => (event.type === "subagent_ended" ? [event.payload.tokens] : [])),
+    ).toEqual([
       {
-        task: "b",
-        tokens: {
-          agent: "claude",
-          input_tokens: 1,
-          output_tokens: 2,
-          cache_creation_input_tokens: 3,
-          cache_read_input_tokens: 4,
-        },
+        agent: "codex",
+        api_provider: null,
+        model: "gpt-x",
+        input_tokens: 15,
+        output_tokens: 7,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 5,
       },
-      {
-        task: "c",
-        tokens: {
-          agent: "codex",
-          input_tokens: 15,
-          output_tokens: 7,
-          cache_creation_input_tokens: 0,
-          cache_read_input_tokens: 5,
-        },
-      },
-      {
-        task: "a",
-        tokens: {
-          agent: "claude",
-          input_tokens: 22,
-          output_tokens: 4,
-          cache_creation_input_tokens: 6,
-          cache_read_input_tokens: 8,
-        },
-      },
-      { task: "a", tokens: undefined },
     ]);
   });
 
-  const launch = {
-    kind: "tool_use",
-    uuid: "launch",
-    toolUseId: "launch",
-    name: "Agent",
-    input: {},
-    parentToolUseId: null,
-  } as const;
-  const started = {
-    kind: "subagent_started",
-    uuid: "launch-start",
-    taskId: "a",
-    runId: "first",
-    toolUseId: "launch",
-    background: false,
-    description: "レビュー",
-    subagentType: null,
-    prompt: null,
-  } as const;
-  const usage = {
-    kind: "subagent_usage",
-    parentToolUseId: "launch",
-    messageId: "m",
-    tokens: {
-      inputTokens: 21,
-      outputTokens: 2,
-      cacheCreationInputTokens: 3,
-      cacheReadInputTokens: 4,
-    },
-  } as const;
-  const finished = {
-    kind: "subagent_ended",
-    uuid: "launch-end",
-    taskId: "a",
-    runId: "first",
-    status: "completed",
-    summary: "",
-    usage: null,
-  } as const;
+  it("ランナーの再起動後も、未確定の子の行をすぐに読み直して 1 回だけ確定する", async () => {
+    const m1 = {
+      messageId: "m1",
+      model: "model-a",
+      usage: { input: 7, output: 1, cacheCreation: 0, cacheRead: 0 },
+    };
+    const f = fixture({
+      rules: [
+        {
+          match: "^任せる",
+          steps: [
+            {
+              subagent: {
+                task: "a",
+                messages: ["m1"],
+                end: { status: "completed" },
+              },
+            },
+            { end: "success" },
+          ],
+        },
+      ],
+      subagent_history: [[], [], [], [], [m1]],
+    });
+    const id = await f.start("chat", "任せる");
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    await expect.poll(() => rows(f, id).length).toBe(1);
+    expect(rows(f, id)[0]?.usageByModel).toBeNull();
 
-  const recordedUsage = {
-    agent: "claude",
-    input_tokens: 21,
-    output_tokens: 2,
-    cache_creation_input_tokens: 3,
-    cache_read_input_tokens: 4,
-  };
-  const endedTokens = (f: ReturnType<typeof fixture>, id: string) =>
-    f.store.events(id).flatMap((e) => (e.type === "subagent_ended" ? [e.payload.tokens] : []));
-
-  it("worktree の排他でサブエージェントの終了を記録し直すときも発言の利用量を残す", async () => {
-    const f = fixture(holdScript);
-    const { id, output } = await startInWorktree(f);
-    output.push(launch);
-    output.push(started);
-    await f.until(id, () => f.store.events(id).at(-1)?.type === "subagent_started");
-    const cleanup = createWorktreeActivity(f.database.directories.state)
-      .acquire(["w"])
-      ._unsafeUnwrap();
-    const timers = f.clock.timers.size;
-    output.push(usage);
-    output.push(finished);
-    await expect.poll(() => f.clock.timers.size).toBeGreaterThan(timers);
-    cleanup.release();
-    await f.clock.advance(100);
-    await f.until(id, () => f.store.events(id).at(-1)?.type === "subagent_ended");
-
-    expect(endedTokens(f, id)).toEqual([recordedUsage]);
+    const restarted = await f.restart();
+    await expect
+      .poll(() => rows(f, id)[0]?.usageByModel)
+      .toEqual([
+        {
+          model: "model-a",
+          input_tokens: 7,
+          output_tokens: 1,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+      ]);
+    await f.clock.advance(30_000);
+    expect(rows(f, id)[0]?.usageByModel).toEqual([
+      {
+        model: "model-a",
+        input_tokens: 7,
+        output_tokens: 1,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    ]);
+    void restarted;
   });
 
-  it("開始や終了の通知が重複しても、SendMessage を親にした発言の利用量を続きの回に記録する", async () => {
-    const f = fixture(holdScript);
-    const agent = new ControlledAgent({ rules: [] });
-    f.runtime.options.agent = agent;
+  it("履歴の読み出しに失敗するか必要な発言がそろわないまま 30 秒たつと、再読の情報を null に戻して打ち切る", async () => {
+    const f = fixture({
+      rules: [
+        {
+          match: "^任せる",
+          steps: [
+            {
+              subagent: {
+                task: "a",
+                messages: ["m1"],
+                end: { status: "completed" },
+              },
+            },
+            { end: "success" },
+          ],
+        },
+      ],
+      subagent_history: ["fail"],
+    });
     const id = await f.start("chat", "任せる");
-    const next = { ...started, uuid: "send-start", runId: "second", toolUseId: "send" };
-    const output = agent.outputs[0];
-    output.push(launch);
-    output.push(started);
-    output.push(finished);
-    output.push({ ...launch, uuid: "send", toolUseId: "send", name: "SendMessage" });
-    output.push(next);
-    output.push({ ...usage, parentToolUseId: "send" });
-    output.push(next);
-    output.push(finished);
-    output.push({ ...finished, uuid: "send-end", runId: "second" });
-    output.push(turnEnd("success"));
-    await f.until(id, () => f.store.get(id)?.runState === "idle");
-
-    expect(endedTokens(f, id)).toEqual([undefined, recordedUsage]);
+    await expect.poll(() => f.store.get(id)?.runState).toBe("idle");
+    await expect.poll(() => rows(f, id).length).toBe(1);
+    await f.clock.advance(30_000);
+    await expect
+      .poll(() => rows(f, id)[0])
+      .toMatchObject({
+        usageByModel: null,
+        sessionId: null,
+        cwd: null,
+        messageIds: null,
+      });
   });
 
   const subagentScript: AgentScript = {
@@ -2909,6 +3066,212 @@ describe("サブエージェントの記録", () => {
     ]);
   });
 
+  it("裏で起動した子は起動ツールの結果では終わらせず、終了通知の番号で発言の ID をまとめて行を作る", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start();
+    await f.runtime.send(id, send("run"));
+    const output = agent.outputs[0];
+    output.push(initOutput("session-1"));
+    output.push({
+      kind: "tool_use",
+      uuid: "launch",
+      toolUseId: "launch",
+      name: "Agent",
+      input: {},
+      parentToolUseId: null,
+    });
+    output.push({
+      kind: "subagent_started",
+      uuid: "launch-start",
+      taskId: "a",
+      runId: "first",
+      toolUseId: "launch",
+      background: true,
+      description: "レビュー",
+      subagentType: null,
+      prompt: null,
+    });
+    await f.until(id, () => f.store.events(id).some((event) => event.type === "subagent_started"));
+    output.push({
+      kind: "tool_result",
+      uuid: "launch-result",
+      toolUseId: "launch",
+      isError: false,
+      content: "started",
+      images: [],
+      omittedImages: 0,
+      diff: null,
+      parentToolUseId: null,
+    });
+    await f.until(id, () => f.store.events(id).some((event) => event.type === "tool_result"));
+    expect(rows(f, id)).toEqual([]);
+    output.push({ kind: "subagent_message", parentToolUseId: "launch", messageId: "m1" });
+    output.push({
+      kind: "subagent_ended",
+      uuid: "launch-end",
+      taskId: "a",
+      runId: "first",
+      status: "completed",
+      summary: "",
+      usage: null,
+    });
+    output.push(turnEnd("success"));
+    await f.until(id, () => f.store.get(id)?.runState === "idle");
+    await expect.poll(() => rows(f, id).length).toBe(1);
+    const events = f.store.events(id);
+    expect(rows(f, id)).toEqual([
+      {
+        startSeq: events.find((event) => event.type === "subagent_started")!.seq,
+        endSeq: events.find((event) => event.type === "subagent_ended")!.seq,
+        apiProvider: "default",
+        usageByModel: null,
+        sessionId: "session-1",
+        cwd: "/tmp",
+        messageIds: ["m1"],
+      },
+    ]);
+  });
+
+  it("worktree の排他でサブエージェントの終了を記録し直すときも、開始の番号と発言の ID で行を作る", async () => {
+    const f = fixture(holdScript);
+    const { id, cwd, output } = await startInWorktree(f);
+    output.push(initOutput("session-1"));
+    output.push({
+      kind: "tool_use",
+      uuid: "launch",
+      toolUseId: "launch",
+      name: "Agent",
+      input: {},
+      parentToolUseId: null,
+    });
+    output.push({
+      kind: "subagent_started",
+      uuid: "launch-start",
+      taskId: "a",
+      runId: "first",
+      toolUseId: "launch",
+      background: false,
+      description: "レビュー",
+      subagentType: null,
+      prompt: null,
+    });
+    await f.until(id, () => f.store.events(id).some((event) => event.type === "subagent_started"));
+    const cleanup = createWorktreeActivity(f.database.directories.state)
+      .acquire(["w"])
+      ._unsafeUnwrap();
+    const timers = f.clock.timers.size;
+    output.push({ kind: "subagent_message", parentToolUseId: "launch", messageId: "m1" });
+    output.push({
+      kind: "subagent_ended",
+      uuid: "launch-end",
+      taskId: "a",
+      runId: "first",
+      status: "completed",
+      summary: "",
+      usage: null,
+    });
+    await expect.poll(() => f.clock.timers.size).toBeGreaterThan(timers);
+    expect(rows(f, id)).toEqual([]);
+    cleanup.release();
+    await f.clock.advance(100);
+    await f.until(id, () => f.store.events(id).some((event) => event.type === "subagent_ended"));
+    await expect.poll(() => rows(f, id).length).toBe(1);
+    const events = f.store.events(id);
+    expect(rows(f, id)).toEqual([
+      {
+        startSeq: events.find((event) => event.type === "subagent_started")!.seq,
+        endSeq: events.find((event) => event.type === "subagent_ended")!.seq,
+        apiProvider: "default",
+        usageByModel: null,
+        sessionId: "session-1",
+        cwd,
+        messageIds: ["m1"],
+      },
+    ]);
+  });
+
+  it("開始や終了の通知が重複しても、SendMessage を親にした続きの回を別の行に 1 回だけ記録する", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start();
+    await f.runtime.send(id, send("run"));
+    const output = agent.outputs[0];
+    const start = {
+      kind: "subagent_started" as const,
+      uuid: "start",
+      taskId: "a",
+      runId: "first",
+      toolUseId: "launch",
+      background: false,
+      description: "レビュー",
+      subagentType: null,
+      prompt: null,
+    };
+    const end = {
+      kind: "subagent_ended" as const,
+      uuid: "end",
+      taskId: "a",
+      runId: "first",
+      status: "completed" as const,
+      summary: "",
+      usage: null,
+    };
+    output.push(initOutput("session-1"));
+    output.push({
+      kind: "tool_use",
+      uuid: "launch",
+      toolUseId: "launch",
+      name: "Agent",
+      input: {},
+      parentToolUseId: null,
+    });
+    output.push(start);
+    output.push(start);
+    output.push({ kind: "subagent_message", parentToolUseId: "launch", messageId: "m1" });
+    output.push(end);
+    output.push(end);
+    output.push({
+      kind: "tool_use",
+      uuid: "send",
+      toolUseId: "send",
+      name: "SendMessage",
+      input: {},
+      parentToolUseId: null,
+    });
+    output.push({
+      ...start,
+      uuid: "send-start",
+      runId: "second",
+      toolUseId: "send",
+    });
+    output.push({ kind: "subagent_message", parentToolUseId: "send", messageId: "m2" });
+    output.push({ ...end, uuid: "send-end", runId: "second" });
+    output.push({ ...end, uuid: "send-end", runId: "second" });
+    output.push(turnEnd("success"));
+    await f.until(id, () => f.store.get(id)?.runState === "idle");
+    await expect.poll(() => rows(f, id).length).toBe(2);
+    const events = f.store.events(id);
+    const started = events
+      .filter((event) => event.type === "subagent_started")
+      .map((event) => event.seq);
+    const ended = events
+      .filter((event) => event.type === "subagent_ended")
+      .map((event) => event.seq);
+    expect(
+      rows(f, id).map((row) => ({
+        startSeq: row.startSeq,
+        endSeq: row.endSeq,
+        messageIds: row.messageIds,
+      })),
+    ).toEqual([
+      { startSeq: started[0], endSeq: ended[0], messageIds: ["m1"] },
+      { startSeq: started[1], endSeq: ended[1], messageIds: ["m2"] },
+    ]);
+  });
+
   it("始まりを書いていないタスクの終わりの知らせは、終わりの記録にしない", async () => {
     const f = fixture(holdScript);
     const agent = new ControlledAgent({ rules: [] });
@@ -2955,17 +3318,23 @@ describe("サブエージェントの記録", () => {
     ]);
   });
 });
-
 function switchAgent(
   f: ReturnType<typeof fixture>,
   id: string,
   expected_revision = 0,
   agent: "claude" | "codex" = "codex",
+  apiProvider: "default" | "ollama-cloud" | null = agent === "claude" ? "default" : null,
+  modelOverride: string | null = null,
 ) {
   return createIpcRoutes(f.runtime, () => {}).request(`/conversations/${id}/agent`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ agent, api_provider: null, expected_revision }),
+    body: JSON.stringify({
+      agent,
+      api_provider: apiProvider,
+      model_override: modelOverride,
+      expected_revision,
+    }),
   });
 }
 
@@ -3067,7 +3436,7 @@ describe("会話のエージェントの切り替え", () => {
     const stale = await f.runtime.send(id, send("書きかけ"));
     expect(stale._unsafeUnwrapErr()).toEqual({
       code: "conflict",
-      message: "エージェントが変更されました。送り先を確認して、もう一度送ってください。",
+      message: "AI の設定が変更されました。送り先を確認して、もう一度送ってください。",
     });
     expect(f.agent.sent.map(({ text }) => text)).toEqual(["先の指示"]);
     expect(f.store.draft(id)).toMatchObject({ text: "書きかけ", images: ["existing-image"] });
@@ -3497,6 +3866,44 @@ it.each(["端末あり", "確認エラー"] as const)(
   },
 );
 
+it("Codex への切り替えでは個別モデルを断り、保存済みの接続先に default が入っていても null に直す", async () => {
+  const f = fixture({ rules: [] });
+  const id = await f.start();
+  const rejected = await f.runtime.switchAgent(id, "codex", 0, () => false, null, "gpt-x");
+  expect(rejected.isErr() ? rejected.error : null).toEqual({
+    code: "invalid_input",
+    message: "Codex では個別のモデルを指定できません。",
+  });
+  expect(f.store.get(id)).toMatchObject({ agent: "claude", modelOverride: null });
+  expect(f.store.agentRevision(id)).toBe(0);
+
+  const legacy = fixture({ rules: [] });
+  const legacyId = await legacy.start();
+  legacy.database.sqlite
+    .prepare(
+      "UPDATE conversations SET agent='codex', api_provider='default', model_override=NULL WHERE id=?",
+    )
+    .run(legacyId);
+  const normalized = await legacy.runtime.switchAgent(
+    legacyId,
+    "codex",
+    0,
+    () => false,
+    null,
+    null,
+  );
+  expect(normalized.isOk() ? normalized.value : null).toMatchObject({
+    agent: "codex",
+    api_provider: null,
+    model_override: null,
+  });
+  expect(legacy.store.get(legacyId)).toMatchObject({
+    agent: "codex",
+    apiProvider: null,
+    modelOverride: null,
+  });
+});
+
 it.each(["番号指定", "IDのみ"] as const)(
   "旧受付を10分以内は返し、期限後は同じIDの新しい発言を取り消す（%s）",
   async (form) => {
@@ -3550,13 +3957,13 @@ it.each(["番号指定", "IDのみ"] as const)(
   },
 );
 
-it("DeepSeek Harness が許可待ちで終了したら保留を拒否し、遅れた許可を受け付けない", async () => {
+it("Codex が許可待ちで終了したら保留を拒否し、遅れた許可を受け付けない", async () => {
   const f = fixture(holdScript);
   const agent = new ControlledAgent({ rules: [] });
   f.runtime.options.agent = agent;
   const id = await f.start();
   f.database.sqlite
-    .prepare("UPDATE conversations SET agent='dsh',api_provider='spark' WHERE id=?")
+    .prepare("UPDATE conversations SET agent='codex',api_provider=NULL WHERE id=?")
     .run(id);
   await f.runtime.send(id, send("run"));
   const decision = vi.fn();
@@ -3570,7 +3977,7 @@ it("DeepSeek Harness が許可待ちで終了したら保留を拒否し、遅�
   await new Promise((resolve) => setImmediate(resolve));
   const late = await f.runtime.permission(id, "p", { behavior: "allow" });
   expect([decision.mock.calls, late.isErr()]).toEqual([
-    [[{ behavior: "deny", message: "DeepSeek Harness の実行は終了しました。" }]],
+    [[{ behavior: "deny", message: "Codex の実行は終了しました。" }]],
     true,
   ]);
 });

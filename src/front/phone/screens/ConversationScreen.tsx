@@ -583,7 +583,6 @@ class PhoneConversation {
     const data = this.store.state.data;
     return (
       data !== null &&
-      data.conversation.agent !== "dsh" &&
       (data.conversation.kind === "chat" || data.conversation.kind === "thread") &&
       (retried ||
         (!this.store.working() && data.queue.length === 0 && data.backgroundWait === null))

@@ -253,7 +253,8 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
   expect(f.titles[0]!.params).toEqual({
     model: "small",
     agent: "claude",
-    apiProvider: null,
+    apiProvider: "default",
+    selectedModel: null,
     purpose: "title",
     conversationId: id,
     title: "会話の題名を作る",
@@ -282,7 +283,6 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
         cacheCreationInputTokens: 2,
         cacheReadInputTokens: 3,
       },
-      costUsd: 0.15,
     }),
   );
   await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の引き当てが二重になる原因の調査"));
@@ -290,6 +290,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
     {
       id: String(boundary),
       agent: "codex",
+      api_provider: null,
       model: null,
       purpose: "task_category",
       conversation_id: null,
@@ -303,6 +304,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
     {
       id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/),
       agent: "claude",
+      api_provider: "default",
       model: "haiku",
       purpose: "title",
       conversation_id: id,
@@ -310,7 +312,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
       output_tokens: 4,
       cache_creation_input_tokens: 2,
       cache_read_input_tokens: 3,
-      cost_usd: 0.15,
+      cost_usd: null,
       created_at: f.clock.now(),
     },
   ]);
@@ -600,7 +602,6 @@ it("利用量を書けなくても題名を更新し、記録の失敗をログ�
         cacheCreationInputTokens: 0,
         cacheReadInputTokens: 0,
       },
-      costUsd: null,
     }),
   );
   await expect.poll(() => f.shown(id)).toEqual(shownAs("在庫の調査"));
@@ -612,4 +613,22 @@ it("利用量を書けなくても題名を更新し、記録の失敗をログ�
       error: expect.any(Error),
     },
   ]);
+});
+
+it("Ollama Cloud の会話の題名は、全体の設定ではなくその会話の接続先とモデルで作る", async () => {
+  const f = await fixture();
+  f.sqlite.exec(
+    "UPDATE projects SET api_provider='ollama-cloud', model='qwen3:cloud', model_api_provider='ollama-cloud' WHERE id='p'",
+  );
+  const id = await f.start();
+  f.sqlite.prepare("UPDATE conversations SET model_override=NULL WHERE id=?").run(id);
+  await f.send(id, "在庫の調査を始めます。");
+  await expect.poll(() => f.titles.length).toBe(1);
+  expect(f.titles[0]!.params).toMatchObject({
+    agent: "claude",
+    apiProvider: "ollama-cloud",
+    selectedModel: "qwen3:cloud",
+    purpose: "title",
+  });
+  f.titles[0]!.reply(ok(completion("在庫の調査")));
 });

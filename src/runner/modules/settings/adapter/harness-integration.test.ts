@@ -41,7 +41,12 @@ const source = "https://github.com/me/harness.git";
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
 const ended = (loaded: boolean, agent = "claude") => ({
-  agent: { agent, apiProvider: null, model: "fake", effort: agent === "codex" ? "high" : null },
+  agent: {
+    agent,
+    apiProvider: agent === "codex" ? null : "default",
+    model: "fake",
+    effort: agent === "codex" ? "high" : null,
+  },
   subtype: "success",
   usage: {
     input_tokens: 0,
@@ -49,7 +54,6 @@ const ended = (loaded: boolean, agent = "claude") => ({
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
   },
-  cost_usd: 0,
   duration_ms: 0,
   permission_denials: 0,
   harness: { name: "harness", version: "0.1.0", commit: commitA, loaded },
@@ -236,7 +240,9 @@ it("一覧と会話と issue の型に同じ生成物を使い、そのパスで
     await t.app.runtime.start({ projectId: "p", kind: "chat", title: "会話", cwd: home })
   )._unsafeUnwrap().conversationId;
   await t.app.runtime.commands(id);
-  expect(commands.mock.calls).toEqual([[{ cwd: home, agent: "claude", harness }]]);
+  expect(commands.mock.calls).toEqual([
+    [{ cwd: home, agent: "claude", apiProvider: "default", model: null, harness }],
+  ]);
 
   await t.app.runtime.send(id, { text: "相談", images: [], origin: "developer" });
   await expect.poll(() => t.turnEnd(id)).toEqual(ended(true));

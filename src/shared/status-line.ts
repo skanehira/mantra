@@ -7,7 +7,6 @@ export const conversationStatusLineSchema = z.object({
   thinking: z.boolean().nullable(),
   fast: z.boolean().nullable(),
   apiDurationMs: z.number().nullable(),
-  costUsd: z.number().nullable(),
   contextPercent: z.number().nullable(),
 });
 export type ConversationStatusLine = z.infer<typeof conversationStatusLineSchema>;
@@ -17,7 +16,6 @@ export const emptyConversationStatusLine: ConversationStatusLine = {
   thinking: null,
   fast: null,
   apiDurationMs: null,
-  costUsd: null,
   contextPercent: null,
 };
 export const publicStatusLineSchema = conversationStatusLineSchema.extend({

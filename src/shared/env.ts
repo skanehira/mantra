@@ -17,6 +17,7 @@ export type Environment = {
   agentScript: string | null;
   ghScript: string | null;
   anthyDictionary: string | null;
+  ollamaApiKey: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
 };
 
@@ -81,6 +82,7 @@ export function readEnvironment(
     agentScript: env.SUKUNA_AGENT_SCRIPT ?? null,
     ghScript: env.SUKUNA_GH ?? null,
     anthyDictionary: env.SUKUNA_ANTHY_DIC || null,
+    ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });
@@ -90,12 +92,38 @@ export function agentEnvironment(
   env: Variables,
   appBin: string | undefined,
 ): Record<string, string | undefined> {
-  const { NODE_ENV: _node, PORT: _port, ...rest } = env;
+  const { NODE_ENV: _node, PORT: _port, OLLAMA_API_KEY: _key, ...rest } = env;
   if (appBin === undefined || rest.PATH === undefined) return rest;
   return {
     ...rest,
     PATH: rest.PATH.split(delimiter)
       .filter((entry) => entry !== appBin)
       .join(delimiter),
+  };
+}
+
+const inheritedForOllama = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_MODEL(?:_|$))/;
+
+export function ollamaCloudEnvironment(
+  env: Variables,
+  apiKey: string,
+  model: string,
+): Record<string, string | undefined> {
+  const rest: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || name === "OLLAMA_API_KEY" || inheritedForOllama.test(name)) continue;
+    rest[name] = value;
+  }
+  return {
+    ...rest,
+    ANTHROPIC_BASE_URL: "https://ollama.com",
+    ANTHROPIC_AUTH_TOKEN: apiKey,
+    ANTHROPIC_API_KEY: "",
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
   };
 }

@@ -63,7 +63,6 @@ import {
 } from "../shared/workspace/owned-worktree-directory";
 import { recover } from "./modules/conversation/usecase/recover";
 import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-conversation-store";
-import { DshAcp } from "./modules/conversation/adapter/dsh-acp";
 import {
   type CompletionUsage,
   recordCompletionUsage,
@@ -71,6 +70,7 @@ import {
 } from "./modules/conversation/usecase/record-completion-usage";
 import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
 import { AgentRouter } from "./modules/conversation/adapter/agent-router";
+import { OllamaCloud } from "./modules/conversation/adapter/ollama-cloud";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -101,7 +101,6 @@ export async function startRunnerApp(options: {
   ipc?: IpcExtensions;
   titleAgent?: Pick<AgentPort, "complete">;
   timelineRelay?: string;
-  dshReminderRelay?: string;
   appBin?: string;
   git?: () => RunnerGitPorts;
   harnessGit?: HarnessGit;
@@ -163,6 +162,10 @@ export async function startRunnerApp(options: {
             conversation_id: context.conversationId,
             error,
           }),
+        {
+          ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey }),
+          environment: () => process.env,
+        },
       );
       const codex = new CodexAppServer({
         stateDir: env.directories.state,
@@ -195,30 +198,7 @@ export async function startRunnerApp(options: {
           }),
       });
       histories = options.cliHistories ?? { claude: claude.cliHistory, codex: codex.cliHistory };
-      const dshPath = () => store.dshPath();
-      const dsh = new DshAcp({
-        stateDir: env.directories.state,
-        home: homedir(),
-        env: process.env,
-        node: process.execPath,
-        clock,
-        dshPath,
-        id: randomUUID,
-        timelineMcp,
-        reminderRelay: options.dshReminderRelay,
-        spawn: children.spawn,
-        previousDuration: (id) => store.statusLine(id)?.apiDurationMs ?? 0,
-        models: () => router.models("dsh"),
-        cachedModels: () => router.cachedDshModels(),
-        warn: (message, context) =>
-          log({
-            level: "warn",
-            component: "runner.agent",
-            message,
-            ...(context ? { conversation_id: context.conversationId } : {}),
-          }),
-      });
-      const router: AgentRouter = new AgentRouter(claude, codex, clock, dsh, dshPath);
+      const router: AgentRouter = new AgentRouter(claude, codex, clock);
       return router;
     }
     const imageFiles = createImageFiles(env.directories.data);
@@ -364,8 +344,8 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions(stageInstructions);
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
-    runtime.runOptions.registerInstructions(({ agent }, current) =>
-      harnessInstructions(current, agent),
+    runtime.runOptions.registerInstructions((_conversation, current) =>
+      harnessInstructions(current),
     );
     runtime.subscribe((signal) => {
       if (signal.type === "conversationClosed") lessons.conversationClosed(signal.conversationId);

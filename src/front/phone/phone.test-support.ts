@@ -162,13 +162,29 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     })),
     projects: vi.fn(async () => []),
     start: vi.fn(async () => ({ conversation: data.conversation })),
-    dshReady: async () => false,
-    dshModels: async () => ({ models: [], apiProviders: [] }),
-    switchAgent: async (_id, agent, revision, apiProvider) => ({
+    models: vi.fn(async () => ({ models: [], apiProviders: [] })),
+    projectSettings: vi.fn<ConversationApi["projectSettings"]>(async (projectId) => ({
+      id: projectId,
+      name: data.conversation.projectName,
+      path: data.conversation.cwd,
+      defaultBranch: "main",
+      permissionMode: "bypassPermissions",
+      agent: null,
+      apiProvider: null,
+      model: null,
+      modelApiProvider: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+      settingsRevision: 1,
+      stopTargetCount: 0,
+    })),
+    switchAgent: vi.fn(async (_id, agent, revision, apiProvider, modelOverride) => ({
       agent,
       apiProvider,
+      modelOverride,
       agentRevision: revision + 1,
-    }),
+    })),
     renameTitle: vi.fn<ConversationApi["renameTitle"]>(async (_id, title) => {
       data.conversation = { ...data.conversation, title };
       return { title };

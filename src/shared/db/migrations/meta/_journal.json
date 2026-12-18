@@ -253,6 +253,13 @@
       "when": 1797546178337,
       "tag": "0035_cool_red_wolf",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797563350102,
+      "tag": "0036_legal_night_nurse",
+      "breakpoints": true
     }
   ]
 }

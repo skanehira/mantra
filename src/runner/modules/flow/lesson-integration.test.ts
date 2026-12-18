@@ -281,7 +281,7 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
 });
 
 it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {
-  f.db.update(projects).set({ agent: "codex" }).run();
+  setting("default_agent", "codex");
   f.git.init(f.home);
   const original = f.agent.complete.bind(f.agent);
   const calls: CompleteParams[] = [];
@@ -1190,15 +1190,29 @@ it("渡す教訓の文と場面が多すぎると、まとめる AI を呼ばず
   ]).toEqual([["lesson_extract"], [null], "教訓が多すぎて、まとめる AI に渡せません"]);
 });
 
-it("改善の AI は全体のエージェントを使い、DeepSeek Harness のときは Claude Code で動かす", async () => {
-  setting("default_agent", "dsh");
+it("改善の AI は呼び出すたびに全体の接続先と Ollama Cloud のモデルを使う", async () => {
+  f.db
+    .insert(settings)
+    .values([
+      { key: "default_agent", value: "claude" },
+      { key: "default_api_provider", value: "ollama-cloud" },
+      { key: "default_model", value: "deepseek-v4.1-flash:1214" },
+    ])
+    .onConflictDoNothing()
+    .run();
+  f.opened.sqlite.exec(
+    "UPDATE settings SET value='\"claude\"' WHERE key='default_agent'; UPDATE settings SET value='\"ollama-cloud\"' WHERE key='default_api_provider'; UPDATE settings SET value='\"deepseek-v4.1-flash:1214\"' WHERE key='default_model'",
+  );
   const complete = vi.spyOn(f.agent, "complete");
-  seed("dsh", { closedAt: 10 });
+  seed("cloud", { closedAt: 10 });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
-    ["lesson_extract", "claude"],
-    ...Array.from({ length: 2 }, () => ["lesson_consolidate", "claude"]),
+  expect(
+    complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.apiProvider, p.selectedModel]),
+  ).toEqual([
+    ["lesson_extract", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["lesson_consolidate", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
+    ["lesson_consolidate", "claude", "ollama-cloud", "deepseek-v4.1-flash:1214"],
   ]);
 
   setting("default_agent", "codex");
@@ -1206,8 +1220,11 @@ it("改善の AI は全体のエージェントを使い、DeepSeek Harness の�
   seed("codex", { closedAt: 20 });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent])).toEqual([
-    ["lesson_extract", "codex"],
-    ...Array.from({ length: 2 }, () => ["lesson_consolidate", "codex"]),
+  expect(
+    complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.apiProvider, p.selectedModel]),
+  ).toEqual([
+    ["lesson_extract", "codex", null, null],
+    ["lesson_consolidate", "codex", null, null],
+    ["lesson_consolidate", "codex", null, null],
   ]);
 });

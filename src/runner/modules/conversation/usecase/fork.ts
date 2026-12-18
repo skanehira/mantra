@@ -13,7 +13,7 @@ export function fork(
     const revision = this.store.handoffBoundary(id)?.seq ?? 0;
     if (revision > 0 && !this.store.hasAgentTurn(id, revision))
       return err(conflict(agentFirstThreadMessage));
-    if (admitted.agent === "dsh" || admitted.sessionId === null) return err(conflict());
+    if (admitted.sessionId === null) return err(conflict());
     await this.restoreWorktree(id);
     const snapshot = this.store.readTimelineSnapshot((reader) => {
       const parent = reader.get(id) ?? admitted;

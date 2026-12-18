@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { mapSdkMessage } from "./sdk-message-mapping";
+import { mapSdkMessage, createTurnUsageTracker } from "./sdk-message-mapping";
 import { outputEvents, toolResultEvents } from "../domain/event-mapping";
 
 it("モデル利用のない Claude のローカルコマンドを通常の成功と区別する", () => {
@@ -269,7 +269,7 @@ describe("SDK の出力の変換", () => {
           cacheCreationInputTokens: 30,
           cacheReadInputTokens: 40,
         },
-        costUsd: 0.12,
+        model: null,
         durationMs: 123,
         apiDurationMs: 0,
         contextWindows: {},
@@ -661,7 +661,7 @@ describe("ステータスラインの値の見本", () => {
     ]);
   });
 
-  it("サブエージェントの発言は親ツールと発言の ID に 4 種のトークンを結びつける", () => {
+  it("サブエージェントの発言は親ツールと発言の ID を結びつける", () => {
     expect(
       mapSdkMessage({
         type: "assistant",
@@ -681,17 +681,7 @@ describe("ステータスラインの値の見本", () => {
       }),
     ).toEqual([
       { kind: "assistant_text", uuid: "a:text:0", text: "はい", parentToolUseId: "parent" },
-      {
-        kind: "subagent_usage",
-        parentToolUseId: "parent",
-        messageId: "msg1",
-        tokens: {
-          inputTokens: 2,
-          outputTokens: 5,
-          cacheCreationInputTokens: 7,
-          cacheReadInputTokens: 9,
-        },
-      },
+      { kind: "subagent_message", parentToolUseId: "parent", messageId: "msg1" },
     ]);
   });
 
@@ -720,7 +710,7 @@ describe("ステータスラインの値の見本", () => {
           cacheCreationInputTokens: 30,
           cacheReadInputTokens: 40,
         },
-        costUsd: 3.57,
+        model: null,
         durationMs: 1000,
         apiDurationMs: 397_000,
         contextWindows: { "claude-opus-5-5": 1_000_000, "claude-haiku-5": 200_000 },
@@ -769,10 +759,20 @@ it("出力トークンの数に使うストリームの見本を写す", () => {
       },
     }),
   ]).toEqual([
-    { kind: "message_start", parentToolUseId: null },
+    { kind: "message_start", parentToolUseId: null, messageId: "msg" },
     { kind: "output_chars", characters: 4, parentToolUseId: "task" },
     { kind: "output_chars", characters: 5, parentToolUseId: null },
-    { kind: "message_usage", outputTokens: 42, parentToolUseId: null },
+    {
+      kind: "message_usage",
+      outputTokens: 42,
+      parentToolUseId: null,
+      usage: {
+        inputTokens: 0,
+        outputTokens: 42,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+    },
   ]);
 });
 
@@ -1066,10 +1066,128 @@ describe("サブエージェントの始まりと終わり", () => {
         runId: "r1",
         status: "completed",
         summary: "期限は 30 日です",
-        usage: { totalTokens: 1200, toolUses: 3, durationMs: 4500 },
+        usage: { toolUses: 3, durationMs: 4500 },
       },
     ]);
   });
+});
+
+it("発言ごとのモデルと 4 種のトークン数からモデル別の内訳を作り、合計と一致しなければモデルを null にする", () => {
+  const tracker = createTurnUsageTracker();
+  const map = (event: unknown) =>
+    mapSdkMessage(
+      { type: "stream_event", uuid: "s", session_id: "session", parent_tool_use_id: null, event },
+      new Set(),
+      tracker,
+    );
+  const delta = (input: number, output: number, cacheCreation: number, cacheRead: number) =>
+    map({
+      type: "message_delta",
+      delta: { stop_reason: "end_turn" },
+      usage: {
+        input_tokens: input,
+        output_tokens: output,
+        cache_creation_input_tokens: cacheCreation,
+        cache_read_input_tokens: cacheRead,
+      },
+    });
+  map({
+    type: "message_start",
+    message: { id: "m1", model: "model-a", content: [], usage: {} },
+  });
+  delta(10, 2, 1, 1);
+  map({
+    type: "message_start",
+    message: { id: "m2", model: "model-b", content: [], usage: {} },
+  });
+  delta(5, 3, 0, 0);
+  const [end] = mapSdkMessage(
+    {
+      type: "result",
+      subtype: "success",
+      usage: {
+        input_tokens: 15,
+        output_tokens: 5,
+        cache_creation_input_tokens: 1,
+        cache_read_input_tokens: 1,
+      },
+      duration_ms: 1,
+    },
+    new Set(),
+    tracker,
+  );
+  expect(end).toMatchObject({
+    kind: "turn_end",
+    model: null,
+    usageByModel: [
+      {
+        model: "model-a",
+        inputTokens: 10,
+        outputTokens: 2,
+        cacheCreationInputTokens: 1,
+        cacheReadInputTokens: 1,
+      },
+      {
+        model: "model-b",
+        inputTokens: 5,
+        outputTokens: 3,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+    ],
+  });
+  const mismatchTracker = createTurnUsageTracker();
+  mapSdkMessage(
+    {
+      type: "stream_event",
+      uuid: "s",
+      session_id: "session",
+      parent_tool_use_id: null,
+      event: {
+        type: "message_start",
+        message: { id: "m", model: "a", content: [], usage: {} },
+      },
+    },
+    new Set(),
+    mismatchTracker,
+  );
+  mapSdkMessage(
+    {
+      type: "stream_event",
+      uuid: "s",
+      session_id: "session",
+      parent_tool_use_id: null,
+      event: {
+        type: "message_delta",
+        delta: {},
+        usage: {
+          input_tokens: 1,
+          output_tokens: 1,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+      },
+    },
+    new Set(),
+    mismatchTracker,
+  );
+  const [mismatch] = mapSdkMessage(
+    {
+      type: "result",
+      subtype: "success",
+      usage: {
+        input_tokens: 99,
+        output_tokens: 1,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+      duration_ms: 1,
+    },
+    new Set(),
+    mismatchTracker,
+  );
+  expect(mismatch).toMatchObject({ kind: "turn_end", model: null });
+  expect(mismatch).not.toHaveProperty("usageByModel");
 });
 
 it("サブエージェントのツールの結果と差分を記録すると parent_tool_use_id が入る", () => {

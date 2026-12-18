@@ -7,7 +7,8 @@ const plan = {
   id: "c1",
   kind: "chat" as const,
   agent: "claude" as const,
-  apiProvider: null,
+  apiProvider: "default" as const,
+  selectedModel: null,
   journal: [
     {
       at: 1,
@@ -71,7 +72,12 @@ describe("振り分けの応答の読み取り", () => {
 });
 
 describe("振り分けの呼び出しの分け方", () => {
-  const targets = (agent: "claude" | "codex", count: number): CategoryTarget[] =>
+  const targets = (
+    agent: "claude" | "codex",
+    count: number,
+    apiProvider: "default" | "ollama-cloud" | null = agent === "claude" ? "default" : null,
+    selectedModel: string | null = null,
+  ): CategoryTarget[] =>
     Array.from({ length: count }, (_, index) => ({
       conversationId: agent,
       taskId: String(index),
@@ -79,7 +85,8 @@ describe("振り分けの呼び出しの分け方", () => {
       parentTitle: null,
       kind: "chat",
       agent,
-      apiProvider: null,
+      apiProvider,
+      selectedModel,
       failures: 0,
     }));
   it.each([
@@ -100,4 +107,51 @@ describe("振り分けの呼び出しの分け方", () => {
   ])("$name", ({ input, expected }) => {
     expect(batches(input).map((batch) => [batch[0]!.agent, batch.length])).toEqual(expected);
   });
+});
+
+it("同じエージェントでも API プロバイダーや Ollama Cloud のモデルが違えば別の組に分ける", () => {
+  const defaultTargets = Array.from({ length: 2 }, (_, index) => ({
+    conversationId: `d${index}`,
+    taskId: String(index),
+    title: "題",
+    parentTitle: null,
+    kind: "chat" as const,
+    agent: "claude" as const,
+    apiProvider: "default" as const,
+    selectedModel: null,
+    failures: 0,
+  }));
+  const cloudA = Array.from({ length: 2 }, (_, index) => ({
+    conversationId: `a${index}`,
+    taskId: String(index),
+    title: "題",
+    parentTitle: null,
+    kind: "chat" as const,
+    agent: "claude" as const,
+    apiProvider: "ollama-cloud" as const,
+    selectedModel: "deepseek-v4.1-flash:1214",
+    failures: 0,
+  }));
+  const cloudB = Array.from({ length: 1 }, (_, index) => ({
+    conversationId: `b${index}`,
+    taskId: String(index),
+    title: "題",
+    parentTitle: null,
+    kind: "chat" as const,
+    agent: "claude" as const,
+    apiProvider: "ollama-cloud" as const,
+    selectedModel: "qwen3:cloud",
+    failures: 0,
+  }));
+  expect(
+    batches([...defaultTargets, ...cloudA, ...cloudB]).map((batch) => [
+      batch[0]!.apiProvider,
+      batch[0]!.selectedModel,
+      batch.length,
+    ]),
+  ).toEqual([
+    ["default", null, 2],
+    ["ollama-cloud", "deepseek-v4.1-flash:1214", 2],
+    ["ollama-cloud", "qwen3:cloud", 1],
+  ]);
 });

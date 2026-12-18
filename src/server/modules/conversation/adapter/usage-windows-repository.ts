@@ -31,17 +31,18 @@ export function readUsageAgents(db: Database.Database): UsageWindowsResponse["ag
     rows.map((row) => row.agent as Agent | null),
   );
   const active = new Set(
-    rows.map(
-      (row) =>
-        resolveProjectAgent(
-          {
-            agent: row.agent as Agent | null,
-            apiProvider: row.apiProvider as ApiProvider | null,
-            model: row.model,
-          },
-          defaults,
-        ).agent,
-    ),
+    rows.flatMap((row) => {
+      const resolved = resolveProjectAgent(
+        {
+          agent: row.agent as Agent | null,
+          apiProvider: row.apiProvider as ApiProvider | null,
+          model: row.model,
+        },
+        defaults,
+      );
+      if (resolved.agent === "codex") return ["codex"];
+      return resolved.apiProvider === "default" ? ["claude"] : [];
+    }),
   );
   return fixedAgentSchema.options.filter((agent) => active.has(agent));
 }

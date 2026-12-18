@@ -30,7 +30,7 @@ const confirmations = new WeakMap<Cache, Map<string, PendingConfirmation>>();
 
 const modelSelectionScope = (details: ProjectDetails | undefined) =>
   details?.project
-    ? `${details.project.agent}:${details.project.apiProvider}:${details.modelSelectionVersion}`
+    ? `${details.project.agent}:${details.project.apiProvider}:${details.project.resolvedAgent}:${details.project.resolvedApiProvider}:${details.modelSelectionVersion}`
     : undefined;
 
 export function useProjectDetails(api: ProjectSettingsApi, id: string | undefined) {
@@ -54,7 +54,9 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           const changedAgent =
             current?.project != null &&
             (current.project.agent !== displayed.project?.agent ||
-              current.project.apiProvider !== displayed.project?.apiProvider);
+              current.project.apiProvider !== displayed.project?.apiProvider ||
+              current.project.resolvedAgent !== displayed.project?.resolvedAgent ||
+              current.project.resolvedApiProvider !== displayed.project?.resolvedApiProvider);
           return {
             ...displayed,
             modelConfirmationFailed: confirmsAgent
@@ -124,6 +126,10 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
 
   const update = useCallback(
     async (id: string, request: ProjectPatchRequest, editScope?: string) => {
+      const aiUpdate =
+        request.agent !== undefined ||
+        request.apiProvider !== undefined ||
+        request.model !== undefined;
       if (
         request.model !== undefined &&
         request.agent === undefined &&
@@ -151,13 +157,11 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
           ...request,
           expectedAgent: selected.project.agent,
           expectedApiProvider: selected.project.apiProvider,
+          expectedResolvedAgent: selected.project.resolvedAgent,
+          expectedResolvedApiProvider: selected.project.resolvedApiProvider,
         };
-      } else if (
-        (request.agent !== undefined ||
-          request.apiProvider !== undefined ||
-          request.model !== undefined) &&
-        (request.expectedAgent === undefined || request.expectedApiProvider === undefined)
-      ) {
+      }
+      if (aiUpdate) {
         const stored = currentDetails(id)?.project;
         if (stored)
           request = {
@@ -168,17 +172,21 @@ export function useProjectDetails(api: ProjectSettingsApi, id: string | undefine
               request.expectedApiProvider === undefined
                 ? stored.apiProvider
                 : request.expectedApiProvider,
+            expectedResolvedAgent:
+              request.expectedResolvedAgent === undefined
+                ? stored.resolvedAgent
+                : request.expectedResolvedAgent,
+            expectedResolvedApiProvider:
+              request.expectedResolvedApiProvider === undefined
+                ? stored.resolvedApiProvider
+                : request.expectedResolvedApiProvider,
           };
       }
       let saved: ProjectSettings;
       try {
         saved = await api.update(id, request);
       } catch (error) {
-        if (
-          request.expectedAgent !== undefined &&
-          error instanceof ProjectSettingsRequestError &&
-          error.status === 409
-        )
+        if (aiUpdate && error instanceof ProjectSettingsRequestError && error.status === 409)
           void refresh(id);
         throw error;
       }

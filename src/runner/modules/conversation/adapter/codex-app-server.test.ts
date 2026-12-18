@@ -368,7 +368,13 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
         ]
       : [],
   );
-  const listed = await agent.commands({ cwd: settings.cwd, agent: "codex", harness });
+  const listed = await agent.commands({
+    cwd: settings.cwd,
+    agent: "codex",
+    apiProvider: null,
+    model: null,
+    harness,
+  });
   expect(listed._unsafeUnwrap()).toEqual([{ name: "fork:dev", description: "Versioned" }]);
   const session = agent.open({ ...settings, harness });
   try {
@@ -467,6 +473,7 @@ it.each([
     expect(
       (
         await agent.complete({
+          selectedModel: null,
           apiProvider: null,
           agent: "codex",
           model: size,
@@ -485,7 +492,6 @@ it.each([
         cacheCreationInputTokens: 11,
         cacheReadInputTokens: 20,
       },
-      costUsd: null,
     });
     expect(connections[0].calls).toContainEqual({
       method: "thread/start",
@@ -557,6 +563,7 @@ async function completeVerdict(
     },
   });
   const result = await agent.complete({
+    selectedModel: null,
     apiProvider: null,
     agent: "codex",
     model: "large",
@@ -594,7 +601,6 @@ it.each([
         cacheCreationInputTokens: 0,
         cacheReadInputTokens: 0,
       },
-      costUsd: null,
     });
     expect(warnings).toEqual([]);
   },
@@ -967,6 +973,7 @@ it.each([
     },
   });
   const result = await agent.complete({
+    selectedModel: null,
     apiProvider: null,
     agent: "codex",
     model: "small",
@@ -996,6 +1003,7 @@ it.each([
       },
     });
     const result = await agent.complete({
+      selectedModel: null,
       apiProvider: null,
       agent: "codex",
       model: size,
@@ -1020,6 +1028,7 @@ it("題名の中断は番が終わる前でも子プロセスを閉じてすぐ�
     },
   });
   const result = await agent.complete({
+    selectedModel: null,
     apiProvider: null,
     agent: "codex",
     model: "small",
@@ -2361,6 +2370,7 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
       },
     });
     const result = agent.complete({
+      selectedModel: null,
       apiProvider: null,
       agent: "codex",
       model: "medium",
@@ -2386,7 +2396,6 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
         cacheCreationInputTokens: 0,
         cacheReadInputTokens: 0,
       },
-      costUsd: null,
     });
     const sent = calls
       .filter((c) => c.method === "turn/start" || c.method === "thread/start")
@@ -2444,6 +2453,8 @@ it("起動した子の最後の累計だけを終了に写し、親の番には�
         task: "child",
         tokens: {
           agent: "codex",
+          apiProvider: null,
+          model: null,
           inputTokens: 70,
           outputTokens: 13,
           cacheCreationInputTokens: 4,

@@ -23,14 +23,6 @@ const backupItemSchema = z.object({
   createdAt: z.number(),
   sizeBytes: z.number().int().nonnegative(),
 });
-export const dshStatusSchema = z.object({
-  path: z.string().nullable(),
-  status: z.enum(["none", "ready", "not_built", "missing"]),
-  version: z.string().nullable(),
-});
-export type DshStatus = z.infer<typeof dshStatusSchema>;
-export const noDsh: DshStatus = { path: null, status: "none", version: null };
-export const dshInputSchema = z.strictObject({ path: z.string().nullable() });
 export const settingsSchema = z.object({
   keymap: keymapSchema,
   runningAiCount: z.number().int().nonnegative(),
@@ -42,7 +34,6 @@ export const settingsSchema = z.object({
   push: z.object({ vapidPublicKey: z.string().nullable() }),
   defaultAgent: defaultAgentSchema,
   harness: harnessViewSchema,
-  dsh: dshStatusSchema,
   improvement: improvementViewSchema,
 });
 export const harnessInputSchema = z.object({ repository: z.string().nullable() });

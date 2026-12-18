@@ -9,67 +9,115 @@ import {
   type ResolvedAgent,
 } from "./agent";
 
-it.each<{
+const cases: {
   name: string;
   project: ProjectAgentValues;
   settings: DefaultAgentValues;
   expected: ResolvedAgent;
-}>([
+}[] = [
   {
     name: "項目がどれも「全体の設定と同じ」なら全体の値をそのまま使う",
-    project: { agent: null, apiProvider: null, model: null },
-    settings: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
-    expected: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
+    project: { agent: null, apiProvider: null, model: null, modelApiProvider: null },
+    settings: { agent: "claude", apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" },
+    expected: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
   },
   {
-    name: "個別に選んだエージェントが dsh でなければ、全体の API プロバイダーは使わない",
-    project: { agent: "claude", apiProvider: null, model: null },
-    settings: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
-    expected: { agent: "claude", apiProvider: null, model: "v4" },
+    name: "全体がデフォルトなら、継承したプロジェクトの接続先はデフォルトになる",
+    project: { agent: null, apiProvider: null, model: null, modelApiProvider: null },
+    settings: { agent: "claude", apiProvider: "default", model: null },
+    expected: { agent: "claude", apiProvider: "default", model: null },
   },
   {
-    name: "個別に選んだエージェントが dsh なら、API プロバイダーが「全体の設定と同じ」のあいだ全体の値を使う",
-    project: { agent: "dsh", apiProvider: null, model: null },
-    settings: { agent: "dsh", apiProvider: "ollama-cloud", model: null },
-    expected: { agent: "dsh", apiProvider: "ollama-cloud", model: null },
+    name: "個別に選んだ接続先とモデルは全体の値より優先する",
+    project: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+      modelApiProvider: "ollama-cloud",
+    },
+    settings: { agent: "claude", apiProvider: "default", model: "opus" },
+    expected: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
   },
   {
-    name: "求めたエージェントが dsh で、どちらの API プロバイダーも未設定なら spark を使う",
-    project: { agent: null, apiProvider: null, model: null },
-    settings: { agent: "dsh", apiProvider: null, model: null },
-    expected: { agent: "dsh", apiProvider: "spark", model: null },
+    name: "個別のモデルは、選んだときの接続先と今の接続先が違えば使わない",
+    project: {
+      agent: null,
+      apiProvider: "ollama-cloud",
+      model: "sonnet",
+      modelApiProvider: "default",
+    },
+    settings: { agent: "claude", apiProvider: "default", model: "opus" },
+    expected: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
   },
   {
-    name: "個別に選んだ API プロバイダーとモデルは全体の値より優先する",
-    project: { agent: "dsh", apiProvider: "spark", model: "s1" },
-    settings: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
-    expected: { agent: "dsh", apiProvider: "spark", model: "s1" },
+    name: "個別のエージェントが Codex なら、継承元の Claude 用の接続先とモデルは使わない",
+    project: { agent: "codex", apiProvider: null, model: null, modelApiProvider: null },
+    settings: { agent: "claude", apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" },
+    expected: { agent: "codex", apiProvider: null, model: null },
   },
   {
-    name: "全体のエージェントが dsh でなければ、全体の API プロバイダーの値は使わない",
-    project: { agent: null, apiProvider: null, model: null },
-    settings: { agent: "codex", apiProvider: "spark", model: "gpt" },
+    name: "全体と同じ組なら、個別にモデルを選んでいないとき全体のモデルを使う",
+    project: { agent: "codex", apiProvider: null, model: null, modelApiProvider: null },
+    settings: { agent: "codex", apiProvider: null, model: "gpt" },
     expected: { agent: "codex", apiProvider: null, model: "gpt" },
   },
-])("$name", ({ project, settings, expected }) => {
+  {
+    name: "全体と違う組なら、その接続先の既定のモデルを使う",
+    project: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: null,
+      modelApiProvider: null,
+    },
+    settings: { agent: "claude", apiProvider: "default", model: "opus" },
+    expected: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
+  },
+  {
+    name: "Codex の個別モデルは個別の値を使う",
+    project: { agent: "codex", apiProvider: null, model: "gpt-x", modelApiProvider: null },
+    settings: { agent: "claude", apiProvider: "default", model: null },
+    expected: { agent: "codex", apiProvider: null, model: "gpt-x" },
+  },
+];
+it.each(cases)("$name", ({ project, settings, expected }) => {
   expect(resolveProjectAgent(project, settings)).toEqual(expected);
 });
 
 it.each<{ stored: DefaultAgentValues; expected: ResolvedAgent }>([
   {
     stored: { agent: null, apiProvider: null, model: null },
-    expected: { agent: "claude", apiProvider: null, model: null },
+    expected: { agent: "claude", apiProvider: "default", model: null },
   },
   {
-    stored: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
-    expected: { agent: "dsh", apiProvider: "ollama-cloud", model: "v4" },
+    stored: { agent: "claude", apiProvider: "ollama-cloud", model: null },
+    expected: {
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    },
   },
   {
-    stored: { agent: "dsh", apiProvider: null, model: null },
-    expected: { agent: "dsh", apiProvider: "spark", model: null },
+    stored: { agent: "claude", apiProvider: "default", model: "opus" },
+    expected: { agent: "claude", apiProvider: "default", model: "opus" },
   },
   {
-    stored: { agent: "codex", apiProvider: "spark", model: "gpt" },
+    stored: { agent: "codex", apiProvider: "ollama-cloud", model: "gpt" },
     expected: { agent: "codex", apiProvider: null, model: "gpt" },
   },
 ])("保存した全体の値 $stored は $expected として読む", ({ stored, expected }) => {
@@ -80,7 +128,6 @@ it.each<{ name: string; agents: (Agent | null)[]; expected: Agent }>([
   { name: "プロジェクトが 0 件なら claude", agents: [], expected: "claude" },
   { name: "いちばん多い値を選ぶ", agents: ["codex", "codex", "claude"], expected: "codex" },
   { name: "同数なら claude", agents: ["claude", "codex"], expected: "claude" },
-  { name: "dsh がいちばん多ければ dsh", agents: ["dsh", "dsh", "codex"], expected: "dsh" },
   { name: "null は数えない", agents: [null, null, "codex"], expected: "codex" },
   { name: "すべて null なら claude", agents: [null, null], expected: "claude" },
 ])("$name", ({ agents, expected }) => {
