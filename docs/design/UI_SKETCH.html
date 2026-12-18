@@ -1666,7 +1666,7 @@ function linesOf(v, ctx) {
   }
 }
 const TABS = ["会話", "設計", "差分"];
-function convNameOf(v) { return RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || "新しい会話"; }
+function convNameOf(v) { return RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
@@ -1685,7 +1685,7 @@ const LINE = {
   head: "text-[13px] font-bold text-ink app-head", stock: "app-stock", stockband: "app-stockband", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
   choice: "", action: "", item: "", wait: "text-wait", add: "font-mono text-[12px] bg-add", del: "font-mono text-[12px] bg-del", code: "font-mono text-[13px] whitespace-pre", tree: "font-mono text-[13px] whitespace-pre",
   dir: "font-mono text-[12px] text-muted whitespace-pre", file: "font-mono text-[13px] whitespace-pre", task: "whitespace-pre", bar: "", sep: "text-accent text-[12px] font-medium", gone: "!leading-[0px]", sect: "whitespace-pre app-head", row: "whitespace-pre", irow: "whitespace-pre",
-  act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-doing", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted",
+  act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-muted", working: "text-doing tabular-nums whitespace-nowrap overflow-hidden text-ellipsis", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted",
 };
 const PAD = { head: 14, you: 4, ai: 4, sect: 8 };
 /* メニューの行の並びの前後の空きは、並び (app-btnrow) の余白で持つ */
@@ -1786,7 +1786,7 @@ class Sign extends GutterMarker { constructor(t, pad) { super(); this.t = t; thi
 /* 印の桁は、印が無くても同じ幅を取る (印が付いたときに本文が横へずれないようにする) */
 const signGutter = (lines, marks) => gutter({ class: "app-sign", renderEmptyElements: true, lineMarker: (v, b) => { const n = v.state.doc.lineAt(b.from).number - 1, m = marks?.[n]; return m ? new Sign(m, padTop(lines, n)) : null; } });
 const BAR = ["text-done", "text-doing", "text-wait", "text-line"];
-const END = new Set(["sep", "gone", "head", "queued", "sect", "row", "note"]);
+const END = new Set(["sep", "gone", "head", "queued", "sect", "row", "note", "working"]);
 const MAIN_ACT = new Set(["closeconv", "sendanswers", "senda", "approve", "submit", "merge", "applyImp"]);
 const colsOf = (l) => l.cols.map((c) => c || "—");
 const textOf = (l) => l.cols ? colsOf(l).join("  ") : l.k === "flow" ? l.parts.map(([st, t]) => `${ST[st][0]} ${t}`).join("  ›  ") : l.k === "bar" ? "━".repeat(l.parts.reduce((a, b) => a + b)) : (l.t || "");
@@ -2018,7 +2018,7 @@ const THEME = (side) => EditorView.theme({
 });
 
 /* カーソルを置けない行: 発言者の札、区切り、見出し、空の行 (開ける見出しは除く)。カーソルは文字のある行にだけ置ける */
-const NOCUR = (l) => !!l && (l.k === "stockband" || l.k === "you" || l.k === "ai" || l.k === "sep" || l.k === "ahead" || ((l.k === "head" || l.k === "sect") && !l.go && !l.thread) || (l.k !== "skeleton" && !textOf(l).trim()));
+const NOCUR = (l) => !!l && (l.k === "stockband" || l.k === "you" || l.k === "ai" || l.k === "sep" || l.k === "ahead" || l.k === "working" || ((l.k === "head" || l.k === "sect") && !l.go && !l.thread) || (l.k !== "skeleton" && !textOf(l).trim()));
 /* ウィンドウごとのカーソルの位置。再読み込みの前に保存する */
 const POS = load("pos", {});
 window.addEventListener("pagehide", () => save("pos", POS));
@@ -2314,7 +2314,7 @@ const SIGN = { wait: "?", ask: "›", idle: "○", done: "✓", draft: "~", gone
 /* ツリーの記号はボードと同じ。行の作業中の記号はボードと同じくスピナーを回し、見出しの件数の記号は止めた字にする */
 const TREE_SIGN = { ...SIGN, doing: "✻" };
 const TREE_WORD = { wait: "判断待ち", ask: "指示待ち", doing: "作業中", idle: "順番や開始を待つ", done: "完了", draft: "下書き", gone: "取り下げ" };
-/* AI が作業中のカードの記号。会話の作業中の表示 (WorkingStrip) と同じ字を回す。動きを減らす設定では止める */
+/* AI が作業中のカードの記号。会話の作業中の表示と同じ字を回す。動きを減らす設定では止める */
 function Spin() {
   const [n, setN] = useState(0);
   useEffect(() => { if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 160); return () => clearInterval(t); }, []);
@@ -2594,7 +2594,7 @@ function PromptEditor({ label, onText, initial, initialImages, imageSel, working
   );
 }
 /* ウィンドウの見出し。sub には、列の見出しや、issue の中の表示の並びを置く (バッファの外なので通常の HTML) */
-/* 作業中の会話の作業中の表示。ステータス行のステータスラインの文字列のすぐ右に出す (work-monitor.md「作業中の会話の表示」、status-line.md「ステータス行の並び」)。
+/* 作業中の会話の作業中の表示。会話の本文の末尾にある最後の行のすぐ下に出す (work-monitor.md「作業中の会話の表示」)。
    印は · ✢ ✳ ✶ ✻ ✽ を往復し、1 つの形を 120 ミリ秒ずつ出す。動きを減らす設定では ✻ で止める。tok/s はツールを実行中のあいだ、考え中の最後の値を出す */
 const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
 /* 左のツリーの「改善案」の作業中の表示 (improvements.md「左のツリーの作業中の表示」)。回 → 反映 → 作り直しの順に見て、最初に当てはまる作業を出す。
@@ -2612,17 +2612,6 @@ function ImpSpin() {
   const [n, setN] = useState(0);
   useEffect(() => { if (still) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 120); return () => clearInterval(t); }, [still]);
   return <span aria-hidden="true" className="inline-block w-[15px] text-center text-doing font-bold font-mono">{still ? "✻" : SPIN[n]}</span>;
-}
-function WorkingStrip({ thinking, chat }) {
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const [n, setN] = useState(0);
-  useEffect(() => { if (still) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 120); return () => clearInterval(t); }, [still]);
-  return (
-    <span data-sketch-change={chat || thinking ? "tokps:ステータス行へ・tok/s" : "tokps:ステータス行へ"} className="shrink-0 text-doing tabular-nums" aria-label="作業中の状況" aria-live="off">
-      <span aria-hidden="true" className="inline-block w-[1em] text-center">{still ? "✻" : SPIN[n]}</span>{" "}
-      {chat ? "考え中… (8秒 · ↓ 120 トークン · 20 tok/s)" : `${thinking ? "考え中… (2分31秒 · ↓ 2.4k トークン · 100 tok/s)" : "ツールを実行中… (2分5秒 · ↓ 2.1k トークン · 90 tok/s)"} / 実装 11分`}
-    </span>
-  );
 }
 
 /* AI が裏の作業の終わりを待って番を終えた会話の下端の表示 (work-monitor.md「裏の作業を待つ会話の表示」)。
@@ -3769,7 +3758,7 @@ function PC() {
   const [noteCur, setNoteCur] = useState(0), [noteBtn, setNoteBtn] = useState(0);
   const noteFrom = useRef("main"), noteKey = useRef("");
   const isChat = (x) => x.s === "conv" || (x.s === "issue" && (x.tab || 0) === 0);
-  const isWorking = (x) => x.s === "issue" && x.issue === 43 && (x.tab || 0) === 0;
+  const isWorking = (x) => x.s === "conv" && x.project === "shop-api" && x.conv === 3;
   const hasUnread = (x) => isChat(x) && !isWorking(x) && !seen.has(goKey(x)) && (x.s === "issue" || (x.s === "conv" && x.project === "shop-api" && !x.conv));
   /* 画面を開く。replace のときは履歴に積まない (issue の中の表示の切り替え) */
   const open = useCallback((g, replace) => {
@@ -3858,7 +3847,12 @@ function PC() {
     : v.s === "terminal" ? term.map((t) => ({ k: "code", t }))
     : stopped ? STOPPED
     : waitingShown ? WAITING
-    : working ? [...(chatWorking && v.s === "conv" ? WORKING_CHAT : thinking ? WORKING_THINKING : WORKING), ...queue.map((q) => ({ k: "queued", t: `届く前の指示: ${q.text}`, queued: q.id }))]
+    : working ? (() => {
+      const mode = chatWorking && v.s === "conv" ? "chat" : thinking ? "thinking" : "tools";
+      const content = mode === "chat" ? WORKING_CHAT : mode === "thinking" ? WORKING_THINKING : WORKING;
+      const text = mode === "chat" ? "✻ 考え中… (8秒 · ↓ 120 トークン · 20 tok/s)" : mode === "thinking" ? "✻ 考え中… (2分31秒 · ↓ 2.4k トークン · 100 tok/s) / 実装 11分" : "✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン · 90 tok/s) / 実装 11分";
+      return [...content, { k: "working", t: text }, ...queue.map((q) => ({ k: "queued", t: `届く前の指示: ${q.text}`, queued: q.id }))];
+    })()
     : toolResultsDemo ? TOOL_RESULTS
     : mdImagesDemo ? MD_IMAGES
     : mermaidDemo ? (showMermaid === "tall" ? MD_MERMAID_TALL : MD_MERMAID)
@@ -4560,7 +4554,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? WORKING.length - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} />}
         </Frame>
@@ -4719,7 +4713,6 @@ function PC() {
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
         <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges) : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage}</span>
-        {working && (v.s === "conv" || (v.s === "issue" && v.tab === 0)) && <WorkingStrip thinking={thinking} chat={v.s === "conv"} />}
       </div>
     </div>
   );
@@ -5058,15 +5051,13 @@ function Phone() {
       <span className="flex-1 min-w-0"><span className="block font-bold text-[15px] truncate leading-5">{title}</span><span className="block text-[12px] text-muted truncate leading-4">{sub}</span></span>{right}
     </div>
   );
-  /* 状況の行: 画面の下端に 1 行。作業中の表示を左に置く。押せない。全部の値は会話の「…」の「状況」のシートで見せる */
+  /* 状況の行: 画面の下端に 1 行。つながりとステータスラインの文字列を出す。押せない。全部の値は会話の「…」の「状況」のシートで見せる */
   const StatusRow = ({ conv }) => {
-    const working = conv && conv.sect === "作業中";
     const priorLine = conv && !conv.fresh ? "6m37s | ctx:15% | claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8" : "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 9:00";
     const line = conv && phoneAgentChanges.length ? changedLine(phoneAgentChanges) : priorLine;
     return (
       <div data-sketch-change="phone:状況の行" className="shrink-0 h-6 px-3 flex items-center gap-2 border-t border-line bg-surface text-[12px] min-w-0">
         {offline && <span className="text-wait font-bold shrink-0">つながりません</span>}
-        {working && <span className="text-doing shrink-0">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s)</span>}
         <span className="font-mono text-muted truncate min-w-0">{line}</span>
       </div>
     );
@@ -5222,13 +5213,13 @@ function Phone() {
             <div className="border-l-2 border-line pl-3 space-y-2">
               <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · {s.x.ago}</div>
               <p>{s.x.why}</p>
-              {s.x.sect === "作業中" && <p className="text-[13px] text-doing font-bold">AI が作業中です。送った指示は、今の作業が終わると届きます。</p>}
             </div>
+            {s.x.sect === "作業中" && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 11分</p>}
             {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1], name)}<span className="h-px flex-1 bg-line" /></div>)}
             {s.x.stopped && <div className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />止めました<span className="h-px flex-1 bg-line" /></div>}
             {/* 届いていない指示の行。「今すぐ送る」は、AI が作業中なら止めてから、届いていない指示をすべて 1 通にまとめて届ける。書きかけは入力欄に残す */}
             {queue.map((t, n) => <div key={n} className="mt-2 rounded-lg border border-dashed border-line bg-surface px-3 pt-2 text-[14px]">
-              <div className="flex items-baseline gap-2"><span className="text-[12px] text-doing font-bold shrink-0">届いていない指示</span><span className="flex-1 min-w-0 break-words">{t}</span></div>
+              <div className="flex items-baseline gap-2"><span className="flex-1 min-w-0 break-words">{t}</span></div>
               <div className="mt-3 flex justify-end gap-1"><button data-sketch-change="phone-now:今すぐ送る" className="h-11 px-2 text-[13px] text-accent font-bold" onClick={() => setQueue([])}>{queue.length > 1 ? `${queue.length} 件を今すぐ送る` : "今すぐ送る"}</button><button className="h-11 px-2 text-[13px] text-muted font-bold" onClick={() => { setQueue((q) => q.filter((_, m) => m !== n)); say("預けた指示を取り消しました"); }}>取り消す</button></div>
             </div>)}
           </div>
@@ -5445,7 +5436,7 @@ const SCREENS = [
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
   ["スマホ", "改善案", "一覧の上の「改善案 n 件」から開く一覧と詳細。反映は押すとすぐ実行し、却下はシートで理由の文を書き、作り直しはシートで直す点を書く", "US-089, UC-017"],
-  ["スマホ", "状況の行 / PC だけの画面", "画面の下の作業中の表示と会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
+  ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
   { t: "登録済みのプロジェクトを移す", d: "左上で選んだワークスペースに、別の所属先から 1 件移す。", us: "US-001", s: ["移動先を開く", moveLabel, "移動元とプロジェクトを選ぶ", "ここに移す", "移したプロジェクトの設定"] },
@@ -6176,14 +6167,16 @@ function ThHead({ phone, st = "working", at = "12秒前" }) {
     </div>
   </div>;
 }
-function ThTalk({ phone }) {
+function ThTalk({ phone, short }) {
   const you = (txt) => phone
     ? <div className="mt-3"><div className="text-[12px] text-muted text-right mb-1"><b className="text-accent">あなた</b> · 6分前</div><p className="ml-auto w-fit max-w-[85%] rounded-lg bg-sel px-3 py-2">{txt}</p></div>
     : <div className="pl-3 mt-2 bg-raised rounded-r-lg" style={{ boxShadow: "inset 3px 0 0 var(--accent)" }}><div className="text-muted font-bold text-[12px]">あなた</div><p>{txt}</p></div>;
   const ai = (lines) => phone
     ? <div className="mt-3 border-l-2 border-line pl-3 space-y-2"><div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>
     : <div className="pl-3 mt-2" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}><div className="text-muted font-bold text-[12px]">AI</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>;
-  return <>
+  return short ? <>
+    {ai(["注文の API が 409 を使っています。揃えるなら 409 です。"])}
+  </> : <>
     {ai(["在庫が足りないときは 409 を返し、本文に足りない商品と残りの数を入れます。", "決めてほしいことが 1 つあります。", "Q1. 409 と 422 のどちらを返しますか?"])}
     {you("ほかの API はどちらを使っている?")}
     {ai(["注文の API が 409 を使っています。揃えるなら 409 です。"])}
@@ -6193,7 +6186,7 @@ function ThTalk({ phone }) {
 function ThreadView({ closed }) {
   return <div className="flex flex-col h-full min-h-0">
     <ThHead st={closed ? "closed" : "working"} at={closed ? "1時間前" : "12秒前"} />
-    <div className="flex-1 min-h-0 overflow-auto px-3.5 py-2 text-[14px] leading-7"><ThTalk /></div>
+    <div className="flex-1 min-h-0 overflow-auto px-3.5 py-2 text-[14px] leading-7"><ThTalk short={!closed} />{!closed && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s)</p>}</div>
     <div className="shrink-0 border-t border-line bg-ground px-3 py-2" data-sketch-change="thread-ui:番号で押せる操作">
       <div className="flex flex-wrap gap-2">{closed ? <ThMenuBtn n="i" main>再開する</ThMenuBtn> : <><ThMenuBtn n="i" main>返信する</ThMenuBtn><ThMenuBtn n="2">閉じるだけ</ThMenuBtn><ThMenuBtn n="3" danger>AI を止める</ThMenuBtn></>}</div>
       <p className="mt-1.5 text-[12px] text-muted">番号を押して Enter で実行します。<span className="font-mono text-ink">Ctrl+h</span> で一覧へ戻ります。</p>
@@ -6204,7 +6197,7 @@ function ThreadView({ closed }) {
 function PhoneThreadChat({ typing, working }) {
   return <div className="bg-surface h-[780px] flex flex-col text-[15px]">
     <div className="flex items-center gap-2 px-3 h-14 border-b border-line shrink-0"><span className="text-accent text-[22px] leading-none">‹</span><div className="min-w-0 flex-1"><b className="block truncate text-[16px]">スレッド: 在庫が足りないときの応答は?</b><span className="text-[12px] text-muted">{working ? "作業中 · 12秒前" : "返事待ち · 2分前"}</span></div>{working && <span className="text-wait text-[13px] font-bold mr-1">止める</span>}<span className="text-muted text-[20px]">…</span></div>
-    <div className="flex-1 min-h-0 overflow-hidden"><div style={{ marginTop: typing ? -150 : 0 }}><ThHead phone st={working ? "working" : "idle"} at={working ? "12秒前" : "2分前"} /><div className="px-4 pb-3 leading-6"><ThTalk phone /></div></div></div>
+    <div className="flex-1 min-h-0 overflow-hidden"><div style={{ marginTop: typing ? -150 : 0 }}><ThHead phone st={working ? "working" : "idle"} at={working ? "12秒前" : "2分前"} /><div className="px-4 pb-3 leading-6"><ThTalk phone short={working} />{working && <p className="mt-2 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s)</p>}</div></div></div>
     <div className="border-t border-line px-3 pt-2 pb-3 bg-surface shrink-0">
       {!typing && <div className="flex gap-2 mb-2" data-sketch-change="thread-ui:操作の段">{!working && <span className="flex-1 h-11 rounded-lg border border-line flex items-center justify-center text-[13px] font-bold">確定事項をまとめて終える</span>}<span className={`${working ? "flex-1 justify-center" : "px-3"} h-11 rounded-lg border border-line flex items-center text-[13px] font-bold`}>閉じるだけ</span></div>}
       <div className="flex gap-2"><span className={`flex-1 h-11 rounded-lg border px-3 flex items-center ${typing ? "border-accent text-ink" : "border-line text-muted"}`}>{typing ? "409 に揃えて。本文の形も注文と同じに|" : "返事を書く"}</span><span className="h-11 px-4 rounded-lg bg-accent text-surface font-bold flex items-center">送る</span></div>
