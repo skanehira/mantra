@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import {
-  formatOutputTokens,
   formatStageElapsed,
+  formatTokenCount,
   formatTurnElapsed,
 } from "../../shared/activity/stage";
 import { outputRate, type OutputSample } from "../lib/conversation/output-rate";
@@ -69,7 +69,7 @@ function rateText(status: WorkingStatus, now: number): string | null {
 function workingText(status: WorkingStatus, now: () => number): string {
   const details = [
     status.turnStartedAt === null ? null : formatTurnElapsed(status.turnStartedAt, { now }),
-    status.outputTokens ? `↓ ${formatOutputTokens(status.outputTokens)} トークン` : null,
+    status.outputTokens ? `↓ ${formatTokenCount(status.outputTokens)} トークン` : null,
     rateText(status, now()),
   ].filter((detail) => detail !== null);
   const stage = status.stage

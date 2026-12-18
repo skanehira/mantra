@@ -1,6 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { formatOutputTokens, formatStageElapsed, formatTurnElapsed, resolveStage } from "./stage";
+import { formatStageElapsed, formatTokenCount, formatTurnElapsed, resolveStage } from "./stage";
 
 const stages = [
   { stage: "reply", stageLabel: "応答" },
@@ -52,13 +52,22 @@ test.prop([
   const [, minutes, seconds] = /^(?:(\d+)分)?(\d+)秒$/.exec(text) ?? [];
   expect(Number(minutes ?? 0) * 60 + Number(seconds)).toBe(n);
 });
-test.prop([fc.integer({ min: 0, max: 999_999_999 })])(
+test.prop([fc.integer({ min: 0, max: 9_999_999_999 })])(
   "出力トークンの数の書いた文を読み戻すと、元の数を小数 1 桁で切り捨てた値になる",
   (tokens) => {
-    const [, value, suffix] = /^(\d+(?:\.\d)?)([kM]?)$/.exec(formatOutputTokens(tokens)) ?? [];
-    const unit = suffix === "M" ? 1_000_000 : suffix === "k" ? 1000 : 1;
+    const [, value, suffix] = /^(\d+(?:\.\d)?)([kMB]?)$/.exec(formatTokenCount(tokens)) ?? [];
+    const unit =
+      suffix === "B" ? 1_000_000_000 : suffix === "M" ? 1_000_000 : suffix === "k" ? 1000 : 1;
     const tenths = suffix ? Number(value?.replace(".", "")) : Number(value) * 10;
     expect(tenths).toBe(Math.floor((tokens * 10) / unit));
-    expect(unit).toBe(tokens < 1000 ? 1 : tokens < 1_000_000 ? 1000 : 1_000_000);
+    expect(unit).toBe(
+      tokens < 1000
+        ? 1
+        : tokens < 1_000_000
+          ? 1000
+          : tokens < 1_000_000_000
+            ? 1_000_000
+            : 1_000_000_000,
+    );
   },
 );
