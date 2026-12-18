@@ -337,7 +337,7 @@ export function createIpcRoutes(
   route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
     stopProject(runtime, id, callerCancelled),
   );
-  if (extensions.improvements) app.route("/improvements", extensions.improvements);
+  if (extensions.improvements) app.route("/", extensions.improvements);
   const refreshHarness = extensions.refreshHarness;
   if (refreshHarness)
     app.post("/harness/refresh", (c) => {

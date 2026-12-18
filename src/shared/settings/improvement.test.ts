@@ -13,5 +13,6 @@ it("進み具合を足す前に保存した回の状態は、進み具合を nul
   expect(improvementView(new Map([["improvement_state", saved]])).state).toEqual({
     ...saved,
     progress: null,
+    criteriaCheckedAt: null,
   });
 });

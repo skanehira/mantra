@@ -8,37 +8,49 @@ import {
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import {
+  improvementApplyRuns,
+  improvementComments,
+  improvementFailureMessages,
+  improvementItems,
+  improvementLessons,
   improvements,
   lessonCandidates,
   lessons,
   projects,
   settings,
 } from "../../../../shared/db/schema";
-import { FakeGit } from "../../../../test/fake-git";
-import { createImprovementReader } from "./improvement-read-repository";
 import type { DiffFile } from "../../../../shared/api/improvements";
+import { createImprovementReader } from "./improvement-read-repository";
 
 let home: string;
 let database: OpenedDatabase;
-let git: FakeGit;
+let diffCalls: { cwd: string; base: string; head: string }[];
+let diffResult: DiffFile[] | null;
 const forward = vi.fn(async () => Response.json({ state: "applying" }, { status: 202 }));
+
 beforeEach(() => {
   home = createTempHome();
   database = openMigratedDatabase(home);
-  git = new FakeGit();
+  diffCalls = [];
+  diffResult = [];
   forward.mockClear();
 });
 afterEach(() => {
   database.close();
   removeTempHome(home);
 });
+
 function app() {
-  const diff: Parameters<typeof createImprovementReader>[1] = async (cwd, base, head) =>
-    git.diffFiles(cwd, base, head) as unknown as DiffFile[] | null;
   return createApp({
     build: "test",
     improvements: {
-      read: createImprovementReader(() => database, diff),
+      read: createImprovementReader(
+        () => database,
+        async (cwd, base, head) => {
+          diffCalls.push({ cwd, base, head });
+          return diffResult;
+        },
+      ),
       runner: () => ({ forward }),
     },
   });
@@ -47,30 +59,51 @@ async function request(path: string, init?: RequestInit) {
   const response = await app().request("/api" + path, init, incomingWith("127.0.0.1", 5000));
   return { status: response.status, body: await response.json() };
 }
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
 
-const row = {
-  lessonId: "L",
-  kind: "add",
-  target: "project",
+const row = () => ({
+  source: "lessons" as const,
+  target: "project" as const,
   projectId: "p",
-  repositoryPath: "",
+  repositoryPath: home,
   defaultBranch: "main",
   branch: "sukuna/improve-x",
-  baseCommit: "",
-  headCommit: "",
+  baseCommit: "base",
+  headCommit: "head",
   title: "題",
   body: "本文",
   loosensVerification: false,
   justification: null,
+  judgments: null,
+  state: "open" as const,
   appliedCommit: null,
   appliedAt: null,
-  strength: null,
-  rejectReason: null,
-  revisionNote: null,
-  replacedBy: null,
-  error: null,
+  createdAt: 1,
   updatedAt: 1,
-} as const;
+});
+const diffFile = (path: string): DiffFile => ({
+  path,
+  status: "modified",
+  binary: false,
+  hunks: [
+    {
+      oldStart: 58,
+      oldLines: 1,
+      newStart: 58,
+      newLines: 2,
+      lines: [
+        { kind: "del", oldNo: 58, newNo: null, text: "古い" },
+        { kind: "add", oldNo: null, newNo: 58, text: "新 1" },
+        { kind: "add", oldNo: null, newNo: 59, text: "新 2" },
+      ],
+    },
+  ],
+});
+
 function seed() {
   const { db } = database;
   db.insert(projects)
@@ -91,13 +124,14 @@ function seed() {
       updatedAt: 1,
     })
     .run();
-  for (const conversationId of ["A", "A", "B"])
+  for (const conversationId of ["A", "B"])
     db.insert(lessonCandidates)
       .values({
-        id: `${conversationId}-${Math.random()}`,
+        id: `c-${conversationId}`,
         conversationId,
         projectId: "p",
         conversationStartedAt: 1,
+        conversationTitle: `${conversationId} の会話`,
         seqFrom: 1,
         seqTo: 2,
         occurredAt: 2,
@@ -116,101 +150,180 @@ function seed() {
       })
       .run();
 }
-const item = (id: string, state: string, createdAt: number, extra = {}) => ({
-  id,
-  kind: "add",
-  target: "project",
-  project: { id: "p", name: "在庫" },
-  title: "題",
-  repository: "在庫",
-  defaultBranch: "main",
-  headCommit: "",
-  lessonStatement: "範囲を確かめる",
-  evidenceCount: 2,
-  loosensVerification: false,
-  state,
-  error: null,
-  regenerating: false,
-  createdAt,
-  ...extra,
-});
 
-it("既定の一覧は、レビュー待ちと反映の失敗を先に作った時刻の新しい順で並べる", async () => {
+it("既定の一覧は、状態が open と applying の改善案を新しい順に返し、前回の反映も返す", async () => {
   seed();
-  const values = [
-    ["open-old", "open", 10, {}],
-    ["applying", "applying", 40, {}],
-    ["failed", "failed", 20, { error: "反映できませんでした: 衝突" }],
-    ["applied", "applied", 50, {}],
-    ["rejected", "rejected", 60, {}],
-  ] as const;
-  for (const [id, state, createdAt, extra] of values)
-    database.db
-      .insert(improvements)
-      .values({ ...row, id, state, createdAt, ...extra })
-      .run();
-  expect(await request("/improvements")).toEqual({
-    status: 200,
-    body: {
-      improvements: [
-        item("failed", "failed", 20, { error: "反映できませんでした: 衝突" }),
-        item("open-old", "open", 10),
-        item("applying", "applying", 40),
+  const now = 10;
+  database.db
+    .insert(improvements)
+    .values([
+      { ...row(), id: "open-old", state: "open", createdAt: 10 },
+      { ...row(), id: "applying", state: "applying", createdAt: 40 },
+      { ...row(), id: "applied", state: "applied", createdAt: 50 },
+      { ...row(), id: "rejected", state: "rejected", createdAt: 60 },
+      { ...row(), id: "open-new", state: "open", createdAt: 30 },
+    ])
+    .run();
+  database.db
+    .insert(improvementApplyRuns)
+    .values({
+      id: "r1",
+      threadId: "r1",
+      state: "failed",
+      itemIds: ["i1"],
+      failures: [
+        {
+          repository: "在庫",
+          path: "a.md",
+          range: { start: 1, end: 2 },
+          itemId: "i1",
+          reason: "push を拒まれました",
+        },
       ],
-    },
+      appliedCount: 0,
+      createdAt: 20,
+      finishedAt: 21,
+    })
+    .run();
+  database.db
+    .insert(improvementFailureMessages)
+    .values({
+      id: "m1",
+      threadId: "r1",
+      author: "developer",
+      body: "直して",
+      changedDiff: false,
+      failed: false,
+      createdAt: 22,
+    })
+    .run();
+  const response = await request("/improvements");
+  expect(response.status).toBe(200);
+  expect((response.body.improvements as { id: string }[]).map((item) => item.id)).toEqual([
+    "applying",
+    "open-new",
+    "open-old",
+  ]);
+  expect(response.body.lastApply).toEqual({
+    id: "r1",
+    state: "failed",
+    appliedCount: 0,
+    failures: [
+      {
+        repository: "在庫",
+        path: "a.md",
+        range: { start: 1, end: 2 },
+        itemId: "i1",
+        reason: "push を拒まれました",
+      },
+    ],
+    messages: [
+      {
+        id: "m1",
+        author: "developer",
+        body: "直して",
+        changedDiff: false,
+        failed: false,
+        createdAt: 22,
+      },
+    ],
+    createdAt: 20,
+    finishedAt: 21,
   });
   expect(
-    (await request("/improvements?state=applied")).body.improvements.map(
-      (i: { id: string }) => i.id,
+    ((await request("/improvements?state=applied")).body.improvements as { id: string }[]).map(
+      (item) => item.id,
     ),
   ).toEqual(["applied"]);
   expect(await request("/improvements?state=foo")).toEqual({
     status: 400,
     body: { error: { code: "invalid_input", message: "改善案の状態を確認してください。" } },
   });
+  void now;
 });
 
-it("改善案の詳細は、教訓と手元の clone の差分を返し、反映済みは反映したコミットの差分を返す", async () => {
+it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変更背景・コメントを返す", async () => {
   seed();
-  const base = git.init(home, { files: { "a.md": "一\n" } });
-  const head = git.commitObject(base, "改善", { "a.md": "一\n二\n" });
-  const applied = git.commitObject(head, "反映", { "b.md": "三\n" });
-  const values = { ...row, repositoryPath: home, baseCommit: base, headCommit: head };
+  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
-    .values({ ...values, id: "i", state: "open", createdAt: 1 })
+    .values({ ...row(), id: "i", createdAt: 1 })
+    .run();
+  database.db.insert(improvementLessons).values({ improvementId: "i", lessonId: "L" }).run();
+  database.db
+    .insert(improvementItems)
+    .values({
+      id: "item1",
+      improvementId: "i",
+      path: "a.md",
+      state: "open",
+      rejectReason: null,
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
     .run();
   database.db
-    .insert(improvements)
-    .values({ ...values, id: "r", state: "applied", appliedCommit: applied, createdAt: 2 })
+    .insert(improvementComments)
+    .values({
+      id: "c1",
+      itemId: "item1",
+      author: "developer",
+      body: "質問です",
+      changedDiff: false,
+      failed: false,
+      createdAt: 2,
+    })
     .run();
   const detail = (await request("/improvements/i")).body;
-  expect([detail.repository, detail.headCommit, detail.lesson.id, detail.files]).toEqual([
-    "在庫",
-    head,
-    "L",
-    [
+  expect(diffCalls).toEqual([{ cwd: home, base: "base", head: "head" }]);
+  expect({
+    id: detail.id,
+    repository: detail.repository,
+    state: detail.state,
+    lessons: detail.lessons.map((lesson: { id: string; improvementKind: string }) => ({
+      id: lesson.id,
+      improvementKind: lesson.improvementKind,
+    })),
+    items: detail.items.map((item: Record<string, unknown>) => ({
+      id: item.id,
+      path: item.path,
+      state: item.state,
+      range: item.range,
+      comments: item.comments,
+      why: item.why,
+      cautions: item.cautions,
+      diff: item.diff,
+    })),
+  }).toEqual({
+    id: "i",
+    repository: "在庫",
+    state: "open",
+    lessons: [{ id: "L", improvementKind: "add" }],
+    items: [
       {
+        id: "item1",
         path: "a.md",
-        status: "modified",
-        binary: false,
-        hunks: [
+        state: "open",
+        range: { start: 58, end: 59 },
+        comments: [
           {
-            oldStart: 1,
-            oldLines: 1,
-            newStart: 1,
-            newLines: 2,
-            lines: [
-              { kind: "ctx", oldNo: 1, newNo: 1, text: "一" },
-              { kind: "add", oldNo: null, newNo: 2, text: "二" },
-            ],
+            id: "c1",
+            author: "developer",
+            body: "質問です",
+            changedDiff: false,
+            failed: false,
+            createdAt: 2,
           },
         ],
+        why: expect.stringContaining("範囲を確かめる"),
+        cautions: [],
+        diff: diffFile("a.md"),
       },
     ],
-  ]);
-  const reflected = (await request("/improvements/r")).body;
-  expect(reflected.files.map((file: { path: string }) => file.path)).toEqual(["b.md"]);
+  });
   expect(await request("/improvements/none")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
@@ -221,7 +334,7 @@ it.each([
   ["harness", "owner/harness"],
   ["personal", "~/dotfiles"],
 ] as const)(
-  "%s の改善案の一覧と詳細は、設定のリポジトリの書き方 %s を出す",
+  "%s の改善案は、設定のリポジトリの書き方をリポジトリとして返す",
   async (target, repository) => {
     seed();
     database.db
@@ -233,151 +346,132 @@ it.each([
       .run();
     database.db
       .insert(improvements)
-      .values({ ...row, id: "h", target, projectId: null, state: "open", createdAt: 1 })
+      .values({ ...row(), id: "h", target, projectId: null, createdAt: 1 })
       .run();
-    expect([
-      (await request("/improvements/h")).body.repository,
-      (await request("/improvements")).body.improvements[0].repository,
-    ]).toEqual([repository, repository]);
+    expect((await request("/improvements/h")).body.repository).toBe(repository);
   },
 );
 
-it("反映の要求は、改善案と本文をそのままランナーの口へ渡し、ランナーの応答を返す", async () => {
-  expect(
-    await request("/improvements/a%2Fb/apply", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ headCommit: "abc" }),
-    }),
-  ).toEqual({ status: 202, body: { state: "applying" } });
-  expect(forward.mock.calls).toEqual([
-    ["POST", "/improvements/a%2Fb/apply", { headCommit: "abc" }],
-  ]);
-  expect(
-    await request("/improvements/a/regenerate", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ note: "直す" }),
-    }),
-  ).toEqual({ status: 202, body: { state: "applying" } });
-  expect(forward.mock.calls.at(-1)).toEqual([
-    "POST",
-    "/improvements/a/regenerate",
-    { note: "直す" },
-  ]);
-});
-
-it.each([
-  ["今すぐまとめる", "/improvements/round", undefined, {}, 202],
-  [
-    "まとめた反映",
-    "/improvements/apply",
-    { items: [{ id: "i", headCommit: "abc" }] },
-    { state: "applying" },
-    202,
-  ],
-] as const)(
-  "%s の要求は、ランナーの口へ渡し、ランナーの応答をそのまま返す",
-  async (_name, path, body, answer, status) => {
-    forward.mockResolvedValueOnce(Response.json(answer, { status }));
-    expect(
-      await request(path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    ).toEqual({ status, body: answer });
-    expect(forward.mock.calls).toEqual([["POST", path, body]]);
-  },
-);
-
-it("却下の要求は、理由を確かめてからランナーの口へ渡し、ランナーの応答をそのまま返す", async () => {
+it("反映済みの改善案は、反映したコミットの親との差分を変更の単位に入れる", async () => {
   seed();
+  diffResult = [diffFile("b.md")];
   database.db
     .insert(improvements)
-    .values({ ...row, id: "i", kind: "add", state: "open", createdAt: 1 })
+    .values({ ...row(), id: "done", state: "applied", appliedCommit: "applied", createdAt: 1 })
     .run();
-  const answer = { error: { code: "conflict", message: "作り直しの途中です。" } };
-  forward.mockResolvedValueOnce(Response.json(answer, { status: 409 }));
-  expect(
-    await request("/improvements/i/reject", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reason: "置き場所が違う" }),
-    }),
-  ).toEqual({ status: 409, body: answer });
-  expect(forward.mock.calls).toEqual([
-    ["POST", "/improvements/i/reject", { reason: "置き場所が違う" }],
-  ]);
+  database.db
+    .insert(improvementItems)
+    .values({
+      id: "item1",
+      improvementId: "done",
+      path: "b.md",
+      state: "applied",
+      rejectReason: null,
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  const detail = (await request("/improvements/done")).body;
+  expect(diffCalls).toEqual([{ cwd: home, base: "applied^", head: "applied" }]);
+  expect(detail.appliedCommit).toBe("applied");
+  expect(detail.items[0].diff.path).toBe("b.md");
 });
 
-it.each([
-  [{ reason: "置き場所が違う" }, 200, { reason: "置き場所が違う" }],
-  [{ reason: null }, 400, null],
-  [{ reason: "  " }, 400, null],
-  [{ reason: "あ".repeat(501) }, 400, null],
-] as const)(
-  "改善案の却下の理由 %j は、ステータス %i で、ランナーの口へ %j を渡す",
-  async (body, status, forwarded) => {
-    seed();
-    database.db
-      .insert(improvements)
-      .values({ ...row, id: "i", state: "open", createdAt: 1 })
-      .run();
-    if (forwarded)
-      forward.mockResolvedValueOnce(Response.json({ state: "rejected" }, { status: 200 }));
-    const response = await request("/improvements/i/reject", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    expect([response.status, forward.mock.calls]).toEqual([
-      status,
-      forwarded ? [["POST", "/improvements/i/reject", forwarded]] : [],
-    ]);
-  },
-);
-
-it("無い改善案の却下は、理由を確かめる前に 404 を返す", async () => {
+it("ランナーの口へ渡す操作は、入力を確かめてからランナーへ渡し、応答をそのまま返す", async () => {
   expect(
-    await request("/improvements/none/reject", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reason: null }),
-    }),
+    await request(
+      "/improvements/apply",
+      json({ items: [{ itemId: "i", headCommit: "h" }], retryRunId: "r" }),
+    ),
   ).toEqual({
-    status: 404,
-    body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/apply", {
+    items: [{ itemId: "i", headCommit: "h" }],
+    retryRunId: "r",
+  });
+  expect(await request("/improvements/round", json({}))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round", undefined);
+  expect(await request("/improvement-items/i%2F1/adopt", json({ adopted: true }))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i%2F1/adopt", {
+    adopted: true,
+  });
+  expect(await request("/improvement-items/i/reject", json({ reason: "理由" }))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i/reject", {
+    reason: "理由",
+  });
+  expect(await request("/improvement-items/i/comments", json({ body: "本文" }))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i/comments", {
+    body: "本文",
+  });
+  expect(await request("/improvements/apply/r%2F1/messages", json({ body: "直して" }))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/apply/r%2F1/messages", {
+    body: "直して",
   });
 });
 
-it("重複で除外した改善案の詳細は、差分を求めずに、除外の理由と重複の相手を返す", async () => {
-  seed();
-  database.db
-    .insert(improvements)
-    .values([
-      { ...row, id: "p", state: "open", title: "相手", createdAt: 1 },
-      {
-        ...row,
-        id: "x",
-        repositoryPath: null,
-        defaultBranch: null,
-        branch: null,
-        baseCommit: null,
-        headCommit: null,
-        state: "rejected",
-        rejectedBy: "ai",
-        rejectCategory: "duplicate",
-        rejectReason: "同じ(重複の相手: p)",
-        createdAt: 2,
-      },
-    ])
-    .run();
-  const { body } = await request("/improvements/x");
-  expect([body.files, body.rejectedBy, body.rejectCategory, body.duplicateOf]).toEqual([
-    [],
-    "ai",
-    "duplicate",
-    { id: "p", title: "相手" },
-  ]);
+it.each([
+  [
+    "/improvements/apply",
+    { items: [] },
+    "反映する変更の単位と改善案の commit を指定してください。",
+  ],
+  [
+    "/improvements/apply",
+    { items: [{ itemId: "i" }] },
+    "反映する変更の単位と改善案の commit を指定してください。",
+  ],
+  ["/improvement-items/i/adopt", { adopted: "yes" }, "採用するかどうかを真偽で指定してください。"],
+  ["/improvement-items/i/reject", { reason: "" }, "却下の理由を書いてください。"],
+  ["/improvement-items/i/reject", { reason: "  " }, "却下の理由を書いてください。"],
+  [
+    "/improvement-items/i/reject",
+    { reason: "あ".repeat(501) },
+    "却下の理由は 500 文字までにしてください。",
+  ],
+  ["/improvement-items/i/comments", { body: "" }, "コメントを書いてください。"],
+  [
+    "/improvement-items/i/comments",
+    { body: "あ".repeat(2001) },
+    "コメントは 2,000 文字までにしてください。",
+  ],
+  ["/improvements/apply/r/messages", { body: "" }, "メッセージを書いてください。"],
+] as const)("%s の入力 %j は 400 で断り、ランナーへ渡さない", async (path, body, message) => {
+  expect(await request(path, json(body))).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message } },
+  });
+  expect(forward).not.toHaveBeenCalled();
+});
+
+it("ランナーの 409 と 404 は、そのまま画面に返す", async () => {
+  forward.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
+      { status: 409 },
+    ),
+  );
+  expect(await request("/improvement-items/i/adopt", json({ adopted: true }))).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
+  });
 });

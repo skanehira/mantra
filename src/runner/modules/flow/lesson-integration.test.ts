@@ -54,6 +54,11 @@ const f = flowFixture({
   ],
 });
 
+const groupFromPrompt = (p: { prompt: string }) => {
+  const ids = [...p.prompt.matchAll(/"id":"([^"]+)"/g)].map((match) => match[1]!);
+  return [...new Set(ids)].map((id) => ({ op: "create", lessons: [id] }));
+};
+
 function seed(id: string, options: Partial<typeof conversations.$inferInsert> = {}, text = id) {
   f.db
     .insert(conversations)
@@ -163,6 +168,147 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
     "4 user_message 追加分\n5 assistant_text 確認",
   ]);
   expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 6, scannedAt: 1000000 }]);
+});
+
+it("（US-089）会話を閉じるとき、サブエージェントの報告と失敗したツールの実行結果も教訓を拾う AI に渡る", async () => {
+  const complete = vi.spyOn(f.agent, "complete");
+  f.db
+    .insert(conversations)
+    .values({
+      id: "g",
+      kind: "chat",
+      projectId: "p",
+      cwd: f.home,
+      title: "g",
+      lastSeq: 9,
+    })
+    .run();
+  f.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: "g",
+        seq: 1,
+        type: "user_message",
+        payload: { text: "レビューして", images: [], origin: "developer" },
+        createdAt: 11,
+      },
+      {
+        conversationId: "g",
+        seq: 2,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "t1",
+          name: "Bash",
+          input: {},
+          parent_tool_use_id: null,
+        },
+        createdAt: 12,
+      },
+      {
+        conversationId: "g",
+        seq: 3,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "t1",
+          is_error: true,
+          content: "テストが落ちた",
+          truncated: false,
+          bytes: 0,
+        },
+        createdAt: 13,
+      },
+      {
+        conversationId: "g",
+        seq: 4,
+        type: "tool_use",
+        payload: { tool_use_id: "t2", name: "Read", input: {}, parent_tool_use_id: null },
+        createdAt: 14,
+      },
+      {
+        conversationId: "g",
+        seq: 5,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "t2",
+          is_error: false,
+          content: "読めた",
+          truncated: false,
+          bytes: 0,
+        },
+        createdAt: 15,
+      },
+      {
+        conversationId: "g",
+        seq: 6,
+        type: "subagent_started",
+        payload: {
+          task_id: "s1",
+          run_id: null,
+          agent_tool_use_id: null,
+          tool_use_id: null,
+          background: false,
+          description: "レビュー役",
+          subagent_type: null,
+          prompt: null,
+          prompt_truncated: false,
+        },
+        createdAt: 16,
+      },
+      {
+        conversationId: "g",
+        seq: 7,
+        type: "subagent_ended",
+        payload: {
+          task_id: "s1",
+          run_id: null,
+          agent_tool_use_id: null,
+          status: "completed",
+          summary: "指摘が 2 件ある",
+          truncated: false,
+          tokens: null,
+          usage: null,
+        },
+        createdAt: 17,
+      },
+      {
+        conversationId: "g",
+        seq: 8,
+        type: "assistant_text",
+        payload: { text: "確認", parent_tool_use_id: null },
+        createdAt: 18,
+      },
+      {
+        conversationId: "g",
+        seq: 9,
+        type: "turn_end",
+        payload: {
+          subtype: "success",
+          usage: {
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          cost_usd: 0,
+          duration_ms: 0,
+          permission_denials: 0,
+          agent,
+          harness: { ...harness, loaded: true },
+        },
+        createdAt: 19,
+      },
+    ])
+    .run();
+  await close("g");
+  expect(complete.mock.calls.map(([p]) => p.prompt.split("会話の本文\n").at(-1))).toEqual([
+    [
+      "1 user_message レビューして",
+      "3 tool_error Bash: テストが落ちた",
+      "7 subagent_report レビュー役: 指摘が 2 件ある",
+      "8 assistant_text 確認",
+    ].join("\n"),
+  ]);
 });
 
 it("（US-089）sukuna が会話に足した指示と、sukuna が会話に送った発言が、教訓を拾う AI に渡る", async () => {
@@ -288,6 +434,7 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
   f.agent.complete = async (p) => {
     calls.push(p);
     if (p.purpose === "lesson_extract") return original(p);
+    if (p.purpose === "improvement_group") return reply(groupFromPrompt(p));
     if (p.purpose === "improvement_files") return reply([]);
     if (p.purpose === "improvement_edits") return reply(proposal);
     return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
@@ -306,6 +453,7 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
     ["lesson_extract", "codex"],
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
+    ["improvement_group", "codex"],
     ["improvement_files", "codex"],
     ["improvement_edits", "codex"],
   ]);
@@ -328,6 +476,7 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
   ]);
   expect(state()).toEqual({
     lastStartedAt: 1300000,
+    criteriaCheckedAt: null,
     lastFinishedAt: 1300000,
     lastFullStartedAt: null,
     running: false,
@@ -341,6 +490,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   await f.restart({ lessonGroupSize: groupSize });
   f.git.init(f.home);
   const scope = { ...candidate, kind: "scope", flagged: true } as const;
+  let proposalIndex = 0;
   const answers: Record<string, (p: CompleteParams) => unknown> = {
     lesson_extract: (p) =>
       p.prompt.includes("会話の本文\n1 user_message c")
@@ -354,8 +504,18 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
         { op: "create", ...fields, kind: group[0]!.kind, candidates: group.map((i) => i.id) },
       ];
     },
+    improvement_group: (p) => groupFromPrompt(p),
     improvement_files: () => [],
-    improvement_edits: () => proposal,
+    improvement_edits: () => ({
+      ...proposal,
+      edits: [
+        {
+          path: `docs/new-${proposalIndex++}.md`,
+          op: "create",
+          content: "索引を確かめる\n",
+        },
+      ],
+    }),
   };
   const calls: { purpose: string; release: () => void }[] = [];
   f.agent.complete = (p) =>
@@ -400,17 +560,19 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   await f.advanceTo(1010000);
   expect(progress()).toEqual([true, { step: "summarize", done: 1, total: 2 }]);
   calls[4]!.release();
-  await reach(6, "improvement_files");
+  await reach(6, "improvement_group");
   expect(progress()).toEqual([true, { step: "propose", done: 0, total: 2 }]);
   calls[5]!.release();
-  await reach(7, "improvement_edits");
+  await reach(7, "improvement_files");
   calls[6]!.release();
-  await reach(8, "improvement_files");
+  await reach(8, "improvement_edits");
+  calls[7]!.release();
+  await reach(9, "improvement_files");
   await f.advanceTo(1015000);
   expect(progress()).toEqual([true, { step: "propose", done: 1, total: 2 }]);
-  calls[7]!.release();
-  await reach(9, "improvement_edits");
   calls[8]!.release();
+  await reach(10, "improvement_edits");
+  calls[9]!.release();
   await f.runner.lessons.idle();
   expect(progress()).toEqual([false, null]);
   await f.advanceTo(1020000);
@@ -420,6 +582,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
 it("ランナーの起動時に回が動いたまま残っていれば、動いていないに直し、進み具合も消す", () => {
   const saved = {
     lastStartedAt: 1,
+    criteriaCheckedAt: null,
     lastFinishedAt: null,
     lastKind: "daily",
     lastFullStartedAt: 1000000,
@@ -453,6 +616,7 @@ it("まとめて書く回の進み具合を保存できなくても、回を止�
   await f.runner.lessons.idle();
   expect(state()).toEqual({
     lastStartedAt: 1000000,
+    criteriaCheckedAt: null,
     lastFinishedAt: 1005000,
     lastFullStartedAt: 1000000,
     running: false,
@@ -646,6 +810,7 @@ it.each([
     await f.runner.lessons.idle();
     expect(state()).toEqual({
       lastStartedAt: 1000000,
+      criteriaCheckedAt: null,
       lastFinishedAt: 1000000,
       lastFullStartedAt: 1000000,
       running: false,
@@ -738,6 +903,7 @@ it("抽出は 5 分、集約は 10 分で中断し、失敗した会話と候補
   });
   expect(state()).toEqual({
     lastStartedAt: 1000000,
+    criteriaCheckedAt: null,
     lastFinishedAt: 1900000,
     lastFullStartedAt: 1000000,
     running: false,
@@ -882,6 +1048,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     .mockImplementationOnce(async () =>
       reply([{ op: "create", ...fields, candidates: [candidates()[0].id] }]),
     )
+    .mockImplementationOnce(async (p) => reply(groupFromPrompt(p)))
     .mockResolvedValueOnce(reply([]))
     .mockResolvedValueOnce(reply(proposal));
   f.runner.lessons.start();
@@ -893,6 +1060,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     "lesson_extract",
     "lesson_extract",
     "lesson_consolidate",
+    "improvement_group",
     "improvement_files",
     "improvement_edits",
   ]);
@@ -900,6 +1068,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     lastKind: "urgent",
     lastFullStartedAt: 1000000,
     lastStartedAt: 1300000,
+    criteriaCheckedAt: null,
     lastFinishedAt: 1300000,
     lastError: null,
     progress: null,
@@ -978,6 +1147,7 @@ it.each(["成功", "形式不備"])(
         lastKind: "manual",
         lastFullStartedAt: 1000000,
         lastStartedAt: 1000000,
+        criteriaCheckedAt: null,
         lastFinishedAt: 1000000,
         lastError: "利用枠切れ",
         progress: null,
@@ -1089,6 +1259,7 @@ it("破棄理由の形式が違えば本文を転記せず再試行し、同じ�
     corrections: [null, correction],
     state: {
       lastStartedAt: 1000000,
+      criteriaCheckedAt: null,
       lastFinishedAt: 1000000,
       lastFullStartedAt: 1000000,
       running: false,

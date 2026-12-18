@@ -47,7 +47,6 @@ import { createSettingsApi, createSettingsStore } from "./lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-workspace";
 import { createProjectUsageApi } from "./lib/project-usage-api";
 import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
-import type { ImprovementCheck } from "./lib/improvement-check";
 import {
   loadImprovementsScreen,
   type ImprovementsPlace,
@@ -521,18 +520,19 @@ function startDesktop(
       const value: unknown = JSON.parse(
         window.sessionStorage.getItem(improvementPlaceKey) ?? "null",
       );
-      return value && typeof value === "object" && "area" in value
-        ? (value as ImprovementsPlace)
-        : null;
+      if (!value || typeof value !== "object") return null;
+      const candidate = value as { lineId?: unknown; search?: unknown };
+      return {
+        lineId: typeof candidate.lineId === "string" ? candidate.lineId : null,
+        search: typeof candidate.search === "string" ? candidate.search : "",
+      };
     } catch {
       return null;
     }
   };
-  let improvementChecks: ImprovementCheck[] = [];
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
-    settings: improvementsApi.settings,
   });
   const loadScreen: ScreenLoader = async (route) => {
     if (route.kind === "improvements")
@@ -546,12 +546,6 @@ function startDesktop(
           read: improvementPlace,
           remember: (place) =>
             window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
-        },
-        checks: {
-          read: () => improvementChecks,
-          remember: (checks) => {
-            improvementChecks = checks;
-          },
         },
       });
     if (route.kind === "stats") return stats.load(route.query);

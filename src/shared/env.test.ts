@@ -89,6 +89,7 @@ describe("起動の環境変数", () => {
       ghScript: null,
       anthyDictionary: "/dic/anthy.dic",
       ollamaApiKey: null,
+      appRepository: null,
       logLevel: "info",
     });
     expect(
@@ -111,6 +112,7 @@ describe("起動の環境変数", () => {
       ghScript: null,
       anthyDictionary: null,
       ollamaApiKey: null,
+      appRepository: null,
       logLevel: "info",
     });
   });

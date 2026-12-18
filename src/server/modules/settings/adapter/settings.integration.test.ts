@@ -54,6 +54,7 @@ const initial = {
       running: false,
       lastError: null,
       progress: null,
+      criteriaCheckedAt: null,
     },
   },
 };

@@ -488,8 +488,8 @@ it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会
       appCall("unknown", "improvement_new", 1),
       appCall("lesson", "lesson_consolidate", 4),
       appCall("diff", "harness_diff", 3),
-      ...["files", "edits", "issue", "criteria", "check"].map((k) =>
-        appCall(`improvement-${k}`, `improvement_${k}`, 2),
+      ...["group", "files", "edits", "comment_reply", "criteria_update"].map((k) =>
+        appCall(`improvement-${k}`, k === "criteria_update" ? k : `improvement_${k}`, 2),
       ),
     ])
     .run();

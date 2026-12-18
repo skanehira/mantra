@@ -55,44 +55,56 @@ function repository(name = "repo") {
 }
 const improvementGit = () => createImprovementGit({ state: join(root, "state"), home: root });
 
-it("戻す改善案は、反映したコミットを revert --no-commit で当てて 1 つのコミットにする", async () => {
+it("任意のコミットで作業場所を作り、コミットしたらブランチを付け替え、作業場所を消す", async () => {
   const repo = repository();
-  const applied = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  const base = git(repo, "rev-parse", "HEAD");
+  const later = commitFile(repo, "b.md", "四つ目\n");
+  git(repo, "reset", "-q", "--hard", base);
   const port = improvementGit();
   const workspace = join(root, "ws");
   (
     await port.addWorkspace({
       repositoryPath: repo,
-      defaultBranch: "main",
       path: workspace,
-      branch: "sukuna/improve-r",
+      commit: later,
     })
   )._unsafeUnwrap();
-  const head = (await port.revert(workspace, applied, "反映を戻す\n"))._unsafeUnwrap();
-  expect([git(repo, "show", `${head}:a.md`), git(repo, "rev-parse", `${head}^`)]).toEqual([
-    "一\n二\n三",
-    applied,
-  ]);
+  expect(git(workspace, "rev-parse", "HEAD")).toBe(later);
+  const head = (
+    await port.commit(workspace, new Map([["a.md", "一\n二\n"]]), "改善\n")
+  )._unsafeUnwrap();
+  expect(git(repo, "rev-parse", "HEAD")).toBe(base);
+  (await port.updateBranch(repo, "sukuna/improve-r", head))._unsafeUnwrap();
+  await port.removeWorkspace(repo, workspace);
+  expect([
+    git(repo, "rev-parse", "sukuna/improve-r"),
+    git(repo, "show", `${head}:a.md`),
+    git(repo, "worktree", "list", "--porcelain").includes(workspace),
+  ]).toEqual([head, "一\n二", false]);
+  await port.removeBranch(repo, "sukuna/improve-r");
+  expect(() => git(repo, "rev-parse", "sukuna/improve-r")).toThrow();
 });
 
-it("既定ブランチが進んでいて同じ行を変えていれば、3-way merge を衝突の失敗にし、別の行なら先端を親にしたコミットを作る", async () => {
+it("アプリのブランチを push し、force-with-lease のときだけ拒まれた push を上書きする", async () => {
   const repo = repository();
+  const origin = join(root, "origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
   const base = git(repo, "rev-parse", "HEAD");
-  git(repo, "checkout", "-qb", "proposal");
-  const head = commitFile(repo, "a.md", "一\n二 (改善)\n三\n");
-  git(repo, "checkout", "-q", "main");
-  const conflicting = commitFile(repo, "a.md", "一\n二 (別)\n三\n");
-  const port = improvementGit();
-  const conflict = await port.merge(repo, { tip: conflicting, base, head, message: "改善\n" });
-  expect(conflict._unsafeUnwrapErr().conflict).toBe(true);
+  const first = commitFile(repo, "a.md", "一\n二\n");
   git(repo, "reset", "-q", "--hard", base);
-  const tip = commitFile(repo, "b.md", "別のファイル\n");
-  const merged = (await port.merge(repo, { tip, base, head, message: "改善\n" }))._unsafeUnwrap();
-  expect([
-    git(repo, "show", `${merged}:a.md`),
-    git(repo, "show", `${merged}:b.md`),
-    git(repo, "rev-parse", `${merged}^@`),
-  ]).toEqual(["一\n二 (改善)\n三", "別のファイル", tip]);
+  const second = commitFile(repo, "b.md", "別\n");
+  const port = improvementGit();
+  expect(await port.hasOrigin(repo)).toBe(true);
+  (await port.pushBranch(repo, "sukuna/improve-x", first, false))._unsafeUnwrap();
+  expect((await port.pushBranch(repo, "sukuna/improve-x", second, false)).isErr()).toBe(true);
+  (await port.pushBranch(repo, "sukuna/improve-x", second, true))._unsafeUnwrap();
+  expect(git(repo, "ls-remote", "--heads", "origin", "sukuna/improve-x").split("\t")[0]).toBe(
+    second,
+  );
+  await port.deleteRemoteBranch(repo, "sukuna/improve-x");
+  expect(git(repo, "ls-remote", "--heads", "origin", "sukuna/improve-x")).toBe("");
 });
 
 it("origin の無い clone では、既定ブランチを開く作業ツリーに未コミットの変更があれば進めず、無ければ作業ツリーごと進める", async () => {
@@ -148,11 +160,10 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
   const workspace = join(root, "state", "ws");
   const added = await port.addWorkspace({
     repositoryPath: repo,
-    defaultBranch: "main",
     path: workspace,
-    branch: "sukuna/improve-x",
+    commit: tip,
   });
-  expect(added._unsafeUnwrap()).toEqual({ baseCommit: tip });
+  expect(added._unsafeUnwrap()).toBeUndefined();
   expect([
     (await port.listFiles(workspace))._unsafeUnwrap(),
     await port.readFile(workspace, "a.md"),
@@ -171,6 +182,7 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     ["old.md", null],
   ]);
   const head = (await port.commit(workspace, changes, "題\n\n本文\n\nLesson: L\n"))._unsafeUnwrap();
+  (await port.updateBranch(repo, "sukuna/improve-x", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
   expect([
     git(repo, "show", "-s", "--format=%B", head),
@@ -187,9 +199,8 @@ async function workspaceOf(repo: string) {
   (
     await port.addWorkspace({
       repositoryPath: repo,
-      defaultBranch: "main",
       path: workspace,
-      branch: "sukuna/improve-x",
+      commit: git(repo, "rev-parse", "HEAD"),
     })
   )._unsafeUnwrap();
   return { port, workspace };

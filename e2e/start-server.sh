@@ -32,8 +32,15 @@ export VP_DATA_DIR VP_BIN_DIR VP_CACHE_DIR
 XDG_DATA_HOME="$E2E_HOME/data"
 XDG_STATE_HOME="$E2E_HOME/state"
 XDG_RUNTIME_DIR="$E2E_HOME/runtime"
+APP_REPO="$E2E_HOME/app-repo"
+mkdir -p "$APP_REPO/docs"
+cp docs/improvement-criteria.md "$APP_REPO/docs/improvement-criteria.md"
+git -C "$APP_REPO" init -q -b main
+git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false add .
+git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false commit -qm base
+SUKUNA_APP_REPOSITORY="$APP_REPO"
 export XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR SUKUNA_RUNNER_SOCKET
-export SUKUNA_AGENT SUKUNA_AGENT_SCRIPT SUKUNA_GH CLAUDE_CONFIG_DIR
+export SUKUNA_AGENT SUKUNA_AGENT_SCRIPT SUKUNA_GH CLAUDE_CONFIG_DIR SUKUNA_APP_REPOSITORY
 
 runner_pid=""
 cleanup() {

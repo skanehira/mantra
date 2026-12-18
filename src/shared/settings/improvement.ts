@@ -22,6 +22,7 @@ export const improvementStateSchema = z.object({
     })
     .nullable()
     .default(null),
+  criteriaCheckedAt: z.number().nullable().default(null),
 });
 export type ImprovementState = z.infer<typeof improvementStateSchema>;
 export type RoundKind = NonNullable<ImprovementState["lastKind"]>;
@@ -34,6 +35,7 @@ export const initialImprovementState: ImprovementState = {
   running: false,
   lastError: null,
   progress: null,
+  criteriaCheckedAt: null,
 };
 
 const validPaths = (value: string) =>

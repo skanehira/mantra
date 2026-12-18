@@ -1,4 +1,3 @@
-import type { ImprovementItem } from "../../shared/api/improvements";
 import type { ImprovementState, RoundStep } from "../../shared/settings/improvement";
 
 export type ImprovementWork = { text: string; count: string | null; percent: number | null };
@@ -21,12 +20,21 @@ function roundWork(progress: ImprovementState["progress"]): ImprovementWork {
 
 export function improvementWork(
   state: ImprovementState | null,
-  items: readonly Pick<ImprovementItem, "state" | "regenerating">[],
+  improvements: readonly {
+    state: string;
+    items: readonly { state: string; replying: boolean }[];
+  }[],
 ): ImprovementWork | null {
   if (state?.running) return roundWork(state.progress);
-  if (items.some((item) => item.state === "applying"))
+  if (
+    improvements.some(
+      (improvement) =>
+        improvement.state === "applying" ||
+        improvement.items.some((item) => item.state === "applying"),
+    )
+  )
     return { text: "反映しています", count: null, percent: null };
-  if (items.some((item) => item.regenerating))
-    return { text: "作り直しています", count: null, percent: null };
+  if (improvements.some((improvement) => improvement.items.some((item) => item.replying)))
+    return { text: "コメントに返信しています", count: null, percent: null };
   return null;
 }

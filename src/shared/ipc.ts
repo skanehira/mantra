@@ -1,6 +1,6 @@
 import { apiProviderSchema, agentRevisionSchema, agentSchema } from "./agent";
 import { stockSendSchema } from "./stock";
-import { applyImprovementsSchema } from "./api/improvements";
+import { applyImprovementsSchema, type ApplyImprovementsInput } from "./api/improvements";
 import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
@@ -50,8 +50,8 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
 }
 
 export const runnerApplyImprovementsInput = applyImprovementsSchema;
-export type RunnerApplyImprovementsInput = z.infer<typeof runnerApplyImprovementsInput>;
-export type RunnerApplyImprovementsOutput = { state: "applying" };
+export type RunnerApplyImprovementsInput = ApplyImprovementsInput;
+export type RunnerApplyImprovementsOutput = { runId: string; state: "applying" };
 
 export const startConversationSchema = z.object({
   project_id: z.string().min(1),

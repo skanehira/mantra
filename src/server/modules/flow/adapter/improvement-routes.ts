@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import {
+  adoptImprovementItemSchema,
+  applyImprovementsSchema,
+  failureMessageSchema,
   improvementErrors,
   improvementsQuerySchema,
-  rejectReasonFor,
+  validatedItemText,
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
@@ -25,8 +28,10 @@ export function createImprovementDependencies(
   };
 }
 
+const invalid = (message: string) => ({ error: { code: "invalid_input", message } });
+
 export function createImprovementRoutes(deps: ImprovementServerDependencies) {
-  const forward = async (path: string, body?: unknown) => deps.runner().forward("POST", path, body);
+  const forward = (path: string, body?: unknown) => deps.runner().forward("POST", path, body);
   return new Hono()
     .onError((_error, c) =>
       c.json(
@@ -39,35 +44,56 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         500,
       ),
     )
-    .get("/improvements", (c) => {
+    .get("/improvements", async (c) => {
       const query = improvementsQuerySchema.safeParse(c.req.query());
-      if (!query.success)
-        return c.json(
-          { error: { code: "invalid_input", message: "改善案の状態を確認してください。" } },
-          400,
-        );
-      return c.json({ improvements: deps.read.list(query.data.state) });
+      if (!query.success) return c.json(invalid("改善案の状態を確認してください。"), 400);
+      return c.json({
+        improvements: await deps.read.list(query.data.state),
+        lastApply: deps.read.lastApply(),
+      });
     })
     .post("/improvements/round", () => forward("/improvements/round"))
-    .post("/improvements/apply", async (c) =>
-      forward("/improvements/apply", await c.req.json().catch(() => null)),
-    )
+    .post("/improvements/apply", async (c) => {
+      const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success)
+        return c.json(invalid("反映する変更の単位と改善案の commit を指定してください。"), 400);
+      return forward("/improvements/apply", input.data);
+    })
+    .post("/improvements/apply/:runId/messages", async (c) => {
+      const parsed = failureMessageSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json(invalid("メッセージを書いてください。"), 400);
+      if (parsed.data.body.trim() === "")
+        return c.json(invalid("メッセージを書いてください。"), 400);
+      if (Array.from(parsed.data.body).length > 2000)
+        return c.json(invalid("メッセージは 2,000 文字までにしてください。"), 400);
+      return forward(`/improvements/apply/${encodeURIComponent(c.req.param("runId"))}/messages`, {
+        body: parsed.data.body,
+      });
+    })
+    .post("/improvement-items/:id/adopt", async (c) => {
+      const input = adoptImprovementItemSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);
+      return forward(
+        `/improvement-items/${encodeURIComponent(c.req.param("id"))}/adopt`,
+        input.data,
+      );
+    })
+    .post("/improvement-items/:id/reject", async (c) => {
+      const value = validatedItemText(await c.req.json().catch(() => null), "reason");
+      if ("error" in value) return c.json(invalid(value.error), 400);
+      return forward(`/improvement-items/${encodeURIComponent(c.req.param("id"))}/reject`, {
+        reason: value.value,
+      });
+    })
+    .post("/improvement-items/:id/comments", async (c) => {
+      const value = validatedItemText(await c.req.json().catch(() => null), "body");
+      if ("error" in value) return c.json(invalid(value.error), 400);
+      return forward(`/improvement-items/${encodeURIComponent(c.req.param("id"))}/comments`, {
+        body: value.value,
+      });
+    })
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);
-    })
-    .post("/improvements/:id/reject", async (c) => {
-      const id = c.req.param("id");
-      if (deps.read.kind(id) === null) return c.json({ error: improvementErrors.notFound }, 404);
-      const input = rejectReasonFor(await c.req.json().catch(() => null));
-      if ("error" in input)
-        return c.json({ error: { code: "invalid_input", message: input.error } }, 400);
-      return forward(`/improvements/${encodeURIComponent(id)}/reject`, input);
-    })
-    .post("/improvements/:id/:operation{apply|regenerate}", async (c) =>
-      forward(
-        `/improvements/${encodeURIComponent(c.req.param("id"))}/${c.req.param("operation")}`,
-        await c.req.json().catch(() => null),
-      ),
-    );
+    });
 }

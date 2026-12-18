@@ -11,10 +11,14 @@ export interface ImprovementGit {
   defaultBranch(repositoryPath: string): Promise<Result<string, ImprovementGitError>>;
   addWorkspace(input: {
     repositoryPath: string;
-    defaultBranch: string;
     path: string;
-    branch: string;
-  }): Promise<Result<{ baseCommit: string }, ImprovementGitError>>;
+    commit: string;
+  }): Promise<Result<void, ImprovementGitError>>;
+  updateBranch(
+    repositoryPath: string,
+    branch: string,
+    commit: string,
+  ): Promise<Result<void, ImprovementGitError>>;
   listFiles(workspace: string): Promise<Result<ImprovementFile[], ImprovementGitError>>;
   readFile(workspace: string, path: string): Promise<string | null>;
   commit(
@@ -22,25 +26,17 @@ export interface ImprovementGit {
     changes: ReadonlyMap<string, string | null>,
     message: string,
   ): Promise<Result<string, ImprovementGitError>>;
-  revert(
-    workspace: string,
-    commit: string,
-    message: string,
-  ): Promise<Result<string, ImprovementGitError>>;
   removeWorkspace(repositoryPath: string, path: string): Promise<void>;
-  deleteBranch(repositoryPath: string, branch: string): Promise<void>;
+  removeBranch(repositoryPath: string, branch: string): Promise<void>;
   fetchTip(
     repositoryPath: string,
     defaultBranch: string,
   ): Promise<Result<{ tip: string; origin: boolean }, ImprovementGitError & { fetch: boolean }>>;
-  merge(
-    repositoryPath: string,
-    input: { tip: string; base: string; head: string; message: string },
-  ): Promise<Result<string, ImprovementGitError & { conflict: boolean }>>;
   diff(
     repositoryPath: string,
     from: string,
     to: string,
+    path?: string,
   ): Promise<Result<string, ImprovementGitError>>;
   changedPaths(repositoryPath: string, from: string, to: string): Promise<string[]>;
   push(
@@ -48,6 +44,14 @@ export interface ImprovementGit {
     commit: string,
     defaultBranch: string,
   ): Promise<Result<void, ImprovementGitError>>;
+  hasOrigin(repositoryPath: string): Promise<boolean>;
+  pushBranch(
+    repositoryPath: string,
+    branch: string,
+    commit: string,
+    forceWithLease: boolean,
+  ): Promise<Result<void, ImprovementGitError>>;
+  deleteRemoteBranch(repositoryPath: string, branch: string): Promise<void>;
   advance(
     repositoryPath: string,
     input: { defaultBranch: string; from: string; to: string },

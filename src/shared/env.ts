@@ -18,6 +18,7 @@ export type Environment = {
   ghScript: string | null;
   anthyDictionary: string | null;
   ollamaApiKey: string | null;
+  appRepository: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
 };
 
@@ -51,7 +52,9 @@ export function readEnvironment(
 ): Result<Environment, { message: string }> {
   const production = env.NODE_ENV === "production";
   const forbidden =
-    role === "runner" ? ["SUKUNA_AGENT", "SUKUNA_AGENT_SCRIPT", "SUKUNA_GH"] : ["SUKUNA_GH"];
+    role === "runner"
+      ? ["SUKUNA_AGENT", "SUKUNA_AGENT_SCRIPT", "SUKUNA_GH", "SUKUNA_APP_REPOSITORY"]
+      : ["SUKUNA_GH"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
@@ -83,6 +86,7 @@ export function readEnvironment(
     ghScript: env.SUKUNA_GH ?? null,
     anthyDictionary: env.SUKUNA_ANTHY_DIC || null,
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
+    appRepository: role === "runner" ? (env.SUKUNA_APP_REPOSITORY ?? null) : null,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });

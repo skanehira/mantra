@@ -170,7 +170,7 @@ export function createLessonRepository(
             seq: e.seq,
             createdAt: e.createdAt,
             payload:
-              sql`CASE WHEN ${e.type} IN ('user_message','assistant_text','question','answer','stopped','turn_end') THEN ${e.payload} ELSE 'null' END`.mapWith(
+              sql`CASE WHEN ${e.type} IN ('user_message','assistant_text','question','answer','stopped','turn_end','subagent_started','subagent_ended','tool_use','tool_result') THEN ${e.payload} ELSE 'null' END`.mapWith(
                 e.payload,
               ),
           })

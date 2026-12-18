@@ -1,895 +1,547 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import type { ImprovementDetail, ImprovementItem } from "../../../shared/api/improvements";
+import type {
+  Improvement,
+  ImprovementItemView,
+  ImprovementsResponse,
+} from "../../../shared/api/improvements";
 import type { ImprovementView } from "../../../shared/settings/improvement";
-import { Layout } from "../../buffer/Layout";
+import type { ServerMessage } from "../../../shared/ws";
 import { BufferController } from "../../buffer/controller";
-import { createImprovementsStore, ImprovementApiError } from "../../lib/improvements-api";
-import type { ImprovementCheck } from "../../lib/improvement-check";
-import { parseRoute } from "../../lib/routes";
-import { createNavigation } from "../../shell/navigation";
-import { App, type ScreenLoader } from "../../App";
-import {
-  ImprovementsPage,
-  loadImprovementsScreen,
-  type ImprovementsPlace,
-} from "./improvements-page";
+import { Layout } from "../../buffer/Layout";
+import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
+import { ImprovementsPage } from "./improvements-page";
+
+const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => ({
+  id: "i1",
+  path: "docs/rule.md",
+  state: "open",
+  conflictResolved: false,
+  replying: false,
+  rejectReason: null,
+  error: null,
+  range: { start: 58, end: 59 },
+  loosensVerification: false,
+  justification: null,
+  why: "- **索引を確かめる**\n  当てはまる場面: 検索を足すとき",
+  cautions: [],
+  diff: {
+    path: "docs/rule.md",
+    status: "modified",
+    binary: false,
+    hunks: [
+      {
+        oldStart: 58,
+        oldLines: 1,
+        newStart: 58,
+        newLines: 1,
+        lines: [
+          { kind: "del", oldNo: 58, newNo: null, text: "古い行" },
+          { kind: "add", oldNo: null, newNo: 58, text: "索引を確かめる" },
+        ],
+      },
+    ],
+  },
+  comments: [
+    {
+      id: "c1",
+      author: "developer",
+      body: "設計でも要りますか?",
+      changedDiff: false,
+      failed: false,
+      createdAt: 100,
+    },
+  ],
+  ...extra,
+});
+
+const improvement = (extra: Partial<Improvement> = {}): Improvement => ({
+  id: "imp1",
+  source: "lessons",
+  target: "harness",
+  project: null,
+  title: "索引の確認を足す",
+  body: "本文",
+  justification: null,
+  repository: "owner/harness",
+  repositoryPath: "/repo",
+  defaultBranch: "main",
+  branch: "main",
+  baseCommit: "b1",
+  headCommit: "h1",
+  state: "open",
+  loosensVerification: false,
+  createdAt: 1000,
+  appliedCommit: null,
+  lessons: [],
+  judgments: [],
+  items: [item()],
+  ...extra,
+});
+
+const round = (running = false): ImprovementView => ({
+  enabled: true,
+  personalRepository: "",
+  personalPaths: "",
+  state: {
+    lastStartedAt: 1796950000000,
+    lastFinishedAt: 1796950000000,
+    lastKind: "daily",
+    lastFullStartedAt: 1796950000000,
+    running,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  },
+});
 
 afterEach(cleanup);
 
-const item: ImprovementItem = {
-  id: "i1",
-  kind: "add",
-  target: "project",
-  project: { id: "p", name: "在庫" },
-  title: "設計の規約に索引の確認を足す",
-  repository: "在庫",
-  defaultBranch: "main",
-  headCommit: "head-1",
-  lessonStatement: "検索を足す設計では索引を確かめる",
-  evidenceCount: 2,
-  loosensVerification: false,
-  state: "open",
-  error: null,
-  regenerating: false,
-  createdAt: 1,
-};
-const detail: ImprovementDetail = {
-  ...item,
-  body: "索引の確認を足す",
-  justification: null,
-  appliedCommit: null,
-  lesson: {
-    id: "L",
-    statement: "検索を足す設計では索引を確かめる",
-    appliesWhen: "検索を足すとき",
-    kind: "missing_viewpoint",
-    ruleStatus: "absent",
-    direction: "short",
-    firstFailedStage: "design",
-    target: "project",
-    project: { id: "p", name: "在庫" },
-    status: "proposed",
-    strength: "none",
-    appliedAt: null,
-    dismissedAt: null,
-    evidence: [],
-  },
-  files: [],
-  rejectReason: null,
-  rejectCategory: null,
-  rejectedBy: null,
-  duplicateOf: null,
-  revisionNote: null,
-  replacedBy: null,
-};
-
-async function open(
-  apply: (id: string, head: string | null) => Promise<unknown>,
-  place?: Parameters<typeof ImprovementsPage>[0]["place"],
-  served: {
-    list?: ImprovementItem[];
-    detail?: (id: string) => Promise<ImprovementDetail>;
+async function mount(
+  options: {
+    data?: ImprovementsResponse;
     round?: ImprovementView;
-    checks?: Parameters<typeof ImprovementsPage>[0]["checks"];
+    api?: Partial<ImprovementsApi>;
+    id?: string;
   } = {},
 ) {
-  let current = detail;
-  let listed = served.list ?? [item];
-  const api = {
-    list: vi.fn(async () => listed),
-    detail: vi.fn(async (id: string) => (served.detail ? served.detail(id) : current)),
-    apply: vi.fn(apply),
-    applyMany: vi.fn(
-      async (_items: readonly { id: string; headCommit: string }[]): Promise<unknown> => ({}),
-    ),
-    reject: vi.fn(async () => ({})),
-    regenerate: vi.fn(async () => ({})),
-    round: vi.fn(async () => ({})),
+  const state: ImprovementsResponse = options.data ?? {
+    improvements: [improvement()],
+    lastApply: null,
   };
-  const round = served.round;
+  const listeners = new Map<string, (message?: ServerMessage) => void>();
+  const api = {
+    list: vi.fn(async () => structuredClone(state)),
+    settings: vi.fn(async () => options.round ?? round()),
+    adopt: vi.fn(async (_id: string, adopted: boolean) => ({
+      state: adopted ? ("adopted" as const) : ("open" as const),
+    })),
+    reject: vi.fn(async () => ({ state: "rejected" as const })),
+    comment: vi.fn(async () => ({
+      comment: {
+        id: "c2",
+        author: "developer" as const,
+        body: "本文",
+        changedDiff: false,
+        failed: false,
+        createdAt: 1,
+      },
+    })),
+    apply: vi.fn(async () => ({ runId: "run1", state: "applying" as const })),
+    failureMessage: vi.fn(async () => ({
+      message: {
+        id: "m2",
+        author: "developer" as const,
+        body: "直して",
+        changedDiff: false,
+        failed: false,
+        createdAt: 1,
+      },
+    })),
+    detail: vi.fn(),
+    round: vi.fn(async () => ({})),
+    ...options.api,
+  } as unknown as ImprovementsApi;
   const store = createImprovementsStore({
     api,
-    subscribe: () => () => {},
-    autoSelect: true,
-    settings: round ? async () => round : undefined,
-  });
-  const controller = new BufferController({ url: "/improvements", navigate: vi.fn() });
-  const notify = vi.spyOn(controller, "notify");
-  await act(async () => {
-    render(
-      <Layout
-        controller={controller}
-        main={
-          <ImprovementsPage
-            controller={controller}
-            store={store}
-            api={api}
-            formatTime={String}
-            place={place}
-            checks={served.checks}
-          />
-        }
-      />,
-    );
-  });
-  await screen.findByRole("heading", { name: item.title, level: 2 });
-  return {
-    api,
-    controller,
-    store,
-    notify,
-    serve: (next: ImprovementDetail) => {
-      current = next;
-    },
-    serveList: (next: ImprovementItem[]) => {
-      listed = next;
-    },
-  };
-}
-
-it("反映するで操作の節に確認を出し、y で表示中のコミットを付けて送り、応答の後に読み直して反映中の文を出す", async () => {
-  const view = await open(async () => ({ state: "applying" }));
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  const confirm = screen.getByRole("alertdialog", { name: "確認" });
-  expect(
-    within(confirm).getByText(
-      "在庫 の main ブランチへ「設計の規約に索引の確認を足す」を commit・push しますか? 取り消せません。",
-    ),
-  ).toBeVisible();
-  await waitFor(() =>
-    expect(within(confirm).getByRole("button", { name: "いいえ (n)" })).toHaveFocus(),
-  );
-  view.serve({ ...detail, state: "applying" });
-  await act(async () => {
-    fireEvent.keyDown(within(confirm).getByRole("button", { name: "いいえ (n)" }), { key: "y" });
-  });
-  expect(view.api.apply.mock.calls).toEqual([["i1", "head-1"]]);
-  expect(
-    await screen.findByText("反映しています: 在庫 の main へ commit・push しています"),
-  ).toBeVisible();
-  expect(screen.queryByRole("button", { name: "反映する" })).toBeNull();
-});
-
-it("反映の要求が 409 で断られたら、改善案が変わったことを知らせてボタンの並びに戻す", async () => {
-  const view = await open(async () => {
-    throw new ImprovementApiError(409, "conflict", "改善案が変わりました。");
-  });
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
-  });
-  await screen.findByRole("button", { name: "反映する" });
-  expect(view.notify).toHaveBeenCalledWith(
-    "改善案が変わったので、読み直しました。もう一度確かめてください",
-    "error",
-  );
-});
-
-it("今すぐまとめるを押すと、確認なしで回を始める要求を送る", async () => {
-  const view = await open(async () => ({}));
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
-  });
-  expect(view.api.round).toHaveBeenCalledTimes(1);
-});
-
-it("回が手順を進めているあいだは、まとめる回の枠に、いまの手順の文と件数と割合、進捗の棒を出す", async () => {
-  await open(async () => ({}), undefined, {
-    round: {
-      enabled: true,
-      personalRepository: "",
-      personalPaths: "",
-      state: {
-        lastStartedAt: 1,
-        lastFinishedAt: null,
-        lastKind: "manual",
-        lastFullStartedAt: 1,
-        running: true,
-        lastError: null,
-        progress: { step: "propose", done: 3, total: 8 },
-      },
+    subscribe: (topic, receive) => {
+      listeners.set(topic, receive);
+      return () => listeners.delete(topic);
     },
   });
-  const bar = screen.getByRole("progressbar", { name: "進捗" });
-  expect([
-    screen.getByText("まとめています。終わると一覧を読み直します").textContent,
-    bar.previousElementSibling?.textContent,
-    bar.getAttribute("aria-valuenow"),
-  ]).toEqual([
-    "◌まとめています。終わると一覧を読み直します",
-    "改善案を作っています　3 / 8 件 · 37.50%",
-    "37.5",
-  ]);
-});
-
-it("回を始める要求が断られたら、応答のメッセージをエラーのメッセージに出す", async () => {
-  const view = await open(async () => ({}));
-  view.api.round.mockRejectedValueOnce(
-    new ImprovementApiError(
-      409,
-      "conflict",
-      "回が動いています。終わってから、もう一度始めてください",
-    ),
-  );
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  const replaceViewUrl = vi.fn();
+  const controller = new BufferController({
+    url: options.id ? `/improvements/${options.id}` : "/improvements",
+    navigate: vi.fn(),
+    replaceViewUrl,
   });
-  expect(view.notify.mock.calls).toEqual([
-    ["回が動いています。終わってから、もう一度始めてください", "error"],
-  ]);
-});
-
-it("Space q を押すと、改善案には質問と指示を付けられないことを出す", async () => {
-  const view = await open(async () => ({}));
-  const card = screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ });
-  act(() => card.focus());
-  await act(async () => {
-    fireEvent.keyDown(card, { key: " ", code: "Space" });
-    fireEvent.keyDown(card, { key: "q", code: "KeyQ" });
-  });
-  expect(view.notify).toHaveBeenCalledWith(
-    "改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます",
-    "error",
-  );
-});
-
-it("確認を出したままフォーカスが確認の外へ出ると、確認を消し、y を押しても送らない", async () => {
-  const view = await open(async () => ({}));
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  const no = await screen.findByRole("button", { name: "いいえ (n)" });
-  await waitFor(() => expect(no).toHaveFocus());
-  const card = screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ });
-  act(() => card.focus());
-  expect(screen.queryByRole("alertdialog", { name: "確認" })).toBeNull();
-  await act(async () => {
-    fireEvent.keyDown(card, { key: "y" });
-  });
-  expect([view.api.apply.mock.calls, document.activeElement]).toEqual([[], card]);
-});
-
-it("却下するで入力欄を開き、書いた理由を送ると却下を送って、題の下に却下の文を出す", async () => {
-  const view = await open(async () => ({}));
-  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
-  expect(view.controller.snapshot().prompt?.label).toBe("却下の理由");
-  view.serve({ ...detail, state: "rejected" });
-  await act(async () => {
-    await view.controller.submitPrompt("要らない");
-  });
-  expect(view.api.reject.mock.calls).toEqual([["i1", "要らない"]]);
-  expect(
-    await screen.findByText(
-      "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
-    ),
-  ).toBeVisible();
-});
-
-it("ウィンドウがフォーカスを失っただけなら、確認を出したままにする", async () => {
-  await open(async () => ({}));
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  const no = await screen.findByRole("button", { name: "いいえ (n)" });
-  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
-  fireEvent.blur(no, { relatedTarget: null });
-  hasFocus.mockRestore();
-  expect(screen.getByRole("alertdialog", { name: "確認" })).toBeVisible();
-});
-
-it("作り直しが失敗したと読み直したら、作り直し中の文をやめて操作の節を戻す", async () => {
-  const view = await open(async () => ({}));
-  fireEvent.click(screen.getByRole("button", { name: "直す点を書いて作り直す" }));
-  await act(async () => {
-    await view.controller.submitPrompt("例を足して");
-  });
-  expect(await screen.findByText("作り直しています。できると一覧に出ます")).toBeVisible();
-  view.serve({ ...detail, error: "作り直せませんでした: 期限切れ" });
-  await act(async () => {
-    await view.store.reload();
-  });
-  expect(screen.getByRole("button", { name: "反映する" })).toBeVisible();
-  expect(screen.getByText("作り直しに失敗しました: 期限切れ")).toBeVisible();
-});
-
-function screenApi(items: ImprovementItem[]) {
-  return {
-    list: vi.fn(async () => items),
-    detail: vi.fn(async () => detail),
-    apply: vi.fn(async () => ({})),
-    applyMany: vi.fn(async () => ({})),
-    reject: vi.fn(async () => ({})),
-    regenerate: vi.fn(async () => ({})),
-    round: vi.fn(async () => ({})),
-    settings: vi.fn(),
-  };
-}
-
-async function openScreen(items: ImprovementItem[]) {
-  const controller = new BufferController({ url: "/improvements", navigate: vi.fn() });
-  const loaded = await loadImprovementsScreen({
-    controller,
-    api: screenApi(items),
-    subscribe: () => () => {},
-    formatTime: String,
-    id: undefined,
-    place: { read: () => null, remember: vi.fn() },
-  });
-  await act(async () => {
-    render(<Layout controller={controller} main={loaded.content} />);
-  });
-}
-
-it("画面を開くと、一覧と最初の改善案を読み込んでから、フォーカスを一覧の最初のカードに置く", async () => {
-  await openScreen([item]);
-  expect(screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ })).toHaveFocus();
-});
-
-it("改善案が 0 件なら、開いたときのフォーカスを「今すぐまとめる」ではなく一覧に置く", async () => {
-  await openScreen([]);
-  expect(document.querySelector("[data-improvement-list]")).toHaveFocus();
-});
-
-it.each([
-  ["カード", (card: HTMLElement) => card],
-  [
-    "一覧の枠",
-    (_card: HTMLElement) => document.querySelector<HTMLElement>("[data-improvement-list]")!,
-  ],
-] as const)(
-  "クリックでフォーカスが%sに移ってカードを選ぶと、選んだ改善案の詳細を読み込んでから、フォーカスを詳細の最初のボタンへ移す",
-  async (_name, focused) => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const second: ImprovementItem = { ...item, id: "i2", title: "レビューの観点に索引を足す" };
-    await open(async () => ({}), undefined, {
-      list: [item, second],
-      detail: async (id) => {
-        if (id !== "i2") return detail;
-        await held;
-        return { ...detail, ...second };
-      },
-    });
-    const card = screen.getByRole("button", { name: /レビューの観点に索引を足す 在庫/ });
-    act(() => focused(card).focus());
-    fireEvent.click(card);
-    await act(async () => {
-      await new Promise(requestAnimationFrame);
-    });
-    await act(async () => {
-      release();
-      await held;
-    });
-    await screen.findByRole("heading", { name: second.title, level: 2 });
-    expect(screen.getByRole("button", { name: "反映する" })).toHaveFocus();
-  },
-);
-
-it.each([
-  [
-    "操作中のウィンドウが主のウィンドウから離れる",
-    (view: Awaited<ReturnType<typeof open>>, card: HTMLElement) => {
-      view.controller.update({ active: "tree" });
-      return card;
-    },
-  ],
-  [
-    "h で一覧へ戻る",
-    (_view: Awaited<ReturnType<typeof open>>, card: HTMLElement) => {
-      fireEvent.keyDown(card, { key: "h" });
-      return card;
-    },
-  ],
-  [
-    "k で前のカードへ移る",
-    (_view: Awaited<ReturnType<typeof open>>, card: HTMLElement) => {
-      HTMLElement.prototype.scrollIntoView = () => {};
-      fireEvent.keyDown(card, { key: "k" });
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
-      return screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ });
-    },
-  ],
-] as const)(
-  "詳細の読み込み中に%sと、読み込んだ後も詳細へフォーカスを移さない",
-  async (_name, leave) => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const second: ImprovementItem = { ...item, id: "i2", title: "レビューの観点に索引を足す" };
-    const view = await open(async () => ({}), undefined, {
-      list: [item, second],
-      detail: async (id) => {
-        if (id !== "i2") return detail;
-        await held;
-        return { ...detail, ...second };
-      },
-    });
-    const card = screen.getByRole("button", { name: /レビューの観点に索引を足す 在庫/ });
-    act(() => card.focus());
-    fireEvent.click(card);
-    let stays!: HTMLElement;
-    act(() => {
-      stays = leave(view, card);
-    });
-    await act(async () => {
-      release();
-      await held;
-    });
-    await screen.findByRole("heading", { name: second.title, level: 2 });
-    expect(stays).toHaveFocus();
-  },
-);
-
-it("詳細の読み込み中に、選んだカードとは別のカードで l を押すと、読み込んだ後にフォーカスを詳細の最初のボタンへ移す", async () => {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const second: ImprovementItem = { ...item, id: "i2", title: "レビューの観点に索引を足す" };
-  await open(async () => ({}), undefined, {
-    list: [item, second],
-    detail: async (id) => {
-      if (id !== "i2") return detail;
-      await held;
-      return { ...detail, ...second };
-    },
-  });
-  const card = screen.getByRole("button", { name: /レビューの観点に索引を足す 在庫/ });
-  act(() => card.focus());
-  fireEvent.click(card);
-  const other = screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ });
-  act(() => other.focus());
-  fireEvent.keyDown(other, { key: "l" });
-  await act(async () => {
-    release();
-    await held;
-  });
-  await screen.findByRole("heading", { name: second.title, level: 2 });
-  expect(screen.getByRole("button", { name: "反映する" })).toHaveFocus();
-});
-
-it.each([
-  ["選んだ改善案の詳細を読み込めなかった", false],
-  ["読み込めなかった改善案のカードをもう一度選んだ", true],
-] as const)("%s後は、読み直しで詳細が出ても、フォーカスを詳細へ移さない", async (_name, again) => {
-  let failing = true;
-  const second: ImprovementItem = { ...item, id: "i2", title: "レビューの観点に索引を足す" };
-  const view = await open(async () => ({}), undefined, {
-    list: [item, second],
-    detail: async (id) => {
-      if (id !== "i2") return detail;
-      if (failing) throw new ImprovementApiError(500, "internal", "改善案を読み込めませんでした。");
-      return { ...detail, ...second };
-    },
-  });
-  const card = screen.getByRole("button", { name: /レビューの観点に索引を足す 在庫/ });
-  act(() => card.focus());
-  fireEvent.click(card);
-  await screen.findByText("改善案を読み込めませんでした。");
-  if (again) fireEvent.click(card);
-  failing = false;
-  let releaseList!: () => void;
-  const listHeld = new Promise<void>((resolve) => {
-    releaseList = resolve;
-  });
-  view.api.list.mockImplementation(async () => {
-    await listHeld;
-    return [item, second];
-  });
-  let reloading!: Promise<void>;
-  await act(async () => {
-    reloading = view.store.reload();
-  });
-  await screen.findByRole("heading", { name: second.title, level: 2 });
-  await act(async () => {
-    releaseList();
-    await reloading;
-  });
-  expect(card).toHaveFocus();
-});
-
-it("キーの案内は、フォーカスが一覧にあれば一覧の操作を、詳細にあれば詳細の操作を出す", async () => {
-  await open(async () => ({}));
-  const list = "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ";
-  const detailKeys = "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ";
-  const hint = (text: string) =>
-    screen.getByText((_, element) => element?.textContent === text && !element.children.length);
-  act(() => screen.getByRole("button", { name: /設計の規約に索引の確認を足す 在庫/ }).focus());
-  expect(hint(list)).toBeVisible();
-  act(() => screen.getByRole("button", { name: "反映する" }).focus());
-  expect(hint(detailKeys)).toBeVisible();
-});
-
-it("「変えるファイル」のパスを押すと、25 行を超えて畳んだそのファイルの差分を開いてスクロールする", async () => {
-  const lines = Array.from({ length: 30 }, (_, index) => ({
-    kind: "add" as const,
-    oldNo: null,
-    newNo: index + 1,
-    text: `行${index + 1}`,
-  }));
-  const file = {
-    path: "docs/rule.md",
-    status: "modified" as const,
-    binary: false,
-    hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 30, lines }],
-  };
-  const scroll = vi.fn();
-  HTMLElement.prototype.scrollIntoView = scroll;
-  try {
-    await open(async () => ({}), undefined, { detail: async () => ({ ...detail, files: [file] }) });
-    fireEvent.click(screen.getByRole("button", { name: /docs\/rule\.md/ }));
-    expect([
-      screen.getByText("+行30"),
-      scroll.mock.contexts.map((element) => (element as HTMLElement).id),
-    ]).toEqual([expect.any(HTMLElement), ["improvement-file-docs%2Frule.md"]]);
-  } finally {
-    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
-  }
-});
-
-it("（US-089）却下の入力欄で理由を書かずに送ると、却下を送らずに理由を書くよう知らせる", async () => {
-  const view = await open(async () => ({}));
-  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
-  expect(view.controller.snapshot().prompt?.target).toBe(
-    "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う",
-  );
-  await act(async () => {
-    await view.controller.submitPrompt("  ");
-  });
-  expect([view.api.reject.mock.calls, view.notify.mock.calls]).toEqual([
-    [],
-    [["却下の理由を書いてください", "error"]],
-  ]);
-});
-
-const second: ImprovementItem = {
-  ...item,
-  id: "i2",
-  target: "harness",
-  project: null,
-  title: "レビューの観点に索引を足す",
-  repository: "owner/harness",
-  headCommit: "head-2",
-  loosensVerification: true,
-};
-it("カードのチェックボックスと x でチェックを付け、帯の確認で y を押すと、チェックした改善案とコミットを送り、チェックを外して反映を始めたことを出す", async () => {
-  const view = await open(async () => ({}), undefined, { list: [item, second] });
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: "「設計の規約に索引の確認を足す」をチェック" }),
-  );
-  const card = screen.getByRole("button", { name: /レビューの観点に索引を足す/ });
-  act(() => card.focus());
-  fireEvent.keyDown(card, { key: "x" });
-  expect(screen.getByText("2 件をチェックしています")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
-  const confirm = screen.getByRole("alertdialog", { name: "まとめた反映の確認" });
-  expect(
-    within(confirm)
-      .getAllByText(/./, { selector: "p, li" })
-      .map((line) => line.textContent),
-  ).toEqual([
-    "チェックした 2 件を commit・push しますか? 取り消せません。",
-    "在庫 の main ブランチへ 1 件",
-    "owner/harness の main ブランチへ 1 件",
-    "検証を緩める変更を含む案が 1 件あります",
-  ]);
-  await waitFor(() =>
-    expect(within(confirm).getByRole("button", { name: "いいえ (n)" })).toHaveFocus(),
-  );
-  await act(async () => {
-    fireEvent.keyDown(within(confirm).getByRole("button", { name: "いいえ (n)" }), { key: "y" });
-  });
-  expect(view.api.applyMany.mock.calls).toEqual([
-    [
-      [
-        { id: "i1", headCommit: "head-1" },
-        { id: "i2", headCommit: "head-2" },
-      ],
-    ],
-  ]);
-  await waitFor(() => expect(view.notify).toHaveBeenCalledWith("2 件の反映を始めました", "info"));
-  expect(screen.queryByText("2 件をチェックしています")).toBeNull();
-  expect(
-    screen.getByRole("checkbox", { name: "「設計の規約に索引の確認を足す」をチェック" }),
-  ).not.toBeChecked();
-});
-
-it("まとめた反映が 409 で断られると、応答の文を出して一覧を読み直し、応答の改善案のチェックだけを外す", async () => {
-  const view = await open(async () => ({}), undefined, { list: [item, second] });
-  const message =
-    "作り直している改善案が 1 件あります。チェックを外したので、確かめてもう一度反映してください。";
-  view.api.applyMany.mockRejectedValue(new ImprovementApiError(409, "conflict", message, ["i1"]));
-  for (const name of [
-    "「設計の規約に索引の確認を足す」をチェック",
-    "「レビューの観点に索引を足す」をチェック",
-  ])
-    fireEvent.click(screen.getByRole("checkbox", { name }));
-  fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
-  });
-  await waitFor(() => expect(view.api.list).toHaveBeenCalledTimes(2));
-  expect([
-    view.notify.mock.calls,
-    screen.getByText("1 件をチェックしています").textContent,
-    checkState(),
-  ]).toEqual([[[message, "error"]], "1 件をチェックしています", ["false", "true"]]);
-});
-
-it("（US-089）チェックした改善案がほかの端末で反映か却下されると、読み直したときにその改善案のチェックが外れ、外したことを出す", async () => {
-  const view = await open(async () => ({}), undefined, { list: [item, second] });
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: "「設計の規約に索引の確認を足す」をチェック" }),
-  );
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: "「レビューの観点に索引を足す」をチェック" }),
-  );
-  view.serveList([{ ...item, state: "applying" }, second]);
-  view.serve({ ...detail, state: "applying" });
-  await act(async () => {
-    await view.store.reload();
-  });
-  const applying = screen.getByRole("button", { name: /設計の規約に索引の確認を足す/ });
-  act(() => applying.focus());
-  fireEvent.keyDown(applying, { key: "x" });
-  expect(screen.getByText("1 件をチェックしています")).toBeVisible();
-  expect(
-    screen.getByRole("checkbox", { name: "「レビューの観点に索引を足す」をチェック" }),
-  ).toBeChecked();
-  expect(view.notify).toHaveBeenCalledWith(
-    "ほかの端末で操作された改善案のチェックを外しました",
-    "info",
-  );
-});
-
-async function openInApp(api: ReturnType<typeof screenApi>, { revalidateOnFocus = false } = {}) {
-  let remembered: ImprovementCheck[] = [];
-  let place: ImprovementsPlace | null = null;
-  let loads = 0;
-  let focusWindow = () => {};
-  const navigation = createNavigation(parseRoute("/improvements"), () => {});
-  const controller = new BufferController({ url: "/improvements", navigate: vi.fn() });
-  const loadScreen: ScreenLoader = async (route) =>
-    route.kind === "improvements"
-      ? loadImprovementsScreen({
-          controller,
-          api,
-          subscribe: () => () => {},
-          formatTime: String,
-          id: route.id,
-          place: {
-            read: () => place,
-            remember: (next) => {
-              place = next;
-            },
-          },
-          checks: {
-            read: () => remembered,
-            remember: (next) => {
-              remembered = next;
-            },
-          },
-        }).then((loaded) => {
-          loads += 1;
-          return loaded;
-        })
-      : { kind: "ready", title: "統計", content: <p>統計の画面</p> };
-  const revalidate = revalidateOnFocus
-    ? {
-        focusThrottleInterval: 0,
-        dedupingInterval: 0,
-        initFocus: (callback: () => void) => {
-          focusWindow = callback;
-          return () => {};
-        },
+  const view = render(
+    <Layout
+      controller={controller}
+      main={
+        <ImprovementsPage
+          controller={controller}
+          store={store}
+          api={api}
+          formatTime={(at) => new Date(at).toISOString()}
+          id={options.id}
+        />
       }
-    : {};
-  await act(async () => {
-    render(
-      <SWRConfig value={{ provider: () => new Map(), ...revalidate }}>
-        <App controller={controller} navigation={navigation} loadScreen={loadScreen} />
-      </SWRConfig>,
-    );
+    />,
+  );
+  await waitFor(() => {
+    if (state.improvements.length > 0) expect(screen.getByText("反映していない差分")).toBeTruthy();
+    else expect(screen.getByText("反映していない差分")).toBeTruthy();
   });
-  await screen.findByRole("heading", { name: item.title, level: 2 });
-  return {
-    controller,
-    remembered: () => remembered,
-    place: () => place,
-    go: async (url: string, restoringPosition = false) => {
-      await act(async () => {
-        controller.changeScreen(url, undefined, restoringPosition);
-        navigation.open(parseRoute(url));
-      });
-    },
-    refocus: async () => {
-      const before = loads;
-      act(() => focusWindow());
-      await waitFor(() => expect(loads).toBe(before + 1));
-      await act(async () => {});
-    },
-  };
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const buffer = () => EditorView.findFromDOM(screen.getByLabelText("バッファ"))!;
+  const press = (key: string, extra: Record<string, unknown> = {}) =>
+    act(async () => {
+      fireEvent.keyDown(buffer().contentDOM, { key, ...extra });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+  return { view, api, store, controller, state, listeners, buffer, press, replaceViewUrl };
 }
 
-const checkState = () =>
-  ["「設計の規約に索引の確認を足す」をチェック", "「レビューの観点に索引を足す」をチェック"].map(
-    (name) => screen.getByRole("checkbox", { name }).getAttribute("aria-checked"),
-  );
+it("反映していない差分が 0 件なら、空の案内と「今すぐまとめる」を出す", async () => {
+  await mount({ data: { improvements: [], lastApply: null } });
+  expect(screen.getByText("反映していない差分はありません")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
+    ),
+  ).toBeTruthy();
+  const button = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+});
 
-it("画面に戻ったときは、覚えておいたフォーカスの場所 (詳細) に戻し、選び直すと場所を覚える", async () => {
-  const app = await openInApp(screenApi([item, second]));
-  act(() => document.querySelector<HTMLElement>("[data-improvement-detail] button")!.focus());
-  await app.go("/stats");
-  await screen.findByText("統計の画面");
-  await app.go("/improvements");
-  await screen.findByRole("heading", { name: item.title, level: 2 });
-  (document.activeElement as HTMLElement | null)?.blur();
-  await act(async () => {
-    app.controller.focus("main");
+it("見出しに件数と最後にまとめた時刻を出し、今すぐまとめると回を始める", async () => {
+  const { api } = await mount();
+  expect(screen.getByText("改善案 1 件・1 ファイル")).toBeTruthy();
+  expect(screen.getByText(/最後にまとめた時刻:/)).toBeTruthy();
+  await act(async () => screen.getByRole("button", { name: "今すぐまとめる" }).click());
+  expect(api.round).toHaveBeenCalled();
+});
+
+it("採用するを押すと採用済みになり、未反映分をまとめて反映するで確認を出し、はいで採用した変更を送る", async () => {
+  const mounted = await mount();
+  vi.mocked(mounted.api.adopt).mockImplementation(async (_id: string, adopted: boolean) => {
+    mounted.state.improvements[0]!.items[0]!.state = adopted ? "adopted" : "open";
+    return { state: adopted ? "adopted" : "open" };
   });
-  const detailPane = document.querySelector("[data-improvement-detail]")!;
-  expect([detailPane.contains(document.activeElement), app.place()]).toEqual([
-    true,
-    { selected: "i1", area: "detail" },
-  ]);
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /レビューの観点に索引を足す/ }));
-  });
-  expect(app.place()).toEqual({ selected: "i2", area: "detail" });
-});
-
-it("1 件の反映の確認を出したまま画面を読み直して、改善案がほかの端末で操作されていたら、確認を消して「ほかの端末で操作されました」を出す", async () => {
-  const api = screenApi([item, second]);
-  const app = await openInApp(api, { revalidateOnFocus: true });
-  const notify = vi.spyOn(app.controller, "notify");
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  api.detail.mockImplementation(async () => ({ ...detail, state: "applying" as const }));
-  await app.refocus();
-  expect(notify.mock.calls).toEqual([["ほかの端末で操作されました", "error"]]);
-});
-
-it("1 件の反映の確認を出したまま画面を読み直して、確かめていた改善案が一覧から消えていたら、確認を消して選び直した改善案のボタンの並びを出す", async () => {
-  const api = screenApi([item, second]);
-  const app = await openInApp(api, { revalidateOnFocus: true });
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  api.list.mockImplementation(async () => [second]);
-  api.detail.mockImplementation(async () => ({ ...detail, ...second }));
-  await app.refocus();
-  expect(screen.getByRole("heading", { name: second.title, level: 2 })).toBeVisible();
-  expect(screen.getByRole("button", { name: "反映する" })).toBeVisible();
-});
-
-it.each([
-  {
-    name: "1 件の反映",
-    checkboxes: [],
-    button: "反映する",
-    method: "apply",
-    listed: [{ ...item, state: "applying" as const }, second],
-    shown: "applying",
-    card: /設計の規約に索引の確認を足す 在庫/,
-    status: "反映しています",
-  },
-  {
-    name: "まとめた反映",
-    checkboxes: [
-      "「設計の規約に索引の確認を足す」をチェック",
-      "「レビューの観点に索引を足す」をチェック",
-    ],
-    button: "チェックした 2 件を反映する",
-    method: "applyMany",
-    listed: [],
-    shown: "open",
-    card: /レビューの観点に索引を足す/,
-    status: "反映しました",
-  },
-] as const)(
-  "$name: 送信中に画面を読み直したあとで応答が届くと、読み直した画面の一覧を読み直す",
-  async ({ checkboxes, button, method, listed, shown, card, status }) => {
-    let respond!: (value: object) => void;
-    const api = screenApi([item, second]);
-    api[method].mockImplementation(
-      () =>
-        new Promise<object>((resolve) => {
-          respond = resolve;
-        }),
-    );
-    const app = await openInApp(api, { revalidateOnFocus: true });
-    for (const name of checkboxes) fireEvent.click(screen.getByRole("checkbox", { name }));
-    fireEvent.click(screen.getByRole("button", { name: button }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
-    });
-    await app.refocus();
-    api.list.mockImplementation(async () => [...listed]);
-    api.detail.mockImplementation(async () => ({ ...detail, state: shown }));
-    await act(async () => respond({}));
-    await waitFor(() =>
-      expect(within(screen.getByRole("button", { name: card })).getByText(status)).toBeVisible(),
-    );
-  },
-);
-
-it("ほかの画面へ移って戻ると、タブで覚えておいたチェックを帯に出し、チェックを変えると覚え直す", async () => {
-  const app = await openInApp(screenApi([item, second]));
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: "「レビューの観点に索引を足す」をチェック" }),
+  await act(async () => screen.getByRole("button", { name: "採用する" }).click());
+  expect(mounted.api.adopt).toHaveBeenCalledWith("i1", true);
+  await waitFor(() => expect(screen.getByRole("button", { name: "採用を取り消す" })).toBeTruthy());
+  const apply = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  expect((apply as HTMLButtonElement).disabled).toBe(false);
+  await act(async () => apply.click());
+  const dialog = screen.getByRole("alertdialog", { name: "反映の確認" });
+  expect(dialog.textContent).toContain(
+    "採用した 1 件の変更をまとめて反映しますか? 取り消せません。",
   );
-  await app.go("/stats");
-  await screen.findByText("統計の画面");
-  await app.go("/improvements");
-  expect(await screen.findByText("1 件をチェックしています")).toBeVisible();
-  expect(checkState()).toEqual(["false", "true"]);
-  fireEvent.click(screen.getByRole("button", { name: "チェックをすべて外す" }));
-  expect(app.remembered()).toEqual([]);
+  expect(document.activeElement?.textContent).toBe("いいえ (n)");
+  await act(async () => screen.getByRole("button", { name: "はい (y)" }).click());
+  await waitFor(() =>
+    expect(mounted.api.apply).toHaveBeenCalledWith([{ itemId: "i1", headCommit: "h1" }]),
+  );
+  await waitFor(() => expect(screen.getByText("反映しています")).toBeTruthy());
 });
 
-it.each([
-  ["同じ URL で開き直す", "/improvements", false, "2 件をチェックしています", ["true", "true"]],
-  ["改善案を選んだ URL を開く", "/improvements/i2", false, null, ["false", "false"]],
-  ["履歴で戻る", "/improvements", true, null, ["false", "false"]],
-] as const)(
-  "まとめた反映の送信中に%sと、表のとおりにチェックを残すか送った改善案のチェックを外す",
-  async (_name, url, restoringPosition, band, checked) => {
-    let respond!: (value: object) => void;
-    const api = screenApi([item, second]);
-    api.applyMany.mockImplementation(
-      () =>
-        new Promise<object>((resolve) => {
-          respond = resolve;
-        }),
-    );
-    const app = await openInApp(api);
-    for (const name of [
-      "「設計の規約に索引の確認を足す」をチェック",
-      "「レビューの観点に索引を足す」をチェック",
-    ])
-      fireEvent.click(screen.getByRole("checkbox", { name }));
-    fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
-    });
-    expect(screen.getByText("2 件を反映しています")).toBeVisible();
-    await app.go(url, restoringPosition);
-    await screen.findByRole("heading", { name: item.title, level: 2 });
-    expect([
-      screen.queryByText(/件をチェックしています/)?.textContent ?? null,
-      checkState(),
-    ]).toEqual([band, checked]);
-    await act(async () => respond({}));
-  },
-);
+it("j / k と Enter で変更背景とコメントを開き、i で返信、a で採用、x で却下の入力欄を開く", async () => {
+  const { controller, buffer, press, api } = await mount();
+  await act(async () => {
+    buffer().contentDOM.focus();
+  });
+  await press("j");
+  await press("j");
+  await press("j");
+  await press("Enter");
+  await waitFor(() =>
+    expect(screen.getByText("設計でも要りますか?", { exact: false })).toBeTruthy(),
+  );
+  expect(screen.getByText(/当てはまる場面: 検索を足すとき/)).toBeTruthy();
+  await press("i");
+  expect(controller.snapshot().prompt?.label).toContain("コメント (行 58〜59 への返信)");
+  await act(async () => controller.closePrompt());
+  await press("a");
+  expect(api.adopt).toHaveBeenCalledWith("i1", true);
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  await press("x");
+  expect(controller.snapshot().prompt?.label).toBe("却下の理由");
+  await act(async () => controller.closePrompt());
+});
 
-it("画面に戻ったときに、覚えておいたチェックの改善案がもうチェックできなければ、そのチェックを外して外したことを出す", async () => {
-  const remember = vi.fn();
-  const controller = new BufferController({ url: "/improvements", navigate: vi.fn() });
-  const notify = vi.spyOn(controller, "notify");
-  const api = {
-    ...screenApi([{ ...item, state: "applying" }, second]),
-    detail: vi.fn(async () => ({ ...detail, state: "applying" as const })),
+it("却下する理由とコメントを入力欄から送ると、入力欄の操作で API を呼ぶ", async () => {
+  const { controller, api } = await mount();
+  await act(async () => screen.getByRole("button", { name: "却下する" }).click());
+  expect(controller.snapshot().prompt?.label).toBe("却下の理由");
+  await act(async () => {
+    await controller.submitPrompt("要らない");
+  });
+  expect(api.reject).toHaveBeenCalledWith("i1", "要らない");
+  await act(async () => screen.getByRole("button", { name: "返信する" }).click());
+  expect(controller.snapshot().prompt?.label).toContain("への返信");
+  await act(async () => {
+    await controller.submitPrompt("質問です");
+  });
+  expect(api.comment).toHaveBeenCalledWith("i1", "質問です");
+});
+
+it("/ で検索の欄を開くと、差分・変更背景・折りたたんだコメントの中を探して一致数と一致へ移る", async () => {
+  const { controller, buffer } = await mount();
+  await act(async () => buffer().contentDOM.focus());
+  const { press } = {
+    press: async (key: string) => {
+      fireEvent.keyDown(buffer().contentDOM, { key });
+    },
   };
-  const loaded = await loadImprovementsScreen({
-    controller,
-    api,
-    subscribe: () => () => {},
-    formatTime: String,
-    id: undefined,
-    place: { read: () => null, remember: vi.fn() },
-    checks: {
-      read: () => [
-        { id: "i1", headCommit: "head-1" },
-        { id: "i2", headCommit: "head-2" },
-      ],
-      remember,
+  await act(async () => press("/"));
+  const input = screen.getByRole("textbox", { name: "検索" });
+  await act(async () => fireEvent.change(input, { target: { value: "設計でも要りますか" } }));
+  expect(screen.getByText("1/1")).toBeTruthy();
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
+  fireEvent.keyDown(buffer().contentDOM, { key: "n" });
+  fireEvent.keyDown(buffer().contentDOM, { key: "n" });
+  await waitFor(() =>
+    expect(controller.snapshot().notice?.message).toBe("末尾まで検索したので先頭から続けます"),
+  );
+});
+
+it("前回の反映に失敗していれば理由とボタンを出し、もう一度反映するは前の回を引き継ぎ、AI と直すで入力欄を開く", async () => {
+  const failed = {
+    id: "run1",
+    state: "failed" as const,
+    appliedCount: 0,
+    failures: [
+      {
+        repository: "owner/harness",
+        path: "docs/rule.md",
+        range: { start: 1, end: 2 },
+        itemId: "i1",
+        reason: "push を拒まれました",
+      },
+    ],
+    messages: [
+      {
+        id: "m1",
+        author: "developer" as const,
+        body: "直して",
+        changedDiff: false,
+        failed: false,
+        createdAt: 1,
+      },
+    ],
+    createdAt: 1,
+    finishedAt: 2,
+  };
+  const { controller, api } = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: failed,
     },
   });
+  expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
+  expect(screen.getByText(/push を拒まれました/)).toBeTruthy();
+  await act(async () => screen.getByRole("button", { name: "もう一度反映する" }).click());
+  await waitFor(() =>
+    expect(api.apply).toHaveBeenCalledWith([{ itemId: "i1", headCommit: "h1" }], "run1"),
+  );
+  await act(async () => screen.getByRole("button", { name: "AI と直す" }).click());
+  expect(screen.getByText("直して")).toBeTruthy();
+  expect(controller.snapshot().prompt?.label).toBe("失敗を AI と直す");
   await act(async () => {
-    render(<Layout controller={controller} main={loaded.content} />);
+    await controller.submitPrompt("直してください");
   });
-  expect(screen.getByText("1 件をチェックしています")).toBeVisible();
-  expect([remember.mock.lastCall, notify.mock.calls]).toEqual([
-    [[{ id: "i2", headCommit: "head-2" }]],
-    [["ほかの端末で操作された改善案のチェックを外しました", "info"]],
-  ]);
+  expect(api.failureMessage).toHaveBeenCalledWith("run1", "直してください");
+});
+
+it("コンフリクトを直して提案しなおした変更があると、その知らせとファイルを出す", async () => {
+  await mount({
+    data: {
+      improvements: [
+        improvement({
+          items: [item({ state: "open", conflictResolved: true, error: "衝突を直した" })],
+        }),
+      ],
+      lastApply: null,
+    },
+  });
+  expect(screen.getByText("コンフリクトを自動で直して提案しなおしました")).toBeTruthy();
+  expect(
+    screen.getByText(/ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています/),
+  ).toBeTruthy();
+});
+
+it("検索を確定・取り消すと差分のバッファへフォーカスが戻り、入力欄が Normal のときは / で入力欄を閉じて検索を開く", async () => {
+  const { controller, buffer, press } = await mount();
+  await act(async () => buffer().contentDOM.focus());
+  await press("/");
+  const input = screen.getByRole("textbox", { name: "検索" });
+  await act(async () => fireEvent.change(input, { target: { value: "索引" } }));
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
+  expect(document.activeElement).toBe(buffer().contentDOM);
+  await press("/");
+  const again = screen.getByRole("textbox", { name: "検索" });
+  await act(async () => fireEvent.keyDown(again, { key: "Escape" }));
+  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
+  expect(document.activeElement).toBe(buffer().contentDOM);
+  await act(async () => screen.getByRole("button", { name: "却下する" }).click());
+  expect(controller.snapshot().prompt?.label).toBe("却下の理由");
+  await act(async () => controller.update({ mode: "NORMAL" }));
+  await press("/");
+  expect(controller.snapshot().prompt).toBeNull();
+  expect(screen.getByRole("textbox", { name: "検索" })).toBeTruthy();
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "検索" }), { key: "Escape" }),
+  );
+  await act(async () => screen.getByRole("button", { name: "却下する" }).click());
+  await press("/");
+  expect(controller.snapshot().prompt).not.toBeNull();
+  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
+});
+
+it("反映の確認は Esc と Ctrl+[ で閉じ、閉じた後に反映ボタンへフォーカスが戻る", async () => {
+  await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: null,
+    },
+  });
+  const apply = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  await act(async () => apply.click());
+  expect(screen.getByRole("alertdialog", { name: "反映の確認" })).toBeTruthy();
+  expect(document.activeElement?.textContent).toBe("いいえ (n)");
+  await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+  expect(screen.queryByRole("alertdialog", { name: "反映の確認" })).toBeNull();
+  expect(document.activeElement).toBe(apply);
+  await act(async () => apply.click());
+  expect(document.activeElement?.textContent).toBe("いいえ (n)");
+  await act(async () => fireEvent.keyDown(document.activeElement!, { key: "[", ctrlKey: true }));
+  expect(screen.queryByRole("alertdialog", { name: "反映の確認" })).toBeNull();
+  expect(document.activeElement).toBe(apply);
+});
+
+it("反映の確認を取り消した後もボタンから操作を続けられ、n でも閉じる", async () => {
+  await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: null,
+    },
+  });
+  const apply = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  await act(async () => apply.click());
+  await act(async () => fireEvent.keyDown(document.activeElement!, { key: "n" }));
+  expect(screen.queryByRole("alertdialog", { name: "反映の確認" })).toBeNull();
+  expect(document.activeElement).toBe(apply);
+});
+
+it("反映の要求を送った後に画面を離れたら、届いた失敗を別の画面へ出さない", async () => {
+  let rejectApply!: (error: Error) => void;
+  const mounted = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: null,
+    },
+    api: {
+      apply: vi.fn(
+        () =>
+          new Promise<{ runId: string; state: "applying" }>((_resolve, reject) => {
+            rejectApply = reject;
+          }),
+      ),
+    },
+  });
+  const apply = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  await act(async () => apply.click());
+  await act(async () => screen.getByRole("button", { name: "はい (y)" }).click());
+  expect(mounted.api.apply).toHaveBeenCalled();
+  await act(async () => mounted.controller.beginNavigation());
+  await act(async () => {
+    rejectApply(new Error("届いた失敗"));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  expect(mounted.controller.snapshot().notice).toBeNull();
+});
+
+it("検証を緩める変更の印と変更背景の根拠を出し、深いリンクの id の変更の単位にカーソルを置く", async () => {
+  const loosened = item({
+    id: "i2",
+    path: "b.md",
+    loosensVerification: true,
+    justification: "判断を変えていない",
+    why: "- **索引を確かめる**\n  検証を緩める変更を含みます\n  AI が示した根拠: 判断を変えていない",
+  });
+  const { buffer, press } = await mount({
+    id: "b",
+    data: {
+      improvements: [
+        improvement({ id: "a", title: "改善案 a", items: [item()] }),
+        improvement({ id: "b", title: "改善案 b", items: [loosened] }),
+      ],
+      lastApply: null,
+    },
+  });
+  await waitFor(() =>
+    expect(buffer().state.doc.lineAt(buffer().state.selection.main.head).text).toContain(
+      "改善案 b",
+    ),
+  );
+  expect(buffer().state.doc.lineAt(buffer().state.selection.main.head).text).toContain(
+    "検証を緩める変更を含む",
+  );
+  await press("j");
+  await press("j");
+  await press("j");
+  await press("Enter");
+  await waitFor(() => expect(screen.getByText(/検証を緩める変更を含みます/)).toBeTruthy());
+  expect(screen.getByText(/AI が示した根拠: 判断を変えていない/)).toBeTruthy();
+});
+
+it("存在しない改善案の id で開くと、見つからないと知らせて一覧へ戻る", async () => {
+  const { controller, replaceViewUrl } = await mount({ id: "missing" });
+  await waitFor(() => expect(replaceViewUrl).toHaveBeenCalledWith("/improvements", undefined));
+  expect(controller.snapshot().notice?.message).toBe("改善案が見つかりません");
+});
+
+it("反映が終わると完了の知らせと反映した件数を出す", async () => {
+  await mount({
+    data: {
+      improvements: [],
+      lastApply: {
+        id: "r1",
+        state: "done",
+        appliedCount: 1,
+        failures: [],
+        messages: [],
+        createdAt: 1,
+        finishedAt: 2,
+      },
+    },
+  });
+  expect(screen.getByText("1 件の変更を反映しました")).toBeTruthy();
+});
+
+it("AI が差分を直したときは、直した差分を確かめてもう一度採用するよう案内する", async () => {
+  await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: {
+        id: "r1",
+        state: "failed",
+        appliedCount: 0,
+        failures: [
+          {
+            repository: "owner/harness",
+            path: "docs/rule.md",
+            range: { start: 1, end: 2 },
+            itemId: "i1",
+            reason: "push を拒まれました",
+          },
+        ],
+        messages: [
+          {
+            id: "m1",
+            author: "ai",
+            body: "差分を直して提案しなおしました",
+            changedDiff: true,
+            failed: false,
+            createdAt: 1,
+          },
+        ],
+        createdAt: 1,
+        finishedAt: 2,
+      },
+    },
+  });
+  await act(async () => screen.getByRole("button", { name: "AI と直す" }).click());
+  expect(
+    screen.getByText("直した差分を確かめて、もう一度採用してから反映してください"),
+  ).toBeTruthy();
 });

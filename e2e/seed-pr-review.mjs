@@ -172,4 +172,76 @@ agent.rules.push(
   },
 );
 export const handoffDesignPrompt = handoffPrompt;
+
+agent.completions = agent.completions ?? [];
+agent.completions.push(
+  {
+    purpose: "improvement_comment_files",
+    match: "^コメントへの返信のために読むファイルを",
+    text: JSON.stringify(["rule.md"]),
+  },
+  {
+    purpose: "improvement_comment_reply",
+    match:
+      "^(?=[\\s\\S]*設計の確認も手順に足して)(?=[\\s\\S]*改善案を作る基準)(?=[\\s\\S]*当てはまる場面)(?=[\\s\\S]*索引を確かめる)(?=[\\s\\S]*既存)(?=[\\s\\S]*開発者)[\\s\\S]*$",
+    text: JSON.stringify({
+      reply: "設計でも確かめる手順を足しました",
+      edits: [
+        {
+          path: "rule.md",
+          op: "replace",
+          old: "# 規約\n- 既存\n- 索引を確かめる\n",
+          new: "# 規約\n- 既存\n- 索引を確かめる\n- 設計でも確認する\n",
+        },
+      ],
+      title: "設計の確認も足した規約",
+      body: "設計でも索引を確かめるようにしました。",
+      loosensVerification: false,
+      justification: null,
+    }),
+  },
+  {
+    purpose: "improvement_failure_reply",
+    match:
+      "^(?=[\\s\\S]*push を拒まれました)(?=[\\s\\S]*採用した変更)(?=[\\s\\S]*変更背景)(?=[\\s\\S]*git の出力)(?=[\\s\\S]*スレッドの履歴)(?=[\\s\\S]*ファイルの内容)[\\s\\S]*$",
+    text: JSON.stringify({
+      reply: "差分を直して提案しなおしました",
+      edits: [
+        {
+          path: "rule.md",
+          op: "replace",
+          old: "# 規約\n- 既存\n- 索引を確かめる\n",
+          new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
+        },
+      ],
+      title: null,
+      body: null,
+      loosensVerification: false,
+      justification: null,
+    }),
+  },
+  {
+    purpose: "improvement_reapply_files",
+    match: "^最新の内容に変更を当て直すために読むファイルを",
+    text: JSON.stringify(["rule.md"]),
+  },
+  {
+    purpose: "improvement_reapply_edits",
+    match: "^(?=[\\s\\S]*最新の既定ブランチの内容に変更を当て直す)(?=[\\s\\S]*- 既存)[\\s\\S]*$",
+    text: JSON.stringify({
+      comment: "最新の内容に当て直しました",
+      loosensVerification: false,
+      justification: null,
+      edits: [
+        {
+          path: "rule.md",
+          op: "replace",
+          old: "# 規約\n- 既存\n",
+          new: "# 規約\n- 既存\n- 索引を確かめる\n",
+        },
+      ],
+    }),
+  },
+);
+
 writeFileSync(join(root, "agent.json"), JSON.stringify(agent));

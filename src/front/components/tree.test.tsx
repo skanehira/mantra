@@ -13,9 +13,25 @@ import { Tree, registerInboxNavigation, registerTreeActions } from "./tree";
 import { ItemWindow } from "../items/ItemWindow";
 import { press } from "../items/item-window.test-support";
 import { fullMotion, type Schedule } from "./working-line";
-import type { ImprovementItem } from "../../shared/api/improvements";
+import type { Improvement, ImprovementsResponse } from "../../shared/api/improvements";
 import type { ImprovementState, ImprovementView } from "../../shared/settings/improvement";
 import type { ServerMessage } from "../../shared/ws";
+
+const emptyRound: ImprovementView = {
+  enabled: true,
+  personalRepository: "",
+  personalPaths: "",
+  state: {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: null,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  },
+};
 
 const noTerminals = { open: vi.fn(), end: vi.fn() };
 
@@ -717,7 +733,10 @@ it("ツリーの「改善案」を押すと、改善案の画面を開き、操�
   const navigate = vi.fn();
   const controller = new BufferController({ navigate });
   const improvements = createImprovementsStore({
-    api: { list: vi.fn(async () => []), detail: vi.fn() },
+    api: {
+      list: vi.fn(async () => ({ improvements: [], lastApply: null })),
+      settings: vi.fn(async () => emptyRound),
+    } as never,
     subscribe: () => () => {},
   });
   await act(async () => {
@@ -749,23 +768,46 @@ it("ツリーの「改善案」を押すと、改善案の画面を開き、操�
 });
 
 describe("左のツリーの「改善案」の作業中の表示", () => {
-  const item = (id: string, state: ImprovementItem["state"], regenerating = false) => ({
-    id,
-    kind: "add" as const,
-    target: "harness" as const,
-    project: null,
-    title: id,
-    repository: "owner/harness",
-    defaultBranch: "main",
-    headCommit: `${id}-head`,
-    lessonStatement: "教訓",
-    evidenceCount: 2,
-    loosensVerification: false,
-    state,
-    error: null,
-    regenerating,
-    createdAt: 1,
-  });
+  const itemView = (id: string, state: string, replying = false) =>
+    ({
+      id: `${id}-item`,
+      path: "rule.md",
+      state,
+      conflictResolved: false,
+      replying,
+      rejectReason: null,
+      error: null,
+      range: { start: 1, end: 1 },
+      loosensVerification: false,
+      justification: null,
+      why: "",
+      cautions: [],
+      diff: { path: "rule.md", status: "modified", binary: false, hunks: [] },
+      comments: [],
+    }) as never;
+  const improvement = (id: string, state: string, items = [itemView(id, "open")]) =>
+    ({
+      id,
+      source: "lessons",
+      target: "harness",
+      project: null,
+      title: id,
+      body: "",
+      justification: null,
+      repository: "owner/harness",
+      repositoryPath: "/r",
+      defaultBranch: "main",
+      branch: "b",
+      baseCommit: "b",
+      headCommit: `${id}-head`,
+      state,
+      loosensVerification: false,
+      createdAt: 1,
+      appliedCommit: null,
+      lessons: [],
+      judgments: [],
+      items,
+    }) as unknown as Improvement;
   const view = (state: Partial<ImprovementState>): ImprovementView => ({
     enabled: true,
     personalRepository: "",
@@ -775,6 +817,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       lastFinishedAt: null,
       lastKind: "daily",
       lastFullStartedAt: 1,
+      criteriaCheckedAt: null,
       running: false,
       lastError: null,
       progress: null,
@@ -784,17 +827,22 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
   async function improvementsTree(reduced: boolean) {
     const timers = manualTimers();
     const receivers = new Map<string, (message?: ServerMessage) => void>();
-    const loaded = {
-      items: [item("a", "open"), item("b", "open")],
+    const loaded: { data: ImprovementsResponse; view: ImprovementView } = {
+      data: {
+        improvements: [improvement("a", "open"), improvement("b", "open")],
+        lastApply: null,
+      },
       view: view({ running: true, progress: { step: "propose", done: 3, total: 8 } }),
     };
     const improvements = createImprovementsStore({
-      api: { list: vi.fn(async () => loaded.items), detail: vi.fn() },
+      api: {
+        list: vi.fn(async () => loaded.data),
+        settings: vi.fn(async () => loaded.view),
+      },
       subscribe: (topic, receive) => {
         receivers.set(topic, receive);
         return () => receivers.delete(topic);
       },
-      settings: async () => loaded.view,
     });
     const { store } = inboxFixture();
     await act(async () => {
@@ -821,8 +869,12 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       text: link().textContent,
       bar: link().querySelector("[role=progressbar]")?.getAttribute("aria-valuenow") ?? null,
     });
-    const receive = async (topic: string, next: Partial<typeof loaded>) => {
-      Object.assign(loaded, next);
+    const receive = async (
+      topic: string,
+      next: { data?: ImprovementsResponse; view?: ImprovementView },
+    ) => {
+      if (next.data) loaded.data = next.data;
+      if (next.view) loaded.view = next.view;
       await act(async () =>
         receivers.get(topic)!({
           topic,
@@ -835,17 +887,50 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     return { timers, shown, receive };
   }
 
-  it("（US-089）教訓をまとめる回・反映・作り直しのどれかが動いているあいだ、左のツリーの「改善案」は回る印と作業の文を出し、回ではいまの手順の終えた件数・全件数・割合も出す", async () => {
+  it("（US-089）教訓をまとめる回・反映・コメントへの返信のどれかが動いているあいだ、左のツリーの「改善案」は回る印と作業の文を出し、回ではいまの手順の終えた件数・全件数・割合も出す", async () => {
     const tree = await improvementsTree(false);
     const frames = [tree.shown()];
     tree.timers.tick();
     frames.push(tree.shown());
     await tree.receive("app", { view: view({ running: false }) });
-    await tree.receive("improvements", { items: [item("a", "applying"), item("b", "open", true)] });
+    await tree.receive("improvements", {
+      data: {
+        improvements: [
+          improvement("a", "applying", [itemView("a", "applying")]),
+          improvement("b", "open"),
+        ],
+        lastApply: null,
+      },
+    });
     frames.push(tree.shown());
-    await tree.receive("improvements", { items: [item("b", "open", true)] });
+    await tree.receive("improvements", {
+      data: {
+        improvements: [
+          improvement("a", "applying", [itemView("a", "applying")]),
+          improvement("b", "open", [itemView("b", "open", true)]),
+        ],
+        lastApply: null,
+      },
+    });
+    await tree.receive("improvements", {
+      data: {
+        improvements: [
+          improvement("a", "applying", [itemView("a", "applying")]),
+          improvement("b", "open", [itemView("b", "open", true)]),
+        ],
+        lastApply: null,
+      },
+    });
+    await tree.receive("improvements", {
+      data: {
+        improvements: [improvement("b", "open", [itemView("b", "open", true)])],
+        lastApply: null,
+      },
+    });
     frames.push(tree.shown());
-    await tree.receive("improvements", { items: [item("b", "open")] });
+    await tree.receive("improvements", {
+      data: { improvements: [improvement("b", "open")], lastApply: null },
+    });
     frames.push(tree.shown());
     expect(frames).toEqual([
       {
@@ -864,8 +949,8 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
         bar: null,
       },
       {
-        name: "改善案、作り直しています、レビューを待つ改善案 1 件",
-        text: "·改善案1作り直しています",
+        name: "改善案、コメントに返信しています、レビューを待つ改善案 1 件",
+        text: "·改善案1コメントに返信しています",
         bar: null,
       },
       { name: "改善案、レビューを待つ改善案 1 件", text: "改善案1", bar: null },

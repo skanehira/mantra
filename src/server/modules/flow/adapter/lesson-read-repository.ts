@@ -1,6 +1,12 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
-import { improvements, lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
+import {
+  improvementLessons,
+  improvements,
+  lessonCandidates,
+  lessons,
+  projects,
+} from "../../../../shared/db/schema";
 import { lessonStatus, type LessonProposal } from "../../../../shared/lessons/status";
 import { turnAgentSchema } from "../../../../shared/events";
 import { lessonHarnessSchema, type Lesson, type LessonQuery } from "../../../../shared/api/lessons";
@@ -57,10 +63,10 @@ export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) 
     }
     const proposals = new Map<string, LessonProposal[]>();
     for (const row of db
-      .select({ lessonId: improvements.lessonId, state: improvements.state })
-      .from(improvements)
+      .select({ lessonId: improvementLessons.lessonId, state: improvements.state })
+      .from(improvementLessons)
+      .innerJoin(improvements, eq(improvements.id, improvementLessons.improvementId))
       .all()) {
-      if (row.lessonId === null) continue;
       const items = proposals.get(row.lessonId) ?? [];
       items.push({ state: row.state });
       proposals.set(row.lessonId, items);

@@ -718,15 +718,17 @@ export class FakeGit {
           const repository = this.repository(path);
           return ok(repository.remoteHead ?? repository.defaultBranch);
         },
-        addWorkspace: async ({ repositoryPath, defaultBranch, path, branch }) => {
+        addWorkspace: async ({ repositoryPath, path, commit }) => {
           const repository = this.repositoryAt(repositoryPath);
           if (!repository)
             return err({ message: `fatal: not a git repository: ${repositoryPath}` });
-          const start = tip(repository, defaultBranch);
-          if (!start) return err({ message: `fatal: invalid reference: ${defaultBranch}` });
-          if (repository.remote) repository.remoteRefs.set(defaultBranch, start);
-          const created = this.createTree(repository, path, branch, start, false);
-          return created.isErr() ? err(created.error) : ok({ baseCommit: start });
+          const created = this.createTree(repository, path, null, commit, true);
+          return created.isErr() ? err({ message: created.error.message }) : ok(undefined);
+        },
+        updateBranch: async (repositoryPath, branch, commit) => {
+          const repository = this.repository(repositoryPath);
+          repository.branches.set(branch, commit);
+          return ok(undefined);
         },
         listFiles: async (workspace) => {
           const files = filesOf(workspace);
@@ -737,32 +739,10 @@ export class FakeGit {
         readFile: async (workspace, path) => filesOf(workspace)?.[path] ?? null,
         commit: async (workspace, changes, message) =>
           ok(this.commit(workspace, message, Object.fromEntries(changes))),
-        revert: async (workspace, commit, message) => {
-          const tree = this.tree(workspace);
-          const target = this.commits.get(commit);
-          const parent = target && this.commits.get(target.parents[0] ?? "");
-          if (!target || !parent) return err({ message: `fatal: bad revision '${commit}'` });
-          const merged = this.mergeFiles(
-            target.files,
-            this.commits.get(this.headOf(tree))!.files,
-            parent.files,
-            { ours: "HEAD", theirs: `parent of ${commit}` },
-          );
-          if (merged.conflicts.length)
-            return err({ message: `error: could not revert ${commit.slice(0, 7)}` });
-          const current = this.commits.get(this.headOf(tree))!.files;
-          const changes = Object.fromEntries(
-            this.changedFiles(current, merged.files).map((name) => [
-              name,
-              merged.files[name] ?? null,
-            ]),
-          );
-          return ok(this.commit(workspace, message, changes));
-        },
         removeWorkspace: async (_repositoryPath, path) => {
           if (this.liveTree(path)) this.removeWorktree(path);
         },
-        deleteBranch: async (repositoryPath, branch) => {
+        removeBranch: async (repositoryPath, branch) => {
           const repository = this.repository(repositoryPath);
           if (this.liveTrees().some((t) => t.repository === repository && t.branch === branch))
             return;
@@ -779,19 +759,10 @@ export class FakeGit {
           if (repository.remote) repository.remoteRefs.set(defaultBranch, head);
           return ok({ tip: head, origin: repository.remote !== null });
         },
-        merge: async (_repositoryPath, { tip: ours, base, head, message }) => {
-          const merged = this.mergeFiles(
-            this.commits.get(base)!.files,
-            this.commits.get(ours)!.files,
-            this.commits.get(head)!.files,
-            { ours, theirs: head },
-          );
-          if (merged.conflicts.length) return err({ message: "conflict", conflict: true });
-          return ok(this.createCommit([ours], message, merged.files));
-        },
-        diff: async (_repositoryPath, from, to) =>
+        diff: async (_repositoryPath, from, to, path) =>
           ok(
             this.designFiles(this.commits.get(from)!.files, this.commits.get(to)!.files)
+              .filter((file) => !path || file.path === path)
               .map(
                 (file) =>
                   `diff --git a/${file.path} b/${file.path}\n` +
@@ -815,6 +786,25 @@ export class FakeGit {
           repository.remote.branches.set(defaultBranch, commit);
           repository.remoteRefs.set(defaultBranch, commit);
           return ok(undefined);
+        },
+        hasOrigin: async (repositoryPath) => this.repository(repositoryPath).remote !== null,
+        pushBranch: async (repositoryPath, branch, commit, forceWithLease) => {
+          const repository = this.repository(repositoryPath);
+          if (!repository.remote)
+            return err({ message: "fatal: 'origin' does not appear to be a git repository" });
+          const current = repository.remote.branches.get(branch);
+          if (current && !forceWithLease && !this.ancestors(commit).has(current))
+            return err({
+              message: `! [rejected]        ${commit.slice(0, 7)} -> ${branch} (non-fast-forward)`,
+            });
+          repository.remote.branches.set(branch, commit);
+          repository.remoteRefs.set(branch, commit);
+          return ok(undefined);
+        },
+        deleteRemoteBranch: async (repositoryPath, branch) => {
+          const repository = this.repository(repositoryPath);
+          repository.remote?.branches.delete(branch);
+          repository.remoteRefs.delete(branch);
         },
         advance: async (repositoryPath, { defaultBranch, from, to }) => {
           const repository = this.repository(repositoryPath);

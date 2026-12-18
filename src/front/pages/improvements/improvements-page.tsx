@@ -1,913 +1,854 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import type { ImprovementDetail, ImprovementItem } from "../../../shared/api/improvements";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携 (CodeMirror への行の反映・フォーカス) と DOM API (フォーカス・スクロール) と画面を離れる通知の購読のため
+import { useEffect } from "react";
+import { Decoration, EditorView } from "@codemirror/view";
+import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
-import type { BufferController } from "../../buffer/controller";
+import { Buffer, type BufferHandle } from "../../buffer/Buffer";
+import {
+  BufferControllerContext,
+  type BufferController,
+  type PromptSpec,
+} from "../../buffer/controller";
+import { Frame } from "../../buffer/Frame";
 import { eventKey } from "../../buffer/keymap/notation";
-import {
-  batchWords,
-  cardStatus,
-  confirmText,
-  operationNote,
-  rejectInput,
-  targetNames,
-  type LocalOutcome,
-} from "../../lib/improvement-words";
-import {
-  canCheck,
-  pruneChecks,
-  toggleCheck,
-  type ImprovementCheck,
-} from "../../lib/improvement-check";
 import {
   createImprovementsStore,
   ImprovementApiError,
-  reviewCount,
   type ImprovementsApi,
   type ImprovementsStore,
 } from "../../lib/improvements-api";
+import { canOperateItem, rangeText } from "../../lib/improvement-words";
+import {
+  buildImprovementBuffer,
+  findMatch,
+  searchMatches,
+  improvementsSummary,
+} from "./improvement-buffer";
 import {
   confirmTransition,
   initialConfirm,
-  type ConfirmEffect,
   type ConfirmEvent,
+  type ConfirmState,
 } from "./apply-confirm";
-import {
-  batchTransition,
-  initialBatch,
-  type BatchEffect,
-  type BatchEvent,
-} from "./batch-apply-confirm";
-import { fileAnchor, ImprovementBody, toneClass } from "./improvement-detail";
-import { improvementWork } from "../../lib/improvement-work";
-import { routeUrl } from "../../lib/routes";
-import { WorkProgressBar } from "../../components/working-line";
-import type { ImprovementState } from "../../../shared/settings/improvement";
+import { ItemActionBar } from "./improvement-rows";
+import { ConflictPanel, HeaderBar, LastApplyPanel } from "./improvement-panels";
 
 export const improvementsTitle = "改善案";
-const noQuoteMessage =
-  "改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます";
-const roundText = (at: string) =>
-  `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${at}`;
-const keyHints = {
-  list: "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ",
-  detail: "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ",
-};
-const focusable = "button, a[href]";
 
-export type ImprovementsPlace = { selected: string | null; area: "list" | "detail" };
+export type ImprovementsPlace = { lineId: string | null; search: string };
+
 type Props = {
   controller: BufferController;
   store: ImprovementsStore;
-  api: Pick<ImprovementsApi, "apply" | "applyMany" | "reject" | "regenerate" | "round">;
+  api: ImprovementsApi;
   formatTime: (at: number) => string;
-  place?: { read: () => ImprovementsPlace | null; remember: (place: ImprovementsPlace) => void };
-  checks?: {
-    read: () => ImprovementCheck[];
-    remember: (checks: ImprovementCheck[]) => void;
+  id?: string;
+  place?: {
+    read: () => ImprovementsPlace | null;
+    remember: (place: ImprovementsPlace) => void;
   };
 };
-const checkHint = "x かカードの左のチェックボックスでチェックすると、まとめて反映できます";
 
-function RoundProgress({ state }: { state: ImprovementState }) {
-  const work = improvementWork(state, []);
-  if (!work) return null;
-  return (
-    <>
-      <p className="mt-1 leading-5">
-        <span className="text-doing">{work.text}</span>
-        {work.count === null ? null : (
-          <>
-            {"　"}
-            <span className="whitespace-nowrap text-muted tabular-nums">{work.count}</span>
-          </>
-        )}
-      </p>
-      {work.percent === null ? null : <WorkProgressBar percent={work.percent} className="mt-0.5" />}
-    </>
-  );
+type Composer =
+  | { kind: "reply"; itemId: string; improvementId: string }
+  | { kind: "reject"; itemId: string }
+  | { kind: "failure" }
+  | null;
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "操作に失敗しました。";
 }
 
-function RoundBox({
-  store,
-  api,
-  controller,
-  formatTime,
-}: Pick<Props, "store" | "api" | "controller" | "formatTime">) {
-  const { round } = useSyncExternalStore(store.subscribe, store.snapshot);
-  const [sending, setSending] = useState(false);
-  const state = round?.state;
-  const start = async () => {
-    setSending(true);
+export function ImprovementsPage({ controller, store, api, formatTime, id, place }: Props) {
+  const storeChangeRef = useRef<() => void>(() => {});
+  const subscribeStore = useCallback(
+    (listener: () => void) =>
+      store.subscribe(() => {
+        storeChangeRef.current();
+        listener();
+      }),
+    [store],
+  );
+  const snapshot = useSyncExternalStore(subscribeStore, store.snapshot);
+  const data = snapshot.data;
+  const round = snapshot.round;
+  const improvements = data?.improvements ?? [];
+  const lastApply = data?.lastApply ?? null;
+  const summary = useMemo(() => improvementsSummary(improvements), [improvements]);
+
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [openThreads, setOpenThreads] = useState<Set<string>>(new Set());
+  const [cursorLine, setCursorLine] = useState(0);
+  const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [roundSending, setRoundSending] = useState(false);
+  const [retrySending, setRetrySending] = useState(false);
+  const [hiddenApplyId, setHiddenApplyId] = useState<string | null>(null);
+  const [failureChatOpen, setFailureChatOpen] = useState(false);
+  const [failurePendingCount, setFailurePendingCount] = useState<number | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeSearch, setActiveSearch] = useState("");
+  const [searchStart, setSearchStart] = useState(0);
+  const [composer, setComposer] = useState<Composer>(null);
+  const draftsRef = useRef<Record<string, string>>({});
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const bufferHandle = useRef<BufferHandle | null>(null);
+  const metaRef = useRef<ReturnType<typeof buildImprovementBuffer>["meta"]>([]);
+  const linesRef = useRef<ReturnType<typeof buildImprovementBuffer>["lines"]>([]);
+  const confirmRef = useRef<ConfirmState>(initialConfirm);
+  const sendGeneration = useRef(0);
+  const applyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const noButtonRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingLineId = useRef<string | null>(null);
+  const previousData = useRef<typeof data>(null);
+  const previousVisibleItems = useRef<string[]>([]);
+  const relocateAfterAction = useRef(false);
+  const restored = useRef(false);
+  const currentLineIdRef = useRef<string | null>(null);
+  const activeSearchRef = useRef("");
+  activeSearchRef.current = activeSearch;
+  const failureReplyArrived =
+    failurePendingCount !== null &&
+    (lastApply?.messages.length ?? 0) > failurePendingCount &&
+    lastApply?.messages.at(-1)?.author === "ai";
+  const failureReplying = failurePendingCount !== null && !failureReplyArrived;
+
+  const setDraft = (key: string, text: string) => {
+    draftsRef.current = { ...draftsRef.current, [key]: text };
+  };
+  const clearDraft = (key: string) => {
+    const next = { ...draftsRef.current };
+    delete next[key];
+    draftsRef.current = next;
+  };
+
+  const visible = useMemo(
+    () =>
+      improvements.flatMap((improvement) =>
+        improvement.items
+          .filter((item) => item.state !== "applied" && item.state !== "rejected")
+          .map((item) => ({ improvement, item })),
+      ),
+    [improvements],
+  );
+
+  const buffer = useMemo(
+    () =>
+      buildImprovementBuffer({
+        improvements,
+        expanded,
+        openThreads,
+        onExpand: (itemId) => setExpanded((prev) => new Set(prev).add(itemId)),
+        onToggleThread: (itemId) =>
+          setOpenThreads((prev) => {
+            const next = new Set(prev);
+            if (next.has(itemId)) next.delete(itemId);
+            else next.add(itemId);
+            return next;
+          }),
+        formatTime,
+      }),
+    [improvements, expanded, openThreads, formatTime],
+  );
+  linesRef.current = buffer.lines;
+  metaRef.current = buffer.meta;
+  currentLineIdRef.current = buffer.lines[cursorLine]?.id ?? currentLineIdRef.current;
+
+  const jumpToLine = useCallback((index: number) => {
+    const lines = linesRef.current;
+    if (index < 0 || index >= lines.length) return;
+    bufferHandle.current?.jumpTo(index, { remember: false });
+    setCursorLine(index);
+  }, []);
+
+  const updateCursor = useCallback(() => {
+    const position = controller.windowPosition("main");
+    if (position) setCursorLine(position.line);
+  }, [controller]);
+
+  const openAdopt = useCallback(
+    async (_improvement: Improvement, item: ImprovementItemView) => {
+      if (!canOperateItem(item)) return;
+      relocateAfterAction.current = true;
+      try {
+        await api.adopt(item.id, item.state !== "adopted");
+        await store.reloadList();
+      } catch (error) {
+        controller.notify(errorMessage(error), "error");
+      }
+    },
+    [api, controller, store],
+  );
+
+  const adoptedItems = useMemo(
+    () =>
+      improvements.flatMap((improvement) =>
+        improvement.items
+          .filter((item) => item.state === "adopted")
+          .map((item) => ({
+            itemId: item.id,
+            headCommit: improvement.headCommit,
+          })),
+      ),
+    [improvements],
+  );
+
+  const runConfirmEffects = useCallback(
+    (
+      effects: ReturnType<typeof confirmTransition>["effects"],
+      options?: { skipReload?: boolean },
+    ) => {
+      for (const effect of effects) {
+        if (effect.type === "reload") {
+          if (!options?.skipReload) void store.reloadList();
+        } else if (effect.type === "focus") {
+          if (effect.target === "no") noButtonRef.current?.focus();
+          else applyButtonRef.current?.focus();
+        } else if (effect.type === "detach") {
+          sendGeneration.current++;
+        } else if (effect.type === "send") {
+          const generation = ++sendGeneration.current;
+          void (async () => {
+            try {
+              await api.apply(adoptedItems);
+              if (generation !== sendGeneration.current) return;
+              dispatchConfirmRef.current({ type: "response", status: 202 });
+            } catch (error) {
+              if (generation !== sendGeneration.current) return;
+              const status = error instanceof ImprovementApiError ? error.status : 500;
+              dispatchConfirmRef.current({ type: "failure", status, message: errorMessage(error) });
+            }
+          })();
+        } else if (effect.type === "message") {
+          setNotice(effect.text);
+        } else if (effect.type === "error") {
+          controller.notify(effect.text, "error");
+        }
+      }
+    },
+    [adoptedItems, api, controller, store],
+  );
+
+  const dispatchConfirm = useCallback(
+    (event: ConfirmEvent, options?: { skipReload?: boolean }) => {
+      const { state, effects } = confirmTransition(confirmRef.current, event);
+      confirmRef.current = state;
+      setConfirmState(state);
+      runConfirmEffects(effects, options);
+    },
+    [runConfirmEffects],
+  );
+  const dispatchConfirmRef = useRef(dispatchConfirm);
+  dispatchConfirmRef.current = dispatchConfirm;
+
+  useEffect(() => {
+    if (confirmState.status === "confirming") noButtonRef.current?.focus();
+  }, [confirmState.status]);
+
+  const sendRetry = useCallback(async () => {
+    if (!lastApply || retrySending) return;
+    setRetrySending(true);
+    try {
+      await api.apply(adoptedItems, lastApply.state === "failed" ? lastApply.id : undefined);
+      setHiddenApplyId(null);
+      await store.reloadList();
+    } catch (error) {
+      controller.notify(errorMessage(error), "error");
+    } finally {
+      setRetrySending(false);
+    }
+  }, [adoptedItems, api, controller, lastApply, retrySending, store]);
+
+  const visibleIdsOf = (value: typeof data) =>
+    (value?.improvements ?? []).flatMap((improvement) =>
+      improvement.items
+        .filter((item) => item.state !== "applied" && item.state !== "rejected")
+        .map((item) => item.id),
+    );
+  const handleStoreChange = () => {
+    const next = store.snapshot().data;
+    const prev = previousData.current;
+    if (prev === next) return;
+    previousData.current = next;
+    const visibleIds = visibleIdsOf(next);
+    if (next && !restored.current) {
+      restored.current = true;
+      previousVisibleItems.current = visibleIds;
+      const remembered = place?.read() ?? null;
+      if (id) {
+        const improvement = next.improvements.find((entry) => entry.id === id);
+        if (!improvement) {
+          controller.notify("改善案が見つかりません", "error");
+          controller.replaceViewUrl("/improvements");
+          return;
+        }
+        const first = improvement.items.find(
+          (item) => item.state !== "applied" && item.state !== "rejected",
+        );
+        if (first) pendingLineId.current = `item:${first.id}`;
+      } else if (remembered?.lineId) {
+        pendingLineId.current = remembered.lineId;
+      }
+      if (remembered?.search) {
+        setSearchTerm(remembered.search);
+        setActiveSearch(remembered.search);
+      }
+    }
+    if (relocateAfterAction.current) {
+      relocateAfterAction.current = false;
+      const oldOrder = previousVisibleItems.current;
+      const currentId = currentLineIdRef.current;
+      const line = controller.windowPosition("main")?.line ?? 0;
+      const row = metaRef.current[line];
+      const focusedItemId = row?.itemId ?? currentId;
+      if (focusedItemId && !visibleIds.includes(focusedItemId)) {
+        const oldIndex = oldOrder.indexOf(focusedItemId);
+        const nextIds = oldOrder
+          .slice(oldIndex + 1)
+          .concat(oldOrder.slice(0, Math.max(0, oldIndex)));
+        const nextId = nextIds.find((candidate) => visibleIds.includes(candidate));
+        if (nextId) pendingLineId.current = `item:${nextId}`;
+      }
+    }
+    previousVisibleItems.current = visibleIds;
+    if (prev !== null && next !== null) {
+      const adoptedKey = (value: typeof data) =>
+        new Set(
+          (value?.improvements ?? []).flatMap((improvement) =>
+            improvement.items
+              .filter((item) => item.state === "adopted")
+              .map((item) => `${item.id}:${improvement.headCommit}`),
+          ),
+        );
+      const replyingSet = (value: typeof data) =>
+        new Set(
+          (value?.improvements ?? []).flatMap((improvement) =>
+            improvement.items
+              .filter((item) => item.replying || item.state === "applying")
+              .map((item) => item.id),
+          ),
+        );
+      const beforeAdopted = adoptedKey(prev);
+      const afterAdopted = adoptedKey(next);
+      const adoptedChanged =
+        beforeAdopted.size !== afterAdopted.size ||
+        [...afterAdopted].some((key) => !beforeAdopted.has(key));
+      const beforeReplying = replyingSet(prev);
+      const replyingOrApplyingAdded = [...replyingSet(next)].some(
+        (itemId) => !beforeReplying.has(itemId),
+      );
+      dispatchConfirmRef.current(
+        {
+          type: "externalUpdate",
+          adoptedChanged,
+          headCommitChanged: adoptedChanged,
+          replyingOrApplyingAdded,
+        },
+        { skipReload: true },
+      );
+    }
+  };
+  storeChangeRef.current = handleStoreChange;
+
+  useEffect(() => {
+    const unsubscribe = controller.onLeave(() => {
+      place?.remember({ lineId: currentLineIdRef.current, search: activeSearchRef.current });
+      dispatchConfirmRef.current({ type: "leaveScreen" });
+    });
+    return () => {
+      unsubscribe();
+      sendGeneration.current++;
+    };
+  }, [controller, place]);
+
+  useEffect(() => {
+    bufferHandle.current?.replaceAll(buffer.lines);
+  }, [buffer.lines]);
+
+  useEffect(() => {
+    const lineId = pendingLineId.current;
+    if (!lineId || buffer.lines.length === 0) return;
+    const index = buffer.lines.findIndex((line) => line.id === lineId);
+    if (index >= 0) {
+      pendingLineId.current = null;
+      jumpToLine(index);
+    }
+  }, [buffer.lines, jumpToLine]);
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
+
+  const openComposer = useCallback(
+    (next: Exclude<Composer, null>) => {
+      const nextItemId = "itemId" in next ? next.itemId : null;
+      const item = nextItemId
+        ? (visible.find(({ item: candidate }) => candidate.id === nextItemId)?.item ?? null)
+        : null;
+      const draftKey = next.kind === "failure" ? "failure" : `${next.kind}:${nextItemId}`;
+      if (next.kind === "reply" && nextItemId) {
+        setOpenThreads((prev) => new Set(prev).add(nextItemId));
+        setFailureChatOpen(false);
+      }
+      if (next.kind === "reject") setFailureChatOpen(false);
+      if (next.kind === "failure") setFailureChatOpen(true);
+      setComposer(next);
+      const spec: PromptSpec = {
+        label:
+          next.kind === "reject"
+            ? "却下の理由"
+            : next.kind === "failure"
+              ? "失敗を AI と直す"
+              : `コメント (${rangeText(item?.range)} への返信)`,
+        target:
+          next.kind === "reject"
+            ? "この変更を却下する"
+            : next.kind === "failure"
+              ? "失敗の会話"
+              : "変更の単位への返信",
+        verb: next.kind === "reject" ? "却下する" : "送る",
+        initialText: draftsRef.current[draftKey] ?? "",
+        emptyMessage:
+          next.kind === "reject"
+            ? "理由を書くと却下できます"
+            : next.kind === "failure"
+              ? "メッセージを書いてから送ってください"
+              : "コメントを書いてから送ってください",
+        change(text) {
+          setDraft(draftKey, text);
+        },
+        close(text) {
+          setDraft(draftKey, text);
+          setComposer(null);
+        },
+        async submit(text) {
+          try {
+            if (next.kind === "reject") {
+              relocateAfterAction.current = true;
+              await api.reject(nextItemId!, text);
+            } else if (next.kind === "reply") {
+              await api.comment(nextItemId!, text);
+            } else {
+              if (!lastApply) throw new Error("失敗した反映がありません。");
+              await api.failureMessage(lastApply.id, text);
+              setFailurePendingCount(lastApply.messages.length);
+            }
+            clearDraft(draftKey);
+            setComposer(null);
+            await store.reloadList();
+            return true;
+          } catch (error) {
+            throw new Error(`送れませんでした: ${errorMessage(error)}`);
+          }
+        },
+      };
+      controller.openPrompt(spec);
+    },
+    [api, controller, improvements, lastApply, store, visible],
+  );
+
+  const closeFailurePanel = useCallback(() => {
+    setHiddenApplyId(lastApply?.id ?? null);
+    setFailureChatOpen(false);
+    if (composer?.kind === "failure") controller.closePrompt();
+  }, [composer, controller, lastApply]);
+
+  const currentRow = buffer.meta[cursorLine] ?? null;
+  const currentItemId = currentRow?.itemId ?? null;
+  const currentEntry = currentItemId
+    ? (visible.find(({ item }) => item.id === currentItemId) ?? null)
+    : null;
+
+  const searchHighlight = useMemo(() => {
+    const term = (searchOpen ? searchTerm : activeSearch).trim();
+    if (term === "") return [];
+    const sensitive = /[A-Z]/.test(term);
+    const needle = sensitive ? term : term.toLowerCase();
+    return EditorView.decorations.compute(["doc"], (state) => {
+      const ranges: ReturnType<Decoration["range"]>[] = [];
+      for (let number = 1; number <= state.doc.lines; number++) {
+        const line = state.doc.line(number);
+        const hay = sensitive ? line.text : line.text.toLowerCase();
+        let at = hay.indexOf(needle);
+        while (at >= 0) {
+          ranges.push(
+            Decoration.mark({
+              style: "background-color: rgb(79 70 229 / 24%); border-radius: 2px",
+            }).range(line.from + at, line.from + at + term.length),
+          );
+          at = hay.indexOf(needle, at + term.length);
+        }
+      }
+      return Decoration.set(ranges, true);
+    });
+  }, [searchOpen, searchTerm, activeSearch]);
+
+  const showSearch = searchOpen;
+  const searchQuery = searchOpen ? searchTerm : activeSearch;
+  const matches = searchMatches(buffer.meta, searchQuery);
+  const currentMatchIndex = matches.indexOf(cursorLine);
+  const openThreadForMatch = (index: number) => {
+    const row = buffer.meta[index];
+    if (row?.type === "thread" && row.itemId) {
+      setOpenThreads((prev) => new Set(prev).add(row.itemId!));
+    }
+  };
+  const jumpToMatch = (index: number) => {
+    openThreadForMatch(index);
+    jumpToLine(index);
+  };
+  const onSearchChange = (value: string) => {
+    setSearchTerm(value);
+    const term = value.trim();
+    if (!term) {
+      jumpToLine(searchStart);
+      controller.notify("", "info");
+      return;
+    }
+    const found = findMatch(buffer.meta, term, searchStart - 1, 1);
+    if (!found) {
+      controller.notify(`見つかりません: ${term}`, "info");
+      return;
+    }
+    jumpToMatch(found.index);
+  };
+  const confirmSearch = () => {
+    const term = searchTerm.trim();
+    if (!term) {
+      setSearchOpen(false);
+      controller.focus("main");
+      return;
+    }
+    if (matches.length === 0) {
+      controller.notify(`見つかりません: ${term}`, "info");
+      return;
+    }
+    setActiveSearch(term);
+    setSearchOpen(false);
+    setCursorLine((line) => line);
+    controller.focus("main");
+  };
+  const cancelSearch = () => {
+    setSearchOpen(false);
+    setActiveSearch("");
+    setSearchTerm("");
+    jumpToLine(searchStart);
+    controller.focus("main");
+  };
+  const repeatSearch = (direction: 1 | -1) => {
+    const term = activeSearch.trim();
+    if (!term) return;
+    const from = controller.windowPosition("main")?.line ?? cursorLine;
+    const found = findMatch(buffer.meta, term, from, direction);
+    if (!found) {
+      controller.notify(`見つかりません: ${term}`, "info");
+      return;
+    }
+    jumpToMatch(found.index);
+    if (found.wrapped)
+      controller.notify(
+        direction === 1
+          ? "末尾まで検索したので先頭から続けます"
+          : "先頭まで検索したので末尾から続けます",
+        "info",
+      );
+  };
+
+  const liveCursorLine = () => controller.windowPosition("main")?.line ?? cursorLine;
+  const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    const key = eventKey(event.nativeEvent);
+    const target = event.target as HTMLElement;
+    const typing =
+      target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
+    if (confirmState.status === "confirming") {
+      if (key === "y") {
+        event.preventDefault();
+        event.stopPropagation();
+        dispatchConfirm({ type: "request", adoptedCount: adoptedItems.length });
+        return;
+      }
+      if (key === "n" || key === "<Esc>") {
+        event.preventDefault();
+        event.stopPropagation();
+        dispatchConfirm({ type: "close" });
+        return;
+      }
+    }
+    const snapshot = controller.snapshot();
+    if (snapshot.prompt) {
+      if (key === "/" && snapshot.mode === "NORMAL") {
+        event.preventDefault();
+        event.stopPropagation();
+        controller.closePrompt();
+        setSearchStart(liveCursorLine());
+        setSearchTerm("");
+        setSearchOpen(true);
+      }
+      return;
+    }
+    if (typing) return;
+    if (key === "/" && !searchOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSearchStart(cursorLine);
+      setSearchTerm("");
+      setSearchOpen(true);
+      return;
+    }
+    if (key === "<Esc>" && activeSearch && !searchOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setActiveSearch("");
+      setSearchTerm("");
+      return;
+    }
+    if ((key === "n" || key === "N") && activeSearch && !searchOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      repeatSearch(key === "n" ? 1 : -1);
+      return;
+    }
+    if (searchOpen) return;
+    const line = liveCursorLine();
+    const row = buffer.meta[line];
+    if (key === "<CR>") {
+      if (row?.type === "thread" && row.itemId) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpenThreads((prev) => {
+          const next = new Set(prev);
+          if (next.has(row.itemId!)) next.delete(row.itemId!);
+          else next.add(row.itemId!);
+          return next;
+        });
+      } else if (row?.type === "more" && row.itemId) {
+        event.preventDefault();
+        event.stopPropagation();
+        setExpanded((prev) => new Set(prev).add(row.itemId!));
+      }
+      return;
+    }
+    const liveEntry = row?.itemId
+      ? (visible.find(({ item }) => item.id === row.itemId) ?? null)
+      : null;
+    if (!liveEntry) return;
+    if (key === "i") {
+      if (
+        row &&
+        row.itemId &&
+        (row.type === "thread" ||
+          row.type === "background" ||
+          row.type === "comment" ||
+          (row.type === "note" && openThreads.has(row.itemId)))
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        openComposer({ kind: "reply", itemId: row.itemId, improvementId: row.improvementId });
+      }
+      return;
+    }
+    if (key === "a") {
+      event.preventDefault();
+      event.stopPropagation();
+      void openAdopt(liveEntry.improvement, liveEntry.item);
+      return;
+    }
+    if (key === "x") {
+      if (!canOperateItem(liveEntry.item)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openComposer({ kind: "reject", itemId: liveEntry.item.id });
+    }
+  };
+
+  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element | null;
+    const disclosure = target?.closest?.("[data-buffer-disclosure]");
+    if (!disclosure) return;
+    const lineId = disclosure.getAttribute("data-buffer-disclosure");
+    if (!lineId) return;
+    if (lineId.startsWith("more:")) {
+      const itemId = lineId.slice("more:".length);
+      setExpanded((prev) => new Set(prev).add(itemId));
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (lineId.startsWith("thread:")) {
+      const itemId = lineId.slice("thread:".length);
+      setOpenThreads((prev) => {
+        const next = new Set(prev);
+        if (next.has(itemId)) next.delete(itemId);
+        else next.add(itemId);
+        return next;
+      });
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const onRound = async () => {
+    if (roundSending) return;
+    setRoundSending(true);
     try {
       await api.round();
       await store.reloadRound();
     } catch (error) {
-      controller.notify(
-        error instanceof Error ? error.message : "回を始められませんでした。",
-        "error",
-      );
+      controller.notify(errorMessage(error), "error");
     } finally {
-      setSending(false);
+      setRoundSending(false);
     }
   };
+
+  const openFailureChat = () => {
+    setFailureChatOpen(true);
+    if (!failureReplying) openComposer({ kind: "failure" });
+  };
+
+  const lastApplyHidden = !lastApply || lastApply.id === hiddenApplyId;
+  const conflictItems = visible.filter(({ item }) => item.conflictResolved).map(({ item }) => item);
+  const diffFixed =
+    lastApply?.messages.some((message) => message.author === "ai" && message.changedDiff) ?? false;
+
   return (
-    <div className="rounded-md border border-line bg-surface p-2.5 text-[12px] text-muted">
-      <p>{roundText(state?.lastStartedAt ? formatTime(state.lastStartedAt) : "まだありません")}</p>
-      {state?.lastError ? (
-        <p className="mt-1 text-wait">最後の回の失敗: {state.lastError}</p>
-      ) : null}
-      {round && !round.enabled ? (
-        <p className="mt-2">改善を止めています。設定の画面で動かすと、まとめられます</p>
-      ) : state?.running ? (
-        <div className="mt-2">
-          <p role="status" className="text-doing">
-            <span aria-hidden="true" className="mr-1 inline-block animate-spin">
-              ◌
-            </span>
-            まとめています。終わると一覧を読み直します
-          </p>
-          {state.progress ? <RoundProgress state={state} /> : null}
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={sending}
-          className="mt-2 rounded border border-line bg-surface px-3 py-1 text-[13px] text-accent disabled:opacity-60"
-          onClick={() => void start()}
-        >
-          今すぐまとめる
-        </button>
-      )}
-    </div>
-  );
-}
-
-type CardCheck = { checked: boolean; disabled: boolean; onToggle: () => void };
-
-function Card({
-  item,
-  selected,
-  local,
-  formatTime,
-  check,
-  onChoose,
-}: {
-  item: ImprovementItem;
-  selected: boolean;
-  local: LocalOutcome | undefined;
-  formatTime: (at: number) => string;
-  check: CardCheck | null;
-  onChoose: () => void;
-}) {
-  const status = cardStatus(item, local);
-  return (
-    <div className="relative mt-2">
-      {check ? (
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={check.checked}
-          aria-label={`「${item.title}」をチェック`}
-          tabIndex={-1}
-          disabled={check.disabled}
-          className={`absolute top-[11px] left-2.5 grid h-4 w-4 place-items-center rounded-[3px] border text-[11px] leading-none ${check.checked ? "border-accent bg-accent text-white" : "border-muted bg-surface"}`}
-          onClick={check.onToggle}
-        >
-          {check.checked ? "✓" : ""}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        data-improvement-card={item.id}
-        aria-current={selected ? "true" : undefined}
-        className={`block w-full rounded-[6px] border border-line px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${selected ? "bg-sel/40" : "bg-surface"}`}
-        onClick={onChoose}
-      >
-        <div className={`line-clamp-2 text-[14px] font-medium ${check ? "pl-6" : ""}`}>
-          {item.title}
-        </div>
-        <div className="mt-1 flex text-[12px] text-muted">
-          <span className="min-w-0 truncate">{targetNames(item.target, item.project).short}</span>
-          <span className="ml-auto shrink-0 pl-2">{formatTime(item.createdAt)}</span>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
-          <span className={`min-w-0 truncate ${toneClass[status.tone]}`}>{status.text}</span>
-          {item.loosensVerification ? (
-            <span className="rounded border border-wait px-1 text-wait">
-              検証を緩める変更を含む
-            </span>
-          ) : null}
-        </div>
-      </button>
-    </div>
-  );
-}
-
-function CheckBand({
-  items,
-  batch,
-  onSend,
-  onClose,
-}: {
-  items: ImprovementItem[];
-  batch: ReturnType<typeof batchTransition>["state"];
-  onSend: () => void;
-  onClose: (via: "clear" | "answer" | "blur") => void;
-}) {
-  const words = batchWords(items);
-  return (
-    <div className="rounded-md border border-line bg-raised p-2.5 text-[13px]">
-      <p className="leading-5">
-        <span className="font-bold">{words.heading}</span>
-        <span className="block text-[12px] text-muted">{words.targets}</span>
-      </p>
-      {batch.kind === "confirming" ? (
-        <div
-          role="alertdialog"
-          aria-label="まとめた反映の確認"
-          className="mt-2"
-          onBlur={(event) => {
-            const left = !event.currentTarget.contains(event.relatedTarget);
-            if (left && (event.relatedTarget || event.currentTarget.ownerDocument.hasFocus()))
-              onClose("blur");
-          }}
-        >
-          <p className="font-bold [overflow-wrap:anywhere]">{words.question}</p>
-          <ul className="mt-1 text-[12px] leading-5 [overflow-wrap:anywhere]">
-            {words.repositories.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          {words.loosens ? (
-            <p className="text-[12px] leading-5 font-bold text-wait">{words.loosens}</p>
-          ) : null}
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              className="rounded bg-accent px-3 py-1 text-[13px] text-white"
-              onClick={onSend}
-            >
-              はい (y)
-            </button>
-            <button
-              type="button"
-              data-batch-no
-              className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-              onClick={() => onClose("answer")}
-            >
-              いいえ (n)
-            </button>
-          </div>
-        </div>
-      ) : batch.kind === "sending" ? (
-        <p role="status" className="mt-2 text-doing">
-          {batch.sent.length} 件を反映しています
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-batch-apply
-            className="rounded bg-accent px-3 py-1 text-[13px] text-white"
-            onClick={onSend}
-          >
-            {words.apply}
-          </button>
-          <button
-            type="button"
-            className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-            onClick={() => onClose("clear")}
-          >
-            チェックをすべて外す
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function ImprovementsPage({ controller, store, api, formatTime, place, checks }: Props) {
-  const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
-  const host = useRef<HTMLDivElement | null>(null);
-  const storeRef = useRef(store);
-  const carried = useRef<ImprovementDetail | null>(null);
-  const detailPane = useRef<HTMLDivElement | null>(null);
-  const [confirm, setConfirm] = useState(initialConfirm);
-  const [local, setLocal] = useState<Record<string, LocalOutcome>>({});
-  const localRef = useRef(local);
-  const updateLocal = (
-    change: (current: Record<string, LocalOutcome>) => Record<string, LocalOutcome>,
-  ) => {
-    localRef.current = change(localRef.current);
-    setLocal(localRef.current);
-  };
-  const [checked, setChecked] = useState<ImprovementCheck[]>(() => checks?.read() ?? []);
-  const checkedRef = useRef(checked);
-  const [batch, setBatch] = useState(initialBatch);
-  const batchRef = useRef(initialBatch);
-  const pendingG = useRef(false);
-  const wantDetail = useRef<{ id: string; from: Element | null } | null>(null);
-  const [area, setArea] = useState(() => place?.read()?.area ?? "list");
-  const items = snapshot.items ?? [];
-  const entry = snapshot.detail;
-  const detail = entry?.kind === "ready" ? entry.detail : null;
-  const selected = snapshot.selected;
-
-  const run = (effects: ConfirmEffect[], shown: ImprovementDetail | null) => {
-    for (const effect of effects) {
-      if (effect.type === "focus")
-        requestAnimationFrame(() =>
-          host.current
-            ?.querySelector<HTMLButtonElement>(
-              effect.target === "no" ? "[data-confirm-no]" : "[data-apply]",
-            )
-            ?.focus(),
-        );
-      else if (effect.type === "message") controller.notify(effect.text, "error");
-      else if (effect.type === "reload") void storeRef.current.reload();
-      else if (effect.type === "request" && shown) {
-        const request = effect.request;
-        api.apply(shown.id, effect.headCommit).then(
-          () => {
-            dropChecks([shown.id]);
-            dispatch({ type: "response", request }, shown);
-          },
-          (error: unknown) =>
-            dispatch(
-              {
-                type: "failure",
-                request,
-                status: error instanceof ImprovementApiError ? error.status : 0,
-                message: error instanceof Error ? error.message : "反映できませんでした。",
-              },
-              shown,
-            ),
-        );
-      }
-    }
-  };
-  const confirmRef = useRef(initialConfirm);
-  const dispatch = (event: ConfirmEvent, shown: ImprovementDetail | null = detail) => {
-    const next = confirmTransition(confirmRef.current, event);
-    confirmRef.current = next.state;
-    setConfirm(next.state);
-    run(next.effects, shown);
-  };
-  const dispatchRef = useRef(dispatch);
-  const updateChecks = (next: ImprovementCheck[]) => {
-    checkedRef.current = next;
-    setChecked(next);
-    checks?.remember(next);
-  };
-  const dropChecks = (ids: readonly string[]) =>
-    updateChecks(checkedRef.current.filter((entry) => !ids.includes(entry.id)));
-  const runBatch = (effects: BatchEffect[]) => {
-    for (const effect of effects) {
-      if (effect.type === "focus")
-        requestAnimationFrame(() =>
-          host.current
-            ?.querySelector<HTMLButtonElement>(
-              effect.target === "no" ? "[data-batch-no]" : "[data-batch-apply]",
-            )
-            ?.focus(),
-        );
-      else if (effect.type === "message") controller.notify(effect.text, effect.kind);
-      else if (effect.type === "reload") void storeRef.current.reload();
-      else if (effect.type === "uncheckAll") updateChecks([]);
-      else if (effect.type === "uncheck") dropChecks(effect.ids);
-      else if (effect.type === "request") {
-        const { request, items: sent } = effect;
-        api.applyMany(sent).then(
-          () => {
-            storeRef.current.keep(sent.map((entry) => entry.id));
-            dispatchBatchRef.current({ type: "response", request });
-          },
-          (error: unknown) =>
-            dispatchBatchRef.current({
-              type: "failure",
-              request,
-              status: error instanceof ImprovementApiError ? error.status : 0,
-              message: error instanceof Error ? error.message : "反映できませんでした。",
-              ids: error instanceof ImprovementApiError ? error.ids : [],
-            }),
-        );
-      }
-    }
-  };
-  const dispatchBatch = (event: BatchEvent) => {
-    const next = batchTransition(batchRef.current, event);
-    batchRef.current = next.state;
-    setBatch(next.state);
-    runBatch(next.effects);
-  };
-  const dispatchBatchRef = useRef(dispatchBatch);
-  const operated = (id: string) => localRef.current[id] !== undefined;
-  const pruneRef = useRef((listed: ImprovementItem[]) => {
-    const { removed } = pruneChecks(checkedRef.current, listed, operated);
-    if (removed.length > 0) dispatchBatchRef.current({ type: "external", removed });
-  });
-  const settleLocal = useRef((next: ImprovementDetail) => {
-    updateLocal((current) => {
-      if (current[next.id] !== "regenerating") return current;
-      if (next.state === "superseded") return { ...current, [next.id]: "regenerated" };
-      if (!next.error?.startsWith("作り直せませんでした: ")) return current;
-      const rest = { ...current };
-      delete rest[next.id];
-      return rest;
-    });
-  });
-
-  const attach = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      host.current = element;
-      storeRef.current = store;
-      const unregister = controller.registerWindow("main", {
-        name: improvementsTitle,
-        view: "improvements",
-        temporary: true,
-        posKey: "improvements",
-        url: controller.options.url ?? "/improvements",
-        opening: controller.screenOpening(),
-        contains: (target) => target instanceof Node && element.contains(target),
-        focus: () => {
-          if (element.contains(element.ownerDocument.activeElement)) return;
-          const detail =
-            place?.read()?.area === "detail"
-              ? element.querySelector<HTMLElement>(
-                  "[data-improvement-detail] button, [data-improvement-detail] a[href]",
-                )
-              : null;
-          (
-            detail ??
-            element.querySelector<HTMLElement>('[data-improvement-card][aria-current="true"]') ??
-            element.querySelector<HTMLElement>("[data-improvement-card]") ??
-            element.querySelector<HTMLElement>("[data-improvement-list]")
-          )?.focus();
-        },
-        lines: () => [],
-        position: () => ({ line: 0, column: 0, topLine: 0 }),
-        place() {},
-        scrollCursor() {},
-      });
-      const watched = (previous: ImprovementDetail, next: ImprovementDetail) => {
-        settleLocal.current(next);
-        dispatchRef.current(
-          {
-            type: "external",
-            state: next.state,
-            headCommit: next.headCommit,
-            shownHead: previous.headCommit,
-            rejectedBy: next.rejectedBy,
-          },
-          next,
-        );
-      };
-      const stopWatching = store.watch(watched);
-      const previous = carried.current;
-      carried.current = null;
-      if (previous) {
-        const shown = store.snapshot().detail;
-        if (shown?.kind === "ready" && shown.detail.id === previous.id)
-          watched(previous, shown.detail);
-        else dispatchRef.current({ type: "open" });
-      }
-      const remembered = checks?.read();
-      if (remembered && remembered !== checkedRef.current) {
-        checkedRef.current = remembered;
-        setChecked(remembered);
-      }
-      const stopListing = store.watchList((listed) => pruneRef.current(listed));
-      const listed = store.snapshot().items;
-      if (listed) pruneRef.current(listed);
-      let leavingFrom: string | undefined;
-      const stopLeaving = controller.onLeave(() => {
-        leavingFrom = controller.options.url;
-      });
-      return () => {
-        if (leavingFrom !== undefined) {
-          const reopened =
-            leavingFrom === controller.options.url && !controller.options.restoringPosition;
-          dispatchRef.current({ type: "leave" });
-          dispatchBatchRef.current({ type: reopened ? "reopen" : "leave" });
-        } else {
-          const shown = store.snapshot().detail;
-          carried.current = shown?.kind === "ready" ? shown.detail : null;
-        }
-        host.current = null;
-        stopWatching();
-        stopListing();
-        stopLeaving();
-        unregister();
-      };
-    },
-    [controller, store, place, checks],
-  );
-
-  const choose = (id: string, focusDetail: boolean, reveal = false) => {
-    place?.remember({ selected: id, area: focusDetail ? "detail" : "list" });
-    if (id !== selected) {
-      dispatch({ type: "open" });
-      controller.closePrompt();
-      updateLocal((current) => {
-        const next = { ...current };
-        if (selected) delete next[selected];
-        return next;
-      });
-      void store.select(id, reveal);
-      controller.replaceViewUrl(routeUrl({ kind: "improvements", id }));
-    }
-    detailPane.current?.scrollTo?.({ top: 0 });
-    if (focusDetail) moveToDetail(id, null);
-  };
-  const moveToDetail = (id: string | null, from: Element | null) => {
-    if (id !== null && id === detail?.id) {
-      wantDetail.current = null;
-      detailPane.current?.querySelector<HTMLElement>(focusable)?.focus();
-    } else
-      wantDetail.current =
-        id !== null && store.snapshot().detail?.kind === "loading" ? { id, from } : null;
-  };
-  const detailShown = (element: HTMLDivElement | null) => {
-    const wanted = wantDetail.current;
-    if (!element || !wanted || wanted.id !== element.dataset.improvementId) return;
-    wantDetail.current = null;
-    const focused = element.ownerDocument.activeElement;
-    const stayed =
-      focused === wanted.from ||
-      focused?.getAttribute("data-improvement-card") === wanted.id ||
-      focused?.hasAttribute("data-improvement-list");
-    if (stayed && controller.snapshot().active === "main")
-      element.querySelector<HTMLElement>(focusable)?.focus();
-  };
-  const detailFailed = (element: HTMLParagraphElement | null) => {
-    if (element) wantDetail.current = null;
-  };
-  const cards = () =>
-    Array.from(host.current?.querySelectorAll<HTMLButtonElement>("[data-improvement-card]") ?? []);
-  const scrollToSection = (direction: 1 | -1) => {
-    const pane = detailPane.current;
-    if (!pane) return;
-    const top = pane.getBoundingClientRect().top;
-    const sections = Array.from(pane.querySelectorAll<HTMLElement>("[data-improvement-section]"));
-    const offsets = sections.map((section) => section.getBoundingClientRect().top - top);
-    const target =
-      direction === 1
-        ? offsets.find((offset) => offset > 1)
-        : offsets.reverse().find((offset) => offset < -1);
-    if (target !== undefined) pane.scrollBy?.({ top: target });
-  };
-  const openConversation = (conversationId: string, seq: number) =>
-    void controller.navigate(`/conversations/${encodeURIComponent(conversationId)}?seq=${seq}`);
-  const openFile = (path: string) =>
-    host.current?.ownerDocument
-      .getElementById(fileAnchor(path))
-      ?.scrollIntoView({ block: "start" });
-  const openCautions = () => {
-    const box = host.current?.querySelector<HTMLElement>("[data-improvement-cautions]");
-    box?.scrollIntoView({ block: "start" });
-    host.current?.querySelector<HTMLButtonElement>("[data-apply]")?.focus();
-  };
-  const openInput = (kind: "reject" | "regenerate") => {
-    if (!detail) return;
-    const shown = detail;
-    const focusButton = () =>
-      requestAnimationFrame(() =>
-        host.current?.querySelector<HTMLButtonElement>(`[data-open-input="${kind}"]`)?.focus(),
-      );
-    const reject = rejectInput;
-    controller.openPrompt({
-      label: kind === "reject" ? "却下の理由" : "直す点を書いて作り直す",
-      target:
-        kind === "reject" ? reject.target : "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す",
-      verb: kind === "reject" ? "却下する" : "作り直す",
-      allowEmpty: kind === "reject" && reject.allowEmpty,
-      ...(kind === "reject" ? { emptyMessage: "却下の理由を書いてください" } : {}),
-      discardOnClose: true,
-      escHint: "Esc 閉じる (書いた文は捨てる)",
-      async submit(text) {
-        if (kind === "reject") await api.reject(shown.id, text.trim() ? text : null);
-        else await api.regenerate(shown.id, text);
-        dropChecks([shown.id]);
-        updateLocal((current) => ({
-          ...current,
-          [shown.id]: kind === "reject" ? "rejected" : "regenerating",
-        }));
-        void store.reload();
-      },
-      close: focusButton,
-    });
-  };
-
-  const shownItem = (entry: ImprovementItem): ImprovementItem =>
-    detail?.id === entry.id ? { ...entry, state: detail.state, error: detail.error } : entry;
-  const toggle = (id: string) => {
-    const entry = items.find((candidate) => candidate.id === id);
-    if (!entry || batch.kind === "sending" || !canCheck(shownItem(entry), operated(id))) return;
-    const result = toggleCheck(checkedRef.current, entry);
-    if (result.error) controller.notify(result.error, "error");
-    else updateChecks(result.checks);
-  };
-
-  const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    const key = eventKey(event);
-    const target = event.target as HTMLElement;
-    const stop = () => {
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    if (batch.kind === "confirming") {
-      if (key === "y") {
-        stop();
-        dispatchBatch({ type: "send", items: checkedRef.current });
-        return;
-      }
-      if (key === "n" || key === "<Esc>" || key === "<C-[>") {
-        stop();
-        dispatchBatch({ type: "close", via: "answer" });
-        return;
-      }
-    }
-    if (confirm.kind === "confirming") {
-      if (key === "y") {
-        stop();
-        if (detail) dispatch({ type: "send", headCommit: detail.headCommit });
-        return;
-      }
-      if (key === "n" || key === "<Esc>" || key === "<C-[>") {
-        stop();
-        dispatch({ type: "close", focusLeft: false });
-        return;
-      }
-    }
-    const inList = !!target.closest("[data-improvement-list]");
-    if (inList && key === "x") {
-      stop();
-      const id = target.getAttribute("data-improvement-card");
-      if (id) toggle(id);
-      return;
-    }
-    const list = cards();
-    const index = list.findIndex((card) => card === target);
-    if (inList && (key === "j" || key === "<Down>" || key === "k" || key === "<Up>")) {
-      stop();
-      const step = key === "j" || key === "<Down>" ? 1 : -1;
-      const next = list[Math.max(0, Math.min(list.length - 1, index + step))];
-      next?.focus();
-      next?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    if (key === "l" && !target.closest("[data-improvement-detail]")) {
-      stop();
-      moveToDetail(selected, target);
-      return;
-    }
-    if (key === "h") {
-      stop();
-      wantDetail.current = null;
-      (list.find((card) => card.getAttribute("aria-current") === "true") ?? list[0])?.focus();
-      return;
-    }
-    if (target.closest("[data-improvement-detail]")) {
-      const pane = detailPane.current;
-      const half = (pane?.clientHeight ?? 0) / 2;
-      const scrolls: Record<string, () => void> = {
-        j: () => pane?.scrollBy?.({ top: 40 }),
-        "<Down>": () => pane?.scrollBy?.({ top: 40 }),
-        k: () => pane?.scrollBy?.({ top: -40 }),
-        "<Up>": () => pane?.scrollBy?.({ top: -40 }),
-        "<C-d>": () => pane?.scrollBy?.({ top: half }),
-        "<C-u>": () => pane?.scrollBy?.({ top: -half }),
-        G: () => pane?.scrollTo?.({ top: pane.scrollHeight }),
-        "}": () => scrollToSection(1),
-        "{": () => scrollToSection(-1),
-      };
-      if (key === "g") {
-        stop();
-        if (pendingG.current) pane?.scrollTo?.({ top: 0 });
-        pendingG.current = !pendingG.current;
-        return;
-      }
-      pendingG.current = false;
-      const scroll = key ? scrolls[key] : undefined;
-      if (scroll) {
-        stop();
-        scroll();
-        return;
-      }
-    }
-    if (key === "<Tab>" || key === "<S-Tab>" || key === "<CR>") return;
-    if ((key === "q" || key === "c") && controller.snapshot().prefix === controller.leader) {
-      stop();
-      controller.update({ prefix: "" });
-      controller.notify(noQuoteMessage, "error");
-      return;
-    }
-    controller.receiveItemKey(event.nativeEvent, "main", "improvements", {
-      visual: () => false,
-      exitVisual() {},
-      escape() {},
-      builtin: () => false,
-      openField: () => false,
-      editField: () => false,
-      stepField: () => false,
-      search: () => false,
-      endSearch() {},
-    });
-  };
-
-  const regenerating = !!(detail && local[detail.id] === "regenerating");
-  const operations = detail ? (
-    <section data-improvement-section className="mt-6">
-      <h3 className="text-[14px] font-bold">操作</h3>
-      {confirm.kind === "confirming" ? (
-        <div
-          role="alertdialog"
-          aria-label="確認"
-          className="mt-2 rounded-md bg-raised p-3"
-          onBlur={(event) => {
-            const left = !event.currentTarget.contains(event.relatedTarget);
-            if (left && (event.relatedTarget || event.currentTarget.ownerDocument.hasFocus()))
-              dispatch({ type: "close", focusLeft: true });
-          }}
-        >
-          <p className="text-[14px] font-bold [overflow-wrap:anywhere]">{confirmText(detail)}</p>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              className="rounded bg-accent px-3 py-1 text-[13px] text-white"
-              onClick={() => dispatch({ type: "send", headCommit: detail.headCommit })}
-            >
-              はい (y)
-            </button>
-            <button
-              type="button"
-              data-confirm-no
-              className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-              onClick={() => dispatch({ type: "close", focusLeft: false })}
-            >
-              いいえ (n)
-            </button>
-          </div>
-        </div>
-      ) : confirm.kind === "sending" ? (
-        <p role="status" className="mt-2 text-[13px] text-doing">
-          反映しています
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-apply
-            className="rounded bg-accent px-3 py-1 text-[13px] text-white"
-            onClick={() => dispatch({ type: "send", headCommit: detail.headCommit })}
-          >
-            反映する
-          </button>
-          <button
-            type="button"
-            data-open-input="reject"
-            className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-            onClick={() => openInput("reject")}
-          >
-            却下する
-          </button>
-          <button
-            type="button"
-            className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-            data-open-input="regenerate"
-            onClick={() => openInput("regenerate")}
-          >
-            直す点を書いて作り直す
-          </button>
-        </div>
-      )}
-      {confirm.kind === "sending" ? null : (
-        <p className="mt-2 text-[12px] text-muted">{operationNote(detail)}</p>
-      )}
-    </section>
-  ) : null;
-
-  const outcome = detail ? local[detail.id] : undefined;
-  const checkedItems = checked.flatMap((check) =>
-    items.filter((entry) => entry.id === check.id).map(shownItem),
-  );
-  return (
-    <section
-      aria-label={improvementsTitle}
-      className="@container flex min-h-0 min-w-0 flex-1 flex-col"
-    >
-      <h2 className="flex h-9 shrink-0 items-center gap-3 pl-4 text-sm font-bold">
-        {improvementsTitle}
-        <span className="ml-auto pr-2 text-xs font-medium whitespace-nowrap text-muted">
-          {keyHints[area]}
-        </span>
-      </h2>
+    <Frame title={improvementsTitle} side="main">
       <div
-        ref={attach}
-        className="flex min-h-0 flex-1"
-        onKeyDown={keydown}
-        onFocus={(event) => {
-          dispatchRef.current = dispatch;
-          if (controller.snapshot().active !== "main") controller.focus("main");
-          const focused = event.target.closest("[data-improvement-detail]") ? "detail" : "list";
-          setArea(focused);
-          place?.remember({ selected, area: focused });
-        }}
+        ref={rootRef}
+        className="flex min-h-0 flex-1 flex-col"
+        onKeyDownCapture={onKeyDownCapture}
+        onClickCapture={onClickCapture}
+        onKeyUp={updateCursor}
+        onMouseUp={updateCursor}
       >
-        <div
-          data-improvement-list
-          tabIndex={-1}
-          className="flex w-[21rem] shrink-0 flex-col bg-ground @max-[48rem]:w-[16rem]"
-        >
-          <div className="flex items-baseline gap-2 px-3 pt-2 text-[13px] font-bold">
-            レビューを待つ改善案
-            <span className="text-muted">{reviewCount(items)}</span>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-            {items.map((entry) => {
-              const shown = shownItem(entry);
-              return (
-                <Card
-                  key={entry.id}
-                  item={shown}
-                  selected={entry.id === selected}
-                  local={local[entry.id]}
-                  formatTime={formatTime}
-                  check={
-                    canCheck(shown, local[entry.id] !== undefined)
-                      ? {
-                          checked: checked.some((check) => check.id === entry.id),
-                          disabled: batch.kind === "sending",
-                          onToggle: () => {
-                            toggle(entry.id);
-                            host.current
-                              ?.querySelector<HTMLElement>(
-                                `[data-improvement-card="${CSS.escape(entry.id)}"]`,
-                              )
-                              ?.focus();
-                          },
-                        }
-                      : null
-                  }
-                  onChoose={() => choose(entry.id, true)}
-                />
-              );
-            })}
-            {snapshot.listError ? (
-              <p className="mt-2 text-[13px] text-wait">{snapshot.listError}</p>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-col gap-3 border-t border-line p-3 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-accent">
-            {checkedItems.length > 0 ? (
-              <CheckBand
-                items={checkedItems}
-                batch={batch}
-                onSend={() => dispatchBatch({ type: "send", items: checkedRef.current })}
-                onClose={(via) => dispatchBatch({ type: "close", via })}
-              />
-            ) : items.some((entry) => canCheck(shownItem(entry), local[entry.id] !== undefined)) ? (
-              <p className="text-[12px] leading-5 text-muted">{checkHint}</p>
-            ) : null}
-            <RoundBox store={store} api={api} controller={controller} formatTime={formatTime} />
-          </div>
-        </div>
-        <div
-          ref={detailPane}
-          data-improvement-detail
-          className="min-w-0 flex-1 overflow-y-auto px-5 py-3 [&_:is(button,a):focus-visible]:outline-2 [&_:is(button,a):focus-visible]:outline-offset-2 [&_:is(button,a):focus-visible]:outline-accent"
-        >
-          {snapshot.items !== null && items.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <p className="font-bold">レビューを待つ改善案はありません</p>
-              <p className="mt-1 max-w-[28rem] text-[13px] text-muted">
-                閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2
-                回見つかると、改善案になります。04:00
-                を待たずに作るときは、左下の「今すぐまとめる」を押します。
-              </p>
-            </div>
-          ) : detail ? (
-            <div key={detail.id} data-improvement-id={detail.id} ref={detailShown}>
-              <ImprovementBody
-                detail={outcome === "rejected" ? { ...detail, state: "rejected" } : detail}
-                regenerating={outcome === "rejected" ? false : regenerating}
-                stacked={false}
-                operations={outcome === "rejected" ? null : operations}
-                onOpenConversation={openConversation}
-                onOpenFile={openFile}
-                onCautions={openCautions}
-                onOpenImprovement={(id) => choose(id, true, true)}
-              />
-            </div>
-          ) : entry?.kind === "error" ? (
-            <p ref={detailFailed} className="text-[13px] text-wait">
-              {entry.message}
+        <HeaderBar
+          summary={summary}
+          round={round}
+          formatTime={formatTime}
+          roundSending={roundSending}
+          onRound={() => void onRound()}
+          adoptedCount={adoptedItems.length}
+          applyDisabled={adoptedItems.length === 0 || confirmState.status === "sending"}
+          onApply={() => dispatchConfirm({ type: "request", adoptedCount: adoptedItems.length })}
+          confirmStatus={confirmState.status}
+          onYes={() => dispatchConfirm({ type: "request", adoptedCount: adoptedItems.length })}
+          onNo={() => dispatchConfirm({ type: "close" })}
+          applyRef={applyButtonRef}
+          noRef={noButtonRef}
+          onConfirmBlur={(focusOutside) => dispatchConfirm({ type: "close", focusOutside })}
+          notice={confirmState.status === "sending" ? "反映しています" : notice}
+        />
+        {lastApply && !lastApplyHidden ? (
+          <LastApplyPanel
+            lastApply={lastApply}
+            adoptedCount={adoptedItems.length}
+            hidden={false}
+            onClose={closeFailurePanel}
+            onRetry={() => void sendRetry()}
+            retrySending={retrySending}
+            chatOpen={failureChatOpen}
+            onToggleChat={() => {
+              if (failureChatOpen) setFailureChatOpen(false);
+              else openFailureChat();
+            }}
+            failureReplying={failureReplying}
+            onReply={() => openComposer({ kind: "failure" })}
+            diffFixed={diffFixed}
+          />
+        ) : null}
+        <ConflictPanel items={conflictItems} />
+        <div className="relative z-0 min-h-0 flex-1 overflow-hidden">
+          {snapshot.data === null ? (
+            <p className="p-4 text-[13px] text-muted">
+              {snapshot.error ? snapshot.error : "読み込み中"}
             </p>
-          ) : null}
+          ) : (
+            <BufferControllerContext value={controller}>
+              <Buffer
+                side="main"
+                viewName="improvements"
+                posKey="/improvements:main"
+                lines={buffer.lines}
+                display={searchHighlight}
+                restorePosition
+                onReady={(handle) => {
+                  bufferHandle.current = handle;
+                  const pending = pendingLineId.current;
+                  if (pending) {
+                    const index = buffer.lines.findIndex((line) => line.id === pending);
+                    if (index >= 0) {
+                      pendingLineId.current = null;
+                      handle.jumpTo(index, { remember: false });
+                      setCursorLine(index);
+                    }
+                  }
+                  updateCursor();
+                }}
+              />
+            </BufferControllerContext>
+          )}
         </div>
+        {showSearch ? (
+          <div className="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-4 py-1 text-[13px]">
+            <span className="text-muted">/</span>
+            <input
+              ref={searchInputRef}
+              aria-label="検索"
+              className="min-w-0 flex-1 bg-transparent font-mono outline-none"
+              value={searchQuery}
+              onChange={(event) => {
+                if (searchOpen) onSearchChange(event.target.value);
+                else setSearchTerm(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  confirmSearch();
+                } else if (event.key === "Escape" || (event.ctrlKey && event.key === "[")) {
+                  event.preventDefault();
+                  cancelSearch();
+                }
+              }}
+            />
+            <span className="whitespace-nowrap text-muted tabular-nums">
+              {matches.length === 0
+                ? "0 件"
+                : `${currentMatchIndex >= 0 ? currentMatchIndex + 1 : 1}/${matches.length}`}
+            </span>
+            <span className="whitespace-nowrap text-muted">Enter 確定　Esc やめる</span>
+          </div>
+        ) : null}
+        <ItemActionBar
+          item={currentEntry?.item ?? null}
+          onAdopt={() => {
+            if (currentEntry) void openAdopt(currentEntry.improvement, currentEntry.item);
+          }}
+          onReject={() => {
+            if (currentEntry) openComposer({ kind: "reject", itemId: currentEntry.item.id });
+          }}
+          onReply={() => {
+            if (currentEntry)
+              openComposer({
+                kind: "reply",
+                itemId: currentEntry.item.id,
+                improvementId: currentEntry.improvement.id,
+              });
+          }}
+          replyingPrompt={composer?.kind === "reply"}
+        />
       </div>
-    </section>
+    </Frame>
   );
 }
 
@@ -918,32 +859,19 @@ export function loadImprovementsScreen({
   formatTime,
   id,
   place,
-  checks,
 }: {
   controller: BufferController;
   api: ImprovementsApi;
   subscribe: Parameters<typeof createImprovementsStore>[0]["subscribe"];
   formatTime: (at: number) => string;
   id: string | undefined;
-  place: NonNullable<Props["place"]>;
-  checks?: Props["checks"];
-}): Promise<ReadyScreen> {
-  const store = createImprovementsStore({
-    api,
-    subscribe,
-    settings: api.settings,
-    selected: id ?? place.read()?.selected ?? null,
-    listedOnly: !id,
-    autoSelect: true,
-    missing: () => {
-      if (id) {
-        controller.notify("改善案が見つかりません", "error");
-        controller.replaceViewUrl("/improvements");
-      }
-      return store.select(store.snapshot().items?.[0]?.id ?? null);
-    },
-  });
-  return store.open().then(() => ({
+  place: {
+    read: () => ImprovementsPlace | null;
+    remember: (place: ImprovementsPlace) => void;
+  };
+}) {
+  const store = createImprovementsStore({ api, subscribe });
+  return Promise.resolve<ReadyScreen>({
     kind: "ready",
     title: improvementsTitle,
     fullWindow: true,
@@ -953,9 +881,9 @@ export function loadImprovementsScreen({
         store={store}
         api={api}
         formatTime={formatTime}
+        id={id}
         place={place}
-        checks={checks}
       />
     ),
-  }));
+  });
 }
