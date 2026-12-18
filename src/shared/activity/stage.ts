@@ -1,11 +1,13 @@
 export type ActivityEvent = { type: string; payload: unknown; createdAt: number };
-export const conversationStages = [
+export const reportedConversationStages = [
   "reply",
   "design",
   "design_review",
   "implement",
   "impl_review",
 ] as const;
+export type ReportedConversationStage = (typeof reportedConversationStages)[number];
+export const conversationStages = [...reportedConversationStages, "design_completed"] as const;
 export type ConversationStage = (typeof conversationStages)[number];
 export const conversationStageEventStages = [...conversationStages, "pr", "merged"] as const;
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
@@ -21,6 +23,7 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
   design_review: "設計レビュー",
   implement: "実装",
   impl_review: "実装レビュー",
+  design_completed: "設計完了",
   pr: "PR",
   merged: "merge 済み",
 };
@@ -110,7 +113,7 @@ export function shouldWriteReportedStage(input: {
     closedAt: number | null;
     stageChangedAt: number | null;
   };
-  reported: ConversationStage;
+  reported: ReportedConversationStage;
   pullRequests: readonly StagePullRequest[];
 }): boolean {
   const { current, reported, pullRequests } = input;

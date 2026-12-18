@@ -90,6 +90,8 @@ export function evaluateConversation(
     !closed && counted.length > 0 && counted.every((pr) => pr.state === "merged")
       ? Math.max(...counted.map((pr) => pr.mergedAt ?? 0))
       : null;
+  const designCompletedAt =
+    !closed && decided.stage === "design_completed" ? conversation.stageChangedAt : null;
   let activity: InboxRow["activity"] = null;
   const waiting = placement?.reason === "background_waiting";
   if ((placement?.reason === "working" || waiting) && decided !== null) {
@@ -149,6 +151,7 @@ export function evaluateConversation(
       unread,
       lastActivityAt,
       closedAt: closed ? conversation.closedAt : null,
+      designCompletedAt,
       mergedAt,
       threadAnswers,
       activity,

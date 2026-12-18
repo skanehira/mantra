@@ -118,6 +118,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     unread: false,
     lastActivityAt: 100,
     closedAt: null,
+    designCompletedAt: null,
     mergedAt: null,
     threadAnswers: 0,
     activity: null,

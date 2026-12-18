@@ -98,6 +98,7 @@ async function fixture() {
       log: () => {},
       withdraw: async () => {},
       changed: () => {},
+      conversationChanged: () => {},
     }),
   });
   cleanups.push(async () => {

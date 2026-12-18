@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [home, originalAgentScript] = process.argv.slice(2);
@@ -114,4 +115,61 @@ agent.rules.push(
     ],
   },
 );
+const handoffRepo = join(root, "handoff-repo");
+rmSync(handoffRepo, { recursive: true, force: true });
+mkdirSync(join(handoffRepo, "docs", "design"), { recursive: true });
+writeFileSync(
+  join(handoffRepo, "docs", "design", "booking.md"),
+  "# 予約の取消期限\n\n予約開始の 24 時間前まで取り消せる。\n",
+);
+execFileSync("git", ["init", "-q", "-b", "main", handoffRepo]);
+execFileSync("git", ["-C", handoffRepo, "add", "docs/design/booking.md"]);
+execFileSync("git", [
+  "-C",
+  handoffRepo,
+  "-c",
+  "user.name=E2E",
+  "-c",
+  "user.email=e2e@example.invalid",
+  "-c",
+  "commit.gpgsign=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+  "commit",
+  "-qm",
+  "設計",
+]);
+const handoffBase = execFileSync("git", ["-C", handoffRepo, "rev-parse", "HEAD"], {
+  encoding: "utf8",
+}).trim();
+const handoffPrompt =
+  "予約の取消期限を設計して。実装スキルは api-build を使ってください。承認します。";
+agent.rules.push(
+  {
+    match: "^予約の取消期限を設計して",
+    steps: [
+      {
+        tool: "mcp__sukuna__complete_design",
+        input: {
+          mode: "implement",
+          approval_seq: 1,
+          skill: "api-build",
+          skill_source: { seq: 1 },
+          subject: "予約の取消期限",
+          base_commit: handoffBase,
+          documents: ["docs/design/booking.md"],
+          requirements: "予約開始の 24 時間前まで取り消せる",
+          instructions: "期限を過ぎた場合もテストする",
+        },
+      },
+      { text: "設計書を反映し、実装を新しい会話に依頼しました。" },
+      { end: "success" },
+    ],
+  },
+  {
+    match: "^予約の取消期限を実装してください",
+    steps: [{ text: "設計書を確認しました。" }, { end: "success" }],
+  },
+);
+export const handoffDesignPrompt = handoffPrompt;
 writeFileSync(join(root, "agent.json"), JSON.stringify(agent));

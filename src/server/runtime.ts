@@ -317,6 +317,10 @@ export function getLifecycleDependencies(): LifecycleDependencies {
       if (parentId) hub.conversationParts(parentId, ["stock", "threads"]);
       hub.inbox(ids, [projectId]);
     },
+    conversationChanged: (ids) =>
+      ids.forEach((id) =>
+        getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
+      ),
   });
   return lifecycleDependencies;
 }

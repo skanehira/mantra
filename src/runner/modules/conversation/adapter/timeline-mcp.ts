@@ -9,7 +9,7 @@ export const importMcpName = "sukuna_import";
 type RelayName = typeof timelineMcpName | typeof importMcpName | "sukuna";
 export const timelineMcpTokenKey = "SUKUNA_TIMELINE_TOKEN";
 export const isSessionMcpTool = (name: string) =>
-  isTimelineTool(name) || historyToolSchema(name) !== undefined;
+  isTimelineTool(name) || historyToolSchema(name) !== undefined || name === "complete_design";
 
 type RelayConfig = {
   command: string;

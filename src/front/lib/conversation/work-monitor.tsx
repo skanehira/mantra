@@ -195,7 +195,7 @@ export class WorkMonitor {
   receive(message: ServerMessage): void {
     if (
       (message.type === "changed" &&
-        message.payload.parts?.includes("timeline") &&
+        (message.payload.parts?.includes("timeline") || message.payload.parts?.length === 0) &&
         this.visible()) ||
       (message.type === "changed" && message.payload.parts?.includes("stage")) ||
       (message.type === "state" &&

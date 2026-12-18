@@ -389,3 +389,16 @@ it("会話の既読が進むと、一覧の購読に会話とプロジェクト�
     },
   ]);
 });
+
+it("ランナーとつなぎ直したときは、会話の購読者へ詳細を取り直す空の parts の changed を送る", () => {
+  conversation("c1", 2);
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "conversation:c1", after: 2 });
+  c.sent.length = 0;
+  hub.connection(true);
+  expect(c.sent.filter((message) => message.topic === "conversation:c1")).toEqual([
+    { topic: "conversation:c1", seq: 2, type: "changed", payload: { parts: [] } },
+  ]);
+});

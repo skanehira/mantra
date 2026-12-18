@@ -8,6 +8,7 @@ import type { LineInfo, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
 import { shownQuoteLines, type SentQuoteRange } from "../stock/sent-quotes";
 import type { Event } from "./types";
+import { relatedLinkPrefix } from "./related";
 
 const RESULT_HEAD = "  ⎿  ";
 const RESULT_INDENT = "     ";
@@ -207,6 +208,7 @@ export function groupedLines<B extends { event: Event; lines: LineInfo[] }>(
   toggle: (seq: number) => void,
 ): GroupedBlock<B>[] {
   const placed: GroupedBlock<B>[] = blocks.map((block) => ({ lines: block.lines, head: null }));
+  const isRelated = (line: LineInfo) => line.id?.startsWith(relatedLinkPrefix) === true;
   for (const group of toolGroups(blocks, unreadSeq)) {
     const members = blocks.slice(group.from, group.to);
     const head = members[0];
@@ -220,10 +222,17 @@ export function groupedLines<B extends { event: Event; lines: LineInfo[] }>(
       ),
       open: () => toggle(seq),
     };
+    const extras = members.flatMap((block) => block.lines.filter(isRelated));
     members.forEach((block, offset) => {
+      const lines = block.lines.filter((line) => !isRelated(line));
       placed[group.from + offset] = {
         head,
-        lines: block === head ? [summary, ...(open ? block.lines : [])] : open ? block.lines : [],
+        lines:
+          block === head
+            ? [summary, ...(open ? lines : []), ...(!open || members.length === 1 ? extras : [])]
+            : open
+              ? [...lines, ...(offset === members.length - 1 ? extras : [])]
+              : [],
       };
     });
   }
@@ -464,6 +473,8 @@ export function eventLines(
       if (origin === "flow") return [line("separator", "自動フローが指示を送りました")];
       if (origin === "finish_proposal") return [line("separator", "確定事項の案を求めました")];
       if (origin === "question_rewrite") return [line("separator", "質問の書き直しを頼みました")];
+      if (origin === "implementation")
+        return [line("speaker", "sukuna"), ...(text === "" ? [] : body(text))];
       return [
         line("speaker", "あなた"),
         ...(text === "" ? [] : body(text).map((line): LineInfo => ({ ...line, markdown: true }))),

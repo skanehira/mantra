@@ -37,6 +37,7 @@ export function createLifecycleSearchFixture() {
       now: () => 100_000,
       withdraw: async () => {},
       changed: () => {},
+      conversationChanged: () => {},
     }),
   });
   return {

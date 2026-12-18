@@ -80,6 +80,7 @@ export type LineInfo = {
   colDef?: string;
   id?: string;
   target?: OpenTarget;
+  link?: true;
   open?: () => void | Promise<void>;
   disclosure?: boolean;
   cursor?: true;

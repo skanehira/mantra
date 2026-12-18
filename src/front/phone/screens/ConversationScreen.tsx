@@ -35,6 +35,7 @@ import {
   type ConversationLine,
 } from "../../lib/conversation/lines";
 import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
+import { relatedTargets } from "../../lib/conversation/related";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { reportTime } from "../../lib/timeline-lines";
@@ -1270,6 +1271,15 @@ function EventView({
   if (lines.length === 0) return null;
   if (lines[0].kind === "separator")
     return <Separator text={lines[0].text} eventType={event.type} />;
+  if (lines[0].kind === "speaker" && lines[0].text === "sukuna") {
+    const body = lines.slice(1).map((line) => line.text);
+    return (
+      <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="sukuna" at={event.createdAt} now={now} />
+        <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">{body.join("\n")}</p>
+      </div>
+    );
+  }
   if (lines[0].kind === "speaker") {
     const body = lines.slice(1);
     const images = body.flatMap((line) => (line.image ? [line.image] : []));
@@ -1814,6 +1824,7 @@ function Timeline({
   const items = eventItems(store.events).filter(
     (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
   );
+  const related = relatedTargets(data.relatedConversations ?? [], store.events);
   const reply = useMarkdownDocument(store.reply);
   const after = store.events.findLast(endsPartialReply)?.seq ?? 0;
   const [partial, setPartial] = useState<{ after: number; states: FoldStates }>();
@@ -1880,52 +1891,68 @@ function Timeline({
             item.events.some((event) => event.seq === focusSeq) &&
             (!expanded.has(itemKey(item)) || entry.lines.some((line) => line.seq === focusSeq));
           return (
-            <div
-              key={itemKey(item)}
-              ref={
-                (index === focusIndex && !inner) || (!unread && seq !== null && scrollTo === seq)
-                  ? conversation.scrollOnce
-                  : undefined
-              }
-              className={arrival && index === focusIndex && !inner ? "quote-arrival" : undefined}
-            >
-              {unread ? (
-                <div
-                  ref={scrollTo === "unread" ? conversation.scrollOnce : undefined}
-                  className="mx-4 my-2 border-t border-accent pt-1 text-center text-xs font-bold text-accent select-none"
-                >
-                  ここから未読
-                </div>
-              ) : null}
-              {item.kind === "tools" ? (
-                <ToolGroup
-                  prepared={entry}
-                  quoting={quoting}
-                  id={store.id}
-                  cwd={data.conversation.cwd}
-                  arrival={
-                    inner && focusSeq !== null
-                      ? { seq: focusSeq, scroll: conversation.scrollOnce }
-                      : null
-                  }
-                  onOpenImages={onOpenImages}
-                />
-              ) : (
-                <EventView
-                  initialFolds={seq !== null && seq === confirmed ? partial?.states : undefined}
-                  prepared={entry as EventPrepared}
-                  quoting={quoting}
-                  conversation={conversation}
-                  now={now}
-                  answered={answered}
-                  retiredPermissions={retiredPermissions}
-                  firstUnread={item.event.seq === hintSeq}
-                  onOpenImages={onOpenImages}
-                  sent={stockState.items.filter((sent) => sent.sentSeq === item.event.seq)}
-                  openQuote={(sent, seq) => openSentQuote(navigation, sent, seq)}
-                />
+            <Fragment key={itemKey(item)}>
+              <div
+                ref={
+                  (index === focusIndex && !inner) || (!unread && seq !== null && scrollTo === seq)
+                    ? conversation.scrollOnce
+                    : undefined
+                }
+                className={arrival && index === focusIndex && !inner ? "quote-arrival" : undefined}
+              >
+                {unread ? (
+                  <div
+                    ref={scrollTo === "unread" ? conversation.scrollOnce : undefined}
+                    className="mx-4 my-2 border-t border-accent pt-1 text-center text-xs font-bold text-accent select-none"
+                  >
+                    ここから未読
+                  </div>
+                ) : null}
+                {item.kind === "tools" ? (
+                  <ToolGroup
+                    prepared={entry}
+                    quoting={quoting}
+                    id={store.id}
+                    cwd={data.conversation.cwd}
+                    arrival={
+                      inner && focusSeq !== null
+                        ? { seq: focusSeq, scroll: conversation.scrollOnce }
+                        : null
+                    }
+                    onOpenImages={onOpenImages}
+                  />
+                ) : (
+                  <EventView
+                    initialFolds={seq !== null && seq === confirmed ? partial?.states : undefined}
+                    prepared={entry as EventPrepared}
+                    quoting={quoting}
+                    conversation={conversation}
+                    now={now}
+                    answered={answered}
+                    retiredPermissions={retiredPermissions}
+                    firstUnread={item.event.seq === hintSeq}
+                    onOpenImages={onOpenImages}
+                    sent={stockState.items.filter((sent) => sent.sentSeq === item.event.seq)}
+                    openQuote={(sent, seq) => openSentQuote(navigation, sent, seq)}
+                  />
+                )}
+              </div>
+              {(item.kind === "event"
+                ? [item.event.seq]
+                : item.events.map((event) => event.seq)
+              ).flatMap((seq) =>
+                (related.get(seq) ?? []).map((line) => (
+                  <button
+                    key={line.id}
+                    type="button"
+                    className="block min-h-11 px-4 py-1 text-left text-[15px] font-medium text-accent underline underline-offset-4 [overflow-wrap:anywhere]"
+                    onClick={() => line.target && navigation.open(line.target.url)}
+                  >
+                    {line.text}
+                  </button>
+                )),
               )}
-            </div>
+            </Fragment>
           );
         })}
       </div>
@@ -2056,6 +2083,12 @@ function ConversationView({
   const data = store.state.data!;
   const heading = title(data);
   const working = store.working();
+  const decisionPending =
+    ["waiting_answer", "waiting_permission", "failed", "usage_limited"].includes(
+      data.conversation.runState,
+    ) ||
+    (data.conversation.runState === "stopped" && data.conversation.stopReason === "restarted");
+  const designCompleted = data.currentStage === "design_completed" && !decisionPending;
   const fresh =
     data.conversation.kind === "chat" &&
     !store.events.some((event) => event.type === "user_message");
@@ -2189,6 +2222,9 @@ function ConversationView({
                 onBack={navigation.back}
                 actions={
                   <>
+                    {designCompleted ? (
+                      <span className="shrink-0 text-xs font-bold text-done">設計完了</span>
+                    ) : null}
                     <span className="min-w-0 max-w-[40%] text-center text-xs text-muted [overflow-wrap:anywhere]">
                       {destinationName(data.conversation.agent, data.conversation.apiProvider)}
                     </span>

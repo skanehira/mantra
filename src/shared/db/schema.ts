@@ -171,6 +171,34 @@ export const conversationStageEvents = sqliteTable(
   (table) => [primaryKey({ columns: [table.conversationId, table.seq] })],
 );
 
+export const designCompletions = sqliteTable(
+  "design_completions",
+  {
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    approvalSeq: integer("approval_seq").notNull(),
+    requestHash: text("request_hash").notNull(),
+    mode: text("mode").$type<"design_only" | "implement">().notNull(),
+    baseCommit: text("base_commit"),
+    worktreeId: text("worktree_id"),
+    creation: text("creation", { mode: "json" }).$type<{
+      directory: string;
+      startCommit: string;
+      lockReason?: string;
+      checkout?: string;
+    }>(),
+    targetId: text("target_id"),
+    sourceSeq: integer("source_seq"),
+    completedAt: integer("completed_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sourceId, table.approvalSeq] }),
+    uniqueIndex("design_completions_worktree_id_unique").on(table.worktreeId),
+    uniqueIndex("design_completions_target_id_unique").on(table.targetId),
+  ],
+);
+
 export const cliSessionImports = sqliteTable(
   "cli_session_imports",
   {

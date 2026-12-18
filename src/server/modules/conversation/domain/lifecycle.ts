@@ -60,6 +60,7 @@ export interface LifecycleRepository {
   pendingWithdrawal(id: string, at: number): string[] | undefined;
   completeWithdrawal(id: string, at: number): void;
   delete(ids: string[]): void;
+  relatedConversationIds(ids: string[]): string[];
 }
 
 export type WithdrawalTarget =
@@ -84,6 +85,7 @@ export interface LifecycleDependencies {
   withdraw(target: WithdrawalTarget): Promise<void>;
   removeImages(id: string): Promise<void>;
   changed(projectId: string, conversationIds: string[], parentId?: string): void;
+  conversationChanged(conversationIds: string[]): void;
   logWithdrawalFailure(id: string, error: unknown): void;
   now(): number;
   serial<T>(id: string, run: () => Promise<T>): Promise<T>;

@@ -10,6 +10,7 @@ import type {
   ConversationMessage,
   BackgroundWaitView,
   ConversationQueueItem,
+  RelatedConversation,
   SendConversationAnswers,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
@@ -47,6 +48,8 @@ export type Conversation = {
 };
 export type Snapshot = {
   conversation: Conversation;
+  currentStage?: string | null;
+  relatedConversations?: RelatedConversation[];
   draft: Draft | null;
   queue: QueueItem[];
   pendingAnswers: { questionSeq: number; answers: Answers } | null;

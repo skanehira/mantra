@@ -176,6 +176,18 @@ const expectedColumns: Record<string, string[]> = {
     "cwd",
     "message_ids",
   ],
+  design_completions: [
+    "source_id",
+    "approval_seq",
+    "request_hash",
+    "mode",
+    "base_commit",
+    "worktree_id",
+    "creation",
+    "target_id",
+    "source_seq",
+    "completed_at",
+  ],
   cli_session_imports: [
     "id",
     "project_id",

@@ -1405,7 +1405,9 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
     };
     const changed = () =>
       watching.filter(
-        (message) => message.type === "changed" && message.payload.parts?.includes("timeline"),
+        (message) =>
+          message.type === "changed" &&
+          (message.payload.parts?.includes("timeline") || message.payload.parts?.length === 0),
       );
     watch(watching);
     link.start();
@@ -1453,7 +1455,7 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
       topic,
       type: "changed",
       seq: beforeSecondReport,
-      payload: { parts: ["timeline"] },
+      payload: { parts: [] },
     };
     await expect
       .poll(() => ({ watching: changed(), resubscribed }))

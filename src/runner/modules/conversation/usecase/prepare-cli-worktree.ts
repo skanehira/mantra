@@ -13,6 +13,44 @@ import type {
 } from "./import-cli-session";
 import { freeRestoredBranch } from "./restore-worktree";
 
+export type PreparedWorktreeCreation = {
+  directory: string;
+  startCommit: string;
+  lockReason?: string;
+  checkout?: string;
+};
+
+export function worktreeCreationMatches(input: {
+  creation: PreparedWorktreeCreation | null;
+  directoryIdentity: string | null;
+  branch: string | null;
+  expectedBranch: string;
+  head: string | null;
+  locked: string | null;
+  creationComplete: boolean;
+  checkoutIdentity: string | null;
+}): boolean {
+  const {
+    creation,
+    directoryIdentity,
+    branch,
+    expectedBranch,
+    head,
+    locked,
+    creationComplete,
+    checkoutIdentity,
+  } = input;
+  if (!creation || directoryIdentity !== creation.directory) return false;
+  if (creation.checkout) return checkoutIdentity !== null && checkoutIdentity === creation.checkout;
+  if (!creation.lockReason) return false;
+  return (
+    branch === expectedBranch &&
+    head === creation.startCommit &&
+    (locked ?? "").trim() === creation.lockReason &&
+    creationComplete
+  );
+}
+
 export class CliWorktreePreparationFailed extends Error {}
 
 type Dependencies = {

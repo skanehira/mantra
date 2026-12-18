@@ -233,6 +233,7 @@ async function fixture(
       worktrees,
       now: clock.now,
       changed: () => {},
+      conversationChanged: () => {},
       withdraw: async () => {},
       log: () => {},
     }),

@@ -18,7 +18,11 @@ import {
   type CliHistoryPort,
   type CliSessionMetadata,
 } from "./cli-history-port";
-import { CliWorktreePreparationFailed, prepareCliWorktree } from "./prepare-cli-worktree";
+import {
+  CliWorktreePreparationFailed,
+  prepareCliWorktree,
+  worktreeCreationMatches,
+} from "./prepare-cli-worktree";
 import type { RestoreWorktreeGit } from "./restore-worktree";
 
 export type CliImportKey = { projectId: string; agent: FixedAgent; sourceSessionId: string };
@@ -430,18 +434,23 @@ export class CliSessionImports {
 
   private preparedCheckout(record: PreparedCliWorktree, checkout: Checkout | null) {
     const { creation } = record;
-    if (
-      !checkout ||
-      !creation?.lockReason ||
-      this.deps.directoryIdentity(checkout.root) !== creation.directory
-    )
-      return null;
-    if (creation.checkout)
-      return checkout.identity === creation.checkout ? checkout.identity : null;
-    return checkout.locked === creation.lockReason &&
-      checkout.branch === record.branch &&
-      checkout.head === creation.startCommit &&
-      this.deps.git.worktreeCreationComplete(checkout.root, checkout.identity, creation.lockReason)
+    if (!checkout) return null;
+    return worktreeCreationMatches({
+      creation,
+      directoryIdentity: this.deps.directoryIdentity(checkout.root),
+      branch: checkout.branch,
+      expectedBranch: record.branch,
+      head: checkout.head ?? null,
+      locked: checkout.locked ?? null,
+      creationComplete:
+        !!creation?.lockReason &&
+        this.deps.git.worktreeCreationComplete(
+          checkout.root,
+          checkout.identity,
+          creation.lockReason,
+        ),
+      checkoutIdentity: checkout.identity,
+    })
       ? checkout.identity
       : null;
   }

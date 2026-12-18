@@ -5924,3 +5924,117 @@ it("同じ会話を開き直すと記録番号を指定したキーでその差�
   await f.controller.run("conversation.diff.2", answerContext);
   expect(f.session.bodyLines().at(-1)?.text).toBe("26 +line26");
 });
+
+describe("設計と実装の会話のリンクの行", () => {
+  const base = (seq: number, type: string, payload: unknown): Event =>
+    ({ seq, createdAt: seq, type, payload }) as Event;
+  const turnEnd = (seq: number) =>
+    base(seq, "turn_end", {
+      subtype: "success",
+      usage: {
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+      duration_ms: 0,
+      permission_denials: 0,
+    });
+
+  it("設計側では完了を知らせた番の末尾に実装先へのリンクを出し、改題すると題名が替わり、削除すると消える", async () => {
+    const f = fixture();
+    f.events.splice(0, f.events.length);
+    f.data.conversation.lastSeq = 4;
+    f.events.push(
+      base(1, "user_message", { text: "設計して", images: [], origin: "developer" }),
+      base(2, "assistant_text", { text: "設計案です", parent_tool_use_id: null }),
+      base(3, "tool_use", {
+        tool_use_id: "t",
+        name: "mcp__sukuna__complete_design",
+        input: {},
+        parent_tool_use_id: null,
+      }),
+      turnEnd(4),
+    );
+    f.data.relatedConversations = [
+      { direction: "implementation", id: "impl1", title: "実装 · 予約の取消期限", anchorSeq: 3 },
+    ];
+    await f.session.load();
+    expect(f.lines().at(-1)).toEqual({
+      kind: "note",
+      text: "実装の会話へ　実装 · 予約の取消期限",
+      id: "related:implementation:impl1",
+      target: { url: "/conversations/impl1" },
+      link: true,
+      noQuote: true,
+    });
+    f.data.relatedConversations = [
+      { direction: "implementation", id: "impl1", title: "実装 · 新しい題名", anchorSeq: 3 },
+    ];
+    await f.session.refresh();
+    expect(
+      f
+        .lines()
+        .filter((line) => line.id?.startsWith("related:"))
+        .map((line) => line.text),
+    ).toEqual(["実装の会話へ　実装 · 新しい題名"]);
+    f.data.relatedConversations = [];
+    await f.session.refresh();
+    expect(f.lines().filter((line) => line.id?.startsWith("related:"))).toEqual([]);
+  });
+
+  it("実装側では最初の依頼のすぐ下に設計元へのリンクを出し、AI の返事より前に置く", async () => {
+    const f = fixture();
+    f.events.splice(0, f.events.length);
+    f.data.conversation.lastSeq = 2;
+    f.events.push(
+      base(1, "user_message", {
+        text: "予約の取消期限を実装してください。\n設計書　docs/design/booking.md",
+        images: [],
+        origin: "implementation",
+      }),
+      base(2, "assistant_text", { text: "設計書を確認しました。", parent_tool_use_id: null }),
+    );
+    f.data.relatedConversations = [
+      { direction: "design", id: "design1", title: "予約の取消期限の設計", anchorSeq: 1 },
+    ];
+    await f.session.load();
+    expect(f.shown()).toEqual([
+      "sukuna",
+      "予約の取消期限を実装してください。",
+      "設計書　docs/design/booking.md",
+      "設計の会話へ　予約の取消期限の設計",
+      "AI",
+      "設計書を確認しました。",
+    ]);
+  });
+
+  it("番が続いているあいだは本文の末尾に置き、番が終わるとその番の末尾に移る", async () => {
+    const f = fixture();
+    f.events.splice(0, f.events.length);
+    f.data.conversation.lastSeq = 2;
+    f.events.push(
+      base(1, "assistant_text", { text: "設計案です", parent_tool_use_id: null }),
+      base(2, "tool_use", {
+        tool_use_id: "t",
+        name: "mcp__sukuna__complete_design",
+        input: {},
+        parent_tool_use_id: null,
+      }),
+    );
+    f.data.relatedConversations = [
+      { direction: "implementation", id: "impl1", title: "実装 · 予約", anchorSeq: 2 },
+    ];
+    await f.session.load();
+    expect(f.lines().at(-1)?.text).toBe("実装の会話へ　実装 · 予約");
+    f.session.receiveEvent(
+      base(3, "assistant_text", { text: "依頼しました", parent_tool_use_id: null }),
+    );
+    expect(f.lines().at(-1)?.text).toBe("実装の会話へ　実装 · 予約");
+    f.session.receiveEvent(turnEnd(4));
+    expect(f.lines().at(-1)?.text).toBe("実装の会話へ　実装 · 予約");
+    expect(f.lines().findIndex((line) => line.id?.startsWith("related:"))).toBeGreaterThan(
+      f.lines().findIndex((line) => line.text === "依頼しました"),
+    );
+  });
+});

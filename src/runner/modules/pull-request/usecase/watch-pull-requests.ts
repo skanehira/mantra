@@ -2,7 +2,7 @@ import {
   decideConversationStage,
   nextStageEvent,
   shouldWriteReportedStage,
-  type ConversationStage,
+  type ReportedConversationStage,
 } from "../../../../shared/activity/stage";
 import { farthestPullRequest } from "../../../../shared/pull-request/pr-stage";
 import type { GhPullRequests, PullRequestStore, StoredPullRequestRow } from "../domain/ports";
@@ -18,7 +18,10 @@ export type WatchPullRequestsDependencies = {
 
 export type WatchPullRequests = {
   reportPullRequest(input: { conversationId: string; url: string; number: number }): void;
-  reportConversationStage(input: { conversationId: string; stage: ConversationStage }): boolean;
+  reportConversationStage(input: {
+    conversationId: string;
+    stage: ReportedConversationStage;
+  }): boolean;
   turnEnded(conversationId: string): Promise<void>;
   poll(): Promise<void>;
   start(): void;

@@ -180,8 +180,16 @@ export type PublicConversation = {
   closedAt: number | null;
 };
 
+export type RelatedConversation = {
+  direction: "design" | "implementation";
+  id: string;
+  title: string;
+  anchorSeq: number;
+};
 export type ConversationSnapshot = {
   conversation: PublicConversation;
+  currentStage: import("../activity/stage").ConversationStageEventStage | null;
+  relatedConversations: RelatedConversation[];
   agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
   draft: ConversationDraft | null;
   queue: ConversationQueueItem[];

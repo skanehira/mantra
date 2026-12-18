@@ -17,6 +17,10 @@ import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapte
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
+import { implementationInstructions } from "./modules/conversation/domain/implementation-request";
+import { registerImplementationTool } from "./modules/conversation/adapter/implementation-tool";
+import { createImplementationStore } from "./modules/conversation/adapter/implementation-store";
+import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
 import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
 import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
 import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
@@ -342,6 +346,7 @@ export async function startRunnerApp(options: {
     });
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
+    runtime.runOptions.registerInstructions(implementationInstructions);
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
     runtime.runOptions.registerInstructions((_conversation, current) =>
@@ -481,6 +486,22 @@ export async function startRunnerApp(options: {
     registerStageTool(runtime.tools, {
       report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
+    });
+    const implementationStore = createImplementationStore(database.sqlite);
+    registerImplementationTool(runtime.tools, {
+      runtime,
+      store: implementationStore,
+      git: git.implementation ?? createImplementationGit(createGitCli()),
+      activity: restoringActivity,
+      now: () => clock.now(),
+      id: ulid,
+      fetchDeadline,
+      directoryIdentity: physicalDirectory,
+      reserveDirectory: reserveWorktreeDirectory,
+      withDirectory: withWorktreeDirectory,
+      removeEmptyDirectory: removeEmptyOwnedWorktreeDirectory,
+      checkoutIdentity,
+      isActiveExecution: (id) => runtime.activeTurnSeq(id) !== undefined,
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
     registerAskTool(runtime.tools);

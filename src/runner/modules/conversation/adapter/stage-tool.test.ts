@@ -77,15 +77,18 @@ describe("会話の工程を知らせるツール", () => {
     },
   );
 
-  it("範囲の外の工程は受け付けず、工程を変えない", async () => {
-    const f = fixture(null);
-    expect(await f.report("triage")).toEqual({
-      text: "工程は reply・design・design_review・implement・impl_review のどれかを指定してください",
-      isError: true,
-    });
-    expect(f.saved()).toEqual({ stage: null, changedAt: null });
-    expect(f.changed).toEqual([]);
-  });
+  it.each(["triage", "design_completed"] as const)(
+    "範囲の外の工程 %s は受け付けず、工程を変えない",
+    async (stage) => {
+      const f = fixture(null);
+      expect(await f.report(stage)).toEqual({
+        text: "工程は reply・design・design_review・implement・impl_review のどれかを指定してください",
+        isError: true,
+      });
+      expect(f.saved()).toEqual({ stage: null, changedAt: null });
+      expect(f.changed).toEqual([]);
+    },
+  );
 
   it("開発者が始めた会話には、許可の確認なしで使えるツールとして渡す", () => {
     const f = fixture(null);

@@ -23,6 +23,11 @@ import {
 } from "../../../../shared/conversation/api";
 import type { ConversationRepository, PendingAnswerDraft } from "../domain/ports";
 import {
+  decideConversationStage,
+  type ConversationStage,
+  type ConversationStageEventStage,
+} from "../../../../shared/activity/stage";
+import {
   conversationStatusLineSchema,
   emptyConversationStatusLine,
 } from "../../../../shared/status-line";
@@ -282,25 +287,110 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     pullRequestState: (id) =>
       sqlite
         .prepare(
-          "SELECT state FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
+          "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
         )
-        .all(id) as { state: string | null }[],
+        .all(id) as { state: string | null; mergedAt: number | null }[],
     stageEvents: (id) =>
       sqlite
         .prepare(
           "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
         )
         .all(id) as { stage: string; at: number }[],
-    currentStage: (id) =>
-      (sqlite
+    currentStage: (id) => {
+      const row = sqlite
         .prepare(
-          "SELECT stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt FROM conversations WHERE id = ?",
+          "SELECT kind, stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt FROM conversations WHERE id = ?",
         )
-        .get(id) as {
-        stage: string | null;
-        stageChangedAt: number | null;
-        closedAt: number | null;
-      } | null) ?? null,
+        .get(id) as
+        | {
+            kind: string;
+            stage: ConversationStage | null;
+            stageChangedAt: number | null;
+            closedAt: number | null;
+          }
+        | undefined;
+      if (!row || row.kind !== "chat") return null;
+      const pullRequests = (
+        sqlite
+          .prepare(
+            "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
+          )
+          .all(id) as { state: string | null; mergedAt: number | null }[]
+      ).map((pr) => ({
+        number: 0,
+        state: pr.state,
+        isDraft: false,
+        reviewDecision: "",
+        reviewRequested: false,
+        checks: null,
+        mergedAt: pr.mergedAt,
+        fetchError: "",
+      }));
+      const stageEvents = sqlite
+        .prepare(
+          "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
+        )
+        .all(id) as { stage: ConversationStageEventStage; at: number }[];
+      return decideConversationStage({
+        conversation: {
+          kind: row.kind,
+          stage: row.stage,
+          stageChangedAt: row.stageChangedAt,
+          closedAt: row.closedAt,
+        },
+        pullRequests,
+        stageEvents,
+      }).stage;
+    },
+    relatedConversations: (id) => {
+      const source = sqlite
+        .prepare("SELECT project_id AS projectId FROM conversations WHERE id = ?")
+        .get(id) as { projectId: string } | undefined;
+      if (!source) return [];
+      const asDesign = sqlite
+        .prepare(
+          `SELECT target.id AS id, COALESCE(target.title, '') AS title, dc.source_seq AS anchorSeq
+           FROM design_completions dc JOIN conversations target ON target.id = dc.target_id
+           WHERE dc.source_id = ? AND dc.target_id IS NOT NULL AND dc.source_seq IS NOT NULL
+             AND target.project_id = ?
+           ORDER BY dc.source_seq, target.id`,
+        )
+        .all(id, source.projectId) as { id: string; title: string; anchorSeq: number }[];
+      const first = sqlite
+        .prepare(
+          `SELECT MIN(seq) AS seq FROM conversation_events
+           WHERE conversation_id = ? AND type = 'user_message'
+             AND json_extract(payload, '$.origin') = 'implementation'`,
+        )
+        .get(id) as { seq: number | null } | undefined;
+      const asImplementation =
+        first?.seq == null
+          ? []
+          : (
+              sqlite
+                .prepare(
+                  `SELECT source.id AS id, COALESCE(source.title, '') AS title
+                   FROM design_completions dc JOIN conversations source ON source.id = dc.source_id
+                   WHERE dc.target_id = ? AND source.project_id = ?
+                   ORDER BY source.id`,
+                )
+                .all(id, source.projectId) as { id: string; title: string }[]
+            ).map((row) => ({
+              direction: "design" as const,
+              id: row.id,
+              title: row.title,
+              anchorSeq: first.seq!,
+            }));
+      return [
+        ...asDesign.map((row) => ({
+          direction: "implementation" as const,
+          id: row.id,
+          title: row.title,
+          anchorSeq: row.anchorSeq,
+        })),
+        ...asImplementation,
+      ].sort((a, b) => a.anchorSeq - b.anchorSeq || a.id.localeCompare(b.id));
+    },
     saveConversationStage: (id, stage, at) => {
       sqlite
         .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")

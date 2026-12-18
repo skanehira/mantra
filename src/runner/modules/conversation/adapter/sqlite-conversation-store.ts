@@ -59,6 +59,7 @@ import type {
 import type Database from "better-sqlite3";
 import {
   answersSchema,
+  assistantResponseEventTypes,
   eventSchema,
   retractBeforeSchema,
   type ConversationEvent,
@@ -1090,6 +1091,59 @@ export class SqliteConversationStore implements ConversationStore {
       )
       .get(id, seq, id, seq) as { text: string } | undefined;
     return row?.text ?? null;
+  }
+  initialImplementationRequest(id: string): { seq: number; text: string } | null {
+    const row = this.sqlite
+      .prepare(
+        `SELECT e.seq AS seq, json_extract(e.payload, '$.text') AS text
+         FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
+         WHERE e.conversation_id = ? AND c.kind = 'chat' AND e.type = 'user_message'
+           AND json_extract(e.payload, '$.origin') = 'implementation'
+         ORDER BY e.seq LIMIT 1`,
+      )
+      .get(id) as { seq: number; text: string | null } | undefined;
+    if (!row || row.text === null) return null;
+    const retracted = this.sqlite
+      .prepare(
+        `SELECT 1 FROM conversation_events WHERE conversation_id = ? AND type = 'retracted'
+           AND json_extract(payload, '$.seq') = ? LIMIT 1`,
+      )
+      .get(id, row.seq);
+    if (retracted) return null;
+    const response = this.sqlite
+      .prepare(
+        `SELECT 1 FROM conversation_events WHERE conversation_id = ? AND seq > ?
+           AND type IN (${assistantResponseEventTypes.map(() => "?").join(", ")}) LIMIT 1`,
+      )
+      .get(id, row.seq, ...assistantResponseEventTypes);
+    if (response) return null;
+    const later = this.sqlite
+      .prepare(
+        `SELECT 1 FROM conversation_events e
+         WHERE e.conversation_id = ? AND e.seq > ?
+           AND (e.type = 'answer' OR (e.type = 'user_message'
+             AND json_extract(e.payload, '$.origin') IN ('developer','queued','interrupt','stock','answer_text')))
+           AND NOT EXISTS (SELECT 1 FROM conversation_events r
+             WHERE r.conversation_id = e.conversation_id AND r.type = 'retracted'
+               AND json_extract(r.payload, '$.seq') = e.seq)
+         LIMIT 1`,
+      )
+      .get(id, row.seq);
+    if (later) return null;
+    return { seq: row.seq, text: row.text };
+  }
+  relatedConversationIds(id: string): string[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT DISTINCT CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END AS id
+         FROM design_completions dc
+         JOIN conversations partner ON partner.id = CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END
+         WHERE (dc.source_id = ? OR dc.target_id = ?)
+           AND CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END IS NOT NULL
+           AND partner.id <> ?`,
+      )
+      .all(id, id, id, id, id, id) as { id: string }[];
+    return rows.map((row) => row.id);
   }
   replaceTitle(id: string, from: string, to: string): boolean {
     return (
