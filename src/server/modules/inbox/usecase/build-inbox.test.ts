@@ -220,6 +220,34 @@ describe("ボードの組み立て", () => {
       ["impl", "impl"],
     ]);
   });
+  it("（US-034）クレジットの購入が要るため会話が止まると、カードの状況の文と通知の本文に失敗の理由を出す", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("credits", { runState: "failed", stopReason: "credits_required" }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "urgent")?.cards).toEqual([
+      card({
+        key: "conversation:credits",
+        id: "credits",
+        title: "会話: credits",
+        sign: "decision",
+        section: "decision",
+        reason: "failed",
+        status: "失敗: クレジットの購入が要ります",
+        notice: "失敗: クレジットの購入が要ります",
+        stage: "応答",
+      }),
+    ]);
+  });
   it("（US-002）会話のカードは工程でカラムが決まり、要対応では補足に工程を出し、閉じた会話は PR・実装・完了の分類だけを完了に出す", async () => {
     const board = await buildInbox(
       {

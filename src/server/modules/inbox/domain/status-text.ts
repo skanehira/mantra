@@ -5,6 +5,7 @@ import {
 import type { InboxRow } from "../../../../shared/inbox/schema";
 export type StatusContext = {
   detail?: string;
+  stopReason?: string | null;
   resetTime?: string;
   questions?: readonly string[];
   tool?: string;
@@ -25,8 +26,6 @@ export function statusText(
   reason: InboxRow["reason"],
   input: StatusContext,
 ): { status: string; notice: string } {
-  const detail = firstLine(input.detail ?? "");
-  const suffix = detail ? `: ${detail}` : "";
   let status = "";
   let notice = "";
   switch (reason) {
@@ -37,10 +36,14 @@ export function statusText(
       notice = first;
       break;
     }
-    case "failed":
-      status = `失敗${suffix}`;
+    case "failed": {
+      const detail = firstLine(input.detail ?? "");
+      const reason =
+        detail || (input.stopReason === "credits_required" ? "クレジットの購入が要ります" : "");
+      status = `失敗${reason ? `: ${reason}` : ""}`;
       notice = status;
       break;
+    }
     case "usage_limit":
     case "usage_limited":
       status = `利用枠切れで停止 (${input.resetTime ? `${input.resetTime} に再開` : "15 分ごとに再開を試みる"})`;

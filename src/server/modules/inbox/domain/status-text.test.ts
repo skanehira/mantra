@@ -4,6 +4,19 @@ it.each([
   ["failed", { detail: "失敗の理由\n次の行" }, "失敗: 失敗の理由", "失敗: 失敗の理由"],
   ["failed", {}, "失敗", "失敗"],
   [
+    "failed",
+    { stopReason: "credits_required" },
+    "失敗: クレジットの購入が要ります",
+    "失敗: クレジットの購入が要ります",
+  ],
+  [
+    "failed",
+    { detail: "失敗の理由", stopReason: "credits_required" },
+    "失敗: 失敗の理由",
+    "失敗: 失敗の理由",
+  ],
+  ["failed", { stopReason: "error" }, "失敗", "失敗"],
+  [
     "usage_limit",
     {},
     "利用枠切れで停止 (15 分ごとに再開を試みる)",
