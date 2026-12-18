@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
+<!-- frontend-design: frontend-design -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UI スケッチ</title>
@@ -804,237 +805,590 @@ const prOf = (v) => v.issue === 8 ? [
   { k: "action", t: "指摘を書いて実装に戻す", act: "reject" },
 ] : [{ k: "note", t: "PR はまだありません。実装が終わると、ここに差分と CI の結果が出ます。" }];
 /* 改善案 (features/improvements.md「画面 (PC)」「画面 (スマホ)」)。並びは、レビュー待ちと反映に失敗したものを先に、作った時刻の新しい順。
-   PC も通常の部品 (カード・見出し・ボタン) で描く。詳細は「何を変えるか → なぜ変えるか → 根拠の会話 → 差分 → 気を付ける点 → 操作」の順。
+   PC も通常の部品 (カード・見出し・ボタン) で描く。詳細は「何を変えるか → なぜ変えるか → 根拠の会話 → 差分 → 気を付ける点 → コメント → 操作」の順。
    内部の値 (harness・absent など) はそのまま出さず、何が起きるかの言葉にする */
 const IMP_TARGET = {
   ハーネス: (x) => ({ name: "AI の開発手順", note: `ハーネス: ${x.repo}` }),
   個人の指示: (x) => ({ name: "あなたの共通の指示", note: x.repo }),
   プロジェクト: (x) => ({ name: `プロジェクト ${x.project} の設計書・規約`, note: x.repo }),
 };
-/* 却下の理由は文で書く (必須)。戻す案だけは書かなくてもよい */
-const impReasonOptional = (x) => x.kind === "revert";
-const IMP_ISSUE_KIND = { bug: "不具合を直す", enhancement: "機能を足す・変える", refactoring: "作りを見直す" };
-const impTarget = (x) => IMP_TARGET[x.target](x);
+const impTarget = (x) => x.source === "criteria"
+  ? { name: "改善案を作る基準", note: `ハーネス: ${x.repo} の docs/improvement-criteria.md` }
+  : IMP_TARGET[x.target](x);
 const IMP_STRENGTH = { none: "まだ無い", text: "規約の文", review: "レビューの観点", check: "機械の検査" };
 /* 改善の種類。add は規約の状態で「足す」と「直す」を分ける */
-const impKind = (x) => x.kind === "add" ? (x.lesson.rule === "wrong" ? { name: "規約を直す", note: "規約が誤っていたので、書き直すか消します" } : { name: "規約を足す", note: "規約が無かったので、新しく書き足します" })
+const impKind = (l) => l.improvementKind === "add" ? (l.rule === "wrong" ? { name: "規約を直す", note: "規約が誤っていたので、書き直すか消します" } : { name: "規約を足す", note: "規約が無かったので、新しく書き足します" })
   : { enforce: { name: "規約を守られる形にする", note: "規約はあったのに守られなかったので、レビューの観点か機械の検査に移すか、短くして目立たせます" },
-    strengthen: { name: "一段強くする", note: `反映した後にも同じことが起きたので、いまの形 (${IMP_STRENGTH[x.lesson.strength || "text"]}) より強い形にします` },
-    praise: { name: "認められた進め方を書く", note: "開発者が認めた進め方を、規約に書きます" },
-    revert: { name: "反映を戻す", note: "反映した後に指標が悪くなったので、その反映を元に戻します" } }[x.kind];
+    strengthen: { name: "一段強くする", note: `反映した後にも同じことが起きたので、いまの形 (${IMP_STRENGTH[l.strength || "text"]}) より強い形にします` },
+    praise: { name: "認められた進め方を書く", note: "開発者が認めた進め方を、規約に書きます" } }[l.improvementKind];
 const IMP_RULE = { absent: "規約が無かった", not_followed: "規約はあったが、守られなかった", wrong: "規約が誤っていた" };
 const IMP_DIR = { short: "すべきことをしなかった (足りなかった)", excess: "しなくてよいことをした (やりすぎだった)" };
 const IMPROVEMENTS = [
-  { id: "i1", kind: "add", title: "レビューの観点から、コメントの言語の指摘を外す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "今日 04:18",
+  { id: "i1", source: "lessons", title: "レビューの観点からコメントの言語の指摘を外し、DB のクエリに索引の観点を足す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "今日 04:18",
     loosens: "この観点は直近 60 日の 120 回のレビューで指摘を 1 件も出していない",
-    body: "レビュー役の観点から「コメントと識別子の言語が揃っているか」を外す。プロジェクトの規約に無い書式の指摘で、開発者が 2 回とも指摘を取り下げさせた。外すと、レビューの指摘のうち開発者が取り下げさせる割合が下がると見込む。",
-    lesson: { statement: "レビューでは、プロジェクトの規約に無い書式の指摘をしない", appliesWhen: "実装の差分をレビューするとき", rule: "wrong", dir: "excess" },
+    body: "レビュー役の観点から「コメントと識別子の言語が揃っているか」を外し、DB のクエリに索引を実行計画で確かめる観点を足す。書式の指摘は開発者が 2 回とも取り下げさせ、索引の不足は 2 回直している。",
+    lessons: [
+      { improvementKind: "add", statement: "レビューでは、プロジェクトの規約に無い書式の指摘をしない", appliesWhen: "実装の差分をレビューするとき", rule: "wrong", dir: "excess" },
+      { improvementKind: "add", statement: "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる", appliesWhen: "新しい検索・並び替え・絞り込みを入れる機能追加", rule: "absent", dir: "short" },
+    ],
     evidence: [
       { title: "注文 CSV の文字化けを直す (#43 の実装)", from: 812, to: 845, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", note: "英語のコメントを日本語に直す指摘を、開発者が取り下げさせた" },
-      { title: "予約の確認メールを送る (#11 の実装)", from: 233, to: 260, agent: "Codex / GPT-6.2-Sol / xhigh", harness: "0.1.0 (40c3e04)", note: "同じ指摘を「規約に無い」として開発者が外させた" },
-    ],
-    files: [{ path: "agents/review-impl.md", st: "変更", add: 1, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"], ["add", "  58 + - 書式の指摘は、プロジェクトの規約に書かれたものだけにする"]] }] },
-  { id: "i2", kind: "add", title: "レビューの観点に、DB のクエリの索引を足す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "今日 04:15",
-    body: "DB のクエリを足す差分のレビューで、支える索引を実行計画で確かめる観点を足す。開発の流れの外で、索引の不足と画面の遅さを 2 回直している。足すと、性能の指摘で開発者が手を入れる回数が減ると見込む。",
-    lesson: { statement: "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる", appliesWhen: "新しい検索・並び替え・絞り込みを入れる機能追加", rule: "absent", dir: "short" },
-    evidence: [
       { title: "DBアクセスに合わせたインデックス追加と性能改善", from: 1, to: 283, agent: "Codex / GPT-6.2-Sol / xhigh", harness: "0.1.0 (b80c804)", note: "開発の流れの外で、索引の不足と画面の遅さを直した" },
       { title: "商品検索を速くする", from: 40, to: 112, agent: null, harness: "0.1.0 (40c3e04)", note: "開発者が「索引を見て」と指摘した" },
     ],
     files: [
-      { path: "agents/review-impl.md", st: "変更", add: 1, del: 0, rows: [["add", "  61 + - DB のクエリを足す差分では、支える索引があるかを実行計画で確かめる"]] },
-      { path: "guidelines/core/db.md", st: "新しいファイル", add: 12, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   2 + "], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼る。"], ["add", "   4 + "], ["add", "   5 + ## 設計で確かめること"], ["add", "   6 + "], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "   8 + - 索引が無ければ、足す索引と、書き込みへの影響を書く"], ["add", "   9 + "], ["add", "  10 + ## レビューで確かめること"], ["add", "  11 + "], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
-    ] },
-  { id: "i3", kind: "enforce", title: "共通の指示の「造語を作らない」を、hook の検査に移す", target: "個人の指示", repo: "skanehira/dotfiles", branch: "main", state: "open", ago: "今日 04:09",
-    body: "共通の指示に書いてある「造語を作らない」が 3 回守られなかった。文のまま残さず、返答の後に走る hook で、辞書に無い複合語を見つけて知らせる。",
-    lesson: { statement: "返答と文書で、言い回しから造語を作らない", appliesWhen: "設計書と返答を書くとき", rule: "not_followed", dir: "short" },
-    evidence: [{ title: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", harness: null, flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" }],
-    files: [{ path: "agents/hooks/coined-words.ts", st: "新しいファイル", add: 33, del: 0, rows: [["add", "   1 + // 返答の中の、辞書に無い複合語を知らせる"], ["add", "   2 + export function check(text: string) {"], ["add", "   3 +   const words = compounds(text);"], ["add", "   4 +   const unknown = words.filter((w) => !dictionary.has(w));"], ["add", "   5 +   if (unknown.length === 0) return null;"], ["add", "   6 +   return {"], ["add", "   7 +     message: '辞書に無い語があります: ' + unknown.join('、'),"], ["add", "   8 +     words: unknown,"], ["add", "   9 +   };"], ["add", "  10 + }"]], rest: 23 }] },
-  { id: "i4", kind: "enforce", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "failed", ago: "昨日 04:11",
-    error: "既定ブランチの変更とぶつかりました。直す点を書いて作り直すと、最新の内容で作り直します",
-    body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
-    lesson: { statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" },
-    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
-    files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "   5 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }] },
-  { id: "i5", kind: "revert", title: "「テストの名前を仕様の文で書く」の反映を戻す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "昨日 04:02",
-    reverts: "レビューの観点に、テストの名前が仕様の文になっているかを足す",
-    body: "反映から 7 日たち、反映の前と後の 7 日に始まった取り組みで、2 つの指標が悪くなった。\n\n- レビューの周回数: 1.4 回 → 2.1 回\n- 人の介入なしで merge まで進んだ割合: 0.62 → 0.49",
-    lesson: { statement: "テストの名前は、確かめる仕様を文で書く", appliesWhen: "テストを足す実装", rule: "absent", dir: "short" },
-    evidence: [
-      { title: "予約の取り消しを足す (#38 の実装)", from: 410, to: 433, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.0.9 (9d1e2aa)", note: "開発者が「テスト名から仕様が読めない」と指摘した" },
-      { title: "在庫の一覧を絞り込む (#36 の実装)", from: 88, to: 97, agent: "Codex / GPT-6.2-Sol / xhigh", harness: "0.0.9 (9d1e2aa)", note: "同じ指摘を、merge の前の確認で開発者がした" },
+      { path: "agents/review-impl.md", st: "変更", add: 0, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"]] },
+      { path: "guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼る。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
     ],
-    files: [{ path: "agents/review-impl.md", st: "変更", add: 0, del: 1, rows: [["del", "  64 - - テストの名前が、確かめる仕様を文で書いているか"]] }] },
+    comments: [
+      { author: "developer", time: "今日 04:30", body: "索引の観点は、レビューだけでなく設計のときにも要りますか?" },
+      { author: "ai", time: "今日 04:31", changedDiff: true, body: "設計のときにも要るので、`guidelines/core/db.md` に設計で確かめる手順を足しました。差分を確かめてください。" },
+    ] },
+  { id: "i2", source: "lessons", title: "共通の指示の「造語を作らない」を、hook の検査に移す", target: "個人の指示", repo: "skanehira/dotfiles", branch: "main", state: "open", ago: "今日 04:09", replying: true,
+    body: "共通の指示に書いてある「造語を作らない」が 3 回守られなかった。文のまま残さず、返答の後に走る hook で、辞書に無い複合語を見つけて知らせる。",
+    lessons: [{ improvementKind: "enforce", statement: "返答と文書で、言い回しから造語を作らない", appliesWhen: "設計書と返答を書くとき", rule: "not_followed", dir: "short" }],
+    evidence: [{ title: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", harness: null, flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" }],
+    files: [{ path: "agents/hooks/coined-words.ts", st: "新しいファイル", add: 33, del: 0, rows: [["add", "   1 + // 返答の中の、辞書に無い複合語を知らせる"], ["add", "   2 + export function check(text: string) {"], ["add", "   3 +   const words = compounds(text);"], ["add", "   4 +   const unknown = words.filter((w) => !dictionary.has(w));"], ["add", "   5 +   if (unknown.length === 0) return null;"]], rest: 28 }],
+    comments: [{ author: "developer", time: "今日 04:20", body: "hook で知らせるだけにすると、直す手間が増えますか?" }] },
+  { id: "i4", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
+    error: "反映できませんでした: 最新の内容に変更を当て直せませんでした。コメントに直したい点を書くと、AI が差分を直します",
+    body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
+    lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
+    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "   5 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
+    comments: [] },
+  { id: "i5", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
+    error: "最新の内容に当て直したので、差分が変わりました。読んでから、もう一度反映してください",
+    body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
+    lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
+    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "  12 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
+    comments: [{ author: "ai", time: "今日 05:02", changedDiff: true, body: "既定ブランチの変更と在庫の索引の行がぶつかったので、自動で直しました。ぶつかった箇所を含めて、もう一度提案しなおしています。" }] },
+  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "昨日 04:00",
+    body: "直近の 2 件の却下は、既存の規則に似た文を足す案だった。基準に「既存の規則と重なる案は、文を足さずに既存の規則を直す案にする」を 1 行足す。",
+    lessons: [],
+    judgments: [
+      { title: "レビューの観点に、テスト名の書き方を足す", time: "昨日 03:50", reason: "既存の指摘と同じ内容で、文を足す必要が無い" },
+      { title: "共通の指示に、索引を確かめる 3 行を足す", time: "一昨日 04:02", reason: "規約の文を 1 行にすれば済み、既存の DB の規則と重なる" },
+    ],
+    files: [{ path: "docs/improvement-criteria.md", st: "変更", add: 1, del: 0, rows: [["add", "  18 + - 既存の規則と重なる案は、文を足さずに既存の規則を直す案にする"]] }],
+    comments: [] },
 ];
 /* 毎日の回の状態 (features/improvements.md「改善の設定」の ImprovementState) */
 const IMP_ROUND = { last: "今日 04:00" };
 const impStateOf = (x, states = {}) => states[x.id] || x.state;
 /* カードとスマホの一覧に出す、直す先の短い名前 */
-const impWhere = (x) => (x.target === "プロジェクト" ? `${x.project} の設計書・規約` : impTarget(x).name);
-/* 状態を言う文。regenerating は作り直しを送った後に画面が覚えておく表示で、改善案の状態ではない */
-const IMP_STATUS = { open: ["レビュー待ち", "text-muted"], failed: ["反映に失敗しました", "text-wait font-bold"], applying: ["反映しています", "text-doing font-bold"], applied: ["反映しました", "text-done"], rejected: ["却下しました", "text-muted"], regenerating: ["作り直しています", "text-doing"], superseded: ["作り直しました", "text-muted"] };
+const impWhere = (x) => x.source === "criteria" ? "改善案を作る基準" : (x.target === "プロジェクト" ? `${x.project} の設計書・規約` : impTarget(x).name);
+const IMP_STATUS = { open: ["レビュー待ち", "text-muted"], failed: ["反映に失敗しました", "text-wait font-bold"], applying: ["反映しています", "text-doing font-bold"], applied: ["反映しました", "text-done"], rejected: ["却下しました", "text-muted"] };
 const impStatus = (x, states) => IMP_STATUS[impStateOf(x, states)][0];
+const impShortError = (x) => x.error && x.error.startsWith("反映できませんでした: ") ? x.error.slice("反映できませんでした: ".length) : x.error;
+const impCardWord = (x, st) => st === "failed" && x.error ? `反映に失敗しました: ${impShortError(x)}` : st === "open" && x.error ? x.error : IMP_STATUS[st][0];
 const impLines = (f) => [f.add ? `追加 ${f.add} 行` : "", f.del ? `削除 ${f.del} 行` : ""].filter(Boolean).join("、");
+const impCanOperate = (x, st) => ["open", "failed"].includes(st) && !x.replying;
 /* 状態ごとの、題の下の文 */
 const impResult = (x, states) => ({
-  open: "レビュー待ちです。読んで、反映・却下・作り直しのどれかを選んでください",
-  failed: "反映に失敗しました。理由は「気を付ける点」にあります。反映し直すか、作り直すか、却下してください",
-  applying: `反映しています: ${x.repo} の ${x.branch} へ commit・push しています`,
+  open: "レビュー待ちです。読んで、反映・却下・コメントのどれかを選んでください",
+  failed: "反映に失敗しました。理由は「気を付ける点」にあります。反映し直すか、コメントで直すか、却下してください",
+  applying: `反映しています: ${x.repo} の ${x.branch} へ当て直して、commit・push しています`,
   applied: "反映しました (コミット 3f2a9c1)",
-  rejected: x.kind === "revert" ? "却下しました。反映した改善はそのまま残ります" : "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
-  regenerating: "作り直しています。できると一覧に出ます",
-  superseded: "作り直しました。新しい改善案は一覧にあります",
+  rejected: x.source === "criteria" ? "却下しました。基準は変わりません" : "却下しました。この教訓は、別々の会話の根拠が 2 件そろうまで改善案になりません",
 }[impStateOf(x, states)]);
 /* 気を付ける点。[見出しの文, 中身] の並び */
 const impCautions = (x, st) => [
-  ...(st === "failed" ? [["反映に失敗しました", <p>{x.error}</p>]] : []),
-  ...(x.kind === "revert" ? [["反映を戻す案です", <><p>「{x.reverts}」の反映を戻します。反映の後に、次の指標が悪くなりました。</p>
-    <ul className="list-disc pl-5">{x.body.split("\n").filter((r) => r.startsWith("- ")).map((r) => <li key={r}>{r.slice(2)}</li>)}</ul></>]] : []),
+  ...(st === "failed" && x.error ? [["反映に失敗しました", <p>{impShortError(x)}</p>]] : []),
+  ...(st === "open" && x.error ? [["最新の内容に当て直しました", <p>{x.error}</p>]] : []),
+  ...(st === "applied" && x.error ? [["手元の clone が古いままです", <p>{x.error}</p>]] : []),
   ...(x.loosens ? [["検証を緩める変更を含みます", <><p>レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。</p><p className="text-muted">AI が示した根拠: {x.loosens}</p></>]] : []),
 ];
-/* 改善案の画面 (PC)。左に一覧のカード、右に選んだ改善案の詳細を置く */
+/* 改善案の画面 (反映していない差分をまとめて見る試作)。
+   一覧とタブを置かず、コメント 1 つを改善案 1 件として、反映していない差分をすべて縦に並べる。
+   コメント (行範囲の変更背景) は普段は閉じておき、Enter で開く。i で返信の入力欄を開く。
+   コメントごとに 採用 / 却下 を決め、採用したものを上でまとめて反映する。反映の失敗は画面の上にまとめて出す。
+   キー: j / k 移動、gg / G 先頭・末尾、Enter 開く、i 返信、a 採用、x 却下、/ 検索、Esc 戻る。 */
+const impNow = () => "たった今";
+function impAiReply(text) {
+  if (/(直して|変えて|修正|更新|足して|消して|追加)/.test(text))
+    return "わかりました。ご指摘の点をこの差分に反映しました。もう一度差分を確かめてください。";
+  if (/(理由|なぜ|背景)/.test(text))
+    return "この変更は、会話から拾った教訓をもとにしています。この行範囲の変更背景に理由を書いています。";
+  return "確認しました。この点は今の差分のままで問題ありません。ほかに直したい点があればコメントしてください。";
+}
+function impHunkRange(rows) {
+  const nums = (rows || []).map(([kk, tt]) => { const m = /^\s*(\d+) /.exec(tt); return m ? Number(m[1]) : null; }).filter((n) => n !== null);
+  if (!nums.length) return "";
+  const min = Math.min(...nums), max = Math.max(...nums);
+  return min === max ? `行 ${min}` : `行 ${min}〜${max}`;
+}
+function impHunkWhy(sel, fi, hi) {
+  if (sel.lessons && sel.lessons.length > 0) {
+    const l = sel.lessons[Math.min(hi + fi, sel.lessons.length - 1)] || sel.lessons[0];
+    const ev = (sel.evidence || [])[Math.min(hi, Math.max(0, (sel.evidence || []).length - 1))];
+    return `${l.statement} (${l.appliesWhen})` + (ev ? ` — 根拠: ${ev.note}` : "") + (sel.conflictResolved ? " — 既定ブランチの変更とぶつかった箇所を自動で直して、提案しなおしました。" : "");
+  }
+  if (sel.judgments && sel.judgments.length > 0) return sel.judgments[hi % sel.judgments.length].reason;
+  return sel.body;
+}
 function ImprovementsPage({ v, open, states, setStates, none, round, setRound, ask, demo = {} }) {
-  const list = none ? [] : IMPROVEMENTS;
-  const sel = list.find((x) => x.id === v.sel) || list[0];
-  const [cursor, setCursor] = useState(sel?.id);
-  const [confirm, setConfirm] = useState(!!demo.confirm);
-  /* まとめて反映するためにチェックした改善案と、まとめた反映の確認 (状態機械「改善案の画面 (PC) のまとめた反映の確認」) */
-  const [checked, setChecked] = useState(() => demo.checked || []);
-  const [batch, setBatch] = useState(!!demo.batch);
-  const checkable = (x) => ["open", "failed"].includes(impStateOf(x, states));
-  const toggle = (x) => setChecked((c) => (c.includes(x.id) ? c.filter((y) => y !== x.id) : [...c, x.id]));
-  /* 一覧のキー操作: j / k (↓ / ↑) でカーソルを移し、x でチェックを付けるか外す。Enter はフォーカスのあるカードを押す */
-  const listKeys = (e) => {
-    if (e.target.closest?.("[role=alertdialog]")) return;
-    const i = list.findIndex((x) => x.id === cursor);
-    const move = (n) => { const x = list[Math.max(0, Math.min(list.length - 1, i + n))]; if (!x) return; setCursor(x.id); e.currentTarget.querySelector(`[data-imp-card="${x.id}"]`)?.focus(); e.preventDefault(); };
-    if (e.key === "j" || e.key === "ArrowDown") move(1);
-    else if (e.key === "k" || e.key === "ArrowUp") move(-1);
-    else if (e.key === "x") { const x = list[i]; if (x && checkable(x)) toggle(x); e.preventDefault(); }
+  const [threads, setThreads] = useState(() => {
+    const init = {};
+    IMPROVEMENTS.forEach((x) => (x.files || []).forEach((f, fi) => {
+      const comments = fi === 0 ? x.comments || [] : [];
+      if (comments.length) init[`${x.id}:${fi}`] = comments.map((c) => ({ ...c }));
+    }));
+    return init;
+  });
+  const [replying, setReplying] = useState({});
+  const [drafts, setDrafts] = useState({});
+  const [decisions, setDecisions] = useState({});
+  const [openReply, setOpenReply] = useState(null);
+  const [openComments, setOpenComments] = useState({});
+  const [expanded, setExpanded] = useState({});
+  const [reject, setReject] = useState(null);
+  const [diffCursor, setDiffCursor] = useState(0);
+  const [lastG, setLastG] = useState(0);
+  const [applyConfirm, setApplyConfirm] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [applyResult, setApplyResult] = useState(demo.applyFailures ? { kind: "error", failures: demo.applyFailures } : demo.applyError ? { kind: "error", failures: [demo.applyError] } : null);
+  const [failureChatOpen, setFailureChatOpen] = useState(false);
+  const [failureChat, setFailureChat] = useState([]);
+  const [failureDraft, setFailureDraft] = useState("");
+  const [failureReplying, setFailureReplying] = useState(false);
+  const [failureResolved, setFailureResolved] = useState(false);
+  const [failureInputOpen, setFailureInputOpen] = useState(false);
+  const [composerMode, setComposerMode] = useState("insert");
+  const [search, setSearch] = useState({ open: false, term: "", start: null });
+  const [searchMessage, setSearchMessage] = useState("");
+  const rootRef = useRef(null);
+  const tkey = (impId, fi) => `${impId}:${fi}:0`;
+  const ekey = (impId, fi) => `${impId}:${fi}`;
+  const basePending = none ? [] : IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, states)));
+  const items = [];
+  basePending.forEach((sel) => {
+    (sel.files || []).forEach((f, fi) => {
+      const d = decisions[ekey(sel.id, fi)];
+      if (d === "rejected" || d === "applied") return;
+      const title = (sel.files.length > 1 && fi > 0) ? ((sel.lessons && sel.lessons[Math.min(fi, sel.lessons.length - 1)]?.statement) || sel.title) : sel.title;
+      items.push({ sel, f, fi, key: ekey(sel.id, fi), title });
+    });
+  });
+  const adoptedKeys = items.filter((it) => decisions[it.key] === "adopted").map((it) => it.key);
+  const conflictItems = items.filter((it) => it.sel.conflictResolved);
+  const fileCount = new Set(items.map((it) => it.f.path)).size;
+  const rowsOf = (it) => {
+    const rows = [...(it.f.rows || [])];
+    if (!expanded[it.key] || !it.f.rest) return rows;
+    const nums = rows.map(([, tt]) => { const m = /^\s*(\d+) /.exec(tt); return m ? Number(m[1]) : 0; });
+    const last = nums.length ? Math.max(...nums) : 0;
+    for (let k = 1; k <= it.f.rest; k++) rows.push(["add", `  ${last + k} + (省略した行 ${k})`]);
+    return rows;
   };
-  /* 確認の中の y / n (Esc・Ctrl+[ も n と同じ) */
-  const answerKeys = (yes, no) => (e) => {
-    if (e.key === "y") { e.preventDefault(); yes(); }
-    else if (e.key === "n" || e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); no(); }
+  const stops = [];
+  items.forEach((it) => {
+    stops.push({ type: "item", key: it.key, impId: it.sel.id, fi: it.fi, it });
+    rowsOf(it).forEach((r, li) => stops.push({ type: "line", key: it.key, impId: it.sel.id, fi: it.fi, li, it }));
+    if (it.f.rest && !expanded[it.key]) stops.push({ type: "more", key: it.key, impId: it.sel.id, fi: it.fi, it });
+    stops.push({ type: "thread", key: it.key, impId: it.sel.id, fi: it.fi, it });
+  });
+  const stopIdx = (pred) => stops.findIndex(pred);
+  useEffect(() => { setDiffCursor((c) => Math.min(Math.max(0, stops.length - 1), c)); }, [stops.length]);
+  useEffect(() => {
+    const el = rootRef.current?.querySelector(`[data-diff-stop="${diffCursor}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [diffCursor, stops.length]);
+  useEffect(() => {
+    if (openReply || failureInputOpen) requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
+    else if (search.open) requestAnimationFrame(() => document.getElementById("diff-search-input")?.focus());
+  }, [openReply, failureInputOpen, search.open]);
+  const addMessage = (key, msg) => setThreads((prev) => ({ ...prev, [key]: [...(prev[key] || []), msg] }));
+  const sendMessage = (key, text) => {
+    const body = text.trim();
+    if (!body) return;
+    setDrafts((d) => ({ ...d, [key]: "" }));
+    setOpenReply(null);
+    requestAnimationFrame(() => rootRef.current?.focus());
+    addMessage(key, { author: "developer", time: impNow(), body });
+    setReplying((r) => ({ ...r, [key]: true }));
+    window.setTimeout(() => {
+      addMessage(key, { author: "ai", time: impNow(), body: impAiReply(body), changedDiff: /(直して|変えて|修正|更新|足して|消して|追加)/.test(body) });
+      setReplying((r) => ({ ...r, [key]: false }));
+    }, 700);
   };
-  const [shown, setShown] = useState({});
-  const detail = useRef(null);
-  const waiting = list.filter((x) => ["open", "failed"].includes(impStateOf(x, states))).length;
-  useEffect(() => { if (demo.scroll && detail.current) setTimeout(() => detail.current.querySelector(`[data-imp="${demo.scroll}"]`)?.scrollIntoView({ block: "start" }), 50); }, []);
-  const roundPanel = <div data-sketch-change="improvements:今すぐまとめる" className="rounded-lg bg-surface border border-line p-3 flex flex-col gap-2">
-    <p className="text-[12px] text-muted leading-5">閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: {IMP_ROUND.last}</p>
-    {round === "running"
-      ? <div className="flex flex-col gap-1"><p className="text-[13px] text-doing font-bold inline-flex items-center gap-2"><Spin />まとめています。終わると一覧を読み直します</p>
-        <p data-sketch-change="imp-work:回の進み具合" className="text-[12px] leading-5"><span className="text-doing">{IMP_PROGRESS.text}</span>　<span className="text-muted tabular-nums">{IMP_PROGRESS.done} / {IMP_PROGRESS.total} 件 · {impPct(IMP_PROGRESS).toFixed(2)}%</span></p>
-        <span className="bd-bar" style={{ "--tone": "var(--doing)", margin: "2px 0 0 0" }}><span style={{ width: impPct(IMP_PROGRESS) + "%" }} /></span></div>
-      : <button className="km-btn self-start" onClick={() => setRound("running")}>今すぐまとめる</button>}
-  </div>;
-  const Card = ({ x }) => { const st = impStateOf(x, states), [word0, tone] = IMP_STATUS[st], word = st === "failed" && x.error ? `${word0}: ${x.error}` : word0, isSel = x.id === sel.id, isCur = demo.focus !== "detail" && x.id === cursor;
-    return <button data-imp-card={x.id} onFocus={() => setCursor(x.id)} onClick={() => { setCursor(x.id); setConfirm(false); open({ s: "improvements", sel: x.id }, true); }} data-sketch-change={isSel ? "improvements:選んだ改善案" : undefined}
-      className={`w-full text-left rounded-md border bg-surface p-3 flex flex-col gap-1 ${isCur ? "border-accent border-2 -m-px" : "border-line"} ${isSel ? "bg-sel" : ""}`} style={isSel ? { background: "color-mix(in srgb, var(--sel) 55%, var(--surface))" } : undefined}>
-      <span className="flex items-start gap-2">{checkable(x) && <span role="checkbox" aria-checked={checked.includes(x.id)} aria-label={`「${x.title}」をチェック`} data-sketch-change="imp-check:チェックボックス" onClick={(e) => { e.stopPropagation(); setCursor(x.id); toggle(x); }}
-        className={`mt-0.5 w-4 h-4 shrink-0 rounded-[3px] border grid place-items-center text-[11px] leading-none ${checked.includes(x.id) ? "bg-accent border-accent text-ground" : "border-muted bg-surface"}`}>{checked.includes(x.id) ? "✓" : ""}</span>}
-        <span className="text-[14px] font-medium leading-5 line-clamp-2">{x.title}</span></span>
-      <span className="text-[12px] text-muted flex gap-2"><span className="truncate">{impWhere(x)}</span><span className="ml-auto shrink-0">{x.ago}</span></span>
-      <span className="flex flex-wrap items-center gap-2 text-[12px]"><span data-sketch-change={st === "failed" ? "improvements:失敗の理由をカードに出す" : undefined} className={`${tone} min-w-0 max-w-full truncate`}>{word}</span>
-        {x.loosens && <span className="rounded border border-wait text-wait px-1.5 leading-5">検証を緩める変更を含む</span>}
-        {x.kind === "revert" && <span className="rounded border border-line text-muted px-1.5 leading-5">反映を戻す案</span>}</span>
-    </button>; };
-  const Sec = ({ id, title, note, children }) => <section data-imp={id} className="pt-4 mt-4 border-t border-line">
-    <h3 className="text-[13px] font-bold">{title}</h3>{note && <p className="text-[12px] text-muted mt-1">{note}</p>}<div className="mt-2">{children}</div></section>;
-  const Row = ({ a, children }) => <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 py-1 text-[14px] leading-6"><span className="text-[13px] text-muted">{a}</span><div className="min-w-0">{children}</div></div>;
-  if (!sel) return <div className="imp flex-1 min-h-0 flex">
-    <aside className="w-[21rem] shrink-0 bg-ground border-r border-line flex flex-col min-h-0">
-      <h2 className="p-3 text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">0</span></h2>
-      <div className="flex-1" />
-      <div data-sketch-change="imp-check:下部に固定" className="shrink-0 border-t border-line p-3 flex flex-col gap-3">{roundPanel}</div></aside>
-    <div data-sketch-change="improvements:0 件" className="flex-1 grid place-items-center text-center px-6"><div className="max-w-[28rem]">
-      <p className="text-[15px] font-bold">レビューを待つ改善案はありません</p>
-      <p className="text-[13px] text-muted mt-2 leading-6">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは、左下の「今すぐまとめる」を押します。</p></div></div>
-  </div>;
-  const st = impStateOf(sel, states), cautions = impCautions(sel, st), t = impTarget(sel), k = impKind(sel);
-  /* チェックした改善案の帯。確認では、リポジトリごとの件数と、戻す案・検証を緩める案の件数を出す */
-  const picked = list.filter((x) => checked.includes(x.id) && checkable(x));
-  const count = (f) => picked.filter(f).length;
-  const byTarget = [...new Set(picked.map((x) => impWhere(x)))].map((w) => `${w} ${count((x) => impWhere(x) === w)} 件`).join("、");
-  const byRepo = [...new Set(picked.map((x) => `${x.repo}\u0000${x.branch}`))].map((rb) => { const [r, b] = rb.split("\u0000"); return [r, b, count((x) => x.repo === r && x.branch === b)]; });
-  const checkBar = picked.length === 0
-    ? (list.some(checkable) && <p className="text-[12px] text-muted leading-5">x かカードの左のチェックボックスでチェックすると、まとめて反映できます</p>)
-    : <div data-sketch-change={batch ? "imp-check:まとめた反映の確認" : "imp-check:チェックした改善案の帯"} className="rounded-md bg-raised border border-line p-3 flex flex-col gap-2">
-      <p className="text-[13px] leading-5"><b>{picked.length} 件をチェックしています</b><span className="block text-[12px] text-muted">{byTarget}</span></p>
-      {batch ? <div role="alertdialog" aria-label="まとめた反映の確認" onKeyDown={answerKeys(() => { setStates((m) => ({ ...m, ...Object.fromEntries(picked.map((x) => [x.id, "applying"])) })); setChecked([]); setBatch(false); }, () => setBatch(false))} className="flex flex-col gap-2">
-        <p className="text-[13px] font-bold leading-5">チェックした {picked.length} 件を commit・push しますか? 取り消せません。</p>
-        <ul className="text-[12px] leading-5">{byRepo.map(([r, b, n]) => <li key={r + b}>{r} の {b} ブランチへ {n} 件</li>)}</ul>
-        {count((x) => x.kind === "revert") > 0 && <p className="text-[12px] leading-5">反映を戻す案が {count((x) => x.kind === "revert")} 件あります</p>}
-        {count((x) => x.loosens) > 0 && <p className="text-[12px] leading-5 text-wait font-bold">検証を緩める変更を含む案が {count((x) => x.loosens)} 件あります</p>}
-        <span className="km-row"><button className="km-btn km-apply" onClick={() => { setStates((m) => ({ ...m, ...Object.fromEntries(picked.map((x) => [x.id, "applying"])) })); setChecked([]); setBatch(false); }}>はい (y)</button>
-          <button autoFocus className="km-btn outline outline-2 outline-accent outline-offset-2" onClick={() => setBatch(false)}>いいえ (n)</button></span>
-      </div> : <span className="km-row"><button className="km-btn km-apply" onClick={() => { setConfirm(false); setBatch(true); }}>チェックした {picked.length} 件を反映する</button>
-        <button className="km-btn" onClick={() => setChecked([])}>チェックをすべて外す</button></span>}
-    </div>;
-  const toFile = (n) => { setShown((m) => ({ ...m, [n]: true })); detail.current?.querySelector(`[data-imp="file-${n}"]`)?.scrollIntoView({ block: "start" }); };
-  return <div className="imp flex-1 min-h-0 flex">
-    <aside onKeyDown={listKeys} className="w-[21rem] shrink-0 bg-ground border-r border-line flex flex-col min-h-0">
-      <h2 className="p-3 text-[13px] font-bold">レビューを待つ改善案 <span className="font-mono text-muted font-normal">{waiting}</span></h2>
-      <div className="flex-1 min-h-0 overflow-auto px-3 pb-3 flex flex-col gap-2">{list.map((x) => <React.Fragment key={x.id}>{Card({ x })}</React.Fragment>)}</div>
-      <div data-sketch-change="imp-check:下部に固定" className="shrink-0 border-t border-line p-3 flex flex-col gap-3">{checkBar}{roundPanel}</div>
-    </aside>
-    <div ref={detail} className="flex-1 min-w-0 overflow-auto">
-      <article className="max-w-[52rem] px-4 py-4 text-[14px] leading-6">
-        <h2 data-sketch-change="improvements:題の見出し" className="text-[15px] font-bold leading-6">{sel.title}</h2>
-        <p className={`mt-1 text-[13px] ${IMP_STATUS[st][1]}`}>{impResult(sel, states)}</p>
-        {cautions.length > 0 && <button onClick={() => detail.current?.querySelector('[data-imp="caution"]')?.scrollIntoView({ block: "start" })} className="mt-2 text-[13px] text-wait font-bold underline underline-offset-2">気を付ける点が {cautions.length} 件あります (操作のすぐ上)</button>}
-        <Sec id="what" title="何を変えるか">
-          <Row a="直す先"><b className="font-medium">{t.name}</b><span className="block text-[12px] text-muted">{`${t.note} の ${sel.branch} ブランチ`}</span></Row>
-          <Row a="変え方"><b className="font-medium">{k.name}</b><span className="block text-[12px] text-muted">{k.note}</span></Row>
-          <Row a="変えるファイル"><div className="flex flex-col">{sel.files.map((f, n) => <button key={f.path} onClick={() => toFile(n)} className="text-left flex flex-wrap items-baseline gap-x-3 hover:underline">
-            <span className="font-mono text-[13px] text-accent">{f.path}</span><span className="text-[12px] text-muted">{f.st}、{impLines(f)}</span></button>)}</div></Row>
-          {sel.kind !== "revert" && <Row a="AI の説明"><p>{sel.body}</p></Row>}
-        </Sec>
-        <Sec id="why" title={sel.kind === "revert" ? "戻す改善の元になった教訓" : "なぜ変えるか"} note="会話から拾った教訓です。次から AI がすることを 1 文で書いています">
-          <p className="font-bold border-l-2 border-accent pl-3">{sel.lesson.statement}</p>
-          <div className="mt-2"><Row a="当てはまる場面">{sel.lesson.appliesWhen}</Row>
-            {sel.lesson.rule ? <><Row a="これまでの規約">{IMP_RULE[sel.lesson.rule]}</Row><Row a="AI の動き">{IMP_DIR[sel.lesson.dir]}</Row></> : <Row a="種類">開発者がはっきり認めた進め方</Row>}</div>
-        </Sec>
-        <Sec id="evidence" title={`根拠の会話  ${sel.evidence.length} 件`} note="この改善案の元になった会話です。押すと、その発言の位置を開きます">
-          {sel.evidence.length === 1 && sel.evidence[0].flagged && <p className="text-[13px] mb-2">開発者が会話で記録を頼んだので、1 件で改善案になりました。</p>}
-          <div className="flex flex-col gap-2">{sel.evidence.map((e) => <button key={e.title} onClick={() => open({ s: "conv", project: "shop-api", conv: 0 })} className="text-left rounded-lg border border-line p-3 hover:bg-raised">
-            <span className="flex flex-wrap items-baseline gap-x-3"><span className="font-medium">{e.title}</span><span className="font-mono text-[12px] text-muted">発言 {e.from}〜{e.to}</span>
-              {e.flagged && <span data-sketch-change="improvements:記録を頼んだ根拠の印" className="text-[12px] font-bold text-wait">記録を頼まれた会話</span>}</span>
-            <span className="block mt-1 text-[13px] border-l-2 border-line pl-2">{e.note}</span>
-            <span className="block mt-1 text-[12px] text-muted">使った AI: {e.agent || "(記録なし)"}　ハーネスの版: {e.harness || "(記録なし)"}</span>
-          </button>)}</div>
-        </Sec>
-        <Sec id="diff" title={`差分  ${sel.files.length} ファイル`}>
-          <div className="flex flex-col gap-3">{sel.files.map((f, n) => <div key={f.path} data-imp={`file-${n}`} className="rounded-lg border border-line overflow-hidden">
-            <div className="px-3 py-1 bg-raised flex flex-wrap items-baseline gap-x-3"><span className="font-mono text-[13px]">{f.path}</span><span className="text-[12px] text-muted">{f.st}、{impLines(f)}</span></div>
-            {f.rows.map(([kk, tt]) => { const m = /^\s*(\d+) (.*)$/.exec(tt); return <div key={tt} className={`flex font-mono text-[12px] leading-6 ${kk === "add" ? "bg-add" : "bg-del"}`}><span className="w-[3rem] pr-2 text-right text-muted shrink-0">{m[1]}</span><span className="whitespace-pre-wrap">{m[2]}</span></div>; })}
-            {f.rest && !shown[n] ? <button onClick={() => setShown((s) => ({ ...s, [n]: true }))} className="w-full text-left px-3 py-1 text-[13px] text-accent font-medium hover:bg-raised">残り {f.rest} 行を開く</button> : null}
-          </div>)}</div>
-        </Sec>}
-        {cautions.length > 0 && <section data-imp="caution" data-sketch-change="improvements:気を付ける点" className="mt-4 rounded-lg border border-wait p-3">
-          <h3 className="text-[13px] font-bold text-wait">気を付ける点</h3>
-          {cautions.map(([a, b]) => <div key={a} className="mt-2"><p className="font-bold">{a}</p><div className="text-[14px]">{b}</div></div>)}
-        </section>}
-        {(st === "open" || st === "failed") && <section data-imp="ops" className="pt-4 mt-4 border-t border-line">
-          <h3 className="text-[13px] font-bold">操作</h3>
-          {confirm ? <div data-sketch-change="improvements:反映の確認" role="alertdialog" aria-label="反映の確認" onKeyDown={answerKeys(() => { setStates((m) => ({ ...m, [sel.id]: "applying" })); setConfirm(false); }, () => setConfirm(false))} className="km-prefix !justify-start mt-2 rounded-lg border border-line bg-raised p-3">
-            <p className="text-[14px] font-bold w-full">{`${sel.repo} の ${sel.branch} ブランチへ「${sel.title}」を commit・push しますか? 取り消せません。`}</p>
-            <span className="km-row"><button className="km-btn km-apply" onClick={() => { setStates((m) => ({ ...m, [sel.id]: "applying" })); setConfirm(false); }}>はい (y)</button>
-              <button autoFocus className="km-btn outline outline-2 outline-accent outline-offset-2" onClick={() => setConfirm(false)}>いいえ (n)</button></span>
-          </div> : <>
-            <div className="km-row mt-2">
-              <button className="km-btn km-apply" onClick={() => { setBatch(false); setConfirm(true); }}>反映する</button>
-              <button className="km-btn" onClick={() => ask("却下の理由", { imp: sel.id, optional: impReasonOptional(sel) })}>却下する</button>
-              {sel.kind !== "revert" && <button className="km-btn" onClick={() => ask("作り直す点", { imp: sel.id })}>直す点を書いて作り直す</button>}
+  const closeComposer = () => {
+    setOpenReply(null); setFailureInputOpen(false); setReject(null);
+    requestAnimationFrame(() => rootRef.current?.focus());
+  };
+  const sendFailureChat = () => {
+    const body = failureDraft.trim();
+    if (!body || failureReplying) return;
+    const mine = { author: "developer", body };
+    setFailureChat((c) => [...c, mine]);
+    setFailureDraft("");
+    setFailureReplying(true);
+    setFailureInputOpen(false);
+    requestAnimationFrame(() => rootRef.current?.focus());
+    const fix = /(直して|修正|なおして|変えて|お願い)/.test(body);
+    window.setTimeout(() => {
+      setFailureChat((c) => [...c, { author: "ai", body: fix
+        ? "原因を確認しました。失敗した理由を直す形で差分を提案しなおしました。上の差分を確かめて、もう一度採用してから反映してください。"
+        : "失敗の理由を確認しました。直すには「直して」と書いてください。認証情報やブランチの保護など、AI では直せないものは理由と直し方を説明します。" }]);
+      setFailureReplying(false);
+      if (fix) setFailureResolved(true);
+    }, 800);
+  };
+  const sendComposer = () => {
+    if (openReply) sendMessage(openReply, drafts[openReply] || "");
+    else if (failureInputOpen) sendFailureChat();
+    setComposerMode("insert");
+  };
+  const setDecision = (key, value) => setDecisions((prev) => {
+    const next = { ...prev };
+    if (value === null) delete next[key]; else next[key] = value;
+    return next;
+  });
+  const adopt = (key) => setDecision(key, decisions[key] === "adopted" ? null : "adopted");
+  const rejectDecision = (key) => {
+    if (!reject || !reject.reason.trim()) return;
+    setDecision(key, "rejected");
+    setReject(null); setOpenReply(null);
+    setNotice("コメントを却下しました。理由は改善案を作る基準を見直すのに使います");
+    requestAnimationFrame(() => rootRef.current?.focus());
+  };
+  const applyAdopted = () => {
+    const n = adoptedKeys.length;
+    setDecisions((prev) => {
+      const next = { ...prev };
+      for (const k of adoptedKeys) next[k] = "applied";
+      return next;
+    });
+    setApplyConfirm(false);
+    setApplyResult({ kind: "done", text: `${n} 件の変更をまとめて反映しました` });
+    requestAnimationFrame(() => rootRef.current?.focus());
+  };
+  const toggleComment = (key) => setOpenComments((prev) => ({ ...prev, [key]: !prev[key] }));
+  const stopText = (s) => {
+    if (!s) return "";
+    if (s.type === "item") return [s.it.title, s.it.f.path, s.it.sel.title, ...(s.it.sel.lessons || []).map((l) => l.statement || "")].join("\n");
+    if (s.type === "line") { const row = rowsOf(s.it)[s.li]; return row ? row[1] : ""; }
+    if (s.type === "more") return `残り ${s.it.f.rest} 行を開く`;
+    if (s.type === "thread") {
+      const why = impHunkWhy(s.it.sel, s.it.fi, 0);
+      const msgs = threads[s.key] || [];
+      return [impHunkRange(s.it.f.rows || []), "変更背景", why, ...msgs.map((m) => m.body)].join("\n");
+    }
+    return "";
+  };
+  const searchMatches = (term) => {
+    const t = term.trim(); if (!t) return [];
+    const cs = /[A-Z]/.test(t); const needle = cs ? t : t.toLowerCase();
+    return stops.map((st, i) => { const text = stopText(st); const hay = cs ? text : text.toLowerCase(); return hay.includes(needle) ? i : -1; }).filter((i) => i >= 0);
+  };
+  const findFrom = (term, fromIdx, dir) => {
+    const ms = searchMatches(term);
+    if (!ms.length) return { idx: -1, wrapped: false, count: 0 };
+    if (dir > 0) {
+      const next = ms.find((i) => i > fromIdx);
+      if (next !== undefined) return { idx: next, wrapped: false, count: ms.length };
+      return { idx: ms[0], wrapped: true, count: ms.length };
+    }
+    const prev = [...ms].reverse().find((i) => i < fromIdx);
+    if (prev !== undefined) return { idx: prev, wrapped: false, count: ms.length };
+    return { idx: ms[ms.length - 1], wrapped: true, count: ms.length };
+  };
+  const jumpToStop = (idx) => {
+    setDiffCursor(idx);
+    const s = stops[idx];
+    if (s && s.type === "thread") setOpenComments((p) => ({ ...p, [s.key]: true }));
+  };
+  const onSearchChange = (value) => {
+    setSearch((s) => ({ ...s, term: value }));
+    const t = value.trim();
+    if (!t) { setDiffCursor(search.start ?? diffCursor); setSearchMessage(""); return; }
+    const res = findFrom(value, search.start ?? diffCursor, 1);
+    if (res.idx < 0) { setDiffCursor(search.start ?? diffCursor); setSearchMessage(`見つかりません: ${t}`); }
+    else { jumpToStop(res.idx); setSearchMessage(""); }
+  };
+  const searchTerm = search.term;
+  const matches = searchMatches(searchTerm);
+  const matchPos = matches.indexOf(diffCursor);
+  const hl = (text) => {
+    const t = searchTerm.trim(); if (!t || !text) return text;
+    const cs = /[A-Z]/.test(t); const hay = cs ? text : text.toLowerCase(); const needle = cs ? t : t.toLowerCase();
+    const out = []; let pos = 0, at;
+    while ((at = hay.indexOf(needle, pos)) !== -1) {
+      if (at > pos) out.push(text.slice(pos, at));
+      out.push(<mark key={`${at}-${out.length}`} style={{ backgroundColor: "color-mix(in srgb, var(--doing) 24%, transparent)", color: "inherit", borderRadius: 2, padding: "0 1px" }}>{text.slice(at, at + t.length)}</mark>);
+      pos = at + t.length;
+    }
+    if (pos < text.length) out.push(text.slice(pos));
+    return out.length ? out : text;
+  };
+  const mdHl = (t) => String(t || "").split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x, n) => x.startsWith("`") ? <code key={n} className="rounded bg-raised px-1 font-mono text-[12px]">{x.slice(1, -1)}</code>
+    : x.startsWith("**") ? <strong key={n}>{hl(x.slice(2, -2))}</strong> : <React.Fragment key={n}>{hl(x)}</React.Fragment>);
+  const onKey = (e) => {
+    const target = e.target;
+    const typing = target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT");
+    if (typing) {
+      if (target.id === "composer-input") {
+        if (e.key === "Enter" && (e.ctrlKey || e.altKey)) { e.preventDefault(); sendComposer(); return; }
+        if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) {
+          e.preventDefault();
+          if (composerMode === "insert") { setComposerMode("normal"); requestAnimationFrame(() => rootRef.current?.focus()); }
+          else closeComposer();
+          return;
+        }
+        if (composerMode === "normal" && e.key === "Enter") { e.preventDefault(); sendComposer(); return; }
+        return;
+      }
+      if (target.id === "diff-search-input") {
+        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const t = search.term.trim();
+          if (!t) { setSearch({ open: false, term: "", start: null }); setSearchMessage(""); requestAnimationFrame(() => rootRef.current?.focus()); return; }
+          if (!searchMatches(t).length) { setSearchMessage(`見つかりません: ${t}`); return; }
+          setSearch((s) => ({ open: false, term: s.term, start: null }));
+          setSearchMessage("");
+          requestAnimationFrame(() => rootRef.current?.focus());
+        } else if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) {
+          e.preventDefault();
+          if (search.start !== null) setDiffCursor(search.start);
+          setSearch({ open: false, term: "", start: null });
+          setSearchMessage("");
+          requestAnimationFrame(() => rootRef.current?.focus());
+        }
+        return;
+      }
+      if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) {
+        e.preventDefault(); e.stopPropagation();
+        setOpenReply(null); setReject(null);
+        requestAnimationFrame(() => rootRef.current?.focus());
+      }
+      return;
+    }
+    const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    const composerOpen = !!openReply || failureInputOpen;
+    if (composerOpen && composerMode === "normal") {
+      if (e.key === "Enter") { sendComposer(); stop(); return; }
+      if (e.key === "i") { setComposerMode("insert"); requestAnimationFrame(() => document.getElementById("composer-input")?.focus()); stop(); return; }
+      if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { closeComposer(); stop(); return; }
+      if (["j", "k", "g", "G", "a", "x", "/"].includes(e.key)) { stop(); }
+      return;
+    }
+    if (e.key === "n" || e.key === "N") {
+      if (search.term.trim()) {
+        const res = findFrom(search.term, diffCursor, e.key === "n" ? 1 : -1);
+        if (res.idx < 0) setSearchMessage(`見つかりません: ${search.term.trim()}`);
+        else {
+          jumpToStop(res.idx);
+          setSearchMessage(res.wrapped ? (e.key === "n" ? "末尾まで検索したので先頭から続けます" : "先頭まで検索したので末尾から続けます") : "");
+        }
+        stop(); return;
+      }
+    }
+    if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) {
+      if (search.term) { setSearch({ open: false, term: "", start: null }); setSearchMessage(""); stop(); return; }
+    }
+    if (e.key === "/") { setOpenReply(null); setReject(null); setSearch({ open: true, term: "", start: diffCursor }); setSearchMessage(""); stop(); return; }
+    if (e.key === "j" || e.key === "ArrowDown") { setDiffCursor((c) => Math.min(stops.length - 1, c + 1)); stop(); return; }
+    if (e.key === "k" || e.key === "ArrowUp") { setDiffCursor((c) => Math.max(0, c - 1)); stop(); return; }
+    if (e.key === "g") {
+      const t = Date.now();
+      if (t - lastG < 600) { setDiffCursor(0); setLastG(0); } else setLastG(t);
+      stop(); return;
+    }
+    if (e.key === "G") { setDiffCursor(Math.max(0, stops.length - 1)); stop(); return; }
+    const cur = stops[diffCursor];
+    if (!cur) return;
+    if (e.key === "Enter") {
+      if (cur.type === "more") { setExpanded((p) => ({ ...p, [cur.key]: true })); stop(); return; }
+      if (cur.type === "thread") { toggleComment(cur.key); stop(); return; }
+      return;
+    }
+    if (e.key === "i") {
+      if (cur.type === "thread") { setOpenComments((p) => ({ ...p, [cur.key]: true })); setReject(null); setFailureInputOpen(false); setOpenReply(cur.key); setComposerMode("insert"); stop(); }
+      return;
+    }
+    if (e.key === "a") { adopt(cur.key); stop(); return; }
+    if (e.key === "x") { setOpenReply(null); setOpenComments((p) => ({ ...p, [cur.key]: true })); setReject({ key: cur.key, reason: "" }); stop(); return; }
+  };
+  const roundButton = round === "running"
+    ? <span className="text-[12px] text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています</span>
+    : <button className="km-btn" onClick={() => setRound("running")}>今すぐまとめる</button>;
+  return <div className="imp flex-1 min-h-0 flex flex-col" tabIndex={0} ref={rootRef} onKeyDown={onKey}>
+    <header className="shrink-0 border-b border-line bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-[15px] font-bold">反映していない差分</h2>
+        <span className="text-[12px] text-muted">改善案 {items.length} 件・{fileCount} ファイル</span>
+        {adoptedKeys.length > 0 && <span className="text-[12px] text-done font-bold">採用済み {adoptedKeys.length} 件</span>}
+        <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {IMP_ROUND.last}</span>
+        {roundButton}
+        <button disabled={adoptedKeys.length === 0} onClick={() => setApplyConfirm(true)} className={`km-btn ${adoptedKeys.length > 0 ? "km-apply" : "opacity-40"}`}>未反映分をまとめて反映する</button>
+      </div>
+      {applyConfirm && <div role="alertdialog" aria-label="反映の確認" className="mt-2 rounded-md border border-line bg-ground p-3">
+        <p className="text-[13px] font-bold">採用した {adoptedKeys.length} 件の変更をまとめて反映しますか? 取り消せません。</p>
+        <p className="text-[12px] text-muted mt-1">最新の内容に当て直し、コンフリクトした箇所は自動で直して提案しなおします</p>
+        <div className="mt-2 flex gap-2"><button className="km-btn km-apply" onClick={applyAdopted}>はい (y)</button><button className="km-btn" onClick={() => setApplyConfirm(false)}>いいえ (n)</button></div>
+      </div>}
+      {notice && <p className="mt-1 text-[13px] text-done">{notice}</p>}
+    </header>
+    {(applyResult || conflictItems.length > 0) && <div className="shrink-0 border-b border-line bg-ground px-4 py-2 flex flex-col gap-1">
+      {applyResult && <div data-sketch-change="improvements:前回の反映の結果" className={`rounded-md border p-3 text-[13px] ${applyResult.kind === "error" ? "border-wait bg-surface" : "border-done bg-surface"}`}>
+        <p className={`font-bold ${applyResult.kind === "error" ? "text-wait" : "text-done"}`}>{applyResult.kind === "error" ? "前回の反映に失敗しました" : "前回の反映"}</p>
+        {applyResult.kind === "error" ? <ul className="mt-1 flex flex-col gap-1">{applyResult.failures.map((f, n) => <li key={n} className="flex gap-2 leading-5"><span className="text-wait">・</span><span>{f}</span></li>)}</ul> : <p className="mt-1 leading-5">{applyResult.text}</p>}
+        {applyResult.kind === "error" && <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button className="km-btn" onClick={() => { setApplyResult(null); setFailureChatOpen(false); setFailureChat([]); setFailureDraft(""); setFailureResolved(false); }}>閉じる</button>
+          <button className="km-btn" disabled={adoptedKeys.length === 0} onClick={() => { setApplyResult(null); setApplyConfirm(true); }}>もう一度反映する</button>
+          <button className="km-btn" onClick={() => { const next = !failureChatOpen; setFailureChatOpen(next); setFailureInputOpen(next); setOpenReply(null); setComposerMode("insert"); if (!next) requestAnimationFrame(() => rootRef.current?.focus()); }}>{failureChatOpen ? "AI との会話を閉じる" : "AI と直す"}</button>
+          <span className="text-[12px] text-muted">もう一度で直らないときは、AI と話して直します</span>
+        </div>}
+        {applyResult.kind === "error" && failureChatOpen && <div data-sketch-change="improvements:失敗を AI と直す" className="mt-3 rounded-md border border-line bg-ground p-3">
+          <p className="text-[12px] font-bold">失敗の原因と直し方を AI と相談する</p>
+          <p className="text-[12px] text-muted">「どう直せばよいか」を聞いたり、「直して」と頼んだりできます</p>
+          {failureChat.length > 0 && <div className="mt-2 flex flex-col gap-1">{failureChat.map((m, n) => <div key={n} className={`rounded-md border border-line p-2 ${m.author === "developer" ? "bg-raised" : "bg-surface"}`}>
+            <p className="text-[12px]"><span className={`font-bold ${m.author === "developer" ? "text-accent" : "text-ink"}`}>{m.author === "developer" ? "あなた" : "AI"}</span></p>
+            <p className="text-[13px] leading-5 mt-0.5">{mdHl(m.body)}</p>
+          </div>)}</div>}
+          {failureReplying && <p className="mt-2 text-[13px] text-doing inline-flex items-center gap-2"><Spin />AI が返信しています…</p>}
+          {!failureResolved && <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button className="km-btn" onClick={() => { setOpenReply(null); setFailureInputOpen(true); setComposerMode("insert"); }}>返信する (下の入力欄)</button>
+            <span className="text-[12px] text-muted">入力欄で会話と同じように書きます (Normal の Enter で送る、Ctrl+Enter ですぐ送る)</span>
+          </div>}
+          {failureResolved && <><p className="mt-2 text-[13px] text-done">AI が差分を直して提案しなおしました。差分を確かめて、もう一度採用してから反映してください</p>
+          <p className="mt-1 text-[12px] text-muted">Esc で入力を閉じて差分へ戻る</p></>}
+        </div>}
+        {applyResult.kind === "done" && <div className="mt-1"><button className="km-btn" onClick={() => setApplyResult(null)}>閉じる</button></div>}
+      </div>}
+      {conflictItems.length > 0 && <div data-sketch-change="improvements:コンフリクトを直した知らせ" className="rounded-md border border-wait bg-surface p-3 text-[13px]">
+        <p className="font-bold text-wait">コンフリクトを自動で直して提案しなおしました</p>
+        <ul className="mt-1 flex flex-col gap-1">{conflictItems.map((it) => <li key={it.key}>
+          <span className="font-medium">{it.sel.repo}</span> の <span className="font-mono">{it.f.path}</span> <span className="text-muted">{impHunkRange(it.f.rows || [])}</span>
+        </li>)}</ul>
+        <p className="mt-1 text-[12px] text-muted">ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています。読んでから採用するか却下するかを選んでください</p>
+      </div>}
+    </div>}
+    <div className="flex-1 min-h-0 overflow-auto px-4 py-4">
+      {items.length === 0 ? <div className="grid place-items-center h-full text-center"><div className="max-w-[28rem]">
+        <p className="text-[15px] font-bold">反映していない差分はありません</p>
+        <p className="text-[13px] text-muted mt-2 leading-6">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p>
+      </div></div> : <div className="max-w-[72rem] mx-auto flex flex-col gap-5">
+        {items.map((it) => {
+          const sel = it.sel, f = it.f, fi = it.fi, key = it.key;
+          const st = impStateOf(sel, states);
+          const operable = impCanOperate(sel, st);
+          const cautions = impCautions(sel, st);
+          const t = impTarget(sel);
+          const rows = rowsOf(it);
+          const range = impHunkRange(f.rows || []);
+          const why = impHunkWhy(sel, fi, 0);
+          const msgs = threads[key] || [];
+          const decision = decisions[key];
+          const adopted = decision === "adopted";
+          const isOpen = !!openComments[key];
+          const itemStop = stopIdx((s) => s.type === "item" && s.key === key);
+          const tStop = stopIdx((s) => s.type === "thread" && s.key === key);
+          const moreStop = f.rest && !expanded[key] ? stopIdx((s) => s.type === "more" && s.key === key) : -1;
+          const rejectHere = reject && reject.key === key;
+          const replyOpen = openReply === key;
+          return <section key={key} data-sketch-change="improvements:改善案の差分">
+            <div data-diff-stop={itemStop} onClick={() => setDiffCursor(itemStop)} className={`rounded-t-lg border border-line bg-raised px-4 py-3 ${diffCursor === itemStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                <h3 className="text-[15px] font-bold leading-6">{hl(it.title)}</h3>
+                <span className={`ml-auto shrink-0 text-[12px] px-2 py-0.5 rounded border border-line ${IMP_STATUS[st][1]}`}>{IMP_STATUS[st][0]}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+                <span>{t.name}</span>
+                <span>{sel.source === "criteria" ? t.note : `${t.note} の ${sel.branch} ブランチ`}</span>
+                <span className="font-mono">{f.path}</span>
+                <span>{f.st}、{impLines(f)}</span>
+                {sel.loosens && <span className="rounded border border-wait text-wait px-1.5 leading-5 font-bold">検証を緩める変更を含む</span>}
+                {sel.replying && <span className="text-doing">AI が返信しています</span>}
+              </div>
             </div>
-            <p className="mt-2 text-[12px] text-muted">{`反映すると、${sel.repo} の ${sel.branch} ブランチへ直接 commit・push します。PR は作りません。`}</p>
-          </>}
-        </section>}
-      </article>
+            <div className="border border-t-0 border-line bg-surface overflow-hidden">
+              <div className="overflow-x-auto font-mono text-[12px] leading-6">
+                <div className="w-max min-w-full">
+                  {rows.map(([kk, tt], li) => {
+                    const m = /^\s*(\d+) (.*)$/.exec(tt);
+                    const stop = stopIdx((s) => s.type === "line" && s.key === key && s.li === li);
+                    return <div key={li} data-diff-stop={stop} onClick={() => setDiffCursor(stop)} className={`flex ${kk === "add" ? "bg-add" : kk === "del" ? "bg-del" : ""} ${diffCursor === stop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
+                      <span className="w-[3rem] pr-2 text-right text-muted shrink-0 select-none">{m ? m[1] : ""}</span>
+                      <span className="pr-3 whitespace-pre">{hl(m ? m[2] : tt)}</span>
+                    </div>;
+                  })}
+                  {moreStop >= 0 && <button data-diff-stop={moreStop} onClick={(e) => { e.stopPropagation(); setDiffCursor(moreStop); setExpanded((p) => ({ ...p, [key]: true })); }} className={`w-full text-left px-3 py-1 font-sans text-accent hover:bg-raised ${diffCursor === moreStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>残り {f.rest} 行を開く (Enter)</button>}
+                </div>
+              </div>
+              <div data-diff-stop={tStop} onClick={() => setDiffCursor(tStop)} className={`p-3 border-t border-line ${diffCursor === tStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
+                <div data-sketch-change="improvements:行範囲の変更背景とコメント" className={`rounded-lg border overflow-hidden bg-surface ${adopted ? "border-done" : "border-line"}`}>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); setDiffCursor(tStop); toggleComment(key); }} className="w-full text-left px-3 py-2 flex flex-wrap items-center gap-2 hover:bg-raised">
+                    <span className="text-accent text-[12px]">{isOpen ? "▾" : "▸"}</span>
+                    <span className="text-[12px] font-bold text-accent">{range || "この範囲"}</span>
+                    <span className="text-[13px] font-bold">変更背景{msgs.length > 0 ? `・コメント ${msgs.length} 件` : ""}</span>
+                    <span className="text-[12px] text-muted">{isOpen ? "Enter 閉じる" : "Enter 開く"}</span>
+                    {adopted && <span className="ml-auto rounded border border-done text-done px-1.5 text-[12px] leading-5 font-bold">採用済み</span>}
+                  </button>
+                  {isOpen && <div className="border-t border-line">
+                    <div className="p-3 border-b border-line">
+                      <p className="text-[13px] leading-6">{mdHl(why)}</p>
+                      {cautions.length > 0 && <div className="mt-1 text-[12px] text-wait">{cautions.map(([a]) => a).join(" / ")}</div>}
+                    </div>
+                    <div className="p-3 flex flex-col gap-2">
+                      {msgs.length === 0 ? <p className="text-[13px] text-muted">まだコメントはありません。この行範囲について質問や直したい点を書くと、AI が返信します。</p> : msgs.map((m, n) => <div key={n} className={`rounded-md border border-line p-3 ${m.author === "developer" ? "bg-raised" : "bg-surface"}`}>
+                        <p className="flex flex-wrap items-center gap-x-2 text-[12px]"><span className={`font-bold ${m.author === "developer" ? "text-accent" : "text-ink"}`}>{m.author === "developer" ? "あなた" : "AI"}</span><span className="text-muted">{m.time}</span>{m.changedDiff && <span className="rounded border border-accent text-accent px-1.5 leading-5">差分を変えました</span>}</p>
+                        <p className={`mt-1 text-[14px] leading-6 ${m.failed ? "text-wait" : ""}`}>{mdHl(m.body)}</p>
+                      </div>)}
+                      {replying[key] && <p className="text-[13px] text-doing inline-flex items-center gap-2"><Spin />AI が返信しています…</p>}
+                      {operable && rejectHere && <div data-sketch-change="improvements:コメントを却下する" className="rounded-md border border-wait bg-surface p-3">
+                        <p className="text-[13px] font-bold text-wait">この変更を却下する</p>
+                        <p className="text-[12px] text-muted">書いた理由は改善案に残り、改善案を作る基準を見直すのに使います</p>
+                        <textarea autoFocus rows={2} value={reject.reason} onChange={(e) => setReject({ ...reject, reason: e.target.value })} placeholder="却下の理由 (必須)" className="mt-2 w-full rounded-md border border-line bg-ground px-3 py-2 text-[14px] leading-6 resize-none" />
+                        <div className="mt-2 flex items-center gap-2">
+                          <button disabled={!reject.reason.trim()} onClick={() => rejectDecision(key)} className="km-btn disabled:opacity-40">却下する</button>
+                          <button className="km-btn" onClick={() => { setReject(null); requestAnimationFrame(() => rootRef.current?.focus()); }}>やめる</button>
+                          {!reject.reason.trim() && <span className="text-[12px] text-muted">理由を書くと却下できます</span>}
+                        </div>
+                      </div>}
+                      {operable && replyOpen && <p className="text-[12px] text-muted">下の入力欄に書きます。Normal の Enter で送る、Esc で入力を閉じる</p>}
+                      {operable && !rejectHere && <div className="flex flex-wrap items-center gap-2">
+                        <button onClick={() => adopt(key)} className={`km-btn ${adopted ? "border-done text-done" : ""}`}>{adopted ? "採用を取り消す" : "採用する"}</button>
+                        <button onClick={() => { setOpenReply(null); setReject({ key, reason: "" }); }} className="km-btn">却下する</button>
+                        {!replyOpen && <button onClick={() => { setReject(null); setFailureInputOpen(false); setOpenReply(key); setComposerMode("insert"); }} className="km-btn">返信する</button>}
+                        <span className="text-[12px] text-muted">a 採用　x 却下　i 返信</span>
+                      </div>}
+                    </div>
+                  </div>}
+                </div>
+              </div>
+            </div>
+          </section>;
+        })}
+      </div>}
     </div>
+    {search.open && <div className="shrink-0 border-t border-line bg-surface px-4 py-1.5" data-sketch-change="improvements:検索のコマンド行">
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-[15px] font-bold text-accent select-none" aria-hidden="true">/</span>
+        <input id="diff-search-input" type="text" autoComplete="off" spellCheck={false} aria-label="差分とコメントを検索" value={search.term} onChange={(e) => onSearchChange(e.target.value)} placeholder="差分とコメントを検索" className="min-w-0 flex-1 bg-transparent font-mono text-[14px] leading-6 text-ink placeholder:font-sans placeholder:text-muted" style={{ outline: "none", boxShadow: "none" }} />
+        {search.term.trim() && <span aria-live="polite" className="shrink-0 font-mono text-[12px] tabular-nums text-muted">{matches.length === 0 ? "0 件" : `${matchPos >= 0 ? matchPos + 1 : 1}/${matches.length}`}</span>}
+        <span className="shrink-0 text-[12px] text-muted">Enter 確定　Esc やめる</span>
+      </div>
+      {searchMessage && <p role="status" className={`font-mono text-[12px] ${searchMessage.startsWith("見つかりません") ? "text-wait" : "text-doing"}`}>{searchMessage}</p>}
+    </div>}
+    {!search.open && searchMessage && <div className="shrink-0 border-t border-line bg-surface px-4 py-1" role="status"><p className={`font-mono text-[12px] ${searchMessage.startsWith("見つかりません") ? "text-wait" : "text-doing"}`}>{searchMessage}</p></div>}
+    {(openReply || failureInputOpen) && <div className="shrink-0 border-t border-line bg-surface px-4 py-2" data-sketch-change="improvements:会話と同じ入力欄">
+      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <span className="font-bold">{openReply ? `コメント (${impHunkRange((items.find((i) => i.key === openReply) || {}).f?.rows || [])} への返信)` : "失敗を AI と直す"}</span>
+        <span className={`font-mono font-bold ${composerMode === "insert" ? "text-accent" : "text-muted"}`}>{composerMode === "insert" ? "INSERT" : "NORMAL"}</span>
+        <span className="ml-auto text-muted">Normal の Enter で送る　Ctrl+Enter ですぐ送る　Esc {composerMode === "insert" ? "Normal へ" : "閉じる (書きかけは残る)"}</span>
+      </div>
+      <textarea id="composer-input" rows={2} readOnly={composerMode === "normal"} value={openReply ? (drafts[openReply] || "") : failureDraft}
+        onChange={(e) => openReply ? setDrafts((d) => ({ ...d, [openReply]: e.target.value })) : setFailureDraft(e.target.value)}
+        placeholder={openReply ? "この行範囲への返信を書く (質問や直したい点)" : "失敗の原因や直し方を AI に書く (例: 既定ブランチに当て直して直して)"}
+        className={`mt-1 w-full rounded-md border bg-ground px-3 py-2 text-[14px] leading-6 resize-none ${composerMode === "insert" ? "border-accent" : "border-line"}`} />
+      <p className="mt-1 text-[12px] text-muted">{composerMode === "insert" ? "Esc で Normal モードへ" : "i で編集に戻る。Enter で送る。Esc で閉じる"}</p>
+    </div>}
   </div>;
 }
+
 const ST = { done: ["●", "text-done", "完了"], doing: ["◐", "text-doing", "進行中"], todo: ["○", "text-muted", "未着手"], block: ["✕", "text-wait", "停止"] };
 /* 利用枠切れで止まった issue の会話。止まった理由と、再開の操作を末尾に出す */
 const STOPPED = mk([
@@ -2656,14 +3010,14 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
 /* 作業中の会話の作業中の表示。会話の本文の末尾にある最後の行のすぐ下に出す (work-monitor.md「作業中の会話の表示」)。
    印は · ✢ ✳ ✶ ✻ ✽ を往復し、1 つの形を 120 ミリ秒ずつ出す。動きを減らす設定では ✻ で止める。tok/s はツールを実行中のあいだ、考え中の最後の値を出す */
 const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
-/* 左のツリーの「改善案」の作業中の表示 (improvements.md「左のツリーの作業中の表示」)。回 → 反映 → 作り直しの順に見て、最初に当てはまる作業を出す。
+/* 左のツリーの「改善案」の作業中の表示 (improvements.md「左のツリーの作業中の表示」)。回 → 反映 → コメントへの返信の順に見て、最初に当てはまる作業を出す。
    回ではいまの手順の終えた件数・全件数・割合を出す。例は改善案を作る手順の 8 件中 3 件 */
 const IMP_PROGRESS = { text: "改善案を作っています", done: 3, total: 8 };
 const impPct = (p) => (p.done / p.total) * 100;
 function impWork() {
   if (load("pc.impRound", null) === "running") return { text: IMP_PROGRESS.text, prog: `${IMP_PROGRESS.done} / ${IMP_PROGRESS.total} 件 · ${impPct(IMP_PROGRESS).toFixed(2)}%`, pct: impPct(IMP_PROGRESS) };
   const work = load("pc.impWork", null);
-  return work === "applying" ? { text: "反映しています" } : work === "regenerating" ? { text: "作り直しています" } : null;
+  return work === "applying" ? { text: "反映しています" } : work === "replying" ? { text: "コメントに返信しています" } : null;
 }
 /* 回る印。ツリーの作業中の会話と同じ字・順・速さで回し、動きを減らす設定では ✻ で止める */
 function ImpSpin() {
@@ -2798,7 +3152,7 @@ const DRAFT = {};
 /* 質問と指示の入力欄の書きかけ (文と画像)。印の付いた箇所ごとに、閉じても残す */
 const STOCK_DRAFT = {};
 const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
-const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", 作り直す点: "直す点を書いて作り直す" };
+const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", コメント: "コメント" };
 const TABLES = new Set(["convs", "project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements"]);
 /* 通知の見本 (notices.md「通知の領域」「通知の中身」)。新しい順に並べる。
    kind: decision 判断待ち / instruction 指示待ち / alert AI 側の知らせ。level は AI 側の知らせのエラーで error */
@@ -3776,7 +4130,7 @@ function PC() {
   const [fieldAt] = useState(() => once("pc.fieldAt"));
   /* 表示例。最初の取得で新しい版を得て、次の取得では同じコミットを返す。 */
   const [harness, setHarness] = useState(() => once("pc.harness") || {});
-  /* 改善案の状態 (反映・却下・作り直しの後) と、0 件の見本、改善の設定の最後の回の失敗の見本 */
+  /* 改善案の状態 (反映・却下の後) と、0 件の見本、改善の設定の最後の回の失敗の見本 */
   const [impStates, setImpStates] = useKept("pc.impStates", {});
   const impNone = load("pc.impNone", false);
   const [improvementError] = useState(() => once("pc.improvementError") ?? false);
@@ -4191,7 +4545,7 @@ function PC() {
       return changeSpace(space === WS_ALL ? WS_ALL : registerTo, id);
     }
     else if (["差し戻し", "スレッドへの返信"].includes(i.kind)) { /* 何もしない (プロトタイプ) */ }
-    else if (i.kind === "却下の理由" || i.kind === "作り直す点") setImpStates((m) => ({ ...m, [i.imp]: i.kind === "却下の理由" ? "rejected" : "regenerating" }));
+    else if (i.kind === "却下の理由") setImpStates((m) => ({ ...m, [i.imp]: "rejected" }));
     else if (working && !now) setQueue((q) => [...q, { id: Date.now(), text: body }]);
     else {
       /* 割り込みでは、届く前の指示を新しい指示の前に付けて一緒に届ける。閉じた会話は、続きを送ると再開する */
@@ -4336,8 +4690,8 @@ function PC() {
         if (q) ask("預けた指示の編集", { text: q.text, id: q.id }); else if (s) ask(s.kind, { ...s, from: where });
       },
       undo: () => { const r = removed.current; if (!r) return; removed.current = null; if (r.stock) setStock((s) => [...s, r.stock]); if (r.queue) setQueue((q) => [...q, r.queue]); },
-      question: () => (where === "tree" ? showMessage("ツリーには質問を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "質問")),
-      instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「直す点を書いて作り直す」で書きます") : startStock(where, "指示")),
+      question: () => (where === "tree" ? showMessage("ツリーには質問を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「コメントする」からコメントで書きます") : startStock(where, "質問")),
+      instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「コメントする」からコメントで書きます") : startStock(where, "指示")),
       sendq: () => send("q"), sendc: () => send("c"), senda: () => send("a"),
       agentMenu: () => { if (where === "main" && (chat || v.s === "issue")) setAgentMenu({}); },
       convs: () => open({ s: "convs" }), closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です")),
@@ -4601,7 +4955,7 @@ function PC() {
         </section>}
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　x　チェック　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
           <button data-sketch-change="conversation-agent:設定を開く" onClick={() => setAgentMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
@@ -4671,7 +5025,7 @@ function PC() {
       {input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
-            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? (input.optional ? "書かなくても却下できる。書いた理由は改善案に残る" : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使う") : input.kind === "作り直す点" ? "元の差分とこの指示を渡し、同じ教訓の改善案を作り直す" : ""}</span>
+            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
           <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
@@ -5082,15 +5436,13 @@ function Phone() {
   const [threads, setThreads] = useKept("phone.threads", []);
   const [moved, setMoved] = useKept("phone.moved", {});
   const [queue, setQueue] = useKept("phone.queue", []);
-  /* 改善案の状態 (反映・却下・作り直しの後)。PC と同じ改善案を読む */
+  /* 改善案の状態 (反映・却下の後)。PC と同じ改善案を読む */
   const [impStates, setImpStates] = useKept("phone.impStates", {});
   const impOpen = IMPROVEMENTS.filter((x) => ["open", "failed"].includes(impStateOf(x, impStates)));
   const [impShown, setImpShown] = useState({});
   /* 差分までスクロールした見本 */
   const [impScroll] = useState(() => once("phone.impScroll"));
   const [impRound, setImpRound] = useKept("phone.impRound", null);
-  /* チェックの表示 (状態機械「スマホの改善案の一覧のチェックの表示」)。null はふだん、配列はチェック中 */
-  const [impCheck, setImpCheck] = useState(() => once("phone.impCheck") || null);
   const [offline] = useState(() => !!once("phone.offline"));
   const [title, setTitle] = useState("");
   const [q, setQ] = useState("");
@@ -5327,70 +5679,78 @@ function Phone() {
         </div>
       </>)}
       {s.p === "improvements" && (<>
-        <Bar title={impCheck ? `${impCheck.length} 件をチェックしています` : "改善案"} sub={`レビューを待つ ${impOpen.length} 件`}
-          right={!impCheck && impOpen.length > 0 && <button data-sketch-change="imp-check:まとめて反映" onClick={() => setImpCheck([])} className="h-11 px-3 text-[14px] font-bold text-accent">まとめて反映</button>} />
+        <Bar title="改善案" sub={`レビューを待つ ${impOpen.length} 件`} />
         <div className="flex-1 overflow-auto">
           {/* 回の行。最後にまとめた時刻と「今すぐまとめる」。回が動いているあいだは「まとめています」を出し、押せなくする */}
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
             <p className="text-[12px] text-muted leading-5">{impRound === "running" ? <span className="text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています。終わると一覧を読み直します</span> : `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${IMP_ROUND.last}`}</p>
             <button disabled={impRound === "running"} onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
           </div>
-          {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), [word0, tone] = IMP_STATUS[pst], word = pst === "failed" && x.error ? `${word0}: ${x.error}` : word0; return (
-            <button key={x.id} onClick={() => (impCheck ? (pst === "applying" ? null : setImpCheck((c) => (c.includes(x.id) ? c.filter((y) => y !== x.id) : [...c, x.id]))) : go({ p: "improvement", id: x.id }))}
-              role={impCheck && pst !== "applying" ? "checkbox" : undefined} aria-checked={impCheck && pst !== "applying" ? impCheck.includes(x.id) : undefined}
-              className={`w-full min-h-[48px] text-left flex flex-col gap-1 px-4 py-3 border-b border-line active:bg-raised ${impCheck ? "pl-12 relative" : ""} ${impCheck && pst === "applying" ? "text-muted" : ""}`}>
-              {impCheck && pst !== "applying" && <span data-sketch-change="imp-check:行のチェックボックス" className={`absolute left-4 top-3.5 w-6 h-6 rounded-md border grid place-items-center text-[14px] leading-none ${impCheck.includes(x.id) ? "bg-accent border-accent text-ground" : "border-muted bg-surface"}`}>{impCheck.includes(x.id) ? "✓" : ""}</span>}
+          {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "failed", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), tone = (pst === "failed" || (pst === "open" && x.error)) ? "text-wait font-bold" : IMP_STATUS[pst][1], word = impCardWord(x, pst); return (
+            <button key={x.id} onClick={() => go({ p: "improvement", id: x.id })}
+              className="w-full min-h-[48px] text-left flex flex-col gap-1 px-4 py-3 border-b border-line active:bg-raised">
               <span className="text-[15px] font-medium leading-6 line-clamp-2">{x.title}</span>
               <span className="text-[13px] text-muted flex gap-2"><span className="truncate">{impWhere(x)}</span><span className="ml-auto shrink-0">{x.ago}</span></span>
               <span className="flex flex-wrap items-center gap-2 text-[13px]"><span className={`${tone} min-w-0 max-w-full truncate`}>{word}</span>
                 {x.loosens && <span className="rounded border border-wait text-wait px-1.5 text-[12px] leading-5">検証を緩める変更を含む</span>}
-                {x.kind === "revert" && <span className="rounded border border-line text-muted px-1.5 text-[12px] leading-5">反映を戻す案</span>}</span>
+                {x.replying && <span className="rounded border border-doing text-doing px-1.5 text-[12px] leading-5">AI が返信しています</span>}</span>
             </button>); }) : <div data-sketch-change="improvements:0 件" className="px-4 py-6"><p className="text-[15px] font-bold">レビューを待つ改善案はありません</p><p className="text-[13px] text-muted mt-1 leading-5">同じ教訓が別々の会話で 2 回見つかると、改善案になります。</p></div>}
         </div>
-        {impCheck && <div data-sketch-change="imp-check:下の帯" className="shrink-0 px-4 py-2 flex gap-2 border-t border-line bg-surface">
-          <button onClick={() => setImpCheck(null)} className="h-11 px-4 rounded-lg border border-line text-[14px] font-bold">やめる</button>
-          <button disabled={impCheck.length === 0} onClick={() => { setImpStates((m) => ({ ...m, ...Object.fromEntries(impCheck.map((id) => [id, "applying"])) })); say(`${impCheck.length} 件の反映を始めました`); setImpCheck(null); }} className="flex-1 h-11 px-4 rounded-lg bg-accent text-ground text-[14px] font-bold disabled:bg-raised disabled:text-muted">チェックした {impCheck.length} 件を反映する</button>
-        </div>}
       </>)}
-      {s.p === "improvement" && (() => { const x = IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0], st = impStateOf(x, impStates), open = (n) => impShown[x.id + n] ?? n === 0, t = impTarget(x), k = impKind(x), cautions = impCautions(x, st);
+      {s.p === "improvement" && (() => { const x = IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0], st = impStateOf(x, impStates), open = (n) => impShown[x.id + n] ?? n === 0, t = impTarget(x), cautions = impCautions(x, st), operable = impCanOperate(x, st);
+        const lessons = x.lessons || [], evidence = x.evidence || [], comments = x.comments || [], judgments = x.judgments || [];
         const Sec = ({ children, note, id }) => <><h3 data-imp={id} className="text-[13px] font-bold mt-4 pt-3 border-t border-line">{children}</h3>{note && <p className="text-[12px] text-muted leading-5">{note}</p>}</>;
         const Pair = ({ a, children }) => <div className="mt-2"><p className="text-[12px] text-muted">{a}</p><div className="text-[15px] leading-6">{children}</div></div>;
         const toFile = (n) => { setImpShown((m) => ({ ...m, [x.id + n]: true })); setTimeout(() => document.getElementById(`imp-file-${n}`)?.scrollIntoView({ block: "start" }), 50); };
         return (<>
-        <Bar title="改善案" sub={`${t.name} (${x.repo})`} />
+        <Bar title="改善案" sub={x.source === "criteria" ? `改善案を作る基準 (${x.repo})` : `${t.name} (${x.repo})`} />
         <div className="flex-1 overflow-auto px-4 pb-4 text-[15px] leading-6" ref={(el) => { if (el && impScroll) setTimeout(() => el.querySelector(`[data-imp="${impScroll}"]`)?.scrollIntoView({ block: "start" }), 50); }}>
           <h2 data-sketch-change="improvements:題を全文で出す" className="mt-3 text-[15px] font-bold leading-6">{x.title}</h2>
           <p className={`mt-1 text-[13px] leading-5 ${IMP_STATUS[st][1]}`}>{impResult(x, impStates)}</p>
+          {x.replying && <p data-sketch-change="improvements:返信中の文" className="mt-1 text-[13px] text-doing">AI が返信しています。終わるとコメントが届きます</p>}
           {cautions.length > 0 && <button onClick={() => document.querySelector('[data-imp="caution"]')?.scrollIntoView({ block: "start" })} className="mt-1 min-h-[44px] text-[13px] text-wait font-bold underline underline-offset-2">気を付ける点が {cautions.length} 件あります</button>}
           <Sec id="what">何を変えるか</Sec>
-          <Pair a="直す先"><b className="font-medium">{t.name}</b><span className="block text-[13px] text-muted">{`${t.note} の ${x.branch} ブランチ`}</span></Pair>
-          <Pair a="変え方"><b className="font-medium">{k.name}</b><span className="block text-[13px] text-muted leading-5">{k.note}</span></Pair>
+          <Pair a="直す先"><b className="font-medium">{t.name}</b><span className="block text-[13px] text-muted">{x.source === "criteria" ? t.note : `${t.note} の ${x.branch} ブランチ`}</span></Pair>
           <Pair a="変えるファイル">{x.files.map((f, n) => <button key={f.path} onClick={() => toFile(n)} className="w-full min-h-[44px] text-left flex flex-col justify-center active:bg-raised">
             <span className="font-mono text-[13px] text-accent break-all">{f.path}</span><span className="text-[12px] text-muted">{f.st}、{impLines(f)}</span></button>)}</Pair>
-          {x.kind !== "revert" && <Pair a="AI の説明"><p>{x.body}</p></Pair>}
-          <Sec id="why" note="会話から拾った教訓です。次から AI がすることを 1 文で書いています">{x.kind === "revert" ? "戻す改善の元になった教訓" : "なぜ変えるか"}</Sec>
-          <p className="mt-2 font-bold border-l-2 border-accent pl-3">{x.lesson.statement}</p>
-          <Pair a="当てはまる場面">{x.lesson.appliesWhen}</Pair>
-          {x.lesson.rule ? <><Pair a="これまでの規約">{IMP_RULE[x.lesson.rule]}</Pair><Pair a="AI の動き">{IMP_DIR[x.lesson.dir]}</Pair></> : <Pair a="種類">開発者がはっきり認めた進め方</Pair>}
-          <Sec id="evidence" note="この改善案の元になった会話です。押すと、その発言の位置を開きます">根拠の会話 {x.evidence.length} 件</Sec>
-          {x.evidence.length === 1 && x.evidence[0].flagged && <p className="mt-1 text-[13px]">開発者が会話で記録を頼んだので、1 件で改善案になりました。</p>}
-          {x.evidence.map((e) => <button key={e.title} onClick={() => go({ p: "chat", x: LIST[1] })} className="w-full min-h-[44px] mt-2 p-3 text-left rounded-lg border border-line bg-surface active:bg-raised">
-            <span className="block text-[14px] font-medium">{e.title}</span>
-            <span className="block text-[12px] text-muted font-mono">発言 {e.from}〜{e.to}{e.flagged && <span className="ml-2 font-sans font-bold text-wait">記録を頼まれた会話</span>}</span>
-            <span className="block text-[13px] mt-1 border-l-2 border-line pl-2">{e.note}</span>
-            <span className="block text-[12px] text-muted mt-1">使った AI: {e.agent || "(記録なし)"}<br />ハーネスの版: {e.harness || "(記録なし)"}</span></button>)}
+          <Pair a="AI の説明"><p>{mdInline(x.body)}</p></Pair>
+          {lessons.length > 0 && <><Sec id="why" note="会話から拾った教訓です。次から AI がすることを 1 文で書いています">なぜ変えるか</Sec>
+            <div className="flex flex-col gap-2">{lessons.map((l, n) => { const k = impKind(l); return <div key={n} data-sketch-change={n === 0 ? "improvements:複数の教訓" : undefined} className="rounded-lg border border-line p-3">
+              <p className="font-bold border-l-2 border-accent pl-3">{l.statement}</p>
+              <Pair a="変え方"><b className="font-medium">{k.name}</b><span className="block text-[13px] text-muted leading-5">{k.note}</span></Pair>
+              <Pair a="当てはまる場面">{l.appliesWhen}</Pair>
+              {l.rule ? <><Pair a="これまでの規約">{IMP_RULE[l.rule]}</Pair><Pair a="AI の動き">{IMP_DIR[l.dir]}</Pair></> : <Pair a="種類">開発者がはっきり認めた進め方</Pair>}</div>; })}</div></>}
+          {x.source === "criteria" && <><Sec id="judgments" note="この基準の変更のもとになった却下の記録です。却下の理由は、次の改善案を作る基準に使われます">判断の記録 {judgments.length} 件</Sec>
+            {judgments.map((j, n) => <div key={n} className="mt-2 rounded-lg border border-line p-3">
+              <p className="text-[14px] font-medium">{j.title}</p><p className="text-[12px] text-muted">{j.time}</p>
+              <p className="mt-1 text-[13px] border-l-2 border-line pl-2">{j.reason}</p></div>)}</>}
+          {lessons.length > 0 && <><Sec id="evidence" note="この改善案の元になった会話です。押すと、その発言の位置を開きます">根拠の会話 {evidence.length} 件</Sec>
+            {evidence.length === 1 && evidence[0].flagged && <p className="mt-1 text-[13px]">開発者が会話で記録を頼んだので、1 件で改善案になりました。</p>}
+            {evidence.map((e) => <button key={e.title} onClick={() => go({ p: "chat", x: LIST[1] })} className="w-full min-h-[44px] mt-2 p-3 text-left rounded-lg border border-line bg-surface active:bg-raised">
+              <span className="block text-[14px] font-medium">{e.title}</span>
+              <span className="block text-[12px] text-muted font-mono">発言 {e.from}〜{e.to}{e.flagged && <span className="ml-2 font-sans font-bold text-wait">記録を頼まれた会話</span>}</span>
+              <span className="block text-[13px] mt-1 border-l-2 border-line pl-2">{e.note}</span>
+              <span className="block text-[12px] text-muted mt-1">使った AI: {e.agent || "(記録なし)"}<br />ハーネスの版: {e.harness || "(記録なし)"}</span></button>)}</>}
           <><Sec id="diff">差分 {x.files.length} ファイル</Sec>
-          {x.files.map((f, n) => <div key={f.path} id={`imp-file-${n}`}><DiffFile f={f} open={open(n)} onToggle={() => setImpShown((m) => ({ ...m, [x.id + n]: !open(n) }))} /></div>)}</>}
+          {x.files.map((f, n) => <div key={f.path} id={`imp-file-${n}`}><DiffFile f={f} open={open(n)} onToggle={() => setImpShown((m) => ({ ...m, [x.id + n]: !open(n) }))} /></div>)}</>
           {cautions.length > 0 && <div data-imp="caution" data-sketch-change="improvements:気を付ける点" className="mt-4 rounded-lg border border-wait px-3 py-2">
             <p className="text-[13px] font-bold text-wait">気を付ける点</p>
             {cautions.map(([a, b]) => <div key={a} className="mt-2 text-[14px] leading-6"><p className="font-bold">{a}</p>{b}</div>)}
           </div>}
+          <section data-imp="comments" data-sketch-change="improvements:コメント" className="mt-4 pt-3 border-t border-line">
+            <h3 className="text-[13px] font-bold">コメント {comments.length} 件</h3>
+            <p className="text-[12px] text-muted leading-5">開発者と AI のやりとりです。直したい点を書くと、AI が差分を直します</p>
+            <div className="mt-2 flex flex-col gap-2">{comments.length === 0 ? <p className="text-[13px] text-muted">まだコメントはありません。直したい点や質問を書くと、AI が返信し、必要なら差分を直します</p> : comments.map((c, n) => <div key={n} className={`rounded-lg border border-line p-3 ${c.author === "developer" ? "bg-raised" : "bg-surface"}`}>
+              <p className="flex flex-wrap items-center gap-x-2 text-[12px]"><span className={`font-bold ${c.author === "developer" ? "text-accent" : "text-ink"}`}>{c.author === "developer" ? "あなた" : "AI"}</span><span className="text-muted">{c.time}</span>{c.changedDiff && <span className="rounded border border-accent text-accent px-1.5 leading-5">差分を変えました</span>}</p>
+              <p className={`mt-1 text-[14px] leading-6 ${c.failed ? "text-wait" : ""}`}>{mdInline(c.body)}</p></div>)}</div>
+            {x.replying && <p className="mt-2 text-[13px] text-doing inline-flex items-center gap-2"><Spin />AI が返信しています…</p>}
+            {operable && <button data-sketch-change="improvements:コメントするボタン" className="mt-2 w-full h-11 rounded-lg border border-line text-[14px] font-bold" onClick={() => { setNote(""); setSheet("impComment"); }}>コメントする</button>}
+          </section>
         </div>
-        {(st === "open" || st === "failed") ? <Foot>
+        {operable ? <Foot>
           <button className="flex-1 h-12 rounded-lg border border-line font-bold" onClick={() => { setNote(""); setSheet("impReject"); }}>却下する</button>
-          {x.kind !== "revert" && <button className="flex-1 h-12 rounded-lg border border-line font-bold" onClick={() => { setNote(""); setSheet("impRegen"); }}>作り直す</button>}
           <button className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold" onClick={() => { setImpStates((m) => ({ ...m, [x.id]: "applying" })); pop(); }}>反映する</button>
-        </Foot> : <StatusRow />}
+        </Foot> : ["open", "failed"].includes(st) && x.replying ? <div className="shrink-0 px-4 py-3 border-t border-line bg-surface text-center text-[13px] text-doing">AI が返信しています。終わると操作できます</div> : <StatusRow />}
       </>); })()}
       {s.p === "stopped" && (<>
         <Bar title={s.x.title} sub={`${s.x.project} · 止まっています · ${s.x.ago}`} />
@@ -5467,16 +5827,23 @@ function Phone() {
           setNote(""); setSheet(null);
         }}>{sheet === "reject" ? "差し戻す" : "ストックする"}</button>
       </PSheet>}
-      {(sheet === "impReject" || sheet === "impRegen") && <PSheet onClose={closeSheet} title={sheet === "impReject" ? "却下する理由" : "作り直す点"} closeLabel="やめる">
-        <div data-sketch-change={sheet === "impRegen" ? "improvements:作り直す点を書くシート" : "improvements:却下の理由を書くシート"}>
+      {sheet === "impComment" && <PSheet onClose={closeSheet} title="コメント" closeLabel="やめる">
+        <div data-sketch-change="improvements:コメントを書くシート">
           <p className="text-[14px] font-bold leading-5 mb-1">{(IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0]).title}</p>
-          {(() => { const x = IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0], optional = sheet === "impReject" && impReasonOptional(x), need = !optional && !note.trim();
-            return <><p className="text-[12px] text-muted mb-2">{sheet === "impRegen" ? "元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。" : optional ? "書かなくても却下できます。書いた理由は改善案に残ります。" : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使います。"}</p>
-          <textarea autoFocus aria-label={sheet === "impReject" ? "却下する理由" : "作り直す点"} rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={sheet === "impReject" ? (optional ? "理由を書く (書かなくてもよい)" : "理由を書く (必須)") : "直してほしい点を書く (必須)"} className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
-          <button disabled={need} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
-            const id = s.id || IMPROVEMENTS[0].id; setImpStates((m) => ({ ...m, [id]: sheet === "impReject" ? "rejected" : "regenerating" }));
-            say(sheet === "impReject" ? "却下しました" : "作り直しを始めました。できると一覧に出ます"); setNote(""); setSheet(null); pop();
-          }}>{sheet === "impReject" ? (need ? "理由を書くと却下できる" : "却下する") : (note.trim() ? "作り直す" : "直す点を書くと作り直せる")}</button></>; })()}
+          <p className="text-[12px] text-muted mb-2">書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します。</p>
+          <textarea autoFocus aria-label="コメント" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="コメントを書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
+          <button disabled={!note.trim()} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => { say("コメントを送りました。AI が返信します"); setNote(""); setSheet(null); }}>{note.trim() ? "送る" : "コメントを書くと送れる"}</button>
+        </div>
+      </PSheet>}
+      {sheet === "impReject" && <PSheet onClose={closeSheet} title="却下する理由" closeLabel="やめる">
+        <div data-sketch-change="improvements:却下の理由を書くシート">
+          <p className="text-[14px] font-bold leading-5 mb-1">{(IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0]).title}</p>
+          <p className="text-[12px] text-muted mb-2">書いた理由は改善案に残り、改善案を作る基準を見直すのに使います。</p>
+          <textarea autoFocus aria-label="却下する理由" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="理由を書く (必須)" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
+          <button disabled={!note.trim()} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
+            const id = s.id || IMPROVEMENTS[0].id; setImpStates((m) => ({ ...m, [id]: "rejected" }));
+            say("却下しました"); setNote(""); setSheet(null); pop();
+          }}>{note.trim() ? "却下する" : "理由を書くと却下できる"}</button>
         </div>
       </PSheet>}
       {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
@@ -5512,14 +5879,14 @@ const SCREENS = [
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定 / 会話とスレッドの一覧", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
-  ["PC", "改善案", "教訓から AI が作った改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認)・却下する (下の入力欄で理由の文を書く)・直す点を書いて作り直す。左のツリーの「改善案」に件数", "US-089, UC-017"],
+  ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図、左の表、選んだ行の内訳・時間の長い呼び出し・時間の長いタスク。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
-  ["スマホ", "改善案", "一覧の上の「改善案 n 件」から開く一覧と詳細。反映は押すとすぐ実行し、却下はシートで理由の文を書き、作り直しはシートで直す点を書く", "US-089, UC-017"],
+  ["スマホ", "改善案", "一覧の上の「改善案 n 件」から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -5528,7 +5895,7 @@ const FLOWS = [
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、merge されると完了のカラムへ移す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
   { t: "スマホで返事", d: "通知から一覧を開き、質問に返事をするか、会話の AI を止める。", us: "US-028, 029, 034", s: ["通知", "一覧", "会話", "返事・停止"] },
-  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓から改善案を作る。ツリーの「改善案」から開き、教訓・根拠の会話・差分を読んで、反映するか、却下するか、直す点を書いて作り直す。反映すると、直す先のリポジトリの既定ブランチへ commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "改善案を選ぶ", "教訓・根拠・差分を読む", "反映する", "y", "既定ブランチへ commit・push"] },
+  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、教訓・根拠の会話・差分を読み、コメントで AI とやりとりして直す。反映すると、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "改善案を選ぶ", "教訓・根拠・差分を読む", "コメントで直す", "反映する", "y", "最新の内容に当て直す", "既定ブランチへ commit・push"] },
   { t: "調べる", d: "ファイルの中身を検索して開き、必要ならターミナルでコマンドを実行する。開いたファイルにも質問と指示ができる。", us: "US-066〜068, 023", s: ["Space /", "検索結果", "ファイル", "選択", "質問・指示"] },
 ];
 const SHELL = [
@@ -5566,7 +5933,7 @@ const INTERACTIONS = [
   ["Space / と Space f", "コマンド行に rg / find を出す", "語を入れて Enter で検索する"],
   [":h", "ヘルプを開く", "今の割り当てでのキーとコマンドを表示する"],
   ["改善案の画面で「反映する」", "操作の欄に「はい (y)」「いいえ (n)」の確認を出す", "「はい (y)」か y で直す先の既定ブランチへ commit・push する。スマホは確認なしですぐ実行する"],
-  ["改善案の画面で「却下する」/「直す点を書いて作り直す」", "理由 / 直す点を書く入力欄を開く", "Normal で Enter を押すと送る。どちらも空では送れない (戻す案の却下だけは空でもよい)。Esc で閉じると書いた文は捨てる"],
+  ["改善案の画面で「コメントする」/「却下する」", "コメント / 理由を書く入力欄を開く", "Normal で Enter を押すと送る。どちらも空では送れない。Esc で閉じると書いた文は捨てる"],
 ];
 function Table({ head, rows }) {
   return <table className="w-full text-sm border-collapse"><thead><tr>{head.map((h) => <th key={h} className="text-left border-b border-line py-2 pr-6">{h}</th>)}</tr></thead><tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} className="border-b border-line py-3 pr-6 align-top">{c}</td>)}</tr>)}</tbody></table>;
@@ -5826,14 +6193,12 @@ const SKETCH_VIEWS = {
   "pc-settings--register-repo": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/tech-book/", closed: true }, "pc.registration": { target: "同人誌制作" } } }),
   "pc-settings--register-nomatch": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/x" } } }),
   "pc-improvements": pc({ s: "improvements" }),
-  "pc-improvements--detail": pc({ s: "improvements", sel: "i2" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "evidence" } } }),
-  "pc-improvements--confirm": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "diff", confirm: true } } }),
-  "pc-improvements--select": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { checked: ["i1", "i2", "i3"] } } }),
-  "pc-improvements--batch-confirm": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { checked: ["i1", "i2", "i3", "i5"], batch: true } } }),
-  "pc-improvements--failed": pc({ s: "improvements", sel: "i4" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "diff" } } }),
+  "pc-improvements--apply-failed": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { applyFailures: [
+    "skanehira/harness への push を拒まれました: non-fast-forward。既定ブランチが保護されているなら、却下するか、手元で入れてください。採用した 2 件は既定ブランチに入っていません",
+    "docs/design/DESIGN.md 行 5 の変更は、ハーネスの差分に個別プロジェクトの情報が含まれるため反映できませんでした",
+  ] } } }),
   "pc-improvements--empty": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true } }),
   "pc-improvements--round": pc({ s: "improvements" }, null, { keep: { "pc.impRound": "running" } }),
-  "pc-improvements--reject": pc({ s: "improvements", sel: "i2" }, null, { once: { "pc.impDemo": { focus: "detail", scroll: "ops" }, "pc.input": { uid: 1, kind: "却下の理由", text: "", imp: "i2" } } }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
@@ -5888,12 +6253,12 @@ const SKETCH_VIEWS = {
   "phone-chat-working--more": phone([{ p: "chat", x: LIST[6] }], { once: { "phone.sheet": "more" } }),
   "phone-unavailable": phone([{ p: "unavailable" }]),
   "phone-improvements": phone([{ p: "improvements" }]),
+  "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
   "phone-improvement": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }]),
   "phone-improvement--diff": phone([{ p: "improvements" }, { p: "improvement", id: "i2" }], { once: { "phone.impScroll": "evidence" } }),
-  "phone-improvement--caution": phone([{ p: "improvements" }, { p: "improvement", id: "i4" }], { once: { "phone.impScroll": "diff" } }),
-  "phone-improvement--regenerate": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impRegen" } }),
-  "phone-improvements--select": phone([{ p: "improvements" }], { once: { "phone.impCheck": ["i1", "i3"] } }),
-  "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
+  "phone-improvement--caution": phone([{ p: "improvements" }, { p: "improvement", id: "i4" }], { once: { "phone.impScroll": "caution" } }),
+  "phone-improvement--comments": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.impScroll": "comments" } }),
+  "phone-improvement--comment": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impComment" } }),
   "phone-improvement--reject": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impReject" } }),
   "doc-screens": { page: "画面一覧" }, "doc-flows": { page: "ユーザーフロー" }, "doc-ops": { page: "操作" }, "doc-policy": { page: "デザイン方針" }, "doc-shell": { page: "アプリシェル" },
 };
