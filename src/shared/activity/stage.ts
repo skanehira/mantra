@@ -186,9 +186,10 @@ export function formatTurnElapsed(startedAt: number, clock: { now(): number }): 
   return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
 }
 
-export function formatOutputTokens(tokens: number): string {
+export function formatTokenCount(tokens: number): string {
   if (tokens < 1000) return `${tokens}`;
-  const [unit, suffix] = tokens < 1_000_000 ? [100, "k"] : [100_000, "M"];
+  const [unit, suffix] =
+    tokens < 1_000_000 ? [100, "k"] : tokens < 1_000_000_000 ? [100_000, "M"] : [100_000_000, "B"];
   const tenths = Math.floor(tokens / unit);
   return `${Math.floor(tenths / 10)}.${tenths % 10}${suffix}`;
 }

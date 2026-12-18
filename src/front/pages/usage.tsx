@@ -1,4 +1,5 @@
 import { legacyAgentNames } from "../../shared/agent";
+import { formatTokenCount } from "../../shared/activity/stage";
 import type {
   UsagePurpose,
   UsageRateLimit,
@@ -37,7 +38,6 @@ const purposeNames: Record<UsagePurpose, string> = {
   harness_diff: "ハーネスの差分の検査",
   other: "その他",
 };
-const tokenFormat = new Intl.NumberFormat("ja-JP");
 
 export function rateLimitMessage(
   rate: UsageRateLimit,
@@ -76,8 +76,8 @@ function usageRow(id: string, name: string, totals: UsageTotals, strong = false)
     id,
     [
       name.replace(/[\r\n]/g, " "),
-      tokenFormat.format(totals.tokens5h),
-      tokenFormat.format(totals.tokens7d),
+      formatTokenCount(totals.tokens5h),
+      formatTokenCount(totals.tokens7d),
     ],
     "usage",
     strong,
@@ -139,8 +139,8 @@ export function UsagePage({
       modelRow(`model:${index}`, [
         providerLabel(entry.provider),
         entry.model ?? "不明",
-        tokenFormat.format(entry.tokens5h),
-        tokenFormat.format(entry.tokens7d),
+        formatTokenCount(entry.tokens5h),
+        formatTokenCount(entry.tokens7d),
       ]),
     );
   if (agents.length > 0) {

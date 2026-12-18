@@ -338,13 +338,13 @@ test("（US-095）PC の設定で利用量を見ると、同じ会話で変え�
   const usage = page.getByRole("region", { name: "利用量" });
   const lines = usage.getByRole("listbox");
   await expect(
-    lines.getByRole("option", { name: /Ollama Cloud.*deepseek-v4\.1-flash:1214.*4,000.*4,000/ }),
+    lines.getByRole("option", { name: /Ollama Cloud.*deepseek-v4\.1-flash:1214.*4\.0k.*4\.0k/ }),
   ).toBeVisible();
   await expect(
-    lines.getByRole("option", { name: /Ollama Cloud.*qwen3:cloud.*4,000.*4,000/ }),
+    lines.getByRole("option", { name: /Ollama Cloud.*qwen3:cloud.*4\.0k.*4\.0k/ }),
   ).toBeVisible();
   await expect(
-    lines.getByRole("option", { name: /デフォルト.*claude-opus-5-5.*2,000.*2,000/ }),
+    lines.getByRole("option", { name: /デフォルト.*claude-opus-5-5.*2\.0k.*2\.0k/ }),
   ).toBeVisible();
   await expect(lines).not.toContainText("$");
   await expect(usage).not.toContainText("料金");
@@ -353,6 +353,6 @@ test("（US-095）PC の設定で利用量を見ると、同じ会話で変え�
   await expect(
     page
       .getByRole("region", { name: "利用量" })
-      .getByRole("option", { name: /qwen3:cloud.*4,000/ }),
+      .getByRole("option", { name: /qwen3:cloud.*4\.0k/ }),
   ).toBeVisible();
 });

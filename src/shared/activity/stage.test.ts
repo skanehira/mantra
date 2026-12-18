@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatOutputTokens,
   formatStageElapsed,
+  formatTokenCount,
   formatTurnElapsed,
   resolveStage,
   stageCategory,
@@ -77,7 +77,10 @@ describe("経過の書き方", () => {
     [2149, "2.1k"],
     [999_999, "999.9k"],
     [1_000_000, "1.0M"],
+    [999_999_999, "999.9M"],
+    [1_000_000_000, "1.0B"],
+    [1_180_000_000, "1.1B"],
   ])("出力トークンの数 %i を %s と書く", (tokens, expected) => {
-    expect(formatOutputTokens(tokens)).toBe(expected);
+    expect(formatTokenCount(tokens)).toBe(expected);
   });
 });
