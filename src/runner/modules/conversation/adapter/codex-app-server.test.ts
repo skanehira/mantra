@@ -1777,6 +1777,7 @@ async function expectCodexTimeline(
     .parse(await listed.json());
   expectTimelineGuidance("mcp__sukuna_timeline__", instructions, tools);
   expect(tools.map((entry) => entry.name)).toEqual([
+    "complete_design",
     "timeline_tasks",
     "timeline_read",
     "history_search",

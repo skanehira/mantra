@@ -1247,6 +1247,33 @@ it("同じパスとブランチの復元予約を別コミットの checkout が
   );
 });
 
+it("作成途中の予約の worktree のブランチが予約と違えば、新しい worktree に分岐する", async () => {
+  const fixture = initializeGit();
+  const { create, codex, git } = testImports(fixture.git, historical);
+  vi.spyOn(git, "add").mockRejectedValueOnce(new Error("runner exited"));
+  expect((await create().open("p", "codex", "source", {}))._unsafeUnwrapErr().code).toBe(
+    "internal",
+  );
+  const reservation = store.preparedCliWorktree({
+    projectId: "p",
+    agent: "codex",
+    sourceSessionId: "source",
+  })!;
+  expect(reservation.creation).toMatchObject({ startCommit: fixture.main });
+  fixture.addWorktree(
+    reservation.path,
+    reservation.branch,
+    reservation.creation!.startCommit,
+    reservation.creation!.lockReason,
+  );
+  fixture.fake.checkout(reservation.path, { branch: "different" });
+  const opened = (await create().open("p", "codex", "source", {}))._unsafeUnwrap();
+  const fallback = join(project, ".claude/worktrees/chat-20261212-1315-2");
+  expect(codex.fork.mock.calls.map(([, path]) => path)).toEqual([fallback]);
+  expect(store.get(opened.conversationId)?.cwd).toBe(fallback);
+  expect(fixture.fake.currentBranch(reservation.path)).toBe("different");
+});
+
 it.each(["復元", "新設"] as const)(
   "$0 の予約先を同じディレクトリ・ブランチ・コミットの他の checkout が使っても、別の場所に分岐する",
   async (kind) => {

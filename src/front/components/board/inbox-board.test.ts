@@ -337,3 +337,22 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     );
   });
 });
+
+describe("設計完了のカード", () => {
+  it("閉じていない設計完了の会話は完了のカラムで「設計完了」と確定からの経過を出す", () => {
+    expect(
+      cardStatus(
+        card({
+          sign: "done",
+          section: null,
+          reason: null,
+          closedAt: null,
+          designCompletedAt: 2_400_000,
+          mergedAt: null,
+        }),
+        "done",
+        3_600_000,
+      ),
+    ).toBe("設計完了 20分前");
+  });
+});

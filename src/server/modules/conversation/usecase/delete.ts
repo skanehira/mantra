@@ -38,6 +38,7 @@ function deleteReserved(
         : [];
     const ids = [id, ...children];
     return withFamilyReservations(children, false, deps, async (reservations) => {
+      const related = deps.repository.relatedConversationIds(ids);
       await deps.withdraw({ kind: "conversations", ids });
       const result = deps.repository.transaction(() => {
         if (!deps.repository.activeReservations([...parent, ...reservations]))
@@ -52,6 +53,7 @@ function deleteReserved(
         ids,
         current.kind === "thread" ? (current.parentId ?? undefined) : undefined,
       );
+      if (related.length) deps.conversationChanged(related);
       return result;
     });
   });

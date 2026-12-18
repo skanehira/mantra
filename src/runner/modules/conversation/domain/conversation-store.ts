@@ -222,6 +222,8 @@ export interface ConversationStore extends WorktreeRestoreStore {
   ): { toolUseId: string | null; agentToolUseId: string | null }[];
   addToolQuestions(id: string, result: StoredEvent): boolean;
   firstInstruction(id: string, seq: number): string | null;
+  initialImplementationRequest(id: string): { seq: number; text: string } | null;
+  relatedConversationIds(id: string): string[];
   replaceTitle(id: string, from: string, to: string): boolean;
   renameTitle(id: string, title: string, editedAt: number): void;
   conversationStage(

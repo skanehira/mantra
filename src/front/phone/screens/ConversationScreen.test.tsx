@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   assistantText,
   conversationFixture,
@@ -5400,5 +5400,151 @@ it("（US-029）スマホの会話で、AI が作業中でも、作業中であ�
     working: "· 考え中… (1分39秒)",
     queue: "BOM 付きのときも確かめて",
     explains: false,
+  });
+});
+
+describe("設計と実装の会話", () => {
+  const turnEnd = (seq: number): Event =>
+    ({
+      type: "turn_end",
+      seq,
+      createdAt: seq * 1000,
+      payload: {
+        subtype: "success",
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+        duration_ms: 0,
+        permission_denials: 0,
+      },
+    }) as Event;
+  const implementationMessage = (seq: number, text: string): Event =>
+    ({
+      type: "user_message",
+      seq,
+      createdAt: seq * 1000,
+      payload: { text, images: [], origin: "implementation" },
+    }) as Event;
+
+  async function renderWith(
+    fixture: ReturnType<typeof conversationFixture>,
+    navigation = createMemoryNavigation("/conversations/c1"),
+  ) {
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            focusSeq={null}
+            services={fixture.services}
+            navigation={navigation}
+          />
+        </SWRConfig>,
+      );
+    });
+    await screen.findByRole("textbox", { name: "返事" });
+    return navigation;
+  }
+
+  it("スマホでも設計側から実装の会話へ移るリンクをタップすると同じタブで開き、閉じた会話を読んでも再開しない", async () => {
+    const data: Snapshot = {
+      ...snapshot(),
+      currentStage: "design_completed",
+      relatedConversations: [
+        {
+          direction: "implementation",
+          id: "impl1",
+          title: "実装 · 予約の取消期限",
+          anchorSeq: 2,
+        },
+      ],
+    };
+    const fixture = conversationFixture(data, [
+      userMessage(1, "設計して"),
+      assistantText(2, "設計案です。"),
+      turnEnd(3),
+    ]);
+    const navigation = await renderWith(fixture);
+    const open = vi.spyOn(navigation, "open");
+    const resume = vi.spyOn(fixture.services.actions, "resume");
+    const link = screen.getByRole("button", {
+      name: "実装の会話へ　実装 · 予約の取消期限",
+    });
+    expect(link).toHaveClass("text-accent");
+    fireEvent.click(link);
+    expect(open).toHaveBeenCalledWith("/conversations/impl1");
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it("実装の会話では最初の依頼を「sukuna」の発言として左側に出し、その直下から設計の会話へ移れる", async () => {
+    const text =
+      "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build";
+    const data: Snapshot = {
+      ...snapshot({ title: "実装 · 予約の取消期限" }),
+      currentStage: "implement",
+      relatedConversations: [
+        {
+          direction: "design",
+          id: "design1",
+          title: "予約の取消期限の設計",
+          anchorSeq: 1,
+        },
+      ],
+    };
+    const fixture = conversationFixture(data, [
+      implementationMessage(1, text),
+      assistantText(2, "設計書を確認しました。"),
+    ]);
+    const navigation = await renderWith(fixture);
+    const open = vi.spyOn(navigation, "open");
+    expect(screen.getByText(/^sukuna/)).toBeVisible();
+    expect(screen.getByText(/^予約の取消期限を実装してください。/)).toBeVisible();
+    expect(screen.queryByText("あなた")).toBeNull();
+    const link = screen.getByRole("button", { name: "設計の会話へ　予約の取消期限の設計" });
+    expect(link).toHaveClass("underline");
+    expect(link.compareDocumentPosition(screen.getByText("設計書を確認しました。"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.click(link);
+    expect(open).toHaveBeenCalledWith("/conversations/design1");
+  });
+
+  it("設計完了の会話では上部に「設計完了」と出し、判断待ちや次の工程に移ると出さない", async () => {
+    const completed: Snapshot = {
+      ...snapshot({ runState: "idle" }),
+      currentStage: "design_completed",
+      relatedConversations: [],
+    };
+    const first = conversationFixture(completed, []);
+    await renderWith(first);
+    expect(screen.getByText("設計完了")).toBeVisible();
+    cleanup();
+
+    const waiting: Snapshot = {
+      ...snapshot({ runState: "waiting_answer" }),
+      currentStage: "design_completed",
+      relatedConversations: [],
+    };
+    const second = conversationFixture(waiting, [
+      userMessage(1, "期限を決めて"),
+      question(2, ["30 分", "1 時間"]),
+    ]);
+    await renderWith(second);
+    expect(screen.queryByText("設計完了")).toBeNull();
+    expect(screen.getByText(/期限はどうしますか/)).toBeVisible();
+    cleanup();
+
+    const next: Snapshot = {
+      ...snapshot({ runState: "idle" }),
+      currentStage: "implement",
+      relatedConversations: [],
+    };
+    const third = conversationFixture(next, []);
+    await renderWith(third);
+    expect(screen.queryByText("設計完了")).toBeNull();
   });
 });

@@ -62,6 +62,15 @@ describe("経過の書き方", () => {
   it("開発者が始めた会話で AI が応答に戻したと知らせた工程は、応答に分類する", () => {
     expect(stageCategory("reply")).toBe("reply");
   });
+  it("設計完了の工程を完了に分類し、画面の工程の名前を設計完了とする", () => {
+    expect(stageCategory("design_completed")).toBe("done");
+    expect(
+      resolveStage({
+        turnStartedAt: 0,
+        conversation: { stage: "design_completed", changedAt: 10 },
+      }),
+    ).toEqual({ stage: "design_completed", stageLabel: "設計完了", stageStartedAt: 10 });
+  });
   it.each([
     [-1, "0秒"],
     [59_999, "59秒"],

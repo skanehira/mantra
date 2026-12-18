@@ -82,6 +82,7 @@ import {
   type ToolResultEvent,
 } from "./lines";
 import { ConversationCompletion } from "./completion";
+import { relatedLinkPrefix, relatedTargets } from "./related";
 import type {
   ConversationApi,
   DraftContent,
@@ -367,8 +368,41 @@ export class ConversationSession {
     for (const editing of this.queueEdits)
       if (!data.queue.some((item) => item.id === editing.item.id)) editing.judgeRequested = true;
     this.settleQueueEdits();
+    this.syncRelatedLines();
     this.refreshTail();
     this.emit();
+  }
+  private syncRelatedLines(): void {
+    const related = this.state.data?.relatedConversations ?? [];
+    const hasExisting = this.blocks.some((block) =>
+      block.lines.some((line) => line.id?.startsWith(relatedLinkPrefix)),
+    );
+    if (related.length === 0 && !hasExisting) return;
+    const targets = relatedTargets(related, this.events);
+    const changed: Block[] = [];
+    for (const block of this.blocks) {
+      const base = block.lines.filter((line) => !line.id?.startsWith(relatedLinkPrefix));
+      const next = [...base, ...(targets.get(block.event.seq) ?? [])];
+      const before = block.lines;
+      if (
+        next.length === before.length &&
+        next.every(
+          (line, index) =>
+            line === before[index] ||
+            (line.text === before[index].text &&
+              line.id === before[index].id &&
+              line.target?.url === before[index].target?.url),
+        )
+      )
+        continue;
+      block.lines = next;
+      changed.push(block);
+    }
+    if (!changed.length || this.loadingUnboundHistory) return;
+    const from = Math.min(...changed.map((block) => this.blocks.indexOf(block)));
+    for (const block of changed) block.layout = undefined;
+    this.relayout(from, new Set(changed));
+    if (this.view === "stock-thread") this.emit();
   }
   refresh(preserveDraft = false, current?: () => boolean): Promise<void> {
     return this.store.refresh(preserveDraft, current);
@@ -683,6 +717,7 @@ export class ConversationSession {
     }
     if (changed.size) {
       this.relayout(0, changed);
+      this.syncRelatedLines();
       if (this.view === "stock-thread") this.emit();
     }
   }
@@ -903,6 +938,7 @@ export class ConversationSession {
       endsPartialReply(event),
       source,
     );
+    this.syncRelatedLines();
     this.refreshTail();
     this.emit();
   }
@@ -2420,6 +2456,7 @@ export class ConversationSession {
       if (block && block.lines.length)
         this.replaceBlock(block, this.messageLines(block.event, data.conversation.cwd));
     }
+    this.syncRelatedLines();
   }
   private openFoldedQuote(block: Block, seqLine: number): boolean {
     const data = this.state.data;

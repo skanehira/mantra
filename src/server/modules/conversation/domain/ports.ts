@@ -9,6 +9,7 @@ import type {
   ConversationDraft,
   PublicConversation,
   PendingAnswers,
+  RelatedConversation,
 } from "../../../../shared/conversation/api";
 import type { StoredEvent } from "../../../../shared/events";
 import type { QueueItem, MessageDependencies } from "./message-port";
@@ -69,11 +70,10 @@ export interface ConversationRepository extends MessageRetractionReads {
   discardSecretAnswersBefore(id: string, agentRevision: number): void;
   reconcileSecretAnswers(id?: string): void;
   reopen(id: string): { reopened: string[]; stageCleared: string[] };
-  pullRequestState(id: string): { state: string | null }[];
+  pullRequestState(id: string): { state: string | null; mergedAt: number | null }[];
   stageEvents(id: string): { stage: string; at: number }[];
-  currentStage(
-    id: string,
-  ): { stage: string | null; stageChangedAt: number | null; closedAt: number | null } | null;
+  currentStage(id: string): string | null;
+  relatedConversations(id: string): RelatedConversation[];
   saveConversationStage(id: string, stage: string, at: number): void;
   appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
 }

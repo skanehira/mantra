@@ -45,7 +45,15 @@ export function conversationSection(
   }
 }
 export type PullRequestSectionContext = {
-  stage: "reply" | "design" | "design_review" | "implement" | "impl_review" | "pr" | "merged";
+  stage:
+    | "reply"
+    | "design"
+    | "design_review"
+    | "implement"
+    | "impl_review"
+    | "design_completed"
+    | "pr"
+    | "merged";
   farthest:
     | "unreadable"
     | "confirming"
@@ -69,7 +77,7 @@ export function refineSectionWithPullRequest(
 ): RowPlacement | null {
   if (placement === null || placement.section !== "instruction") return placement;
   if (placement.reason !== "turn_ended" && placement.reason !== "stopped_by_user") return placement;
-  if (context.stage === "merged") return null;
+  if (context.stage === "merged" || context.stage === "design_completed") return null;
   if (context.stage !== "pr") return placement;
   if (context.farthest !== null && prWaitingStages.has(context.farthest))
     return { section: "working", reason: "pr_waiting" };

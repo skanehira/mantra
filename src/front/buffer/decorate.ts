@@ -19,6 +19,7 @@ import {
   COLUMN,
   COLUMN_HANG,
   KIND_CLASS,
+  LINK_CLASS,
   MENU,
   MENU_BUTTON,
   MENU_BUTTON_DANGER,
@@ -157,6 +158,7 @@ function lineDecoration(
   if (disclosure)
     classes.push("cursor-pointer", "focus-visible:outline", "focus-visible:-outline-offset-1");
   if (line.strong === true) classes.push(STRONG);
+  if (line.link === true) classes.push(LINK_CLASS);
   if (line.tone !== undefined) classes.push(toneClass(line.tone));
   if (line.kind === "pair" && (def?.widths[0] ?? 0) > 0) classes.push(COLUMN_HANG);
 

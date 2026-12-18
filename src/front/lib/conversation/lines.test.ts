@@ -517,3 +517,26 @@ it.each([
     { kind: "separator", text, seq: 1 },
   ]);
 });
+
+describe("設計を受けてアプリが送った最初の指示", () => {
+  it("「sukuna」の札の下に全文をそのまま並べ、Markdown として整えない", () => {
+    const lines = eventLines(
+      event(1, {
+        type: "user_message",
+        payload: {
+          text: "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build",
+          images: [],
+          origin: "implementation",
+        },
+      }),
+      "c1",
+      "/project",
+    );
+    expect(lines).toEqual([
+      { kind: "speaker", text: "sukuna", seq: 1 },
+      { kind: "text", text: "予約の取消期限を実装してください。", seq: 1, seqLine: 0 },
+      { kind: "text", text: "設計書　docs/design/booking.md", seq: 1, seqLine: 1 },
+      { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2 },
+    ]);
+  });
+});

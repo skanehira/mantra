@@ -54,8 +54,13 @@ export function resume(
       if (started) return err(started);
       const c = this.store.get(id);
       if (!c) return err(conflict());
+      const initial = this.store.initialImplementationRequest(id);
+      const base = "中断したところから続けてください。";
       const input: SendInput = {
-        text: withBackgroundTasksNote("中断したところから続けてください。", this.store.events(id)),
+        text: withBackgroundTasksNote(
+          initial ? `${base}\n\n最初の依頼:\n${initial.text}` : base,
+          this.store.events(id),
+        ),
         images: [],
         origin: "resume",
       };

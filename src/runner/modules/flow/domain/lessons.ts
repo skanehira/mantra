@@ -58,6 +58,7 @@ const recordKinds: Record<Origin, "user_message" | "sukuna_message"> = {
   resume: "sukuna_message",
   finish_proposal: "sukuna_message",
   question_rewrite: "sukuna_message",
+  implementation: "sukuna_message",
 };
 function conversationBody(events: readonly LessonEvent[]) {
   const messages = events.flatMap(({ seq, type: recorded, payload }) => {

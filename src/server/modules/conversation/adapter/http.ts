@@ -226,6 +226,8 @@ export function createConversationRoutes(
       const pending = deps.repository.pendingAnswers(id);
       return c.json({
         conversation,
+        currentStage: deps.repository.currentStage(id),
+        relatedConversations: deps.repository.relatedConversations(id),
         ...(conversation.agentSwitchBlocked === null
           ? {
               agentSwitchPreview: deps.repository.agentSwitchPreview(id, conversation.lastSeq),

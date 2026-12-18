@@ -133,3 +133,49 @@ it("中継は入力を検査せず、ツールの処理に渡して理由の文�
     structuredContent: { sukunaAccepted: false },
   });
 });
+
+it("Codex の計画の中継は設計の完了のツールも公開し、通常の会話のほかのアプリのツールは公開しない", async () => {
+  const app = new Hono();
+  const bridge = createTimelineMcp(
+    "/tmp/runner.sock",
+    "/app/relay.mjs",
+    "/path/node",
+    () => "token",
+  );
+  bridge.register(app);
+  const complete: AppTool = {
+    name: "complete_design",
+    description: "設計の完了を知らせる",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({ text: "{}", isError: false }),
+  };
+  const ask: AppTool = {
+    name: "ask_developer",
+    description: "質問を渡す",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({ text: "{}", isError: false }),
+  };
+  const config = bridge.open({
+    cwd: "/app",
+    apiProvider: null,
+    agent: "codex",
+    resume: true,
+    sessionId: "session",
+    model: null,
+    permissionMode: "default",
+    appendSystemPrompt: "",
+    context: { conversationId: "c", projectId: "project" },
+    appTools: [complete, ask],
+    onQuestion: async () => ({}),
+    onPermission: async () => ({ behavior: "allow" }),
+  });
+  const response = await app.request("/timeline-mcp/tools", {
+    headers: { "x-sukuna-timeline-token": config.env[timelineMcpTokenKey]! },
+  });
+  const body = (await response.json()) as { tools: { name: string; inputSchema: unknown }[] };
+  expect(body.tools.map((entry) => entry.name)).toEqual(["complete_design"]);
+  expect(body.tools[0]?.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
+  bridge.close(config);
+});

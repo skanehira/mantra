@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
   conversations,
+  designCompletions,
   notifications,
   projects,
   settings,
@@ -156,6 +157,36 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       database()
         .sqlite.prepare("DELETE FROM settings WHERE key=? AND json_extract(value,'$.closedAt')=?")
         .run(pendingWithdrawalKey(id), at);
+    },
+    relatedConversationIds(ids) {
+      if (ids.length === 0) return [];
+      const { db } = database();
+      const rows = db
+        .select({
+          sourceId: designCompletions.sourceId,
+          targetId: designCompletions.targetId,
+        })
+        .from(designCompletions)
+        .where(
+          or(inArray(designCompletions.sourceId, ids), inArray(designCompletions.targetId, ids)),
+        )
+        .all();
+      const candidates = new Set<string>();
+      for (const row of rows) {
+        if (row.targetId !== null && ids.includes(row.sourceId)) candidates.add(row.targetId);
+        if (row.targetId !== null && ids.includes(row.targetId)) candidates.add(row.sourceId);
+      }
+      for (const id of ids) candidates.delete(id);
+      if (candidates.size === 0) return [];
+      const existing = new Set(
+        db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(inArray(conversations.id, [...candidates]))
+          .all()
+          .map((row) => row.id),
+      );
+      return [...candidates].filter((id) => existing.has(id)).sort();
     },
     delete(ids) {
       const { db } = database();

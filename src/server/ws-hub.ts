@@ -275,7 +275,7 @@ export class WsHub {
               topic: `conversation:${id}`,
               seq: row.last_seq,
               type: "changed",
-              payload: { parts: ["timeline"] },
+              payload: { parts: [] },
             });
         }
       this.inbox();

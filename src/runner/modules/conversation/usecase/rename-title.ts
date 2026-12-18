@@ -24,6 +24,7 @@ export function renameTitle(
       this.partsChanged(id, ["title"]);
       if (conversation.kind === "thread" && conversation.parentConversationId)
         this.partsChanged(conversation.parentConversationId, ["threads"]);
+      for (const partner of this.store.relatedConversationIds(id)) this.partsChanged(partner, []);
       return ok({ title: checked.title });
     },
     cancelled,

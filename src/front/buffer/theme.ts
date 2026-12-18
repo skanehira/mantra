@@ -51,6 +51,7 @@ export const COLUMN_HANG = "cm-hang";
 export const TOOL_ELBOW = "cm-tool-elbow";
 export const TONE_CLASS = "cm-tone-";
 export const STRONG = "cm-strong";
+export const LINK_CLASS = "cm-link";
 export const MARK_GUTTER = "cm-mark-gutter";
 export const VISUAL_CHAR = "cm-buffer-visual-char";
 export const STEADY_CURSOR = "cm-buffer-steady-cursor";
@@ -246,6 +247,13 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.${TOOL_ELBOW}`]: { display: "inline-block", width: "1ch", textIndent: "0" },
     [`.cm-line.${KIND_CLASS}note`]: { fontSize: "13px", color: "var(--color-muted)" },
+    [`.cm-line.${LINK_CLASS}`]: {
+      color: "var(--color-accent)",
+      textDecoration: "underline",
+      textUnderlineOffset: "2px",
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    },
     [`.cm-line.${KIND_CLASS}separator`]: {
       color: "var(--color-accent)",
       fontSize: "12px",

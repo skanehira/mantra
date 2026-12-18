@@ -168,6 +168,7 @@ async function fixture(
         for (const id of ids) dismiss.run(closedAt, id);
       },
       changed: (_project, ids) => inboxChanges.push(ids),
+      conversationChanged: () => {},
     }),
     recap: createRecapDependencies(
       () => database.db,

@@ -22,6 +22,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSyn
 import { err, ok } from "neverthrow";
 import { questionGuidance } from "../../../../runner/modules/recap/domain/question-guidance";
 import { stageInstructions } from "../../../../runner/modules/conversation/domain/stage-instructions";
+import { implementationInstructions } from "../../../../runner/modules/conversation/domain/implementation-request";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -421,9 +422,10 @@ it.each([
         cwd: f.home,
         model: "sonnet",
         permissionMode: "acceptEdits",
-        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}`,
+        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}`,
         tools: [
           "report_conversation_stage",
+          "complete_design",
           "report_pull_request",
           "ask_developer",
           "timeline_tasks",
@@ -1209,6 +1211,8 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         lastPosition: null,
         closedAt: null,
       },
+      currentStage: "reply",
+      relatedConversations: [],
       draft: null,
       queue: [],
       pendingAnswers: null,
@@ -1242,9 +1246,10 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
     cwd: f.home,
     model: "sonnet",
     permissionMode: "acceptEdits",
-    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}\n\n追加の指示`,
+    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}\n\n追加の指示`,
     tools: [
       "report_conversation_stage",
+      "complete_design",
       "report_pull_request",
       "ask_developer",
       "timeline_tasks",

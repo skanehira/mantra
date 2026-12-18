@@ -34,6 +34,7 @@ import type {
 } from "../../conversation/domain/agent-port";
 import { questionGuidance } from "../../recap/domain/question-guidance";
 import { stageInstructions } from "../../conversation/domain/stage-instructions";
+import { implementationInstructions } from "../../conversation/domain/implementation-request";
 import { harnessInstructions } from "../domain/harness-instructions";
 import { FakeHarnessGit } from "./harness-test-support";
 
@@ -184,6 +185,7 @@ it("ハーネスを設定すると、次に開く会話の実行に最新の版�
     [
       questionGuidance({ kind: "chat" }),
       stageInstructions({ kind: "chat" }),
+      implementationInstructions({ kind: "chat" }),
       timelineInstructions("claude"),
       historyInstructions,
       harnessInstructions({ name: "harness" }),

@@ -75,6 +75,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     unread: false,
     lastActivityAt: 10,
     closedAt: null,
+    designCompletedAt: null,
     threadAnswers: 0,
     activity: null,
     progress: null,
@@ -385,5 +386,164 @@ describe("ボードの組み立て", () => {
         closedAt: 40,
       }),
     ]);
+  });
+});
+
+describe("設計完了のカード", () => {
+  it("設計完了で AI が止まった会話は完了のカラムに設計完了として出し、確定時刻を持ち、閉じた会話と完了時刻の新しい順に並べる", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("design", {
+                runState: "idle",
+                stage: "design_completed",
+                stageChangedAt: 300,
+              }),
+              chatConversation("closed", {
+                runState: "idle",
+                stage: "implement",
+                stageChangedAt: 100,
+                closedAt: 200,
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "design")?.cards).toEqual([]);
+    expect(columnOf(board, "urgent")?.cards).toEqual([]);
+    expect(columnOf(board, "done")?.cards).toEqual([
+      card({
+        key: "conversation:design",
+        id: "design",
+        title: "会話: design",
+        sign: "done",
+        section: null,
+        reason: null,
+        status: "",
+        stage: null,
+        closedAt: null,
+        designCompletedAt: 300,
+        mergedAt: null,
+        activity: null,
+      }),
+      card({
+        key: "conversation:closed",
+        id: "closed",
+        title: "会話: closed",
+        sign: "done",
+        section: null,
+        reason: null,
+        status: "",
+        stage: null,
+        closedAt: 200,
+        designCompletedAt: null,
+        mergedAt: null,
+        activity: null,
+      }),
+    ]);
+  });
+
+  it("設計完了も含めて完了のカラムは新しい順に 10 件を表示し、11 件目から畳む", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("design", {
+                runState: "idle",
+                stage: "design_completed",
+                stageChangedAt: 100,
+              }),
+              ...Array.from({ length: 10 }, (_, index) =>
+                chatConversation(`c${index + 1}`, {
+                  runState: "idle",
+                  stage: "implement",
+                  closedAt: index + 1,
+                }),
+              ),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    const done = columnOf(board, "done")!;
+    expect(done.total).toBe(11);
+    expect(done.cards).toHaveLength(10);
+    expect(done.cards.some((entry) => entry.id === "design")).toBe(true);
+    expect(done.cards.every((entry) => entry.sign === "done")).toBe(true);
+  });
+
+  it("閉じた設計完了の会話は完了のカラムに出し、設計完了の確定時刻は持たない", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("closed-design", {
+                runState: "idle",
+                stage: "design_completed",
+                stageChangedAt: 100,
+                closedAt: 200,
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "done")?.cards).toEqual([
+      card({
+        key: "conversation:closed-design",
+        id: "closed-design",
+        title: "会話: closed-design",
+        closedAt: 200,
+        designCompletedAt: null,
+        status: "",
+      }),
+    ]);
+  });
+
+  it("設計完了の会話でも判断が必要なら要対応に出し、完了のカラムには出さない", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("design-question", {
+                runState: "waiting_answer",
+                stage: "design_completed",
+                stageChangedAt: 100,
+                questions: ["続けますか?"],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "urgent")?.cards).toEqual([
+      card({
+        key: "conversation:design-question",
+        id: "design-question",
+        title: "会話: design-question",
+        sign: "decision",
+        section: "decision",
+        reason: "question",
+        status: "質問 1 件: 続けますか?",
+        notice: "続けますか?",
+        stage: "設計完了",
+        designCompletedAt: 100,
+      }),
+    ]);
+    expect(columnOf(board, "done")?.cards).toEqual([]);
   });
 });

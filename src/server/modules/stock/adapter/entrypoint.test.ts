@@ -125,7 +125,7 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
       thread: null,
     });
     expect(messages).toEqual([
-      { topic: "conversation:c", seq: 0, type: "changed", payload: { parts: ["timeline"] } },
+      { topic: "conversation:c", seq: 0, type: "changed", payload: { parts: [] } },
       { topic: "conversation:c", seq: 0, type: "changed", payload: { parts: ["stock"] } },
     ]);
     const closed = await request("/api/threads/t/finish", { action: "close" });

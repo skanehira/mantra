@@ -1,19 +1,19 @@
 import { z } from "zod";
 import {
-  conversationStages,
+  reportedConversationStages,
   invalidConversationStageMessage,
-  type ConversationStage,
+  type ReportedConversationStage,
 } from "../../../../shared/activity/stage";
 import type { AppToolRegistry } from "../usecase/app-tool-registry";
 
 const input = { stage: z.string() };
 const recorded = { text: "記録しました", isError: false };
-const stageSet: ReadonlySet<string> = new Set(conversationStages);
+const stageSet: ReadonlySet<string> = new Set(reportedConversationStages);
 
 export function registerStageTool(
   registry: AppToolRegistry,
   deps: {
-    report(conversationId: string, stage: ConversationStage): boolean;
+    report(conversationId: string, stage: ReportedConversationStage): boolean;
     changed(id: string): void;
   },
 ): void {
@@ -29,7 +29,7 @@ export function registerStageTool(
         const parsed = z.object(input).safeParse(value);
         if (!parsed.success || !stageSet.has(parsed.data.stage))
           return { text: invalidConversationStageMessage, isError: true };
-        if (deps.report(context.conversationId, parsed.data.stage as ConversationStage))
+        if (deps.report(context.conversationId, parsed.data.stage as ReportedConversationStage))
           deps.changed(context.conversationId);
         return recorded;
       },
