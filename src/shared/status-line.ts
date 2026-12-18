@@ -1,5 +1,17 @@
 import { z } from "zod";
-import { fixedAgentSchema } from "./agent";
+import { fixedAgentSchema, type Agent, type ApiProvider } from "./agent";
+
+export const usageProviderSchema = z.enum(["claude", "codex", "ollama-cloud"]);
+export type UsageProvider = z.infer<typeof usageProviderSchema>;
+export function usageProvider(
+  agent: Agent,
+  apiProvider: ApiProvider | null | undefined,
+): UsageProvider {
+  return agent === "claude" && apiProvider === "ollama-cloud" ? "ollama-cloud" : agent;
+}
+export function validPercent(percent: number | null): percent is number {
+  return percent !== null && percent >= 0 && percent <= 100;
+}
 
 export const conversationStatusLineSchema = z.object({
   model: z.string().nullable(),
@@ -7,7 +19,7 @@ export const conversationStatusLineSchema = z.object({
   thinking: z.boolean().nullable(),
   fast: z.boolean().nullable(),
   apiDurationMs: z.number().nullable(),
-  contextPercent: z.number().nullable(),
+  contextPercent: z.number().min(0).max(100).nullable().catch(null),
 });
 export type ConversationStatusLine = z.infer<typeof conversationStatusLineSchema>;
 export const emptyConversationStatusLine: ConversationStatusLine = {
@@ -25,9 +37,15 @@ export type PublicStatusLine = z.infer<typeof publicStatusLineSchema>;
 
 const usageWindowSchema = z.object({ percent: z.number(), resetsAt: z.number().nullable() });
 export type UsageWindow = z.infer<typeof usageWindowSchema>;
+export const monthlyWindowSchema = z.object({
+  percent: z.number().min(0).max(100),
+  resetsAt: z.number(),
+});
+export type MonthlyWindow = z.infer<typeof monthlyWindowSchema>;
 export const usageWindowsSchema = z.object({
   fiveHour: usageWindowSchema.nullable(),
   sevenDay: usageWindowSchema.nullable(),
+  monthly: monthlyWindowSchema.nullish(),
   observedAt: z.number(),
 });
 export type UsageWindows = z.infer<typeof usageWindowsSchema>;
@@ -35,15 +53,18 @@ export const usageWindowsResponseSchema = z.object({
   windows: z.object({
     claude: usageWindowsSchema.nullable(),
     codex: usageWindowsSchema.nullable(),
+    "ollama-cloud": usageWindowsSchema.nullish(),
   }),
   agents: z.array(fixedAgentSchema),
+  providers: z.array(usageProviderSchema).optional(),
 });
 export type UsageWindowsResponse = z.infer<typeof usageWindowsResponseSchema>;
 export const emptyUsageWindowsResponse: UsageWindowsResponse = {
   windows: { claude: null, codex: null },
   agents: [],
 };
-export const usageWindowsKeys: Record<z.infer<typeof fixedAgentSchema>, string> = {
+export const usageWindowsKeys: Record<UsageProvider, string> = {
   claude: "usage.windows",
   codex: "usage.windows.codex",
+  "ollama-cloud": "usage.windows.ollama-cloud",
 };

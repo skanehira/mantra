@@ -97,7 +97,8 @@ export function App({
   const projects = useSyncExternalStore(scope.subscribe, scope.snapshot);
   const opening = controller.screenOpening();
   const connected = useSyncExternalStore(connection.subscribe, connection.snapshot);
-  const statusText = useStatusLine(statusLine);
+  const inConversation = route.kind === "conversation" && !route.view;
+  const statusText = useStatusLine(statusLine, inConversation);
   const { cache: appCache } = useSWRConfig();
   const cache = requestsConversationTail(route)
     ? openingCache
@@ -111,6 +112,7 @@ export function App({
       usageProjects={projects}
       connected={connected}
       loadScreen={loadScreen}
+      readWindows={inConversation ? statusLine?.readWindows : undefined}
       serverRecovery={serverRecovery}
       main={main}
       onHome={() => {
@@ -167,6 +169,7 @@ function MainWindow({
   usageProjects,
   connected,
   loadScreen,
+  readWindows,
   serverRecovery,
   main,
   onHome,
@@ -176,6 +179,7 @@ function MainWindow({
   contentCache?: Cache;
   usageProjects: string;
   connected: boolean;
+  readWindows?: () => void;
   serverRecovery?: ServerRecovery;
   loadScreen?: ScreenLoader;
   main?: ReactNode;
@@ -190,12 +194,13 @@ function MainWindow({
   } = useSWR(
     loadScreen ? ["screen", screenKey(route), usageProjects] : null,
     async () => {
+      readWindows?.();
       const result = await loadScreen!(route);
       if (result.kind === "error" && result.error.code === "network_error")
         throw new ScreenNetworkError(result);
       return result;
     },
-    { shouldRetryOnError: false },
+    { shouldRetryOnError: false, ...(readWindows && { dedupingInterval: 0 }) },
   );
   const failed = error instanceof ScreenNetworkError ? error.failure : undefined;
   const retry = failed?.recovery ?? noRecovery;

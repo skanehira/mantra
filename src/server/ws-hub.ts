@@ -1,5 +1,5 @@
 import {
-  readUsageAgents,
+  readUsageProviders,
   readUsageWindows,
 } from "./modules/conversation/adapter/usage-windows-repository";
 import type Database from "better-sqlite3";
@@ -54,14 +54,13 @@ export class WsHub {
   private seq = 0;
   private runnerConnected = false;
   private database: Database.Database;
-  private agentsKey: string;
+  private providersKey = "";
   private notifications?: ReturnType<typeof createNotifications>;
   private snapshotPending = true;
   private notificationError?: (error: unknown) => void;
   private runStates = new Map<string, RunState>();
   constructor(database: Database.Database, options?: HubOptions) {
     this.database = database;
-    this.agentsKey = readUsageAgents(database).join();
     if (!options?.inbox) return;
     const { inbox } = options;
     this.notificationError = (error) => options.onError?.(error);
@@ -118,6 +117,7 @@ export class WsHub {
     }
   }
   add(client: HubClient): void {
+    if (this.clients.size === 0) this.providersKey = readUsageProviders(this.database).join();
     this.clients.set(client, { topics: new Map(), shown: new Set(), visible: true });
   }
   remove(client: HubClient): void {
@@ -241,7 +241,7 @@ export class WsHub {
   }
   private usageWindowsChanged(): void {
     const payload = readUsageWindows(this.database);
-    this.agentsKey = payload.agents.join();
+    this.providersKey = payload.providers.join();
     this.broadcast({ topic: "app", seq: ++this.seq, type: "usage_windows", payload });
   }
   improvementsChanged(ids: string[] = []): void {
@@ -252,7 +252,11 @@ export class WsHub {
       payload: { improvement_ids: ids },
     });
   }
+  private refreshUsageProviders(): void {
+    if (this.providersKey !== readUsageProviders(this.database).join()) this.usageWindowsChanged();
+  }
   settingsChanged(): void {
+    this.refreshUsageProviders();
     this.broadcast({ topic: "app", seq: ++this.seq, type: "settings_changed", payload: {} });
   }
   ping(): void {
@@ -280,6 +284,7 @@ export class WsHub {
         }
       this.inbox();
       this.improvementsChanged();
+      this.usageWindowsChanged();
     }
     this.publish({ topic: "app", seq: ++this.seq, type: "runner", payload: { connected } });
   }
@@ -340,7 +345,7 @@ export class WsHub {
         this.inbox([notice.conversation_id], [row.project_id]);
     } else if (notice.kind === "project") {
       this.inbox([], [notice.project_id], membershipChanged);
-      if (this.agentsKey !== readUsageAgents(this.database).join()) this.usageWindowsChanged();
+      this.refreshUsageProviders();
     } else if (notice.kind === "harness" || notice.kind === "improvement_state")
       this.settingsChanged();
     else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);

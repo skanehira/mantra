@@ -1,4 +1,5 @@
 import { cliMessageSchema, cliSessionSchema } from "./conversation/cli-session";
+import { monthlyWindowSchema } from "./status-line";
 import { modelInfoSchema, agentSchema } from "./agent";
 import { z } from "zod";
 import { hunkSchema, questionsSchema } from "./events";
@@ -154,6 +155,7 @@ export const agentScriptSchema = z.object({
         available: z.boolean(),
         fiveHour: usageWindowSchema,
         sevenDay: usageWindowSchema,
+        monthly: monthlyWindowSchema.nullish(),
       }),
     ])
     .optional(),

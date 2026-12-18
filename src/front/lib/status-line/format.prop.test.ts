@@ -38,7 +38,7 @@ test.prop([conversation, windows, fc.integer({ min: 0, max: 4_102_444_800_000 })
     const valued = values
       ? [
           values.apiDurationMs !== null,
-          values.contextPercent !== null,
+          values.contextPercent !== null && values.contextPercent <= 100,
           usageCount === 1,
           values.model !== null ||
             values.effort !== null ||
@@ -57,5 +57,33 @@ test.prop([conversation, windows, fc.integer({ min: 0, max: 4_102_444_800_000 })
       timeZone: "UTC",
     });
     expect(line === "" ? 0 : line.split(" | ").length).toBe(valued);
+  },
+);
+
+test.prop([fc.double({ min: -1, max: 101, noNaN: true }), fc.integer({ min: 0, max: 2 })])(
+  "一覧の月枠は有効期間内の 0〜100% の値だけを切り捨て、対象が複数なら名前を添える",
+  (percent, now) => {
+    const value = formatStatusLine({
+      conversation: null,
+      agents: ["codex"],
+      providers: ["codex", "ollama-cloud"],
+      windows: {
+        claude: null,
+        codex: null,
+        "ollama-cloud": {
+          fiveHour: null,
+          sevenDay: null,
+          monthly: { percent, resetsAt: 1 },
+          observedAt: 0,
+        },
+      },
+      now,
+      timeZone: "UTC",
+    });
+    expect(value).toBe(
+      now === 0 && percent >= 0 && percent <= 100
+        ? `ollama m:${Math.floor(percent)}% →1/1 00:00`
+        : "",
+    );
   },
 );

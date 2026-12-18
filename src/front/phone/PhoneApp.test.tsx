@@ -443,3 +443,69 @@ it("スマホでは利用枠の戻る時刻が過ぎると、一覧と会話の�
     stop();
   }
 });
+
+it("スマホでスレッドを開くと月枠を読み直し、状況の行とシートにスレッドの値を出し、更新日時で月枠を消す", async () => {
+  const data = snapshot({
+    kind: "thread",
+    id: "t1",
+    parentConversationId: "c1",
+    apiProvider: "ollama-cloud",
+  });
+  data.statusLine = {
+    model: "deepseek-v4.1-flash:1214",
+    contextPercent: 93.9176,
+    apiDurationMs: null,
+    sessionId: null,
+    effort: null,
+    thinking: false,
+    fast: false,
+  };
+  const fixture = conversationFixture(data);
+  fixture.api.get.mockImplementation(async (id) => (id === "t1" ? data : snapshot()));
+  const { services } = appServices("/conversations/c1?thread=t1", {}, fixture);
+  const time = fixture.clock.now();
+  const reset = new Date(2026, 11, 15, 18, 30).getTime();
+  let percent = 12;
+  const source = createStatusLineSource({
+    conversation: { subscribe: () => () => {}, snapshot: () => null },
+    subscribeApp: () => () => {},
+    fetchWindows: async () => ({
+      agents: ["claude"],
+      providers: ["claude", "ollama-cloud"],
+      windows: {
+        claude: { fiveHour: null, sevenDay: { percent: 78, resetsAt: null }, observedAt: time },
+        codex: null,
+        "ollama-cloud": {
+          fiveHour: null,
+          sevenDay: null,
+          monthly: { percent, resetsAt: reset },
+          observedAt: time,
+        },
+      },
+    }),
+    now: () => reset - 1000 + fixture.clock.now() - time,
+    schedule: fixture.clock.schedule,
+  });
+  services.conversations.windows = source;
+  const stop = source.start();
+  try {
+    percent = 27.5;
+    await openPhone(services);
+    act(() => services.navigation.openSheet("status"));
+    const line = () => screen.getByRole("status", { name: "状況の行" }).textContent;
+    const sheet = () => screen.getByRole("dialog", { name: "状況" }).textContent;
+    const before = { line: line(), sheet: sheet() };
+    act(() => fixture.clock.advance(1000));
+    expect({ before, line: line(), sheet: sheet() }).toEqual({
+      before: {
+        line: "ctx:93% | ollama m:27% →12/15 18:30 | Ollama Cloud / deepseek-v4.1-flash:1214",
+        sheet:
+          "状況閉じるコンテキストctx:93%利用枠ollama m:27% →12/15 18:30モデルOllama Cloud / deepseek-v4.1-flash:1214",
+      },
+      line: "ctx:93% | Ollama Cloud / deepseek-v4.1-flash:1214",
+      sheet: "状況閉じるコンテキストctx:93%モデルOllama Cloud / deepseek-v4.1-flash:1214",
+    });
+  } finally {
+    stop();
+  }
+});

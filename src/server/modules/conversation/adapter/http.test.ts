@@ -326,6 +326,25 @@ it("会話の状態に、番の終わりまでに集めたステータスライ�
   });
 });
 
+it("保存済みの範囲外の使用率だけを null にして会話の状態を返す", async () => {
+  const f = await fixture({ rules: [], fallback: [] });
+  const id = await f.start();
+  const status = {
+    model: "deepseek-v4.1-flash:1214",
+    effort: null,
+    thinking: true,
+    fast: false,
+    apiDurationMs: 300,
+    contextPercent: 218.7,
+  };
+  f.runner().runtime.store.saveStatusLine(id, status);
+  expect((await f.snapshot(id)).body.statusLine).toEqual({
+    ...status,
+    contextPercent: null,
+    sessionId: null,
+  });
+});
+
 const resumeText = "中断したところから続けてください。";
 const resumeAccepted = { status: 202, body: { runState: "working" } };
 const resumeConflict = {

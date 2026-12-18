@@ -1,5 +1,6 @@
 import { err, ok } from "neverthrow";
 import { unavailableRunnerError } from "../../../../shared/ipc";
+import { emptyConversationStatusLine } from "../../../../shared/status-line";
 import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/agent-handoff";
 import type { Conversation } from "../domain/conversation-store";
 import {
@@ -181,9 +182,17 @@ export function switchAgent(
         [event],
         () => {
           read();
-          if (agentChanged)
+          if (agentChanged) {
             this.store.resetForAgent(id, agent, normalizedProvider, normalizedModel);
-          else this.store.setProviderAndModel(id, normalizedProvider, normalizedModel);
+            return;
+          }
+          this.store.setProviderAndModel(id, normalizedProvider, normalizedModel);
+          const status = this.store.statusLine(id);
+          if (status)
+            this.store.saveStatusLine(id, {
+              ...emptyConversationStatusLine,
+              apiDurationMs: status.apiDurationMs,
+            });
         },
         undefined,
         () => {
@@ -191,17 +200,6 @@ export function switchAgent(
         },
       );
       this.timers.cancel(id);
-      if (!agentChanged) {
-        const status = this.store.statusLine(id);
-        if (status)
-          this.store.saveStatusLine(id, {
-            ...status,
-            model: null,
-            effort: null,
-            thinking: null,
-            fast: null,
-          });
-      }
       this.options.commands?.forget(id);
       this.partsChanged(id, ["status_line", "answers"]);
       return ok({

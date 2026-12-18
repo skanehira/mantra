@@ -6,6 +6,7 @@ import {
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
 import type { UsageWindows } from "../../../../shared/status-line";
+import { OllamaCloud } from "./ollama-cloud";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import type { AgentError, UsageWindowsAnswer } from "../domain/agent-port";
 import { recordRateLimitWindow, recordUsageWindowsEvent } from "../usecase/record-rate-limit";
@@ -262,4 +263,137 @@ it("新しい利用枠通知を保存してから古い照会の応答を受け�
   await old;
 
   expect(f.store.usageWindows("codex")?.sevenDay).toEqual(sevenDay);
+});
+
+it("月枠の取得をまとめ、429 の再試行日時まで前回値を保ち、認証拒否で消し、再取得で戻す", async () => {
+  const f = fixture();
+  const query = new UsageWindowsQuery({
+    store: f.store,
+    clock: f.clock,
+    changed: (value) => f.changes.push(value),
+  });
+  const warnings: unknown[] = [];
+  const warn = (message: string, error: unknown) => warnings.push({ message, error });
+  const success = () =>
+    Response.json({
+      included: {
+        allowance_usd: 100,
+        balance_usd: 72.5,
+        period: { from: "1970-01-01T00:00:00Z", until: "1970-01-02T00:00:00Z" },
+      },
+    });
+  const responses = [
+    success(),
+    new Response(null, { status: 429, headers: { "Retry-After": "90" } }),
+    new Response("secret", { status: 403 }),
+    success(),
+    success(),
+    new Response("secret", { status: 500 }),
+    Response.json({ included: { weekly: {} } }),
+  ];
+  let calls = 0;
+  const cloud = new OllamaCloud({
+    apiKey: () => "example",
+    now: f.clock.now,
+    fetch: async () => responses[calls++]!,
+  });
+  const read = () => query.afterTurn("ollama-cloud", cloud, warn);
+  const saved = () => f.store.usageWindows("ollama-cloud");
+  const after = async (ms: number) => {
+    f.clock.time += ms;
+    await read();
+    return saved();
+  };
+  await Promise.all([
+    read(),
+    read(),
+    query.afterTurn("claude", { usageWindows: async () => answer() }, warn),
+  ]);
+  const first = saved();
+  const limited = await after(60000);
+  await after(89999);
+  const retryCount = calls;
+  const denied = await after(1);
+  await after(59999);
+  const deniedCount = calls;
+  const restored = await after(1);
+  const same = await after(60000);
+  const unavailable = await after(60000);
+  const legacy = await after(60000);
+  const window = {
+    fiveHour: null,
+    sevenDay: null,
+    monthly: { percent: 27.5, resetsAt: 86400000 },
+    observedAt: 1000,
+  };
+  const next = { ...window, observedAt: 211000 };
+  expect({
+    first,
+    limited,
+    retryCount,
+    denied,
+    deniedCount,
+    restored,
+    same,
+    unavailable,
+    legacy,
+    changes: f.changes.length,
+    claude: f.store.usageWindows("claude"),
+    warnings,
+  }).toEqual({
+    first: window,
+    limited: window,
+    retryCount: 2,
+    denied: null,
+    deniedCount: 3,
+    restored: next,
+    same: next,
+    unavailable: next,
+    legacy: null,
+    changes: 5,
+    claude: { fiveHour: null, sevenDay, observedAt: 1000 },
+    warnings: ["取得制限", "認証拒否", "サーバーエラー", "月枠なし、または値が不正"].map(
+      (error) => ({ message: "Ollama Cloud の月枠を取得できませんでした。", error }),
+    ),
+  });
+});
+
+it("鍵のないときは月枠を問い合わせず、通信エラーの詳細も外に出さない", async () => {
+  let calls = 0;
+  let key: string | null = null;
+  const cloud = new OllamaCloud({
+    apiKey: () => key,
+    fetch: async () => {
+      calls++;
+      throw new Error("example");
+    },
+  });
+  const empty = (await cloud.usageWindows())._unsafeUnwrap();
+  key = "test";
+  const failure = (await cloud.usageWindows())._unsafeUnwrapErr();
+  expect({ calls, empty, failure }).toEqual({
+    calls: 1,
+    empty: { available: false, fiveHour: null, sevenDay: null },
+    failure: { message: "通信失敗" },
+  });
+});
+
+it("ランナーの終了後に届いた前の契約の応答で消去後の月枠を戻さない", async () => {
+  const f = fixture();
+  const query = new UsageWindowsQuery({
+    store: f.store,
+    clock: f.clock,
+    changed: (value) => f.changes.push(value),
+  });
+  const pending = query.afterTurn(
+    "ollama-cloud",
+    { usageWindows: async () => answer({ monthly: { percent: 27.5, resetsAt: 5000 } }) },
+    () => {},
+  );
+  query.close();
+  await pending;
+  expect({ saved: f.store.usageWindows("ollama-cloud"), changes: f.changes }).toEqual({
+    saved: null,
+    changes: [],
+  });
 });

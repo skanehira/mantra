@@ -1,3 +1,4 @@
+import type { MonthlyWindow } from "../../../../shared/status-line";
 import type { FinishedTool } from "./timeline-reminders";
 import type { Result } from "neverthrow";
 import type { z } from "zod";
@@ -128,7 +129,7 @@ export interface AgentSession {
   interrupt(): Promise<void>;
   stopBackgroundTasks(): Promise<void>;
   commands(): Promise<Command[]>;
-  usageWindows(): Promise<Result<UsageWindowsAnswer, AgentError>>;
+  usageWindows(): Promise<Result<UsageWindowsAnswer, UsageWindowsError>>;
   close(): void;
 }
 export type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null;
@@ -137,7 +138,11 @@ type ObservedUsageWindows = {
   sevenDay: UsageWindowAnswer;
   observation?: number;
 };
-export type UsageWindowsAnswer = ObservedUsageWindows & { available: boolean };
+export type UsageWindowsAnswer = ObservedUsageWindows & {
+  available: boolean;
+  monthly?: MonthlyWindow | null;
+};
+export type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
 export type SubagentTokens = TokenUsage & {
   agent: "codex";
   apiProvider: null;
@@ -195,7 +200,7 @@ export type AgentOutput =
       usage?: TokenUsage;
     }
   | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null }
-  | { kind: "context_usage"; model: string; tokens: number }
+  | { kind: "context_usage"; model: string; tokens: number | null }
   | { kind: "effort"; level: string | null }
   | ({ kind: "usage_windows" } & ObservedUsageWindows)
   | {
@@ -269,7 +274,7 @@ export type AgentOutput =
       usageByModel?: (TokenUsage & { model: string | null })[];
       durationMs: number;
       apiDurationMs: number;
-      contextWindows: Record<string, number>;
+      contextWindows: Record<string, number | undefined>;
       fast: boolean;
       permissionDenials: number;
       terminalReason: string | null;

@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/status-line";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
+import { deferred } from "../../deferred.test-support";
 import { InboxPage } from "../../pages/inbox";
 import { createNavigation } from "../../shell/navigation";
 import { createConversationApi } from "../conversation/api";
@@ -16,6 +17,7 @@ import { createConversationWorkspace } from "../conversation/workspace";
 import { inboxFixture, pageOptions } from "../inbox.test-support";
 import type { RealtimeSocket } from "../realtime";
 import type { ServerMessage } from "../../../shared/ws";
+import { createStockApi } from "../stock/api";
 import { createStatusLineSource } from "./use-status-line";
 
 const stops: (() => void)[] = [];
@@ -73,6 +75,21 @@ let time = now;
 const eventReads: Promise<unknown>[] = [];
 const conversationApi = createConversationApi(async (input) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (url.includes("/conversations/t1"))
+    return Response.json(
+      url.includes("/events")
+        ? { events: [], hasMore: false, lastSeq: 0 }
+        : {
+            ...snapshot,
+            conversation: {
+              ...snapshot.conversation,
+              kind: "thread",
+              id: "t1",
+              parentConversationId: "c",
+              title: "在庫",
+            },
+          },
+    );
   if (!url.includes("/conversations/c"))
     return Response.json({ error: { code: "not_found", message: "ありません" } }, { status: 404 });
   return Response.json(
@@ -137,7 +154,10 @@ const progress = {
 
 async function openApp(
   fetched: (UsageWindows | null)[] = [windows],
-  options: Parameters<typeof createConversationWorkspace>[4] = {},
+  options: Parameters<typeof createConversationWorkspace>[4] & {
+    get?: typeof api.get;
+    fetchWindows?: () => Promise<UsageWindowsResponse>;
+  } = {},
   workspaceName?: string,
 ) {
   const navigation = createNavigation({ kind: "home" }, () => {});
@@ -145,17 +165,26 @@ async function openApp(
   if (workspaceName)
     controller.options.workspace = { name: workspaceName, register: () => {}, picker: null };
   const realtime = realtimeStub();
-  const workspace = createConversationWorkspace(api, controller, env, () => realtime, options);
+  const { get = api.get, fetchWindows, ...workspaceOptions } = options;
+  const workspace = createConversationWorkspace(
+    { ...api, get },
+    controller,
+    env,
+    () => realtime,
+    workspaceOptions,
+  );
   stops.push(workspace.start());
   let reads = 0;
   const clock = fakeClock(now);
   const source = createStatusLineSource({
     conversation: workspace.statusLine,
     subscribeApp: (receive) => workspace.subscribeChanges("app", receive),
-    fetchWindows: async () => ({
-      windows: { claude: fetched[Math.min(reads++, fetched.length - 1)] ?? null, codex: null },
-      agents: ["claude"],
-    }),
+    fetchWindows:
+      fetchWindows ??
+      (async () => ({
+        windows: { claude: fetched[Math.min(reads++, fetched.length - 1)] ?? null, codex: null },
+        agents: ["claude"],
+      })),
     now: clock.now,
     schedule: clock.schedule,
     timeZone: "Asia/Tokyo",
@@ -167,6 +196,7 @@ async function openApp(
         navigation={navigation}
         loadScreen={workspace.loadScreen}
         connection={workspace.connection}
+        renderRight={workspace.renderRight}
         statusLine={source}
       />
     </SWRConfig>,
@@ -313,6 +343,104 @@ describe("ステータス行", () => {
     );
     await act(async () => controller.navigate("/conversations/c/file?path=a.ts"));
     await waitFor(() => expect(status()).toBe("NORMAL7d:78% →12/6 16:00"));
+  });
+
+  it("主の会話の詳細を待つ間は一覧の利用枠を出さず、接続先が分かればモデルの通知前でも月枠を出す", async () => {
+    const pending = deferred<Snapshot>();
+    const { controller } = await openApp([], {
+      get: () => pending.promise,
+      fetchWindows: async () => ({
+        agents: ["claude"],
+        windows: {
+          claude: windows,
+          codex: null,
+          "ollama-cloud": {
+            fiveHour: null,
+            sevenDay: null,
+            monthly: { percent: 27, resetsAt: now + 60000 },
+            observedAt: now,
+          },
+        },
+      }),
+    });
+    const list = status();
+    await act(async () => controller.navigate("/conversations/c"));
+    const loading = screen.getByRole("status", { name: "" }).textContent;
+    await act(async () =>
+      pending.resolve({
+        ...snapshot,
+        conversation: { ...snapshot.conversation, apiProvider: "ollama-cloud" },
+        statusLine: undefined,
+      }),
+    );
+    expect({ list, loading, loaded: status() }).toEqual({
+      list: "NORMAL7d:78% →12/6 16:00",
+      loading: "NORMAL",
+      loaded: "NORMALollama m:27% →12/1 09:01",
+    });
+  });
+
+  it("主の会話を開くたびに配信を逃した月枠を読み直し、右のスレッドに移っても保ち、消去・再取得・更新日時を反映する", async () => {
+    const stock = createStockApi(async () => Response.json({ items: [], threads: [] }));
+    const monthly = { percent: 27.5, resetsAt: Date.parse("2026-12-15T18:30:00+09:00") };
+    const cloud = { fiveHour: null, sevenDay: null, monthly, observedAt: now };
+    const response = (value: UsageWindows | null): UsageWindowsResponse => ({
+      providers: ["ollama-cloud"],
+      agents: [],
+      windows: { claude: windows, codex: null, "ollama-cloud": value },
+    });
+    let latest: UsageWindows | null = null;
+    const { controller, clock, message } = await openApp([], {
+      stock,
+      fetchWindows: async () => response(latest),
+    });
+    const publish = (seq: number, value: UsageWindows | null) =>
+      message({
+        topic: "app",
+        type: "usage_windows",
+        seq,
+        payload: response(value),
+      });
+    publish(1, cloud);
+    const list = status();
+    latest = { ...cloud, monthly: { ...monthly, percent: 45 } };
+    served = {
+      ...snapshot,
+      conversation: { ...snapshot.conversation, apiProvider: "ollama-cloud" },
+      statusLine: { ...statusLine, model: "deepseek-v4.1-flash:1214", contextPercent: 93.9176 },
+    };
+    await act(async () => controller.navigate("/conversations/c"));
+    const first = status();
+    await act(async () => controller.navigate("/"));
+    latest = cloud;
+    await act(async () => controller.navigate("/conversations/c"));
+    const withMonth =
+      "NORMAL6m37s | ctx:93% | m:27% →12/15 18:30 | Ollama Cloud / deepseek-v4.1-flash:1214, high, think | sid:a02857f8";
+    await waitFor(() => expect(status()).toBe(withMonth));
+    latest = null;
+    await act(async () =>
+      controller.openRight({ view: "stock-thread", target: "t1", parent: "c" }),
+    );
+    await screen.findByRole("region", { name: "スレッド: 在庫" });
+    act(() => controller.focus("right"));
+    const shown = status();
+    publish(2, null);
+    const cleared = status();
+    publish(3, cloud);
+    act(() => clock.advance(monthly.resetsAt - now - 1));
+    const restored = status();
+    act(() => clock.advance(1));
+    const withoutMonth =
+      "NORMAL6m37s | ctx:93% | Ollama Cloud / deepseek-v4.1-flash:1214, high, think | sid:a02857f8";
+    expect({ list, first, shown, cleared, restored, expired: status() }).toEqual({
+      list: "NORMALm:27% →12/15 18:30",
+      first:
+        "NORMAL6m37s | ctx:93% | m:45% →12/15 18:30 | Ollama Cloud / deepseek-v4.1-flash:1214, high, think | sid:a02857f8",
+      shown: withMonth,
+      cleared: withoutMonth,
+      restored: withMonth,
+      expired: withoutMonth,
+    });
   });
 
   it("利用枠の配信を受けると利用枠の要素を替え、つなぎ直すと利用枠を読み直す", async () => {

@@ -1226,3 +1226,383 @@ it("サブエージェントのツールの結果と差分を記録すると par
     },
   ]);
 });
+
+describe("Ollama Cloud の主の最後の応答", () => {
+  const model = "deepseek-v4.1-flash:1214";
+  const start = (id: string, usage?: unknown) => ({
+    type: "stream_event",
+    event: { type: "message_start", message: { id, model, usage } },
+  });
+  const delta = (usage: unknown) => ({
+    type: "stream_event",
+    event: { type: "message_delta", usage },
+  });
+  const assistant = (id: string, input: number, stop: string | null = null) => ({
+    type: "assistant",
+    message: {
+      content: [],
+      id,
+      model,
+      stop_reason: stop,
+      usage: { input_tokens: input, cache_read_input_tokens: 936064 },
+    },
+  });
+  const end = { type: "result", subtype: "success" };
+  const context = (tokens: number) => ({ kind: "context_usage", model, tokens });
+  const contexts = (...events: unknown[]) => {
+    const tracker = createTurnUsageTracker("ollama-cloud");
+    return events
+      .flatMap((event) => mapSdkMessage(event, undefined, tracker))
+      .filter((output) => output.kind === "context_usage");
+  };
+  it("子の開始・応答・使用量を除外し、主の暫定値を同じ応答の最終通知で置き換えて番の終了直前にだけ渡す", () => {
+    const tracker = createTurnUsageTracker("ollama-cloud");
+    const map = (event: unknown) => mapSdkMessage(event, undefined, tracker);
+    const child = (raw: object) => ({ ...raw, parent_tool_use_id: "tool" });
+    const before = [
+      start("a"),
+      delta({ input_tokens: 12 }),
+      start("b"),
+      assistant("b", 1250970),
+      child(start("c")),
+      child(assistant("c", 999)),
+      child(delta({ input_tokens: 18 })),
+      delta({
+        input_tokens: 3112,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 936064,
+      }),
+      assistant("b", 1),
+    ].flatMap(map);
+    const result = map(end);
+    expect({
+      before: before.filter((o) => o.kind === "context_usage"),
+      end: result.map((o) => (o.kind === "context_usage" ? o : o.kind)),
+      next: map(end).map((o) => o.kind),
+    }).toEqual({
+      before: [],
+      end: [context(939176), "turn_end"],
+      next: ["turn_end"],
+    });
+  });
+  it.each([
+    {
+      name: "途中の通知で分かった作成数と読み取り数は区分ごとに最後の値を使う",
+      events: [
+        start("a", { cache_creation_input_tokens: 2 }),
+        delta({ input_tokens: 4, cache_creation_input_tokens: 19, cache_read_input_tokens: 6 }),
+        delta({ cache_read_input_tokens: 31 }),
+        delta({ input_tokens: 10, cache_read_input_tokens: null }),
+      ],
+      expected: [context(60)],
+    },
+    {
+      name: "入力が読めない発言と出力が読めない通知からも有効な区分を使う",
+      events: [
+        start("a"),
+        delta({ input_tokens: 10, output_tokens: "3", cache_read_input_tokens: 31 }),
+        {
+          type: "assistant",
+          message: {
+            content: [],
+            id: "a",
+            model,
+            usage: { input_tokens: "9", cache_creation_input_tokens: 19 },
+          },
+        },
+      ],
+      expected: [context(60)],
+    },
+    {
+      name: "最終通知の後で同じ発言から初めて分かったキャッシュ作成と読み取りを補う",
+      events: [
+        start("a", { input_tokens: 9 }),
+        delta({ input_tokens: 10 }),
+        {
+          type: "assistant",
+          message: {
+            content: [],
+            id: "a",
+            model,
+            stop_reason: null,
+            usage: {
+              input_tokens: 988,
+              cache_creation_input_tokens: 19,
+              cache_read_input_tokens: 31,
+            },
+          },
+        },
+      ],
+      expected: [context(60)],
+    },
+    {
+      name: "使用量が null の開始でも前の応答の確定値を外す",
+      events: [start("a"), delta({ input_tokens: 10 }), start("b", null)],
+      expected: [],
+    },
+    {
+      name: "主の開始で ID が読めないときは後続の通知を前の発言に結び付けない",
+      events: [
+        start("a"),
+        delta({ input_tokens: 10 }),
+        { type: "stream_event", event: { type: "message_start", message: { id: null, model } } },
+        delta({ input_tokens: 20 }),
+      ],
+      expected: [],
+    },
+    {
+      name: "主の開始でモデルが不明でも同じ発言から補い、開始時のキャッシュを使う",
+      events: [
+        start("a"),
+        {
+          type: "stream_event",
+          event: {
+            type: "message_start",
+            message: { id: "b", model: null, usage: { cache_creation_input_tokens: 12 } },
+          },
+        },
+        delta({ input_tokens: 10 }),
+        { type: "assistant", message: { id: "b", model, content: [] } },
+      ],
+      expected: [context(22)],
+    },
+    {
+      name: "新しい主の発言のモデルが読めなければ前の使用率を渡さない",
+      events: [
+        start("a"),
+        delta({ input_tokens: 10 }),
+        { type: "assistant", message: { id: "b", model: null, content: [] } },
+      ],
+      expected: [],
+    },
+    {
+      name: "主の発言の本文と任意の項目を読めなくても同じ ID の確定値を使う",
+      events: [
+        start("a"),
+        delta({ input_tokens: 10 }),
+        {
+          type: "assistant",
+          error: null,
+          message: {
+            id: "b",
+            model,
+            content: null,
+            stop_reason: "end_turn",
+            usage: { input_tokens: 3 },
+          },
+        },
+      ],
+      expected: [context(3)],
+    },
+    {
+      name: "別の発言の入力を読めなければ前の応答の確定値を外す",
+      events: [
+        start("a"),
+        delta({ input_tokens: 10 }),
+        {
+          type: "assistant",
+          message: {
+            content: [],
+            id: "b",
+            model,
+            stop_reason: "end_turn",
+            usage: { input_tokens: "10" },
+          },
+        },
+      ],
+      expected: [],
+    },
+    {
+      name: "最後の通知の入力が文字なら同じ発言の確定値を使い、通知のキャッシュは 0 を保つ",
+      events: [
+        start("a"),
+        assistant("a", 6, "end_turn"),
+        delta({ input_tokens: 10 }),
+        delta({ input_tokens: "11", cache_read_input_tokens: 0 }),
+      ],
+      expected: [context(6)],
+    },
+    {
+      name: "省略されたキャッシュ区分だけを同じ発言から補う",
+      events: [
+        start("a"),
+        assistant("a", 42),
+        delta({ input_tokens: 0, cache_creation_input_tokens: 3 }),
+      ],
+      expected: [context(936067)],
+    },
+    {
+      name: "キャッシュ区分の明示的な 0 を保つ",
+      events: [
+        start("a"),
+        assistant("a", 42),
+        delta({ input_tokens: 0, cache_read_input_tokens: 0 }),
+      ],
+      expected: [context(0)],
+    },
+    {
+      name: "出力数だけの通知なら終了理由がある発言の入力を使う",
+      events: [start("a"), assistant("a", 6, "end_turn"), delta({ output_tokens: 15 })],
+      expected: [context(936070)],
+    },
+    {
+      name: "出力数だけの通知なら暫定の発言を使わない",
+      events: [start("a"), assistant("a", 6), delta({ output_tokens: 15 })],
+      expected: [],
+    },
+    {
+      name: "途中の通知で入力を受け取っても最後が出力数だけなら入力を持ち越さない",
+      events: [start("a"), delta({ input_tokens: 10 }), delta({ output_tokens: 15 })],
+      expected: [],
+    },
+    {
+      name: "ストリームがなければ最後の発言 ID の確定値を使う",
+      events: [assistant("a", 2, "tool_use"), assistant("b", 10, "end_turn"), assistant("b", 2)],
+      expected: [context(936074)],
+    },
+    {
+      name: "次の主の発言が始まったら前の確定値を使わない",
+      events: [start("a"), assistant("a", 3, "tool_use"), start("b"), delta({ output_tokens: 1 })],
+      expected: [],
+    },
+    {
+      name: "開始時と異なる ID の暫定の発言には最終通知の入力を結び付けない",
+      events: [start("a"), assistant("b", 7), delta({ input_tokens: 13 })],
+      expected: [],
+    },
+    {
+      name: "確定した通知で省略されたキャッシュを後から来た暫定値で上書きしない",
+      events: [
+        start("a"),
+        assistant("a", 7),
+        delta({ input_tokens: 13 }),
+        {
+          type: "assistant",
+          message: {
+            content: [],
+            id: "a",
+            model,
+            usage: { input_tokens: 50, cache_read_input_tokens: 700 },
+          },
+        },
+      ],
+      expected: [context(936077)],
+    },
+    {
+      name: "異なる発言のキャッシュを足さない",
+      events: [assistant("a", 15), start("b"), delta({ input_tokens: 1 })],
+      expected: [context(1)],
+    },
+    {
+      name: "ID が不明な発言の入力を渡さない",
+      events: [assistant("", 15, "end_turn")],
+      expected: [],
+    },
+    {
+      name: "失敗した番の候補を次の番に渡さない",
+      events: [
+        start("a"),
+        assistant("a", 15),
+        { type: "result", subtype: "error_during_execution" },
+        delta({ input_tokens: 1 }),
+      ],
+      expected: [],
+    },
+  ])("$name", ({ events, expected }) => expect(contexts(...events, end)).toEqual(expected));
+});
+
+it("使用量が読めない発言でも本文を渡す", () => {
+  expect(
+    mapSdkMessage({
+      type: "assistant",
+      uuid: "a",
+      message: { id: "a", content: [{ type: "text", text: "完了" }], usage: null },
+    }),
+  ).toEqual([{ kind: "assistant_text", uuid: "a:text:0", text: "完了", parentToolUseId: null }]);
+});
+
+it("ID が読めない主の発言でも本文とツールを渡し、後続の通知を前の発言に集計しない", () => {
+  const tracker = createTurnUsageTracker("ollama-cloud");
+  const map = (event: unknown) => mapSdkMessage(event, undefined, tracker);
+  map({
+    type: "stream_event",
+    event: { type: "message_start", message: { id: "a", model: "first" } },
+  });
+  const usage = { input_tokens: 10, output_tokens: 1 };
+  map({ type: "stream_event", event: { type: "message_delta", usage } });
+  const blocks = map({
+    type: "assistant",
+    uuid: "b",
+    message: {
+      id: 42,
+      model: "second",
+      content: [
+        { type: "text", text: "読みます" },
+        { type: "tool_use", id: "r", name: "Read", input: { path: "README.md" } },
+      ],
+    },
+  });
+  map({ type: "stream_event", event: { type: "message_delta", usage: { input_tokens: 20 } } });
+  const ended = map({ type: "result", subtype: "success", usage });
+  expect({ blocks, end: ended.map((o) => (o.kind === "turn_end" ? o.model : o.kind)) }).toEqual({
+    blocks: [
+      { kind: "assistant_text", uuid: "b:text:0", text: "読みます", parentToolUseId: null },
+      {
+        kind: "tool_use",
+        uuid: "b:tool:1",
+        toolUseId: "r",
+        name: "Read",
+        input: { path: "README.md" },
+        parentToolUseId: null,
+      },
+    ],
+    end: ["first"],
+  });
+});
+
+it("モデル別の内訳は子の開始を除き、確定通知の後の発言からは欠けたモデルだけを補う", () => {
+  const tracker = createTurnUsageTracker();
+  const usage = { input_tokens: 10, output_tokens: 3 };
+  const stream = (event: unknown, parent_tool_use_id: string | null = null) =>
+    mapSdkMessage({ type: "stream_event", event, parent_tool_use_id }, undefined, tracker);
+  stream({ type: "message_start", message: { id: "a" } });
+  stream({ type: "message_start", message: { id: "b", model: "child" } }, "tool");
+  stream({ type: "message_delta", usage });
+  mapSdkMessage(
+    {
+      type: "assistant",
+      message: {
+        id: "a",
+        model: "main",
+        content: [],
+        stop_reason: null,
+        usage: { ...usage, input_tokens: 999 },
+      },
+    },
+    undefined,
+    tracker,
+  );
+  const [result] = mapSdkMessage({ type: "result", subtype: "success", usage }, undefined, tracker);
+  expect(result).toMatchObject({
+    kind: "turn_end",
+    model: "main",
+    usageByModel: [
+      {
+        model: "main",
+        inputTokens: 10,
+        outputTokens: 3,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+      },
+    ],
+  });
+});
+
+it("モデルの上限が欠けていても番の終了とほかのモデルの上限を届ける", () => {
+  const result = mapSdkMessage({
+    type: "result",
+    subtype: "success",
+    modelUsage: { main: {}, other: { contextWindow: 200 } },
+  });
+  expect(result).toMatchObject([{ kind: "turn_end", contextWindows: { other: 200 } }]);
+});

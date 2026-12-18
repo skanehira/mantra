@@ -6,6 +6,7 @@ import {
 } from "../../../../shared/agent";
 import type { Result } from "neverthrow";
 import { ollamaCloudEnvironment } from "../../../../shared/env";
+import { contextWindow } from "../usecase/status-line";
 import { OllamaCloud } from "./ollama-cloud";
 import type { SubagentHistory, SavedSubagentMessage } from "../domain/agent-port";
 import {
@@ -312,9 +313,22 @@ export class ClaudeAgentSdk implements AgentPort {
     const tasks = new Set<string>();
     let activeTasks: string[] = [];
     const efforts: AgentOutput[] = [];
-    const turnUsage = createTurnUsageTracker();
-    const context = {
-      conversationId: params.context.conversationId,
+    const turnUsage = createTurnUsageTracker(params.apiProvider);
+    const context = { conversationId: params.context.conversationId };
+    let cloudLimit: { value?: number } | undefined;
+    const startLimit = () => {
+      if (!ollamaModel || cloudLimit) return;
+      const current: { value?: number } = {};
+      cloudLimit = current;
+      void this.ollama.contextLimit(ollamaModel).then((result) => {
+        if (result.isOk()) current.value = result.value;
+        else
+          this.warn(
+            context,
+            "Ollama Cloud のモデル上限を取得できませんでした。",
+            result.error.message,
+          );
+      });
     };
     const server = createSdkMcpServer({
       name: "sukuna",
@@ -533,7 +547,27 @@ export class ClaudeAgentSdk implements AgentPort {
           try {
             for await (const raw of run) {
               yield* efforts.splice(0);
-              for (const mapped of mapSdkMessage(raw, tasks, turnUsage)) {
+              const outputs = mapSdkMessage(raw, tasks, turnUsage);
+              if (ollamaModel) {
+                if (turnUsage.reply?.id) startLimit();
+                const end = outputs.find((o) => o.kind === "turn_end");
+                if (end) {
+                  const reply = outputs.find((o) => o.kind === "context_usage");
+                  const sdkLimit = reply && contextWindow(end.contextWindows, reply.model);
+                  const limit = cloudLimit?.value;
+                  end.contextWindows =
+                    reply?.model === ollamaModel &&
+                    sdkLimit !== undefined &&
+                    Number.isInteger(sdkLimit) &&
+                    sdkLimit > 0 &&
+                    limit !== undefined
+                      ? { [reply.model]: Math.min(sdkLimit, limit) }
+                      : {};
+                  cloudLimit = undefined;
+                }
+              }
+              for (const mapped of outputs) {
+                if (ollamaModel && mapped.kind === "rate_limit") continue;
                 const output: AgentOutput =
                   mapped.kind === "init"
                     ? {
@@ -629,8 +663,7 @@ export class ClaudeAgentSdk implements AgentPort {
       },
       commands: async () => toCommands(await (await ready).supportedCommands()),
       usageWindows: async () => {
-        if (params.apiProvider === "ollama-cloud")
-          return ok({ available: false, fiveHour: null, sevenDay: null });
+        if (params.apiProvider === "ollama-cloud") return this.ollama.usageWindows();
         try {
           const run = await ready;
           if (!run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET)

@@ -7,6 +7,7 @@ import {
 import type { ConversationStatusLine } from "../../../../shared/status-line";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import { turnEnd } from "./scripted-agent";
+import { mapSdkMessage } from "./sdk-message-mapping";
 import { recordInitStatusLine, recordTurnStatusLine } from "../usecase/status-line";
 
 const cleanups: (() => void)[] = [];
@@ -62,7 +63,7 @@ const end = {
 };
 
 describe("会話のステータスラインの値", () => {
-  it("init では、モデル・思考・fast mode だけを書き、ほかの値を残して知らせる", () => {
+  it("init でモデルが替われば使用率を消し、思考・fast mode を書き、ほかの値を残して知らせる", () => {
     const f = fixture();
     recordInitStatusLine(
       f.deps,
@@ -71,7 +72,7 @@ describe("会話のステータスラインの値", () => {
       false,
     );
     expect({ value: f.store.statusLine("c"), changed: f.changed }).toEqual({
-      value: { ...saved, model: "Opus 5.5", thinking: true, fast: false },
+      value: { ...saved, model: "Opus 5.5", thinking: true, fast: false, contextPercent: null },
       changed: ["c"],
     });
   });
@@ -162,4 +163,101 @@ describe("会話のステータスラインの値", () => {
     recordInitStatusLine(f.deps, "c", same, true);
     expect({ unchanged, changed: f.changed }).toEqual({ unchanged: [], changed: ["c"] });
   });
+});
+
+it.each<{
+  name: string;
+  model: string;
+  windows: Record<string, number>;
+  initialModel?: string;
+  expected: number | null;
+}>([
+  {
+    name: "完全一致の上限を優先する",
+    model: "m:1[1m]",
+    windows: { "m:1": 50, "m:1[1m]": 100 },
+    expected: 20,
+  },
+  {
+    name: "応答モデルにだけコンテキスト指定があるときも一意の上限を使う",
+    model: "m:1[1m]",
+    windows: { "m:1": 50 },
+    expected: 40,
+  },
+  {
+    name: "複数の指定が一致したら別の上限で補わない",
+    model: "m:1",
+    windows: { "m:1[1m]": 100, "m:1[2m]": 200 },
+    expected: 3,
+  },
+  { name: "モデルが空のときは前の使用率を消す", model: "", windows: {}, expected: null },
+  {
+    name: "上限が不明で実行開始時とモデルが違えば前の使用率を消す",
+    model: "m:2",
+    windows: { "m:1": 100 },
+    initialModel: "m:1",
+    expected: null,
+  },
+  { name: "上限がゼロなら前の使用率を消す", model: "m:1", windows: { "m:1": 0 }, expected: null },
+])("$name", ({ model, windows, expected, initialModel }) => {
+  const f = fixture();
+  recordTurnStatusLine(f.deps, "c", {
+    context: { model, tokens: 20 },
+    end: { ...end, contextWindows: windows },
+    initialModel,
+    effort: undefined,
+  });
+  expect(f.store.statusLine("c")).toEqual({
+    ...saved,
+    apiDurationMs: 397000,
+    fast: false,
+    contextPercent: expected,
+  });
+});
+
+it.each([
+  { name: "完全一致の上限がない", key: "m:1", value: { contextWindow: null } },
+  { name: "上限不明のモデルも含めて候補が複数ある", key: "m:1[2m]", value: {} },
+])("$name ときは別の指定で補わずデフォルトの前回値を残す", ({ key, value }) => {
+  const [result] = mapSdkMessage({
+    type: "result",
+    subtype: "success",
+    modelUsage: { [key]: value, "m:1[1m]": { contextWindow: 200 } },
+  });
+  if (result?.kind !== "turn_end") throw new Error("番の終了が届かない");
+  const f = fixture();
+  recordTurnStatusLine(f.deps, "c", {
+    context: { model: "m:1", tokens: 10 },
+    initialModel: "m:1",
+    end: result,
+    effort: undefined,
+  });
+  expect(f.store.statusLine("c")).toEqual({ ...saved, apiDurationMs: 0, fast: false });
+});
+
+it("入力の通知がなくても番の終了でモデル変更が判明すれば前の使用率を消す", () => {
+  const f = fixture();
+  recordTurnStatusLine(f.deps, "c", {
+    context: null,
+    initialModel: "claude-sonnet-5",
+    end: { ...end, model: "claude-opus-5-5" },
+    effort: undefined,
+  });
+  expect(f.store.statusLine("c")).toEqual({
+    ...saved,
+    apiDurationMs: 397000,
+    fast: false,
+    contextPercent: null,
+  });
+});
+
+it("Ollama Cloud でもローカルコマンドでは同じモデルの使用率を保つ", () => {
+  const f = fixture();
+  recordTurnStatusLine(f.deps, "c", {
+    cloud: true,
+    context: null,
+    end: { ...end, localOnly: true },
+    effort: undefined,
+  });
+  expect(f.store.statusLine("c")?.contextPercent).toBe(3);
 });

@@ -132,6 +132,7 @@ export async function startRunnerApp(options: {
         message: `子プロセスを停止しました: ${stoppedChildren.join(", ")}`,
       });
     const store = new SqliteConversationStore(database.sqlite, database.directories.state);
+    store.saveUsageWindows(null, "ollama-cloud");
     const timelineMcp = options.timelineRelay
       ? createTimelineMcp(env.socket, options.timelineRelay, process.execPath, () =>
           randomBytes(32).toString("hex"),
@@ -174,7 +175,7 @@ export async function startRunnerApp(options: {
             error,
           }),
         {
-          ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey }),
+          ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey, clock }),
           environment: () => process.env,
         },
       );

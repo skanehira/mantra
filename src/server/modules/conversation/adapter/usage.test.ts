@@ -584,7 +584,8 @@ it("ランナーが保存した利用枠の最後の値を返す", async () => {
   };
   database.db.insert(settings).values({ key: "usage.windows", value: windows }).run();
   expect(await (await windowsRequest()).json()).toEqual({
-    windows: { claude: windows, codex: null },
+    windows: { claude: windows, codex: null, "ollama-cloud": null },
+    providers: ["claude"],
     agents: ["claude"],
   });
 });
@@ -593,12 +594,19 @@ it("登録中のプロジェクトの設定から利用枠の対象を決め、O
   const windows = {
     claude: { fiveHour: null, sevenDay: { percent: 78, resetsAt: 1 }, observedAt: now },
     codex: { fiveHour: { percent: 23, resetsAt: null }, sevenDay: null, observedAt: now },
+    "ollama-cloud": {
+      fiveHour: null,
+      sevenDay: null,
+      monthly: { percent: 27.5, resetsAt: now + 86400000 },
+      observedAt: now,
+    },
   };
   database.db
     .insert(settings)
     .values([
       { key: usageWindowsKeys.claude, value: windows.claude },
       { key: usageWindowsKeys.codex, value: windows.codex },
+      { key: "usage.windows.ollama-cloud", value: windows["ollama-cloud"] },
     ])
     .run();
   database.sqlite.exec(
@@ -607,6 +615,7 @@ it("登録中のプロジェクトの設定から利用枠の対象を決め、O
   expect(await (await windowsRequest()).json()).toEqual({
     windows,
     agents: [],
+    providers: ["ollama-cloud"],
   });
   database.db
     .insert(projects)
@@ -619,11 +628,23 @@ it("登録中のプロジェクトの設定から利用枠の対象を決め、O
       agent: "codex",
     })
     .run();
-  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["codex"] });
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows,
+    agents: ["codex"],
+    providers: ["codex", "ollama-cloud"],
+  });
   database.sqlite.exec("UPDATE projects SET agent='claude', api_provider='default' WHERE id='p'");
-  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["claude", "codex"] });
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows,
+    agents: ["claude", "codex"],
+    providers: ["claude", "codex", "ollama-cloud"],
+  });
   database.sqlite.exec("UPDATE projects SET removed_at = 1 WHERE id='codex'");
-  expect(await (await windowsRequest()).json()).toEqual({ windows, agents: ["claude"] });
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows,
+    agents: ["claude"],
+    providers: ["claude", "ollama-cloud"],
+  });
 });
 
 it("同じセッションで接続先を往復しても、各番のトークンはその番のプロバイダーとモデルの行に 1 回ずつ加わる", async () => {
