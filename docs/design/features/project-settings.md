@@ -622,11 +622,11 @@ Git のリポジトリは、直下に `.git` のディレクトリがあるも�
 | プロジェクトの各項目。設定画面に欄とボタンを渡し、変更を項目ごとに保存する。解除の確認は操作したボタンとプロジェクトで照合する | UI | `src/front/components/settings/project-section.tsx` | 足す |
 | 設定の項目、選択肢、範囲と単位の定義。表示値と API の値の変換 | UI | `src/front/components/settings/project-setting-values.ts` | 足す |
 | エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでの数値の編集とエージェントの変更 | E2E | `e2e/project-settings-fields.spec.ts`、`e2e/agent-settings.spec.ts` | 足す |
-| 取り込みの画面、利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/github-import.tsx`、`src/front/pages/usage.tsx` | 足す |
+| プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/agent-settings.spec.ts` | 足す |
+| 利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/usage.tsx` | 足す |
 | エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
-| プロジェクト名のタブでの数値の編集とエージェントの変更 | E2E | `e2e/project-settings-fields.spec.ts`、`e2e/agent-settings.spec.ts` | 足す |
-| 取り込みの画面、利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/github-import.tsx`、`src/front/pages/usage.tsx` | 足す |
+| プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/agent-settings.spec.ts` | 足す |
+| 利用量の画面 (部品のウィンドウ `ItemWindow` で描く。エージェントごとの利用量の行と、料金が null の「—」を含む) | UI | `src/front/pages/usage.tsx` | 足す |
 | エージェントの再確認と設定の版の比較、保存中の項目の引き継ぎ | UI | `src/front/components/settings/project-details.ts`、`src/front/components/settings/field-saves.ts` | 足す |
 | プロジェクト名のタブでのエージェントの変更 | E2E | `e2e/provider-settings.spec.ts` | 足す |
 | 利用量の画面 (部品のウィンドウ `ItemWindow` で描く) | UI | `src/front/pages/usage.tsx` | 足す |

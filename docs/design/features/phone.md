@@ -817,7 +817,7 @@
 | 文字を選んで作る引用 (ブラウザの選択の両端から、行と桁と引用の形へ)。Markdown の記号を隠す範囲を、CodeMirror に依らない関数として `markdown-decorations.ts` から切り出して使う | ドメイン | `src/front/phone/quote.ts`、`src/front/lib/files/markdown-ranges.ts` | 作る |
 | ファイルの読み直し。対象が消えたら前の内容を破棄し、同じ対象の一時的な失敗なら表示を保つ | UI | `src/front/phone/screens/use-screen-data.ts`、`src/front/phone/screens/ReadScreens.tsx` | 足す |
 | 選んだ範囲の帯、質問と指示を書くシート、ストックとスレッドのシート。ストックの操作と、選んだ範囲を覚える処理をつなぐ | UI | `src/front/phone/stock.tsx` | 作る |
-| ストックの質問と指示のシートの「+」、縮小の並び、「×」。端末の画像を上げる口を `PhoneStockServices` に渡し、シートを閉じても上げ終えた画像をタブの中に残す | UI | `src/front/phone/stock.tsx`、`src/front/phone/screens/ConversationScreen.tsx`、`src/front/phone/screens/IssueScreens.tsx`、`src/front/phone/screens/ReadScreens.tsx`、`src/front/phone/PhoneApp.tsx` | 足す |
+| ストックの質問と指示のシートの「+」、縮小の並び、「×」。端末の画像を上げる口を `PhoneStockServices` に渡し、シートを閉じても上げ終えた画像をタブの中に残す | UI | `src/front/phone/stock.tsx`、`src/front/phone/screens/ConversationScreen.tsx`、`src/front/phone/screens/ReadScreens.tsx`、`src/front/phone/PhoneApp.tsx` | 足す |
 | スレッドの見出しの質問の画像を縮小で並べ、押すとスレッドの質問の画像をビューアに出す | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | PC の Markdown の飾りを、切り出した関数の呼び出しに置き換える | UI | `src/front/lib/files/markdown-decorations.ts` | 足す |
 | 端末に残す未送信 | インフラ | `src/front/phone/unsent-store.ts` | 作る |
