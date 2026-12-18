@@ -385,6 +385,31 @@ describe("日本語入力のキー", () => {
 });
 
 describe("ほかのキーの前の確定", () => {
+  it("矩形の c で各行に一度に確定し、Cmd+V の文字は各行の確定直後に入る", async () => {
+    const drafts: string[] = [];
+    const { view, controller, press, typeKeys } = await mount({
+      extra: { initialText: "abc\ndef", change: (text) => drafts.push(text) },
+    });
+    controller.options.clipboard = {
+      mac: true,
+      secure: false,
+      write: vi.fn(),
+      fallback: vi.fn(),
+      notify: vi.fn(),
+    };
+    await press("Escape");
+    await typeKeys("gg0");
+    await press("v", { ctrlKey: true });
+    await typeKeys("2G0lc");
+    await press("j", { ctrlKey: true });
+    await typeKeys("ka");
+    await press("v", { metaKey: true });
+    fireEvent.paste(view.contentDOM, {
+      clipboardData: { files: [], getData: () => "追" },
+    });
+    expect(drafts).toEqual(["c\nf", "かc\nかf", "か追c\nか追f"]);
+  });
+
   it("macOS で未確定の文字を Ctrl+v で確定し、Cmd+V では確定した直後に貼り付ける", async () => {
     const { controller, view, press, typeKeys, preedit } = await mount();
     controller.options.clipboard = {

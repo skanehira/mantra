@@ -1,13 +1,15 @@
-import { EditorSelection } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorSelection, Text, Transaction } from "@codemirror/state";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
 import {
   Vim,
   type CodeMirror,
   type CM5RangeInterface,
-  type Operation,
+  type InputStateInterface,
   type Pos,
+  type vimState,
 } from "@replit/codemirror-vim";
 import { codePointEdge } from "../../shared/stock-columns";
+import { isCompletionSpace } from "./completion-window";
 
 function alignVisualCorners(cm: CodeMirror, { anchor, head }: CM5RangeInterface) {
   const first = cm.getLine(anchor.line);
@@ -35,95 +37,338 @@ function alignVisualRanges(cm: CodeMirror, ranges: CM5RangeInterface[]) {
   }
 }
 
-function blockCursors(cm: CodeMirror, count: number) {
-  const { line, ch } = cm.getCursor();
-  return Array.from({ length: count }, (_, i) => {
-    const cursor = { line: line + i, ch };
-    return { anchor: cursor, head: cursor };
+type Shape = { width: number; height: number };
+
+function rectangle({ anchor, head }: CM5RangeInterface) {
+  return {
+    start: { line: Math.min(anchor.line, head.line), ch: Math.min(anchor.ch, head.ch) },
+    width: Math.abs(anchor.ch - head.ch) + 1,
+    height: Math.abs(anchor.line - head.line) + 1,
+  };
+}
+
+export function editRows(doc: Text, start: Pos, { width, height }: Shape) {
+  const length = Math.min(height, doc.lines - start.line);
+  return Array.from({ length }, (_, index) => {
+    const line = start.line + index;
+    const text = doc.line(line + 1).text;
+    return {
+      line,
+      from: codePointEdge(text, start.ch, false),
+      to: codePointEdge(text, start.ch + width, true),
+    };
   });
 }
 
-type Block = { columns: Map<number, number>; source?: number };
+function insertPositions(doc: Text, start: Pos, shape: Shape, append: boolean) {
+  return editRows(doc, start, shape).map(({ line, from, to }) => ({
+    line,
+    ch: append ? to : from,
+  }));
+}
+
+export function pasteRows(
+  text: string,
+  repeat: number,
+  indent: string | undefined,
+  tabSize: number,
+) {
+  const lines = text.split("\n");
+  if (indent !== undefined) {
+    const columns = (line: string) =>
+      line.match(/^[ \t]*/)![0].replaceAll("\t", " ".repeat(tabSize)).length;
+    const delta = columns(indent) - columns(lines[0]);
+    return lines.map(
+      (line) =>
+        line && (" ".repeat(Math.max(0, delta + columns(line))) + line.trimStart()).repeat(repeat),
+    );
+  }
+  return lines.map((line) => line.repeat(repeat));
+}
+
+function preparePaste(cm: CodeMirror, state: vimState, cursor: Pos) {
+  const input = state.lastEditInputState;
+  const command = state.lastEditActionCommand;
+  if (!input || command?.action !== "paste") return;
+  const register = Vim.getRegisterController().getRegister(input.registerName);
+  if (register.linewise || (!register.blockwise && state.visualMode)) return;
+  const { doc, selection, tabSize } = cm.cm6.state;
+  const after = !state.visualMode && !!command.actionArgs?.after;
+  const width = after && cursor.ch < doc.line(cursor.line + 1).length ? 1 : 0;
+  if (!register.blockwise) {
+    const [start] = insertPositions(doc, cursor, { width, height: 1 }, after);
+    return { kind: "character" as const, start, offset: start.ch - cursor.ch - Number(after) };
+  }
+  const indent = command.actionArgs?.matchIndent ? cm.getLine(cursor.line) : undefined;
+  const lines = pasteRows(register.toString(), input.getRepeat() || 1, indent, tabSize);
+  const start = state.visualBlock
+    ? rectangle(state.sel).start
+    : cm.posFromIndex(selection.main.from);
+  const target =
+    state.visualMode && !state.visualBlock
+      ? doc.replace(selection.main.from, selection.main.to, Text.empty)
+      : doc;
+  const positions = insertPositions(target, start, { width, height: lines.length }, after);
+  const missing = lines.length - positions.length;
+  for (let i = positions.length; i < lines.length; i++)
+    positions.push({ line: start.line + i, ch: 0 });
+  const replacements = lines.map((line, i) => {
+    if (state.visualMode || !line) return line;
+    const length = cm.getLine(start.line + i).length;
+    return " ".repeat(Math.max(0, start.ch + width - length)) + line;
+  });
+  return { kind: "block" as const, positions, replacements, missing, visual: state.visualMode };
+}
+
+type RowInsert = { text: string; spaces: (number | null)[] };
+type BlockEdit = Shape & { contents: RowInsert[] };
+type Insertion = { positions: Pos[]; block?: BlockEdit };
+type Command = {
+  doc: Text;
+  previous: InputStateInterface | void;
+  paste?: ReturnType<typeof preparePaste>;
+  insert?: Insertion;
+  replay?: { ranges: CM5RangeInterface[]; contents: string[]; cursor: Pos; restore: () => void };
+};
+
+function cursorRanges(positions: Pos[]) {
+  return positions.map((pos) => ({ anchor: pos, head: pos }));
+}
+
+function completionCursors({ changes, transactions, state }: ViewUpdate) {
+  if (!transactions.some((tr) => tr.annotation(Transaction.userEvent) === "input.complete")) return;
+  const cursors = new Set(state.selection.ranges.map((range) => range.head));
+  const completed = new Map<number, number>();
+  changes.iterChanges((_from, to, _start, end) => {
+    if (cursors.has(end)) completed.set(to, end);
+    else if (cursors.has(end + 1)) completed.set(to, end + 1);
+  });
+  return completed;
+}
+
+function recordInsert(cm: CodeMirror, positions: Pos[], block: BlockEdit) {
+  const rows = positions.map(({ line, ch }) => {
+    const { from, text } = cm.cm6.state.doc.line(line + 1);
+    const spaces: RowInsert["spaces"] = [];
+    return { from, to: from + ch, prefix: text.slice(0, ch), spaces };
+  });
+  return {
+    update(update: ViewUpdate) {
+      const { changes } = update;
+      const completed = completionCursors(update);
+      for (const row of rows) {
+        row.spaces = row.spaces.map((pos) => {
+          if (pos === null) return null;
+          const start = changes.mapPos(pos, 1);
+          return start < changes.mapPos(pos + 1, -1) ? start : null;
+        });
+        row.from = changes.mapPos(row.from, -1);
+        const cursor = completed?.get(row.to);
+        row.to = cursor ?? changes.mapPos(row.to, 1);
+        if (cursor !== undefined) row.spaces.push(cursor - 1);
+      }
+    },
+    finish() {
+      block.contents = rows.map(({ from, to, prefix, spaces }) => {
+        const text = cm.cm6.state.doc.sliceString(from, to);
+        let common = 0;
+        while (common < prefix.length && prefix[common] === text[common]) common++;
+        common = codePointEdge(text, common, false);
+        return {
+          text: text.slice(common),
+          spaces: spaces.map((pos) => (pos === null ? null : pos - from - common)),
+        };
+      });
+    },
+  };
+}
+
+export function repeatInsert({ text, spaces }: RowInsert, after: string) {
+  let consumed = 0;
+  for (const pos of spaces) {
+    const blank = after.charAt(consumed);
+    const reuse = isCompletionSpace(blank);
+    if (pos !== null) text = text.slice(0, pos) + (reuse ? blank : " ") + text.slice(pos + 1);
+    if (reuse) consumed++;
+  }
+  return { text, consumed };
+}
 
 export function alignPromptSelections(cm: CodeMirror) {
-  const blocks = new WeakMap<Operation, Block>();
-  const rememberEdges = (append: boolean) => {
-    if (!cm.curOp) return;
-    const edge = append ? Math.max : Math.min;
-    const columns = new Map<number, number>();
-    for (const { anchor, head } of cm.listSelections())
-      columns.set(anchor.line, edge(anchor.ch, head.ch));
-    blocks.set(cm.curOp, { columns });
+  let active: { command?: Command } = {};
+  const edits = new WeakMap<InputStateInterface, BlockEdit>();
+  let recording: ReturnType<typeof recordInsert> | undefined;
+  const getCursor = cm.getCursor.bind(cm);
+  const setCursor = cm.setCursor.bind(cm);
+  const setSelections = cm.setSelections.bind(cm);
+  const replaceRange = cm.replaceRange.bind(cm);
+  const replaceSelections = cm.replaceSelections.bind(cm);
+
+  const operation = cm.operation.bind(cm);
+  cm.operation = (fn, force) => {
+    const previous = active;
+    active = {};
+    try {
+      return operation(fn, force);
+    } finally {
+      active.command?.replay?.restore();
+      active = previous;
+    }
   };
-  cm.on("vim-mode-change", () => {
+
+  cm.on("vim-command-done", () => {
     const state = cm.state.vim;
-    if (!state?.visualMode || state.visualLine) return;
-    if (!state.insertMode) alignVisualCorners(cm, state.sel);
-    else if (state.visualBlock)
-      rememberEdges(state.lastEditActionCommand?.actionArgs?.insertAt === "endOfSelectedArea");
+    if (!cm.curOp || !state) return;
+    const { doc } = cm.cm6.state;
+    const { isPlaying, lastInsertModeChanges } = Vim.getVimGlobalState_().macroModeState;
+    const input = state.lastEditInputState;
+    const command: Command = { doc, previous: isPlaying ? undefined : input };
+    const edit = active.command && isPlaying && input && edits.get(input);
+    active.command = command;
+    if (!edit) return;
+    const cursor = getCursor();
+    const append = state.lastEditActionCommand?.actionArgs?.insertAt === "endOfSelectedArea";
+    const change = input.operator === "change";
+    const contents: string[] = [];
+    const ranges = editRows(doc, cursor, edit).map(({ line, from, to }, i) => {
+      const end = append || change ? to : from;
+      const row = repeatInsert(edit.contents[i], doc.line(line + 1).text.slice(end));
+      contents.push(row.text);
+      return {
+        anchor: { line, ch: append ? to : from },
+        head: { line, ch: end + row.consumed },
+      };
+    });
+    const { changes } = lastInsertModeChanges;
+    lastInsertModeChanges.changes = [];
+    command.replay = {
+      ranges,
+      contents,
+      cursor,
+      restore: () => {
+        lastInsertModeChanges.changes = changes;
+      },
+    };
+    if (!change) {
+      setSelections(ranges, 0);
+      replaceSelections(contents);
+    }
   });
 
-  const setCursor = cm.setCursor.bind(cm);
-  cm.setCursor = (line: number | Pos, ch?: number) => {
-    if (typeof line === "number") return setCursor(line, ch!);
-    const block = cm.curOp && blocks.get(cm.curOp);
-    if (!block || block.source !== line.ch) return setCursor(line);
-    setCursor(line.line, block.columns.get(line.line) ?? line.ch);
+  cm.on("cursorActivity", () => {
+    const state = cm.state.vim;
+    if (state?.insertMode && state.lastEditInputState && edits.has(state.lastEditInputState))
+      Vim.getVimGlobalState_().macroModeState.lastInsertModeChanges.ignoreCount = 0;
+  });
+
+  cm.on("vim-mode-change", () => {
+    const state = cm.state.vim;
+    if (!state?.insertMode) {
+      recording?.finish();
+      recording = undefined;
+    }
+    if (!state?.visualMode || state.visualLine) return;
+    if (!state.insertMode) return alignVisualCorners(cm, state.sel);
+    const { command } = active;
+    if (!command || command.insert || command.replay) return;
+    const append = state.lastEditActionCommand?.actionArgs?.insertAt === "endOfSelectedArea";
+    if (state.visualBlock) {
+      const shape = rectangle(state.sel);
+      const block: BlockEdit = { width: shape.width, height: shape.height, contents: [] };
+      if (state.lastEditInputState) edits.set(state.lastEditInputState, block);
+      command.insert = {
+        positions: insertPositions(command.doc, shape.start, shape, append),
+        block,
+      };
+    } else if (append) {
+      command.insert = { positions: [getCursor("end")] };
+    }
+  });
+
+  cm.getCursor = (side) => {
+    const cursor = getCursor(side);
+    const state = cm.state.vim;
+    const { command } = active;
+    if (
+      !side &&
+      command &&
+      state?.lastEditActionCommand?.action === "paste" &&
+      state.lastEditInputState !== command.previous
+    ) {
+      command.previous = state.lastEditInputState;
+      command.paste = preparePaste(cm, state, cursor);
+    }
+    return cursor;
   };
 
-  const setSelections = cm.setSelections.bind(cm);
+  cm.setCursor = (line: number | Pos, ch?: number) => {
+    const { command } = active;
+    if (command?.replay && !cm.state.vim?.insertMode) {
+      command.replay.restore();
+      return setCursor(command.replay.cursor);
+    }
+    if (typeof line === "number") return setCursor(line, ch!);
+    const paste = command?.paste;
+    if (paste?.kind === "character")
+      return setCursor(
+        line.line,
+        codePointEdge(cm.getLine(line.line), line.ch + paste.offset, false),
+      );
+    if (paste?.kind === "block") return setCursor(paste.positions[0]);
+    setCursor(line);
+  };
+
   cm.setSelections = (ranges, primary) => {
     const state = cm.state.vim;
-    const command = state?.lastEditActionCommand;
-    const paste = primary === undefined && command?.action === "paste";
-    if (!paste && state?.visualMode) {
+    const { command } = active;
+    const paste = command?.paste;
+    if (paste?.kind === "block" && primary === undefined) {
+      if (paste.missing) replaceRange("\n".repeat(paste.missing), { line: cm.lineCount(), ch: 0 });
+      return setSelections(cursorRanges(paste.positions), 0);
+    }
+    const insert = command?.insert;
+    if (state?.visualMode) {
+      if (command?.replay && state.visualBlock) {
+        if (!state.lastEditInputState?.operatorArgs?.linewise)
+          return setSelections(command.replay.ranges, 0);
+        ranges.length = Math.min(ranges.length, command.replay.ranges.length);
+        primary = Math.min(primary ?? 0, ranges.length - 1);
+      }
       if (!state.visualLine) alignVisualRanges(cm, ranges);
       return setSelections(ranges, primary);
     }
-
-    const block = cm.curOp && blocks.get(cm.curOp);
-    const { isPlaying, lastInsertModeChanges } = Vim.getVimGlobalState_().macroModeState;
-    const repeat =
-      isPlaying &&
-      ranges.every(({ anchor, head }) => anchor.line === head.line && anchor.ch === head.ch) &&
-      lastInsertModeChanges.visualBlock;
-    if (!block && !paste && !repeat) return setSelections(ranges, primary);
-
-    if (paste && state?.visualMode && state.lastPastedText) {
-      const count = state.lastPastedText.split("\n").length;
-      const missing = cm.getCursor().line + count - cm.lineCount();
-      if (missing > 0) cm.replaceRange("\n".repeat(missing), { line: cm.lineCount(), ch: 0 });
-      ranges = blockCursors(cm, count);
-    } else if (repeat && ranges.length === 0) {
-      ranges = blockCursors(cm, Math.abs(repeat) + 1);
-    }
-
-    const after = paste
-      ? !state?.visualMode && command.actionArgs?.after
-      : command?.actionArgs?.insertAt === "endOfSelectedArea";
-    const source = ranges[0].anchor.ch;
-    const columns = block?.columns ?? new Map<number, number>();
-    for (const { anchor, head } of ranges) {
-      const ch =
-        columns.get(anchor.line) ?? codePointEdge(cm.getLine(anchor.line), anchor.ch, !!after);
-      columns.set(anchor.line, ch);
-      anchor.ch = head.ch = ch;
-    }
-    if (cm.curOp) blocks.set(cm.curOp, { columns, source });
-    setSelections(ranges, primary);
+    if (!insert) return setSelections(ranges, primary);
+    setSelections(cursorRanges(insert.positions), 0);
+    const { block } = insert;
+    if (!block) return;
+    recording = recordInsert(cm, insert.positions, block);
   };
 
-  const replaceSelections = cm.replaceSelections.bind(cm);
+  cm.replaceRange = (text, start, end, source) => {
+    const paste = active.command?.paste;
+    if (paste?.kind === "block") return;
+    replaceRange(text, paste?.start ?? start, end, source);
+  };
+
   cm.replaceSelections = (replacements: string[] | string) => {
-    const state = cm.state.vim;
-    if (typeof replacements === "string") {
-      if (state) state.lastPastedText = undefined;
-      replaceSelections(replacements.split("\n"));
-    } else {
-      replaceSelections(replacements);
-      if (state?.visualMode && state.lastPastedText) rememberEdges(false);
+    const { command } = active;
+    const rows = typeof replacements === "string" ? replacements.split("\n") : replacements;
+    if (command?.replay) {
+      if (cm.state.vim?.lastEditInputState?.operatorArgs?.linewise) {
+        replaceSelections(rows);
+        setSelections(cursorRanges(command.replay.ranges.map(({ anchor }) => anchor)), 0);
+      }
+      return replaceSelections(command.replay.contents);
     }
+    const paste = command?.paste;
+    if (paste?.kind === "block" && (!paste.visual || typeof replacements === "string")) {
+      if (cm.state.vim) cm.state.vim.lastPastedText = undefined;
+      return replaceSelections(paste.replacements);
+    }
+    replaceSelections(rows);
   };
+
+  return (update: ViewUpdate) => recording?.update(update);
 }
 
 export function alignPasteCursors(_event: ClipboardEvent, view: EditorView) {

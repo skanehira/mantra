@@ -1336,6 +1336,33 @@ describe("入力欄の文字選択", () => {
     }).toEqual({ copied: [["😀"]], register: "😀" });
   });
 
+  it("矩形から文字選択に戻して A で追記すると、選択末尾の文字の直後に入る", () => {
+    const { view } = mount("最𠮷注文");
+    for (const stroke of ["Escape", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["v", "A", "Enter"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("最𠮷\n注文");
+  });
+
+  it("文字選択でコピーした絵文字を p で貼ると、文字の直後に入りカーソルは貼った文字の先頭に戻る", () => {
+    const { view } = mount("😀注文");
+    for (const stroke of ["Escape", "0", "v", "y", "p"]) key(view, stroke);
+    expect({ text: view.state.doc.toString(), cursor: view.state.selection.main.head }).toEqual({
+      text: "😀😀注文",
+      cursor: 2,
+    });
+  });
+
+  it("文字レジスタを ]p で別の文字の直後に貼ると、カーソルは貼った最後の文字に乗る", () => {
+    const { view } = mount("本文\n𠮷注文");
+    key(view, "Escape");
+    for (const stroke of "gg0vlyG0]p") key(view, stroke);
+    expect({ text: view.state.doc.toString(), cursor: getCM(view)!.getCursor() }).toEqual({
+      text: "本文\n𠮷本文注文",
+      cursor: { line: 1, ch: 3 },
+    });
+  });
+
   it("矩形から v に戻して範囲を広げても、選んだ文字全体だけを d で消す", () => {
     const { view } = mount("𠮷😀注文");
     for (const stroke of ["Escape", "0"]) key(view, stroke);
@@ -1479,6 +1506,102 @@ describe("入力欄の矩形選択", () => {
     expect(view.state.doc.toString()).toBe(`甲\n乙\n丙\n点甲検\n${middle}\n追丙加`);
   });
 
+  it("矩形の A で改行しても各行に続けて入力できる", () => {
+    const { view } = mount("abc\ndef");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["2", "G", "0", "A", "Enter"]) key(view, stroke);
+    pasteEvent(view, "追");
+    expect(view.state.doc.toString()).toBe("a\n追bc\nd\n追ef");
+  });
+
+  const fileCompletion: NonNullable<PromptSpec["completion"]> = {
+    sources: [
+      {
+        char: "@",
+        anywhere: true,
+        name: "ファイル",
+        query: () => ({
+          kind: "items",
+          items: [{ insert: "@file", label: "file", description: "" }],
+        }),
+      },
+    ],
+    subscribe: () => () => {},
+  };
+
+  it("矩形の I の補完は同じ語だけを置き換え、既存の空白と各行のカーソルを保つ", () => {
+    const { view } = mount("注文\n 在庫\n発送\n支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "G0I") key(view, stroke);
+    pasteEvent(view, "@f\n@f\n@g\na@f");
+    key(view, "Tab");
+    pasteEvent(view, "追");
+    expect(view.state.doc.toString()).toBe("@file 追注文\n@file 追在庫\n@g追発送\na@f追支払");
+  });
+
+  it("既存の @ に続けて矩形の c で補完した語を . で一度だけ入れ、別の語の行も保つ", () => {
+    const { view } = mount("@x注文\n@x在庫\n@x発送\n@x支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0lc") key(view, stroke);
+    pasteEvent(view, "f\ng");
+    for (const stroke of ["Tab", "Escape", "3", "G", "0", "l", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("@file 注文\n@g在庫\n@file 発送\n@g支払");
+  });
+
+  it("矩形の I の補完を . で繰り返すと反復先の空白の後ろに各行の追記が入り、u で戻せる", () => {
+    const { view } = mount("注文\n 在庫\n\t発送\n😀支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "2", "G", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "gg0I") key(view, stroke);
+    pasteEvent(view, "@f");
+    key(view, "Tab");
+    pasteEvent(view, "追\n後");
+    for (const stroke of ["Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe(
+      "@file 追注文\n@file 後在庫\n@file\t追発送\n@file 後😀支払",
+    );
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe("@file 追注文\n@file 後在庫\n\t発送\n😀支払");
+  });
+
+  it("矩形の A で補完直後の空白を消して . で繰り返すと、空白だけを消して次の文字を保つ", () => {
+    const { view } = mount("・ 注文\n・\t在庫\n・ 発送\n・𠮷支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0A") key(view, stroke);
+    pasteEvent(view, "@f");
+    for (const stroke of ["Tab", "Backspace", "Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("・@file注文\n・@file在庫\n・@file発送\n・@file𠮷支払");
+  });
+
+  it("矩形の途中でカーソルを 2 行目だけに絞ると、. でも 2 行目だけに補完と追記が入る", () => {
+    const { view } = mount("注文\n 在庫\n発送\n 支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "@f");
+    act(() => view.dispatch({ selection: { anchor: view.state.selection.ranges[1].head } }));
+    key(view, "Tab");
+    pasteEvent(view, "追");
+    for (const stroke of ["Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("@f注文\n@file 追在庫\n@f発送\n@file 追支払");
+  });
+
+  it("矩形の一部だけ補完しても、次の通常の挿入を . で繰り返せる", () => {
+    const { view } = mount("甲\n乙\n丙", { completion: commandCompletion("/dev") });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "/d");
+    for (const stroke of ["Tab", "Escape", "G", "0", "i"]) key(view, stroke);
+    pasteEvent(view, "追");
+    for (const stroke of ["Escape", "$", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("/dev 甲\n/d乙\n追追丙");
+  });
+
   it("下から選んだ矩形の I を . で繰り返したときにも各行の文字の先頭に入れる", () => {
     const { view } = mount("点検\n追加\n注文\n𠮷在庫", {}, clipboard({ mac: true, secure: false }));
     for (const stroke of ["Escape", "2", "G", "0", "l"]) key(view, stroke);
@@ -1488,6 +1611,107 @@ describe("入力欄の矩形選択", () => {
     pasteEvent(view, "字");
     for (const stroke of ["Escape", "3", "G", "0", "l", "."]) key(view, stroke);
     expect(view.state.doc.toString()).toBe("点字検\n追字加\n注字文\n字𠮷在庫");
+  });
+
+  it.each([
+    { action: "A", start: "2G", end: "gg", at: "3G", expected: "abxc\ndexf\nghxi\njkxl" },
+    { action: "I", start: "gg", end: "2G", at: "G", expected: "xabc\nxdef\nghi\nxjkl" },
+    { action: "c", start: "2G", end: "gg", at: "G", expected: "xc\nxf\nghi\nxl" },
+  ])(
+    "矩形の $action を . で繰り返すと元の幅を使い、残りの行だけを編集する",
+    ({ action, start, end, at, expected }) => {
+      const { view } = mount("abc\ndef\nghi\njkl");
+      key(view, "Escape");
+      for (const stroke of `${start}0`) key(view, stroke);
+      key(view, "v", true);
+      for (const stroke of `${end}0l${action}`) key(view, stroke);
+      pasteEvent(view, "x");
+      key(view, "Escape");
+      for (const stroke of `${at}0.`) key(view, stroke);
+      expect(view.state.doc.toString()).toBe(expected);
+    },
+  );
+
+  it.each([
+    { action: "A", input: "x\ny", first: "abxc\ndeyf", next: "ghxi\njkyl" },
+    { action: "s", input: "x\ny\nz", first: "x\ny\nzc\nx\ny\nzf", next: "x\ny\nzi\nx\ny\nzl" },
+  ])(
+    "矩形の $action に貼った内容を . で元の行ごとに繰り返し、u で反復だけを取り消せる",
+    ({ action, input, first, next }) => {
+      const { view } = mount("abc\ndef\nghi\njkl\nmno");
+      for (const stroke of ["Escape", "2", "G", "0"]) key(view, stroke);
+      key(view, "v", true);
+      for (const stroke of `gg0l${action}`) key(view, stroke);
+      pasteEvent(view, input);
+      key(view, "Escape");
+      for (const stroke of `${first.split("\n").length + 1}G0.`) key(view, stroke);
+      expect(view.state.doc.toString()).toBe(`${first}\n${next}\nmno`);
+      key(view, "u");
+      expect(view.state.doc.toString()).toBe(`${first}\nghi\njkl\nmno`);
+    },
+  );
+
+  it("矩形の挿入後に移動のマクロを再生しても、. を押すまでは挿入を繰り返さない", () => {
+    const { view } = mount("abc\ndef\nghi\njkl");
+    key(view, "Escape");
+    for (const stroke of "qa3G0qgg0") key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "甲\n乙");
+    for (const stroke of ["Escape", "@", "a"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("甲abc\n乙def\nghi\njkl");
+    key(view, ".");
+    expect(view.state.doc.toString()).toBe("甲abc\n乙def\n甲ghi\n乙jkl");
+  });
+
+  it("1 行だけの矩形の A を . で繰り返しても元の幅だけ右に追記する", () => {
+    const { view } = mount("abc\nghi");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "lA") key(view, stroke);
+    pasteEvent(view, "x");
+    for (const stroke of ["Escape", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abxc\nghxi");
+  });
+
+  it("Normal の 2p では空の行を詰めず、文字のある行だけ桁をそろえて貼る", () => {
+    const text = "abc\n\n def\n\nghi\nm";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G0y5G0l2p") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\n\n def\n\nghaai\nm\n    \n");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("Normal の 2]p は名前付きレジスタの矩形を字下げして横に繰り返し、末尾で必要な行だけを足す", () => {
+    const text = "abc\ndef\n ghi";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of '2G0l"ayG0vy"a2]p') key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\n  ab abghi\n  de de");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("別の矩形への 2P は各行の内容を横に繰り返し、次の行には貼らない", () => {
+    const { view } = mount("abc\ndef\nghi\njkl\nmno");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly3G0") key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G02P") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\nababhi\ndedekl\nmno");
+  });
+
+  it("矩形を貼った後に x で文字を消すと、. は削除を繰り返す", () => {
+    const { view } = mount("abc\ndef\nghi\njkl\nmno");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly3G02pG0x.") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\ngababhi\njdedekl\no");
   });
 
   it("別の矩形への p は各行で選んだ位置だけを置き換え、u で一度に元に戻せる", () => {

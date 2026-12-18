@@ -2,7 +2,7 @@ import { completionKeyHints } from "./CompletionWindow";
 import { useRef, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携: 編集可能な CodeMirror を生成し、入力欄を閉じたら破棄する
 import { useEffect } from "react";
-import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, drawSelection } from "@codemirror/view";
 import { PromptShell, PromptSession } from "./PromptShell";
 import { insertionError } from "./prompt-shell";
@@ -347,17 +347,24 @@ export function PromptEditor({
       if (!item) return;
       const { word } = shown;
       const doc = view.state.doc.toString();
-      const next = acceptCompletion(doc, word, item.insert, item.continues);
-      const to = word.whole ? doc.length : word.to;
       keepingClosed = Boolean(word.whole && !item.continues);
       if (keepingClosed) wholeClosed = true;
       view.dispatch({
-        changes: {
-          from: word.from,
-          to,
-          insert: next.text.slice(word.from, next.text.length - (doc.length - to)),
-        },
-        selection: { anchor: next.cursor },
+        ...view.state.changeByRange((range) => {
+          const current = range.empty ? findCompletionWord(doc, range.head, sources) : null;
+          if (current?.index !== word.index || current.query !== word.query) return { range };
+          const next = acceptCompletion(doc, current, item.insert, item.continues);
+          const to = current.whole ? doc.length : current.to;
+          return {
+            changes: {
+              from: current.from,
+              to,
+              insert: next.text.slice(current.from, next.text.length - (doc.length - to)),
+            },
+            range: EditorSelection.cursor(next.cursor),
+          };
+        }),
+        userEvent: word.whole || item.continues ? undefined : "input.complete",
         scrollIntoView: true,
       });
       keepingClosed = false;
@@ -424,6 +431,7 @@ export function PromptEditor({
               setEmpty(emptyLine(update.state));
             }
             if (update.docChanged) {
+              recordInsert(update);
               inserted = false;
               setInsertedLines(0);
               setStatus("");
@@ -439,7 +447,7 @@ export function PromptEditor({
       }),
     });
     const cm = getCM(view)!;
-    alignPromptSelections(cm);
+    const recordInsert = alignPromptSelections(cm);
     const imeWindowPlace = windowPlacer();
     imePlacer.current = imeWindowPlace.attach;
     const measureIme = () =>
@@ -604,15 +612,7 @@ export function PromptEditor({
         }
       } else if (token === "<CR>" && state?.insertMode && !spec.singleLine) {
         consumed = true;
-        view.dispatch({
-          changes: {
-            from: view.state.selection.main.from,
-            to: view.state.selection.main.to,
-            insert: "\n",
-          },
-          selection: { anchor: view.state.selection.main.from + 1 },
-          scrollIntoView: true,
-        });
+        view.dispatch({ ...view.state.replaceSelection("\n"), scrollIntoView: true });
       } else if (action === "prompt.interrupt" || action === "prompt.submit") {
         consumed = true;
         if (!submitting && !event.repeat) {

@@ -9,7 +9,10 @@ export type CompletionWord = {
 
 const alphanumeric = /[A-Za-z0-9]/;
 const breaking = /\s/;
-const blank = /[^\S\n]/;
+
+export function isCompletionSpace(char: string) {
+  return /[^\S\n]/.test(char);
+}
 
 function startsWord(text: string, at: number, trigger: CompletionTrigger): boolean {
   if ("whole" in trigger || text[at] !== trigger.char) return false;
@@ -46,7 +49,7 @@ export function acceptCompletion(
       text: `${text.slice(0, word.from)}${insert}${after}`,
       cursor: word.from + insert.length,
     };
-  const space = blank.test(after.charAt(0)) ? "" : " ";
+  const space = isCompletionSpace(after.charAt(0)) ? "" : " ";
   return {
     text: `${text.slice(0, word.from)}${insert}${space}${after}`,
     cursor: word.from + insert.length + 1,

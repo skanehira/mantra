@@ -132,12 +132,7 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
   };
   const insert = (text: string) => {
     if (!text) return;
-    const { from, to } = view.state.selection.main;
-    view.dispatch({
-      changes: { from, to, insert: text },
-      selection: { anchor: from + text.length },
-      scrollIntoView: true,
-    });
+    view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true });
   };
   const flush = () => {
     if (session.empty()) return;
