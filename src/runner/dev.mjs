@@ -48,9 +48,7 @@ if (process.argv[2] === "--run") {
     await runner.ended;
   }
 
-  const sources = ["src/runner", "src/shared", "src/server/modules/issue"].map((directory) =>
-    join(root, directory),
-  );
+  const sources = ["src/runner", "src/shared"].map((directory) => join(root, directory));
   let sourceState = nextWatchState(undefined, scanSources(sources)).state;
   const polling = setInterval(() => {
     if (stopping) return;

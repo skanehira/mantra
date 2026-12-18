@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { useSWRConfig } from "swr";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: プロジェクトのカードの操作を画面の土台に登録し、画面を離れたら外す
 import { useEffect } from "react";
 import { Frame } from "../buffer/Frame";
@@ -11,7 +10,7 @@ import type { InboxStore } from "../lib/inbox-store";
 import type { Route } from "../lib/routes";
 import { Skeleton } from "../shell/loading";
 import { WindowError } from "../shell/ShellBoundary";
-import { useProjectColors, worktreeForgetter, type BoardPageOptions } from "./inbox";
+import { useProjectColors, type BoardPageOptions } from "./inbox";
 
 type StartConversation = (
   projectId: string,
@@ -31,35 +30,24 @@ export function ProjectPage({
   controller,
   rows,
   startConversation,
-  removeWorktree,
-  worktreeSelection,
   motion,
   schedule,
-  onProjectShown,
 }: BoardPageOptions & {
   id: string;
   startConversation: StartConversation;
-  onProjectShown?: (id: string) => void;
 }) {
   const resource = store.board(id);
   const state = useSyncExternalStore(resource.subscribe, resource.snapshot);
   const projects = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
   const project = projects.data?.projects.find((value) => value.id === id);
   const colorOf = useProjectColors(store);
-  const { mutate } = useSWRConfig();
-  const loaded = state.data !== null;
   const name = project?.name;
   useEffect(() => {
-    if (loaded) onProjectShown?.(id);
     const removers = [
       registerCardActions(controller, {
         view: "project",
         data: () => resource.snapshot().data,
-        actions: {
-          ...rows,
-          removeWorktree,
-          forgetWorktree: worktreeForgetter(worktreeSelection, mutate),
-        },
+        actions: rows,
         refresh: () => resource.refresh(),
         reload: store.reload,
         expand: () => store.expandClosed(id),
@@ -77,20 +65,7 @@ export function ProjectPage({
       }),
     ];
     return () => removers.forEach((remove) => remove());
-  }, [
-    controller,
-    store,
-    resource,
-    id,
-    name,
-    rows,
-    startConversation,
-    removeWorktree,
-    worktreeSelection,
-    mutate,
-    loaded,
-    onProjectShown,
-  ]);
+  }, [controller, store, resource, id, name, rows, startConversation]);
   const missing = state.error?.code === "not_found";
   return (
     <Frame title={missing ? "見つかりません" : (name ?? "プロジェクト")} side="table" active>

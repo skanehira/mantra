@@ -1,15 +1,7 @@
 import { z } from "zod";
-import { designFileSchema } from "./design";
 import { lessonsResponse } from "./lessons";
 
-export const improvementKinds = z.enum([
-  "add",
-  "enforce",
-  "strengthen",
-  "praise",
-  "revert",
-  "criteria",
-]);
+export const improvementKinds = z.enum(["add", "enforce", "strengthen", "praise"]);
 export type ImprovementKind = z.infer<typeof improvementKinds>;
 export const improvementStates = z.enum([
   "open",
@@ -20,20 +12,12 @@ export const improvementStates = z.enum([
   "superseded",
 ]);
 export type ImprovementState = z.infer<typeof improvementStates>;
-export const improvementTargets = z.enum(["harness", "personal", "project", "sukuna"]);
+export const improvementTargets = z.enum(["harness", "personal", "project"]);
 export type ImprovementTarget = z.infer<typeof improvementTargets>;
 export const improvementStages = z.enum(["extract", "consolidate", "propose"]);
 export type ImprovementStage = z.infer<typeof improvementStages>;
-export const rejectCategories = z.enum([
-  "duplicate",
-  "project_specific",
-  "rule_exists",
-  "sukuna_cause",
-]);
+export const rejectCategories = z.enum(["duplicate", "project_specific", "rule_exists"]);
 export type RejectCategory = z.infer<typeof rejectCategories>;
-export const issueDraftKinds = z.enum(["bug", "enhancement", "refactoring"]);
-export type IssueDraftKind = z.infer<typeof issueDraftKinds>;
-
 const filePath = z.string().trim().min(1);
 export const improvementEditSchema = z.discriminatedUnion("op", [
   z.strictObject({
@@ -73,33 +57,33 @@ export const improvementSkipSchema = z.strictObject({
     .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。"),
 });
 export type ImprovementSkip = z.infer<typeof improvementSkipSchema>;
-export const issueDraftSchema = z.strictObject({
-  title: improvementProposalSchema.shape.title,
-  body: improvementProposalSchema.shape.body,
-  issueKind: issueDraftKinds,
-  issueBody: z
-    .string()
-    .trim()
-    .min(1)
-    .refine(
-      (text) => Array.from(text).length <= 20000,
-      "issue の本文は 20,000 文字までにしてください。",
-    ),
-});
-export type IssueDraft = z.infer<typeof issueDraftSchema>;
 export const improvementCheckSchema = z.union([
   z.strictObject({ keep: z.literal(true) }),
   improvementSkipSchema,
 ]);
 export const improvementFileSelectionSchema = z.array(z.string());
-
-export const watchResultSchema = z.object({
-  judgedAt: z.number(),
-  worsened: z.array(z.object({ metric: z.string(), before: z.number(), after: z.number() })),
-  revertError: z.string().nullable(),
-  note: z.string().nullable(),
+export const diffFileSchema = z.object({
+  path: z.string(),
+  status: z.enum(["added", "modified", "deleted", "renamed"]),
+  binary: z.boolean(),
+  hunks: z.array(
+    z.object({
+      oldStart: z.number().int().nonnegative(),
+      oldLines: z.number().int().nonnegative(),
+      newStart: z.number().int().nonnegative(),
+      newLines: z.number().int().nonnegative(),
+      lines: z.array(
+        z.object({
+          kind: z.enum(["add", "del", "ctx"]),
+          oldNo: z.number().int().positive().nullable(),
+          newNo: z.number().int().positive().nullable(),
+          text: z.string(),
+        }),
+      ),
+    }),
+  ),
 });
-export type WatchResult = z.infer<typeof watchResultSchema>;
+export type DiffFile = z.infer<typeof diffFileSchema>;
 
 export const improvementsQuerySchema = z.object({
   state: z
@@ -119,12 +103,10 @@ export const improvementItemSchema = z.object({
   defaultBranch: z.string().nullable(),
   headCommit: z.string().nullable(),
   lessonStatement: z.string().nullable(),
-  stage: improvementStages.nullable(),
   evidenceCount: z.number().int(),
   loosensVerification: z.boolean(),
   state: improvementStates,
   error: z.string().nullable(),
-  revertError: z.string().nullable(),
   regenerating: z.boolean(),
   createdAt: z.number(),
 });
@@ -133,35 +115,18 @@ export const improvementsResponseSchema = z.object({
   improvements: z.array(improvementItemSchema),
 });
 
-export const judgmentSchema = z.object({
-  improvementId: z.string(),
-  title: z.string(),
-  kind: z.enum(["rejected", "regenerated", "excluded"]),
-  category: rejectCategories.nullable(),
-  note: z.string(),
-});
-export type Judgment = z.infer<typeof judgmentSchema>;
-
 export const improvementDetailSchema = improvementItemSchema.extend({
   body: z.string(),
   justification: z.string().nullable(),
   appliedCommit: z.string().nullable(),
   lesson: lessonsResponse.shape.lessons.element.nullable(),
-  files: z.array(designFileSchema),
+  files: z.array(diffFileSchema),
   rejectReason: z.string().nullable(),
   rejectCategory: rejectCategories.nullable(),
   rejectedBy: z.enum(["developer", "ai"]).nullable(),
   duplicateOf: z.object({ id: z.string(), title: z.string() }).nullable(),
   revisionNote: z.string().nullable(),
   replacedBy: z.string().nullable(),
-  watchResult: watchResultSchema.nullable(),
-  reverts: z.object({ id: z.string(), title: z.string() }).nullable(),
-  issueDraft: z.object({ kind: issueDraftKinds, body: z.string() }).nullable(),
-  createdIssue: z
-    .object({ id: z.string(), projectId: z.string(), number: z.number().int() })
-    .nullable(),
-  sukunaProject: z.object({ id: z.string(), name: z.string() }).nullable(),
-  judgments: z.array(judgmentSchema),
 });
 export type ImprovementDetail = z.infer<typeof improvementDetailSchema>;
 
@@ -176,21 +141,14 @@ export const applyImprovementsSchema = z.object({
 });
 export const rejectImprovementSchema = z.object({ reason: z.string().nullable() });
 
-export const optionalRejectReason = (kind: ImprovementKind) =>
-  kind === "revert" || kind === "criteria";
-
-export function rejectReasonFor(
-  kind: ImprovementKind,
-  body: unknown,
-): { reason: string | null } | { error: string } {
+export function rejectReasonFor(body: unknown): { reason: string } | { error: string } {
   const parsed = rejectImprovementSchema.safeParse(body);
   if (!parsed.success) return { error: "却下の理由を文で書いてください。" };
   const { reason } = parsed.data;
   if (reason !== null && Array.from(reason).length > 500)
     return { error: "却下の理由は 500 文字までにしてください。" };
-  const empty = reason === null || reason.trim() === "";
-  if (empty && !optionalRejectReason(kind)) return { error: "却下の理由を書いてください。" };
-  return { reason: empty ? null : reason };
+  if (reason === null || reason.trim() === "") return { error: "却下の理由を書いてください。" };
+  return { reason };
 }
 export const regenerateImprovementSchema = z.object({
   note: z.string().refine((text) => text.trim().length > 0 && Array.from(text).length <= 2000),

@@ -1,20 +1,19 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 import { FakeGit } from "../../test/fake-git";
 import { removeWorktreeBranch } from "./worktree-branch";
 
 let root: string;
 let fake: FakeGit;
-let project: { path: string; defaultBranch: string; usesGithub: boolean };
+let project: { path: string; defaultBranch: string };
 let worktree: { path: string; branch: string; branchCreated: boolean };
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-worktree-branch-")));
   fake = new FakeGit();
-  project = { path: join(root, "repo"), defaultBranch: "main", usesGithub: false };
+  project = { path: join(root, "repo"), defaultBranch: "main" };
   fake.init(project.path);
   worktree = {
     path: join(project.path, ".claude/worktrees/chat-1"),
@@ -34,13 +33,10 @@ it.each([
     fail: () => fake.failNext("unpushedAt", "fatal: 数えられない"),
   },
   { label: "worktree の一覧を読めない", fail: () => fake.failNext("list", "fatal: 数えられない") },
-  { label: "消す前の準備に失敗する", fail: () => {}, prepare: "fatal: 数えられない" },
-])("$label ときは、ブランチを消さずに git の 1 行を添えて残す", async ({ fail, prepare }) => {
+])("$label ときは、ブランチを消さずに git の 1 行を添えて残す", async ({ fail }) => {
   fail();
 
-  const outcome = await removeWorktreeBranch(fake.worktreePort(), project, worktree, {
-    beforeDelete: async () => (prepare ? err({ message: prepare }) : ok(undefined)),
-  });
+  const outcome = await removeWorktreeBranch(fake.worktreePort(), project, worktree);
 
   expect({ outcome, tip: fake.branchHead(project.path, "chat-1") }).toEqual({
     outcome: {

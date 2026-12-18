@@ -1,5 +1,4 @@
 import type { RunState } from "../../../shared/events";
-import type { IssueState } from "../../../shared/issue/state";
 import type { ClosedConversation, ClosingSummary } from "../../../shared/lifecycle";
 import { createConversationRequest } from "../conversation/api";
 import type { Project } from "../conversation/types";
@@ -14,24 +13,10 @@ export type ListedConversation = {
 
 export type ProjectConversations = {
   conversations: (ListedConversation & { threads: ListedConversation[] })[];
-  issueThreads: {
-    issue: { id: string; number: number; title: string };
-    threads: ListedConversation[];
-  }[];
 };
 
-export type SearchResult =
-  | {
-      type: "issue";
-      projectId: string;
-      id: string;
-      title: string;
-      number: number;
-      state: IssueState;
-      lastActivityAt: number;
-    }
-  | ({ type: "conversation"; projectId: string } & ListedConversation &
-      ({ kind: "chat" } | { kind: "thread"; parentId: string }));
+export type SearchResult = { type: "conversation"; projectId: string } & ListedConversation &
+  ({ kind: "chat" } | { kind: "thread"; parentId: string });
 
 export type LifecycleApi = ReturnType<typeof createLifecycleApi>;
 

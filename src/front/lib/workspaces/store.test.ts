@@ -117,7 +117,6 @@ it("開いていたプロジェクトが所属を外れて一覧に戻るとき�
 it.each([
   ["/projects/p", "/projects/p"],
   ["/settings?project=other", "/"],
-  ["/issues/other", "/"],
   ["/conversations/ok?thread=other", "/"],
   ["/terminals/home", "/terminals/home"],
   ["/search?q=secret", "/"],
@@ -257,24 +256,23 @@ it("再移動の配信より前の保存確認の一覧が遅れても選択中�
   await saving;
   expect([selection(), screens.at(-1)?.url]).toEqual(["A", "/"]);
 });
-it("未選択時も空の配信で候補を追加し、会話と issue の配信では所属を読み直さない", async () => {
+it("未選択時も空の配信で候補を追加し、会話の配信では所属を読み直さない", async () => {
   const { store, list } = fixture(null);
   await store.open("/");
   const book = { id: "C", name: "読書会", projectIds: [] };
   list.mockResolvedValue([a, b, book]);
-  const changed = (conversation_ids: string[], issue_ids: string[], project_ids: string[]) =>
+  const changed = (conversation_ids: string[], project_ids: string[]) =>
     store.receive({
       topic: "inbox",
       seq: 1,
       type: "changed",
-      payload: { conversation_ids, issue_ids, project_ids },
+      payload: { conversation_ids, project_ids },
     });
-  await changed([], [], []);
+  await changed([], []);
   expect(store.snapshot()).toEqual({ spaces: [a, b, book], selected: null, failed: false });
   await store.select("A");
   list.mockClear();
-  await changed(["chat"], [], ["p"]);
-  await changed([], ["issue"], ["p"]);
+  await changed(["chat"], ["p"]);
   await store.receive({
     topic: "inbox",
     seq: 2,
@@ -575,16 +573,14 @@ it("「すべて」の表示中に別タブでワークスペースの削除と�
     ],
   ]);
 });
-it("「すべて」の表示中は直接の URL、再読み込み、戻る操作でどのワークスペースの会話と issue も開き、登録を解除したプロジェクトの会話は開かない", async () => {
+it("「すべて」の表示中は直接の URL、再読み込み、戻る操作でどのワークスペースの会話も開き、登録を解除したプロジェクトの会話は開かない", async () => {
   const tab = await workspaceTab("work");
   const { store, api, seedTargets, unregister } = tab;
-  const { conversation, issue } = seedTargets();
+  const { conversation } = seedTargets();
   const chat = "/conversations/" + conversation;
-  const ticket = "/issues/" + issue;
   await store.select("all");
   const show = vi.fn();
   await store.navigate(chat, show);
-  await store.navigate(ticket, show, { workspaceId: "all", revision: 0 });
   const screens: (WorkspaceDisplay | null)[] = [];
   const reloaded = createWorkspaceStore({
     api,
@@ -599,15 +595,14 @@ it("「すべて」の表示中は直接の URL、再読み込み、戻る操作
   const rebuilt = tab.screens.slice(shown);
   await store.navigate(chat, show);
   expect([show.mock.calls, screens.map((screen) => screen?.url), rebuilt]).toEqual([
-    [[chat], [ticket], ["/"]],
+    [[chat], ["/"]],
     [chat],
     [
       {
         space: { id: "all", name: "すべてのワークスペース", projectIds: ["p"] },
-        url: ticket,
+        url: "/",
         reset: true,
         revision: 1,
-        sameScreen: true,
       },
     ],
   ]);

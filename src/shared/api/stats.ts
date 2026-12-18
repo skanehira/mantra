@@ -2,10 +2,8 @@ import { z } from "zod";
 
 export const statsGroups = ["category", "agent"] as const;
 export const statsDays = [1, 7, 30, 90] as const;
-export const statsKinds = ["chat", "triage", "design", "impl"] as const;
 export type StatsGroup = (typeof statsGroups)[number];
 export type StatsDays = (typeof statsDays)[number];
-export type StatsKind = (typeof statsKinds)[number];
 
 export const statsQuerySchema = z.object({
   group: z.enum(statsGroups).default("category"),
@@ -14,7 +12,6 @@ export const statsQuerySchema = z.object({
     .default("7")
     .transform((value) => Number(value) as StatsDays),
   project: z.string().min(1).optional(),
-  kind: z.enum(statsKinds).optional(),
   workspaces: z
     .string()
     .transform((value) => value.split(","))

@@ -87,7 +87,7 @@ async function allowed(
     return project === null || space.projectIds.includes(project);
   }
   if (kind === "project") return id !== undefined && space.projectIds.includes(id);
-  if (id && (kind === "issue" || kind === "conversation" || kind === "terminal")) {
+  if (id && (kind === "conversation" || kind === "terminal")) {
     if (!(await api.contains(space.id, kind, id)))
       return kind === "terminal" && api.homeTerminal(id, space.id);
     if (thread) return api.contains(space.id, "conversation", thread);
@@ -322,7 +322,7 @@ export function createWorkspaceStore({
         spaces.length === 1 &&
         !target.history?.workspaceId &&
         !route.thread &&
-        (route.kind === "issue" || route.kind === "conversation");
+        route.kind === "conversation";
       const url = permitted ? next : missing ? "/not-found" : "/";
       if (!permitted && moveState.phase !== "closed") updateMove({ type: "navigate" });
       const reset = target.reset || !permitted || changed;
@@ -506,12 +506,7 @@ export function createWorkspaceStore({
     },
     rememberView(this: void, url: string, history: HistoryEntry) {
       if (state.phase !== "visible" || history.workspaceId !== destination.id) return false;
-      if (url !== destination.url) {
-        const previous = parseRoute(destination.url);
-        const next = parseRoute(url);
-        if (previous.kind !== "issue" || next.kind !== "issue" || previous.id !== next.id)
-          return false;
-      }
+      if (url !== destination.url) return false;
       destination = confirmed = {
         ...destination,
         url,
@@ -553,13 +548,8 @@ export function createWorkspaceStore({
     receive(this: void, message?: ServerMessage) {
       if (!message) return state.failed ? refreshCandidates() : refresh();
       if (message.topic !== "inbox" || message.type !== "changed") return;
-      const { project_ids, conversation_ids, issue_ids } = message.payload;
-      if (
-        !project_ids ||
-        conversation_ids?.length ||
-        issue_ids?.length ||
-        message.payload.membership_changed === false
-      )
+      const { project_ids, conversation_ids } = message.payload;
+      if (!project_ids || conversation_ids?.length || message.payload.membership_changed === false)
         return;
       return state.failed ? refreshCandidates() : refresh();
     },

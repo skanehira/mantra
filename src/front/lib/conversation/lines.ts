@@ -68,31 +68,15 @@ export function toolSubject(name: string, input: unknown, cwd: string): string {
 function toolTarget(
   name: string,
   input: unknown,
-  result: string | null,
   id: string,
   cwd: string,
 ): { url: string } | undefined {
-  const args = record(input);
   if (["Read", "Edit", "Write", "NotebookEdit"].includes(name)) {
     const path = toolSubject(name, input, cwd);
     if (path)
       return {
         url: `/conversations/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}&line=1`,
       };
-  }
-  if (name.startsWith("mcp__sukuna__issue_") && name !== "mcp__sukuna__issue_list") {
-    let issue = args;
-    if (name === "mcp__sukuna__issue_create") {
-      try {
-        const parsed = record(JSON.parse(result ?? "{}"));
-        issue = record(parsed.issue ?? parsed);
-      } catch {
-        return;
-      }
-    }
-    const target = issue.number;
-    if (typeof target === "string" || typeof target === "number")
-      return { url: `/issues/${encodeURIComponent(target)}` };
   }
 }
 export function stoppedText(
@@ -146,10 +130,7 @@ export function historyToolLines(
   cwd: string,
   result: ToolResultEvent | null,
 ) {
-  return (
-    questionLines(event, result?.payload ?? null) ??
-    eventLines(event, id, cwd, result?.payload.content ?? null)
-  );
+  return questionLines(event, result?.payload ?? null) ?? eventLines(event, id, cwd);
 }
 
 export function resultSource<B extends { event: Event; lines: readonly LineInfo[] }>(
@@ -459,7 +440,6 @@ export function eventLines(
   event: Event,
   id: string,
   cwd: string,
-  result: string | null = null,
   expanded = false,
   source: ResultSource = { follows: true },
   keys?: DiffKeys,
@@ -499,7 +479,7 @@ export function eventLines(
       ];
     case "tool_use": {
       const { name, input } = event.payload;
-      const target = toolTarget(name, input, result, id, cwd);
+      const target = toolTarget(name, input, id, cwd);
       return [
         line("tool", `● ${toolLabel(name, input, cwd)}`, {
           seqLine: 0,

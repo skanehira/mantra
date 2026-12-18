@@ -2,9 +2,9 @@ import { decideConversationStage, objectOf } from "../../../../shared/activity/s
 import type { InboxRow } from "../../../../shared/inbox/schema";
 import { farthestPullRequest } from "../../../../shared/pull-request/pr-stage";
 import { conversationFacts } from "./conversation";
+import type { InboxConversation } from "./ports";
+import { conversationSection } from "./section";
 import { isWaiting } from "./notification";
-import type { InboxConversation, InboxIssue } from "./ports";
-import { conversationSection, issueSection } from "./section";
 
 function prStageBasis(conversation: InboxConversation, reason: InboxRow["reason"]) {
   const farthest = farthestPullRequest(conversation.pullRequests);
@@ -76,42 +76,12 @@ function rowReason(reason: InboxRow["reason"]): InboxRow["reason"] {
   return reason === "usage_limit" ? "usage_limited" : reason;
 }
 
-export function notificationBasis(
-  row: InboxRow,
-  target: InboxConversation | InboxIssue,
-  assigned: InboxConversation | undefined,
-) {
-  let own: Pick<InboxRow, "section" | "reason"> | null = row;
-  if (row.reason === "thread")
-    own =
-      "state" in target
-        ? issueSection(
-            target.state,
-            target.stopReason,
-            assigned ? conversationFacts(assigned) : null,
-            false,
-          )
-        : conversationSection(conversationFacts(target), false);
-  if (!own || !isWaiting(own.section)) return null;
-  const { reason } = own;
-  if (!("state" in target)) return conversationBasis(target, reason);
-  if (
-    assigned &&
-    (reason === "permission" ||
-      (reason === "question" &&
-        (assigned.runState === "waiting_answer" ||
-          (assigned.runState === "idle" && assigned.questions.length > 0))) ||
-      (reason === "failed" && assigned.runState === "failed") ||
-      (rowReason(reason) === "usage_limited" && assigned.runState === "usage_limited") ||
-      reason === "turn_ended")
-  )
-    return conversationBasis(assigned, reason);
-
-  const event = target.events.findLast((item) => {
-    if (item.type !== "state_changed") return false;
-    const payload = objectOf(item.payload);
-    return payload.to === undefined || (payload.to === target.state && payload.from !== payload.to);
-  });
-  const at = event?.createdAt ?? target.createdAt;
-  return { at, marker: JSON.stringify([reason, target.id, event?.seq ?? null, at]) };
+export function notificationBasis(row: InboxRow, conversation: InboxConversation) {
+  if (row.reason === "thread") {
+    const own = conversationSection(conversationFacts(conversation), false);
+    if (!own || !isWaiting(own.section)) return null;
+    return conversationBasis(conversation, own.reason);
+  }
+  if (!isWaiting(row.section)) return null;
+  return conversationBasis(conversation, row.reason);
 }

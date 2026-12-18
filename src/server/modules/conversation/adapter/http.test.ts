@@ -20,7 +20,6 @@ import { afterAll, afterEach, expect, it, vi } from "vite-plus/test";
 import { join } from "node:path";
 import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { err, ok } from "neverthrow";
-import { issueInstructions } from "../../../../runner/modules/issue/domain/issue-instructions";
 import { questionGuidance } from "../../../../runner/modules/recap/domain/question-guidance";
 import { stageInstructions } from "../../../../runner/modules/conversation/domain/stage-instructions";
 import {
@@ -424,13 +423,8 @@ it.each([
         cwd: f.home,
         model: "sonnet",
         permissionMode: "acceptEdits",
-        instructions: `${issueInstructions(null)}\n\n${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}`,
+        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}`,
         tools: [
-          "issue_get",
-          "issue_list",
-          "issue_create",
-          "issue_update",
-          "issue_comment",
           "report_conversation_stage",
           "report_pull_request",
           "ask_developer",
@@ -740,36 +734,23 @@ it("待機中の会話は再開できず、通常の指示を送ると作業を�
   expect(f.agent.messages).toEqual([{ text: "許可された指示", images: [], uuid: "uuid-1" }]);
 });
 
-it("閉じた失敗会話の再開はflowに断られた間は閉じたまま、受理された後だけ開く", async () => {
+it("閉じた失敗会話の再開は届ける前の確認に断られた間は閉じたまま、受理された後だけ開く", async () => {
   const f = await fixture({
     rules: [{ match: "^失敗する指示$", steps: [{ end: "error_during_execution" }] }],
     fallback: [{ hold: true }],
   });
   const id = await f.start();
-  f.database.sqlite
-    .prepare(
-      "INSERT INTO issues (id,project_id,number,title,state,created_at,updated_at) VALUES ('i','p',1,'設計する','design_review',1,1)",
-    )
-    .run();
-  f.database.sqlite
-    .prepare("UPDATE conversations SET kind='design', issue_id='i' WHERE id=?")
-    .run(id);
   expect(await f.send(id, "失敗する指示")).toEqual(delivered);
   await settled(f, id, "failed");
   f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
   const inspections: unknown[] = [];
   let refusal: { code: "conflict" | "worktree_failed"; message: string } | null = null;
   f.runner().runtime.runOptions.registerDeliveryGuard((conversation, input) => {
-    inspections.push({
-      id: conversation.id,
-      issueId: conversation.issueId,
-      closedAt: conversation.closedAt,
-      input,
-    });
+    inspections.push({ id: conversation.id, closedAt: conversation.closedAt, input });
     return refusal ? err(refusal) : ok(undefined);
   });
   const before = await f.snapshot(id);
-  refusal = { code: "conflict", message: "この issue はいま実装の会話で進んでいます" };
+  refusal = { code: "conflict", message: "会話の状態が変わりました" };
   expect(await f.resume(id)).toEqual({
     status: 409,
     body: { error: refusal },
@@ -781,7 +762,7 @@ it("閉じた失敗会話の再開はflowに断られた間は閉じたまま、
     body: { error: refusal },
   });
   expect(await f.snapshot(id)).toEqual(before);
-  expect(f.agent.messages).toEqual([{ text: "失敗する指示", images: [] }]);
+  expect(f.agent.messages).toEqual([{ text: "失敗する指示", images: [], uuid: "uuid-1" }]);
 
   refusal = null;
   const closedAtWhenSent: (number | null | undefined)[] = [];
@@ -797,12 +778,11 @@ it("閉じた失敗会話の再開はflowに断られた間は閉じたまま、
     current: null,
     inspections: Array.from({ length: 3 }, () => ({
       id,
-      issueId: "i",
       closedAt: 50,
       input: { text: resumeText, images: [], origin: "resume" },
     })),
     sent: [
-      { text: "失敗する指示", images: [] },
+      { text: "失敗する指示", images: [], uuid: "uuid-1" },
       { text: resumeText, images: [] },
     ],
   });
@@ -1211,7 +1191,6 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         projectId: "p",
         projectName: "project",
         kind: "chat",
-        issueId: null,
         parentConversationId: null,
         title: "新しい会話",
         agent: "claude",
@@ -1262,13 +1241,8 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
     cwd: f.home,
     model: "sonnet",
     permissionMode: "acceptEdits",
-    instructions: `${issueInstructions(null)}\n\n${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}\n\n追加の指示`,
+    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}\n\n追加の指示`,
     tools: [
-      "issue_get",
-      "issue_list",
-      "issue_create",
-      "issue_update",
-      "issue_comment",
       "report_conversation_stage",
       "report_pull_request",
       "ask_developer",

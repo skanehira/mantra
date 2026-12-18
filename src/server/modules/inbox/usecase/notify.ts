@@ -1,7 +1,6 @@
 import type { InboxRow } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, InboxProject } from "../domain/ports";
 import { projectRelations } from "../domain/project-relations";
-import { assignedConversation } from "../domain/conversation";
 import { notificationBasis } from "../domain/notification-basis";
 import {
   isWaiting,
@@ -37,42 +36,31 @@ export function createNotifications(deps: {
   const placements = new Map<string, Map<string, Section>>();
   const lastReasons = new Map<string, Map<string, InboxRow["reason"]>>();
 
-  function* rows(project: InboxProject, flowPaused: boolean) {
+  function* rows(project: InboxProject) {
     const relations = projectRelations(project);
     const conversations = new Map(project.conversations.map((c) => [c.id, c]));
-    for (const target of [
-      ...project.conversations.filter((c) => c.kind === "chat" || c.kind === "thread"),
-      ...project.issues,
-    ]) {
-      const row = refreshRow(relations, target, deps.inbox, flowPaused);
+    for (const conversation of project.conversations) {
+      const row = refreshRow(relations, conversation, deps.inbox);
       if (!row) continue;
-      const issue = "state" in target ? target : undefined;
-      const conversation = issue ? undefined : conversations.get(row.id);
-      const thread = conversation?.kind === "thread";
+      const thread = conversation.kind === "thread";
       const parentId = thread ? conversation.parentConversationId : null;
       if (thread && (parentId === null || conversations.get(parentId)?.closedAt !== null)) continue;
-      const kindOf =
-        conversation === undefined
-          ? null
-          : decideConversationStage({
-              conversation: {
-                kind: conversation.kind,
-                stage: conversation.stage,
-                stageChangedAt: conversation.stageChangedAt,
-                closedAt: conversation.closedAt,
-              },
-              pullRequests: conversation.pullRequests,
-              stageEvents: conversation.stageEvents,
-            }).stage;
-      const isPrStage = conversation !== undefined && kindOf === "pr";
+      const kindOf = decideConversationStage({
+        conversation: {
+          kind: conversation.kind,
+          stage: conversation.stage,
+          stageChangedAt: conversation.stageChangedAt,
+          closedAt: conversation.closedAt,
+        },
+        pullRequests: conversation.pullRequests,
+        stageEvents: conversation.stageEvents,
+      }).stage;
       yield {
         row,
         conversation,
         thread,
         parentId,
-        isPrStage,
-        assigned: issue ? (assignedConversation(issue, relations) ?? undefined) : undefined,
-        target,
+        isPrStage: kindOf === "pr",
       };
     }
   }
@@ -80,7 +68,7 @@ export function createNotifications(deps: {
   function refresh(projectId?: string): void {
     const snapshot = deps.inbox.repository.load(projectId);
     if (snapshot.isErr()) return;
-    const { projects, flowPaused } = snapshot.value;
+    const { projects } = snapshot.value;
     const seen = deps.shown();
     const now = deps.now();
     const candidates: {
@@ -103,13 +91,10 @@ export function createNotifications(deps: {
       const nextMarkers: Record<string, string> = {};
       updated.set(project.id, next);
       updatedReasons.set(project.id, nextReasons);
-      for (const { row, conversation, thread, parentId, assigned, target, isPrStage } of rows(
-        project,
-        flowPaused,
-      )) {
+      for (const { row, conversation, thread, parentId, isPrStage } of rows(project)) {
         nextReasons.set(row.key, row.reason);
         if (!isWaiting(row.section)) continue;
-        const basis = notificationBasis(row, target, assigned);
+        const basis = notificationBasis(row, conversation);
         next.set(row.key, row.section);
         const viewed =
           seen.has(row.key) || (parentId !== null && seen.has("conversation:" + parentId));
@@ -126,17 +111,17 @@ export function createNotifications(deps: {
           })
         )
           continue;
-        const subject = conversation ? conversation.title || "(題名なし)" : row.title;
+        const subject = conversation.title || "(題名なし)";
         const title = (thread ? "スレッド: " : "") + subject + " (" + project.name + ")";
         const encoded = encodeURIComponent(row.id);
         const url =
           parentId === null
-            ? (row.kind === "issue" ? "/issues/" : "/conversations/") + encoded
+            ? "/conversations/" + encoded
             : "/conversations/" + encodeURIComponent(parentId) + "?thread=" + encoded;
         candidates.push({
           record: {
             id: deps.id(),
-            targetKind: row.kind,
+            targetKind: "conversation",
             targetId: row.id,
             reason: row.reason,
             title,
@@ -157,7 +142,7 @@ export function createNotifications(deps: {
     }
     const dismissals = deps.repository
       .undismissed(projectId)
-      .filter(({ kind, id }) => !waiting.has(kind + ":" + id));
+      .filter(({ id }) => !waiting.has("conversation:" + id));
 
     const notices: ShowNotification[] = [];
     const dismissed: string[] = [];
@@ -210,14 +195,9 @@ export function createNotifications(deps: {
     level: "info" | "error";
     message: string;
     conversation_id?: string;
-    issue_id?: string;
   }): void {
-    const target: NotificationTarget | undefined = alert.conversation_id
-      ? { kind: "conversation", id: alert.conversation_id }
-      : alert.issue_id
-        ? { kind: "issue", id: alert.issue_id }
-        : undefined;
-    if (!target) return;
+    if (!alert.conversation_id) return;
+    const target: NotificationTarget = { kind: "conversation", id: alert.conversation_id };
     const subject = deps.repository.subject(target);
     if (!subject) return;
     const now = deps.now();
@@ -255,11 +235,8 @@ export function createNotifications(deps: {
       if (snapshot.isErr() || !snapshot.value.projects[0])
         throw new Error("再登録したプロジェクトの通知状態を取得できませんでした。");
       const markers: Record<string, string> = {};
-      for (const { row, target, assigned } of rows(
-        snapshot.value.projects[0],
-        snapshot.value.flowPaused,
-      )) {
-        const basis = isWaiting(row.section) ? notificationBasis(row, target, assigned) : null;
+      for (const { row, conversation } of rows(snapshot.value.projects[0])) {
+        const basis = isWaiting(row.section) ? notificationBasis(row, conversation) : null;
         if (basis) markers[row.key] = basis.marker;
       }
       deps.repository.saveMarkers(id, markers);
@@ -272,10 +249,6 @@ export function createNotifications(deps: {
         for (const topic of topics) {
           if (topic.startsWith("conversation:"))
             dismissConversationFamily(topic.slice("conversation:".length), at);
-          else if (topic.startsWith("issue:"))
-            announceDismissed(
-              deps.repository.dismiss({ kind: "issue", id: topic.slice("issue:".length) }, at),
-            );
         }
       });
     },
@@ -294,17 +267,12 @@ function truncate(text: string): string {
 }
 
 function alertTitle(subject: NotificationSubject): string {
-  if (subject.kind === "issue")
-    return `#${subject.number} ${subject.issueTitle} (${subject.projectName})`;
   const title = `${subject.title || "(題名なし)"} (${subject.projectName})`;
   return subject.kind === "thread" ? "スレッド: " + title : title;
 }
 
-function urlOf(
-  row: Pick<NotificationRow, "targetKind" | "targetId" | "conversationKind" | "parentId">,
-) {
+function urlOf(row: Pick<NotificationRow, "targetId" | "conversationKind" | "parentId">) {
   const id = encodeURIComponent(row.targetId);
-  if (row.targetKind === "issue") return "/issues/" + id;
   if (row.conversationKind === "thread" && row.parentId !== null)
     return "/conversations/" + encodeURIComponent(row.parentId) + "?thread=" + id;
   return "/conversations/" + id;

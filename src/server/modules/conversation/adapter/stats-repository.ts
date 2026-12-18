@@ -29,8 +29,6 @@ type ConversationRow = {
   id: string;
   title: string | null;
   agent: Agent;
-  issueNumber: number | null;
-  issueTitle: string | null;
 };
 type RecordRow = Omit<StatsRecord, "input" | "background" | "backgroundAlive"> & {
   input: string | null;
@@ -91,8 +89,6 @@ function projectFilter(
 function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
   const filter = projectFilter(sqlite, scope);
   if ("error" in filter) return err(filter.error);
-  const kinds =
-    scope.kind === undefined ? null : scope.kind === "chat" ? ["chat", "thread"] : [scope.kind];
   const lower = scope.group === "agent" ? scope.previousFrom - day : scope.previousFrom;
   const relevant =
     scope.group === "category"
@@ -101,17 +97,15 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
            AND e.type IN ('subagent_started', 'subagent_ended') AND e.created_at >= @lower)`;
   const rows = sqlite
     .prepare(
-      `SELECT c.id, c.title, c.agent, i.number AS issueNumber, i.title AS issueTitle
-       FROM conversations c LEFT JOIN issues i ON i.id = c.issue_id
+      `SELECT c.id, c.title, c.agent
+       FROM conversations c
        WHERE ${relevant}
          AND (@projects IS NULL OR c.project_id IN (SELECT value FROM json_each(@projects)))
-         AND (@kinds IS NULL OR c.kind IN (SELECT value FROM json_each(@kinds)))
        ORDER BY c.id`,
     )
     .all({
       lower,
       projects: filter.ids === null ? null : json(filter.ids),
-      kinds: kinds === null ? null : json(kinds),
     }) as ConversationRow[];
   const ids = rows.map(({ id }) => id);
   const plans = readTimelinePlans(sqlite, ids);
@@ -128,10 +122,7 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
       const since = scope.group === "agent" ? lower : starts.length ? Math.min(...starts) : null;
       return {
         id: row.id,
-        title:
-          row.issueNumber === null
-            ? (row.title ?? "")
-            : `#${row.issueNumber} ${row.issueTitle ?? ""}`,
+        title: row.title ?? "",
         agent: row.agent,
         journal,
         planCalls: planCalls.get(row.id) ?? new Map(),

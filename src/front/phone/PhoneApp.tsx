@@ -25,9 +25,6 @@ import { createRestoreConnection } from "../lib/restore-connection";
 import { createUsageWindowsApi } from "../lib/status-line/api";
 import { formatStatusLine } from "../lib/status-line/format";
 import { createStatusLineSource } from "../lib/status-line/use-status-line";
-import { createDesignApi, type DesignApi } from "../pages/issue/design-api";
-import { createIssueApi, type IssueApi } from "../pages/issue/issue-api";
-import { createPrApi, type PrApi } from "../pages/issue/pr-api";
 import { createFilesApi } from "../lib/files/api";
 import { createStockApi } from "../lib/stock/api";
 import { createWorktreeApi } from "../lib/worktree-api";
@@ -42,7 +39,6 @@ import {
 } from "./parts";
 import {
   createHistoryNavigation,
-  issuePage,
   phoneScreen,
   type FileScope,
   type PhoneNavigation,
@@ -50,13 +46,7 @@ import {
   type PhoneTab,
 } from "./routes";
 import { documentSelection } from "./stock";
-import {
-  CreateButton,
-  IssueNewScreen,
-  StartButton,
-  StartConversationScreen,
-} from "./screens/CreateScreens";
-import { IssueScreen } from "./screens/IssueScreens";
+import { CreateButton, StartButton, StartConversationScreen } from "./screens/CreateScreens";
 import {
   ConversationScreen,
   threadTitle,
@@ -95,12 +85,8 @@ export type PhoneServices = {
   navigation: PhoneNavigation;
   inbox: InboxStore;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
-  issues: Pick<IssueApi, "get" | "project" | "create" | "update" | "confirm">;
-  design: Pick<DesignApi, "get" | "approve" | "reject">;
-  pr: Pick<PrApi, "get" | "allowMerge">;
   files: (collection: FileScope["collection"]) => PhoneFilesApi;
   worktrees: (project: string) => Promise<WorktreeItem[]>;
-  watchIssue: (id: string, changed: () => void) => () => void;
   watchTimeline: LifecycleFeed;
   startConversation: (
     projectId: string,
@@ -216,20 +202,8 @@ function Screen({
   const { navigation, inbox } = services;
   if (overlay?.kind === "start")
     return <StartConversationScreen project={overlay.project} services={services} />;
-  if (overlay?.kind === "issue-new") return <IssueNewScreen project={null} services={services} />;
   if (overlay?.kind === "timeline")
-    return overlay.target.kind === "conversation" ? (
-      <ConversationTimeline id={overlay.target.id} services={services} />
-    ) : (
-      <TimelineScreen
-        target={overlay.target}
-        progress={services.conversations.progress}
-        subscribe={services.watchTimeline}
-        clock={services.conversations.env}
-        working={false}
-        navigation={navigation}
-      />
-    );
+    return <ConversationTimeline id={overlay.target.id} services={services} />;
   const screen = phoneScreen(url);
   switch (screen.kind) {
     case "inbox":
@@ -291,19 +265,6 @@ function Screen({
           {...(screen.thread ? { title: threadTitle, parent: screen.id } : {})}
         />
       );
-    case "issue":
-      return (
-        <IssueScreen
-          notices={notices}
-          id={screen.id}
-          page={issuePage(url)}
-          tail={screen.tail}
-          focusSeq={screen.seq}
-          services={services}
-        />
-      );
-    case "issue-new":
-      return <IssueNewScreen project={screen.project} services={services} />;
     case "files":
       return (
         <FilesScreen
@@ -354,9 +315,9 @@ function ViewerLayer({
 }
 
 function screenKey(url: string, overlay: PhoneOverlay | null): string {
-  if (overlay) return overlay.kind === "issue-new" ? "issue-new" : `overlay:${overlay.kind}`;
+  if (overlay) return `overlay:${overlay.kind}`;
   const screen = phoneScreen(url);
-  if (screen.kind === "search" || screen.kind === "issue-new") return screen.kind;
+  if (screen.kind === "search") return screen.kind;
   if (screen.kind === "files") return `files:${screen.scope.collection}:${screen.scope.id}`;
   return url;
 }
@@ -410,9 +371,7 @@ export function PhoneApp({ services }: { services: PhoneServices }) {
       ref={fitPhoneToViewport}
       className="phone-viewport relative top-[var(--phone-top,0px)] flex h-[var(--phone-height,100%)] flex-col bg-ground text-ink"
     >
-      {!overlay && (kind === "conversation" || kind === "issue")
-        ? screen
-        : withNotices(notices, screen)}
+      {!overlay && kind === "conversation" ? screen : withNotices(notices, screen)}
       <ViewerLayer navigation={services.navigation} orientation={services.orientation} />
     </div>
   );
@@ -596,7 +555,6 @@ export function mountPhone(): void {
     selection: documentSelection(document),
     lifecycle,
   };
-  const issues = createIssueApi(request);
   const files = {
     conversations: createFilesApi(request, "conversations"),
     projects: createFilesApi(request, "projects"),
@@ -620,23 +578,9 @@ export function mountPhone(): void {
     navigation: createHistoryNavigation(window, ulid()),
     inbox,
     search: lifecycle.search,
-    issues,
-    design: createDesignApi(request),
-    pr: createPrApi(request),
     files: (collection) => files[collection],
     worktrees: worktrees.list,
     watchTimeline: routing.subscribe,
-    watchIssue: (id, changed) => {
-      const topic = `issue:${id}`;
-      const unsubscribe = routing.subscribe(topic, (message) => {
-        if (!message || message.type === "event" || message.type === "changed") changed();
-      });
-      const unshow = routing.show(topic);
-      return () => {
-        unsubscribe();
-        unshow();
-      };
-    },
     startConversation: (projectId, workspace) =>
       createConversationRequest(request)<{ conversation: Conversation; notice: string | null }>(
         "/conversations",

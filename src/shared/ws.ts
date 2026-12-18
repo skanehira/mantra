@@ -3,9 +3,7 @@ import { runStateSchema, stopReasonSchema, eventSchema } from "./events";
 import { usageWindowsResponseSchema } from "./status-line";
 import { notificationItemSchema } from "./inbox/notification";
 
-export const topicSchema = z
-  .string()
-  .regex(/^(?:inbox|app|improvements|(?:conversation|issue):[^:]+)$/);
+export const topicSchema = z.string().regex(/^(?:inbox|app|improvements|conversation:[^:]+)$/);
 export const clientMessageSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("subscribe"),
@@ -27,20 +25,13 @@ export const conversationEventSchema = z.intersection(
     sdk_uuid: z.string().nullable(),
   }),
 );
-const issueEventSchema = z.object({
-  issue_id: z.string(),
-  seq: z.number().int().positive(),
-  type: z.string(),
-  payload: z.record(z.string(), z.unknown()),
-  created_at: z.number(),
-});
 export const serverMessageSchema = z
   .object({ topic: topicSchema, seq: z.number().int().nonnegative() })
   .and(
     z.discriminatedUnion("type", [
       z.object({
         type: z.literal("event"),
-        payload: z.union([conversationEventSchema, issueEventSchema]),
+        payload: conversationEventSchema,
       }),
       z.object({ type: z.literal("delta"), payload: z.object({ text: z.string() }) }),
       z.object({
@@ -77,7 +68,6 @@ export const serverMessageSchema = z
             )
             .optional(),
           conversation_ids: z.array(z.string()).optional(),
-          issue_ids: z.array(z.string()).optional(),
           project_ids: z.array(z.string()).optional(),
           improvement_ids: z.array(z.string()).optional(),
           membership_changed: z.boolean().optional(),

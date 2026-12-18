@@ -8,7 +8,6 @@ const project: ProjectSettings = {
   id: "p1",
   name: "shop-api",
   path: "/Users/me/src/shop-api",
-  usesGithub: true,
   defaultBranch: "main",
   agent: "claude",
   apiProvider: null,
@@ -17,13 +16,7 @@ const project: ProjectSettings = {
   resolvedApiProvider: null,
   resolvedModel: "opus",
   permissionMode: "bypassPermissions",
-  autoStages: ["triage", "design", "impl"],
-  implConcurrency: 5,
-  confirmBeforeMergeDefault: false,
-  designMergeMode: "direct",
-  flowPaused: false,
   settingsRevision: 0,
-  globalFlowPaused: false,
   stopTargetCount: 0,
 };
 const choices = (entries: [string, string][]) =>
@@ -88,56 +81,6 @@ describe("設定の項目の値の欄", () => {
       sent: { permissionMode: "acceptEdits" },
     },
     {
-      label: "自動で処理する段階",
-      definition: {
-        type: "multi",
-        options: choices([
-          ["triage", "精査"],
-          ["design", "設計"],
-          ["impl", "実装"],
-        ]),
-        editable: true,
-      },
-      shown: "精査 / 設計 / 実装",
-      write: [],
-      sent: { autoStages: [] },
-    },
-    {
-      label: "実装の同時実行",
-      definition: { type: "number", min: 1, max: 20, unit: "件まで", editable: true },
-      shown: "5 件まで",
-      write: 7,
-      sent: { implConcurrency: 7 },
-    },
-    {
-      label: "merge",
-      definition: {
-        type: "choice",
-        options: choices([
-          ["false", "自動"],
-          ["true", "確認する"],
-        ]),
-        editable: true,
-      },
-      shown: "自動",
-      write: "true",
-      sent: { confirmBeforeMergeDefault: true },
-    },
-    {
-      label: "設計書の反映のしかた",
-      definition: {
-        type: "choice",
-        options: choices([
-          ["direct", "直接"],
-          ["pr", "PR"],
-        ]),
-        editable: true,
-      },
-      shown: "直接",
-      write: "pr",
-      sent: { designMergeMode: "pr" },
-    },
-    {
       label: "名前",
       definition: { type: "text", editable: true },
       shown: "shop-api",
@@ -150,20 +93,6 @@ describe("設定の項目の値の欄", () => {
       shown: "/Users/me/src/shop-api",
       write: "/tmp/other",
       sent: null,
-    },
-    {
-      label: "GitHub を使う",
-      definition: {
-        type: "toggle",
-        options: choices([
-          ["true", "使う"],
-          ["false", "使わない"],
-        ]),
-        editable: true,
-      },
-      shown: "使う",
-      write: false,
-      sent: { usesGithub: false },
     },
     {
       label: "既定ブランチ",

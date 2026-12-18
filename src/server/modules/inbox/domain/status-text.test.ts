@@ -1,18 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import { statusText } from "./status-text";
 it.each([
-  ["design_review", {}, "設計の承認", "設計の承認を待っています"],
-  ["merge_confirm", {}, "merge 前の確認", "merge 前の確認を待っています"],
-  ["question", { stopped: true, detail: "方針\n次の行" }, "質問: 方針", "方針"],
   ["failed", { detail: "失敗の理由\n次の行" }, "失敗: 失敗の理由", "失敗: 失敗の理由"],
   ["failed", {}, "失敗", "失敗"],
-  ["ci_failed", { detail: "lint\r\n後続" }, "CI の失敗: lint", "CI が失敗しました: lint"],
-  [
-    "dependency_withdrawn",
-    { detail: "#3\n#4" },
-    "依存先 #3 の取り下げ",
-    "依存先 #3 が取り下げられました",
-  ],
   [
     "usage_limit",
     {},
@@ -63,9 +53,6 @@ it.each([
   ],
   ["working", {}, "", ""],
   ["background_finished", {}, "裏の作業が終わり、続きを進めています", ""],
-  ["flow_waiting", { flowPaused: true, stageExcluded: true }, "自動フローを一時停止しています", ""],
-  ["flow_waiting", { stageExcluded: true }, "自動で処理しない段階です", ""],
-  ["flow_waiting", {}, "開始を待っています", ""],
   [
     "thread",
     { thread: { status: "失敗: 理由", notice: "失敗: 理由" }, threadAnswers: 2 },
@@ -73,7 +60,7 @@ it.each([
     "失敗: 理由",
   ],
 ] as const)("理由 %s の文言を1行で返す", (reason, input, status, notice) => {
-  expect(statusText(reason, input)).toEqual({
+  expect(statusText(reason as never, input)).toEqual({
     status,
     notice,
   });

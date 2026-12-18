@@ -27,7 +27,6 @@ const snapshot: Snapshot = {
     projectName: "p",
     title: "決済",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -271,7 +270,6 @@ async function openStockDestination(label: string) {
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
   };
   const send = vi.fn<StockApi["send"]>(async (_id, body) => {
     if (body.expectedAgentRevision !== data.conversation.agentRevision)

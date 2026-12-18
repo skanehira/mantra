@@ -62,7 +62,6 @@ async function open({
       projectName: "shop",
       title: "会話",
       kind: issueStage ? "impl" : "chat",
-      issueId: issueStage ? "i" : null,
       apiProvider: null,
       agent: "claude",
       parentConversationId: null,
@@ -123,7 +122,7 @@ async function open({
       storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
       motion: { subscribe: () => () => {}, snapshot: () => reducedMotion },
     },
-    issueStage ? { kind: "issue", id: "i" } : undefined,
+    issueStage ? { kind: "conversation", id: "i" } : undefined,
   );
   disposals.push(monitor.connect());
   const view = render(<WorkingActivity monitor={monitor} session={session} />);

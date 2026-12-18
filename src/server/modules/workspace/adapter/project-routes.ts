@@ -51,15 +51,6 @@ const fieldReasons = new Map<string, string>([
     "permissionMode",
     "許可の扱いは bypassPermissions、acceptEdits、default のいずれかを指定してください。",
   ],
-  [
-    "autoStages",
-    "自動で処理する段階は triage、design、impl から重複せずに選び、配列で指定してください。",
-  ],
-  ["implConcurrency", "実装の同時実行は 1〜20 件の整数で指定してください。"],
-  ["designMergeMode", "設計書の反映のしかたは direct か pr を指定してください。"],
-  ["confirmBeforeMergeDefault", "マージ前の確認は true か false を指定してください。"],
-  ["flowPaused", "自動フローの一時停止は true か false を指定してください。"],
-  ["usesGithub", "GitHub を使うかどうかは true か false を指定してください。"],
   ["defaultBranch", "既定ブランチは空でない文字列で指定してください。"],
 ]);
 

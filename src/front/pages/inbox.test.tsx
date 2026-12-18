@@ -8,7 +8,6 @@ import { Layout } from "../buffer/Layout";
 import { registerBoardActions } from "../components/board/Board";
 import { fullMotion } from "../components/working-line";
 import { board, card, inboxFixture } from "../lib/inbox.test-support";
-import { worktreeSelection } from "../lib/worktree-location";
 import { press } from "../items/item-window.test-support";
 import { registerWorkspaceControls } from "../components/WorkspacePicker";
 import { createProjectSettingsApi } from "../lib/project-settings-api";
@@ -29,8 +28,6 @@ function mount(
   const { navigate, notify } = spies;
   disposals.push(registerBoardActions(controller, ["inbox"]));
   const closeConversation = vi.fn();
-  const withdraw = vi.fn(async () => ({ stoppedDependents: [] }));
-  const removeWorktree = vi.fn(async (_id: string) => ({ keptBranch: null }));
   const result = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <Layout
@@ -40,9 +37,7 @@ function mount(
           <InboxPage
             store={fixture.store}
             controller={controller}
-            rows={{ closeConversation, withdraw }}
-            removeWorktree={removeWorktree}
-            worktreeSelection={worktreeSelection(window.sessionStorage)}
+            rows={{ closeConversation }}
             motion={fullMotion}
             schedule={() => () => {}}
           />
@@ -59,7 +54,6 @@ function mount(
     navigate,
     notify,
     closeConversation,
-    removeWorktree,
     boardElement,
   };
 }
@@ -86,10 +80,9 @@ const working = (patch: Partial<InboxCard>) =>
     ...patch,
   });
 const implementing = working({
-  key: "issue:i",
-  kind: "issue",
+  key: "conversation:i",
   id: "i",
-  title: "#43 注文 CSV",
+  title: "会話: 注文 CSV",
   progress: 37.5,
   tree: { task: "レビューと修正", startedAt: 0 },
   activity: {
@@ -99,7 +92,6 @@ const implementing = working({
     lastAction: "Bash(npm test)",
     lastActionAt: 60000,
   },
-  issue: { number: 43, state: "implementing", stopReason: null },
 });
 
 describe("一覧のボード", () => {
@@ -128,43 +120,44 @@ describe("一覧のボード", () => {
   });
 
   it("カードの題名にインラインコードと強調を表示する", async () => {
-    const title = "#43 `:resume` で**会話**を探す";
-    mount(inboxFixture(board({ implementing: [{ ...implementing, title }] })));
-    const option = await screen.findByRole("option", { name: /^#43 / });
+    const title = "会話: `:resume` で**会話**を探す";
+    mount(inboxFixture(board({ implement: [{ ...implementing, title }] })));
+    const option = await screen.findByRole("option", { name: /^会話: / });
 
     expect(within(option).getByRole("code").textContent).toBe(":resume");
     expect(within(option).getByRole("strong").textContent).toBe("会話");
-    expect(option.textContent).toContain("#43 :resume で会話を探す");
+    expect(option.textContent).toContain("会話: :resume で会話を探す");
   });
 
   it("（US-078）実装中のカードに、文・進捗の行・進捗の棒の順で欄を出し、その下に最後にしたことを出す", async () => {
-    mount(inboxFixture(board({ implementing: [implementing] })));
-    await screen.findByText("#43 注文 CSV", { exact: true });
-    const value = cardOf("#43 注文 CSV");
+    mount(inboxFixture(board({ implement: [implementing] })));
+    await screen.findByText("会話: 注文 CSV", { exact: true });
+    const value = cardOf("会話: 注文 CSV");
     expect({
       text: value.textContent,
       bar: within(value).getByRole("progressbar").getAttribute("aria-valuenow"),
     }).toEqual({
-      text: "#43 注文 CSVshop-api·レビューと修正37.50% · 2分Bash(npm test)",
+      text: "会話: 注文 CSVshop-api·レビューと修正37.50% · 2分Bash(npm test)",
       bar: "37.5",
     });
   });
 
-  it("（US-078）反応しない裏の作業だけが残る実装中のカードは、補足の内訳を判断待ちと同じ色で出す", async () => {
-    const status = "裏の作業が反応しません: サブエージェント 1 体";
+  it("（US-078）裏の作業を待つ実装中のカードは、補足の内訳を muted で出す", async () => {
+    const status = "裏の作業を待っています: サブエージェント 1 体";
     mount(
       inboxFixture(
         board({
-          implementing: [
-            { ...implementing, reason: "background_waiting", status, waitingAlive: false },
-          ],
+          implement: [{ ...implementing, reason: "background_waiting", status }],
         }),
       ),
     );
 
     const foot = await screen.findByText(status, { exact: true });
 
-    expect(foot.classList.contains("text-wait")).toBe(true);
+    expect({
+      muted: foot.parentElement?.classList.contains("text-muted"),
+      wait: foot.classList.contains("text-wait"),
+    }).toEqual({ muted: true, wait: false });
   });
 
   it("スレッドの回答があるカードは、状況の前に件数を付ける", async () => {
@@ -186,14 +179,14 @@ describe("一覧のボード", () => {
 
   it.each([
     ["（US-002）要対応の会話のカード", "urgent", card(), "/conversations/c"],
-    [
-      "（US-002）要対応の issue のカード",
-      "urgent",
-      card({ key: "issue:i", kind: "issue", id: "i", title: "#42 決済" }),
-      "/issues/i",
-    ],
     ["（US-078）作業中の会話のカード", "reply", working({}), "/conversations/work?tail=1"],
-    ["（US-078）作業中の issue のカード", "implementing", implementing, "/issues/i?tail=1"],
+    ["（US-078）実装中の会話のカード", "implement", implementing, "/conversations/i?tail=1"],
+    [
+      "（US-002）完了の閉じた会話のカード",
+      "done",
+      card({ sign: "done", section: null, reason: null, closedAt: 0 }),
+      "/conversations/c",
+    ],
   ] as const)("%s で Enter を押すと、その画面を開く", async (_, column, value, url) => {
     const { navigate, boardElement } = mount(inboxFixture(board({ [column]: [value] })));
     await screen.findByText(value.title, { exact: true });
@@ -207,8 +200,8 @@ describe("一覧のボード", () => {
       inboxFixture(
         board({
           urgent: [card(), card({ key: "conversation:d", id: "d", title: "会話: 二枚目" })],
-          prepare: [working({ key: "issue:p", id: "p", title: "#1 精査" })],
-          done: [working({ key: "issue:x", id: "x", title: "#2 完了" })],
+          design: [working({ key: "conversation:p", id: "p", title: "会話: 精査" })],
+          done: [working({ key: "conversation:x", id: "x", title: "会話: 完了" })],
         }),
       ),
     );
@@ -220,7 +213,12 @@ describe("一覧のボード", () => {
       await waitFor(() => expect(controller.snapshot().number).toBe(""));
       visited.push(controller.currentLine()?.id);
     }
-    expect(visited).toEqual(["issue:p", "conversation:c", "issue:x", "conversation:c"]);
+    expect(visited).toEqual([
+      "conversation:p",
+      "conversation:c",
+      "conversation:x",
+      "conversation:c",
+    ]);
   });
 
   it("（US-002）読み直しでカーソルのカードが別のカラムへ移ると、ボードを開き直さずに、カーソルがそのカードについて行く", async () => {
@@ -337,11 +335,14 @@ describe("一覧のボード", () => {
 describe("一覧のボードの dd", () => {
   const closed = (patch: Partial<InboxCard>) =>
     card({
-      key: "issue:i8",
-      kind: "issue",
-      id: "i8",
-      title: "#8 通知メール",
-      issue: { number: 8, state: "done", stopReason: null },
+      key: "conversation:d8",
+      id: "d8",
+      title: "会話: 通知メール",
+      sign: "done",
+      section: null,
+      reason: null,
+      status: "",
+      closedAt: 1,
       ...patch,
     });
 
@@ -364,68 +365,39 @@ describe("一覧のボードの dd", () => {
     expect(closeConversation.mock.calls).toEqual([]);
   });
 
-  it("スレッドが判断を待つ完了の issue のカードの dd は、確認を出さずに閉じていることを知らせる", async () => {
-    const { boardElement, notify } = mount(inboxFixture(board({ urgent: [closed({})] })));
-    await screen.findByText("#8 通知メール", { exact: true });
-    fireEvent.mouseDown(cardOf("#8 通知メール"));
-    press(boardElement(), "dd");
-    await waitFor(() =>
-      expect(notify.mock.calls).toEqual([
-        ["#8 は閉じています。スレッドに答えるか、スレッドを終えると一覧から外れます", "error"],
-      ]),
-    );
-    expect(screen.queryByLabelText("操作の確認")).toBeNull();
-  });
-
-  it("（US-065）完了のカラムのカードの dd は、確認のあと y で残した worktree を消す", async () => {
-    const kept = { id: "w8", path: "/p/.claude/worktrees/issue-8" };
-    const selection = worktreeSelection(window.sessionStorage);
-    selection.write("p", "w8");
-    const { boardElement, removeWorktree, notify } = mount(
+  it("完了のカラムの閉じていない merge 済みの会話のカードの dd は、確認を出して閉じる", async () => {
+    const { boardElement, notify, closeConversation } = mount(
       inboxFixture(
         board({
           done: [
-            closed({
+            card({
               sign: "done",
               section: null,
               reason: null,
               status: "",
-              closedAt: 1,
-              keptWorktree: kept,
+              closedAt: null,
+              mergedAt: 1000,
+              pullRequests: "PR #12 · merge 済み",
             }),
           ],
         }),
       ),
     );
-    await screen.findByText("worktree を残しました: /p/.claude/worktrees/issue-8", { exact: true });
-    fireEvent.mouseDown(cardOf("#8 通知メール"));
+    await screen.findByText("会話: 予約 API の壁打ち", { exact: true });
+    fireEvent.mouseDown(cardOf("会話: 予約 API の壁打ち"));
     press(boardElement(), "dd");
-    const question = screen.getByLabelText("操作の確認").textContent;
-    press(boardElement(), "y");
-    await waitFor(() => expect(notify.mock.calls).toHaveLength(1));
-    expect({
-      question,
-      removed: removeWorktree.mock.calls,
-      notices: notify.mock.calls,
-      selection: selection.read("p"),
-    }).toEqual({
-      question: "#8 に残した worktree /p/.claude/worktrees/issue-8 を消しますか? (y / n)",
-      removed: [["w8"]],
-      notices: [["worktree issue-8 を消しました", "info"]],
-      selection: null,
-    });
+    await waitFor(() =>
+      expect(closeConversation.mock.calls).toEqual([["c", "予約 API の壁打ち", "p"]]),
+    );
+    expect(notify.mock.calls).toEqual([]);
   });
 
   it("完了の残りを「ほか N 件を表示する」の Enter で読み込んで展開する", async () => {
     const done = Array.from({ length: 11 }, (_, i) =>
       closed({
-        key: `issue:d${i}`,
+        key: `conversation:d${i}`,
         id: `d${i}`,
-        title: `#${i + 1} 項目 ${i + 1}`,
-        sign: "done",
-        section: null,
-        reason: null,
-        status: "",
+        title: `会話: 項目 ${i + 1}`,
         closedAt: 100 - i,
       }),
     );
@@ -435,7 +407,7 @@ describe("一覧のボードの dd", () => {
     api.inbox.mockResolvedValue(board({ done }));
     fireEvent.mouseDown(cardOf("ほか 1 件を表示する"));
     press(boardElement(), "<CR>");
-    await screen.findByText("#11 項目 11", { exact: true });
+    await screen.findByText("会話: 項目 11", { exact: true });
     expect(api.inbox.mock.calls.at(-1)).toEqual([{ closed: true }]);
   });
 });

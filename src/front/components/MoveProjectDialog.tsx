@@ -283,7 +283,7 @@ function MoveProjectDialog({
             </div>
           </fieldset>
           <p className="mt-3 text-[13px] text-muted">
-            元のワークスペースからは外れます。会話や issue はそのまま残ります。
+            元のワークスペースからは外れます。会話はそのまま残ります。
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line px-6 py-4">

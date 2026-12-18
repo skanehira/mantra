@@ -31,19 +31,15 @@ const response: SwitcherResponse = {
       id: "p",
       name: "shop-api",
       workspaceId: "w",
-      flowPaused: false,
       counts: { decision: 2, instruction: 0, working: 1 },
       conversationCount: 1,
-      issueCount: 1,
     },
     {
       id: "q",
       name: "notes-cli",
       workspaceId: "w2",
-      flowPaused: true,
       counts: { ...none, instruction: 1 },
       conversationCount: 1,
-      issueCount: 0,
     },
   ],
   conversations: [
@@ -68,20 +64,6 @@ const response: SwitcherResponse = {
       lastActivityAt: minutes(8),
       worktreeName: "docs-rewrite",
       agent: "codex",
-    },
-  ],
-  issues: [
-    {
-      id: "i",
-      projectId: "p",
-      number: 42,
-      title: "在庫の引き当てを追加する",
-      state: "design_review",
-      sign: "decision",
-      unread: false,
-      status: "設計の承認",
-      priority: "high",
-      lastActivityAt: minutes(12),
     },
   ],
 };
@@ -133,13 +115,8 @@ it("（US-090）候補の行に種類、状態の記号、題名、未読の印�
     ]);
   expect(rows).toEqual([
     ["会話", "›README の見直し指示待ち · 8分前個人開発 / notes-cli↗", true],
-    [
-      "issue",
-      "#?#42 在庫の引き当てを追加する設計レビュー · 12分前shop-api設計の承認 · 優先度: 高",
-      false,
-    ],
-    ["プロジェクト", "shop-api?2✻1仕事", false],
-    ["プロジェクト", "notes-cli自動フロー停止中 ›1個人開発↗", false],
+    ["プロジェクト", "shop-api?2✻1仕事会話 1 件", false],
+    ["プロジェクト", "notes-cli›1個人開発↗", false],
     ["ワークスペース", "個人開発›1", false],
     ["ワークスペース", "すべてのワークスペース?2›1✻1", false],
     ["会話", "?予約 API の壁打ち表示中判断待ち · 5分前shop-api", true],
@@ -147,7 +124,7 @@ it("（US-090）候補の行に種類、状態の記号、題名、未読の印�
   ]);
 });
 
-it("（US-090）`Tab` か `Ctrl+i` を押すと種類が「すべて」「ワークスペース」「プロジェクト」「会話」「issue」の順に進み、`Shift+Tab` か `Shift+Ctrl+i` で戻る。種類を変えても検索語は残る", async () => {
+it("（US-090）`Tab` か `Ctrl+i` を押すと種類が「すべて」「ワークスペース」「プロジェクト」「会話」の順に進み、`Shift+Tab` か `Shift+Ctrl+i` で戻る。種類を変えても検索語は残る", async () => {
   const { dialog, search } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
   fireEvent.change(search, { target: { value: "a" } });
@@ -171,9 +148,9 @@ it("（US-090）`Tab` か `Ctrl+i` を押すと種類が「すべて」「ワー
     ["ワークスペース", "a"],
     ["プロジェクト", "a"],
     ["会話", "a"],
-    ["issue", "a"],
     ["すべて", "a"],
-    ["issue", "a"],
+    ["ワークスペース", "a"],
+    ["すべて", "a"],
     ["会話", "a"],
   ]);
 });
@@ -198,7 +175,7 @@ it("（US-090）候補を読めないと「候補を取得できませんでし�
   const { dialog } = await openSwitcher(load);
   expect((await within(dialog).findByRole("alert")).textContent).toBe("候補を取得できませんでした");
   await act(async () => within(dialog).getByRole("button", { name: "再試行" }).click());
-  expect(within(dialog).getAllByRole("option")).toHaveLength(8);
+  expect(within(dialog).getAllByRole("option")).toHaveLength(7);
 });
 
 it("表示先を作り直して窓の登録を外すと、開いている窓の更新と大きさの購読を外す", async () => {

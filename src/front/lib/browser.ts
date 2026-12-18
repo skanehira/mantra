@@ -99,15 +99,7 @@ export function createBrowserController(
     openLink: (url) => openWebLink(browser, url),
     navigate(destination, entry, replace) {
       if (!active) return;
-      const current = parseRoute(browser.location.pathname + browser.location.search);
-      const next = parseRoute(destination);
-      const sameIssue =
-        current.kind === "issue" &&
-        next.kind === "issue" &&
-        current.id === next.id &&
-        current.view !== "edit" &&
-        next.view !== "edit";
-      const push = !replace && !sameIssue;
+      const push = !replace;
       const state = stateFor(entry, depth + Number(push));
       const show = (url: string) => {
         if (!active) return;

@@ -21,9 +21,8 @@ export const isWorktreeListOf = (projectId: string) => (key: unknown) =>
 
 function rowText(item: WorktreeItem) {
   const details = [
-    ...(item.issue ? [`#${item.issue.number}`] : []),
     ...(item.conversations.length ? [`会話 ${item.conversations.length} 件`] : []),
-    ...(!item.issue && !item.conversations.length ? ["会話なし"] : []),
+    ...(item.conversations.length === 0 ? ["会話なし"] : []),
     ...(item.uncommittedCount ? [`未コミット ${item.uncommittedCount}`] : []),
     ...(item.unpushedCount ? [`未 push ${item.unpushedCount}`] : []),
     ...(item.locked ? [`ロック: ${item.locked}`] : []),
@@ -63,10 +62,6 @@ export function WorktreeWindow({
 
   const switchTo = useCallback(
     (item: WorktreeItem) => {
-      if (source === "issue") {
-        controller.notify("issue の作業場所は自動フローが決めます");
-        return;
-      }
       return (async () => {
         if (source === "conversation" && conversationId) {
           await api.switch(conversationId, item.id);
@@ -198,7 +193,7 @@ export function WorktreeWindow({
     if (data)
       items.push(
         { kind: "menu", text: "worktree を作る  名前を付けて作る", open: create },
-        { kind: "note", text: "● は、いま開いている会話か issue が動いている場所です。" },
+        { kind: "note", text: "● は、いま開いている会話が動いている場所です。" },
         {
           kind: "note",
           text: "main はプロジェクトのディレクトリで、worktree を作らない会話はここで動きます。",

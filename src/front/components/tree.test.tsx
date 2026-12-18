@@ -31,12 +31,8 @@ function terminalTree(
       {
         id: "p",
         name: "shop-api",
-        flowPaused: false,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversations: [{ id: "c", title: "壁打ち", sign: "waiting", unread: false }],
-        issues: [
-          { id: "i", number: 42, title: "在庫", state: "ready", sign: "waiting", unread: false },
-        ],
         terminals: [
           { id: "t1", worktreeId: "w", name: "try-2" },
           { id: "t2", worktreeId: null, name: "main" },
@@ -50,12 +46,7 @@ function terminalTree(
     open: vi.fn(terminals.open ?? (async () => {})),
     end: vi.fn(terminals.end ?? (async () => {})),
   };
-  const stop = registerTreeActions(
-    controller,
-    store,
-    { closeConversation: vi.fn(), withdraw: vi.fn() },
-    actions,
-  );
+  const stop = registerTreeActions(controller, store, { closeConversation: vi.fn() }, actions);
   const result = render(
     <Layout
       controller={controller}
@@ -90,55 +81,23 @@ function urgentData(): ProjectsResponse {
     homeTerminals: [],
     urgent: [
       {
-        key: "issue:i",
-        lastActivityAt: 60000,
-        kind: "issue",
-        id: "i",
-        project: { id: "p", name: "shop-api" },
-        title: "#42 在庫",
-        sign: "decision",
-        unread: true,
-        issue: { number: 42, state: "design_review" },
-      },
-      {
         key: "conversation:c",
         lastActivityAt: 60000,
-        kind: "conversation",
         id: "c",
         project: { id: "p", name: "shop-api" },
         title: "会話: 壁打ち",
         sign: "instruction",
-        unread: false,
-        issue: null,
+        unread: true,
       },
     ],
     projects: [
       {
         id: "p",
         name: "shop-api",
-        flowPaused: false,
-        counts: { decision: 1, instruction: 1, working: 2 },
+        counts: { decision: 0, instruction: 1, working: 1 },
         conversations: [
-          { id: "c", title: "壁打ち", sign: "instruction", unread: false },
+          { id: "c", title: "壁打ち", sign: "instruction", unread: true },
           { id: "w", title: "調査", sign: "working", unread: false },
-        ],
-        issues: [
-          {
-            id: "i",
-            number: 42,
-            title: "在庫",
-            state: "design_review",
-            sign: "decision",
-            unread: true,
-          },
-          {
-            id: "j",
-            number: 43,
-            title: "CSV",
-            state: "implementing",
-            sign: "working",
-            unread: false,
-          },
         ],
         terminals: [],
       },
@@ -200,12 +159,7 @@ function urgentTree(
         : undefined,
   });
   controller.actions.declareHelp(conversationActionHelp([]));
-  const stop = registerTreeActions(
-    controller,
-    store,
-    { closeConversation, withdraw: vi.fn() },
-    noTerminals,
-  );
+  const stop = registerTreeActions(controller, store, { closeConversation }, noTerminals);
   const result = render(
     <Layout
       controller={controller}
@@ -243,12 +197,8 @@ describe("左のツリー", () => {
         {
           id: "p",
           name: "shop-api",
-          flowPaused: true,
           counts: { decision: 0, instruction: 0, working: 0 },
           conversations: [{ id: "c", title: "", sign: "working", unread: false }],
-          issues: [
-            { id: "i", number: 42, title: "在庫", state: "ready", sign: "waiting", unread: false },
-          ],
           terminals: [],
         },
       ],
@@ -276,16 +226,15 @@ describe("左のツリー", () => {
       ["ツリーを検索", false],
       ["要対応 0 件", false],
       ["shop-api を開閉", false],
-      ["shop-api(自動フロー停止中)", true],
+      ["shop-api", true],
       ["· (題名なし)", false],
-      ["○#42 在庫", false],
       ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
     ]);
     expect(screen.getByText("要対応はありません")).toBeVisible();
     expect(result.container.querySelectorAll(".cm-editor")).toHaveLength(0);
-    const project = screen.getByRole("button", { name: /shop-api.*自動フロー停止中/ });
+    const project = screen.getByRole("button", { name: "shop-api" });
     act(() => project.focus());
     press(project, "<CR>");
     expect(navigate.mock.calls).toEqual([["/projects/p"]]);
@@ -294,21 +243,18 @@ describe("左のツリー", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "一覧" })).toHaveFocus());
   });
 
-  it("（US-002）判断待ちと指示待ちの会話と issue を要対応の下とプロジェクトの下の両方に出し、開いている issue は両方の行を地と太字で示し、プロジェクトの見出しに判断待ち・指示待ち・作業中の件数を出す", async () => {
-    const tree = urgentTree({ kind: "issue", id: "i" });
+  it("（US-002）判断待ちと指示待ちの会話を要対応の下とプロジェクトの下の両方に出し、開いている会話は両方の行を地と太字で示し、プロジェクトの見出しに判断待ち・指示待ち・作業中の件数を出す", async () => {
+    const tree = urgentTree({ kind: "conversation", id: "c" });
     await expandProject();
     expect(treeButtons()).toEqual([
       ["一覧", false],
       ["ツリーを検索", false],
-      ["要対応 2 件", false],
-      ["?#42 在庫shop-api1分前", true],
-      ["› 壁打ちshop-api1分前", false],
+      ["要対応 1 件", false],
+      ["› 壁打ちshop-api1分前", true],
       ["shop-api を開閉", false],
-      ["shop-api?1›1✻2", false],
-      ["› 壁打ち", false],
+      ["shop-api›1✻1", false],
+      ["› 壁打ち", true],
       ["· 調査", false],
-      ["?#42 在庫", true],
-      ["·#43 CSV", false],
       ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
@@ -318,21 +264,21 @@ describe("左のツリー", () => {
         .getAllByRole("img", { name: "未読" })
         .map((dot) => dot.closest("button")?.classList.contains("font-bold")),
     ).toEqual([true, true]);
-    expect(screen.getByTitle("作業中 2 件").textContent).toBe("✻2");
+    expect(screen.getByTitle("作業中 1 件").textContent).toBe("✻1");
     fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
     const input = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
     const searchMarks = (value: string) => {
       fireEvent.change(input, { target: { value } });
       return [...document.querySelectorAll("button mark")].map((mark) => mark.textContent);
     };
-    expect({ 在庫: searchMarks("在庫"), shop: searchMarks("shop") }).toEqual({
-      在庫: ["在庫", "在庫"],
-      shop: ["shop", "shop", "shop"],
+    expect({ 壁打ち: searchMarks("壁打ち"), shop: searchMarks("shop") }).toEqual({
+      壁打ち: ["壁打ち", "壁打ち"],
+      shop: ["shop", "shop"],
     });
     act(() => tree.stop());
   });
 
-  it("作業中の会話と issue の行の記号を一覧のカードと同じ字の順で回し、見出しの件数の ✻ は回さない", async () => {
+  it("作業中の会話の行の記号を一覧のカードと同じ字の順で回し、見出しの件数の ✻ は回さない", async () => {
     const timers = manualTimers();
     const tree = urgentTree({ kind: "home" }, { schedule: timers.schedule });
     await expandProject();
@@ -343,13 +289,9 @@ describe("左のツリー", () => {
     frames.push(signs());
     timers.tick();
     frames.push(signs());
-    expect({ frames, counts: screen.getByTitle("作業中 2 件").textContent }).toEqual({
-      frames: [
-        ["·", "·"],
-        ["✢", "✢"],
-        ["✳", "✳"],
-      ],
-      counts: "✻2",
+    expect({ frames, counts: screen.getByTitle("作業中 1 件").textContent }).toEqual({
+      frames: [["·"], ["✢"], ["✳"]],
+      counts: "✻1",
     });
     act(() => tree.stop());
   });
@@ -361,7 +303,7 @@ describe("左のツリー", () => {
     expect({
       signs: screen.getAllByRole("img", { name: "作業中" }).map((sign) => sign.textContent),
       timers: timers.count(),
-    }).toEqual({ signs: ["✻", "✻"], timers: 0 });
+    }).toEqual({ signs: ["✻"], timers: 0 });
     act(() => tree.stop());
   });
 
@@ -381,136 +323,56 @@ describe("左のツリー", () => {
       act(() => original.focus());
       const data = urgentData();
       data.urgent.unshift({
-        key: "issue:j",
+        key: "conversation:d",
         lastActivityAt: 60000,
-        kind: "issue",
-        id: "j",
+        id: "d",
         project: { id: "p", name: "shop-api" },
-        title: "#43 CSV",
-        sign: "decision",
+        title: "会話: 追加",
+        sign: "instruction",
         unread: false,
-        issue: { number: 43, state: "implementing" },
       });
       const [project] = data.projects;
-      project!.counts = { decision: 2, instruction: 1, working: 1 };
-      project!.issues[1]!.sign = "decision";
+      project!.counts = { decision: 0, instruction: 2, working: 1 };
+      project!.conversations.push({
+        id: "d",
+        title: "追加",
+        sign: "instruction",
+        unread: false,
+      });
       tree.api.projects.mockResolvedValue(data);
       await act(() => tree.store.reload());
-      expect(screen.getAllByText("#43 CSV")).toHaveLength(2);
+      expect(screen.getAllByText("追加")).toHaveLength(2);
       expect(screen.getByRole("textbox", { name: "題名・プロジェクト名" })).toHaveValue("SHOP-API");
       expect(screen.getAllByText("壁打ち")[index].closest("button")).toHaveFocus();
       act(() => tree.stop());
     },
   );
 
-  it.each([
-    {
-      text: "壁打ち",
-      url: "/conversations/c",
+  it("要対応の下の行で Enter を押すと会話を開き、dd を押すとプロジェクトの下の同じ行と同じ操作を出す", async () => {
+    const tree = urgentTree();
+    await screen.findAllByText("壁打ち", { exact: true });
+    const view = screen.getByText("壁打ち").closest("button")!;
+    act(() => view.focus());
+    fireEvent.keyDown(view, { key: "Enter" });
+    press(view, "dd");
+    expect({
+      navigate: tree.navigate.mock.calls,
+      closing: tree.closeConversation.mock.calls,
+      confirmation: tree.controller.snapshot().confirmation?.text ?? null,
+    }).toEqual({
+      navigate: [["/conversations/c"]],
       closing: [["c", "壁打ち", "p"]],
       confirmation: null,
-    },
-    {
-      text: "#42 在庫",
-      url: "/issues/i",
-      closing: [],
-      confirmation: "#42 在庫 を取り下げて閉じますか?",
-    },
-  ])(
-    "要対応の下の行 $text で Enter を押すと $url を開き、dd を押すとプロジェクトの下の同じ行と同じ操作を出す",
-    async ({ text, url, closing, confirmation }) => {
-      const tree = urgentTree();
-      await screen.findAllByText("#42 在庫", { exact: true });
-      const view = screen.getByText(text).closest("button")!;
-      act(() => view.focus());
-      fireEvent.keyDown(view, { key: "Enter" });
-      press(view, "dd");
-      expect({
-        navigate: tree.navigate.mock.calls,
-        closing: tree.closeConversation.mock.calls,
-        confirmation: tree.controller.snapshot().confirmation?.text ?? null,
-      }).toEqual({ navigate: [[url]], closing, confirmation });
-      act(() => tree.stop());
-    },
-  );
-
-  it("スレッドが判断を待つ完了の issue の要対応の行で dd を押すと、取り下げの確認を出さずに閉じていることを知らせる", async () => {
-    const { store, api } = inboxFixture();
-    api.projects.mockResolvedValue({
-      homeTerminals: [],
-      urgent: [
-        {
-          key: "issue:d",
-          lastActivityAt: 60000,
-          kind: "issue",
-          id: "d",
-          project: { id: "p", name: "shop-api" },
-          title: "#9 通知メール",
-          sign: "decision",
-          unread: false,
-          issue: { number: 9, state: "done" },
-        },
-      ],
-      projects: [
-        {
-          id: "p",
-          name: "shop-api",
-          flowPaused: false,
-          counts: { decision: 1, instruction: 0, working: 0 },
-          conversations: [],
-          issues: [],
-          terminals: [],
-        },
-      ],
     });
-    const notify = vi.fn();
-    const withdraw = vi.fn();
-    const controller = new BufferController({ notify });
-    const stop = registerTreeActions(
-      controller,
-      store,
-      { closeConversation: vi.fn(), withdraw },
-      noTerminals,
-    );
-    render(
-      <Layout
-        controller={controller}
-        tree={
-          <Tree
-            store={store}
-            route={{ kind: "home" }}
-            terminals={noTerminals}
-            motion={fullMotion}
-            schedule={() => () => {}}
-          />
-        }
-        main={<p>主</p>}
-      />,
-    );
-    await screen.findByText("#9 通知メール", { exact: true });
-    const view = screen.getByText("#9 通知メール").closest("button")!;
-    act(() => view.focus());
-    expect(controller.windowPosition("tree")?.id).toBe("urgent:issue:d");
-    press(view, "dd");
-    await waitFor(() =>
-      expect(notify.mock.calls).toEqual([
-        ["#9 は閉じています。スレッドに答えるか、スレッドを終えると一覧から外れます", "error"],
-      ]),
-    );
-    expect({
-      confirmation: controller.snapshot().confirmation,
-      withdraw: withdraw.mock.calls,
-    }).toEqual({ confirmation: null, withdraw: [] });
-    act(() => stop());
+    act(() => tree.stop());
   });
 
   it("（US-068）動いているターミナルをプロジェクトの下の会話と issue の後に $ を付けて並べ、開いているターミナルの行を地と太字で示す", async () => {
     const tree = terminalTree({});
     await expandProject();
-    expect(treeButtons().slice(4, 9)).toEqual([
+    expect(treeButtons().slice(4, 8)).toEqual([
       ["shop-api", false],
       ["○ 壁打ち", false],
-      ["○#42 在庫", false],
       ["ターミナル try-2", false],
       ["ターミナル main", true],
     ]);
@@ -644,19 +506,15 @@ describe("左のツリー", () => {
         {
           id: "p",
           name: "shop-api",
-          flowPaused: false,
           counts,
           conversations: [],
-          issues: [],
           terminals: [],
         },
         {
           id: "q",
           name: "shop-web",
-          flowPaused: false,
           counts,
           conversations: [],
-          issues: [],
           terminals: [],
         },
       ],
@@ -673,7 +531,7 @@ describe("左のツリー", () => {
 
 it("要対応を畳んだままプロジェクトを展開しても、検索をやめると両方の開閉が戻る", async () => {
   const tree = urgentTree();
-  const urgent = await screen.findByRole("button", { name: "要対応 2 件" });
+  const urgent = await screen.findByRole("button", { name: "要対応 1 件" });
   const project = screen.getByRole("button", { name: "shop-api を開閉" });
   expect(urgent).toHaveAttribute("aria-expanded", "true");
   expect(project).toHaveAttribute("aria-expanded", "false");
@@ -681,9 +539,9 @@ it("要対応を畳んだままプロジェクトを展開しても、検索を�
   fireEvent.click(project);
   press(project, "/");
   const search = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
-  fireEvent.change(search, { target: { value: "  在庫  " } });
+  fireEvent.change(search, { target: { value: "  壁打ち  " } });
   const matches = screen.getAllByText(
-    (_, el) => !!el?.matches("[data-clip]") && el.textContent === "#42 在庫",
+    (_, el) => !!el?.matches("[data-clip]") && el.textContent?.trim() === "壁打ち",
   );
   expect(matches).toHaveLength(2);
   fireEvent.keyDown(search, { key: "Enter" });
@@ -711,19 +569,15 @@ it("ツリーを開き直すと展開したプロジェクトと子のボタン�
   data.projects[0].conversations.pop();
   tree.api.projects.mockResolvedValue(data);
   await act(() => tree.store.reload());
-  expect(screen.getByTitle("作業中 2 件").closest("button")).toHaveFocus();
+  expect(screen.getByTitle("作業中 1 件").closest("button")).toHaveFocus();
   act(() => tree.stop());
 });
 it("ツリーで解除した dd は使わず、割り当てた列の途中で対象を変更したら持ち越さない", async () => {
   const tree = urgentTree(undefined, { keys: true });
   const chat = (await screen.findByText("壁打ち")).closest("button")!;
-  const issue = screen.getByText("#42 在庫").closest("button")!;
   act(() => chat.focus());
   press(chat, "ddx");
   expect(tree.closeConversation.mock.calls).toEqual([]);
-  act(() => issue.focus());
-  press(issue, "x");
-  expect(tree.controller.snapshot().confirmation).toBeNull();
   act(() => chat.focus());
   press(chat, "xx");
   expect(tree.closeConversation.mock.calls).toEqual([["c", "壁打ち", "p"]]);
@@ -745,7 +599,7 @@ it("タブ内で同じワークスペースを読み直すと要対応とプロ�
     );
   const positions = reload("a");
   const first = urgentTree(undefined, { positions });
-  const urgent = await screen.findByRole("button", { name: "要対応 2 件" });
+  const urgent = await screen.findByRole("button", { name: "要対応 1 件" });
   fireEvent.click(urgent);
   await expandProject();
   const chat = screen.getByText("調査").closest("button")!;
@@ -755,7 +609,7 @@ it("タブ内で同じワークスペースを読み直すと要対応とプロ�
   expect(reload("b").expansion()).toEqual({ urgent: true, projects: [] });
   const next = urgentTree(undefined, { positions: reload("a") });
   expect((await screen.findByText("調査")).closest("button")).toHaveFocus();
-  expect(screen.getByRole("button", { name: "要対応 2 件" })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: "要対応 1 件" })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
@@ -821,14 +675,14 @@ function measureTitle(clip: HTMLElement, size: { height?: number; width?: number
 it("ツリーを操作していない間も、要対応で2行を超える題名と配下で幅を超える題名だけをマウスで全文表示する", async () => {
   const tree = urgentTree();
   await expandProject();
-  const [urgent, child] = screen.getAllByText("#42 在庫");
+  const [urgent, child] = screen.getAllByText("壁打ち");
   const short = measureTitle(screen.getByText("調査"), {});
   for (const button of [
     measureTitle(urgent, { height: 60 }),
     measureTitle(child, { width: 180 }),
   ]) {
     fireEvent.mouseOver(button);
-    expect(screen.getByRole("tooltip").textContent).toBe("#42 在庫");
+    expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
     fireEvent.mouseLeave(button);
     expect(screen.queryByRole("tooltip")).toBeNull();
   }
@@ -840,16 +694,16 @@ it("ツリーを操作していない間も、要対応で2行を超える題名
   act(() => tree.stop());
 });
 
-it("issue の番号とターミナル名は、通常表示と省略された全文の同じところを強調する", async () => {
+it("ターミナル名は、通常表示と省略された全文の同じところを強調する", async () => {
   const tree = terminalTree({});
   await expandProject();
   act(() => tree.controller.focus("tree"));
   press(screen.getByRole("button", { name: "一覧" }), "/");
   fireEvent.change(screen.getByRole("textbox", { name: "題名・プロジェクト名" }), {
-    target: { value: " 2 " },
+    target: { value: "2" },
   });
   const marks = Array.from(document.querySelectorAll<HTMLElement>("button mark"));
-  expect(marks.map((m) => m.textContent)).toEqual(["2", "2"]);
+  expect(marks.map((m) => m.textContent)).toEqual(["2"]);
   for (const mark of marks) {
     const button = measureTitle(mark.closest<HTMLElement>("[data-clip]")!, { width: 200 });
     act(() => button.focus());
@@ -905,12 +759,10 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     defaultBranch: "main",
     headCommit: `${id}-head`,
     lessonStatement: "教訓",
-    stage: null,
     evidenceCount: 2,
     loosensVerification: false,
     state,
     error: null,
-    revertError: null,
     regenerating,
     createdAt: 1,
   });
@@ -918,7 +770,6 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: 1,
       lastFinishedAt: null,

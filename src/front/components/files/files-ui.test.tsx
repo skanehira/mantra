@@ -27,7 +27,6 @@ const data: Snapshot = {
     projectId: "p1",
     projectName: "shop",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -2551,7 +2550,6 @@ function stockApi(overrides: Partial<StockApi> = {}): StockApi {
       sentAt: null,
       sentSeq: null,
       thread: null,
-      githubCommentUrl: null,
     })),
     edit: unused,
     cancel: unused,
@@ -2730,7 +2728,6 @@ test("引用した箇所のファイルを開いたまま、ストックの一�
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
   };
   const flash = new Set<() => void>();
   const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1&end=2", {
@@ -2848,7 +2845,6 @@ test("送った指示のファイルの引用の囲みで Enter を押すと、�
     sentAt: 1,
     sentSeq: 2,
     thread: null,
-    githubCommentUrl: null,
   };
   const message: Event = {
     type: "user_message",
@@ -2923,7 +2919,6 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
   };
   const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1", {
     stock: stockApi({ list: async () => [stocked] }),

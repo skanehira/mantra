@@ -4,7 +4,7 @@ import { improvementWork } from "./improvement-work";
 
 const progress = fc.integer({ min: 1, max: 100000 }).chain((total) =>
   fc.record({
-    step: fc.constantFrom("pick", "summarize", "propose", "watch"),
+    step: fc.constantFrom("pick", "summarize", "propose"),
     done: fc.integer({ min: 0, max: total + 3 }),
     total: fc.constant(total),
   }),

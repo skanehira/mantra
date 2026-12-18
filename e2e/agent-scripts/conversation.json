@@ -1,6 +1,10 @@
 {
   "models": [
-    { "id": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": true },
+    {
+      "id": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol",
+      "isDefault": true
+    },
     {
       "id": "DeepSeek-V4.1-Flash-1017",
       "displayName": "DeepSeek-V4.1-Flash-1017",
@@ -31,7 +35,10 @@
   "usage_windows": {
     "available": true,
     "fiveHour": null,
-    "sevenDay": { "percent": 78, "resetsAt": 4100223600000 }
+    "sevenDay": {
+      "percent": 78,
+      "resetsAt": 4100223600000
+    }
   },
   "rules": [
     {
@@ -40,7 +47,9 @@
         {
           "text": "予約の変更手順を確認しました。\n[操作ガイド](https://example.com/guide) と [よくある質問](https://example.com/faq) を参照してください。"
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -49,18 +58,34 @@
         {
           "text": "更新時の動作を確認しました。\n<details>\n<summary>更新の結果</summary>\n\n| 状態 | 結果 |\n| --- | --- |\n| 更新中 | ・進捗を表示する<br/>・要求を重ねて送らない<br/>・更新が終わるまで待つ |\n| 完了 | 一覧に結果を反映する |\n\n</details>\n次の文では、失敗した場合の動作を説明します。"
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "agent": "claude",
       "match": "会話の切り替えを試す$",
-      "steps": [{ "text": "Claude Code で会話の前提を整理しました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "Claude Code で会話の前提を整理しました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "agent": "codex",
       "match": "会話の切り替えを試す$",
-      "steps": [{ "text": "Codex で引き継いだ会話を続けました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "Codex で引き継いだ会話を続けました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^決済と予約の処理を分担して調べて$",
@@ -69,21 +94,27 @@
           "subagent": {
             "task": "cart",
             "description": "カートを確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "order",
             "description": "注文を確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "stock",
             "description": "在庫の引き当て処理を調べる",
-            "end": { "status": "stopped" }
+            "end": {
+              "status": "stopped"
+            }
           }
         },
         {
@@ -96,11 +127,16 @@
                   "task": "limit",
                   "description": "HARNESS_ROOT=/work",
                   "prompt": "HARNESS_ROOT=/work\n設定値の読み込みと決済の期限を過ぎたときの処理を確かめる\n決済の設定を確認してください。",
-                  "end": { "status": "failed", "summary": "設定が見つかりません。" }
+                  "end": {
+                    "status": "failed",
+                    "summary": "設定が見つかりません。"
+                  }
                 }
               }
             ],
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
@@ -114,58 +150,79 @@
           "subagent": {
             "task": "mail",
             "description": "通知の送信条件を調べる",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "refund",
             "description": "返金を確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "invoice",
             "description": "請求書の発行を調べる",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "log",
             "description": "変更履歴を確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "receipt",
             "description": "領収書を確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
         {
           "subagent": {
             "task": "history",
             "description": "決済履歴を確認",
-            "end": { "status": "completed" }
+            "end": {
+              "status": "completed"
+            }
           }
         },
-        { "text": "決済の設定が見つかりませんでした。予約の取り消しをテスト中です。" },
-        { "end": "success" }
+        {
+          "text": "決済の設定が見つかりませんでした。予約の取り消しをテスト中です。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "match": "^決済の方法と期限を別々のサブエージェントに調べさせて$",
       "steps": [
-        { "text": "サブエージェントに調べてもらいます。" },
+        {
+          "text": "サブエージェントに調べてもらいます。"
+        },
         {
           "subagent": {
             "task": "e2e-payment-method",
             "description": "決済方法を調べる",
             "via": "Agent",
-            "end": { "status": "completed", "summary": "カード決済が使えます。" }
+            "end": {
+              "status": "completed",
+              "summary": "カード決済が使えます。"
+            }
           }
         },
         {
@@ -175,79 +232,47 @@
             "prompt": "src/payment.ts の期限の決め方を調べて報告してください。",
             "via": "Agent",
             "steps": [
-              { "text": "期限の定数を探します。" },
+              {
+                "text": "期限の定数を探します。"
+              },
               {
                 "tool": "Read",
-                "input": { "file_path": "src/payment.ts" },
+                "input": {
+                  "file_path": "src/payment.ts"
+                },
                 "result": "export const PAYMENT_LIMIT_DAYS = 30;"
               },
-              { "text": "期限は 30 日の定数です。" }
+              {
+                "text": "期限は 30 日の定数です。"
+              }
             ],
-            "end": { "status": "completed", "summary": "期限は 30 日の定数です。" }
+            "end": {
+              "status": "completed",
+              "summary": "期限は 30 日の定数です。"
+            }
           }
         },
-        { "text": "期限は 30 日でした。" },
-        { "end": "success" }
-      ]
-    },
-    {
-      "match": "^設計レビューで差し戻されました。[\\s\\S]*E2E-6701 の指摘",
-      "steps": [
         {
-          "tool": "mcp__sukuna__report_design",
-          "input": { "number": 6701, "policy": "指摘を反映した新しい修正方針", "checks": [] }
-        },
-        { "end": "success" }
-      ]
-    },
-    {
-      "match": "^#6601「設計レビューの一覧確認」を精査してください。",
-      "steps": [
-        {
-          "tool": "mcp__sukuna__report_triage",
-          "input": {
-            "number": 6601,
-            "result": "design",
-            "kind": "enhancement",
-            "summary": "設計へ進む"
-          }
-        },
-        { "end": "success" }
-      ]
-    },
-    {
-      "match": "^#6601「設計レビューの一覧確認」を設計してください。",
-      "steps": [
-        {
-          "shell": "printf '予約の記録を設計する\n' > design.md && git add design.md && git -c user.name='Test' -c user.email='test@example.test' -c commit.gpgsign=false commit -qm design"
+          "text": "期限は 30 日でした。"
         },
         {
-          "tool": "mcp__sukuna__report_design",
-          "input": { "number": 6601, "policy": "予約の記録を設計する", "checks": [] }
-        },
-        { "end": "success" }
+          "end": "success"
+        }
       ]
     },
     {
       "match": "^E2E performance [0-9]+$",
       "steps": [
-        { "stream": { "prefix": "連続出力 ", "count": 300, "interval_ms": 100 } },
-        { "end": "success" }
-      ]
-    },
-    {
-      "match": "^#1「予約の監査ログを追加する」を精査してください。",
-      "steps": [
-        { "text": "予約の監査ログを精査します。" },
         {
-          "tool": "mcp__sukuna__report_needs_human",
-          "input": {
-            "number": 1,
-            "questions": [{ "text": "記録する時刻は予約確定時でよいですか？" }],
-            "summary": "監査ログに記録する時刻を確かめたい"
+          "stream": {
+            "prefix": "連続出力 ",
+            "count": 300,
+            "interval_ms": 100
           }
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -272,8 +297,12 @@
             }
           ]
         },
-        { "text": "スクリーンショットを 3 枚撮りました。" },
-        { "end": "success" }
+        {
+          "text": "スクリーンショットを 3 枚撮りました。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -281,12 +310,24 @@
       "steps": [
         {
           "tool": "Bash",
-          "input": { "command": "vp test --run" },
+          "input": {
+            "command": "vp test --run"
+          },
           "result": "\n RUN  会話のテスト\n\n   ✓ 会話を開く\n  \n 1 passed\n"
         },
-        { "tool": "mcp__sukuna__issue_get", "input": { "number": 4201 } },
-        { "text": "テストはすべて通りました。Issue #4201 は下書きです。" },
-        { "end": "success" }
+        {
+          "tool": "Read",
+          "input": {
+            "file_path": "src/payment.ts"
+          },
+          "result": "export const PAYMENT_LIMIT_DAYS = 30;"
+        },
+        {
+          "text": "テストはすべて通りました。期限は 30 日の定数でした。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -316,7 +357,12 @@
               "question": "設定で変えられるようにする?",
               "header": "設定",
               "multi_select": false,
-              "options": [{ "label": "はい", "description": "設定で変える" }]
+              "options": [
+                {
+                  "label": "はい",
+                  "description": "設定で変える"
+                }
+              ]
             }
           ]
         },
@@ -390,19 +436,36 @@
               "header": "期限",
               "multi_select": false,
               "options": [
-                { "label": "30 分", "description": "短く切る" },
-                { "label": "1 時間", "description": "長めに待つ" }
+                {
+                  "label": "30 分",
+                  "description": "短く切る"
+                },
+                {
+                  "label": "1 時間",
+                  "description": "長めに待つ"
+                }
               ]
             }
           ]
         },
-        { "text": "期限を 30 分にして進めます。" },
-        { "end": "success" }
+        {
+          "text": "期限を 30 分にして進めます。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "match": "^スマホから続きを頼む$",
-      "steps": [{ "text": "続きを進めました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "続きを進めました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^スマホで表を見せて$",
@@ -410,7 +473,9 @@
         {
           "text": "引き当ての状態は次のとおりです。\n\n| 状態 | 意味 | 次に起きること |\n| --- | --- | --- |\n| 引き当て済み<br />（出荷待ち） | 予約の作成時に在庫を確保した状態です | 30 分たつと期限切れになり、在庫に戻します |\n| 期限切れ | 30 分のあいだに出荷されなかった状態です | 次の引き当てで在庫として使えます |"
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -418,7 +483,9 @@
       "steps": [
         {
           "tool": "Edit",
-          "input": { "file_path": "reservation.ts" },
+          "input": {
+            "file_path": "reservation.ts"
+          },
           "diff": {
             "path": "reservation.ts",
             "change": "edit",
@@ -437,7 +504,9 @@
             ]
           }
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
@@ -446,56 +515,117 @@
         {
           "text": "予約の流れは次のとおりです。\n\n```mermaid\nflowchart TD\n  A[予約を作る] --> B{在庫がある}\n  B -->|はい| C[在庫を引き当てる]\n  B -->|いいえ| D[エラーを返す]\n  C --> E[30 分で期限切れ]\n```"
         },
-        { "end": "success" }
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "match": "^/dev-spec @order-stock[.]ts を確認して$",
-      "steps": [{ "text": "在庫の処理を確認します。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "在庫の処理を確認します。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^この画面の崩れを直して$",
-      "steps": [{ "text": "画像を見て、崩れを直します。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "画像を見て、崩れを直します。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^ストックの確認を始める$",
       "steps": [
-        { "text": "在庫を記録します。\n期限を検査します。\n結果を返します。" },
-        { "end": "success" }
+        {
+          "text": "在庫を記録します。\n期限を検査します。\n結果を返します。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "match": "^移行の手順を書いて$",
       "steps": [
-        { "text": "移行の手順です。\n古い表を読み取り専用にする。\n新しい表を作る。\n行を写す。" },
-        { "end": "success" }
+        {
+          "text": "移行の手順です。\n古い表を読み取り専用にする。\n新しい表を作る。\n行を写す。"
+        },
+        {
+          "end": "success"
+        }
       ]
     },
     {
       "match": "この 2 つは順序を逆にして$",
-      "steps": [{ "text": "順序を入れ替えました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "順序を入れ替えました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "期限の理由を教えて",
-      "steps": [{ "text": "30 分が予約の有効期限です。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "30 分が予約の有効期限です。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^このスレッドで確定した事項を",
-      "steps": [{ "text": "期限は 30 分に統一します。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "期限は 30 分に統一します。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "期限は 30 分に統一します",
-      "steps": [{ "text": "期限の設定を確認しました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "期限の設定を確認しました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^スマホで注文 CSV の修正を確認する$",
       "steps": [
-        { "tool": "mcp__sukuna__report_conversation_stage", "input": { "stage": "implement" } },
+        {
+          "tool": "mcp__sukuna__report_conversation_stage",
+          "input": {
+            "stage": "implement"
+          }
+        },
         {
           "tool": "mcp__sukuna__timeline_tasks",
           "input": {
             "ops": [
-              { "op": "add", "id": "csv", "title": "注文 CSV の文字化けを直す" },
+              {
+                "op": "add",
+                "id": "csv",
+                "title": "注文 CSV の文字化けを直す"
+              },
               {
                 "op": "add",
                 "id": "reproduce",
@@ -510,13 +640,27 @@
                 "title": "文字コードの判定を直す",
                 "done": [1, 2]
               },
-              { "op": "add", "id": "verify", "parent": "csv", "title": "出力した CSV を検証する" },
-              { "op": "add", "id": "review", "parent": "csv", "title": "変更をレビューする" }
+              {
+                "op": "add",
+                "id": "verify",
+                "parent": "csv",
+                "title": "出力した CSV を検証する"
+              },
+              {
+                "op": "add",
+                "id": "review",
+                "parent": "csv",
+                "title": "変更をレビューする"
+              }
             ]
           }
         },
-        { "text": "不具合を再現できました。文字コードの判定を修正しています。" },
-        { "hold": true }
+        {
+          "text": "不具合を再現できました。文字コードの判定を修正しています。"
+        },
+        {
+          "hold": true
+        }
       ]
     },
     {
@@ -539,12 +683,20 @@
                 "status": "in_progress",
                 "description": "BOM の有無と先頭の数行から文字コードを判定し、判定できないときは Shift_JIS として読み直して、Excel で開いたときに文字化けしないことを確かめる。"
               },
-              { "op": "add", "id": "verify", "title": "出荷データの確認" }
+              {
+                "op": "add",
+                "id": "verify",
+                "title": "出荷データの確認"
+              }
             ]
           }
         },
-        { "text": "注文 CSV の文字コードを確認しています。" },
-        { "hold": true }
+        {
+          "text": "注文 CSV の文字コードを確認しています。"
+        },
+        {
+          "hold": true
+        }
       ]
     },
     {
@@ -554,7 +706,11 @@
           "tool": "mcp__sukuna__timeline_tasks",
           "input": {
             "ops": [
-              { "op": "add", "id": "csv", "title": "注文 CSV の準備" },
+              {
+                "op": "add",
+                "id": "csv",
+                "title": "注文 CSV の準備"
+              },
               {
                 "op": "add",
                 "id": "encoding",
@@ -573,7 +729,12 @@
                 "description": "判定した文字コードで注文データを書き出す。",
                 "note": "正常系の出力を確認済み。"
               },
-              { "op": "add", "id": "excel", "parent": "csv", "title": "Excel で表示を確認" }
+              {
+                "op": "add",
+                "id": "excel",
+                "parent": "csv",
+                "title": "Excel で表示を確認"
+              }
             ]
           }
         },
@@ -595,7 +756,12 @@
           "tool": "mcp__sukuna__timeline_tasks",
           "input": {
             "ops": [
-              { "op": "add", "id": "follow-1", "parent": "csv", "title": "書き出しの形式を検証" }
+              {
+                "op": "add",
+                "id": "follow-1",
+                "parent": "csv",
+                "title": "書き出しの形式を検証"
+              }
             ]
           }
         },
@@ -607,7 +773,12 @@
           "tool": "mcp__sukuna__timeline_tasks",
           "input": {
             "ops": [
-              { "op": "add", "id": "follow-2", "parent": "csv", "title": "書き出し結果を再確認" }
+              {
+                "op": "add",
+                "id": "follow-2",
+                "parent": "csv",
+                "title": "書き出し結果を再確認"
+              }
             ]
           }
         },
@@ -618,10 +789,19 @@
         {
           "tool": "mcp__sukuna__timeline_tasks",
           "input": {
-            "ops": [{ "op": "add", "id": "follow-3", "parent": "csv", "title": "会話に戻って検証" }]
+            "ops": [
+              {
+                "op": "add",
+                "id": "follow-3",
+                "parent": "csv",
+                "title": "会話に戻って検証"
+              }
+            ]
           }
         },
-        { "hold": true }
+        {
+          "hold": true
+        }
       ]
     },
     {
@@ -656,21 +836,51 @@
     },
     {
       "match": "^E2E 預けた指示を直す作業$",
-      "steps": [{ "text": "作業を始めます。" }, { "hold": true }]
+      "steps": [
+        {
+          "text": "作業を始めます。"
+        },
+        {
+          "hold": true
+        }
+      ]
     },
     {
       "match": "^BOM 付きのときも確かめて\\n\\n件数と所要時間を教えて$",
-      "steps": [{ "text": "預けた指示を 2 件受け取りました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "預けた指示を 2 件受け取りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     },
     {
       "match": "^新しい作業場所で続きを確認します。$",
       "agent": "codex",
-      "steps": [{ "text": "新しい worktree で続きの指示を受け取りました。" }, { "end": "success" }]
+      "steps": [
+        {
+          "text": "新しい worktree で続きの指示を受け取りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     }
   ],
   "commands": [
-    { "name": "dev-spec", "description": "設計ループ。要件から設計書を作る" },
-    { "name": "dev-impl", "description": "実装ループ。issue を実装する" },
-    { "name": "code-review", "description": "差分をレビューする" }
+    {
+      "name": "dev-spec",
+      "description": "設計ループ。要件から設計書を作る"
+    },
+    {
+      "name": "dev-impl",
+      "description": "実装ループ。issue を実装する"
+    },
+    {
+      "name": "code-review",
+      "description": "差分をレビューする"
+    }
   ]
 }

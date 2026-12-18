@@ -80,10 +80,6 @@ import {
   postRestore,
 } from "./lib/settings-restore";
 import { createRestoreConnection } from "./lib/restore-connection";
-import { createDesignApi } from "./pages/issue/design-api";
-import { createIssueApi } from "./pages/issue/issue-api";
-import { createIssueWorkspace } from "./pages/issue/issue-workspace";
-import { createPrApi } from "./pages/issue/pr-api";
 import { createWorktreeApi } from "./lib/worktree-api";
 import { createWorktreeWorkspace, homeTerminalRecord } from "./lib/worktree-workspace";
 import { tabVisibility, watchVisibility } from "./lib/visibility";
@@ -277,7 +273,7 @@ export function mountDesktop(): () => void {
 
 function shownCandidate(route: Route): string | null {
   if (!route.id) return null;
-  if (route.kind === "conversation" || route.kind === "issue") return `${route.kind}:${route.id}`;
+  if (route.kind === "conversation") return `${route.kind}:${route.id}`;
   return route.kind === "project" && !route.view ? `project:${route.id}` : null;
 }
 
@@ -466,7 +462,6 @@ function startDesktop(
       stock: stockApi,
       screenProject: (route) =>
         shownProject(inbox, route) ??
-        issues.screenProject(route) ??
         worktrees.screenProject(route) ??
         settingsProject(inbox.projects, route),
       lifecycle: { api: createLifecycleApi(request), closing, visibility: tabVisibility(document) },
@@ -480,10 +475,7 @@ function startDesktop(
       },
     },
   );
-  const rowActions = {
-    closeConversation: conversations.closeConversation,
-    withdraw: inboxApi.withdraw,
-  };
+  const rowActions = { closeConversation: conversations.closeConversation };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
   const motion = reducedMotionPreference(window);
   const worktreeApi = createWorktreeApi(request);
@@ -522,40 +514,7 @@ function startDesktop(
     createWorkspaceApi(request),
     inputs,
   );
-  const stopSettingsCommands = registerSettingsCommands(controller, projectSettings, settings);
-  const issues = createIssueWorkspace({
-    controller,
-    api: createIssueApi(request),
-    design: {
-      api: createDesignApi(request),
-      enterStock: conversations.enterIssueStock,
-      stockSession: conversations.stockSession,
-    },
-    prReview: {
-      api: createPrApi(request),
-      schedule: timer.schedule,
-      stock: conversations.reviewStock,
-      trackDraft: conversations.trackReviewDraft,
-      watchDraft: conversations.watchReviewDraft,
-      openExternal: (url) => {
-        window.open(url, "_blank", "noopener,noreferrer");
-      },
-    },
-    id: ulid,
-    storage: window.sessionStorage,
-    workspaceId: space.id,
-    subscribe: conversations.subscribeChanges,
-    schedule: timer.schedule,
-    subscribeConversation: conversations.subscribeIssueConversation,
-    loadConversation: conversations.loadConversation,
-    monitorConversation: conversations.issueMonitor,
-    stopConversation: conversations.stopConversation,
-    projectForConversation: conversations.projectForConversation,
-    refreshListings: (id) => {
-      void inbox.board(id).refresh();
-    },
-  });
-  const stopIssues = issues.start();
+  const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
   const improvementPlaceKey = "sukuna.improvements.place";
   const improvementPlace = (): ImprovementsPlace | null => {
@@ -607,8 +566,6 @@ function startDesktop(
             store={inbox}
             controller={controller}
             rows={rowActions}
-            removeWorktree={worktreeApi.remove}
-            worktreeSelection={worktrees.selection}
             motion={motion}
             schedule={timer.schedule}
           />
@@ -627,20 +584,15 @@ function startDesktop(
             controller={controller}
             rows={rowActions}
             startConversation={conversationApi.start}
-            removeWorktree={worktreeApi.remove}
-            worktreeSelection={worktrees.selection}
             motion={motion}
             schedule={timer.schedule}
-            onProjectShown={issues.rememberProject}
           />
         ),
       };
     }
-    const issue = await issues.loadScreen(route);
-    if (issue) return issue;
     return (
       loadSettingsScreen(route, controller, settings, formatTime, projectSettings) ??
-      loadProjectUsageScreen(route, controller, projectUsage, formatTime) ??
+      loadProjectUsageScreen(route, projectUsage, formatTime) ??
       worktrees.loadScreen(route) ??
       conversations.loadScreen(route)
     );
@@ -728,7 +680,7 @@ function startDesktop(
   const recordRoute = (route: Route) => {
     const key = shownCandidate(route);
     if (!key) return;
-    const [kind, id] = key.split(":") as ["project" | "conversation" | "issue", string];
+    const [kind, id] = key.split(":") as ["project" | "conversation", string];
     recent.record(kind, id);
   };
   recordRoute(navigation.snapshot());
@@ -763,7 +715,6 @@ function startDesktop(
     stopUsageCommand();
     stopStatsCommand();
     stopRestore();
-    stopIssues();
     stopConversations();
     stopStatusLine();
     stopWorktrees();

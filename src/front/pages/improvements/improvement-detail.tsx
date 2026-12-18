@@ -1,14 +1,11 @@
 import { useState, type ReactNode } from "react";
-import type { DesignFile } from "../../../shared/api/design";
-import type { ImprovementDetail } from "../../../shared/api/improvements";
+import type { DiffFile as DiffFileData, ImprovementDetail } from "../../../shared/api/improvements";
 import { MarkdownBlock } from "../../items/MarkdownBlock";
 import {
   cautions,
   directionText,
   fileChange,
   headline,
-  issueKindNames,
-  judgmentLabel,
   kindWords,
   agentName,
   ruleStatusText,
@@ -70,7 +67,7 @@ export function DiffFile({
   onExpand,
   onToggle,
 }: {
-  file: DesignFile;
+  file: DiffFileData;
   open: boolean;
   expanded: boolean;
   onExpand: () => void;
@@ -132,39 +129,8 @@ export function DiffFile({
   );
 }
 
-function Headline({
-  detail,
-  text,
-  tone,
-  onOpenIssue,
-}: {
-  detail: ImprovementDetail;
-  text: string;
-  tone: Tone;
-  onOpenIssue?: (id: string) => void;
-}) {
-  const issue = detail.state === "applied" ? detail.createdIssue : null;
-  const marker = issue ? `#${issue.number}` : null;
-  const at = marker ? text.indexOf(marker) : -1;
-  return (
-    <p className={`mt-1 text-[13px] ${toneClass[tone]}`}>
-      {issue && marker && at >= 0 && onOpenIssue ? (
-        <>
-          {text.slice(0, at)}
-          <button
-            type="button"
-            className="text-accent underline"
-            onClick={() => onOpenIssue(issue.id)}
-          >
-            {marker}
-          </button>
-          {text.slice(at + marker.length)}
-        </>
-      ) : (
-        text
-      )}
-    </p>
-  );
+function Headline({ text, tone }: { text: string; tone: Tone }) {
+  return <p className={`mt-1 text-[13px] ${toneClass[tone]}`}>{text}</p>;
 }
 
 export function ImprovementBody({
@@ -176,8 +142,6 @@ export function ImprovementBody({
   onOpenFile,
   onCautions,
   onOpenImprovement,
-  onOpenIssue,
-  onOpenIssueDraft,
   phoneDiff,
 }: {
   detail: ImprovementDetail;
@@ -188,19 +152,14 @@ export function ImprovementBody({
   onOpenFile: (path: string) => void;
   onCautions: () => void;
   onOpenImprovement?: (id: string) => void;
-  onOpenIssue?: (id: string) => void;
-  onOpenIssueDraft?: () => void;
   phoneDiff?: { open: ReadonlySet<string>; toggle: (path: string) => void };
 }) {
   const { lesson } = detail;
   const names = targetNames(detail.target, detail.project, detail.repository);
-  const kind = kindWords(detail.kind, lesson, { target: detail.target, stage: detail.stage });
+  const kind = kindWords(detail.kind, lesson);
   const head = headline(detail, regenerating);
   const notes = cautions(detail);
   const evidence = lesson?.evidence ?? [];
-  const revert = detail.kind === "revert";
-  const criteria = detail.kind === "criteria";
-  const draft = detail.issueDraft;
   const excluded = detail.rejectedBy === "ai";
   const praised = lesson?.ruleStatus === "none" && lesson.direction === "none";
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -208,7 +167,7 @@ export function ImprovementBody({
   return (
     <div className="max-w-[52rem]">
       <h2 className="text-[15px] font-bold [overflow-wrap:anywhere]">{detail.title}</h2>
-      <Headline detail={detail} text={head.text} tone={head.tone} onOpenIssue={onOpenIssue} />
+      <Headline text={head.text} tone={head.tone} />
       {notes.length ? (
         <button
           type="button"
@@ -222,29 +181,14 @@ export function ImprovementBody({
         <Field label="直す先" stacked={stacked}>
           <div className="font-medium">{names.full}</div>
           <div className="text-[13px] text-muted">
-            {detail.target === "sukuna"
-              ? names.where
-              : excluded
-                ? names.where
-                : `${names.where} の ${detail.defaultBranch} ブランチ`}
+            {excluded ? names.where : `${names.where} の ${detail.defaultBranch} ブランチ`}
           </div>
         </Field>
         <Field label="変え方" stacked={stacked}>
           <div className="font-medium">{kind.name}</div>
           <div className="text-[13px] text-muted">{kind.description}</div>
         </Field>
-        {draft ? (
-          <Field label="作る issue" stacked={stacked}>
-            <button
-              type="button"
-              className="flex min-h-11 w-full flex-col text-left md:min-h-0"
-              onClick={onOpenIssueDraft}
-            >
-              <span className="font-medium [overflow-wrap:anywhere]">{detail.title}</span>
-              <span className="text-[12px] text-muted">{issueKindNames[draft.kind]}</span>
-            </button>
-          </Field>
-        ) : excluded ? null : (
+        {excluded ? null : (
           <Field label="変えるファイル" stacked={stacked}>
             {detail.files.map((file) => (
               <button
@@ -262,38 +206,13 @@ export function ImprovementBody({
             ))}
           </Field>
         )}
-        {revert ? null : (
-          <Field label="AI の説明" stacked={stacked}>
-            <MarkdownBlock source={detail.body} />
-          </Field>
-        )}
+        <Field label="AI の説明" stacked={stacked}>
+          <MarkdownBlock source={detail.body} />
+        </Field>
       </Section>
-      {criteria ? (
+      {lesson ? (
         <Section
-          title={`判断の記録  ${detail.judgments.length} 件`}
-          note="開発者が却下か作り直しをした改善案と、AI が除外した改善案です。押すと、その改善案を開きます"
-        >
-          {detail.judgments.map((judgment) => (
-            <button
-              key={judgment.improvementId}
-              type="button"
-              data-judgment={judgment.improvementId}
-              className="mb-2 block min-h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-left"
-              onClick={() => onOpenImprovement?.(judgment.improvementId)}
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
-                <span className="font-bold">{judgmentLabel(judgment)}</span>
-                <span className="[overflow-wrap:anywhere]">{judgment.title}</span>
-              </div>
-              {judgment.note ? (
-                <p className="mt-1 border-l-2 border-line pl-2 text-[13px]">{judgment.note}</p>
-              ) : null}
-            </button>
-          ))}
-        </Section>
-      ) : lesson ? (
-        <Section
-          title={revert ? "戻す改善の元になった教訓" : "なぜ変えるか"}
+          title="なぜ変えるか"
           note="会話から拾った教訓です。次から AI がすることを 1 文で書いています"
         >
           <p className="border-l-2 border-accent pl-3 font-bold">{lesson.statement}</p>
@@ -316,7 +235,7 @@ export function ImprovementBody({
           )}
         </Section>
       ) : null}
-      {criteria ? null : detail.duplicateOf ? (
+      {detail.duplicateOf ? (
         <Section
           title="重複の相手の改善案"
           note="この改善案の教訓の根拠は、下の改善案の教訓へ移しました。押すと、その改善案を開きます"
@@ -371,14 +290,7 @@ export function ImprovementBody({
           ))}
         </Section>
       )}
-      {draft ? (
-        <Section title="issue の本文の下書き" note="反映すると、この題と本文で issue を作ります">
-          <div data-issue-draft className="rounded-md border border-line bg-raised px-3 py-2">
-            <p className="font-bold [overflow-wrap:anywhere]">{detail.title}</p>
-            <MarkdownBlock source={draft.body} />
-          </div>
-        </Section>
-      ) : excluded ? null : (
+      {excluded ? null : (
         <Section title={`差分  ${detail.files.length} ファイル`}>
           {detail.files.map((file) => (
             <DiffFile

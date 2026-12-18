@@ -31,40 +31,22 @@ const response: SwitcherResponse = {
       id: "p",
       name: "shop-api",
       workspaceId: "w",
-      flowPaused: false,
       counts,
       conversationCount: 3,
-      issueCount: 1,
     },
     {
       id: "q",
       name: "notes-cli",
       workspaceId: "w2",
-      flowPaused: false,
       counts,
       conversationCount: 0,
-      issueCount: 0,
     },
   ],
   conversations: [conversation("c-old", 10), conversation("c-b", 30), conversation("c-a", 30)],
-  issues: [
-    {
-      id: "i",
-      projectId: "p",
-      number: 42,
-      title: "在庫の引き当て",
-      state: "triage",
-      sign: "waiting",
-      unread: false,
-      status: "",
-      priority: null,
-      lastActivityAt: 20,
-    },
-  ],
 };
 const keys = (candidates: readonly Candidate[]) => candidates.map(({ key }) => key);
 
-it("（US-090）検索語が空のときは、このブラウザで最近開いた順に候補が並び、開いた記録の無い会話と issue が最後の更新の新しい順に続く。いま開いている会話は末尾に並ぶ", () => {
+it("（US-090）検索語が空のときは、このブラウザで最近開いた順に候補が並び、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は末尾に並ぶ", () => {
   const candidates = buildCandidates(response);
   const recent = [
     { kind: "project" as const, id: "q", at: 5 },
@@ -77,7 +59,6 @@ it("（US-090）検索語が空のときは、このブラウザで最近開い�
     "conversation:c-old",
     "project:q",
     "conversation:c-a",
-    "issue:i",
     "project:p",
     "workspace:w2",
     "workspace:all",
@@ -87,7 +68,7 @@ it("（US-090）検索語が空のときは、このブラウザで最近開い�
 });
 
 it("開いているあいだの読み直しでは基準の順を保ち、増えた候補を表示中の候補の手前に足し、消えた候補を外す", () => {
-  const before = ["conversation:c-old", "issue:i", "conversation:c-b", "workspace:w"];
+  const before = ["conversation:c-old", "conversation:c-b", "workspace:w"];
   const next = buildCandidates({
     ...response,
     conversations: [conversation("c-b", 99), conversation("c-new", 50)],
@@ -95,21 +76,21 @@ it("開いているあいだの読み直しでは基準の順を保ち、増え�
   expect(
     keys(
       mergeOrder(before, next, [], new Set(["conversation:c-b", "workspace:w"])).filter(
-        (c) => ["conversation", "issue"].includes(c.kind) || c.key === "workspace:w",
+        (c) => c.kind === "conversation" || c.key === "workspace:w",
       ),
     ),
-  ).toEqual(["issue:i", "conversation:c-new", "conversation:c-b", "workspace:w"]);
+  ).toEqual(["conversation:c-new", "conversation:c-b", "workspace:w"]);
 });
 
 it("検索語は行に出す題名の列の文字と比べ、種類を選べばその種類だけを残し、順位を決めた一致の文字の位置を返す", () => {
   const candidates = buildCandidates(response);
   expect(
-    visibleCandidates(candidates, "#42", "issue").map(({ candidate, marks }) => [
+    visibleCandidates(candidates, "c-b", "conversation").map(({ candidate, marks }) => [
       candidate.key,
       candidate.title,
       marks,
     ]),
-  ).toEqual([["issue:i", "#42 在庫の引き当て", [0, 1, 2]]]);
+  ).toEqual([["conversation:c-b", "c-b", [0, 1, 2]]]);
   expect(
     keys(visibleCandidates(candidates, "", "workspace").map(({ candidate }) => candidate)),
   ).toEqual(["workspace:w", "workspace:w2", "workspace:all"]);
@@ -143,7 +124,13 @@ it("題名の無い会話は「(題名なし)」を題名にし、「すべて�
 
 it.each([
   ["表示先と同じワークスペース", "workspace:w", "w", false, { kind: "stay" }],
-  ["表示先と同じ所属の issue", "issue:i", "w", false, { kind: "navigate", url: "/issues/i" }],
+  [
+    "表示先と同じ所属のプロジェクト",
+    "project:q",
+    "w2",
+    false,
+    { kind: "navigate", url: "/projects/q" },
+  ],
   ["主のウィンドウに表示中の会話", "conversation:c-a", "w", true, { kind: "stay" }],
 ])("%sを選ぶと開き方が決まる", (_name, key, shown, current, expected) => {
   const candidate = buildCandidates(response).find((c) => c.key === key)!;

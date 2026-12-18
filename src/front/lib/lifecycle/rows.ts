@@ -1,6 +1,5 @@
 import type { RunState } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import type { IssueState } from "../../../shared/issue/state";
 import type { ColumnDef, LineInfo } from "../../buffer/line";
 import { threadStatus } from "../../components/stock/thread-parts";
 import { routeUrl } from "../routes";
@@ -14,18 +13,6 @@ const runLabels: Record<RunState, string> = {
   stopped: "止まった",
   failed: "失敗",
   usage_limited: "利用枠切れ",
-};
-
-export const issueLabels: Record<IssueState, string> = {
-  draft: "下書き",
-  triage: "精査待ち",
-  design: "設計待ち",
-  design_review: "設計レビュー",
-  ready: "実装待ち",
-  implementing: "実装中",
-  stopped: "停止中",
-  done: "完了",
-  withdrawn: "取り下げ",
 };
 
 export const lifecycleColumns: ColumnDef[] = [
@@ -51,16 +38,11 @@ type ThreadRow = RowSource & {
   closedAt: number | null;
   runState: RunState;
 };
-type IssueRow = RowSource & { kind: "issue"; number: number; state?: IssueState };
-export type LifecycleRow = ChatRow | ThreadRow | IssueRow;
-type Group = (ChatRow | IssueRow) & { projectName: string; threads: ThreadRow[] };
+export type LifecycleRow = ChatRow | ThreadRow;
+type Group = ChatRow & { projectName: string; threads: ThreadRow[] };
 
 export function singleLine(text: string): string {
   return text.replace(/[\r\n]+/g, " ");
-}
-
-export function issueUrl(id: string, state?: string): string {
-  return routeUrl({ kind: "issue", id, view: state === "draft" ? "edit" : undefined });
 }
 
 export function conversationUrl(id: string, thread?: string): string {
@@ -78,34 +60,15 @@ function sortedThreads(threads: ListedConversation[], parentId?: string): Thread
 }
 
 export function groupsForProjects(projects: ProjectList[]): Group[] {
-  const groups = projects.flatMap(({ project, listing }): Group[] => [
-    ...listing.conversations.map((conversation): Group => ({
+  const groups: Group[] = projects.flatMap(({ project, listing }) =>
+    listing.conversations.map((conversation) => ({
       ...conversation,
-      kind: "chat",
+      kind: "chat" as const,
       projectName: project.name,
       threads: sortedThreads(conversation.threads, conversation.id),
     })),
-    ...listing.issueThreads.flatMap(({ issue, threads }): Group[] => {
-      if (threads.length === 0) return [];
-      const state = project.issues.find((entry) => entry.id === issue.id)?.state as
-        | IssueState
-        | undefined;
-      return [
-        {
-          ...issue,
-          kind: "issue",
-          state,
-          projectName: project.name,
-          lastActivityAt: threads.reduce(
-            (latest, thread) => Math.max(latest, thread.lastActivityAt),
-            -Infinity,
-          ),
-          threads: sortedThreads(threads),
-        },
-      ];
-    }),
-  ]);
-  return groups.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.id.localeCompare(a.id));
+  );
+  return groups.sort((a, b) => b.lastActivityAt - a.lastActivityAt || a.id.localeCompare(b.id));
 }
 
 export function lifecycleRowId(row: LifecycleRow): string {
@@ -126,16 +89,8 @@ export function lifecycleLine(
   now: number,
   indent = false,
 ): LineInfo {
-  const rowTitle =
-    row.kind === "issue"
-      ? ["#", row.number, " ", row.title].join("")
-      : (row.kind === "chat" ? "会話: " : "スレッド: ") + row.title;
-  const status =
-    row.kind === "issue"
-      ? row.state === undefined
-        ? ""
-        : issueLabels[row.state]
-      : conversationStatus(row, row.kind);
+  const rowTitle = (row.kind === "chat" ? "会話: " : "スレッド: ") + row.title;
+  const status = conversationStatus(row, row.kind);
   const cols = [
     (indent ? "  " : "") + singleLine(rowTitle),
     status ?? "",
@@ -143,13 +98,11 @@ export function lifecycleLine(
     formatElapsed(row.lastActivityAt, { now: () => now }),
   ];
   const url =
-    row.kind === "issue"
-      ? issueUrl(row.id, row.state)
-      : row.kind === "chat"
-        ? conversationUrl(row.id)
-        : row.parentId
-          ? conversationUrl(row.parentId, row.id)
-          : null;
+    row.kind === "chat"
+      ? conversationUrl(row.id)
+      : row.parentId
+        ? conversationUrl(row.parentId, row.id)
+        : null;
   return {
     kind: "row",
     id: lifecycleRowId(row),
@@ -166,8 +119,5 @@ export function searchLines(
   now: number,
 ): LineInfo[] {
   const names = new Map(projects.map((project) => [project.id, project.name]));
-  return results.map((result) => {
-    const row: LifecycleRow = result.type === "issue" ? { ...result, kind: "issue" } : result;
-    return lifecycleLine(row, names.get(result.projectId) ?? "", now);
-  });
+  return results.map((result) => lifecycleLine(result, names.get(result.projectId) ?? "", now));
 }

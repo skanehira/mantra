@@ -7,7 +7,6 @@ import { createSettingsApi, createSettingsStore } from "./settings-store";
 
 const defaults: Settings = {
   keymap: { version: 1, entries: [] },
-  flowPaused: false,
   runningAiCount: 0,
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
@@ -19,7 +18,6 @@ const defaults: Settings = {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,

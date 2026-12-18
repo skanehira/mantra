@@ -1,19 +1,3 @@
-export const STAGE_LABELS = {
-  reply: "応答",
-  triage: "精査",
-  design: "設計",
-  design_review: "設計レビュー",
-  implement: "実装",
-  impl_review: "実装レビュー",
-  review: "レビュー",
-  pr: "PR",
-  ci: "CI 待ち",
-  ci_fix: "CI の修正",
-  merge: "merge",
-  merged: "merge 済み",
-} as const;
-export type Stage = keyof typeof STAGE_LABELS;
-export const stages = Object.keys(STAGE_LABELS) as [Stage, ...Stage[]];
 export type ActivityEvent = { type: string; payload: unknown; createdAt: number };
 export const conversationStages = [
   "reply",
@@ -25,6 +9,8 @@ export const conversationStages = [
 export type ConversationStage = (typeof conversationStages)[number];
 export const conversationStageEventStages = [...conversationStages, "pr", "merged"] as const;
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
+export const stages = conversationStageEventStages;
+export type Stage = ConversationStageEventStage;
 export const stageTriggers = ["report", "pull_request", "reopen"] as const;
 export type StageTrigger = (typeof stageTriggers)[number];
 export type StageCategory = "reply" | "design" | "implement" | "pr" | "done";
@@ -148,8 +134,6 @@ export function nextStageEvent(
 }
 
 export function resolveStage(input: {
-  issueState: string | null;
-  events: readonly ActivityEvent[];
   turnStartedAt: number;
   conversation?: {
     stage: ConversationStage | null;
@@ -157,53 +141,30 @@ export function resolveStage(input: {
     conversationStage?: DecidedConversationStage;
   };
 }): { stage: Stage; stageLabel: string; stageStartedAt: number } {
-  const { issueState, events, turnStartedAt, conversation } = input;
-  const changes = events.filter((event) => event.type === "state_changed");
-  const entered = changes.findLast((event) => objectOf(event.payload).to === issueState);
-  const enteredAt = entered?.createdAt ?? turnStartedAt;
-  let stage: Stage = "reply";
-  let stageStartedAt = turnStartedAt;
-  let round: unknown;
-  if (conversation?.conversationStage) {
-    const decided = conversation.conversationStage;
-    stage = decided.stage;
-    stageStartedAt = decided.start ?? conversation.changedAt ?? turnStartedAt;
-  } else if (
-    conversation?.stage &&
-    conversation.stage !== "reply" &&
-    conversation.changedAt !== null
-  ) {
-    stage = conversation.stage;
-    stageStartedAt = conversation.changedAt;
-  } else if (issueState === "triage" || issueState === "design") {
-    stage = issueState;
-    stageStartedAt = enteredAt;
-  } else if (issueState === "implementing") {
-    const last = events.findLast(
-      (event) =>
-        event.type === "stage_changed" && isImplementationStage(objectOf(event.payload).stage),
-    );
-    const payload = objectOf(last?.payload);
-    stage = isImplementationStage(payload.stage) ? payload.stage : "implement";
-    stageStartedAt = Math.max(enteredAt, last?.createdAt ?? 0);
-    round = payload.round;
-  }
-  const stageLabel =
-    stage === "ci_fix" ? `${STAGE_LABELS.ci_fix} (${String(round)} 回目)` : STAGE_LABELS[stage];
-  return { stage, stageLabel, stageStartedAt };
-}
-
-function isImplementationStage(
-  value: unknown,
-): value is "implement" | "review" | "pr" | "ci" | "ci_fix" | "merge" {
-  return (
-    value === "implement" ||
-    value === "review" ||
-    value === "pr" ||
-    value === "ci" ||
-    value === "ci_fix" ||
-    value === "merge"
-  );
+  const { turnStartedAt, conversation } = input;
+  if (conversation === undefined)
+    return {
+      stage: "reply",
+      stageLabel: conversationStageLabels.reply,
+      stageStartedAt: turnStartedAt,
+    };
+  const decided =
+    conversation.conversationStage ??
+    decideConversationStage({
+      conversation: {
+        kind: "chat",
+        stage: conversation.stage,
+        stageChangedAt: conversation.changedAt,
+        closedAt: null,
+      },
+      pullRequests: [],
+      stageEvents: [],
+    });
+  return {
+    stage: decided.stage,
+    stageLabel: conversationStageLabels[decided.stage],
+    stageStartedAt: decided.start ?? conversation.changedAt ?? turnStartedAt,
+  };
 }
 
 export function objectOf(value: unknown): Record<string, unknown> {

@@ -20,7 +20,7 @@ test.prop([alphanumeric, suffix])(
       validWorktreeName(`design-${name}`),
       validWorktreeName(`.${name}`),
       validWorktreeName(`${name}/child`),
-    ]).toEqual([true, false, false, false, false, false]);
+    ]).toEqual([true, false, true, true, false, false]);
   },
 );
 

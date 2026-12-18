@@ -4,9 +4,7 @@ import {
   conversationPullRequests,
   conversationStageEvents,
   conversations,
-  issues,
   notifications,
-  projects,
   questions,
 } from "../../../../shared/db/schema";
 import { inboxResponseSchema } from "../../../../shared/inbox/schema";
@@ -40,16 +38,11 @@ describe("一覧の通知と配信", () => {
     }
     const first = connect();
     const second = connect();
-    function changed(
-      id: string,
-      runState: "waiting_answer" | "idle" | "working" | "stopped",
-      issueId: string | null = null,
-    ) {
+    function changed(id: string, runState: "waiting_answer" | "idle" | "working" | "stopped") {
       hub.notice({
         kind: "conversation",
         conversation_id: id,
         project_id: "p",
-        issue_id: issueId,
         seq: 1,
         run_state: runState,
       });
@@ -146,41 +139,6 @@ describe("一覧の通知と配信", () => {
           reason: "question",
           title: "c (project-p)",
           body: "どちらですか",
-          createdAt: 1000,
-          dismissedAt: null,
-        },
-      ],
-    ]);
-  });
-
-  it("issueの判断待ちを担当の会話に重ねず、issueの通知として送る", () => {
-    const x = fixture();
-    f.issue("i", 13, { state: "design" });
-    f.conversation("design", { kind: "design", issueId: "i", runState: "working" });
-    x.changed("design", "working", "i");
-    f.db.update(issues).set({ state: "design_review" }).where(eq(issues.id, "i")).run();
-    x.hub.notice({ kind: "issue", issue_id: "i", project_id: "p", seq: 1 });
-    expect([x.first.notices(), stored()]).toEqual([
-      [
-        {
-          id: "1",
-          kind: "decision",
-          level: "info",
-          title: "#13 i (project-p)",
-          body: "設計の承認を待っています",
-          url: "/issues/i",
-          created_at: "1970-01-01T00:00:01.000Z",
-          workspace: { id: "w", name: "仕事" },
-        },
-      ],
-      [
-        {
-          id: "1",
-          targetKind: "issue",
-          targetId: "i",
-          reason: "design_review",
-          title: "#13 i (project-p)",
-          body: "設計の承認を待っています",
           createdAt: 1000,
           dismissedAt: null,
         },
@@ -346,47 +304,6 @@ describe("一覧の通知と配信", () => {
       },
     ]);
   });
-
-  it("プロジェクトを外すと会話とissueの通知を取り下げ、登録を戻しても再通知しない", () => {
-    const x = fixture();
-    f.conversation("c", { runState: "working" });
-    f.issue("i", 13, { state: "design" });
-    x.changed("c", "working");
-    question("c");
-    x.changed("c", "waiting_answer");
-    f.db.update(issues).set({ state: "design_review" }).where(eq(issues.id, "i")).run();
-    x.hub.notice({ kind: "issue", issue_id: "i", project_id: "p", seq: 1 });
-    x.at(2000);
-    f.db.update(projects).set({ removedAt: 2000 }).where(eq(projects.id, "p")).run();
-    x.hub.projectRemoved("p", 2000);
-    x.hub.notice({ kind: "project", project_id: "p" });
-    x.at(3000);
-    f.db.update(projects).set({ removedAt: null }).where(eq(projects.id, "p")).run();
-    x.hub.projectRestored("p");
-    x.hub.notice({ kind: "project", project_id: "p" });
-    expect(stored()).toEqual([
-      {
-        id: "1",
-        targetKind: "conversation",
-        targetId: "c",
-        reason: "question",
-        title: "c (project-p)",
-        body: "どちらですか",
-        createdAt: 1000,
-        dismissedAt: 2000,
-      },
-      {
-        id: "2",
-        targetKind: "issue",
-        targetId: "i",
-        reason: "design_review",
-        title: "#13 i (project-p)",
-        body: "設計の承認を待っています",
-        createdAt: 1000,
-        dismissedAt: 2000,
-      },
-    ]);
-  });
 });
 
 describe("表示と再起動からの通知", () => {
@@ -480,7 +397,7 @@ describe("PR の工程の会話の通知", () => {
       at: (value: number) => {
         at = value;
       },
-      refresh: (projectId = "p") => hub.inbox([], [], [projectId]),
+      refresh: (projectId = "p") => hub.inbox([], [projectId]),
       stored: () => f.db.select().from(notifications).all(),
     };
   }
@@ -616,7 +533,7 @@ describe("PR の工程の会話の通知", () => {
       const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
       hub.add(client);
       hub.receive(client, { op: "shown", topics: [] });
-      return (projectId = "p") => hub.inbox([], [], [projectId]);
+      return (projectId = "p") => hub.inbox([], [projectId]);
     };
     const x = fixture();
     prConversation("c");
@@ -704,7 +621,7 @@ describe("PR の工程の会話の通知", () => {
       const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
       hub.add(client);
       hub.receive(client, { op: "shown", topics: [] });
-      return (projectId = "p") => hub.inbox([], [], [projectId]);
+      return (projectId = "p") => hub.inbox([], [projectId]);
     };
     prConversation("c");
     f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
@@ -769,7 +686,7 @@ describe("PR の工程の会話の通知", () => {
         at: (value: number) => {
           at = value;
         },
-        refresh: (projectId = "p") => hub.inbox([], [], [projectId]),
+        refresh: (projectId = "p") => hub.inbox([], [projectId]),
         stored: () => f.db.select().from(notifications).all(),
       };
     };

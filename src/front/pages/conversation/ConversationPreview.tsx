@@ -42,7 +42,7 @@ function previewLines(
       if (use?.event.type === "tool_use")
         use.lines = historyToolLines(use.event, id, preview.cwd, event);
       const expanded = open.results.has(event.seq);
-      lines = eventLines(event, id, preview.cwd, null, expanded, {
+      lines = eventLines(event, id, preview.cwd, expanded, {
         use: use?.event.type === "tool_use" ? use.event : undefined,
         follows,
       }).map((line) =>
@@ -61,7 +61,7 @@ function previewLines(
       const summary = lines.at(-1);
       if (summary?.kind === "menu") {
         const expanded = open.diffs.has(event.seq);
-        const rest = eventLines(event, id, preview.cwd, null, true).slice(lines.length - 1);
+        const rest = eventLines(event, id, preview.cwd, true).slice(lines.length - 1);
         lines = [
           ...lines.slice(0, -1),
           {

@@ -1,35 +1,26 @@
-import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
-  conversations,
   improvements,
-  issues,
   lessonCandidates,
   lessons,
   projects,
   settings,
 } from "../../../../shared/db/schema";
-import { flowMetricsRows } from "../../../../shared/flow-metrics";
 import { improvementSettingsSchema } from "../../../../shared/settings/improvement";
-import {
-  readLessons,
-  sukunaProjectOf,
-} from "../../../../server/modules/flow/adapter/lesson-read-repository";
-import { createFlowMetricsDependencies } from "../../../../server/modules/flow/adapter/flow-metrics-repository";
+import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { LessonStrength } from "../../../../shared/api/lessons";
 import type {
   DiffImprovementRow,
   ExclusionTarget,
   ImprovementRepository,
 } from "../domain/improvements";
-import type { ImprovementTarget } from "../../../../shared/api/improvements";
 
 export function createImprovementRepository(database: OpenedDatabase): ImprovementRepository {
   const { db, sqlite } = database;
   const setting = (key: string) =>
     db.select().from(settings).where(eq(settings.key, key)).get()?.value;
   const keys = improvementSettingsSchema.shape;
-  const metrics = createFlowMetricsDependencies(() => db);
   function affect(lessonId: string, { effect, now }: ExclusionTarget) {
     const l = lessons;
     switch (effect.kind) {
@@ -48,11 +39,10 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         return;
       }
       case "project":
-      case "sukuna":
         db.update(l)
           .set({
-            target: effect.kind,
-            projectId: effect.kind === "project" ? effect.projectId : null,
+            target: "project",
+            projectId: effect.projectId,
             appliedAt: null,
             strength: "none",
             updatedAt: now,
@@ -65,71 +55,13 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         return;
     }
   }
-  const issueOpen = (issueId: string | null) => {
-    if (issueId === null) return false;
-    const issue = db
-      .select({ state: issues.state, removedAt: projects.removedAt })
-      .from(issues)
-      .innerJoin(projects, eq(projects.id, issues.projectId))
-      .where(eq(issues.id, issueId))
-      .get();
-    return !!issue && issue.removedAt === null && !["done", "withdrawn"].includes(issue.state);
-  };
   function finish(row: DiffImprovementRow, strength: LessonStrength | null, appliedAt: number) {
     db.update(improvements)
       .set({ state: "applied", appliedAt, strength, updatedAt: appliedAt })
       .where(eq(improvements.id, row.id))
       .run();
-    const lesson = db
-      .select({ target: lessons.target })
-      .from(lessons)
-      .where(eq(lessons.id, row.lessonId))
-      .get();
-    if (row.kind !== "revert") {
-      db.update(lessons)
-        .set({ appliedAt, strength: strength ?? "none", updatedAt: appliedAt })
-        .where(eq(lessons.id, row.lessonId))
-        .run();
-      return;
-    }
-    const remaining = db
-      .select({
-        id: improvements.id,
-        appliedAt: improvements.appliedAt,
-        strength: improvements.strength,
-      })
-      .from(improvements)
-      .where(
-        and(
-          eq(improvements.lessonId, row.lessonId),
-          eq(improvements.state, "applied"),
-          ne(improvements.kind, "revert"),
-          eq(improvements.target, (lesson?.target ?? row.target) as ImprovementTarget),
-        ),
-      )
-      .orderBy(desc(improvements.appliedAt))
-      .all()
-      .find(
-        (candidate) =>
-          !db
-            .select({ id: improvements.id })
-            .from(improvements)
-            .where(
-              and(
-                eq(improvements.kind, "revert"),
-                eq(improvements.state, "applied"),
-                eq(improvements.revertsId, candidate.id),
-              ),
-            )
-            .get(),
-      );
     db.update(lessons)
-      .set({
-        appliedAt: remaining?.appliedAt ?? null,
-        strength: remaining?.strength ?? "none",
-        dismissedAt: appliedAt,
-        updatedAt: appliedAt,
-      })
+      .set({ appliedAt, strength: strength ?? "none", updatedAt: appliedAt })
       .where(eq(lessons.id, row.lessonId))
       .run();
   }
@@ -140,7 +72,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         harnessRepository: typeof harness === "string" && harness ? harness : null,
         personalRepository: keys.personal_repository.parse(setting("personal_repository")) || null,
         personalPaths: keys.personal_paths.parse(setting("personal_paths")),
-        sukunaProject: sukunaProjectOf(database),
       };
     },
     evidenceProjects(lessonId) {
@@ -151,28 +82,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .where(eq(lessonCandidates.lessonId, lessonId))
         .orderBy(projects.name)
         .all();
-    },
-    conversationKinds(ids) {
-      if (!ids.length) return new Map();
-      return new Map(
-        db
-          .select({ id: conversations.id, kind: conversations.kind })
-          .from(conversations)
-          .where(inArray(conversations.id, [...ids]))
-          .all()
-          .map((row) => [row.id, row.kind]),
-      );
-    },
-    lessonIssue(lessonId) {
-      return (
-        db
-          .select({ number: issues.number })
-          .from(improvements)
-          .innerJoin(issues, eq(issues.id, improvements.issueId))
-          .where(eq(improvements.lessonId, lessonId))
-          .orderBy(desc(improvements.appliedAt))
-          .get()?.number ?? null
-      );
     },
     project(id) {
       return (
@@ -203,17 +112,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .where(inArray(improvements.state, states))
         .orderBy(improvements.createdAt)
         .all(),
-    criteriaRows() {
-      return db
-        .select({ row: improvements, state: issues.state, closedAt: issues.closedAt })
-        .from(improvements)
-        .leftJoin(issues, eq(issues.id, improvements.issueId))
-        .all()
-        .map(({ row, state, closedAt }) => ({
-          ...row,
-          issue: row.issueId === null ? null : { state: state ?? "withdrawn", closedAt },
-        }));
-    },
     finishApply(entries, appliedAt) {
       sqlite
         .transaction(() => {
@@ -233,7 +131,7 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
             })
             .where(eq(improvements.id, row.id))
             .run();
-          if (row.kind !== "revert" && row.kind !== "criteria" && row.lessonId !== null)
+          if (row.lessonId !== null)
             db.update(lessons)
               .set({ dismissedAt: now, updatedAt: now })
               .where(eq(lessons.id, row.lessonId))
@@ -265,13 +163,7 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
               .from(improvements)
               .where(eq(improvements.id, target.effect.into))
               .get();
-            const alive =
-              !!other &&
-              (["open", "failed"].includes(other.state) ||
-                (other.target === "sukuna" &&
-                  other.state === "applied" &&
-                  issueOpen(other.issueId)));
-            if (!alive) return false;
+            if (!other || !["open", "failed"].includes(other.state)) return false;
           }
           db.update(improvements)
             .set({
@@ -284,18 +176,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
             .run();
           affect(target.lessonId, target);
           return true;
-        })
-        .immediate();
-    },
-    saveCriteria(row, records) {
-      sqlite
-        .transaction(() => {
-          db.insert(improvements).values(row).run();
-          if (records.length)
-            db.update(improvements)
-              .set({ criteriaId: row.id })
-              .where(inArray(improvements.id, [...records]))
-              .run();
         })
         .immediate();
     },
@@ -312,11 +192,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
             })
             .where(eq(improvements.id, previous.id))
             .run();
-          if (previous.kind === "criteria")
-            db.update(improvements)
-              .set({ criteriaId: next.id })
-              .where(eq(improvements.criteriaId, previous.id))
-              .run();
         })
         .immediate();
     },
@@ -328,14 +203,6 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .returning({ id: improvements.id })
         .all()
         .map((row) => row.id);
-    },
-    metrics({ from, to, projectId }) {
-      return flowMetricsRows(metrics.read({ from, to, projectId: projectId ?? undefined }), {
-        from,
-        to,
-        now: to,
-        group: "version",
-      });
     },
   };
 }

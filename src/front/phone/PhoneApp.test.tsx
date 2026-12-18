@@ -1,10 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { IssueView } from "../../shared/issue/schema";
-import { board, card, inboxFixture } from "../lib/inbox.test-support";
-import { IssueApiError } from "../pages/issue/issue-api";
+import { inboxFixture } from "../lib/inbox.test-support";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
-import { issueView } from "../pages/issue/issue.test-support";
 import { appServices, openPhone } from "./app.test-support";
 import type { PhoneServices } from "./PhoneApp";
 import { createStatusLineSource } from "../lib/status-line/use-status-line";
@@ -24,13 +21,9 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-async function openApp(url: string, issue: () => Promise<IssueView> = async () => issueView()) {
+async function openApp(url: string) {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
-  const { services } = appServices(
-    url,
-    { inbox: inboxFixture().store, issues: { ...appServices(url).services.issues, get: issue } },
-    fixture,
-  );
+  const { services } = appServices(url, { inbox: inboxFixture().store }, fixture);
   await openPhone(services);
   return fixture;
 }
@@ -76,66 +69,6 @@ it("スレッドの URL を開くと、スレッドの会話を読み込み、�
 
   await waitFor(() => expect(fixture.api.get.mock.calls).toEqual([["t1"], ["c1"]]));
   expect(fixture.api.events.mock.calls.map(([id]) => id)).toEqual(["t1"]);
-});
-
-it("issue の URL を開くと、issue の担当の会話を読み込む", async () => {
-  const fixture = await openApp("/issues/i1", async () =>
-    issueView({
-      id: "i1",
-      state: "implementing",
-      conversations: [{ id: "c9", kind: "impl", runState: "working" }],
-    }),
-  );
-
-  expect(fixture.api.get.mock.calls).toEqual([["c9"]]);
-});
-
-it("見つからない issue の URL を開くと、「開いた対象が見つかりません。一覧から選び直してください」を出す", async () => {
-  await openApp("/issues/gone", async () => {
-    throw new IssueApiError(
-      "not_found",
-      "issue またはプロジェクトが見つかりません。読み直してください。",
-    );
-  });
-
-  expect((await screen.findByText(/見つかりません/)).textContent).toBe(
-    "開いた対象が見つかりません。一覧から選び直してください",
-  );
-});
-
-it("一覧でスレッドの回答が届いた issue の行を押すと、担当の会話をスレッドのシートを開いた状態で出す", async () => {
-  const fixture = conversationFixture(snapshot({ id: "c9" }), [userMessage(1, "始めて")]);
-  const row = card({
-    key: "issue:i1",
-    kind: "issue",
-    id: "i1",
-    title: "#12 予約を確保する",
-    reason: "thread",
-  });
-  const { services } = appServices(
-    "/",
-    {
-      inbox: inboxFixture(board({ urgent: [row] })).store,
-      issues: {
-        ...appServices("/").services.issues,
-        get: async () =>
-          issueView({
-            id: "i1",
-            state: "implementing",
-            conversations: [{ id: "c9", kind: "impl", runState: "idle" }],
-          }),
-      },
-    },
-    fixture,
-  );
-  await openPhone(services);
-
-  await act(async () => {
-    fireEvent.click(await screen.findByRole("link", { name: /#12 予約を確保する/ }));
-  });
-
-  expect(services.navigation.current()).toBe("/issues/i1/conversation");
-  expect(await screen.findByRole("dialog", { name: "スレッド" })).toBeTruthy();
 });
 
 it("会話のシートを開いてブラウザの戻るを押すと、シートだけが閉じ、会話の画面と URL は残る", async () => {

@@ -295,7 +295,7 @@ function usageTransport(
     permissionMode: "default",
     appendSystemPrompt: "",
     appTools: [],
-    context: { conversationId: "synthetic", projectId: "synthetic", issueId: null },
+    context: { conversationId: "synthetic", projectId: "synthetic" },
     onQuestion: async () => ({}),
     onPermission: async () => ({ behavior: "deny", message: "synthetic" }),
   };

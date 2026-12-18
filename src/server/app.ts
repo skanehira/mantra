@@ -3,10 +3,6 @@ import {
   createImprovementRoutes,
   type ImprovementServerDependencies,
 } from "./modules/flow/adapter/improvement-routes";
-import {
-  createGithubImportRoutes,
-  type createGithubImportDependencies,
-} from "./modules/issue/adapter/github-import-routes";
 import { createUsageRoutes } from "./modules/conversation/adapter/usage-routes";
 import { createStatsRoutes } from "./modules/conversation/adapter/stats-routes";
 import type { StatsDependencies } from "./modules/conversation/usecase/get-stats";
@@ -15,8 +11,6 @@ import { workspaceIdSchema } from "../shared/api/workspaces";
 import { workspaceNotFound } from "./modules/workspace/usecase/workspaces";
 import { createProjectRoutes } from "./modules/workspace/adapter/project-routes";
 import type { ProjectDependencies } from "./modules/workspace/domain/project-settings";
-import { createDesignRoutes } from "./modules/flow/adapter/design-routes";
-import type { DesignDependencies } from "./modules/flow/domain/design-ports";
 import { createLifecycleRoutes } from "./modules/conversation/adapter/lifecycle-http";
 import type { LifecycleDependencies } from "./modules/conversation/domain/lifecycle";
 import { createInboxRoutes } from "./modules/inbox/adapter/routes";
@@ -24,12 +18,7 @@ import type { InboxDependencies } from "./modules/inbox/domain/ports";
 import { createConversationWorktrees } from "./modules/conversation/adapter/worktrees";
 import { createConversationRoutes } from "./modules/conversation/adapter/http";
 import type { ConversationDependencies } from "./modules/conversation/domain/ports";
-import { createPrRoutes } from "./modules/flow/adapter/pr-routes";
-import { createFlowMetricsRoutes } from "./modules/flow/adapter/flow-metrics-routes";
-import type { FlowMetricsDependencies } from "./modules/flow/usecase/get-flow-metrics";
-import type { PrDependencies } from "./modules/flow/domain/pr-ports";
 import { createConversationProgressHandler } from "./modules/conversation/adapter/progress-routes";
-import { createIssueProgressHandler } from "./modules/flow/adapter/progress-routes";
 import type { ProgressDependencies } from "./modules/conversation/domain/progress-port";
 import { treeProgress } from "./modules/conversation/usecase/conversation-progress";
 import type { MessageDependencies } from "./modules/conversation/domain/message-port";
@@ -57,8 +46,6 @@ import type { WorkspaceDependencies } from "./modules/workspace/domain/ports";
 import { createStockRoutes } from "./modules/stock/adapter/http";
 import type { StockDependencies } from "./modules/stock/domain/ports";
 
-import { createIssueRoutes } from "./modules/issue/adapter/issue-routes";
-import type { IssueServerDeps } from "../shared/issue/ports";
 import { createWorktreeRoutes } from "./modules/workspace/adapter/worktree-routes";
 import type { WorktreeDependencies } from "./modules/workspace/domain/worktree-ports";
 import { createRecapRoutes } from "./modules/recap/adapter/http";
@@ -69,13 +56,10 @@ import type { SettingsDependencies } from "./modules/settings/domain/ports";
 
 export type AppOptions = {
   projects?: ProjectDependencies;
-  githubImport?: ReturnType<typeof createGithubImportDependencies>;
   usage?: UsageDependencies;
   stats?: StatsDependencies;
-  pr?: PrDependencies;
   lessons?: Parameters<typeof createLessonRoutes>[0];
   improvements?: ImprovementServerDependencies;
-  flowMetrics?: FlowMetricsDependencies;
   clientDir?: string;
   hostnames?: ReadonlySet<string>;
   build: string;
@@ -88,8 +72,6 @@ export type AppOptions = {
   lifecycle?: LifecycleDependencies;
   stock?: StockDependencies;
 
-  issues?: IssueServerDeps;
-  design?: DesignDependencies;
   inbox?: InboxDependencies;
   worktrees?: WorktreeDependencies;
   recap?: RecapDependencies;
@@ -162,7 +144,6 @@ export function createApp(options: AppOptions): Hono {
   app.use("/api/conversations/:id/events", compressJson);
   app.use("/api/inbox", compressJson);
   app.use("/api/projects", compressJson);
-  app.use("/api/projects/:id/issues", compressJson);
   if (options.conversations)
     app.route(
       "/api",
@@ -174,10 +155,8 @@ export function createApp(options: AppOptions): Hono {
   if (options.messages)
     app.post("/api/conversations/:id/messages", createMessageHandler(options.messages));
 
-  if (options.progress) {
+  if (options.progress)
     app.get("/api/conversations/:id/progress", createConversationProgressHandler(options.progress));
-    app.get("/api/issues/:id/progress", createIssueProgressHandler(options.progress));
-  }
 
   app.get("/api/me", createMeHandler(options.build, restoreGeneration));
 
@@ -201,15 +180,10 @@ export function createApp(options: AppOptions): Hono {
   }
   if (options.projects) app.route("/api", createProjectRoutes(options.projects));
 
-  if (options.pr) app.route("/api", createPrRoutes(options.pr));
-  if (options.design) app.route("/api", createDesignRoutes(options.design));
   if (options.lessons) app.route("/api", createLessonRoutes(options.lessons));
   if (options.improvements) app.route("/api", createImprovementRoutes(options.improvements));
-  if (options.flowMetrics) app.route("/api", createFlowMetricsRoutes(options.flowMetrics));
-  if (options.githubImport) app.route("/api", createGithubImportRoutes(options.githubImport));
   if (options.usage) app.route("/api", createUsageRoutes(options.usage));
   if (options.stats) app.route("/api", createStatsRoutes(options.stats));
-  if (options.issues) app.route("/api", createIssueRoutes(options.issues));
   if (options.recap) app.route("/api/conversations", createRecapRoutes(options.recap));
 
   if (options.workspace) {

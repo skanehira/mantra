@@ -34,15 +34,13 @@ export function createNotificationRepository(sqlite: Database.Database): Notific
       `(target_id = @id OR target_id IN (SELECT id FROM conversations WHERE parent_conversation_id = @id AND kind = 'thread')) ${waitingOnly} ${withoutPendingClose} RETURNING id`,
   );
   const project = sqlite.prepare(
-    "UPDATE notifications SET dismissed_at = @at WHERE dismissed_at IS NULL AND (" +
-      "(target_kind = 'conversation' AND target_id IN (SELECT id FROM conversations WHERE project_id = @id)) OR " +
-      "(target_kind = 'issue' AND target_id IN (SELECT id FROM issues WHERE project_id = @id))) RETURNING id",
+    "UPDATE notifications SET dismissed_at = @at WHERE dismissed_at IS NULL AND " +
+      "target_kind = 'conversation' AND target_id IN (SELECT id FROM conversations WHERE project_id = @id) RETURNING id",
   );
   const undismissed = sqlite.prepare(
-    "SELECT target_kind AS kind, target_id AS id FROM notifications WHERE dismissed_at IS NULL AND (" +
-      "@projectId IS NULL OR " +
-      "(target_kind = 'conversation' AND target_id IN (SELECT id FROM conversations WHERE project_id = @projectId)) OR " +
-      `(target_kind = 'issue' AND target_id IN (SELECT id FROM issues WHERE project_id = @projectId))) ${waitingOnly}`,
+    "SELECT 'conversation' AS kind, target_id AS id FROM notifications WHERE dismissed_at IS NULL AND " +
+      "(@projectId IS NULL OR (target_kind = 'conversation' AND target_id IN (SELECT id FROM conversations WHERE project_id = @projectId))) " +
+      waitingOnly,
   );
   const withdrawal = sqlite.prepare(`
     SELECT id, target_id AS targetId FROM notifications
@@ -64,8 +62,7 @@ export function createNotificationRepository(sqlite: Database.Database): Notific
       w.id AS workspaceId, w.name AS workspaceName
     FROM notifications n
     LEFT JOIN conversations c ON n.target_kind = 'conversation' AND c.id = n.target_id
-    LEFT JOIN issues i ON n.target_kind = 'issue' AND i.id = n.target_id
-    JOIN projects p ON p.id = COALESCE(c.project_id, i.project_id) AND p.removed_at IS NULL
+    JOIN projects p ON p.id = c.project_id AND p.removed_at IS NULL
     JOIN workspaces w ON w.id = p.workspace_id
     WHERE n.dismissed_at IS NULL
       AND (@workspaceId IS NULL OR w.id = @workspaceId)
@@ -79,15 +76,9 @@ export function createNotificationRepository(sqlite: Database.Database): Notific
       AND reason LIKE 'alert\\_%' ESCAPE '\\' AND created_at >= @since
   `);
   const conversationSubject = sqlite.prepare(`
-    SELECT c.kind, c.title, p.name AS projectName, i.number, i.title AS issueTitle
+    SELECT c.kind, c.title, p.name AS projectName
     FROM conversations c JOIN projects p ON p.id = c.project_id
-    LEFT JOIN issues i ON i.id = c.issue_id
     WHERE c.id = ? AND p.removed_at IS NULL
-  `);
-  const issueSubject = sqlite.prepare(`
-    SELECT i.number, i.title AS issueTitle, p.name AS projectName
-    FROM issues i JOIN projects p ON p.id = i.project_id
-    WHERE i.id = ? AND p.removed_at IS NULL
   `);
   const readMarkers = sqlite.prepare("SELECT value FROM settings WHERE key = ?");
   const writeMarkers = sqlite.prepare(
@@ -143,30 +134,11 @@ export function createNotificationRepository(sqlite: Database.Database): Notific
       insert.run({ ...record, since: null });
       return true;
     },
-    subject({ kind, id }) {
-      if (kind === "issue") {
-        const issue = issueSubject.get(id) as
-          | { number: number; issueTitle: string; projectName: string }
-          | undefined;
-        return issue && { kind: "issue", ...issue };
-      }
+    subject({ id }) {
       const conversation = conversationSubject.get(id) as
-        | {
-            kind: string;
-            title: string | null;
-            projectName: string;
-            number: number | null;
-            issueTitle: string | null;
-          }
+        | { kind: string; title: string | null; projectName: string }
         | undefined;
       if (!conversation) return undefined;
-      if (conversation.number !== null && conversation.kind !== "thread")
-        return {
-          kind: "issue",
-          number: conversation.number,
-          issueTitle: conversation.issueTitle ?? "",
-          projectName: conversation.projectName,
-        };
       return {
         kind: conversation.kind === "thread" ? "thread" : "conversation",
         title: conversation.title,

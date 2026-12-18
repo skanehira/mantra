@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
 import { registerAskTool } from "./ask-tool";
 
-const context = { conversationId: "c", projectId: "p", issueId: null };
+const context = { conversationId: "c", projectId: "p" };
 function askTool() {
   const registry = new AppToolRegistry();
   registerAskTool(registry);

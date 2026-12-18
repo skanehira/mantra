@@ -6,7 +6,7 @@ import type { ServerMessage } from "../shared/ws";
 const home = createTempHome();
 const database = openMigratedDatabase(home);
 afterEach(() => {
-  database.sqlite.exec("DELETE FROM conversations; DELETE FROM issue_events; DELETE FROM issues;");
+  database.sqlite.exec("DELETE FROM conversations;");
 });
 function client() {
   const sent: ServerMessage[] = [];
@@ -73,17 +73,15 @@ it("見えているページでshownに入れた対象だけを現在表示中�
   hub.add(a.socket);
   hub.add(b.socket);
   hub.receive(a.socket, { op: "subscribe", topic: "conversation:file" });
-  hub.receive(a.socket, { op: "shown", topics: ["conversation:main", "issue:right"] });
+  hub.receive(a.socket, { op: "shown", topics: ["conversation:main"] });
   hub.receive(b.socket, { op: "shown", topics: ["conversation:other"] });
-  expect(hub.shownTopics()).toEqual(
-    new Set(["conversation:main", "issue:right", "conversation:other"]),
-  );
+  expect(hub.shownTopics()).toEqual(new Set(["conversation:main", "conversation:other"]));
   hub.receive(a.socket, { op: "visibility", visible: false });
   expect(hub.shownTopics()).toEqual(new Set(["conversation:other"]));
   hub.remove(b.socket);
   expect(hub.shownTopics()).toEqual(new Set());
   hub.receive(a.socket, { op: "visibility", visible: true });
-  expect(hub.shownTopics()).toEqual(new Set(["conversation:main", "issue:right"]));
+  expect(hub.shownTopics()).toEqual(new Set(["conversation:main"]));
 });
 it("状態が変わらない記録でもinboxへ知らせ、購読していない対象には送らない", () => {
   conversation("a", 1);
@@ -98,7 +96,6 @@ it("状態が変わらない記録でもinboxへ知らせ、購読していな�
     kind: "conversation",
     conversation_id: "a",
     project_id: "p",
-    issue_id: null,
     seq: 1,
     run_state: "working",
   });
@@ -107,7 +104,7 @@ it("状態が変わらない記録でもinboxへ知らせ、購読していな�
       topic: "inbox",
       seq: 1,
       type: "changed",
-      payload: { conversation_ids: ["a"], issue_ids: [], project_ids: ["p"] },
+      payload: { conversation_ids: ["a"], project_ids: ["p"] },
     },
   ]);
   expect(b.sent).toEqual([]);
@@ -124,7 +121,7 @@ it("送り待ちが8MiBを超える接続を閉じる", () => {
       topic: "inbox",
       seq: 1,
       type: "changed",
-      payload: { conversation_ids: [], issue_ids: [], project_ids: ["p"] },
+      payload: { conversation_ids: [], project_ids: ["p"] },
     },
   ]);
   expect(c.closed()).toBe(false);
@@ -151,43 +148,9 @@ it("購読が無い接続へもappの通し番号を使ってpingを送る", () 
       topic: "inbox",
       seq: 2,
       type: "changed",
-      payload: { conversation_ids: [], issue_ids: [], project_ids: ["p"] },
+      payload: { conversation_ids: [], project_ids: ["p"] },
     },
     { topic: "app", seq: 3, type: "ping", payload: {} },
-  ]);
-});
-it("issueの最後の番号から再送し、解除した接続へは知らせを送らない", () => {
-  database.sqlite
-    .prepare(
-      "INSERT INTO issues (id,project_id,number,title,body,kind,state,created_at,updated_at) VALUES ('i','p',1,'Issue','','bug','draft',1,1)",
-    )
-    .run();
-  database.sqlite
-    .prepare(
-      "INSERT INTO issue_events (issue_id,seq,type,payload,created_at) VALUES ('i',1,'created','{}',1),('i',2,'changed','{}',2)",
-    )
-    .run();
-  const hub = new WsHub(database.sqlite);
-  const c = client();
-  hub.add(c.socket);
-  hub.receive(c.socket, { op: "subscribe", topic: "issue:i", after: 1 });
-  expect(c.sent).toEqual([
-    {
-      topic: "issue:i",
-      seq: 2,
-      type: "event",
-      payload: { issue_id: "i", seq: 2, type: "changed", payload: {}, created_at: 2 },
-    },
-  ]);
-  hub.receive(c.socket, { op: "unsubscribe", topic: "issue:i" });
-  hub.notice({ kind: "issue", issue_id: "i", project_id: "p", seq: 2 });
-  expect(c.sent).toEqual([
-    {
-      topic: "issue:i",
-      seq: 2,
-      type: "event",
-      payload: { issue_id: "i", seq: 2, type: "changed", payload: {}, created_at: 2 },
-    },
   ]);
 });
 it("後からappを購読してもランナーの現在の接続状態を受け取れる", () => {
@@ -260,7 +223,6 @@ it("所属が変わらない端末や設定の変更を inbox に明示する", 
       type: "changed",
       payload: {
         conversation_ids: [],
-        issue_ids: [],
         project_ids: ["p"],
         membership_changed: false,
       },
@@ -277,7 +239,7 @@ it("購読の受付は要求した接続だけに返し、応答を受けた瞬�
   active.socket.send = (data) => {
     const message: ServerMessage = JSON.parse(data);
     active.sent.push(message);
-    if (message.type === "subscribed") hub.inbox([], [], ["p"]);
+    if (message.type === "subscribed") hub.inbox([], ["p"]);
   };
   hub.add(active.socket);
   hub.receive(active.socket, { op: "subscribe", topic: "inbox", ack: true });
@@ -285,7 +247,7 @@ it("購読の受付は要求した接続だけに返し、応答を受けた瞬�
     topic: "inbox",
     seq: 2,
     type: "changed",
-    payload: { conversation_ids: [], issue_ids: [], project_ids: ["p"] },
+    payload: { conversation_ids: [], project_ids: ["p"] },
   };
   expect(active.sent).toEqual([
     { topic: "inbox", seq: 1, type: "subscribed", payload: {} },
@@ -322,7 +284,6 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
       kind: "conversation",
       conversation_id: "a",
       project_id: "p",
-      issue_id: null,
       seq: 1,
       run_state,
       ...(type === undefined ? {} : { type }),
@@ -424,7 +385,7 @@ it("会話の既読が進むと、一覧の購読に会話とプロジェクト�
       topic: "inbox",
       seq: expect.any(Number),
       type: "changed",
-      payload: { conversation_ids: ["read"], issue_ids: [], project_ids: ["p"] },
+      payload: { conversation_ids: ["read"], project_ids: ["p"] },
     },
   ]);
 });

@@ -20,13 +20,11 @@ import type { TabStorage } from "../recap/read-tracking";
 import { timelineActions } from "../work-actions";
 import type { ConversationSession } from "./session";
 
-export type ProgressTarget = { kind: "conversation" | "issue"; id: string };
+export type ProgressTarget = { kind: "conversation"; id: string };
 export type ProgressApi = (target: ProgressTarget) => Promise<ProgressResponse>;
 export function createProgressApi(fetcher: typeof fetch): ProgressApi {
-  return async ({ kind, id }) => {
-    const response = await fetcher(
-      `/api/${kind === "issue" ? "issues" : "conversations"}/${encodeURIComponent(id)}/progress`,
-    );
+  return async ({ id }) => {
+    const response = await fetcher(`/api/conversations/${encodeURIComponent(id)}/progress`);
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const error = value as { error?: { message?: string } } | undefined;
@@ -72,16 +70,10 @@ export class WorkMonitor {
     this.conversation = conversation;
     this.options = options;
     this.target = target;
-    this.url = `/${target.kind === "issue" ? "issues" : "conversations"}/${encodeURIComponent(target.id)}`;
-    this.positionScope =
-      target.kind === "issue"
-        ? `${this.url}:conversation:${encodeURIComponent(conversation.id)}`
-        : this.url;
+    this.url = `/conversations/${encodeURIComponent(target.id)}`;
+    this.positionScope = this.url;
     this.treeId = this.options.storage.getItem(`sukuna:timeline:tree:${this.positionScope}`);
-    this.taskId =
-      target.kind === "conversation"
-        ? this.options.storage.getItem(`sukuna:timeline:task:${this.url}`)
-        : null;
+    this.taskId = this.options.storage.getItem(`sukuna:timeline:task:${this.url}`);
   }
 
   snapshot = () => this.state;
@@ -126,17 +118,9 @@ export class WorkMonitor {
           !this.state.data?.timeline?.tasks.some((task) => task.id === taskId)
         )
           return;
-        if (this.target.kind === "issue") {
-          controller.openRight({
-            view: "timeline-task",
-            target: this.target.id,
-            task: { id: taskId, conversationId: this.conversation.id },
-          });
-        } else {
-          this.taskId = taskId;
-          this.options.storage.setItem(`sukuna:timeline:task:${this.url}`, taskId);
-          controller.openRight({ view: "timeline-task", target: this.target.id });
-        }
+        this.taskId = taskId;
+        this.options.storage.setItem(`sukuna:timeline:task:${this.url}`, taskId);
+        controller.openRight({ view: "timeline-task", target: this.target.id });
       }),
       controller.actions.register({
         ...timelineActions.continue,
@@ -224,20 +208,7 @@ export class WorkMonitor {
   private async refresh(): Promise<void> {
     const request = ++this.request;
     try {
-      const conversation = this.conversation.snapshot().data?.conversation;
-      const issueId =
-        this.target.kind === "issue"
-          ? this.target.id
-          : conversation && ["triage", "design", "impl"].includes(conversation.kind)
-            ? conversation.issueId
-            : undefined;
-      const issueProgress = issueId
-        ? await this.options.api({ kind: "issue", id: issueId }).catch(() => null)
-        : null;
-      const result =
-        issueProgress?.conversationId === this.conversation.id
-          ? issueProgress
-          : await this.options.api({ kind: "conversation", id: this.conversation.id });
+      const result = await this.options.api({ kind: "conversation", id: this.conversation.id });
       if (request !== this.request) return;
       const previous = this.state.data;
       const data =

@@ -150,14 +150,14 @@ test("空の移動先に登録済みプロジェクトを移し、空のワー�
   }
 });
 
-test("左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースの会話と issue が並ぶ", async ({
+test("左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースの会話が並ぶ", async ({
   page,
 }) => {
   const home = process.env.SUKUNA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000044";
   const conversation = "00000000000000000000000121";
-  const issue = "00000000000000000000000122";
+  const workConversation = "00000000000000000000000122";
   const tree = page.getByRole("region", { name: "sukuna" });
   const board = page.getByRole("region", { name: "一覧", exact: true });
   const menu = page
@@ -177,8 +177,8 @@ test("左上で「すべてのワークスペース」を選ぶと、ツリー�
       "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES (?,'all-notes','chat',?,'目次を整える',?)",
     ).run(conversation, join(home, "notes-cli"), Date.now());
     db.prepare(
-      "INSERT INTO issues (id,project_id,number,title,state,created_at,updated_at) VALUES (?,'e2e-shop-api',4401,'返品の受付を足す','triage',?,?)",
-    ).run(issue, Date.now(), Date.now());
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,'返品の受付を足す',?)",
+    ).run(workConversation, join(home, "shop-api"), Date.now());
     await page.goto("/");
     await page.getByRole("button", { name: "仕事" }).click();
     const personal = board.getByRole("option").filter({ hasText: "目次を整える" });
@@ -195,11 +195,11 @@ test("左上で「すべてのワークスペース」を選ぶと、ツリー�
     await expect(tree.getByRole("button").filter({ hasText: "shop-api" }).first()).toBeVisible();
     await expect(personal.first()).toBeVisible();
     await expect(original.first()).toBeVisible();
-    await capture(page, "全ワークスペースの会話と issue が並ぶツリーと一覧");
+    await capture(page, "全ワークスペースの会話が並ぶツリーと一覧");
     expect(errors).toEqual([]);
   } finally {
     await page.close();
-    db.prepare("DELETE FROM issues WHERE id=?").run(issue);
+    db.prepare("DELETE FROM conversations WHERE id=?").run(workConversation);
     db.prepare("DELETE FROM conversations WHERE id=?").run(conversation);
     db.prepare("DELETE FROM projects WHERE id='all-notes'").run();
     db.prepare("DELETE FROM workspaces WHERE id=?").run(space);

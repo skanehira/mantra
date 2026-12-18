@@ -1,39 +1,34 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
 import { ok } from "neverthrow";
-import { conversations, issues, projects, workspaces } from "../../../../shared/db/schema";
-import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
+import { conversations, projects, workspaces } from "../../../../shared/db/schema";
 import type { ServerMessage } from "../../../../shared/ws";
 import { createApp } from "../../../app";
 import { createConversationDependencies } from "../../conversation/adapter/dependencies";
 import { incomingWith } from "../../identity/test-support";
-import { issueFixture } from "../../issue/test-support";
+import { flowFixture } from "../../../../test/fixture/flow-fixture";
 import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
 import { createSettingsDependencies } from "./dependencies";
 import { directoriesIn } from "../../../../test/directories";
 
-const flow = issueFixture(
-  {
-    rules: [
-      { match: "^実行エラー$", steps: [{ end: "error_during_execution" }] },
-      {
-        match: "^利用枠切れ$",
-        steps: [
-          { rate_limit: { status: "rejected", resetsAt: 1020 } },
-          { end: "error_during_execution" },
-        ],
-      },
-      { match: "^正常終了$", steps: [{ end: "success" }] },
-    ],
-    fallback: [{ hold: true }],
-  },
-  { autoFlow: true },
-);
-const gh = new ScriptedGh({ responses: [], fallback: { stdout: "", stderr: "", exit_code: 0 } });
+const flow = flowFixture({
+  rules: [
+    { match: "^実行エラー$", steps: [{ end: "error_during_execution" }] },
+    {
+      match: "^利用枠切れ$",
+      steps: [
+        { rate_limit: { status: "rejected", resetsAt: 1020 } },
+        { end: "error_during_execution" },
+      ],
+    },
+    { match: "^正常終了$", steps: [{ end: "success" }] },
+  ],
+  fallback: [{ hold: true }],
+});
 let app: ReturnType<typeof createApp>;
 let cwd: string;
 let messages: ServerMessage[];
@@ -66,7 +61,6 @@ beforeEach(() => {
     projects: createProjectDependencies(() => flow.opened, {
       runner: () => flow.link,
       changed: (project_id) => flow.hub.notice({ kind: "project", project_id }),
-      gh,
       git: flow.git.projectPort(),
     }),
     conversations: createConversationDependencies({
@@ -175,10 +169,6 @@ async function useDshModels() {
     );
 }
 
-function pause(paused: boolean) {
-  return request("/api/settings/flow-paused", "PUT", { paused });
-}
-
 async function chat(text: string) {
   const response = await request("/api/conversations", "POST", {
     projectId: "p",
@@ -203,21 +193,10 @@ async function send(id: string, text: string) {
   expect(sent.status).toBe(202);
 }
 
-async function enterTriage(id: string, number: number, projectId = "p") {
-  flow.addIssue(id, number, { projectId, state: "draft" });
-  expect((await flow.request(`/api/issues/${id}/confirm`, "POST", {})).status).toBe(200);
-}
-
 function opened(id: string) {
-  return flow.agent.opened.filter(({ context }) => context.conversationId === id);
-}
-
-function openedIssue(id: string) {
-  return flow.agent.opened.filter(({ context }) => context.issueId === id);
-}
-
-function issueState(id: string) {
-  return flow.db.select({ state: issues.state }).from(issues).where(eq(issues.id, id)).get()?.state;
+  return flow.agent.opened
+    .filter(({ context }) => context.conversationId === id)
+    .map((entry) => entry as unknown as Record<string, unknown> & Record<number, never>);
 }
 
 function runState(id: string) {
@@ -227,65 +206,6 @@ function runState(id: string) {
     .where(eq(conversations.id, id))
     .get()?.state;
 }
-
-it("全体の一時停止を保存してランナーと画面へ知らせ、再開して待っていた精査を始める", async () => {
-  const running = await chat("実行中の指示");
-  const forward = vi.spyOn(flow.link, "forward");
-  try {
-    messages.length = 0;
-    const paused = await pause(true);
-    expect(paused.status).toBe(200);
-    expect(await paused.json()).toEqual({ paused: true });
-    expect(await (await request("/api/settings")).json()).toMatchObject({ flowPaused: true });
-    expect(forward.mock.calls).toEqual([["POST", "/flow/notify", {}]]);
-    expect(
-      messages.filter(
-        (message) =>
-          message.type === "settings_changed" ||
-          (message.topic === "inbox" &&
-            message.type === "changed" &&
-            message.payload.project_ids?.length === 0 &&
-            message.payload.issue_ids?.length === 0 &&
-            message.payload.conversation_ids?.length === 0),
-      ),
-    ).toEqual([
-      { topic: "app", seq: expect.any(Number), type: "settings_changed", payload: {} },
-      {
-        topic: "inbox",
-        seq: expect.any(Number),
-        type: "changed",
-        payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
-      },
-    ]);
-
-    await enterTriage("globally-paused", 1);
-    expect(issueState("globally-paused")).toBe("triage");
-    expect(openedIssue("globally-paused")).toHaveLength(0);
-    expect(runState(running)).toBe("working");
-
-    const resumed = await pause(false);
-    expect(resumed.status).toBe(200);
-    expect(await resumed.json()).toEqual({ paused: false });
-    await expect.poll(() => openedIssue("globally-paused")).toHaveLength(1);
-    expect(runState(running)).toBe("working");
-  } finally {
-    forward.mockRestore();
-  }
-});
-
-it("paused に真偽値以外を渡すと保存せず 400 を返す", async () => {
-  const response = await request("/api/settings/flow-paused", "PUT", { paused: "false" });
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({ error: { code: "invalid_input" } });
-  expect(await (await request("/api/settings")).json()).toMatchObject({ flowPaused: false });
-});
-
-it("ランナーとの接続が無いときも、全体の一時停止は設定に残る", async () => {
-  flow.link.stop();
-  const response = await pause(true);
-  expect(response.status).toBe(200);
-  expect(await (await request("/api/settings")).json()).toMatchObject({ flowPaused: true });
-});
 
 it("新しい実行と再開に保存後のモデルと許可を渡し、実行中は設定を保つ", async () => {
   const previous = await chat("設定の変更前");
@@ -302,8 +222,8 @@ it("新しい実行と再開に保存後のモデルと許可を渡し、実行�
       sessionId: expect.any(String),
       model: "sonnet",
       permissionMode: "acceptEdits",
-      context: { conversationId: next, projectId: "p", issueId: null },
-      appendSystemPrompt: old.appendSystemPrompt.replace(`${previous}.md`, `${next}.md`),
+      context: { conversationId: next, projectId: "p" },
+      appendSystemPrompt: String(old.appendSystemPrompt).replace(`${previous}.md`, `${next}.md`),
       onQuestion: expect.any(Function),
       onPermission: expect.any(Function),
     },
@@ -390,45 +310,6 @@ it("正常に番が終わった会話は既存の実行で次の指示を受け�
     });
   expect(opened(id)).toEqual([first]);
   expect(first).toMatchObject({ model: "opus", permissionMode: "default" });
-});
-
-it("実装を自動処理から外すと精査だけが始まり、手動の /dev-impl は会話に届く", async () => {
-  expect((await changeProject({ autoStages: ["triage"] })).status).toBe(200);
-  flow.addIssue("ready-for-impl", 1, { state: "ready" });
-  await enterTriage("ready-for-triage", 2);
-  await expect.poll(() => openedIssue("ready-for-triage")).toHaveLength(1);
-  expect(openedIssue("ready-for-impl")).toHaveLength(0);
-  expect(issueState("ready-for-impl")).toBe("ready");
-
-  const manual = await chat("/dev-impl");
-  expect(flow.agent.sent).toContainEqual({
-    sessionId: opened(manual)[0]!.sessionId,
-    text: "/dev-impl",
-  });
-  expect(issueState("ready-for-impl")).toBe("ready");
-});
-
-it("プロジェクトだけを一時停止するとそのプロジェクトの精査だけが待つ", async () => {
-  const otherPath = join(cwd, "other");
-  mkdirSync(otherPath);
-  flow.git.init(otherPath, { message: "base" });
-  flow.db
-    .insert(projects)
-    .values({
-      workspaceId: "w",
-      id: "other",
-      name: "別のプロジェクト",
-      path: otherPath,
-      defaultBranch: "main",
-    })
-    .run();
-
-  expect((await changeProject({ flowPaused: true })).status).toBe(200);
-  await enterTriage("project-paused", 1);
-  await enterTriage("other-active", 1, "other");
-  await expect.poll(() => openedIssue("other-active")).toHaveLength(1);
-  expect(openedIssue("project-paused")).toHaveLength(0);
-  expect(issueState("project-paused")).toBe("triage");
 });
 
 it("（US-096）設定の全体でエージェントを Codex にすると、あとで登録したプロジェクトのタブのエージェントが Codex で始まり、行の選択肢が全体の設定と同じのまま表示される", async () => {

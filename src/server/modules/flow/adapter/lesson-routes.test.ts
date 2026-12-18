@@ -7,15 +7,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import { eq } from "drizzle-orm";
-import {
-  improvements,
-  issues,
-  lessonCandidates,
-  lessons,
-  projects,
-} from "../../../../shared/db/schema";
-import { newIssue } from "../../../../shared/issue/rules";
+import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
 import { createLessonReader } from "./lesson-read-repository";
 
 let home: string;
@@ -143,42 +135,6 @@ it("教訓は最新の根拠順、根拠は古い順に並べ、削除済み会�
   expect(await get("?status=proposed")).toEqual({
     status: 200,
     body: { lessons: [{ ...b, status: "proposed" }] },
-  });
-});
-
-it("issue の下書きの改善案で作った issue のプロジェクトの登録を解除していたら、教訓を却下済みにし、改善案の反映の時刻を却下の時刻にする", async () => {
-  const { b } = seedLessons();
-  const { db } = database;
-  db.insert(projects)
-    .values({ workspaceId: "w", id: "q", name: "sukuna", path: `${home}/q`, defaultBranch: "main" })
-    .run();
-  db.insert(issues)
-    .values(newIssue("I", "q", 7, 1, false))
-    .run();
-  db.insert(improvements)
-    .values({
-      id: "d",
-      lessonId: "b",
-      kind: "add",
-      target: "sukuna",
-      title: "t",
-      body: "b",
-      loosensVerification: false,
-      state: "applied",
-      appliedAt: 7,
-      issueId: "I",
-      createdAt: 1,
-      updatedAt: 7,
-    })
-    .run();
-  expect(await get("?target=harness")).toEqual({
-    status: 200,
-    body: { lessons: [{ ...b, status: "proposed" }] },
-  });
-  db.update(projects).set({ removedAt: 8 }).where(eq(projects.id, "q")).run();
-  expect(await get("?target=harness")).toEqual({
-    status: 200,
-    body: { lessons: [{ ...b, status: "dismissed", dismissedAt: 7 }] },
   });
 });
 

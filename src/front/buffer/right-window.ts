@@ -61,15 +61,11 @@ export class RightWindow {
     }
     const related = (view: RightView) =>
       !transient(view) &&
-      !(kind === "issue" && isFileTree(view)) &&
       (!followsConversation(view) ||
-        ((kind === "conversation" ||
-          kind === "file" ||
-          (kind === "issue" && isSubagentRight(view))) &&
-          view.parent === target));
+        ((kind === "conversation" || kind === "file") && view.parent === target));
     this.stack = this.stack.filter(related);
     if (!this.current) return;
-    if (!related(this.current) || !["conversation", "issue", "file"].includes(kind)) {
+    if (!related(this.current) || !["conversation", "file"].includes(kind)) {
       this.close();
       return;
     }

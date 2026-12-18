@@ -5,99 +5,181 @@ import { cardItem, cardStatus, cardUrl, implementingWell } from "./inbox-board";
 import { fullMotion } from "../working-line";
 
 const now = 3_600_000;
-const issue = (patch: Partial<InboxCard>) =>
-  card({
-    key: "issue:i",
-    kind: "issue",
-    id: "i",
-    title: "#7 通知",
-    section: null,
-    reason: null,
-    status: "",
-    issue: { number: 7, state: "done", stopReason: null },
-    ...patch,
-  });
-const working = {
-  sign: "working" as const,
-  reason: "working" as const,
-  activity: {
-    stage: "implement" as const,
-    stageLabel: "実装",
-    stageStartedAt: now - 660_000,
-    lastAction: "Bash(npm test)",
-    lastActionAt: now,
-  },
+const activity = {
+  stage: "implement" as const,
+  stageLabel: "実装",
+  stageStartedAt: now - 660_000,
+  lastAction: "Bash(npm test)",
+  lastActionAt: now,
 };
+const env = (at = now) => ({
+  now: at,
+  showProject: true,
+  colorOf: () => "",
+  motion: fullMotion,
+  schedule: () => () => {},
+});
 
 describe("カードの状況の欄の文", () => {
+  const conversation = (patch: Partial<InboxCard> = {}) =>
+    card({
+      sign: "working",
+      section: "working",
+      reason: "working",
+      stage: null,
+      status: "",
+      ...patch,
+    });
+
   it.each<[string, ColumnName, Partial<InboxCard>, string]>([
-    ["完了は閉じてからの経過", "done", { sign: "done", closedAt: now - 7_200_000 }, "完了 2時間前"],
     [
-      "取り下げは閉じてからの経過",
-      "done",
-      { sign: "withdrawn", closedAt: now - 60_000 },
-      "取り下げ 1分前",
+      "応答の作業中は工程と経過と最後にしたこと",
+      "reply",
+      { reason: "working", status: "", activity },
+      "実装 11分 · Bash(npm test)",
     ],
     [
-      "下書きは最後の更新からの経過",
-      "draft",
-      { sign: "draft", lastActivityAt: now - 1_000 },
-      "下書き · 1秒前",
+      "設計の作業中は工程と経過と最後にしたこと",
+      "design",
+      { reason: "working", status: "", activity },
+      "実装 11分 · Bash(npm test)",
     ],
-    ["進捗の無い実装中は工程と経過だけ", "implementing", working, "実装 11分"],
     [
-      "作業中でない実装中は状況の文",
-      "implementing",
-      { sign: "waiting", status: "開始を待っています" },
-      "開始を待っています",
+      "作業中でない応答のカードは状況の文",
+      "reply",
+      {
+        sign: "waiting",
+        reason: "background_finished",
+        status: "裏の作業が終わり、続きを進めています",
+        activity,
+      },
+      "裏の作業が終わり、続きを進めています",
+    ],
+    [
+      "要対応のカードは状況の文",
+      "urgent",
+      { sign: "instruction", reason: "turn_ended", status: "CI の失敗を直します", activity },
+      "CI の失敗を直します",
     ],
     [
       "スレッドの回答は前置きを付ける",
-      "waiting",
-      { status: "実装の空きを待つ", threadAnswers: 2 },
+      "reply",
+      {
+        sign: "waiting",
+        reason: "background_waiting",
+        status: "実装の空きを待つ",
+        threadAnswers: 2,
+      },
       "スレッドの回答 2 件 · 実装の空きを待つ",
     ],
+    [
+      "PR の待ちのカードは PR の段階の行",
+      "pr",
+      { sign: "waiting", reason: "pr_waiting", status: "", pullRequests: "PR #12 · CI の実行中" },
+      "PR #12 · CI の実行中",
+    ],
+    [
+      "PR の作業中のカードは工程と経過と最後にしたこと",
+      "pr",
+      {
+        sign: "working",
+        reason: "working",
+        status: "",
+        activity: { ...activity, stage: "pr", stageLabel: "PR" },
+      },
+      "PR 11分 · Bash(npm test)",
+    ],
+    [
+      "PR の作業中でないカードは状況の文",
+      "pr",
+      {
+        sign: "working",
+        reason: "background_waiting",
+        status: "裏の作業を待っています: サブエージェント 1 体",
+        pullRequests: "PR #12 · CI の実行中",
+        activity,
+      },
+      "裏の作業を待っています: サブエージェント 1 体",
+    ],
+    [
+      "実装のカードは進行中のタスクの題名",
+      "implement",
+      { reason: "working", tree: { task: "レビューと修正", startedAt: now - 111 * 60_000 } },
+      "レビューと修正",
+    ],
+    [
+      "進捗の無い実装中のカードは工程と経過",
+      "implement",
+      { reason: "working", status: "", activity },
+      "実装 11分",
+    ],
+    [
+      "完了のカードは閉じてからの経過",
+      "done",
+      { sign: "done", section: null, reason: null, closedAt: now - 7_200_000 },
+      "完了 2時間前",
+    ],
+    [
+      "merge 済みで閉じていない完了のカードは merge してからの経過",
+      "done",
+      {
+        sign: "done",
+        section: null,
+        reason: null,
+        closedAt: null,
+        mergedAt: now - 60_000,
+        pullRequests: "PR #12 · merge 済み",
+      },
+      "merge 済み 1分前",
+    ],
   ])("%s", (_, column, patch, expected) => {
-    expect(cardStatus(issue(patch), column, now)).toBe(expected);
+    expect(cardStatus(conversation(patch), column, now)).toBe(expected);
   });
 });
 
 describe("カードの開く先", () => {
-  it.each<[string, ColumnName, Partial<InboxCard>, string]>([
-    ["下書きは作成・編集の画面", "draft", { sign: "draft" }, "/issues/i/edit"],
-    ["待ちの issue は issue の画面", "prepare", { sign: "waiting" }, "/issues/i"],
-  ])("%s", (_, column, patch, expected) => {
-    expect(cardUrl(issue(patch), column)).toBe(expected);
-  });
-  it("完了のカラムの閉じた会話は、末尾を付けずに会話を開く", () => {
-    expect(
-      cardUrl(card({ sign: "done", section: null, reason: null, closedAt: now }), "done"),
-    ).toBe("/conversations/c");
+  it.each<[string, Partial<InboxCard>, string]>([
+    ["待ちのカードは末尾を付けずに会話を開く", { sign: "waiting" }, "/conversations/c"],
+    ["作業中のカードは末尾を付けて会話を開く", { sign: "working" }, "/conversations/c?tail=1"],
+    [
+      "完了のカラムの閉じた会話は末尾を付けずに会話を開く",
+      { sign: "done", section: null, reason: null, closedAt: now },
+      "/conversations/c",
+    ],
+  ])("%s", (_, patch, expected) => {
+    expect(cardUrl(card(patch))).toBe(expected);
   });
 });
 
 describe("（US-078）実装中のカードの状況の欄", () => {
   const later = 10 * 3_600_000;
   const implementing = (patch: Partial<InboxCard>) =>
-    issue({
+    card({
       sign: "working",
       section: "working",
       reason: "working",
-      activity: { ...working.activity, stageStartedAt: later - 660_000 },
+      status: "",
+      activity: { ...activity, stageStartedAt: later - 660_000 },
       progress: 53.846,
       tree: { task: "レビューと修正", startedAt: later - 111 * 60_000 },
-      issue: { number: 7, state: "implementing", stopReason: null },
       ...patch,
     });
-  const waiting = (alive: boolean): Partial<InboxCard> => ({
-    reason: "background_waiting",
-    status: alive
-      ? "裏の作業を待っています: サブエージェント 1 体"
-      : "裏の作業が反応しません: サブエージェント 1 体",
-    waitingAlive: alive,
+  const backgroundWaiting = (status = "裏の作業を待っています: サブエージェント 1 体") => ({
+    reason: "background_waiting" as const,
+    status,
   });
 
   it.each<[string, Partial<InboxCard>, ReturnType<typeof implementingWell>]>([
+    [
+      "作業中で進行中のタスクがあれば、文をその題名にし、補足を最後にしたことにする",
+      {},
+      {
+        sentence: "レビューと修正",
+        progress: "53.85% · 1時間51分",
+        foot: "Bash(npm test)",
+        footTone: "tool",
+      },
+    ],
     [
       "作業中で進行中のタスクが無ければ、文を工程と工程の経過にする",
       { tree: { task: null, startedAt: later - 111 * 60_000 } },
@@ -109,18 +191,38 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "反応しない裏の作業だけが残る issue は、補足を wait の色で出す",
-      waiting(false),
+      "木が無い作業中のカードは、文を工程と工程の経過にし、進捗の行を出さない",
+      { progress: null, tree: null },
+      {
+        sentence: "実装 11分",
+        progress: null,
+        foot: "Bash(npm test)",
+        footTone: "tool",
+      },
+    ],
+    [
+      "裏の作業を待ち、進行中のタスクがあれば、文を working と同じくその題名にする",
+      { ...backgroundWaiting(), tree: { task: "レビューと修正", startedAt: later - 111 * 60_000 } },
       {
         sentence: "レビューと修正",
         progress: "53.85% · 1時間51分",
-        foot: "裏の作業が反応しません: サブエージェント 1 体",
-        footTone: "wait",
+        foot: "裏の作業を待っています: サブエージェント 1 体",
+        footTone: "muted",
+      },
+    ],
+    [
+      "裏の作業を待ち、進行中のタスクが無ければ、文を工程と工程の経過にする",
+      { ...backgroundWaiting(), tree: { task: null, startedAt: later - 111 * 60_000 } },
+      {
+        sentence: "実装 11分",
+        progress: "53.85% · 1時間51分",
+        foot: "裏の作業を待っています: サブエージェント 1 体",
+        footTone: "muted",
       },
     ],
     [
       "裏の作業を待つカードで木が無ければ、文を工程と工程の経過にし、進捗の行を出さない",
-      { ...waiting(true), progress: null, tree: null },
+      { ...backgroundWaiting(), progress: null, tree: null },
       {
         sentence: "実装 11分",
         progress: null,
@@ -129,10 +231,14 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "開始を待つカードは、木に進行中のタスクがあっても文を状況の文にし、進捗の行は出し、補足は出さない",
-      { sign: "waiting", reason: "flow_waiting", activity: null, status: "開始を待っています" },
+      "裏の作業が終わったカードは、文を状況の文にし、進捗の行は出し、補足は出さない",
       {
-        sentence: "開始を待っています",
+        sign: "working",
+        reason: "background_finished",
+        status: "裏の作業が終わり、続きを進めています",
+      },
+      {
+        sentence: "裏の作業が終わり、続きを進めています",
         progress: "53.85% · 1時間51分",
         foot: "",
         footTone: "muted",
@@ -149,7 +255,6 @@ describe("（US-078）実装中のカードの状況の欄", () => {
 
   it("PR の段階の会話のカードは、待ちの記号なら文を、作業中の記号なら補足を PR の段階の行にする", () => {
     const prWaiting = card({
-      kind: "conversation",
       key: "conversation:c",
       id: "c",
       title: "会話: PR の確認",
@@ -158,33 +263,24 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       reason: "pr_waiting",
       status: "状況の文は使わない",
       pullRequests: "PR #12 · CI の実行中",
-      issue: null,
     });
-    expect(
-      cardItem(prWaiting, "implementing", {
-        now: later,
-        showProject: true,
-        colorOf: () => "",
-        motion: fullMotion,
-        schedule: () => () => {},
-      }).copy,
-    ).toBe("会話: PR の確認\nPR #12 · CI の実行中");
+    expect(cardItem(prWaiting, "pr", env(later)).copy).toBe(
+      "会話: PR の確認\nPR #12 · CI の実行中",
+    );
     const prWorking = card({
       ...prWaiting,
       sign: "working",
-      section: "working",
       reason: "working",
       activity: {
-        ...working.activity,
+        ...activity,
         stage: "pr",
         stageLabel: "PR",
         stageStartedAt: later - 660_000,
       },
     });
-    expect(implementingWell(prWorking, later)).toMatchObject({
-      sentence: "PR 11分",
-      foot: "PR #12 · CI の実行中",
-    });
+    expect(cardItem(prWorking, "pr", env(later)).copy).toBe(
+      "会話: PR の確認\nPR 11分 · Bash(npm test)\nPR #12 · CI の実行中",
+    );
   });
 
   it("要対応のカードは、PR の段階の行を先頭に、記号の語・止まっている工程・経過を続けて補足にする", () => {
@@ -197,15 +293,9 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       pullRequests: "PR #12 · CI の失敗",
       lastActivityAt: later - 60_000,
     });
-    expect(
-      cardItem(urgent, "urgent", {
-        now: later,
-        showProject: true,
-        colorOf: () => "",
-        motion: fullMotion,
-        schedule: () => () => {},
-      }).copy,
-    ).toBe("会話: 予約 API の壁打ち\nCI の失敗を直します\nPR #12 · CI の失敗 指示待ち PR 1分前");
+    expect(cardItem(urgent, "urgent", env(later)).copy).toBe(
+      "会話: 予約 API の壁打ち\nCI の失敗を直します\nPR #12 · CI の失敗 指示待ち PR 1分前",
+    );
   });
 
   it("PR を残したまま閉じた会話の完了のカードは、PR の段階の行と PR を残して閉じた会話を補足にする", () => {
@@ -214,17 +304,12 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       section: null,
       reason: null,
       closedAt: later - 60_000,
+      status: "PR を残して閉じた会話",
       pullRequests: "PR #12 · merge 待ち",
     });
-    expect(
-      cardItem(closedWithPullRequest, "done", {
-        now: later,
-        showProject: true,
-        colorOf: () => "",
-        motion: fullMotion,
-        schedule: () => () => {},
-      }).copy,
-    ).toBe("会話: 予約 API の壁打ち\n完了 1分前\nPR #12 · merge 待ち PR を残して閉じた会話");
+    expect(cardItem(closedWithPullRequest, "done", env(later)).copy).toBe(
+      "会話: 予約 API の壁打ち\n完了 1分前\nPR #12 · merge 待ち\nPR を残して閉じた会話",
+    );
   });
 
   it("PR がすべて merge された閉じていない会話は、完了のカラムで merge 済みと経過を出す", () => {
@@ -245,14 +330,10 @@ describe("（US-078）実装中のカードの状況の欄", () => {
   });
 
   it("yy で写す文は、題名・文・進捗の行・補足を改行でつなぐ", () => {
-    const item = cardItem(implementing({}), "implementing", {
-      now: later,
-      showProject: true,
-      colorOf: () => "",
-      motion: fullMotion,
-      schedule: () => () => {},
-    });
+    const item = cardItem(implementing({}), "implement", env(later));
 
-    expect(item.copy).toBe("#7 通知\nレビューと修正\n53.85% · 1時間51分\nBash(npm test)");
+    expect(item.copy).toBe(
+      "会話: 予約 API の壁打ち\nレビューと修正\n53.85% · 1時間51分\nBash(npm test)",
+    );
   });
 });

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { issueStateSchema, issueStopReasonSchema } from "../issue/state";
 import { progressResponseSchema } from "../progress/schema";
 import { agentSchema } from "../agent";
 
@@ -10,24 +9,18 @@ export const reasonSchema = z.enum([
   "permission",
   "failed",
   "usage_limited",
+  "usage_limit",
   "turn_ended",
   "stopped_by_user",
   "restarted",
   "thread",
-  "design_review",
-  "flow_waiting",
   "background_waiting",
   "background_finished",
-  "usage_limit",
-  "ci_failed",
-  "merge_confirm",
-  "dependency_withdrawn",
   "pr_waiting",
 ]);
 const projectSchema = z.strictObject({ id: z.string(), name: z.string() });
 export const inboxRowSchema = z.strictObject({
   key: z.string(),
-  kind: z.enum(["issue", "conversation"]),
   id: z.string(),
   project: projectSchema,
   title: z.string(),
@@ -36,43 +29,17 @@ export const inboxRowSchema = z.strictObject({
   status: z.string(),
   notice: z.string(),
   unread: z.boolean(),
-  priority: z.enum(["high", "medium", "low"]).nullable(),
   lastActivityAt: z.number(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
-  waitingAlive: z.boolean().nullable(),
   pullRequests: z.string().nullable(),
   mergedAt: z.number().nullable(),
-  issue: z
-    .strictObject({
-      number: z.number(),
-      state: issueStateSchema,
-      stopReason: issueStopReasonSchema.nullable(),
-    })
-    .nullable(),
 });
-export const columnNames = [
-  "draft",
-  "urgent",
-  "reply",
-  "prepare",
-  "waiting",
-  "implementing",
-  "done",
-] as const;
-export const signNames = [
-  "decision",
-  "instruction",
-  "working",
-  "waiting",
-  "done",
-  "withdrawn",
-  "draft",
-] as const;
+export const columnNames = ["urgent", "reply", "design", "implement", "pr", "done"] as const;
+export const signNames = ["decision", "instruction", "working", "waiting", "done"] as const;
 const signSchema = z.enum(signNames);
 export const inboxCardSchema = z.strictObject({
   key: z.string(),
-  kind: z.enum(["issue", "conversation"]),
   id: z.string(),
   project: projectSchema,
   title: z.string(),
@@ -84,7 +51,6 @@ export const inboxCardSchema = z.strictObject({
   stage: z.string().nullable(),
   pullRequests: z.string().nullable(),
   unread: z.boolean(),
-  priority: z.enum(["high", "medium", "low"]).nullable(),
   lastActivityAt: z.number(),
   closedAt: z.number().nullable(),
   mergedAt: z.number().nullable(),
@@ -94,10 +60,6 @@ export const inboxCardSchema = z.strictObject({
   tree: z
     .strictObject({ task: z.string().nullable(), startedAt: z.number().nullable() })
     .nullable(),
-  waitingAlive: inboxRowSchema.shape.waitingAlive,
-  children: z.strictObject({ closed: z.number(), total: z.number() }).nullable(),
-  keptWorktree: z.strictObject({ id: z.string(), path: z.string() }).nullable(),
-  issue: inboxRowSchema.shape.issue,
 });
 export const inboxResponseSchema = z.strictObject({
   columns: z.array(
@@ -113,33 +75,21 @@ export const projectsResponseSchema = z.strictObject({
   urgent: z.array(
     z.strictObject({
       key: z.string(),
-      kind: z.enum(["issue", "conversation"]),
       id: z.string(),
       project: projectSchema,
       title: z.string(),
       ...treeItem,
       lastActivityAt: z.number(),
-      issue: z.strictObject({ number: z.number(), state: issueStateSchema }).nullable(),
     }),
   ),
   projects: z.array(
     projectSchema.extend({
-      flowPaused: z.boolean(),
       counts: z.strictObject({
         decision: z.number(),
         instruction: z.number(),
         working: z.number(),
       }),
       conversations: z.array(z.strictObject({ id: z.string(), title: z.string(), ...treeItem })),
-      issues: z.array(
-        z.strictObject({
-          id: z.string(),
-          number: z.number(),
-          title: z.string(),
-          state: issueStateSchema,
-          ...treeItem,
-        }),
-      ),
       terminals: z.array(
         z.strictObject({ id: z.string(), worktreeId: z.string().nullable(), name: z.string() }),
       ),
@@ -175,10 +125,8 @@ export const switcherResponseSchema = z.strictObject({
       id: z.string(),
       name: z.string(),
       workspaceId: z.string(),
-      flowPaused: z.boolean(),
       counts: countsSchema,
       conversationCount: z.number(),
-      issueCount: z.number(),
     }),
   ),
   conversations: z.array(
@@ -186,14 +134,6 @@ export const switcherResponseSchema = z.strictObject({
       ...switcherTarget,
       worktreeName: z.string().nullable(),
       agent: agentSchema,
-    }),
-  ),
-  issues: z.array(
-    z.strictObject({
-      ...switcherTarget,
-      number: z.number(),
-      state: issueStateSchema,
-      priority: z.enum(["high", "medium", "low"]).nullable(),
     }),
   ),
 });

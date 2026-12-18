@@ -3,7 +3,6 @@ import { expect } from "vite-plus/test";
 import { receivedQuestions, type QuestionToolResult, type QuestionToolUse } from "./tool-questions";
 
 const text = fc.string({ minLength: 1, maxLength: 40 });
-const option = fc.string({ minLength: 0, maxLength: 20 });
 const toolUseId = fc.string({ minLength: 1, maxLength: 8 });
 
 const askDeveloper = fc.array(text, { minLength: 1, maxLength: 20 }).map((texts) => ({
@@ -15,32 +14,11 @@ const askDeveloper = fc.array(text, { minLength: 1, maxLength: 20 }).map((texts)
   },
   expected: texts,
 }));
-const needsHuman = fc
-  .array(fc.record({ text, options: fc.option(fc.array(option, { maxLength: 10 })) }), {
-    minLength: 1,
-    maxLength: 20,
-  })
-  .map((questions) => ({
-    name: "mcp__sukuna__report_needs_human",
-    input: {
-      number: 42,
-      summary: "",
-      questions: questions.map(({ text, options }) =>
-        options === null ? { text } : { text, options },
-      ),
-    },
-    expected: questions.map(({ text, options }) =>
-      options?.length ? [text, "", ...options.map((value) => `- ${value}`)].join("\n") : text,
-    ),
-  }));
-
-const accepted = fc
-  .tuple(fc.oneof(askDeveloper, needsHuman), toolUseId)
-  .map(([{ name, input, expected }, id]) => ({
-    use: { tool_use_id: id, name, input, parent_tool_use_id: null } satisfies QuestionToolUse,
-    result: { tool_use_id: id, is_error: false } satisfies QuestionToolResult,
-    expected,
-  }));
+const accepted = fc.tuple(askDeveloper, toolUseId).map(([{ name, input, expected }, id]) => ({
+  use: { tool_use_id: id, name, input, parent_tool_use_id: null } satisfies QuestionToolUse,
+  result: { tool_use_id: id, is_error: false } satisfies QuestionToolResult,
+  expected,
+}));
 
 type Case = { use: QuestionToolUse; result: QuestionToolResult };
 const broken = fc.oneof(
@@ -49,7 +27,12 @@ const broken = fc.oneof(
     result: { tool_use_id: `${use.tool_use_id}${other}`, is_error: false },
   })),
   fc
-    .constantFrom("mcp__sukuna__issue_create", "ask_developer", "mcp__other__ask_developer", "Bash")
+    .constantFrom(
+      "mcp__sukuna__report_conversation_stage",
+      "ask_developer",
+      "mcp__other__ask_developer",
+      "Bash",
+    )
     .map((name) => ({ use, result }: Case) => ({ use: { ...use, name }, result })),
   toolUseId.map((parent) => ({ use, result }: Case) => ({
     use: { ...use, parent_tool_use_id: parent },

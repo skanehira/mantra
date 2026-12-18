@@ -150,11 +150,6 @@ export function createRestoreFiles(
               throw new Error("バックアップの整合性を確認できませんでした。");
             restored.pragma("journal_mode = DELETE");
             restored.exec("BEGIN IMMEDIATE");
-            restored
-              .prepare(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('flow_paused', 'true')",
-              )
-              .run();
             putRestoreStatus(restored, status);
             putRestoreGeneration(restored, request);
             restored.exec("COMMIT");

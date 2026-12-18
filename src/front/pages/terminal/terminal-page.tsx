@@ -65,7 +65,7 @@ export function createTerminalComposer(
   completion: ConversationCompletion,
   id: () => string,
 ) {
-  const missing = "送り先の会話がありません。会話か issue を開いてから押してください";
+  const missing = "送り先の会話がありません。会話を開いてから押してください";
   return async function compose(
     kind: StockItem["kind"],
     selected: TerminalQuoteText,
@@ -126,7 +126,7 @@ export function registerTerminalOpen(
           if (record) await controller.run("prompt.open");
           return;
         }
-        const found = await locate(route, "terminal");
+        const found = await locate(route);
         if (controller.screenOpening() !== opening) return;
         const input = {
           projectId: found?.projectId ?? null,

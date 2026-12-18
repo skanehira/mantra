@@ -17,16 +17,14 @@ function data(rows: InboxCard[]): ProjectsResponse {
   return {
     urgent: rows
       .filter((r) => r.section === "decision" || r.section === "instruction")
-      .map(({ key, kind, id, project, title, sign, unread, lastActivityAt, issue }) => ({
+      .map(({ key, id, project, title, sign, unread, lastActivityAt }) => ({
         key,
-        kind,
         id,
         project,
         title,
         sign,
         unread,
         lastActivityAt,
-        issue: issue === null ? null : { number: issue.number, state: issue.state },
       })),
     projects: [],
     homeTerminals: [],
@@ -110,10 +108,8 @@ it("未読の判断待ちと指示待ちだけをタイトルに数え、更新�
     projects: [
       {
         ...entries[0].project,
-        flowPaused: false,
         counts: { decision: 1, instruction: 2, working: 1 },
         conversations: entries.map(({ id, title, sign, unread }) => ({ id, title, sign, unread })),
-        issues: [],
         terminals: [],
       },
     ],

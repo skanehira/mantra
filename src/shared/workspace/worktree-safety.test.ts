@@ -8,33 +8,16 @@ import {
 
 const clean: WorktreeSafetyInput = {
   main: false,
-  origin: "user",
-  issue: null,
   conversations: [],
   locked: null,
   uncommittedCount: 0,
   uncommittedSample: [],
   unpushedCount: 0,
-  head: "abc",
-  mergedPrHeads: [],
 };
 
 describe("worktree を消す前の判定", () => {
   it.each<[Partial<WorktreeSafetyInput>, string, string, number, string[]]>([
-    [
-      { main: true, origin: "flow", issue: { number: 42, state: "ready" } },
-      "main",
-      "プロジェクトのディレクトリは消せません",
-      0,
-      [],
-    ],
-    [
-      { origin: "flow", issue: { number: 42, state: "ready" }, locked: "作業中" },
-      "flow",
-      "issue #42 の自動フローが使っています。issue が閉じると片付けられます",
-      0,
-      [],
-    ],
+    [{ main: true, locked: "作業中" }, "main", "プロジェクトのディレクトリは消せません", 0, []],
     ...["working", "waiting_answer", "waiting_permission"].map<
       [Partial<WorktreeSafetyInput>, string, string, number, string[]]
     >((runState) => [
@@ -73,56 +56,13 @@ describe("worktree を消す前の判定", () => {
   ])("安全でない材料 %j では最初の理由を返す", (patch, reason, message, count, sample) => {
     expect(worktreeSafety({ ...clean, ...patch })).toEqual({
       allowed: false,
-      unpushedCount: patch.unpushedCount ?? 0,
       conflict: { code: "conflict", message, details: { reason, count, sample } },
     });
   });
-  it.each([null])("閉じた issue %j と停止中の会話なら消せる", (issue) => {
+  it("停止中の会話なら消せる", () => {
     expect(
-      worktreeSafety({
-        ...clean,
-        origin: "flow",
-        issue,
-        conversations: [{ title: null, runState: "stopped" }],
-      }),
-    ).toEqual({ allowed: true, unpushedCount: 0, conflict: null });
-  });
-  it("issue のない worktree は PR の HEAD が一致しても未 push に数える", () => {
-    expect(worktreeSafety({ ...clean, unpushedCount: 1, mergedPrHeads: ["abc"] })).toEqual({
-      allowed: false,
-      unpushedCount: 1,
-      conflict: {
-        code: "conflict",
-        message: "未 push のコミットがあるため消していません",
-        details: { reason: "unpushed", count: 1, sample: [] },
-      },
-    });
-  });
-  it("issue の HEAD がどれかの merge 済み PR と一致すると未 push に数えない", () => {
-    expect(
-      worktreeSafety({
-        ...clean,
-        issue: { number: 42, state: "done" },
-        unpushedCount: 3,
-        mergedPrHeads: ["old", "abc"],
-      }),
-    ).toEqual({ allowed: true, unpushedCount: 0, conflict: null });
-    expect(
-      worktreeSafety({
-        ...clean,
-        issue: { number: 42, state: "done" },
-        unpushedCount: 3,
-        mergedPrHeads: ["old"],
-      }),
-    ).toEqual({
-      allowed: false,
-      unpushedCount: 3,
-      conflict: {
-        code: "conflict",
-        message: "未 push のコミットがあるため消していません",
-        details: { reason: "unpushed", count: 3, sample: [] },
-      },
-    });
+      worktreeSafety({ ...clean, conversations: [{ title: null, runState: "stopped" }] }),
+    ).toEqual({ allowed: true, conflict: null });
   });
 });
 
@@ -131,7 +71,6 @@ const removable: BranchRemovalInput = {
   tip: "tip",
   openedElsewhere: false,
   unpushedCount: 0,
-  publishedTips: [],
 };
 
 describe("worktree を消したあとにブランチを消すかの判定", () => {
@@ -148,8 +87,8 @@ describe("worktree を消したあとにブランチを消すかの判定", () =
       { action: "keep", message: "ほかの worktree で開いているため残しました" },
     ],
     [
-      "先端に未 push のコミットがあり、先端が merge 済みの PR の先頭でも承認した版でもなければ残す",
-      { unpushedCount: 1, publishedTips: ["other"] },
+      "先端に未 push のコミットがあれば残す",
+      { unpushedCount: 1 },
       { action: "keep", message: "未 push のコミットがあるため残しました" },
     ],
   ])("%s", (_name, patch, expected) => {

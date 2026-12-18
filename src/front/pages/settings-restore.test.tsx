@@ -14,7 +14,6 @@ const otherId = "22222222-2222-4222-8222-222222222222";
 function fixture(storage?: Storage, initialResult: RestoreLookup | null = { status: "pending" }) {
   let current: Settings = {
     keymap: { version: 1, entries: [] },
-    flowPaused: false,
     runningAiCount: 1,
     backup: {
       schedule: "03:00",
@@ -39,7 +38,6 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       enabled: true,
       personalRepository: "",
       personalPaths: "",
-      sukunaProject: null,
       state: {
         lastStartedAt: null,
         lastFinishedAt: null,

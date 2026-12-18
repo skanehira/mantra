@@ -25,29 +25,11 @@ const quoteOf = (kind: Quote["kind"], text: string): Quote => {
       };
     case "file":
       return { kind, mode: "line", text, path: "a.ts", start: position, end: position };
-    case "design_diff":
-      return { kind, mode: "line", text, path: "a.md", start: position, end: position };
-    case "pr_diff":
-      return {
-        kind,
-        mode: "line",
-        text,
-        path: "a.ts",
-        commit: "0".repeat(40),
-        start: { ...position, side: "new" },
-        end: { ...position, side: "new" },
-      };
     case "terminal":
       return { kind, mode: "line", text };
   }
 };
-const kind = fc.constantFrom<Quote["kind"]>(
-  "conversation",
-  "file",
-  "design_diff",
-  "pr_diff",
-  "terminal",
-);
+const kind = fc.constantFrom<Quote["kind"]>("conversation", "file", "terminal");
 const permutation = (length: number) =>
   fc.shuffledSubarray(
     Array.from({ length }, (_, index) => index),

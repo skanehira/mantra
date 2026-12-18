@@ -141,7 +141,7 @@ it("空文、文字数超過、読み取り範囲外の候補だけを捨て、�
 });
 
 it("長い会話は最初の発言と末尾を残し、省略を示して 20 万文字に収める", () => {
-  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat", issueTitle: null }, null, [
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, [
     { seq: 0, type: "user_message", payload: { origin: "flow", text: "自動指示" } },
     { seq: 1, type: "user_message", payload: { origin: "developer", text: "最初の発言" } },
     { seq: 2, type: "assistant_text", payload: { text: "中".repeat(200000) } },
@@ -154,7 +154,7 @@ it("長い会話は最初の発言と末尾を残し、省略を示して 20 万
 });
 
 it("長い実装会話の終盤で初めて指摘したときは、その前の報告も時系列に沿って一度ずつ残す", () => {
-  const prompt = extractionPrompt({ projectName: "在庫", kind: "impl", issueTitle: "実装" }, null, [
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "impl" }, null, [
     { seq: 1, type: "user_message", payload: { origin: "flow", text: "自動指示" } },
     { seq: 2, type: "assistant_text", payload: { text: "🐈".repeat(200000) } },
     { seq: 3, type: "assistant_text", payload: { text: "直しました" } },
@@ -172,7 +172,7 @@ it("長い実装会話の終盤で初めて指摘したときは、その前の�
 it("開発者の発言がない長い会話で、切り口が行番号の途中なら末尾の行に番号を一度だけ付ける", () => {
   const start = "（中略）\n12 assistant_text ";
   const last = "末".repeat(200000 - start.length - 3);
-  const prompt = extractionPrompt({ projectName: "在庫", kind: "impl", issueTitle: "実装" }, null, [
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "impl" }, null, [
     { seq: 12, type: "assistant_text", payload: { text: "省く行\n" + last } },
   ]);
   expect(prompt.split("会話の本文\n").at(-1)).toBe(start + last);
@@ -211,7 +211,7 @@ it("会話の本文に開発者の発言と sukuna が送った発言を、記�
     "question_rewrite",
   ];
   const prompt = extractionPrompt(
-    { projectName: "在庫", kind: "impl", issueTitle: "実装" },
+    { projectName: "在庫", kind: "impl" },
     null,
     inputs.map((origin, i) => ({
       seq: i + 1,
@@ -280,7 +280,7 @@ it("プロジェクトをまたいだ操作でも、渡していない候補の 
 
 it("sukuna が足した指示は、会話の本文の前に先頭の 50,000 文字までを渡す", () => {
   const prompt = extractionPrompt(
-    { projectName: "在庫", kind: "chat", issueTitle: null },
+    { projectName: "在庫", kind: "chat" },
     null,
     [],
     "指" + "a".repeat(50000),

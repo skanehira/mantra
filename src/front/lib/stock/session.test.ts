@@ -30,7 +30,6 @@ const saved: StockItem = {
   sentAt: null,
   sentSeq: null,
   thread: null,
-  githubCommentUrl: null,
 };
 const api = (): StockApi => {
   let items: StockItem[] = [];

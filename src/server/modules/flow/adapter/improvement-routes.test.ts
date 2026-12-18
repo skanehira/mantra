@@ -9,7 +9,6 @@ import {
 } from "../../../../shared/db/test-helpers";
 import {
   improvements,
-  issues,
   lessonCandidates,
   lessons,
   projects,
@@ -17,7 +16,7 @@ import {
 } from "../../../../shared/db/schema";
 import { FakeGit } from "../../../../test/fake-git";
 import { createImprovementReader } from "./improvement-read-repository";
-import { newIssue } from "../../../../shared/issue/rules";
+import type { DiffFile } from "../../../../shared/api/improvements";
 
 let home: string;
 let database: OpenedDatabase;
@@ -34,9 +33,8 @@ afterEach(() => {
   removeTempHome(home);
 });
 function app() {
-  const port = git.serverDesignPort();
-  const diff: Parameters<typeof createImprovementReader>[1] = (cwd, base, head) =>
-    port.diff(cwd, base, head);
+  const diff: Parameters<typeof createImprovementReader>[1] = async (cwd, base, head) =>
+    git.diffFiles(cwd, base, head) as unknown as DiffFile[] | null;
   return createApp({
     build: "test",
     improvements: {
@@ -52,7 +50,6 @@ async function request(path: string, init?: RequestInit) {
 
 const row = {
   lessonId: "L",
-  revertsId: null,
   kind: "add",
   target: "project",
   projectId: "p",
@@ -72,7 +69,6 @@ const row = {
   revisionNote: null,
   replacedBy: null,
   error: null,
-  watchResult: null,
   updatedAt: 1,
 } as const;
 function seed() {
@@ -130,26 +126,22 @@ const item = (id: string, state: string, createdAt: number, extra = {}) => ({
   defaultBranch: "main",
   headCommit: "",
   lessonStatement: "範囲を確かめる",
-  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state,
   error: null,
-  revertError: null,
   regenerating: false,
   createdAt,
   ...extra,
 });
 
-it("既定の一覧は、レビュー待ちと反映の失敗を先に作った時刻の新しい順で並べ、戻す案を作れなかった反映済みも含める", async () => {
+it("既定の一覧は、レビュー待ちと反映の失敗を先に作った時刻の新しい順で並べる", async () => {
   seed();
-  const revertError = { judgedAt: 1, worsened: [], revertError: "当てられない", note: null };
   const values = [
     ["open-old", "open", 10, {}],
     ["applying", "applying", 40, {}],
     ["failed", "failed", 20, { error: "反映できませんでした: 衝突" }],
     ["applied", "applied", 50, {}],
-    ["watched", "applied", 30, { watchResult: revertError }],
     ["rejected", "rejected", 60, {}],
   ] as const;
   for (const [id, state, createdAt, extra] of values)
@@ -164,7 +156,6 @@ it("既定の一覧は、レビュー待ちと反映の失敗を先に作った�
         item("failed", "failed", 20, { error: "反映できませんでした: 衝突" }),
         item("open-old", "open", 10),
         item("applying", "applying", 40),
-        item("watched", "applied", 30, { revertError: "当てられない" }),
       ],
     },
   });
@@ -172,14 +163,14 @@ it("既定の一覧は、レビュー待ちと反映の失敗を先に作った�
     (await request("/improvements?state=applied")).body.improvements.map(
       (i: { id: string }) => i.id,
     ),
-  ).toEqual(["applied", "watched"]);
+  ).toEqual(["applied"]);
   expect(await request("/improvements?state=foo")).toEqual({
     status: 400,
     body: { error: { code: "invalid_input", message: "改善案の状態を確認してください。" } },
   });
 });
 
-it("改善案の詳細は、教訓と手元の clone の差分、戻す元を返し、反映済みは反映したコミットの差分を返す", async () => {
+it("改善案の詳細は、教訓と手元の clone の差分を返し、反映済みは反映したコミットの差分を返す", async () => {
   seed();
   const base = git.init(home, { files: { "a.md": "一\n" } });
   const head = git.commitObject(base, "改善", { "a.md": "一\n二\n" });
@@ -191,15 +182,7 @@ it("改善案の詳細は、教訓と手元の clone の差分、戻す元を返
     .run();
   database.db
     .insert(improvements)
-    .values({
-      ...values,
-      id: "r",
-      kind: "revert",
-      revertsId: "i",
-      state: "applied",
-      appliedCommit: applied,
-      createdAt: 2,
-    })
+    .values({ ...values, id: "r", state: "applied", appliedCommit: applied, createdAt: 2 })
     .run();
   const detail = (await request("/improvements/i")).body;
   expect([detail.repository, detail.headCommit, detail.lesson.id, detail.files]).toEqual([
@@ -226,11 +209,8 @@ it("改善案の詳細は、教訓と手元の clone の差分、戻す元を返
       },
     ],
   ]);
-  const revert = (await request("/improvements/r")).body;
-  expect([revert.reverts, revert.files.map((file: { path: string }) => file.path)]).toEqual([
-    { id: "i", title: "題" },
-    ["b.md"],
-  ]);
+  const reflected = (await request("/improvements/r")).body;
+  expect(reflected.files.map((file: { path: string }) => file.path)).toEqual(["b.md"]);
   expect(await request("/improvements/none")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
@@ -273,10 +253,21 @@ it("反映の要求は、改善案と本文をそのままランナーの口へ�
   expect(forward.mock.calls).toEqual([
     ["POST", "/improvements/a%2Fb/apply", { headCommit: "abc" }],
   ]);
+  expect(
+    await request("/improvements/a/regenerate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "直す" }),
+    }),
+  ).toEqual({ status: 202, body: { state: "applying" } });
+  expect(forward.mock.calls.at(-1)).toEqual([
+    "POST",
+    "/improvements/a/regenerate",
+    { note: "直す" },
+  ]);
 });
 
 it.each([
-  ["作り直し", "/improvements/i/regenerate", { note: "例を足して" }, {}, 202],
   ["今すぐまとめる", "/improvements/round", undefined, {}, 202],
   [
     "まとめた反映",
@@ -321,18 +312,17 @@ it("却下の要求は、理由を確かめてからランナーの口へ渡し�
 });
 
 it.each([
-  ["add", { reason: "置き場所が違う" }, 200, { reason: "置き場所が違う" }],
-  ["add", { reason: null }, 400, null],
-  ["add", { reason: "あ".repeat(501) }, 400, null],
-  ["revert", { reason: null }, 200, { reason: null }],
-  ["criteria", { reason: "  " }, 200, { reason: null }],
+  [{ reason: "置き場所が違う" }, 200, { reason: "置き場所が違う" }],
+  [{ reason: null }, 400, null],
+  [{ reason: "  " }, 400, null],
+  [{ reason: "あ".repeat(501) }, 400, null],
 ] as const)(
-  "%s の改善案の却下の理由 %j は、ステータス %i で、ランナーの口へ %j を渡す",
-  async (kind, body, status, forwarded) => {
+  "改善案の却下の理由 %j は、ステータス %i で、ランナーの口へ %j を渡す",
+  async (body, status, forwarded) => {
     seed();
     database.db
       .insert(improvements)
-      .values({ ...row, id: "i", kind, state: "open", createdAt: 1 })
+      .values({ ...row, id: "i", state: "open", createdAt: 1 })
       .run();
     if (forwarded)
       forward.mockResolvedValueOnce(Response.json({ state: "rejected" }, { status: 200 }));
@@ -359,115 +349,6 @@ it("無い改善案の却下は、理由を確かめる前に 404 を返す", as
     status: 404,
     body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
   });
-});
-
-it("基準を直す案の詳細は、教訓を null にし、使った判断の記録を新しい順に返し、件数と sukuna のプロジェクトを出す", async () => {
-  seed();
-  database.db
-    .insert(projects)
-    .values({ workspaceId: "w", id: "s", name: "sukuna", path: `${home}/s`, defaultBranch: "main" })
-    .run();
-  database.db.insert(settings).values({ key: "sukuna_project", value: "s" }).run();
-  const sukuna = {
-    ...row,
-    lessonId: null,
-    target: "sukuna",
-    projectId: null,
-    repositoryPath: null,
-    defaultBranch: null,
-    branch: null,
-    baseCommit: null,
-    headCommit: null,
-  } as const;
-  database.db
-    .insert(improvements)
-    .values([
-      {
-        ...sukuna,
-        id: "c",
-        kind: "criteria",
-        stage: "propose",
-        issueKind: "enhancement",
-        issueBody: "## いま困っていること",
-        state: "open",
-        createdAt: 9,
-      },
-      {
-        ...row,
-        id: "old",
-        state: "rejected",
-        rejectedBy: "developer",
-        rejectReason: "置き場所が違う",
-        criteriaId: "c",
-        createdAt: 1,
-        updatedAt: 2,
-      },
-      {
-        ...row,
-        id: "new",
-        state: "superseded",
-        revisionNote: "1 か所にまとめる",
-        criteriaId: "c",
-        createdAt: 1,
-        updatedAt: 3,
-      },
-      {
-        ...row,
-        id: "excluded",
-        state: "rejected",
-        rejectedBy: "ai",
-        rejectCategory: "rule_exists",
-        rejectReason: "同じ規則がもうある",
-        criteriaId: "c",
-        createdAt: 1,
-        updatedAt: 4,
-      },
-    ])
-    .run();
-  const { body } = await request("/improvements/c");
-  expect([
-    body.lesson,
-    body.lessonStatement,
-    body.stage,
-    body.evidenceCount,
-    body.repository,
-    body.sukunaProject,
-    body.issueDraft,
-    body.files,
-    body.judgments,
-  ]).toEqual([
-    null,
-    null,
-    "propose",
-    3,
-    "sukuna",
-    { id: "s", name: "sukuna" },
-    { kind: "enhancement", body: "## いま困っていること" },
-    [],
-    [
-      {
-        improvementId: "excluded",
-        title: "題",
-        kind: "excluded",
-        category: "rule_exists",
-        note: "同じ規則がもうある",
-      },
-      {
-        improvementId: "new",
-        title: "題",
-        kind: "regenerated",
-        category: null,
-        note: "1 か所にまとめる",
-      },
-      {
-        improvementId: "old",
-        title: "題",
-        kind: "rejected",
-        category: null,
-        note: "置き場所が違う",
-      },
-    ],
-  ]);
 });
 
 it("重複で除外した改善案の詳細は、差分を求めずに、除外の理由と重複の相手を返す", async () => {
@@ -498,38 +379,5 @@ it("重複で除外した改善案の詳細は、差分を求めずに、除外�
     "ai",
     "duplicate",
     { id: "p", title: "相手" },
-  ]);
-});
-
-it("反映した issue の下書きの改善案の詳細は、作った issue の ID・プロジェクト・番号を返す", async () => {
-  seed();
-  database.db
-    .insert(issues)
-    .values({ ...newIssue("I", "p", 7, 1, false), state: "triage" })
-    .run();
-  database.db
-    .insert(improvements)
-    .values({
-      ...row,
-      id: "d",
-      target: "sukuna",
-      projectId: null,
-      repositoryPath: null,
-      defaultBranch: null,
-      branch: null,
-      baseCommit: null,
-      headCommit: null,
-      issueKind: "bug",
-      issueBody: "本文",
-      issueId: "I",
-      state: "applied",
-      createdAt: 1,
-    })
-    .run();
-  const { body } = await request("/improvements/d");
-  expect([body.createdIssue, body.sukunaProject, body.repository]).toEqual([
-    { id: "I", projectId: "p", number: 7 },
-    null,
-    null,
   ]);
 });

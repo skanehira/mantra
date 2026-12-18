@@ -43,14 +43,13 @@ it("並行する2会話の全ログに対象の会話とissueを載せる", asyn
         });
   try {
     const ids = await Promise.all(
-      ["issue-a", "issue-b"].map(
-        async (issueId) =>
+      ["会話 A", "会話 B"].map(
+        async (title) =>
           (
             await app.runtime.start({
               projectId: "p",
-              issueId,
               kind: "chat",
-              title: "会話",
+              title,
               cwd: home,
               message: "limit",
             })
@@ -90,11 +89,8 @@ it("並行する2会話の全ログに対象の会話とissueを載せる", asyn
     await Promise.all(
       ids.map((id) => until(id, () => app.runtime.store.get(id)?.runState === "failed")),
     );
-    for (const [index, id] of ids.entries()) {
+    for (const id of ids) {
       const messages = entries.filter((entry) => entry.conversation_id === id);
-      expect(messages.every((entry) => entry.issue_id === ["issue-a", "issue-b"][index])).toBe(
-        true,
-      );
       expect([...new Set(messages.map((entry) => entry.message))].sort()).toEqual(
         [
           JSON.stringify({ rate_limit_info: { status: "rejected", resetsAt: 123 } }),
@@ -362,7 +358,6 @@ it("台本の text の段の usage を出力トークンの数として知らせ
     const id = (
       await app.runtime.start({
         projectId: "p",
-        issueId: null,
         kind: "chat",
         title: "会話",
         cwd: home,

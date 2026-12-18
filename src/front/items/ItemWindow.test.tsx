@@ -1,7 +1,5 @@
 import { paragraphParts } from "./markdown-paragraphs";
 import { timelineLines } from "../components/timeline-pane";
-import { prLines } from "../pages/issue/pr-lines";
-import { base } from "../pages/issue/pr.test-support";
 import { deferred } from "../deferred.test-support";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -452,7 +450,7 @@ describe("部品のウィンドウの Space の候補", () => {
     const { controller, window } = setup([text("一行目"), text("二行目")]);
     act(() => {
       register(controller, "stock.list");
-      register(controller, "stock.publish", ["list"]);
+      register(controller, "stock.send.all", ["list"]);
     });
     press(window, "V<Space>");
     expect(choices()).toBe("Spacel stock.lists +送るm ツリーを開く・閉じる");
@@ -1960,7 +1958,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
           <Frame title="設計" side="main">
             <ItemWindow
               side="main"
-              posKey="issue:design"
+              posKey="item:test"
               viewName={viewName}
               lines={next}
               initialPosition={options.initialPosition}
@@ -1979,30 +1977,6 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
     };
   }
 
-  it.each(["issue-design", "issue-diff"])(
-    "%s で v を押しても行単位の選択に入らず札は NORMAL のまま、V と Ctrl+v では VISUAL LINE になる",
-    (viewName) => {
-      const { window } = mountView(viewName, [text("一行目"), text("二行目")]);
-      const seen: (string | null | undefined)[] = [];
-
-      press(window, "vj");
-      seen.push(modeBadge(), visualTexts(window).join("|"));
-      press(window, "<Esc>ggVj");
-      seen.push(modeBadge(), visualTexts(window).join("|"));
-      press(window, "<Esc>gg<C-v>j");
-      seen.push(modeBadge(), visualTexts(window).join("|"));
-
-      expect(seen).toEqual([
-        "NORMAL",
-        "",
-        "VISUAL LINE",
-        "一行目|二行目",
-        "VISUAL LINE",
-        "一行目|二行目",
-      ]);
-    },
-  );
-
   it("ほかの表示では v で行単位の選択に入る", () => {
     const { window } = mountView("list", [text("一行目"), text("二行目")]);
 
@@ -2012,7 +1986,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
   });
 
   it("lineNumber を持つ行がある表示には行番号の桁が出て、lineNumber の無い行の桁は空く", () => {
-    const { window } = mountView("issue-diff", [
+    const { window } = mountView("list", [
       { kind: "heading", text: "a.ts  +1 −1" },
       { kind: "del", text: "old", lineNumber: 12 },
       { kind: "add", text: "new", lineNumber: 12 },
@@ -2036,8 +2010,8 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
   it("開く位置の指定付きで開くと、覚えた位置があっても指定の行に置かれ、同じ指定のまま行を取り直してもカーソルは動かない", () => {
     const controller = new BufferController();
     const lines = [text("a", "a"), text("b", "b"), text("c", "c"), text("d", "d")];
-    controller.positions.setPosition("issue:design", { line: 1, column: 0, topLine: 0, id: "b" });
-    const { window, rerender } = mountView("issue-design", lines, {
+    controller.positions.setPosition("item:test", { line: 1, column: 0, topLine: 0, id: "b" });
+    const { window, rerender } = mountView("list", lines, {
       controller,
       initialPosition: { line: 2 },
     });
@@ -2052,7 +2026,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
   it("行の下の画像は読み込めると onLoad を呼び、読み込めないと画像が消えて onError を呼ぶ", () => {
     const onLoad = vi.fn();
     const onError = vi.fn();
-    const { window } = mountView("issue-diff", [
+    const { window } = mountView("list", [
       {
         kind: "row",
         text: "https://example.test/a.png",
@@ -2231,46 +2205,6 @@ it("行指定は内側の節まで開き、かたまりの Enter はその行の
   await flush();
   expect(open).toHaveBeenCalledOnce();
   expect(screen.queryByText("内側")).toBeNull();
-});
-
-it("（US-033）証跡の開閉で文と画像が元の順に並び、閉じた画像をモーダルから外す", async () => {
-  const images = ["内", "外"].map((alt) => ({
-    alt,
-    url: "https://a.test/" + (alt === "内" ? "in" : "out") + ".png",
-  }));
-  const open = vi.fn();
-  const markdown =
-    "前\n<details>\n中\n![内](https://a.test/in.png)\n</details>\n後\n![外](https://a.test/out.png)";
-  const { window } = setup(
-    prLines(
-      { ...base, evidence: { images, markdown } },
-      {
-        github: true,
-        merged: false,
-        expanded: new Set(),
-        evidenceImages: { open, failed: () => false },
-      },
-    ),
-  );
-  const header = screen.getByRole("button", { name: "詳細" });
-  fireEvent.click(header);
-  expect(
-    itemRows(window)
-      .map((e) => e.textContent)
-      .filter((text) => ["前", "中", "後", ...images.map((i) => i.url)].includes(text!)),
-  ).toEqual(["前", "中", images[0].url, "後", images[1].url]);
-  const show = async () => {
-    fireEvent.mouseDown(screen.getByText(images[1].url));
-    press(window, "<CR>");
-    await flush();
-  };
-  await show();
-  fireEvent.click(header);
-  await show();
-  expect(open.mock.calls).toEqual([
-    [[images[0].url, images[1].url], 1],
-    [[images[1].url], 0],
-  ]);
 });
 
 describe("部品のウィンドウでの節の表示と移動", () => {
@@ -2491,54 +2425,6 @@ it("同じ一覧への再フォーカスなら回数を保ち、入力欄への�
   act(() => controller.closePrompt());
   press(window, "g");
   expect(cursorText(window)).toBe("末尾");
-});
-
-it("範囲選択の取り込みを変更すると旧キーと通常の開くは取り込まず、新キーと番号付き Enter は選択行を渡す", async () => {
-  const action = "github-import.selected";
-  const { controller, window } = setup([
-    { ...text("42"), action },
-    { ...text("43"), action },
-    { kind: "menu", text: "取り込む", action },
-  ]);
-  const run = vi.fn();
-  controller.options.keymap = {
-    load: async () => ({
-      version: 1,
-      entries: [
-        { context: "visual", keys: "<CR>", to: null },
-        { context: "visual", keys: "Q", to: { action } },
-        { context: "normal", keys: "<Leader>Q", to: { action: "open" } },
-      ],
-    }),
-    save: vi.fn(),
-    subscribe: () => () => {},
-  };
-  let stop!: () => void;
-  await act(async () => {
-    controller.actions.register({
-      name: action,
-      label: "取り込む",
-      where: "一覧",
-      group: "そのほか",
-      range: true,
-      run,
-    });
-    stop = controller.start();
-  });
-  press(window, "Vj<CR>");
-  expect(visualTexts(window)).toEqual(["42", "43"]);
-  press(window, "<Space>");
-  expect(controller.snapshot().prefixChoices.map(({ keys }) => keys)).not.toContain("<Space>Q");
-  press(window, "QQ");
-  await flush();
-  press(window, "Vk1<CR>");
-  await flush();
-  press(window, "<CR>");
-  await flush();
-  expect(
-    run.mock.calls.map(([ctx]) => ctx.selectedLines?.map((line: LineInfo) => line.text)),
-  ).toEqual([["42", "43"], ["42", "43"], undefined]);
-  stop();
 });
 
 it("処理中に番号と複数打で開こうとしたら、その番号だけを捨てて次の移動回数を使う", async () => {

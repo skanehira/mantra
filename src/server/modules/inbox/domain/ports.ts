@@ -2,14 +2,12 @@ import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { Result } from "neverthrow";
-import type { IssueState, IssueStopReason } from "../../../../shared/issue/state";
 import type { ProgressEvent } from "../../conversation/domain/progress-port";
 import type { Agent } from "../../../../shared/agent";
 export type InboxConversation = {
   id: string;
   projectId: string;
   kind: string;
-  issueId: string | null;
   parentConversationId: string | null;
   title: string | null;
   cwd: string;
@@ -45,30 +43,12 @@ export type InboxStageEvent = {
   stage: string;
   at: number;
 };
-export type InboxIssue = {
-  id: string;
-  projectId: string;
-  number: number;
-  title: string;
-  state: IssueState;
-  stopReason: IssueStopReason | null;
-  parentId: string | null;
-  priority: "high" | "medium" | "low" | null;
-  createdAt: number;
-  closedAt: number | null;
-  events: ProgressEvent[];
-};
 export type InboxProject = {
   id: string;
   name: string;
-  flowPaused: boolean;
-  autoStages: ("triage" | "design" | "impl")[];
   conversations: InboxConversation[];
-  issues: InboxIssue[];
-  dependencies: { issueId: string; dependsOnId: string }[];
-  worktrees: { id: string; path: string; removedAt: number | null }[];
 };
-export type InboxSnapshot = { projects: InboxProject[]; flowPaused: boolean };
+export type InboxSnapshot = { projects: InboxProject[] };
 export type InboxError = { code: "not_found" | "internal"; message: string };
 export type SwitcherSources = {
   snapshot: InboxSnapshot;

@@ -98,13 +98,13 @@ test.prop([stored], { numRuns: 300 })(
     };
     const readings = (conversation: InboxConversation) => {
       const within: InboxProject = { ...project, conversations: [conversation] };
-      const row = refreshRow(projectRelations(within), conversation, deps, false);
+      const row = refreshRow(projectRelations(within), conversation, deps);
       return {
         row,
         bases:
           row &&
           reasonSchema.options.map((reason) =>
-            notificationBasis({ ...row, reason, section: "decision" }, conversation, undefined),
+            notificationBasis({ ...row, reason, section: "decision" }, conversation),
           ),
       };
     };

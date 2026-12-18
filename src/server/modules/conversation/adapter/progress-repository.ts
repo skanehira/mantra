@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Result } from "neverthrow";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -6,8 +6,6 @@ import {
   conversationEvents,
   conversationPullRequests,
   conversationStageEvents,
-  issues,
-  issueEvents,
 } from "../../../../shared/db/schema";
 import { readTimeline, readTimelineSummaries } from "../../../../shared/progress/sqlite-timeline";
 import type { ProgressError, ProgressRepositoryPort } from "../domain/progress-port";
@@ -49,34 +47,6 @@ export function createProgressRepository(
           .map((event) => ({ stage: event.stage, at: event.at }));
         return { ...row, pullRequests, stageEvents };
       }, failure)(),
-    findIssue: (id) =>
-      Result.fromThrowable(
-        () => db.select().from(issues).where(eq(issues.id, id)).get() ?? null,
-        failure,
-      )(),
-    listIssueConversations: (issueId) =>
-      Result.fromThrowable(
-        () =>
-          db
-            .select()
-            .from(conversations)
-            .where(eq(conversations.issueId, issueId))
-            .orderBy(desc(conversations.id))
-            .all()
-            .map((row) => ({
-              id: row.id,
-              kind: row.kind,
-              sessionId: row.sessionId,
-              cwd: row.cwd,
-              runState: row.runState,
-              stage: row.stage,
-              stageChangedAt: row.stageChangedAt,
-              closedAt: row.closedAt,
-              pullRequests: [],
-              stageEvents: [],
-            })),
-        failure,
-      )(),
     conversationEvents: (id) =>
       Result.fromThrowable(
         () =>
@@ -97,17 +67,6 @@ export function createProgressRepository(
               summaries: (ids) => readTimelineSummaries(connection, ids),
             }),
           ),
-        failure,
-      )(),
-    issueEvents: (id) =>
-      Result.fromThrowable(
-        () =>
-          db
-            .select()
-            .from(issueEvents)
-            .where(eq(issueEvents.issueId, id))
-            .orderBy(asc(issueEvents.seq))
-            .all(),
         failure,
       )(),
   };

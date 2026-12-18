@@ -210,7 +210,6 @@ export function SettingsPage({
           personalRepository:
             key === "personalRepository" ? String(value).trim() : saved.personalRepository,
           personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
-          sukunaProject: key === "sukunaProject" ? String(value) || null : saved.sukunaProject,
         });
       }
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
@@ -247,11 +246,7 @@ export function SettingsPage({
         : `${formatTime(backup.lastAt)}、${days} 日分`;
   const run = (action: string) => {
     if (controller.busy("main")) return;
-    if (
-      action === openKeymapAction ||
-      action.startsWith("settings.project.github-import:") ||
-      action === "settings.project.usage"
-    )
+    if (action === openKeymapAction || action === "settings.project.usage")
       controller.pushJump("main", 0);
     void controller.runMenu("main", () => controller.run(action));
   };
@@ -267,21 +262,6 @@ export function SettingsPage({
         >
           {label}
         </button>
-      ),
-    };
-  }
-  function flow(label: string, paused: boolean, action: string) {
-    const operation = paused ? "再開する" : "一時停止する";
-    return {
-      label,
-      keywords: operation,
-      content: (
-        <div className="pr-control">
-          <span className={"pr-live" + (paused ? " off" : "")}>{paused ? "停止中" : "動作中"}</span>
-          <button type="button" className="pr-btn" data-focus={action} onClick={() => run(action)}>
-            {operation}
-          </button>
-        </div>
       ),
     };
   }
@@ -394,16 +374,7 @@ export function SettingsPage({
     ],
   };
   const global: Group[] = [
-    ...(projectSection
-      ? [
-          {
-            heading: "自動フロー",
-            description: "すべてのプロジェクトに適用します。",
-            rows: [flow("全プロジェクト", settings.flowPaused, projectSection.flowAction)],
-          },
-          aiGroup,
-        ]
-      : []),
+    ...(projectSection ? [aiGroup] : []),
     {
       heading: "ハーネス",
       description: "AI が使うスキルと作業手順を管理します。",
@@ -511,29 +482,11 @@ export function SettingsPage({
             emptyLabel: "リポジトリ全体",
           },
         },
-        typeof projectChoices === "string"
-          ? { label: "sukuna のプロジェクト", content: projectChoices }
-          : {
-              label: "sukuna のプロジェクト",
-              field: {
-                name: `${improvementPrefix}sukunaProject`,
-                label: "sukuna のプロジェクト",
-                type: "choice",
-                value: projectChoices.some(({ id }) => id === settings.improvement.sukunaProject)
-                  ? settings.improvement.sukunaProject!
-                  : "",
-                options: [
-                  { value: "", label: "選ばない" },
-                  ...projectChoices.map((project) => ({ value: project.id, label: project.name })),
-                ],
-                editable: true,
-              },
-            },
       ],
     },
     {
       heading: "バックアップ",
-      description: "issue や会話を過去の状態に戻せます。",
+      description: "会話を過去の状態に戻せます。",
       rows: [
         { label: "自動バックアップ", content: "毎日 " + backup.schedule },
         { label: "前回の保存", content: detail },
@@ -581,31 +534,13 @@ export function SettingsPage({
     ? [
         {
           heading: "AI の実行",
-          description: "次に開始または再開する会話と自動フローに適用します。",
+          description: "次に開始または再開する会話に適用します。",
           rows: ["agent", "apiProvider", "model", "permissionMode"].map(field),
-        },
-        {
-          heading: "自動フロー",
-          description: projectSection.project.name + " で AI に任せる段階を選びます。",
-          rows: [
-            flow(
-              "このプロジェクト",
-              projectSection.project.flowPaused,
-              projectSection.projectFlowAction!,
-            ),
-            field("autoStages"),
-            field("implConcurrency"),
-          ],
-        },
-        {
-          heading: "設計と merge",
-          description: "設計書の反映方法と、新しい issue の merge 前の確認を設定します。",
-          rows: ["designMergeMode", "confirmBeforeMergeDefault"].map(field),
         },
         {
           heading: "プロジェクト",
           description: "登録先とリポジトリの情報です。",
-          rows: ["name", "workspace", "path", "usesGithub", "defaultBranch"].map(field),
+          rows: ["name", "workspace", "path", "defaultBranch"].map(field),
         },
         { heading: "プロジェクトの管理", description: "", rows: management },
       ]

@@ -15,11 +15,10 @@ type Conversation = {
   id: string;
   agent: Agent;
   projectId: string;
-  issueId: string | null;
+  title: string | null;
   parentConversationId: string | null;
 };
 type Project = { id: string; name: string };
-type Issue = { id: string; projectId: string; number: number; title: string };
 type UsageEvent = {
   conversationId: string;
   createdAt: number;
@@ -30,7 +29,6 @@ type UsageEvent = {
 export type UsageRecords = {
   conversations: Conversation[];
   projects: Project[];
-  issues: Issue[];
   events: Iterable<UsageEvent>;
   calls: Iterable<{
     agent: Agent;
@@ -47,8 +45,7 @@ export type UsageRecords = {
 };
 type UsageGroup = {
   total: UsageTotals;
-  withoutIssue: UsageTotals;
-  issues: Map<string, UsageTotals>;
+  conversations: Map<string, UsageTotals>;
 };
 
 function emptyTotals(): UsageTotals {
@@ -152,7 +149,6 @@ export function summarizeUsage(
   const conversations = new Map(records.conversations.map((row) => [row.id, row]));
   const root = rootResolver(conversations);
   const projects = new Map(records.projects.map((project) => [project.id, project]));
-  const issues = new Map(records.issues.map((issue) => [issue.id, issue]));
   const groups = new Map<string, UsageGroup>();
   const agents = new Map(agentSchema.options.map((agent) => [agent, agentUsage(agent)]));
   for (const event of records.events) {
@@ -171,20 +167,13 @@ export function summarizeUsage(
     add(byAgent.total, tokens, cost, within5h);
     add(byAgent[kind], tokens, cost, within5h);
 
-    const group = groups.get(owner.projectId) ?? {
-      total: emptyTotals(),
-      withoutIssue: emptyTotals(),
-      issues: new Map(),
-    };
+    const group = groups.get(owner.projectId) ?? { total: emptyTotals(), conversations: new Map() };
     groups.set(owner.projectId, group);
 
     add(group.total, tokens, cost, within5h);
-    const issue = owner.issueId === null ? undefined : issues.get(owner.issueId);
-    if (issue?.projectId === owner.projectId) {
-      const totals = group.issues.get(issue.id) ?? emptyTotals();
-      add(totals, tokens, cost, within5h);
-      group.issues.set(issue.id, totals);
-    } else add(group.withoutIssue, tokens, cost, within5h);
+    const conversationTotals = group.conversations.get(owner.id) ?? emptyTotals();
+    add(conversationTotals, tokens, cost, within5h);
+    group.conversations.set(owner.id, conversationTotals);
   }
 
   for (const call of records.calls) {
@@ -242,14 +231,19 @@ export function summarizeUsage(
         projectId,
         name: projects.get(projectId)!.name,
         total: group.total,
-        withoutIssue: group.withoutIssue,
-        issues: [...group.issues]
+        conversations: [...group.conversations]
           .filter(([, totals]) => hasUsage(totals))
-          .map(([issueId, totals]) => {
-            const { number, title } = issues.get(issueId)!;
-            return { issueId, number, title, ...totals };
-          })
-          .sort((a, b) => b.tokens7d - a.tokens7d || a.number - b.number),
+          .map(([conversationId, totals]) => ({
+            conversationId,
+            title: conversations.get(conversationId)?.title ?? "",
+            ...totals,
+          }))
+          .sort(
+            (a, b) =>
+              b.tokens7d - a.tokens7d ||
+              a.title.localeCompare(b.title, "ja") ||
+              a.conversationId.localeCompare(b.conversationId),
+          ),
       }))
       .sort(
         (a, b) =>

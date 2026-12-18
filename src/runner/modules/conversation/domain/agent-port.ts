@@ -34,7 +34,7 @@ export type AppTool = {
   autoAllow?: boolean;
   handler(
     input: unknown,
-    ctx: { conversationId: string; projectId: string; issueId: string | null },
+    ctx: { conversationId: string; projectId: string },
   ): Promise<{ text: string; isError: boolean }>;
 };
 export type AgentHarness = { path: string; name: string; version: string | null };
@@ -56,7 +56,7 @@ export type OpenParams = {
     requestStarted(): void;
     toolFinished(tool: FinishedTool): string | undefined;
   };
-  context: { conversationId: string; projectId: string; issueId: string | null };
+  context: { conversationId: string; projectId: string };
   onQuestion(req: QuestionRequest): Promise<Record<string, string>>;
   onPermission(req: PermissionRequest): Promise<PermissionDecision>;
 };

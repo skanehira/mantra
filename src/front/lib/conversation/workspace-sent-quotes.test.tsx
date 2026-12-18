@@ -27,7 +27,6 @@ const snapshot: Snapshot = {
     projectName: "p",
     title: "決済",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -75,7 +74,6 @@ const sentItem = (id: string, quote: Quote, text: string, stale = false): StockI
   sentAt: 1,
   sentSeq: 2,
   thread: null,
-  githubCommentUrl: null,
 });
 const stockApi = (items: () => StockItem[]): StockApi => ({
   list: async () => items(),

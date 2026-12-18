@@ -25,7 +25,6 @@ import {
   type ImprovementsApi,
   type ImprovementsStore,
 } from "../../lib/improvements-api";
-import { routeUrl } from "../../lib/routes";
 import {
   confirmTransition,
   initialConfirm,
@@ -40,6 +39,7 @@ import {
 } from "./batch-apply-confirm";
 import { fileAnchor, ImprovementBody, toneClass } from "./improvement-detail";
 import { improvementWork } from "../../lib/improvement-work";
+import { routeUrl } from "../../lib/routes";
 import { WorkProgressBar } from "../../components/working-line";
 import type { ImprovementState } from "../../../shared/settings/improvement";
 
@@ -197,9 +197,6 @@ function Card({
               検証を緩める変更を含む
             </span>
           ) : null}
-          {item.kind === "revert" ? (
-            <span className="rounded border border-line px-1">反映を戻す案</span>
-          ) : null}
         </div>
       </button>
     </div>
@@ -241,7 +238,6 @@ function CheckBand({
               <li key={line}>{line}</li>
             ))}
           </ul>
-          {words.reverts ? <p className="text-[12px] leading-5">{words.reverts}</p> : null}
           {words.loosens ? (
             <p className="text-[12px] leading-5 font-bold text-wait">{words.loosens}</p>
           ) : null}
@@ -563,11 +559,6 @@ export function ImprovementsPage({ controller, store, api, formatTime, place, ch
   };
   const openConversation = (conversationId: string, seq: number) =>
     void controller.navigate(`/conversations/${encodeURIComponent(conversationId)}?seq=${seq}`);
-  const openIssue = (id: string) => void controller.navigate(routeUrl({ kind: "issue", id }));
-  const openIssueDraft = () =>
-    host.current
-      ?.querySelector<HTMLElement>("[data-issue-draft]")
-      ?.scrollIntoView({ block: "start" });
   const openFile = (path: string) =>
     host.current?.ownerDocument
       .getElementById(fileAnchor(path))
@@ -584,7 +575,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place, ch
       requestAnimationFrame(() =>
         host.current?.querySelector<HTMLButtonElement>(`[data-open-input="${kind}"]`)?.focus(),
       );
-    const reject = rejectInput(shown.kind);
+    const reject = rejectInput;
     controller.openPrompt({
       label: kind === "reject" ? "却下の理由" : "直す点を書いて作り直す",
       target:
@@ -609,9 +600,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, place, ch
   };
 
   const shownItem = (entry: ImprovementItem): ImprovementItem =>
-    detail?.id === entry.id
-      ? { ...entry, state: detail.state, error: detail.error, revertError: detail.revertError }
-      : entry;
+    detail?.id === entry.id ? { ...entry, state: detail.state, error: detail.error } : entry;
   const toggle = (id: string) => {
     const entry = items.find((candidate) => candidate.id === id);
     if (!entry || batch.kind === "sending" || !canCheck(shownItem(entry), operated(id))) return;
@@ -784,16 +773,14 @@ export function ImprovementsPage({ controller, store, api, formatTime, place, ch
           >
             却下する
           </button>
-          {detail.kind === "revert" ? null : (
-            <button
-              type="button"
-              className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
-              data-open-input="regenerate"
-              onClick={() => openInput("regenerate")}
-            >
-              直す点を書いて作り直す
-            </button>
-          )}
+          <button
+            type="button"
+            className="rounded border border-line bg-surface px-3 py-1 text-[13px]"
+            data-open-input="regenerate"
+            onClick={() => openInput("regenerate")}
+          >
+            直す点を書いて作り直す
+          </button>
         </div>
       )}
       {confirm.kind === "sending" ? null : (
@@ -911,8 +898,6 @@ export function ImprovementsPage({ controller, store, api, formatTime, place, ch
                 onOpenFile={openFile}
                 onCautions={openCautions}
                 onOpenImprovement={(id) => choose(id, true, true)}
-                onOpenIssue={openIssue}
-                onOpenIssueDraft={openIssueDraft}
               />
             </div>
           ) : entry?.kind === "error" ? (

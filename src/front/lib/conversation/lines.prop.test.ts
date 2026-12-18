@@ -23,7 +23,7 @@ test.prop([
       truncated: false,
     },
   };
-  expect(eventLines(event, "c1", "/project", null, true)).toEqual(
+  expect(eventLines(event, "c1", "/project", true)).toEqual(
     text.map((line, index) => ({
       kind: "add",
       text: `${index + 1} +${line}`,
@@ -66,7 +66,7 @@ test.prop([
     seq: 7,
     seqLine: index,
   }));
-  expect(eventLines(event, "c1", "/project", null, true)).toEqual(expected);
+  expect(eventLines(event, "c1", "/project", true)).toEqual(expected);
   const collapsed = eventLines(event, "c1", "/project");
   expect(collapsed.filter((line) => line.kind === "add")).toEqual(
     text.length > 25 ? expected.slice(0, 10) : expected,
@@ -96,7 +96,7 @@ test.prop([fc.array(row, { minLength: 1, maxLength: 20 })])(
   (rows) => {
     const shown = rows.flatMap((text, seqLine) => (text.trim() === "" ? [] : [{ text, seqLine }]));
     fc.pre(shown.length > 0);
-    const lines = eventLines(resultEvent(rows.join("\n")), "c1", "/project", null, true);
+    const lines = eventLines(resultEvent(rows.join("\n")), "c1", "/project", true);
     expect(lines.slice(1)).toEqual(
       shown.map(({ text, seqLine }, index) => ({
         kind: "tool",
@@ -156,11 +156,10 @@ test.prop([
       }),
       "c1",
       "/project",
-      null,
       true,
     );
     expect(lines.slice(1)).toEqual([
-      ...eventLines(resultEvent(text.join("\n")), "c1", "/project", null, true).slice(1),
+      ...eventLines(resultEvent(text.join("\n")), "c1", "/project", true).slice(1),
       ...images.map((id, index) => ({
         kind: "image",
         text: `     画像 ${index + 1} / ${images.length}`,

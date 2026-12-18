@@ -23,7 +23,6 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
     state: stock.state,
     sentAt: stock.sentAt,
     sentSeq: stock.sentSeq,
-    githubCommentUrl: stock.githubCommentUrl,
     thread:
       thread === null
         ? null

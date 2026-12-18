@@ -13,8 +13,8 @@ export const stockItemBody = (item: Pick<StockItem, "text">) => item.text || "�
 
 export const staleNotice = "箇所が古くなっています (保存した引用の文を出しています)";
 
-export function stockItemPosition(item: Pick<StockItem, "quote" | "githubCommentUrl">): string {
-  return quoteSummary(item.quote) + (item.githubCommentUrl ? "  GitHub に投稿済み" : "");
+export function stockItemPosition(item: Pick<StockItem, "quote">): string {
+  return quoteSummary(item.quote);
 }
 
 export function StockItemHead({ item, cursor = false }: { item: StockItem; cursor?: boolean }) {

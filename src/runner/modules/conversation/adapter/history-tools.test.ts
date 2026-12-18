@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { AppToolRegistry } from "../usecase/app-tool-registry";
 import { registerHistoryTools } from "./history-tools";
 
-const context = { conversationId: "chat", projectId: "p", issueId: null };
+const context = { conversationId: "chat", projectId: "p" };
 
 it("11 件目の一致があれば新しい 10 件と次の境界を返し、ちょうど 10 件なら重複なく最後まで読める", async () => {
   const messages = Array.from({ length: 11 }, (_, index) => ({

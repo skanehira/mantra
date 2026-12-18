@@ -12,13 +12,11 @@ import {
   conversations,
   completionUsage,
   conversationEvents,
-  issues,
   projects,
   workspaces,
   settings,
 } from "../../../../shared/db/schema";
 import { usageWindowsKeys } from "../../../../shared/status-line";
-import { newIssue } from "../../../../shared/issue/rules";
 import { createUsageDependencies } from "./usage-routes";
 
 import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
@@ -58,20 +56,15 @@ afterEach(() => {
   removeTempHome(home);
 });
 
-function seedConversation(
-  id: string,
-  parent: string | null = null,
-  issueId: string | null = null,
-  projectId = "p",
-) {
+function seedConversation(id: string, parent: string | null = null, projectId = "p") {
   database.db
     .insert(conversations)
     .values({
       id,
       projectId,
       kind: parent ? "thread" : "chat",
-      issueId,
       parentConversationId: parent,
+      title: id,
       cwd: home,
     })
     .run();
@@ -130,16 +123,12 @@ function conversationOnly(agent: string, totals: UsageTotals) {
   };
 }
 
-it("期間の境界にある番とスレッドを元のissueに数え、累計料金の差だけを集計する", async () => {
-  database.db
-    .insert(issues)
-    .values({ ...newIssue("i", "p", 7, 1, false), title: "在庫の整理" })
-    .run();
-  seedConversation("main", null, "i");
+it("期間の境界にある番とスレッドを元の会話に数え、累計料金の差だけを集計する", async () => {
+  seedConversation("main");
   seedConversation("thread", "main");
   seedConversation("nested", "thread");
   seedConversation("ordinary");
-  seedConversation("historical", null, null, "removed");
+  seedConversation("historical", null, "removed");
   turn("main", 1, now - 7 * 24 * hour - 1, 101, 4);
   turn("main", 2, now - 7 * 24 * hour, 4, 5);
   turn("main", 3, now - 5 * hour - 1, 8, 7);
@@ -160,17 +149,22 @@ it("期間の境界にある番とスレッドを元のissueに数え、累計�
           projectId: "p",
           name: "在庫",
           total: { tokens5h: 67, tokens7d: 91, costUsd7d: 10 },
-          issues: [
+          conversations: [
             {
-              issueId: "i",
-              number: 7,
-              title: "在庫の整理",
+              conversationId: "main",
+              title: "main",
               tokens5h: 59,
               tokens7d: 83,
               costUsd7d: 8,
             },
+            {
+              conversationId: "ordinary",
+              title: "ordinary",
+              tokens5h: 8,
+              tokens7d: 8,
+              costUsd7d: 2,
+            },
           ],
-          withoutIssue: { tokens5h: 8, tokens7d: 8, costUsd7d: 2 },
         },
       ],
     },
@@ -314,7 +308,14 @@ it("料金が null の番を挟むと、トークンには含め、料金の差�
       now,
       rateLimit: null,
       agents: [conversationOnly("claude", totals)],
-      projects: [{ projectId: "p", name: "在庫", total: totals, issues: [], withoutIssue: totals }],
+      projects: [
+        {
+          projectId: "p",
+          name: "在庫",
+          total: totals,
+          conversations: [{ conversationId: "main", title: "main", ...totals }],
+        },
+      ],
     },
   });
 });
@@ -403,11 +404,11 @@ it("利用量の読み取りは最上位の会話の所属で絞り、DeepSeek H
     .prepare("UPDATE projects SET workspace_id=? WHERE id='empty'")
     .run("01J00000000000000000000001");
   seedConversation("root");
-  seedConversation("thread", "root", null, "empty");
+  seedConversation("thread", "root", "empty");
   seedConversation("nested", "thread");
-  seedConversation("other", null, null, "empty");
+  seedConversation("other", null, "empty");
   seedConversation("otherThread", "other");
-  seedConversation("removed", null, null, "removed");
+  seedConversation("removed", null, "removed");
   database.sqlite.exec("UPDATE conversations SET agent='dsh' WHERE id='thread'");
   for (const id of ["nested", "otherThread", "removed"]) {
     turn(id, 1, now, 10, 2);
@@ -480,14 +481,10 @@ it("利用量の読み取りは最上位の会話の所属で絞り、DeepSeek H
   });
 });
 
-it("スレッドのサブエージェントを終了時刻で元の issue に加え、アプリの呼び出しはエージェントにだけ加える", async () => {
-  database.db
-    .insert(issues)
-    .values({ ...newIssue("i", "p", 8, 1, false), title: "出庫" })
-    .run();
-  seedConversation("root", null, "i");
+it("スレッドのサブエージェントを終了時刻で元の会話に加え、アプリの呼び出しはエージェントにだけ加える", async () => {
+  seedConversation("root");
   seedConversation("thread", "root");
-  seedConversation("elsewhere", null, null, "empty");
+  seedConversation("elsewhere", null, "empty");
   database.sqlite
     .prepare("UPDATE projects SET workspace_id=? WHERE id='empty'")
     .run("01J00000000000000000000001");
@@ -552,15 +549,14 @@ it("スレッドのサブエージェントを終了時刻で元の issue に加
         projectId: "p",
         name: "在庫",
         total: project,
-        issues: [{ issueId: "i", number: 8, title: "出庫", ...project }],
-        withoutIssue: unused,
+        conversations: [{ conversationId: "root", title: "root", ...project }],
       },
     ],
   });
 });
 
 it("会話のない呼び出しはすべてのときだけ用途別にまとめ、解除済みの会話はどちらでも数えない", async () => {
-  seedConversation("removed", null, null, "removed");
+  seedConversation("removed", null, "removed");
   database.db
     .insert(completionUsage)
     .values([
@@ -606,20 +602,13 @@ it("会話のない呼び出しはすべてのときだけ用途別にまとめ�
   });
 });
 
-it("料金が分かる番が 0 ドルでも同じ issue の料金に数え、利用量がすべて 0 の行は返さない", async () => {
-  database.db
-    .insert(issues)
-    .values([
-      { ...newIssue("i", "p", 1, 1, false), title: "出庫" },
-      { ...newIssue("j", "p", 2, 2, false), title: "棚卸" },
-    ])
-    .run();
-  seedConversation("codex", null, "i");
+it("料金が分かる番が 0 ドルでも合計の料金に数え、利用量がすべて 0 の行は返さない", async () => {
+  seedConversation("codex");
   database.sqlite.exec("UPDATE conversations SET agent='codex' WHERE id='codex'");
   turn("codex", 1, now, 14, null);
-  seedConversation("local", null, "i");
-  seedConversation("idle", null, "j");
-  seedConversation("another", null, null, "empty");
+  seedConversation("local");
+  seedConversation("idle");
+  seedConversation("another", null, "empty");
   for (const id of ["local", "idle", "another"]) {
     turn(id, 1, now, 0, 0, {
       output_tokens: 0,
@@ -638,8 +627,9 @@ it("料金が分かる番が 0 ドルでも同じ issue の料金に数え、利
         projectId: "p",
         name: "在庫",
         total,
-        issues: [{ issueId: "i", number: 1, title: "出庫", ...total }],
-        withoutIssue: unused,
+        conversations: [
+          { conversationId: "codex", title: "codex", tokens5h: 20, tokens7d: 20, costUsd7d: null },
+        ],
       },
     ],
   });
@@ -667,7 +657,23 @@ it("番のエージェントを優先し、未記録なら会話の今の値を�
   expect(await (await request()).json()).toEqual({
     now,
     rateLimit: null,
-    projects: [{ projectId: "p", name: "在庫", total: project, issues: [], withoutIssue: project }],
+    projects: [
+      {
+        projectId: "p",
+        name: "在庫",
+        total: project,
+        conversations: [
+          {
+            conversationId: "changed",
+            title: "changed",
+            tokens5h: 8,
+            tokens7d: 8,
+            costUsd7d: null,
+          },
+          { conversationId: "legacy", title: "legacy", tokens5h: 7, tokens7d: 7, costUsd7d: null },
+        ],
+      },
+    ],
     agents: [
       {
         agent: "claude",

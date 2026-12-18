@@ -35,7 +35,7 @@ import { retract } from "./retract";
 import { responseStarted } from "../domain/retract";
 import { answer } from "./answers";
 import { permission } from "./permissions";
-import { release, releaseAutoClosed } from "./release";
+import { release } from "./release";
 import { ReleaseReservations } from "./release-reservations";
 import { err, ok, type Result } from "neverthrow";
 import type {
@@ -48,7 +48,6 @@ import type {
   PermissionDecision,
 } from "../domain/agent-port";
 import type { ImagePort, ImageWritePort, LoadedImage } from "../domain/image-port";
-import type { AutoClosed, AutoCloseStore } from "../domain/auto-close";
 import type { Clock } from "../domain/clock";
 import type {
   AcceptedInstruction,
@@ -118,7 +117,6 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "delta"; text: string }
   | { type: "outputTokens"; tokens: number }
   | { type: "parts"; parts: ConversationPart[] }
-  | { type: "autoClosed"; closed: AutoClosed }
   | { type: "conversationClosed" }
 );
 type ConversationPart =
@@ -144,24 +142,14 @@ export type RuntimeOptions = {
   clock: Clock;
   id: () => string;
   uuid: () => string;
-  canResume?: (conversation: Conversation) => Promise<boolean>;
-  log: (
-    context: { conversationId: string; issueId: string | null },
-    message: string,
-    error?: unknown,
-  ) => void;
+  log: (context: { conversationId: string }, message: string, error?: unknown) => void;
   notice: (conversationId: string, message: string, level: "info" | "error") => void;
-  warn?: (
-    context: { conversationId: string; issueId: string | null },
-    message: string,
-    error: unknown,
-  ) => void;
+  warn?: (context: { conversationId: string }, message: string, error: unknown) => void;
   usageWindowsChanged?: (windows: UsageWindows) => void;
   tools?: AppToolRegistry;
   commands?: CommandCache;
   toolImages?: ImageWritePort;
   harness?: HarnessLeases;
-  autoClose?: AutoCloseStore;
 };
 export type HarnessLeases = {
   borrow(
@@ -241,7 +229,6 @@ type BackgroundPlan = {
   record: BackgroundTasksRecord | null;
 };
 
-const flowKinds: readonly string[] = ["triage", "design", "impl"];
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
 type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
@@ -352,11 +339,7 @@ export class ConversationRuntime {
     }
   }
   private log(id: string, message: string, error?: unknown): void {
-    this.options.log(
-      { conversationId: id, issueId: this.store.get(id)?.issueId ?? null },
-      message,
-      error,
-    );
+    this.options.log({ conversationId: id }, message, error);
   }
   serial<T, E extends DeliveryError>(
     id: string,
@@ -499,7 +482,7 @@ export class ConversationRuntime {
     if (this.closing || stopped?.type !== "stopped" || !c) return null;
     const execution = this.executions.get(id);
     const live = execution !== undefined && !execution.streamEnded;
-    if (!flowKinds.includes(c.kind) && stopped.payload.reason !== "user" && live) return null;
+    if (stopped.payload.reason !== "user" && live) return null;
     const state = this.background.get(id)?.state;
     const running = state ? hasHeldTasks(state) : false;
     const tasks = state ? stoppedTaskCount(state) : 0;
@@ -708,7 +691,7 @@ export class ConversationRuntime {
         ...(c.codexImportTools && { codexImportTools: true }),
         ...(resumeAt ? { resumeAt } : {}),
         ...settings,
-        context: { conversationId: c.id, projectId: c.projectId, issueId: c.issueId },
+        context: { conversationId: c.id, projectId: c.projectId },
         ...(this.options.agent.supportsTimelineReminders?.(c.agent) && {
           timeline: {
             requestStarted: () => reminders.requestStarted(),
@@ -1752,7 +1735,6 @@ export class ConversationRuntime {
             )
             .replace(/\bsk-[\w*-]+/g, "[REDACTED]");
       }
-      const autoClosed: { value: AutoClosed | null } = { value: null };
       const records = this.record(
         id,
         [
@@ -1774,7 +1756,6 @@ export class ConversationRuntime {
               this.store.get(id)?.previousImportCwd
             )
               this.store.clearPreviousImportCwd(id);
-            autoClosed.value = this.closeIfDone(id, end.createdAt);
           }
         },
       );
@@ -1786,11 +1767,7 @@ export class ConversationRuntime {
       });
       execution.contextUsage = null;
       void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
-        this.options.warn?.(
-          { conversationId: id, issueId: this.store.get(id)?.issueId ?? null },
-          message,
-          error,
-        ),
+        this.options.warn?.({ conversationId: id }, message, error),
       );
       const end = records.find((e) => e.type === "turn_end");
       if (end)
@@ -1811,10 +1788,6 @@ export class ConversationRuntime {
       execution.turnActive = false;
       delete execution.sdkTurnSeq;
       execution.end();
-      if (autoClosed.value) {
-        execution.reports.close();
-        this.signal({ type: "autoClosed", conversationId: id, closed: autoClosed.value });
-      }
       if (stop.state === "usage_limited") {
         const stopped = records.find((record) => record.type === "stopped");
         this.scheduleUsageResume(
@@ -1868,18 +1841,6 @@ export class ConversationRuntime {
           )
         : outputEvents(output),
     );
-  }
-  private closeIfDone(id: string, turnEndAt: number): AutoClosed | null {
-    const autoClose = this.options.autoClose;
-    if (!autoClose) return null;
-    try {
-      return this.store.transaction(() =>
-        autoClose.closeIfDone(id, turnEndAt, this.options.clock.now()),
-      );
-    } catch (error) {
-      this.log(id, "会話を自動で閉じるかを判定できませんでした。", error);
-      return null;
-    }
   }
   private checkHarness(
     id: string,
@@ -2211,7 +2172,6 @@ export class ConversationRuntime {
   answer = answer.bind(this);
   permission = permission.bind(this);
   release = release.bind(this);
-  releaseAutoClosed = releaseAutoClosed.bind(this);
   private reopenWait(c: Conversation, reopening: Reopening | null): number {
     return reopening && c.closedAt === reopening.closedAt
       ? Math.max(0, reopening.until - this.options.clock.now())

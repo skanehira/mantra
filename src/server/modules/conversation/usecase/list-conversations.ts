@@ -14,23 +14,16 @@ export function listConversations(
     });
   const rows = new Map(data.conversations.map((row) => [row.id, row]));
   const threads = new Map<string, ListedConversation[]>();
-  const issueThreads = new Map<string, ListedConversation[]>();
   for (const thread of data.conversations) {
     if (thread.kind !== "thread" || thread.parentId === null) continue;
     const parent = rows.get(thread.parentId);
-    if (!parent) continue;
-    if (parent.kind === "chat") addThread(threads, parent.id, thread);
-    else if (parent.issueId !== null) addThread(issueThreads, parent.issueId, thread);
+    if (parent) addThread(threads, parent.id, thread);
   }
   return ok({
     conversations: data.conversations
       .filter((row) => row.kind === "chat")
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.id.localeCompare(a.id))
       .map((row) => ({ ...listed(row), threads: threads.get(row.id) ?? [] })),
-    issueThreads: data.issues.flatMap(({ id, title, number }) => {
-      const threads = issueThreads.get(id);
-      return threads ? [{ issue: { id, number, title }, threads }] : [];
-    }),
   });
 }
 

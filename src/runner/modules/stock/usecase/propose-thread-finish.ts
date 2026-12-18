@@ -71,11 +71,7 @@ export function proposeThreadFinish(
           : err(cancelledStockSend),
       );
     } catch (error) {
-      runtime.options.log(
-        { conversationId: id, issueId: null },
-        "確定事項の案を求められませんでした。",
-        error,
-      );
+      runtime.options.log({ conversationId: id }, "確定事項の案を求められませんでした。", error);
       return err(cancelledStockSend);
     }
   });

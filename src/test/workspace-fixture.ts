@@ -41,7 +41,7 @@ export function workspaceFixture() {
       git: git.projectPort(),
       terminals: () => sessions,
       changed: () => {},
-      workspacesChanged: (ids) => hub.inbox([], [], ids),
+      workspacesChanged: (ids) => hub.inbox([], ids),
     }),
     worktrees: createWorktreeDependencies(() => database, {
       terminals: sessions,
@@ -81,18 +81,12 @@ export function workspaceFixture() {
     },
     seedTargets(this: void) {
       const conversation = "00000000000000000000000011";
-      const issue = "00000000000000000000000012";
       sqlite
         .prepare(
           "INSERT INTO conversations(id,project_id,kind,cwd,title) VALUES(?,'q','chat','/','注文の会話')",
         )
         .run(conversation);
-      sqlite
-        .prepare(
-          "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES (?,'p',1,'予約の issue','draft',1,1)",
-        )
-        .run(issue);
-      return { conversation, issue };
+      return { conversation };
     },
     notify(this: void, conversation: string) {
       sqlite
@@ -184,7 +178,7 @@ export function workspaceFixture() {
       const { conversationId } = (
         await runner.runtime.start({
           projectId: "p",
-          kind: "impl",
+          kind: "chat",
           cwd: home,
           title: "処理中",
           message: "作業",

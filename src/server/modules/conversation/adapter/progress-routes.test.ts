@@ -17,12 +17,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import {
-  conversations,
-  conversationEvents,
-  issues,
-  issueEvents,
-} from "../../../../shared/db/schema";
+import { conversations, conversationEvents } from "../../../../shared/db/schema";
 import { createProgressRepository } from "./progress-repository";
 import { progressResponseSchema } from "../../../../shared/progress/schema";
 import { startRunnerApp } from "../../../../runner/app";
@@ -58,17 +53,12 @@ function app(runner?: MessageDependencies["runner"]) {
     },
   });
 }
-function seedConversation(
-  id = "chat",
-  kind: "chat" | "triage" | "design" | "impl" | "thread" = "chat",
-  issueId: string | null = null,
-) {
+function seedConversation(id = "chat", kind: "chat" | "thread" = "chat") {
   database.db
     .insert(conversations)
     .values({
       id,
       kind,
-      issueId,
       projectId: "project",
       cwd: "/work",
       sessionId: id,
@@ -368,9 +358,9 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
     });
   });
 
-  it.each(["conversations", "issues"])("存在しない %s は 404 not_found", async (target) => {
+  it("存在しない会話は 404 not_found", async () => {
     const response = await app().request(
-      `/api/${target}/missing/progress`,
+      "/api/conversations/missing/progress",
       {},
       incomingWith("127.0.0.1", 1234),
     );
@@ -379,10 +369,7 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
       body: {
         error: {
           code: "not_found",
-          message:
-            target === "issues"
-              ? "issue が見つかりません。開き直してください。"
-              : "会話が見つかりません。開き直してください。",
+          message: "会話が見つかりません。開き直してください。",
         },
       },
     });
@@ -405,108 +392,6 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
       },
     });
   });
-
-  it.each([
-    ["triage", null, "triage", "triage", "精査"],
-    ["design", null, "design", "design", "設計"],
-    ["design_review", null, "design", "design", "設計"],
-    ["ready", null, "impl", "implement", "実装"],
-    ["implementing", null, "impl", "review", "レビュー"],
-    ["done", null, "impl", "implement", "実装"],
-    ["stopped", "implementing", "impl", "review", "レビュー"],
-  ] as const)(
-    "issue の %s から担当の会話を選ぶ",
-    async (state, previous, kind, stage, stageLabel) => {
-      database.db
-        .insert(issues)
-        .values({
-          id: "issue",
-          projectId: "project",
-          number: 1,
-          title: "作業",
-          state,
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-      for (const conversationKind of ["triage", "design", "impl"] as const)
-        seedConversation(conversationKind, conversationKind, "issue");
-      database.db
-        .insert(issueEvents)
-        .values([
-          {
-            issueId: "issue",
-            seq: 1,
-            type: "state_changed",
-            payload: { from: "ready", to: previous ?? state },
-            createdAt: 50,
-          },
-          {
-            issueId: "issue",
-            seq: 2,
-            type: "stage_changed",
-            payload: { stage: "review" },
-            createdAt: 60,
-          },
-        ])
-        .run();
-      const active =
-        state === "triage" || state === "design" || state === "implementing" || state === "stopped";
-      if (!active)
-        database.db
-          .update(conversations)
-          .set({ runState: "idle" })
-          .where(eq(conversations.id, kind))
-          .run();
-      const response = await app().request(
-        "/api/issues/issue/progress",
-        {},
-        incomingWith("127.0.0.1", 1234),
-      );
-      expect({ status: response.status, body: await response.json() }).toEqual({
-        status: 200,
-        body: {
-          ...absent,
-          conversationId: kind,
-          activity: active
-            ? {
-                ...absent.activity,
-                stage,
-                stageLabel,
-                stageStartedAt: stage === "review" ? 60 : 50,
-              }
-            : null,
-        },
-      });
-    },
-  );
-
-  it.each(["draft", "withdrawn", "implementing"] as const)(
-    "%s の issue に担当が無ければ null を返す",
-    async (state) => {
-      database.db
-        .insert(issues)
-        .values({
-          id: "issue",
-          projectId: "project",
-          number: 1,
-          title: "作業",
-          state,
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-      const response = await app().request(
-        "/api/issues/issue/progress",
-        {},
-        incomingWith("127.0.0.1", 1234),
-      );
-      expect({ status: response.status, body: await response.json() }).toEqual({
-        status: 200,
-        body: { conversationId: null, activity: null, timeline: null, readError: null },
-      });
-    },
-  );
 
   it("停止した会話の activity は null でもタイムラインは読める", async () => {
     database.db
@@ -792,24 +677,8 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
 it.each([
   ["/api/conversations/chat/progress", "conversations"],
   ["/api/conversations/chat/progress", "conversation_events"],
-  ["/api/issues/issue/progress", "issues"],
-  ["/api/issues/issue/progress", "issue_events"],
-  ["/api/issues/issue/progress", "conversations"],
-  ["/api/issues/issue/progress", "conversation_events"],
 ])("%s の %s 読取り失敗は500と理由を返す", async (path, table) => {
-  database.db
-    .insert(issues)
-    .values({
-      id: "issue",
-      projectId: "project",
-      number: 1,
-      title: "作業",
-      state: "implementing",
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    .run();
-  seedConversation("chat", "impl", "issue");
+  seedConversation();
   database.sqlite.pragma("foreign_keys=OFF");
   database.sqlite.exec(`DROP TABLE ${table}`);
   const response = await app().request(path, {}, incomingWith("127.0.0.1", 1234));
@@ -823,48 +692,6 @@ it.each([
     },
   });
 });
-it.each([
-  ["design_review", "design", [{ to: "design" }, { to: "design_review" }], "design", "設計", 50],
-  ["stopped", "impl", [{ to: "implementing" }, { to: "stopped" }], "implement", "実装", 50],
-  ["implementing", "impl", [], "implement", "実装", 100],
-] as const)(
-  "動作中の %s は対応する工程と直前の開始時刻を返す",
-  async (state, kind, changes, stage, stageLabel, stageStartedAt) => {
-    database.db
-      .insert(issues)
-      .values({
-        id: "issue",
-        projectId: "project",
-        number: 1,
-        title: "作業",
-        state,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    seedConversation("chat", kind, "issue");
-    for (const [index, payload] of changes.entries())
-      database.db
-        .insert(issueEvents)
-        .values({
-          issueId: "issue",
-          seq: index + 1,
-          type: "state_changed",
-          payload,
-          createdAt: 50 + index,
-        })
-        .run();
-    const response = await app().request(
-      "/api/issues/issue/progress",
-      {},
-      incomingWith("127.0.0.1", 1234),
-    );
-    expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 200,
-      body: { ...absent, activity: { ...absent.activity, stage, stageLabel, stageStartedAt } },
-    });
-  },
-);
 it("AI が実装を始めたと知らせた開発者が始めた会話は、工程を実装、始まりを知らせた時刻で返す", async () => {
   seedConversation();
   database.db
@@ -883,29 +710,6 @@ it("AI が実装を始めたと知らせた開発者が始めた会話は、工�
       ...absent,
       activity: { ...absent.activity, stage: "implement", stageLabel: "実装", stageStartedAt: 150 },
     },
-  });
-});
-it("停止前の記録がないissueは会話なしの進捗を返す", async () => {
-  database.db
-    .insert(issues)
-    .values({
-      id: "issue",
-      projectId: "project",
-      number: 1,
-      title: "作業",
-      state: "stopped",
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    .run();
-  const response = await app().request(
-    "/api/issues/issue/progress",
-    {},
-    incomingWith("127.0.0.1", 1234),
-  );
-  expect({ status: response.status, body: await response.json() }).toEqual({
-    status: 200,
-    body: { conversationId: null, activity: null, timeline: null, readError: null },
   });
 });
 it("エージェントのセッションが無い会話でも作業状況とタイムラインを返す", async () => {
@@ -2216,38 +2020,6 @@ it("待ちの消えた質問への回答の発言は、問いを重ねずに本�
         ),
       )
       .toEqual(["開発者: 待機\nQ: 期限は?\nA: 30 分\nAI: 30 分にします"]);
-  } finally {
-    await runner.shutdown();
-  }
-});
-
-it("概要と報告を作る入力の会話の題名は、issue の会話では issue の番号と題名にする", async () => {
-  const runner = await startRunnerApp({
-    database,
-    agent: new ScriptedAgent({ rules: [] }),
-    clock: new ManualClock(10_000),
-    environment: testEnvironment(home),
-    log: () => {},
-  });
-  try {
-    database.db
-      .insert(issues)
-      .values({
-        id: "issue",
-        projectId: "project",
-        number: 43,
-        title: "注文 CSV の文字化け",
-        state: "implementing",
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    seedConversation("impl", "impl", "issue");
-    seedConversation("chat");
-    database.sqlite.prepare("UPDATE conversations SET title='会話の題名'").run();
-    const title = (id: string) =>
-      runner.runtime.store.readTimelineSnapshot((reader) => reader.reportTitle(id));
-    expect([title("impl"), title("chat")]).toEqual(["#43 注文 CSV の文字化け", "会話の題名"]);
   } finally {
     await runner.shutdown();
   }

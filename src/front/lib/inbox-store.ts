@@ -24,9 +24,7 @@ export class InboxApiError extends Error {
     this.status = status;
   }
 }
-export function createInboxApi(
-  fetcher: typeof fetch,
-): InboxApi & { withdraw: (id: string) => Promise<{ stoppedDependents: number[] }> } {
+export function createInboxApi(fetcher: typeof fetch): InboxApi {
   async function request<T>(path: string, schema: z.ZodType<T>, method = "GET"): Promise<T> {
     const response = await fetcher(path, { method });
     if (!response.ok) {
@@ -50,12 +48,6 @@ export function createInboxApi(
       return request(`/api/inbox${query ? `?${query}` : ""}`, inboxResponseSchema);
     },
     projects: () => request("/api/projects", projectsResponseSchema),
-    withdraw: (id) =>
-      request(
-        `/api/issues/${encodeURIComponent(id)}/withdraw`,
-        z.object({ stoppedDependents: z.array(z.number()) }),
-        "POST",
-      ),
   };
 }
 export type TabVisibility = {

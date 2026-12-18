@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const recentKinds = ["workspace", "project", "conversation", "issue"] as const;
+export const recentKinds = ["workspace", "project", "conversation"] as const;
 export type RecentKind = (typeof recentKinds)[number];
 const entrySchema = z.strictObject({
   kind: z.enum(recentKinds),

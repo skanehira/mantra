@@ -19,7 +19,7 @@ import { xdgDirectoriesIn, xdgVariablesIn } from "../test/directories";
 
 it.each([
   ["SIGTERM", "src/shared/db/startup.ts"],
-  ["SIGINT", "src/server/modules/issue/adapter/issue-repository.ts"],
+  ["SIGINT", "src/runner/modules/conversation/adapter/system-clock.ts"],
 ] as const)(
   "開発用ランナーは %s で終了し、入口と依存 %s の変更を順に読み直す",
   async (signal, dependency) => {

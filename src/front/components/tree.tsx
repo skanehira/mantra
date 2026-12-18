@@ -14,7 +14,6 @@ import type { InboxStore } from "../lib/inbox-store";
 import { projectColor } from "../lib/project-color";
 import { routeUrl, type Route } from "../lib/routes";
 import type { RowActions } from "../pages/inbox";
-import { closedIssueNotice, confirmWithdraw } from "./board/board-actions";
 import { signWords } from "./board/inbox-board";
 
 import { WorkingMark, WorkProgressBar, type MotionPreference, type Schedule } from "./working-line";
@@ -25,8 +24,6 @@ const treeSigns: Record<CardSign, { mark: string; tone: string }> = {
   working: { mark: "✻", tone: "text-doing" },
   waiting: { mark: "○", tone: "text-muted" },
   done: { mark: "✓", tone: "text-done" },
-  withdrawn: { mark: "✕", tone: "text-muted" },
-  draft: { mark: "~", tone: "text-muted" },
 };
 const counted = [
   ["decision", "判断待ち"],
@@ -341,7 +338,6 @@ export function Tree({
   );
   const entry = (
     id: string,
-    kind: string,
     title: string,
     item: { id: string; sign: CardSign; unread: boolean },
     urgent?: ProjectsResponse["urgent"][number],
@@ -349,10 +345,7 @@ export function Tree({
     <button
       type="button"
       key={id}
-      {...link(
-        id,
-        "/" + (kind === "issue" ? "issues" : "conversations") + "/" + encodeURIComponent(item.id),
-      )}
+      {...link(id, "/conversations/" + encodeURIComponent(item.id))}
       data-removable=""
       data-result=""
       className={
@@ -367,12 +360,7 @@ export function Tree({
       </span>
       <span className="min-w-0 flex-1">
         <span data-clip="" className={urgent ? "line-clamp-2 wrap-anywhere" : "block truncate"}>
-          {kind === "conversation" ? (
-            <>
-              <Icon name="会話" />{" "}
-            </>
-          ) : null}
-          {highlighted(title, term)}
+          <Icon name="会話" /> {highlighted(title, term)}
         </span>
         {urgent ? (
           <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
@@ -504,13 +492,7 @@ export function Tree({
           {contents.expanded ? (
             contents.urgent.length ? (
               contents.urgent.map((item) =>
-                entry(
-                  "urgent:" + item.key,
-                  item.kind,
-                  item.kind === "conversation" ? item.title.replace(/^会話: /, "") : item.title,
-                  item,
-                  item,
-                ),
+                entry("urgent:" + item.key, item.title.replace(/^会話: /, ""), item, item),
               )
             ) : (
               <div className="px-3 py-2 text-xs text-muted">要対応はありません</div>
@@ -572,28 +554,12 @@ export function Tree({
                         ) : null,
                       )}
                     </span>
-                    {project.flowPaused ? (
-                      <span className="text-[11px] text-doing">(自動フロー停止中)</span>
-                    ) : null}
                   </button>
                 </div>
                 {project.expanded ? (
                   <div className="ml-3 border-l border-line pl-1 [&>button]:w-full">
                     {project.conversations.map((c) =>
-                      entry(
-                        id + ":conversation:" + c.id,
-                        "conversation",
-                        c.title || "(題名なし)",
-                        c,
-                      ),
-                    )}
-                    {project.issues.map((issue) =>
-                      entry(
-                        id + ":issue:" + issue.id,
-                        "issue",
-                        "#" + issue.number + " " + issue.title,
-                        issue,
-                      ),
+                      entry(id + ":conversation:" + c.id, c.title || "(題名なし)", c),
                     )}
                     {project.terminals.map((t) =>
                       terminal(t, {
@@ -723,28 +689,15 @@ export function registerTreeActions(
           project.conversations.map((value) => ({ ...value, projectId: project.id })),
         )
         .find((value) => `conversation:${value.id}` === id);
-      const issue = data?.projects
-        .flatMap((project) => project.issues)
-        .find((value) => `issue:${value.id}` === id);
       const terminal = [
         ...(data?.projects.flatMap((project) => project.terminals) ?? []),
         ...(data?.homeTerminals ?? []),
       ].find((value) => `terminal:${value.id}` === id);
-      if (urgent?.issue && (urgent.issue.state === "done" || urgent.issue.state === "withdrawn"))
-        controller.notify(closedIssueNotice(urgent.issue.number), "error");
-      else if (conversation)
+      if (conversation)
         rows.closeConversation(
           conversation.id,
           conversation.title || "(題名なし)",
           conversation.projectId,
-        );
-      else if (issue)
-        confirmWithdraw(
-          controller,
-          context,
-          { id: issue.id, label: `#${issue.number} ${issue.title}` },
-          rows.withdraw,
-          store.reload,
         );
       else if (terminal) {
         const label = `ターミナル: ${terminal.name}`;

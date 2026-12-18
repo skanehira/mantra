@@ -17,12 +17,10 @@ const item = (id: string, state: ImprovementItem["state"]): ImprovementItem => (
   defaultBranch: "main",
   headCommit: `${id}-head`,
   lessonStatement: "教訓",
-  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state,
   error: null,
-  revertError: null,
   regenerating: false,
   createdAt: 1,
 });
@@ -81,12 +79,6 @@ const detail: ImprovementDetail = {
   duplicateOf: null,
   revisionNote: null,
   replacedBy: null,
-  watchResult: null,
-  reverts: null,
-  issueDraft: null,
-  createdIssue: null,
-  sukunaProject: null,
-  judgments: [],
 };
 
 async function openDetail(apply: () => Promise<unknown>) {

@@ -1,8 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import type { IssueView } from "../../shared/issue/schema";
-import { issueView } from "../pages/issue/issue.test-support";
 import { memoryWindow } from "./phone.test-support";
-import { createHistoryNavigation, issuePage, issueScreen, phoneScreen } from "./routes";
+import { createHistoryNavigation, phoneScreen } from "./routes";
 
 it.each([
   { url: "/", screen: { kind: "inbox" } },
@@ -17,8 +15,6 @@ it.each([
     url: "/conversations/c1?thread=t1",
     screen: { kind: "conversation", id: "c1", thread: "t1", tail: false, seq: null },
   },
-  { url: "/issues/i1/design", screen: { kind: "issue", id: "i1", tail: false, seq: null } },
-  { url: "/issues/i1?tail=1", screen: { kind: "issue", id: "i1", tail: true, seq: null } },
   { url: "/projects/p1/import", screen: { kind: "unavailable" } },
 ])("URL $url をスマホの画面に振り分ける", ({ url, screen }) => {
   expect(phoneScreen(url)).toEqual(screen);
@@ -95,10 +91,6 @@ it.each([
 
 it.each([
   {
-    url: "/projects/p1/issue-new",
-    screen: { kind: "issue-new", project: "p1" },
-  },
-  {
     url: "/conversations/c1/files?q=stock",
     screen: { kind: "files", scope: { collection: "conversations", id: "c1" }, query: "stock" },
   },
@@ -126,45 +118,6 @@ it.each([
   },
 ])("作る画面と読む画面の URL $url をスマホの画面に振り分ける", ({ url, screen }) => {
   expect(phoneScreen(url)).toEqual(screen);
-});
-
-it.each([
-  { url: "/issues/i1", page: "state" },
-  { url: "/issues/i1/design", page: "design" },
-  { url: "/issues/i1/diff", page: "diff" },
-  { url: "/issues/i1/conversation", page: "conversation" },
-  { url: "/issues/i1/edit", page: "edit" },
-  { url: "/issues/i1/terminal", page: "unavailable" },
-])("issue の URL $url は、$page の画面を開く", ({ url, page }) => {
-  expect(issuePage(url)).toBe(page);
-});
-
-it.each([
-  { label: "設計レビュー", issue: { state: "design_review" }, screen: "design" },
-  {
-    label: "merge 前の確認で停止中",
-    issue: { state: "stopped", stopReason: "merge_confirm" },
-    screen: "diff",
-  },
-  ...(["usage_limit", "failed", "ci_failed", "dependency_withdrawn"] as const).map((reason) => ({
-    label: `${reason} で停止中`,
-    issue: { state: "stopped", stopReason: reason },
-    screen: "stopped",
-  })),
-  { label: "下書き", issue: { state: "draft" }, screen: "new" },
-  {
-    label: "質問で停止中で、担当の会話がある",
-    issue: {
-      state: "stopped",
-      stopReason: "question",
-      stoppedFrom: "design",
-      conversations: [{ id: "c2", kind: "design", runState: "waiting_answer" }],
-    },
-    screen: "conversation",
-  },
-  { label: "実装待ちで、担当の会話が無い", issue: { state: "ready" }, screen: "summary" },
-] as const)("issue の状態が「$label」なら、$screen の画面を出す", ({ issue, screen }) => {
-  expect(issueScreen(issueView(issue as Partial<IssueView>))).toBe(screen);
 });
 
 it("URL を持たない画面を開いた後に読み込み直すと、その画面を出さずに下の画面に戻る", () => {

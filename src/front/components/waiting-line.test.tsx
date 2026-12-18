@@ -38,7 +38,6 @@ function snapshotWith(backgroundWait: BackgroundWaitView | null): Snapshot {
       projectName: "shop",
       title: "会話",
       kind: "impl",
-      issueId: "i",
       apiProvider: null,
       agent: "claude",
       parentConversationId: null,

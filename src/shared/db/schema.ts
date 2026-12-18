@@ -4,9 +4,7 @@ import type {
   ImprovementStage,
   ImprovementState,
   ImprovementTarget,
-  IssueDraftKind,
   RejectCategory,
-  WatchResult,
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
@@ -14,7 +12,6 @@ import type { Agent, ApiProvider } from "../agent";
 import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
-import type { IssueState, IssueStopReason } from "../issue/state";
 import type {
   ConversationStage,
   ConversationStageEventStage,
@@ -32,8 +29,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-type AutoStage = "triage" | "design" | "impl";
-type ConversationKind = "chat" | "triage" | "design" | "impl" | "thread";
+type ConversationKind = "chat" | "thread";
 type ConversationRunState =
   | "idle"
   | "working"
@@ -52,12 +48,9 @@ type ConversationStopReason =
 type StockKind = "question" | "instruction";
 type StockState = "stocked" | "sent" | "cancelled";
 type QuestionKind = "choice" | "text";
-type IssueKind = "bug" | "enhancement" | "refactoring" | "question";
-type IssuePriority = "high" | "medium" | "low";
-type WorktreeOrigin = "user" | "flow";
+type WorktreeOrigin = "user";
 type PermissionMode = "bypassPermissions" | "acceptEdits" | "default";
 
-type DesignMergeMode = "direct" | "pr";
 type PullRequestSource = "reported" | "branch";
 
 export const workspaces = sqliteTable(
@@ -76,7 +69,6 @@ export const projects = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     path: text("path").notNull(),
-    usesGithub: integer("uses_github", { mode: "boolean" }).notNull().default(false),
     defaultBranch: text("default_branch").notNull(),
     permissionMode: text("permission_mode")
       .$type<PermissionMode>()
@@ -85,16 +77,6 @@ export const projects = sqliteTable(
     agent: text("agent").$type<Agent>(),
     apiProvider: text("api_provider").$type<ApiProvider>(),
     model: text("model"),
-    designMergeMode: text("design_merge_mode").$type<DesignMergeMode>().notNull().default("direct"),
-    autoStages: text("auto_stages", { mode: "json" })
-      .$type<AutoStage[]>()
-      .notNull()
-      .default(sql`'["triage","design","impl"]'`),
-    implConcurrency: integer("impl_concurrency").notNull().default(5),
-    confirmBeforeMergeDefault: integer("confirm_before_merge_default", { mode: "boolean" })
-      .notNull()
-      .default(false),
-    flowPaused: integer("flow_paused", { mode: "boolean" }).notNull().default(false),
     workspaceId: text("workspace_id"),
     settingsRevision: integer("settings_revision").notNull().default(0),
     removedAt: integer("removed_at"),
@@ -114,7 +96,6 @@ export const conversations = sqliteTable(
     id: text("id").primaryKey(),
     projectId: text("project_id").notNull(),
     kind: text("kind").$type<ConversationKind>().notNull(),
-    issueId: text("issue_id"),
     parentConversationId: text("parent_conversation_id"),
     title: text("title"),
     titleEditedAt: integer("title_edited_at"),
@@ -133,7 +114,6 @@ export const conversations = sqliteTable(
     lastSeq: integer("last_seq").notNull().default(0),
     lastReadSeq: integer("last_read_seq").notNull().default(0),
     lastPosition: integer("last_position"),
-    noQuestionTurnAt: integer("no_question_turn_at"),
     lastActivityAt: integer("last_activity_at"),
     backgroundTasks: integer("background_tasks").notNull().default(0),
     backgroundWait: text("background_wait"),
@@ -145,7 +125,6 @@ export const conversations = sqliteTable(
   },
   (table) => [
     index("conversations_project_id_closed_at_index").on(table.projectId, table.closedAt),
-    index("conversations_issue_id_index").on(table.issueId),
     index("conversations_parent_conversation_id_index").on(table.parentConversationId),
   ],
 );
@@ -429,7 +408,6 @@ export const stockItems = sqliteTable(
     sentAt: integer("sent_at"),
     sentSeq: integer("sent_seq"),
     threadConversationId: text("thread_conversation_id"),
-    githubCommentUrl: text("github_comment_url"),
   },
   (table) => [
     index("stock_items_conversation_id_state_index").on(table.conversationId, table.state),
@@ -451,75 +429,6 @@ export const questions = sqliteTable(
   (table) => [index("questions_conversation_id_seq_index").on(table.conversationId, table.seq)],
 );
 
-export const issues = sqliteTable(
-  "issues",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id").notNull(),
-    number: integer("number").notNull(),
-    title: text("title").notNull(),
-    body: text("body").notNull().default(""),
-    kind: text("kind").$type<IssueKind>(),
-    state: text("state").$type<IssueState>().notNull(),
-    stopReason: text("stop_reason").$type<IssueStopReason>(),
-    parentId: text("parent_id"),
-    priority: text("priority").$type<IssuePriority>(),
-    designed: integer("designed", { mode: "boolean" }).notNull().default(false),
-    confirmBeforeMerge: integer("confirm_before_merge", { mode: "boolean" })
-      .notNull()
-      .default(false),
-    prUrl: text("pr_url"),
-    githubNumber: integer("github_number"),
-    createdConversationId: text("created_conversation_id"),
-    createdAt: integer("created_at").notNull(),
-    updatedAt: integer("updated_at").notNull(),
-    closedAt: integer("closed_at"),
-  },
-  (table) => [
-    index("issues_project_id_state_index").on(table.projectId, table.state),
-    index("issues_parent_id_index")
-      .on(table.parentId)
-      .where(sql`${table.parentId} is not null`),
-    index("issues_created_conversation_id_index")
-      .on(table.createdConversationId)
-      .where(sql`${table.createdConversationId} is not null`),
-    uniqueIndex("issues_project_id_number_unique").on(table.projectId, table.number),
-    uniqueIndex("issues_project_id_github_number_unique")
-      .on(table.projectId, table.githubNumber)
-      .where(sql`${table.githubNumber} is not null`),
-  ],
-);
-
-export const issueDependencies = sqliteTable(
-  "issue_dependencies",
-  {
-    issueId: text("issue_id")
-      .notNull()
-      .references(() => issues.id, { onDelete: "cascade" }),
-    dependsOnId: text("depends_on_id")
-      .notNull()
-      .references(() => issues.id, { onDelete: "cascade" }),
-  },
-  (table) => [
-    primaryKey({ columns: [table.issueId, table.dependsOnId] }),
-    index("issue_dependencies_depends_on_id_issue_id_index").on(table.dependsOnId, table.issueId),
-  ],
-);
-
-export const issueEvents = sqliteTable(
-  "issue_events",
-  {
-    issueId: text("issue_id")
-      .notNull()
-      .references(() => issues.id, { onDelete: "cascade" }),
-    seq: integer("seq").notNull(),
-    type: text("type").notNull(),
-    payload: text("payload", { mode: "json" }).notNull(),
-    createdAt: integer("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.issueId, table.seq] })],
-);
-
 export const worktrees = sqliteTable(
   "worktrees",
   {
@@ -529,8 +438,6 @@ export const worktrees = sqliteTable(
     branch: text("branch").notNull(),
     branchCreated: integer("branch_created", { mode: "boolean" }).notNull().default(false),
     origin: text("origin").$type<WorktreeOrigin>().notNull(),
-    issueId: text("issue_id"),
-    portSlot: integer("port_slot"),
     keepAfterConversation: integer("keep_after_conversation", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -543,13 +450,6 @@ export const worktrees = sqliteTable(
       .where(sql`${table.removedAt} is null`),
   ],
 );
-
-export const prSnapshots = sqliteTable("pr_snapshots", {
-  issueId: text("issue_id").primaryKey(),
-  prUrl: text("pr_url").notNull(),
-  payload: text("payload", { mode: "json" }).notNull(),
-  fetchedAt: integer("fetched_at").notNull(),
-});
 
 export const notifications = sqliteTable(
   "notifications",
@@ -656,7 +556,6 @@ export const improvements = sqliteTable(
   {
     id: text("id").primaryKey(),
     lessonId: text("lesson_id"),
-    revertsId: text("reverts_id"),
     kind: text("kind").$type<ImprovementKind>().notNull(),
     target: text("target").$type<ImprovementTarget>().notNull(),
     projectId: text("project_id"),
@@ -669,9 +568,6 @@ export const improvements = sqliteTable(
     body: text("body").notNull(),
     loosensVerification: integer("loosens_verification", { mode: "boolean" }).notNull(),
     justification: text("justification"),
-    issueKind: text("issue_kind").$type<IssueDraftKind>(),
-    issueBody: text("issue_body"),
-    issueId: text("issue_id"),
     stage: text("stage").$type<ImprovementStage>(),
     state: text("state").$type<ImprovementState>().notNull(),
     appliedCommit: text("applied_commit"),
@@ -683,9 +579,7 @@ export const improvements = sqliteTable(
     checked: integer("checked", { mode: "boolean" }).notNull().default(true),
     revisionNote: text("revision_note"),
     replacedBy: text("replaced_by"),
-    criteriaId: text("criteria_id"),
     error: text("error"),
-    watchResult: text("watch_result", { mode: "json" }).$type<WatchResult>(),
     regeneratingSince: integer("regenerating_since"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

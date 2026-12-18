@@ -17,12 +17,11 @@ import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
 import type { ConversationStatusLine, UsageWindows } from "../../../../shared/status-line";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "./agent-port";
-export type ConversationKind = "chat" | "triage" | "design" | "impl" | "thread";
+export type ConversationKind = "chat" | "thread";
 export type Conversation = {
   id: string;
   projectId: string;
   kind: ConversationKind;
-  issueId: string | null;
   parentConversationId: string | null;
   title: string;
   agent: Agent;
@@ -48,7 +47,7 @@ export type WorktreeRestoreTarget = {
   conversation: Pick<Conversation, "id" | "projectId" | "cwd" | "worktreeId"> & {
     removedWorktreeId: string;
   };
-  project: { id: string; path: string; defaultBranch: string; usesGithub: boolean };
+  project: { id: string; path: string; defaultBranch: string };
   removedPath: string | null;
 };
 export interface WorktreeRestoreStore {

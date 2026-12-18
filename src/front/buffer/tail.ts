@@ -3,9 +3,9 @@ import { diffLines } from "./line-diff";
 
 export const BUFFER_LINE_SEPARATOR = "\n";
 
-export type TailPart = "reply" | "question" | "queue" | "issue-footer";
+export type TailPart = "reply" | "question" | "queue";
 
-export const TAIL_ORDER: readonly TailPart[] = ["reply", "question", "queue", "issue-footer"];
+export const TAIL_ORDER: readonly TailPart[] = ["reply", "question", "queue"];
 
 export type BufferContent = {
   replyEpoch?: number;
@@ -26,7 +26,7 @@ export type BufferOp = {
 };
 
 function emptyTail(): Record<TailPart, LineInfo[]> {
-  return { reply: [], question: [], queue: [], "issue-footer": [] };
+  return { reply: [], question: [], queue: [] };
 }
 
 export function createContent(lines: LineInfo[]): BufferContent {

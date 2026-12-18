@@ -31,7 +31,6 @@ import { createRestoreFiles } from "./restore-files";
 
 const settingKeys = [
   "keymap",
-  "flow_paused",
   "backup_status",
   "last_restore",
   "harness_repository",
@@ -39,7 +38,6 @@ const settingKeys = [
   "improvement_enabled",
   "personal_repository",
   "personal_paths",
-  "sukuna_project",
   "improvement_state",
   "default_agent",
   "default_api_provider",
@@ -170,13 +168,6 @@ export function createSettingsDependencies(
         { behavior: "immediate" },
       ),
     changed,
-    putFlowPaused: (value) => {
-      database()
-        .insert(settings)
-        .values({ key: "flow_paused", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
-    },
     putDefaultAgent: ({ agent, apiProvider, model }) =>
       database().transaction((db) => {
         for (const [key, value] of [
@@ -239,9 +230,6 @@ export function createSettingsDependencies(
           ["personal_repository", input.personalRepository.trim()],
           ["personal_paths", input.personalPaths.trim()],
         ];
-        if (input.sukunaProject === null)
-          db.delete(settings).where(eq(settings.key, "sukuna_project")).run();
-        else values.push(["sukuna_project", input.sukunaProject]);
         for (const [key, value] of values)
           db.insert(settings)
             .values({ key, value })
@@ -288,12 +276,6 @@ export function createSettingsDependencies(
       }
       const parsed = harnessRefreshResponse.safeParse(body);
       return response.status === 200 && parsed.success ? ok(parsed.data.harness) : err("internal");
-    },
-    async notifyFlow() {
-      await flow
-        ?.runner()
-        .forward("POST", "/flow/notify", {})
-        .catch(() => {});
     },
     inboxChanged: (projectIds) => flow?.inboxChanged(projectIds),
   };

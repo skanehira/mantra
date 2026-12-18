@@ -5,7 +5,6 @@ import { workspaceIdSchema } from "./workspaces";
 
 const model = z.string().nullable();
 const permissionMode = z.enum(["bypassPermissions", "acceptEdits", "default"]);
-const autoStage = z.enum(["triage", "design", "impl"]);
 
 export const projectRegistrationSchema = z.strictObject({
   path: z.string(),
@@ -18,21 +17,12 @@ const projectSettingsFields = {
   apiProvider: apiProviderSchema.nullable(),
   model,
   permissionMode,
-  autoStages: z
-    .array(autoStage)
-    .max(3)
-    .refine((stages) => new Set(stages).size === stages.length),
-  implConcurrency: z.number().int().min(1).max(20),
-  designMergeMode: z.enum(["direct", "pr"]),
-  confirmBeforeMergeDefault: z.boolean(),
-  flowPaused: z.boolean(),
 };
 
 const projectIdentity = z.object({
   id: z.string(),
   name: z.string(),
   path: z.string(),
-  usesGithub: z.boolean(),
   defaultBranch: z.string(),
 });
 export const projectRegistrationResponseSchema = z.object({
@@ -48,7 +38,6 @@ export const projectSettingsSchema = projectIdentity.extend({
   resolvedApiProvider: apiProviderSchema.nullable(),
   resolvedModel: model,
   settingsRevision: z.number().int().nonnegative(),
-  globalFlowPaused: z.boolean(),
   stopTargetCount: z.number().int().nonnegative(),
 });
 
@@ -79,7 +68,6 @@ export const projectPatchSchema = z
         }
       }),
     name: z.string(),
-    usesGithub: z.boolean(),
     defaultBranch: z
       .string()
       .min(1)

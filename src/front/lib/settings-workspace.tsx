@@ -1,10 +1,8 @@
-import { stageLabels } from "../pages/issue/issue-head-lines";
 import { SWRConfig } from "swr";
 import type { ReadyScreen, ScreenContent } from "../App";
 import type { BufferController } from "../buffer/controller";
 import {
   projectSettingsUrl,
-  setGlobalFlowPaused,
   useProjectSection,
   useProjectSelection,
   useRegisteredProjects,
@@ -14,8 +12,8 @@ import { settingsPositionKey } from "../components/settings/SettingsForm";
 import { HelpPage } from "../pages/help";
 import { KeymapSettings } from "../components/settings/KeymapSettings";
 import { openKeymapAction, resetKeymapAction, SettingsPage } from "../pages/settings";
-import { parseRoute, routeUrl, type Route } from "./routes";
 import type { SettingsStore } from "./settings-store";
+import { parseRoute, routeUrl, type Route } from "./routes";
 
 async function openSettings(
   controller: BufferController,
@@ -43,28 +41,16 @@ async function openSettings(
         (project) =>
           project.id === projectId ||
           (route.kind === "conversation" &&
-            project.conversations.some((item) => item.id === route.id)) ||
-          (route.kind === "issue" && project.issues.some((item) => item.id === route.id)),
+            project.conversations.some((item) => item.id === route.id)),
       );
   if (name && !matched) throw new Error(`${name} が見つかりません`);
-  if (!matched && route.kind === "issue" && route.id) {
-    const issueProject = await options.api.issueProject(route.id).catch(() => undefined);
-    if (controller.screenOpening() !== opening) return;
-    matched = listed.find((project) => project.id === issueProject);
-  }
   await controller.navigate(matched ? projectSettingsUrl(matched.id) : "/settings");
 }
 
 export function registerSettingsCommands(
   controller: BufferController,
   projects?: ProjectSectionOptions,
-  settings?: SettingsStore,
 ): () => void {
-  const issue = {
-    group: "そのほか" as const,
-    where: "issue",
-    views: ["issue", "conversation", "issue-design", "issue-diff"],
-  };
   const remove = [
     controller.actions.declareHelp([
       {
@@ -73,43 +59,6 @@ export function registerSettingsCommands(
         group: "そのほか",
         where: "一覧とプロジェクトのボード",
         views: ["inbox", "project"],
-      },
-      { ...issue, name: "view.next", label: "次の表示", group: "開く・戻る" },
-      { ...issue, name: "issue.edit", label: "編集の画面を開く" },
-      { ...issue, name: "issue.diff", label: "差分の表示を開く" },
-      { ...issue, name: "issue.reopen", label: "この issue を再開する" },
-      ...Object.entries(stageLabels).map(([kind, label]) => ({
-        ...issue,
-        name: `issue.conversation.${kind}`,
-        label: `${label}の会話`,
-      })),
-      {
-        name: "design.approve",
-        label: "承認して実装へ進める",
-        where: "設計",
-        views: ["issue-design"],
-        group: "そのほか",
-      },
-      {
-        name: "design.reject",
-        label: "指摘を書いて差し戻す",
-        where: "設計",
-        views: ["issue-design"],
-        group: "そのほか",
-      },
-      {
-        name: "issue.confirm",
-        label: "確定する",
-        where: "issue の作成・編集",
-        views: ["issue-form"],
-        group: "そのほか",
-      },
-      {
-        name: "issue.save-draft",
-        label: "下書きとして保存する",
-        where: "issue の作成・編集",
-        views: ["issue-form"],
-        group: "そのほか",
       },
       {
         name: "project.conversation.start",
@@ -124,21 +73,6 @@ export function registerSettingsCommands(
         where: "会話とスレッドの一覧",
         views: ["conversation-list"],
         group: "開く・戻る",
-      },
-      {
-        name: "stock.publish",
-        label: "PR のレビューコメントを GitHub に投稿する",
-        where: "ストックの一覧",
-        views: ["stock-list"],
-        range: true,
-        group: "質問と指示",
-      },
-      {
-        name: "settings.flow.toggle",
-        label: "自動フローを一時停止・再開する",
-        where: "設定",
-        views: ["settings"],
-        group: "そのほか",
       },
       {
         name: "settings.project.register",
@@ -196,22 +130,6 @@ export function registerSettingsCommands(
       run: (context) => controller.confirmKeymapReset(context),
     }),
   ];
-  if (projects && settings) {
-    remove.push(
-      ...(
-        [
-          ["pause", true, "自動フローを一時停止する"],
-          ["flow-resume", false, "自動フローを再開する"],
-        ] as const
-      ).map(([name, paused, label]) =>
-        controller.commands.register({
-          name,
-          label,
-          run: () => setGlobalFlowPaused(projects.api, settings, paused),
-        }),
-      ),
-    );
-  }
   return () => remove.forEach((unregister) => unregister());
 }
 

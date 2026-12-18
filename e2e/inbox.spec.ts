@@ -32,20 +32,12 @@ test.beforeAll(() => {
       "INSERT INTO questions (id, conversation_id, seq, kind, text) VALUES (?, ?, 1, 'text', ?)",
     ).run(`q-${id}`, id, "どの方針で進めますか?");
   }
-  const at = Date.now();
-  db.prepare(
-    "INSERT INTO issues (id, project_id, number, title, state, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(`${projectId}-ready`, projectId, 1, "ボードの実装待ち", "ready", at, at, null);
-  db.prepare(
-    "INSERT INTO issues (id, project_id, number, title, state, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(`${projectId}-done`, projectId, 2, "ボードの完了", "done", at, at, at);
   db.close();
 });
 test.afterAll(() => {
   const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!));
   db.pragma("foreign_keys = ON");
   db.prepare("DELETE FROM conversations WHERE project_id = ?").run(projectId);
-  db.prepare("DELETE FROM issues WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
   db.close();
 });

@@ -15,7 +15,7 @@ export const lessonKinds = z.enum([
   "side_effect",
   "praised",
 ]);
-export const lessonTargets = z.enum(["harness", "personal", "project", "sukuna", "none"]);
+export const lessonTargets = z.enum(["harness", "personal", "project", "none"]);
 const statuses = z.enum([
   "merged",
   "proposed",

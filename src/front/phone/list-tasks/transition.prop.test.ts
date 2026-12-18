@@ -3,7 +3,7 @@ import { expect } from "vite-plus/test";
 import { replayTimeline } from "../../../shared/progress/timeline-replay";
 import { transitionTasks, type TaskEvent, type TaskState, type TaskTransition } from "./transition";
 
-const target = { kind: "issue", id: "1" } as const;
+const target = { kind: "conversation", id: "1" } as const;
 const previous = {
   conversationId: "c",
   timeline: replayTimeline({

@@ -8,7 +8,7 @@ const counted = ["decision", "instruction", "working"] as const;
 export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): ProjectsResponse {
   const boards = snapshot.projects.map((project) => ({
     project,
-    cards: projectCards(project, deps, snapshot.flowPaused),
+    cards: projectCards(project, deps),
   }));
   const signOf = (cards: ReadonlyMap<string, InboxCard>, key: string) => {
     const card = cards.get(key);
@@ -22,40 +22,28 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
       .sort(compareUrgentCards)
       .map((card) => ({
         key: card.key,
-        kind: card.kind,
         id: card.id,
         project: card.project,
         title: card.title,
         lastActivityAt: card.lastActivityAt,
         sign: card.sign,
         unread: card.unread,
-        issue: card.issue === null ? null : { number: card.issue.number, state: card.issue.state },
       })),
     projects: boards.map(({ project: p, cards }) => {
       const cardsByKey = new Map(cards.map(({ card }) => [card.key, card]));
       return {
         id: p.id,
         name: p.name,
-        flowPaused: p.flowPaused || snapshot.flowPaused,
         counts: Object.fromEntries(
           counted.map((sign) => [sign, cards.filter(({ card }) => card.sign === sign).length]),
         ) as Record<(typeof counted)[number], number>,
         conversations: p.conversations
           .filter((c) => c.kind === "chat" && c.closedAt === null)
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
           .map((c) => ({
             id: c.id,
             title: c.title ?? "",
             ...signOf(cardsByKey, `conversation:${c.id}`),
-          })),
-        issues: p.issues
-          .filter((i) => i.state !== "done" && i.state !== "withdrawn")
-          .sort((a, b) => a.number - b.number)
-          .map((i) => ({
-            id: i.id,
-            number: i.number,
-            title: i.title,
-            state: i.state,
-            ...signOf(cardsByKey, `issue:${i.id}`),
           })),
         terminals: terminals
           .filter((terminal) => terminal.projectId === p.id)

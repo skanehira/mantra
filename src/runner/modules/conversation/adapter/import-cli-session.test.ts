@@ -51,12 +51,7 @@ let historical: string;
 let nested: string;
 let store: SqliteConversationStore;
 
-const gitAdapter = () =>
-  createWorktreeGit(new ScriptedGit([]), {
-    run: async () => {
-      throw new Error("GitHub is not configured");
-    },
-  });
+const gitAdapter = () => createWorktreeGit(new ScriptedGit([]));
 const workspaceFiles = {
   directoryIdentity: physicalDirectory,
   directoryBirthtime: () => 19,

@@ -55,7 +55,7 @@ const params: OpenParams = {
   cwd: "/workspace",
   permissionMode: "default",
   appendSystemPrompt: "説明 {{{name}}}",
-  context: { conversationId: "chat", projectId: "project", issueId: null },
+  context: { conversationId: "chat", projectId: "project" },
   appTools: [],
   onPermission: async () => ({ behavior: "deny", message: "拒否" }),
   onQuestion: async () => ({}),
@@ -624,7 +624,7 @@ const relay = {
 it("質問・issue・計画を同じ中継で実行元の会話に渡し、アプリのツールだけ許可を省く", async () => {
   const { open, api } = fixture();
   const handler = vi.fn(async () => ({ text: "応答", isError: false }));
-  const appTools = ["ask_developer", "issue_create", "timeline_tasks"].map((name) => ({
+  const appTools = ["ask_developer", "report_conversation_stage", "timeline_tasks"].map((name) => ({
     name,
     input: { value: z.string() },
     description: name,
@@ -660,7 +660,7 @@ it("質問・issue・計画を同じ中継で実行元の会話に渡し、ア�
     [{ requestId: "foreign", toolName: "mcp__other__test", input: {}, fromSubagent: false }],
   ]);
   session.close();
-  expect((await call("issue_create")).status).toBe(401);
+  expect((await call("report_conversation_stage")).status).toBe(401);
 });
 
 const completion = {

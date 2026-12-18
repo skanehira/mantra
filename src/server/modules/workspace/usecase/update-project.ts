@@ -38,14 +38,6 @@ export async function updateProject(
   let inputError: ProjectError | undefined;
   if (input.name !== undefined && !validProjectName(input.name)) {
     inputError = invalidProjectName;
-  } else if (input.usesGithub === true) {
-    const github = await deps.github.inspect(await deps.git.origin(first.path), first.path);
-    if (!github.available)
-      inputError = {
-        code: "invalid_input",
-        message:
-          github.reason ?? "GitHub を使うには、origin に GitHub のリポジトリを指定してください。",
-      };
   } else if (
     input.agent === null &&
     (input.apiProvider !== undefined || input.model !== undefined)
@@ -55,18 +47,15 @@ export async function updateProject(
   const hasUpdate = Object.keys(input).length > 0;
   if (!hasUpdate && expectedAgent === undefined && expectedApiProvider === undefined)
     return ok(deps.repository.settings(first));
-  const validateBranch =
-    !inputError && (input.defaultBranch !== undefined || input.usesGithub !== undefined);
+  const validateBranch = !inputError && input.defaultBranch !== undefined;
   let dshModels: AgentModels | undefined;
   let dshChecked = false;
   let agentSupport: Result<void, ProjectError> | undefined;
   for (;;) {
     const project = deps.repository.find(id);
     if (project?.removedAt !== null) return err(projectNotFound);
-    const usesGithub = input.usesGithub ?? project.usesGithub;
     const defaultBranch = input.defaultBranch ?? project.defaultBranch;
-    const validBranch =
-      !validateBranch || (await deps.git.hasBranch(project.path, defaultBranch, usesGithub));
+    const validBranch = !validateBranch || (await deps.git.hasBranch(project.path, defaultBranch));
     const result = deps.transaction(
       ():
         | Result<ProjectSettings, ProjectError>
@@ -152,24 +141,13 @@ export async function updateProject(
           ? { ...input, agent: storedAgent, apiProvider, model: input.model ?? null }
           : input;
         const updated = { ...latest, ...patch };
-        if (
-          validateBranch &&
-          (updated.usesGithub !== usesGithub || updated.defaultBranch !== defaultBranch)
-        )
-          return "retry_branch";
+        if (validateBranch && updated.defaultBranch !== defaultBranch) return "retry_branch";
         if (input.name !== undefined && deps.repository.nameTaken(input.name, id))
           return err(projectNameTaken);
-        if (!updated.usesGithub && updated.designMergeMode === "pr")
-          return err({
-            code: "invalid_input",
-            message: "設計書を PR で反映するには、GitHub を使う設定にしてください。",
-          });
         if (!validBranch)
           return err({
             code: "invalid_input",
-            message: usesGithub
-              ? "指定された既定ブランチが手元にも origin にもありません。"
-              : "指定された既定ブランチが手元にありません。",
+            message: "指定された既定ブランチが手元にも origin にもありません。",
           });
         if (agent === "codex" && previous.agent !== "codex") {
           if (agentSupport === undefined) return "verify_runner";

@@ -1,21 +1,11 @@
 import { z } from "zod";
-import { issueStateSchema } from "../issue/state";
-
 export const createWorktreeSchema = z.object({ name: z.string() });
 export const worktreeItemSchema = z.object({
   id: z.string().nullable(),
   name: z.string(),
   path: z.string(),
   branch: z.string().nullable(),
-  origin: z.enum(["main", "user", "flow"]),
-  issue: z
-    .object({
-      id: z.string(),
-      number: z.number().int(),
-      title: z.string(),
-      state: issueStateSchema,
-    })
-    .nullable(),
+  origin: z.enum(["main", "user"]),
   conversations: z.array(
     z.object({
       id: z.string(),

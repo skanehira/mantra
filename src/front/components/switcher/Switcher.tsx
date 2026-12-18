@@ -4,7 +4,6 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { CardSign, SwitcherResponse } from "../../../shared/inbox/schema";
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
-import { issueLabels } from "../../lib/lifecycle/rows";
 import { projectColor } from "../../lib/project-color";
 import type { SwitcherApi } from "../../lib/switcher/api";
 import {
@@ -56,7 +55,6 @@ const kindNames: Record<KindFilter, string> = {
   workspace: "ワークスペース",
   project: "プロジェクト",
   conversation: "会話",
-  issue: "issue",
 };
 const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string }>> = {
   decision: { mark: "?", tone: "text-wait", word: "判断待ち" },
@@ -64,7 +62,6 @@ const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string
   working: { mark: "✻", tone: "text-doing", word: "作業中" },
 };
 const counted = ["decision", "instruction", "working"] as const;
-const priorities = { high: "高", medium: "中", low: "低" };
 
 export class SwitcherWindow {
   readonly modal: FeatureModal;
@@ -320,12 +317,6 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
         </svg>
       </span>
     );
-  if (candidate.kind === "issue")
-    return (
-      <span role="img" aria-label="issue" className={`${box} font-mono text-[13px]`}>
-        #
-      </span>
-    );
   if (candidate.kind === "project")
     return (
       <span role="img" aria-label="プロジェクト" className={box}>
@@ -385,15 +376,8 @@ function Counts({ counts }: { counts: Record<(typeof counted)[number], number> }
 
 function statusOf(candidate: Candidate, switcher: SwitcherWindow) {
   if (candidate.kind === "workspace") return <Counts counts={candidate.counts} />;
-  if (candidate.kind === "project")
-    return (
-      <>
-        {candidate.flowPaused ? <span className="text-muted">自動フロー停止中 </span> : null}
-        <Counts counts={candidate.counts} />
-      </>
-    );
-  const word =
-    candidate.kind === "issue" ? issueLabels[candidate.state] : signs[candidate.sign]?.word;
+  if (candidate.kind === "project") return <Counts counts={candidate.counts} />;
+  const word = signs[candidate.sign]?.word;
   return [word, switcher.elapsed(candidate.lastActivityAt)].filter(Boolean).join(" · ");
 }
 
@@ -432,21 +416,13 @@ function detailOf(candidate: Candidate): string {
             : `worktree: ${candidate.worktreeName}`,
           agentNames[candidate.agent],
         ]
-      : candidate.kind === "issue"
-        ? [
-            candidate.status,
-            `優先度: ${candidate.priority ? priorities[candidate.priority] : "なし"}`,
-          ]
-        : candidate.kind === "project"
-          ? [
-              `会話 ${candidate.conversationCount} 件 · issue ${candidate.issueCount} 件`,
-              candidate.flowPaused ? "自動フロー: 停止中" : "自動フロー: 動いている",
-            ]
-          : [
-              candidate.projectNames.length
-                ? candidate.projectNames.join(" · ")
-                : "プロジェクトはありません",
-            ];
+      : candidate.kind === "project"
+        ? [`会話 ${candidate.conversationCount} 件`]
+        : [
+            candidate.projectNames.length
+              ? candidate.projectNames.join(" · ")
+              : "プロジェクトはありません",
+          ];
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -465,12 +441,8 @@ function Row({
   switcher: SwitcherWindow;
   id: string;
 }) {
-  const sign =
-    candidate.kind === "conversation" || candidate.kind === "issue"
-      ? signs[candidate.sign]
-      : undefined;
-  const unread =
-    (candidate.kind === "conversation" || candidate.kind === "issue") && candidate.unread;
+  const sign = candidate.kind === "conversation" ? signs[candidate.sign] : undefined;
+  const unread = candidate.kind === "conversation" && candidate.unread;
   return (
     <div
       id={id}
@@ -561,7 +533,7 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
           <input
             autoFocus
             role="combobox"
-            aria-label="名前・題名・issue の番号で絞り込む"
+            aria-label="名前や題名で絞り込む"
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={selectedIndex < 0 ? undefined : `${listId}-${selectedIndex}`}
@@ -571,7 +543,7 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
               switcher.search = element;
             }}
             value={state.query}
-            placeholder="名前・題名・issue の番号で絞り込む"
+            placeholder="名前や題名で絞り込む"
             onChange={(event) => switcher.input(event.target.value)}
             className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] outline-none"
           />

@@ -1,6 +1,5 @@
 import { apiProviderSchema, agentRevisionSchema, agentSchema } from "./agent";
 import { stockSendSchema } from "./stock";
-import { designCommitSchema } from "./api/design";
 import { applyImprovementsSchema } from "./api/improvements";
 import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
@@ -54,23 +53,13 @@ export const runnerApplyImprovementsInput = applyImprovementsSchema;
 export type RunnerApplyImprovementsInput = z.infer<typeof runnerApplyImprovementsInput>;
 export type RunnerApplyImprovementsOutput = { state: "applying" };
 
-export const designRejectionDraftSchema = z.strictObject({
-  text: z.string(),
-  images: z.array(z.string()),
-  timeline_anchors: z.array(timelineAnchorSchema).optional(),
-  updatedAt: z.number().int(),
-  updatedBy: z.string(),
-});
-export type DesignRejectionDraft = z.infer<typeof designRejectionDraftSchema>;
-
 export const startConversationSchema = z.object({
   project_id: z.string().min(1),
-  kind: z.enum(["chat", "triage", "design", "impl", "thread"]),
+  kind: z.enum(["chat", "thread"]),
   cwd: z.string().min(1),
   title: z.string(),
   message: z.string().optional(),
   worktree_id: z.string().nullable().optional(),
-  issue_id: z.string().nullable().optional(),
   parent_conversation_id: z.string().nullable().optional(),
 });
 export const switchAgentIpcSchema = z.strictObject({
@@ -134,23 +123,6 @@ export const workspaceSchema = z.object({
 export const projectStopResponseSchema = z.object({
   stopped_conversation_ids: z.array(z.string()),
 });
-export const flowNotifySchema = z.object({
-  project_id: z.string().optional(),
-  issue_id: z.string().optional(),
-});
-export const TERMINAL_CLEANUP_HEADER = "x-sukuna-terminal-cleanup";
-export const terminalCleanupRequestSchema = z.strictObject({
-  request_id: z.uuid(),
-  worktree_id: z.string().min(1),
-  directory_key: z.string().regex(/^\d+:\d+$/),
-  path: z.string().min(1),
-  expires_at: z.number().int().nonnegative(),
-});
-export type TerminalCleanupRequest = z.infer<typeof terminalCleanupRequestSchema>;
-export const terminalCleanupReplySchema = terminalCleanupRequestSchema
-  .pick({ request_id: true, worktree_id: true, directory_key: true })
-  .extend({ step: z.enum(["claim", "closed", "defer"]) });
-
 export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("conversation"),
@@ -159,7 +131,6 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
     type: z.string().optional(),
     run_state: runStateSchema,
     project_id: z.string(),
-    issue_id: z.string().nullable(),
   }),
   z.object({ kind: z.literal("delta"), conversation_id: z.string(), text: z.string() }),
   z.object({
@@ -187,29 +158,16 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
       ]),
     ),
   }),
-  z.object({
-    kind: z.literal("conversation_auto_closed"),
-    conversation_id: z.string(),
-    closed_at: z.number().int().nonnegative(),
-  }),
   z.object({ kind: z.literal("usage_windows"), windows: usageWindowsSchema }),
-  z.object({
-    kind: z.literal("issue"),
-    issue_id: z.string(),
-    project_id: z.string(),
-    seq: z.number().int().nonnegative(),
-  }),
   z.object({ kind: z.literal("project"), project_id: z.string() }),
   z.object({ kind: z.literal("harness") }),
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
-  terminalCleanupRequestSchema.extend({ kind: z.literal("worktree_terminal_close") }),
   z.object({
     kind: z.literal("notice"),
     level: z.enum(["info", "error"]),
     message: z.string(),
     conversation_id: z.string().optional(),
-    issue_id: z.string().optional(),
   }),
 ]);
 export type RunnerNotice = z.infer<typeof runnerNoticeSchema>;
@@ -232,20 +190,3 @@ export const completeReleaseSchema = z.object({ token: z.string().min(1) });
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;
 export const retiredUsageTimerKey = (id: string) => `conversation-usage-retired:${id}`;
-
-export const issuePatchIpcSchema = z.strictObject({
-  parent_number: z.number().int().positive().nullable().optional(),
-  depends_on: z.array(z.number().int().positive()).max(50).optional(),
-  priority: z.enum(["high", "medium", "low"]).nullable().optional(),
-  confirm_before_merge: z.boolean().optional(),
-});
-
-export const allowMergeIpcSchema = z.strictObject({
-  head_sha: z.string().regex(/^[a-f0-9]{40}$/i),
-});
-export const approveDesignIpcSchema = z.strictObject({ head_commit: designCommitSchema });
-export const rejectDesignIpcSchema = z.strictObject({
-  text: z.string().max(20_000),
-  attachment: z.string().optional(),
-  draft: designRejectionDraftSchema.optional(),
-});

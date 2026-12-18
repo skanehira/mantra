@@ -1,10 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import { lastActionInTurn } from "../../../../shared/activity/last-action";
-import {
-  decideConversationStage,
-  resolveStage,
-  type ActivityEvent,
-} from "../../../../shared/activity/stage";
+import { decideConversationStage, resolveStage } from "../../../../shared/activity/stage";
 import type { ProgressResponse } from "../../../../shared/progress/schema";
 import type {
   ProgressConversation,
@@ -32,7 +28,6 @@ export async function assembleProgress(
   conversation: ProgressConversation,
   events: readonly ProgressEvent[],
   deps: ProgressDependencies,
-  issue?: { state: string; events: readonly ActivityEvent[] },
 ): Promise<ProgressResponse> {
   const { turnStartedAt, ...action } = lastActionInTurn(events, conversation.cwd);
   const decided = decideConversationStage({
@@ -46,8 +41,6 @@ export async function assembleProgress(
     stageEvents: conversation.stageEvents,
   });
   const stage = resolveStage({
-    issueState: issue?.state ?? null,
-    events: issue?.events ?? [],
     turnStartedAt,
     conversation: {
       stage: conversation.stage,

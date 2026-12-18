@@ -10,8 +10,9 @@ export type WorktreeBranchGit = {
   list(cwd: string): Promise<Result<{ path: string; branch: string | null }[], Failure>>;
   branchTip(cwd: string, branch: string): Promise<Result<string | null, Failure>>;
   unpushedAt(
-    project: { path: string; defaultBranch: string; usesGithub: boolean },
+    project: { path: string; defaultBranch: string },
     tip: string,
+    mergedPrHeads?: string[],
   ): Promise<Result<number, Failure>>;
   deleteBranch(
     cwd: string,
@@ -24,11 +25,10 @@ export type BranchOutcome = { removed: boolean; kept: KeptBranch | null };
 
 export async function removeWorktreeBranch(
   git: WorktreeBranchGit,
-  project: { path: string; defaultBranch: string; usesGithub: boolean },
+  project: { path: string; defaultBranch: string },
   worktree: { path: string; branch: string; branchCreated: boolean },
   options: {
-    published?: (tip: string) => Promise<string[]>;
-    beforeDelete?: (tip: string) => Promise<Result<void, Failure>>;
+    mergedPrHeads?: string[];
   } = {},
 ): Promise<BranchOutcome> {
   const { branch } = worktree;
@@ -44,7 +44,7 @@ export async function removeWorktreeBranch(
   if (tip.value === null) return none;
   const listed = await git.list(project.path);
   if (listed.isErr()) return failed(listed.error);
-  const unpushed = await git.unpushedAt(project, tip.value);
+  const unpushed = await git.unpushedAt(project, tip.value, options.mergedPrHeads ?? []);
   if (unpushed.isErr()) return failed(unpushed.error);
   const decision = branchRemoval({
     branchCreated: true,
@@ -53,13 +53,9 @@ export async function removeWorktreeBranch(
       (entry) => entry.branch === branch && entry.path !== worktree.path,
     ),
     unpushedCount: unpushed.value,
-    publishedTips:
-      unpushed.value > 0 && options.published ? await options.published(tip.value) : [],
   });
   if (decision.action === "none") return none;
   if (decision.action === "keep") return keep(decision.message);
-  const prepared = await options.beforeDelete?.(decision.tip);
-  if (prepared?.isErr()) return failed(prepared.error);
   const deleted = await git.deleteBranch(project.path, branch, decision.tip);
   if (deleted.isErr())
     return deleted.error.changed ? keep(BRANCH_CHANGED_MESSAGE) : failed(deleted.error);

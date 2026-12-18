@@ -3,28 +3,20 @@ import type { Clock } from "../domain/clock";
 
 export class ChangeFeed {
   private listeners = new Set<(notice: RunnerNotice) => void>();
-  private terminalListeners = new Set<(notice: RunnerNotice) => void>();
   private deltas = new Map<string, { text: string; cancel: () => void }>();
   private tokens = new Map<string, { tokens: number; cancel: () => void }>();
   private clock: Pick<Clock, "setTimeout">;
   constructor(clock: Pick<Clock, "setTimeout">) {
     this.clock = clock;
   }
-  subscribe(listener: (notice: RunnerNotice) => void, terminalCleanup = false): () => void {
+  subscribe(listener: (notice: RunnerNotice) => void): () => void {
     this.listeners.add(listener);
-    if (terminalCleanup) this.terminalListeners.add(listener);
     return () => {
       this.listeners.delete(listener);
-      this.terminalListeners.delete(listener);
     };
   }
-  get terminalCleanupAvailable(): boolean {
-    return this.terminalListeners.size > 0;
-  }
   publish(notice: RunnerNotice): void {
-    const listeners =
-      notice.kind === "worktree_terminal_close" ? this.terminalListeners : this.listeners;
-    for (const listener of listeners) listener(notice);
+    for (const listener of this.listeners) listener(notice);
   }
   delta(id: string, text: string): void {
     const pending = this.deltas.get(id);
@@ -65,6 +57,5 @@ export class ChangeFeed {
     this.deltas.clear();
     this.tokens.clear();
     this.listeners.clear();
-    this.terminalListeners.clear();
   }
 }

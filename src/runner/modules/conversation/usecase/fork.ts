@@ -35,7 +35,6 @@ export function fork(
       cwd: parent.cwd,
       worktreeId: parent.worktreeId,
       removedWorktreeId: parent.removedWorktreeId ?? null,
-      issueId: parent.issueId,
       parentConversationId: id,
       sessionId: forked.value.sessionId,
       codexImportTools: parent.codexImportTools,

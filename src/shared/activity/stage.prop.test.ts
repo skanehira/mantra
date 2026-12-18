@@ -3,29 +3,33 @@ import { expect } from "vite-plus/test";
 import { formatOutputTokens, formatStageElapsed, formatTurnElapsed, resolveStage } from "./stage";
 
 const stages = [
+  { stage: "reply", stageLabel: "応答" },
+  { stage: "design", stageLabel: "設計" },
+  { stage: "design_review", stageLabel: "設計レビュー" },
   { stage: "implement", stageLabel: "実装" },
-  { stage: "review", stageLabel: "レビュー" },
+  { stage: "impl_review", stageLabel: "実装レビュー" },
   { stage: "pr", stageLabel: "PR" },
-  { stage: "ci", stageLabel: "CI 待ち" },
-  { stage: "merge", stageLabel: "merge" },
+  { stage: "merged", stageLabel: "merge 済み" },
 ] as const;
-test.prop([
-  fc.constantFrom(...stages),
-  fc.integer({ min: 1, max: 100000 }),
-  fc.integer({ min: 1, max: 100000 }),
-])("最後の実装段階と新しいほうの開始時刻を返す", (stage, entered, recorded) => {
-  expect(
-    resolveStage({
-      issueState: "implementing",
-      turnStartedAt: 0,
-      events: [
-        { type: "state_changed", payload: { to: "implementing" }, createdAt: entered },
-        { type: "stage_changed", payload: { stage: "design" }, createdAt: 200000 },
-        { type: "stage_changed", payload: { stage: stage.stage }, createdAt: recorded },
-      ],
-    }),
-  ).toEqual({ ...stage, stageStartedAt: Math.max(entered, recorded) });
-});
+test.prop([fc.constantFrom(...stages), fc.integer({ min: 1, max: 100000 })])(
+  "会話の工程の名前と、知らせた時刻を返す",
+  (stage, recorded) => {
+    expect(
+      resolveStage({
+        turnStartedAt: 0,
+        conversation: {
+          stage: "implement",
+          changedAt: recorded,
+          conversationStage: {
+            stage: stage.stage,
+            classification: "reply",
+            start: recorded,
+          },
+        },
+      }),
+    ).toEqual({ ...stage, stageStartedAt: recorded });
+  },
+);
 test.prop([
   fc.integer({ min: 0, max: 2880 }),
   fc.integer({ min: 0, max: 59999 }),

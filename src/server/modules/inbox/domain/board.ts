@@ -1,85 +1,37 @@
-import type { StageCategory } from "../../../../shared/activity/stage";
+import { conversationStageLabels, type StageCategory } from "../../../../shared/activity/stage";
 import type { CardSign, ColumnName, RowPlacement } from "../../../../shared/inbox/schema";
-import type { IssueState } from "../../../../shared/issue/state";
 
 export type CardPlacement = { column: ColumnName; sign: CardSign };
 export type ConversationPlacement = { category: StageCategory; closed: boolean };
 
 const conversationColumns: Record<StageCategory, ColumnName> = {
   reply: "reply",
-  design: "prepare",
-  implement: "implementing",
-  pr: "implementing",
+  design: "design",
+  implement: "implement",
+  pr: "pr",
   done: "done",
 };
 
 export function boardPlacement(
-  kind: "conversation" | "issue",
-  state: IssueState | null,
   placement: RowPlacement | null,
-  conversation: ConversationPlacement = { category: "reply", closed: false },
+  conversation: ConversationPlacement,
 ): CardPlacement | null {
-  if (placement?.section === "decision" || placement?.section === "instruction")
+  if (conversation.closed) {
+    if (
+      conversation.category === "pr" ||
+      conversation.category === "implement" ||
+      conversation.category === "done"
+    )
+      return { column: "done", sign: "done" };
+    return null;
+  }
+  if (placement === null) return { column: "done", sign: "done" };
+  if (placement.section === "decision" || placement.section === "instruction")
     return { column: "urgent", sign: placement.section };
-  if (placement?.section === "working") {
-    const sign =
-      placement.reason === "flow_waiting" || placement.reason === "pr_waiting"
-        ? "waiting"
-        : "working";
-    if (kind === "conversation")
-      return {
-        column: conversationColumns[conversation.category],
-        sign: placement.reason === "pr_waiting" ? "waiting" : "working",
-      };
-    if (state === "triage" || state === "design") return { column: "prepare", sign };
-    if (state === "implementing") return { column: "implementing", sign };
-    return null;
-  }
-  if (kind === "conversation") {
-    if (conversation.category === "done") return { column: "done", sign: "done" };
-    if (!conversation.closed) return null;
-    if (conversation.category === "implement" || conversation.category === "pr")
-      return { column: "done", sign: "done" };
-    return null;
-  }
-  switch (state) {
-    case "ready":
-      return { column: "waiting", sign: "waiting" };
-    case "done":
-      return { column: "done", sign: "done" };
-    case "withdrawn":
-      return { column: "done", sign: "withdrawn" };
-    case "draft":
-      return { column: "draft", sign: "draft" };
-    default:
-      return null;
-  }
+  if (placement.reason === "pr_waiting") return { column: "pr", sign: "waiting" };
+  return { column: conversationColumns[conversation.category], sign: "working" };
 }
 
-const stateNames: Partial<Record<string, string>> = {
-  draft: "下書き",
-  triage: "精査",
-  design: "設計",
-  design_review: "設計レビュー",
-  ready: "実装待ち",
-  implementing: "実装中",
-  done: "完了",
-  withdrawn: "取り下げ",
-};
-
-const categoryNames: Record<StageCategory, string> = {
-  reply: "応答",
-  design: "設計",
-  implement: "実装中",
-  pr: "PR",
-  done: "merge 済み",
-};
-
-export function urgentStage(
-  issue: { state: IssueState; activeState: string } | null,
-  category: StageCategory = "reply",
-): string {
-  if (issue === null) return categoryNames[category];
-  if (issue.state === "stopped") return `${stateNames[issue.activeState] ?? "停止中"}で停止`;
-  return stateNames[issue.state] ?? issue.state;
+export function urgentStage(stage: keyof typeof conversationStageLabels): string {
+  return conversationStageLabels[stage];
 }

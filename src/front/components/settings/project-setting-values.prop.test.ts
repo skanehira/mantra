@@ -11,10 +11,6 @@ const editable = fc.record({
   agent: fc.constantFrom(null, "claude", "codex", "dsh"),
   model: fc.constantFrom(null, "opus", "sonnet", "haiku"),
   permissionMode: fc.constantFrom("bypassPermissions", "acceptEdits", "default"),
-  autoStages: fc.uniqueArray(fc.constantFrom("triage", "design", "impl")),
-  implConcurrency: fc.integer({ min: 1, max: 20 }),
-  confirmBeforeMergeDefault: fc.boolean(),
-  designMergeMode: fc.constantFrom("direct", "pr"),
   name: nameArbitrary,
   usesGithub: fc.boolean(),
   defaultBranch: nameArbitrary.map((value) => `feature/${value}`),
@@ -36,9 +32,7 @@ test.prop([
     resolvedModel: input.model,
     id: "fixture",
     path: "/tmp/fixture",
-    flowPaused: false,
     settingsRevision: 0,
-    globalFlowPaused: false,
     stopTargetCount: 0,
   };
   for (const setting of projectSettings) {

@@ -61,12 +61,12 @@ function recordLines(
     let lines;
     if (event.type === "tool_result") {
       const { use, follows } = resultSource(blocks, event);
-      lines = eventLines(event, id, cwd, null, opened.results.has(event.seq), {
+      lines = eventLines(event, id, cwd, opened.results.has(event.seq), {
         ...(use?.event.type === "tool_use" ? { use: use.event } : {}),
         follows,
       });
     } else
-      lines = eventLines(event, id, cwd, null, false, undefined, {
+      lines = eventLines(event, id, cwd, false, undefined, {
         openKey: null,
         expandKey: null,
       });

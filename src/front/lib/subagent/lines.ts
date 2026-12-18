@@ -138,8 +138,8 @@ function textLines(text: string, seq: number, extra: Partial<LineInfo> = {}): Li
 
 function recordLines(run: SubagentRun<SubagentEvent>, display: SubagentDisplay): LineInfo[] {
   const { conversationId: id, cwd } = display;
-  const toolLines = (event: ToolUseEvent, result: string | null) =>
-    eventLines(event, id, cwd, result).map((line) =>
+  const toolLines = (event: ToolUseEvent) =>
+    eventLines(event, id, cwd).map((line) =>
       isLaunchTool(event.payload.name)
         ? { ...line, open: () => display.openLaunch(event.payload.tool_use_id) }
         : line,
@@ -148,12 +148,12 @@ function recordLines(run: SubagentRun<SubagentEvent>, display: SubagentDisplay):
   for (const event of run.records) {
     if (event.type === "tool_result") {
       const { use, follows } = resultSource(blocks, event);
-      if (use?.event.type === "tool_use") use.lines = toolLines(use.event, event.payload.content);
+      if (use?.event.type === "tool_use") use.lines = toolLines(use.event);
       const summary = resultSummaryId(event.seq);
       blocks.push({
         event,
         lines: withImageModal(
-          eventLines(event, id, cwd, null, display.openResults.has(event.seq), {
+          eventLines(event, id, cwd, display.openResults.has(event.seq), {
             use: use?.event.type === "tool_use" ? use.event : undefined,
             follows,
           }),
@@ -162,11 +162,11 @@ function recordLines(run: SubagentRun<SubagentEvent>, display: SubagentDisplay):
           line.id === summary ? { ...line, open: () => display.toggleResult(event.seq) } : line,
         ),
       });
-    } else if (event.type === "tool_use") blocks.push({ event, lines: toolLines(event, null) });
+    } else if (event.type === "tool_use") blocks.push({ event, lines: toolLines(event) });
     else if (event.type === "diff")
       blocks.push({
         event,
-        lines: eventLines(event, id, cwd, null, display.openDiffs.has(event.seq), undefined, {
+        lines: eventLines(event, id, cwd, display.openDiffs.has(event.seq), undefined, {
           openKey: display.openKey,
           expandKey: null,
         }).map((line) =>

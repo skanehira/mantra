@@ -7,36 +7,8 @@ type Evidence = {
   conversationStartedAt: number;
 };
 
-export type LessonProposal = {
-  state: string;
-  appliedAt: number | null;
-  issue: { state: string; closedAt: number | null; removed: boolean } | null;
-};
+export type LessonProposal = { state: string };
 type Times = { appliedAt: number | null; dismissedAt: number | null };
-
-const latest = (values: (number | null)[]) =>
-  values.reduce<number | null>(
-    (max, value) => (value !== null && (max === null || value > max) ? value : max),
-    null,
-  );
-const issueOpen = ({ issue }: LessonProposal) =>
-  issue !== null && !issue.removed && issue.state !== "done" && issue.state !== "withdrawn";
-
-export function lessonTimes(lesson: Times, proposals: readonly LessonProposal[]): Times {
-  const issues = proposals.filter((proposal) => proposal.issue !== null);
-  return {
-    appliedAt: latest([
-      lesson.appliedAt,
-      ...issues.map(({ issue }) => (issue!.state === "done" ? issue!.closedAt : null)),
-    ]),
-    dismissedAt: latest([
-      lesson.dismissedAt,
-      ...issues.map(({ issue, appliedAt }) =>
-        issue!.removed ? appliedAt : issue!.state === "withdrawn" ? issue!.closedAt : null,
-      ),
-    ]),
-  };
-}
 
 export function lessonStatus(
   lesson: Pick<LessonFields, "kind"> & Times & { mergedInto: string | null },
@@ -44,13 +16,9 @@ export function lessonStatus(
   proposals: readonly LessonProposal[],
 ): LessonStatus {
   if (lesson.mergedInto !== null) return "merged";
-  if (
-    proposals.some(
-      (proposal) => ["open", "applying", "failed"].includes(proposal.state) || issueOpen(proposal),
-    )
-  )
+  if (proposals.some((proposal) => ["open", "applying", "failed"].includes(proposal.state)))
     return "proposed";
-  const { appliedAt, dismissedAt } = lessonTimes(lesson, proposals);
+  const { appliedAt, dismissedAt } = lesson;
   const renewed = dismissedAt !== null && (appliedAt === null || dismissedAt > appliedAt);
   const conversations = new Set(
     evidence
@@ -79,6 +47,6 @@ export function isImprovementTarget({
   return (
     (status === "ready" || status === "recurred") &&
     target !== "none" &&
-    !((target === "project" || target === "sukuna") && removed)
+    !(target === "project" && removed)
   );
 }

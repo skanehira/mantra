@@ -35,18 +35,6 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       work: { text: "教訓をまとめています", count: "1 / 3 件 · 33.33%", percent: 33.33 },
     },
     {
-      when: "回が基準を見直す手順",
-      state: running({ step: "criteria", done: 0, total: 1 }),
-      items: [],
-      work: { text: "基準を見直しています", count: "0 / 1 件 · 0.00%", percent: 0 },
-    },
-    {
-      when: "回が見張る手順",
-      state: running({ step: "watch", done: 0, total: 2 }),
-      items: [],
-      work: { text: "反映した改善を見張っています", count: "0 / 2 件 · 0.00%", percent: 0 },
-    },
-    {
       when: "回の手順の全件数が 0 件",
       state: running({ step: "propose", done: 0, total: 0 }),
       items: [],

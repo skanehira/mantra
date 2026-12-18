@@ -11,7 +11,7 @@ import {
   type WorktreeRemovalPlan,
   type WorktreeSnapshot,
 } from "../domain/worktree-ports";
-import { describeWorktree } from "./list-worktrees";
+import { describeWorktree, mergedPrHeadsAt } from "./list-worktrees";
 import {
   removeWorktreeBranch,
   type KeptBranch,
@@ -96,32 +96,32 @@ export async function removeWorktree(
     )
       return err(WORKTREE_CHANGED);
     const gone = !entry && !present.value;
+    let mergedPrHeads = mergedPrHeadsAt(state, record.path);
     let input: WorktreeSafetyInput = {
       main: record.path === project.path,
-      origin: record.origin,
-      issue: state.issues.find((issue) => issue.id === record.issueId) ?? null,
       conversations: state.conversations.filter((conversation) => conversation.cwd === record.path),
       locked: null,
       uncommittedCount: 0,
       uncommittedSample: [],
       unpushedCount: 0,
-      head: "",
-      mergedPrHeads: [],
     };
     let current: { path: string; head: string; branch: string | null } | null = null;
     if (!gone) {
       const described = await describeWorktree(state, entry!, record, deps);
       if (described.isErr()) return err(described.error);
       input = described.value.safetyInput;
+      mergedPrHeads = described.value.mergedPrHeads;
       if (!described.value.item.missing)
-        current = { path: record.path, head: input.head, branch: described.value.item.branch };
+        current = {
+          path: record.path,
+          head: described.value.head,
+          branch: described.value.item.branch,
+        };
     }
     const latest = deps.repository.snapshot(project.id);
     if (latest.isErr()) return err(latest.error);
-    const issue = latest.value.issues.find((issue) => issue.id === record.issueId) ?? null;
     input = {
       ...input,
-      issue,
       conversations: latest.value.conversations.filter(
         (conversation) => conversation.cwd === record.path,
       ),
@@ -138,7 +138,6 @@ export async function removeWorktree(
         if (confirmed.isErr()) return err(confirmed.error);
         const safety = worktreeSafety({
           ...input,
-          issue: confirmed.value.issues.find((issue) => issue.id === record.issueId) ?? null,
           conversations: confirmed.value.conversations.filter(
             (conversation) => conversation.cwd === record.path,
           ),
@@ -164,7 +163,6 @@ export async function removeWorktree(
         if (confirmed.isErr()) return err(confirmed.error);
         const latestSafety = worktreeSafety({
           ...input,
-          issue: confirmed.value.issues.find((issue) => issue.id === record.issueId) ?? null,
           conversations: confirmed.value.conversations.filter(
             (conversation) => conversation.cwd === record.path,
           ),
@@ -186,22 +184,7 @@ export async function removeWorktree(
     if (moved.isErr()) return err(moved.error);
     const cleared = await deps.removals.clear(project, id);
     if (cleared.isErr()) return err(cleared.error);
-    const design =
-      record.origin === "flow" && record.branch.startsWith("sukuna/design-") ? issue : null;
-    const submitted = design?.submittedDesignHead;
-    const approved = design?.reflectedDesignHead ? [design.reflectedDesignHead] : [];
-    const branch = await removeWorktreeBranch(deps.git, project, record, {
-      published: async (tip) => {
-        const heads = [...approved, ...input.mergedPrHeads];
-        return heads.includes(tip) || !issue
-          ? heads
-          : [...heads, ...(await deps.git.mergedPrHeads(project.path, issueUrls(state, record)))];
-      },
-      beforeDelete:
-        design && submitted
-          ? () => deps.git.keepDesignHead(project.path, design.id, submitted)
-          : undefined,
-    });
+    const branch = await removeWorktreeBranch(deps.git, project, record, { mergedPrHeads });
     return ok(
       closing
         ? { kind: "removed" as const, keptBranch: branch.kept }
@@ -243,8 +226,4 @@ function closingStop(
   if (shared) return { kind: "shared" };
   if (closing.background || target?.liveBackground) return { kind: "background" };
   return null;
-}
-
-function issueUrls(snapshot: WorktreeSnapshot, record: WorktreeRecord) {
-  return snapshot.issues.find((issue) => issue.id === record.issueId)?.prUrls ?? [];
 }

@@ -117,8 +117,8 @@ describe("統計の画面", () => {
     keys("r");
     await screen.findByText("「レビュー」の内訳");
     expect(view.api.stats.mock.calls).toEqual([
-      [{ group: "category", days: 30, workspaces: null, project: null, kind: null }],
-      [{ group: "category", days: 30, workspaces: null, project: null, kind: null }],
+      [{ group: "category", days: 30, workspaces: null, project: null }],
+      [{ group: "category", days: 30, workspaces: null, project: null }],
     ]);
   });
 
@@ -152,7 +152,7 @@ describe("統計の画面", () => {
     keys("<CR>");
     await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
     expect(view.api.stats.mock.calls[1]).toEqual([
-      { group: "category", days: 7, workspaces: [w2], project: null, kind: null },
+      { group: "category", days: 7, workspaces: [w2], project: null },
     ]);
   });
 
@@ -165,7 +165,7 @@ describe("統計の画面", () => {
       sent: view.api.stats.mock.calls[1],
       urls: view.replaceViewUrl.mock.calls.map(([url]) => url),
     }).toEqual({
-      sent: [{ group: "category", days: 7, workspaces: [w2], project: null, kind: null }],
+      sent: [{ group: "category", days: 7, workspaces: [w2], project: null }],
       urls: [`/stats?group=category&days=7&workspaces=${w2}`],
     });
   });
@@ -324,8 +324,8 @@ describe("統計の画面", () => {
       beside: screen.getByText("集計しています…").previousElementSibling?.textContent,
     }).toEqual({
       calls: [
-        [{ group: "category", days: 30, workspaces: null, project: null, kind: null }],
-        [{ group: "category", days: 30, workspaces: null, project: null, kind: null }],
+        [{ group: "category", days: 30, workspaces: null, project: null }],
+        [{ group: "category", days: 30, workspaces: null, project: null }],
       ],
       kept: true,
       loading: "SPAN",
@@ -343,7 +343,7 @@ describe("統計の画面", () => {
       sent: view.api.stats.mock.calls,
     }).toEqual({
       field: "登録の見つからないプロジェクト ▾",
-      sent: [[{ group: "category", days: 7, workspaces: null, project: "pX", kind: null }]],
+      sent: [[{ group: "category", days: 7, workspaces: null, project: "pX" }]],
     });
   });
 
@@ -354,7 +354,7 @@ describe("統計の画面", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "4直近 90 日" }));
     await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
     expect(view.api.stats.mock.calls[1]).toEqual([
-      { group: "category", days: 90, workspaces: null, project: null, kind: null },
+      { group: "category", days: 90, workspaces: null, project: null },
     ]);
   });
 
@@ -640,8 +640,8 @@ describe("統計の画面", () => {
     });
     await screen.findByText("「レビュー」の内訳");
     expect(view.api.stats.mock.calls).toEqual([
-      [{ group: "agent", days: 1, workspaces: null, project: null, kind: null }],
-      [{ group: "agent", days: 1, workspaces: null, project: null, kind: null }],
+      [{ group: "agent", days: 1, workspaces: null, project: null }],
+      [{ group: "agent", days: 1, workspaces: null, project: null }],
     ]);
   });
 });

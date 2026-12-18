@@ -19,7 +19,6 @@ const project = (id: string, name: string): Project => ({
   id,
   name,
   conversations: [],
-  issues: [],
 });
 const registered = [
   project("p1", "booking-web"),

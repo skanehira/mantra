@@ -196,7 +196,6 @@ export class ConversationSession {
   readonly store: ConversationStore;
   private handle: BufferHandle | null = null;
   private head: LineInfo[] = [];
-  private footer: LineInfo[] = [];
   private blocks: Block[] = [];
   private readonly firstToolUses = new Map<string, Block>();
   private loadingUnboundHistory = false;
@@ -604,7 +603,7 @@ export class ConversationSession {
       ...this.blocks.flatMap((block) => {
         const summary = block.head === block ? block.shown.filter((line) => line.seqs) : [];
         if (block.event.type === "diff")
-          return [...summary, ...eventLines(block.event, this.id, cwd, null, true)];
+          return [...summary, ...eventLines(block.event, this.id, cwd, true)];
         if (block.event.type === "user_message" && block.lines.length)
           return this.messageLines(block.event, cwd, true);
         const hidden = block.head ? !this.openGroups.has(block.head.event.seq) : false;
@@ -619,7 +618,7 @@ export class ConversationSession {
           ...(this.openResults.has(block.event.seq)
             ? block.lines.filter((line) => line.id === id)
             : block.lines),
-          ...eventLines(block.event, this.id, cwd, null, true, block.source).filter(
+          ...eventLines(block.event, this.id, cwd, true, block.source).filter(
             (line) => line.seqLine !== undefined,
           ),
         ];
@@ -650,12 +649,6 @@ export class ConversationSession {
     );
   }
   hasQuestion = (): boolean => this.question !== null;
-  surround(head: LineInfo[], footer: LineInfo[]): void {
-    if (head !== this.head) this.handle?.replace(0, this.head.length, head);
-    if (footer !== this.footer) this.handle?.setTail("issue-footer", footer);
-    this.head = head;
-    this.footer = footer;
-  }
   private emptyHint(): LineInfo {
     const open = firstKeys(this.controller.entries(), "normal", "prompt.open");
     return {
@@ -708,7 +701,6 @@ export class ConversationSession {
         ? this.blocks.flatMap((block) => block.shown)
         : [this.emptyHint()];
     handle.replaceAll([...this.head, ...body]);
-    if (this.footer.length > 0) handle.setTail("issue-footer", this.footer);
     this.refreshTail();
     if (this.recap) this.recap.bound(handle);
     else if (openAtTail && this.state.data?.conversation.runState === "working")
@@ -2464,7 +2456,6 @@ export class ConversationSession {
       event,
       this.id,
       cwd,
-      null,
       open,
       undefined,
       diffKeys(this.controller.entries(), { controller: this.controller, view: this.view }),
@@ -2485,7 +2476,6 @@ export class ConversationSession {
         event,
         this.id,
         this.state.data!.conversation.cwd,
-        null,
         this.openResults.has(event.seq),
         source,
       ),

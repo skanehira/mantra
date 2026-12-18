@@ -49,7 +49,6 @@ const snapshot: Snapshot = {
     projectName: "p",
     title: "決済",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -299,55 +298,16 @@ describe("ステータス行", () => {
     });
   });
 
-  it("issue の画面では、会話の表示に出している会話と issue の見守りを作業中の表示に使い、設計の表示へ替えると出さない", async () => {
-    const navigation = createNavigation({ kind: "home" }, () => {});
-    const controller = new BufferController({ navigate: navigation.navigate });
-    const workspace = createConversationWorkspace(api, controller, env, () => realtimeStub(), {
-      progress,
-    });
-    stops.push(workspace.start());
-    const session = await workspace.loadConversation("c");
-    const monitor = workspace.issueMonitor(session, "i1");
-    controller.options.url = "/issues/i1/conversation";
-    const stop = workspace.subscribeIssueConversation(session, monitor);
-    const shown = workspace.working.snapshot();
-    stop();
-    controller.options.url = "/issues/i1/design";
-    expect({ shown, design: workspace.working.snapshot() }).toEqual({
-      shown: { session, monitor },
-      design: null,
-    });
-  });
-
-  it("issue の画面では、会話の表示に出している会話の値を出し、設計や差分の表示へ替えると会話の値を出さない", async () => {
-    const navigation = createNavigation({ kind: "home" }, () => {});
-    const controller = new BufferController({ navigate: navigation.navigate });
-    const workspace = createConversationWorkspace(api, controller, env, () => realtimeStub(), {});
-    stops.push(workspace.start());
-    const session = await workspace.loadConversation("c");
-    controller.options.url = "/issues/i1/conversation";
-    const stop = workspace.subscribeIssueConversation(session);
-    const shown = workspace.statusLine.snapshot();
-    stop();
-    controller.options.url = "/issues/i1/design";
-    expect({ shown, design: workspace.statusLine.snapshot() }).toEqual({
-      shown: snapshot,
-      design: null,
-    });
-  });
-
   it("会話の URL にファイルなどの表示が付くと、その会話の値を出さない", async () => {
-    const controller = new BufferController();
-    const workspace = createConversationWorkspace(api, controller, env, () => realtimeStub(), {});
-    stops.push(workspace.start());
-    const session = await workspace.loadConversation("c");
-    const stop = workspace.subscribeIssueConversation(session);
-    controller.options.url = "/conversations/c";
-    const conversation = workspace.statusLine.snapshot();
-    controller.options.url = "/conversations/c/file?path=a.ts";
-    const file = workspace.statusLine.snapshot();
-    stop();
-    expect({ conversation, file }).toEqual({ conversation: snapshot, file: null });
+    const { controller } = await openApp();
+    await act(async () => controller.navigate("/conversations/c"));
+    await waitFor(() =>
+      expect(status()).toBe(
+        "NORMAL6m37s | $3.57 | ctx:15% | 7d:78% →12/6 16:00 | Opus 5.5, high, think | sid:a02857f8",
+      ),
+    );
+    await act(async () => controller.navigate("/conversations/c/file?path=a.ts"));
+    await waitFor(() => expect(status()).toBe("NORMAL7d:78% →12/6 16:00"));
   });
 
   it("利用枠の配信を受けると利用枠の要素を替え、つなぎ直すと利用枠を読み直す", async () => {

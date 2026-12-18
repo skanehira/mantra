@@ -21,7 +21,6 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
       projectId: "p1",
       projectName: "shop-api",
       kind: "chat",
-      issueId: null,
       apiProvider: null,
       agent: "claude",
       parentConversationId: null,
@@ -73,8 +72,8 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
     kind: "conversation",
     mode: "line",
     text: "確認したいことがあります。",
-    start: { line: 0, col: 0, seq: 1 },
-    end: { line: 0, col: 13, seq: 1 },
+    start: { seq: 1, line: 0, col: 0 },
+    end: { seq: 1, line: 0, col: 13 },
   };
   const stocked = (id: string, kind: StockItem["kind"], text: string): StockItem => ({
     id,
@@ -88,7 +87,6 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
   });
   const stock = [
     stocked("s1", "question", "定期処理で足りる?"),
@@ -120,9 +118,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
       if (path === "/api/projects")
         return route.fulfill({
           json: {
-            projects: [
-              { id: "p1", name: "shop-api", flowPaused: false, conversations: [], issues: [] },
-            ],
+            projects: [{ id: "p1", name: "shop-api", conversations: [] }],
           },
         });
       if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });

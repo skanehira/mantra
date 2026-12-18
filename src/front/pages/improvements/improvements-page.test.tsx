@@ -28,12 +28,10 @@ const item: ImprovementItem = {
   defaultBranch: "main",
   headCommit: "head-1",
   lessonStatement: "検索を足す設計では索引を確かめる",
-  stage: null,
   evidenceCount: 2,
   loosensVerification: false,
   state: "open",
   error: null,
-  revertError: null,
   regenerating: false,
   createdAt: 1,
 };
@@ -65,12 +63,6 @@ const detail: ImprovementDetail = {
   duplicateOf: null,
   revisionNote: null,
   replacedBy: null,
-  watchResult: null,
-  reverts: null,
-  issueDraft: null,
-  createdIssue: null,
-  sukunaProject: null,
-  judgments: [],
 };
 
 async function open(
@@ -189,7 +181,6 @@ it("回が手順を進めているあいだは、まとめる回の枠に、い�
       enabled: true,
       personalRepository: "",
       personalPaths: "",
-      sukunaProject: null,
       state: {
         lastStartedAt: 1,
         lastFinishedAt: null,
@@ -552,101 +543,6 @@ it("（US-089）却下の入力欄で理由を書かずに送ると、却下を�
   ]);
 });
 
-it("戻す改善案は、理由を書かずに却下すると null を送る", async () => {
-  const revert = { ...detail, kind: "revert" as const, reverts: { id: "r", title: "前" } };
-  const view = await open(async () => ({}), undefined, {
-    list: [{ ...item, kind: "revert" }],
-    detail: async () => revert,
-  });
-  fireEvent.click(screen.getByRole("button", { name: "却下する" }));
-  await act(async () => {
-    await view.controller.submitPrompt("");
-  });
-  expect(view.api.reject.mock.calls).toEqual([["i1", null]]);
-});
-
-const issueDetail: ImprovementDetail = {
-  ...detail,
-  target: "sukuna",
-  project: null,
-  repository: "sukuna",
-  defaultBranch: null,
-  headCommit: null,
-  issueDraft: { kind: "enhancement", body: "## いま困っていること\n検査を待たない" },
-  sukunaProject: { id: "s", name: "sukuna" },
-};
-
-it("issue の下書きの改善案は、確認の文で issue を作る先を出し、はいでコミットを付けずに送って、作った issue の番号を出す", async () => {
-  let shown = issueDetail;
-  const view = await open(async () => ({ state: "applied" }), undefined, {
-    list: [{ ...item, target: "sukuna", project: null }],
-    detail: async () => shown,
-  });
-  expect(screen.getByText("反映すると、sukuna に精査待ちの issue を作ります。")).toBeVisible();
-  expect(screen.getByText("検査を待たない")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "反映する" }));
-  expect(
-    screen.getByText(
-      "sukuna に issue「設計の規約に索引の確認を足す」を作りますか? issue は精査待ちで作ります。",
-    ),
-  ).toBeVisible();
-  shown = {
-    ...issueDetail,
-    state: "applied",
-    createdIssue: { id: "I", projectId: "s", number: 362 },
-  };
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "はい (y)" }));
-  });
-  expect(view.api.apply.mock.calls).toEqual([["i1", null]]);
-  const navigate = vi.spyOn(view.controller, "navigate");
-  fireEvent.click(await screen.findByRole("button", { name: "#362" }));
-  expect(navigate).toHaveBeenCalledWith("/issues/I");
-});
-
-it("基準を直す案の判断の記録を押すと、一覧に無い改善案も詳細に開き、一覧にカードを出す", async () => {
-  const criteria: ImprovementDetail = {
-    ...issueDetail,
-    kind: "criteria",
-    stage: "propose",
-    lesson: null,
-    lessonStatement: null,
-    judgments: [
-      {
-        improvementId: "old",
-        title: "古い案",
-        kind: "excluded",
-        category: "duplicate",
-        note: "同じ",
-      },
-    ],
-  };
-  const excluded: ImprovementDetail = {
-    ...detail,
-    id: "old",
-    title: "古い案",
-    state: "rejected",
-    rejectedBy: "ai",
-    rejectCategory: "duplicate",
-    rejectReason: "同じ(重複の相手: i1)",
-    duplicateOf: { id: "i1", title: "設計の規約に索引の確認を足す" },
-  };
-  await open(async () => ({}), undefined, {
-    list: [{ ...item, kind: "criteria" }],
-    detail: async (id) => (id === "old" ? excluded : criteria),
-  });
-  expect(screen.getByText("判断の記録 1 件")).toBeVisible();
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /AI: ほかの案と重複/ }));
-  });
-  expect(
-    await screen.findByText("AI が除外しました (ほかの案と重複): 同じ(重複の相手: i1)"),
-  ).toBeVisible();
-  expect(document.querySelector('[data-improvement-card="old"]')).not.toBeNull();
-  expect(screen.queryByRole("button", { name: "反映する" })).toBeNull();
-  expect(screen.getByText("重複の相手の改善案")).toBeVisible();
-});
-
 const second: ImprovementItem = {
   ...item,
   id: "i2",
@@ -657,35 +553,25 @@ const second: ImprovementItem = {
   headCommit: "head-2",
   loosensVerification: true,
 };
-const revert: ImprovementItem = {
-  ...item,
-  id: "i3",
-  kind: "revert",
-  title: "索引の確認の反映を戻す",
-  headCommit: "head-3",
-};
-
 it("カードのチェックボックスと x でチェックを付け、帯の確認で y を押すと、チェックした改善案とコミットを送り、チェックを外して反映を始めたことを出す", async () => {
-  const view = await open(async () => ({}), undefined, { list: [item, second, revert] });
+  const view = await open(async () => ({}), undefined, { list: [item, second] });
   fireEvent.click(
     screen.getByRole("checkbox", { name: "「設計の規約に索引の確認を足す」をチェック" }),
   );
   const card = screen.getByRole("button", { name: /レビューの観点に索引を足す/ });
   act(() => card.focus());
   fireEvent.keyDown(card, { key: "x" });
-  fireEvent.click(screen.getByRole("checkbox", { name: "「索引の確認の反映を戻す」をチェック" }));
-  expect(screen.getByText("3 件をチェックしています")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "チェックした 3 件を反映する" }));
+  expect(screen.getByText("2 件をチェックしています")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "チェックした 2 件を反映する" }));
   const confirm = screen.getByRole("alertdialog", { name: "まとめた反映の確認" });
   expect(
     within(confirm)
       .getAllByText(/./, { selector: "p, li" })
       .map((line) => line.textContent),
   ).toEqual([
-    "チェックした 3 件を commit・push しますか? 取り消せません。",
-    "在庫 の main ブランチへ 2 件",
+    "チェックした 2 件を commit・push しますか? 取り消せません。",
+    "在庫 の main ブランチへ 1 件",
     "owner/harness の main ブランチへ 1 件",
-    "反映を戻す案が 1 件あります",
     "検証を緩める変更を含む案が 1 件あります",
   ]);
   await waitFor(() =>
@@ -699,12 +585,11 @@ it("カードのチェックボックスと x でチェックを付け、帯の�
       [
         { id: "i1", headCommit: "head-1" },
         { id: "i2", headCommit: "head-2" },
-        { id: "i3", headCommit: "head-3" },
       ],
     ],
   ]);
-  await waitFor(() => expect(view.notify).toHaveBeenCalledWith("3 件の反映を始めました", "info"));
-  expect(screen.queryByText("3 件をチェックしています")).toBeNull();
+  await waitFor(() => expect(view.notify).toHaveBeenCalledWith("2 件の反映を始めました", "info"));
+  expect(screen.queryByText("2 件をチェックしています")).toBeNull();
   expect(
     screen.getByRole("checkbox", { name: "「設計の規約に索引の確認を足す」をチェック" }),
   ).not.toBeChecked();

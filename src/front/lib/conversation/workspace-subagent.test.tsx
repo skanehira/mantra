@@ -5,9 +5,7 @@ import { afterEach, expect, it } from "vite-plus/test";
 import type { StockItem } from "../../../shared/stock";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
-import { Layout } from "../../buffer/Layout";
 import { lineView } from "../../items/item-window.test-support";
-import { ConversationPage } from "../../pages/conversation/ConversationPage";
 import { createNavigation } from "../../shell/navigation";
 import type { RealtimeSocket } from "../realtime";
 import type { StockApi } from "../stock/api";
@@ -114,7 +112,6 @@ const conversation = (id: string, title: string, parent: string | null): Snapsho
     projectName: "p",
     title,
     kind: parent ? "thread" : "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: parent,
@@ -262,7 +259,6 @@ it("サブエージェントのツールの行を引用した質問の印は、�
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
   };
   const { controller } = await openConversation([quoted]);
   await press(controller, "main", "▸ ツールの実行を表示 (1 件)", "Enter");
@@ -334,24 +330,4 @@ it("右のスレッドで、起動の行の Enter でそのサブエージェン
   await waitFor(() =>
     expect(text(lineView(list))).toEqual(["在庫を調べる  完了  ツール 0 回  14:02"]),
   );
-});
-
-it("issue の会話の表示で Space a を押すと、右にその会話のサブエージェントの一覧が開く", async () => {
-  const controller = new BufferController({ url: "/issues/i1" });
-  const workspace = createConversationWorkspace(api, controller, env, () => socket(), {});
-  stops.push(workspace.start());
-  const session = await workspace.loadConversation("c");
-  render(
-    <Layout
-      controller={controller}
-      main={<ConversationPage session={session} subscribe={workspace.subscribeIssueConversation} />}
-      renderRight={workspace.renderRight}
-    />,
-  );
-  await screen.findByText("▸ ツールの実行を表示 (1 件)", { exact: true });
-
-  await act(async () => controller.run("subagent.list"));
-
-  const list = await screen.findByRole("region", { name: "サブエージェント: 決済" });
-  expect(text(lineView(list))).toEqual(["期限を調べる  動作中  ツール 1 回  14:02"]);
 });

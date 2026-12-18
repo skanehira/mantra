@@ -1,6 +1,4 @@
-import type { IssueView } from "../../shared/issue/schema";
 import { parseRoute } from "../lib/routes";
-import { assignedIssueConversation } from "../pages/issue/issue-head-lines";
 
 export type FileScope = { collection: "conversations" | "projects"; id: string };
 export type PhoneScreen =
@@ -9,15 +7,11 @@ export type PhoneScreen =
   | { kind: "search"; query: string }
   | { kind: "project"; id: string }
   | { kind: "conversation"; id: string; thread: string | null; tail: boolean; seq: number | null }
-  | { kind: "issue"; id: string; tail: boolean; seq: number | null }
-  | { kind: "issue-new"; project: string }
   | { kind: "files"; scope: FileScope; query: string }
   | { kind: "file"; scope: FileScope; path: string; line: number | null }
   | { kind: "improvements" }
   | { kind: "improvement"; id: string }
   | { kind: "unavailable" };
-export type IssuePage = "state" | "design" | "diff" | "conversation" | "edit" | "unavailable";
-export type IssueScreen = "design" | "diff" | "stopped" | "new" | "conversation" | "summary";
 export type PhoneTab = "inbox" | "projects" | "search";
 
 export const tabUrls: Record<PhoneTab, string> = {
@@ -48,9 +42,6 @@ export function phoneScreen(url: string): PhoneScreen {
       tail,
       seq,
     };
-  if (route.kind === "issue" && route.id) return { kind: "issue", id: route.id, tail, seq };
-  if (route.kind === "project" && route.id && route.view === "issue-new")
-    return { kind: "issue-new", project: route.id };
   if ((route.kind === "project" || route.kind === "conversation") && route.id) {
     const scope: FileScope = {
       collection: route.kind === "project" ? "projects" : "conversations",
@@ -66,24 +57,6 @@ export function phoneScreen(url: string): PhoneScreen {
   return { kind: "unavailable" };
 }
 
-const issuePages = new Set<IssuePage>(["design", "diff", "conversation", "edit"]);
-
-export function issuePage(url: string): IssuePage {
-  const { view } = parseRoute(url);
-  if (view === undefined) return "state";
-  return issuePages.has(view as IssuePage) ? (view as IssuePage) : "unavailable";
-}
-
-const stoppedReasons = new Set(["usage_limit", "failed", "ci_failed", "dependency_withdrawn"]);
-
-export function issueScreen(issue: IssueView): IssueScreen {
-  if (issue.state === "design_review") return "design";
-  if (issue.state === "draft") return "new";
-  if (issue.state === "stopped" && issue.stopReason === "merge_confirm") return "diff";
-  if (issue.state === "stopped" && stoppedReasons.has(issue.stopReason ?? "")) return "stopped";
-  return assignedIssueConversation(issue) ? "conversation" : "summary";
-}
-
 export function parentUrl(url: string): string {
   const screen = phoneScreen(url);
   if (screen.kind === "improvement") return "/improvements";
@@ -94,8 +67,7 @@ export function parentUrl(url: string): string {
 
 export type PhoneOverlay =
   | { kind: "start"; project: string | null }
-  | { kind: "issue-new" }
-  | { kind: "timeline"; target: { kind: "conversation" | "issue"; id: string } };
+  | { kind: "timeline"; target: { kind: "conversation"; id: string } };
 
 export type PhoneSheet =
   | "threads"
@@ -122,7 +94,6 @@ export type PhoneNavigation = {
   subscribe(this: void, listener: () => void): () => void;
   open(this: void, url: string, sheet?: PhoneSheet): void;
   openOverlay(this: void, overlay: PhoneOverlay): void;
-  issueSheets(this: void, initial?: "threads"): PhoneNavigation;
   openSheet(this: void, sheet: PhoneSheet): void;
   closeSheet(this: void): void;
   openViewer(this: void, images: readonly ViewerImage[], index: number, kind?: ViewerKind): void;
@@ -225,21 +196,6 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
     },
     openOverlay: (overlay) => push({ overlay, load, stacked: true }, current()),
     openSheet,
-    issueSheets: (initial) => {
-      let scope: number | undefined;
-      return {
-        ...navigation,
-        sheet: () => {
-          const entry = state();
-          if (!entry.stacked && entry.sheet === initial) return liveSheet();
-          return scope !== undefined && entry.sheetScope === scope ? liveSheet() : null;
-        },
-        openSheet: (sheet) => {
-          scope ??= ++tokens;
-          openSheet(sheet, scope);
-        },
-      };
-    },
     closeSheet: () => {
       if (!liveSheet()) return;
       promptOpen = false;

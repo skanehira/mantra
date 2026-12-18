@@ -42,20 +42,16 @@ export function validProjectName(name: string): boolean {
 
 export type ProjectRecord = Omit<
   ProjectSettings,
-  "stopTargetCount" | "globalFlowPaused" | "resolvedAgent" | "resolvedApiProvider" | "resolvedModel"
+  "stopTargetCount" | "resolvedAgent" | "resolvedApiProvider" | "resolvedModel"
 > & {
   workspaceId: string | null;
   removedAt: number | null;
 };
-export type ProjectIdentity = Pick<
-  ProjectRecord,
-  "id" | "name" | "path" | "usesGithub" | "defaultBranch"
->;
+export type ProjectIdentity = Pick<ProjectRecord, "id" | "name" | "path" | "defaultBranch">;
 export type ProjectGit = {
   locate(cwd: string): Promise<Result<{ path: string; repositoryPath: string }, ProjectError>>;
-  defaultBranch(cwd: string, usesGithub: boolean): Promise<Result<string, ProjectError>>;
-  hasBranch(cwd: string, branch: string, usesGithub: boolean): Promise<boolean>;
-  origin(cwd: string): Promise<string | null>;
+  defaultBranch(cwd: string): Promise<Result<string, ProjectError>>;
+  hasBranch(cwd: string, branch: string): Promise<boolean>;
 };
 export type ProjectRepository = {
   find(id: string): ProjectRecord | undefined;
@@ -86,9 +82,6 @@ export type ProjectDependencies = {
   resolvePath(input: string): Promise<Result<string, ProjectError>>;
   readDirectory(directory: string): Promise<DirectoryListing>;
   git: ProjectGit;
-  github: {
-    inspect(origin: string | null, cwd: string): Promise<{ available: boolean; reason?: string }>;
-  };
   now(): number;
   id(): string;
   stop(projectId: string): Promise<Result<string[], ProjectError>>;

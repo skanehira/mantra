@@ -27,8 +27,8 @@ const tool: AppTool = {
   alwaysLoad: false,
   handler: async (input) => ({ text: JSON.stringify(input), isError: false }),
 };
-const stageTool = { ...tool, name: "report_stage" };
-const context = { conversationId: "chat", projectId: "project", issueId: null };
+const stageTool = { ...tool, name: "report_conversation_stage" };
+const context = { conversationId: "chat", projectId: "project" };
 const settings: OpenParams = {
   apiProvider: null,
   agent: "codex",
@@ -211,7 +211,7 @@ it("すべてのアプリのツールを渡し、会話に許された処理だ�
         name: "sukuna__create_issue",
         inputSchema: { properties: { title: { type: "string" } } },
       },
-      { type: "function", name: "sukuna__report_stage" },
+      { type: "function", name: "sukuna__report_conversation_stage" },
     ],
   });
   const call = {
@@ -227,7 +227,10 @@ it("すべてのアプリのツールを渡し、会話に許された処理だ�
     success: true,
   });
   expect(
-    await events.request(2, "item/tool/call", { ...call, tool: "sukuna__report_stage" }),
+    await events.request(2, "item/tool/call", {
+      ...call,
+      tool: "sukuna__report_conversation_stage",
+    }),
   ).toMatchObject({ success: false });
   expect(handler.mock.calls).toEqual([[{ title: "Example" }, context]]);
   session.close();
@@ -2290,7 +2293,7 @@ it("CLI から分岐した Codex の再開では利用できるアプリのツ�
       content: null,
       _meta: null,
     });
-    expect(await approve("report_stage")).toEqual({
+    expect(await approve("report_conversation_stage")).toEqual({
       action: "decline",
       content: null,
       _meta: null,

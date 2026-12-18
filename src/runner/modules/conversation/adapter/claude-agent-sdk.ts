@@ -70,7 +70,7 @@ export type SdkApi = {
   }>;
 };
 export type AgentWarning = (
-  context: { conversationId: string; issueId: string | null },
+  context: { conversationId: string },
   message: string,
   error: unknown,
 ) => void;
@@ -242,7 +242,6 @@ export class ClaudeAgentSdk implements AgentPort {
     const efforts: AgentOutput[] = [];
     const context = {
       conversationId: params.context.conversationId,
-      issueId: params.context.issueId,
     };
     const server = createSdkMcpServer({
       name: "sukuna",

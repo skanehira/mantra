@@ -5,7 +5,7 @@ import {
 import { createWorkspaceApi } from "../../../../front/lib/workspaces/api";
 import { createProjectSettingsApi } from "../../../../front/lib/project-settings-api";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -18,10 +18,7 @@ import {
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
 import { openDatabase } from "../../../../shared/db/open";
-import {
-  projectSettingsRevisionHeader,
-  projectSettingsSchema,
-} from "../../../../shared/api/project";
+import { projectSettingsSchema } from "../../../../shared/api/project";
 import { agentModelsPath } from "../../../../shared/ipc";
 import type { ServerMessage } from "../../../../shared/ws";
 import { notifications, projects, settings } from "../../../../shared/db/schema";
@@ -47,10 +44,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-const ghLoginNote = "gh にログインしていません。ターミナルで gh auth login を実行してください";
-const rootNote = "リポジトリの最上位のパスで登録しました";
 const defaultSettings = {
-  usesGithub: false,
   defaultBranch: "main",
   agent: null,
   apiProvider: null,
@@ -59,13 +53,7 @@ const defaultSettings = {
   resolvedApiProvider: null,
   resolvedModel: null,
   permissionMode: "bypassPermissions",
-  autoStages: ["triage", "design", "impl"],
-  designMergeMode: "direct",
-  implConcurrency: 5,
-  confirmBeforeMergeDefault: false,
-  flowPaused: false,
   settingsRevision: 0,
-  globalFlowPaused: false,
   stopTargetCount: 0,
 };
 
@@ -229,7 +217,7 @@ async function fixture(
     },
     projects: createProjectDependencies(() => database, {
       runner: () => ({ forward }),
-      workspacesChanged: (ids) => hub.inbox([], [], ids),
+      workspacesChanged: (ids) => hub.inbox([], ids),
       terminals: options.running
         ? () => ({ projectId: (id) => options.running?.().find((t) => t.id === id)?.projectId })
         : undefined,
@@ -239,21 +227,15 @@ async function fixture(
         dismissProject: (id, at) => hub.projectRemoved(id, at),
         restoreProject: (id) => hub.projectRestored(id),
       },
-      git:
-        options.beforeHasBranch || options.beforeOrigin
-          ? {
-              ...git,
-              origin: async (...args) => {
-                await options.beforeOrigin?.();
-                return git.origin(...args);
-              },
-              hasBranch: async (...args) => {
-                await options.beforeHasBranch?.();
-                return git.hasBranch(...args);
-              },
-            }
-          : git,
-      gh,
+      git: options.beforeHasBranch
+        ? {
+            ...git,
+            hasBranch: async (...args) => {
+              await options.beforeHasBranch?.();
+              return git.hasBranch(...args);
+            },
+          }
+        : git,
       home,
       now: clock.now,
       id: () => `p${++projectNumber}`,
@@ -293,7 +275,7 @@ async function fixture(
     const { conversationId } = (
       await runner.runtime.start({
         projectId,
-        kind: "impl",
+        kind: "chat",
         cwd,
         title: message,
         message,
@@ -347,31 +329,6 @@ it("Git のリポジトリではないディレクトリを登録せず理由を
   expect(f.calls).toEqual([]);
 });
 
-it("ホームからのサブディレクトリとシンボリックリンクを最上位の同じパスへ解決する", async () => {
-  const f = await fixture();
-  mkdirSync(join(f.repository, "src"));
-  symlinkSync(join(f.repository, "src"), join(f.home, "source"));
-  expect(await f.register("~/source")).toEqual({
-    status: 201,
-    body: {
-      project: {
-        id: "p1",
-        name: "shop-api",
-        path: f.repository,
-        usesGithub: false,
-        defaultBranch: "main",
-      },
-      restored: false,
-      notes: [rootNote],
-    },
-  });
-  expect(await f.register()).toEqual({
-    status: 409,
-    body: { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
-  });
-  expect(f.calls).toEqual([{ method: "POST", path: "/flow/notify", input: { project_id: "p1" } }]);
-});
-
 it("別の作業場所を登録せずリポジトリ本体を案内する", async () => {
   const f = await fixture();
   const worktree = join(f.home, "separate");
@@ -388,27 +345,26 @@ it("別の作業場所を登録せずリポジトリ本体を案内する", asyn
   expect(f.database.sqlite.prepare("SELECT id FROM projects").all()).toEqual([]);
 });
 
-it("gh の未ログインを通知し、手元の既定ブランチで登録する", async () => {
-  const f = await fixture({
-    ghExit: 1,
-    ghStderr: "To get started with GitHub CLI, please run:  gh auth login",
-  });
-  f.fake.setOrigin(f.repository, "git@github.com:example/shop.git");
-  f.fake.setRemoteRef(f.repository, "trunk", f.fake.head(f.repository));
-  f.fake.setRemoteHead(f.repository, "trunk");
-  expect(await f.register()).toEqual({
+it("ホームからのサブディレクトリとシンボリックリンクを最上位の同じパスへ解決する", async () => {
+  const f = await fixture();
+  mkdirSync(join(f.repository, "src"));
+  symlinkSync(join(f.repository, "src"), join(f.home, "source"));
+  expect(await f.register("~/source")).toEqual({
     status: 201,
     body: {
       project: {
         id: "p1",
         name: "shop-api",
         path: f.repository,
-        usesGithub: false,
         defaultBranch: "main",
       },
       restored: false,
-      notes: [ghLoginNote],
+      notes: ["リポジトリの最上位のパスで登録しました"],
     },
+  });
+  expect(await f.register()).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
   });
 });
 
@@ -423,32 +379,25 @@ it("設定を全項目で検査し、一部が不正な間は書き込みも配�
     body: {
       error: {
         code: "invalid_input",
-        message: "指定された既定ブランチが手元にありません。",
+        message: "指定された既定ブランチが手元にも origin にもありません。",
       },
     },
   });
   expect(await f.request("/api/projects/p1")).toEqual({ status: 200, body: original });
   f.fake.branch(f.repository, "release");
-  const patch = {
-    defaultBranch: "release",
-    model: "sonnet",
-    autoStages: [],
-    confirmBeforeMergeDefault: true,
-    implConcurrency: 20,
-  };
+  const patch = { defaultBranch: "release", model: "sonnet", permissionMode: "acceptEdits" };
   const updated = { ...original, ...patch, resolvedModel: "sonnet", settingsRevision: 1 };
   expect(await f.request("/api/projects/p1", "PATCH", patch)).toEqual({
     status: 200,
     body: updated,
   });
   expect(await f.request("/api/projects/p1")).toEqual({ status: 200, body: updated });
-  const notify = { method: "POST", path: "/flow/notify", input: { project_id: "p1" } };
-  expect(f.calls).toEqual([notify, notify]);
+  expect(f.calls).toEqual([]);
   const changed = (seq: number) => ({
     topic: "inbox",
     seq,
     type: "changed",
-    payload: { conversation_ids: [], issue_ids: [], project_ids: ["p1"] },
+    payload: { conversation_ids: [], project_ids: ["p1"] },
   });
   expect(f.messages).toEqual([
     changed(1),
@@ -481,7 +430,7 @@ it("作業中と利用枠待ちを止めて解除し、同じ記録と設定で�
   const restarted = (
     await f.runner.runtime.start({
       projectId: "p1",
-      kind: "design",
+      kind: "chat",
       cwd: f.repository,
       title: "再起動",
     })
@@ -508,7 +457,6 @@ it("作業中と利用枠待ちを止めて解除し、同じ記録と設定で�
     status: 404,
     body: { error: { code: "not_found", message: "プロジェクトが見つかりません。" } },
   });
-  expect(removed.headers.get(projectSettingsRevisionHeader)).toBe("2");
   expect(await f.request("/api/projects/p1", "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "プロジェクトが見つかりません。" } },
@@ -516,7 +464,9 @@ it("作業中と利用枠待ちを止めて解除し、同じ記録と設定で�
   expect(f.database.sqlite.prepare("SELECT removed_at FROM projects WHERE id='p1'").get()).toEqual({
     removed_at: 1000,
   });
-  expect(existsSync(join(f.repository, "README.md"))).toBe(true);
+  expect(f.database.sqlite.prepare("SELECT name FROM projects WHERE id='p1'").get()).toEqual({
+    name: "restored-name",
+  });
   expect(await f.register(f.repository, "new-name")).toEqual({
     status: 200,
     body: {
@@ -524,7 +474,6 @@ it("作業中と利用枠待ちを止めて解除し、同じ記録と設定で�
         id: "p1",
         name: "restored-name",
         path: f.repository,
-        usesGithub: false,
         defaultBranch: "main",
       },
       restored: true,
@@ -549,6 +498,59 @@ it("作業中と利用枠待ちを止めて解除し、同じ記録と設定で�
       .prepare("SELECT run_state, stop_reason, resets_at FROM conversations ORDER BY id")
       .all(),
   ).toEqual(stoppedIds.map(() => ({ run_state: "stopped", stop_reason: "user", resets_at: null })));
+});
+
+it("同じパスを同時に登録しても 1 件だけ作り、登録中の別のパスには名前を重ねない", async () => {
+  const f = await fixture();
+  const other = join(f.home, "second");
+  f.fake.init(other);
+  const simultaneous = await Promise.all([f.register(), f.register()]);
+  expect(simultaneous.sort((a, b) => a.status - b.status)).toEqual([
+    {
+      status: 201,
+      body: {
+        project: {
+          id: "p1",
+          name: "shop-api",
+          path: f.repository,
+          defaultBranch: "main",
+        },
+        restored: false,
+        notes: [],
+      },
+    },
+    {
+      status: 409,
+      body: { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
+    },
+  ]);
+  expect(await f.register(other, "shop-api")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "この名前のプロジェクトがすでにあります。" } },
+  });
+  expect(f.database.sqlite.prepare("SELECT id, path FROM projects").all()).toEqual([
+    { id: "p1", path: f.repository },
+  ]);
+});
+
+it("設定入力の失敗理由は項目ごとに異なり、入力値をエラーへ反映しない", async () => {
+  const f = await fixture();
+  expect((await f.register()).status).toBe(201);
+  const before = await f.request("/api/projects/p1");
+  expect(await f.request("/api/projects/p1", "PATCH", { model: "typo", name: "変更" })).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。",
+      },
+    },
+  });
+  expect(await f.request("/api/projects", "POST", { path: 1 })).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message: "登録するパスは文字列で指定してください。" } },
+  });
+  expect(await f.request("/api/projects/p1")).toEqual(before);
 });
 
 it("バックグラウンドのタスクが残る作業の無い会話も、解除の件数に数えてタスクごと止める", async () => {
@@ -631,10 +633,7 @@ it("ランナー接続が無い解除は 503 を返して登録を残す", async
     status: 200,
     body: { id: "p1", name: "shop-api", path: f.repository, ...defaultSettings },
   });
-  expect(f.calls).toEqual([
-    { method: "POST", path: "/flow/notify", input: { project_id: "p1" } },
-    { method: "POST", path: "/flow/projects/p1/stop" },
-  ]);
+  expect(f.calls).toEqual([{ method: "POST", path: "/flow/projects/p1/stop" }]);
 });
 
 it("停止の応答から解除を記録するまで新しい番と新規会話の開始を拒む", async () => {
@@ -688,80 +687,6 @@ it("停止の応答から解除を記録するまで新しい番と新規会話�
   expect((await f.register()).status).toBe(200);
   expect((await f.runner.runtime.send(id, input))._unsafeUnwrap().result).toBe("delivered");
   expect(f.agent.sent.map(({ text }) => text)).toEqual(["新しい指示"]);
-});
-
-it("GitHub を使う指定と PR 反映を同じ要求で保存し、GitHub を外すだけの操作を断る", async () => {
-  const f = await fixture();
-  expect((await f.register()).status).toBe(201);
-  f.fake.setOrigin(f.repository, "git@github.com:example/shop.git");
-  const updated = {
-    id: "p1",
-    name: "shop-api",
-    path: f.repository,
-    ...defaultSettings,
-    usesGithub: true,
-    designMergeMode: "pr",
-    permissionMode: "acceptEdits",
-    settingsRevision: 1,
-  };
-  expect(
-    await f.request("/api/projects/p1", "PATCH", {
-      usesGithub: true,
-      designMergeMode: "pr",
-      permissionMode: "編集だけ確認しない",
-    }),
-  ).toEqual({ status: 200, body: updated });
-  expect(await f.request("/api/projects/p1", "PATCH", { usesGithub: false })).toEqual({
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message: "設計書を PR で反映するには、GitHub を使う設定にしてください。",
-      },
-    },
-  });
-  expect(await f.request("/api/projects/p1")).toEqual({ status: 200, body: updated });
-  expect(f.gh.calls).toEqual([
-    {
-      args: ["repo", "view", "https://github.com/example/shop", "--json", "nameWithOwner"],
-      cwd: f.repository,
-    },
-  ]);
-});
-
-it("同じパスを同時に登録しても 1 件だけ作り、登録中の別のパスには名前を重ねない", async () => {
-  const f = await fixture();
-  const other = join(f.home, "second");
-  f.fake.init(other);
-  const simultaneous = await Promise.all([f.register(), f.register()]);
-  expect(simultaneous.sort((a, b) => a.status - b.status)).toEqual([
-    {
-      status: 201,
-      body: {
-        project: {
-          id: "p1",
-          name: "shop-api",
-          path: f.repository,
-          usesGithub: false,
-          defaultBranch: "main",
-        },
-        restored: false,
-        notes: [],
-      },
-    },
-    {
-      status: 409,
-      body: { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
-    },
-  ]);
-  expect(await f.register(other, "shop-api")).toEqual({
-    status: 409,
-    body: { error: { code: "conflict", message: "この名前のプロジェクトがすでにあります。" } },
-  });
-  expect(f.database.sqlite.prepare("SELECT id, path FROM projects").all()).toEqual([
-    { id: "p1", path: f.repository },
-  ]);
-  expect(f.calls).toEqual([{ method: "POST", path: "/flow/notify", input: { project_id: "p1" } }]);
 });
 
 it("解除の停止に接続できなかった場合、解除中に期限を迎えた同じ利用枠待ちを再開する", async () => {
@@ -839,7 +764,7 @@ it("指示つきの開始を受け付けている間は解除を延期し、成�
   });
   const start = f.ipc("/conversations", {
     project_id: "p1",
-    kind: "impl",
+    kind: "chat",
     cwd: f.repository,
     title: "先行",
     message: "初回",
@@ -872,158 +797,6 @@ it("指示つきの開始を受け付けている間は解除を延期し、成�
   });
 });
 
-it("GitHub 無効時は origin 専用ブランチを拒み、有効化と設定を一緒に行えば受け付ける", async () => {
-  const f = await fixture();
-  f.fake.setRemoteRef(f.repository, "release", f.fake.head(f.repository));
-  f.fake.setRemoteHead(f.repository, "release");
-  expect(await f.register()).toEqual({
-    status: 201,
-    body: {
-      project: {
-        id: "p1",
-        name: "shop-api",
-        path: f.repository,
-        usesGithub: false,
-        defaultBranch: "main",
-      },
-      restored: false,
-      notes: [],
-    },
-  });
-  expect(await f.request("/api/projects/p1", "PATCH", { defaultBranch: "release" })).toEqual({
-    status: 400,
-    body: {
-      error: { code: "invalid_input", message: "指定された既定ブランチが手元にありません。" },
-    },
-  });
-  expect(
-    (
-      await f.request("/api/projects/p1", "PATCH", {
-        defaultBranch: "main^{commit}",
-      })
-    ).status,
-  ).toBe(400);
-  const worktree = await f.request("/api/projects/p1/worktrees", "POST", {
-    name: "after-settings",
-  });
-  expect(worktree.status).toBe(201);
-  expect(f.fake.branchHead(f.repository, "after-settings")).toBe(
-    f.fake.branchHead(f.repository, "main"),
-  );
-  f.fake.setOrigin(f.repository, "https://github.com/example/shop.git");
-  expect(
-    (await f.request("/api/projects/p1", "PATCH", { usesGithub: true, defaultBranch: "release" }))
-      .status,
-  ).toBe(200);
-  expect((await f.request("/api/projects/p1", "PATCH", { usesGithub: false })).status).toBe(400);
-  expect(
-    (await f.request("/api/projects/p1", "PATCH", { usesGithub: false, defaultBranch: "main" }))
-      .status,
-  ).toBe(200);
-});
-
-it("設定入力の失敗理由は項目ごとに異なり、入力値をエラーへ反映しない", async () => {
-  const f = await fixture();
-  expect((await f.register()).status).toBe(201);
-  const before = await f.request("/api/projects/p1");
-  expect(await f.request("/api/projects/p1", "PATCH", { model: "typo", name: "変更" })).toEqual({
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message: "モデルは opus、sonnet、haiku、または未指定を表す null から選んでください。",
-      },
-    },
-  });
-  expect(await f.request("/api/projects/p1", "PATCH", { implConcurrency: 21 })).toEqual({
-    status: 400,
-    body: {
-      error: {
-        code: "invalid_input",
-        message: "実装の同時実行は 1〜20 件の整数で指定してください。",
-      },
-    },
-  });
-  expect(await f.request("/api/projects", "POST", { path: 1 })).toEqual({
-    status: 400,
-    body: { error: { code: "invalid_input", message: "登録するパスは文字列で指定してください。" } },
-  });
-  expect(await f.request("/api/projects/p1")).toEqual(before);
-  expect(f.calls).toEqual([{ method: "POST", path: "/flow/notify", input: { project_id: "p1" } }]);
-});
-
-it.each([
-  "ssh://git@GITHUB.COM/example/shop.git",
-  "ssh://git@SSH.GITHUB.COM:443/example/shop.git",
-  "https://GITHUB.COM/example/shop.git",
-  "git@GITHUB.COM:example/shop.git",
-])("origin の GitHub ホスト名 %s を正規化して確認する", async (origin) => {
-  const f = await fixture();
-  f.fake.setOrigin(f.repository, origin);
-  expect(await f.register()).toEqual({
-    status: 201,
-    body: {
-      project: {
-        id: "p1",
-        name: "shop-api",
-        path: f.repository,
-        usesGithub: true,
-        defaultBranch: "main",
-      },
-      restored: false,
-      notes: [],
-    },
-  });
-  expect(f.gh.calls).toEqual([
-    {
-      cwd: f.repository,
-      args: ["repo", "view", "https://github.com/example/shop", "--json", "nameWithOwner"],
-    },
-  ]);
-});
-
-it("GitHub の実在する origin/HEAD があれば本体のローカル HEAD に優先する", async () => {
-  const f = await fixture();
-  f.fake.setOrigin(f.repository, "https://github.com/example/shop.git");
-  f.fake.setRemoteRef(f.repository, "trunk", f.fake.head(f.repository));
-  f.fake.setRemoteHead(f.repository, "trunk");
-  expect(await f.register()).toEqual({
-    status: 201,
-    body: {
-      project: {
-        id: "p1",
-        name: "shop-api",
-        path: f.repository,
-        usesGithub: true,
-        defaultBranch: "trunk",
-      },
-      restored: false,
-      notes: [],
-    },
-  });
-});
-
-it("GitHub と名前が似た別ホストの origin は GitHub の確認へ送らない", async () => {
-  const f = await fixture();
-  f.fake.setOrigin(f.repository, "ssh://git@GITHUB.COM.EXAMPLE.INVALID/example/shop.git");
-  expect(await f.register()).toEqual({
-    status: 201,
-    body: {
-      project: {
-        id: "p1",
-        name: "shop-api",
-        path: f.repository,
-        usesGithub: false,
-        defaultBranch: "main",
-      },
-      restored: false,
-      notes: [],
-    },
-  });
-  expect((await f.request("/api/projects/p1", "PATCH", { usesGithub: true })).status).toBe(400);
-  expect(f.gh.calls).toEqual([]);
-});
-
 it.each([
   { label: "停止を記録できなければその会話も自動再開する", locked: true, status: 500 },
   {
@@ -1047,7 +820,7 @@ it.each([
     if (locked) {
       f.database.sqlite.pragma("busy_timeout = 0");
       writer.sqlite.exec("BEGIN IMMEDIATE");
-      writer.sqlite.prepare("UPDATE projects SET flow_paused = ? WHERE id = ?").run(1, "p1");
+      writer.sqlite.prepare("UPDATE projects SET settings_revision = ? WHERE id = ?").run(1, "p1");
     }
     const removed = await f.request("/api/projects/p1", "DELETE");
     expect(removed).toEqual(
@@ -1109,230 +882,6 @@ it("HTTPで解除したプロジェクトの通知だけを取り下げ、再登
     200,
     [{ ...notice, dismissedAt: f.clock.now() }, other],
   ]);
-});
-
-it.each([
-  { kind: "issue", notified: false },
-  { kind: "conversation", notified: false },
-  { kind: "issue", notified: true },
-] as const)(
-  "独立対照: 解除復帰した $kind の再起動後お知らせ (旧記録=$notified)",
-  async ({ kind, notified }) => {
-    const f = await fixture();
-    expect((await f.register()).status).toBe(201);
-    if (kind === "issue") {
-      f.database.sqlite
-        .prepare(
-          "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES ('legacy-i','p1',13,'既存の設計','design_review',100,100)",
-        )
-        .run();
-      f.database.sqlite
-        .prepare(
-          "INSERT INTO issue_events(issue_id,seq,type,payload,created_at) VALUES ('legacy-i',1,'state_changed','{}',100)",
-        )
-        .run();
-    } else {
-      f.database.sqlite
-        .prepare(
-          "INSERT INTO conversations(id,project_id,kind,title,cwd,run_state,last_seq,last_activity_at) VALUES ('legacy-c','p1','chat','既存の会話',?,'idle',1,100)",
-        )
-        .run(f.repository);
-      f.database.sqlite
-        .prepare(
-          "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES ('legacy-c',1,'assistant_text',?,100)",
-        )
-        .run(JSON.stringify({ text: "以前に済んだ応答" }));
-    }
-    const prior = {
-      id: "before-remove",
-      targetKind: "issue",
-      targetId: "legacy-i",
-      reason: "design_review",
-      title: "以前の設計",
-      body: "以前の承認待ち",
-      createdAt: 110,
-      dismissedAt: null,
-    };
-    if (notified) f.database.db.insert(notifications).values(prior).run();
-    expect(await f.request("/api/projects/p1", "DELETE")).toEqual({
-      status: 200,
-      body: { stoppedConversationIds: [] },
-    });
-    expect((await f.register()).status).toBe(200);
-    expect(f.database.db.select().from(notifications).all()).toEqual(
-      notified ? [{ ...prior, dismissedAt: f.clock.now() }] : [],
-    );
-    expect(f.messages.filter((m) => (m as { type?: string }).type === "notification")).toEqual([]);
-
-    const reopened = openDatabase(directoriesIn(f.home));
-    try {
-      const next = new WsHub(reopened.sqlite, {
-        inbox: { repository: createInboxRepository(() => reopened.db), resetTime: () => "" },
-        now: () => 2000,
-        id: () => "after-restart",
-      });
-      const messages: { type: string }[] = [];
-      const client = {
-        bufferedAmount: 0,
-        send: (raw: string) => messages.push(JSON.parse(raw)),
-        close() {},
-      };
-      next.add(client);
-      next.receive(client, { op: "subscribe", topic: "app" });
-      next.receive(client, { op: "shown", topics: [] });
-      expect(messages.filter(({ type }) => type === "notification")).toEqual([]);
-    } finally {
-      reopened.close();
-    }
-  },
-);
-
-it("独立対照: 取り下げ失敗なら解除まで巻き戻し、再試行で会話とissueの通知を取り下げる", async () => {
-  const f = await fixture();
-  expect((await f.register()).status).toBe(201);
-  const id = await f.start("作業中", "working");
-  f.database.sqlite
-    .prepare(
-      "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES ('issue-p','p1',13,'設計','design_review',100,100)",
-    )
-    .run();
-  const notice = {
-    reason: "question",
-    title: "待機",
-    body: "以前からの待機",
-    createdAt: 20,
-    dismissedAt: null,
-  };
-  const records = [
-    { ...notice, id: "c", targetKind: "conversation", targetId: id },
-    { ...notice, id: "i", targetKind: "issue", targetId: "issue-p" },
-    { ...notice, id: "other", targetKind: "conversation", targetId: "unrelated" },
-  ];
-  f.database.db.insert(notifications).values(records).run();
-  f.database.sqlite.exec(
-    "CREATE TRIGGER fixture_reject_dismiss BEFORE UPDATE OF dismissed_at ON notifications WHEN new.id = 'i' BEGIN SELECT raise(ABORT, 'fixture rejected notification write'); END",
-  );
-  expect(await f.request("/api/projects/p1", "DELETE")).toEqual({
-    status: 500,
-    body: {
-      error: {
-        code: "internal",
-        message: "プロジェクトの操作に失敗しました。もう一度操作してください。",
-      },
-    },
-  });
-  expect((await f.request("/api/projects/p1")).status).toBe(200);
-  expect(f.database.db.select().from(notifications).all()).toEqual(records);
-  f.database.sqlite.exec("DROP TRIGGER fixture_reject_dismiss");
-  expect(await f.request("/api/projects/p1", "DELETE")).toEqual({
-    status: 200,
-    body: { stoppedConversationIds: [] },
-  });
-  expect((await f.request("/api/projects/p1")).status).toBe(404);
-  expect(f.database.db.select().from(notifications).all()).toEqual(
-    records.map((r) => ({ ...r, dismissedAt: r.id === "other" ? null : f.clock.now() })),
-  );
-});
-
-it("独立対照: 再登録後に新しく判断待ちへ進んだissueは画面サーバー起動時に通知される", async () => {
-  const f = await fixture();
-  expect((await f.register()).status).toBe(201);
-  expect((await f.request("/api/projects/p1", "DELETE")).status).toBe(200);
-  expect((await f.register()).status).toBe(200);
-  f.database.sqlite
-    .prepare(
-      "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES ('new-i','p1',14,'新着の設計','design_review',1500,1500)",
-    )
-    .run();
-  f.database.sqlite
-    .prepare(
-      "INSERT INTO issue_events(issue_id,seq,type,payload,created_at) VALUES ('new-i',1,'state_changed','{}',1500)",
-    )
-    .run();
-  const reopened = openDatabase(directoriesIn(f.home));
-  try {
-    const hub = new WsHub(reopened.sqlite, {
-      inbox: { repository: createInboxRepository(() => reopened.db), resetTime: () => "" },
-      now: () => 2000,
-      id: () => "after-restart",
-    });
-    const messages: { type: string; payload: unknown }[] = [];
-    const client = {
-      bufferedAmount: 0,
-      send: (raw: string) => messages.push(JSON.parse(raw)),
-      close() {},
-    };
-    hub.add(client);
-    hub.receive(client, { op: "subscribe", topic: "app" });
-    hub.receive(client, { op: "shown", topics: [] });
-    expect(
-      messages.filter(({ type }) => type === "notification").map(({ payload }) => payload),
-    ).toEqual([
-      {
-        id: "after-restart",
-        kind: "decision",
-        level: "info",
-        title: "#14 新着の設計 (shop-api)",
-        body: "設計の承認を待っています",
-        url: "/issues/new-i",
-        created_at: "1970-01-01T00:00:02.000Z",
-        workspace: { id: initialId, name: "仕事" },
-      },
-    ]);
-  } finally {
-    reopened.close();
-  }
-});
-
-it("同じissueの再登録時の待機を記録しても、次に承認待ちへ入った記録は通知する", async () => {
-  const f = await fixture();
-  expect((await f.register()).status).toBe(201);
-  f.database.sqlite
-    .prepare(
-      "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES ('existing-i','p1',13,'設計','design_review',100,100)",
-    )
-    .run();
-  const event = f.database.sqlite.prepare(
-    "INSERT INTO issue_events(issue_id,seq,type,payload,created_at) VALUES ('existing-i',?,'state_changed',?,100)",
-  );
-  event.run(1, JSON.stringify({ from: "design", to: "design_review" }));
-  expect((await f.request("/api/projects/p1", "DELETE")).status).toBe(200);
-  expect((await f.register()).status).toBe(200);
-  expect(f.database.db.select().from(notifications).all()).toEqual([]);
-  event.run(2, JSON.stringify({ from: "design_review", to: "design" }));
-  event.run(3, JSON.stringify({ from: "design", to: "design_review" }));
-  const reopened = openDatabase(directoriesIn(f.home));
-  try {
-    const hub = new WsHub(reopened.sqlite, {
-      inbox: { repository: createInboxRepository(() => reopened.db), resetTime: () => "" },
-      now: () => 2000,
-      id: () => "new-wait",
-    });
-    const messages: { type: string; payload: unknown }[] = [];
-    const client = {
-      bufferedAmount: 0,
-      send: (raw: string) => messages.push(JSON.parse(raw)),
-      close() {},
-    };
-    hub.add(client);
-    hub.receive(client, { op: "shown", topics: [] });
-    expect(
-      messages.filter(({ type }) => type === "notification").map(({ payload }) => payload),
-    ).toEqual([
-      {
-        id: "new-wait",
-        kind: "decision",
-        level: "info",
-        title: "#13 設計 (shop-api)",
-        body: "設計の承認を待っています",
-        url: "/issues/existing-i",
-        created_at: "1970-01-01T00:00:02.000Z",
-        workspace: { id: initialId, name: "仕事" },
-      },
-    ]);
-  } finally {
-    reopened.close();
-  }
 });
 
 it("旧ランナーでは Codex への変更を断り、Claude Code のモデルだけは保存できる", async () => {
@@ -1495,47 +1044,6 @@ it("無効な名前を含むモデル保存でも、選んだエージェント�
   expect(await f.request(path)).toEqual(changed);
 });
 
-it("GitHub の確認中にエージェントが変わると、GitHub を使えない場合も競合を返す", async () => {
-  let startChecking!: () => void;
-  let finishChecking!: () => void;
-  const checking = new Promise<void>((resolve) => (startChecking = resolve));
-  const checked = new Promise<void>((resolve) => (finishChecking = resolve));
-  let holdOrigin = false;
-  const f = await fixture({
-    beforeOrigin: async () => {
-      if (!holdOrigin) return;
-      startChecking();
-      await checked;
-    },
-  });
-  await f.register();
-  const path = "/api/projects/p1";
-  const request = { usesGithub: true, model: "opus", expectedAgent: null };
-  expect((await f.request(path, "PATCH", request)).status).toBe(400);
-  holdOrigin = true;
-  const pending = f.request(path, "PATCH", request);
-  await checking;
-
-  let changed;
-  try {
-    expect(f.database.sqlite.inTransaction).toBe(false);
-    changed = await f.request(path, "PATCH", { agent: "codex" });
-  } finally {
-    finishChecking();
-  }
-
-  expect(await pending).toEqual({
-    status: 409,
-    body: {
-      error: {
-        code: "conflict",
-        message: "エージェントが変更されました。モデルを選び直してください。",
-      },
-    },
-  });
-  expect(await f.request(path)).toEqual(changed);
-});
-
 it("ランナーの対応確認に失敗しても、その間にエージェントが変われば競合を返す", async () => {
   let startChecking!: () => void;
   let finishChecking!: () => void;
@@ -1578,35 +1086,6 @@ it("ランナーの対応確認に失敗しても、その間にエージェン�
     },
   });
   expect(await f.request(path)).toEqual(changed);
-});
-
-it("選択時のエージェントが現在と同じなら、モデルとほかの有効な変更をまとめて保存する", async () => {
-  const f = await fixture();
-  await f.register();
-  const path = "/api/projects/p1";
-  const before = await f.request(path);
-
-  f.fake.setOrigin(f.repository, "https://github.com/example/shop.git");
-
-  const saved = await f.request(path, "PATCH", {
-    model: "opus",
-    expectedAgent: null,
-    name: "renamed-project",
-    usesGithub: true,
-  });
-
-  expect(saved).toEqual({
-    status: 200,
-    body: {
-      ...(before.body as object),
-      model: "opus",
-      resolvedModel: "opus",
-      name: "renamed-project",
-      usesGithub: true,
-      settingsRevision: 1,
-    },
-  });
-  expect(await f.request(path)).toEqual(saved);
 });
 
 it("無効な Codex のモデル ID で PATCH すると、保存済みのエージェントとモデルを保つ", async () => {
@@ -1688,7 +1167,7 @@ it("名前をコードポイントで数え、空・改行・制御文字・41 �
       topic: "inbox",
       seq: expect.any(Number),
       type: "changed",
-      payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
+      payload: { conversation_ids: [], project_ids: [] },
     },
   ]);
   expect(await create("A")).toEqual({
@@ -1860,50 +1339,6 @@ it("表示先の形式違反と見つからない表示先を区別する", asyn
   expect((await request("/api/inbox?workspaceId=" + secondId)).status).toBe(404);
 });
 
-it("別の表示先を読んでもターミナルと下書きが残り、所属する issue とターミナルだけを開ける", async () => {
-  const terminal = {
-    id: "00000000000000000000000003",
-    name: "main",
-    worktreeId: null,
-    projectId: "p1",
-  };
-  const { request, database, register, start } = await fixture({ running: () => [terminal] });
-  await register();
-  const conversation = await start("done", "idle");
-  database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
-  database.sqlite
-    .prepare(
-      "INSERT INTO drafts(conversation_id,text,updated_at,updated_by) VALUES (?,'下書き',1,'pc')",
-    )
-    .run(conversation);
-  database.sqlite
-    .prepare(
-      "INSERT INTO issues(id,project_id,number,title,state,created_at,updated_at) VALUES ('00000000000000000000000004','p1',1,'未完了','draft',1,1)",
-    )
-    .run();
-  for (const [id, included] of [
-    [secondId, false],
-    [initialId, true],
-  ] as const) {
-    const tree = await request("/api/projects?workspaceId=" + id);
-    expect(
-      tree.body.projects.flatMap((project: { terminals: unknown[] }) => project.terminals),
-    ).toEqual(included ? [{ id: terminal.id, name: "main", worktreeId: null }] : []);
-    for (const query of [
-      "kind=issue&target=00000000000000000000000004",
-      "kind=terminal&target=" + terminal.id,
-    ]) {
-      expect(await request("/api/workspaces/" + id + "/contains?" + query)).toEqual({
-        status: 200,
-        body: { included },
-      });
-    }
-  }
-  expect(
-    database.sqlite.prepare("SELECT text FROM drafts WHERE conversation_id=?").get(conversation),
-  ).toEqual({ text: "下書き" });
-});
-
 it("登録先が無ければ存在しないパスの解決より先に登録先のエラーを返す", async () => {
   const { request } = await fixture();
   expect(
@@ -2000,23 +1435,6 @@ it.each(["登録", "移動"])(
   },
 );
 
-it("同じ所属を保存すると所属は変わらず、移動したときだけ受信側に再確認を求める", async () => {
-  const { request, register, database, messages } = await fixture();
-  await register();
-  database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
-  messages.length = 0;
-  for (const workspaceId of [initialId, secondId])
-    expect(
-      (await request("/api/projects/p1", "PATCH", { workspaceId, expectedWorkspaceId: initialId }))
-        .status,
-    ).toBe(200);
-  const payload = { conversation_ids: [], issue_ids: [], project_ids: ["p1"] };
-  expect(messages.filter((m) => m.type === "changed").map((m) => m.payload)).toEqual([
-    { ...payload, membership_changed: false },
-    payload,
-  ]);
-});
-
 it("所属の確認後に利用量の読み取りが失敗すると再試行の案内を返す", async () => {
   const { request, database } = await fixture();
   database.sqlite.exec("ALTER TABLE projects RENAME TO unavailable");
@@ -2095,63 +1513,6 @@ async function removedOnlyFixture() {
   f.messages.length = f.calls.length = 0;
   return { ...f, db, conversation };
 }
-
-it("解除済みのプロジェクトだけのワークスペースを削除すると所属を空にして履歴を残し、登録し直すと選んだワークスペースに入る", async () => {
-  const { request, db, messages, calls, repository, conversation } = await removedOnlyFixture();
-  const project = () =>
-    db.prepare("SELECT * FROM projects WHERE id='p1'").get() as Record<string, unknown>;
-  const history = () => db.prepare("SELECT * FROM conversations WHERE id=?").get(conversation);
-  const [beforeProject, beforeHistory] = [project(), history()];
-  expect(await request(workspacePath, "DELETE")).toEqual({ status: 204, body: null });
-  expect([project(), history()]).toEqual([
-    {
-      ...beforeProject,
-      workspace_id: null,
-      settings_revision: (beforeProject.settings_revision as number) + 1,
-    },
-    beforeHistory,
-  ]);
-  expect(messages).toEqual([
-    {
-      topic: "inbox",
-      type: "changed",
-      seq: expect.any(Number),
-      payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
-    },
-  ]);
-  expect(calls).toEqual([{ method: "POST", path: "/flow/notify", input: { project_id: "p1" } }]);
-  expect(
-    (await request("/api/projects", "POST", { path: repository, workspaceId: initialId })).status,
-  ).toBe(200);
-  expect(
-    await request(
-      "/api/workspaces/" + initialId + "/contains?kind=conversation&target=" + conversation,
-    ),
-  ).toEqual({ status: 200, body: { included: true } });
-});
-
-it("空なら最後の 1 つのワークスペースも削除でき、同じ名前で別の ID のワークスペースを作り直せる", async () => {
-  const { request, messages } = await fixture();
-  expect((await request("/api/workspaces/invalid", "DELETE")).status).toBe(400);
-  expect(await request("/api/workspaces/" + initialId, "DELETE")).toEqual({
-    status: 204,
-    body: null,
-  });
-  expect((await request("/api/workspaces/" + initialId, "DELETE")).status).toBe(404);
-  expect(messages).toEqual([
-    {
-      topic: "inbox",
-      type: "changed",
-      seq: expect.any(Number),
-      payload: { conversation_ids: [], issue_ids: [], project_ids: [] },
-    },
-  ]);
-  expect((await request("/api/workspaces")).body).toEqual({ workspaces: [] });
-  expect(await request("/api/workspaces", "POST", { name: "仕事" })).toEqual({
-    status: 201,
-    body: { id: "p1", name: "仕事", projectIds: [] },
-  });
-});
 
 it("削除の保存が途中で失敗したら所属の変更も取り消し、配信しない", async () => {
   const { request, messages, db, calls } = await removedOnlyFixture();

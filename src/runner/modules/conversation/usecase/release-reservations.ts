@@ -121,8 +121,7 @@ export class ReleaseReservations {
           runtime.store.reserveRelease(id, token, 10_000);
           cancel = runtime.options.clock.setTimeout(() => {
             const removed = reservation.finish();
-            if (removed.isErr())
-              runtime.options.log({ conversationId: id, issueId: null }, removed.error.message);
+            if (removed.isErr()) runtime.options.log({ conversationId: id }, removed.error.message);
           }, 10_000);
           ready(ok({ token }));
           await finished;

@@ -33,7 +33,6 @@ function fixture(
       projectName: "project",
       title: "会話",
       kind: "chat",
-      issueId: null,
       agent: "claude",
       apiProvider: null,
       parentConversationId: null,
@@ -812,8 +811,8 @@ it("欠番回復後もツールの行先、質問の回答と展開済みの差�
     type: "tool_use",
     payload: {
       tool_use_id: "tool",
-      name: "mcp__sukuna__issue_create",
-      input: {},
+      name: "Read",
+      input: { file_path: "/project/src/a.ts" },
       parent_tool_use_id: null,
     },
   });
@@ -824,10 +823,10 @@ it("欠番回復後もツールの行先、質問の回答と展開済みの差�
     type: "tool_result",
     payload: {
       tool_use_id: "tool",
-      content: '{"issue":{"number":42}}',
+      content: "結果",
       is_error: false,
       truncated: false,
-      bytes: 23,
+      bytes: 6,
     },
   };
   const question: Event = {
@@ -883,12 +882,18 @@ it("欠番回復後もツールの行先、質問の回答と展開済みの差�
   await f.session.load();
   await openGroups(f);
   expect(f.lines().filter((line) => line.target)).toEqual([
-    { kind: "tool", text: "● issue_create()", seq: 1, seqLine: 0, target: { url: "/issues/42" } },
+    {
+      kind: "tool",
+      text: "● Read(src/a.ts)",
+      seq: 1,
+      seqLine: 0,
+      target: { url: "/conversations/c1/file?path=src%2Fa.ts&line=1" },
+    },
   ]);
   expect(f.shown()).toEqual([
     "AI",
     "▾ ツールの実行を隠す (1 件)",
-    "● issue_create()",
+    "● Read(src/a.ts)",
     "  ▸ 結果を表示 (1 行)",
     ...Array.from({ length: 26 }, (_, index) => `${index + 1} +line${index + 1}`),
     "Q1. 続ける?",
@@ -1835,9 +1840,9 @@ it("画面を出す前の履歴でも、同じ呼び出しIDの結果を最初�
     0,
     f.events.length,
     instruction(1, "調べて"),
-    toolUse(2, "tool", "mcp__sukuna__issue_create", {}),
-    toolUse(3, "tool", "Read", { file_path: "/project/a.ts" }),
-    toolResult(4, "tool", '{"number":42}'),
+    toolUse(2, "tool", "Read", { file_path: "/project/a.ts" }),
+    toolUse(3, "tool", "Read", { file_path: "/project/b.ts" }),
+    toolResult(4, "tool", "結果"),
   );
   f.data.conversation.lastSeq = 4;
 
@@ -1846,8 +1851,8 @@ it("画面を出す前の履歴でも、同じ呼び出しIDの結果を最初�
   const summary = f.session.bodyLines().find((line) => line.id === "tools:2");
   expect(summary?.seqs).toEqual([2, 3, 4]);
   await summary?.open?.();
-  expect(f.session.bodyLines().find((line) => line.text === "● issue_create()")?.target).toEqual({
-    url: "/issues/42",
+  expect(f.session.bodyLines().find((line) => line.text === "● Read(a.ts)")?.target).toEqual({
+    url: "/conversations/c1/file?path=a.ts&line=1",
   });
 });
 
@@ -2092,8 +2097,8 @@ it("（US-014）開発者の発言の直後に AI がツールを実行すると
     instruction(1, "テストを実行して"),
     toolUse(2, "bash", "Bash", { command: "vp test --run" }),
     toolResult(3, "bash", "RUN 会話のテスト\n\n  ✓ 会話を開く\n1 passed"),
-    toolUse(4, "issue", "mcp__sukuna__issue_get", { number: 42 }),
-    toolResult(5, "issue", '{"number":42}'),
+    toolUse(4, "read", "Read", { file_path: "/project/a.ts" }),
+    toolResult(5, "read", "a"),
   ]);
   await openGroups(f);
   const collapsed = [
@@ -2103,7 +2108,7 @@ it("（US-014）開発者の発言の直後に AI がツールを実行すると
     "▾ ツールの実行を隠す (2 件)",
     "● Bash(vp test --run)",
     "  ▸ 結果を表示 (3 行)",
-    "● issue_get()",
+    "● Read(a.ts)",
     "  ▸ 結果を表示 (1 行)",
   ];
   expect(f.shown()).toEqual(collapsed);
@@ -2119,8 +2124,8 @@ it("（US-014）開発者の発言の直後に AI がツールを実行すると
   expect(f.session.bodyLines().map((line) => line.text)).toEqual(f.shown());
   await f.toggle(0);
   expect(f.shown()).toEqual(collapsed);
-  expect(f.lines().find((line) => line.text === "● issue_get()")?.target).toEqual({
-    url: "/issues/42",
+  expect(f.lines().find((line) => line.text === "● Read(a.ts)")?.target).toEqual({
+    url: "/conversations/c1/file?path=a.ts&line=1",
   });
 });
 

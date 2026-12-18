@@ -1,6 +1,5 @@
-import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
-import { projects, questions, settings, workspaces, worktrees } from "../../../../shared/db/schema";
+import { projects, questions, workspaces, worktrees } from "../../../../shared/db/schema";
 import { switcherResponseSchema, type SwitcherResponse } from "../../../../shared/inbox/schema";
 import { inboxFixture } from "../test-support";
 
@@ -11,7 +10,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
-  it("（US-090）閉じた会話と、完了・取り下げの issue は候補に出ない。登録を解除したプロジェクトのものも出ない", async () => {
+  it("（US-090）閉じた会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {
     f.db.insert(workspaces).values({ id: "w3", name: "空", createdAt: 2 }).run();
     f.db
       .insert(projects)
@@ -27,69 +26,17 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
     f.conversation("open");
     f.conversation("closed", { closedAt: 30 });
     f.conversation("thread", { kind: "thread", parentConversationId: "open" });
-    f.issue("todo", 1);
-    f.issue("draft", 2, { state: "draft" });
-    f.issue("done", 3, { state: "done", closedAt: 40 });
-    f.issue("withdrawn", 4, { state: "withdrawn", closedAt: 40 });
-    f.conversation("impl", { kind: "impl", issueId: "todo" });
     f.conversation("gone-chat", { projectId: "gone", cwd: "/gone" });
-    f.issue("gone-issue", 1, { projectId: "gone" });
-
     const body = await read();
-
     expect({
       workspaces: ids(body.workspaces),
       projects: ids(body.projects),
       conversations: ids(body.conversations),
-      issues: ids(body.issues),
     }).toEqual({
       workspaces: ["w", "w2", "w3"],
       projects: ["p", "q"],
       conversations: ["open"],
-      issues: ["todo", "draft"],
     });
-  });
-
-  it("全体の自動フローを一時停止すると、すべてのプロジェクトを停止中として返し、開始を待つ issue の状況を一時停止にする", async () => {
-    f.db.insert(settings).values({ key: "flow_paused", value: true }).run();
-    f.issue("next", 1, { state: "ready" });
-
-    const body = await read();
-
-    expect({
-      projects: body.projects.map(({ id, flowPaused }) => ({ id, flowPaused })),
-      issues: body.issues,
-    }).toEqual({
-      projects: [
-        { id: "p", flowPaused: true },
-        { id: "q", flowPaused: true },
-      ],
-      issues: [
-        {
-          id: "next",
-          projectId: "p",
-          number: 1,
-          title: "next",
-          state: "ready",
-          sign: "waiting",
-          unread: false,
-          status: "自動フローを一時停止しています",
-          priority: null,
-          lastActivityAt: 10,
-        },
-      ],
-    });
-  });
-
-  it("プロジェクトの自動フローだけを一時停止すると、そのプロジェクトだけを停止中として返す", async () => {
-    f.db.update(projects).set({ flowPaused: true }).where(eq(projects.id, "q")).run();
-
-    const body = await read();
-
-    expect(body.projects.map(({ id, flowPaused }) => ({ id, flowPaused }))).toEqual([
-      { id: "p", flowPaused: false },
-      { id: "q", flowPaused: true },
-    ]);
   });
 
   it("候補に元の題名、作業場所の名前、AI、件数とその合計を付け、記号・未読・状況・経過を一覧のカードと同じに返す", async () => {
@@ -128,8 +75,6 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       .values({ id: "question", conversationId: "ask", seq: 2, kind: "text", text: "方針は?" })
       .run();
     f.conversation("untitled", { projectId: "p2", cwd: "/p2", title: null, runState: "working" });
-    f.issue("review", 7, { projectId: "q", state: "design_review", priority: "high" });
-    f.conversation("design", { projectId: "q", kind: "design", issueId: "review" });
 
     const body = await read();
 
@@ -145,7 +90,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           id: "w2",
           name: "個人開発",
           projectIds: ["q"],
-          counts: { decision: 1, instruction: 0, working: 0 },
+          counts: { decision: 0, instruction: 0, working: 0 },
         },
       ],
       projects: [
@@ -153,28 +98,22 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           id: "p",
           name: "project-p",
           workspaceId: "w",
-          flowPaused: false,
           counts: { decision: 1, instruction: 0, working: 0 },
           conversationCount: 1,
-          issueCount: 0,
         },
         {
           id: "q",
           name: "project-q",
           workspaceId: "w2",
-          flowPaused: false,
-          counts: { decision: 1, instruction: 0, working: 0 },
+          counts: { decision: 0, instruction: 0, working: 0 },
           conversationCount: 0,
-          issueCount: 1,
         },
         {
           id: "p2",
           name: "project-p2",
           workspaceId: "w",
-          flowPaused: false,
           counts: { decision: 0, instruction: 0, working: 1 },
           conversationCount: 1,
-          issueCount: 0,
         },
       ],
       conversations: [
@@ -199,20 +138,6 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           lastActivityAt: 100,
           worktreeName: null,
           agent: "claude",
-        },
-      ],
-      issues: [
-        {
-          id: "review",
-          projectId: "q",
-          number: 7,
-          title: "review",
-          state: "design_review",
-          sign: "decision",
-          unread: false,
-          status: "設計の承認",
-          priority: "high",
-          lastActivityAt: 100,
         },
       ],
     } satisfies SwitcherResponse);
