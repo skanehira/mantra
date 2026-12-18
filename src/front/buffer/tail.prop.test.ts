@@ -19,7 +19,6 @@ const tail = fc.record({
   reply: fc.array(line, { maxLength: 2 }),
   question: fc.array(line, { maxLength: 2 }),
   queue: fc.array(line, { maxLength: 2 }),
-  "issue-footer": fc.array(line, { maxLength: 2 }),
 });
 
 test.prop([lines, tail, lines])(

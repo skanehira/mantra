@@ -69,7 +69,7 @@ async function fixture(
   const sqlite = database.sqlite;
   sqlite
     .prepare(
-      "INSERT INTO projects(id,name,path,default_branch,uses_github,workspace_id) VALUES ('p','Project',?,'main',1,'w')",
+      "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
     )
     .run(project);
   options.seed?.(sqlite, project);
@@ -202,7 +202,6 @@ async function fixture(
     input: {
       title?: string;
       parentId?: string;
-      issueId?: string;
       runState?: string;
       closedAt?: number;
       lastActivityAt?: number;
@@ -211,13 +210,12 @@ async function fixture(
   ) {
     sqlite
       .prepare(
-        `INSERT INTO conversations (id,project_id,kind,issue_id,parent_conversation_id,title,cwd,run_state,closed_at,last_activity_at)
-       VALUES (?, 'p', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,run_state,closed_at,last_activity_at)
+       VALUES (?, 'p', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
-        input.parentId ? "thread" : input.issueId ? "impl" : "chat",
-        input.issueId ?? null,
+        input.parentId ? "thread" : "chat",
         input.parentId ?? null,
         input.title ?? id,
         input.cwd ?? project,
@@ -225,20 +223,6 @@ async function fixture(
         input.closedAt ?? null,
         input.lastActivityAt ?? startedAt,
       );
-  }
-  function addIssue(
-    id: string,
-    number: number,
-    title: string,
-    body: string,
-    createdConversationId?: string,
-  ) {
-    sqlite
-      .prepare(
-        `INSERT INTO issues (id,project_id,number,title,body,state,created_conversation_id,created_at,updated_at)
-       VALUES (?, 'p', ?, ?, ?, 'draft', ?, ?, ?)`,
-      )
-      .run(id, number, title, body, createdConversationId ?? null, startedAt, startedAt);
   }
   function event(id: string, seq: number, type: string, payload: unknown) {
     sqlite
@@ -285,7 +269,6 @@ async function fixture(
     connections: [sqlite, runnerDb.sqlite],
     request,
     addConversation,
-    addIssue,
     event,
     stock,
     notice,
@@ -460,12 +443,10 @@ it("作業中に止める指定がないと拒み、指定があると会話と�
   expect(f.sdk.closed).toEqual([0, 1]);
 });
 
-it("通知を先に取り下げて会話と子のデータと画像を消し、作業ファイルと作成した issue を残す", async () => {
+it("通知を先に取り下げて会話と子のデータと画像を消し、作業ファイルを残す", async () => {
   const f = await fixture();
   f.addConversation("chat");
   f.addConversation("thread", { parentId: "chat" });
-  f.addIssue("issue", 43, "作った issue", "", "chat");
-  f.addConversation("issue-conversation", { issueId: "issue" });
   const actualWorktree = join(f.home, "actual-worktree");
   f.fake.addWorktree(f.project, actualWorktree, { branch: "untouched", start: f.hash });
   f.sqlite
@@ -506,10 +487,6 @@ it("通知を先に取り下げて会話と子のデータと画像を消し、�
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "image.png"), "example");
   }
-  expect(await f.request("DELETE", "/conversations/issue-conversation")).toMatchObject({
-    status: 409,
-    body: { error: { code: "conflict" } },
-  });
   expect(await f.request("DELETE", "/conversations/chat")).toEqual({
     status: 200,
     body: { deleted: ["chat", "thread"] },
@@ -528,12 +505,7 @@ it("通知を先に取り下げて会話と子のデータと画像を消し、�
     "questions",
   ])
     expect(f.sqlite.prepare(`SELECT count(*) AS count FROM ${table}`).get()).toEqual({ count: 0 });
-  expect(f.sqlite.prepare("SELECT id FROM conversations").all()).toEqual([
-    { id: "issue-conversation" },
-  ]);
-  expect(f.sqlite.prepare("SELECT created_conversation_id FROM issues").get()).toEqual({
-    created_conversation_id: "chat",
-  });
+  expect(f.sqlite.prepare("SELECT id FROM conversations").all()).toEqual([]);
   for (const id of ["chat", "thread"]) expect(existsSync(join(f.home, "images", id))).toBe(false);
   expect(f.fake.worktreePaths(f.project)).toContain(actualWorktree);
   expect(f.sqlite.prepare("SELECT removed_at FROM worktrees WHERE id='wt'").get()).toEqual({
@@ -585,15 +557,12 @@ it("US-048: 削除が予約の確認で失敗したときは 409 を返し、会
   ]);
 });
 
-it("会話と閉じたスレッドをまとめ、issue のスレッドを issue ごとに並べる", async () => {
+it("会話と閉じたスレッドをまとめる", async () => {
   const f = await fixture();
   f.addConversation("older");
   f.addConversation("newer", { closedAt, lastActivityAt: startedAt + 1 });
   f.addConversation("t2", { parentId: "newer" });
   f.addConversation("t1", { parentId: "newer", closedAt });
-  f.addIssue("i", 1, "issue", "");
-  f.addConversation("impl", { issueId: "i" });
-  f.addConversation("it", { parentId: "impl", issueId: "i" });
   const row = (id: string, lastActivityAt = startedAt, end: number | null = null) => ({
     id,
     title: id,
@@ -611,14 +580,13 @@ it("会話と閉じたスレッドをまとめ、issue のスレッドを issue 
         },
         { ...row("older"), threads: [] },
       ],
-      issueThreads: [{ issue: { id: "i", number: 1, title: "issue" }, threads: [row("it")] }],
     },
   });
   f.sqlite.prepare("UPDATE projects SET removed_at=? WHERE id='p'").run(closedAt);
   expect(await f.request("GET", "/projects/p/conversations")).toMatchObject({ status: 404 });
 });
 
-it("空白で語を分け、番号と本文を検索して、閉じた会話とスレッドを含める", async () => {
+it("空白で語を分け、閉じた会話とスレッドを含める", async () => {
   const f = await fixture();
   f.addConversation("c", { title: "ALPHA 100%_match", closedAt, lastActivityAt: startedAt + 2 });
   f.addConversation("t", {
@@ -628,8 +596,6 @@ it("空白で語を分け、番号と本文を検索して、閉じた会話と�
     lastActivityAt: startedAt + 1,
   });
   f.addConversation("other", { title: "Alpha 100abcXmatch" });
-  f.addIssue("i12", 12, "題名", "alpha 100%_match");
-  f.addIssue("i123", 123, "alpha", "100abcXmatch");
   const search = (q: string) => f.request("GET", "/search?" + new URLSearchParams({ q }));
   expect(await search("  AlPhA\t%_  ")).toEqual({
     status: 200,
@@ -657,28 +623,14 @@ it("空白で語を分け、番号と本文を検索して、閉じた会話と�
           runState: "idle",
           lastActivityAt: startedAt + 1,
         },
-        {
-          type: "issue",
-          id: "i12",
-          projectId: "p",
-          title: "題名",
-          number: 12,
-          state: "draft",
-          lastActivityAt: startedAt,
-        },
       ],
     },
   });
-  for (const q of ["#12 alpha", "12 alpha"])
-    expect(await search(q)).toMatchObject({
-      status: 200,
-      body: { truncated: false, results: [{ id: "i12" }] },
-    });
   expect(await search("   ")).toMatchObject({ status: 400 });
   expect(await search("a".repeat(201))).toMatchObject({ status: 400 });
 });
 
-it("issue と会話を合わせて新しい順に100件を返し、101件目だけを打ち切る", async () => {
+it("会話を新しい順に100件を返し、101件目だけを打ち切る", async () => {
   const f = await fixture();
   for (let index = 0; index < 100; index += 1) {
     f.addConversation(`chat-${index}`, {
@@ -693,7 +645,7 @@ it("issue と会話を合わせて新しい順に100件を返し、101件目だ�
   expect(lifecycleSearchResponseSchema.parse(exactly.body).results.map(({ id }) => id)).toEqual(
     ids,
   );
-  f.addIssue("too-old", 1, "上限で一致", "");
+  f.addConversation("too-old", { title: "上限で一致", lastActivityAt: startedAt });
   const truncated = await list();
   expect(truncated).toMatchObject({ status: 200, body: { truncated: true } });
   expect(lifecycleSearchResponseSchema.parse(truncated.body).results.map(({ id }) => id)).toEqual(

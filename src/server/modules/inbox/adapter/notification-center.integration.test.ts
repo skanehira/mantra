@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { once } from "node:events";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { conversations, issues, notifications, questions } from "../../../../shared/db/schema";
+import { conversations, notifications, questions } from "../../../../shared/db/schema";
 import { notificationsResponseSchema } from "../../../../shared/inbox/notification";
 import { serverMessageSchema, type ServerMessage } from "../../../../shared/ws";
 import { createApp } from "../../../app";
@@ -143,7 +143,6 @@ function server() {
         kind: "conversation",
         conversation_id: conversationId,
         project_id: projectId,
-        issue_id: null,
         seq: 1,
         run_state: runState,
       });
@@ -314,24 +313,6 @@ describe("通知の一覧と消去", () => {
     }).toEqual({ first: dismissed, second: dismissed, listed: [] });
   });
 
-  it("ほかの端末で issue を見たときは、issue の通知を消して配る", async () => {
-    const s = server();
-    const client = s.connect();
-    s.hub.receive(client.client, { op: "shown", topics: [] });
-    f.issue("i", 13, { state: "design" });
-    f.conversation("design", { kind: "design", issueId: "i", runState: "working" });
-    s.changed("design", "working");
-    f.db.update(issues).set({ state: "design_review" }).where(eq(issues.id, "i")).run();
-    s.hub.notice({ kind: "issue", issue_id: "i", project_id: "p", seq: 1 });
-
-    s.hub.receive(client.client, { op: "shown", topics: ["issue:i"] });
-
-    expect(client.received().map(({ type }) => type)).toEqual([
-      "notification",
-      "notification_dismissed",
-    ]);
-  });
-
   it("同じ対象の指示待ちの通知は、判断待ちの通知を記録すると消えて配られる", () => {
     const s = server();
     const client = s.connect();
@@ -364,48 +345,6 @@ describe("通知の一覧と消去", () => {
 });
 
 describe("AI 側の知らせ", () => {
-  it("（US-034）設計の流れの失敗は AI 側の知らせの通知になり、その会話を見ても残り、消すと消える", async () => {
-    const s = server();
-    const open = await listen(s.hub);
-    const viewer = await open();
-    const other = await open();
-    f.issue("i", 13, { state: "design_review" });
-    f.conversation("design", { kind: "design", issueId: "i" });
-    const alert = {
-      id: "1",
-      kind: "alert",
-      level: "error",
-      title: "#13 i (project-p)",
-      body: "設計書を反映できませんでした",
-      url: "/conversations/design",
-      created_at: "1970-01-01T00:00:01.000Z",
-      workspace: { id: "w", name: "仕事" },
-    };
-
-    s.hub.notice({
-      kind: "notice",
-      level: "error",
-      issue_id: "i",
-      conversation_id: "design",
-      message: "設計書を反映できませんでした",
-    });
-    await viewer.send({ op: "shown", topics: ["conversation:design", "issue:i"] });
-    const whileShown = await s.list();
-    await s.dismiss({ ids: ["1"] });
-    await Promise.all([viewer.flush(), other.flush()]);
-
-    const received = [
-      { type: "notification", payload: alert },
-      { type: "notification_dismissed", payload: { ids: ["1"] } },
-    ];
-    expect({
-      whileShown,
-      after: await s.list(),
-      viewer: viewer.received(),
-      other: other.received(),
-    }).toEqual({ whileShown: [alert], after: [], viewer: received, other: received });
-  });
-
   it("（US-034）預けた指示の画像を外して届けた知らせは、会話の通知の題名で info の AI 側の知らせになる", async () => {
     const s = server();
     f.conversation("c", { title: "在庫の確認" });
@@ -443,22 +382,6 @@ describe("AI 側の知らせ", () => {
 
     expect((await s.list()).map(({ title: t, url }) => ({ title: t, url }))).toEqual([
       { title, url: parent ? "/conversations/parent?thread=c" : "/conversations/c" },
-    ]);
-  });
-
-  it("会話を付けない issue の知らせは issue を開き先にする", async () => {
-    const s = server();
-    f.issue("i", 7);
-
-    s.hub.notice({
-      kind: "notice",
-      level: "error",
-      issue_id: "i",
-      message: "作業場所を確認できません",
-    });
-
-    expect((await s.list()).map(({ title, url }) => ({ title, url }))).toEqual([
-      { title: "#7 i (project-p)", url: "/issues/i" },
     ]);
   });
 

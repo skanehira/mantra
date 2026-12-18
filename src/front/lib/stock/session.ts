@@ -207,12 +207,9 @@ export class StockSession {
   marks(source: QuoteSources, lines: readonly LineInfo[]): ReadonlyMap<number, StockMark> {
     if (this.state.items.length === 0 && !this.state.draft) return new Map();
     const value = source(lines);
-    const text = lines.map((line) => line.text);
     const sources = "kind" in value ? [value] : value;
     return new Map(
-      sources.flatMap((entry) => [
-        ...stockMarks(entry, text, this.state.items, this.state.draft?.quote),
-      ]),
+      sources.flatMap((entry) => [...stockMarks(entry, this.state.items, this.state.draft?.quote)]),
     );
   }
 

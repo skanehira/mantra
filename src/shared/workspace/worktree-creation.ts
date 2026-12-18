@@ -14,15 +14,13 @@ export function defaultWorktreeName(
 }
 
 export async function defaultWorktreeStart(
-  project: { path: string; defaultBranch: string; usesGithub: boolean },
+  project: { path: string; defaultBranch: string },
   fetch: (path: string, branch: string) => Promise<Result<void, unknown>>,
 ) {
-  if (project.usesGithub && (await fetch(project.path, project.defaultBranch)).isOk())
+  if ((await fetch(project.path, project.defaultBranch)).isOk())
     return { start: `refs/remotes/origin/${project.defaultBranch}`, notice: null };
   return {
     start: `refs/heads/${project.defaultBranch}`,
-    notice: project.usesGithub
-      ? "GitHub から取得できなかったので、手元の既定ブランチから作りました"
-      : null,
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
   };
 }

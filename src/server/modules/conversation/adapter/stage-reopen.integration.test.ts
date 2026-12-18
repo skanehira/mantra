@@ -61,10 +61,7 @@ beforeEach(() => {
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
   const accepted = async (id: string) => {
     if (id === "after")
-      await tool.handler(
-        { stage: "implement" },
-        { conversationId: id, projectId: "p", issueId: null },
-      );
+      await tool.handler({ stage: "implement" }, { conversationId: id, projectId: "p" });
   };
   published = [];
   app = createApp({

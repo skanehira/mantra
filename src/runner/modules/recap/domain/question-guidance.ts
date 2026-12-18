@@ -1,13 +1,7 @@
 import type { Conversation, ConversationKind } from "../../conversation/domain/conversation-store";
 
-const reportNeedsHuman =
-  "判断を求めるときは、mcp__sukuna__report_needs_human の questions に、判断することを 1 件ずつ入れてください。入れると issue が停止中になり、開発者の判断を待ちます。手で済む頼みごとと知らせは入れず、発言に書いてください。選択肢を options に入れたときは、同じ案を text に書かないでください。";
-
 const askLines: Record<ConversationKind, string> = {
   chat: "判断を求めるときは、mcp__sukuna__ask_developer で、判断することを 1 件ずつ渡してください。渡した 1 件ずつが、一覧の「判断待ち」に出て、開発者に通知されます。発言の文章だけに書いた問いは、開発者に知らされません。手で済む頼みごと (手元のコマンドを止める、画面を確かめるなど) と知らせは、判断を求めるものではないので渡さず、発言に書いてください。渡した文は会話の本文にもそのまま出るので、同じ文を発言にも書かないでください。質問への回答や報告は先に発言に書き、mcp__sukuna__ask_developer は番の最後に呼んでください。呼んだあとは、質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください。渡したかどうかは、自分が呼んだ mcp__sukuna__ask_developer の tool_use を見て判断し、前に渡した質問を本文や説明で言い直さないでください。",
-  triage: reportNeedsHuman,
-  design: reportNeedsHuman,
-  impl: reportNeedsHuman,
   thread: "判断を求めるときは、発言に書いてください。開発者はこのスレッドを開いて読みます。",
 };
 

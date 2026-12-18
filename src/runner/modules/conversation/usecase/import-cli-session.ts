@@ -52,7 +52,7 @@ export type PreparedCliWorktree = Pick<CliImportWorktree, "id" | "path" | "remov
 };
 
 export type ImportStore = {
-  cliProject(id: string): { path: string; defaultBranch: string; usesGithub: boolean } | undefined;
+  cliProject(id: string): { path: string; defaultBranch: string } | undefined;
   cliWorktrees(projectId: string): CliImportWorktree[];
   registerCliWorktree(
     projectId: string,
@@ -675,7 +675,6 @@ export class CliSessionImports {
             previousImportCwd: sameCwd ? undefined : currentSource.session.cwd,
             kind: "chat",
             title: currentSource.session.title,
-            issueId: null,
             parentConversationId: null,
             runState: "idle",
             stopReason: null,

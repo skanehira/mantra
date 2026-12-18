@@ -18,7 +18,6 @@ const base: StatsConditions = {
   days: 7,
   workspaces: null,
   project: null,
-  kind: null,
 };
 const other: StatsConditions = { ...base, days: 30 };
 const withRows = (count: number): StatsResponse => ({

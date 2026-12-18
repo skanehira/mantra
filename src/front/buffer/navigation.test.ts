@@ -15,11 +15,11 @@ describe("右のウィンドウ", () => {
     expect(right.back()).toEqual({ view: "toc", target: "c1" });
     expect(right.back()).toBeNull();
   });
-  it("会話・issue・ファイルへの移動は保ち、ほかの画面では閉じる", () => {
+  it("会話・ファイルへの移動は保ち、ほかの画面では閉じる", () => {
     const right = new RightWindow();
     right.open({ view: "toc", target: "c1" });
-    right.navigate("issue", "i1");
-    expect(right.current).toEqual({ view: "toc", target: "i1" });
+    right.navigate("file", "c2");
+    expect(right.current).toEqual({ view: "toc", target: "c2" });
     right.navigate("home", "");
     expect(right.current).toBeNull();
     right.open({ view: "timeline", target: "c1" });
@@ -41,14 +41,14 @@ describe("右のウィンドウ", () => {
     right.navigate("conversation", "c2");
     expect(right.state()).toEqual({ current: null, stack: [] });
   });
-  it("（US-066）ファイルツリーを開いたまま issue の画面へ移ると、ツリーが閉じる", () => {
+  it("（US-066）ファイルツリーを開いたままプロジェクトの画面へ移ると、ツリーが閉じる", () => {
     const right = new RightWindow();
     right.open({ view: "file-tree", target: "c1" });
     right.open({ view: "toc", target: "c1" });
-    right.navigate("issue", "i1");
-    expect(right.state()).toEqual({ current: { view: "toc", target: "i1" }, stack: [] });
+    right.navigate("project", "p1");
+    expect(right.state()).toEqual({ current: null, stack: [] });
     right.open({ view: projectFileTreeView, target: "p1" });
-    right.navigate("issue", "i2");
+    right.navigate("project", "p2");
     expect(right.state()).toEqual({ current: null, stack: [] });
   });
   it("プロジェクトのファイルの画面からボードへ戻ると、プロジェクトのツリーが閉じる", () => {
@@ -72,15 +72,6 @@ describe("右のウィンドウ", () => {
     right.open({ view: "toc", target: "c2" });
     right.navigate("project-file", "p1");
     expect(right.state()).toEqual({ current: null, stack: [] });
-  });
-  it("issue の会話のサブエージェントの表示は、同じ issue の再読み込みでは保ち、別の issue へ移ると閉じる", () => {
-    const shown = { view: "subagent", target: "c1/a", parent: "i1" };
-    const right = new RightWindow();
-    right.open(shown);
-    right.navigate("issue", "i1");
-    expect(right.current).toEqual(shown);
-    right.navigate("issue", "i2");
-    expect(right.current).toBeNull();
   });
 });
 
@@ -221,7 +212,7 @@ describe("ジャンプ", () => {
     const calls: unknown[] = [];
     history.push({ url: "/conversations/c1", window: "main", line: 8, id: "event:8" });
     expect(calls).toEqual([]);
-    await history.back("/issues/i1", {
+    await history.back("/conversations/c2", {
       open: async (url) => {
         calls.push(url);
       },
@@ -240,7 +231,7 @@ describe("ジャンプ", () => {
 describe("通知の URL", () => {
   it.each([
     ["/conversations/c1", { kind: "conversation", id: "c1" }],
-    ["/issues/i1", { kind: "issue", id: "i1" }],
+    ["/projects/p1", { kind: "project", id: "p1" }],
     ["/conversations/c1?thread=t1", { kind: "conversation", id: "c1", thread: "t1" }],
   ])("%s で対象を開く", (url, route) => {
     const open = vi.fn();

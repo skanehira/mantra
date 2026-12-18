@@ -64,8 +64,6 @@ export const stockQuoteViews = [
   "markdown-file",
   "side-file",
   "side-markdown-file",
-  "issue-design",
-  "issue-diff",
 ];
 export const stockUndoViews = ["stock-list", ...stockQuoteViews];
 
@@ -78,15 +76,9 @@ const sharedItems = [
   },
   {
     names: ["item.delete", "item.edit", "item.undo"],
-    where: "ストック・ファイル・設計・差分",
+    where: "ストック・ファイル",
     views: stockUndoViews,
   },
-  {
-    names: ["diff.expand", "diff.collapse"],
-    where: "設計・差分",
-    views: ["issue-design", "issue-diff"],
-  },
-  { names: ["agent.stop"], where: "issue", views: ["issue", "issue-design", "issue-diff"] },
 ];
 
 export function conversationActionHelp(

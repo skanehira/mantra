@@ -36,7 +36,6 @@ function fixture(previous: ConversationStatusLine | null = saved) {
     id: "c",
     projectId: "p",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,

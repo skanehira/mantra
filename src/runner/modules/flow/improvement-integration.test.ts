@@ -3,20 +3,14 @@ import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { join } from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { issueFixture } from "../../../server/modules/issue/test-support";
+import { flowFixture } from "../../../test/fixture/flow-fixture";
 import {
-  conversationEvents,
-  conversations,
   improvements,
-  issueEvents,
-  issues,
   lessonCandidates,
   lessons,
   projects,
   settings,
 } from "../../../shared/db/schema";
-import { newIssue } from "../../../shared/issue/rules";
-import type { WatchResult } from "../../../shared/api/improvements";
 import { createImprovementReader } from "../../../server/modules/flow/adapter/improvement-read-repository";
 
 const proposal = {
@@ -28,7 +22,7 @@ const proposal = {
     { path: "docs/rule.md", op: "replace", old: "- 既存\n", new: "- 既存\n- 索引を確かめる\n" },
   ],
 };
-const f = issueFixture({
+const f = flowFixture({
   rules: [],
   fallback: [{ hold: true }],
   completions: [
@@ -165,7 +159,6 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
   expect(row).toEqual({
     id: expect.any(String),
     lessonId: "L",
-    revertsId: null,
     kind: "add",
     target: "project",
     projectId: "p",
@@ -178,9 +171,6 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     body: proposal.body,
     loosensVerification: false,
     justification: null,
-    issueKind: null,
-    issueBody: null,
-    issueId: null,
     stage: null,
     state: "open",
     appliedCommit: null,
@@ -192,9 +182,7 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     checked: true,
     revisionNote: null,
     replacedBy: null,
-    criteriaId: null,
     error: null,
-    watchResult: null,
     regeneratingSince: null,
     createdAt: at,
     updatedAt: at,
@@ -516,82 +504,6 @@ it("（US-089）急ぎの回でまとめられた教訓が改善案の対象な�
   ]);
 });
 
-it("反映から 7 日たって戻す案を作れなかった改善案は、次の毎日の回で戻す案を作り直し、理由を消す", async () => {
-  prepare();
-  lesson();
-  await round();
-  const [row] = rows();
-  await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
-  await f.runner.improvements.idle();
-  const worsened = [{ metric: "designQuality.rejection", before: 0.1, after: 0.3 }];
-  const watch: WatchResult = { judgedAt: 1, worsened, revertError: "前の失敗", note: null };
-  f.db
-    .update(improvements)
-    .set({ appliedAt: f.runner.runtime.options.clock.now() - 8 * 86_400_000, watchResult: watch })
-    .run();
-  await nextDaily();
-  const [applied, revert] = rows();
-  expect([
-    applied!.watchResult,
-    revert!.kind,
-    revert!.revertsId,
-    revert!.title,
-    revert!.body,
-  ]).toEqual([
-    { ...watch, revertError: null },
-    "revert",
-    row!.id,
-    `反映を戻す: ${proposal.title}`,
-    "- 設計の差し戻しの割合: 10% → 30%",
-  ]);
-  expect(f.git.commits.get(revert!.headCommit!)!.files["docs/rule.md"]).toBe(original);
-
-  await post(`/improvements/${revert!.id}/apply`, { headCommit: revert!.headCommit });
-  await f.runner.improvements.idle();
-  const reverted = rows().find((item) => item.id === revert!.id)!;
-  expect([reverted.state, rows()[0]!.state]).toEqual(["applied", "applied"]);
-  expect([lessonRow().appliedAt, lessonRow().strength, lessonRow().dismissedAt]).toEqual([
-    null,
-    "none",
-    reverted.appliedAt,
-  ]);
-});
-
-it("戻す改善案を却下しても、教訓は変えず、反映した改善はそのまま残る", async () => {
-  prepare();
-  lesson();
-  await round();
-  const [row] = rows();
-  await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
-  await f.runner.improvements.idle();
-  const before = lessonRow();
-  f.db
-    .insert(improvements)
-    .values({ ...rows()[0]!, id: "revert", kind: "revert", revertsId: row!.id, state: "open" })
-    .run();
-  expect(await respond("/improvements/revert/reject", { reason: null })).toEqual({
-    status: 200,
-    body: { state: "rejected" },
-  });
-  expect([lessonRow(), rows()[0]!.state]).toEqual([before, "applied"]);
-});
-
-it("反映から 14 日たっても比べられる指標が無ければ、見張りの結果に件数がそろわなかったと書く", async () => {
-  prepare();
-  lesson();
-  await round();
-  const [row] = rows();
-  await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
-  await f.runner.improvements.idle();
-  const appliedAt = f.runner.runtime.options.clock.now() - 14 * 86_400_000;
-  f.db.update(improvements).set({ appliedAt }).run();
-  const at = await nextDaily();
-  expect([rows()[0]!.watchResult, rows()]).toEqual([
-    { judgedAt: at, worsened: [], revertError: null, note: "比べられる件数がそろいませんでした" },
-    [expect.objectContaining({ id: row!.id })],
-  ]);
-});
-
 it("反映中のままランナーが止まった改善案は、起動時に既定ブランチを見て反映済みか失敗に直す", async () => {
   prepare();
   lesson();
@@ -679,133 +591,6 @@ it("ハーネスの手元の clone に未コミットの変更があれば、反
   ]);
 });
 
-let issueNumber = 0;
-function attempts(projectId: string, at: number, parked: boolean) {
-  for (let index = 0; index < 10; index++) {
-    const id = `${projectId}-${at}-${index}`;
-    f.db
-      .insert(issues)
-      .values(newIssue(id, projectId, ++issueNumber, at, false))
-      .run();
-    const start = { from: "draft", to: "triage", cause: "confirm", stopReason: null, detail: null };
-    const stop = {
-      from: "triage",
-      to: "stopped",
-      cause: "agent_question",
-      stopReason: "question",
-      detail: "質問",
-    };
-    f.db
-      .insert(issueEvents)
-      .values([
-        { issueId: id, seq: 1, type: "state_changed", payload: start, createdAt: at },
-        ...(parked
-          ? [{ issueId: id, seq: 2, type: "state_changed", payload: stop, createdAt: at + 1 }]
-          : []),
-      ])
-      .run();
-    f.db
-      .insert(conversations)
-      .values({ id: `${id}-triage`, projectId, kind: "triage", issueId: id, cwd: f.home })
-      .run();
-    f.db
-      .insert(conversationEvents)
-      .values({
-        conversationId: `${id}-triage`,
-        seq: 1,
-        type: "turn_end",
-        payload: {
-          subtype: "success",
-          usage: {
-            input_tokens: 1,
-            output_tokens: 1,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
-          },
-          cost_usd: 0,
-          duration_ms: 1,
-          permission_denials: 0,
-        },
-        createdAt: at + 2,
-      })
-      .run();
-  }
-}
-async function appliedEightDaysAgo() {
-  prepare();
-  lesson();
-  await round();
-  const [row] = rows();
-  await post(`/improvements/${row!.id}/apply`, { headCommit: row!.headCommit });
-  await f.runner.improvements.idle();
-  const appliedAt = f.runner.runtime.options.clock.now() - 8 * 86_400_000;
-  f.db.update(improvements).set({ appliedAt }).run();
-  return appliedAt;
-}
-
-it("反映の後の 7 日に止まった割合が前の 7 日より悪くなると、戻す改善案ができる", async () => {
-  const appliedAt = await appliedEightDaysAgo();
-  attempts("p", appliedAt - 86_400_000, false);
-  attempts("p", appliedAt + 86_400_000, true);
-  await nextDaily();
-  expect(rows().map((row) => [row.kind, row.body])).toEqual([
-    ["add", proposal.body],
-    ["revert", "- 人に判断を任せて止まった割合: 0% → 100%"],
-  ]);
-});
-
-it("反映した戻す改善案は、反映の後の指標が悪くなっても見張らず、戻す改善案を作らない", async () => {
-  const appliedAt = await appliedEightDaysAgo();
-  f.db.update(improvements).set({ kind: "revert", revertsId: "earlier" }).run();
-  attempts("p", appliedAt - 86_400_000, false);
-  attempts("p", appliedAt + 86_400_000, true);
-  const before = rows();
-  await nextDaily();
-  expect(rows()).toEqual(before);
-});
-
-it("回の見張る手順は、反映した改善案の数を全件数として回の進み具合に書く", async () => {
-  const appliedAt = await appliedEightDaysAgo();
-  attempts("p", appliedAt - 86_400_000, false);
-  attempts("p", appliedAt + 86_400_000, true);
-  const progress: unknown[] = [];
-  f.git.before("improvement.addWorkspace", () => {
-    const state = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get();
-    progress.push((state!.value as { progress: unknown }).progress);
-  });
-  await nextDaily();
-  expect(progress).toEqual([{ step: "watch", done: 0, total: 1 }]);
-});
-
-it("見張りは直す先のプロジェクトの指標だけで比べ、別のプロジェクトだけが悪くなっても戻す改善案を作らない", async () => {
-  f.db
-    .insert(projects)
-    .values({
-      workspaceId: "w",
-      id: "q",
-      name: "注文",
-      path: join(f.home, "q"),
-      defaultBranch: "main",
-    })
-    .run();
-  const appliedAt = await appliedEightDaysAgo();
-  attempts("p", appliedAt - 86_400_000, false);
-  attempts("p", appliedAt + 86_400_000, false);
-  attempts("q", appliedAt - 86_400_000, false);
-  attempts("q", appliedAt + 86_400_000, true);
-  const at = await nextDaily();
-  expect(rows().map((row) => [row.kind, row.watchResult])).toEqual([
-    ["add", { judgedAt: at, worsened: [], revertError: null, note: null }],
-  ]);
-});
-
-const issueDraft = {
-  title: "自動フローの指示で、検査の結果を待ってから報告させる",
-  body: "報告したら番を終える指示が、検査の完了を待つ手順より先に効いている。",
-  issueKind: "enhancement",
-  issueBody:
-    "## いま困っていること\n検査を待たずに報告する。\n\n## こうなる\n- 待ってから報告する\n\n## 資料\n- 教訓",
-} as const;
 function answer(answers: Record<string, unknown>) {
   const complete = f.agent.complete.bind(f.agent);
   return vi
@@ -815,19 +600,6 @@ function answer(answers: Record<string, unknown>) {
         ? ok(completion(JSON.stringify(answers[params.purpose])))
         : complete(params),
     );
-}
-function sukunaProject() {
-  f.db
-    .insert(projects)
-    .values({
-      workspaceId: "w",
-      id: "s",
-      name: "sukuna",
-      path: join(f.home, "sukuna"),
-      defaultBranch: "main",
-    })
-    .run();
-  setting("sukuna_project", "s");
 }
 function insertImprovement(id: string, fields: Partial<typeof improvements.$inferInsert> = {}) {
   f.db
@@ -854,28 +626,6 @@ const skip = (value: string, extra = {}) => ({
   path: null,
   reason: "直す必要が無い",
   ...extra,
-});
-
-it("（US-089）改善案を却下するときは理由の文を書き、書かないと却下できない。却下は「改善案を作る」段の判断の記録に数えられる", async () => {
-  prepare();
-  lesson();
-  await round();
-  const [first] = rows();
-  expect(await respond(`/improvements/${first!.id}/reject`, { reason: " " })).toEqual({
-    status: 400,
-    body: { error: { code: "invalid_input", message: "却下の理由を書いてください。" } },
-  });
-  expect(await respond(`/improvements/${first!.id}/reject`, { reason: "置き場所が違う" })).toEqual({
-    status: 200,
-    body: { state: "rejected" },
-  });
-  const [row] = rows();
-  expect([row!.state, row!.rejectReason, row!.rejectedBy, row!.checked]).toEqual([
-    "rejected",
-    "置き場所が違う",
-    "developer",
-    true,
-  ]);
 });
 
 it("（US-089）改善案を作る AI が、レビュー待ちの改善案と同じことを防ぐ案だと判断すると、改善案を作らずに除外し、教訓の根拠は重なった改善案の教訓へ移る", async () => {
@@ -963,156 +713,6 @@ it("改善案を作る AI が読んでいないファイルを規則の場所に
   expect([rows(), lessonRow().dismissedAt]).toEqual([[], null]);
 });
 
-it("（US-089）改善案を作る AI が、原因は sukuna にあると判断すると、改善案を作らずに除外し、教訓の直す先が sukuna 自身になって、次の毎日の回か手動の回で sukuna の issue の下書きの改善案ができる", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  answer({ improvement_edits: skip("sukuna_cause"), improvement_issue: issueDraft });
-  await round();
-  expect([rows()[0]!.rejectCategory, lessonRow().target, lessonRow().projectId]).toEqual([
-    "sukuna_cause",
-    "sukuna",
-    null,
-  ]);
-  const at = await nextDaily();
-  const draft = rows()[1]!;
-  expect(draft).toEqual({
-    ...draft,
-    lessonId: "L",
-    kind: "add",
-    target: "sukuna",
-    projectId: null,
-    repositoryPath: null,
-    headCommit: null,
-    title: issueDraft.title,
-    body: issueDraft.body,
-    issueKind: "enhancement",
-    issueBody: issueDraft.issueBody,
-    state: "open",
-    checked: true,
-    createdAt: at,
-  });
-});
-
-it("sukuna のプロジェクトを選んでいなければ、改善案を作る AI は原因は sukuna にあるで除外できない", async () => {
-  prepare();
-  lesson();
-  const complete = answer({ improvement_edits: skip("sukuna_cause") });
-  await round();
-  expect(complete.mock.calls.filter(([p]) => p.purpose === "improvement_edits")).toHaveLength(2);
-  expect(lessonRow().target).toBe("project");
-});
-
-it("（US-089）直す先が sukuna 自身の教訓からは、差分ではなく sukuna の issue の題と本文の下書きを持つ改善案ができる", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  f.db
-    .insert(conversations)
-    .values({ id: "A", kind: "chat", projectId: "p", cwd: f.home, title: "A" })
-    .run();
-  const complete = answer({ improvement_issue: issueDraft });
-  await round();
-  const [row] = rows();
-  expect([row!.target, row!.issueKind, row!.issueBody, row!.branch]).toEqual([
-    "sukuna",
-    "enhancement",
-    issueDraft.issueBody,
-    null,
-  ]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.model])).toEqual([
-    ["improvement_issue", "large"],
-  ]);
-  expect(complete.mock.calls[0]![0].prompt).toContain('"conversationKind":"chat"');
-});
-
-it("sukuna のプロジェクトを選んでいなければ、直す先が sukuna 自身の教訓の改善案を作らない", async () => {
-  prepare();
-  lesson();
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  const complete = vi.spyOn(f.agent, "complete");
-  await round();
-  expect([rows(), complete.mock.calls]).toEqual([[], []]);
-});
-
-it("issue の下書きの改善案を反映すると、改善案と同じトランザクションで sukuna のプロジェクトに精査待ちの issue ができる", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  insertImprovement("D", {
-    target: "sukuna",
-    projectId: null,
-    title: issueDraft.title,
-    issueKind: "bug",
-    issueBody: issueDraft.issueBody,
-  });
-  expect(await respond("/improvements/D/apply", { headCommit: "abc" })).toEqual({
-    status: 409,
-    body: {
-      error: {
-        code: "conflict",
-        message: "改善案が変わりました。読み直して、もう一度確かめてください。",
-      },
-    },
-  });
-  expect(await respond("/improvements/D/apply", { headCommit: null })).toEqual({
-    status: 202,
-    body: { state: "applied" },
-  });
-  const issue = f.db.select().from(issues).where(eq(issues.projectId, "s")).get()!;
-  expect([issue.title, issue.body, issue.kind, issue.state, issue.createdConversationId]).toEqual([
-    issueDraft.title,
-    issueDraft.issueBody,
-    "bug",
-    "triage",
-    null,
-  ]);
-  expect(
-    f.db
-      .select({ type: issueEvents.type, payload: issueEvents.payload })
-      .from(issueEvents)
-      .where(eq(issueEvents.issueId, issue.id))
-      .orderBy(issueEvents.seq)
-      .all()
-      .slice(0, 2),
-  ).toEqual([
-    {
-      type: "state_changed",
-      payload: { from: null, to: "triage", stopReason: null, detail: null, cause: "ai_created" },
-    },
-    { type: "created", payload: { by: "improvement", conversationId: null, improvementId: "D" } },
-  ]);
-  const applied = rows()[0]!;
-  expect([applied.state, applied.issueId, applied.appliedAt]).toEqual([
-    "applied",
-    issue.id,
-    f.runner.runtime.options.clock.now(),
-  ]);
-});
-
-it("sukuna のプロジェクトの登録を解除していたら、issue の下書きの改善案の反映を 409 で断る", async () => {
-  prepare();
-  sukunaProject();
-  f.db.update(projects).set({ removedAt: 1 }).where(eq(projects.id, "s")).run();
-  lesson();
-  insertImprovement("D", {
-    target: "sukuna",
-    projectId: null,
-    issueKind: "bug",
-    issueBody: "本文",
-  });
-  expect(await respond("/improvements/D/apply", { headCommit: null })).toEqual({
-    status: 409,
-    body: {
-      error: {
-        code: "conflict",
-        message: "sukuna のプロジェクトが選ばれていないか、登録を解除しています。",
-      },
-    },
-  });
-});
-
 it("（US-089）この確かめを入れる前に作ったレビュー待ちの改善案は、次の毎日の回か手動の回で見直され、除外されたものはレビュー待ちから外れる", async () => {
   prepare();
   lesson("L");
@@ -1150,134 +750,6 @@ it("（US-089）この確かめを入れる前に作ったレビュー待ちの�
   ).toEqual([old!.id]);
 });
 
-it("（US-089）1 つの段の却下・作り直し・AI の除外が 5 件たまると、毎日の回でその段の基準を直す改善案ができ、同じ段の案がレビュー待ちのあいだは次の案を作らない", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  for (const i of [1, 2, 3, 4]) insertImprovement(`P${i}`, { createdAt: i, updatedAt: i });
-  for (const i of [1, 2, 3, 4])
-    expect((await respond(`/improvements/P${i}/reject`, { reason: `理由 ${i}` })).status).toBe(200);
-  const complete = answer({ improvement_criteria: issueDraft });
-  await round();
-  expect(rows().filter((row) => row.kind === "criteria")).toEqual([]);
-  insertImprovement("P5", { state: "superseded", revisionNote: "1 か所にまとめる", updatedAt: 5 });
-  const at = await nextDaily();
-  const criteria = rows().find((row) => row.kind === "criteria")!;
-  expect([
-    criteria.target,
-    criteria.stage,
-    criteria.lessonId,
-    criteria.issueBody,
-    criteria.state,
-    criteria.createdAt,
-  ]).toEqual(["sukuna", "propose", null, issueDraft.issueBody, "open", at]);
-  expect(
-    rows()
-      .filter((row) => row.criteriaId === criteria.id)
-      .map((row) => row.id)
-      .sort(),
-  ).toEqual(["P1", "P2", "P3", "P4", "P5"]);
-  const prompt = complete.mock.calls.find(([p]) => p.purpose === "improvement_criteria")![0].prompt;
-  expect(prompt).toContain(
-    '"improvementId":"P5","judgment":"regenerated","category":null,"note":"1 か所にまとめる"',
-  );
-  for (const i of [6, 7, 8, 9, 10])
-    insertImprovement(`P${i}`, { state: "superseded", updatedAt: i });
-  await nextDaily();
-  expect(rows().filter((row) => row.kind === "criteria")).toHaveLength(1);
-});
-
-it("直す先が sukuna 自身の教訓を一段強くするとき、前に作った issue が無ければ、足す案として issue の下書きを作る", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  f.db
-    .update(lessons)
-    .set({ target: "sukuna", projectId: null, appliedAt: 5, strength: "text" })
-    .run();
-  const complete = answer({ improvement_issue: issueDraft });
-  await round();
-  expect(rows().map((row) => [row.kind, row.target])).toEqual([["add", "sukuna"]]);
-  expect(complete.mock.calls[0]![0].prompt).not.toContain("前に作った issue");
-  expect(complete.mock.calls[0]![0].prompt).toContain("add: 規約を足すか直す");
-});
-
-it("直す先が sukuna 自身の教訓を一段強くするとき、前に作った issue があれば、その番号を指示に足す", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  f.db
-    .insert(issues)
-    .values({ ...newIssue("I", "s", 7, 1, false), state: "done", closedAt: 5 })
-    .run();
-  insertImprovement("D", { target: "sukuna", projectId: null, state: "applied", issueId: "I" });
-  const complete = answer({ improvement_issue: issueDraft });
-  await round();
-  expect(rows().find((row) => row.id !== "D")!.kind).toBe("strengthen");
-  expect(complete.mock.calls[0]![0].prompt).toContain(
-    "前に作った issue (#7) で直した後にも同じことが起きた。直し方を見直す issue にする。",
-  );
-});
-
-it("一段強くする sukuna の issue の下書きの改善案を作り直すと、前に作った issue の番号と根拠の会話の種類を指示に足す", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  f.db
-    .insert(conversations)
-    .values({ id: "A", kind: "chat", projectId: "p", cwd: f.home, title: "A" })
-    .run();
-  f.db
-    .insert(issues)
-    .values({ ...newIssue("I", "s", 7, 1, false), state: "done", closedAt: 5 })
-    .run();
-  insertImprovement("D", { target: "sukuna", projectId: null, state: "applied", issueId: "I" });
-  insertImprovement("E", {
-    kind: "strengthen",
-    target: "sukuna",
-    projectId: null,
-    issueKind: "bug",
-    issueBody: "本文",
-    createdAt: 2,
-  });
-  const complete = answer({ improvement_issue: issueDraft });
-  expect(await respond("/improvements/E/regenerate", { note: "例を足して" })).toEqual({
-    status: 202,
-    body: {},
-  });
-  await f.runner.improvements.idle();
-  const prompt = complete.mock.calls.find(([p]) => p.purpose === "improvement_issue")![0].prompt;
-  expect([
-    prompt.includes(
-      "前に作った issue (#7) で直した後にも同じことが起きた。直し方を見直す issue にする。",
-    ),
-    prompt.includes('"conversationKind":"chat"'),
-  ]).toEqual([true, true]);
-});
-
-it("前に作った issue が無い一段強くする sukuna の issue の下書きの改善案を作り直しても、種類を変えずに作る", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  insertImprovement("E", {
-    kind: "strengthen",
-    target: "sukuna",
-    projectId: null,
-    issueKind: "bug",
-    issueBody: "本文",
-  });
-  const complete = answer({ improvement_issue: issueDraft });
-  expect((await respond("/improvements/E/regenerate", { note: "例を足して" })).status).toBe(202);
-  await f.runner.improvements.idle();
-  const prompt = complete.mock.calls.find(([p]) => p.purpose === "improvement_issue")![0].prompt;
-  expect([rows().find((row) => row.id !== "E")!.kind, prompt.includes("前に作った issue")]).toEqual(
-    ["strengthen", false],
-  );
-});
-
 it("見直しの AI を呼んでいるあいだに開発者が却下した改善案は、見直しの結果を捨てる", async () => {
   prepare();
   lesson("L");
@@ -1307,69 +779,6 @@ it("見直しの AI を呼んでいるあいだに開発者が却下した改善
   ]);
 });
 
-it("issue の下書きの改善案は、反映から 7 日たって指標が悪くなっても見張らない", async () => {
-  const appliedAt = await appliedEightDaysAgo();
-  f.db
-    .update(improvements)
-    .set({
-      target: "sukuna",
-      projectId: null,
-      repositoryPath: null,
-      defaultBranch: null,
-      branch: null,
-      baseCommit: null,
-      headCommit: null,
-      issueKind: "bug",
-      issueBody: "本文",
-    })
-    .run();
-  attempts("p", appliedAt - 86_400_000, false);
-  attempts("p", appliedAt + 86_400_000, true);
-  await nextDaily();
-  const state = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get();
-  expect([
-    rows().map((row) => [row.kind, row.watchResult]),
-    (state!.value as { lastError: string | null }).lastError,
-  ]).toEqual([[["add", null]], null]);
-});
-
-it("基準を直す案を作り直すと、使った判断の記録を新しい案に付け替え、元の案の記録を渡して作る", async () => {
-  prepare();
-  sukunaProject();
-  lesson();
-  for (const i of [1, 2, 3, 4, 5])
-    insertImprovement(`P${i}`, {
-      state: "rejected",
-      rejectedBy: "developer",
-      rejectReason: `理由 ${i}`,
-      updatedAt: i,
-    });
-  const complete = answer({ improvement_criteria: issueDraft });
-  await round();
-  const previous = rows().find((row) => row.kind === "criteria")!;
-  expect(
-    await respond(`/improvements/${previous.id}/regenerate`, { note: "1 つの節にまとめる" }),
-  ).toEqual({ status: 202, body: {} });
-  await f.runner.improvements.idle();
-  const next = rows().find((row) => row.kind === "criteria" && row.id !== previous.id)!;
-  expect([rows().find((row) => row.id === previous.id)!.state, next.stage, next.state]).toEqual([
-    "superseded",
-    "propose",
-    "open",
-  ]);
-  expect(
-    rows()
-      .filter((row) => row.criteriaId === next.id)
-      .map((row) => row.id)
-      .sort(),
-  ).toEqual(["P1", "P2", "P3", "P4", "P5"]);
-  const prompt = complete.mock.calls
-    .filter(([p]) => p.purpose === "improvement_criteria")
-    .at(-1)![0].prompt;
-  expect(prompt).toContain('"note":"理由 5"');
-  expect(prompt).toContain("開発者の指示\n1 つの節にまとめる");
-});
-
 it("見直しの AI を呼んでいるあいだに作り直しを始めた改善案は、重複での除外を書かない", async () => {
   prepare();
   lesson("L");
@@ -1394,22 +803,6 @@ it("見直しの AI を呼んでいるあいだに作り直しを始めた改善
   await f.runner.lessons.idle();
   const after = rows().find((row) => row.id === second!.id)!;
   expect([after.state, after.rejectedBy, lessonRow("M").mergedInto]).toEqual(["open", null, null]);
-});
-
-it("レビュー待ちの戻す改善案は、見直しの AI に渡さず、そのまま残す", async () => {
-  prepare();
-  lesson("L");
-  insertImprovement("P", { lessonId: "L" });
-  insertImprovement("R", { lessonId: "L", kind: "revert", revertsId: "P", checked: false });
-  const complete = answer({ improvement_check: skip("duplicate", { duplicateOf: "P" }) });
-  f.runner.lessons.manual();
-  await f.runner.lessons.idle();
-  const reverted = rows().find((row) => row.id === "R")!;
-  expect([
-    complete.mock.calls.filter(([p]) => p.purpose === "improvement_check"),
-    reverted.state,
-    reverted.rejectedBy,
-  ]).toEqual([[], "open", null]);
 });
 
 it("見直しの AI を呼んでいるあいだに重複の相手が却下されたら、重複での除外を捨てる", async () => {
@@ -1439,28 +832,6 @@ it("見直しの AI を呼んでいるあいだに重複の相手が却下され
     null,
     null,
   ]);
-});
-
-it("直す先が sukuna の教訓の重複の相手の一覧には、反映して作った issue がまだ閉じていない改善案を入れる", async () => {
-  prepare();
-  sukunaProject();
-  lesson("L");
-  lesson("M");
-  f.db.update(lessons).set({ target: "sukuna", projectId: null }).run();
-  f.db
-    .insert(issues)
-    .values({ ...newIssue("I", "s", 7, 1, false), state: "triage" })
-    .run();
-  insertImprovement("D", { target: "sukuna", projectId: null, state: "applied", issueId: "I" });
-  answer({ improvement_issue: skip("duplicate", { duplicateOf: "D", reason: "同じことを防ぐ" }) });
-  await round();
-  const excluded = rows().find((row) => row.id !== "D")!;
-  expect([
-    excluded.lessonId,
-    excluded.state,
-    excluded.rejectCategory,
-    lessonRow("M").mergedInto,
-  ]).toEqual(["M", "rejected", "duplicate", "L"]);
 });
 
 it("重複の相手の一覧には、直す先が違う改善案を入れない", async () => {
@@ -1523,7 +894,6 @@ function seed(input: {
     .values({
       id,
       lessonId: id,
-      revertsId: null,
       kind: "add",
       target,
       projectId: target === "project" ? "p" : null,
@@ -1544,7 +914,6 @@ function seed(input: {
       revisionNote: null,
       replacedBy: null,
       error: null,
-      watchResult: null,
       regeneratingSince: null,
       createdAt: input.createdAt,
       updatedAt: input.createdAt,

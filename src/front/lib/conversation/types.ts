@@ -24,7 +24,6 @@ export type Conversation = {
   projectId: string;
   projectName: string;
   kind: string;
-  issueId: string | null;
   parentConversationId: string | null;
   title: string;
   agent: Agent;
@@ -58,7 +57,6 @@ export type Project = {
   id: string;
   name: string;
   conversations: { id: string; title: string }[];
-  issues: { id: string; number: number; title: string; state: string }[];
 };
 export type EventsPage = { events: Event[]; lastSeq: number; hasMore: boolean };
 export type MessageResult =

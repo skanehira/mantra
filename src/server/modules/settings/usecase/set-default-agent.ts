@@ -18,13 +18,7 @@ export async function setDefaultAgent(
   input: DefaultAgentInput,
   deps: Pick<
     SettingsDependencies,
-    | "putDefaultAgent"
-    | "changed"
-    | "inboxChanged"
-    | "notifyFlow"
-    | "registeredProjectIds"
-    | "dshStatus"
-    | "models"
+    "putDefaultAgent" | "changed" | "inboxChanged" | "registeredProjectIds" | "dshStatus" | "models"
   >,
 ): Promise<{ ok: true; value: DefaultAgent } | { ok: false; error: DefaultAgentError }> {
   const { agent, apiProvider } = input;
@@ -84,6 +78,5 @@ export async function setDefaultAgent(
   deps.putDefaultAgent(saved);
   deps.changed();
   deps.inboxChanged(deps.registeredProjectIds());
-  await deps.notifyFlow();
   return { ok: true, value: saved };
 }

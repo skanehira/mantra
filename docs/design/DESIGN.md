@@ -749,7 +749,6 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Agent SDK の `stream_event` のうち、`message_delta` の `delta` は `type` を持たず、出力トークンの数は `delta` ではなく `event.usage.output_tokens` にある。`delta.type` を必須にした検査では、この見本ごと捨ててしまう。写し方は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従い、`event` と `delta` は知らない項目を許す形で読む (型は Agent SDK 0.3.332 が使う `@anthropic-ai/sdk` 1.14.0 の `BetaRawMessageDeltaEvent`)
 - Agent SDK の `system` の `task_notification` は、`usage` を `total_tokens`・`tool_uses`・`duration_ms` の形で持つ。`result` の `usage` (`input_tokens`・`output_tokens`) と同じ名前で形が違う。`result` の形だけを許す検査では、`usage` を持つ `task_notification` を見本ごと捨て、サブエージェントの終わりを写せない。`usage` は両方の形を許して読み、メッセージの種類ごとに使う形を選ぶ (型は Agent SDK 0.3.332 の `SDKTaskNotificationMessage`)
 - Agent SDK の発言の始まりの知らせは、`type` が `command_lifecycle` のメッセージで、送った発言の uuid を `command_uuid` に持つ。同じメッセージの `uuid` は知らせ自体の識別子なので、こちらで照らすと発言の始まりを見つけられず、取り消しの中断が始まりを待ち続ける。`command_uuid` と `state` の `started` で照らす。この形と、送る発言の `uuid` は、Agent SDK 0.3.332 の型の定義に無い (`features/runtime.md`「送った発言の取り消し」)
-- Agent SDK の偽物 (`ScriptedAgent`) は、指示を受けるとすぐに番を終える。画面のサーバーは、ランナーが指示を受け付けた応答の後に会話を開き直す。そのため、開き直す前に番の終わりの記録が判定し、自動で閉じることがある。この閉鎖は、続く開き直しで消える。画面のサーバーの送信から自動で閉じる流れを確かめる結合テストでは、送信の応答が返るまで偽物への指示を遅らせる (`src/server/modules/conversation/adapter/auto-close.test.ts`)
 - Drizzle ORM の `text(..., { mode: "json" })` の列は、JS の `null` を書くと SQL の NULL になり、`NOT NULL` 制約に当たる。`settings` の値に `null` を書くときは、`sql` で `JSON.stringify(value)` した文字列を渡す (drizzle-orm 0.45.4)
 
 ## 未解決の論点

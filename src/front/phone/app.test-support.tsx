@@ -2,7 +2,6 @@ import { act, render } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { vi } from "vite-plus/test";
 import { inboxFixture } from "../lib/inbox.test-support";
-import { issueApi, issueView } from "../pages/issue/issue.test-support";
 import type { MermaidRender } from "../lib/files/markdown-mermaid";
 import { DiagramRenderer } from "./Markdown";
 import { createFlash } from "./parts";
@@ -35,7 +34,6 @@ export function appServices(
       enabled: true,
       personalRepository: "",
       personalPaths: "",
-      sukunaProject: null,
       state: {
         lastStartedAt: null,
         lastFinishedAt: null,
@@ -58,26 +56,6 @@ export function appServices(
     navigation: createMemoryNavigation(url),
     inbox: inboxFixture().store,
     search: vi.fn(async () => ({ results: [] })),
-    issues: {
-      get: vi.fn(async () => issueView()),
-      project: vi.fn(issueApi(issueView()).project),
-      create: vi.fn(async () => issueView({ state: "draft" })),
-      update: vi.fn(async () => issueView({ state: "draft" })),
-      confirm: vi.fn(async () => issueView({ state: "triage" })),
-    },
-    design: {
-      get: vi.fn(async () => {
-        throw new Error("設計を用意していません");
-      }),
-      approve: vi.fn(async () => ({ status: "reflecting" as const })),
-      reject: vi.fn(async () => ({ deliveredStockIds: [] })),
-    },
-    pr: {
-      get: vi.fn(async () => {
-        throw new Error("PR を用意していません");
-      }),
-      allowMerge: vi.fn(async () => ({ state: "implementing" as const })),
-    },
     files: () => ({
       list: vi.fn(async () => ({ files: [], truncated: false, changed: [] })),
       content: vi.fn(async (_id: string, path: string) => ({
@@ -88,7 +66,6 @@ export function appServices(
       })),
     }),
     worktrees: vi.fn(async () => []),
-    watchIssue: vi.fn(() => () => {}),
     watchTimeline: vi.fn(() => () => {}),
     startConversation: vi.fn(async () => ({
       conversation: snapshot().conversation,

@@ -10,9 +10,7 @@ test.prop([
     ...reasonSchema.options.filter((reason) => reason !== "thread" && reason !== "stopped_by_user"),
   ),
 ])("一覧に無いか作業中の対象が通知できる待ち状態に入ると知らせる", (previous, section, reason) => {
-  expect(
-    startsNotification(previous, { kind: "conversation", section, reason, unread: true }),
-  ).toBe(true);
+  expect(startsNotification(previous, { section, reason, unread: true })).toBe(true);
 });
 
 it.each([
@@ -76,13 +74,9 @@ it.each([
 ] as const)(
   "通知の条件 $previous → $section $reason $unread",
   ({ previous, section, reason, unread, expected, alreadyObserved }) => {
-    expect(
-      startsNotification(
-        previous,
-        { kind: "conversation", section, reason, unread },
-        alreadyObserved,
-      ),
-    ).toBe(expected);
+    expect(startsNotification(previous, { section, reason, unread }, alreadyObserved)).toBe(
+      expected,
+    );
   },
 );
 
@@ -91,7 +85,6 @@ it.each([
     name: "工程が PR の会話は、既読 (unread が偽) でも指示待ちや判断待ちに入ると知らせる",
     previous: undefined,
     row: {
-      kind: "conversation" as const,
       section: "instruction" as const,
       reason: "turn_ended" as const,
       unread: false,
@@ -103,7 +96,6 @@ it.each([
     name: "工程が PR でない会話は、既読 (unread が偽) なら知らせない",
     previous: undefined,
     row: {
-      kind: "conversation" as const,
       section: "instruction" as const,
       reason: "turn_ended" as const,
       unread: false,
@@ -115,7 +107,6 @@ it.each([
     name: "pr_waiting から指示待ちに戻った row は、既読で stopped_by_user でも知らせる",
     previous: "working" as const,
     row: {
-      kind: "conversation" as const,
       section: "instruction" as const,
       reason: "stopped_by_user" as const,
       unread: false,
@@ -127,7 +118,6 @@ it.each([
     name: "pr_waiting から pr_waiting のままなら知らせない",
     previous: "working" as const,
     row: {
-      kind: "conversation" as const,
       section: "working" as const,
       reason: "pr_waiting" as const,
       unread: false,

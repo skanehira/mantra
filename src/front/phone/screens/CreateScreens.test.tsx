@@ -1,7 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { IssueView } from "../../../shared/issue/schema";
-import { issueView } from "../../pages/issue/issue.test-support";
 import { appServices, openPhone } from "../app.test-support";
 import type { PhoneServices } from "../PhoneApp";
 import { snapshot } from "../phone.test-support";
@@ -72,42 +70,6 @@ it("会話を始めるで既存の worktree を読めないと、作業する場
 
   expect(vi.mocked(services.worktrees).mock.calls).toEqual([["p1"], ["p"]]);
   await waitFor(() => expect(field.nextElementSibling).toBeNull());
-});
-
-it("issue を作るで「下書きとして保存」を押すと、下書きを作って戻り、「下書きを保存しました」を出す", async () => {
-  const { services } = appServices("/projects/p1/issue-new");
-  vi.mocked(services.issues.create).mockResolvedValue(issueView({ id: "i9", state: "draft" }));
-  await openPhone(services);
-
-  fireEvent.change(screen.getByRole("textbox", { name: "題名" }), {
-    target: { value: "在庫の期限を延ばす" },
-  });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "下書きとして保存" }));
-  });
-
-  expect(vi.mocked(services.issues.create).mock.calls).toEqual([
-    ["p1", { title: "在庫の期限を延ばす", body: "", priority: null, dependsOn: [] }],
-  ]);
-  expect(vi.mocked(services.issues.confirm).mock.calls).toEqual([]);
-  expect(screen.getByRole("alert").textContent).toBe("下書きを保存しました");
-  expect(services.navigation.current()).toBe("/");
-});
-
-it("issue を作るで題名を書いて「確定する」を押すと、下書きを作ってから確定して戻る", async () => {
-  const { services } = appServices("/projects/p1/issue-new");
-  vi.mocked(services.issues.create).mockResolvedValue(issueView({ id: "i9", state: "draft" }));
-  await openPhone(services);
-
-  fireEvent.change(screen.getByRole("textbox", { name: "題名" }), {
-    target: { value: "在庫の期限を延ばす" },
-  });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "確定する" }));
-  });
-
-  expect(vi.mocked(services.issues.confirm).mock.calls).toEqual([["i9"]]);
-  expect(services.navigation.current()).toBe("/");
 });
 
 async function openStart(services: ReturnType<typeof appServices>["services"]) {
@@ -268,68 +230,4 @@ it("始める応答を待つあいだに戻ってから会話を始められな�
     overlay: services.navigation.overlay(),
     message: screen.getByRole("alert").textContent,
   }).toEqual({ url: "/projects/p1", overlay: null, message: "プロジェクトが見つかりません" });
-});
-
-it("issue を作るで「確定する」を応答の前にもう一度押しても、issue を 1 件だけ作る", async () => {
-  let respond!: (value: IssueView) => void;
-  const { services } = appServices("/projects/p1/issue-new");
-  vi.mocked(services.issues.create).mockImplementation(
-    () => new Promise((resolve) => (respond = resolve)),
-  );
-  await openPhone(services);
-  fireEvent.change(screen.getByRole("textbox", { name: "題名" }), {
-    target: { value: "在庫の期限を延ばす" },
-  });
-
-  fireEvent.click(screen.getByRole("button", { name: "確定する" }));
-  fireEvent.click(screen.getByRole("button", { name: "確定する" }));
-  await act(async () => respond(issueView({ id: "i9", state: "draft" })));
-
-  expect(vi.mocked(services.issues.create).mock.calls).toEqual([
-    ["p1", { title: "在庫の期限を延ばす", body: "", priority: null, dependsOn: [] }],
-  ]);
-  expect(vi.mocked(services.issues.confirm).mock.calls).toEqual([["i9"]]);
-});
-
-it("下書きの issue を開いて「確定する」を押すと、新しく作らずに下書きを直して確定する", async () => {
-  const { services } = appServices("/issues/i5");
-  vi.mocked(services.issues.get).mockResolvedValue(
-    issueView({ id: "i5", projectId: "p1", state: "draft", title: "在庫の期限を延ばす", body: "" }),
-  );
-  vi.mocked(services.issues.update).mockResolvedValue(issueView({ id: "i5", state: "draft" }));
-  await openPhone(services);
-
-  await act(async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "確定する" }));
-  });
-
-  expect({
-    created: vi.mocked(services.issues.create).mock.calls,
-    updated: vi.mocked(services.issues.update).mock.calls.map(([id]) => id),
-    confirmed: vi.mocked(services.issues.confirm).mock.calls,
-  }).toEqual({ created: [], updated: ["i5"], confirmed: [["i5"]] });
-});
-
-it("issue を作るで確定が失敗してからもう一度「確定する」を押すと、作った下書きを直して確定し、2 件目を作らない", async () => {
-  const { services } = appServices("/projects/p1/issue-new");
-  vi.mocked(services.issues.create).mockResolvedValue(issueView({ id: "i9", state: "draft" }));
-  vi.mocked(services.issues.update).mockResolvedValue(issueView({ id: "i9", state: "draft" }));
-  vi.mocked(services.issues.confirm).mockRejectedValueOnce(new Error("確定できませんでした"));
-  await openPhone(services);
-  fireEvent.change(screen.getByRole("textbox", { name: "題名" }), {
-    target: { value: "在庫の期限を延ばす" },
-  });
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "確定する" }));
-  });
-
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "確定する" }));
-  });
-
-  expect({
-    created: vi.mocked(services.issues.create).mock.calls.map(([project]) => project),
-    updated: vi.mocked(services.issues.update).mock.calls.map(([id]) => id),
-    confirmed: vi.mocked(services.issues.confirm).mock.calls,
-  }).toEqual({ created: ["p1"], updated: ["i9"], confirmed: [["i9"], ["i9"]] });
 });

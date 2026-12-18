@@ -36,7 +36,6 @@ export async function getSettings(
   const values = deps.readValues();
   return ok({
     keymap: readKeymap(values.get("keymap")),
-    flowPaused: values.get("flow_paused") === true,
     runningAiCount: deps.countRunningAi(),
     backup: {
       ...(backupStatusSchema.safeParse(values.get("backup_status")).data ?? {

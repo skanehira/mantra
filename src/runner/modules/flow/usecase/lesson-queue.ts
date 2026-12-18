@@ -53,18 +53,6 @@ const calls = {
     minutes: 10,
     system: improvementSystem,
   },
-  improvement_issue: {
-    title: "sukuna の issue の下書きを作る",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_criteria: {
-    title: "改善の基準を直す issue の下書きを作る",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
   improvement_check: {
     title: "レビュー待ちの改善案を見直す",
     model: "large",

@@ -73,7 +73,7 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await expect(conversationBuffer).toBeFocused();
 
   await page.route("**/api/projects/*/conversations", (route) =>
-    route.fulfill({ json: { conversations: [], issueThreads: [] } }),
+    route.fulfill({ json: { conversations: [] } }),
   );
   await command(another, "map <Space>B conversation.list");
   await expect(help.getByText("Space b、Space B", { exact: true })).toBeVisible();

@@ -201,10 +201,7 @@ type TerminalQuote = {
 - 1 件は、スレッドの一覧の 1 件と同じく行の部品 (`node`) で「種類と位置」「本文」「引用」の 3 段に描く。1 段目は、左に印を色付きの四角の中に置き (質問の印 `?` と「質問」は accent、指示の印 `!` と「指示」は ink)、右端に位置を出す。位置は「引用の持ち方」の表の「ストックの一覧の位置」で書く
 - 2 段目に本文を太めに出す。3 段目に引用の先頭 1 行を、左に細い線を付けて muted の 12px で出す。古い引用には「箇所が古くなっています (保存した引用の文を出しています)」を待ちの色 (wait) で引用の下に 1 行足す (文言は今のまま)。広げたときに引用の先頭 2 行を出しているスレッドの表示の見出しとは、一覧のほうを 1 行とし、スレッドの一覧の引用の 1 行に揃える
 - 折り返しは、1 段目の種類と位置は 1 行に収め、収まらない位置は最後を「…」で切る。本文は折り返してすべて出し、引用は 1 行に収めて最後を「…」で切る (スレッドの一覧の 1 件の題名と引用に合わせる)
-- GitHub に投稿した指示 (`github_comment_url` がある件) は、1 段目の位置のうしろに「GitHub に投稿済み」を付ける。投稿の操作 (Space s g) は `features/pr-review.md` が持つ
-- PR の画面の表示 (`showSentInstructions`) では送った指示 (`sent`) も並ぶ。送った指示の 1 件は、印を `→` にして 1 段目の語を「送った指示」とし、メニューの行を出さない
 - 画像を添えた件も、3 段の形は同じに出し、画像の枚数は行に出さない。画像は編集の入力欄を開いたときに縮小で見せる (「画像を添えた件の入力欄」)
-- Space s g に複数の件を渡すときは、V の行単位の選択で選ぶ (`features/buffer-ui.md`「部品のウィンドウの操作」)。1 段目が選んだ範囲に入った件を、選んだ件とする
 - 続けて「送る (送り先: <会話の題名>)」の見出しと、「全部送る (n 件)」「質問だけ送る (n 件)」「指示だけ送る (n 件)」のメニューの行を出す。横に並べる並びと、主の操作を「全部送る」とする点は今のとおり。番号は `numberMenus` が上から振る (既存のとおり)
 - カーソルのある 1 件のすぐ下に、その件の「編集」「削除」のメニューの行を出す (PC だけ。カーソルが別の件へ移ると、並びもその件の下へ移る。`group` を件ごとに変えて、件の並びと送るのボタンを別の並びにする)。番号は上から 1 から振る (既存のとおり)。カーソルのあるボタンにだけ、実行すると起きること (「編集: 入力欄が開く」「削除: 削除して u で戻せる」) を並びの下に出す。`cc` と `dd` でも同じ操作をする (`features/buffer-ui.md`「ボタンの見た目」)
 - ストックが無いときは「この会話のストックはありません。」と、作り方の説明の行を出す
@@ -485,8 +482,6 @@ src/order/confirm.ts 5〜7 行目
 | --- | --- | --- | --- |
 | 会話 | 行を 1 つ足す。文は下の表で決める | 出す | 出す |
 | ファイル | 位置の行をそのまま使う (例: 「src/order/confirm.ts 5〜6 行目」) | 出す | 出す |
-| 設計の差分 | 位置の行をそのまま使う | 出す | 出さない |
-| PR の差分 | 位置の行をそのまま使う | 出す | 出さない |
 | ターミナル | 位置の行「ターミナルの出力から」をそのまま使う | 出さない | 出さない |
 
 会話の引用の見出しは、引用の元の記録 (`start.seq`) の種類で決める。
@@ -528,7 +523,6 @@ src/order/confirm.ts 5〜7 行目
 | --- | --- |
 | 会話 (PC) | 引用の始まりから終わりまでの行。畳んだまとまりや結果の中なら、開いてから付ける。別の画面から会話を開くときは、会話の URL に引用の終わりの記録と行を `quoteEndSeq` と `quoteEndLine` で付ける |
 | ファイルの表示 (PC) | 引用の始まりから終わりまでの行番号の行。ファイルの画面の URL に、引用の終わりの行番号を `end` で付ける |
-| 設計の差分、PR の差分 (PC) | 開いた行 1 行だけ。差分の表示は開いた行の位置しか受け取らないためである。差分の表示の URL に `flash=1` を付ける |
 | 会話 (スマホ) | 引用の元の記録の全体。スマホの会話の URL は、移る先の位置として `seq` だけを持つためである |
 | ファイルの中身 (スマホ) | 開いた行 1 行だけ。ファイルの URL は `line` だけを持つためである |
 
@@ -566,8 +560,6 @@ src/order/confirm.ts 5〜7 行目
 | --- | --- | --- | --- |
 | 会話 | 行を 1 つ足す。文は下の表で決める | 出す | 出す |
 | ファイル | 位置の行をそのまま使う (例: 「src/order/confirm.ts 5〜6 行目」) | 出す | 出す |
-| 設計の差分 | 位置の行をそのまま使う | 出す | 出さない |
-| PR の差分 | 位置の行をそのまま使う | 出す | 出さない |
 | ターミナル | 位置の行「ターミナルの出力から」をそのまま使う | 出さない | 出さない |
 
 会話の引用の見出しは、引用の元の記録 (`start.seq`) の種類で決める。
@@ -609,7 +601,6 @@ src/order/confirm.ts 5〜7 行目
 | --- | --- |
 | 会話 (PC) | 引用の始まりから終わりまでの行。畳んだまとまりや結果の中なら、開いてから付ける。別の画面から会話を開くときは、会話の URL に引用の終わりの記録と行を `quoteEndSeq` と `quoteEndLine` で付ける |
 | ファイルの表示 (PC) | 引用の始まりから終わりまでの行番号の行。ファイルの画面の URL に、引用の終わりの行番号を `end` で付ける |
-| 設計の差分、PR の差分 (PC) | 開いた行 1 行だけ。差分の表示は開いた行の位置しか受け取らないためである。差分の表示の URL に `flash=1` を付ける |
 | 会話 (スマホ) | 引用の元の記録の全体。スマホの会話の URL は、移る先の位置として `seq` だけを持つためである |
 | ファイルの中身 (スマホ) | 開いた行 1 行だけ。ファイルの URL は `line` だけを持つためである |
 
@@ -910,7 +901,6 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | ストックの件の画像を一覧・追加・直すで読む (`stock_items.images`) | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | 追加・直すで `images` を受け取り、件の画像を保存する | ユースケース | `src/server/modules/stock/usecase/add.ts`、`src/server/modules/stock/usecase/edit.ts`、`src/server/modules/stock/usecase/change.ts` | 足す |
 | 預けてから届けるときに、画像を読んで外した画像を数え、AI 側の知らせを出す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 設計レビューの差し戻しで、受理した件の画像を届ける発言に入れる | ユースケース | `src/runner/modules/flow/usecase/reject-design.ts` | 足す |
 | 届く前の指示を届けたときの `sent_seq`、取り消したときの戻し → stock_items。取り消しの戻しは edit-queue.ts から return-queued.ts を呼ぶ | ユースケース | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/usecase/edit-queue.ts`、`src/server/modules/stock/usecase/return-queued.ts` | 足す |
 | 選んだ範囲から引用を作る (会話・ファイル・ターミナルの行) | UI | `src/front/lib/stock/quote.ts` | 足す |
 | 作業ディレクトリの外のファイルの表示から、`path` を絶対パスにした引用を作る。古い引用の判定は、絶対パスを受ける会話の範囲のファイルの中身の読み取り (`features/files.md`) で読む | UI、ユースケース | `src/front/lib/stock/workspace.tsx`、`src/server/modules/workspace/usecase/read-file.ts` | 足す |
@@ -928,7 +918,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | 質問と指示の入力欄 (選んで開くものと、直すもの) に、送り先の会話の補完の元が作った補完を渡す。入力欄を開いたことと閉じたことは、補完の購読を通して補完の元に伝わる (`features/conversation.md`「実装の配置」の `completion.ts` の行) | UI | `src/front/lib/stock/session.ts` | 足す |
 | 質問と指示の入力欄に画像を渡す。画像の段 (`Ctrl+w j`) と貼り付け、縮小の並び、閉じたときに残す文と画像を持たせる。画像を上げる口は、送り先の会話の画像の API を使う | UI | `src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/buffer/controller.ts` | 足す |
 | 送り先の会話の画像を上げる口を、ストックの組み立てに渡す。PC は会話の API の `upload` を、スマホは画面のサーバーの `POST /api/conversations/:id/images` を使う | UI と組み立て | `src/front/lib/conversation/workspace.tsx`、`src/front/desktop.tsx`、`src/front/phone/PhoneApp.tsx` | 足す |
-| スマホのストックのシートに「+」と縮小の並びを足し、端末の画像を上げる。会話の入力欄の `AttachedImages` と同じ見た目にする | UI | `src/front/phone/stock.tsx`、`src/front/phone/screens/ConversationScreen.tsx`、`src/front/phone/screens/IssueScreens.tsx`、`src/front/phone/screens/ReadScreens.tsx` | 足す |
+| スマホのストックのシートに「+」と縮小の並びを足し、端末の画像を上げる。会話の入力欄の `AttachedImages` と同じ見た目にする | UI | `src/front/phone/stock.tsx`、`src/front/phone/screens/ConversationScreen.tsx`、`src/front/phone/screens/ReadScreens.tsx` | 足す |
 | スレッドの表示の見出しに、質問の画像の縮小を足し、押すと大きく開く。PC は `belowImage` の行、スマホは `ImageStrip` を使う | UI | `src/front/components/stock/thread-parts.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 会話の画面の組み立てから補完の元を受け取り、ストックの会話ごとに `StockSession` へ渡す。スレッドの表示の `ConversationSession` を組み立てるときにも、同じ補完の元を渡す (スレッドの返信の入力欄の補完を保つ) | UI | `src/front/lib/stock/workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 送った応答の後に、できたスレッドを右のウィンドウに開く (「送ったあとに開くもの」)。`StockSession` に、送った時点の状態を控えて応答の後にスレッドの id を受け取る、省略できる受け口を足す。PC の組み立て (`workspace.tsx`) だけが受け口を渡し、送り先・右の表示 (`controller.right.current` の種類・対象・元の会話)・フォーカスのウィンドウ・右から開いた入力欄の有無を送った時点と比べて、スレッドの一覧かスレッドの表示を開く。右から開いた入力欄かどうかは、`BufferController` が返す、入力欄を開いた元のウィンドウで見分ける。スマホの組み立ては渡さない | UI | `src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/buffer/controller.ts` | 足す |

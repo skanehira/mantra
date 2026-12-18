@@ -4,34 +4,22 @@ import type { CompleteError } from "../../conversation/domain/agent-port";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
   allowedSkips,
-  checkIssueDraft,
   checkProposal,
   checkReview,
   commitMessage,
-  criteriaPrompt,
-  criteriaStages,
-  day,
   editsPrompt,
   fileSelectionPrompt,
   improvementKind,
   improvementRow,
   insidePaths,
   isDiffImprovement,
-  issueDraftPrompt,
-  judgeWatch,
   parseFileSelection,
   parsePaths,
-  proposalCriteria,
-  proposalShape,
   reviewPrompt,
-  revertBody,
-  revertTitle,
   selectContents,
   skipEffect,
   skipReason,
   skipTitle,
-  watchAction,
-  type CriteriaRecord,
   type DiffImprovementRow,
   type Duplicate,
   type ImprovementRepository,
@@ -40,15 +28,10 @@ import {
   type ProposalContext,
   type ProposalInput,
 } from "../domain/improvements";
-import { consolidationCriteria, extractionCriteria, type RecordedLesson } from "../domain/lessons";
+import type { RecordedLesson } from "../domain/lessons";
 import type { StepProgress } from "./lesson-round";
 import { askLessons, type LessonDependencies } from "./lesson-queue";
-import type {
-  ImprovementSkip,
-  ImprovementStage,
-  IssueDraft,
-  WatchResult,
-} from "../../../../shared/api/improvements";
+import type { ImprovementSkip } from "../../../../shared/api/improvements";
 
 export type ProposalDependencies = {
   lessons: Omit<LessonDependencies, "round">;
@@ -61,13 +44,6 @@ export type ProposalDependencies = {
 type Round = { limit?: CompleteError };
 type Repository = { path: string; defaultBranch: string };
 type Drafted = { row: ImprovementRow } | { skip: ImprovementSkip };
-
-const criteriaTexts: Record<ImprovementStage, string> = {
-  extract: extractionCriteria,
-  consolidate: consolidationCriteria,
-  propose: proposalCriteria,
-};
-const comparable = (row: ImprovementRow) => row.kind !== "revert" && row.kind !== "criteria";
 
 export function createImprovementProposals(deps: ProposalDependencies) {
   const { improvements: repo, git, lessons } = deps;
@@ -125,22 +101,9 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     pool: readonly ImprovementRow[],
     statements: ReadonlyMap<string, string>,
   ): Duplicate[] {
-    const open =
-      lesson.target === "sukuna"
-        ? repo
-            .criteriaRows()
-            .filter(
-              (row) =>
-                row.state === "applied" &&
-                row.issue !== null &&
-                row.issue.state !== "done" &&
-                row.issue.state !== "withdrawn",
-            )
-        : [];
-    return [...pool, ...open]
+    return pool
       .filter(
         (row) =>
-          comparable(row) &&
           row.target === lesson.target &&
           (lesson.target !== "project" || row.projectId === (lesson.project?.id ?? null)),
       )
@@ -160,18 +123,16 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return {
       duplicates: duplicates(lesson, pool, statements),
       projects: repo.evidenceProjects(lesson.id).map((project) => project.name),
-      sukuna: repo.settings().sukunaProject !== null,
     };
   }
 
   function skipContext(
-    shape: "diff" | "issue",
     lesson: RecordedLesson,
     found: ProposalContext,
     readPaths: ReadonlySet<string>,
   ) {
     return {
-      allowed: allowedSkips(shape, lesson, found.sukuna),
+      allowed: allowedSkips(lesson),
       duplicates: found.duplicates.map((item) => item.id),
       readPaths,
     };
@@ -235,7 +196,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             return found
               ? checkProposal(text, attempt, {
                   ...base,
-                  skip: skipContext("diff", lesson, found, readPaths),
+                  skip: skipContext(lesson, found, readPaths),
                 })
               : checkProposal(text, attempt, base);
           },
@@ -273,51 +234,6 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     );
   }
 
-  function issueRow(
-    id: string,
-    lesson: Pick<RecordedLesson, "id">,
-    kind: LessonImprovementKind,
-    draft: IssueDraft,
-  ) {
-    return improvementRow({
-      id,
-      lessonId: lesson.id,
-      kind,
-      target: "sukuna",
-      title: draft.title,
-      body: draft.body,
-      issueKind: draft.issueKind,
-      issueBody: draft.issueBody,
-      createdAt: now(),
-    });
-  }
-
-  async function draftIssue(
-    input: ProposalInput,
-    round: Round,
-    id: string,
-    found?: ProposalContext,
-  ): Promise<Result<Drafted, string>> {
-    const ask = input.revision
-      ? { ...lessons, repo: { ...lessons.repo, enabled: () => true }, round }
-      : { ...lessons, round };
-    const result = await askLessons(
-      ask,
-      "improvement_issue",
-      issueDraftPrompt(input, found),
-      (text) =>
-        checkIssueDraft(
-          text,
-          found
-            ? skipContext("issue", input.lesson, found, new Set())
-            : { allowed: [], duplicates: [], readPaths: new Set() },
-        ),
-    );
-    if (result.isErr()) return err(result.error.message);
-    if ("skip" in result.value) return ok({ skip: result.value.skip });
-    return ok({ row: issueRow(id, input.lesson, input.kind, result.value.draft) });
-  }
-
   function exclude(
     id: string,
     lesson: RecordedLesson,
@@ -347,41 +263,22 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     deps.changed(id);
   }
 
-  function issueInput(lesson: RecordedLesson, kind: LessonImprovementKind): ProposalInput {
-    return {
-      lesson,
-      kind,
-      previousIssue: kind === "strengthen" ? repo.lessonIssue(lesson.id) : null,
-      conversationKinds: repo.conversationKinds(lesson.evidence.map((item) => item.conversationId)),
-    };
-  }
-
   async function proposeOne(
     lesson: RecordedLesson,
     round: Round,
     made: ImprovementRow[],
     statements: ReadonlyMap<string, string>,
   ): Promise<string | null> {
-    let kind = improvementKind(lesson);
-    const shape = proposalShape(lesson.target);
-    if (!kind || !shape) return null;
+    const kind = improvementKind(lesson);
+    if (!kind) return null;
     const found = context(lesson, [...repo.list(["open", "failed"]), ...made], statements);
     const id = deps.id();
-    let drafted: Result<Drafted, string>;
-    if (shape === "issue") {
-      const input = issueInput(lesson, kind);
-      if (kind === "strengthen" && input.previousIssue === null) kind = input.kind = "add";
-      drafted = await draftIssue(input, round, id, found).catch(() =>
-        err("改善案を作れませんでした。"),
-      );
-    } else {
-      const target = await repository(lesson.target, lesson.project?.id ?? null);
-      if (target.isErr()) return `作業場所を作れませんでした: ${target.error}`;
-      if (!target.value) return null;
-      drafted = await draft({ lesson, kind }, round, target.value, id, found).catch(() =>
-        err<Drafted, string>("改善案を作れませんでした。"),
-      );
-    }
+    const target = await repository(lesson.target, lesson.project?.id ?? null);
+    if (target.isErr()) return `作業場所を作れませんでした: ${target.error}`;
+    if (!target.value) return null;
+    const drafted = await draft({ lesson, kind }, round, target.value, id, found).catch(() =>
+      err<Drafted, string>("改善案を作れませんでした。"),
+    );
     if (drafted.isErr()) return drafted.error;
     if ("skip" in drafted.value) {
       exclude(id, lesson, kind, drafted.value.skip);
@@ -423,23 +320,23 @@ export function createImprovementProposals(deps: ProposalDependencies) {
   ): Promise<void> {
     const lesson = row.lessonId ? repo.lesson(row.lessonId) : null;
     if (!lesson) return;
-    const diffRow = isDiffImprovement(row) ? row : null;
-    const paths = diffRow
-      ? await git.changedPaths(diffRow.repositoryPath, diffRow.baseCommit, diffRow.headCommit)
-      : [];
-    const contents = diffRow ? await defaultContents(diffRow, paths) : [];
-    const diff = diffRow
-      ? (await git.diff(diffRow.repositoryPath, diffRow.baseCommit, diffRow.headCommit)).unwrapOr(
-          "",
-        )
-      : null;
+    if (!isDiffImprovement(row)) return;
+    const diffRow = row;
+    const paths = await git.changedPaths(
+      diffRow.repositoryPath,
+      diffRow.baseCommit,
+      diffRow.headCommit,
+    );
+    const contents = await defaultContents(diffRow, paths);
+    const diff = (
+      await git.diff(diffRow.repositoryPath, diffRow.baseCommit, diffRow.headCommit)
+    ).unwrapOr("");
     const found = context(
       lesson,
       pool.filter((other) => other.id !== row.id),
       statements,
     );
-    const shape = diffRow ? "diff" : "issue";
-    const skips = skipContext(shape, lesson, found, new Set(contents.map((item) => item.path)));
+    const skips = skipContext(lesson, found, new Set(contents.map((item) => item.path)));
     const result = await askLessons(
       { ...lessons, round },
       "improvement_check",
@@ -466,7 +363,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       },
     );
     if (!excluded) return;
-    if (diffRow) await git.deleteBranch(diffRow.repositoryPath, diffRow.branch);
+    await git.deleteBranch(diffRow.repositoryPath, diffRow.branch);
     deps.changed(row.id);
   }
 
@@ -477,9 +374,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     review = false,
   ): Promise<string | null> {
     let failure: string | null = null;
-    const reviewing = review
-      ? repo.list(["open", "failed"]).filter((row) => comparable(row) && !row.checked)
-      : [];
+    const reviewing = review ? repo.list(["open", "failed"]).filter((row) => !row.checked) : [];
     step.start(targets.length + reviewing.length);
     const statements = new Map(
       lessons.repo.lessons().map((lesson) => [lesson.id, lesson.statement]),
@@ -507,154 +402,14 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return failure;
   }
 
-  function judgmentOf(row: ImprovementRow): CriteriaRecord {
-    const lesson = row.lessonId ? repo.lesson(row.lessonId) : null;
-    return {
-      improvementId: row.id,
-      judgment:
-        row.state === "superseded"
-          ? "regenerated"
-          : row.rejectedBy === "ai"
-            ? "excluded"
-            : "rejected",
-      category: row.rejectedBy === "ai" ? row.rejectCategory : null,
-      note: (row.state === "superseded" ? row.revisionNote : row.rejectReason) ?? "",
-      title: row.title,
-      body: row.body,
-      lesson: lesson
-        ? {
-            statement: lesson.statement,
-            appliesWhen: lesson.appliesWhen,
-            kind: lesson.kind,
-            target: lesson.target,
-          }
-        : null,
-    };
-  }
-
-  function parseDraft(text: string) {
-    return checkIssueDraft(text, { allowed: [], duplicates: [], readPaths: new Set() }).andThen(
-      (value) => ("draft" in value ? ok(value.draft) : err("issue の下書きの形で返してください。")),
-    );
-  }
-
-  async function draftCriteria(
-    stage: ImprovementStage,
-    records: readonly ImprovementRow[],
-    round: Round,
-    revision?: { title: string; body: string; note: string },
-  ): Promise<Result<IssueDraft, string>> {
-    const oldest = Math.min(...records.map((record) => record.createdAt));
-    const applied = repo
-      .list(["applied"])
-      .filter((row) => comparable(row) && row.createdAt >= oldest).length;
-    const ask = revision
-      ? { ...lessons, repo: { ...lessons.repo, enabled: () => true }, round }
-      : { ...lessons, round };
-    const result = await askLessons(
-      ask,
-      "improvement_criteria",
-      criteriaPrompt({
-        stage,
-        criteria: criteriaTexts[stage],
-        records: records.map(judgmentOf),
-        applied,
-        ...(revision ? { revision } : {}),
-      }),
-      parseDraft,
-    );
-    return result.mapErr((error) => error.message);
-  }
-
-  function criteriaRow(id: string, stage: ImprovementStage, draft: IssueDraft) {
-    return improvementRow({
-      id,
-      kind: "criteria",
-      target: "sukuna",
-      stage,
-      title: draft.title,
-      body: draft.body,
-      issueKind: draft.issueKind,
-      issueBody: draft.issueBody,
-      createdAt: now(),
-    });
-  }
-
-  async function criteria(round: Round, step: StepProgress): Promise<string | null> {
-    let failure: string | null = null;
-    const targets = criteriaStages(repo.criteriaRows(), repo.settings().sukunaProject !== null);
-    step.start(targets.length);
-    for (const { stage, records } of targets) {
-      if (round.limit || lessons.shutdown.aborted || !lessons.repo.enabled()) break;
-      try {
-        const drafted = await draftCriteria(stage, records, round);
-        if (drafted.isErr()) {
-          failure = `基準を直す案を作れませんでした: ${drafted.error}`;
-          continue;
-        }
-        const id = deps.id();
-        repo.saveCriteria(
-          criteriaRow(id, stage, drafted.value),
-          records.map((record) => record.id),
-        );
-        deps.changed(id);
-      } catch {
-        failure = "基準を直す案を作れませんでした。";
-      } finally {
-        step.done();
-      }
-    }
-    return failure;
-  }
-
   async function regenerate(
     previous: ImprovementRow,
     note: string,
   ): Promise<Result<string, string>> {
-    if (previous.kind === "revert") return err("戻す改善案は作り直せません。");
     const id = deps.id();
-    if (previous.kind === "criteria") {
-      const records = repo
-        .criteriaRows()
-        .filter((row) => row.criteriaId === previous.id)
-        .sort((a, b) => b.updatedAt - a.updatedAt);
-      const drafted = await draftCriteria(
-        previous.stage ?? "propose",
-        records,
-        {},
-        {
-          title: previous.title,
-          body: previous.issueBody ?? previous.body,
-          note,
-        },
-      );
-      if (drafted.isErr()) return err(drafted.error);
-      return finishRegenerate(
-        previous,
-        criteriaRow(id, previous.stage ?? "propose", drafted.value),
-        note,
-      );
-    }
     const lesson = previous.lessonId ? repo.lesson(previous.lessonId) : null;
     if (!lesson) return err("教訓が見つかりません。");
-    if (!isDiffImprovement(previous)) {
-      const drafted = await draftIssue(
-        {
-          ...issueInput(lesson, previous.kind),
-          revision: {
-            title: previous.title,
-            body: previous.body,
-            diff: previous.issueBody ?? "",
-            note,
-          },
-        },
-        {},
-        id,
-      );
-      if (drafted.isErr()) return err(drafted.error);
-      if (!("row" in drafted.value)) return err("issue の下書きを作れませんでした。");
-      return finishRegenerate(previous, drafted.value.row, note);
-    }
+    if (!isDiffImprovement(previous)) return err("改善案を作り直せません。");
     const diff = await git.diff(previous.repositoryPath, previous.baseCommit, previous.headCommit);
     const target = await repository(lesson.target, previous.projectId);
     if (target.isErr()) return err(target.error);
@@ -690,97 +445,5 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return ok(next.id);
   }
 
-  async function revert(
-    applied: DiffImprovementRow,
-    worsened: WatchResult["worsened"],
-  ): Promise<Result<void, string>> {
-    const id = deps.id();
-    const target = { path: applied.repositoryPath, defaultBranch: applied.defaultBranch };
-    const created = await withWorkspace(target, id, async (workspace, baseCommit) => {
-      const body = revertBody(worsened);
-      const title = revertTitle(applied.title);
-      const head = await git.revert(
-        workspace,
-        applied.appliedCommit ?? applied.headCommit,
-        commitMessage(title, body, applied.lessonId),
-      );
-      if (head.isErr()) return err(head.error.message);
-      return ok<ImprovementRow, string>(
-        improvementRow({
-          id,
-          lessonId: applied.lessonId,
-          revertsId: applied.id,
-          kind: "revert",
-          target: applied.target,
-          projectId: applied.projectId,
-          repositoryPath: applied.repositoryPath,
-          defaultBranch: applied.defaultBranch,
-          branch: `sukuna/improve-${id}`,
-          baseCommit,
-          headCommit: head.value,
-          title,
-          body,
-          createdAt: now(),
-        }),
-      );
-    });
-    if (created.isErr()) return err(created.error);
-    repo.insert(created.value);
-    deps.changed(id);
-    return ok(undefined);
-  }
-
-  async function watch(round: Round, step: StepProgress): Promise<string | null> {
-    let failure: string | null = null;
-    const watched = repo
-      .list(["applied"])
-      .filter(isDiffImprovement)
-      .filter((applied) => applied.kind !== "revert");
-    step.start(watched.length);
-    for (const applied of watched) {
-      try {
-        failure = (await watchOne(applied, round)) ?? failure;
-      } finally {
-        step.done();
-      }
-    }
-    return failure;
-  }
-
-  async function watchOne(applied: DiffImprovementRow, round: Round): Promise<string | null> {
-    if (round.limit || lessons.shutdown.aborted) return null;
-    const at = now();
-    const action = watchAction(applied, at);
-    if (action === "none" || applied.appliedAt === null) return null;
-    let result = applied.watchResult;
-    if (action === "judge") {
-      const range = (from: number, to: number) =>
-        repo.metrics({
-          from,
-          to,
-          projectId: applied.target === "project" ? applied.projectId : null,
-        });
-      result = judgeWatch(
-        applied.appliedAt,
-        at,
-        range(applied.appliedAt - 7 * day, applied.appliedAt),
-        range(applied.appliedAt, applied.appliedAt + 7 * day),
-      );
-    }
-    if (!result) return null;
-    let failure: string | null = null;
-    if (result.worsened.length) {
-      const reverted = await revert(applied, result.worsened);
-      result = {
-        ...result,
-        revertError: reverted.isErr() ? reverted.error.split("\n")[0]! : null,
-      };
-      if (reverted.isErr()) failure = `戻す改善案を作れませんでした: ${result.revertError}`;
-    }
-    repo.update(applied.id, { watchResult: result, updatedAt: at });
-    deps.changed(applied.id);
-    return failure;
-  }
-
-  return { propose, regenerate, criteria, watch };
+  return { propose, regenerate };
 }

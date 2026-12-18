@@ -141,7 +141,6 @@ for (const { side, scenario } of cases) {
           projectName: "a-history-shop",
           title: match[1] === first ? "元の会話" : "履歴の会話",
           kind: "chat",
-          issueId: null,
           apiProvider: null,
           agent: "claude",
           parentConversationId: null,

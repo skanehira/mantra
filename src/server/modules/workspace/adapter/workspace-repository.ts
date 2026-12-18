@@ -57,11 +57,7 @@ export function createWorkspaceRepository(
       const project = kind === "terminal" ? terminals?.().projectId(target) : target;
       if (!project) return false;
       const source =
-        kind === "terminal"
-          ? "?"
-          : kind === "issue"
-            ? "(SELECT project_id FROM issues WHERE id=?)"
-            : "(SELECT project_id FROM conversations WHERE id=?)";
+        kind === "terminal" ? "?" : "(SELECT project_id FROM conversations WHERE id=?)";
       const scope = workspaceId === null ? [] : [workspaceId];
       return !!database()
         .sqlite.prepare(

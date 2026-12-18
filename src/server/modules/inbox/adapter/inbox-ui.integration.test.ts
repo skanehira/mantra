@@ -88,9 +88,9 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
         ).toEqual([
           ["urgent", []],
           ["reply", ["conversation:c"]],
-          ["prepare", []],
-          ["waiting", []],
-          ["implementing", []],
+          ["design", []],
+          ["implement", []],
+          ["pr", []],
           ["done", []],
         ]),
       );
@@ -104,7 +104,6 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
         kind: "conversation",
         conversation_id: "c",
         project_id: "p",
-        issue_id: null,
         run_state: "waiting_answer",
         seq: 0,
       });
@@ -122,9 +121,9 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
         ).toEqual([
           ["urgent", ["conversation:c"]],
           ["reply", []],
-          ["prepare", []],
-          ["waiting", []],
-          ["implementing", []],
+          ["design", []],
+          ["implement", []],
+          ["pr", []],
           ["done", []],
         ]),
       );

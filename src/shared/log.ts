@@ -4,7 +4,6 @@ export type LogEntry = {
   component: string;
   message: string;
   conversation_id?: string;
-  issue_id?: string;
   error?: unknown;
 };
 export type Logger = (entry: LogEntry) => void;
@@ -14,7 +13,7 @@ export function createLogger(options: {
   level: LogLevel;
 }): Logger {
   const levels: LogLevel[] = ["debug", "info", "warn", "error"];
-  return ({ level, component, message, conversation_id, issue_id, error }) => {
+  return ({ level, component, message, conversation_id, error }) => {
     if (levels.indexOf(level) < levels.indexOf(options.level)) return;
     options.write(
       JSON.stringify({
@@ -23,7 +22,6 @@ export function createLogger(options: {
         component,
         message,
         ...(conversation_id === undefined ? {} : { conversation_id }),
-        ...(issue_id === undefined ? {} : { issue_id }),
         ...(error === undefined
           ? {}
           : {

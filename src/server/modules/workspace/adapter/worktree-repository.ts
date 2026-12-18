@@ -1,25 +1,17 @@
 import { dirname, join } from "node:path";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { err, ok, Result } from "neverthrow";
-import { z } from "zod";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
-import {
-  reflectedDesignHead,
-  submittedDesignHead,
-  type DesignEvent,
-} from "../../../../shared/api/design";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
+  conversationPullRequests,
   conversations,
-  issueEvents,
-  issues,
   projects,
   worktrees,
 } from "../../../../shared/db/schema";
 import {
   WORKTREE_CONFLICT,
   type WorktreeError,
-  type WorktreeIssue,
   type WorktreeProject,
   type WorktreeRecord,
   type WorktreeRepositoryPort,
@@ -31,73 +23,6 @@ function hasLiveBackground(wait: string | null) {
   );
 }
 
-const prEvent = z.object({ prUrl: z.string().optional(), previousPrUrl: z.string().optional() });
-
-function readIssues(
-  db: Pick<OpenedDatabase["db"], "select">,
-  projectId: string,
-  issueIds: string[] | undefined,
-): WorktreeIssue[] {
-  if (issueIds?.length === 0) return [];
-  const rows = db
-    .select({
-      issue: {
-        id: issues.id,
-        number: issues.number,
-        title: issues.title,
-        state: issues.state,
-        prUrl: issues.prUrl,
-      },
-      event: {
-        seq: issueEvents.seq,
-        type: issueEvents.type,
-        payload: issueEvents.payload,
-        createdAt: issueEvents.createdAt,
-      },
-    })
-    .from(issues)
-    .leftJoin(issueEvents, eq(issueEvents.issueId, issues.id))
-    .where(
-      and(
-        eq(issues.projectId, projectId),
-        issueIds === undefined
-          ? undefined
-          : sql`${issues.id} IN (SELECT value FROM json_each(${JSON.stringify(issueIds)}))`,
-      ),
-    )
-    .orderBy(asc(issues.id), asc(issueEvents.seq))
-    .all();
-  const byIssue = new Map<
-    string,
-    { issue: (typeof rows)[number]["issue"]; events: DesignEvent[] }
-  >();
-  for (const { issue, event } of rows) {
-    let group = byIssue.get(issue.id);
-    if (!group) {
-      group = { issue, events: [] };
-      byIssue.set(issue.id, group);
-    }
-    if (event !== null) group.events.push(event);
-  }
-  return Array.from(byIssue.values(), ({ issue: { prUrl, ...issue }, events }) => {
-    const urls = new Set<string>(prUrl === null ? [] : [prUrl]);
-    for (const event of events) {
-      if (event.type !== "design_pr_created" && event.type !== "reopened_for_fix") continue;
-      const parsed = prEvent.safeParse(event.payload);
-      if (!parsed.success) continue;
-      const url =
-        event.type === "design_pr_created" ? parsed.data.prUrl : parsed.data.previousPrUrl;
-      if (url) urls.add(url);
-    }
-    return {
-      ...issue,
-      prUrls: [...urls],
-      submittedDesignHead: submittedDesignHead(events) ?? null,
-      reflectedDesignHead: reflectedDesignHead(events) ?? null,
-    };
-  });
-}
-
 export function createWorktreeRepository(
   database: () => Pick<OpenedDatabase["db"], "select" | "insert" | "update">,
 ): WorktreeRepositoryPort {
@@ -107,7 +32,7 @@ export function createWorktreeRepository(
       message: "worktree の記録を読み書きできませんでした",
     }))();
   return {
-    snapshot(projectId, issueScope) {
+    snapshot(projectId) {
       const result = safe(() => {
         const db = database();
         const project = db
@@ -115,7 +40,6 @@ export function createWorktreeRepository(
             id: projects.id,
             path: projects.path,
             defaultBranch: projects.defaultBranch,
-            usesGithub: projects.usesGithub,
           })
           .from(projects)
           .where(and(eq(projects.id, projectId), isNull(projects.removedAt)))
@@ -126,10 +50,25 @@ export function createWorktreeRepository(
           .from(worktrees)
           .where(and(eq(worktrees.projectId, projectId), isNull(worktrees.removedAt)))
           .all();
-        const issueIds =
-          issueScope === "active-worktrees"
-            ? [...new Set(registered.flatMap(({ issueId }) => (issueId === null ? [] : [issueId])))]
-            : undefined;
+        const mergedHeads = new Map<string, string[]>();
+        for (const pr of db
+          .select({
+            conversationId: conversationPullRequests.conversationId,
+            headCommit: conversationPullRequests.headCommit,
+          })
+          .from(conversationPullRequests)
+          .where(
+            and(
+              eq(conversationPullRequests.state, "merged"),
+              isNotNull(conversationPullRequests.headCommit),
+            ),
+          )
+          .all())
+          if (pr.headCommit)
+            mergedHeads.set(pr.conversationId, [
+              ...(mergedHeads.get(pr.conversationId) ?? []),
+              pr.headCommit,
+            ]);
         return {
           project,
           worktrees: registered,
@@ -150,8 +89,8 @@ export function createWorktreeRepository(
             .map(({ backgroundWait, ...conversation }) => ({
               ...conversation,
               liveBackground: hasLiveBackground(backgroundWait),
+              mergedPrHeads: [...new Set(mergedHeads.get(conversation.id) ?? [])],
             })),
-          issues: readIssues(db, projectId, issueIds),
         };
       });
       if (result.isErr()) return err(result.error);

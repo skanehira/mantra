@@ -36,7 +36,6 @@ const first: ProjectSettings = {
   id: "p1",
   name: "shop-api",
   path: "/tmp/shop-api",
-  usesGithub: true,
   defaultBranch: "main",
   agent: "claude",
   apiProvider: null,
@@ -45,13 +44,7 @@ const first: ProjectSettings = {
   resolvedApiProvider: null,
   resolvedModel: null,
   permissionMode: "bypassPermissions",
-  autoStages: ["triage", "design", "impl"],
-  implConcurrency: 5,
-  confirmBeforeMergeDefault: false,
-  designMergeMode: "direct",
-  flowPaused: false,
   settingsRevision: 0,
-  globalFlowPaused: false,
   stopTargetCount: 0,
 };
 const second: ProjectSettings = { ...first, id: "p2", name: "web", path: "/tmp/web" };
@@ -65,7 +58,6 @@ const served = (project: ProjectSettings): ProjectSettings => {
   };
 };
 const settingsSeed: Settings = {
-  flowPaused: false,
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
@@ -78,7 +70,6 @@ const settingsSeed: Settings = {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -144,8 +135,6 @@ async function setup(
     beforeSaveSettings?: (patch: ProjectPatch) => Promise<void> | undefined;
     saveSettings?: (updated: ProjectSettings) => Promise<Response>;
     selection?: string;
-    sukunaProject?: string;
-    registered?: { id: string; name: string }[];
     registeredProjects?: () => Promise<{ id: string; name: string }[]>;
     defaultAgent?: Settings["defaultAgent"];
     saveDefaultAgent?: (body: Settings["defaultAgent"]) => Response;
@@ -166,14 +155,11 @@ async function setup(
   const details = new Map(seed.map((project) => [project.id, normalize(project)]));
   const rawSet = details.set.bind(details);
   details.set = (id: string, project: ProjectSettings) => rawSet(id, normalize(project));
-  let globalPaused = false;
   let defaultAgent = options.defaultAgent ?? settingsSeed.defaultAgent;
   const load = vi.fn(async () => ({
     ...settingsSeed,
     dsh: options.dsh ?? settingsSeed.dsh,
-    flowPaused: globalPaused,
     defaultAgent,
-    improvement: { ...settingsSeed.improvement, sukunaProject: options.sukunaProject ?? null },
   }));
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     if (typeof input !== "string") throw new Error("文字列の URL を指定してください");
@@ -185,9 +171,6 @@ async function setup(
         options.models?.(path === "/api/agents/claude/models" ? "claude" : "codex") ??
         Response.json({ apiProviders: [], models: [] })
       );
-    if (path === "/api/issues/closed-issue" && method === "GET") {
-      return Response.json({ issue: { projectId: second.id } });
-    }
     if (path.startsWith("/api/path-candidates?") && method === "GET") {
       const directory = new URLSearchParams(path.split("?")[1]).get("directory") ?? "";
       return Response.json(
@@ -208,17 +191,12 @@ async function setup(
           id: "p3",
           name: "new",
           path: registered,
-          usesGithub: false,
           defaultBranch: "main",
         },
         restored: false,
         notes:
           registered === "/tmp/with-notes" ? ["GitHub を使いません", "既定ブランチは main"] : [],
       });
-    }
-    if (path === "/api/settings/flow-paused" && method === "PUT") {
-      globalPaused = readBody(init).paused;
-      return Response.json({ paused: globalPaused });
     }
     if (path === "/api/settings/agent" && method === "PUT") {
       const body = readBody(init) as {
@@ -298,14 +276,12 @@ async function setup(
   const projectIndex = async (): Promise<ProjectsResponse> => ({
     homeTerminals: [],
     urgent: [],
-    projects: [...details.values()].map(({ id, name, flowPaused }) => ({
+    projects: [...details.values()].map(({ id, name }) => ({
       id,
       name,
-      flowPaused,
       counts: { decision: 0, instruction: 0, working: 0 },
       conversations:
         id === second.id ? [{ id: "c2", title: "web work", sign: "working", unread: false }] : [],
-      issues: [],
       terminals: [],
     })),
   });
@@ -366,15 +342,14 @@ async function setup(
     projects: inbox.projects,
     registeredProjects:
       options.registeredProjects ??
-      (async () =>
-        [...(options.registered ?? details.values())].map(({ id, name }) => ({ id, name }))),
+      (async () => [...details.values()].map(({ id, name }) => ({ id, name }))),
     subscribeInbox: (receive: (message?: ServerMessage) => void) =>
       conversation.subscribeChanges("inbox", receive),
   };
   disposals.push(
     registerWorkspaceControls(controller, workspaces, projects.api, createWorkspaceApi(fetcher)),
   );
-  const stopCommands = registerSettingsCommands(controller, projects, store);
+  const stopCommands = registerSettingsCommands(controller, projects);
   const stopRealtime = conversation.start();
   socket.onopen?.();
   disposals.push(stopRealtime, stopCommands);
@@ -439,10 +414,6 @@ async function setup(
   let inboxSeq = 0;
   const inboxChanged = (ids: string[]) =>
     receive({ topic: "inbox", seq: ++inboxSeq, type: "changed", payload: { project_ids: ids } });
-  const externalFlowChange = (paused: boolean) => {
-    globalPaused = paused;
-    receive({ topic: "app", seq: 1, type: "settings_changed", payload: {} });
-  };
   const typeAndSave = async (value: string) => {
     const editor = screen.getByRole("textbox", { name: controller.snapshot().prompt!.label });
     await act(async () => {
@@ -480,7 +451,6 @@ async function setup(
     fetcher,
     refreshProjects: inbox.projects.refresh.bind(inbox.projects),
     inboxChanged,
-    externalFlowChange,
     store,
     rows,
     buffer,
@@ -490,70 +460,6 @@ async function setup(
     writes,
   };
 }
-
-it("表示中のワークスペースに無いプロジェクトを sukuna のプロジェクトに選んでいても、欄にその名前が出て、登録したプロジェクトから選び直せる", async () => {
-  const app = await setup([first], "/settings", undefined, {
-    sukunaProject: "p9",
-    registered: [
-      { id: first.id, name: first.name },
-      { id: "p9", name: "sukuna" },
-    ],
-  });
-  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  await app.select("sukuna のプロジェクト");
-  const row = app.rows().find((item) => item.textContent?.startsWith("sukuna のプロジェクト"));
-  const shown = row?.textContent;
-  await app.press("Enter");
-  const menu = screen.getByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
-  expect([
-    shown,
-    within(menu)
-      .getAllByRole("menuitemradio")
-      .map((item) => [item.textContent, item.getAttribute("aria-checked")]),
-  ]).toEqual([
-    "sukuna のプロジェクト  sukuna⌄",
-    [
-      ["選ばない", "false"],
-      ["shop-api", "false"],
-      ["sukuna", "true"],
-    ],
-  ]);
-});
-
-it("登録したプロジェクトの一覧を読み込むまでは sukuna のプロジェクトの欄に読み込み中と出し、読めなければその旨を出す", async () => {
-  let fail!: (error: Error) => void;
-  const pending = new Promise<{ id: string; name: string }[]>((_, reject) => {
-    fail = reject;
-  });
-  const app = await setup([first], "/settings", undefined, { registeredProjects: () => pending });
-  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  const shown = () =>
-    app.rows().find((row) => row.textContent?.startsWith("sukuna のプロジェクト"))?.textContent;
-  const loading = shown();
-  await act(async () => fail(new Error("読めない")));
-  expect([loading, shown()]).toEqual([
-    "sukuna のプロジェクト  読み込み中",
-    "sukuna のプロジェクト  プロジェクトの一覧を読めませんでした",
-  ]);
-});
-
-it("プロジェクトの登録の配信を受けると、sukuna のプロジェクトの選択肢を読み直す", async () => {
-  const registered = [{ id: first.id, name: first.name }];
-  const app = await setup([first], "/settings", undefined, { registered });
-  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  registered.push({ id: "p9", name: "sukuna" });
-  await act(async () => app.inboxChanged(["p9"]));
-  await app.select("sukuna のプロジェクト");
-  await app.press("Enter");
-  const menu = screen.getByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
-  await waitFor(() =>
-    expect(
-      within(menu)
-        .getAllByRole("menuitemradio")
-        .map((item) => item.textContent),
-    ).toEqual(["選ばない", "shop-api", "sukuna"]),
-  );
-});
 
 it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API の値に直して PATCH で保存する", async () => {
   const app = await setup();
@@ -568,52 +474,44 @@ it("値の欄で選択肢を選ぶか値を書くと、その項目だけを API
   await waitFor(() => expect(app.buffer()).toHaveTextContent("編集だけ確認しない (acceptEdits)"));
   expect(app.notify.mock.calls).toEqual([]);
 
-  await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: "実装" })));
-  await app.select("実装の同時実行");
+  await app.select("名前");
   await app.press("Enter");
-  await app.writeField("実装の同時実行", "8");
-  await app.choose("merge", "確認する");
+  await app.writeField("名前", "shop-api2");
   await app.choose("モデル", "opus");
   await app.choose("モデル", "Claude Code の既定");
-  await app.select("実装の同時実行");
+  await app.select("既定ブランチ");
   await app.press("Enter");
-  await app.writeField("実装の同時実行", "５");
+  await app.writeField("既定ブランチ", "trunk");
   expect(app.writes()).toEqual(
     [
       { permissionMode: "acceptEdits" },
-      { autoStages: ["triage", "design"] },
-      { implConcurrency: 8 },
-      { confirmBeforeMergeDefault: true },
+      { name: "shop-api2" },
       { model: "opus", expectedAgent: "claude", expectedApiProvider: null },
       { model: null, expectedAgent: "claude", expectedApiProvider: null },
-      { implConcurrency: 5 },
+      { defaultBranch: "trunk" },
     ].map((body) => ({ path: "/api/projects/p1", method: "PATCH", body })),
   );
   expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
 });
 
-it("変換できない値は送らず、API エラーでも欄を書いたままにして再送できる", async () => {
-  const app = await setup([first], "/settings", "同時実行数を変更できませんでした");
-  await app.select("実装の同時実行");
+it("API エラーでも欄を書いたままにして再送できる", async () => {
+  const app = await setup([first], "/settings", "名前を変更できませんでした");
+  await app.select("名前");
   await app.press("Enter");
-  const input = await screen.findByRole("textbox", { name: "実装の同時実行" });
-  expect(input).toHaveValue("5");
-  await app.writeField("実装の同時実行", "21");
-  expect(app.notify).toHaveBeenCalledWith(
-    expect.stringMatching(/^実装の同時実行に書ける値:/),
-    "error",
-  );
-  expect(input).toHaveValue("21");
-  expect(app.writes()).toEqual([]);
-  await app.writeField("実装の同時実行", "3");
+  await app.writeField("名前", "testing");
   expect(app.writes()).toEqual([
-    { method: "PATCH", path: "/api/projects/p1", body: { implConcurrency: 3 } },
+    { method: "PATCH", path: "/api/projects/p1", body: { name: "testing" } },
   ]);
-  expect(app.notify).toHaveBeenLastCalledWith("同時実行数を変更できませんでした", "error");
-  expect(screen.getByRole("textbox", { name: "実装の同時実行" })).toHaveValue("3");
+  expect(app.notify).toHaveBeenLastCalledWith("名前を変更できませんでした", "error");
+  expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("testing");
+  await app.writeField("名前", "testing2");
+  expect(app.writes()).toEqual([
+    { method: "PATCH", path: "/api/projects/p1", body: { name: "testing" } },
+    { method: "PATCH", path: "/api/projects/p1", body: { name: "testing2" } },
+  ]);
 });
 
-it("設計順に値と操作を並べ、パスとフローの状態行を編集しない", async () => {
+it("設計順に値と操作を並べ、パスと読み取り専用の値を編集しない", async () => {
   const app = await setup();
   await app.select("このプロジェクトの登録を解除する");
   expect(app.rows().map((row) => row.firstElementChild?.textContent)).toEqual([
@@ -621,22 +519,15 @@ it("設計順に値と操作を並べ、パスとフローの状態行を編集�
     "API プロバイダー",
     "モデル",
     "許可の扱い",
-    "このプロジェクト",
-    "自動で処理する段階",
-    "実装の同時実行",
-    "設計書の反映のしかた",
-    "merge",
     "名前",
     "ワークスペース",
     "パス",
-    "GitHub を使う",
     "既定ブランチ",
-    "GitHub の issue を下書きとして取り込む",
     "利用量を見る",
     "プロジェクトを登録する",
     "このプロジェクトの登録を解除する",
   ]);
-  for (const text of [first.path, "動作中", "Anthropic"]) {
+  for (const text of [first.path, "Anthropic"]) {
     const value = screen.getByText(text);
     expect(value.closest("button,input")).toBeNull();
     fireEvent.click(value);
@@ -803,64 +694,19 @@ it("（US-001）登録の入力欄で Git のリポジトリの候補を ↓ で
   });
 });
 
-it("全体の一時停止と再開をコマンドで保存し、設定を読み直して表示する", async () => {
+it("プロジェクトの配信で、そのプロジェクトの設定を読み直す", async () => {
   const app = await setup();
-  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
-  await act(async () => app.controller.command(":pause"));
-  expect(await screen.findByText("停止中")).toBeVisible();
-  expect(app.buffer()).toHaveTextContent("再開する");
-  await act(async () => app.controller.command(":flow-resume"));
-  expect(await screen.findByText("動作中")).toBeVisible();
-  expect(app.buffer()).toHaveTextContent("一時停止する");
-  expect(app.notify.mock.calls).toEqual([]);
-  await act(async () => app.externalFlowChange(true));
-  expect(await screen.findByText("停止中")).toBeVisible();
-  expect(app.buffer()).toHaveTextContent("再開する");
-  expect(app.writes()).toEqual([
-    { path: "/api/settings/flow-paused", method: "PUT", body: { paused: true } },
-    { path: "/api/settings/flow-paused", method: "PUT", body: { paused: false } },
-  ]);
-});
-
-it("全体の一時停止後の読み直しを配信が引き継いだら、最新の失敗だけを一度知らせる", async () => {
-  const app = await setup();
-  let failSaveRead!: (error: Error) => void;
-  app.load
-    .mockReturnValueOnce(new Promise<Settings>((_, reject) => (failSaveRead = reject)))
-    .mockRejectedValueOnce(new Error("最新の設定を取得できません"));
-
-  await act(async () => {
-    void app.controller.command(":pause");
-  });
-  await act(async () => app.externalFlowChange(true));
-  await act(async () => failSaveRead(new Error("古い読み直しの失敗")));
-
-  expect(app.writes()).toEqual([
-    { path: "/api/settings/flow-paused", method: "PUT", body: { paused: true } },
-  ]);
-  expect(app.notify).toHaveBeenCalledExactlyOnceWith("最新の設定を取得できません", "error");
-});
-
-it("プロジェクトの操作で一時停止し、そのプロジェクトの配信だけで設定を読み直す", async () => {
-  const app = await setup();
-  await app.select("一時停止する");
-  await app.press("Enter");
-  await app.select("再開する");
-  expect(app.writes()).toEqual([
-    { path: "/api/projects/p1", method: "PATCH", body: { flowPaused: true } },
-  ]);
-  app.details.set(first.id, { ...first, model: "sonnet", flowPaused: true, settingsRevision: 2 });
+  app.details.set(first.id, { ...first, model: "sonnet", settingsRevision: 2 });
   const reads = app.fetcher.mock.calls.length;
   await act(async () => app.inboxChanged(["unrelated"]));
   expect(app.fetcher.mock.calls.length).toBe(reads);
   await act(async () => app.inboxChanged([first.id]));
-  await app.select("モデル");
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "モデル" })).toHaveTextContent("sonnet"),
   );
 });
 
-it("名前の指定、現在の会話、ツリーに無い issue から設定を開き、取り込みと利用量へ移る", async () => {
+it("名前の指定と現在の会話から設定を開き、利用量へ移る", async () => {
   const app = await setup([first, second], "/settings?project=p2");
   expect(await screen.findByRole("tab", { name: "web", selected: true })).toBeVisible();
   await act(async () => app.controller.command(":set shop-api"));
@@ -868,13 +714,6 @@ it("名前の指定、現在の会話、ツリーに無い issue から設定を
   app.controller.options.url = "/conversations/c2";
   await act(async () => app.controller.command(":set"));
   expect(app.navigate).toHaveBeenLastCalledWith("/settings?project=p2");
-  app.controller.options.url = "/issues/closed-issue";
-  app.navigate.mockClear();
-  await act(async () => app.controller.command(":set"));
-  expect(app.navigate).toHaveBeenLastCalledWith("/settings?project=p2");
-  await app.select("GitHub の issue を下書きとして取り込む");
-  await app.press("Enter");
-  expect(app.navigate).toHaveBeenLastCalledWith("/projects/p2/import");
   await app.select("利用量を見る");
   await app.press("Enter");
   expect(app.navigate).toHaveBeenLastCalledWith("/usage");
@@ -1041,32 +880,6 @@ it("切断中に設定を開き直すと、選んだプロジェクトの最後�
   expect(screen.getByRole("alert").textContent).toBe("設定を取得できません");
   expect(screen.getByText("shop-api", { exact: true, selector: "button" })).toBeVisible();
   expect(screen.queryByText("web", { exact: true, selector: "button" })).toBeNull();
-});
-
-it("設定を離れてから一時停止の保存が完了しても、切断中に開き直すと停止中のプロジェクトを再開できる", async () => {
-  const url = "/settings?project=p1";
-  const navigation = createNavigation(parseRoute(url), () => {});
-  const saved = deferredResponse();
-  const readProject = vi.fn(async (project: ProjectSettings) => Response.json(project));
-  const app = await setup([first], url, undefined, {
-    navigation,
-    readProject,
-    saveSettings: () => saved.promise,
-  });
-  await app.select("一時停止する");
-  await app.press("Enter");
-  await act(async () => navigation.navigate("/help"));
-  readProject.mockRejectedValue(new Error("プロジェクトを取得できません"));
-  await act(async () => saved.resolve(Response.json(app.details.get(first.id))));
-  app.load.mockRejectedValueOnce(new Error("設定を取得できません"));
-  await act(async () => navigation.navigate(url));
-
-  expect(app.notify.mock.calls).toEqual([]);
-  expect(screen.getByRole("alert").textContent).toBe("設定を取得できません");
-  expect(app.rows().map((row) => row.textContent)).toEqual(
-    expect.arrayContaining(["このプロジェクト  停止中再開する"]),
-  );
-  expect(screen.getByText("再開する")).toBeVisible();
 });
 
 it("別画面で配信の取得結果を受け取ってから切断したら、開き直した設定には新しい許可の扱いが残る", async () => {
@@ -2033,15 +1846,13 @@ it("所属の Ctrl+a の確定前に他の画面へ移ったら保存後もそ�
   expect(app.navigate.mock.calls.at(-1)).toEqual(["/help"]);
 });
 
-it("設定の検索で両タブの自動フローが並び、編集と検索の取り消しは元の操作先に戻る", async () => {
+it("設定の検索で一致する欄へ移り、編集と検索の取り消しは元の操作先に戻る", async () => {
   const app = await setup([first], "/settings?project=p1");
   const original = await screen.findByRole("button", { name: "エージェント" });
   expect(original).toHaveFocus();
   fireEvent.keyDown(original, { key: "/" });
   const search = screen.getByRole("textbox", { name: "設定を検索" });
   expect(search).toHaveFocus();
-  fireEvent.change(search, { target: { value: "自動フロー" } });
-  expect(screen.getAllByText("一時停止する")).toHaveLength(2);
   fireEvent.change(search, { target: { value: "名前" } });
   fireEvent.keyDown(search, { key: "Enter" });
   const edit = screen.getByRole("button", { name: "名前" });
@@ -2058,50 +1869,6 @@ it("設定の検索で両タブの自動フローが並び、編集と検索の�
   fireEvent.keyDown(screen.getByRole("button", { name: "名前" }), { key: "Escape" });
   expect(search).toHaveValue("");
   expect(screen.getByRole("button", { name: "エージェント" })).toHaveFocus();
-});
-
-it("実装の同時実行は連打しても20件を超えず、最後に増やしてから500ミリ秒で一度だけ送る", async () => {
-  const app = await setup([{ ...first, implConcurrency: 17 }]);
-  await app.select("実装の同時実行");
-  const count = screen.getByRole("button", { name: "実装の同時実行" });
-  vi.useFakeTimers();
-  try {
-    await app.press("<C-a>");
-    await act(async () => vi.advanceTimersByTimeAsync(100));
-    await app.press("<C-a>");
-    await app.press("<C-a>");
-    expect(count.textContent).toBe("20");
-    await app.press("<C-a>");
-    expect(count.textContent).toBe("20");
-    await act(async () => vi.advanceTimersByTimeAsync(499));
-    expect(app.writes()).toEqual([]);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(app.writes()).toEqual([
-      { method: "PATCH", path: "/api/projects/p1", body: { implConcurrency: 20 } },
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it.each([
-  ["j", "1 件増やす"],
-  ["ArrowLeft", "リポジトリ"],
-])("件数を増やした直後に %s で離れるとその場で一度だけ保存する", async (key, next) => {
-  const app = await setup();
-  await app.select("実装の同時実行");
-  vi.useFakeTimers();
-  try {
-    await app.press("<C-a>");
-    await app.press(key);
-    expect(screen.getByRole("button", { name: next })).toHaveFocus();
-    const patch = [{ method: "PATCH", path: "/api/projects/p1", body: { implConcurrency: 6 } }];
-    expect(app.writes()).toEqual(patch);
-    await act(async () => vi.advanceTimersByTimeAsync(500));
-    expect(app.writes()).toEqual(patch);
-  } finally {
-    vi.useRealTimers();
-  }
 });
 
 it("別タブの検索結果で選択肢を増やして Esc を押すと、元のタブへ戻る前に保存する", async () => {
@@ -2177,17 +1944,15 @@ it("プロジェクト指定なしで先頭の読み込みに失敗しても全�
   expect(screen.getByRole("button", { name: "エージェント" })).toBeVisible();
 });
 
-it("登録順で2番目のプロジェクトは、増減ボタンを検索してもツリーと同じ紫の印を保つ", async () => {
+it("登録順で2番目のプロジェクトは、欄を検索してもツリーと同じ紫の印を保つ", async () => {
   const app = await setup([first, second], "/settings?project=p2");
   await app.press("/");
   const input = screen.getByRole("textbox", { name: "設定を検索" });
-  for (const name of ["1 件増やす", "1 件減らす"]) {
-    fireEvent.change(input, { target: { value: name } });
-    expect(screen.getByRole("button", { name })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "web" }).querySelector("span")).toHaveStyle({
-      backgroundColor: "#7c3aed",
-    });
-  }
+  fireEvent.change(input, { target: { value: "名前" } });
+  expect(screen.getByRole("button", { name: "名前" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "web" }).querySelector("span")).toHaveStyle({
+    backgroundColor: "#7c3aed",
+  });
 });
 
 it("名前の保存中でも全体の更新を選べて、遅い応答はリポジトリの編集を終わらせない", async () => {

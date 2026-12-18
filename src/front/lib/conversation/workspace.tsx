@@ -82,17 +82,11 @@ export function createConversationWorkspace(
   const sessions = new Map<string, ConversationSession>();
   const loadedSessions = new WeakSet<ConversationSession>();
   const active = new Map<ConversationSession, () => void>();
-  const reviewDrafts = new Set<ConversationSession>();
-  let stopReviewDraftFeed: (() => void) | undefined;
   const rightTimelines = new Set<ConversationSession>();
   let visible = true;
   const threadReads = new Set<ShownRead>();
   let currentSession: ConversationSession | null = null;
-  let issueSession: ConversationSession | null = null;
   const statusListeners = new Set<() => void>();
-  const statusChanged = () => statusListeners.forEach((listener) => listener());
-  let currentIssueMonitor: WorkMonitor | undefined;
-  const issueMonitors = new WeakMap<ConversationSession, WorkMonitor>();
   let resolvedFile: { opening: number; id: string; available: boolean } | undefined;
   const releaseUnavailableFileFocus = () => {
     if (resolvedFile?.opening !== controller.screenOpening()) return;
@@ -104,10 +98,6 @@ export function createConversationWorkspace(
     )
       controller.focusMainFromRight();
   };
-  const draftChanged = (message?: ServerMessage) =>
-    !message ||
-    (message.type === "changed" &&
-      (!message.payload.parts || message.payload.parts.includes("draft")));
   const reload = (topic: string) => {
     if (topic === "app") {
       settingsChanged?.();
@@ -125,7 +115,7 @@ export function createConversationWorkspace(
     schedule: (callback, ms) => env.schedule(callback, ms),
     unavailable: (value) => {
       if (!value) fileRealtime?.connected();
-      for (const session of new Set([...active.keys(), ...rightTimelines, ...reviewDrafts]))
+      for (const session of new Set([...active.keys(), ...rightTimelines]))
         session.connection(!value);
       if (!value) {
         for (const session of active.keys()) session.expectReplay(socketOpened);
@@ -209,9 +199,7 @@ export function createConversationWorkspace(
     mainSession: () => {
       const route = parseRoute(controller.options.url ?? "/");
       if (!currentSession || !active.has(currentSession) || !route.id) return undefined;
-      const shown =
-        route.kind === "issue" ||
-        (route.kind === "conversation" && !route.view && currentSession.id === route.id);
+      const shown = route.kind === "conversation" && !route.view && currentSession.id === route.id;
       return shown ? { session: currentSession, parent: route.id } : undefined;
     },
     follow: (session) => (active.has(session) ? () => {} : subscribe(session)),
@@ -333,48 +321,6 @@ export function createConversationWorkspace(
     await session.load(current);
     return session;
   };
-  const issueMonitor = (session: ConversationSession, id: string) => {
-    if (!progress) return undefined;
-    const found = issueMonitors.get(session);
-    if (found?.target.id === id) return found;
-    const monitor = new WorkMonitor(
-      session,
-      { ...progress, now: () => env.now(), schedule: (fn, ms) => env.schedule(fn, ms) },
-      { kind: "issue", id },
-    );
-    issueMonitors.set(session, monitor);
-    return monitor;
-  };
-  const subscribeIssueConversation = (session: ConversationSession, monitor?: WorkMonitor) => {
-    currentSession = session;
-    issueSession = session;
-    currentIssueMonitor = monitor;
-    const conversation = session.snapshot().data?.conversation;
-    const leaveStock = conversation?.issueId
-      ? stock?.enterIssue(conversation, conversation.issueId)
-      : undefined;
-    if (!leaveStock) stock?.leave();
-    const stop = subscribe(session);
-    controller.update({});
-    return () => {
-      stop();
-      leaveStock?.();
-      if (issueSession === session) {
-        issueSession = null;
-        statusChanged();
-      }
-      if (monitor && currentIssueMonitor === monitor) {
-        currentIssueMonitor = undefined;
-        controller.update({});
-      }
-      queueMicrotask(() => {
-        if (active.has(session)) return;
-        session.recap?.leave();
-        session.collapseResults();
-        if (currentSession === session) currentSession = null;
-      });
-    };
-  };
   const subscribeTimeline = (monitor: WorkMonitor) => {
     const id = monitor.conversationId;
     const session = sessions.get(id);
@@ -422,7 +368,6 @@ export function createConversationWorkspace(
     session.subscribe(() => {
       const stored = storedConversation(id);
       if (stored) stock?.updateDestination(id, stored);
-      statusChanged();
     });
     sessions.set(id, session);
     return session;
@@ -587,11 +532,9 @@ export function createConversationWorkspace(
     }
   };
   const shownSession = (route: Route) =>
-    route.kind === "issue"
-      ? issueSession
-      : route.kind === "conversation" && !route.view && currentSession?.id === route.id
-        ? currentSession
-        : null;
+    route.kind === "conversation" && !route.view && currentSession?.id === route.id
+      ? currentSession
+      : null;
   const statusLine = {
     subscribe(this: void, listener: () => void) {
       statusListeners.add(listener);
@@ -611,7 +554,7 @@ export function createConversationWorkspace(
     snapshot() {
       const route = parseRoute(controller.options.url ?? "/");
       const session = shownSession(route);
-      const monitor = route.kind === "issue" ? currentIssueMonitor : session?.monitor;
+      const monitor = session?.monitor;
       if (!session || !monitor) shownWork = null;
       else if (shownWork?.session !== session || shownWork.monitor !== monitor)
         shownWork = { session, monitor };
@@ -624,61 +567,8 @@ export function createConversationWorkspace(
     working,
     loadScreen,
     loadConversation,
-    enterIssueStock: stock?.enterIssue,
     stockSession: stock?.session,
     stopConversation: api.stop,
-    issueMonitor,
-    subscribeIssueConversation,
-    reviewStock: stock,
-    watchReviewDraft(this: void, id: string, current: () => boolean) {
-      const session = sessionFor(id);
-      return subscribeChanges(`conversation:${id}`, (message) => {
-        if (!current() || active.has(session) || !draftChanged(message)) return;
-        void session.refresh(false, current).catch(() => {});
-      });
-    },
-    trackReviewDraft(this: void, session: ConversationSession) {
-      if (!reviewDrafts.has(session)) {
-        reviewDrafts.add(session);
-        if (!active.has(session) && !rightTimelines.has(session)) session.connection(connected());
-      }
-      const { promptId } = controller.snapshot();
-      const opening = controller.screenOpening();
-      let watching = true;
-      const current = () => {
-        const state = controller.snapshot();
-        return (
-          watching &&
-          opening === controller.screenOpening() &&
-          state.promptId === promptId &&
-          state.prompt?.scope === session.id
-        );
-      };
-      if (!current()) return;
-      stopReviewDraftFeed?.();
-      const unsubscribe = subscribeChanges(`conversation:${session.id}`, (message) => {
-        if (!current() || active.has(session) || !draftChanged(message)) return;
-        void session.refresh(false, current).catch((error: unknown) => {
-          if (current())
-            controller.notify(
-              error instanceof Error ? error.message : "書きかけを取得できませんでした",
-              "error",
-            );
-        });
-      });
-      const stopWatching = controller.subscribe(() => {
-        if (!current()) stop();
-      });
-      const stop = () => {
-        if (!watching) return;
-        watching = false;
-        stopWatching();
-        unsubscribe();
-        if (stopReviewDraftFeed === stop) stopReviewDraftFeed = undefined;
-      };
-      stopReviewDraftFeed = stop;
-      return stop;
-    },
     connection,
     renderRight: (view: RightView) => {
       const stockPanel = stock?.right(view);
@@ -689,17 +579,6 @@ export function createConversationWorkspace(
         return files?.tree(view) ?? null;
       if (isTimelineView(view.view)) {
         const route = parseRoute(controller.options.url ?? "/");
-        if (route.kind === "issue") {
-          const monitor = currentIssueMonitor;
-          return monitor && route.id === view.target && monitor.target.id === view.target ? (
-            <MonitorPane
-              key={monitor.conversationId}
-              monitor={monitor}
-              view={view.view}
-              subscribe={subscribeTimeline}
-            />
-          ) : null;
-        }
         if (
           route.kind !== "conversation" ||
           route.id !== view.target ||
@@ -746,19 +625,13 @@ export function createConversationWorkspace(
             run: () => {
               const route = parseRoute(controller.options.url ?? "/");
               if (
-                currentIssueMonitor &&
-                route.kind === "issue" &&
-                route.id === currentIssueMonitor.target.id
-              )
-                currentIssueMonitor.open();
-              else if (
                 currentSession?.monitor &&
                 route.kind === "conversation" &&
                 route.id === currentSession.id &&
                 !route.view
               )
                 currentSession.monitor.open();
-              else controller.notify("会話か issue を開くと、タイムラインを使えます。", "error");
+              else controller.notify("会話を開くと、タイムラインを使えます。", "error");
             },
           })
         : undefined;
@@ -792,7 +665,6 @@ export function createConversationWorkspace(
         stopFiles?.();
         stopStock?.();
         stopSubagents();
-        stopReviewDraftFeed?.();
         routing.stop();
       };
     },

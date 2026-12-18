@@ -38,7 +38,6 @@ const snapshot: Snapshot = {
     projectName: "project",
     title: "予約 API",
     kind: "chat",
-    issueId: null,
     agent: "claude",
     apiProvider: null,
     parentConversationId: null,
@@ -452,8 +451,8 @@ const navigationRecords: Event[] = [
     type: "tool_use",
     payload: {
       tool_use_id: "tool",
-      name: "mcp__sukuna__issue_create",
-      input: {},
+      name: "Read",
+      input: { file_path: "/project/a.ts" },
       parent_tool_use_id: null,
     },
   },
@@ -463,10 +462,10 @@ const navigationRecords: Event[] = [
     type: "tool_result",
     payload: {
       tool_use_id: "tool",
-      content: '{"issue":{"number":42}}',
+      content: "結果",
       is_error: false,
       truncated: false,
-      bytes: 23,
+      bytes: 6,
     },
   },
   {
@@ -534,8 +533,8 @@ it.each(["idle", "working"] as const)(
     await act(() => controller.navigate(url));
     await screen.findByText("最後の行", { exact: true });
     await openToolGroups();
-    await openLine("● issue_create()");
-    expect(controller.options.url).toBe("/issues/42");
+    await openLine("● Read(a.ts)");
+    expect(controller.options.url).toBe("/conversations/c1/file?path=a.ts&line=1");
     const tree = lineView(screen.getByRole("region", { name: "sukuna" }));
     act(() => tree.focus());
     await act(async () => key(tree, "o", { ctrlKey: true }));
@@ -546,12 +545,12 @@ it.each(["idle", "working"] as const)(
     await screen.findByText("最後の行", { exact: true });
     await flush();
     expect(main().hasFocus).toBe(true);
-    expect(controller.currentLine()?.text).toBe("● issue_create()");
+    expect(controller.currentLine()?.text).toBe("● Read(a.ts)");
 
     fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
     await flush();
-    expect(controller.currentLine()?.text).toBe("● issue_create()");
+    expect(controller.currentLine()?.text).toBe("● Read(a.ts)");
   },
   navigationTestTimeout,
 );
@@ -664,8 +663,8 @@ it.each([
       await enterInboxRow();
       await screen.findByText("最後の行", { exact: true });
       await openToolGroups();
-      await openLine("● issue_create()");
-      expect(path()).toBe("/issues/42");
+      await openLine("● Read(a.ts)");
+      expect(path()).toBe("/conversations/c1/file?path=a.ts&line=1");
       await screen.findByRole("alert");
       const tree = within(screen.getByRole("region", { name: "sukuna" })).getByRole("button", {
         name: "一覧",
@@ -711,7 +710,7 @@ it.each([
           });
           expect(path()).toBe(expectedPath);
         };
-        await traverse("back", "/issues/42");
+        await traverse("back", "/conversations/c1/file?path=a.ts&line=1");
         await traverse("forward", url);
       }
 

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { issueToolSchemas } from "../issue/schema";
 
 export const askDeveloperInput = {
   questions: z
@@ -23,14 +22,6 @@ export function toolQuestionTexts(use: Omit<QuestionToolUse, "tool_use_id">): st
   if (use.name === "mcp__sukuna__ask_developer") {
     const parsed = askDeveloperSchema.safeParse(use.input);
     return parsed.success ? parsed.data.questions.map(({ text }) => text) : null;
-  }
-  if (use.name === "mcp__sukuna__report_needs_human") {
-    const parsed = issueToolSchemas.report_needs_human.safeParse(use.input);
-    return parsed.success
-      ? parsed.data.questions.map(({ text, options }) =>
-          options?.length ? [text, "", ...options.map((option) => `- ${option}`)].join("\n") : text,
-        )
-      : null;
   }
   return null;
 }

@@ -12,7 +12,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import {
@@ -22,31 +21,16 @@ import {
   type WorktreeError,
   type WorktreeGitPort,
 } from "../server/modules/workspace/domain/worktree-ports";
-import type {
-  DesignComposition,
-  DesignGit,
-  DesignReflection,
-} from "../runner/modules/flow/domain/design-ports";
-import type { ImplementationGit } from "../runner/modules/flow/domain/impl-ports";
 import type { ImprovementGit } from "../runner/modules/flow/domain/improvement-git-port";
 import type { RunnerGitPorts } from "../runner/modules/flow/adapter/runner-git";
 import type { ProjectGit } from "../server/modules/workspace/domain/project-settings";
 import type { LifecycleDependencies } from "../server/modules/conversation/domain/lifecycle";
-import type { DesignDependencies } from "../server/modules/flow/domain/design-ports";
-import type { PrGitPort } from "../server/modules/flow/domain/pr-ports";
 import { limitClosingItems } from "../server/modules/conversation/domain/closing-summary";
-import { createOwnedImplementationCleanup } from "../runner/modules/workspace/adapter/owned-cleanup";
-import {
-  physicalDirectory,
-  worktreeGitDirectory,
-  worktreeRegistration,
-} from "../shared/workspace/git-registration";
 import { acquireRecordedGitLock, type LockObserver } from "../shared/workspace/recorded-lock";
-import { designStale, type DesignFile, type DesignReflectionPlan } from "../shared/api/design";
+import { physicalDirectory } from "../shared/workspace/git-registration";
 import { diffLines, mergeLines } from "./line-merge";
 
 const GITLINK = "\0gitlink ";
-export const gitlink = (sha: string) => `${GITLINK}${sha}`;
 
 export type FakeCommit = {
   sha: string;
@@ -87,15 +71,6 @@ function failed(message: string, code: WorktreeError["code"] = "worktree_failed"
   return { code, message };
 }
 
-const sameIdentity = { message: "記録した worktree の同一性を確認できませんでした" };
-const changedTarget = {
-  message: "既定ブランチか origin が変わりました。反映先を確認してから、もう一度承認してください",
-};
-const changedCheckout = {
-  message:
-    "既定ブランチの先端か作業場所が変わりました。状態を確認してから、もう一度承認してください",
-};
-
 export class FakeGit {
   readonly calls: FakeGitCall[] = [];
   readonly commits = new Map<string, FakeCommit>();
@@ -108,7 +83,6 @@ export class FakeGit {
   private failures: Failure[] = [];
   private anyBefore: ((method: string, args: unknown[]) => void | Promise<void>) | undefined;
   private anyAfter: ((method: string, args: unknown[]) => void | Promise<void>) | undefined;
-  private prHeads = new Map<string, { state: string; head: string }>();
   private ignored = new Map<string, string[]>();
   private heldRefs = new Set<string>();
   private sequence = 0;
@@ -483,10 +457,6 @@ export class FakeGit {
     return this.filesAt(this.repository(repositoryPath), revision)?.[path] ?? null;
   }
 
-  scriptPrHead(url: string, state: string, head: string): void {
-    this.prHeads.set(url, { state, head });
-  }
-
   scriptIgnored(repositoryPath: string, paths: string[]): void {
     this.ignored.set(repositoryPath, paths);
   }
@@ -530,7 +500,7 @@ export class FakeGit {
         if (!repository) return err(failed("fatal: not a git repository"));
         return ok(this.listTrees(repository));
       },
-      status: async (project, worktree) => {
+      status: async (project, worktree, mergedPrHeads) => {
         const tree = this.liveTree(worktree.path);
         const present = existsSync(worktree.path);
         const head = present && tree ? this.headOf(tree) : worktree.head;
@@ -539,7 +509,7 @@ export class FakeGit {
         return ok({
           uncommittedCount: present && tree ? tree.uncommitted.length : 0,
           uncommittedSample: present && tree ? tree.uncommitted.slice(0, 5) : [],
-          unpushedCount: this.unpushed(repository, project.defaultBranch, head),
+          unpushedCount: this.unpushed(repository, project.defaultBranch, head, mergedPrHeads),
           missing: !present,
           head,
           branch: present && tree ? tree.branch : worktree.branch,
@@ -590,10 +560,10 @@ export class FakeGit {
         if (!repository) return err(failed("fatal: not a git repository"));
         return ok(repository.branches.get(branch) ?? null);
       },
-      unpushedAt: async (project, tip) => {
+      unpushedAt: async (project, tip, mergedPrHeads = []) => {
         const repository = this.repositoryAt(project.path);
         if (!repository) return err(failed("fatal: not a git repository"));
-        return ok(this.unpushed(repository, project.defaultBranch, tip));
+        return ok(this.unpushed(repository, project.defaultBranch, tip, mergedPrHeads));
       },
       deleteBranch: async (cwd, branch, tip) => {
         const repository = this.repositoryAt(cwd);
@@ -642,13 +612,6 @@ export class FakeGit {
         if (!held) return err(WORKTREE_CHANGED);
         return ok({ release: async () => held.release(), files: held.files });
       },
-      mergedPrHeads: async (_cwd, urls) =>
-        urls.flatMap((url) => {
-          const scripted = this.prHeads.get(url);
-          if (!scripted) throw new Error(`台本に無い PR の照合です: ${url}`);
-          return scripted.state === "MERGED" ? [scripted.head] : [];
-        }),
-      keepDesignHead: async (cwd, issueId, head) => this.keepDesignHead(cwd, issueId, head),
       commonDir: async (cwd) => {
         const repository = this.repositoryAt(cwd);
         return repository
@@ -678,9 +641,9 @@ export class FakeGit {
           });
         return ok({ path: tree.path, repositoryPath: tree.repository.path });
       },
-      defaultBranch: async (cwd, usesGithub) => {
+      defaultBranch: async (cwd) => {
         const repository = this.repository(cwd);
-        if (usesGithub && repository.remoteHead && repository.remoteRefs.has(repository.remoteHead))
+        if (repository.remoteHead && repository.remoteRefs.has(repository.remoteHead))
           return ok(repository.remoteHead);
         const branch = this.trees.get(repository.path)?.branch;
         return branch
@@ -690,14 +653,13 @@ export class FakeGit {
               message: "既定ブランチが見つかりません。リポジトリ本体でブランチを開いてください。",
             });
       },
-      hasBranch: async (cwd, branch, usesGithub) => {
+      hasBranch: async (cwd, branch) => {
         const repository = this.repository(cwd);
         return (
           branch !== "HEAD" &&
-          (repository.branches.has(branch) || (usesGithub && repository.remoteRefs.has(branch)))
+          (repository.branches.has(branch) || repository.remoteRefs.has(branch))
         );
       },
-      origin: async (cwd) => this.repository(cwd).remote?.url ?? null,
     });
   }
 
@@ -728,75 +690,15 @@ export class FakeGit {
     };
   }
 
-  serverDesignPort(): DesignDependencies["git"] {
-    return this.instrument<DesignDependencies["git"]>(
-      {
-        diff: async (cwd, base, head) => {
-          const repository = this.repositoryAt(cwd);
-          const before = repository && this.filesAt(repository, base);
-          const after = repository && this.filesAt(repository, head);
-          if (!before || !after) return null;
-          return this.designFiles(before, after);
-        },
-        head: async (cwd, branch) => this.repositoryAt(cwd)?.branches.get(branch) ?? null,
-      },
-      "server.",
-    );
-  }
-
-  prPort(): PrGitPort {
-    return this.instrument<PrGitPort>(
-      {
-        read: async (cwd, branch, baseBranch) => {
-          const repository = this.repositoryAt(cwd);
-          const head = repository?.branches.get(branch);
-          if (!repository || !head)
-            return err({
-              code: "conflict",
-              message: "実装のブランチが見つかりません。読み直してください。",
-            });
-          const base = repository.branches.get(baseBranch);
-          const fork = base ? this.mergeBases(base, head)[0] : undefined;
-          if (!fork)
-            return err({
-              code: "internal",
-              message: "実装のブランチの差分を取得できませんでした。git の状態を確かめてください。",
-            });
-          const files = this.designFiles(
-            this.commits.get(fork)!.files,
-            this.commits.get(head)!.files,
-          ).map((file) => {
-            const lines = file.hunks.flatMap((hunk) => hunk.lines);
-            return {
-              path: file.path,
-              status: file.status,
-              binary: file.binary,
-              additions: lines.filter((line) => line.kind === "add").length,
-              deletions: lines.filter((line) => line.kind === "del").length,
-              hunks: file.hunks.map(({ lines: rows, ...range }) => ({
-                ...range,
-                lines: rows.map(
-                  (row) =>
-                    `${row.kind === "add" ? "+" : row.kind === "del" ? "-" : " "}${row.text}`,
-                ),
-              })),
-            };
-          });
-          return ok({ branch, baseBranch, headSha: head, files });
-        },
-      },
-      "pr.",
-    );
-  }
-
   runnerPorts(): RunnerGitPorts {
-    const workspace = this.worktreePort();
-    return {
-      workspace,
-      design: this.designPort(),
-      implementation: this.implementationPort(),
-      improvement: this.improvementPort(),
-    };
+    return { workspace: this.worktreePort(), improvement: this.improvementPort() };
+  }
+
+  diffFiles(cwd: string, base: string, head: string) {
+    const repository = this.repositoryAt(cwd);
+    const before = repository && this.filesAt(repository, base);
+    const after = repository && this.filesAt(repository, head);
+    return before && after ? this.designFiles(before, after) : null;
   }
 
   improvementPort(): ImprovementGit {
@@ -952,364 +854,6 @@ export class FakeGit {
     );
   }
 
-  runnerDesignGit(): Pick<DesignGit, "head"> {
-    const port = this.designPort();
-    return { head: (cwd, ref) => port.head(cwd, ref) };
-  }
-
-  designPort(): DesignGit {
-    const resolveAt = (cwd: string, ref: string) => {
-      const name = ref.replace(/\^\{commit\}$/, "");
-      const repository = this.repositoryAt(cwd);
-      const sha = repository && this.resolve(repository, name);
-      return sha ? ok(sha) : err({ message: `fatal: Needed a single revision: ${name}` });
-    };
-    const pushRemote = (cwd: string): Result<string, { message: string }> => {
-      const url = this.repositoryAt(cwd)?.remote?.url;
-      return url ? ok(url) : err({ message: "error: No such remote 'origin'" });
-    };
-    const stillApproved = (tree: { path: string; branch: string }, approved: string) => {
-      const current = this.liveTree(tree.path);
-      return (
-        !!current &&
-        current.branch === tree.branch &&
-        current.repository.branches.get(tree.branch) === approved
-      );
-    };
-    const applied = (
-      tip: string,
-      approved: string,
-      scope: Pick<DesignReflectionPlan, "targetRef" | "remoteKey">,
-      plan?: DesignReflectionPlan,
-    ): Result<boolean, { message: string }> => {
-      if (plan && (scope.targetRef !== plan.targetRef || scope.remoteKey !== plan.remoteKey))
-        return err(changedTarget);
-      if (plan && this.commits.has(plan.commit) && this.ancestors(tip).has(plan.commit))
-        return ok(true);
-      return ok(this.ancestors(tip).has(approved));
-    };
-    const prepare = (
-      oldHead: string,
-      base: string,
-      approved: string,
-      rewrite: boolean,
-    ): Result<{ commit: string } | { conflicts: string[] }, { message: string }> => {
-      if (oldHead === base && !rewrite) return ok({ commit: approved });
-      const composed = this.compose(base, oldHead, approved);
-      if (composed.conflicts.length) return ok({ conflicts: composed.conflicts });
-      if (this.snapshotId(this.commits.get(oldHead)!.files) === composed.tree)
-        return err({
-          message:
-            "既定ブランチに同じ内容があります。承認した版の反映を確認できないため、状態を確認してください",
-        });
-      return ok({
-        commit: this.createCommit(
-          [oldHead],
-          "Reflect approved design",
-          this.snapshots.get(composed.tree)!,
-        ),
-      });
-    };
-    const reflect: DesignGit["reflect"] = async (project, tree, approved, recovery) => {
-      const repository = this.repository(project.path);
-      const rewrite = approved.rewrite === true;
-      const target = `refs/heads/${project.defaultBranch}`;
-      if (project.usesGithub) {
-        const remote = pushRemote(tree.path);
-        if (remote.isErr()) return err(remote.error);
-        const scope = {
-          targetRef: target,
-          remoteKey: createHash("sha256").update(remote.value).digest("hex"),
-        };
-        const current = repository.remote!.branches.get(project.defaultBranch);
-        if (!current)
-          return err({
-            message: `GitHub から既定ブランチを取得できませんでした: fatal: couldn't find remote ref ${target}。時間をおいて、もう一度承認してください`,
-          });
-        const present = applied(current, approved.headCommit, scope, recovery.plan);
-        if (present.isErr()) return err(present.error);
-        if (present.value) return ok({ kind: "reflected", commit: current });
-        if (!stillApproved(tree, approved.headCommit)) return err({ message: designStale.message });
-        const prepared = prepare(current, approved.baseCommit, approved.headCommit, rewrite);
-        if (prepared.isErr()) return err(prepared.error);
-        if ("conflicts" in prepared.value)
-          return ok({
-            kind: "conflict",
-            paths: prepared.value.conflicts,
-            targetCommit: current,
-          } satisfies DesignReflection);
-        const commit = prepared.value.commit;
-        if (!stillApproved(tree, approved.headCommit)) return err({ message: designStale.message });
-        if (!recovery.savePlan({ ...scope, commit })) return err({ message: designStale.message });
-        repository.remote!.branches.set(project.defaultBranch, commit);
-        return ok({ kind: "reflected", commit });
-      }
-      const current = repository.branches.get(project.defaultBranch);
-      if (!current) return err({ message: `fatal: Needed a single revision: ${target}` });
-      const scope = { targetRef: target, remoteKey: null };
-      const present = applied(current, approved.headCommit, scope, recovery.plan);
-      if (present.isErr()) return err(present.error);
-      if (present.value)
-        return this.refLockedAt(repository, project.defaultBranch)
-          ? err(changedTarget)
-          : ok({ kind: "reflected", commit: current });
-      if (!stillApproved(tree, approved.headCommit)) return err({ message: designStale.message });
-      const prepared = prepare(current, approved.baseCommit, approved.headCommit, rewrite);
-      if (prepared.isErr()) return err(prepared.error);
-      if ("conflicts" in prepared.value)
-        return ok({ kind: "conflict", paths: prepared.value.conflicts, targetCommit: current });
-      const commit = prepared.value.commit;
-      const checkout = this.listTrees(repository).find(
-        (entry) => entry.branch === project.defaultBranch,
-      );
-      if (!checkout)
-        return err({
-          message:
-            "既定ブランチを開いている作業場所がありません。既定ブランチを開き直して、もう一度承認してください",
-        });
-      if (!stillApproved(tree, approved.headCommit)) return err({ message: designStale.message });
-      if (!recovery.savePlan({ ...scope, commit })) return err({ message: designStale.message });
-      const checkoutTree = this.tree(checkout.path);
-      if (this.refLocked(checkoutTree)) return err(changedCheckout);
-      const touched = this.changed(current, commit);
-      if (checkoutTree.uncommitted.some((name) => touched.includes(name)))
-        return err({
-          message:
-            "プロジェクトのディレクトリに、設計書と同じファイルの未コミットの変更があります。片付けてから、もう一度承認してください",
-        });
-      repository.branches.set(project.defaultBranch, commit);
-      this.checkoutFiles(checkoutTree, current, commit);
-      return ok({ kind: "reflected", commit });
-    };
-    return this.instrument<DesignGit>(
-      {
-        head: async (cwd, ref) => resolveAt(cwd, ref),
-        canonical: async (path) => realpath(path).catch(() => path),
-        pushRemote: async (cwd) => pushRemote(cwd),
-        range: async (project, branch) => {
-          const repository = this.repositoryAt(project.path);
-          const tip = repository?.branches.get(branch);
-          if (!repository || !tip)
-            return err({ message: `fatal: Needed a single revision: refs/heads/${branch}` });
-          const remote = project.usesGithub
-            ? repository.remoteRefs.get(project.defaultBranch)
-            : undefined;
-          const baseRef = remote ?? repository.branches.get(project.defaultBranch);
-          const base = baseRef && this.mergeBases(baseRef, tip)[0];
-          return base
-            ? ok({ baseCommit: base, headCommit: tip })
-            : err({ message: "fatal: no merge base" });
-        },
-        hasChanges: async (cwd, base, head) => {
-          const repository = this.repositoryAt(cwd);
-          const before = repository && this.filesAt(repository, base);
-          const after = repository && this.filesAt(repository, head);
-          if (!before || !after) return err({ message: `fatal: bad object ${base}` });
-          return ok(this.snapshotId(before) !== this.snapshotId(after));
-        },
-        protectHead: async (cwd, branch, head) => {
-          const repository = this.repositoryAt(cwd);
-          if (!repository || repository.branches.get(branch) !== head) return err(designStale);
-          const held = this.holdLocks([this.branchLock(repository, branch)]);
-          return held ? ok({ release: async () => held.release() }) : err(designStale);
-        },
-        reflect,
-        contains: async (cwd, commit, tip) => {
-          const repository = this.repositoryAt(cwd);
-          const resolvedTip = repository && this.resolve(repository, tip);
-          if (!resolvedTip || !this.commits.has(commit))
-            return err({ message: `fatal: Not a valid commit name ${commit}` });
-          return ok(this.ancestors(resolvedTip).has(commit));
-        },
-        compose: async (_cwd, base, ours, theirs) => ok(this.compose(base, ours, theirs)),
-        changedPaths: async (cwd, tree, commit) => {
-          const repository = this.repositoryAt(cwd);
-          const before = repository && this.filesAt(repository, tree);
-          const after = repository && this.filesAt(repository, commit);
-          if (!before || !after) return err({ message: `fatal: bad object ${tree}` });
-          return ok(this.changedFiles(before, after));
-        },
-        readFile: async (cwd, revision, path) => {
-          const repository = this.repositoryAt(cwd);
-          const files = repository && this.filesAt(repository, revision);
-          if (!files) return err({ message: `fatal: Not a valid object name ${revision}` });
-          const contents = files[path];
-          return ok(contents === undefined || contents.startsWith(GITLINK) ? null : contents);
-        },
-        pushBranch: async (tree, commit, remote) => {
-          const repository = this.repositoryAt(tree.path);
-          if (!repository || repository.branches.get(tree.branch) !== commit)
-            return err({ message: designStale.message });
-          if (!repository.remote || repository.remote.url !== remote)
-            return err({ message: `fatal: '${remote}' does not appear to be a git repository` });
-          repository.remote.branches.set(tree.branch, commit);
-          return ok(undefined);
-        },
-      },
-      "design.",
-    );
-  }
-
-  implementationPort(): ImplementationGit {
-    const workspace = this.worktreePort();
-    const owns: ImplementationGit["owns"] = (path, identity) => {
-      if (!identity || physicalDirectory(path) !== identity.directory) return false;
-      const gitDir = worktreeGitDirectory(path);
-      return gitDir !== null && worktreeRegistration(gitDir, path)?.id === identity.registration;
-    };
-    const owned = this.instrument<Pick<ImplementationGit, "gitlinks" | "ownedState" | "moveOwned">>(
-      {
-        gitlinks: async (_cwd, admin, path) => {
-          if (!existsSync(admin)) return null;
-          const tree = this.treeAtAdmin(admin) ?? this.liveTree(path);
-          if (!tree) return [];
-          const files = this.commits.get(this.headOf(tree))!.files;
-          return Object.keys(files).filter((name) => files[name]!.startsWith(GITLINK));
-        },
-        ownedState: async (_cwd, admin) => {
-          const tree = this.treeAtAdmin(admin);
-          if (!tree) return { head: null, branch: null, clean: false };
-          return {
-            head: this.headOf(tree),
-            branch: tree.branch ? `refs/heads/${tree.branch}` : null,
-            clean: tree.uncommitted.length === 0,
-          };
-        },
-        moveOwned: async (_cwd, from, to) => {
-          const gitDir = worktreeGitDirectory(from);
-          const tree = gitDir ? this.treeByAdmin(gitDir) : undefined;
-          if (!tree || existsSync(to)) return false;
-          renameSync(from, to);
-          this.relocate(tree, to);
-          return true;
-        },
-      },
-      "impl.",
-    );
-    const port: Pick<
-      ImplementationGit,
-      | "createOwned"
-      | "directoryKey"
-      | "canonical"
-      | "keepDesignHead"
-      | "include"
-      | "headAt"
-      | "comparisonBase"
-      | "sameChange"
-      | "protectTip"
-      | "origin"
-      | "originHasBranch"
-      | "contains"
-    > = {
-      createOwned: async (cwd, path, branch, start) => {
-        const repository = this.repositoryAt(cwd);
-        if (!repository) return err(failed("fatal: not a git repository"));
-        mkdirSync(dirname(path), { recursive: true });
-        if (this.onDisk(path)) return err(sameIdentity);
-        const added = this.createTree(repository, path, branch, start, false);
-        if (added.isErr()) return err(added.error);
-        const gitDir = worktreeGitDirectory(path);
-        const registration = gitDir ? worktreeRegistration(gitDir, path)?.id : undefined;
-        const directory = physicalDirectory(path);
-        if (!registration || !directory) return err(sameIdentity);
-        return ok({ registration, directory });
-      },
-      directoryKey: async (path) => {
-        const entry = await lstat(path, { bigint: true }).catch(() => null);
-        return entry?.isDirectory() ? `${entry.dev}:${entry.ino}` : null;
-      },
-      canonical: async (path) => realpath(path).catch(() => path),
-      keepDesignHead: async (cwd, issueId, head) => this.keepDesignHead(cwd, issueId, head),
-      include: async (cwd, target, identity) => {
-        if (!owns(target, identity)) return err(sameIdentity);
-        if (!existsSync(join(cwd, ".worktreeinclude"))) return ok(undefined);
-        const ignored = this.ignored.get(cwd);
-        if (!ignored) throw new Error(`台本に無い .worktreeinclude の照合です: ${cwd}`);
-        for (const path of ignored) {
-          const destination = join(target, path);
-          if (existsSync(destination)) continue;
-          mkdirSync(dirname(destination), { recursive: true });
-          writeFileSync(destination, readFileSync(join(cwd, path)));
-        }
-        return ok(undefined);
-      },
-      headAt: async (cwd, ref) => {
-        const tree = this.liveTree(cwd);
-        const repository = this.repositoryAt(cwd);
-        const sha =
-          ref === "HEAD" && tree
-            ? this.headOf(tree)
-            : repository && this.resolve(repository, ref.replace(/\^\{commit\}$/, ""));
-        return sha ? ok(sha) : err(failed(`fatal: Needed a single revision: ${ref}`));
-      },
-      comparisonBase: async (_cwd, head, baseTip) => {
-        if (!baseTip || !/^[0-9a-f]{40}$/.test(baseTip) || !this.commits.has(baseTip)) return null;
-        const bases = this.mergeBases(head, baseTip);
-        return bases.length === 1 ? bases[0]! : null;
-      },
-      sameChange: async (_cwd, previous, current) => {
-        if (!this.commits.has(current.base) || !this.ancestors(current.base).has(previous.base))
-          return false;
-        if (!this.commits.has(current.head)) return false;
-        const composed = this.compose(previous.base, current.base, previous.head);
-        return (
-          composed.conflicts.length === 0 &&
-          composed.tree === this.snapshotId(this.commits.get(current.head)!.files)
-        );
-      },
-      protectTip: async (cwd, branch, expected, observer) => {
-        const repository = this.repositoryAt(cwd);
-        if (!repository) return err(sameIdentity);
-        const held = this.holdLocks([this.branchLock(repository, branch)], observer);
-        if (!held) return err(sameIdentity);
-        if (repository.branches.get(branch) !== expected) {
-          held.release();
-          return err(sameIdentity);
-        }
-        return ok({ release: async () => held.release() });
-      },
-      origin: async (cwd) => {
-        const url = this.repositoryAt(cwd)?.remote?.url;
-        return url ? ok(url) : err(failed("error: No such remote 'origin'"));
-      },
-      originHasBranch: async (cwd, branch) => {
-        const remote = this.repositoryAt(cwd)?.remote;
-        return remote
-          ? ok(remote.branches.has(branch))
-          : err(failed("fatal: 'origin' does not appear to be a git repository"));
-      },
-      contains: async (cwd, tip, commits) => {
-        const repository = this.repositoryAt(cwd);
-        const resolved = repository && this.resolve(repository, tip);
-        if (!resolved) return err(failed(`fatal: Not a valid commit name ${tip}`));
-        const reachable = this.ancestors(resolved);
-        for (const commit of commits) {
-          if (!this.commits.has(commit))
-            return err(failed(`fatal: Not a valid commit name ${commit}`));
-          if (!reachable.has(commit)) return ok(false);
-        }
-        return ok(true);
-      },
-    };
-    const cleanup = createOwnedImplementationCleanup(owned, owns);
-    const tracked = this.instrument(
-      { removeOwned: cleanup.removeOwned, recoverOwned: cleanup.recoverOwned },
-      "impl.",
-    );
-    return {
-      ...workspace,
-      ...owned,
-      ...this.instrument(port, "impl."),
-      ...tracked,
-      owns,
-      registrationExists: (identity) => {
-        const [gitDir, ...stat] = identity.registration.split("\0");
-        return !!gitDir && physicalDirectory(gitDir) === stat.join("\0");
-      },
-      recoverLocks: cleanup.recoverLocks,
-    };
-  }
-
   private instrument<T extends object>(port: T, prefix = ""): T {
     const wrapped = {} as Record<string, unknown>;
     for (const [name, implementation] of Object.entries(port)) {
@@ -1414,17 +958,6 @@ export class FakeGit {
     return tree;
   }
 
-  private treeByAdmin(admin: string): Tree | undefined {
-    return this.liveTrees().find(
-      (tree) => tree.name && this.registration(tree.repository, tree.name) === admin,
-    );
-  }
-
-  private treeAtAdmin(admin: string): Tree | undefined {
-    const key = physicalDirectory(admin);
-    return this.treeByAdmin(admin) ?? (key === null ? undefined : this.admins.get(key));
-  }
-
   private listTrees(repository: Repository): GitWorktree[] {
     const trees = this.liveTrees().filter((t) => t.repository === repository);
     const main = trees.filter((t) => t.name === null);
@@ -1449,18 +982,17 @@ export class FakeGit {
     }
   }
 
-  private keepDesignHead(cwd: string, issueId: string, head: string) {
-    const repository = this.repositoryAt(cwd);
-    if (!repository) return err(failed("fatal: not a git repository"));
-    repository.refs.set(`refs/sukuna/design/${issueId}`, head);
-    return ok(undefined);
-  }
-
-  private unpushed(repository: Repository, defaultBranch: string, head: string): number {
+  private unpushed(
+    repository: Repository,
+    defaultBranch: string,
+    head: string,
+    mergedPrHeads: readonly string[] = [],
+  ): number {
     const known = new Set<string>();
     const bases = [
       ...repository.remoteRefs.values(),
       repository.branches.get(defaultBranch),
+      ...mergedPrHeads.filter((sha) => this.commits.has(sha)),
     ].filter((sha): sha is string => !!sha);
     for (const base of bases) for (const sha of this.ancestors(base)) known.add(sha);
     return [...this.ancestors(head)].filter((sha) => !known.has(sha)).length;
@@ -1484,21 +1016,6 @@ export class FakeGit {
     return common.filter(
       (sha) => !common.some((other) => other !== sha && this.ancestors(other).has(sha)),
     );
-  }
-
-  private compose(base: string, ours: string, theirs: string): DesignComposition {
-    const merged = this.mergeFiles(
-      this.commits.get(base)?.files ?? {},
-      this.commits.get(ours)?.files ?? {},
-      this.commits.get(theirs)?.files ?? {},
-      { ours, theirs },
-    );
-    return {
-      tree: this.snapshotId(merged.files),
-      conflicts: merged.conflicts,
-      textConflicts: merged.textConflicts,
-      fileConflicts: merged.conflicts.filter((path) => !merged.textConflicts.includes(path)),
-    };
   }
 
   private mergeFiles(
@@ -1549,7 +1066,7 @@ export class FakeGit {
     return this.changedFiles(this.commits.get(from)!.files, this.commits.get(to)!.files);
   }
 
-  private designFiles(before: Record<string, string>, after: Record<string, string>): DesignFile[] {
+  private designFiles(before: Record<string, string>, after: Record<string, string>) {
     return this.changedFiles(before, after).map((path) => {
       const [old, next] = [before[path], after[path]];
       const status = old === undefined ? "added" : next === undefined ? "deleted" : "modified";
@@ -1574,17 +1091,6 @@ export class FakeGit {
     if (snapshot) return snapshot;
     const sha = this.resolve(repository, revision.replace(/\^\{(commit|tree)\}$/, ""));
     return sha ? (this.commits.get(sha)?.files ?? null) : null;
-  }
-
-  private snapshotId(files: Record<string, string>): string {
-    const sorted = Object.keys(files)
-      .sort()
-      .map((name) => [name, files[name]]);
-    const id = createHash("sha1")
-      .update(`tree\0${JSON.stringify(sorted)}`)
-      .digest("hex");
-    if (!this.snapshots.has(id)) this.snapshots.set(id, { ...files });
-    return id;
   }
 
   private resolve(repository: Repository, ref: string): string | null {

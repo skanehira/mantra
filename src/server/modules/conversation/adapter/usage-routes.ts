@@ -5,7 +5,6 @@ import {
   conversations,
   completionUsage,
   conversationEvents,
-  issues,
   projects,
   settings,
 } from "../../../../shared/db/schema";
@@ -45,22 +44,11 @@ export function createUsageDependencies(
             id: conversations.id,
             projectId: conversations.projectId,
             agent: conversations.agent,
-            issueId: conversations.issueId,
+            title: conversations.title,
             parentConversationId: conversations.parentConversationId,
           })
           .from(conversations)
           .where(sql`${conversations.id} IN (${visibleConversations})`)
-          .all();
-        const items = db
-          .select({
-            id: issues.id,
-            projectId: issues.projectId,
-            title: issues.title,
-            number: issues.number,
-          })
-          .from(issues)
-          .innerJoin(projects, eq(projects.id, issues.projectId))
-          .where(visibleProject)
           .all();
         const reading = db
           .select({ value: settings.value })
@@ -113,7 +101,6 @@ export function createUsageDependencies(
         return consume({
           projects: active,
           conversations: threads,
-          issues: items,
           events,
           calls,
           rateLimit: reading?.value,

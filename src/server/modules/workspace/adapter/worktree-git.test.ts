@@ -10,14 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
 import { ScriptedGit } from "../../../../test/scripted-git";
 import { WORKTREE_CHANGED, WORKTREE_CONFLICT } from "../domain/worktree-ports";
 import { createWorktreeGit } from "./git-cli";
 
-const offline = () =>
-  new ScriptedGh({ responses: [], fallback: { stdout: "", stderr: "offline", exit_code: 1 } });
-const project = { id: "p", path: "/repo", defaultBranch: "main", usesGithub: false };
+const project = { id: "p", path: "/repo", defaultBranch: "main" };
 
 let root: string;
 beforeEach(() => {
@@ -37,7 +34,7 @@ describe("worktree の git のアダプタ", () => {
       },
     ]);
 
-    const added = await createWorktreeGit(git, offline()).add("/repo", "/repo/t", "t", "main");
+    const added = await createWorktreeGit(git).add("/repo", "/repo/t", "t", "main");
 
     expect(added._unsafeUnwrapErr()).toEqual({
       code: "worktree_failed",
@@ -47,7 +44,7 @@ describe("worktree の git のアダプタ", () => {
 
   it("新しいブランチは開始点を渡して作り、既存のブランチはそのまま開く", async () => {
     const git = new ScriptedGit([{ match: /^worktree add/ }, { match: /^worktree add/ }]);
-    const port = createWorktreeGit(git, offline());
+    const port = createWorktreeGit(git);
 
     await port.add("/repo", "/repo/a", "a", "refs/remotes/origin/main");
     await port.add("/repo", "/repo/b", "b", null);
@@ -74,7 +71,7 @@ describe("worktree の git のアダプタ", () => {
   ])("$name という git の失敗は競合にする", async ({ start, stderr, exitCode }) => {
     const git = new ScriptedGit([{ match: /^worktree add/, stderr, exitCode }]);
 
-    const added = await createWorktreeGit(git, offline()).add("/repo", "/repo/b", "b", start);
+    const added = await createWorktreeGit(git).add("/repo", "/repo/b", "b", start);
 
     expect(added._unsafeUnwrapErr()).toEqual(WORKTREE_CONFLICT);
   });
@@ -92,7 +89,7 @@ describe("worktree の git のアダプタ", () => {
       },
     ]);
 
-    const listed = await createWorktreeGit(git, offline()).list("/repo");
+    const listed = await createWorktreeGit(git).list("/repo");
 
     expect(listed._unsafeUnwrap()).toEqual([
       { path: "/repo", head: "1".repeat(40), branch: "main", locked: null },
@@ -116,6 +113,10 @@ describe("worktree の git のアダプタ", () => {
         match: /^rev-parse --verify --quiet refs\/heads\/main\^\{commit\}$/,
         stdout: `${"d".repeat(40)}\n`,
       },
+      {
+        match: /^rev-parse --verify --quiet refs\/remotes\/origin\/main\^\{commit\}$/,
+        exitCode: 1,
+      },
       { match: /^cherry /, stdout: `+ ${"c".repeat(40)}\n` },
       { match: /^rev-parse --show-object-format$/, stdout: "sha1\n" },
       {
@@ -126,12 +127,16 @@ describe("worktree の git のアダプタ", () => {
       { match: /^merge-tree /, stdout: "", exitCode: 1 },
     ]);
 
-    const status = await createWorktreeGit(git, offline()).status(project, {
-      path: tree,
-      head: "a".repeat(40),
-      branch: "paths",
-      locked: null,
-    });
+    const status = await createWorktreeGit(git).status(
+      project,
+      {
+        path: tree,
+        head: "a".repeat(40),
+        branch: "paths",
+        locked: null,
+      },
+      [],
+    );
 
     expect({
       status: status._unsafeUnwrap(),
@@ -161,7 +166,7 @@ describe("worktree の git のアダプタ", () => {
       },
     ]);
 
-    const listed = await createWorktreeGit(git, offline()).list("/repo");
+    const listed = await createWorktreeGit(git).list("/repo");
 
     expect(listed._unsafeUnwrapErr()).toEqual({
       code: "worktree_failed",
@@ -179,12 +184,16 @@ describe("worktree の git のアダプタ", () => {
       { match: /^rev-list /, stderr: "fatal: bad revision\n", exitCode: 128 },
     ]);
 
-    const status = await createWorktreeGit(git, offline()).status(project, {
-      path: tree,
-      head: "a".repeat(40),
-      branch: "paths",
-      locked: null,
-    });
+    const status = await createWorktreeGit(git).status(
+      project,
+      {
+        path: tree,
+        head: "a".repeat(40),
+        branch: "paths",
+        locked: null,
+      },
+      [],
+    );
 
     expect(status._unsafeUnwrapErr()).toEqual({
       code: "worktree_failed",
@@ -199,7 +208,7 @@ describe("worktree の git のアダプタ", () => {
       { match: /^rev-parse --git-path info\/exclude$/, stdout: ".git/info/exclude\n" },
       { match: /^rev-parse --git-path info\/exclude$/, stdout: ".git/info/exclude\n" },
     ]);
-    const port = createWorktreeGit(git, offline());
+    const port = createWorktreeGit(git);
 
     await port.exclude(root);
     await port.exclude(root);
@@ -212,7 +221,7 @@ describe("worktree の git のアダプタ", () => {
   it("ブランチの有無は refs/heads/ の完全な参照で確かめる", async () => {
     const git = new ScriptedGit([{ match: /^show-ref/, exitCode: 1 }]);
 
-    const exists = await createWorktreeGit(git, offline()).branchExists("/repo", "label");
+    const exists = await createWorktreeGit(git).branchExists("/repo", "label");
 
     expect({ exists: exists._unsafeUnwrap(), args: git.calls[0]!.args }).toEqual({
       exists: false,
@@ -223,32 +232,9 @@ describe("worktree の git のアダプタ", () => {
   it("共通の git ディレクトリは作業場所からの相対パスを絶対パスにする", async () => {
     const git = new ScriptedGit([{ match: /^rev-parse --git-common-dir$/, stdout: ".git\n" }]);
 
-    const common = await createWorktreeGit(git, offline()).commonDir("/repo");
+    const common = await createWorktreeGit(git).commonDir("/repo");
 
     expect(common._unsafeUnwrap()).toBe("/repo/.git");
-  });
-
-  it.each([
-    {
-      name: "MERGED で HEAD が一致",
-      stdout: '{"state":"MERGED","headRefOid":"h"}',
-      exit: 0,
-      heads: ["h"],
-    },
-    { name: "CLOSED", stdout: '{"state":"CLOSED","headRefOid":"h"}', exit: 0, heads: [] },
-    { name: "壊れた JSON", stdout: "invalid json", exit: 0, heads: [] },
-    { name: "gh の失敗", stdout: "", exit: 1, heads: [] },
-  ])("PR の照合は $name なら $heads を返す", async ({ stdout, exit, heads }) => {
-    const gh = new ScriptedGh({ responses: [], fallback: { stdout, exit_code: exit } });
-
-    const merged = await createWorktreeGit(new ScriptedGit([]), gh).mergedPrHeads("/repo", [
-      "https://github.com/test/repo/pull/1",
-    ]);
-
-    expect({ merged, args: gh.calls.map((call) => call.args) }).toEqual({
-      merged: heads,
-      args: [["pr", "view", "https://github.com/test/repo/pull/1", "--json", "state,headRefOid"]],
-    });
   });
 
   describe("削除の間の参照の保護", () => {
@@ -271,7 +257,7 @@ describe("worktree の git のアダプタ", () => {
     }
 
     it("worktree の HEAD とブランチの参照にロックのファイルを置き、解放で消す", async () => {
-      const port = createWorktreeGit(protectingGit("h", "guarded"), offline());
+      const port = createWorktreeGit(protectingGit("h", "guarded"));
 
       const held = (
         await port.protect({ ...project, path: root }, { path: root, head: "h", branch: "guarded" })
@@ -294,7 +280,7 @@ describe("worktree の git のアダプタ", () => {
     it("detached の worktree ではブランチの参照をロックしないので、ブランチのロックが外にあっても守れる", async () => {
       mkdirSync(join(root, ".git/refs/heads"), { recursive: true });
       writeFileSync(join(root, ".git/refs/heads/branch-locked.lock"), "external lock");
-      const port = createWorktreeGit(protectingGit("h", null), offline());
+      const port = createWorktreeGit(protectingGit("h", null));
 
       const held = await port.protect(
         { ...project, path: root },
@@ -308,7 +294,7 @@ describe("worktree の git のアダプタ", () => {
     });
 
     it("ロックを置いた後の HEAD が検査のときと違えば、ロックを外して状態の変化を返す", async () => {
-      const port = createWorktreeGit(protectingGit("moved", "guarded"), offline());
+      const port = createWorktreeGit(protectingGit("moved", "guarded"));
 
       const held = await port.protect(
         { ...project, path: root },

@@ -15,7 +15,6 @@ import { Hono } from "hono";
 import type { Result } from "neverthrow";
 import { z } from "zod";
 import {
-  allowMergeIpcSchema,
   harnessRefreshInput,
   harnessRefreshErrors,
   answerSchema,
@@ -54,7 +53,6 @@ function wireResult(value: unknown): unknown {
 }
 export type IpcExtensions = {
   cliImports?: Pick<CliSessionImports, "list" | "messages" | "open">;
-  flow?: Hono;
   improvements?: Hono;
   refreshHarness?: () => void;
   refreshHarnessAndWait?: Harness["refreshAndWait"];
@@ -63,10 +61,6 @@ export type IpcExtensions = {
     input: StockSendIpcInput,
     cancelled: () => boolean,
   ) => Promise<Result<StockSendResponse, DeliveryError>>;
-  allowMerge?: (
-    id: string,
-    headSha: string,
-  ) => Promise<Result<{ state: "implementing" }, OperationError>>;
   workspace?: (
     id: string,
     input: z.infer<typeof workspaceSchema>,
@@ -191,7 +185,6 @@ export function createIpcRoutes(
       title: p.title,
       message: p.message,
       worktreeId: p.worktree_id,
-      issueId: p.issue_id,
       parentConversationId: p.parent_conversation_id,
     };
     return input.kind === "thread" && input.parentConversationId
@@ -329,16 +322,9 @@ export function createIpcRoutes(
     route("/conversations/:id/workspace", workspaceSchema, (id, p, _params, callerCancelled) =>
       workspace(id, p, callerCancelled),
     );
-  if (extensions.allowMerge) {
-    const allowMerge = extensions.allowMerge;
-    route("/flow/issues/:id/pr/allow-merge", allowMergeIpcSchema, (id, p) =>
-      allowMerge(id, p.head_sha),
-    );
-  }
   route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
     stopProject(runtime, id, callerCancelled),
   );
-  if (extensions.flow) app.route("/flow", extensions.flow);
   if (extensions.improvements) app.route("/improvements", extensions.improvements);
   const refreshHarness = extensions.refreshHarness;
   if (refreshHarness)

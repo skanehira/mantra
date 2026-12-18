@@ -21,7 +21,7 @@ export const workspaceProjectsSchema = z.object({
 export type WorkspaceProject = z.infer<typeof workspaceProjectsSchema>["projects"][number];
 export const containsSchema = z.object({ included: z.boolean() });
 export const workspaceTargetSchema = z.object({
-  kind: z.enum(["issue", "conversation", "terminal"]),
+  kind: z.enum(["conversation", "terminal"]),
   target: workspaceIdSchema,
 });
 export const moveProjectSchema = z.strictObject({

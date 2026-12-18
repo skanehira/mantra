@@ -88,7 +88,6 @@ export type ItemEnv = {
 };
 
 const COPY_FAILURE = "クリップボードに書けませんでした";
-const lineOnlyViews = new Set(["issue-design", "issue-diff"]);
 const lineKey = (line: LineInfo) => line.id ?? `text:${line.text}`;
 
 export class ItemModel {
@@ -942,7 +941,6 @@ export class ItemModel {
       case "V":
       case "v":
       case "<C-v>":
-        if (key === "v" && lineOnlyViews.has(this.env.view)) return done();
         if (this.anchor === null) this.enterVisual();
         else this.exitVisual();
         return done();

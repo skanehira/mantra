@@ -54,16 +54,6 @@ export function resume(
       if (started) return err(started);
       const c = this.store.get(id);
       if (!c) return err(conflict());
-      if (
-        by !== "developer" &&
-        ["triage", "design", "impl"].includes(c.kind) &&
-        this.options.canResume
-      ) {
-        const allowed = await this.options.canResume(c);
-        const afterGate = preflight();
-        if (afterGate) return err(afterGate);
-        if (!allowed) return err(conflict());
-      }
       const input: SendInput = {
         text: withBackgroundTasksNote("中断したところから続けてください。", this.store.events(id)),
         images: [],

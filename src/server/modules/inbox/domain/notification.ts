@@ -1,7 +1,7 @@
 import type { InboxRow } from "../../../../shared/inbox/schema";
 
 type Section = InboxRow["section"];
-export type NotificationTarget = Pick<InboxRow, "kind" | "id">;
+export type NotificationTarget = { kind: "conversation"; id: string };
 export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 export type NotificationWithdrawal = {
   kind: "notifications" | "conversations";
@@ -15,17 +15,16 @@ export function isWaiting(section: Section | undefined): boolean {
 
 export function startsNotification(
   previous: Section | undefined,
-  row: Pick<InboxRow, "section" | "reason" | "kind" | "unread">,
+  row: Pick<InboxRow, "section" | "reason" | "unread">,
   alreadyObserved = false,
   options: { isPrStage?: boolean; prWaitingToInstruction?: boolean } = {},
 ): boolean {
   if (alreadyObserved) return false;
-  if (options.prWaitingToInstruction)
-    return row.kind === "conversation" && row.reason !== "thread" && isWaiting(row.section);
+  if (options.prWaitingToInstruction) return row.reason !== "thread" && isWaiting(row.section);
   return (
     row.reason !== "stopped_by_user" &&
     row.reason !== "thread" &&
-    (row.kind !== "conversation" || row.unread || options.isPrStage === true) &&
+    (row.unread || options.isPrStage === true) &&
     isWaiting(row.section) &&
     (!isWaiting(previous) || (previous === "instruction" && row.section === "decision"))
   );
@@ -44,7 +43,7 @@ export type NotificationRecord = {
 
 export type NotificationRow = {
   id: string;
-  targetKind: NotificationTarget["kind"];
+  targetKind: string;
   targetId: string;
   reason: string;
   title: string;
@@ -56,9 +55,11 @@ export type NotificationRow = {
   workspaceName: string;
 };
 
-export type NotificationSubject =
-  | { kind: "issue"; number: number; issueTitle: string; projectName: string }
-  | { kind: "conversation" | "thread"; title: string | null; projectName: string };
+export type NotificationSubject = {
+  kind: "conversation" | "thread";
+  title: string | null;
+  projectName: string;
+};
 
 export type AlertRecord = Omit<NotificationRecord, "reason" | "dismissedAt"> & {
   reason: "alert_error" | "alert_info";

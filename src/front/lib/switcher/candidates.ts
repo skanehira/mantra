@@ -21,24 +21,15 @@ export type ProjectCandidate = Base & {
   kind: "project";
   projectIndex: number;
   workspaceName: string;
-} & Pick<
-    Response["projects"][number],
-    "counts" | "flowPaused" | "conversationCount" | "issueCount"
-  >;
+} & Pick<Response["projects"][number], "counts" | "conversationCount">;
 export type ConversationCandidate = Base &
   Owned & { kind: "conversation" } & Omit<
     Response["conversations"][number],
     "id" | "projectId" | "title"
   >;
-export type IssueCandidate = Base &
-  Owned & { kind: "issue" } & Omit<Response["issues"][number], "id" | "projectId" | "title">;
-export type Candidate =
-  | WorkspaceCandidate
-  | ProjectCandidate
-  | ConversationCandidate
-  | IssueCandidate;
+export type Candidate = WorkspaceCandidate | ProjectCandidate | ConversationCandidate;
 export type CandidateKind = Candidate["kind"];
-export const kindFilters = ["all", "workspace", "project", "conversation", "issue"] as const;
+export const kindFilters = ["all", "workspace", "project", "conversation"] as const;
 export type KindFilter = (typeof kindFilters)[number];
 
 export function buildCandidates(response: Response): Candidate[] {
@@ -100,19 +91,11 @@ export function buildCandidates(response: Response): Candidate[] {
       ...owned(projectId),
       ...rest,
     })),
-    ...response.issues.map(({ id, projectId, title, ...rest }): IssueCandidate => ({
-      key: `issue:${id}`,
-      kind: "issue",
-      id,
-      title: `#${rest.number} ${title}`,
-      ...owned(projectId),
-      ...rest,
-    })),
   ];
 }
 
 const rank = (candidate: Candidate) =>
-  candidate.kind === "conversation" || candidate.kind === "issue"
+  candidate.kind === "conversation"
     ? 0
     : candidate.kind === "project"
       ? 1
@@ -133,8 +116,8 @@ export function orderCandidates(
         return a.at === undefined ? 1 : b.at === undefined ? -1 : b.at - a.at;
       const byKind = rank(a.candidate) - rank(b.candidate);
       if (byKind || rank(a.candidate) !== 0) return byKind || a.index - b.index;
-      const left = a.candidate as ConversationCandidate | IssueCandidate;
-      const right = b.candidate as ConversationCandidate | IssueCandidate;
+      const left = a.candidate as ConversationCandidate;
+      const right = b.candidate as ConversationCandidate;
       return (
         right.lastActivityAt - left.lastActivityAt ||
         (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
@@ -183,7 +166,7 @@ export type OpenPlan =
   | { kind: "switch"; workspaceId: string; url: string };
 
 export function candidateUrl(candidate: Exclude<Candidate, WorkspaceCandidate>): string {
-  const base = { project: "/projects/", conversation: "/conversations/", issue: "/issues/" };
+  const base = { project: "/projects/", conversation: "/conversations/" };
   return base[candidate.kind] + encodeURIComponent(candidate.id);
 }
 

@@ -46,7 +46,7 @@ describe("プロジェクトの git のアダプタ", () => {
     });
   });
 
-  it("GitHub を使うときは、実在する origin/HEAD の指すブランチを既定にする", async () => {
+  it("実在する origin/HEAD の指すブランチを既定にする", async () => {
     const git = new ScriptedGit([
       {
         match: /^symbolic-ref --quiet refs\/remotes\/origin\/HEAD$/,
@@ -59,7 +59,7 @@ describe("プロジェクトの git のアダプタ", () => {
       },
     ]);
 
-    const branch = await createProjectGit(git).defaultBranch("/repo", true);
+    const branch = await createProjectGit(git).defaultBranch("/repo");
 
     expect(branch._unsafeUnwrap()).toBe("trunk");
   });
@@ -74,37 +74,28 @@ describe("プロジェクトの git のアダプタ", () => {
       { match: /^symbolic-ref --quiet HEAD$/, stdout: "refs/heads/main\n" },
     ]);
 
-    const branch = await createProjectGit(git).defaultBranch("/repo", true);
+    const branch = await createProjectGit(git).defaultBranch("/repo");
 
     expect(branch._unsafeUnwrap()).toBe("main");
   });
 
-  it("GitHub を使わないときは origin/HEAD を読まずにローカルの HEAD を既定にする", async () => {
+  it("origin/HEAD が無いときはローカルの HEAD を既定にする", async () => {
     const git = new ScriptedGit([
+      { match: /^symbolic-ref --quiet refs\/remotes\/origin\/HEAD$/, exitCode: 1 },
       { match: /^symbolic-ref --quiet HEAD$/, stdout: "refs/heads/main\n" },
     ]);
 
-    const branch = await createProjectGit(git).defaultBranch("/repo", false);
+    const branch = await createProjectGit(git).defaultBranch("/repo");
 
-    expect({ branch: branch._unsafeUnwrap(), calls: git.calls.length }).toEqual({
-      branch: "main",
-      calls: 1,
-    });
+    expect(branch._unsafeUnwrap()).toBe("main");
   });
 
   it("コミットを指さないブランチ名を手元に無いとする", async () => {
     const git = new ScriptedGit([
       { match: /^show-ref --verify --quiet refs\/heads\/main\^\{commit\}$/, exitCode: 1 },
+      { match: /^show-ref --verify --quiet refs\/remotes\/origin\/main\^\{commit\}$/, exitCode: 1 },
     ]);
 
-    expect(await createProjectGit(git).hasBranch("/repo", "main^{commit}", false)).toBe(false);
-  });
-
-  it("origin の URL を末尾の改行を除いて返す", async () => {
-    const git = new ScriptedGit([
-      { match: /^remote get-url origin$/, stdout: "git@github.com:example/shop.git\n" },
-    ]);
-
-    expect(await createProjectGit(git).origin("/repo")).toBe("git@github.com:example/shop.git");
+    expect(await createProjectGit(git).hasBranch("/repo", "main^{commit}")).toBe(false);
   });
 });

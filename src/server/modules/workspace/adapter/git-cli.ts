@@ -9,7 +9,7 @@ import {
   worktreeGitDirectory,
 } from "../../../../shared/workspace/git-registration";
 import { isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
-import { parseDesignDiff } from "./design-diff";
+import { parseDiffFiles } from "./diff-files";
 import type { ClosingGitSummary, LifecycleDependencies } from "../../conversation/domain/lifecycle";
 import {
   limitClosingItems,
@@ -22,8 +22,6 @@ import { readFileSync } from "node:fs";
 import { lstat, readFile, appendFile, open, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { err, ok, Result, ResultAsync } from "neverthrow";
-import { z } from "zod";
-import type { GhRunner } from "../../../../shared/gh/gh-runner";
 import {
   WORKTREE_CONFLICT,
   WORKTREE_CHANGED,
@@ -70,7 +68,6 @@ function parseWorktrees(output: string): GitWorktree[] {
   return entries;
 }
 
-const prHeadSchema = z.object({ state: z.string(), headRefOid: z.string() });
 const worktreeRootArgs = ["rev-parse", "--show-toplevel"];
 
 function creationLock(path: string, identity: string, reason: string) {
@@ -90,10 +87,7 @@ function creationLock(path: string, identity: string, reason: string) {
     : null;
 }
 
-export function createWorktreeGit(
-  git: GitRunner,
-  gh: GhRunner,
-): WorktreeGitPort & {
+export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
   worktreeRoot(cwd: string): Promise<Result<string, WorktreeError>>;
   resolveStart(cwd: string, ref: string): Promise<Result<string, WorktreeError>>;
   worktreeCreationComplete(path: string, identity: string, lockReason: string): boolean;
@@ -112,8 +106,10 @@ export function createWorktreeGit(
       .map(() => true)
       .orElse((error) => (error.message.includes("ENOENT") ? ok(false) : err(error)));
   const defaultTips = async (project: WorktreeProject) => {
-    const refs = [`refs/heads/${project.defaultBranch}`];
-    if (project.usesGithub) refs.push(`refs/remotes/origin/${project.defaultBranch}`);
+    const refs = [
+      `refs/heads/${project.defaultBranch}`,
+      `refs/remotes/origin/${project.defaultBranch}`,
+    ];
     const tips: string[] = [];
     for (const ref of refs) {
       const resolved = await git.run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
@@ -134,13 +130,23 @@ export function createWorktreeGit(
   const unpushed = async (
     project: WorktreeProject,
     head: string,
+    mergedPrHeads: string[] = [],
   ): Promise<Result<number, WorktreeError>> => {
+    const published: string[] = [];
+    for (const candidate of mergedPrHeads) {
+      const resolved = await git.run(
+        ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`],
+        { cwd: project.path },
+      );
+      if (resolved.exitCode === 0 && resolved.stdout.trim()) published.push(candidate);
+    }
     const listed = await run(project.path, [
       "rev-list",
       head,
       "--not",
       "--remotes",
       `refs/heads/${project.defaultBranch}`,
+      ...published,
     ]);
     if (listed.isErr()) return err(listed.error);
     let remaining = listed.value.split("\n").filter(Boolean);
@@ -181,7 +187,7 @@ export function createWorktreeGit(
           ? ok(false)
           : err(gitError(result.stderr));
     },
-    async status(project, worktree) {
+    async status(project, worktree, mergedPrHeads) {
       const present = await exists(worktree.path);
       if (present.isErr()) return err(present.error);
       const paths: string[] = [];
@@ -210,7 +216,7 @@ export function createWorktreeGit(
         branch =
           symbolic.exitCode === 0 ? symbolic.stdout.trim().replace(/^refs\/heads\//, "") : null;
       }
-      const count = await unpushed(project, head);
+      const count = await unpushed(project, head, mergedPrHeads);
       if (count.isErr()) return err(count.error);
       return ok({
         uncommittedCount: paths.length,
@@ -292,7 +298,7 @@ export function createWorktreeGit(
       if (result.exitCode === 0) return ok(result.stdout.trim());
       return result.exitCode === 1 ? ok(null) : err(gitError(result.stderr));
     },
-    unpushedAt: (project, tip) => unpushed(project, tip),
+    unpushedAt: (project, tip, mergedPrHeads = []) => unpushed(project, tip, mergedPrHeads),
     async deleteBranch(cwd, branch, tip) {
       const deleted = await git.run(["update-ref", "-d", `refs/heads/${branch}`, tip], { cwd });
       if (deleted.exitCode !== 0)
@@ -305,8 +311,6 @@ export function createWorktreeGit(
     },
     prune: async (cwd) =>
       (await run(cwd, ["worktree", "prune", "--expire", "now"])).map(() => undefined),
-    keepDesignHead: async (cwd, issueId, head) =>
-      (await run(cwd, ["update-ref", `refs/sukuna/design/${issueId}`, head])).map(() => undefined),
     async protect(project, current, observer) {
       if (observer) {
         const format = await run(project.path, ["rev-parse", "--show-ref-format"]);
@@ -399,56 +403,6 @@ export function createWorktreeGit(
       ),
     worktreeRoot: async (cwd) =>
       (await run(cwd, worktreeRootArgs)).map((output) => output.replace(/\n$/, "")),
-    async mergedPrHeads(cwd, urls) {
-      const heads: string[] = [];
-      for (const url of urls) {
-        const result = await gh.run(["pr", "view", url, "--json", "state,headRefOid"], { cwd });
-        if (result.exitCode !== 0) continue;
-        const json = Result.fromThrowable((): unknown => JSON.parse(result.stdout))();
-        if (json.isErr()) continue;
-        const parsed = prHeadSchema.safeParse(json.value);
-        if (parsed.success && parsed.data.state === "MERGED") heads.push(parsed.data.headRefOid);
-      }
-      return heads;
-    },
-  };
-}
-
-import type { PrGitPort } from "../../flow/domain/pr-ports";
-import { parsePrDiff } from "../../flow/domain/pr-view";
-export function createPrGitCli(runner: GitRunner = createGitCli()): PrGitPort {
-  return {
-    async read(cwd, branch, baseBranch) {
-      const head = await runner.run(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], {
-        cwd,
-      });
-      if (head.exitCode !== 0)
-        return err({
-          code: "conflict",
-          message: "実装のブランチが見つかりません。読み直してください。",
-        });
-      const diff = await runner.run(
-        [
-          "diff",
-          "--no-ext-diff",
-          "--no-color",
-          `refs/heads/${baseBranch}...${head.stdout.trim()}`,
-          "--",
-        ],
-        { cwd },
-      );
-      if (diff.exitCode !== 0)
-        return err({
-          code: "internal",
-          message: "実装のブランチの差分を取得できませんでした。git の状態を確かめてください。",
-        });
-      return ok({
-        branch,
-        baseBranch,
-        headSha: head.stdout.trim(),
-        files: parsePrDiff(diff.stdout),
-      });
-    },
   };
 }
 
@@ -485,13 +439,11 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
         });
       return ok({ path, repositoryPath: first.slice("worktree ".length) });
     },
-    async defaultBranch(cwd, usesGithub) {
+    async defaultBranch(cwd) {
       const remoteRoot = "refs/remotes/origin/";
-      if (usesGithub) {
-        const remote = await symbolic(cwd, `${remoteRoot}HEAD`);
-        if (remote?.startsWith(remoteRoot) && (await refResolves(cwd, remote)))
-          return ok(remote.slice(remoteRoot.length));
-      }
+      const remote = await symbolic(cwd, `${remoteRoot}HEAD`);
+      if (remote?.startsWith(remoteRoot) && (await refResolves(cwd, remote)))
+        return ok(remote.slice(remoteRoot.length));
       const head = await symbolic(cwd, "HEAD");
       return head?.startsWith("refs/heads/")
         ? ok(head.slice("refs/heads/".length))
@@ -500,14 +452,13 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
             message: "既定ブランチが見つかりません。リポジトリ本体でブランチを開いてください。",
           });
     },
-    async hasBranch(cwd, branch, usesGithub) {
+    async hasBranch(cwd, branch) {
       if (branch === "HEAD") return false;
       return (
         (await refResolves(cwd, `refs/heads/${branch}`)) ||
-        (usesGithub && (await refResolves(cwd, `refs/remotes/origin/${branch}`)))
+        (await refResolves(cwd, `refs/remotes/origin/${branch}`))
       );
     },
-    origin: (cwd) => read(cwd, "remote", "get-url", "origin"),
   };
 }
 
@@ -525,7 +476,7 @@ export function createIgnoreCheck(git: GitRunner = createGitCli()): IgnorePort {
   };
 }
 
-export function createDesignGit(git: GitRunner) {
+export function createDiffGit(git: GitRunner) {
   return {
     async diff(cwd: string, base: string, head: string) {
       const result = await git.run(
@@ -551,14 +502,7 @@ export function createDesignGit(git: GitRunner) {
         ],
         { cwd },
       );
-      return result.exitCode === 0 ? parseDesignDiff(result.stdout) : null;
-    },
-    async head(cwd: string, branch: string) {
-      const result = await git.run(
-        ["rev-parse", "--verify", "--end-of-options", `refs/heads/${branch}^{commit}`],
-        { cwd },
-      );
-      return result.exitCode === 0 ? result.stdout.trim() : null;
+      return result.exitCode === 0 ? parseDiffFiles(result.stdout) : null;
     },
   };
 }

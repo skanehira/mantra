@@ -8,7 +8,6 @@ test.each([
   ["/projects/p1/grep?q=a", { kind: "project", id: "p1" }],
   ["/projects/p1/files?q=a", { kind: "project", id: "p1" }],
   ["/projects/p1/issue-new", null],
-  ["/issues/i1", null],
 ])("画面 %s のファイルの範囲は %j", (url, range) => {
   expect(fileRange(url)).toEqual(range);
 });

@@ -33,7 +33,6 @@ export type ImprovementFixture = {
   headCommit: string;
   originHead: () => string;
 };
-export const issueDraftTitle = "自動フローの指示で、検査の結果を待ってから報告させる";
 
 export type ImprovementBatchFixture = {
   ids: string[];
@@ -80,7 +79,7 @@ async function seedImprovements<T>(
     const now = Date.now();
     db.transaction(() => {
       db.prepare(
-        "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, '在庫', ?, 'main', '[]', '01J0000000000000000000000W')",
+        "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES (?, '在庫', ?, 'main', '01J0000000000000000000000W')",
       ).run(project, repository);
       changes.forEach((change, index) => {
         const lesson = lessons[index]!;
@@ -140,74 +139,7 @@ async function seedImprovements<T>(
 export const test = base.extend<{
   improvement: ImprovementFixture;
   improvements: ImprovementBatchFixture;
-  issueDraft: { id: string };
 }>({
-  issueDraft: async ({ browserName }, use, info) => {
-    const home = process.env.SUKUNA_E2E_HOME;
-    if (!home) throw new Error("E2E のデータディレクトリがありません。");
-    const root = realpathSync(mkdtempSync(join(home, `issue-draft-${browserName}-`)));
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
-    const project = `sukuna-${basename(root)}`;
-    const lesson = ulid();
-    const id = ulid();
-    const db = new Database(databasePath(home), { fileMustExist: true });
-    db.pragma("foreign_keys = ON");
-    try {
-      const now = Date.now();
-      db.transaction(() => {
-        db.prepare(
-          "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, 'sukuna', ?, 'main', '[]', '01J0000000000000000000000W')",
-        ).run(project, root);
-        db.prepare(
-          "INSERT INTO settings (key,value) VALUES ('sukuna_project', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        ).run(JSON.stringify(project));
-        db.prepare(
-          `INSERT INTO lessons (id,project_id,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,created_at,updated_at)
-           VALUES (?, NULL, 'stop_position', '別のコンテキストの検査を起動したら、結果を受け取ってから報告する', '検査のサブエージェントを起動したとき', 'not_followed', 'short', 'report', 'sukuna', ?, ?)`,
-        ).run(lesson, now, now);
-        for (const conversation of ["A", "B"])
-          db.prepare(
-            `INSERT INTO lesson_candidates (id,conversation_id,project_id,conversation_started_at,conversation_title,seq_from,seq_to,occurred_at,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,flagged,urgency,note,lesson_id,created_at)
-             VALUES (?, ?, ?, ?, ?, 1, 2, ?, 'stop_position', '別のコンテキストの検査を起動したら、結果を受け取ってから報告する', '検査のサブエージェントを起動したとき', 'not_followed', 'short', 'report', 'sukuna', 0, 'normal', '検査の結果を待たずに報告した', ?, ?)`,
-          ).run(
-            ulid(),
-            `${info.testId}-${conversation}`,
-            project,
-            now,
-            `設計 ${conversation}`,
-            now,
-            lesson,
-            now,
-          );
-        db.prepare(
-          `INSERT INTO improvements (id,lesson_id,kind,target,title,body,loosens_verification,issue_kind,issue_body,state,created_at,updated_at)
-           VALUES (?, ?, 'enforce', 'sukuna', ?, '報告したら番を終える指示が、検査の完了を待つ手順より先に効いている。', 0, 'enhancement', ?, 'open', ?, ?)`,
-        ).run(
-          id,
-          lesson,
-          issueDraftTitle,
-          "## いま困っていること\n検査の結果を待たずに設計を報告する。\n\n## こうなる\n- 検査の結果を受け取ってから報告する\n\n## 資料\n- 教訓: 別のコンテキストの検査を起動したら、結果を受け取ってから報告する",
-          now,
-          now,
-        );
-      })();
-      await use({ id });
-    } finally {
-      try {
-        db.transaction(() => {
-          db.prepare("DELETE FROM improvements WHERE lesson_id=?").run(lesson);
-          db.prepare("DELETE FROM lesson_candidates WHERE lesson_id=?").run(lesson);
-          db.prepare("DELETE FROM lessons WHERE id=?").run(lesson);
-          db.prepare("DELETE FROM settings WHERE key='sukuna_project'").run();
-          db.prepare("DELETE FROM issues WHERE project_id=?").run(project);
-          db.prepare("DELETE FROM projects WHERE id=?").run(project);
-        })();
-      } finally {
-        db.close();
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  },
   improvement: async ({ browserName }, use, info) => {
     await seedImprovements(
       browserName,

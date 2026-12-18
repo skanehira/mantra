@@ -23,14 +23,6 @@ type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
     step: StepProgress,
     review: boolean,
   ): Promise<string | null>;
-  criteria(
-    round: NonNullable<LessonDependencies["round"]>,
-    step: StepProgress,
-  ): Promise<string | null>;
-  watch(
-    round: NonNullable<LessonDependencies["round"]>,
-    step: StepProgress,
-  ): Promise<string | null>;
   groupSize?: number;
 };
 
@@ -174,12 +166,6 @@ export function createLessonRound(options: Dependencies) {
       state.lastError =
         (await options.propose(targets, deps.round, stepProgress("propose"), !urgent)) ??
         state.lastError;
-      if (!urgent && canContinue())
-        state.lastError =
-          (await options.criteria(deps.round, stepProgress("criteria"))) ?? state.lastError;
-      if (!urgent && canContinue())
-        state.lastError =
-          (await options.watch(deps.round, stepProgress("watch"))) ?? state.lastError;
     } catch {
       state.lastError = "教訓をまとめられませんでした。次の回でやり直します。";
     } finally {
@@ -249,9 +235,6 @@ export function createLessonRound(options: Dependencies) {
       queue.add(repo.conversationIds(id));
     },
     turnFinished: queue.turnFinished,
-    issueCompleted(id: string) {
-      queue.add(repo.issueConversations(id));
-    },
     manual: () => begin("manual"),
     idle,
     async stop() {

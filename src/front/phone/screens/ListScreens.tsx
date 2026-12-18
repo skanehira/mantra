@@ -3,7 +3,6 @@ import useSWR from "swr";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { compareInboxRows } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
-import type { IssueState } from "../../../shared/issue/state";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
 import type { Timeline } from "../../../shared/progress/schema";
@@ -28,23 +27,6 @@ import "./ListScreens.css";
 
 type Listed = { card: InboxCard; column: ColumnName };
 const sectionTitles = { decision: "判断待ち", instruction: "指示待ち", working: "作業中" } as const;
-const stageHeadings: [ColumnName, string][] = [
-  ["prepare", "精査・設計"],
-  ["waiting", "実装待ち"],
-  ["implementing", "実装中"],
-  ["draft", "下書き"],
-];
-export const issueStates: Record<IssueState, string> = {
-  draft: "下書き",
-  triage: "精査待ち",
-  design: "設計待ち",
-  design_review: "設計レビュー",
-  ready: "実装待ち",
-  implementing: "実装中",
-  stopped: "停止中",
-  done: "完了",
-  withdrawn: "取り下げ",
-};
 
 export function inboxSections(data: InboxResponse | null) {
   const listed = (data?.columns ?? []).flatMap((column) =>
@@ -63,7 +45,7 @@ export function inboxSections(data: InboxResponse | null) {
 }
 
 function hasProgress(column: ColumnName, card: InboxCard) {
-  return column === "implementing" && card.waitingAlive !== false && card.progress !== null;
+  return column === "implement" && card.progress !== null;
 }
 
 function createListTasks(board: ListingResource<InboxResponse>, progress: ProgressApi | undefined) {
@@ -107,12 +89,7 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
       const shown = (listing: InboxResponse | null) =>
         listing?.columns
           .flatMap((column) =>
-            column.cards.filter(
-              (card) =>
-                card.id === target.id &&
-                card.kind === target.kind &&
-                hasProgress(column.name, card),
-            ),
+            column.cards.filter((card) => card.id === target.id && hasProgress(column.name, card)),
           )
           .at(0);
       const card = shown(data);
@@ -136,17 +113,15 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
 }
 
 function rowStatus(card: InboxCard, column: ColumnName, now: number) {
-  if (card.waitingAlive === false) return <span className="text-wait">{card.status}</span>;
   const busy =
-    card.reason === "working" ||
-    (column === "implementing" && card.reason === "background_waiting");
+    card.reason === "working" || (column === "implement" && card.reason === "background_waiting");
   if (busy && card.activity) {
     const { stageLabel, stageStartedAt, lastAction } = card.activity;
     const elapsed = formatStageElapsed(stageStartedAt, { now: () => now });
     return (
       <>
         <b className="text-[13px] text-doing">{stageLabel}</b>{" "}
-        {column === "implementing" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
+        {column === "implement" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
       </>
     );
   }
@@ -267,7 +242,7 @@ function CardRow({
   const open =
     hasProgress(column, card) &&
     state.kind !== "closed" &&
-    state.target.kind === card.kind &&
+    state.target.kind === "conversation" &&
     state.target.id === card.id;
   const plan = open ? selectedPlan(state.data?.timeline) : null;
   const lastResult = state.kind === "loading" ? state.previous : state.kind;
@@ -291,6 +266,11 @@ function CardRow({
       >
         {rowStatus(display, column, now)}
       </WorkLink>
+      {card.pullRequests !== null && card.reason !== "pr_waiting" ? (
+        <p className="px-4 pb-1 text-[12px] leading-[18px] text-muted">
+          <span className="block truncate">{card.pullRequests}</span>
+        </p>
+      ) : null}
       {value !== null ? (
         <button
           type="button"
@@ -299,7 +279,9 @@ function CardRow({
           aria-label={`${card.title}のタスク、計画全体 ${value.toFixed(2)}%${elapsed ? "、" + elapsed : ""}${open ? "、閉じる" : ""}`}
           onClick={() =>
             dispatch(
-              open ? { type: "close" } : { type: "open", target: { kind: card.kind, id: card.id } },
+              open
+                ? { type: "close" }
+                : { type: "open", target: { kind: "conversation", id: card.id } },
             )
           }
         >
@@ -374,18 +356,6 @@ function Sections({
           {sections[name].map(row)}
         </Section>
       ))}
-      {!showProject
-        ? stageHeadings.map(([column, title]) => {
-            const rows = sections.listed.filter(
-              (item) => item.column === column && item.card.section === null,
-            );
-            return rows.length ? (
-              <Section key={column} title={title} empty="">
-                {rows.map(row)}
-              </Section>
-            ) : null;
-          })
-        : null}
     </>
   );
 }
@@ -483,11 +453,7 @@ export function ProjectsScreen({
                   ? { aside: `判断待ち ${project.counts.decision}` }
                   : {}),
               }}
-              second={
-                <RowStatus
-                  text={`会話 ${project.conversations.length} 件 · issue ${project.issues.length} 件${project.flowPaused ? " · 自動の処理は止めている" : ""}`}
-                />
-              }
+              second={<RowStatus text={`会話 ${project.conversations.length} 件`} />}
             />
           ))
         ) : (
@@ -521,7 +487,7 @@ export function ProjectScreen({
   const projects = useSyncExternalStore(inbox.projects.subscribe, inbox.projects.snapshot);
   const name = projects.data?.projects.find((project) => project.id === id)?.name ?? "プロジェクト";
   const { listed } = inboxSections(state.data);
-  const empty = listed.every(({ column }) => column === "done");
+  const empty = listed.length === 0;
   return (
     <>
       <TopBar title={name} onBack={navigation.back} actions={actions} />
@@ -535,7 +501,7 @@ export function ProjectScreen({
           />
         ) : empty ? (
           <p className="p-4 text-[13px] text-muted">
-            会話も issue もありません。右上の + で会話を始めます。
+            会話はありません。右上の + で会話を始めます。
           </p>
         ) : (
           <Sections
@@ -553,13 +519,11 @@ export function ProjectScreen({
 }
 
 function searchKind(result: SearchResult): string {
-  if (result.type === "issue") return `#${result.number} · ${issueStates[result.state]}`;
   if (result.kind === "thread") return "スレッド";
   return result.closedAt === null ? "会話" : "会話 · 閉じた";
 }
 
 function searchUrl(result: SearchResult): string {
-  if (result.type === "issue") return `/issues/${encodeURIComponent(result.id)}`;
   if (result.kind === "thread")
     return `/conversations/${encodeURIComponent(result.parentId)}?thread=${encodeURIComponent(result.id)}`;
   return `/conversations/${encodeURIComponent(result.id)}`;
@@ -582,7 +546,7 @@ function SearchResults({
   if (error) return <p className="p-4 text-[13px] text-wait">{(error as Error).message}</p>;
   if (!data) return null;
   if (data.results.length === 0)
-    return <p className="p-4 text-[13px] text-muted">「{query}」を含む issue と会話はありません</p>;
+    return <p className="p-4 text-[13px] text-muted">「{query}」を含む会話はありません</p>;
   return data.results.map((result) => (
     <LinkRow
       key={`${result.type}:${result.id}`}
@@ -644,9 +608,7 @@ export function SearchScreen({
             now={now}
           />
         ) : (
-          <p className="p-4 text-[13px] text-muted">
-            issue の番号・題名・本文と、会話の題名から探します
-          </p>
+          <p className="p-4 text-[13px] text-muted">会話の題名から探します</p>
         )}
       </main>
     </>

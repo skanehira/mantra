@@ -7,12 +7,10 @@ import { useEffect } from "react";
 import { Buffer } from "../../buffer/Buffer";
 import type { BufferMarks } from "../../buffer/marks";
 import { Frame } from "../../buffer/Frame";
-import type { ColumnDef, LineInfo } from "../../buffer/line";
+import type { ColumnDef } from "../../buffer/line";
 import type { ConversationSession } from "../../lib/conversation/session";
 import type { WorkMonitor } from "../../lib/conversation/work-monitor";
 import { conversationDisplay } from "./tool-images";
-
-const empty: LineInfo[] = [];
 
 const loading = [{ kind: "skeleton" as const, text: "読み込み中" }];
 export function ConversationPage({
@@ -29,8 +27,6 @@ export function ConversationPage({
   positionKey,
   title,
   tabs,
-  head = empty,
-  footer = empty,
   columns,
   monitor,
 }: {
@@ -47,8 +43,6 @@ export function ConversationPage({
   positionKey?: string;
   title?: string;
   tabs?: ReactNode;
-  head?: LineInfo[];
-  footer?: LineInfo[];
   columns?: ColumnDef[];
   monitor?: WorkMonitor;
 }) {
@@ -61,9 +55,6 @@ export function ConversationPage({
       disconnect();
     };
   }, [session, subscribe, monitor]);
-  useEffect(() => {
-    session.surround(head, footer);
-  }, [session, head, footer]);
   const destination =
     data && destinationName(data.conversation.agent, data.conversation.apiProvider);
   return (
@@ -104,7 +95,6 @@ export function ConversationPage({
               (session.controller.options.restoringPosition === true || !session.recap)))
         }
         onReady={(handle) => {
-          session.surround(head, footer);
           session.bind(handle, openAtTail);
           if (queuedStockId) {
             const id = session

@@ -12,15 +12,6 @@ const quotes = [
     end: { ...pos, line: 0, seq: 1 },
   },
   { ...terminal, kind: "file", path: "src/a.ts", start: pos, end: pos },
-  { ...terminal, kind: "design_diff", path: "docs/a.md", start: pos, end: pos },
-  {
-    ...terminal,
-    kind: "pr_diff",
-    path: "src/a.ts",
-    commit: "a".repeat(40),
-    start: { ...pos, side: "old" },
-    end: { ...pos, side: "new" },
-  },
   terminal,
 ];
 

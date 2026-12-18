@@ -74,7 +74,6 @@ function mount(
         sentAt: null,
         sentSeq: null,
         thread: null,
-        githubCommentUrl: null,
       },
     });
   });
@@ -515,7 +514,7 @@ it("送り先のない端末からのストックは理由を表示して送ら�
   normal(ui);
   await ui.press({ key: " " }, { key: "q" });
   expect(ui.controller.snapshot().notice).toEqual({
-    message: "送り先の会話がありません。会話か issue を開いてから押してください",
+    message: "送り先の会話がありません。会話を開いてから押してください",
     kind: "error",
   });
   expect(ui.requests).toEqual([]);
@@ -529,7 +528,7 @@ it("出力を開いている間に送り先が削除されると、端末を維�
 
   await ui.press({ key: " " }, { key: "c" });
   expect(ui.controller.snapshot().notice?.message).toBe(
-    "送り先の会話がありません。会話か issue を開いてから押してください",
+    "送り先の会話がありません。会話を開いてから押してください",
   );
   expect(ui.remember).toHaveBeenCalledWith(record);
   expect(ui.connect).toHaveBeenCalledTimes(1);
@@ -562,27 +561,6 @@ it.each([
     expectedConversation: "c",
   },
   {
-    route: "/issues/i",
-    stage: ["design", "impl"],
-    selected: null,
-    expectedWorktree: null,
-    expectedConversation: "impl",
-  },
-  {
-    route: "/issues/i",
-    stage: ["design"],
-    selected: null,
-    expectedWorktree: null,
-    expectedConversation: "design",
-  },
-  {
-    route: "/issues/i",
-    stage: ["triage"],
-    selected: null,
-    expectedWorktree: null,
-    expectedConversation: null,
-  },
-  {
     route: "/projects/p",
     stage: [],
     selected: "chosen",
@@ -610,14 +588,6 @@ it.each([
     }
     if (path === "/api/projects")
       return Response.json({ projects: [{ id: "p", name: "project" }] });
-    if (path === "/api/issues/i")
-      return Response.json({
-        issue: {
-          projectId: "p",
-          state: "design",
-          conversations: fixture.stage.map((kind) => ({ id: kind, kind })),
-        },
-      });
     const id = path.split("/").at(-1);
     return Response.json({
       conversation: {
@@ -633,7 +603,6 @@ it.each([
   const locate = createWorktreeLocation({
     conversation: conversations.get,
     projects: conversations.projects,
-    issue: api.issue,
     selection: storage,
   });
   const show = vi.fn();

@@ -1,6 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
 import {
-  deletionConflict,
   lifecycleConflict,
   lifecycleMissing,
   type ConversationRecord,
@@ -17,7 +16,6 @@ export function deleteConversation(
   return deps.serial(key, async () => {
     const current = deps.repository.conversation(id);
     if (!current) return err(lifecycleMissing);
-    if (current.kind !== "chat" && current.kind !== "thread") return err(deletionConflict);
     const workspace = current.kind === "chat" ? deps.worktree.workspace(id) : null;
     const deleted = await deleteReserved(id, current, deps);
     if (deleted.isOk() && workspace) await deps.worktree.removeDeleted(id, workspace);

@@ -7,15 +7,6 @@ import {
 import { terminalOpenedSchema, type OpenTerminalInput } from "../../shared/api/terminal";
 import { createConversationRequest, ConversationApiError } from "./conversation/api";
 
-const issueLocation = z.object({
-  issue: z.object({
-    projectId: z.string(),
-    state: z.string(),
-    stoppedFrom: z.string().optional(),
-    conversations: z.array(z.object({ id: z.string(), kind: z.string() })),
-  }),
-});
-
 export type WorktreeRemoved = z.infer<typeof worktreeRemovedSchema>;
 
 export function removedWorktreeNotice(name: string, keptBranch: WorktreeRemoved["keptBranch"]) {
@@ -38,8 +29,6 @@ export function createWorktreeApi(fetcher: typeof fetch) {
       worktreeRemovedSchema.parse(await request(`/worktrees/${encodeURIComponent(id)}`, "DELETE")),
     switch: (id: string, worktreeId: string | null) =>
       request<unknown>(`/conversations/${encodeURIComponent(id)}/workspace`, "PUT", { worktreeId }),
-    issue: async (id: string) =>
-      issueLocation.parse(await request(`/issues/${encodeURIComponent(id)}`)).issue,
     openTerminal: async (input: OpenTerminalInput) =>
       terminalOpenedSchema.parse(await request("/terminals", "POST", input)),
     endTerminal: (id: string) =>

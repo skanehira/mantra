@@ -56,7 +56,7 @@ export function createProjectRepository(database: () => OpenedDatabase): Project
         .returning()
         .get(),
     settings({ removedAt: _removedAt, workspaceId: _workspaceId, ...project }) {
-      const { db, sqlite } = database();
+      const { sqlite } = database();
       const { agent, apiProvider, model, ...rest } = project;
       const resolved = resolveProjectAgent({ agent, apiProvider, model }, defaultAgent());
       return {
@@ -67,12 +67,6 @@ export function createProjectRepository(database: () => OpenedDatabase): Project
         resolvedAgent: resolved.agent,
         resolvedApiProvider: resolved.apiProvider,
         resolvedModel: resolved.model,
-        globalFlowPaused:
-          db
-            .select({ value: settings.value })
-            .from(settings)
-            .where(eq(settings.key, "flow_paused"))
-            .get()?.value === true,
         stopTargetCount: projectStopTargets(sqlite, project.id).length,
       };
     },

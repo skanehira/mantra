@@ -63,7 +63,7 @@ export class RecapSession {
         this.conversation.shownInBody(event.seq) &&
         (event.type === "question" ||
           (event.type === "permission_request" && event.seq === data.pendingPermission?.seq) ||
-          eventLines(event, this.conversation.id, data.conversation.cwd, null, false, {
+          eventLines(event, this.conversation.id, data.conversation.cwd, false, {
             use: event.type === "tool_result" ? uses.get(event.payload.tool_use_id) : undefined,
             follows: true,
           }).some(canPlaceCursor)),

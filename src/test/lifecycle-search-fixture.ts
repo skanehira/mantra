@@ -19,11 +19,6 @@ export function createLifecycleSearchFixture() {
   );
   insert.run("closed", "chat", null, "在庫の閉じた相談", home, 2000, 2000);
   insert.run("t1", "thread", "closed", "在庫の終えたスレッド", home, 3000, 3000);
-  sqlite
-    .prepare(
-      "INSERT INTO issues(id,project_id,number,title,body,state,created_at,updated_at) VALUES ('i1','p1',1,'引き当ての改善','在庫の引き当てを見直す','draft',1000,1000)",
-    )
-    .run();
   const app = createApp({
     build: "test",
     lifecycle: createLifecycleDependencies({

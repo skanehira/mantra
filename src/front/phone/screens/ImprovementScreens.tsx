@@ -1,9 +1,5 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import {
-  optionalRejectReason,
-  type ImprovementDetail,
-  type ImprovementItem,
-} from "../../../shared/api/improvements";
+import type { ImprovementDetail, ImprovementItem } from "../../../shared/api/improvements";
 import {
   canCheck,
   pruneChecks,
@@ -262,9 +258,6 @@ export function ImprovementsListScreen({ services, navigation }: Props) {
                     検証を緩める変更を含む
                   </span>
                 ) : null}
-                {item.kind === "revert" ? (
-                  <span className="rounded border border-line px-1">反映を戻す案</span>
-                ) : null}
               </div>
             </button>
           );
@@ -338,15 +331,13 @@ function Operations({
       >
         却下する
       </button>
-      {detail.kind === "revert" ? null : (
-        <button
-          type="button"
-          className={`${button} border-line bg-surface`}
-          onClick={() => onSheet({ kind: "regenerate", text: "", error: null })}
-        >
-          作り直す
-        </button>
-      )}
+      <button
+        type="button"
+        className={`${button} border-line bg-surface`}
+        onClick={() => onSheet({ kind: "regenerate", text: "", error: null })}
+      >
+        作り直す
+      </button>
       <button
         type="button"
         disabled={sending}
@@ -402,8 +393,7 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
     else next.add(path);
     setOpenFiles(next);
   };
-  const optional = optionalRejectReason(detail.kind);
-  const required = !!sheet && (sheet.kind === "regenerate" || !optional) && !sheet.text.trim();
+  const required = !!sheet && !sheet.text.trim();
   const submit = async () => {
     if (!sheet) return;
     try {
@@ -451,10 +441,6 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
           onOpenImprovement={(other) =>
             navigation.open(routeUrl({ kind: "improvements", id: other }))
           }
-          onOpenIssue={(issue) => navigation.open(routeUrl({ kind: "issue", id: issue }))}
-          onOpenIssueDraft={() =>
-            document.querySelector("[data-issue-draft]")?.scrollIntoView({ block: "start" })
-          }
           phoneDiff={{ open, toggle }}
         />
       </main>
@@ -478,18 +464,12 @@ export function ImprovementScreen({ id, services, navigation }: Props & { id: st
             <p className="mt-1 text-[13px] text-muted">
               {sheet.kind === "regenerate"
                 ? "元の差分とこの指示を渡して、同じ教訓の改善案を作り直します。"
-                : optional
-                  ? "書かなくても却下できます。書いた理由は改善案に残ります。"
-                  : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使います。"}
+                : "書いた理由は改善案に残り、AI が教訓の拾い方と改善案の作り方を直すのに使います。"}
             </p>
             <textarea
               aria-label={sheet.kind === "reject" ? "却下する理由" : "作り直す点"}
               placeholder={
-                sheet.kind === "regenerate"
-                  ? "直してほしい点を書く (必須)"
-                  : optional
-                    ? "理由を書く (書かなくてもよい)"
-                    : "理由を書く (必須)"
+                sheet.kind === "regenerate" ? "直してほしい点を書く (必須)" : "理由を書く (必須)"
               }
               className="mt-2 block h-28 w-full rounded border border-line p-2 text-[15px]"
               value={sheet.text}

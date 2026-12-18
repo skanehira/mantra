@@ -42,8 +42,7 @@ describe("report_pull_request のツール", () => {
       watch: { reportPullRequest: (input) => calls.push(input) },
     });
     const tool = registry.all("chat").find((t) => t.name === "report_pull_request")!;
-    const invoke = (input: unknown) =>
-      tool.handler(input, { conversationId: "c", projectId: "p", issueId: null });
+    const invoke = (input: unknown) => tool.handler(input, { conversationId: "c", projectId: "p" });
     return { calls, registry, invoke };
   };
 

@@ -106,7 +106,7 @@ function dshFileInfo(path: string) {
 const acceptedInputPrefix = "runner-accepted-input:";
 const firstUserMessage =
   "NOT EXISTS (SELECT 1 FROM conversation_events u WHERE u.conversation_id=? AND u.type='user_message' AND u.seq<? AND NOT EXISTS (SELECT 1 FROM conversation_events r WHERE r.conversation_id=u.conversation_id AND r.type='retracted' AND json_extract(r.payload, '$.seq')=u.seq))";
-const selectConversation = `SELECT id, project_id AS projectId, kind, issue_id AS issueId, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, agent,api_provider AS apiProvider,session_cwd AS sessionCwd, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt FROM conversations`;
+const selectConversation = `SELECT id, project_id AS projectId, kind, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, agent,api_provider AS apiProvider,session_cwd AS sessionCwd, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt FROM conversations`;
 type ConversationRow = Omit<Conversation, "codexImportTools" | "previousImportCwd"> & {
   codexImportTools: number;
   previousImportCwd: string | null;
@@ -369,7 +369,7 @@ export class SqliteConversationStore implements ConversationStore {
     const row = this.sqlite
       .prepare(
         `SELECT c.id, c.project_id AS projectId, c.cwd, c.worktree_id AS worktreeId, c.removed_worktree_id AS removedWorktreeId,
-          p.path AS projectPath, p.default_branch AS defaultBranch, p.uses_github AS usesGithub,
+          p.path AS projectPath, p.default_branch AS defaultBranch,
           w.path AS removedPath
         FROM conversations c JOIN projects p ON p.id = c.project_id
         LEFT JOIN worktrees w ON w.id = c.removed_worktree_id
@@ -384,7 +384,6 @@ export class SqliteConversationStore implements ConversationStore {
           removedWorktreeId: string;
           projectPath: string;
           defaultBranch: string;
-          usesGithub: number;
           removedPath: string | null;
         }
       | undefined;
@@ -401,7 +400,6 @@ export class SqliteConversationStore implements ConversationStore {
         id: row.projectId,
         path: row.projectPath,
         defaultBranch: row.defaultBranch,
-        usesGithub: row.usesGithub === 1,
       },
       removedPath: row.removedPath,
     };
@@ -587,10 +585,10 @@ export class SqliteConversationStore implements ConversationStore {
   cliProject(id: string) {
     const project = this.sqlite
       .prepare(
-        "SELECT path, default_branch AS defaultBranch, uses_github AS usesGithub FROM projects WHERE id=? AND removed_at IS NULL",
+        "SELECT path, default_branch AS defaultBranch FROM projects WHERE id=? AND removed_at IS NULL",
       )
-      .get(id) as { path: string; defaultBranch: string; usesGithub: number } | undefined;
-    return project && { ...project, usesGithub: project.usesGithub === 1 };
+      .get(id) as { path: string; defaultBranch: string } | undefined;
+    return project;
   }
   cliWorktrees(projectId: string) {
     return this.sqlite
@@ -794,13 +792,12 @@ export class SqliteConversationStore implements ConversationStore {
       () => {
         this.sqlite
           .prepare(
-            `INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, title, agent, api_provider,session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
+            `INSERT INTO conversations (id, project_id, kind, parent_conversation_id, title, agent, api_provider,session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             c.id,
             c.projectId,
             c.kind,
-            c.issueId,
             c.parentConversationId,
             c.title,
             c.agent,
@@ -952,14 +949,8 @@ export class SqliteConversationStore implements ConversationStore {
         latestTimelineReport: (id) => readLatestTimelineReport(connection, id),
         reportTitle: (id) => {
           const row = connection
-            .prepare(
-              `SELECT c.title, i.number, i.title AS issueTitle FROM conversations c
-               LEFT JOIN issues i ON i.id = c.issue_id WHERE c.id=?`,
-            )
-            .get(id) as
-            | { title: string | null; number: number | null; issueTitle: string | null }
-            | undefined;
-          if (row?.number != null) return `#${row.number} ${row.issueTitle}`;
+            .prepare(`SELECT c.title FROM conversations c WHERE c.id=?`)
+            .get(id) as { title: string | null } | undefined;
           return row?.title ?? "";
         },
       }),

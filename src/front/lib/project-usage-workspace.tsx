@@ -1,6 +1,5 @@
 import type { ScreenContent } from "../App";
 import type { BufferController } from "../buffer/controller";
-import { GithubImportPage, githubImportAction, githubImportTitle } from "../pages/github-import";
 import { UsagePage, usageTitle } from "../pages/usage";
 import type { Route } from "./routes";
 import type { createProjectUsageApi } from "./project-usage-api";
@@ -11,24 +10,17 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
   minute: "2-digit",
   hour12: false,
 });
-const date = new Intl.DateTimeFormat("ja-JP", { month: "2-digit", day: "2-digit" });
 
 export function registerUsageCommand(controller: BufferController): () => void {
-  const unregister = controller.commands.register({
+  return controller.commands.register({
     name: "usage",
     label: usageTitle,
     run: () => controller.navigate("/usage"),
   });
-  const undeclare = controller.actions.declareHelp([githubImportAction]);
-  return () => {
-    undeclare();
-    unregister();
-  };
 }
 
 export function loadProjectUsageScreen(
   route: Route,
-  controller: BufferController,
   api: Api,
   formatObserved: (at: number) => string,
 ): Promise<ScreenContent> | undefined {
@@ -54,19 +46,5 @@ export function loadProjectUsageScreen(
         },
       }),
     );
-  if (route.kind === "project" && route.view === "import" && route.id)
-    return Promise.resolve({
-      kind: "ready",
-      title: githubImportTitle,
-      fullWindow: true,
-      content: (
-        <GithubImportPage
-          key={route.id}
-          controller={controller}
-          projectId={route.id}
-          api={api}
-          formatDate={(at) => date.format(at)}
-        />
-      ),
-    });
+  return undefined;
 }

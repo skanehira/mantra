@@ -2,7 +2,13 @@ import type Database from "better-sqlite3";
 import { describe, expect, it } from "vite-plus/test";
 import { applyMigrations, migrations, type Migration } from "./migrate";
 import { openDatabase } from "./open";
-import { createTempHome, openMigratedDatabase, removeTempHome, tableNames } from "./test-helpers";
+import {
+  columnNames,
+  createTempHome,
+  openMigratedDatabase,
+  removeTempHome,
+  tableNames,
+} from "./test-helpers";
 import { directoriesIn } from "../../test/directories";
 
 function countMigrations(sqlite: Database.Database): number {
@@ -223,38 +229,6 @@ describe("マイグレーション", () => {
     }
   });
 
-  it("質問なしの番の時刻の列を足すと、既存の会話には最後の番の終わりの時刻が入る", () => {
-    const home = createTempHome();
-    const opened = openDatabase(directoriesIn(home));
-    try {
-      const before = migrations.findIndex(({ tag }) => tag.startsWith("0008_"));
-      expect(before).toBeGreaterThan(0);
-      expect(applyMigrations(opened.sqlite, migrations.slice(0, before)).isOk()).toBe(true);
-      const record = opened.sqlite.prepare(
-        "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, '{}', ?)",
-      );
-      opened.sqlite.exec(
-        "INSERT INTO conversations (id, project_id, kind, cwd) VALUES ('ended','p','chat','/work'), ('silent','p','chat','/work')",
-      );
-      record.run("ended", 1, "turn_end", 10);
-      record.run("ended", 2, "turn_end", 30);
-      record.run("ended", 3, "assistant_text", 40);
-      record.run("silent", 1, "user_message", 50);
-      expect(applyMigrations(opened.sqlite, migrations).isOk()).toBe(true);
-      expect(
-        opened.sqlite
-          .prepare("SELECT id, no_question_turn_at FROM conversations ORDER BY id")
-          .all(),
-      ).toEqual([
-        { id: "ended", no_question_turn_at: 30 },
-        { id: "silent", no_question_turn_at: null },
-      ]);
-    } finally {
-      opened.close();
-      removeTempHome(home);
-    }
-  });
-
   it("会話の工程と PR の表を足す移行は、review を impl_review に、pr・ci・merge を implement に書き換える", () => {
     const home = createTempHome();
     const opened = openDatabase(directoriesIn(home));
@@ -275,6 +249,196 @@ describe("マイグレーション", () => {
         { id: "p", stage: "implement" },
         { id: "r", stage: "impl_review" },
         { id: "s", stage: null },
+      ]);
+    } finally {
+      opened.close();
+      removeTempHome(home);
+    }
+  });
+
+  it("issue と自動フローの表と列を消す移行は、精査・設計・実装の会話を閉じて対象の行を消し、残す行を保つ", () => {
+    const home = createTempHome();
+    const opened = openDatabase(directoriesIn(home));
+    const { sqlite } = opened;
+    try {
+      const before = migrations.findIndex(({ tag }) => tag.startsWith("0035_"));
+      expect(before).toBeGreaterThan(0);
+      applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
+      sqlite.exec(`
+        INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0);
+        INSERT INTO projects (id, name, path, uses_github, default_branch, design_merge_mode, auto_stages, impl_concurrency, confirm_before_merge_default, flow_paused, workspace_id)
+          VALUES ('p1', 'one', '/one', 1, 'main', 'pr', '["impl"]', 3, 1, 1, 'w'),
+                 ('p2', 'two', '/two', 0, 'main', 'direct', '[]', 5, 0, 0, 'w');
+        INSERT INTO issues (id, project_id, number, title, state, created_at, updated_at)
+          VALUES ('iss1', 'p1', 1, '題名', 'open', 1, 1), ('iss2', 'p1', 2, '依存先', 'open', 1, 1);
+        INSERT INTO issue_dependencies (issue_id, depends_on_id) VALUES ('iss1', 'iss2');
+        INSERT INTO issue_events (issue_id, seq, type, payload, created_at) VALUES ('iss1', 1, 'created', '{}', 1);
+        INSERT INTO pr_snapshots (issue_id, pr_url, payload, fetched_at) VALUES ('iss1', 'https://github.com/o/r/pull/1', '{}', 1);
+        INSERT INTO worktrees (id, project_id, path, branch, origin, issue_id, port_slot)
+          VALUES ('wt1', 'p1', '/wt1', 'b1', 'flow', 'iss1', 4),
+                 ('wt2', 'p1', '/wt2', 'b2', 'user', NULL, NULL);
+        INSERT INTO conversations (id, project_id, kind, issue_id, parent_conversation_id, cwd, last_seq, stage, stage_changed_at, closed_at, no_question_turn_at)
+          VALUES ('t1', 'p1', 'triage', 'iss1', NULL, '/one', 5, 'design', 10, NULL, 7),
+                 ('d1', 'p1', 'design', NULL, NULL, '/one', 7, 'design', 20, 200, 8),
+                 ('i1', 'p1', 'impl', NULL, NULL, '/one', 3, 'implement', 30, NULL, 9),
+                 ('ts1', 'p1', 'thread', NULL, 't1', '/one', 2, NULL, NULL, NULL, NULL),
+                 ('c1', 'p1', 'chat', NULL, NULL, '/one', 4, 'pr', 40, NULL, 10),
+                 ('c2', 'p1', 'chat', NULL, NULL, '/one', 6, NULL, NULL, NULL, NULL);
+        INSERT INTO lesson_scans (conversation_id, through_seq, scanned_at)
+          VALUES ('d1', 1, 5), ('c1', 4, 6);
+        INSERT INTO lessons (id, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, created_at, updated_at)
+          VALUES ('l1', 'rule', 's', '', '', '', '', 'sukuna', 1, 1),
+                 ('l2', 'rule', 's', '', '', '', '', 'project', 1, 1);
+        INSERT INTO improvements (id, kind, target, title, body, loosens_verification, state, reverts_id, issue_id, issue_kind, issue_body, criteria_id, watch_result, created_at, updated_at)
+          VALUES ('im1', 'revert', 'project', 'a', '', 0, 'proposed', 'x', NULL, NULL, NULL, NULL, NULL, 1, 1),
+                 ('im2', 'criteria', 'project', 'b', '', 0, 'proposed', NULL, NULL, NULL, NULL, 'c', NULL, 1, 1),
+                 ('im3', 'improvement', 'sukuna', 'c', '', 0, 'proposed', NULL, NULL, NULL, NULL, NULL, NULL, 1, 1),
+                 ('im4', 'improvement', 'project', 'd', '', 0, 'proposed', NULL, NULL, NULL, NULL, NULL, NULL, 1, 1);
+        INSERT INTO stock_items (id, conversation_id, kind, text, quote, state, github_comment_url)
+          VALUES ('s1', 'c1', 'instruction', 'a', '{"kind":"design_diff"}', 'stocked', 'https://example.test/1'),
+                 ('s2', 'c1', 'question', 'b', '{"kind":"pr_diff"}', 'stocked', NULL),
+                 ('s3', 'c1', 'question', 'c', '{"kind":"conversation"}', 'stocked', NULL);
+        INSERT INTO queued_instructions (id, conversation_id, text, position, stock_item_id, created_at)
+          VALUES ('q1', 'c1', 'a', 1, 's1', 1), ('q2', 'c1', 'c', 2, 's3', 1);
+        INSERT INTO notifications (id, target_kind, target_id, reason, title, body, created_at, dismissed_at)
+          VALUES ('n1', 'issue', 'iss1', 'r', 't', 'b', 1, NULL),
+                 ('n2', 'conversation', 't1', 'r', 't', 'b', 1, NULL),
+                 ('n3', 'conversation', 'ts1', 'r', 't', 'b', 1, NULL),
+                 ('n4', 'conversation', 'd1', 'r', 't', 'b', 1, 10),
+                 ('n5', 'conversation', 'c1', 'r', 't', 'b', 1, NULL);
+        INSERT INTO settings (key, value) VALUES ('flow_paused', '1'), ('sukuna_project', '"p1"'), ('theme', 'dark');
+      `);
+      const start = Math.floor(Date.now() / 1000) * 1000;
+      applyMigrations(sqlite, migrations)._unsafeUnwrap();
+      const end = Date.now();
+      const now = (value: number | null) =>
+        value !== null && value >= start && value <= end ? "now" : value;
+
+      expect(
+        (
+          sqlite
+            .prepare(
+              "SELECT id, kind, stage, stage_changed_at, closed_at FROM conversations ORDER BY id",
+            )
+            .all() as {
+            id: string;
+            kind: string;
+            stage: string | null;
+            stage_changed_at: number | null;
+            closed_at: number | null;
+          }[]
+        ).map((row) => ({ ...row, closed_at: now(row.closed_at) })),
+      ).toEqual([
+        { id: "c1", kind: "chat", stage: "pr", stage_changed_at: 40, closed_at: null },
+        { id: "c2", kind: "chat", stage: null, stage_changed_at: null, closed_at: null },
+        { id: "d1", kind: "chat", stage: null, stage_changed_at: null, closed_at: 200 },
+        { id: "i1", kind: "chat", stage: null, stage_changed_at: null, closed_at: "now" },
+        { id: "t1", kind: "chat", stage: null, stage_changed_at: null, closed_at: "now" },
+        { id: "ts1", kind: "thread", stage: null, stage_changed_at: null, closed_at: null },
+      ]);
+      expect(
+        (
+          sqlite
+            .prepare(
+              "SELECT conversation_id, through_seq, scanned_at FROM lesson_scans ORDER BY conversation_id",
+            )
+            .all() as { conversation_id: string; through_seq: number; scanned_at: number }[]
+        ).map((row) => ({ ...row, scanned_at: now(row.scanned_at) })),
+      ).toEqual([
+        { conversation_id: "c1", through_seq: 4, scanned_at: 6 },
+        { conversation_id: "d1", through_seq: 7, scanned_at: "now" },
+        { conversation_id: "i1", through_seq: 3, scanned_at: "now" },
+        { conversation_id: "t1", through_seq: 5, scanned_at: "now" },
+        { conversation_id: "ts1", through_seq: 2, scanned_at: "now" },
+      ]);
+      expect(sqlite.prepare("SELECT id, origin FROM worktrees ORDER BY id").all()).toEqual([
+        { id: "wt1", origin: "user" },
+        { id: "wt2", origin: "user" },
+      ]);
+      expect(sqlite.prepare("SELECT id FROM improvements ORDER BY id").all()).toEqual([
+        { id: "im4" },
+      ]);
+      expect(sqlite.prepare("SELECT id, target FROM lessons ORDER BY id").all()).toEqual([
+        { id: "l1", target: "none" },
+        { id: "l2", target: "project" },
+      ]);
+      expect(sqlite.prepare("SELECT id FROM stock_items ORDER BY id").all()).toEqual([
+        { id: "s3" },
+      ]);
+      expect(
+        sqlite.prepare("SELECT id, stock_item_id FROM queued_instructions ORDER BY id").all(),
+      ).toEqual([
+        { id: "q1", stock_item_id: null },
+        { id: "q2", stock_item_id: "s3" },
+      ]);
+      expect(
+        (
+          sqlite.prepare("SELECT id, dismissed_at FROM notifications ORDER BY id").all() as {
+            id: string;
+            dismissed_at: number | null;
+          }[]
+        ).map((row) => ({ ...row, dismissed_at: now(row.dismissed_at) })),
+      ).toEqual([
+        { id: "n2", dismissed_at: "now" },
+        { id: "n3", dismissed_at: "now" },
+        { id: "n4", dismissed_at: 10 },
+        { id: "n5", dismissed_at: null },
+      ]);
+      expect(sqlite.prepare("SELECT key, value FROM settings ORDER BY key").all()).toEqual([
+        { key: "theme", value: "dark" },
+      ]);
+      expect(
+        tableNames(sqlite).filter((name) =>
+          ["issue_dependencies", "issue_events", "issues", "pr_snapshots"].includes(name),
+        ),
+      ).toEqual([]);
+      expect(
+        Object.fromEntries(
+          Object.entries({
+            projects: [
+              "uses_github",
+              "design_merge_mode",
+              "auto_stages",
+              "impl_concurrency",
+              "confirm_before_merge_default",
+              "flow_paused",
+            ],
+            conversations: ["issue_id", "no_question_turn_at"],
+            worktrees: ["issue_id", "port_slot"],
+            stock_items: ["github_comment_url"],
+            improvements: [
+              "reverts_id",
+              "watch_result",
+              "issue_id",
+              "issue_kind",
+              "issue_body",
+              "criteria_id",
+            ],
+          }).map(([table, dropped]) => [
+            table,
+            columnNames(sqlite, table).filter((name) => dropped.includes(name)),
+          ]),
+        ),
+      ).toEqual({
+        projects: [],
+        conversations: [],
+        worktrees: [],
+        stock_items: [],
+        improvements: [],
+      });
+      expect(
+        sqlite
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'conversations' AND name NOT LIKE 'sqlite_autoindex%' ORDER BY name",
+          )
+          .all(),
+      ).toEqual([
+        { name: "conversations_parent_conversation_id_index" },
+        { name: "conversations_project_id_closed_at_index" },
+      ]);
+      expect(sqlite.prepare("SELECT rowid, id FROM projects ORDER BY rowid").all()).toEqual([
+        { rowid: 1, id: "p1" },
+        { rowid: 2, id: "p2" },
       ]);
     } finally {
       opened.close();

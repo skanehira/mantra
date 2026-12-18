@@ -88,7 +88,7 @@ function setup(responses: GhScript["responses"], existingHome?: string) {
     changes,
     watch,
     withResponses,
-    notify: () => hub.inbox([], [], ["p"]),
+    notify: () => hub.inbox([], ["p"]),
     notifications: () =>
       database.sqlite
         .prepare("SELECT id, target_id AS targetId, reason, body FROM notifications ORDER BY id")
@@ -186,7 +186,7 @@ describe("PR の確認の結合テスト", () => {
         .all(),
     ).toEqual([{ source: "reported", number: 12, state: "open", checks: "running" }]);
     expect(f.events("c")).toEqual([{ seq: 1, stage: "pr", trigger: "pull_request", at: 1000 }]);
-    const card = await f.card("implementing", "c");
+    const card = await f.card("pr", "c");
     expect(card).toMatchObject({ sign: "waiting", pullRequests: "PR #12 · CI の実行中" });
     expect(f.changes).toEqual(["c", "c"]);
   });
@@ -200,17 +200,17 @@ describe("PR の確認の結合テスト", () => {
       )
       .run(f.home);
     f.watch.reportConversationStage({ conversationId: "d", stage: "design" });
-    expect(await f.card("prepare", "d")).toMatchObject({ sign: "working" });
+    expect(await f.card("design", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "design_review" });
     expect(f.events("d")).toEqual([
       { seq: 1, stage: "design", trigger: "report", at: 1000 },
       { seq: 2, stage: "design_review", trigger: "report", at: 1000 },
     ]);
-    expect(await f.card("prepare", "d")).toMatchObject({ sign: "working" });
+    expect(await f.card("design", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "implement" });
-    expect(await f.card("implementing", "d")).toMatchObject({ sign: "working" });
+    expect(await f.card("implement", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "impl_review" });
-    expect(await f.card("implementing", "d")).toMatchObject({ sign: "working" });
+    expect(await f.card("implement", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "reply" });
     expect(await f.card("reply", "d")).toMatchObject({ sign: "working" });
     expect(f.events("d")).toEqual([
@@ -440,7 +440,7 @@ describe("PR の確認の結合テスト", () => {
     });
     await f.watch.idle();
     f.notify();
-    expect(await f.card("implementing", "c")).toMatchObject({
+    expect(await f.card("pr", "c")).toMatchObject({
       sign: "waiting",
       reason: "pr_waiting",
       pullRequests: "PR #12 · CI の実行中",
@@ -508,7 +508,7 @@ describe("PR の確認の結合テスト", () => {
     });
     await f.watch.idle();
     f.notify();
-    expect(await f.card("implementing", "c")).toMatchObject({
+    expect(await f.card("pr", "c")).toMatchObject({
       sign: "waiting",
       reason: "pr_waiting",
     });

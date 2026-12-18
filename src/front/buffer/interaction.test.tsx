@@ -2055,10 +2055,8 @@ it("（US-068）左のツリーのターミナルの行で Enter を押してタ
       {
         id: "p",
         name: "shop-api",
-        flowPaused: false,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversations: [],
-        issues: [],
         terminals: [{ id: "t1", worktreeId: null, name: "main" }],
       },
     ],

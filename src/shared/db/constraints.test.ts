@@ -59,54 +59,6 @@ function insertConversationEvent(
     .run(conversationId, seq, "user_message", "{}", sdkUuid, 1);
 }
 
-function insertIssue(
-  sqlite: Database.Database,
-  id: string,
-  projectId: string,
-  number: number,
-  options: {
-    githubNumber?: number | null;
-    createdConversationId?: string | null;
-    parentId?: string | null;
-  } = {},
-): void {
-  sqlite
-    .prepare(
-      "INSERT INTO issues (id, project_id, number, title, body, state, github_number, created_conversation_id, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .run(
-      id,
-      projectId,
-      number,
-      id,
-      "",
-      "draft",
-      options.githubNumber ?? null,
-      options.createdConversationId ?? null,
-      options.parentId ?? null,
-      1,
-      1,
-    );
-}
-
-function insertIssueDependency(
-  sqlite: Database.Database,
-  issueId: string,
-  dependsOnId: string,
-): void {
-  sqlite
-    .prepare("INSERT INTO issue_dependencies (issue_id, depends_on_id) VALUES (?, ?)")
-    .run(issueId, dependsOnId);
-}
-
-function insertIssueEvent(sqlite: Database.Database, issueId: string, seq: number): void {
-  sqlite
-    .prepare(
-      "INSERT INTO issue_events (issue_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
-    )
-    .run(issueId, seq, "created", "{}", 1);
-}
-
 function insertWorktree(
   sqlite: Database.Database,
   id: string,
@@ -186,34 +138,6 @@ describe("データベースの制約", () => {
     expect(countRows(opened.sqlite, "projects")).toBe(2);
   });
 
-  it("同じプロジェクトで issues の number が重なる行は追加できない", () => {
-    insertProject(opened.sqlite, "p1", "/repo/a");
-    insertProject(opened.sqlite, "p2", "/repo/b");
-    insertIssue(opened.sqlite, "i1", "p1", 1);
-
-    expect(constraintCode(() => insertIssue(opened.sqlite, "i2", "p1", 1))).toBe(
-      "SQLITE_CONSTRAINT_UNIQUE",
-    );
-    insertIssue(opened.sqlite, "i3", "p2", 1);
-
-    expect(countRows(opened.sqlite, "issues")).toBe(2);
-  });
-
-  it("issues の github_number は値がある行どうしだけが重ならない", () => {
-    insertProject(opened.sqlite, "p1", "/repo/a");
-    insertProject(opened.sqlite, "p2", "/repo/b");
-    insertIssue(opened.sqlite, "i1", "p1", 1, { githubNumber: 42 });
-
-    expect(
-      constraintCode(() => insertIssue(opened.sqlite, "i2", "p1", 2, { githubNumber: 42 })),
-    ).toBe("SQLITE_CONSTRAINT_UNIQUE");
-    insertIssue(opened.sqlite, "i3", "p1", 3, { githubNumber: null });
-    insertIssue(opened.sqlite, "i4", "p1", 4, { githubNumber: null });
-    insertIssue(opened.sqlite, "i5", "p2", 1, { githubNumber: 42 });
-
-    expect(countRows(opened.sqlite, "issues")).toBe(4);
-  });
-
   it("worktrees は removed_at が空の行どうしだけが重ならない", () => {
     insertProject(opened.sqlite, "p1", "/repo/a");
     insertProject(opened.sqlite, "p2", "/repo/b");
@@ -261,46 +185,13 @@ describe("データベースの制約", () => {
     }
   });
 
-  it("issue を消すと、その依存と記録の行が消える", () => {
-    insertProject(opened.sqlite, "p1", "/repo/a");
-    insertIssue(opened.sqlite, "i1", "p1", 1);
-    insertIssue(opened.sqlite, "i2", "p1", 2);
-    insertIssue(opened.sqlite, "i3", "p1", 3);
-    insertIssueDependency(opened.sqlite, "i1", "i2");
-    insertIssueDependency(opened.sqlite, "i2", "i1");
-    insertIssueDependency(opened.sqlite, "i2", "i3");
-    insertIssueEvent(opened.sqlite, "i1", 1);
-    insertIssueEvent(opened.sqlite, "i2", 1);
-
-    opened.sqlite.exec("DELETE FROM issues WHERE id = 'i1'");
-
-    expect(
-      opened.sqlite
-        .prepare(
-          "SELECT issue_id, depends_on_id FROM issue_dependencies ORDER BY issue_id, depends_on_id",
-        )
-        .all(),
-    ).toEqual([{ issue_id: "i2", depends_on_id: "i3" }]);
-    expect(
-      opened.sqlite.prepare("SELECT issue_id, seq FROM issue_events ORDER BY issue_id, seq").all(),
-    ).toEqual([{ issue_id: "i2", seq: 1 }]);
-    expect(opened.sqlite.prepare("SELECT id FROM issues ORDER BY id").all()).toEqual([
-      { id: "i2" },
-      { id: "i3" },
-    ]);
-  });
-
   it("残す参照の先を消しても、参照する行は残る", () => {
     insertProject(opened.sqlite, "p1", "/repo/a");
     insertConversation(opened.sqlite, "c1");
     insertConversation(opened.sqlite, "c2");
     insertConversation(opened.sqlite, "c3");
-    insertConversation(opened.sqlite, "c4");
     insertWorktree(opened.sqlite, "w1", "p1", "/repo/a/.worktrees/issue-1", null);
-    insertIssue(opened.sqlite, "i1", "p1", 1, { createdConversationId: "c1" });
-    insertIssue(opened.sqlite, "i2", "p1", 2, { parentId: "i1" });
     opened.sqlite.prepare("UPDATE conversations SET worktree_id = 'w1' WHERE id = 'c3'").run();
-    opened.sqlite.prepare("UPDATE conversations SET issue_id = 'i1' WHERE id = 'c4'").run();
     opened.sqlite
       .prepare(
         "INSERT INTO stock_items (id, conversation_id, kind, text, state) VALUES (?, ?, ?, ?, ?)",
@@ -313,9 +204,6 @@ describe("データベースの制約", () => {
     opened.sqlite.exec("DELETE FROM conversations WHERE id = 'c1'");
 
     expect(
-      opened.sqlite.prepare("SELECT id, created_conversation_id FROM issues WHERE id = 'i1'").get(),
-    ).toEqual({ id: "i1", created_conversation_id: "c1" });
-    expect(
       opened.sqlite
         .prepare("SELECT id, thread_conversation_id FROM stock_items WHERE id = 'stock-1'")
         .get(),
@@ -326,17 +214,5 @@ describe("データベースの制約", () => {
     expect(
       opened.sqlite.prepare("SELECT id, worktree_id FROM conversations WHERE id = 'c3'").get(),
     ).toEqual({ id: "c3", worktree_id: "w1" });
-
-    opened.sqlite.exec("DELETE FROM issues WHERE id = 'i1'");
-
-    expect(
-      opened.sqlite.prepare("SELECT id, issue_id FROM conversations WHERE id = 'c4'").get(),
-    ).toEqual({ id: "c4", issue_id: "i1" });
-    expect(opened.sqlite.prepare("SELECT id, parent_id FROM issues WHERE id = 'i2'").get()).toEqual(
-      {
-        id: "i2",
-        parent_id: "i1",
-      },
-    );
   });
 });

@@ -37,14 +37,6 @@ export const listDeleteAction = {
   where: "会話一覧",
   views: [listView],
 } satisfies ActionInfo;
-export function issueDelete(controller: BufferController) {
-  const key = firstKeys(controller.entries(), "normal", "item.delete");
-  return (
-    "issue は、一覧・ツリー・プロジェクトの画面で" +
-    (key ? ` ${key === "d d" ? "dd" : key} を押して` : "") +
-    "取り下げます"
-  );
-}
 
 export function ConversationList({
   api,
@@ -121,10 +113,6 @@ export function ConversationList({
         if (controller.busy(context.window)) return;
         const selected = current();
         if (!selected) return;
-        if (selected.kind === "issue") {
-          controller.notify(issueDelete(controller), "error");
-          return;
-        }
         const name = singleLine(selected.title);
         const confirmation =
           selected.kind === "chat"
@@ -144,10 +132,6 @@ export function ConversationList({
                       ...chat,
                       threads: chat.threads.filter((thread) => !deleted.has(thread.id)),
                     })),
-                  issueThreads: listing.issueThreads.map((group) => ({
-                    ...group,
-                    threads: group.threads.filter((thread) => !deleted.has(thread.id)),
-                  })),
                 },
               })),
             { revalidate: false },

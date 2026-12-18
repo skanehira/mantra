@@ -198,24 +198,11 @@ it("保存済みのプレフィックスの別表記でも単打への割り当�
 it.each([
   ["board.left", "dd", "inbox", "item.delete"],
   ["project.conversation.start", "cc", "project", "item.edit"],
-  ["stock.publish", "u", "stock-list", "item.undo"],
-  ["design.approve", "zo", "issue-design", "diff.expand"],
-  ["design.reject", "zc", "issue-design", "diff.collapse"],
-  ["design.approve", "<Leader>x", "issue-design", "agent.stop"],
 ])("%s を %s に変えると %s の %s を外す前に確認する", async (action, keys, view, original) => {
   const controller = new BufferController();
   registerSettingsCommands(controller);
   registerBoardActions(controller, ["inbox", "project"]);
-  controller.actions.declareHelp([
-    ...conversationActionHelp([]),
-    ...["files.folder-open", "files.folder-close"].map((name) => ({
-      name,
-      label: name,
-      group: "そのほか" as const,
-      where: "ファイル",
-      views: ["file-tree"],
-    })),
-  ]);
+  controller.actions.declareHelp([...conversationActionHelp([])]);
   const change = { kind: "command", entry: { context: "normal", keys, to: { action } } } as const;
   const ask = planChange(config, change, controller.actions);
   if (ask.kind !== "confirm") throw new Error(ask.kind);
@@ -242,13 +229,7 @@ it.each([
     rows
       .filter((row) => row.context === "normal" && row.keys.includes(keys))
       .map((row) => row.action),
-  ).toEqual(
-    keys === "zo"
-      ? ["files.folder-open", action]
-      : keys === "zc"
-        ? ["files.folder-close", action]
-        : [action],
-  );
+  ).toEqual([action]);
 });
 
 it("会話を開く前でも固定名の割り当てが一覧と変更件数に含まれる", () => {

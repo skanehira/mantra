@@ -19,7 +19,6 @@ const state: Snapshot = {
     projectName: "shop",
     title: "会話",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,

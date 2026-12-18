@@ -459,7 +459,7 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
     appendSystemPrompt: "追加",
     additionalDirectories: ["/project"],
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({ 方針: "A" }),
     onPermission: (request) => {
       requests.push(request);
@@ -611,7 +611,7 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     appendSystemPrompt: "",
     harness,
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
@@ -670,7 +670,7 @@ it("確認なしで使わせるアプリのツールだけを options.allowedToo
         handler: () => Promise.resolve({ text: "", isError: false }),
       },
     ],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
@@ -716,7 +716,7 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
         },
       },
     ],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
@@ -777,7 +777,7 @@ it("canUseTool に agentID があると、質問と許可の確認の要求の f
     permissionMode: "default",
     appendSystemPrompt: "",
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: (request) => {
       requests.push(request);
       return Promise.resolve({});
@@ -842,7 +842,7 @@ it("バックグラウンドのタスクだけを止める操作は、番を止�
     permissionMode: "bypassPermissions",
     appendSystemPrompt: "",
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
@@ -940,7 +940,7 @@ describe("ステータスラインの値", () => {
     permissionMode: "bypassPermissions",
     appendSystemPrompt: "",
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: "i" },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   };
@@ -1087,12 +1087,12 @@ describe("ステータスラインの値", () => {
     });
     expect(run.warnings).toEqual([
       {
-        context: { conversationId: "c", issueId: "i" },
+        context: { conversationId: "c" },
         message: "モデルの一覧を読めませんでした。",
         error: new Error("一覧の失敗"),
       },
       {
-        context: { conversationId: "c", issueId: "i" },
+        context: { conversationId: "c" },
         message: "Claude Code の設定を読めませんでした。",
         error: new Error("設定の失敗"),
       },
@@ -1297,7 +1297,7 @@ it.each([
           handler: async () => ({ text: "成功", isError: false }),
         },
       ],
-      context: { conversationId: "chat", projectId: "p", issueId: null },
+      context: { conversationId: "chat", projectId: "p" },
       onQuestion: async () => ({}),
       onPermission: async () => ({ behavior: "allow" }),
     });

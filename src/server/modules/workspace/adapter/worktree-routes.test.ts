@@ -4,13 +4,11 @@ import type { Clock } from "../../../../runner/modules/conversation/domain/clock
 import { createWorkspaceAgent, WorkspaceClock } from "./worktree-conversation-test-support";
 import { openDatabase } from "../../../../shared/db/open";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
-import { WorktreeActivityBusy } from "../../../../shared/workspace/worktree-activity";
 import { createIpcRoutes } from "../../../../runner/modules/conversation/adapter/ipc-routes";
 import { ConversationRuntime } from "../../../../runner/modules/conversation/usecase/runtime";
 import { SqliteConversationStore } from "../../../../runner/modules/conversation/adapter/sqlite-conversation-store";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import { systemClock } from "../../../../runner/modules/conversation/adapter/system-clock";
-import { createIssueOperations } from "../../../../runner/modules/flow/adapter/issue-ops-dependencies";
 import {
   existsSync,
   mkdirSync,
@@ -57,14 +55,13 @@ describe("worktree API", () => {
     path: string,
     branch: string,
     origin = "user",
-    issueId: string | null = null,
     branchCreated = false,
   ) {
     database.sqlite
       .prepare(
-        "INSERT INTO worktrees (id, project_id, path, branch, origin, issue_id, branch_created) VALUES (?, 'p', ?, ?, ?, ?, ?)",
+        "INSERT INTO worktrees (id, project_id, path, branch, origin, branch_created) VALUES (?, 'p', ?, ?, ?, ?)",
       )
-      .run(id, path, branch, origin, issueId, Number(branchCreated));
+      .run(id, path, branch, origin, Number(branchCreated));
   }
   function conversation(id: string, path: string, state = "idle", closedAt: number | null = null) {
     database.sqlite
@@ -72,13 +69,6 @@ describe("worktree API", () => {
         "INSERT INTO conversations (id, project_id, kind, title, cwd, worktree_id, run_state, closed_at) VALUES (?, 'p', 'chat', ?, ?, 'w', ?, ?)",
       )
       .run(id, `会話 ${id}`, path, state, closedAt);
-  }
-  function issue(state = "ready", prUrl: string | null = null) {
-    database.sqlite
-      .prepare(
-        "INSERT INTO issues (id, project_id, number, title, state, pr_url, created_at, updated_at) VALUES ('i', 'p', 42, '予約 API', ?, ?, 0, 0)",
-      )
-      .run(state, prUrl);
   }
   function request(
     path: string,
@@ -115,7 +105,6 @@ describe("worktree API", () => {
       path: join(cwd, ".claude/worktrees", name),
       branch: name,
       origin: "user",
-      issue: null,
       conversations: [],
       uncommittedCount: 0,
       uncommittedSample: [],
@@ -153,104 +142,6 @@ describe("worktree API", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("一覧は main を先頭に会話と issue と件数を返し、外部の worktree だけ登録する", async () => {
-    const path = add("try-cache");
-    issue();
-    record("w", path, "try-cache", "flow", "i");
-    conversation("a", cwd);
-    conversation("b", path);
-    conversation("closed", path, "idle", 1);
-    fake.commit(path, "local");
-    fake.edit(path, "new.ts", "new");
-    const external = add("external");
-    add("issue-100");
-    add("design-100");
-
-    const response = await request("/api/projects/p/worktrees");
-
-    expect(response.status).toBe(200);
-    expect(worktreeListSchema.parse(await response.json())).toEqual({
-      worktrees: [
-        {
-          id: null,
-          name: "main",
-          path: cwd,
-          branch: "main",
-          origin: "main",
-          issue: null,
-          conversations: [{ id: "a", title: "会話 a", runState: "idle" }],
-          uncommittedCount: 0,
-          uncommittedSample: [],
-          unpushedCount: 0,
-          locked: null,
-          missing: false,
-          terminalId: null,
-        },
-        row("external"),
-        row("try-cache", {
-          id: "w",
-          origin: "flow",
-          issue: { id: "i", number: 42, title: "予約 API", state: "ready" },
-          conversations: [{ id: "b", title: "会話 b", runState: "idle" }],
-          uncommittedCount: 1,
-          uncommittedSample: ["new.ts"],
-          unpushedCount: 1,
-        }),
-      ],
-    });
-    expect(
-      database.sqlite
-        .prepare(
-          "SELECT path, origin, branch_created, issue_id, port_slot, removed_at FROM worktrees ORDER BY path",
-        )
-        .all(),
-    ).toEqual([
-      {
-        path: external,
-        origin: "user",
-        branch_created: 0,
-        issue_id: null,
-        port_slot: null,
-        removed_at: null,
-      },
-      { path, origin: "flow", branch_created: 0, issue_id: "i", port_slot: null, removed_at: null },
-    ]);
-    expect((await request("/api/projects/p/worktrees")).status).toBe(200);
-    expect(database.sqlite.prepare("SELECT COUNT(*) AS count FROM worktrees").get()).toEqual({
-      count: 2,
-    });
-  });
-
-  it("GitHub 利用時は origin の既定ブランチを fetch して新しい HEAD から作り、ローカル exclude だけ足す", async () => {
-    const remoteHead = fake.commitOnRemote(cwd, "main", "remote only");
-    database.sqlite.prepare("UPDATE projects SET uses_github = 1").run();
-
-    const created = await create("try-2");
-
-    expect(created).toEqual({ ...row("try-2"), notice: null });
-    expect(fake.head(created.path)).toBe(remoteHead);
-    expect(fake.currentBranch(created.path)).toBe("try-2");
-    expect(fake.calls.filter(({ method }) => ["exclude", "fetch", "add"].includes(method))).toEqual(
-      [
-        { method: "exclude", args: [cwd] },
-        { method: "fetch", args: [cwd, "main"] },
-        { method: "add", args: [cwd, created.path, "try-2", "refs/remotes/origin/main"] },
-      ],
-    );
-    expect(database.sqlite.prepare("SELECT * FROM worktrees").get()).toEqual({
-      id: created.id,
-      project_id: "p",
-      path: created.path,
-      branch: "try-2",
-      branch_created: 1,
-      origin: "user",
-      issue_id: null,
-      port_slot: null,
-      removed_at: null,
-      keep_after_conversation: 0,
-    });
-  });
-
   it("（US-065）未コミットの変更と未 push のコミットが無い worktree を消すと、worktree とアプリが作ったブランチが消え、開いた会話も閉じた会話も作り直しの印を付けてプロジェクトへ移る", async () => {
     const created = await create("safe");
     conversation("c", created.path);
@@ -284,39 +175,83 @@ describe("worktree API", () => {
     });
   });
 
-  it.each([
-    {
-      label: "自動フローの worktree",
-      prepare: () => {
-        issue("done");
-        const path = add("issue-42");
-        record("w", path, "issue-42", "flow", "i");
-        return path;
-      },
-    },
-    {
-      label: "アプリの外の場所にある worktree",
-      prepare: () => {
-        const path = join(root, "external");
-        fake.addWorktree(cwd, path, { branch: "external", start: "refs/heads/main" });
-        record("w", path, "external");
-        return path;
-      },
-    },
-  ])("$label を消すと、会話はプロジェクトへ移るが作り直しの印は付かない", async ({ prepare }) => {
-    const path = prepare();
-    conversation("c", path);
+  it("一覧は main を先頭に会話と件数を返し、外部の worktree だけ登録する", async () => {
+    const path = add("try-cache");
+    record("w", path, "try-cache");
+    conversation("a", cwd);
+    conversation("b", path);
+    conversation("closed", path, "idle", 1);
+    fake.commit(path, "local");
+    fake.edit(path, "new.ts", "new");
+    const external = add("external");
 
-    const response = await request("/api/worktrees/w", "DELETE");
+    const response = await request("/api/projects/p/worktrees");
 
-    expect({
-      status: response.status,
-      row: database.sqlite
-        .prepare("SELECT cwd, worktree_id, removed_worktree_id FROM conversations WHERE id='c'")
-        .get(),
-    }).toEqual({
-      status: 200,
-      row: { cwd, worktree_id: null, removed_worktree_id: null },
+    expect(response.status).toBe(200);
+    expect(worktreeListSchema.parse(await response.json())).toEqual({
+      worktrees: [
+        {
+          id: null,
+          name: "main",
+          path: cwd,
+          branch: "main",
+          origin: "main",
+          conversations: [{ id: "a", title: "会話 a", runState: "idle" }],
+          uncommittedCount: 0,
+          uncommittedSample: [],
+          unpushedCount: 0,
+          locked: null,
+          missing: false,
+          terminalId: null,
+        },
+        row("external"),
+        row("try-cache", {
+          id: "w",
+          conversations: [{ id: "b", title: "会話 b", runState: "idle" }],
+          uncommittedCount: 1,
+          uncommittedSample: ["new.ts"],
+          unpushedCount: 1,
+        }),
+      ],
+    });
+    expect(
+      database.sqlite
+        .prepare("SELECT path, origin, branch_created, removed_at FROM worktrees ORDER BY path")
+        .all(),
+    ).toEqual([
+      { path: external, origin: "user", branch_created: 0, removed_at: null },
+      { path, origin: "user", branch_created: 0, removed_at: null },
+    ]);
+    expect((await request("/api/projects/p/worktrees")).status).toBe(200);
+    expect(database.sqlite.prepare("SELECT COUNT(*) AS count FROM worktrees").get()).toEqual({
+      count: 2,
+    });
+  });
+
+  it("origin の既定ブランチを fetch して新しい HEAD から作り、ローカル exclude だけ足す", async () => {
+    const remoteHead = fake.commitOnRemote(cwd, "main", "remote only");
+
+    const created = await create("try-2");
+
+    expect(created).toEqual({ ...row("try-2"), notice: null });
+    expect(fake.head(created.path)).toBe(remoteHead);
+    expect(fake.currentBranch(created.path)).toBe("try-2");
+    expect(fake.calls.filter(({ method }) => ["exclude", "fetch", "add"].includes(method))).toEqual(
+      [
+        { method: "exclude", args: [cwd] },
+        { method: "fetch", args: [cwd, "main"] },
+        { method: "add", args: [cwd, created.path, "try-2", "refs/remotes/origin/main"] },
+      ],
+    );
+    expect(database.sqlite.prepare("SELECT * FROM worktrees").get()).toEqual({
+      id: created.id,
+      project_id: "p",
+      path: created.path,
+      branch: "try-2",
+      branch_created: 1,
+      origin: "user",
+      keep_after_conversation: 0,
+      removed_at: null,
     });
   });
 
@@ -344,67 +279,6 @@ describe("worktree API", () => {
     });
   });
 
-  it.each([
-    {
-      label: "直接入れた承認した版で、未 push のコミットがあっても",
-      direct: true,
-      prepare: () => {},
-    },
-    {
-      label: "PR で入れた設計の、push 済みの版なら",
-      direct: false,
-      prepare: () => fake.push(cwd, "sukuna/design-42"),
-    },
-  ])(
-    "完了した issue の設計の worktree を消すと、ブランチの先端が $label、提出した版を指す設計の参照を作ってからブランチを消す",
-    async ({ direct, prepare }) => {
-      issue("done");
-      const path = join(cwd, ".claude/worktrees/design-42");
-      fake.addWorktree(cwd, path, { branch: "sukuna/design-42", start: "refs/heads/main" });
-      const base = fake.head(path);
-      const head = fake.commit(path, "設計", { "docs/design.md": "設計\n" });
-      prepare();
-      record("w", path, "sukuna/design-42", "flow", "i", true);
-      const event = database.sqlite.prepare(
-        "INSERT INTO issue_events (issue_id, seq, type, payload, created_at) VALUES ('i', ?, ?, ?, 0)",
-      );
-      event.run(
-        1,
-        "design_submitted",
-        JSON.stringify({
-          policy: "方針",
-          checks: [],
-          branch: "sukuna/design-42",
-          baseCommit: base,
-          headCommit: head,
-        }),
-      );
-      if (direct) {
-        event.run(2, "design_approved", JSON.stringify({ headCommit: head, mode: "direct" }));
-        event.run(
-          3,
-          "design_reflected",
-          JSON.stringify({ mode: "direct", commit: head, prUrl: null }),
-        );
-      }
-      fake.removeWorktree(path);
-
-      const response = await request("/api/worktrees/w", "DELETE");
-
-      expect({
-        status: response.status,
-        body: await response.json(),
-        branch: fake.branchHead(cwd, "sukuna/design-42"),
-        designRef: fake.ref(cwd, "refs/sukuna/design/i"),
-      }).toEqual({
-        status: 200,
-        body: { removedBranch: true, keptBranch: null, movedConversationIds: [] },
-        branch: null,
-        designRef: head,
-      });
-    },
-  );
-
   it("（US-065）アプリが作っていない既存のブランチで作った worktree を消しても、ブランチは残る", async () => {
     fake.branch(cwd, "existing");
     const created = await create("existing");
@@ -421,62 +295,39 @@ describe("worktree API", () => {
     expect(fake.branches(cwd)).toEqual(["existing", "main"]);
   });
 
-  it.each([
-    [
-      "uncommitted",
-      "未コミットの変更があるため消していません (a.ts ほか 2 件)",
-      3,
-      ["a.ts", "b.ts", "c.ts"],
-    ],
-    ["unpushed", "未 push のコミットがあるため消していません", 1, []],
-    ["flow", "issue #42 の自動フローが使っています。issue が閉じると片付けられます", 0, []],
-    ["running", "会話: 会話 busy の AI が動いています。止めてから消してください", 0, []],
-    ["locked", "この worktree はロックされています: manual", 0, []],
-    ["main", "プロジェクトのディレクトリは消せません", 0, []],
-  ] as const)(
-    "%s の worktree は error.details 全体を返し残す",
-    async (reason, message, count, sample) => {
-      const path = reason === "main" ? cwd : add("protected");
-      if (reason === "flow") issue();
-      record(
-        "w",
-        path,
-        reason === "main" ? "main" : "protected",
-        reason === "flow" ? "flow" : "user",
-        reason === "flow" ? "i" : null,
-      );
-      if (reason === "uncommitted") for (const name of sample) fake.edit(path, name, "new");
-      if (reason === "unpushed") fake.commit(path, "local");
-      if (reason === "running") conversation("busy", path, "waiting_answer");
-      if (reason === "locked") fake.lock(path, "manual");
-      const response = await request("/api/worktrees/w", "DELETE");
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        error: { code: "conflict", message, details: { reason, count, sample } },
-      });
-      expect(existsSync(path)).toBe(true);
-      expect(
-        database.sqlite.prepare("SELECT removed_at FROM worktrees WHERE id = 'w'").get(),
-      ).toEqual({ removed_at: null });
-    },
-  );
+  it("アプリの外の場所にある worktree を消すと、会話はプロジェクトへ移るが作り直しの印は付かない", async () => {
+    const path = join(root, "external");
+    fake.addWorktree(cwd, path, { branch: "external", start: "refs/heads/main" });
+    record("w", path, "external");
+    conversation("c", path);
 
-  it("issue の全部の PR を照合し merge 済みの HEAD は未 push に数えず削除する", async () => {
-    const path = add("issue-42");
+    const response = await request("/api/worktrees/w", "DELETE");
+
+    expect({
+      status: response.status,
+      row: database.sqlite
+        .prepare("SELECT cwd, worktree_id, removed_worktree_id FROM conversations WHERE id='c'")
+        .get(),
+    }).toEqual({
+      status: 200,
+      row: { cwd, worktree_id: null, removed_worktree_id: null },
+    });
+  });
+
+  it("会話に結びついた merge 済み PR の head_commit に含まれるコミットは未 push に数えず削除する", async () => {
+    const path = add("merged-pr");
+    record("w", path, "merged-pr", "user", true);
     const head = fake.commit(path, "squashed elsewhere");
-    issue("done", "https://github.com/test/repo/pull/3");
-    record("w", path, "issue-42", "flow", "i", true);
+    conversation("c", path);
     database.sqlite
       .prepare(
-        "INSERT INTO issue_events (issue_id, seq, type, payload, created_at) VALUES ('i', 1, 'design_pr_created', ?, 0), ('i', 2, 'reopened_for_fix', ?, 0)",
+        `INSERT INTO conversation_pull_requests
+          (conversation_id, url, source, number, state, head_commit, created_at)
+         VALUES ('c', 'https://github.com/test/repo/pull/1', 'reported', 1, 'open', ?, 0),
+                ('c', 'https://github.com/test/repo/pull/2', 'reported', 2, 'merged', ?, 0),
+                ('c', 'https://github.com/test/repo/pull/3', 'reported', 3, 'merged', 'other', 0)`,
       )
-      .run(
-        JSON.stringify({ prUrl: "https://github.com/test/repo/pull/1" }),
-        JSON.stringify({ previousPrUrl: "https://github.com/test/repo/pull/2" }),
-      );
-    fake.scriptPrHead("https://github.com/test/repo/pull/1", "OPEN", head);
-    fake.scriptPrHead("https://github.com/test/repo/pull/2", "MERGED", head);
-    fake.scriptPrHead("https://github.com/test/repo/pull/3", "MERGED", "other");
+      .run(head, head);
     const list = await request("/api/projects/p/worktrees");
     const listed = worktreeListSchema.parse(await list.json());
     expect(listed.worktrees).toEqual([
@@ -486,7 +337,6 @@ describe("worktree API", () => {
         path: cwd,
         branch: "main",
         origin: "main",
-        issue: null,
         conversations: [],
         uncommittedCount: 0,
         uncommittedSample: [],
@@ -495,10 +345,9 @@ describe("worktree API", () => {
         missing: false,
         terminalId: null,
       },
-      row("issue-42", {
+      row("merged-pr", {
         id: "w",
-        origin: "flow",
-        issue: { id: "i", number: 42, title: "予約 API", state: "done" },
+        conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
       }),
     ]);
     const response = await request("/api/worktrees/w", "DELETE");
@@ -506,50 +355,9 @@ describe("worktree API", () => {
     expect(await response.json()).toEqual({
       removedBranch: true,
       keptBranch: null,
-      movedConversationIds: [],
+      movedConversationIds: ["c"],
     });
     expect(fake.branches(cwd)).toEqual(["main"]);
-    expect(
-      fake.calls
-        .filter(({ method }) => method === "mergedPrHeads")
-        .map(({ args }) => [...(args[1] as string[])].sort()),
-    ).toEqual([
-      [1, 2, 3].map((number) => `https://github.com/test/repo/pull/${number}`),
-      [1, 2, 3].map((number) => `https://github.com/test/repo/pull/${number}`),
-    ]);
-  });
-
-  it("worktree 一覧は別の issue や削除済み worktree の履歴を読まず、対象の issue を表示する", async () => {
-    const path = add("issue-42");
-    issue();
-    record("w", path, "issue-42", "flow", "i");
-    record("removed", join(cwd, "removed"), "removed", "flow", "removed-issue");
-    database.sqlite.prepare("UPDATE worktrees SET removed_at = 1 WHERE id = 'removed'").run();
-    database.sqlite
-      .prepare(
-        `INSERT INTO issues (id, project_id, number, title, state, created_at, updated_at)
-         VALUES ('unused-issue', 'p', 43, '追加作業', 'ready', 0, 0),
-                ('removed-issue', 'p', 44, '終了した作業', 'done', 0, 0)`,
-      )
-      .run();
-    database.sqlite
-      .prepare(
-        `INSERT INTO issue_events (issue_id, seq, type, payload, created_at)
-         VALUES ('unused-issue', 1, 'design_pr_created', '{', 0),
-                ('removed-issue', 1, 'design_pr_created', '{', 0)`,
-      )
-      .run();
-
-    const response = await request("/api/projects/p/worktrees");
-
-    expect(response.status).toBe(200);
-    expect(worktreeListSchema.parse(await response.json()).worktrees.at(1)).toEqual(
-      row("issue-42", {
-        id: "w",
-        origin: "flow",
-        issue: { id: "i", number: 42, title: "予約 API", state: "ready" },
-      }),
-    );
   });
 
   it("フォルダの無い worktree は一覧に missing を出し、削除時だけ prune する", async () => {
@@ -579,7 +387,7 @@ describe("worktree API", () => {
       error: {
         code: "invalid_input",
         message:
-          "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、sukuna、design- と issue- で始まる名前は使えません",
+          "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、sukuna は使えません",
       },
     });
   });
@@ -690,215 +498,6 @@ describe("worktree API", () => {
     });
     expect(existsSync(created.path)).toBe(true);
   });
-
-  it("現在の HEAD の PR 照合中に AI が動き始めても、フォルダを消す前に拒否する", async () => {
-    const created = await create("late-ai");
-    const head = fake.commit(created.path, "merged elsewhere");
-    issue("done", "https://github.com/test/repo/pull/1");
-    database.sqlite
-      .prepare("UPDATE worktrees SET origin = 'flow', issue_id = 'i' WHERE id = ?")
-      .run(created.id);
-    conversation("busy", created.path);
-    fake.scriptPrHead("https://github.com/test/repo/pull/1", "MERGED", head);
-    fake.after("mergedPrHeads", () => {
-      database.sqlite
-        .prepare("UPDATE conversations SET run_state = 'working' WHERE id = 'busy'")
-        .run();
-    });
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      error: {
-        code: "conflict",
-        message: "会話: 会話 busy の AI が動いています。止めてから消してください",
-        details: { reason: "running", count: 0, sample: [] },
-      },
-    });
-    expect(existsSync(created.path)).toBe(true);
-    expect(fake.branchHead(cwd, "late-ai")).toBe(head);
-  });
-
-  it.each([
-    { stage: "identity", state: "working" },
-    { stage: "identity", state: "ready" },
-    { stage: "save", state: "working" },
-    { stage: "save", state: "ready" },
-  ])("削除の $stage 中に $state へ変わった状態を削除直前に拒否する", async ({ stage, state }) => {
-    const path = add("last-state");
-    issue("done");
-    record("w", path, "last-state", state === "ready" ? "flow" : "user", "i", true);
-    conversation("c", path);
-    let changed = false;
-    const change = () => {
-      if (changed) return;
-      changed = true;
-      if (state === "ready")
-        database.sqlite.prepare("UPDATE issues SET state='ready' WHERE id='i'").run();
-      else database.sqlite.prepare("UPDATE conversations SET run_state=? WHERE id='c'").run(state);
-    };
-    const response = await request("/api/worktrees/w", "DELETE", undefined, undefined, (deps) => ({
-      ...deps,
-      removals: {
-        ...deps.removals,
-        async identity(project, path) {
-          const result = await deps.removals.identity(project, path);
-          if (stage === "identity") change();
-          return result;
-        },
-        async save(project, id, plan) {
-          const result = await deps.removals.save(project, id, plan);
-          if (stage === "save") change();
-          return result;
-        },
-      },
-    }));
-    expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 409,
-      body: {
-        error: {
-          code: "conflict",
-          message:
-            state === "ready"
-              ? "issue #42 の自動フローが使っています。issue が閉じると片付けられます"
-              : "会話: 会話 c の AI が動いています。止めてから消してください",
-          details: { reason: state === "ready" ? "flow" : "running", count: 0, sample: [] },
-        },
-      },
-    });
-    expect(existsSync(path)).toBe(true);
-  });
-
-  it.each([
-    { stage: "identity", operation: "start" },
-    { stage: "identity", operation: "send" },
-    { stage: "identity", operation: "resume" },
-    { stage: "identity", operation: "flow" },
-    { stage: "identity", operation: "switch" },
-    { stage: "identity", operation: "unrelated" },
-    { stage: "save", operation: "start" },
-  ])(
-    "削除の $stage 中は別接続の $operation が同じ worktree を使わない",
-    async ({ stage, operation }) => {
-      const path = add("lease-target");
-      issue("done");
-      record("w", path, "lease-target", "flow", "i", true);
-      conversation("c", path);
-      if (operation === "resume")
-        database.sqlite
-          .prepare(
-            "UPDATE conversations SET run_state='stopped', stop_reason='restarted' WHERE id='c'",
-          )
-          .run();
-      const otherPath = add("other");
-      record("other", otherPath, "other");
-      conversation("other-c", otherPath);
-      database.sqlite
-        .prepare("UPDATE conversations SET worktree_id='other' WHERE id='other-c'")
-        .run();
-      const runnerDb = openDatabase(directoriesIn(home));
-      const runtime = new ConversationRuntime({
-        store: new SqliteConversationStore(runnerDb.sqlite, runnerDb.directories.state),
-        agent: new ScriptedAgent({ rules: [], fallback: [{ hold: true }] }),
-        images: createImageFiles(home),
-        clock: systemClock,
-        id: () => "new-conversation",
-        uuid: () => "new-session",
-        log: () => {},
-        notice: () => {},
-      });
-      let attempted = false;
-      let outcome: unknown;
-      const attempt = async () => {
-        if (attempted) return;
-        attempted = true;
-        if (operation === "flow") {
-          const ops = createIssueOperations(
-            runnerDb,
-            { now: () => 0, id: () => "new-issue" },
-            { publish: () => {} },
-            { stop: async () => {} },
-          );
-          const result = ops.reopen("i");
-          outcome = result.isErr() ? result.error : result.value;
-        } else if (operation === "switch") {
-          try {
-            createWorktreeActivity(runnerDb.directories.state).run((reservation) => {
-              reservation.acquire(["w"]);
-              runnerDb.sqlite
-                .prepare("UPDATE conversations SET cwd = ? WHERE id='other-c'")
-                .run(path);
-            });
-          } catch (error) {
-            if (!(error instanceof WorktreeActivityBusy)) throw error;
-            outcome = { code: "conflict", message: error.message };
-          }
-        } else {
-          const result =
-            operation === "start"
-              ? await runtime.start({
-                  projectId: "p",
-                  kind: "chat",
-                  cwd: path,
-                  worktreeId: "w",
-                  title: "new",
-                })
-              : operation === "resume"
-                ? await runtime.resume("c")
-                : await runtime.send(operation === "unrelated" ? "other-c" : "c", {
-                    text: "continue",
-                    images: [],
-                    origin: "developer",
-                  });
-          outcome = result.isErr() ? result.error : result.value;
-        }
-      };
-      try {
-        const response = await request(
-          "/api/worktrees/w",
-          "DELETE",
-          undefined,
-          undefined,
-          (deps) => ({
-            ...deps,
-            removals: {
-              ...deps.removals,
-              async identity(project, target) {
-                const result = await deps.removals.identity(project, target);
-                if (stage === "identity") await attempt();
-                return result;
-              },
-              async save(project, id, plan) {
-                const result = await deps.removals.save(project, id, plan);
-                if (stage === "save") await attempt();
-                return result;
-              },
-            },
-          }),
-        );
-        expect({ status: response.status, body: await response.json() }).toEqual({
-          status: 200,
-          body: { removedBranch: true, keptBranch: null, movedConversationIds: ["c"] },
-        });
-        expect(outcome).toEqual(
-          operation === "unrelated"
-            ? { result: "delivered", seq: 1 }
-            : operation === "flow"
-              ? {
-                  code: "conflict",
-                  message: "issue の状態が変わりました。読み直してから操作してください。",
-                }
-              : {
-                  code: "conflict",
-                  message: "worktree を削除しています。完了してから、もう一度操作してください",
-                },
-        );
-        expect(existsSync(path)).toBe(false);
-      } finally {
-        await runtime.shutdown();
-        runnerDb.close();
-      }
-    },
-  );
 
   function ipcRunner(
     agent: AgentPort & Pick<ScriptedAgent, "opened"> = new ScriptedAgent({
@@ -1821,12 +1420,14 @@ describe("worktree API", () => {
     async (stage) => {
       const created = await create("head-race");
       const originalHead = fake.head(created.path);
-      issue("done", "https://github.com/test/repo/pull/1");
-      database.sqlite
-        .prepare("UPDATE worktrees SET origin = 'flow', issue_id = 'i' WHERE id = ?")
-        .run(created.id);
-      fake.scriptPrHead("https://github.com/test/repo/pull/1", "MERGED", originalHead);
       conversation("c", created.path);
+      database.sqlite
+        .prepare(
+          `INSERT INTO conversation_pull_requests
+            (conversation_id, url, source, number, state, head_commit, created_at)
+           VALUES ('c', 'https://github.com/test/repo/pull/1', 'reported', 1, 'merged', ?, 0)`,
+        )
+        .run(originalHead);
       let privateHead = "";
       fake[stage === "after-list" ? "after" : "before"](
         stage === "after-list" ? "list" : "status",
@@ -1845,7 +1446,7 @@ describe("worktree API", () => {
       });
       expect(fake.branchHead(cwd, "head-race")).toBe(privateHead);
       expect(database.sqlite.prepare("SELECT cwd FROM conversations WHERE id = 'c'").get()).toEqual(
-        { cwd: existsSync(created.path) ? created.path : cwd },
+        { cwd: created.path },
       );
     },
   );
@@ -1854,13 +1455,16 @@ describe("worktree API", () => {
     const name = method === "GET" ? "get-head" : "post-head";
     const path = join(cwd, ".claude/worktrees", name);
     if (method === "GET") {
-      const created = await create(name);
+      await create(name);
       const oldHead = fake.head(path);
-      issue("done", "https://github.com/test/repo/pull/1");
+      conversation("c", path);
       database.sqlite
-        .prepare("UPDATE worktrees SET origin = 'flow', issue_id = 'i' WHERE id = ?")
-        .run(created.id);
-      fake.scriptPrHead("https://github.com/test/repo/pull/1", "MERGED", oldHead);
+        .prepare(
+          `INSERT INTO conversation_pull_requests
+            (conversation_id, url, source, number, state, head_commit, created_at)
+           VALUES ('c', 'https://github.com/test/repo/pull/1', 'reported', 1, 'merged', ?, 0)`,
+        )
+        .run(oldHead);
     }
     let committed = false;
     fake.before("status", (_project: unknown, worktree: { path: string }) => {
@@ -1881,9 +1485,8 @@ describe("worktree API", () => {
           .worktrees.find((entry) => entry.path === path),
       ).toEqual(
         row(name, {
-          origin: "flow",
-          issue: { id: "i", number: 42, title: "予約 API", state: "done" },
           unpushedCount: 1,
+          conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
         }),
       );
     else
@@ -1925,7 +1528,7 @@ describe("worktree API", () => {
     "現在の HEAD の未 push だけで $checkout / owned=$owned の削除を判定し保存ブランチを残す",
     async ({ owned, checkout }) => {
       const path = add("owned");
-      record("w", path, "owned", "user", null, owned);
+      record("w", path, "owned", "user", owned);
       const privateHead = fake.commit(path, "private");
       if (checkout === "other") {
         fake.branch(cwd, "other", fake.branchHead(cwd, "main")!);
@@ -1962,7 +1565,7 @@ describe("worktree API", () => {
     "保存ブランチが $scenario / owned=$owned でも現在の worktree だけ削除する",
     async ({ owned, scenario }) => {
       const path = add("owned");
-      record("w", path, "owned", "user", null, owned);
+      record("w", path, "owned", "user", owned);
       conversation("c", path);
       if (scenario === "renamed") fake.renameBranch(cwd, "owned", "renamed");
       else {
@@ -1997,7 +1600,7 @@ describe("worktree API", () => {
     "$table 更新失敗は一括ロールバックし owned=$owned の削除を再試行できる",
     async ({ owned, table }) => {
       const path = add("retry-remove");
-      record("w", path, "retry-remove", "user", null, owned);
+      record("w", path, "retry-remove", "user", owned);
       conversation("c", path);
       database.sqlite.exec(
         `CREATE TRIGGER reject_remove BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT, 'temporary'); END`,
@@ -2105,7 +1708,7 @@ describe("worktree API", () => {
     "削除失敗後は排他を解放し再試行できる ($originalPresent / $failure)",
     async ({ originalPresent, failure }) => {
       const path = add("retry-lease");
-      record("w", path, "retry-lease", "user", null, true);
+      record("w", path, "retry-lease", "user", true);
       conversation("c", path);
       if (!originalPresent) rmSync(path, { recursive: true, force: true });
       if (failure === "database")
@@ -2150,7 +1753,7 @@ describe("worktree API", () => {
     "削除再試行は元フォルダ=$originalPresent / 置換=$replacement / journal=$journalWorks を識別する",
     async ({ originalPresent, replacement, journalWorks }) => {
       const path = add("recreated");
-      record("w", path, "recreated", "user", null, true);
+      record("w", path, "recreated", "user", true);
       conversation("c", path);
       if (!originalPresent) rmSync(path, { recursive: true, force: true });
       database.sqlite.exec(
@@ -2222,7 +1825,6 @@ describe("worktree API", () => {
         existingHead = fake.commitObject(localHead, "existing");
         fake.branch(cwd, "notice", existingHead);
       }
-      database.sqlite.prepare("UPDATE projects SET uses_github = 1").run();
       if (!fetchWorks) fake.failNext("fetch", "fatal: unable to access the remote");
       const created = await create("notice");
       expect(created).toEqual({
@@ -2241,30 +1843,26 @@ describe("worktree API", () => {
     },
   );
 
-  it.each(["local", "remote", "fallback"])(
-    "新規ブランチの開始点は同名タグを避ける (%s)",
-    async (mode) => {
-      const localHead = fake.branchHead(cwd, "main")!;
-      const remoteHead = fake.commitOnRemote(cwd, "main", "remote only");
-      const tagHead = fake.commitObject(localHead, "tag only");
-      fake.tag(cwd, mode === "remote" ? "origin/main" : "main", tagHead);
-      database.sqlite.prepare("UPDATE projects SET uses_github = ?").run(Number(mode !== "local"));
-      if (mode === "fallback") fake.failNext("fetch", "fatal: unable to access the remote");
-      const created = await create("from-default");
-      expect({
-        head: fake.head(created.path),
-        notice: created.notice,
-        branch: fake.currentBranch(created.path),
-      }).toEqual({
-        head: mode === "remote" ? remoteHead : localHead,
-        notice:
-          mode === "fallback"
-            ? "GitHub から取得できなかったので、手元の既定ブランチから作りました"
-            : null,
-        branch: "from-default",
-      });
-    },
-  );
+  it.each(["remote", "fallback"])("新規ブランチの開始点は同名タグを避ける (%s)", async (mode) => {
+    const localHead = fake.branchHead(cwd, "main")!;
+    const remoteHead = fake.commitOnRemote(cwd, "main", "remote only");
+    const tagHead = fake.commitObject(localHead, "tag only");
+    fake.tag(cwd, mode === "remote" ? "origin/main" : "main", tagHead);
+    if (mode === "fallback") fake.failNext("fetch", "fatal: unable to access the remote");
+    const created = await create("from-default");
+    expect({
+      head: fake.head(created.path),
+      notice: created.notice,
+      branch: fake.currentBranch(created.path),
+    }).toEqual({
+      head: mode === "remote" ? remoteHead : localHead,
+      notice:
+        mode === "fallback"
+          ? "GitHub から取得できなかったので、手元の既定ブランチから作りました"
+          : null,
+      branch: "from-default",
+    });
+  });
 
   it.each([
     { tag: false, checkout: "branch", branch: "label" },

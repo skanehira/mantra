@@ -3,8 +3,6 @@ import { err, ok, type Result } from "neverthrow";
 import {
   RUNNER_IPC_DEADLINE_HEADER,
   RUNNER_IPC_TIMEOUT_MS,
-  TERMINAL_CLEANUP_HEADER,
-  type TerminalCleanupRequest,
   runnerNoticeSchema,
   unavailableRunnerError,
   type RunnerNotice,
@@ -21,7 +19,6 @@ type Options = {
   log: Logger;
   notice: (notice: RunnerNotice) => void;
   connection: (connected: boolean) => void;
-  terminalCleanup?: (request: TerminalCleanupRequest) => (() => Promise<void>) | undefined;
   clock?: Clock;
   now?: () => number;
 };
@@ -133,37 +130,6 @@ export class RunnerLink {
     });
     this.options.connection(connected);
   }
-  private async closeTerminal(request: TerminalCleanupRequest) {
-    if (this.stopped || this.now() >= request.expires_at) return;
-    const end = this.options.terminalCleanup?.(request);
-    const keys = {
-      request_id: request.request_id,
-      worktree_id: request.worktree_id,
-      directory_key: request.directory_key,
-    };
-    const claimed = await this.call("POST", "/flow/terminal-cleanup", { ...keys, step: "claim" });
-    if (
-      claimed.isErr() ||
-      claimed.value.status !== 200 ||
-      this.stopped ||
-      this.now() >= request.expires_at
-    )
-      return;
-    let closed = false;
-    if (end) {
-      try {
-        await end();
-        closed = true;
-      } catch {
-        closed = false;
-      }
-    }
-    await this.call("POST", "/flow/terminal-cleanup", {
-      ...keys,
-      step: closed ? "closed" : "defer",
-    });
-  }
-
   private connect(): void {
     if (this.stopped) return;
     let finished = false;
@@ -178,7 +144,6 @@ export class RunnerLink {
         socketPath: this.options.socket,
         path: "/changes",
         method: "GET",
-        headers: this.options.terminalCleanup ? { [TERMINAL_CLEANUP_HEADER]: "1" } : undefined,
       },
       (res) => {
         if (res.statusCode !== 200) {
@@ -198,9 +163,7 @@ export class RunnerLink {
             try {
               const parsed = runnerNoticeSchema.safeParse(JSON.parse(line));
               if (!parsed.success) continue;
-              if (parsed.data.kind === "worktree_terminal_close")
-                void this.closeTerminal(parsed.data).catch(() => {});
-              else this.options.notice(parsed.data);
+              this.options.notice(parsed.data);
             } catch {
               this.options.log({
                 level: "error",

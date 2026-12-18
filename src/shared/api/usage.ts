@@ -48,10 +48,7 @@ export const usageResponseSchema = z.object({
       projectId: z.string(),
       name: z.string(),
       total: totals,
-      issues: z.array(
-        totals.extend({ issueId: z.string(), number: z.number(), title: z.string() }),
-      ),
-      withoutIssue: totals,
+      conversations: z.array(totals.extend({ conversationId: z.string(), title: z.string() })),
     }),
   ),
 });

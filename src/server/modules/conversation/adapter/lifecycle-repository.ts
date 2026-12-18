@@ -4,7 +4,6 @@ import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
   conversations,
-  issues,
   notifications,
   projects,
   settings,
@@ -21,19 +20,12 @@ const conversationFields = {
   id: conversations.id,
   projectId: conversations.projectId,
   kind: conversations.kind,
-  issueId: conversations.issueId,
   parentId: conversations.parentConversationId,
   title: conversations.title,
   cwd: conversations.cwd,
   runState: conversations.runState,
   lastActivityAt: conversations.lastActivityAt,
   closedAt: conversations.closedAt,
-};
-const issueFields = {
-  id: issues.id,
-  number: issues.number,
-  title: issues.title,
-  state: issues.state,
 };
 type NullableRecord = Omit<ConversationRecord, "title" | "lastActivityAt"> & {
   title: string | null;
@@ -98,7 +90,6 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
           .orderBy(asc(conversations.id))
           .all()
           .map(conversationRow),
-        issues: db.select(issueFields).from(issues).where(eq(issues.projectId, id)).all(),
       };
     },
     search(query, limit, workspaceId) {
@@ -161,16 +152,6 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       const parsed = withdrawalSchema.safeParse(row?.value);
       if (parsed.success && parsed.data.closedAt === at) return parsed.data.notificationIds;
     },
-    notificationsBefore(id, at) {
-      return database()
-        .sqlite.prepare(
-          `SELECT id FROM notifications WHERE target_kind='conversation' AND created_at < @at AND (
-            target_id=@id OR target_id IN (SELECT id FROM conversations WHERE parent_conversation_id=@id AND kind='thread')
-          ) ORDER BY id`,
-        )
-        .all({ id, at })
-        .map((row) => (row as { id: string }).id);
-    },
     completeWithdrawal(id, at) {
       database()
         .sqlite.prepare("DELETE FROM settings WHERE key=? AND json_extract(value,'$.closedAt')=?")
@@ -209,16 +190,12 @@ type SqlSearchRow = {
   projectId: string;
   title: string;
   lastActivityAt: number;
-} & (
-  | { type: "issue"; number: number; state: Extract<SearchResult, { type: "issue" }>["state"] }
-  | {
-      type: "conversation";
-      kind: "chat" | "thread";
-      parentId: string | null;
-      runState: ConversationRecord["runState"];
-      closedAt: number | null;
-    }
-);
+  type: "conversation";
+  kind: "chat" | "thread";
+  parentId: string | null;
+  runState: ConversationRecord["runState"];
+  closedAt: number | null;
+};
 
 function search(
   sqlite: OpenedDatabase["sqlite"],
@@ -228,56 +205,27 @@ function search(
 ): SearchResult[] {
   const words = query.trim().split(/\s+/);
   const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-  const issueParameters: (string | number)[] = [];
-  const issueTerms = words.map((word, index) => {
-    const pattern = patterns[index]!;
-    issueParameters.push(pattern, pattern);
-    const text = "i.title LIKE ? ESCAPE char(92) OR i.body LIKE ? ESCAPE char(92)";
-    const number = /^#?\d+$/.test(word) ? Number(word.replace(/^#/, "")) : NaN;
-    if (!Number.isSafeInteger(number)) return `(${text})`;
-    issueParameters.push(number);
-    return `(${text} OR i.number=?)`;
-  });
   const conversationTerms = words.map(() => "c.title LIKE ? ESCAPE char(92)");
   const rows = sqlite
     .prepare(`
-    SELECT * FROM (
-    SELECT 'issue' AS type, i.id AS id, i.project_id AS projectId, i.title, i.updated_at AS lastActivityAt,
-      i.number, i.state, NULL AS kind, NULL AS parentId, NULL AS runState, NULL AS closedAt
-    FROM issues i INNER JOIN projects p ON p.id=i.project_id AND p.removed_at IS NULL
-    WHERE (? IS NULL OR p.workspace_id=?) AND ${issueTerms.join(" AND ")}
-    UNION ALL
-    SELECT 'conversation', c.id, c.project_id, COALESCE(c.title,''), COALESCE(c.last_activity_at,0),
-      NULL, NULL, c.kind, c.parent_conversation_id, c.run_state, c.closed_at
+    SELECT 'conversation' AS type, c.id AS id, c.project_id AS projectId, COALESCE(c.title,'') AS title,
+      COALESCE(c.last_activity_at,0) AS lastActivityAt, c.kind, c.parent_conversation_id AS parentId,
+      c.run_state AS runState, c.closed_at AS closedAt
     FROM conversations c INNER JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
     WHERE (? IS NULL OR p.workspace_id=?) AND (c.kind='chat' OR (c.kind='thread' AND EXISTS (
       SELECT 1 FROM conversations parent
       WHERE parent.id=c.parent_conversation_id AND parent.project_id=c.project_id
     ))) AND ${conversationTerms.join(" AND ")}
-    )
-    ORDER BY lastActivityAt DESC, id DESC, type
+    ORDER BY lastActivityAt DESC, id DESC
     LIMIT ?
   `)
-    .all(
-      workspaceId ?? null,
-      workspaceId ?? null,
-      ...issueParameters,
-      workspaceId ?? null,
-      workspaceId ?? null,
-      ...patterns,
-      limit,
-    ) as SqlSearchRow[];
+    .all(workspaceId ?? null, workspaceId ?? null, ...patterns, limit) as SqlSearchRow[];
   return rows.map((row) => {
-    const common = {
+    const conversation = {
       id: row.id,
       projectId: row.projectId,
       title: row.title,
       lastActivityAt: row.lastActivityAt,
-    };
-    if (row.type === "issue")
-      return { ...common, type: "issue", number: row.number, state: row.state };
-    const conversation = {
-      ...common,
       type: "conversation" as const,
       closedAt: row.closedAt,
       runState: row.runState,

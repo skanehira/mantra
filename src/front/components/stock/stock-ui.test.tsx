@@ -34,7 +34,7 @@ async function fixture(
   initial: StockItem[] = [],
   conversations = createConversationApi(async () => new Response(null, { status: 404 })),
   threads: Thread[] = [],
-  lookup?: (id: string) => { id: string; title: string; issueId: null } | undefined,
+  lookup?: (id: string) => { id: string; title: string } | undefined,
   observeOverflow?: ObserveOverflow,
 ) {
   let items = initial;
@@ -55,7 +55,6 @@ async function fixture(
         sentAt: null,
         sentSeq: null,
         thread: null,
-        githubCommentUrl: null,
       };
       items = [item];
       return item;
@@ -119,7 +118,7 @@ async function fixture(
     observeOverflow,
   });
   const stop = workspace.start();
-  workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" });
+  workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" });
   const store = workspace.session("c");
   const frame = render(
     <Layout
@@ -437,7 +436,6 @@ it("装飾を表示したMarkdownの選択がソースの位置になり、配�
         sentAt: null,
         sentSeq: null,
         thread: null,
-        githubCommentUrl: null,
       },
     ]);
     expect(f.marks()).toEqual([]);
@@ -523,7 +521,6 @@ const stockSeed = (id: string, text: string, start: number, end = start): StockI
   sentAt: null,
   sentSeq: null,
   thread: null,
-  githubCommentUrl: null,
   quote: {
     kind: "conversation",
     mode: "line",
@@ -1043,14 +1040,14 @@ it("応答を待つあいだに別の会話へ移るとスレッドを開かず�
     await f.press(" ", "s", "a");
     await act(async () => {
       f.controller.changeScreen("/conversations/d");
-      f.workspace.enter({ id: "d", title: "別の会話", issueId: null, cwd: "/tmp/shop" });
+      f.workspace.enter({ id: "d", title: "別の会話", cwd: "/tmp/shop" });
     });
     await act(async () => first.resolve(created(["q1", "t1"])));
     expect(f.controller.right.current).toBeNull();
 
     await act(async () => {
       f.controller.changeScreen("/conversations/c");
-      f.workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" });
+      f.workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" });
     });
     f.api.send.mockResolvedValueOnce(created(["q2", "t2"]));
     f.focus(0, 0);
@@ -1210,7 +1207,6 @@ function threadSnapshot(
       projectId: "p",
       projectName: "予約管理",
       kind: "thread",
-      issueId: null,
       apiProvider: null,
       agent: "claude",
       parentConversationId: "c",
@@ -2120,7 +2116,7 @@ it("右に開いたストックのスレッドで結果を開き、主のウィ�
     expect(f.controller.right.current).toBeNull();
     await act(async () => {
       f.controller.changeScreen("/conversations/c");
-      f.workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" });
+      f.workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" });
     });
     f.focus(0, 0);
     await f.press("Enter");
@@ -2151,9 +2147,7 @@ it("右の表示をストックのスレッドのまま、ストックから出�
     await openBashResult(f, thread);
     await act(async () => f.workspace.leave());
     expect(screen.queryByRole("region", firstThread)).toBeNull();
-    await act(async () =>
-      f.workspace.enter({ id: "c", title: "予約の会話", issueId: null, cwd: "/tmp/shop" }),
-    );
+    await act(async () => f.workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" }));
     await nextFrame();
     expect(await shownBash(firstThread.name)).toEqual(openedBash);
   } finally {
@@ -2199,91 +2193,11 @@ it("記録を消した会話へ外の画面から戻ると、Space l で会話�
 
 it("ストックに入ったことの無い会話へ外の画面から移ると、Space l で会話を開くよう知らせる", async () => {
   const f = await fixture(undefined, undefined, undefined, undefined, undefined, (id) =>
-    id === "thread" ? { id, title: "前提のスレッド", issueId: null } : undefined,
+    id === "thread" ? { id, title: "前提のスレッド" } : undefined,
   );
   try {
     await leaveAndReturn(f, "/conversations/thread");
     expect(f.controller.snapshot().notice?.message).toBe("会話を開いてから使えます");
-    expect(f.controller.right.current).toBeNull();
-  } finally {
-    f.close();
-  }
-});
-
-const reservedConversation = (id: string) =>
-  id === "c" ? { id, title: "予約の会話", issueId: null } : undefined;
-const prReview = { issueId: "i", view: "issue-diff", sources: () => [] };
-
-it("issue の画面で会話のストックに入り、会話へ戻ってから issue の画面の後片付けが走ると、会話を読み込み直さなくても Space l でストックの一覧が開く", async () => {
-  const f = await fixture(
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    reservedConversation,
-  );
-  try {
-    await showScreen(f, "/issues/i");
-    let cleanup = () => {};
-    act(() => {
-      cleanup = f.workspace.enterIssue({ id: "c", title: "予約の会話", issueId: "i" }, "i");
-    });
-    await showScreen(f, "/conversations/c");
-    await act(async () => cleanup());
-    f.focus(0, 0);
-    await f.press(" ", "l");
-    expect(await screen.findByRole("region", { name: "ストック: 予約の会話" })).toBeVisible();
-  } finally {
-    f.close();
-  }
-});
-
-it("PR の差分の表示で PR の題名のストックに入り、会話へ戻ってから後片付けが走ると、Space l で会話の題名のストックの一覧が開く", async () => {
-  const f = await fixture(
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    reservedConversation,
-  );
-  try {
-    await showScreen(f, "/issues/i");
-    let cleanup = () => {};
-    act(() => {
-      cleanup = f.workspace.enterReview({ id: "c", title: "#12 の実装", issueId: "i" }, prReview);
-    });
-    await showScreen(f, "/conversations/c");
-    await act(async () => cleanup());
-    f.focus(0, 0);
-    await f.press(" ", "l");
-    expect(await screen.findByRole("region", { name: "ストック: 予約の会話" })).toBeVisible();
-  } finally {
-    f.close();
-  }
-});
-
-it("PR の差分の表示で開いたストックの一覧は、会話へ戻ってから後片付けが走ると閉じる", async () => {
-  const f = await fixture(
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    reservedConversation,
-  );
-  try {
-    await showScreen(f, "/issues/i");
-    let cleanup = () => {};
-    act(() => {
-      cleanup = f.workspace.enterReview({ id: "c", title: "#12 の実装", issueId: "i" }, prReview);
-    });
-    f.focus(0, 0);
-    await f.press(" ", "l");
-    await showScreen(f, "/conversations/c");
-    expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" });
-    await act(async () => cleanup());
     expect(f.controller.right.current).toBeNull();
   } finally {
     f.close();

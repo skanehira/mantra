@@ -78,7 +78,6 @@ export function createWorktreeWorkspace({
   const locate = createWorktreeLocation({
     conversation: conversations.get,
     projects: conversations.projects,
-    issue: api.issue,
     selection,
   });
   const key = (id: string, home: boolean) =>
@@ -121,7 +120,7 @@ export function createWorktreeWorkspace({
 
   function Worktrees({ source, opening }: { source: string; opening: number }) {
     const { data, error } = useSWR(["worktree-location", source, opening] as const, ([, url]) =>
-      locate(parseRoute(url), "worktree"),
+      locate(parseRoute(url)),
     );
     if (data)
       return (
@@ -197,12 +196,12 @@ export function createWorktreeWorkspace({
         name: "worktree.list",
         label: "worktree の一覧",
         group: "そのほか",
-        where: "会話・issue・プロジェクト",
+        where: "会話・プロジェクト",
         async run() {
           const opening = controller.screenOpening();
           const intent = controller.interactionRevision();
           const route = parseRoute(controller.options.url ?? "/");
-          const found = await locate(route, "worktree");
+          const found = await locate(route);
           if (controller.screenOpening() !== opening || controller.interactionRevision() !== intent)
             return;
           if (!found) {

@@ -70,7 +70,6 @@ it.each([false, true])(
               }
             : {
                 sample: "before",
-                flow_paused: true,
                 last_restore: { backupId: "2026-11-25", at, status: "done", message: null },
               },
         );
@@ -454,7 +453,6 @@ it("置き換えたデータベースに受付番号と成功を書き、置き�
     try {
       expect(values(reopened.sqlite)).toMatchObject({
         sample: "saved",
-        flow_paused: true,
         last_restore: done,
         restore_generation: { id: expect.any(String), requestId },
       });

@@ -28,17 +28,13 @@ import {
   projectSettings,
 } from "./project-setting-values";
 
-const flowAction = "settings.flow.toggle";
-const projectFlowAction = "settings.project-flow.toggle";
 const registerAction = "settings.project.register";
 const removeAction = "settings.project.remove";
-const importAction = "settings.project.github-import";
 const usageAction = "settings.project.usage";
 export const applyAllAction = "settings.agent.apply-to-all";
 export const applyAllLabel = "すべてのプロジェクトで全体の設定を使う";
 const registerTitle = "プロジェクトを登録する";
 const removeTitle = "このプロジェクトの登録を解除する";
-const importTitle = "GitHub の issue を下書きとして取り込む";
 const usageTitle = "利用量を見る";
 
 export type ProjectChoice = { id: string; name: string };
@@ -65,8 +61,6 @@ export type ProjectSection = {
   management: { action: string; label: string; danger?: boolean }[];
   problem?: string;
   loading: boolean;
-  flowAction: string;
-  projectFlowAction?: string;
   startAtProject: boolean;
   waitingForProject: boolean;
   missingProject?: { onHome: () => void; onReload: () => void };
@@ -78,8 +72,6 @@ export type ProjectSection = {
 };
 
 export const projectSettingsUrl = (id: string) => `/settings?project=${encodeURIComponent(id)}`;
-const flowLabel = (paused: boolean) =>
-  paused ? "自動フローを再開する" : "自動フローを一時停止する";
 
 const forProject = (action: string, id: string) => `${action}:${id}`;
 
@@ -121,15 +113,6 @@ function projectFields(
     editable: true,
   };
   return fields;
-}
-
-export async function setGlobalFlowPaused(
-  api: ProjectSettingsApi,
-  store: SettingsStore,
-  paused: boolean,
-) {
-  await api.pause(paused);
-  await store.refreshAfterSave();
 }
 
 function selectedProjectId(
@@ -356,9 +339,8 @@ export function useProjectSelection(
 const projectOnly = ({
   project_ids,
   conversation_ids,
-  issue_ids,
 }: Extract<ServerMessage, { type: "changed" }>["payload"]) =>
-  !!project_ids?.length && !conversation_ids?.length && !issue_ids?.length;
+  !!project_ids?.length && !conversation_ids?.length;
 
 export function useRegisteredProjects({
   registeredProjects,
@@ -447,27 +429,12 @@ export function useProjectSection(
         run,
       });
     const remove = [
-      act(flowAction, flowLabel(settings.flowPaused), () =>
-        setGlobalFlowPaused(api, store, !settings.flowPaused),
-      ),
       act(applyAllAction, applyAllLabel, (context) => applyAll(context)),
       act(registerAction, registerTitle, () => controller.options.workspace?.register()),
     ];
     if (project) {
       const { id } = project;
       remove.push(
-        act(
-          forProject(projectFlowAction, id),
-          `このプロジェクトの${flowLabel(project.flowPaused)}`,
-          async () => {
-            const paused = !project.flowPaused;
-            await updateProject(id, { flowPaused: paused });
-            await projects.refresh();
-          },
-        ),
-        act(forProject(importAction, id), importTitle, () =>
-          controller.navigate(`/projects/${encodeURIComponent(id)}/import`),
-        ),
         act(usageAction, usageTitle, () => controller.navigate("/usage")),
         act(forProject(removeAction, id), removeTitle, (context) =>
           confirmRemoval(project, context),
@@ -475,18 +442,7 @@ export function useProjectSection(
       );
     }
     return () => remove.forEach((unregister) => unregister());
-  }, [
-    api,
-    applyAll,
-    confirmRemoval,
-    controller,
-    project,
-    projects,
-    selectedId,
-    settings,
-    store,
-    updateProject,
-  ]);
+  }, [applyAll, confirmRemoval, controller, project, projects, selectedId]);
 
   const saveField = useCallback<NonNullable<ProjectSection["saveField"]>>(
     async (name, value, editScope) => {
@@ -558,11 +514,8 @@ export function useProjectSection(
     project,
     problem,
     loading: waiting,
-    flowAction,
-    projectFlowAction: project ? forProject(projectFlowAction, project.id) : undefined,
     management: project
       ? [
-          { action: forProject(importAction, project.id), label: importTitle },
           { action: usageAction, label: usageTitle },
           { action: registerAction, label: registerTitle },
           { action: forProject(removeAction, project.id), label: removeTitle, danger: true },

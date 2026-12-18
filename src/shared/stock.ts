@@ -69,11 +69,6 @@ const conversationPosition = z.strictObject({
   line: z.number().int().nonnegative(),
   seq: z.number().int().positive(),
 });
-const designPosition = filePosition.extend({
-  row: z.strictObject({ side: z.enum(["old", "new"]), line: position.line }).optional(),
-});
-export type DesignQuotePosition = z.infer<typeof designPosition>;
-const diffPosition = z.strictObject({ ...position, side: z.enum(["old", "new"]) });
 export const quoteSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...base,
@@ -87,21 +82,6 @@ export const quoteSchema = z.discriminatedUnion("kind", [
     path: z.string(),
     start: filePosition,
     end: filePosition,
-  }),
-  z.strictObject({
-    ...base,
-    kind: z.literal("design_diff"),
-    path: z.string(),
-    start: designPosition,
-    end: designPosition,
-  }),
-  z.strictObject({
-    ...base,
-    kind: z.literal("pr_diff"),
-    path: z.string(),
-    commit: z.string().regex(/^[a-fA-F0-9]{40}$/),
-    start: diffPosition,
-    end: diffPosition,
   }),
   z.strictObject({ ...base, kind: z.literal("terminal") }),
 ]);
@@ -154,7 +134,6 @@ export const stockItemSchema = z.strictObject({
   sentAt: z.number().int().nullable(),
   sentSeq: z.number().int().nullable(),
   thread: stockThreadSchema.nullable(),
-  githubCommentUrl: z.string().nullable(),
 });
 export type StockItem = z.infer<typeof stockItemSchema>;
 export const stockResponseSchema = z.strictObject({ items: z.array(stockItemSchema) });

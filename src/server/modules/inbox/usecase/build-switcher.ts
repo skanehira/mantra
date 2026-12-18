@@ -26,7 +26,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
     sources.workspaces.flatMap((space) => space.projectIds.map((id) => [id, space.id] as const)),
   );
   const boards = snapshot.projects.map((project) => {
-    const cards = projectCards(project, deps, snapshot.flowPaused).map(({ card }) => card);
+    const cards = projectCards(project, deps).map(({ card }) => card);
     const byKey = new Map(cards.map((card) => [card.key, card]));
     const conversations = project.conversations
       .filter((c) => c.kind === "chat" && c.closedAt === null)
@@ -41,18 +41,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
           agent: detail?.agent ?? "claude",
         };
       });
-    const issues = project.issues
-      .filter((i) => i.state !== "done" && i.state !== "withdrawn")
-      .map((i) => ({
-        id: i.id,
-        projectId: project.id,
-        number: i.number,
-        title: i.title,
-        state: i.state,
-        ...cardFields(byKey.get(`issue:${i.id}`)),
-        priority: i.priority,
-      }));
-    return { project, counts: countSigns(cards), conversations, issues };
+    return { project, counts: countSigns(cards), conversations };
   });
   const countsOf = new Map(boards.map(({ project, counts }) => [project.id, counts]));
   return {
@@ -65,16 +54,13 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
         ]),
       ) as Counts,
     })),
-    projects: boards.map(({ project, counts, conversations, issues }) => ({
+    projects: boards.map(({ project, counts, conversations }) => ({
       id: project.id,
       name: project.name,
       workspaceId: owner.get(project.id) ?? "",
-      flowPaused: project.flowPaused || snapshot.flowPaused,
       counts,
       conversationCount: conversations.length,
-      issueCount: issues.length,
     })),
     conversations: boards.flatMap(({ conversations }) => conversations),
-    issues: boards.flatMap(({ issues }) => issues),
   };
 }

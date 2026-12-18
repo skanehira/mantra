@@ -13,7 +13,7 @@ const params: OpenParams = {
   permissionMode: "default",
   appendSystemPrompt: "",
   appTools: [],
-  context: { conversationId: "chat", projectId: "project", issueId: null },
+  context: { conversationId: "chat", projectId: "project" },
   onQuestion: async () => ({}),
   onPermission: async () => ({ behavior: "allow" }),
 };

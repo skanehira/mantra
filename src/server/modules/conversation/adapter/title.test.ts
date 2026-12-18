@@ -330,7 +330,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
       topic: "inbox",
       seq: expect.any(Number),
       type: "changed",
-      payload: { conversation_ids: [id], issue_ids: [], project_ids: ["p"] },
+      payload: { conversation_ids: [id], project_ids: ["p"] },
     },
   ]);
 });

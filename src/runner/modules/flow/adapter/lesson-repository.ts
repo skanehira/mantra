@@ -67,17 +67,14 @@ type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   id: string;
   projectId: string;
   projectName: string;
-  issueTitle: string | null;
   runState: typeof conversations.$inferSelect.runState;
   throughSeq: number;
 };
 const unreadSql = `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
-  parent.kind AS parentKind, parent.closed_at AS parentClosedAt, i.state AS issueState,
-  i.closed_at AS issueClosedAt, i.title AS issueTitle, coalesce(s.through_seq,0) AS throughSeq
+  parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq
   FROM conversations c
   JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
   LEFT JOIN conversations parent ON parent.id=c.parent_conversation_id
-  LEFT JOIN issues i ON i.id=CASE WHEN c.kind='thread' THEN parent.issue_id ELSE c.issue_id END
   LEFT JOIN lesson_scans s ON s.conversation_id=c.id
   WHERE c.last_seq>coalesce(s.through_seq,0)`;
 
@@ -131,19 +128,6 @@ export function createLessonRepository(
         .run();
     },
     conversationIds: (parent) => [parent, ...threads(parent)],
-    issueConversations(issueId) {
-      const parents = db
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(
-          and(
-            eq(conversations.issueId, issueId),
-            inArray(conversations.kind, ["triage", "design", "impl"]),
-          ),
-        )
-        .all();
-      return parents.flatMap((row) => [row.id, ...threads(row.id)]);
-    },
     unread() {
       return sqlite
         .prepare<[], ConversationRow>(unreadSql)
@@ -191,11 +175,11 @@ export function createLessonRepository(
           .orderBy(e.seq)
           .all();
         if (!events.length) return null;
-        const { kind, projectName, issueTitle, projectId } = row;
+        const { kind, projectName, projectId } = row;
         return {
           id,
           projectId,
-          context: { kind, projectName, issueTitle },
+          context: { kind, projectName },
           conversationStartedAt: first.at,
           events,
         };

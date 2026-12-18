@@ -32,10 +32,15 @@ test.prop([fc.array(tokens, { minLength: 1, maxLength: 12 })])(
       {
         rateLimit: null,
         projects: [{ id: "p", name: "在庫" }],
-        issues: [],
         calls: [],
         conversations: [
-          { id: "chat", projectId: "p", issueId: null, parentConversationId: null, agent: "dsh" },
+          {
+            id: "chat",
+            projectId: "p",
+            title: null,
+            parentConversationId: null,
+            agent: "dsh",
+          },
         ],
         events: runs.map((tokens, i) => ({
           conversationId: "chat",
@@ -76,7 +81,12 @@ test.prop([fc.array(tokens, { minLength: 1, maxLength: 12 })])(
       }),
     );
     expect(report.projects).toEqual([
-      { projectId: "p", name: "在庫", issues: [], total: totals(runs), withoutIssue: totals(runs) },
+      {
+        projectId: "p",
+        name: "在庫",
+        total: totals(runs),
+        conversations: [{ conversationId: "chat", title: "", ...totals(runs) }],
+      },
     ]);
   },
 );

@@ -21,10 +21,7 @@ export function WhichKey({ controller, prefix }: { controller: BufferController;
     }
     const group = prefixChoices.filter((item) => item.keys.startsWith(next));
     const sending = group.every(
-      ({ to }) =>
-        to &&
-        "action" in to &&
-        (to.action.startsWith("stock.send.") || to.action === "stock.publish"),
+      ({ to }) => to && "action" in to && to.action.startsWith("stock.send."),
     );
     choices.set(key, sending ? "+送る" : "+操作");
   }

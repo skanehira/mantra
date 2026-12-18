@@ -120,8 +120,7 @@ it("印のある会話がプロジェクトのディレクトリの外にいれ�
 it.each([
   { label: "取得できれば、取得したリモートの既定ブランチ", fetched: true },
   { label: "取得できなければ、手元の既定ブランチ", fetched: false },
-])("GitHub を使うプロジェクトで既定ブランチを$labelから作り直す", async ({ fetched }) => {
-  database.sqlite.prepare("UPDATE projects SET uses_github=1 WHERE id='p'").run();
+])("既定ブランチを$labelから作り直す", async ({ fetched }) => {
   fake.addRemote(project);
   const remote = fake.commitOnRemote(project, "main", "リモートだけにある変更");
   if (!fetched) fake.failNext("fetch", "fatal: unable to access");
@@ -137,8 +136,7 @@ it.each([
   });
 });
 
-it("GitHub を使うプロジェクトで取得が打ち切りの時刻を過ぎれば、取得を待たずに手元の既定ブランチから作り直す", async () => {
-  database.sqlite.prepare("UPDATE projects SET uses_github=1 WHERE id='p'").run();
+it("取得が打ち切りの時刻を過ぎれば、取得を待たずに手元の既定ブランチから作り直す", async () => {
   fake.addRemote(project);
   fake.commitOnRemote(project, "main", "リモートだけにある変更");
   const port = fake.worktreePort();

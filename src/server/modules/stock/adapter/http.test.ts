@@ -68,7 +68,6 @@ describe("ストックとスレッド API", () => {
     sentAt: null,
     sentSeq: null,
     thread: null,
-    githubCommentUrl: null,
     ...changes,
   });
   const request = (path: string, method = "GET", body?: unknown, port = 50000) =>
@@ -1536,15 +1535,14 @@ describe("ストックとスレッド API", () => {
     ]);
     const threads = [first, second].map((t) => runner.runtime.store.get(t.id)!);
     expect(
-      threads.map(({ cwd, issueId, projectId, parentConversationId }) => ({
+      threads.map(({ cwd, projectId, parentConversationId }) => ({
         cwd,
-        issueId,
         projectId,
         parentConversationId,
       })),
     ).toEqual([
-      { cwd, issueId: null, projectId: "p", parentConversationId: "c" },
-      { cwd, issueId: null, projectId: "p", parentConversationId: "c" },
+      { cwd, projectId: "p", parentConversationId: "c" },
+      { cwd, projectId: "p", parentConversationId: "c" },
     ]);
     expect(new Set([parent.sessionId, ...threads.map(({ sessionId }) => sessionId)]).size).toBe(3);
     const id = first.id;
@@ -1991,9 +1989,7 @@ describe("ストックとスレッド API", () => {
   it.each(["PATCH", "DELETE"])("送った件への %s は409で保存内容を変えない", async (method) => {
     await add();
     database.sqlite
-      .prepare(
-        "UPDATE stock_items SET state='sent',sent_at=42,sent_seq=7,github_comment_url='https://example.com/comment' WHERE id='s001'",
-      )
+      .prepare("UPDATE stock_items SET state='sent',sent_at=42,sent_seq=7 WHERE id='s001'")
       .run();
     const response = await request(
       "/api/stock/s001",
@@ -2013,7 +2009,6 @@ describe("ストックとスレッド API", () => {
           state: "sent",
           sentAt: 42,
           sentSeq: 7,
-          githubCommentUrl: "https://example.com/comment",
         }),
       ],
     });
@@ -2620,7 +2615,7 @@ describe("ストックとスレッド API", () => {
         await timers.find((timer) => timer.milliseconds === 10_000 && !timer.cancelled)!.callback();
         expect(logs).toEqual([
           {
-            context: { conversationId: "t", issueId: null },
+            context: { conversationId: "t" },
             message: "実行の予約を解除できませんでした。",
           },
         ]);
@@ -3451,7 +3446,6 @@ it("ストックの状態を条件にした更新は、先に送られた件の�
       sentAt: null,
       sentSeq: null,
       thread: null,
-      githubCommentUrl: null,
     });
     expect(
       repository.update("s", "stocked", "stocked", { text: "書き換え" })._unsafeUnwrap(),
@@ -3467,7 +3461,6 @@ it("ストックの状態を条件にした更新は、先に送られた件の�
       sentAt: null,
       sentSeq: null,
       thread: null,
-      githubCommentUrl: null,
     });
   } finally {
     database.close();

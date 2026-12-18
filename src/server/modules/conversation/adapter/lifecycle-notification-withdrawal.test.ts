@@ -104,7 +104,7 @@ it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末�
       { id: "thread-old", dismissed_at: null },
     ]);
 
-    getWsHub().inbox(["chat"], [], ["p"]);
+    getWsHub().inbox(["chat"], ["p"]);
     const retry = await request("POST", "/close");
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(result);

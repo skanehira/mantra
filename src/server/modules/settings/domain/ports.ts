@@ -21,7 +21,6 @@ export type SettingsDependencies = {
   readVapidPublicKey(): Promise<string | null>;
   putKeymap(keymap: KeymapConfig, revision?: string): KeymapConfig | null;
   changed(): void;
-  putFlowPaused(paused: boolean): void;
   putDefaultAgent(values: {
     agent: Agent;
     apiProvider: ApiProvider | null;
@@ -38,7 +37,6 @@ export type SettingsDependencies = {
   refreshHarnessAndWait(
     repository: string,
   ): Promise<Result<HarnessView, "conflict" | "runner_unavailable" | "unsupported" | "internal">>;
-  notifyFlow(): Promise<void>;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(
     backupId: string,

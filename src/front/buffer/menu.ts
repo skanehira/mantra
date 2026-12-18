@@ -75,7 +75,7 @@ export function numberMenuOperation(base: BufferContent, op: BufferOp, start = 1
   const content: BufferContent = {
     ...op.content,
     committed: numbered(op.content.committed),
-    tail: { reply: [], question: [], queue: [], "issue-footer": [] },
+    tail: { reply: [], question: [], queue: [] },
   };
   for (const part of TAIL_ORDER) content.tail[part] = numbered(op.content.tail[part]);
   const original = contentLines(op.content);

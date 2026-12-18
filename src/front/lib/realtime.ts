@@ -113,7 +113,7 @@ export class Realtime {
     this.opened = false;
   }
   private persistent(topic: string): boolean {
-    return topic.startsWith("conversation:") || topic.startsWith("issue:");
+    return topic.startsWith("conversation:");
   }
   private send(message: ClientMessage): void {
     if (this.opened) this.socket?.send(JSON.stringify(message));

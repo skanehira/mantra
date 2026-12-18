@@ -23,7 +23,6 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       keymap,
       keymapRevision: JSON.stringify(keymap),
       backup: { schedule: "03:00", items: [], lastAt: null, lastError: null },
-      flowPaused: false,
       runningAiCount: 0,
       lastRestore: null,
       push: { vapidPublicKey: null },
@@ -34,7 +33,6 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
         enabled: true,
         personalRepository: "",
         personalPaths: "",
-        sukunaProject: null,
         state: {
           lastStartedAt: null,
           lastFinishedAt: null,
@@ -726,9 +724,7 @@ it("別の端末で既定に戻すと初期化ボタンから先頭へ戻り、�
 
 it("プロジェクト設定を離れても対象ごとにコマンドの割り当てを数え、選んだ一つを解除できる", async () => {
   const entries = [
-    "settings.project-flow.toggle:p1",
     "settings.project.remove:p1",
-    "settings.project.github-import:p1",
     "settings.project.remove:p2",
     "settings.project.unknown:p1",
     "settings.project.remove:",
@@ -738,16 +734,16 @@ it("プロジェクト設定を離れても対象ごとにコマンドの割り�
     to: { action },
   }));
   const { controller } = await setup(entries);
-  expect(screen.getByText("変更した項目 4 件")).toBeVisible();
+  expect(screen.getByText("変更した項目 2 件")).toBeVisible();
   click("プロジェクトの登録を解除する（p1）を編集");
   click("解除");
   await save();
-  expect(screen.getByText("変更した項目 3 件")).toBeVisible();
+  expect(screen.getByText("変更した項目 1 件")).toBeVisible();
   expect(
     controller
       .entries()
       .filter(({ context, keys }) => context === "normal" && keys.startsWith("<F")),
-  ).toEqual([entries[0], entries[2], entries[3]]);
+  ).toEqual([entries[1]]);
 });
 
 it("キー一覧では選んだ場所で最後まで押せる割り当てだけを候補に出す", async () => {

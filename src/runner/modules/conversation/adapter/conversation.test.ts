@@ -45,7 +45,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
-function fixture(script: AgentScript, allowResume = true) {
+function fixture(script: AgentScript) {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
@@ -69,7 +69,6 @@ function fixture(script: AgentScript, allowResume = true) {
       clock,
       id: ids,
       uuid: uuids,
-      canResume: () => Promise.resolve(allowResume),
       log: () => {},
       notice: () => {},
     });
@@ -85,7 +84,7 @@ function fixture(script: AgentScript, allowResume = true) {
     database.close();
     removeTempHome(home);
   });
-  const start = (kind: "chat" | "triage" | "design" | "impl" = "chat", message?: string) =>
+  const start = (kind: "chat" | "thread" = "chat", message?: string) =>
     runtime.start({ projectId: "p", kind, cwd: "/tmp", title: "会話", message }).then((r) => {
       const id = r._unsafeUnwrap().conversationId;
       mkdirSync(join(home, "images", id), { recursive: true });
@@ -654,7 +653,7 @@ it.each(["event"] as const)(
       await f.runtime.send(id, send("next"));
       expect(logs).toEqual(
         Array.from({ length: 3 }, () => [
-          { conversationId: id, issueId: null },
+          { conversationId: id },
           "会話の合図の受け手が失敗しました。",
           error,
         ]),
@@ -871,39 +870,6 @@ it("SDK の履歴が成立する前の会話は分岐せず状態の競合を返
     message: "会話の状態が変わりました。もう一度操作してください。",
   });
   expect(f.store.list().map((c) => c.id)).toEqual([id]);
-});
-
-it("US-084: 自動で閉じた会話の実行を手放すとき、開発者の指示で作業中の会話は止めずに残し、idle のスレッドだけを手放す", async () => {
-  const f = fixture(holdScript);
-  const closed: string[] = [];
-  const open = f.agent.open.bind(f.agent);
-  f.agent.open = (params) => {
-    const session = open(params);
-    return {
-      ...session,
-      close: () => {
-        closed.push(params.sessionId);
-        session.close();
-      },
-    };
-  };
-  const id = await f.start("chat", "run");
-  await f.until(id, () => f.store.get(id)?.runState === "idle");
-  const thread = (await f.runtime.fork(id, { title: "スレッド", kind: "thread" }))._unsafeUnwrap()
-    .conversationId;
-  await f.runtime.send(thread, send("first"));
-  await f.until(thread, () => f.store.get(thread)?.runState === "idle");
-  await f.runtime.send(id, send("hold 閉じた後の指示"));
-  await f.until(id, () => f.store.get(id)?.runState === "working");
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at = 1 WHERE id = ?").run(id);
-
-  await f.runtime.releaseAutoClosed(id, [thread]);
-
-  expect({
-    closed,
-    state: f.store.get(id)?.runState,
-    stops: f.store.events(id).filter((e) => e.type === "stopped"),
-  }).toEqual({ closed: [f.store.get(thread)?.sessionId], state: "working", stops: [] });
 });
 
 describe("会話の実行と記録", () => {
@@ -1184,33 +1150,27 @@ describe("会話の実行と記録", () => {
     },
   );
 
-  it.each(["denied", "released", "closed"])(
-    "%s の利用枠切れの会話はタイマーで再開しない",
-    async (mode) => {
-      const f = fixture(
-        {
-          rules: [],
-          fallback: [
-            { rate_limit: { status: "rejected", resetsAt: 123 } },
-            { end: "error_during_execution" },
-          ],
-        },
-        mode !== "denied",
-      );
-      const id = await f.start(mode === "denied" ? "triage" : "chat", "limit");
-      await f.until(id, () => f.store.get(id)?.runState === "usage_limited");
-      if (mode === "released") await f.runtime.release(id);
-      if (mode === "closed")
-        f.database.sqlite.prepare("UPDATE conversations SET closed_at = 1 WHERE id = ?").run(id);
-      await f.clock.advance(1000000);
-      await Promise.resolve();
-      await Promise.resolve();
-      expect({ sent: f.agent.sent.map((m) => m.text), state: f.store.get(id)?.runState }).toEqual({
-        sent: ["limit"],
-        state: "usage_limited",
-      });
-    },
-  );
+  it.each(["released", "closed"])("%s の利用枠切れの会話はタイマーで再開しない", async (mode) => {
+    const f = fixture({
+      rules: [],
+      fallback: [
+        { rate_limit: { status: "rejected", resetsAt: 123 } },
+        { end: "error_during_execution" },
+      ],
+    });
+    const id = await f.start("chat", "limit");
+    await f.until(id, () => f.store.get(id)?.runState === "usage_limited");
+    if (mode === "released") await f.runtime.release(id);
+    if (mode === "closed")
+      f.database.sqlite.prepare("UPDATE conversations SET closed_at = 1 WHERE id = ?").run(id);
+    await f.clock.advance(1000000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect({ sent: f.agent.sent.map((m) => m.text), state: f.store.get(id)?.runState }).toEqual({
+      sent: ["limit"],
+      state: "usage_limited",
+    });
+  });
 });
 
 it("質問を待つ AI を停止すると拒否で待ちを解き、回答は次の作業中には預ける", async () => {
@@ -1700,43 +1660,6 @@ describe("バックグラウンドのタスクの数", () => {
   });
 
   it.each([
-    {
-      kind: "triage",
-      message: "失敗する",
-      runState: "failed",
-      stoppedTasks: ["t1"],
-      backgroundTasks: 0,
-      payload: { reason: "error", background_tasks: 1, tasks_stopped: true },
-    },
-    {
-      kind: "design",
-      message: "失敗する",
-      runState: "failed",
-      stoppedTasks: ["t1"],
-      backgroundTasks: 0,
-      payload: { reason: "error", background_tasks: 1, tasks_stopped: true },
-    },
-    {
-      kind: "impl",
-      message: "失敗する",
-      runState: "failed",
-      stoppedTasks: ["t1"],
-      backgroundTasks: 0,
-      payload: { reason: "error", background_tasks: 1, tasks_stopped: true },
-    },
-    {
-      kind: "triage",
-      message: "利用枠を使い切る",
-      runState: "usage_limited",
-      stoppedTasks: ["t1"],
-      backgroundTasks: 0,
-      payload: {
-        reason: "usage_limit",
-        resets_at: 123_000,
-        background_tasks: 1,
-        tasks_stopped: true,
-      },
-    },
     {
       kind: "chat",
       message: "失敗する",
@@ -2736,59 +2659,6 @@ describe("裏の作業の生きているかと待っている内訳", () => {
 
     expect(f.store.get(id)).toMatchObject({ runState: "idle", backgroundTasks: 0 });
     expect(f.store.backgroundWait(id)).toBeNull();
-  });
-
-  it("反応しないタスクだけを持つ自動フローの会話が失敗で止まると、そのタスクも止めて止める前の数を残し、次の指示のあとで同じ ID のタスクを数える", async () => {
-    const f = fixture(holdScript);
-    const agent = new ControlledAgent({ rules: [] });
-    let stopped = 0;
-    const open = agent.open.bind(agent);
-    agent.open = (params) => ({
-      ...open(params),
-      stopBackgroundTasks: () => {
-        stopped++;
-        return Promise.resolve();
-      },
-    });
-    f.runtime.options.agent = agent;
-    const id = await f.start("triage");
-    await f.runtime.send(id, send("run"));
-    const set: AgentOutput = {
-      kind: "background_tasks",
-      tasks: [
-        {
-          taskId: "a1",
-          taskType: "local_agent",
-          subagentType: null,
-          parentTaskId: null,
-          description: "",
-          ambient: false,
-        },
-      ],
-    };
-    agent.outputs[0].push(set);
-    agent.outputs[0].push(turnEnd("success"));
-    await idleWith(f, id, 1);
-    await f.clock.advance(15 * minute + 1);
-    expect(f.store.get(id)?.backgroundTasks).toBe(0);
-    await f.runtime.send(id, send("失敗する"));
-    agent.outputs[0].push(turnEnd("error_during_execution"));
-    await f.until(id, () => f.store.get(id)?.runState === "failed");
-    agent.outputs[0].push(set);
-    await outputsHandled();
-    expect(stopped).toBe(1);
-    expect(f.store.events(id).findLast((event) => event.type === "stopped")?.payload).toEqual({
-      reason: "error",
-      background_tasks: 1,
-      tasks_stopped: true,
-    });
-    expect(f.store.get(id)?.backgroundTasks).toBe(0);
-
-    await f.runtime.send(id, send("続きを頼む"));
-    agent.outputs[0].push(set);
-    await outputsHandled();
-
-    expect(f.store.get(id)?.backgroundTasks).toBe(1);
   });
 });
 

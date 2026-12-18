@@ -239,7 +239,7 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
       return next?.topic === "inbox" && next.type === "changed" ? next.payload : null;
     };
     expect([6, 7, 8, 9].map(afterState)).toEqual([
-      { conversation_ids: [id], issue_ids: [], project_ids: ["p"] },
+      { conversation_ids: [id], project_ids: ["p"] },
       null,
       null,
       null,

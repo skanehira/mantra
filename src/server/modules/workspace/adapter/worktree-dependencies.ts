@@ -3,7 +3,6 @@ import { err, Result } from "neverthrow";
 import { homedir } from "node:os";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { createGhRunner, type GhRunner } from "../../../../shared/gh/gh-runner";
 import type {
   WorktreeDependencies,
   WorktreeError,
@@ -19,7 +18,6 @@ export function createWorktreeDependencies(
   database: () => OpenedDatabase,
   options: {
     git?: WorktreeGitPort;
-    gh?: GhRunner;
     now?: () => number;
     id?: () => string;
     terminals?: TerminalSessionsPort;
@@ -27,9 +25,7 @@ export function createWorktreeDependencies(
     inboxChanged: (projectIds: string[]) => void;
   },
 ): WorktreeDependencies {
-  const git =
-    options.git ??
-    createWorktreeGit(createGitCli(), options.gh ?? createGhRunner(process.env.SUKUNA_GH ?? null));
+  const git = options.git ?? createWorktreeGit(createGitCli());
   const activity: WorktreeDependencies["activity"] = {
     acquire: (ids) => createWorktreeActivity(database().directories.state).acquire(ids),
   };

@@ -36,7 +36,6 @@ const keymap = {
 const active = ["working", "waiting_answer", "waiting_permission"] as const;
 const initial = {
   keymap: { version: 1, leader: "<Space>", entries: [] },
-  flowPaused: false,
   runningAiCount: 0,
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
@@ -48,7 +47,6 @@ const initial = {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -88,7 +86,7 @@ describe("設定と配信", () => {
         undefined,
         {
           runner: () => ({ forward: runner }),
-          inboxChanged: (projectIds) => hub.inbox([], [], projectIds ?? [], false),
+          inboxChanged: (projectIds) => hub.inbox([], projectIds ?? [], false),
         },
       ),
     });
@@ -161,7 +159,6 @@ describe("設定と配信", () => {
     f.database.db
       .insert(settings)
       .values([
-        { key: "flow_paused", value: true },
         { key: "backup_status", value: { lastAt: 200, lastError: "空き容量がありません" } },
         { key: "last_restore", value: lastRestore },
       ])
@@ -216,7 +213,6 @@ describe("設定と配信", () => {
     );
     expect(await f.read()).toEqual({
       ...initial,
-      flowPaused: true,
       runningAiCount: 3,
       lastRestore,
       backup: {
@@ -343,7 +339,6 @@ describe("設定と配信", () => {
       enabled: false,
       personalRepository: " ~/dotfiles ",
       personalPaths: " agents/ ",
-      sukunaProject: "c",
     };
     const saved = await put(body);
     const improvement = {
@@ -351,15 +346,11 @@ describe("設定と配信", () => {
       enabled: false,
       personalRepository: "~/dotfiles",
       personalPaths: "agents/",
-      sukunaProject: "c",
     };
     expect([saved.status, await saved.json()]).toEqual([200, { improvement }]);
     await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    expect((await put({ ...body, sukunaProject: null })).status).toBe(200);
-    expect((await f.read()).improvement).toEqual({
-      ...improvement,
-      sukunaProject: null,
-    });
+    expect((await put(body)).status).toBe(200);
+    expect((await f.read()).improvement).toEqual(improvement);
   });
 
   it("改善の設定の本文に agent を入れても受け付けず、保存しない", async () => {
@@ -372,7 +363,6 @@ describe("設定と配信", () => {
         agent: "codex",
         personalRepository: "",
         personalPaths: "",
-        sukunaProject: null,
       }),
     });
     expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
@@ -382,7 +372,6 @@ describe("設定と配信", () => {
     ["リポジトリの形", { personalRepository: "dotfiles" }],
     ["親を指すパス", { personalPaths: "agents/,../secret" }],
     ["絶対パス", { personalPaths: "/etc" }],
-    ["登録を解除した sukuna のプロジェクト", { sukunaProject: "d" }],
   ])("改善の設定の%sが誤っていれば 400 にして保存しない", async (_name, change) => {
     const f = await fixture();
     f.database.db
@@ -404,44 +393,10 @@ describe("設定と配信", () => {
         enabled: true,
         personalRepository: "",
         personalPaths: "",
-        sukunaProject: null,
         ...change,
       }),
     });
     expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
-  });
-
-  it("保存した sukuna のプロジェクトの登録を解除していても、同じ値を送ればほかの行を保存できる", async () => {
-    const f = await fixture();
-    f.database.db
-      .insert(projects)
-      .values({
-        workspaceId: "w",
-        id: "d",
-        name: "d",
-        path: "/d",
-        defaultBranch: "main",
-        agent: "claude",
-      })
-      .run();
-    const put = (enabled: boolean) =>
-      fetch(f.owner + "/api/settings/improvement", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          enabled,
-          personalRepository: "",
-          personalPaths: "",
-          sukunaProject: "d",
-        }),
-      });
-    expect((await put(true)).status).toBe(200);
-    f.database.db.update(projects).set({ removedAt: 1 }).run();
-    const response = await put(false);
-    expect([response.status, (await f.read()).improvement]).toEqual([
-      200,
-      { ...initial.improvement, enabled: false, sukunaProject: "d" },
-    ]);
   });
 
   it("ランナーに取得を頼めなくても、ハーネスのリポジトリを保存して 200 を返す", async () => {
@@ -785,7 +740,7 @@ describe("設定と配信", () => {
       apiProvider: null,
       model: "gpt-6.2",
     });
-    expect(requests).toEqual(["POST /flow/notify"]);
+    expect(requests).toEqual([]);
     await waitForEvents(received, 2);
     expect(received.map(({ topic, type, payload }) => ({ topic, type, payload }))).toEqual([
       { topic: "app", type: "settings_changed", payload: {} },
@@ -794,7 +749,6 @@ describe("設定と配信", () => {
         type: "changed",
         payload: {
           conversation_ids: [],
-          issue_ids: [],
           project_ids: ["a"],
           membership_changed: false,
         },

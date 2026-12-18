@@ -261,16 +261,8 @@ it("名前を付けて新しい worktree で会話を始めると、空の会話
   );
 });
 
-it.each([
-  { label: "GitHub を使わないプロジェクトで worktree を作った", usesGithub: 0, notice: null },
-  {
-    label: "既定ブランチを GitHub から取得できなかった",
-    usesGithub: 1,
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
-  },
-])("$label ときは、会話を始めた応答の notice が $notice になる", async ({ usesGithub, notice }) => {
+it("既定ブランチを取得できなかったときは、会話を始めた応答の notice が注意の文になる", async () => {
   const f = await fixture();
-  f.serverDb.sqlite.prepare("UPDATE projects SET uses_github = ?").run(usesGithub);
   f.fake.failNext("fetch", "fatal: unable to access the remote");
 
   const response = await f.request<{ notice: string | null }>("POST", "/conversations", {
@@ -280,7 +272,7 @@ it.each([
 
   expect({ status: response.status, notice: response.body.notice }).toEqual({
     status: 201,
-    notice,
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
   });
 });
 

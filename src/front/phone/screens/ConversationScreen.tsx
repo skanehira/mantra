@@ -94,7 +94,6 @@ import {
 } from "../stock";
 import {
   notFoundMessage,
-  RefreshNotice,
   ScreenMessage,
   Sheet,
   SheetButton,
@@ -975,7 +974,7 @@ function itemLines(item: Item, id: string, cwd: string, expanded: ReadonlySet<st
   if (item.asked) return askedLines(event.seq, item.asked);
   if (event.type === "assistant_text") return eventLines(event, id, cwd);
   if (event.type !== "diff") return [];
-  const lines = eventLines(event, id, cwd, null, true);
+  const lines = eventLines(event, id, cwd, true);
   return lines.length > 25 && !expanded.has(itemKey(item))
     ? [...lines.slice(0, 10), { kind: "menu" as const, text: `残り ${lines.length - 10} 行` }]
     : lines;
@@ -1829,7 +1828,7 @@ function Timeline({
   });
   const lines: QuoteLines = { source: { kind: "conversation", positions }, texts, mode: "char" };
   const quoting: Quoting = {
-    marks: stockMarks(lines.source, texts, stockState.items, stockState.draft?.quote),
+    marks: stockMarks(lines.source, stockState.items, stockState.draft?.quote),
     expanded,
     toggle: (key) =>
       setExpanded((current) => {
@@ -2563,7 +2562,6 @@ export function ConversationScreen({
   focusSeq = null,
   services,
   navigation,
-  issueStale,
   title = conversationTitle,
   parent = null,
   notices,
@@ -2573,15 +2571,11 @@ export function ConversationScreen({
   focusSeq?: number | null;
   services: PhoneConversationServices;
   navigation: PhoneNavigation;
-  issueStale?: boolean;
   title?: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
   parent?: string | null;
   notices?: PhoneNotices;
 }) {
   const [conversation] = useState(() => new PhoneConversation(services.store(id), services));
-  const [viewNavigation] = useState(() =>
-    issueStale === undefined ? navigation : navigation.issueSheets("threads"),
-  );
   useSyncExternalStore(conversation.subscribe, conversation.snapshot);
   const {
     data: opening,
@@ -2596,17 +2590,15 @@ export function ConversationScreen({
       revalidateIfStale: false,
     },
   );
-  const { store } = conversation;
-  const failure = useSyncExternalStore(store.subscribeRead, store.readFailure);
-  const missing = issueStale !== undefined && opening && failure === "not_found";
-  if ((error && !opening) || missing)
+
+  if (error && !opening)
     return (
       <>
         {notices?.banner}
         <TopBar title="会話" onBack={navigation.back} />
         <ScreenMessage
           message={
-            missing || (error instanceof ConversationApiError && error.code === "not_found")
+            error instanceof ConversationApiError && error.code === "not_found"
               ? notFoundMessage
               : reason(error)
           }
@@ -2629,11 +2621,10 @@ export function ConversationScreen({
     );
   return (
     <>
-      {issueStale || (issueStale !== undefined && failure) ? <RefreshNotice /> : null}
       <ConversationView
         conversation={conversation}
         opening={opening}
-        navigation={viewNavigation}
+        navigation={navigation}
         title={title}
         parent={parent}
         notices={notices}

@@ -36,7 +36,7 @@ function open(
     permissionMode: "bypassPermissions",
     appendSystemPrompt: "",
     appTools: [],
-    context: { conversationId: "c", projectId: "p", issueId: null },
+    context: { conversationId: "c", projectId: "p" },
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
     ...overrides,

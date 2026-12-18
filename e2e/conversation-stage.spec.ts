@@ -28,10 +28,10 @@ test("（US-093）会話に結びついた PR がすべて merge されると、
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
-  const implementing = inbox.locator('[data-column="implementing"]');
-  const card = implementing.getByText(`会話: ${prompt}`, { exact: true });
+  const pullRequest = inbox.locator('[data-column="pr"]');
+  const card = pullRequest.getByText(`会話: ${prompt}`, { exact: true });
   await expect(card).toBeVisible();
-  await capture(page, "PR が open のあいだは実装中のカラムに待ちの記号で出る状態");
+  await capture(page, "PR が open のあいだは PR のカラムに待ちの記号で出る状態");
 
   await page.keyboard.press("/");
   await expect(page.getByRole("textbox", { name: "検索" })).toBeFocused();

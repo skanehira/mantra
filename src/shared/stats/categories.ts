@@ -1,6 +1,6 @@
 export const taskCategories = [
   { key: "read", name: "調べる", examples: "コード・設計書・記録を読む、調査する、原因を探す" },
-  { key: "design", name: "設計", examples: "設計書・issue の本文・計画を書く、設計を相談する" },
+  { key: "design", name: "設計", examples: "設計書・計画を書く、設計を相談する" },
   { key: "implement", name: "実装", examples: "コードやテストを書く・直す" },
   {
     key: "test",

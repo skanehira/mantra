@@ -4,13 +4,10 @@ import { afterEach, expect, it } from "vite-plus/test";
 import { App } from "../../App";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
-import { createIssueWorkspace } from "../../pages/issue/issue-workspace";
-import { issueApi, issueView, tabStorage } from "../../pages/issue/issue.test-support";
 import { shownProject } from "../../pages/project";
 import { createNavigation } from "../../shell/navigation";
 import { inboxFixture } from "../inbox.test-support";
 import type { RealtimeSocket } from "../realtime";
-import type { Route } from "../routes";
 import { createConversationApi } from "./api";
 import type { Snapshot } from "./types";
 import { createConversationWorkspace } from "./workspace";
@@ -28,7 +25,6 @@ const snapshot: Snapshot = {
     projectName: "booking-web",
     title: "決済",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -68,27 +64,13 @@ async function openScreen(url: string) {
   const controller = new BufferController({ navigate: navigation.navigate });
   const inbox = inboxFixture();
   await inbox.store.projects.load();
-  const issues = createIssueWorkspace({
-    controller,
-    api: issueApi(issueView()),
-    storage: tabStorage(),
-    id: () => "id",
-    subscribe: () => () => {},
-    schedule: () => () => {},
-    subscribeConversation: () => () => {},
-    loadConversation: () => Promise.reject(new Error("使いません")),
-    stopConversation: async () => {},
-    projectForConversation: () => undefined,
-    refreshListings: () => {},
-  });
   const workspace = createConversationWorkspace(
     api,
     controller,
     { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
     socket,
     {
-      screenProject: (route: Route) =>
-        shownProject(inbox.store, route) ?? issues.screenProject(route),
+      screenProject: (route) => shownProject(inbox.store, route),
     },
   );
   stops.push(workspace.start(), () => inbox.store.dispose());
@@ -103,11 +85,7 @@ async function openScreen(url: string) {
         controller={controller}
         navigation={navigation}
         loadScreen={async (route) =>
-          route.kind === "conversation"
-            ? workspace.loadScreen(route)
-            : route.kind === "issue"
-              ? (await issues.loadScreen(route), sample)
-              : sample
+          route.kind === "conversation" ? workspace.loadScreen(route) : sample
         }
         connection={workspace.connection}
       />
@@ -121,7 +99,6 @@ async function openScreen(url: string) {
 it.each([
   { screen: "会話", url: "/conversations/c", name: "booking-web" },
   { screen: "プロジェクト", url: "/projects/p", name: "shop-api" },
-  { screen: "issue", url: "/issues/i", name: "reservation-api" },
 ])(
   "（US-018）$screen の画面で Space n を押すと、その画面のプロジェクトが欄に入り「worktree を作って始める」が選ばれている",
   async ({ url, name }) => {

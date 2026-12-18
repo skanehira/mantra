@@ -7,7 +7,6 @@ import { join } from "node:path";
 import {
   createClosingGitCli,
   createGitCli as serverGit,
-  createPrGitCli,
   createProjectGit,
   createWorktreeGit,
 } from "./git-cli";
@@ -36,7 +35,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
           : {}),
       },
     ).trim();
-  const offlineGh = { run: async () => ({ stdout: "", stderr: "offline", exitCode: 1 }) };
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-server-git-")));
   });
@@ -44,7 +42,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("ブランチの有無は、手元のブランチと GitHub を使うときの origin のブランチを、コミットを指す参照として確かめる", async () => {
+  it("ブランチの有無は、手元のブランチと origin のブランチを、コミットを指す参照として確かめる", async () => {
     const remote = join(root, "remote.git");
     const project = join(root, "project");
     const publisher = join(root, "publisher");
@@ -56,18 +54,12 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     const projectGit = createProjectGit(serverGit());
 
     const found = {
-      local: await projectGit.hasBranch(project, "main", false),
-      remoteWithGithub: await projectGit.hasBranch(project, "remote-only", true),
-      remoteWithoutGithub: await projectGit.hasBranch(project, "remote-only", false),
-      missing: await projectGit.hasBranch(project, "missing", true),
+      local: await projectGit.hasBranch(project, "main"),
+      remote: await projectGit.hasBranch(project, "remote-only"),
+      missing: await projectGit.hasBranch(project, "missing"),
     };
 
-    expect(found).toEqual({
-      local: true,
-      remoteWithGithub: true,
-      remoteWithoutGithub: false,
-      missing: false,
-    });
+    expect(found).toEqual({ local: true, remote: true, missing: false });
   });
 
   it("fetch は origin の既定ブランチを取り込み、リモートの追跡ブランチを進める", async () => {
@@ -82,7 +74,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     run(publisher, ["commit", "-q", "--allow-empty", "-m", "remote only"]);
     run(publisher, ["push", "-q", "origin", "main"]);
 
-    const fetched = await createWorktreeGit(serverGit(), offlineGh).fetch(project, "main");
+    const fetched = await createWorktreeGit(serverGit()).fetch(project, "main");
 
     expect({
       fetched: fetched.isOk(),
@@ -103,7 +95,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     run(publisher, ["push", "-q", "origin", "main"]);
     const before = run(project, ["rev-parse", "refs/remotes/origin/main"]);
 
-    const fetched = await createWorktreeGit(serverGit(), offlineGh).fetch(
+    const fetched = await createWorktreeGit(serverGit()).fetch(
       project,
       "main",
       AbortSignal.abort(),
@@ -126,12 +118,52 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     const tip = run(project, ["rev-parse", "HEAD"]);
     run(project, ["switch", "-q", "main"]);
 
-    const counted = await createWorktreeGit(serverGit(), offlineGh).unpushedAt(
-      { id: "p", path: project, defaultBranch: "main", usesGithub: false },
+    const counted = await createWorktreeGit(serverGit()).unpushedAt(
+      { id: "p", path: project, defaultBranch: "main" },
       tip,
     );
 
     expect(counted._unsafeUnwrap()).toBe(1);
+  });
+
+  it("merge 済み PR の head_commit とその祖先は未 push に数えない", async () => {
+    const project = join(root, "project");
+    const tree = join(root, "tree");
+    run(root, ["init", "-q", "-b", "main", project]);
+    writeFileSync(join(project, "a.txt"), "base\n");
+    run(project, ["add", "a.txt"]);
+    run(project, ["commit", "-q", "-m", "base"]);
+    run(project, ["worktree", "add", "-q", "-b", "work", tree]);
+    writeFileSync(join(tree, "a.txt"), "base\nwork-1\n");
+    run(tree, ["add", "a.txt"]);
+    run(tree, ["commit", "-q", "-m", "work-1"]);
+    const mergedHead = run(tree, ["rev-parse", "HEAD"]);
+    writeFileSync(join(tree, "a.txt"), "base\nwork-1\nwork-2\n");
+    run(tree, ["add", "a.txt"]);
+    run(tree, ["commit", "-q", "-m", "work-2"]);
+    const tip = run(tree, ["rev-parse", "HEAD"]);
+    const git = createWorktreeGit(serverGit());
+
+    const withoutMerged = await git.unpushedAt(
+      { id: "p", path: project, defaultBranch: "main" },
+      tip,
+    );
+    const withMerged = await git.unpushedAt(
+      { id: "p", path: project, defaultBranch: "main" },
+      tip,
+      [mergedHead],
+    );
+    const status = await git.status(
+      { id: "p", path: project, defaultBranch: "main" },
+      { path: tree, head: tip, branch: "work", locked: null },
+      [mergedHead],
+    );
+
+    expect({
+      withoutMerged: withoutMerged._unsafeUnwrap(),
+      withMerged: withMerged._unsafeUnwrap(),
+      status: status._unsafeUnwrap().unpushedCount,
+    }).toEqual({ withoutMerged: 2, withMerged: 1, status: 1 });
   });
 
   it("ブランチは読んだ先端を条件に消し、ブランチの設定も消す。先端が変わっていれば消さずに変わったと返す", async () => {
@@ -144,7 +176,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     run(project, ["branch", "moved"]);
     run(project, ["commit", "-q", "--allow-empty", "-m", "next"]);
     run(project, ["update-ref", "refs/heads/moved", "HEAD"]);
-    const git = createWorktreeGit(serverGit(), offlineGh);
+    const git = createWorktreeGit(serverGit());
 
     const results = {
       tip: (await git.branchTip(project, "done"))._unsafeUnwrap(),
@@ -167,26 +199,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     });
   });
 
-  it("設計のブランチを消す前に、承認した版の先端を指す設計の参照を作り、ブランチを消しても参照から読める", async () => {
-    const project = join(root, "project");
-    run(root, ["init", "-q", "-b", "main", project]);
-    run(project, ["commit", "-q", "--allow-empty", "-m", "base"]);
-    run(project, ["switch", "-qc", "sukuna/design-42"]);
-    run(project, ["commit", "-q", "--allow-empty", "-m", "design"]);
-    const head = run(project, ["rev-parse", "HEAD"]);
-    run(project, ["switch", "-q", "main"]);
-    const git = createWorktreeGit(serverGit(), offlineGh);
-
-    const kept = await git.keepDesignHead(project, "issue-id", head);
-    run(project, ["branch", "-qD", "sukuna/design-42"]);
-
-    expect({
-      kept: kept.isOk(),
-      ref: run(project, ["rev-parse", "refs/sukuna/design/issue-id"]),
-      branches: run(project, ["branch", "--format=%(refname:short)"]),
-    }).toEqual({ kept: true, ref: head, branches: "main" });
-  });
-
   it("リモートのブランチの有無は、どのリモートの追跡ブランチでも名前が一致するものを探す", async () => {
     const remote = join(root, "remote.git");
     const project = join(root, "project");
@@ -196,7 +208,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     run(project, ["push", "-q", "origin", "main", "main:refs/heads/chat-1"]);
     run(project, ["fetch", "-q", "origin"]);
     run(project, ["branch", "local-only"]);
-    const git = createWorktreeGit(serverGit(), offlineGh);
+    const git = createWorktreeGit(serverGit());
 
     const found = {
       remote: (await git.remoteBranchExists(project, "chat-1"))._unsafeUnwrap(),
@@ -204,47 +216,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     };
 
     expect(found).toEqual({ remote: true, localOnly: false });
-  });
-
-  it("実装のブランチの差分は、既定ブランチとの分岐点からのファイルの変更を読む", async () => {
-    const project = join(root, "project");
-    run(root, ["init", "-q", "-b", "main", project]);
-    writeFileSync(join(project, "a.txt"), "first\nsecond\n");
-    run(project, ["add", "a.txt"]);
-    run(project, ["commit", "-q", "-m", "base"]);
-    run(project, ["switch", "-q", "-c", "impl"]);
-    writeFileSync(join(project, "a.txt"), "first\nchanged\n");
-    run(project, ["commit", "-q", "-am", "change"]);
-    run(project, ["switch", "-q", "main"]);
-    writeFileSync(join(project, "main.txt"), "main only\n");
-    run(project, ["add", "main.txt"]);
-    run(project, ["commit", "-q", "-m", "main only"]);
-
-    const read = await createPrGitCli(serverGit()).read(project, "impl", "main");
-
-    expect(read._unsafeUnwrap()).toEqual({
-      branch: "impl",
-      baseBranch: "main",
-      headSha: run(project, ["rev-parse", "impl"]),
-      files: [
-        {
-          path: "a.txt",
-          status: "modified",
-          binary: false,
-          additions: 1,
-          deletions: 1,
-          hunks: [
-            {
-              oldStart: 1,
-              oldLines: 2,
-              newStart: 1,
-              newLines: 2,
-              lines: [" first", "-second", "+changed"],
-            },
-          ],
-        },
-      ],
-    });
   });
 
   describe("未 push の数は、変更が既定ブランチに入ったコミットを数えない", () => {
@@ -265,13 +236,11 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     };
     const cases: {
       label: string;
-      usesGithub: boolean;
       arrange: (project: string, tree: string) => void;
       expected: number;
     }[] = [
       {
         label: "rebase して GitHub の既定ブランチにだけ入れた後に既定ブランチが同じ行を変えた",
-        usesGithub: true,
         arrange: (project, tree) => {
           const change = edit(tree, "two", "TWO", "change two");
           run(project, ["switch", "-q", "--detach", "main"]);
@@ -284,8 +253,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
         expected: 0,
       },
       {
-        label: "2 つのコミットを squash して GitHub の既定ブランチにだけ入れた",
-        usesGithub: true,
+        label: "2 つのコミットを squash して origin の既定ブランチにだけ入れた",
         arrange: (project, tree) => {
           edit(tree, "two", "TWO", "change two");
           edit(tree, "four", "FOUR", "change four");
@@ -298,7 +266,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
       },
       {
         label: "2 つのコミットを squash して入れた",
-        usesGithub: false,
         arrange: (project, tree) => {
           edit(tree, "two", "TWO", "change two");
           edit(tree, "four", "FOUR", "change four");
@@ -309,7 +276,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
       {
         label:
           "squash した後に既定ブランチが同じ行を変え、既定ブランチの側を残す merge driver を設定している",
-        usesGithub: false,
         arrange: (project, tree) => {
           edit(tree, "two", "TWO", "change two");
           edit(tree, "four", "FOUR", "change four");
@@ -321,8 +287,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
         expected: 2,
       },
       {
-        label: "GitHub を使うが origin の既定ブランチを取得しておらず、入れていない",
-        usesGithub: true,
+        label: "origin の既定ブランチを取得しておらず、入れていない",
         arrange: (project, tree) => {
           edit(tree, "two", "TWO", "change two");
           run(project, ["update-ref", "-d", "refs/remotes/origin/main"]);
@@ -331,7 +296,6 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
       },
       {
         label: "2 つのコミットのうち 1 つだけを入れた",
-        usesGithub: false,
         arrange: (project, tree) => {
           const change = edit(tree, "two", "TWO", "change two");
           edit(tree, "four", "FOUR", "change four");
@@ -344,7 +308,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
 
     it.for(cases.map((item) => [`${item.label}場合は ${item.expected} 件`, item] as const))(
       "%s",
-      async ([, { usesGithub, arrange, expected }]) => {
+      async ([, { arrange, expected }]) => {
         const remote = join(root, "remote.git");
         const project = join(root, "project");
         const tree = join(root, "tree");
@@ -358,9 +322,10 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
         run(project, ["worktree", "add", "-q", "-b", "work", tree]);
         arrange(project, tree);
 
-        const status = await createWorktreeGit(serverGit(), offlineGh).status(
-          { id: "p", path: project, defaultBranch: "main", usesGithub },
+        const status = await createWorktreeGit(serverGit()).status(
+          { id: "p", path: project, defaultBranch: "main" },
           { path: tree, head: "", branch: "work", locked: null },
+          [],
         );
 
         expect(status._unsafeUnwrap().unpushedCount).toBe(expected);
@@ -375,7 +340,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
     run(project, ["commit", "-q", "--allow-empty", "-m", "base"]);
     run(project, ["worktree", "add", "-q", "-b", "tree", tree]);
     rmSync(tree, { recursive: true, force: true });
-    const port = createWorktreeGit(serverGit(), offlineGh);
+    const port = createWorktreeGit(serverGit());
 
     const pruned = await port.prune(project);
 

@@ -16,11 +16,11 @@ it("開き直した対象は前の記録を消し、新しい時刻で先頭に�
   const storage = memoryStorage();
   const log = createRecentLog(storage, () => now++);
   log.record("conversation", "c");
-  log.record("issue", "i");
+  log.record("project", "p");
   log.record("conversation", "c");
   expect(log.read()).toEqual([
     { kind: "conversation", id: "c", at: 3 },
-    { kind: "issue", id: "i", at: 2 },
+    { kind: "project", id: "p", at: 2 },
   ]);
 });
 
@@ -43,7 +43,7 @@ it.each([
 it("読めない記録や形の違う記録は無いものとして扱い、次に書くときに捨てる", () => {
   const storage = memoryStorage(
     JSON.stringify([
-      { kind: "issue", id: "i", at: 5 },
+      { kind: "conversation", id: "c", at: 5 },
       { kind: "terminal", id: "t", at: 4 },
       { kind: "project", id: 3, at: 3 },
       "壊れた",
@@ -53,10 +53,10 @@ it("読めない記録や形の違う記録は無いものとして扱い、次�
   const before = log.read();
   log.record("workspace", "w");
   expect([before, JSON.parse(storage.raw()!)]).toEqual([
-    [{ kind: "issue", id: "i", at: 5 }],
+    [{ kind: "conversation", id: "c", at: 5 }],
     [
       { kind: "workspace", id: "w", at: 9 },
-      { kind: "issue", id: "i", at: 5 },
+      { kind: "conversation", id: "c", at: 5 },
     ],
   ]);
 });

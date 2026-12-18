@@ -32,7 +32,6 @@ type ConversationRow = {
   stop_reason: StopReason | null;
   resets_at: number | null;
   project_id: string;
-  issue_id: string | null;
 };
 type EventRow = {
   seq: number;
@@ -48,9 +47,7 @@ type NotificationOptions = {
   onError?(error: unknown): void;
   notificationPush?: NotificationPush;
 };
-type HubOptions = {
-  autoClosed?: (conversationId: string, closedAt: number) => void;
-} & (NotificationOptions | { inbox?: never });
+type HubOptions = NotificationOptions | { inbox?: never };
 
 export class WsHub {
   private clients = new Map<HubClient, Connection>();
@@ -61,12 +58,10 @@ export class WsHub {
   private notifications?: ReturnType<typeof createNotifications>;
   private snapshotPending = true;
   private notificationError?: (error: unknown) => void;
-  private autoClosed?: HubOptions["autoClosed"];
   private runStates = new Map<string, RunState>();
   constructor(database: Database.Database, options?: HubOptions) {
     this.database = database;
     this.agentsKey = readUsageAgents(database).join();
-    this.autoClosed = options?.autoClosed;
     if (!options?.inbox) return;
     const { inbox } = options;
     this.notificationError = (error) => options.onError?.(error);
@@ -150,9 +145,7 @@ export class WsHub {
       connection.topics.delete(message.topic);
     } else if (message.op === "shown") {
       connection.shown = new Set(
-        message.topics.filter(
-          (topic) => topic.startsWith("conversation:") || topic.startsWith("issue:"),
-        ),
+        message.topics.filter((topic) => topic.startsWith("conversation:")),
       );
       this.updateNotifications(() => {
         if (this.snapshotPending) {
@@ -185,24 +178,15 @@ export class WsHub {
       if (c.topics.has(message.topic)) this.send(client, message);
   }
   private replay(client: HubClient, topic: string, subscription: Subscription): void {
-    const conversation = topic.startsWith("conversation:");
-    if (!conversation && !topic.startsWith("issue:")) return;
+    if (!topic.startsWith("conversation:")) return;
     const id = topic.slice(topic.indexOf(":") + 1);
-    const row = conversation
-      ? (this.database.prepare("SELECT last_seq FROM conversations WHERE id=?").get(id) as
-          | { last_seq: number }
-          | undefined)
-      : (this.database
-          .prepare(
-            "SELECT MAX(seq) AS last_seq FROM issue_events WHERE issue_id=? HAVING COUNT(*)>0",
-          )
-          .get(id) as { last_seq: number } | undefined);
+    const row = this.database.prepare("SELECT last_seq FROM conversations WHERE id=?").get(id) as
+      | { last_seq: number }
+      | undefined;
     if (!row) return;
     const records = this.database
       .prepare(
-        conversation
-          ? "SELECT seq,type,payload,sdk_uuid,created_at FROM conversation_events WHERE conversation_id=? AND seq>? ORDER BY seq LIMIT 1001"
-          : "SELECT seq,type,payload,created_at FROM issue_events WHERE issue_id=? AND seq>? ORDER BY seq LIMIT 1001",
+        "SELECT seq,type,payload,sdk_uuid,created_at FROM conversation_events WHERE conversation_id=? AND seq>? ORDER BY seq LIMIT 1001",
       )
       .all(id, subscription.after) as EventRow[];
     if (records.length > 1000) {
@@ -216,25 +200,18 @@ export class WsHub {
       return;
     }
     for (const record of records) {
-      const payload = conversation
-        ? {
-            conversation_id: id,
-            ...record,
-            sdk_uuid: record.sdk_uuid ?? null,
-            payload: JSON.parse(record.payload) as Record<string, unknown>,
-          }
-        : {
-            issue_id: id,
-            ...record,
-            payload: JSON.parse(record.payload) as Record<string, unknown>,
-          };
+      const payload = {
+        conversation_id: id,
+        ...record,
+        sdk_uuid: record.sdk_uuid ?? null,
+        payload: JSON.parse(record.payload) as Record<string, unknown>,
+      };
       this.send(client, { topic, seq: record.seq, type: "event", payload } as ServerMessage);
       subscription.after = record.seq;
     }
   }
   inbox(
     conversationIds: string[] = [],
-    issueIds: string[] = [],
     projectIds: string[] = [],
     membershipChanged?: boolean,
   ): void {
@@ -244,7 +221,6 @@ export class WsHub {
       type: "changed",
       payload: {
         conversation_ids: conversationIds,
-        issue_ids: issueIds,
         project_ids: projectIds,
         ...(membershipChanged === undefined ? {} : { membership_changed: membershipChanged }),
       },
@@ -312,8 +288,8 @@ export class WsHub {
     parts: Extract<RunnerNotice, { kind: "conversation_parts" }>["parts"],
   ) {
     const row = this.database
-      .prepare("SELECT last_seq, project_id, issue_id FROM conversations WHERE id=?")
-      .get(id) as Pick<ConversationRow, "last_seq" | "project_id" | "issue_id"> | undefined;
+      .prepare("SELECT last_seq, project_id FROM conversations WHERE id=?")
+      .get(id) as Pick<ConversationRow, "last_seq" | "project_id"> | undefined;
     if (row)
       this.publish({
         topic: `conversation:${id}`,
@@ -324,10 +300,10 @@ export class WsHub {
     return row;
   }
   conversationRead(id: string): void {
-    const row = this.database
-      .prepare("SELECT project_id, issue_id FROM conversations WHERE id=?")
-      .get(id) as Pick<ConversationRow, "project_id" | "issue_id"> | undefined;
-    if (row) this.inbox([id], row.issue_id ? [row.issue_id] : [], [row.project_id]);
+    const row = this.database.prepare("SELECT project_id FROM conversations WHERE id=?").get(id) as
+      | Pick<ConversationRow, "project_id">
+      | undefined;
+    if (row) this.inbox([id], [row.project_id]);
   }
   notice(notice: RunnerNotice, membershipChanged?: boolean): void {
     if (notice.kind === "conversation") {
@@ -345,9 +321,7 @@ export class WsHub {
       const previous = this.runStates.get(notice.conversation_id);
       this.runStates.set(notice.conversation_id, notice.run_state);
       if (previous === notice.run_state && workRecordTypes.has(notice.type ?? "")) return;
-      this.inbox([notice.conversation_id], notice.issue_id ? [notice.issue_id] : [], [
-        notice.project_id,
-      ]);
+      this.inbox([notice.conversation_id], [notice.project_id]);
     } else if (notice.kind === "delta" || notice.kind === "output_tokens") {
       const row = this.database
         .prepare("SELECT last_seq FROM conversations WHERE id=?")
@@ -363,21 +337,11 @@ export class WsHub {
     } else if (notice.kind === "conversation_parts") {
       const row = this.conversationParts(notice.conversation_id, notice.parts);
       if (row && notice.parts.some((part) => part !== "timeline"))
-        this.inbox([notice.conversation_id], row.issue_id ? [row.issue_id] : [], [row.project_id]);
-    } else if (notice.kind === "issue") {
-      const topic = `issue:${notice.issue_id}`;
-      for (const [client, c] of this.clients) {
-        const sub = c.topics.get(topic);
-        if (sub) this.replay(client, topic, sub);
-      }
-      this.publish({ topic, seq: notice.seq, type: "changed", payload: {} });
-      this.inbox([], [notice.issue_id], [notice.project_id]);
+        this.inbox([notice.conversation_id], [row.project_id]);
     } else if (notice.kind === "project") {
-      this.inbox([], [], [notice.project_id], membershipChanged);
+      this.inbox([], [notice.project_id], membershipChanged);
       if (this.agentsKey !== readUsageAgents(this.database).join()) this.usageWindowsChanged();
-    } else if (notice.kind === "conversation_auto_closed")
-      this.autoClosed?.(notice.conversation_id, notice.closed_at);
-    else if (notice.kind === "harness" || notice.kind === "improvement_state")
+    } else if (notice.kind === "harness" || notice.kind === "improvement_state")
       this.settingsChanged();
     else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);
     else if (notice.kind === "usage_windows") this.usageWindowsChanged();

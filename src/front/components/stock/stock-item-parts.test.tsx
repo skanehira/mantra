@@ -30,7 +30,6 @@ const item = (changes: Partial<StockItem> = {}): StockItem => ({
   sentAt: null,
   sentSeq: null,
   thread: null,
-  githubCommentUrl: null,
   ...changes,
 });
 
@@ -73,22 +72,6 @@ it("1 段目は、質問の印と語を accent で、位置を「会話」とす
   expect(pill.textContent).toBe("?");
   expect(pill.style.color).toBe("var(--color-accent)");
   expect(container.textContent).toBe("?質問会話");
-});
-
-it("1 段目は、送った指示の印を → にして語を「送った指示」とする", () => {
-  const { container } = render(
-    <StockItemHead item={item({ kind: "instruction", state: "sent" })} />,
-  );
-  const pill = container.querySelector<HTMLElement>('[aria-hidden="true"]')!;
-  expect(pill.textContent).toBe("→");
-  expect(container.textContent).toBe("→送った指示src/order/confirm.ts:5");
-});
-
-it("1 段目は、GitHub に投稿した指示の位置の後ろに「GitHub に投稿済み」を付ける", () => {
-  const { container } = render(
-    <StockItemHead item={item({ githubCommentUrl: "https://github.com/a/b/pull/1#c" })} />,
-  );
-  expect(container.textContent).toBe("!指示src/order/confirm.ts:5  GitHub に投稿済み");
 });
 
 it("2 段目は本文を太めに出し、本文が空なら「（本文なし）」と出す", () => {

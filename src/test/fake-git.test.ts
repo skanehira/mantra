@@ -19,15 +19,17 @@ describe("git の Port の偽物", () => {
     git.init(project);
     const tree = join(project, ".claude/worktrees/try");
     const server = git.worktreePort();
-    const runner = git.runnerDesignGit();
+    const runner = git.runnerPorts().workspace;
 
     const added = await server.add(project, tree, "try", "refs/heads/main");
     const commit = git.commit(tree, "design", { "design.md": "new\n" });
 
     expect({
       added: added.isOk(),
-      head: (await runner.head(project, "refs/heads/try"))._unsafeUnwrap(),
-    }).toEqual({ added: true, head: commit });
+      exists: (await runner.exists(tree))._unsafeUnwrap(),
+      branch: (await runner.branchExists(project, "try"))._unsafeUnwrap(),
+      commit: git.branchHead(project, "try"),
+    }).toEqual({ added: true, exists: true, branch: true, commit });
   });
 
   it("worktree を作ると消すまでそのディレクトリがある", async () => {
@@ -42,15 +44,5 @@ describe("git の Port の偽物", () => {
     await port.remove(project, tree);
 
     expect({ created, removed: existsSync(tree) }).toEqual({ created: true, removed: false });
-  });
-
-  it("台本に無い呼び出しを受けると失敗する", async () => {
-    const git = new FakeGit();
-    const project = join(root, "project");
-    git.init(project);
-
-    await expect(
-      git.worktreePort().mergedPrHeads(project, ["https://github.com/o/r/pull/1"]),
-    ).rejects.toThrow("台本に無い PR の照合です: https://github.com/o/r/pull/1");
   });
 });

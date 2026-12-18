@@ -87,7 +87,6 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭を表示し、�
             projectId: "p",
             projectName: "shop-api",
             kind: "chat",
-            issueId: null,
             parentConversationId: null,
             title: "予約APIの壁打ち",
             cwd: "/fixture/shop-api",

@@ -11,18 +11,8 @@ export function readImprovement(deps: Pick<SettingsDependencies, "readValues">):
 
 export function saveImprovement(
   input: ImprovementInput,
-  deps: Pick<
-    SettingsDependencies,
-    "putImprovement" | "changed" | "readValues" | "projectRegistered"
-  >,
-): { improvement: ImprovementView } | null {
-  const chosen = input.sukunaProject;
-  if (
-    chosen !== null &&
-    chosen !== readImprovement(deps).sukunaProject &&
-    !deps.projectRegistered(chosen)
-  )
-    return null;
+  deps: Pick<SettingsDependencies, "putImprovement" | "changed" | "readValues">,
+): { improvement: ImprovementView } {
   deps.putImprovement(input);
   deps.changed();
   return { improvement: readImprovement(deps) };

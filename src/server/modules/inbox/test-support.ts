@@ -5,14 +5,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../shared/db/test-helpers";
-import {
-  projects,
-  workspaces,
-  conversations,
-  conversationEvents,
-  issues,
-  issueEvents,
-} from "../../../shared/db/schema";
+import { projects, workspaces, conversations, conversationEvents } from "../../../shared/db/schema";
 import { createApp } from "../../app";
 import { incomingWith } from "../identity/test-support";
 import { createInboxRepository } from "./adapter/inbox-repository";
@@ -76,21 +69,6 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
         })
         .run();
     },
-    issue(id: string, number: number, values: Partial<typeof issues.$inferInsert> = {}) {
-      opened.db
-        .insert(issues)
-        .values({
-          id,
-          projectId: "p",
-          number,
-          title: id,
-          state: "triage",
-          createdAt: 10,
-          updatedAt: 10,
-          ...values,
-        })
-        .run();
-    },
     event(
       conversationId: string,
       seq: number,
@@ -103,15 +81,11 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
         .values({ conversationId, seq, type, payload, createdAt })
         .run();
     },
-    issueEvent(issueId: string, seq: number, type: string, payload: unknown, createdAt = 100) {
-      opened.db.insert(issueEvents).values({ issueId, seq, type, payload, createdAt }).run();
-    },
   };
 }
 export function expectedRow(values: Partial<InboxRow>): InboxRow {
   return {
     key: "conversation:c",
-    kind: "conversation",
     id: "c",
     project: { id: "p", name: "project-p" },
     title: "会話: c",
@@ -120,27 +94,35 @@ export function expectedRow(values: Partial<InboxRow>): InboxRow {
     status: "",
     notice: "",
     unread: false,
-    priority: null,
     lastActivityAt: 100,
     threadAnswers: 0,
     activity: null,
-    waitingAlive: null,
     pullRequests: null,
     mergedAt: null,
-    issue: null,
     ...values,
   };
 }
 export function expectedCard(values: Partial<InboxCard>): InboxCard {
   return {
-    ...expectedRow({}),
+    key: "conversation:c",
+    id: "c",
+    project: { id: "p", name: "project-p" },
+    title: "会話: c",
     sign: "instruction",
+    section: "instruction",
+    reason: "turn_ended",
+    status: "",
+    notice: "",
     stage: "応答",
+    pullRequests: null,
+    unread: false,
+    lastActivityAt: 100,
     closedAt: null,
+    mergedAt: null,
+    threadAnswers: 0,
+    activity: null,
     progress: null,
     tree: null,
-    children: null,
-    keptWorktree: null,
     ...values,
   };
 }
@@ -150,8 +132,8 @@ export function boardOf(body: InboxResponse): Record<string, InboxCard[]> {
 export const emptyBoard = {
   urgent: [],
   reply: [],
-  prepare: [],
-  waiting: [],
-  implementing: [],
+  design: [],
+  implement: [],
+  pr: [],
   done: [],
 };

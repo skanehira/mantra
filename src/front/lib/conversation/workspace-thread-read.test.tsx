@@ -5,7 +5,6 @@ import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { lineView } from "../../items/item-window.test-support";
-import { tabStorage } from "../../pages/issue/issue.test-support";
 import { createNavigation } from "../../shell/navigation";
 import type { RealtimeSocket } from "../realtime";
 import { createRecapApi, type RecapApi } from "../recap/api";
@@ -13,6 +12,15 @@ import type { StockApi } from "../stock/api";
 import { ConversationApiError, createConversationApi } from "./api";
 import type { Event, Snapshot } from "./types";
 import { createConversationWorkspace } from "./workspace";
+
+function tabStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+}
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -35,7 +43,6 @@ const conversation = (id: string, title: string, parent: string | null): Snapsho
     projectName: "p",
     title,
     kind: parent ? "thread" : "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: parent,

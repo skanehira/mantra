@@ -62,19 +62,6 @@ function closeReserved(
   });
 }
 
-export async function withdrawAutoClosedNotifications(
-  id: string,
-  closedAt: number,
-  deps: Pick<LifecycleDependencies, "repository" | "withdraw" | "logWithdrawalFailure">,
-): Promise<void> {
-  try {
-    const ids = deps.repository.notificationsBefore(id, closedAt);
-    if (ids.length > 0) await deps.withdraw({ kind: "notifications", ids, includeDismissed: true });
-  } catch (error) {
-    deps.logWithdrawalFailure(id, error);
-  }
-}
-
 async function withdrawClosedNotifications(
   id: string,
   at: number,

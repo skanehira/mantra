@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 15_000 });
 
 const mainTitle = "会話: 在庫の設計";
 const listTitle = "会話とスレッドの一覧";
-const searchTitle = "issue と会話を検索";
+const searchTitle = "会話を検索";
 
 function conversation(id: string): Snapshot {
   const thread = id.startsWith("t");
@@ -31,8 +31,7 @@ function conversation(id: string): Snapshot {
       id,
       projectId: "p1",
       projectName: "予約",
-      kind: thread ? "thread" : id === "issue-conv" ? "issue" : "chat",
-      issueId: id === "issue-conv" ? "i1" : null,
+      kind: thread ? "thread" : "chat",
       apiProvider: null,
       agent: "claude",
       parentConversationId: thread ? (id === "t-issue" ? "issue-conv" : "c1") : null,
@@ -80,15 +79,6 @@ const thread = (id: string, title: string, closedAt: number | null, lastActivity
 });
 const results = [
   {
-    type: "issue",
-    id: "i1",
-    projectId: "p1",
-    number: 1,
-    title: "在庫確認",
-    state: "draft",
-    lastActivityAt: 90_000,
-  },
-  {
     type: "conversation",
     kind: "chat",
     id: "c1",
@@ -134,8 +124,8 @@ function mount(
     if (request.path === "/api/projects")
       return Response.json({
         projects: [
-          { id: "p1", name: "予約", conversations: [], issues: [] },
-          { id: "p2", name: "棚卸", conversations: [], issues: [] },
+          { id: "p1", name: "予約", conversations: [] },
+          { id: "p2", name: "棚卸", conversations: [] },
         ],
       });
     if (request.path === "/api/projects/p1/conversations")
@@ -153,12 +143,6 @@ function mount(
             ],
           },
         ],
-        issueThreads: [
-          {
-            issue: { id: "i1", number: 1, title: "issue の親" },
-            threads: [thread("t-issue", "issue の子", null, 82_000)],
-          },
-        ],
       });
     if (request.path === "/api/projects/p2/conversations")
       return Response.json({
@@ -172,7 +156,6 @@ function mount(
             threads: [],
           },
         ],
-        issueThreads: [],
       });
     if (request.path.startsWith("/api/search?"))
       return Response.json({ results, truncated: false });
@@ -404,7 +387,7 @@ it.each([["在庫の質問", "/conversations/c1?thread=t1"]])(
   },
 );
 
-it("SQLite の検索応答で閉じた会話・終えたスレッド・下書き issue を表示し、Enter で開く", async () => {
+it("SQLite の検索応答で閉じた会話・終えたスレッドを表示し、Enter で開く", async () => {
   const server = createLifecycleSearchFixture();
   const query = "在庫";
   const searchUrl = "/search?" + new URLSearchParams({ q: query });
@@ -415,10 +398,9 @@ it("SQLite の検索応答で閉じた会話・終えたスレッド・下書き
     const targets = [
       ["在庫の閉じた相談", "/conversations/closed"],
       ["在庫の終えたスレッド", "/conversations/closed?thread=t1"],
-      ["引き当ての改善", "/issues/i1/edit"],
     ] as const;
     for (const [title] of targets) await find(searchTitle, title);
-    expect(editor(searchTitle).state.doc.toString()).toContain("3 件");
+    expect(editor(searchTitle).state.doc.toString()).toContain("2 件");
     for (const [title, url] of targets) {
       await find(searchTitle, title);
       key(choose(searchTitle, title), "Enter");
@@ -446,8 +428,6 @@ it("プロジェクト横断で親子を並べ、y 以外では削除せず、y 
       .filter((line) => line.includes("秒前"));
     expect(rows).toEqual([
       "会話: 新しい相談  判断待ち  棚卸  10秒前",
-      "#1 issue の親    予約  18秒前",
-      "  スレッド: issue の子  作業中  予約  18秒前",
       "会話: 閉じた相談  閉じた  予約  25秒前",
       "  スレッド: 先の子スレッド  作業中  予約  24秒前",
       "  スレッド: 後の子スレッド  終了  予約  23秒前",
@@ -471,20 +451,6 @@ it("プロジェクト横断で親子を並べ、y 以外では削除せず、y 
     );
     await act(async () => {});
     expect(screen.queryByLabelText("メッセージ")).toBeNull();
-  } finally {
-    app.close();
-  }
-});
-
-it("会話とスレッドの一覧の issue の行で dd を押すと、取り下げる場所を知らせて削除しない", async () => {
-  const app = mount("/convs");
-  try {
-    await find(listTitle, "#1 issue の親");
-    key(choose(listTitle, "#1 issue の親"), "d", "d");
-    expect(screen.getByRole("alert").textContent).toBe(
-      "! issue は、一覧・ツリー・プロジェクトの画面で dd を押して取り下げます",
-    );
-    expect(app.requests.filter((r) => r.method === "DELETE")).toEqual([]);
   } finally {
     app.close();
   }
@@ -605,27 +571,12 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
     await find(listTitle, "会話: 新しい相談");
     const list = choose(listTitle, "会話: 新しい相談");
     key(list, "j");
-    expect(app.controller.currentLine()?.text).toContain("#1 issue の親");
+    expect(app.controller.currentLine()?.text).toContain("会話: 閉じた相談");
     await act(async () => resolveSummary(Response.json(leftover)));
     expect({ dialog: dialog(), notice: app.controller.snapshot().notice }).toEqual({
       dialog: null,
       notice: null,
     });
-  } finally {
-    app.close();
-  }
-});
-
-it("issue の会話を締めくくるキーは取り下げ先を案内し、確認の API を呼ばない", async () => {
-  const app = mount("/conversations/issue-conv");
-  try {
-    await screen.findByRole("region", { name: mainTitle });
-    key(editor(mainTitle), " ", "z");
-    expect(screen.getByRole("alert").textContent).toBe(
-      "! 締めくくれるのは会話です。issue は、一覧・ツリー・プロジェクトの画面で dd を押して取り下げます",
-    );
-    expect(dialog()).toBeNull();
-    expect(app.requests.filter(({ path }) => path.endsWith("/closing-summary"))).toEqual([]);
   } finally {
     app.close();
   }
@@ -658,25 +609,6 @@ it("閉じた会話を開いても読み取りだけで、入力欄から送っ�
     expect(app.requests.find(({ path }) => path.endsWith("/messages"))?.body).toMatchObject({
       text: "続きをお願いします",
     });
-  } finally {
-    app.close();
-  }
-});
-
-it("issue の下のスレッドは元の会話を特定し、右に記録を出す", async () => {
-  const app = mount("/convs");
-  try {
-    await find(listTitle, "issue の子");
-    key(choose(listTitle, "issue の子"), "Enter");
-    await waitFor(() =>
-      expect(location.pathname + location.search).toBe("/conversations/issue-conv?thread=t-issue"),
-    );
-    const preview = await screen.findByRole("region", { name: "スレッド: 在庫の質問" });
-    expect(await within(preview).findByText("在庫を確認しました")).toBeVisible();
-    await act(async () => app.controller.navigate("/conversations/c1"));
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "スレッド: 在庫の質問" })).toBeNull(),
-    );
   } finally {
     app.close();
   }
@@ -1023,7 +955,7 @@ it("検索を開いたまま inbox の配信だけを受けて結果を読み直
   });
   try {
     act(() => app.socket.onopen?.());
-    await find(searchTitle, "一致する issue と会話はありません");
+    await find(searchTitle, "一致する会話はありません");
     changed = true;
     act(() =>
       app.socket.onmessage?.({
@@ -1197,29 +1129,6 @@ it("閉じる要求を送ってから画面を外したら、閉じた応答で�
     "/conversations/c1",
     null,
   ]);
-});
-
-it("取り下げのキーを解除したときは :close のメッセージからキーだけを省く", async () => {
-  const app = mount("/conversations/issue-conv");
-  try {
-    await screen.findByRole("region", { name: mainTitle });
-    app.controller.options.keymap = {
-      load: async () => ({ version: 1, entries: [{ context: "normal", keys: "dd", to: null }] }),
-      save: vi.fn(),
-      subscribe: () => () => {},
-    };
-    let stop!: () => void;
-    await act(async () => {
-      stop = app.controller.start();
-    });
-    await act(() => app.controller.command("close"));
-    expect(screen.getByRole("alert").textContent).toBe(
-      "! 締めくくれるのは会話です。issue は、一覧・ツリー・プロジェクトの画面で取り下げます",
-    );
-    stop();
-  } finally {
-    app.close();
-  }
 });
 
 it("スレッドのプレビューで展開操作のない差分は残り行数だけを案内する", async () => {

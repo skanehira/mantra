@@ -151,7 +151,6 @@ export type PublicConversation = {
   projectId: string;
   projectName: string;
   kind: string;
-  issueId: string | null;
   parentConversationId: string | null;
   title: string;
   agent: Agent;

@@ -5,9 +5,8 @@ import { QUOTE_FLASH_MS } from "../../buffer/flash";
 import type { Quote, StockItem } from "../../../shared/stock";
 import type { BufferController } from "../../buffer/controller";
 import type { ActionContext, ActionDef } from "../../buffer/keymap/registry";
-import type { LineInfo } from "../../buffer/line";
 import { isThreadRight, type RightView } from "../../buffer/right-window";
-import { StockWindow, stockView, type PublishStock } from "../../components/stock/StockWindow";
+import { StockWindow, stockView } from "../../components/stock/StockWindow";
 import { ThreadList, threadListView } from "../../components/stock/ThreadList";
 import { ThreadWindow, stockThreadView } from "../../components/stock/ThreadWindow";
 import {
@@ -24,31 +23,13 @@ import { relativeFilePath } from "../files/path-at-cursor";
 import { parseRoute, routeUrl } from "../routes";
 import type { StockApi } from "./api";
 import { strongestSymbol, type StockMark } from "./marks";
-import { conversationSource, designSource, fileSource, makeQuote } from "./quote";
+import { conversationSource, fileSource, makeQuote } from "./quote";
 import { StockSession, type QuoteSources } from "./session";
 
-const designView = "issue-design";
-
-type Scope = Pick<Conversation, "id" | "title" | "issueId" | "agentRevision"> & {
+type Scope = Pick<Conversation, "id" | "title" | "agentRevision"> & {
   cwd?: string;
   agent?: Conversation["agent"];
   apiProvider?: Conversation["apiProvider"];
-};
-export function designMarks(stock: StockSession, lines: readonly LineInfo[]) {
-  const paths = new Set(lines.flatMap(({ designDiff }) => (designDiff ? [designDiff.path] : [])));
-  return new Map(
-    [...paths].flatMap((path) => [
-      ...stock.marks((viewLines) => designSource(path, viewLines), lines),
-    ]),
-  );
-}
-
-export type StockReview = {
-  issueId: string;
-  view: string;
-  sources: QuoteSources;
-  showSentInstructions?: boolean;
-  publish?: PublishStock;
 };
 type UndoEntry = {
   order: number;
@@ -106,7 +87,7 @@ export function createStockWorkspace({
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
   const threadSessions = new WeakMap<StockSession, Map<string, ConversationSession>>();
-  let active: { id: string; issueId?: string; review?: StockReview; leave: () => void } | undefined;
+  let active: { id: string; leave: () => void } | undefined;
   let cancellation = 0;
   let latestCancellation = 0;
   let undo: UndoEntry | undefined;
@@ -147,24 +128,12 @@ export function createStockWorkspace({
     return value;
   };
   const route = () => parseRoute(controller.options.url ?? "/");
-  const onIssue = (route: ReturnType<typeof parseRoute>) =>
-    active?.issueId !== undefined &&
-    route.kind === "issue" &&
-    route.id === active.issueId &&
-    route.view !== "edit";
   const current = () => {
     const value = route();
-    const review = active?.review;
-    if (active && review && value.kind === "issue" && value.id === review.issueId) {
-      const scope = scopes.get(active.id);
-      if (scope) return { stock: session(scope.id), scope, review };
-    }
     const scope =
-      onIssue(value) && active
-        ? scopes.get(active.id)
-        : value.kind === "conversation" && value.id
-          ? (lookup?.(value.id) ?? scopes.get(value.id))
-          : undefined;
+      value.kind === "conversation" && value.id
+        ? (lookup?.(value.id) ?? scopes.get(value.id))
+        : undefined;
     return scope && active?.id === scope.id ? { stock: session(scope.id), scope } : undefined;
   };
   const context = () => {
@@ -179,11 +148,11 @@ export function createStockWorkspace({
     previous?.leave();
   }
 
-  function enter(value: Scope, issueId?: string, review?: StockReview) {
+  function enter(value: Scope) {
     scopes.set(value.id, value);
     const store = session(value.id);
     store.adoptDestination(lookup?.(value.id) ?? value);
-    if (active?.id === value.id && active.issueId === issueId && active.review === review) return;
+    if (active?.id === value.id) return;
     leave();
     const stopReceiving = subscribe(`conversation:${value.id}`, (message) => {
       store.receive(message);
@@ -197,8 +166,6 @@ export function createStockWorkspace({
     });
     active = {
       id: value.id,
-      issueId,
-      review,
       leave: () => {
         stopReceiving();
         controller.update({});
@@ -215,39 +182,7 @@ export function createStockWorkspace({
     if (scope) enter(scope);
   }
 
-  function enterIssue(value: Scope, issueId: string) {
-    enter(value, issueId);
-    const entered = active;
-    return () => {
-      if (active !== entered) return;
-      leave();
-      reenterConversation();
-    };
-  }
-
-  function enterReview(value: Scope, review: StockReview) {
-    enter(value, review.issueId, review);
-    return () => {
-      if (active?.review !== review) return;
-      leave();
-      reenterConversation();
-      queueMicrotask(() => {
-        if (active?.id === value.id && active.review?.issueId === review.issueId) return;
-        const right = controller.right.current;
-        if (
-          right &&
-          (((right.view === stockView || right.view === threadListView) &&
-            right.target === value.id) ||
-            (isThreadRight(right) && right.parent === value.id))
-        )
-          controller.closeRight();
-      });
-    };
-  }
-
   function scopeSource(view: string): QuoteSources | undefined {
-    const review = current()?.review;
-    if (review && view === review.view) return review.sources;
     if (view === "conversation") {
       const id = current()?.scope.id;
       return (lines: Parameters<typeof conversationSource>[0]) =>
@@ -270,7 +205,6 @@ export function createStockWorkspace({
 
   function marks(ctx: ActionContext, stock: StockSession): ReadonlyMap<number, StockMark> {
     const lines = controller.windowLines(ctx.window);
-    if (ctx.view === designView) return designMarks(stock, lines);
     const source = scopeSource(ctx.view);
     return source ? stock.marks(source, lines) : new Map();
   }
@@ -333,12 +267,7 @@ export function createStockWorkspace({
       mode: "line" as const,
       ranges: [{ line: ctx.line, from: 0, to: lines[ctx.line]?.text.length ?? 0 }],
     };
-    const choices =
-      ctx.view === designView
-        ? [
-            ...new Set(lines.flatMap(({ designDiff }) => (designDiff ? [designDiff.path] : []))),
-          ].map((path) => designSource(path, lines))
-        : (scopeSource(ctx.view)?.(lines) ?? []);
+    const choices = scopeSource(ctx.view)?.(lines) ?? [];
     const selectedSources =
       "kind" in choices
         ? [choices]
@@ -433,34 +362,6 @@ export function createStockWorkspace({
           }).toString(),
         }),
         env.id(),
-      );
-      if (show) arrived();
-    } else if (scope.issueId) {
-      await controller.navigate(
-        routeUrl({
-          kind: "issue",
-          id: scope.issueId,
-          view: quote.kind === "design_diff" ? "design" : "diff",
-          query: new URLSearchParams({
-            path: quote.path,
-            line: String(quote.start.line),
-            col: String(quote.start.col),
-            ...(quote.kind === "design_diff"
-              ? {
-                  quote: quote.text.split("\n", 1)[0],
-                  ...(quote.start.row
-                    ? {
-                        quoteSide: quote.start.row.side,
-                        quoteRow: String(quote.start.row.line),
-                      }
-                    : {}),
-                  ...(quote.mode === "block" ? { quoteBlockEnd: String(quote.end.col) } : {}),
-                }
-              : {}),
-            ...(quote.kind === "pr_diff" && { side: quote.start.side }),
-            ...(show ? { flash: "1" } : {}),
-          }).toString(),
-        }),
       );
       if (show) arrived();
     }
@@ -605,8 +506,7 @@ export function createStockWorkspace({
       const value = route();
       const screenChanged = shownScreen !== controller.screenOpening();
       shownScreen = controller.screenOpening();
-      if (active && !onIssue(value) && (value.kind !== "conversation" || value.id !== active.id))
-        leave();
+      if (active && (value.kind !== "conversation" || value.id !== active.id)) leave();
       if (screenChanged) reenterConversation();
       prepareThread();
     });
@@ -761,8 +661,6 @@ export function createStockWorkspace({
     start,
     jumpQuote,
     enter,
-    enterIssue,
-    enterReview,
     leave,
     forget(id: string) {
       scopes.delete(id);
@@ -775,18 +673,9 @@ export function createStockWorkspace({
     right(view: RightView) {
       const value = current();
       if (!value) return null;
-      const { stock, scope, review } = value;
+      const { stock, scope } = value;
       if (view.view === stockView && view.target === stock.id)
-        return (
-          <StockWindow
-            key={stock.id}
-            stock={stock}
-            title={scope.title}
-            jump={jumpItem}
-            showSentInstructions={review?.showSentInstructions}
-            publication={review?.publish ? { controller, publish: review.publish } : undefined}
-          />
-        );
+        return <StockWindow key={stock.id} stock={stock} title={scope.title} jump={jumpItem} />;
       if (view.view === threadListView && view.target === stock.id) {
         const cursor = listCursor?.stock === stock ? listCursor : undefined;
         return (

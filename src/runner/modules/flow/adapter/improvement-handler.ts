@@ -57,7 +57,7 @@ export function createImprovementHandler(deps: {
     .post("/:id/reject", async (c) => {
       const kind = deps.kindOf(c.req.param("id"));
       if (kind === null) return c.json({ error: improvementErrors.notFound }, 404);
-      const input = rejectReasonFor(kind, await c.req.json().catch(() => null));
+      const input = rejectReasonFor(await c.req.json().catch(() => null));
       if ("error" in input) return c.json(invalid(input.error), 400);
       return reply(deps.operations.reject(c.req.param("id"), input.reason), 200);
     })

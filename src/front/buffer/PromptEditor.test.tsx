@@ -939,12 +939,12 @@ describe("画面移動で入力欄を閉じる", () => {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "最新の本文" } }),
     );
     await act(async () => {
-      if (path === "navigate") await controller.navigate("/issues/i1");
+      if (path === "navigate") await controller.navigate("/projects/p1");
       else if (path === "jump") {
-        controller.jumps.push({ url: "/issues/i1", window: "main", line: 0 });
+        controller.jumps.push({ url: "/projects/p1", window: "main", line: 0 });
         await controller.jumpBack();
       } else {
-        window.history.replaceState({ sukunaDepth: 0 }, "", "/issues/i1");
+        window.history.replaceState({ sukunaDepth: 0 }, "", "/projects/p1");
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
     });
@@ -952,7 +952,7 @@ describe("画面移動で入力欄を閉じる", () => {
       prompt: controller.snapshot().prompt,
       closed: close.mock.calls,
       route: opened.mock.calls.at(-1),
-    }).toEqual({ prompt: null, closed: [["最新の本文"]], route: [{ kind: "issue", id: "i1" }] });
+    }).toEqual({ prompt: null, closed: [["最新の本文"]], route: [{ kind: "project", id: "p1" }] });
     result.unmount();
     expect(close.mock.calls).toEqual([["最新の本文"]]);
     dispose();

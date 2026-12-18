@@ -1544,7 +1544,6 @@ export class BufferController {
         action,
         ranged || quoting ? selected : { ...this.context(side), view, ...count },
       );
-      if (visual && action === "github-import.selected") target.exitVisual();
       return;
     }
     if (inVisual.matches.length + normal.length > 0 || full === this.leader || full === "<C-w>") {

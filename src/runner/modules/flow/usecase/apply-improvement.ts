@@ -30,11 +30,6 @@ type Dependencies = {
   inspect: (diff: string) => Promise<Result<void, string>>;
   refreshHarness: () => void;
   regenerate: (row: ImprovementRow, note: string) => Promise<Result<string, string>>;
-  createIssue: (
-    projectId: string,
-    row: ImprovementRow,
-    within: (issueId: string) => void,
-  ) => Result<{ number: number }, string>;
   log: (message: string, error?: unknown) => void;
 };
 
@@ -49,17 +44,12 @@ const removedProject = {
   code: "conflict",
   message: "直す先のプロジェクトの登録を解除しています。",
 } as const;
-const noSukunaProject = {
-  code: "conflict",
-  message: "sukuna のプロジェクトが選ばれていないか、登録を解除しています。",
-} as const;
 
 export function repositoryName(
   row: Pick<ImprovementRow, "target" | "projectId">,
   repo: Pick<ImprovementRepository, "settings" | "project">,
 ) {
   if (row.target === "project") return repo.project(row.projectId ?? "")?.name ?? "";
-  if (row.target === "sukuna") return repo.settings().sukunaProject?.name ?? "";
   const settings = repo.settings();
   return (
     (row.target === "harness" ? settings.harnessRepository : settings.personalRepository) ?? ""
@@ -106,10 +96,7 @@ export function createImprovementOperations(deps: Dependencies) {
       })),
     );
     repo.finishApply(entries, deps.now());
-    for (const row of rows) {
-      deps.changed(row.id);
-      if (row.revertsId) deps.changed(row.revertsId);
-    }
+    for (const row of rows) deps.changed(row.id);
     for (const row of rows) await git.deleteBranch(row.repositoryPath, row.branch);
     const local = rows.some((row) => {
       const configured = repositoryName(row, repo);
@@ -267,32 +254,6 @@ export function createImprovementOperations(deps: Dependencies) {
     );
   }
 
-  function applyIssue(
-    row: ImprovementRow,
-  ): Result<{ state: "applied" | "failed" }, ImprovementOperationError> {
-    const project = repo.settings().sukunaProject;
-    if (!project) return err(noSukunaProject);
-    const at = deps.now();
-    const created = deps.createIssue(project.id, row, (issueId) =>
-      repo.update(row.id, {
-        state: "applied",
-        appliedAt: at,
-        issueId,
-        error: null,
-        updatedAt: at,
-      }),
-    );
-    if (created.isErr()) {
-      write(row.id, {
-        state: "failed",
-        error: `${applyFailure}issue を作れませんでした: ${created.error.split("\n")[0]}`,
-      });
-      return ok({ state: "failed" });
-    }
-    deps.changed(row.id);
-    return ok({ state: "applied" });
-  }
-
   return {
     regenerating: (id: string) => regenerating.has(id),
     apply(
@@ -303,7 +264,7 @@ export function createImprovementOperations(deps: Dependencies) {
       if (checked.isErr()) return err(checked.error);
       const row = checked.value;
       if (row.headCommit !== headCommit) return err(improvementErrors.changed);
-      if (!isDiffImprovement(row)) return applyIssue(row);
+      if (!isDiffImprovement(row)) return err(improvementErrors.changed);
       if (row.target === "project" && repo.project(row.projectId ?? "")?.removedAt !== null)
         return err(removedProject);
       start([row]);
@@ -369,7 +330,6 @@ export function createImprovementOperations(deps: Dependencies) {
     regenerate(id: string, note: string): Result<void, ImprovementOperationError> {
       const checked = operable(id);
       if (checked.isErr()) return err(checked.error);
-      if (checked.value.kind === "revert") return err(improvementErrors.changed);
       write(id, { regeneratingSince: deps.now() });
       regenerating.add(id);
       void enqueue(async () => {

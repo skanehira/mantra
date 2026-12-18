@@ -5,13 +5,11 @@ import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { createGhRunner, type GhRunner } from "../../../../shared/gh/gh-runner";
 import { dshStatusSchema } from "../../../../shared/settings/settings-schema";
 import { dshStatusPath, projectStopResponseSchema, agentModelsPath } from "../../../../shared/ipc";
 import { reserveProjectActivity } from "../../../../shared/project/sqlite-project-run-activity";
 import { agentModelsSchema } from "../../../../shared/agent";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
-import { createProjectGithub } from "../../issue/adapter/gh-cli";
 import type { DirectoryEntry, DirectoryListing } from "../domain/path-candidates";
 import type { ProjectDependencies } from "../domain/project-settings";
 import { createGitCli, createProjectGit } from "./git-cli";
@@ -61,7 +59,6 @@ type Options = {
   terminals?: Parameters<typeof createWorkspaceRepository>[1];
   notifications?: ProjectDependencies["notifications"];
   git?: ProjectGit;
-  gh?: GhRunner;
   home?: string;
   directories?: DirectoryReader;
   wait?: ReadWait;
@@ -72,20 +69,14 @@ export function createProjectDependencies(
   database: () => OpenedDatabase,
   options: Options,
 ): ProjectDependencies {
-  const notifyRunner = (id: string) =>
-    options
-      .runner()
-      .forward("POST", "/flow/notify", { project_id: id })
-      .catch(() => {});
   const home = options.home ?? homedir();
   const directories = options.directories ?? nodeDirectories;
   const wait = options.wait ?? nodeWait;
   return {
     repository: createProjectRepository(database),
     workspaces: createWorkspaceRepository(database, options.terminals),
-    async workspacesChanged({ registeredIds, updatedIds }) {
+    async workspacesChanged({ registeredIds }) {
       options.workspacesChanged?.(registeredIds);
-      await Promise.all(updatedIds.map(notifyRunner));
     },
     transaction: (operation) => database().sqlite.transaction(operation).immediate(),
     resolvePath: async (input) => {
@@ -109,7 +100,6 @@ export function createProjectDependencies(
         kind: "unreadable",
       }),
     git: options.git ?? createProjectGit(createGitCli()),
-    github: createProjectGithub(options.gh ?? createGhRunner(process.env.SUKUNA_GH ?? null)),
     id: options.id ?? ulid,
     now: options.now ?? (() => Date.now()),
     reserve: (id) => reserveProjectActivity(database().directories.state, id, "remove"),
@@ -158,7 +148,6 @@ export function createProjectDependencies(
     },
     async changed(id, membershipChanged) {
       options.changed(id, membershipChanged);
-      await notifyRunner(id);
     },
   };
 }

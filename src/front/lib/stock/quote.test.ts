@@ -63,63 +63,6 @@ it("矩形の短い行をまたいでも右端の桁を保持する", () => {
   });
 });
 
-it("設計の差分は見出しを飛ばして変更後の行番号で数える", () => {
-  const source: QuoteSource = {
-    kind: "design_diff",
-    path: "a.md",
-    positions: [undefined, { line: 9 }],
-  };
-  expect(
-    makeQuote(source, ["a.md", "+ 追記"], {
-      mode: "line",
-      ranges: [
-        { line: 0, from: 0, to: 4 },
-        { line: 1, from: 0, to: 4 },
-      ],
-    }),
-  ).toEqual({
-    kind: "design_diff",
-    path: "a.md",
-    mode: "line",
-    text: "+ 追記",
-    start: { line: 9, col: 0 },
-    end: { line: 9, col: 4 },
-  });
-});
-
-it("PRの削除と追加が同じ引用に入るときは両方の側を保つ", () => {
-  const commit = "1111111111111111111111111111111111111111";
-  expect(
-    makeQuote(
-      {
-        kind: "pr_diff",
-        path: "a.ts",
-        commit,
-        positions: [
-          { line: 13, side: "old" },
-          { line: 18, side: "new" },
-        ],
-      },
-      ["- old", "+ new"],
-      {
-        mode: "line",
-        ranges: [
-          { line: 0, from: 0, to: 5 },
-          { line: 1, from: 0, to: 5 },
-        ],
-      },
-    ),
-  ).toEqual({
-    kind: "pr_diff",
-    path: "a.ts",
-    commit,
-    mode: "line",
-    text: "- old\n+ new",
-    start: { side: "old", line: 13, col: 0 },
-    end: { side: "new", line: 18, col: 5 },
-  });
-});
-
 it("ターミナルの出力は選んだ文だけを保持する", () => {
   expect(
     makeQuote({ kind: "terminal" }, ["$ printf ok"], {

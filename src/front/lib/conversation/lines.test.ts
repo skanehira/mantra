@@ -151,16 +151,8 @@ describe("会話の行", () => {
     ]);
   });
   it.each([
-    [
-      "Read",
-      { file_path: "/project/src/a.ts" },
-      null,
-      "/conversations/c1/file?path=src%2Fa.ts&line=1",
-    ],
-    ["mcp__sukuna__issue_get", { number: 42 }, null, "/issues/42"],
-    ["mcp__sukuna__issue_create", {}, '{"issue":{"id":"issue-id","number":43}}', "/issues/43"],
-    ["mcp__sukuna__issue_list", {}, null, null],
-  ])("%s の行は対象を開く先を決める", (name, input, result, target) => {
+    ["Read", { file_path: "/project/src/a.ts" }, "/conversations/c1/file?path=src%2Fa.ts&line=1"],
+  ])("%s の行は対象を開く先を決める", (name, input, target) => {
     const lines = eventLines(
       event(2, {
         type: "tool_use",
@@ -168,7 +160,6 @@ describe("会話の行", () => {
       }),
       "c1",
       "/project",
-      result,
     );
     expect(lines.map((line) => line.target?.url ?? null)).toEqual([target]);
   });
@@ -204,7 +195,7 @@ describe("会話の行", () => {
             "残り 16 行 (Enter か zo で開く)",
           ],
     );
-    expect(eventLines(diff, "c1", "/project", null, true).length).toBe(count);
+    expect(eventLines(diff, "c1", "/project", true).length).toBe(count);
   });
   const result = (
     seq: number,
@@ -279,7 +270,7 @@ describe("会話の行", () => {
   ])(
     "表示する本文も画像も無い結果が $name なら、開閉しない 1 行だけを出す",
     ({ payload, source, text }) => {
-      expect(eventLines(result(4, payload), "c1", "/project", null, true, source)).toEqual([
+      expect(eventLines(result(4, payload), "c1", "/project", true, source)).toEqual([
         { kind: "tool", text, seq: 4 },
       ]);
     },
@@ -323,8 +314,7 @@ describe("会話の行", () => {
       count: "1 行",
     },
   ])("結果が $name のとき、要約に「$count」を出す", ({ payload, source, count }) => {
-    const lines = (open: boolean) =>
-      eventLines(result(4, payload), "c1", "/project", null, open, source);
+    const lines = (open: boolean) => eventLines(result(4, payload), "c1", "/project", open, source);
     expect(lines(false)).toEqual([
       { kind: "tool", text: `  ▸ 結果を表示 (${count})`, seq: 4, id: "result:4" },
     ]);
@@ -341,7 +331,6 @@ describe("会話の行", () => {
         result(4, { content: "\n  RUN 会話のテスト\n\n    ✓ 会話を開く\n   \n1 passed\n" }),
         "c1",
         "/project",
-        null,
         true,
       ),
     ).toEqual([
@@ -353,7 +342,7 @@ describe("会話の行", () => {
   });
   it("CRLF で区切られた結果を開くと、行末の CR を出さずに行を分ける", () => {
     expect(
-      eventLines(result(4, { content: "一\r\n二\r\n三\r\n\r\n" }), "c1", "/project", null, true),
+      eventLines(result(4, { content: "一\r\n二\r\n三\r\n\r\n" }), "c1", "/project", true),
     ).toEqual([
       { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4" },
       { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0 },
@@ -363,7 +352,7 @@ describe("会話の行", () => {
   });
   it("切り詰められた結果を開くと、本文の後に保存されていない旨を出す", () => {
     expect(
-      eventLines(result(4, { content: "一\n二", truncated: true }), "c1", "/project", null, true),
+      eventLines(result(4, { content: "一\n二", truncated: true }), "c1", "/project", true),
     ).toEqual([
       { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4" },
       { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0 },
@@ -387,7 +376,6 @@ describe("会話の行", () => {
         result(4, { content: "\n## 報告\n\n    字下げ\n- 項目\n  \n", truncated: true }),
         "c1",
         "/project",
-        null,
         true,
         source,
       );
@@ -472,14 +460,17 @@ describe("会話の行", () => {
         ...(images.length ? { images: images.map((id) => ({ id, media_type: "image/png" })) } : {}),
         ...(omitted ? { omitted_images: omitted } : {}),
       });
-      expect(eventLines(value, "c1", "/project", null, true)).toEqual(expected);
+      expect(eventLines(value, "c1", "/project", true)).toEqual(expected);
       expect(eventLines(value, "c1", "/project")).toEqual([
         { ...expected[0], text: expected[0].text.replace("▾ 結果を隠す", "▸ 結果を表示") },
       ]);
     },
   );
   it.each([
-    { issues: [12], text: "issue #12 を作ったので、この会話を閉じました。続きを送ると再開します" },
+    {
+      issues: [12],
+      text: "issue #12 を作ったので、この会話を閉じました。続きを送ると再開します",
+    },
     {
       issues: [12, 13],
       text: "issue #12、#13 を作ったので、この会話を閉じました。続きを送ると再開します",

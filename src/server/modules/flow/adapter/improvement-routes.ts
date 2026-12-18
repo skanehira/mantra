@@ -6,7 +6,7 @@ import {
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
-import { createDesignGit, createGitCli } from "../../workspace/adapter/git-cli";
+import { createDiffGit, createGitCli } from "../../workspace/adapter/git-cli";
 import { createImprovementReader } from "./improvement-read-repository";
 
 export type ImprovementServerDependencies = {
@@ -18,7 +18,7 @@ export function createImprovementDependencies(
   database: () => OpenedDatabase,
   runner: () => Pick<RunnerLink, "forward">,
 ): ImprovementServerDependencies {
-  const git = createDesignGit(createGitCli());
+  const git = createDiffGit(createGitCli());
   return {
     read: createImprovementReader(database, (cwd, base, head) => git.diff(cwd, base, head)),
     runner,
@@ -58,9 +58,8 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
     })
     .post("/improvements/:id/reject", async (c) => {
       const id = c.req.param("id");
-      const kind = deps.read.kind(id);
-      if (kind === null) return c.json({ error: improvementErrors.notFound }, 404);
-      const input = rejectReasonFor(kind, await c.req.json().catch(() => null));
+      if (deps.read.kind(id) === null) return c.json({ error: improvementErrors.notFound }, 404);
+      const input = rejectReasonFor(await c.req.json().catch(() => null));
       if ("error" in input)
         return c.json({ error: { code: "invalid_input", message: input.error } }, 400);
       return forward(`/improvements/${encodeURIComponent(id)}/reject`, input);

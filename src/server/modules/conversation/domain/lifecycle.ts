@@ -3,7 +3,6 @@ import { closeWhileWorkingMessage } from "../../../../shared/lifecycle";
 import type { RunState } from "../../../../shared/events";
 import type {
   ClosedWorktree,
-  ClosingIssue,
   ClosingSummary,
   ListedConversation,
   SearchResult,
@@ -22,10 +21,6 @@ export const workingConflict = {
   code: "conflict" as const,
   message: closeWhileWorkingMessage,
 };
-export const deletionConflict = {
-  code: "conflict" as const,
-  message: "issue の会話は削除できません。issue を取り下げてください",
-};
 
 export function isWorking(state: RunState): boolean {
   return state === "working" || state === "waiting_answer" || state === "waiting_permission";
@@ -35,7 +30,6 @@ export type ConversationRecord = ListedConversation & {
   kind: string;
   projectId: string;
   cwd: string;
-  issueId: string | null;
   parentId: string | null;
 };
 export type ClosingSource = {
@@ -58,14 +52,13 @@ export interface LifecycleRepository {
   conversation(id: string): ConversationRecord | undefined;
   threads(id: string): ConversationRecord[];
   summary(id: string): ClosingSource | undefined;
-  project(id: string): { conversations: ConversationRecord[]; issues: ClosingIssue[] } | undefined;
+  project(id: string): { conversations: ConversationRecord[] } | undefined;
   search(query: string, limit: number, workspaceId?: string): SearchResult[];
   transaction<T>(run: () => T): T;
   activeReservations(reservations: Reservation[]): boolean;
   close(id: string, at: number, conversationIds: string[]): void;
   pendingWithdrawal(id: string, at: number): string[] | undefined;
   completeWithdrawal(id: string, at: number): void;
-  notificationsBefore(id: string, at: number): string[];
   delete(ids: string[]): void;
 }
 

@@ -13,10 +13,8 @@ test.prop({
     const projects = names.map((name, i) => ({
       id: String(i),
       name,
-      flowPaused: false,
       counts: { decision: 0, instruction: 0, working: 0 },
       conversations: [{ id: "c", title: "会話", sign: "working" as const, unread: false }],
-      issues: [],
       terminals: [],
     }));
     const data = { projects, urgent: [], homeTerminals: [] };

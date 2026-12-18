@@ -15,13 +15,9 @@ export function groupBy<T>(rows: readonly T[], key: (row: T) => string | null): 
 export function projectRelations(project: InboxProject) {
   return {
     project,
-    conversationsByIssue: groupBy(project.conversations, (conversation) => conversation.issueId),
     threadsByParent: groupBy(project.conversations, (conversation) =>
       conversation.kind === "thread" ? conversation.parentConversationId : null,
     ),
-    childrenByIssue: groupBy(project.issues, (issue) => issue.parentId),
-    issuesById: new Map(project.issues.map((issue) => [issue.id, issue])),
-    dependenciesByIssue: groupBy(project.dependencies, (dependency) => dependency.issueId),
   };
 }
 

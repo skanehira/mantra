@@ -10,12 +10,10 @@ import {
 import {
   conversationEvents,
   conversations,
-  issues,
   projects,
   timelineEntries,
   workspaces,
 } from "../../../../shared/db/schema";
-import { newIssue } from "../../../../shared/issue/rules";
 import { createStatsDependencies } from "./stats-repository";
 
 const hour = 3_600_000;
@@ -64,8 +62,8 @@ afterEach(() => {
 function conversation(
   id: string,
   projectId: string,
-  kind: "chat" | "thread" | "impl",
-  extra: { title?: string; issueId?: string; agent?: "claude" | "codex" } = {},
+  kind: "chat" | "thread",
+  extra: { title?: string; agent?: "claude" | "codex" } = {},
 ) {
   database.db
     .insert(conversations)
@@ -141,7 +139,7 @@ async function get(query: string) {
 }
 
 describe("GET /api/stats", () => {
-  it("期間・プロジェクト・会話の種類を選ぶと、期間に完了した子の無いタスクの時間を分類ごとに合計し、件数・パーセンタイル・最長・内訳とともに合計の長い順に返す", async () => {
+  it("期間・プロジェクトを選ぶと、期間に完了した子の無いタスクの時間を分類ごとに合計し、件数・パーセンタイル・最長・内訳とともに合計の長い順に返す", async () => {
     const t0 = now - 2 * hour;
     const addA = [{ op: "add", id: "a", title: "読む", category: "read", status: "in_progress" }];
     const doneA = [{ op: "update", id: "a", status: "completed" }];
@@ -183,13 +181,13 @@ describe("GET /api/stats", () => {
       [3, t1 + 1000, "plan-b1", addB],
       [5, t1 + 31_000, "plan-b2", doneB],
     ]);
-    conversation("c3", "p1", "impl");
+    conversation("c3", "p3", "chat");
     quickTask("c3", "read", now - hour);
     conversation("c4", "p2", "chat");
     quickTask("c4", "read", now - hour);
     const planText = (ops: unknown[]) => JSON.stringify({ ops }).slice(0, 200);
 
-    expect(await get("?group=category&days=7&project=p1&kind=chat")).toEqual({
+    expect(await get("?group=category&days=7&project=p1")).toEqual({
       status: 200,
       body: {
         group: "category",
@@ -332,11 +330,7 @@ describe("GET /api/stats", () => {
   });
 
   it("まとめる単位をサブエージェントの種類にすると、期間に終わった回を種類ごとに合計し、中の時間を AI の考え中とツールに分け、中の記録が無い回は回数だけを返す", async () => {
-    database.db
-      .insert(issues)
-      .values({ ...newIssue("i7", "p1", 7, 1, false), title: "在庫を整理する" })
-      .run();
-    conversation("impl", "p1", "impl", { issueId: "i7", title: "実装" });
+    conversation("impl", "p1", "chat", { title: "実装" });
     const t0 = now - 3 * hour;
     const started = (task: string, launcher: string | null) => ({
       task_id: task,
@@ -415,7 +409,7 @@ describe("GET /api/stats", () => {
             calls: [
               {
                 conversationId: "impl",
-                conversationTitle: "#7 在庫を整理する",
+                conversationTitle: "実装",
                 seq: 4,
                 tool: "Bash",
                 text: "vp test --run",
@@ -426,7 +420,7 @@ describe("GET /api/stats", () => {
             items: [
               {
                 conversationId: "impl",
-                conversationTitle: "#7 在庫を整理する",
+                conversationTitle: "実装",
                 seq: 3,
                 title: "差分をレビューする",
                 durationMs: 60_000,
@@ -595,7 +589,6 @@ describe("GET /api/stats", () => {
   it.each([
     { query: "?days=3", status: 400, code: "invalid_input" },
     { query: "?group=task", status: 400, code: "invalid_input" },
-    { query: "?kind=thread", status: 400, code: "invalid_input" },
     { query: "?workspaces=", status: 400, code: "invalid_input" },
     {
       query: `?workspaces=${Array.from({ length: 101 }, () => w1).join(",")}`,

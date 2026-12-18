@@ -1,15 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  checkProposal,
-  compareMetrics,
-  day,
-  improvementKind,
-  judgeWatch,
-  parsePaths,
-  revertBody,
-  strengthOf,
-  watchAction,
-} from "./improvements";
+import { checkProposal, improvementKind, parsePaths, strengthOf } from "./improvements";
 
 const files: Record<string, string> = {
   "agents/review-impl.md": "# レビュー\n- 索引を見る\n- 命名を見る\n",
@@ -147,116 +137,7 @@ describe("改善の種類と、反映した形", () => {
     ["strengthen", ["agents/review-db.md"], "review"],
     ["enforce", ["skills/dev/scripts/a.sh"], "check"],
     ["enforce", ["guidelines/core/a.md"], "text"],
-    ["revert", ["hooks/a.sh"], null],
   ] as const)("%s で %o を変えた改善案は、教訓に %s を書く", (kind, paths, strength) => {
     expect(strengthOf(kind, paths)).toBe(strength);
-  });
-});
-
-const ratio = (numerator: number, denominator: number) => ({ numerator, denominator, value: null });
-const average = (total: number, count: number) => ({ total, count, value: null });
-function row(
-  values: Partial<{
-    merged: [number, number];
-    rework: [number, number];
-    rejection: [number, number];
-    revision: [number, number];
-    parked: [number, number];
-    nudged: [number, number];
-    rounds: [number, number];
-    high: [number, number];
-  }>,
-) {
-  const r = (value: [number, number] | undefined) => ratio(...(value ?? [0, 0]));
-  const a = (value: [number, number] | undefined) => average(...(value ?? [0, 0]));
-  return {
-    pairs: {
-      autonomy: { mergedWithoutIntervention: r(values.merged), rework: r(values.rework) },
-      designQuality: { rejection: r(values.rejection), mergeConfirmRevision: r(values.revision) },
-      stopping: { parked: r(values.parked), nudged: r(values.nudged) },
-      review: { rounds: a(values.rounds), firstRoundHigh: a(values.high) },
-    },
-  };
-}
-
-describe("反映した改善を見張る", () => {
-  it("（US-089）反映の前後で割合が悪い向きにちょうど 0.10 動くと、悪くなった指標として前後の値を返す", () => {
-    expect(
-      compareMetrics([row({ rejection: [2, 10] })], [row({ rejection: [3, 10] })]).worsened,
-    ).toEqual([{ metric: "designQuality.rejection", before: 0.2, after: 0.3 }]);
-  });
-
-  it("人の介入なしで merge した割合は、下がったときだけ悪くなったとみなす", () => {
-    expect(compareMetrics([row({ merged: [8, 10] })], [row({ merged: [7, 10] })]).worsened).toEqual(
-      [{ metric: "autonomy.mergedWithoutIntervention", before: 0.8, after: 0.7 }],
-    );
-    expect(compareMetrics([row({ merged: [7, 10] })], [row({ merged: [9, 10] })]).worsened).toEqual(
-      [],
-    );
-  });
-
-  it("割合の動きが 0.10 に届かなければ、悪くなったとみなさない", () => {
-    expect(compareMetrics([row({ parked: [20, 100] })], [row({ parked: [29, 100] })])).toEqual({
-      compared: 1,
-      worsened: [],
-    });
-  });
-
-  it("版の行ごとの分子と分母を足し合わせ、どちらかの期間で 10 未満の指標は比べない", () => {
-    expect(
-      compareMetrics(
-        [row({ nudged: [0, 5] }), row({ nudged: [0, 5] }), row({ rounds: [9, 9] })],
-        [row({ nudged: [1, 5] }), row({ nudged: [1, 5] }), row({ rounds: [30, 10] })],
-      ),
-    ).toEqual({
-      compared: 1,
-      worsened: [{ metric: "stopping.nudged", before: 0, after: 0.2 }],
-    });
-  });
-
-  it.each([
-    ["30% 増える", [10, 10], [13, 10], true],
-    ["30% に届かない", [10, 10], [12.9, 10], false],
-    ["前が 0 で後が 0.5", [0, 10], [5, 10], true],
-    ["前が 0 で後が 0.5 に届かない", [0, 10], [4, 10], false],
-  ] as const)("平均が %s とき、悪くなったか", (_name, before, after, worse) => {
-    const result = compareMetrics([row({ high: [...before] })], [row({ high: [...after] })]);
-    expect(result.worsened.length > 0).toBe(worse);
-  });
-
-  it("比べられた指標が無ければ、反映から 14 日になるまでは判定を書かず、14 日で件数がそろわなかったと書く", () => {
-    expect(judgeWatch(0, 14 * day - 1, [], [])).toBeNull();
-    expect(judgeWatch(0, 14 * day, [], [])).toEqual({
-      judgedAt: 14 * day,
-      worsened: [],
-      revertError: null,
-      note: "比べられる件数がそろいませんでした",
-    });
-  });
-
-  it.each([
-    [{ appliedAt: 0, watchResult: null }, 7 * day - 1, "none"],
-    [{ appliedAt: 0, watchResult: null }, 7 * day, "judge"],
-    [
-      { appliedAt: 0, watchResult: { judgedAt: 1, worsened: [], revertError: null, note: null } },
-      8 * day,
-      "none",
-    ],
-    [
-      { appliedAt: 0, watchResult: { judgedAt: 1, worsened: [], revertError: "失敗", note: null } },
-      8 * day,
-      "retry",
-    ],
-  ] as const)("反映 %o を %d に見ると %s", (improvement, now, action) => {
-    expect(watchAction(improvement, now)).toBe(action);
-  });
-
-  it("戻す改善案の本文に、悪くなった指標の名前と前後の値を並べる", () => {
-    expect(
-      revertBody([
-        { metric: "designQuality.rejection", before: 0.2, after: 0.35 },
-        { metric: "review.rounds", before: 1.5, after: 2 },
-      ]),
-    ).toBe("- 設計の差し戻しの割合: 20% → 35%\n- レビューの周回数: 1.5 → 2.0");
   });
 });

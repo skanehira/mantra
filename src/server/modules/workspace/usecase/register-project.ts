@@ -13,8 +13,8 @@ import {
   type ProjectRecord,
 } from "../domain/project-settings";
 
-function identity({ id, name, path, usesGithub, defaultBranch }: ProjectIdentity): ProjectIdentity {
-  return { id, name, path, usesGithub, defaultBranch };
+function identity({ id, name, path, defaultBranch }: ProjectIdentity): ProjectIdentity {
+  return { id, name, path, defaultBranch };
 }
 
 export async function registerProject(
@@ -53,8 +53,7 @@ export async function registerProject(
   }
   const name = input.name ?? basename(path);
   if (!validProjectName(name)) return err(invalidProjectName);
-  const github = await deps.github.inspect(await deps.git.origin(path), path);
-  const branch = await deps.git.defaultBranch(path, github.available);
+  const branch = await deps.git.defaultBranch(path);
   if (branch.isErr()) return err(branch.error);
   const result = deps.transaction((): Result<ProjectRegistered, ProjectError> => {
     const concurrent = deps.repository.findPath(path);
@@ -64,7 +63,6 @@ export async function registerProject(
       id: deps.id(),
       name,
       path,
-      usesGithub: github.available,
       defaultBranch: branch.value,
     };
     const { workspaceId } = input;
@@ -73,7 +71,7 @@ export async function registerProject(
     return ok({
       project,
       restored: false,
-      notes: github.reason ? [...notes, github.reason] : notes,
+      notes,
     });
   });
   if (result.isOk()) await deps.changed(result.value.project.id);

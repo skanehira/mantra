@@ -19,7 +19,6 @@ import { createNavigation } from "../shell/navigation";
 const emptySettings: Settings = {
   keymap: { version: 1, entries: [] },
   backup: { schedule: "03:00", items: [], lastAt: null, lastError: null },
-  flowPaused: false,
   runningAiCount: 1,
   lastRestore: null,
   push: { vapidPublicKey: null },
@@ -30,7 +29,6 @@ const emptySettings: Settings = {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -49,7 +47,6 @@ const conversation: Snapshot = {
     projectName: "project",
     title: "予約 API",
     kind: "chat",
-    issueId: null,
     apiProvider: null,
     agent: "claude",
     parentConversationId: null,
@@ -339,10 +336,10 @@ describe("設定の通常操作", () => {
       expect.arrayContaining([
         "Space b  会話とスレッドの一覧  conversation.list  どこでも",
         "Space z  会話を締めくくる  conversation.close  会話",
-        "Space f  issue と会話を検索  search.open  どこでも",
+        "Space f  会話を検索  search.open  どこでも",
         ":convs  会話とスレッドの一覧  —  共通",
         ":close  会話を締めくくる  —  会話",
-        ":find  issue と会話を検索  —  共通",
+        ":find  会話を検索  —  共通",
       ]),
     );
     await f.command(":map <Space>B conversation.list");
@@ -358,7 +355,7 @@ describe("設定の通常操作", () => {
         expect.arrayContaining([
           "Space b、Space B  会話とスレッドの一覧  conversation.list  どこでも",
           "Space z、Space Z  会話を締めくくる  conversation.close  会話",
-          "Space f、Space F  issue と会話を検索  search.open  どこでも",
+          "Space f、Space F  会話を検索  search.open  どこでも",
         ]),
       ),
     );

@@ -10,7 +10,9 @@ import { board, card } from "./inbox.test-support";
 
 const empty: InboxResponse = board({});
 const projects: ProjectsResponse = { urgent: [], projects: [], homeTerminals: [] };
-const projectBoard: InboxResponse = board({}, { draft: true });
+const projectBoard: InboxResponse = board({
+  reply: [card({ title: "会話: プロジェクトのボード" })],
+});
 function fixture() {
   vi.useFakeTimers();
   const api = {
@@ -50,17 +52,13 @@ function listingData(version: number) {
         {
           id: "p",
           name: `project-${version}`,
-          flowPaused: false,
           counts: { decision: 0, instruction: 0, working: 0 },
           conversations: [],
-          issues: [],
           terminals: [],
         },
       ],
     }),
-    board: inboxResponseSchema.parse(
-      board({ reply: [card({ title: `会話: 作業-${version}` })] }, { draft: true }),
-    ),
+    board: inboxResponseSchema.parse(board({ reply: [card({ title: `会話: 作業-${version}` })] })),
   };
 }
 function tabVisibility() {
@@ -322,27 +320,6 @@ describe("一覧の読み直し", () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(store.inbox.snapshot().now).toBe(initial + 30000);
   });
-  it("取り下げはPOSTで送り、失敗の文面を呼び出し元へ返す", async () => {
-    const requests: { path: string; method: string }[] = [];
-    const api = createInboxApi(async (input, init) => {
-      requests.push({
-        path: input instanceof Request ? input.url : input.toString(),
-        method: init?.method ?? "GET",
-      });
-      return requests.length === 1
-        ? Response.json({ stoppedDependents: [3] })
-        : Response.json(
-            { error: { code: "runner_unavailable", message: "ランナーにつながりません" } },
-            { status: 503 },
-          );
-    });
-    expect(await api.withdraw("a b")).toEqual({ stoppedDependents: [3] });
-    await expect(api.withdraw("c")).rejects.toThrow("ランナーにつながりません");
-    expect(requests).toEqual([
-      { path: "/api/issues/a%20b/withdraw", method: "POST" },
-      { path: "/api/issues/c/withdraw", method: "POST" },
-    ]);
-  });
   it("changedが続いても1秒に1回読み、対象projectだけを入れ替える", async () => {
     const { api, store } = fixture();
     const view = store.board("p");
@@ -353,7 +330,7 @@ describe("一覧の読み直し", () => {
     ];
     await Promise.all([store.inbox.load(), store.projects.load(), view.load()]);
     const next = board({ urgent: [card()] });
-    const nextBoard = board({ reply: [card({ title: "会話: 更新後" })] }, { draft: true });
+    const nextBoard = board({ reply: [card({ title: "会話: 更新後" })] });
     api.inbox.mockImplementation(async (query) => (query.project === undefined ? next : nextBoard));
     const boardCalls = () => api.inbox.mock.calls.filter(([query]) => query.project === "p");
     store.receive({ topic: "inbox", seq: 0, type: "changed", payload: { project_ids: ["q"] } });

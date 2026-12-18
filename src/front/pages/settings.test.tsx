@@ -28,7 +28,6 @@ const noHarness: Settings["harness"] = {
 };
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
-  flowPaused: false,
   runningAiCount: 0,
   backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
   lastRestore: null,
@@ -40,7 +39,6 @@ const settingsSeed: Settings = {
     enabled: true,
     personalRepository: "",
     personalPaths: "",
-    sukunaProject: null,
     state: {
       lastStartedAt: null,
       lastFinishedAt: null,
@@ -144,7 +142,6 @@ describe("ハーネスの 2 行", () => {
       "改善  動かす毎日 04:00 (最終: まだありません)",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
-      "sukuna のプロジェクト  選ばない⌄",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -190,12 +187,6 @@ describe("ハーネスの 2 行", () => {
 });
 
 describe("ハーネスの手動更新", () => {
-  const button = () => screen.getByRole("button", { name: "ハーネスを更新する" });
-  const updated = {
-    ...ready,
-    current: { ...ready.current, commit: "40c3e04f".padEnd(40, "1"), preparedAt: 2 },
-  };
-
   it("（US-086）未設定の版の行では操作できず、設定すると Enter で同じ版を確認できる", async () => {
     const view = await renderHarness(async () => {});
     fireEvent.click(screen.getByText("ハーネスの版"));
@@ -214,7 +205,6 @@ describe("ハーネスの手動更新", () => {
       "改善  動かす毎日 04:00 (最終: まだありません)",
       "個人の指示のリポジトリ  未設定✎",
       "個人の指示の対象のパス  リポジトリ全体✎",
-      "sukuna のプロジェクト  選ばない⌄",
       "自動バックアップ  毎日 03:00",
       "前回の保存  まだありません",
       "バックアップから復元する",
@@ -223,6 +213,12 @@ describe("ハーネスの手動更新", () => {
       "キーの割り当てを開く",
     ]);
   });
+
+  const button = () => screen.getByRole("button", { name: "ハーネスを更新する" });
+  const updated = {
+    ...ready,
+    current: { ...ready.current, commit: "40c3e04f".padEnd(40, "1"), preparedAt: 2 },
+  };
 
   it("（US-086）クリック後は更新ボタンにフォーカスを残し、配信だけでは完了にせず連打と Enter を抑える", async () => {
     let finish!: (value: Settings["harness"]) => void;
@@ -605,7 +601,6 @@ describe("設定画面", () => {
     const store = createSettingsStore({
       load: async () => ({
         keymap: { version: 1, entries: [] },
-        flowPaused: false,
         runningAiCount: 0,
         lastRestore: null,
         push: { vapidPublicKey: null },
@@ -616,7 +611,6 @@ describe("設定画面", () => {
           enabled: true,
           personalRepository: "",
           personalPaths: "",
-          sukunaProject: null,
           state: {
             lastStartedAt: null,
             lastFinishedAt: null,
@@ -649,7 +643,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(7, 9)).toEqual([
+      expect(settingsRows().slice(6, 8)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -679,7 +673,6 @@ describe("設定画面", () => {
       const load = vi.fn(async () => ({
         keymap,
         backup,
-        flowPaused: false,
         runningAiCount: 0,
         lastRestore: null,
         push: { vapidPublicKey: null },
@@ -690,7 +683,6 @@ describe("設定画面", () => {
           enabled: true,
           personalRepository: "",
           personalPaths: "",
-          sukunaProject: null,
           state: {
             lastStartedAt: null,
             lastFinishedAt: null,
@@ -725,7 +717,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(7, 9)).toEqual([
+        expect(settingsRows().slice(6, 8)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -990,7 +982,6 @@ describe("改善の設定", () => {
         enabled: false,
         personalRepository: "",
         personalPaths: "",
-        sukunaProject: null,
       }),
     );
   });
@@ -1005,7 +996,6 @@ describe("改善の設定", () => {
         enabled: true,
         personalRepository: "",
         personalPaths: "",
-        sukunaProject: null,
       }),
     );
   });
@@ -1026,63 +1016,6 @@ describe("改善の設定", () => {
         enabled: false,
         personalRepository: "",
         personalPaths: "agents/, docs/",
-        sukunaProject: null,
-      }),
-    );
-  });
-
-  it("sukuna のプロジェクトで登録したプロジェクトを選ぶと、その ID を送る", async () => {
-    const save = await renderImprovement({}, [{ id: "p-sukuna", name: "sukuna" }]);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "sukuna のプロジェクト" }));
-    });
-    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "sukuna" })));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        enabled: true,
-        personalRepository: "",
-        personalPaths: "",
-        sukunaProject: "p-sukuna",
-      }),
-    );
-  });
-
-  it("sukuna のプロジェクトで選ばないを選ぶと、null を送る", async () => {
-    const save = await renderImprovement({ sukunaProject: "p-sukuna" }, [
-      { id: "p-sukuna", name: "sukuna" },
-    ]);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "sukuna のプロジェクト" }));
-    });
-    await act(async () => fireEvent.click(screen.getByRole("menuitemradio", { name: "選ばない" })));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        enabled: true,
-        personalRepository: "",
-        personalPaths: "",
-        sukunaProject: null,
-      }),
-    );
-  });
-
-  it("sukuna のプロジェクトに選んだプロジェクトの登録を解除していれば、欄に選ばないと出る", async () => {
-    await renderImprovement({ sukunaProject: "p-removed" }, [{ id: "p-sukuna", name: "sukuna" }]);
-    expect(screen.getByRole("button", { name: "sukuna のプロジェクト" }).textContent).toBe(
-      "選ばない⌄",
-    );
-  });
-
-  it("sukuna のプロジェクトを選んであれば、ほかの行を保存するときもその値を送る", async () => {
-    const save = await renderImprovement({ sukunaProject: "p-sukuna" });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("switch", { name: "改善" }));
-    });
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        enabled: false,
-        personalRepository: "",
-        personalPaths: "",
-        sukunaProject: "p-sukuna",
       }),
     );
   });

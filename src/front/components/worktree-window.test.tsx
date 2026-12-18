@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { SWRConfig, useSWRConfig } from "swr";
 import type { WorktreeItem } from "../../shared/api/worktree";
@@ -15,7 +15,6 @@ const main: WorktreeItem = {
   path: "/sand/main",
   branch: "main",
   origin: "main",
-  issue: null,
   conversations: [],
   uncommittedCount: 0,
   uncommittedSample: [],
@@ -288,17 +287,7 @@ it("会話の一覧から作業場所を切り替えると印を移し、失敗�
   expect(controller.windowLines("right").find((line) => line.mark === "●")?.id).toBe("w");
 });
 
-it("issue の一覧の Enter は切り替えず案内し、プロジェクトの Enter はタブだけを変更する", async () => {
-  const issue = await mount("issue");
-  await issue.select("w");
-  await act(async () => issue.controller.open());
-  await waitFor(() =>
-    expect(issue.controller.snapshot().notice?.message).toBe(
-      "issue の作業場所は自動フローが決めます",
-    ),
-  );
-  expect(issue.api.switch).not.toHaveBeenCalled();
-  cleanup();
+it("プロジェクトの一覧の Enter は切り替えずタブだけを変更する", async () => {
   const project = await mount("project");
   await project.select("w");
   await act(async () => project.controller.open());

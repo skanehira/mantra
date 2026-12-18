@@ -18,8 +18,7 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
   const conversation: InboxConversation = {
     id: "c",
     projectId: "p",
-    kind: "impl",
-    issueId: "i",
+    kind: "chat",
     parentConversationId: null,
     title: null,
     cwd: "/work",
@@ -30,8 +29,8 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
     lastReadSeq: 3,
     lastActivityAt: 100,
     closedAt: null,
-    stage: null,
-    stageChangedAt: null,
+    stage: "implement",
+    stageChangedAt: 10,
     pullRequests: [],
     stageEvents: [],
     backgroundWait,
@@ -49,30 +48,7 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
     ],
     questions: [],
   };
-  return {
-    id: "p",
-    name: "project-p",
-    flowPaused: false,
-    autoStages: ["triage", "design", "impl"],
-    conversations: [conversation],
-    issues: [
-      {
-        id: "i",
-        projectId: "p",
-        number: 43,
-        title: "注文 CSV",
-        state: "implementing",
-        stopReason: null,
-        parentId: null,
-        priority: null,
-        createdAt: 0,
-        closedAt: null,
-        events: [],
-      },
-    ],
-    dependencies: [],
-    worktrees: [],
-  };
+  return { id: "p", name: "project-p", conversations: [conversation] };
 }
 
 const task = (alive: boolean) => ({
@@ -82,41 +58,22 @@ const task = (alive: boolean) => ({
   last_activity_at: 20,
 });
 
-const issueRow = (values: Parameters<typeof expectedRow>[0]) =>
-  expectedRow({
-    key: "issue:i",
-    kind: "issue",
-    id: "i",
-    title: "#43 注文 CSV",
-    section: "working",
-    issue: { number: 43, state: "implementing", stopReason: null },
-    ...values,
-  });
-
-it.each([
+it("（US-078）生きている裏の作業を待つ会話は、作業中に内訳と工程を添えて出る", () => {
+  const tasks = [task(true), task(true), task(false)];
+  const status = "裏の作業を待っています: サブエージェント 2 体";
   {
-    waiting: "生きているタスクがある",
-    tasks: [task(true), task(true), task(false)],
-    status: "裏の作業を待っています: サブエージェント 2 体",
-    waitingAlive: true,
-  },
-  {
-    waiting: "どのタスクも反応しない",
-    tasks: [task(false)],
-    status: "裏の作業が反応しません: サブエージェント 1 体",
-    waitingAlive: false,
-  },
-])(
-  "（US-078）裏の作業を待つ issue は、番の終わりのあとに記録が足されて最後の番号が進んでも、$waiting ときは作業中に内訳と工程と生きている作業の有無を添えて出る",
-  ({ tasks, status, waitingAlive }) => {
     const project = implementing({ tasks });
-
-    const row = refreshRow(projectRelations(project), project.issues[0]!, deps, false);
-
+    const row = refreshRow(projectRelations(project), project.conversations[0]!, deps);
     expect(row).toEqual(
-      issueRow({
+      expectedRow({
+        key: "conversation:c",
+        id: "c",
+        project: { id: "p", name: "project-p" },
+        title: "会話: (題名なし)",
+        section: "working",
         reason: "background_waiting",
         status,
+        lastActivityAt: 100,
         activity: {
           stage: "implement",
           stageLabel: "実装",
@@ -124,22 +81,14 @@ it.each([
           lastAction: "応答を作成中",
           lastActionAt: null,
         },
-        waitingAlive,
       }),
     );
-  },
-);
+  }
+});
 
 it("番の終わりのあとに足されたタスクの集合の記録は、会話の行を未読にしない", () => {
   const project = implementing(null);
-  const chat = { ...project.conversations[0]!, kind: "chat", issueId: null };
-
-  const row = refreshRow(
-    projectRelations({ ...project, conversations: [chat] }),
-    chat,
-    deps,
-    false,
-  );
-
+  const chat = project.conversations[0]!;
+  const row = refreshRow(projectRelations(project), chat, deps);
   expect(row).toEqual(expectedRow({ title: "会話: (題名なし)" }));
 });

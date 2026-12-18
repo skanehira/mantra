@@ -32,7 +32,6 @@ import type {
   Command,
   OpenParams,
 } from "../../conversation/domain/agent-port";
-import { issueInstructions } from "../../issue/domain/issue-instructions";
 import { questionGuidance } from "../../recap/domain/question-guidance";
 import { stageInstructions } from "../../conversation/domain/stage-instructions";
 import { harnessInstructions } from "../domain/harness-instructions";
@@ -177,9 +176,8 @@ it("ハーネスを設定すると、次に開く会話の実行に最新の版�
     { path: join(t.versions, commitA), name: "harness", version: "0.1.0" },
     { path: join(t.versions, commitB), name: "harness", version: "0.2.0" },
   ]);
-  const instructions = (commit: string) =>
+  const instructions = () =>
     [
-      issueInstructions({ path: join(t.versions, commit) }),
       questionGuidance({ kind: "chat" }),
       stageInstructions({ kind: "chat" }),
       timelineInstructions("claude"),
@@ -187,8 +185,8 @@ it("ハーネスを設定すると、次に開く会話の実行に最新の版�
       harnessInstructions({ name: "harness" }),
     ].join("\n\n");
   expect(t.agent.opened.map((opened) => opened.appendSystemPrompt)).toEqual([
-    instructions(commitA),
-    instructions(commitB),
+    instructions(),
+    instructions(),
   ]);
   expect(readdirSync(t.versions).sort()).toEqual([commitA, commitB]);
   (await t.app.runtime.release(first))._unsafeUnwrap();
@@ -243,7 +241,9 @@ it("一覧と会話と issue の型に同じ生成物を使い、そのパスで
   await t.app.runtime.send(id, { text: "相談", images: [], origin: "developer" });
   await expect.poll(() => t.turnEnd(id)).toEqual(ended(true));
   expect(t.agent.opened[0].harness).toEqual(harness);
-  expect(t.agent.opened[0].appendSystemPrompt.split("\n\n")[0]).toBe(issueInstructions({ path }));
+  expect(t.agent.opened[0].appendSystemPrompt.split("\n\n")[0]).toBe(
+    questionGuidance({ kind: "chat" }),
+  );
 });
 
 it("番が終わると、その番で使った版とコミットと、プラグインを読み込めたことを会話の記録に残す", async () => {

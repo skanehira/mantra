@@ -23,7 +23,6 @@ const backupItemSchema = z.object({
   createdAt: z.number(),
   sizeBytes: z.number().int().nonnegative(),
 });
-export const flowPausedSchema = z.strictObject({ paused: z.boolean() });
 export const dshStatusSchema = z.object({
   path: z.string().nullable(),
   status: z.enum(["none", "ready", "not_built", "missing"]),
@@ -34,7 +33,6 @@ export const noDsh: DshStatus = { path: null, status: "none", version: null };
 export const dshInputSchema = z.strictObject({ path: z.string().nullable() });
 export const settingsSchema = z.object({
   keymap: keymapSchema,
-  flowPaused: z.boolean(),
   runningAiCount: z.number().int().nonnegative(),
   backup: backupStatusSchema.extend({
     schedule: z.literal("03:00"),

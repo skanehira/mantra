@@ -121,7 +121,6 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
       sentAt: null,
       sentSeq: null,
       thread: null,
-      githubCommentUrl: null,
     });
     expect(messages).toEqual([
       { topic: "conversation:c", seq: 0, type: "changed", payload: { parts: ["timeline"] } },

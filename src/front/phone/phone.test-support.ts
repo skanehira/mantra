@@ -67,7 +67,6 @@ export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapsho
       projectName: "shop-api",
       title: "期限を決める",
       kind: "chat",
-      issueId: null,
       agent: "claude",
       apiProvider: null,
       parentConversationId: null,
@@ -233,7 +232,6 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       sentAt: null,
       sentSeq: null,
       thread: null,
-      githubCommentUrl: null,
     };
     stockItems.push(item);
     return structuredClone(item);

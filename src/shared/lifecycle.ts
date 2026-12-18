@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { runStateSchema } from "./events";
-import { issueStateSchema } from "./issue/state";
 
 export const closeWhileWorkingMessage = "AI が作業中です。止めて閉じるか、やめてください";
 export const closeConversationSchema = z.object({ stopIfWorking: z.boolean().default(false) });
@@ -16,14 +15,10 @@ export const listedConversationSchema = z.object({
   closedAt: z.number().nullable(),
   lastActivityAt: z.number(),
 });
-const listedIssueSchema = z.object({ id: z.string(), number: z.number(), title: z.string() });
 export const projectConversationsSchema = z.object({
   conversations: listedConversationSchema
     .extend({ threads: z.array(listedConversationSchema) })
     .array(),
-  issueThreads: z.array(
-    z.object({ issue: listedIssueSchema, threads: z.array(listedConversationSchema) }),
-  ),
 });
 const searchConversation = listedConversationSchema.extend({
   type: z.literal("conversation"),
@@ -32,12 +27,6 @@ const searchConversation = listedConversationSchema.extend({
 export const lifecycleSearchResponseSchema = z.object({
   results: z
     .union([
-      listedIssueSchema.extend({
-        type: z.literal("issue"),
-        projectId: z.string(),
-        state: issueStateSchema,
-        lastActivityAt: z.number(),
-      }),
       searchConversation.extend({ kind: z.literal("chat") }),
       searchConversation.extend({ kind: z.literal("thread"), parentId: z.string() }),
     ])
@@ -47,7 +36,6 @@ export const lifecycleSearchResponseSchema = z.object({
 const failureSchema = z.object({ ok: z.literal(false), error: z.string() });
 const available = <S extends z.ZodRawShape>(fields: S) =>
   z.union([z.object({ ...fields, ok: z.literal(true) }), failureSchema]);
-export const closingIssueSchema = listedIssueSchema.extend({ state: issueStateSchema });
 export const closingSummarySchema = z.object({
   runState: runStateSchema,
   remaining: z.object({
@@ -74,7 +62,6 @@ export type ListedConversation = z.infer<typeof listedConversationSchema>;
 export type ProjectConversations = z.infer<typeof projectConversationsSchema>;
 export type LifecycleSearchResponse = z.infer<typeof lifecycleSearchResponseSchema>;
 export type SearchResult = LifecycleSearchResponse["results"][number];
-export type ClosingIssue = z.infer<typeof closingIssueSchema>;
 export type ClosingSummary = z.infer<typeof closingSummarySchema>;
 export type ClosedWorktree = z.infer<typeof closedWorktreeSchema>;
 export type ClosedConversation = z.infer<typeof closedConversationSchema>;

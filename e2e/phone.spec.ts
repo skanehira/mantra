@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
-import Database from "better-sqlite3";
-import { databasePath } from "./database-path";
-import { test as designTest, title as designTitle } from "./design-review-fixture";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
 import { improvementTitle, test as improvementTest } from "./improvement-fixture";
@@ -341,107 +338,6 @@ test("（US-081）スマホで AI の発言に Mermaid の図があると、図�
   await expect(viewer.getByRole("heading", { name: "図 1 / 1" })).toBeVisible();
   await capture(page, "図を押すと図のビューアに画面いっぱいに出る");
 });
-
-const issueTest = test.extend<{ project: string }>({
-  project: async ({ browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
-    if (!home) throw new Error("E2E のデータディレクトリがありません。");
-    const path = realpathSync(mkdtempSync(join(home, `phone-issue-${browserName}-`)));
-    const project = basename(path);
-    const db = new Database(databasePath(home), { fileMustExist: true });
-    try {
-      db.prepare(
-        "INSERT INTO projects (id,name,path,default_branch,auto_stages,workspace_id) VALUES (?, ?, ?, 'main', '[]','01J0000000000000000000000W')",
-      ).run(project, project, path);
-      await use(project);
-    } finally {
-      try {
-        db.transaction(() => {
-          db.prepare("DELETE FROM issues WHERE project_id=?").run(project);
-          db.prepare("DELETE FROM projects WHERE id=?").run(project);
-        })();
-      } finally {
-        db.close();
-        rmSync(path, { recursive: true, force: true });
-      }
-    }
-  },
-});
-
-designTest(
-  "（US-029）スマホで設計を承認すると、issue が実装待ちになる",
-  async ({ page, issue }) => {
-    await page.goto(`/issues/${issue}`);
-    const approve = page.getByRole("button", { name: "承認する" });
-    await expect(approve).toBeVisible();
-    await page.getByRole("button", { name: /設計\.md/ }).click();
-    await capture(page, "設計レビューに修正方針と設計書の差分が出る");
-
-    await approve.click();
-    await expect(page.getByRole("heading", { name: "一覧" })).toBeVisible();
-    await page.getByRole("button", { name: "プロジェクト" }).click();
-    await page.getByRole("link", { name: /^在庫/ }).click();
-    await expect(
-      page
-        .getByRole("region", { name: "実装待ち" })
-        .getByRole("link")
-        .filter({ hasText: designTitle }),
-    ).toBeVisible();
-    await capture(page, "承認した issue がプロジェクトの実装待ちに並ぶ");
-  },
-);
-
-designTest(
-  "スマホで設計書の差分を横に送っても、追加行の背景色が右端まで続く",
-  async ({ page, issue }) => {
-    await page.goto(`/issues/${issue}`);
-    await page.getByRole("button", { name: /設計\.md/ }).click();
-    const scroller = page.getByRole("region", { name: "設計.md" }).locator(".overflow-x-auto");
-    const width = await scroller.evaluate((element) => ({
-      client: element.clientWidth,
-      scroll: element.scrollWidth,
-    }));
-    expect(width.scroll).toBeGreaterThan(width.client);
-    await scroller.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
-    await capture(page, "設計書の差分を右端まで横スクロールした状態");
-
-    const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
-    const row = scroller.getByText("同時に在庫を確保する", { exact: true }).locator("xpath=../..");
-    const background = await row.evaluate((element) => ({
-      right: element.getBoundingClientRect().right,
-      color: getComputedStyle(element).backgroundColor,
-    }));
-    expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
-    expect(background.right).toBeGreaterThanOrEqual(right - 1);
-    expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
-  },
-);
-
-issueTest(
-  "（US-059）スマホで題名と本文を書いて確定すると、issue が精査待ちになる",
-  async ({ page, project }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "作る" }).click();
-    await page.getByRole("button", { name: "issue を作る" }).click();
-    await page.getByRole("combobox", { name: "プロジェクト" }).selectOption({ label: project });
-    await page.getByRole("textbox", { name: "題名" }).fill("スマホで作る issue");
-    await page.getByRole("textbox", { name: "本文" }).fill("外出先で気づいたことを書く");
-    await capture(page, "issue を作るの画面に題名と本文を書く");
-
-    await page.getByRole("button", { name: "確定する" }).click();
-    await expect(page.getByRole("heading", { name: "一覧" })).toBeVisible();
-    await page.getByRole("button", { name: "プロジェクト" }).click();
-    await page.getByRole("link", { name: new RegExp(`^${project}`) }).click();
-    await expect(
-      page
-        .getByRole("region", { name: "作業中" })
-        .getByRole("link")
-        .filter({ hasText: "スマホで作る issue" }),
-    ).toBeVisible();
-    await capture(page, "確定した issue がプロジェクトに並ぶ");
-  },
-);
 
 test("（US-088）スマホからエージェントを切り替えると、同じ会話を開いた PC に届く", async ({
   page,

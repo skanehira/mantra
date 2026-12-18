@@ -16,7 +16,6 @@ import type { StockItem, Thread } from "../../../shared/stock";
 import { formatStockInstructions } from "../../../shared/stock-message";
 import { ConversationScreen, threadActionRow } from "./ConversationScreen";
 import { appServices, openPhone } from "../app.test-support";
-import { issueView } from "../../pages/issue/issue.test-support";
 
 const scrolled: Element[] = [];
 beforeEach(() => {
@@ -755,7 +754,6 @@ it.each([
         tasks: [{ kind: "subagent", alive: true, startedAt: 0, lastActivityAt: null }],
       }),
   },
-  { case: "issue の会話", patch: (data: Snapshot) => (data.conversation.kind = "impl") },
 ])("$case ときに返事を送ると、取り消しの帯を出さない", async ({ patch }) => {
   const data = snapshot();
   patch(data);
@@ -2854,7 +2852,6 @@ const questionItem = (text: string): StockItem => ({
   sentAt: 1,
   sentSeq: null,
   thread: { id: "t1", title: "期限の質問", runState: "idle", closed: false },
-  githubCommentUrl: null,
 });
 function threadWithParent(
   items: StockItem[],
@@ -3174,17 +3171,6 @@ it("開発者が始めた会話で最初の指示の取り消しが届くと、�
     before: { placeholder: "返事を書く", hint: false },
     after: { placeholder: "最初の指示を書く", hint: "P" },
   });
-});
-
-it("発言の無い issue の会話を開くと、最初の指示を促す案内を出さず、入力欄は「返事を書く」のままにする", async () => {
-  const fixture = conversationFixture(snapshot({ kind: "impl", issueId: "i1" }));
-
-  await open(fixture);
-
-  expect({
-    placeholder: replyBox().placeholder,
-    hint: screen.queryByText(firstInstructionHint),
-  }).toEqual({ placeholder: "返事を書く", hint: null });
 });
 
 it("題名が空の会話を開くと、上の帯に「(題名なし)」を出す", async () => {
@@ -5100,7 +5086,6 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
     sentAt: 2,
     sentSeq: 2,
     thread: null,
-    githubCommentUrl: null,
   };
   const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
     assistantText(1, quoted),
@@ -5142,70 +5127,6 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
     arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
     returned: [true],
     back: "/conversations/c1?seq=2",
-  });
-});
-
-it("スマホの issue の担当の会話で、囲みの「元の箇所へ」を押してから戻ると、押した発言を上端に出す", async () => {
-  const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
-  const item: StockItem = {
-    id: "stock-1",
-    conversationId: "c1",
-    images: [],
-    kind: "instruction",
-    text: "この 2 つは順序を逆にして",
-    quote: {
-      kind: "conversation",
-      mode: "line",
-      text: quoted,
-      start: { seq: 1, line: 0, col: 0 },
-      end: { seq: 1, line: 1, col: 1 },
-    },
-    state: "sent",
-    stale: false,
-    sentAt: 2,
-    sentSeq: 2,
-    thread: null,
-    githubCommentUrl: null,
-  };
-  const fixture = conversationFixture(
-    snapshot({ id: "c1", kind: "impl", lastSeq: 4, lastReadSeq: 4 }),
-    [
-      assistantText(1, quoted),
-      {
-        ...userMessage(2, formatStockInstructions([item])),
-        payload: { text: formatStockInstructions([item]), images: [], origin: "stock" },
-      } as Event,
-      assistantText(3, "直しました"),
-      userMessage(4, "つぎのしじ"),
-    ],
-  );
-  fixture.stockApi.list.mockResolvedValue([item]);
-  const { services } = appServices("/issues/i1/conversation", {}, fixture);
-  vi.mocked(services.issues.get).mockResolvedValue(
-    issueView({
-      id: "i1",
-      state: "implementing",
-      conversations: [{ id: "c1", kind: "impl", runState: "idle" }],
-    }),
-  );
-  const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
-  await openPhone(services);
-  const card = await screen.findByRole("group", { name: "AI の発言から" });
-  await act(async () => {
-    fireEvent.click(within(card).getByRole("button", { name: "元の箇所へ" }));
-  });
-  await waitFor(() => expect(navigation.current()).toBe("/conversations/c1?seq=1&quote=1"));
-  scrolled.length = 0;
-
-  await act(async () => navigation.browserBack());
-
-  const returned = await waitFor(() => {
-    expect(scrolled.length).toBeGreaterThan(0);
-    return scrolled.map((element) => element.textContent?.endsWith("この 2 つは順序を逆にして"));
-  });
-  expect({ back: navigation.current(), returned }).toEqual({
-    back: "/issues/i1/conversation?seq=2",
-    returned: [true],
   });
 });
 
@@ -5270,7 +5191,6 @@ const sentStock = (id: string, quote: StockItem["quote"], text: string, stale = 
     sentAt: 2,
     sentSeq: 2,
     thread: null,
-    githubCommentUrl: null,
   }) satisfies StockItem;
 
 async function openSent(items: StockItem[]) {

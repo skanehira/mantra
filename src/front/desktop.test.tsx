@@ -101,7 +101,7 @@ async function setup() {
           topic: "inbox",
           type: "changed",
           seq: 1,
-          payload: { project_ids: [id], issue_ids: [], conversation_ids: [] },
+          payload: { project_ids: [id], conversation_ids: [] },
         }),
       }),
     );
@@ -350,10 +350,7 @@ it("画面と表示先を開くと記録し、窓を開くと記録の新しい�
   ]);
 });
 
-it.each([
-  ["issue", "予約の issue"],
-  ["プロジェクト", "予約"],
-])(
+it.each([["プロジェクト", "予約"]])(
   "表示先と同じワークスペースの%sが窓を開いた後に別のワークスペースへ移っていたら、今の画面のままエラーのメッセージが出る",
   async (_kind, query) => {
     const f = await setup();
@@ -384,7 +381,8 @@ it.each([
 
 it("表示先と同じワークスペースの対象を窓から選んだとき、開く前の所属の確かめが通信の失敗で終わっても、対象が無いとは扱わず表示先の確かめに任せる", async () => {
   const f = await setup();
-  const { issue } = f.seedTargets();
+  f.move("q", f.work);
+  const { conversation } = f.seedTargets();
   let failed = false;
   f.request.mockImplementation(async (url, init) => {
     if (!failed && String(url).startsWith(`/api/workspaces/${f.work}/contains?`)) {
@@ -395,8 +393,8 @@ it("表示先と同じワークスペースの対象を窓から選んだとき�
   });
   await f.open("/usage");
   expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
-  await chooseInSwitcher("予約の issue");
-  await waitFor(() => expect(window.location.pathname).toBe("/issues/" + issue));
+  await chooseInSwitcher("注文の会話");
+  await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect([failed, sessionStorage.getItem("sukuna:workspace")]).toEqual([true, f.work]);
   expect(screen.queryAllByRole("alert").map((alert) => alert.textContent)).not.toContain(
     "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
@@ -484,7 +482,7 @@ it("購読要求の配送が遅れても受付まで画面を止め、配信前�
   f.request.mockClear();
   await f.connect();
   f.move("q", f.personal);
-  await act(async () => f.hub.inbox([], [], ["q"]));
+  await act(async () => f.hub.inbox([], ["q"]));
   expect(f.request.mock.calls.filter(([url]) => url === "/api/workspaces")).toHaveLength(1);
   expect(screen.queryAllByRole("option")).toEqual([]);
   expect(document.getElementById("root")).toHaveAttribute("inert");
@@ -620,7 +618,7 @@ it("表示中の所属に別のプロジェクトが加わると利用量を再�
   expect(
     lines.slice(
       lines.indexOf("エージェントごとの利用量"),
-      lines.indexOf("プロジェクトと issue ごとの利用量"),
+      lines.indexOf("プロジェクトと会話ごとの利用量"),
     ),
   ).toEqual([
     "エージェントごとの利用量",
@@ -658,19 +656,6 @@ async function openField(name: RegExp) {
   act(() => row.focus());
   fireEvent.keyDown(row, { key: "Enter" });
 }
-
-it("sukuna のプロジェクトの選択肢には、表示中でないワークスペースのプロジェクトも出る", async () => {
-  const f = await setup();
-  await f.open("/settings");
-  await act(async () => fireEvent.click(await screen.findByRole("tab", { name: "全体" })));
-  await openField(/^sukuna のプロジェクト/);
-  const menu = await screen.findByRole("menu", { name: "sukuna のプロジェクトの選択肢" });
-  expect(
-    within(menu)
-      .getAllByRole("menuitemradio")
-      .map((item) => item.textContent),
-  ).toEqual(["選ばない", "予約", "注文"]);
-});
 
 it("同じ設定画面で他のプロジェクトが外れても編集中の値と選択範囲が残る", async () => {
   const f = await setup();
@@ -731,23 +716,6 @@ it("移動の応答を待つ間に表示先を選び直したら、移動の失�
   await act(async () => release());
   expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("個人");
   expect(screen.queryAllByRole("alert")).toEqual([]);
-});
-
-it("同じ所属を確認中の数値欄は自動保存せず、確認が済むと元の編集位置に戻す", async () => {
-  const f = await setup();
-  await f.open("/settings?project=p");
-  await f.connect();
-  await openField(/^実装の同時実行/);
-  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "実装の同時実行" });
-  fireEvent.change(input, { target: { value: "13" } });
-  input.setSelectionRange(1, 1);
-  const resume = f.pause("/api/workspaces");
-  await f.change();
-  expect(document.activeElement).toBe(document.body);
-  await act(async () => resume());
-  expect(input).toHaveFocus();
-  expect([input.value, input.selectionStart]).toEqual(["13", 1]);
-  expect(f.request.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
 });
 
 it("移動が競合した時点で設定を隠し、所属を再確認できなければ再試行を出す", async () => {
@@ -874,32 +842,6 @@ function pauseSave(f: Awaited<ReturnType<typeof setup>>) {
   };
 }
 
-it("別のプロジェクトが繰り返し出入りしても保存待ちの数値を再送せず、失敗を一度通知して書き直せる", async () => {
-  const f = await setup();
-  f.move("q", f.work);
-  await f.open("/settings?project=p");
-  await f.connect();
-  await openField(/^実装の同時実行/);
-  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "実装の同時実行" });
-  fireEvent.change(field(), { target: { value: "13" } });
-  const save = pauseSave(f);
-  press(field(), "<CR>");
-  for (const destination of [f.personal, f.work, f.personal]) {
-    f.move("q", destination);
-    await f.change();
-    if (destination === f.personal) await f.connect();
-  }
-  expect(field().readOnly).toBe(true);
-  expect(field()).toHaveValue("13");
-  press(field(), "<CR>");
-  await act(async () => save.fail());
-  expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 13 })]);
-  expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(field()).toHaveValue("13");
-  expect(field().readOnly).toBe(false);
-  expect(field()).toHaveFocus();
-});
-
 it("設定の再表示後に名前の保存が成功すると、配信がなくても保存した名前に替わる", async () => {
   const f = await setup();
   f.move("q", f.work);
@@ -1020,27 +962,6 @@ it("全体設定を保存中に作成欄へ移り、最後のプロジェクト�
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
 });
 
-it("同時実行の増分をまとめて保存する前に別のプロジェクトが外れても、元の値での再送を防いで失敗を通知する", async () => {
-  const f = await setup();
-  f.move("q", f.work);
-  await f.open("/settings?project=p");
-  await f.connect();
-  const list = () => screen.getByRole("region", { name: "設定" });
-  const row = () => within(list()).getByRole("button", { name: /^実装の同時実行/ });
-  const save = pauseSave(f);
-  act(() => row().focus());
-  press(row(), "<C-a>");
-  f.move("q", f.personal);
-  await f.change();
-  expect(row().closest(".pr-row")?.textContent).toBe("実装の同時実行  −6＋件まで");
-  act(() => row().focus());
-  press(row(), "<C-x><CR>");
-  await act(async () => save.fail());
-  expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 6 })]);
-  expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  expect(row().closest(".pr-row")?.textContent).toBe("実装の同時実行  −5＋件まで");
-});
-
 it.each(["ツリー", "設定"])("別の項目を経て登録を取り消すと%sの登録ボタンに戻る", async (scope) => {
   const f = await setup();
   f.move("q", f.work);
@@ -1116,40 +1037,6 @@ it("全体から切り替えた設定で登録を開き、所属の再確認後�
   press(path(), "<Esc>");
   await act(async () => resume());
   expect(button()).toHaveFocus();
-});
-
-it("保存中に隠した手入力の件数は、再構築後の失敗で元の表記を残し、ほかの入力を妨げない", async () => {
-  const f = await setup();
-  f.move("q", f.work);
-  await f.open("/settings?project=p");
-  await f.connect();
-  await openField(/^実装の同時実行$/);
-  const field = () => screen.getByRole("textbox", { name: "実装の同時実行" });
-  fireEvent.change(field(), { target: { value: " １３ " } });
-  const save = pauseSave(f);
-  press(field(), "<CR>");
-  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
-  f.move("q", f.personal);
-  await f.change();
-  await openField(/^リポジトリ$/);
-  const repository = screen.getByRole("textbox", { name: "リポジトリ" });
-  fireEvent.change(repository, { target: { value: "x/y" } });
-  await act(async () => save.fail());
-  expect(repository).toHaveFocus();
-  expect(repository).toHaveValue("x/y");
-  expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
-  press(repository, "<Esc>");
-  await f.connect();
-  f.move("q", f.work);
-  await f.change();
-  f.move("q", f.personal);
-  await f.change();
-  fireEvent.click(screen.getByRole("tab", { name: "予約" }));
-  expect(field()).toHaveValue(" １３ ");
-  expect(field()).toHaveAttribute("aria-invalid", "true");
-  expect(field()).not.toHaveAttribute("readonly");
-  expect(save.writes).toEqual([JSON.stringify({ implConcurrency: 13 })]);
-  expect(screen.queryAllByRole("alert")).toEqual([]);
 });
 
 it("左のツリーの「改善案」は、設定の回の状態を読み、回が動いていれば手順の文と件数を出す", async () => {

@@ -2,7 +2,6 @@ import { vi } from "vite-plus/test";
 import type { BufferController } from "../buffer/controller";
 import { fullMotion } from "../components/working-line";
 import type { BoardPageOptions } from "../pages/inbox";
-import { worktreeSelection } from "./worktree-location";
 import { InboxStore, type InboxApi, type TabVisibility } from "./inbox-store";
 import type {
   ColumnName,
@@ -13,7 +12,6 @@ import type {
 export function card(patch: Partial<InboxCard> = {}): InboxCard {
   return {
     key: "conversation:c",
-    kind: "conversation",
     id: "c",
     project: { id: "p", name: "shop-api" },
     title: "会話: 予約 API の壁打ち",
@@ -25,7 +23,6 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     stage: "応答",
     pullRequests: null,
     unread: true,
-    priority: null,
     lastActivityAt: 60000,
     closedAt: null,
     mergedAt: null,
@@ -33,20 +30,16 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     activity: null,
     progress: null,
     tree: null,
-    waitingAlive: null,
-    children: null,
-    keptWorktree: null,
-    issue: null,
     ...patch,
   };
 }
-const homeColumns: ColumnName[] = ["urgent", "reply", "prepare", "waiting", "implementing", "done"];
+const homeColumns: ColumnName[] = ["urgent", "reply", "design", "implement", "pr", "done"];
 export function board(
   columns: Partial<Record<ColumnName, InboxCard[]>>,
-  options: { draft?: boolean; totals?: Partial<Record<ColumnName, number>> } = {},
+  options: { totals?: Partial<Record<ColumnName, number>> } = {},
 ): InboxResponse {
   return {
-    columns: [...(options.draft ? (["draft"] as const) : []), ...homeColumns].map((name) => ({
+    columns: homeColumns.map((name) => ({
       name,
       total: options.totals?.[name] ?? columns[name]?.length ?? 0,
       cards: columns[name] ?? [],
@@ -61,10 +54,8 @@ export function inboxFixture(data = board({ urgent: [card()] }), visibility?: Ta
       {
         id: "p",
         name: "shop-api",
-        flowPaused: false,
         counts: { decision: 1, instruction: 0, working: 0 },
         conversations: [{ id: "c", title: "予約 API の壁打ち", sign: "decision", unread: true }],
-        issues: [],
         terminals: [],
       },
     ],
@@ -98,14 +89,7 @@ export function pageOptions(store: InboxStore, controller: BufferController): Bo
       closeConversation: () => {
         throw Error("not used");
       },
-      withdraw: async () => {
-        throw Error("not used");
-      },
     },
-    removeWorktree: async () => {
-      throw Error("not used");
-    },
-    worktreeSelection: worktreeSelection(window.sessionStorage),
     motion: fullMotion,
     schedule: () => () => {},
   };

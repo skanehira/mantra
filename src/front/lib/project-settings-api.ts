@@ -9,13 +9,8 @@ import {
   projectSettingsRevisionHeader,
   type ProjectPatchRequest,
 } from "../../shared/api/project";
-import { issueRecordSchema } from "../../shared/issue/schema";
-import { flowPausedSchema } from "../../shared/settings/settings-schema";
 
 const errorMessage = z.object({ error: z.object({ message: z.string() }) });
-const issueProject = z.object({
-  issue: z.object({ projectId: issueRecordSchema.shape.projectId }),
-});
 const json = (method: "PUT" | "POST" | "PATCH", body: object): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -52,11 +47,6 @@ export function createProjectSettingsApi(fetcher: typeof fetch, active = () => t
   }
   return {
     active,
-    async issueProject(id: string) {
-      const response = await fetcher(`/api/issues/${encodeURIComponent(id)}`);
-      if (!response.ok) return undefined;
-      return issueProject.safeParse(await response.json()).data?.issue.projectId;
-    },
     get: (id: string) =>
       request(projectPath(id), projectSettingsSchema, "プロジェクトの設定を読み込めませんでした"),
     models: (agent: Agent) =>
@@ -91,13 +81,6 @@ export function createProjectSettingsApi(fetcher: typeof fetch, active = () => t
         projectRemovalResponseSchema,
         "プロジェクトの登録を解除できませんでした",
         { method: "DELETE" },
-      ),
-    pause: (paused: boolean) =>
-      request(
-        "/api/settings/flow-paused",
-        flowPausedSchema,
-        "自動フローの設定を保存できませんでした",
-        json("PUT", { paused }),
       ),
   };
 }

@@ -18,11 +18,10 @@ export function treeContents(
     (item) => matches(item.project.name) || matches(item.title.replace(/^会話: /, "")),
   );
   const projects = (data?.projects ?? []).flatMap((project, index) => {
-    const { name, conversations, issues, terminals } = project;
+    const { name, conversations, terminals } = project;
     const all = matches(name);
     const children = {
       conversations: conversations.filter((item) => all || matches(item.title || "(題名なし)")),
-      issues: issues.filter((item) => all || matches("#" + item.number + " " + item.title)),
       terminals: terminals.filter((item) => all || matches(item.name)),
     };
     if (!all && !Object.values(children).some((list) => list.length)) return [];

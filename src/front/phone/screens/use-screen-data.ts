@@ -1,7 +1,6 @@
 import { useState } from "react";
 import useSWR, { type Cache, unstable_serialize, useSWRConfig } from "swr";
 import { ConversationApiError } from "../../lib/conversation/api";
-import { IssueApiError } from "../../pages/issue/issue-api";
 import { notFoundMessage } from "../parts";
 
 const activeRequests = new WeakMap<Cache, Map<string, symbol>>();
@@ -35,7 +34,7 @@ export function useScreenData<T>(
       try {
         return { value: await load(), assigned };
       } catch (error) {
-        if (error instanceof ConversationApiError || error instanceof IssueApiError) {
+        if (error instanceof ConversationApiError) {
           if (error.code === "not_found") return { failure: notFoundMessage, assigned };
           if (
             key[0] === "phone-file" &&

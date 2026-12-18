@@ -3,7 +3,7 @@ import type { ConversationStore } from "../domain/conversation-store";
 import { AppToolRegistry } from "../usecase/app-tool-registry";
 import { registerTimelineTools } from "./timeline-tools";
 
-const context = { conversationId: "c1", projectId: "p1", issueId: null };
+const context = { conversationId: "c1", projectId: "p1" };
 function writeTool() {
   const registry = new AppToolRegistry();
   registerTimelineTools(registry, {} as ConversationStore);

@@ -26,7 +26,6 @@ const normal: [string, string][] = [
   ["<Leader>sa", "stock.send.all"],
   ["<Leader>sq", "stock.send.questions"],
   ["<Leader>sc", "stock.send.instructions"],
-  ["<Leader>sg", "stock.publish"],
   ["<Leader>r", "thread.list"],
   ["<Leader>a", "subagent.list"],
   ["<Leader>t", "timeline.open"],
@@ -37,7 +36,6 @@ const normal: [string, string][] = [
   ["<Leader>,", "conversation.settings"],
   ["<Leader>b", "conversation.list"],
   ["<Leader>z", "conversation.close"],
-  ["<Leader>o", "issue.new"],
   ["<Leader>k", "worktree.list"],
   ["<Leader>g", "terminal.open"],
   ["<Leader>h", "home"],
@@ -97,11 +95,9 @@ export const defaultKeymap: KeymapEntry[] = [
   ...[
     ["<Leader>q", "stock.question"],
     ["<Leader>c", "stock.instruct"],
-    ["<Leader>sg", "stock.publish"],
     ["<Leader>q", "files.diff-question"],
     ["<Leader>c", "files.diff-instruct"],
     [":", "cmdline"],
-    ["<CR>", "github-import.selected"],
   ].map(([keys, action]): KeymapEntry => ({ keys, context: "visual", to: { action } })),
   ...promptImages.map(([keys, action]): KeymapEntry => ({
     keys,

@@ -55,23 +55,18 @@ it("既存スレッドだけの削除で、別タブの元会話に参照が消�
         "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','Project',?,'main','w')",
       )
       .run(dir);
-    db.sqlite
-      .prepare(
-        "INSERT INTO issues(id,project_id,number,title,body,state,created_at,updated_at) VALUES ('issue','p',42,'Issue','','draft',1,1)",
-      )
-      .run();
     const add = db.sqlite.prepare(
-      "INSERT INTO conversations(id,project_id,kind,issue_id,parent_conversation_id,title,cwd,run_state) VALUES (?,'p',?,?,?,?,?,'idle')",
+      "INSERT INTO conversations(id,project_id,kind,parent_conversation_id,title,cwd,run_state) VALUES (?,'p',?,?,?,?,'idle')",
     );
-    add.run("chat", "chat", null, null, "chat", dir);
-    add.run("impl", "impl", "issue", null, "impl", dir);
-    add.run("chat-t", "thread", null, "chat", "thread", dir);
-    add.run("impl-t", "thread", "issue", "impl", "thread", dir);
+    add.run("chat", "chat", null, "chat", dir);
+    add.run("other", "chat", null, "other", dir);
+    add.run("chat-t", "thread", "chat", "thread", dir);
+    add.run("other-t", "thread", "other", "thread", dir);
     const addQuestion = db.sqlite.prepare(
       "INSERT INTO stock_items(id,conversation_id,kind,text,state,thread_conversation_id) VALUES (?,?,'question','質問','sent',?)",
     );
     addQuestion.run("q-chat", "chat", "chat-t");
-    addQuestion.run("q-impl", "impl", "impl-t");
+    addQuestion.run("q-other", "other", "other-t");
     const stock = createStockDependencies({
       database: () => db,
       workspace: createWorkspaceDependencies(() => db.db),
@@ -117,7 +112,7 @@ it("既存スレッドだけの削除で、別タブの元会話に参照が消�
       messages.push(serverMessageSchema.parse(JSON.parse(raw.toString())));
     });
     await once(client, "open");
-    for (const topic of ["inbox", "conversation:chat", "conversation:impl"]) {
+    for (const topic of ["inbox", "conversation:chat", "conversation:other"]) {
       client.send(JSON.stringify({ op: "subscribe", topic }));
     }
     const flush = async () => {
@@ -128,7 +123,7 @@ it("既存スレッドだけの削除で、別タブの元会話に参照が消�
         .toBe(count + 1);
     };
     await flush();
-    for (const parent of ["chat", "impl"]) {
+    for (const parent of ["chat", "other"]) {
       const thread = parent + "-t";
       const relevant = (from: number) =>
         messages
@@ -166,7 +161,6 @@ it("既存スレッドだけの削除で、別タブの元会話に参照が消�
       expect(inbox.map((m) => m.payload)).toEqual([
         {
           conversation_ids: [thread],
-          issue_ids: parent === "impl" ? ["issue"] : [],
           project_ids: ["p"],
         },
       ]);

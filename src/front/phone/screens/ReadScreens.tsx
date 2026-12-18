@@ -129,7 +129,7 @@ export function TimelineScreen({
   working,
   navigation,
 }: {
-  target: { kind: "conversation" | "issue"; id: string };
+  target: { kind: "conversation"; id: string };
   progress: ProgressApi | undefined;
   subscribe?: LifecycleFeed;
   clock: LifecycleClock;
@@ -138,10 +138,10 @@ export function TimelineScreen({
 }) {
   const now = useElapsedClock(clock);
   const { data, error } = useLifecycleData(
-    progress ? ["phone-timeline", target.kind, target.id] : null,
+    progress ? ["phone-timeline", target.id] : null,
     () => progress!(target),
-    target.kind === "conversation" ? subscribe : noTimelineFeed,
-    `${target.kind}:${target.id}`,
+    subscribe,
+    `conversation:${target.id}`,
     timelineChanged,
   );
   if (error) return <ScreenMessage message={reason(error)} navigation={navigation} />;

@@ -12,7 +12,7 @@ import {
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
 import type { FieldDef, FieldValue } from "../../buffer/line";
 
-export type EditableProjectSetting = Exclude<keyof ProjectPatch, "flowPaused">;
+export type EditableProjectSetting = keyof ProjectPatch;
 
 export const inheritValue = "inherit";
 
@@ -103,78 +103,12 @@ export const projectSettings: readonly Setting[] = [
     }),
   },
   {
-    key: "autoStages",
-    field: (project) => ({
-      label: "自動で処理する段階",
-      type: "multi",
-      value: project.autoStages,
-      options: options([
-        ["triage", "精査"],
-        ["design", "設計"],
-        ["impl", "実装"],
-      ]),
-      editable: true,
-    }),
-  },
-  {
-    key: "implConcurrency",
-    field: (project) => ({
-      label: "実装の同時実行",
-      type: "number",
-      value: project.implConcurrency,
-      min: 1,
-      max: 20,
-      unit: "件まで",
-      editable: true,
-    }),
-  },
-  {
-    key: "confirmBeforeMergeDefault",
-    field: (project) => ({
-      label: "merge",
-      type: "choice",
-      value: String(project.confirmBeforeMergeDefault),
-      options: options([
-        ["false", "自動"],
-        ["true", "確認する"],
-      ]),
-      editable: true,
-    }),
-    toPatch: (value) => value === "true",
-  },
-  {
-    key: "designMergeMode",
-    field: (project) => ({
-      label: "設計書の反映のしかた",
-      type: "choice",
-      value: project.designMergeMode,
-      options: options([
-        ["direct", "直接"],
-        ["pr", "PR"],
-      ]),
-      editable: true,
-    }),
-  },
-  {
     key: "name",
     field: (project) => ({ label: "名前", type: "text", value: project.name, editable: true }),
   },
   {
     key: "path",
     field: (project) => ({ label: "パス", type: "text", value: project.path, editable: false }),
-  },
-  {
-    key: "usesGithub",
-    field: (project) => ({
-      label: "GitHub を使う",
-      type: "toggle",
-      value: project.usesGithub,
-      options: options([
-        ["true", "使う"],
-        ["false", "使わない"],
-      ]),
-      editable: true,
-    }),
   },
   {
     key: "defaultBranch",

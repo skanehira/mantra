@@ -14,23 +14,13 @@ import { historyInstructions } from "./modules/conversation/domain/history-instr
 import { endsPartialReply } from "../shared/events";
 import { createStockSender } from "./modules/stock/adapter/dependencies";
 import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapter/runner-git";
-import { createDesignFlow } from "./modules/flow/adapter/design-dependencies";
-import { createStageRepository } from "./modules/flow/adapter/stage-repository";
-import { createFlowNotifyHandler } from "./modules/flow/adapter/notify-handler";
-import { createImplementationTerminalCleanup } from "./modules/flow/adapter/terminal-cleanup";
-import { createStageFlow } from "./modules/flow/adapter/stage-flow";
-import { createFlowGate } from "./modules/flow/usecase/flow-gate";
-import type { IssueNotice } from "./modules/flow/domain/ports";
-import { createDesignIpc } from "./modules/flow/adapter/design-ipc";
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
-import { issueInstructions } from "./modules/issue/domain/issue-instructions";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
 import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
 import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
 import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
 import { createWatchPullRequests } from "./modules/pull-request/usecase/watch-pull-requests";
-import { createRunnerAllowMerge } from "./modules/flow/adapter/allow-merge-dependencies";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -52,11 +42,10 @@ import {
 import { harnessInstructions } from "./modules/settings/domain/harness-instructions";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../shared/db/open";
-import { readDesignRecord } from "../shared/db/design-reader";
 import type { Environment } from "../shared/env";
 import type { Logger } from "../shared/log";
 import { agentScriptSchema } from "../shared/agent-script";
-import { createGhRunner, type GhRunner } from "../shared/gh/gh-runner";
+import { createGhRunner } from "../shared/gh/gh-runner";
 import { ConversationRuntime } from "./modules/conversation/usecase/runtime";
 import { switchWorkspace } from "./modules/conversation/usecase/switch-workspace";
 import { restoreWorktree } from "./modules/conversation/usecase/restore-worktree";
@@ -94,14 +83,8 @@ import { ChangeFeed } from "./modules/conversation/adapter/change-feed";
 import { createIpcRoutes, type IpcExtensions } from "./modules/conversation/adapter/ipc-routes";
 import { reserveRunnerSocket } from "./modules/conversation/adapter/ipc-socket";
 import type { Clock } from "./modules/conversation/domain/clock";
-import { createIssueOperations } from "./modules/flow/adapter/issue-ops-dependencies";
-import { createIssueDataUnitOfWork } from "../server/modules/issue/adapter/issue-repository";
-import { registerIssueTools } from "./modules/issue/adapter/app-tools";
-import type { IssueReportsPort } from "./modules/issue/domain/ports";
-import { createIssueOpsHandler } from "./modules/flow/adapter/issue-ops-handler";
 import { registerAskTool } from "./modules/recap/adapter/ask-tool";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
-import { createAutoCloseStore } from "./modules/conversation/adapter/auto-close-store";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
 import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
 import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
@@ -116,12 +99,11 @@ export async function startRunnerApp(options: {
   uuid?: () => string;
   children?: ChildProcesses;
   ipc?: IpcExtensions;
-  issueReports?: IssueReportsPort;
   titleAgent?: Pick<AgentPort, "complete">;
   timelineRelay?: string;
   dshReminderRelay?: string;
   appBin?: string;
-  git?: (gh: GhRunner) => RunnerGitPorts;
+  git?: () => RunnerGitPorts;
   harnessGit?: HarnessGit;
   lessonGroupSize?: number;
 }) {
@@ -130,7 +112,6 @@ export async function startRunnerApp(options: {
   try {
     const clock = options.clock ?? systemClock;
     const changes = new ChangeFeed(clock);
-    const terminalCleanup = createImplementationTerminalCleanup(changes, systemClock, randomUUID);
     const children =
       options.children ?? new ChildProcesses(env.directories.state, {}, options.appBin);
     const stoppedChildren = await children.cleanup();
@@ -180,7 +161,6 @@ export async function startRunnerApp(options: {
             component: "runner.agent",
             message,
             conversation_id: context.conversationId,
-            ...(context.issueId === null ? {} : { issue_id: context.issueId }),
             error,
           }),
       );
@@ -211,7 +191,6 @@ export async function startRunnerApp(options: {
             component: "runner.agent",
             message,
             ...(context ? { conversation_id: context.conversationId } : {}),
-            ...(context?.issueId ? { issue_id: context.issueId } : {}),
             error,
           }),
       });
@@ -237,20 +216,11 @@ export async function startRunnerApp(options: {
             component: "runner.agent",
             message,
             ...(context ? { conversation_id: context.conversationId } : {}),
-            ...(context?.issueId ? { issue_id: context.issueId } : {}),
           }),
       });
       const router: AgentRouter = new AgentRouter(claude, codex, clock, dsh, dshPath);
       return router;
     }
-    const flowRepo = createStageRepository(database, () => clock.now());
-    const allows = createFlowGate({
-      globallyPaused: () => flowRepo.globallyPaused(),
-      settings: (id) => {
-        const project = flowRepo.project(id);
-        return project?.removedAt === null ? project : undefined;
-      },
-    });
     const imageFiles = createImageFiles(env.directories.data);
     const commands = new CommandCache();
     const harnessGitStop = new AbortController();
@@ -291,13 +261,6 @@ export async function startRunnerApp(options: {
       }
     };
     const runtime: ConversationRuntime = new ConversationRuntime({
-      canResume: (conversation) =>
-        Promise.resolve(
-          (conversation.kind === "triage" ||
-            conversation.kind === "design" ||
-            conversation.kind === "impl") &&
-            allows(conversation.projectId, conversation.kind),
-        ),
       store,
       agent,
       images: imageFiles,
@@ -305,7 +268,6 @@ export async function startRunnerApp(options: {
       clock,
       commands,
       harness: { borrow: borrowHarness, samePath: sameRealPath },
-      autoClose: createAutoCloseStore(database.db, store),
       id: ulid,
       uuid: options.uuid ?? randomUUID,
       log: (context, message, error) =>
@@ -314,7 +276,6 @@ export async function startRunnerApp(options: {
           component: "runner.agent",
           message,
           conversation_id: context.conversationId,
-          ...(context.issueId === null ? {} : { issue_id: context.issueId }),
           ...(error === undefined ? {} : { error }),
         }),
       warn: (context, message, error) =>
@@ -323,12 +284,10 @@ export async function startRunnerApp(options: {
           component: "runner.agent",
           message,
           conversation_id: context.conversationId,
-          ...(context.issueId === null ? {} : { issue_id: context.issueId }),
           error,
         }),
       usageWindowsChanged: (windows) => changes.publish({ kind: "usage_windows", windows }),
       notice: (conversationId, message, level) => {
-        const issueId = runtime.store.get(conversationId)?.issueId;
         changes.publish({
           kind: "notice",
           level,
@@ -339,7 +298,6 @@ export async function startRunnerApp(options: {
           level,
           component: "runner.agent",
           conversation_id: conversationId,
-          ...(issueId ? { issue_id: issueId } : {}),
           message,
         });
       },
@@ -376,8 +334,6 @@ export async function startRunnerApp(options: {
       log: lessonLog,
       propose: (targets, round, step, review) =>
         proposals?.propose(targets, round, step, review) ?? Promise.resolve(null),
-      criteria: (round, step) => proposals?.criteria(round, step) ?? Promise.resolve(null),
-      watch: (round, step) => proposals?.watch(round, step) ?? Promise.resolve(null),
       groupSize: options.lessonGroupSize,
     });
     const taskCategories = createTaskCategoryClassifier({
@@ -404,7 +360,6 @@ export async function startRunnerApp(options: {
           error,
         }),
     });
-    runtime.runOptions.registerInstructions((_conversation, current) => issueInstructions(current));
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
@@ -413,8 +368,7 @@ export async function startRunnerApp(options: {
       harnessInstructions(current, agent),
     );
     runtime.subscribe((signal) => {
-      if (signal.type === "autoClosed" || signal.type === "conversationClosed")
-        lessons.conversationClosed(signal.conversationId);
+      if (signal.type === "conversationClosed") lessons.conversationClosed(signal.conversationId);
       if (
         signal.type === "turnEnded" ||
         signal.type === "stopped" ||
@@ -430,32 +384,6 @@ export async function startRunnerApp(options: {
           conversation_id: signal.conversationId,
           parts: signal.parts,
         });
-      if (signal.type === "autoClosed") {
-        const id = signal.conversationId;
-        changes.publish({
-          kind: "conversation_auto_closed",
-          conversation_id: id,
-          closed_at: signal.closed.closedAt,
-        });
-        changes.publish({
-          kind: "conversation",
-          conversation_id: id,
-          seq: signal.closed.seq,
-          type: "auto_closed",
-          run_state: signal.closed.runState,
-          project_id: signal.closed.projectId,
-          issue_id: signal.closed.issueId,
-        });
-        void runtime.releaseAutoClosed(id, signal.closed.threads).catch((error: unknown) =>
-          log({
-            level: "warn",
-            component: "runner.agent",
-            conversation_id: id,
-            message: "自動で閉じた会話の実行を手放せませんでした。",
-            error,
-          }),
-        );
-      }
       if (signal.type === "inputRecorded") titles.recorded(signal.conversationId, signal.seq);
       if (signal.type === "delta") changes.delta(signal.conversationId, signal.text);
       if (signal.type === "outputTokens")
@@ -469,7 +397,6 @@ export async function startRunnerApp(options: {
           type: signal.event.type,
           run_state: conversation.runState,
           project_id: conversation.projectId,
-          issue_id: conversation.issueId,
         });
       }
       if (
@@ -489,15 +416,12 @@ export async function startRunnerApp(options: {
           level: signal.reason === "restarted" ? "info" : "warn",
           component: signal.reason === "restarted" ? "runner.recovery" : "runner.agent",
           conversation_id: signal.conversationId,
-          ...(runtime.store.get(signal.conversationId)?.issueId
-            ? { issue_id: runtime.store.get(signal.conversationId)?.issueId ?? undefined }
-            : {}),
           message: `会話が止まりました: ${signal.reason}`,
           ...(signal.reason === "api_error" && signal.detail ? { error: signal.detail } : {}),
         });
     });
     const gh = createGhRunner(env.ghScript);
-    const git = options.git?.(gh) ?? createRunnerGitPorts(gh);
+    const git = options.git?.() ?? createRunnerGitPorts();
     const improvementGit =
       git.improvement ??
       createImprovementGit({
@@ -527,20 +451,6 @@ export async function startRunnerApp(options: {
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       refreshHarness: () => harness.refresh(),
       regenerate: (row, note) => proposals!.regenerate(row, note),
-      createIssue: (projectId, row, within) =>
-        issueOps
-          .createForImprovement(
-            projectId,
-            row.id,
-            {
-              title: row.title,
-              body: row.issueBody ?? "",
-              kind: row.issueKind ?? "enhancement",
-            },
-            within,
-          )
-          .map(({ number }) => ({ number }))
-          .mapErr((error) => error.message),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
     });
@@ -567,78 +477,6 @@ export async function startRunnerApp(options: {
           }),
       }),
     );
-    let scheduleFlow: ((id: string) => void) | undefined;
-    const notices = {
-      completed: (id: string) => lessons.issueCompleted(id),
-      publish: (notice: IssueNotice) => {
-        changes.publish(notice);
-        scheduleFlow?.(notice.project_id);
-      },
-    };
-    const design = createDesignFlow(
-      database,
-      runtime,
-      gh,
-      {
-        clock: { now: () => clock.now(), id: ulid },
-        notices,
-        allowPrInstruction: (projectId) => allows(projectId, "design"),
-        alert: (issue_id, message) => {
-          const conversation = readDesignRecord(database.db, issue_id)?.conversation;
-          changes.publish({
-            kind: "notice",
-            level: "error",
-            issue_id,
-            ...(conversation ? { conversation_id: conversation.id } : {}),
-            message,
-          });
-        },
-        log: (error) =>
-          log({
-            level: "error",
-            component: "runner.design",
-            message: "設計の反映に失敗しました。",
-            error,
-          }),
-      },
-      git,
-    );
-    const flow = createStageFlow(
-      database,
-      flowRepo,
-      runtime,
-      design,
-      allows,
-      notices,
-      log,
-      gh,
-      terminalCleanup,
-      git.implementation,
-    );
-    scheduleFlow = flow.schedule;
-    const checkStop = async (stop: ReturnType<typeof runtime.prepareStop>) => {
-      const result = await stop();
-      if (result.isErr() && result.error.code !== "conflict") throw new Error(result.error.message);
-    };
-    const issueOps = createIssueOperations(
-      database,
-      { now: () => clock.now(), id: ulid },
-      notices,
-      {
-        stop: (id, cause) =>
-          checkStop(() => runtime.stop(id, undefined, undefined, undefined, cause)),
-        prepareStop: (id, cause) => {
-          const stop = runtime.prepareStop(id, cause);
-          return () => checkStop(stop);
-        },
-      },
-      (id) => design.hasWorktree(id),
-    );
-    registerIssueTools(runtime.tools, {
-      data: createIssueDataUnitOfWork(database.db),
-      flow: issueOps,
-      reports: options.issueReports ?? flow.reports,
-    });
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
     const pullRequests = createWatchPullRequests({
       store: pullRequestStore,
@@ -669,7 +507,6 @@ export async function startRunnerApp(options: {
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
     harness.start();
-    await flow.recoverBeforeConversations();
     recover(runtime);
     void pullRequests
       .recoverAfterMigration(async (conversationIds) => {
@@ -695,7 +532,7 @@ export async function startRunnerApp(options: {
     const cliImports = new CliSessionImports({
       store,
       histories,
-      git: createWorktreeGit(createGitCli(), gh),
+      git: createWorktreeGit(createGitCli()),
       directoryIdentity: physicalDirectory,
       directoryBirthtime,
       registrationBirthtime: worktreeRegistrationBirthtime,
@@ -746,46 +583,21 @@ export async function startRunnerApp(options: {
           manual: () => lessons.manual(),
         }),
         ...options.ipc,
-        flow: createIssueOpsHandler(
-          issueOps,
-          (id, stop) =>
-            design.finishWithdrawal(id, stop, (withdrawalSeq) =>
-              flow.finishWithdrawal(id, withdrawalSeq),
-            ),
-          () => clock.now(),
-        )
-          .route(
-            "/",
-            createDesignIpc(design, () => clock.now()),
-          )
-          .route("/", createFlowNotifyHandler(flow.notify))
-          .route("/", terminalCleanup.app),
-        allowMerge: createRunnerAllowMerge(database.db, runtime, {
-          publish: (notice) => changes.publish(notice),
-        }),
       },
     );
     timelineMcp?.register(routes);
-    socket.activate(routes, changes, () => {
-      terminalCleanup.reconnected();
-      flow.notify({});
-    });
-    flow.recover();
+    socket.activate(routes, changes);
     return {
       runtime,
       changes,
       gh,
-      design,
       harness,
       lessons,
       taskCategories,
       improvements: improvementOps,
       shutdown: async () => {
         socket.stopAccepting();
-        terminalCleanup.stop();
         pullRequests.stop();
-        await flow.stop();
-        await design.drain();
         improvementStop.abort();
         await Promise.all([
           runtime.shutdown(),

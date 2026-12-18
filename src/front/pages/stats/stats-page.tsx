@@ -32,7 +32,6 @@ export type StatsStore = {
 
 const loadingText = "集計しています…";
 const unlistedProject = "登録の見つからないプロジェクト";
-const kindNames = { chat: "開発者の会話", triage: "精査", design: "設計", impl: "実装" } as const;
 const pad = (value: number) => String(value).padStart(2, "0");
 const date = (at: number) => {
   const day = new Date(at);
@@ -96,14 +95,6 @@ function fieldSpecs(
         ...unlisted,
       ],
       conditions.project ?? "",
-    ),
-    single(
-      "会話",
-      [
-        { value: "", label: "すべて" },
-        ...Object.entries(kindNames).map(([value, label]) => ({ value, label })),
-      ],
-      conditions.kind ?? "",
     ),
   ];
 }
@@ -537,7 +528,7 @@ export function StatsPage({
               ? { ...conditions, days: Number(value) as StatsConditions["days"] }
               : effect.field === 3
                 ? { ...conditions, project: value || null }
-                : { ...conditions, kind: (value || null) as StatsConditions["kind"] },
+                : conditions,
         );
       }
     }

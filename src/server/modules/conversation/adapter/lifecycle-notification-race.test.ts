@@ -7,7 +7,6 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
 import { createApp } from "../../../app";
 import { incomingWith } from "../../identity/test-support";
 import type {
@@ -98,10 +97,6 @@ async function fixture(notificationPush: NotificationPush) {
     projects: createProjectDependencies(runtime.getDatabase, {
       runner: runtime.getRunnerLink,
       home,
-      gh: new ScriptedGh({
-        responses: [],
-        fallback: { stdout: "", stderr: "unexpected gh", exit_code: 1 },
-      }),
       changed: (id) => hub.notice({ kind: "project", project_id: id }),
       notifications: {
         dismissProject: (id, at) => hub.projectRemoved(id, at),

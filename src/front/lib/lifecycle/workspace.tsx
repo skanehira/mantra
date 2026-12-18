@@ -8,11 +8,7 @@ import type {
 } from "../../buffer/controller";
 import type { RightView } from "../../buffer/right-window";
 import { createCloseConfirmModal } from "../../components/lifecycle/CloseConfirmModal";
-import {
-  ConversationList,
-  listTitle,
-  issueDelete,
-} from "../../components/lifecycle/ConversationList";
+import { ConversationList, listTitle } from "../../components/lifecycle/ConversationList";
 import { SearchResults, searchTitle } from "../../components/lifecycle/SearchResults";
 import { ThreadPreview, threadView } from "../../components/lifecycle/ThreadPreview";
 import type { LifecycleClock, LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
@@ -283,13 +279,6 @@ export function createLifecycleWorkspace({
   const openClose = () => {
     const route = parseRoute(controller.options.url ?? "/");
     const conversation = route.id ? lookup(route.id) : undefined;
-    if (
-      route.kind === "issue" ||
-      (route.kind === "conversation" && conversation?.kind === "issue")
-    ) {
-      controller.notify("締めくくれるのは会話です。" + issueDelete(controller), "error");
-      return;
-    }
     if (route.kind === "conversation" && !route.view && conversation?.kind === "chat") {
       closing.open(conversation.id, conversation.title, conversation.projectId);
       return;
@@ -318,7 +307,7 @@ export function createLifecycleWorkspace({
           label: "会話を締めくくる",
           group: "開く・戻る",
           where: "会話",
-          views: ["conversation", "issue"],
+          views: ["conversation"],
           run: openClose,
         }),
         controller.actions.register({

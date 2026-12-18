@@ -1,170 +1,181 @@
 import { lastActionInTurn, toolTarget } from "../../../../shared/activity/last-action";
 import { decideConversationStage, objectOf, resolveStage } from "../../../../shared/activity/stage";
 import {
+  isCountedPullRequest,
   farthestPullRequest,
   pullRequestStageLine,
 } from "../../../../shared/pull-request/pr-stage";
-import type { InboxRow } from "../../../../shared/inbox/schema";
-import type { InboxConversation, InboxDependencies, InboxIssue } from "../domain/ports";
+import type { CardSign, InboxCard, InboxRow } from "../../../../shared/inbox/schema";
+import type { InboxConversation, InboxDependencies } from "../domain/ports";
 import type { ProjectRelations } from "../domain/project-relations";
 import {
-  assignedConversation,
   childThreads,
   conversationFacts,
-  issueActiveState,
-  issueLastActivity,
   lastActivity,
   threadAnswerCount,
   unreadConversation,
 } from "../domain/conversation";
+import { boardPlacement, urgentStage, type CardPlacement } from "../domain/board";
 import {
   conversationSection,
-  issueSection,
   refineSectionWithPullRequest,
   threadNeedsDecision,
 } from "../domain/section";
-import { statusText, type StatusContext } from "../domain/status-text";
+import { statusText, threadAnswersPrefix, type StatusContext } from "../domain/status-text";
 
-export function refreshRow(
+export type EvaluatedConversation = {
+  cardPlacement: CardPlacement | null;
+  row: InboxRow | null;
+  card: InboxCard | null;
+};
+
+export function evaluateConversation(
   relations: ProjectRelations,
-  target: InboxConversation | InboxIssue,
+  conversation: InboxConversation,
   deps: InboxDependencies,
-  flowPaused: boolean,
-): InboxRow | null {
+): EvaluatedConversation {
   const { project } = relations;
-  const issue = "state" in target ? target : null;
-  const conversation =
-    issue === null ? (target as InboxConversation) : assignedConversation(issue, relations);
   const threads = childThreads(conversation, relations);
   const attention = threads.find((t) => threadNeedsDecision(conversationFacts(t)));
-  const decidedStage =
-    conversation === null
-      ? null
-      : decideConversationStage({
-          conversation: {
-            kind: conversation.kind,
-            stage: conversation.stage,
-            stageChangedAt: conversation.stageChangedAt,
-            closedAt: conversation.closedAt,
-          },
-          pullRequests: conversation.pullRequests,
-          stageEvents: conversation.stageEvents,
-        });
-  const basePlacement =
-    issue === null
-      ? conversationSection(conversationFacts(target as InboxConversation), attention !== undefined)
-      : issueSection(
-          issue.state,
-          issue.stopReason,
-          conversation === null ? null : conversationFacts(conversation),
-          attention !== undefined,
-        );
-  const placement =
-    issue === null && conversation !== null && decidedStage !== null
-      ? refineSectionWithPullRequest(basePlacement, {
-          stage: decidedStage.stage,
-          farthest: farthestStage(conversation),
-        })
-      : basePlacement;
-  if (placement === null) return null;
-  const threadAnswers = threadAnswerCount(conversation, relations);
-  const context = conversation === null ? {} : conversationStatus(conversation, deps);
-  const stopped = issue?.events.findLast(
-    (e) => e.type === "state_changed" && objectOf(e.payload).to === "stopped",
-  );
-  const stage =
-    issue === null
-      ? null
-      : issue.state === "implementing"
-        ? "impl"
-        : issue.state === "triage"
-          ? "triage"
-          : "design";
-  const counted = (conversation?.pullRequests ?? []).filter(
-    (pr) => pr.state !== "closed" && pr.state !== "not_found",
-  );
-  const showPullRequests =
-    counted.length > 0 && (decidedStage?.stage === "pr" || decidedStage?.stage === "merged");
-  const pullRequestsLine = showPullRequests ? pullRequestStageLine(counted) : null;
-  const text = statusText(placement.reason, {
-    ...context,
-    stopped: issue?.state === "stopped",
-    ...(issue?.state === "stopped" ? { detail: stringOf(objectOf(stopped?.payload).detail) } : {}),
-    threadAnswers,
-    flowPaused: flowPaused || project.flowPaused,
-    stageExcluded: stage !== null && !project.autoStages.includes(stage),
-    pullRequests: pullRequestsLine,
-    thread:
-      attention === undefined
-        ? undefined
-        : statusText(
-            conversationSection(conversationFacts(attention), false)!.reason,
-            conversationStatus(attention, deps),
-          ),
+  const decided = decideConversationStage({
+    conversation: {
+      kind: conversation.kind,
+      stage: conversation.stage,
+      stageChangedAt: conversation.stageChangedAt,
+      closedAt: conversation.closedAt,
+    },
+    pullRequests: conversation.pullRequests,
+    stageEvents: conversation.stageEvents,
   });
+  const basePlacement =
+    conversation.closedAt !== null
+      ? null
+      : conversationSection(conversationFacts(conversation), attention !== undefined);
+  const placement = refineSectionWithPullRequest(basePlacement, {
+    stage: decided.stage,
+    farthest: farthestStage(conversation),
+  });
+  const closed = conversation.closedAt !== null;
+  const cardPlacement = boardPlacement(placement, {
+    category: decided.classification,
+    closed,
+  });
+  const counted = conversation.pullRequests.filter(isCountedPullRequest);
+  const showPullRequests = counted.length > 0 && (decided.stage === "pr" || closed);
+  const pullRequests = showPullRequests ? pullRequestStageLine(counted) : null;
+  const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
+  const threadAnswers = threadAnswerCount(conversation, relations);
+  const context = conversationStatus(conversation, deps);
+  const text =
+    placement === null
+      ? { status: "", notice: "" }
+      : statusText(placement.reason, {
+          ...context,
+          threadAnswers,
+          pullRequests,
+          thread:
+            attention === undefined
+              ? undefined
+              : statusText(
+                  conversationSection(conversationFacts(attention), false)!.reason,
+                  conversationStatus(attention, deps),
+                ),
+        });
+  const unread =
+    placement !== null &&
+    placement.section !== "working" &&
+    (unreadConversation(conversation) || threadAnswers > 0);
+  const lastActivityAt = lastActivity(conversation, relations);
+  const mergedAt =
+    !closed && counted.length > 0 && counted.every((pr) => pr.state === "merged")
+      ? Math.max(...counted.map((pr) => pr.mergedAt ?? 0))
+      : null;
   let activity: InboxRow["activity"] = null;
-  const waiting = placement.reason === "background_waiting";
-  if ((placement.reason === "working" || waiting) && conversation !== null) {
+  const waiting = placement?.reason === "background_waiting";
+  if ((placement?.reason === "working" || waiting) && decided !== null) {
     const { turnStartedAt, ...action } = lastActionInTurn(conversation.events, conversation.cwd);
     activity = {
       ...resolveStage({
-        issueState: issue === null ? null : issueActiveState(issue),
-        events: issue?.events ?? [],
         turnStartedAt,
-        conversation:
-          issue === null && decidedStage !== null
-            ? {
-                stage: conversation.stage,
-                changedAt: conversation.stageChangedAt,
-                conversationStage: decidedStage,
-              }
-            : { stage: conversation.stage, changedAt: conversation.stageChangedAt },
+        conversation: {
+          stage: conversation.stage,
+          changedAt: conversation.stageChangedAt,
+          conversationStage: decided,
+        },
       }),
       ...action,
     };
   }
-  const id = target.id;
-  const kind = issue === null ? "conversation" : "issue";
-  return {
-    key: `${kind}:${id}`,
-    kind,
-    id,
-    project: { id: project.id, name: project.name },
-    title:
-      issue === null
-        ? `会話: ${conversation?.title || "(題名なし)"}`
-        : `#${issue.number} ${issue.title}`,
-    ...placement,
-    ...text,
-    unread:
-      placement.section !== "working" &&
-      conversation !== null &&
-      (unreadConversation(conversation) || threadAnswers > 0),
-    priority: issue?.priority ?? null,
-    lastActivityAt:
-      issue === null
-        ? lastActivity(target as InboxConversation, relations)
-        : issueLastActivity(issue, relations),
-    threadAnswers,
-    activity,
-    waitingAlive: waiting
-      ? (conversation?.backgroundWait?.tasks.some((task) => task.alive) ?? false)
-      : null,
-    mergedAt: null,
-    pullRequests: pullRequestsLine,
-    issue:
-      issue === null
-        ? null
-        : { number: issue.number, state: issue.state, stopReason: issue.stopReason },
-  };
+  const title = `会話: ${conversation.title || "(題名なし)"}`;
+  const row: InboxRow | null =
+    placement === null
+      ? null
+      : {
+          key: `conversation:${conversation.id}`,
+          id: conversation.id,
+          project: { id: project.id, name: project.name },
+          title,
+          section: placement.section,
+          reason: placement.reason,
+          ...text,
+          unread,
+          lastActivityAt,
+          threadAnswers,
+          activity,
+          pullRequests,
+          mergedAt,
+        };
+  let card: InboxCard | null = null;
+  if (cardPlacement !== null) {
+    const status =
+      row !== null
+        ? row.status.slice(threadAnswersPrefix(row.threadAnswers, row.reason).length)
+        : closedRemaining
+          ? "PR を残して閉じた会話"
+          : "";
+    card = {
+      key: `conversation:${conversation.id}`,
+      id: conversation.id,
+      project: { id: project.id, name: project.name },
+      title,
+      sign: cardPlacement.sign as CardSign,
+      section: placement?.section ?? null,
+      reason: placement?.reason ?? null,
+      status,
+      notice: row?.notice ?? "",
+      stage:
+        placement !== null && cardPlacement.column === "urgent" ? urgentStage(decided.stage) : null,
+      pullRequests,
+      unread,
+      lastActivityAt,
+      closedAt: closed ? conversation.closedAt : null,
+      mergedAt,
+      threadAnswers,
+      activity,
+      progress: null,
+      tree: null,
+    };
+  }
+  return { cardPlacement, row, card };
 }
+
+export function refreshRow(
+  relations: ProjectRelations,
+  conversation: InboxConversation,
+  deps: InboxDependencies,
+): InboxRow | null {
+  return evaluateConversation(relations, conversation, deps).row;
+}
+
 function farthestStage(c: InboxConversation) {
   const farthestPr = farthestPullRequest(c.pullRequests);
   return farthestPr === null || farthestPr.stage === "excluded" ? null : farthestPr.stage;
 }
+
 function stringOf(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
+
 function conversationStatus(c: InboxConversation, deps: InboxDependencies): StatusContext {
   const permission = objectOf(c.events.findLast((e) => e.type === "permission_request")?.payload);
   const stopped = objectOf(

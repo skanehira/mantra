@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { InboxCard, InboxResponse, ProjectsResponse } from "../../../shared/inbox/schema";
+import type { InboxResponse, ProjectsResponse } from "../../../shared/inbox/schema";
 import type { ClosingSummary } from "../../../shared/lifecycle";
 import { App, type ScreenLoader } from "../../App";
 import { createBrowserController } from "../../lib/browser";
@@ -47,28 +47,6 @@ const dialog = () => screen.queryByRole("dialog", { name: "会話を閉じます
 type Request = { method: string; path: string };
 type Data = { inbox: InboxResponse; projects: ProjectsResponse; project: InboxResponse };
 
-function issueCard(id: string, number: number, title: string, patch: Partial<InboxCard> = {}) {
-  return card({
-    key: `issue:${id}`,
-    kind: "issue",
-    id,
-    title: `#${number} ${title}`,
-    issue: { number, state: "triage", stopReason: null },
-    ...patch,
-  });
-}
-function closedCard(id: string, number: number, title: string, state: "done" | "withdrawn") {
-  return issueCard(id, number, title, {
-    sign: state,
-    section: null,
-    reason: null,
-    status: "",
-    stage: null,
-    unread: false,
-    closedAt: 60_000,
-    issue: { number, state, stopReason: null },
-  });
-}
 const c1 = card({ key: "conversation:c1", id: "c1", title: "会話: 予約 API の壁打ち" });
 const c2 = card({
   key: "conversation:c2",
@@ -78,9 +56,22 @@ const c2 = card({
   section: "instruction",
   reason: "turn_ended",
 });
+const closedConversation = (id: string, title: string) =>
+  card({
+    key: `conversation:${id}`,
+    id,
+    title: `会話: ${title}`,
+    sign: "done",
+    section: null,
+    reason: null,
+    status: "",
+    stage: null,
+    unread: false,
+    closedAt: 60_000,
+  });
 function initialData(): Data {
   return {
-    inbox: board({ urgent: [c1, c2, issueCard("i1", 42, "在庫の引き当て")] }),
+    inbox: board({ urgent: [c1, c2] }),
     projects: {
       homeTerminals: [],
       urgent: [],
@@ -88,21 +79,10 @@ function initialData(): Data {
         {
           id: "p",
           name: "shop-api",
-          flowPaused: false,
           counts: { decision: 0, instruction: 0, working: 0 },
           conversations: [
             { id: "c1", title: "予約 API の壁打ち", sign: "decision", unread: false },
             { id: "c2", title: "", sign: "instruction", unread: false },
-          ],
-          issues: [
-            {
-              id: "i1",
-              number: 42,
-              title: "在庫の引き当て",
-              state: "triage",
-              sign: "decision",
-              unread: false,
-            },
           ],
           terminals: [],
         },
@@ -110,14 +90,10 @@ function initialData(): Data {
     },
     project: board(
       {
-        urgent: [issueCard("i1", 42, "在庫の引き当て")],
         reply: [c1, { ...c2, title: "会話: (題名なし)" }],
-        done: [
-          closedCard("d1", 7, "済んだ件", "done"),
-          closedCard("w1", 8, "やめた件", "withdrawn"),
-        ],
+        done: [closedConversation("d1", "済んだ件"), closedConversation("w1", "やめた件")],
       },
-      { draft: true, totals: { done: 3 } },
+      { totals: { done: 3 } },
     ),
   };
 }
@@ -128,7 +104,6 @@ function snapshot(id: string): Snapshot {
       projectId: "p",
       projectName: "shop-api",
       kind: "chat",
-      issueId: null,
       apiProvider: null,
       agent: "claude",
       parentConversationId: null,
@@ -158,11 +133,6 @@ function removeConversation(data: Data, id: string) {
   removeCard(data, id);
   for (const project of data.projects.projects)
     project.conversations = project.conversations.filter((value) => value.id !== id);
-}
-function removeIssue(data: Data, id: string) {
-  removeCard(data, id);
-  for (const project of data.projects.projects)
-    project.issues = project.issues.filter((value) => value.id !== id);
 }
 
 const disposals: (() => void)[] = [];
@@ -195,10 +165,6 @@ function mount(
     if (method === "POST" && path.endsWith("/close")) {
       removeConversation(data, path.split("/")[3]);
       return Response.json({ closedAt: 100_000, worktree: null });
-    }
-    if (method === "POST" && path.endsWith("/withdraw")) {
-      removeIssue(data, path.split("/")[3]);
-      return Response.json({ stoppedDependents: [] });
     }
     if (path.includes("/events?")) return Response.json({ events: [], lastSeq: 0, hasMore: false });
     return Response.json(snapshot(path.split("/").at(-1)!));
@@ -233,10 +199,7 @@ function mount(
     () => socket,
     { inbox, lifecycle: { api: createLifecycleApi(fetcher), closing } },
   );
-  const rowActions = {
-    closeConversation: workspace.closeConversation,
-    withdraw: inboxApi.withdraw,
-  };
+  const rowActions = { closeConversation: workspace.closeConversation };
   const stops = [
     workspace.start(),
     registerBoardActions(browser.controller, ["inbox", "project"]),
@@ -536,7 +499,6 @@ it("ツリーの会話の行の dd で出たモーダルで y を押すと閉じ
     "▾",
     "shop-api",
     "会話: (題名なし)",
-    "?#42 在庫の引き当て",
     "統計",
     "設定",
     "ヘルプ",
@@ -608,72 +570,6 @@ it.each([
 );
 
 it.each([
-  ["一覧", inboxTitle, "#42 在庫の引き当て"],
-  ["ツリー", tree, "#42 在庫の引き当て"],
-])(
-  "（US-005）%s の issue の行で dd を押して y で答えると、取り下げて読み直し、その行を外す",
-  async (_place, region, line) => {
-    const app = mount("/");
-    await find(region, line);
-    const view = choose(region, line);
-    key(view, "d", "d");
-    expect(screen.getByLabelText("操作の確認").textContent).toBe(
-      "#42 在庫の引き当て を取り下げて閉じますか? (y / n)",
-    );
-    key(view, "y");
-    await waitFor(() =>
-      expect(lines(region).some((value) => value.includes("#42 在庫の引き当て"))).toBe(false),
-    );
-    expect(
-      app.requests.filter(({ method, path }) => method === "POST" && path.endsWith("/withdraw")),
-    ).toEqual([{ method: "POST", path: "/api/issues/i1/withdraw" }]);
-    expect(app.notify.mock.calls).toEqual([]);
-  },
-);
-
-it.each(["done", "withdrawn"] as const)(
-  "一覧の %s の issue の行で dd を押すと、取り下げの確認を出さずに閉じていることを知らせる",
-  async (state) => {
-    const data = initialData();
-    data.inbox = board({
-      urgent: [
-        issueCard("i1", 42, "在庫の引き当て", { issue: { number: 42, state, stopReason: null } }),
-      ],
-    });
-    const app = mount("/", data);
-    await find(inboxTitle, "#42 在庫の引き当て");
-    key(choose(inboxTitle, "#42 在庫の引き当て"), "d", "d");
-    expect(app.notify.mock.calls).toEqual([
-      ["#42 は閉じています。スレッドに答えるか、スレッドを終えると一覧から外れます", "error"],
-    ]);
-    expect(app.controller.snapshot().confirmation).toBeNull();
-  },
-);
-
-it.each([
-  ["#7 済んだ件", 7],
-  ["#8 やめた件", 8],
-] as const)(
-  "プロジェクトの画面の残した worktree の無い完了と取り下げのカード %s で dd を押すと、確認を出さずに残した worktree が無いことを知らせる",
-  async (text, number) => {
-    const app = mount("/projects/p");
-    await find(projectTitle, text);
-    key(choose(projectTitle, text), "d", "d");
-    expect({
-      confirmation: app.controller.snapshot().confirmation,
-      right: app.controller.right.current,
-      notices: app.notify.mock.calls,
-      url: location.pathname,
-    }).toEqual({
-      confirmation: null,
-      right: null,
-      notices: [[`#${number} に残した worktree はありません`, "info"]],
-      url: "/projects/p",
-    });
-  },
-);
-
-it.each([
   [
     "ツリー",
     "/",
@@ -689,7 +585,7 @@ it.each([
     "会話: 予約 API の壁打ち",
   ],
 ])(
-  "%s の会話と issue 以外の行の dd では何も起きず、会話の行の dd ではその会話を閉じる",
+  "%s の会話以外の行の dd では何も起きず、会話の行の dd ではその会話を閉じる",
   async (_place, url, region, rows, conversation) => {
     const app = mount(url);
     await find(region, conversation);

@@ -65,7 +65,6 @@ export async function start(
     cwd: string;
     title: string;
     message?: string;
-    issueId?: string | null;
     worktreeId?: string | null;
     removedWorktreeId?: string | null;
     parentConversationId?: string | null;
@@ -86,7 +85,6 @@ export async function start(
     id,
     projectId: input.projectId,
     kind: input.kind,
-    issueId: input.issueId ?? null,
     parentConversationId: input.parentConversationId ?? null,
     title: input.title,
     agent: source.agent,

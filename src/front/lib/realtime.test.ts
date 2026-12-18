@@ -175,7 +175,7 @@ it.each<ServerMessage>([
     topic: "inbox",
     seq: 90,
     type: "changed",
-    payload: { conversation_ids: ["a"], issue_ids: ["i"], project_ids: ["p"] },
+    payload: { conversation_ids: ["a"], project_ids: ["p"] },
   },
   {
     topic: "app",

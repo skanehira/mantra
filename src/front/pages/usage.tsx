@@ -101,15 +101,12 @@ export function UsagePage({
         lines.push(row(agent + ":" + entry.purpose, "    " + purposeNames[entry.purpose], entry));
     }
   }
-  lines.push({ kind: "heading", text: "プロジェクトと issue ごとの利用量" });
+  lines.push({ kind: "heading", text: "プロジェクトと会話ごとの利用量" });
   if (projects.length === 0) lines.push({ kind: "note", text: "直近 7 日に AI は動いていません" });
   for (const project of projects) {
     lines.push(row(project.projectId, project.name, project.total, true));
-    for (const issue of project.issues)
-      lines.push(row(issue.issueId, `  #${issue.number} ${issue.title}`, issue));
-    lines.push(
-      row(project.projectId + ":without-issue", "  issue の無い会話", project.withoutIssue),
-    );
+    for (const conversation of project.conversations)
+      lines.push(row(conversation.conversationId, `  ${conversation.title}`, conversation));
   }
   lines.push(
     {
@@ -121,7 +118,7 @@ export function UsagePage({
       text: "Codex と DeepSeek Harness は料金を知らせないので、料金の目安を「—」で示します",
     },
     { kind: "note", text: "サブエージェントの料金は、会話の料金に含まれます" },
-    { kind: "note", text: "プロジェクトと issue ごとの利用量は、アプリの AI 呼び出しを含みません" },
+    { kind: "note", text: "プロジェクトと会話ごとの利用量は、アプリの AI 呼び出しを含みません" },
     {
       kind: "note",
       text: "タスクの分類・改善案など、会話に結びつかない呼び出しは「すべて」の表示でだけ数えます",

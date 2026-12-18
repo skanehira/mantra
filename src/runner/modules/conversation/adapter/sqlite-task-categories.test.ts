@@ -33,7 +33,7 @@ beforeEach(() => {
     .run();
   database.db
     .insert(conversations)
-    .values({ id: "c1", projectId: "p", kind: "impl", cwd: home })
+    .values({ id: "c1", projectId: "p", kind: "chat", cwd: home })
     .run();
 });
 afterEach(() => {
@@ -109,7 +109,7 @@ it("分類の無い完了したタスクを、起動のときと 10 分ごとに
       purpose: "task_category",
       title: "タスクの分類を振り分ける",
       system: taskCategorySystem,
-      prompt: taskCategoryPrompt([{ number: 1, title, parentTitle: null, kind: "impl" }]),
+      prompt: taskCategoryPrompt([{ number: 1, title, parentTitle: null, kind: "chat" }]),
     })),
   });
 });

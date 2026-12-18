@@ -9,31 +9,35 @@ import type {
   WorktreeSnapshot,
 } from "../domain/worktree-ports";
 
+export function mergedPrHeadsAt(snapshot: WorktreeSnapshot, path: string): string[] {
+  return [
+    ...new Set(
+      snapshot.conversations
+        .filter((conversation) => conversation.cwd === path)
+        .flatMap((conversation) => conversation.mergedPrHeads),
+    ),
+  ];
+}
+
 export async function describeWorktree(
   snapshot: WorktreeSnapshot,
   entry: GitWorktree,
   record: WorktreeRecord | null,
   deps: WorktreeDependencies,
 ) {
-  const status = await deps.git.status(snapshot.project, entry);
+  const mergedPrHeads = mergedPrHeadsAt(snapshot, entry.path);
+  const status = await deps.git.status(snapshot.project, entry, mergedPrHeads);
   if (status.isErr()) return err(status.error);
-  const issue = snapshot.issues.find((issue) => issue.id === record?.issueId) ?? null;
   const conversations = snapshot.conversations.filter(
     (conversation) => conversation.cwd === entry.path,
   );
-  const mergedPrHeads =
-    issue && status.value.unpushedCount > 0
-      ? await deps.git.mergedPrHeads(snapshot.project.path, issue.prUrls)
-      : [];
   const safetyInput = {
     main: entry.path === snapshot.project.path,
-    origin: record?.origin ?? ("user" as const),
-    issue,
     conversations,
     locked: entry.locked,
-    ...status.value,
-    head: status.value.head,
-    mergedPrHeads,
+    uncommittedCount: status.value.uncommittedCount,
+    uncommittedSample: status.value.uncommittedSample,
+    unpushedCount: status.value.unpushedCount,
   };
   const safety = worktreeSafety(safetyInput);
   const item: WorktreeItem = {
@@ -42,26 +46,23 @@ export async function describeWorktree(
     path: entry.path,
     branch: status.value.branch,
     origin: safetyInput.main ? "main" : record!.origin,
-    issue: issue
-      ? { id: issue.id, number: issue.number, title: issue.title, state: issue.state }
-      : null,
     conversations: conversations
       .filter((conversation) => conversation.closedAt === null)
       .map(({ id, title, runState }) => ({ id, title, runState })),
     uncommittedCount: status.value.uncommittedCount,
     uncommittedSample: status.value.uncommittedSample,
-    unpushedCount: safety.unpushedCount,
+    unpushedCount: status.value.unpushedCount,
     locked: entry.locked,
     missing: status.value.missing,
     terminalId: status.value.missing
       ? null
       : (deps.terminals?.sessions.runningId(entry.path) ?? null),
   };
-  return ok({ item, safety, safetyInput });
+  return ok({ item, safety, safetyInput, mergedPrHeads, head: status.value.head });
 }
 
 export async function listWorktrees(projectId: string, deps: WorktreeDependencies) {
-  const snapshot = deps.repository.snapshot(projectId, "active-worktrees");
+  const snapshot = deps.repository.snapshot(projectId);
   if (snapshot.isErr()) return err(snapshot.error);
   const listed = await deps.git.list(snapshot.value.project.path);
   if (listed.isErr()) return err(listed.error);
@@ -73,8 +74,6 @@ export async function listWorktrees(projectId: string, deps: WorktreeDependencie
   for (const entry of entries) {
     let record = snapshot.value.worktrees.find((record) => record.path === entry.path) ?? null;
     if (entry.path !== snapshot.value.project.path && record === null) {
-      const name = basename(entry.path);
-      if (name.startsWith("issue-") || name.startsWith("design-")) continue;
       const discovered = deps.repository.discover({
         id: deps.id(),
         projectId,
@@ -82,7 +81,6 @@ export async function listWorktrees(projectId: string, deps: WorktreeDependencie
         branch: entry.branch ?? "",
         branchCreated: false,
         origin: "user",
-        issueId: null,
       });
       if (discovered.isErr()) return err(discovered.error);
       record = discovered.value;

@@ -264,7 +264,6 @@ describe("ヘルプとキーの設定", () => {
         "<Leader>sa",
         "<Leader>sq",
         "<Leader>sc",
-        "<Leader>sg",
       ]);
       expect(screen.queryByLabelText("操作の確認")).toBeNull();
     }
@@ -362,18 +361,6 @@ it("配信で開いたヘルプのプレフィックスと場面別のキーを�
   act(() => f.unregister());
 });
 
-it("画面を開く前から範囲選択による投稿と issue の表示切り替えのキーを調べられる", async () => {
-  const f = mountHelp();
-  await act(async () => {});
-  expect(
-    itemTexts(itemWindow("ヘルプ")).filter((row) => /  (stock.publish|view.next)  /.test(row)),
-  ).toEqual([
-    "Ctrl+l  次の表示  view.next  issue",
-    "Space s g  PR のレビューコメントを GitHub に投稿する  stock.publish  ストックの一覧",
-  ]);
-  act(() => f.unregister());
-});
-
 it("設定で初期化の確認中に別の端末で変更したら、初期化をやり直すまで最新のキーを保持する", async () => {
   const f = mountHelp();
   await act(async () => {
@@ -466,8 +453,8 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
     "<Space>",
   ).filter((line) => line.cols?.[2] === "item.delete" || line.cols?.[2] === "field.increment");
   expect(rows.map((row) => [row.cols?.[0], row.cols?.[3]])).toEqual([
-    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル・設計・差分"],
-    ["k", "会話・ボード・通知・worktree・ストック・ファイル・設計・差分"],
+    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル"],
+    ["k", "会話・ボード・通知・worktree・ストック・ファイル"],
     ["Ctrl+a", "設定と部品のウィンドウの値の欄"],
     ["/", "部品のウィンドウの値の欄"],
   ]);

@@ -28,22 +28,18 @@ const projects: ProjectsResponse = {
     {
       id: "p",
       name: "shop-api",
-      flowPaused: false,
       counts,
       conversations: [
         { id: "c1", title: "最初の会話", sign: "working", unread: false },
         { id: "c2", title: "別の会話", sign: "working", unread: false },
       ],
-      issues: [],
       terminals: [],
     },
     {
       id: "q",
       name: "docs-site",
-      flowPaused: false,
       counts,
       conversations: [],
-      issues: [],
       terminals: [],
     },
   ],

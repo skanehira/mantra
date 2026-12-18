@@ -23,7 +23,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
       projectId: "p1",
       projectName: project,
       kind: "chat",
-      issueId: null,
       apiProvider: null,
       agent: "claude",
       parentConversationId: null,
@@ -96,9 +95,7 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
       if (path === "/api/projects")
         return route.fulfill({
           json: {
-            projects: [
-              { id: "p1", name: project, flowPaused: false, conversations: [], issues: [] },
-            ],
+            projects: [{ id: "p1", name: project, conversations: [] }],
           },
         });
       if (path === "/api/projects/p1/conversations")
@@ -115,7 +112,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
                 threads: [],
               },
             ],
-            issueThreads: [],
           },
         });
       if (path === "/api/conversations/c1/closing-summary") return route.fulfill({ json: summary });
@@ -161,15 +157,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
           json: {
             results: [
               { ...thread, type: "conversation", kind: "thread", projectId: "p1", parentId: "c1" },
-              {
-                type: "issue",
-                id: "i1",
-                projectId: "p1",
-                number: 42,
-                title: "在庫の引き当てを追加する",
-                state: "triage",
-                lastActivityAt: now - 160_000,
-              },
             ],
             truncated: false,
           },
@@ -212,9 +199,9 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   const command = page.getByRole("textbox", { name: "コマンド", exact: true });
   await command.fill("find 在庫");
   await command.press("Enter");
-  const results = page.getByRole("region", { name: "issue と会話を検索", exact: true });
+  const results = page.getByRole("region", { name: "会話を検索", exact: true });
   await expect(results.getByText(threadTitle, { exact: false })).toBeVisible();
-  await capture(page, "スレッドと issue が並ぶ検索結果");
+  await capture(page, "スレッドが並ぶ検索結果");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/conversations/c1?thread=t1");
   const threadRegion = page.getByRole("region", { name: "スレッド: " + threadTitle });

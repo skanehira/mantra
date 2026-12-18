@@ -14,7 +14,6 @@ export type WorktreeProject = {
   id: string;
   path: string;
   defaultBranch: string;
-  usesGithub: boolean;
 };
 export type WorktreeRecord = {
   id: string;
@@ -22,8 +21,7 @@ export type WorktreeRecord = {
   path: string;
   branch: string;
   branchCreated: boolean;
-  origin: "user" | "flow";
-  issueId: string | null;
+  origin: "user";
   removedAt?: number | null;
   keepAfterConversation?: boolean;
 };
@@ -32,27 +30,19 @@ export type WorktreeConversation = WorktreeItem["conversations"][number] & {
   closedAt: number | null;
   parentId: string | null;
   liveBackground: boolean;
+  mergedPrHeads: string[];
 };
 export type ConversationWorkspace = {
   worktreeId: string | null;
   liveBackground: boolean;
 };
-export type WorktreeIssue = NonNullable<WorktreeItem["issue"]> & {
-  prUrls: string[];
-  submittedDesignHead: string | null;
-  reflectedDesignHead: string | null;
-};
 export type WorktreeSnapshot = {
   project: WorktreeProject;
   worktrees: WorktreeRecord[];
   conversations: WorktreeConversation[];
-  issues: WorktreeIssue[];
 };
 export interface WorktreeRepositoryPort {
-  snapshot(
-    projectId: string,
-    issueScope?: "active-worktrees",
-  ): Result<WorktreeSnapshot, WorktreeError>;
+  snapshot(projectId: string): Result<WorktreeSnapshot, WorktreeError>;
   find(id: string, includeRemoved?: boolean): Result<WorktreeRecord, WorktreeError>;
   conversationWorkspace(id: string): Result<ConversationWorkspace | null, WorktreeError>;
   discover(record: WorktreeRecord): Result<WorktreeRecord, WorktreeError>;
@@ -83,6 +73,7 @@ export interface WorktreeGitPort {
   status(
     project: WorktreeProject,
     worktree: GitWorktree,
+    mergedPrHeads: string[],
   ): Promise<Result<WorktreeStatus, WorktreeError>>;
   exists(path: string): Promise<Result<boolean, WorktreeError>>;
   branchExists(cwd: string, branch: string): Promise<Result<boolean, WorktreeError>>;
@@ -98,14 +89,17 @@ export interface WorktreeGitPort {
   ): Promise<Result<void, WorktreeError>>;
   remove(cwd: string, path: string): Promise<Result<void, WorktreeError>>;
   branchTip(cwd: string, branch: string): Promise<Result<string | null, WorktreeError>>;
-  unpushedAt(project: WorktreeProject, tip: string): Promise<Result<number, WorktreeError>>;
+  unpushedAt(
+    project: WorktreeProject,
+    tip: string,
+    mergedPrHeads?: string[],
+  ): Promise<Result<number, WorktreeError>>;
   deleteBranch(
     cwd: string,
     branch: string,
     tip: string,
   ): Promise<Result<void, { changed: boolean; message: string }>>;
   prune(cwd: string): Promise<Result<void, WorktreeError>>;
-  keepDesignHead(cwd: string, issueId: string, head: string): Promise<Result<void, WorktreeError>>;
   protect(
     project: WorktreeProject,
     current: { path: string; head: string; branch: string | null } | null,
@@ -113,7 +107,6 @@ export interface WorktreeGitPort {
   ): Promise<
     Result<{ release(): Promise<void>; files?: { path: string; key: string }[] }, WorktreeError>
   >;
-  mergedPrHeads(cwd: string, urls: string[]): Promise<string[]>;
   commonDir(cwd: string): Promise<Result<string, WorktreeError>>;
 }
 export interface WorktreeUnitOfWorkPort {

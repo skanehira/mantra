@@ -7,12 +7,11 @@ import { WorkingMark, type MotionPreference, type Schedule } from "../working-li
 import type { BoardColumnView, BoardItem } from "./Board";
 
 export const columnLabels: Record<ColumnName, string> = {
-  draft: "下書き",
   urgent: "要対応",
   reply: "応答",
-  prepare: "精査・設計",
-  waiting: "実装待ち",
-  implementing: "実装中",
+  design: "設計",
+  implement: "実装",
+  pr: "PR",
   done: "完了",
 };
 export const signMarks: Record<Exclude<CardSign, "working">, string> = {
@@ -20,8 +19,6 @@ export const signMarks: Record<Exclude<CardSign, "working">, string> = {
   instruction: "›",
   waiting: "○",
   done: "✓",
-  withdrawn: "✕",
-  draft: "~",
 };
 export const signWords: Record<CardSign, string> = {
   decision: "判断待ち",
@@ -29,8 +26,6 @@ export const signWords: Record<CardSign, string> = {
   working: "作業中",
   waiting: "待ち",
   done: "完了",
-  withdrawn: "取り下げ",
-  draft: "下書き",
 };
 const signTones: Record<CardSign, { sign: string; well: string; text: string }> = {
   decision: {
@@ -50,14 +45,11 @@ const signTones: Record<CardSign, { sign: string; well: string; text: string }> 
   },
   waiting: { sign: "text-muted", well: "", text: "text-muted" },
   done: { sign: "text-done", well: "", text: "text-done" },
-  withdrawn: { sign: "text-muted", well: "", text: "text-muted" },
-  draft: { sign: "text-muted", well: "", text: "text-muted" },
 };
 const percent = (value: number) => `${value.toFixed(2)}%`;
 const footTones: Record<ImplementingWell["footTone"], string> = {
   tool: "font-mono text-[11.5px]",
   muted: "",
-  wait: "text-wait",
 };
 const clipStyle = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const;
 const clock = (now: number) => ({ now: () => now });
@@ -81,50 +73,55 @@ export type ImplementingWell = {
   sentence: string;
   progress: string | null;
   foot: string;
-  footTone: "tool" | "muted" | "wait";
+  footTone: "tool" | "muted";
 };
 
 export function implementingWell(card: InboxCard, now: number): ImplementingWell {
-  const busy = card.reason === "working" || card.reason === "background_waiting";
-  const stage = busy && card.activity ? stageText(card.activity, now) : null;
+  const stage = card.activity ? stageText(card.activity, now) : null;
   const startedAt = card.tree?.startedAt ?? null;
-  const prWaiting = card.sign === "waiting" && card.pullRequests !== null;
-  return {
-    sentence: busy
+  const sentence =
+    card.reason === "working" || card.reason === "background_waiting"
       ? (card.tree?.task ?? stage ?? card.status)
-      : prWaiting
-        ? (card.pullRequests ?? card.status)
-        : card.status,
+      : card.status;
+  const foot =
+    card.reason === "working"
+      ? (card.activity?.lastAction ?? "")
+      : card.reason === "background_waiting"
+        ? card.status
+        : "";
+  return {
+    sentence,
     progress:
       card.progress === null
         ? null
         : startedAt === null
           ? percent(card.progress)
           : `${percent(card.progress)} · ${formatStageElapsed(startedAt, clock(now))}`,
-    foot:
-      card.reason === "working"
-        ? card.pullRequests !== null
-          ? card.pullRequests
-          : (card.activity?.lastAction ?? "")
-        : card.reason === "background_waiting"
-          ? card.status
-          : "",
-    footTone: card.reason === "working" ? "tool" : card.waitingAlive === false ? "wait" : "muted",
+    foot,
+    footTone: card.reason === "working" ? "tool" : "muted",
   };
 }
 
 export function cardStatus(card: InboxCard, column: ColumnName, now: number): string {
-  const activity = card.reason === "working" ? card.activity : null;
+  const activity = card.activity;
   let status = card.status;
-  if (column === "done")
+  if (column === "implement") status = implementingWell(card, now).sentence;
+  else if (column === "done") {
+    if (card.sign === "working" && activity)
+      status = `${stageText(activity, now)} · ${activity.lastAction}`;
+    else if (card.closedAt !== null) status = `完了 ${formatElapsed(card.closedAt, clock(now))}`;
+    else if (card.mergedAt !== null)
+      status = `merge 済み ${formatElapsed(card.mergedAt, clock(now))}`;
+  } else if (column === "pr") {
     status =
-      card.closedAt === null && card.mergedAt !== null
-        ? `merge 済み ${formatElapsed(card.mergedAt, clock(now))}`
-        : `${card.sign === "withdrawn" ? "取り下げ" : "完了"} ${formatElapsed(card.closedAt ?? 0, clock(now))}`;
-  else if (column === "draft")
-    status = `下書き · ${formatElapsed(card.lastActivityAt, clock(now))}`;
-  else if (column === "implementing") status = implementingWell(card, now).sentence;
-  else if (activity) status = `${stageText(activity, now)} · ${activity.lastAction}`;
+      card.sign === "waiting"
+        ? (card.pullRequests ?? card.status)
+        : card.reason === "working" && activity
+          ? `${stageText(activity, now)} · ${activity.lastAction}`
+          : card.status;
+  } else if (card.reason === "working" && activity) {
+    status = `${stageText(activity, now)} · ${activity.lastAction}`;
+  }
   return threadAnswersPrefix(card) + status;
 }
 
@@ -138,23 +135,20 @@ function cardFoot(card: InboxCard, column: ColumnName, now: number): string {
     ]
       .filter(Boolean)
       .join(" ");
-  if (column === "waiting" && card.children)
-    return `子 ${card.children.closed}/${card.children.total} 完了`;
-  if (column === "implementing") return implementingWell(card, now).foot;
+  if (column === "implement") return implementingWell(card, now).foot;
+  if (column === "pr") return card.sign === "working" ? (card.pullRequests ?? "") : "";
   if (column === "done") {
     if (card.closedAt !== null && card.pullRequests !== null)
-      return `${card.pullRequests} PR を残して閉じた会話`;
-    if (card.keptWorktree) return `worktree を残しました: ${card.keptWorktree.path}`;
+      return [card.pullRequests, card.status === "PR を残して閉じた会話" ? card.status : null]
+        .filter(Boolean)
+        .join("\n");
   }
   return "";
 }
 
-export function cardUrl(card: InboxCard, column: ColumnName): string {
+export function cardUrl(card: InboxCard): string {
   const id = encodeURIComponent(card.id);
-  if (card.kind === "conversation")
-    return `/conversations/${id}${card.sign === "working" ? "?tail=1" : ""}`;
-  if (card.sign === "draft") return `/issues/${id}/edit`;
-  return `/issues/${id}${card.sign === "working" && column !== "urgent" ? "?tail=1" : ""}`;
+  return `/conversations/${id}${card.sign === "working" ? "?tail=1" : ""}`;
 }
 
 function SignMark({
@@ -178,19 +172,8 @@ function CardContent({
   const tone = signTones[card.sign];
   const status = cardStatus(card, column, env.now);
   const foot = cardFoot(card, column, env.now);
-  const well = column === "implementing" ? implementingWell(card, env.now) : null;
-  const bar =
-    column === "implementing" && card.progress !== null
-      ? card.progress
-      : column === "waiting" && card.children
-        ? (card.children.closed / card.children.total) * 100
-        : null;
-  const priority =
-    card.priority === "high" ? (
-      <span className="font-bold text-wait">優先度 高</span>
-    ) : card.priority === "low" ? (
-      <span>優先度 低</span>
-    ) : null;
+  const well = column === "implement" ? implementingWell(card, env.now) : null;
+  const bar = column === "implement" ? card.progress : null;
   return (
     <>
       <div
@@ -203,19 +186,16 @@ function CardContent({
         ) : null}
         <MarkdownInline source={card.title} />
       </div>
-      {priority || env.showProject ? (
+      {env.showProject ? (
         <div className="mt-[3px] flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] leading-[18px] text-muted">
-          {priority}
-          {env.showProject ? (
-            <span className="text-ink">
-              <span
-                aria-hidden="true"
-                className="mr-[5px] inline-block h-[7px] w-[7px] rounded-[2px] align-[-1px]"
-                style={{ background: env.colorOf(card.project.id) }}
-              />
-              {card.project.name}
-            </span>
-          ) : null}
+          <span className="text-ink">
+            <span
+              aria-hidden="true"
+              className="mr-[5px] inline-block h-[7px] w-[7px] rounded-[2px] align-[-1px]"
+              style={{ background: env.colorOf(card.project.id) }}
+            />
+            {card.project.name}
+          </span>
         </div>
       ) : null}
       <div className={`-mx-1 mt-2 rounded px-1.5 pt-1 pb-[5px] ${tone.well}`}>
@@ -249,31 +229,47 @@ function CardContent({
             aria-valuemax={100}
             className="mt-[5px] mb-px ml-[calc(1em+7px)] h-[3px] overflow-hidden rounded-sm bg-[color-mix(in_srgb,currentColor_18%,white)]"
           >
-            <span
-              className={`block h-full ${column === "implementing" ? "bg-doing" : "bg-muted"}`}
-              style={{ width: `${bar}%` }}
-            />
+            <span className="block h-full bg-doing" style={{ width: `${bar}%` }} />
           </div>
         )}
       </div>
       {foot || column === "urgent" ? (
         <div className="mt-1.5 flex items-baseline gap-2.5 text-[12px] leading-[18px] text-muted">
-          <span
-            className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${well ? footTones[well.footTone] : ""}`}
-          >
-            {column === "urgent" ? (
-              <>
-                <span className={tone.sign}>{signWords[card.sign]}</span> {card.stage}
-              </>
-            ) : (
-              foot
-            )}
-          </span>
           {column === "urgent" ? (
-            <span className="flex-none whitespace-nowrap">
-              {formatElapsed(card.lastActivityAt, clock(env.now))}
+            <>
+              <div className="min-w-0 flex-1">
+                {card.pullRequests ? (
+                  <div className="min-w-0" style={clipStyle} title={card.pullRequests}>
+                    {card.pullRequests}
+                  </div>
+                ) : null}
+                <div className="[overflow-wrap:anywhere]">
+                  <span className={tone.sign}>{signWords[card.sign]}</span> {card.stage}
+                </div>
+              </div>
+              <span className="flex-none whitespace-nowrap">
+                {formatElapsed(card.lastActivityAt, clock(env.now))}
+              </span>
+            </>
+          ) : column === "done" ? (
+            <div className="min-w-0 flex-1">
+              {foot.split("\n").map((line) => (
+                <div key={line} className="min-w-0" style={clipStyle} title={line}>
+                  {line}
+                </div>
+              ))}
+            </div>
+          ) : column === "pr" ? (
+            <span className="min-w-0 flex-1" style={clipStyle} title={foot}>
+              {foot}
             </span>
-          ) : null}
+          ) : (
+            <span
+              className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${well ? footTones[well.footTone] : ""}`}
+            >
+              {foot}
+            </span>
+          )}
         </div>
       ) : null}
     </>
@@ -283,16 +279,16 @@ function CardContent({
 export function cardItem(card: InboxCard, column: ColumnName, env: CardEnvironment): BoardItem {
   const status = cardStatus(card, column, env.now);
   const foot = cardFoot(card, column, env.now);
-  const progress = column === "implementing" ? implementingWell(card, env.now).progress : null;
+  const progress = column === "implement" ? implementingWell(card, env.now).progress : null;
   return {
     line: {
       kind: "row",
       id: card.key,
       text: `${card.title}  ${status}`,
-      target: { url: cardUrl(card, column) },
+      target: { url: cardUrl(card) },
     },
     copy: [card.title, status, progress, foot].filter(Boolean).join("\n"),
-    dashed: card.sign === "withdrawn" || card.sign === "draft",
+    dashed: false,
     content: <CardContent card={card} column={column} env={env} />,
   };
 }

@@ -1,11 +1,10 @@
-import type { StatsDays, StatsGroup, StatsKind, StatsResponse } from "../../../shared/api/stats";
+import type { StatsDays, StatsGroup, StatsResponse } from "../../../shared/api/stats";
 
 export type StatsConditions = {
   group: StatsGroup;
   days: StatsDays;
   workspaces: readonly string[] | null;
   project: string | null;
-  kind: StatsKind | null;
 };
 export type StatsState = {
   kind: "loading" | "shown" | "empty" | "failed" | "reloading";
@@ -37,7 +36,6 @@ export const defaultStatsConditions: StatsConditions = {
   days: 7,
   workspaces: null,
   project: null,
-  kind: null,
 };
 
 export function initialStatsState(conditions: StatsConditions): StatsState {

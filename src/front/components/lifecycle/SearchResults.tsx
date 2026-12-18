@@ -13,7 +13,7 @@ import {
   type LifecycleFeed,
 } from "./use-lifecycle";
 
-export const searchTitle = "issue と会話を検索";
+export const searchTitle = "会話を検索";
 export const searchView = "search";
 
 export function SearchResults({
@@ -57,7 +57,7 @@ export function SearchResults({
     const heading =
       "「" +
       singleLine(query) +
-      "」を含む issue と会話   " +
+      "」を含む会話   " +
       data.results.length +
       " 件" +
       (data.truncated ? " (100 件まで)" : "");
@@ -65,9 +65,7 @@ export function SearchResults({
     return [
       { kind: "heading", text: heading },
       ...rows,
-      ...(rows.length
-        ? []
-        : [{ kind: "note" as const, text: "一致する issue と会話はありません" }]),
+      ...(rows.length ? [] : [{ kind: "note" as const, text: "一致する会話はありません" }]),
       ...(error
         ? [
             {

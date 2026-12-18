@@ -1,11 +1,11 @@
 import type { StockItem } from "../../../shared/stock";
 import { quoteSummary } from "../../lib/stock/quote";
 
-export const stockItemKindLabel = (item: Pick<StockItem, "kind" | "state">) =>
-  item.state === "sent" ? "送った指示" : item.kind === "question" ? "質問" : "指示";
+export const stockItemKindLabel = (item: Pick<StockItem, "kind">) =>
+  item.kind === "question" ? "質問" : "指示";
 
-export const stockItemMark = (item: Pick<StockItem, "kind" | "state">) =>
-  item.state === "sent" ? "→" : item.kind === "question" ? "?" : "!";
+export const stockItemMark = (item: Pick<StockItem, "kind">) =>
+  item.kind === "question" ? "?" : "!";
 
 export const firstLine = (value: string) => value.split(/\r?\n/, 1)[0];
 
@@ -13,8 +13,8 @@ export const stockItemBody = (item: Pick<StockItem, "text">) => item.text || "�
 
 export const staleNotice = "箇所が古くなっています (保存した引用の文を出しています)";
 
-export function stockItemPosition(item: Pick<StockItem, "quote" | "githubCommentUrl">): string {
-  return quoteSummary(item.quote) + (item.githubCommentUrl ? "  GitHub に投稿済み" : "");
+export function stockItemPosition(item: Pick<StockItem, "quote">): string {
+  return quoteSummary(item.quote);
 }
 
 export function StockItemHead({ item, cursor = false }: { item: StockItem; cursor?: boolean }) {

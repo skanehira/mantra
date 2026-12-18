@@ -1,4 +1,4 @@
-import { statsDays, statsGroups, statsKinds } from "../../shared/api/stats";
+import { statsDays, statsGroups } from "../../shared/api/stats";
 import type { StatsConditions } from "../pages/stats/stats-state";
 
 export type Route = {
@@ -25,7 +25,6 @@ export function parseRoute(url: string): Route {
   const kinds: Record<string, string> = {
     projects: "project",
     conversations: "conversation",
-    issues: "issue",
     terminals: "terminal",
   };
   if (parts.length === 0)
@@ -65,7 +64,6 @@ export function routeUrl(route: Route): string {
   const kinds: Record<string, string> = {
     project: "projects",
     conversation: "conversations",
-    issue: "issues",
     terminal: "terminals",
   };
   if (route.kind === "improvements")
@@ -97,13 +95,11 @@ export function statsConditions(query: string | undefined): StatsConditions {
     days: pick(statsDays, params.get("days"), 7),
     workspaces: workspaces.length ? workspaces : null,
     project: params.get("project") || null,
-    kind: params.get("kind") ? pick(statsKinds, params.get("kind"), "chat") : null,
   };
 }
 export function statsQuery(conditions: StatsConditions): string {
   const params = new URLSearchParams({ group: conditions.group, days: String(conditions.days) });
   if (conditions.workspaces) params.set("workspaces", conditions.workspaces.join(","));
   if (conditions.project) params.set("project", conditions.project);
-  if (conditions.kind) params.set("kind", conditions.kind);
   return params.toString();
 }

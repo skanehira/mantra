@@ -63,7 +63,6 @@ export async function createWorktree(
       branch: candidate,
       branchCreated: !branch.value,
       origin: "user",
-      issueId: null,
     };
     const reserved = deps.repository.reserve(record);
     if (reserved.isErr()) {

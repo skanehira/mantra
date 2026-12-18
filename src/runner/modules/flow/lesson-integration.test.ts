@@ -2,7 +2,7 @@ import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
-import { issueFixture } from "../../../server/modules/issue/test-support";
+import { flowFixture } from "../../../test/fixture/flow-fixture";
 import {
   conversationEvents,
   completionUsage,
@@ -39,7 +39,7 @@ const candidate = {
 const flagged = { ...candidate, flagged: true };
 const agent = { agent: "codex", model: "model-a", effort: "high" };
 const harness = { name: "harness", version: "1", commit: "a".repeat(40) };
-const f = issueFixture({
+const f = flowFixture({
   rules: [],
   fallback: [{ text: "完了" }, { end: "success" }],
   completions: [
@@ -248,90 +248,6 @@ it("閉じた親から始めたスレッドは、回が途中に来ても番が�
     prompts: ["1 user_message 手順を確認して記録して\n4 assistant_text 確認しました"],
     after: [{ conversationId: id, throughSeq: 5, scannedAt: 1000000 }],
   });
-});
-
-it("（US-089）issue を作って自動で閉じた会話も拾う", async () => {
-  const { runtime } = f.runner;
-  const { conversationId } = (
-    await runtime.start({ projectId: "p", kind: "chat", cwd: f.home, title: "作成元" })
-  )._unsafeUnwrap();
-  f.addIssue("new", 1, { createdConversationId: conversationId, state: "draft" });
-  await runtime.send(conversationId, {
-    text: "起票",
-    images: [],
-    origin: "developer",
-    clientId: "x",
-  });
-  await f.until(() => runtime.store.get(conversationId)?.closedAt != null);
-  await f.runner.lessons.idle();
-  expect(candidates().map((row) => row.conversationId)).toEqual([conversationId]);
-});
-
-it("（US-089）起動時は過去の閉じた会話を古い順に読み、取り下げた issue とスレッド、解除済みプロジェクトは除く", async () => {
-  f.addIssue("i", 1, { state: "withdrawn", closedAt: 1 });
-  seed("i", { kind: "design", issueId: "i", closedAt: 1 });
-  seed("it", { kind: "thread", parentConversationId: "i", closedAt: 1 });
-  f.db
-    .insert(projects)
-    .values([
-      {
-        workspaceId: "w",
-        id: "q",
-        name: "登録",
-        path: "q",
-        defaultBranch: "main",
-        agent: "codex",
-      },
-      {
-        workspaceId: "w",
-        id: "r",
-        name: "解除",
-        path: "r",
-        defaultBranch: "main",
-        removedAt: 1,
-        agent: "codex",
-      },
-    ])
-    .run();
-  seed("r", { projectId: "r", closedAt: 1 });
-  seed("late", { closedAt: 90 });
-  seed("early", { closedAt: 10 });
-  seed("open");
-  seed("t", { parentConversationId: "open", kind: "thread", closedAt: 20 });
-  const complete = vi.spyOn(f.agent, "complete");
-  f.runner.lessons.start();
-  await f.runner.lessons.idle();
-  expect(candidates().map((item) => item.conversationId)).toEqual(["early", "t", "late"]);
-  expect(
-    f.db
-      .select({ purpose: completionUsage.purpose, id: completionUsage.conversationId })
-      .from(completionUsage)
-      .orderBy(completionUsage.purpose, completionUsage.conversationId)
-      .all(),
-  ).toEqual([
-    { purpose: "lesson_consolidate", id: null },
-    { purpose: "lesson_consolidate", id: null },
-    { purpose: "lesson_extract", id: "early" },
-    { purpose: "lesson_extract", id: "late" },
-    { purpose: "lesson_extract", id: "t" },
-  ]);
-  expect(complete.mock.calls.map(([p]) => [p.purpose, p.agent, p.model])).toEqual([
-    ["lesson_extract", "codex", "medium"],
-    ["lesson_extract", "codex", "medium"],
-    ["lesson_extract", "codex", "medium"],
-    ["lesson_consolidate", "codex", "large"],
-    ["lesson_consolidate", "codex", "large"],
-  ]);
-  expect(state()).toEqual({
-    lastStartedAt: 1000000,
-    lastFinishedAt: 1000000,
-    lastFullStartedAt: 1000000,
-    running: false,
-    lastKind: "daily",
-    lastError: expect.any(String),
-    progress: null,
-  });
-  await f.waitNotice(() => f.notices.filter((n) => n.kind === "improvement_state").length === 2);
 });
 
 it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、番の終わりがない会話も位置を進める", async () => {

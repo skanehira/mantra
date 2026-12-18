@@ -48,8 +48,7 @@ function fixture(stage: ConversationStage | null) {
   return {
     changed,
     registry,
-    report: (stage: unknown) =>
-      tool.handler({ stage }, { conversationId: "c", projectId: "p", issueId: null }),
+    report: (stage: unknown) => tool.handler({ stage }, { conversationId: "c", projectId: "p" }),
     saved: () =>
       database.sqlite
         .prepare("SELECT stage, stage_changed_at AS changedAt FROM conversations WHERE id='c'")

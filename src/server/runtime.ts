@@ -1,16 +1,9 @@
 import { allowsRequestAuthority } from "./network-access";
-import {
-  createLifecycleDependencies,
-  logKeptBranch,
-} from "./modules/conversation/adapter/lifecycle-dependencies";
+import { createLifecycleDependencies } from "./modules/conversation/adapter/lifecycle-dependencies";
 import type { LifecycleDependencies } from "./modules/conversation/domain/lifecycle";
-import { withdrawAutoClosedNotifications } from "./modules/conversation/usecase/close";
 import { ulid } from "ulid";
 import { createConversationDependencies } from "./modules/conversation/adapter/dependencies";
 import type { ConversationDependencies } from "./modules/conversation/domain/ports";
-import { createPrDependencies } from "./modules/flow/adapter/pr-dependencies";
-import type { PrDependencies } from "./modules/flow/domain/pr-ports";
-import { createGhRunner } from "../shared/gh/gh-runner";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createProgressRepository } from "./modules/conversation/adapter/progress-repository";
@@ -19,7 +12,6 @@ import type { MessageDependencies } from "./modules/conversation/domain/message-
 import type { ProgressDependencies } from "./modules/conversation/domain/progress-port";
 import { WebSocketServer, type WebSocket } from "ws";
 import { RunnerLink } from "./runner-link";
-import { prepareWorktreeTerminalCleanup } from "./modules/workspace/adapter/terminal-cleanup";
 import { WsHub } from "./ws-hub";
 import type { NotificationPush } from "./modules/inbox/domain/push-port";
 import { createInboxRepository, formatResetTime } from "./modules/inbox/adapter/inbox-repository";
@@ -117,7 +109,7 @@ export function createUpgradeHandler(options: {
 }
 
 const terminalSessions = createPtySessions({
-  changed: (projectId) => hub?.inbox([], [], projectId === null ? [] : [projectId], false),
+  changed: (projectId) => hub?.inbox([], projectId === null ? [] : [projectId], false),
 });
 export function getPtySessions(): PtySessions {
   return terminalSessions;
@@ -226,7 +218,6 @@ export async function initializeRuntime(
           component: "server.inbox",
           message: "一覧のお知らせの記録を更新できませんでした。",
         }),
-      autoClosed: (id, at) => void closeAutoClosed(id, at),
     });
     runner = new RunnerLink({
       socket:
@@ -240,8 +231,6 @@ export async function initializeRuntime(
           conversationDependencies?.repository.reconcileSecretAnswers(notice.conversation_id);
         hub?.notice(notice, false);
       },
-      terminalCleanup: (request) =>
-        prepareWorktreeTerminalCleanup(getDatabase().db, terminalSessions, request),
       connection: (connected) => {
         if (connected) conversationDependencies?.repository.reconcileSecretAnswers();
         hub?.connection(connected);
@@ -308,28 +297,7 @@ export function getConversationDependencies(): ConversationDependencies {
   }));
 }
 
-let prDependencies: PrDependencies | undefined;
-export function getPrDependencies(): PrDependencies {
-  prDependencies ??= createPrDependencies({
-    database: () => getDatabase().db,
-    gh: createGhRunner(process.env.SUKUNA_GH ?? null),
-    runner: getRunnerLink,
-    now: Date.now,
-    changed: (id) =>
-      getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["stock"] }),
-  });
-  return prDependencies;
-}
-
 let lifecycleDependencies: LifecycleDependencies | undefined;
-
-async function closeAutoClosed(id: string, at: number): Promise<void> {
-  const lifecycle = getLifecycleDependencies();
-  await withdrawAutoClosedNotifications(id, at, lifecycle);
-  await lifecycle.serial(id, async () =>
-    logKeptBranch(log, id, await lifecycle.worktree.removeClosed(id, false)),
-  );
-}
 
 export function getLifecycleDependencies(): LifecycleDependencies {
   lifecycleDependencies ??= createLifecycleDependencies({
@@ -339,15 +307,15 @@ export function getLifecycleDependencies(): LifecycleDependencies {
     worktrees: createWorktreeDependencies(getDatabase, {
       ...(worktreeGit && { git: worktreeGit }),
       terminals: terminalSessions,
-      inboxChanged: (projectIds) => getWsHub().inbox([], [], projectIds, false),
+      inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
     }),
     log: writeRuntimeLog,
     now,
     withdraw: (target) => getWsHub().withdrawNotifications(target),
     changed: (projectId, ids, parentId) => {
       const hub = getWsHub();
-      const parent = parentId ? hub.conversationParts(parentId, ["stock", "threads"]) : undefined;
-      hub.inbox(ids, parent?.issue_id ? [parent.issue_id] : [], [projectId]);
+      if (parentId) hub.conversationParts(parentId, ["stock", "threads"]);
+      hub.inbox(ids, [projectId]);
     },
   });
   return lifecycleDependencies;

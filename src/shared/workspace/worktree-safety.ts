@@ -2,31 +2,24 @@ export type WorktreeConflict = {
   code: "conflict";
   message: string;
   details: {
-    reason: "main" | "flow" | "running" | "locked" | "uncommitted" | "unpushed";
+    reason: "main" | "running" | "locked" | "uncommitted" | "unpushed";
     count: number;
     sample: string[];
   };
 };
 export type WorktreeSafetyInput = {
   main: boolean;
-  origin: "user" | "flow";
-  issue: { number: number; state: string } | null;
   conversations: { title: string | null; runState: string }[];
   locked: string | null;
   uncommittedCount: number;
   uncommittedSample: string[];
   unpushedCount: number;
-  head: string;
-  mergedPrHeads: string[];
 };
 
 export function worktreeSafety(input: WorktreeSafetyInput): {
   allowed: boolean;
-  unpushedCount: number;
   conflict: WorktreeConflict | null;
 } {
-  const unpushedCount =
-    input.issue !== null && input.mergedPrHeads.includes(input.head) ? 0 : input.unpushedCount;
   const reject = (
     reason: WorktreeConflict["details"]["reason"],
     message: string,
@@ -34,19 +27,9 @@ export function worktreeSafety(input: WorktreeSafetyInput): {
     sample: string[] = [],
   ) => ({
     allowed: false,
-    unpushedCount,
     conflict: { code: "conflict" as const, message, details: { reason, count, sample } },
   });
   if (input.main) return reject("main", "プロジェクトのディレクトリは消せません");
-  if (
-    input.origin === "flow" &&
-    input.issue !== null &&
-    !["done", "withdrawn"].includes(input.issue.state)
-  )
-    return reject(
-      "flow",
-      `issue #${input.issue.number} の自動フローが使っています。issue が閉じると片付けられます`,
-    );
   const running = input.conversations.find((conversation) =>
     ["working", "waiting_answer", "waiting_permission"].includes(conversation.runState),
   );
@@ -66,9 +49,9 @@ export function worktreeSafety(input: WorktreeSafetyInput): {
       input.uncommittedSample,
     );
   }
-  if (unpushedCount > 0)
-    return reject("unpushed", "未 push のコミットがあるため消していません", unpushedCount);
-  return { allowed: true, unpushedCount, conflict: null };
+  if (input.unpushedCount > 0)
+    return reject("unpushed", "未 push のコミットがあるため消していません", input.unpushedCount);
+  return { allowed: true, conflict: null };
 }
 
 export type BranchRemovalInput = {
@@ -76,7 +59,6 @@ export type BranchRemovalInput = {
   tip: string | null;
   openedElsewhere: boolean;
   unpushedCount: number;
-  publishedTips: string[];
 };
 export type BranchRemovalDecision =
   | { action: "none" }
@@ -90,7 +72,7 @@ export function branchRemoval(input: BranchRemovalInput): BranchRemovalDecision 
   if (!input.branchCreated || input.tip === null) return { action: "none" };
   if (input.openedElsewhere)
     return { action: "keep", message: "ほかの worktree で開いているため残しました" };
-  if (input.unpushedCount > 0 && !input.publishedTips.includes(input.tip))
+  if (input.unpushedCount > 0)
     return { action: "keep", message: "未 push のコミットがあるため残しました" };
   return { action: "delete", tip: input.tip };
 }

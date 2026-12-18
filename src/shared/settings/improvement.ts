@@ -6,7 +6,6 @@ export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
   personal_repository: z.string().default(""),
   personal_paths: z.string().default(""),
-  sukuna_project: z.string().nullable().default(null),
 });
 
 export const improvementStateSchema = z.object({
@@ -18,7 +17,7 @@ export const improvementStateSchema = z.object({
   lastError: z.string().nullable(),
   progress: z
     .object({
-      step: z.enum(["pick", "summarize", "propose", "criteria", "watch"]),
+      step: z.enum(["pick", "summarize", "propose"]),
       done: z.number().int(),
       total: z.number().int(),
     })
@@ -53,7 +52,6 @@ export const improvementInputSchema = z.strictObject({
   enabled: z.boolean(),
   personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
   personalPaths: z.string().refine(validPaths),
-  sukunaProject: z.string().min(1).nullable(),
 });
 export type ImprovementInput = z.infer<typeof improvementInputSchema>;
 
@@ -61,7 +59,6 @@ export const improvementViewSchema = z.object({
   enabled: z.boolean(),
   personalRepository: z.string(),
   personalPaths: z.string(),
-  sukunaProject: z.string().nullable(),
   state: improvementStateSchema,
 });
 export type ImprovementView = z.infer<typeof improvementViewSchema>;
@@ -74,7 +71,6 @@ export function improvementView(values: Map<string, unknown>): ImprovementView {
     enabled: read(keys.improvement_enabled, "improvement_enabled", true),
     personalRepository: read(keys.personal_repository, "personal_repository", ""),
     personalPaths: read(keys.personal_paths, "personal_paths", ""),
-    sukunaProject: read(keys.sukuna_project, "sukuna_project", null),
     state: read(improvementStateSchema, "improvement_state", initialImprovementState),
   };
 }
