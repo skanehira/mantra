@@ -1,4 +1,4 @@
-import { EditorSelection, Text, Transaction } from "@codemirror/state";
+import { EditorSelection, type Text, Transaction } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import {
   Vim,
@@ -9,7 +9,7 @@ import {
   type vimState,
 } from "@replit/codemirror-vim";
 import { codePointEdge } from "../../shared/stock-columns";
-import { isCompletionSpace } from "./completion-window";
+import { findCompletionWord, isCompletionSpace, type CompletionTrigger } from "./completion-window";
 
 function alignVisualCorners(cm: CodeMirror, { anchor, head }: CM5RangeInterface) {
   const first = cm.getLine(anchor.line);
@@ -86,6 +86,16 @@ export function pasteRows(
   return lines.map((line) => line.repeat(repeat));
 }
 
+export function pasteTarget(doc: Text, start: Pos, shape: Shape, after: boolean, endLine: number) {
+  const positions = insertPositions(doc, start, shape, after);
+  const keptBreaks = Math.min(shape.height - 1, endLine - start.line);
+  for (let i = 1; i <= keptBreaks; i++) positions[i].ch = 0;
+  const missing = shape.height - positions.length;
+  for (let i = positions.length; i < shape.height; i++)
+    positions.push({ line: start.line + i, ch: 0 });
+  return { positions, keptBreaks, missing };
+}
+
 function preparePaste(cm: CodeMirror, state: vimState, cursor: Pos) {
   const input = state.lastEditInputState;
   const command = state.lastEditActionCommand;
@@ -104,23 +114,22 @@ function preparePaste(cm: CodeMirror, state: vimState, cursor: Pos) {
   const start = state.visualBlock
     ? rectangle(state.sel).start
     : cm.posFromIndex(selection.main.from);
-  const target =
-    state.visualMode && !state.visualBlock
-      ? doc.replace(selection.main.from, selection.main.to, Text.empty)
-      : doc;
-  const positions = insertPositions(target, start, { width, height: lines.length }, after);
-  const missing = lines.length - positions.length;
-  for (let i = positions.length; i < lines.length; i++)
-    positions.push({ line: start.line + i, ch: 0 });
+  const endLine =
+    state.visualMode && !state.visualBlock ? cm.posFromIndex(selection.main.to).line : start.line;
+  const target = pasteTarget(doc, start, { width, height: lines.length }, after, endLine);
   const replacements = lines.map((line, i) => {
     if (state.visualMode || !line) return line;
     const length = cm.getLine(start.line + i).length;
     return " ".repeat(Math.max(0, start.ch + width - length)) + line;
   });
-  return { kind: "block" as const, positions, replacements, missing, visual: state.visualMode };
+  return { kind: "block" as const, ...target, replacements, visual: state.visualMode };
 }
 
-type RowInsert = { text: string; spaces: (number | null)[] };
+type RowInsert = {
+  text: string;
+  spaces: (number | null)[];
+  replacement?: { word: string; removed: number };
+};
 type BlockEdit = Shape & { contents: RowInsert[] };
 type Insertion = { positions: Pos[]; block?: BlockEdit };
 type Command = {
@@ -136,12 +145,16 @@ function cursorRanges(positions: Pos[]) {
 }
 
 function completionCursors({ changes, transactions, state }: ViewUpdate) {
-  if (!transactions.some((tr) => tr.annotation(Transaction.userEvent) === "input.complete")) return;
+  const event = transactions
+    .map((tr) => tr.annotation(Transaction.userEvent))
+    .find((name) => name === "input.complete" || name === "input.complete.continue");
+  if (!event) return;
   const cursors = new Set(state.selection.ranges.map((range) => range.head));
-  const completed = new Map<number, number>();
-  changes.iterChanges((_from, to, _start, end) => {
-    if (cursors.has(end)) completed.set(to, end);
-    else if (cursors.has(end + 1)) completed.set(to, end + 1);
+  const completed = new Map<number, { from: number; cursor: number; endsWord: boolean }>();
+  changes.iterChanges((from, to, _start, end) => {
+    const cursor = cursors.has(end) ? end : end + 1;
+    if (cursors.has(cursor))
+      completed.set(to, { from, cursor, endsWord: event === "input.complete" });
   });
   return completed;
 }
@@ -150,7 +163,7 @@ function recordInsert(cm: CodeMirror, positions: Pos[], block: BlockEdit) {
   const rows = positions.map(({ line, ch }) => {
     const { from, text } = cm.cm6.state.doc.line(line + 1);
     const spaces: RowInsert["spaces"] = [];
-    return { from, to: from + ch, prefix: text.slice(0, ch), spaces };
+    return { from, to: from + ch, prefix: text.slice(0, ch), word: "", spaces };
   });
   return {
     update(update: ViewUpdate) {
@@ -162,19 +175,24 @@ function recordInsert(cm: CodeMirror, positions: Pos[], block: BlockEdit) {
           const start = changes.mapPos(pos, 1);
           return start < changes.mapPos(pos + 1, -1) ? start : null;
         });
+        const completion = completed?.get(row.to);
+        if (completion) {
+          row.word ||= row.prefix.slice(completion.from - row.from);
+          if (completion.endsWord) row.spaces.push(completion.cursor - 1);
+        }
         row.from = changes.mapPos(row.from, -1);
-        const cursor = completed?.get(row.to);
-        row.to = cursor ?? changes.mapPos(row.to, 1);
-        if (cursor !== undefined) row.spaces.push(cursor - 1);
+        row.to = completion?.cursor ?? changes.mapPos(row.to, 1);
       }
     },
     finish() {
-      block.contents = rows.map(({ from, to, prefix, spaces }) => {
+      block.contents = rows.map(({ from, to, prefix, spaces, word }) => {
         const text = cm.cm6.state.doc.sliceString(from, to);
         let common = 0;
         while (common < prefix.length && prefix[common] === text[common]) common++;
         common = codePointEdge(text, common, false);
+        const removed = prefix.length - common;
         return {
+          replacement: word && removed <= word.length ? { word, removed } : undefined,
           text: text.slice(common),
           spaces: spaces.map((pos) => (pos === null ? null : pos - from - common)),
         };
@@ -194,7 +212,25 @@ export function repeatInsert({ text, spaces }: RowInsert, after: string) {
   return { text, consumed };
 }
 
-export function alignPromptSelections(cm: CodeMirror) {
+export function repeatRow(
+  content: RowInsert,
+  line: string,
+  from: number,
+  to: number,
+  sources: readonly CompletionTrigger[],
+) {
+  const { replacement } = content;
+  if (replacement) {
+    const word = findCompletionWord(line, from, sources);
+    if (!word || line.slice(word.from, from) !== replacement.word)
+      return { from, to: from, text: "" };
+    from -= replacement.removed;
+  }
+  const { text, consumed } = repeatInsert(content, line.slice(to));
+  return { from, to: to + consumed, text };
+}
+
+export function alignPromptSelections(cm: CodeMirror, sources: readonly CompletionTrigger[]) {
   let active: { command?: Command } = {};
   const edits = new WeakMap<InputStateInterface, BlockEdit>();
   let recording: ReturnType<typeof recordInsert> | undefined;
@@ -231,12 +267,17 @@ export function alignPromptSelections(cm: CodeMirror) {
     const change = input.operator === "change";
     const contents: string[] = [];
     const ranges = editRows(doc, cursor, edit).map(({ line, from, to }, i) => {
-      const end = append || change ? to : from;
-      const row = repeatInsert(edit.contents[i], doc.line(line + 1).text.slice(end));
+      const row = repeatRow(
+        edit.contents[i],
+        doc.line(line + 1).text,
+        append ? to : from,
+        append || change ? to : from,
+        sources,
+      );
       contents.push(row.text);
       return {
-        anchor: { line, ch: append ? to : from },
-        head: { line, ch: end + row.consumed },
+        anchor: { line, ch: row.from },
+        head: { line, ch: row.to },
       };
     });
     const { changes } = lastInsertModeChanges;
@@ -361,7 +402,9 @@ export function alignPromptSelections(cm: CodeMirror) {
       return replaceSelections(command.replay.contents);
     }
     const paste = command?.paste;
-    if (paste?.kind === "block" && (!paste.visual || typeof replacements === "string")) {
+    if (paste?.kind === "block") {
+      if (paste.visual && typeof replacements !== "string")
+        return replaceSelections(paste.keptBreaks ? ["\n".repeat(paste.keptBreaks)] : rows);
       if (cm.state.vim) cm.state.vim.lastPastedText = undefined;
       return replaceSelections(paste.replacements);
     }

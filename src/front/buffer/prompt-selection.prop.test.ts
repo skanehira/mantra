@@ -1,9 +1,10 @@
 import { Text } from "@codemirror/state";
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { editRows, pasteRows, repeatInsert } from "./prompt-selection";
+import { editRows, pasteRows, pasteTarget, repeatInsert, repeatRow } from "./prompt-selection";
 
-const line = fc.array(fc.constantFrom("a", "あ", "𠮷", "😀"), { maxLength: 12 });
+const character = fc.constantFrom("a", "あ", "𠮷", "😀");
+const line = fc.array(character, { maxLength: 12 });
 
 test.prop([
   fc.array(line, { minLength: 1, maxLength: 10 }),
@@ -53,6 +54,36 @@ test.prop([
   },
 );
 
+test.prop([
+  line,
+  fc.array(line, { minLength: 1, maxLength: 6 }),
+  fc.array(line, { maxLength: 5 }),
+  fc.integer({ min: 1, max: 10 }),
+])(
+  "矩形は選択範囲内の改行を貼る行数まで残し、範囲より高ければ元の桁で続けて末尾に足りない行だけを作る",
+  (prefix, selected, rest, height) => {
+    const ch = prefix.join("").length;
+    const rows = [...selected, ...rest].map((chars) => chars.join(""));
+    rows[0] = prefix.join("") + rows[0];
+    const doc = Text.of(["先頭", ...rows]);
+    const target = pasteTarget(doc, { line: 1, ch }, { width: 0, height }, false, selected.length);
+    const positions = selected.slice(0, height).map((_, i) => ({ line: i + 1, ch: i ? 0 : ch }));
+    const keptBreaks = positions.length - 1;
+    for (const chars of rest) {
+      if (positions.length === height) break;
+      let column = 0;
+      for (const char of chars) {
+        if (column + char.length > ch) break;
+        column += char.length;
+      }
+      positions.push({ line: positions.length + 1, ch: column });
+    }
+    const missing = height - positions.length;
+    while (positions.length < height) positions.push({ line: positions.length + 1, ch: 0 });
+    expect(target).toEqual({ positions, keptBreaks, missing });
+  },
+);
+
 const space = fc.constantFrom(" ", "\t", "　");
 
 test.prop([
@@ -76,6 +107,28 @@ test.prop([
     );
     expect(result.text + after.slice(result.consumed)).toBe(
       expected.join("") + blanks.slice(words.length).join("") + "😀" + tail.join(""),
+    );
+  },
+);
+
+test.prop([line, line, fc.array(character, { minLength: 1, maxLength: 8 }), line])(
+  "補完の反復は直前の語が丸ごと一致するときだけ左に広げ、前後の文と a に続く @ は保つ",
+  (prefix, shared, replaced, tail) => {
+    const kept = "@" + shared.join("");
+    const word = kept + replaced.join("");
+    const path = "src/file.ts";
+    const insert = {
+      text: path + " ",
+      spaces: [path.length],
+      replacement: { word, removed: replaced.join("").length },
+    };
+    const before = prefix.join("");
+    const after = "　" + tail.join("");
+    const text = before + word + "X" + after;
+    const start = before.length + word.length;
+    const row = repeatRow(insert, text, start, start + 1, [{ char: "@", anywhere: true }]);
+    expect(text.slice(0, row.from) + row.text + text.slice(row.to)).toBe(
+      before.endsWith("a") ? text : before + kept + "src/file.ts" + after,
     );
   },
 );

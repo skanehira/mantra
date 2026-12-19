@@ -364,7 +364,11 @@ export function PromptEditor({
             range: EditorSelection.cursor(next.cursor),
           };
         }),
-        userEvent: word.whole || item.continues ? undefined : "input.complete",
+        userEvent: word.whole
+          ? undefined
+          : item.continues
+            ? "input.complete.continue"
+            : "input.complete",
         scrollIntoView: true,
       });
       keepingClosed = false;
@@ -447,7 +451,7 @@ export function PromptEditor({
       }),
     });
     const cm = getCM(view)!;
-    const recordInsert = alignPromptSelections(cm);
+    const recordInsert = alignPromptSelections(cm, sources);
     const imeWindowPlace = windowPlacer();
     imePlacer.current = imeWindowPlace.attach;
     const measureIme = () =>

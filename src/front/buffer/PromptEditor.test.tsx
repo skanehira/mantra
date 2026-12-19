@@ -1515,7 +1515,10 @@ describe("入力欄の矩形選択", () => {
     expect(view.state.doc.toString()).toBe("a\n追bc\nd\n追ef");
   });
 
-  const fileCompletion: NonNullable<PromptSpec["completion"]> = {
+  const completeFile = (
+    insert: string,
+    continues = false,
+  ): NonNullable<PromptSpec["completion"]> => ({
     sources: [
       {
         char: "@",
@@ -1523,12 +1526,61 @@ describe("入力欄の矩形選択", () => {
         name: "ファイル",
         query: () => ({
           kind: "items",
-          items: [{ insert: "@file", label: "file", description: "" }],
+          items: [{ insert, label: insert.slice(1), description: "", continues }],
         }),
       },
     ],
     subscribe: () => () => {},
-  };
+  });
+  const fileCompletion = completeFile("@file");
+
+  it("矩形の c で語の末尾を補完して . で繰り返すと、別の語は選んだ文字も残り、u で反復だけを取り消せる", () => {
+    const target = "@order 発送\n@stock 支払";
+    const { view } = mount("@order 注文\n@order 在庫\n" + target, {
+      completion: completeFile("@order.ts"),
+    });
+    for (const stroke of ["Escape", "g", "g", "0", "5", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G05lc") key(view, stroke);
+    for (const stroke of ["Tab", "Escape", "3", "G", "0", "5", "l", "."]) key(view, stroke);
+    const first = "@order.ts 注文\n@order.ts 在庫";
+    expect(view.state.doc.toString()).toBe(first + "\n@order.ts 発送\n@stock 支払");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(first + "\n" + target);
+  });
+
+  it("矩形の c で @ord に er を足して引用符付きのパスを補完すると、. は元の語が一致する行だけを置き換え、u で戻せる", () => {
+    const target = "@ordX 発送\n@newX 支払\n😀\n@ordX 返品";
+    const { view } = mount("@ordX 注文\n@ordX 在庫\n@ordX 入荷\n@ordX 出荷\n" + target, {
+      completion: completeFile('@"my order.ts"'),
+    });
+    for (const stroke of ["Escape", "g", "g", "0", "4", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G04lc") key(view, stroke);
+    pasteEvent(view, "er\ner\ner\nz");
+    for (const stroke of ["Tab", "Escape", "5", "G", "0", "4", "l", "."]) key(view, stroke);
+    const first = '@"my order.ts" 注文\n@"my order.ts" 在庫\n@"my order.ts" 入荷\n@ordz 出荷';
+    expect(view.state.doc.toString()).toBe(
+      first + '\n@"my order.ts" 発送\n@newX 支払\n😀\n@ordz 返品',
+    );
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(first + "\n" + target);
+  });
+
+  it("下から選んだ矩形の I でディレクトリ名の大小文字を補完し、. で同じ語だけを空白を足さずに置き換える", () => {
+    const { view } = mount("@~/SR 注文\n@~/SR 在庫\n@~/SR\t発送\n@./SR 支払", {
+      completion: completeFile("@~/src/", true),
+    });
+    for (const stroke of ["Escape", "2", "G", "0", "5", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "gg05lI") key(view, stroke);
+    key(view, "Tab");
+    pasteEvent(view, "文");
+    for (const stroke of ["Escape", "3", "G", "0", "5", "l", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe(
+      "@~/src/文 注文\n@~/src/文 在庫\n@~/src/文\t発送\n@./SR 支払",
+    );
+  });
 
   it("矩形の I の補完は同じ語だけを置き換え、既存の空白と各行のカーソルを保つ", () => {
     const { view } = mount("注文\n 在庫\n発送\n支払", { completion: fileCompletion });
@@ -1735,12 +1787,26 @@ describe("入力欄の矩形選択", () => {
     expect(view.state.doc.toString()).toBe("😀\n𠮷\n\n😀加\n𠮷\n");
   });
 
+  it("2 行にまたがる文字選択の 2p は、矩形の各行を横に繰り返し、両端の選択外の文字と次の行を保つ", () => {
+    const text = "abc\ndef\n前ghi\nj𠮷😀後\n続き";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly4G0lv3G0l2p") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\n前abab\ndede😀後\n続き");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
   it("行選択の ]p で選択より短い矩形を貼ると、続く行は選択の外に残る", () => {
-    const { view } = mount("甲\n乙\n丙\n丁\n戊\n続き");
+    const text = "甲\n乙\n丙\n丁\n戊\n続き";
+    const { view } = mount(text);
     for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
     key(view, "v", true);
     for (const stroke of ["2", "G", "0", "y", "3", "G", "V", "5", "G", "]", "p"]) key(view, stroke);
-    expect(view.state.doc.toString()).toBe("甲\n乙\n甲\n乙続き");
+    expect(view.state.doc.toString()).toBe("甲\n乙\n甲\n乙\n続き");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
   });
 });
 
