@@ -2,7 +2,15 @@ import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
-import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Fragment,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
@@ -74,6 +82,7 @@ import {
 import { AttachedImages, ImageStrip, useViewerScope } from "../images";
 import {
   hasWideBlock,
+  ImageSettledContext,
   Markdown,
   MarkdownContent,
   useMarkdownDocument,
@@ -191,6 +200,8 @@ class PhoneConversation {
   private heldMessage: string | null = null;
   private scrolled = false;
   private following = false;
+  private mainElement: HTMLElement | null = null;
+  private anchor: { element: HTMLElement; offset: number } | null = null;
   private stopShow: (() => void) | null = null;
   private version = 0;
   private view = { store: 0, own: 0 };
@@ -390,11 +401,53 @@ class PhoneConversation {
     if (this.store.draft.dirty()) void this.saveDraft();
     if (this.localAnswers) void this.saveAnswers();
   }
+  private rememberAnchor(element: HTMLElement | null) {
+    if (!element || this.following) return;
+    const box = element.getBoundingClientRect();
+    const lines = Array.from(element.querySelectorAll<HTMLElement>("[data-source-line]"));
+    const visible = lines.find((line) => {
+      const rect = line.getBoundingClientRect();
+      return rect.height > 0 && rect.bottom > box.top + 1;
+    });
+    const fallback =
+      visible ??
+      Array.from(element.querySelectorAll<HTMLElement>('[id^="event-"]')).find(
+        (node) => node.getBoundingClientRect().bottom > box.top + 1,
+      );
+    if (fallback)
+      this.anchor = {
+        element: fallback,
+        offset: fallback.getBoundingClientRect().top - box.top,
+      };
+  }
   scrolledBy = (element: HTMLElement) => {
+    this.mainElement = element;
     this.following = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+    if (!this.following) this.rememberAnchor(element);
   };
   followTail = (element: HTMLElement | null) => {
-    if (element && this.following) element.scrollTop = element.scrollHeight - element.clientHeight;
+    if (!element) {
+      this.mainElement = null;
+      return;
+    }
+    if (element === this.mainElement) return;
+    this.mainElement = element;
+    if (this.following) element.scrollTop = element.scrollHeight - element.clientHeight;
+    else this.rememberAnchor(element);
+  };
+  imageSettled = () => {
+    const element = this.mainElement;
+    if (!element) return;
+    if (this.following) {
+      element.scrollTop = element.scrollHeight - element.clientHeight;
+      return;
+    }
+    const anchor = this.anchor;
+    if (!anchor || !anchor.element.isConnected) return;
+    const box = element.getBoundingClientRect();
+    const current = anchor.element.getBoundingClientRect().top - box.top;
+    const delta = current - anchor.offset;
+    if (delta !== 0) element.scrollTop += delta;
   };
   scrollOnce = (element: HTMLElement | null) => {
     if (!element || this.scrolled) return;
@@ -1195,6 +1248,8 @@ function eventItems(events: readonly Event[]): Item[] {
 
 function EventView({
   initialFolds,
+  revealLine,
+  quoteTarget,
   prepared,
   quoting,
   conversation,
@@ -1207,6 +1262,8 @@ function EventView({
   openQuote,
 }: {
   initialFolds?: FoldStates;
+  revealLine?: number;
+  quoteTarget?: { from: number; to: number } | null;
   prepared: EventPrepared;
   quoting: Quoting;
   conversation: PhoneConversation;
@@ -1245,6 +1302,8 @@ function EventView({
         />
         <Markdown
           initialFolds={initialFolds}
+          revealLine={revealLine}
+          quoteTarget={quoteTarget}
           text={event.payload.text}
           imageConversation={id}
           onOpenImages={onOpenImages}
@@ -1754,6 +1813,32 @@ function ConversationStatus({
   );
 }
 
+function revealInScrollers(target: HTMLElement): void {
+  let parent = target.parentElement;
+  while (parent) {
+    const style = getComputedStyle(parent);
+    const scrollY = /(auto|scroll)/.test(style.overflowY);
+    const scrollX = /(auto|scroll)/.test(style.overflowX);
+    if (scrollY || scrollX) {
+      const rect = target.getBoundingClientRect();
+      const box = parent.getBoundingClientRect();
+      if (scrollY) {
+        const top = rect.top - box.top;
+        const bottom = box.bottom - rect.bottom;
+        if (top < 8) parent.scrollTop -= 8 - top;
+        else if (bottom < 8) parent.scrollTop += 8 - bottom;
+      }
+      if (scrollX) {
+        const left = rect.left - box.left;
+        const right = box.right - rect.right;
+        if (left < 24) parent.scrollLeft -= 24 - left;
+        else if (right < 24) parent.scrollLeft += 24 - right;
+      }
+    }
+    parent = parent.parentElement;
+  }
+}
+
 function ConversationWorkingRow({ conversation }: { conversation: PhoneConversation }) {
   const { services, store } = conversation;
   const working = useSyncExternalStore(
@@ -1783,6 +1868,20 @@ function ConversationWorkingRow({ conversation }: { conversation: PhoneConversat
   );
 }
 
+function quoteRange(quote: Quote, text: string): { from: number; to: number } {
+  if (quote.kind !== "conversation") return { from: 0, to: 1 };
+  const lines = text.split("\n");
+  const offsetOf = (line: number, col: number) => {
+    let offset = 0;
+    for (let index = 0; index < line && index < lines.length; index++)
+      offset += (lines[index]?.length ?? 0) + 1;
+    return offset + col;
+  };
+  const from = offsetOf(quote.start.line, quote.start.col);
+  const to = Math.max(from + 1, offsetOf(quote.end.line, quote.end.col));
+  return { from, to };
+}
+
 function Timeline({
   conversation,
   opening,
@@ -1791,6 +1890,7 @@ function Timeline({
   hiddenSeq,
   onOpenImages,
   navigation,
+  arrivalQuote,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
@@ -1799,6 +1899,7 @@ function Timeline({
   hiddenSeq: number | null;
   onOpenImages: OpenImages;
   navigation: PhoneNavigation;
+  arrivalQuote: Quote | null;
 }) {
   const store = conversation.store;
   const data = store.state.data!;
@@ -1879,6 +1980,27 @@ function Timeline({
     unreadIndex < 0
       ? null
       : (items.slice(unreadIndex).find((item) => item.kind === "event")?.event.seq ?? null);
+  const arrivalApplied = useRef<string | null>(null);
+  const rangeKey =
+    arrivalQuote && arrivalQuote.kind === "conversation"
+      ? `${store.id}:${arrivalQuote.start.seq}:${arrivalQuote.start.line}:${arrivalQuote.start.col}:${arrivalQuote.end.line}:${arrivalQuote.end.col}`
+      : null;
+  const [rangeArrivalKey, setRangeArrivalKey] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!arrivalQuote || arrivalQuote.kind !== "conversation") return;
+    const { start, end } = arrivalQuote;
+    const key = `${store.id}:${start.seq}:${start.line}:${start.col}:${end.line}:${end.col}`;
+    if (arrivalApplied.current === key) return;
+    const event = store.events.find((candidate) => candidate.seq === start.seq);
+    if (!event || event.type !== "assistant_text") return;
+    const root = document.getElementById(`event-${start.seq}`);
+    if (!root) return;
+    const target = root.querySelector<HTMLElement>(".phone-quote-target");
+    if (!target) return;
+    revealInScrollers(target);
+    arrivalApplied.current = key;
+    setRangeArrivalKey(key);
+  }, [arrivalQuote, expanded, store.events, store.id]);
   return (
     <>
       <div ref={tracker.area(() => lines)}>
@@ -1900,7 +2022,14 @@ function Timeline({
                     ? conversation.scrollOnce
                     : undefined
                 }
-                className={arrival && index === focusIndex && !inner ? "quote-arrival" : undefined}
+                className={
+                  arrival &&
+                  index === focusIndex &&
+                  !inner &&
+                  !(rangeKey !== null && rangeArrivalKey === rangeKey)
+                    ? "quote-arrival"
+                    : undefined
+                }
               >
                 {unread ? (
                   <div
@@ -1926,6 +2055,24 @@ function Timeline({
                 ) : (
                   <EventView
                     initialFolds={seq !== null && seq === confirmed ? partial?.states : undefined}
+                    revealLine={
+                      arrivalQuote &&
+                      arrivalQuote.kind === "conversation" &&
+                      item.kind === "event" &&
+                      item.event.type === "assistant_text" &&
+                      arrivalQuote.start.seq === item.event.seq
+                        ? arrivalQuote.start.line
+                        : undefined
+                    }
+                    quoteTarget={
+                      arrivalQuote &&
+                      arrivalQuote.kind === "conversation" &&
+                      item.kind === "event" &&
+                      item.event.type === "assistant_text" &&
+                      arrivalQuote.start.seq === item.event.seq
+                        ? quoteRange(arrivalQuote, item.event.payload.text)
+                        : undefined
+                    }
                     prepared={entry as EventPrepared}
                     quoting={quoting}
                     conversation={conversation}
@@ -2096,6 +2243,12 @@ function ConversationView({
     !store.events.some((event) => event.type === "user_message");
   const proposal = parent ? completedProposal(store.events)?.text : undefined;
   const threadHead = usePhoneThreadHead(parent, conversation);
+  const arrivalQuote = (() => {
+    const seq = opening.focusSeq;
+    if (seq === null || seq === undefined) return null;
+    const quote = navigation.currentQuote();
+    return quote && quote.kind === "conversation" && quote.start.seq === seq ? quote : null;
+  })();
   const firstMessage = parent
     ? store.events.find((event) => event.type === "user_message")
     : undefined;
@@ -2213,7 +2366,7 @@ function ConversationView({
     alt: `画像 ${index + 1} / ${images.length}`,
   }));
   return (
-    <>
+    <ImageSettledContext.Provider value={conversation.imageSettled}>
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] [container:chat/size]">
         <div className="phone-chat-body col-start-1 row-start-1 min-h-0 [container:prompt/size]">
           <div className="phone-chat-layout flex h-full flex-col landscape-prompt:flex-row">
@@ -2277,6 +2430,7 @@ function ConversationView({
                   hiddenSeq={hiddenSeq}
                   onOpenImages={navigation.openViewer}
                   navigation={navigation}
+                  arrivalQuote={arrivalQuote}
                 />
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
@@ -2436,7 +2590,7 @@ function ConversationView({
           </div>
         </Sheet>
       ) : null}
-    </>
+    </ImageSettledContext.Provider>
   );
 }
 
@@ -2529,7 +2683,7 @@ function openSentQuote(navigation: PhoneNavigation, item: StockItem, seq: number
   params.delete("quote");
   params.set("seq", String(seq));
   navigation.replace(`${path}?${params}`);
-  navigation.open(`${target}&quote=1`);
+  navigation.open(`${target}&quote=1`, undefined, { quote: item.quote });
 }
 
 function quoteLocation(parent: string, quote: Quote): string | null {
@@ -2588,7 +2742,11 @@ function PhoneThreadHead({
           <button
             type="button"
             className="button-content py-2 font-bold whitespace-nowrap text-accent"
-            onClick={() => navigation.open(target)}
+            onClick={() => {
+              if (head.quote?.kind === "conversation")
+                navigation.open(target, undefined, { quote: head.quote });
+              else navigation.open(target);
+            }}
           >
             元の箇所へ
           </button>

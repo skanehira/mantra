@@ -1,7 +1,8 @@
 import type { Quote, StockItem } from "../../../shared/stock";
 import { formatStockInstructions } from "../../../shared/stock-message";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
+import { lineView } from "../../items/item-window.test-support";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it } from "vite-plus/test";
 import { App } from "../../App";
@@ -162,9 +163,7 @@ async function openConversation(
       true,
     ),
   );
-  const view = EditorView.findFromDOM(
-    screen.getByRole("region", { name: "会話: 決済" }).querySelector<HTMLElement>(".cm-editor")!,
-  )!;
+  const view = lineView(screen.getByRole("region", { name: "会話: 決済" }));
   return { controller, clock, realtime, view };
 }
 
@@ -230,9 +229,8 @@ it("囲みの引用の行で Enter を押すと、元の AI の発言へ移っ�
   const moved = {
     cursor: controller.currentLine("main")?.text,
     notice: controller.snapshot().notice?.message,
-    flashed: Array.from(
-      view.contentDOM.querySelectorAll(".cm-quote-flash"),
-      (line) => line.textContent,
+    flashed: Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) =>
+      (line.textContent ?? "").replace(/\n$/, ""),
     ),
   };
   await act(() => clock.advance(1500));
@@ -403,9 +401,8 @@ it("ほかの画面から引用した箇所の会話を開くと、引用の始�
     () => items,
     "/conversations/c?seq=1&quoteLine=0&quoteColumn=0&quoteEndSeq=1&quoteEndLine=2",
   );
-  const flashed = Array.from(
-    view.contentDOM.querySelectorAll(".cm-quote-flash"),
-    (line) => line.textContent,
+  const flashed = Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) =>
+    (line.textContent ?? "").replace(/\n$/, ""),
   );
 
   await act(() => clock.advance(1500));

@@ -2293,7 +2293,7 @@ describe("会話の画面", () => {
           return alt(this)?.endsWith(" / 3") ? 300 : 400;
         }),
         vi
-          .spyOn(EditorView.prototype, "coordsAtPos")
+          .spyOn(main(), "coordsAtPos")
           .mockReturnValue({ left: 310, right: 310, top: 0, bottom: 0 }),
       ];
       const restore = () => spies.forEach((spy) => spy.mockRestore());
@@ -2492,26 +2492,25 @@ describe("会話の画面", () => {
         payload: { text: "了解", images: [], origin: "developer" },
       },
     ]);
-    const look = (line: Element) => ({
-      text: line.textContent,
-      line: [...line.classList].filter((name) => name.startsWith("cm-file-")),
-      parts: [...line.querySelectorAll("[class*='cm-file-']")].map(
-        (part) => `${part.className}: ${part.textContent}`,
-      ),
+    const groups = [...main().contentDOM.querySelectorAll(".cm-md-group")];
+    const stable = (html: string) =>
+      html.replace(/ data-[a-z-]+="[^"]*"/g, "").replace(/ class="[^"]*"/g, "");
+    const blocks = (group: Element) => ({
+      paragraphs: [...group.querySelectorAll("p")].map((element) => element.textContent),
+      code: [...group.querySelectorAll("pre code")].map((element) => element.textContent),
+      strong: [...group.querySelectorAll("strong")].map((element) => element.textContent),
+      items: [...group.querySelectorAll("li")].map((element) => element.textContent),
     });
-    const body = (from: number) =>
-      [...main().contentDOM.querySelectorAll(".cm-line")].slice(from, from + 6).map(look);
-
-    expect({ you: body(1), ai: body(8) }).toEqual({
-      you: [
-        { text: "出力は次のとおり。", line: [], parts: [] },
-        { text: "", line: [], parts: [] },
-        { text: "$ vp i", line: ["cm-file-code-line"], parts: [] },
-        { text: "", line: [], parts: [] },
-        { text: "残りの手順は次の 2 つ。", line: [], parts: ["cm-file-strong: 残りの手順"] },
-        { text: "•テストを流す", line: ["cm-file-block"], parts: ["cm-file-marker: •"] },
-      ],
-      ai: body(1),
+    const expected = {
+      paragraphs: ["出力は次のとおり。", "残りの手順は次の 2 つ。"],
+      code: ["$ vp i"],
+      strong: ["残りの手順"],
+      items: ["テストを流す"],
+    };
+    expect(stable(groups[0].innerHTML)).toBe(stable(groups[1].innerHTML));
+    expect({ you: blocks(groups[0]), ai: blocks(groups[1]) }).toEqual({
+      you: expected,
+      ai: expected,
     });
   });
   it("（US-020）引用を含む指示を送ると、開発者の発言で、引用した文は引用の線の右に、指示の本文は引用の外に出る", async () => {
@@ -2532,18 +2531,16 @@ describe("会話の画面", () => {
       },
     ]);
 
-    expect(
-      [...main().contentDOM.querySelectorAll(".cm-line")]
-        .slice(1, 8)
-        .map((line) => [line.textContent, line.classList.contains("cm-file-quote")]),
-    ).toEqual([
-      ["ストックした指示が 1 件あります。順に対応してください。", false],
-      ["", false],
-      ["1.src/a.ts 5〜6 行目", false],
-      ["await reserve(tx, id);", true],
-      ["await commit(tx);", true],
-      ["", false],
-      ["期限は設定値から読むようにして", false],
+    const body = main().contentDOM.querySelector(".cm-md-group")!;
+    const quote = body.querySelector("blockquote");
+    const outside = [...body.querySelectorAll("p, li")]
+      .filter((element) => !element.closest("blockquote"))
+      .map((element) => element.textContent);
+    expect(quote?.textContent).toBe("await reserve(tx, id);\nawait commit(tx);");
+    expect(outside).toEqual([
+      "ストックした指示が 1 件あります。順に対応してください。",
+      "src/a.ts 5〜6 行目",
+      "期限は設定値から読むようにして",
     ]);
   });
   it("（US-016）質問の文は Markdown として整い、閉じていないコードの囲みは選択肢の行と次の問いに及ばない", async () => {

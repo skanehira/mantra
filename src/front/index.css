@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "./styles/fonts.css";
+@import "github-markdown-css/github-markdown-light.css";
+@import "./styles/markdown.css";
+@import "./styles/html-buffer.css";
 
 @custom-variant compact-prompt {
   @container prompt (height < 21.25rem) {
@@ -387,6 +390,11 @@
 
 .quote-arrival {
   animation: quote-arrival 1.5s step-end;
+}
+
+.phone-quote-target {
+  animation: quote-arrival 1.5s step-end;
+  border-radius: 2px;
 }
 
 html,

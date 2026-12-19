@@ -3433,22 +3433,22 @@ it("差分をはさんだツールの結果の画像は、畳んだ行ごとに�
   ]);
 });
 
-it("（US-081）AI の発言の Markdown の画像は、「[画像: <代わりの文>]」の行のすぐ下に、番号を付けずに並べ、相対パスは会話の作業ディレクトリから読む", async () => {
+it("（US-081）AI の発言の Markdown の画像は書いた位置に表示し、相対パスは会話の作業ディレクトリから読む", async () => {
   const fixture = conversationFixture(snapshot(), [
     assistantText(1, "予約の画面です\n![予約の画面](docs/shot.png)\n以上です"),
   ]);
 
   await open(fixture);
 
-  const line = screen.getByText("[画像: 予約の画面]").parentElement!;
+  const button = screen.getByRole("button", { name: "予約の画面" });
   expect({
-    line: line.textContent,
-    strip: stripOf(line.nextElementSibling),
-    after: line.nextElementSibling?.nextElementSibling?.textContent,
+    src: button.querySelector("img")?.getAttribute("src"),
+    paragraph: button.closest("p")?.textContent,
+    strips: document.querySelectorAll('[aria-label="画像の並び"]').length,
   }).toEqual({
-    line: "[画像: 予約の画面] ",
-    strip: [{ src: "/api/conversations/c1/files/image?path=docs%2Fshot.png", number: null }],
-    after: "以上です",
+    src: "/api/conversations/c1/files/image?path=docs%2Fshot.png",
+    paragraph: "予約の画面です\n\n以上です",
+    strips: 0,
   });
 });
 
@@ -3464,14 +3464,15 @@ it("（US-081）スマホの会話で、開発者の発言のコードの囲み�
 
   const bubble = (seq: number) => document.getElementById(`event-${seq}`)!.children[1];
   const shown = (root: Element) =>
-    [...root.children].map((line) => ({ className: line.className, html: line.innerHTML }));
+    [...root.children].map((line) => ({
+      className: line.className,
+      html: line.innerHTML.replace(/ data-quote-line="\d+"/g, ""),
+    }));
   expect({
     you: shown(bubble(1).children[0]),
     wide: [bubble(1), bubble(3)].map((element) => element.classList.contains("w-[85%]")),
   }).toEqual({ you: shown(bubble(2)), wide: [true, false] });
-  expect(bubble(1).textContent).toBe(
-    "出力は次のとおり。$ vp i残りの手順は次の 2 つ。• テストを流す",
-  );
+  expect(bubble(1).textContent).toBe("出力は次のとおり。$ vp i残りの手順は次の 2 つ。テストを流す");
 });
 
 function withDraft(text: string, images: string[]): Snapshot {
@@ -5039,7 +5040,7 @@ it("（US-014）書きかけは末尾まで読み、終了タグで閉じ、開�
     );
   const first = "<details>\n<summary>  結果表 </summary>\n|列|値|\n|---|---|\n|名前|在庫|";
   add(first);
-  expect(screen.getByText("|名前|在庫|")).toBeVisible();
+  expect(screen.getByRole("cell", { name: "在庫" })).toBeVisible();
   add("\n</details>");
   const header = screen.getByRole("button", { name: "結果表" });
   expect(screen.queryByRole("table")).toBeNull();
@@ -5143,7 +5144,13 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
   });
   const arrived = await waitFor(() => {
     expect(scrolled.length).toBeGreaterThan(0);
-    return scrolled.map((element) => [element.textContent, element.className]);
+    return {
+      targets: Array.from(document.querySelectorAll(".phone-quote-target"), (element) =>
+        element.textContent?.trim(),
+      ),
+      wrappers: document.querySelectorAll(".quote-arrival").length,
+      scrolled: scrolled.map((element) => element.textContent?.startsWith("AI")),
+    };
   });
   const opened = navigation.current();
   scrolled.length = 0;
@@ -5152,17 +5159,43 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
     expect(scrolled.length).toBeGreaterThan(0);
     return scrolled.map((element) => element.textContent?.startsWith("あなた"));
   });
+  const backUrl = navigation.current();
+  scrolled.length = 0;
+  await act(async () => navigation.browserForward());
+  const forwarded = await waitFor(() => {
+    expect(scrolled.length).toBeGreaterThan(0);
+    return {
+      targets: Array.from(document.querySelectorAll(".phone-quote-target"), (element) =>
+        element.textContent?.trim(),
+      ),
+      wrappers: document.querySelectorAll(".quote-arrival").length,
+    };
+  });
 
-  expect({ shown, opened, arrived, returned, back: navigation.current() }).toEqual({
+  expect({
+    shown,
+    opened,
+    arrived,
+    returned,
+    forwarded,
+    back: backUrl,
+    afterForward: navigation.current(),
+  }).toEqual({
     shown: {
-      card: "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。",
+      card: "AI の発言から元の箇所へ古い表を読み取り専用にする。\n新しい表を作る。",
       bubble:
-        "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。この 2 つは順序を逆にして",
+        "AI の発言から元の箇所へ古い表を読み取り専用にする。\n新しい表を作る。この 2 つは順序を逆にして",
     },
     opened: "/conversations/c1?seq=1&quote=1",
-    arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
+    arrived: {
+      targets: quoted.split("\n"),
+      wrappers: 0,
+      scrolled: [true],
+    },
     returned: [true],
+    forwarded: { targets: quoted.split("\n"), wrappers: 0 },
     back: "/conversations/c1?seq=2",
+    afterForward: "/conversations/c1?seq=1&quote=1",
   });
 });
 
@@ -5212,6 +5245,131 @@ it("スマホで送った指示の引用から移った会話は、引用の元�
     opened: { expanded: "true", arrived: ["● Grep()"], scrolled: ["● Grep()"] },
     collapsed: [],
   });
+});
+
+async function openWithQuote(
+  fixture: ReturnType<typeof conversationFixture>,
+  quote: StockItem["quote"],
+) {
+  const navigation = createMemoryNavigation("/conversations/c1?seq=2");
+  navigation.open("/conversations/c1?seq=1&quote=1", undefined, { quote });
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          focusSeq={1}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  await screen.findByRole("textbox", { name: "返事" });
+  return navigation;
+}
+
+it("折りたたみの見出しを文字単位で引用すると、節を開かずに見出しの文字だけを強調する", async () => {
+  const text = "前\n<details>\n<summary>結果</summary>\n中身\n</details>\n後";
+  const fixture = conversationFixture(snapshot(), [assistantText(1, text)]);
+  const quote = {
+    kind: "conversation",
+    mode: "char",
+    text: "結果",
+    start: { seq: 1, line: 2, col: 9 },
+    end: { seq: 1, line: 2, col: 11 },
+  } as StockItem["quote"];
+  await openWithQuote(fixture, quote);
+
+  const heading = screen.getByRole("button", { name: "結果" });
+  expect({
+    expanded: heading.getAttribute("aria-expanded"),
+    target: document.querySelector(".phone-quote-target")?.textContent,
+    body: screen.queryByText("中身"),
+  }).toEqual({ expanded: "false", target: "結果", body: null });
+});
+
+it("折りたたみの中身を文字単位で引用すると、見出しを開いてその文字を強調する", async () => {
+  const text = "前\n<details>\n<summary>結果</summary>\n中身\n</details>\n後";
+  const fixture = conversationFixture(snapshot(), [assistantText(1, text)]);
+  const quote = {
+    kind: "conversation",
+    mode: "char",
+    text: "中身",
+    start: { seq: 1, line: 3, col: 0 },
+    end: { seq: 1, line: 3, col: 2 },
+  } as StockItem["quote"];
+  await openWithQuote(fixture, quote);
+
+  const heading = screen.getByRole("button", { name: "結果" });
+  expect({
+    expanded: heading.getAttribute("aria-expanded"),
+    target: document.querySelector(".phone-quote-target")?.textContent,
+  }).toEqual({ expanded: "true", target: "中身" });
+});
+
+const rect = (top: number, height: number) =>
+  ({
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 300,
+    width: 300,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  }) as DOMRect;
+
+it("本文の画像を読み込んで高さが変わったとき、末尾を追っていれば末尾に合わせ、追っていなければ読んでいた位置を保つ", async () => {
+  const following = conversationFixture(snapshot(), [
+    assistantText(1, "前 ![図](https://e.com/a.png) 後"),
+  ]);
+  await open(following, true);
+  const main = screen.getByRole("main");
+  let scrollHeight = 800;
+  Object.defineProperties(main, {
+    clientHeight: { value: 300, configurable: true },
+    scrollHeight: { get: () => scrollHeight, configurable: true },
+  });
+  const followingImage = main.querySelector("img")!;
+  scrollHeight = 900;
+  await act(async () => {
+    fireEvent.load(followingImage);
+  });
+  const followed = main.scrollTop;
+
+  cleanup();
+  scrolled.length = 0;
+  const reading = conversationFixture(snapshot(), [
+    assistantText(1, "前\n\n![図](https://e.com/a.png)\n\n後"),
+  ]);
+  await open(reading, false);
+  const readingMain = screen.getByRole("main");
+  let shift = 0;
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this === readingMain) return rect(0, 300);
+    if (this.hasAttribute("data-source-line")) return rect(20 + shift, 20);
+    return rect(0, 0);
+  });
+  try {
+    Object.defineProperties(readingMain, {
+      clientHeight: { value: 300, configurable: true },
+      scrollHeight: { value: 1000, configurable: true },
+    });
+    readingMain.scrollTop = 300;
+    fireEvent.scroll(readingMain);
+    shift = 40;
+    await act(async () => {
+      fireEvent.load(readingMain.querySelector("img")!);
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect({ followed, reading: readingMain.scrollTop }).toEqual({ followed: 600, reading: 340 });
 });
 
 const sentStock = (id: string, quote: StockItem["quote"], text: string, stale = false) =>
@@ -5316,8 +5474,8 @@ it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 
   fireEvent.click(within(card).getByRole("button", { name: "… 残り 5 行 (押すと開く)" }));
 
   expect({ folded, opened: card.textContent }).toEqual({
-    folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("")}… 残り 5 行 (押すと開く)`,
-    opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("")}`,
+    folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("\n")}… 残り 5 行 (押すと開く)`,
+    opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("\n")}`,
   });
 });
 

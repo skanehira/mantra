@@ -394,6 +394,17 @@ export function ThreadWindow({
             viewName={stockThreadView}
             lines={emptyLines}
             menuStart={before.length + 1}
+            html={{
+              variant: "comment",
+              base: { conversation: id },
+              imageActivation: "doubleClick",
+              onOpenImages: (images, index, kind) =>
+                controller.openImageModal(
+                  images.map((image) => image.url),
+                  index,
+                  kind,
+                ),
+            }}
             display={conversationDisplay(id)}
             working={{ session, source: workingSource(session, motion) }}
             onReady={(handle) => session.bind(handle)}

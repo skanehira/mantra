@@ -424,7 +424,7 @@ export const foldField = StateField.define<ReturnType<typeof foldLayout>>({
 type ParsedBlock = { tree: MarkdownTree; links: WebLink[] };
 
 export const holdPointer = StateEffect.define<boolean>();
-const pointerHeld = StateField.define<boolean>({
+export const pointerHeld = StateField.define<boolean>({
   create: () => false,
   update: (value, tr) =>
     tr.effects.reduce((held, effect) => (effect.is(holdPointer) ? effect.value : held), value),

@@ -48,14 +48,16 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   await page.keyboard.insertText("新しい表を作る");
   await press("Enter", "Enter");
   const active = buffer.locator(".cm-line.cm-activeLine");
+  const activeLineText = async () =>
+    (await buffer.locator('[data-cursor-line="true"]').allTextContents()).join("");
   await expect(buffer.locator(".cm-line.cm-quote-flash")).toHaveCount(2);
   await expect(active).not.toHaveClass(/cm-quote-line/);
-  await expect(active).toContainText("古い表を読み取り専用にする。");
+  await expect.poll(activeLineText).toContain("古い表を読み取り専用にする。");
   await capture(page, "囲みの行で Enter を押して移った元の AI の発言と色の付いた範囲");
 
   await press("Control+o");
   await expect(active).toHaveClass(/cm-quote-line/);
-  await expect(active).toContainText("新しい表を作る。");
+  await expect.poll(activeLineText).toContain("新しい表を作る。");
   await capture(page, "Ctrl+o で戻った囲みの行");
   expect(errors).toEqual([]);
 });

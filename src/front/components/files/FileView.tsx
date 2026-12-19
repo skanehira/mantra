@@ -165,17 +165,14 @@ export function FileView({
     shouldRetryOnError: false,
   });
   const lines = useMemo(() => contentLines(data, error), [data, error]);
-  const preview = useMemo(
-    () => [
-      markdownPreview,
-      markdownImageBase.of(
-        files.range === "project"
-          ? { project: id, file: watchedPath }
-          : { conversation: id, file: watchedPath },
-      ),
-    ],
+  const imageBase = useMemo(
+    () =>
+      files.range === "project"
+        ? { project: id, file: watchedPath }
+        : { conversation: id, file: watchedPath },
     [files.range, id, watchedPath],
   );
+  const preview = useMemo(() => [markdownPreview, markdownImageBase.of(imageBase)], [imageBase]);
   const available = error ? false : data !== undefined ? true : undefined;
   useEffect(() => {
     if (available !== undefined) onResolved?.(available);
@@ -249,6 +246,16 @@ export function FileView({
               flashQuote(flashing.current, files.schedule, initial, flashEnd);
           }}
           display={markdown ? preview : syntax}
+          html={
+            markdown
+              ? {
+                  variant: "document",
+                  filePreview: true,
+                  base: imageBase,
+                  imageActivation: "doubleClick",
+                }
+              : false
+          }
           marks={stock?.bufferMarks((lines) => fileSource(watchedPath, lines))}
         />
       ) : (

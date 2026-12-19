@@ -2453,12 +2453,12 @@ it("（US-078）PC の右のウィンドウで開くスレッドでも、AI が�
     await waitFor(() => expect(within(thread).getByText("期限は 30 分")).toBeVisible());
     const host = working.closest(".cm-working")!;
     const content = host.closest(".cm-content")!;
-    const last = [...content.querySelectorAll(".cm-line")].findLast(
+    const last = [...content.querySelectorAll(".cm-md-group, .cm-line")].findLast(
       (line) => line.textContent === "期限は 30 分",
     )!;
     expect({
       previous: host.previousElementSibling?.textContent,
-      next: last.nextElementSibling === host,
+      next: (last.closest(".cm-md-group") ?? last).nextElementSibling === host,
       stage: working.textContent?.includes(" / "),
     }).toEqual({ previous: "期限は 30 分", next: true, stage: false });
   } finally {

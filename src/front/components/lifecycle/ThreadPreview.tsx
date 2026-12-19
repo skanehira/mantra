@@ -151,6 +151,17 @@ export function ThreadPreview({
         side="right"
         viewName={threadView}
         lines={lines}
+        html={{
+          variant: "comment",
+          base: { conversation: id },
+          imageActivation: "doubleClick",
+          onOpenImages: (images, index, kind) =>
+            controller?.openImageModal(
+              images.map((image) => image.url),
+              index,
+              kind,
+            ),
+        }}
         display={conversationDisplay(id)}
         temporary={!displayed}
         ready={displayed || error !== undefined}
