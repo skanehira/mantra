@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { fakeAnthy } from "./anthy.test-support";
-import { ImeSession, registrable } from "./session";
+import {
+  ImeSession,
+  numberKeyOutcome,
+  registrable,
+  type NumberKeyOutcome,
+  type NumberKeyWindow,
+} from "./session";
 
 const words = {
   にほんご: ["日本語", "にほんご", "ニホンゴ"],
@@ -351,6 +357,69 @@ describe("変換と候補", () => {
     session.convert();
     expect(type("ha")).toBe("漢字");
     expect(shown()).toBe("は");
+  });
+});
+
+describe("候補の番号による選択", () => {
+  const conversion = (readingHasDigit: boolean, candidateCount = 2): NumberKeyWindow => ({
+    kind: "conversion",
+    readingHasDigit,
+    candidateCount,
+  });
+  const completion = (readingHasDigit: boolean, candidateCount = 2): NumberKeyWindow => ({
+    kind: "completion",
+    readingHasDigit,
+    candidateCount,
+  });
+  it.each<{ name: string; window: NumberKeyWindow | null; key: string; outcome: NumberKeyOutcome }>(
+    [
+      {
+        name: "変換中で読みに数字を含む",
+        window: conversion(true),
+        key: "2",
+        outcome: "select",
+      },
+      {
+        name: "自動の候補で読みに数字を含まず候補の数より大きい番号",
+        window: completion(false),
+        key: "3",
+        outcome: "ignore",
+      },
+    ],
+  )("$name のキー $key は $outcome", ({ window, key, outcome }) => {
+    expect(numberKeyOutcome(window, key)).toBe(outcome);
+  });
+
+  it("変換中に番号を押すと注目する文節のその番号の候補を選び、候補の数より大きい番号では何もしない", () => {
+    const { session, type, shown } = setup();
+    type("kyouha");
+    session.convert();
+    session.convert();
+    expect(session.selectByNumber("9")).toBe(true);
+    expect(shown()).toBe("京は");
+    session.nextSegment();
+    expect(session.selectByNumber("2")).toBe(true);
+    expect(shown()).toBe("京葉");
+    expect(session.converting()).toBe(true);
+    expect(session.selectByNumber("0")).toBe(false);
+  });
+
+  it("自動の候補に番号を押すとその番号の候補を選び、確定はせず、読みに数字を含むときは入力として返す", () => {
+    const { session, type, shown } = setup();
+    type("kanji");
+    expect(session.selectByNumber("1")).toBe(true);
+    expect({ shown: shown(), selected: session.window()?.selected }).toEqual({
+      shown: "漢字",
+      selected: 0,
+    });
+    expect(session.selectByNumber("2")).toBe(true);
+    expect(shown()).toBe("感じ");
+    expect(session.selectByNumber("9")).toBe(true);
+    expect(shown()).toBe("感じ");
+    const digits = setup();
+    digits.type("2026");
+    expect(digits.session.selectByNumber("2")).toBe(false);
+    expect(digits.shown()).toBe("2026");
   });
 });
 

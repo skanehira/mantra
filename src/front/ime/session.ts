@@ -17,6 +17,19 @@ export type CandidateWindowModel = {
 const isUpper = (char: string) => /^[A-Z]$/.test(char);
 const isKanaReading = (text: string) => /^[ぁ-ゖー]+$/.test(text);
 
+export type NumberKeyWindow = {
+  kind: "conversion" | "completion";
+  candidateCount: number;
+  readingHasDigit: boolean;
+};
+export type NumberKeyOutcome = "type" | "select" | "ignore";
+
+export function numberKeyOutcome(window: NumberKeyWindow | null, key: string): NumberKeyOutcome {
+  if (!window || !/^[1-9]$/.test(key)) return "type";
+  if (window.kind === "completion" && window.readingHasDigit) return "type";
+  return Number(key) <= window.candidateCount ? "select" : "ignore";
+}
+
 export function registrable(reading: string, text: string, baseline: string): boolean {
   const length = Array.from(reading).length;
   return (
@@ -164,6 +177,13 @@ export class ImeSession {
       this.completion.index = index + 1;
   }
 
+  selectByNumber(key: string): boolean {
+    const outcome = numberKeyOutcome(this.numberWindow(), key);
+    if (outcome === "type") return false;
+    if (outcome === "select") this.select(Number(key) - 1);
+    return true;
+  }
+
   nextCandidate(): void {
     this.selectCandidate(1);
   }
@@ -272,6 +292,21 @@ export class ImeSession {
     if (text === "") return "";
     this.reset();
     return text;
+  }
+
+  private numberWindow(): NumberKeyWindow | null {
+    if (this.conversion?.windowOpen)
+      return {
+        kind: "conversion",
+        candidateCount: this.conversion.segments[this.conversion.focus].candidates.length,
+        readingHasDigit: /[0-9]/.test(this.conversion.reading),
+      };
+    if (!this.completion) return null;
+    return {
+      kind: "completion",
+      candidateCount: this.completion.items.length,
+      readingHasDigit: /[0-9]/.test(this.completion.reading),
+    };
   }
 
   private anthy(): AnthyContext | null {

@@ -221,7 +221,8 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
         return true;
       }
       if (printable(event)) {
-        insert(session.type(event.key));
+        if (!(/^[0-9]$/.test(event.key) && session.selectByNumber(event.key)))
+          insert(session.type(event.key));
         render();
         return true;
       }

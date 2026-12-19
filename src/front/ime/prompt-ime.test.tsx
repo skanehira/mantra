@@ -24,8 +24,8 @@ async function mount({
     {
       にほんご: ["日本語", "二本後"],
       かんじ: ["漢字", "感じ"],
-      きょう: ["今日"],
-      は: ["は"],
+      きょう: ["今日", "京", "強"],
+      は: ["は", "葉"],
       きょうは: ["今日は"],
     },
     { きょうは: [3, 1] },
@@ -223,13 +223,9 @@ describe("未確定の文字", () => {
         .getAllByRole("option")
         .map((row) => row.textContent),
     ).toEqual(["1漢字", "2感じ"]);
-    expect(screen.getByText("2 件").parentElement?.textContent).toBe(
-      "2 件Ctrl+n Ctrl+p 選ぶ　Enter 確定",
-    );
+    expect(screen.getByText("2 件").parentElement?.textContent).toBe("2 件↓ ↑ 選ぶ　Enter 確定");
     await press("n", { ctrlKey: true });
-    expect(screen.getByText("1 / 2").parentElement?.textContent).toBe(
-      "1 / 2Ctrl+n Ctrl+p 選ぶ　Enter 確定",
-    );
+    expect(screen.getByText("1 / 2").parentElement?.textContent).toBe("1 / 2↓ ↑ 選ぶ　Enter 確定");
   });
 
   it("候補のウィンドウは未確定の文字の行のすぐ上に枠線の幅を引いた位置で出て、本文をスクロールすると動いた行に合わせて置き直す", async () => {
@@ -381,6 +377,117 @@ describe("日本語入力のキー", () => {
       focus: focus(),
       label: label(),
     }).toEqual(shown);
+  });
+});
+
+describe("候補を ↓ / ↑ と番号で選ぶ", () => {
+  it("自動の候補が出ているときに ↓ / ↑ を押すと、読みのままの位置も含めて前 / 次の候補に移る", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("kanji");
+    await press("ArrowDown");
+    expect(preedit()).toBe("漢字");
+    await press("ArrowDown");
+    expect(preedit()).toBe("感じ");
+    await press("ArrowUp");
+    expect(preedit()).toBe("漢字");
+    await press("ArrowUp");
+    expect({ preedit: preedit(), doc: view.state.doc.toString() }).toEqual({
+      preedit: "かんじ",
+      doc: "",
+    });
+  });
+
+  it("自動の候補が出ているときに 1〜9 の番号を押すとその番号の候補を選び、Enter を押すまで確定しない", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("kanji");
+    await press("1");
+    expect({ preedit: preedit(), doc: view.state.doc.toString() }).toEqual({
+      preedit: "漢字",
+      doc: "",
+    });
+    await press("2");
+    expect(preedit()).toBe("感じ");
+    await press("Enter");
+    expect(view.state.doc.toString()).toBe("感じ");
+  });
+
+  it("自動の候補で候補の数より大きい番号を押しても何もせず、読みに数字を含むあいだは数字を読みに足す", async () => {
+    const first = await mount();
+    await first.press("j", { ctrlKey: true });
+    await first.typeKeys("kanji");
+    await first.press("9");
+    expect(first.preedit()).toBe("かんじ");
+    const digits = await mount();
+    await digits.press("j", { ctrlKey: true });
+    await digits.typeKeys("2026");
+    expect(digits.preedit()).toBe("2026");
+    await digits.press("2");
+    expect(digits.preedit()).toBe("20262");
+  });
+
+  it("変換中に ↓ / ↑ を押すと候補のウィンドウが出て前 / 次の候補に移り、番号で注目する文節の候補を選ぶ", async () => {
+    const { press, typeKeys, preedit, focus } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("kyouha");
+    await press(" ");
+    expect(screen.queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
+    await press("ArrowUp");
+    expect(screen.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    expect(preedit()).toBe("強は");
+    expect(screen.getByText("3 / 3").parentElement?.textContent).toBe(
+      "3 / 3Space ↓ 次　↑ 前　Enter 確定",
+    );
+    await press("ArrowDown");
+    expect(preedit()).toBe("今日は");
+    await press("ArrowDown");
+    expect(preedit()).toBe("京は");
+    expect(screen.getByText("2 / 3").parentElement?.textContent).toBe(
+      "2 / 3Space ↓ 次　↑ 前　Enter 確定",
+    );
+    await press("ArrowUp");
+    expect(preedit()).toBe("今日は");
+    await press("f", { ctrlKey: true });
+    await press("2");
+    expect({ preedit: preedit(), focus: focus() }).toEqual({ preedit: "今日葉", focus: "葉" });
+    await press("9");
+    expect(preedit()).toBe("今日葉");
+  });
+
+  it("数字キーを prompt-ime に割り当てたときは、その動作を候補の選択より先に受ける", async () => {
+    const { press, typeKeys, preedit, focus } = await mount({
+      keymap: {
+        load: async () => ({
+          version: 1,
+          entries: [{ context: "prompt-ime", keys: "1", to: { action: "prompt.ime.convert" } }],
+        }),
+        save: vi.fn(),
+        subscribe: () => () => {},
+      },
+    });
+    await press("j", { ctrlKey: true });
+    await typeKeys("kanji");
+    expect(screen.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await press("1");
+    expect({
+      preedit: preedit(),
+      focus: focus(),
+      window: screen.queryByRole("listbox", { name: "日本語入力の候補" }) !== null,
+    }).toEqual({ preedit: "漢字", focus: "漢字", window: false });
+  });
+
+  it("自動の候補が出ていない読みの入力中に ↑ を押すと、確定してから前の項目を出す", async () => {
+    const prev = vi.fn();
+    const { view, press, typeKeys, preedit } = await mount({ extra: { prev } });
+    await press("j", { ctrlKey: true });
+    await typeKeys("k");
+    await press("ArrowUp");
+    expect({ doc: view.state.doc.toString(), preedit: preedit(), prev: prev.mock.calls }).toEqual({
+      doc: "k",
+      preedit: "",
+      prev: [["k"]],
+    });
   });
 });
 
