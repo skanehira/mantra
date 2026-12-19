@@ -2637,6 +2637,47 @@ it("（US-096）PC の質問の入力欄で画像を貼ると縮小が番号付�
   }
 });
 
+it("2 枚目が先に読み込まれても貼った順と選択を保ち、d で 2 枚目だけを外して保存できる", async () => {
+  const first = deferred<{ image: { id: string } }>();
+  const second = deferred<{ image: { id: string } }>();
+  const conversations = imageUploads().api;
+  conversations.upload = (_, file) => (file.name === "a.png" ? first.promise : second.promise);
+  const f = await fixture(conversationLines, "conversation", [], conversations);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await pasteImages(await promptView("質問"), "a.png", "b.png");
+    await f.press("Escape", { key: "w", ctrlKey: true }, "j");
+    await act(async () => {
+      second.resolve({ image: { id: "b" } });
+    });
+    const selected = screen.getByRole("option", { name: "画像 2", selected: true });
+    expect(within(selected).getByRole("img")).toHaveAttribute(
+      "src",
+      "/api/conversations/c/images/b",
+    );
+    await f.press("d");
+    await act(async () => {
+      first.resolve({ image: { id: "a" } });
+    });
+    await f.press({ key: "w", ctrlKey: true }, "k", "Enter");
+    expect(f.api.add).toHaveBeenCalledExactlyOnceWith("c", {
+      kind: "question",
+      text: "",
+      quote: {
+        kind: "conversation",
+        mode: "line",
+        text: "abcd",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 4 },
+      },
+      images: ["a"],
+    });
+  } finally {
+    f.close();
+  }
+});
+
 it("（US-096）質問と指示の入力欄で文と画像があるまま Esc で閉じ、同じ箇所で開き直すと文と画像が出る", async () => {
   const f = await fixture(conversationLines, "conversation", [], imageUploads().api);
   try {

@@ -35,7 +35,7 @@ type State = {
   items: StockItem[];
   destination?: Destination;
   threads: Thread[];
-  draft?: { quote: Quote; token: object };
+  draft?: { quote: Quote; token: object; newPromptId?: number };
   placement?: { id: string };
   loaded: { stock: boolean; threads: boolean };
   errors: { stock?: string; threads?: string };
@@ -68,6 +68,9 @@ export type StockPrompt = {
 export type StockHost = {
   entries?(): KeymapEntry[];
   openPrompt(spec: StockPrompt): void;
+  closePrompt?(): void;
+  hasPromptShell?(): boolean;
+  focus?(side: "prompt"): void;
   patchPrompt?(patch: Partial<StockPrompt>): void;
   syncPromptSource?(previous: string, next: string): void;
   snapshot(): { promptId: number; prompt: unknown };
@@ -254,6 +257,10 @@ export class StockSession {
     original?: StockItem,
     projectId = this.agent?.current()?.projectId,
   ) {
+    if (this.controller.hasPromptShell?.()) return this.controller.focus?.("prompt");
+    const current = this.controller.snapshot();
+    if (!original && current.prompt && current.promptId === this.state.draft?.newPromptId)
+      this.controller.closePrompt?.();
     const token = {};
     let editing = original;
     let unavailable: string | undefined;
@@ -270,12 +277,12 @@ export class StockSession {
       if (this.syncEditing === syncEditing) this.syncEditing = undefined;
       if (this.state.draft?.token === token) this.publish({ draft: undefined });
     };
-    const pastedImages = (): PastedImage[] => [
-      ...draft.images
-        .filter((id) => !uploads.has(id))
-        .map((id) => ({ id, url: conversationImageUrl(this.id, id) })),
-      ...[...uploads.keys()].map((id) => ({ id, url: "", loading: true })),
-    ];
+    const pastedImages = (): PastedImage[] =>
+      draft.images.map((id) =>
+        uploads.has(id)
+          ? { id, url: "", loading: true }
+          : { id, url: conversationImageUrl(this.id, id) },
+      );
     const visible = () => {
       const current = this.controller.snapshot();
       return !!current.prompt && current.promptId === draft.promptId;
@@ -425,7 +432,8 @@ export class StockSession {
       draft.uploadError = undefined;
     }
     if (original && this.controller.syncPromptSource) this.syncEditing = syncEditing;
-    if (!original?.stale) this.publish({ draft: { token, quote } });
+    if (!original?.stale)
+      this.publish({ draft: { token, quote, newPromptId: original ? undefined : draft.promptId } });
   }
 
   async withdraw(item: StockItem) {

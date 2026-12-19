@@ -406,6 +406,65 @@ function pendingImage() {
   return { controller, port, stock, first, second, paste };
 }
 
+it("新規の欄を開いたまま引用を選び直すと、書いた文と読み込み中の画像を新しい引用と種別で保存できる", async () => {
+  const { controller, port, stock, first } = pendingImage();
+  controller.setPromptDraft("確認した結果");
+  const next = { ...quote, text: "second" };
+  stock.compose("instruction", "会話", next);
+  expect([controller.promptText(), controller.snapshot().prompt?.pastedImages]).toEqual([
+    "確認した結果",
+    [{ id: "upload:1", url: "", loading: true }],
+  ]);
+  first.resolve({ image: { id: "img-1" } });
+  await first.promise;
+  expect(controller.snapshot().prompt?.pastedImages).toEqual([
+    { id: "img-1", url: "/api/conversations/c/images/img-1" },
+  ]);
+  await controller.submitPrompt(controller.promptText());
+  expect(port.add).toHaveBeenCalledExactlyOnceWith("c", {
+    kind: "instruction",
+    text: "確認した結果",
+    quote: next,
+    images: ["img-1"],
+  });
+});
+
+it("画像の読み込みを待って保存する間に別の引用を開いても、保存する文と画像は次の欄と混ざらない", async () => {
+  const { controller, stock, first, port } = pendingImage();
+  controller.setPromptDraft("最初の質問");
+  const saving = controller.submitPrompt(controller.promptText());
+  stock.compose("instruction", "会話", { ...quote, text: "second" });
+  expect([controller.promptText(), controller.snapshot().prompt?.pastedImages]).toEqual(["", []]);
+  controller.setPromptDraft("次の指示");
+  first.resolve({ image: { id: "img-1" } });
+  await saving;
+  expect(port.add).toHaveBeenCalledExactlyOnceWith("c", {
+    kind: "question",
+    text: "最初の質問",
+    quote,
+    images: ["img-1"],
+  });
+  expect([controller.promptText(), controller.snapshot().prompt?.pastedImages]).toEqual([
+    "次の指示",
+    [],
+  ]);
+});
+
+it("一時端末の操作中に別の引用を開こうとしても、元の引用と画像の送り先を変えない", async () => {
+  const { controller, stock, first } = pendingImage();
+  const shell = { focus: vi.fn(), discard: vi.fn() };
+  const unregister = controller.registerPromptShell(shell);
+  stock.compose("instruction", "会話", { ...quote, text: "second" });
+  first.resolve({ image: { id: "img-1" } });
+  await first.promise;
+  expect(shell.focus).toHaveBeenCalledOnce();
+  expect([stock.snapshot().draft?.quote, controller.snapshot().prompt?.pastedImages]).toEqual([
+    quote,
+    [{ id: "img-1", url: "/api/conversations/c/images/img-1" }],
+  ]);
+  unregister();
+});
+
 it("画像だけの書きかけを開き直して連続で決定しても、読み込みを待って新しい引用と種別で一度だけ保存する", async () => {
   const { controller, port, stock, first } = pendingImage();
   controller.closePrompt("");
