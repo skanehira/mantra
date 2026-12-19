@@ -35,7 +35,6 @@ const normal: [string, string][] = [
   ["<Leader>f", "search.open"],
   ["<Leader>n", "conversation.new"],
   ["<Leader>,", "conversation.settings"],
-  ["<Leader>b", "conversation.list"],
   ["<Leader>z", "conversation.close"],
   ["<Leader>k", "worktree.list"],
   ["<Leader>g", "terminal.open"],

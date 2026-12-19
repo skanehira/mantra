@@ -16,15 +16,7 @@ export function boardPlacement(
   placement: RowPlacement | null,
   conversation: ConversationPlacement,
 ): CardPlacement | null {
-  if (conversation.closed) {
-    if (
-      conversation.category === "pr" ||
-      conversation.category === "implement" ||
-      conversation.category === "done"
-    )
-      return { column: "done", sign: "done" };
-    return null;
-  }
+  if (conversation.closed) return { column: "done", sign: "done" };
   if (placement === null) return { column: "done", sign: "done" };
   if (placement.section === "decision" || placement.section === "instruction")
     return { column: "urgent", sign: placement.section };

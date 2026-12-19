@@ -76,7 +76,7 @@ React で行を並べて行カーソルを動かすものを「部品のウィ�
 | 設定 (キーの割り当ての画面を除く) と左のツリー | ボタン・タブ・欄 | 1 項目に複数の操作がある。キーボードでもマウスでも同じ対象を直接選べるようにする (「設定と左のツリーのキー」) |
 | 改善案の画面 (`features/improvements.md`「画面 (PC)」) | バッファ | 差分の行、変更背景、コメントを 1 つのバッファに並べ、`j` / `k`・`/` 検索・入力欄は会話と同じものを使う |
 | キーの割り当ての画面 (`features/operations.md`「キーの割り当ての設定」) | 通常の部品のページ | 文字の行を持たず、形の違う情報 (カード・注意の囲み・記録中のキー) とボタンを並べる。ボタンは Tab で選び、取り返しのつかない操作の確認は y / n のメッセージ行ではなく、ページの中に「はい (y)」「いいえ (n)」で出す |
-| ヘルプ、利用量、会話とスレッドの一覧、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 行を選んで開くか操作するだけで、文字の位置で選ばない |
+| ヘルプ、利用量、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 行を選んで開くか操作するだけで、文字の位置で選ばない |
 | 読み込み中の表示 (Skeleton)、描画に失敗したウィンドウの表示、案内の 1 行だけを出すウィンドウ (例: 「プロジェクトを開いてから使えます」)、開く前のツリーと主のウィンドウの仮の表示 | 部品 | 中身を選んで引用しない。どの画面の中でも同じ作りで出す |
 | 右のウィンドウのストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
 | 右のウィンドウの直近、ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
@@ -498,7 +498,7 @@ type BufferProps = {
 | 左のツリー | 左、15rem (「左のツリーの開閉」) | ワークスペース、一覧、要対応、プロジェクト、設定、ヘルプ | ボタン・欄 | `features/inbox.md`「左のツリー」 |
 | 主のウィンドウ (設定) | 中央、残りの幅 | 全体と対象プロジェクトの設定 | ボタン・タブ・欄 | `features/operations.md`「設定の画面」 |
 | 主のウィンドウ (ボード) | 中央、残りの幅いっぱい。1 カラムが 11rem を切ると横にスクロールする | 一覧、プロジェクトの画面 | ボード | カードの題名 14px / 21px、ほかの段 12〜13px |
-| 主のウィンドウ (表の形の画面) | 中央、残りの幅。中身は 64rem まで | ヘルプ、利用量、会話とスレッドの一覧、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 14px / 26px |
+| 主のウィンドウ (表の形の画面) | 中央、残りの幅。中身は 64rem まで | ヘルプ、利用量、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 14px / 26px |
 | 主のウィンドウ (会話と文書) | 中央、残りの幅いっぱい | 会話、ファイル | バッファ | 15px / 24px |
 | 主のウィンドウ (会話の横のファイル) | 会話の画面の主のウィンドウを左右に分けた右側。既定は半分で、境目のドラッグで変えられる (`features/files.md`「会話の横に開く」) | gf などで会話の画面から開いたファイル | バッファ | 15px / 24px |
 | 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
@@ -816,7 +816,6 @@ type KeymapEntry = {
 | `Space n` | `conversation.new` | 会話を始めるモーダルを開く (`features/conversation.md`「会話を始めるモーダル」) | Normal | `conversation` |
 | `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `agent` |
 | `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `provider` |
-| `Space b` | `conversation.list` | 会話とスレッドの一覧 (閉じたものを含む) | Normal | `conversation-lifecycle` |
 | `Space z` | `conversation.close` | 会話を締めくくる | Normal (会話) | `conversation-lifecycle` |
 | `Space x` | `agent.stop` | AI を止める | Normal (会話) | `conversation` |
 | `Space k` | `worktree.list` | worktree | Normal | `worktree-terminal` |
@@ -851,7 +850,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | Space のあと | 割り当て (このうち今の画面で動くものだけを候補に出す) |
 | --- | --- |
-| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、i 直近、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、b 会話とスレッドの一覧、z 会話を締めくくる、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
+| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、i 直近、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、z 会話を締めくくる、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
 | `s` | a 全部送る、q 質問だけ送る、c 指示だけ送る |
 
 - 候補の並びは、既定の割り当ての順に、設定で足したものを後ろに続ける。続けて押せるキーの組は「+」を付けた名前で出す
@@ -874,7 +873,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:stop` | AI を止める | `conversation` |
 | `:images clear` | 入力欄に貼った画像をすべて外す | `conversation` |
 | `:close` | 会話を締めくくる | `conversation-lifecycle` |
-| `:convs` | 会話とスレッドの一覧を開く | `conversation-lifecycle` |
 | `:rg <語>` | ファイルの中身を検索する (`Space /` で `:rg ` が入った状態で開く) | `files` |
 | `:files <語>` | ファイルの名前を検索する | `files` |
 | `:changes` | この会話で AI が変えた箇所の一覧を開く | `files` |
@@ -909,7 +907,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | 節 | 動作の名前 |
 | --- | --- |
-| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.list`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open`、`switcher.open` |
+| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open`、`switcher.open` |
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
@@ -1392,7 +1390,6 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 | `/` | 一覧 | `inbox` |
 | `/projects/<識別子>` | プロジェクトの画面 | `inbox` |
 | `/conversations/<識別子>` | 会話 | `conversation` |
-| `/convs` | 会話とスレッドの一覧 | `conversation-lifecycle` |
 | `/search?q=<語>` | 会話を検索。見出しは「「<語>」を含む会話」 | `conversation-lifecycle` |
 | `/conversations/<元の会話の識別子>?thread=<スレッドの識別子>` | 元の会話を開き、右のウィンドウにそのスレッドを出す | `stock-thread` |
 | `/terminals/<識別子>` | ターミナル | `worktree-terminal` |
@@ -1493,7 +1490,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 設定の操作先と左のツリーのボタンにフォーカスを移す。ウィンドウの登録では、操作先の識別子と表示の準備ができたかを返す | UI | `src/front/pages/settings.tsx`、`src/front/components/tree.tsx` | 足す |
 | 設定の数と単一選択に値の検査と増減を使う。送信と応答の管理は設定の保存処理で行う | UI | `src/front/items/field-value.ts`、`src/front/components/settings/field-saves.ts` | 足す |
 | 入力欄の送信と編集の優先順、補完、日本語入力の案内 | UI | `src/front/buffer/PromptEditor.tsx`、`src/front/ime/prompt-ime.ts` | 足す |
-| 会話の一覧、会話を閉じた後、ストック、ボードのキー案内 | UI | `src/front/components/lifecycle/ConversationList.tsx`、`src/front/lib/lifecycle/closing-worktree.ts`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/board/board-actions.ts` | 足す |
+| 会話を閉じた後、ストック、ボードのキー案内 | UI | `src/front/lib/lifecycle/closing-worktree.ts`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/board/board-actions.ts` | 足す |
 | 行の種類と行の情報、桁の定義、値の欄の定義 | UI (土台) | `src/front/buffer/line.ts` | 足す |
 | 部品のウィンドウの描画 (行の部品、見えている範囲だけを描く、検索の欄、一致した文字の地、`BufferHandle` の操作の受け口、メニューの行のボタンの並びと説明の行) | UI | `src/front/items/ItemWindow.tsx`、`src/front/items/highlighted.tsx` | 作る |
 | 部品のウィンドウの状態 (カーソルの行、ボタンの並びを 1 つの部品で描く範囲と高さ、行単位の選択、検索と `n`・`N`、回数と 2 打目を待つキーの読み替え、`zt`・`zz`・`zb`、渡された行の反映、値の欄の書き換えと `Ctrl+a` / `Ctrl+x` の保存を遅らせる処理) | UI (土台) | `src/front/items/item-model.ts` | 作る |
@@ -1542,7 +1539,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | ウィンドウの並び、見出し、列の見出し、移動 | UI | `src/front/buffer/Layout.tsx`、`src/front/buffer/Frame.tsx`、`src/front/buffer/ColHead.tsx` | 足す |
 | 画面を切り替えるあいだのキー (切り替えのあいだと渡す時点の判定、溜めるかの判定、溜めたキーを押した順に 1 つずつ、渡したキーの操作が終わるのを待って渡すこと、画面の移動で溜めたまま引き継ぐこと、文字を打つ場所・確認・モーダル・ターミナルの入力中・1 秒の経過で捨てること) | UI (土台) | `src/front/buffer/controller.ts` | 足す |
 | キーをページ全体の keydown の capture で受け、溜める口に渡すこと (溜めたキーはフォーカスのある場所に届けず、利用者の操作に数えない)。溜めたキーを渡すときは、フォーカスのある要素へ keydown を送り、フォーカスが入力の欄 (検索の欄など) にあるかを口に返すこと。渡したキーの操作が終わった後は、描画と、描画の後の部品の登録が済んだことを口に知らせること。口はこれを待って次のキーを渡す。右のウィンドウの境目を除き、ポインターで押したときに溜めたキーを捨てること | UI | `src/front/buffer/Layout.tsx` | 足す |
-| 画面を切り替えるあいだのキーのために、ウィンドウの登録に、キーを受けた要素がそのウィンドウの中にあるかの問い合わせ (`contains`) を足す。取得済みの行を持たないウィンドウは `ready` を偽で登録する。読み込み中の表示 (Skeleton) と取得失敗の案内がこれに当たる。自分のデータを読み込むあいだ読み込み中の行を出すウィンドウも当たる。会話の一覧、会話を検索、スレッドの表示である。この 3 つは、データか取得の失敗が届くと `ready` を真にする。読み込むものが無いとき (検索する語が空の検索結果) は初めから真にする | UI | `src/front/buffer/Buffer.tsx`、`src/front/items/ItemWindow.tsx`、`src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/components/lifecycle/ConversationList.tsx`、`src/front/components/lifecycle/SearchResults.tsx`、`src/front/components/lifecycle/ThreadPreview.tsx` | 足す |
+| 画面を切り替えるあいだのキーのために、ウィンドウの登録に、キーを受けた要素がそのウィンドウの中にあるかの問い合わせ (`contains`) を足す。取得済みの行を持たないウィンドウは `ready` を偽で登録する。読み込み中の表示 (Skeleton) と取得失敗の案内がこれに当たる。自分のデータを読み込むあいだ読み込み中の行を出すウィンドウも当たる。会話を検索とスレッドの表示である。この 2 つは、データか取得の失敗が届くと `ready` を真にする。読み込むものが無いとき (検索する語が空の検索結果) は初めから真にする | UI | `src/front/buffer/Buffer.tsx`、`src/front/items/ItemWindow.tsx`、`src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/components/lifecycle/SearchResults.tsx`、`src/front/components/lifecycle/ThreadPreview.tsx` | 足す |
 | 右のウィンドウの表示の順 | UI (土台) | `src/front/buffer/right-window.ts` | 足す |
 | 右のウィンドウの幅の下限・上限・既定の値と、覚えた幅・ツリー・主・右を並べた段の幅・ツリーの幅から出す幅を求める計算 | UI (土台) | `src/front/buffer/right-width.ts` | 作る |
 | 会話の横のファイルを出しているあいだ、右のウィンドウの上限で主のウィンドウに 40rem を残すこと | UI (土台) | `src/front/buffer/right-width.ts` | 足す |

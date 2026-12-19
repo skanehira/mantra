@@ -8,7 +8,6 @@ import type {
 } from "../../buffer/controller";
 import type { RightView } from "../../buffer/right-window";
 import { createCloseConfirmModal } from "../../components/lifecycle/CloseConfirmModal";
-import { ConversationList, listTitle } from "../../components/lifecycle/ConversationList";
 import { SearchResults, searchTitle } from "../../components/lifecycle/SearchResults";
 import { ThreadPreview, threadView } from "../../components/lifecycle/ThreadPreview";
 import type { LifecycleClock, LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
@@ -16,7 +15,6 @@ import { ConversationApiError } from "../conversation/api";
 import type { Conversation, ConversationApi } from "../conversation/types";
 import { parseRoute, routeUrl, type Route } from "../routes";
 import type { LifecycleApi } from "./api";
-import type { TabVisibility } from "../inbox-store";
 import {
   checkingMessage,
   closeFailureMessage,
@@ -28,13 +26,11 @@ import {
   type CloseFlowEvent,
   type CloseFlowState,
 } from "./close-flow";
-import { firstKeys } from "../../buffer/hints";
 import { closedMessage } from "./closing-worktree";
 
 export type LifecycleOptions = {
   api: LifecycleApi;
   closing?: ReturnType<typeof createCloseRunner>;
-  visibility?: TabVisibility;
 };
 
 type CloseRequest = { id: string; title: string; projectId: string; back: ReturnPoint };
@@ -53,6 +49,42 @@ type CloseScreen = {
   controller: BufferController;
   reloadListings?: () => Promise<void>;
 };
+
+type BoardPlace = { side: string; group: string; index: number; groups: string[] };
+
+function boardPlace(controller: BufferController, back: ReturnPoint): BoardPlace | undefined {
+  if (!back.position || !back.line?.group) return undefined;
+  const lines = controller.windowLines(back.side);
+  const group = back.line.group;
+  const found = back.position.id ? lines.findIndex((entry) => entry.id === back.position?.id) : -1;
+  const at = found >= 0 ? found : back.position.line;
+  if (lines[at]?.group !== group) return undefined;
+  const index = lines.slice(0, at).filter((entry) => entry.group === group).length;
+  const groups = [
+    ...new Set(
+      lines
+        .map((entry) => entry.group)
+        .filter((value): value is string => value !== undefined && value !== null),
+    ),
+  ];
+  return { side: back.side, group, index, groups };
+}
+
+function restoreBoardCursor(controller: BufferController, place: BoardPlace) {
+  const lines = controller.windowLines(place.side);
+  const position = place.groups.indexOf(place.group);
+  const ordered = [
+    place.group,
+    ...place.groups.slice(0, position).reverse(),
+    ...place.groups.slice(position + 1),
+  ];
+  for (const group of ordered) {
+    const indexes = lines.flatMap((entry, index) => (entry.group === group ? [index] : []));
+    if (indexes.length === 0) continue;
+    controller.place(place.side, indexes[Math.min(place.index, indexes.length - 1)]!, 0);
+    return;
+  }
+}
 
 export function createCloseRunner() {
   let screen: CloseScreen | undefined;
@@ -118,8 +150,7 @@ export function createCloseRunner() {
   }
   const notifyClosed = (target: CloseRequest, worktree: Parameters<typeof closedMessage>[1]) => {
     if (!screen) return;
-    const listKey = firstKeys(screen.controller.entries(), "normal", "conversation.list");
-    report(target, closedMessage(target.title, worktree, listKey));
+    report(target, closedMessage(target.title, worktree));
   };
   const close = async (target: CloseRequest, stopIfWorking: boolean, request: number) => {
     if (!screen) return;
@@ -145,7 +176,11 @@ export function createCloseRunner() {
     const { controller, reloadListings } = screen;
     const route = parseRoute(controller.options.url ?? "/");
     if (route.kind === "conversation" && route.id === target.id) await controller.navigate("/");
-    else await reloadListings?.();
+    else {
+      const place = boardPlace(controller, target.back);
+      await reloadListings?.();
+      if (place) restoreBoardCursor(controller, place);
+    }
     deliver(() => notifyClosed(target, worktree));
   };
   function perform(effect: CloseFlowEffect<CloseRequest>, projectId?: string) {
@@ -263,7 +298,6 @@ export function createLifecycleWorkspace({
   conversations,
   subscribe,
   clock,
-  visibility,
   showConversation,
   lookup,
   reloadListings,
@@ -285,7 +319,6 @@ export function createLifecycleWorkspace({
     }
     controller.notify("締めくくる操作は会話の表示で使えます", "error");
   };
-  const openList = () => controller.navigate("/convs");
   const find = (args: string[]) => {
     const q = args.join(" ").trim();
     if (!q) return controller.notify("検索する語を入れてください", "error");
@@ -299,6 +332,9 @@ export function createLifecycleWorkspace({
     closeFromRow(id: string, title: string, projectId: string) {
       closing.open(id, title, projectId);
     },
+    deleteConversation(id: string) {
+      return api.remove(id);
+    },
     start() {
       const unregister = [
         closing.start({ api, controller, reloadListings }),
@@ -309,13 +345,6 @@ export function createLifecycleWorkspace({
           where: "会話",
           views: ["conversation"],
           run: openClose,
-        }),
-        controller.actions.register({
-          name: "conversation.list",
-          label: listTitle,
-          group: "開く・戻る",
-          where: "どこでも",
-          run: openList,
         }),
         controller.actions.register({
           name: "search.open",
@@ -330,28 +359,11 @@ export function createLifecycleWorkspace({
           where: "会話",
           run: openClose,
         }),
-        controller.commands.register({ name: "convs", label: listTitle, run: openList }),
         controller.commands.register({ name: "find", label: searchTitle, run: find }),
       ];
       return () => unregister.forEach((remove) => remove());
     },
     screen(route: Route): ScreenContent | undefined {
-      if (route.kind === "convs")
-        return {
-          kind: "ready",
-          fullWindow: true,
-          title: listTitle,
-          content: (
-            <ConversationList
-              api={api}
-              conversations={conversations}
-              controller={controller}
-              subscribe={subscribe}
-              clock={clock}
-              visibility={visibility}
-            />
-          ),
-        };
       if (route.kind !== "search") return;
       const query = new URLSearchParams(route.query).get("q")?.trim() ?? "";
       if (Array.from(query).length > 200)

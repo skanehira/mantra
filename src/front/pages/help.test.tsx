@@ -440,7 +440,7 @@ it("設定とツリーのヘルプからプレフィックスと重なる固定�
 
 it("ヘルプで固定操作に重なる別名だけの使える場所を絞り、同じ動作の各行を区別する", () => {
   const controller = new BufferController();
-  controller.actions.declareHelp(conversationActionHelp([]));
+  controller.actions.declareHelp(conversationActionHelp());
   const rows = helpLines(
     [
       ...controller.entries(),
@@ -453,8 +453,8 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
     "<Space>",
   ).filter((line) => line.cols?.[2] === "item.delete" || line.cols?.[2] === "field.increment");
   expect(rows.map((row) => [row.cols?.[0], row.cols?.[3]])).toEqual([
-    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル"],
-    ["k", "会話・ボード・通知・worktree・ストック・ファイル"],
+    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル・スレッドの一覧"],
+    ["k", "会話・ボード・通知・worktree・ストック・ファイル・スレッドの一覧"],
     ["Ctrl+a", "設定と部品のウィンドウの値の欄"],
     ["/", "部品のウィンドウの値の欄"],
   ]);

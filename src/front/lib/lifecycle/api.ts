@@ -1,7 +1,6 @@
 import type { RunState } from "../../../shared/events";
 import type { ClosedConversation, ClosingSummary } from "../../../shared/lifecycle";
 import { createConversationRequest } from "../conversation/api";
-import type { Project } from "../conversation/types";
 
 export type ListedConversation = {
   id: string;
@@ -42,5 +41,3 @@ export function createLifecycleApi(fetcher: typeof fetch) {
       ),
   };
 }
-
-export type ProjectList = { project: Project; listing: ProjectConversations };

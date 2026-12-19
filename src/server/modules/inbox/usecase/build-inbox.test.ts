@@ -248,7 +248,7 @@ describe("ボードの組み立て", () => {
       }),
     ]);
   });
-  it("（US-002）会話のカードは工程でカラムが決まり、要対応では補足に工程を出し、閉じた会話は PR・実装・完了の分類だけを完了に出す", async () => {
+  it("（US-002）会話のカードは工程でカラムが決まり、要対応では補足に工程を出し、閉じた会話は工程の分類によらず完了に出す", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -277,7 +277,14 @@ describe("ボードの組み立て", () => {
       ["design", [["conversation:working-design", "working", null, "設計"]]],
       ["implement", []],
       ["pr", []],
-      ["done", [["conversation:closed-impl", "done", null, null]]],
+      [
+        "done",
+        [
+          ["conversation:closed-reply", "done", null, null],
+          ["conversation:closed-impl", "done", null, null],
+          ["conversation:closed-design", "done", null, null],
+        ],
+      ],
     ]);
   });
   it("実装の工程のまま閉じた会話の完了のカードは、会話の閉じた時刻と最後の更新を持ち、状況の文を持たない", async () => {

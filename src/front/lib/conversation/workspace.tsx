@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
 import { isTimelineView, projectFileTreeView, type RightView } from "../../buffer/right-window";
-import { listDeleteAction } from "../../components/lifecycle/ConversationList";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { createLifecycleWorkspace, type LifecycleOptions } from "../lifecycle/workspace";
 import { ItemWindow } from "../../items/ItemWindow";
@@ -167,6 +166,7 @@ export function createConversationWorkspace(
         if (revision === undefined || (storedConversation(id)?.agentRevision ?? 0) < revision)
           await getSnapshot(id);
       },
+      removeConversation: lifecycleOptions ? (id) => lifecycleOptions.api.remove(id) : undefined,
       openFile: (id, path, line, col, end) => openStockFile?.(id, path, line, col, undefined, end),
       queuedId: (id, item) =>
         sessions
@@ -601,6 +601,9 @@ export function createConversationWorkspace(
     subscribeInboxDuringCheck: realtime.subscribeInboxDuringCheck.bind(realtime),
     closeConversation: (id: string, title: string, projectId: string) =>
       lifecycle?.closeFromRow(id, title, projectId),
+    deleteConversation: async (id: string) => {
+      await lifecycle?.deleteConversation(id);
+    },
     start() {
       const currentProject = () => {
         const route = parseRoute(controller.options.url ?? "/");
@@ -632,11 +635,7 @@ export function createConversationWorkspace(
           })
         : undefined;
       const removeActionHelp = controller.actions.declareHelp([
-        ...conversationActionHelp(
-          lifecycle ? [listDeleteAction] : [],
-          progress !== undefined,
-          !!stock,
-        ),
+        ...conversationActionHelp(progress !== undefined, !!stock),
         ...(progress ? Object.values(timelineActions) : []),
       ]);
       const removeCommandHelp = controller.commands.declareHelp(

@@ -451,7 +451,7 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | GET | `/api/conversations/:id/closing-summary` | 閉じる前に確かめる残り | `features/conversation-lifecycle.md` |
 | POST | `/api/conversations/:id/close` | 会話を閉じる | `features/conversation-lifecycle.md` |
 | DELETE | `/api/conversations/:id` | 会話を削除する | `features/conversation-lifecycle.md` |
-| GET | `/api/projects/:id/conversations` | 会話とスレッドの一覧 (閉じたものを含む) | `features/conversation-lifecycle.md` |
+| GET | `/api/projects/:id/conversations` | `:resume` の会話の候補 (閉じたものを含む) | `features/conversation-lifecycle.md` |
 | GET | `/api/projects/:id/cli-sessions/:source` | プロジェクトの CLI の会話を一覧にする | `features/conversation-resume.md` |
 | GET | `/api/projects/:id/cli-sessions/:source/:sessionId` | CLI の会話を読む | `features/conversation-resume.md` |
 | POST | `/api/projects/:id/cli-sessions/:source/:sessionId/open` | CLI の会話を引き継ぐ。消えた作業場所は復元するか、新しい worktree を用意する | `features/conversation-resume.md` |

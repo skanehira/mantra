@@ -143,7 +143,7 @@ async function resume(page: Page, fromProject: boolean) {
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話へ移り、一覧から閉じた会話を再開する", async ({
+test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話へ移り、一覧の完了から閉じた会話を再開する", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -223,9 +223,12 @@ test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話�
   const board = page.getByRole("region", { name: "一覧", exact: true });
   const reopeningCard = board.getByText("会話: " + titles.closed, { exact: true });
   const stillClosedCard = board.getByText("会話: " + titles.stillClosed, { exact: true });
+  const done = board.getByRole("group", { name: "完了", exact: true });
   await expect(board.getByRole("listbox")).toBeFocused();
-  await expect(reopeningCard).toHaveCount(0);
-  await expect(stillClosedCard).toHaveCount(0);
+  await expect(done.getByText("会話: " + titles.closed, { exact: true })).toBeVisible();
+  await expect(done.getByText("会話: " + titles.stillClosed, { exact: true })).toBeVisible();
+  await expect(done.getByText(/^閉じた/).first()).toBeVisible();
+  await capture(page, "閉じた会話が完了のカラムに並ぶ一覧");
   const projects = await resume(page, false);
   await expect(projects.getByRole("option", { name: "resume-project", exact: true })).toBeVisible();
   await capture(page, "一覧から会話検索を開いた時のプロジェクト候補");
@@ -249,7 +252,9 @@ test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話�
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   await expect(reopeningCard).toBeVisible();
-  await expect(stillClosedCard).toHaveCount(0);
-  await capture(page, "続きを送って開き直した会話を一覧に表示");
+  await expect(done.getByText("会話: " + titles.closed, { exact: true })).toHaveCount(0);
+  await expect(done.getByText("会話: " + titles.stillClosed, { exact: true })).toBeVisible();
+  await expect(stillClosedCard).toBeVisible();
+  await capture(page, "続きを送って開き直した会話を元のカラムに表示");
   expect(errors).toEqual([]);
 });

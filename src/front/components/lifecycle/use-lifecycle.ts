@@ -1,20 +1,16 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 配信とタブの見え方の購読、CodeMirror バッファに表示する行を同期する
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 配信の購読、CodeMirror バッファに表示する行を同期する
 import { useEffect } from "react";
 import useSWR, { type Key } from "swr";
 import type { BufferHandle } from "../../buffer/Buffer";
 import type { LineInfo } from "../../buffer/line";
 import type { ServerMessage } from "../../../shared/ws";
-import type { TabVisibility } from "../../lib/inbox-store";
 
 export type LifecycleFeed = (
   topic: string,
   receive: (message?: ServerMessage) => void,
   after?: number,
 ) => () => void;
-
-export type LifecyclePoll = { clock: LifecycleClock; visibility: TabVisibility };
-const pollInterval = 5000;
 
 export function useLifecycleData<T>(
   key: Key,
@@ -23,7 +19,6 @@ export function useLifecycleData<T>(
   topic: string,
   accepts: (message: ServerMessage) => boolean,
   sequence?: (data: T) => number,
-  poll?: LifecyclePoll,
 ) {
   const { data, error, mutate } = useSWR(key, load, {
     dedupingInterval: 0,
@@ -33,55 +28,17 @@ export function useLifecycleData<T>(
   });
   const enabled = key !== null && (!sequence || data !== undefined);
   const after = data === undefined ? undefined : sequence?.(data);
-  const clock = poll?.clock;
-  const visibility = poll?.visibility;
   useEffect(() => {
     if (!enabled) return;
-    let cancelPoll = () => {};
-    let reading: Promise<unknown> | null = null;
-    let stopped = false;
-    const schedulePoll = () => {
-      cancelPoll();
-      cancelPoll = () => {};
-      if (stopped || !clock || !visibility?.visible()) return;
-      cancelPoll = clock.schedule(() => {
-        cancelPoll = () => {};
-        const waiting = reading;
-        if (waiting === null) read();
-        else
-          void waiting.then(() => {
-            if (reading === null) schedulePoll();
-          });
-      }, pollInterval);
-    };
-    const read = () => {
-      const current: Promise<unknown> = mutate()
-        .catch(() => {})
-        .finally(() => {
-          if (reading === current) reading = null;
-        });
-      reading = current;
-      schedulePoll();
-    };
     const unsubscribe = subscribe(
       topic,
       (message) => {
-        if (!message || accepts(message)) read();
+        if (!message || accepts(message)) void mutate().catch(() => {});
       },
       after,
     );
-    const stopVisibility = visibility?.subscribe((visible) => {
-      if (visible) read();
-      else cancelPoll();
-    });
-    schedulePoll();
-    return () => {
-      stopped = true;
-      unsubscribe();
-      stopVisibility?.();
-      cancelPoll();
-    };
-  }, [enabled, after, mutate, subscribe, topic, accepts, clock, visibility]);
+    return unsubscribe;
+  }, [enabled, after, mutate, subscribe, topic, accepts]);
   return { data, error: error as unknown, mutate };
 }
 

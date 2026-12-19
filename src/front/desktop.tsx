@@ -462,7 +462,7 @@ function startDesktop(
         shownProject(inbox, route) ??
         worktrees.screenProject(route) ??
         settingsProject(inbox.projects, route),
-      lifecycle: { api: createLifecycleApi(request), closing, visibility: tabVisibility(document) },
+      lifecycle: { api: createLifecycleApi(request), closing },
       resumeApi: createResumeApi(request),
       notifications: center,
       settingsChanged: settings.refreshInBackground,
@@ -473,7 +473,10 @@ function startDesktop(
       },
     },
   );
-  const rowActions = { closeConversation: conversations.closeConversation };
+  const rowActions = {
+    closeConversation: conversations.closeConversation,
+    deleteConversation: conversations.deleteConversation,
+  };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
   const motion = reducedMotionPreference(window);
   const worktreeApi = createWorktreeApi(request);

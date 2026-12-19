@@ -56,12 +56,13 @@ async function chooseConversation(page: Page, region: Locator) {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("（US-024）残りの無い会話を Space z で閉じ、一覧で選んで続きを送り、キーボードだけで再開する", async ({
+test("（US-024）残りの無い会話を Space z で閉じ、一覧の完了から選んで続きを送り、キーボードだけで再開する", async ({
   page,
 }) => {
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const row = (region: Locator) => region.getByText("会話: " + title, { exact: true });
+  const done = inbox.getByRole("group", { name: "完了", exact: true });
   await expect(row(inbox)).toBeVisible();
   await capture(page, "開いている会話が並ぶ一覧");
   await chooseConversation(page, inbox);
@@ -73,18 +74,11 @@ test("（US-024）残りの無い会話を Space z で閉じ、一覧で選ん�
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
   await expect(inbox.getByRole("listbox")).toBeFocused();
-  await expect(row(inbox)).toHaveCount(0);
-  await capture(page, "閉じた会話が外れた一覧");
+  await expect(done.getByText("会話: " + title, { exact: true })).toBeVisible();
+  await expect(done.getByText(/^閉じた/)).toBeVisible();
+  await capture(page, "閉じた会話が完了のカラムに移った一覧");
 
-  await page.keyboard.press("Space");
-  await page.keyboard.press("b");
-  const conversations = page.getByRole("region", { name: "会話とスレッドの一覧", exact: true });
-  const closedRow = conversations
-    .locator('[data-kind="row"]')
-    .filter({ has: page.getByText("会話: " + title, { exact: true }) });
-  await expect(closedRow.getByText("閉じた", { exact: true })).toBeVisible();
-  await capture(page, "会話とスレッドの一覧に閉じた会話が並ぶ状態");
-  await chooseConversation(page, conversations);
+  await chooseConversation(page, inbox);
 
   await expect(chat.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
   await page.keyboard.press("i");
@@ -98,5 +92,6 @@ test("（US-024）残りの無い会話を Space z で閉じ、一覧で選ん�
   await page.keyboard.press("h");
   await expect(page).toHaveURL("/");
   await expect(row(inbox)).toBeVisible();
-  await capture(page, "続きを送った会話が一覧に戻った状態");
+  await expect(done.getByText("会話: " + title, { exact: true })).toHaveCount(0);
+  await capture(page, "続きを送った会話が元のカラムに戻った状態");
 });

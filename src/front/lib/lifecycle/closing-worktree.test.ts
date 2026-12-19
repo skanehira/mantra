@@ -18,7 +18,7 @@ it.each<{ label: string; worktree: ClosedWorktree | null; message: string }>([
     label: "worktree を消した",
     worktree: closed("removed"),
     message:
-      "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。Space b の一覧から開き直せます",
+      "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。一覧から開き直せます",
   },
   {
     label: "worktree を消し、アプリが作ったブランチを残した",
@@ -27,7 +27,7 @@ it.each<{ label: string; worktree: ClosedWorktree | null; message: string }>([
       message: "未 push のコミットがあるため残しました",
     }),
     message:
-      "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。ブランチ chat-20261206-2229 は残しました: 未 push のコミットがあるため残しました。Space b の一覧から開き直せます",
+      "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。ブランチ chat-20261206-2229 は残しました: 未 push のコミットがあるため残しました。一覧から開き直せます",
   },
   {
     label: "worktree を残した",
@@ -44,15 +44,12 @@ it.each<{ label: string; worktree: ClosedWorktree | null; message: string }>([
   {
     label: "ほかの会話が使う worktree を残した",
     worktree: closed("shared"),
-    message: "会話: 在庫の設計 を閉じました。Space b の一覧から開き直せます",
+    message: "会話: 在庫の設計 を閉じました。一覧から開き直せます",
   },
 ])("会話を閉じたあとのメッセージは、$label とき「$message」になる", ({ worktree, message }) => {
   expect(closedMessage("在庫の設計", worktree)).toBe(message);
 });
 
-it("会話を閉じた後の案内には今の一覧のキーを出し、割り当てがなければ案内を省く", () => {
-  expect([closedMessage("在庫", null, ", B"), closedMessage("在庫", null, null)]).toEqual([
-    "会話: 在庫 を閉じました。, B の一覧から開き直せます",
-    "会話: 在庫 を閉じました。",
-  ]);
+it("会話を閉じた後の案内には、一覧から開き直せると出す", () => {
+  expect(closedMessage("在庫", null)).toBe("会話: 在庫 を閉じました。一覧から開き直せます");
 });

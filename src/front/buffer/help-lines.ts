@@ -79,7 +79,6 @@ const actionOrder = new Map(
     "jump.back",
     "home",
     "conversation.new",
-    "conversation.list",
     "conversation.close",
     "files.open-path",
     "link.open",

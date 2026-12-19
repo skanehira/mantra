@@ -203,7 +203,7 @@
 | `/conversations/<識別子>/file?path=<パス>&line=<行>`、`/projects/<識別子>/file?path=<パス>&line=<行>` | ファイルの中身 | なし |
 | `/improvements` | 改善案の画面 (`features/improvements.md`「画面 (スマホ)」) | `phone-improvements` |
 | `/improvements/<識別子>` | 改善案の画面で、その改善案の先頭の変更の単位に移る (同上) | `phone-improvement` |
-| 上に無い URL (`/settings`、`/usage`、`/help`、`/convs`、`/terminals/…`、`/grep`、`/changes` など) | 題名「開けない画面」で、「この画面はスマホでは開けません。PC で開いてください」と「一覧へ戻る」 | `phone-unavailable` |
+| 上に無い URL (`/settings`、`/usage`、`/help`、`/terminals/…`、`/grep`、`/changes` など) | 題名「開けない画面」で、「この画面はスマホでは開けません。PC で開いてください」と「一覧へ戻る」 | `phone-unavailable` |
 | 対象が見つからない URL | 「開いた対象が見つかりません。一覧から選び直してください」と「一覧へ戻る」 | なし |
 
 - PC は `?tab=projects` を読まずに一覧を開く。スマホのプロジェクトのタブの URL を PC で開いても、一覧が出る

@@ -5858,7 +5858,7 @@ it("スレッドを開いた時点の依頼を拒否し、解決後に届いた�
 
 it("会話で登録した番号付きの操作は切断後も一覧・件数とヘルプに残り、無関係な名前は対象外になる", async () => {
   const { controller, disconnect, f } = await answeringFixture([firstQuestion]);
-  controller.actions.declareHelp(conversationActionHelp([], true, true));
+  controller.actions.declareHelp(conversationActionHelp(true, true));
   f.session.receiveEvent({
     type: "diff",
     seq: 3,

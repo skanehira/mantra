@@ -72,20 +72,6 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await command(page, "q");
   await expect(conversationBuffer).toBeFocused();
 
-  await page.route("**/api/projects/*/conversations", (route) =>
-    route.fulfill({ json: { conversations: [] } }),
-  );
-  await command(another, "map <Space>B conversation.list");
-  await expect(help.getByText("Space b、Space B", { exact: true })).toBeVisible();
-  await page.keyboard.press("Space");
-  await page.keyboard.press("Shift+B");
-  await expect(page).toHaveURL("/convs");
-  const list = page.getByRole("region", { name: "会話とスレッドの一覧" });
-  await expect(list.getByText("会話はまだありません。Space n で始めます")).toBeVisible();
-  await capture(page, "別タブで変更したキーで会話とスレッドの一覧を開く");
-  await page.keyboard.press("-");
-  await expect(conversationBuffer).toBeFocused();
-
   await command(page, "set");
   const settings = page.getByRole("region", { name: "設定" });
   await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
@@ -104,7 +90,7 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await page.keyboard.press("y");
   await expect(help.getByText("Space h", { exact: true })).toBeVisible();
   await expect(help.getByText("Space t", { exact: true })).toBeVisible();
-  await expect(help.getByText("Space b", { exact: true })).toBeVisible();
+  await expect(help.getByText("Space z", { exact: true })).toBeVisible();
   await expect(page.getByRole("alertdialog", { name: "確認" })).toBeHidden();
   await expect(page.getByRole("button", { name: "すべて既定に戻す" })).toBeDisabled();
   await page.keyboard.press("-");

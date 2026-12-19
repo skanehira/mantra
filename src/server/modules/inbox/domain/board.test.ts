@@ -58,19 +58,13 @@ describe("ボードのカラムと記号", () => {
       sign: "done",
     });
   });
-  it.each(["pr", "implement", "done"] as const)(
-    "閉じた会話で工程の分類が %s なら、完了のカラムに完了として出す",
+  it.each(["reply", "design", "implement", "pr", "done"] as const)(
+    "閉じた会話は、工程の分類が %s でも完了のカラムに完了として出す",
     (category) => {
       expect(boardPlacement(null, { category, closed: true })).toEqual({
         column: "done",
         sign: "done",
       });
-    },
-  );
-  it.each(["reply", "design"] as const)(
-    "閉じた会話で工程の分類が %s なら、ボードに出さない",
-    (category) => {
-      expect(boardPlacement(null, { category, closed: true })).toBeNull();
     },
   );
 });

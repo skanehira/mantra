@@ -55,6 +55,7 @@ function fixture(data: InboxResponse = projectBoard()) {
   const notify = vi.fn();
   const controller = new BufferController({ navigate, notify });
   const closeConversation = vi.fn();
+  const deleteConversation = vi.fn(async () => {});
   const startConversation = vi.fn(async (_projectId: string, _worktree: boolean) => ({
     conversation: { id: "c9" },
   }));
@@ -67,7 +68,7 @@ function fixture(data: InboxResponse = projectBoard()) {
             store={f.store}
             id="p"
             controller={controller}
-            rows={{ closeConversation }}
+            rows={{ closeConversation, deleteConversation }}
             startConversation={startConversation}
             motion={fullMotion}
             schedule={() => () => {}}
@@ -86,6 +87,7 @@ function fixture(data: InboxResponse = projectBoard()) {
     navigate,
     notify,
     closeConversation,
+    deleteConversation,
     startConversation,
   };
 }
@@ -253,19 +255,22 @@ describe("プロジェクトのボード", () => {
     }).toEqual({ confirm: null, notify: [], closing: [], cursor: "＋ 会話を始める" });
   });
 
-  it("完了のカラムの閉じた会話のカードの dd は、閉じる操作を呼ばずに消し方を知らせる", async () => {
-    const { boardElement, notify, closeConversation } = fixture(
+  it("完了のカラムの閉じた会話のカードの dd は、確認に答えてから削除し、閉じる操作は呼ばない", async () => {
+    const { boardElement, notify, closeConversation, deleteConversation } = fixture(
       projectBoard({ done: [closed("d1", "会話: 済んだ件")] }),
     );
     await screen.findByText("会話: 済んだ件", { exact: true });
     placeCursor("会話: 済んだ件");
     press(boardElement(), "dd");
     await waitFor(() =>
-      expect(notify.mock.calls).toEqual([
-        ["閉じた会話です。消すときは、会話とスレッドの一覧 (Space b) で dd を押します", "error"],
-      ]),
+      expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
+        "「済んだ件」とそのスレッドを削除しますか? 取り消せません",
+      ),
     );
+    press(boardElement(), "y");
+    await waitFor(() => expect(deleteConversation.mock.calls).toEqual([["d1"]]));
     expect(closeConversation.mock.calls).toEqual([]);
+    expect(notify.mock.calls).toEqual([]);
   });
 
   it("完了のカラムの閉じていない merge 済みの会話のカードの dd は、確認を出して閉じる", async () => {

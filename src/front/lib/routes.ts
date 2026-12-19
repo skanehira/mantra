@@ -47,7 +47,6 @@ export function parseRoute(url: string): Route {
   }
   if (parts[0] === "improvements" && parts.length <= 2)
     return parts[1] ? { kind: "improvements", id: parts[1] } : { kind: "improvements" };
-  if (parts.length === 1 && parts[0] === "convs") return { kind: "convs" };
   if (parts.length === 1 && parts[0] === "search")
     return { kind: "search", query: params.toString() };
   if (parts[0] === "settings")

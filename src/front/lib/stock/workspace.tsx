@@ -62,6 +62,7 @@ export function createStockWorkspace({
   observeOverflow = observeOverflowOnScreen,
   sidePath,
   motion,
+  removeConversation,
 }: {
   api: StockApi;
   controller: BufferController;
@@ -87,6 +88,7 @@ export function createStockWorkspace({
   observeOverflow?: ObserveOverflow;
   sidePath?: () => string | undefined;
   motion?: MotionPreference;
+  removeConversation?: (id: string) => Promise<unknown>;
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
@@ -602,6 +604,29 @@ export function createStockWorkspace({
           return true;
         },
       }),
+      ...(removeConversation
+        ? [
+            controller.registerActionInterceptor("item.delete", {
+              views: [threadListView],
+              async run(ctx) {
+                const value = current();
+                if (!value) return false;
+                const id = controller.currentLine(ctx.window)?.id;
+                const thread = value.stock.snapshot().threads.find((entry) => entry.id === id);
+                if (!thread) return false;
+                controller.confirm(
+                  `「スレッド: ${thread.title || "無題"}」を削除しますか? 取り消せません`,
+                  ctx,
+                  async () => {
+                    await removeConversation(thread.id);
+                    await value.stock.load();
+                  },
+                );
+                return true;
+              },
+            }),
+          ]
+        : []),
       controller.registerActionInterceptor("item.undo", {
         views: undoViews,
         async run() {

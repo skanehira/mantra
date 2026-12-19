@@ -84,13 +84,13 @@ function remains({ runState, remaining }: ClosingSummary) {
 function closedNotice(title: string, worktree: ClosedWorktree | null) {
   switch (worktree?.result) {
     case "removed":
-      return `会話: ${title} を閉じ、worktree ${worktree.name} を消しました。Space b の一覧から開き直せます`;
+      return `会話: ${title} を閉じ、worktree ${worktree.name} を消しました。一覧から開き直せます`;
     case "blocked":
       return `会話: ${title} を閉じました。worktree ${worktree.name} は残しました: ${worktree.message}`;
     case "unknown":
       return `会話: ${title} を閉じました。worktree ${worktree.name} を消せるか確かめられなかったので残しました`;
     default:
-      return `会話: ${title} を閉じました。Space b の一覧から開き直せます`;
+      return `会話: ${title} を閉じました。一覧から開き直せます`;
   }
 }
 

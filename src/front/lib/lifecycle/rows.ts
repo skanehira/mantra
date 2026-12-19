@@ -3,7 +3,7 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { ColumnDef, LineInfo } from "../../buffer/line";
 import { threadStatus } from "../../components/stock/thread-parts";
 import { routeUrl } from "../routes";
-import type { ListedConversation, ProjectList, SearchResult } from "./api";
+import type { SearchResult } from "./api";
 
 const runLabels: Record<RunState, string> = {
   idle: "指示待ち",
@@ -25,21 +25,10 @@ export const lifecycleColumns: ColumnDef[] = [
   },
 ];
 
-type RowSource = { id: string; title: string; lastActivityAt: number };
-type ChatRow = RowSource & {
-  kind: "chat";
-  parentId?: never;
+type ChatRow = {
   closedAt: number | null;
   runState: RunState;
 };
-type ThreadRow = RowSource & {
-  kind: "thread";
-  parentId?: string;
-  closedAt: number | null;
-  runState: RunState;
-};
-export type LifecycleRow = ChatRow | ThreadRow;
-type Group = ChatRow & { projectName: string; threads: ThreadRow[] };
 
 export function singleLine(text: string): string {
   return text.replace(/[\r\n]+/g, " ");
@@ -47,32 +36,6 @@ export function singleLine(text: string): string {
 
 export function conversationUrl(id: string, thread?: string): string {
   return routeUrl({ kind: "conversation", id, thread });
-}
-
-function sortedThreads(threads: ListedConversation[], parentId?: string): ThreadRow[] {
-  return threads
-    .toSorted((a, b) => a.id.localeCompare(b.id))
-    .map((thread) => ({
-      ...thread,
-      kind: "thread",
-      parentId,
-    }));
-}
-
-export function groupsForProjects(projects: ProjectList[]): Group[] {
-  const groups: Group[] = projects.flatMap(({ project, listing }) =>
-    listing.conversations.map((conversation) => ({
-      ...conversation,
-      kind: "chat" as const,
-      projectName: project.name,
-      threads: sortedThreads(conversation.threads, conversation.id),
-    })),
-  );
-  return groups.sort((a, b) => b.lastActivityAt - a.lastActivityAt || a.id.localeCompare(b.id));
-}
-
-export function lifecycleRowId(row: LifecycleRow): string {
-  return row.kind + ":" + row.id;
 }
 
 export function conversationStatus(
@@ -83,33 +46,23 @@ export function conversationStatus(
   return row.closedAt === null ? runLabels[row.runState] : "閉じた";
 }
 
-export function lifecycleLine(
-  row: LifecycleRow,
-  project: string,
-  now: number,
-  indent = false,
-): LineInfo {
+export function lifecycleLine(row: SearchResult, project: string, now: number): LineInfo {
   const rowTitle = (row.kind === "chat" ? "会話: " : "スレッド: ") + row.title;
   const status = conversationStatus(row, row.kind);
   const cols = [
-    (indent ? "  " : "") + singleLine(rowTitle),
+    singleLine(rowTitle),
     status ?? "",
     singleLine(project),
     formatElapsed(row.lastActivityAt, { now: () => now }),
   ];
-  const url =
-    row.kind === "chat"
-      ? conversationUrl(row.id)
-      : row.parentId
-        ? conversationUrl(row.parentId, row.id)
-        : null;
+  const url = row.kind === "chat" ? conversationUrl(row.id) : conversationUrl(row.parentId, row.id);
   return {
     kind: "row",
-    id: lifecycleRowId(row),
+    id: row.kind + ":" + row.id,
     text: cols.join("  "),
     cols,
     colDef: "lifecycle",
-    ...(url ? { target: { url } } : { action: "lifecycle.open-thread" }),
+    target: { url },
   };
 }
 
