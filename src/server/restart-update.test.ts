@@ -108,7 +108,10 @@ function start(home: string, role: "runner" | "server", build = "loaded") {
   return { ready, stop };
 }
 
-async function application(onTestFinished: (cleanup: () => Promise<void>) => void) {
+async function application(
+  onTestFinished: (cleanup: () => Promise<void>) => void,
+  options: { disableImprovements?: boolean } = {},
+) {
   const home = createTempHome();
   const processes: ReturnType<typeof start>[] = [];
   const sockets: WebSocket[] = [];
@@ -128,6 +131,11 @@ async function application(onTestFinished: (cleanup: () => Promise<void>) => voi
   const directories = xdgDirectoriesIn(home);
   const db = openMigratedDatabase(directories.data);
   try {
+    if (options.disableImprovements) {
+      db.sqlite
+        .prepare("INSERT INTO settings (key, value) VALUES ('improvement_enabled', 'false')")
+        .run();
+    }
     db.sqlite
       .prepare(
         "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES(?,?,?,'main','w')",
@@ -370,7 +378,7 @@ it("画面のサーバーを入れ替えても履歴を読み直して同じ会�
 it("2 つのプロセスを 3 つの別々のディレクトリで起動して指示を届けると、ファイルはデータの置き場所の表のとおりに分かれる", async ({
   onTestFinished,
 }) => {
-  const app = await application(onTestFinished);
+  const app = await application(onTestFinished, { disableImprovements: true });
   const id = await app.chat();
   const image = await app.upload(id);
   await app.send(id, "作業を続ける", [image]);
