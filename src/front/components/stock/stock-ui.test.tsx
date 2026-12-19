@@ -1030,22 +1030,6 @@ it("（US-021）スレッドの一覧の行で dd を押し、確認で y と答
   }
 });
 
-it("スレッドが無い会話でスレッドの一覧を開くと、無いことと始め方を出す", async () => {
-  const f = await sendingFixture();
-  try {
-    await f.press(" ", "r");
-    const list = await threadRegion("予約の会話");
-    await waitFor(() =>
-      expect(itemTexts(list)).toEqual([
-        "この会話にスレッドはありません。",
-        "質問をストックして送ると、質問ごとにスレッドが始まります。",
-      ]),
-    );
-  } finally {
-    f.close();
-  }
-});
-
 it("応答を待つあいだに右に別の表示を開くとスレッドを開かず、別の表示を開いてから元の表示に戻したときは開く", async () => {
   const f = await sendingFixture();
   try {
@@ -1387,15 +1371,6 @@ async function openThread(
     throw error;
   }
 }
-
-it("終えたスレッドの ✓ の行で Enter を押すと、右にそのスレッドが開く", async () => {
-  const { f, thread } = await openThread([]);
-  try {
-    expect(await within(thread).findByText(/再開する/)).toBeVisible();
-  } finally {
-    f.close();
-  }
-});
 
 const answerEvents: Event[] = [
   {

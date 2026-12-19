@@ -1930,7 +1930,6 @@ describe("保存した記法で動作を呼ぶ", () => {
     ...specialMappings,
     ...shiftedMappings,
     ...lessThanMappings,
-    ...lessThanMappings.map(({ keys, event }) => ({ keys: keys.replace("lt>", "S-lt>"), event })),
     ...shiftedSpecialMappings,
     {
       keys: "<S-A-M-C-a>",

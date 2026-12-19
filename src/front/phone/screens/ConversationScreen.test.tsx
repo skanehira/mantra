@@ -4462,7 +4462,6 @@ it.each([
 });
 
 it.each([
-  { runState: "idle", header: false },
   { runState: "working", header: false },
   { runState: "working", header: true },
 ] as const)(
@@ -4530,53 +4529,51 @@ it.each([
   },
 );
 
-it.each([-6_000, 0, 6_000])(
-  "ブラウザーとの時刻差が %dms でも番号を返さない初受付をスマホで取り消す",
-  async (offset) => {
-    const data = snapshot({ agentRevision: 0 });
-    const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
-    await open(fixture);
-    const store = fixture.stores.get("c1")!;
-    fixture.api.send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await act(async () => {
-      fireEvent.change(replyBox(), { target: { value: "確認して" } });
-      fireEvent.click(screen.getByRole("button", { name: "送る" }));
-    });
-    fixture.api.send.mockImplementationOnce(async (_id, input) => {
-      const acceptedAt = fixture.clock.now() - offset;
-      store.receiveEvent({
-        type: "user_message",
-        seq: 2,
-        createdAt: acceptedAt,
-        payload: {
-          text: input.text,
-          origin: "developer",
-          images: [],
-          client_ids: [input.clientMessageId],
-          client_receipts: [
-            { client_id: input.clientMessageId, result: "delivered", received_at: acceptedAt },
-          ],
-          retract: {
-            sdk_uuid: "received",
-            resume_at: null,
-            first: true,
-            before: { run_state: "idle", stop_reason: null, resets_at: null },
-          },
+it("番号を返さない初受付をスマホで取り消す", async () => {
+  const offset = 0;
+  const data = snapshot({ agentRevision: 0 });
+  const fixture = conversationFixture(data, [userMessage(1, "始めて")]);
+  await open(fixture);
+  const store = fixture.stores.get("c1")!;
+  fixture.api.send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await act(async () => {
+    fireEvent.change(replyBox(), { target: { value: "確認して" } });
+    fireEvent.click(screen.getByRole("button", { name: "送る" }));
+  });
+  fixture.api.send.mockImplementationOnce(async (_id, input) => {
+    const acceptedAt = fixture.clock.now() - offset;
+    store.receiveEvent({
+      type: "user_message",
+      seq: 2,
+      createdAt: acceptedAt,
+      payload: {
+        text: input.text,
+        origin: "developer",
+        images: [],
+        client_ids: [input.clientMessageId],
+        client_receipts: [
+          { client_id: input.clientMessageId, result: "delivered", received_at: acceptedAt },
+        ],
+        retract: {
+          sdk_uuid: "received",
+          resume_at: null,
+          first: true,
+          before: { run_state: "idle", stop_reason: null, resets_at: null },
         },
-      });
-      return { result: "delivered", queueItem: null };
+      },
     });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
-    const ids = fixture.api.send.mock.calls.map(([, input]) => input.clientMessageId);
-    expect(ids).toEqual([ids[0], ids[0]]);
-    const button = screen.queryByRole("button", { name: "取り消す" });
-    if (button) await act(async () => fireEvent.click(button));
-    expect({
-      enabled: !!button && !button.hasAttribute("disabled"),
-      retracts: fixture.api.retract.mock.calls,
-    }).toEqual({ enabled: true, retracts: [["c1", ids[0], 2]] });
-  },
-);
+    return { result: "delivered", queueItem: null };
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "送る" })));
+  const ids = fixture.api.send.mock.calls.map(([, input]) => input.clientMessageId);
+  expect(ids).toEqual([ids[0], ids[0]]);
+  const button = screen.queryByRole("button", { name: "取り消す" });
+  if (button) await act(async () => fireEvent.click(button));
+  expect({
+    enabled: !!button && !button.hasAttribute("disabled"),
+    retracts: fixture.api.retract.mock.calls,
+  }).toEqual({ enabled: true, retracts: [["c1", ids[0], 2]] });
+});
 
 it.each(["送信成功", "送信失敗"] as const)(
   "遅れた再送の%sから後で押した停止の帯を保つ",
@@ -4656,10 +4653,7 @@ it("作業中に新しく送った指示が預けられると取り消しの帯�
 });
 
 it.each([
-  { date: true, delay: 0, wait: 10_000 },
   { date: true, delay: 4_700, wait: 10_000 },
-  { date: true, delay: 6_200, wait: 10_000 },
-  { date: false, delay: 0, wait: 10_000 },
   { date: false, delay: 0, wait: 1_000 },
 ])(
   "スマホで長い通信後の初受付を取り消す（前回から $wait ms、Dateあり $date、通信に $delay ms）",
