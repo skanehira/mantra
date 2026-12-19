@@ -214,6 +214,7 @@ const messageSchema = z.looseObject({
   model: z.string().optional(),
   fast_mode_state: z.string().optional(),
   command_uuid: z.string().optional(),
+  local_command: identifier,
   state: z.string().optional(),
   message: z.object({ content: z.array(blockSchema) }).optional(),
   tool_use_result: z.unknown().optional(),
@@ -529,9 +530,15 @@ export function mapSdkMessage(
       (terminalReason === "api_error" ? details.result : undefined);
     const turnUsage = m.usage && "input_tokens" in m.usage ? m.usage : undefined;
     const localOnly =
-      m.duration_api_ms === 0 &&
-      m.modelUsage !== undefined &&
-      Object.keys(m.modelUsage).length === 0 &&
+      !tracker?.reply &&
+      m.subtype === "success" &&
+      !details.is_error &&
+      apiErrorStatus === undefined &&
+      (terminalReason === null || terminalReason === "completed") &&
+      (m.local_command !== undefined ||
+        (m.duration_api_ms === 0 &&
+          m.modelUsage !== undefined &&
+          Object.keys(m.modelUsage).length === 0)) &&
       turnUsage?.input_tokens === 0 &&
       turnUsage.output_tokens === 0 &&
       !turnUsage.cache_creation_input_tokens &&

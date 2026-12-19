@@ -13,7 +13,7 @@ export function validPercent(percent: number | null): percent is number {
   return percent !== null && percent >= 0 && percent <= 100;
 }
 
-export const conversationStatusLineSchema = z.object({
+const statusLineFields = z.object({
   model: z.string().nullable(),
   effort: z.string().nullable(),
   thinking: z.boolean().nullable(),
@@ -21,6 +21,13 @@ export const conversationStatusLineSchema = z.object({
   apiDurationMs: z.number().nullable(),
   contextPercent: z.number().min(0).max(100).nullable().catch(null),
 });
+export const conversationStatusLineSchema = statusLineFields
+  .extend({ contextModel: z.string().min(1).nullable().catch(null) })
+  .transform((line) =>
+    line.contextModel !== null && line.contextPercent !== null
+      ? line
+      : { ...line, contextPercent: null, contextModel: null },
+  );
 export type ConversationStatusLine = z.infer<typeof conversationStatusLineSchema>;
 export const emptyConversationStatusLine: ConversationStatusLine = {
   model: null,
@@ -29,8 +36,9 @@ export const emptyConversationStatusLine: ConversationStatusLine = {
   fast: null,
   apiDurationMs: null,
   contextPercent: null,
+  contextModel: null,
 };
-export const publicStatusLineSchema = conversationStatusLineSchema.extend({
+export const publicStatusLineSchema = statusLineFields.extend({
   sessionId: z.string().nullable(),
 });
 export type PublicStatusLine = z.infer<typeof publicStatusLineSchema>;

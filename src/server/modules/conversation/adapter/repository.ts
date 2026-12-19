@@ -210,10 +210,10 @@ export function createConversationRepository(sqlite: Database.Database): Convers
       const parsed = row?.value
         ? conversationStatusLineSchema.safeParse(JSON.parse(row.value))
         : undefined;
-      return {
-        ...(parsed?.success ? parsed.data : emptyConversationStatusLine),
-        sessionId: row?.sessionId ?? null,
-      };
+      const { contextModel: _, ...line } = parsed?.success
+        ? parsed.data
+        : emptyConversationStatusLine;
+      return { ...line, sessionId: row?.sessionId ?? null };
     },
     saveAnswers: (id, pending: PendingAnswers, now, secret) => {
       const stored = publicAnswers(pending.answers, secret);

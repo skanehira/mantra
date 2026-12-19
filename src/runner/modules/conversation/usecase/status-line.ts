@@ -9,7 +9,10 @@ export type StatusLineDeps = {
   store: Pick<ConversationStore, "statusLine" | "saveStatusLine">;
   changed(id: string): void;
 };
-type Init = Pick<Extract<AgentOutput, { kind: "init" }>, "modelDisplayName" | "thinking" | "fast">;
+type Init = Pick<
+  Extract<AgentOutput, { kind: "init" }>,
+  "model" | "modelDisplayName" | "thinking" | "fast"
+>;
 type TurnEnd = Extract<AgentOutput, { kind: "turn_end" }>;
 export type ContextUsage = Pick<
   Extract<AgentOutput, { kind: "context_usage" }>,
@@ -30,6 +33,15 @@ function update(
   if (changed || announce) deps.changed(id);
 }
 
+type Measurement = Pick<ConversationStatusLine, "contextPercent" | "contextModel">;
+const noMeasurement = { contextPercent: null, contextModel: null };
+
+function previousMeasurement(previous: Measurement, model: string | null | undefined): Measurement {
+  return model && model === previous.contextModel
+    ? { contextPercent: previous.contextPercent, contextModel: model }
+    : noMeasurement;
+}
+
 export function recordInitStatusLine(
   deps: StatusLineDeps,
   id: string,
@@ -43,10 +55,9 @@ export function recordInitStatusLine(
       model: init.modelDisplayName,
       thinking: init.thinking,
       fast: init.fast,
-      contextPercent:
-        init.modelDisplayName && previous.model === init.modelDisplayName
-          ? previous.contextPercent
-          : null,
+      ...(previous.model === init.modelDisplayName
+        ? previousMeasurement(previous, init.model)
+        : noMeasurement),
     }),
     sessionSaved,
   );
@@ -81,19 +92,20 @@ type TurnStatus = {
   initialModel?: string;
   cloud?: boolean;
 };
-function turnPercent(
+function turnMeasurement(
   { end, context, initialModel, cloud }: TurnStatus,
-  previous: number | null,
-): number | null {
-  if (end.localOnly) return previous;
+  previous: Measurement,
+): Measurement {
+  if (end.localOnly) return previousMeasurement(previous, initialModel);
   const model = context?.model ?? end.model;
-  const changed = initialModel !== undefined && model !== null && model !== initialModel;
-  const missing = cloud || changed ? null : previous;
-  if (context && !context.model) return null;
-  if (!context || context.tokens === null) return missing;
-  const limit = contextWindow(end.contextWindows, context.model);
-  if (limit === undefined) return missing;
-  return contextPercent(context.tokens, limit);
+  if (!model) return noMeasurement;
+  const limit = contextWindow(end.contextWindows, model);
+  if (context?.tokens == null || limit === undefined) {
+    if (cloud || (initialModel !== undefined && model !== initialModel)) return noMeasurement;
+    return previousMeasurement(previous, model);
+  }
+  const percent = contextPercent(context.tokens, limit);
+  return percent === null ? noMeasurement : { contextPercent: percent, contextModel: model };
 }
 
 export function recordTurnStatusLine(deps: StatusLineDeps, id: string, turn: TurnStatus): void {
@@ -102,7 +114,7 @@ export function recordTurnStatusLine(deps: StatusLineDeps, id: string, turn: Tur
     id,
     (previous) => ({
       apiDurationMs: turn.end.apiDurationMs,
-      contextPercent: turnPercent(turn, previous.contextPercent),
+      ...turnMeasurement(turn, previous),
       fast: turn.end.fast,
       ...(turn.effort === undefined ? {} : { effort: turn.effort }),
     }),

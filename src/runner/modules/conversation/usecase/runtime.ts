@@ -1512,8 +1512,13 @@ export class ConversationRuntime {
   private async consume(id: string, execution: Execution): Promise<void> {
     let failure: { error: unknown } | undefined;
     try {
-      for await (const output of execution.session.output)
+      for await (const output of execution.session.output) {
         await this.retryWhileWorktreeBusy(() => this.output(id, execution, output));
+        if (output.kind === "turn_end") {
+          execution.contextUsage = null;
+          execution.assistantError = null;
+        }
+      }
     } catch (error) {
       failure = { error };
     } finally {
@@ -1707,9 +1712,7 @@ export class ConversationRuntime {
     }
     if (output.kind === "turn_end") {
       const context = execution.contextUsage ?? null;
-      execution.contextUsage = null;
       const assistantError = execution.assistantError;
-      execution.assistantError = null;
       if (this.closing) {
         execution.end();
         return;

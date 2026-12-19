@@ -148,6 +148,7 @@ describe("会話の実行からステータスラインの値を集める", () =
         fast: false,
         apiDurationMs: 397_000,
         contextPercent: 15.2,
+        contextModel: "claude-opus-5-5",
       },
       parts: 2,
       windows: [{ fiveHour: null, sevenDay, observedAt: 5_000 }],
@@ -788,6 +789,7 @@ describe("接続先を替えた会話の番", () => {
       status: {
         apiDurationMs: 397000,
         contextPercent: null,
+        contextModel: null,
         model: null,
         fast: null,
         thinking: null,
@@ -903,6 +905,7 @@ describe("接続先を替えた会話の番", () => {
       thinking: true,
       fast: false,
       contextPercent: 60,
+      contextModel: "qwen3:cloud",
     };
     f.store.saveStatusLine(id, prior);
     const toModel = await f.runtime.switchAgent(
@@ -920,6 +923,7 @@ describe("接続先を替えた会話の番", () => {
       thinking: null,
       fast: null,
       contextPercent: null,
+      contextModel: null,
     };
     expect(f.store.statusLine(id)).toEqual(cleared);
     if (toModel.isErr()) throw new Error("SWITCH:" + JSON.stringify(toModel.error));
@@ -928,7 +932,11 @@ describe("接続先を替えた会話の番", () => {
       payload: { from: "qwen3:cloud", to: "deepseek-v4.1-flash:1214" },
     });
 
-    f.store.saveStatusLine(id, { ...prior, model: "deepseek-v4.1-flash:1214" });
+    f.store.saveStatusLine(id, {
+      ...prior,
+      model: "deepseek-v4.1-flash:1214",
+      contextModel: "deepseek-v4.1-flash:1214",
+    });
     const toDefault = await f.runtime.switchAgent(
       id,
       "claude",
@@ -994,6 +1002,7 @@ describe("デフォルト接続の最後の主の発言", () => {
     f.store.saveStatusLine(id, {
       model: "opus",
       contextPercent: 37,
+      contextModel: "opus",
       effort: null,
       thinking: true,
       fast: false,
@@ -1010,10 +1019,48 @@ describe("デフォルト接続の最後の主の発言", () => {
     });
     await f.turnEnds(id, 1);
     return {
+      f,
+      id,
+      messages,
       percent: f.store.statusLine(id)?.contextPercent,
       turn: f.store.events(id).find((event) => event.type === "turn_end")?.payload,
     };
   }
+  it.each([
+    {
+      name: "Opus の入力数がない",
+      reply: [start("b", "opus"), assistant("b", "opus")],
+      result: { modelUsage: { opus: { contextWindow: 200 } } },
+    },
+    {
+      name: "Opus の上限がない",
+      reply: [assistant("b", "opus", 10)],
+      result: { modelUsage: {} },
+    },
+    {
+      name: "ローカルコマンドだけを実行する",
+      reply: [],
+      result: { modelUsage: {}, duration_api_ms: 0, usage: { input_tokens: 0, output_tokens: 0 } },
+    },
+  ])(
+    "初期モデルが Opus で次の番に $name 場合、前の番の Sonnet の使用率を消す",
+    async ({ reply, result }) => {
+      const { f, id, messages, percent } = await run([assistant("a", "sonnet", 20)]);
+      expect(percent).toBe(4);
+      (
+        await f.runtime.send(id, {
+          text: "次",
+          images: [],
+          origin: "developer",
+          clientId: "next",
+        })
+      )._unsafeUnwrap();
+      for (const event of reply) messages.push(event);
+      messages.push({ type: "result", subtype: "success", ...result });
+      await f.turnEnds(id, 2);
+      expect(f.store.statusLine(id)?.contextPercent).toBeNull();
+    },
+  );
   it("最後のモデルに発言の測定がなければ前の使用率を消し、通知から作るモデル別の内訳を保つ", async () => {
     const { percent, turn } = await run([
       start("a", "opus"),
@@ -1101,6 +1148,13 @@ it("主の最後の入力と両方の上限で使用率を求め、同じ実行�
   f.store.saveUsageWindows(monthly, "ollama-cloud");
   const id = await f.start("開始");
   messages.push({ type: "system", subtype: "init", session_id: "session", model });
+  const firstStart = { type: "stream_event", event: { type: "message_start", message: { model } } };
+  messages.push({ ...firstStart, parent_tool_use_id: "tool" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const afterChild = show;
+  messages.push(firstStart);
+  await new Promise((resolve) => setImmediate(resolve));
+  const afterMainWithoutId = show;
   const next = async (count: number, usage: Record<string, number>, replyModel = model) => {
     if (count > 1)
       (
@@ -1144,6 +1198,8 @@ it("主の最後の入力と両方の上限で使用率を求め、同じ実行�
   const failed = await next(6, input);
   const retry = await next(7, input);
   expect({
+    afterChild,
+    afterMainWithoutId,
     first,
     second,
     missing,
@@ -1155,6 +1211,8 @@ it("主の最後の入力と両方の上限で使用率を求め、同じ実行�
     monthly: f.store.usageWindows("ollama-cloud"),
     warnings: f.warnings,
   }).toEqual({
+    afterChild: 0,
+    afterMainWithoutId: 1,
     first: 93.9176,
     second: 50,
     missing: null,

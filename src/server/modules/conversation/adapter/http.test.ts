@@ -326,7 +326,51 @@ it("会話の状態に、番の終わりまでに集めたステータスライ�
   });
 });
 
-it("保存済みの範囲外の使用率だけを null にして会話の状態を返す", async () => {
+it.each([
+  {
+    name: "同じ表示名で実行を開いても、初期モデルが測定元と違えば応答を待つ間から使用率を消す",
+    displayName: "Opus",
+    contextModel: "sonnet",
+    expected: null,
+  },
+  {
+    name: "表示名が前回も今回も不明でも、初期モデルが測定元と同じなら使用率を残す",
+    displayName: null,
+    contextModel: "opus",
+    expected: 4,
+  },
+])("再起動後に $name", async ({ displayName, contextModel, expected }) => {
+  const f = await fixture({
+    session: { model: "opus", modelDisplayName: displayName, thinking: true, fast: false },
+    rules: [],
+    fallback: [{ hold: true }],
+  });
+  const id = await f.start();
+  const status = {
+    model: displayName,
+    effort: "high",
+    thinking: true,
+    fast: false,
+    apiDurationMs: 400,
+    contextPercent: 4,
+  };
+  f.runner().runtime.store.saveStatusLine(id, { ...status, contextModel });
+  await f.restart();
+  expect((await f.snapshot(id)).body.statusLine).toEqual({ ...status, sessionId: null });
+
+  expect(await f.send(id, "続けて")).toEqual(delivered);
+  await expect.poll(() => f.runner().runtime.store.get(id)?.sessionId).toEqual(expect.any(String));
+  expect((await f.snapshot(id)).body.statusLine).toEqual({
+    ...status,
+    contextPercent: expected,
+    sessionId: f.agent.opened[0]!.sessionId,
+  });
+});
+
+it.each([
+  { name: "範囲外", saved: { contextPercent: 218.7, contextModel: "deepseek-v4.1-flash:1214" } },
+  { name: "測定元のモデル ID がない旧形式", saved: { contextPercent: 93 } },
+])("保存済みの $name の使用率だけを null にして会話の状態を返す", async ({ saved }) => {
   const f = await fixture({ rules: [], fallback: [] });
   const id = await f.start();
   const status = {
@@ -335,9 +379,10 @@ it("保存済みの範囲外の使用率だけを null にして会話の状態�
     thinking: true,
     fast: false,
     apiDurationMs: 300,
-    contextPercent: 218.7,
   };
-  f.runner().runtime.store.saveStatusLine(id, status);
+  f.database.sqlite
+    .prepare("UPDATE conversations SET status_line = ? WHERE id = ?")
+    .run(JSON.stringify({ ...status, ...saved }), id);
   expect((await f.snapshot(id)).body.statusLine).toEqual({
     ...status,
     contextPercent: null,

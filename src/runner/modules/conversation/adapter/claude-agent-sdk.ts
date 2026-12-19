@@ -549,7 +549,7 @@ export class ClaudeAgentSdk implements AgentPort {
               yield* efforts.splice(0);
               const outputs = mapSdkMessage(raw, tasks, turnUsage);
               if (ollamaModel) {
-                if (turnUsage.reply?.id) startLimit();
+                if (turnUsage.reply) startLimit();
                 const end = outputs.find((o) => o.kind === "turn_end");
                 if (end) {
                   const reply = outputs.find((o) => o.kind === "context_usage");
