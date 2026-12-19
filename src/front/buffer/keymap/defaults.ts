@@ -28,6 +28,7 @@ const normal: [string, string][] = [
   ["<Leader>sc", "stock.send.instructions"],
   ["<Leader>r", "thread.list"],
   ["<Leader>a", "subagent.list"],
+  ["<Leader>j", "command.list"],
   ["<Leader>t", "timeline.open"],
   ["<Leader>e", "files.tree"],
   ["<Leader>/", "files.grep"],
@@ -62,6 +63,7 @@ const normal: [string, string][] = [
   ["l", "files.folder-open"],
   ["h", "files.folder-close"],
   ["x", "files.system-open"],
+  ["x", "command.stop"],
   ["<C-a>", "field.increment"],
   ["<C-x>", "field.decrement"],
 ];

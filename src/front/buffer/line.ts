@@ -21,6 +21,7 @@ export type LineKind =
   | "pair"
   | "queued"
   | "tree"
+  | "output"
   | "skeleton"
   | "field";
 
@@ -107,6 +108,7 @@ export type LineInfo = {
   designDiff?: { path: string; newNo?: number; row?: { side: "old" | "new"; line: number } };
   noQuote?: true;
   markdown?: true;
+  ansi?: { from: number; to: number; style: string }[];
   foldScope?: string;
   fold?: MarkdownFold;
   foldSource?: readonly string[];

@@ -36,6 +36,19 @@ const entry = (taskId: string, ambient = false) => ({
   ambient,
 });
 
+const commandEnded = (
+  taskId: string,
+  status: "completed" | "failed" | "stopped" = "completed",
+): AgentOutput => ({
+  kind: "subagent_ended",
+  uuid: expect.any(String) as string,
+  taskId,
+  runId: null,
+  status,
+  summary: "",
+  usage: null,
+});
+
 const counter = () => {
   let n = 0;
   return () => `u${++n}`;
@@ -329,6 +342,7 @@ it("background の段でタスクを始め、finishBackground で終えると指
     expect(await turn(output)).toEqual([
       edge("t1", false),
       { kind: "background_tasks", tasks: [entry("t2", true)] },
+      commandEnded("t1"),
       initOutput("session"),
       { kind: "message_start", parentToolUseId: null },
       { kind: "text_delta", text: "終わりました", parentToolUseId: null },
@@ -426,7 +440,11 @@ it("閉じた実行のタスクは finishBackground に応えず、いま開い�
   agent.finishBackground("t1");
   second.close();
 
-  expect(await drain(output)).toEqual([edge("t1", false), { kind: "background_tasks", tasks: [] }]);
+  expect(await drain(output)).toEqual([
+    edge("t1", false),
+    { kind: "background_tasks", tasks: [] },
+    commandEnded("t1"),
+  ]);
 });
 
 describe("番の途中で終わったタスクの after_background", () => {
@@ -491,6 +509,7 @@ describe("番の途中で終わったタスクの after_background", () => {
       ...started,
       edge("t1", false),
       { kind: "background_tasks", tasks: [] },
+      commandEnded("t1"),
       turnEnd("success"),
     ]);
     expect(second.map((event) => event.kind)).toEqual([
@@ -517,6 +536,7 @@ describe("番の途中で終わったタスクの after_background", () => {
     expect(await drain(output)).toEqual([
       edge("t1", false),
       { kind: "background_tasks", tasks: [] },
+      commandEnded("t1"),
       turnEnd("error_during_execution"),
     ]);
   });
@@ -555,6 +575,7 @@ describe("番の途中で終わったタスクの after_background", () => {
     expect(await drain(output)).toEqual([
       edge("t1", false),
       { kind: "background_tasks", tasks: [] },
+      commandEnded("t1"),
     ]);
   });
 
@@ -573,6 +594,7 @@ describe("番の途中で終わったタスクの after_background", () => {
     expect(await drain(output)).toEqual([
       edge("t1", false),
       { kind: "background_tasks", tasks: [] },
+      commandEnded("t1"),
       turnEnd("error_during_execution"),
     ]);
   });
@@ -955,6 +977,129 @@ it("必須のシェル段が失敗すると、後続の段を実行せず番を�
     const outputs = await turn(session.output[Symbol.asyncIterator]());
     expect(outputs.some((output) => output.kind === "assistant_text")).toBe(false);
     expect(outputs.at(-1)).toMatchObject({ kind: "turn_end", subtype: "error_during_execution" });
+  } finally {
+    session.close();
+  }
+});
+
+it("background の段の tool_use_id・description・output を流し、taskOutput と stopBackgroundTask で出力を読み、1 件だけ止める", async () => {
+  const agent = new ScriptedAgent(
+    {
+      rules: [
+        {
+          match: "^裏でコマンドを動かす",
+          steps: [
+            {
+              tool: "Bash",
+              tool_use_id: "bash-1",
+              input: { command: "echo hi" },
+              result: "バックグラウンドで実行中",
+            },
+            {
+              background: "c1",
+              tool_use_id: "bash-1",
+              description: "テストの監視",
+              output: "1行目\n2行目\n",
+            },
+            { end: "success" },
+          ],
+        },
+      ],
+    },
+    counter(),
+  );
+  const session = agent.open(params);
+  const output = session.output[Symbol.asyncIterator]();
+  try {
+    session.send({ text: "裏でコマンドを動かす", images: [] });
+    const outputs = await turn(output);
+
+    expect({
+      toolUse: outputs.find((o) => o.kind === "tool_use"),
+      task: outputs.find((o) => o.kind === "background_task"),
+      tasks: outputs.find((o) => o.kind === "background_tasks"),
+      read: (await session.taskOutput?.("c1"))?._unsafeUnwrap(),
+    }).toEqual({
+      toolUse: {
+        kind: "tool_use",
+        uuid: expect.any(String),
+        toolUseId: "bash-1",
+        name: "Bash",
+        input: { command: "echo hi" },
+        parentToolUseId: null,
+      },
+      task: {
+        ...edge("c1", true),
+        toolUseId: "bash-1",
+      },
+      tasks: {
+        kind: "background_tasks",
+        tasks: [{ ...entry("c1"), description: "テストの監視" }],
+      },
+      read: { output: "1行目\n2行目\n", totalBytes: 16, truncated: false },
+    });
+
+    expect((await session.stopBackgroundTask?.("c1"))?.isOk()).toBe(true);
+    const ended = [];
+    for (let index = 0; index < 3; index += 1) ended.push((await output.next()).value);
+    expect(ended).toEqual([
+      edge("c1", false),
+      { kind: "background_tasks", tasks: [] },
+      {
+        kind: "subagent_ended",
+        uuid: expect.any(String),
+        taskId: "c1",
+        runId: null,
+        status: "stopped",
+        summary: "",
+        usage: null,
+      },
+    ]);
+    expect(agent.stoppedTasks).toEqual(["c1"]);
+    expect((await session.taskOutput?.("c1"))?._unsafeUnwrap()).toEqual({
+      output: "1行目\n2行目\n",
+      totalBytes: 16,
+      truncated: false,
+    });
+  } finally {
+    session.close();
+  }
+});
+
+it("1 件止めたバックグラウンドのコマンドの after_background の段を、指示を受けずに流す", async () => {
+  const agent = new ScriptedAgent({
+    rules: [
+      {
+        match: "^裏で止める",
+        steps: [{ background: "c1" }, { end: "success" }],
+        after_background: [{ text: "止めたので続けます" }, { end: "success" }],
+      },
+    ],
+  });
+  const session = agent.open(params);
+  const output = session.output[Symbol.asyncIterator]();
+  try {
+    session.send({ text: "裏で止める", images: [] });
+    await turn(output);
+    expect((await session.stopBackgroundTask?.("c1"))?.isOk()).toBe(true);
+
+    expect(await turn(output)).toEqual([
+      edge("c1", false),
+      { kind: "background_tasks", tasks: [] },
+      commandEnded("c1", "stopped"),
+      initOutput("session"),
+      { kind: "message_start", parentToolUseId: null },
+      { kind: "text_delta", text: "止めたので続けます", parentToolUseId: null },
+      { kind: "message_usage", outputTokens: 3, parentToolUseId: null },
+      {
+        kind: "assistant_text",
+        uuid: expect.any(String),
+        text: "止めたので続けます",
+        parentToolUseId: null,
+      },
+      turnEnd("success"),
+    ]);
+    expect(agent.stoppedTasks).toEqual(["c1"]);
   } finally {
     session.close();
   }

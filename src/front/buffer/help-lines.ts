@@ -139,6 +139,8 @@ const actionOrder = new Map(
     "timeline.open",
     "timeline.next",
     "timeline.prev",
+    "command.list",
+    "command.stop",
     "files.tree",
     "files.folder-open",
     "files.folder-close",

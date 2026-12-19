@@ -83,6 +83,7 @@ async function open(backgroundWait: BackgroundWaitView | null) {
   const view = render(<WaitingActivity monitor={monitor} session={session} />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   return {
+    controller,
     current,
     receive: (message: Omit<ServerMessage, "topic">) =>
       act(async () => {
@@ -141,6 +142,7 @@ async function openInApp(backgroundWait: BackgroundWaitView | null) {
   await act(async () => controller.navigate("/conversations/c"));
   const conversation = await screen.findByRole("region", { name: "会話: 会話" });
   return {
+    controller,
     current,
     receive: (message: Omit<ServerMessage, "topic">) =>
       act(() =>
@@ -209,8 +211,9 @@ it.each([
   "（US-078）AI が裏の作業 ($waiting) の終わりを待って番を終えると、下端に種類ごとの数と起動と最後の活動からの時間が出る",
   async ({ tasks, text }) => {
     const { strip } = await open({ tasks });
+    const hint = tasks.some((task) => task.kind === "command") ? "Space jで一覧" : "";
 
-    expect(strip()?.textContent).toBe(text);
+    expect(strip()?.textContent).toBe(text + hint);
   },
 );
 
@@ -226,11 +229,15 @@ it("（US-078）裏の作業がどれも反応しないときは、下端に「�
 
 it("経過を 30 秒ごとに計算し直す", async () => {
   const { strip } = await open({ tasks: [command(true, now - 4 * minute - 40_000)] });
-  expect(strip()?.textContent).toBe("コマンド 1 件の終わりを待っています (起動から 4分)");
+  expect(strip()?.textContent).toBe(
+    "コマンド 1 件の終わりを待っています (起動から 4分)Space jで一覧",
+  );
 
   await act(() => vi.advanceTimersByTimeAsync(30_000));
 
-  expect(strip()?.textContent).toBe("コマンド 1 件の終わりを待っています (起動から 5分)");
+  expect(strip()?.textContent).toBe(
+    "コマンド 1 件の終わりを待っています (起動から 5分)Space jで一覧",
+  );
 });
 
 it("待っている内訳の変わった知らせを受けると読み直し、内訳が無くなると消える", async () => {
@@ -239,11 +246,44 @@ it("待っている内訳の変わった知らせを受けると読み直し、�
   current.snapshot = { ...current.snapshot, backgroundWait: { tasks: [command(true, now)] } };
 
   await receive({ seq: 0, type: "changed", payload: { parts: ["background_wait"] } });
-  expect(strip()?.textContent).toBe("コマンド 1 件の終わりを待っています (起動から 1分未満)");
+  expect(strip()?.textContent).toBe(
+    "コマンド 1 件の終わりを待っています (起動から 1分未満)Space jで一覧",
+  );
   current.snapshot = { ...current.snapshot, backgroundWait: null };
   await receive({ seq: 0, type: "changed", payload: { parts: ["background_wait"] } });
 
   expect(strip()).toBeNull();
+});
+
+it("（US-078）待っている行の右に、コマンドの一覧を開く操作の今の割り当てとで一覧を出し、コマンドが無い内訳では出さない", async () => {
+  const withCommand = await open({ tasks: [command(true, now)] });
+  expect(within(withCommand.strip() as HTMLElement).getByText("Space j")).toHaveClass("font-mono");
+  expect(within(withCommand.strip() as HTMLElement).getByText("で一覧")).toBeInTheDocument();
+
+  const subagentOnly = await open({ tasks: [subagent(true, now, now)] });
+  expect(subagentOnly.strip()?.textContent).toBe(
+    "サブエージェント 1 体の終わりを待っています (起動から 1分未満 · 最後の活動から 1分未満)",
+  );
+
+  await act(async () => {
+    withCommand.controller.options.keymap = {
+      load: async () => ({ version: 1, entries: [] }),
+      save: async () => {},
+      subscribe: () => () => {},
+    };
+    withCommand.controller.actions.register({
+      name: "command.list",
+      label: "実行中のコマンドの一覧",
+      group: "そのほか",
+      where: "会話",
+      run: () => {},
+    });
+    await withCommand.controller.command("unmap <Leader>j");
+    await withCommand.controller.command("map Z command.list");
+  });
+  expect(withCommand.strip()?.textContent).toBe(
+    "コマンド 1 件の終わりを待っています (起動から 1分未満)Zで一覧",
+  );
 });
 
 it("AI が作業中に移ると、下端の待っている内訳の表示を消し、作業中の表示を会話の本文に出してステータス行には出さない", async () => {

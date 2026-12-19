@@ -128,6 +128,8 @@ export interface AgentSession {
   hasActiveWork?(): boolean;
   interrupt(): Promise<void>;
   stopBackgroundTasks(): Promise<void>;
+  stopBackgroundTask?(taskId: string): Promise<Result<void, AgentError>>;
+  taskOutput?(taskId: string): Promise<Result<BackgroundCommandOutput, AgentError>>;
   commands(): Promise<Command[]>;
   usageWindows(): Promise<Result<UsageWindowsAnswer, UsageWindowsError>>;
   close(): void;
@@ -165,6 +167,11 @@ export type DiffOutput = {
     lines: string[];
   }[];
   content?: string;
+};
+export type BackgroundCommandOutput = {
+  output: string;
+  totalBytes: number;
+  truncated: boolean;
 };
 export type BackgroundTaskEntry = {
   taskId: string;

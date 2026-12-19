@@ -16,6 +16,7 @@ export function isSubagentRecord(event: TurnEvent): boolean {
   return (
     event.type === "subagent_started" ||
     event.type === "subagent_ended" ||
+    event.type === "background_command_ended" ||
     (subagentOutputTypes.includes(event.type) && objectOf(event.payload).parent_tool_use_id != null)
   );
 }

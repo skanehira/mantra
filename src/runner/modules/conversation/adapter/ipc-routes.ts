@@ -256,6 +256,17 @@ export function createIpcRoutes(
   route("/conversations/:id/stop", empty, (id, _p, _params, cancelled) =>
     runtime.stop(id, undefined, undefined, cancelled),
   );
+  route("/conversations/:id/background-tasks/:taskId/stop", empty, (id, _p, params, cancelled) =>
+    runtime.stopBackgroundCommand(id, params.taskId ?? "", cancelled),
+  );
+  app.get("/conversations/:id/background-tasks/:taskId/output", async (c) => {
+    const result = await runtime.backgroundCommandOutput(c.req.param("id"), c.req.param("taskId"));
+    if (result.isOk()) return c.json(wireResult(result.value));
+    return c.json(
+      { error: result.error },
+      result.error.code === "not_found" ? 404 : result.error.code === "conflict" ? 409 : 500,
+    );
+  });
   route("/conversations/:id/resume", empty, (id, _p, _params, cancelled) =>
     runtime.resume(id, "developer", { callerCancelled: cancelled }),
   );

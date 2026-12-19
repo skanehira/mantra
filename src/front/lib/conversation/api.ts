@@ -1,6 +1,8 @@
 import { agentModelsSchema, type Agent, type ApiProvider } from "../../../shared/agent";
 import type { ConversationApi, MessageResult } from "./types";
 import {
+  backgroundCommandOutputSchema,
+  backgroundCommandStopSchema,
   conversationCommandsSchema,
   conversationDirectorySchema,
   deliveredMessageSequenceHeader,
@@ -110,6 +112,17 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
     permission: (id, requestId, decision) =>
       request(`${path(id)}/permissions/${encodeURIComponent(requestId)}`, "POST", { decision }),
     stop: (id) => request(`${path(id)}/stop`, "POST"),
+    stopBackgroundTask: async (id, taskId) =>
+      backgroundCommandStopSchema.parse(
+        await request<unknown>(
+          `${path(id)}/background-tasks/${encodeURIComponent(taskId)}/stop`,
+          "POST",
+        ),
+      ),
+    backgroundTaskOutput: async (id, taskId) =>
+      backgroundCommandOutputSchema.parse(
+        await request<unknown>(`${path(id)}/background-tasks/${encodeURIComponent(taskId)}/output`),
+      ),
     resume: (id) => request(`${path(id)}/resume`, "POST"),
     editQueue: (id, item, body) =>
       request(`${path(id)}/queue/${encodeURIComponent(item)}`, "PATCH", body),

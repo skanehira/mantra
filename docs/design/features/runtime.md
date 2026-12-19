@@ -938,7 +938,7 @@ type ClientMessage =
   | 知らせ | `inbox` の `changed` |
   | --- | --- |
   | `conversation` で、`run_state` がその会話の前の `conversation` の知らせと違う | 出す |
-  | `conversation` で、`type` が作業の記録 (`assistant_text`・`tool_use`・`tool_result`・`diff`・`subagent_started`・`subagent_ended`) | 出さない |
+  | `conversation` で、`type` が作業の記録 (`assistant_text`・`tool_use`・`tool_result`・`diff`・`subagent_started`・`subagent_ended`・`background_command_ended`) | 出さない |
   | `conversation` で、上のどれにも当たらない | 出す |
   | `conversation_parts` で、`parts` が `timeline` だけ | 出さない |
   | `conversation_parts` で、上に当たらない | 出す |
@@ -1032,7 +1032,7 @@ interface AgentSession {
   initialized?(): Promise<Result<void, AgentError>>; // 開いた実行の初期化が通ったか。発言の手前からの作り直しを SDK が断ると、その文で失敗を返す。持たない実装は通ったものとして扱う
   interrupt(): Promise<void>; // 前景のツールを止め、番を終わらせる。バックグラウンドのタスクも止める
   stopBackgroundTasks(): Promise<void>; // 番を止めずに、動いているバックグラウンドのタスクだけを止める
-  stopBackgroundTask?(taskId: string): Promise<void>; // 番を止めずに、バックグラウンドのタスクを 1 件止める (features/background-commands.md)
+  stopBackgroundTask?(taskId: string): Promise<Result<void, AgentError>>; // 番を止めずに、バックグラウンドのタスクを 1 件止める (features/background-commands.md)
   taskOutput?(taskId: string): Promise<Result<{ output: string; totalBytes: number; truncated: boolean }, AgentError>>; // バックグラウンドのコマンドの出力の末尾を読む。読めないときは失敗を返す
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;

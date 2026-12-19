@@ -138,3 +138,26 @@ it.each([
     ).toEqual({ ...body, ...timing });
   },
 );
+
+it("コマンドの停止と出力の API を呼び、応答を返す", async () => {
+  const requests: { path: string; method: string | undefined }[] = [];
+  const api = createConversationApi(async (path, init) => {
+    if (typeof path !== "string") throw new Error("要求先が文字列ではありません。");
+    requests.push({ path, method: init?.method });
+    return path.endsWith("/stop")
+      ? Response.json({ stopped: true }, { status: 202 })
+      : Response.json({ output: "出力", total_bytes: 12, truncated: true });
+  });
+  expect({
+    stopped: await api.stopBackgroundTask("c1", "task/1"),
+    output: await api.backgroundTaskOutput("c1", "task/1"),
+    requests,
+  }).toEqual({
+    stopped: { stopped: true },
+    output: { output: "出力", total_bytes: 12, truncated: true },
+    requests: [
+      { path: "/api/conversations/c1/background-tasks/task%2F1/stop", method: "POST" },
+      { path: "/api/conversations/c1/background-tasks/task%2F1/output", method: "GET" },
+    ],
+  });
+});

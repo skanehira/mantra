@@ -77,3 +77,63 @@ it("番の途中で起動した裏のコマンドは、起動からではなく�
 
   expect([countAt(50 * minute - 1), countAt(50 * minute)]).toEqual([1, 0]);
 });
+
+it("集合の記録には、タスクを起動したツールの実行の tool_use_id を入れ、複数の起動があるタスクは最後の起動にする", () => {
+  const states = [
+    { kind: "task_started" as const, taskId: "bash", toolUseId: "old", parentTaskId: null },
+    { kind: "task_started" as const, taskId: "bash", toolUseId: "new", parentTaskId: null },
+    { kind: "task_started" as const, taskId: "other", toolUseId: "other-tool", parentTaskId: null },
+    {
+      kind: "tasks" as const,
+      tasks: [task("bash", "local_bash", null), task("other", "local_bash", null)],
+    },
+  ];
+  const state = states.reduce(
+    (current, input) => nextBackgroundTasks(current, input, 0),
+    emptyBackgroundTasks(0),
+  );
+
+  expect(
+    backgroundTasksRecord(state).tasks.map(({ task_id, tool_use_id }) => [task_id, tool_use_id]),
+  ).toEqual([
+    ["bash", "new"],
+    ["other", "other-tool"],
+  ]);
+});
+
+it("タスクを 1 件止まった扱いにすると、そのコマンドだけを手放して終わったタスクとして数え、ほかのタスクの数は変えず、記録では止まったと出す", () => {
+  const minute = 60_000;
+  const started = nextBackgroundTasks(
+    emptyBackgroundTasks(0),
+    { kind: "tasks", tasks: [task("a", "local_bash", null), task("b", "local_bash", null)] },
+    0,
+  );
+
+  const stopped = nextBackgroundTasks(started, { kind: "task_stopped", taskId: "a" }, 0);
+  const again = nextBackgroundTasks(
+    stopped,
+    { kind: "tasks", tasks: [task("a", "local_bash", null), task("b", "local_bash", null)] },
+    0,
+  );
+  const elapsed = nextBackgroundTasks(again, { kind: "elapsed" }, minute);
+
+  expect({
+    count: backgroundTaskCount(stopped),
+    wait: backgroundWait(stopped)?.tasks.length,
+    record: backgroundTasksRecord(stopped).tasks.map(({ task_id, counted }) => [task_id, counted]),
+    afterSet: {
+      count: backgroundTaskCount(again),
+      wait: backgroundWait(again)?.tasks.map(({ kind }) => kind),
+    },
+    afterMinute: backgroundTaskCount(elapsed),
+  }).toEqual({
+    count: 2,
+    wait: 1,
+    record: [
+      ["a", "stopped"],
+      ["b", "alive"],
+    ],
+    afterSet: { count: 2, wait: ["command"] },
+    afterMinute: 2,
+  });
+});

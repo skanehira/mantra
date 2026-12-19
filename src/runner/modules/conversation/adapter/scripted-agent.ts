@@ -100,7 +100,9 @@ export class ScriptedAgent implements AgentPort {
   }[] = [];
   readonly sent: { sessionId: string; text: string; additionalContext?: string }[] = [];
   readonly stoppedTasks: string[] = [];
-  private finishers = new Set<(taskId: string) => boolean>();
+  private finishers = new Set<
+    (taskId: string, status?: "completed" | "failed" | "stopped") => boolean
+  >();
   private progressors = new Set<(taskId: string) => boolean>();
   private subagentFinishers = new Set<
     (task: string, end: z.output<typeof subagentEndSchema>) => boolean
@@ -125,8 +127,8 @@ export class ScriptedAgent implements AgentPort {
     for (const progress of this.progressors) if (progress(taskId)) return;
     throw new Error(`バックグラウンドのタスク ${taskId} がありません。`);
   }
-  finishBackground(taskId: string): void {
-    for (const finish of this.finishers) if (finish(taskId)) return;
+  finishBackground(taskId: string, status: "completed" | "failed" | "stopped" = "completed"): void {
+    for (const finish of this.finishers) if (finish(taskId, status)) return;
     throw new Error(`バックグラウンドのタスク ${taskId} がありません。`);
   }
   finishSubagent(task: string, end: SubagentEnd): void {
@@ -231,8 +233,11 @@ export class ScriptedAgent implements AgentPort {
       after: Steps | undefined;
       taskType: string;
       parentTaskId: string | null;
+      description: string;
+      output: string;
     };
     const tasks = new Map<string, Task>();
+    const taskOutputs = new Map<string, string>();
     const edge = (
       taskId: string,
       running: boolean,
@@ -251,12 +256,13 @@ export class ScriptedAgent implements AgentPort {
           taskType: task.taskType,
           subagentType: null,
           parentTaskId: task.parentTaskId,
-          description: "",
+          description: task.description,
           ambient: task.ambient,
         })),
       });
     const addTask = (taskId: string, task: Task, toolUseId: string | null) => {
       tasks.set(taskId, task);
+      taskOutputs.set(taskId, task.output);
       output.push({ ...edge(taskId, true), toolUseId, parentTaskId: task.parentTaskId });
       emitTasks();
     };
@@ -318,7 +324,14 @@ export class ScriptedAgent implements AgentPort {
       if (spec.background)
         addTask(
           spec.task,
-          { ambient: false, after: undefined, taskType: "local_agent", parentTaskId: parentTask },
+          {
+            ambient: false,
+            after: undefined,
+            taskType: "local_agent",
+            parentTaskId: parentTask,
+            description: "",
+            output: "",
+          },
           id,
         );
       const runId = `${spec.task}-${run}`;
@@ -344,8 +357,10 @@ export class ScriptedAgent implements AgentPort {
               after: undefined,
               taskType: step.type,
               parentTaskId: spec.task,
+              description: step.description,
+              output: step.output,
             },
-            null,
+            step.tool_use_id ?? null,
           );
         else if ("text" in step)
           output.push({
@@ -355,7 +370,10 @@ export class ScriptedAgent implements AgentPort {
             parentToolUseId: launchId,
           });
         else {
-          const toolId = this.uuid();
+          const toolId =
+            "tool_use_id" in step && typeof step.tool_use_id === "string"
+              ? step.tool_use_id
+              : this.uuid();
           output.push({
             kind: "tool_use",
             uuid: this.uuid(),
@@ -457,7 +475,10 @@ export class ScriptedAgent implements AgentPort {
           }
         }
         if ("tool" in step || "shell" in step) {
-          const id = this.uuid();
+          const id =
+            "tool_use_id" in step && typeof step.tool_use_id === "string"
+              ? step.tool_use_id
+              : this.uuid();
           const name = "shell" in step ? "Bash" : step.tool;
           const input = "shell" in step ? { command: step.shell } : step.input;
           output.push({
@@ -554,8 +575,15 @@ export class ScriptedAgent implements AgentPort {
         if ("background" in step)
           addTask(
             step.background,
-            { ambient: step.ambient, after, taskType: step.type, parentTaskId: null },
-            null,
+            {
+              ambient: step.ambient,
+              after,
+              taskType: step.type,
+              parentTaskId: null,
+              description: step.description,
+              output: step.output,
+            },
+            step.tool_use_id ?? null,
           );
         if ("end" in step) {
           const values = step.values;
@@ -611,16 +639,31 @@ export class ScriptedAgent implements AgentPort {
           if (next) startTurn(next, undefined);
         });
     };
-    const finisher = (taskId: string) => {
+    const finishBackgroundTask = (
+      taskId: string,
+      status: "completed" | "failed" | "stopped" = "completed",
+    ) => {
       const task = tasks.get(taskId);
       if (!task) return false;
       tasks.delete(taskId);
       output.push(edge(taskId, false));
       emitTasks();
+      if (task.taskType === "local_bash")
+        output.push({
+          kind: "subagent_ended",
+          uuid: this.uuid(),
+          taskId,
+          runId: null,
+          status,
+          summary: "",
+          usage: null,
+        });
       if (task.after && playing) afterTurn.push(task.after);
       else if (task.after) startTurn(task.after, undefined);
       return true;
     };
+    const finisher = (taskId: string, status?: "completed" | "failed" | "stopped") =>
+      finishBackgroundTask(taskId, status);
     this.finishers.add(finisher);
     const progressor = (taskId: string) => {
       if (!tasks.has(taskId)) return false;
@@ -674,6 +717,35 @@ export class ScriptedAgent implements AgentPort {
       stopBackgroundTasks: () => {
         stopTasks();
         return Promise.resolve();
+      },
+      stopBackgroundTask: (taskId: string) => {
+        const task = tasks.get(taskId);
+        if (!task) return Promise.resolve(err({ message: "止めるコマンドがありません。" }));
+        tasks.delete(taskId);
+        output.push(edge(taskId, false));
+        emitTasks();
+        if (task.taskType === "local_bash")
+          output.push({
+            kind: "subagent_ended",
+            uuid: this.uuid(),
+            taskId,
+            runId: null,
+            status: "stopped",
+            summary: "",
+            usage: null,
+          });
+        this.stoppedTasks.push(taskId);
+        if (task.after && playing) afterTurn.push(task.after);
+        else if (task.after) startTurn(task.after, undefined);
+        return Promise.resolve(ok(undefined));
+      },
+      taskOutput: (taskId: string) => {
+        const text = taskOutputs.get(taskId);
+        if (text === undefined)
+          return Promise.resolve(err({ message: "コマンドの出力がありません。" }));
+        return Promise.resolve(
+          ok({ output: text, totalBytes: Buffer.byteLength(text), truncated: false }),
+        );
       },
       commands: () => Promise.resolve(this.script.commands),
       usageWindows: () => Promise.resolve(this.usageWindows()),

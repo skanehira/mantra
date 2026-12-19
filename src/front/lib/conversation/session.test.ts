@@ -111,6 +111,8 @@ function fixture(
     sendAnswers: async () => {},
     permission: async () => {},
     stop: async () => {},
+    stopBackgroundTask: async () => ({ stopped: true as const }),
+    backgroundTaskOutput: async () => ({ output: "", total_bytes: 0, truncated: false }),
     resume: async () => {},
     editQueue: async () => {},
     deleteQueue: async () => {},

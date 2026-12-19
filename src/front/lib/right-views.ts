@@ -3,6 +3,8 @@ import { threadView } from "../components/lifecycle/ThreadPreview";
 import { stockView } from "../components/stock/StockWindow";
 import { threadListView } from "../components/stock/ThreadList";
 import { stockThreadView } from "../components/stock/ThreadWindow";
+import { commandListView } from "../components/command/CommandList";
+import { commandView } from "../components/command/CommandWindow";
 import { subagentListView } from "../components/subagent/SubagentList";
 import { subagentView } from "../components/subagent/SubagentWindow";
 import { worktreeView } from "../components/worktree-window";
@@ -20,6 +22,8 @@ export const rightViews: ReadonlySet<string> = new Set([
   stockThreadView,
   subagentListView,
   subagentView,
+  commandListView,
+  commandView,
   worktreeView,
   messagesView,
 ]);

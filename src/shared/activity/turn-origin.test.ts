@@ -47,6 +47,16 @@ function record(steps: Step[]): TurnEvent[] {
 }
 
 describe("最後の番が開発者の発言で始まったか", () => {
+  it("バックグラウンドのコマンドの終わりの記録は番の始まりに数えない", () => {
+    const events: TurnEvent[] = [
+      { seq: 1, type: "user_message", payload: { text: "指示", origin: "developer" } },
+      { seq: 2, type: "turn_end", payload: { subtype: "success" } },
+      { seq: 3, type: "background_command_ended", payload: { task_id: "c", status: "completed" } },
+    ];
+
+    expect(lastTurn(events)).toEqual({ startSeq: 1, origin: "developer" });
+  });
+
   it.each(["developer", "stock", "queued", "interrupt", "answer_text"])(
     "由来が %s の指示で始まった番は、開発者の番になる",
     (origin) => {
