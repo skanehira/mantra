@@ -700,6 +700,59 @@
       ]
     },
     {
+      "match": "^作業の終わりを確かめる$",
+      "steps": [
+        {
+          "shell": "i=0; while [ ! -f .tail-output-1 ] && [ \"$i\" -lt 600 ]; do i=$((i + 1)); sleep 0.05; done; test -f .tail-output-1",
+          "required": true
+        },
+        {
+          "text": "後から届いた発言\n最後の行です。"
+        },
+        {
+          "hold": true
+        }
+      ]
+    },
+    {
+      "match": "スレッドの長い答えを返して",
+      "steps": [
+        {
+          "shell": "i=0; while [ ! -f .thread-answer ] && [ \"$i\" -lt 600 ]; do i=$((i + 1)); sleep 0.05; done; test -f .thread-answer",
+          "required": true
+        },
+        {
+          "text": "長い回答 1\n長い回答 2\n長い回答 3\n長い回答 4\n長い回答 5\n長い回答 6\n長い回答 7\n長い回答 8\n長い回答 9\n長い回答 10\n長い回答 11\n長い回答 12\n長い回答 13\n長い回答 14\n長い回答 15\n長い回答 16\n長い回答 17\n長い回答 18\n長い回答 19\n長い回答 20\n長い回答 21\n長い回答 22\n長い回答 23\n長い回答 24\n長い回答 25\n長い回答 26\n長い回答 27\n長い回答 28\n長い回答 29\n長い回答 30\n長い回答 31\n長い回答 32\n長い回答 33\n長い回答 34\n長い回答 35\n長い回答 36\n長い回答 37\n長い回答 38\n長い回答 39\n長い回答 40\n長い回答 41\n長い回答 42\n長い回答 43\n長い回答 44\n長い回答 45\n長い回答 46\n長い回答 47\n長い回答 48\n長い回答 49\n長い回答 50\n長い回答 51\n長い回答 52\n長い回答 53\n長い回答 54\n長い回答 55\n長い回答 56\n長い回答 57\n長い回答 58\n長い回答 59\n長い回答 60"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "末尾への追従を確かめて",
+      "steps": [
+        {
+          "stream": {
+            "prefix": "書きかけの行\n",
+            "count": 8,
+            "interval_ms": 60,
+            "save": false
+          }
+        },
+        {
+          "shell": "i=0; while [ ! -f .thread-grow ] && [ \"$i\" -lt 600 ]; do i=$((i + 1)); sleep 0.05; done; test -f .thread-grow",
+          "required": true
+        },
+        {
+          "text": "保存した発言\n最後の行"
+        },
+        {
+          "hold": true
+        }
+      ]
+    },
+    {
       "match": "^タイムラインの作業を始める$",
       "steps": [
         {
