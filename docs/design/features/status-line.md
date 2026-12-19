@@ -102,14 +102,14 @@ PC のステータス行には、左から次の順で並べる。
 | モデルの表示名 | 実行の `init` を受けたとき | Claude Code のデフォルトでは `supportedModels()` から、モデル ID が一致して値が `default` でない最初の行の表示名を使う。見つからなければモデル ID を使う。Ollama Cloud は実行中のモデル ID を使う |
 | 思考 | `init` を受けたとき | アプリは思考の設定を Agent SDK に渡さないので、Claude Code の設定が効く。会話の作業ディレクトリで Claude Code の有効な設定 (`resolveSettings`) を読み、`alwaysThinkingEnabled` が偽なら無効、それ以外は有効とする |
 | fast mode | `init` と番の終わり | `fast_mode_state` が `on` なら有効とする |
-| effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
+| effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。Ollama Cloud の会話では、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って渡した effort が入る。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
 | 経過時間 | 番の終わり | 番の終わりの `duration_api_ms`。同じセッションの再開をまたいだ累計である |
 | コンテキストの使用率 | 番の終わり | 下の「コンテキストの計算」に従う |
 | 利用枠 | 番の終わりと、利用枠のイベントを受けたとき | 下の「利用枠の取り方」 |
 | セッションの識別子 | 会話の `session_id` を保存したとき | `conversations.session_id` |
 
 決定: effort は番の終わりのフックの入力から取る。
-理由: アプリは effort を Agent SDK に渡さないので、Claude Code の設定とモデルで決まる。フックの入力は、モデルに合わせて下げた後の、その番で実際に使った値を持つ。`init` には effort が無い。
+理由: アプリは Claude Code のデフォルト接続の会話では effort を Agent SDK に渡さないので、Claude Code の設定とモデルで決まる。Ollama Cloud では `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って effort を渡す。フックの入力には、その番の effort が入る。`init` には effort が無い。
 採らなかった案: Claude Code の有効な設定の `effortLevel` を読む (モデルが受けない effort に下がったときに、実際の値と違う)。
 
 ### コンテキストの計算
@@ -325,6 +325,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | --- | --- |
 | （US-083）会話を開くと、ステータス行のモードの札とワークスペース名に続き、その会話の経過時間・コンテキストの使用率・利用枠・プロバイダーとモデル・セッションが `6m37s \| ctx:15% \| 7d:78% →12/6 16:00 \| デフォルト / Opus 5.5, high, think \| sid:a02857f8` の形で並ぶ | 単体 |
 | （US-083）AI の番が終わると、ステータス行の経過時間とコンテキストの使用率が、その番の終わりの値に変わる | 単体 |
+| （US-083）Ollama Cloud の会話で、最後の番の effort が max のとき、ステータス行のモデルの項目に max が出る | 単体 |
 | （US-083）Ollama Cloud の会話では、最後の応答で確定した入力が 939,176 トークン、使える上限が 1,000,000 トークンなら `ctx:93%` と出る | 結合 |
 | （US-083）Claude Code の上限が同じでも、Ollama Cloud のモデルの上限がそれより小さければ、そのモデルの上限で使用率を計算する | 結合 |
 | （US-083）使用率が 100% を超える保存値は会話を開いても出ない。Ollama Cloud で入力数や上限が分からない番は、前の使用率も出ない | 結合 |

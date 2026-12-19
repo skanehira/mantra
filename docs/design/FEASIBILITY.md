@@ -976,6 +976,8 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - Claude Agent SDK 0.3.332 の接続先に模擬サーバーを使い、ダミーの認証情報で確認した。Claude の設定ファイルに別の接続先とキーがあると、環境変数3つだけではそちらに届いた。`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` を加えると指定先の `/v1/messages` に届いた。Bearer だけが送られ、モデル ID は指定したものと一致した。
 - 検証日: 2026-12-18
 - 同じ SDK から Ollama Cloud の 1214 版に接続した。ツールを 2 回使う回答、停止と再開を確認した。隔離した現行の sukuna でも、環境変数で接続先を指定し、会話と Explore の子の応答を確認した。設定画面から切り替える動作は実装後に検証する。
+- Claude Code 2.1.332 と Agent SDK 0.3.332 の模擬の接続先で、Ollama Cloud 用の環境変数を渡して effort の渡し方を確かめた。Agent SDK の `options.effort` に `"max"` を渡すと、要求の `output_config.effort` は `max` になった。effort を渡さず、端末の設定の `effortLevel` が `medium` のときは `medium`、設定を読まない `settingSources: []` で effort を渡さないときは `high` だった。
+- 検証日: 2026-12-19
 
 #### 子が AI を 2 回呼んだときのトークン数
 
