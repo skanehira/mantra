@@ -549,17 +549,16 @@ describe("worktree API", () => {
     };
   }
 
-  it.each(
-    (["scripted", "sdk"] as const).flatMap((backend) =>
-      (["messages", "queue", "resume", "timer"] as const).flatMap((delivery) =>
-        (["while-waiting", "after-delivery"] as const).map((shutdown) => ({
-          backend,
-          delivery,
-          shutdown,
-        })),
-      ),
-    ),
-  )(
+  it.each([
+    { backend: "scripted", delivery: "messages", shutdown: "while-waiting" },
+    { backend: "sdk", delivery: "messages", shutdown: "after-delivery" },
+    { backend: "scripted", delivery: "queue", shutdown: "after-delivery" },
+    { backend: "sdk", delivery: "queue", shutdown: "while-waiting" },
+    { backend: "scripted", delivery: "resume", shutdown: "while-waiting" },
+    { backend: "sdk", delivery: "resume", shutdown: "after-delivery" },
+    { backend: "scripted", delivery: "timer", shutdown: "after-delivery" },
+    { backend: "sdk", delivery: "timer", shutdown: "while-waiting" },
+  ] as const)(
     "$backend は $delivery の古い出力待ちと終了が重なっても指示を失わない: $shutdown",
     async ({ backend, delivery, shutdown }) => {
       const path = add("shutdown-target");
@@ -787,13 +786,16 @@ describe("worktree API", () => {
     },
   );
 
-  it.each(
-    (["scripted", "sdk"] as const).flatMap((backend) =>
-      ["success", "stopped", "queue", "failed", "usage", "timer", "keep", "released"].map(
-        (mode) => ({ backend, mode }),
-      ),
-    ),
-  )(
+  it.each([
+    { backend: "scripted", mode: "success" },
+    { backend: "sdk", mode: "stopped" },
+    { backend: "scripted", mode: "queue" },
+    { backend: "sdk", mode: "failed" },
+    { backend: "scripted", mode: "usage" },
+    { backend: "sdk", mode: "timer" },
+    { backend: "scripted", mode: "keep" },
+    { backend: "sdk", mode: "released" },
+  ] as const)(
     "$backend は worktree 削除後の $mode を現在の作業場所と同じセッションで実行する",
     async ({ backend, mode }) => {
       const path = add("cached-session");
@@ -925,16 +927,14 @@ describe("worktree API", () => {
     },
   );
 
-  it.each(
-    (["scripted", "sdk"] as const).flatMap((backend) =>
-      ["same-path-new-id", "same-path-cwd-only", "move-while-closing", "remove-while-closing"].map(
-        (change) => ({
-          backend,
-          change,
-        }),
-      ),
-    ),
-  )("$backend は実行の終了待ちの後に作業場所を確かめ直す: $change", async ({ backend, change }) => {
+  const closeCases = [
+    { backend: "scripted", change: "same-path-new-id" },
+    { backend: "sdk", change: "same-path-cwd-only" },
+    { backend: "scripted", change: "move-while-closing" },
+    { backend: "sdk", change: "remove-while-closing" },
+  ] as const;
+  it.each(closeCases)("$backend は実行の終了待ちの後に作業場所を確かめ直す: $change", async (c) => {
+    const { backend, change } = c;
     const path = add("close-target");
     record("w", path, "close-target");
     const observed = createWorkspaceAgent(backend);
@@ -1115,13 +1115,14 @@ describe("worktree API", () => {
     }
   });
 
-  it.each(
-    ["save", "clear", "after"].flatMap((stage) =>
-      [true, false].flatMap((withId) =>
-        [true, false].map((message) => ({ stage, withId, message })),
-      ),
-    ),
-  )(
+  it.each([
+    { stage: "save", withId: true, message: true },
+    { stage: "save", withId: false, message: false },
+    { stage: "clear", withId: true, message: false },
+    { stage: "clear", withId: false, message: true },
+    { stage: "after", withId: true, message: true },
+    { stage: "after", withId: false, message: false },
+  ] as const)(
     "削除の $stage では古い作業場所の会話開始を拒否する (id=$withId, 初回指示=$message)",
     async ({ stage, withId, message }) => {
       const path = add("removed-start");

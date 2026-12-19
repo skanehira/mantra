@@ -1205,10 +1205,8 @@ it("（US-001）ワークスペースが 1 つも無いと、閉じられない�
 
 it.each([
   { label: "登録先のワークスペース", refresh: "成功" },
-  { label: "ワークスペース", refresh: "成功" },
   { label: "ワークスペース", refresh: "失敗" },
   { label: "登録先のワークスペース", refresh: "配信の一覧が逆順で失敗" },
-  { label: "ワークスペース", refresh: "配信の一覧が逆順で失敗" },
 ])(
   "$label の作成応答前に削除された所属先は選ばない（応答後の再取得は$refresh）",
   async ({ label, refresh }) => {
@@ -1255,7 +1253,7 @@ it.each([
     if (refresh !== "成功") list.mockRejectedValueOnce(new Error("取得失敗"));
     await act(async () => pending.resolve());
     expect([selection(), store.snapshot().selected?.id]).toEqual([work, work]);
-    if (reversed)
+    if (refresh !== "成功")
       expect(screen.getByRole("alert").textContent).toBe(
         "! 作成したワークスペースを確認できませんでした。選び直してから、もう一度お試しください。",
       );

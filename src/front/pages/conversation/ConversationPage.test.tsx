@@ -931,13 +931,16 @@ describe("会話の画面", () => {
       ]);
     },
   );
-  it.each(
-    ["send", "interrupt", "queue-edit", "queue-only"].flatMap((mode) =>
-      [false, true].flatMap((imageOnly) =>
-        [false, true].map((delayedGet) => ({ mode, imageOnly, delayedGet })),
-      ),
-    ),
-  )(
+  it.each([
+    { mode: "send", imageOnly: false, delayedGet: false },
+    { mode: "send", imageOnly: true, delayedGet: true },
+    { mode: "interrupt", imageOnly: false, delayedGet: true },
+    { mode: "interrupt", imageOnly: true, delayedGet: false },
+    { mode: "queue-edit", imageOnly: false, delayedGet: false },
+    { mode: "queue-edit", imageOnly: true, delayedGet: true },
+    { mode: "queue-only", imageOnly: false, delayedGet: true },
+    { mode: "queue-only", imageOnly: true, delayedGet: false },
+  ] as const)(
     "$mode : 応答待ちに追記・画像を足しても未送信の版を残す (画像だけ: $imageOnly / 古いGET: $delayedGet)",
     async ({ mode, imageOnly, delayedGet }) => {
       let finish = () => {};

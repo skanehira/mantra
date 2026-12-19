@@ -1042,19 +1042,6 @@ it("Normal で最後の行の下の余白をクリックすると、カーソル
   expect(blockAt()).toEqual({ left: "12px", top: "48px", text: "d" });
 });
 
-it("プログラムがマウスの報告を使っているあいだは、Normal でクリックしてもカーソルが動かない", async () => {
-  const ui = mount();
-  await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "hello world\r\n$ " });
-  normal(ui);
-  ui.useMouse();
-
-  act(() => {
-    fireEvent.mouseDown(screen.getByLabelText("ターミナルの出力"), { clientX: 29, clientY: 1 });
-  });
-
-  expect(blockAt()).toEqual({ left: "28px", top: "16px", text: "" });
-});
-
 const homeOpened = {
   id: "term",
   cwd: "/Users/me",

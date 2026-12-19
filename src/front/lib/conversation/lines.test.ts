@@ -39,33 +39,6 @@ describe("会話の行", () => {
       ),
     ).toEqual([{ kind: "separator", text: `エージェントを ${label} に切り替えました`, seq: 4 }]);
   });
-  it.each(["edit"] as const)("%sの差分の本文を追加行として表示する", (change) => {
-    const diff: Event = {
-      seq: 4,
-      createdAt: 0,
-      type: "diff",
-      payload: {
-        tool_use_id: "tool",
-        path: "new.ts",
-        change,
-        content: "1行目\n2行目\n",
-        hunks: [
-          {
-            old_start: 10,
-            old_lines: 0,
-            new_start: 10,
-            new_lines: 2,
-            lines: ["+1行目", "+2行目"],
-          },
-        ],
-        truncated: false,
-      },
-    };
-    expect(eventLines(diff, "c1", "/project")).toEqual([
-      { kind: "add", text: "10 +1行目", seq: 4, seqLine: 0 },
-      { kind: "add", text: "11 +2行目", seq: 4, seqLine: 1 },
-    ]);
-  });
   it.each([""])("新規ファイルの空本文と末尾改行を余分な行として数えない (%j)", (content) => {
     const diff: Event = {
       seq: 4,

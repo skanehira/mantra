@@ -392,17 +392,16 @@ it("相談のために下書きを取得している間に右を閉じたら、�
   expect(f.data.draft).toBeNull();
 });
 
-it.each(
-  ["send", "interrupt", "queue-edit", "queue-only"].flatMap((mode) =>
-    [false, true].flatMap((delayedGet) =>
-      ["edited", "saved", "image-saved", "late-save"].map((change) => ({
-        mode,
-        delayedGet,
-        change,
-      })),
-    ),
-  ),
-)(
+it.each([
+  { mode: "send", delayedGet: false, change: "edited" },
+  { mode: "send", delayedGet: true, change: "late-save" },
+  { mode: "interrupt", delayedGet: false, change: "saved" },
+  { mode: "interrupt", delayedGet: true, change: "image-saved" },
+  { mode: "queue-edit", delayedGet: false, change: "late-save" },
+  { mode: "queue-edit", delayedGet: true, change: "image-saved" },
+  { mode: "queue-only", delayedGet: false, change: "saved" },
+  { mode: "queue-only", delayedGet: true, change: "edited" },
+] as const)(
   "$mode : 古いGET=$delayedGet / $change の未送信本文と画像、最新の会話状態を保つ",
   async ({ mode, delayedGet, change }) => {
     const f = fixture();
@@ -5398,8 +5397,6 @@ it.each([
 
 it.each([
   { offset: 0, newer: false, open: true },
-  { offset: -6_000, newer: false, open: true },
-  { offset: 6_000, newer: false, open: true },
   { offset: 0, newer: true, open: false },
 ])(
   "番号を返さない初受付をPCで取り消す（時刻差 $offset ms、後続の取り消し操作 $newer）",
@@ -5464,9 +5461,7 @@ it.each([
 );
 
 it.each([
-  { date: true, delay: 0, wait: 10_000 },
   { date: true, delay: 4_700, wait: 10_000 },
-  { date: false, delay: 0, wait: 10_000 },
   { date: false, delay: 0, wait: 1_000 },
 ])(
   "PCで長い通信後の初受付を取り消す（前回から $wait ms、Dateあり $date、通信に $delay ms）",

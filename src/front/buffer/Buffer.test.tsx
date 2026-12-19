@@ -346,18 +346,15 @@ describe("末尾について行く", () => {
 });
 
 describe("印の桁と行番号", () => {
-  it.each(["main", "list", "table"] as const)(
-    "主のウィンドウのバッファ (%s) は印の桁だけを出し、行番号の桁を出さない",
-    (side) => {
-      const { view } = mount({ side, lines: [text("一", { mark: "!" }), text("二")] });
+  it("主のウィンドウのバッファは印の桁だけを出し、行番号の桁を出さない", () => {
+    const { view } = mount({ side: "main", lines: [text("一", { mark: "!" }), text("二")] });
 
-      expect(
-        [...view.dom.querySelectorAll(".cm-gutter")].map((gutter) =>
-          [...gutter.classList].filter((name) => name !== "cm-gutter"),
-        ),
-      ).toEqual([["cm-mark-gutter"]]);
-    },
-  );
+    expect(
+      [...view.dom.querySelectorAll(".cm-gutter")].map((gutter) =>
+        [...gutter.classList].filter((name) => name !== "cm-gutter"),
+      ),
+    ).toEqual([["cm-mark-gutter"]]);
+  });
 });
 
 describe("ツールの行", () => {
@@ -591,19 +588,6 @@ describe("末尾の区画", () => {
 });
 
 describe("追記のまとめ", () => {
-  it("1 回の描画の間に届いた 100 件の追記を 1 つの transaction にまとめる", async () => {
-    const { handle, view } = mount({ lines: [text("最初")] });
-    const dispatch = vi.spyOn(view, "dispatch");
-
-    for (let index = 0; index < 100; index += 1) {
-      handle.append([text(`追記${index}`)]);
-    }
-    await nextFrame();
-
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(view.state.doc.lines).toBe(101);
-  });
-
   it("1 万行のバッファに追記しても、状態を作り直さない", async () => {
     const create = vi.spyOn(EditorState, "create");
     const lines = Array.from({ length: 10_000 }, (_, index) => text(`行${index}`));

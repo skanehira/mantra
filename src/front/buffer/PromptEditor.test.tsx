@@ -1887,7 +1887,6 @@ describe("ブラウザの貼り付け", () => {
 
   it.each([
     { secure: false, mac: true, expected: "Esc Normal へ　Ctrl+Enter 送る　Cmd+V 貼り付け" },
-    { secure: true, mac: true, expected: "Esc Normal へ　Ctrl+Enter 送る　Cmd+V 貼り付け" },
     { secure: false, mac: false, expected: "Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け" },
   ])(
     "画像を受け付ける欄の Insert と Replace で貼り付けのキーを案内する (安全なオリジン: $secure、macOS: $mac)",

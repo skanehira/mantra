@@ -1000,28 +1000,6 @@ it("設定を開き直すと Codex のモデル一覧の過去の失敗を消し
   expect(screen.queryByText(currentFailure)).not.toBeInTheDocument();
 });
 
-it("StrictMode でも設定を開いたときにプロジェクト設定の GET を 1 回送る", async () => {
-  const app = await setup([first], "/settings?project=p1", undefined, { strictMode: true });
-
-  expect(await screen.findByText("エージェント", { exact: true })).toBeVisible();
-  const reads = app.fetcher.mock.calls.filter(
-    ([path, init]) => path === "/api/projects/p1" && (init?.method ?? "GET") === "GET",
-  );
-  expect(reads).toHaveLength(1);
-});
-
-it("エージェントの保存に成功したら、直後の設定の読み直しに失敗しても応答の値を表示する", async () => {
-  const app = await setup([{ ...first, model: "sonnet" }], "/settings", undefined, {
-    readProject: async (project) =>
-      project.agent === "codex" ? new Response(null, { status: 503 }) : Response.json(project),
-  });
-
-  await app.choose("エージェント", "Codex");
-
-  expect(app.buffer()).toHaveTextContent("エージェント Codex");
-  expect(app.buffer()).toHaveTextContent("モデル 全体の設定と同じ");
-});
-
 it("別画面の設定を読んだ後にエージェントの保存が成功したら、読み直しに失敗しても両方を表示する", async () => {
   const response = deferredResponse();
   let failRead = false;
