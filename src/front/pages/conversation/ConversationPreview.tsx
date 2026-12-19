@@ -118,6 +118,7 @@ export function ConversationPreview({ preview }: { preview: ResumePreview }) {
         html={{
           variant: "comment",
           base: preview.id ? { conversation: preview.id } : null,
+          linkMode: "label",
           imageActivation: "doubleClick",
         }}
         display={preview.id ? conversationDisplay(preview.id) : undefined}

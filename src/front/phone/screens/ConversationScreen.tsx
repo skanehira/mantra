@@ -1937,13 +1937,17 @@ function Timeline({
   const retiredPermissions = retiredPermissionRequests(store.events);
   const permission = store.pendingPermission();
   const texts: string[] = [];
-  const positions: { seq: number; line: number }[] = [];
+  const positions: { seq: number; line: number; markdown?: boolean }[] = [];
   const prepared = items.map((item): Prepared => {
     const lines = itemLines(item, store.id, data.conversation.cwd, expanded);
     const indexes = lines.map((line) => {
       if (!quotable(line)) return undefined;
       texts.push(line.text);
-      positions.push({ seq: line.seq!, line: line.seqLine! });
+      positions.push({
+        seq: line.seq!,
+        line: line.seqLine!,
+        ...(line.markdown === true ? { markdown: true } : {}),
+      });
       return texts.length - 1;
     });
     return { item, lines, indexes };

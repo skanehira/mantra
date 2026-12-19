@@ -16,7 +16,7 @@ import {
   missingFrame,
 } from "../../buffer/image-item";
 import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
-import { inCell, linkParts } from "./markdown-ranges";
+import { inCell, inExtraCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 import { decodeSourceText } from "./markdown-document";
 
@@ -147,6 +147,7 @@ export function findImages(
   (tree ?? markdown.parse(source)).iterate({
     enter(ref) {
       if (ref.name !== "Image") return undefined;
+      if (inExtraCell(ref.node)) return false;
       images.push({
         ...imageOf(ref.node, slice, base),
         from: ref.from,

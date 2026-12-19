@@ -82,12 +82,11 @@ test("（US-014）長い会話で画面外の文字を検索し、複数画面�
     await page.keyboard.press("6");
     await page.keyboard.press("0");
     await page.keyboard.press("j");
-    await expect.poll(() => buffer.locator(".cm-md-raw").count()).toBeGreaterThan(40);
-    await expect(
-      buffer.locator(".cm-md-raw").filter({ hasText: "遠くの目印がある行" }),
-    ).toHaveCount(1);
-    await expect(buffer.locator(".cm-md-raw").filter({ hasText: "行 00065" })).toHaveCount(1);
-    await capture(page, "複数画面にまたがって選択した原文の行");
+    await expect.poll(() => buffer.locator(".cm-md-raw").count()).toBe(0);
+    await expect.poll(() => buffer.locator(".md-selected").count()).toBeGreaterThan(0);
+    await expect(buffer.locator(".md-selected").filter({ hasText: "行 00065" })).toHaveCount(1);
+    await expect(buffer.locator("strong, em, table, pre")).toHaveCount(0);
+    await capture(page, "複数画面にまたがって選択しても整えた表示の行");
 
     const expected = lines.slice(4, 65).join("\n");
     await page.waitForFunction(
@@ -100,9 +99,7 @@ test("（US-014）長い会話で画面外の文字を検索し、複数画面�
       null,
       { timeout: 10000 },
     );
-    await expect(
-      buffer.locator(".cm-md-raw").filter({ hasText: "遠くの目印がある行" }),
-    ).toHaveCount(1);
+    await expect(buffer.locator(".md-selected").filter({ hasText: "行 00065" })).toHaveCount(1);
     await page.keyboard.press("y");
     await expect.poll(() => clipboard(page)).toBe(`${expected}\n`);
     await capture(page, "追記が届いたあとも選択を保ってコピーした長い会話");
@@ -221,7 +218,7 @@ test("（US-014）PC の会話の箇条書きは GitHub のコメントと同じ
     const buffer = main.getByRole("textbox", { name: "バッファ", exact: true });
     await expect(buffer).toBeFocused();
     await openPrompt(page, "Markdown の見本を返して");
-    await expect(main.getByText("これは「重要」です。", { exact: true })).toBeVisible();
+    await expect(main.getByText("これは**「重要」**です。", { exact: true })).toBeVisible();
     const layout = () =>
       page.evaluate(() => {
         const root = document.querySelector('[aria-label^="会話:"]')!;

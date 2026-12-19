@@ -5,9 +5,9 @@ import {
 } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 
-export function isMarkdown(path: string): boolean {
-  return /\.(md|markdown)$/i.test(path);
-}
+import { isMarkdownPath as isMarkdown } from "../../../shared/files";
+
+export { isMarkdown };
 
 export const sideFileViewNames: readonly string[] = ["side-file", "side-markdown-file"];
 

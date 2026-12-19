@@ -348,6 +348,125 @@ export function remarkCjkEmphasis() {
   };
 }
 
+type RawStyle = "strong" | "emphasis" | "delete";
+
+function rawMarker(
+  source: string,
+  start: number,
+  end: number,
+  lineStarts: readonly number[],
+): MdastText | null {
+  if (start >= end) return null;
+  return {
+    type: "text",
+    value: source.slice(start, end),
+    position: { start: pointAt(start, lineStarts), end: pointAt(end, lineStarts) },
+  } as MdastText;
+}
+
+function wrapRawStyles(
+  children: MdastContent[],
+  position: MdastParent["position"] | undefined,
+  styles: readonly RawStyle[],
+): MdastContent {
+  let nodes = children;
+  for (const style of [...styles].reverse()) {
+    nodes = [
+      {
+        type: style,
+        children: nodes,
+        ...(position ? { position } : {}),
+      } as MdastContent,
+    ];
+  }
+  return nodes[0]!;
+}
+
+function transformRawChildren(
+  node: MdastContent | MdastRoot,
+  source: string,
+  lineStarts: readonly number[],
+  styles: readonly RawStyle[],
+): void {
+  if (!("children" in node) || !Array.isArray(node.children)) return;
+  const parent = node as { children: MdastContent[] };
+  for (let index = 0; index < parent.children.length; index++) {
+    const child = parent.children[index]!;
+    if (child.type === "strong" || child.type === "emphasis" || child.type === "delete") {
+      const replacement = flattenRawEmphasis(child, source, lineStarts, styles);
+      parent.children.splice(index, 1, ...replacement);
+      index += replacement.length - 1;
+    } else {
+      transformRawChildren(child, source, lineStarts, styles);
+    }
+  }
+}
+
+function flattenRawEmphasis(
+  node: { type: RawStyle; children: PhrasingContent[]; position?: MdastParent["position"] },
+  source: string,
+  lineStarts: readonly number[],
+  styles: readonly RawStyle[],
+): MdastContent[] {
+  const nextStyles = [...styles, node.type];
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  if (start === undefined || end === undefined || !node.children.length) {
+    const marker =
+      start === undefined || end === undefined ? null : rawMarker(source, start, end, lineStarts);
+    return marker ? [marker] : [node as MdastContent];
+  }
+  const first = node.children[0]!;
+  const last = node.children[node.children.length - 1]!;
+  const contentStart = first.position?.start.offset;
+  const contentEnd = last.position?.end.offset;
+  const out: MdastContent[] = [];
+  if (contentStart !== undefined && contentStart > start) {
+    const marker = rawMarker(source, start, contentStart, lineStarts);
+    if (marker) out.push(marker);
+  }
+  let group: MdastContent[] = [];
+  const flushGroup = () => {
+    if (!group.length) return;
+    for (const child of group) transformRawChildren(child, source, lineStarts, nextStyles);
+    const startPoint = group.find((child) => child.position?.start)?.position?.start;
+    const endPoint = [...group].reverse().find((child) => child.position?.end)?.position?.end;
+    out.push(
+      wrapRawStyles(
+        group,
+        startPoint && endPoint ? { start: startPoint, end: endPoint } : undefined,
+        nextStyles,
+      ),
+    );
+    group = [];
+  };
+  for (const child of node.children) {
+    if (child.type === "strong" || child.type === "emphasis" || child.type === "delete") {
+      flushGroup();
+      out.push(...flattenRawEmphasis(child, source, lineStarts, nextStyles));
+    } else if (child.type === "html") {
+      flushGroup();
+      out.push(child as MdastContent);
+    } else {
+      group.push(child);
+    }
+  }
+  flushGroup();
+  if (contentEnd !== undefined && end > contentEnd) {
+    const marker = rawMarker(source, contentEnd, end, lineStarts);
+    if (marker) out.push(marker);
+  }
+  return out;
+}
+
+export function remarkRawEmphasis() {
+  return (tree: MdastRoot, file: { value?: unknown }) => {
+    const source = typeof file.value === "string" ? file.value : "";
+    if (!source) return;
+    transformRawChildren(tree, source, lineStartsOf(source), []);
+  };
+}
+
 const DETAILS_TAG = /<\/?(?:details|summary)\b[^>]*>|<\/?(?:details|summary)\s*>/i;
 
 function shiftPosition<
@@ -509,6 +628,8 @@ export type AnnotateContext = {
   source: string;
   baseOffset: number;
   lineOffset: number;
+  linkMode?: "raw" | "label";
+  hideActiveLine?: boolean;
   query?: string | null;
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
@@ -639,11 +760,13 @@ export function rehypeAnnotate(context: AnnotateContext) {
   const starts = lineStartsOf(source);
   const markedLines = new Set<number>();
   const absoluteStarts = starts.map((value) => value + baseOffset);
-  const links = markdownLinks(source).map((link) => ({
-    ...link,
-    from: link.from + baseOffset,
-    to: link.to + baseOffset,
-  }));
+  const links = markdownLinks(source, { mode: context.linkMode === "raw" ? "pc" : "label" }).map(
+    (link) => ({
+      ...link,
+      from: link.from + baseOffset,
+      to: link.to + baseOffset,
+    }),
+  );
 
   return (tree: HastRoot) => {
     const lineOf = (absolute: number) => lineOfOffset(absoluteStarts, absolute) + lineOffset;
@@ -661,6 +784,9 @@ export function rehypeAnnotate(context: AnnotateContext) {
     ): ElementContent[] => {
       const result: ElementContent[] = [];
       const line = lineOf(tokens[0].start);
+      const prefix = [0];
+      for (const token of tokens) prefix.push(prefix.at(-1)! + token.text.length);
+      const searchRanges = markRanges(tokens.map((token) => token.text).join(""), context.query);
       let index = 0;
       while (index < tokens.length) {
         const first = tokens[index];
@@ -700,7 +826,8 @@ export function rehypeAnnotate(context: AnnotateContext) {
           }
         }
         const extraClasses: string[] = ["cm-line"];
-        if (context.cursorLine === line) extraClasses.push("cm-activeLine");
+        if (context.cursorLine === line && !context.hideActiveLine)
+          extraClasses.push("cm-activeLine");
         const quoteLine = context.quoteLines?.get(line);
         if (quoteLine) {
           extraClasses.push("cm-quote-line", "cm-file-quote");
@@ -727,7 +854,14 @@ export function rehypeAnnotate(context: AnnotateContext) {
           ].filter(Boolean);
         }
         if (context.cursorLine === line) properties.dataCursorLine = "true";
-        const ranges = markRanges(value, context.query);
+        const chunkStart = prefix[index];
+        const chunkEnd = prefix[last + 1];
+        const ranges = searchRanges
+          .map(([from, to]): [number, number] => [
+            Math.max(from, chunkStart) - chunkStart,
+            Math.min(to, chunkEnd) - chunkStart,
+          ])
+          .filter(([from, to]) => from < to);
         if (!ranges.length) {
           result.push(elementWithText("span", value, properties));
         } else {
@@ -748,10 +882,20 @@ export function rehypeAnnotate(context: AnnotateContext) {
                 }),
               );
             }
+            const existing = properties.className;
+            const existingClasses = Array.isArray(existing)
+              ? existing.map(String)
+              : typeof existing === "string"
+                ? [existing]
+                : [];
             result.push(
               elementWithText("mark", value.slice(from, to), {
                 ...properties,
-                className: "bg-sel text-inherit",
+                className: [
+                  "bg-sel",
+                  "text-inherit",
+                  ...(existingClasses.includes("md-selected") ? ["md-selected"] : []),
+                ],
                 ...(oneToOne(first)
                   ? {
                       dataSourceStart: start + from,
@@ -1058,9 +1202,48 @@ export function rehypeAnnotate(context: AnnotateContext) {
       "span",
       "code",
     ]);
+    const textWithOffset = (from: number, to: number): ElementContent | null => {
+      if (from >= to) return null;
+      const value = source.slice(from, to);
+      if (!value) return null;
+      const point = (offset: number) => {
+        const line = lineOfOffset(starts, offset);
+        return { line: line + 1, column: offset - starts[line]! + 1, offset };
+      };
+      return { type: "text", value, position: { start: point(from), end: point(to) } };
+    };
     const annotateElement = (element: Element, parent: Element | null, insideLink: boolean) => {
       const rawStart = element.position?.start.offset;
       const rawEnd = element.position?.end.offset;
+      let rawLink = false;
+      if (
+        context.linkMode === "raw" &&
+        element.tagName === "a" &&
+        rawStart !== undefined &&
+        rawEnd !== undefined &&
+        source[rawStart] === "["
+      ) {
+        rawLink = true;
+        let labelStart = rawStart + 1;
+        let labelEnd = rawStart + 1;
+        const bounds = (node: ElementContent) => {
+          const start = node.position?.start.offset;
+          const end = node.position?.end.offset;
+          if (start !== undefined) labelStart = Math.max(rawStart + 1, Math.min(labelStart, start));
+          if (end !== undefined) labelEnd = Math.max(labelEnd, end);
+          if (node.type === "element") for (const child of node.children) bounds(child);
+        };
+        for (const child of element.children) bounds(child);
+        const prefix = textWithOffset(rawStart, labelStart);
+        const suffix = textWithOffset(labelEnd, rawEnd);
+        element.tagName = "span";
+        element.properties = { className: ["md-link-raw"] };
+        element.children = [
+          ...(prefix ? [prefix] : []),
+          ...element.children,
+          ...(suffix ? [suffix] : []),
+        ];
+      }
       if (rawStart !== undefined) {
         const start = rawStart + baseOffset;
         const end = (rawEnd ?? rawStart + 1) + baseOffset;
@@ -1116,7 +1299,9 @@ export function rehypeAnnotate(context: AnnotateContext) {
         }
       }
       const childInsideLink =
-        insideLink || (element.tagName === "a" && typeof element.properties?.href === "string");
+        rawLink ||
+        insideLink ||
+        (element.tagName === "a" && typeof element.properties?.href === "string");
       const hasBlockChild = element.children.some(
         (child) =>
           child.type === "element" &&

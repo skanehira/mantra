@@ -50,7 +50,20 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   const active = buffer.locator(".cm-line.cm-activeLine");
   const activeLineText = async () =>
     (await buffer.locator('[data-cursor-line="true"]').allTextContents()).join("");
-  await expect(buffer.locator(".cm-line.cm-quote-flash")).toHaveCount(2);
+  const flashLines = () =>
+    buffer
+      .locator(".cm-quote-flash")
+      .evaluateAll(
+        (nodes) =>
+          new Set(
+            nodes.map(
+              (node) =>
+                node.closest<HTMLElement>("[data-source-line]")?.dataset.sourceLine ??
+                (node as HTMLElement).dataset.sourceLine,
+            ),
+          ).size,
+      );
+  await expect.poll(flashLines).toBe(2);
   await expect(active).not.toHaveClass(/cm-quote-line/);
   await expect.poll(activeLineText).toContain("古い表を読み取り専用にする。");
   await capture(page, "囲みの行で Enter を押して移った元の AI の発言と色の付いた範囲");

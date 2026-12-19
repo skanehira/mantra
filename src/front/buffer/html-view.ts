@@ -56,7 +56,7 @@ export type TopLine = { from: number; line: number; top: number };
 
 const CONTENT_WRAPPER_SELECTOR =
   ".cm-md-group, [data-chunk], [data-markdown-reader], [data-md-root]";
-const LINE_ELEMENT_SELECTOR = "[data-source-line], [data-line], .markdown-body [data-source-start]";
+const LINE_ELEMENT_SELECTOR = "[data-source-line], [data-line]";
 
 function isLineElement(element: HTMLElement): boolean {
   if (element.matches(CONTENT_WRAPPER_SELECTOR)) return false;
@@ -554,21 +554,135 @@ export function createHtmlView(
   return view;
 }
 
+export function scrollElementIntoView(
+  view: HtmlView,
+  element: HTMLElement,
+  y: "nearest" | "start",
+): void {
+  const box = element.getBoundingClientRect();
+  const viewport = view.scrollDOM.getBoundingClientRect();
+  if (y === "start") {
+    view.scrollDOM.scrollTop += box.top - viewport.top;
+    return;
+  }
+  if (box.top < viewport.top) view.scrollDOM.scrollTop -= viewport.top - box.top;
+  else if (box.bottom > viewport.bottom) view.scrollDOM.scrollTop += box.bottom - viewport.bottom;
+}
+
 export function scrollHtmlViewTo(view: HtmlView, pos: number, y: "nearest" | "start"): boolean {
   const doc = view.state.doc;
   const line = lineOf(doc, pos);
   const element = findLineElement(view.contentDOM, doc, line.number - 1);
   if (!element) return false;
-  const box = element.getBoundingClientRect();
+  scrollElementIntoView(view, element, y);
+  return true;
+}
+
+function renderedLineBox(box: DOMRect): { top: number; bottom: number; height: number } | null {
+  if (box.height <= 0 && box.top === 0 && box.bottom === 0) return null;
+  return { top: box.top, bottom: box.bottom, height: box.height };
+}
+
+export function linePositionBox(
+  root: HTMLElement,
+  doc: DocText,
+  line: number,
+): { top: number; bottom: number; height: number } | null {
+  const rootStyle = getComputedStyle(root);
+  let lineHeight = Number.parseFloat(rootStyle.lineHeight);
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) lineHeight = 21;
+  let previous: { index: number; box: DOMRect } | null = null;
+  let next: { index: number; box: DOMRect } | null = null;
+  for (const element of docLineElements(root)) {
+    const index = elementLineIndex(element, doc);
+    if (index === null) continue;
+    const box = element.getBoundingClientRect();
+    if (index < line) {
+      if (!previous || index > previous.index) previous = { index, box };
+    } else if (index > line) {
+      if (!next || index < next.index) next = { index, box };
+    }
+  }
+  if (previous) {
+    const box = renderedLineBox(previous.box);
+    if (box) {
+      const height = box.height > 0 ? box.height : lineHeight;
+      return { top: box.bottom, bottom: box.bottom + height, height };
+    }
+  }
+  if (next) {
+    const box = renderedLineBox(next.box);
+    if (box) {
+      const height = box.height > 0 ? box.height : lineHeight;
+      return { top: box.top - height, bottom: box.top, height };
+    }
+  }
+  return null;
+}
+
+export function scrollLinePositionIntoView(
+  view: HtmlView,
+  pos: number,
+  y: "nearest" | "start",
+  scope: HTMLElement = view.contentDOM,
+): boolean {
+  const doc = view.state.doc;
+  const line = lineOf(doc, pos);
+  const index = line.number - 1;
+  const frame = Array.from(scope.querySelectorAll<HTMLElement>(".md-mermaid-frame")).find(
+    (element) => {
+      const start = Number(element.dataset.sourceStart);
+      const end = Number(element.dataset.sourceEnd);
+      return (
+        Number.isFinite(start) && Number.isFinite(end) && start <= line.from && line.from <= end
+      );
+    },
+  );
+  if (frame) {
+    scrollElementIntoView(view, frame, y);
+    return true;
+  }
+  const box = linePositionBox(scope, doc, index);
+  if (!box) return false;
   const viewport = view.scrollDOM.getBoundingClientRect();
   if (y === "start") {
     view.scrollDOM.scrollTop += box.top - viewport.top;
     return true;
   }
-  if (box.top < viewport.top + 4) view.scrollDOM.scrollTop -= viewport.top + 4 - box.top;
-  else if (box.bottom > viewport.bottom - 4)
-    view.scrollDOM.scrollTop += box.bottom - viewport.bottom + 4;
+  if (box.top < viewport.top) view.scrollDOM.scrollTop -= viewport.top - box.top;
+  else if (box.bottom > viewport.bottom) view.scrollDOM.scrollTop += box.bottom - viewport.bottom;
   return true;
+}
+
+export function nearestLineElement(
+  root: HTMLElement,
+  doc: DocText,
+  line: number,
+): HTMLElement | null {
+  const elements = docLineElements(root);
+  let best: { element: HTMLElement; index: number } | null = null;
+  for (const element of elements) {
+    const index = elementLineIndex(element, doc);
+    if (index === null) continue;
+    if (index === line) return element;
+    const before = index < line;
+    if (!best) {
+      best = { element, index };
+      continue;
+    }
+    const bestBefore = best.index < line;
+    if (before && !bestBefore) {
+      best = { element, index };
+      continue;
+    }
+    if (before === bestBefore) {
+      const distance = Math.abs(index - line);
+      const bestDistance = Math.abs(best.index - line);
+      if (distance < bestDistance || (distance === bestDistance && before && index > best.index))
+        best = { element, index };
+    }
+  }
+  return best?.element ?? null;
 }
 
 function textOffsetIn(element: HTMLElement, node: Node, offset: number): number {
@@ -641,76 +755,261 @@ export type CursorBox = {
   width: number;
   height: number;
   char: string;
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  fontStyle: string;
 };
+
+type FontStyle = {
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  fontStyle: string;
+};
+
+function fontStyleOf(root: HTMLElement, element: HTMLElement | null): FontStyle {
+  const rootStyle = getComputedStyle(root);
+  const style = element ? getComputedStyle(element) : rootStyle;
+  return {
+    fontFamily: style.fontFamily || rootStyle.fontFamily || "",
+    fontSize: style.fontSize || rootStyle.fontSize || "",
+    fontWeight: style.fontWeight || rootStyle.fontWeight || "400",
+    fontStyle: style.fontStyle || rootStyle.fontStyle || "normal",
+  };
+}
+
+type VisibleChar = {
+  element: HTMLElement;
+  char: string;
+  sourceStart: number;
+  sourceEnd: number;
+  node?: globalThis.Text;
+  startOffset?: number;
+  endOffset?: number;
+  box?: DOMRect;
+};
+
+type UnitNode = { node: globalThis.Text; offset: number };
+
+function directTextNodes(element: HTMLElement): globalThis.Text[] {
+  const nodes: globalThis.Text[] = [];
+  for (const child of Array.from(element.childNodes))
+    if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").length > 0)
+      nodes.push(child as globalThis.Text);
+  return nodes;
+}
+
+function measureRange(
+  owner: Document,
+  node: globalThis.Text,
+  start: number,
+  end: number,
+): DOMRect | null {
+  try {
+    const range = owner.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, Math.min(node.data.length, Math.max(start, end)));
+    const box = range.getBoundingClientRect();
+    if (box.width > 0 || box.height > 0) return box;
+  } catch {}
+  return null;
+}
+
+function lineVisibleChars(root: HTMLElement, lineIndex: number): VisibleChar[] {
+  const chars: VisibleChar[] = [];
+  const elements = Array.from(
+    root.querySelectorAll<HTMLElement>(
+      `[data-source-line="${lineIndex}"][data-source-start][data-source-end]`,
+    ),
+  );
+  for (const element of elements) {
+    if (element.hasAttribute("data-md-image-button")) continue;
+    const start = Number(element.dataset.sourceStart);
+    const end = Number(element.dataset.sourceEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const nodes = directTextNodes(element);
+    if (!nodes.length) continue;
+    const content = nodes.map((node) => node.data).join("");
+    if (!content) continue;
+    if (content.length === end - start) {
+      const units: UnitNode[] = [];
+      for (const node of nodes)
+        for (let offset = 0; offset < node.data.length; offset++) units.push({ node, offset });
+      for (let at = 0; at < content.length;) {
+        const next = Math.max(at + 1, findClusterBreak(content, at));
+        const first = units[at]!;
+        const last = units[Math.min(next, units.length) - 1]!;
+        const sourceStart = start + at;
+        const sourceEnd = start + next;
+        const box =
+          first.node === last.node
+            ? measureRange(element.ownerDocument, first.node, first.offset, last.offset + 1)
+            : measureRange(element.ownerDocument, first.node, first.offset, first.offset + 1);
+        chars.push({
+          element,
+          char: content.slice(at, next),
+          sourceStart,
+          sourceEnd,
+          node: first.node,
+          startOffset: first.offset,
+          endOffset: last.node === first.node ? last.offset + 1 : first.offset + 1,
+          ...(box ? { box } : {}),
+        });
+        at = next;
+      }
+      continue;
+    }
+    const first = nodes[0]!;
+    let offset = 0;
+    for (const node of nodes) {
+      const box = measureRange(element.ownerDocument, node, 0, node.data.length);
+      chars.push({
+        element,
+        char: node.data,
+        sourceStart: start,
+        sourceEnd: end,
+        node,
+        startOffset: offset,
+        endOffset: offset + node.data.length,
+        ...(box ? { box } : {}),
+      });
+      offset += node.data.length;
+      if (node !== first) break;
+    }
+  }
+  return chars;
+}
+
+function boxFor(root: HTMLElement, char: VisibleChar): CursorBox | null {
+  const rootRect = root.getBoundingClientRect();
+  let box = char.box;
+  if (!box && char.node) {
+    box =
+      measureRange(
+        char.element.ownerDocument,
+        char.node,
+        char.startOffset ?? 0,
+        char.endOffset ?? 1,
+      ) ?? undefined;
+  }
+  if (!box) {
+    const rect = char.element.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) box = rect;
+  }
+  if (!box) return null;
+  return {
+    left: box.left - rootRect.left,
+    top: box.top - rootRect.top,
+    width: box.width || 8,
+    height: box.height || 21,
+    char: char.char,
+    ...fontStyleOf(root, char.element),
+  };
+}
+
+function blankLineBox(root: HTMLElement, doc: DocText, lineIndex: number): CursorBox {
+  const rootRect = root.getBoundingClientRect();
+  const rootStyle = getComputedStyle(root);
+  const fontSize = Number.parseFloat(rootStyle.fontSize) || 14;
+  let lineHeight = Number.parseFloat(rootStyle.lineHeight);
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) lineHeight = 21;
+  let previous: { index: number; box: DOMRect } | null = null;
+  let next: { index: number; box: DOMRect } | null = null;
+  for (const element of root.querySelectorAll<HTMLElement>("[data-source-line], [data-line]")) {
+    if (element.hasAttribute("data-markdown-reader") || element.hasAttribute("data-chunk"))
+      continue;
+    let index: number | null = null;
+    const sourceLine = element.dataset.sourceLine;
+    if (sourceLine !== undefined && sourceLine !== "") {
+      const value = Number(sourceLine);
+      if (Number.isInteger(value)) index = value;
+    } else {
+      const attr = element.dataset.line;
+      if (attr !== undefined && attr !== "") {
+        const value = Number(attr);
+        if (Number.isInteger(value)) index = value;
+      }
+    }
+    if (index === null) continue;
+    const box = element.getBoundingClientRect();
+    if (index < lineIndex) {
+      if (!previous || index > previous.index) previous = { index, box };
+    } else if (index > lineIndex) {
+      if (!next || index < next.index) next = { index, box };
+    }
+  }
+  let top = 0;
+  let left = 0;
+  let height = lineHeight;
+  if (
+    previous &&
+    (previous.box.height > 0 || previous.box.top !== 0 || previous.box.bottom !== 0)
+  ) {
+    top = previous.box.bottom - rootRect.top;
+    left = previous.box.left - rootRect.left;
+    if (previous.box.height > 0) height = previous.box.height;
+  } else if (next && (next.box.height > 0 || next.box.top !== 0 || next.box.bottom !== 0)) {
+    height = next.box.height > 0 ? next.box.height : lineHeight;
+    top = next.box.top - rootRect.top - height;
+    left = next.box.left - rootRect.left;
+  }
+  void doc;
+  return {
+    left,
+    top,
+    width: Math.max(1, fontSize * 0.55),
+    height,
+    char: " ",
+    ...fontStyleOf(root, null),
+  };
+}
+
+function rightEdgeBox(root: HTMLElement, char: VisibleChar): CursorBox | null {
+  const box = boxFor(root, char);
+  if (!box) return null;
+  const measured = char.box;
+  if (measured) {
+    const rootRect = root.getBoundingClientRect();
+    return { ...box, left: measured.right - rootRect.left, char: " " };
+  }
+  return { ...box, left: box.left + box.width, char: " " };
+}
 
 export function cursorBoxAt(root: HTMLElement, state: EditorState, pos: number): CursorBox | null {
   if (!state.doc.length && state.doc.lines === 0) return null;
   const clamped = Math.max(0, Math.min(pos, state.doc.length));
   const line = state.doc.lineAt(clamped);
-  const rootRect = root.getBoundingClientRect();
-  const char = line.text[clamped - line.from] ?? " ";
-  if (clamped >= line.from + line.text.length && line.text.length > 0) {
-    const lastStart = line.from + findClusterBreak(line.text, line.text.length, false);
-    const last = textNodeAt(root, lastStart);
-    if (last) {
-      const length = last.node.data.length;
-      if (last.offset < length) {
-        const range = root.ownerDocument.createRange();
-        range.setStart(last.node, last.offset);
-        range.setEnd(
-          last.node,
-          Math.min(length, last.offset + (line.from + line.text.length - lastStart)),
-        );
-        const box = range.getBoundingClientRect();
-        if (box.width > 0 || box.height > 0) {
-          return {
-            left: box.right - rootRect.left,
-            top: box.top - rootRect.top,
-            width: box.width || 8,
-            height: box.height || 21,
-            char: " ",
-          };
-        }
-      }
-    }
-  }
-  const located = textNodeAt(root, clamped);
-  if (located) {
-    const length = located.node.data.length;
-    const range = root.ownerDocument.createRange();
-    if (length > 0 && located.offset < length) {
-      range.setStart(located.node, located.offset);
-      range.setEnd(located.node, located.offset + 1);
-    } else if (length > 0) {
-      range.setStart(located.node, length - 1);
-      range.setEnd(located.node, length);
-    } else {
-      range.selectNode(located.node);
-    }
-    const box = range.getBoundingClientRect();
-    if (box.width > 0 || box.height > 0) {
-      return {
-        left: box.left - rootRect.left,
-        top: box.top - rootRect.top,
-        width: box.width || 8,
-        height: box.height || 21,
-        char,
-      };
-    }
-  }
   const lineIndex = line.number - 1;
-  const element =
-    root.querySelector<HTMLElement>(`[data-line="${lineIndex}"]`) ??
-    root.querySelector<HTMLElement>(`[data-source-line="${lineIndex}"]`);
-  const box = element?.getBoundingClientRect();
-  if (box && (box.width > 0 || box.height > 0)) {
-    return {
-      left: box.left - rootRect.left,
-      top: box.top - rootRect.top,
-      width: 9,
-      height: box.height || 21,
-      char,
-    };
+  const chars = lineVisibleChars(root, lineIndex);
+  if (!chars.length) return blankLineBox(root, state.doc, lineIndex);
+  const column = clamped - line.from;
+  if (column >= line.length && line.length > 0) {
+    const last = [...chars].reverse().find((char) => char.sourceStart < line.to);
+    if (last) {
+      const box = rightEdgeBox(root, last);
+      if (box) return box;
+    }
   }
-  return { left: 0, top: 0, width: 9, height: 21, char };
+  const atPosition = chars.find((char) => char.sourceStart <= clamped && clamped < char.sourceEnd);
+  if (atPosition) {
+    const box = boxFor(root, atPosition);
+    if (box) return box;
+  }
+  const previous = [...chars].reverse().find((char) => char.sourceStart < clamped);
+  if (previous) {
+    const box = rightEdgeBox(root, previous);
+    if (box) return box;
+  }
+  const next = chars.find((char) => char.sourceStart > clamped);
+  if (next) {
+    const box = boxFor(root, next);
+    if (box) return box;
+  }
+  const fallback = chars[0];
+  if (fallback) {
+    const box = boxFor(root, fallback);
+    if (box) return box;
+  }
+  return blankLineBox(root, state.doc, lineIndex);
 }

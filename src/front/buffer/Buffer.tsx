@@ -1,6 +1,6 @@
 import { matchReceivedText } from "../lib/files/received-text";
-import type { WebLink } from "../lib/files/markdown-links";
 import {
+  blockedLines,
   foldField,
   holdPointer,
   markdownPreview,
@@ -19,6 +19,7 @@ import {
   Facet,
   findClusterBreak,
   type Extension,
+  type Range,
   type Text,
 } from "@codemirror/state";
 import {
@@ -30,6 +31,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { CodeMirror as VimCodeMirror, getCM, Vim, vim } from "@replit/codemirror-vim";
+import { bandOf } from "./band";
 import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
   linkViews,
@@ -42,7 +44,7 @@ import type { SavedPosition } from "./position-store";
 import { menuAt, numberMenus, numberMenuOperation } from "./menu";
 import { FrameContext } from "./Frame";
 import { applyVim, runVisualMotion, vimCount, vimMode } from "./keymap/apply-vim";
-import { canPlaceCursor, initialLine, placeCursor } from "./no-cursor";
+import { canPlaceCursorAt, initialLine, placeCursor } from "./no-cursor";
 import { findGroupLine, findSeqLine } from "./seq-index";
 import {
   bufferChangeFilter,
@@ -96,7 +98,6 @@ import {
   imagesAtElement,
   isMarkdownImage,
 } from "../lib/files/markdown-images";
-import { lineOfOffset, lineStartsOf } from "../lib/files/markdown-document";
 import {
   diagramsAtCursor,
   diagramsAtElement,
@@ -159,16 +160,29 @@ const characterSelection = ViewPlugin.define(
     decorations: Decoration.none,
     update(update: ViewUpdate) {
       if (!update.selectionSet && !update.docChanged) return;
-      if (vimMode(update.view) !== "VISUAL") {
+      const mode = vimMode(update.view);
+      if (mode !== "VISUAL" && mode !== "VISUAL LINE" && mode !== "VISUAL BLOCK") {
         this.decorations = Decoration.none;
         return;
       }
-      alignVisualCharacters(update.view);
-      const ranges = update.state.selection.ranges.flatMap(({ from, to }) =>
-        from < to ? [selectedCharacters.range(from, to)] : [],
-      );
-      const cursor = visualLineEndCursor(update.view);
-      if (cursor) ranges.push(cursor);
+      if (mode === "VISUAL") alignVisualCharacters(update.view);
+      const { doc } = update.state;
+      const ranges: Range<Decoration>[] = [];
+      for (const { from, to } of update.state.selection.ranges) {
+        if (from >= to) continue;
+        const first = doc.lineAt(from).number;
+        const last = doc.lineAt(Math.max(from, to - 1)).number;
+        for (let number = first; number <= last; number++) {
+          const line = doc.line(number);
+          const start = Math.max(from, line.from);
+          const end = Math.min(to, line.to);
+          if (start < end) ranges.push(selectedCharacters.range(start, end));
+        }
+      }
+      if (mode === "VISUAL") {
+        const cursor = visualLineEndCursor(update.view);
+        if (cursor) ranges.push(cursor);
+      }
       this.decorations = Decoration.set(ranges, true);
     },
   }),
@@ -223,6 +237,7 @@ export type BufferHandle = {
 export type HtmlBufferOptions = {
   variant?: "comment" | "document";
   base?: ImageBase | null;
+  linkMode?: "raw" | "label";
   filePreview?: boolean;
   onOpenImages?: OpenImages;
   imageActivation?: "click" | "doubleClick";
@@ -288,7 +303,7 @@ function lastVisibleLine(state: EditorState) {
   const { hidden } = state.field(foldField);
   const { lines } = state.field(bufferField);
   let line = state.doc.lines - 1;
-  while (line > 0 && (hidden.has(line) || !canPlaceCursor(lines[line]))) line--;
+  while (line > 0 && (hidden.has(line) || !canPlaceCursorAt(state, lines, line))) line--;
   return line;
 }
 
@@ -621,12 +636,13 @@ function htmlLinkAt(state: EditorState): string | undefined {
   const found = htmlSourceAtLine(state, lineIndex);
   if (found) {
     const pos = found.relStart + (cursor.head - docLine.from);
-    const links = markdownLinks(found.text);
+    const links = markdownLinks(found.text, { mode: "pc" });
     return linkAt(links, pos)?.url;
   }
   const line = lines[lineIndex];
-  if (!line) return undefined;
-  const links = markdownLinks(line.text, { plain: true });
+  if (!line || line.kind !== "text" || line.markdown || bandOf(lines, lineIndex) !== "you")
+    return undefined;
+  const links = markdownLinks(line.text, { plain: true, mode: "pc" });
   return linkAt(links, cursor.head - docLine.from)?.url;
 }
 
@@ -635,20 +651,25 @@ function htmlImagesAtCursor(
   base: ImageBase | null,
   failed: ReadonlySet<string>,
 ): { urls: string[]; index: number } | null {
-  const docLine = state.doc.lineAt(state.selection.main.head);
+  const head = state.selection.main.head;
+  const docLine = state.doc.lineAt(head);
   const lineIndex = docLine.number - 1;
   const found = htmlSourceAtLine(state, lineIndex);
   if (!found) return null;
+  const hidden = state.field(foldField, false)?.hidden;
+  const lineOfImage = (from: number) => {
+    let line = found.source.first;
+    for (let index = 0; index < from && index < found.text.length; index++)
+      if (found.text.charCodeAt(index) === 10) line += 1;
+    return line;
+  };
   const images = findImages(found.text, base).filter(
     (image): image is typeof image & { url: string } =>
-      image.url !== null && !failed.has(image.url),
+      image.url !== null && !failed.has(image.url) && !hidden?.has(lineOfImage(image.from)),
   );
   if (!images.length) return null;
-  const lineStarts = lineStartsOf(found.text);
-  const imageLines = images.map(
-    (image) => lineOfOffset(lineStarts, image.from) + found.source.first,
-  );
-  const index = imageLines.indexOf(lineIndex);
+  const pos = found.relStart + (head - docLine.from);
+  const index = images.findIndex((image) => image.from <= pos && pos < image.to);
   if (index < 0) return null;
   return { urls: images.map((image) => image.url), index };
 }
@@ -1251,54 +1272,6 @@ export function Buffer({
       if (pressed && pressed !== "cancelled" && event.target === pressed.button)
         pressed = "cancelled";
     };
-    const linkElement = (event: MouseEvent) =>
-      event.target instanceof Element
-        ? event.target.closest<HTMLElement>("[data-link-from]")
-        : null;
-    const unmodified = (event: MouseEvent) =>
-      event.button === 0 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
-    let linkPress: { link: WebLink; x: number; y: number; rects: DOMRect[] } | undefined;
-    let linkClick = false;
-    const cancelLink = () => {
-      linkPress = undefined;
-    };
-    const pressLink = (event: MouseEvent) => {
-      cancelLink();
-      const element = linkElement(event);
-      if (event.detail < 2) linkClick = !!element;
-      if (!element || !unmodified(event) || event.detail >= 2) return;
-      const link = webLinkAt(view, Number(element.dataset.linkFrom));
-      if (!link) return;
-      const group = link.labelFrom ?? link.from;
-      const parts = view.contentDOM.querySelectorAll(`[data-link-group="${group}"]`);
-      const rects = Array.from(parts).flatMap((part) => Array.from(part.getClientRects()));
-      linkPress = { link, x: event.clientX, y: event.clientY, rects };
-    };
-    const moveLink = (event: MouseEvent) => {
-      if (!linkPress) return;
-      const { clientX: x, clientY: y } = event;
-      const distance = Math.hypot(x - linkPress.x, y - linkPress.y);
-      const inside = linkPress.rects.some(
-        ({ left, right, top, bottom }) => left <= x && x < right && top <= y && y < bottom,
-      );
-      if (distance > 3 || (distance > 0 && !inside) || !view.state.selection.main.empty)
-        cancelLink();
-    };
-    const releaseLink = (event: MouseEvent) => {
-      moveLink(event);
-      const press = linkPress;
-      cancelLink();
-      if (!press || !controller || !unmodified(event)) return;
-      flushNow();
-      const link = webLinkAt(view, press.link.from);
-      if (
-        link &&
-        link.from === press.link.from &&
-        link.to === press.link.to &&
-        link.url === press.link.url
-      )
-        controller.options.openLink?.(link.url);
-    };
     let holding = false;
     const holdSelection = (event: MouseEvent) => {
       if (event.button !== 0) return;
@@ -1314,7 +1287,6 @@ export function Buffer({
       });
     };
     const doubleClick = (event: MouseEvent) => {
-      if (linkClick || linkElement(event)) return;
       if (event.target instanceof Element) {
         const item = event.target.closest<HTMLElement>(".cm-image-item");
         if (item?.dataset.imageLine !== undefined && controller) {
@@ -1342,7 +1314,7 @@ export function Buffer({
       if (!(event.target instanceof Element) || !event.target.closest(".cm-line")) return;
       const index = lineAt(event.target);
       const line = window.lines()[index];
-      if (line && line.kind !== "menu" && canPlaceCursor(line))
+      if (line && line.kind !== "menu" && canPlaceCursorAt(view.state, window.lines(), index))
         controller?.openFromPointer(logicalSide, index);
     };
     const click = (event: MouseEvent) => {
@@ -1368,10 +1340,42 @@ export function Buffer({
         if (frame) {
           const box = frame.closest<HTMLElement>(".md-mermaid-frame") ?? frame;
           const end = Number(box.dataset.sourceEnd);
-          if (Number.isFinite(end)) {
-            const line = view.state.doc.lineAt(
-              Math.max(0, Math.min(view.state.doc.length, end - 1)),
-            );
+          const start = Number(box.dataset.sourceStart);
+          if (Number.isFinite(end) && Number.isFinite(start)) {
+            const doc = view.state.doc;
+            const clamp = (value: number) => Math.max(0, Math.min(doc.length, value));
+            const startLine = doc.lineAt(clamp(start)).number - 1;
+            const endLine = doc.lineAt(clamp(Math.max(start, end - 1))).number - 1;
+            const lines = view.state.field(bufferField).lines;
+            const hidden = view.state.field(foldField).hidden;
+            const placeable = (line: number) =>
+              lines[line] !== undefined &&
+              !hidden.has(line) &&
+              canPlaceCursorAt(view.state, lines, line);
+            let target = -1;
+            for (let line = endLine - 1; line > startLine; line--) {
+              if (placeable(line)) {
+                target = line;
+                break;
+              }
+            }
+            if (target < 0) {
+              for (let line = startLine - 1; line >= 0; line--) {
+                if (placeable(line)) {
+                  target = line;
+                  break;
+                }
+              }
+            }
+            if (target < 0) {
+              for (let line = startLine + 1; line < lines.length; line++) {
+                if (placeable(line)) {
+                  target = line;
+                  break;
+                }
+              }
+            }
+            const line = doc.line(Math.max(0, target) + 1);
             view.dispatch({
               selection: EditorSelection.single(line.from),
               scrollIntoView: true,
@@ -1441,9 +1445,10 @@ export function Buffer({
         const currentLines = view.state.field(bufferField).lines;
         if (currentLines.length === 0) return;
         const index = Math.max(0, Math.min(line, currentLines.length - 1));
-        const target = canPlaceCursor(currentLines[index])
+        const blocked = blockedLines(view.state);
+        const target = canPlaceCursorAt(view.state, currentLines, index)
           ? index
-          : placeCursor(currentLines, index, index);
+          : placeCursor(currentLines, index, index, blocked);
         view.dispatch({
           selection: EditorSelection.single(
             lineStart(currentLines, target) +
@@ -1493,13 +1498,8 @@ export function Buffer({
       remember();
       controller?.update({});
     };
-    view.dom.addEventListener("mousedown", pressLink, true);
     view.dom.addEventListener("mousedown", holdSelection);
     view.dom.ownerDocument.defaultView?.addEventListener("mouseup", releaseSelection);
-    view.dom.addEventListener("mousemove", moveLink, true);
-    view.dom.addEventListener("mouseup", releaseLink, true);
-    view.dom.addEventListener("mouseleave", cancelLink);
-    view.dom.ownerDocument.defaultView?.addEventListener("blur", cancelLink);
     view.dom.addEventListener("mousedown", pressFold, true);
     view.dom.addEventListener("keydown", keyFold, true);
     view.dom.addEventListener("focusin", focus);
@@ -1517,13 +1517,8 @@ export function Buffer({
       unmap?.();
       cm?.off("vim-mode-change", updateCursorMode);
       view.dom.removeEventListener("focusin", focus);
-      view.dom.removeEventListener("mousedown", pressLink, true);
       view.dom.removeEventListener("mousedown", holdSelection);
       view.dom.ownerDocument.defaultView?.removeEventListener("mouseup", releaseSelection);
-      view.dom.removeEventListener("mousemove", moveLink, true);
-      view.dom.removeEventListener("mouseup", releaseLink, true);
-      view.dom.removeEventListener("mouseleave", cancelLink);
-      view.dom.ownerDocument.defaultView?.removeEventListener("blur", cancelLink);
       view.dom.removeEventListener("mousedown", pressFold, true);
       view.dom.removeEventListener("keydown", keyFold, true);
       view.dom.removeEventListener("selectstart", preventButtonSelection);
@@ -1606,6 +1601,7 @@ export function Buffer({
                   view={htmlView}
                   variant={htmlOptions?.variant ?? "comment"}
                   base={htmlOptions?.base ?? null}
+                  linkMode={htmlOptions?.linkMode ?? "raw"}
                   onOpenImages={
                     htmlOptions?.onOpenImages ??
                     ((images, index, kind) =>

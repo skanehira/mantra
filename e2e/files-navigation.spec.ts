@@ -235,12 +235,15 @@ test("Markdown のファイルの Mermaid の図を描き、図の中の HTML �
   await expect.poll(natural).toEqual({ natural: true, moved: true });
 });
 
-test("（US-077）Markdown のファイルを v で選ぶと、選択がかかる行だけが記号を含むソースの文字で表示され、Esc で選択を抜けると整えた表示に戻る", async ({
+test("（US-077）PC の Markdown ファイルで行や文字を選んでも表示は整えたままで、コピーすると選んだ範囲の原文を写せる", async ({
   page,
+  context,
+  baseURL,
   fileConversation,
 }) => {
   const home = process.env.SUKUNA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
   const url = "https://example.com/manuals/inventory/reservation/very/long/path/to/the/guide";
   writeFileSync(
     join(home, fileConversation, "NOTES.md"),
@@ -261,58 +264,97 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   const file = page.getByRole("region", { name: /^NOTES\.md\b/ });
   await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
   const lineText = async (index: number) =>
-    (
-      await file
-        .locator(`.cm-line[data-line="${index}"], .cm-line[data-source-line="${index}"]`)
-        .allTextContents()
-    ).join("");
-  const activeLineText = async () =>
-    (await file.locator('[data-cursor-line="true"]').allTextContents()).join("");
+    (await file.locator(`[data-source-line="${index}"]`).allTextContents()).join("");
   const cursor = file.locator(".cm-vimCursorLayer .cm-cursor-primary");
   const cursorX = async () => (await cursor.boundingBox())!.x;
-  await expect.poll(() => lineText(2)).toContain("alpha beta gamma delta");
-  expect(await lineText(2)).not.toContain("**");
-  for (const key of ["w", "w", "w"]) await page.keyboard.press(key);
-  await expect(cursor).toHaveAttribute("data-char", "g");
+  await expect.poll(() => lineText(2)).toBe("alpha **beta** gamma delta");
+  await expect.poll(() => lineText(3)).toBe(`see [guide](${url}) now`);
+  await expect.poll(() => lineText(4)).toBe("**bold** words here too");
+  await expect.poll(() => file.locator(".cm-md-raw").count()).toBe(0);
+  await capture(
+    page,
+    "Normal モードのカーソルの行も整えて出し、リンクを原文で表示した Markdown のファイル",
+  );
+
+  await page.keyboard.press("/");
+  await page.keyboard.insertText("alpha");
+  await page.keyboard.press("Enter");
+  await expect(cursor).toHaveAttribute("data-char", "a");
   const start = await cursorX();
   const width = (await cursor.boundingBox())!.width;
-  await capture(page, "Normal モードのカーソルの行も整えて出した Markdown のファイル");
-
   await page.keyboard.press("j");
-  await expect(cursor).toHaveAttribute("data-char", "o");
-  await expect.poll(() => lineText(3)).toContain("guide");
-  await expect.poll(() => lineText(3)).not.toContain(url);
   expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
-  await page.keyboard.press("j");
-  await expect(cursor).toHaveAttribute("data-char", "h");
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
-  for (const key of ["j", "j", "j"]) await page.keyboard.press(key);
-  await expect.poll(activeLineText).toContain("plain words for the column check");
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
-  for (const key of ["k", "k", "k", "k", "k"]) await page.keyboard.press(key);
-  await expect(cursor).toHaveAttribute("data-char", "g");
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
-
-  for (const key of ["5", "j", "h", "l"]) await page.keyboard.press(key);
-  await expect.poll(activeLineText).toContain("plain words for the column check");
-  const plain = await cursorX();
-  for (const key of ["4", "k"]) await page.keyboard.press(key);
-  await expect.poll(activeLineText).toContain("see guide now");
-  await expect.poll(activeLineText).not.toContain(url);
-  expect(Math.abs((await cursorX()) - plain)).toBeLessThan(width);
   await page.keyboard.press("k");
+  await expect(cursor).toHaveAttribute("data-char", "a");
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
 
-  await page.keyboard.press("j");
   await page.keyboard.press("v");
   await page.keyboard.press("j");
-  await expect.poll(() => lineText(3)).toContain(`[guide](${url})`);
-  await expect.poll(() => lineText(4)).toContain("**bold**");
-  expect(await lineText(2)).not.toContain("**");
-  expect(await lineText(5)).not.toContain("**");
-  await capture(page, "v で 2 行を選び、選択がかかる行だけに記号と URL が出た状態");
+  await page.keyboard.press("Shift+Digit4");
+  await expect.poll(() => file.locator(".md-selected").count()).toBeGreaterThan(0);
+  await expect.poll(() => file.locator(".cm-md-raw").count()).toBe(0);
+  expect(await lineText(2)).toBe("alpha **beta** gamma delta");
+  expect(await lineText(3)).toBe(`see [guide](${url}) now`);
+  await expect(file.locator("strong").filter({ hasText: "beta" })).toBeVisible();
+  await expect
+    .poll(async () => (await file.locator(".md-selected").allTextContents()).join(""))
+    .toContain(`[guide](${url})`);
+  await capture(page, "v で行の途中から次の行まで選んでも整えた表示のままの Markdown ファイル");
 
+  await page.keyboard.press("y");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(`alpha **beta** gamma delta\n- see [guide](${url}) now`);
   await page.keyboard.press("Escape");
-  await expect.poll(() => lineText(3)).not.toContain(url);
-  await expect.poll(() => lineText(4)).not.toContain("**");
-  await capture(page, "Esc で選択を抜けて整えた表示に戻った状態");
+  await expect.poll(() => file.locator(".md-selected").count()).toBe(0);
+  expect(await lineText(2)).toBe("alpha **beta** gamma delta");
+  await expect(file.locator("strong").filter({ hasText: "beta" })).toBeVisible();
+  await capture(page, "Esc で選択を抜いて選択色が消えた状態");
+});
+
+test("（US-024）PC の Markdown のバッファで、行を選んで j を押しても画面内に入る行へ移るときはスクロールせず、画面外の行へ移るときは最小限だけスクロールして選択した行が見える", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.SUKUNA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  writeFileSync(
+    join(home, fileConversation, "LONG.md"),
+    Array.from({ length: 120 }, (_, index) => `- 行 ${String(index).padStart(3, "0")}`).join("\n"),
+  );
+  await page.goto(`/conversations/${fileConversation}/file?path=LONG.md&line=1`);
+  const file = page.getByRole("region", { name: /^LONG\.md\b/ });
+  const buffer = file.getByRole("textbox", { name: "バッファ", exact: true });
+  await expect(buffer).toBeFocused();
+  const scroller = file.locator(".html-buffer-scroll");
+  const scrollTop = () => scroller.evaluate((element) => element.scrollTop);
+  const initial = await scrollTop();
+
+  await page.keyboard.press("Shift+KeyV");
+  await page.keyboard.press("j");
+  expect(await scrollTop()).toBe(initial);
+
+  await page.keyboard.press("6");
+  await page.keyboard.press("0");
+  await page.keyboard.press("j");
+  await expect.poll(scrollTop).toBeGreaterThan(initial);
+  const cursorLine = file.locator('[data-cursor-line="true"]').first();
+  await expect(cursorLine).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const line = document.querySelector<HTMLElement>('[data-cursor-line="true"]')!;
+    const scroll = document.querySelector<HTMLElement>(".html-buffer-scroll")!;
+    return {
+      line: line.getBoundingClientRect().toJSON(),
+      scroll: scroll.getBoundingClientRect().toJSON(),
+      text: line.textContent,
+    };
+  });
+  expect(geometry.text).toContain("行 061");
+  expect(geometry.line.top).toBeGreaterThanOrEqual(geometry.scroll.top);
+  expect(geometry.scroll.bottom - geometry.line.bottom).toBeGreaterThanOrEqual(0);
+  expect(geometry.scroll.bottom - geometry.line.bottom).toBeLessThanOrEqual(8);
+  await capture(
+    page,
+    "行選択のまま画面外の行へ j で移り、選択した行が見える所まで最小限にスクロールした状態",
+  );
 });

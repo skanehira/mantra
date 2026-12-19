@@ -1,6 +1,11 @@
 import { defaultLeader } from "../../../shared/settings/key-notation";
+import { stripFoldTags } from "../../../shared/fold-tags";
+import { foldLineEdits, stripFoldTagSlices, type FoldSlice } from "../../../shared/fold-ranges";
 import { getCM, type Operation, Vim } from "@replit/codemirror-vim";
+import { findClusterBreak } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { foldField, lineConcealed } from "../../lib/files/markdown-decorations";
+import { visibleStops } from "../../lib/files/markdown-stops";
 import type { BufferController, Mode } from "../controller";
 import { copyText } from "../clipboard";
 import { addedQuoteLine } from "../line";
@@ -155,32 +160,173 @@ export function applyVim(
         : undefined;
   };
   let selectedFrom = 0;
+  let copiedText: string | null = null;
+  let copiedLines = false;
+  type VisibleEntry = { start: number; end: number; char: string };
+  const visibleEntries = (lineIndex: number): VisibleEntry[] => {
+    const doc = view.state.doc;
+    if (lineIndex < 0 || lineIndex >= doc.lines) return [];
+    const line = doc.line(lineIndex + 1);
+    const layout = view.state.field(foldField, false);
+    const heading = layout?.headings.get(lineIndex);
+    if (heading) {
+      if (heading.column < 0 || !heading.label) return [];
+      const entries: VisibleEntry[] = [];
+      for (let at = 0; at < heading.label.length;) {
+        const next = Math.max(at + 1, findClusterBreak(heading.label, at));
+        entries.push({
+          start: heading.column + at,
+          end: heading.column + next,
+          char: heading.label.slice(at, next),
+        });
+        at = next;
+      }
+      return entries;
+    }
+    if (layout?.all.some((fold) => fold.start === lineIndex || fold.end === lineIndex)) return [];
+    const concealed = lineConcealed(view.state, lineIndex);
+    if (!concealed.length) {
+      const entries: VisibleEntry[] = [];
+      for (let at = 0; at < line.text.length;) {
+        const next = Math.max(at + 1, findClusterBreak(line.text, at));
+        entries.push({ start: at, end: next, char: line.text.slice(at, next) });
+        at = next;
+      }
+      return entries;
+    }
+    return visibleStops(line.text, concealed).map((stop) => {
+      const mark = concealed.find((range) => range.mark && range.from === stop);
+      const end = Math.max(stop + 1, mark ? mark.to : findClusterBreak(line.text, stop));
+      return { start: stop, end, char: line.text.slice(stop, end) };
+    });
+  };
+  const captureCopyText = (): string | null => {
+    const vim = cm.state.vim;
+    if (!vim?.visualMode) return null;
+    const doc = view.state.doc;
+    const lines = controller.windowLines(side);
+    const skipLine = (index: number) => lines[index] !== undefined && addedQuoteLine(lines[index]!);
+    const fullLines = Array.from({ length: doc.lines }, (_, index) => doc.line(index + 1).text);
+    const layout = view.state.field(foldField, false);
+    const edits = layout?.all.length ? foldLineEdits(fullLines, layout.all) : new Map();
+    const stripSlices = (slices: FoldSlice[]) =>
+      stripFoldTagSlices(fullLines, edits, slices).filter((line): line is string => line !== null);
+    if (vim.visualLine) {
+      const first = Math.min(vim.sel.anchor.line, vim.sel.head.line);
+      const last = Math.max(vim.sel.anchor.line, vim.sel.head.line);
+      const slices: FoldSlice[] = [];
+      for (let line = first; line <= last; line++) {
+        if (line < 0 || line >= doc.lines || skipLine(line)) continue;
+        slices.push({ line, from: 0, to: doc.line(line + 1).text.length });
+      }
+      copiedLines = true;
+      const kept = stripSlices(slices);
+      return kept.length ? `${kept.join("\n")}\n` : "";
+    }
+    if (vim.visualBlock) {
+      const anchor = vim.sel.anchor;
+      const head = vim.sel.head;
+      const fromLine = Math.min(anchor.line, head.line);
+      const toLine = Math.max(anchor.line, head.line);
+      const fromCol = Math.min(anchor.ch, head.ch);
+      const toCol = Math.max(anchor.ch, head.ch);
+      const slices: FoldSlice[] = [];
+      for (let line = fromLine; line <= toLine; line++) {
+        if (line < 0 || line >= doc.lines) continue;
+        if (skipLine(line)) continue;
+        const entries = visibleEntries(line).filter(
+          (entry) => entry.start <= toCol && entry.end > fromCol,
+        );
+        if (!entries.length) {
+          slices.push({ line, from: 0, to: 0 });
+          continue;
+        }
+        slices.push({ line, from: entries[0]!.start, to: entries[entries.length - 1]!.end });
+      }
+      copiedLines = true;
+      return stripFoldTagSlices(fullLines, edits, slices)
+        .map((line) => line ?? "")
+        .join("\n");
+    }
+    const ranges = view.state.selection.ranges.filter((range) => !range.empty);
+    if (!ranges.length) return null;
+    const pieces: string[] = [];
+    for (const range of ranges) {
+      const firstLine = doc.lineAt(range.from).number - 1;
+      const lastLine = doc.lineAt(Math.max(range.from, range.to - 1)).number - 1;
+      let firstEntry: { line: number; entry: VisibleEntry } | null = null;
+      let lastEntry: { line: number; entry: VisibleEntry } | null = null;
+      for (let line = firstLine; line <= lastLine; line++) {
+        const docLine = doc.line(line + 1);
+        if (range.to <= docLine.from || range.from > docLine.to) continue;
+        const lineFrom = Math.max(0, range.from - docLine.from);
+        const lineTo = Math.min(docLine.length, range.to - docLine.from);
+        const entries = visibleEntries(line).filter(
+          (entry) => entry.end > lineFrom && entry.start < lineTo,
+        );
+        if (!entries.length) continue;
+        firstEntry ??= { line, entry: entries[0]! };
+        lastEntry = { line, entry: entries[entries.length - 1]! };
+      }
+      if (!firstEntry || !lastEntry) continue;
+      const slices: FoldSlice[] = [];
+      if (firstEntry.line === lastEntry.line) {
+        if (!skipLine(firstEntry.line))
+          slices.push({
+            line: firstEntry.line,
+            from: firstEntry.entry.start,
+            to: lastEntry.entry.end,
+          });
+      } else {
+        for (let line = firstEntry.line; line <= lastEntry.line; line++) {
+          if (skipLine(line)) continue;
+          const docLine = doc.line(line + 1);
+          if (line === firstEntry.line)
+            slices.push({ line, from: firstEntry.entry.start, to: docLine.length });
+          else if (line === lastEntry.line) slices.push({ line, from: 0, to: lastEntry.entry.end });
+          else slices.push({ line, from: 0, to: docLine.length });
+        }
+      }
+      pieces.push(stripSlices(slices).join("\n"));
+    }
+    if (!pieces.length) return null;
+    copiedLines = true;
+    return pieces.join("\n");
+  };
   const getSelection = cm.getSelection.bind(cm);
   cm.getSelection = () => {
     selectedFrom = Math.min(
       ...cm.listSelections().flatMap(({ anchor, head }) => [anchor.line, head.line]),
     );
+    const captured = captureCopyText();
+    copiedText = captured;
+    if (captured === null) copiedLines = false;
     return getSelection();
   };
   const copyChangedRegister = (before: string[]) => {
     const result = register();
     if (result.keyBuffer === before || !controller.options.clipboard) return;
     const lines = controller.windowLines(side);
-    const first = selectedFrom;
-    const text = result.toString();
-    void copyText(
-      lines.some(addedQuoteLine)
-        ? text
-            .split("\n")
-            .filter((part, offset, parts) => {
-              const line = lines[first + offset];
-              const lineEnd = offset === parts.length - 1 && part === "";
-              return lineEnd || line === undefined || !addedQuoteLine(line);
-            })
-            .join("\n")
-        : text,
-      controller.options.clipboard,
-    );
+    const override = copiedText;
+    const usedLines = copiedLines;
+    copiedText = null;
+    copiedLines = false;
+    let text = override ?? result.toString();
+    if (override === null || !usedLines) {
+      if (override === null && lines.some(addedQuoteLine)) {
+        const first = selectedFrom;
+        text = text
+          .split("\n")
+          .filter((part, offset, parts) => {
+            const line = lines[first + offset];
+            const lineEnd = offset === parts.length - 1 && part === "";
+            return lineEnd || line === undefined || !addedQuoteLine(line);
+          })
+          .join("\n");
+      }
+      text = stripFoldTags(text);
+    }
+    void copyText(text, controller.options.clipboard);
   };
   const copyYank = () => {
     const current = yank;

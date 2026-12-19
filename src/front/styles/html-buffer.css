@@ -305,8 +305,23 @@
   background-color: var(--color-ground);
 }
 
-.html-buffer-content:focus-within .cm-md-group .markdown-body [data-active-line="true"] {
-  background-color: transparent;
+.html-buffer-content .cm-md-group .markdown-body pre[data-active-pre="true"] {
+  --md-pre-active-bg: var(--color-raised);
+  background-image: linear-gradient(var(--md-pre-active-bg), var(--md-pre-active-bg));
+  background-repeat: no-repeat;
+  background-position: 0 var(--md-pre-active-top, 0px);
+  background-size: 100% var(--md-pre-active-height, 0px);
+}
+
+.html-buffer-content:focus-within
+  .cm-md-group.cm-band-you
+  .markdown-body
+  pre[data-active-pre="true"] {
+  --md-pre-active-bg: var(--color-line);
+}
+
+.html-buffer-content:not(:focus-within) .markdown-body pre[data-active-pre="true"] {
+  --md-pre-active-bg: transparent;
 }
 
 .html-buffer-content .md-active-line-layer {
@@ -339,7 +354,6 @@
 }
 
 .html-buffer-content:focus-within .cm-md-group.cm-band-you .cm-line.cm-activeLine,
-.html-buffer-content:focus-within .cm-md-group.cm-band-you .markdown-body [data-active-line="true"],
 .html-buffer-content:focus-within div.cm-line.cm-band-you.cm-activeLine {
   background-color: var(--color-line);
 }
@@ -749,8 +763,21 @@
 
 .html-buffer-content .md-selected,
 .html-buffer-content .cm-buffer-visual-selection,
-.html-buffer-content .md-selected.md-search-match {
+.html-buffer-content .md-selected.md-search-match,
+.html-buffer-content .md-image-button.md-selected {
   background-color: var(--color-sel);
+}
+
+.html-buffer-content .md-image-button.md-selected {
+  outline: 2px solid var(--color-sel);
+  outline-offset: -1px;
+}
+
+.html-buffer-content .md-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: default;
 }
 
 .html-buffer-content .md-selected.md-cursor {

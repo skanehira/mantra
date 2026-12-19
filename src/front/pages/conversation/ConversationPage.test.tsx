@@ -2024,7 +2024,16 @@ describe("会話の画面", () => {
     const frame = (alt: string) =>
       view.contentDOM.querySelector(`.cm-md-images img[alt="${alt}"]`)!.parentElement!;
 
-    await openLine(lineOf("変更後").text);
+    const openImageLine = async (line: { from: number; text: string }) => {
+      act(() =>
+        view.dispatch({
+          selection: { anchor: line.from + line.text.indexOf("![") },
+        }),
+      );
+      key(view, "Enter");
+      await flush();
+    };
+    await openImageLine(lineOf("変更後"));
     const entered = controller.snapshot().imageModal;
     key(view, "H");
     const previous = controller.snapshot().imageModal?.index;
@@ -2073,9 +2082,9 @@ describe("会話の画面", () => {
     act(() => {
       fireEvent.error(frame("前").querySelector("img")!);
     });
-    await openLine(lineOf("変更前").text);
+    await openImageLine(lineOf("変更前"));
     const failedLine = controller.snapshot().imageModal;
-    await openLine(lineOf("変更後").text);
+    await openImageLine(lineOf("変更後"));
     expect({ failedLine, after: controller.snapshot().imageModal }).toEqual({
       failedLine: null,
       after: { urls: urls.slice(1), index: 1 },
@@ -2505,7 +2514,7 @@ describe("会話の画面", () => {
       items: [...group.querySelectorAll("li")].map((element) => element.textContent),
     });
     const expected = {
-      paragraphs: ["出力は次のとおり。", "残りの手順は次の 2 つ。"],
+      paragraphs: ["出力は次のとおり。", "**残りの手順**は次の 2 つ。"],
       code: ["$ vp i"],
       strong: ["残りの手順"],
       items: ["テストを流す"],

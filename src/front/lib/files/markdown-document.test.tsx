@@ -376,6 +376,124 @@ describe("MarkdownBody の表示", () => {
     expect(container.textContent).not.toMatch(/[0-9]\./);
   });
 
+  it("PC のバッファでは強調と取り消し線の記号を表示し、囲まれた文字にだけ書体を当て、リンクの原文の中の記号もリンク色で残す", () => {
+    const { container } = render(
+      <MarkdownBody
+        source={
+          "前の**太字**と *斜体* と _斜体下線_ と __太字下線__ と ~~旧~~ と ***両方*** と **前 *中* 後** と [**リンク**](https://e.com/x) です"
+        }
+        linkMode="raw"
+      />,
+    );
+    expect(container.textContent).toBe(
+      "前の**太字**と *斜体* と _斜体下線_ と __太字下線__ と ~~旧~~ と ***両方*** と **前 *中* 後** と [**リンク**](https://e.com/x) です",
+    );
+    expect([...container.querySelectorAll("strong")].map((node) => node.textContent)).toEqual([
+      "太字",
+      "太字下線",
+      "両方",
+      "前 ",
+      "中",
+      " 後",
+      "リンク",
+    ]);
+    expect(container.querySelector("del")?.textContent).toBe("旧");
+    expect([...container.querySelectorAll("em")].map((node) => node.textContent)).toEqual([
+      "斜体",
+      "斜体下線",
+      "両方",
+      "中",
+    ]);
+    const markers = [...container.querySelectorAll("[data-source-start]")].filter(
+      (node) =>
+        node.textContent === "**" &&
+        node.closest("strong") === null &&
+        node.closest("em") === null &&
+        node.closest("del") === null,
+    );
+    expect(markers.length).toBeGreaterThan(0);
+    expect(container.querySelector(".md-link-raw strong")?.textContent).toBe("リンク");
+    expect(container.querySelector(".md-link-raw")?.textContent).toBe(
+      "[**リンク**](https://e.com/x)",
+    );
+  });
+
+  it("PC のバッファの表のセルでも強調と取り消し線の記号を原文のまま表示し、囲まれた文字にだけ書体を当てる", () => {
+    const { container } = render(
+      <MarkdownBody source={"| 列 |\n| --- |\n| **太字** と ~~旧~~ |"} linkMode="raw" />,
+    );
+    const cell = container.querySelector("td")!;
+    expect(cell.textContent).toBe("**太字** と ~~旧~~");
+    expect(cell.querySelector("strong")?.textContent).toBe("太字");
+    expect(cell.querySelector("del")?.textContent).toBe("旧");
+  });
+
+  it("PC のバッファでは強調の中に書いたインライン HTML の要素の中に文字が入る", () => {
+    const { container } = render(
+      <MarkdownBody
+        source={'**<kbd>Ctrl</kbd>** と **<a href="https://e.com">link</a>**'}
+        linkMode="raw"
+      />,
+    );
+    expect(container.textContent).toBe("**Ctrl** と **link**");
+    expect([...container.querySelectorAll("strong")].map((node) => node.textContent)).toEqual([
+      "Ctrl",
+      "link",
+    ]);
+    expect(container.querySelector("kbd")?.textContent).toBe("Ctrl");
+    expect(container.querySelector("kbd strong")?.textContent).toBe("Ctrl");
+    expect(container.querySelector("kbd")?.getAttribute("data-source-start")).toBe("2");
+    expect(container.querySelector("kbd")?.getAttribute("data-source-end")).toBe("17");
+    const htmlLink = container.querySelector('[data-md-link="https://e.com"]');
+    expect(htmlLink?.textContent).toBe("link");
+    expect(htmlLink?.querySelector("strong")?.textContent).toBe("link");
+  });
+
+  it("PC のバッファでは強調の中のインライン HTML に強調を入れ子にしても、文字がインライン HTML の要素の中に入る", () => {
+    const { container } = render(
+      <MarkdownBody
+        source={'**<kbd>*Ctrl*</kbd>** と **<a href="https://e.com">*link*</a>**'}
+        linkMode="raw"
+      />,
+    );
+    expect(container.textContent).toBe("***Ctrl*** と ***link***");
+    expect(container.querySelector("kbd")?.textContent).toBe("*Ctrl*");
+    expect(container.querySelector("kbd strong")?.textContent).toBe("Ctrl");
+    expect(container.querySelector("kbd em")?.textContent).toBe("Ctrl");
+    const htmlLinks = container.querySelectorAll('[data-md-link="https://e.com"]');
+    expect(htmlLinks.length).toBe(1);
+    expect(htmlLinks[0]?.textContent).toBe("*link*");
+    expect(htmlLinks[0]?.querySelector("strong")?.textContent).toBe("link");
+    expect(htmlLinks[0]?.querySelector("em")?.textContent).toBe("link");
+  });
+
+  it("PC のバッファではない表示では強調と取り消し線の記号を隠し、囲まれた文字にだけ書体を当てる", () => {
+    const { container } = render(
+      <MarkdownBody source={"前の**太字**と ~~旧~~ と ***両方*** です"} />,
+    );
+    expect(container.textContent).toBe("前の太字と 旧 と 両方 です");
+    expect(container.querySelector("del")?.textContent).toBe("旧");
+  });
+
+  it("PC のバッファでは Markdown と参照のリンクを原文のままリンク色で描き、HTML の a はリンク名だけを下線付きで描く", () => {
+    const source =
+      '[操作](https://e.com/guide "題") [資料][id] [無い][none] <a href="https://e.com/html">例</a> <https://e.com/auto> https://e.com/direct\n\n[id]: https://e.com/doc';
+    const { container } = render(<MarkdownBody source={source} linkMode="raw" />);
+    expect(
+      Array.from(container.querySelectorAll(".md-link-raw"), (node) => node.textContent),
+    ).toEqual(['[操作](https://e.com/guide "題")', "[資料][id]"]);
+    expect(container.textContent).toContain("[無い][none]");
+    const html = container.querySelector<HTMLElement>('[data-md-link="https://e.com/html"]')!;
+    expect(html.textContent).toBe("例");
+    expect(html.classList.contains("underline")).toBe(true);
+    expect(
+      Array.from(container.querySelectorAll("[data-md-link]"), (node) =>
+        node.getAttribute("data-md-link"),
+      ),
+    ).toEqual(["https://e.com/html", "https://e.com/auto", "https://e.com/direct"]);
+    expect(container.querySelector(".md-link-raw")?.classList.contains("underline")).toBe(false);
+  });
+
   it("空の本文には空の段を追加しない", () => {
     cleanup();
     const { container } = render(<MarkdownBody source="" />);

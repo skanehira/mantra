@@ -1261,7 +1261,7 @@ describe("Vim の移動を保った割り当て", () => {
     expect(writes).toEqual(["y", "b"]);
   });
 
-  it("前の語末へ移り、さらに前へ選択すると閉じた節を飛ばして絵文字までの原文を選ぶ", async () => {
+  it("前の語末へ移り、さらに前へ選択すると閉じた節を飛ばして絵文字までの原文を選び、タグは写さない", async () => {
     const rows = ["a😀👩🏽‍🚀", "<details><summary>title</summary>", "本文", "</details>", "次"];
     const { view, writes } = await mappedBuffer(rows, [
       { keys: "X", context: "normal", to: { keys: "GgevgE" } },
@@ -1269,7 +1269,7 @@ describe("Vim の移動を保った割り当て", () => {
     await act(async () => key(view, "X"));
     expect(getCM(view)?.getSelection()).toBe("👩🏽‍🚀\n<details><summary>title");
     await act(async () => key(view, "y"));
-    expect(writes).toEqual(["👩🏽‍🚀\n<details><summary>title"]);
+    expect(writes).toEqual(["👩🏽‍🚀\ntitle"]);
   });
 
   it("直接入力の Ctrl+Space は絵文字の先まで進み、Ctrl+Backspace で元の語をコピーする", async () => {
@@ -1294,7 +1294,7 @@ describe("Vim の移動を保った割り当て", () => {
     ];
     const { view, writes } = await mappedBuffer(rows, []);
     for (const input of "G2y2gE") key(view, input);
-    expect(writes).toEqual([rows.join("\n").slice(1)]);
+    expect(writes).toEqual(["😀\n\nfoo bar\n隠れた本文\nが"]);
   });
 
   it("割り当てた y の検索欄で取り消した後、検索を確定すると一致の直前までを一度コピーする", async () => {
@@ -1346,7 +1346,7 @@ describe("Vim の移動を保った割り当て", () => {
     key(view, "j");
     key(view, "V");
     await act(async () => key(view, "X"));
-    expect(writes).toEqual([text.slice(1).join("\n") + "\n"]);
+    expect(writes).toEqual(["字\n中身\ntwo\n"]);
   });
 
   it("y を押してから割り当てた単語移動を使うと、見出しだけをコピーする", async () => {
@@ -2877,7 +2877,7 @@ describe("本文の Web リンク", () => {
     "markdown-file",
     "project-markdown-file",
   ])(
-    "（US-077）%s では Normal モードのカーソルの行でもリンク名だけを出し、go で開き、回数が付いても一つだけ開く",
+    "（US-077）%s では Normal モードのカーソルの行でもリンクを原文のまま下線なしで出し、その範囲のどこからでも go で開き、回数が付いても一つだけ開く",
     async (name) => {
       const openLink = vi.fn();
       const file = name.endsWith("markdown-file");
@@ -2888,14 +2888,29 @@ describe("本文の Web リンク", () => {
       );
       const view = views[1];
       expect(
+        Array.from(view.contentDOM.querySelectorAll(".cm-file-link"), (node) => node.textContent),
+      ).toEqual([text]);
+      expect(
         within(view.contentDOM)
-          .getAllByRole("link")
+          .queryAllByRole("link")
           .map((node) => node.textContent),
-      ).toEqual(["操作ガイド"]);
+      ).toEqual([]);
+      expect(view.contentDOM.querySelector(".cm-web-link")).toBeNull();
+      const line = view.state.doc.line(1);
       await act(async () => {
-        for (const token of "gol3go7lgovgo") key(view, token);
+        for (let offset = 0; offset < text.length; offset++) {
+          view.dispatch({ selection: { anchor: line.from + offset } });
+          key(view, "g");
+          key(view, "o");
+        }
       });
-      expect(openLink.mock.calls).toEqual([[url], [url], [url]]);
+      expect(openLink.mock.calls).toEqual(Array.from({ length: text.length }, () => [url]));
+      openLink.mockClear();
+      await act(async () => {
+        view.dispatch({ selection: { anchor: line.from + 1 } });
+        for (const token of "3go") key(view, token);
+      });
+      expect(openLink.mock.calls).toEqual([[url]]);
     },
   );
 
@@ -2935,7 +2950,7 @@ describe("本文の Web リンク", () => {
       { view: "conversation" },
     );
     const view = views[1];
-    const link = () => within(view.contentDOM).getAllByRole("link")[0];
+    const link = () => view.contentDOM.querySelector<HTMLElement>(".cm-file-link")!;
     function click(init: MouseEventInit) {
       fireEvent.mouseDown(link(), init);
       fireEvent.mouseUp(link(), init);
@@ -2944,22 +2959,17 @@ describe("本文の Web リンク", () => {
     return { view, handle: handles[1], link, click, openLink, navigate };
   }
 
-  it("（US-024）Ctrl を押しながらクリックしてもリンクを開かない", async () => {
-    const { click, openLink } = pointerFixture();
-    await act(async () => click({ ctrlKey: true, detail: 1 }));
-    expect(openLink.mock.calls).toEqual([]);
-  });
-
-  it("（US-024）ダブルクリックではリンクを一つだけ開き、行の操作をしない", async () => {
+  it("（US-024）PC ではクリックでも Ctrl 付きのクリックでもリンクを開かず、ダブルクリックではリンクを開かずに行の操作だけを行う", async () => {
     const { click, link, openLink, navigate } = pointerFixture();
     await act(async () => {
       click({ detail: 1 });
+      click({ ctrlKey: true, detail: 1 });
       click({ detail: 2 });
       fireEvent.doubleClick(link(), { detail: 2 });
     });
     expect({ links: openLink.mock.calls, rows: navigate.mock.calls }).toEqual({
-      links: [[url]],
-      rows: [],
+      links: [],
+      rows: [["/row"]],
     });
   });
 
@@ -2978,77 +2988,6 @@ describe("本文の Web リンク", () => {
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(
       "操作",
     );
-    expect(openLink.mock.calls).toEqual([]);
-  });
-
-  it.each([
-    { label: "外で離す", move: false },
-    { label: "外へ動かして戻る", move: true },
-  ])("（US-024）押したリンクの端から 2px $label とクリックを取り消す", async ({ move }) => {
-    const { view, link, openLink } = pointerFixture();
-    const rectangles = [new DOMRect(90, 0, 11, 12), new DOMRect(0, 12, 108, 12)];
-    link().getClientRects = () => Object.assign(rectangles, { item: (i: number) => rectangles[i] });
-    await act(async () => {
-      fireEvent.mouseDown(link(), { detail: 1, buttons: 1, clientX: 100 });
-      if (move) fireEvent.mouseMove(view.contentDOM, { buttons: 1, clientX: 102 });
-      fireEvent.mouseUp(move ? link() : view.contentDOM, { detail: 1, clientX: move ? 100 : 102 });
-    });
-    expect(openLink.mock.calls).toEqual([]);
-  });
-
-  it("（US-024）リンク名の太字の境目で 2px 動いても同じリンクを開く", async () => {
-    const openLink = vi.fn();
-    const { views } = mount(
-      new BufferController({ openLink }),
-      [lines[0], { ...answer, text: `[操作**ガイド**](${url})` }],
-      { view: "conversation" },
-    );
-    const view = views[1];
-    const [left, right] = within(view.contentDOM).getAllByRole("link");
-    for (const [index, element] of [left, right].entries()) {
-      const rect = new DOMRect(91 + index * 10, 0, 10, 12);
-      element.getClientRects = () => Object.assign([rect], { item: () => rect });
-    }
-    await act(async () => {
-      fireEvent.mouseDown(left, { detail: 1, buttons: 1, clientX: 100 });
-      fireEvent.mouseUp(view.contentDOM, { detail: 1, clientX: 102 });
-    });
-    expect(openLink.mock.calls).toEqual([[url]]);
-  });
-
-  it("（US-024）メニューの保存中も本文のリンクをクリックでき、保存は重複しない", async () => {
-    const openLink = vi.fn();
-    const controller = new BufferController({ openLink });
-    const pending = deferred<void>();
-    const save = register(
-      controller,
-      "save",
-      vi.fn(() => pending.promise),
-    );
-    const { views } = mount(controller, [answer, lines[1]], { view: "conversation" });
-    const view = views[1];
-    key(view, "1");
-    key(view, "Enter");
-    await userEvent.click(view.contentDOM.querySelector(".cm-menu-name")!);
-    await userEvent.click(within(view.contentDOM).getByRole("link", { name: "操作ガイド" }));
-    await act(async () => pending.resolve());
-    expect({ saves: save.mock.calls.length, links: openLink.mock.calls }).toEqual({
-      saves: 1,
-      links: [[url]],
-    });
-  });
-
-  it("（US-024）押した後に本文が更新されてリンク先が変わったら開かない", async () => {
-    const { handle, link, view, openLink } = pointerFixture();
-    await act(async () => {
-      fireEvent.mouseDown(link(), { detail: 1 });
-      handle.replaceAll([{ ...answer, text: text.replace("guide", "other") }]);
-      fireEvent.mouseUp(view.contentDOM, { detail: 1 });
-    });
-    await act(async () => key(view, "v"));
-    expect(
-      within(view.contentDOM).getByRole("link", { name: "https://example.com/other" }),
-    ).toBeVisible();
     expect(openLink.mock.calls).toEqual([]);
   });
 
