@@ -329,6 +329,264 @@ it.each([
   expect(shadows(container)).toEqual(shown);
 });
 
+describe("表の幅と列の幅", () => {
+  function withStyle() {
+    const style = document.createElement("style");
+    style.textContent = readFileSync("src/front/styles/markdown.css", "utf8");
+    document.head.appendChild(style);
+    return () => style.remove();
+  }
+
+  function mockWidth(width: { value: number }) {
+    return vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.firstElementChild?.classList.contains("md-table-scroll") ? width.value : 0;
+    });
+  }
+
+  function columns(container: HTMLElement) {
+    return [...container.querySelectorAll<HTMLElement>("table col")].map((col) =>
+      Number.parseFloat(col.style.width),
+    );
+  }
+
+  it("置き場所に収まるときは幅いっぱいに広げ、列の幅を内容の幅の比で分ける", () => {
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const { container } = render(
+        <Markdown
+          text={"| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |"}
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const table = container.querySelector("table")!;
+      const widths = columns(container);
+      const first = 2.1 * 14 + 26 + 2;
+      const second = 1.05 * 14 + 26 + 2;
+
+      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
+      expect(widths[0]! + widths[1]!).toBeCloseTo(299, 6);
+      expect(widths[0]).toBeCloseTo((first * 299) / (first + second), 6);
+      expect(widths[1]).toBeCloseTo((second * 299) / (first + second), 6);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+    }
+  });
+
+  it("HTML の表も、セルの内容の幅と置き場所の幅から列の幅を決める", () => {
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const { container } = render(
+        <Markdown
+          text={
+            "<table>\n<thead>\n<tr><th>名前</th><th>数</th></tr>\n</thead>\n<tbody>\n<tr><td>在庫</td><td>3</td></tr>\n</tbody>\n</table>"
+          }
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const table = container.querySelector("table")!;
+      const widths = columns(container);
+      const first = 2.1 * 14 + 26 + 2;
+      const second = 1.05 * 14 + 26 + 2;
+
+      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
+      expect(widths[0]! + widths[1]!).toBeCloseTo(299, 6);
+      expect(widths[0]).toBeCloseTo((first * 299) / (first + second), 6);
+      expect(widths[1]).toBeCloseTo((second * 299) / (first + second), 6);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+    }
+  });
+
+  it("内容の幅を 16em までに収めた列の幅の合計が置き場所を超えるときは、列の幅のまま表だけを横に送れる大きさにする", () => {
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const { container } = render(
+        <Markdown
+          text={`| 名前 | 説明 |\n| --- | --- |\n| 在庫 | ${"長".repeat(40)} |`}
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const table = container.querySelector("table")!;
+      const widths = columns(container);
+
+      expect(parseFloat(table.style.width)).toBeCloseTo(57.4 + 252 + 1, 6);
+      expect(widths[0]).toBeCloseTo(2.1 * 14 + 26 + 2, 6);
+      expect(widths[1]).toBeCloseTo(16 * 14 + 26 + 2, 6);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+    }
+  });
+
+  it("置き場所の幅が変わると、列の幅と表の幅を求め直す", () => {
+    const observed: Observed[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly entry: Observed;
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: [], active: true };
+          observed.push(this.entry);
+        }
+        observe(element: Element) {
+          this.entry.targets.push(element);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.active = false;
+        }
+      },
+    );
+    const removeStyle = withStyle();
+    const width = { value: 300 };
+    const spy = mockWidth(width);
+    try {
+      const { container } = render(
+        <Markdown
+          text={"| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |"}
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const table = container.querySelector("table")!;
+      const box = table.parentElement!.parentElement!;
+      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
+
+      width.value = 500;
+      act(() => {
+        for (const entry of observed)
+          if (entry.active && entry.targets.includes(box)) entry.callback([], {} as never);
+      });
+
+      expect(parseFloat(table.style.width)).toBeCloseTo(500, 6);
+      expect(columns(container)[0]! + columns(container)[1]!).toBeCloseTo(499, 6);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("セルの画像を読み込めたら、画像の表示の幅で列の幅と表の幅を求め直す", () => {
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const { container } = render(
+        <Markdown
+          text={
+            "| 画面 | 説明 |\n| --- | --- |\n| ![設定](https://e.test/table.png) | 設定の画面 |"
+          }
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const table = container.querySelector("table")!;
+      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
+
+      const image = container.querySelector<HTMLImageElement>("img")!;
+      Object.defineProperty(image, "naturalWidth", { value: 1024 });
+      Object.defineProperty(image, "naturalHeight", { value: 512 });
+      act(() => {
+        fireEvent.load(image);
+      });
+
+      expect(parseFloat(table.style.width)).toBeCloseTo(252 + 98 + 1, 6);
+      expect(columns(container)).toEqual([252, 98]);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+    }
+  });
+
+  it("表に広い行を追記すると、新しいセルの内容に合わせて列の幅と表の幅を求め直す", () => {
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const before = "| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |";
+      const after = `${before}\n| ${"長".repeat(20)} | 4 |`;
+      const { container, rerender } = render(
+        <Markdown text={before} imageConversation={null} onOpenImages={() => {}} />,
+      );
+      const first = 2.1 * 14 + 26 + 2;
+      const second = 1.05 * 14 + 26 + 2;
+      const beforeWidths = columns(container);
+      expect(beforeWidths[0]).toBeCloseTo((first * 299) / (first + second), 6);
+
+      rerender(<Markdown text={after} imageConversation={null} onOpenImages={() => {}} />);
+
+      const capped = 16 * 14 + 26 + 2;
+      expect(columns(container)[0]).toBeCloseTo((capped * 299) / (capped + second), 6);
+      expect(columns(container)[1]).toBeCloseTo((second * 299) / (capped + second), 6);
+      expect(columns(container)[0]).toBeGreaterThan(beforeWidths[0]!);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+    }
+  });
+
+  it("書体を読み込んだら、新しい書体の幅で列の幅と表の幅を求め直す", () => {
+    const listeners = new Set<() => void>();
+    const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: {
+        addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+      },
+    });
+    let loaded = false;
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext() {
+          return {
+            font: "",
+            measureText: (text: string) => ({ width: loaded && text === "短" ? 400 : 100 }),
+          };
+        }
+      },
+    );
+    const removeStyle = withStyle();
+    const spy = mockWidth({ value: 300 });
+    try {
+      const { container } = render(
+        <Markdown
+          text={"| 列 | 数 |\n| --- | --- |\n| 短 | 長い説明文 |"}
+          imageConversation={null}
+          onOpenImages={() => {}}
+        />,
+      );
+      const before = columns(container);
+      expect(before[0]).toBeCloseTo((299 * 42) / 84, 6);
+      expect(before[1]).toBeCloseTo((299 * 42) / 84, 6);
+
+      act(() => {
+        loaded = true;
+        for (const listener of listeners) listener();
+      });
+
+      expect(columns(container)[0]).toBeCloseTo((299 * 84) / 126, 6);
+      expect(columns(container)[1]).toBeCloseTo((299 * 42) / 126, 6);
+    } finally {
+      spy.mockRestore();
+      removeStyle();
+      vi.unstubAllGlobals();
+      if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
+});
+
 type Observed = { callback: ResizeObserverCallback; targets: Element[]; active: boolean };
 
 it.each([

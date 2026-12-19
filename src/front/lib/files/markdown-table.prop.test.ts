@@ -2,7 +2,7 @@ import { fc, test } from "@fast-check/vitest";
 import { Text } from "@codemirror/state";
 import { expect } from "vite-plus/test";
 import { markdownRanges } from "./markdown-decorations";
-import { fitColumns } from "./markdown-table";
+import { fitColumns, resolveTableWidths } from "./markdown-table";
 
 test.prop([
   fc.array(fc.integer({ min: 1, max: 30 }), { minLength: 2, maxLength: 6 }),
@@ -51,6 +51,53 @@ test.prop([needs, fc.double({ min: 1, max: 200, noNaN: true })])(
   },
 );
 
-test.prop([needs])("収まる表は、要る幅のまま出す", (wanted) => {
-  expect(fitColumns(wanted, sum(wanted) + 1)).toEqual(wanted);
+test.prop([needs, fc.double({ min: 1, max: 200, noNaN: true })])(
+  "収まる表は、置き場所の幅いっぱいに広げ、自然な幅の比で分ける",
+  (wanted, extra) => {
+    const available = sum(wanted) + extra;
+    const fitted = fitColumns(wanted, available);
+    const scale = available / sum(wanted);
+
+    expect(sum(fitted)).toBeCloseTo(available, 6);
+    fitted.forEach((width, index) => {
+      expect(width).toBeCloseTo(wanted[index]! * scale, 6);
+      expect(width).toBeGreaterThanOrEqual(wanted[index]! - 1e-9);
+    });
+  },
+);
+
+const contents = fc.array(fc.double({ min: 0.1, max: 40, noNaN: true }), {
+  minLength: 1,
+  maxLength: 5,
 });
+const layoutOptions = fc.record({
+  padding: fc.double({ min: 0, max: 20, noNaN: true }),
+  border: fc.double({ min: 0, max: 2, noNaN: true }),
+  cap: fc.option(fc.double({ min: 1, max: 20, noNaN: true }), { nil: undefined }),
+});
+test.prop([contents, fc.double({ min: 1, max: 400, noNaN: true }), layoutOptions])(
+  "表の幅は列の幅の合計で、上限のある列の内容は上限より広げない",
+  (wanted, available, options) => {
+    const fitted = resolveTableWidths(wanted, available, options);
+    const needs = wanted.map(
+      (content) =>
+        Math.min(content, options.cap ?? Number.POSITIVE_INFINITY) +
+        options.padding +
+        options.border,
+    );
+    const wantedSum = sum(needs);
+
+    expect(sum(fitted.columns)).toBeCloseTo(fitted.width, 6);
+    if (options.cap !== undefined && wantedSum > available) {
+      expect(fitted.width).toBeCloseTo(wantedSum, 6);
+      fitted.columns.forEach((width, index) => expect(width).toBeCloseTo(needs[index]!, 6));
+      return;
+    }
+    expect(fitted.width).toBeCloseTo(available, 6);
+    if (!Number.isFinite(options.cap ?? Number.POSITIVE_INFINITY) && wantedSum > available) {
+      fitted.columns.forEach((width, index) =>
+        expect(width).toBeLessThanOrEqual(needs[index]! + 1e-9),
+      );
+    }
+  },
+);

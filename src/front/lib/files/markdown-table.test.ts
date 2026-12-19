@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import type { Element, ElementContent } from "hast";
 import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownPreview, markdownRanges } from "./markdown-decorations";
-import type { TextWidth } from "./markdown-table";
+import {
+  hastTableRows,
+  resolveTableWidths,
+  tableContentWidths,
+  type TextWidth,
+} from "./markdown-table";
 
 function measured(lines: string[]): [string, { bold: boolean; mono: boolean }][] {
   const calls: [string, { bold: boolean; mono: boolean }][] = [];
@@ -29,7 +35,7 @@ describe("表のセルの幅の測り方", () => {
         from >= doc.line(3).from && value.spec.class?.includes("cm-file-table-cell"),
     )!;
 
-    expect(cell.value.spec.attributes.style).toBe(`--cell-width:${widest.length + 1.1}em`);
+    expect(cell.value.spec.attributes.style).toBe(`--cell-width:${widest.length + 1.0625}em`);
   });
 
   it("画面に出る文字を、描くときと同じ太さと書体で測る", () => {
@@ -97,7 +103,7 @@ describe("ファイルのプレビューの表の幅", () => {
     view = null;
   });
 
-  it("表の行の文字の大きさで使える幅を測り、収まる表は縮めない", async () => {
+  it("表の行の文字の大きさで使える幅を測り、収まる表は使える幅いっぱいに広げる", async () => {
     const parent = document.createElement("div");
     document.body.append(parent);
     view = new EditorView({
@@ -116,8 +122,37 @@ describe("ファイルのプレビューの表の幅", () => {
     const widths = [...view.dom.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
       Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
     );
+    const first = 0.6 * 1.05 + 1 + 1 / 10;
+    const second = 25 * 0.6 * 1.05 + 1 + 1 / 10;
 
-    expect(widths[1]).toBeCloseTo(25 * 0.6 * 1.05 + 1.1, 6);
+    const contentStyle = getComputedStyle(view.contentDOM);
+    const line = view.contentDOM.querySelector<HTMLElement>(".cm-line")!;
+    const lineStyle = getComputedStyle(line);
+    const sides = [
+      "paddingLeft",
+      "paddingRight",
+      "marginLeft",
+      "marginRight",
+      "borderLeftWidth",
+      "borderRightWidth",
+    ] as const;
+    const inner =
+      view.contentDOM.clientWidth -
+      (Number.parseFloat(contentStyle.paddingLeft) || 0) -
+      (Number.parseFloat(contentStyle.paddingRight) || 0) -
+      sides.reduce((sum, side) => sum + (Number.parseFloat(lineStyle[side]) || 0), 0);
+
+    expect(widths[0] + widths[1]).toBeCloseTo(inner / 10, 4);
+    expect(widths[1] / widths[0]).toBeCloseTo(second / first, 4);
+  });
+});
+
+describe("表の幅と列の幅", () => {
+  it("PC で自然な幅の合計が置き場所の幅を超えるときは、短い列を保ち、残りを等しく分ける", () => {
+    expect(resolveTableWidths([10, 100], 100, { padding: 20, border: 1 })).toEqual({
+      width: 100,
+      columns: [31, 69],
+    });
   });
 });
 
@@ -207,6 +242,28 @@ describe("ファイルのプレビューの表の行", () => {
       [[2], [`${bar},${start} bottom`]],
     ]);
   });
+
+  it("中身が空の列にも、余白と 1 文字分の幅を残す", () => {
+    const lines = open(["| a | |", "| --- | --- |", "| b | |"], 2);
+    const widths = [...lines[2].querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+      Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+    );
+
+    expect(widths).toEqual([1.6925, 2.0625]);
+  });
+
+  it("見出しの列数を超える余分なセルは表示せず、列の幅に含めない", () => {
+    const lines = open(["| a | b |", "| --- | --- |", "| c | d | とても長い余分 |"], 1);
+    const body = lines[2];
+
+    expect(body.textContent).toBe("cd");
+    const widths = [...body.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+      Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+    );
+    expect(widths).toHaveLength(2);
+    expect(widths[0]).toBeCloseTo(0.63 + 1 + 1 / 16, 6);
+    expect(widths[1]).toBeCloseTo(widths[0], 6);
+  });
 });
 
 describe("引用の中の表", () => {
@@ -223,5 +280,73 @@ describe("引用の中の表", () => {
       ),
       emptyCells: ranges.filter((range) => range.value.spec.widget !== undefined).length,
     }).toEqual({ aligns: [undefined, "right", undefined, "right"], emptyCells: 0 });
+  });
+});
+
+describe("HTML の表のセルの幅", () => {
+  const textNode = (value: string): ElementContent => ({ type: "text", value });
+  const element = (
+    tagName: string,
+    children: ElementContent[],
+    properties: Record<string, string> = {},
+  ): Element => ({ type: "element", tagName, properties, children }) as Element;
+
+  it("見出しと太字は太字の書体、インラインコードは等幅の書体で測り、セル内の改行は最も広い行を使う", () => {
+    const calls: [string, { bold: boolean; mono: boolean }][] = [];
+    const table = element("table", [
+      element("thead", [
+        element("tr", [
+          element("th", [textNode("見出し")]),
+          element("th", [textNode("コード")]),
+          element("th", [textNode("図")]),
+        ]),
+      ]),
+      element("tbody", [
+        element("tr", [
+          element("td", [
+            textNode("一行目"),
+            element("br", []),
+            element("strong", [textNode("二行目です")]),
+          ]),
+          element("td", [element("code", [textNode("abcdef")])]),
+          element("td", [element("img", [], { src: "https://e.test/a.png", alt: "画面" })]),
+        ]),
+        element("tr", [element("td", []), element("td", []), element("td", [])]),
+      ]),
+    ]);
+
+    const widths = tableContentWidths(
+      hastTableRows(table),
+      (text, font) => {
+        calls.push([text, font]);
+        return text.length;
+      },
+      () => ({ em: 7, text: "[画像: 画面]" }),
+    );
+
+    expect(widths).toEqual([5, 6, 7]);
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        ["見出し", { bold: true, mono: false }],
+        ["一行目", { bold: false, mono: false }],
+        ["二行目です", { bold: true, mono: false }],
+        ["abcdef", { bold: false, mono: true }],
+      ]),
+    );
+  });
+
+  it("中身が空の列にも、1 文字分の幅を残す", () => {
+    const table = element("table", [
+      element("tr", [element("th", [textNode("a")]), element("th", [])]),
+      element("tr", [element("td", [textNode("")]), element("td", [])]),
+    ]);
+
+    expect(
+      tableContentWidths(
+        hastTableRows(table),
+        (text) => text.length,
+        () => ({ em: null, text: "" }),
+      ),
+    ).toEqual([1, 1]);
   });
 });

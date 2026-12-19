@@ -1073,7 +1073,7 @@ describe("AI の発言の Markdown の表示", () => {
       const table = (widthEm(body[0]) + widthEm(body[1])) * size;
 
       expect(300 - inner).toBeGreaterThan(2 * size);
-      expect(widthEm(body[0])).toBeCloseTo(1 + 1.1, 6);
+      expect(widthEm(body[0])).toBeCloseTo(1 + 1 + 1 / size, 6);
       expect(table).toBeLessThanOrEqual(inner);
       expect(table).toBeGreaterThan(inner - size);
     });
@@ -1130,7 +1130,7 @@ describe("AI の発言の Markdown の表示", () => {
       expect(loaded[0].textContent).toBe("");
       expect(loaded[0].querySelector("img[src]")?.getAttribute("alt")).toBe("設定");
       const lineSize = Number.parseFloat(getComputedStyle(loaded[0].closest(".cm-line")!).fontSize);
-      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 1.1, 6);
+      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 1 + 1 / lineSize, 6);
       expect(widthEm(short[0])).toBe(widthEm(loaded[0]));
       expect(textWidth).toBeLessThan(widthEm(loaded[0]));
     });

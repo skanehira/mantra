@@ -1981,6 +1981,7 @@ function Timeline({
       ? null
       : (items.slice(unreadIndex).find((item) => item.kind === "event")?.event.seq ?? null);
   const arrivalApplied = useRef<string | null>(null);
+  const quoteTarget = useRef<HTMLElement | null>(null);
   const rangeKey =
     arrivalQuote && arrivalQuote.kind === "conversation"
       ? `${store.id}:${arrivalQuote.start.seq}:${arrivalQuote.start.line}:${arrivalQuote.start.col}:${arrivalQuote.end.line}:${arrivalQuote.end.col}`
@@ -1997,10 +1998,20 @@ function Timeline({
     if (!root) return;
     const target = root.querySelector<HTMLElement>(".phone-quote-target");
     if (!target) return;
+    quoteTarget.current = target;
     revealInScrollers(target);
     arrivalApplied.current = key;
     setRangeArrivalKey(key);
   }, [arrivalQuote, expanded, store.events, store.id]);
+  useLayoutEffect(() => {
+    if (!rangeArrivalKey) return undefined;
+    const target = quoteTarget.current;
+    if (!target) return undefined;
+    revealInScrollers(target);
+    const observer = new ResizeObserver(() => revealInScrollers(target));
+    observer.observe(target.closest("table") ?? target);
+    return () => observer.disconnect();
+  }, [rangeArrivalKey]);
   return (
     <>
       <div ref={tracker.area(() => lines)}>

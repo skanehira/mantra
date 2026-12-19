@@ -34,6 +34,12 @@ function decodeEntity(entity: string): string | null {
   return named ? decodeNamedCharacterReference(named[1]) || null : null;
 }
 
+const CHARACTER_REFERENCE = /&(?:#(?:[xX][0-9a-fA-F]{1,6}|[0-9]{1,7})|[A-Za-z][A-Za-z0-9]{1,31});/g;
+
+export function decodeCharacterReferences(raw: string): string {
+  return raw.replace(CHARACTER_REFERENCE, (entity) => decodeEntity(entity) ?? entity);
+}
+
 export function decodeSourceTokens(raw: string, base = 0): SourceToken[] {
   const tokens: SourceToken[] = [];
   let index = 0;
@@ -466,12 +472,16 @@ export function remarkLiteralDetails(this: { parse?: (value: string) => MdastRoo
 const ALLOWED_TAGS = defaultSchema.tagNames?.filter(
   (tag) => tag !== "details" && tag !== "summary" && tag !== "picture" && tag !== "source",
 );
+const ALLOWED_ATTRIBUTES = defaultSchema.attributes?.["*"]?.filter(
+  (attribute) => attribute !== "colSpan" && attribute !== "rowSpan",
+);
 
 export const markdownSanitizeSchema: Schema = {
   ...defaultSchema,
   tagNames: ALLOWED_TAGS,
   attributes: {
     ...defaultSchema.attributes,
+    ...(ALLOWED_ATTRIBUTES ? { "*": ALLOWED_ATTRIBUTES } : {}),
     br: [],
     a: ["href", "title"],
     img: ["src", "alt", "title"],

@@ -18,6 +18,7 @@ import {
 import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
 import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
+import { decodeSourceText } from "./markdown-document";
 
 const IMAGE_ROW = "cm-md-images";
 const BAND_CLASS: Record<Band, string> = { ai: "cm-md-images-ai", you: "cm-md-images-you" };
@@ -100,6 +101,41 @@ export function imageOf(
   };
 }
 
+function referenceKey(label: string): string {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function referenceImageUrls(definitions: string): Map<string, string> {
+  const urls = new Map<string, string>();
+  for (const line of definitions.split("\n")) {
+    const match = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(.*)$/.exec(line);
+    if (!match) continue;
+    const key = referenceKey(decodeSourceText(match[1]!).text);
+    if (!key || urls.has(key)) continue;
+    const rest = match[2] ?? "";
+    const destination = /^<([^>\n]*)>/.exec(rest)?.[1] ?? /^(\S+)/.exec(rest)?.[1];
+    if (destination === undefined) continue;
+    urls.set(key, decodeSourceText(destination).text);
+  }
+  return urls;
+}
+
+export function referenceImageTarget(
+  node: SyntaxNode,
+  slice: (from: number, to: number) => string,
+  references: ReadonlyMap<string, string>,
+): string | null {
+  const { opening, closing, destination } = linkParts(node);
+  if (destination || !opening || !closing) return null;
+  const label = node.getChild("LinkLabel");
+  const raw =
+    label && label.to - label.from > 2
+      ? slice(label.from + 1, label.to - 1)
+      : slice(opening.to, closing.from);
+  const key = referenceKey(decodeSourceText(raw).text);
+  return key ? (references.get(key) ?? null) : null;
+}
+
 export function findImages(
   source: string,
   base: ImageBase | null,
@@ -129,10 +165,28 @@ export const markdownImageBase = Facet.define<ImageBase, ImageBase | null>({
 
 type Size = { width: number; height: number };
 const sizes = new Map<string, Size>();
+const sizeListeners = new Set<() => void>();
+let sizesVersion = 0;
 const failedInView = new WeakMap<EditorView, Set<string>>();
 
+export function subscribeImageSizes(listener: () => void): () => void {
+  sizeListeners.add(listener);
+  return () => {
+    sizeListeners.delete(listener);
+  };
+}
+
+export function imageSizesVersion(): number {
+  return sizesVersion;
+}
+
 export function recordSize(url: string, image: HTMLImageElement): void {
-  sizes.set(url, { width: image.naturalWidth, height: image.naturalHeight });
+  const next = { width: image.naturalWidth, height: image.naturalHeight };
+  const current = sizes.get(url);
+  if (current && current.width === next.width && current.height === next.height) return;
+  sizes.set(url, next);
+  sizesVersion += 1;
+  for (const listener of sizeListeners) listener();
 }
 
 function failedImages(view: EditorView): Set<string> {
