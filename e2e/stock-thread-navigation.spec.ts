@@ -6,13 +6,13 @@ type PaintColor = (typeof PAINT_COLORS)[number];
 type PaintColumn = number | "after-text" | "right";
 
 async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
-  const xs = await line.evaluate((element, columns) => {
+  const { xs, box } = await line.evaluate((element, columns) => {
     const row = element.getBoundingClientRect();
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const textNodes: Text[] = [];
     for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node as Text);
     const range = document.createRange();
-    return columns.map((column) => {
+    const xs = columns.map((column) => {
       if (column === "right") return Math.floor(row.width - 6);
       if (column === "after-text") {
         range.selectNodeContents(element);
@@ -31,8 +31,13 @@ async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
       }
       throw new Error(`No character at column ${column}`);
     });
+    const widest = Math.max(row.width, ...xs.filter((x) => Number.isFinite(x)).map((x) => x + 8));
+    return {
+      xs,
+      box: { x: row.left, y: row.top, width: widest, height: row.height },
+    };
   }, columns);
-  const png = (await line.screenshot({ scale: "css" })).toString("base64");
+  const png = (await line.page().screenshot({ clip: box, scale: "css" })).toString("base64");
   return line.page().evaluate(
     async ({ png, xs, colors }) => {
       const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));

@@ -196,6 +196,8 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   const current = vim.visualMode ? vim.sel.head : cm.getCursor();
   const step = key === "j" ? 1 : key === "k" ? -1 : 0;
   const count = vimCount(view);
+  const lines = view.state.field(bufferField).lines;
+  const inRun = (line: number) => menuRun(lines, line) !== null || imageRun(lines, line) !== null;
   const vertical =
     headings.size > 0 ||
     (!vim.visualMode &&
@@ -203,7 +205,9 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
       (vim.lastMotion === moveByLines ||
         (count !== "" && groups.length > 0) ||
         markdownStops(view.state, current.line) !== undefined ||
-        markdownStops(view.state, nextRow(view.state, current.line, step)) !== undefined));
+        markdownStops(view.state, nextRow(view.state, current.line, step)) !== undefined ||
+        inRun(current.line) ||
+        inRun(nextRow(view.state, current.line, step))));
   const direction = vertical ? step : 0;
   const heading = headings.get(current.line);
   if (groups.length > 0 && !vim.visualMode && (firstStopKeys.has(key) || key === "g"))
@@ -355,7 +359,7 @@ function screenStop(cm: CodeMirror, line: number, stops: readonly number[], x: n
   if (found.line !== line) return;
   const index = stopIndex(stops, found.ch);
   const left = cm.charCoords({ line, ch: stops[index] }, "div").left;
-  return stops[left > x + 0.5 && index > 0 ? index - 1 : index];
+  return stops[left > x + 3 && index > 0 ? index - 1 : index];
 }
 
 export function wordColumns(text: string, bigWord: boolean, wordEnd: boolean) {

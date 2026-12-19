@@ -148,6 +148,31 @@ it("URL を持たない画面を開いたまま読み込み直してから「戻
   expect(reloaded.current()).toBe("/");
 });
 
+it("引用先の履歴の項目に引用の両端を持たせ、戻るや進むで同じ項目へ戻っても取り出せる", () => {
+  const browser = memoryWindow("/conversations/c1?seq=2");
+  const navigation = createHistoryNavigation(browser, "load");
+  const quote = {
+    kind: "conversation",
+    mode: "char",
+    text: "古い表",
+    start: { seq: 1, line: 0, col: 0 },
+    end: { seq: 1, line: 0, col: 3 },
+  } as const;
+  navigation.open("/conversations/c1?seq=1&quote=1", undefined, { quote });
+  const opened = navigation.currentQuote();
+  browser.history.back();
+  const back = navigation.currentQuote();
+  browser.history.go(1);
+  const forward = navigation.currentQuote();
+  expect({ opened, back, forward }).toEqual({ opened: quote, back: null, forward: quote });
+});
+
+it("引用位置を持たない履歴の項目では引用を取り出さない", () => {
+  const navigation = createHistoryNavigation(memoryWindow("/conversations/c1"), "load");
+  navigation.open("/conversations/c2");
+  expect(navigation.currentQuote()).toBeNull();
+});
+
 it("入力欄にフォーカスを置く印を付けて画面を置き換えると、印は 1 度だけ受け取れる", () => {
   const navigation = createHistoryNavigation(memoryWindow("/"), "load");
   navigation.openOverlay({ kind: "start", project: null });

@@ -1,0 +1,716 @@
+import {
+  EditorSelection,
+  EditorState,
+  findClusterBreak,
+  StateEffect,
+  type Text as DocText,
+  type Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
+import type { CodeMirror } from "@replit/codemirror-vim";
+
+export type HtmlViewListener = () => void;
+
+export type HtmlSnapshot = { topLine: number; offset: number };
+
+export type HtmlView = {
+  state: EditorState;
+  cm: CodeMirror | null;
+  dom: HTMLElement;
+  contentDOM: HTMLElement;
+  scrollDOM: HTMLElement;
+  defaultLineHeight: number;
+  readonly hasFocus: boolean;
+  dispatch(
+    spec: TransactionSpec | readonly TransactionSpec[],
+    options?: { scrollIntoView?: boolean },
+  ): Transaction;
+  focus(): void;
+  posAtDOM(element: Node): number;
+  lineBlockAtHeight(height: number): { from: number };
+  scrollSnapshot(): unknown;
+  requestMeasure<T>(request: {
+    key?: unknown;
+    read(view: HtmlView): T;
+    write(value: T, view: HtmlView): void;
+  }): void;
+  coordsAtPos(pos: number): { left: number; right: number; top: number; bottom: number } | null;
+  posAtCoords(coords: { x: number; y: number }): number;
+  moveVertically(start: { head: number }, forward: boolean, pixels?: number): { head: number };
+  measure(): void;
+  subscribe(listener: HtmlViewListener): () => void;
+  snapshot(): number;
+  attach(cm: CodeMirror): void;
+  setDialogHost(element: HTMLElement | null): void;
+  setScrollHandler(handler: HtmlScrollHandler | null): void;
+  setTopLineResolver(resolver: TopLineResolver | null): void;
+  setPendingScroll(target: { pos: number; y: "nearest" | "start" } | null): void;
+  takePendingScroll(): { pos: number; y: "nearest" | "start" } | null;
+  syncDialog(): void;
+  scrollToTopLine(topLine: number): void;
+};
+
+export type HtmlScrollHandler = (pos: number, y: "nearest" | "start") => void;
+export type TopLineResolver = (height: number) => { from: number; top?: number } | null;
+export type TopLine = { from: number; line: number; top: number };
+
+const CONTENT_WRAPPER_SELECTOR =
+  ".cm-md-group, [data-chunk], [data-markdown-reader], [data-md-root]";
+const LINE_ELEMENT_SELECTOR = "[data-source-line], [data-line], .markdown-body [data-source-start]";
+
+function isLineElement(element: HTMLElement): boolean {
+  if (element.matches(CONTENT_WRAPPER_SELECTOR)) return false;
+  if (element.dataset.line !== undefined && !element.classList.contains("cm-line")) return false;
+  return true;
+}
+
+function docLineElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(LINE_ELEMENT_SELECTOR)).filter(
+    isLineElement,
+  );
+}
+
+function elementLineIndex(element: HTMLElement, doc: DocText): number | null {
+  const sourceLine = element.dataset.sourceLine;
+  if (sourceLine !== undefined && sourceLine !== "") {
+    const line = Number(sourceLine);
+    if (Number.isInteger(line) && line >= 0 && line < doc.lines) return line;
+  }
+  const lineAttr = element.dataset.line;
+  if (lineAttr !== undefined && lineAttr !== "") {
+    const line = Number(lineAttr);
+    if (Number.isInteger(line) && line >= 0 && line < doc.lines) return line;
+  }
+  const start = Number(element.dataset.sourceStart);
+  if (Number.isFinite(start) && start >= 0 && start <= doc.length) {
+    return doc.lineAt(start).number - 1;
+  }
+  return null;
+}
+
+function elementDepth(element: HTMLElement): number {
+  let depth = 0;
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) depth += 1;
+  return depth;
+}
+
+export function resolveTopLineFromDom(
+  root: HTMLElement,
+  scroll: HTMLElement,
+  doc: DocText,
+  height: number,
+): TopLine | null {
+  const scrollRect = scroll.getBoundingClientRect();
+  const liveTop = scroll.scrollTop;
+  let containing: (TopLine & { height: number; depth: number }) | null = null;
+  let below: (TopLine & { height: number; depth: number }) | null = null;
+  for (const element of docLineElements(root)) {
+    const line = elementLineIndex(element, doc);
+    if (line === null) continue;
+    const box = element.getBoundingClientRect();
+    if (box.height <= 0) continue;
+    const top = box.top - scrollRect.top + liveTop;
+    const bottom = top + box.height;
+    const depth = elementDepth(element);
+    const candidate = { from: doc.line(line + 1).from, line, top, height: box.height, depth };
+    if (top <= height && height < bottom) {
+      if (
+        !containing ||
+        top > containing.top ||
+        (top === containing.top &&
+          (box.height < containing.height ||
+            (box.height === containing.height && depth > containing.depth)))
+      )
+        containing = candidate;
+    } else if (top > height) {
+      if (
+        !below ||
+        top < below.top ||
+        (top === below.top &&
+          (box.height < below.height || (box.height === below.height && depth > below.depth)))
+      )
+        below = candidate;
+    }
+  }
+  const best = containing ?? below;
+  return best ? { from: best.from, line: best.line, top: best.top } : null;
+}
+
+export function findLineElement(root: HTMLElement, doc: DocText, line: number): HTMLElement | null {
+  if (line < 0 || line >= doc.lines) return null;
+  const from = doc.line(line + 1).from;
+  const to = doc.line(line + 1).to;
+  const elements = docLineElements(root);
+  const exact = elements.find((element) => {
+    const value = element.dataset.line ?? element.dataset.sourceLine;
+    return value !== undefined && value !== "" && Number(value) === line;
+  });
+  if (exact) return exact;
+  const starting = elements.filter((element) => {
+    const start = Number(element.dataset.sourceStart);
+    return Number.isFinite(start) && start >= from && start <= to;
+  });
+  if (starting.length) {
+    return starting.reduce((best, element) => {
+      const bestStart = Number(best.dataset.sourceStart);
+      const start = Number(element.dataset.sourceStart);
+      if (start !== bestStart) return start < bestStart ? element : best;
+      return best.contains(element) ? element : best;
+    });
+  }
+  return (
+    elements.find((element) => {
+      const start = Number(element.dataset.sourceStart);
+      const end = Number(element.dataset.sourceEnd);
+      return Number.isFinite(start) && Number.isFinite(end) && start <= from && from <= end;
+    }) ?? null
+  );
+}
+
+export const htmlScrollSnapshot = StateEffect.define<HtmlSnapshot>();
+
+function asEffects(effects: unknown): StateEffect<unknown>[] {
+  if (!effects) return [];
+  if (Array.isArray(effects)) return effects as StateEffect<unknown>[];
+  return [effects as StateEffect<unknown>];
+}
+
+function lineOf(doc: DocText, pos: number) {
+  return doc.lineAt(Math.max(0, Math.min(pos, doc.length)));
+}
+
+function spanElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-source-start]"));
+}
+
+function sourceStart(element: HTMLElement): number | null {
+  const value = Number(element.dataset.sourceStart);
+  return Number.isFinite(value) ? value : null;
+}
+
+function sourceEnd(element: HTMLElement): number | null {
+  const value = Number(element.dataset.sourceEnd);
+  return Number.isFinite(value) ? value : null;
+}
+
+function textNodeAt(
+  root: HTMLElement,
+  pos: number,
+): { node: Text; offset: number; start: number } | null {
+  const candidates = spanElements(root).flatMap((element) => {
+    const start = sourceStart(element);
+    const end = sourceEnd(element);
+    if (start === null || end === null) return [];
+    if (pos < start || pos > end) return [];
+    const width = end - start;
+    const length = element.textContent?.length ?? 0;
+    const depth = (() => {
+      let depth = 0;
+      for (let node: HTMLElement | null = element; node; node = node.parentElement) depth++;
+      return depth;
+    })();
+    return [{ element, start, end, width, length, depth, exact: length === width }];
+  });
+  candidates.sort((left, right) => {
+    const leftContain = left.start <= pos && pos < left.end ? 0 : 1;
+    const rightContain = right.start <= pos && pos < right.end ? 0 : 1;
+    if (leftContain !== rightContain) return leftContain - rightContain;
+    if (left.exact !== right.exact) return left.exact ? -1 : 1;
+    return right.depth - left.depth;
+  });
+  for (const candidate of candidates) {
+    const { element, start, end, length, width } = candidate;
+    let offset = Math.max(0, Math.min(pos - start, length));
+    if (!candidate.exact && width > 0 && length > 0) {
+      offset = Math.round(((pos - start) / width) * length);
+    }
+    const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let selected: globalThis.Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node as unknown as globalThis.Text;
+      if (remaining <= text.data.length) {
+        selected = text;
+        break;
+      }
+      remaining -= text.data.length;
+    }
+    if (!selected) {
+      const last = element.lastChild;
+      if (last && last.nodeType === Node.TEXT_NODE) {
+        selected = last as unknown as globalThis.Text;
+        remaining = selected.data.length;
+      } else if (!element.firstChild) {
+        const text = element.ownerDocument.createTextNode("");
+        element.appendChild(text);
+        selected = text;
+        remaining = 0;
+      }
+    }
+    if (selected) {
+      if (pos === end && start === end) remaining = selected.data.length;
+      return {
+        node: selected,
+        offset: Math.max(0, Math.min(remaining, selected.data.length)),
+        start,
+      };
+    }
+  }
+  return null;
+}
+
+export function createHtmlView(
+  dom: HTMLElement,
+  contentDOM: HTMLElement,
+  scrollDOM: HTMLElement,
+  state: EditorState,
+  { defaultLineHeight = 22 }: { defaultLineHeight?: number } = {},
+): HtmlView {
+  let current = state;
+  let version = 0;
+  const listeners = new Set<HtmlViewListener>();
+  let scrollHandler: HtmlScrollHandler | null = null;
+  let topLineResolver: TopLineResolver | null = null;
+  let pendingScroll: { pos: number; y: "nearest" | "start" } | null = null;
+  let dialogHost: HTMLElement | null = null;
+  const lineTop = (line: number): number | undefined => {
+    const element = findLineElement(contentDOM, current.doc, line);
+    if (!element) return undefined;
+    return (
+      element.getBoundingClientRect().top -
+      scrollDOM.getBoundingClientRect().top +
+      scrollDOM.scrollTop
+    );
+  };
+  const resolveLineAtHeight = (height: number): TopLine => {
+    const resolved = topLineResolver?.(height);
+    if (resolved) {
+      const clamped = Math.max(0, Math.min(resolved.from, current.doc.length));
+      const line = current.doc.lineAt(clamped);
+      const top = resolved.top ?? lineTop(line.number - 1) ?? (line.number - 1) * defaultLineHeight;
+      return { from: line.from, line: line.number - 1, top };
+    }
+    const dom = resolveTopLineFromDom(contentDOM, scrollDOM, current.doc, height);
+    if (dom) return dom;
+    const last = Math.max(0, current.doc.lines - 1);
+    const index = Math.max(0, Math.min(last, Math.floor(height / Math.max(1, defaultLineHeight))));
+    const line = current.doc.line(index + 1);
+    return { from: line.from, line: index, top: index * defaultLineHeight };
+  };
+
+  const view: HtmlView = {
+    get state() {
+      return current;
+    },
+    set state(value: EditorState) {
+      current = value;
+    },
+    cm: null,
+    dom,
+    contentDOM,
+    scrollDOM,
+    defaultLineHeight,
+    get hasFocus() {
+      return dom.ownerDocument.activeElement === contentDOM;
+    },
+    dispatch(spec, _options) {
+      const startState = current;
+      const specs = Array.isArray(spec) ? (spec as TransactionSpec[]) : [spec as TransactionSpec];
+      const tr = startState.update(...specs);
+      current = tr.state;
+      const selectionSet =
+        tr.selection !== undefined || !tr.startState.selection.eq(tr.newSelection);
+      const cm = view.cm;
+      if (cm) {
+        if (tr.docChanged) cm.onChange({ changes: tr.changes, transactions: [tr] } as never);
+        if (selectionSet) cm.onSelectionChange();
+        if (cm.curOp && !cm.curOp.isVimOp) cm.onBeforeEndOperation();
+      }
+      let scrollTarget: { pos: number; y: "nearest" | "start" } | null = null;
+      let snapshot: HtmlSnapshot | null = null;
+      const effects = specs.flatMap((item) => asEffects(item.effects));
+      for (const effect of effects) {
+        const value = effect.value as
+          | { range?: { head?: number; main?: { head: number } }; y?: string }
+          | undefined;
+        if (effect.is(htmlScrollSnapshot)) snapshot = effect.value as HtmlSnapshot;
+        else if (
+          value &&
+          typeof value === "object" &&
+          value.range &&
+          typeof value.range === "object"
+        ) {
+          const head =
+            typeof value.range.head === "number"
+              ? value.range.head
+              : typeof value.range.main?.head === "number"
+                ? value.range.main.head
+                : undefined;
+          if (head !== undefined)
+            scrollTarget = { pos: head, y: value.y === "start" ? "start" : "nearest" };
+        }
+      }
+      if (specs.some((item) => item.scrollIntoView)) {
+        scrollTarget = { pos: tr.state.selection.main.head, y: "nearest" };
+      }
+      if (snapshot) {
+        requestAnimationFrame(() => {
+          view.scrollToTopLine(snapshot!.topLine);
+          scrollDOM.scrollTop += snapshot!.offset;
+        });
+      }
+      if (scrollTarget) {
+        pendingScroll = scrollTarget;
+        if (scrollHandler) scrollHandler(scrollTarget.pos, scrollTarget.y);
+      }
+      version += 1;
+      for (const listener of listeners) listener();
+      return tr;
+    },
+    focus() {
+      contentDOM.focus({ preventScroll: true });
+    },
+    posAtDOM(element) {
+      if (element === contentDOM) return 0;
+      let node: Element | null =
+        element.nodeType === Node.ELEMENT_NODE ? (element as Element) : element.parentElement;
+      const sourceNode = node?.closest<HTMLElement>("[data-source-start]");
+      if (sourceNode && contentDOM.contains(sourceNode)) {
+        const start = sourceStart(sourceNode);
+        if (start !== null) {
+          if (sourceNode.dataset.line !== undefined) return start;
+          const end = sourceEnd(sourceNode);
+          if (end !== null && start <= end) return start;
+        }
+      }
+      const lineNode = node?.closest<HTMLElement>("[data-line]");
+      if (lineNode && contentDOM.contains(lineNode)) {
+        const index = Number(lineNode.dataset.line);
+        if (Number.isFinite(index) && index >= 0 && index < current.doc.lines) {
+          return current.doc.line(index + 1).from;
+        }
+      }
+      const rect = (element as HTMLElement).getBoundingClientRect?.();
+      if (rect && typeof document.elementFromPoint === "function") {
+        const found = document.elementFromPoint(rect.left + 1, rect.top + 1);
+        const span = found?.closest<HTMLElement>("[data-source-start]");
+        const start = span ? sourceStart(span) : null;
+        if (start !== null) return start;
+      }
+      const chunks = Array.from(contentDOM.querySelectorAll<HTMLElement>("[data-source-start]"));
+      if (!chunks.length) return 0;
+      const first = sourceStart(chunks[0]);
+      return first ?? 0;
+    },
+    lineBlockAtHeight(height) {
+      return { from: resolveLineAtHeight(height).from };
+    },
+    scrollSnapshot() {
+      const height = scrollDOM.scrollTop;
+      const resolved = resolveLineAtHeight(height);
+      return htmlScrollSnapshot.of({
+        topLine: resolved.line,
+        offset: height - resolved.top,
+      });
+    },
+    requestMeasure(request) {
+      const run = () => {
+        const value = request.read(view);
+        request.write(value, view);
+      };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+      else queueMicrotask(run);
+    },
+    coordsAtPos(pos) {
+      const located = textNodeAt(contentDOM, pos);
+      if (!located) return null;
+      const range = contentDOM.ownerDocument.createRange();
+      const length = located.node.data.length;
+      const at = Math.max(0, Math.min(located.offset, length));
+      if (length > 0) {
+        range.setStart(located.node, Math.min(at, length - 1));
+        range.setEnd(located.node, Math.min(at + 1, length));
+      } else {
+        range.selectNode(located.node);
+      }
+      const box = range.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    },
+    posAtCoords(coords) {
+      const owner = contentDOM.ownerDocument;
+      const hit =
+        typeof owner.elementFromPoint === "function"
+          ? owner.elementFromPoint(coords.x, coords.y)
+          : null;
+      if (hit) {
+        const span = hit.closest<HTMLElement>("[data-source-start]");
+        if (span && contentDOM.contains(span)) {
+          const start = sourceStart(span);
+          const end = sourceEnd(span);
+          if (start !== null && end !== null) {
+            const length = span.textContent?.length ?? 0;
+            if (length <= 0) return start;
+            const range = owner.createRange();
+            range.selectNodeContents(span);
+            const rects = Array.from(range.getClientRects());
+            const rect =
+              rects.find((item) => item.left <= coords.x && coords.x <= item.right) ?? rects[0];
+            if (rect) {
+              const ratio = rect.width > 0 ? (coords.x - rect.left) / rect.width : 0;
+              const offset = Math.max(0, Math.min(length, Math.round(ratio * length)));
+              return start + Math.max(0, Math.min(end - start, offset));
+            }
+            return start;
+          }
+        }
+        const lineNode = hit.closest<HTMLElement>("[data-line]");
+        if (lineNode && contentDOM.contains(lineNode)) {
+          const index = Number(lineNode.dataset.line);
+          if (Number.isFinite(index) && index >= 0 && index < current.doc.lines) {
+            return current.doc.line(index + 1).from;
+          }
+        }
+      }
+      return 0;
+    },
+    moveVertically(start, forward, pixels) {
+      const { doc } = current;
+      const head = start.head;
+      const line = doc.lineAt(head);
+      const delta = pixels
+        ? Math.max(1, Math.round(Math.abs(pixels) / Math.max(1, defaultLineHeight)))
+        : 1;
+      const target = Math.max(1, Math.min(doc.lines, line.number + (forward ? delta : -delta)));
+      const row = doc.line(target);
+      const column = Math.min(head - line.from, row.length);
+      return EditorSelection.cursor(row.from + column) as unknown as { head: number };
+    },
+    measure() {},
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    snapshot: () => version,
+    attach(cm) {
+      view.cm = cm;
+      cm.on("dialog", () => view.syncDialog());
+    },
+    setDialogHost(element) {
+      dialogHost = element;
+      view.syncDialog();
+    },
+    setScrollHandler(handler) {
+      scrollHandler = handler;
+    },
+    setTopLineResolver(resolver) {
+      topLineResolver = resolver;
+    },
+    setPendingScroll(target) {
+      pendingScroll = target;
+    },
+    takePendingScroll() {
+      const target = pendingScroll;
+      pendingScroll = null;
+      return target;
+    },
+    syncDialog() {
+      const cm = view.cm;
+      const dialog = cm?.state.dialog as HTMLElement | null | undefined;
+      if (!dialogHost) return;
+      if (dialog) {
+        if (!dialogHost.contains(dialog)) dialogHost.replaceChildren(dialog);
+      } else {
+        dialogHost.replaceChildren();
+      }
+    },
+    scrollToTopLine(topLine) {
+      const target = findLineElement(contentDOM, current.doc, topLine);
+      if (target) {
+        const offset = target.getBoundingClientRect().top - scrollDOM.getBoundingClientRect().top;
+        scrollDOM.scrollTop += offset;
+        return;
+      }
+      if (topLine < 0 || topLine >= current.doc.lines) return;
+      const pos = current.doc.line(topLine + 1).from;
+      const readers = Array.from(
+        contentDOM.querySelectorAll<HTMLElement>("[data-markdown-reader]"),
+      );
+      for (const reader of readers) {
+        const start = Number(reader.dataset.readerStart);
+        const end = Number(reader.dataset.readerEnd);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || pos < start || pos > end) continue;
+        const handle = (
+          reader as unknown as { __markdownReader?: { scrollToSource(pos: number): void } }
+        ).__markdownReader;
+        if (handle) {
+          handle.scrollToSource(pos);
+          return;
+        }
+      }
+    },
+  };
+  return view;
+}
+
+export function scrollHtmlViewTo(view: HtmlView, pos: number, y: "nearest" | "start"): boolean {
+  const doc = view.state.doc;
+  const line = lineOf(doc, pos);
+  const element = findLineElement(view.contentDOM, doc, line.number - 1);
+  if (!element) return false;
+  const box = element.getBoundingClientRect();
+  const viewport = view.scrollDOM.getBoundingClientRect();
+  if (y === "start") {
+    view.scrollDOM.scrollTop += box.top - viewport.top;
+    return true;
+  }
+  if (box.top < viewport.top + 4) view.scrollDOM.scrollTop -= viewport.top + 4 - box.top;
+  else if (box.bottom > viewport.bottom - 4)
+    view.scrollDOM.scrollTop += box.bottom - viewport.bottom + 4;
+  return true;
+}
+
+function textOffsetIn(element: HTMLElement, node: Node, offset: number): number {
+  try {
+    const range = element.ownerDocument.createRange();
+    range.setStart(element, 0);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  } catch {
+    return 0;
+  }
+}
+
+export function docOffsetAtDomPoint(root: HTMLElement, node: Node, offset: number): number | null {
+  let element: HTMLElement | null =
+    node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+  if (!element || (!root.contains(element) && element !== root)) return null;
+  const sourceElement = element.closest<HTMLElement>("[data-source-start]");
+  if (sourceElement && root.contains(sourceElement)) {
+    const start = sourceStart(sourceElement);
+    const end = sourceEnd(sourceElement);
+    if (start !== null) {
+      if (node !== sourceElement && sourceElement.contains(node)) {
+        const within = textOffsetIn(sourceElement, node, offset);
+        if (end === null || end <= start) return start;
+        const length = sourceElement.textContent?.length ?? 0;
+        if (length === end - start) {
+          return start + Math.max(0, Math.min(end - start, within));
+        }
+        const ratio = length > 0 ? within / length : 0;
+        return start + Math.round(ratio * (end - start));
+      }
+      if (end === null || end <= start) return start;
+      return start;
+    }
+  }
+  const lineElement = element.closest<HTMLElement>("[data-line]");
+  if (lineElement && root.contains(lineElement)) {
+    const line = Number(lineElement.dataset.line);
+    if (Number.isFinite(line) && line >= 0) {
+      const start = sourceStart(lineElement);
+      if (start !== null) {
+        const within = textOffsetIn(lineElement, node, offset);
+        return start + within;
+      }
+    }
+  }
+  return null;
+}
+
+export function domSelectionToDoc(
+  view: HtmlView,
+  root: HTMLElement,
+  selection: Selection,
+): { anchor: number; head: number } | null {
+  if (!selection.anchorNode || !selection.focusNode) return null;
+  const anchor = docOffsetAtDomPoint(root, selection.anchorNode, selection.anchorOffset);
+  const head = docOffsetAtDomPoint(root, selection.focusNode, selection.focusOffset);
+  if (anchor === null || head === null) return null;
+  const max = view.state.doc.length;
+  return {
+    anchor: Math.max(0, Math.min(max, anchor)),
+    head: Math.max(0, Math.min(max, head)),
+  };
+}
+
+export type CursorBox = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  char: string;
+};
+
+export function cursorBoxAt(root: HTMLElement, state: EditorState, pos: number): CursorBox | null {
+  if (!state.doc.length && state.doc.lines === 0) return null;
+  const clamped = Math.max(0, Math.min(pos, state.doc.length));
+  const line = state.doc.lineAt(clamped);
+  const rootRect = root.getBoundingClientRect();
+  const char = line.text[clamped - line.from] ?? " ";
+  if (clamped >= line.from + line.text.length && line.text.length > 0) {
+    const lastStart = line.from + findClusterBreak(line.text, line.text.length, false);
+    const last = textNodeAt(root, lastStart);
+    if (last) {
+      const length = last.node.data.length;
+      if (last.offset < length) {
+        const range = root.ownerDocument.createRange();
+        range.setStart(last.node, last.offset);
+        range.setEnd(
+          last.node,
+          Math.min(length, last.offset + (line.from + line.text.length - lastStart)),
+        );
+        const box = range.getBoundingClientRect();
+        if (box.width > 0 || box.height > 0) {
+          return {
+            left: box.right - rootRect.left,
+            top: box.top - rootRect.top,
+            width: box.width || 8,
+            height: box.height || 21,
+            char: " ",
+          };
+        }
+      }
+    }
+  }
+  const located = textNodeAt(root, clamped);
+  if (located) {
+    const length = located.node.data.length;
+    const range = root.ownerDocument.createRange();
+    if (length > 0 && located.offset < length) {
+      range.setStart(located.node, located.offset);
+      range.setEnd(located.node, located.offset + 1);
+    } else if (length > 0) {
+      range.setStart(located.node, length - 1);
+      range.setEnd(located.node, length);
+    } else {
+      range.selectNode(located.node);
+    }
+    const box = range.getBoundingClientRect();
+    if (box.width > 0 || box.height > 0) {
+      return {
+        left: box.left - rootRect.left,
+        top: box.top - rootRect.top,
+        width: box.width || 8,
+        height: box.height || 21,
+        char,
+      };
+    }
+  }
+  const lineIndex = line.number - 1;
+  const element =
+    root.querySelector<HTMLElement>(`[data-line="${lineIndex}"]`) ??
+    root.querySelector<HTMLElement>(`[data-source-line="${lineIndex}"]`);
+  const box = element?.getBoundingClientRect();
+  if (box && (box.width > 0 || box.height > 0)) {
+    return {
+      left: box.left - rootRect.left,
+      top: box.top - rootRect.top,
+      width: 9,
+      height: box.height || 21,
+      char,
+    };
+  }
+  return { left: 0, top: 0, width: 9, height: 21, char };
+}

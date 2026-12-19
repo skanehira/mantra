@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -81,7 +82,7 @@ it("本文と表で URL の直後にある画像を表示し、表の画像か�
   ]);
 });
 
-it("並びで読み込めなかった Markdown の画像はビューアに入れず、その画像を押してもビューアを開かない", () => {
+it("読み込めなかった Markdown の画像はビューアに入れず、別の画像を押すと読み込めた画像だけを開く", () => {
   const open = vi.fn();
   render(
     <Markdown
@@ -92,19 +93,54 @@ it("並びで読み込めなかった Markdown の画像はビューアに入れ
   );
   fireEvent.error(screen.getByRole("img", { name: "無い" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "無い" }));
+  fireEvent.click(screen.getByRole("img", { name: "無い" }));
+  expect(open).toHaveBeenCalledTimes(0);
   fireEvent.click(screen.getByRole("button", { name: "有る" }));
 
   expect({
-    missing: screen.getByRole("button", { name: "無い" }).textContent,
+    missing: screen.getByRole("img", { name: "無い" }).textContent,
     calls: open.mock.calls,
   }).toEqual({
-    missing: "画像が見つかりません",
+    missing: "画像が見つかりません 無い",
     calls: [[[{ url: "https://a.test/ok.png", alt: "有る" }], 0]],
   });
 });
 
-it("表のセルに画像の記法があれば、セルに画像の文字を残し、画像は表のすぐ下の 1 つの並びに、上の行から行の中では左のセルから順に並べる", () => {
+it("会話の本文は書き手の改行を残し、入れ子の箇条書きでも項目の文を li に出し、GitHub のコメントと同じ字下げにする", () => {
+  const style = document.createElement("style");
+  style.textContent = readFileSync("src/front/styles/markdown.css", "utf8");
+  document.head.appendChild(style);
+  try {
+    const { container } = render(
+      <Markdown
+        text={"一行目\n二行目\n\n- 親の項目\n  - 子の項目"}
+        imageConversation={null}
+        onOpenImages={() => {}}
+      />,
+    );
+    expect(container.querySelector("p")?.textContent).toBe("一行目\n二行目");
+    expect(container.querySelector("ul ul li")?.textContent).toBe("子の項目");
+    expect(container.querySelector("[data-md-root]")?.className).toContain("md-comment");
+    const paragraph = container.querySelector<HTMLElement>("p")!;
+    const outer = container.querySelector<HTMLElement>("ul")!;
+    const inner = container.querySelector<HTMLElement>("ul ul")!;
+    expect({
+      wrap: getComputedStyle(paragraph).whiteSpace,
+      padding: getComputedStyle(outer).paddingLeft,
+      nestedPadding: getComputedStyle(inner).paddingLeft,
+      marker: getComputedStyle(outer).listStyleType,
+    }).toEqual({
+      wrap: "pre-wrap",
+      padding: "28px",
+      nestedPadding: "28px",
+      marker: "disc",
+    });
+  } finally {
+    style.remove();
+  }
+});
+
+it("表のセルに画像の記法があれば、そのセルに書いた順で画像を出す", () => {
   const { container } = render(
     <Markdown
       text={[
@@ -120,18 +156,12 @@ it("表のセルに画像の記法があれば、セルに画像の文字を残�
 
   expect({
     cells: screen.getAllByRole("cell").map((cell) => cell.textContent),
-    strips: [...container.querySelectorAll('[aria-label="画像の並び"]')].map((strip) => ({
-      afterTable: strip.previousElementSibling?.querySelector("table") != null,
-      images: [...strip.querySelectorAll("img")].map((image) => image.getAttribute("src")),
-    })),
+    images: [...container.querySelectorAll("td img")].map((image) => image.getAttribute("src")),
+    strips: container.querySelectorAll('[aria-label="画像の並び"]').length,
   }).toEqual({
-    cells: ["[画像: 予約] ", "[画像: 一覧] ", "取消", "[画像: 取消] "],
-    strips: [
-      {
-        afterTable: true,
-        images: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
-      },
-    ],
+    cells: ["", "", "取消", ""],
+    images: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
+    strips: 0,
   });
 });
 
@@ -144,7 +174,7 @@ const tableRows = (container: HTMLElement) =>
     })),
   );
 
-it("表は区切りの行と縦棒を出さずに、区切りの行の寄せ方で列を揃え、足りないセルを空のセルで埋め、多いセルは列を足して出す", () => {
+it("表は見出しの列数に合わせ、寄せ方を揃え、足りないセルは空欄にし、多いセルは表示しない", () => {
   const { container } = render(
     <Markdown
       text={[
@@ -161,9 +191,9 @@ it("表は区切りの行と縦棒を出さずに、区切りの行の寄せ方�
   const head = (text: string, align: string) => ({ tag: "TH", text, align });
   const cell = (text: string, align: string) => ({ tag: "TD", text, align });
   expect(tableRows(container)).toEqual([
-    [head("名前", "left"), head("数", "right"), head("備考", "center"), head("", "left")],
-    [cell("在庫", "left"), cell("3", "right"), cell("", "center"), cell("", "left")],
-    [cell("予約", "left"), cell("", "right"), cell("済", "center"), cell("余り", "left")],
+    [head("名前", "left"), head("数", "right"), head("備考", "center")],
+    [cell("在庫", "left"), cell("3", "right"), cell("", "center")],
+    [cell("予約", "left"), cell("", "right"), cell("済", "center")],
   ]);
 });
 
@@ -229,17 +259,18 @@ it("リストの中の表は、リストの字下げを表の左に残し、縦�
     />,
   );
 
-  expect(container.textContent).toBe("• 手順  名前数在庫3");
+  expect(container.textContent).toBe("手順名前数在庫3");
+  expect(container.querySelector("ul li")).not.toBeNull();
 });
 
 it.each([
   {
-    label: "見出しの行と区切りの行の両方に印があれば、優先の順で上の印を見出しの行に出す",
+    label: "見出しの行と区切りの行の両方に印があれば、優先の順で見出しの行に印を付ける",
     marks: { 0: "→", 1: "!", 3: "?" } as Record<number, string>,
     rows: ["!名前数", "在庫3", "?予約1"],
   },
   {
-    label: "区切りの行だけに印があれば、見出しの行に出す",
+    label: "区切りの行だけに印があれば、見出しの行に印を付ける",
     marks: { 1: "?" } as Record<number, string>,
     rows: ["?名前数", "在庫3", "予約1"],
   },
@@ -253,7 +284,17 @@ it.each([
     />,
   );
 
-  expect([...container.querySelectorAll("tr")].map((row) => row.textContent)).toEqual(rows);
+  expect(
+    [...container.querySelectorAll("tr")].map((row) => ({
+      text: row.textContent,
+      mark: row.querySelector("[data-mark]")?.getAttribute("data-mark") ?? null,
+    })),
+  ).toEqual(
+    rows.map((text) => ({
+      text: text.replace(/^[!?→]/, ""),
+      mark: text.startsWith("!") ? "!" : text.startsWith("?") ? "?" : null,
+    })),
+  );
 });
 
 const scroller = (container: HTMLElement) => container.querySelector("table")!.parentElement!;
@@ -404,7 +445,7 @@ describe("Mermaid の図", () => {
     expect({ shown: shown(container), opened: open.mock.calls }).toEqual({
       shown: [
         `[図 1 / 2: ${urls[0]}]`,
-        "Mermaid の図を描けませんでした: Parse error",
+        "Mermaid の図を描けませんでした: Parse errorgraph ??",
         `[図 2 / 2: ${urls[1]}]`,
       ],
       opened: [
@@ -478,15 +519,18 @@ describe("Mermaid の図", () => {
         line.getAttribute("data-quote-line"),
         line.textContent,
       ]),
-      frame: screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.textContent,
+      frame: [
+        screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.textContent,
+        screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.getAttribute("data-mark"),
+      ],
     }).toEqual({
       lines: [
         ["10", "前"],
+        ["11", ""],
         ["14", "後"],
-        ["15", ""],
         ["16", "graph LR"],
       ],
-      frame: "?",
+      frame: ["", "?"],
     });
   });
 });

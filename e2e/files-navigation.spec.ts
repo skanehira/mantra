@@ -159,21 +159,32 @@ test("Markdown のファイルの Mermaid の図を描き、図の中の HTML �
   );
 
   await page.goto(`/conversations/${fileConversation}/file?path=DIAGRAM.md&line=4`);
-  const diagram = page.locator(".cm-mermaid svg").first();
+  const diagrams = page.locator(".md-mermaid img");
+  await expect(diagrams).toHaveCount(2);
+  const svgMarkup = async (image: ReturnType<typeof diagrams.nth>) =>
+    decodeURIComponent(((await image.getAttribute("src")) ?? "").split(",")[1] ?? "");
+  const svgText = async (image: ReturnType<typeof diagrams.nth>) =>
+    page.evaluate(
+      (markup) =>
+        new DOMParser().parseFromString(markup, "image/svg+xml").documentElement.textContent ?? "",
+      await svgMarkup(image),
+    );
+  const diagram = diagrams.first();
   await expect(diagram).toBeVisible();
-  await expect(diagram).toContainText("引き当て");
+  await expect.poll(() => svgText(diagram)).toContain("引き当て");
+  await expect.poll(() => svgMarkup(diagram)).not.toContain("<img");
   await capture(page, "Markdown のファイルに描いた Mermaid の図");
 
-  await expect(page.locator(".cm-mermaid img")).toHaveCount(0);
+  await expect(page.locator(".markdown-body img")).toHaveCount(2);
   expect(await page.evaluate(() => "mermaidInjected" in window)).toBe(false);
 
-  const tall = page.locator(".cm-mermaid svg").nth(1);
-  await expect(tall).toContainText("手順 26");
+  const tall = diagrams.nth(1);
+  await expect.poll(() => svgText(tall)).toContain("手順 26");
   const inline = () =>
-    tall.evaluate((svg: SVGSVGElement) => {
-      const box = svg.getBoundingClientRect();
-      const window = svg.closest(".cm-scroller")!.clientHeight;
-      const { width, height } = svg.viewBox.baseVal;
+    tall.evaluate((image: HTMLImageElement) => {
+      const box = image.getBoundingClientRect();
+      const window = image.closest(".cm-scroller")!.clientHeight;
+      const { naturalWidth: width, naturalHeight: height } = image;
       return {
         fits: box.height <= window / 2 + 0.5,
         reaches: Math.abs(box.height - window / 2) < 1,
@@ -249,53 +260,59 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   await page.goto(`/conversations/${fileConversation}/file?path=NOTES.md&line=3`);
   const file = page.getByRole("region", { name: /^NOTES\.md\b/ });
   await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
-  const line = (index: number) => file.locator(".cm-line").nth(index);
+  const lineText = async (index: number) =>
+    (
+      await file
+        .locator(`.cm-line[data-line="${index}"], .cm-line[data-source-line="${index}"]`)
+        .allTextContents()
+    ).join("");
+  const activeLineText = async () =>
+    (await file.locator('[data-cursor-line="true"]').allTextContents()).join("");
   const cursor = file.locator(".cm-vimCursorLayer .cm-cursor-primary");
   const cursorX = async () => (await cursor.boundingBox())!.x;
-  await expect(line(2)).not.toContainText("**");
+  await expect.poll(() => lineText(2)).toContain("alpha beta gamma delta");
+  expect(await lineText(2)).not.toContain("**");
   for (const key of ["w", "w", "w"]) await page.keyboard.press(key);
-  await expect(cursor).toHaveText("g");
+  await expect(cursor).toHaveAttribute("data-char", "g");
   const start = await cursorX();
+  const width = (await cursor.boundingBox())!.width;
   await capture(page, "Normal モードのカーソルの行も整えて出した Markdown のファイル");
 
   await page.keyboard.press("j");
-  await expect(cursor).toHaveText("o");
-  await expect(line(3)).not.toContainText(url);
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+  await expect(cursor).toHaveAttribute("data-char", "o");
+  await expect.poll(() => lineText(3)).toContain("guide");
+  await expect.poll(() => lineText(3)).not.toContain(url);
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
   await page.keyboard.press("j");
-  await expect(cursor).toHaveText("h");
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+  await expect(cursor).toHaveAttribute("data-char", "h");
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
   for (const key of ["j", "j", "j"]) await page.keyboard.press(key);
-  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText(
-    "plain words for the column check",
-  );
-  const width = (await cursor.boundingBox())!.width;
+  await expect.poll(activeLineText).toContain("plain words for the column check");
   expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
   for (const key of ["k", "k", "k", "k", "k"]) await page.keyboard.press(key);
-  await expect(cursor).toHaveText("g");
-  expect(Math.abs((await cursorX()) - start)).toBeLessThan(1);
+  await expect(cursor).toHaveAttribute("data-char", "g");
+  expect(Math.abs((await cursorX()) - start)).toBeLessThan(width);
 
   for (const key of ["5", "j", "h", "l"]) await page.keyboard.press(key);
-  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText(
-    "plain words for the column check",
-  );
+  await expect.poll(activeLineText).toContain("plain words for the column check");
   const plain = await cursorX();
   for (const key of ["4", "k"]) await page.keyboard.press(key);
-  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText("•see guide now");
+  await expect.poll(activeLineText).toContain("see guide now");
+  await expect.poll(activeLineText).not.toContain(url);
   expect(Math.abs((await cursorX()) - plain)).toBeLessThan(width);
   await page.keyboard.press("k");
 
   await page.keyboard.press("j");
   await page.keyboard.press("v");
   await page.keyboard.press("j");
-  await expect(line(3)).toContainText(`[guide](${url})`);
-  await expect(line(4)).toContainText("**bold**");
-  await expect(line(2)).not.toContainText("**");
-  await expect(line(5)).not.toContainText("**");
+  await expect.poll(() => lineText(3)).toContain(`[guide](${url})`);
+  await expect.poll(() => lineText(4)).toContain("**bold**");
+  expect(await lineText(2)).not.toContain("**");
+  expect(await lineText(5)).not.toContain("**");
   await capture(page, "v で 2 行を選び、選択がかかる行だけに記号と URL が出た状態");
 
   await page.keyboard.press("Escape");
-  await expect(line(3)).not.toContainText(url);
-  await expect(line(4)).not.toContainText("**");
+  await expect.poll(() => lineText(3)).not.toContain(url);
+  await expect.poll(() => lineText(4)).not.toContain("**");
   await capture(page, "Esc で選択を抜けて整えた表示に戻った状態");
 });

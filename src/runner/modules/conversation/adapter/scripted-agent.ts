@@ -275,9 +275,10 @@ export class ScriptedAgent implements AgentPort {
       tasks.clear();
       emitTasks();
     };
-    const emitText = (text: string) => {
+    const emitText = (text: string, save = true) => {
       output.push({ kind: "text_delta", text, parentToolUseId: null });
-      output.push({ kind: "assistant_text", uuid: this.uuid(), text, parentToolUseId: null });
+      if (save)
+        output.push({ kind: "assistant_text", uuid: this.uuid(), text, parentToolUseId: null });
     };
     const pendingSubagents = new Map<string, (end: z.output<typeof subagentEndSchema>) => void>();
     const subagentFinisher = (task: string, end: z.output<typeof subagentEndSchema>) => {
@@ -468,10 +469,10 @@ export class ScriptedAgent implements AgentPort {
           });
         }
         if ("stream" in step) {
-          const { prefix, count, interval_ms: interval } = step.stream;
+          const { prefix, count, interval_ms: interval, save } = step.stream;
           for (let index = 1; index <= count; index++) {
             await wait(interval, undefined, { signal: turnAbort.signal });
-            emitText(prefix + index);
+            emitText(prefix + index, save !== false);
           }
         }
         if ("tool" in step || "shell" in step) {

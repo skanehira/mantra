@@ -98,6 +98,17 @@ export function SubagentWindow({
         viewName={subagentView}
         lines={lines}
         columns={subagentColumns}
+        html={{
+          variant: "comment",
+          base: { conversation: session.id },
+          imageActivation: "doubleClick",
+          onOpenImages: (images, index, kind) =>
+            session.controller.openImageModal(
+              images.map((image) => image.url),
+              index,
+              kind,
+            ),
+        }}
         display={conversationDisplay(session.id)}
         restorePosition={false}
         ready={snapshot.data !== null}

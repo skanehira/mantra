@@ -62,10 +62,8 @@ function SideFileWindow({
         : contentLines(data),
     [data, view.message],
   );
-  const preview = useMemo(
-    () => [markdownPreview, markdownImageBase.of({ conversation: scope.id, file: path })],
-    [scope.id, path],
-  );
+  const imageBase = useMemo(() => ({ conversation: scope.id, file: path }), [scope.id, path]);
+  const preview = useMemo(() => [markdownPreview, markdownImageBase.of(imageBase)], [imageBase]);
   const shown = data?.shownPath ?? path;
   const title = `${singleLine(shown)}  ${data && !view.message ? `${sizeLabel(data.size)}  ` : ""}読み取り専用`;
   return (
@@ -93,6 +91,16 @@ function SideFileWindow({
         side="side"
         posKey={sidePositionKey(view.conversation ?? scope.id, path)}
         display={markdown ? preview : syntax}
+        html={
+          markdown
+            ? {
+                variant: "document",
+                filePreview: true,
+                base: imageBase,
+                imageActivation: "doubleClick",
+              }
+            : false
+        }
         marks={stock?.bufferMarks((value) => fileSource(path, value))}
       />
     </Frame>

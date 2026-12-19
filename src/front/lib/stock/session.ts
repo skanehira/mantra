@@ -237,6 +237,7 @@ export class StockSession {
     return {
       read: (lines) =>
         new Map([...this.marks(source, lines)].map(([index, mark]) => [index, mark.symbol])),
+      snapshot: () => this.state,
       subscribe: this.subscribe,
     };
   }

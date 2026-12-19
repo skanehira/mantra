@@ -29,25 +29,83 @@ export function quoteBetween({ lines, start, end }: QuoteSelection): Quote | nul
 }
 
 type Side = "start" | "end";
+type Edge = Side;
 
-function columnOf(run: Element, side: Side, edge: Side): number {
-  const col = Number(run.getAttribute("data-col"));
-  const atomEnd = run.getAttribute("data-col-end");
-  if (atomEnd !== null) return side === "start" ? Number(atomEnd) : col;
-  return edge === "start" ? col : col + (run.textContent ?? "").length;
+function runStart(run: Element): number {
+  return Number(run.getAttribute("data-col"));
+}
+
+function isLegacyAtom(run: Element): boolean {
+  return run.hasAttribute("data-col-end") && !run.hasAttribute("data-source-start");
+}
+
+function columnOf(run: Element, side: Side, edge: Edge): number {
+  const start = runStart(run);
+  if (run.tagName === "BR") {
+    const end = Number(run.getAttribute("data-col-end") ?? start);
+    return side === "start" ? end : start;
+  }
+  if (isLegacyAtom(run)) {
+    const end = Number(run.getAttribute("data-col-end"));
+    return side === "start" ? end : start;
+  }
+  if (run.hasAttribute("data-col-end")) {
+    const end = Number(run.getAttribute("data-col-end"));
+    return edge === "start" ? start : end;
+  }
+  return edge === "start" ? start : start + (run.textContent ?? "").length;
+}
+
+function columnAt(run: Element, side: Side, offset: number): number {
+  const start = runStart(run);
+  if (run.tagName === "BR") return columnOf(run, side, side);
+  if (isLegacyAtom(run)) {
+    const end = Number(run.getAttribute("data-col-end"));
+    return side === "start" ? end : start;
+  }
+  if (run.hasAttribute("data-col-end")) {
+    const end = Number(run.getAttribute("data-col-end"));
+    if (offset <= 0) return start;
+    if (offset >= (run.textContent ?? "").length) return end;
+    return start + offset;
+  }
+  return start + offset;
+}
+
+function runsOf(line: Element): Element[] {
+  const list = line.hasAttribute("data-col") ? [line] : [];
+  list.push(...line.querySelectorAll("[data-col]"));
+  return [...new Set(list)];
+}
+
+function offsetInRun(run: Element, node: Node, offset: number): number {
+  if (node.nodeType === node.TEXT_NODE) {
+    const doc = node.ownerDocument!;
+    const range = doc.createRange();
+    range.setStart(run, 0);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  }
+  return offset;
 }
 
 function pointIn(line: Element, node: Node, offset: number, side: Side): number | null {
   const owner = node.nodeType === node.TEXT_NODE ? node.parentElement : (node as Element);
-  const run = owner?.closest("[data-col]");
-  if (run && line.contains(run)) {
-    if (run.hasAttribute("data-col-end")) return columnOf(run, side, side);
-    if (node.nodeType === node.TEXT_NODE) return Number(run.getAttribute("data-col")) + offset;
+  if (!owner) return null;
+  const run = owner.closest("[data-col]");
+  if (run && (line === run || line.contains(run))) {
+    if (node.nodeType === node.TEXT_NODE && run.contains(node)) {
+      return columnAt(run, side, offsetInRun(run, node, offset));
+    }
+    if (node === run || run.contains(node)) {
+      if (run.tagName === "BR") return columnOf(run, side, side);
+      return columnAt(run, side, side === "start" ? 0 : (run.textContent ?? "").length);
+    }
   }
+  const runs = runsOf(line);
+  if (runs.length === 0) return null;
   const boundary = node.ownerDocument!.createRange();
   boundary.setStart(node, offset);
-  const runs = [...line.querySelectorAll("[data-col]")];
-  if (runs.length === 0) return null;
   if (side === "start") {
     const next = runs.find((item) => boundary.comparePoint(item, 0) >= 0);
     return next ? columnOf(next, side, "start") : columnOf(runs.at(-1)!, side, "end");
@@ -59,9 +117,16 @@ function pointIn(line: Element, node: Node, offset: number, side: Side): number 
 }
 
 function edgeOf(line: Element, side: Side): number {
-  const runs = [...line.querySelectorAll("[data-col]")];
+  const runs = runsOf(line);
   const run = side === "start" ? runs[0] : runs.at(-1);
   return run ? columnOf(run, side, side) : 0;
+}
+
+function lineElementAt(node: Node, root: Element, side: Side, first: Element, last: Element) {
+  const owner = node.nodeType === node.TEXT_NODE ? node.parentElement : (node as Element);
+  const found = owner?.closest(`[${quoteLineAttribute}]`);
+  if (found && root.contains(found)) return found;
+  return side === "start" ? first : last;
 }
 
 export function selectionPoints(
@@ -75,16 +140,17 @@ export function selectionPoints(
   const first = lines[0];
   const last = lines.at(-1);
   if (!first || !last) return null;
-  const point = (line: Element, side: Side): QuotePoint => {
+  const point = (side: Side): QuotePoint => {
     const [node, offset] =
       side === "start"
         ? [range.startContainer, range.startOffset]
         : [range.endContainer, range.endOffset];
-    const inside = line.contains(node) ? pointIn(line, node, offset, side) : null;
+    const line = lineElementAt(node, root, side, first, last);
+    const inside = pointIn(line, node, offset, side);
     return {
       line: Number(line.getAttribute(quoteLineAttribute)),
       col: inside ?? edgeOf(line, side),
     };
   };
-  return { start: point(first, "start"), end: point(last, "end") };
+  return { start: point("start"), end: point("end") };
 }

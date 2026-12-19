@@ -57,10 +57,10 @@ it("AI の発言で、隠したエスケープの記号より後ろの文字を�
       quoteLine={(line) => line}
     />,
   );
-  const after = textNode(container, "* b");
+  const after = textNode(container, " b");
   const range = document.createRange();
-  range.setStart(after, 2);
-  range.setEnd(after, 3);
+  range.setStart(after, 1);
+  range.setEnd(after, 2);
 
   const points = selectionPoints(range, container);
 
@@ -73,7 +73,7 @@ it("AI の発言で、隠したエスケープの記号より後ろの文字を�
   });
 });
 
-it("選んだ範囲の端がリストの印に当たると、印の隣の文字の位置に寄せる", () => {
+it("リストの項目の文字を選ぶと、印の後の文字の桁で引用を作る", () => {
   const texts = ["- 在庫を引き当てる", "- 期限で戻す"];
   const { container } = render(
     <Markdown
@@ -83,10 +83,36 @@ it("選んだ範囲の端がリストの印に当たると、印の隣の文字�
       quoteLine={(line) => line}
     />,
   );
-  const marks = container.querySelectorAll("[data-col-end]");
+  const item = textNode(container, "在庫を引き当てる");
   const range = document.createRange();
-  range.setStart(marks[0], 0);
-  range.setEnd(marks[1], 1);
+  range.setStart(item, 0);
+  range.setEnd(item, "在庫を引き当てる".length);
+
+  const points = selectionPoints(range, container);
+
+  expect(quoteBetween({ lines: conversation(texts), ...points! })).toEqual({
+    kind: "conversation",
+    mode: "char",
+    text: "在庫を引き当てる",
+    start: { seq: 7, line: 0, col: 2 },
+    end: { seq: 7, line: 0, col: 10 },
+  });
+});
+
+it("選んだ範囲の端がリストの項目の外に当たると、項目の文字の端に寄せる", () => {
+  const texts = ["- 在庫を引き当てる", "- 期限で戻す"];
+  const { container } = render(
+    <Markdown
+      text={texts.join("\n")}
+      imageConversation={null}
+      onOpenImages={() => {}}
+      quoteLine={(line) => line}
+    />,
+  );
+  const items = container.querySelectorAll("li");
+  const range = document.createRange();
+  range.setStart(items[0]!, 0);
+  range.setEnd(items[1]!, 0);
 
   const points = selectionPoints(range, container);
 
@@ -138,4 +164,44 @@ it("位置を持つ行を 1 つも含まない範囲では、引用の両端を�
   range.selectNodeContents(textNode(container, "あなた · 1分前"));
 
   expect(selectionPoints(range, container)).toBeNull();
+});
+
+it("文字参照を表示した文字を選ぶと、元の &amp; の範囲で引用を作る", () => {
+  const texts = ["前 &amp; 後"];
+  const { container } = render(
+    <Markdown
+      text={texts[0]}
+      imageConversation={null}
+      onOpenImages={() => {}}
+      quoteLine={(line) => line}
+    />,
+  );
+  const amp = textNode(container, "&");
+  const range = document.createRange();
+  range.setStart(amp, 0);
+  range.setEnd(amp, 1);
+  const points = selectionPoints(range, container);
+  const after = textNode(container, " 後");
+  const afterRange = document.createRange();
+  afterRange.setStart(after, 1);
+  afterRange.setEnd(after, 2);
+  expect({
+    amp: quoteBetween({ lines: conversation(texts), ...points! }),
+    after: quoteBetween({ lines: conversation(texts), ...selectionPoints(afterRange, container)! }),
+  }).toEqual({
+    amp: {
+      kind: "conversation",
+      mode: "char",
+      text: "&amp;",
+      start: { seq: 7, line: 0, col: 2 },
+      end: { seq: 7, line: 0, col: 7 },
+    },
+    after: {
+      kind: "conversation",
+      mode: "char",
+      text: "後",
+      start: { seq: 7, line: 0, col: 8 },
+      end: { seq: 7, line: 0, col: 9 },
+    },
+  });
 });

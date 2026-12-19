@@ -72,7 +72,7 @@ test("（US-049）会話で回答に書かれたパスにカーソルを置い�
   const side = page.getByRole("region", { name: /^docs\/agenda\.md\b.*読み取り専用$/ });
   await expect(side.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
   await expect(
-    side.locator(".cm-line").filter({ hasText: /^1\.在庫の引き当て \(10 分\)$/ }),
+    side.locator(".cm-line").filter({ hasText: /在庫の引き当て \(10 分\)/ }),
   ).toBeInViewport();
   await expect(talk.getByText(answer, { exact: true })).toBeInViewport();
   await expect(page).toHaveURL(new RegExp(`/conversations/${conversation}$`));
@@ -82,7 +82,7 @@ test("（US-049）会話で回答に書かれたパスにカーソルを置い�
   await page.keyboard.press("h");
   await expect(talkBuffer).toBeFocused();
   await expect(
-    side.locator(".cm-line").filter({ hasText: /^1\.在庫の引き当て \(10 分\)$/ }),
+    side.locator(".cm-line").filter({ hasText: /在庫の引き当て \(10 分\)/ }),
   ).toBeInViewport();
   await capture(page, "Ctrl+w h で会話へ戻った画面");
 });

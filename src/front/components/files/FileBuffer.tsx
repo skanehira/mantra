@@ -6,6 +6,7 @@ import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import type { BufferMarks } from "../../buffer/marks";
 import type { ColumnDef, LineInfo } from "../../buffer/line";
 import type { BufferSide } from "../../buffer/theme";
+import type { HtmlBufferOptions } from "../../buffer/Buffer";
 
 export function FileBuffer({
   lines,
@@ -17,6 +18,7 @@ export function FileBuffer({
   display,
   marks,
   ready = true,
+  html,
   onReady,
 }: {
   lines: LineInfo[];
@@ -28,6 +30,7 @@ export function FileBuffer({
   display?: Extension;
   marks?: BufferMarks;
   ready?: boolean;
+  html?: HtmlBufferOptions | false;
   onReady?: (handle: BufferHandle) => void;
 }) {
   const buffer = useRef<BufferHandle | null>(null);
@@ -58,6 +61,7 @@ export function FileBuffer({
       display={display}
       marks={marks}
       ready={ready}
+      html={html}
       onReady={(handle) => {
         buffer.current = handle;
         previous.current = lines;

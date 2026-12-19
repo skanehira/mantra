@@ -54,9 +54,13 @@ export function memoryWindow(initial: string) {
 
 export function createMemoryNavigation(
   initial: string,
-): PhoneNavigation & { browserBack(this: void): void } {
+): PhoneNavigation & { browserBack(this: void): void; browserForward(this: void): void } {
   const browser = memoryWindow(initial);
-  return { ...createHistoryNavigation(browser, "test"), browserBack: () => browser.history.back() };
+  return {
+    ...createHistoryNavigation(browser, "test"),
+    browserBack: () => browser.history.back(),
+    browserForward: () => browser.history.go(1),
+  };
 }
 
 export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapshot {
