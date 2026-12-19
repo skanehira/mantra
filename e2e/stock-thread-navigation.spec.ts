@@ -1,5 +1,8 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { capture } from "./evidence";
+import { expectTailShown, tailState } from "./tail-visibility";
 
 const PAINT_COLORS = ["surface", "raised", "line", "sel", "accent", "search"] as const;
 type PaintColor = (typeof PAINT_COLORS)[number];
@@ -221,4 +224,84 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expect(marks.getByText("✓", { exact: true })).toBeVisible();
   await capture(page, "確定事項を送った会話と終了したスレッドの印");
   expect(errors).toEqual([]);
+});
+
+test("（US-021）PC のスレッドの表示で、カーソルが最後に置ける行にあるあいだは、AI の書きかけや新しい発言が届くたびに末尾について行き、作業中の表示もボタンの段に隠れず見える", async ({
+  page,
+  request,
+}) => {
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(created).toBeOK();
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const project = join(process.env.SUKUNA_E2E_HOME!, "shop-api");
+  const answerGate = join(project, ".thread-answer");
+  const growGate = join(project, ".thread-grow");
+  const cleanup = () => {
+    for (const path of [answerGate, growGate]) {
+      try {
+        unlinkSync(path);
+      } catch {}
+    }
+  };
+  cleanup();
+  let threadId: string | undefined;
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  const enterPrompt = async (label: string, text: string) => {
+    await expect(page.getByRole("textbox", { name: label, exact: true })).toBeFocused();
+    await page.keyboard.insertText(text);
+    await press("Escape", "Enter");
+  };
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    const main = page.getByRole("region", { name: /^会話: / });
+    const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
+    await expect(mainBuffer).toBeFocused();
+    await press("i");
+    await enterPrompt("指示", "ストックの確認を始める");
+    await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
+
+    await press("Shift+KeyG", "Space", "q");
+    await enterPrompt("質問", "スレッドの長い答えを返して");
+    await expect(main.locator(".cm-gutter").getByText("?", { exact: true })).toBeVisible();
+    await press("Space", "s", "a");
+
+    const thread = page.getByRole("region", {
+      name: "スレッド: スレッドの長い答えを返して",
+      exact: true,
+    });
+    const working = thread.getByLabel("作業中の状況");
+    await expect(working).toBeVisible();
+    writeFileSync(answerGate, "");
+    await expect(thread.getByText("返事待ち", { exact: true })).toBeVisible();
+    await thread.getByRole("textbox", { name: "バッファ", exact: true }).focus();
+    await expect.poll(async () => (await tailState(thread))?.text ?? null).toBe("長い回答 60");
+    await expect.poll(async () => (await tailState(thread))?.last ?? false).toBe(true);
+
+    await press("i");
+    await enterPrompt("返信", "末尾への追従を確かめて");
+    await expect(working).toBeVisible();
+    await expect(thread.getByText("書きかけの行", { exact: true }).first()).toBeVisible();
+    await expect(working).toContainText("ツールを実行中");
+    await expectTailShown(thread, working, "8");
+    await capture(page, "長いスレッドの末尾で返信が書きかけられている状態");
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expectTailShown(thread, working, "8");
+    await capture(page, "ウィンドウを小さくしてもスレッドの作業中の表示がボタンの段に隠れない状態");
+
+    writeFileSync(growGate, "");
+    await expectTailShown(thread, working, "最後の行");
+    await capture(page, "新しい発言が届いてもスレッドの末尾について行く状態");
+
+    const stock = await request.get(`/api/conversations/${conversation.id}/stock`);
+    const { items } = (await stock.json()) as { items: { thread?: { id: string } | null }[] };
+    threadId = items.find((item) => item.thread)?.thread?.id;
+  } finally {
+    cleanup();
+    if (threadId) await request.post(`/api/conversations/${threadId}/stop`).catch(() => {});
+  }
 });

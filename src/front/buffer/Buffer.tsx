@@ -84,6 +84,7 @@ import {
   concealedCursorLetter,
 } from "./markdown";
 import { imageResized } from "./image-item";
+import { isTailFollowing } from "./tail-follow";
 import { createHtmlView, domSelectionToDoc, type HtmlView } from "./html-view";
 import { HtmlBufferContent } from "./HtmlBufferContent";
 import type { OpenImages } from "../components/MarkdownBody";
@@ -1191,7 +1192,10 @@ export function Buffer({
         view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) }),
       holdScroll: () => {
         const snapshot = view.scrollSnapshot();
-        return () => view.dispatch({ effects: snapshot });
+        return () => {
+          if (isTailFollowing(view.state, isBusy(view), config.followTail)) return;
+          view.dispatch({ effects: snapshot });
+        };
       },
     };
     const remember = () => {

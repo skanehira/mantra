@@ -1233,10 +1233,12 @@ function threadSnapshot(
     closedAt = null,
     runState = "idle",
     draft = null,
+    lastReadSeq = 0,
   }: {
     closedAt?: number | null;
     runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
     draft?: Snapshot["draft"];
+    lastReadSeq?: number;
   } = {},
 ) {
   return {
@@ -1255,7 +1257,7 @@ function threadSnapshot(
       stopReason: null,
       resetsAt: null,
       lastSeq: 0,
-      lastReadSeq: 0,
+      lastReadSeq,
       lastPosition: null,
       closedAt,
     },
@@ -1275,26 +1277,38 @@ async function openThread(
     closedAt = 100,
     others = [],
     runState = "idle",
+    lastReadSeq = 0,
     questionText = "abcd",
     images = [],
     threadQuote,
     observeOverflow,
+    threadState,
   }: {
     draft?: Snapshot["draft"];
     saved?: unknown[];
     closedAt?: number | null;
     runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
+    lastReadSeq?: number;
     others?: { id: string; title: string; events: Event[] }[];
     questionText?: string;
     images?: string[];
     threadQuote?: StockItem["quote"];
     observeOverflow?: ObserveOverflow;
+    threadState?: {
+      runState: "idle" | "working" | "waiting_answer" | "waiting_permission";
+      lastReadSeq: number;
+    };
   } = {},
 ) {
   const title = "期限についての質問";
   const threads = [{ id: "thread", title, events }, ...others];
   const snapshot = (id: string, title: string) =>
-    threadSnapshot(id, title, { closedAt, runState, draft });
+    threadSnapshot(id, title, {
+      closedAt,
+      runState: threadState?.runState ?? runState,
+      draft,
+      lastReadSeq: threadState?.lastReadSeq ?? lastReadSeq,
+    });
   const stopped: string[] = [];
   const conversations = createConversationApi(async (path, init) => {
     if (path === "/api/conversations/thread/stop" && init?.method === "POST") {
@@ -2441,6 +2455,206 @@ it("後の取り消しが409で拒否されたときは先に成功した件を�
     expect(f.controller.snapshot().notice?.message).toBe("この指示はすでに送っています");
     await f.press("u");
     expect(f.api.restore.mock.calls).toEqual([["a"]]);
+  } finally {
+    f.close();
+  }
+});
+
+const threadTableEvents: Event[] = [
+  {
+    seq: 1,
+    createdAt: 0,
+    type: "user_message",
+    payload: { text: "次の箇所について質問です。\n\n> abcd\n\nabcd", images: [], origin: "stock" },
+  },
+  {
+    seq: 2,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text: "最初の行\n最後の行", parent_tool_use_id: null },
+  },
+  {
+    seq: 3,
+    createdAt: 0,
+    type: "user_message",
+    payload: { text: "追加の指示", images: [], origin: "developer" },
+  },
+  {
+    seq: 4,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text: "回答の1行目\n回答の2行目", parent_tool_use_id: null },
+  },
+];
+
+function selectedThreadLine(thread: HTMLElement): string {
+  const view = lineView(thread);
+  return view.state.doc.lineAt(view.state.selection.main.head).text;
+}
+
+it.each([
+  { state: "作業中", runState: "working", lastReadSeq: 2, expected: "回答の2行目" },
+  { state: "質問待ち", runState: "waiting_answer", lastReadSeq: 2, expected: "回答の2行目" },
+  { state: "許可待ち", runState: "waiting_permission", lastReadSeq: 2, expected: "回答の2行目" },
+  { state: "未読の回答がある", runState: "idle", lastReadSeq: 2, expected: "回答の1行目" },
+  {
+    state: "未読が無く開発者の発言がある",
+    runState: "idle",
+    lastReadSeq: 4,
+    expected: "追加の指示",
+  },
+] as const)(
+  "（US-021）PC でスレッドを開くと、$state のときは表の位置から表示する",
+  async ({ runState, lastReadSeq, expected }) => {
+    const { f, thread } = await openThread(threadTableEvents, {
+      closedAt: null,
+      runState,
+      lastReadSeq,
+    });
+    try {
+      await waitFor(() => expect(lineView(thread).state.doc.lines).toBeGreaterThan(1));
+      expect(selectedThreadLine(thread)).toBe(expected);
+    } finally {
+      f.close();
+    }
+  },
+);
+
+it("（US-021）PC でスレッドを開くと、開発者の発言が複数あるときは最後の発言の最初の行から表示する", async () => {
+  const events: Event[] = [
+    threadTableEvents[0],
+    {
+      seq: 2,
+      createdAt: 0,
+      type: "user_message",
+      payload: { text: "最初の指示", images: [], origin: "developer" },
+    },
+    {
+      seq: 3,
+      createdAt: 0,
+      type: "assistant_text",
+      payload: { text: "最初の回答", parent_tool_use_id: null },
+    },
+    {
+      seq: 4,
+      createdAt: 0,
+      type: "user_message",
+      payload: { text: "最後の指示\n続きの行", images: [], origin: "developer" },
+    },
+    {
+      seq: 5,
+      createdAt: 0,
+      type: "assistant_text",
+      payload: { text: "最後の回答", parent_tool_use_id: null },
+    },
+  ];
+  const { f, thread } = await openThread(events, {
+    closedAt: null,
+    runState: "idle",
+    lastReadSeq: 5,
+  });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.lines).toBeGreaterThan(1));
+    expect(selectedThreadLine(thread)).toBe("最後の指示");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC でスレッドを開き直すと、読み込み終えてから最新の未読の位置に移る", async () => {
+  const state = { runState: "idle" as const, lastReadSeq: 4 };
+  const { f, thread } = await openThread(threadTableEvents, {
+    closedAt: null,
+    threadState: state,
+  });
+  try {
+    await waitFor(() => expect(selectedThreadLine(thread)).toBe("追加の指示"));
+    state.lastReadSeq = 2;
+    await f.press(" ", "l");
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "スレッド: 期限についての質問" })).toBeNull(),
+    );
+    await f.press({ key: "h", ctrlKey: true });
+    const reopened = await screen.findByRole("region", { name: "スレッド: 期限についての質問" });
+    await waitFor(() => expect(selectedThreadLine(reopened)).toBe("回答の1行目"));
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC でスレッドを開くと、未読の回答も開発者の発言も無いときは末尾から表示する", async () => {
+  const events: Event[] = [
+    threadTableEvents[0],
+    {
+      seq: 2,
+      createdAt: 0,
+      type: "assistant_text",
+      payload: { text: "最初の行\n最後の行", parent_tool_use_id: null },
+    },
+  ];
+  const { f, thread } = await openThread(events, {
+    closedAt: null,
+    runState: "idle",
+    lastReadSeq: 2,
+  });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.lines).toBeGreaterThan(1));
+    expect(selectedThreadLine(thread)).toBe("最後の行");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC のスレッドでカーソルが最後に置ける行にあるあいだは書きかけや新しい発言が届くたびに末尾について行き、上へ移すと表示位置を保つ", async () => {
+  const events: Event[] = [
+    threadTableEvents[0],
+    {
+      seq: 2,
+      createdAt: 0,
+      type: "assistant_text",
+      payload: { text: "最初の行\n最後の行", parent_tool_use_id: null },
+    },
+  ];
+  const { f, thread } = await openThread(events, {
+    closedAt: null,
+    runState: "working",
+    lastReadSeq: 2,
+  });
+  try {
+    const session = f.workspace.threadSession("thread")!;
+    await waitFor(() => expect(selectedThreadLine(thread)).toBe("最後の行"));
+    await act(async () => {
+      session.receive({
+        topic: "conversation:thread",
+        seq: 2,
+        type: "delta",
+        payload: { text: "書きかけ" },
+      });
+    });
+    await nextFrame();
+    expect(selectedThreadLine(thread)).toBe("書きかけ");
+    await act(async () => {
+      session.receiveEvent({
+        seq: 3,
+        createdAt: 3,
+        type: "assistant_text",
+        payload: { text: "新しい発言", parent_tool_use_id: null },
+      });
+    });
+    await nextFrame();
+    expect(selectedThreadLine(thread)).toBe("新しい発言");
+    act(() => f.controller.place("right", 1, 0));
+    expect(selectedThreadLine(thread)).toBe("最初の行");
+    await act(async () => {
+      session.receiveEvent({
+        seq: 4,
+        createdAt: 4,
+        type: "assistant_text",
+        payload: { text: "次の発言", parent_tool_use_id: null },
+      });
+    });
+    await nextFrame();
+    expect(selectedThreadLine(thread)).toBe("最初の行");
   } finally {
     f.close();
   }

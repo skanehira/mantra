@@ -1,4 +1,11 @@
-import { useCallback, useEffectEvent, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 表示中のスレッドだけを購読し、スレッド用のキーと入力欄とウィンドウの外のボタンを登録する
 import { useEffect } from "react";
 import useSWR from "swr";
@@ -92,11 +99,14 @@ export function ThreadWindow({
       throw new ConversationApiError(404, "not_found", "この会話のスレッドが見つかりません");
     return target.id;
   };
+  const [loaded, setLoaded] = useState(false);
   const { data, error, mutate } = useSWR(["stock-thread", session, stock.id], loadThread, {
     shouldRetryOnError: false,
     revalidateOnMount: true,
+    dedupingInterval: 0,
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
+    onSuccess: () => setLoaded(true),
   });
   const active = useRef(false);
   const observedThread = useRef(false);
@@ -108,7 +118,11 @@ export function ThreadWindow({
     ![408, 425, 429].includes(error.status);
   const target = snapshot.data?.conversation;
   const ready =
-    data === id && target?.kind === "thread" && target.parentConversationId === stock.id && !denied;
+    loaded &&
+    data === id &&
+    target?.kind === "thread" &&
+    target.parentConversationId === stock.id &&
+    !denied;
   const focused = () => {
     const view = controller.right.current;
     return view && isThreadRight(view) && view.target === id && view.parent === stock.id;
@@ -406,6 +420,8 @@ export function ThreadWindow({
                 ),
             }}
             display={conversationDisplay(id)}
+            followTail
+            restorePosition={false}
             working={{ session, source: workingSource(session, motion) }}
             onReady={(handle) => session.bind(handle)}
             key={before.length}

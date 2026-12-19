@@ -59,13 +59,13 @@ import { bandOf } from "./band";
 import { imageRun, columnSpans, columnWidth, type ColumnDef, type LineInfo } from "./line";
 import { menuRun } from "./menu";
 import { isBody } from "./decorate";
-import { canPlaceCursor } from "./no-cursor";
 import { flashField } from "./flash";
 import { recordSize, type ImageBase } from "../lib/files/markdown-images";
 import type { QuoteCardPart } from "./line";
 import { stockLocation } from "../../shared/stock-message";
 import { strongestSymbol } from "../lib/stock/marks";
 import type { BufferMarks } from "./marks";
+import { isTailFollowing, lastPlaceableLine } from "./tail-follow";
 
 export type HtmlBufferContentProps = {
   view: HtmlView;
@@ -866,6 +866,7 @@ function MarkdownGroup({
   flashLines,
   markOf,
   query,
+  tailFollowing,
   onImageSettled,
 }: {
   view: HtmlView;
@@ -892,6 +893,7 @@ function MarkdownGroup({
   flashLines?: ReadonlySet<number>;
   markOf?: (line: number) => string | undefined;
   query?: string | null;
+  tailFollowing?: boolean;
   onImageSettled?: () => void;
 }) {
   const layout = state.field(foldField);
@@ -1014,6 +1016,7 @@ function MarkdownGroup({
           imageActivation={imageActivation}
           windowHeight={windowHeight}
           diagramFrame={diagramFrame}
+          tailFollowing={tailFollowing}
           onImageSettled={onImageSettled}
           className={bandClasses.join(" ")}
         />
@@ -1110,36 +1113,32 @@ export function HtmlBufferContent({
   const anchorRef = useRef<HtmlAnchor | null>(null);
   const bodyHeightRef = useRef<number | null>(null);
   const followingRef = useRef(false);
+  const isTailing = useCallback(() => {
+    const vimNow = view.cm?.state.vim;
+    const busy = Boolean(vimNow && (vimNow.visualMode || vimNow.insertMode || vimNow.status));
+    return isTailFollowing(view.state, busy, followTail);
+  }, [view, followTail]);
+  const revealTail = useCallback(() => {
+    const root = view.contentDOM;
+    const scroll = view.scrollDOM;
+    const body = root.querySelector<HTMLElement>(".html-buffer-body");
+    const last = body?.lastElementChild as HTMLElement | null;
+    const bottom = last?.getBoundingClientRect().bottom ?? 0;
+    const overflow = bottom - scroll.getBoundingClientRect().bottom;
+    if (overflow > 0) scroll.scrollTop += overflow;
+    else if (!scrollPastEnd && scroll.scrollHeight > scroll.clientHeight)
+      scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight;
+    const anchor = captureHtmlAnchor(root, scroll);
+    if (anchor) anchorRef.current = anchor;
+  }, [view, scrollPastEnd]);
   const applyHeightChange = useCallback(
     (allowTail: boolean) => {
-      const root = view.contentDOM;
-      const scroll = view.scrollDOM;
-      const stateNow = view.state;
-      const linesNow = stateNow.field(bufferField).lines;
-      const layoutNow = stateNow.field(foldField, false);
-      const selectionNow = stateNow.selection.main;
-      const vimNow = view.cm?.state.vim;
-      const busy = Boolean(vimNow && (vimNow.visualMode || vimNow.insertMode || vimNow.status));
-      let lastLine = linesNow.length - 1;
-      while (
-        lastLine > 0 &&
-        (layoutNow?.hidden.has(lastLine) || !canPlaceCursor(linesNow[lastLine]))
-      )
-        lastLine--;
-      const cursor = stateNow.doc.lineAt(selectionNow.head).number - 1;
-      const tailing = allowTail && followTail && !busy && selectionNow.empty && cursor === lastLine;
-      if (tailing) {
-        const body = root.querySelector<HTMLElement>(".html-buffer-body");
-        const last = body?.lastElementChild as HTMLElement | null;
-        const bottom = last?.getBoundingClientRect().bottom ?? 0;
-        const overflow = bottom - scroll.getBoundingClientRect().bottom;
-        if (overflow > 0) scroll.scrollTop += overflow;
-        else if (scroll.scrollHeight > scroll.clientHeight)
-          scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight;
-        const anchor = captureHtmlAnchor(root, scroll);
-        if (anchor) anchorRef.current = anchor;
+      if (allowTail && isTailing()) {
+        revealTail();
         return;
       }
+      const root = view.contentDOM;
+      const scroll = view.scrollDOM;
       const anchor = anchorRef.current;
       if (!anchor) return;
       const element = restoreHtmlElement(root, anchor);
@@ -1150,7 +1149,7 @@ export function HtmlBufferContent({
       if (delta !== 0) scroll.scrollTop += delta;
       anchorRef.current = { ...anchor, element, top: anchor.top };
     },
-    [view, followTail],
+    [view, isTailing, revealTail],
   );
   const handleImageSettled = useCallback(() => applyHeightChange(true), [applyHeightChange]);
   useLayoutEffect(() => {
@@ -1160,14 +1159,14 @@ export function HtmlBufferContent({
     const height = body ? body.getBoundingClientRect().height : root.scrollHeight;
     const initial = bodyHeightRef.current === null;
     const changed = !initial && Math.abs(bodyHeightRef.current! - height) > 0.5;
-    if (changed) applyHeightChange(false);
+    if (changed) applyHeightChange(true);
     bodyHeightRef.current = height;
     followingRef.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48;
     if (changed || initial) {
       const anchor = captureHtmlAnchor(root, scroll);
       if (anchor) anchorRef.current = anchor;
     }
-  }, [view, version, applyHeightChange]);
+  }, [view, version, working, applyHeightChange]);
   useLayoutEffect(() => {
     const scroll = view.scrollDOM;
     const update = () => {
@@ -1232,15 +1231,28 @@ export function HtmlBufferContent({
       view.contentDOM.style.paddingBottom = scrollPastEnd
         ? `${Math.max(0, height - view.defaultLineHeight)}px`
         : "";
+      if (isTailing()) revealTail();
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [view, windowHeight, scrollPastEnd]);
+  }, [view, windowHeight, scrollPastEnd, isTailing, revealTail]);
+  const previousViewportHeight = useRef<number | undefined>(viewportHeight);
+  useLayoutEffect(() => {
+    if (previousViewportHeight.current === viewportHeight) return;
+    previousViewportHeight.current = viewportHeight;
+    if (isTailing()) revealTail();
+  }, [viewportHeight, isTailing, revealTail]);
   const effectiveWindowHeight = windowHeight ?? viewportHeight;
   const cursorLine = state.doc.lineAt(cursorPos);
   const cursorIndex = cursorLine.number - 1;
+  const tailing =
+    followTail &&
+    !(vimState && (vimState.visualMode || vimState.insertMode || vimState.status)) &&
+    selection.main.empty &&
+    lines.length > 0 &&
+    cursorIndex === lastPlaceableLine(lines, layout?.hidden);
   const selectionRanges = useMemo(
     () =>
       selection.ranges
@@ -1369,6 +1381,10 @@ export function HtmlBufferContent({
   }, [view, version, cursorIndex, selectionRanges.length, layout]);
   const scrollToTarget = useCallback(
     (pos: number, y: "nearest" | "start") => {
+      if (y === "nearest" && isTailing()) {
+        revealTail();
+        return;
+      }
       if (scrollHtmlViewTo(view, pos, y)) return;
       const reader = Array.from(
         view.contentDOM.querySelectorAll<HTMLElement>("[data-markdown-reader]"),
@@ -1389,7 +1405,7 @@ export function HtmlBufferContent({
       };
       requestAnimationFrame(retry);
     },
-    [view],
+    [view, isTailing, revealTail],
   );
   useLayoutEffect(() => {
     view.setScrollHandler(scrollToTarget);
@@ -1518,6 +1534,7 @@ export function HtmlBufferContent({
             revealed={revealed}
             onLink={onLink}
             markOf={markOf}
+            tailFollowing={tailing}
             onImageSettled={handleImageSettled}
           />,
         );
