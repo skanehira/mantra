@@ -1,3 +1,4 @@
+import { browserPromptShell } from "../buffer/prompt-shell-client";
 import { ulid } from "ulid";
 import type { WorkspaceDisplay, WorkspaceStore } from "./workspaces/store";
 import { BufferController } from "../buffer/controller";
@@ -34,7 +35,7 @@ export function watchWorkspaceHistory(
   return { open, stop: () => browser.removeEventListener("popstate", pop) };
 }
 export function createBrowserController(
-  browser: Window,
+  browser: Window & { WebSocket: typeof WebSocket },
   open: (route: Route) => void,
   workspace?: {
     id: string;
@@ -90,6 +91,7 @@ export function createBrowserController(
     overList || !!workspace?.initial?.pushHistory,
   );
   const controller = new BufferController({
+    promptShell: browserPromptShell(browser),
     positions,
     rightViews,
     url: `${browser.location.pathname}${browser.location.search}`,

@@ -1,3 +1,4 @@
+import { fakePromptShell, insertOutput } from "../../buffer/prompt-shell.test-support";
 import { findConflicts } from "../../buffer/keymap/conflicts";
 import { helpLines } from "../../buffer/help-lines";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -2636,6 +2637,47 @@ it("（US-096）PC の質問の入力欄で画像を貼ると縮小が番号付�
   }
 });
 
+it("2 枚目が先に読み込まれても貼った順と選択を保ち、d で 2 枚目だけを外して保存できる", async () => {
+  const first = deferred<{ image: { id: string } }>();
+  const second = deferred<{ image: { id: string } }>();
+  const conversations = imageUploads().api;
+  conversations.upload = (_, file) => (file.name === "a.png" ? first.promise : second.promise);
+  const f = await fixture(conversationLines, "conversation", [], conversations);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await pasteImages(await promptView("質問"), "a.png", "b.png");
+    await f.press("Escape", { key: "w", ctrlKey: true }, "j");
+    await act(async () => {
+      second.resolve({ image: { id: "b" } });
+    });
+    const selected = screen.getByRole("option", { name: "画像 2", selected: true });
+    expect(within(selected).getByRole("img")).toHaveAttribute(
+      "src",
+      "/api/conversations/c/images/b",
+    );
+    await f.press("d");
+    await act(async () => {
+      first.resolve({ image: { id: "a" } });
+    });
+    await f.press({ key: "w", ctrlKey: true }, "k", "Enter");
+    expect(f.api.add).toHaveBeenCalledExactlyOnceWith("c", {
+      kind: "question",
+      text: "",
+      quote: {
+        kind: "conversation",
+        mode: "line",
+        text: "abcd",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 4 },
+      },
+      images: ["a"],
+    });
+  } finally {
+    f.close();
+  }
+});
+
 it("（US-096）質問と指示の入力欄で文と画像があるまま Esc で閉じ、同じ箇所で開き直すと文と画像が出る", async () => {
   const f = await fixture(conversationLines, "conversation", [], imageUploads().api);
   try {
@@ -2768,6 +2810,125 @@ it("（US-096）スレッドの見出しに質問の画像を縮小で並べ、�
     expect(within(buttons[0]).getByText("画像が見つかりません", { exact: true })).toBeVisible();
     expect(buttons[0].querySelector("img")).toBeNull();
     expect(within(buttons[1]).queryByText("画像が見つかりません", { exact: true })).toBeNull();
+  } finally {
+    f.close();
+  }
+});
+
+it("ファイルから開いた質問では送り先の会話で実行し、引用と別に結果を保存する", async () => {
+  const f = await fixture(fileLines, "file", [], conversationsWithCompletion(), [], (id) => ({
+    id,
+    projectId: "p",
+    cwd: "/tmp/shop",
+    title: "予約",
+  }));
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    await promptView("質問");
+    await insertOutput(
+      f.controller,
+      { projectId: "p", conversationId: "c", worktreeId: null },
+      "定義はどこ？",
+    );
+    await act(() => f.controller.submitPrompt(f.controller.promptText()));
+    expect(f.api.add.mock.calls.map(([id, body]) => [id, body.text, body.quote.text])).toEqual([
+      ["c", "定義はどこ？", fileLines[0].text],
+    ]);
+  } finally {
+    f.close();
+  }
+});
+it("返信と確定事項は親の会話ではなくスレッドの場所で実行する", async () => {
+  const { f, thread } = await openThread(proposalEvents, { closedAt: null });
+  try {
+    const target = { projectId: "p", conversationId: "thread", worktreeId: null };
+    await f.press("i");
+    const reply = await promptView("返信");
+    await insertOutput(f.controller, target, "返信内容");
+    expect(reply.state.doc.toString()).toBe("返信内容");
+    write(reply, "");
+    await f.press("Escape", "Escape");
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
+    await waitFor(() => expect(f.controller.snapshot().confirmation).not.toBeNull());
+    act(() => {
+      f.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
+    });
+    const finish = await promptView("確定事項");
+    write(finish, "");
+    await insertOutput(f.controller, target, "期限は30分");
+    await act(() => f.controller.submitPrompt(f.controller.promptText()));
+    expect(f.api.finish.mock.calls).toEqual([["thread", "期限は30分"]]);
+  } finally {
+    f.close();
+  }
+});
+
+it("編集中のストックは別件の更新で確認を保ち、同じ件の更新で本文と保存の基準を入れ替える", async () => {
+  const item = { ...stockSeed("q1", "前\n", 0), kind: "question" as const };
+  const f = await fixture(conversationLines, "conversation", [item]);
+  try {
+    const store = f.workspace.session("c");
+    act(() => store.compose(item.kind, "予約", item.quote, item, "p"));
+    const shell = fakePromptShell(f.controller, {
+      projectId: "p",
+      conversationId: "c",
+      worktreeId: null,
+    });
+    await shell.start();
+    shell.opened();
+    shell.output("\x1b]133;C\x07結果\x1b]133;D\x07");
+    await f.update([item, stockSeed("i1", "追加", 1)]);
+    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("結果");
+    await f.update([{ ...item, text: "更新\n", images: ["追加画像"] }]);
+    expect([
+      f.controller.snapshot().mode,
+      f.controller.promptText(),
+      f.controller.snapshot().prompt?.pastedImages?.map((image) => image.id),
+    ]).toEqual(["INSERT", "更新\n", ["追加画像"]]);
+    act(() => f.controller.closePrompt());
+    expect(f.api.edit.mock.calls).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+it("編集中のストックが消えたら手元の文を残して切断し、決定でも閉じても保存しない", async () => {
+  const item = stockSeed("i1", "前", 0);
+  const f = await fixture(conversationLines, "conversation", [item]);
+  try {
+    act(() => f.workspace.session("c").compose(item.kind, "予約", item.quote, item, "p"));
+    write(await promptView("指示"), "手元の文\n");
+    const shell = fakePromptShell(f.controller, {
+      projectId: "p",
+      conversationId: "c",
+      worktreeId: null,
+    });
+    await shell.start();
+    await f.update([]);
+    expect([
+      f.controller.promptText(),
+      f.controller.snapshot().mode,
+      shell.disconnect.mock.calls,
+      f.controller.snapshot().notice?.message,
+    ]).toEqual(["手元の文\n", "INSERT", [[]], "この指示はストックから削除されました"]);
+    await f.submit(f.controller.promptText());
+    act(() => f.controller.closePrompt());
+    expect(f.api.edit.mock.calls).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
+it("通常のストック編集で外した画像を戻さず、別の端末で加えた画像も残して新しい本文と保存する", async () => {
+  const item = { ...stockSeed("i1", "前", 0), images: ["removed", "kept"] };
+  const f = await fixture(conversationLines, "conversation", [item]);
+  try {
+    act(() => f.workspace.session("c").compose(item.kind, "予約", item.quote, item, "p"));
+    act(() => f.controller.snapshot().prompt?.removeImage?.("removed"));
+    await f.update([{ ...item, text: "更新", images: ["removed", "kept", "remote"] }]);
+    expect(f.controller.promptText()).toBe("更新");
+    await f.submit(f.controller.promptText());
+    expect(f.api.edit.mock.calls).toEqual([["i1", "更新", ["kept", "remote"]]]);
   } finally {
     f.close();
   }

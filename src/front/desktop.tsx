@@ -483,9 +483,7 @@ function startDesktop(
     controller,
     api: worktreeApi,
     conversations: conversationApi,
-    stock: stockApi,
-    completion: conversations.completion,
-    id: ulid,
+    stockSession: conversations.stockSession!,
   });
   const treeTerminals = { open: worktrees.openFromTree, end: worktreeApi.endTerminal };
   const stopTreeActions = registerTreeActions(controller, inbox, rowActions, treeTerminals);

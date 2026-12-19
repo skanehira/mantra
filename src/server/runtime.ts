@@ -25,8 +25,13 @@ import { resolveDirectories } from "../shared/env";
 import { dictionaryCandidates } from "./modules/ime/adapter/dictionary";
 import type { ImeDependencies } from "./modules/ime/adapter/routes";
 import { createPtySessions, type PtySessions } from "./modules/workspace/adapter/pty-session";
-import { createWorktreeDependencies } from "./modules/workspace/adapter/worktree-dependencies";
+import {
+  createWorktreeDependencies,
+  createTerminalDependencies,
+} from "./modules/workspace/adapter/worktree-dependencies";
 import type { WorktreeGitPort } from "./modules/workspace/domain/worktree-ports";
+import { connectPromptShell } from "./modules/workspace/adapter/prompt-shell-ws";
+import type { TerminalDependencies } from "./modules/workspace/domain/terminal-ports";
 import { connectTerminal } from "./modules/workspace/adapter/terminal-ws";
 
 export type UpgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
@@ -53,6 +58,7 @@ function rejectUpgrade(socket: Duplex, status: 401 | 404, message: string): void
 
 export function createUpgradeHandler(options: {
   terminals: Pick<PtySessions, "find">;
+  promptShell?: TerminalDependencies;
   hostnames?: ReadonlySet<string>;
   connectHub?: (client: WebSocket) => void;
   // ほかに upgrade を受け取るリスナー (開発時の Vite の HMR) がいないときに true にする。
@@ -73,7 +79,8 @@ export function createUpgradeHandler(options: {
     // Vite の HMR も同じ httpServer の upgrade を受ける。対象外のパスは別のリスナーに任せる。
     const connectHub = path === WS_PATH ? options.connectHub : undefined;
     const isTerminal = path.startsWith(TERMINAL_PREFIX);
-    if (!connectHub && !isTerminal) {
+    const promptShell = path === "/ws/prompt-shell" ? options.promptShell : undefined;
+    if (!connectHub && !isTerminal && !promptShell) {
       if (options.closeUnhandled) socket.destroy();
       return;
     }
@@ -90,6 +97,12 @@ export function createUpgradeHandler(options: {
         origin !== new URL(`${protocol}://${request.headers.host}`).origin
       ) {
         rejectUpgrade(socket, 401, "アプリを開いた画面から接続してください。");
+        return;
+      }
+      if (promptShell) {
+        wss.handleUpgrade(request, socket, head, (client) =>
+          connectPromptShell(client, promptShell),
+        );
         return;
       }
       if (connectHub) {
@@ -109,6 +122,7 @@ export function createUpgradeHandler(options: {
 }
 
 const terminalSessions = createPtySessions({
+  log: (entry) => log(entry),
   changed: (projectId) => hub?.inbox([], projectId === null ? [] : [projectId], false),
 });
 export function getPtySessions(): PtySessions {
@@ -154,6 +168,7 @@ export function createRuntimeUpgradeHandler({
 }: UpgradeDependencies & { closeUnhandled?: boolean } = {}): UpgradeHandler {
   return createUpgradeHandler({
     terminals: terminalSessions,
+    promptShell: createTerminalDependencies(getDatabase, terminalSessions),
     hostnames,
     connectHub: (client) => connectWsHub(client, getHub()),
     closeUnhandled,

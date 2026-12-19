@@ -270,6 +270,37 @@ export function helpLines(
       });
     }
   }
+  const bang = entries.filter(({ keys, to }) => keys === "!" && to && "action" in to);
+  const unavailable = bang.some(
+    ({ context, to }) =>
+      context === "prompt" ||
+      (context === "prompt-ime" && to && "action" in to && to.action === "prompt.ime.toggle"),
+  );
+  const hint = unavailable
+    ? "! はほかの操作に割り当てられているためコマンドを開けません"
+    : bang.some(({ context }) => context === "prompt-completion")
+      ? "! コマンド (補完の候補が出ていないとき)"
+      : "! コマンド";
+  const back =
+    entries
+      .filter(
+        (entry) =>
+          entry.context === "terminal" &&
+          entry.to &&
+          "action" in entry.to &&
+          entry.to.action === "terminal.normal",
+      )
+      .map((entry) => displayKeys(entry.keys))
+      .join(" / ") || "Ctrl+Shift+Enter";
+  lines.push({
+    kind: "text",
+    text:
+      "入力欄の空行 (Insert・日本語入力オフ)  " +
+      hint +
+      "　" +
+      back +
+      " 本文に戻る・出力を選ぶ　Enter 本文に挿入　Esc 結果を破棄",
+  });
   lines.push({ kind: "heading", text: "コマンド" });
   const allCommands = Array.isArray(commands) ? commands : commands.all();
   for (const command of allCommands) {

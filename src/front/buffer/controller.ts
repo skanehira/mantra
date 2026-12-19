@@ -50,6 +50,7 @@ export function windowId(side: string): string {
 
 export type PastedImage = { id: string; url: string; loading?: true };
 export type PromptSpec = {
+  shell?: import("./prompt-shell").ShellSpec;
   label: string;
   registration?: () => ReactNode;
   target: string;
@@ -58,7 +59,10 @@ export type PromptSpec = {
   allowEmpty?: boolean;
   emptyMessage?: string;
   scope?: string;
-  draftBinding?: { kind: "message" } | { kind: "queue"; itemId: string };
+  draftBinding?:
+    | { kind: "message" }
+    | { kind: "finish"; currentText(): string }
+    | { kind: "queue"; itemId: string };
   completion?: CompletionSpec;
   singleLine?: boolean;
   unsent?: string;
@@ -206,6 +210,7 @@ export const linkViews = [
   "side-markdown-file",
 ];
 export type ControllerOptions = {
+  promptShell?: import("./prompt-shell-client").ShellPort;
   resumeField?: FieldDraft & { interaction: number };
   workspace?: { name: string; picker: ReactNode; register: () => void; moveButton?: ReactNode };
   positions?: PositionStore;
@@ -342,6 +347,7 @@ export class BufferController {
     this.numberedLines = undefined;
     this.state = { ...this.state, prefix: "", prefixChoices: [], number: "" };
     this.windows.forEach(({ handle }) => handle.items?.clearPending?.());
+    this.shell?.normal?.target.clearPending?.();
     this.inputResets.forEach((reset) => reset());
   }
   private keymapListeners = new Set<() => void>();
@@ -382,6 +388,22 @@ export class BufferController {
   private promptOrigin = "main";
   private rightUnavailable = false;
   private promptDraft = "";
+  private shell?: {
+    focus(): void;
+    discard(): void;
+    normal?: Pick<import("./terminal").TerminalNormal, "visual" | "target">;
+  };
+  registerPromptShell(shell: NonNullable<BufferController["shell"]>) {
+    this.shell = shell;
+    return () => {
+      if (this.shell !== shell) return;
+      this.shell = undefined;
+      if (shell.normal) {
+        this.itemSearch = null;
+        this.update({ command: null, number: "", prefix: "" });
+      }
+    };
+  }
   private opening = 0;
   private readonly leaving = new Set<() => void>();
   private interaction = 0;
@@ -890,6 +912,7 @@ export class BufferController {
       if (entry.context !== context || entry.to === null || !entry.keys.startsWith(keys))
         return false;
       if ("keys" in entry.to) return true;
+      if (this.shell?.normal && (context === "normal" || context === "visual")) return false;
       const kinds = lines(entry);
       if (kinds && (lineKind === undefined || !kinds.includes(lineKind))) return false;
       return this.canRun(entry.to.action, view, prompt);
@@ -1088,6 +1111,7 @@ export class BufferController {
     if (active?.view === view) active.cancelVimSearch?.();
   }
   focus(side: string, insert = false): void {
+    if (this.shell) return this.shell.focus();
     if (side === "prompt") {
       if (!this.state.prompt) return;
       this.leavePromptImages();
@@ -1102,6 +1126,7 @@ export class BufferController {
     this.update({ active: side });
   }
   private enterPromptImages(): void {
+    if (this.shell) return;
     const images = this.state.prompt?.pastedImages ?? [];
     if (!images.length) return;
     this.update({ promptImage: images[images.length - 1].id, mode: "IMAGE", prefix: "" });
@@ -1596,14 +1621,17 @@ export class BufferController {
     }
     return handled;
   }
+  private searchTarget(side: string) {
+    return side === "prompt" ? this.shell?.normal?.target : this.window(side)?.items;
+  }
   openItemSearch(side: string, direction: 1 | -1): void {
     this.startCommand(direction === 1 ? "/" : "?");
-    this.itemSearch = { side, direction, owner: this.window(side)?.items };
+    this.itemSearch = { side, direction, owner: this.searchTarget(side) };
     if (this.commandText) this.commandInput(this.commandText);
   }
   private currentItemSearch() {
     const search = this.itemSearch;
-    return search?.owner && search.owner === this.window(search.side)?.items ? search : null;
+    return search?.owner && search.owner === this.searchTarget(search.side) ? search : null;
   }
   searchingItems(side: string): boolean {
     return this.currentItemSearch()?.side === side;
@@ -1728,7 +1756,11 @@ export class BufferController {
     const item = this.currentItemSearch();
     this.itemSearch = null;
     item?.owner?.endSearch();
-    this.update({ command: null, mode: "NORMAL" });
+    const visual = this.shell?.normal?.visual;
+    this.update({
+      command: null,
+      mode: visual === "line" ? "VISUAL LINE" : visual ? "VISUAL" : "NORMAL",
+    });
     this.restoreInputFocus(this.origin);
   }
   async command(input: string): Promise<void> {
@@ -1898,11 +1930,29 @@ export class BufferController {
       if (this.promptUpdate === update) this.promptUpdate = null;
     };
   }
-  replacePromptText(text: string): void {
+  hasPromptShell(): boolean {
+    return this.shell !== undefined;
+  }
+  syncPromptSource(previous: string, next: string, preserve = false): void {
+    if (previous === next || this.promptDraft === next) return;
+    if (!preserve && this.promptDraft === previous) this.replacePromptText(next);
+    else this.shell?.discard();
+  }
+  refreshFinishText(): boolean {
+    const binding = this.state.prompt?.draftBinding;
+    if (binding?.kind !== "finish") return false;
+    const text = binding.currentText();
+    if (text === this.promptDraft) return false;
+    this.replacePromptText(text, true);
+    return true;
+  }
+  replacePromptText(text: string, cursorToEnd = false): void {
+    if (this.promptDraft !== text) this.shell?.discard();
     this.promptDraft = text;
-    this.promptUpdate?.(text);
+    this.promptUpdate?.(text, cursorToEnd);
   }
   showPromptItem(patch: Partial<PromptSpec>, text: string): void {
+    this.shell?.discard();
     if (!this.state.prompt) return;
     if (this.state.promptImage !== null) this.focus("prompt");
     this.update({ prompt: { ...this.state.prompt, ...patch } });
@@ -1927,6 +1977,21 @@ export class BufferController {
   patchPrompt(patch: Partial<PromptSpec>): void {
     const prompt = this.state.prompt;
     if (!prompt) return;
+    const target = prompt.shell?.target;
+    if (
+      this.shell &&
+      (("shell" in patch &&
+        (patch.shell?.target.projectId !== target?.projectId ||
+          patch.shell?.target.conversationId !== target?.conversationId ||
+          patch.shell?.target.worktreeId !== target?.worktreeId)) ||
+        ("draftBinding" in patch &&
+          (patch.draftBinding?.kind !== prompt.draftBinding?.kind ||
+            (patch.draftBinding?.kind === "queue" &&
+              prompt.draftBinding?.kind === "queue" &&
+              patch.draftBinding.itemId !== prompt.draftBinding.itemId))) ||
+        ("scope" in patch && patch.scope !== prompt.scope))
+    )
+      this.shell.discard();
     if (patch.label !== undefined && patch.label !== prompt.label) this.promptLabel?.();
     const selected = this.state.promptImage;
     const images = patch.pastedImages;
@@ -1950,6 +2015,7 @@ export class BufferController {
     if (this.state.prompt?.registration) this.update({});
   }
   openPrompt(spec: PromptSpec): void {
+    if (this.shell) return this.shell.focus();
     if (spec.registration) this.dismissConfirmation();
     this.promptFlush?.();
     const origin = this.state.active === "prompt" ? this.promptOrigin : this.state.active;
@@ -1974,6 +2040,7 @@ export class BufferController {
     };
   }
   closePrompt(given?: string, origin?: { side: string; id?: string }): void {
+    this.shell?.discard();
     const spec = this.state.prompt;
     if (!spec) return;
     const before = this.promptDraft;
@@ -1985,6 +2052,7 @@ export class BufferController {
     this.restoreInputFocus(origin?.side ?? this.promptOrigin);
   }
   async submitPrompt(text: string, interrupt = false): Promise<boolean> {
+    if (this.shell) return false;
     const spec = this.state.prompt;
     const promptId = this.state.promptId;
     if (!spec) return false;
@@ -2007,6 +2075,7 @@ export class BufferController {
     }
   }
   async movePrompt(direction: "prev" | "next", text = this.promptDraft): Promise<void> {
+    if (this.shell) return;
     try {
       await this.state.prompt?.[direction]?.(text);
     } catch (error) {
@@ -2131,6 +2200,7 @@ export class BufferController {
     };
   }
   beginNavigation(): void {
+    this.shell?.discard();
     if (this.heldOrigin) this.discardHeldKeys();
     this.leaving.forEach((listener) => listener());
   }

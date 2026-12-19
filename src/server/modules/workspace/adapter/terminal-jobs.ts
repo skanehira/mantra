@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { statSync, type BigIntStats } from "node:fs";
+import { statSync, writeFileSync, type BigIntStats } from "node:fs";
 import { constants } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -151,10 +151,24 @@ function openedDirectoryMatches(cwd: string, key: string): boolean {
   }
 }
 
+export async function waitForInputMode(pty: Pick<IPty, "pid">, active: () => boolean) {
+  const tty = "ptsName" in pty ? pty.ptsName : undefined;
+  if (typeof tty !== "string" || !/^\/dev\/(?:ttys[0-9a-z]+|pts\/\d+)$/.test(tty)) return false;
+  const args = [process.platform === "darwin" ? "-f" : "-F", tty, "-a"];
+  const deadline = performance.now() + 5000;
+  while (active() && performance.now() < deadline) {
+    const { stdout } = await ps("/bin/stty", args, { encoding: "utf8", timeout: 1000 });
+    if (/(?:^|\s)-icanon(?:\s|;|$)/.test(stdout)) return true;
+    await sleep(30);
+  }
+  return false;
+}
+
 export async function superviseTerminal(
   shell: string,
   cwd: string,
   directoryKey: string,
+  started?: string,
 ): Promise<void> {
   const pid = process.pid;
   const ptsName =
@@ -185,6 +199,7 @@ export async function superviseTerminal(
       stdio: "inherit",
       env: { ...process.env, PWD: cwd },
     });
+    if (started) child.once("spawn", () => writeFileSync(started, "1", { mode: 0o600 }));
     child.once("exit", (code, signal) => resolve({ code, signal }));
     child.once("error", () => {
       if (!openedDirectoryMatches(cwd, directoryKey)) {

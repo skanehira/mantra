@@ -14,11 +14,33 @@ SUKUNA_AGENT="fake"
 SUKUNA_AGENT_SCRIPT="$E2E_HOME/agent.json"
 SUKUNA_GH="$E2E_HOME/gh.json"
 CLAUDE_CONFIG_DIR="$E2E_HOME/claude-config"
-SHELL="$E2E_HOME/terminal-shell"
-cat > "$SHELL" <<'TERMINAL_SHELL'
+if [[ "${SUKUNA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
+  [[ -x /bin/zsh ]] || { echo "/bin/zsh がありません" >&2; exit 1; }
+  export ZDOTDIR="$E2E_HOME"
+  SHELL="$E2E_HOME/zsh"
+  cat > "$SHELL" <<'ZSH'
+#!/bin/sh
+export HOME="$(dirname "$0")"
+exec /bin/zsh "$@"
+ZSH
+  cat > "$E2E_HOME/.zshrc" <<'ZSHRC'
+PS1='%# '
+autoload -Uz compinit
+compinit -D
+alias show=cat
+precmd() { printf '[%d] ' "$?"; }
+precmd_functions=(show_context)
+show_context() { printf 'shop '; }
+setopt LOCAL_OPTIONS
+unsetopt RCS
+ZSHRC
+else
+  SHELL="$E2E_HOME/terminal-shell"
+  cat > "$SHELL" <<'TERMINAL_SHELL'
 #!/bin/sh
 exec /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color /bin/sh -i
 TERMINAL_SHELL
+fi
 chmod 700 "$SHELL"
 export SHELL
 vite_plus_data="$HOME/.local/share"

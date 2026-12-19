@@ -1,5 +1,9 @@
 import type { Result } from "neverthrow";
-import type { OpenTerminalInput, TerminalOpened } from "../../../../shared/api/terminal";
+import type {
+  OpenTerminalInput,
+  TerminalOpened,
+  PromptShellOutput,
+} from "../../../../shared/api/terminal";
 import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
 
 export type TerminalError = {
@@ -22,7 +26,24 @@ export type RunningTerminal = {
   name: string;
 };
 
+export type PromptSession = {
+  spawned: Promise<boolean>;
+  waitForInputMode(): true | Promise<boolean>;
+  cwd: string;
+  shell: string;
+  input(data: string): void;
+  resize(cols: number, rows: number): void;
+  end(): void;
+};
+export type SendPromptOutput = (
+  frame: Extract<PromptShellOutput, { type: "output" | "exit" }>,
+) => void;
 export interface TerminalSessionsPort {
+  openPrompt(
+    location: TerminalLocation,
+    size: OpenTerminalInput,
+    send: SendPromptOutput,
+  ): Result<PromptSession, TerminalError>;
   open(
     location: TerminalLocation,
     input: Pick<OpenTerminalInput, "cols" | "rows" | "conversationId">,
@@ -36,7 +57,7 @@ export interface TerminalSessionsPort {
 }
 
 export type TerminalDependencies = {
-  location(input: OpenTerminalInput): Result<TerminalLocation, TerminalError>;
+  location(input: OpenTerminalInput, prompt?: boolean): Result<TerminalLocation, TerminalError>;
   sessions: TerminalSessionsPort;
   activity: Pick<WorktreeActivity, "acquire">;
 };

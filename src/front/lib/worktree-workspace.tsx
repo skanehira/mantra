@@ -8,10 +8,9 @@ import type { RightView } from "../buffer/right-window";
 import { WorktreeWindow, worktreeView } from "../components/worktree-window";
 import { Skeleton } from "../shell/loading";
 import type { Conversation, ConversationApi } from "./conversation/types";
-import type { ConversationCompletion } from "./conversation/completion";
 import { ConversationApiError } from "./conversation/api";
 import { parseRoute, type Route } from "./routes";
-import type { StockApi } from "./stock/api";
+import type { StockSession } from "./stock/session";
 import type { StartProject } from "./conversation/start-modal";
 import {
   openTerminalSchema,
@@ -60,18 +59,14 @@ export function createWorktreeWorkspace({
   controller,
   api,
   conversations,
-  stock,
-  completion,
-  id,
+  stockSession,
 }: {
   browser: Window;
   space?: { id: string; projectIds: string[] };
   controller: BufferController;
   api: WorktreeApi;
   conversations: Pick<ConversationApi, "get" | "projects">;
-  stock: StockApi;
-  completion: ConversationCompletion;
-  id(this: void): string;
+  stockSession(this: void, conversationId: string): StockSession;
 }) {
   const storage = browser.sessionStorage;
   const selection = worktreeSelection(storage);
@@ -149,7 +144,7 @@ export function createWorktreeWorkspace({
     );
   }
 
-  const compose = createTerminalComposer(controller, findDestination, stock, completion, id);
+  const compose = createTerminalComposer(controller, findDestination, stockSession);
   const openTerminal = async (input: OpenTerminalInput) => {
     const opened = await api.openTerminal(input);
     if (input.conversationId || !opened.conversationId) return opened;

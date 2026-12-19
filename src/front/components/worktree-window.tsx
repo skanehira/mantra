@@ -91,6 +91,15 @@ export function WorktreeWindow({
       label: "worktree の名前",
       target: location.projectName,
       verb: "作る",
+      shell: {
+        target: {
+          projectId,
+          conversationId: source === "conversation" ? (conversationId ?? null) : null,
+          worktreeId: source === "conversation" ? null : (selection.read(projectId) ?? null),
+        },
+        max: 60,
+        singleLine: true,
+      },
       allowChange: (text) => !/[\r\n]/.test(text),
       discardOnClose: true,
       async submit(name) {
@@ -112,7 +121,7 @@ export function WorktreeWindow({
       },
       close() {},
     });
-  }, [api, controller, location.projectName, mutate, projectId]);
+  }, [api, controller, location.projectName, mutate, projectId, source, conversationId, selection]);
 
   useEffect(() => {
     return controller.registerActionInterceptor("item.delete", {

@@ -28,6 +28,7 @@ import { conversationSource, fileSource, makeQuote } from "./quote";
 import { StockSession, type QuoteSources } from "./session";
 
 type Scope = Pick<Conversation, "id" | "title" | "agentRevision"> & {
+  projectId?: string;
   cwd?: string;
   agent?: Conversation["agent"];
   apiProvider?: Conversation["apiProvider"];

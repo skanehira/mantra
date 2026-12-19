@@ -1,3 +1,4 @@
+import { insertOutput } from "../buffer/prompt-shell.test-support";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { SWRConfig, useSWRConfig } from "swr";
@@ -412,3 +413,29 @@ it("プロジェクトの画面で一覧の取得の途中に worktree を作っ
     selection: selection.read("p"),
   }).toEqual({ mark: "w", selection: "w" });
 });
+
+it.each(["project", "conversation"] as const)(
+  "worktree 名は %s で選んだ作業場所の結果を挿入してから作成する",
+  async (source) => {
+    const { controller, api, select, selection } = await mount(source);
+    selection.write("p", "w");
+    await select("main");
+    act(() => {
+      controller.update({ number: "1" });
+      controller.open();
+    });
+    await screen.findByRole("textbox", { name: "worktree の名前" });
+    await insertOutput(
+      controller,
+      {
+        projectId: "p",
+        conversationId: source === "conversation" ? "c" : null,
+        worktreeId: source === "project" ? "w" : null,
+      },
+      "fix-booking",
+    );
+    expect([controller.promptText(), api.create.mock.calls]).toEqual(["fix-booking", []]);
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(api.create.mock.calls).toEqual([["p", "fix-booking"]]);
+  },
+);

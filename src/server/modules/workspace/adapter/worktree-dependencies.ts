@@ -14,6 +14,22 @@ import { createWorktreeRemovalStorage } from "./worktree-removal-storage";
 import { createWorktreeRepository } from "./worktree-repository";
 import { createTerminalLocation } from "./terminal-location";
 
+export function createTerminalDependencies(
+  database: () => OpenedDatabase,
+  sessions: TerminalSessionsPort,
+  home = homedir(),
+) {
+  return {
+    sessions,
+    location: createTerminalLocation(() => database().db, home),
+    activity: worktreeActivity(database),
+  };
+}
+
+function worktreeActivity(database: () => OpenedDatabase): WorktreeDependencies["activity"] {
+  return { acquire: (ids) => createWorktreeActivity(database().directories.state).acquire(ids) };
+}
+
 export function createWorktreeDependencies(
   database: () => OpenedDatabase,
   options: {
@@ -26,9 +42,7 @@ export function createWorktreeDependencies(
   },
 ): WorktreeDependencies {
   const git = options.git ?? createWorktreeGit(createGitCli());
-  const activity: WorktreeDependencies["activity"] = {
-    acquire: (ids) => createWorktreeActivity(database().directories.state).acquire(ids),
-  };
+  const activity = worktreeActivity(database);
   return {
     activity,
     unitOfWork: {
@@ -57,11 +71,7 @@ export function createWorktreeDependencies(
     id: options.id ?? ulid,
     inboxChanged: options.inboxChanged,
     ...(options.terminals && {
-      terminals: {
-        location: createTerminalLocation(() => database().db, options.home ?? homedir()),
-        sessions: options.terminals,
-        activity,
-      },
+      terminals: createTerminalDependencies(database, options.terminals, options.home),
     }),
   };
 }

@@ -40,7 +40,13 @@ export class TerminalInput {
     this.pending = "";
     if (text) this.send(text);
   };
-  constructor(controller: BufferController, send: (text: string) => void) {
+  private readonly leavePrompt?: () => void;
+  constructor(
+    controller: BufferController,
+    send: (text: string) => void,
+    leavePrompt?: () => void,
+  ) {
+    this.leavePrompt = leavePrompt;
     this.controller = controller;
     this.send = send;
   }
@@ -50,7 +56,8 @@ export class TerminalInput {
   receive(event: KeyboardEvent): boolean {
     if (this.controller.snapshot().mode !== "TERMINAL" || event.metaKey) return false;
     if (this.intercept(event)) return true;
-    if (eventKey(event)) this.data(terminalText(event));
+    const text = terminalText(event);
+    if (text) this.data(text);
     return !!this.prefix;
   }
   intercept(event: KeyboardEvent): boolean {
@@ -68,6 +75,11 @@ export class TerminalInput {
           entry.to.action === "terminal.normal",
       );
 
+    if (this.leavePrompt && entries.length === 0 && token === "<C-S-CR>") {
+      event.preventDefault();
+      this.leavePrompt();
+      return true;
+    }
     const hold = (keys: string) => {
       if (event.isComposing || !entries.some((entry) => entry.keys.startsWith(keys))) return false;
       this.prefix = keys;
@@ -75,7 +87,8 @@ export class TerminalInput {
         event.preventDefault();
         this.pending = "";
         this.flush();
-        this.controller.update({ mode: "NORMAL" });
+        if (this.leavePrompt) this.leavePrompt();
+        else this.controller.update({ mode: "NORMAL" });
       } else {
         this.awaitingData = true;
         this.unsubscribe ??= this.controller.onInputReset(this.flush);
@@ -90,22 +103,56 @@ export class TerminalInput {
   }
 }
 
+const cursorKeys: Record<string, string> = {
+  ArrowUp: "A",
+  ArrowDown: "B",
+  ArrowRight: "C",
+  ArrowLeft: "D",
+  Home: "H",
+  End: "F",
+  F1: "P",
+  F2: "Q",
+  F3: "R",
+  F4: "S",
+};
+const editingKeys: Record<string, number> = {
+  Insert: 2,
+  Delete: 3,
+  PageUp: 5,
+  PageDown: 6,
+  F5: 15,
+  F6: 17,
+  F7: 18,
+  F8: 19,
+  F9: 20,
+  F10: 21,
+  F11: 23,
+  F12: 24,
+};
+
 function terminalText(event: KeyboardEvent): string {
-  if (event.ctrlKey && event.key === "[") return "\u001b";
-  if (event.ctrlKey && event.key.length === 1)
-    return String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31);
+  const { key, ctrlKey, altKey, shiftKey } = event;
+  if (ctrlKey && key.length === 1) return String.fromCharCode(key.toUpperCase().charCodeAt(0) & 31);
+  const modifier = Number(shiftKey) + 2 * Number(altKey) + 4 * Number(ctrlKey);
+  const cursor = cursorKeys[key];
+  if (cursor) {
+    if (modifier) return `\x1b[1;${modifier + 1}${cursor}`;
+    return (key.startsWith("F") ? "\x1bO" : "\x1b[") + cursor;
+  }
+  const editing = editingKeys[key];
+  if (editing) {
+    if (key === "Insert" && (shiftKey || ctrlKey)) return "";
+    if ((key === "PageUp" || key === "PageDown") && shiftKey) return "";
+    return `\x1b[${editing}${modifier ? ";" + (modifier + 1) : ""}~`;
+  }
+  if (key === "Tab") return shiftKey ? "\x1b[Z" : "\t";
   const controls: Record<string, string> = {
     Enter: "\r",
-    Escape: "\u001b",
-    Backspace: "\u007f",
-    Tab: "\t",
-    ArrowUp: "\u001b[A",
-    ArrowDown: "\u001b[B",
-    ArrowRight: "\u001b[C",
-    ArrowLeft: "\u001b[D",
+    Escape: "\x1b",
+    Backspace: ctrlKey ? "\b" : "\x7f",
   };
-  const text = controls[event.key] ?? event.key;
-  return event.altKey ? `\u001b${text}` : text;
+  const text = controls[key] ?? (Array.from(key).length === 1 ? key : "");
+  return altKey && text ? `\x1b${text}` : text;
 }
 
 export type TerminalView = {
@@ -126,6 +173,7 @@ export type TerminalRemoved = number | "gone";
 export type TerminalNormalOptions = {
   side: string;
   changed(): void;
+  openLineNumber?(): void;
   text(rows: TerminalRows, selection: TerminalSelection): string;
 };
 
@@ -340,6 +388,10 @@ export class TerminalNormal {
       if (this.controller.snapshot().number) this.controller.update({ number: "" });
       return handled;
     };
+    if (key === ":" && this.options.openLineNumber) {
+      this.options.openLineNumber();
+      return done();
+    }
     const pending = this.pending;
     if (pending) {
       this.pending = "";

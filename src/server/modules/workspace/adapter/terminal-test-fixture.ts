@@ -19,7 +19,7 @@ import { createApp } from "../../../app";
 import { createInboxRepository, formatResetTime } from "../../inbox/adapter/inbox-repository";
 import { createUpgradeHandler } from "../../../runtime";
 import { createPtySessions, type StopTerminalJobs } from "./pty-session";
-import { createWorktreeDependencies } from "./worktree-dependencies";
+import { createWorktreeDependencies, createTerminalDependencies } from "./worktree-dependencies";
 
 export function nextMatching<T>(
   history: T[],
@@ -51,6 +51,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     baseUrl: "",
     terminalPid: 0,
     spawnPty: pty.spawn,
+    waitForInputMode: (): true | Promise<boolean> => true,
     rawOutput: [] as string[],
     changedProjects: [] as (string | null)[],
     rawListeners: new Set<(data: string) => void>(),
@@ -149,14 +150,17 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     f.changedProjects = [];
     f.rawListeners = new Set();
     f.spawnPty = pty.spawn;
+    f.waitForInputMode = () => true;
     f.sessions = createPtySessions({
       env: {
         HOME: f.root,
         PATH: "/usr/bin:/bin",
         SHELL: "/bin/sh",
         SUKUNA_TEST: "private-fixture",
+        OLLAMA_API_KEY: "private-fixture",
       },
       maxRunning: runningLimit,
+      waitForInputMode: () => f.waitForInputMode(),
       changed: (projectId) => f.changedProjects.push(projectId),
       ...(pty.stopJobs ? { stopJobs: pty.stopJobs } : {}),
       spawn: (...args) => {
@@ -182,7 +186,13 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
     await once(server, "listening");
     f.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    server.on("upgrade", createUpgradeHandler({ terminals: f.sessions }));
+    server.on(
+      "upgrade",
+      createUpgradeHandler({
+        terminals: f.sessions,
+        promptShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
+      }),
+    );
   });
 
   afterEach(async () => {
