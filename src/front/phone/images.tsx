@@ -1,4 +1,10 @@
-import { useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { loadedSize, recordSize } from "../lib/files/markdown-images";
 import {
   diagramScaleLimit,
@@ -144,7 +150,7 @@ const pointOf = (touch: { clientX: number; clientY: number }): Point => ({
   x: touch.clientX,
   y: touch.clientY,
 });
-const spread = (touches: TouchEvent["touches"]) =>
+const spread = (touches: ReactTouchEvent["touches"]) =>
   Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 const noFrame = {
   image: { width: 0, height: 0 },
@@ -173,6 +179,22 @@ export function ImageViewer({
   const picture = useRef<HTMLImageElement>(null);
   const touching = useRef<Touching | null>(null);
   const lastTap = useRef<TouchPoint | null>(null);
+  const attachArea = useCallback((node: HTMLDivElement | null) => {
+    area.current = node;
+    if (!node) return;
+    const stopPinch = (event: TouchEvent) => {
+      if (event.touches.length >= 2) event.preventDefault();
+    };
+    const stopGesture = (event: Event) => event.preventDefault();
+    node.addEventListener("touchmove", stopPinch, { passive: false });
+    node.addEventListener("gesturestart", stopGesture);
+    node.addEventListener("gesturechange", stopGesture);
+    return () => {
+      node.removeEventListener("touchmove", stopPinch);
+      node.removeEventListener("gesturestart", stopGesture);
+      node.removeEventListener("gesturechange", stopGesture);
+    };
+  }, []);
   if (facing !== seenFacing) {
     setSeenFacing(facing);
     setView(viewerGesture(view, { kind: "rotate" }, { count: images.length, ...noFrame }));
@@ -200,7 +222,7 @@ export function ImageViewer({
   };
   const apply = (gesture: ViewerGesture) =>
     setView((current) => viewerGesture(current, gesture, frame()));
-  const started = (event: TouchEvent) => {
+  const started = (event: ReactTouchEvent) => {
     if (event.touches.length >= 2)
       touching.current = { kind: "pinch", distance: spread(event.touches), scale: view.scale };
     else if (event.touches.length === 1 && !touching.current) {
@@ -208,7 +230,7 @@ export function ImageViewer({
       touching.current = { kind: "one", start: { ...point, at: event.timeStamp }, last: point };
     }
   };
-  const moved = (event: TouchEvent) => {
+  const moved = (event: ReactTouchEvent) => {
     const current = touching.current;
     if (current?.kind === "pinch" && event.touches.length >= 2)
       apply({ kind: "pinch", scale: (current.scale * spread(event.touches)) / current.distance });
@@ -218,7 +240,7 @@ export function ImageViewer({
       current.last = point;
     }
   };
-  const ended = (event: TouchEvent) => {
+  const ended = (event: ReactTouchEvent) => {
     const current = touching.current;
     touching.current = null;
     if (current?.kind !== "one") return;
@@ -255,9 +277,9 @@ export function ImageViewer({
         </button>
       </div>
       <div
-        ref={area}
+        ref={attachArea}
         data-viewer-area
-        className={`grid min-h-0 flex-1 touch-none place-items-center overflow-hidden ${diagram ? "[container-type:size]" : ""}`}
+        className={`grid min-h-0 flex-1 touch-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden ${diagram ? "[container-type:size]" : ""}`}
         onTouchStart={started}
         onTouchMove={moved}
         onTouchEnd={ended}

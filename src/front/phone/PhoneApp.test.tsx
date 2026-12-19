@@ -396,6 +396,39 @@ it("図のビューアでは、2 本の指で、図を元の大きさの 2 倍�
   expect(picture.style.transform).toBe("translate(0px, 0px) scale(10)");
 });
 
+it("画像のビューアで 2 本の指を動かすとブラウザのページ拡大を止め、1 本の指のときは止めない", async () => {
+  await openViewerApp(["a"]);
+  fireEvent.click(await screen.findByRole("button", { name: "画像 1 / 1" }));
+  const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+  const area = viewer.querySelector("[data-viewer-area]")!;
+  const move = (points: ReturnType<typeof touch>[]) => {
+    const event = new Event("touchmove", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "touches", { value: points });
+    area.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  expect({
+    one: move([touch(100)]),
+    two: move([touch(100), touch(200)]),
+  }).toEqual({ one: false, two: true });
+});
+
+it.each(["gesturestart", "gesturechange"])(
+  "画像のビューアで iOS Safari の %s が起きるとブラウザのページ拡大を止める",
+  async (name) => {
+    await openViewerApp(["a"]);
+    fireEvent.click(await screen.findByRole("button", { name: "画像 1 / 1" }));
+    const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+    const area = viewer.querySelector("[data-viewer-area]")!;
+    const event = new Event(name, { bubbles: true, cancelable: true });
+
+    area.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+  },
+);
+
 it("スマホでは利用枠の戻る時刻が過ぎると、一覧と会話の状況の行やシートで時刻だけが消える", async () => {
   const clock = scheduler();
   const time = clock.now();

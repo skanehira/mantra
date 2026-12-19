@@ -152,22 +152,61 @@ test("（US-081）スマホで会話を始めると、その会話の画面が�
   await capture(page, "始めると空の会話の画面が開き、入力欄にフォーカスが置かれる");
 
   await page.getByRole("button", { name: "足す" }).click();
+  const screenshot = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 1200;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#2f6fdf";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
   await page.getByLabel("画像").setInputFiles({
     name: "screen.png",
     mimeType: "image/png",
-    buffer: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      "base64",
-    ),
+    buffer: Buffer.from(screenshot, "base64"),
   });
   await expect(page.getByRole("button", { name: "添えた画像 1" })).toBeVisible();
   await reply.fill("この画面の崩れを直して");
   await capture(page, "入力欄の + から画像を添えて最初の指示を書く");
 
   await page.getByRole("button", { name: "送る", exact: true }).click();
-  await expect(page.getByRole("button", { name: "画像 1 / 1" })).toBeVisible();
+  const opened = page.getByRole("button", { name: "画像 1 / 1" });
+  await expect(opened).toBeVisible();
   await expect(page.getByText("画像を見て、崩れを直します。")).toBeVisible();
   await capture(page, "画像を添えた最初の指示が会話に並び、AI が作業を始める");
+
+  await opened.click();
+  const viewer = page.getByRole("dialog", { name: "画像のビューア" });
+  await expect(viewer).toBeVisible();
+  const picture = viewer.getByRole("img");
+  await expect
+    .poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalHeight))
+    .toBe(1200);
+  const fit = () =>
+    viewer.evaluate((dialog) => {
+      const area = dialog.querySelector("[data-viewer-area]")!.getBoundingClientRect();
+      const image = dialog.querySelector("img")!.getBoundingClientRect();
+      return {
+        inside:
+          image.left >= area.left - 0.5 &&
+          image.top >= area.top - 0.5 &&
+          image.right <= area.right + 0.5 &&
+          image.bottom <= area.bottom + 0.5,
+        centered:
+          Math.abs(image.left + image.width / 2 - (area.left + area.width / 2)) <= 1 &&
+          Math.abs(image.top + image.height / 2 - (area.top + area.height / 2)) <= 1,
+        height: Math.round(image.height),
+        areaHeight: Math.round(area.height),
+      };
+    });
+  await expect.poll(async () => (await fit()).inside).toBe(true);
+  const fitted = await fit();
+  expect({
+    centered: fitted.centered,
+    fullHeight: Math.abs(fitted.height - fitted.areaHeight) <= 1,
+  }).toEqual({ centered: true, fullHeight: true });
+  await capture(page, "画像のビューアを開くと縦長の画像が画面に収まって真ん中に出る");
 });
 
 test("（US-081）スマホの最初の指示でスキルとファイルを絞ってタップし、送ると両方を含む文が会話に届く", async ({
