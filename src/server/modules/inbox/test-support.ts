@@ -98,7 +98,7 @@ export function expectedRow(values: Partial<InboxRow>): InboxRow {
     threadAnswers: 0,
     activity: null,
     pullRequests: null,
-    mergedAt: null,
+    doneAt: null,
     ...values,
   };
 }
@@ -119,7 +119,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     lastActivityAt: 100,
     closedAt: null,
     designCompletedAt: null,
-    mergedAt: null,
+    doneAt: null,
     threadAnswers: 0,
     activity: null,
     progress: null,

@@ -120,17 +120,16 @@ describe("カードの状況の欄の文", () => {
       "閉じた 2時間前",
     ],
     [
-      "merge 済みで閉じていない完了のカードは merge してからの経過",
+      "完了を知らせた閉じていない完了のカードは完了してからの経過",
       "done",
       {
         sign: "done",
         section: null,
         reason: null,
         closedAt: null,
-        mergedAt: now - 60_000,
-        pullRequests: "PR #12 · merge 済み",
+        doneAt: now - 60_000,
       },
-      "merge 済み 1分前",
+      "完了 1分前",
     ],
   ])("%s", (_, column, patch, expected) => {
     expect(cardStatus(conversation(patch), column, now)).toBe(expected);
@@ -312,23 +311,6 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     );
   });
 
-  it("PR がすべて merge された閉じていない会話は、完了のカラムで merge 済みと経過を出す", () => {
-    expect(
-      cardStatus(
-        card({
-          sign: "done",
-          section: null,
-          reason: null,
-          closedAt: null,
-          mergedAt: later - 60_000,
-          pullRequests: "PR #12 · merge 済み",
-        }),
-        "done",
-        later,
-      ),
-    ).toBe("merge 済み 1分前");
-  });
-
   it("yy で写す文は、題名・文・進捗の行・補足を改行でつなぐ", () => {
     const item = cardItem(implementing({}), "implement", env(later));
 
@@ -348,7 +330,7 @@ describe("設計完了のカード", () => {
           reason: null,
           closedAt: null,
           designCompletedAt: 2_400_000,
-          mergedAt: null,
+          doneAt: null,
         }),
         "done",
         3_600_000,

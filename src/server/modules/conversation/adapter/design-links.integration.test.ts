@@ -162,7 +162,7 @@ describe("会話の現在の工程と対応する会話", () => {
     ]);
   });
 
-  it("PR の工程や次の作業の工程に移ったら設計完了を外し、スレッドは現在の工程を返さない", async () => {
+  it("PR が open のあいだは設計完了より PR の工程を優先し、設計完了のあとに PR が merge されても設計完了のままで、スレッドは現在の工程を返さない", async () => {
     const f = setup();
     f.database.sqlite
       .prepare(
@@ -179,7 +179,7 @@ describe("会話の現在の工程と対応する会話", () => {
     f.database.sqlite
       .prepare("UPDATE conversation_pull_requests SET merged_at=600 WHERE conversation_id='design'")
       .run();
-    expect((await f.snapshot("design")).currentStage).toBe("merged");
+    expect((await f.snapshot("design")).currentStage).toBe("design_completed");
     expect((await f.snapshot("thread")).currentStage).toBeNull();
     expect((await f.snapshot("thread")).relatedConversations).toEqual([]);
     expect((await f.snapshot("design2")).currentStage).toBe("reply");

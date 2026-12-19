@@ -25,18 +25,17 @@ function prStageBasis(conversation: InboxConversation, reason: InboxRow["reason"
 }
 
 function isPrStage(conversation: InboxConversation): boolean {
-  return (
-    decideConversationStage({
-      conversation: {
-        kind: conversation.kind,
-        stage: conversation.stage,
-        stageChangedAt: conversation.stageChangedAt,
-        closedAt: conversation.closedAt,
-      },
-      pullRequests: conversation.pullRequests,
-      stageEvents: conversation.stageEvents,
-    }).stage === "pr"
-  );
+  const stage = decideConversationStage({
+    conversation: {
+      kind: conversation.kind,
+      stage: conversation.stage,
+      stageChangedAt: conversation.stageChangedAt,
+      closedAt: conversation.closedAt,
+    },
+    pullRequests: conversation.pullRequests,
+    stageEvents: conversation.stageEvents,
+  }).stage;
+  return stage === "pr" || stage === "merged";
 }
 
 function conversationBasis(conversation: InboxConversation, reason: InboxRow["reason"]) {

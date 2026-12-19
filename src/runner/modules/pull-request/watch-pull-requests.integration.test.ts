@@ -191,7 +191,7 @@ describe("PR の確認の結合テスト", () => {
     expect(f.changes).toEqual(["c", "c"]);
   });
 
-  it("（US-093）AI が設計・設計レビュー・実装・実装レビュー・応答のどれかを知らせると、その工程が記録され、一覧のカードが工程のカラムへ移る", async () => {
+  it("（US-093）AI が設計・設計レビュー・実装・実装レビュー・応答・完了のどれかを知らせると、その工程が記録され、一覧のカードが工程のカラムへ移る", async () => {
     const f = setup([]);
     f.conversation("c");
     f.database.sqlite
@@ -213,12 +213,15 @@ describe("PR の確認の結合テスト", () => {
     expect(await f.card("implement", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "reply" });
     expect(await f.card("reply", "d")).toMatchObject({ sign: "working" });
+    f.watch.reportConversationStage({ conversationId: "d", stage: "done" });
+    expect(await f.card("done", "d")).toMatchObject({ sign: "working" });
     expect(f.events("d")).toEqual([
       { seq: 1, stage: "design", trigger: "report", at: 1000 },
       { seq: 2, stage: "design_review", trigger: "report", at: 1000 },
       { seq: 3, stage: "implement", trigger: "report", at: 1000 },
       { seq: 4, stage: "impl_review", trigger: "report", at: 1000 },
       { seq: 5, stage: "reply", trigger: "report", at: 1000 },
+      { seq: 6, stage: "done", trigger: "report", at: 1000 },
     ]);
   });
 
@@ -321,7 +324,9 @@ describe("PR の確認の結合テスト", () => {
     ]);
     f.conversation("c", { stage: "implement", stage_changed_at: 100 });
     f.watch.reportConversationStage({ conversationId: "c", stage: "impl_review" });
-    f.advance(500);
+    f.advance(200);
+    f.watch.reportConversationStage({ conversationId: "c", stage: "done" });
+    f.advance(300);
     f.watch.reportPullRequest({
       conversationId: "c",
       url: "https://github.com/o/r/pull/12",
@@ -330,7 +335,8 @@ describe("PR の確認の結合テスト", () => {
     await f.watch.idle();
     expect(f.events("c")).toEqual([
       { seq: 1, stage: "impl_review", trigger: "report", at: 1000 },
-      { seq: 2, stage: "pr", trigger: "pull_request", at: 1500 },
+      { seq: 2, stage: "done", trigger: "report", at: 1200 },
+      { seq: 3, stage: "pr", trigger: "pull_request", at: 1500 },
     ]);
   });
 
@@ -357,7 +363,7 @@ describe("PR の確認の結合テスト", () => {
     });
   });
 
-  it("（US-093）PR がすべて merge されると、会話の工程が merge 済みになり、カードが完了のカラムへ移る", async () => {
+  it("（US-093）会話に結びついた PR がすべて merge されても、完了も設計完了も知らせておらず、merge より後に別の工程も知らせていなければ、会話の工程は merge 済みのままで、カードは完了のカラムへ移らない", async () => {
     const f = setup([
       {
         match: "^pr view https://github.com/o/r/pull/12",
@@ -396,15 +402,67 @@ describe("PR の確認の結合テスト", () => {
       log: () => {},
     });
     await watch.poll();
-    expect(await f.card("done", "c")).toMatchObject({
-      sign: "done",
-      pullRequests: null,
-      mergedAt: Date.parse("2026-12-01T10:00:00Z"),
+    expect(await f.card("done", "c")).toBeNull();
+    expect(await f.card("urgent", "c")).toMatchObject({
+      sign: "instruction",
+      reason: "turn_ended",
+      stage: null,
+      pullRequests: "PR #12 · merge 済み",
+      doneAt: null,
       closedAt: null,
     });
     expect(f.events("c")).toEqual([
       { seq: 1, stage: "pr", trigger: "pull_request", at: 1000 },
       { seq: 2, stage: "merged", trigger: "pull_request", at: 2000 },
+    ]);
+  });
+
+  it("（US-093）完了や設計完了を知らせたあとに PR が merge されても、会話の工程は完了のままで、カードは完了のカラムに出る", async () => {
+    const f = setup([
+      {
+        match: "^pr view https://github.com/o/r/pull/12",
+        stdout: prJson({ statusCheckRollup: [] }),
+        exit_code: 0,
+      },
+    ]);
+    f.conversation("c", { stage: "implement", stage_changed_at: 100 });
+    f.watch.reportPullRequest({
+      conversationId: "c",
+      url: "https://github.com/o/r/pull/12",
+      number: 12,
+    });
+    await f.watch.idle();
+    f.watch.reportConversationStage({ conversationId: "c", stage: "done" });
+    expect(await f.card("done", "c")).toBeNull();
+    expect(await f.card("urgent", "c")).toMatchObject({
+      sign: "instruction",
+      stage: "PR",
+      pullRequests: "PR #12 · merge 待ち",
+    });
+
+    f.advance(60_000);
+    const merged = f.withResponses([
+      {
+        match: "^pr view https://github.com/o/r/pull/12",
+        stdout: prJson({
+          state: "MERGED",
+          mergedAt: "1970-01-01T00:01:00.000Z",
+          statusCheckRollup: [],
+        }),
+        exit_code: 0,
+      },
+    ]);
+    await merged.watch.poll();
+    expect(await f.card("done", "c")).toMatchObject({
+      sign: "done",
+      doneAt: 1000,
+      closedAt: null,
+      pullRequests: null,
+      designCompletedAt: null,
+    });
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "pr", trigger: "pull_request", at: 1000 },
+      { seq: 2, stage: "done", trigger: "pull_request", at: 61_000 },
     ]);
   });
 
@@ -482,7 +540,7 @@ describe("PR の確認の結合テスト", () => {
     ]);
   });
 
-  it("PR がすべて merge されて完了のカラムへ移ると通知は出ず、その後に指示待ちへ戻ると通知が出る", async () => {
+  it("（US-093）PR がすべて merge されて完了も設計完了も知らせていない会話で AI が番を終えると、カードは要対応に指示待ちとして出て通知が 1 件記録され、完了を知らせると完了のカラムへ移る", async () => {
     const f = setup([
       {
         match: "^pr view https://github.com/o/r/pull/12",
@@ -528,28 +586,23 @@ describe("PR の確認の結合テスト", () => {
     ]);
     await merged.watch.poll();
     f.notify();
-    expect(await f.card("done", "c")).toMatchObject({ sign: "done", pullRequests: null });
-    expect(f.notifications()).toEqual([]);
-
-    f.advance(60_000);
-    f.watch.reportConversationStage({ conversationId: "c", stage: "implement" });
-    f.database.sqlite
-      .prepare(
-        "UPDATE conversations SET run_state = 'idle', last_seq = 1, last_read_seq = 0 WHERE id = 'c'",
-      )
-      .run();
-    f.database.sqlite
-      .prepare(
-        "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES ('c', 1, 'assistant_text', ?, 2000)",
-      )
-      .run(JSON.stringify({ text: "続きを進めます" }));
-    f.notify();
     expect(await f.card("urgent", "c")).toMatchObject({
       sign: "instruction",
       reason: "turn_ended",
+      stage: null,
+      pullRequests: "PR #12 · merge 済み",
     });
     expect(f.notifications()).toEqual([
-      { id: "n-1", targetId: "c", reason: "turn_ended", body: "続きを進めます" },
+      { id: "n-1", targetId: "c", reason: "turn_ended", body: "PR #12 · merge 済み" },
     ]);
+
+    f.advance(60_000);
+    f.watch.reportConversationStage({ conversationId: "c", stage: "done" });
+    expect(await f.card("done", "c")).toMatchObject({
+      sign: "done",
+      doneAt: 121_000,
+      closedAt: null,
+      pullRequests: null,
+    });
   });
 });

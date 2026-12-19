@@ -155,6 +155,35 @@ it.each(Object.keys(send) as (keyof typeof send)[])(
   },
 );
 
+it("工程が完了で閉じた会話を開き直すと、保存した工程を空にして応答の工程を記録する", async () => {
+  runnerDb.sqlite
+    .prepare("UPDATE conversations SET stage = 'done', stage_changed_at = ? WHERE id = 'before'")
+    .run(closedAt);
+  runnerDb.sqlite
+    .prepare(
+      "INSERT INTO conversation_stage_events (conversation_id,seq,stage,trigger,at) VALUES ('before',1,'done','report',?)",
+    )
+    .run(closedAt);
+  expect((await send.指示の送信("before")).ok).toBe(true);
+  expect(
+    server.sqlite
+      .prepare(
+        "SELECT stage, stage_changed_at AS changedAt, closed_at AS closedAt FROM conversations WHERE id='before'",
+      )
+      .get(),
+  ).toEqual({ stage: null, changedAt: null, closedAt: null });
+  expect(
+    server.sqlite
+      .prepare(
+        "SELECT seq, stage, trigger, at FROM conversation_stage_events WHERE conversation_id='before' ORDER BY seq",
+      )
+      .all(),
+  ).toEqual([
+    { seq: 1, stage: "done", trigger: "report", at: closedAt },
+    { seq: 2, stage: "reply", trigger: "reopen", at: reopenedAt },
+  ]);
+});
+
 it("閉じた会話のスレッドへ指示を送ると、実装の工程のまま閉じた元の会話も開き直り、工程は応答に戻る", async () => {
   runnerDb.sqlite
     .prepare(

@@ -60,7 +60,7 @@ export function createNotifications(deps: {
         conversation,
         thread,
         parentId,
-        isPrStage: kindOf === "pr",
+        isPrStage: kindOf === "pr" || kindOf === "merged",
       };
     }
   }

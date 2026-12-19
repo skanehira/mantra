@@ -33,7 +33,7 @@ export const inboxRowSchema = z.strictObject({
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   pullRequests: z.string().nullable(),
-  mergedAt: z.number().nullable(),
+  doneAt: z.number().nullable(),
 });
 export const columnNames = ["urgent", "reply", "design", "implement", "pr", "done"] as const;
 export const signNames = ["decision", "instruction", "working", "waiting", "done"] as const;
@@ -53,8 +53,8 @@ export const inboxCardSchema = z.strictObject({
   unread: z.boolean(),
   lastActivityAt: z.number(),
   closedAt: z.number().nullable(),
-  designCompletedAt: z.number().nullable().optional(),
-  mergedAt: z.number().nullable(),
+  designCompletedAt: z.number().nullable(),
+  doneAt: z.number().nullable(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   progress: z.number().nullable(),

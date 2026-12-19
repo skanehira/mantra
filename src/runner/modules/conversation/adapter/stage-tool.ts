@@ -21,7 +21,7 @@ export function registerStageTool(
     {
       name: "report_conversation_stage",
       description:
-        "この会話の工程 (reply / design / design_review / implement / impl_review) を sukuna に知らせます。sukuna は工程で一覧のカラムを決めます。",
+        "この会話の工程 (reply / design / design_review / implement / impl_review / done) を sukuna に知らせます。sukuna は工程で一覧のカラムを決めます。",
       input,
       alwaysLoad: true,
       autoAllow: true,

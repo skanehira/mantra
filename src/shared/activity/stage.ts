@@ -5,6 +5,7 @@ export const reportedConversationStages = [
   "design_review",
   "implement",
   "impl_review",
+  "done",
 ] as const;
 export type ReportedConversationStage = (typeof reportedConversationStages)[number];
 export const conversationStages = [...reportedConversationStages, "design_completed"] as const;
@@ -23,12 +24,14 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
   design_review: "設計レビュー",
   implement: "実装",
   impl_review: "実装レビュー",
+  done: "完了",
   design_completed: "設計完了",
   pr: "PR",
   merged: "merge 済み",
 };
 
-export const conversationStagePromptValues = "reply・design・design_review・implement・impl_review";
+export const conversationStagePromptValues =
+  "reply・design・design_review・implement・impl_review・done";
 export const invalidConversationStageMessage = `工程は ${conversationStagePromptValues} のどれかを指定してください`;
 
 export type StageConversation = {
@@ -84,18 +87,20 @@ export function decideConversationStage(input: {
     const last = stageEvents.findLast((event) => event.stage === "pr");
     return { stage: "pr", classification: "pr", start: last?.at ?? conversation.stageChangedAt };
   }
+  if (own === "done" || own === "design_completed")
+    return { stage: own, classification: "done", start: ownStart };
   const latestMerge = Math.max(...counted.map((pr) => pr.mergedAt ?? 0));
   if (conversation.stageChangedAt !== null && conversation.stageChangedAt > latestMerge)
     return { stage: own, classification: classifyStage(own), start: ownStart };
   const last = stageEvents.findLast((event) => event.stage === "merged");
-  return { stage: "merged", classification: "done", start: last?.at ?? latestMerge };
+  return { stage: "merged", classification: "pr", start: last?.at ?? latestMerge };
 }
 
 export function classifyStage(stage: ConversationStageEventStage | null): StageCategory {
   if (stage === null || stage === "reply") return "reply";
   if (stage === "design" || stage === "design_review") return "design";
   if (stage === "implement" || stage === "impl_review") return "implement";
-  if (stage === "pr") return "pr";
+  if (stage === "pr" || stage === "merged") return "pr";
   return "done";
 }
 

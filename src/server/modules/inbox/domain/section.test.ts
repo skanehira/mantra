@@ -41,10 +41,10 @@ describe("PR の工程で待つ行", () => {
       instruction,
     );
   });
-  it("PR の工程で merge 済みなら、行のセクションを外す", () => {
+  it("PR の工程で merge 済みなら、指示待ちのまま", () => {
     expect(
       refineSectionWithPullRequest(instruction, { stage: "merged", farthest: "merged" }),
-    ).toBeNull();
+    ).toEqual(instruction);
   });
   it("工程が PR でなければ指示待ちのまま", () => {
     expect(
