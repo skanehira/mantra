@@ -21,7 +21,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 **主な決まり**:
 
-- 会話・スレッド・サブエージェントの表示・ファイルと指示などの入力欄には Vim のバッファを使う。ターミナルの Normal モードでは端末の表示の上で操作する
+- 会話・スレッド・サブエージェントとコマンドの表示・ファイルと指示などの入力欄には Vim のバッファを使う。ターミナルの Normal モードでは端末の表示の上で操作する
 - 設定と左のツリーではフォーカスの輪郭で操作先を示す。文字を書いている間は、移動やプレフィックスより文字の入力を優先する
 - AI の出力が増えても、回数の入力・ビジュアルモード・検索の入力は保たれる。カーソルも動かないが、末尾について行く画面で最後の行にいるときは新しい最後の行へ移る
 - 行を選んで実行する操作と会話の質問の選択肢は番号付きのボタンとして横に並べ、カーソルのあるボタンを地と輪郭で示す。ボタンで Enter を押すか、番号を押してから Enter で実行する
@@ -68,6 +68,7 @@ React で行を並べて行カーソルを動かすものを「部品のウィ�
 | 会話 | バッファ | 回答を文字単位で選んで引用する (`features/stock-thread.md`「引用の持ち方」の `conversation`) |
 | スレッドの表示の会話の行 (右のウィンドウ) | バッファ | 会話の 1 種で、会話と同じ行を同じ作りで出す。上端の見出しと下端の操作のボタンは部品で作る (`features/stock-thread.md`「スレッドの表示」) |
 | サブエージェントの表示 (右のウィンドウ) | バッファ | 会話と同じ行を同じ作りで出す (`features/subagent.md`) |
+| コマンドの表示 (右のウィンドウ) | バッファ | 状態とコマンドと出力を読む。文字を選んでコピーする (`features/background-commands.md`) |
 | ファイル (Markdown の整えた表示を含む) | バッファ | 箇所を選んで引用する (`file`) |
 | ターミナルの Normal モード | 端末の表示 | 色の付いた出力のまま、文字か行を選んで引用する (`terminal`) |
 | 入力欄 | 編集できるバッファ | 指示・質問を Vim と同じモードで書く (BR-010) |
@@ -77,8 +78,8 @@ React で行を並べて行カーソルを動かすものを「部品のウィ�
 | キーの割り当ての画面 (`features/operations.md`「キーの割り当ての設定」) | 通常の部品のページ | 文字の行を持たず、形の違う情報 (カード・注意の囲み・記録中のキー) とボタンを並べる。ボタンは Tab で選び、取り返しのつかない操作の確認は y / n のメッセージ行ではなく、ページの中に「はい (y)」「いいえ (n)」で出す |
 | ヘルプ、利用量、会話とスレッドの一覧、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 行を選んで開くか操作するだけで、文字の位置で選ばない |
 | 読み込み中の表示 (Skeleton)、描画に失敗したウィンドウの表示、案内の 1 行だけを出すウィンドウ (例: 「プロジェクトを開いてから使えます」)、開く前のツリーと主のウィンドウの仮の表示 | 部品 | 中身を選んで引用しない。どの画面の中でも同じ作りで出す |
-| 右のウィンドウのストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
-| 右のウィンドウの直近、ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
+| 右のウィンドウのストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
+| 右のウィンドウの直近、ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧 | 部品 | 同上 |
 
 設定と左のツリーでは、ボタンや欄を選ぶとその部品にフォーカスが移る。たとえばプロジェクトを開く操作と配下を展開する操作は、同じ行に並ぶ。行にカーソルを置くだけでは、どちらを実行するか分からない。会話・ファイルなどの引用では、文字の位置を選べるバッファを使う。
 
@@ -118,6 +119,7 @@ type LineInfo = {
   seq?: number; // 会話の行の元になったイベントの seq
   seqLine?: number; // 引用の位置に使える行だけ。そのイベントを並べた行のうち何行目か (0 から)
   markdown?: true; // Markdown として整えて出す行。どの行に付けるかは下の箇条書きの各機能が決める
+  ansi?: { from: number; to: number; style: string }[]; // 出力の行の色と装飾の範囲。位置は text の UTF-16 コード単位の開始と終了 (`features/background-commands.md`)
   progress?: number[]; // separator の行に引く進み具合の帯。完了・作業中・判断待ち・残りの割合 (0〜1) の順 (タイムライン)
   editLabel?: string; // この行で Enter か i を押すと、この名前の入力欄を開く
   quoteCard?: QuoteCardPart; // 会話の送った指示の引用の囲みの行だけ。見出し・中・最後のどれか、古い引用か、移る先の引用 (`features/stock-thread.md`「送った指示の引用の囲み」)
@@ -167,6 +169,7 @@ type QuoteCardPart = {
 | `image` | 添付画像とツールの結果の画像。続く `image` の行のうち `seq` が同じものを、1 つの画像の並びにする | 行の文字を隠し、画像を横に並べる (`features/conversation.md`「画像の並び」) | 置ける |
 | `add` / `del` | 差分の追加と削除の行 | 等幅 12px、地の色 add / del、角なし | 置ける |
 | `code` | コードとファイルの中身 | 等幅 13px、空白をそのまま出す | 置ける |
+| `output` | バックグラウンドのコマンドの出力 | 等幅 13px、行の高さ 22px。色と装飾は `ansi` の範囲で付ける (`features/background-commands.md`) | 置ける |
 | `note` | 補足と、中身が空のときの案内 | 13px の muted | 置ける |
 | `separator` | 「ここから未読」などの区切り | accent の 12px、中くらいの太さ | 置けない |
 | `menu` | 操作と選択肢 | 「メニューの行」 | 置ける |
@@ -177,7 +180,7 @@ type QuoteCardPart = {
 | `skeleton` | 読み込み中 | raised の帯 (幅 60%、高さ 12px) が明滅する | 置ける |
 
 - この表はバッファのウィンドウと部品のウィンドウに使う行の一覧である。種類を足すときは本書に足す。設定と左のツリーには行の情報を渡さない
-- `speaker`・`ask`・`tool`・`image`・`queued` は、バッファのウィンドウでだけ使う。ほかの種類は、どちらの作りでも同じ見た目で出す
+- `speaker`・`ask`・`tool`・`image`・`queued`・`output` は、バッファのウィンドウでだけ使う。ほかの種類は、どちらの作りでも同じ見た目で出す
 - サブエージェント一覧の行と列見出しは、専用の配置と省略の規則を使う (`features/subagent.md`「一覧の見出しと行」)。以下の桁の定義は使わない
 - 部品のウィンドウで原文のまま出す行は、文字の空白をそのまま出し (先頭の空白の字下げを含む)、ウィンドウの幅を超えると折り返す。桁を持つ行は、桁ごとに「…」で切る。右のファイルツリーの行は折り返さずに「…」で切る (「ツリーの行の省略」)。メニューの行は桁で描かず、ボタンで描く (「メニューの行」)
 - 桁を持つ行の幅と色は、桁の定義 (`ColumnDef`) で渡す。ウィンドウの見出しに置く列の見出しも、同じ定義から作る
@@ -498,12 +501,12 @@ type BufferProps = {
 | 主のウィンドウ (表の形の画面) | 中央、残りの幅。中身は 64rem まで | ヘルプ、利用量、会話とスレッドの一覧、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 14px / 26px |
 | 主のウィンドウ (会話と文書) | 中央、残りの幅いっぱい | 会話、ファイル | バッファ | 15px / 24px |
 | 主のウィンドウ (会話の横のファイル) | 会話の画面の主のウィンドウを左右に分けた右側。既定は半分で、境目のドラッグで変えられる (`features/files.md`「会話の横に開く」) | gf などで会話の画面から開いたファイル | バッファ | 15px / 24px |
-| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
-| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | 直近、ストック、スレッドの一覧、サブエージェントの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
-| 右のウィンドウ (スレッドとサブエージェント) | 右のウィンドウと同じ | スレッドの本文、サブエージェントの表示 | バッファ | 13px / 22px |
+| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
+| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | 直近、ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
+| 右のウィンドウ (スレッド、サブエージェント、コマンド) | 右のウィンドウと同じ | スレッドの本文、サブエージェントの表示、コマンドの表示 | バッファ | 13px / 22px |
 | 入力欄 | ウィンドウの下。開いたときだけ出す (`i`、入力欄を開くメニューの行) | 指示、質問 | 編集できるバッファ | 15px / 24px |
 
-- サブエージェント一覧では、行と見出しの高さや文字の大きさを右の幅に合わせる (`features/subagent.md`「一覧の見出しと行」)
+- サブエージェント一覧とコマンド一覧では、行と見出しの高さや文字の大きさを右の幅に合わせる (`features/subagent.md`「一覧の見出しと行」、`features/background-commands.md`「一覧と詳細」)
 - 部品のウィンドウの行の高さは、1 行に収まる行の高さである。折り返した行は、その分だけ高くなる
 
 - 左のツリーを除くウィンドウの上に、高さ 36px の見出しを置く。操作中のウィンドウの見出しは ink の太字にし、左に 6px の accent の点を付ける。ほかのウィンドウの見出しは muted にする
@@ -528,7 +531,7 @@ type BufferProps = {
 - `q` か `:q` で閉じ、積んだ順も消す。閉じたら主へフォーカスを戻す。主の表示が準備中なら、準備が済んだ時点で戻す
 - 移った先が会話・ファイルの画面なら、右のウィンドウを保ち、移った先の中身に切り替える。それ以外の画面へ移ると閉じる。ファイルの画面は、ファイルの表示の画面 (会話の範囲の `/conversations/:id/file` とプロジェクトの範囲の `/projects/:id/file`) である。検索の結果と差分の一覧の画面、プロジェクトの画面 (ボード) は含めない (`features/files.md`「ファイルの範囲」)。プロジェクトの範囲のファイルの表示の画面へ移るときに保つのはファイルツリーだけで、ほかの表示は閉じる。ほかの表示は会話を前提に作られているためである
 - 直近は例外で、別の会話へ移ると閉じる。移った先で開き直すかは `features/recap.md` が決める
-- サブエージェントの一覧と表示も例外で、別の会話へ移ると閉じ、積んだ順からも外す。中身がその会話の記録だけから作られるためである (`features/subagent.md`)
+- サブエージェントとコマンドの一覧と表示も例外で、別の会話へ移ると閉じ、積んだ順からも外す。中身がその会話の記録だけから作られるためである (`features/subagent.md`、`features/background-commands.md`)
 - 主のウィンドウで押した `q` でも、右のウィンドウを閉じる
 
 #### 画面を切り替えるあいだのキー
@@ -803,6 +806,8 @@ type KeymapEntry = {
 | `Space s a` / `Space s q` / `Space s c` | `stock.send.all` / `stock.send.questions` / `stock.send.instructions` | ストックを全部 / 質問だけ / 指示だけ送る | Normal | `stock-thread` |
 | `Space r` | `thread.list` | スレッド | Normal | `stock-thread` |
 | `Space a` | `subagent.list` | サブエージェントの一覧 | Normal (会話) | `subagent` |
+| `Space j` | `command.list` | 実行中のコマンドの一覧 | Normal (会話) | `background-commands` |
+| `x` | `command.stop` | 選んだコマンドを止める | Normal (コマンドの一覧、コマンドの表示) | `background-commands` |
 | `Space i` | `recap.recent` | 直近 | Normal (会話) | `recap` |
 | `Space t` | `timeline.open` | タイムライン | Normal | `work-monitor` |
 | `Space e` | `files.tree` | ファイルツリー | Normal | `files` |
@@ -846,7 +851,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | Space のあと | 割り当て (このうち今の画面で動くものだけを候補に出す) |
 | --- | --- |
-| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、i 直近、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、b 会話とスレッドの一覧、z 会話を締めくくる、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
+| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、i 直近、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、b 会話とスレッドの一覧、z 会話を締めくくる、k worktree、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める |
 | `s` | a 全部送る、q 質問だけ送る、c 指示だけ送る |
 
 - 候補の並びは、既定の割り当ての順に、設定で足したものを後ろに続ける。続けて押せるキーの組は「+」を付けた名前で出す
@@ -909,7 +914,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
 | 状況を思い出す | `recap.recent` |
-| そのほか | `menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
+| そのほか | `menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |
 | 移動と選択 (Vim と同じ) | 組み込みのキー (「既定の割り当て」の表の下の一覧) と、その一覧に無い `Ctrl+f` `Ctrl+b` `←` `→` `↓` `↑` (「ターミナルの Normal モード」の表のキー)。部品のウィンドウで何もしないキーには「バッファだけ」と書く (メニューの行と画像の行の `h` / `l` と、ファイルツリーの `l` / `h` はアプリの動作の節に出る)。ターミナルの Normal モードで使えるキーには、使える場所に「ターミナルの Normal モード」も書く |
@@ -1456,15 +1461,15 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 項目 | 決まり |
 | --- | --- |
 | 明るさ | ライトだけ。明暗の切り替えは作らない。例外はターミナルの画面で、主のウィンドウの枠の内側をいつも暗い配色で描く (`features/worktree-terminal.md`「ターミナルの画面」の「配色」) |
-| 書体 | 画面の文字は Zen Kaku Gothic New (無ければ Hiragino Sans)。等幅は Cica、無ければ JetBrains Mono で、コード・キー・プロジェクト名・行番号にだけ使う。ターミナルの端末の文字は JetBrains Mono で描く。JetBrains Mono に無い Nerd Fonts のアイコン (`ls` のファイルの種類のアイコンなど) は、Symbols Nerd Font Mono で描く |
+| 書体 | 画面の文字は Zen Kaku Gothic New (無ければ Hiragino Sans)。等幅は Cica、無ければ JetBrains Mono で、コード・キー・プロジェクト名・行番号・コマンドの文 (一覧と詳細)・コマンドの出力にだけ使う。ターミナルの端末の文字は JetBrains Mono で描く。JetBrains Mono に無い Nerd Fonts のアイコン (`ls` のファイルの種類のアイコンなど) は、Symbols Nerd Font Mono で描く |
 | 書体の読み込み | Zen Kaku Gothic New (400 / 500 / 700) と JetBrains Mono (400 / 600) はアプリに同梱し、外へ取りに行かない。Cica は端末に入っていれば使う。例外は Symbols Nerd Font Mono で、アイコンの文字を描くときだけ jsDelivr から読む。約 2.6 MB あり、同梱するとアプリが大きくなるためである。読めないとき (オフラインなど) は、アイコンだけが豆腐になる |
 | 地と文字の色 | ground #f4f5f7、surface #ffffff、raised #eceef2、line #e1e4ea、ink #1a1d24、muted #646c7c |
 | 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9 |
-| 色の使い方 | 色は状態にだけ使う。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
+| 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
 | 文字の大きさ | 12 / 13 / 14 / 15px だけを使う |
 | 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px |
 | 行の高さ | 「ウィンドウの構成と移動」の表のとおり |
-| 角 | 外枠 12px、入力欄 8px、行とボタン 6px。サブエージェント一覧の行は角を丸めない |
+| 角 | 外枠 12px、入力欄 8px、行とボタン 6px。サブエージェント一覧とコマンド一覧の行は角を丸めない |
 | 影 | 入力欄と通知の領域の float の 1 段だけ |
 | カーソル | バッファのウィンドウでは accent の地に surface の字を出す (角 2px)。表示するモードとウィンドウは「カーソルと文字単位の選択」に従う。部品のウィンドウには文字の上のカーソルを出さない |
 | カーソルの行 | 操作中のウィンドウで、文字単位の選択中を除いて地を raised にする。開発者の発言の行は line を使う。メニューの行は行に地を付けず、ボタンで示す (「メニューの行」)。部品のウィンドウでは、操作中でないウィンドウのカーソルの行に地を付けない |

@@ -50,6 +50,7 @@ AI が裏の作業の終わりを待って番を終えたときは、待って�
 ### この機能の前提
 
 - 画面は UI_SKETCH.html の `pc-conv-working` (作業中の会話)、`pc-conv-working--timeline` (タイムライン)、`pc-conv-working--task` (タスクの詳細) を手本にする
+- 裏の作業を待つ会話の表示は、UI_SKETCH.html の `pc-conv-waiting`・`pc-conv-waiting--unresponsive`・`pc-conv-waiting--command` を手本にする
 - 会話の表示、指示の送信、停止、届く前の指示の扱いは `features/conversation.md` が持つ。本書はそれらの API を呼ぶ
 - タイムラインはアプリの会話 ID で読む。保存先は DESIGN.md「データスキーマ」に従う
 - 本書は「作業の状況の求め方」の正本である。`features/inbox.md` の作業中の行も、ここで求めた値を出す
@@ -200,7 +201,7 @@ AI が裏の作業の終わりを待って番を終えたときは、待って�
 
 ### 裏の作業を待つ会話の表示
 
-AI が裏の作業の終わりを待って番を終えた会話には、主のウィンドウの下端に、待っている内訳を 1 行で出す。出すのは、`run_state` が `idle` で、待っている内訳 (`features/runtime.md`「待っている内訳」) が null でないときである (UI_SKETCH.html の `pc-conv-waiting`・`pc-conv-waiting--unresponsive`)。
+AI が裏の作業の終わりを待って番を終えた会話には、主のウィンドウの下端に、待っている内訳を 1 行で出す。出すのは、`run_state` が `idle` で、待っている内訳 (`features/runtime.md`「待っている内訳」) が null でないときである (UI_SKETCH.html の `pc-conv-waiting`・`pc-conv-waiting--unresponsive`・`pc-conv-waiting--command`)。
 
 文は、生きているタスクがあれば 1 行目の形、無ければ 2 行目の形にする。`[ ]` の部分は条件を満たすときだけ出す。
 
@@ -218,6 +219,7 @@ AI が裏の作業の終わりを待って番を終えた会話には、主の�
 
 - 印は出さず、文字を作業中の表示より薄い色にする。AI は考えておらず、裏の作業の終わりを待っているだけだからである
 - 「止まっています」の文は使わない。会話の AI の失敗と停止の表示 (`features/conversation.md`「状態と止まった理由」) と見分けるためである
+- 内訳にコマンド (`kind` が `command`) が 1 件以上あるときは、行の右端に、コマンドの一覧を開く操作の今の割り当てと `で一覧` を添える (既定は `Space j で一覧`)。案内は押しても開かない (`features/background-commands.md`「待っている行の案内」)
 - 経過は 30 秒ごとに計算し直す。毎回、時計の今の時刻と内訳の時刻の差から求める
 - 内訳は、会話を開いたときに `GET /api/conversations/:id` の `backgroundWait` で読む。その後は `parts` に `background_wait` がある `changed` を受けるたびに読み直す
 - `run_state` が `working` に移ったら、この表示を消し、作業中の表示を出す
@@ -228,7 +230,7 @@ AI が裏の作業の終わりを待って番を終えた会話には、主の�
 - `サブエージェント 2 体の終わりを待っています (起動から 2時間40分 · 最後の活動から 1分未満)` (UI_SKETCH.html の `pc-conv-waiting`)
 - `サブエージェント 1 体、コマンド 1 件の終わりを待っています (起動から 12分 · 最後の活動から 3分) / 反応なし: サブエージェント 1 体`
 - `裏の作業が反応しません: サブエージェント 1 体 (起動から 50分 · 最後の活動から 16分)` (UI_SKETCH.html の `pc-conv-waiting--unresponsive`)
-- `コマンド 1 件の終わりを待っています (起動から 5分)`
+- `コマンド 1 件の終わりを待っています (起動から 5分)` (右端に `Space j で一覧`。UI_SKETCH.html の `pc-conv-waiting--command`)
 
 一覧の作業中の行に出す文は、`features/inbox.md`「状況の文」の `background_waiting` にある。
 
@@ -615,6 +617,7 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 
 - 会話を開いているとき、`Space x` か `:stop` で AI を止める。タイムラインかタスクの詳細にカーソルがあっても効く
 - 止める処理は `POST /api/conversations/:id/stop` (`features/conversation.md`) を呼ぶ。AI と、裏へ移ったコマンドが止まり、会話の記録は保存される (DESIGN.md「既知の制約」)
+- コマンドを 1 件だけ止める操作は、AI の番を止めない。`features/background-commands.md` が持つ
 - 止めた会話は `run_state` が `stopped`、`stop_reason` が `user` になり、一覧では指示待ち (理由 `stopped_by_user`) に移る。届く前の指示は届けずに残す (BR-088)
 - 確認は挟まない。止めた作業は、指示を送れば続きから動くためである (BR-056)
 - 止める AI が無ければ 409 が返り、その `message` (「止める AI がありません」) をエラーのメッセージに出す (`features/conversation.md`)

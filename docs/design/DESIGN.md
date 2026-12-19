@@ -415,6 +415,8 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | POST | `/api/conversations/:id/messages` | 指示を送る (預ける、割り込む) | `features/conversation.md` |
 | POST | `/api/conversations/:id/messages/:clientMessageId/retract` | 送った直後の発言を取り消し、書きかけに戻す | `features/conversation.md` |
 | POST | `/api/conversations/:id/stop` | AI を止める | `features/conversation.md` |
+| POST | `/api/conversations/:id/background-tasks/:taskId/stop` | 裏で動くコマンドを 1 件止める | `features/background-commands.md` |
+| GET | `/api/conversations/:id/background-tasks/:taskId/output` | 裏で動くコマンドの出力の末尾 | `features/background-commands.md` |
 | POST | `/api/conversations/:id/resume` | 止まった作業を再開する | `features/conversation.md` |
 | PUT | `/api/conversations/:id/draft` | 書きかけの入力を保存する | `features/conversation.md` |
 | POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する (会話の入力欄とストックの件) | `features/conversation.md` |
@@ -707,6 +709,8 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Codex の停止 (`turn/interrupt`) は番を止めるが、実行中のコマンドのプロセスはバックグラウンドの端末として残る。停止では、残った端末も止める (PoC `codex-app-server`)
 - Codex で、端末用に入れたプラグインのスキルを止めるには、スキルのパスごとの設定 (`skills.config`) を使う。プラグインの名前で止める設定 (`plugins."<名前>@<marketplace>".enabled`) を起動の引数で渡しても、スキルの一覧から消えない (PoC `codex-app-server`)
 - Agent SDK の停止は、入力を流れとして渡した実行でだけ使える。バックグラウンドへ移ったコマンドは停止では止まらず、終わると AI の番が自動で始まる。停止の操作では、動いているバックグラウンドのタスクも止める (PoC `agent-sdk-interrupt`)
+- Claude Agent SDK 0.3.332 では、`stopTask(taskId)` は公開の型定義にあり、止めたタスクの `task_notification` (`status` が `stopped`) を流すと型定義にある。`getTaskOutput(taskId)` は実行時のオブジェクトにあり、公開の型定義に無い。ランナーは `getTaskOutput` を実行時に確かめて呼び、無いか形が違うときは失敗を返す。この 2 つの実機のセッションでの挙動は、この設計が置く仮定であり、実装の最初に実際の実行で確認して、設計と食い違えば設計を直す (`features/background-commands.md`)
+- Agent SDK 0.3.332 の options の `perTaskStopAffordance` を宣言すると、`interrupt()` はバックグラウンドのサブエージェントとワークフローを止めなくなる。ランナーはこれを渡さず、Space x の停止 (`interrupt()`) でバックグラウンドのタスクもすべて止める既存の動きを保つ。コマンドを 1 件止める操作は `stopTask(taskId)` を直接呼ぶ (`features/background-commands.md`)
 - Agent SDK は、既定ではサブエージェントのツールの実行と結果だけを流し、発言 (最後の報告の文を含む) を流さない。実行に `forwardSubagentText: true` を渡すと発言も流れる。書きかけの文 (`stream_event`) は、この設定でも流れない。アプリから会話の AI を通さずにサブエージェントへ文を送る口は無い (PoC `agent-sdk-subagent`)
 - Claude Agent SDK の子の `assistant.message.usage` は発言の開始時点の値を含み、`task_notification.usage.total_tokens` は最後の呼び出しの値だった。終了直後は SDK の履歴に最後の発言がまだ無い場合もある。子の利用量は保存後の履歴から確定し、取得できない回は集計から外す (`features/runtime.md`「サブエージェントの記録」、FEASIBILITY.md「Claude Agent SDK の Ollama Cloud 用の接続設定」)
 - 作業中に優先度を付けずに送った指示は、実行中のツールが終わった時点で同じ番に入る。届く前の指示は、ランナーが保持し、番の終わりを受けてから 1 通につないで送る

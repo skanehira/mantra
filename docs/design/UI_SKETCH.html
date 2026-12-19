@@ -82,6 +82,28 @@ input, textarea, select { color:var(--ink); }
   .sa-grid .sa-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .sa-wrench { display:inline-block; vertical-align:middle; }
 }
+/* 実行中のコマンドは右の幅に合わせて、状態・コマンド・開始時刻を 3 列か 2 段で描く */
+.cmd-grid { display:grid; grid-template-columns:76px minmax(0,1fr) 92px; gap:12px; align-items:center; min-height:34px; white-space:nowrap; }
+.cmd-head { color:var(--muted); border-bottom:1px solid var(--line); padding:0 12px 0 20px; min-height:28px; font-size:12px; }
+.cmd-name { font-size:14px; font-weight:500; font-family:"Cica","JetBrains Mono",ui-monospace,monospace; }
+.cmd-grid time { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
+.cm-line.app-output { font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-size:13px; }
+.cm-editor:has(.app-output) .cm-selectionLayer .cm-selectionBackground { background:rgba(71,83,214,.15); }
+.cm-line.app-output.cm-activeLine { background:rgba(26,29,36,.06); }
+.cmd-label { display:none; }
+.iw-right .cmd-row { border-radius:0; }
+.iw-right:focus-within .iw-row:has(> .cmd-row.iw-cur) { background:var(--raised); }
+@container (width < 31rem) {
+  .cmd-head { display:none; }
+  .cmd-grid { grid-template-columns:72px minmax(0,1fr) auto; padding-block:6px; gap:2px 8px; font-size:12px; line-height:21px; }
+  .cmd-name { grid-area:1/1/2/-1; }
+  .cmd-label { display:inline; }
+  .iw-right .cmd-row { border-bottom:1px solid var(--line); }
+}
+@container (width < 21rem) {
+  .cmd-grid { grid-template-columns:68px minmax(0,1fr) auto; column-gap:4px; }
+  .cmd-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
 .iw-line.app-head { border-bottom:1px solid var(--line); border-radius:0; padding-bottom:2px; }
 .iw-tree .iw-line.app-head { color:var(--muted); font-size:12px; border-bottom:0; padding-bottom:0; }
 /* メニューの行は、続く行を 1 つの並びにし、1 行を 1 つのボタンにして横に並べる。説明はカーソルのあるボタンの分だけ、並びの下に出す */
@@ -701,8 +723,10 @@ const WORKING_CHAT = mk([["you", "あなた"], ["text", "決済 API のエラー
 const WORKING_THINKING = mk([...WORKING_HEAD, workingGroup(["tool", "● Bash(npm test -- csv)  成功 12 件"])]);
 /* AI が裏のサブエージェントの終わりを待って番を終えた状態 (pc-issue-waiting・pc-issue-waiting--unresponsive) */
 const WAITING = mk([...WORKING_HEAD, workingGroup(["tool", "● Bash(npm test -- csv)  成功 12 件"]), ["tool", "● Agent(設計との突き合わせのレビュー)  裏で実行中"], ["tool", "● Agent(テストの質のレビュー)  裏で実行中"], ["text", "レビューを 2 体、裏で起動しました。終わりを待ちます。"]]);
+/* 裏でコマンドを待つ会話 (features/background-commands.md)。一覧を開くキーを右に添える */
+const WAITING_COMMAND = mk([...WORKING_HEAD, workingGroup(["tool", "● Bash(vp run test -- --watch)  裏で実行中"]), ["text", "テストを裏で流しています。終わりを待ちます。"]]);
 /* 裏の作業を待つ issue の一覧の状況の文 (inbox.md「状況の文」の background_waiting) */
-const WAITING_WHY = { alive: "裏の作業を待っています: サブエージェント 2 体", unresponsive: "裏の作業が反応しません: サブエージェント 1 体" };
+const WAITING_WHY = { alive: "裏の作業を待っています: サブエージェント 2 体", unresponsive: "裏の作業が反応しません: サブエージェント 1 体", command: "裏の作業を待っています: コマンド 1 件" };
 /* スマホの「会話を始める」で始めた、指示をまだ送っていない会話 (phone.md「画面ごとの操作」) */
 const NEW_CONV = (project) => ({ title: "新しい会話", project, fresh: true, why: "", ago: "いま", sect: "指示待ち", go: { s: "conv", project, conv: 99 } });
 const LIST = [
@@ -1515,6 +1539,74 @@ const SUBAGENT_VIEW = [
   { k: "text", t: "影響は src/order/confirm.ts の期限切れの判定だけです。" },
   { k: "sep", t: "完了しました (24秒 · ツール 1 回)" },
 ];
+/* 実行中のコマンドの一覧と詳細 (features/background-commands.md) */
+const seg = (...parts) => { let at = 0; const spans = []; for (const [text, style] of parts) { if (style) spans.push([at, at + text.length, style]); at += text.length; } return { t: parts.map(([text]) => text).join(""), spans }; };
+const ANSI = { green: "color:#176b43", red: "color:#a51f40", yellow: "color:#7d5200", blue: "color:#3f4ad0", cyan: "color:#0b657e", cyanBright: "color:#0b697f", magenta: "color:#8b1f8a", white: "color:#5c6474", whiteBright: "color:#374151", dim: "color:#5c6474", bold: "font-weight:700" };
+const COMMANDS = [
+  { id: "c1", st: "実行中", cmd: "vp run test -- --watch", at: "14:12", elapsed: "1分", out: [
+    seg(["  ✓ ", ANSI.green], ["src/order/stock.test.ts", ANSI.green], [" (12 tests) ", ANSI.cyan], ["48ms", ANSI.dim]),
+    seg(["  ✓ ", ANSI.green], ["src/order/confirm.test.ts", ANSI.green], [" (8 tests) ", ANSI.cyan], ["132ms", ANSI.dim]),
+    "",
+    seg([" Test Files  ", ANSI.yellow], ["2 passed", ANSI.green], [" (2)", ANSI.dim]),
+    seg(["      Tests  ", ANSI.yellow], ["20 passed", ANSI.green], [" (20)", ANSI.dim]),
+    "",
+    seg(["  ✓ ", ANSI.green], ["src/order/reserve.test.ts", ANSI.green], [" (5 tests) ", ANSI.cyan], ["61ms", ANSI.dim]),
+  ] },
+  { id: "c2", st: "実行中", cmd: "pnpm dev --port 4173", at: "14:10", elapsed: "3分", out: [
+    seg(["VITE ", ANSI.cyanBright + ";" + ANSI.bold], ["v7.1.2", ANSI.green], ["  ready in 412 ms", ANSI.dim]),
+    "",
+    seg(["  ➜  Local:   ", ANSI.magenta], ["http://localhost:4173/", ANSI.cyan]),
+    seg(["  ➜  press ", ANSI.dim], ["h + enter", ANSI.yellow], [" to show help", ANSI.dim]),
+  ] },
+  { id: "c3", st: "止まった", cmd: "vp run e2e --project=chromium", at: "14:05", elapsed: "1分未満", out: [
+    seg(["Running 6 tests using 1 worker", ANSI.dim]),
+    "",
+    seg(["  ✓ 1 ", ANSI.green], ["e2e/inbox.spec.ts:12:3", ANSI.cyan], [" › 一覧を開く ", ANSI.whiteBright], ["(1.2s)", ANSI.dim]),
+    "",
+  ] },
+  { id: "c4", st: "失敗", cmd: "vp run build", at: "13:58", elapsed: "1分未満", out: [
+    seg(["src/order/confirm.ts(24,7): ", ANSI.white], ["error TS2322: ", ANSI.red], ["Type 'string' is not assignable to type 'number'.", ANSI.red]),
+    "",
+    seg(["error: Command failed with exit code 1.", ANSI.red]),
+  ] },
+  { id: "c5", st: "完了", cmd: "rg -n \"retry\" src/order", at: "13:55", elapsed: "1分未満", out: [
+    seg(["src/order/confirm.ts", ANSI.magenta], [":18:", ANSI.green], ["  const retry = options.retry ?? 0;", ""]),
+    seg(["src/order/stock.ts", ANSI.magenta], [":7:", ANSI.green], ["export const retryLimit = 3;", ""]),
+  ] },
+  { id: "c6", st: "反応なし", cmd: "vp run typecheck --watch", at: "12:48", elapsed: "1時間25分", out: [
+    "tsc -w --noEmit",
+    "Found 0 errors. Watching for file changes.",
+  ] },
+];
+const CMD_STATE = {
+  実行中: ["doing", "M8 2a6 6 0 1 1-6 6"], 反応なし: ["wait", "M8 3v5m0 3v.5"],
+  完了: ["done", "m5 8 2 2 4-4"], 失敗: ["wait", "m6 6 4 4m0-4-4 4"], 止まった: ["muted", "M6 6h4v4H6Z"],
+  不明: ["muted", "M6 6a2 2 0 1 1 3 1.8L8 9m0 2v.1"],
+};
+function CommandRow({ command: x }) {
+  const [tone, path] = CMD_STATE[x.st];
+  return <div className="cmd-grid">
+    <span className="sa-state" style={{ color: "var(--" + tone + ")", fontWeight: tone === "doing" || tone === "wait" ? 700 : 500 }}>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8" cy="8" r="6" opacity={tone === "doing" ? .25 : 1} /><path d={path} />
+      </svg>{x.st}
+    </span>
+    <span className="cmd-name truncate">{x.cmd}</span>
+    <time><span className="cmd-label">開始 </span>{x.at}</time>
+  </div>;
+}
+const commandDetailLines = (x) => {
+  const running = x.st === "実行中" || x.st === "反応なし";
+  const outLine = (o) => typeof o === "string" ? { k: "output", t: o } : { k: "output", t: o.t, spans: o.spans };
+  return [
+    rkv("状態", x.st), rkv("開始", x.at), rkv("経過", x.elapsed),
+    ...(running ? [{ k: "action", t: "このコマンドを止める", act: "cmdStop" }] : []),
+    { k: "head", t: "コマンド" },
+    ...x.cmd.split("\n").map((t) => ({ k: "text", t, lineStyle: 'font-family:"Cica","JetBrains Mono",ui-monospace,monospace;font-size:13px' })),
+    { k: "head", t: "出力" },
+    ...x.out.map(outLine),
+  ];
+};
 const task = (st, d, t, pct, detail, tm = "—") => ({ k: "task", st, d, detail, cols: [`${"    ".repeat(d)}${ST[st][0]} ${t}`, ST[st][2], pct, tm] });
 const TASK_NAME = "注文 CSV を Excel で開いたときに文字化けしないようにする";
 const taskSteps = (depth) => [
@@ -1707,6 +1799,8 @@ const HELP = [
   hk("Space s c", "指示だけ送る", "会話", "stock.send.instructions"),
   hk("Space s g", "GitHub に投稿する", "範囲選択", "stock.publish"), hk("Space r", "スレッド"), hk("Space a", "サブエージェントの一覧", "会話"),
   { k: "head", t: "そのほか" },
+  hk("Space j", "実行中のコマンドの一覧", "会話", "command.list"),
+  hk("x", "選んだコマンドを止める", "コマンドの一覧・表示", "command.stop"),
   hk("Space t", "タイムライン"), hk("Space e", "ファイルツリー"), hk("Space /", "ファイルの中身を検索"), hk("Space f", "会話を検索"), hk("Space u", "通知の領域へ移る", "どこでも", "notifications.open"),
   hk("Space k", "worktree"), hk("Space g", "ターミナル"), hk("Ctrl+]", "Normal へ戻る", "ターミナル"),
   { k: "head", t: "コマンド" },
@@ -2090,7 +2184,7 @@ const LINE = {
   head: "text-[13px] font-bold text-ink app-head", stock: "app-stock", stockband: "app-stockband", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
   choice: "", action: "", item: "", wait: "text-wait", add: "font-mono text-[12px] bg-add", del: "font-mono text-[12px] bg-del", code: "font-mono text-[13px] whitespace-pre", tree: "font-mono text-[13px] whitespace-pre",
   dir: "font-mono text-[12px] text-muted whitespace-pre", file: "font-mono text-[13px] whitespace-pre", task: "whitespace-pre", bar: "", sep: "text-accent text-[12px] font-medium", gone: "!leading-[0px]", sect: "whitespace-pre app-head", row: "whitespace-pre", irow: "whitespace-pre",
-  act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-muted", working: "text-doing tabular-nums whitespace-nowrap overflow-hidden text-ellipsis", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted",
+  act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-muted", working: "text-doing tabular-nums whitespace-nowrap overflow-hidden text-ellipsis", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted", output: "app-output",
 };
 const PAD = { related: 8, head: 14, you: 4, ai: 4, sect: 8 };
 /* メニューの行の並びの前後の空きは、並び (app-btnrow) の余白で持つ */
@@ -2152,7 +2246,7 @@ const WHICH = [
   ["q", "質問", "stock.question"], ["c", "指示", "stock.instruct"], ["l", "ストック"],
   ["sa", "全部送る"], ["sq", "質問だけ送る", "stock.send.questions"], ["sc", "指示だけ送る"],
   ["sg", "GitHub に投稿する", "stock.publish"],
-  ["r", "スレッド"], ["a", "サブエージェント"], ["t", "タイムライン", "timeline.open"],
+  ["r", "スレッド"], ["a", "サブエージェント"], ["j", "実行中のコマンド"], ["t", "タイムライン", "timeline.open"],
   ["e", "ファイル"], ["/", "中身を検索"], ["f", "会話を検索"],
   ["n", "会話を始める", "conversation.new"], ["b", "会話とスレッドの一覧", "conversation.list"],
   ["z", "会話を締めくくる"], [",", "会話の設定"], ["k", "worktree"],
@@ -2303,7 +2397,8 @@ function decorate(lines, doc, demo) {
     if (l.k === "you" || l.k === "ai") mine = l.k; else if (END.has(l.k)) mine = false;
     const body = (x) => x && !END.has(x.k) && x.k !== "you" && x.k !== "ai" && x.k !== "act";
     const own = mine && body(l) ? ` app-${mine}` + (!body(lines[n - 1]) ? " app-turn-a" : "") + (!body(lines[n + 1]) ? " app-turn-z" : "") : "";
-    const attrs = { ...(padTop(lines, n) || padBottom(lines, n) ? { style: `padding-top:${PAD[l.k] || 0}px` + gapStyle(lines, n) } : {}),
+    const baseStyle = (padTop(lines, n) || padBottom(lines, n) ? `padding-top:${PAD[l.k] || 0}px` + gapStyle(lines, n) : "") + (l.lineStyle ? (padTop(lines, n) || padBottom(lines, n) ? ";" : "") + l.lineStyle : "");
+    const attrs = { ...(baseStyle ? { style: baseStyle } : {}),
       ...(l.change || (l.k === "shot") ? { "data-sketch-change": l.change || "153:ツールの結果の画像" } : {}),
       ...(demo === "visual" && l.id === "d1" ? { "data-sketch-change": "165:文字単位の選択" } : {}) };
     /* 画像の行は、続く画像の行のあいだの改行と行の文字を隠して 1 つの表示行にし、行ごとの画像を横に並べる。並びに入りきらない分は横にスクロールする */
@@ -2327,6 +2422,7 @@ function decorate(lines, doc, demo) {
     }
     const qcCls = l.qc ? " app-qline" + (l.qhead ? " app-qline-a app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
     b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    if (l.spans) for (const [from, to, style] of l.spans) b.add(line.from + from, line.from + to, Decoration.mark({ attributes: { style } }));
     if (l.k === "related") b.add(line.from, line.to, Decoration.mark({ class: "text-accent underline underline-offset-4 cursor-pointer" }));
     if (l.bold) b.add(line.from + l.bold[0], line.from + l.bold[1], Decoration.mark({ class: "font-bold" }));
     if (l.qhead && l.mono) b.add(line.from, line.from + l.qsrcLen, Decoration.mark({ class: "font-mono" }));
@@ -3042,10 +3138,11 @@ function ImpSpin() {
 
 /* AI が裏の作業の終わりを待って番を終えた会話の下端の表示 (work-monitor.md「裏の作業を待つ会話の表示」)。
    AI は考えていないので印を出さず、作業中の表示より薄い色にする。「止まっています」とは書かない */
-function WaitingStrip({ unresponsive }) {
+function WaitingStrip({ unresponsive, command }) {
   return (
-    <div data-sketch-change={unresponsive ? "28:反応しない作業" : "28:待っている作業の内訳"} className="shrink-0 border-t border-line px-4 py-2 text-[13px] text-muted" aria-label="裏の作業を待っている状況">
-      {unresponsive ? "裏の作業が反応しません: サブエージェント 1 体 (起動から 50分 · 最後の活動から 16分)" : "サブエージェント 2 体の終わりを待っています (起動から 2時間40分 · 最後の活動から 1分未満)"}
+    <div data-sketch-change={command ? "commands:待っている行の案内" : unresponsive ? "28:反応しない作業" : "28:待っている作業の内訳"} className="shrink-0 border-t border-line px-4 py-2 text-[13px] text-muted flex items-center justify-between gap-4" aria-label="裏の作業を待っている状況">
+      <span>{command ? "コマンド 1 件の終わりを待っています (起動から 1分)" : unresponsive ? "裏の作業が反応しません: サブエージェント 1 体 (起動から 50分 · 最後の活動から 16分)" : "サブエージェント 2 体の終わりを待っています (起動から 2時間40分 · 最後の活動から 1分未満)"}</span>
+      {command && <span className="shrink-0 text-[12px]"><span className="font-mono text-ink">Space j</span><span className="ml-1">で一覧</span></span>}
     </div>
   );
 }
@@ -4052,6 +4149,8 @@ function PC() {
   const [right, setRight] = useKept("pc.right", null);
   const [agentId, setAgentId] = useKept("pc.agentId", STOCK_AGENT.id);
   const agent = SUBAGENTS.find((x) => x.id === agentId) || STOCK_AGENT;
+  const [commandId, setCommandId] = useKept("pc.commandId", COMMANDS[0].id);
+  const command = COMMANDS.find((x) => x.id === commandId) || COMMANDS[0];
   const [rightW, setRightW] = useKept("pc.rightW", RIGHT_W.base);
   /* 左のツリーを開いているか。タブごとに覚え、既定は開く (buffer-ui.md「左のツリーの開閉」) */
   const [treeOpen, setTreeOpen] = useKept("pc.treeOpen", true);
@@ -4273,7 +4372,7 @@ function PC() {
     : v.s === "project" ? boardLines(seen, hidden, null, v.project, keptGone)
     : v.s === "terminal" ? term.map((t) => ({ k: "code", t }))
     : stopped ? STOPPED
-    : waitingShown ? WAITING
+    : waitingShown ? (waiting === "command" ? WAITING_COMMAND : WAITING)
     : working ? (() => {
       const mode = chatWorking && v.s === "conv" ? "chat" : thinking ? "thinking" : "tools";
       const content = mode === "chat" ? WORKING_CHAT : mode === "thinking" ? WORKING_THINKING : WORKING;
@@ -4379,6 +4478,8 @@ function PC() {
         { k: "sep", t: "依頼" }, { k: "text", t: agent.d },
         { k: "note", t: agent.st === "動作中" ? "動作中…" : "（スケッチでは作業と報告を省略しています）" },
       ]
+    : right === "commands" ? [...COMMANDS.map((x) => ({ k: "item", cls: "cmd-row", node: <CommandRow command={x} />, t: `${x.st}  ${x.cmd}  ${x.at}`, cmd: x.id })), { k: "note", t: "Enter 開く · x 止める" }]
+    : right === "command" ? commandDetailLines(command)
     : right === "timeline" || right === "task"
     ? [...(timelineErrorRow ? [timelineErrorRow] : []),
        ...(timelineReadError === "empty" ? [] : right === "timeline" ? (tlRecapEmpty ? TASK_TREE_RECAP_EMPTY : TASK_TREE_RECAP) : TASK_DETAIL)]
@@ -4630,6 +4731,7 @@ function PC() {
     if (l.stock) { const s = stock.find((x) => x.id === l.stock); if (s && s.key === key) jump(s.line); return; }
     if (l.thread) { const t = threads.find((x) => x.id === l.thread); if (t && t.key === key) jump(t.line); return; }
     if (l.sub) { setAgentId(l.sub); openRight("subagent"); return; }
+    if (l.cmd) { setCommandId(l.cmd); openRight("command"); return; }
     if (l.opt) return pickOption(l);
     if (l.field) return startField(l, "enter");
     if (l.conv && closed.includes(l.conv)) showMessage("閉じた会話です。続きを書いて送ると再開します");
@@ -4650,6 +4752,7 @@ function PC() {
         if (v.s === "terminal" && where === "main") return setMode("TERMINAL");
         if (where === "right" && right === "thread" && live.length) return ask("スレッドへの返信", { from: "right" });
         if (where === "right" && right === "subagent") return showMessage("サブエージェントへは送れません。会話の AI に指示を送ってください");
+        if (where === "right" && right === "command") return showMessage("コマンドの表示からは送れません。会話の AI に指示を送ってください");
         const l = linesFor[where]?.[lineNo(where)];
         if (where === "main" && l?.field) return startField(l, "i");
         if (!chat) return showMessage("ここには送り先の会話がありません。会話を開いてから i を押してください", "error");
@@ -4993,7 +5096,7 @@ function PC() {
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
               : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
-          {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} />}
+          {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
         {sideFile && v.s === "conv" && (
           <Frame edge title={`${SIDE_FILE.path}  ${SIDE_FILE.size}  読み取り専用`} focused={focus === "side"} change="gf-split:会話の横に開いたファイル"
@@ -5005,11 +5108,14 @@ function PC() {
           <Frame edge heading={right === "subagents" ? <span className="sa-title">
             <span className="whitespace-nowrap">サブエージェント</span><small className="justify-self-start">{SUBAGENTS.length}件</small>
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
-          </span> : null} title={right === "stock" || right === "thread" || right === "subagents" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
-            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
-            <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent"
+          </span> : right === "commands" ? <span className="sa-title">
+            <span className="whitespace-nowrap">コマンド</span><small className="justify-self-start">{COMMANDS.length}件</small>
+            <span className="sa-subject truncate">{dest || "送り先なし"}</span>
+          </span> : null} title={right === "stock" || right === "thread" || right === "subagents" || right === "commands" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : right === "command" ? `${RIGHT.command}: ${command.cmd}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "commands" ? "commands:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
+            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
+            <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent" || right === "command"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
-              : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
+              : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" || right === "commands" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
         )}
         <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} spaceOfNote={spaceOfNote} />
@@ -5154,7 +5260,7 @@ function PC() {
     </div>
   );
 }
-const RIGHT = { messages: "メッセージ", stock: "ストック", thread: "スレッド", subagents: "サブエージェント", subagent: "サブエージェント", timeline: "タイムライン", task: "タスクの詳細", files: "ファイル", worktree: "worktree" };
+const RIGHT = { messages: "メッセージ", stock: "ストック", thread: "スレッド", subagents: "サブエージェント", subagent: "サブエージェント", commands: "コマンド", command: "コマンド", timeline: "タイムライン", task: "タスクの詳細", files: "ファイル", worktree: "worktree" };
 
 
 /* ------------------------------------------------------------------ *
@@ -6138,6 +6244,7 @@ const SKETCH_VIEWS = {
   "pc-conv-working--thinking": pc(CSV_V, null, { once: { "pc.thinking": true } }),
   "pc-conv-waiting": pc(CSV_V, null, { once: { "pc.waiting": "alive" } }),
   "pc-conv-waiting--unresponsive": pc(CSV_V, null, { once: { "pc.waiting": "unresponsive" } }),
+  "pc-conv-waiting--command": pc(CSV_V, null, { once: { "pc.waiting": "command" } }),
   "pc-conv-working--input": pc(CSV_V, null, { keep: { "pc.queue": QUEUE_DEMO }, once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-conv-working--queue-edit": pc(CSV_V, null, { keep: { "pc.queue": QUEUE_DEMO }, once: { "pc.input": { uid: 1, kind: "預けた指示の編集", id: 2, text: QUEUE_DEMO[1].text } } }),
   "pc-conv-working--timeline": pc(CSV_V, "timeline"),
@@ -6151,6 +6258,11 @@ const SKETCH_VIEWS = {
   "pc-conv--subagents-wide": pc(CONV_V, "subagents", { keep: { "pc.rightW": 39.5 }, once: { "pc.focus": "right" } }),
   "pc-conv--subagents-min": pc(CONV_V, "subagents", { keep: { "pc.rightW": 16, "pc.rstack": ["thread"] }, once: { "pc.focus": "right" } }),
   "pc-conv--subagent": pc(CONV_V, "subagent"),
+  "pc-conv--commands": pc(CONV_V, "commands", { keep: { "once.pc.focus": "right" } }),
+  "pc-conv--commands-wide": pc(CONV_V, "commands", { keep: { "pc.rightW": 39.5, "once.pc.focus": "right" } }),
+  "pc-conv--commands-narrow": pc(CONV_V, "commands", { keep: { "pc.rightW": 16, "once.pc.focus": "right" } }),
+  "pc-conv--command": pc(CONV_V, "command", { keep: { "pc.commandId": "c1", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
+  "pc-conv--command--stopped": pc(CONV_V, "command", { keep: { "pc.commandId": "c3", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
   "pc-conv--input": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-conv--input-block": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "仮：在庫の確認\n仮：注文の登録\n仮：決済の取消", block: true } } }),
   "pc-conv--input-skills": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "/dev" } } }),

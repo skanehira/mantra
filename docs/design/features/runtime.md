@@ -315,6 +315,7 @@ type RunnerNotice =
 | `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit`。保存済みの記録には `flow` もある) |
 | `background_tasks` | 持っているバックグラウンドのタスクか、その生きているかが変わったとき (本書「タスクの集合の記録」) | `tasks` |
+| `background_command_ended` | バックグラウンドのコマンドが終わったとき、または 1 件止めたとき (本書「バックグラウンドのコマンドの終わり」) | `task_id`、`status` (`completed` / `failed` / `stopped`) |
 | `retracted` | 開発者が送った発言を取り消したとき (`features/conversation.md`「送った発言の取り消し」) | `seq` (取り消した `user_message` の `seq`)、`client_id` |
 | `agent_changed` | エージェントを替えたとき | エージェントの `from` と `to`、変更後の `to_api_provider` と `to_model_override` |
 | `api_provider_changed` | 同じエージェントで接続先を替えたとき | 接続先の `from` と `to`、モデルの個別指定の `from_model_override` と `to_model_override` |
@@ -455,7 +456,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | Stop のフックの入力 (`agent_id` が無いもの) | `effort` (`effort.level`。無ければ null) | 書かない。番の終わりに `conversations.status_line` の effort に写す |
 | `system` の `task_started`、`task_notification`、`background_tasks_changed` | `background_task` (`task_started` では `toolUseId` に `tool_use_id` を、`parentTaskId` に `parent_task_id` を入れる。ほかは null) | 書かない。止めるときと、活動をタスクに引き当てるときに使う |
 | `system` の `task_started` で、`task_type` が `local_agent` | 上の `background_task` に加えて `subagent_started` (`uuid`、`taskId`、`runId`、`toolUseId`、`background`、`description`、`subagentType`、`prompt`) | `subagent_started` (本書「サブエージェントの記録」) |
-| `system` の `task_notification` | 上の `background_task` に加えて `subagent_ended` (`uuid`、`taskId`、`runId`、`status`、`summary`、`usage`) | 該当する回が始まり、まだ終了の記録が無いときだけ `subagent_ended` を書く |
+| `system` の `task_notification` | 上の `background_task` に加えて `subagent_ended` (`uuid`、`taskId`、`runId`、`status`、`summary`、`usage`) | サブエージェントの回が始まり、まだ終了の記録が無いときだけ `subagent_ended` を書く。`local_bash` のタスクなら、代わりに `background_command_ended` を書く (本書「バックグラウンドのコマンドの終わり」) |
 | `system` の `background_tasks_changed` | `background_tasks` (集合の全体。タスクごとの `task_id`、`task_type`、`subagent_type`、`parent_task_id`、`description`、`ambient`) | `background_tasks` (本書「タスクの集合の記録」)。本書「バックグラウンドのタスクの数」に使う |
 | `system` の `task_progress`・`task_updated`、`tool_progress` (`task_id` か `parent_tool_use_id` があるもの) | `task_activity` (`taskId`、`parentToolUseId`) | 書かない。本書「バックグラウンドのタスクの数」の活動に使う |
 | `canUseTool` の `AskUserQuestion` | Port の `onQuestion` | `question` |
@@ -579,7 +580,7 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 | `agent_changed`、`api_provider_changed`、`model_changed` | `idle`。受け付ける条件は `features/agent.md`「会話の設定」に従う |
 
 - `stopped` を書くときに `stop_reason` と `resets_at` を入れる。次の `user_message`、`resumed` または会話の AI の設定変更で両方を空にする。`retracted` では `retract.before` の値に戻す
-- `last_activity_at` は、タスクの集合の記録 (`background_tasks`) を除くすべての記録の保存で、その記録の `created_at` にする
+- `last_activity_at` は、タスクの集合の記録 (`background_tasks`) とコマンドの終わりの記録 (`background_command_ended`) を除くすべての記録の保存で、その記録の `created_at` にする
 
 ### 番の途中の出力トークンの数
 
@@ -771,7 +772,8 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 | そのほかの種類のタスクで、番の終わりと最後の活動の遅いほうから、番が動かない状態が 30 分続いた | そのタスクを反応なしにし、数から外す。タスクごとに判定する |
 | `turn_end` を保存した | その番が始まる前に終わったタスクを外す。番の途中で終わったタスクは残す。`turn_end` と同じトランザクションで書く |
 | 終わったタスクだけが残り、番が動いていない状態が 60 秒続いた | 終わったタスクを外す。反応なしのタスクがあっても、この待ちは同じに数える |
-| 開発者の停止の操作と割り込み (会話の種類を問わない) | Port の停止がタスクも止める。すべて手放して 0 にする |
+| 開発者がコマンドを 1 件止める操作 | そのコマンドを手放し、終わったタスクとして数える。ほかのタスクの数は変えない (`features/background-commands.md`) |
+| 会話全体を止める開発者の停止の操作と割り込み (会話の種類を問わない) | Port の停止がタスクも止める。すべて手放して 0 にする |
 | 実行を閉じた (手放す、作業場所・接続先・モデルの切り替えで開き直す、出力の読み取りの失敗、会話を閉じる・削除する) | すべて手放して 0 にする |
 | ランナーの終了の合図で実行を閉じた | 変えない。次の起動で、本書「ランナーの再起動」が読む |
 | ランナーの再起動 | 0 にする (本書「ランナーの再起動」) |
@@ -853,13 +855,36 @@ type BackgroundTasksRecord = {
     counted: "alive" | "unresponsive" | "child" | "ambient" | "stopped"; // 生きている / 反応なし / 親がある / ambient / 停止で止めた
     started_at: number | null; // 持たないタスク (ambient・停止で止めた) は null
     last_activity_at: number | null; // 同上
+    tool_use_id: string | null; // そのタスクを起動したツールの実行の tool_use_id。分からなければ null。古い記録には無い
   }[]; // 受けた集合の全体
 };
 ```
 
 - SDK の `background_tasks_changed` を受けたときは、変わらなくても書く。受けた集合を残すためである
 - 活動の時刻が進んだだけでは書かない
+- `tool_use_id` は、`task_started` の `tool_use_id` から作った引き当て (`launches`) を逆に引いて入れる。複数の起動があるタスクは、最後の起動の `tool_use_id` とする
 - この記録の保存では、`conversations.last_activity_at` を変えない。一覧の並びと経過 (`features/inbox.md`) は開発者が見る更新で決めるので、タスクの判定が変わっただけで会話を上へ動かさないためである。`last_seq` は進める
+
+#### バックグラウンドのコマンドの終わり
+
+ランナーは、バックグラウンドのコマンド (`task_type` が `local_bash` のタスク) が終わったときに、会話の記録 `background_command_ended` を書く。`features/background-commands.md` の一覧と詳細が、終わりの状態を出すためである。
+
+```ts
+type BackgroundCommandEnded = {
+  task_id: string;
+  status: "completed" | "failed" | "stopped"; // 終わりの知らせの status。1 件止めたときは stopped
+};
+```
+
+- 実行の土台は、受けた集合に現れたタスクの ID と種類を、実行を閉じるまで覚える。集合から外れたあとに `task_notification` が届いても、種類を引けるようにするためである
+- SDK の `task_notification` を受けたとき、そのタスクがこの覚えに `local_bash` としてあれば、`subagent_ended` は書かずにこの記録を書く
+- 開発者がコマンドを 1 件止める操作が成功したときも、その場で status が `stopped` のこの記録を書く。あとから同じタスクの `task_notification` が届いても、二重には書かない
+- 実行を閉じてバックグラウンドのタスクを手放すときは、動いていた `local_bash` のタスクごとに status が `stopped` のこの記録を書く。手放す契機は、手放す操作、作業場所・接続先・モデルの切り替え、出力の読み取りの失敗、取り消しの作り直し、実行の失敗である
+- ランナーの終了の合図で実行を閉じるときは書かない。次の起動で `stopped` (`restarted`) が書かれ、止まる点になるためである
+- 同じタスクの終わりは 1 回だけ書く。`sdk_uuid` を `command_ended:<task_id>` にして、保存済みの記録と照合する
+- この記録では `conversations.last_activity_at` を変えず、`last_seq` は進める
+- この記録は会話の本文・未読・番の始まり・定期レポートの材料に使わない (`features/background-commands.md`)
+- サブエージェントの終わりの記録 (`subagent_ended`) とは別にする。サブエージェントの回の記録と混ざらないようにするためである
 
 ### 配信 (`/ws`)
 
@@ -1006,6 +1031,8 @@ interface AgentSession {
   initialized?(): Promise<Result<void, AgentError>>; // 開いた実行の初期化が通ったか。発言の手前からの作り直しを SDK が断ると、その文で失敗を返す。持たない実装は通ったものとして扱う
   interrupt(): Promise<void>; // 前景のツールを止め、番を終わらせる。バックグラウンドのタスクも止める
   stopBackgroundTasks(): Promise<void>; // 番を止めずに、動いているバックグラウンドのタスクだけを止める
+  stopBackgroundTask?(taskId: string): Promise<void>; // 番を止めずに、バックグラウンドのタスクを 1 件止める (features/background-commands.md)
+  taskOutput?(taskId: string): Promise<Result<{ output: string; totalBytes: number; truncated: boolean }, AgentError>>; // バックグラウンドのコマンドの出力の末尾を読む。読めないときは失敗を返す
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;
   commands(): Promise<Command[]>; // 開いている実行の supportedCommands()
@@ -1060,6 +1087,8 @@ type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInpu
 | 発言の手前からの作り直し | `options.resume` に保存した `session_id`、`options.resumeSessionAt` に `resumeAt.sessionAt`、`options.resumeDropsTurn` に `resumeAt.dropsTurn` を渡して開く。`Query.initializationResult()` を待ち、失敗ならその文を返す。`session_id` は変わらない (同じ記録のファイルに枝分かれして追記される) |
 | 発言の始まりの知らせ | `uuid` を付けて送った発言の `command_lifecycle` (`state` が `started`) を `prompt_started` にする |
 | バックグラウンドのタスクだけを止める | 動いているバックグラウンドのタスク (最後に受けた `background_tasks_changed` の集合のうち、`ambient` が偽のもの) ごとに `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。番が終わったあとの会話で使うためである |
+| バックグラウンドのタスクを 1 件止める | そのタスクの ID で `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。SDK は止めたタスクの `task_notification` (`status` が `stopped`) を流す |
+| バックグラウンドのコマンドの出力を読む | `getTaskOutput(taskId)` を呼び、`{ output, total_bytes, truncated }` を返す。この関数は Agent SDK 0.3.332 の実行時のオブジェクトにあり、公開の型定義に無い。実行時にメソッドの有無と戻り値の形を確かめ、無いか形が違えば失敗を返す |
 | 分岐 | `forkSession(元の session_id, { dir: 元の cwd })`。失敗したら `dir` を外して呼び直し、すべてのプロジェクトのフォルダから記録を探す。Claude Code は記録を、会話を始めた作業ディレクトリのフォルダに置く。作業場所を切り替えても、記録はそのフォルダに残るためである。呼び直しも失敗したら、その文で失敗を返す。元の会話の履歴が成立していなければ 409 にする。返った ID は成立済みとしてスレッドの会話の行に保存し、最初の指示から `resume` で送る |
 | 質問への回答 | `canUseTool` の `AskUserQuestion` を `onQuestion` が返すまで保留し、`{ behavior: "allow", updatedInput: { questions, answers } }` を返す。`onQuestion` が断ったら、その文で `{ behavior: "deny" }` を返す |
 | 許可の確認 | `AskUserQuestion` 以外の `canUseTool` は、許可の扱いに関係なく `onPermission` に回し、開発者に確かめる。`allowedTools` に入れたツールは、SDK が `canUseTool` を呼ばずに許可する |
@@ -1187,7 +1216,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna",
 | `hold` | 停止の操作が来るまで次へ進まない。止まると `turn_end` (`error_during_execution`) を流す |
 | `rate_limit` | `rate_limit` を流す。続けて `end` を書くと、その番が終わる |
 | `end` | `turn_end` を流す。値は `subtype` に入る。API の失敗を表すときは `terminal_reason: "api_error"` を添える |
-| `background` | 偽物の持つ集合にタスクを足し、`background_task` (`running: true`) と、集合の全体の `background_tasks` を流す。値はタスクの ID で、`{ "background": "t1", "ambient": true, "type": "monitor" }` のように `ambient` と `type` (`task_type`) を添えられる (無ければ偽と `local_bash`)。サブエージェントの `steps` の中の `background` の段は、そのサブエージェントのタスクを親 (`parentTaskId`) にする |
+| `background` | 偽物の持つ集合にタスクを足し、`background_task` (`running: true`) と、集合の全体の `background_tasks` を流す。値はタスクの ID で、`{ "background": "t1", "ambient": true, "type": "monitor" }` のように `ambient` と `type` (`task_type`) を添えられる (無ければ偽と `local_bash`)。`tool_use_id` を書くと `background_task` にその値を入れ、`description` は集合の記述に使う。コマンドの出力は `output` に書くと `taskOutput` が返す。サブエージェントの `steps` の中の `background` の段は、そのサブエージェントのタスクを親 (`parentTaskId`) にする |
 | `subagent` | サブエージェントの 1 回を流す。形は下の箇条書きにある |
 
 ステータスラインの値 (`features/status-line.md`) を確かめるために、台本は次の項目も持てる。どれも省ける。
@@ -1212,7 +1241,8 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna",
 
 - 指示を受けるたびに、本文が `match` の正規表現に合う最初の規則の `steps` を流す。合う規則が無ければ `fallback` を流す
 - テストは偽物の `progressBackground(taskId)` を呼んで、そのタスクの `task_activity` を流す。サブエージェントが進み具合の知らせを出したときの代わりで、時計を進めたテストで活動が戻ることを確かめるためである
-- テストは偽物の `finishBackground(taskId)` を呼んで、バックグラウンドのタスクを終わらせる。偽物は、いま開いている実行の集合からタスクを外して `background_task` (`running: false`) と `background_tasks` を流す。続けて、そのタスクの `background` の段を流した規則の `after_background` の段を、指示を受けずに流す。SDK がタスクの終わりで始める番の代わりである。`after_background` が無い規則では、終わりの出力だけを流す
+- 偽物の `stopBackgroundTask(taskId)` は、そのタスクを集合から外し、`background_task` (`running: false`) と `background_tasks` を流す。タスクが `local_bash` なら `subagent_ended` (`status: "stopped"`) も流す。番は止めない。`taskOutput(taskId)` は、台本の `background` の段の `output` を返す
+- テストは偽物の `finishBackground(taskId, status)` を呼んで、バックグラウンドのタスクを終わらせる。`status` は `completed` (既定)・`failed`・`stopped` のどれかである。偽物は、いま開いている実行の集合からタスクを外して `background_task` (`running: false`) と `background_tasks` を流す。タスクが `local_bash` なら `subagent_ended` (`status` 付き) も流し、ランナーが `background_command_ended` を書くようにする。続けて、そのタスクの `background` の段を流した規則の `after_background` の段を、指示を受けずに流す。SDK がタスクの終わりで始める番の代わりである。`after_background` が無い規則では、終わりの出力だけを流す
 - 番が動いているあいだにタスクを終わらせたときは、`after_background` をその番の `turn_end` のあとに流す。その番を停止の操作で止めたときと、実行を閉じたときは流さない。SDK は番の途中に次の番を始めず、止めた会話と閉じた実行ではタスクの終わりで番を始めないためである
 - 偽物の `stopBackgroundTasks` と停止は、集合にタスクがあれば、すべて外して `background_task` (`running: false`) と空の `background_tasks` を流す。`after_background` は流さない。止めたタスクの ID を覚え、テストから読める
 - `after_background` には、`text`・`tool`・`shell` のどれかの段を入れる。ランナーは、指示を送っていない会話の番の始まりを `message_start`・`assistant_text`・`tool_use` で知る (本書「バックグラウンドのタスクの数」)。`end` だけの段では番の始まりが届かず、終わったタスクが 60 秒まで数に残る
@@ -1423,6 +1453,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `idle` で `background_tasks` が 0 / `stopped` / `failed` | 何もしない |
 
 - `stopped` (`restarted`) には、再起動の前の `background_tasks` を `background_tasks` に入れる。0 なら省く。書いたあと、すべての会話の `background_tasks` を 0 に、`background_wait` を null にする。子プロセスを止めると、バックグラウンドのタスクも終わっているためである
+- 子プロセスを止めたら、すべての会話について、最後の `background_tasks` の記録にあるコマンドのうち終わりの記録が無いものに `background_command_ended` (`stopped`) を書く。`stopped` (`restarted`) を書かない会話 (反応なしのタスクだけが残る会話、`failed`、`usage_limited`) でも、動いていたコマンドは止まったになる
 - 最後の `stopped` が `background_tasks` を持つ会話では、続きの指示と再開の文の後ろに次の文を足す。`background_tasks` を持つのは、再起動の `stopped` と、本書「バックグラウンドのタスクの数」がタスクも止まるとした `stopped` である。AI がもう届かない結果を待ち続けないためである。開発者が自分で書いた指示には足さない
 
   ```text
@@ -1676,6 +1707,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | ランナーの終了の合図で実行を閉じても、バックグラウンドのタスクの数は変わらず、次の起動でその会話が止まった扱いになる | 結合 |
 | バックグラウンドのタスクが残る `idle` の会話は、ランナーが再起動すると、残っていた数を記録に残して止まった扱いになる。再開すると、タスクが止まったことを伝える文が足されて届く | 結合 |
 | 偽物の台本の `background` の段でタスクが始まり、`finishBackground` でタスクが終わって、指示を受けずに `after_background` の段が流れる | 単体 |
+| バックグラウンドのコマンドが終わると、集合から外れたあとに届いた終わりの知らせからも `background_command_ended` が書かれ、`background_tasks` の記録に起動の `tool_use_id` が入る | 結合 |
 | SDK の `task_started` (`local_agent`) と `task_notification` の見本を写すと、サブエージェントの始まり (`is_backgrounded` と `tool_use_id` を含む) と終わりの出力になる。`local_bash` の `task_started` は始まりの出力にならない | 単体 |
 | サブエージェントのツールの結果と差分を記録すると `parent_tool_use_id` が入り、会話の AI のツールの結果と差分には入らない | 単体 |
 | サブエージェントを起動して終わり、`SendMessage` で続きを頼むと、続きの回の始まりと終わりの記録も、最初の起動の `tool_use_id` に結びつく。ランナーを作り直したあとの続きの回でも同じになる | 結合 |
