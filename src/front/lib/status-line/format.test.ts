@@ -49,7 +49,7 @@ describe("ステータスラインの文字列", () => {
     expect(format(null, null)).toBe("");
   });
 
-  it("Ollama Cloud の会話では利用枠を出さず、プロバイダー名も Ollama Cloud にする", () => {
+  it("月枠のない古い応答では Ollama Cloud の会話に他社の利用枠を出さず、プロバイダー名も Ollama Cloud にする", () => {
     expect(
       formatStatusLine({
         conversation,
@@ -111,7 +111,7 @@ describe("ステータスラインの文字列", () => {
   it.each([
     { contextPercent: 0, expected: "ctx:0%" },
     { contextPercent: 15.99, expected: "ctx:15%" },
-    { contextPercent: 103.4, expected: "ctx:103%" },
+    { contextPercent: 100, expected: "ctx:100%" },
   ])("コンテキストの使用率 $contextPercent は $expected と書く", ({ contextPercent, expected }) => {
     expect(format({ contextPercent }, null).split(" | ")[1]).toBe(expected);
   });
@@ -224,4 +224,27 @@ it.each([
       timeZone: "Asia/Tokyo",
     }),
   ).toBe(expected);
+});
+
+it.each([-0.1, 103.4])("範囲外のコンテキスト使用率 %s を区切りごと省く", (contextPercent) => {
+  expect(format({ contextPercent })).toBe(
+    "6m37s | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
+  );
+});
+it("会話の値が届く前でも、一覧対象外の Ollama Cloud の月枠だけを名前付きで出す", () => {
+  expect(
+    formatStatusLine({
+      conversation: null,
+      conversationAgent: "claude",
+      conversationApiProvider: "ollama-cloud",
+      agents: ["claude"],
+      windows: {
+        claude: windows,
+        codex: null,
+        "ollama-cloud": { ...windows, monthly: { percent: 0, resetsAt: sevenDayReset } },
+      },
+      now,
+      timeZone: "Asia/Tokyo",
+    }),
+  ).toBe("ollama m:0% →12/6 16:00");
 });

@@ -443,7 +443,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `stream_event` の `content_block_delta` の `thinking_delta`・`input_json_delta` | `output_chars` (`thinking` か `partial_json` の文字数) | 書かない。出力トークンの数の見積もりに足す |
 | `stream_event` の `message_delta` | `message_usage` (`outputTokens`) | 書かない。出力トークンの見積もりを置き換える。主の AI では発言ごとの最終値をモデル別の内訳にも使う |
 | `assistant` の `content` の `text` | `assistant_text` | `assistant_text` |
-| デフォルトの `assistant` の `message.usage` (主の AI) | `context_usage` (モデルと入力・キャッシュ作成・読み取りの合計) | 書かない。番の最後の値を使う |
+| デフォルトの主の AI の `assistant` | `context_usage` (モデルと `message.usage` の入力・キャッシュ作成・読み取りの合計。入力が不明なら合計は null) | 書かない。最後の発言のモデルと測定値を使う |
 | Ollama Cloud の主の応答の確定値 | `result` で `turn_end` の直前に `context_usage` を最大 1 件 | 書かない。下の規則で確定した最後の応答だけを使う |
 | `assistant` で `parent_tool_use_id` があるもの | `subagent_message` (`parentToolUseId`、`messageId`) | 発言の ID を控え、保存済みの履歴と照合する (本書「サブエージェントの記録」)。ここで届く `message.usage` は集計しない |
 | `assistant` の `content` の `tool_use` | `tool_use` | `tool_use` |
@@ -473,9 +473,10 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 - 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を書かない。記録されない画像のファイルを残さないためである
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
 - `tool_use` の `input` は、文字の値ごとに 16 KiB までとし、超えた分は切る
-- Ollama Cloud のステータス行には、主の AI の最後の応答で確定した入力だけを渡す。主の `message_start` で今回の発言 ID とモデルを覚え、前の候補を外す。子の開始、発言、使用量はこの組を変えない
+- ステータス行には主の AI の最後の発言を使う。主の `message_start` で前の測定値を外し、発言 ID とモデルを覚える。開始通知がなければ主の発言 ID で区別する。子の開始、発言、使用量はこの組を変えない
+- Ollama Cloud では、最後の応答で確定した入力だけを渡す
 - 同じ応答の最後の `message_delta.usage` で `input_tokens` が数ならその値を使う。キャッシュ作成と読み取りもその応答の値を使い、通知にない区分だけを同じ発言の値から補う。キャッシュの記録自体がなければ 0 とする。入力 0 は欠損と区別する
-- 出力数だけの通知やストリームのない応答では、同じ発言の `assistant` に終了理由と入力数がそろったときだけその値を使える。開始通知がなければ主の発言 ID で区別する。暫定の `assistant` で確定値を上書きしない。異なる ID や番の値を継ぎ足さない
+- 出力数だけの通知やストリームのない応答では、同じ発言の `assistant` に終了理由と入力数がそろったときだけその値を使える。暫定の `assistant` で確定値を上書きしない。異なる ID や番の値を継ぎ足さない
 - `result` で候補を読み取ってから、番ごとに忘れる。中断や失敗でも次の番に持ち越さない。ID やモデル、入力数が確かめられなければ使用率は不明とする。上限の選び方は `features/status-line.md`「コンテキストの計算」に従う。以下の利用量の集計とは分ける
 - 主の AI の番の `usage` は、子を含まない `result.usage` の 4 区分をそのまま使う。`modelUsage` は子や補助処理を含む累計なので、利用量に加えない。ここから使うのはコンテキストの大きさだけである
 - 主の AI の `message_start` の `message.id` と `message.model` を、対応する `message_delta` の最後の `usage` に結び付ける。`assistant` に同じ ID でモデル名があれば補える。番の中で同じ ID は 1 回だけ数え、番が終わるたびに忘れる
@@ -1036,11 +1037,19 @@ interface AgentSession {
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;
   commands(): Promise<Command[]>; // 開いている実行の supportedCommands()
-  usageWindows(): Promise<Result<UsageWindowsAnswer, AgentError>>; // 利用量の問い合わせ (features/status-line.md「利用枠の取り方」)
+  usageWindows(): Promise<Result<UsageWindowsAnswer, UsageWindowsError>>; // 利用枠の問い合わせ (features/status-line.md「利用枠の取り方」)
   close(): void;
 }
-type UsageWindowsAnswer = { available: boolean; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer; monthly?: UsageWindowAnswer; observation?: number }; // Codex の窓の写し方は features/agent.md「利用枠」
-type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null; // null は窓が無い (値を消す)。percent は 0〜100 で、null は窓があって使用率が無い (値を変えない)。resetsAt は Unix ミリ秒
+type UsageWindowsAnswer = {
+  available: boolean;
+  fiveHour: UsageWindowAnswer;
+  sevenDay: UsageWindowAnswer;
+  monthly?: MonthlyWindow | null;
+  observation?: number; // Codex の窓の写し方は features/agent.md「利用枠」
+};
+type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null;
+type MonthlyWindow = { percent: number; resetsAt: number };
+type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
 type Command = { name: string; description: string }; // name は先頭の / を含まない (例: "dev-spec"、"codex:review")。Codex ではスキルの名前
 type AgentOutput =
   | { kind: "init"; sessionId: string; model: string; modelDisplayName: string | null; thinking: boolean | null; fast: boolean; plugins: { name: string; path: string; version: string | null }[]; pluginErrors: { path: string | null; message: string }[] } // plugins と pluginErrors は init の plugins と plugin_errors
@@ -1049,7 +1058,7 @@ type AgentOutput =
   | { kind: "output_chars"; characters: number; parentToolUseId: string | null }
   | { kind: "message_usage"; outputTokens: number; parentToolUseId: string | null; usage?: TokenUsage } // 1 つのメッセージの中の累計
   | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null }
-  | { kind: "context_usage"; model: string; tokens: number } // サブエージェントでない発言の入力・キャッシュの作成・キャッシュの読み取りの和
+  | { kind: "context_usage"; model: string; tokens: number | null } // 主の発言の入力・キャッシュの作成・キャッシュの読み取りの和
   | { kind: "effort"; level: string | null } // Stop のフックの入力
   | { kind: "usage_windows"; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer } // Codex の通知から得た窓
   | { kind: "tool_use"; uuid: string; toolUseId: string; name: string; input: unknown; parentToolUseId: string | null }
@@ -1063,9 +1072,13 @@ type AgentOutput =
   | { kind: "subagent_started"; uuid: string; taskId: string; runId: string | null; toolUseId: string | null; background: boolean; description: string; subagentType: string | null; prompt: string | null } // task_type が local_agent の task_started
   | { kind: "subagent_ended"; uuid: string; taskId: string; runId: string | null; status: "completed" | "failed" | "stopped"; summary: string; usage: { toolUses: number; durationMs: number } | null; tokens?: SubagentTokens } // task_notification。tokens は Codex の写しだけが入れる (本書「サブエージェントの記録」)
   | { kind: "subagent_message"; parentToolUseId: string; messageId: string | null }
-  | { kind: "turn_end"; subtype: string; usage: TokenUsage; model: string | null; usageByModel?: (TokenUsage & { model: string | null })[]; durationMs: number; apiDurationMs: number; contextWindows: Record<string, number>; fast: boolean; permissionDenials: number; terminalReason: string | null };
+  | { kind: "turn_end"; subtype: string; usage: TokenUsage; model: string | null; usageByModel?: (TokenUsage & { model: string | null })[]; durationMs: number; apiDurationMs: number; contextWindows: Record<string, number | undefined>; fast: boolean; permissionDenials: number; terminalReason: string | null };
 type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number };
 ```
+
+`usageWindows()` は、利用枠ごとに使用率 `percent` (0〜100) と更新日時 `resetsAt` (Unix ミリ秒) を返す。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。
+
+Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の 2 項目を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。この 2 項目は公開 API に含めない。
 
 `SubagentHistory` は利用量の確定専用で、会話の実行を開かずに使える。ランナーの組み立てで、SDK の履歴を読む処理かテストの偽物を渡す。返すのは発言の ID、実際に使ったモデルと確定した値だけで、未確定の発言は `usage` を null とする。
 

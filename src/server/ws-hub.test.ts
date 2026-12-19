@@ -159,7 +159,7 @@ it("後からappを購読してもランナーの現在の接続状態を受け�
   const c = client();
   hub.add(c.socket);
   hub.receive(c.socket, { op: "subscribe", topic: "app" });
-  expect(c.sent).toEqual([{ topic: "app", seq: 4, type: "runner", payload: { connected: true } }]);
+  expect(c.sent).toEqual([{ topic: "app", seq: 5, type: "runner", payload: { connected: true } }]);
 });
 it("ランナーの出力トークンの数を、会話の購読者へ最後の番号とともに送る", () => {
   conversation("a", 3);
@@ -199,7 +199,11 @@ it("ランナーの利用枠の知らせを、購読によらず全部の接続�
     topic: "app",
     seq: 1,
     type: "usage_windows",
-    payload: { windows: { claude: windows, codex: null }, agents: [] },
+    payload: {
+      windows: { claude: windows, codex: null, "ollama-cloud": null },
+      agents: [],
+      providers: [],
+    },
   };
   expect({ watching: watching.sent, other: other.sent }).toEqual({
     watching: [
@@ -401,4 +405,57 @@ it("ランナーとつなぎ直したときは、会話の購読者へ詳細を�
   expect(c.sent.filter((message) => message.topic === "conversation:c1")).toEqual([
     { topic: "conversation:c1", seq: 2, type: "changed", payload: { parts: [] } },
   ]);
+});
+
+it("ブラウザをつないだままランナーを再起動すると、購読していない接続にも消去後の月枠を送る", () => {
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  const cloud = {
+    fiveHour: null,
+    sevenDay: null,
+    monthly: { percent: 27.5, resetsAt: 1000 },
+    observedAt: 1,
+  };
+  database.sqlite
+    .prepare("INSERT INTO settings(key,value) VALUES (?,?)")
+    .run("usage.windows.ollama-cloud", JSON.stringify(cloud));
+  hub.connection(true);
+  hub.connection(false);
+  database.sqlite.exec("DELETE FROM settings WHERE key='usage.windows.ollama-cloud'");
+  hub.connection(true);
+  expect(c.sent.filter((m) => m.type === "usage_windows").map((m) => m.payload)).toEqual(
+    [cloud, null].map((value) => ({
+      windows: { claude: null, codex: null, "ollama-cloud": value },
+      agents: [],
+      providers: [],
+    })),
+  );
+});
+
+it("全体設定の接続先変更で継承中の枠を配信し、同じ設定の保存では送り直さない", () => {
+  database.sqlite.exec(
+    "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES ('p','project','/tmp','main','w')",
+  );
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  try {
+    database.sqlite
+      .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES ('default_api_provider',?)")
+      .run(JSON.stringify("ollama-cloud"));
+    hub.settingsChanged();
+    hub.settingsChanged();
+    expect(c.sent.filter((m) => m.type === "usage_windows").map((m) => m.payload)).toEqual([
+      {
+        windows: { claude: null, codex: null, "ollama-cloud": null },
+        agents: [],
+        providers: ["ollama-cloud"],
+      },
+    ]);
+  } finally {
+    database.sqlite.exec(
+      "DELETE FROM projects WHERE id='p'; DELETE FROM settings WHERE key='default_api_provider'",
+    );
+  }
 });

@@ -800,6 +800,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Claude Agent SDK 0.3.332 は、子プロセスの標準出力で JSON として読めない行を読み飛ばす。最後の発言が欠けたまま正常終了の通知が届くことがある。1 回きりの呼び出しではランナーも標準出力を 1 行ずつ読み、JSON として読めない行があればその呼び出しを失敗とする
 - Agent SDK では、1 つの発言が同じ `message.id` を持つ複数の `assistant` メッセージに分かれて届くことがある。1 回きりの呼び出しでは、最後の発言の `text` ブロックだけを受け取った順につなぐ (Agent SDK 0.3.332 の `SDKAssistantMessage`)
 - Agent SDK の `result` は、`subtype` が `success` の場合もエラーを伝える。1 回きりの生成では、`result` を受け取り、`subtype` が `success` で `is_error` が偽と確認できたときだけ発言を使う。[Agent SDK の型定義](https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage)
+- Agent SDK の `result` では、`duration_api_ms` と `modelUsage` に前の番までの累計が含まれる。`local_command` に名前があれば、ランナーは累計を使わずにローカルコマンドだけの番かを判定する。主の発言の開始も応答もなく、その番の `usage` がゼロで、エラーなく完了したことを確かめる
 - Agent SDK の実行は、端末の Claude Code と同じ設定では、1 回の呼び出しごとに約 4 万 7 千トークンの固定の入力が乗る
 - Agent SDK の `stream_event` のうち、`message_delta` の `delta` は `type` を持たず、出力トークンの数は `delta` ではなく `event.usage.output_tokens` にある。`delta.type` を必須にした検査では、この見本ごと捨ててしまう。写し方は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従い、`event` と `delta` は知らない項目を許す形で読む (型は Agent SDK 0.3.332 が使う `@anthropic-ai/sdk` 1.14.0 の `BetaRawMessageDeltaEvent`)
 - Agent SDK の `system` の `task_notification` は、`usage` を `total_tokens`・`tool_uses`・`duration_ms` の形で持つ。`result` の `usage` (`input_tokens`・`output_tokens`) と同じ名前で形が違う。`result` の形だけを許す検査では、`usage` を持つ `task_notification` を見本ごと捨て、サブエージェントの終わりを写せない。`usage` は両方の形を許して読み、メッセージの種類ごとに使う形を選ぶ (型は Agent SDK 0.3.332 の `SDKTaskNotificationMessage`)

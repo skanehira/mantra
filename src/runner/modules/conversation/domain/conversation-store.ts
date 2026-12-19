@@ -14,7 +14,11 @@ import type { BackgroundWait } from "../../../../shared/activity/background-wait
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { TimelineEntry, TimelineInputComment } from "../../../../shared/progress/schema";
 import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
-import type { ConversationStatusLine, UsageWindows } from "../../../../shared/status-line";
+import type {
+  ConversationStatusLine,
+  UsageWindows,
+  UsageProvider,
+} from "../../../../shared/status-line";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "./agent-port";
 export type ConversationKind = "chat" | "thread";
@@ -249,8 +253,8 @@ export interface ConversationStore extends WorktreeRestoreStore {
   saveRateLimit(value: unknown): void;
   statusLine(id: string): ConversationStatusLine | null;
   saveStatusLine(id: string, value: ConversationStatusLine): void;
-  usageWindows(agent: Agent): UsageWindows | null;
-  saveUsageWindows(value: UsageWindows, agent: Agent): void;
+  usageWindows(provider: UsageProvider): UsageWindows | null;
+  saveUsageWindows(value: UsageWindows | null, provider: UsageProvider): void;
   reserveRelease(id: string, token: string, milliseconds: number): void;
   clearReleaseInTransaction(id: string, token: string): Result<void, ReleaseCleanupFailure>;
   isUsageTimerRetired(id: string, lastSeq: number): boolean;

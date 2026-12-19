@@ -1,7 +1,9 @@
-import type {
-  PublicStatusLine,
-  UsageWindow,
-  UsageWindowsResponse,
+import {
+  usageProvider,
+  validPercent,
+  type PublicStatusLine,
+  type UsageWindow,
+  type UsageWindowsResponse,
 } from "../../../shared/status-line";
 import { providerName, type Agent, type ApiProvider } from "../../../shared/agent";
 
@@ -42,13 +44,18 @@ function usageWindow(
   window: UsageWindow | null,
   now: number,
   timeZone: string | undefined,
-): string[] {
-  if (window === null) return [];
+): string {
+  if (window === null) return "";
+  if (
+    label === "m" &&
+    (!validPercent(window.percent) || window.resetsAt === null || window.resetsAt <= now)
+  )
+    return "";
   const reset =
     window.resetsAt !== null && window.resetsAt > now
       ? ` →${resetTime(window.resetsAt, timeZone)}`
       : "";
-  return [`${label}:${Math.floor(window.percent)}%${reset}`];
+  return `${label}:${Math.floor(window.percent)}%${reset}`;
 }
 
 function model(
@@ -75,27 +82,30 @@ export function statusLineElements({
   conversationApiProvider,
   windows,
   agents,
+  providers = agents,
   now,
   timeZone,
 }: StatusLineInput): StatusLineElement[] {
-  const ollamaCloud =
-    conversation !== null &&
-    conversationAgent === "claude" &&
-    (conversationApiProvider ?? "default") === "ollama-cloud";
-  const shown = conversationAgent ? [conversationAgent] : agents;
-  const usage = ollamaCloud
-    ? []
-    : shown.flatMap((agent): StatusLineElement[] => {
-        const reading = windows[agent];
-        if (!reading) return [];
-        const formatted = [
-          ...usageWindow("5h", reading.fiveHour, now, timeZone),
-          ...usageWindow("7d", reading.sevenDay, now, timeZone),
-        ].join(", ");
-        if (!formatted) return [];
-        const showAgentName = agents.length > 1 || !agents.includes(agent);
-        return [{ name: "利用枠", value: showAgentName ? `${agent} ${formatted}` : formatted }];
-      });
+  const shown = conversationAgent
+    ? [usageProvider(conversationAgent, conversationApiProvider)]
+    : providers;
+  const usage = shown.flatMap((provider): StatusLineElement[] => {
+    const reading = windows[provider];
+    if (!reading) return [];
+    const formatted =
+      provider === "ollama-cloud"
+        ? usageWindow("m", reading.monthly ?? null, now, timeZone)
+        : [
+            usageWindow("5h", reading.fiveHour, now, timeZone),
+            usageWindow("7d", reading.sevenDay, now, timeZone),
+          ]
+            .filter(Boolean)
+            .join(", ");
+    if (!formatted) return [];
+    const showName = providers.length > 1 || !providers.includes(provider);
+    const name = provider === "ollama-cloud" ? "ollama" : provider;
+    return [{ name: "利用枠", value: showName ? `${name} ${formatted}` : formatted }];
+  });
   const elements = conversation
     ? [
         {
@@ -104,10 +114,9 @@ export function statusLineElements({
         },
         {
           name: "コンテキスト",
-          value:
-            conversation.contextPercent === null
-              ? ""
-              : `ctx:${Math.floor(conversation.contextPercent)}%`,
+          value: !validPercent(conversation.contextPercent)
+            ? ""
+            : `ctx:${Math.floor(conversation.contextPercent)}%`,
         },
         ...usage,
         {

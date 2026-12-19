@@ -3,7 +3,7 @@ import { SubagentUsageRecorder } from "./record-subagent-usage";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
 import { TimelineReminders } from "./timeline-reminders";
-import type { UsageWindows } from "../../../../shared/status-line";
+import { usageProvider, type UsageWindows } from "../../../../shared/status-line";
 import {
   queuedStockIds,
   type ConversationContent,
@@ -276,6 +276,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   initialized: boolean;
   subagentStarts: Map<string, SubagentStart[]>;
   contextUsage?: ContextUsage | null;
+  initialModel?: string;
   effort?: string | null;
   harness: (AgentHarness & { commit: string }) | null;
   harnessGeneration: number;
@@ -1511,8 +1512,13 @@ export class ConversationRuntime {
   private async consume(id: string, execution: Execution): Promise<void> {
     let failure: { error: unknown } | undefined;
     try {
-      for await (const output of execution.session.output)
+      for await (const output of execution.session.output) {
         await this.retryWhileWorktreeBusy(() => this.output(id, execution, output));
+        if (output.kind === "turn_end") {
+          execution.contextUsage = null;
+          execution.assistantError = null;
+        }
+      }
     } catch (error) {
       failure = { error };
     } finally {
@@ -1647,6 +1653,8 @@ export class ConversationRuntime {
     if (output.kind === "init") {
       const sessionSaved = this.store.get(id)?.sessionId !== output.sessionId;
       this.store.transaction(() => this.store.session(id, output.sessionId));
+      execution.initialModel = output.model;
+      execution.contextUsage = null;
       recordInitStatusLine(this.statusLineDeps, id, output, sessionSaved);
       this.checkHarness(id, execution, output);
       execution.initialized = true;
@@ -1662,6 +1670,8 @@ export class ConversationRuntime {
       output.kind === "message_usage"
     ) {
       if (output.parentToolUseId !== null) return;
+      if (output.kind === "message_start" && output.model !== undefined)
+        execution.contextUsage = { model: output.model ?? "", tokens: null };
       if (output.kind === "text_delta")
         this.signal({ type: "delta", conversationId: id, text: output.text });
       this.countOutputTokens(id, output);
@@ -1701,8 +1711,8 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "turn_end") {
+      const context = execution.contextUsage ?? null;
       const assistantError = execution.assistantError;
-      execution.assistantError = null;
       if (this.closing) {
         execution.end();
         return;
@@ -1769,14 +1779,16 @@ export class ConversationRuntime {
       if (execution.agent === "claude") execution.harnessLoaded = false;
       recordTurnStatusLine(this.statusLineDeps, id, {
         end: output,
-        context: execution.contextUsage ?? null,
+        context,
+        initialModel: execution.initialModel,
+        cloud: execution.apiProvider === "ollama-cloud",
         effort: execution.effort,
       });
-      execution.contextUsage = null;
-      if (!(execution.agent === "claude" && execution.apiProvider !== "default"))
-        void this.usageQuery.afterTurn(execution.agent, execution.session, (message, error) =>
-          this.options.warn?.({ conversationId: id }, message, error),
-        );
+      void this.usageQuery.afterTurn(
+        usageProvider(execution.agent, execution.apiProvider),
+        execution.session,
+        (message, error) => this.options.warn?.({ conversationId: id }, message, error),
+      );
       this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)
@@ -2337,6 +2349,7 @@ export class ConversationRuntime {
   async shutdown(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    this.usageQuery.close();
     this.subagentUsage.close();
     this.timers.clear();
     for (const entry of this.background.values()) entry.cancelTimer?.();

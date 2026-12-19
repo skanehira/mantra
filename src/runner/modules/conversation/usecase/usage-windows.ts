@@ -1,7 +1,12 @@
 import { err } from "neverthrow";
 import type { Agent } from "../../../../shared/agent";
-import type { UsageWindow, UsageWindows } from "../../../../shared/status-line";
-import type { AgentSession, UsageWindowAnswer } from "../domain/agent-port";
+import type {
+  UsageWindow,
+  UsageWindows,
+  UsageProvider,
+  MonthlyWindow,
+} from "../../../../shared/status-line";
+import type { AgentSession, UsageWindowAnswer, UsageWindowsError } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
 
@@ -46,32 +51,64 @@ export const answeredWindow = (window: UsageWindowAnswer): UsageWindow | null | 
 
 export class UsageWindowsQuery {
   private deps: UsageWindowsDeps;
-  private lastQueriedAt = new Map<Agent, number>();
+  private closed = false;
+  private nextQuery = new Map<UsageProvider, number>();
   constructor(deps: UsageWindowsDeps) {
     this.deps = deps;
   }
+  close(): void {
+    this.closed = true;
+  }
+  private saveMonthly(monthly: MonthlyWindow | null): void {
+    const previous = this.deps.store.usageWindows("ollama-cloud")?.monthly;
+    if (previous?.percent === monthly?.percent && previous?.resetsAt === monthly?.resetsAt) return;
+    const next = { fiveHour: null, sevenDay: null, monthly, observedAt: this.deps.clock.now() };
+    this.deps.store.saveUsageWindows(monthly ? next : null, "ollama-cloud");
+    this.deps.changed(next);
+  }
   async afterTurn(
-    agent: Agent,
+    provider: UsageProvider,
     session: Pick<AgentSession, "usageWindows">,
     warn: (message: string, error: unknown) => void,
   ): Promise<void> {
     const now = this.deps.clock.now();
-    const last = this.lastQueriedAt.get(agent);
-    if (last !== undefined && now - last < USAGE_QUERY_INTERVAL_MS) return;
-    this.lastQueriedAt.set(agent, now);
-    const result = await session
-      .usageWindows()
-      .catch((error: unknown) =>
-        err({ message: error instanceof Error ? error.message : String(error) }),
-      );
+    const next = this.nextQuery.get(provider);
+    if (next !== undefined && now < next) return;
+    this.nextQuery.set(provider, now + USAGE_QUERY_INTERVAL_MS);
+    const result = await session.usageWindows().catch((error: unknown) =>
+      err<never, UsageWindowsError>({
+        message:
+          provider === "ollama-cloud"
+            ? "通信失敗"
+            : error instanceof Error
+              ? error.message
+              : String(error),
+      }),
+    );
+    if (this.closed) return;
     if (result.isErr()) {
+      if (provider === "ollama-cloud") {
+        const { retryAfterMs, clearMonthly, message } = result.error;
+        if (retryAfterMs)
+          this.nextQuery.set(
+            provider,
+            Math.max(now + USAGE_QUERY_INTERVAL_MS, this.deps.clock.now() + retryAfterMs),
+          );
+        if (clearMonthly) this.saveMonthly(null);
+        warn("Ollama Cloud の月枠を取得できませんでした。", message);
+        return;
+      }
       warn("利用量を問い合わせられませんでした。", result.error.message);
       return;
     }
     if (!result.value.available) return;
+    if (provider === "ollama-cloud") {
+      this.saveMonthly(result.value.monthly ?? null);
+      return;
+    }
     updateUsageWindows(
       this.deps,
-      agent,
+      provider,
       {
         fiveHour: answeredWindow(result.value.fiveHour),
         sevenDay: answeredWindow(result.value.sevenDay),

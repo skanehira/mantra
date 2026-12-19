@@ -562,7 +562,7 @@ export class ScriptedAgent implements AgentPort {
           if (values) {
             output.push({
               kind: "context_usage",
-              model: session.model,
+              model: actualModel,
               tokens: values.contextTokens,
             });
             output.push({ kind: "effort", level: values.effort });

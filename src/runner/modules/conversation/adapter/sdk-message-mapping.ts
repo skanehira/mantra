@@ -1,12 +1,17 @@
 import { z } from "zod";
+import type { ApiProvider } from "../../../../shared/agent";
 import type { AgentOutput, DiffOutput, TokenUsage } from "../domain/agent-port";
 
 export type TurnUsageTracker = {
-  currentId: string | null;
-  messages: Map<string, { model: string | null; usage: TokenUsage | null }>;
+  cloud: boolean;
+  reply?: MainReply;
+  messages: Map<string, { model: string | null; usage: TokenUsage | null; fromDelta?: boolean }>;
 };
-export function createTurnUsageTracker(): TurnUsageTracker {
-  return { currentId: null, messages: new Map() };
+export function createTurnUsageTracker(provider?: ApiProvider | null): TurnUsageTracker {
+  return {
+    cloud: provider === "ollama-cloud",
+    messages: new Map(),
+  };
 }
 const emptyTokens = (): TokenUsage => ({
   inputTokens: 0,
@@ -135,6 +140,19 @@ const assistantUsageSchema = z.looseObject({
   cache_creation_input_tokens: z.number().nullable().optional(),
   cache_read_input_tokens: z.number().nullable().optional(),
 });
+const contextToken = z.number().optional().catch(undefined);
+const contextUsageSchema = z
+  .object({
+    input_tokens: contextToken,
+    cache_creation_input_tokens: contextToken,
+    cache_read_input_tokens: contextToken,
+  })
+  .optional()
+  .catch(undefined);
+const streamUsage = assistantUsageSchema
+  .extend({ input_tokens: z.number().nullish().catch(undefined) })
+  .optional()
+  .catch(undefined);
 function tokenUsage(usage?: z.infer<typeof assistantUsageSchema>): TokenUsage {
   return {
     inputTokens: usage?.input_tokens ?? 0,
@@ -144,25 +162,32 @@ function tokenUsage(usage?: z.infer<typeof assistantUsageSchema>): TokenUsage {
   };
 }
 
-const messageSchema = z.looseObject({
+const frameSchema = z.object({
   type: z.string(),
-  subtype: z.string().optional(),
-  uuid: z.string().optional(),
-  session_id: z.string().optional(),
-  parent_tool_use_id: z.string().nullable().optional(),
-  error: z.string().optional(),
-  model: z.string().optional(),
-  fast_mode_state: z.string().optional(),
-  command_uuid: z.string().optional(),
-  state: z.string().optional(),
-  message: z
-    .object({
-      content: z.array(blockSchema),
-      id: z.string().optional(),
-      model: z.string().optional(),
-      usage: assistantUsageSchema.optional(),
+  parent_tool_use_id: z.string().nullish(),
+});
+const identifier = z
+  .string()
+  .refine((id) => id.trim().length > 0)
+  .optional()
+  .catch(undefined);
+const replySchema = z.object({
+  id: identifier,
+  model: identifier,
+  usage: z.unknown().optional(),
+  stop_reason: identifier,
+});
+const assistantSchema = z.object({
+  uuid: z.string().optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
+  message: replySchema
+    .extend({
+      content: z.array(blockSchema.optional().catch(undefined)).catch([]),
     })
-    .optional(),
+    .optional()
+    .catch(undefined),
+});
+const streamSchema = z.object({
   event: z
     .looseObject({
       type: z.string(),
@@ -173,16 +198,25 @@ const messageSchema = z.looseObject({
           thinking: z.string().optional(),
           partial_json: z.string().optional(),
         })
-        .optional(),
-      usage: assistantUsageSchema.optional(),
-      message: z
-        .looseObject({
-          id: z.string().optional(),
-          model: z.string().optional(),
-        })
-        .optional(),
+        .optional()
+        .catch(undefined),
+      usage: z.unknown().optional(),
+      message: replySchema.optional().catch(undefined),
     })
-    .optional(),
+    .optional()
+    .catch(undefined),
+});
+const messageSchema = z.looseObject({
+  type: z.string(),
+  subtype: z.string().optional(),
+  uuid: z.string().optional(),
+  session_id: z.string().optional(),
+  model: z.string().optional(),
+  fast_mode_state: z.string().optional(),
+  command_uuid: z.string().optional(),
+  local_command: identifier,
+  state: z.string().optional(),
+  message: z.object({ content: z.array(blockSchema) }).optional(),
   tool_use_result: z.unknown().optional(),
   usage: z
     .union([
@@ -198,7 +232,9 @@ const messageSchema = z.looseObject({
   total_cost_usd: z.number().optional(),
   duration_ms: z.number().optional(),
   duration_api_ms: z.number().optional(),
-  modelUsage: z.record(z.string(), z.looseObject({ contextWindow: z.number() })).optional(),
+  modelUsage: z
+    .record(z.string(), z.object({ contextWindow: z.number().optional() }).catch({}))
+    .optional(),
   permission_denials: z.array(z.unknown()).optional(),
   terminal_reason: z.string().nullable().optional(),
   rate_limit_info: z
@@ -236,35 +272,109 @@ const messageSchema = z.looseObject({
     .optional(),
 });
 
+type ReplyMessage = z.infer<typeof replySchema>;
+type SdkUsage = z.infer<typeof contextUsageSchema>;
+type MainReply = {
+  streaming: boolean;
+  id?: string;
+  model?: string;
+  defaultTokens?: number;
+  cache?: SdkUsage;
+  finalInput?: number;
+  delta?: SdkUsage;
+};
+
+function cacheCounts(primary: SdkUsage, fallback: SdkUsage) {
+  return {
+    cache_creation_input_tokens:
+      primary?.cache_creation_input_tokens ?? fallback?.cache_creation_input_tokens,
+    cache_read_input_tokens: primary?.cache_read_input_tokens ?? fallback?.cache_read_input_tokens,
+  };
+}
+
+function trackReply(
+  tracker: TurnUsageTracker,
+  msg: ReplyMessage | undefined,
+  source: "message_start" | "assistant",
+) {
+  const id = msg?.id;
+  const model = msg?.model;
+  const streaming = source === "message_start";
+  const reply: MainReply =
+    !streaming && id && tracker.reply?.id === id ? tracker.reply : { streaming, id, model };
+  tracker.reply = reply;
+  if (id && msg) {
+    const entry = tracker.messages.get(id) ?? { model: null, usage: null };
+    entry.model ??= model ?? null;
+    if (!streaming && !entry.fromDelta) {
+      const usage = assistantUsageSchema.safeParse(msg.usage).data;
+      if (usage) entry.usage = tokenUsage(usage);
+    }
+    tracker.messages.set(id, entry);
+  }
+  if (reply.model && model && reply.model !== model) {
+    tracker.reply = { streaming: false };
+    return tracker.reply;
+  }
+  reply.model ??= model;
+  const usage = contextUsageSchema.parse(msg?.usage);
+  if (!usage) return reply;
+  if (!tracker.cloud) {
+    if (!streaming && usage.input_tokens !== undefined)
+      reply.defaultTokens =
+        usage.input_tokens +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0);
+    return reply;
+  }
+  const keepCache = reply.finalInput !== undefined || (reply.delta && !msg?.stop_reason);
+  reply.cache = keepCache ? cacheCounts(reply.cache, usage) : cacheCounts(usage, reply.cache);
+  if (!streaming && msg?.stop_reason) reply.finalInput ??= usage.input_tokens;
+  return reply;
+}
+
+function cloudContextOutput(reply?: MainReply): AgentOutput[] {
+  if (!reply?.id || !reply.model) return [];
+  const input = reply.delta?.input_tokens ?? reply.finalInput;
+  if (input === undefined) return [];
+  const cache = cacheCounts(reply.delta, reply.cache);
+  const created = cache.cache_creation_input_tokens ?? 0;
+  const read = cache.cache_read_input_tokens ?? 0;
+  if (![input, created, read].every((n) => Number.isInteger(n) && n >= 0)) return [];
+  return [{ kind: "context_usage", model: reply.model, tokens: input + created + read }];
+}
+
 function streamOutputs(
-  event: z.infer<typeof messageSchema>["event"],
+  event: z.infer<typeof streamSchema>["event"],
   parentToolUseId: string | null,
   tracker?: TurnUsageTracker,
 ): AgentOutput[] {
   if (event?.type === "message_start") {
     const messageId = event.message?.id ?? null;
     const model = event.message?.model ?? null;
-    if (tracker && messageId !== null) {
-      tracker.currentId = messageId;
-      const entry = tracker.messages.get(messageId) ?? { model, usage: null };
-      if (entry.model === null && model !== null) entry.model = model;
-      tracker.messages.set(messageId, entry);
-    }
+    if (tracker) trackReply(tracker, event.message, "message_start");
     return [
       {
         kind: "message_start",
         parentToolUseId,
         ...(messageId === null ? {} : { messageId }),
-        ...(model === null ? {} : { model }),
+        ...(model === null && !tracker ? {} : { model }),
       },
     ];
   }
-  if (event?.type === "message_delta" && event.usage) {
-    const usage = tokenUsage(event.usage);
-    if (tracker && parentToolUseId === null && tracker.currentId !== null) {
-      const entry = tracker.messages.get(tracker.currentId) ?? { model: null, usage: null };
+  if (event?.type === "message_delta") {
+    const reply = tracker?.reply;
+    if (tracker?.cloud && reply?.streaming) {
+      const usage = contextUsageSchema.parse(event.usage);
+      reply.delta = { input_tokens: usage?.input_tokens, ...cacheCounts(usage, reply.delta) };
+    }
+    const rawUsage = streamUsage.parse(event.usage);
+    if (!rawUsage) return [];
+    const usage = tokenUsage(rawUsage);
+    const entry = reply?.streaming && reply.id ? tracker?.messages.get(reply.id) : undefined;
+    if (entry) {
       entry.usage = usage;
-      tracker.messages.set(tracker.currentId, entry);
+      entry.fromDelta = true;
     }
     return [
       {
@@ -302,11 +412,56 @@ export function mapSdkMessage(
   previousTasks: ReadonlySet<string> = new Set(),
   tracker?: TurnUsageTracker,
 ): AgentOutput[] {
+  const frame = frameSchema.safeParse(raw).data;
+  if (!frame) return [];
+  const parentToolUseId = frame.parent_tool_use_id ?? null;
+  const main = parentToolUseId === null ? tracker : undefined;
+  if (frame.type === "stream_event")
+    return streamOutputs(streamSchema.parse(raw).event, parentToolUseId, main);
+  if (frame.type === "assistant") {
+    const m = assistantSchema.parse(raw);
+    const outputs: AgentOutput[] = m.error ? [{ kind: "assistant_error", error: m.error }] : [];
+    for (const [index, block] of (m.message?.content ?? []).entries()) {
+      if (!block) continue;
+      if (block.type === "text")
+        outputs.push({
+          kind: "assistant_text",
+          uuid: `${m.uuid}:text:${index}`,
+          text: block.text ?? "",
+          parentToolUseId,
+        });
+      if (block.type === "tool_use")
+        outputs.push({
+          kind: "tool_use",
+          uuid: `${m.uuid}:tool:${index}`,
+          toolUseId: block.id ?? "",
+          name: block.name ?? "",
+          input: block.input,
+          parentToolUseId,
+        });
+    }
+    if (parentToolUseId !== null && m.message?.id)
+      outputs.push({
+        kind: "subagent_message",
+        parentToolUseId,
+        messageId: m.message.id,
+      });
+    if (parentToolUseId === null) {
+      const reply = trackReply(main ?? createTurnUsageTracker(), m.message, "assistant");
+      if (!main?.cloud && (main || reply.defaultTokens !== undefined))
+        outputs.push({
+          kind: "context_usage",
+          model: reply.model ?? "",
+          tokens: reply.defaultTokens ?? null,
+        });
+    }
+    return outputs;
+  }
   const parsed = messageSchema.safeParse(raw);
   if (!parsed.success) return [];
   const m = parsed.data;
-  const parentToolUseId = m.parent_tool_use_id ?? null;
   if (m.type === "system" && m.subtype === "init") {
+    if (main) main.reply = undefined;
     const loaded = initPluginsSchema.parse(raw);
     return [
       {
@@ -328,54 +483,8 @@ export function mapSdkMessage(
       },
     ];
   }
-  if (m.type === "stream_event") return streamOutputs(m.event, parentToolUseId, tracker);
   if (m.type === "command_lifecycle" && m.state === "started" && m.command_uuid)
     return [{ kind: "prompt_started", uuid: m.command_uuid }];
-  if (m.type === "assistant") {
-    const outputs: AgentOutput[] = m.error ? [{ kind: "assistant_error", error: m.error }] : [];
-    for (const [index, block] of (m.message?.content ?? []).entries()) {
-      if (block.type === "text")
-        outputs.push({
-          kind: "assistant_text",
-          uuid: `${m.uuid}:text:${index}`,
-          text: block.text ?? "",
-          parentToolUseId,
-        });
-      if (block.type === "tool_use")
-        outputs.push({
-          kind: "tool_use",
-          uuid: `${m.uuid}:tool:${index}`,
-          toolUseId: block.id ?? "",
-          name: block.name ?? "",
-          input: block.input,
-          parentToolUseId,
-        });
-    }
-    const usage = m.message?.usage;
-    if (parentToolUseId !== null && m.message?.id)
-      outputs.push({
-        kind: "subagent_message",
-        parentToolUseId,
-        messageId: m.message.id,
-      });
-    if (usage && parentToolUseId === null)
-      outputs.push({
-        kind: "context_usage",
-        model: m.message?.model ?? "",
-        tokens:
-          (usage.input_tokens ?? 0) +
-          (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0),
-      });
-    if (parentToolUseId === null && m.message?.id && tracker) {
-      const id = m.message.id;
-      const entry = tracker.messages.get(id) ?? { model: null, usage: null };
-      if (m.message.model) entry.model = m.message.model;
-      if (usage) entry.usage = tokenUsage(usage);
-      tracker.messages.set(id, entry);
-    }
-    return outputs;
-  }
   if (m.type === "user")
     return (m.message?.content ?? []).flatMap((block, index): AgentOutput[] => {
       if (block.type !== "tool_result") return [];
@@ -421,9 +530,15 @@ export function mapSdkMessage(
       (terminalReason === "api_error" ? details.result : undefined);
     const turnUsage = m.usage && "input_tokens" in m.usage ? m.usage : undefined;
     const localOnly =
-      m.duration_api_ms === 0 &&
-      m.modelUsage !== undefined &&
-      Object.keys(m.modelUsage).length === 0 &&
+      !tracker?.reply &&
+      m.subtype === "success" &&
+      !details.is_error &&
+      apiErrorStatus === undefined &&
+      (terminalReason === null || terminalReason === "completed") &&
+      (m.local_command !== undefined ||
+        (m.duration_api_ms === 0 &&
+          m.modelUsage !== undefined &&
+          Object.keys(m.modelUsage).length === 0)) &&
       turnUsage?.input_tokens === 0 &&
       turnUsage.output_tokens === 0 &&
       !turnUsage.cache_creation_input_tokens &&
@@ -432,11 +547,13 @@ export function mapSdkMessage(
     const summary = tracker
       ? summarizeTurn(tracker, usage)
       : { model: null, usageByModel: undefined };
+    const context = tracker?.cloud ? cloudContextOutput(tracker.reply) : [];
     if (tracker) {
+      tracker.reply = undefined;
       tracker.messages.clear();
-      tracker.currentId = null;
     }
     return [
+      ...context,
       {
         kind: "turn_end",
         subtype: m.subtype ?? "error_during_execution",

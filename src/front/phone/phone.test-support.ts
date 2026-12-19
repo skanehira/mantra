@@ -334,7 +334,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
         };
       },
     },
-    windows: { snapshot: () => windows, subscribe: () => () => {} },
+    windows: { snapshot: () => windows, subscribe: () => () => {}, readWindows: () => {} },
     motion: fullMotion,
     flash: vi.fn(),
     stock: {

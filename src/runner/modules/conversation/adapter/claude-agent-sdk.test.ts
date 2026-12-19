@@ -2022,10 +2022,27 @@ it("キーが無ければ Ollama Cloud の実行を開かず、デフォルト�
   });
 });
 
-it("Ollama Cloud の利用枠は問い合わせず、モデルの一覧はキーの有無と取得結果で返す", async () => {
+it("Ollama Cloud では Anthropic に問い合わせず、月枠とモデル一覧をそれぞれの取得先から読む", async () => {
   const key = { value: "secret" as string | null };
-  const fetchMock = async () =>
-    Response.json({
+  const requests: unknown[] = [];
+  const fetchMock: typeof fetch = async (url, options) => {
+    if (url !== "https://ollama.com/api/tags") {
+      requests.push({
+        url,
+        method: options?.method,
+        redirect: options?.redirect,
+        headers: options?.headers,
+      });
+      return Response.json({
+        included: {
+          allowance_usd: 100,
+          balance_usd: 72.5,
+          period: { from: "2026-11-15T09:30:00Z", until: "2026-12-15T09:30:00Z" },
+        },
+        purchased: { balance_usd: 25 },
+      });
+    }
+    return Response.json({
       models: [
         { model: "deepseek-v4.1-flash:1214", capabilities: ["tools", "thinking"] },
         { model: "qwen3:cloud", capabilities: ["tools"] },
@@ -2033,6 +2050,7 @@ it("Ollama Cloud の利用枠は問い合わせず、モデルの一覧はキー
         { model: "bad id!", capabilities: ["tools"] },
       ],
     });
+  };
   let usageQueried = 0;
   const sdk = new ClaudeAgentSdk(
     {
@@ -2053,7 +2071,11 @@ it("Ollama Cloud の利用枠は問い合わせず、モデルの一覧はキー
     undefined,
     undefined,
     {
-      ollama: new OllamaCloud({ apiKey: () => key.value, fetch: fetchMock as typeof fetch }),
+      ollama: new OllamaCloud({
+        apiKey: () => key.value,
+        fetch: fetchMock,
+        now: () => Date.parse("2026-12-01T00:00:00Z"),
+      }),
       environment: () => ({ PATH: "/usr/bin" }),
     },
   );
@@ -2061,10 +2083,19 @@ it("Ollama Cloud の利用枠は問い合わせず、モデルの一覧はキー
     openParams({ apiProvider: "ollama-cloud", model: "deepseek-v4.1-flash:1214" }),
   );
   expect((await session.usageWindows())._unsafeUnwrap()).toEqual({
-    available: false,
+    available: true,
     fiveHour: null,
     sevenDay: null,
+    monthly: { percent: 27.5, resetsAt: Date.parse("2026-12-15T09:30:00Z") },
   });
+  expect(requests).toEqual([
+    {
+      url: "https://ollama.com/api/balance",
+      method: "GET",
+      redirect: "error",
+      headers: { Authorization: "Bearer secret" },
+    },
+  ]);
   expect(usageQueried).toBe(0);
   session.close();
   expect((await sdk.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual({
@@ -2226,4 +2257,72 @@ it("サブエージェントの履歴が読めないときは失敗を返す", a
   expect((await none.subagentHistory.read("session", "task"))._unsafeUnwrapErr()).toEqual({
     message: "Claude Code の履歴を取得できませんでした。",
   });
+});
+
+it("番の終了をモデル情報で待たせず、次の実行で別タグの遅い応答を使わない", async () => {
+  const responses = new Map<string, (response: Response) => void>();
+  const cloud = new OllamaCloud({
+    apiKey: () => "example",
+    fetch: async (_, init) => {
+      if (typeof init?.body !== "string") throw new Error("モデル ID がありません");
+      const { model } = z.object({ model: z.string() }).parse(JSON.parse(init.body));
+      return new Promise<Response>((resolve) => responses.set(model, resolve));
+    },
+  });
+  const session = (model: string) => {
+    const output = new AsyncQueue<unknown>();
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          [Symbol.asyncIterator]: () => output[Symbol.asyncIterator](),
+          stopTask: async () => {},
+          interrupt: async () => {},
+          supportedCommands: async () => [],
+          close: () => output.close(),
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { ollama: cloud, environment: () => ({}) },
+    );
+    const opened = sdk.open(openParams({ apiProvider: "ollama-cloud", model }));
+    const iter = opened.output[Symbol.asyncIterator]();
+    output.push({
+      type: "stream_event",
+      event: { type: "message_start", message: { model, id: "msg" } },
+    });
+    const end = async () => {
+      output.push({
+        type: "stream_event",
+        event: { type: "message_delta", usage: { input_tokens: 10 } },
+      });
+      output.push({
+        type: "result",
+        subtype: "success",
+        modelUsage: { [model]: { contextWindow: 1000 } },
+      });
+      for (;;) {
+        const result = await iter.next();
+        if (result.done) throw new Error("番の終わりがない");
+        if (result.value.kind === "turn_end") return result.value.contextWindows;
+      }
+    };
+    return { opened, started: iter.next(), end };
+  };
+  const info = (limit: number) =>
+    Response.json({ model_info: { "general.architecture": "demo", "demo.context_length": limit } });
+  const first = session("m:1");
+  await first.started;
+  const unknown = await first.end();
+  first.opened.close();
+  const second = session("m:2");
+  await second.started;
+  responses.get("m:2")?.(info(200));
+  responses.get("m:1")?.(info(500));
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = await second.end();
+  second.opened.close();
+  expect({ unknown, next }).toEqual({ unknown: {}, next: { "m:2": 200 } });
 });

@@ -489,7 +489,11 @@ it("設定を全項目で検査し、一部が不正な間は書き込みも配�
       topic: "app",
       seq: 2,
       type: "usage_windows",
-      payload: { windows: { claude: null, codex: null }, agents: ["claude"] },
+      payload: {
+        windows: { claude: null, codex: null, "ollama-cloud": null },
+        agents: ["claude"],
+        providers: ["claude"],
+      },
     },
     { ...changed(3), payload: { ...changed(3).payload, membership_changed: false } },
   ]);
@@ -1056,11 +1060,19 @@ it("利用中のエージェントに Codex が加わるときと外れるとき
   ).toEqual([
     {
       type: "usage_windows",
-      payload: { agents: ["claude", "codex"], windows: { claude: null, codex: null } },
+      payload: {
+        agents: ["claude", "codex"],
+        providers: ["claude", "codex"],
+        windows: { claude: null, codex: null, "ollama-cloud": null },
+      },
     },
     {
       type: "usage_windows",
-      payload: { agents: ["claude"], windows: { claude: null, codex: null } },
+      payload: {
+        agents: ["claude"],
+        providers: ["claude"],
+        windows: { claude: null, codex: null, "ollama-cloud": null },
+      },
     },
   ]);
 });
@@ -2263,4 +2275,26 @@ it("プロジェクトで Ollama Cloud のモデルを選んでも、全体の�
       resolvedModel: "qwen3:cloud",
     },
   });
+});
+
+it("接続先だけを替えても、同じ接続先が一つにまとまったときだけ一覧の枠を配信する", async () => {
+  const f = await fixture({ ollamaModels });
+  await f.register();
+  const second = join(f.home, "second");
+  f.fake.init(second, { files: { "README.md": "fixture" } });
+  await f.register(second);
+  const from = f.messages.length;
+  for (const path of ["/api/projects/p1", "/api/projects/p2"]) {
+    expect((await f.request(path, "PATCH", { apiProvider: "ollama-cloud" })).status).toBe(200);
+  }
+  const windows = { claude: null, codex: null, "ollama-cloud": null };
+  expect(
+    f.messages
+      .slice(from)
+      .filter((m) => m.type === "usage_windows")
+      .map((m) => m.payload),
+  ).toEqual([
+    { windows, agents: ["claude"], providers: ["claude", "ollama-cloud"] },
+    { windows, agents: [], providers: ["ollama-cloud"] },
+  ]);
 });

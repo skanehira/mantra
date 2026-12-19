@@ -1461,7 +1461,19 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
       .poll(() => ({ watching: changed(), resubscribed }))
       .toEqual({
         watching: [refresh],
-        resubscribed: [refresh],
+        resubscribed: [
+          refresh,
+          {
+            topic: "app",
+            type: "usage_windows",
+            seq: expect.any(Number),
+            payload: {
+              agents: [],
+              providers: [],
+              windows: { claude: null, codex: null, "ollama-cloud": null },
+            },
+          },
+        ],
       });
     expect((await timeline())?.reports[0]).toMatchObject({ text: "追加の報告" });
   } finally {

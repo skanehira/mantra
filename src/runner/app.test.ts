@@ -379,3 +379,36 @@ it("台本の text の段の usage を出力トークンの数として知らせ
     removeTempHome(home);
   }
 });
+
+it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけを消す", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const keep = { fiveHour: null, sevenDay: { percent: 78, resetsAt: 90 }, observedAt: 1 };
+  const insert = database.sqlite.prepare("INSERT INTO settings(key,value) VALUES (?,?)");
+  insert.run("usage.windows", JSON.stringify(keep));
+  insert.run("usage.windows.codex", JSON.stringify(keep));
+  insert.run(
+    "usage.windows.ollama-cloud",
+    JSON.stringify({ ...keep, sevenDay: null, monthly: { percent: 27.5, resetsAt: 99 } }),
+  );
+  const app = await startRunnerApp({
+    database,
+    environment: testEnvironment(home),
+    agent: new ScriptedAgent({ rules: [] }),
+    log: () => {},
+  });
+  try {
+    expect(
+      database.sqlite
+        .prepare("SELECT key,value FROM settings WHERE key LIKE 'usage.windows%' ORDER BY key")
+        .all(),
+    ).toEqual([
+      { key: "usage.windows", value: JSON.stringify(keep) },
+      { key: "usage.windows.codex", value: JSON.stringify(keep) },
+    ]);
+  } finally {
+    await app.shutdown();
+    database.close();
+    removeTempHome(home);
+  }
+});

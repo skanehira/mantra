@@ -123,7 +123,7 @@ export type PhoneConversationServices = {
     snapshot(this: void): boolean;
     subscribe(this: void, listener: () => void): () => void;
   };
-  windows: Pick<StatusLineSource, "subscribe"> & {
+  windows: Pick<StatusLineSource, "subscribe" | "readWindows"> & {
     snapshot(this: void): Pick<StatusLineValues, "usage" | "now">;
   };
   motion: MotionPreference;
@@ -318,6 +318,7 @@ class PhoneConversation {
   }
   async load(tail: boolean): Promise<Opening> {
     this.services.stock.completion.agentChanged(this.store.id);
+    this.services.windows.readWindows();
     await this.store.load();
     const conversation = this.store.state.data!.conversation;
     const opening = rememberOpening(
@@ -1745,6 +1746,7 @@ function ConversationStatus({
       text={formatStatusLine({
         conversation: store.state.data?.statusLine ?? null,
         conversationAgent: store.state.data?.conversation.agent,
+        conversationApiProvider: store.state.data?.conversation.apiProvider,
         ...usage,
         now,
       })}
@@ -2380,6 +2382,7 @@ function ConversationView({
           elements={statusLineElements({
             conversation: data.statusLine ?? null,
             conversationAgent: data.conversation.agent,
+            conversationApiProvider: data.conversation.apiProvider,
             ...usage,
             now,
           })}

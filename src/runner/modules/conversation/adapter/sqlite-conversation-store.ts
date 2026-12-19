@@ -72,6 +72,7 @@ import {
   conversationStatusLineSchema,
   usageWindowsSchema,
   usageWindowsKeys,
+  type UsageProvider,
   type ConversationStatusLine,
   type UsageWindows,
 } from "../../../../shared/status-line";
@@ -1592,20 +1593,24 @@ export class SqliteConversationStore implements ConversationStore {
       .prepare("UPDATE conversations SET status_line = ? WHERE id = ?")
       .run(JSON.stringify(value), id);
   }
-  usageWindows(agent: Agent): UsageWindows | null {
+  usageWindows(provider: UsageProvider): UsageWindows | null {
     const row = this.sqlite
       .prepare("SELECT value FROM settings WHERE key = ?")
-      .get(usageWindowsKeys[agent]) as { value: string } | undefined;
+      .get(usageWindowsKeys[provider]) as { value: string } | undefined;
     if (!row) return null;
     const parsed = usageWindowsSchema.safeParse(JSON.parse(row.value));
     return parsed.success ? parsed.data : null;
   }
-  saveUsageWindows(value: UsageWindows, agent: Agent): void {
+  saveUsageWindows(value: UsageWindows | null, provider: UsageProvider): void {
+    if (!value) {
+      this.sqlite.prepare("DELETE FROM settings WHERE key=?").run(usageWindowsKeys[provider]);
+      return;
+    }
     this.sqlite
       .prepare(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       )
-      .run(usageWindowsKeys[agent], JSON.stringify(value));
+      .run(usageWindowsKeys[provider], JSON.stringify(value));
   }
   rateLimit(): unknown {
     const row = this.sqlite

@@ -1372,6 +1372,44 @@ it("worktree の片付けが排他を持つ間の AI の発言は、片付けが
   });
 });
 
+it("worktree の排他で番の終了を記録し直しても、今回の使用率と API エラーを残す", async () => {
+  const f = fixture(holdScript);
+  const { id, output } = await startInWorktree(f);
+  const cleanup = createWorktreeActivity(f.database.directories.state)
+    .acquire(["w"])
+    ._unsafeUnwrap();
+  const timers = f.clock.timers.size;
+  try {
+    output.push({ kind: "context_usage", model: "sonnet", tokens: 20 });
+    output.push({ kind: "assistant_error", error: "overloaded" });
+    output.push({ ...turnEnd("success", "sonnet"), contextWindows: { sonnet: 500 } });
+    await expect.poll(() => f.clock.timers.size).toBeGreaterThan(timers);
+  } finally {
+    cleanup.release();
+  }
+  await f.clock.advance(100);
+  await f.until(id, () => f.store.events(id).some((event) => event.type === "turn_end"));
+
+  expect({
+    status: f.store.statusLine(id),
+    stopped: f.store
+      .events(id)
+      .filter((event) => event.type === "stopped")
+      .map((event) => event.payload),
+  }).toEqual({
+    status: {
+      model: null,
+      effort: null,
+      thinking: null,
+      fast: false,
+      apiDurationMs: 0,
+      contextPercent: 4,
+      contextModel: "sonnet",
+    },
+    stopped: [{ reason: "api_error", detail: "overloaded" }],
+  });
+});
+
 it("AI の失敗による停止を記録できないときも、ランナーを落とさずログに残す", async () => {
   const f = fixture(holdScript);
   const logged: string[] = [];
