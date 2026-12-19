@@ -771,9 +771,10 @@ const BOARD_REST = [
   /* PR のカラムは、CI の実行中かレビュー依頼中の PR を待つ会話 (pr_waiting)。記号は待ちの ○ で、状況の欄に PR の段階の行を出す */
   { col: "PR", project: "booking-web", title: "会話: 空き枠の表示を速くする", l2: "PR #131 · CI の実行中", ago: "3分前", go: { s: "conv", project: "booking-web", conv: 4 } },
   { col: "PR", project: "shop-api", title: "会話: 在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
-  /* 完了のカラム: 閉じた会話は「完了 <経過>」、閉じていない merge 済みの会話は「merge 済み <経過>」 */
-  { col: "完了", project: "shop-api", title: "会話: 決済の二重確定を直す", l2: "完了 1時間前", ago: "1時間前", go: { s: "conv", project: "shop-api", conv: 2 }, change: "conv-stage:実装を終えた会話" },
-  { col: "完了", project: "shop-api", title: "会話: 注文番号の採番を変える", l2: "merge 済み 2時間前", ago: "2時間前", go: { s: "conv", project: "shop-api", conv: 5 } },
+  /* PR がすべて merge されても、AI が完了を知らせるまでは PR のカラムに merge 済みで残る */
+  { col: "PR", project: "shop-api", title: "会話: 注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
+  /* 完了のカラム: 閉じた会話と設計完了は従来どおり、完了の会話は「完了 <完了を知らせてからの経過>」 */
+  { col: "完了", project: "shop-api", title: "会話: 決済の二重確定を直す", l2: "完了 1時間前", ago: "1時間前", go: { s: "conv", project: "shop-api", conv: 2 } },
   { col: "完了", project: "notes-cli", title: "会話: 検索に正規表現を使えるようにする", l2: "完了 3日前", ago: "3日前", go: { s: "conv", project: "notes-cli", conv: 1 } },
   /* PR を残したまま閉じた会話は完了のカラムに置き、PR の段階の行と「PR を残して閉じた会話」を補足に出す (inbox.md「カードの中身」) */
   { col: "完了", project: "booking-web", title: "会話: 予約 API の利用量を制限する", l2: "完了 4時間前", l3: "PR #127 · レビュー依頼中 · PR を残して閉じた会話", ago: "4時間前", go: { s: "conv", project: "booking-web", conv: 7 } },
@@ -781,14 +782,14 @@ const BOARD_REST = [
 const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.project] });
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
 const PROJECT_COLOR = { "shop-api": "#0e7490", "booking-web": "#7c3aed", "notes-cli": "#8a5a2b" };
-/* カードの帯の色 (CSS の bd-t-*)。PR のカラムは PR を待つ会話なので idle (記号 ○) にする。完了のカラムは done */
+/* カードの帯の色 (CSS の bd-t-*)。PR のカラムは PR を待つ会話なので idle (記号 ○) にするが、merge 済みで次の作業を進めている会話は doing にする。完了のカラムは done */
 const toneOf = (col) => col === "PR" ? "idle" : col === "完了" ? "done" : "doing";
 const boardLines = (seen, hidden = [], waiting = null, only = null) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) =>
     card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?"会話: "+LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
   const rest = BOARD_REST.map((x) => {
     const waits = waiting && isCsv(x.go);
-    return card({ ...x, l3: waits ? WAITING_WHY[waiting] : x.l3, note: waits, alert: waits && waiting === "unresponsive", tone: toneOf(x.col), tool: !!x.tool && !waits });
+    return card({ ...x, l3: waits ? WAITING_WHY[waiting] : x.l3, note: waits, alert: waits && waiting === "unresponsive", tone: x.tone || toneOf(x.col), tool: !!x.tool && !waits });
     /* 閉じた会話は、閉じた後の工程が PR・実装・完了なら完了のカラムに残す。PR を残したまま閉じた会話は、PR の段階の行と「PR を残して閉じた会話」を補足に出す */
   }).filter((c) => (!only || c.project === only) && (c.col === "完了" || !hidden.includes(goKey(c.go))));
   /* カラムの中は、会話を作った時刻の新しい順 (見本の順のまま)。要対応だけは判断待ち・指示待ちの順にする。未読は並びに使わない。完了は閉じた順のまま */
@@ -6007,7 +6008,7 @@ const SCREENS = [
 const FLOWS = [
   { t: "登録済みのプロジェクトを移す", d: "左上で選んだワークスペースに、別の所属先から 1 件移す。", us: "US-001", s: ["移動先を開く", moveLabel, "移動元とプロジェクトを選ぶ", "ここに移す", "移したプロジェクトの設定"] },
   { t: "ワークスペースを削除する", d: "登録中のプロジェクトがあると削除できない。", us: "US-001", s: ["左上の現在名", removeSpaceLabel, "名前を確認", "y", "表示先の選択"] },
-  { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、merge されると完了のカラムへ移す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "完了"] },
+  { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、すべて merge されても AI が完了を知らせるまでは PR のカラムに merge 済みで残す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
   { t: "スマホで返事", d: "通知から一覧を開き、質問に返事をするか、会話の AI を止める。", us: "US-028, 029, 034", s: ["通知", "一覧", "会話", "返事・停止"] },
   { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、教訓・根拠の会話・差分を読み、コメントで AI とやりとりして直す。反映すると、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "改善案を選ぶ", "教訓・根拠・差分を読む", "コメントで直す", "反映する", "y", "最新の内容に当て直す", "既定ブランチへ commit・push"] },
