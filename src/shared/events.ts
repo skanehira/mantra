@@ -307,8 +307,16 @@ export const eventSchema = z.discriminatedUnion("type", [
           counted: z.enum(backgroundTaskCountedValues),
           started_at: z.number().nullable(),
           last_activity_at: z.number().nullable(),
+          tool_use_id: z.string().nullable().optional(),
         }),
       ),
+    }),
+  ),
+  event(
+    "background_command_ended",
+    z.object({
+      task_id: z.string(),
+      status: z.enum(["completed", "failed", "stopped"]),
     }),
   ),
 ]);

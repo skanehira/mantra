@@ -220,7 +220,7 @@ function conversationEventsForInbox(db: InboxQueries, conversationFilter: SQL) {
     SELECT (
       SELECT e.rowid FROM conversation_events e
       WHERE e.conversation_id = t.conversation_id AND e.type = t.type
-        AND e.type NOT IN ('subagent_started', 'subagent_ended')
+        AND e.type NOT IN ('subagent_started', 'subagent_ended', 'background_command_ended')
         AND NOT (
           e.type IN ('assistant_text', 'tool_use', 'tool_result', 'diff')
           AND e.payload ->> 'parent_tool_use_id' IS NOT NULL

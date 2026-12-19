@@ -205,6 +205,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
   setBackgroundTasks(id: string, count: number): void;
   backgroundWait(id: string): BackgroundWait | null;
   setBackgroundWait(id: string, wait: BackgroundWait | null): void;
+  backgroundCommandsWithoutEnd(id: string): string[];
   events(id: string): StoredEvent[];
   readTimelineSnapshot<T>(read: (reader: ConversationTimelineReader) => T): T;
   saveTimelineReport(

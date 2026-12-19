@@ -14,7 +14,9 @@ export function conversationFacts(c: InboxConversation): ConversationFacts {
   };
 }
 function isSubagentEvent(e: InboxConversation["events"][number]): boolean {
-  return e.type === "background_tasks" || isSubagentRecord(e);
+  return (
+    e.type === "background_tasks" || e.type === "background_command_ended" || isSubagentRecord(e)
+  );
 }
 export function unreadConversation(c: InboxConversation): boolean {
   return c.events.some(

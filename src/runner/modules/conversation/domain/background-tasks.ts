@@ -46,7 +46,8 @@ export type BackgroundTaskInput =
   | { kind: "turn_started"; instructed: boolean }
   | { kind: "turn_ended" }
   | { kind: "elapsed" }
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  | { kind: "task_stopped"; taskId: string };
 
 export type BackgroundTasksRecord = {
   tasks: {
@@ -58,6 +59,7 @@ export type BackgroundTasksRecord = {
     counted: BackgroundTaskCounted;
     started_at: number | null;
     last_activity_at: number | null;
+    tool_use_id: string | null;
   }[];
 };
 
@@ -257,6 +259,21 @@ function apply(state: BackgroundTasks, input: BackgroundTaskInput, now: number):
         stopped: [...state.stopped, ...state.held.map((task) => task.taskId)],
         quietSince: now,
       };
+    case "task_stopped": {
+      const held = state.held.find((task) => task.taskId === input.taskId);
+      if (!held) return state;
+      const next: BackgroundTasks = {
+        ...state,
+        held: state.held.filter((task) => task.taskId !== input.taskId),
+        finished: state.finished.some((task) => task.taskId === input.taskId)
+          ? state.finished
+          : [...state.finished, { taskId: input.taskId, untilTurn: state.turn + 1 }],
+        stopped: state.stopped.includes(input.taskId)
+          ? state.stopped
+          : [...state.stopped, input.taskId],
+      };
+      return aliveRoots(next) === 0 ? { ...next, quietSince: now } : next;
+    }
   }
 }
 
@@ -331,6 +348,13 @@ export function backgroundWaitChanged(
   });
 }
 
+function launchFor(state: BackgroundTasks, taskId: string): string | null {
+  let found: string | null = null;
+  for (const [toolUseId, launchTaskId] of Object.entries(state.launches))
+    if (launchTaskId === taskId) found = toolUseId;
+  return found;
+}
+
 export function backgroundTasksRecord(state: BackgroundTasks): BackgroundTasksRecord {
   return {
     tasks: state.set.map((entry) => {
@@ -353,6 +377,7 @@ export function backgroundTasksRecord(state: BackgroundTasks): BackgroundTasksRe
         counted,
         started_at: held?.startedAt ?? null,
         last_activity_at: held?.lastActivityAt ?? null,
+        tool_use_id: launchFor(state, entry.taskId),
       };
     }),
   };

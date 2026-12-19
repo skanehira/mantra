@@ -9,6 +9,7 @@ const textStepSchema = z.object({
 });
 const toolStepSchema = z.object({
   tool: z.string(),
+  tool_use_id: z.string().optional(),
   input: z.unknown(),
   result: z.string().default(""),
   diff: z
@@ -46,6 +47,9 @@ const backgroundStepSchema = z.object({
   background: z.string(),
   ambient: z.boolean().default(false),
   type: z.string().default("local_bash"),
+  tool_use_id: z.string().nullable().optional(),
+  description: z.string().default(""),
+  output: z.string().default(""),
 });
 const subagentStepSchema = z.object({
   subagent: z.object({

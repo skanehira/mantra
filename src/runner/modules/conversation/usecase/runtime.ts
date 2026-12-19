@@ -134,6 +134,11 @@ type ConversationPart =
   | "title";
 import { agentPrompt, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
+import {
+  backgroundCommandOutput,
+  commandEndedEvents,
+  stopBackgroundCommand as stopBackgroundCommandUseCase,
+} from "./background-commands";
 
 export type RuntimeOptions = {
   store: ConversationStore;
@@ -214,6 +219,7 @@ type BackgroundEntry = {
   cancelTimer: (() => void) | null;
   wait: BackgroundWait | null;
   record: BackgroundTasksRecord;
+  stoppedCommands: string[];
 };
 type BackgroundEffects = {
   count: { previous: number; current: number } | null;
@@ -275,6 +281,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   awaitingRebuildResult: boolean;
   initialized: boolean;
   subagentStarts: Map<string, SubagentStart[]>;
+  taskTypes: Map<string, string>;
   contextUsage?: ContextUsage | null;
   initialModel?: string;
   effort?: string | null;
@@ -414,6 +421,13 @@ export class ConversationRuntime {
         return record ? [record] : [];
       });
       if (stopping) {
+        const entry = this.background.get(id);
+        if (entry) {
+          const stopped = entry.state.held
+            .filter((task) => task.taskType === "local_bash")
+            .map((task) => task.taskId);
+          entry.stoppedCommands.push(...stopped);
+        }
         this.applyBackgroundTasks(id, { kind: "stopped" });
         background.session = stopping.session;
       }
@@ -529,6 +543,7 @@ export class ConversationRuntime {
       cancelTimer: null,
       wait: this.store.backgroundWait(id),
       record: { tasks: [] },
+      stoppedCommands: [],
     };
     this.background.set(id, entry);
     return entry;
@@ -639,8 +654,26 @@ export class ConversationRuntime {
   turnRunning(id: string): boolean {
     return this.background.get(id)?.state.turnActive ?? false;
   }
+  markBackgroundTaskStopped(id: string, taskId: string): void {
+    this.applyBackgroundTasks(id, { kind: "task_stopped", taskId });
+  }
+  recordClosedBackgroundCommands(id: string): void {
+    if (this.closing) return;
+    const entry = this.background.get(id);
+    const held = entry?.state.held.filter((task) => task.taskType === "local_bash") ?? [];
+    const taskIds = [
+      ...new Set([...held.map((task) => task.taskId), ...(entry?.stoppedCommands ?? [])]),
+    ];
+    if (!taskIds.length) return;
+    try {
+      this.record(id, commandEndedEvents(taskIds.map((taskId) => ({ taskId, status: "stopped" }))));
+    } catch (error) {
+      this.log(id, "バックグラウンドのコマンドの終わりを記録できませんでした。", error);
+    }
+  }
   forgetBackgroundTasks(id: string): void {
     if (this.executions.has(id)) return;
+    this.recordClosedBackgroundCommands(id);
     this.background.get(id)?.cancelTimer?.();
     this.background.delete(id);
     if (this.closing) return;
@@ -785,6 +818,7 @@ export class ConversationRuntime {
       turnActive: false,
       turnWaiters: [],
       subagentStarts: new Map(),
+      taskTypes: new Map(),
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
@@ -1595,6 +1629,7 @@ export class ConversationRuntime {
   private async output(id: string, execution: Execution, output: AgentOutput): Promise<void> {
     if (this.executions.get(id) !== execution) return;
     if (output.kind === "background_tasks") {
+      for (const task of output.tasks) execution.taskTypes.set(task.taskId, task.taskType);
       this.updateBackgroundTasks(id, { kind: "tasks", tasks: output.tasks });
       return;
     }
@@ -1990,6 +2025,17 @@ export class ConversationRuntime {
     execution: Execution,
     output: Extract<AgentOutput, { kind: "subagent_started" | "subagent_ended" }>,
   ): void {
+    if (
+      output.kind === "subagent_ended" &&
+      execution.taskTypes.get(output.taskId) === "local_bash"
+    ) {
+      try {
+        this.record(id, commandEndedEvents([{ taskId: output.taskId, status: output.status }]));
+      } catch (error) {
+        this.log(id, "バックグラウンドのコマンドの終わりを記録できませんでした。", error);
+      }
+      return;
+    }
     const starts = this.store.subagentStarts(id, output.taskId);
     const start = starts.at(-1);
     if (output.kind === "subagent_ended") {
@@ -2303,6 +2349,11 @@ export class ConversationRuntime {
     }
   }
   stop = stop.bind(this);
+  stopBackgroundCommand = (id: string, taskId: string, callerCancelled?: () => boolean) =>
+    stopBackgroundCommandUseCase(this, id, taskId, callerCancelled);
+  backgroundCommandOutput(id: string, taskId: string) {
+    return backgroundCommandOutput(this, id, taskId);
+  }
   resume = resume.bind(this);
   fork = fork.bind(this);
   retract = retract.bind(this);

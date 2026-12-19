@@ -199,6 +199,13 @@ export type ConversationSnapshot = {
   statusLine: PublicStatusLine;
 };
 export type BackgroundWaitView = { tasks: WaitTaskView[] };
+export const backgroundCommandOutputSchema = z.object({
+  output: z.string(),
+  total_bytes: z.number(),
+  truncated: z.boolean(),
+});
+export type BackgroundCommandOutput = z.infer<typeof backgroundCommandOutputSchema>;
+export const backgroundCommandStopSchema = z.object({ stopped: z.literal(true) });
 export const conversationCommandsSchema = z.object({
   commands: z.array(z.object({ name: z.string(), description: z.string() })),
   loading: z.boolean(),

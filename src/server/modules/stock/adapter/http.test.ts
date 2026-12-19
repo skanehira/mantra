@@ -3047,6 +3047,11 @@ describe("ストックとスレッド API", () => {
     },
     { type: "retracted", payload: { seq: 1, client_id: "x" }, unread: false },
     { type: "background_tasks", payload: { tasks: [] }, unread: false },
+    {
+      type: "background_command_ended",
+      payload: { task_id: "c1", status: "stopped" },
+      unread: false,
+    },
     { type: "subagent_started", payload: { task_id: "x" }, unread: false },
     { type: "subagent_ended", payload: { task_id: "x" }, unread: false },
     {

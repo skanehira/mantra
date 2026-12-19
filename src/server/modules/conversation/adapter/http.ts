@@ -326,6 +326,32 @@ export function createConversationRoutes(
       ? wire(c, await sendAnswers(c.req.param("id"), input.data, deps))
       : c.json({ error: invalid }, 400);
   });
+  app.post("/conversations/:id/background-tasks/:taskId/stop", async (c) => {
+    const id = c.req.param("id");
+    const taskId = c.req.param("taskId");
+    const result = await deps.runner.call(
+      "POST",
+      `/conversations/${encodeURIComponent(id)}/background-tasks/${encodeURIComponent(taskId)}/stop`,
+      undefined,
+      { missingRouteMessage: "ランナーを更新してから、コマンドを止めてください。" },
+    );
+    return result.isErr() || result.value.status >= 400
+      ? wire(c, result)
+      : Response.json(result.value.body, { status: 202 });
+  });
+  app.get("/conversations/:id/background-tasks/:taskId/output", async (c) => {
+    const id = c.req.param("id");
+    const taskId = c.req.param("taskId");
+    return wire(
+      c,
+      await deps.runner.call(
+        "GET",
+        `/conversations/${encodeURIComponent(id)}/background-tasks/${encodeURIComponent(taskId)}/output`,
+        undefined,
+        { missingRouteMessage: "ランナーを更新してから、コマンドの出力を読んでください。" },
+      ),
+    );
+  });
   app.post("/conversations/:id/stop", async (c) => {
     const result = await deps.runner.call(
       "POST",

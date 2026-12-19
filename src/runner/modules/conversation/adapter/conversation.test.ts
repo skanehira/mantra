@@ -18,6 +18,7 @@ import type { Clock } from "../domain/clock";
 import { recover } from "../usecase/recover";
 import { createIpcRoutes } from "./ipc-routes";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
+import { collectCommands } from "../../../../shared/conversation/commands";
 
 class TestClock implements Clock {
   time = 100000;
@@ -1899,6 +1900,13 @@ describe("バックグラウンドのタスクの数", () => {
       background_tasks: 1,
       tasks_stopped: true,
     });
+    const ended = f.store.events(id).filter((event) => event.type === "background_command_ended");
+    expect(
+      ended.map((event) => (event.type === "background_command_ended" ? event.payload : null)),
+    ).toEqual([{ task_id: "t1", status: "stopped" }]);
+    expect(
+      collectCommands(f.store.events(id)).map(({ id, status, endedAt }) => [id, status, endedAt]),
+    ).toEqual([["t1", "stopped", ended[0]?.createdAt]]);
   });
 
   it("タスクの終わりで SDK が始めた番を止めると、その番の turn_end と stopped を記録してから止める操作を終える", async () => {
@@ -1949,6 +1957,33 @@ describe("バックグラウンドのタスクの数", () => {
     expect(f.agent.sent.at(-1)?.text).toBe(
       "中断したところから続けてください。\n裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
     );
+  });
+
+  it("利用枠を使い切った会話でも、再起動で終わりの記録が無いコマンドに stopped を書く", async () => {
+    const f = fixture(backgroundScript);
+    const id = await f.start("chat", "利用枠を使い切る");
+    await f.until(id, () => f.store.get(id)?.runState === "usage_limited");
+
+    await f.restart();
+
+    expect(f.store.get(id)?.runState).toBe("usage_limited");
+    expect(
+      f.store
+        .events(id)
+        .some((event) => event.type === "stopped" && event.payload.reason === "restarted"),
+    ).toBe(false);
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : [])),
+    ).toEqual([{ task_id: "t1", status: "stopped" }]);
+    expect(
+      collectCommands(f.store.events(id)).map(({ id, status, endedAt }) => [
+        id,
+        status,
+        endedAt !== null,
+      ]),
+    ).toEqual([["t1", "stopped", true]]);
   });
 });
 
@@ -2681,6 +2716,7 @@ describe("裏の作業の生きているかと待っている内訳", () => {
           counted: "alive",
           started_at: 100_000,
           last_activity_at: 100_000 + 30 * minute,
+          tool_use_id: null,
         },
       ],
     });
@@ -4018,4 +4054,413 @@ it("Codex が許可待ちで終了したら保留を拒否し、遅れた許可�
     [[{ behavior: "deny", message: "Codex の実行は終了しました。" }]],
     true,
   ]);
+});
+
+describe("バックグラウンドのコマンドの一覧と停止と出力", () => {
+  const commandScript: AgentScript = {
+    rules: [
+      {
+        match: "^コマンドを動かす$",
+        steps: [
+          {
+            tool: "Bash",
+            tool_use_id: "bash-1",
+            input: { command: "sleep 10" },
+            result: "バックグラウンドで実行中",
+          },
+          {
+            tool: "Bash",
+            tool_use_id: "bash-2",
+            input: { command: "echo two" },
+            result: "バックグラウンドで実行中",
+          },
+          { background: "c1", tool_use_id: "bash-1", description: "待つ", output: "出力1\n" },
+          { background: "c2", tool_use_id: "bash-2", description: "もう一つ", output: "出力2\n" },
+          { end: "success" },
+        ],
+      },
+    ],
+  };
+  const started = async (f: ReturnType<typeof fixture>) => {
+    const id = await f.start("chat", "コマンドを動かす");
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 2,
+    );
+    return id;
+  };
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("裏で動くコマンドが自然に終わると、background_command_ended を書いて完了か失敗の状態にし、background_tasks に起動の tool_use_id を入れる", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+    const record = f.store.events(id).findLast((event) => event.type === "background_tasks");
+    expect(
+      record?.type === "background_tasks"
+        ? record.payload.tasks.map(({ task_id, tool_use_id }) => [task_id, tool_use_id])
+        : null,
+    ).toEqual([
+      ["c1", "bash-1"],
+      ["c2", "bash-2"],
+    ]);
+
+    f.agent.finishBackground("c1", "failed");
+    await f.until(id, () =>
+      f.store.events(id).some((event) => event.type === "background_command_ended"),
+    );
+    await settled();
+
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : [])),
+    ).toEqual([{ task_id: "c1", status: "failed" }]);
+    expect(f.store.events(id).some((event) => event.type === "subagent_ended")).toBe(false);
+    expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "running"],
+      ["c1", "failed"],
+    ]);
+  });
+
+  it("background_command_ended を書いても会話の last_activity_at は変えず、last_seq だけ進める", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+    const before = f.store.get(id)!;
+    f.clock.time += 5_000;
+
+    f.agent.finishBackground("c1", "completed");
+    await f.until(id, () =>
+      f.store.events(id).some((event) => event.type === "background_command_ended"),
+    );
+    await settled();
+
+    const after = f.store.get(id)!;
+    expect(after.lastActivityAt).toBe(before.lastActivityAt);
+    expect(after.lastSeq).toBeGreaterThan(before.lastSeq);
+  });
+
+  it("集合から外れたあとに届いた終わりの知らせも、覚えた種類からコマンドの終わりとして記録する", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start();
+    await f.runtime.send(id, send("run"));
+    const task = {
+      taskId: "c1",
+      taskType: "local_bash",
+      subagentType: null,
+      parentTaskId: null,
+      description: "監視",
+      ambient: false,
+    };
+    agent.outputs[0].push({
+      kind: "background_task",
+      taskId: "c1",
+      running: true,
+      toolUseId: "bash",
+      parentTaskId: null,
+    });
+    agent.outputs[0].push({ kind: "background_tasks", tasks: [task] });
+    agent.outputs[0].push({ kind: "background_tasks", tasks: [] });
+    agent.outputs[0].push({
+      kind: "subagent_ended",
+      uuid: "ended",
+      taskId: "c1",
+      runId: null,
+      status: "completed",
+      summary: "",
+      usage: null,
+    });
+    agent.outputs[0].push(turnEnd("success"));
+    await f.until(id, () =>
+      f.store.events(id).some((event) => event.type === "background_command_ended"),
+    );
+
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : [])),
+    ).toEqual([{ task_id: "c1", status: "completed" }]);
+    expect(f.store.events(id).some((event) => event.type === "subagent_ended")).toBe(false);
+  });
+
+  it("コマンドを 1 件止めると、そのコマンドだけ止まって終わりを stopped で書き、ほかのコマンドは残り、もう一度止めると conflict になる", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+
+    expect((await f.runtime.stopBackgroundCommand(id, "c1"))._unsafeUnwrap()).toEqual({
+      stopped: true,
+    });
+    await settled();
+
+    expect(f.agent.stoppedTasks).toEqual(["c1"]);
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : [])),
+    ).toEqual([{ task_id: "c1", status: "stopped" }]);
+    expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "running"],
+      ["c1", "stopped"],
+    ]);
+    expect(f.store.backgroundWait(id)?.tasks).toHaveLength(1);
+    expect(f.store.get(id)?.backgroundTasks).toBe(2);
+    expect((await f.runtime.stopBackgroundCommand(id, "c1"))._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: "このコマンドはもう止まっています",
+    });
+    expect((await f.runtime.stopBackgroundCommand(id, "missing"))._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "止めるコマンドが見つかりません",
+    });
+    expect((await f.runtime.stopBackgroundCommand("missing", "c1"))._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "会話が見つかりません。",
+    });
+  });
+
+  it("終わっているコマンドを止めようとすると conflict になり、実行が開いていない会話のコマンドも止められない", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+    f.agent.finishBackground("c2", "completed");
+    await f.until(id, () =>
+      f.store.events(id).some((event) => event.type === "background_command_ended"),
+    );
+
+    expect((await f.runtime.stopBackgroundCommand(id, "c2"))._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: "このコマンドはもう終わっています",
+    });
+
+    const idle = fixture({ rules: [] });
+    const idleId = (
+      await idle.runtime.start({ projectId: "p", kind: "chat", cwd: "/tmp", title: "会話" })
+    )._unsafeUnwrap().conversationId;
+    idle.runtime.record(idleId, [
+      {
+        type: "background_tasks",
+        payload: {
+          tasks: [
+            {
+              task_id: "c1",
+              task_type: "local_bash",
+              subagent_type: null,
+              parent_task_id: null,
+              description: "x",
+              counted: "alive",
+              started_at: 100,
+              last_activity_at: null,
+              tool_use_id: null,
+            },
+          ],
+        },
+      },
+    ]);
+    expect((await idle.runtime.stopBackgroundCommand(idleId, "c1"))._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: "止められるコマンドがありません",
+    });
+  });
+
+  it("コマンドを 1 件止めても、会話の AI の番とほかのコマンドは動き続ける", async () => {
+    const script: AgentScript = {
+      rules: [
+        {
+          match: "^止めても続ける$",
+          after_background: [{ text: "止めても続けます" }, { end: "success" }],
+          steps: [
+            {
+              tool: "Bash",
+              tool_use_id: "bash-1",
+              input: { command: "sleep 10" },
+              result: "バックグラウンドで実行中",
+            },
+            {
+              tool: "Bash",
+              tool_use_id: "bash-2",
+              input: { command: "echo two" },
+              result: "バックグラウンドで実行中",
+            },
+            { background: "c1", tool_use_id: "bash-1", output: "出力1\n" },
+            { background: "c2", tool_use_id: "bash-2", output: "出力2\n" },
+            { end: "success" },
+          ],
+        },
+      ],
+    };
+    const f = fixture(script);
+    const id = await f.start("chat", "止めても続ける");
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 2,
+    );
+
+    expect((await f.runtime.stopBackgroundCommand(id, "c2"))._unsafeUnwrap()).toEqual({
+      stopped: true,
+    });
+    await f.until(
+      id,
+      () =>
+        f.store
+          .events(id)
+          .some(
+            (event) => event.type === "assistant_text" && event.payload.text === "止めても続けます",
+          ) && f.store.get(id)?.runState === "idle",
+    );
+
+    expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "stopped"],
+      ["c1", "running"],
+    ]);
+    expect(f.store.backgroundWait(id)?.tasks).toHaveLength(1);
+    expect(f.agent.stoppedTasks).toEqual(["c2"]);
+  });
+
+  it("コマンドの出力を読み、コマンドでないか実行が閉じていれば not_found を返す", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+
+    expect((await f.runtime.backgroundCommandOutput(id, "c1"))._unsafeUnwrap()).toEqual({
+      output: "出力1\n",
+      totalBytes: Buffer.byteLength("出力1\n"),
+      truncated: false,
+    });
+    expect((await f.runtime.backgroundCommandOutput(id, "missing"))._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "コマンドの出力を読めません",
+    });
+    expect((await f.runtime.backgroundCommandOutput("missing", "c1"))._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "会話が見つかりません。",
+    });
+
+    await f.runtime.release(id);
+
+    expect((await f.runtime.backgroundCommandOutput(id, "c1"))._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "コマンドの出力を読めません",
+    });
+  });
+
+  it("SDK にコマンドの出力を読む口が無いか、SDK が断るときは internal を返す", async () => {
+    const missing = fixture(commandScript);
+    const open = missing.agent.open.bind(missing.agent);
+    missing.agent.open = (params) => {
+      const session = open(params);
+      delete session.taskOutput;
+      return session;
+    };
+    const missingId = await started(missing);
+    expect(
+      (await missing.runtime.backgroundCommandOutput(missingId, "c1"))._unsafeUnwrapErr(),
+    ).toEqual({ code: "internal", message: "コマンドの出力を読み取れませんでした" });
+
+    const refused = fixture(commandScript);
+    const refusedOpen = refused.agent.open.bind(refused.agent);
+    refused.agent.open = (params) => ({
+      ...refusedOpen(params),
+      taskOutput: () => Promise.resolve(err({ message: "読めません" })),
+    });
+    const refusedId = await started(refused);
+    expect(
+      (await refused.runtime.backgroundCommandOutput(refusedId, "c1"))._unsafeUnwrapErr(),
+    ).toEqual({ code: "internal", message: "コマンドの出力を読み取れませんでした" });
+  });
+
+  it("会話の実行を手放すと、動いていたコマンドに stopped の終わりの記録を書いて数と内訳を 0 にし、二重に書かない", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+
+    await f.runtime.release(id);
+
+    const ended = f.store
+      .events(id)
+      .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : []))
+      .sort((a, b) => a.task_id.localeCompare(b.task_id));
+    expect(ended).toEqual([
+      { task_id: "c1", status: "stopped" },
+      { task_id: "c2", status: "stopped" },
+    ]);
+    expect(f.store.get(id)).toMatchObject({ backgroundTasks: 0 });
+    expect(f.store.backgroundWait(id)).toBeNull();
+    expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "stopped"],
+      ["c1", "stopped"],
+    ]);
+
+    await f.runtime.release(id);
+
+    expect(
+      f.store.events(id).filter((event) => event.type === "background_command_ended"),
+    ).toHaveLength(2);
+  });
+
+  it("ランナーを再起動すると、最後の集合に残る終わりの記録が無いコマンドに stopped を書き、状態を止まったにする", async () => {
+    const f = fixture(commandScript);
+    const id = await started(f);
+
+    await f.runtime.shutdown();
+    expect(f.store.events(id).some((event) => event.type === "background_command_ended")).toBe(
+      false,
+    );
+    await f.restart();
+
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : []))
+        .sort((a, b) => a.task_id.localeCompare(b.task_id)),
+    ).toEqual([
+      { task_id: "c1", status: "stopped" },
+      { task_id: "c2", status: "stopped" },
+    ]);
+    expect(f.store.get(id)).toMatchObject({
+      runState: "stopped",
+      stopReason: "restarted",
+      backgroundTasks: 0,
+    });
+    expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "stopped"],
+      ["c1", "stopped"],
+    ]);
+  });
+
+  it("実行中に会話を手放すと、動いていたコマンドに stopped の終わりの記録を書く", async () => {
+    const script: AgentScript = {
+      rules: [
+        {
+          match: "^コマンドを動かす$",
+          steps: [
+            {
+              tool: "Bash",
+              tool_use_id: "bash-1",
+              input: { command: "sleep 10" },
+              result: "バックグラウンドで実行中",
+            },
+            { background: "c1", tool_use_id: "bash-1", description: "待つ", output: "出力1\n" },
+            { end: "success" },
+          ],
+        },
+        { match: "^止めるまで待つ$", steps: [{ text: "作業中" }, { hold: true }] },
+      ],
+    };
+    const f = fixture(script);
+    const id = await f.start("chat", "コマンドを動かす");
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 1,
+    );
+    await f.runtime.send(id, send("止めるまで待つ"));
+    await f.until(id, () => f.store.events(id).at(-1)?.type === "assistant_text");
+
+    await f.runtime.release(id);
+
+    const ended = f.store.events(id).filter((event) => event.type === "background_command_ended");
+    expect(
+      ended.map((event) => (event.type === "background_command_ended" ? event.payload : null)),
+    ).toEqual([{ task_id: "c1", status: "stopped" }]);
+    expect(
+      collectCommands(f.store.events(id)).map(({ id, status, endedAt }) => [id, status, endedAt]),
+    ).toEqual([["c1", "stopped", ended[0]?.createdAt]]);
+  });
 });

@@ -16,10 +16,11 @@ import type {
   ConversationEventsPage,
   ConversationQueueItem,
 } from "../../../../shared/conversation/api";
-import { afterAll, afterEach, expect, it, vi } from "vite-plus/test";
+import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { join } from "node:path";
 import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { err, ok } from "neverthrow";
+import { collectCommands } from "../../../../shared/conversation/commands";
 import { questionGuidance } from "../../../../runner/modules/recap/domain/question-guidance";
 import { stageInstructions } from "../../../../runner/modules/conversation/domain/stage-instructions";
 import { implementationInstructions } from "../../../../runner/modules/conversation/domain/implementation-request";
@@ -5443,5 +5444,165 @@ it("Ollama Cloud の一覧の取得に失敗している間は保存していな
   expect((await f.snapshot(id)).body.conversation).toMatchObject({
     modelOverride: "qwen3:cloud",
     agentRevision: 0,
+  });
+});
+
+describe("実行中のコマンドの API", () => {
+  const commandScript: AgentScript = {
+    rules: [
+      {
+        match: "^コマンドを動かす$",
+        steps: [
+          {
+            tool: "Bash",
+            tool_use_id: "bash-1",
+            input: { command: "sleep 10" },
+            result: "バックグラウンドで実行中",
+          },
+          {
+            tool: "Bash",
+            tool_use_id: "bash-2",
+            input: { command: "echo two" },
+            result: "バックグラウンドで実行中",
+          },
+          { background: "c1", tool_use_id: "bash-1", description: "待つ", output: "出力1\n" },
+          { background: "c2", tool_use_id: "bash-2", description: "もう一つ", output: "出力2\n" },
+          { end: "success" },
+        ],
+      },
+    ],
+  };
+  const setup = async () => {
+    const f = await fixture(commandScript);
+    const id = await f.start();
+    expect(await f.send(id, "コマンドを動かす")).toEqual(delivered);
+    await expect
+      .poll(() => f.runner().runtime.store.get(id))
+      .toMatchObject({
+        runState: "idle",
+        backgroundTasks: 2,
+      });
+    return { f, id };
+  };
+
+  it("出力を読み、1 件止めると 202 を返して状態を止まったにし、見つからないコマンドと会話は 404、終わったコマンドと止めたコマンドは 409 を返す", async () => {
+    const { f, id } = await setup();
+
+    expect(await f.request(`/conversations/${id}/background-tasks/c1/output`)).toEqual({
+      status: 200,
+      body: { output: "出力1\n", total_bytes: Buffer.byteLength("出力1\n"), truncated: false },
+    });
+    expect(await f.request(`/conversations/${id}/background-tasks/c1/stop`, "POST")).toEqual({
+      status: 202,
+      body: { stopped: true },
+    });
+    await expect
+      .poll(() =>
+        f
+          .runner()
+          .runtime.store.events(id)
+          .flatMap((event) => (event.type === "background_command_ended" ? [event.payload] : [])),
+      )
+      .toEqual([{ task_id: "c1", status: "stopped" }]);
+    expect(await f.request(`/conversations/${id}/background-tasks/c1/stop`, "POST")).toEqual({
+      status: 409,
+      body: { error: { code: "conflict", message: "このコマンドはもう止まっています" } },
+    });
+    expect(await f.request(`/conversations/${id}/background-tasks/missing/stop`, "POST")).toEqual({
+      status: 404,
+      body: { error: { code: "not_found", message: "止めるコマンドが見つかりません" } },
+    });
+    expect(await f.request(`/conversations/${id}/background-tasks/missing/output`)).toEqual({
+      status: 404,
+      body: { error: { code: "not_found", message: "コマンドの出力を読めません" } },
+    });
+    expect(await f.request("/conversations/missing/background-tasks/c1/stop", "POST")).toEqual({
+      status: 404,
+      body: { error: { code: "not_found", message: "会話が見つかりません。" } },
+    });
+
+    f.agent.finishBackground("c2", "completed");
+    await expect
+      .poll(() =>
+        f
+          .runner()
+          .runtime.store.events(id)
+          .some(
+            (event) => event.type === "background_command_ended" && event.payload.task_id === "c2",
+          ),
+      )
+      .toBe(true);
+    expect(await f.request(`/conversations/${id}/background-tasks/c2/stop`, "POST")).toEqual({
+      status: 409,
+      body: { error: { code: "conflict", message: "このコマンドはもう終わっています" } },
+    });
+    expect(await f.request(`/conversations/${id}/background-tasks/c2/output`)).toEqual({
+      status: 200,
+      body: { output: "出力2\n", total_bytes: Buffer.byteLength("出力2\n"), truncated: false },
+    });
+  });
+
+  it("SDK がコマンドの出力を読めないときは 500 を返す", async () => {
+    const f = await fixture(commandScript);
+    const open = f.agent.open.bind(f.agent);
+    f.agent.open = (params) => {
+      const session = open(params);
+      delete session.taskOutput;
+      return session;
+    };
+    const id = await f.start();
+    expect(await f.send(id, "コマンドを動かす")).toEqual(delivered);
+    await expect
+      .poll(() => f.runner().runtime.store.get(id))
+      .toMatchObject({
+        runState: "idle",
+        backgroundTasks: 2,
+      });
+
+    expect(await f.request(`/conversations/${id}/background-tasks/c1/output`)).toEqual({
+      status: 500,
+      body: {
+        error: { code: "internal", message: "コマンドの出力を読み取れませんでした" },
+      },
+    });
+  });
+
+  it.each([
+    { case: "SDK が停止を断るとき", patch: "refuse" as const },
+    { case: "SDK に停止の口が無いとき", patch: "missing" as const },
+  ])("$case は 500 を返し、状態と数を変えず終わりの記録も書かない", async ({ patch }) => {
+    const f = await fixture(commandScript);
+    const open = f.agent.open.bind(f.agent);
+    f.agent.open = (params) => {
+      const session = open(params);
+      if (patch === "missing") {
+        delete session.stopBackgroundTask;
+        return session;
+      }
+      return {
+        ...session,
+        stopBackgroundTask: () => Promise.resolve(err({ message: "止められません" })),
+      };
+    };
+    const id = await f.start();
+    expect(await f.send(id, "コマンドを動かす")).toEqual(delivered);
+    await expect
+      .poll(() => f.runner().runtime.store.get(id))
+      .toMatchObject({
+        runState: "idle",
+        backgroundTasks: 2,
+      });
+
+    expect(await f.request(`/conversations/${id}/background-tasks/c1/stop`, "POST")).toEqual({
+      status: 500,
+      body: { error: { code: "internal", message: "コマンドを止められませんでした" } },
+    });
+    const store = f.runner().runtime.store;
+    expect(store.get(id)).toMatchObject({ backgroundTasks: 2 });
+    expect(store.events(id).some((event) => event.type === "background_command_ended")).toBe(false);
+    expect(collectCommands(store.events(id)).map(({ id, status }) => [id, status])).toEqual([
+      ["c2", "running"],
+      ["c1", "running"],
+    ]);
   });
 });

@@ -976,6 +976,41 @@ export class SqliteConversationStore implements ConversationStore {
       .prepare("UPDATE conversations SET background_wait = ? WHERE id = ?")
       .run(wait === null ? null : JSON.stringify(wait), id);
   }
+  backgroundCommandsWithoutEnd(id: string): string[] {
+    const row = this.sqlite
+      .prepare(
+        "SELECT payload FROM conversation_events WHERE conversation_id = ? AND type = 'background_tasks' ORDER BY seq DESC LIMIT 1",
+      )
+      .get(id) as { payload: string } | undefined;
+    if (!row) return [];
+    let tasks: unknown;
+    try {
+      tasks = (JSON.parse(row.payload) as { tasks?: unknown }).tasks;
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(tasks)) return [];
+    const ended = new Set(
+      (
+        this.sqlite
+          .prepare(
+            "SELECT json_extract(payload, '$.task_id') AS taskId FROM conversation_events WHERE conversation_id = ? AND type = 'background_command_ended'",
+          )
+          .all(id) as { taskId: string | null }[]
+      ).flatMap((entry) => (entry.taskId === null ? [] : [entry.taskId])),
+    );
+    return tasks.flatMap((task) => {
+      if (task === null || typeof task !== "object") return [];
+      const entry = task as { task_id?: unknown; task_type?: unknown };
+      if (
+        entry.task_type !== "local_bash" ||
+        typeof entry.task_id !== "string" ||
+        ended.has(entry.task_id)
+      )
+        return [];
+      return [entry.task_id];
+    });
+  }
   setBackgroundTasks(id: string, count: number): void {
     this.sqlite
       .prepare("UPDATE conversations SET background_tasks = ? WHERE id = ?")
@@ -1274,7 +1309,9 @@ export class SqliteConversationStore implements ConversationStore {
         restored ? restored.run_state : nextRunState(c.runState, event),
         stopReason,
         resetsAt,
-        event.type === "background_tasks" ? c.lastActivityAt : now,
+        event.type === "background_tasks" || event.type === "background_command_ended"
+          ? c.lastActivityAt
+          : now,
         id,
       );
     if (event.type === "user_message" && event.payload.origin !== "flow")

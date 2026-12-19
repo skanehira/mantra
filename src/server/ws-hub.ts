@@ -21,6 +21,7 @@ const workRecordTypes = new Set([
   "diff",
   "subagent_started",
   "subagent_ended",
+  "background_command_ended",
 ]);
 
 export type HubClient = { bufferedAmount: number; send(data: string): unknown; close(): unknown };

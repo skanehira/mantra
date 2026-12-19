@@ -131,7 +131,7 @@ export function createStockRepository(database: () => OpenedDatabase["db"]): Sto
             unread: sql<number>`EXISTS (
               SELECT 1 FROM conversation_events e
               WHERE e.conversation_id = ${conversations.id} AND e.seq > ${conversations.lastReadSeq}
-                AND e.type NOT IN ('user_message', 'retracted', 'background_tasks', 'subagent_started', 'subagent_ended')
+                AND e.type NOT IN ('user_message', 'retracted', 'background_tasks', 'background_command_ended', 'subagent_started', 'subagent_ended')
                 AND NOT (
                   e.type IN ('assistant_text', 'tool_use', 'tool_result', 'diff')
                   AND e.payload ->> 'parent_tool_use_id' IS NOT NULL

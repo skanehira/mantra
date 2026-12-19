@@ -2395,3 +2395,105 @@ it("番の終了をモデル情報で待たせず、次の実行で別タグの�
   second.opened.close();
   expect({ unknown, next }).toEqual({ unknown: {}, next: { "m:2": 200 } });
 });
+
+it("バックグラウンドのタスクを 1 件止める操作は stopTask を呼び、interrupt は呼ばず、失敗は Result で返す", async () => {
+  const actions: string[] = [];
+  const messages = new AsyncQueue<unknown>();
+  let fail = false;
+  const sdk = new ClaudeAgentSdk({
+    query: () => ({
+      [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+      interrupt: () => {
+        actions.push("interrupt");
+        return Promise.resolve();
+      },
+      stopTask: (id) => {
+        actions.push(`stop:${id}`);
+        return fail ? Promise.reject(new Error("止められません")) : Promise.resolve();
+      },
+      supportedCommands: () => Promise.resolve([]),
+      close: () => messages.close(),
+    }),
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const session = sdk.open({
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "bypassPermissions",
+    appendSystemPrompt: "",
+    appTools: [],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  });
+  try {
+    expect((await session.stopBackgroundTask?.("watch"))?.isOk()).toBe(true);
+    fail = true;
+    expect((await session.stopBackgroundTask?.("watch"))?._unsafeUnwrapErr()).toEqual({
+      message: "止められません",
+    });
+    expect(actions).toEqual(["stop:watch", "stop:watch"]);
+  } finally {
+    session.close();
+  }
+});
+
+it.each([
+  {
+    name: "実行時の getTaskOutput が末尾と全体のバイト数と切り詰めを返す",
+    method: () => Promise.resolve({ output: "末尾", total_bytes: 12, truncated: true }),
+    expected: { output: "末尾", totalBytes: 12, truncated: true },
+  },
+  {
+    name: "getTaskOutput が無い",
+    method: undefined,
+    expected: { message: "コマンドの出力を読むメソッドがありません。" },
+  },
+  {
+    name: "getTaskOutput の戻り値の形が違う",
+    method: () => Promise.resolve({ output: "末尾" }),
+    expected: { message: "コマンドの出力の形を確認できませんでした。" },
+  },
+  {
+    name: "getTaskOutput が断る",
+    method: () => Promise.reject(new Error("読めません")),
+    expected: { message: "読めません" },
+  },
+])("コマンドの出力を読む操作は $name とき、$expected を返す", async ({ method, expected }) => {
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk({
+    query: () => ({
+      [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+      interrupt: () => Promise.resolve(),
+      stopTask: () => Promise.resolve(),
+      ...(method ? { getTaskOutput: method } : {}),
+      supportedCommands: () => Promise.resolve([]),
+      close: () => messages.close(),
+    }),
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const session = sdk.open({
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "bypassPermissions",
+    appendSystemPrompt: "",
+    appTools: [],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  });
+  try {
+    const result = await session.taskOutput?.("watch");
+    expect(result?.isOk() ? result.value : result?._unsafeUnwrapErr()).toEqual(expected);
+  } finally {
+    session.close();
+  }
+});

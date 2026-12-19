@@ -307,6 +307,10 @@ it("開発者の会話で AI がバックグラウンドのタスクを待つあ
       type: "stopped",
       payload: { reason: "restarted", previous_run_state: "idle", background_tasks: 1 },
     }),
+    expect.objectContaining({
+      type: "background_command_ended",
+      payload: { task_id: "review", status: "stopped" },
+    }),
   ]);
   expect(await app.send(id, "作業を続ける")).toMatchObject({ result: "delivered" });
   await expect.poll(() => app.reply(id, "新しい指示を受け取りました")).toBeDefined();

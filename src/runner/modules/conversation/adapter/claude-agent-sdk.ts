@@ -62,6 +62,7 @@ import { historyToolSchema } from "./history-tools";
 export interface QueryLike extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   stopTask(id: string): Promise<void>;
+  getTaskOutput?(id: string): Promise<unknown>;
   supportedCommands(): Promise<SlashCommand[]>;
   initializationResult?(): Promise<unknown>;
   mcpServerStatus?(): Promise<McpServerStatus[]>;
@@ -107,6 +108,11 @@ const unreadableReply = {
 const commandsTimeoutMs = 30_000;
 const timelineStartupTimeoutMs = 10_000;
 const builtInPlanTools = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"];
+const taskOutputResponseSchema = z.object({
+  output: z.string(),
+  total_bytes: z.number(),
+  truncated: z.boolean(),
+});
 const pluginPresent = (server: McpServerStatus) =>
   server.status !== "disabled" &&
   (server.name === "plugin:timeline:timeline" ||
@@ -660,6 +666,31 @@ export class ClaudeAgentSdk implements AgentPort {
       stopBackgroundTasks: async () => {
         const run = await ready;
         await Promise.all(activeTasks.map((id) => run.stopTask(id)));
+      },
+      stopBackgroundTask: async (taskId) => {
+        try {
+          const run = await ready;
+          await run.stopTask(taskId);
+          return ok(undefined);
+        } catch (error) {
+          return err({ message: errorMessage(error, "コマンドを止められませんでした。") });
+        }
+      },
+      taskOutput: async (taskId) => {
+        try {
+          const run = await ready;
+          if (typeof run.getTaskOutput !== "function")
+            throw new Error("コマンドの出力を読むメソッドがありません。");
+          const parsed = taskOutputResponseSchema.safeParse(await run.getTaskOutput(taskId));
+          if (!parsed.success) throw new Error("コマンドの出力の形を確認できませんでした。");
+          return ok({
+            output: parsed.data.output,
+            totalBytes: parsed.data.total_bytes,
+            truncated: parsed.data.truncated,
+          });
+        } catch (error) {
+          return err({ message: errorMessage(error, "コマンドの出力を読み取れませんでした。") });
+        }
       },
       commands: async () => toCommands(await (await ready).supportedCommands()),
       usageWindows: async () => {
