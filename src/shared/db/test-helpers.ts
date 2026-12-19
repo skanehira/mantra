@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
@@ -16,8 +16,32 @@ export function removeTempHome(homeDir: string): void {
   rmSync(homeDir, { recursive: true, force: true });
 }
 
+let migratedTemplate: string | undefined;
+
+function migratedTemplatePath(): string {
+  if (migratedTemplate !== undefined) return migratedTemplate;
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const result = applyMigrations(opened.sqlite, migrations);
+  opened.close();
+  if (result.isErr()) {
+    removeTempHome(home);
+    throw new Error(`マイグレーションを当てられませんでした: ${result.error.message}`);
+  }
+  migratedTemplate = join(home, "sukuna.db");
+  process.once("exit", () => removeTempHome(home));
+  return migratedTemplate;
+}
+
 export function openMigratedDatabase(homeDir: string): OpenedDatabase {
-  const opened = openDatabase(directoriesIn(homeDir));
+  const directories = directoriesIn(homeDir);
+  const databasePath = join(directories.data, "sukuna.db");
+  if (!existsSync(databasePath)) {
+    mkdirSync(directories.data, { recursive: true });
+    copyFileSync(migratedTemplatePath(), databasePath);
+    return openDatabase(directories);
+  }
+  const opened = openDatabase(directories);
   const result = applyMigrations(opened.sqlite, migrations);
   if (result.isErr()) {
     opened.close();
