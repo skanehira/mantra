@@ -638,10 +638,7 @@
                 "id": "encoding",
                 "parent": "csv",
                 "title": "文字コードの判定を直す",
-                "done": [
-                  1,
-                  2
-                ]
+                "done": [1, 2]
               },
               {
                 "op": "add",
@@ -728,10 +725,7 @@
                 "title": "CSV の書き出し",
                 "weight": 2,
                 "status": "in_progress",
-                "done": [
-                  1,
-                  2
-                ],
+                "done": [1, 2],
                 "description": "判定した文字コードで注文データを書き出す。",
                 "note": "正常系の出力を確認済み。"
               },
