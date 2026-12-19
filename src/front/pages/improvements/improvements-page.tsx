@@ -1,15 +1,15 @@
 import {
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携 (CodeMirror への行の反映・フォーカス) と DOM API (フォーカス・スクロール) と画面を離れる通知の購読のため
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 画面を土台のウィンドウとして登録し、離れたら外す。DOM のフォーカスとスクロールのため
 import { useEffect } from "react";
-import { Decoration, EditorView } from "@codemirror/view";
 import {
   maxMessageLength,
   maxRejectReasonLength,
@@ -17,11 +17,11 @@ import {
   type ImprovementItemView,
 } from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
-import { Buffer, type BufferHandle } from "../../buffer/Buffer";
-import {
-  BufferControllerContext,
-  type BufferController,
-  type PromptSpec,
+import type {
+  BufferController,
+  ItemKeyTarget,
+  PromptSpec,
+  WindowHandle,
 } from "../../buffer/controller";
 import { Frame } from "../../buffer/Frame";
 import { eventKey } from "../../buffer/keymap/notation";
@@ -31,7 +31,7 @@ import {
   type ImprovementsApi,
   type ImprovementsStore,
 } from "../../lib/improvements-api";
-import { canOperateItem, rangeText } from "../../lib/improvement-words";
+import { canOperateItem, emptyMessage, rangeText } from "../../lib/improvement-words";
 import {
   buildImprovementBuffer,
   findMatch,
@@ -44,7 +44,7 @@ import {
   type ConfirmEvent,
   type ConfirmState,
 } from "./apply-confirm";
-import { ItemActionBar } from "./improvement-rows";
+import { ImprovementSection, type Highlight } from "./improvement-rows";
 import { ConflictPanel, HeaderBar, LastApplyPanel } from "./improvement-panels";
 
 export const improvementsTitle = "改善案";
@@ -84,15 +84,17 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     [store],
   );
   const snapshot = useSyncExternalStore(subscribeStore, store.snapshot);
+  const controllerSnapshot = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const data = snapshot.data;
   const round = snapshot.round;
   const improvements = data?.improvements ?? [];
   const lastApply = data?.lastApply ?? null;
   const summary = useMemo(() => improvementsSummary(improvements), [improvements]);
+  const activeMain = controllerSnapshot.active === "main";
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [openThreads, setOpenThreads] = useState<Set<string>>(new Set());
-  const [cursorLine, setCursorLine] = useState(0);
+  const [cursor, setCursor] = useState(0);
   const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
   const [notice, setNotice] = useState<string | null>(null);
   const [roundSending, setRoundSending] = useState(false);
@@ -105,25 +107,45 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   const [activeSearch, setActiveSearch] = useState("");
   const [searchStart, setSearchStart] = useState(0);
   const [composer, setComposer] = useState<Composer>(null);
+  const [composerText, setComposerText] = useState("");
   const draftsRef = useRef<Record<string, string>>({});
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const bufferHandle = useRef<BufferHandle | null>(null);
-  const metaRef = useRef<ReturnType<typeof buildImprovementBuffer>["meta"]>([]);
-  const linesRef = useRef<ReturnType<typeof buildImprovementBuffer>["lines"]>([]);
+  const stopsRef = useRef<ReturnType<typeof buildImprovementBuffer>["stops"]>([]);
+  const cardsRef = useRef<ReturnType<typeof buildImprovementBuffer>["cards"]>([]);
+  const cursorRef = useRef(0);
+  const stopIdRef = useRef<string | null>(null);
+  const pendingStopId = useRef<string | null>(null);
   const confirmRef = useRef<ConfirmState>(initialConfirm);
   const sendGeneration = useRef(0);
   const applyButtonRef = useRef<HTMLButtonElement | null>(null);
   const noButtonRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const pendingLineId = useRef<string | null>(null);
   const previousData = useRef<typeof data>(null);
   const previousVisibleItems = useRef<string[]>([]);
   const relocateAfterAction = useRef(false);
   const restored = useRef(false);
-  const currentLineIdRef = useRef<string | null>(null);
   const activeSearchRef = useRef("");
   activeSearchRef.current = activeSearch;
+  const lastGRef = useRef(0);
+  const [identity] = useState(() => ({}));
+  const [itemKeyTarget] = useState<ItemKeyTarget>(() => ({
+    clearPending: () => {
+      lastGRef.current = 0;
+    },
+    visual: () => false,
+    escape: () => {
+      lastGRef.current = 0;
+    },
+    exitVisual: () => {},
+    openField: () => false,
+    editField: () => false,
+    stepField: () => false,
+    search: () => false,
+    endSearch: () => {},
+    builtin: () => false,
+  }));
+
   const failureReplyArrived =
     failurePendingCount !== null &&
     (lastApply?.messages.length ?? 0) > failurePendingCount &&
@@ -150,38 +172,56 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   );
 
   const buffer = useMemo(
-    () =>
-      buildImprovementBuffer({
-        improvements,
-        expanded,
-        openThreads,
-        onExpand: (itemId) => setExpanded((prev) => new Set(prev).add(itemId)),
-        onToggleThread: (itemId) =>
-          setOpenThreads((prev) => {
-            const next = new Set(prev);
-            if (next.has(itemId)) next.delete(itemId);
-            else next.add(itemId);
-            return next;
-          }),
-        formatTime,
-      }),
-    [improvements, expanded, openThreads, formatTime],
+    () => buildImprovementBuffer({ improvements, expanded }),
+    [improvements, expanded],
   );
-  linesRef.current = buffer.lines;
-  metaRef.current = buffer.meta;
-  currentLineIdRef.current = buffer.lines[cursorLine]?.id ?? currentLineIdRef.current;
+  cardsRef.current = buffer.cards;
+  stopsRef.current = buffer.stops;
+  const stops = buffer.stops;
+  const safeCursor = stops.length === 0 ? 0 : Math.min(Math.max(cursor, 0), stops.length - 1);
+  cursorRef.current = safeCursor;
+  const currentStop = stops[safeCursor] ?? null;
 
-  const jumpToLine = useCallback((index: number) => {
-    const lines = linesRef.current;
-    if (index < 0 || index >= lines.length) return;
-    bufferHandle.current?.jumpTo(index, { remember: false });
-    setCursorLine(index);
+  const setCursorAt = useCallback((index: number) => {
+    const list = stopsRef.current;
+    if (list.length === 0) {
+      stopIdRef.current = null;
+      setCursor(0);
+      return;
+    }
+    const next = Math.max(0, Math.min(index, list.length - 1));
+    stopIdRef.current = list[next]?.id ?? null;
+    setCursor(next);
   }, []);
 
-  const updateCursor = useCallback(() => {
-    const position = controller.windowPosition("main");
-    if (position) setCursorLine(position.line);
-  }, [controller]);
+  useLayoutEffect(() => {
+    const ids = stops.map((stop) => stop.id);
+    const pending = pendingStopId.current;
+    if (pending) {
+      const at = ids.indexOf(pending);
+      if (at >= 0) {
+        pendingStopId.current = null;
+        setCursorAt(at);
+        return;
+      }
+      if (ids.length > 0) pendingStopId.current = null;
+    }
+    if (ids.length === 0) {
+      stopIdRef.current = null;
+      if (cursorRef.current !== 0) setCursor(0);
+      return;
+    }
+    const wantId = stopIdRef.current;
+    const at = wantId ? ids.indexOf(wantId) : -1;
+    const next = at >= 0 ? at : Math.max(0, Math.min(cursorRef.current, ids.length - 1));
+    setCursorAt(next);
+  }, [stops, setCursorAt]);
+
+  useLayoutEffect(() => {
+    const element = rootRef.current?.querySelector<HTMLElement>(`[data-diff-stop="${safeCursor}"]`);
+    if (!element) return;
+    if (typeof element.scrollIntoView === "function") element.scrollIntoView({ block: "nearest" });
+  }, [safeCursor, stops]);
 
   const openAdopt = useCallback(
     async (_improvement: Improvement, item: ImprovementItemView) => {
@@ -302,9 +342,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         const first = improvement.items.find(
           (item) => item.state !== "applied" && item.state !== "rejected",
         );
-        if (first) pendingLineId.current = `item:${first.id}`;
+        if (first) pendingStopId.current = `item:${first.id}`;
       } else if (remembered?.lineId) {
-        pendingLineId.current = remembered.lineId;
+        pendingStopId.current = remembered.lineId;
       }
       if (remembered?.search) {
         setSearchTerm(remembered.search);
@@ -314,17 +354,17 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     if (relocateAfterAction.current) {
       relocateAfterAction.current = false;
       const oldOrder = previousVisibleItems.current;
-      const currentId = currentLineIdRef.current;
-      const line = controller.windowPosition("main")?.line ?? 0;
-      const row = metaRef.current[line];
-      const focusedItemId = row?.itemId ?? currentId;
+      const focusedStop =
+        stopsRef.current.find((stop) => stop.id === stopIdRef.current) ??
+        stopsRef.current[cursorRef.current];
+      const focusedItemId = focusedStop?.itemId ?? null;
       if (focusedItemId && !visibleIds.includes(focusedItemId)) {
         const oldIndex = oldOrder.indexOf(focusedItemId);
         const nextIds = oldOrder
           .slice(oldIndex + 1)
           .concat(oldOrder.slice(0, Math.max(0, oldIndex)));
         const nextId = nextIds.find((candidate) => visibleIds.includes(candidate));
-        if (nextId) pendingLineId.current = `item:${nextId}`;
+        if (nextId) pendingStopId.current = `item:${nextId}`;
       }
     }
     previousVisibleItems.current = visibleIds;
@@ -369,7 +409,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
 
   useEffect(() => {
     const unsubscribe = controller.onLeave(() => {
-      place?.remember({ lineId: currentLineIdRef.current, search: activeSearchRef.current });
+      place?.remember({ lineId: stopIdRef.current, search: activeSearchRef.current });
       dispatchConfirmRef.current({ type: "leaveScreen" });
     });
     return () => {
@@ -379,18 +419,57 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   }, [controller, place]);
 
   useEffect(() => {
-    bufferHandle.current?.replaceAll(buffer.lines);
-  }, [buffer.lines]);
-
-  useEffect(() => {
-    const lineId = pendingLineId.current;
-    if (!lineId || buffer.lines.length === 0) return;
-    const index = buffer.lines.findIndex((line) => line.id === lineId);
-    if (index >= 0) {
-      pendingLineId.current = null;
-      jumpToLine(index);
-    }
-  }, [buffer.lines, jumpToLine]);
+    const handle: WindowHandle = {
+      identity,
+      ready: () => true,
+      name: improvementsTitle,
+      url: controller.options.url ?? "/improvements",
+      opening: controller.screenOpening(),
+      entry: controller.options.entry,
+      view: "improvements",
+      posKey: "/improvements:main",
+      restorePosition: true,
+      contains: (target) => target instanceof Node && (rootRef.current?.contains(target) ?? false),
+      focus: () => {
+        rootRef.current?.focus();
+        controller.update({ mode: "NORMAL" });
+      },
+      lines: () =>
+        stopsRef.current.map((stop) => ({
+          kind: "text" as const,
+          text: stop.searchText.split("\n")[0] ?? "",
+          id: stop.id,
+        })),
+      position: () => {
+        const index = cursorRef.current;
+        const id = stopsRef.current[index]?.id;
+        return { line: index, column: 0, topLine: 0, ...(id === undefined ? {} : { id }) };
+      },
+      place: (position) => {
+        const list = stopsRef.current;
+        const at = position.id ? list.findIndex((stop) => stop.id === position.id) : -1;
+        if (at >= 0) {
+          setCursorAt(at);
+          return;
+        }
+        if (position.id) {
+          pendingStopId.current = position.id;
+          return;
+        }
+        setCursorAt(position.line);
+      },
+      moveCursor: (line) => setCursorAt(line),
+      scrollCursor: () => {
+        const element = rootRef.current?.querySelector<HTMLElement>(
+          `[data-diff-stop="${cursorRef.current}"]`,
+        );
+        if (element && typeof element.scrollIntoView === "function")
+          element.scrollIntoView({ block: "nearest" });
+      },
+      items: itemKeyTarget,
+    };
+    return controller.registerWindow("main", handle);
+  }, [controller, identity, itemKeyTarget, setCursorAt]);
 
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
@@ -403,13 +482,18 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         ? (visible.find(({ item: candidate }) => candidate.id === nextItemId)?.item ?? null)
         : null;
       const draftKey = next.kind === "failure" ? "failure" : `${next.kind}:${nextItemId}`;
+      const initial = draftsRef.current[draftKey] ?? "";
       if (next.kind === "reply" && nextItemId) {
         setOpenThreads((prev) => new Set(prev).add(nextItemId));
         setFailureChatOpen(false);
       }
-      if (next.kind === "reject") setFailureChatOpen(false);
+      if (next.kind === "reject" && nextItemId) {
+        setOpenThreads((prev) => new Set(prev).add(nextItemId));
+        setFailureChatOpen(false);
+      }
       if (next.kind === "failure") setFailureChatOpen(true);
       setComposer(next);
+      setComposerText(initial);
       const spec: PromptSpec = {
         label:
           next.kind === "reject"
@@ -428,7 +512,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           target: { projectId: null, worktreeId: null, conversationId: null },
           max: next.kind === "reject" ? maxRejectReasonLength : maxMessageLength,
         },
-        initialText: draftsRef.current[draftKey] ?? "",
+        initialText: initial,
         emptyMessage:
           next.kind === "reject"
             ? "理由を書くと却下できます"
@@ -437,10 +521,12 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
               : "コメントを書いてから送ってください",
         change(text) {
           setDraft(draftKey, text);
+          setComposerText(text);
         },
         close(text) {
           setDraft(draftKey, text);
           setComposer(null);
+          setComposerText("");
         },
         async submit(text) {
           try {
@@ -456,6 +542,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
             }
             clearDraft(draftKey);
             setComposer(null);
+            setComposerText("");
             await store.reloadList();
             return true;
           } catch (error) {
@@ -465,7 +552,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       };
       controller.openPrompt(spec);
     },
-    [api, controller, improvements, lastApply, store, visible],
+    [api, controller, lastApply, store, visible],
   );
 
   const closeFailurePanel = useCallback(() => {
@@ -474,60 +561,93 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     if (composer?.kind === "failure") controller.closePrompt();
   }, [composer, controller, lastApply]);
 
-  const currentRow = buffer.meta[cursorLine] ?? null;
-  const currentItemId = currentRow?.itemId ?? null;
-  const currentEntry = currentItemId
-    ? (visible.find(({ item }) => item.id === currentItemId) ?? null)
-    : null;
-
-  const searchHighlight = useMemo(() => {
-    const term = (searchOpen ? searchTerm : activeSearch).trim();
-    if (term === "") return [];
-    const sensitive = /[A-Z]/.test(term);
-    const needle = sensitive ? term : term.toLowerCase();
-    return EditorView.decorations.compute(["doc"], (state) => {
-      const ranges: ReturnType<Decoration["range"]>[] = [];
-      for (let number = 1; number <= state.doc.lines; number++) {
-        const line = state.doc.line(number);
-        const hay = sensitive ? line.text : line.text.toLowerCase();
-        let at = hay.indexOf(needle);
-        while (at >= 0) {
-          ranges.push(
-            Decoration.mark({
-              style: "background-color: rgb(79 70 229 / 24%); border-radius: 2px",
-            }).range(line.from + at, line.from + at + term.length),
-          );
-          at = hay.indexOf(needle, at + term.length);
-        }
-      }
-      return Decoration.set(ranges, true);
-    });
-  }, [searchOpen, searchTerm, activeSearch]);
-
-  const showSearch = searchOpen;
   const searchQuery = searchOpen ? searchTerm : activeSearch;
-  const matches = searchMatches(buffer.meta, searchQuery);
-  const currentMatchIndex = matches.indexOf(cursorLine);
-  const openThreadForMatch = (index: number) => {
-    const row = buffer.meta[index];
-    if (row?.type === "thread" && row.itemId) {
-      setOpenThreads((prev) => new Set(prev).add(row.itemId!));
+  const matches = searchMatches(stops, searchQuery);
+  const currentMatchIndex = matches.indexOf(safeCursor);
+  const highlightTerm = (searchOpen ? searchTerm : activeSearch).trim();
+  const highlight = useCallback<Highlight>(
+    (text) => {
+      if (!highlightTerm) return text;
+      const sensitive = /[A-Z]/.test(highlightTerm);
+      const hay = sensitive ? text : text.toLowerCase();
+      const needle = sensitive ? highlightTerm : highlightTerm.toLowerCase();
+      const parts: ReactNode[] = [];
+      let pos = 0;
+      let at = hay.indexOf(needle);
+      if (at < 0) return text;
+      while (at >= 0) {
+        if (at > pos) parts.push(text.slice(pos, at));
+        parts.push(
+          <mark
+            key={`${at}:${parts.length}`}
+            style={{
+              backgroundColor: "color-mix(in srgb, var(--color-doing) 24%, transparent)",
+              color: "inherit",
+              borderRadius: 2,
+              padding: "0 1px",
+            }}
+          >
+            {text.slice(at, at + highlightTerm.length)}
+          </mark>,
+        );
+        pos = at + highlightTerm.length;
+        at = hay.indexOf(needle, pos);
+      }
+      if (pos < text.length) parts.push(text.slice(pos));
+      return parts;
+    },
+    [highlightTerm],
+  );
+
+  const openSearch = useCallback(() => {
+    setSearchStart(cursorRef.current);
+    setSearchTerm("");
+    setSearchOpen(true);
+  }, []);
+  const openSearchFromPrompt = useCallback(() => {
+    controller.closePrompt();
+    openSearch();
+  }, [controller, openSearch]);
+
+  useEffect(() => {
+    const onWindowKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const state = controller.snapshot();
+      if (!state.prompt || state.active !== "prompt" || state.mode !== "NORMAL") return;
+      if (eventKey(event) !== "/") return;
+      event.preventDefault();
+      event.stopPropagation();
+      openSearchFromPrompt();
+    };
+    window.addEventListener("keydown", onWindowKey, true);
+    return () => window.removeEventListener("keydown", onWindowKey, true);
+  }, [controller, openSearchFromPrompt]);
+
+  const openThreadForMatch = useCallback((index: number) => {
+    const row = stopsRef.current[index];
+    if (row?.type === "thread") {
+      const itemId = row.itemId;
+      setOpenThreads((prev) => new Set(prev).add(itemId));
     }
-  };
-  const jumpToMatch = (index: number) => {
-    openThreadForMatch(index);
-    jumpToLine(index);
-  };
+  }, []);
+  const jumpToMatch = useCallback(
+    (index: number) => {
+      openThreadForMatch(index);
+      setCursorAt(index);
+    },
+    [openThreadForMatch, setCursorAt],
+  );
   const onSearchChange = (value: string) => {
     setSearchTerm(value);
     const term = value.trim();
     if (!term) {
-      jumpToLine(searchStart);
+      setCursorAt(searchStart);
       controller.notify("", "info");
       return;
     }
-    const found = findMatch(buffer.meta, term, searchStart - 1, 1);
+    const found = findMatch(stopsRef.current, term, searchStart - 1, 1);
     if (!found) {
+      setCursorAt(searchStart);
       controller.notify(`見つかりません: ${term}`, "info");
       return;
     }
@@ -546,21 +666,19 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     }
     setActiveSearch(term);
     setSearchOpen(false);
-    setCursorLine((line) => line);
     controller.focus("main");
   };
   const cancelSearch = () => {
     setSearchOpen(false);
     setActiveSearch("");
     setSearchTerm("");
-    jumpToLine(searchStart);
+    setCursorAt(searchStart);
     controller.focus("main");
   };
   const repeatSearch = (direction: 1 | -1) => {
     const term = activeSearch.trim();
     if (!term) return;
-    const from = controller.windowPosition("main")?.line ?? cursorLine;
-    const found = findMatch(buffer.meta, term, from, direction);
+    const found = findMatch(stopsRef.current, term, cursorRef.current, direction);
     if (!found) {
       controller.notify(`見つかりません: ${term}`, "info");
       return;
@@ -575,10 +693,10 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       );
   };
 
-  const liveCursorLine = () => controller.windowPosition("main")?.line ?? cursorLine;
   const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     const key = eventKey(event.nativeEvent);
+    if (key === null) return;
     const target = event.target as HTMLElement;
     const typing =
       target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
@@ -596,25 +714,24 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         return;
       }
     }
-    const snapshot = controller.snapshot();
-    if (snapshot.prompt) {
-      if (key === "/" && snapshot.mode === "NORMAL") {
+    const live = controller.snapshot();
+    if (live.prompt) {
+      if (key === "/" && live.mode === "NORMAL") {
         event.preventDefault();
         event.stopPropagation();
-        controller.closePrompt();
-        setSearchStart(liveCursorLine());
-        setSearchTerm("");
-        setSearchOpen(true);
+        openSearchFromPrompt();
       }
       return;
     }
     if (typing) return;
+    if (live.prefix) {
+      controller.receiveItemKey(event.nativeEvent, "main", "improvements", itemKeyTarget);
+      return;
+    }
     if (key === "/" && !searchOpen) {
       event.preventDefault();
       event.stopPropagation();
-      setSearchStart(cursorLine);
-      setSearchTerm("");
-      setSearchOpen(true);
+      openSearch();
       return;
     }
     if (key === "<Esc>" && activeSearch && !searchOpen) {
@@ -631,80 +748,100 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       return;
     }
     if (searchOpen) return;
-    const line = liveCursorLine();
-    const row = buffer.meta[line];
-    if (key === "<CR>") {
-      if (row?.type === "thread" && row.itemId) {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpenThreads((prev) => {
-          const next = new Set(prev);
-          if (next.has(row.itemId!)) next.delete(row.itemId!);
-          else next.add(row.itemId!);
-          return next;
-        });
-      } else if (row?.type === "more" && row.itemId) {
-        event.preventDefault();
-        event.stopPropagation();
-        setExpanded((prev) => new Set(prev).add(row.itemId!));
+    const list = stopsRef.current;
+    const current = list[cursorRef.current] ?? null;
+    const takeCount = () => {
+      const raw = controller.snapshot().number;
+      if (raw) controller.update({ number: "" });
+      const parsed = raw ? Number(raw) : 1;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    };
+    const handled = () => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (controller.snapshot().number) controller.update({ number: "" });
+    };
+    if (key === "j" || key === "<Down>") {
+      const count = takeCount();
+      handled();
+      setCursorAt(cursorRef.current + count);
+      return;
+    }
+    if (key === "k" || key === "<Up>") {
+      const count = takeCount();
+      handled();
+      setCursorAt(cursorRef.current - count);
+      return;
+    }
+    if (key === "g") {
+      const currentTime = Date.now();
+      if (lastGRef.current !== 0 && currentTime - lastGRef.current < 600) {
+        lastGRef.current = 0;
+        handled();
+        setCursorAt(0);
+      } else {
+        lastGRef.current = currentTime;
+        handled();
       }
       return;
     }
-    const liveEntry = row?.itemId
-      ? (visible.find(({ item }) => item.id === row.itemId) ?? null)
-      : null;
-    if (!liveEntry) return;
+    if (key === "G") {
+      const raw = controller.snapshot().number;
+      const count = raw ? Number(raw) : null;
+      handled();
+      setCursorAt(count && count > 0 ? count - 1 : list.length - 1);
+      return;
+    }
+    if (key === "<CR>") {
+      if ((target as Element | null)?.closest?.("button, a")) return;
+      if (!current) return;
+      if (current.type === "thread") {
+        handled();
+        setOpenThreads((prev) => {
+          const next = new Set(prev);
+          if (next.has(current.itemId)) next.delete(current.itemId);
+          else next.add(current.itemId);
+          return next;
+        });
+        return;
+      }
+      if (current.type === "more") {
+        handled();
+        setExpanded((prev) => new Set(prev).add(current.itemId));
+        return;
+      }
+      return;
+    }
+    if (!current) {
+      controller.receiveItemKey(event.nativeEvent, "main", "improvements", itemKeyTarget);
+      return;
+    }
+    const card = cardsRef.current.find((entry) => entry.item.id === current.itemId) ?? null;
     if (key === "i") {
-      if (
-        row &&
-        row.itemId &&
-        (row.type === "thread" ||
-          row.type === "background" ||
-          row.type === "comment" ||
-          (row.type === "note" && openThreads.has(row.itemId)))
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        openComposer({ kind: "reply", itemId: row.itemId, improvementId: row.improvementId });
+      if (current.type === "thread") {
+        handled();
+        setOpenThreads((prev) => new Set(prev).add(current.itemId));
+        openComposer({
+          kind: "reply",
+          itemId: current.itemId,
+          improvementId: current.improvementId,
+        });
       }
       return;
     }
     if (key === "a") {
-      event.preventDefault();
-      event.stopPropagation();
-      void openAdopt(liveEntry.improvement, liveEntry.item);
+      if (!card || !canOperateItem(card.item)) return;
+      handled();
+      void openAdopt(card.improvement, card.item);
       return;
     }
     if (key === "x") {
-      if (!canOperateItem(liveEntry.item)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      openComposer({ kind: "reject", itemId: liveEntry.item.id });
+      if (!card || !canOperateItem(card.item)) return;
+      handled();
+      openComposer({ kind: "reject", itemId: card.item.id });
+      return;
     }
-  };
-
-  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = event.target as Element | null;
-    const disclosure = target?.closest?.("[data-buffer-disclosure]");
-    if (!disclosure) return;
-    const lineId = disclosure.getAttribute("data-buffer-disclosure");
-    if (!lineId) return;
-    if (lineId.startsWith("more:")) {
-      const itemId = lineId.slice("more:".length);
-      setExpanded((prev) => new Set(prev).add(itemId));
-      event.preventDefault();
-      event.stopPropagation();
-    } else if (lineId.startsWith("thread:")) {
-      const itemId = lineId.slice("thread:".length);
-      setOpenThreads((prev) => {
-        const next = new Set(prev);
-        if (next.has(itemId)) next.delete(itemId);
-        else next.add(itemId);
-        return next;
-      });
-      event.preventDefault();
-      event.stopPropagation();
-    }
+    controller.receiveItemKey(event.nativeEvent, "main", "improvements", itemKeyTarget);
   };
 
   const onRound = async () => {
@@ -726,7 +863,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   };
 
   const lastApplyHidden = !lastApply || lastApply.id === hiddenApplyId;
-  const conflictItems = visible.filter(({ item }) => item.conflictResolved).map(({ item }) => item);
+  const conflictItems = visible.filter(({ item }) => item.conflictResolved);
   const diffFixed =
     lastApply?.messages.some((message) => message.author === "ai" && message.changedDiff) ?? false;
 
@@ -734,11 +871,17 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     <Frame title={improvementsTitle} side="main">
       <div
         ref={rootRef}
-        className="flex min-h-0 flex-1 flex-col"
+        tabIndex={0}
+        role="group"
+        aria-label="バッファ"
+        data-cursor-stop={currentStop?.id ?? ""}
+        className="flex min-h-0 flex-1 flex-col outline-none"
         onKeyDownCapture={onKeyDownCapture}
-        onClickCapture={onClickCapture}
-        onKeyUp={updateCursor}
-        onMouseUp={updateCursor}
+        onFocus={(event) => {
+          if (event.target !== rootRef.current) return;
+          controller.positions.setActive("main");
+          controller.update({ active: "main", mode: "NORMAL" });
+        }}
       >
         <HeaderBar
           summary={summary}
@@ -776,86 +919,111 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           />
         ) : null}
         <ConflictPanel items={conflictItems} />
-        <div className="relative z-0 min-h-0 flex-1 overflow-hidden">
-          {snapshot.data === null ? (
-            <p className="p-4 text-[13px] text-muted">
-              {snapshot.error ? snapshot.error : "読み込み中"}
-            </p>
-          ) : (
-            <BufferControllerContext value={controller}>
-              <Buffer
-                side="main"
-                viewName="improvements"
-                posKey="/improvements:main"
-                lines={buffer.lines}
-                display={searchHighlight}
-                restorePosition
-                onReady={(handle) => {
-                  bufferHandle.current = handle;
-                  const pending = pendingLineId.current;
-                  if (pending) {
-                    const index = buffer.lines.findIndex((line) => line.id === pending);
-                    if (index >= 0) {
-                      pendingLineId.current = null;
-                      handle.jumpTo(index, { remember: false });
-                      setCursorLine(index);
-                    }
+        {snapshot.data === null ? (
+          <p className="p-4 text-[13px] text-muted">
+            {snapshot.error ? snapshot.error : "読み込み中"}
+          </p>
+        ) : stops.length === 0 ? (
+          <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+            <div className="grid h-full place-items-center text-center">
+              <div className="max-w-[28rem]">
+                <p className="text-[15px] font-bold">反映していない差分はありません</p>
+                <p className="mt-2 text-[13px] leading-6 text-muted">{emptyMessage()}</p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+            <div className="mx-auto flex max-w-[72rem] flex-col gap-5">
+              {buffer.cards.map((card) => (
+                <ImprovementSection
+                  key={card.item.id}
+                  card={card}
+                  open={openThreads.has(card.item.id)}
+                  cursorStop={safeCursor}
+                  active={activeMain}
+                  replyOpen={composer?.kind === "reply" && composer.itemId === card.item.id}
+                  rejectOpen={composer?.kind === "reject" && composer.itemId === card.item.id}
+                  rejectText={composerText}
+                  highlight={highlight}
+                  formatTime={formatTime}
+                  onSelect={setCursorAt}
+                  onToggleThread={(itemId) =>
+                    setOpenThreads((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(itemId)) next.delete(itemId);
+                      else next.add(itemId);
+                      return next;
+                    })
                   }
-                  updateCursor();
+                  onExpand={(itemId) => setExpanded((prev) => new Set(prev).add(itemId))}
+                  onAdopt={() => void openAdopt(card.improvement, card.item)}
+                  onReject={() => openComposer({ kind: "reject", itemId: card.item.id })}
+                  onReply={() =>
+                    openComposer({
+                      kind: "reply",
+                      itemId: card.item.id,
+                      improvementId: card.improvement.id,
+                    })
+                  }
+                  onSubmitReject={() => {
+                    if (composerText.trim() === "") return;
+                    void controller.submitPrompt(controller.promptText());
+                  }}
+                  onCancelReject={() => controller.closePrompt()}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        {searchOpen ? (
+          <div className="shrink-0 border-t border-line bg-surface px-4 py-1.5">
+            <div className="flex items-center gap-2">
+              <span
+                className="font-mono text-[15px] font-bold text-accent select-none"
+                aria-hidden="true"
+              >
+                /
+              </span>
+              <input
+                ref={searchInputRef}
+                aria-label="差分とコメントを検索"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="差分とコメントを検索"
+                className="min-w-0 flex-1 bg-transparent font-mono text-[14px] leading-6 text-ink outline-none placeholder:font-sans placeholder:text-muted"
+                value={searchQuery}
+                onChange={(event) => {
+                  if (searchOpen) onSearchChange(event.target.value);
+                  else setSearchTerm(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  const key = eventKey(event.nativeEvent);
+                  if (key === "<CR>") {
+                    event.preventDefault();
+                    confirmSearch();
+                  } else if (key === "<Esc>") {
+                    event.preventDefault();
+                    cancelSearch();
+                  }
                 }}
               />
-            </BufferControllerContext>
-          )}
-        </div>
-        {showSearch ? (
-          <div className="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-4 py-1 text-[13px]">
-            <span className="text-muted">/</span>
-            <input
-              ref={searchInputRef}
-              aria-label="検索"
-              className="min-w-0 flex-1 bg-transparent font-mono outline-none"
-              value={searchQuery}
-              onChange={(event) => {
-                if (searchOpen) onSearchChange(event.target.value);
-                else setSearchTerm(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  confirmSearch();
-                } else if (event.key === "Escape" || (event.ctrlKey && event.key === "[")) {
-                  event.preventDefault();
-                  cancelSearch();
-                }
-              }}
-            />
-            <span className="whitespace-nowrap text-muted tabular-nums">
-              {matches.length === 0
-                ? "0 件"
-                : `${currentMatchIndex >= 0 ? currentMatchIndex + 1 : 1}/${matches.length}`}
-            </span>
-            <span className="whitespace-nowrap text-muted">Enter 確定　Esc やめる</span>
+              {searchTerm.trim() ? (
+                <span
+                  aria-live="polite"
+                  className="shrink-0 font-mono text-[12px] text-muted tabular-nums"
+                >
+                  {matches.length === 0
+                    ? "0 件"
+                    : `${currentMatchIndex >= 0 ? currentMatchIndex + 1 : 1}/${matches.length}`}
+                </span>
+              ) : null}
+              <span className="shrink-0 text-[12px] text-muted">Enter 確定　Esc やめる</span>
+            </div>
           </div>
         ) : null}
-        <ItemActionBar
-          item={currentEntry?.item ?? null}
-          onAdopt={() => {
-            if (currentEntry) void openAdopt(currentEntry.improvement, currentEntry.item);
-          }}
-          onReject={() => {
-            if (currentEntry) openComposer({ kind: "reject", itemId: currentEntry.item.id });
-          }}
-          onReply={() => {
-            if (currentEntry)
-              openComposer({
-                kind: "reply",
-                itemId: currentEntry.item.id,
-                improvementId: currentEntry.improvement.id,
-              });
-          }}
-          replyingPrompt={composer?.kind === "reply"}
-        />
       </div>
     </Frame>
   );

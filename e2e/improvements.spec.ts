@@ -1,11 +1,21 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { capture } from "./evidence";
 import { improvementTitle, ruleChanged, secondImprovementTitle, test } from "./improvement-fixture";
 
-async function selectItem(page: import("@playwright/test").Page, title: string) {
-  const line = page.locator(".cm-line").filter({ hasText: title }).first();
-  await line.click();
-  await expect(page.getByRole("button", { name: /採用する|採用を取り消す/ })).toBeVisible();
+function sectionOf(page: Page, title: string): Locator {
+  return page.locator("[data-improvement-item]").filter({
+    has: page.getByRole("heading", { name: title }),
+  });
+}
+
+async function selectItem(page: Page, title: string): Promise<Locator> {
+  const heading = page.getByRole("heading", { name: title }).first();
+  await expect(heading).toBeVisible();
+  const section = sectionOf(page, title).first();
+  const toggle = section.locator("[data-thread-toggle]").first();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(section.getByRole("button", { name: /採用する|採用を取り消す/ })).toBeVisible();
+  return section;
 }
 
 test("（US-089）改善案の画面で変更の単位ごとに採用・却下を選び、採用した未反映分をまとめて反映すると、最新の既定ブランチに当て直した差分が commit・push され、反映した変更の単位は画面から消え、改善案は反映済みになり、教訓が反映済みになる", async ({
@@ -15,23 +25,21 @@ test("（US-089）改善案の画面で変更の単位ごとに採用・却下�
   await page.goto("/");
   await page.getByRole("button", { name: /^改善案/ }).click();
   await expect(page).toHaveURL("/improvements");
-  await expect(
-    page.locator(".cm-line").filter({ hasText: improvementTitle }).first(),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: improvementTitle }).first()).toBeVisible();
   await capture(page, "ツリーの改善案から開くと、反映していない差分が 1 つのバッファに並ぶ");
 
-  await selectItem(page, improvementTitle);
-  await page.getByRole("button", { name: "採用する", exact: true }).click();
-  await expect(page.getByRole("button", { name: "採用を取り消す" })).toBeVisible();
+  const first = await selectItem(page, improvementTitle);
+  await first.getByRole("button", { name: "採用する", exact: true }).click();
+  await expect(first.getByRole("button", { name: "採用を取り消す" })).toBeVisible();
   await expect(page.getByText("採用済み 1 件")).toBeVisible();
 
-  await selectItem(page, secondImprovementTitle);
-  await page.getByRole("button", { name: "却下する", exact: true }).click();
+  const second = await selectItem(page, secondImprovementTitle);
+  await second.getByRole("button", { name: "却下する", exact: true }).click();
   await page.getByRole("textbox", { name: "却下の理由" }).click();
   await page.keyboard.type("手引きには要らない");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Enter");
-  await expect(page.locator(".cm-line").filter({ hasText: secondImprovementTitle })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: secondImprovementTitle })).toHaveCount(0);
   await expect(page.getByText("採用済み 1 件")).toBeVisible();
 
   const base = improvements.originHead();
@@ -46,7 +54,7 @@ test("（US-089）改善案の画面で変更の単位ごとに採用・却下�
   await confirm.getByRole("button", { name: "はい (y)" }).click();
   await expect(page.locator("[data-apply-done]")).toBeVisible();
   await expect.poll(improvements.originHead).not.toBe(base);
-  await expect(page.locator(".cm-line").filter({ hasText: improvementTitle })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: improvementTitle })).toHaveCount(0);
   expect(improvements.originSubjects()[0]).toBe(improvementTitle);
   expect(improvements.originFile("rule.md")).toBe(ruleChanged.trim());
   await capture(page, "反映すると、反映した変更の単位が画面から消えて結果が出る");
@@ -57,12 +65,10 @@ test("（US-089）変更の単位にコメントすると、AI が返信し、�
   improvement: _improvement,
 }) => {
   await page.goto("/improvements");
-  const thread = page.locator("[data-buffer-disclosure]").filter({ hasText: "変更背景・コメント" });
-  await expect(thread).toBeVisible();
-  await thread.click();
-  await expect(page.locator(".cm-line").filter({ hasText: "変更背景・コメント" })).toContainText(
-    "Enter 閉じる",
-  );
+  const toggle = page.locator("[data-thread-toggle]").first();
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toContainText("Enter 閉じる");
   await capture(page, "変更背景とコメントを開いた状態");
 
   await page.keyboard.press("i");
@@ -72,14 +78,13 @@ test("（US-089）変更の単位にコメントすると、AI が返信し、�
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
   await expect(page.getByText("設計でも確かめる手順を足しました")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "設計の確認も足した規約" }).first()).toBeVisible();
   await expect(
-    page.locator(".cm-line").filter({ hasText: "設計の確認も足した規約" }).first(),
+    page.locator("[data-diff-row]").filter({ hasText: "設計でも確認する" }).first(),
   ).toBeVisible();
   await expect(
-    page.locator(".cm-line").filter({ hasText: "設計でも確認する" }).first(),
+    page.locator("[data-comment]").filter({ hasText: "設計の確認も手順に足して" }).first(),
   ).toBeVisible();
-  const comment = page.locator(".cm-line").filter({ hasText: "設計の確認も手順に足して" }).first();
-  await expect(comment).toBeVisible();
   await expect(page.getByRole("button", { name: "採用する", exact: true })).toBeVisible();
   await capture(page, "コメントに AI が返信して差分が更新され、同じ変更の単位に留まる");
 });
@@ -89,16 +94,15 @@ test("コメントの入力欄は、Ctrl+Enter でもすぐ送れ、書いたコ
   improvement: _improvement,
 }) => {
   await page.goto("/improvements");
-  await expect(
-    page.locator(".cm-line").filter({ hasText: improvementTitle }).first(),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "返信する", exact: true }).click();
+  await expect(page.getByRole("heading", { name: improvementTitle }).first()).toBeVisible();
+  const section = await selectItem(page, improvementTitle);
+  await section.getByRole("button", { name: "返信する", exact: true }).click();
   const input = page.getByRole("textbox", { name: /コメント \(行 .* への返信\)/ });
   await expect(input).toBeVisible();
   await page.keyboard.type("確認したい点があります");
   await page.keyboard.press("Control+Enter");
   await expect(
-    page.locator(".cm-line").filter({ hasText: "確認したい点があります" }).first(),
+    page.locator("[data-comment]").filter({ hasText: "確認したい点があります" }).first(),
   ).toBeVisible();
 });
 
@@ -107,13 +111,11 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
   improvements,
 }) => {
   await page.goto("/improvements");
-  await expect(
-    page.locator(".cm-line").filter({ hasText: improvementTitle }).first(),
-  ).toBeVisible();
-  await selectItem(page, improvementTitle);
-  await page.getByRole("button", { name: "採用する", exact: true }).click();
-  await selectItem(page, secondImprovementTitle);
-  await page.getByRole("button", { name: "採用する", exact: true }).click();
+  await expect(page.getByRole("heading", { name: improvementTitle }).first()).toBeVisible();
+  const first = await selectItem(page, improvementTitle);
+  await first.getByRole("button", { name: "採用する", exact: true }).click();
+  const second = await selectItem(page, secondImprovementTitle);
+  await second.getByRole("button", { name: "採用する", exact: true }).click();
   await expect(page.getByText("採用済み 2 件")).toBeVisible();
 
   improvements.enablePushRejection();
@@ -131,17 +133,19 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
   await expect(input).toBeVisible();
   await page.keyboard.type("直して");
   await page.keyboard.press("Control+Enter");
-  await expect(page.getByText("差分を直して提案しなおしました")).toBeVisible();
+  await expect(page.getByText("差分を直して提案しなおしました", { exact: true })).toBeVisible();
   await expect(page.locator("[data-diff-fixed]")).toBeVisible();
   await expect(page.locator("[data-conflict-panel]")).toBeVisible();
-  await expect(page.locator(".cm-line").filter({ hasText: "失敗を直した" }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "採用する", exact: true })).toBeVisible();
+  await expect(
+    page.locator("[data-diff-row]").filter({ hasText: "失敗を直した" }).first(),
+  ).toBeVisible();
+  const fixed = await selectItem(page, improvementTitle);
+  await expect(fixed.getByRole("button", { name: "採用する", exact: true })).toBeVisible();
   await capture(page, "AI と直すで差分が直り、変更の単位が未判定に戻る");
 
   improvements.disablePushRejection();
-  await selectItem(page, improvementTitle);
-  await page.getByRole("button", { name: "採用する", exact: true }).click();
-  await expect(page.getByRole("button", { name: "採用を取り消す", exact: true })).toBeVisible();
+  await fixed.getByRole("button", { name: "採用する", exact: true }).click();
+  await expect(fixed.getByRole("button", { name: "採用を取り消す", exact: true })).toBeVisible();
   await expect(page.getByText("採用済み 2 件")).toBeVisible();
   const beforeRetry = improvements.originHead();
   await page.getByRole("button", { name: "未反映分をまとめて反映する" }).click();
@@ -150,7 +154,7 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
     .getByRole("button", { name: "はい (y)" })
     .click();
   await expect.poll(improvements.originHead).not.toBe(beforeRetry);
-  await expect(page.locator(".cm-line").filter({ hasText: improvementTitle })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: improvementTitle })).toHaveCount(0);
   expect(improvements.originFile("rule.md")).toBe(
     "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した",
   );

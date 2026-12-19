@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
 import {
   buildImprovementBuffer,
@@ -86,19 +86,15 @@ const build = (overrides: Partial<Parameters<typeof buildImprovementBuffer>[0]> 
   buildImprovementBuffer({
     improvements: [improvement()],
     expanded: new Set(),
-    openThreads: new Set(),
-    onExpand: vi.fn(),
-    onToggleThread: vi.fn(),
-    formatTime: () => "12/19 04:00",
     ...overrides,
   });
 
-describe("改善案のバッファの行", () => {
-  it("見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行の順に並ぶ", () => {
+describe("改善案の画面の変更の単位とカーソルの止まる行", () => {
+  it("見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行の順に止まる", () => {
     const lines = Array.from({ length: 30 }, (_, index) =>
       line("ctx", index + 1, `行${index + 1}`),
     );
-    const { lines: rows, meta } = build({
+    const { cards, stops } = build({
       improvements: [
         improvement({
           items: [
@@ -114,20 +110,55 @@ describe("改善案のバッファの行", () => {
         }),
       ],
     });
-    expect(rows[0]).toMatchObject({ kind: "text", strong: true, id: "item:i1" });
-    expect(rows[0]?.text).toContain("索引の確認を足す");
-    expect(rows[0]?.text).toContain("［レビュー待ち］");
-    expect(rows[0]?.text).toContain("rule.md");
-    expect(rows.slice(1, 11)).toHaveLength(10);
-    expect(rows[11]).toMatchObject({ kind: "note", text: "残り 20 行を開く", id: "more:i1" });
-    expect(rows[12]?.text).toContain("変更背景・コメント 1 件");
-    expect(meta[12]?.type).toBe("thread");
+    const card = cards[0]!;
+    expect(card.rows).toHaveLength(10);
+    expect(card.hiddenCount).toBe(20);
+    expect(card.stopIndex.item).toBe(0);
+    expect(card.stopIndex.more).toBe(11);
+    expect(card.stopIndex.thread).toBe(12);
+    expect(stops[0]).toMatchObject({ id: "item:i1", type: "item" });
+    expect(stops[0]?.searchText).toContain("索引の確認を足す");
+    expect(stops[0]?.searchText).toContain("［レビュー待ち］");
+    expect(stops[0]?.searchText).toContain("owner/harness");
+    expect(card.rows[0]).toMatchObject({
+      index: 0,
+      lineNo: 1,
+      kind: "same",
+      sign: " ",
+      display: " 行1",
+    });
+    expect(stops[1]).toMatchObject({ id: "diff:i1:0", type: "line" });
+    expect(stops[11]).toMatchObject({ id: "more:i1", type: "more" });
+    expect(stops[11]?.searchText).toBe("残り 20 行を開く");
+    expect(stops[12]).toMatchObject({ id: "thread:i1", type: "thread" });
+    expect(stops[12]?.searchText).toContain("変更背景");
+    expect(stops[12]?.searchText).toContain("コメント 1 件");
   });
 
-  it("25 行以下の差分は畳まず、バイナリは差分を出さない", () => {
-    const lines = Array.from({ length: 25 }, (_, index) =>
+  it("開いた差分は畳まず、25 行以下の差分も畳まず、バイナリは差分を出さない", () => {
+    const lines = Array.from({ length: 30 }, (_, index) =>
       line("ctx", index + 1, `行${index + 1}`),
     );
+    const opened = build({
+      improvements: [
+        improvement({
+          items: [
+            item({
+              diff: {
+                path: "rule.md",
+                status: "modified",
+                binary: false,
+                hunks: [{ oldStart: 1, oldLines: 30, newStart: 1, newLines: 30, lines }],
+              },
+            }),
+          ],
+        }),
+      ],
+      expanded: new Set(["i1"]),
+    });
+    expect(opened.cards[0]?.rows).toHaveLength(30);
+    expect(opened.cards[0]?.hiddenCount).toBe(0);
+    expect(opened.stops.some((stop) => stop.type === "more")).toBe(false);
     const small = build({
       improvements: [
         improvement({
@@ -137,63 +168,58 @@ describe("改善案のバッファの行", () => {
                 path: "rule.md",
                 status: "modified",
                 binary: false,
-                hunks: [{ oldStart: 1, oldLines: 25, newStart: 1, newLines: 25, lines }],
+                hunks: [
+                  {
+                    oldStart: 1,
+                    oldLines: 25,
+                    newStart: 1,
+                    newLines: 25,
+                    lines: lines.slice(0, 25),
+                  },
+                ],
               },
             }),
           ],
         }),
       ],
     });
-    expect(small.lines.some((row) => row.text.startsWith("残り "))).toBe(false);
+    expect(small.cards[0]?.hiddenCount).toBe(0);
     const binary = build({
       improvements: [
         improvement({
-          items: [
-            item({
-              diff: { path: "a.png", status: "modified", binary: true, hunks: [] },
-            }),
-          ],
+          items: [item({ diff: { path: "a.png", status: "modified", binary: true, hunks: [] } })],
         }),
       ],
     });
-    expect(binary.lines.some((row) => row.text === "バイナリのため差分を出しません")).toBe(true);
-  });
-
-  it("変更背景とコメントは閉じており、開くと背景とコメントを出す", () => {
-    const closed = build();
-    expect(closed.lines[closed.lines.length - 1]?.text).toBe(
-      "▸ 行 58〜59 変更背景・コメント 1 件　Enter 開く",
+    expect(binary.cards[0]?.binary).toBe(true);
+    expect(binary.cards[0]?.rows).toEqual([]);
+    expect(binary.stops.some((stop) => stop.type === "binary")).toBe(true);
+    expect(binary.stops.find((stop) => stop.type === "binary")?.searchText).toBe(
+      "バイナリのため差分を出しません",
     );
-    expect(closed.lines.some((row) => row.text.includes("当てはまる場面"))).toBe(false);
-    const opened = build({ openThreads: new Set(["i1"]) });
-    expect(opened.lines.some((row) => row.text.includes("索引を確かめる"))).toBe(true);
-    expect(opened.lines.some((row) => row.text === "設計でも要りますか?")).toBe(true);
-    expect(opened.lines.some((row) => row.text.includes("あなた"))).toBe(true);
   });
 
-  it("コメントが無いときは案内を出し、返信中は表示を出す", () => {
-    const none = build({
-      improvements: [improvement({ items: [item({ comments: [] })] })],
-      openThreads: new Set(["i1"]),
-    });
-    expect(
-      none.lines.some((row) => row.text.startsWith("まだコメントはありません。この行範囲について")),
-    ).toBe(true);
+  it("変更背景とコメントは開閉に関わらず検索の対象に含み、返信中も示す", () => {
+    const { stops } = build();
+    const thread = stops.find((stop) => stop.type === "thread");
+    expect(thread?.searchText).toContain("行 58〜59");
+    expect(thread?.searchText).toContain("当てはまる場面: 検索を足すとき");
+    expect(thread?.searchText).toContain("あなた 設計でも要りますか?");
     const replying = build({
-      improvements: [improvement({ items: [item({ replying: true })] })],
-      openThreads: new Set(["i1"]),
+      improvements: [improvement({ items: [item({ replying: true, comments: [] })] })],
     });
-    expect(replying.lines.some((row) => row.text === "AI が返信しています…")).toBe(true);
+    expect(replying.stops.find((stop) => stop.type === "thread")?.searchText).toContain(
+      "AI が返信しています",
+    );
+    expect(replying.cards[0]?.operable).toBe(false);
   });
 
-  it("反映済みと却下した変更の単位は出さず、0 件なら案内を出す", () => {
+  it("反映済みと却下した変更の単位は出さない", () => {
     const hidden = build({
       improvements: [improvement({ items: [item({ state: "applied" })] })],
     });
-    expect(hidden.lines[0]?.text).toBe("反映していない差分はありません");
-    expect(hidden.lines[1]?.text).toContain(
-      "04:00 を待たずに作るときは「今すぐまとめる」を押します。",
-    );
+    expect(hidden.cards).toEqual([]);
+    expect(hidden.stops).toEqual([]);
   });
 
   it("件数は反映していない改善案とファイルから数え、採用済みの変更を返す", () => {
@@ -207,7 +233,7 @@ describe("改善案のバッファの行", () => {
     expect(summary.adopted.map((entry) => entry.id)).toEqual(["i1"]);
   });
 
-  it("検証を緩める変更は見出しに印を出し、変更背景を Markdown の行としてまとめる", () => {
+  it("検証を緩める変更は見出しに印を出し、理由の文を検索の対象に含める", () => {
     const loosened = build({
       improvements: [
         improvement({
@@ -220,21 +246,16 @@ describe("改善案のバッファの行", () => {
           ],
         }),
       ],
-      openThreads: new Set(["i1"]),
     });
-    expect(loosened.lines[0]?.text).toContain("検証を緩める変更を含む");
-    const backgrounds = loosened.lines.filter((row) => row.markdown);
-    expect(backgrounds.map((row) => row.text)).toEqual([
-      "- **索引を確かめる**",
-      "  検証を緩める変更を含みます",
-      "  AI が示した根拠: 判断を変えていない",
-    ]);
-    expect(new Set(backgrounds.map((row) => row.seq)).size).toBe(1);
+    expect(loosened.stops[0]?.searchText).toContain("検証を緩める変更を含む");
+    expect(loosened.stops.find((stop) => stop.type === "thread")?.searchText).toContain(
+      "AI が示した根拠: 判断を変えていない",
+    );
   });
 });
 
-describe("改善案のバッファの検索", () => {
-  const { meta } = build({
+describe("改善案の画面の検索", () => {
+  const { stops } = build({
     improvements: [
       improvement({
         items: [
@@ -260,33 +281,33 @@ describe("改善案のバッファの検索", () => {
   });
 
   it("差分・見出し・変更背景・折りたたんだコメントの中も探す", () => {
-    expect(searchMatches(meta, "索引を確かめる").length).toBeGreaterThan(0);
-    expect(searchMatches(meta, "当てはまる場面")).toHaveLength(1);
-    expect(searchMatches(meta, "設計でも要りますか")).toHaveLength(1);
-    expect(searchMatches(meta, "索引の確認を足す")).toHaveLength(1);
+    expect(searchMatches(stops, "索引を確かめる").length).toBeGreaterThan(0);
+    expect(searchMatches(stops, "当てはまる場面")).toHaveLength(1);
+    expect(searchMatches(stops, "設計でも要りますか")).toHaveLength(1);
+    expect(searchMatches(stops, "索引の確認を足す")).toHaveLength(1);
   });
 
   it("大文字が入っていれば区別し、無ければ区別しない", () => {
-    expect(searchMatches(meta, "db")).toHaveLength(1);
-    expect(searchMatches(meta, "DB")).toHaveLength(1);
-    expect(searchMatches(meta, "Db")).toHaveLength(0);
+    expect(searchMatches(stops, "db")).toHaveLength(1);
+    expect(searchMatches(stops, "DB")).toHaveLength(1);
+    expect(searchMatches(stops, "Db")).toHaveLength(0);
   });
 
   it("次・前の一致へ移り、端では反対の端から続ける", () => {
-    const matches = searchMatches(meta, "索引");
+    const matches = searchMatches(stops, "索引");
     expect(matches.length).toBeGreaterThan(1);
-    expect(findMatch(meta, "索引", matches[0]! - 1, 1)).toEqual({
+    expect(findMatch(stops, "索引", matches[0]! - 1, 1)).toEqual({
       index: matches[0]!,
       wrapped: false,
     });
-    expect(findMatch(meta, "索引", matches[matches.length - 1]!, 1)).toEqual({
+    expect(findMatch(stops, "索引", matches[matches.length - 1]!, 1)).toEqual({
       index: matches[0]!,
       wrapped: true,
     });
-    expect(findMatch(meta, "索引", matches[0]!, -1)).toEqual({
+    expect(findMatch(stops, "索引", matches[0]!, -1)).toEqual({
       index: matches[matches.length - 1]!,
       wrapped: true,
     });
-    expect(findMatch(meta, "みつからない", 0, 1)).toBeNull();
+    expect(findMatch(stops, "みつからない", 0, 1)).toBeNull();
   });
 });

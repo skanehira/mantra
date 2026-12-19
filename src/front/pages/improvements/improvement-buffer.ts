@@ -1,37 +1,58 @@
 import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
-import type { LineInfo } from "../../buffer/line";
 import {
+  canOperateItem,
   commentAuthor,
   fileChange,
   itemStateWords,
   rangeText,
   targetWords,
-  emptyMessage,
 } from "../../lib/improvement-words";
 
-export type BufferRowType =
-  | "header"
-  | "diff"
-  | "more"
-  | "thread"
-  | "background"
-  | "comment"
-  | "note";
+export type StopType = "item" | "line" | "binary" | "more" | "thread";
 
-export type ImprovementBufferMeta = {
-  type: BufferRowType;
+export type ImprovementStop = {
+  index: number;
+  id: string;
+  type: StopType;
   improvementId: string;
-  itemId: string | null;
+  itemId: string;
   searchText: string;
 };
 
-export type BufferInput = {
-  improvements: readonly Improvement[];
-  expanded: ReadonlySet<string>;
-  openThreads: ReadonlySet<string>;
-  onExpand: (itemId: string) => void;
-  onToggleThread: (itemId: string) => void;
-  formatTime: (at: number) => string;
+export type DiffRow = {
+  index: number;
+  stopIndex: number;
+  id: string;
+  kind: "add" | "del" | "same";
+  lineNo: number | null;
+  sign: "+" | "-" | " ";
+  text: string;
+  display: string;
+};
+
+export type ImprovementCard = {
+  improvement: Improvement;
+  item: ImprovementItemView;
+  target: ReturnType<typeof targetWords>;
+  state: ReturnType<typeof itemStateWords>;
+  adopted: boolean;
+  operable: boolean;
+  fileChange: string;
+  rows: DiffRow[];
+  hiddenCount: number;
+  binary: boolean;
+  range: string;
+  stopIndex: {
+    item: number;
+    binary: number | null;
+    more: number | null;
+    thread: number;
+  };
+};
+
+export type ImprovementView = {
+  cards: ImprovementCard[];
+  stops: ImprovementStop[];
 };
 
 export function visibleItems(improvements: readonly Improvement[]) {
@@ -56,231 +77,155 @@ export function improvementsSummary(improvements: readonly Improvement[]) {
   };
 }
 
-function diffRows(
+function locationText(improvement: Improvement, target: ReturnType<typeof targetWords>) {
+  if (improvement.source === "criteria") return target.note;
+  return improvement.branch ? `${target.note} の ${improvement.branch} ブランチ` : target.note;
+}
+
+function headerSearchText(
+  improvement: Improvement,
   item: ImprovementItemView,
-  expanded: boolean,
-  onExpand: (itemId: string) => void,
-): { lines: LineInfo[]; meta: ImprovementBufferMeta[]; searchExtras: string[] } {
-  const lines: LineInfo[] = [];
-  const meta: ImprovementBufferMeta[] = [];
-  const base = {
-    improvementId: "",
-    itemId: item.id,
-  };
-  if (item.diff.binary) {
-    const text = "バイナリのため差分を出しません";
-    lines.push({ kind: "note", text, id: `binary:${item.id}` });
-    meta.push({ ...base, type: "note", searchText: text });
-    return { lines, meta, searchExtras: [] };
-  }
-  const diffLines = item.diff.hunks.flatMap((hunk) => hunk.lines);
-  const all = diffLines.map((line, index) => {
-    const lineNo =
-      line.kind === "add"
-        ? line.newNo
-        : line.kind === "del"
-          ? line.oldNo
-          : (line.newNo ?? line.oldNo);
-    const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
-    const text = `${String(lineNo ?? "").padStart(4)} ${sign}${line.text}`;
-    return {
-      line: {
-        kind:
-          line.kind === "add"
-            ? ("add" as const)
-            : line.kind === "del"
-              ? ("del" as const)
-              : ("text" as const),
-        text,
-        id: `diff:${item.id}:${index}`,
-      },
-      meta: { ...base, type: "diff" as const, searchText: text },
-    };
-  });
-  const cut = all.length > 25 && !expanded;
-  const shown = cut ? all.slice(0, 10) : all;
-  for (const entry of shown) {
-    lines.push(entry.line);
-    meta.push(entry.meta);
-  }
-  if (cut) {
-    const remaining = all.length - 10;
-    const text = `残り ${remaining} 行を開く`;
-    lines.push({
-      kind: "note",
-      text,
-      id: `more:${item.id}`,
-      disclosure: false,
-      open: () => onExpand(item.id),
-    });
-    meta.push({ ...base, type: "more", searchText: text });
-  }
-  return { lines, meta, searchExtras: [] };
+  target: ReturnType<typeof targetWords>,
+  state: ReturnType<typeof itemStateWords>,
+) {
+  return [
+    improvement.title,
+    `［${state.text}］`,
+    target.full,
+    locationText(improvement, target),
+    item.path,
+    fileChange(item.diff),
+    item.loosensVerification ? "検証を緩める変更を含む" : "",
+    item.replying ? "AI が返信しています" : "",
+  ]
+    .filter(Boolean)
+    .join("　");
 }
 
 function threadSearchText(item: ImprovementItemView) {
   return [
     rangeText(item.range),
     "変更背景",
+    ...(item.comments.length > 0 ? [`コメント ${item.comments.length} 件`] : []),
     item.why,
     ...item.comments.map((comment) => `${commentAuthor(comment.author)} ${comment.body}`),
     ...(item.replying ? ["AI が返信しています"] : []),
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
-export function buildImprovementBuffer(input: BufferInput): {
-  lines: LineInfo[];
-  meta: ImprovementBufferMeta[];
-} {
-  const { improvements, expanded, openThreads, onExpand, onToggleThread, formatTime } = input;
-  const lines: LineInfo[] = [];
-  const meta: ImprovementBufferMeta[] = [];
-  let markdownSeq = 0;
-  const visible = visibleItems(improvements);
-  if (visible.length === 0) {
-    const line = "反映していない差分はありません";
-    lines.push({ kind: "text", text: line, strong: true, id: "empty" });
-    meta.push({ type: "note", improvementId: "", itemId: null, searchText: line });
-    const help = emptyMessage();
-    lines.push({ kind: "note", text: help, id: "empty-help" });
-    meta.push({ type: "note", improvementId: "", itemId: null, searchText: help });
-    return { lines, meta };
-  }
-  for (const { improvement, items } of visible) {
+export function buildImprovementBuffer(input: {
+  improvements: readonly Improvement[];
+  expanded: ReadonlySet<string>;
+}): ImprovementView {
+  const { improvements, expanded } = input;
+  const cards: ImprovementCard[] = [];
+  const stops: ImprovementStop[] = [];
+  const addStop = (stop: Omit<ImprovementStop, "index">) => {
+    const index = stops.length;
+    stops.push({ ...stop, index });
+    return index;
+  };
+  for (const { improvement, items } of visibleItems(improvements)) {
     const target = targetWords(improvement);
     for (const item of items) {
-      const stateWord = itemStateWords(item.state).text;
-      const flags = [
-        item.loosensVerification ? "検証を緩める変更を含む" : "",
-        item.replying ? "AI が返信しています" : "",
-      ]
-        .filter(Boolean)
-        .join("　");
-      const header = [
-        improvement.title,
-        `［${stateWord}］`,
-        target.full,
-        `${improvement.repository} の ${improvement.branch} ブランチ`,
-        item.path,
-        fileChange(item.diff),
-        flags,
-      ]
-        .filter(Boolean)
-        .join("　");
-      lines.push({
-        kind: "text",
-        text: header,
+      const state = itemStateWords(item.state);
+      const range = rangeText(item.range);
+      const itemStop = addStop({
         id: `item:${item.id}`,
-        strong: true,
-      });
-      meta.push({
-        type: "header",
+        type: "item",
         improvementId: improvement.id,
         itemId: item.id,
-        searchText: header,
+        searchText: headerSearchText(improvement, item, target, state),
       });
-      const diff = diffRows(item, expanded.has(item.id), onExpand);
-      for (let i = 0; i < diff.lines.length; i++) {
-        lines.push(diff.lines[i]!);
-        meta.push({ ...diff.meta[i]!, improvementId: improvement.id });
+      const rows: DiffRow[] = [];
+      let binaryStop: number | null = null;
+      let hiddenCount = 0;
+      if (item.diff.binary) {
+        binaryStop = addStop({
+          id: `binary:${item.id}`,
+          type: "binary",
+          improvementId: improvement.id,
+          itemId: item.id,
+          searchText: "バイナリのため差分を出しません",
+        });
+      } else {
+        const lines = item.diff.hunks.flatMap((hunk) => hunk.lines);
+        const all = lines.map((line, index) => {
+          const lineNo =
+            line.kind === "add"
+              ? line.newNo
+              : line.kind === "del"
+                ? line.oldNo
+                : (line.newNo ?? line.oldNo);
+          const sign: DiffRow["sign"] = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+          return {
+            index,
+            id: `diff:${item.id}:${index}`,
+            kind:
+              line.kind === "add"
+                ? ("add" as const)
+                : line.kind === "del"
+                  ? ("del" as const)
+                  : ("same" as const),
+            lineNo,
+            sign,
+            text: line.text,
+            display: `${sign}${line.text}`,
+          };
+        });
+        const cut = all.length > 25 && !expanded.has(item.id);
+        const shown = cut ? all.slice(0, 10) : all;
+        hiddenCount = cut ? all.length - 10 : 0;
+        for (const row of shown) {
+          const stopIndex = addStop({
+            id: row.id,
+            type: "line",
+            improvementId: improvement.id,
+            itemId: item.id,
+            searchText: row.display,
+          });
+          rows.push({ ...row, stopIndex });
+        }
       }
-      const open = openThreads.has(item.id);
-      const range = rangeText(item.range);
-      const count = item.comments.length;
-      const threadText = `${open ? "▾" : "▸"} ${range ? `${range} ` : ""}変更背景・コメント ${count} 件　Enter ${open ? "閉じる" : "開く"}${item.state === "adopted" ? "　採用済み" : ""}`;
-      lines.push({
-        kind: "text",
-        text: threadText,
+      let moreStop: number | null = null;
+      if (hiddenCount > 0) {
+        moreStop = addStop({
+          id: `more:${item.id}`,
+          type: "more",
+          improvementId: improvement.id,
+          itemId: item.id,
+          searchText: `残り ${hiddenCount} 行を開く`,
+        });
+      }
+      const threadStop = addStop({
         id: `thread:${item.id}`,
-        disclosure: open,
-        tone: open ? undefined : "muted",
-        open: () => onToggleThread(item.id),
-      });
-      meta.push({
         type: "thread",
         improvementId: improvement.id,
         itemId: item.id,
-        searchText: open ? threadText : `${threadText}\n${threadSearchText(item)}`,
+        searchText: threadSearchText(item),
       });
-      if (!open) continue;
-      const backgroundLines = item.why.split("\n");
-      const backgroundSeq = ++markdownSeq;
-      for (let index = 0; index < backgroundLines.length; index++) {
-        const text = backgroundLines[index]!;
-        lines.push({
-          kind: "text",
-          text,
-          id: `why:${item.id}:${index}`,
-          tone: "muted",
-          markdown: true,
-          seq: backgroundSeq,
-        });
-        meta.push({
-          type: "background",
-          improvementId: improvement.id,
-          itemId: item.id,
-          searchText: text,
-        });
-      }
-      if (item.comments.length === 0) {
-        const text =
-          "まだコメントはありません。この行範囲について質問や直したい点を書くと、AI が返信します";
-        lines.push({ kind: "note", text, id: `nocomments:${item.id}` });
-        meta.push({
-          type: "note",
-          improvementId: improvement.id,
-          itemId: item.id,
-          searchText: text,
-        });
-      } else {
-        for (const comment of item.comments) {
-          const head = `${commentAuthor(comment.author)}　${formatTime(comment.createdAt)}${comment.changedDiff ? "　差分を変えた" : ""}${comment.failed ? "　失敗" : ""}`;
-          lines.push({
-            kind: "note",
-            text: head,
-            id: `comment-head:${comment.id}`,
-            tone: comment.failed ? "wait" : undefined,
-          });
-          meta.push({
-            type: "comment",
-            improvementId: improvement.id,
-            itemId: item.id,
-            searchText: head,
-          });
-          const bodyLines = comment.body.split("\n");
-          for (let index = 0; index < bodyLines.length; index++) {
-            const text = bodyLines[index]!;
-            lines.push({
-              kind: "text",
-              text,
-              id: `comment:${comment.id}:${index}`,
-              tone: comment.failed ? "wait" : undefined,
-            });
-            meta.push({
-              type: "comment",
-              improvementId: improvement.id,
-              itemId: item.id,
-              searchText: text,
-            });
-          }
-        }
-      }
-      if (item.replying) {
-        const text = "AI が返信しています…";
-        lines.push({ kind: "note", text, tone: "doing", id: `replying:${item.id}` });
-        meta.push({
-          type: "note",
-          improvementId: improvement.id,
-          itemId: item.id,
-          searchText: text,
-        });
-      }
+      cards.push({
+        improvement,
+        item,
+        target,
+        state,
+        adopted: item.state === "adopted",
+        operable: canOperateItem(item),
+        fileChange: fileChange(item.diff),
+        rows,
+        hiddenCount,
+        binary: item.diff.binary,
+        range,
+        stopIndex: { item: itemStop, binary: binaryStop, more: moreStop, thread: threadStop },
+      });
     }
   }
-  return { lines, meta };
+  return { cards, stops };
 }
 
-export function searchMatches(meta: readonly ImprovementBufferMeta[], query: string): number[] {
+export function searchMatches(meta: readonly { searchText: string }[], query: string): number[] {
   const term = query.trim();
   if (!term) return [];
   const caseSensitive = /[A-Z]/.test(term);
@@ -294,7 +239,7 @@ export function searchMatches(meta: readonly ImprovementBufferMeta[], query: str
 }
 
 export function findMatch(
-  meta: readonly ImprovementBufferMeta[],
+  meta: readonly { searchText: string }[],
   query: string,
   from: number,
   direction: 1 | -1,

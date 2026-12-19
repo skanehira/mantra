@@ -625,7 +625,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 左のツリーの「改善案」で Enter を押すかクリックすると、主のウィンドウに改善案の画面を開く。ツリーでの置き場所は `features/inbox.md`「左のツリー」に、件数は本書「一覧のツリーの件数」に従う。URL は `/improvements` とし、`/improvements/<識別子>` で開いたときは、その改善案の先頭の変更の単位にカーソルを置く。
 
-画面は、上から「見出し」「前回の反映」「差分とコメントのバッファ」「入力欄」の順に並べる。左に一覧は置かず、タブも置かない。反映していない変更 (状態が `open`・`adopted`・`applying` の変更の単位) をすべて 1 つのバッファに縦に並べ、コメント 1 つを 1 つの変更の単位として扱う。画面のバッファは既存の Vim のバッファ (`src/front/buffer/Buffer.tsx`) で作り、差分の行と変更背景・コメントの行を 1 つのバッファに並べる。`j` / `k`・`gg` / `G`・`/` 検索・`n` / `N` は `features/buffer-ui.md` のバッファの操作を使う。入力欄は会話と同じ入力欄 (`features/buffer-ui.md`「入力欄」) を画面の下に開く。
+画面は、上から「見出し」「前回の反映」「差分とコメントのバッファ」「入力欄」の順に並べる。左に一覧は置かず、タブも置かない。反映していない変更 (状態が `open`・`adopted`・`applying` の変更の単位) をすべて 1 つの画面に縦に並べ、コメント 1 つを 1 つの変更の単位として扱う。画面は UI_SKETCH.html の `pc-improvements` を手本にし、`src/front/pages/improvements/improvements-page.tsx` の `ImprovementsPage` で作る。変更の単位は、見出しのカード、差分の枠、変更背景とコメントの枠の順に並べる。`j` / `k`・`gg` / `G`・`/` 検索・`n` / `N` は本書「残りの操作」に従う。入力欄は会話と同じ入力欄 (`features/buffer-ui.md`「入力欄」) を画面の下に開く。
 
 **言葉の決まり**:
 
@@ -735,7 +735,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - 変更の単位の見出しは、題・直す先・ファイル・状態をまとめて読む。コメントの枠は、書いた人と時刻と本文を 1 つのまとまりとして読む。同意数の件数と、返信中・送信中の表示には `role=status` を付ける
 - コメントの到着、返信の失敗、反映の完了と失敗は、画面の枠の更新で知らせる。右上の通知は出さない。送れなかった要求の失敗は、メッセージ行に出す (`features/notices.md`「メッセージ行」)
 
-決定: 改善案の画面 (PC) は、一覧とタブを置かず、既存の Vim のバッファに反映していない差分とコメントを並べる (開発者の判断)
+決定: 改善案の画面 (PC) は、一覧とタブを置かず、反映していない差分とコメントをカードで縦に並べ、行カーソルで操作する (開発者の判断)
 理由: 改善案を一覧から選んで詳細を読むより、反映していない差分をすべて 1 つの画面で読み、行を移りながら採用・却下・返信・検索をするほうが、Vim の操作と会話やファイルの表示に合う。コメント 1 つが変更の単位なので、一覧で改善案を選ぶ必要がない
 採らなかった案: 左に改善案の一覧、右に詳細とタブを置く (差分の幅が狭くなり、一覧から選ばないとコメントに触れない)
 
@@ -1037,10 +1037,10 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | 教訓の読み出しで、改善案の教訓の対応を `improvement_lessons` から読む | インフラ (Repository) | `src/server/modules/flow/adapter/lesson-read-repository.ts` | 足す |
 | 改善案の画面 (PC) の反映の確認の遷移 (状態機械の表) | ドメイン | `src/front/pages/improvements/apply-confirm.ts` | 足す |
 | 改善案の画面の言葉と、気を付ける点の項目の選び方。PC とスマホの画面が使う | UI | `src/front/lib/improvement-words.ts` | 足す |
-| 差分と変更背景・コメントを 1 つのバッファに載せる行の組み立て (見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行) と、検索の対象の文字 | UI | `src/front/pages/improvements/improvement-buffer.ts` | 作る |
-| 変更の単位の見出し、差分の行、変更背景とコメントの行、採用・却下・返信の操作の部品 | UI | `src/front/pages/improvements/improvement-rows.tsx` | 作る |
+| 差分と変更背景・コメントのカード、カーソルの止まる行の組み立て (見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行)、検索の対象の文字 | UI | `src/front/pages/improvements/improvement-buffer.ts` | 作る |
+| 変更の単位の見出しのカード、差分の枠、変更背景とコメントの枠、採用・却下・返信の操作の部品 | UI | `src/front/pages/improvements/improvement-rows.tsx` | 作る |
 | 画面上部の見出し、回の枠、前回の反映の枠、失敗を AI と直す会話の枠 | UI | `src/front/pages/improvements/improvement-panels.tsx` | 作る |
-| 改善案の画面 (PC)。既存の Vim バッファに差分とコメントの行を載せ、入力欄 (会話と同じ部品) と `i`・`a`・`x`・`Enter` の操作、反映の確認をつなぐ | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
+| 改善案の画面 (PC)。UI_SKETCH.html の `pc-improvements` のカードに差分とコメントを並べ (実装は `ImprovementsPage`)、入力欄 (会話と同じ部品) と `i`・`a`・`x`・`Enter` の操作、反映の確認をつなぐ | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
 | `/api/improvements` を呼ぶ口、変更の単位の採用・却下・コメントを送る口、まとめて反映と失敗の会話を送る口、レビューを待つ件数の数え方 (PC とスマホの画面が使う) | UI | `src/front/lib/improvements-api.ts` | 足す |
 | スマホの改善案の詳細のシートの遷移 (状態機械の表) | ドメイン | `src/front/phone/screens/improvement-sheet.ts` | 作る |
 | スマホの改善案の画面、回の行、差分の開閉、採用・却下・コメントと失敗を AI と直す会話のシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 足す |
