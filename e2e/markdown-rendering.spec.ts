@@ -278,3 +278,74 @@ test("（US-014）PC の会話の箇条書きは GitHub のコメントと同じ
     await request.post(`/api/conversations/${id}/stop`);
   }
 });
+
+test("（US-014）PC で Markdown の表を表示すると、表は置き場所の幅いっぱいに広がり、置き場所の幅に収まらない表は短い列の幅を保って長い列のセルを折り返す", async ({
+  page,
+  request,
+}) => {
+  const id = await createConversation(request);
+  try {
+    await page.goto(`/conversations/${id}`);
+    const main = page.getByRole("region", { name: /^会話: / });
+    const buffer = main.getByRole("textbox", { name: "バッファ", exact: true });
+    await expect(buffer).toBeFocused();
+    await openPrompt(page, "PC で表の幅を見せて");
+    await expect(main.getByRole("cell", { name: "受け入れ条件と動作確認" })).toBeVisible();
+    await capture(page, "PC の会話の表が置き場所の幅いっぱいに広がる");
+
+    const measured = await page.evaluate(() => {
+      const root = document.querySelector('[aria-label^="会話:"]')!;
+      const tables = [...root.querySelectorAll<HTMLTableElement>(".markdown-body table")];
+      const lineCount = (cell: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set(
+          [...range.getClientRects()]
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        ).size;
+      };
+      const measure = (table: HTMLTableElement) => {
+        const scroller = table.parentElement!;
+        return {
+          width: Math.round(table.getBoundingClientRect().width),
+          available: scroller.clientWidth,
+          scrolled: scroller.scrollWidth > scroller.clientWidth,
+        };
+      };
+      const cell = (table: HTMLTableElement, text: string) =>
+        [...table.querySelectorAll("td, th")].find((element) =>
+          element.textContent?.includes(text),
+        )!;
+      const fit = tables[0]!;
+      const wide = tables[1]!;
+      const shortHeader = cell(wide, "項目");
+      const longCell = cell(wide, "とても長い説明");
+      return {
+        count: tables.length,
+        fit: { ...measure(fit), lines: lineCount(cell(fit, "受け入れ条件と動作確認")) },
+        wide: {
+          ...measure(wide),
+          shortLines: lineCount(shortHeader),
+          longLines: lineCount(longCell),
+          shortWidth: Math.round(shortHeader.getBoundingClientRect().width),
+          longWidth: Math.round(longCell.getBoundingClientRect().width),
+        },
+      };
+    });
+
+    expect(measured.count).toBe(2);
+    expect(Math.abs(measured.fit.width - measured.fit.available)).toBeLessThanOrEqual(2);
+    expect(measured.fit.scrolled).toBe(false);
+    expect(measured.fit.lines).toBe(1);
+    expect(Math.abs(measured.wide.width - measured.wide.available)).toBeLessThanOrEqual(2);
+    expect(measured.wide.scrolled).toBe(false);
+    expect(measured.wide.shortLines).toBe(1);
+    expect(measured.wide.longLines).toBeGreaterThan(1);
+    expect(measured.wide.shortWidth).toBeLessThan(80);
+    expect(measured.wide.longWidth).toBeGreaterThan(measured.wide.shortWidth * 4);
+    await capture(page, "置き場所に収まらない表の長い列だけを折り返す");
+  } finally {
+    await request.post(`/api/conversations/${id}/stop`);
+  }
+});

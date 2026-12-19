@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { DiagramRenderer, MarkdownBody } from "../../components/MarkdownBody";
 import { decodeSourceText, mapTextTokens } from "./markdown-document";
 
@@ -76,6 +76,51 @@ describe("MarkdownBody の表示", () => {
     expect(span?.id).not.toBe("bad");
     expect(span?.getAttribute("style")).toBeNull();
     expect(span?.getAttribute("onclick")).toBeNull();
+  });
+
+  it("HTML の表のセルの結合は許可せず、列の幅を各セルの内容に合わせる", () => {
+    const removeStyle = injectMarkdownStyles();
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.firstElementChild?.classList.contains("md-table-scroll") ? 300 : 0;
+      });
+    try {
+      const { container } = render(
+        <MarkdownBody
+          source={
+            "<table><tbody>" +
+            '<tr><td colspan="2">A</td><td>B</td></tr>' +
+            '<tr><td rowspan="2">C</td><td>D</td><td>E</td></tr>' +
+            "<tr><td>F</td><td>とても長い備考の文章です</td></tr>" +
+            "</tbody></table>"
+          }
+        />,
+      );
+      const cells = [...container.querySelectorAll<HTMLTableCellElement>("td")];
+      const columns = [...container.querySelectorAll<HTMLElement>("table col")].map((col) =>
+        Number.parseFloat(col.style.width),
+      );
+      const needs = [0.6 * 14 + 28, 12 * 14 + 28, 0.6 * 14 + 28];
+      const total = needs.reduce((sum, value) => sum + value, 0);
+
+      expect(cells.map((cell) => [cell.colSpan, cell.rowSpan])).toEqual([
+        [1, 1],
+        [1, 1],
+        [1, 1],
+        [1, 1],
+        [1, 1],
+        [1, 1],
+        [1, 1],
+      ]);
+      expect(parseFloat(container.querySelector("table")!.style.width)).toBeCloseTo(300, 6);
+      columns.forEach((column, index) => {
+        expect(column).toBeCloseTo((needs[index]! * 299) / total, 6);
+      });
+    } finally {
+      width.mockRestore();
+      removeStyle();
+    }
   });
 
   it("会話の箇条書きは入れ子でも項目の文を li に出し、記号の文字を混ぜず GitHub のコメントと同じ字下げと印にする", () => {

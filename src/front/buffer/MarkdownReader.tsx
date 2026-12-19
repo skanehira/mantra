@@ -1,6 +1,33 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { MarkdownBody, type MarkdownBodyProps } from "../components/MarkdownBody";
-import { lineStartsOf } from "../lib/files/markdown-document";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  MarkdownBody,
+  markdownImageUrl,
+  useFontLoadVersion,
+  type MarkdownBodyProps,
+} from "../components/MarkdownBody";
+import { decodeSourceText, lineStartsOf } from "../lib/files/markdown-document";
+import {
+  imageOf,
+  imageSizesVersion,
+  imageUrl,
+  referenceImageTarget,
+  referenceImageUrls,
+  subscribeImageSizes,
+} from "../lib/files/markdown-images";
+import { linkParts } from "../lib/files/markdown-ranges";
+import {
+  measureDocumentWidth,
+  tableImageDisplaySize,
+  type TableMeasure,
+} from "../lib/files/markdown-table";
 import type { MarkdownFold } from "../lib/files/markdown-fold";
 import {
   chunkLineCount,
@@ -148,7 +175,60 @@ export function MarkdownReader({
     [folds, headings],
   );
   const definitions = useMemo(() => collectReferenceDefinitions(source), [source]);
+  const references = useMemo(() => referenceImageUrls(definitions), [definitions]);
   const whole = !virtualize;
+  const fontVersion = useFontLoadVersion();
+  const imageVersion = useSyncExternalStore(subscribeImageSizes, imageSizesVersion);
+  const failedRef = useRef<Set<string>>(new Set());
+  const [failureVersion, setFailureVersion] = useState(0);
+  const handleMarkFailed = useCallback(
+    (url: string) => {
+      if (!failedRef.current.has(url)) {
+        failedRef.current.add(url);
+        setFailureVersion((value) => value + 1);
+      }
+      body.markFailed?.(url);
+    },
+    [body.markFailed],
+  );
+  const failedCheck = useCallback(
+    (url: string) =>
+      failedRef.current.has(url) ||
+      body.failed?.has(url) === true ||
+      body.failedCheck?.(url) === true,
+    [body.failed, body.failedCheck],
+  );
+  const tableVersion = source.includes("|")
+    ? `${body.variant ?? "comment"}:${fontVersion}:${imageVersion}:${failureVersion}`
+    : "";
+  const measureWidth = useMemo(() => measureDocumentWidth(document), []);
+  const tableMeasure = useMemo<TableMeasure>(() => {
+    const line = body.variant === "document" ? 16 : 14;
+    const root =
+      (typeof document !== "undefined" &&
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize)) ||
+      16;
+    const fonts = { line, root };
+    const base = body.base ?? null;
+    return {
+      width: measureWidth,
+      image: ({ src, alt }) =>
+        tableImageDisplaySize(src || null, alt, fonts, src !== "" && failedCheck(src)),
+      resolveImage: (image, slice) => {
+        const { alt, url } = imageOf(image, slice, base);
+        const decodedAlt = decodeSourceText(alt).text;
+        if (url !== null) return { src: url, alt: decodedAlt };
+        if (linkParts(image).destination) return { src: "", alt: decodedAlt };
+        const target = referenceImageTarget(image, slice, references);
+        if (target === null) return null;
+        return { src: imageUrl(target, base) ?? "", alt: decodedAlt };
+      },
+      resolveHtmlImage: (src, alt) => ({
+        src: src ? (markdownImageUrl(src, base) ?? "") : "",
+        alt,
+      }),
+    };
+  }, [measureWidth, references, body.variant, body.base, failedCheck]);
   const chunksCache = useRef<MarkdownChunkLayout | null>(null);
   const chunks = useMemo(() => {
     if (whole) return [];
@@ -156,10 +236,12 @@ export function MarkdownReader({
       maxLines,
       folds: foldList,
       definitions,
+      tableMeasure,
+      tableVersion,
     });
     chunksCache.current = layout;
     return layout.chunks;
-  }, [whole, source, maxLines, foldList, definitions]);
+  }, [whole, source, maxLines, foldList, definitions, tableMeasure, tableVersion]);
   const heights = useRef(new Map<string, number>());
   const [measured, setMeasured] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -376,6 +458,8 @@ export function MarkdownReader({
             sourceOffset={sourceBase + part.sourceOffset - definitionPrefix.length}
             lineOffset={lineBase + part.lineOffset - definitionLines}
             {...body}
+            failedCheck={failedCheck}
+            markFailed={handleMarkFailed}
             onImageSettled={handleSettled}
             {...(chunkFolds ? { folds: chunkFolds, onToggleFold } : {})}
             {...(chunk.hideTableHeader ? { hideTableHeader: true } : {})}

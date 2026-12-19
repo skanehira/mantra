@@ -201,11 +201,12 @@
 
 .markdown-body table {
   display: table;
-  width: max-content;
+  width: 100%;
   max-width: none;
   margin: 0 0 16px;
   border-collapse: collapse;
   border-spacing: 0;
+  table-layout: fixed;
 }
 
 .markdown-body .md-table-scroll table {

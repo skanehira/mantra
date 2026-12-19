@@ -62,7 +62,10 @@ describe("本文の分割", () => {
       "| --- | --- |",
       ...Array.from({ length: 20 }, (_, i) => `| ${i} | x${i} |`),
     ].join("\n");
-    const chunks = splitMarkdownChunks(table, { maxLines: 3 });
+    const chunks = splitMarkdownChunks(table, {
+      maxLines: 3,
+      tableMeasure: { width: (text) => text.length },
+    });
     expect(chunks.every((chunk) => chunk.kind === "table")).toBe(true);
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks[0]).toMatchObject({ firstLine: 0, lastLine: 4 });
@@ -70,6 +73,35 @@ describe("本文の分割", () => {
     expect(chunks[1]).toMatchObject({ firstLine: 5, lastLine: 7, hideTableHeader: true });
     expect(chunks[1].prefix).toBe("| a | b |\n| --- | --- |\n");
     expect(chunks.every((chunk) => chunk.tableWidths?.join(",") === "2,3")).toBe(true);
+  });
+
+  it("表の列の幅は表全体の行から求め、どの組にも同じ幅を渡す", () => {
+    const table = [
+      "| a | b |",
+      "| --- | --- |",
+      ...Array.from({ length: 8 }, (_, i) => `| ${i} | x${i} |`),
+      "| 最後にとても長い名 | 99 |",
+    ].join("\n");
+    const chunks = splitMarkdownChunks(table, {
+      maxLines: 2,
+      tableMeasure: { width: (text) => text.length },
+    });
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.tableWidths?.join(",") === "9,2")).toBe(true);
+  });
+
+  it("表のセルの画像は、測った表示の幅で列の幅を決める", () => {
+    const table = "| 図 |\n| --- |\n| ![画面](https://e.test/a.png) |";
+    const chunks = splitMarkdownChunks(table, {
+      maxLines: 4,
+      tableMeasure: {
+        width: (text) => text.length,
+        image: () => ({ em: 12, text: "" }),
+      },
+    });
+
+    expect(chunks[0]?.tableWidths).toEqual([12]);
   });
 
   it("長い箇条書きは項目とその子をひとまとまりとして項目の境目で分ける", () => {
@@ -226,6 +258,26 @@ describe("末尾への追記の分割", () => {
     const previous = updateMarkdownChunkLayout(null, before, { maxLines: 4 });
     const next = updateMarkdownChunkLayout(previous, after, { maxLines: 4 });
     expect(next.chunks).toEqual(splitMarkdownChunks(after, { maxLines: 4 }));
+  });
+
+  it("表の列の幅を決める測り方が変わったら、同じ本文でも表の組の列幅を求め直す", () => {
+    const table = makeTable(4);
+    const previous = updateMarkdownChunkLayout(null, table, {
+      maxLines: 2,
+      tableMeasure: { width: (text) => text.length },
+      tableVersion: "v1",
+    });
+    const next = updateMarkdownChunkLayout(previous, table, {
+      maxLines: 2,
+      tableMeasure: { width: (text) => text.length * 2 },
+      tableVersion: "v2",
+    });
+    const widths = (layout: typeof previous) =>
+      layout.chunks.map((chunk) => chunk.tableWidths?.join(","));
+
+    expect(widths(next)[0]).not.toBe(widths(previous)[0]);
+    expect(new Set(widths(next)).size).toBe(1);
+    expect(next.chunks[0]).not.toBe(previous.chunks[0]);
   });
 
   it("表の後に段落を追記しても、表の組と段落の行番号・原文位置を保つ", () => {

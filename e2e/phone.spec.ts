@@ -263,7 +263,7 @@ test("（US-081）スマホの最初の指示でスキルとファイルを絞�
   }
 });
 
-test("（US-081）スマホで Markdown の表を開くと、列を揃えた表で出て、画面より広い表は表だけを横に送って読める", async ({
+test("（US-081）スマホで Markdown の表を開くと、列を揃えた表で出て、置き場所に収まるときは幅いっぱいに広げ、収まらないときは表だけを横に送って読める", async ({
   page,
   request,
 }) => {
@@ -304,6 +304,38 @@ test("（US-081）スマホで Markdown の表を開くと、列を揃えた表�
   });
   expect(others).toEqual({ scrolled: [], pageOverflow: false });
   await capture(page, "表を左に送ると右の列が見え、会話の画面は横に動かない");
+
+  const fittingStarted = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(fittingStarted).toBeOK();
+  const fitting = (await fittingStarted.json()) as { conversation: { id: string } };
+  await expect(
+    await request.post(`/api/conversations/${fitting.conversation.id}/messages`, {
+      data: {
+        text: "スマホで収まる表を見せて",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    }),
+  ).toBeOK();
+  await page.goto(`/conversations/${fitting.conversation.id}`);
+  const fitTable = page.getByRole("table");
+  await expect(fitTable).toBeVisible();
+  const fit = await fitTable.evaluate((table) => {
+    const scroller = table.parentElement!;
+    return {
+      width: table.getBoundingClientRect().width,
+      available: scroller.clientWidth,
+      scrollWidth: scroller.scrollWidth,
+    };
+  });
+  expect(Math.abs(fit.width - fit.available)).toBeLessThanOrEqual(2);
+  expect(fit.scrollWidth).toBeLessThanOrEqual(fit.available);
+  await expect(page.locator('[data-shadow="right"]')).toHaveCount(0);
+  await expect(page.locator('[data-shadow="left"]')).toHaveCount(0);
+  await capture(page, "置き場所に収まる表が幅いっぱいに広がる");
 });
 
 test("スマホで会話の差分を横に送っても、追加行と削除行の背景色が右端まで続く", async ({

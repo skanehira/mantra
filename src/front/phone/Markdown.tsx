@@ -236,6 +236,7 @@ export function MarkdownContent({
       source={raw}
       variant="comment"
       diagramFrame="phone"
+      tableMode="phone"
       base={imageConversation === null ? null : { conversation: imageConversation }}
       folds={folds}
       foldStates={states}

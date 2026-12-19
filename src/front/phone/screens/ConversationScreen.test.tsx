@@ -5247,6 +5247,62 @@ it("スマホで送った指示の引用から移った会話は、引用の元�
   });
 });
 
+it("引用した箇所へ移ったあとに畳んだツールの行を開閉しても、引用した箇所への移動を繰り返さない", async () => {
+  const fixture = conversationFixture(snapshot({ lastSeq: 2, lastReadSeq: 2 }), [
+    assistantText(1, "参照する文です"),
+    {
+      type: "tool_use",
+      payload: { tool_use_id: "t1", name: "Read", input: {}, parent_tool_use_id: null },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+  ]);
+  const quote = {
+    kind: "conversation",
+    mode: "char",
+    text: "参照",
+    start: { seq: 1, line: 0, col: 0 },
+    end: { seq: 1, line: 0, col: 2 },
+  } as StockItem["quote"];
+  const style = document.createElement("style");
+  style.textContent = ".phone-chat-scroll { overflow-y: auto; }";
+  document.head.appendChild(style);
+  const rect = (top: number, height: number) =>
+    ({
+      top,
+      bottom: top + height,
+      height,
+      left: 0,
+      right: 300,
+      width: 300,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  const rects = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("phone-chat-scroll")) return rect(0, 300);
+      if (this.classList.contains("phone-quote-target")) return rect(0, 20);
+      return rect(0, 0);
+    });
+  try {
+    await openWithQuote(fixture, quote);
+    const scroller = document.querySelector<HTMLElement>(".phone-chat-scroll")!;
+    scroller.scrollTop = 100;
+    const toggle = screen.getByRole("button", { name: /Read/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(scroller.scrollTop).toBe(100);
+  } finally {
+    rects.mockRestore();
+    style.remove();
+  }
+});
+
 async function openWithQuote(
   fixture: ReturnType<typeof conversationFixture>,
   quote: StockItem["quote"],

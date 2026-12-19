@@ -12,7 +12,9 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import type { Element } from "hast";
 import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -33,7 +35,21 @@ import {
   remarkLiteralDetails,
   type AnnotateContext,
 } from "../lib/files/markdown-document";
-import { imageLabel, imageUrl, recordSize, type ImageBase } from "../lib/files/markdown-images";
+import {
+  imageLabel,
+  imageSizesVersion,
+  imageUrl,
+  recordSize,
+  subscribeImageSizes,
+  type ImageBase,
+} from "../lib/files/markdown-images";
+import {
+  hastTableRows,
+  measureDocumentWidth,
+  resolveTableWidths,
+  tableContentWidths,
+  tableImageDisplaySize,
+} from "../lib/files/markdown-table";
 import {
   diagramsInSource,
   mermaidBlocks,
@@ -102,6 +118,8 @@ type RenderContextValue = {
   windowHeight?: number;
   query?: string | null;
   diagramFrame: "phone" | "pc";
+  variant: "comment" | "document";
+  tableMode: "pc" | "phone";
   hideTableHeader?: boolean;
   tableWidths?: readonly number[];
   orderedListStart?: number;
@@ -122,6 +140,8 @@ const RenderContext = createContext<RenderContextValue>({
   imageActivation: "click",
   inline: false,
   diagramFrame: "pc",
+  variant: "comment",
+  tableMode: "pc",
   hideTableHeader: false,
   tableWidths: undefined,
   orderedListStart: undefined,
@@ -378,7 +398,13 @@ function MdLink(props: ElementProps) {
   );
 }
 
-function MdTableScroller({ children }: { children: ReactNode }) {
+function MdTableScroller({
+  children,
+  boxRef,
+}: {
+  children: ReactNode;
+  boxRef?: RefObject<HTMLDivElement | null>;
+}) {
   const [edges, setEdges] = useState({ left: false, right: false });
   const update = useCallback((element: HTMLElement) => {
     const next = {
@@ -400,7 +426,7 @@ function MdTableScroller({ children }: { children: ReactNode }) {
     [update],
   );
   return (
-    <div className="relative min-w-0 max-w-full">
+    <div ref={boxRef} className="relative min-w-0 max-w-full">
       <div
         ref={observe}
         className="overflow-x-auto md-table-scroll"
@@ -426,21 +452,139 @@ function MdTableScroller({ children }: { children: ReactNode }) {
   );
 }
 
+const CELL_BORDER_X = 1;
+const PHONE_CONTENT_CAP_EM = 16;
+type TableMetrics = { available: number; fontSize: number; padding: number; border: number };
+
+export function useFontLoadVersion(): number {
+  const [version, setVersion] = useState(0);
+  useLayoutEffect(() => {
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
+    if (!fonts || typeof fonts.addEventListener !== "function") return undefined;
+    const bump = () => setVersion((value) => value + 1);
+    fonts.addEventListener("loadingdone", bump);
+    return () => fonts.removeEventListener("loadingdone", bump);
+  }, []);
+  return version;
+}
+
 function MdTable(props: ElementProps) {
   const context = useContext(RenderContext);
+  const node = props.node as Element | undefined;
   const rest = withoutNode(props);
   delete rest.children;
-  const widths = context.tableWidths;
+  const shared = context.tableWidths;
+  const fontVersion = useFontLoadVersion();
+  const imageVersion = useSyncExternalStore(subscribeImageSizes, imageSizesVersion);
+  const width = useMemo(
+    () =>
+      typeof document === "undefined"
+        ? (text: string) => text.length
+        : measureDocumentWidth(document),
+    [],
+  );
+  const boxRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [metrics, setMetrics] = useState<TableMetrics | null>(null);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const read = () => {
+      const available = box.clientWidth;
+      if (available <= 0) return;
+      const table = tableRef.current;
+      const tableStyle = table ? getComputedStyle(table) : null;
+      const cell = table?.querySelector<HTMLElement>("th, td") ?? table;
+      const cellStyle = cell ? getComputedStyle(cell) : null;
+      const fallbackFont = context.variant === "document" ? 16 : 14;
+      const fontSize = Number.parseFloat(tableStyle?.fontSize ?? "") || fallbackFont;
+      const paddingSide = (value: string | undefined) => {
+        const parsed = Number.parseFloat(value ?? "");
+        return parsed > 0 ? parsed : 13;
+      };
+      const padding = paddingSide(cellStyle?.paddingLeft) + paddingSide(cellStyle?.paddingRight);
+      const borderSide = (value: string | undefined) => {
+        const parsed = Number.parseFloat(value ?? "");
+        return parsed > 0 ? parsed : CELL_BORDER_X;
+      };
+      const border =
+        borderSide(cellStyle?.borderLeftWidth) + borderSide(cellStyle?.borderRightWidth);
+      const next = { available, fontSize, padding, border };
+      setMetrics((current) =>
+        current &&
+        current.available === next.available &&
+        current.fontSize === next.fontSize &&
+        current.padding === next.padding &&
+        current.border === next.border
+          ? current
+          : next,
+      );
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [context.variant]);
+  const lineFont = metrics?.fontSize ?? (context.variant === "document" ? 16 : 14);
+  const rootFont = useMemo(() => {
+    if (typeof document === "undefined") return 16;
+    return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  }, []);
+  const ownContents = useMemo(() => {
+    if (!node) return null;
+    const fonts = { line: lineFont, root: rootFont };
+    return tableContentWidths(hastTableRows(node), width, ({ src, alt }) => {
+      const url = src ? markdownImageUrl(src, context.base) : null;
+      return tableImageDisplaySize(
+        url,
+        alt,
+        fonts,
+        url !== null && (context.failed.has(url) || context.failedCheck?.(url) === true),
+      );
+    });
+  }, [
+    node,
+    width,
+    lineFont,
+    rootFont,
+    fontVersion,
+    imageVersion,
+    context.base,
+    context.failed,
+    context.failedCheck,
+  ]);
+  const contents = shared?.length ? shared : ownContents;
+  const layout = useMemo(() => {
+    if (!metrics || !contents?.length || metrics.available <= 0) return null;
+    const contentsPx = contents.map((value) => value * metrics.fontSize);
+    const cap = context.tableMode === "phone" ? PHONE_CONTENT_CAP_EM * metrics.fontSize : undefined;
+    const available = Math.max(0, metrics.available - metrics.border / 2);
+    return resolveTableWidths(contentsPx, available, {
+      padding: metrics.padding,
+      border: metrics.border,
+      ...(cap === undefined ? {} : { cap }),
+    });
+  }, [contents, metrics, context.tableMode]);
+  const restStyle =
+    typeof rest.style === "object" && rest.style !== null
+      ? (rest.style as CSSProperties)
+      : undefined;
+  const tableStyle =
+    layout && metrics
+      ? {
+          ...restStyle,
+          tableLayout: "fixed" as const,
+          width: `${layout.width + metrics.border / 2}px`,
+        }
+      : restStyle;
   return (
-    <MdTableScroller>
-      <table {...rest}>
-        {widths?.length ? (
-          <colgroup>
-            {widths.map((width, index) => (
-              <col key={index} style={{ width: `${width}ch` }} />
-            ))}
-          </colgroup>
-        ) : null}
+    <MdTableScroller boxRef={boxRef}>
+      <table {...rest} ref={tableRef} style={tableStyle}>
+        <colgroup>
+          {layout?.columns.map((column, index) => (
+            <col key={index} style={{ width: `${column}px` }} />
+          ))}
+        </colgroup>
         {props.children as ReactNode}
       </table>
     </MdTableScroller>
@@ -823,6 +967,7 @@ export type MarkdownBodyProps = {
   hideTableHeader?: boolean;
   tableWidths?: readonly number[];
   orderedListStart?: number;
+  tableMode?: "pc" | "phone";
   className?: string;
 };
 
@@ -1012,6 +1157,7 @@ export const MarkdownBody = memo(function MarkdownBody({
   hideTableHeader,
   tableWidths,
   orderedListStart,
+  tableMode = "pc",
   className,
 }: MarkdownBodyProps) {
   const [ownFailed, setOwnFailed] = useState<ReadonlySet<string>>(() => new Set());
@@ -1103,6 +1249,8 @@ export const MarkdownBody = memo(function MarkdownBody({
       windowHeight,
       query,
       diagramFrame,
+      variant,
+      tableMode,
       hideTableHeader,
       tableWidths,
       orderedListStart,
@@ -1123,6 +1271,8 @@ export const MarkdownBody = memo(function MarkdownBody({
       windowHeight,
       query,
       diagramFrame,
+      variant,
+      tableMode,
       hideTableHeader,
       tableWidths,
       orderedListStart,

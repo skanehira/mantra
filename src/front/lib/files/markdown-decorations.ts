@@ -102,6 +102,7 @@ export function markdownRanges(
     available = Number.POSITIVE_INFINITY,
     base = null,
     imageWidth = () => null,
+    cellBorder = 1 / 16,
     window,
   }: {
     tree?: MarkdownTree;
@@ -109,6 +110,7 @@ export function markdownRanges(
     available?: number;
     base?: ImageBase | null;
     imageWidth?: (url: string) => number | null;
+    cellBorder?: number;
     window?: { from: number; to: number };
   } = {},
 ): Range<Decoration>[] {
@@ -147,6 +149,7 @@ export function markdownRanges(
             available,
             cellWidth,
             quotedRules,
+            cellBorder,
           );
         case "line":
           if (range.format === "heading")
@@ -493,6 +496,7 @@ function decorations(
           available: layout.available,
           base: view.state.facet(markdownImageBase),
           imageWidth: layout.imageWidth,
+          cellBorder: layout.cellBorder,
         }),
       );
     }

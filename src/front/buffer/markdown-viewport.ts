@@ -1,5 +1,11 @@
 import { markdown } from "../lib/files/markdown-syntax";
 import { lineOfOffset, lineStartsOf } from "../lib/files/markdown-document";
+import { Text } from "@codemirror/state";
+import {
+  renderedColumnContentWidths,
+  type SyntaxNode,
+  type TableMeasure,
+} from "../lib/files/markdown-table";
 import type { MarkdownFold } from "../lib/files/markdown-fold";
 
 export type MarkdownChunkKind = "block" | "paragraph" | "code" | "table" | "list" | "fold";
@@ -169,25 +175,22 @@ function splitFencedCode(
   return chunks;
 }
 
-function tableColumnWidths(lines: readonly string[]): number[] {
-  const rows = lines
-    .filter((_, index) => index !== 1)
-    .map((line) =>
-      line
-        .replace(/^\s*\|/, "")
-        .replace(/\|\s*$/, "")
-        .split(/(?<!\\)\|/)
-        .map((cell) => cell.trim().replace(/<br\s*\/?>/gi, "\n")),
-    );
-  const columns = Math.max(0, ...rows.map((row) => row.length));
-  return Array.from({ length: columns }, (_, index) =>
-    Math.max(
-      2,
-      ...rows.map((row) =>
-        (row[index] ?? "").split("\n").reduce((width, part) => Math.max(width, part.length), 0),
-      ),
-    ),
-  );
+function tableColumnWidths(
+  tableLines: readonly string[],
+  measure: TableMeasure | undefined,
+): number[] {
+  const text = tableLines.join("\n");
+  const tree = markdown.parse(text);
+  const root = tree.topNode as unknown as SourceNode;
+  let table: SyntaxNode | null = null;
+  for (let child = root.firstChild; child; child = child.nextSibling) {
+    if (child.name === "Table") {
+      table = child as unknown as SyntaxNode;
+      break;
+    }
+  }
+  if (!table) return [];
+  return renderedColumnContentWidths(Text.of(tableLines), table, 0, measure);
 }
 
 function splitTable(
@@ -195,11 +198,12 @@ function splitTable(
   source: string,
   starts: readonly number[],
   maxLines: number,
+  measure?: TableMeasure,
 ): MarkdownChunk[] {
   const { firstLine, lastLine } = nodeLines(node, starts);
   const lines = source.split("\n");
   const tableLines = lines.slice(firstLine, lastLine + 1);
-  const widths = tableColumnWidths(tableLines);
+  const widths = tableColumnWidths(tableLines, measure);
   if (lastLine - firstLine + 1 <= maxLines)
     return [
       { ...makeChunk("table", node.from, node.to, firstLine, lastLine), tableWidths: widths },
@@ -298,7 +302,11 @@ function splitList(
   return chunks;
 }
 
-function splitParsed(source: string, maxLines: number): MarkdownChunk[] {
+function splitParsed(
+  source: string,
+  maxLines: number,
+  tableMeasure?: TableMeasure,
+): MarkdownChunk[] {
   if (!source) return [];
   const starts = lineStartsOf(source);
   const tree = markdown.parse(source);
@@ -314,7 +322,7 @@ function splitParsed(source: string, maxLines: number): MarkdownChunk[] {
       continue;
     }
     if (node.name === "Table") {
-      chunks.push(...splitTable(node, source, starts, maxLines));
+      chunks.push(...splitTable(node, source, starts, maxLines, tableMeasure));
       continue;
     }
     if (node.name === "BulletList" || node.name === "OrderedList") {
@@ -356,6 +364,7 @@ export type MarkdownChunkLayout = {
   maxLines: number;
   foldsKey: string;
   definitions: string;
+  tableVersion: string;
   chunks: MarkdownChunk[];
 };
 
@@ -402,12 +411,14 @@ function sliceNormalTail(
   cutLine: number,
   maxLines: number,
   folds: readonly MarkdownFold[] | undefined,
+  tableMeasure?: TableMeasure,
 ): MarkdownChunk[] | null {
   const from = starts[cutLine];
   if (from === undefined || foldsCrossLine(folds, cutLine)) return null;
   const chunks = splitMarkdownChunks(source.slice(from), {
     maxLines,
     folds: rebaseFolds(folds, cutLine, 0),
+    tableMeasure,
   });
   return shiftChunks(chunks, from, cutLine);
 }
@@ -469,6 +480,7 @@ function sliceTableTail(
   cutLine: number,
   maxLines: number,
   folds: readonly MarkdownFold[] | undefined,
+  tableMeasure?: TableMeasure,
 ): MarkdownChunk[] | null {
   const prefix = chunk.prefix;
   if (!prefix) return null;
@@ -478,6 +490,7 @@ function sliceTableTail(
   const chunks = splitMarkdownChunks(`${prefix}${source.slice(from)}`, {
     maxLines,
     folds: rebaseFolds(folds, cutLine, prefixLines),
+    tableMeasure,
   });
   const lineDelta = cutLine - prefixLines;
   const offsetDelta = from - prefix.length;
@@ -597,17 +610,18 @@ function appendParagraphTail(
   appended: string,
   maxLines: number,
   folds: readonly MarkdownFold[] | undefined,
+  tableMeasure?: TableMeasure,
 ): MarkdownChunk[] | null {
   const chunk = chunks[index]!;
   const cutLine = chunk.firstLine;
   if (paragraphBlockFirstIndex(chunks, index) !== index) {
     if (/[*_`~[\]<>]/.test(appended)) return null;
-    const sliced = sliceNormalTail(source, starts, cutLine, maxLines, folds);
+    const sliced = sliceNormalTail(source, starts, cutLine, maxLines, folds, tableMeasure);
     if (!sliced?.length || sliced[0]!.kind !== "paragraph" || sliced[0]!.firstLine !== cutLine)
       return null;
     return sliced;
   }
-  return sliceNormalTail(source, starts, cutLine, maxLines, folds);
+  return sliceNormalTail(source, starts, cutLine, maxLines, folds, tableMeasure);
 }
 
 function commonPrefixLength(left: string, right: string): number {
@@ -640,9 +654,10 @@ function appendListTail(
   starts: readonly number[],
   maxLines: number,
   folds: readonly MarkdownFold[] | undefined,
+  tableMeasure?: TableMeasure,
 ): MarkdownChunk[] | null {
   const cutLine = chunk.firstLine;
-  const sliced = sliceNormalTail(source, starts, cutLine, maxLines, folds);
+  const sliced = sliceNormalTail(source, starts, cutLine, maxLines, folds, tableMeasure);
   if (!sliced?.length) return null;
   const first = sliced[0]!;
   if (first.kind !== "list" || first.firstLine !== cutLine) return null;
@@ -674,7 +689,15 @@ export function updateMarkdownChunkLayout(
     maxLines = PARAGRAPH_CHUNK_LINES,
     folds,
     definitions = collectReferenceDefinitions(source),
-  }: { maxLines?: number; folds?: readonly MarkdownFold[]; definitions?: string } = {},
+    tableMeasure,
+    tableVersion = "",
+  }: {
+    maxLines?: number;
+    folds?: readonly MarkdownFold[];
+    definitions?: string;
+    tableMeasure?: TableMeasure;
+    tableVersion?: string;
+  } = {},
 ): MarkdownChunkLayout {
   const foldsKey = foldSignature(folds);
   const fresh = (): MarkdownChunkLayout => ({
@@ -682,9 +705,14 @@ export function updateMarkdownChunkLayout(
     maxLines,
     foldsKey,
     definitions,
-    chunks: splitMarkdownChunks(source, { maxLines, folds }),
+    tableVersion,
+    chunks: splitMarkdownChunks(source, { maxLines, folds, tableMeasure }),
   });
   if (!previous || previous.maxLines !== maxLines) return fresh();
+  if (previous.tableVersion !== tableVersion) {
+    const next = fresh();
+    return { ...next, chunks: reuseUnchangedChunks(previous.chunks, next.chunks) };
+  }
   if (
     previous.source === source &&
     previous.foldsKey === foldsKey &&
@@ -717,6 +745,7 @@ export function updateMarkdownChunkLayout(
           maxLines,
           foldsKey,
           definitions,
+          tableVersion,
           chunks: [
             ...previous.chunks.slice(0, lastIndex),
             ...reuseUnchangedChunks(previous.chunks.slice(lastIndex), tail),
@@ -736,7 +765,7 @@ export function updateMarkdownChunkLayout(
     tail = sliceCodeChunkTail(previous.chunks, startIndex, source, starts, maxLines, folds);
   } else if (chunk.prefix) {
     if (starts[chunk.firstLine] === undefined) return fresh();
-    tail = sliceTableTail(chunk, source, starts, chunk.firstLine, maxLines, folds);
+    tail = sliceTableTail(chunk, source, starts, chunk.firstLine, maxLines, folds, tableMeasure);
   } else if (chunk.kind === "paragraph") {
     tail = appendParagraphTail(
       previous.chunks,
@@ -746,11 +775,12 @@ export function updateMarkdownChunkLayout(
       source.slice(previous.source.length),
       maxLines,
       folds,
+      tableMeasure,
     );
   } else if (chunk.kind === "list") {
-    tail = appendListTail(chunk, source, starts, maxLines, folds);
+    tail = appendListTail(chunk, source, starts, maxLines, folds, tableMeasure);
   } else {
-    tail = sliceNormalTail(source, starts, chunk.firstLine, maxLines, folds);
+    tail = sliceNormalTail(source, starts, chunk.firstLine, maxLines, folds, tableMeasure);
   }
   if (!tail) return fresh();
   const combined = [
@@ -777,7 +807,7 @@ export function updateMarkdownChunkLayout(
     for (let index = tableFirst; index < tableEnd; index += 1) {
       const values = combined[index]!.tableWidths ?? [];
       for (let column = 0; column < values.length; column += 1)
-        widths[column] = Math.max(widths[column] ?? 2, values[column]!);
+        widths[column] = Math.max(widths[column] ?? 1, values[column]!);
     }
     if (widths.length) {
       for (let index = tableFirst; index < tableEnd; index += 1) {
@@ -792,7 +822,7 @@ export function updateMarkdownChunkLayout(
       }
     }
   }
-  return { source, maxLines, foldsKey, definitions, chunks: combined };
+  return { source, maxLines, foldsKey, definitions, tableVersion, chunks: combined };
 }
 
 export function splitMarkdownChunks(
@@ -800,10 +830,15 @@ export function splitMarkdownChunks(
   {
     maxLines = PARAGRAPH_CHUNK_LINES,
     folds,
-  }: { maxLines?: number; folds?: readonly MarkdownFold[] } = {},
+    tableMeasure,
+  }: {
+    maxLines?: number;
+    folds?: readonly MarkdownFold[];
+    tableMeasure?: TableMeasure;
+  } = {},
 ): MarkdownChunk[] {
   if (!source) return [];
-  if (!folds?.length) return splitParsed(source, maxLines);
+  if (!folds?.length) return splitParsed(source, maxLines, tableMeasure);
   const starts = lineStartsOf(source);
   const outer: MarkdownFold[] = [];
   for (const fold of [...folds].sort((left, right) => left.start - right.start)) {
@@ -816,7 +851,9 @@ export function splitMarkdownChunks(
     if (toLine < fromLine) return;
     const from = starts[fromLine];
     const to = lineEnd(source, starts, toLine);
-    chunks.push(...shiftChunks(splitParsed(source.slice(from, to), maxLines), from, fromLine));
+    chunks.push(
+      ...shiftChunks(splitParsed(source.slice(from, to), maxLines, tableMeasure), from, fromLine),
+    );
   };
   let line = 0;
   for (const fold of outer) {
