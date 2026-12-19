@@ -10,6 +10,8 @@ export const improvementTitle = "設計の規約に索引の確認を足す";
 export const secondImprovementTitle = "設計の手引きに索引の例を足す";
 export const ruleBase = "# 規約\n- 既存\n";
 export const ruleChanged = "# 規約\n- 既存\n- 索引を確かめる\n";
+export const longDiffMarker = "長い差分の行";
+export const longDiffRuleChanged = `# 規約\n- 置き換えた規則\n- ${longDiffMarker}は検索を足す設計で索引を確かめる手順を右端まで読み、追加した行と削除した行の色が画面の端まで続くことを確かめる。追加した行と削除した行の色が画面の端まで続くことを確かめる。\n`;
 
 const git = (path: string, ...args: string[]) =>
   execFileSync(
@@ -204,8 +206,34 @@ type ImprovementsFixture = {
   disablePushRejection: () => void;
 };
 
+const singleImprovementFixture = (seeded: {
+  ids: string[];
+  heads: string[];
+  improvements: SeededImprovement[];
+  origin: string;
+  repository: string;
+}): ImprovementFixture => ({
+  id: seeded.ids[0]!,
+  itemId: seeded.improvements[0]!.itemId,
+  lessonId: seeded.improvements[0]!.lessonId,
+  headCommit: seeded.heads[0]!,
+  originHead: () =>
+    execFileSync("git", ["-C", seeded.origin, "rev-parse", "main"], {
+      encoding: "utf8",
+    }).trim(),
+  originFile: (path) => git(seeded.origin, "show", `main:${path}`),
+  advanceOrigin: () => {
+    execFileSync("git", ["-C", seeded.repository, "checkout", "-q", "main"]);
+    writeFileSync(join(seeded.repository, "other.md"), "別\n");
+    git(seeded.repository, "add", ".");
+    git(seeded.repository, "commit", "-qm", "別の変更");
+    git(seeded.repository, "push", "-q", "origin", "main");
+  },
+});
+
 export const test = base.extend<{
   improvement: ImprovementFixture;
+  longDiffImprovement: ImprovementFixture;
   improvements: ImprovementsFixture;
 }>({
   improvement: async ({ browserName }, use, info) => {
@@ -219,25 +247,21 @@ export const test = base.extend<{
           content: ruleChanged,
         },
       ],
-      async (seeded) =>
-        use({
-          id: seeded.ids[0]!,
-          itemId: seeded.improvements[0]!.itemId,
-          lessonId: seeded.improvements[0]!.lessonId,
-          headCommit: seeded.heads[0]!,
-          originHead: () =>
-            execFileSync("git", ["-C", seeded.origin, "rev-parse", "main"], {
-              encoding: "utf8",
-            }).trim(),
-          originFile: (path) => git(seeded.origin, "show", `main:${path}`),
-          advanceOrigin: () => {
-            execFileSync("git", ["-C", seeded.repository, "checkout", "-q", "main"]);
-            writeFileSync(join(seeded.repository, "other.md"), "別\n");
-            git(seeded.repository, "add", ".");
-            git(seeded.repository, "commit", "-qm", "別の変更");
-            git(seeded.repository, "push", "-q", "origin", "main");
-          },
-        }),
+      async (seeded) => use(singleImprovementFixture(seeded)),
+    );
+  },
+  longDiffImprovement: async ({ browserName }, use, info) => {
+    await seedImprovements(
+      browserName,
+      info,
+      [
+        {
+          title: improvementTitle,
+          file: "rule.md",
+          content: longDiffRuleChanged,
+        },
+      ],
+      async (seeded) => use(singleImprovementFixture(seeded)),
     );
   },
   improvements: async ({ browserName }, use, info) => {

@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
-import { improvementTitle, ruleChanged, test as improvementTest } from "./improvement-fixture";
+import {
+  improvementTitle,
+  longDiffMarker,
+  longDiffRuleChanged,
+  test as improvementTest,
+} from "./improvement-fixture";
 
 test("（US-028）スマホの一覧でタスクの内訳を開き、題名を押して対象の会話を開く", async ({
   page,
@@ -465,7 +470,7 @@ test("（US-081）スマホの会話からリンク名と直接書いた Web リ
 
 improvementTest(
   "（US-089）スマホで変更の単位を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる",
-  async ({ page, improvement }) => {
+  async ({ page, longDiffImprovement: improvement }) => {
     await page.goto("/");
     const row = page.getByRole("button", { name: /改善案 \d+ 件/ });
     await expect(row).toBeVisible();
@@ -473,6 +478,28 @@ improvementTest(
     await row.click();
     await expect(page).toHaveURL("/improvements");
     await expect(page.getByText(improvementTitle)).toBeVisible();
+
+    const scroller = page.locator("div.overflow-x-auto").filter({ hasText: longDiffMarker });
+    await scroller.hover();
+    await page.mouse.wheel(1000, 0);
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await capture(page, "改善案の差分を右端まで横スクロールした状態");
+    const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
+    const rows = [
+      scroller.getByText(new RegExp(longDiffMarker)),
+      scroller.getByText("-- 既存", { exact: true }),
+      scroller.getByText("+- 置き換えた規則", { exact: true }),
+    ];
+    for (const row of rows) {
+      const background = await row.locator("xpath=..").evaluate((element) => ({
+        right: element.getBoundingClientRect().right,
+        color: getComputedStyle(element).backgroundColor,
+      }));
+      expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
+      expect(background.right).toBeGreaterThanOrEqual(right - 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
+
     await page.getByRole("button", { name: "採用する", exact: true }).click();
     await expect(page.getByRole("button", { name: "採用を取り消す", exact: true })).toBeVisible();
     await capture(page, "変更の単位を採用すると、未反映分をまとめて反映するを押せる");
@@ -480,7 +507,7 @@ improvementTest(
     await page.getByRole("button", { name: "未反映分をまとめて反映する" }).click();
     expect(await page.getByRole("alertdialog").count()).toBe(0);
     await expect.poll(improvement.originHead).not.toBe(before);
-    expect(improvement.originFile("rule.md")).toBe(ruleChanged.trim());
+    expect(improvement.originFile("rule.md")).toBe(longDiffRuleChanged.trim());
     await expect(page.locator("[data-empty-improvements]")).toBeVisible();
     await capture(page, "未反映分をまとめて反映するを押すと、確認なしで反映が始まる");
   },
