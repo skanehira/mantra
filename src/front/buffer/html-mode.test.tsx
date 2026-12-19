@@ -2,7 +2,9 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { getCM } from "@replit/codemirror-vim";
 import type { EditorView } from "@codemirror/view";
-import { Buffer, type BufferHandle } from "./Buffer";
+import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
+import type { ConversationSession } from "../lib/conversation/session";
+import type { WorkingTarget } from "../lib/conversation/work-monitor";
 import { BufferController, BufferControllerContext } from "./controller";
 import type { HtmlView } from "./html-view";
 import { DiagramRenderer } from "../components/MarkdownBody";
@@ -56,7 +58,12 @@ const diagrams: (code: string) => Promise<string> = async (code) =>
 
 function mountHtml(
   lines: LineInfo[],
-  props: { followTail?: boolean; renderer?: typeof diagrams } = {},
+  props: {
+    followTail?: boolean;
+    scrollPastEnd?: boolean;
+    renderer?: typeof diagrams;
+    working?: BufferProps["working"];
+  } = {},
 ) {
   const holder: { handle: BufferHandle | null } = { handle: null };
   const { container, unmount } = render(
@@ -66,6 +73,8 @@ function mountHtml(
         lines={lines}
         html={{ variant: "comment" }}
         followTail={props.followTail}
+        scrollPastEnd={props.scrollPastEnd}
+        working={props.working}
         onReady={(handle) => {
           holder.handle = handle;
         }}
@@ -485,6 +494,113 @@ describe("HTML の会話バッファ", () => {
       fireEvent.load(img);
     });
     expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("末尾について行くあいだは、スクロールを保持して戻すときも末尾の位置を変えない", async () => {
+    const lines = Array.from({ length: 30 }, (_, index) =>
+      text(`行 ${String(index).padStart(2, "0")}`, { markdown: true, seq: 1 }),
+    );
+    const controller = new BufferController({ url: "/conversations/c1" });
+    const rect = (top: number, height: number) =>
+      ({
+        top,
+        bottom: top + height,
+        height,
+        left: 0,
+        right: 300,
+        width: 300,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.matches(".html-buffer-scroll")) return rect(0, 300);
+        const live = this.closest<HTMLElement>(".html-buffer-scroll")?.scrollTop ?? 0;
+        if (this.matches(".cm-md-group")) return rect(-live, 600);
+        if (this.hasAttribute("data-source-line")) {
+          const line = Number(this.dataset.sourceLine);
+          return rect(line * 20 - live, 20);
+        }
+        return rect(0, 0);
+      });
+    let handle: BufferHandle | null = null;
+    try {
+      const result = render(
+        <BufferControllerContext value={controller}>
+          <Buffer
+            side="main"
+            lines={lines}
+            html={{ variant: "comment" }}
+            followTail
+            onReady={(value) => {
+              handle = value;
+            }}
+          />
+        </BufferControllerContext>,
+      );
+      const view = lineView(result.container);
+      Object.defineProperties(view.scrollDOM, {
+        clientHeight: { value: 300, configurable: true },
+        scrollHeight: { value: 600, configurable: true },
+      });
+      view.focus();
+      run(() => handle!.jumpTo(29));
+      await act(async () => {
+        await nextFrame();
+      });
+      const restore = controller.holdScroll(["main"]);
+      view.scrollDOM.scrollTop = 100;
+      await act(async () => {
+        restore();
+        await nextFrame();
+      });
+      expect(view.scrollDOM.scrollTop).toBe(100);
+      result.unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("末尾について行くとき、最後に置ける行の後ろに続く作業中の表示の終わりまでスクロールする", () => {
+    const sessionSnapshot = { data: { conversation: { runState: "idle" } } };
+    const workingSnapshot = { online: true, outputTokens: null, samples: [], heldRate: null };
+    const progressSnapshot = { data: null };
+    const session = {
+      subscribe: () => () => {},
+      snapshot: () => sessionSnapshot,
+      subscribeWorking: () => () => {},
+      workingSnapshot: () => workingSnapshot,
+      eventRecords: () => [],
+      clock: { now: () => 0, schedule: () => () => {} },
+    } as unknown as ConversationSession;
+    const working: WorkingTarget = {
+      session,
+      source: {
+        subscribe: () => () => {},
+        snapshot: () => progressSnapshot,
+        now: () => 0,
+        schedule: () => () => {},
+        motion: { subscribe: () => () => {}, snapshot: () => false },
+      },
+    };
+    const { view, handle } = mountHtml(message(["一", "二", "三"], 1), {
+      followTail: true,
+      scrollPastEnd: true,
+      working,
+    });
+    const scroller = view.scrollDOM;
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 300, configurable: true },
+      scrollHeight: { get: () => 424, configurable: true },
+    });
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 800, 300);
+    const element = view.contentDOM.querySelector<HTMLElement>(".cm-working")!;
+    element.getBoundingClientRect = () => new DOMRect(0, 378 - scroller.scrollTop, 800, 22);
+    run(() => handle.jumpTo(2));
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(100);
+    expect(element.getBoundingClientRect().bottom).toBeLessThanOrEqual(300);
   });
 
   it("PC のバッファで Mermaid の図を 1 回クリックすると、モーダルを開かずに閉じのフェンスの行へカーソルを移す", async () => {

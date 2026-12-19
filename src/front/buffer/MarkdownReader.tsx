@@ -138,8 +138,11 @@ export function MarkdownReader({
   headings,
   sourceBase = 0,
   lineBase = 0,
+  tailFollowing = false,
   ...body
-}: MarkdownReaderProps & { sourceBase?: number; lineBase?: number }) {
+}: MarkdownReaderProps & { sourceBase?: number; lineBase?: number; tailFollowing?: boolean }) {
+  const tailFollowingRef = useRef(false);
+  tailFollowingRef.current = tailFollowing;
   const foldList = useMemo(
     () => folds ?? (headings && headings.size ? [...headings.values()] : undefined),
     [folds, headings],
@@ -187,7 +190,8 @@ export function MarkdownReader({
     if (!element) return;
     const height = element.getBoundingClientRect().height;
     if (height > 0 && Math.abs((heights.current.get(chunk.id) ?? 0) - height) > 0.5) {
-      if (!pendingAnchorRef.current) pendingAnchorRef.current = anchorRef.current;
+      if (!tailFollowingRef.current && !pendingAnchorRef.current)
+        pendingAnchorRef.current = anchorRef.current;
       heights.current.set(chunk.id, height);
       setMeasured((value) => value + 1);
     }
@@ -203,6 +207,7 @@ export function MarkdownReader({
           ancestor.scrollTop;
         setScrollTop(ancestor.scrollTop - readerTop);
         setViewport(ancestor.clientHeight || 600);
+        if (tailFollowingRef.current) return;
         const anchor = captureAnchor(element, ancestor);
         if (anchor) anchorRef.current = anchor;
       };
@@ -218,6 +223,7 @@ export function MarkdownReader({
     }
     const resize = () => {
       setViewport(element.clientHeight || 600);
+      if (tailFollowingRef.current) return;
       const anchor = captureAnchor(element, element);
       if (anchor) anchorRef.current = anchor;
     };
@@ -230,6 +236,7 @@ export function MarkdownReader({
     const anchor = pendingAnchorRef.current;
     if (!anchor) return;
     pendingAnchorRef.current = null;
+    if (tailFollowingRef.current) return;
     const root = rootRef.current;
     if (!root) return;
     const scroller = root.closest<HTMLElement>(".html-buffer-scroll") ?? root;
@@ -249,7 +256,7 @@ export function MarkdownReader({
     anchorRef.current = { ...anchor, element, top: anchor.top };
   }, [measured]);
   useLayoutEffect(() => {
-    if (pendingAnchorRef.current) return;
+    if (pendingAnchorRef.current || tailFollowingRef.current) return;
     const root = rootRef.current;
     if (!root) return;
     const scroller = root.closest<HTMLElement>(".html-buffer-scroll") ?? root;
