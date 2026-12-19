@@ -129,6 +129,8 @@ export const defaultKeymap: KeymapEntry[] = [
     ["<Space>", "prompt.ime.convert"],
     ["<CR>", "prompt.ime.commit"],
     ["<C-g>", "prompt.ime.cancel"],
+    ["<Down>", "prompt.ime.next"],
+    ["<Up>", "prompt.ime.prev"],
     ["<C-n>", "prompt.ime.next"],
     ["<C-p>", "prompt.ime.prev"],
     ["<Esc>", "prompt.ime.completion.cancel"],
