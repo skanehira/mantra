@@ -832,7 +832,7 @@ type KeymapEntry = {
 | Enter、Tab | `prompt.completion.accept` | 選んでいる候補を入れる | 入力欄と登録のパス欄の補完 (候補が 1 件以上並んでいるとき) | `buffer-ui` (入れる)、`conversation` (スキルとファイルの候補)、`stock-thread` (ストックの入力欄に候補を渡す)、`project-settings` (登録のパスの候補) |
 | Ctrl+e | `prompt.completion.close` | 補完のウィンドウを閉じる | 入力欄と登録のパス欄の補完 (案内だけのときも含む) | `buffer-ui` |
 | Ctrl+j | `prompt.ime.toggle` | 日本語入力のオンとオフを切り替える (`context` は `prompt-ime`) | 入力欄 (Insert) | `prompt-ime` |
-| `;`、Space、Enter、Esc、Ctrl+g、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime` |
+| `;`、Space、Enter、Esc、Ctrl+g、↓ / ↑、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime` |
 | `Ctrl+]` | `terminal.normal` | Normal モードへ戻る。`:tmap` で割り当てを変えられる (BR-061) | ターミナルの入力中 | `worktree-terminal` |
 
 - 表の「処理を持つ機能」の名前は、`features/<名前>.md` の機能設計書を指す
@@ -1093,7 +1093,7 @@ HTML では、各ボタンに対応する行から検索の一致と選択色を
 | 本文の Normal | `Ctrl+w k` | 入力欄を開いたまま、主のウィンドウへ移る |
 | 本文の Normal | `Ctrl+w j` | 開いた機能が画像を渡していれば、画像の段へ移る。会話の入力欄、ストックの質問と指示の入力欄、スレッドの返信の入力欄が画像を渡す |
 | 画像の段 | 割り当ての `context` が `prompt-images` の行のキー | 画像を選ぶ・外す・開く・本文へ戻る。動きは `features/conversation.md`「入力欄で確かめて外す」に従う |
-| Insert | 割り当ての `context` が `prompt-ime` の行のキー | 日本語入力を切り替える。オンのときは ASCII モードを切り替える。オンで未確定の文字があるときは、変換する・確定する・候補と文節を選ぶ。この表のほかの行と補完のウィンドウのキーより先に働く。未確定の文字があるときのほかのキーは、確定してから働く。動きは `features/prompt-ime.md` に従う |
+| Insert | 割り当ての `context` が `prompt-ime` の行のキー | 日本語入力を切り替える。オンのときは ASCII モードを切り替える。オンで未確定の文字があるときは、変換する・確定する・候補と文節を選ぶ。候補のウィンドウが出ているときは、1〜9 の数字キーでも候補を選ぶ (自動の候補では、読みに数字を含まないとき。`features/prompt-ime.md`「候補のウィンドウ」)。この表のほかの行と補完のウィンドウのキーより先に働く。未確定の文字があるときのほかのキーは、確定してから働く。動きは `features/prompt-ime.md` に従う |
 | Insert (補完のウィンドウに候補が並んでいるとき) | 割り当ての `context` が `prompt-completion` の行のキー | 候補を選ぶ・入れる・ウィンドウを閉じる。この表のほかの行 (`prompt-ime` の行を除く) の同じキー (Insert の Enter の改行、↑ / ↓ の前 / 次の項目) より先に働く。動きは下の「入力欄の補完」に従う |
 | Insert、Replace | Ctrl+v | ブラウザに渡す。macOS では貼り付けず、Windows と Linux ではブラウザが貼り付ける |
 | Normal、文字選択、行選択 | Ctrl+v | Vim の矩形選択に入る。モードの札に「VISUAL BLOCK」と出す |
