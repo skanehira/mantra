@@ -42,6 +42,8 @@ body { background:var(--ground); color:var(--ink); font-family:"Zen Kaku Gothic 
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 input, textarea, select { color:var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
+.phone-thread-band { padding-left: 16px; padding-right: 16px; gap: 8px; }
+@media (max-width: 360px) { .phone-thread-band { padding-left: 10px; padding-right: 10px; gap: 4px; } }
 /* 部品のウィンドウ (ItemWindow)。行の見た目はバッファのウィンドウ (THEME) と同じにし、文字の上のカーソルは出さない */
 .iw { position:relative; flex:1; min-height:0; overflow:auto; padding:4px 0 24px; outline:none; }
 .iw-row { display:flex; align-items:flex-start; }
@@ -5590,6 +5592,10 @@ function Phone() {
   const quoteOf = (x) => x.quote || P_AI.find((p) => p[0] === x.id)?.[1] || "";
   const [stock, setStock] = useKept("phone.stock", []);
   const [threads, setThreads] = useKept("phone.threads", []);
+  /* スレッドを一度も読めていない状態 (読み込み中・初回の失敗) の見本 */
+  const [threadUnknown] = useState(() => once("phone.threadUnknown") === true);
+  /* 入力欄にフォーカスがあるあいだは、スレッドの帯を隠す */
+  const [composerFocused, setComposerFocused] = useState(() => once("phone.focused") === true);
   const [moved, setMoved] = useKept("phone.moved", {});
   const [queue, setQueue] = useKept("phone.queue", []);
   /* 改善案の状態 (反映・却下の後)。PC と同じ改善案を読む */
@@ -5654,7 +5660,8 @@ function Phone() {
   /* 会話を閉じて一覧へ戻る。残りがあれば、先に「会話を閉じますか?」のシートで確かめる (conversation-lifecycle.md「閉じる前の確認」) */
   /* 閉じる前に確かめる残り。未コミットの変更は見本の値 */
   const phoneQ = stock.filter((x) => x.kind === "質問").length, phoneC = stock.length - phoneQ;
-  const phoneLeftovers = [["未コミットの変更", "1 件 (src/order/stock.ts)"], ...(stock.length ? [["未送信のストック", [phoneQ ? `質問 ${phoneQ} 件` : "", phoneC ? `指示 ${phoneC} 件` : ""].filter(Boolean).join("、")]] : []), ...(threads.length ? [["動いているスレッド", `${threads.length} 件。閉じると止めます`]] : [])];
+  const movingPhoneThreads = threads.filter((t) => t.st === "working" || t.st === "waiting");
+  const phoneLeftovers = [["未コミットの変更", "1 件 (src/order/stock.ts)"], ...(stock.length ? [["未送信のストック", [phoneQ ? `質問 ${phoneQ} 件` : "", phoneC ? `指示 ${phoneC} 件` : ""].filter(Boolean).join("、")]] : []), ...(movingPhoneThreads.length ? [["動いているスレッド", `${movingPhoneThreads.length} 件。閉じると止めます`]] : [])];
   const closePhoneConv = () => { setSheet(null); setStack([{ p: "inbox" }]); say("会話を閉じました。検索から開き直せます"); };
   const Item = ({ a, b, onClick }) => <button onClick={onClick} className="w-full h-12 flex items-center justify-between text-left text-[15px] border-b border-line active:bg-raised"><span>{a}</span><span className="text-[12px] text-muted">{b}</span></button>;
   const Diff = ({ file, rows }) => (
@@ -5817,6 +5824,23 @@ function Phone() {
         {offline && <div data-sketch-change="phone:入力欄に残る未送信" className="shrink-0 px-3 py-1 border-t border-line text-[13px] flex items-center gap-2"><span className="text-wait font-bold shrink-0">未送信: つながりません</span><span className="flex-1 truncate text-muted">書いた内容は入力欄に残っています。つながったら送るボタンで送れます</span></div>}
         {sel && selText && <div data-sketch-change="phone:選んだ範囲の帯" className="shrink-0 px-3 py-2 border-t border-line bg-raised flex items-center gap-2 text-[13px]"><span className="flex-1 truncate text-muted">選んだ範囲: {selText}</span><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => openStockSheet("質問")}>質問</button><button className="h-11 px-3 rounded-lg border border-line bg-surface font-bold" onClick={() => openStockSheet("指示")}>指示</button></div>}
         <StatusRow conv={s.x} />
+        {(() => {
+          if (composerFocused || Boolean(sel && selText) || Boolean(chatCompletion.panel)) return null;
+          const list = threads;
+          const unknown = threadUnknown && list.length === 0;
+          if (!unknown && list.length === 0) return null;
+          const live = list.filter((t) => t.st !== "closed");
+          const waiting = live.filter((t) => ["waiting", "failed", "limited"].includes(t.st)).length;
+          const unread = live.filter((t) => t.unread).length;
+          const label = unknown ? "スレッド。スレッドの一覧を開く" : `スレッド ${list.length} 件${waiting ? `、判断待ち ${waiting} 件` : ""}${unread ? `、新しい回答 ${unread} 件` : ""}。スレッドの一覧を開く`;
+          return <button type="button" data-sketch-change="thread-band:スレッドの帯" aria-label={label} onClick={() => setSheet("threads")} className="phone-thread-band shrink-0 w-full min-h-[44px] flex items-center border-t border-line bg-surface text-left text-ink active:bg-sel">
+            <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">{unknown ? "スレッド" : <><span className="min-w-0 truncate">スレッド</span><span className="shrink-0"><b className="font-bold tabular-nums">{list.length}</b> 件</span></>}</span>
+            {!unknown && waiting > 0 && <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2 text-[12px] font-bold whitespace-nowrap" style={{ color: "var(--wait)", background: "color-mix(in srgb, var(--wait) 11%, transparent)" }}><span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--wait)" }} />判断待ち {waiting}</span>}
+            {!unknown && unread > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-accent whitespace-nowrap">● 新しい回答 {unread}</span>}
+            <span className="flex-1" />
+            <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
+          </button>;
+        })()}
         <div data-sketch-change={s.x.fresh ? "newconv:最初の指示を書く入力欄" : undefined} className="shrink-0 border-t border-line bg-surface p-2">
           {attached.length > 0 && <div data-sketch-change="phone-img:添えた画像の縮小" className="flex gap-2 overflow-x-auto px-1 pb-1">{attached.map(([w, h, c], k) => (
             <div key={k} className="relative shrink-0 w-16 h-16">
@@ -5828,7 +5852,7 @@ function Phone() {
           {chatCompletion.panel}
           <div className="flex items-end gap-1">
             <IconBtn label="画像とスキルを足す" d={ICONS.plus} onClick={() => setSheet("attach")} tone="text-muted" />
-            <textarea aria-label="返事" rows={Math.min(6, Math.max(1, draft.split("\n").length))} {...chatCompletion.input} placeholder={reply ? `${reply} に答える` : s.x.fresh ? "最初の指示を書く" : "返事を書く"} className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-line bg-ground px-3 py-2.5 text-[16px] leading-6 resize-none" />
+            <textarea aria-label="返事" rows={Math.min(6, Math.max(1, draft.split("\n").length))} {...chatCompletion.input} onFocus={(e) => { chatCompletion.input.onFocus(e); setComposerFocused(true); }} onBlur={() => { chatCompletion.input.onBlur(); setComposerFocused(false); }} placeholder={reply ? `${reply} に答える` : s.x.fresh ? "最初の指示を書く" : "返事を書く"} className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-line bg-ground px-3 py-2.5 text-[16px] leading-6 resize-none" />
             <button aria-label="送る" disabled={!draft.trim()} onClick={() => { const t = draft.trim(); setDraft(""); setReply(null); if (s.x.sect === "作業中") { setQueue((q) => [...q, t]); say("預けました。今の作業が終わると届きます"); } else if (offline) say("未送信として残しました。つながったら送れます"); else say("送りました", () => { setDraft(t); setMsg(null); }); }} className="w-11 h-11 rounded-full grid place-items-center bg-accent text-ground disabled:bg-raised disabled:text-muted shrink-0"><Icon d={ICONS.send} /></button>
           </div>
         </div>
@@ -5943,7 +5967,7 @@ function Phone() {
       </>)}
       {sheet === "more" && <PSheet onClose={closeSheet} title="この会話">
         {[["timeline", "タイムライン", "50.00%"], ["files", "ファイル", ""]].map(([kind, a, b]) => <Item key={kind} a={a} b={b} onClick={() => { setSheet(null); go({ p: "read", kind, x: s.x }); }} />)}
-        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a="スレッド" b={`${threads.length} 件`} onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="コンテキスト・利用枠・モデル" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-agent:設定を開く" className="block"><Item a="会話の設定" b={phoneAgent} onClick={() => setSheet("agent")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
+        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a={threadUnknown && !threads.length ? "スレッド" : `スレッド (${threads.length} 件)`} b="" onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="コンテキスト・利用枠・モデル" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-agent:設定を開く" className="block"><Item a="会話の設定" b={phoneAgent} onClick={() => setSheet("agent")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
       </PSheet>}
       {sheet === "agent" && <PSheet onClose={closeSheet} title="会話の設定" bare>
         <ConversationTitleDemo title={s.x.title.replace(/^(会話|スレッド): /, "")} titleDemo={phoneTitleDemo} />
@@ -5952,7 +5976,7 @@ function Phone() {
           onSave={(value) => { setPhoneAgents((old) => ({ ...old, [phoneAgentKey]: [...phoneAgentChanges, value] })); }} />
       </PSheet>}
       {sheet === "threads" && <PSheet onClose={closeSheet} title="スレッド">
-        <div className="-mx-4"><ThreadList phone items={threads.length ? TH_DEMO : []} /></div>
+        <div className="-mx-4">{threadUnknown && !threads.length ? <p className="px-4 py-2 text-[13px] text-wait">スレッドを読み込めませんでした</p> : <ThreadList phone items={threads} />}</div>
       </PSheet>}
       {sheet === "close" && <PSheet onClose={closeSheet} title="会話を閉じますか?" closeLabel="やめる">
         <div data-sketch-change="close-ask:残っているものだけを並べる">
@@ -5965,7 +5989,7 @@ function Phone() {
       {sheet === "stock" && <PSheet onClose={closeSheet} title={`ストック ${stock.length} 件 · 送り先: ${s.x?.title || "会話"}`}>
         {stock.length ? stock.map((x) => <div key={x.id} className="py-1 border-b border-line text-[14px] flex items-center gap-1"><div className="flex-1 min-w-0"><p className="text-[12px] text-muted truncate">&gt; {quoteOf(x)}</p><p className="truncate"><span className="font-bold mr-2">{x.kind}</span>{x.text}</p></div>
           <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>編集</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("削除しました"); }}>削除</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
-        {(() => { const send = (kinds, label) => { const out = stock.filter((x) => kinds.includes(x.kind)); if (!out.length) return say(`送る${label}がありません`); setThreads((t) => [...t, ...out.filter((x) => x.kind === "質問")]); setStock((x) => x.filter((y) => !kinds.includes(y.kind))); setSheet(null); say(`${out.length} 件を送りました。質問はスレッドで答えが返ります`); }; return (
+        {(() => { const send = (kinds, label) => { const out = stock.filter((x) => kinds.includes(x.kind)); if (!out.length) return say(`送る${label}がありません`); setThreads((t) => [...t, ...out.filter((x) => x.kind === "質問").map((x, n) => ({ id: "sent-" + Date.now() + "-" + n, st: "working", unread: false, title: (x.text || "無題").split("\n")[0], quote: typeof x.quote === "string" ? x.quote : "", ans: null, at: "いま" }))]); setStock((x) => x.filter((y) => !kinds.includes(y.kind))); setSheet(null); say(`${out.length} 件を送りました。質問はスレッドで答えが返ります`); }; return (
           <div className="mt-3 flex gap-2"><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["質問"], "質問")}>質問だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["指示"], "指示")}>指示だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => send(["質問", "指示"], "もの")}>全部送る</button></div>); })()}
       </PSheet>}
       {(sheet === "質問" || sheet === "指示" || sheet === "reject") && <PSheet onClose={closeSheet} title={sheet === "reject" ? "差し戻す指摘" : `${sheet}を書く`}>
@@ -6042,7 +6066,7 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
-  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする", "US-029, 081"],
+  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする、入力欄の上のスレッドの帯 (押すとスレッドの一覧)。帯の状態は phone-chat--band-unread / phone-chat--band-closed / phone-chat--band-unknown / phone-chat--band-typing / phone-chat--threads-error / phone-chat--band-empty", "US-029, 081"],
   ["スマホ", "改善案", "一覧の上の「改善案 n 件」から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -6142,7 +6166,24 @@ const RECAP = {
   next: ["回答を受けて、引き当てを戻す処理を設計する"],
   at: "13:42",
 };
-const phone = (stack, extra) => ({ page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search"].includes(stack[0]?.p) ? 1 : 0), ...extra });
+/* スレッドの一覧の見本。スマホの会話の帯と一覧・この会話のシートの件数を揃えるため、進行中 3 件と終了 1 件を使う */
+const TH_DEMO = [
+  { id: "t1", st: "waiting", unread: true, title: "在庫が足りないときの応答は?", quote: "在庫が足りないときは、予約を作らずにエラーを返します。", ans: "409 と 422 のどちらを返すかを選んでください。", at: "2分前" },
+  { id: "t2", st: "working", title: "定期処理の負荷は問題ない?", quote: "A (推奨): 1 分ごとの定期処理で戻す", ans: "定期処理の間隔を 1 分にした場合の負荷を調べます。", at: "12秒前" },
+  { id: "t3", st: "idle", unread: true, title: "引き当ての期限 30 分の根拠は?", quote: "引き当ての期限は 30 分とし、過ぎたら自動で戻します。", ans: "決済の画面の有効期限に合わせました。決済が 30 分で切れるため、それより長く在庫を押さえても使われません。", at: "12分前" },
+  { id: "t4", st: "failed", title: "トランザクションを分けたらどうなる?", quote: "在庫の引き当ては、予約の作成と同じトランザクションで行います。", ans: null, at: "25分前" },
+  { id: "t5", st: "closed", title: "取り消しの期限を店舗ごとに変えられるようにしたときの、既存の予約の扱いと移行の手順は?", quote: "開始の 24 時間前までとします。", ans: "既存の予約は作った時点の期限のまま扱います。", at: "1時間前" },
+  { id: "t6", st: "closed", title: "認証は既存のセッションで足りる?", quote: "認証は既存のセッションをそのまま使います。", ans: "足ります。", at: "3時間前" },
+];
+const PHONE_THREADS = [TH_DEMO[0], TH_DEMO[1], TH_DEMO[2], TH_DEMO[5]];
+const PHONE_THREADS_UNREAD = [{ ...TH_DEMO[0], st: "idle" }, TH_DEMO[1], TH_DEMO[2], TH_DEMO[5]];
+const PHONE_THREADS_CLOSED = [TH_DEMO[5]];
+const phone = (stack, extra) => {
+  const last = stack[stack.length - 1];
+  const defaultThreads = last?.p === "chat" && last.x?.title === LIST[1].title && !("phone.threads" in (extra?.keep || {})) && !("phone.threads" in (extra?.once || {}));
+  const base = { page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search"].includes(stack[0]?.p) ? 1 : 0), ...extra };
+  return defaultThreads ? { ...base, keep: { ...(extra?.keep || {}), "phone.threads": PHONE_THREADS } } : base;
+};
 const STOCK_DEMO = [
   { id: 1, kind: "指示", text: "期限は設定値から読むようにして", quote: [CONV[at("limit")].t], key: "conv-shop-api--0--0-", line: at("limit"), line2: at("limit"), ckey: "shop-api--0-conv-", at: at("limit") + 1 },
   { id: 2, kind: "質問", text: "定期処理の負荷は問題ない?", quote: [CONV[at("q1") + 1].t], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-", at: at("q1") + 2 },
@@ -6410,7 +6451,13 @@ const SKETCH_VIEWS = {
   "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "stock" } }),
   /* ストックの質問を書くシートに、画像を添えた状態 */
   "phone-chat--stock-image": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "質問", "phone.sel": "p1", "phone.note": "この画面のエラーはどう直す?", "phone.stock-image": true } }),
-  "phone-chat--threads": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [{ id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "threads" } }),
+  "phone-chat--threads": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "threads" } }),
+  "phone-chat--band-unread": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": PHONE_THREADS_UNREAD } }),
+  "phone-chat--band-closed": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": PHONE_THREADS_CLOSED } }),
+  "phone-chat--band-unknown": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] }, once: { "phone.threadUnknown": true } }),
+  "phone-chat--threads-error": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] }, once: { "phone.threadUnknown": true, "phone.sheet": "threads" } }),
+  "phone-chat--band-typing": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "409 に揃えて。" }, once: { "phone.focused": true } }),
+  "phone-chat--band-empty": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] } }),
   "phone-chat--close": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "close" } }),
   "phone-chat-working": phone([{ p: "chat", x: LIST[6] }], { keep: { "phone.queue": ["BOM 付きのときも確かめて"] } }),
   "phone-chat-working--draft": phone([{ p: "chat", x: LIST[6] }], { keep: { "phone.queue": ["BOM 付きのときも確かめて"], "phone.draft": "Shift_JIS のファイルも試して" } }),
@@ -6802,14 +6849,6 @@ function MarkdownFoldSample({ issue, mobile, expanded }) {
   );
 }
 /* スレッドの一覧と表示 (features/stock-thread.md「スレッドの一覧」「スレッドの表示」、features/phone.md「スレッドの会話の操作の段」) */
-const TH_DEMO = [
-  { id: "t1", st: "waiting", unread: true, title: "在庫が足りないときの応答は?", quote: "在庫が足りないときは、予約を作らずにエラーを返します。", ans: "409 と 422 のどちらを返すかを選んでください。", at: "2分前" },
-  { id: "t2", st: "working", title: "定期処理の負荷は問題ない?", quote: "A (推奨): 1 分ごとの定期処理で戻す", ans: "定期処理の間隔を 1 分にした場合の負荷を調べます。", at: "12秒前" },
-  { id: "t3", st: "idle", unread: true, title: "引き当ての期限 30 分の根拠は?", quote: "引き当ての期限は 30 分とし、過ぎたら自動で戻します。", ans: "決済の画面の有効期限に合わせました。決済が 30 分で切れるため、それより長く在庫を押さえても使われません。", at: "12分前" },
-  { id: "t4", st: "failed", title: "トランザクションを分けたらどうなる?", quote: "在庫の引き当ては、予約の作成と同じトランザクションで行います。", ans: null, at: "25分前" },
-  { id: "t5", st: "closed", title: "取り消しの期限を店舗ごとに変えられるようにしたときの、既存の予約の扱いと移行の手順は?", quote: "開始の 24 時間前までとします。", ans: "既存の予約は作った時点の期限のまま扱います。", at: "1時間前" },
-  { id: "t6", st: "closed", title: "認証は既存のセッションで足りる?", quote: "認証は既存のセッションをそのまま使います。", ans: "足ります。", at: "3時間前" },
-];
 const TH_ST = {
   waiting: { w: "判断待ち", c: "var(--wait)" }, working: { w: "作業中", c: "var(--doing)" }, idle: { w: "返事待ち", c: "var(--accent)" },
   stopped: { w: "止まった", c: "var(--muted)" }, failed: { w: "失敗", c: "var(--wait)" }, limited: { w: "利用枠切れ", c: "var(--wait)" }, closed: { w: "終了", c: "var(--done)" },
