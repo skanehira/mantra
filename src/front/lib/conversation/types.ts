@@ -8,6 +8,7 @@ import type {
   ConversationDraft,
   ConversationDraftRequest,
   ConversationMessage,
+  BackgroundCommandOutput,
   BackgroundWaitView,
   ConversationQueueItem,
   RelatedConversation,
@@ -122,6 +123,8 @@ export type ConversationApi = {
     decision: "allow" | "deny",
   ): Promise<unknown>;
   stop(this: void, id: string): Promise<unknown>;
+  stopBackgroundTask(this: void, id: string, taskId: string): Promise<{ stopped: true }>;
+  backgroundTaskOutput(this: void, id: string, taskId: string): Promise<BackgroundCommandOutput>;
   resume(this: void, id: string): Promise<unknown>;
   editQueue(this: void, id: string, itemId: string, content: DraftContent): Promise<unknown>;
   deleteQueue(this: void, id: string, itemId: string): Promise<void>;

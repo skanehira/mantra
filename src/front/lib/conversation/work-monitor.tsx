@@ -12,6 +12,7 @@ import {
 } from "../../components/timeline-pane";
 import { WorkingLine, fullMotion, type MotionPreference } from "../../components/working-line";
 import { WaitingLine } from "../../components/waiting-line";
+import { firstKeys } from "../../buffer/hints";
 import { turnProgress } from "../../../shared/activity/last-action";
 import { progressResponseSchema, type ProgressResponse } from "../../../shared/progress/schema";
 import type { ServerMessage } from "../../../shared/ws";
@@ -325,6 +326,10 @@ export function WaitingActivity({
   session: ConversationSession;
 }) {
   const { data } = useSyncExternalStore(session.subscribe, session.snapshot);
+  const bindings = useSyncExternalStore(
+    session.controller.subscribe,
+    session.controller.bindingSnapshot,
+  );
   const wait = data?.backgroundWait;
   if (data?.conversation.runState !== "idle" || !wait) return null;
   return (
@@ -332,7 +337,12 @@ export function WaitingActivity({
       className="shrink-0 border-t border-line px-4 py-2 text-[13px] text-muted"
       aria-label="裏の作業を待っている状況"
     >
-      <WaitingLine tasks={wait.tasks} now={monitor.now} schedule={monitor.schedule} />
+      <WaitingLine
+        tasks={wait.tasks}
+        now={monitor.now}
+        schedule={monitor.schedule}
+        commandKey={firstKeys(bindings, "normal", "command.list")}
+      />
     </div>
   );
 }

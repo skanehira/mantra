@@ -10,9 +10,12 @@ export const isThreadRight = (view: RightView) =>
   view.view === "thread" || view.view === "stock-thread";
 export const isSubagentRight = (view: RightView) =>
   view.view === "subagents" || view.view === "subagent";
+export const isCommandRight = (view: RightView) =>
+  view.view === "commands" || view.view === "command";
 const isFileTree = (view: RightView) =>
   view.view === "file-tree" || view.view === projectFileTreeView;
-const followsConversation = (view: RightView) => isThreadRight(view) || isSubagentRight(view);
+const followsConversation = (view: RightView) =>
+  isThreadRight(view) || isSubagentRight(view) || isCommandRight(view);
 export const isTimelineView = (view: string): view is "timeline" | "timeline-task" =>
   view === "timeline" || view === "timeline-task";
 const transient = (view: RightView) =>

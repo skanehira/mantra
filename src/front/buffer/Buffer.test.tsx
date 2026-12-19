@@ -377,6 +377,94 @@ describe("ツールの行", () => {
   });
 });
 
+describe("出力の行の選択の地", () => {
+  const outputLine: LineInfo = {
+    kind: "output",
+    text: "赤 暗",
+    ansi: [
+      { from: 0, to: 1, style: "color: rgb(165, 31, 64);" },
+      { from: 2, to: 3, style: "color: rgb(255, 255, 255); background-color: rgb(26, 29, 36);" },
+    ],
+  };
+
+  function accentSelectionSelectors(editor: HTMLElement): string[] {
+    const selectors = new Set<string>();
+    for (const style of document.querySelectorAll("style")) {
+      const sheet = style.sheet;
+      if (sheet === null) continue;
+      for (const rule of Array.from(sheet.cssRules)) {
+        const styleRule = rule as CSSStyleRule;
+        if (
+          typeof styleRule.selectorText !== "string" ||
+          !styleRule.selectorText.includes("::selection") ||
+          !styleRule.style?.getPropertyValue("background-color").includes("var(--color-accent) 15%")
+        )
+          continue;
+        const prefix = styleRule.selectorText.match(/^\.[^\s:]+/)?.[0];
+        if (prefix !== undefined && editor.classList.contains(prefix.slice(1)))
+          selectors.add(styleRule.selectorText);
+      }
+    }
+    return [...selectors];
+  }
+
+  function visualSelectionColor(line: LineInfo): string {
+    let handle: BufferHandle | null = null;
+    const { container } = render(
+      <Buffer side="main" lines={[text("前"), line]} onReady={(value) => (handle = value)} />,
+    );
+    const editor = container.querySelector<HTMLElement>(".cm-editor")!;
+    const view = EditorView.findFromDOM(editor)!;
+    view.focus();
+    handle!.jumpTo(1, { column: 0 });
+    fireEvent.keyDown(view.contentDOM, { key: "v" });
+    fireEvent.keyDown(view.contentDOM, { key: "l" });
+    const mark = view.contentDOM.querySelector<HTMLElement>(".cm-buffer-visual-selection")!;
+    return getComputedStyle(mark).backgroundColor;
+  }
+
+  it("v で選んだ選択の地は、出力の行では accent 15% の半透明で、発言の行では選択の色のままになる", () => {
+    expect(visualSelectionColor(outputLine)).toBe(
+      "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+    );
+    expect(visualSelectionColor(text("本文"))).toBe("var(--color-sel)");
+  });
+
+  it("出力の行を含むバッファの選択レイヤーの地は accent 15% の半透明になる", () => {
+    const { container } = render(<Buffer side="main" lines={[outputLine]} onReady={() => {}} />);
+    const editor = container.querySelector<HTMLElement>(".cm-editor")!;
+    const view = EditorView.findFromDOM(editor)!;
+    const layer = view.scrollDOM.querySelector(".cm-selectionLayer")!;
+    const background = document.createElement("div");
+    background.className = "cm-selectionBackground";
+    layer.append(background);
+
+    expect(getComputedStyle(background).backgroundColor).toBe(
+      "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+    );
+  });
+
+  it("通常選択の accent 15% は背景色を持つ出力の断片にだけ掛かり、視覚選択のあいだは掛からない", () => {
+    const { container } = render(<Buffer side="main" lines={[outputLine]} onReady={() => {}} />);
+    const editor = container.querySelector<HTMLElement>(".cm-editor")!;
+    const view = EditorView.findFromDOM(editor)!;
+    const line = view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-kind-output")!;
+    const spans = [...line.querySelectorAll<HTMLElement>("span")];
+    const colorOnly = spans.find((span) => span.style.backgroundColor === "")!;
+    const backed = spans.find((span) => span.style.backgroundColor !== "")!;
+    const targets = accentSelectionSelectors(editor).map((selector) =>
+      selector.replace(/\s*::selection$/, ""),
+    );
+
+    expect(targets.length).toBeGreaterThan(0);
+    expect(targets.filter((selector) => backed.matches(selector))).toEqual(targets);
+    expect(targets.filter((selector) => colorOnly.matches(selector))).toEqual([]);
+    expect(targets.filter((selector) => line.matches(selector))).toEqual([]);
+    view.scrollDOM.classList.add("cm-buffer-visual-char");
+    expect(targets.filter((selector) => backed.matches(selector))).toEqual([]);
+  });
+});
+
 describe("発言の帯と札", () => {
   it("追記で発言が続いても、前の最終行から作り直されて途切れない", async () => {
     const { handle, view } = mount({

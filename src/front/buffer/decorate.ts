@@ -372,6 +372,16 @@ export function buildDecorations(
 
     ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
 
+    if (line.kind === "output" && line.ansi)
+      for (const span of line.ansi)
+        if (span.to > span.from)
+          ranges.push(
+            Decoration.mark({ attributes: { style: span.style } }).range(
+              docLine.from + span.from,
+              docLine.from + Math.min(docLine.length, span.to),
+            ),
+          );
+
     if (line.kind === "tool" && line.text.startsWith(TOOL_RESULT_HEAD)) {
       const elbow = docLine.from + TOOL_RESULT_HEAD.length - 1;
       ranges.push(Decoration.mark({ class: TOOL_ELBOW }).range(elbow, elbow + 1));

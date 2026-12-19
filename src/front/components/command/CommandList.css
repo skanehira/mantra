@@ -1,0 +1,129 @@
+div:has(> h2 > .command-title) {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content);
+}
+
+.command-title {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(8rem, 1fr);
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.command-subject {
+  border-left: 1px solid var(--color-line);
+  padding-left: 12px;
+  font-size: 13px;
+}
+
+.command-grid {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 92px;
+  gap: 12px;
+  align-items: center;
+  min-height: 34px;
+  white-space: nowrap;
+}
+
+.command-columns {
+  min-height: 28px;
+}
+
+.command-status {
+  gap: 6px;
+}
+
+.command-name {
+  font-size: 14px;
+  font-weight: 500;
+  font-family: var(--font-mono);
+}
+
+.command-grid time {
+  font-size: 12px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+[role="option"]:has(.command-grid) {
+  border-radius: 0;
+}
+
+@container (width < 31rem) {
+  div:has(> h2 > .command-title) {
+    min-height: 60px;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .command-title {
+    grid-template-columns: max-content 1fr;
+    gap: 2px 8px;
+  }
+
+  .command-subject {
+    grid-column: 1 / -1;
+    border: none;
+    padding: 0;
+    font-size: 12px;
+  }
+
+  .command-columns {
+    display: none;
+  }
+
+  .command-grid {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding-block: 6px 7px;
+    font-size: 12px;
+    line-height: 21px;
+  }
+
+  .command-name {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .command-status {
+    grid-area: 2 / 1;
+  }
+
+  .command-grid time::before {
+    content: "開始 ";
+  }
+
+  [role="option"]:has(.command-grid) {
+    border-bottom: 1px solid var(--color-line);
+  }
+}
+
+@container (width < 21rem) {
+  div:has(> h2 > .command-title) {
+    gap: 4px;
+  }
+
+  .command-actions {
+    grid-auto-flow: row;
+    justify-items: end;
+  }
+
+  .command-actions button {
+    max-width: 100%;
+    padding-inline: 2px;
+  }
+
+  .command-grid {
+    grid-template-columns: 68px minmax(0, 1fr) auto;
+    column-gap: 4px;
+  }
+
+  .command-status {
+    gap: 4px;
+  }
+
+  .command-grid time::before {
+    content: none;
+  }
+}

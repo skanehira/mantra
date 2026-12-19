@@ -901,6 +901,39 @@
           }
         }
       ]
+    },
+    {
+      "match": "^裏でテストを流して$",
+      "after_background": [
+        {
+          "text": "コマンドを止めたので続きを進めます。"
+        },
+        {
+          "end": "success"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "Bash",
+          "tool_use_id": "e2e-bg-1",
+          "input": {
+            "command": "vp run test -- --watch"
+          },
+          "result": "バックグラウンドで実行中"
+        },
+        {
+          "background": "e2e-cmd",
+          "tool_use_id": "e2e-bg-1",
+          "description": "テストの監視",
+          "output": "Running tests...\n\u001b[32m✓ テストが通りました\u001b[0m\n待機中\n"
+        },
+        {
+          "text": "テストを裏で流しています。終わりを待ちます。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     }
   ],
   "commands": [

@@ -41,6 +41,21 @@ describe("右のウィンドウ", () => {
     right.navigate("conversation", "c2");
     expect(right.state()).toEqual({ current: null, stack: [] });
   });
+  it("コマンドの一覧と表示も、同じ会話のファイルへ移っても保ち、別の会話へ移ると閉じて積んだ順からも外す", () => {
+    const list = { view: "commands", target: "c1", parent: "c1" };
+    const shown = { view: "command", target: "c1/task", parent: "c1" };
+    const right = new RightWindow();
+    right.open({ view: "toc", target: "c1" });
+    right.open(list);
+    right.open(shown);
+    right.navigate("file", "c1");
+    expect(right.state()).toEqual({
+      current: shown,
+      stack: [{ view: "toc", target: "c1" }, list],
+    });
+    right.navigate("conversation", "c2");
+    expect(right.state()).toEqual({ current: null, stack: [] });
+  });
   it("（US-066）ファイルツリーを開いたままプロジェクトの画面へ移ると、ツリーが閉じる", () => {
     const right = new RightWindow();
     right.open({ view: "file-tree", target: "c1" });

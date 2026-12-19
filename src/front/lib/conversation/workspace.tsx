@@ -35,6 +35,7 @@ import type { InboxStore } from "../inbox-store";
 import { MonitorPane, WaitingActivity, WorkMonitor, type WorkMonitorOptions } from "./work-monitor";
 import { timelineActions } from "../work-actions";
 import { createSubagentWorkspace } from "../subagent/workspace";
+import { createCommandWorkspace } from "../commands/workspace";
 
 export function createConversationWorkspace(
   api: ConversationApi,
@@ -186,17 +187,30 @@ export function createConversationWorkspace(
       sidePath: () => sideFilePath?.(),
       ...(progress?.motion === undefined ? {} : { motion: progress.motion }),
     });
+  const mainConversationSession = () => {
+    const route = parseRoute(controller.options.url ?? "/");
+    if (!currentSession || !active.has(currentSession) || !route.id) return undefined;
+    const shown = route.kind === "conversation" && !route.view && currentSession.id === route.id;
+    return shown ? { session: currentSession, parent: route.id } : undefined;
+  };
   const subagents = createSubagentWorkspace({
     controller,
     now: () => env.now(),
     session: (id) => sessions.get(id) ?? stock?.threadSession(id),
-    mainSession: () => {
-      const route = parseRoute(controller.options.url ?? "/");
-      if (!currentSession || !active.has(currentSession) || !route.id) return undefined;
-      const shown = route.kind === "conversation" && !route.view && currentSession.id === route.id;
-      return shown ? { session: currentSession, parent: route.id } : undefined;
-    },
+    mainSession: mainConversationSession,
     follow: (session) => (active.has(session) ? () => {} : subscribe(session)),
+  });
+  const commands = createCommandWorkspace({
+    controller,
+    now: () => env.now(),
+    schedule: (fn, ms) => env.schedule(fn, ms),
+    session: (id) => sessions.get(id) ?? stock?.threadSession(id),
+    mainSession: mainConversationSession,
+    follow: (session) => (active.has(session) ? () => {} : subscribe(session)),
+    api: {
+      stopBackgroundTask: (id, taskId) => api.stopBackgroundTask(id, taskId),
+      backgroundTaskOutput: (id, taskId) => api.backgroundTaskOutput(id, taskId),
+    },
   });
   const lifecycle =
     lifecycleOptions &&
@@ -555,6 +569,8 @@ export function createConversationWorkspace(
       if (stockPanel) return stockPanel;
       const subagentPanel = subagents.right(view);
       if (subagentPanel) return subagentPanel;
+      const commandPanel = commands.right(view);
+      if (commandPanel) return commandPanel;
       if (view.view === "file-tree" || view.view === projectFileTreeView)
         return files?.tree(view) ?? null;
       if (isTimelineView(view.view)) {
@@ -631,6 +647,7 @@ export function createConversationWorkspace(
       const stopFiles = files?.start();
       const stopStock = stock?.start();
       const stopSubagents = subagents.start();
+      const stopCommands = commands.start();
       routing.start();
       return () => {
         unregister();
@@ -645,6 +662,7 @@ export function createConversationWorkspace(
         stopFiles?.();
         stopStock?.();
         stopSubagents();
+        stopCommands();
         routing.stop();
       };
     },

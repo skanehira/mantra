@@ -280,6 +280,12 @@ function createBufferTheme(side: BufferSide): Extension {
       whiteSpace: "pre",
     },
     [`.cm-line.${KIND_CLASS}queued`]: { color: "var(--color-muted)" },
+    [`.cm-line.${KIND_CLASS}output`]: {
+      fontFamily: "var(--font-mono)",
+      fontSize: "13px",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "anywhere",
+    },
     [".cm-working"]: {
       color: "var(--color-doing)",
       fontVariantNumeric: "tabular-nums",
@@ -345,6 +351,23 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     ".cm-activeLine": { backgroundColor: "transparent" },
     [activeLine]: { backgroundColor: "var(--color-raised)" },
+    [`${activeLine}.${KIND_CLASS}output`]: {
+      backgroundColor: "color-mix(in srgb, var(--color-ink) 6%, transparent)",
+    },
+    [`&:has(.cm-line.${KIND_CLASS}output) .cm-selectionLayer .cm-selectionBackground`]: {
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent) !important",
+    },
+    [`&:has(.cm-line.${KIND_CLASS}output):not(:has(.cm-scroller.${VISUAL_CHAR})) .cm-line.${KIND_CLASS}output span[style*='background-color']::selection`]:
+      {
+        backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent) !important",
+      },
+    [`&:has(.cm-line.${KIND_CLASS}output):not(:has(.cm-scroller.${VISUAL_CHAR})) .cm-line.${KIND_CLASS}output span[style*='background-color'] ::selection`]:
+      {
+        backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent) !important",
+      },
+    [`.cm-line.${KIND_CLASS}output .cm-searchMatch`]: {
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+    },
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
     [`${activeLine}.${BAND_YOU}`]: { backgroundColor: "var(--color-line)" },
@@ -432,6 +455,9 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.${VISUAL_CHAR} > .cm-selectionLayer`]: { display: "none" },
     [`.${VISUAL_SELECTION}`]: { backgroundColor: "var(--color-sel)" },
+    [`.cm-line.${KIND_CLASS}output .${VISUAL_SELECTION}`]: {
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+    },
     [`.${VISUAL_SELECTION} .cm-searchMatch`]: { backgroundColor: "transparent" },
     [`.${VISUAL_CHAR}:has(.${VISUAL_LINE_END_CURSOR}) > .cm-vimCursorLayer .cm-cursor-primary`]: {
       visibility: "hidden",
