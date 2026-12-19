@@ -85,3 +85,53 @@ it("丸め前の左端が同じ矩形を行ごとの絵文字補正で照合す�
   expect(isStale(saved, "abWXYZ\nab😀cd\nabKLM")).toBe(false);
   expect(isStale(saved, "abWXYZ\nab😁cd\nabKLM")).toBe(true);
 });
+
+it("折りたたみのタグと補った「詳細」は切り出しから除いて比べる", () => {
+  const content = ["前", "<details>", "<summary>結果</summary>", "中身", "</details>", "後"].join(
+    "\n",
+  );
+  const saved = {
+    kind: "file" as const,
+    path: "a.md",
+    mode: "line" as const,
+    text: "前\n結果\n中身\n後",
+    start: { line: 1, col: 0 },
+    end: { line: 6, col: 1 },
+  };
+  expect(isStale(saved, content)).toBe(false);
+  expect(isStale({ ...saved, text: "前\n結果\n別\n後" }, content)).toBe(true);
+  const lines = ["<details>", "中身", "</details>"];
+  const charQuote = {
+    kind: "file" as const,
+    path: "a.md",
+    mode: "char" as const,
+    text: "中身",
+    start: { line: 1, col: 0 },
+    end: { line: 3, col: 10 },
+  };
+  expect(isStale(charQuote, lines.join("\n"))).toBe(false);
+  const blockQuote = {
+    kind: "file" as const,
+    path: "a.md",
+    mode: "block" as const,
+    text: "中身",
+    start: { line: 1, col: 0 },
+    end: { line: 3, col: 10 },
+  };
+  expect(isStale(blockQuote, lines.join("\n"))).toBe(false);
+});
+
+it("Markdown 以外のファイルの引用では折りたたみのタグを除かずに比べる", () => {
+  const content = ["<details>", "中身", "</details>"].join("\n");
+  const saved = {
+    kind: "file" as const,
+    path: "a.html",
+    mode: "line" as const,
+    text: "<details>\n中身\n</details>",
+    start: { line: 1, col: 0 },
+    end: { line: 3, col: 10 },
+  };
+  expect(isStale(saved, content)).toBe(false);
+  expect(isStale({ ...saved, text: "中身" }, content)).toBe(true);
+  expect(isStale({ ...saved, path: "a.md", text: "中身" }, content)).toBe(false);
+});

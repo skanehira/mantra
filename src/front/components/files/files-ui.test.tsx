@@ -1258,29 +1258,35 @@ test("x で開くのが 404 のほかの理由で失敗すると、その文を�
   }
 });
 
-test("（US-077）Markdownは整えた表示で開き、記号は選択がかかる行にだけ出る", async () => {
+test("（US-077）Markdownは整えた表示で開き、選択しても整えた表示のまま選択色を付ける", async () => {
   const app = mount({}, "/conversations/c1/file?path=README.md&line=3");
   try {
     const file = await buffer(/README.md.*読み取り専用/, "**bold**");
-    const rawLines = () =>
-      Array.from(file.contentDOM.querySelectorAll(".cm-md-raw"), (line) => line.textContent);
     expect(caret(file)).toMatchObject({ line: 3 });
     await waitFor(() => expect(file.contentDOM.querySelector("h1")?.textContent).toBe("Intro"));
     expect({
       heading: file.contentDOM.querySelector("h1")?.textContent,
       paragraph: file.contentDOM.querySelector("p")?.textContent?.trim(),
       strong: file.contentDOM.querySelector("strong")?.textContent,
-    }).toEqual({ heading: "Intro", paragraph: "A bold word.", strong: "bold" });
+    }).toEqual({ heading: "Intro", paragraph: "A **bold** word.", strong: "bold" });
     select(file, "# Intro");
-    key(file, "v");
-    await waitFor(() => expect(rawLines()).toEqual(["# Intro"]));
-    expect(file.contentDOM.querySelector("h1")).toBeNull();
+    key(file, "V");
+    await waitFor(() =>
+      expect(
+        Array.from(file.contentDOM.querySelectorAll(".md-selected"), (node) => node.textContent),
+      ).toEqual(["Intro"]),
+    );
+    expect(file.contentDOM.querySelector(".cm-md-raw")).toBeNull();
+    expect(file.contentDOM.querySelector("h1")?.textContent).toBe("Intro");
     expect(
       Array.from(file.contentDOM.querySelectorAll("img[src]"), (image) => [
         image.getAttribute("src"),
         image.getAttribute("referrerpolicy"),
       ]),
     ).toEqual([["https://fixture.test/p.png", "no-referrer"]]);
+    key(file, "Escape");
+    await waitFor(() => expect(file.contentDOM.querySelectorAll(".md-selected")).toHaveLength(0));
+    expect(file.contentDOM.querySelector("strong")?.textContent).toBe("bold");
   } finally {
     app.close();
   }
@@ -1783,7 +1789,7 @@ test.each(["通知", "再接続"])(
   },
 );
 
-test("自動リンクは選択がかかる行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
+test("自動リンクは山括弧を隠し、PC のインラインと参照のリンクは原文のままリンク色で表示する", async () => {
   const content = [
     "# Links",
     "<https://fixture.test/docs>",
@@ -1805,16 +1811,27 @@ test("自動リンクは選択がかかる行以外で山括弧を隠し、イ�
     const file = await buffer(/README.md.*読み取り専用/, "<https://fixture.test/docs>");
     const links = () =>
       Array.from(file.contentDOM.querySelectorAll("[role='link']"), (link) => link.textContent);
-    expect(links()).toEqual(["https://fixture.test/docs", "読む", "参照リンク"]);
+    expect(links()).toEqual(["https://fixture.test/docs"]);
     expect(file.contentDOM.textContent).toContain("help@fixture.test");
+    expect(
+      Array.from(file.contentDOM.querySelectorAll(".md-link-raw"), (link) => link.textContent),
+    ).toEqual(["[読む](https://fixture.test/reference)", "[参照リンク][docs]"]);
+    const raw = file.contentDOM.querySelectorAll<HTMLElement>(".md-link-raw");
+    expect(raw[0]!.classList.contains("underline")).toBe(false);
+    expect(
+      file.contentDOM
+        .querySelector<HTMLElement>('[data-md-link="https://fixture.test/docs"]')
+        ?.classList.contains("underline"),
+    ).toBe(true);
     select(file, "<https://fixture.test/docs>");
-    key(file, "v");
+    key(file, "V");
     expect(caret(file).line).toBe(2);
     await waitFor(() =>
-      expect(file.contentDOM.querySelector(".cm-md-raw")?.textContent).toBe(
-        "<https://fixture.test/docs>",
-      ),
+      expect(
+        Array.from(file.contentDOM.querySelectorAll(".md-selected"), (node) => node.textContent),
+      ).toEqual(["https://fixture.test/docs"]),
     );
+    expect(file.contentDOM.querySelector(".cm-md-raw")).toBeNull();
     key(file, "Escape");
     select(file, "# Links");
     expect(caret(file).line).toBe(1);
@@ -1823,13 +1840,18 @@ test("自動リンクは選択がかかる行以外で山括弧を隠し、イ�
         file.contentDOM.querySelectorAll<HTMLElement>(`[data-source-line="${line}"]`),
         (span) => span.textContent ?? "",
       ).join("");
-    expect([lineText(1), lineText(2)]).toEqual(["https://fixture.test/docs", "help@fixture.test"]);
+    expect([lineText(1), lineText(2), lineText(3), lineText(4)]).toEqual([
+      "https://fixture.test/docs",
+      "help@fixture.test",
+      "[読む](https://fixture.test/reference)",
+      "[参照リンク][docs]",
+    ]);
   } finally {
     app.close();
   }
 });
 
-test("裸のGFMリンクにもリンク色が付き通常のリンクと同じように見える", async () => {
+test("PC の Markdown のリンクは原文のまま下線を引かず、裸のURLには下線とリンク色を付ける", async () => {
   const content = "# Links\nhttps://fixture.test/docs\n[読む](https://fixture.test/reference)";
   const app = mount(
     {
@@ -1841,9 +1863,20 @@ test("裸のGFMリンクにもリンク色が付き通常のリンクと同じ�
   );
   try {
     const file = await buffer(/README.md.*読み取り専用/, "https://fixture.test/docs");
-    const highlighted = () =>
-      Array.from(file.contentDOM.querySelectorAll(".cm-file-link"), (el) => el.textContent);
-    expect(highlighted()).toEqual(["https://fixture.test/docs", "読む"]);
+    expect(
+      Array.from(file.contentDOM.querySelectorAll(".md-link-raw"), (el) => el.textContent),
+    ).toEqual(["[読む](https://fixture.test/reference)"]);
+    expect(
+      Array.from(file.contentDOM.querySelectorAll(".cm-file-link"), (el) => el.textContent),
+    ).toEqual(["https://fixture.test/docs"]);
+    expect(
+      file.contentDOM
+        .querySelector<HTMLElement>('[data-md-link="https://fixture.test/docs"]')
+        ?.classList.contains("underline"),
+    ).toBe(true);
+    expect(file.contentDOM.querySelector(".md-link-raw")?.classList.contains("underline")).toBe(
+      false,
+    );
   } finally {
     app.close();
   }

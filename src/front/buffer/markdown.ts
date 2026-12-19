@@ -20,7 +20,7 @@ import { imageRun } from "./line";
 import { menuRun } from "./menu";
 import { vimCount } from "./keymap/apply-vim";
 import { eventKey } from "./keymap/notation";
-import { canPlaceCursor } from "./no-cursor";
+import { canPlaceCursorAt } from "./no-cursor";
 
 function messages(state: EditorState) {
   const { lines, content } = state.field(bufferField);
@@ -499,7 +499,8 @@ function nextRow(state: EditorState, line: number, direction: number) {
   const { lines } = state.field(bufferField);
   const { hidden } = state.field(foldField);
   let next = line + direction;
-  while (lines[next] && (hidden.has(next) || !canPlaceCursor(lines[next]))) next += direction;
+  while (lines[next] && (hidden.has(next) || !canPlaceCursorAt(state, lines, next)))
+    next += direction;
   return next;
 }
 
@@ -556,7 +557,10 @@ const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines
       }
       next = direction > 0 ? run.end : run.start - 1;
     }
-    while (lines[next] && (hidden.has(next) || (!vim.visualMode && !canPlaceCursor(lines[next]))))
+    while (
+      lines[next] &&
+      (hidden.has(next) || (!vim.visualMode && !canPlaceCursorAt(view.state, lines, next)))
+    )
       next += direction;
     if (!lines[next]) break;
     const destination = vim.visualMode ? null : (menuRun(lines, next) ?? imageRun(lines, next));

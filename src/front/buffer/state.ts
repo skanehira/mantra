@@ -1,5 +1,6 @@
 import type { vimState } from "@replit/codemirror-vim";
 import {
+  blockedLines,
   changeFolds,
   revealReply,
   confirmReply,
@@ -329,7 +330,8 @@ export function bufferCursorFilter(
     }
   }
   const current = lines[line];
-  if (current === undefined || canPlaceCursor(current)) {
+  const blocked = blockedLines(tr.state);
+  if (current === undefined || (canPlaceCursor(current) && !blocked.has(line))) {
     const leaving = tr.startState.selection.ranges.some((range) => !range.empty);
     if (!tr.selection || (vim?.visualMode && !leaving)) return tr;
     const row = tr.newDoc.line(line + 1);
@@ -351,7 +353,7 @@ export function bufferCursorFilter(
     ];
   }
   const previous = tr.startState.doc.lineAt(tr.startState.selection.main.head).number - 1;
-  const resolved = placeCursor(lines, previous, line);
+  const resolved = placeCursor(lines, previous, line, blocked);
   const row = tr.newDoc.line(resolved + 1);
   const concealed = lineConcealed(tr.state, resolved);
   const cursor = concealed.length ? stopAt(visibleStops(row.text, concealed), 0) : 0;

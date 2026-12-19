@@ -18,6 +18,7 @@ export type ImageWidth = (image: SyntaxNode) => number | null;
 export type TableImageSource = { src: string; alt: string };
 export type TableMeasure = {
   width: TextWidth;
+  linkMode?: "raw" | "label";
   image?: TableImageSize;
   resolveImage?: (
     image: SyntaxNode,
@@ -251,23 +252,30 @@ function shownSegments(
   offset: number,
   font: Font,
   imageWidth: ImageWidth,
+  baseFont: Font = font,
 ): Segment[] {
   const segments: Segment[] = [];
   let cursor = node.name === "Escape" ? node.from + 1 : node.from;
-  const labelEnd = node.name === "Link" ? node.getChildren("LinkMark")[1]?.from : undefined;
   const text = (to: number) => {
     if (cursor < to) segments.push({ text: doc.sliceString(cursor + offset, to + offset), font });
   };
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
     text(child.from);
-    if (child.from === labelEnd) return segments;
     cursor = child.to;
-    if (SKIPPED.has(child.name)) continue;
-    if (
-      child.name === "HTMLTag" &&
-      isCellBreak(child, doc.sliceString(child.from + offset, child.to + offset))
-    ) {
-      segments.push("break");
+    if (child.name === "EmphasisMark" || child.name === "StrikethroughMark") {
+      if (child.from < child.to)
+        segments.push({
+          text: doc.sliceString(child.from + offset, child.to + offset),
+          font: baseFont,
+        });
+      continue;
+    }
+    if (child.name === "CodeMark" || child.name === "CodeInfo") continue;
+    if (child.name === "LinkMark" && node.name === "Autolink") continue;
+    if (child.name === "HTMLTag") {
+      if (isCellBreak(child, doc.sliceString(child.from + offset, child.to + offset))) {
+        segments.push("break");
+      }
       continue;
     }
     if (child.name === "Image") {
@@ -288,7 +296,7 @@ function shownSegments(
         : child.name === "InlineCode"
           ? { ...font, mono: true }
           : font;
-    segments.push(...shownSegments(doc, child, offset, inner, imageWidth));
+    segments.push(...shownSegments(doc, child, offset, inner, imageWidth, baseFont));
   }
   text(node.to);
   return segments;
@@ -632,6 +640,7 @@ function renderedCellParts(
   head: boolean,
   measure: TableMeasure | undefined,
 ): TableCellPart[] {
+  const rawMode = measure?.linkMode === "raw";
   const parts: TableCellPart[] = [];
   const slice = (from: number, to: number) => doc.sliceString(from + offset, to + offset);
   const resolveImage = measure?.resolveImage ?? defaultImageSource;
@@ -683,9 +692,11 @@ function renderedCellParts(
     current: SyntaxNode,
     font: { bold: boolean; mono: boolean },
     raw: boolean,
+    baseFont: { bold: boolean; mono: boolean },
   ): void => {
     let cursor = current.name === "Escape" ? current.from + 1 : current.from;
-    const labelEnd = current.name === "Link" ? current.getChildren("LinkMark")[1]?.from : undefined;
+    const labelEnd =
+      !rawMode && current.name === "Link" ? current.getChildren("LinkMark")[1]?.from : undefined;
     const text = (to: number) => {
       if (cursor < to) pushText(slice(cursor, to), font);
     };
@@ -693,7 +704,12 @@ function renderedCellParts(
       text(child.from);
       if (child.from === labelEnd) return;
       cursor = child.to;
-      if (SKIPPED.has(child.name)) continue;
+      if (rawMode && (child.name === "EmphasisMark" || child.name === "StrikethroughMark")) {
+        pushText(slice(child.from, child.to), baseFont);
+        continue;
+      }
+      if (rawMode && current.name === "Autolink" && child.name === "LinkMark") continue;
+      if (rawMode ? child.name === "CodeMark" : SKIPPED.has(child.name)) continue;
       if (child.name === "HTMLTag") {
         if (raw) pushText(slice(child.from, child.to), font);
         else handleTag(slice(child.from, child.to), font);
@@ -725,11 +741,12 @@ function renderedCellParts(
           : child.name === "InlineCode"
             ? { ...font, mono: true }
             : font;
-      walk(child, inner, raw || child.name === "InlineCode");
+      walk(child, inner, raw || child.name === "InlineCode", baseFont);
     }
     text(current.to);
   };
-  walk(node, { bold: head, mono: false }, false);
+  const baseFont = { bold: head, mono: false };
+  walk(node, baseFont, false, baseFont);
   return parts;
 }
 

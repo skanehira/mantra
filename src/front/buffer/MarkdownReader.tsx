@@ -198,8 +198,9 @@ export function MarkdownReader({
       body.failedCheck?.(url) === true,
     [body.failed, body.failedCheck],
   );
+  const linkMode = body.linkMode === "raw" ? "raw" : "label";
   const tableVersion = source.includes("|")
-    ? `${body.variant ?? "comment"}:${fontVersion}:${imageVersion}:${failureVersion}`
+    ? `${body.variant ?? "comment"}:${linkMode}:${fontVersion}:${imageVersion}:${failureVersion}`
     : "";
   const measureWidth = useMemo(() => measureDocumentWidth(document), []);
   const tableMeasure = useMemo<TableMeasure>(() => {
@@ -212,6 +213,7 @@ export function MarkdownReader({
     const base = body.base ?? null;
     return {
       width: measureWidth,
+      linkMode,
       image: ({ src, alt }) =>
         tableImageDisplaySize(src || null, alt, fonts, src !== "" && failedCheck(src)),
       resolveImage: (image, slice) => {
@@ -228,7 +230,7 @@ export function MarkdownReader({
         alt,
       }),
     };
-  }, [measureWidth, references, body.variant, body.base, failedCheck]);
+  }, [measureWidth, references, body.variant, body.base, linkMode, failedCheck]);
   const chunksCache = useRef<MarkdownChunkLayout | null>(null);
   const chunks = useMemo(() => {
     if (whole) return [];
@@ -256,6 +258,7 @@ export function MarkdownReader({
   const pendingAnchorRef = useRef<ReaderAnchor | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
+  const programmaticScroll = useRef<number | null>(null);
   const heightList = useMemo(
     () =>
       chunks.map((chunk) => {
@@ -283,10 +286,18 @@ export function MarkdownReader({
     const ancestor = element.closest<HTMLElement>(".html-buffer-scroll");
     if (ancestor) {
       const update = () => {
-        const readerTop =
-          element.getBoundingClientRect().top -
-          ancestor.getBoundingClientRect().top +
-          ancestor.scrollTop;
+        const ancestorRect = ancestor.getBoundingClientRect();
+        const readerRect = element.getBoundingClientRect();
+        const hasLayout =
+          ancestorRect.height !== 0 ||
+          readerRect.height !== 0 ||
+          ancestorRect.top !== 0 ||
+          readerRect.top !== 0;
+        if (!hasLayout && programmaticScroll.current !== null) {
+          setScrollTop(programmaticScroll.current);
+          return;
+        }
+        const readerTop = readerRect.top - ancestorRect.top + ancestor.scrollTop;
         setScrollTop(ancestor.scrollTop - readerTop);
         setViewport(ancestor.clientHeight || 600);
         if (tailFollowingRef.current) return;
@@ -362,7 +373,8 @@ export function MarkdownReader({
             element.getBoundingClientRect().top -
             ancestor.getBoundingClientRect().top +
             ancestor.scrollTop;
-          setScrollTop(Math.max(0, ancestor.scrollTop + (next - (ancestor.scrollTop - readerTop))));
+          programmaticScroll.current = next;
+          setScrollTop(next);
           ancestor.scrollTop = readerTop + next;
           return;
         }

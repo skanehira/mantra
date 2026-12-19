@@ -6,7 +6,7 @@ function line(kind: LineInfo["kind"], text: string, extra: Partial<LineInfo> = {
   return { kind, text, ...extra };
 }
 
-const text = (value: string) => line("text", value);
+const text = (value: string, extra: Partial<LineInfo> = {}) => line("text", value, extra);
 const speaker = (value: string) => line("speaker", value);
 const separator = () => line("separator", "ここから未読");
 

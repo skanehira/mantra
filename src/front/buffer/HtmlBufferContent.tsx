@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { EditorSelection, findClusterBreak } from "@codemirror/state";
-import { changeFolds, foldField, pointerHeld } from "../lib/files/markdown-decorations";
+import { blockedLines, changeFolds, foldField } from "../lib/files/markdown-decorations";
 import { foldOpen, setFold, type MarkdownFold } from "../lib/files/markdown-fold";
 import { FoldHeading, type OpenImages } from "../components/MarkdownBody";
 import { MarkdownReader, type MarkdownReaderHandle } from "./MarkdownReader";
@@ -18,7 +18,15 @@ import { tailPartRange } from "./tail";
 import { runVisualMotion } from "./keymap/apply-vim";
 import type { EditorView } from "@codemirror/view";
 import type { HtmlView } from "./html-view";
-import { cursorBoxAt, resolveTopLineFromDom, scrollHtmlViewTo, type CursorBox } from "./html-view";
+import {
+  cursorBoxAt,
+  nearestLineElement,
+  resolveTopLineFromDom,
+  scrollElementIntoView,
+  scrollHtmlViewTo,
+  scrollLinePositionIntoView,
+  type CursorBox,
+} from "./html-view";
 import {
   BAND_AI,
   BAND_FIRST,
@@ -63,9 +71,9 @@ import { flashField } from "./flash";
 import { recordSize, type ImageBase } from "../lib/files/markdown-images";
 import type { QuoteCardPart } from "./line";
 import { stockLocation } from "../../shared/stock-message";
-import { strongestSymbol } from "../lib/stock/marks";
 import type { BufferMarks } from "./marks";
 import { isTailFollowing, lastPlaceableLine } from "./tail-follow";
+import { markdownLinks } from "../lib/files/markdown-links";
 
 export type HtmlBufferContentProps = {
   view: HtmlView;
@@ -79,6 +87,7 @@ export type HtmlBufferContentProps = {
   diagramFrame?: "phone" | "pc";
   scrollPastEnd?: boolean;
   marks?: BufferMarks;
+  linkMode?: "raw" | "label";
   working?: ReactNode;
   onLink?: (url: string) => void;
   followTail?: boolean;
@@ -287,13 +296,17 @@ function renderTextSegments(
   cursor: number | null,
   intervals: readonly { from: number; to: number }[],
   query?: string | null,
+  links: readonly { from: number; to: number }[] = [],
 ): ReactNode {
   const searches = queryIntervals(text, query);
-  if (cursor === null && intervals.length === 0 && searches.length === 0) return text;
   const boundaries = new Set<number>([0, text.length]);
   for (const match of searches) {
     boundaries.add(match.from);
     boundaries.add(match.to);
+  }
+  for (const link of links) {
+    boundaries.add(Math.max(0, Math.min(text.length, link.from)));
+    boundaries.add(Math.max(0, Math.min(text.length, link.to)));
   }
   for (const interval of intervals) {
     boundaries.add(Math.max(0, Math.min(text.length, interval.from)));
@@ -312,10 +325,12 @@ function renderTextSegments(
     const selected = intervals.some((interval) => interval.from <= from && from < interval.to);
     const atCursor = cursor !== null && cursor === from;
     const matched = searches.some((match) => match.from <= from && from < match.to);
+    const linked = links.some((link) => link.from <= from && from < link.to);
     const classes = [
       matched ? "md-search-match" : "",
       selected ? "md-selected cm-buffer-visual-selection" : "",
       atCursor ? "md-cursor cm-cursor-primary" : "",
+      linked ? "md-link" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -344,7 +359,7 @@ function renderTextSegments(
       </span>,
     );
   }
-  if (parts.length === 0) return text || " ";
+  if (parts.length === 0) return text;
   return parts;
 }
 
@@ -606,20 +621,53 @@ function ImageRow({
   );
 }
 
-function QuoteParts({ line }: { line: LineInfo }) {
+function QuoteParts({
+  line,
+  index,
+  lineStart,
+}: {
+  line: LineInfo;
+  index: number;
+  lineStart: number;
+}) {
   const card = line.quoteCard;
   if (!card) return <>{line.text}</>;
-  if (card.part === "more") return <>{line.text}</>;
+  if (card.part === "more")
+    return (
+      <span
+        data-source-line={index}
+        data-source-start={lineStart}
+        data-source-end={lineStart + line.text.length}
+      >
+        {line.text}
+      </span>
+    );
   const located = card.quote.kind !== "conversation";
   if (card.part === "body") {
-    const text = located && line.text.startsWith("> ") ? line.text.slice(2) : line.text;
-    return <span className={QUOTE_SOURCE}>{text}</span>;
+    const drop = located && line.text.startsWith("> ") ? 2 : 0;
+    return (
+      <span
+        className={QUOTE_SOURCE}
+        data-source-line={index}
+        data-source-start={lineStart + drop}
+        data-source-end={lineStart + line.text.length}
+      >
+        {line.text.slice(drop)}
+      </span>
+    );
   }
   const label = located ? (stockLocation(card.quote) ?? "") : line.text;
   const end = line.text.startsWith(label) ? label.length : line.text.length;
   return (
     <>
-      <span className={located ? QUOTE_SOURCE : undefined}>{line.text.slice(0, end)}</span>
+      <span
+        className={located ? QUOTE_SOURCE : undefined}
+        data-source-line={index}
+        data-source-start={lineStart}
+        data-source-end={lineStart + end}
+      >
+        {line.text.slice(0, end)}
+      </span>
       {card.stale ? <span className={QUOTE_STALE}>箇所が古くなっています</span> : null}
       {card.quote.kind !== "terminal" ? (
         <button type="button" tabIndex={-1} className={QUOTE_BUTTON}>
@@ -644,6 +692,7 @@ function LineRow({
   onSelectLine,
   onSettled,
   query,
+  hideActive = false,
 }: {
   view: HtmlView;
   lines: readonly LineInfo[];
@@ -654,11 +703,11 @@ function LineRow({
   cursorIndex: number;
   selectionRanges: readonly { from: number; to: number }[];
   selectionLines: ReadonlySet<number>;
-  revealed: ReadonlySet<number>;
   flashLines: ReadonlySet<number>;
   onSelectLine: (line: number) => void;
   onSettled?: () => void;
   query?: string | null;
+  hideActive?: boolean;
 }) {
   const line = lines[index] as ImageRowLine;
   if (line.kind === "image") {
@@ -697,7 +746,7 @@ function LineRow({
   if (line.tone !== undefined) classes.push(toneClass(line.tone));
   if (line.kind === "pair" && (def?.widths[0] ?? 0) > 0) classes.push(COLUMN_HANG);
   if (flashLines.has(index)) classes.push("cm-quote-flash");
-  const active = cursorIndex === index && selectionRanges.length === 0;
+  const active = cursorIndex === index && selectionRanges.length === 0 && !hideActive;
   if (active && line.kind !== "menu") classes.push("cm-activeLine");
   const disclosure = line.disclosure !== undefined && line.id !== undefined;
   if (disclosure) classes.push("cursor-pointer");
@@ -730,12 +779,25 @@ function LineRow({
       </span>
     );
   } else if (line.quoteCard) {
-    content = <QuoteParts line={line} />;
+    content = <QuoteParts line={line} index={index} lineStart={lineStart} />;
   } else if (line.kind === "tool" && line.text.startsWith("  ⎿")) {
     content = (
       <>
-        {"  "}
-        <span className={TOOL_ELBOW}>⎿</span>
+        <span
+          data-source-line={index}
+          data-source-start={lineStart}
+          data-source-end={lineStart + 2}
+        >
+          {"  "}
+        </span>
+        <span
+          className={TOOL_ELBOW}
+          data-source-line={index}
+          data-source-start={lineStart + 2}
+          data-source-end={lineStart + 3}
+        >
+          ⎿
+        </span>
         {renderTextSegments(
           line.text.slice(3),
           lineStart + 3,
@@ -773,70 +835,45 @@ function LineRow({
               .filter((item) => item.to > 0 && item.from < slice.length),
             query,
           )}
-          {isLast ? null : "  "}
+          {isLast ? null : (
+            <span
+              data-source-line={index}
+              data-source-start={lineStart + span.to}
+              data-source-end={lineStart + span.to + 2}
+            >
+              {"  "}
+            </span>
+          )}
         </span>
       );
     });
   } else if (line.kind === "speaker") {
     content = renderTextSegments(line.text, lineStart, index, cursorColumn, intervals, query);
   } else {
+    const plainLinks =
+      line.kind === "text" && !line.markdown && band === "you"
+        ? markdownLinks(line.text, { plain: true, mode: "pc" }).map(({ from, to }) => ({
+            from,
+            to,
+          }))
+        : [];
     content = (
-      <>{renderTextSegments(line.text, lineStart, index, cursorColumn, intervals, query)}</>
+      <>
+        {renderTextSegments(
+          line.text,
+          lineStart,
+          index,
+          cursorColumn,
+          intervals,
+          query,
+          plainLinks,
+        )}
+      </>
     );
   }
   return (
     <div {...attrs} className={classes.join(" ")} style={style}>
       {content}
-    </div>
-  );
-}
-
-function RawMarkdownLine({
-  line,
-  index,
-  start,
-  cursorPos,
-  cursorIndex,
-  selectionRanges,
-  activeLine,
-  band,
-  query,
-}: {
-  line: LineInfo;
-  index: number;
-  start: number;
-  cursorPos: number;
-  cursorIndex: number;
-  selectionRanges: readonly { from: number; to: number }[];
-  activeLine: number | null;
-  band: "you" | "ai" | null;
-  query?: string | null;
-}) {
-  const classes = [`cm-line`, `${KIND_CLASS}${line.kind}`, "cm-md-raw"];
-  if (band) classes.push(band === "you" ? BAND_YOU : BAND_AI);
-  if (activeLine === index) classes.push("cm-activeLine");
-  const length = line.text.length;
-  const intervals = intervalsOnLine(selectionRanges, start, length);
-  const cursorColumn =
-    cursorIndex === index || selectionRanges.length > 0 ? Math.max(0, cursorPos - start) : null;
-  const showCursor = cursorIndex === index && (selectionRanges.length === 0 || cursorPos >= start);
-  return (
-    <div
-      className={classes.join(" ")}
-      data-line={index}
-      data-source-start={start}
-      data-source-end={start + length}
-      data-active-line={activeLine === index ? "true" : undefined}
-      data-cursor-line={cursorIndex === index ? "true" : undefined}
-    >
-      {renderTextSegments(
-        line.text,
-        start,
-        index,
-        showCursor ? cursorColumn : null,
-        intervals,
-        query,
-      )}
     </div>
   );
 }
@@ -856,18 +893,17 @@ function MarkdownGroup({
   windowHeight,
   diagramFrame,
   selectionRanges,
-  cursorPos,
   cursorIndex,
-  revealed,
   onLink,
   onImageSelect,
   failed,
   markFailed,
   flashLines,
-  markOf,
   query,
   tailFollowing,
   onImageSettled,
+  linkMode,
+  hideActiveLine,
 }: {
   view: HtmlView;
   state: HtmlView["state"];
@@ -883,15 +919,14 @@ function MarkdownGroup({
   windowHeight?: number;
   diagramFrame: "phone" | "pc";
   selectionRanges: readonly { from: number; to: number }[];
-  cursorPos: number;
   cursorIndex: number;
-  revealed: ReadonlySet<number>;
+  linkMode: "raw" | "label";
+  hideActiveLine?: boolean;
   onLink?: (url: string) => void;
   onImageSelect?: (element: HTMLElement) => void;
   failed?: ReadonlySet<string>;
   markFailed?: (url: string) => void;
   flashLines?: ReadonlySet<number>;
-  markOf?: (line: number) => string | undefined;
   query?: string | null;
   tailFollowing?: boolean;
   onImageSettled?: () => void;
@@ -966,20 +1001,6 @@ function MarkdownGroup({
     },
     [layout.all, source.first, toggle],
   );
-  const rawLine = (index: number) => (
-    <RawMarkdownLine
-      key={`raw:${index}`}
-      line={lines[index]}
-      index={index}
-      start={starts[index]}
-      cursorPos={cursorPos}
-      cursorIndex={cursorIndex}
-      selectionRanges={selectionRanges}
-      activeLine={null}
-      band={band}
-      query={query}
-    />
-  );
   const renderSegment = (first: number, last: number): ReactNode => {
     const segmentSource =
       first === source.first && last === source.last
@@ -1002,7 +1023,6 @@ function MarkdownGroup({
           sourceBase={starts[first]}
           lineBase={first}
           query={query}
-          markOf={markOf}
           selection={selectionRanges.length ? selectionRanges : undefined}
           cursor={null}
           cursorLine={cursorIndex}
@@ -1018,7 +1038,8 @@ function MarkdownGroup({
           diagramFrame={diagramFrame}
           tailFollowing={tailFollowing}
           onImageSettled={onImageSettled}
-          className={bandClasses.join(" ")}
+          linkMode={linkMode}
+          hideActiveLine={hideActiveLine}
         />
       </div>
     );
@@ -1035,15 +1056,26 @@ function MarkdownGroup({
           heading: fold.heading - source.first,
           end: fold.end - source.first,
         };
+        const labelStart =
+          fold.column >= 0 && starts[fold.heading] !== undefined
+            ? starts[fold.heading] + fold.column
+            : undefined;
+        const labelEnd = labelStart === undefined ? undefined : labelStart + fold.label.length;
         nodes.push(
           <FoldHeading
             key={`fold:${fold.key}`}
             fold={relativeFold}
             states={layout.states}
             toggle={onFold}
-            markOf={markOf?.(fold.heading)}
             index={fold.heading}
+            sourceStart={labelStart}
+            sourceEnd={labelEnd}
             sourceLine={fold.heading}
+            selected={
+              labelStart !== undefined &&
+              labelEnd !== undefined &&
+              selectionRanges.some((range) => range.from < labelEnd && labelStart < range.to)
+            }
           />,
         );
         if (foldOpen(layout.states, fold))
@@ -1051,15 +1083,9 @@ function MarkdownGroup({
         line = fold.end + 1;
         continue;
       }
-      const isRevealed = revealed.has(line);
       let end = line;
-      while (end + 1 <= to && !foldsByStart.has(end + 1) && revealed.has(end + 1) === isRevealed)
-        end++;
-      if (isRevealed) {
-        for (let at = line; at <= end; at++) nodes.push(rawLine(at));
-      } else {
-        nodes.push(renderSegment(line, end));
-      }
+      while (end + 1 <= to && !foldsByStart.has(end + 1)) end++;
+      nodes.push(renderSegment(line, end));
       line = end + 1;
     }
     return nodes;
@@ -1089,6 +1115,7 @@ export function HtmlBufferContent({
   diagramFrame = "pc",
   scrollPastEnd = false,
   marks,
+  linkMode = "raw",
   working,
   onLink,
   followTail = false,
@@ -1178,22 +1205,6 @@ export function HtmlBufferContent({
     return () => scroll.removeEventListener("scroll", update);
   }, [view]);
   const [cursorBox, setCursorBox] = useState<CursorBox | null>(null);
-  const markOf = useCallback(
-    (line: number) => {
-      if (!marks) return undefined;
-      const fold = layout?.headings.get(line) ?? layout?.hidden.get(line);
-      const target =
-        fold && line <= fold.heading
-          ? Array.from(
-              { length: fold.heading - fold.start + 1 },
-              (_, offset) => fold.start + offset,
-            )
-          : [line];
-      const symbol = strongestSymbol(target.map((item) => markMap.get(item) ?? lines[item]?.mark));
-      return symbol === "" ? undefined : symbol;
-    },
-    [marks, layout, markMap, lines],
-  );
   const selection = state.selection;
   const vimState = view.cm?.state.vim;
   const visualCursor = (): number | null => {
@@ -1252,7 +1263,7 @@ export function HtmlBufferContent({
     !(vimState && (vimState.visualMode || vimState.insertMode || vimState.status)) &&
     selection.main.empty &&
     lines.length > 0 &&
-    cursorIndex === lastPlaceableLine(lines, layout?.hidden);
+    cursorIndex === lastPlaceableLine(lines, layout?.hidden, blockedLines(state));
   const selectionRanges = useMemo(
     () =>
       selection.ranges
@@ -1260,17 +1271,6 @@ export function HtmlBufferContent({
         .map((range) => ({ from: range.from, to: range.to })),
     [selection],
   );
-  const held = state.field(pointerHeld, false);
-  const revealed = useMemo(() => {
-    const set = new Set<number>();
-    if (!selectionRanges.length || held) return set;
-    for (const range of selectionRanges) {
-      const first = state.doc.lineAt(range.from).number - 1;
-      const last = state.doc.lineAt(Math.max(range.from, range.to - 1)).number - 1;
-      for (let index = first; index <= last; index++) set.add(index);
-    }
-    return set;
-  }, [selectionRanges, held, state]);
   const flashDecorations = state.field(flashField, false);
   const flashLines = useMemo(() => {
     const set = new Set<number>();
@@ -1307,6 +1307,7 @@ export function HtmlBufferContent({
   const [activeLineRects, setActiveLineRects] = useState<
     { top: number; left: number; width: number; height: number; you: boolean }[]
   >([]);
+  const activePreRef = useRef<HTMLElement[]>([]);
   useLayoutEffect(() => {
     if (!marks) {
       setMarkPositions([]);
@@ -1331,9 +1332,19 @@ export function HtmlBufferContent({
     setMarkPositions(positions);
   }, [markMap, marks, lines, version, layout]);
   useLayoutEffect(() => {
+    for (const pre of activePreRef.current) {
+      pre.removeAttribute("data-active-pre");
+      pre.style.removeProperty("--md-pre-active-top");
+      pre.style.removeProperty("--md-pre-active-height");
+    }
+    activePreRef.current = [];
     const root = view.contentDOM;
     const spans = Array.from(
-      root.querySelectorAll<HTMLElement>(".markdown-body .cm-line.cm-activeLine"),
+      root.querySelectorAll<HTMLElement>(
+        view.cm?.state.vim?.visualMode
+          ? ".markdown-body .cm-line.cm-activeLine"
+          : ".markdown-body .cm-line.cm-activeLine, .markdown-body [data-cursor-line='true']",
+      ),
     );
     if (!spans.length) {
       setActiveLineRects([]);
@@ -1344,8 +1355,11 @@ export function HtmlBufferContent({
       number,
       { top: number; bottom: number; left: number; right: number; you: boolean }
     >();
+    const preRows = new Map<HTMLElement, { top: number; bottom: number }>();
     for (const span of spans) {
       const group = span.closest<HTMLElement>(".cm-md-group");
+      const pre = span.closest<HTMLElement>(".markdown-body pre");
+      const preBox = pre?.getBoundingClientRect();
       const box = group?.getBoundingClientRect() ?? span.getBoundingClientRect();
       const you = group?.classList.contains(BAND_YOU) ?? false;
       for (const rect of Array.from(span.getClientRects())) {
@@ -1367,7 +1381,25 @@ export function HtmlBufferContent({
             you,
           });
         }
+        if (pre && preBox) {
+          const origin = preBox.top + pre.clientTop;
+          const top = rect.top - origin;
+          const bottom = rect.bottom - origin;
+          const current = preRows.get(pre);
+          if (current) {
+            current.top = Math.min(current.top, top);
+            current.bottom = Math.max(current.bottom, bottom);
+          } else {
+            preRows.set(pre, { top, bottom });
+          }
+        }
       }
+    }
+    for (const [pre, row] of preRows) {
+      pre.setAttribute("data-active-pre", "true");
+      pre.style.setProperty("--md-pre-active-top", `${row.top}px`);
+      pre.style.setProperty("--md-pre-active-height", `${Math.max(0, row.bottom - row.top)}px`);
+      activePreRef.current.push(pre);
     }
     setActiveLineRects(
       [...rows.values()].map((row) => ({
@@ -1386,6 +1418,8 @@ export function HtmlBufferContent({
         return;
       }
       if (scrollHtmlViewTo(view, pos, y)) return;
+      const line =
+        view.state.doc.lineAt(Math.max(0, Math.min(pos, view.state.doc.length))).number - 1;
       const reader = Array.from(
         view.contentDOM.querySelectorAll<HTMLElement>("[data-markdown-reader]"),
       ).find((element) => {
@@ -1393,15 +1427,62 @@ export function HtmlBufferContent({
         const end = Number(element.dataset.readerEnd);
         return Number.isFinite(start) && Number.isFinite(end) && start <= pos && pos <= end;
       });
+      const chunkRendered = () => {
+        if (!reader) return true;
+        const chunks = Array.from(reader.querySelectorAll<HTMLElement>("[data-chunk]"));
+        if (!chunks.length) return true;
+        const ranges = chunks
+          .map((chunk) => [Number(chunk.dataset.sourceStart), Number(chunk.dataset.sourceEnd)])
+          .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end));
+        if (ranges.some(([start, end]) => start! <= pos && pos <= end!)) return true;
+        const doc = view.state.doc;
+        const line = doc.lineAt(Math.max(0, Math.min(pos, doc.length)));
+        if (line.text.trim() !== "") return false;
+        const blankBetween = (from: number, to: number) => {
+          for (let number = from; number <= to; number++)
+            if (doc.line(number).text.trim() !== "") return false;
+          return true;
+        };
+        return ranges.some(([start, end]) => {
+          if (end! < pos) {
+            const endLine = doc.lineAt(Math.max(0, Math.min(end!, doc.length))).number;
+            return endLine < line.number && blankBetween(endLine + 1, line.number);
+          }
+          if (start! > pos) {
+            const startLine = doc.lineAt(start!).number;
+            return startLine > line.number && blankBetween(line.number, startLine - 1);
+          }
+          return false;
+        });
+      };
+      const alignNearest = () => {
+        const scope = reader ?? view.contentDOM;
+        if (scrollLinePositionIntoView(view, pos, y, scope)) return true;
+        const element = nearestLineElement(scope, view.state.doc, line);
+        if (!element) return false;
+        scrollElementIntoView(view, element, y);
+        return true;
+      };
+      if (chunkRendered()) {
+        alignNearest();
+        return;
+      }
       const handle = (reader as unknown as { __markdownReader?: MarkdownReaderHandle } | undefined)
         ?.__markdownReader;
-      if (!handle) return;
+      if (!handle) {
+        alignNearest();
+        return;
+      }
       handle.scrollToSource(pos);
       let attempts = 0;
       const retry = () => {
-        if (scrollHtmlViewTo(view, pos, y)) return;
+        if (chunkRendered()) {
+          if (!scrollHtmlViewTo(view, pos, y)) alignNearest();
+          return;
+        }
         attempts += 1;
-        if (attempts < 4) requestAnimationFrame(retry);
+        if (attempts < 6) requestAnimationFrame(retry);
+        else alignNearest();
       };
       requestAnimationFrame(retry);
     },
@@ -1477,10 +1558,9 @@ export function HtmlBufferContent({
   const selectImage = useCallback(
     (element: HTMLElement) => {
       const pos = view.posAtDOM(element);
-      const line = view.state.doc.lineAt(pos);
       view.focus();
       view.dispatch({
-        selection: EditorSelection.single(line.from),
+        selection: EditorSelection.single(pos),
         userEvent: "select.pointer",
       });
     },
@@ -1529,12 +1609,11 @@ export function HtmlBufferContent({
             windowHeight={effectiveWindowHeight}
             diagramFrame={diagramFrame}
             selectionRanges={selectionRanges}
-            cursorPos={cursorPos}
             cursorIndex={cursorIndex}
-            revealed={revealed}
+            hideActiveLine={vimState?.visualMode === true}
             onLink={onLink}
-            markOf={markOf}
             tailFollowing={tailing}
+            linkMode={linkMode}
             onImageSettled={handleImageSettled}
           />,
         );
@@ -1557,11 +1636,11 @@ export function HtmlBufferContent({
             cursorIndex={cursorIndex}
             selectionRanges={selectionRanges}
             selectionLines={selectionLines}
-            revealed={revealed}
             flashLines={flashLines}
             onSelectLine={selectLine}
             onSettled={handleImageSettled}
             query={searchQuery}
+            hideActive={vimState?.visualMode === true}
           />,
         );
         index = run.end;
@@ -1599,11 +1678,11 @@ export function HtmlBufferContent({
         cursorIndex={cursorIndex}
         selectionRanges={selectionRanges}
         selectionLines={selectionLines}
-        revealed={revealed}
         flashLines={flashLines}
         onSelectLine={selectLine}
         onSettled={handleImageSettled}
         query={searchQuery}
+        hideActive={vimState?.visualMode === true}
       />,
     );
     index += 1;
@@ -1657,6 +1736,11 @@ export function HtmlBufferContent({
               top: `${cursorBox.top}px`,
               width: `${cursorBox.width}px`,
               height: `${cursorBox.height}px`,
+              fontFamily: cursorBox.fontFamily,
+              fontSize: cursorBox.fontSize,
+              fontWeight: cursorBox.fontWeight,
+              fontStyle: cursorBox.fontStyle,
+              lineHeight: `${cursorBox.height}px`,
             }}
           />
         ) : null}

@@ -33,6 +33,7 @@ import {
   remarkCjkEmphasis,
   remarkDisableAutolinkLiteral,
   remarkLiteralDetails,
+  remarkRawEmphasis,
   type AnnotateContext,
 } from "../lib/files/markdown-document";
 import {
@@ -120,6 +121,8 @@ type RenderContextValue = {
   diagramFrame: "phone" | "pc";
   variant: "comment" | "document";
   tableMode: "pc" | "phone";
+  linkMode: "raw" | "label";
+  selection?: readonly { from: number; to: number }[];
   hideTableHeader?: boolean;
   tableWidths?: readonly number[];
   orderedListStart?: number;
@@ -142,6 +145,8 @@ const RenderContext = createContext<RenderContextValue>({
   diagramFrame: "pc",
   variant: "comment",
   tableMode: "pc",
+  linkMode: "label",
+  selection: undefined,
   hideTableHeader: false,
   tableWidths: undefined,
   orderedListStart: undefined,
@@ -209,6 +214,10 @@ function MdImage(props: ElementProps) {
   const src = typeof props.src === "string" ? props.src : "";
   const alt = typeof props.alt === "string" ? props.alt : "";
   const url = src ? markdownImageUrl(src, context.base) : null;
+  const selected =
+    typeof sourceStart === "number" &&
+    typeof sourceEnd === "number" &&
+    context.selection?.some((range) => range.from < sourceEnd && sourceStart < range.to) === true;
   const alreadyFailed =
     url !== null && (context.failed.has(url) || context.failedCheck?.(url) === true);
   const [state, setState] = useState<"loading" | "loaded" | "missing">(() =>
@@ -234,7 +243,12 @@ function MdImage(props: ElementProps) {
   }
   if (state === "missing" || alreadyFailed) {
     return (
-      <span {...rest} role="img" aria-label={alt} className="md-image-missing">
+      <span
+        {...rest}
+        role="img"
+        aria-label={alt}
+        className={`md-image-missing${selected ? " md-selected" : ""}`}
+      >
         <span>画像が見つかりません</span>
         {alt ? <span> {alt}</span> : null}
       </span>
@@ -273,7 +287,7 @@ function MdImage(props: ElementProps) {
       data-md-image-button=""
       data-md-image-url={url}
       aria-label={alt || "画像"}
-      className={`md-image-button ${inCell ? "cm-md-cell-image" : "cm-md-images"}`}
+      className={`md-image-button ${inCell ? "cm-md-cell-image" : "cm-md-images"}${selected ? " md-selected" : ""}`}
       onClick={
         context.imageActivation === "click"
           ? open
@@ -326,6 +340,18 @@ function MdLink(props: ElementProps) {
   if (!url) {
     return (
       <span {...rest} className="md-link-plain">
+        {props.children as ReactNode}
+      </span>
+    );
+  }
+  if (context.linkMode === "raw") {
+    return (
+      <span
+        {...rest}
+        role="link"
+        data-md-link={url}
+        className="md-link cm-web-link cm-file-link underline"
+      >
         {props.children as ReactNode}
       </span>
     );
@@ -759,7 +785,23 @@ function MdPre(props: ElementProps) {
     rest["data-source-start"] = offsetBase + position.start.offset;
   if (typeof position?.end?.offset === "number")
     rest["data-source-end"] = offsetBase + position.end.offset;
-  if (frame)
+  const blockStart =
+    typeof position?.start?.offset === "number"
+      ? offsetBase + position.start.offset
+      : typeof rest["data-source-start"] === "number"
+        ? (rest["data-source-start"] as number)
+        : undefined;
+  const blockEnd =
+    typeof position?.end?.offset === "number"
+      ? offsetBase + position.end.offset
+      : typeof rest["data-source-end"] === "number"
+        ? (rest["data-source-end"] as number)
+        : undefined;
+  const selecting =
+    blockStart !== undefined &&
+    blockEnd !== undefined &&
+    context.selection?.some((range) => range.from < blockEnd && blockStart < range.to) === true;
+  if (frame && !selecting)
     return (
       <MermaidFigure
         state={frame}
@@ -968,6 +1010,8 @@ export type MarkdownBodyProps = {
   tableWidths?: readonly number[];
   orderedListStart?: number;
   tableMode?: "pc" | "phone";
+  linkMode?: "raw" | "label";
+  hideActiveLine?: boolean;
   className?: string;
 };
 
@@ -982,6 +1026,7 @@ export function FoldHeading({
   sourceEnd,
   sourceLine,
   highlighted,
+  selected,
 }: {
   fold: MarkdownFold;
   states: FoldStates;
@@ -993,6 +1038,7 @@ export function FoldHeading({
   sourceEnd?: number;
   sourceLine?: number;
   highlighted?: boolean;
+  selected?: boolean;
 }) {
   const open = foldOpen(states, fold);
   return (
@@ -1025,6 +1071,7 @@ export function FoldHeading({
         className={[
           fold.column < 0 ? "select-none" : "md-fold-label",
           highlighted ? "phone-quote-target" : "",
+          selected ? "md-selected" : "",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -1043,6 +1090,8 @@ function MarkdownFragment({
   quoteLine,
   markOf,
   inline,
+  linkMode,
+  hideActiveLine,
   selection,
   cursor,
   cursorLine,
@@ -1057,6 +1106,8 @@ function MarkdownFragment({
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
   inline?: boolean;
+  linkMode?: "raw" | "label";
+  hideActiveLine?: boolean;
   selection?: readonly { from: number; to: number }[];
   cursor?: number | null;
   cursorLine?: number | null;
@@ -1074,8 +1125,9 @@ function MarkdownFragment({
         remarkDisableAutolinkLiteral,
         remarkCjkEmphasis,
         remarkLiteralDetails,
+        ...(linkMode === "raw" ? [remarkRawEmphasis] : []),
       ] as unknown as NonNullable<Options["remarkPlugins"]>,
-    [],
+    [linkMode],
   );
   const rehypePlugins = useMemo<NonNullable<Options["rehypePlugins"]>>(() => {
     const context: AnnotateContext = {
@@ -1085,6 +1137,8 @@ function MarkdownFragment({
       query,
       quoteLine,
       markOf,
+      linkMode,
+      hideActiveLine,
       plainText: inline,
       selection,
       cursor,
@@ -1102,6 +1156,8 @@ function MarkdownFragment({
     quoteLine,
     markOf,
     inline,
+    linkMode,
+    hideActiveLine,
     selection,
     cursor,
     cursorLine,
@@ -1158,6 +1214,8 @@ export const MarkdownBody = memo(function MarkdownBody({
   tableWidths,
   orderedListStart,
   tableMode = "pc",
+  linkMode = "label",
+  hideActiveLine = false,
   className,
 }: MarkdownBodyProps) {
   const [ownFailed, setOwnFailed] = useState<ReadonlySet<string>>(() => new Set());
@@ -1251,6 +1309,8 @@ export const MarkdownBody = memo(function MarkdownBody({
       diagramFrame,
       variant,
       tableMode,
+      linkMode,
+      selection,
       hideTableHeader,
       tableWidths,
       orderedListStart,
@@ -1273,6 +1333,8 @@ export const MarkdownBody = memo(function MarkdownBody({
       diagramFrame,
       variant,
       tableMode,
+      linkMode,
+      selection,
       hideTableHeader,
       tableWidths,
       orderedListStart,
@@ -1309,6 +1371,8 @@ export const MarkdownBody = memo(function MarkdownBody({
               query={query}
               quoteLine={quoteLine}
               markOf={markOf}
+              linkMode={linkMode}
+              hideActiveLine={hideActiveLine}
               selection={selection}
               cursor={cursor}
               cursorLine={cursorLine}
@@ -1337,6 +1401,15 @@ export const MarkdownBody = memo(function MarkdownBody({
           sourceEnd={sourceEnd}
           sourceLine={lineOffset + fold.heading}
           highlighted={overlapsTarget(sourceStart, sourceEnd)}
+          selected={
+            selection?.some(
+              (range) =>
+                sourceStart !== undefined &&
+                sourceEnd !== undefined &&
+                range.from < sourceEnd &&
+                sourceStart < range.to,
+            ) === true
+          }
         />,
       );
       next = line + 1;
@@ -1352,6 +1425,8 @@ export const MarkdownBody = memo(function MarkdownBody({
           query={query}
           quoteLine={quoteLine}
           markOf={markOf}
+          linkMode={linkMode}
+          hideActiveLine={hideActiveLine}
           selection={selection}
           cursor={cursor}
           cursorLine={cursorLine}
@@ -1385,6 +1460,15 @@ export const MarkdownBody = memo(function MarkdownBody({
             sourceEnd={sourceEnd}
             sourceLine={lineOffset + fold.heading}
             highlighted={overlapsTarget(sourceStart, sourceEnd)}
+            selected={
+              selection?.some(
+                (range) =>
+                  sourceStart !== undefined &&
+                  sourceEnd !== undefined &&
+                  range.from < sourceEnd &&
+                  sourceStart < range.to,
+              ) === true
+            }
           />,
         );
         continue;
@@ -1403,6 +1487,8 @@ export const MarkdownBody = memo(function MarkdownBody({
           query={query}
           quoteLine={quoteLine}
           markOf={markOf}
+          linkMode={linkMode}
+          hideActiveLine={hideActiveLine}
           selection={selection}
           cursor={cursor}
           cursorLine={cursorLine}
@@ -1423,6 +1509,8 @@ export const MarkdownBody = memo(function MarkdownBody({
         quoteLine={quoteLine}
         markOf={markOf}
         inline={inline}
+        linkMode={linkMode}
+        hideActiveLine={hideActiveLine}
         selection={selection}
         cursor={cursor}
         cursorLine={cursorLine}

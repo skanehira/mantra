@@ -151,6 +151,13 @@ it("（US-077）URL 中の対になる記号や角括弧を保ち、URL がリ�
     [url, target],
     [target, target],
   ]);
+  expect(
+    markdownLinks(url, { mode: "pc" }).map(({ from, to, url: resolved, kind }) => ({
+      text: url.slice(from, to),
+      url: resolved,
+      kind,
+    })),
+  ).toEqual([{ text: url, url, kind: "direct" }]);
 });
 
 it("（US-077）連続した角括弧を含む URL は、リンク名なら指定先だけ、原文ならクエリの末尾までを開く", () => {
@@ -252,4 +259,114 @@ it("（US-077）配列の途中のキーと同名の参照定義があっても�
 it("（US-077）前の文に閉じていない角括弧があっても直後のリンク名を URL に含めない", () => {
   const url = "https://example.com/p?x=1";
   expect(targets(`[ 未完 ${url}[参照 https://next.test/v](guide.md)`)).toEqual([[url, url]]);
+});
+
+it("（US-077）PC の範囲は Markdown のリンクを [ から ) まで、参照形式をリンク全体にし、HTML の a はリンク名だけにする", () => {
+  const text = [
+    '前 [操作ガイド](https://e.com/guide "題") 後',
+    '参照 [資料][id] と [無い][none] と <a href="https://e.com/html">リンク名</a> と <https://e.com/auto> と https://e.com/direct。',
+    "",
+    "[id]: https://e.com/doc",
+  ].join("\n");
+  expect(
+    markdownLinks(text, { mode: "pc" }).map(({ from, to, url, kind, underline }) => ({
+      text: text.slice(from, to),
+      url,
+      kind,
+      underline,
+    })),
+  ).toEqual([
+    {
+      text: '[操作ガイド](https://e.com/guide "題")',
+      url: "https://e.com/guide",
+      kind: "markdown",
+      underline: false,
+    },
+    {
+      text: "[資料][id]",
+      url: "https://e.com/doc",
+      kind: "reference",
+      underline: false,
+    },
+    {
+      text: "リンク名",
+      url: "https://e.com/html",
+      kind: "html",
+      underline: true,
+    },
+    {
+      text: "https://e.com/auto",
+      url: "https://e.com/auto",
+      kind: "autolink",
+      underline: true,
+    },
+    {
+      text: "https://e.com/direct",
+      url: "https://e.com/direct",
+      kind: "direct",
+      underline: true,
+    },
+  ]);
+});
+
+it("（US-077）定義の無い参照形式や開けない href の HTML は PC でもリンクにしない", () => {
+  expect(markdownLinks("[資料][なし]", { mode: "pc" })).toEqual([]);
+  expect(markdownLinks('<a href="mailto:a@test">宛先</a>', { mode: "pc" })).toEqual([]);
+  expect(markdownLinks('<a href="guide.md">相対</a>', { mode: "pc" })).toEqual([]);
+});
+
+it("（US-077）回答の行の PC の範囲はコード・リンク・画像の中を除いた直接書いた URL だけを返す", () => {
+  const url = "https://e.com/direct";
+  const text = `[参照 ${url}](https://e.com/link) \`${url}\` ![図](${url}) ${url}。`;
+  expect(
+    markdownLinks(text, { plain: true, mode: "pc" }).map(({ from, to, url, kind, underline }) => ({
+      text: text.slice(from, to),
+      url,
+      kind,
+      underline,
+    })),
+  ).toEqual([{ text: url, url, kind: "direct", underline: true }]);
+});
+
+it("（US-077）PC でも強調・取り消し線の閉じ記号と表のセルの区切りを越えて直接 URL を取り込まない", () => {
+  const text = "**https://e.com/a** ~~https://e.com/b~~\n\n| https://e.com/c | 次 |\n| --- | --- |";
+  expect(
+    markdownLinks(text, { mode: "pc" }).map(({ from, to, url, kind }) => ({
+      text: text.slice(from, to),
+      url,
+      kind,
+    })),
+  ).toEqual([
+    { text: "https://e.com/a", url: "https://e.com/a", kind: "direct" },
+    { text: "https://e.com/b", url: "https://e.com/b", kind: "direct" },
+    { text: "https://e.com/c", url: "https://e.com/c", kind: "direct" },
+  ]);
+});
+
+it("（US-077）PC でも省略参照形式は同じ本文の定義と照合して開く", () => {
+  const text = "[資料][] と [無い][]\n\n[資料]: https://e.com/doc";
+  expect(
+    markdownLinks(text, { mode: "pc" }).map(({ from, to, url, kind }) => ({
+      text: text.slice(from, to),
+      url,
+      kind,
+    })),
+  ).toEqual([{ text: "[資料][]", url: "https://e.com/doc", kind: "reference" }]);
+});
+
+it("（US-077）PC でも href が開けない HTML の a のリンク名にある URL は直接 URL として開かない", () => {
+  expect(markdownLinks('<a href="guide.md">https://e.com/x</a>', { mode: "pc" })).toEqual([]);
+  expect(markdownLinks('<a href="mailto:a@b">https://e.com/x</a>', { mode: "pc" })).toEqual([]);
+  expect(markdownLinks("<a>https://e.com/x</a>", { mode: "pc" })).toEqual([]);
+  const text = 'https://e.com/out <a href="guide.md">https://e.com/x</a> https://e.com/after';
+  expect(
+    markdownLinks(text, { mode: "pc" }).map(({ from, to, url, kind }) => ({
+      text: text.slice(from, to),
+      url,
+      kind,
+    })),
+  ).toEqual([
+    { text: "https://e.com/out", url: "https://e.com/out", kind: "direct" },
+    { text: "https://e.com/after", url: "https://e.com/after", kind: "direct" },
+  ]);
 });

@@ -3,10 +3,13 @@ import type { Element, ElementContent } from "hast";
 import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownPreview, markdownRanges } from "./markdown-decorations";
+import { markdown } from "./markdown-syntax";
 import {
   hastTableRows,
+  renderedColumnContentWidths,
   resolveTableWidths,
   tableContentWidths,
+  type SyntaxNode,
   type TextWidth,
 } from "./markdown-table";
 
@@ -23,11 +26,11 @@ function measured(lines: string[]): [string, { bold: boolean; mono: boolean }][]
 
 describe("表のセルの幅の測り方", () => {
   it.each([
-    ["~~abc<br>x~~", "abc"],
+    ["~~abc<br>x~~", "~~abc"],
     ["a\\<br>b<br>c", "a<br>b"],
     ["a\\|b<br>c", "a|b"],
-    ['[x<br>**abc**](  url  "説明" )', "abc"],
-  ])("改行を含む %s は、隠す記号を除いた最も広い行の幅で出す", (source, widest) => {
+    ['[x<br>**abc**](  url  "説明" )', '**abc**](  url  "説明" )'],
+  ])("改行を含む %s は、表示した記号も含めた最も広い行の幅で出す", (source, widest) => {
     const doc = Text.of(["| x |", "| --- |", `| ${source} |`]);
     const ranges = markdownRanges(doc, new Set(), 0, doc.length, { width: (text) => text.length });
     const cell = ranges.find(
@@ -38,7 +41,7 @@ describe("表のセルの幅の測り方", () => {
     expect(cell.value.spec.attributes.style).toBe(`--cell-width:${widest.length + 1.0625}em`);
   });
 
-  it("画面に出る文字を、描くときと同じ太さと書体で測る", () => {
+  it("画面に出る文字を、描くときと同じ太さと書体で測り、強調の記号は本文の書体で測る", () => {
     const calls = measured([
       "| 見出し | b |",
       "| --- | --- |",
@@ -50,11 +53,17 @@ describe("表のセルの幅の測り方", () => {
         ["見出し", { bold: true, mono: false }],
         ["code", { bold: false, mono: true }],
         [" と ", { bold: false, mono: false }],
+        ["**", { bold: false, mono: false }],
         ["太字", { bold: true, mono: false }],
+        ["[", { bold: false, mono: false }],
         ["リンク", { bold: false, mono: false }],
+        ["]", { bold: false, mono: false }],
+        ["(", { bold: false, mono: false }],
+        ["https://example.test", { bold: false, mono: false }],
+        [")", { bold: false, mono: false }],
       ]),
     );
-    expect(calls.map(([text]) => text).join("")).not.toMatch(/[`*[\]()]|example\.test/);
+    expect(calls.map(([text]) => text).join("")).not.toContain("`");
   });
 
   it("使える幅より広い表は、短い列の幅を保ち、長い列だけを縮める", () => {
@@ -179,7 +188,7 @@ describe("ファイルのプレビューの表の行", () => {
     return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
   }
 
-  it("見出しと本文のセルで改行し、選択がかかる行と表の外ではタグをそのまま出す", () => {
+  it("見出しと本文のセルで改行し、選択がかかる表の行も表のまま、表の外では HTML のタグを文字として出さない", () => {
     const source = "| 記録<br/>詳細 |";
     const [outside, , head, , active, body] = open(
       ["前<br>後", "", "| 段<br>手順 |", "| --- |", source, "| **一<br/>二**<BR />三 |"],
@@ -190,9 +199,10 @@ describe("ファイルのプレビューの表の行", () => {
     const cell = body.querySelector(".cm-file-table-cell")!;
     expect(cell.querySelectorAll("br")).toHaveLength(2);
     expect(cell.querySelector(".cm-file-strong")?.textContent).toBe("一二");
-    expect(cell.textContent).toBe("一二三");
-    expect(active.textContent).toBe(source);
-    expect(outside.textContent).toBe("前<br>後");
+    expect(cell.textContent).toBe("**一二**三");
+    expect(active.textContent).toBe("記録詳細");
+    expect(active.querySelector(".cm-file-table-cell")?.querySelectorAll("br")).toHaveLength(1);
+    expect(outside.textContent).toBe("前後");
   });
 
   const declarations = (line: HTMLElement, property: string) =>
@@ -200,7 +210,7 @@ describe("ファイルのプレビューの表の行", () => {
       ...(line.getAttribute("style") ?? "").matchAll(new RegExp(`${property}:\\s*([^;]+)`, "g")),
     ].map((match) => match[1].trim());
 
-  it("見出しの上と区切りと各行の下に表の幅の線を引き、選択がかかる行には引かない", () => {
+  it("見出しの上と区切りと各行の下に表の幅の線を引き、選択がかかる行にも引く", () => {
     const lines = open(
       ["| 見出し | 説明 |", "| --- | --- |", "| 1 | 長い説明 |", "| 2 | 二 |", "| 3 | 三 |"],
       4,
@@ -210,14 +220,14 @@ describe("ファイルのプレビューの表の行", () => {
       lines.map((line) =>
         declarations(line, "background-position").map((position) => position.split(" ").at(-1)),
       ),
-    ).toEqual([["top"], ["center"], ["bottom"], [], ["bottom"]]);
+    ).toEqual([["top"], ["center"], ["bottom"], ["bottom"], ["bottom"]]);
     const tableWidth = [...lines[0].querySelectorAll(".cm-file-table-cell")].reduce(
       (sum, cell) =>
         sum + Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
       0,
     );
     expect(lines.flatMap((line) => declarations(line, "background-size"))).toEqual(
-      Array.from({ length: 4 }, () => `${tableWidth}em 1px`),
+      Array.from({ length: 5 }, () => `${tableWidth}em 1px`),
     );
   });
 
@@ -348,5 +358,28 @@ describe("HTML の表のセルの幅", () => {
         () => ({ em: null, text: "" }),
       ),
     ).toEqual([1, 1]);
+  });
+});
+
+describe("分けた表へ共有する列の幅", () => {
+  it("PC では表示する強調の記号とリンクの原文を含め、隠した記号は含めず、スマホとプレビューでは記号と URL を隠す", () => {
+    const lines = ["| 列 |", "| --- |", "| **abc** `x` [x](https://e.test) |"];
+    const doc = Text.of(lines);
+    const tree = markdown.parse(lines.join("\n"));
+    let table: SyntaxNode | null = null;
+    tree.iterate({
+      enter(ref) {
+        if (ref.name !== "Table") return;
+        table = ref.node as unknown as SyntaxNode;
+        return false;
+      },
+    });
+    const width: TextWidth = (text) => text.length;
+    expect(renderedColumnContentWidths(doc, table!, 0, { width, linkMode: "raw" })).toEqual([
+      "**abc** x [x](https://e.test)".length,
+    ]);
+    expect(renderedColumnContentWidths(doc, table!, 0, { width, linkMode: "label" })).toEqual([
+      "abc x x".length,
+    ]);
   });
 });

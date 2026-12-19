@@ -30,12 +30,29 @@ const wrapped = (open: string, close: string) =>
     source: `${open}${word}${close}`,
     stops: clusters(word).map((at) => at + open.length),
   }));
+const visibleWrapped = (open: string, close: string) =>
+  letters.map((word): Piece => {
+    const source = `${open}${word}${close}`;
+    return { source, stops: clusters(source) };
+  });
+const rawLink = letters.map((word): Piece => {
+  const source = `[${word}](https://example.com/guide)`;
+  return { source, stops: clusters(source) };
+});
+const htmlAnchor = letters.map((word): Piece => {
+  const prefix = '<a href="https://example.com/">';
+  return {
+    source: `${prefix}${word}</a>`,
+    stops: clusters(word).map((at) => at + prefix.length),
+  };
+});
 const piece = fc.oneof(
   plain,
-  wrapped("**", "**"),
+  visibleWrapped("**", "**"),
   wrapped("`", "`"),
-  wrapped("~~", "~~"),
-  wrapped("[", "](https://example.com/guide)"),
+  visibleWrapped("~~", "~~"),
+  rawLink,
+  htmlAnchor,
   letters.map((word): Piece => ({ source: `![${word}](a.png)`, stops: [0] })),
 );
 

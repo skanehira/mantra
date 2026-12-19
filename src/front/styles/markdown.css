@@ -168,6 +168,10 @@
   cursor: pointer;
 }
 
+.markdown-body .md-link-raw {
+  color: var(--color-accent);
+}
+
 .markdown-body code {
   font-family: var(--font-mono);
   font-size: 85%;
