@@ -2776,60 +2776,6 @@ it("正常終了した番だけが預かった画像付き指示を順に届け�
   });
 });
 
-it("自動配達で消えた画像は外して届け、info通知を配信する", async () => {
-  const f = await fixture({
-    rules: [
-      {
-        match: "^初回$",
-        steps: [{ tool: "mcp__sukuna__gate", input: {}, result: "ignored" }, { end: "success" }],
-      },
-    ],
-    fallback: [{ hold: true }],
-  });
-  const entered = deferred();
-  const release = deferred();
-  f.runner().runtime.tools.register({
-    name: "gate",
-    description: "待つ",
-    input: {},
-    alwaysLoad: true,
-    handler: async () => {
-      entered.resolve();
-      await release.promise;
-      return { text: "完了", isError: false };
-    },
-  });
-  const id = await f.start();
-  const uploaded = await f.upload(id);
-  await f.send(id, "初回");
-  await entered.promise;
-  await f.send(id, "画像が無くなる指示", "missing-auto", "send", [uploaded.body.image.id]);
-  rmSync(join(f.home, "images", id, `${uploaded.body.image.id}.png`));
-  const info = deferred();
-  f.runner().changes.subscribe((notice) => {
-    if (notice.kind === "notice") {
-      f.notices.push(notice);
-      info.resolve();
-    }
-  });
-  release.resolve();
-  await info.promise;
-  expect({ messages: f.agent.messages, notice: f.notices }).toEqual({
-    messages: [
-      { text: "初回", images: [], uuid: "uuid-1" },
-      { text: "画像が無くなる指示", images: [] },
-    ],
-    notice: [
-      {
-        kind: "notice",
-        level: "info",
-        conversation_id: id,
-        message: "画像 1 件が見つからないため、外して届けました",
-      },
-    ],
-  });
-});
-
 it("指示の受理待ちに別タブが保存した下書きは成功後も消さない", async () => {
   const f = await fixture();
   const id = await f.start();

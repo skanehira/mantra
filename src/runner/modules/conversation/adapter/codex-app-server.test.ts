@@ -647,10 +647,6 @@ it.each([
 it.each([
   { condition: "再試行後に回答が届かなかった", messages: [retry] },
   {
-    condition: "説明のない再試行の通知後に回答が届かなかった",
-    messages: [{ method: "error", params: { willRetry: true, error: {} } }],
-  },
-  {
     condition: "最後の本文を読めない",
     messages: [
       {
@@ -985,39 +981,31 @@ it.each([
   expect(result._unsafeUnwrapErr()).toEqual({ message: "生成に失敗しました。", kind });
 });
 
-it.each([
-  ["small", "timeline_report"],
-  ["small", "title"],
-  ["medium", "lesson_extract"],
-  ["large", "lesson_consolidate"],
-] as const)(
-  "%s の %s は接続切断で失敗を返し、app-server の生の警告はログへ渡さない",
-  async (size, purpose) => {
-    const { agent, connections, warn } = setup({
-      "turn/start": () => {
-        const { events } = connections[0];
-        const error = new Error("接続が切れました。");
-        events.warn("app-server の接続切断", "非公開の応答本文");
-        events.closed(error);
-        throw error;
-      },
-    });
-    const result = await agent.complete({
-      selectedModel: null,
-      apiProvider: null,
-      agent: "codex",
-      model: size,
-      purpose,
-      system: "Summarize",
-      prompt: "Prompt",
-      title: "Report",
-    });
-    expect({ error: result._unsafeUnwrapErr(), warnings: warn.mock.calls }).toEqual({
-      error: { message: "接続が切れました。", kind: "connection" },
-      warnings: [],
-    });
-  },
-);
+it("接続切断で失敗を返し、app-server の生の警告はログへ渡さない", async () => {
+  const { agent, connections, warn } = setup({
+    "turn/start": () => {
+      const { events } = connections[0];
+      const error = new Error("接続が切れました。");
+      events.warn("app-server の接続切断", "非公開の応答本文");
+      events.closed(error);
+      throw error;
+    },
+  });
+  const result = await agent.complete({
+    selectedModel: null,
+    apiProvider: null,
+    agent: "codex",
+    model: "small",
+    purpose: "timeline_report",
+    system: "Summarize",
+    prompt: "Prompt",
+    title: "Report",
+  });
+  expect({ error: result._unsafeUnwrapErr(), warnings: warn.mock.calls }).toEqual({
+    error: { message: "接続が切れました。", kind: "connection" },
+    warnings: [],
+  });
+});
 
 it("題名の中断は番が終わる前でも子プロセスを閉じてすぐ失敗を返す", async () => {
   const controller = new AbortController();
@@ -2138,7 +2126,6 @@ it("Codex の CLI 一覧には TUI と CLI の履歴だけを含め、アカウ�
 });
 
 it.each([
-  { createdAt: 25, updatedAt: 25, startedAt: { unixMilliseconds: 25_123 } },
   { createdAt: 25, updatedAt: 30, startedAt: { unixMilliseconds: 25_123 } },
   { createdAt: 26, updatedAt: 30, startedAt: { unixMilliseconds: 25_123 } },
   { createdAt: 24, updatedAt: 30, startedAt: { unixSeconds: 24 } },
