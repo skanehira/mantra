@@ -2,13 +2,14 @@ import { completionKeyHints } from "./CompletionWindow";
 import { useRef, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携: 編集可能な CodeMirror を生成し、入力欄を閉じたら破棄する
 import { useEffect } from "react";
-import { EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { EditorView, drawSelection } from "@codemirror/view";
 import { PromptShell, PromptSession } from "./PromptShell";
 import { insertionError } from "./prompt-shell";
 import { defaultKeymap, history, isolateHistory } from "@codemirror/commands";
 import { keymap } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
+import { alignPasteCursors, alignPromptSelections } from "./prompt-selection";
 import {
   promptCloseHint,
   type BufferController,
@@ -17,7 +18,6 @@ import {
 } from "./controller";
 import { firstKeys, resolveHints } from "./hints";
 import { applyVim, vimMode } from "./keymap/apply-vim";
-import { pasteClipboard } from "./clipboard";
 import { eventKey } from "./keymap/notation";
 import {
   CompletionWindow,
@@ -347,17 +347,28 @@ export function PromptEditor({
       if (!item) return;
       const { word } = shown;
       const doc = view.state.doc.toString();
-      const next = acceptCompletion(doc, word, item.insert, item.continues);
-      const to = word.whole ? doc.length : word.to;
       keepingClosed = Boolean(word.whole && !item.continues);
       if (keepingClosed) wholeClosed = true;
       view.dispatch({
-        changes: {
-          from: word.from,
-          to,
-          insert: next.text.slice(word.from, next.text.length - (doc.length - to)),
-        },
-        selection: { anchor: next.cursor },
+        ...view.state.changeByRange((range) => {
+          const current = range.empty ? findCompletionWord(doc, range.head, sources) : null;
+          if (current?.index !== word.index || current.query !== word.query) return { range };
+          const next = acceptCompletion(doc, current, item.insert, item.continues);
+          const to = current.whole ? doc.length : current.to;
+          return {
+            changes: {
+              from: current.from,
+              to,
+              insert: next.text.slice(current.from, next.text.length - (doc.length - to)),
+            },
+            range: EditorSelection.cursor(next.cursor),
+          };
+        }),
+        userEvent: word.whole
+          ? undefined
+          : item.continues
+            ? "input.complete.continue"
+            : "input.complete",
         scrollIntoView: true,
       });
       keepingClosed = false;
@@ -394,6 +405,8 @@ export function PromptEditor({
         extensions: [
           vim(),
           history(),
+          EditorState.allowMultipleSelections.of(true),
+          EditorView.domEventHandlers({ paste: alignPasteCursors }),
           drawSelection(),
           promptImeExtension,
           keymap.of(defaultKeymap),
@@ -422,6 +435,7 @@ export function PromptEditor({
               setEmpty(emptyLine(update.state));
             }
             if (update.docChanged) {
+              recordInsert(update);
               inserted = false;
               setInsertedLines(0);
               setStatus("");
@@ -437,6 +451,7 @@ export function PromptEditor({
       }),
     });
     const cm = getCM(view)!;
+    const recordInsert = alignPromptSelections(cm, sources);
     const imeWindowPlace = windowPlacer();
     imePlacer.current = imeWindowPlace.attach;
     const measureIme = () =>
@@ -601,15 +616,7 @@ export function PromptEditor({
         }
       } else if (token === "<CR>" && state?.insertMode && !spec.singleLine) {
         consumed = true;
-        view.dispatch({
-          changes: {
-            from: view.state.selection.main.from,
-            to: view.state.selection.main.to,
-            insert: "\n",
-          },
-          selection: { anchor: view.state.selection.main.from + 1 },
-          scrollIntoView: true,
-        });
+        view.dispatch({ ...view.state.replaceSelection("\n"), scrollIntoView: true });
       } else if (action === "prompt.interrupt" || action === "prompt.submit") {
         consumed = true;
         if (!submitting && !event.repeat) {
@@ -636,25 +643,12 @@ export function PromptEditor({
         return;
       } else if (token === "<Tab>") {
         consumed = true;
-      } else if (token === "<C-v>" && state?.insertMode && controller.options.clipboard?.mac) {
-        consumed = true;
-        void pasteClipboard(controller.options.clipboard, {
-          paste:
-            spec.paste &&
-            ((images) => {
-              if (!running && !destroyed) spec.paste?.(images);
-            }),
-          insert: (text) => {
-            if (destroyed || running) return;
-            const { from, to } = view.state.selection.main;
-            view.dispatch({
-              changes: { from, to, insert: text },
-              selection: { anchor: from + text.length },
-              scrollIntoView: true,
-            });
-          },
-          notify: controller.notify,
-        });
+      } else if (
+        state?.insertMode &&
+        (token === "<C-v>" ||
+          (token === "<M-v>" && state.mode === "replace" && controller.options.clipboard?.mac))
+      ) {
+        event.stopPropagation();
       } else if (token === ":" && !state?.insertMode && !controller.snapshot().prefix && !action) {
         consumed = true;
         controller.openCommand();
@@ -667,14 +661,22 @@ export function PromptEditor({
     const paste = (event: ClipboardEvent) => {
       if (running) {
         event.preventDefault();
+        event.stopPropagation();
         return;
       }
-      const images = [...(event.clipboardData?.files ?? [])].filter((file) =>
-        file.type.startsWith("image/"),
-      );
+      const data = event.clipboardData;
+      const images = [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
       if (images.length && spec.paste) {
         event.preventDefault();
+        event.stopPropagation();
+        if (vimMode(view) === "NORMAL") {
+          Vim.handleKey(cm, "a", "user");
+          alignPasteCursors(event, view);
+        }
         spec.paste(images);
+      } else if (!data?.getData("text/plain") && !data?.getData("text/uri-list")) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     };
     const replace = () => {
@@ -746,8 +748,7 @@ export function PromptEditor({
       available(keys),
   );
   const previous = firstKeys(promptEntries, "prompt", "prompt.prev");
-  const clipboard = controller.options.clipboard;
-  const commandPaste = clipboard?.mac && !clipboard.secure;
+  const commandPaste = controller.options.clipboard?.mac;
   const paste = commandPaste ? "<M-v>" : "<C-v>";
   const availableForInput = (key: string) => {
     if (!available(key)) return false;

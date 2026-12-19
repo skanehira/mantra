@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { EditorView } from "@codemirror/view";
-import { getCM } from "@replit/codemirror-vim";
+import { getCM, Vim } from "@replit/codemirror-vim";
 import { Layout } from "./Layout";
 import { Frame } from "./Frame";
 import { Buffer } from "./Buffer";
@@ -13,8 +13,8 @@ import type { ClipboardPort } from "./clipboard";
 import { createBrowserController } from "../lib/browser";
 import type { KeymapEntry } from "./keymap/registry";
 import type { CompletionAnswer, CompletionItem } from "./completion-window";
-function mount(text: string, extra: Partial<PromptSpec> = {}) {
-  const controller = new BufferController();
+function mount(text: string, extra: Partial<PromptSpec> = {}, clipboard?: ClipboardPort) {
+  const controller = new BufferController({ clipboard });
   const submit = vi.fn();
   const close = vi.fn();
   controller.openPrompt({
@@ -67,6 +67,15 @@ function commandCompletion(label: string): NonNullable<PromptSpec["completion"]>
 function key(view: EditorView, key: string, ctrlKey = false, extra = {}) {
   act(() => {
     fireEvent.keyDown(view.contentDOM, { key, ctrlKey, ...extra });
+  });
+}
+
+function clipboard(platform: Pick<ClipboardPort, "mac" | "secure">): ClipboardPort {
+  return { ...platform, write: vi.fn(), fallback: vi.fn(() => true), notify: vi.fn() };
+}
+function pasteEvent(view: EditorView, text: string, files: File[] = []) {
+  fireEvent.paste(view.contentDOM, {
+    clipboardData: { files, getData: (format: string) => (format === "text/plain" ? text : "") },
   });
 }
 
@@ -403,6 +412,38 @@ describe("補完のウィンドウ", () => {
     expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　/ スキル　@ ファイル");
   });
 
+  it("macOS の Insert で Ctrl+v を押すと本文を保ち、続く Tab は候補があるときだけ選んだ候補を入れる", () => {
+    const paste = vi.fn();
+    const rest = "\n注文\n在庫\n発送\n支払\n返金\n確認\n完了";
+    const { controller, view } = mount(
+      rest,
+      { paste, completion: skills(() => ({ kind: "items", items: items("/dev-a", "/dev-b") })) },
+      clipboard({ mac: true, secure: false }),
+    );
+    act(() => view.dispatch({ selection: { anchor: 0 } }));
+    const passed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true });
+    key(view, "Tab");
+    expect({
+      passed,
+      text: view.state.doc.toString(),
+      notice: controller.snapshot().notice,
+    }).toEqual({ passed: true, text: rest, notice: null });
+    type(view, "/d");
+    key(view, "n", true);
+    const received = vi.fn();
+    view.contentDOM.addEventListener("keydown", received, { once: true });
+    const allowed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true });
+    view.contentDOM.removeEventListener("keydown", received);
+    key(view, "Tab");
+    expect({
+      allowed,
+      editorKeys: received.mock.calls.length,
+      text: view.state.doc.toString(),
+      pasted: paste.mock.calls,
+      notice: controller.snapshot().notice,
+    }).toEqual({ allowed: true, editorKeys: 0, text: `/dev-b ${rest}`, pasted: [], notice: null });
+  });
+
   it.each(["Enter", "Tab"])(
     "書き出しの語を打つと先頭の行が選ばれ、Ctrl+n と ↓ で次、Ctrl+p と ↑ で前へ端を回って移り、%s で語を候補と空白 1 つに置き換える",
     (accept) => {
@@ -692,18 +733,9 @@ describe("本文の全体の語と改行を入れない欄", () => {
       typed: [">~/src/shop-api/", " ~/src/shop-notes/"],
     });
   });
-  it("改行を入れない欄に末尾に改行の付いた文字を貼ると、改行を除いた文字が入る", async () => {
-    const { view, controller } = mount("", { singleLine: true });
-    controller.options.clipboard = {
-      secure: true,
-      mac: true,
-      write: vi.fn(),
-      fallback: vi.fn(() => true),
-      notify: vi.fn(),
-      read: async () => ({ images: [], text: "~/src/b\r\n" }),
-    };
-    key(view, "v", true);
-    await act(async () => {});
+  it("改行を入れない欄に末尾に改行の付いた文字を貼ると、改行を除いた文字が入る", () => {
+    const { view } = mount("", { singleLine: true });
+    pasteEvent(view, "~/src/b\r\n");
     expect({ text: view.state.doc.toString(), cursor: view.state.selection.main.head }).toEqual({
       text: "~/src/b",
       cursor: "~/src/b".length,
@@ -1291,142 +1323,671 @@ describe("入力欄の所有と StrictMode", () => {
   );
 });
 
-describe("Ctrl+v の貼り付け", () => {
-  function clipboard(
-    port: Partial<ClipboardPort> & Pick<ClipboardPort, "secure" | "mac">,
-  ): ClipboardPort {
-    return { write: vi.fn(), fallback: vi.fn(() => true), notify: vi.fn(), ...port };
-  }
-  it("（US-047）安全なオリジンでないページの Insert の Ctrl+v は、macOS なら Cmd+V を案内し、ほかの端末ではブラウザに渡す", () => {
-    const read = vi.fn<NonNullable<ClipboardPort["read"]>>();
-    const { view, controller } = mount("本文", { paste: vi.fn() });
-    controller.options.clipboard = clipboard({ secure: false, mac: false, read });
-    let passed = false;
-    act(() => {
-      passed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true });
+describe("入力欄の文字選択", () => {
+  it("絵文字の上で v を押すと、y でその一文字だけをレジスタとクリップボードに入れる", () => {
+    const fallback = vi.fn(() => true);
+    const { view } = mount("😀注文", {}, { ...clipboard({ mac: true, secure: false }), fallback });
+    for (const stroke of ["Escape", "0", "v"]) key(view, stroke);
+    expect(getCM(view)!.getSelection()).toBe("😀");
+    key(view, "y");
+    expect({
+      copied: fallback.mock.calls,
+      register: Vim.getRegisterController().getRegister('"').toString(),
+    }).toEqual({ copied: [["😀"]], register: "😀" });
+  });
+
+  it("矩形から文字選択に戻して A で追記すると、選択末尾の文字の直後に入る", () => {
+    const { view } = mount("最𠮷注文");
+    for (const stroke of ["Escape", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["v", "A", "Enter"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("最𠮷\n注文");
+  });
+
+  it("文字選択でコピーした絵文字を p で貼ると、文字の直後に入りカーソルは貼った文字の先頭に戻る", () => {
+    const { view } = mount("😀注文");
+    for (const stroke of ["Escape", "0", "v", "y", "p"]) key(view, stroke);
+    expect({ text: view.state.doc.toString(), cursor: view.state.selection.main.head }).toEqual({
+      text: "😀😀注文",
+      cursor: 2,
     });
-    expect({ passed, notice: controller.snapshot().notice }).toEqual({
-      passed: true,
-      notice: null,
+  });
+
+  it("文字レジスタを ]p で別の文字の直後に貼ると、カーソルは貼った最後の文字に乗る", () => {
+    const { view } = mount("本文\n𠮷注文");
+    key(view, "Escape");
+    for (const stroke of "gg0vlyG0]p") key(view, stroke);
+    expect({ text: view.state.doc.toString(), cursor: getCM(view)!.getCursor() }).toEqual({
+      text: "本文\n𠮷本文注文",
+      cursor: { line: 1, ch: 3 },
     });
-    controller.options.clipboard = clipboard({ secure: false, mac: true, read });
-    act(() => {
-      passed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true });
+  });
+
+  it("矩形から v に戻して範囲を広げても、選んだ文字全体だけを d で消す", () => {
+    const { view } = mount("𠮷😀注文");
+    for (const stroke of ["Escape", "0"]) key(view, stroke);
+    key(view, "v", true);
+    key(view, "v");
+    expect(getCM(view)!.getSelection()).toBe("𠮷");
+    key(view, "l");
+    expect(getCM(view)!.getSelection()).toBe("𠮷😀");
+    key(view, "d");
+    expect(view.state.doc.toString()).toBe("注文");
+  });
+});
+
+describe("入力欄の矩形選択", () => {
+  it.each([
+    ["v", "VISUAL"],
+    ["V", "VISUAL LINE"],
+  ])(
+    "%s の選択から Ctrl+v で矩形に切り替え、もう一度押すと本文を保って Normal に戻る",
+    (start, mode) => {
+      const text = "注文の登録\n在庫の確認";
+      const { view, controller } = mount(text);
+      key(view, "Escape");
+      key(view, start);
+      expect(controller.snapshot().mode).toBe(mode);
+      key(view, "v", true);
+      expect(controller.snapshot().mode).toBe("VISUAL BLOCK");
+      key(view, "v", true);
+      expect({
+        mode: controller.snapshot().mode,
+        empty: view.state.selection.main.empty,
+        text: view.state.doc.toString(),
+        open: controller.snapshot().prompt?.label,
+      }).toEqual({ mode: "NORMAL", empty: true, text, open: "指示" });
+    },
+  );
+
+  it("短い行を挟んだ矩形の y は各行にある文字だけを順にコピーし、本文は変えない", () => {
+    const text = "あいうえ\nかき\nさしすせ";
+    const fallback = vi.fn(() => true);
+    const { view, controller } = mount(
+      text,
+      {},
+      { ...clipboard({ mac: true, secure: false }), fallback },
+    );
+    for (const stroke of ["Escape", "g", "g", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    expect(controller.snapshot().mode).toBe("VISUAL BLOCK");
+    for (const stroke of ["G", "0", "l", "l", "y"]) key(view, stroke);
+    expect({ copied: fallback.mock.calls, text: view.state.doc.toString() }).toEqual({
+      copied: [["いう\nき\nしす"]],
+      text,
     });
+  });
+
+  it("先頭の絵文字から下へ矩形を広げると各行の文字全体を選び、d でその文字だけを消す", () => {
+    const { view } = mount("😀注文\n𠮷在庫\n😀確認");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    key(view, "G");
+    key(view, "0");
+    expect({
+      main: view.state.selection.mainIndex,
+      selected: getCM(view)!.getSelections(),
+    }).toEqual({
+      main: 2,
+      selected: ["😀", "𠮷", "😀"],
+    });
+    key(view, "d");
+    expect(view.state.doc.toString()).toBe("注文\n在庫\n確認");
+  });
+
+  it("下から選んだ矩形を広げた後でも、y は両端の絵文字と空行を表示どおりにコピーする", () => {
+    const text = "あいうえ\n😀𠮷文\n\n短\nさ𠮷";
+    const fallback = vi.fn(() => true);
+    const { view } = mount(text, {}, { ...clipboard({ mac: true, secure: false }), fallback });
+    key(view, "Escape");
+    key(view, "v", true);
+    key(view, "h");
+    expect(getCM(view)!.getSelection()).toBe("さ𠮷");
+    for (const stroke of ["g", "g", "0", "l", "l"]) key(view, stroke);
+    const selected = ["いう", "😀𠮷", "", "", "𠮷"];
+    expect({
+      main: view.state.selection.mainIndex,
+      selected: getCM(view)!.getSelections(),
+    }).toEqual({
+      main: 0,
+      selected,
+    });
+    key(view, "y");
+    expect({
+      copied: fallback.mock.calls,
+      register: Vim.getVimGlobalState_().registerController.getRegister('"').toString(),
+      text: view.state.doc.toString(),
+    }).toEqual({ copied: [[selected.join("\n")]], register: selected.join("\n"), text });
+  });
+
+  it("絵文字で矩形を始めてすぐ d を押すと次の文字は残る", () => {
+    const { view } = mount("😀注文");
+    key(view, "Escape");
+    key(view, "0");
+    key(view, "v", true);
+    expect(getCM(view)!.getSelection()).toBe("😀");
+    key(view, "d");
+    expect({ text: view.state.doc.toString(), cursor: view.state.selection.main.head }).toEqual({
+      text: "注文",
+      cursor: 0,
+    });
+  });
+
+  it.each([
+    { action: "A", column: 0, middle: "😀弐在庫", first: "点壱検", last: "追参加" },
+    { action: "I", column: 1, middle: "弐😀在庫", first: "点壱検", last: "追参加" },
+    { action: "c", column: 1, middle: "弐在庫", first: "点壱", last: "追参" },
+  ])(
+    "下から選んだ矩形で $action を押すと、各行の文字の境界に貼り付ける",
+    ({ action, column, middle, first, last }) => {
+      const { view } = mount("点検\n😀在庫\n追加", {}, clipboard({ mac: true, secure: false }));
+      key(view, "Escape");
+      if (!column) key(view, "0");
+      key(view, "v", true);
+      for (const stroke of ["g", "g", "0"]) key(view, stroke);
+      if (column) key(view, "l");
+      key(view, action);
+      key(view, "v", false, { metaKey: true });
+      pasteEvent(view, "壱\n弐\n参");
+      expect(view.state.doc.toString()).toBe([first, middle, last].join("\n"));
+    },
+  );
+
+  it.each([
+    { action: "p", middle: "😀乙在庫" },
+    { action: "[p", middle: "乙😀在庫" },
+  ])("Normal の $action は矩形を貼る各行で絵文字の前後を区別する", ({ action, middle }) => {
+    const { view } = mount("甲\n乙\n丙\n点検\n😀在庫\n追加");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["3", "G", "0", "y", "4", "G", "0"]) key(view, stroke);
+    if (action === "[p") key(view, "l");
+    for (const stroke of action) key(view, stroke);
+    expect(view.state.doc.toString()).toBe(`甲\n乙\n丙\n点甲検\n${middle}\n追丙加`);
+  });
+
+  it("矩形の A で改行しても各行に続けて入力できる", () => {
+    const { view } = mount("abc\ndef");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["2", "G", "0", "A", "Enter"]) key(view, stroke);
+    pasteEvent(view, "追");
+    expect(view.state.doc.toString()).toBe("a\n追bc\nd\n追ef");
+  });
+
+  const completeFile = (
+    insert: string,
+    continues = false,
+  ): NonNullable<PromptSpec["completion"]> => ({
+    sources: [
+      {
+        char: "@",
+        anywhere: true,
+        name: "ファイル",
+        query: () => ({
+          kind: "items",
+          items: [{ insert, label: insert.slice(1), description: "", continues }],
+        }),
+      },
+    ],
+    subscribe: () => () => {},
+  });
+  const fileCompletion = completeFile("@file");
+
+  it("矩形の c で語の末尾を補完して . で繰り返すと、別の語は選んだ文字も残り、u で反復だけを取り消せる", () => {
+    const target = "@order 発送\n@stock 支払";
+    const { view } = mount("@order 注文\n@order 在庫\n" + target, {
+      completion: completeFile("@order.ts"),
+    });
+    for (const stroke of ["Escape", "g", "g", "0", "5", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G05lc") key(view, stroke);
+    for (const stroke of ["Tab", "Escape", "3", "G", "0", "5", "l", "."]) key(view, stroke);
+    const first = "@order.ts 注文\n@order.ts 在庫";
+    expect(view.state.doc.toString()).toBe(first + "\n@order.ts 発送\n@stock 支払");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(first + "\n" + target);
+  });
+
+  it("矩形の c で @ord に er を足して引用符付きのパスを補完すると、. は元の語が一致する行だけを置き換え、u で戻せる", () => {
+    const target = "@ordX 発送\n@newX 支払\n😀\n@ordX 返品";
+    const { view } = mount("@ordX 注文\n@ordX 在庫\n@ordX 入荷\n@ordX 出荷\n" + target, {
+      completion: completeFile('@"my order.ts"'),
+    });
+    for (const stroke of ["Escape", "g", "g", "0", "4", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G04lc") key(view, stroke);
+    pasteEvent(view, "er\ner\ner\nz");
+    for (const stroke of ["Tab", "Escape", "5", "G", "0", "4", "l", "."]) key(view, stroke);
+    const first = '@"my order.ts" 注文\n@"my order.ts" 在庫\n@"my order.ts" 入荷\n@ordz 出荷';
+    expect(view.state.doc.toString()).toBe(
+      first + '\n@"my order.ts" 発送\n@newX 支払\n😀\n@ordz 返品',
+    );
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(first + "\n" + target);
+  });
+
+  it("下から選んだ矩形の I でディレクトリ名の大小文字を補完し、. で同じ語だけを空白を足さずに置き換える", () => {
+    const { view } = mount("@~/SR 注文\n@~/SR 在庫\n@~/SR\t発送\n@./SR 支払", {
+      completion: completeFile("@~/src/", true),
+    });
+    for (const stroke of ["Escape", "2", "G", "0", "5", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "gg05lI") key(view, stroke);
+    key(view, "Tab");
+    pasteEvent(view, "文");
+    for (const stroke of ["Escape", "3", "G", "0", "5", "l", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe(
+      "@~/src/文 注文\n@~/src/文 在庫\n@~/src/文\t発送\n@./SR 支払",
+    );
+  });
+
+  it("矩形の I の補完は同じ語だけを置き換え、既存の空白と各行のカーソルを保つ", () => {
+    const { view } = mount("注文\n 在庫\n発送\n支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "G0I") key(view, stroke);
+    pasteEvent(view, "@f\n@f\n@g\na@f");
+    key(view, "Tab");
+    pasteEvent(view, "追");
+    expect(view.state.doc.toString()).toBe("@file 追注文\n@file 追在庫\n@g追発送\na@f追支払");
+  });
+
+  it("既存の @ に続けて矩形の c で補完した語を . で一度だけ入れ、別の語の行も保つ", () => {
+    const { view } = mount("@x注文\n@x在庫\n@x発送\n@x支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0lc") key(view, stroke);
+    pasteEvent(view, "f\ng");
+    for (const stroke of ["Tab", "Escape", "3", "G", "0", "l", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("@file 注文\n@g在庫\n@file 発送\n@g支払");
+  });
+
+  it("矩形の I の補完を . で繰り返すと反復先の空白の後ろに各行の追記が入り、u で戻せる", () => {
+    const { view } = mount("注文\n 在庫\n\t発送\n😀支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "2", "G", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "gg0I") key(view, stroke);
+    pasteEvent(view, "@f");
+    key(view, "Tab");
+    pasteEvent(view, "追\n後");
+    for (const stroke of ["Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe(
+      "@file 追注文\n@file 後在庫\n@file\t追発送\n@file 後😀支払",
+    );
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe("@file 追注文\n@file 後在庫\n\t発送\n😀支払");
+  });
+
+  it("矩形の A で補完直後の空白を消して . で繰り返すと、空白だけを消して次の文字を保つ", () => {
+    const { view } = mount("・ 注文\n・\t在庫\n・ 発送\n・𠮷支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0A") key(view, stroke);
+    pasteEvent(view, "@f");
+    for (const stroke of ["Tab", "Backspace", "Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("・@file注文\n・@file在庫\n・@file発送\n・@file𠮷支払");
+  });
+
+  it("矩形の途中でカーソルを 2 行目だけに絞ると、. でも 2 行目だけに補完と追記が入る", () => {
+    const { view } = mount("注文\n 在庫\n発送\n 支払", { completion: fileCompletion });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "@f");
+    act(() => view.dispatch({ selection: { anchor: view.state.selection.ranges[1].head } }));
+    key(view, "Tab");
+    pasteEvent(view, "追");
+    for (const stroke of ["Escape", "3", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("@f注文\n@file 追在庫\n@f発送\n@file 追支払");
+  });
+
+  it("矩形の一部だけ補完しても、次の通常の挿入を . で繰り返せる", () => {
+    const { view } = mount("甲\n乙\n丙", { completion: commandCompletion("/dev") });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "/d");
+    for (const stroke of ["Tab", "Escape", "G", "0", "i"]) key(view, stroke);
+    pasteEvent(view, "追");
+    for (const stroke of ["Escape", "$", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("/dev 甲\n/d乙\n追追丙");
+  });
+
+  it("下から選んだ矩形の I を . で繰り返したときにも各行の文字の先頭に入れる", () => {
+    const { view } = mount("点検\n追加\n注文\n𠮷在庫", {}, clipboard({ mac: true, secure: false }));
+    for (const stroke of ["Escape", "2", "G", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["g", "g", "0", "l", "I"]) key(view, stroke);
+    key(view, "v", false, { metaKey: true });
+    pasteEvent(view, "字");
+    for (const stroke of ["Escape", "3", "G", "0", "l", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("点字検\n追字加\n注字文\n字𠮷在庫");
+  });
+
+  it.each([
+    { action: "A", start: "2G", end: "gg", at: "3G", expected: "abxc\ndexf\nghxi\njkxl" },
+    { action: "I", start: "gg", end: "2G", at: "G", expected: "xabc\nxdef\nghi\nxjkl" },
+    { action: "c", start: "2G", end: "gg", at: "G", expected: "xc\nxf\nghi\nxl" },
+  ])(
+    "矩形の $action を . で繰り返すと元の幅を使い、残りの行だけを編集する",
+    ({ action, start, end, at, expected }) => {
+      const { view } = mount("abc\ndef\nghi\njkl");
+      key(view, "Escape");
+      for (const stroke of `${start}0`) key(view, stroke);
+      key(view, "v", true);
+      for (const stroke of `${end}0l${action}`) key(view, stroke);
+      pasteEvent(view, "x");
+      key(view, "Escape");
+      for (const stroke of `${at}0.`) key(view, stroke);
+      expect(view.state.doc.toString()).toBe(expected);
+    },
+  );
+
+  it.each([
+    { action: "A", input: "x\ny", first: "abxc\ndeyf", next: "ghxi\njkyl" },
+    { action: "s", input: "x\ny\nz", first: "x\ny\nzc\nx\ny\nzf", next: "x\ny\nzi\nx\ny\nzl" },
+  ])(
+    "矩形の $action に貼った内容を . で元の行ごとに繰り返し、u で反復だけを取り消せる",
+    ({ action, input, first, next }) => {
+      const { view } = mount("abc\ndef\nghi\njkl\nmno");
+      for (const stroke of ["Escape", "2", "G", "0"]) key(view, stroke);
+      key(view, "v", true);
+      for (const stroke of `gg0l${action}`) key(view, stroke);
+      pasteEvent(view, input);
+      key(view, "Escape");
+      for (const stroke of `${first.split("\n").length + 1}G0.`) key(view, stroke);
+      expect(view.state.doc.toString()).toBe(`${first}\n${next}\nmno`);
+      key(view, "u");
+      expect(view.state.doc.toString()).toBe(`${first}\nghi\njkl\nmno`);
+    },
+  );
+
+  it("矩形の挿入後に移動のマクロを再生しても、. を押すまでは挿入を繰り返さない", () => {
+    const { view } = mount("abc\ndef\nghi\njkl");
+    key(view, "Escape");
+    for (const stroke of "qa3G0qgg0") key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0I") key(view, stroke);
+    pasteEvent(view, "甲\n乙");
+    for (const stroke of ["Escape", "@", "a"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("甲abc\n乙def\nghi\njkl");
+    key(view, ".");
+    expect(view.state.doc.toString()).toBe("甲abc\n乙def\n甲ghi\n乙jkl");
+  });
+
+  it("1 行だけの矩形の A を . で繰り返しても元の幅だけ右に追記する", () => {
+    const { view } = mount("abc\nghi");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "lA") key(view, stroke);
+    pasteEvent(view, "x");
+    for (const stroke of ["Escape", "G", "0", "."]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abxc\nghxi");
+  });
+
+  it("Normal の 2p では空の行を詰めず、文字のある行だけ桁をそろえて貼る", () => {
+    const text = "abc\n\n def\n\nghi\nm";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G0y5G0l2p") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\n\n def\n\nghaai\nm\n    \n");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("Normal の 2]p は名前付きレジスタの矩形を字下げして横に繰り返し、末尾で必要な行だけを足す", () => {
+    const text = "abc\ndef\n ghi";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of '2G0l"ayG0vy"a2]p') key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\n  ab abghi\n  de de");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("別の矩形への 2P は各行の内容を横に繰り返し、次の行には貼らない", () => {
+    const { view } = mount("abc\ndef\nghi\njkl\nmno");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly3G0") key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "4G02P") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\nababhi\ndedekl\nmno");
+  });
+
+  it("矩形を貼った後に x で文字を消すと、. は削除を繰り返す", () => {
+    const { view } = mount("abc\ndef\nghi\njkl\nmno");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly3G02pG0x.") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\ngababhi\njdedekl\no");
+  });
+
+  it("別の矩形への p は各行で選んだ位置だけを置き換え、u で一度に元に戻せる", () => {
+    const text = "甲\n乙\n丙\n点検\n😀在庫\n追加";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["3", "G", "0", "y", "4", "G", "0", "l"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["G", "0", "l", "p"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("甲\n乙\n丙\n点甲\n乙在庫\n追丙");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("文字選択の P で末尾に矩形を貼ると、後ろの文字が残り、矩形の最後の空行も入る", () => {
+    const { view } = mount("😀\n𠮷\n\n追加");
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["3", "G", "0", "y", "G", "0", "v", "P"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("😀\n𠮷\n\n😀加\n𠮷\n");
+  });
+
+  it("2 行にまたがる文字選択の 2p は、矩形の各行を横に繰り返し、両端の選択外の文字と次の行を保つ", () => {
+    const text = "abc\ndef\n前ghi\nj𠮷😀後\n続き";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of "2G0ly4G0lv3G0l2p") key(view, stroke);
+    expect(view.state.doc.toString()).toBe("abc\ndef\n前abab\ndede😀後\n続き");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("行選択の ]p で選択より短い矩形を貼ると、続く行は選択の外に残る", () => {
+    const text = "甲\n乙\n丙\n丁\n戊\n続き";
+    const { view } = mount(text);
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    for (const stroke of ["2", "G", "0", "y", "3", "G", "V", "5", "G", "]", "p"]) key(view, stroke);
+    expect(view.state.doc.toString()).toBe("甲\n乙\n甲\n乙\n続き");
+    key(view, "u");
+    expect(view.state.doc.toString()).toBe(text);
+  });
+});
+
+describe("ブラウザの貼り付け", () => {
+  it("複数カーソルで貼り付けると、文字の途中のカーソルだけを直後に移し、主範囲を保つ", () => {
+    const { view } = mount("文\n😀在庫", {}, clipboard({ mac: false, secure: false }));
+    act(() =>
+      getCM(view)!.setSelections(
+        [0, 1].map((line) => ({ anchor: { line, ch: 1 }, head: { line, ch: 1 } })),
+        1,
+      ),
+    );
+    key(view, "v", true);
+    pasteEvent(view, "字");
+    expect({ main: view.state.selection.mainIndex, text: view.state.doc.toString() }).toEqual({
+      main: 1,
+      text: "文字\n😀字在庫",
+    });
+  });
+
+  it("絵文字を矩形で選んで画像を添えると、選択を保ったまま d で消せる", () => {
+    const paste = vi.fn();
+    const { view } = mount("😀注文\n𠮷在庫", { paste }, clipboard({ mac: true, secure: false }));
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    key(view, "G");
+    key(view, "0");
+    key(view, "v", false, { metaKey: true });
+    const image = new File(["png"], "image.png", { type: "image/png" });
+    pasteEvent(view, "文字", [image]);
+    key(view, "d");
+    expect({ text: view.state.doc.toString(), pasted: paste.mock.calls }).toEqual({
+      text: "注文\n在庫",
+      pasted: [[[image]]],
+    });
+  });
+
+  it("Normal で絵文字の上に画像を添えると、その文字の直後から入力を続けられる", () => {
+    const { view, controller } = mount(
+      "😀注文",
+      { paste: vi.fn() },
+      clipboard({ mac: true, secure: false }),
+    );
+    key(view, "Escape");
+    key(view, "0");
+    key(view, "v", false, { metaKey: true });
+    pasteEvent(view, "", [new File(["png"], "image.png", { type: "image/png" })]);
+    expect(controller.snapshot().mode).toBe("INSERT");
+    key(view, "Enter");
+    expect(view.state.doc.toString()).toBe("😀\n注文");
+  });
+
+  it("Normal で絵文字の上で Cmd+V を押すと文字を分断せず直後に貼り付ける", () => {
+    const { view } = mount("😀在庫", {}, clipboard({ mac: true, secure: false }));
+    key(view, "Escape");
+    key(view, "0");
+    key(view, "v", false, { metaKey: true });
+    pasteEvent(view, "追加");
+    expect({ text: view.state.doc.toString(), cursor: view.state.selection.main.head }).toEqual({
+      text: "😀追加在庫",
+      cursor: 4,
+    });
+  });
+
+  it("macOS の Replace で Ctrl+v をブラウザに渡し、上書きも貼り付けもせずエラーを出さない", () => {
+    const paste = vi.fn();
+    const { controller, view } = mount("注文", { paste }, clipboard({ mac: true, secure: true }));
+    key(view, "Escape");
+    key(view, "R");
+    const passed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true });
     expect({
       passed,
       text: view.state.doc.toString(),
-      alert: screen.getByRole("alert").textContent,
-      notice: controller.snapshot().notice?.kind,
-      read: read.mock.calls.length,
-    }).toEqual({
-      passed: false,
-      text: "本文",
-      alert: "! このページではクリップボードを読めません。Cmd+V で貼り付けてください",
-      notice: "error",
-      read: 0,
-    });
-    key(view, "Escape");
-    key(view, "v", true);
-    expect(controller.snapshot().mode).toBe("VISUAL BLOCK");
+      pasted: paste.mock.calls,
+      notice: controller.snapshot().notice,
+    }).toEqual({ passed: true, text: "注文", pasted: [], notice: null });
   });
+
   it.each([
     { secure: false, mac: true, expected: "Esc Normal へ　Ctrl+Enter 送る　Cmd+V 貼り付け" },
-    { secure: true, mac: true, expected: "Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け" },
-    {
-      secure: false,
-      mac: false,
-      expected: "Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け",
-    },
+    { secure: true, mac: true, expected: "Esc Normal へ　Ctrl+Enter 送る　Cmd+V 貼り付け" },
+    { secure: false, mac: false, expected: "Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け" },
   ])(
-    "画像を受け付ける欄の Insert のヒントに貼り付けのキーを出す (安全なオリジン: $secure、macOS: $mac)",
+    "画像を受け付ける欄の Insert と Replace で貼り付けのキーを案内する (安全なオリジン: $secure、macOS: $mac)",
     ({ secure, mac, expected }) => {
-      const controller = new BufferController({ clipboard: clipboard({ secure, mac }) });
-      controller.openPrompt({
-        label: "指示",
-        target: "会話",
-        verb: "送る",
-        submit: vi.fn(),
-        close: vi.fn(),
-        paste: vi.fn(),
-      });
-      render(<Layout controller={controller} main={<div>会話</div>} />);
+      const { view } = mount("本文", { paste: vi.fn() }, clipboard({ mac, secure }));
+      expect(screen.getByText(/^Esc Normal へ/).textContent).toBe(expected);
+      key(view, "Escape");
+      key(view, "R");
       expect(screen.getByText(/^Esc Normal へ/).textContent).toBe(expected);
     },
   );
+
   it.each([
-    {
-      name: "画像があれば画像だけを貼り付けの処理に渡す",
-      content: { images: ["shot.png"], text: "文字" },
-      acceptsImages: true,
-      expected: { text: "本文", pasted: [["shot.png"]], notice: null },
-    },
-    {
-      name: "画像が無く文字があればカーソルの位置に文字を入れる",
-      content: { images: [], text: "追加" },
-      acceptsImages: true,
-      expected: { text: "本追加文", pasted: [], notice: null },
-    },
-    {
-      name: "画像を受け付けない欄では画像だけのとき案内する",
-      content: { images: ["shot.png"], text: "" },
-      acceptsImages: false,
-      expected: {
-        text: "本文",
-        pasted: [],
-        notice: { message: "この入力欄には画像を添えられません", kind: "info" },
-      },
-    },
-    {
-      name: "画像も文字も無ければ案内する",
-      content: { images: [], text: "" },
-      acceptsImages: true,
-      expected: {
-        text: "本文",
-        pasted: [],
-        notice: { message: "クリップボードに貼り付けられるものがありません", kind: "info" },
-      },
-    },
-    {
-      name: "読み取りを許可されなければ許可を案内する",
-      content: null,
-      acceptsImages: true,
-      expected: {
-        text: "本文",
-        pasted: [],
-        notice: {
-          message:
-            "クリップボードを読めませんでした。ブラウザで、このページにクリップボードの読み取りを許可してください",
-          kind: "error",
-        },
-      },
-    },
+    { mode: "Insert", mac: false },
+    { mode: "Replace", mac: false },
+    { mode: "Replace", mac: true },
   ])(
-    "安全なオリジンの macOS で Ctrl+v を押すと、$name",
-    async ({ content, acceptsImages, expected }) => {
-      const paste = vi.fn<(images: File[]) => void>();
-      const { view, controller } = mount("本文", acceptsImages ? { paste } : {});
-      controller.options.clipboard = clipboard({
-        secure: true,
-        mac: true,
-        read: async () => {
-          if (!content) throw new DOMException("denied", "NotAllowedError");
-          return {
-            images: content.images.map((name) => new File(["png"], name, { type: "image/png" })),
-            text: content.text,
-          };
-        },
-      });
-      act(() => view.dispatch({ selection: { anchor: 1 } }));
-      key(view, "v", true);
-      await act(async () => {});
+    "$mode でブラウザの貼り付けキーを許し、届いた文字をカーソル位置に一度だけ入れる (macOS: $mac)",
+    ({ mode, mac }) => {
+      const paste = vi.fn();
+      const { view, controller } = mount("注文", { paste }, clipboard({ mac, secure: false }));
+      if (mode === "Replace") {
+        key(view, "Escape");
+        key(view, "R");
+      } else {
+        act(() => view.dispatch({ selection: { anchor: 1 } }));
+      }
+      const passed = fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: !mac, metaKey: mac });
+      expect(passed).toBe(true);
+      pasteEvent(view, "追加");
       expect({
         text: view.state.doc.toString(),
-        pasted: paste.mock.calls.map(([files]) => files.map((file) => file.name)),
+        cursor: view.state.selection.main.head,
+        pasted: paste.mock.calls,
         notice: controller.snapshot().notice,
-      }).toEqual(expected);
+      }).toEqual({ text: "注追加文", cursor: 3, pasted: [], notice: null });
     },
   );
+
+  it("画像と文字が一緒に届いたときは、添えられる欄に画像だけを順に渡す", () => {
+    const paste = vi.fn<(images: File[]) => void>();
+    const { view, controller } = mount("本文", { paste });
+    pasteEvent(
+      view,
+      "文字",
+      ["1.png", "2.png"].map((name) => new File(["png"], name, { type: "image/png" })),
+    );
+    expect({
+      text: view.state.doc.toString(),
+      pasted: paste.mock.calls.map(([files]) => files.map((file) => file.name)),
+      notice: controller.snapshot().notice,
+    }).toEqual({ text: "本文", pasted: [["1.png", "2.png"]], notice: null });
+  });
+
+  it("画像を添えられない欄には画像と一緒に届いた文字だけを入れる", () => {
+    const { view } = mount("本文");
+    pasteEvent(view, "追加", [new File(["png"], "image.png", { type: "image/png" })]);
+    expect(view.state.doc.toString()).toBe("本文追加");
+  });
+
+  it("画像を添えられない欄に画像だけを貼っても選んだ文字は残り、空白を貼るとその文字を置き換える", () => {
+    const change = vi.fn();
+    const { view, controller } = mount("注文", { change });
+    key(view, "ArrowLeft", false, { shiftKey: true });
+    pasteEvent(view, "", [new File(["png"], "image.png", { type: "image/png" })]);
+    expect({
+      mode: controller.snapshot().mode,
+      text: view.state.doc.toString(),
+      selected: getCM(view)!.getSelection(),
+      changes: change.mock.calls,
+    }).toEqual({ mode: "INSERT", text: "注文", selected: "文", changes: [] });
+    pasteEvent(view, " ");
+    expect(view.state.doc.toString()).toBe("注 ");
+  });
+
+  it("画像を添えられる欄で空の貼り付けをしても矩形のまま続けて削除できる", () => {
+    const paste = vi.fn();
+    const { view, controller } = mount("注文\n在庫", { paste });
+    for (const stroke of ["Escape", "g", "g", "0"]) key(view, stroke);
+    key(view, "v", true);
+    key(view, "G");
+    pasteEvent(view, "");
+    expect({ mode: controller.snapshot().mode, pasted: paste.mock.calls }).toEqual({
+      mode: "VISUAL BLOCK",
+      pasted: [],
+    });
+    key(view, "d");
+    expect(view.state.doc.toString()).toBe("文\n庫");
+  });
+
+  it("URL だけが届いたときはその URL を入れる", () => {
+    const { view } = mount("参照 ");
+    fireEvent.paste(view.contentDOM, {
+      clipboardData: {
+        files: [],
+        getData: (format: string) => (format === "text/uri-list" ? "https://example.com/" : ""),
+      },
+    });
+    expect(view.state.doc.toString()).toBe("参照 https://example.com/");
+  });
 });
 
 async function mountWindowBinding(binding: string) {
@@ -1475,32 +2036,40 @@ it("Normal で移動キーの途中の Tab が一致しなければ直前の x �
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("Ctrl+v をすぐ送るキーに変えたら貼り付けの案内を外し、送信だけを実行する", async () => {
-  const interrupt = vi.fn();
-  const { view, controller } = mount("本文", {
-    paste: vi.fn(),
-    interrupt,
-    interruptVerb: "すぐ送る",
-  });
-  controller.options.keymap = {
-    load: async () => ({
-      version: 1,
-      entries: [
-        { context: "prompt", keys: "<C-CR>", to: null },
-        { context: "prompt", keys: "<A-CR>", to: null },
-        { context: "prompt", keys: "<C-v>", to: { action: "prompt.interrupt" } },
-      ],
-    }),
-    save: vi.fn(),
-    subscribe: () => () => {},
-  };
-  await act(async () => {
-    onTestFinished(controller.start());
-  });
-  expect(screen.getByText(/^Esc Normal へ/).textContent).toBe("Esc Normal へ　Ctrl+v すぐ送る");
-  await act(async () => key(view, "v", true));
-  expect(interrupt.mock.calls).toEqual([["本文"]]);
-});
+it.each([
+  { mode: "Insert", mac: false, keys: "<C-v>", hint: "Esc Normal へ　Ctrl+v すぐ送る" },
+  { mode: "Replace", mac: true, keys: "<M-v>", hint: "Esc Normal へ　Command+v すぐ送る" },
+])(
+  "$mode で $keys をすぐ送るキーに変えたら貼り付けの案内を外し、送信だけを実行する",
+  async ({ mode, mac, keys, hint }) => {
+    const interrupt = vi.fn();
+    const { view, controller } = mount(
+      "本文",
+      {
+        paste: vi.fn(),
+        interrupt,
+        interruptVerb: "すぐ送る",
+      },
+      clipboard({ mac, secure: true }),
+    );
+    await loadKeys(controller, [
+      { context: "prompt", keys: "<C-CR>", to: null },
+      { context: "prompt", keys: "<A-CR>", to: null },
+      { context: "prompt", keys, to: { action: "prompt.interrupt" } },
+    ]);
+    if (mode === "Replace") {
+      key(view, "Escape");
+      key(view, "R");
+    }
+    expect(screen.getByText(/^Esc Normal へ/).textContent).toBe(hint);
+    await act(async () => {
+      expect(fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: !mac, metaKey: mac })).toBe(
+        false,
+      );
+    });
+    expect(interrupt.mock.calls).toEqual([["本文"]]);
+  },
+);
 
 it("候補の操作と重なるすぐ送るキーや前の項目は次の割り当てを案内し、単一行の別の送信キーは残す", async () => {
   const { controller, view, submit } = mount("", {
@@ -1555,7 +2124,8 @@ it("範囲選択の間は送信と項目移動を案内せず、Esc で Normal �
 });
 
 it("Ctrl+v を前の項目に使うときは先頭行でだけ移動を案内し、ほかの行では貼り付けを案内する", async () => {
-  const { view, controller } = mount("", { paste: vi.fn(), prev: vi.fn(), prevHint: "前へ" });
+  const prev = vi.fn();
+  const { view, controller } = mount("", { paste: vi.fn(), prev, prevHint: "前へ" });
   controller.options.keymap = {
     load: async () => ({
       version: 1,
@@ -1573,8 +2143,11 @@ it("Ctrl+v を前の項目に使うときは先頭行でだけ移動を案内し
   const hint = () => screen.getByText(/^Esc Normal へ/).textContent;
   type(view, "a\nb");
   expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 貼り付け");
+  expect(fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true })).toBe(true);
   act(() => view.dispatch({ selection: { anchor: 0 } }));
   expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+v 前へ");
+  expect(fireEvent.keyDown(view.contentDOM, { key: "v", ctrlKey: true })).toBe(false);
+  expect(prev.mock.calls).toEqual([["a\nb"]]);
 });
 
 describe("空行で開く一時端末", () => {
