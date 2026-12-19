@@ -9,6 +9,7 @@ import type {
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
 import { BufferController } from "../../buffer/controller";
+import { insertOutput } from "../../buffer/prompt-shell.test-support";
 import { Layout } from "../../buffer/Layout";
 import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
 import { ImprovementsPage } from "./improvements-page";
@@ -271,6 +272,41 @@ it("却下する理由とコメントを入力欄から送ると、入力欄の�
   });
   expect(api.comment).toHaveBeenCalledWith("i1", "質問です");
 });
+
+it.each([
+  ["却下する", "reject", "i1", 500],
+  ["返信する", "comment", "i1", 2000],
+  ["AI と直す", "failureMessage", "run1", 2000],
+] as const)(
+  "「%s」の欄ではホームで実行し、上限を守った結果を挿入して送れる",
+  async (name, action, id, max) => {
+    const { controller, api } = await mount({
+      data: {
+        improvements: [improvement()],
+        lastApply: {
+          id: "run1",
+          state: "failed",
+          appliedCount: 0,
+          failures: [],
+          messages: [],
+          createdAt: 1,
+          finishedAt: 2,
+        },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name }));
+    const target = { projectId: null, conversationId: null, worktreeId: null };
+    const result = "あ".repeat(max);
+    await insertOutput(controller, target, result + "い");
+    expect(controller.snapshot().notice?.message).toBe(
+      "本文は " + max.toLocaleString("ja-JP") + " 文字までです。出力を絞って実行してください",
+    );
+    await insertOutput(controller, target, result);
+    expect(api[action]).not.toHaveBeenCalled();
+    await act(() => controller.submitPrompt(controller.promptText()));
+    expect(api[action]).toHaveBeenCalledExactlyOnceWith(id, result);
+  },
+);
 
 it("/ で検索の欄を開くと、差分・変更背景・折りたたんだコメントの中を探して一致数と一致へ移る", async () => {
   const { controller, buffer } = await mount();

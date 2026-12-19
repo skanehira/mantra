@@ -10,7 +10,12 @@ import {
 // oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携 (CodeMirror への行の反映・フォーカス) と DOM API (フォーカス・スクロール) と画面を離れる通知の購読のため
 import { useEffect } from "react";
 import { Decoration, EditorView } from "@codemirror/view";
-import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
+import {
+  maxMessageLength,
+  maxRejectReasonLength,
+  type Improvement,
+  type ImprovementItemView,
+} from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import {
@@ -419,6 +424,10 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
               ? "失敗の会話"
               : "変更の単位への返信",
         verb: next.kind === "reject" ? "却下する" : "送る",
+        shell: {
+          target: { projectId: null, worktreeId: null, conversationId: null },
+          max: next.kind === "reject" ? maxRejectReasonLength : maxMessageLength,
+        },
         initialText: draftsRef.current[draftKey] ?? "",
         emptyMessage:
           next.kind === "reject"
