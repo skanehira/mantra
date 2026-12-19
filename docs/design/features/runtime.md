@@ -1037,11 +1037,19 @@ interface AgentSession {
   backgroundTerminals?(): Promise<Result<boolean, AgentError>>;
   hasActiveWork?(): boolean;
   commands(): Promise<Command[]>; // 開いている実行の supportedCommands()
-  usageWindows(): Promise<Result<UsageWindowsAnswer, AgentError>>; // 利用量の問い合わせ (features/status-line.md「利用枠の取り方」)
+  usageWindows(): Promise<Result<UsageWindowsAnswer, UsageWindowsError>>; // 利用枠の問い合わせ (features/status-line.md「利用枠の取り方」)
   close(): void;
 }
-type UsageWindowsAnswer = { available: boolean; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer; monthly?: UsageWindowAnswer; observation?: number }; // Codex の窓の写し方は features/agent.md「利用枠」
-type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null; // null は窓が無い (値を消す)。percent は 0〜100 で、null は窓があって使用率が無い (値を変えない)。resetsAt は Unix ミリ秒
+type UsageWindowsAnswer = {
+  available: boolean;
+  fiveHour: UsageWindowAnswer;
+  sevenDay: UsageWindowAnswer;
+  monthly?: MonthlyWindow | null;
+  observation?: number; // Codex の窓の写し方は features/agent.md「利用枠」
+};
+type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null;
+type MonthlyWindow = { percent: number; resetsAt: number };
+type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
 type Command = { name: string; description: string }; // name は先頭の / を含まない (例: "dev-spec"、"codex:review")。Codex ではスキルの名前
 type AgentOutput =
   | { kind: "init"; sessionId: string; model: string; modelDisplayName: string | null; thinking: boolean | null; fast: boolean; plugins: { name: string; path: string; version: string | null }[]; pluginErrors: { path: string | null; message: string }[] } // plugins と pluginErrors は init の plugins と plugin_errors
@@ -1067,6 +1075,10 @@ type AgentOutput =
   | { kind: "turn_end"; subtype: string; usage: TokenUsage; model: string | null; usageByModel?: (TokenUsage & { model: string | null })[]; durationMs: number; apiDurationMs: number; contextWindows: Record<string, number | undefined>; fast: boolean; permissionDenials: number; terminalReason: string | null };
 type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number };
 ```
+
+`usageWindows()` は、利用枠ごとに使用率 `percent` (0〜100) と更新日時 `resetsAt` (Unix ミリ秒) を返す。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。
+
+Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の 2 項目を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。この 2 項目は公開 API に含めない。
 
 `SubagentHistory` は利用量の確定専用で、会話の実行を開かずに使える。ランナーの組み立てで、SDK の履歴を読む処理かテストの偽物を渡す。返すのは発言の ID、実際に使ったモデルと確定した値だけで、未確定の発言は `usage` を null とする。
 
