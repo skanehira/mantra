@@ -17,6 +17,26 @@ type RuntimeModule = typeof import("./src/server/runtime");
 type DevModule = typeof import("./src/server/dev");
 const devRuntimes = new WeakMap<ViteDevServer, RuntimeModule>();
 
+const frontJsdomTsTests = [
+  "src/front/buffer/CompletionWindow.test.ts",
+  "src/front/buffer/html-view.test.ts",
+  "src/front/buffer/keymap/keymap.test.ts",
+  "src/front/buffer/navigation.test.ts",
+  "src/front/buffer/terminal.test.ts",
+  "src/front/components/stock/thread-parts.test.ts",
+  "src/front/items/highlighted.prop.test.ts",
+  "src/front/lib/browser.test.ts",
+  "src/front/lib/files/markdown-blocks.test.ts",
+  "src/front/lib/files/markdown-images.test.ts",
+  "src/front/lib/files/markdown-mermaid.test.ts",
+  "src/front/lib/files/markdown-table.test.ts",
+  "src/front/lib/lifecycle/workspace.test.ts",
+  "src/front/lib/restore-connection.test.ts",
+  "src/front/lib/workspaces/api.test.ts",
+  "src/front/lib/workspaces/store.test.ts",
+  "src/front/phone/unsent-store.test.ts",
+];
+
 function developmentRuntime(): Plugin {
   let hostnames: ReadonlySet<string> = new Set();
   let closeDevServices: (() => Promise<void>) | undefined;
@@ -349,7 +369,18 @@ export default defineConfig({
           environment: "jsdom",
           globals: true,
           setupFiles: ["./src/test/setup.ts", "./src/test/fast-check.ts"],
-          include: ["src/front/**/*.test.{ts,tsx}"],
+          include: [...frontJsdomTsTests, "src/front/**/*.test.tsx"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "front-node",
+          environment: "node",
+          globals: true,
+          setupFiles: ["./src/test/fast-check.ts"],
+          include: ["src/front/**/*.test.ts"],
+          exclude: frontJsdomTsTests,
         },
       },
       {

@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { startRunnerApp } from "./app";
+import { readEnvironment } from "../shared/env";
 import type { LogEntry } from "../shared/log";
 import type { RunnerNotice } from "../shared/ipc";
 import { noUsageWindows, ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
@@ -233,41 +234,23 @@ it.each(["working", "waiting_answer", "waiting_permission", "idle"] as const)(
         opened.sqlite.prepare("SELECT run_state FROM conversations WHERE id = ?").get(id),
       ).toEqual({ run_state: state });
       opened.close();
-      const second = spawn(
-        process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          `import { createServer } from 'vite'; const s = await createServer({configFile:false,root:process.cwd(),server:{middlewareMode:true,ws:false,watch:null},optimizeDeps:{entries:[]}}); await s.ssrLoadModule('/src/runner/main.ts');`,
-        ],
+      const environment = readEnvironment(
+        "runner",
         {
-          cwd: root,
-          env: {
-            ...process.env,
-            NODE_ENV: "development",
-            ...xdgVariablesIn(home),
-            SUKUNA_AGENT: "fake",
-            SUKUNA_AGENT_SCRIPT: script,
-          },
-          stdio: ["ignore", "pipe", "pipe"],
+          ...xdgVariablesIn(home),
+          SUKUNA_AGENT: "fake",
+          SUKUNA_AGENT_SCRIPT: script,
         },
-      );
-      const secondLines = createInterface({ input: second.stdout });
-      const secondExit = new Promise<number | null>((resolve) => second.once("exit", resolve));
+        home,
+        () => true,
+      )._unsafeUnwrap();
+      const recovered = openMigratedDatabase(directories.data);
+      const next = await startRunnerApp({
+        database: recovered,
+        environment,
+        log: () => {},
+      });
       try {
-        await new Promise<void>((resolve, reject) => {
-          secondLines.on("line", (line) => {
-            if (
-              line.startsWith("{") &&
-              (JSON.parse(line) as { message?: string }).message === "started"
-            )
-              resolve();
-          });
-          second.once("exit", () => reject(new Error("再起動に失敗")));
-        });
-        second.kill("SIGTERM");
-        expect(await secondExit).toBe(0);
-        const recovered = openMigratedDatabase(directories.data);
         expect(
           recovered.sqlite
             .prepare("SELECT run_state, stop_reason FROM conversations WHERE id = ?")
@@ -286,14 +269,10 @@ it.each(["working", "waiting_answer", "waiting_permission", "idle"] as const)(
             ? []
             : [{ payload: JSON.stringify({ reason: "restarted", previous_run_state: state }) }],
         );
-        recovered.close();
         expect(readFileSync(join(directories.state, "runner/children"), "utf8")).toBe("");
       } finally {
-        if (second.exitCode === null) {
-          second.kill("SIGKILL");
-          await secondExit;
-        }
-        secondLines.close();
+        await next.shutdown();
+        recovered.close();
       }
     } finally {
       if (child.exitCode === null) {

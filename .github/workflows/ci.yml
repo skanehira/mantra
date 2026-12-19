@@ -12,6 +12,10 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -31,13 +35,16 @@ jobs:
           fi
 
       - name: Check
+        if: matrix.shard == 1
         run: vp check
 
       - name: Test
-        run: CI=1 vp test --run --maxWorkers=100%
+        run: CI=1 vp test --run --maxWorkers=100% --shard=${{ matrix.shard }}/2
 
       - name: Build
+        if: matrix.shard == 1
         run: vp build
 
       - name: Test built server
+        if: matrix.shard == 1
         run: vp run test:built-server
