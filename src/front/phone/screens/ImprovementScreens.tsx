@@ -148,20 +148,22 @@ function PhoneDiff({
   const shown = cut ? lines.slice(0, 10) : lines;
   return (
     <div className="overflow-x-auto border-y border-line font-mono text-[12px] leading-6">
-      {shown.map((line, index) => (
-        <div
-          key={index}
-          className={`flex whitespace-pre ${line.kind === "add" ? "bg-add" : line.kind === "del" ? "bg-del" : ""}`}
-        >
-          <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">
-            {line.kind === "add" ? line.newNo : line.kind === "del" ? line.oldNo : line.newNo}
-          </span>
-          <span className="pr-3">
-            {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-            {line.text}
-          </span>
-        </div>
-      ))}
+      <div className="w-max min-w-full">
+        {shown.map((line, index) => (
+          <div
+            key={index}
+            className={`flex whitespace-pre ${line.kind === "add" ? "bg-add" : line.kind === "del" ? "bg-del" : ""}`}
+          >
+            <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">
+              {line.kind === "add" ? line.newNo : line.kind === "del" ? line.oldNo : line.newNo}
+            </span>
+            <span className="pr-3">
+              {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+              {line.text}
+            </span>
+          </div>
+        ))}
+      </div>
       {cut ? (
         <button
           type="button"
