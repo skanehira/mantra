@@ -738,6 +738,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - SWR 2.5.1 の既定のフォーカスの検知は、受け取ったイベントを `setTimeout` の待ち時間の引数に渡す。jsdom のテストで `window` に `focus` を送ると、Node が `TimeoutNaNWarning` を出す。テストでフォーカスによる読み直しを起こすときは、`SWRConfig` に `initFocus` を渡し、受け取った関数を呼ぶ
 - `@lezer/markdown` は `</details>` の次に空行がないと、続く本文も HTML ブロックに含める。原文からリンクを探すときは、解析用の文で折りたたみの開始行・見出し行・終了行をそれぞれ同じ長さの空白に置き換える。これで原文の行と桁を保てる (`features/markdown-fold.md`「折りたたむ範囲の判定」)
 - `@lezer/markdown` の GitHub Flavored Markdown (GFM) 拡張は、`www.example.com/p。![図](a.png)` の画像まで 1 つの URL として読む。Web リンクを開ける画面では、自動リンクの判定より先に原文で URL の範囲を決める。強調と取り消し線の記号は、自動リンクを無効にした構文木で対を確かめる。URL の範囲を反映した構文木を本文の装飾と画像の一覧で共有する (`features/files.md`「Web リンクを開く」)
+- `remark-gfm` の自動リンク (autolink literal) も、`www.example.com/p。![図](a.png)` の画像の記法まで 1 つの URL として読み、画像を消す。HTML 表示では GFM の自動リンクの構文拡張を外し (`remarkDisableAutolinkLiteral`)、リンクは原文から `markdown-links.ts` で求める
 - 本文の仮想化ではブラウザの選択や検索だけでは画面外の文字に届かない。原文と表示位置を対応させる (`features/markdown-rendering.md`「原文の位置を保つ」)
 - 以下の CodeMirror の生成・更新・装飾に関する制約は、エディタを使う画面に限る。キー、選択、コピー、位置の振る舞いは HTML 表示でも共通とする
 - CodeMirror のエディターの状態は、開くときに 1 度だけ作る。追記と行の書き換えは transaction の dispatch で行い、状態を作り直さない。読み取り専用は、追記用の印が付いた transaction だけを通す形で作る (PoC `codemirror-vim-buffer`)
