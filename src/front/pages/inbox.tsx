@@ -16,7 +16,7 @@ export type RowActions = Pick<CardActions, "closeConversation">;
 export type BoardPageOptions = {
   store: InboxStore;
   controller: BufferController;
-  rows: RowActions;
+  rows: CardActions;
   motion: MotionPreference;
   schedule: Schedule;
 };

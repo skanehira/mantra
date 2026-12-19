@@ -47,13 +47,14 @@ test.afterAll(() =>
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("（US-076）一覧で残りの無い会話の行の dd を押すと、会話を開かずに閉じ、一覧のまま行が外れる", async ({
+test("（US-076）一覧で残りの無い会話の行の dd を押すと、会話を開かずに閉じ、一覧のまま完了のカラムへ移る", async ({
   page,
 }) => {
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const buffer = inbox.getByRole("listbox");
   const row = inbox.getByText("会話: " + title, { exact: true });
+  const done = inbox.getByRole("group", { name: "完了", exact: true });
   await expect(row).toBeVisible();
   await expect(buffer).toBeFocused();
   await capture(page, "閉じる前の一覧");
@@ -65,9 +66,10 @@ test("（US-076）一覧で残りの無い会話の行の dd を押すと、会�
   await expect(buffer).toBeFocused();
   await page.keyboard.press("d");
   await page.keyboard.press("d");
-  await expect(row).toHaveCount(0);
+  await expect(done.getByText("会話: " + title, { exact: true })).toBeVisible();
+  await expect(done.getByText(/^閉じた/)).toBeVisible();
   await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
   await expect(page).toHaveURL("/");
   await expect(buffer).toBeFocused();
-  await capture(page, "閉じた会話の行が外れた一覧");
+  await capture(page, "閉じた会話が完了のカラムへ移った一覧");
 });

@@ -1,22 +1,11 @@
 import type { InboxCard, InboxResponse } from "../../../shared/inbox/schema";
-import { firstKeys } from "../../buffer/hints";
 import type { BufferController } from "../../buffer/controller";
 import type { ActionContext } from "../../buffer/keymap/registry";
 
 export type CardActions = {
   closeConversation: (id: string, title: string, projectId: string) => void;
+  deleteConversation: (id: string) => Promise<void>;
 };
-
-function closedConversationNotice(controller: BufferController) {
-  const list = firstKeys(controller.entries(), "normal", "conversation.list");
-  const remove = firstKeys(controller.entries(), "normal", "item.delete");
-  return (
-    "閉じた会話です。" +
-    (list && remove
-      ? `消すときは、会話とスレッドの一覧 (${list}) で ${remove === "d d" ? "dd" : remove} を押します`
-      : "")
-  );
-}
 
 function findCard(data: InboxResponse | null, key: string | undefined): InboxCard | undefined {
   for (const column of data?.columns ?? []) {
@@ -46,9 +35,17 @@ export function registerCardActions(
       run(context) {
         const card = current(context);
         if (!card) return true;
+        const title = card.title.replace(/^会話: /, "");
         if (card.closedAt !== null)
-          controller.notify(closedConversationNotice(controller), "error");
-        else actions.closeConversation(card.id, card.title.replace(/^会話: /, ""), card.project.id);
+          controller.confirm(
+            "「" + title + "」とそのスレッドを削除しますか? 取り消せません",
+            context,
+            async () => {
+              await actions.deleteConversation(card.id);
+              await options.reload();
+            },
+          );
+        else actions.closeConversation(card.id, title, card.project.id);
         return true;
       },
     }),

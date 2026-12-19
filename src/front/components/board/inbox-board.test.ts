@@ -114,10 +114,10 @@ describe("カードの状況の欄の文", () => {
       "実装 11分",
     ],
     [
-      "完了のカードは閉じてからの経過",
+      "閉じたカードは閉じてからの経過",
       "done",
       { sign: "done", section: null, reason: null, closedAt: now - 7_200_000 },
-      "完了 2時間前",
+      "閉じた 2時間前",
     ],
     [
       "merge 済みで閉じていない完了のカードは merge してからの経過",
@@ -308,7 +308,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       pullRequests: "PR #12 · merge 待ち",
     });
     expect(cardItem(closedWithPullRequest, "done", env(later)).copy).toBe(
-      "会話: 予約 API の壁打ち\n完了 1分前\nPR #12 · merge 待ち\nPR を残して閉じた会話",
+      "会話: 予約 API の壁打ち\n閉じた 1分前\nPR #12 · merge 待ち\nPR を残して閉じた会話",
     );
   });
 

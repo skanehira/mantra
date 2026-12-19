@@ -82,7 +82,7 @@
 - 工程が違うか `closed_at` が入っていれば、`conversations.stage` と `conversations.stage_changed_at` (受けた時刻) を書き、「記録しました」を返す。同じトランザクションで下の「工程の移り変わりの記録」を行う。続けて、知らせ `conversation_parts` (`stage`) を出す (`features/runtime.md`「ランナーからの知らせ」)
 - 画面のサーバーは、この知らせを受けると `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
 - 保存した工程は、別の工程の報告か設計の完了まで保つ。番が始まっても終わっても、AI が止まっても変えない (BR-120)
-- 閉じても設計完了を含めて保存した工程は消さない。閉じた会話をどのカラムに出すかを、閉じた後に求めた会話の工程で決めるためである (`features/inbox.md`「ボードのカラム」)。PR は閉じた後も読むので、閉じた後に merge された会話は完了に移る
+- 閉じても設計完了を含めて保存した工程は消さない。閉じた会話の工程の移り変わりを記録として残すためである。PR は閉じた後も読むので、閉じた後に merge された会話は、カードの段階の行が `merge 済み` に変わる
 - 開き直すとき、画面のサーバーは `closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前なら `stage` と `stage_changed_at` を空にする。開き直す経路のすべてで同じにする (`features/conversation-lifecycle.md`「開き直す (再開)」)。結びついた PR は外さない
 - ランナーが送信を受け付けてから画面のサーバーが開き直すまでに AI が知らせた工程は、`closed_at` より後の時刻で書かれるので消さない
 - 工程を空にしたときは、画面のサーバーが `inbox` の `changed` と `conversation:<id>` の `changed` (`parts` に `stage`) を出す
@@ -203,7 +203,7 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 | PR | PR |
 | 設計完了・merge 済み | 完了 |
 
-- 工程の分類は、一覧のカラムの決まり (`features/inbox.md`「ボードのカラム」) と、閉じた会話を完了のカラムに出すかの判定に使う
+- 工程の分類は、一覧のカラムの決まり (`features/inbox.md`「ボードのカラム」) に使う
 - 工程の経過の始まりは、会話の工程が PR か merge 済みなら、その工程に移った「工程の移り変わりの記録」の時刻とする。ほかは `stage_changed_at` とする (`features/work-monitor.md`「作業の状況の求め方」)
 
 決定: open の PR がある会話は、AI の知らせによらず PR の工程にする

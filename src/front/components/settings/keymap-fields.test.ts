@@ -202,7 +202,7 @@ it.each([
   const controller = new BufferController();
   registerSettingsCommands(controller);
   registerBoardActions(controller, ["inbox", "project"]);
-  controller.actions.declareHelp([...conversationActionHelp([])]);
+  controller.actions.declareHelp([...conversationActionHelp()]);
   const change = { kind: "command", entry: { context: "normal", keys, to: { action } } } as const;
   const ask = planChange(config, change, controller.actions);
   if (ask.kind !== "confirm") throw new Error(ask.kind);
@@ -235,10 +235,7 @@ it.each([
 it("会話を開く前でも固定名の割り当てが一覧と変更件数に含まれる", () => {
   const controller = new BufferController();
   registerSettingsCommands(controller);
-  controller.actions.declareHelp([
-    ...conversationActionHelp([]),
-    ...Object.values(timelineActions),
-  ]);
+  controller.actions.declareHelp([...conversationActionHelp(), ...Object.values(timelineActions)]);
   const names = [
     "board.expand",
     "timeline.continue",

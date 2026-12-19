@@ -174,7 +174,7 @@ function urgentTree(
           }
         : undefined,
   });
-  controller.actions.declareHelp(conversationActionHelp([]));
+  controller.actions.declareHelp(conversationActionHelp());
   const stop = registerTreeActions(controller, store, { closeConversation }, noTerminals);
   const result = render(
     <Layout

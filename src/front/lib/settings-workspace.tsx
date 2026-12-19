@@ -68,13 +68,6 @@ export function registerSettingsCommands(
         group: "開く・戻る",
       },
       {
-        name: "lifecycle.open-thread",
-        label: "元の会話とスレッドを開く",
-        where: "会話とスレッドの一覧",
-        views: ["conversation-list"],
-        group: "開く・戻る",
-      },
-      {
         name: "settings.project.register",
         label: "プロジェクトを登録する",
         where: "設定",

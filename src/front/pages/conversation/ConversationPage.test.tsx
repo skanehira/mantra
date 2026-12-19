@@ -4399,7 +4399,7 @@ async function menuKeys(
   const controller = new BufferController({
     keymap: { load: async () => config, loadLatest, replace, subscribe: () => () => {} },
   });
-  controller.actions.declareHelp(conversationActionHelp([], true, true));
+  controller.actions.declareHelp(conversationActionHelp(true, true));
   const session = new ConversationSession(
     "c1",
     api,

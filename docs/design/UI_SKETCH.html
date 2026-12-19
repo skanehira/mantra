@@ -1681,7 +1681,7 @@ const TASK_DETAIL = [
 ];
 /* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。組み込みのキーとコマンドは — */
 const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を実行する (例: 2 Enter)": "open", "送る": "prompt.submit", "その選択肢で答える": "open" };
-const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space b": "conversation.list", "Space z": "conversation.close",
+const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space z": "conversation.close",
   "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
   "Space q": "stock.question", "Space c": "stock.instruct", "Space l": "stock.list", "cc / dd": "item.edit / item.delete", "u": "item.undo", "]c / [c": "mark.next / mark.prev", "Space s a": "stock.send.all",
   "Space r": "thread.list", "Space a": "subagent.list", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
@@ -1762,7 +1762,7 @@ const HELP = [
   { k: "head", t: "開く・戻る" },
   hk("go", "カーソルの下のリンクを開く", "会話・スレッド・サブエージェント・Markdown ファイル", "link.open"),
   hk("Enter", "開く・選ぶ"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"),
-  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space b", "会話とスレッドの一覧 (閉じたものを含む)"), hk("Space z", "会話を締めくくる", "会話"),
+  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space z", "会話を締めくくる", "会話"),
   { k: "head", t: "設定と左のツリー" },
   hk("Tab / Shift+Tab", "次 / 前の操作先へ", "設定と左のツリー", "—"),
   hk("j / k、↓ / ↑", "次 / 前の項目へ", "設定と左のツリー", "—"),
@@ -1863,7 +1863,6 @@ const fieldLines = (name, value, store, ui = {}) => {
 const KEY_EXAMPLES = {
   通常操作: {
     "conversation.new": ["会話を始める", "<Leader>n"],
-    "conversation.list": ["会話とスレッドの一覧", "<Leader>b"],
     "home": ["一覧を開く", "<Leader>h"],
     "link.open": ["カーソルの下のリンクを開く", "go"],
     "tree.toggle": ["左のツリーを開閉する", "<Leader>m"],
@@ -2128,14 +2127,6 @@ function linesOf(v, ctx) {
       { k: "head", t: `「${ctx.query || "在庫"}」を含む会話   1 件` },
       { k: "row", cols: ["会話: 予約 API の壁打ち", LIST[1].why, "shop-api", "5分前"], sect: "判断待ち", go: { s: "conv", project: "shop-api", conv: 0 } },
     ];
-    case "convs": return [
-      ...ctx.projects.flatMap((p) => p.convs.map((c, n) => ({ c, n })).filter(({ n }) => !ctx.gone.includes(convKey(p.id, n))).map(({ c, n }) => {
-        const k = convKey(p.id, n), x = LIST.find((y) => goKey(y.go) === k), shut = ctx.closed.includes(k);
-        return { k: "row", cols: [`会話: ${c}`, shut ? "閉じた" : x?.why || "開いている", p.id, x?.ago || "3日前"], sect: shut ? "" : x?.sect, conv: k, go: { s: "conv", project: p.id, conv: n } };
-      })),
-      ...ctx.threads.filter(() => ctx.inSpace("shop-api")).map((t) => ({ k: "row", cols: [`スレッド: ${t.text}`, t.done ? "終了" : "進行中", "shop-api", "いま"], thread: t.id })),
-      { k: "note", t: "閉じた会話は、開くと読めます。続きを書いて送ると再開し、一覧に戻ります。" },
-    ];
     case "help": {
       const prefix = prefixLabel(ctx.conf);
       const rows = HELP.map((line) => {
@@ -2169,7 +2160,7 @@ function convNameOf(v) { return HANDOFF[v.handoff] || RESUME_CLI.find((session) 
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
-  conv: `${v.project} / 会話: ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", convs: "会話とスレッドの一覧", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案",
+  conv: `${v.project} / 会話: ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案",
   terminal: "ターミナル", 404: "見つかりません", offline: "サーバーにつながりません", loading: "読み込み中",
 }[v.s] || v.s);
 
@@ -2235,7 +2226,7 @@ const KEYS = [
   ["]c", "nextMark", "normal"], ["[c", "prevMark", "normal"], ["q", "closeRight", "normal"], ["<C-o>", "jumpBack", "normal"], ["zo", "qjOpen", "normal"], ["zc", "qjClose", "normal"], ["<C-h>", "rback", "normal"],
   ["<C-w>h", "winLeft"], ["<C-w>l", "winRight"], ["<C-w>k", "winUp"], ["<C-w>j", "winDown"], ["<C-w><C-h>", "winLeft"], ["<C-w><C-l>", "winRight"],
   ["<Space>q", "question"], ["<Space>c", "instruct"], ["<Space>sq", "sendq"], ["<Space>sc", "sendc"], ["<Space>sa", "senda"],
-  ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>b", "convs"], ["<Space>z", "closeconv"], ["<Space>,", "agentMenu"], ["<Space>k", "worktree"],
+  ["<Space>l", "stock"], ["<Space>r", "thread"], ["<Space>a", "subagents"], ["<Space>t", "timeline"], ["<Space>e", "files"], ["<Space>z", "closeconv"], ["<Space>,", "agentMenu"], ["<Space>k", "worktree"],
   ["<Space>h", "home"], ["<Space>g", "terminal"], ["<Space>/", "grep"], ["<Space>f", "search"], ["<Space>n", "starter"], ["<Space>u", "notifications"], ["<Space>w", "workspaceSelect"], ["<Space>p", "switcher"], ["<Space>m", "treeToggle"], ["<Space>x", "stop"],
 ];
 Vim.unmap("<Space>");
@@ -2248,7 +2239,7 @@ const WHICH = [
   ["sg", "GitHub に投稿する", "stock.publish"],
   ["r", "スレッド"], ["a", "サブエージェント"], ["j", "実行中のコマンド"], ["t", "タイムライン", "timeline.open"],
   ["e", "ファイル"], ["/", "中身を検索"], ["f", "会話を検索"],
-  ["n", "会話を始める", "conversation.new"], ["b", "会話とスレッドの一覧", "conversation.list"],
+  ["n", "会話を始める", "conversation.new"],
   ["z", "会話を締めくくる"], [",", "会話の設定"], ["k", "worktree"],
   ["g", "ターミナル", "terminal.open"], ["h", "一覧", "home"], ["u", "通知", null, "0:通知を開くキー"],
   ["w", "ワークスペースを選ぶ", "workspace.select"],
@@ -3263,7 +3254,7 @@ const DRAFT = {};
 const STOCK_DRAFT = {};
 const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
 const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", コメント: "コメント" };
-const TABLES = new Set(["convs", "project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements"]);
+const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements"]);
 /* 通知の見本 (notices.md「通知の領域」「通知の中身」)。新しい順に並べる。
    kind: decision 判断待ち / instruction 指示待ち / alert AI 側の知らせ。level は AI 側の知らせのエラーで error */
 const NOTES0 = [
@@ -4436,7 +4427,7 @@ function PC() {
   const closeNow = (g, title, from) => {
     const k = goKey(g); setClosed((x) => [...x.filter((y) => y !== k), k]);
     if (!from || goKey(v) === k) { setRight(null); setRstack([]); open({ s: "home" }); } else setFocus(from);
-    showMessage(`会話: ${title} を閉じました。Space b の一覧から開き直せます`);
+    showMessage(`会話: ${title} を閉じました。一覧から開き直せます`);
   };
   const askClose = (g, title, from) => { const items = leftoversOf(g); if (items.length) setCloseAsk({ go: g, title, from, items, working: items.some(([n]) => n === "AI の作業") }); else closeNow(g, title, from); };
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
@@ -4606,7 +4597,6 @@ function PC() {
     else if (name === "worktree") setWt(arg);
     else if (a === "newworktree") { /* 何もしない (プロトタイプ) */ }
     else if (a === "rmworktree") showMessage("未 push のコミットがあるため消していません", "error");
-    else if (name === "rmconv") { setGone((g) => [...g, arg]); }
     else if (name === "rmkept") { setKeptGone((g) => [...g, Number(arg)]); }
     else if (name === "endterm") { setTermGone((g) => [...g, arg]); showMessage(`ターミナル: ${arg.split("/")[1]} を終了しました`); }
     else if (a === "reload") setHist([{ s: "home" }]);
@@ -4797,7 +4787,6 @@ function PC() {
           else if (g?.s === "issue") setConfirm({ a: "close", t: `${name} を閉じますか?` });
           return;
         }
-        if (where === "main" && v.s === "convs") { const l = mainLines[lineNo("main")]; if (l?.conv) setConfirm({ a: "rmconv:" + l.conv, t: `「${l.cols[0]}」とそのスレッドを削除しますか? 取り消せません` }); return; }
         if (q) { removed.current = { queue: queue.find((y) => y.id === q) }; setQueue((x) => x.filter((y) => y.id !== q)); showMessage("預けた指示を取り消しました。u で戻せます"); }
         else if (s) { removed.current = { stock: s }; setStock((x) => x.filter((y) => y.id !== s.id)); showMessage(`${s.kind}を削除しました。u で戻せます`); }
       },
@@ -4810,7 +4799,7 @@ function PC() {
       instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「コメントする」からコメントで書きます") : startStock(where, "指示")),
       sendq: () => send("q"), sendc: () => send("c"), senda: () => send("a"),
       agentMenu: () => { if (where === "main" && (chat || v.s === "issue")) setAgentMenu({}); },
-      convs: () => open({ s: "convs" }), closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です")),
+      closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です")),
       home: () => open({ s: "home" }), tree: () => setFocus("tree"), terminal: () => { setTermAt(null); open({ s: "terminal" }); },
       grep: () => { setCmd("rg "); setMode("COMMAND"); }, search: () => { setCmd("find "); setMode("COMMAND"); }, stop: () => act("stop"),
       starter: () => { const own = ["conv", "project", "terminal"].includes(v.s); setStarter({ text: own ? project : "", focus: own ? "btn" : "field", btn: 0, sel: 0, note: null }); },
@@ -4858,7 +4847,6 @@ function PC() {
     else if (name === "usage") open({ s: "usage" });
     else if (name === "set") open({ s: "settings", project: arg || v.project });
     else if (name === "close") onAct("main")("closeconv");
-    else if (name === "convs") open({ s: "convs" });
     else if (name === "resume") setResumePicker({ project: v.project ?? null, query: "", picked: 0 });
     else if (name === "q") { if (right) closeRight(); else back(); }
     else if (name === "issue") { showMessage("issue の画面はありません"); }
@@ -4898,7 +4886,7 @@ function PC() {
   /* 会話を始めるモーダルのボタンの操作。worktree を作るか、プロジェクトのディレクトリで始める */
   const startConv = (name, worktree) => { if (worktree) setWt("chat-20261206-1530"); open({ s: "conv", project: name, conv: 0 }); };
   /* メッセージは次に操作のキーを押すと消える。かな漢字変換の途中のキーは数えない。確認を出している間は、y で実行し、それ以外のキーでやめる */
-  const localLeaderActions = { "workspace.select":"workspaceSelect", "switcher.open":"switcher", "tree.toggle":"treeToggle", home:"home", "conversation.list":"convs", "conversation.new":"starter", "terminal.open":"terminal" };
+  const localLeaderActions = { "workspace.select":"workspaceSelect", "switcher.open":"switcher", "tree.toggle":"treeToggle", home:"home", "conversation.new":"starter", "terminal.open":"terminal" };
   const onGuard = (e) => {
     if (!confirm && !closeAsk && !e.nativeEvent.isComposing && e.target.closest(".sn, .pref") && e.target.tagName!=="INPUT"){
       const stroke=kmStroke(e);
@@ -5035,7 +5023,6 @@ function PC() {
     : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
     : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
     : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
-    : v.s === "convs" ? [["Enter", "開く"], ["dd", "削除する"], ["-", "戻る"]]
     : v.s === "improvements" ? [["j / k", "改善案を選ぶ"], ["Tab", "次のボタン"], ["Enter", "押す"], ["-", "戻る"]]
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
@@ -5052,7 +5039,7 @@ function PC() {
         </button>); })}
       <span className="ml-auto"><Hint items={[["Ctrl+h", "前の表示"], ["Ctrl+l", "次の表示"]]} /></span>
     </div>
-  ) : v.s === "terminal" || v.s === "home" || v.s === "project" ? null : HEADS[{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]] ? <ColHead kind={{ home: "row", project: "irow", search: "row", convs: "row", help: "key" }[v.s]} side={side} />
+  ) : v.s === "terminal" || v.s === "home" || v.s === "project" ? null : HEADS[{ home: "row", project: "irow", search: "row", help: "key" }[v.s]] ? <ColHead kind={{ home: "row", project: "irow", search: "row", help: "key" }[v.s]} side={side} />
     : v.s === "settings" ? <ColHead kind="field" side={side} /> : null;
 
   if (!space) return <div data-app-frame data-sketch-change={spaces.length ? "ws:別タブで削除" : undefined} className="h-[calc(100vh-6rem)] bg-surface border border-line rounded-xl p-4">
@@ -6006,7 +5993,7 @@ const SCREENS = [
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
-  ["PC", "検索 / ヘルプ / 設定 / 会話とスレッドの一覧", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
+  ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図、左の表、選んだ行の内訳・時間の長い呼び出し・時間の長いタスク。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
@@ -6126,7 +6113,7 @@ const MSG_LOG_DEMO = [
   { at: "15:41:07", t: "これより先に印はありません" },
   { at: "15:43:22", kind: "error", t: "内容が空です。書いてから送ってください" },
   { at: "15:44:05", t: "預けた指示を取り消しました。u で戻せます" },
-  { at: "15:52:30", t: "会話: エラー処理の調査 を閉じました。Space b の一覧から開き直せます" },
+  { at: "15:52:30", t: "会話: エラー処理の調査 を閉じました。一覧から開き直せます" },
   { at: "15:55:48", kind: "error", t: "コマンド :mesages はありません。:h で一覧を見られます" },
 ];
 const QUEUE_DEMO = [{ id: 1, text: "BOM 付きのときも確かめて" }, { id: 2, text: "終わったらテストの件数を教えて" }];
@@ -6279,7 +6266,6 @@ const SKETCH_VIEWS = {
   "pc-conv--image-modal": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3, sel: 1 }, "pc.viewer": { k: 2, n: 3 } } }),
   "pc-conv--worktree": pc(CONV_V, "worktree"),
   "pc-conv--close": pc(CONV_V, null, { keep: { "pc.wt": "chat-20261206-1530" }, once: { "pc.closeAsk": { go: CONV_V, title: "予約 API の壁打ち", from: null, items: [["AI の作業", "作業中です。閉じると止めます"], ["未コミットの変更", "2 件 (src/order/stock.ts ほか 1 件)"], ["未 push のコミット", "1 件"], ["未送信のストック", "質問 1 件、指示 2 件"], ["動いているスレッド", "1 件 (定期処理の負荷は問題ない?)。閉じると止めます"]], working: true } } }),
-  "pc-convs": pc({ s: "convs", tab: 0 }),
   "pc-conv-other": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }),
   "pc-home--waiting": pc({ s: "home" }, null, { once: { "pc.waiting": "alive" } }),
   "pc-home--waiting-unresponsive": pc({ s: "home" }, null, { once: { "pc.waiting": "unresponsive" } }),

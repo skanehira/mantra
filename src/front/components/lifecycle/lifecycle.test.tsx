@@ -12,8 +12,8 @@ import type { Snapshot } from "../../lib/conversation/types";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import type { ClosingSummary } from "../../../shared/lifecycle";
 import { createLifecycleApi } from "../../lib/lifecycle/api";
-import type { TabVisibility } from "../../lib/inbox-store";
 import type { RealtimeSocket } from "../../lib/realtime";
+import { createStockApi } from "../../lib/stock/api";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
 import { lineView } from "../../items/item-window.test-support";
@@ -21,7 +21,6 @@ import { lineView } from "../../items/item-window.test-support";
 vi.setConfig({ testTimeout: 15_000 });
 
 const mainTitle = "会話: 在庫の設計";
-const listTitle = "会話とスレッドの一覧";
 const searchTitle = "会話を検索";
 
 function conversation(id: string): Snapshot {
@@ -107,7 +106,7 @@ function mount(
   url = "/conversations/c1",
   respond?: (request: Request) => Response | Promise<Response> | undefined,
   environment?: Partial<ConversationEnvironment>,
-  visibility?: TabVisibility,
+  withStock = false,
 ) {
   window.history.replaceState({}, "", url);
   const requests: Request[] = [];
@@ -205,7 +204,10 @@ function mount(
       ...environment,
     },
     () => socket,
-    { lifecycle: { api: createLifecycleApi(fetcher), ...(visibility && { visibility }) } },
+    {
+      lifecycle: { api: createLifecycleApi(fetcher) },
+      ...(withStock ? { stock: createStockApi(fetcher) } : {}),
+    },
   );
   const stop = workspace.start();
   const ui = render(
@@ -348,7 +350,7 @@ it("（US-076）残りの無い会話は確認を出さずに閉じ、閉じて�
     );
     await waitFor(() =>
       expect(screen.getByLabelText("メッセージ")).toHaveTextContent(
-        "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。Space b の一覧から開き直せます",
+        "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。一覧から開き直せます",
       ),
     );
     expect(location.pathname).toBe("/");
@@ -410,49 +412,6 @@ it("SQLite の検索応答で閉じた会話・終えたスレッドを表示し
   } finally {
     await act(async () => app.close());
     server.close();
-  }
-});
-
-it("プロジェクト横断で親子を並べ、y 以外では削除せず、y で選んだ会話だけを削除する", async () => {
-  const app = mount();
-  try {
-    await screen.findByRole("region", { name: mainTitle });
-    key(editor(mainTitle), " ", "b");
-    await find(listTitle, "後の子スレッド");
-    expect(
-      screen.getByRole("region", { name: listTitle }).querySelectorAll(".cm-editor"),
-    ).toHaveLength(0);
-    const rows = editor(listTitle)
-      .state.doc.toString()
-      .split("\n")
-      .filter((line) => line.includes("秒前"));
-    expect(rows).toEqual([
-      "会話: 新しい相談  判断待ち  棚卸  10秒前",
-      "会話: 閉じた相談  閉じた  予約  25秒前",
-      "  スレッド: 先の子スレッド  作業中  予約  24秒前",
-      "  スレッド: 後の子スレッド  終了  予約  23秒前",
-    ]);
-    const view = choose(listTitle, "会話: 閉じた相談");
-    key(view, "d", "d");
-    expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
-      "「閉じた相談」とそのスレッドを削除しますか?",
-    );
-    key(view, "Escape");
-    expect({
-      confirmation: screen.queryByLabelText("操作の確認"),
-      message: screen.queryByLabelText("メッセージ"),
-    }).toEqual({ confirmation: null, message: null });
-    expect(app.requests.filter((r) => r.method === "DELETE")).toEqual([]);
-    key(view, "d", "d", "y");
-    await waitFor(() =>
-      expect(app.requests.filter((r) => r.method === "DELETE")).toEqual([
-        { method: "DELETE", path: "/api/conversations/closed", body: null },
-      ]),
-    );
-    await act(async () => {});
-    expect(screen.queryByLabelText("メッセージ")).toBeNull();
-  } finally {
-    app.close();
   }
 });
 
@@ -567,11 +526,11 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
   try {
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z");
-    await act(async () => app.controller.navigate("/convs"));
-    await find(listTitle, "会話: 新しい相談");
-    const list = choose(listTitle, "会話: 新しい相談");
-    key(list, "j");
-    expect(app.controller.currentLine()?.text).toContain("会話: 閉じた相談");
+    await act(async () => app.controller.navigate("/search?q=在庫"));
+    await find(searchTitle, "会話: 在庫の設計");
+    const rows = choose(searchTitle, "会話: 在庫の設計");
+    key(rows, "j");
+    expect(app.controller.currentLine()?.text).toContain("スレッド: 在庫の質問");
     await act(async () => resolveSummary(Response.json(leftover)));
     expect({ dialog: dialog(), notice: app.controller.snapshot().notice }).toEqual({
       dialog: null,
@@ -609,6 +568,84 @@ it("閉じた会話を開いても読み取りだけで、入力欄から送っ�
     expect(app.requests.find(({ path }) => path.endsWith("/messages"))?.body).toMatchObject({
       text: "続きをお願いします",
     });
+  } finally {
+    app.close();
+  }
+});
+
+it("（US-021）会話のスレッドの一覧の行で dd、y を押すと、削除の API を呼んでスレッドとストックの一覧を読み直す", async () => {
+  let threads = [
+    {
+      id: "t1",
+      title: "期限の質問",
+      stockId: "s1",
+      quote: {
+        kind: "conversation" as const,
+        mode: "line" as const,
+        text: "期限",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 2 },
+      },
+      runState: "idle" as const,
+      closedAt: null,
+      lastActivityAt: 90_000,
+      latestAnswer: null,
+      unread: false,
+    },
+  ];
+  const app = mount(
+    "/conversations/c1",
+    (request) => {
+      if (request.path === "/api/conversations/c1/stock") return Response.json({ items: [] });
+      if (request.path === "/api/conversations/c1/threads") return Response.json({ threads });
+      if (request.method === "DELETE" && request.path === "/api/conversations/t1") {
+        threads = [];
+        return Response.json({ deleted: ["t1"] });
+      }
+    },
+    undefined,
+    true,
+  );
+  try {
+    await screen.findByRole("region", { name: mainTitle });
+    key(editor(mainTitle), " ", "r");
+    const list = await screen.findByRole("region", { name: "スレッド: " + "在庫の設計" });
+    await waitFor(() => expect(list.textContent).toContain("期限の質問"));
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "d" });
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "d" });
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
+        "「スレッド: 期限の質問」を削除しますか? 取り消せません",
+      ),
+    );
+    act(() => {
+      app.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
+    });
+    await waitFor(() =>
+      expect(app.requests).toContainEqual({
+        method: "DELETE",
+        path: "/api/conversations/t1",
+        body: null,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "スレッド: 在庫の設計" }).textContent).toContain(
+        "この会話にスレッドはありません。",
+      ),
+    );
+    const index = app.requests.findIndex(
+      ({ method, path }) => method === "DELETE" && path === "/api/conversations/t1",
+    );
+    expect(
+      app.requests
+        .slice(index + 1)
+        .map(({ path }) => path)
+        .filter((path) => path.startsWith("/api/conversations/c1/")),
+    ).toEqual(
+      expect.arrayContaining(["/api/conversations/c1/stock", "/api/conversations/c1/threads"]),
+    );
   } finally {
     app.close();
   }
@@ -816,132 +853,6 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
   }
 });
 
-it("会話とスレッドの一覧を開いているあいだ、配信が無くても 5 秒ごとに読み直し、タブが隠れているあいだは知らせのほかに読み直さず、見えたらすぐ読み直す", async () => {
-  const polls: (() => void)[] = [];
-  let visible = true;
-  const listeners = new Set<(visible: boolean) => void>();
-  const tab: TabVisibility = {
-    visible: () => visible,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-  const setVisible = (value: boolean) =>
-    act(() => {
-      visible = value;
-      listeners.forEach((listener) => listener(value));
-    });
-  const firePolls = () => act(() => polls.splice(0).forEach((poll) => poll()));
-  let title = "新しい相談";
-  const app = mount(
-    "/convs",
-    (request) =>
-      request.path === "/api/projects/p2/conversations"
-        ? Response.json({
-            conversations: [
-              {
-                id: "c2",
-                title,
-                runState: "idle",
-                closedAt: null,
-                lastActivityAt: 90_000,
-                threads: [],
-              },
-            ],
-            issueThreads: [],
-          })
-        : undefined,
-    {
-      schedule: (fn, ms) => {
-        if (ms !== 5000) return () => {};
-        polls.push(fn);
-        return () => {
-          const index = polls.indexOf(fn);
-          if (index >= 0) polls.splice(index, 1);
-        };
-      },
-    },
-    tab,
-  );
-  const reads = () =>
-    app.requests.filter(({ path }) => path === "/api/projects/p2/conversations").length;
-  try {
-    act(() => app.socket.onopen?.());
-    await find(listTitle, "新しい相談");
-    title = "5 秒後の相談";
-    firePolls();
-    await find(listTitle, "5 秒後の相談");
-    setVisible(false);
-    firePolls();
-    title = "隠れているあいだに知らせを受けた相談";
-    act(() =>
-      app.socket.onmessage?.({
-        data: JSON.stringify({ topic: "inbox", seq: 1, type: "changed", payload: {} }),
-      }),
-    );
-    await find(listTitle, "隠れているあいだに知らせを受けた相談");
-    const hidden = { polls: polls.length, reads: reads() };
-    title = "見えたあとの相談";
-    setVisible(true);
-    await find(listTitle, "見えたあとの相談");
-    expect({ hidden, polls: polls.length, afterVisible: reads() }).toEqual({
-      hidden: { polls: 0, reads: 3 },
-      polls: 1,
-      afterVisible: 4,
-    });
-  } finally {
-    app.close();
-  }
-});
-
-it("会話とスレッドの一覧の読み直しの途中に 5 秒が経ち、一覧から別の画面へ移ってから読み直しが終わっても、5 秒ごとの読み直しを残さない", async () => {
-  const polls: (() => void)[] = [];
-  let stalled: Promise<Response> | null = null;
-  let finish = (_response: Response) => {};
-  const app = mount(
-    "/convs",
-    (request) =>
-      request.path === "/api/projects/p2/conversations" && stalled ? stalled : undefined,
-    {
-      schedule: (fn, ms) => {
-        if (ms !== 5000) return () => {};
-        polls.push(fn);
-        return () => {
-          const index = polls.indexOf(fn);
-          if (index >= 0) polls.splice(index, 1);
-        };
-      },
-    },
-    { visible: () => true, subscribe: () => () => {} },
-  );
-  try {
-    act(() => app.socket.onopen?.());
-    await find(listTitle, "新しい相談");
-    stalled = new Promise((resolve) => {
-      finish = resolve;
-    });
-    act(() =>
-      app.socket.onmessage?.({
-        data: JSON.stringify({ topic: "inbox", seq: 1, type: "changed", payload: {} }),
-      }),
-    );
-    act(() => polls.splice(0).forEach((poll) => poll()));
-    await act(async () => app.controller.navigate("/conversations/c1"));
-    await screen.findByRole("region", { name: mainTitle });
-    const beforeFinish = polls.length;
-    await act(async () => finish(Response.json({ conversations: [], issueThreads: [] })));
-    expect({ beforeFinish, afterFinish: polls.length }).toEqual({
-      beforeFinish: 0,
-      afterFinish: 0,
-    });
-  } finally {
-    app.close();
-  }
-});
-
 it("検索を開いたまま inbox の配信だけを受けて結果を読み直す", async () => {
   let changed = false;
   const app = mount("/search?q=在庫", (request) => {
@@ -996,7 +907,6 @@ it("残りを確かめているあいだに Esc を押すと、確かめをや�
 });
 
 it.each([
-  ["/convs", listTitle, "後の子スレッド", 0],
   ["/search?q=在庫", searchTitle, "在庫の質問", 0],
   ["/conversations/c1?thread=t1", "スレッド: 在庫の質問", "在庫を確認しました", 3],
 ])("%s の再読込で実行を読み込んでからカーソルを復元する", async (url, title, target, column) => {
@@ -1055,33 +965,6 @@ it("右のスレッドの表示・再接続・終了を閲覧中の会話とし�
   } finally {
     app.close();
   }
-});
-
-it("一覧の経過表示を環境の30秒タイマーで更新し、画面を離れると解放する", async () => {
-  let now = 100_000;
-  const scheduled = new Set<() => void>();
-  const app = mount("/convs", undefined, {
-    now: () => now,
-    schedule(callback, delay) {
-      if (delay === 30_000) scheduled.add(callback);
-      return () => scheduled.delete(callback);
-    },
-  });
-  try {
-    await find(listTitle, "10秒前");
-    const [tick] = scheduled;
-    expect(scheduled.size).toBe(1);
-    now += 30_000;
-    act(() => {
-      scheduled.delete(tick);
-      tick();
-    });
-    await find(listTitle, "40秒前");
-    expect(scheduled.size).toBe(1);
-  } finally {
-    app.close();
-  }
-  expect(scheduled.size).toBe(0);
 });
 
 it("ワークスペースを切り替えて会話の画面を外したら、残りなしの応答が届いても会話を閉じない", async () => {

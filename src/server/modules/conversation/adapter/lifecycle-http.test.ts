@@ -328,7 +328,7 @@ it("閉じる前の確認に、会話の AI の状態と、未コミット・未
   });
 });
 
-it("閉じた会話を一覧とツリーから外し、開いて読んだあと送って再開すると戻す", async () => {
+it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開いて読んだあと送って再開すると戻す", async () => {
   const f = await fixture();
   f.addConversation("chat", { title: "会話の題名" });
   f.addConversation("thread", { parentId: "chat" });
@@ -398,9 +398,10 @@ it("閉じた会話を一覧とツリーから外し、開いて読んだあと�
   expect(
     f.sqlite.prepare("SELECT closed_at,last_read_seq FROM conversations WHERE id='chat'").get(),
   ).toEqual({ closed_at: closedAt, last_read_seq: 1 });
-  for (const path of ["/inbox", "/projects"]) {
-    expect(JSON.stringify((await f.request("GET", path)).body)).not.toContain('"id":"chat"');
-  }
+  expect(JSON.stringify((await f.request("GET", "/inbox")).body)).toContain(
+    '"name":"done","total":1,"cards":[{"key":"conversation:chat"',
+  );
+  expect(JSON.stringify((await f.request("GET", "/projects")).body)).not.toContain('"id":"chat"');
   expect(await f.request("GET", "/projects/p/conversations")).toMatchObject({
     status: 200,
     body: {

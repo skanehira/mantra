@@ -79,24 +79,20 @@ const sharedItems = [
     where: "ストック・ファイル",
     views: stockUndoViews,
   },
+  { names: ["item.delete"], where: "スレッドの一覧", views: ["stock-thread-list"] },
 ];
 
-export function conversationActionHelp(
-  additionalItems: ScopedAction[],
-  timeline = false,
-  threads = false,
-): ActionInfo[] {
+export function conversationActionHelp(timeline = false, threads = false): ActionInfo[] {
   return Object.values(conversationActions).map((action) => {
     const main = timeline && action === conversationActions.stop ? timelineStopAction : action;
     const places = [
       main,
       ...(threads ? [{ where: "スレッド", views: ["stock-thread"] }] : []),
       ...sharedItems.filter((item) => item.names.includes(action.name)),
-      ...additionalItems.filter((item) => item.name === action.name),
     ];
     return {
       ...action,
-      label: additionalItems.length ? (itemLabels[action.name] ?? action.label) : action.label,
+      label: itemLabels[action.name] ?? action.label,
       where: places.map((place) => place.where).join("・"),
       views: [...new Set(places.flatMap((place) => place.views))],
     };

@@ -2461,7 +2461,9 @@ export class BufferController {
       return true;
     }
     const index = line?.id
-      ? lines.findIndex((item) => item.id === line.id)
+      ? lines.findIndex(
+          (item) => item.id === line.id && (line.group === undefined || item.group === line.group),
+        )
       : line?.seq !== undefined
         ? findSeqLine(lines, line.seq, line.seqLine)
         : -1;

@@ -6,7 +6,7 @@ import { forwardInboxSubscription } from "./fixture-socket";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("残りのある会話で閉じる前の確認を n でやめて指示を書き、一覧と検索からスレッドの記録を開く", async ({
+test("残りのある会話で閉じる前の確認を n でやめて指示を書き、検索からスレッドの記録を開く", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -189,11 +189,6 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(prompt).toHaveCount(0);
-  await page.keyboard.press("Space");
-  await page.keyboard.press("b");
-  const list = page.getByRole("region", { name: "会話とスレッドの一覧", exact: true });
-  await expect(list.getByText("決済フローの相談", { exact: false })).toBeVisible();
-  await capture(page, "閉じた会話とスレッドが並ぶ一覧");
   await page.keyboard.press("Space");
   await page.keyboard.press("f");
   const command = page.getByRole("textbox", { name: "コマンド", exact: true });

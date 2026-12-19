@@ -1,8 +1,8 @@
 import { EditorView } from "@codemirror/view";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { InboxResponse, ProjectsResponse } from "../../../shared/inbox/schema";
+import type { InboxCard, InboxResponse, ProjectsResponse } from "../../../shared/inbox/schema";
 import type { ClosingSummary } from "../../../shared/lifecycle";
 import { App, type ScreenLoader } from "../../App";
 import { createBrowserController } from "../../lib/browser";
@@ -129,8 +129,27 @@ function removeCard(data: Data, id: string) {
   for (const column of [...data.inbox.columns, ...data.project.columns])
     column.cards = column.cards.filter((value) => value.id !== id);
 }
-function removeConversation(data: Data, id: string) {
-  removeCard(data, id);
+function closeConversation(data: Data, id: string) {
+  for (const board of [data.inbox, data.project]) {
+    let moved: InboxCard | undefined;
+    for (const column of board.columns) {
+      const index = column.cards.findIndex((value) => value.id === id);
+      if (index >= 0) moved = column.cards.splice(index, 1)[0];
+    }
+    if (!moved) continue;
+    const done = board.columns.find((column) => column.name === "done")!;
+    done.cards.unshift({
+      ...moved,
+      sign: "done",
+      section: null,
+      reason: null,
+      status: "",
+      stage: null,
+      unread: false,
+      closedAt: 100_000,
+    });
+    done.total += 1;
+  }
   for (const project of data.projects.projects)
     project.conversations = project.conversations.filter((value) => value.id !== id);
 }
@@ -163,8 +182,15 @@ function mount(
       return Response.json(structuredClone(data.project));
     if (path.endsWith("/closing-summary")) return Response.json(emptySummary);
     if (method === "POST" && path.endsWith("/close")) {
-      removeConversation(data, path.split("/")[3]);
+      closeConversation(data, path.split("/")[3]!);
       return Response.json({ closedAt: 100_000, worktree: null });
+    }
+    if (method === "DELETE" && path.startsWith("/api/conversations/")) {
+      const id = path.split("/").at(-1)!;
+      removeCard(data, id);
+      for (const project of data.projects.projects)
+        project.conversations = project.conversations.filter((value) => value.id !== id);
+      return Response.json({ deleted: [id] });
     }
     if (path.includes("/events?")) return Response.json({ events: [], lastSeq: 0, hasMore: false });
     return Response.json(snapshot(path.split("/").at(-1)!));
@@ -199,7 +225,10 @@ function mount(
     () => socket,
     { inbox, lifecycle: { api: createLifecycleApi(fetcher), closing } },
   );
-  const rowActions = { closeConversation: workspace.closeConversation };
+  const rowActions = {
+    closeConversation: workspace.closeConversation,
+    deleteConversation: workspace.deleteConversation,
+  };
   const stops = [
     workspace.start(),
     registerBoardActions(browser.controller, ["inbox", "project"]),
@@ -351,13 +380,13 @@ it.each([
     data.inbox.columns
       .find((column) => column.name === "urgent")!
       .cards.unshift(card({ key: "conversation:c0", id: "c0", title: "会話: 先頭" }));
-    if (!nextId) removeConversation(data, "c1");
+    if (!nextId) closeConversation(data, "c1");
     const next = mount(
       "/",
       data,
       ({ path }) => {
         if (path.endsWith("/close")) {
-          removeConversation(data, "c1");
+          closeConversation(data, "c1");
           return new Promise<Response>(() => {});
         }
         if (path.endsWith("/closing-summary")) return Response.json(leftover);
@@ -383,30 +412,48 @@ it.each([
 );
 
 it.each([
-  ["一覧", "/", inboxTitle, "main", "会話: 予約 API の壁打ち", "c1", "予約 API の壁打ち"],
-  ["ツリー", "/", tree, "tree", "会話: (題名なし)", "c2", "(題名なし)"],
+  [
+    "一覧",
+    "/",
+    inboxTitle,
+    "main",
+    "会話: 予約 API の壁打ち",
+    "c1",
+    "予約 API の壁打ち",
+    "conversation:c2",
+  ],
+  ["ツリー", "/", tree, "tree", "会話: (題名なし)", "c2", "(題名なし)", undefined],
   [
     "プロジェクトの画面",
     "/projects/p",
     projectTitle,
     "main",
-    "会話: (題名なし)",
-    "c2",
-    "(題名なし)",
+    "会話: 予約 API の壁打ち",
+    "c1",
+    "予約 API の壁打ち",
+    "conversation:c2",
   ],
 ])(
-  "（US-076）%s の、残りの無い会話の行で dd を押すと、会話を開かずに確認を出さずに閉じ、その画面のまま行が外れる",
-  async (_place, url, region, side, line, id, title) => {
+  "（US-076）%s の、残りの無い会話の行で dd を押すと、会話を開かずに確認を出さずに閉じ、一覧とプロジェクトの画面では完了のカラムへ移り、ツリーでは行が外れる",
+  async (_place, url, region, side, line, id, title, nextLine) => {
     const app = mount(url);
     await find(region, line);
     key(choose(region, line), "d", "d");
     await waitFor(() =>
       expect(app.notify).toHaveBeenCalledWith(
-        `会話: ${title} を閉じました。Space b の一覧から開き直せます`,
+        `会話: ${title} を閉じました。一覧から開き直せます`,
         "info",
       ),
     );
-    await waitFor(() => expect(lines(region)).not.toContainEqual(expect.stringContaining(line)));
+    if (region === tree) {
+      await waitFor(() => expect(lines(region)).not.toContainEqual(expect.stringContaining(line)));
+    } else {
+      const done = within(screen.getByRole("region", { name: region })).getByRole("group", {
+        name: "完了",
+      });
+      await waitFor(() => expect(done.textContent).toContain(line));
+      expect(app.controller.currentLine()?.id).toBe(nextLine);
+    }
     expect({
       requests: app.requests.filter(({ path }) => path.startsWith("/api/conversations/")),
       dialog: dialog(),
@@ -480,6 +527,38 @@ it("残りを確かめているあいだに別のウィンドウへ移っても�
   }).toEqual({ active: "main", line: "conversation:c1" });
 });
 
+it("（US-002）一覧の完了のカラムの閉じた会話のカードで dd、y を押すと、削除の API を呼んで一覧を読み直し、カードを外す", async () => {
+  const data = initialData();
+  const done = data.inbox.columns.find((column) => column.name === "done")!;
+  done.cards.push(closedConversation("d2", "閉じた相談"));
+  done.total = done.cards.length;
+  const app = mount("/", data);
+  await find(inboxTitle, "会話: 閉じた相談");
+  const inboxReads = () =>
+    app.requests.filter(({ method, path }) => method === "GET" && path === "/api/inbox").length;
+  const before = inboxReads();
+  key(choose(inboxTitle, "会話: 閉じた相談"), "d", "d");
+  await waitFor(() =>
+    expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
+      "「閉じた相談」とそのスレッドを削除しますか? 取り消せません",
+    ),
+  );
+  act(() => {
+    app.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
+  });
+  await waitFor(() =>
+    expect(app.requests).toContainEqual({
+      method: "DELETE",
+      path: "/api/conversations/d2",
+    }),
+  );
+  await waitFor(() =>
+    expect(lines(inboxTitle)).not.toContainEqual(expect.stringContaining("会話: 閉じた相談")),
+  );
+  expect(inboxReads()).toBeGreaterThan(before);
+  expect(app.notify.mock.calls).toEqual([]);
+});
+
 it("ツリーの会話の行の dd で出たモーダルで y を押すと閉じ、プロジェクトの画面とツリーを読み直し、カーソルをツリーへ戻す", async () => {
   const app = mount("/projects/p", initialData(), ({ path }) =>
     path.endsWith("/closing-summary") ? Response.json(leftover) : undefined,
@@ -528,7 +607,7 @@ it.each([
   {
     label: "閉じ終えた",
     reply: () => Response.json({ closedAt: 100_000, worktree: null }),
-    notice: ["会話: 予約 API の壁打ち を閉じました。Space b の一覧から開き直せます", "info"],
+    notice: ["会話: 予約 API の壁打ち を閉じました。一覧から開き直せます", "info"],
   },
   {
     label: "閉じられなかった",
@@ -676,34 +755,4 @@ it("移動先の描画前に残りなしが届いても、元の行の会話を�
   expect(app.requests.filter(({ path }) => path.startsWith("/api/conversations/"))).toEqual([
     { method: "GET", path: "/api/conversations/c1/closing-summary" },
   ]);
-});
-
-it("一覧を読み直している間にプレフィックスが変わったら新しいキーで会話の再開を案内する", async () => {
-  let finish!: (response: Response) => void;
-  const reload = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
-  let closing = false;
-  const app = mount("/", initialData(), ({ path }) => {
-    if (path.endsWith("/close")) closing = true;
-    if (closing && path === "/api/inbox") return reload;
-  });
-  await find(inboxTitle, "会話: 予約 API の壁打ち");
-  key(choose(inboxTitle, "会話: 予約 API の壁打ち"), "d", "d");
-  await waitFor(() => expect(app.requests.filter((r) => r.path === "/api/inbox")).toHaveLength(2));
-  app.controller.options.keymap = {
-    load: async () => ({ version: 1, leader: ",", entries: [] }),
-    save: vi.fn(),
-    subscribe: () => () => {},
-  };
-  let stop!: () => void;
-  await act(async () => {
-    stop = app.controller.start();
-  });
-  await act(async () => finish(Response.json(app.data.inbox)));
-  expect(app.notify).toHaveBeenLastCalledWith(
-    "会話: 予約 API の壁打ち を閉じました。, b の一覧から開き直せます",
-    "info",
-  );
-  stop();
 });

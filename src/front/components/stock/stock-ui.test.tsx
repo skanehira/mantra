@@ -37,6 +37,7 @@ async function fixture(
   threads: Thread[] = [],
   lookup?: (id: string) => { id: string; title: string } | undefined,
   observeOverflow?: ObserveOverflow,
+  removeConversation?: (id: string) => Promise<unknown>,
 ) {
   let items = initial;
   const callbacks = new Set<(message?: ServerMessage) => void>();
@@ -117,6 +118,7 @@ async function fixture(
     queuedId: () => undefined,
     lookup,
     observeOverflow,
+    removeConversation,
   });
   const stop = workspace.start();
   workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" });
@@ -615,13 +617,19 @@ const created = (...pairs: [stockId: string, threadId: string][]): StockSendResp
 });
 const newThreads = [createdThread("t1", "期限の質問"), createdThread("t2", "在庫の質問")];
 
-async function sendingFixture(previous: Thread[] = []) {
+async function sendingFixture(
+  previous: Thread[] = [],
+  removeConversation?: (id: string) => Promise<unknown>,
+) {
   const f = await fixture(
     conversationLines,
     "conversation",
     [stockedQuestion("q1", 0), stockedQuestion("q2", 1)],
     threadConversations(),
     previous,
+    undefined,
+    undefined,
+    removeConversation,
   );
   f.focus(0, 0);
   return f;
@@ -986,6 +994,35 @@ it("（US-021）スレッドの一覧を開くと、進行中と終了に分か�
         "返事待ち ● 新しい回答 2分前 期限の質問 期限の質問 AI 30 分です",
         "終了 1",
         "✓ 返金の質問 1時間前",
+      ]),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）スレッドの一覧の行で dd を押し、確認で y と答えると、そのスレッドを削除して一覧を読み直す", async () => {
+  const removeConversation = vi.fn(async () => ({ deleted: ["t1"] }));
+  const f = await sendingFixture([createdThread("t1", "期限の質問")], removeConversation);
+  try {
+    await f.press(" ", "r");
+    const list = await threadRegion("予約の会話");
+    await waitFor(() =>
+      expect(itemTexts(list).some((text) => text.includes("期限の質問"))).toBe(true),
+    );
+    await f.press("d", "d");
+    expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
+      "「スレッド: 期限の質問」を削除しますか? 取り消せません",
+    );
+    await f.press("n");
+    expect(removeConversation).not.toHaveBeenCalled();
+    f.api.threads.mockResolvedValue([]);
+    await f.press("d", "d", "y");
+    await waitFor(() => expect(removeConversation.mock.calls).toEqual([["t1"]]));
+    await waitFor(() =>
+      expect(itemTexts(list)).toEqual([
+        "この会話にスレッドはありません。",
+        "質問をストックして送ると、質問ごとにスレッドが始まります。",
       ]),
     );
   } finally {

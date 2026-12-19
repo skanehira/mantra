@@ -10,7 +10,7 @@ import { BufferController, BufferControllerContext } from "./controller";
 import type { KeymapEntry } from "./keymap/registry";
 import type { LineInfo } from "./line";
 import { ItemWindow } from "../items/ItemWindow";
-import { ConversationList } from "../components/lifecycle/ConversationList";
+import { SearchResults } from "../components/lifecycle/SearchResults";
 import { createConversationApi } from "../lib/conversation/api";
 import { createLifecycleApi } from "../lib/lifecycle/api";
 import { cursorText } from "../items/item-window.test-support";
@@ -675,7 +675,7 @@ it("画面の移動を始めてから 1 秒たった後に次の画面の移動�
   expect([app.route(), app.cursor("画面 c")]).toEqual([tail("c"), "c1"]);
 });
 
-it("移った先の会話の一覧が読み込み中の行を出すあいだに押したキーは、読み込み中の行に届かずに溜まり、一覧の行が入った後に渡る", async () => {
+it("移った先の会話の検索が読み込み中の行を出すあいだに押したキーは、読み込み中の行に届かずに溜まり、結果の行が入った後に渡る", async () => {
   const projects = deferred();
   const fetcher: typeof fetch = async (input) => {
     if (input === "/api/projects") {
@@ -683,24 +683,28 @@ it("移った先の会話の一覧が読み込み中の行を出すあいだに�
       return Response.json({ projects: [{ id: "p1", name: "予約" }] });
     }
     return Response.json({
-      conversations: [3, 2, 1].map((number) => ({
-        id: `c${number}`,
-        title: `相談 ${number}`,
-        runState: "idle",
-        closedAt: null,
-        lastActivityAt: number,
-        threads: [],
-      })),
-      issueThreads: [],
+      results: [
+        {
+          type: "conversation",
+          kind: "chat",
+          id: "c1",
+          projectId: "p1",
+          title: "相談 1",
+          runState: "idle",
+          closedAt: null,
+          lastActivityAt: 1,
+        },
+      ],
+      truncated: false,
     });
   };
   const app: App = await mount(tail("a"), {
     content: (name) =>
       name === "b" ? (
-        <ConversationList
+        <SearchResults
           api={createLifecycleApi(fetcher)}
           conversations={createConversationApi(fetcher)}
-          controller={app.controller}
+          query="相談"
           subscribe={() => () => {}}
           clock={{ now: () => 0, schedule: () => () => {} }}
         />
@@ -710,14 +714,8 @@ it("移った先の会話の一覧が読み込み中の行を出すあいだに�
   await app.finish(tail("b"));
   app.press(lastLine);
   await act(async () => projects.resolve());
-  const list = within(screen.getByRole("region", { name: "会話とスレッドの一覧" })).getByRole(
-    "listbox",
-  );
-  await waitFor(() =>
-    expect(cursorText(list)).toBe(
-      "閉じた会話は、開くと読めます。続きを書いて送ると再開し、一覧に戻ります。",
-    ),
-  );
+  const list = within(screen.getByRole("region", { name: "会話を検索" })).getByRole("listbox");
+  await waitFor(() => expect(cursorText(list)).toContain("会話: 相談 1"));
 });
 
 it("ツリーにフォーカスがあるあいだに画面を移ると、ツリーが一覧を読み込み中でも、キーはツリーに届き、溜まらない", async () => {

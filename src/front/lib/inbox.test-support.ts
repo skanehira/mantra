@@ -90,6 +90,9 @@ export function pageOptions(store: InboxStore, controller: BufferController): Bo
       closeConversation: () => {
         throw Error("not used");
       },
+      deleteConversation: async () => {
+        throw Error("not used");
+      },
     },
     motion: fullMotion,
     schedule: () => () => {},

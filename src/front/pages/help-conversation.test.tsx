@@ -299,9 +299,9 @@ describe("設定の通常操作", () => {
       "Space x、Q  AI を止める  agent.stop  会話",
       "z o  差分を開く  diff.expand  会話",
       "z c  差分を畳む  diff.collapse  会話",
-      "d d  預けた指示を取り消す  item.delete  会話",
-      "c c  預けた指示を直す  item.edit  会話",
-      "u  預けた指示を戻す・送った発言を取り消す  item.undo  会話",
+      "d d  選んだ項目を消す  item.delete  会話",
+      "c c  選んだ項目を直す  item.edit  会話",
+      "u  消した項目を戻す  item.undo  会話",
       ":stop  AI を止める  —  会話",
       ":images  画像を外す  —  会話",
     ];
@@ -329,31 +329,26 @@ describe("設定の通常操作", () => {
     expect(textInBuffer(f.main)).toContain("Space x、Q  AI を止める  agent.stop  会話");
   });
 
-  it("会話の一覧・締めくくり・検索を別画面のヘルプで読んで割り当てる", async () => {
+  it("会話の締めくくりと検索を別画面のヘルプで読んで割り当てる", async () => {
     const f = await start({ screen: "help", withLifecycle: true });
     const rows = () => textInBuffer(f.main).split("\n");
     expect(rows()).toEqual(
       expect.arrayContaining([
-        "Space b  会話とスレッドの一覧  conversation.list  どこでも",
         "Space z  会話を締めくくる  conversation.close  会話",
         "Space f  会話を検索  search.open  どこでも",
-        ":convs  会話とスレッドの一覧  —  共通",
         ":close  会話を締めくくる  —  会話",
         ":find  会話を検索  —  共通",
       ]),
     );
-    await f.command(":map <Space>B conversation.list");
     await f.command(":map <Space>Z conversation.close");
     await f.command(":map <Space>F search.open");
     expect(f.entries()).toEqual([
-      { keys: "<Space>B", context: "normal", to: { action: "conversation.list" } },
       { keys: "<Space>Z", context: "normal", to: { action: "conversation.close" } },
       { keys: "<Space>F", context: "normal", to: { action: "search.open" } },
     ]);
     await waitFor(() =>
       expect(rows()).toEqual(
         expect.arrayContaining([
-          "Space b、Space B  会話とスレッドの一覧  conversation.list  どこでも",
           "Space z、Space Z  会話を締めくくる  conversation.close  会話",
           "Space f、Space F  会話を検索  search.open  どこでも",
         ]),
@@ -361,13 +356,10 @@ describe("設定の通常操作", () => {
     );
   });
 
-  it("一覧とヘルプのどちらで割り当てても、サブエージェントの一覧と削除が重なるときは保存前に確認する", async () => {
+  it("会話とヘルプのどちらで割り当てても、サブエージェントの一覧と削除が重なるときは保存前に確認する", async () => {
     const f = await start({ withRecap: true, withLifecycle: true });
     const recent = { keys: "Q", context: "normal", to: { action: "subagent.list" } } as const;
     await f.command(":map Q subagent.list");
-    await f.command(":convs");
-    const list = await screen.findByRole("region", { name: "会話とスレッドの一覧" });
-    await within(list).findByText(/予約 API/);
 
     await f.command(":map Q item.delete");
     expect(await screen.findByLabelText("操作の確認")).toHaveTextContent(
@@ -403,10 +395,6 @@ describe("設定の通常操作", () => {
     ];
     const f = await start({ entries, withRecap: true, withLifecycle: true });
     const effective = () => f.controller.entries().filter((entry) => entry.keys === "Q");
-    expect(effective()).toEqual([entries[1]]);
-    await f.command(":convs");
-    const list = await screen.findByRole("region", { name: "会話とスレッドの一覧" });
-    await within(list).findByText(/予約 API/);
     expect(effective()).toEqual([entries[1]]);
     expect(f.entries()).toEqual(entries);
     expect(f.calls).not.toContain("PUT /api/settings/keymap");
