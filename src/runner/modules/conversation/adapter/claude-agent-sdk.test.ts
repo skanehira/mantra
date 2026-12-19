@@ -1937,7 +1937,7 @@ function openParams(overrides: Partial<OpenParams> = {}): OpenParams {
   };
 }
 
-it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数が混ざらず、子のモデルにも選んだモデルを渡す", () => {
+it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数が混ざらず、子のモデルにも選んだモデルを渡し、Ollama Cloud の会話にだけ effort max を渡す", () => {
   const seen: Options[] = [];
   const messages = new AsyncQueue<unknown>();
   const sdk = new ClaudeAgentSdk(
@@ -1963,6 +1963,7 @@ it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数
         PATH: "/usr/bin",
         ANTHROPIC_BASE_URL: "https://api.anthropic.com",
         ANTHROPIC_AUTH_TOKEN: "anthropic-secret",
+        CLAUDE_CODE_EFFORT_LEVEL: "low",
         OLLAMA_API_KEY: "ollama-secret",
       }),
     },
@@ -1979,6 +1980,8 @@ it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数
   cloud.close();
   expect(seen).toHaveLength(2);
   expect(seen[0]?.env).toBeUndefined();
+  expect(seen[0]?.effort).toBeUndefined();
+  expect(seen[1]?.effort).toBe("max");
   expect(seen[1]?.env).toEqual({
     PATH: "/usr/bin",
     ANTHROPIC_BASE_URL: "https://ollama.com",
@@ -1992,6 +1995,72 @@ it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
   });
 });
+
+it.each([
+  ["title", "medium"],
+  ["lesson_extract", "max"],
+  ["lesson_consolidate", "max"],
+  ["improvement_group", "max"],
+  ["improvement_edits", "max"],
+  ["harness_diff", "max"],
+  ["timeline_report", "max"],
+  ["task_category", "max"],
+] as const)(
+  "Ollama Cloud の単発生成は purpose が %s のとき effort %s を渡す",
+  async (purpose, effort) => {
+    let captured: Options | undefined;
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: ({ options }) => {
+          captured = options;
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield {
+                type: "assistant",
+                message: {
+                  id: "m",
+                  model: "deepseek-v4.1-flash:1214",
+                  content: [{ type: "text", text: "応答" }],
+                },
+              };
+              yield {
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                usage: { input_tokens: 1, output_tokens: 2 },
+              };
+            },
+            interrupt: async () => {},
+            stopTask: async () => {},
+            supportedCommands: async () => [],
+            close: () => {},
+          };
+        },
+        forkSession: async () => ({ sessionId: "unused" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        ollama: new OllamaCloud({ apiKey: () => "secret" }),
+        environment: () => ({ PATH: "/usr/bin", CLAUDE_CODE_EFFORT_LEVEL: "low" }),
+      },
+    );
+    const result = await sdk.complete({
+      selectedModel: "deepseek-v4.1-flash:1214",
+      apiProvider: "ollama-cloud",
+      agent: "claude",
+      model: "small",
+      purpose,
+      prompt: "指示",
+      system: "system",
+      title: "題名",
+    });
+    expect(result.isOk()).toBe(true);
+    expect(captured).toMatchObject({ model: "deepseek-v4.1-flash:1214", effort });
+    expect(captured?.env).not.toHaveProperty("CLAUDE_CODE_EFFORT_LEVEL");
+  },
+);
 
 it("キーが無ければ Ollama Cloud の実行を開かず、デフォルトへ切り替えずに失敗する", async () => {
   let queries = 0;

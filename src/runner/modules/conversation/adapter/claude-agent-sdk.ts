@@ -378,7 +378,7 @@ export class ClaudeAgentSdk implements AgentPort {
         prompt: input,
         options: {
           cwd: params.cwd,
-          ...(ollamaEnv ? { env: ollamaEnv } : {}),
+          ...(ollamaEnv ? { env: ollamaEnv, effort: "max" as const } : {}),
           ...(timeline ? { disallowedTools: builtInPlanTools } : {}),
           ...(harness ? { plugins: harness.plugins } : {}),
           ...(params.additionalDirectories
@@ -944,7 +944,10 @@ export class ClaudeAgentSdk implements AgentPort {
           persistSession: false,
           maxTurns: 1,
           ...(ollamaCloud
-            ? { env: ollamaEnv! }
+            ? {
+                env: ollamaEnv!,
+                effort: params.purpose === "title" ? ("medium" as const) : ("max" as const),
+              }
             : {
                 effort: ({ small: "low", medium: "medium", large: "high" } as const)[params.model],
               }),

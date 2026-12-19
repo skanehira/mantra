@@ -195,7 +195,7 @@ describe("AI に渡す環境変数", () => {
 });
 
 describe("Ollama Cloud の環境変数", () => {
-  it("Ollama Cloud の実行には専用の接続先と認証を渡し、ほかの認証・接続先・モデルの指定を引き継がない", () => {
+  it("Ollama Cloud の実行には専用の接続先と認証を渡し、ほかの認証・接続先・モデル・effort の指定を引き継がない", () => {
     expect(
       ollamaCloudEnvironment(
         {
@@ -206,6 +206,7 @@ describe("Ollama Cloud の環境変数", () => {
           ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus",
           CLAUDE_CODE_USE_BEDROCK: "1",
           CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "0",
+          CLAUDE_CODE_EFFORT_LEVEL: "low",
           CLAUDE_CONFIG_DIR: "/config",
           OLLAMA_API_KEY: "secret",
           HOME: "/home/test",

@@ -63,6 +63,20 @@ describe("ステータスラインの文字列", () => {
     ).toBe("6m37s | ctx:15% | Ollama Cloud / Opus 5.5, high, think | sid:a02857f8");
   });
 
+  it("Ollama Cloud の会話で最後の番の effort が max のとき、モデルの項目に max を出す", () => {
+    expect(
+      formatStatusLine({
+        conversation: { ...conversation, model: "deepseek-v4.1-flash:1214", effort: "max" },
+        windows: { claude: windows, codex: null },
+        agents: ["claude"],
+        conversationAgent: "claude",
+        conversationApiProvider: "ollama-cloud",
+        now,
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toBe("6m37s | ctx:15% | Ollama Cloud / deepseek-v4.1-flash:1214, max, think | sid:a02857f8");
+  });
+
   it.each([
     {
       name: "番が終わっていない会話は、経過時間とコンテキストを区切りごと出さない",
