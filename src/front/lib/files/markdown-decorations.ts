@@ -428,6 +428,10 @@ export const foldField = StateField.define<ReturnType<typeof foldLayout>>({
 
 const blockedByLayout = new WeakMap<object, ReadonlySet<number>>();
 
+function mayContainBlockedLine(text: string): boolean {
+  return /[`~|*_-]/.test(text);
+}
+
 export function blockedLines(state: EditorState): ReadonlySet<number> {
   const layout = state.field(foldField, false);
   if (!layout) return new Set<number>();
@@ -435,8 +439,11 @@ export function blockedLines(state: EditorState): ReadonlySet<number> {
   if (cached) return cached;
   const blocked = new Set<number>();
   for (const source of layout.sources) {
-    const starts = lineStartsOf(source.text);
-    const tree = layout.parser.parse(source.text);
+    if (!mayContainBlockedLine(source.text)) continue;
+    const from = state.doc.line(source.first + 1).from + (source.prefix ?? 0);
+    const to = state.doc.line(source.last + 1).to;
+    const starts = lineStartsOf(state.doc.sliceString(from, to));
+    const tree = layoutTree(state, from, to);
     tree.iterate({
       enter(ref) {
         if (ref.name === "FencedCode") {
@@ -672,14 +679,15 @@ export function concealedRanges(
   return lines;
 }
 
-const parsedTrees = new WeakMap<object, Map<number, MarkdownTree>>();
+const parsedTrees = new WeakMap<object, Map<string, MarkdownTree>>();
 
 function layoutTree(state: EditorState, from: number, to: number): MarkdownTree {
   const layout = state.field(foldField);
   let trees = parsedTrees.get(layout);
   if (!trees) parsedTrees.set(layout, (trees = new Map()));
-  let tree = trees.get(from);
-  if (!tree) trees.set(from, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
+  const key = `${from}:${to}`;
+  let tree = trees.get(key);
+  if (!tree) trees.set(key, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
   return tree;
 }
 
