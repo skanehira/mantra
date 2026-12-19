@@ -1691,7 +1691,7 @@ const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.pre
 const CLOUD_DEFAULT = "deepseek-v4.1-flash:1214";
 const CLOUD_MODELS = [CLOUD_DEFAULT, "deepseek-v4.1-flash:1017", "deepseek-v4-pro:0813", "glm-5.2", "kimi-k2.6", "minimax-m3"];
 const cloudWindow = ["利用枠", "ollama m:27% →12/15 18:30"];
-const cloudStatus = [["経過時間", "1h13m"], ["コンテキスト", "ctx:93%"], cloudWindow, ["モデル", "Ollama Cloud / " + CLOUD_DEFAULT + ", medium, think"], ["セッション", "sid:a02857f8"]];
+const cloudStatus = [["経過時間", "1h13m"], ["コンテキスト", "ctx:93%"], cloudWindow, ["モデル", "Ollama Cloud / " + CLOUD_DEFAULT + ", max, think"], ["セッション", "sid:a02857f8"]];
 const cloudLine = cloudStatus.map(([, value]) => value).join(" | ");
 // Claude Code の接続先やモデルを変更した直後。次の実行でモデルが判明するまで名前は出さない。
 const initialAgentFor = (cloud) => cloud ? "Claude Code · Ollama Cloud · " + CLOUD_DEFAULT : "Claude Code";
@@ -5255,7 +5255,7 @@ function PC() {
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
-        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges, v.cloud) : v.cloud ? cloudLine : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage + (v.cloud ? " | " + cloudWindow[1] : "")}</span>
+        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges, v.cloud) : v.cloud ? cloudStatus.map(([label, value], index) => <span key={label}>{index > 0 && " | "}<span {...(label === "モデル" ? { "data-sketch-change": "effort:モデルの effort が max になる", className: "py-2" } : {})}>{value}</span></span>) : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage + (v.cloud ? " | " + cloudWindow[1] : "")}</span>
       </div>
     </div>
   );
@@ -5975,7 +5975,7 @@ function Phone() {
       </PSheet>}
       {sheet === "attach" && <PSheet onClose={closeSheet} title="足す"><Item a="画像" b="写真・スクリーンショット" onClick={() => setSheet(null)} /><Item a="スキル" b="/dev-spec など" onClick={() => { setDraft((text) => "/dev-spec " + text); setSheet(null); }} /></PSheet>}
       {sheet === "status" && <PSheet onClose={closeSheet} title="状況">
-        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges, s.x?.cloud) : s.x?.cloud ? cloudStatus : s.x?.handoff === "implementation" ? implementationStatus : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 09:00"]]).map(([a, b]) => <div key={a} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
+        {(s.p === "chat" && phoneAgentChanges.length ? changedStatus(phoneAgentChanges, s.x?.cloud) : s.x?.cloud ? cloudStatus : s.x?.handoff === "implementation" ? implementationStatus : s.p === "chat" ? [["経過時間", "6m37s"], ["コンテキスト", "ctx:15%"], ["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:a02857f8"]] : [["利用枠", "claude 5h:36% →12/1 18:00, 7d:78% →12/6 16:00 | codex 7d:12% →12/9 09:00"]]).map(([a, b]) => <div key={a} {...(s.x?.cloud && a === "モデル" ? { "data-sketch-change": "effort:モデルに effort max が出る" } : {})} className="min-h-11 py-2 flex gap-3 items-center justify-between border-b border-line text-[14px]"><span className="shrink-0">{a}</span><span className="font-mono text-[12px] text-muted text-right min-w-0 [overflow-wrap:anywhere]">{b}</span></div>)}
       </PSheet>}
       {sheet === "new" && <PSheet onClose={closeSheet} title="作る"><Item a="会話を始める" b="" onClick={() => { setSheet(null); go({ p: "newconv" }); }} /></PSheet>}
       {msg && <div role="status" data-sketch-change={msg.undo ? "phone:取り消しの帯" : undefined} className={`absolute left-3 right-3 z-30 ${sheet ? "top-16" : "bottom-24"} rounded-lg bg-ink text-ground px-3 py-2 text-[14px] shadow-float flex items-center gap-2`}><span className="flex-1">{msg.t}</span>{msg.undo && <button className="font-bold underline h-11 px-3" onClick={() => { const u = msg.undo; setMsg(null); u(); }}>取り消す</button>}</div>}

@@ -124,12 +124,14 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | Claude Code のデフォルト | `sonnet` と effort `medium` | `opus` と effort `high` |
 | `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
 
+Ollama Cloud の effort は、実行の種類ごとに「Claude Code から Ollama Cloud に接続する」で決める。
+
 ### Claude Code から Ollama Cloud に接続する
 
 ランナーが [Ollama Cloud の直結手順](https://docs.ollama.com/integrations/claude-code#connect-directly-to-ollamas-cloud) に従い、Claude Agent SDK の実行ごとに接続先を指定する。Ollama のローカルサーバーや中継プロキシを必要としない。
 
 1. ランナーの環境変数 `OLLAMA_API_KEY` が未設定か空なら処理を始めない。設定画面では Ollama Cloud を選べないようにし、「Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。」と表示する。保存済みの値は残し、デフォルトへの変更は妨げない。
-2. Claude Code の実行用に環境を複製し、別の認証、接続先、クラウドの選択やモデルを指定する環境変数を引き継がない。親の環境、設定ファイル、Codex と他の会話には書き込まない。選択モデルは `options.model` に渡す。
+2. Claude Code の実行用に環境を複製し、別の認証、接続先、クラウドの選択、モデルや effort を指定する環境変数を引き継がない。親の環境、設定ファイル、Codex と他の会話には書き込まない。選択モデルは `options.model` に渡す。
 3. 次の表の値をその実行の `options.env` に渡す。子プロセスの起動処理で失わない。設定ファイルの読み込み自体は止めず、指示、許可、スキル、MCP とハーネスを保つ。単発生成は従来どおりツールを渡さない。
 4. 失敗は対象の会話か単発処理だけに返す。認証、モデル名、ツール非対応や時間切れを区別し、キーや上流の応答本文を表示しない。デフォルトや別モデルへの自動切り替えは行わない。
 
@@ -144,7 +146,23 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 
 `OLLAMA_API_KEY` 自体は子の環境に複製しない。キーをコマンド引数、API 応答、DB、ログ、エラー、テスト証跡に書かない。個人の dsh 設定からキーを読み出さない。アプリの設定に秘密の入力欄は作らない。
 
-会話、再開、分岐後の実行、補完、単発生成のすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名や非対応の推論強度を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
+会話、再開、分岐後の実行、補完、単発生成のすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
+
+Ollama Cloud での実行の effort は、実行の種類ごとに次の値を使う。
+
+| 実行 | effort |
+| --- | --- |
+| 会話 (新規・再開・分岐後の実行、取り消し後の作り直し) | `max` |
+| 題名の単発生成 (`purpose` が `title`) | `medium` |
+| 題名以外の単発生成 (教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類) | `max` |
+
+- effort は Agent SDK の `options.effort` に渡す。Claude Code の設定の `effortLevel` やモデルの既定より優先する。親の環境にある `CLAUDE_CODE_EFFORT_LEVEL` は子に渡さない
+- サブエージェントは、定義や呼び出し元が effort を指定しない限り、同じモデルなら会話の effort を継ぐ ([Claude Code のサブエージェント](https://code.claude.com/docs/en/sub-agents))。Ollama Cloud では子のモデルも選んだモデルに固定する (上の表の「実行専用の変数」)
+- ステータス行の effort には、番の終わりのフック (Stop) の入力の `effort.level` が出る (`features/status-line.md`「値の集め方」)。Ollama Cloud のモデルが max を受けないときは、[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、そのモデルの既定の値に解決される。ステータス行はフックの入力をそのまま出す
+
+決定: Ollama Cloud では、会話と題名以外の単発生成に effort `max`、題名に `medium` を渡す。
+理由: 会話と、教訓や改善案のように判断が要る単発生成には深く考えさせる。題名は短い応答を速く返す。
+採らなかった案: すべての実行を `max` にする (題名の生成が遅くなる)。effort を渡さず Claude Code の設定に任せる (会話は端末の `effortLevel` が `medium` のとき `medium` で動き、1 回きりの呼び出しは設定を読まないので `high` で動く)。
 
 [Anthropic の案内](https://code.claude.com/docs/en/llm-gateway)では非 Claude モデルへの転送はサポート外である。[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、ホスト側の Web 検索や高度なツール制御は前提にしない。
 
@@ -549,7 +567,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | 保存用の旧値と選択可能な値の区別、接続先ごとの既定モデルと継承 | 共有 | `src/shared/agent.ts`、`src/shared/settings/default-agent.ts` | 足す |
 | 旧記録の読み出し、`src/shared/db/migrations/` に追加する移行 → settings, projects, conversations, completion_usage, subagent_usage | データ | `src/shared/db/schema.ts` | 足す |
 | Ollama Cloud の公開モデルの取得、検証、認証のある実行の準備 | アダプター | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 作る |
-| 実行ごとの環境、子へのキーの受け渡し、接続先別の結果の扱い | アダプター | `src/shared/env.ts`、`src/runner/modules/conversation/adapter/agent-router.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| 実行ごとの環境、子へのキーの受け渡し、実行の種類ごとの effort、接続先別の結果の扱い | アダプター | `src/shared/env.ts`、`src/runner/modules/conversation/adapter/agent-router.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | モデル指定の保存・取得、変更の番号 → conversations, conversation_events | 共有、ユースケース | `src/shared/events.ts`、`src/shared/ipc.ts`、`src/shared/conversation/api.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
 | 実行の開き直しと候補 → conversations | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/shared/conversation/agent-switch.ts` | 足す |
 | 会話ごとの接続先・モデル選択、古い表示からの誤送信防止 | UI | `src/front/components/conversation/ConversationSettings.tsx`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/lines.ts` | 足す |
@@ -569,7 +587,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 9. 自動処理: 前の利用枠の再開予約と待機済みの再開を取り消す。切り替え自体は生成を始めない。
 10. 端末間: 保存した組と個別指定を共有し、他端末での変更を受けたら設定を再取得する。選択中の候補は同期しない。
 11. 順序: 接続先とモデルの順は「API プロバイダー」「モデルの一覧」に従う。Codex の経過時間は番の `durationMs` の累計である。
-12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。
+12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。Ollama Cloud の effort の既定を変えるため、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts` の Ollama Cloud の実行の検査に effort の期待値を足す。`docs/design/UI_SKETCH.html` の Ollama Cloud のステータス行の見本と `features/status-line.md` の effort の記述も合わせる。effort は保存しないので移行は要らない。
 
 ## テスト方針
 
@@ -620,6 +638,8 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-097）Claude Code の接続先やモデルだけを変更しても同じセッションで再開し、分岐したスレッドには分岐時の接続先とモデル指定が残る | 結合 |
 | （US-097）Ollama Cloud の会話の題名、概要、定期レポート、タスク分類には対象の会話のモデルを使う | 結合 |
 | （US-097）全体設定が Ollama Cloud のとき、教訓の抽出と集約、改善案の作成、反映前の差分検査に全体で選んだモデルを使う | 結合 |
+| （US-097）Ollama Cloud の会話では、Claude Code の設定の effort に関係なく effort を max で渡す | 単体 |
+| （US-097）Ollama Cloud の題名は effort を medium で、教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類は effort を max で渡す | 単体 |
 | （US-097）Ollama Cloud で使ったトークンは Ollama Cloud の行に加わり、Anthropic の利用枠と確認時刻は変わらない | 結合 |
 | （US-097）正常な一覧に既定の1214版が無いとき、別の対応モデルを選んでから接続先と一緒に保存でき、キャンセルすると元の設定が残る | 結合 |
 | （US-097）プロジェクトが全体を継承中に全体の接続先が変わると、古い候補からのモデル保存を断る | 結合 |
