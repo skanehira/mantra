@@ -26,7 +26,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     lastActivityAt: 60000,
     closedAt: null,
     designCompletedAt: null,
-    mergedAt: null,
+    doneAt: null,
     threadAnswers: 0,
     activity: null,
     progress: null,

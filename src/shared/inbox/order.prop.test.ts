@@ -42,3 +42,17 @@ test.prop([closed, fc.uniqueArray(fc.ulid(), { minLength: 2, maxLength: 30 })])(
     );
   },
 );
+const completed = fc.record({
+  id: fc.ulid(),
+  closedAt: fc.constant(null),
+  designCompletedAt: fc.constant(null),
+  doneAt: fc.integer({ min: 0, max: 999999 }),
+});
+test.prop([completed, completed, fc.integer({ min: 1, max: 10000 })])(
+  "完了を知らせた閉じていないカードは完了の時刻の新しい順に並べる",
+  (a, b, delta) => {
+    const older = { ...b, doneAt: a.doneAt };
+    const newer = { ...a, doneAt: a.doneAt + delta };
+    expect([older, newer].sort(compareClosedCards)).toEqual([newer, older]);
+  },
+);

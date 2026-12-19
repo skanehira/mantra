@@ -724,10 +724,15 @@ describe("PR の工程の会話の通知", () => {
     expect(moved.stored().map(({ reason }) => reason)).toEqual(["stopped_by_user", "turn_ended"]);
   });
 
-  it("PR がすべて merge された会話は通知を出さず、前の待ちの状態も消すので、その後に指示待ちへ戻ると通知を出す", () => {
+  it("PR がすべて merge されて完了も知らせていない会話は、要対応に指示待ちとして通知を出し、完了を知らせると通知を取り下げる", () => {
     const x = fixture();
     prConversation("c");
-    f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    f.db
+      .update(conversations)
+      .set({ runState: "idle", lastSeq: 1, lastReadSeq: 0 })
+      .where(eq(conversations.id, "c"))
+      .run();
     addPullRequest("c", { checks: "running" });
     x.refresh();
     expect(x.stored()).toEqual([]);
@@ -735,24 +740,60 @@ describe("PR の工程の会話の通知", () => {
     x.at(2000);
     setPr({ state: "merged", mergedAt: 2000 });
     x.refresh();
-    expect(x.stored()).toEqual([]);
+    expect(x.stored().map(({ reason, body }) => ({ reason, body }))).toEqual([
+      { reason: "turn_ended", body: "PR #12 · merge 済み · PR を作りました" },
+    ]);
 
     x.at(3000);
     f.db
       .update(conversations)
-      .set({
-        runState: "idle",
-        stage: "implement",
-        stageChangedAt: 3000,
-        lastSeq: 1,
-        lastReadSeq: 0,
-      })
+      .set({ stage: "done", stageChangedAt: 3000 })
       .where(eq(conversations.id, "c"))
       .run();
-    f.event("c", 1, "assistant_text", { text: "続きを進めます" }, 3000);
     x.refresh();
-    expect(x.stored().map(({ reason, createdAt }) => ({ reason, createdAt }))).toEqual([
-      { reason: "turn_ended", createdAt: 3000 },
-    ]);
+    expect(x.stored().map(({ dismissedAt }) => dismissedAt)).toEqual([3000]);
+  });
+
+  it("PR がすべて merge 済みの会話は、既読でも指示待ちに入ると通知を出し、同じ PR の段階のままなら再起動しても通知し直さない", () => {
+    let nextId = 0;
+    const restart = (now: number) => {
+      const hub = new WsHub(f.sqlite, {
+        inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+        now: () => now,
+        id: () => String(++nextId),
+      });
+      const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
+      hub.add(client);
+      hub.receive(client, { op: "shown", topics: [] });
+      return (projectId = "p") => hub.inbox([], [projectId]);
+    };
+    const x = restart(1000);
+    f.conversation("c", {
+      runState: "idle",
+      stage: "implement",
+      stageChangedAt: 100,
+      lastSeq: 1,
+      lastReadSeq: 1,
+      lastActivityAt: 100,
+    });
+    f.event("c", 1, "assistant_text", { text: "PR を作りました" }, 100);
+    addPullRequest("c", { state: "merged", mergedAt: 2000, headCommit: "aaa" });
+    x();
+    expect(
+      f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ reason, body }) => ({ reason, body })),
+    ).toEqual([{ reason: "turn_ended", body: "PR #12 · merge 済み · PR を作りました" }]);
+
+    f.db
+      .update(conversations)
+      .set({ lastActivityAt: 2000, lastSeq: 2, lastReadSeq: 2 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    f.event("c", 2, "turn_end", {}, 2000);
+    restart(3000)();
+    expect(f.db.select().from(notifications).all()).toHaveLength(1);
   });
 });

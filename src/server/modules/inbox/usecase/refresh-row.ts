@@ -61,7 +61,8 @@ export function evaluateConversation(
     closed,
   });
   const counted = conversation.pullRequests.filter(isCountedPullRequest);
-  const showPullRequests = counted.length > 0 && (decided.stage === "pr" || closed);
+  const showPullRequests =
+    counted.length > 0 && (decided.stage === "pr" || decided.stage === "merged" || closed);
   const pullRequests = showPullRequests ? pullRequestStageLine(counted) : null;
   const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
   const threadAnswers = threadAnswerCount(conversation, relations);
@@ -86,10 +87,7 @@ export function evaluateConversation(
     placement.section !== "working" &&
     (unreadConversation(conversation) || threadAnswers > 0);
   const lastActivityAt = lastActivity(conversation, relations);
-  const mergedAt =
-    !closed && decided.stage === "merged"
-      ? Math.max(...counted.map((pr) => pr.mergedAt ?? 0))
-      : null;
+  const doneAt = !closed && decided.stage === "done" ? conversation.stageChangedAt : null;
   const designCompletedAt =
     !closed && decided.stage === "design_completed" ? conversation.stageChangedAt : null;
   let activity: InboxRow["activity"] = null;
@@ -125,7 +123,7 @@ export function evaluateConversation(
           threadAnswers,
           activity,
           pullRequests,
-          mergedAt,
+          doneAt,
         };
   let card: InboxCard | null = null;
   if (cardPlacement !== null) {
@@ -146,13 +144,15 @@ export function evaluateConversation(
       status,
       notice: row?.notice ?? "",
       stage:
-        placement !== null && cardPlacement.column === "urgent" ? urgentStage(decided.stage) : null,
+        placement !== null && cardPlacement.column === "urgent" && decided.stage !== "merged"
+          ? urgentStage(decided.stage)
+          : null,
       pullRequests,
       unread,
       lastActivityAt,
       closedAt: closed ? conversation.closedAt : null,
       designCompletedAt,
-      mergedAt,
+      doneAt,
       threadAnswers,
       activity,
       progress: null,

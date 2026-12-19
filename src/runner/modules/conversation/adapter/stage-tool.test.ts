@@ -64,6 +64,13 @@ describe("会話の工程を知らせるツール", () => {
     expect(f.changed).toEqual(["c"]);
   });
 
+  it("完了の工程を知らせると、工程を done に書いて変化を知らせる", async () => {
+    const f = fixture("implement");
+    expect(await f.report("done")).toEqual({ text: "記録しました", isError: false });
+    expect(f.saved()).toEqual({ stage: "done", changedAt: 500 });
+    expect(f.changed).toEqual(["c"]);
+  });
+
   it.each([
     ["今と同じ工程", "implement", "implement"],
     ["空の工程に応答", null, "reply"],
@@ -82,7 +89,7 @@ describe("会話の工程を知らせるツール", () => {
     async (stage) => {
       const f = fixture(null);
       expect(await f.report(stage)).toEqual({
-        text: "工程は reply・design・design_review・implement・impl_review のどれかを指定してください",
+        text: "工程は reply・design・design_review・implement・impl_review・done のどれかを指定してください",
         isError: true,
       });
       expect(f.saved()).toEqual({ stage: null, changedAt: null });

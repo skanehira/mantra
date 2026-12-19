@@ -373,7 +373,7 @@ describe("一覧のボードの dd", () => {
     expect(notify.mock.calls).toEqual([]);
   });
 
-  it("完了のカラムの閉じていない merge 済みの会話のカードの dd は、確認を出して閉じる", async () => {
+  it("完了のカラムの閉じていない完了の会話のカードの dd は、確認を出して閉じる", async () => {
     const { boardElement, notify, closeConversation } = mount(
       inboxFixture(
         board({
@@ -384,8 +384,7 @@ describe("一覧のボードの dd", () => {
               reason: null,
               status: "",
               closedAt: null,
-              mergedAt: 1000,
-              pullRequests: "PR #12 · merge 済み",
+              doneAt: 1000,
             }),
           ],
         }),

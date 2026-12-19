@@ -110,10 +110,9 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
     if (card.sign === "working" && activity)
       status = `${stageText(activity, now)} · ${activity.lastAction}`;
     else if (card.closedAt !== null) status = `閉じた ${formatElapsed(card.closedAt, clock(now))}`;
-    else if (card.designCompletedAt != null)
+    else if (card.designCompletedAt !== null)
       status = `設計完了 ${formatElapsed(card.designCompletedAt, clock(now))}`;
-    else if (card.mergedAt !== null)
-      status = `merge 済み ${formatElapsed(card.mergedAt, clock(now))}`;
+    else if (card.doneAt !== null) status = `完了 ${formatElapsed(card.doneAt, clock(now))}`;
   } else if (column === "pr") {
     status =
       card.sign === "waiting"

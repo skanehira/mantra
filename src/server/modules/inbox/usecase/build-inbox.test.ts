@@ -81,7 +81,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     progress: null,
     tree: null,
     pullRequests: null,
-    mergedAt: null,
+    doneAt: null,
     ...values,
   };
 }
@@ -347,7 +347,7 @@ describe("ボードの組み立て", () => {
       }),
     ]);
   });
-  it("すべて merge された PR を持つ閉じていない会話のカードは、完了カラムに完了として出て、merge の時刻を持つ", async () => {
+  it("すべて merge された PR を持つ閉じていない会話で完了も設計完了も知らせていないカードは、完了カラムに出ず要対応に指示待ちで出る", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -356,6 +356,7 @@ describe("ボードの組み立て", () => {
               chatConversation("merged", {
                 runState: "idle",
                 stage: "implement",
+                stageChangedAt: 100,
                 pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
                 stageEvents: [{ stage: "merged", at: 5_000 }],
               }),
@@ -366,15 +367,90 @@ describe("ボードの組み立て", () => {
       deps,
       { allClosed: false },
     );
-    expect(columnOf(board, "done")?.cards).toEqual([
+    expect(columnOf(board, "done")?.cards).toEqual([]);
+    expect(columnOf(board, "urgent")?.cards).toEqual([
       card({
         key: "conversation:merged",
         id: "merged",
         title: "会話: merged",
+        sign: "instruction",
+        section: "instruction",
+        reason: "turn_ended",
+        stage: null,
+        notice: "PR #12 · merge 済み",
+        pullRequests: "PR #12 · merge 済み",
+      }),
+    ]);
+  });
+  it("すべて merge された PR を持つ作業中の会話のカードは、PR のカラムに残り PR の段階の行を持つ", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("merged-working", {
+                runState: "working",
+                stage: "implement",
+                stageChangedAt: 100,
+                pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
+                stageEvents: [{ stage: "merged", at: 5_000 }],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "pr")?.cards).toEqual([
+      card({
+        key: "conversation:merged-working",
+        id: "merged-working",
+        title: "会話: merged-working",
+        sign: "working",
+        section: "working",
+        reason: "working",
+        pullRequests: "PR #12 · merge 済み",
+        activity: {
+          stage: "merged",
+          stageLabel: "merge 済み",
+          stageStartedAt: 5_000,
+          lastAction: "応答を作成中",
+          lastActionAt: null,
+        },
+      }),
+    ]);
+  });
+  it("完了の工程を知らせた閉じていない会話のカードは、完了カラムに完了として出て、完了を知らせた時刻を持つ", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("done", {
+                runState: "idle",
+                stage: "done",
+                stageChangedAt: 300,
+                pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "urgent")?.cards).toEqual([]);
+    expect(columnOf(board, "pr")?.cards).toEqual([]);
+    expect(columnOf(board, "done")?.cards).toEqual([
+      card({
+        key: "conversation:done",
+        id: "done",
+        title: "会話: done",
         sign: "done",
         section: null,
         reason: null,
-        mergedAt: 5_000,
+        doneAt: 300,
       }),
     ]);
   });
@@ -463,7 +539,7 @@ describe("設計完了のカード", () => {
         stage: null,
         closedAt: null,
         designCompletedAt: 300,
-        mergedAt: null,
+        doneAt: null,
         activity: null,
       }),
       card({
@@ -477,7 +553,7 @@ describe("設計完了のカード", () => {
         stage: null,
         closedAt: 200,
         designCompletedAt: null,
-        mergedAt: null,
+        doneAt: null,
         activity: null,
       }),
     ]);

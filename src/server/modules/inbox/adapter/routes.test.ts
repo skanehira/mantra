@@ -221,25 +221,17 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
-  it("完了のカードは閉じた順に並び、閉じていない merge 済みは merge の時刻を持つ", async () => {
+  it("完了のカードは完了の時刻の新しい順に並び、閉じていない完了の会話は完了を知らせた時刻を持つ", async () => {
     f.conversation("closed1", { closedAt: 10, stage: "implement" });
     f.conversation("closed2", { closedAt: 20, stage: "implement" });
-    f.conversation("open-merged", { closedAt: null, stage: "implement" });
-    f.db
-      .insert(conversationPullRequests)
-      .values({
-        conversationId: "open-merged",
-        url: "https://github.com/o/r/pull/14",
-        source: "reported",
-        number: 14,
-        state: "merged",
-        mergedAt: 30,
-        createdAt: 1,
-      })
-      .run();
+    f.conversation("open-done", { closedAt: null, stage: "done", stageChangedAt: 30 });
     const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
     const done = boardOf(board).done ?? [];
-    expect(done.map(({ id }) => id)).toEqual(["open-merged", "closed2", "closed1"]);
+    expect(done.map(({ id, doneAt }) => ({ id, doneAt }))).toEqual([
+      { id: "open-done", doneAt: 30 },
+      { id: "closed2", doneAt: null },
+      { id: "closed1", doneAt: null },
+    ]);
     expect(done.find(({ id }) => id === "closed2")?.closedAt).toBe(20);
   });
 

@@ -8,6 +8,7 @@ const stages = [
   { stage: "design_review", stageLabel: "設計レビュー" },
   { stage: "implement", stageLabel: "実装" },
   { stage: "impl_review", stageLabel: "実装レビュー" },
+  { stage: "done", stageLabel: "完了" },
   { stage: "pr", stageLabel: "PR" },
   { stage: "merged", stageLabel: "merge 済み" },
 ] as const;

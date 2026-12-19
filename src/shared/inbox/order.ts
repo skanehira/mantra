@@ -14,20 +14,20 @@ export function compareUrgentCards(
 const completedAt = (card: {
   closedAt: number | null;
   designCompletedAt?: number | null;
-  mergedAt?: number | null;
-}) => card.closedAt ?? card.designCompletedAt ?? card.mergedAt ?? 0;
+  doneAt?: number | null;
+}) => card.closedAt ?? card.designCompletedAt ?? card.doneAt ?? 0;
 export function compareClosedCards(
   a: {
     id: string;
     closedAt: number | null;
     designCompletedAt?: number | null;
-    mergedAt?: number | null;
+    doneAt?: number | null;
   },
   b: {
     id: string;
     closedAt: number | null;
     designCompletedAt?: number | null;
-    mergedAt?: number | null;
+    doneAt?: number | null;
   },
 ): number {
   return completedAt(b) - completedAt(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);

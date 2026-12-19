@@ -273,13 +273,12 @@ describe("プロジェクトのボード", () => {
     expect(notify.mock.calls).toEqual([]);
   });
 
-  it("完了のカラムの閉じていない merge 済みの会話のカードの dd は、確認を出して閉じる", async () => {
-    const merged = closed("d1", "会話: 済んだ件", {
+  it("完了のカラムの閉じていない完了の会話のカードの dd は、確認を出して閉じる", async () => {
+    const done = closed("d1", "会話: 済んだ件", {
       closedAt: null,
-      mergedAt: 1000,
-      pullRequests: "PR #12 · merge 済み",
+      doneAt: 1000,
     });
-    const { boardElement, notify, closeConversation } = fixture(projectBoard({ done: [merged] }));
+    const { boardElement, notify, closeConversation } = fixture(projectBoard({ done: [done] }));
     await screen.findByText("会話: 済んだ件", { exact: true });
     placeCursor("会話: 済んだ件");
     press(boardElement(), "dd");

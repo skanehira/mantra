@@ -6,8 +6,9 @@ test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), hei
 
 const prompt = "実装して PR を作って";
 const mergedPrompt = "PR を merge した";
+const donePrompt = "完了を知らせて";
 
-test("（US-093）会話に結びついた PR がすべて merge されると、会話の工程が merge 済みになり、カードが完了のカラムへ移る", async ({
+test("（US-093）AI が依頼された作業のゴールを達成して完了を知らせると、会話の工程が完了になり、カードが完了のカラムへ移る", async ({
   page,
 }) => {
   await page.goto("/");
@@ -50,7 +51,32 @@ test("（US-093）会話に結びついた PR がすべて merge されると、
 
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
+  await expect(
+    inbox.locator('[data-column="urgent"]').getByText(`会話: ${prompt}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    inbox.locator('[data-column="done"]').getByText(`会話: ${prompt}`, { exact: true }),
+  ).toHaveCount(0);
+  await capture(page, "PR が merge されても完了のカラムへ移らず要対応に指示待ちで残る状態");
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("textbox", { name: "検索" })).toBeFocused();
+  await page.keyboard.insertText(prompt);
+  await page.keyboard.press("Enter");
+  await expect(inbox.getByRole("listbox")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+  await page.keyboard.press("i");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.type(donePrompt);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(conversation.getByText("完了を知らせました。", { exact: true })).toBeVisible();
+
+  await page.keyboard.press("Space");
+  await page.keyboard.press("h");
   const done = inbox.locator('[data-column="done"]');
   await expect(done.getByText(`会話: ${prompt}`, { exact: true })).toBeVisible();
-  await capture(page, "PR がすべて merge されて完了のカラムへ移った状態");
+  await capture(page, "AI が完了を知らせて完了のカラムへ移った状態");
 });

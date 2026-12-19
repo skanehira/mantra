@@ -114,6 +114,14 @@ agent.rules.push(
       { end: "success" },
     ],
   },
+  {
+    match: "^完了を知らせて$",
+    steps: [
+      { tool: "mcp__sukuna__report_conversation_stage", input: { stage: "done" } },
+      { text: "完了を知らせました。" },
+      { end: "success" },
+    ],
+  },
 );
 const handoffRepo = join(root, "handoff-repo");
 rmSync(handoffRepo, { recursive: true, force: true });
