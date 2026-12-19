@@ -1,5 +1,5 @@
 import { useRef, type ReactNode, type RefObject } from "react";
-import type { ImprovementItemView, LastApply } from "../../../shared/api/improvements";
+import type { Improvement, ImprovementItemView, LastApply } from "../../../shared/api/improvements";
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import { confirmMessage } from "./apply-confirm";
 import { commentAuthor, failureText, rangeText } from "../../lib/improvement-words";
@@ -229,8 +229,9 @@ export function LastApplyPanel({
         <p className="font-bold text-wait">前回の反映に失敗しました</p>
         <ul aria-label="失敗の一覧" className="mt-1 flex flex-col gap-1">
           {lastApply.failures.map((failure, index) => (
-            <li key={index} className="leading-5">
-              ・{failureText(failure)}
+            <li key={index} className="flex gap-2 leading-5">
+              <span className="text-wait">・</span>
+              <span>{failureText(failure)}</span>
             </li>
           ))}
         </ul>
@@ -255,19 +256,28 @@ export function LastApplyPanel({
             className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
             onClick={onToggleChat}
           >
-            AI と直す
+            {chatOpen ? "AI との会話を閉じる" : "AI と直す"}
           </button>
+          <span className="text-[12px] text-muted">
+            {chatOpen ? undefined : "もう一度で直らないときは、AI と話して直します"}
+          </span>
         </div>
         {chatOpen ? (
           <div className="mt-3 rounded-md border border-line bg-ground p-3">
+            <p className="text-[12px] font-bold">失敗の原因と直し方を AI と相談する</p>
+            <p className="text-[12px] text-muted">
+              「どう直せばよいか」を聞いたり、「直して」と頼んだりできます
+            </p>
             {lastApply.messages.length > 0 ? (
-              <div className="flex flex-col gap-1">
+              <div className="mt-2 flex flex-col gap-1">
                 {lastApply.messages.map((message) => (
                   <div
                     key={message.id}
                     className={`rounded-md border border-line p-2 ${message.author === "developer" ? "bg-raised" : "bg-surface"}`}
                   >
-                    <p className="text-[12px] font-bold">
+                    <p
+                      className={`text-[12px] font-bold ${message.author === "developer" ? "text-accent" : "text-ink"}`}
+                    >
                       {commentAuthor(message.author)}
                       {message.changedDiff ? (
                         <span className="ml-2 rounded border border-done px-1 text-done">
@@ -291,13 +301,18 @@ export function LastApplyPanel({
               </p>
             ) : null}
             {!failureReplying ? (
-              <button
-                type="button"
-                className="mt-2 rounded border border-line bg-surface px-2 py-1 text-[12px]"
-                onClick={onReply}
-              >
-                返信する
-              </button>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
+                  onClick={onReply}
+                >
+                  返信する
+                </button>
+                <span className="text-[12px] text-muted">
+                  入力欄で会話と同じように書きます (Normal の Enter で送る、Ctrl+Enter ですぐ送る)
+                </span>
+              </div>
             ) : null}
             {diffFixed ? (
               <p data-diff-fixed="" className="mt-2 text-[13px] text-done">
@@ -312,15 +327,20 @@ export function LastApplyPanel({
   );
 }
 
-export function ConflictPanel({ items }: { items: readonly ImprovementItemView[] }) {
+export function ConflictPanel({
+  items,
+}: {
+  items: readonly { improvement: Improvement; item: ImprovementItemView }[];
+}) {
   if (items.length === 0) return null;
   return (
     <div data-conflict-panel="" className="shrink-0 border-b border-line bg-ground px-4 py-2">
       <div className="rounded-md border border-wait bg-surface p-3 text-[13px]">
         <p className="font-bold text-wait">コンフリクトを自動で直して提案しなおしました</p>
         <ul className="mt-1 flex flex-col gap-1">
-          {items.map((item) => (
+          {items.map(({ improvement, item }) => (
             <li key={item.id}>
+              <span className="font-medium">{improvement.repository}</span> の{" "}
               <span className="font-mono">{item.path}</span>{" "}
               <span className="text-muted">{rangeText(item.range)}</span>
             </li>

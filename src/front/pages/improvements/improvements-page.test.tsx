@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type {
   Improvement,
@@ -178,13 +177,31 @@ async function mount(
   await act(async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
-  const buffer = () => EditorView.findFromDOM(screen.getByLabelText("バッファ"))!;
+  const host = () => screen.getByLabelText("バッファ");
   const press = (key: string, extra: Record<string, unknown> = {}) =>
     act(async () => {
-      fireEvent.keyDown(buffer().contentDOM, { key, ...extra });
+      fireEvent.keyDown(host(), { key, ...extra });
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     });
-  return { view, api, store, controller, state, listeners, buffer, press, replaceViewUrl };
+  const openThread = async () => {
+    await act(async () => {
+      const toggle = screen.getAllByRole("button", { name: /変更背景/ })[0]!;
+      fireEvent.click(toggle);
+      host().focus();
+    });
+  };
+  return {
+    view,
+    api,
+    store,
+    controller,
+    state,
+    listeners,
+    host,
+    press,
+    openThread,
+    replaceViewUrl,
+  };
 }
 
 it("反映していない差分が 0 件なら、空の案内と「今すぐまとめる」を出す", async () => {
@@ -213,6 +230,7 @@ it("採用するを押すと採用済みになり、未反映分をまとめて�
     mounted.state.improvements[0]!.items[0]!.state = adopted ? "adopted" : "open";
     return { state: adopted ? "adopted" : "open" };
   });
+  await mounted.openThread();
   await act(async () => screen.getByRole("button", { name: "採用する" }).click());
   expect(mounted.api.adopt).toHaveBeenCalledWith("i1", true);
   await waitFor(() => expect(screen.getByRole("button", { name: "採用を取り消す" })).toBeTruthy());
@@ -232,9 +250,9 @@ it("採用するを押すと採用済みになり、未反映分をまとめて�
 });
 
 it("j / k と Enter で変更背景とコメントを開き、i で返信、a で採用、x で却下の入力欄を開く", async () => {
-  const { controller, buffer, press, api } = await mount();
+  const { controller, host, press, api } = await mount();
   await act(async () => {
-    buffer().contentDOM.focus();
+    host().focus();
   });
   await press("j");
   await press("j");
@@ -258,7 +276,8 @@ it("j / k と Enter で変更背景とコメントを開き、i で返信、a �
 });
 
 it("却下する理由とコメントを入力欄から送ると、入力欄の操作で API を呼ぶ", async () => {
-  const { controller, api } = await mount();
+  const { controller, api, openThread } = await mount();
+  await openThread();
   await act(async () => screen.getByRole("button", { name: "却下する" }).click());
   expect(controller.snapshot().prompt?.label).toBe("却下の理由");
   await act(async () => {
@@ -280,7 +299,7 @@ it.each([
 ] as const)(
   "「%s」の欄ではホームで実行し、上限を守った結果を挿入して送れる",
   async (name, action, id, max) => {
-    const { controller, api } = await mount({
+    const { controller, api, openThread } = await mount({
       data: {
         improvements: [improvement()],
         lastApply: {
@@ -294,6 +313,7 @@ it.each([
         },
       },
     });
+    if (name !== "AI と直す") await openThread();
     fireEvent.click(screen.getByRole("button", { name }));
     const target = { projectId: null, conversationId: null, worktreeId: null };
     const result = "あ".repeat(max);
@@ -309,21 +329,16 @@ it.each([
 );
 
 it("/ で検索の欄を開くと、差分・変更背景・折りたたんだコメントの中を探して一致数と一致へ移る", async () => {
-  const { controller, buffer } = await mount();
-  await act(async () => buffer().contentDOM.focus());
-  const { press } = {
-    press: async (key: string) => {
-      fireEvent.keyDown(buffer().contentDOM, { key });
-    },
-  };
-  await act(async () => press("/"));
-  const input = screen.getByRole("textbox", { name: "検索" });
+  const { controller, host, press } = await mount();
+  await act(async () => host().focus());
+  await press("/");
+  const input = screen.getByRole("textbox", { name: "差分とコメントを検索" });
   await act(async () => fireEvent.change(input, { target: { value: "設計でも要りますか" } }));
   expect(screen.getByText("1/1")).toBeTruthy();
   await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
-  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
-  fireEvent.keyDown(buffer().contentDOM, { key: "n" });
-  fireEvent.keyDown(buffer().contentDOM, { key: "n" });
+  expect(screen.queryByRole("textbox", { name: "差分とコメントを検索" })).toBeNull();
+  fireEvent.keyDown(host(), { key: "n" });
+  fireEvent.keyDown(host(), { key: "n" });
   await waitFor(() =>
     expect(controller.snapshot().notice?.message).toBe("末尾まで検索したので先頭から続けます"),
   );
@@ -395,32 +410,35 @@ it("コンフリクトを直して提案しなおした変更があると、そ�
 });
 
 it("検索を確定・取り消すと差分のバッファへフォーカスが戻り、入力欄が Normal のときは / で入力欄を閉じて検索を開く", async () => {
-  const { controller, buffer, press } = await mount();
-  await act(async () => buffer().contentDOM.focus());
+  const { controller, host, press, openThread } = await mount();
+  await act(async () => host().focus());
   await press("/");
-  const input = screen.getByRole("textbox", { name: "検索" });
+  const input = screen.getByRole("textbox", { name: "差分とコメントを検索" });
   await act(async () => fireEvent.change(input, { target: { value: "索引" } }));
   await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
-  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
-  expect(document.activeElement).toBe(buffer().contentDOM);
+  expect(screen.queryByRole("textbox", { name: "差分とコメントを検索" })).toBeNull();
+  expect(document.activeElement).toBe(host());
   await press("/");
-  const again = screen.getByRole("textbox", { name: "検索" });
+  const again = screen.getByRole("textbox", { name: "差分とコメントを検索" });
   await act(async () => fireEvent.keyDown(again, { key: "Escape" }));
-  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
-  expect(document.activeElement).toBe(buffer().contentDOM);
+  expect(screen.queryByRole("textbox", { name: "差分とコメントを検索" })).toBeNull();
+  expect(document.activeElement).toBe(host());
+  await openThread();
   await act(async () => screen.getByRole("button", { name: "却下する" }).click());
   expect(controller.snapshot().prompt?.label).toBe("却下の理由");
   await act(async () => controller.update({ mode: "NORMAL" }));
   await press("/");
   expect(controller.snapshot().prompt).toBeNull();
-  expect(screen.getByRole("textbox", { name: "検索" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "差分とコメントを検索" })).toBeTruthy();
   await act(async () =>
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "検索" }), { key: "Escape" }),
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "差分とコメントを検索" }), {
+      key: "Escape",
+    }),
   );
   await act(async () => screen.getByRole("button", { name: "却下する" }).click());
   await press("/");
   expect(controller.snapshot().prompt).not.toBeNull();
-  expect(screen.queryByRole("textbox", { name: "検索" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "差分とコメントを検索" })).toBeNull();
 });
 
 it("反映の確認は Esc と Ctrl+[ で閉じ、閉じた後に反映ボタンへフォーカスが戻る", async () => {
@@ -494,7 +512,7 @@ it("検証を緩める変更の印と変更背景の根拠を出し、深いリ�
     justification: "判断を変えていない",
     why: "- **索引を確かめる**\n  検証を緩める変更を含みます\n  AI が示した根拠: 判断を変えていない",
   });
-  const { buffer, press } = await mount({
+  const { host, press } = await mount({
     id: "b",
     data: {
       improvements: [
@@ -504,14 +522,9 @@ it("検証を緩める変更の印と変更背景の根拠を出し、深いリ�
       lastApply: null,
     },
   });
-  await waitFor(() =>
-    expect(buffer().state.doc.lineAt(buffer().state.selection.main.head).text).toContain(
-      "改善案 b",
-    ),
-  );
-  expect(buffer().state.doc.lineAt(buffer().state.selection.main.head).text).toContain(
-    "検証を緩める変更を含む",
-  );
+  await waitFor(() => expect(host().getAttribute("data-cursor-stop")).toBe("item:i2"));
+  expect(screen.getByRole("heading", { name: "改善案 b" })).toBeTruthy();
+  expect(screen.getByText("検証を緩める変更を含む")).toBeTruthy();
   await press("j");
   await press("j");
   await press("j");
