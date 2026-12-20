@@ -315,6 +315,18 @@
 }
 
 @layer components {
+  .phone-thread-band {
+    padding-inline: 16px;
+    gap: 8px;
+  }
+
+  @media (max-width: 360px) {
+    .phone-thread-band {
+      padding-inline: 10px;
+      gap: 4px;
+    }
+  }
+
   .button-content {
     display: inline-flex;
     align-items: center;

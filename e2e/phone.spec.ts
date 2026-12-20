@@ -838,3 +838,76 @@ test("（US-081）スマホで確定した AI の発言を文字単位で引用�
     await request.post(`/api/conversations/${conversation.id}/stop`);
   }
 });
+
+test("（US-081）スマホの会話のスレッドの帯を押すとスレッドの一覧が開き、スレッドを選んで会話を開き、戻ると元の会話に戻る", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  try {
+    await expect(
+      await request.post(`/api/conversations/${conversation.id}/messages`, {
+        data: {
+          text: "期限の理由を教えて",
+          images: [],
+          mode: "send",
+          clientMessageId: randomUUID(),
+        },
+      }),
+    ).toBeOK();
+    await expect
+      .poll(async () => {
+        const { events } = (await (
+          await request.get(`/api/conversations/${conversation.id}/events`)
+        ).json()) as { events: { type: string }[] };
+        return events.filter((event) => event.type === "turn_end").length;
+      })
+      .toBe(1);
+    expect(
+      (
+        await request.post(`/api/conversations/${conversation.id}/stock`, {
+          data: {
+            kind: "question",
+            text: "期限の理由を教えて",
+            quote: { kind: "terminal", mode: "line", text: "期限" },
+          },
+        })
+      ).status(),
+    ).toBe(201);
+    await expect(
+      await request.post(`/api/conversations/${conversation.id}/stock/send`, {
+        data: { kinds: "questions" },
+      }),
+    ).toBeOK();
+
+    await page.goto(`/conversations/${conversation.id}`);
+
+    const band = page.getByRole("button", { name: /^スレッド 1 件、新しい回答 1 件/ });
+    await expect(band).toBeVisible();
+    await capture(page, "入力欄の上にスレッドの帯が出た会話の画面");
+
+    await band.click();
+    const sheet = page.getByRole("dialog", { name: "スレッド" });
+    const listed = sheet.getByRole("button", { name: /期限の理由を教えて/ });
+    await expect(listed).toBeVisible();
+    await capture(page, "スレッドの一覧のシートを開いた画面");
+
+    await listed.click();
+    await expect(page).toHaveURL(new RegExp(`/conversations/${conversation.id}\\?thread=`));
+    const head = page.getByRole("region", { name: "スレッドの見出し" });
+    await expect(head).toBeVisible();
+    await capture(page, "スレッドを選んで開いたスレッドの会話の画面");
+
+    await page.getByRole("button", { name: "戻る" }).click();
+    await expect(page).toHaveURL(new RegExp(`/conversations/${conversation.id}$`));
+    await expect(page.getByRole("textbox", { name: "返事" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^スレッド 1 件/ })).toBeVisible();
+    await capture(page, "元の会話に戻った画面");
+  } finally {
+    await request.post(`/api/conversations/${conversation.id}/stop`).catch(() => {});
+  }
+});

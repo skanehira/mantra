@@ -463,10 +463,6 @@ export function stockCount(session: StockSession | null): number {
   return session?.snapshot().items.filter((item) => item.state === "stocked").length ?? 0;
 }
 
-export function openThreads(session: StockSession | null): Thread[] {
-  return session?.snapshot().threads.filter((thread) => thread.closedAt === null) ?? [];
-}
-
 const sendLabels: [StockSendInput["kinds"], string][] = [
   ["questions", "質問だけ"],
   ["instructions", "指示だけ"],
