@@ -1341,11 +1341,11 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 ステータス行は、画面のいちばん下に高さ 28px で置く。並べるものと値の書式は `features/status-line.md`「ステータス行の並び」「出す要素と書式」が正本で、本節は見た目の土台を持つ。
 
 - モードの札には、NORMAL、INSERT、REPLACE、VISUAL、VISUAL LINE、VISUAL BLOCK、COMMAND、TERMINAL、IMAGE (入力欄の画像の段) のどれかを出す
-- 入力欄の Insert で日本語入力がオンのあいだは、INSERT の後ろに「あ」(ASCII モードでは「A」) を付ける (`features/prompt-ime.md`「日本語入力のオンとオフ」)
+- 入力欄の日本語入力の状態 (オフ・オン・ASCII モード) は、モードの札に付けず、カーソルの右上に 1 秒ほど出る札で知らせる (`features/prompt-ime.md`「入力モードの札」)
 - 部品のウィンドウでは、モードの札に NORMAL、VISUAL LINE (行単位の選択)、INSERT (値の欄の文字の欄を書いているとき)、COMMAND (コマンド行と検索の欄) だけを出す
 - 設定と左のツリーでは、通常は NORMAL、文字や数の編集と絞り込みの文字の入力中は INSERT、コマンド行では COMMAND とする。登録のパス欄も INSERT とする。ここでの INSERT はブラウザで文字を入力できる印である
 - ターミナルの画面では、モードの札に TERMINAL (入力中)、NORMAL、VISUAL (文字単位の選択)、VISUAL LINE (行単位の選択)、COMMAND (コマンド行と検索の欄) だけを出す
-- モードの札は等幅 12px 太字、角 4px、字は ground にする。地は NORMAL が muted、INSERT と REPLACE が done、VISUAL と IMAGE が accent、COMMAND が ink、TERMINAL が doing である
+- モードの札は等幅 12px 太字、角 4px、字は ground にし、左右 8px の余白を取る。高さは 16px とする。地は NORMAL が muted、INSERT と REPLACE が done、VISUAL と IMAGE が accent、COMMAND が ink、TERMINAL が doing である
 - 文字は 12px とし、はみ出した分は切る
 - ステータス行には、キーのヒント、操作中のウィンドウの名前、各機能の件数や状況、「:h ヘルプ」を出さない。ワークスペース名は `features/status-line.md`「ステータス行の並び」に、AI の作業中の表示は `features/work-monitor.md`「作業中の会話の表示」に従う。キーは `:h` のヘルプ (`features/operations.md`「ヘルプの画面」) とプレフィックスの候補で調べる。入力欄の下の段 (「入力欄」) とコマンド行 (「コマンド (`:` で始まる)」) の案内は、ステータス行とは別に出す
 

@@ -2994,21 +2994,34 @@ const DIRS = {
   "~/src/": [["booking-web", true], ["notes-cli", true], ["shop-api", true], ["shop-notes", false], ["shop-web", true], ["tech-book", true]],
   "~/src/shop-api/": [["docs", false], ["src", false]],
 };
+/* 入力モードの札 (prompt-ime.md「入力モードの札」)。オフは「直」、オンは「あ」、ASCII モードは「A」 */
+const IME_TEXT = { off: "直", on: "あ", ascii: "A" };
 /* 入力欄。Vim と同じくモードを持ち、Vim の操作で編集できる */
-function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel }) {
+function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel, initialIme }) {
   const mac = navigator.platform.startsWith("Mac");
   const pasteKey = mac ? "Cmd+V" : "Ctrl+v";
   const host = useRef(null), view = useRef(null), latest = useRef({}), imgs = useRef(0);
   /* 本文の全体の語で Ctrl+e を押したときと語を終える候補を入れたときは、次に本文が変わるまでウィンドウを出さない */
   const [pathClosed, setPathClosed] = useState(Boolean(initialClosed)), keepClosed = useRef(false);
   const [text, setText] = useState(initial || ""), [images, setImages] = useState(initialImages || 0), [pmode, setPmode] = useState(imageSel != null ? "IMAGE" : "INSERT");
-  const [japanese, setJapanese] = useState(false);
+  const [ime, setIme] = useState(initialIme || "off");
+  const japanese = ime !== "off";
+  /* 画面の見本では initialIme を渡した状態を最初から出し、キーで切り替えたときは 1 秒で消す */
+  const [imeLabel, setImeLabel] = useState(() => initialIme || null);
+  const [imeLabelPos, setImeLabelPos] = useState(null);
+  const imeLabelRef = useRef(null), imeLabelTimer = useRef(null);
   const [composing, setComposing] = useState(false);
   const [singleCaret, setSingleCaret] = useState(true);
   const [cur, setCur] = useState((initial || "").length), [csel, setCsel] = useState(0), [closedAt, setClosedAt] = useState(null), [left, setLeft] = useState(12), [spot, setSpot] = useState({ bottom: 0 });
   imgs.current = images;
   latest.current = { onSubmit, onClose, onMode, onImages, onFocus, act, onRecall };
   useEffect(() => { latest.current.onImages?.(images > 0 && pmode === "IMAGE"); }, [images, pmode]);
+  const showImeLabel = (status) => {
+    clearTimeout(imeLabelTimer.current);
+    setImeLabel(status);
+    imeLabelTimer.current = setTimeout(() => setImeLabel(null), 1000);
+  };
+  useEffect(() => () => clearTimeout(imeLabelTimer.current), []);
   const submit = (now) => latest.current.onSubmit(view.current.state.doc.toString(), imgs.current, now);
   useEffect(() => {
     /* 補完のウィンドウを語の載る行のすぐ下に出す。候補 10 行と下の段の高さがアプリの画面の下端に収まらなければ、すぐ上に出す */
@@ -3034,7 +3047,7 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
         }
       })] }) });
     const cm = getCM(view.current);
-    cm.on("vim-mode-change", (e) => { const m = modeName(e); setPmode(m); latest.current.onMode?.(m); });
+    cm.on("vim-mode-change", (e) => { const m = modeName(e); setPmode(m); latest.current.onMode?.(m); if (m !== "INSERT") setImeLabel(null); });
     HANDLERS.set(view.current, (name) => { if (name === "enter") submit(false); else latest.current.act?.(name); });
     onView?.(view.current);
     if (imageSel != null) latest.current.onMode?.("IMAGE"); else { view.current.focus(); Vim.handleKey(cm, "i"); latest.current.onMode?.("INSERT"); }
@@ -3045,6 +3058,20 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
     requestAnimationFrame(() => { const v = view.current; if (!v) return; const tok = completionToken(v.state.doc.toString(), v.state.selection.main.head, pathComplete); if (tok) placeWin(v, tok); });
     return () => { onView?.(null); view.current.destroy(); view.current = null; };
   }, []);
+  /* 札はカーソルの右上に置く。入力欄の枠に収まらないときは横と縦をそれぞれ反対側に替える (prompt-ime.md「入力モードの札」) */
+  useEffect(() => {
+    if (!imeLabel) { setImeLabelPos(null); return; }
+    const label = imeLabelRef.current, frame = host.current?.parentElement?.parentElement, v = view.current;
+    if (!label || !frame || !v) return;
+    const cursor = v.coordsAtPos(v.state.selection.main.head);
+    if (!cursor) return;
+    const fr = frame.getBoundingClientRect(), bl = frame.clientLeft, bt = frame.clientTop;
+    const inner = { left: fr.left + bl, top: fr.top + bt, right: fr.left + bl + frame.clientWidth, bottom: fr.top + bt + frame.clientHeight };
+    const size = label.getBoundingClientRect(), gap = 4, margin = 4;
+    const left = cursor.right + gap + size.width <= inner.right - margin ? cursor.right + gap : cursor.left - gap - size.width >= inner.left + margin ? cursor.left - gap - size.width : inner.left + margin;
+    const top = cursor.top - gap - size.height >= inner.top + margin ? cursor.top - gap - size.height : cursor.bottom + gap + size.height <= inner.bottom - margin ? cursor.bottom + gap : inner.top + margin;
+    setImeLabelPos({ left: left - inner.left, top: top - inner.top });
+  }, [imeLabel, text, cur]);
   /* 補完のウィンドウ: Insert で、カーソルが / か @ の語の中にあり、候補が 1 件以上あるときだけ出す */
   /* / と @ の補完は、会話とスレッドの返信の入力欄、届く前の指示を直す入力欄、ストックの質問・指示の入力欄 (stock-thread.md「質問と指示の入力欄の補完」) に渡す */
   const tok = (skillComplete || pathComplete) && pmode === "INSERT" ? completionToken(text, cur, pathComplete) : null;
@@ -3069,7 +3096,10 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
     if (e.nativeEvent.isComposing || !view.current) return;
     const vs = getCM(view.current).state.vim, eat = () => { e.preventDefault(); e.stopPropagation(); };
     if (!pathComplete && pmode === "INSERT" && e.ctrlKey && e.key === "j") {
-      eat(); setJapanese(!japanese); return;
+      eat(); const next = ime === "off" ? "on" : "off"; setIme(next); showImeLabel(next); return;
+    }
+    if (!pathComplete && pmode === "INSERT" && ime !== "off" && e.key === ";") {
+      eat(); const next = ime === "ascii" ? "on" : "ascii"; setIme(next); showImeLabel(next); return;
     }
     /* Replace で修飾キー付きの v が本文を上書きしないようにする。ブラウザの貼り付けは止めない。 */
     if (vs.mode === "replace" && e.key === "v" && !e.altKey && !e.shiftKey &&
@@ -3104,11 +3134,13 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
   return (
     <div onKeyDownCapture={onKey} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
       {shown.length > 0 && <CompletionWindow cands={shown} sel={Math.min(csel, shown.length - 1)} left={left} spot={spot} onPick={pick} />}
+      {imeLabel && <div ref={imeLabelRef} role="status" aria-label="入力モード" data-sketch-change="ime-mode:入力モード" style={imeLabelPos ? { left: imeLabelPos.left, top: imeLabelPos.top } : { visibility: "hidden" }} className={`pointer-events-none absolute z-10 rounded px-2 font-mono text-xs leading-4 font-bold text-ground shadow-float whitespace-nowrap select-none ${imeLabel === "off" ? "bg-muted" : "bg-done"}`}>{IME_TEXT[imeLabel]}</div>}
       <div ref={host} className="rounded-md bg-surface px-1" />
       {images > 0 && <div aria-label="貼った画像" data-sketch-change="154:縮小と番号" className="mt-1 flex flex-wrap gap-2">{Array.from({ length: images }, (_, n) => <div key={n} {...(n === imageSel ? { "data-sketch-change": "154:選んだ画像" } : {})} className={`relative h-[80px] w-[142px] overflow-hidden rounded bg-surface ${n === imageSel ? "border-2 border-accent" : "border border-line"}`}><img src={SHOTS[n % SHOTS.length]} alt={`貼った画像 ${n + 1}`} className="h-full w-full object-cover" /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span></div>)}</div>}
       <div data-sketch-change={plain && !verbOverride ? undefined : "148:すぐ送る・↑ の案内"} className="text-[12px] text-muted mt-1 flex flex-wrap gap-x-4 items-center">
         <span className="inline-flex min-w-0">{pmode.startsWith("VISUAL") ? <Hint items={[["Esc", "Normal へ"]]} /> : pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" || pmode === "REPLACE" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(acceptsImages ? [[pasteKey, "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
         {!pathComplete && pmode === "INSERT" && japanese && <Hint items={[["Ctrl+j", "日本語入力を止める"]]} />}
+        {!pathComplete && pmode === "INSERT" && !japanese && <Hint items={[["Ctrl+j", "日本語入力"]]} />}
         {!pathComplete && pmode === "INSERT" && !japanese && !composing && singleCaret && !text.split("\n")[text.slice(0, cur).split("\n").length - 1] && <Hint items={[["!", "コマンド"]]} />}
         {skillComplete && pmode === "INSERT" && <span data-sketch-change={plain ? "83:ストックの入力欄の / と @ の案内" : "completion:@ の案内"} className="inline-flex"><Hint items={[["/", "スキル"], ["@", "ファイル"]]} /></span>}
         {images > 0 && <span className="text-accent" data-sketch-change={stocking ? "stock:画像の件数" : undefined}>{stocking ? `画像 ${images} 件 (送るときに一緒に届く)` : `画像 ${images} 件 (送信時に一緒に送る)`}</span>}
@@ -5152,7 +5184,7 @@ function PC() {
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
             <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
-          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed}
+          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
             recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
             onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
@@ -5256,7 +5288,7 @@ function PC() {
           : <span className="flex-1" />}
       </div>}
       <div className="h-7 shrink-0 text-[12px] flex gap-3 border-t border-line bg-ground items-center px-2 overflow-hidden whitespace-nowrap">
-        {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-1.5 text-[12px] leading-5 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
+        {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-2 text-[12px] leading-4 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
         <div data-sketch-change="ws:現在の表示先" className="flex items-center gap-2 max-w-[25%] font-bold shrink-0">
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
@@ -6067,6 +6099,7 @@ const SHELL = [
 ];
 const INTERACTIONS = [
   ["日本語入力をオフにして入力欄の空行で !", "Tab で補完、Enter で実行", "結果を見て Enter で挿入、Esc で破棄。#screen=pc-shell-draft から見本を試せる。区切りのない出力は pc-shell-manual から Ctrl+] で選ぶ。"],
+  ["Ctrl+j (入力欄の Insert)", "日本語入力をオン・オフする", "カーソルの右上に「あ」「直」が 1 秒ほど出て消える。ステータス行のモードの札は INSERT のまま。「;」で ASCII モードに入ると「A」、戻すと「あ」。#screen=pc-conv--input-ime / pc-conv--input-ime-ascii / pc-conv--input-ime-off"],
   ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示する"],
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
   ["Esc / Ctrl+[", "入力欄: Insert から Normal へ。Normal で押すと閉じる", "書きかけは会話ごとに残り、i で続きを書ける"],
@@ -6305,6 +6338,10 @@ const SKETCH_VIEWS = {
   "pc-conv--command": pc(CONV_V, "command", { keep: { "pc.commandId": "c1", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
   "pc-conv--command--stopped": pc(CONV_V, "command", { keep: { "pc.commandId": "c3", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
   "pc-conv--input": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  /* 入力欄の入力モードの札 (prompt-ime.md「入力モードの札」)。あ・A・直の 3 つの状態 */
+  "pc-conv--input-ime": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "on" } } }),
+  "pc-conv--input-ime-ascii": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "ascii" } } }),
+  "pc-conv--input-ime-off": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "off" } } }),
   "pc-conv--input-block": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "仮：在庫の確認\n仮：注文の登録\n仮：決済の取消", block: true } } }),
   "pc-conv--input-skills": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "/dev" } } }),
   "pc-conv--input-files": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "注文の確定で在庫が引けない。@order" } } }),
@@ -6888,7 +6925,8 @@ function PromptShellSample() {
     : review ? [["Enter", "本文に挿入"], ["Esc", "結果を破棄"]]
     : [["Esc", "Normal へ"], ["Ctrl+Enter", "送る"], ["/", "スキル"], ["@", "ファイル"], ...(!inserted && !japanese ? [["!", "コマンド"]] : []), ["Ctrl+j", japanese ? "日本語入力を止める" : "日本語入力"], [navigator.platform.startsWith("Mac") ? "Cmd+V" : "Ctrl+v", "貼り付け"]];
   const caret = <span className="inline-block h-4 align-middle border-l-2 border-accent" />;
-  const mode = select ? (selected ? "VISUAL LINE" : "NORMAL") : active ? "TERMINAL" : japanese ? "INSERT あ" : "INSERT";
+  const imeCaret = japanese ? <span className="relative inline-block h-4 align-middle border-l-2 border-accent"><span role="status" aria-label="入力モード" data-sketch-change="ime-mode:入力モード" className="pointer-events-none absolute bottom-full left-full mb-1 ml-1 rounded bg-done px-2 font-mono text-xs leading-4 font-bold text-ground shadow-float whitespace-nowrap select-none">あ</span></span> : caret;
+  const mode = select ? (selected ? "VISUAL LINE" : "NORMAL") : active ? "TERMINAL" : "INSERT";
   const onKey = (e) => {
     if (e.isComposing || e.repeat) return;
     const cancel = e.key === "Escape" || (e.ctrlKey && e.key === "[");
@@ -6926,8 +6964,8 @@ function PromptShellSample() {
         {inserted && <strong className="ml-auto text-done">結果を {result.length} 行挿入しました</strong>}
       </header>
       <div className="px-3 py-2">
-        <div>{longResult ? "この一覧を確認して。" : "この 2 つの期限がどこで使われているか調べて。"}</div>
-        {!active && !inserted && <div>{caret}</div>}
+        <div>{longResult ? "この一覧を確認して。" : "この 2 つの期限がどこで使われているか調べて。"}{japanese && imeCaret}</div>
+        {!active && !inserted && !japanese && <div>{caret}</div>}
         {active && <div ref={shown} className="mt-1 px-2 py-1 text-[14px] leading-6 border-l-2 border-doing bg-surface rounded-r-md max-h-40 overflow-y-auto whitespace-pre-wrap break-all" style={{fontFamily:'"JetBrains Mono", monospace'}}>
           {typing && !manual && <div><span className="text-doing">% </span>{step === "open" ? "" : step === "complete" ? "cat src/booking.t" : command}<span className="inline-block w-2 bg-ink h-4 align-middle" /></div>}
           {step === "complete" && <div>booking.test.ts  booking.ts</div>}
