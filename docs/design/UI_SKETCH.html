@@ -37,6 +37,10 @@
 <style>
 :root { --ground:#f4f5f7; --surface:#ffffff; --raised:#eceef2; --line:#e1e4ea; --ink:#1a1d24; --muted:#646c7c; --sel:#dde1ff; --accent:#4753d6; --done:#1c8650; --doing:#946200; --wait:#b8264c; --add:#e0f4e7; --del:#fde4e9; color-scheme:light; }
 body { background:var(--ground); color:var(--ink); font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif; -webkit-font-smoothing:antialiased; word-break:auto-phrase; }
+.md-part-list { list-style:none; margin:0; padding:0; }
+.md-part-list > li { position:relative; padding-left:2em; }
+.md-part-list > li + li { margin-top:0.25em; }
+.md-part-list > li::before { content:"•"; position:absolute; left:0; width:2em; padding-right:.35em; box-sizing:border-box; text-align:right; }
 @keyframes pulse { 50% { opacity:.5; } }
 ::selection { background:var(--sel); }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -128,6 +132,9 @@ input, textarea, select { color:var(--ink); }
 .iw-line.app-hang { padding-left:calc(4rem + 12px); text-indent:calc(-4rem - 8px); } .iw-line.app-hang > span { text-indent:0; }
 .iw-right .iw-line.timeline-name { white-space:pre; overflow:hidden; text-overflow:ellipsis; }
 .iw-line.bg-add, .iw-line.bg-del { border-radius:0; }
+.iw-right .iw-line.app-md-list { padding-left:calc(4px + 2em); text-indent:-0.7em; }
+.iw-main .iw-line.app-md-list { padding-left:calc(8px + 2em); text-indent:-0.7em; }
+.iw-row:has(> .iw-line.app-md-list) + .iw-row:has(> .iw-line.app-md-list) > .iw-line { padding-top:.25em; }
 .iw-line.app-stock { padding: 0 !important; border-bottom: 1px solid var(--line); border-radius: 0; }
 .iw:focus-within .iw-row:has(> .iw-line.app-stock.iw-cur) { background-color: var(--raised); }
 .iw-row:has(> .iw-line.app-stock) { border-radius: 0; }
@@ -519,16 +526,16 @@ const MD_IMAGES = mk([
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
 /* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
-   コードの行の地は ground にして、あなたの帯の raised と見分ける。囲みの記号の行は帯の地のまま。囲みの記号と ** は選択がかかる行でだけ出す */
+   コードの囲みは ground の箱にして、あなたの帯の raised と見分ける。囲みの記号の行は箱の上下の余白として ground にする。囲みの記号と ** は選択がかかる行でだけ出す */
 const USER_MD_SRC = ["依存を入れ直した。出力は次のとおり。", "```", "$ vp i", "Packages: +14 -10", "Done in 718ms using pnpm v11.28.5", "```", "**残りの手順**は次の 2 つ。", "- テストを流す", "- 結果を報告する"];
 const USER_MD = mk([
   ["you", "あなた"],
   ["text", USER_MD_SRC[0]],
-  ["text", ""],
+  ["text", "", { mdCodePad: "top" }],
   ["code", USER_MD_SRC[2], { mdCode: true, change: "usermd:コードブロック" }],
   ["code", USER_MD_SRC[3], { mdCode: true }],
   ["code", USER_MD_SRC[4], { mdCode: true }],
-  ["text", ""],
+  ["text", "", { mdCodePad: "bottom" }],
   ["text", "残りの手順は次の 2 つ。", { bold: [0, 5], change: "usermd:強調" }],
   ["text", "• テストを流す", { change: "usermd:箇条書き" }],
   ["text", "• 結果を報告する"],
@@ -603,14 +610,14 @@ const MD_MERMAID = mk([
   ["text", "予約の確定までの流れを図にして。"],
   ["ai", "AI"],
   ["text", "予約の確定までの流れです。"],
-  ["code", "```mermaid"],
-  ["code", "graph TD"],
-  ["code", "  A[空き枠を検索] --> B[枠を選ぶ]"],
-  ["code", "  B --> C[在庫を引き当てる]"],
-  ["code", "  C --> D[支払いを受ける]"],
-  ["code", "  D --> E[予約を確定する]"],
-  ["code", "  E --> F[確認のメールを送る]"],
-  ["code", "```", { mermaid: true }],
+  ["text", "", { mdCodePad: "top" }],
+  ["code", "graph TD", { mdCode: true }],
+  ["code", "  A[空き枠を検索] --> B[枠を選ぶ]", { mdCode: true }],
+  ["code", "  B --> C[在庫を引き当てる]", { mdCode: true }],
+  ["code", "  C --> D[支払いを受ける]", { mdCode: true }],
+  ["code", "  D --> E[予約を確定する]", { mdCode: true }],
+  ["code", "  E --> F[確認のメールを送る]", { mdCode: true }],
+  ["text", "", { mdCodePad: "bottom", mermaid: true }],
   ["text", "在庫を引き当ててから 30 分のうちに支払いが無ければ、引き当てを戻します。"],
 ]);
 const MD_MERMAID_TALL = MD_MERMAID.map((l) => (l.mermaid ? { ...l, mermaid: "tall" } : l));
@@ -805,13 +812,13 @@ const boardLines = (seen, hidden = [], waiting = null, only = null) => {
 const boardCols = () => BOARD_COLS;const kv = (a, b, x) => ({ k: "kv", cols: [a, b], ...(x || {}) });
 /* 部品のウィンドウに描く Markdown の見本 (features/buffer-ui.md「Markdown の行を部品で描く」「文を段落のかたまりに分ける」)。
    空行で段落のかたまりに分け、1 つのかたまりを 1 行にする。見本で使う記法 (## 見出し、- リスト、`コード`、**強調**) だけを描く */
-const mdInline = (t) => t.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x, n) => x.startsWith("`") ? <code key={n} className="rounded bg-raised px-1 font-mono text-[12px]">{x.slice(1, -1)}</code>
+const mdInline = (t) => t.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x, n) => x.startsWith("`") ? <code key={n} className="rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]">{x.slice(1, -1)}</code>
   : x.startsWith("**") ? <strong key={n}>{x.slice(2, -2)}</strong> : x);
 const mdLines = (text, change) => text.split(/\n\s*\n/).filter((b) => b.trim()).map((b) => {
   const rows = b.split("\n"), items = rows.filter((r) => r.startsWith("- "));
   const node = <div className="flex flex-col gap-1 py-0.5">{rows.filter((r) => !r.startsWith("- ")).map((r, n) => r.startsWith("## ")
-    ? <div key={n} className="text-[15px] font-bold pt-1">{mdInline(r.slice(3))}</div> : <p key={n} className="whitespace-pre-wrap">{mdInline(r)}</p>)}
-    {items.length > 0 && <ul className="list-disc pl-5">{items.map((r, n) => <li key={n}>{mdInline(r.slice(2))}</li>)}</ul>}</div>;
+    ? <div key={n} className="text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]">{mdInline(r.slice(3))}</div> : <p key={n} className="whitespace-pre-wrap">{mdInline(r)}</p>)}
+    {items.length > 0 && <ul className="md-part-list">{items.map((r, n) => <li key={n}>{mdInline(r.slice(2))}</li>)}</ul>}</div>;
   return { k: "text", t: b, node, change };
 });
 /* 設計の表示。v.design で、衝突の解消待ち (resolving) と、衝突を解いた版で承認を引き継げなかった設計レビュー (not-carried) を描く */
@@ -1465,13 +1472,14 @@ function SideMarkdown({ lines, cur, onFocus }) {
       {lines.map((l, n) => {
         const t = l.t;
         const block = (c) => <span className="bg-accent text-white">{c}</span>;
-        if (n === cur && t.startsWith("- ")) return <div key={n} className="bg-raised rounded pl-5 -indent-3"><span className="inline-block w-3 indent-0 relative -left-3 bg-accent text-white">•</span>{t.slice(2)}</div>;
-        if (n === cur && t.startsWith("# ")) return <div key={n} className="bg-raised rounded text-[20px] leading-[32px] font-bold">{block(t.slice(2, 3))}{t.slice(3)}</div>;
-        if (n === cur && t.startsWith("## ")) return <div key={n} className="bg-raised rounded text-[17px] leading-[28px] font-bold">{block(t.slice(3, 4))}{t.slice(4)}</div>;
+        const listGap = n > 0 && lines[n - 1].t.startsWith("- ") ? " mt-[0.25em]" : "";
+        if (n === cur && t.startsWith("- ")) return <div key={n} className={"bg-raised rounded pl-[30px] -indent-[30px]" + listGap}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0"><span className="bg-accent text-white">•</span></span>{t.slice(2)}</div>;
+        if (n === cur && t.startsWith("# ")) return <div key={n} className="bg-raised rounded text-[30px] leading-[38px] font-bold border-b border-line pb-[0.3em]">{block(t.slice(2, 3))}{t.slice(3)}</div>;
+        if (n === cur && t.startsWith("## ")) return <div key={n} className="bg-raised rounded text-[22.5px] leading-[28px] font-bold border-b border-line pb-[0.3em]">{block(t.slice(3, 4))}{t.slice(4)}</div>;
         if (n === cur) return <div key={n} className="bg-raised rounded px-1 -mx-1 min-h-6">{t ? block(t.slice(0, 1)) : block(" ")}{t.slice(1)}</div>;
-        if (t.startsWith("# ")) return <div key={n} className="text-[20px] leading-[32px] font-bold">{t.slice(2)}</div>;
-        if (t.startsWith("## ")) return <div key={n} className="text-[17px] leading-[28px] font-bold">{t.slice(3)}</div>;
-        if (t.startsWith("- ")) return <div key={n} className="pl-5 -indent-3"><span className="inline-block w-3">•</span>{t.slice(2)}</div>;
+        if (t.startsWith("# ")) return <div key={n} className="text-[30px] leading-[38px] font-bold border-b border-line pb-[0.3em]">{t.slice(2)}</div>;
+        if (t.startsWith("## ")) return <div key={n} className="text-[22.5px] leading-[28px] font-bold border-b border-line pb-[0.3em]">{t.slice(3)}</div>;
+        if (t.startsWith("- ")) return <div key={n} className={"pl-[30px] -indent-[30px]" + listGap}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0">•</span>{t.slice(2)}</div>;
         return <div key={n} className="h-6">{t}</div>;
       })}
     </div>
@@ -2416,7 +2424,7 @@ function decorate(lines, doc, demo) {
       return;
     }
     const qcCls = l.qc ? " app-qline" + ((l.qfirst || l.qhead) ? " app-qline-a" : "") + (l.qhead ? " app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qbtn ? " app-qline-act" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
-    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : "") + (l.mdCodePad ? ` app-md-code-pad app-md-code-${l.mdCodePad}` : "") + (!l.qc && (l.t || "").startsWith("• ") ? " app-md-list" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
     if (l.spans) for (const [from, to, style] of l.spans) b.add(line.from + from, line.from + to, Decoration.mark({ attributes: { style } }));
     if (l.k === "related") b.add(line.from, line.to, Decoration.mark({ class: "text-accent underline underline-offset-4 cursor-pointer" }));
     if (l.bold) b.add(line.from + l.bold[0], line.from + l.bold[1], Decoration.mark({ class: "font-bold" }));
@@ -2467,7 +2475,18 @@ const THEME = (side) => EditorView.theme({
   ".cm-line.app-you, .cm-line.app-ai": { borderRadius: "0", paddingLeft: "12px", marginLeft: "8px" },
   ".cm-line.app-you": { backgroundColor: "var(--raised)", boxShadow: "inset 3px 0 0 var(--accent)", marginRight: "16px" },
   ".cm-line.app-ai": { boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
-  ".cm-line.app-you.app-md-code": { backgroundColor: "var(--ground)" },
+  ...(side === "right"
+    ? { ".cm-line.app-md-code, .cm-line.app-md-code-pad": { backgroundImage: "linear-gradient(var(--ground),var(--ground))", backgroundRepeat: "no-repeat", backgroundPosition: "4px 0", backgroundSize: "calc(100% - 16px) 100%" } }
+    : { ".cm-line.app-md-code, .cm-line.app-md-code-pad": { backgroundImage: "linear-gradient(var(--ground),var(--ground))", backgroundRepeat: "no-repeat", backgroundPosition: "8px 0", backgroundSize: "calc(100% - 24px) 100%" } }),
+  ".cm-line.app-you.app-md-code, .cm-line.app-ai.app-md-code, .cm-line.app-you.app-md-code-pad, .cm-line.app-ai.app-md-code-pad": { backgroundImage: "linear-gradient(var(--ground),var(--ground))", backgroundRepeat: "no-repeat", backgroundPosition: "12px 0", backgroundSize: "calc(100% - 28px) 100%" },
+  ...(side === "right" ? { ".cm-line.app-md-code": { paddingLeft: "20px", paddingRight: "16px", fontSize: "0.85em", lineHeight: "1.45" } } : { ".cm-line.app-md-code": { paddingLeft: "24px", paddingRight: "16px", fontSize: "0.85em", lineHeight: "1.45" } }),
+  ".cm-line.app-you.app-md-code, .cm-line.app-ai.app-md-code": { paddingLeft: "28px" },
+  ".cm-line.app-md-code-pad": { paddingLeft: "12px", lineHeight: "16px" },
+  ".cm-line.app-md-code-top": { borderTopLeftRadius: "6px", borderTopRightRadius: "6px" },
+  ".cm-line.app-md-code-bottom": { borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px" },
+  ...(side === "right" ? { ".cm-line.app-md-list": { paddingLeft: "calc(4px + 2em)", textIndent: "-0.7em" } } : { ".cm-line.app-md-list": { paddingLeft: "calc(8px + 2em)", textIndent: "-0.7em" } }),
+  ".cm-line.app-you.app-md-list, .cm-line.app-ai.app-md-list": { paddingLeft: "calc(12px + 2em)", textIndent: "-0.7em" },
+  ".cm-line.app-md-list + .cm-line.app-md-list": { paddingTop: "0.25em" },
   /* 送った指示の引用の囲み。帯の中に ground の地と角 6px を描き、引用の本文の左に 2px の線を引く。本文は 13px の muted。カーソルの行は sel の地にする */
   ".cm-line.app-qline": { "--qfill": "var(--ground)", paddingLeft: "24px !important", paddingRight: "24px", position: "relative", isolation: "isolate" },
   ".cm-line.app-qline::before": { content: '""', position: "absolute", inset: "0 12px", zIndex: "-1", pointerEvents: "none",
@@ -2790,7 +2809,7 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
             );
           }
           const top = padTop(lines, i), gapT = top - (PAD[l.k] || 0), gapB = padBottom(lines, i);
-          const cls = (LINE[l.k] || "") + (l.cls ? " " + l.cls : "") + (l.opt ? " app-opt" : "") + (clips(l) ? " iw-clip" : "") + (i === cur && vis === null ? " iw-cur" : "") + (i >= lo && i <= hi ? " iw-vis" : "");
+          const cls = (LINE[l.k] || "") + (l.cls ? " " + l.cls : "") + (l.opt ? " app-opt" : "") + (clips(l) ? " iw-clip" : "") + (i === cur && vis === null ? " iw-cur" : "") + (i >= lo && i <= hi ? " iw-vis" : "") + ((l.t || "").startsWith("• ") ? " app-md-list" : "");
           return (
             <div key={i} ref={(el) => { rows.current[i] = el; }} className="iw-row" onMouseDown={() => { if (!NOCUR(l) && (!range || (i >= range[0] && i <= range[1]))) setCur(i); }} onDoubleClick={() => latest.current.act?.("enter")}
               onMouseEnter={() => setHover(i)} onMouseLeave={(e) => { if (!e.relatedTarget?.closest?.(".iw-full")) setHover((h) => (h === i ? -1 : h)); }}>
@@ -6810,9 +6829,9 @@ function MarkdownFoldSample({ issue, mobile, expanded }) {
             <b>設計</b><p>更新中はボタンを無効にし、同じ要求を重ねて送らない。</p>
             <b>完了条件</b><p>更新後に、取得した版と結果が表示される。</p>
           </div> : mobile ? <PTable table={table} code={false} /> :
-            <table className="my-2 w-full text-left">
-              <thead><tr>{table.head.map(t => <th className="border-y border-line px-2 py-1" key={t}>{t}</th>)}</tr></thead>
-              <tbody>{table.rows.map(row => <tr key={row[1]}>{row.map(t => <td className="border-b border-line px-2 align-top" key={t}>{t}</td>)}</tr>)}</tbody>
+            <table className="my-2 w-max max-w-full border-collapse text-left">
+              <thead><tr>{table.head.map(t => <th className="border border-line px-[13px] py-1.5 text-center font-bold" key={t}>{t}</th>)}</tr></thead>
+              <tbody>{table.rows.map((row, i) => <tr key={row[1]} style={i % 2 === 1 ? { backgroundColor: "rgba(26,29,36,.035)" } : undefined}>{row.map(t => <td className="border border-line px-[13px] py-1.5 align-middle" key={t}>{t}</td>)}</tr>)}</tbody>
             </table>}
         </details>
         {!issue && <p>更新に失敗した場合は、同じボタンからやり直せます。</p>}
