@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { StatsCall, StatsItem, StatsResponse, StatsRow } from "../../../shared/api/stats";
+import { formatTokenCount } from "../../../shared/activity/stage";
 import { pendingCategory } from "../../../shared/stats/categories";
 import type { BufferController } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
@@ -39,7 +40,8 @@ const date = (at: number) => {
 };
 const num = "text-right tabular-nums";
 const tableColumns = {
-  gridTemplateColumns: "minmax(7.5rem,1fr) repeat(4,max-content) minmax(6rem,8rem)",
+  gridTemplateColumns:
+    "minmax(5rem,1fr) repeat(3,max-content) repeat(2,minmax(min-content,max-content)) minmax(5rem,8rem)",
 };
 
 type Option = { value: string; label: string };
@@ -227,7 +229,7 @@ function ItemRow({
       type="button"
       data-stats-side={index}
       className={sideRowClass(active)}
-      style={{ gridTemplateColumns: "minmax(0,1fr) 6.5rem 3.5rem" }}
+      style={{ gridTemplateColumns: "minmax(0,1fr) 6.5rem 4.5rem 3.5rem" }}
       onClick={onOpen}
     >
       <span className="min-w-0">
@@ -241,6 +243,7 @@ function ItemRow({
         </span>
       </span>
       <span className={num}>{formatDuration(item.durationMs)}</span>
+      <span className={num}>{formatTokenCount(item.tokens)}</span>
       <span className={`${num} text-[12px] text-muted`}>{date(item.endedAt)}</span>
     </button>
   );
@@ -268,7 +271,7 @@ function SidePane({
         <span>{agent ? `「${row.name}」の中` : `「${row.name}」の内訳`}</span>
         <span className="ml-2 text-[12px] font-normal text-muted">
           {row.count} {unit}、合計 {formatDuration(row.durationMs)}、最長{" "}
-          {formatDuration(row.maxMs)}
+          {formatDuration(row.maxMs)}、トークン {formatTokenCount(row.tokens)}
         </span>
       </h2>
       <div className="px-5">
@@ -727,6 +730,9 @@ export function StatsPage({
                 index === 0 ? (
                   <div key={line} className="flex flex-wrap items-baseline gap-x-3">
                     <p className="text-[22px] leading-9 font-bold tracking-tight">{line}</p>
+                    <span className="text-[13px] font-normal text-muted tabular-nums">
+                      トークン {formatTokenCount(data.total.tokens)}
+                    </span>
                     {state.kind === "reloading" ? (
                       <span className="text-[12px] text-doing">{loadingText}</span>
                     ) : null}
@@ -765,6 +771,7 @@ export function StatsPage({
                     <span>{agent ? "種類" : "分類"}</span>
                     <span className={num}>{agent ? "回数" : "件数"}</span>
                     <span className={num}>合計</span>
+                    <span className={num}>トークン</span>
                     <span className={num}>p50</span>
                     <span className={num}>p90</span>
                     <span>分布</span>
@@ -793,6 +800,7 @@ export function StatsPage({
                         </span>
                         <span className={num}>{value.count}</span>
                         <span className={num}>{formatDuration(value.durationMs)}</span>
+                        <span className={num}>{formatTokenCount(value.tokens)}</span>
                         <PercentileValue value={value.percentiles.p50} change={diffs.p50} />
                         <PercentileValue value={value.percentiles.p90} change={diffs.p90} />
                         <DistributionBar row={value} />

@@ -8,6 +8,7 @@ import {
   type StatsConversationInput,
   type StatsRecord,
 } from "./aggregate";
+import type { TokenUsage } from "./token-assignment";
 
 const day = 86_400_000;
 const to = 100 * day;
@@ -27,6 +28,7 @@ function conversation(over: Partial<StatsConversationInput> = {}): StatsConversa
       journal.filter((entry) => entry.phase === 1).map((entry) => [entry.toolUseId, entry.seq!]),
     ),
     classified: new Map(),
+    subagentUsage: new Map(),
     records: [],
     ...over,
     journal,
@@ -49,7 +51,14 @@ const record = (time: number, type: string, fields: Partial<StatsRecord> = {}): 
   requestId: null,
   agentToolUseId: null,
   backgroundAlive: null,
+  usage: null,
   ...fields,
+});
+const usage = (input: number, output = 0, cacheCreation = 0, cacheRead = 0): TokenUsage => ({
+  input,
+  output,
+  cacheCreation,
+  cacheRead,
 });
 
 describe("タスクの分類でまとめる統計", () => {
@@ -215,7 +224,7 @@ describe("タスクの分類でまとめる統計", () => {
     ]);
   });
 
-  it("行ごとに、時間の長い呼び出しと時間の長いタスクを、それぞれ時間の長い順に 10 件まで返す", () => {
+  it("行ごとに、時間の長い呼び出しと時間の長いタスクを、それぞれ時間の長い順に 10 件まで返し、行のトークンは 10 件に入らないタスクも含めた合計になる", () => {
     const ids = Array.from({ length: 12 }, (_, index) => index);
     const result = stats([
       conversation({
@@ -228,17 +237,22 @@ describe("タスクの分類でまとめる統計", () => {
               id: `t${index}`,
               title: `タスク${index}`,
               category: "implement",
-              status: "in_progress",
             })),
           ),
           ...ids.map((index) =>
-            plan(10 + index, at(10_000 + index * 100), [
+            plan(10 + index, at(100 * index), [
+              { op: "update", id: `t${index}`, status: "in_progress" },
+            ]),
+          ),
+          ...ids.map((index) =>
+            plan(30 + index, at(10_000 + index * 200), [
               { op: "update", id: `t${index}`, status: "completed" },
             ]),
           ),
         ],
         records: [
           record(at(0), "user_message"),
+          ...ids.map((index) => record(at(100 * index), "turn_end", { usage: usage(index + 1) })),
           ...ids.flatMap((index) => [
             record(at(100 * index), "tool_use", {
               toolUseId: `b${index}`,
@@ -253,7 +267,9 @@ describe("タスクの分類でまとめる統計", () => {
     const row = result.rows[0]!;
     expect({
       calls: row.calls.map(({ text, durationMs }) => [text, durationMs]),
-      items: row.items.map(({ title, durationMs }) => [title, durationMs]),
+      items: row.items.map(({ title, durationMs, tokens }) => [title, durationMs, tokens]),
+      rowTokens: row.tokens,
+      totalTokens: result.total.tokens,
     }).toEqual({
       calls: ids
         .toReversed()
@@ -262,7 +278,9 @@ describe("タスクの分類でまとめる統計", () => {
       items: ids
         .toReversed()
         .slice(0, 10)
-        .map((index) => [`タスク${index}`, 10_000 + index * 100]),
+        .map((index) => [`タスク${index}`, 10_000 + index * 100, index + 1]),
+      rowTokens: 78,
+      totalTokens: 78,
     });
   });
 
@@ -408,7 +426,14 @@ describe("サブエージェントの種類でまとめる統計", () => {
         conversation({
           journal: [
             plan(1, at(0), [
-              { op: "add", id: "commit", category: "excluded", status: "in_progress" },
+              { op: "add", id: "parent" },
+              {
+                op: "add",
+                id: "commit",
+                parent: "parent",
+                category: "excluded",
+                status: "in_progress",
+              },
             ]),
             plan(2, at(500), [{ op: "update", id: "commit", status: "completed" }]),
           ],
@@ -555,6 +580,395 @@ describe("パーセンタイル", () => {
       expect(percentiles(values)).toEqual(expected);
     },
   );
+});
+
+describe("トークンの数え方", () => {
+  it("タスクのトークンは、そのタスクの区間で終わった会話の番の usage と、区間の中で始まったサブエージェントの回の subagent_usage (行が無い回は subagent_ended.tokens) の 4 区分の合計になる", () => {
+    const journal = [
+      plan(1, at(0), [{ op: "add", id: "a", category: "read", status: "in_progress" }]),
+      plan(2, at(1000), [{ op: "update", id: "a", status: "completed" }]),
+    ];
+    const started = (time: number, taskId: string, launcher: string) =>
+      record(at(time), "subagent_started", {
+        taskId,
+        agentToolUseId: launcher,
+        background: false,
+      });
+    const start1 = started(200, "t1", "a1");
+    const start2 = started(600, "t2", "a2");
+    const start3 = started(700, "t3", "a3");
+    const result = stats([
+      conversation({
+        journal,
+        records: [
+          record(at(0), "turn_end", { usage: usage(5) }),
+          start1,
+          record(at(300), "turn_end", { usage: usage(1, 2, 3, 4) }),
+          start2,
+          record(at(650), "subagent_ended", {
+            taskId: "t2",
+            agentToolUseId: "a2",
+            usage: usage(2, 3, 4, 5),
+          }),
+          start3,
+          record(at(800), "subagent_ended", {
+            taskId: "t3",
+            agentToolUseId: "a3",
+            usage: usage(7, 7, 7, 7),
+          }),
+          record(at(1000), "turn_end", { usage: usage(0, 6) }),
+          record(at(1200), "subagent_ended", {
+            taskId: "t1",
+            agentToolUseId: "a1",
+            usage: usage(1, 1, 1, 1),
+          }),
+        ],
+        subagentUsage: new Map<number, TokenUsage[] | null>([
+          [start1.seq, [usage(10, 20, 30, 40), usage(1, 2, 3, 4)]],
+          [start3.seq, null],
+        ]),
+      }),
+    ]);
+    expect({
+      total: result.total.tokens,
+      row: result.rows[0]!.tokens,
+      item: result.rows[0]!.items[0]!.tokens,
+    }).toEqual({ total: 145, row: 145, item: 145 });
+  });
+
+  it("1 回の計画の呼び出しで同じ時刻に 2 つのタスクを進行中にしたときは、後に進行中にしたタスクにトークンを数える", () => {
+    const result = stats([
+      conversation({
+        journal: [
+          plan(1, at(1000), [
+            { op: "add", id: "a", title: "A", category: "read" },
+            { op: "add", id: "b", title: "B", category: "read" },
+            { op: "update", id: "b", status: "in_progress" },
+            { op: "update", id: "a", status: "in_progress" },
+          ]),
+          plan(2, at(2000), [
+            { op: "update", id: "a", status: "completed" },
+            { op: "update", id: "b", status: "completed" },
+          ]),
+        ],
+        records: [record(at(1500), "turn_end", { usage: usage(10) })],
+      }),
+    ]);
+    expect({
+      rows: result.rows.map(({ key, tokens }) => ({ key, tokens })),
+      items: result.rows.map(({ items }) => items.map(({ title, tokens }) => ({ title, tokens }))),
+      total: result.total.tokens,
+    }).toEqual({
+      rows: [{ key: "read", tokens: 10 }],
+      items: [
+        [
+          { title: "A", tokens: 10 },
+          { title: "B", tokens: 0 },
+        ],
+      ],
+      total: 10,
+    });
+  });
+
+  it("親タスクと子タスクの区間が重なるときは、子のタスクにトークンを数える", () => {
+    const result = stats([
+      conversation({
+        journal: [
+          plan(1, at(500), [{ op: "add", id: "p", category: "read" }]),
+          plan(2, at(1000), [
+            {
+              op: "add",
+              id: "c",
+              parent: "p",
+              title: "C",
+              category: "read",
+              status: "in_progress",
+            },
+          ]),
+          plan(3, at(2000), [{ op: "update", id: "c", status: "completed" }]),
+        ],
+        records: [record(at(1500), "turn_end", { usage: usage(10) })],
+      }),
+    ]);
+    expect({
+      rows: result.rows.map(({ key, tokens }) => ({ key, tokens })),
+      items: result.rows.map(({ items }) => items.map(({ title, tokens }) => ({ title, tokens }))),
+      total: result.total.tokens,
+    }).toEqual({
+      rows: [{ key: "read", tokens: 10 }],
+      items: [[{ title: "C", tokens: 10 }]],
+      total: 10,
+    });
+  });
+
+  it("同時に進行中のタスクが 2 つ以上あるときに終わった番のトークンは、初めて進行中になった時刻が最も遅いタスクに 1 回だけ数えられ、同じ時刻なら後に進行中にしたタスクに数えられる", () => {
+    const journal = [
+      plan(1, at(0), [{ op: "add", id: "a", title: "A", category: "read", status: "in_progress" }]),
+      plan(2, at(100), [
+        { op: "add", id: "b", title: "B", category: "read", status: "in_progress" },
+      ]),
+      plan(3, at(1000), [
+        { op: "update", id: "a", status: "completed" },
+        { op: "update", id: "b", status: "completed" },
+      ]),
+      plan(4, at(2000), [
+        { op: "add", id: "c", title: "C", category: "test", status: "in_progress" },
+        { op: "add", id: "d", title: "D", category: "test", status: "in_progress" },
+      ]),
+      plan(5, at(3000), [
+        { op: "update", id: "c", status: "completed" },
+        { op: "update", id: "d", status: "completed" },
+      ]),
+    ];
+    const result = stats([
+      conversation({
+        journal,
+        records: [
+          record(at(500), "turn_end", { usage: usage(1, 1, 1, 1) }),
+          record(at(2500), "turn_end", { usage: usage(10, 10, 10, 10) }),
+        ],
+      }),
+    ]);
+    expect({
+      rows: result.rows.map(({ key, tokens }) => ({ key, tokens })),
+      items: result.rows.map(({ items }) => items.map(({ title, tokens }) => ({ title, tokens }))),
+      total: result.total.tokens,
+    }).toEqual({
+      rows: [
+        { key: "test", tokens: 40 },
+        { key: "read", tokens: 4 },
+      ],
+      items: [
+        [
+          { title: "C", tokens: 0 },
+          { title: "D", tokens: 40 },
+        ],
+        [
+          { title: "A", tokens: 0 },
+          { title: "B", tokens: 4 },
+        ],
+      ],
+      total: 44,
+    });
+  });
+
+  it("タスクの外で終わった番のトークンは、どの行にも数えられない", () => {
+    const result = stats([
+      conversation({
+        journal: [
+          plan(1, at(100), [{ op: "add", id: "a", category: "read", status: "in_progress" }]),
+          plan(2, at(500), [{ op: "update", id: "a", status: "completed" }]),
+        ],
+        records: [
+          record(at(0), "turn_end", { usage: usage(100) }),
+          record(at(300), "turn_end", { usage: usage(7) }),
+          record(at(600), "turn_end", { usage: usage(200) }),
+        ],
+      }),
+    ]);
+    expect({ total: result.total.tokens, row: result.rows[0]!.tokens }).toEqual({
+      total: 7,
+      row: 7,
+    });
+  });
+
+  it.each([
+    {
+      name: "対象外の分類のタスク",
+      build: () => ({
+        journal: [
+          plan(1, at(0), [{ op: "add", id: "x", category: "excluded", status: "in_progress" }]),
+          plan(2, at(100), [{ op: "update", id: "x", status: "completed" }]),
+          plan(3, at(200), [{ op: "add", id: "ok", category: "read", status: "in_progress" }]),
+          plan(4, at(300), [{ op: "update", id: "ok", status: "completed" }]),
+        ],
+        records: [
+          record(at(50), "turn_end", { usage: usage(100) }),
+          record(at(250), "turn_end", { usage: usage(7) }),
+        ],
+      }),
+    },
+    {
+      name: "完了していないタスク",
+      build: () => ({
+        journal: [
+          plan(1, at(200), [{ op: "add", id: "ok", category: "read", status: "in_progress" }]),
+          plan(2, at(250), [{ op: "add", id: "x", category: "read", status: "in_progress" }]),
+          plan(3, at(1000), [{ op: "update", id: "ok", status: "completed" }]),
+        ],
+        records: [
+          record(at(210), "turn_end", { usage: usage(7) }),
+          record(at(280), "turn_end", { usage: usage(100) }),
+          record(at(500), "turn_end", { usage: usage(100) }),
+        ],
+      }),
+    },
+    {
+      name: "期間の外で終わったタスク",
+      build: () => ({
+        journal: [
+          plan(1, at(-2 * day), [{ op: "add", id: "x", category: "read", status: "in_progress" }]),
+          plan(2, at(-day), [{ op: "update", id: "x", status: "completed" }]),
+          plan(3, at(200), [{ op: "add", id: "ok", category: "read", status: "in_progress" }]),
+          plan(4, at(300), [{ op: "update", id: "ok", status: "completed" }]),
+        ],
+        records: [
+          record(at(-2 * day + 100), "turn_end", { usage: usage(100) }),
+          record(at(250), "turn_end", { usage: usage(7) }),
+        ],
+      }),
+    },
+    {
+      name: "分岐で引き継いだタスク",
+      build: () => ({
+        journal: [
+          {
+            ...plan(0, at(0), [{ op: "add", id: "x", category: "read", status: "in_progress" }], 0),
+            toolUseId: "parent-0",
+          },
+          plan(5, at(100), [{ op: "update", id: "x", status: "completed" }]),
+          plan(6, at(200), [{ op: "add", id: "ok", category: "read", status: "in_progress" }]),
+          plan(7, at(300), [{ op: "update", id: "ok", status: "completed" }]),
+        ],
+        records: [
+          record(at(50), "turn_end", { usage: usage(100) }),
+          record(at(250), "turn_end", { usage: usage(7) }),
+        ],
+      }),
+    },
+  ])("$name に割り当てた記録のトークンは、どの行にも数えられない", ({ build }) => {
+    const { journal, records } = build();
+    const result = stats([conversation({ journal, records })]);
+    expect({
+      rows: result.rows.map(({ key, tokens }) => ({ key, tokens })),
+      total: result.total.tokens,
+    }).toEqual({ rows: [{ key: "read", tokens: 7 }], total: 7 });
+  });
+
+  it("エージェントが dsh の会話の番とサブエージェントの回のトークンは、どの行にも数えられない", () => {
+    const journal = [
+      plan(1, at(0), [{ op: "add", id: "a", category: "read", status: "in_progress" }]),
+      plan(2, at(1000), [{ op: "update", id: "a", status: "completed" }]),
+    ];
+    const started = record(at(200), "subagent_started", {
+      taskId: "t1",
+      agentToolUseId: "a1",
+      background: false,
+      subagentType: "review-impl",
+    });
+    const inner = record(at(250), "tool_use", {
+      toolUseId: "c1",
+      name: "Bash",
+      input: { command: "vp test" },
+      parentToolUseId: "a1",
+    });
+    const innerResult = record(at(300), "tool_result", {
+      toolUseId: "c1",
+      parentToolUseId: "a1",
+    });
+    const ended = record(at(900), "subagent_ended", {
+      taskId: "t1",
+      agentToolUseId: "a1",
+      usage: usage(50),
+    });
+    const records = [
+      started,
+      inner,
+      innerResult,
+      record(at(500), "turn_end", { usage: usage(100) }),
+      ended,
+    ];
+    const categories = stats([
+      conversation({
+        agent: "dsh",
+        journal,
+        records,
+        subagentUsage: new Map([[started.seq, [usage(30)]]]),
+      }),
+    ]);
+    const agents = aggregateStats({
+      group: "agent",
+      from,
+      to,
+      conversations: [conversation({ agent: "dsh", journal, records })],
+    });
+    expect({
+      category: {
+        total: categories.total.tokens,
+        rows: categories.rows.map(({ tokens }) => tokens),
+      },
+      agent: {
+        total: agents.total.tokens,
+        rows: agents.rows.map(({ tokens }) => tokens),
+        items: agents.rows.map(({ items }) => items.map(({ tokens }) => tokens)),
+      },
+    }).toEqual({
+      category: { total: 0, rows: [0] },
+      agent: { total: 0, rows: [0], items: [[0]] },
+    });
+  });
+
+  it("まとめる単位をサブエージェントの種類にすると、行と回のトークンはその回の記録の合計になり、トークンの記録が無い回は 0 になる", () => {
+    const started = (time: number, taskId: string, launcher: string, description: string) =>
+      record(at(time), "subagent_started", {
+        taskId,
+        agentToolUseId: launcher,
+        background: false,
+        subagentType: "review-impl",
+        description,
+      });
+    const start1 = started(100, "t1", "a1", "A");
+    const start2 = started(300, "t2", "a2", "B");
+    const start3 = started(600, "t3", "a3", "C");
+    const result = aggregateStats({
+      group: "agent",
+      from,
+      to,
+      conversations: [
+        conversation({
+          records: [
+            start1,
+            record(at(200), "subagent_ended", {
+              taskId: "t1",
+              agentToolUseId: "a1",
+              usage: usage(1, 1, 1, 1),
+            }),
+            start2,
+            record(at(500), "subagent_ended", {
+              taskId: "t2",
+              agentToolUseId: "a2",
+              usage: usage(2, 2, 2, 2),
+            }),
+            start3,
+            record(at(1000), "subagent_ended", {
+              taskId: "t3",
+              agentToolUseId: "a3",
+              usage: null,
+            }),
+          ],
+          subagentUsage: new Map<number, TokenUsage[] | null>([
+            [start1.seq, [usage(10, 20, 30, 40), usage(1, 2, 3, 4)]],
+          ]),
+        }),
+      ],
+    });
+    const row = result.rows[0]!;
+    expect({
+      count: row.count,
+      tokens: row.tokens,
+      items: row.items.map(({ title, tokens }) => ({ title, tokens })),
+      total: result.total.tokens,
+    }).toEqual({
+      count: 3,
+      tokens: 118,
+      items: [
+        { title: "C", tokens: 0 },
+        { title: "B", tokens: 8 },
+        { title: "A", tokens: 110 },
+      ],
+      total: 118,
+    });
+  });
 });
 
 describe("呼び出しの文", () => {

@@ -11,6 +11,7 @@ function row(count: number, p50: number, p90: number, previous: StatsRow["previo
     name: "レビュー",
     count,
     durationMs: 1,
+    tokens: 0,
     percentiles: quartiles(p50, p90),
     previous,
     maxMs: p90,

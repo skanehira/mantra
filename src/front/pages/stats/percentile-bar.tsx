@@ -38,13 +38,17 @@ export function PercentileValue({
   change: PercentileDiff | null;
 }) {
   return (
-    <span className="text-right whitespace-nowrap tabular-nums">
-      {formatDuration(value)}
+    <span className="text-right tabular-nums">
+      <span className="whitespace-nowrap">{formatDuration(value)}</span>
       {change ? (
-        <span className={`text-[12px] ${change.tone === "done" ? "text-done" : "text-wait"}`}>
+        <>
           {" "}
-          {change.text}
-        </span>
+          <span
+            className={`whitespace-nowrap text-[12px] ${change.tone === "done" ? "text-done" : "text-wait"}`}
+          >
+            {change.text}
+          </span>
+        </>
       ) : null}
     </span>
   );
