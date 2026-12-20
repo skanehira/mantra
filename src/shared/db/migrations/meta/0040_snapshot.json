@@ -67,27 +67,18 @@
       "indexes": {
         "cli_session_imports_active": {
           "name": "cli_session_imports_active",
-          "columns": [
-            "project_id",
-            "agent",
-            "source_session_id"
-          ],
+          "columns": ["project_id", "agent", "source_session_id"],
           "isUnique": true,
           "where": "\"cli_session_imports\".\"state\" in ('preparing', 'forked', 'unknown', 'imported')"
         },
         "cli_session_imports_agent_fork": {
           "name": "cli_session_imports_agent_fork",
-          "columns": [
-            "agent",
-            "fork_session_id"
-          ],
+          "columns": ["agent", "fork_session_id"],
           "isUnique": false
         },
         "cli_session_imports_conversation": {
           "name": "cli_session_imports_conversation",
-          "columns": [
-            "conversation_id"
-          ],
+          "columns": ["conversation_id"],
           "isUnique": false
         }
       },
@@ -152,20 +143,14 @@
       "indexes": {
         "cli_session_workspaces_worktree": {
           "name": "cli_session_workspaces_worktree",
-          "columns": [
-            "worktree_id"
-          ],
+          "columns": ["worktree_id"],
           "isUnique": true
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "cli_session_workspaces_project_id_agent_source_session_id_pk": {
-          "columns": [
-            "project_id",
-            "agent",
-            "source_session_id"
-          ],
+          "columns": ["project_id", "agent", "source_session_id"],
           "name": "cli_session_workspaces_project_id_agent_source_session_id_pk"
         }
       },
@@ -263,9 +248,7 @@
       "indexes": {
         "completion_usage_created_at_index": {
           "name": "completion_usage_created_at_index",
-          "columns": [
-            "created_at"
-          ],
+          "columns": ["created_at"],
           "isUnique": false
         }
       },
@@ -274,12 +257,8 @@
           "name": "completion_usage_conversation_id_conversations_id_fk",
           "tableFrom": "completion_usage",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -358,16 +337,12 @@
       "indexes": {
         "conversation_creations_worktree_id_unique": {
           "name": "conversation_creations_worktree_id_unique",
-          "columns": [
-            "worktree_id"
-          ],
+          "columns": ["worktree_id"],
           "isUnique": true
         },
         "conversation_creations_target_id_unique": {
           "name": "conversation_creations_target_id_unique",
-          "columns": [
-            "target_id"
-          ],
+          "columns": ["target_id"],
           "isUnique": true
         }
       },
@@ -376,22 +351,15 @@
           "name": "conversation_creations_source_id_conversations_id_fk",
           "tableFrom": "conversation_creations",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "conversation_creations_source_id_title_pk": {
-          "columns": [
-            "source_id",
-            "title"
-          ],
+          "columns": ["source_id", "title"],
           "name": "conversation_creations_source_id_title_pk"
         }
       },
@@ -447,30 +415,18 @@
       "indexes": {
         "conversation_events_conversation_id_type_seq_index": {
           "name": "conversation_events_conversation_id_type_seq_index",
-          "columns": [
-            "conversation_id",
-            "type",
-            "seq"
-          ],
+          "columns": ["conversation_id", "type", "seq"],
           "isUnique": false
         },
         "conversation_events_conversation_id_type_tool_use_id_seq_index": {
           "name": "conversation_events_conversation_id_type_tool_use_id_seq_index",
-          "columns": [
-            "conversation_id",
-            "type",
-            "json_extract(payload, '$.tool_use_id')",
-            "seq"
-          ],
+          "columns": ["conversation_id", "type", "json_extract(payload, '$.tool_use_id')", "seq"],
           "isUnique": false,
           "where": "(\"conversation_events\".\"type\" = 'tool_use' OR \"conversation_events\".\"type\" = 'tool_result') AND json_valid(\"conversation_events\".\"payload\")"
         },
         "conversation_events_conversation_id_sdk_uuid_unique": {
           "name": "conversation_events_conversation_id_sdk_uuid_unique",
-          "columns": [
-            "conversation_id",
-            "sdk_uuid"
-          ],
+          "columns": ["conversation_id", "sdk_uuid"],
           "isUnique": true,
           "where": "\"conversation_events\".\"sdk_uuid\" is not null"
         }
@@ -480,22 +436,15 @@
           "name": "conversation_events_conversation_id_conversations_id_fk",
           "tableFrom": "conversation_events",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "conversation_events_conversation_id_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "seq"
-          ],
+          "columns": ["conversation_id", "seq"],
           "name": "conversation_events_conversation_id_seq_pk"
         }
       },
@@ -611,9 +560,7 @@
       "indexes": {
         "conversation_pull_requests_state_index": {
           "name": "conversation_pull_requests_state_index",
-          "columns": [
-            "state"
-          ],
+          "columns": ["state"],
           "isUnique": false
         }
       },
@@ -622,22 +569,15 @@
           "name": "conversation_pull_requests_conversation_id_conversations_id_fk",
           "tableFrom": "conversation_pull_requests",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "conversation_pull_requests_conversation_id_url_pk": {
-          "columns": [
-            "conversation_id",
-            "url"
-          ],
+          "columns": ["conversation_id", "url"],
           "name": "conversation_pull_requests_conversation_id_url_pk"
         }
       },
@@ -689,22 +629,15 @@
           "name": "conversation_stage_events_conversation_id_conversations_id_fk",
           "tableFrom": "conversation_stage_events",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "conversation_stage_events_conversation_id_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "seq"
-          ],
+          "columns": ["conversation_id", "seq"],
           "name": "conversation_stage_events_conversation_id_seq_pk"
         }
       },
@@ -934,17 +867,12 @@
       "indexes": {
         "conversations_project_id_closed_at_index": {
           "name": "conversations_project_id_closed_at_index",
-          "columns": [
-            "project_id",
-            "closed_at"
-          ],
+          "columns": ["project_id", "closed_at"],
           "isUnique": false
         },
         "conversations_parent_conversation_id_index": {
           "name": "conversations_parent_conversation_id_index",
-          "columns": [
-            "parent_conversation_id"
-          ],
+          "columns": ["parent_conversation_id"],
           "isUnique": false
         }
       },
@@ -1030,16 +958,12 @@
       "indexes": {
         "design_completions_worktree_id_unique": {
           "name": "design_completions_worktree_id_unique",
-          "columns": [
-            "worktree_id"
-          ],
+          "columns": ["worktree_id"],
           "isUnique": true
         },
         "design_completions_target_id_unique": {
           "name": "design_completions_target_id_unique",
-          "columns": [
-            "target_id"
-          ],
+          "columns": ["target_id"],
           "isUnique": true
         }
       },
@@ -1048,22 +972,15 @@
           "name": "design_completions_source_id_conversations_id_fk",
           "tableFrom": "design_completions",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "design_completions_source_id_approval_seq_pk": {
-          "columns": [
-            "source_id",
-            "approval_seq"
-          ],
+          "columns": ["source_id", "approval_seq"],
           "name": "design_completions_source_id_approval_seq_pk"
         }
       },
@@ -1123,12 +1040,8 @@
           "name": "drafts_conversation_id_conversations_id_fk",
           "tableFrom": "drafts",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1260,9 +1173,7 @@
       "indexes": {
         "improvement_comments_item": {
           "name": "improvement_comments_item",
-          "columns": [
-            "item_id"
-          ],
+          "columns": ["item_id"],
           "isUnique": false
         }
       },
@@ -1271,12 +1182,8 @@
           "name": "improvement_comments_item_id_improvement_items_id_fk",
           "tableFrom": "improvement_comments",
           "tableTo": "improvement_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["item_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1341,9 +1248,7 @@
       "indexes": {
         "improvement_failure_messages_thread": {
           "name": "improvement_failure_messages_thread",
-          "columns": [
-            "thread_id"
-          ],
+          "columns": ["thread_id"],
           "isUnique": false
         }
       },
@@ -1430,9 +1335,7 @@
       "indexes": {
         "improvement_items_improvement": {
           "name": "improvement_items_improvement",
-          "columns": [
-            "improvement_id"
-          ],
+          "columns": ["improvement_id"],
           "isUnique": false
         }
       },
@@ -1441,12 +1344,8 @@
           "name": "improvement_items_improvement_id_improvements_id_fk",
           "tableFrom": "improvement_items",
           "tableTo": "improvements",
-          "columnsFrom": [
-            "improvement_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["improvement_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1476,9 +1375,7 @@
       "indexes": {
         "improvement_lessons_lesson": {
           "name": "improvement_lessons_lesson",
-          "columns": [
-            "lesson_id"
-          ],
+          "columns": ["lesson_id"],
           "isUnique": false
         }
       },
@@ -1487,12 +1384,8 @@
           "name": "improvement_lessons_improvement_id_improvements_id_fk",
           "tableFrom": "improvement_lessons",
           "tableTo": "improvements",
-          "columnsFrom": [
-            "improvement_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["improvement_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1500,22 +1393,15 @@
           "name": "improvement_lessons_lesson_id_lessons_id_fk",
           "tableFrom": "improvement_lessons",
           "tableTo": "lessons",
-          "columnsFrom": [
-            "lesson_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["lesson_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "improvement_lessons_improvement_id_lesson_id_pk": {
-          "columns": [
-            "improvement_id",
-            "lesson_id"
-          ],
+          "columns": ["improvement_id", "lesson_id"],
           "name": "improvement_lessons_improvement_id_lesson_id_pk"
         }
       },
@@ -1663,10 +1549,7 @@
       "indexes": {
         "improvements_state_created": {
           "name": "improvements_state_created",
-          "columns": [
-            "state",
-            "created_at"
-          ],
+          "columns": ["state", "created_at"],
           "isUnique": false
         }
       },
@@ -1843,18 +1726,12 @@
       "indexes": {
         "lesson_candidates_lesson_occurred": {
           "name": "lesson_candidates_lesson_occurred",
-          "columns": [
-            "lesson_id",
-            "occurred_at"
-          ],
+          "columns": ["lesson_id", "occurred_at"],
           "isUnique": false
         },
         "lesson_candidates_pending": {
           "name": "lesson_candidates_pending",
-          "columns": [
-            "kind",
-            "created_at"
-          ],
+          "columns": ["kind", "created_at"],
           "isUnique": false,
           "where": "\"lesson_candidates\".\"lesson_id\" IS NULL AND \"lesson_candidates\".\"discard_reason\" IS NULL"
         }
@@ -1958,12 +1835,8 @@
           "name": "lesson_failures_conversation_id_conversations_id_fk",
           "tableFrom": "lesson_failures",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2003,12 +1876,8 @@
           "name": "lesson_scans_conversation_id_conversations_id_fk",
           "tableFrom": "lesson_scans",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2130,9 +1999,7 @@
       "indexes": {
         "lessons_kind_index": {
           "name": "lessons_kind_index",
-          "columns": [
-            "kind"
-          ],
+          "columns": ["kind"],
           "isUnique": false
         }
       },
@@ -2204,19 +2071,12 @@
       "indexes": {
         "notifications_target_kind_target_id_created_at_index": {
           "name": "notifications_target_kind_target_id_created_at_index",
-          "columns": [
-            "target_kind",
-            "target_id",
-            "created_at"
-          ],
+          "columns": ["target_kind", "target_id", "created_at"],
           "isUnique": false
         },
         "notifications_undismissed_created_at_id_index": {
           "name": "notifications_undismissed_created_at_id_index",
-          "columns": [
-            "created_at",
-            "id"
-          ],
+          "columns": ["created_at", "id"],
           "isUnique": false,
           "where": "\"notifications\".\"dismissed_at\" is null"
         }
@@ -2272,22 +2132,15 @@
           "name": "pending_answers_conversation_id_conversations_id_fk",
           "tableFrom": "pending_answers",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "pending_answers_conversation_id_question_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "question_seq"
-          ],
+          "columns": ["conversation_id", "question_seq"],
           "name": "pending_answers_conversation_id_question_seq_pk"
         }
       },
@@ -2387,9 +2240,7 @@
       "indexes": {
         "projects_path_unique": {
           "name": "projects_path_unique",
-          "columns": [
-            "path"
-          ],
+          "columns": ["path"],
           "isUnique": true
         }
       },
@@ -2498,10 +2349,7 @@
       "indexes": {
         "questions_conversation_id_seq_index": {
           "name": "questions_conversation_id_seq_index",
-          "columns": [
-            "conversation_id",
-            "seq"
-          ],
+          "columns": ["conversation_id", "seq"],
           "isUnique": false
         }
       },
@@ -2510,12 +2358,8 @@
           "name": "questions_conversation_id_conversations_id_fk",
           "tableFrom": "questions",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2609,10 +2453,7 @@
       "indexes": {
         "queued_instructions_conversation_id_position_index": {
           "name": "queued_instructions_conversation_id_position_index",
-          "columns": [
-            "conversation_id",
-            "position"
-          ],
+          "columns": ["conversation_id", "position"],
           "isUnique": false
         }
       },
@@ -2621,12 +2462,8 @@
           "name": "queued_instructions_conversation_id_conversations_id_fk",
           "tableFrom": "queued_instructions",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2737,10 +2574,7 @@
       "indexes": {
         "stock_items_conversation_id_state_index": {
           "name": "stock_items_conversation_id_state_index",
-          "columns": [
-            "conversation_id",
-            "state"
-          ],
+          "columns": ["conversation_id", "state"],
           "isUnique": false
         }
       },
@@ -2749,12 +2583,8 @@
           "name": "stock_items_conversation_id_conversations_id_fk",
           "tableFrom": "stock_items",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2829,22 +2659,15 @@
           "name": "subagent_usage_conversation_id_conversations_id_fk",
           "tableFrom": "subagent_usage",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "subagent_usage_conversation_id_start_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "start_seq"
-          ],
+          "columns": ["conversation_id", "start_seq"],
           "name": "subagent_usage_conversation_id_start_seq_pk"
         }
       },
@@ -2904,22 +2727,15 @@
           "name": "task_categories_conversation_id_conversations_id_fk",
           "tableFrom": "task_categories",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "task_categories_conversation_id_task_id_pk": {
-          "columns": [
-            "conversation_id",
-            "task_id"
-          ],
+          "columns": ["conversation_id", "task_id"],
           "name": "task_categories_conversation_id_task_id_pk"
         }
       },
@@ -2985,23 +2801,15 @@
           "name": "timeline_entries_conversation_id_conversations_id_fk",
           "tableFrom": "timeline_entries",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "timeline_entries_conversation_id_phase_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "phase",
-            "seq"
-          ],
+          "columns": ["conversation_id", "phase", "seq"],
           "name": "timeline_entries_conversation_id_phase_seq_pk"
         }
       },
@@ -3046,12 +2854,8 @@
           "name": "timeline_imports_conversation_id_conversations_id_fk",
           "tableFrom": "timeline_imports",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3105,22 +2909,15 @@
           "name": "timeline_reports_conversation_id_conversations_id_fk",
           "tableFrom": "timeline_reports",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "timeline_reports_conversation_id_through_seq_pk": {
-          "columns": [
-            "conversation_id",
-            "through_seq"
-          ],
+          "columns": ["conversation_id", "through_seq"],
           "name": "timeline_reports_conversation_id_through_seq_pk"
         }
       },
@@ -3165,12 +2962,8 @@
           "name": "timeline_summaries_conversation_id_conversations_id_fk",
           "tableFrom": "timeline_summaries",
           "tableTo": "conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3207,9 +3000,7 @@
       "indexes": {
         "workspaces_name_unique": {
           "name": "workspaces_name_unique",
-          "columns": [
-            "name"
-          ],
+          "columns": ["name"],
           "isUnique": true
         }
       },
@@ -3283,18 +3074,12 @@
       "indexes": {
         "worktrees_project_id_path_index": {
           "name": "worktrees_project_id_path_index",
-          "columns": [
-            "project_id",
-            "path"
-          ],
+          "columns": ["project_id", "path"],
           "isUnique": false
         },
         "worktrees_project_id_path_unique": {
           "name": "worktrees_project_id_path_unique",
-          "columns": [
-            "project_id",
-            "path"
-          ],
+          "columns": ["project_id", "path"],
           "isUnique": true,
           "where": "\"worktrees\".\"removed_at\" is null"
         }
