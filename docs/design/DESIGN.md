@@ -405,7 +405,7 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する。`:id` が `all` なら登録中かを確認する | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
 | GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いている通常のターミナル | `features/inbox.md` |
-| GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・閉じていない会話 | `features/switcher.md` |
+| GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧のセクションに入る閉じていない会話 | `features/switcher.md` |
 | POST | `/api/push/subscriptions` | 通知の購読の登録 | `features/inbox.md` |
 | DELETE | `/api/push/subscriptions/:id` | 通知の購読の解除 | `features/inbox.md` |
 | GET | `/api/notifications` | 消していない通知の一覧 | `features/notices.md` |

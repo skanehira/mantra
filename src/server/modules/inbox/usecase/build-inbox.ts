@@ -9,7 +9,12 @@ import {
   type InboxCard,
   type InboxResponse,
 } from "../../../../shared/inbox/schema";
-import type { InboxDependencies, InboxProject, InboxSnapshot } from "../domain/ports";
+import type {
+  InboxConversation,
+  InboxDependencies,
+  InboxProject,
+  InboxSnapshot,
+} from "../domain/ports";
 import { projectRelations } from "../domain/project-relations";
 import { evaluateConversation } from "./refresh-row";
 
@@ -32,6 +37,18 @@ export function projectCards(project: InboxProject, deps: InboxDependencies): Pl
         },
       ];
     });
+}
+
+export function sectionedConversations(
+  project: InboxProject,
+  cards: readonly PlacedCard[],
+): InboxConversation[] {
+  const sectioned = new Set(
+    cards.filter(({ card }) => card.section !== null).map(({ conversationId }) => conversationId),
+  );
+  return project.conversations.filter(
+    (c) => c.kind === "chat" && c.closedAt === null && sectioned.has(c.id),
+  );
 }
 
 export async function buildInbox(

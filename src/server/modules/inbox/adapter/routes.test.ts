@@ -36,6 +36,28 @@ describe("一覧のHTTP APIとSQLite", () => {
     expect(boardOf(board).done?.map(({ id }) => id)).toContain("closed");
   });
 
+  it("一覧のセクションに入らない完了や設計完了の会話はツリーのプロジェクトの一覧に出さない", async () => {
+    f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
+    f.conversation("design-done", {
+      stage: "design_completed",
+      stageChangedAt: 30,
+      runState: "idle",
+    });
+    f.conversation("done-question", {
+      stage: "done",
+      stageChangedAt: 30,
+      runState: "waiting_answer",
+    });
+    f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
+    f.conversation("open", { stage: "implement", stageChangedAt: 30, runState: "working" });
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect(tree.projects[0]!.conversations.map(({ id }) => id)).toEqual([
+      "done-question",
+      "done-working",
+      "open",
+    ]);
+  });
+
   it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 6 つのカラムに分けて返す", async () => {
     f.conversation("c", { lastSeq: 2, lastReadSeq: 1 });
     f.event("c", 1, "assistant_text", { text: "応答\n二行目" });
