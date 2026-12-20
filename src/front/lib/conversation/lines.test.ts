@@ -491,25 +491,28 @@ it.each([
   ]);
 });
 
-describe("設計を受けてアプリが送った最初の指示", () => {
-  it("「mantra」の札の下に全文をそのまま並べ、Markdown として整えない", () => {
-    const lines = eventLines(
-      event(1, {
-        type: "user_message",
-        payload: {
-          text: "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build",
-          images: [],
-          origin: "implementation",
-        },
-      }),
-      "c1",
-      "/project",
-    );
-    expect(lines).toEqual([
-      { kind: "speaker", text: "mantra", seq: 1 },
-      { kind: "text", text: "予約の取消期限を実装してください。", seq: 1, seqLine: 0 },
-      { kind: "text", text: "設計書　docs/design/booking.md", seq: 1, seqLine: 1 },
-      { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2 },
-    ]);
-  });
+describe("アプリが送った最初の指示", () => {
+  it.each([["AI が作った会話", "delegation"]] as const)(
+    "%s の最初の指示は「mantra」の札の下に全文をそのまま並べ、Markdown として整えない",
+    (_name, origin) => {
+      const lines = eventLines(
+        event(1, {
+          type: "user_message",
+          payload: {
+            text: "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build",
+            images: [],
+            origin,
+          },
+        }),
+        "c1",
+        "/project",
+      );
+      expect(lines).toEqual([
+        { kind: "speaker", text: "mantra", seq: 1 },
+        { kind: "text", text: "予約の取消期限を実装してください。", seq: 1, seqLine: 0 },
+        { kind: "text", text: "設計書　docs/design/booking.md", seq: 1, seqLine: 1 },
+        { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2 },
+      ]);
+    },
+  );
 });

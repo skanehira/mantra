@@ -202,6 +202,33 @@ export const designCompletions = sqliteTable(
   ],
 );
 
+export const conversationCreations = sqliteTable(
+  "conversation_creations",
+  {
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    requestHash: text("request_hash").notNull(),
+    baseCommit: text("base_commit"),
+    worktreeId: text("worktree_id"),
+    creation: text("creation", { mode: "json" }).$type<{
+      directory: string;
+      startCommit: string;
+      lockReason?: string;
+      checkout?: string;
+    }>(),
+    targetId: text("target_id"),
+    sourceSeq: integer("source_seq"),
+    completedAt: integer("completed_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sourceId, table.title] }),
+    uniqueIndex("conversation_creations_worktree_id_unique").on(table.worktreeId),
+    uniqueIndex("conversation_creations_target_id_unique").on(table.targetId),
+  ],
+);
+
 export const cliSessionImports = sqliteTable(
   "cli_session_imports",
   {

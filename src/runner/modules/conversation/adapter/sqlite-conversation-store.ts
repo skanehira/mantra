@@ -1134,7 +1134,7 @@ export class SqliteConversationStore implements ConversationStore {
         `SELECT e.seq AS seq, json_extract(e.payload, '$.text') AS text
          FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
          WHERE e.conversation_id = ? AND c.kind = 'chat' AND e.type = 'user_message'
-           AND json_extract(e.payload, '$.origin') = 'implementation'
+           AND json_extract(e.payload, '$.origin') IN ('implementation', 'delegation')
          ORDER BY e.seq LIMIT 1`,
       )
       .get(id) as { seq: number; text: string | null } | undefined;
@@ -1179,7 +1179,15 @@ export class SqliteConversationStore implements ConversationStore {
            AND partner.id <> ?`,
       )
       .all(id, id, id, id, id, id) as { id: string }[];
-    return rows.map((row) => row.id);
+    const created = this.sqlite
+      .prepare(
+        `SELECT DISTINCT cc.source_id AS id
+         FROM conversation_creations cc
+         JOIN conversations partner ON partner.id = cc.source_id
+         WHERE cc.target_id = ? AND cc.source_id <> ?`,
+      )
+      .all(id, id) as { id: string }[];
+    return [...new Set([...rows, ...created].map((row) => row.id))];
   }
   replaceTitle(id: string, from: string, to: string): boolean {
     return (
@@ -1314,7 +1322,10 @@ export class SqliteConversationStore implements ConversationStore {
           : now,
         id,
       );
-    if (event.type === "user_message" && event.payload.origin !== "flow")
+    if (
+      event.type === "user_message" &&
+      ["developer", "stock", "queued", "interrupt", "answer_text"].includes(event.payload.origin)
+    )
       this.sqlite
         .prepare(
           `UPDATE conversations SET title=? WHERE id=? AND kind='chat' AND (title IS NULL OR title='新しい会話') AND title_edited_at IS NULL AND ${firstUserMessage}`,

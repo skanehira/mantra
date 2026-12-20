@@ -26,6 +26,8 @@ import { implementationInstructions } from "./modules/conversation/domain/implem
 import { registerImplementationTool } from "./modules/conversation/adapter/implementation-tool";
 import { createImplementationStore } from "./modules/conversation/adapter/implementation-store";
 import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
+import { registerCreateConversationTool } from "./modules/conversation/adapter/create-conversation-tool";
+import { createConversationCreationStore } from "./modules/conversation/adapter/conversation-creation-store";
 import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
 import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
 import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
@@ -541,10 +543,10 @@ export async function startRunnerApp(options: {
       changed: (id) => runtime.partsChanged(id, ["stage"]),
     });
     const implementationStore = createImplementationStore(database.sqlite);
-    registerImplementationTool(runtime.tools, {
+    const implementationGit = git.implementation ?? createImplementationGit(createGitCli());
+    const worktreeDeps = {
       runtime,
-      store: implementationStore,
-      git: git.implementation ?? createImplementationGit(createGitCli()),
+      git: implementationGit,
       activity: restoringActivity,
       now: () => clock.now(),
       id: ulid,
@@ -554,7 +556,12 @@ export async function startRunnerApp(options: {
       withDirectory: withWorktreeDirectory,
       removeEmptyDirectory: removeEmptyOwnedWorktreeDirectory,
       checkoutIdentity,
-      isActiveExecution: (id) => runtime.activeTurnSeq(id) !== undefined,
+      isActiveExecution: (id: string) => runtime.activeTurnSeq(id) !== undefined,
+    };
+    registerImplementationTool(runtime.tools, { ...worktreeDeps, store: implementationStore });
+    registerCreateConversationTool(runtime.tools, {
+      ...worktreeDeps,
+      store: createConversationCreationStore(database.sqlite),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
     registerAskTool(runtime.tools);

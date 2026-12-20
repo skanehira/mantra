@@ -381,6 +381,22 @@ export function createConversationRepository(sqlite: Database.Database): Convers
               title: row.title,
               anchorSeq: first.seq!,
             }));
+      const asCreated = (
+        sqlite
+          .prepare(
+            `SELECT target.id AS id, COALESCE(target.title, '') AS title, cc.source_seq AS anchorSeq
+             FROM conversation_creations cc JOIN conversations target ON target.id = cc.target_id
+             WHERE cc.source_id = ? AND cc.target_id IS NOT NULL AND cc.source_seq IS NOT NULL
+               AND cc.completed_at IS NOT NULL AND target.project_id = ?
+             ORDER BY cc.source_seq, cc.completed_at, cc.rowid`,
+          )
+          .all(id, source.projectId) as { id: string; title: string; anchorSeq: number }[]
+      ).map((row) => ({
+        direction: "created" as const,
+        id: row.id,
+        title: row.title,
+        anchorSeq: row.anchorSeq,
+      }));
       return [
         ...asDesign.map((row) => ({
           direction: "implementation" as const,
@@ -389,7 +405,8 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           anchorSeq: row.anchorSeq,
         })),
         ...asImplementation,
-      ].sort((a, b) => a.anchorSeq - b.anchorSeq || a.id.localeCompare(b.id));
+        ...asCreated,
+      ].sort((a, b) => a.anchorSeq - b.anchorSeq);
     },
     saveConversationStage: (id, stage, at) => {
       sqlite

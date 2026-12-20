@@ -5,7 +5,12 @@ import type { Event } from "./types";
 export const relatedLinkPrefix = "related:";
 
 export function relatedLinkText(link: RelatedConversation): string {
-  const prefix = link.direction === "implementation" ? "実装の会話へ" : "設計の会話へ";
+  const prefix =
+    link.direction === "implementation"
+      ? "実装の会話へ"
+      : link.direction === "created"
+        ? "作った会話へ"
+        : "設計の会話へ";
   return `${prefix}　${link.title || "(題名なし)"}`;
 }
 
@@ -30,7 +35,7 @@ export function relatedTargets(
 ): Map<number, LineInfo[]> {
   const targets = new Map<number, LineInfo[]>();
   if (related.length === 0) return targets;
-  const sorted = [...related].sort((a, b) => a.anchorSeq - b.anchorSeq || a.id.localeCompare(b.id));
+  const sorted = [...related].sort((a, b) => a.anchorSeq - b.anchorSeq);
   for (const link of sorted) {
     let target: number;
     if (link.direction === "design") {

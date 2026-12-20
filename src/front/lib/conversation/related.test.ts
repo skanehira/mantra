@@ -16,6 +16,9 @@ const event = (seq: number, type: Event["type"]): Event =>
 describe("設計と実装の会話のリンク", () => {
   it("空の題名は「(題名なし)」と書く", () => {
     expect(relatedLinkText(link({ title: "" }))).toBe("実装の会話へ　(題名なし)");
+    expect(relatedLinkText(link({ direction: "created", title: "" }))).toBe(
+      "作った会話へ　(題名なし)",
+    );
   });
 
   it("リンクの URL は会話 ID を符号化して組み立てる", () => {
@@ -43,6 +46,27 @@ describe("設計と実装の会話のリンク", () => {
     expect(designSide.get(4)?.map((line) => line.text)).toEqual([
       "実装の会話へ　実装 2",
       "実装の会話へ　実装 · 予約の取消期限",
+    ]);
+  });
+
+  it("AI が作った会話へのリンクは AI が作った番の末尾に作った順で並べる", () => {
+    const events = [
+      event(1, "user_message"),
+      event(2, "tool_use"),
+      event(3, "tool_use"),
+      event(4, "turn_end"),
+    ];
+    const targets = relatedTargets(
+      [
+        link({ direction: "created", id: "b", title: "#12", anchorSeq: 2 }),
+        link({ direction: "created", id: "a", title: "#13", anchorSeq: 3 }),
+      ],
+      events,
+    );
+    expect([...targets.keys()]).toEqual([4]);
+    expect(targets.get(4)?.map((line) => line.text)).toEqual([
+      "作った会話へ　#12",
+      "作った会話へ　#13",
     ]);
   });
 

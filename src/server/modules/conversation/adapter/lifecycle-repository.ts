@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
+  conversationCreations,
   conversations,
   designCompletions,
   notifications,
@@ -174,6 +175,17 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       const candidates = new Set<string>();
       for (const row of rows) {
         if (row.targetId !== null && ids.includes(row.sourceId)) candidates.add(row.targetId);
+        if (row.targetId !== null && ids.includes(row.targetId)) candidates.add(row.sourceId);
+      }
+      const createdRows = db
+        .select({
+          sourceId: conversationCreations.sourceId,
+          targetId: conversationCreations.targetId,
+        })
+        .from(conversationCreations)
+        .where(inArray(conversationCreations.targetId, ids))
+        .all();
+      for (const row of createdRows) {
         if (row.targetId !== null && ids.includes(row.targetId)) candidates.add(row.sourceId);
       }
       for (const id of ids) candidates.delete(id);

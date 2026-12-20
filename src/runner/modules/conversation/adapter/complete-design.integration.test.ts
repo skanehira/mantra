@@ -1,7 +1,7 @@
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { err, ok } from "neverthrow";
+import { err } from "neverthrow";
 import { startRunnerApp } from "../../../app";
 import { ScriptedAgent } from "./scripted-agent";
 import { FakeGit } from "../../../../test/fake-git";
@@ -11,10 +11,7 @@ import {
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
-import { createWorktreeGit } from "../../../../server/modules/workspace/adapter/git-cli";
-import { ScriptedGit } from "../../../../test/scripted-git";
-import { worktreeGitDirectory } from "../../../../shared/workspace/git-registration";
-import type { ImplementationGit, ImplementationGitTree } from "../usecase/start-implementation";
+import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
 
@@ -22,63 +19,6 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-
-type AddHook = (path: string, branch: string, start: string) => void | Promise<void>;
-
-function fakeImplementationGit(
-  fake: FakeGit,
-  projectPath: string,
-  onAdd?: AddHook,
-): ImplementationGit {
-  const port = fake.worktreePort();
-  const inspection = createWorktreeGit(new ScriptedGit([]));
-  return {
-    list: (cwd) => port.list(cwd),
-    exists: (path) => port.exists(path),
-    branchExists: (cwd, branch) => port.branchExists(cwd, branch),
-    exclude: (cwd) => port.exclude(cwd),
-    fetch: (cwd, branch) => port.fetch(cwd, branch),
-    add: async (cwd, path, branch, start, lockReason) => {
-      const result = await port.add(cwd, path, branch, start);
-      if (result.isOk()) {
-        const admin = worktreeGitDirectory(path);
-        if (admin) {
-          writeFileSync(join(admin, "locked"), `${lockReason}\n`);
-          writeFileSync(join(admin, "index"), "");
-        }
-        await onAdd?.(path, branch, start);
-      }
-      return result;
-    },
-    remove: (cwd, path) => port.remove(cwd, path),
-    deleteBranch: async (cwd, branch, tip) => {
-      const result = await port.deleteBranch(cwd, branch, tip);
-      return result.isErr() ? err(result.error) : ok(undefined);
-    },
-    status: async (project, tree: ImplementationGitTree) => {
-      const result = await port.status(project, tree, []);
-      return result.isErr()
-        ? err(result.error)
-        : ok({ uncommittedCount: result.value.uncommittedCount });
-    },
-    resolveCommit: async (cwd, ref) => {
-      let sha: string | null = null;
-      if (ref === "HEAD") sha = fake.head(cwd);
-      else if (ref.startsWith("refs/heads/")) sha = fake.branchHead(projectPath, ref.slice(11));
-      else if (ref.startsWith("refs/remotes/origin/")) sha = null;
-      else if (fake.commits.has(ref)) sha = ref;
-      else sha = fake.branchHead(projectPath, ref);
-      return ok(sha);
-    },
-    isAncestor: async (_cwd, ancestor, descendant) => ok(fake.ancestors(descendant).has(ancestor)),
-    regularFileAt: async (_cwd, rev, path) => ok(fake.fileAt(projectPath, rev, path) !== null),
-    readFileAt: async (_cwd, rev, path) => ok(fake.fileAt(projectPath, rev, path)),
-    worktreeCreationComplete: (path, identity, reason) =>
-      inspection.worktreeCreationComplete(path, identity, reason),
-    releaseCreationLock: (path, identity, reason) =>
-      inspection.releaseCreationLock(path, identity, reason),
-  };
-}
 
 async function setup(options: { onAdd?: AddHook } = {}) {
   const home = createTempHome();
@@ -1103,5 +1043,27 @@ describe("設計の完了の承認の根拠", () => {
     });
     expect(result.isError).toBe(true);
     expect(result.text).toContain("承認した発言を確認できませんでした");
+  });
+
+  it("AI が作った会話の最初の指示は承認の根拠にしない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    const seq = f.appendEvent(designId, {
+      type: "user_message",
+      payload: {
+        text: "設計を承認します。実装スキルは api-build を使ってください。",
+        images: [],
+        origin: "delegation",
+      },
+    });
+    const result = await f.complete(designId, {
+      approval_seq: seq,
+      skill_source: { path: "AGENTS.md" },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("承認した発言を確認できませんでした");
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
+    ).toEqual({ count: 0 });
   });
 });
