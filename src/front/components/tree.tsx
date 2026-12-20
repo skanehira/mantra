@@ -7,6 +7,7 @@ import { formatElapsed } from "../../shared/inbox/elapsed";
 import { controls, focusKey, moveFocus, useFocusWindow } from "../buffer/focus-keys";
 import { highlighted } from "../items/highlighted";
 import { treeContents, treeParent } from "./tree-state";
+import { placeTreeTip } from "./tree-tip";
 import { eventKey } from "../buffer/keymap/notation";
 
 import { ConversationApiError } from "../lib/conversation/api";
@@ -66,35 +67,80 @@ async function reloadWhenMissing(store: InboxStore, run: () => Promise<void>) {
   }
 }
 
+function titleNodes(item: HTMLElement) {
+  const nodes: Node[] = [];
+  let atStart = true;
+  for (const node of Array.from(item.childNodes)) {
+    if (node instanceof SVGElement) continue;
+    const clone = node.cloneNode(true);
+    if (atStart && clone.nodeType === Node.TEXT_NODE) {
+      const text = clone as Text;
+      text.data = text.data.replace(/^\s+/, "");
+      if (!text.data) continue;
+    }
+    atStart = false;
+    nodes.push(clone);
+  }
+  return nodes;
+}
+
 function FullTitle({ button }: { button: HTMLElement }) {
   const popup = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const lineArrow = useRef<HTMLSpanElement>(null);
+  const surfaceArrow = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (!button.isConnected) return;
     const el = popup.current!;
-    const panel = button.closest("section")!;
-    const list = button.closest("[data-tree-list]")!;
+    const content = body.current!;
+    const outerArrow = lineArrow.current!;
+    const innerArrow = surfaceArrow.current!;
+    const panel = button.closest("section");
+    const list = button.closest("[data-tree-list]");
+    if (!panel || !list) return;
     const page = button.ownerDocument.defaultView!;
     const update = () => {
       el.hidden = true;
       if (!button.isConnected) return;
-      const rect = button.getBoundingClientRect(),
-        bounds = list.getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
       if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return;
       const clipped = [...button.querySelectorAll<HTMLElement>("[data-clip]")].filter(
-        (item) => item.scrollWidth > item.clientWidth || item.scrollHeight > item.clientHeight,
+        (item) => item.scrollWidth > item.clientWidth,
       );
       if (!clipped.length) return;
-      el.replaceChildren(
-        ...clipped.flatMap((item, index) => [
-          ...(index ? ["　"] : []),
-          ...Array.from(item.childNodes)
-            .filter((node) => !(node instanceof SVGElement))
-            .map((node) => node.cloneNode(true)),
-        ]),
-      );
+      content.replaceChildren(...titleNodes(clipped[0]));
+      if (clipped.length > 1) {
+        const sub = button.ownerDocument.createElement("span");
+        sub.className = "mt-1 block text-[12px] leading-[17px] text-muted";
+        sub.append(...titleNodes(clipped[1]));
+        content.append(sub);
+      }
+      const treeRight = panel.getBoundingClientRect().right;
+      const rem = parseFloat(page.getComputedStyle(page.document.documentElement).fontSize) || 16;
+      const spot = placeTreeTip({
+        treeRight,
+        buttonTop: rect.top,
+        buttonHeight: rect.height,
+        cardHeight: 0,
+        screenWidth: page.innerWidth,
+        screenHeight: page.innerHeight,
+        rem,
+      });
+      el.style.left = `${spot.left}px`;
+      el.style.maxWidth = `${spot.width}px`;
       el.hidden = false;
-      el.style.left = panel.getBoundingClientRect().right + "px";
-      el.style.top = Math.max(0, Math.min(rect.top, page.innerHeight - el.offsetHeight - 8)) + "px";
+      const placed = placeTreeTip({
+        treeRight,
+        buttonTop: rect.top,
+        buttonHeight: rect.height,
+        cardHeight: el.offsetHeight,
+        screenWidth: page.innerWidth,
+        screenHeight: page.innerHeight,
+        rem,
+      });
+      el.style.top = `${placed.top}px`;
+      outerArrow.style.top = `${placed.arrow - 8}px`;
+      innerArrow.style.top = `${placed.arrow - 7}px`;
     };
     update();
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
@@ -113,8 +159,37 @@ function FullTitle({ button }: { button: HTMLElement }) {
       role="tooltip"
       ref={popup}
       hidden
-      className="pointer-events-none fixed right-2 z-10 w-fit rounded-md border border-line bg-surface px-2 py-1 text-[13px] wrap-anywhere shadow-md"
-    />
+      className="pointer-events-none fixed z-[15] w-fit rounded-lg border border-line bg-surface px-3 py-2 text-[13px] leading-[19px] font-medium text-ink wrap-anywhere shadow-lg"
+    >
+      <div ref={body} />
+      <span
+        ref={lineArrow}
+        aria-hidden="true"
+        data-tree-tip-arrow=""
+        className="pointer-events-none absolute"
+        style={{
+          left: -9,
+          width: 0,
+          height: 0,
+          borderTop: "7px solid transparent",
+          borderBottom: "7px solid transparent",
+          borderRight: "9px solid var(--color-line)",
+        }}
+      />
+      <span
+        ref={surfaceArrow}
+        aria-hidden="true"
+        className="pointer-events-none absolute"
+        style={{
+          left: -8,
+          width: 0,
+          height: 0,
+          borderTop: "6px solid transparent",
+          borderBottom: "6px solid transparent",
+          borderRight: "8px solid var(--color-surface)",
+        }}
+      />
+    </div>
   );
 }
 
@@ -244,7 +319,7 @@ export function Tree({
   const state = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
   const [expanded, setExpanded] = useState(() => controller.positions.expansion());
   const [query, setQuery] = useState<string | null>(null);
-  const [hover, setHover] = useState<HTMLElement | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
   const [focused, setFocused] = useState<HTMLElement | null>(null);
   const term = query?.trim().toLowerCase() ?? null;
   const contents = treeContents(state.data, query ?? "", expanded);
@@ -360,7 +435,7 @@ export function Tree({
         {urgent && item.unread ? dot : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span data-clip="" className={urgent ? "line-clamp-2 wrap-anywhere" : "block truncate"}>
+        <span data-clip="" className="block truncate">
           <Icon name="会話" /> {highlighted(title, term)}
         </span>
         {urgent ? (
@@ -409,7 +484,13 @@ export function Tree({
       </span>
     </button>
   );
-  const tooltip = hover?.isConnected ? hover : focused;
+  const hovered =
+    hover === null
+      ? null
+      : (Array.from(
+          host.current?.querySelectorAll<HTMLElement>("[data-tree-list] button[data-focus]") ?? [],
+        ).find((button) => button.dataset.focus === hover) ?? null);
+  const tooltip = hovered ?? (focused?.isConnected ? focused : null);
   return (
     <section
       aria-label="mantra"
@@ -473,7 +554,9 @@ export function Tree({
         <div
           data-tree-list=""
           className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scroll-padding-block:4px]"
-          onMouseOver={(e) => setHover((e.target as HTMLElement).closest("button"))}
+          onMouseOver={(e) =>
+            setHover((e.target as HTMLElement).closest("button")?.dataset.focus ?? null)
+          }
           onMouseLeave={() => setHover(null)}
         >
           <button
