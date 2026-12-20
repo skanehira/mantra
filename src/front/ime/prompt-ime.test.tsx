@@ -587,7 +587,7 @@ describe("本文の先頭の /", () => {
   };
 
   it("日本語入力がオンのとき、本文の先頭で / を打つと本文に / が入って補完のウィンドウが出る", async () => {
-    const { view, press, preedit, label } = await mount({
+    const { view, press, preedit, badge, modeLabel } = await mount({
       extra: { completion: skillCompletion },
     });
     await press("j", { ctrlKey: true });
@@ -595,8 +595,9 @@ describe("本文の先頭の /", () => {
     expect({
       doc: view.state.doc.toString(),
       preedit: preedit(),
-      label: label(),
-    }).toEqual({ doc: "/", preedit: "", label: "INSERT あ" });
+      badge: badge(),
+      label: modeLabel()?.textContent,
+    }).toEqual({ doc: "/", preedit: "", badge: "INSERT", label: "あ" });
     expect(
       within(screen.getByRole("listbox", { name: "補完の候補の一覧" }))
         .getAllByRole("option")
@@ -626,28 +627,32 @@ describe("本文の先頭の /", () => {
   ])(
     "日本語入力がオンのとき、/ を打つと未確定の文字に ・ が入る ($name)",
     async ({ initialText, select }) => {
-      const { view, press, preedit, label } = await mount({ extra: { initialText } });
+      const { view, press, preedit, badge, modeLabel } = await mount({
+        extra: { initialText },
+      });
       act(() => select(view));
       await press("j", { ctrlKey: true });
       await press("/");
       expect({
         doc: view.state.doc.toString(),
         preedit: preedit(),
-        label: label(),
-      }).toEqual({ doc: initialText, preedit: "・", label: "INSERT あ" });
+        badge: badge(),
+        label: modeLabel()?.textContent,
+      }).toEqual({ doc: initialText, preedit: "・", badge: "INSERT", label: "あ" });
     },
   );
 
   it("日本語入力がオンでも ASCII モードでは本文の先頭の / を未確定の文字に入れる", async () => {
-    const { view, press, preedit, label } = await mount();
+    const { view, press, preedit, badge, modeLabel } = await mount();
     await press("j", { ctrlKey: true });
     await press(";");
     await press("/");
     expect({
       doc: view.state.doc.toString(),
       preedit: preedit(),
-      label: label(),
-    }).toEqual({ doc: "", preedit: "/", label: "INSERT A" });
+      badge: badge(),
+      label: modeLabel()?.textContent,
+    }).toEqual({ doc: "", preedit: "/", badge: "INSERT", label: "A" });
     await press("Enter");
     expect(view.state.doc.toString()).toBe("/");
   });
