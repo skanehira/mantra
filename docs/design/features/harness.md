@@ -227,7 +227,7 @@ type HarnessState = {
 | 無い | 一覧だけを取る呼び出し | 渡さない | 渡さない | (使わない) |
 | どれでも | 1 回きりの呼び出し (題名や定期レポートなど) | 渡さない | 渡さない | (使わない) |
 
-- `options.settings` は、`cleanupPeriodDays` (`features/runtime.md`) と同じオブジェクトに入れる。`settingSources` は渡さないままにし、ユーザーの設定を読ませる
+- `options.settings` は、`cleanupPeriodDays` (`features/runtime.md`) と同じオブジェクトに入れる。会話の実行と一覧だけを取る呼び出しでは、`settingSources` は渡さないままにし、ユーザーの設定を読ませる。1 回きりの呼び出しでは `features/runtime.md`「Agent SDK を包む Port」に従う
 - `plugins` で渡したプラグインと同じ名前のプラグインが端末用に入っていれば、渡した方だけが読み込まれる。`enabledPlugins` で `harness@harness` を止めるのは、取得したリポジトリの `name` が `harness` と違うとき (名前を変えた fork など) にも、端末用のハーネスが並んで読み込まれないようにするためである。止めても、渡したプラグインは読み込まれる (FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」)
 - 現在の版が無いときに `enabledPlugins` を渡さないのは、端末用に入れたハーネスのプラグインが、そのときの唯一のスキルの置き場所になりうるためである
 - 現在の版が替わったら、ランナーは覚えたスキルの一覧をすべて消す (`features/runtime.md`「候補の一覧の取り方」)。入力欄の補完に、新しい版のスキルが出るようにするためである

@@ -98,8 +98,8 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | CLI 履歴から分岐 | 元のエージェント。Claude はデフォルトで始める | 個別指定なし |
 | ストックの質問 | 親の現在の組を写す | 親の個別指定も写す。以後は親を変更しても追従しない |
 | 実行を開く・再開する | 会話に保存した組 | 会話の個別指定を優先。なければプロジェクトと同じ組ならその実効モデル、違えば接続先の既定 |
-| 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud は会話の実効モデル。ほかは小さいモデル |
-| 教訓の抽出、集約、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud は全体の実効モデル。ほかは抽出に中くらい、残りに大きいモデル |
+| 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud は会話の実効モデル。Codex は小さいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
+| 教訓の抽出、集約、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud は全体の実効モデル。Codex は抽出に中くらい、残りに大きいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
 | モデル・スキルの一覧 | 選んだ組。候補の取得で推論を始めない | スキル取得時はその組のモデルを使う |
 
 全体やプロジェクトの値を変更しても実行中の会話は止めない。モデルを継承する会話は次に実行を開くときに読み直す。会話の個別指定は設定変更やプロセスの再起動で失わない。
@@ -110,7 +110,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 
 | エージェント | モデル | effort |
 | --- | --- | --- |
-| Claude Code のデフォルト | `haiku` | `low` (`features/runtime.md`「Agent SDK を包む Port」の 1 回きりの呼び出し) |
+| Claude Code のデフォルト | 指定しない (`~/.claude/settings.json` の `model` に従う) | 指定しない (`~/.claude/settings.json` の `effortLevel` に従う) |
 | `codex` | モデルの一覧で既定 (`isDefault`) のモデル。既定のモデルが無ければ、モデルを渡さずに Codex の既定で呼ぶ | そのモデルの `supportedReasoningEfforts` の先頭の値 (低い順に並ぶ)。既定のモデルが無ければ effort も渡さない |
 
 決定: Codex の小さいモデルは、モデルの一覧の既定のモデルを、最も低い effort で使う
@@ -121,8 +121,12 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 
 | エージェント | 中くらいのモデル | 大きいモデル |
 | --- | --- | --- |
-| Claude Code のデフォルト | `sonnet` と effort `medium` | `opus` と effort `high` |
+| Claude Code のデフォルト | 指定しない (`~/.claude/settings.json` の `model` と `effortLevel` に従う) | 同じ |
 | `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
+
+決定: Claude Code の既定の接続では、単発の呼び出しにモデルと effort を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う
+理由: Claude Code のモデルと考える深さは端末の設定で決めるものであり、アプリが固定のモデル名を渡すと端末の設定と食い違う。Ollama Cloud は接続先のモデルを選ぶ必要があるので、これまでどおり選んだモデルと effort を渡す
+採らなかった案: アプリで小さい・中くらい・大きいのモデル名を固定する (端末の設定を変えても単発の呼び出しだけ古いモデルのままになる)。設定の画面に単発の呼び出しのモデルを足す (行が増え、端末の設定と同じものを 2 か所で決めることになる)
 
 Ollama Cloud の effort は、実行の種類ごとに「Claude Code から Ollama Cloud に接続する」で決める。
 
@@ -156,13 +160,13 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 | 題名の単発生成 (`purpose` が `title`) | `medium` |
 | 題名以外の単発生成 (教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類) | `max` |
 
-- effort は Agent SDK の `options.effort` に渡す。Claude Code の設定の `effortLevel` やモデルの既定より優先する。親の環境にある `CLAUDE_CODE_EFFORT_LEVEL` は子に渡さない
+- Ollama Cloud では、effort を Agent SDK の `options.effort` に渡す。Claude Code の設定の `effortLevel` やモデルの既定より優先する。親の環境にある `CLAUDE_CODE_EFFORT_LEVEL` は子に渡さない
 - サブエージェントは、定義や呼び出し元が effort を指定しない限り、同じモデルなら会話の effort を継ぐ ([Claude Code のサブエージェント](https://code.claude.com/docs/en/sub-agents))。Ollama Cloud では子のモデルも選んだモデルに固定する (上の表の「実行専用の変数」)
 - ステータス行の effort には、番の終わりのフック (Stop) の入力の `effort.level` が出る (`features/status-line.md`「値の集め方」)。Ollama Cloud のモデルが max を受けないときは、[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、そのモデルの既定の値に解決される。ステータス行はフックの入力をそのまま出す
 
 決定: Ollama Cloud では、会話と題名以外の単発生成に effort `max`、題名に `medium` を渡す。
 理由: 会話と、教訓や改善案のように判断が要る単発生成には深く考えさせる。題名は短い応答を速く返す。
-採らなかった案: すべての実行を `max` にする (題名の生成が遅くなる)。effort を渡さず Claude Code の設定に任せる (会話は端末の `effortLevel` が `medium` のとき `medium` で動き、1 回きりの呼び出しは設定を読まないので `high` で動く)。
+採らなかった案: すべての実行を `max` にする (題名の生成が遅くなる)。effort を渡さず Claude Code の設定に任せる (会話は端末の `effortLevel` に従う)。Ollama Cloud の 1 回きりの呼び出しは `settingSources: []` で設定を読まないので `high` で動く
 
 [Anthropic の案内](https://code.claude.com/docs/en/llm-gateway)では非 Claude モデルへの転送はサポート外である。[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、ホスト側の Web 検索や高度なツール制御は前提にしない。
 
@@ -332,7 +336,7 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 | effort | `thread/start` と `thread/resume` の応答の effort を `effort` の出力にする |
 | 一覧だけを取る呼び出し | 短いプロセスで `skills/list` (`cwds` に会話の `cwd`。ハーネスを渡すときは先に「ハーネスの渡し方」の設定をする) を呼び、有効なスキルを `{ name, description }` にする。30 秒で返らなければ失敗にする。指示を送らないので、利用枠を使わない |
 | 開いている実行の一覧 | 開いているプロセスで、同じく `skills/list` を呼ぶ |
-| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`model` は応答で確認した実際のモデル ID を返す。分からなければ null にする |
+| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`model` は応答で確認した実際のモデル ID を返す。分からなければ null にする。終了理由 (`Completion.finishReason`) は、Codex の応答からは長さで切れたかを判別できないので null を返す |
 | 1 回きりの呼び出しで同じスレッド・同じ番の `error` を受けたとき | `willRetry` が真なら、それまでの回答と途中の発言の ID を破棄する。再試行後の最後の発言が完了し、番が正常に終わったときだけその本文を返す。新しい回答を読めなければ失敗とする。`willRetry` が偽なら、その後に番の正常終了の知らせが届いても失敗として扱う |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` が中断されたら、そのプロセスを止めて失敗を返す |
 | 閉じる | バックグラウンドの端末ごとに `thread/backgroundTerminals/terminate` を呼ぶ (5 秒で打ち切る)。続けて標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る |

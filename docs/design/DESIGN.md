@@ -222,6 +222,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
 | `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率など |
 | `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
+| `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
 | `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は変更の単位から求める `open` / `applying` / `applied` / `rejected` (`features/improvements.md`「改善案の持ち方と状態」) |
@@ -251,6 +252,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `task` は進行中か停止のタスクの題名、`started_at` は既定の木を足した時刻、`blocked_trees` は停止のタスクを含む木の数で、どれも無ければ空にする。列の意味と値の求め方は `features/work-monitor.md`「計画の持ち方」に従う
 - `timeline_entries` と `timeline_summaries` は、会話への外部キーに `ON DELETE CASCADE` を付ける
 - `task_categories` は `(conversation_id, task_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読むだけである
+- `lesson_failures` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読まない
 - `subagent_usage` は `(conversation_id, start_seq)` を主キーにする。`conversation_id` は `conversations.id` を参照し、削除時は `ON DELETE CASCADE` で消す。`start_seq` と `end_seq` は会話の中の開始と終了の番号 (整数)、それ以外は text。`api_provider` は実行時の接続先である。`usage_by_model` はモデルとトークン数の配列 (JSON)、未確定なら null。履歴の再読にだけ使う `session_id`、`cwd`、`message_ids` (ID の JSON 配列) は確定時か再読を打ち切るときに null に戻す
 - `completion_usage` は `id` を主キーにし、`created_at` にインデックスを付ける。会話への外部キーには `ON DELETE SET NULL` を付ける。会話を消しても、呼び出しの利用量は会話に結びつかない行として残す。ランナーだけが書き、画面のサーバーは読むだけである
 - `conversations.timeline_seed` と `timeline_imports.journal` は、`timeline_entries` へ一度だけ写すときにだけ読む (`features/work-monitor.md`「計画の持ち方」)。写したあとは、どの処理も読み書きしない。`timeline_imports` の `reports` と `comments` は、タイムラインの報告と相談として読み続ける
@@ -377,7 +379,8 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | 工程の知らせを記録する | `conversations` の `stage`・`stage_changed_at` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
 | PR の値を保存する | `conversation_pull_requests` の行の追加か更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | 会話を開き直す | `conversations` の `closed_at` を空にすること、条件に当たるときの `stage`・`stage_changed_at` を空にすること、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
-| 拾った候補を保存する | `lesson_candidates` の追加と、`lesson_scans` の読んだ位置の更新 (`features/lessons.md`「拾う AI」) |
+| 拾った候補を保存する | `lesson_candidates` の追加、`lesson_scans` の読んだ位置の更新、`lesson_failures` の行の削除 (`features/lessons.md`「拾う AI」) |
+| 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
 | 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
 | 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`、`target` が `app`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新 (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
 | コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新 (`features/improvements.md`「コメントと AI の返信」) |

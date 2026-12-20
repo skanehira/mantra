@@ -1260,17 +1260,20 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
     if (e.key === "a") { adopt(cur.key); stop(); return; }
     if (e.key === "x") { setOpenReply(null); setOpenComments((p) => ({ ...p, [cur.key]: true })); setReject({ key: cur.key, reason: "" }); stop(); return; }
   };
-  const roundButton = round === "running"
+  const roundControls = round === "running"
     ? <span className="text-[12px] text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています</span>
-    : <button className="km-btn" onClick={() => setRound("running")}>今すぐまとめる</button>;
+    : <>
+        <label className="flex items-center gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder="空なら全部" className="w-20 rounded border border-line bg-ground px-1.5 py-1 text-[12px] text-ink" /></label>
+        <button className="km-btn" onClick={() => setRound("running")}>今すぐまとめる</button>
+      </>;
   return <div className="imp flex-1 min-h-0 flex flex-col" tabIndex={0} ref={rootRef} onKeyDown={onKey}>
     <header className="shrink-0 border-b border-line bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h2 className="text-[15px] font-bold">反映していない差分</h2>
         <span className="text-[12px] text-muted">改善案 {items.length} 件・{fileCount} ファイル</span>
         {adoptedKeys.length > 0 && <span className="text-[12px] text-done font-bold">採用済み {adoptedKeys.length} 件</span>}
         <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {IMP_ROUND.last}</span>
-        {roundButton}
+        {roundControls}
         <button disabled={adoptedKeys.length === 0} onClick={() => setApplyConfirm(true)} className={`km-btn ${adoptedKeys.length > 0 ? "km-apply" : "opacity-40"}`}>未反映分をまとめて反映する</button>
       </div>
       {applyConfirm && <div role="alertdialog" aria-label="反映の確認" className="mt-2 rounded-md border border-line bg-ground p-3">
@@ -5919,10 +5922,13 @@ function Phone() {
       {s.p === "improvements" && (<>
         <Bar title="改善案" sub={`レビューを待つ ${impOpen.length} 件`} />
         <div className="flex-1 overflow-auto">
-          {/* 回の行。最後にまとめた時刻と「今すぐまとめる」。回が動いているあいだは「まとめています」を出し、押せなくする */}
+          {/* 回の行。最後にまとめた時刻と、拾う会話の件数の入力欄と「今すぐまとめる」。回が動いているあいだは入力欄とボタンを「まとめています」に替える */}
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
             <p className="text-[12px] text-muted leading-5">{impRound === "running" ? <span className="text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています。終わると一覧を読み直します</span> : `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${IMP_ROUND.last}`}</p>
-            <button disabled={impRound === "running"} onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
+            {impRound !== "running" && <>
+              <label className="flex flex-col gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder="空なら全部" className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px] text-ink" /></label>
+              <button onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
+            </>}
           </div>
           {impOpen.length ? IMPROVEMENTS.filter((x) => ["open", "applying"].includes(impStateOf(x, impStates))).map((x) => { const pst = impStateOf(x, impStates), tone = (pst === "open" && x.error) ? "text-wait font-bold" : IMP_STATUS[pst][1], word = impCardWord(x, pst); return (
             <button key={x.id} onClick={() => go({ p: "improvement", id: x.id })}
