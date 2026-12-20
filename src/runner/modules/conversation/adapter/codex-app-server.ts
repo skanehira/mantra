@@ -99,7 +99,7 @@ const titleConfig = {
   mcp_servers: {},
 };
 
-const appToolPattern = /mcp__sukuna__([a-zA-Z0-9_]+)/g;
+const appToolPattern = /mcp__mantra__([a-zA-Z0-9_]+)/g;
 const modelText = (text: string, useImportMcp = false) =>
   text.replace(appToolPattern, (_match, name: string) => {
     if (isSessionMcpTool(name)) return `mcp__${timelineMcpName}__${name}`;
@@ -160,7 +160,7 @@ async function initialize(rpc: CodexConnection): Promise<void> {
   await rpc.request(
     "initialize",
     {
-      clientInfo: { name: "sukuna", title: "Sukuna", version: "0.0.0" },
+      clientInfo: { name: "mantra", title: "Mantra", version: "0.0.0" },
       capabilities: { experimentalApi: true },
     },
     unrestricted,

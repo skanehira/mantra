@@ -135,7 +135,7 @@ export async function prepareCliWorktree(
       remember(record, {
         directory,
         startCommit: record.creation?.startCommit ?? startCommit,
-        lockReason: `sukuna-cli-import-${deps.id()}`,
+        lockReason: `mantra-cli-import-${deps.id()}`,
       });
     }
     const { directory: owned, startCommit: start, lockReason } = record.creation!;

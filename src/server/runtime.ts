@@ -237,7 +237,7 @@ export async function initializeRuntime(
     runner = new RunnerLink({
       socket:
         connection?.socket ??
-        process.env.SUKUNA_RUNNER_SOCKET ??
+        process.env.MANTRA_RUNNER_SOCKET ??
         join(directories.runtime, "runner.sock"),
       log,
       now,

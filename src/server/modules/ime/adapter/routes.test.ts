@@ -21,7 +21,7 @@ describe("日本語入力の API", () => {
     }
   });
   function fixture(configured: string | null = null) {
-    const home = mkdtempSync(join(tmpdir(), "sukuna-ime-"));
+    const home = mkdtempSync(join(tmpdir(), "mantra-ime-"));
     homes.push(home);
     const candidates = [join(home, "first", "anthy.dic"), join(home, "second", "anthy.dic")];
     const app = createApp({
@@ -63,7 +63,7 @@ describe("日本語入力の API", () => {
       expect(await response.text()).toBe("second-dictionary");
     });
 
-    it("SUKUNA_ANTHY_DIC のファイルを、候補より先に返す", async () => {
+    it("MANTRA_ANTHY_DIC のファイルを、候補より先に返す", async () => {
       const { home, app, candidates, place } = fixture();
       const configured = join(home, "configured.dic");
       place(configured, "configured-dictionary");
@@ -78,7 +78,7 @@ describe("日本語入力の API", () => {
       expect(await (await app.request("/api/ime/dictionary")).text()).toBe("first-dictionary");
     });
 
-    it("SUKUNA_ANTHY_DIC のファイルが無ければ、候補を探さずに辞書が無いと返す", async () => {
+    it("MANTRA_ANTHY_DIC のファイルが無ければ、候補を探さずに辞書が無いと返す", async () => {
       const { home, candidates, place } = fixture();
       place(candidates[0], "first-dictionary");
       const app = createApp({

@@ -136,14 +136,14 @@ export function mountDesktop(): () => void {
     getResult: (id) => getRestoreResult(restoreConnection.request, id),
     schedule: timer.schedule,
     finish: (message, kind) =>
-      notifyTab("restore", { title: "sukuna", body: message, level: kind, url: null }),
+      notifyTab("restore", { title: "mantra", body: message, level: kind, url: null }),
     storage: window.sessionStorage,
   });
   const buildCheck = createBuildCheck({
-    build: __SUKUNA_BUILD_ID__,
+    build: __MANTRA_BUILD_ID__,
     show: () =>
       notifyTab("update", {
-        title: "sukuna",
+        title: "mantra",
         body: "アプリが更新されました。選ぶと読み直して新しい版にします",
         level: "info",
         url: null,
@@ -199,7 +199,7 @@ export function mountDesktop(): () => void {
       active?.stop();
       active = undefined;
       closing.retain(keepWorkspace ? next?.space.projectIds : [], !!next?.sameScreen);
-      document.title = "sukuna";
+      document.title = "mantra";
       if (next) {
         waitingFeed.stop();
         active = startDesktop(
@@ -371,7 +371,7 @@ function startDesktop(
   });
   controller.options.ime = ime;
   let suspended = false;
-  let title = "sukuna";
+  let title = "mantra";
   const notifications = createBrowserNotifications({
     title: (value) => {
       title = value;
@@ -388,7 +388,7 @@ function startDesktop(
   controller.options.keymap = settings.keymap;
   if (settings.snapshot()) void settings.refresh().catch(reportSettingsError);
   const stopUsageCommand = registerUsageCommand(controller);
-  const statsPlaceKey = "sukuna.stats.place";
+  const statsPlaceKey = "mantra.stats.place";
   const stats = createStatsScreens({
     controller,
     api: createStatsApi(request),
@@ -515,7 +515,7 @@ function startDesktop(
   );
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
-  const improvementPlaceKey = "sukuna.improvements.place";
+  const improvementPlaceKey = "mantra.improvements.place";
   const improvementPlace = (): ImprovementsPlace | null => {
     try {
       const value: unknown = JSON.parse(
@@ -798,7 +798,7 @@ function startDesktop(
     host.setAttribute("inert", "");
     focus?.blur();
     host.setAttribute("aria-hidden", "true");
-    document.title = "sukuna";
+    document.title = "mantra";
     return () => {
       releaseSaves();
       keys.end(running);

@@ -16,8 +16,8 @@ const localConnection = () => incomingWith("127.0.0.1", 50000);
 
 describe("createApp", () => {
   it("SPA のフォールバックは /apiary/abc にも index.html を返す", async () => {
-    const clientDir = mkdtempSync(join(tmpdir(), "sukuna-client-"));
-    const html = "<!doctype html><title>sukuna</title>";
+    const clientDir = mkdtempSync(join(tmpdir(), "mantra-client-"));
+    const html = "<!doctype html><title>mantra</title>";
     writeFileSync(join(clientDir, "index.html"), html);
 
     try {
@@ -35,10 +35,10 @@ describe("createApp", () => {
   });
 
   it("画面の深い URL は index.html、未知の /api のパスは HTML 以外の 404 を返す", async () => {
-    const clientDir = mkdtempSync(join(tmpdir(), "sukuna-client-"));
+    const clientDir = mkdtempSync(join(tmpdir(), "mantra-client-"));
 
     try {
-      const html = "<!doctype html><title>sukuna</title>";
+      const html = "<!doctype html><title>mantra</title>";
       writeFileSync(join(clientDir, "index.html"), html);
       const app = createTestApp({ clientDir });
 

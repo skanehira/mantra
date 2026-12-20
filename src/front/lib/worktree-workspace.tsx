@@ -35,7 +35,7 @@ const recordSchema = z.object({
 });
 const missing = "ターミナルを開いたタブから操作してください。";
 
-const homeKey = (id: string) => "sukuna:terminal:home:" + id;
+const homeKey = (id: string) => "mantra:terminal:home:" + id;
 export function homeTerminalRecord(storage: Pick<Storage, "getItem">, id: string) {
   const text = storage.getItem(homeKey(id));
   if (!text) return;
@@ -76,7 +76,7 @@ export function createWorktreeWorkspace({
     selection,
   });
   const key = (id: string, home: boolean) =>
-    space && home ? homeKey(id) : "sukuna:terminal:" + (space ? space.id + ":" : "") + id;
+    space && home ? homeKey(id) : "mantra:terminal:" + (space ? space.id + ":" : "") + id;
   function readStored(id: string) {
     const text = storage.getItem(key(id, false));
     if (!text) return;

@@ -14,7 +14,7 @@ describe("データベースを開く", () => {
       expect(opened.sqlite.pragma("journal_mode", { simple: true })).toBe("wal");
       expect(opened.sqlite.pragma("busy_timeout", { simple: true })).toBe(5000);
       expect(opened.sqlite.pragma("foreign_keys", { simple: true })).toBe(1);
-      expect(existsSync(join(home, "sukuna.db"))).toBe(true);
+      expect(existsSync(join(home, "mantra.db"))).toBe(true);
     } finally {
       opened.close();
       removeTempHome(home);

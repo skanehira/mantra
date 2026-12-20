@@ -146,7 +146,7 @@ export function useFocusWindow(
     const workspaceFocused = () => recordFocus(workspace!);
     workspace?.addEventListener("focus", workspaceFocused);
     const win: WindowHandle = {
-      name: view === "tree" ? "sukuna" : "設定",
+      name: view === "tree" ? "mantra" : "設定",
       view,
       posKey: options.key,
       url: controller.options.url ?? "/",

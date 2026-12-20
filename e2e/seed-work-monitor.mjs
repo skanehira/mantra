@@ -5,7 +5,7 @@ const [home] = process.argv.slice(2);
 const id = "00000000000000000000000101";
 const sessionId = "e2e-work-monitor-session";
 const project = join(home, "shop-api");
-const database = new Database(join(home, "data", "sukuna", "sukuna.db"), { fileMustExist: true });
+const database = new Database(join(home, "data", "mantra", "mantra.db"), { fileMustExist: true });
 try {
   database
     .prepare(

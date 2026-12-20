@@ -492,7 +492,7 @@ it.each([
 });
 
 describe("設計を受けてアプリが送った最初の指示", () => {
-  it("「sukuna」の札の下に全文をそのまま並べ、Markdown として整えない", () => {
+  it("「mantra」の札の下に全文をそのまま並べ、Markdown として整えない", () => {
     const lines = eventLines(
       event(1, {
         type: "user_message",
@@ -506,7 +506,7 @@ describe("設計を受けてアプリが送った最初の指示", () => {
       "/project",
     );
     expect(lines).toEqual([
-      { kind: "speaker", text: "sukuna", seq: 1 },
+      { kind: "speaker", text: "mantra", seq: 1 },
       { kind: "text", text: "予約の取消期限を実装してください。", seq: 1, seqLine: 0 },
       { kind: "text", text: "設計書　docs/design/booking.md", seq: 1, seqLine: 1 },
       { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2 },

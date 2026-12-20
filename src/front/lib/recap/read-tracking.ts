@@ -1,6 +1,6 @@
 export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type Opening = { lastReadSeq: number; lastPosition: number | null };
-const key = (id: string) => `sukuna:recap:${id}`;
+const key = (id: string) => `mantra:recap:${id}`;
 export function rememberOpening(
   storage: TabStorage,
   id: string,

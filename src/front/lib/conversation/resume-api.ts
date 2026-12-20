@@ -54,7 +54,7 @@ export function createResumeApi(fetcher: typeof fetch) {
   return {
     projects: async (signal: AbortSignal) =>
       (await read("/projects", projectList, signal)).projects,
-    listSukuna: createLifecycleApi(fetcher).projectConversations,
+    listMantra: createLifecycleApi(fetcher).projectConversations,
     listCli: (project: string, agent: FixedAgent, cursor: string | null, signal: AbortSignal) =>
       read(
         sessions(project, agent) + (cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`),
@@ -62,7 +62,7 @@ export function createResumeApi(fetcher: typeof fetch) {
         signal,
       ),
     workspaces: createWorktreeApi(fetcher).list,
-    async previewSukuna(id: string, signal: AbortSignal): Promise<ResumePreview> {
+    async previewMantra(id: string, signal: AbortSignal): Promise<ResumePreview> {
       const url = conversations(id);
       const { conversation } = await read(url, detail, signal);
       const events: Event[] = [];

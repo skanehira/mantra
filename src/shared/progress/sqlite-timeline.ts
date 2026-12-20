@@ -27,7 +27,7 @@ type ReportRow = TimelineReport & { throughSeq: number };
 
 const parseJson = (value: string | null) => (value === null ? null : JSON.parse(value));
 const timelineWriteNames =
-  "('mcp__sukuna__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')";
+  "('mcp__mantra__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')";
 
 export function readTimelinePlans(database: Database.Database, ids: readonly string[]) {
   const plans = new Map<string, TimelineEntry[]>();

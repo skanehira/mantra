@@ -336,7 +336,7 @@ it("表示先を替えても復元の問い合わせを一度だけ続け、受�
   expect([
     f.getResult.mock.calls,
     f.notice.mock.calls.at(-1),
-    JSON.parse(storage.getItem("sukuna:restore:pending") ?? "null"),
+    JSON.parse(storage.getItem("mantra:restore:pending") ?? "null"),
   ]).toEqual([
     [[requestId], [requestId]],
     ["失敗しました。", "error"],

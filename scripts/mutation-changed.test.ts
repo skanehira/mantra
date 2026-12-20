@@ -20,7 +20,7 @@ describe("変えた行だけに変異テストを流すスクリプト", () => {
   const gitArgs = () => readFileSync(join(root, "git-args.txt"), "utf8");
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "sukuna-mutation-changed-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-mutation-changed-"));
     const bin = join(root, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "vp"), '#!/bin/sh\necho "vp $*"\n');

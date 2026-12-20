@@ -77,8 +77,8 @@ export class WorkMonitor {
     this.target = target;
     this.url = `/conversations/${encodeURIComponent(target.id)}`;
     this.positionScope = this.url;
-    this.treeId = this.options.storage.getItem(`sukuna:timeline:tree:${this.positionScope}`);
-    this.taskId = this.options.storage.getItem(`sukuna:timeline:task:${this.url}`);
+    this.treeId = this.options.storage.getItem(`mantra:timeline:tree:${this.positionScope}`);
+    this.taskId = this.options.storage.getItem(`mantra:timeline:task:${this.url}`);
   }
 
   snapshot = () => this.state;
@@ -124,7 +124,7 @@ export class WorkMonitor {
         )
           return;
         this.taskId = taskId;
-        this.options.storage.setItem(`sukuna:timeline:task:${this.url}`, taskId);
+        this.options.storage.setItem(`mantra:timeline:task:${this.url}`, taskId);
         controller.openRight({ view: "timeline-task", target: this.target.id });
       }),
       controller.actions.register({
@@ -227,7 +227,7 @@ export class WorkMonitor {
         !data.timeline.trees.some(({ id }) => id === this.treeId)
       ) {
         this.treeId = null;
-        this.options.storage.removeItem(`sukuna:timeline:tree:${this.positionScope}`);
+        this.options.storage.removeItem(`mantra:timeline:tree:${this.positionScope}`);
       }
       const tree =
         this.visible() && this.treeId === null ? selectedTree(data.timeline, null) : null;
@@ -261,7 +261,7 @@ export class WorkMonitor {
 
   private rememberTree(id: string): void {
     this.treeId = id;
-    this.options.storage.setItem(`sukuna:timeline:tree:${this.positionScope}`, id);
+    this.options.storage.setItem(`mantra:timeline:tree:${this.positionScope}`, id);
   }
 
   private paint(): void {

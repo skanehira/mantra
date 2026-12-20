@@ -21,7 +21,7 @@ const home = process.argv[1];
 const loader = await createServer({
   root: process.cwd(),
   cacheDir: join(home, "vite-cache"),
-  define: { __SUKUNA_BUILD_ID__: JSON.stringify("terminal-hmr-test") },
+  define: { __MANTRA_BUILD_ID__: JSON.stringify("terminal-hmr-test") },
   server: { host: "127.0.0.1", port: 0, strictPort: true, ws: false, watch: null },
   appType: "custom",
   optimizeDeps: { entries: [], noDiscovery: true },
@@ -101,7 +101,7 @@ function devEnvironment(home: string) {
     NODE_ENV: "development",
     SHELL: "/bin/sh",
     ...xdgVariablesIn(home),
-    SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
+    MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
   };
   delete env.VITEST;
   return env;

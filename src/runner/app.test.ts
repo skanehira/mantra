@@ -178,8 +178,8 @@ it.each(["working", "waiting_answer", "waiting_permission", "idle"] as const)(
         ...process.env,
         NODE_ENV: "development",
         ...xdgVariablesIn(home),
-        SUKUNA_AGENT: "fake",
-        SUKUNA_AGENT_SCRIPT: script,
+        MANTRA_AGENT: "fake",
+        MANTRA_AGENT_SCRIPT: script,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -238,8 +238,8 @@ it.each(["working", "waiting_answer", "waiting_permission", "idle"] as const)(
         "runner",
         {
           ...xdgVariablesIn(home),
-          SUKUNA_AGENT: "fake",
-          SUKUNA_AGENT_SCRIPT: script,
+          MANTRA_AGENT: "fake",
+          MANTRA_AGENT_SCRIPT: script,
         },
         home,
         () => true,

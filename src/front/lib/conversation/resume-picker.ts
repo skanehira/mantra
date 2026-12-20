@@ -19,8 +19,8 @@ import {
 } from "./resume-transition";
 import type { StartProject } from "./start-modal";
 
-export const sourceNames = { sukuna: "Sukuna", claude: "Claude Code", codex: "Codex CLI" };
-export const sources = ["sukuna", "claude", "codex"] as const;
+export const sourceNames = { mantra: "Mantra", claude: "Claude Code", codex: "Codex CLI" };
+export const sources = ["mantra", "claude", "codex"] as const;
 type Source = (typeof sources)[number];
 export type ResumeCandidate = {
   id: string;
@@ -225,19 +225,19 @@ export class ResumePicker {
     );
   }
   private loadConversations() {
-    void this.loadSukuna();
+    void this.loadMantra();
     for (const agent of ["claude", "codex"] as const) void this.loadCli(agent);
   }
-  private loadSukuna() {
+  private loadMantra() {
     const project = this.state.project!;
     return this.read(
-      "sukuna",
-      (signal) => this.api.listSukuna(project.id, signal),
+      "mantra",
+      (signal) => this.api.listMantra(project.id, signal),
       ({ conversations }) => {
-        this.all.sukuna = conversations.map((row) => ({
+        this.all.mantra = conversations.map((row) => ({
           id: row.id,
           title: row.title || noTitle,
-          source: "sukuna",
+          source: "mantra",
           status: conversationStatus(row),
           lastActivityAt: row.lastActivityAt,
         }));
@@ -327,8 +327,8 @@ export class ResumePicker {
     void this.read(
       "preview",
       (signal) =>
-        source === "sukuna"
-          ? this.api.previewSukuna(id, signal)
+        source === "mantra"
+          ? this.api.previewMantra(id, signal)
           : this.api.previewCli(project, source, id, signal),
       (preview) => this.set({ preview }),
       (error) => {
@@ -337,7 +337,7 @@ export class ResumePicker {
         this.set({ selected: undefined, problem: "会話が見つかりません" });
         this.refreshCandidates(false, false);
         this.setLoad("preview", "ready");
-        if (source === "sukuna") void this.loadSukuna();
+        if (source === "mantra") void this.loadMantra();
         else {
           delete this.sourceCursors[source];
           void this.loadCli(source);
@@ -348,7 +348,7 @@ export class ResumePicker {
   retry = (slot: ResumeSlot) => {
     (slot === "workspaces" ? this.workspaceDefault : this.search)?.focus();
     if (slot === "projects") void this.loadProjects();
-    else if (slot === "sukuna") void this.loadSukuna();
+    else if (slot === "mantra") void this.loadMantra();
     else if (slot === "claude" || slot === "codex") void this.loadCli(slot);
     else if (slot === "preview" && this.state.selected) this.loadPreview(this.state.selected);
     else if (slot === "workspaces") this.loadWorkspaces();
@@ -360,7 +360,7 @@ export class ResumePicker {
       !!selected &&
       !retryAttempt &&
       importState === "idle" &&
-      (!selected.source || selected.source === "sukuna" || load.preview === "ready")
+      (!selected.source || selected.source === "mantra" || load.preview === "ready")
     );
   }
   confirm = () => {
@@ -370,7 +370,7 @@ export class ResumePicker {
       case undefined:
         this.pick(candidate);
         break;
-      case "sukuna":
+      case "mantra":
         void this.navigate(candidate.id);
         break;
       default:
@@ -402,7 +402,7 @@ export class ResumePicker {
   ) {
     const { source, id } = candidate;
     const { project, retryAttempt } = this.state;
-    if (!project || source === undefined || source === "sukuna") return;
+    if (!project || source === undefined || source === "mantra") return;
     this.search?.focus();
     if (this.importStep(action) !== "send") return;
     this.set({ problem: null });

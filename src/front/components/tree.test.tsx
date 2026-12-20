@@ -196,7 +196,7 @@ function urgentTree(
 
 function treeButtons() {
   return Array.from(
-    screen.getByRole("region", { name: "sukuna" }).querySelectorAll("button"),
+    screen.getByRole("region", { name: "mantra" }).querySelectorAll("button"),
     (button) => [
       button.getAttribute("aria-label") ?? button.textContent,
       button.getAttribute("aria-current") === "page",

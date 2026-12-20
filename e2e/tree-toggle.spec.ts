@@ -14,7 +14,7 @@ test("（US-024）Space m を押すと左のツリーが閉じて主のウィン
 }) => {
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
-  const tree = page.getByRole("region", { name: "sukuna", exact: true });
+  const tree = page.getByRole("region", { name: "mantra", exact: true });
   await expect(inbox.getByRole("listbox")).toBeFocused();
   await expect(tree).toBeVisible();
   const rowLeft = await left(tree.locator("../.."));

@@ -441,7 +441,7 @@ export function mountPhone(): void {
   });
   const request = restore.request;
   const update = createFlag();
-  const buildCheck = createBuildCheck({ build: __SUKUNA_BUILD_ID__, show: update.raise });
+  const buildCheck = createBuildCheck({ build: __MANTRA_BUILD_ID__, show: update.raise });
   buildCheck.watchChunks(window);
   const inbox = new InboxStore(createInboxApi(request), {
     now,

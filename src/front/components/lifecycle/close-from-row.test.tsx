@@ -26,7 +26,7 @@ import { lineView } from "../../items/item-window.test-support";
 
 vi.setConfig({ testTimeout: 15_000 });
 
-const tree = "sukuna";
+const tree = "mantra";
 const inboxTitle = "一覧";
 const projectTitle = "shop-api";
 const emptySummary: ClosingSummary = {

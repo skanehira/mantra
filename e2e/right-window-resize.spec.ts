@@ -19,7 +19,7 @@ test("右のウィンドウの境目をドラッグして広げると、開き�
   await expect(right).toBeVisible();
   const pane = right.locator("..");
   const row = pane.locator("..");
-  const tree = page.getByRole("region", { name: "sukuna", exact: true }).locator("..");
+  const tree = page.getByRole("region", { name: "mantra", exact: true }).locator("..");
   const limit = async () => (await width(row)) - (await width(tree)) - 30 * 16;
   expect(await width(pane)).toBe(23 * 16);
   await capture(page, "右のウィンドウを既定の幅で開いた状態");
@@ -62,7 +62,7 @@ test.describe("末尾の近くまで読んだ右のウィンドウ", () => {
   test.use({ viewport: { width: 1440, height: 210 } });
 
   test("境目をドラッグして広げると、先頭に見えていた行が同じ位置に残る", async ({ page }) => {
-    const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+    const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!), { fileMustExist: true });
     const insert = db.prepare(
       "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text) VALUES ('00000000000000000000000101', ?, ?, ?)",
     );

@@ -4,8 +4,8 @@ import Database from "better-sqlite3";
 const [home, mode] = process.argv.slice(2);
 const id = "00000000000000000000000136";
 const hour = 3_600_000;
-const planTool = "mcp__sukuna__timeline_tasks";
-const database = new Database(join(home, "data", "sukuna", "sukuna.db"), { fileMustExist: true });
+const planTool = "mcp__mantra__timeline_tasks";
+const database = new Database(join(home, "data", "mantra", "mantra.db"), { fileMustExist: true });
 database.pragma("foreign_keys = ON");
 
 const call = (toolUseId, name, input) => ({

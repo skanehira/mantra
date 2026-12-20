@@ -273,7 +273,7 @@ export function createPtySessions(
 
     const env = options.env ?? process.env;
     const shellEnv = Object.fromEntries(
-      Object.entries(env).filter(([key]) => !key.startsWith("SUKUNA_") && key !== "OLLAMA_API_KEY"),
+      Object.entries(env).filter(([key]) => !key.startsWith("MANTRA_") && key !== "OLLAMA_API_KEY"),
     );
     const id = ulid();
     const shell = env.SHELL || "/bin/zsh";

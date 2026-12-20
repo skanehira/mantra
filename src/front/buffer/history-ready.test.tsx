@@ -147,7 +147,7 @@ it.each([
       };
     }
     const region = () =>
-      screen.getByRole("region", { name: side === "tree" ? "sukuna" : linksTitle });
+      screen.getByRole("region", { name: side === "tree" ? "mantra" : linksTitle });
     const mainRegion = () => screen.getByRole("region", { name: "テスト本文" });
     const destinationText = side === "tree" ? "q" : "c2";
     const originText = side === "tree" ? "一覧" : "c1";

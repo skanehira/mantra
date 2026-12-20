@@ -119,7 +119,7 @@ it.each([
         { component: "runner", message: "entry updated" },
         { component: "runner", message: `received ${signal}` },
       ]);
-      const sqlite = new Database(join(directories.data, "sukuna.db"), { readonly: true });
+      const sqlite = new Database(join(directories.data, "mantra.db"), { readonly: true });
       try {
         expect(sqlite.prepare("SELECT count(*) AS count FROM __drizzle_migrations").get()).toEqual({
           count: migrations.length,

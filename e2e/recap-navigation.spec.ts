@@ -19,7 +19,7 @@ let projectPath: string | undefined;
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const repository = mkdtempSync(join(home, "recap-navigation-"));
   projectPath = repository;
@@ -61,7 +61,7 @@ test.beforeAll(() => {
         "tool_use",
         JSON.stringify({
           tool_use_id: "ask-developer",
-          name: "mcp__sukuna__ask_developer",
+          name: "mcp__mantra__ask_developer",
           input: { questions: [{ text: question }] },
           parent_tool_use_id: null,
         }),
@@ -91,7 +91,7 @@ test.beforeAll(() => {
 });
 
 test.afterAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home || !projectPath) return;
 
   const db = new Database(databasePath(home), { fileMustExist: true });

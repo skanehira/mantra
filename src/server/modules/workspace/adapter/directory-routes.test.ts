@@ -33,7 +33,7 @@ let home: string;
 beforeEach(() => {
   databaseHome = createTempHome();
   database = openMigratedDatabase(databaseHome);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-directory-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-directory-")));
   cwd = join(root, "repo");
   other = join(root, "other");
   home = join(root, "home");

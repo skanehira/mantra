@@ -9,7 +9,7 @@ import { expect, it } from "vite-plus/test";
 import { createRg } from "./rg";
 
 it("rg の一覧にないパスだけを調べて Git が無視しないリンクを補う", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "sukuna-rg-"));
+  const cwd = mkdtempSync(join(tmpdir(), "mantra-rg-"));
   try {
     execFileSync("git", ["init", "--quiet"], { cwd });
     writeFileSync(join(cwd, ".gitignore"), "ignored-link\n");

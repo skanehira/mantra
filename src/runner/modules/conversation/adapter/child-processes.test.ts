@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ChildProcesses } from "./child-processes";
 it("記録した PID のうち Claude の子だけを止め、生き残りは強制終了して記録を空にする", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sukuna-children-"));
+  const home = mkdtempSync(join(tmpdir(), "mantra-children-"));
   mkdirSync(join(home, "runner"));
   writeFileSync(join(home, "runner/children"), "101\n102\n103\n");
   const signals: unknown[] = [];
@@ -38,7 +38,7 @@ it("記録した PID のうち Claude の子だけを止め、生き残りは強
 });
 
 it("別のランナーが記録した生きた子プロセスを次の起動で停止する", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sukuna-real-child-"));
+  const home = mkdtempSync(join(tmpdir(), "mantra-real-child-"));
   mkdirSync(join(home, "claude-agent-sdk"));
   const fixturePath = join(home, "claude-agent-sdk/cli.js");
   writeFileSync(fixturePath, "setInterval(() => {}, 60000)");
@@ -77,7 +77,7 @@ it("別のランナーが記録した生きた子プロセスを次の起動で�
 });
 
 it("再起動の後始末は記録された Codex の app-server を対象にする", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sukuna-codex-children-"));
+  const directory = mkdtempSync(join(tmpdir(), "mantra-codex-children-"));
   const signals: unknown[] = [];
   const command = ["/opt/install with spaces/codex", "app-server"];
   const commands = new Map([
@@ -119,7 +119,7 @@ it("再起動の後始末は記録された Codex の app-server を対象にす
 });
 
 it("OS の引数から空白を含む実行パスの app-server を見つける", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sukuna codex child "));
+  const home = mkdtempSync(join(tmpdir(), "mantra codex child "));
   const binary = join(home, "codex");
   symlinkSync(process.execPath, binary);
   writeFileSync(join(home, "app-server"), "setInterval(() => {}, 60000)");
@@ -163,7 +163,7 @@ it.each([
 ])(
   "AI の子プロセスには、%s から NODE_ENV・PORT・アプリの node_modules/.bin を外して渡す",
   async (_label, env) => {
-    const home = mkdtempSync(join(tmpdir(), "sukuna-child-env-"));
+    const home = mkdtempSync(join(tmpdir(), "mantra-child-env-"));
     const saved = {
       NODE_ENV: process.env.NODE_ENV,
       PORT: process.env.PORT,
@@ -202,7 +202,7 @@ it.each([
 );
 
 it("記録した PID の DeepSeek Harness は ACP とヘッドレスの両方を止め、別のプロファイルや CLI は残す", async () => {
-  const state = mkdtempSync(join(tmpdir(), "sukuna-dsh-children-"));
+  const state = mkdtempSync(join(tmpdir(), "mantra-dsh-children-"));
   const bin = "/work/dsh/apps/cli/lib/bin.js";
   const processes = [
     [process.execPath, bin, "--profile", "acp", "--patch", "/state/p.yml"],

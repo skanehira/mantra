@@ -11,7 +11,7 @@ export const learningFileNames = [
   "last-record2_default.utf8",
   privateDictionaryName,
 ];
-const home = "/home/sukuna";
+const home = "/home/mantra";
 const learningDir = `${home}/.config/anthy`;
 const privateDictionaryPath = `${learningDir}/${privateDictionaryName}`;
 const dictionaryDir = "/usr/share/anthy-unicode";

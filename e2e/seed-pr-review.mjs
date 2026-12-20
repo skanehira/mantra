@@ -100,8 +100,8 @@ agent.rules.push(
   {
     match: "^実装して PR を作って$",
     steps: [
-      { tool: "mcp__sukuna__report_conversation_stage", input: { stage: "implement" } },
-      { tool: "mcp__sukuna__report_pull_request", input: { url: stageUrl } },
+      { tool: "mcp__mantra__report_conversation_stage", input: { stage: "implement" } },
+      { tool: "mcp__mantra__report_pull_request", input: { url: stageUrl } },
       { text: "実装して PR を作りました。" },
       { end: "success" },
     ],
@@ -117,7 +117,7 @@ agent.rules.push(
   {
     match: "^完了を知らせて$",
     steps: [
-      { tool: "mcp__sukuna__report_conversation_stage", input: { stage: "done" } },
+      { tool: "mcp__mantra__report_conversation_stage", input: { stage: "done" } },
       { text: "完了を知らせました。" },
       { end: "success" },
     ],
@@ -157,7 +157,7 @@ agent.rules.push(
     match: "^予約の取消期限を設計して",
     steps: [
       {
-        tool: "mcp__sukuna__complete_design",
+        tool: "mcp__mantra__complete_design",
         input: {
           mode: "implement",
           approval_seq: 1,

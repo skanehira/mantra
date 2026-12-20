@@ -303,7 +303,7 @@ export class InboxStore {
     return resource;
   }
   private storageKey(id: string) {
-    return `sukuna:board:${id}:expanded`;
+    return `mantra:board:${id}:expanded`;
   }
   private isExpanded(id: string): boolean {
     let value = this.expanded.get(id);

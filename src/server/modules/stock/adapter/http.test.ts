@@ -1844,8 +1844,8 @@ describe("ストックとスレッド API", () => {
       .events(id)
       .find((event) => event.type === "user_message" && event.payload.origin === "finish_proposal");
     expect(recorded).toBeDefined();
-    expect(proposal.headers.get("X-Sukuna-Proposal-Seq")).toBe(String(recorded!.seq));
-    expect(again.headers.get("X-Sukuna-Proposal-Seq")).toBe(String(recorded!.seq));
+    expect(proposal.headers.get("X-Mantra-Proposal-Seq")).toBe(String(recorded!.seq));
+    expect(again.headers.get("X-Mantra-Proposal-Seq")).toBe(String(recorded!.seq));
     const history = runner.runtime.store.events(id);
     expect(
       history.flatMap((entry) =>

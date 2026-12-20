@@ -122,7 +122,7 @@ describe("worktree API", () => {
   }
 
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-worktree-")));
+    root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-worktree-")));
     cwd = join(root, "repo");
     fake = new FakeGit();
     fake.init(cwd, { files: { "README.md": "initial\n" } });
@@ -387,7 +387,7 @@ describe("worktree API", () => {
       error: {
         code: "invalid_input",
         message:
-          "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、sukuna は使えません",
+          "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、mantra、sukuna は使えません",
       },
     });
   });

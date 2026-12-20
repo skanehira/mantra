@@ -28,7 +28,7 @@ const stopping = "復元のために画面のサーバーとランナーを止�
 const waiting = "復元の処理が終わるのを待ってから終わります。";
 
 function startProd(port?: string, options: ProdOptions = {}) {
-  const root = mkdtempSync(join(tmpdir(), "sukuna-prod-"));
+  const root = mkdtempSync(join(tmpdir(), "mantra-prod-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
   copyFileSync(new URL("./prod.mjs", import.meta.url), join(root, "scripts/prod.mjs"));
@@ -65,8 +65,8 @@ function startProd(port?: string, options: ProdOptions = {}) {
     env: {
       NODE_ENV: "development",
       PORT: port,
-      SUKUNA_RESTORE_DELAY_MS: "50",
-      SUKUNA_RESTORE_KILL_MS: "300",
+      MANTRA_RESTORE_DELAY_MS: "50",
+      MANTRA_RESTORE_KILL_MS: "300",
       ...options.env,
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -133,7 +133,7 @@ const started = [
 
 it("画面のサーバーから復元を依頼されると、待ってから 2 つを止め、復元の処理を動かし、終わると 2 つを起動し直す", async () => {
   const { root, child, closed, nextLine } = startProd(undefined, {
-    env: { SUKUNA_RESTORE_DELAY_MS: "200" },
+    env: { MANTRA_RESTORE_DELAY_MS: "200" },
   });
   let current = [await nextLine(), await nextLine()];
 
@@ -226,7 +226,7 @@ it("復元の処理が動いているあいだに停止の合図を受けると�
 it("復元のために止める前の待ちのあいだに停止の合図を受けると、待たずに 2 つを止め、終わらない子を上限の時間で SIGKILL し、復元の処理を動かさずに終わる", async () => {
   const { child, closed, nextLine } = startProd(undefined, {
     runnerIgnoresStop: true,
-    env: { SUKUNA_RESTORE_DELAY_MS: "60000" },
+    env: { MANTRA_RESTORE_DELAY_MS: "60000" },
   });
   const first = [await nextLine(), await nextLine()];
   process.kill(pidOf(first, "server"), "SIGHUP");

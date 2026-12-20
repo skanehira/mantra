@@ -80,7 +80,7 @@ export const renderWithMermaid: MermaidRender = async (code) => {
   });
   const mermaid = await loaded;
   sequence += 1;
-  const { svg } = await mermaid.render(`sukuna-mermaid-${sequence}`, code);
+  const { svg } = await mermaid.render(`mantra-mermaid-${sequence}`, code);
   return svg;
 };
 

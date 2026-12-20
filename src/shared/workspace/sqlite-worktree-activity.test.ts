@@ -7,7 +7,7 @@ import { expect, it } from "vite-plus/test";
 import { createWorktreeActivity } from "./sqlite-worktree-activity";
 
 it("別プロセスから同じ worktree を拒み、別 worktree・再入・解放後の再取得を許可する", () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-worktree-lease-")));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "mantra-worktree-lease-")));
   const modulePath = fileURLToPath(new URL("./sqlite-worktree-activity.ts", import.meta.url));
   const child = () =>
     JSON.parse(

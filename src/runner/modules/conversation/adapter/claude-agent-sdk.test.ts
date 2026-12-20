@@ -688,7 +688,7 @@ it("確認なしで使わせるアプリのツールだけを options.allowedToo
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
-  expect(options?.allowedTools).toEqual(["mcp__sukuna__example_read"]);
+  expect(options?.allowedTools).toEqual(["mcp__mantra__example_read"]);
   session.close();
 });
 
@@ -734,7 +734,7 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
     onQuestion: () => Promise.resolve({}),
     onPermission: () => Promise.resolve({ behavior: "allow" }),
   });
-  const server = options?.mcpServers?.sukuna;
+  const server = options?.mcpServers?.mantra;
   if (server?.type !== "sdk") throw new Error("アプリのツールのサーバーがありません。");
   const sent: { id?: unknown; result?: { isError?: boolean } }[] = [];
   const transport: Transport = {
@@ -1356,14 +1356,14 @@ it.each([
 it("計画の催促は空の番に一度、計画がある番は主の要求 8 回の後にだけ返す", () => {
   const reminders = new TimelineReminders();
   const tool = { name: "Read", callId: "a", succeeded: true };
-  const write = { name: "mcp__sukuna__timeline_tasks", callId: "plan", succeeded: true };
+  const write = { name: "mcp__mantra__timeline_tasks", callId: "plan", succeeded: true };
   reminders.startTurn();
   reminders.requestStarted();
   expect([
     reminders.toolFinished(tool, true, () => false),
     reminders.toolFinished(tool, true, () => false),
   ]).toEqual([
-    "この会話には sukuna の計画がまだありません。複数の手順がある作業では計画を書いてください。",
+    "この会話には mantra の計画がまだありません。複数の手順がある作業では計画を書いてください。",
     undefined,
   ]);
   reminders.toolFinished(write, true, () => false);
@@ -1378,7 +1378,7 @@ it("計画の催促は空の番に一度、計画がある番は主の要求 8 �
     reminders.toolFinished({ ...tool, callId: "parallel" }, true, () => true),
   ]).toEqual([
     undefined,
-    "sukuna の計画がしばらく更新されていません。作業の進み具合を計画に反映してください。",
+    "mantra の計画がしばらく更新されていません。作業の進み具合を計画に反映してください。",
     undefined,
   ]);
 });
@@ -1396,7 +1396,7 @@ async function claudeRunner() {
         [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
         mcpServerStatus: async () => [
           { name: "timeline", source: "plugin", status: "disabled" },
-          { name: "sukuna", status: "connected" },
+          { name: "mantra", status: "connected" },
         ],
         interrupt: async () => {},
         stopTask: async () => {},
@@ -1422,7 +1422,7 @@ async function claudeRunner() {
     options: () => options,
     close: async () => {
       messages.close();
-      const server = options?.mcpServers?.sukuna;
+      const server = options?.mcpServers?.mantra;
       if (server?.type === "sdk") await server.instance.close();
       await runner.shutdown();
       database.close();
@@ -1441,8 +1441,8 @@ function expectHistoryTools(options?: Options) {
     ?.split("\n\n")
     .filter((text) => text.includes("history_search"));
   expect(guidance).toEqual([historyInstructions]);
-  expect(options?.allowedTools?.filter((tool) => tool.startsWith("mcp__sukuna__history_"))).toEqual(
-    ["mcp__sukuna__history_search", "mcp__sukuna__history_read"],
+  expect(options?.allowedTools?.filter((tool) => tool.startsWith("mcp__mantra__history_"))).toEqual(
+    ["mcp__mantra__history_search", "mcp__mantra__history_read"],
   );
 }
 
@@ -1514,10 +1514,10 @@ it("Claude の会話の開始時に目標ごとの計画の書き方が届き、
     )._unsafeUnwrap();
     const options = f.options();
     expectHistoryTools(options);
-    const server = options?.mcpServers?.sukuna;
+    const server = options?.mcpServers?.mantra;
     if (server?.type !== "sdk") throw new Error("アプリの MCP サーバーがありません。");
     const { call, tools } = await connectTools(server);
-    expectTimelineGuidance("mcp__sukuna__", appendedInstructions(options), tools);
+    expectTimelineGuidance("mcp__mantra__", appendedInstructions(options), tools);
     expect(await call("history_search", { query: "作業を始める" })).toEqual({
       content: [
         { type: "text", text: '{"matches":[{"seq":1,"speaker":"開発者","text":"作業を始める"}]}' },
@@ -1578,10 +1578,10 @@ it("Claude の再開時に目標ごとの計画の書き方が届き、最初の
     const options = f.options();
     expect(options?.resume).toBe("previous");
     expectHistoryTools(options);
-    const server = options?.mcpServers?.sukuna;
+    const server = options?.mcpServers?.mantra;
     if (server?.type !== "sdk") throw new Error("アプリの MCP サーバーがありません。");
     const { call, tools } = await connectTools(server);
-    expectTimelineGuidance("mcp__sukuna__", appendedInstructions(options), tools);
+    expectTimelineGuidance("mcp__mantra__", appendedInstructions(options), tools);
     const latest = {
       content: [
         { type: "text", text: '{"messages":[{"seq":1,"speaker":"開発者","text":"/context"}]}' },
@@ -1632,7 +1632,7 @@ it("端末用プラグインのある Claude の自動開始の番にも催促�
       await runner.runtime.send(id, { text: "作業を始める", images: [], origin: "developer" })
     )._unsafeUnwrap();
     const options = f.options();
-    const server = options?.mcpServers?.sukuna;
+    const server = options?.mcpServers?.mantra;
     if (server?.type !== "sdk") throw new Error("アプリの MCP サーバーがありません。");
     expect(options?.settings).toMatchObject({ enabledPlugins: { "timeline@local": false } });
     const hook = options?.hooks?.PostToolUse?.[0]?.hooks[0];
@@ -1675,7 +1675,7 @@ it("端末用プラグインのある Claude の自動開始の番にも催促�
       hookSpecificOutput: {
         hookEventName: "PostToolUse",
         additionalContext:
-          "この会話には sukuna の計画がまだありません。複数の手順がある作業では計画を書いてください。",
+          "この会話には mantra の計画がまだありません。複数の手順がある作業では計画を書いてください。",
       },
     };
     const canUseTool = options?.canUseTool;
@@ -1743,7 +1743,7 @@ it("端末用プラグインのある Claude の自動開始の番にも催促�
       uuid: "plan-request",
       parent_tool_use_id: null,
       message: {
-        content: [{ type: "tool_use", id: "write", name: "mcp__sukuna__timeline_tasks", input }],
+        content: [{ type: "tool_use", id: "write", name: "mcp__mantra__timeline_tasks", input }],
       },
     });
     messages.push({

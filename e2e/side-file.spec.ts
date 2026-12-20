@@ -13,7 +13,7 @@ const agenda = ["# 定例の議題", "1. 在庫の引き当て (10 分)", "2. �
 
 const test = base.extend<{ conversation: string }>({
   conversation: async ({ browserName: _browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
     const id = ulid();
     const cwd = join(home, id);

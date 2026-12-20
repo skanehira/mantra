@@ -26,8 +26,8 @@ export function vimCount(view: EditorView): string {
 
 type VisualMotion = Parameters<typeof Vim.defineMotion>[1];
 
-const VISUAL_MOTION = "sukunaVisualMotion";
-const VISUAL_MOTION_KEY = "<SukunaVisualMotion>";
+const VISUAL_MOTION = "mantraVisualMotion";
+const VISUAL_MOTION_KEY = "<MantraVisualMotion>";
 
 export function runVisualMotion(
   view: EditorView,
@@ -96,7 +96,7 @@ function runMappedKeys(
     }
     const start = i;
     while (i + 1 < tokens.length && tokens[i] !== "<CR>" && tokens[i] !== "<Esc>") i++;
-    const binding = "<SukunaPrompt>";
+    const binding = "<MantraPrompt>";
     const mode = state?.inputState.operator
       ? "operatorPending"
       : state?.visualMode
@@ -192,7 +192,7 @@ export function applyVim(
   cm.on("vim-keypress", syncMode);
   const invoke = (entry: KeymapEntry, context: ActionContext, event: KeyboardEvent) => {
     if (!entry.to) return;
-    const mappingKey = "<SukunaDispatch>";
+    const mappingKey = "<MantraDispatch>";
     const mode = getCM(view)?.state.vim?.visualMode ? "visual" : "normal";
     if ("keys" in entry.to) {
       if (mappedMotion) return runMappedKeys(cm, entry.to.keys, mappedMotion, event);
@@ -200,12 +200,12 @@ export function applyVim(
       Vim.noremap(mappingKey, keys, mode);
     } else {
       const name = entry.to.action;
-      Vim.defineAction("sukunaDispatch", () => {
+      Vim.defineAction("mantraDispatch", () => {
         if (context.selection && (name === "stock.question" || name === "stock.instruct"))
           Vim.handleKey(cm, "<Esc>", "mapping");
         void controller.run(name, context);
       });
-      Vim.mapCommand(mappingKey, "action", "sukunaDispatch", {}, { context: mode });
+      Vim.mapCommand(mappingKey, "action", "mantraDispatch", {}, { context: mode });
     }
     try {
       Vim.handleKey(cm, mappingKey, "user");

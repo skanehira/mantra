@@ -144,8 +144,8 @@ async function fixture(
   const scriptPath = join(home, "agent.json");
   writeFileSync(scriptPath, JSON.stringify(script));
   const environment = testEnvironment(home, {
-    SUKUNA_AGENT: "fake",
-    SUKUNA_AGENT_SCRIPT: scriptPath,
+    MANTRA_AGENT: "fake",
+    MANTRA_AGENT_SCRIPT: scriptPath,
   });
   const agent = new RecordingAgent(script);
   const runAgent = codexAgent ? new AgentRouter(agent, codexAgent) : agent;
@@ -2669,7 +2669,7 @@ it("正常終了した番だけが預かった画像付き指示を順に届け�
     rules: [
       {
         match: "^初回$",
-        steps: [{ tool: "mcp__sukuna__gate", input: {}, result: "ignored" }, { end: "success" }],
+        steps: [{ tool: "mcp__mantra__gate", input: {}, result: "ignored" }, { end: "success" }],
       },
     ],
     fallback: [{ text: "配達後の応答" }, { hold: true }],
@@ -2961,7 +2961,7 @@ it.each(["send", "interrupt"])(
       rules: [
         {
           match: "^最初$",
-          steps: [{ tool: "mcp__sukuna__gate", input: {}, result: "ignored" }, { end: "success" }],
+          steps: [{ tool: "mcp__mantra__gate", input: {}, result: "ignored" }, { end: "success" }],
         },
       ],
       fallback: [{ hold: true }],
@@ -3301,7 +3301,7 @@ it.each([
         {
           match: "^初回$",
           steps: [
-            { tool: "mcp__sukuna__image_gate", input: {}, result: "ignored" },
+            { tool: "mcp__mantra__image_gate", input: {}, result: "ignored" },
             { end: "success" },
           ],
         },
@@ -5103,7 +5103,7 @@ it("接続先を替えると変更前の未回答の質問を閉じ、変更前�
       incomingWith("127.0.0.1", 1),
     );
     expect(response.status).toBe(202);
-    return response.headers.get("X-Sukuna-Message-Retractable");
+    return response.headers.get("X-Mantra-Message-Retractable");
   };
   expect(await retractable()).toBe("true");
 
@@ -5185,7 +5185,7 @@ it("モデルだけを替えると変更前の未回答の質問を閉じ、変�
       incomingWith("127.0.0.1", 1),
     );
     expect(response.status).toBe(202);
-    return response.headers.get("X-Sukuna-Message-Retractable");
+    return response.headers.get("X-Mantra-Message-Retractable");
   };
   expect(await retractable()).toBe("true");
 

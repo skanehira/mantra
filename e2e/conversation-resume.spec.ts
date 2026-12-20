@@ -22,7 +22,7 @@ const titles = {
 };
 
 function withDatabase(use: (db: Database.Database, home: string) => void) {
-  const home = realpathSync(process.env.SUKUNA_E2E_HOME!);
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
   const db = new Database(databasePath(home), { fileMustExist: true });
   try {
     db.pragma("foreign_keys = ON");
@@ -143,7 +143,7 @@ async function resume(page: Page, fromProject: boolean) {
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話へ移り、一覧の完了から閉じた会話を再開する", async ({
+test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話へ移り、一覧の完了から閉じた会話を再開する", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -162,9 +162,9 @@ test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話�
   const preview = dialog.getByRole("region", { name: "プレビュー" });
   await expect(dialog.getByRole("option", { name: /Claude Code/ })).toBeVisible();
   await expect(dialog.getByRole("option", { name: /Codex CLI/ })).toBeVisible();
-  await expect(dialog.getByRole("option", { name: /Sukuna/ }).first()).toBeVisible();
+  await expect(dialog.getByRole("option", { name: /Mantra/ }).first()).toBeVisible();
   await expect(preview.getByRole("textbox", { name: "バッファ" })).toBeVisible();
-  await capture(page, "プロジェクトの Sukuna と CLI の会話候補");
+  await capture(page, "プロジェクトの Mantra と CLI の会話候補");
 
   await search.fill("予壁");
   await expect(dialog.getByRole("option", { name: /Claude Code/ })).toHaveAttribute(
@@ -181,7 +181,7 @@ test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話�
   );
   await expect(preview.getByText("再試行のテストを見てください。", { exact: true })).toBeVisible();
   await capture(page, "Codex CLI の会話を絞り込み履歴を表示");
-  await dialog.getByRole("button", { name: "Sukuna で開く" }).click();
+  await dialog.getByRole("button", { name: "Mantra で開く" }).click();
   const imported = page.getByRole("region", { name: "会話: 決済の再試行テストを整理する" });
   const importedBuffer = imported.getByRole("textbox", { name: "バッファ" });
   await expect(importedBuffer).toBeFocused();
@@ -215,7 +215,7 @@ test("（US-048）プロジェクトの CLI と Sukuna の履歴を見て会話�
   await expect(preview.getByRole("button", { name: /結果を表示/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(preview.getByText(/在庫集計の出力/)).toBeVisible();
-  await capture(page, "題名の離れた文字で探した Sukuna の会話とツール結果");
+  await capture(page, "題名の離れた文字で探した Mantra の会話とツール結果");
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/conversations/${ids.local}$`));
 

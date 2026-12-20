@@ -6,7 +6,7 @@ import { FakeGit } from "./fake-git";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-fake-git-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-fake-git-")));
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });

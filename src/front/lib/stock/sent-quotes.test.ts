@@ -88,7 +88,7 @@ describe("conversationQuoteHeading", () => {
       "AI がツールで聞いた質問",
       "AI の発言から",
       event("tool_use", {
-        name: "mcp__sukuna__ask_developer",
+        name: "mcp__mantra__ask_developer",
         input: { questions: [{ text: "どちらにしますか" }] },
         parent_tool_use_id: null,
       }),

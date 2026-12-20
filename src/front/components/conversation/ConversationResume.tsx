@@ -11,7 +11,7 @@ const actionClass =
   "button-content cursor-pointer rounded px-2 py-1 text-[12px] text-muted hover:bg-raised disabled:cursor-default disabled:opacity-50";
 const messages: Record<ResumeSlot, string> = {
   projects: "プロジェクトを取得できませんでした",
-  sukuna: "会話を取得できませんでした",
+  mantra: "会話を取得できませんでした",
   claude: "Claude Code の会話を取得できませんでした",
   codex: "Codex CLI の会話を取得できませんでした",
   preview: "会話の履歴を取得できませんでした",
@@ -203,7 +203,7 @@ function PreviewPane({
                 disabled={!picker.canOpen || !!retryAttempt}
                 onClick={picker.confirm}
               >
-                {selected.source === "sukuna" ? "開く" : "Sukuna で開く"}
+                {selected.source === "mantra" ? "開く" : "Mantra で開く"}
               </button>
             )}
           </>

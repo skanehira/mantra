@@ -35,7 +35,7 @@ describe("アプリシェル", () => {
     );
     fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
     expect(reload).toHaveBeenCalledOnce();
-    fireEvent.mouseDown(screen.getByRole("region", { name: "sukuna" }));
+    fireEvent.mouseDown(screen.getByRole("region", { name: "mantra" }));
     expect(controller.snapshot().active).toBe("tree");
     fireEvent.click(within(main).getByRole("button", { name: "一覧へ戻る" }));
     expect(screen.getByRole("region", { name: "一覧" })).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("アプリシェル", () => {
       /^取得できませんでした。再読み込みしてください。$/,
     );
     expect(within(main).getByRole("button", { name: "再読み込み" })).toBeEnabled();
-    expect(screen.getByRole("region", { name: "sukuna" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "mantra" })).toBeInTheDocument();
   });
 
   it("切断中も最後の内容を保持し、再接続するとつながらない表示だけが消える", () => {
@@ -305,7 +305,7 @@ describe("アプリシェル", () => {
         await within(await screen.findByRole("region", { name: title })).findByRole("alert"),
       ).toHaveTextContent(/^この会話を表示できません。一覧から選び直してください。$/);
       expect(screen.queryByText("取得済みの会話の本文", { exact: true })).toBeNull();
-      expect(screen.getByRole("region", { name: "sukuna" })).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "mantra" })).toBeInTheDocument();
     },
   );
 
@@ -337,7 +337,7 @@ describe("アプリシェル", () => {
     expect(within(main).getByRole("alert")).toHaveTextContent(
       /^画面を表示できませんでした。再読み込みしてください。$/,
     );
-    fireEvent.mouseDown(screen.getByRole("region", { name: "sukuna" }));
+    fireEvent.mouseDown(screen.getByRole("region", { name: "mantra" }));
     expect(controller.snapshot().active).toBe("tree");
     fireEvent.click(screen.getByRole("button", { name: "右から復旧" }));
     fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
@@ -453,7 +453,7 @@ describe("サーバー接続の確認", () => {
         />,
       );
       const input = await screen.findByRole("textbox", { name: "書きかけの入力" });
-      const tree = screen.getByRole("region", { name: "sukuna" });
+      const tree = screen.getByRole("region", { name: "mantra" });
       fireEvent.change(input, { target: { value: "送信前の指示" } });
       await act(async () => {
         revalidating = true;
@@ -463,7 +463,7 @@ describe("サーバー接続の確認", () => {
       const main = screen.getByRole("region", { name: "会話" });
       expect(screen.getByRole("textbox", { name: "書きかけの入力" })).toBe(input);
       expect(input).toHaveValue("送信前の指示");
-      expect(screen.getByRole("region", { name: "sukuna" })).toBe(tree);
+      expect(screen.getByRole("region", { name: "mantra" })).toBe(tree);
       expect(
         within(main).getByText("最後に取得した会話の本文", { exact: true }),
       ).toBeInTheDocument();
@@ -500,7 +500,7 @@ describe("サーバー接続の確認", () => {
         expect(within(main).queryByRole("button", { name: "再読み込み" })).toBeNull();
         expect(screen.getByRole("textbox", { name: "書きかけの入力" })).toBe(input);
         expect(input).toHaveValue("送信前の指示");
-        expect(screen.getByRole("region", { name: "sukuna" })).toBe(tree);
+        expect(screen.getByRole("region", { name: "mantra" })).toBe(tree);
         fireEvent.mouseDown(tree);
         expect(controller.snapshot().active).toBe("tree");
         await act(async () => {
@@ -512,7 +512,7 @@ describe("サーバー接続の確認", () => {
         });
         expect(navigation.snapshot()).toEqual({ kind: "home" });
         expect(await screen.findByText("取得した一覧", { exact: true })).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "sukuna" })).toBe(tree);
+        expect(screen.getByRole("region", { name: "mantra" })).toBe(tree);
         expect(screenRequests).toEqual(["conversation", "home"]);
         expect(requests).toBe(5);
       }

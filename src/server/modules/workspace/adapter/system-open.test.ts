@@ -8,7 +8,7 @@ import { createSystemOpen } from "./system-open";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "sukuna-system-open-"));
+  dir = mkdtempSync(join(tmpdir(), "mantra-system-open-"));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

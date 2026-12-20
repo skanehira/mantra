@@ -1715,7 +1715,7 @@ describe("ツリーの行の省略", () => {
       <Layout
         controller={controller}
         tree={
-          <Frame title="sukuna" side="tree">
+          <Frame title="mantra" side="tree">
             <ItemWindow side="tree" viewName="tree" lines={lines} onReady={() => {}} />
           </Frame>
         }
@@ -1727,7 +1727,7 @@ describe("ツリーの行の省略", () => {
       />,
     );
     act(() => controller.focus(focus));
-    return { controller, window: itemWindow("sukuna") };
+    return { controller, window: itemWindow("mantra") };
   }
 
   const fullTexts = () =>

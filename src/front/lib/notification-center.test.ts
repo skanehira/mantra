@@ -233,7 +233,7 @@ it("（US-034）「すべて消す」は、表示中かどうかを問わず出�
   ]);
   await s.center.reload();
   s.center.addLocal("update", {
-    title: "sukuna",
+    title: "mantra",
     body: "アプリが更新されました。選ぶと読み直して新しい版にします",
     level: "info",
     url: null,
@@ -327,7 +327,7 @@ it("バナーを押して開いたあとに届いた通知のバナーは、6 �
 
 it("このタブだけの通知は同じ種類のものを置き換え、アプリの更新を選ぶと読み直す", () => {
   const s = setup();
-  const update = { title: "sukuna", body: "更新", level: "info" as const, url: null };
+  const update = { title: "mantra", body: "更新", level: "info" as const, url: null };
   s.center.addLocal("update", update);
   s.center.addLocal("update", update);
   const [only] = s.center.snapshot().items;

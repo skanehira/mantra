@@ -172,12 +172,12 @@ describe("台本型の AI", () => {
   });
 
   it("アプリのツールを実行し、shell を会話の作業ディレクトリで実行する", async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-script-")));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mantra-script-")));
     const contexts: unknown[] = [];
     const agent = new ScriptedAgent({
       rules: [],
       fallback: [
-        { tool: "mcp__sukuna__report", input: { done: true }, result: "unused" },
+        { tool: "mcp__mantra__report", input: { done: true }, result: "unused" },
         { shell: "printf '%s' \"$PWD\"; exit 7" },
         { end: "success" },
       ],
@@ -469,7 +469,7 @@ describe("番の途中で終わったタスクの after_background", () => {
       {
         match: "^報告するまで待つ",
         steps: [{ background: "t1" }, { hold: true as const }],
-        after_background: [{ tool: "mcp__sukuna__report", input: {} }, { end: "success" }],
+        after_background: [{ tool: "mcp__mantra__report", input: {} }, { end: "success" }],
       },
     ],
   };

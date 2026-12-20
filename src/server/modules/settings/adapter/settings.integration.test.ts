@@ -199,7 +199,7 @@ describe("設定と配信", () => {
       .run();
     mkdirSync(join(f.home, "backups"));
     for (const [name, at, size] of [
-      ["sukuna-2026-11-26.db", 3000, 3],
+      ["mantra-2026-11-26.db", 3000, 3],
       ["before-restore-20261125-101500.db", 2000, 2],
       ["unfinished.tmp", 4000, 9],
     ] as const) {

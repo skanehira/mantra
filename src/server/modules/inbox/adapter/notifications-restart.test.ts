@@ -199,7 +199,7 @@ describe("通知の再起動対照", () => {
 });
 
 function tagOf(url: string | null): string {
-  const { pathname, searchParams } = new URL(url ?? "", "http://sukuna.test");
+  const { pathname, searchParams } = new URL(url ?? "", "http://mantra.test");
   const thread = searchParams.get("thread");
   if (thread) return "conversation:" + thread;
   const [, kind, id] = pathname.split("/");

@@ -13,7 +13,7 @@ const target = "00000000000000000000000106";
 const otherFile = "AGENTS.md";
 const fileName = "README.md";
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
   db.prepare(
@@ -40,7 +40,7 @@ test.beforeAll(() => {
   db.close();
 });
 test.afterAll(() => {
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!));
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!));
   db.pragma("foreign_keys = ON");
   db.prepare("DELETE FROM conversations WHERE project_id = ?").run(project);
   db.prepare("DELETE FROM projects WHERE id IN (?,?)").run(project, otherProject);
@@ -175,7 +175,7 @@ for (const { side, scenario } of cases) {
     const label = side === "tree" ? "z-history-docs" : fileName;
     const otherFilePage = `/conversations/${first}/file?path=${otherFile}&line=1`;
     const region = page.getByRole("region", {
-      name: side === "tree" ? "sukuna" : "ファイル",
+      name: side === "tree" ? "mantra" : "ファイル",
       exact: true,
     });
     const choose = async (value: string) => {
@@ -365,7 +365,7 @@ for (const { side, scenario } of cases) {
         ).toBeFocused();
         await expect(
           page
-            .getByRole("region", { name: "sukuna", exact: true })
+            .getByRole("region", { name: "mantra", exact: true })
             .getByRole("button", { name: "z-history-docs", exact: true }),
         ).toBeVisible();
         if (side === "tree") {

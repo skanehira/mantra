@@ -36,7 +36,7 @@ function harnessRepository(path: string) {
 test("（US-086）設定の画面のハーネスの行にリポジトリを書いて Enter を押すと、ハーネスの版の行に取得した版とコミットが出る", async ({
   page,
 }) => {
-  const path = mkdtempSync(join(tmpdir(), "sukuna-harness-"));
+  const path = mkdtempSync(join(tmpdir(), "mantra-harness-"));
   const { commit, addCommit } = harnessRepository(path);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

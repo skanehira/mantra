@@ -10,7 +10,7 @@ import { openConversationStarter, startInProjectDirectory } from "./start-conver
 test("（US-065）一覧で Space n を押し、プロジェクトの欄に名前の一部を打って候補から選ぶと「worktree を作って始める」が選ばれ、Enter を押すと新しい worktree が作られ、その中で動く会話が開く", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const cwd = realpathSync(mkdtempSync(join(home, "start-worktree-")));
   const id = basename(cwd);
@@ -161,7 +161,7 @@ test("（US-046）指示をまだ送っていない会話でも、入力欄の�
 test("会話の入力欄に 3 行書き、3 行目で @ に続けてファイルの名前の一部を打つと、補完のウィンドウが 3 行目のすぐ上に出て、ウィンドウの下端が 3 行目の上端にそろい、1 行目と 2 行目に重なる", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const file = join(home, "shop-api", "placement-notes.md");
   writeFileSync(file, "置き場所の確認");

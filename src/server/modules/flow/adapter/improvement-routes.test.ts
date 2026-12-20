@@ -71,7 +71,7 @@ const row = () => ({
   projectId: "p",
   repositoryPath: home,
   defaultBranch: "main",
-  branch: "sukuna/improve-x",
+  branch: "mantra/improve-x",
   baseCommit: "base",
   headCommit: "head",
   title: "題",

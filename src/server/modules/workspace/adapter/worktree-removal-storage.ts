@@ -26,7 +26,7 @@ export function createWorktreeRemovalStorage(
   const location = async (cwd: string, id: string) => {
     const result = await git.commonDir(cwd);
     return result.isOk()
-      ? ok(join(result.value, "sukuna-worktree-removals", `${encodeURIComponent(id)}.json`))
+      ? ok(join(result.value, "mantra-worktree-removals", `${encodeURIComponent(id)}.json`))
       : err(failure());
   };
   return {

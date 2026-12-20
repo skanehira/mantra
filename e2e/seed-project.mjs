@@ -26,7 +26,7 @@ while (!(await runnerReady())) {
 
 const project = join(home, "shop-api");
 mkdirSync(project);
-const db = new Database(join(home, "data", "sukuna", "sukuna.db"), { fileMustExist: true });
+const db = new Database(join(home, "data", "mantra", "mantra.db"), { fileMustExist: true });
 try {
   db.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)").run(
     "01J0000000000000000000000W",

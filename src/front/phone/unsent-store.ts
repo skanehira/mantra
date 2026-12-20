@@ -11,7 +11,7 @@ export type UnsentEntry = {
 export type UnsentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 export type UnsentStore = ReturnType<typeof createUnsentStore>;
 
-const prefix = "sukuna:unsent:";
+const prefix = "mantra:unsent:";
 const keepMs = 7 * 24 * 60 * 60 * 1000;
 
 function parseAnswers(value: unknown): UnsentAnswers | null {

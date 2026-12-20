@@ -5,7 +5,7 @@ import { backupDay, backupFileId, backupFileName, beforeRestoreName } from "./ba
 it.prop([fc.date({ min: new Date(2020, 0, 1), max: new Date(2099, 11, 31), noInvalidDate: true })])(
   "日ごとと復元直前の名前を同じバックアップIDへ戻す",
   (date) => {
-    const daily = `sukuna-${backupDay(date)}.db`;
+    const daily = `mantra-${backupDay(date)}.db`;
     const before = beforeRestoreName(date);
     expect(backupFileId(daily)?.kind).toBe("daily");
     expect(backupFileId(before)?.kind).toBe("before_restore");

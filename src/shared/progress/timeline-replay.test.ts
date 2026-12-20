@@ -606,7 +606,7 @@ it("移行した操作がなければ旧ツールの成功分を呼び出し順�
 });
 
 it("計画の成功順・壊れた操作・後から記録したサブエージェントを反映する", () => {
-  const name = "mcp__sukuna__timeline_tasks";
+  const name = "mcp__mantra__timeline_tasks";
   const call = (seq: number, id: string, parent: string | null, ops: unknown[]) => ({
     seq,
     createdAt: seq,

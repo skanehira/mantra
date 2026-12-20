@@ -16,7 +16,7 @@ export function createBackupFiles(home: string, sqlite: Database.Database) {
       for (const file of readdirSync(dir, { withFileTypes: true })) {
         if (
           file.isFile() &&
-          /^sukuna-\d{4}-\d{2}-\d{2}\.db\.tmp(?:-journal|-wal|-shm)?$/.test(file.name)
+          /^mantra-\d{4}-\d{2}-\d{2}\.db\.tmp(?:-journal|-wal|-shm)?$/.test(file.name)
         )
           rmSync(join(dir, file.name));
       }
@@ -29,7 +29,7 @@ export function createBackupFiles(home: string, sqlite: Database.Database) {
     },
     async write(day: string) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const output = join(dir, `sukuna-${day}.db`);
+      const output = join(dir, `mantra-${day}.db`);
       const temporary = output + ".tmp";
       try {
         await sqlite.backup(temporary);

@@ -13,7 +13,7 @@ const designPrompt =
   "予約の取消期限を設計して。実装スキルは api-build を使ってください。承認します。";
 
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
@@ -29,7 +29,7 @@ test.beforeAll(() => {
   db.close();
 });
 test.afterAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) return;
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
@@ -89,14 +89,14 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
     name: "会話: 実装 · 予約の取消期限",
   });
   await expect(implementation).toBeVisible();
-  await expect(implementation.getByText(/^sukuna/)).toBeVisible();
+  await expect(implementation.getByText(/^mantra/)).toBeVisible();
   await expect(implementation.getByText(/^予約の取消期限を実装してください。/)).toBeVisible();
   await expect(implementation.getByText("設計書を確認しました。", { exact: true })).toBeVisible();
   await expect(implementation.getByText(/^設計の会話へ　予約の取消期限を設計して/)).toBeVisible();
   await implementation.getByRole("textbox", { name: "バッファ" }).focus();
   await page.keyboard.press("g");
   await page.keyboard.press("g");
-  await capture(page, "実装の会話が開き、sukuna の最初の依頼が出た状態");
+  await capture(page, "実装の会話が開き、mantra の最初の依頼が出た状態");
 
   await moveToLine(page, implementation, "設計の会話へ");
   await page.keyboard.press("Enter");

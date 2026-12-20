@@ -39,7 +39,7 @@ it("中継のトークンは実行元の会話の計画にだけ使え、実行�
   const call = async (config: typeof first, name = "timeline_read") => {
     const response = await app.request("/timeline-mcp/tools", {
       method: "POST",
-      headers: { "x-sukuna-timeline-token": config.env[timelineMcpTokenKey]! },
+      headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
       body: JSON.stringify({ name, arguments: {} }),
     });
     return { status: response.status, body: await response.json() };
@@ -49,7 +49,7 @@ it("中継のトークンは実行元の会話の計画にだけ使え、実行�
     body: {
       isError: false,
       content: [{ type: "text", text: "first" }],
-      structuredContent: { sukunaAccepted: true },
+      structuredContent: { mantraAccepted: true },
     },
   });
   expect(await call(first, "issue_get")).toEqual({
@@ -57,7 +57,7 @@ it("中継のトークンは実行元の会話の計画にだけ使え、実行�
     body: {
       isError: true,
       content: [{ type: "text", text: "このツールは使えません。" }],
-      structuredContent: { sukunaAccepted: false },
+      structuredContent: { mantraAccepted: false },
     },
   });
   bridge.close(first);
@@ -67,7 +67,7 @@ it("中継のトークンは実行元の会話の計画にだけ使え、実行�
     body: {
       isError: false,
       content: [{ type: "text", text: "second" }],
-      structuredContent: { sukunaAccepted: true },
+      structuredContent: { mantraAccepted: true },
     },
   });
   bridge.close(second);
@@ -107,12 +107,12 @@ it("中継は入力を検査せず、ツールの処理に渡して理由の文�
       onQuestion: async () => ({}),
       onPermission: async () => ({ behavior: "allow" }),
     },
-    "sukuna",
+    "mantra",
   );
   const call = async (body: unknown) => {
     const response = await app.request("/timeline-mcp/tools", {
       method: "POST",
-      headers: { "x-sukuna-timeline-token": config.env[timelineMcpTokenKey]! },
+      headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
       body: JSON.stringify(body),
     });
     return response.json();
@@ -120,17 +120,17 @@ it("中継は入力を検査せず、ツールの処理に渡して理由の文�
   expect(await call({ name: "ask_developer", arguments: { unknown: true } })).toEqual({
     isError: false,
     content: [{ type: "text", text: '{"unknown":true}' }],
-    structuredContent: { sukunaAccepted: true },
+    structuredContent: { mantraAccepted: true },
   });
   expect(await call({ name: "ask_developer" })).toEqual({
     isError: false,
     content: [{ type: "text", text: "{}" }],
-    structuredContent: { sukunaAccepted: true },
+    structuredContent: { mantraAccepted: true },
   });
   expect(await call({ arguments: "no name" })).toEqual({
     isError: true,
     content: [{ type: "text", text: "このツールは使えません。" }],
-    structuredContent: { sukunaAccepted: false },
+    structuredContent: { mantraAccepted: false },
   });
 });
 
@@ -172,7 +172,7 @@ it("Codex の計画の中継は設計の完了のツールも公開し、通常�
     onPermission: async () => ({ behavior: "allow" }),
   });
   const response = await app.request("/timeline-mcp/tools", {
-    headers: { "x-sukuna-timeline-token": config.env[timelineMcpTokenKey]! },
+    headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
   });
   const body = (await response.json()) as { tools: { name: string; inputSchema: unknown }[] };
   expect(body.tools.map((entry) => entry.name)).toEqual(["complete_design"]);

@@ -1,4 +1,4 @@
-const dailyFile = /^sukuna-(\d{4}-\d{2}-\d{2})\.db$/;
+const dailyFile = /^mantra-(\d{4}-\d{2}-\d{2})\.db$/;
 const beforeRestoreFile = /^(before-restore-\d{8}-\d{6})\.db$/;
 
 export function backupFileId(name: string) {
@@ -9,7 +9,7 @@ export function backupFileId(name: string) {
 }
 
 export function backupFileName(id: string): string | undefined {
-  const name = id.startsWith("before-restore-") ? `${id}.db` : `sukuna-${id}.db`;
+  const name = id.startsWith("before-restore-") ? `${id}.db` : `mantra-${id}.db`;
   return backupFileId(name) ? name : undefined;
 }
 

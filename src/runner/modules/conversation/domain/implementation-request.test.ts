@@ -215,7 +215,7 @@ describe("初回の指示", () => {
   it("設計の完了を知らせる判断と、実装スキルの決め方を開発者が始めた会話の実行にだけ渡す", () => {
     const text = implementationInstructions({ kind: "chat" });
     for (const phrase of [
-      "mcp__sukuna__complete_design",
+      "mcp__mantra__complete_design",
       "サブエージェントには委ねない",
       "相談、レビューのみ、設計の取りやめなら",
       "確定版の承認を待って",

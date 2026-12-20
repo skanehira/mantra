@@ -1317,7 +1317,7 @@ async function startInWorktree(f: ReturnType<typeof fixture>) {
   mkdirSync(cwd);
   f.database.sqlite
     .prepare(
-      "INSERT INTO worktrees (id, project_id, path, branch, origin) VALUES ('w', 'p', ?, 'sukuna/issue-1', 'flow')",
+      "INSERT INTO worktrees (id, project_id, path, branch, origin) VALUES ('w', 'p', ?, 'mantra/issue-1', 'flow')",
     )
     .run(cwd);
   const agent = new ControlledAgent({ rules: [] });

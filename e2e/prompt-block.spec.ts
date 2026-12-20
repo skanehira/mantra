@@ -43,7 +43,7 @@ test("（US-025）入力欄の Normal から Ctrl+v で 3 行の先頭を矩形�
 test("（US-025）矩形のファイル補完を . で繰り返すと、4 行の @order がすべて @src/order.ts に替わる", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const src = join(home, "shop-api", "src");
   mkdirSync(src);

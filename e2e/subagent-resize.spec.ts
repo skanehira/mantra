@@ -32,7 +32,7 @@ async function prepareConversation(request: APIRequestContext) {
       return events.some((event) => event.type === "turn_end");
     })
     .toBe(true);
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!), { fileMustExist: true });
   try {
     db.prepare(`UPDATE conversation_events SET created_at = created_at - 86400000
       WHERE conversation_id = ? AND type = 'subagent_started' AND json_extract(payload,'$.task_id') = 'stock'`).run(

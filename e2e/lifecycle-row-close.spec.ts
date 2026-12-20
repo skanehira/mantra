@@ -7,7 +7,7 @@ const id = "00000000000000000000000103";
 const title = "行から片付ける見積もりの相談";
 
 function withDatabase(work: (db: Database.Database) => void) {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home), { fileMustExist: true });
   try {

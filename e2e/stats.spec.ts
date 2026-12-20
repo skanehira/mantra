@@ -4,7 +4,7 @@ import { capture } from "./evidence";
 
 const conversationId = "00000000000000000000000136";
 const seed = (mode?: string) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   execFileSync("node", ["e2e/seed-stats.mjs", home, ...(mode ? [mode] : [])]);
 };

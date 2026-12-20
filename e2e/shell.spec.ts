@@ -6,7 +6,7 @@ test("存在しない会話から一覧へ戻る", async ({ page }) => {
     await page.goto(path);
     const main = page.getByRole("region", { name: "見つかりません" });
     await expect(main.getByRole("alert")).toBeVisible();
-    await expect(page.getByRole("region", { name: "sukuna" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "mantra" })).toBeVisible();
     await capture(page, "存在しない会話を開いた状態");
     await main.getByRole("button", { name: "一覧へ戻る" }).click();
     await expect(page).toHaveURL("/");

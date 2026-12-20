@@ -9,7 +9,7 @@ export type WorktreeLocation = {
 };
 
 export function worktreeSelection(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) {
-  const key = (projectId: string) => `sukuna:worktree:${projectId}`;
+  const key = (projectId: string) => `mantra:worktree:${projectId}`;
   return {
     read: (projectId: string) => storage.getItem(key(projectId)),
     write: (projectId: string, id: string | null) =>

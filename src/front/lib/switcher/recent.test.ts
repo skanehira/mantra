@@ -3,11 +3,11 @@ import { createRecentLog, recentLimit } from "./recent";
 
 function memoryStorage(initial?: string) {
   const values = new Map<string, string>();
-  if (initial !== undefined) values.set("sukuna:switcher:recent", initial);
+  if (initial !== undefined) values.set("mantra:switcher:recent", initial);
   return {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => void values.set(key, value),
-    raw: () => values.get("sukuna:switcher:recent"),
+    raw: () => values.get("mantra:switcher:recent"),
   };
 }
 

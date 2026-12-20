@@ -14,7 +14,7 @@ const matchLine = "export const reserve = () => reservationTimeout;";
 
 const test = base.extend<{ fileConversation: string }>({
   fileConversation: async ({ browserName: _browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
 
     const id = ulid();
@@ -137,7 +137,7 @@ test("Markdown のファイルの Mermaid の図を描き、図の中の HTML �
   page,
   fileConversation,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const steps = Array.from({ length: 26 }, (_, index) => `S${index}[手順 ${index + 1}]`);
   writeFileSync(
@@ -228,7 +228,7 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   page,
   fileConversation,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const url = "https://example.com/manuals/inventory/reservation/very/long/path/to/the/guide";
   writeFileSync(

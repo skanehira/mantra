@@ -10,7 +10,7 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   page,
   request,
 }) => {
-  const path = mkdtempSync(join(process.env.SUKUNA_E2E_HOME!, "conversation-agent-"));
+  const path = mkdtempSync(join(process.env.MANTRA_E2E_HOME!, "conversation-agent-"));
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   execFileSync("git", [
     "-C",
@@ -101,7 +101,7 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   page,
   request,
 }) => {
-  const path = mkdtempSync(join(process.env.SUKUNA_E2E_HOME!, "conversation-cloud-"));
+  const path = mkdtempSync(join(process.env.MANTRA_E2E_HOME!, "conversation-cloud-"));
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   execFileSync("git", [
     "-C",

@@ -7,7 +7,7 @@ test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1360), hei
 const projectId = "conversation-title-e2e-project";
 const conversationId = "00000000000000000000000130";
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
@@ -20,7 +20,7 @@ test.beforeAll(() => {
   db.close();
 });
 test.afterAll(() => {
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!));
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!));
   db.pragma("foreign_keys = ON");
   db.prepare("DELETE FROM conversations WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
@@ -59,7 +59,7 @@ test("（US-091）会話の設定の題名の欄に新しい題名を打って�
   await expect(page.getByRole("region", { name: `会話: ${renamed}` })).toBeVisible();
   await expect(
     page
-      .getByRole("region", { name: "sukuna", exact: true })
+      .getByRole("region", { name: "mantra", exact: true })
       .getByRole("button")
       .filter({ hasText: renamed }),
   ).toHaveCount(1);

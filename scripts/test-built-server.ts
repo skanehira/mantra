@@ -36,7 +36,7 @@ function builtEnvironment(home: string, port: number) {
     XDG_DATA_HOME: join(home, "data"),
     XDG_STATE_HOME: join(home, "state"),
     XDG_RUNTIME_DIR: join(home, "runtime"),
-    SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
+    MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
   };
 }
 
@@ -47,7 +47,7 @@ async function startBuiltServer(
   options: { ipc?: boolean } = {},
 ): Promise<BuiltServer> {
   const port = await unusedPort();
-  const home = await mkdtemp(join(tmpdir(), "sukuna-built-"));
+  const home = await mkdtemp(join(tmpdir(), "mantra-built-"));
   const child = spawn(process.execPath, [fileURLToPath(entry)], {
     cwd: home,
     env: builtEnvironment(home, port),
@@ -211,11 +211,11 @@ await test(
   { timeout: 20_000 },
   async (t) => {
     const { port, home, child } = await startBuiltServer(t, { ipc: true });
-    const data = join(home, "data", "sukuna");
-    const state = join(home, "state", "sukuna");
-    const database = new Database(join(data, "sukuna.db"), { readonly: true });
+    const data = join(home, "data", "mantra");
+    const state = join(home, "state", "mantra");
+    const database = new Database(join(data, "mantra.db"), { readonly: true });
     try {
-      await database.backup(join(data, "backups", "sukuna-2026-11-25.db"));
+      await database.backup(join(data, "backups", "mantra-2026-11-25.db"));
     } finally {
       database.close();
     }

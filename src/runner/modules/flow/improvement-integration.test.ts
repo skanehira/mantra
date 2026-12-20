@@ -291,7 +291,7 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     projectId: "p",
     repositoryPath: f.home,
     defaultBranch: "main",
-    branch: `sukuna/improve-${row!.id}`,
+    branch: `mantra/improve-${row!.id}`,
     baseCommit: base,
     headCommit: expect.any(String),
     title: proposal.title,
@@ -352,7 +352,7 @@ it("組分けで重複と判定された教訓は、案を作らず根拠を重�
       projectId: "p",
       repositoryPath: f.home,
       defaultBranch: "main",
-      branch: "sukuna/improve-imp-busy",
+      branch: "mantra/improve-imp-busy",
       baseCommit: "b",
       headCommit: "h",
       title: "返信中の案",
@@ -1166,7 +1166,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
     "docs/rule.md": "# 規約\n- 既存\n- 索引を確かめる\n",
     "guide.md": "G2\n",
   });
-  f.git.branch(f.home, "sukuna/improve-two", head);
+  f.git.branch(f.home, "mantra/improve-two", head);
   setting("improvement_state", {
     lastStartedAt: null,
     lastFinishedAt: null,
@@ -1186,7 +1186,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
       projectId: "p",
       repositoryPath: f.home,
       defaultBranch: "main",
-      branch: "sukuna/improve-two",
+      branch: "mantra/improve-two",
       baseCommit: base,
       headCommit: head,
       title: "二つの変更",
@@ -1241,7 +1241,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
     ["item-b", "open"],
   ]);
   expect(rows().find((row) => row.id === "two")!.state).toBe("open");
-  expect(f.git.branchHead(f.home, "sukuna/improve-two")).toBe(head);
+  expect(f.git.branchHead(f.home, "mantra/improve-two")).toBe(head);
   const complete = f.agent.complete.bind(f.agent);
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
     if (params.purpose === "improvement_reapply_files")
@@ -1264,7 +1264,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
   await f.runner.improvements.idle();
   expect(itemsOf("two").map((item) => item.state)).toEqual(["applied", "applied"]);
   expect(rows().find((row) => row.id === "two")!.state).toBe("applied");
-  expect(f.git.branchHead(f.home, "sukuna/improve-two")).toBeNull();
+  expect(f.git.branchHead(f.home, "mantra/improve-two")).toBeNull();
 });
 
 it("既存の open な改善案に教訓を attach すると、題と本文と差分を作り直し、教訓の対応とコメントを保つ", async () => {
@@ -1705,7 +1705,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
   const head = f.git.commitObject(base, "基準を直す", {
     "docs/improvement-criteria.md": "# 改善案を作る基準\n\n## 改善案を作る基準 (直した)\n",
   });
-  f.git.branch(appRepo, "sukuna/improve-crit", head);
+  f.git.branch(appRepo, "mantra/improve-crit", head);
   f.db
     .insert(improvements)
     .values({
@@ -1715,7 +1715,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
       projectId: null,
       repositoryPath: appRepo,
       defaultBranch: "main",
-      branch: "sukuna/improve-crit",
+      branch: "mantra/improve-crit",
       baseCommit: base,
       headCommit: head,
       title: "基準を直す",
@@ -1757,7 +1757,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
   const script = (): GhScript => ({
     responses: [
       {
-        match: "^pr list --head sukuna/improve-crit --state open --json number,url$",
+        match: "^pr list --head mantra/improve-crit --state open --json number,url$",
         stdout: created
           ? JSON.stringify([{ number: 12, url: "https://github.com/o/app/pull/12" }])
           : "[]",
@@ -1765,7 +1765,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
         exit_code: 0,
       },
       {
-        match: "^pr create --base main --head sukuna/improve-crit --title 基準を直す --body 本文$",
+        match: "^pr create --base main --head mantra/improve-crit --title 基準を直す --body 本文$",
         stdout: "https://github.com/o/app/pull/12\n",
         stderr: "",
         exit_code: 0,
@@ -1848,7 +1848,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
       "--base",
       "main",
       "--head",
-      "sukuna/improve-crit",
+      "mantra/improve-crit",
       "--title",
       "基準を直す",
       "--body",
@@ -1918,9 +1918,9 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
     "docs/three.md": "U2\n",
   });
-  f.git.branch(f.home, "sukuna/improve-1", head1);
+  f.git.branch(f.home, "mantra/improve-1", head1);
   const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "T2\n" });
-  f.git.branch(f.home, "sukuna/improve-2", head2);
+  f.git.branch(f.home, "mantra/improve-2", head2);
   setting("improvement_state", {
     lastStartedAt: null,
     lastFinishedAt: null,
@@ -1956,8 +1956,8 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
         updatedAt: 1,
       })
       .run();
-  insertImprovement("imp1", "sukuna/improve-1", "改善1", head1);
-  insertImprovement("imp2", "sukuna/improve-2", "改善2", head2);
+  insertImprovement("imp1", "mantra/improve-1", "改善1", head1);
+  insertImprovement("imp2", "mantra/improve-2", "改善2", head2);
   f.db
     .insert(improvementItems)
     .values([
@@ -2054,7 +2054,7 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
   const imp2 = rows().find((row) => row.id === "imp2")!;
   expect(imp1.headCommit).not.toBe(beforeChat.get("imp1"));
   expect(imp2.headCommit).toBe(beforeChat.get("imp2"));
-  expect(f.git.branchHead(f.home, "sukuna/improve-1")).toBe(imp1.headCommit);
+  expect(f.git.branchHead(f.home, "mantra/improve-1")).toBe(imp1.headCommit);
 });
 
 it("作業場所を作れなかった教訓は飛ばし、回の失敗の理由に書く", async () => {
@@ -2165,7 +2165,7 @@ it("組分けの既存案の一覧には、別のプロジェクトの改善案�
       projectId: "p",
       repositoryPath: f.home,
       defaultBranch: "main",
-      branch: "sukuna/improve-imp-p",
+      branch: "mantra/improve-imp-p",
       baseCommit: "b",
       headCommit: "h",
       title: "P",

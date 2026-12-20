@@ -29,7 +29,7 @@ export function workspaceFixture() {
   const inbox = { repository: createInboxRepository(() => database.db), resetTime: () => "" };
   const hub = new WsHub(sqlite, { inbox, now: clock.now, id: () => "notice" });
   const app = createApp({
-    build: __SUKUNA_BUILD_ID__,
+    build: __MANTRA_BUILD_ID__,
     usage: createUsageDependencies(() => database, clock.now),
     settings: createSettingsDependencies(
       () => database.db,

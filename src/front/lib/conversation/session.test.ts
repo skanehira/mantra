@@ -2047,7 +2047,7 @@ it("畳んだまとまりと結果の中の行を、印を探す行として画�
 });
 
 const askDeveloper = (seq: number, id: string, texts: string[]) =>
-  toolUse(seq, id, "mcp__sukuna__ask_developer", { questions: texts.map((text) => ({ text })) });
+  toolUse(seq, id, "mcp__mantra__ask_developer", { questions: texts.map((text) => ({ text })) });
 it("（US-014）AI が質問を渡すツールを呼ぶと、ツールの実行の行ではなく、渡した質問の文が AI の発言と同じ見た目で並ぶ。ツールが断った呼び出しは、ふつうのツールの実行の行で出る", async () => {
   const f = await resultFixture([
     instruction(1, "直して"),
@@ -5947,7 +5947,7 @@ describe("設計と実装の会話のリンクの行", () => {
       base(2, "assistant_text", { text: "設計案です", parent_tool_use_id: null }),
       base(3, "tool_use", {
         tool_use_id: "t",
-        name: "mcp__sukuna__complete_design",
+        name: "mcp__mantra__complete_design",
         input: {},
         parent_tool_use_id: null,
       }),
@@ -5997,7 +5997,7 @@ describe("設計と実装の会話のリンクの行", () => {
     ];
     await f.session.load();
     expect(f.shown()).toEqual([
-      "sukuna",
+      "mantra",
       "予約の取消期限を実装してください。",
       "設計書　docs/design/booking.md",
       "設計の会話へ　予約の取消期限の設計",
@@ -6014,7 +6014,7 @@ describe("設計と実装の会話のリンクの行", () => {
       base(1, "assistant_text", { text: "設計案です", parent_tool_use_id: null }),
       base(2, "tool_use", {
         tool_use_id: "t",
-        name: "mcp__sukuna__complete_design",
+        name: "mcp__mantra__complete_design",
         input: {},
         parent_tool_use_id: null,
       }),

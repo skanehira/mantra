@@ -9,7 +9,7 @@ import { openDatabase, type OpenedDatabase } from "./open";
 export type { OpenedDatabase };
 
 export function createTempHome(): string {
-  return mkdtempSync(join(tmpdir(), "sukuna-db-"));
+  return mkdtempSync(join(tmpdir(), "mantra-db-"));
 }
 
 export function removeTempHome(homeDir: string): void {
@@ -28,14 +28,14 @@ function migratedTemplatePath(): string {
     removeTempHome(home);
     throw new Error(`マイグレーションを当てられませんでした: ${result.error.message}`);
   }
-  migratedTemplate = join(home, "sukuna.db");
+  migratedTemplate = join(home, "mantra.db");
   process.once("exit", () => removeTempHome(home));
   return migratedTemplate;
 }
 
 export function openMigratedDatabase(homeDir: string): OpenedDatabase {
   const directories = directoriesIn(homeDir);
-  const databasePath = join(directories.data, "sukuna.db");
+  const databasePath = join(directories.data, "mantra.db");
   if (!existsSync(databasePath)) {
     mkdirSync(directories.data, { recursive: true });
     copyFileSync(migratedTemplatePath(), databasePath);

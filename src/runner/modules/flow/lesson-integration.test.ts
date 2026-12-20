@@ -311,7 +311,7 @@ it("（US-089）会話を閉じるとき、サブエージェントの報告と�
   ]);
 });
 
-it("（US-089）sukuna が会話に足した指示と、sukuna が会話に送った発言が、教訓を拾う AI に渡る", async () => {
+it("（US-089）mantra が会話に足した指示と、mantra が会話に送った発言が、教訓を拾う AI に渡る", async () => {
   const complete = vi.spyOn(f.agent, "complete");
   seed("s");
   f.db
@@ -328,9 +328,9 @@ it("（US-089）sukuna が会話に足した指示と、sukuna が会話に送�
   await close("s");
   const prompt = complete.mock.calls[0]![0].prompt;
   const added = f.runner.runtime.runOptions.instructions(f.runner.runtime.store.get("s")!, null);
-  expect(added).toContain("mcp__sukuna__");
-  expect(prompt.split("sukuna が足した指示\n").at(-1)).toBe(
-    `${added}\n会話の本文\n1 user_message s\n2 assistant_text 確認\n4 sukuna_message worktree を作り直しました`,
+  expect(added).toContain("mcp__mantra__");
+  expect(prompt.split("mantra が足した指示\n").at(-1)).toBe(
+    `${added}\n会話の本文\n1 user_message s\n2 assistant_text 確認\n4 mantra_message worktree を作り直しました`,
   );
 });
 

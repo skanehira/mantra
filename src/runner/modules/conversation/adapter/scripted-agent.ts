@@ -498,8 +498,8 @@ export class ScriptedAgent implements AgentPort {
             });
             content = result.stdout + result.stderr;
             isError = result.exitCode !== 0;
-          } else if (name.startsWith("mcp__sukuna__")) {
-            const tool = params.appTools.find((t) => t.name === name.slice("mcp__sukuna__".length));
+          } else if (name.startsWith("mcp__mantra__")) {
+            const tool = params.appTools.find((t) => t.name === name.slice("mcp__mantra__".length));
             if (!tool) {
               content = "ツールが登録されていません。";
               isError = true;
