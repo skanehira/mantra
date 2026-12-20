@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { err, ok } from "neverthrow";
+import { err, ok, type Result } from "neverthrow";
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { completion } from "../../../test/completion";
@@ -9,6 +9,8 @@ import type { GhRunner } from "../../../shared/gh/gh-runner";
 import type { GhScript } from "../../../shared/gh-script";
 import { createImprovementGitHub } from "./adapter/improvement-github";
 import {
+  conversationEvents,
+  conversations,
   improvementApplyRuns,
   improvementComments,
   improvementFailureMessages,
@@ -16,11 +18,14 @@ import {
   improvementLessons,
   improvements,
   lessonCandidates,
+  lessonScans,
   lessons,
   projects,
   settings,
 } from "../../../shared/db/schema";
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
+import { defaultCriteria } from "./domain/improvements";
+import type { CompleteError, Completion } from "../conversation/domain/agent-port";
 
 const proposal = {
   title: "設計の規約に索引の確認を足す",
@@ -71,6 +76,48 @@ const f = flowFixture(
     rules: [],
     fallback: [{ hold: true }],
     completions: [
+      {
+        purpose: "improvement_group",
+        match: "並列の確認",
+        text: JSON.stringify(["L1", "L2", "L3"].map((id) => ({ op: "create", lessons: [id] }))),
+      },
+      {
+        purpose: "improvement_files",
+        match: "並列の確認",
+        text: JSON.stringify(["docs/rule.md"]),
+        hold: true,
+      },
+      {
+        purpose: "improvement_group",
+        match: "別の並列",
+        text: JSON.stringify([{ op: "create", lessons: ["LQ"] }]),
+        hold: true,
+      },
+      {
+        purpose: "improvement_files",
+        match: "別の並列",
+        text: JSON.stringify(["docs/rule.md"]),
+      },
+      { purpose: "improvement_edits", match: "並列の確認", text: JSON.stringify(proposal) },
+      {
+        purpose: "improvement_group",
+        match: "同じファイル並列",
+        text: JSON.stringify([
+          { op: "create", lessons: ["L"] },
+          { op: "create", lessons: ["M"] },
+        ]),
+      },
+      {
+        purpose: "improvement_files",
+        match: "同じファイル並列",
+        text: JSON.stringify(["docs/rule.md"]),
+      },
+      {
+        purpose: "improvement_edits",
+        match: "同じファイル並列",
+        text: JSON.stringify(proposal),
+        hold: true,
+      },
       {
         purpose: "improvement_group",
         match: '"id":"L"',
@@ -174,20 +221,26 @@ function prepare(path = f.home) {
     criteriaCheckedAt: null,
   });
 }
-function evidence(lessonId: string, conversationId: string, occurredAt: number) {
+function evidence(
+  lessonId: string,
+  conversationId: string,
+  occurredAt: number,
+  statement = "検索を足す設計では索引を確かめる",
+  projectId = "p",
+) {
   f.db
     .insert(lessonCandidates)
     .values({
       id: `${lessonId}-${conversationId}`,
       conversationId,
-      projectId: "p",
+      projectId,
       conversationStartedAt: occurredAt - 1,
       conversationTitle: conversationId,
       seqFrom: 1,
       seqTo: 2,
       occurredAt,
       kind: "missing_viewpoint",
-      statement: "検索を足す設計では索引を確かめる",
+      statement,
       appliesWhen: "検索を足すとき",
       ruleStatus: "absent",
       direction: "short",
@@ -201,14 +254,19 @@ function evidence(lessonId: string, conversationId: string, occurredAt: number) 
     })
     .run();
 }
-function lesson(id = "L", target: "project" | "harness" = "project") {
+function lesson(
+  id = "L",
+  target: "project" | "harness" = "project",
+  statement = "検索を足す設計では索引を確かめる",
+  projectId = "p",
+) {
   f.db
     .insert(lessons)
     .values({
       id,
-      projectId: target === "project" ? "p" : null,
+      projectId: target === "project" ? projectId : null,
       kind: "missing_viewpoint",
-      statement: "検索を足す設計では索引を確かめる",
+      statement,
       appliesWhen: "検索を足すとき",
       ruleStatus: "absent",
       direction: "short",
@@ -218,8 +276,8 @@ function lesson(id = "L", target: "project" | "harness" = "project") {
       updatedAt: 1,
     })
     .run();
-  evidence(id, "A", 10);
-  evidence(id, "B", 20);
+  evidence(id, "A", 10, statement, projectId);
+  evidence(id, "B", 20, statement, projectId);
 }
 const rows = () => f.db.select().from(improvements).orderBy(improvements.createdAt).all();
 const itemsOf = (improvementId: string) =>
@@ -242,6 +300,55 @@ async function round() {
   f.runner.lessons.start();
   return nextDaily();
 }
+function seedConversation(id: string, closedAt: number, text = id) {
+  f.db
+    .insert(conversations)
+    .values({ id, kind: "chat", projectId: "p", cwd: f.home, title: id, lastSeq: 3, closedAt })
+    .run();
+  f.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: id,
+        seq: 1,
+        type: "user_message",
+        payload: { text, images: [], origin: "developer" },
+        createdAt: closedAt * 10,
+      },
+      {
+        conversationId: id,
+        seq: 2,
+        type: "assistant_text",
+        payload: { text: "確認", parent_tool_use_id: null },
+        createdAt: closedAt * 10 + 1,
+      },
+      {
+        conversationId: id,
+        seq: 3,
+        type: "turn_end",
+        payload: {
+          subtype: "success",
+          usage: {
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          cost_usd: 0,
+          duration_ms: 0,
+          permission_denials: 0,
+        },
+        createdAt: closedAt * 10 + 2,
+      },
+    ])
+    .run();
+}
+function nextFourFrom(at: number) {
+  const four = new Date(at);
+  four.setHours(4, 0, 0, 0);
+  if (four.getTime() <= at) four.setDate(four.getDate() + 1);
+  return four.getTime();
+}
 const post = (path: string, body?: unknown) => f.link.forward("POST", path, body);
 async function respond(path: string, body?: unknown) {
   const response = await post(path, body);
@@ -258,6 +365,13 @@ function hold(purpose: string) {
     return complete(params);
   });
   return { spy, release };
+}
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 const appRepository = () => join(f.home, "app");
 const improvementState = () =>
@@ -542,6 +656,111 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
   );
   expect(prompts.find((entry) => entry.purpose === "improvement_files")!.prompt).toContain(
     "## 改善案を作る基準 (直した)",
+  );
+});
+
+it("改善案を作る基準を見直すときは、作業場所の基準の全文に edits を当ててコミットし、50,000 文字より後ろを切り捨てない", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [created] = rows();
+  const item = itemsOf(created!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/reject`, { reason: "規則が重なる" });
+  const now = f.runner.runtime.options.clock.now();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: now,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  });
+  const longCriteria = `${defaultCriteria}\n${"x".repeat(60_000)}\n末尾の印\n`;
+  f.git.commit(appRepository(), "基準を長くする", {
+    "docs/improvement-criteria.md": longCriteria,
+  });
+  const criteriaProposal = {
+    change: true,
+    title: "基準を直す",
+    body: "却下の理由を反映する。",
+    edits: [
+      {
+        path: "docs/improvement-criteria.md",
+        op: "replace",
+        old: "## 改善案を作る基準",
+        new: "## 改善案を作る基準 (直した)",
+      },
+    ],
+  };
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "criteria_update")
+      return ok(completion(JSON.stringify(criteriaProposal)));
+    return complete(params);
+  });
+  f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L")).run();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const criteria = rows().find((row) => row.source === "criteria")!;
+  expect(f.git.commits.get(criteria.headCommit!)!.files["docs/improvement-criteria.md"]).toBe(
+    longCriteria.replace("## 改善案を作る基準", "## 改善案を作る基準 (直した)"),
+  );
+});
+
+it("基準を見直す edits が今の基準のファイルにちょうど 1 回現れないときは、上書きせずに失敗として扱い criteriaCheckedAt を進めない", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [created] = rows();
+  const item = itemsOf(created!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/reject`, { reason: "規則が重なる" });
+  const now = f.runner.runtime.options.clock.now();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: now,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  });
+  const changedCriteria = `${defaultCriteria}\n## 改善案を作る基準\n`;
+  const criteriaProposal = {
+    change: true,
+    title: "基準を直す",
+    body: "却下の理由を反映する。",
+    edits: [
+      {
+        path: "docs/improvement-criteria.md",
+        op: "replace",
+        old: "## 改善案を作る基準",
+        new: "## 改善案を作る基準 (直した)",
+      },
+    ],
+  };
+  let changedHead = "";
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "criteria_update") {
+      changedHead = f.git.commit(appRepository(), "基準を変える", {
+        "docs/improvement-criteria.md": changedCriteria,
+      });
+      return ok(completion(JSON.stringify(criteriaProposal)));
+    }
+    return complete(params);
+  });
+  f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L")).run();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(rows().filter((row) => row.source === "criteria")).toEqual([]);
+  expect(improvementState()!.criteriaCheckedAt).toBeNull();
+  expect(improvementState()!.lastError).toContain("2 回現れます");
+  expect(f.git.branchHead(appRepository(), "main")).toBe(changedHead);
+  expect(f.git.commits.get(changedHead)!.files["docs/improvement-criteria.md"]).toBe(
+    changedCriteria,
   );
 });
 
@@ -1442,14 +1661,38 @@ it("ハーネスの改善案で 1 プロジェクトだけの話は直す先が�
   });
 });
 
-it("同じ組で同じファイルを変える 2 つの改善案は作られず、2 回やり直した後に回の失敗の理由を残す", async () => {
+it("既存のレビュー待ちの案と同じファイルを変える改善案は作られず、2 回やり直した後に回の失敗の理由を残す", async () => {
   prepare();
   lesson("L");
+  await round();
   lesson("M");
   const purposes: string[] = [];
   const complete = f.agent.complete.bind(f.agent);
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
     purposes.push(params.purpose);
+    if (params.purpose === "improvement_group")
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["M"] }])));
+    return complete(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(1);
+  expect(purposes.filter((purpose) => purpose === "improvement_edits")).toHaveLength(2);
+  expect(lessonRow("M").dismissedAt).toBeNull();
+  expect(improvementState()!.lastError).toContain(
+    "変えるファイルが、ほかのレビュー待ちの案と同じです",
+  );
+});
+
+it("（US-089）下書き中にほかのレビュー待ちの案が同じファイルを変えて保存されたときは、そのファイルを変える案をやり直させる", async () => {
+  prepare();
+  lesson("L", "project", "下書き中の重なり1");
+  lesson("M", "project", "下書き中の重なり2");
+  const started = deferred();
+  const release = deferred();
+  const editsPrompts: string[] = [];
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(
@@ -1459,15 +1702,55 @@ it("同じ組で同じファイルを変える 2 つの改善案は作られず�
           ]),
         ),
       );
+    if (params.purpose === "improvement_files")
+      return ok(completion(JSON.stringify(["docs/rule.md"])));
+    if (params.purpose === "improvement_edits") {
+      if (params.prompt.includes("下書き中の重なり1")) {
+        editsPrompts.push(params.prompt);
+        if (editsPrompts.length === 1) {
+          started.resolve();
+          await release.promise;
+          return ok(completion(JSON.stringify(proposal)));
+        }
+        return ok(
+          completion(
+            JSON.stringify({
+              ...proposal,
+              edits: [{ path: "docs/other.md", op: "create", content: "索引を確かめる\n" }],
+            }),
+          ),
+        );
+      }
+      return ok(completion(JSON.stringify(proposal)));
+    }
     return complete(params);
   });
-  await round();
-  expect(rows()).toHaveLength(1);
-  expect(purposes.filter((purpose) => purpose === "improvement_edits")).toHaveLength(3);
-  expect([lessonRow("L").dismissedAt, lessonRow("M").dismissedAt]).toEqual([null, null]);
-  expect(improvementState()!.lastError).toContain(
-    "変えるファイルが、ほかのレビュー待ちの案と同じです",
+  f.runner.lessons.manual();
+  await started.promise;
+  await vi.waitFor(() => expect(rows()).toHaveLength(1), { interval: 1 });
+  release.resolve();
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(2);
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId, path: improvementItems.path })
+      .from(improvementLessons)
+      .innerJoin(
+        improvementItems,
+        eq(improvementItems.improvementId, improvementLessons.improvementId),
+      )
+      .all()
+      .sort((a, b) => a.lessonId.localeCompare(b.lessonId)),
+  ).toEqual([
+    { lessonId: "L", path: "docs/other.md" },
+    { lessonId: "M", path: "docs/rule.md" },
+  ]);
+  expect(editsPrompts).toHaveLength(2);
+  expect(editsPrompts[1]).toContain("前の回答の修正点");
+  expect(editsPrompts[1]).toContain(
+    "変えるファイルが、ほかのレビュー待ちの案と同じです: docs/rule.md",
   );
+  expect(improvementState()!.lastError).toBeNull();
 });
 
 it("attach の保存直前に先の改善案が却下されていたら、教訓は次の回に回して何も保存しない", async () => {
@@ -2090,6 +2373,7 @@ it("1 件の教訓の改善案で例外が起きても、回は失敗を書い�
   lesson("L");
   lesson("M");
   let thrown = false;
+  let edit = 0;
   const complete = f.agent.complete.bind(f.agent);
   vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
     if (params.purpose === "improvement_group")
@@ -2101,6 +2385,17 @@ it("1 件の教訓の改善案で例外が起きても、回は失敗を書い�
           ]),
         ),
       );
+    if (params.purpose === "improvement_edits") {
+      const path = `docs/rule-${edit++}.md`;
+      return ok(
+        completion(
+          JSON.stringify({
+            ...proposal,
+            edits: [{ path, op: "create", content: "索引を確かめる\n" }],
+          }),
+        ),
+      );
+    }
     return complete(params);
   });
   f.git.before("improvement.commit", () => {
@@ -2360,4 +2655,474 @@ it.each(ruleExistsCases)("$name", async ({ mode, flagged, path, outcome, offersR
     expect(rows()).toEqual([]);
     expect(lessonRow("L").dismissedAt).toBeNull();
   }
+});
+
+it("（US-089）改善案を作る手順で、直す先の違う組と独立した操作は、同時に 3 つまで並行して進む", async () => {
+  prepare();
+  const other = join(f.home, "other");
+  f.git.init(other, { files: { "docs/rule.md": original } });
+  f.git.addRemote(other);
+  f.db
+    .insert(projects)
+    .values({ workspaceId: "w", id: "q", name: "別", path: other, defaultBranch: "main" })
+    .run();
+  for (const n of [1, 2, 3]) lesson(`L${n}`, "project", `並列の確認${n}`);
+  lesson("LQ", "project", "別の並列1", "q");
+  const originalComplete = f.agent.complete.bind(f.agent);
+  let active = 0;
+  let max = 0;
+  const calls: { purpose: string; prompt: string }[] = [];
+  let editIndex = 0;
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    const tracked = ["improvement_group", "improvement_files", "improvement_edits"].includes(
+      params.purpose,
+    );
+    if (tracked) {
+      active++;
+      max = Math.max(max, active);
+      calls.push({ purpose: params.purpose, prompt: params.prompt });
+    }
+    try {
+      if (params.purpose === "improvement_edits") {
+        const path = `docs/new-${editIndex++}.md`;
+        return ok(
+          completion(
+            JSON.stringify({
+              ...proposal,
+              edits: [{ path, op: "create", content: "索引を確かめる\n" }],
+            }),
+          ),
+        );
+      }
+      return await originalComplete(params);
+    } finally {
+      if (tracked) active--;
+    }
+  });
+  f.runner.lessons.start();
+  await f.advanceTo(nextFourFrom(f.runner.runtime.options.clock.now()));
+  const filesCount = () => calls.filter((call) => call.purpose === "improvement_files").length;
+  await vi.waitFor(
+    () => {
+      expect(
+        calls.some(
+          (call) => call.purpose === "improvement_group" && call.prompt.includes("別の並列1"),
+        ),
+      ).toBe(true);
+      expect(filesCount()).toBe(2);
+    },
+    { interval: 1 },
+  );
+  expect(max).toBe(3);
+  expect(calls.filter((call) => call.purpose === "improvement_edits")).toEqual([]);
+  f.agent.releaseCompletion("並列の確認");
+  await vi.waitFor(() => expect(filesCount()).toBe(3), { interval: 1 });
+  expect(max).toBe(3);
+  f.agent.releaseCompletion("並列の確認");
+  f.agent.releaseCompletion("並列の確認");
+  await vi.waitFor(() => expect(rows().filter((row) => row.projectId === "p")).toHaveLength(3), {
+    interval: 1,
+  });
+  expect(max).toBe(3);
+  f.agent.releaseCompletion("別の並列");
+  await vi.waitFor(() => expect(rows()).toHaveLength(4), { interval: 1 });
+  await f.runner.lessons.idle();
+  expect(max).toBe(3);
+  expect(improvementState()!.lastError).toBeNull();
+});
+
+it("（US-089）改善案を作る操作が 3 つを超えて待っても、続く操作まで含めてすべて終わる", async () => {
+  prepare();
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) lesson(`L${n}`, "project", `並列上限の確認${n}`);
+  f.db
+    .insert(improvements)
+    .values({
+      id: "imp-existing",
+      source: "lessons",
+      target: "project",
+      projectId: "p",
+      repositoryPath: f.home,
+      defaultBranch: "main",
+      branch: "mantra/improve-existing",
+      baseCommit: "base",
+      headCommit: "head",
+      title: "既存の改善案",
+      body: "既存の本文",
+      loosensVerification: false,
+      justification: null,
+      judgments: null,
+      state: "open",
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "imp-existing-item",
+      improvementId: "imp-existing",
+      path: "docs/rule.md",
+      state: "open",
+      rejectReason: null,
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  const attachStarted = deferred();
+  const releaseAttach = deferred();
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "improvement_group")
+      return ok(
+        completion(
+          JSON.stringify([
+            ...["L1", "L2", "L3", "L4", "L5"].map((id) => ({ op: "create", lessons: [id] })),
+            { op: "attach", lessons: ["L6"], improvement: "imp-existing" },
+            { op: "attach", lessons: ["L7"], improvement: "imp-existing" },
+          ]),
+        ),
+      );
+    if (params.purpose === "improvement_files")
+      return ok(completion(JSON.stringify(["docs/rule.md"])));
+    if (params.purpose === "improvement_edits") {
+      const create = params.prompt.match(/並列上限の確認([1-5])/);
+      if (create)
+        return ok(
+          completion(
+            JSON.stringify({
+              ...proposal,
+              edits: [
+                {
+                  path: `docs/new-${create[1]}.md`,
+                  op: "create",
+                  content: "索引を確かめる\n",
+                },
+              ],
+            }),
+          ),
+        );
+      if (params.prompt.includes("並列上限の確認6")) {
+        attachStarted.resolve();
+        await releaseAttach.promise;
+      }
+      return ok(completion(JSON.stringify(proposal)));
+    }
+    return complete(params);
+  });
+  f.runner.lessons.manual();
+  await attachStarted.promise;
+  await vi.waitFor(() => expect(rows().length).toBe(6), { interval: 1 });
+  releaseAttach.resolve();
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(6);
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, "imp-existing"))
+      .all()
+      .map((row) => row.lessonId)
+      .sort(),
+  ).toEqual(["L6", "L7"]);
+  expect(improvementState()!.lastError).toBeNull();
+});
+
+it("（US-089）並行に作っている改善案どうしが同じファイルを変えるときは、あとからの案を保存せず、その操作の教訓を次の回に回す", async () => {
+  prepare();
+  lesson("L", "project", "同じファイル並列1");
+  lesson("M", "project", "同じファイル並列2");
+  const complete = vi.spyOn(f.agent, "complete");
+  f.runner.lessons.manual();
+  await vi.waitFor(
+    () =>
+      expect(
+        complete.mock.calls.filter(([params]) => params.purpose === "improvement_edits"),
+      ).toHaveLength(2),
+    { interval: 1 },
+  );
+  f.agent.releaseCompletion("同じファイル並列");
+  f.agent.releaseCompletion("同じファイル並列");
+  await f.runner.lessons.idle();
+  expect(
+    complete.mock.calls.filter(([params]) => params.purpose === "improvement_edits"),
+  ).toHaveLength(2);
+  expect(rows()).toHaveLength(1);
+  const [row] = rows();
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, row!.id))
+      .all(),
+  ).toHaveLength(1);
+  expect([lessonRow("L").dismissedAt, lessonRow("M").dismissedAt]).toEqual([null, null]);
+  expect(improvementState()!.lastError).toBeNull();
+  expect(
+    f.logs.some((line) => line.includes("予約と重なったため、案を保存せずに次の回に回します")),
+  ).toBe(true);
+});
+
+it("（US-089）保存の直前にほかのレビュー待ちの案が同じファイルを変えると分かったときは、案を保存せず次の回に回す", async () => {
+  prepare();
+  lesson("L", "project", "保存直前の重なり");
+  let armed = true;
+  f.git.before("improvement.commit", () => {
+    if (!armed) return;
+    armed = false;
+    f.db
+      .insert(improvements)
+      .values({
+        id: "other",
+        source: "lessons",
+        target: "project",
+        projectId: "p",
+        repositoryPath: f.home,
+        defaultBranch: "main",
+        branch: "mantra/improve-other",
+        baseCommit: "other-base",
+        headCommit: "other-head",
+        title: "別の案",
+        body: "別の案の本文",
+        loosensVerification: false,
+        justification: null,
+        judgments: null,
+        state: "open",
+        appliedCommit: null,
+        appliedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    f.db
+      .insert(improvementItems)
+      .values({
+        id: "other-item",
+        improvementId: "other",
+        path: "docs/rule.md",
+        state: "open",
+        rejectReason: null,
+        replyingSince: null,
+        conflictResolved: false,
+        error: null,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(rows().map((row) => row.id)).toEqual(["other"]);
+  expect(lessonRow("L").dismissedAt).toBeNull();
+  expect(
+    f.logs.some((line) =>
+      line.includes(
+        "変えるファイルがほかのレビュー待ちの案と重なったため、案を保存せずに次の回に回します: docs/rule.md",
+      ),
+    ),
+  ).toBe(true);
+  expect(improvementState()!.lastError).toBeNull();
+});
+
+it("（US-089）改善案を作る呼び出しのどれかが利用枠切れになったら、新しい呼び出しを始めず、動いている呼び出しが終わってから回を終える", async () => {
+  prepare();
+  for (const id of ["L", "M", "N", "O"]) lesson(id);
+  let filesCalls = 0;
+  let editCalls = 0;
+  let ready!: () => void;
+  const editsReady = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const complete = f.agent.complete.bind(f.agent);
+  const edits: ((result: Result<Completion, CompleteError>) => void)[] = [];
+  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "improvement_group")
+      return ok(
+        completion(
+          JSON.stringify(["L", "M", "N", "O"].map((id) => ({ op: "create", lessons: [id] }))),
+        ),
+      );
+    if (params.purpose === "improvement_files") {
+      filesCalls++;
+      return reply([]);
+    }
+    if (params.purpose === "improvement_edits") {
+      editCalls++;
+      return new Promise<Result<Completion, CompleteError>>((resolve) => {
+        edits.push(resolve);
+        if (edits.length === 3) ready();
+      });
+    }
+    return complete(params);
+  });
+  const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
+  f.runner.lessons.manual();
+  await editsReady;
+  expect([filesCalls, editCalls]).toEqual([3, 3]);
+  edits[0]!(err({ message: "利用枠がありません。", kind: "usage_limit" as const }));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect([filesCalls, editCalls]).toEqual([3, 3]);
+  edits[1]!(
+    reply({
+      ...proposal,
+      edits: [{ path: "docs/rule-1.md", op: "create", content: "索引を確かめる\n" }],
+    }),
+  );
+  edits[2]!(
+    reply({
+      ...proposal,
+      edits: [{ path: "docs/rule-2.md", op: "create", content: "索引を確かめる\n" }],
+    }),
+  );
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(2);
+  expect(improvementState()!.lastError).toBe("利用枠切れ");
+});
+
+it("（US-089）手動の回に拾う会話の件数を指定すると、未読の会話を閉じた時刻の古い順にその件数までだけ拾い、残りは次の回に回る", async () => {
+  prepare();
+  const prompts: string[] = [];
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      prompts.push(params.prompt);
+      return ok(completion("[]"));
+    }
+    return ok(completion("[]"));
+  };
+  for (const [id, at] of [
+    ["c1", 100],
+    ["c2", 200],
+    ["c3", 300],
+    ["c4", 400],
+  ] as const)
+    seedConversation(id, at, id);
+  expect(await respond("/improvements/round", { pickLimit: 2 })).toEqual({
+    status: 202,
+    body: {},
+  });
+  await f.runner.lessons.idle();
+  expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual(["c1", "c2"]);
+  expect(
+    f.db
+      .select({ id: lessonScans.conversationId })
+      .from(lessonScans)
+      .orderBy(lessonScans.conversationId)
+      .all()
+      .map((row) => row.id),
+  ).toEqual(["c1", "c2"]);
+  prompts.length = 0;
+  expect(await respond("/improvements/round")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual(["c3", "c4"]);
+});
+
+it("（US-089）手動の回に指定した拾う会話の件数は保存されず、毎日の回と急ぎの回には掛からない", async () => {
+  prepare();
+  const prompts: string[] = [];
+  const complete = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      prompts.push(params.prompt);
+      return ok(completion("[]"));
+    }
+    if (params.purpose === "lesson_consolidate") {
+      const rows = JSON.parse(params.prompt.split("\n候補\n")[1]!.split("\n")[0]!) as {
+        id: string;
+      }[];
+      return ok(
+        completion(
+          JSON.stringify(
+            rows.map((row) => ({ op: "discard", candidate: row.id, reason: "一度きり" })),
+          ),
+        ),
+      );
+    }
+    return complete(params);
+  };
+  for (const [id, at] of [
+    ["c1", 1],
+    ["c2", 2],
+    ["c3", 3],
+  ] as const)
+    seedConversation(id, at, id);
+  expect(await respond("/improvements/round", { pickLimit: 1 })).toEqual({
+    status: 202,
+    body: {},
+  });
+  await f.runner.lessons.idle();
+  expect(prompts).toHaveLength(1);
+  expect(improvementState()).not.toHaveProperty("pickLimit");
+  f.db
+    .insert(lessonCandidates)
+    .values({
+      id: "high-candidate",
+      conversationId: "x",
+      projectId: "p",
+      conversationStartedAt: 1,
+      conversationTitle: "x",
+      seqFrom: 1,
+      seqTo: 2,
+      occurredAt: 10,
+      kind: "missing_viewpoint",
+      statement: "急ぎの候補",
+      appliesWhen: "急ぐとき",
+      ruleStatus: "absent",
+      direction: "short",
+      firstFailedStage: "design",
+      target: "none",
+      flagged: true,
+      urgency: "high",
+      note: "急ぎ",
+      lessonId: null,
+      discardReason: null,
+      createdAt: 1,
+    })
+    .run();
+  f.runner.lessons.start();
+  await f.advanceTo(1300000);
+  await f.runner.lessons.idle();
+  expect(prompts).toHaveLength(1);
+  expect((improvementState() as { lastKind: string }).lastKind).toBe("urgent");
+  await f.advanceTo(nextFourFrom(f.runner.runtime.options.clock.now()));
+  await f.runner.lessons.idle();
+  expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual([
+    "c1",
+    "c2",
+    "c3",
+  ]);
+});
+
+it("（US-089）手動の回の要求の拾う会話の件数が 1 以上の整数でないか、知らない項目があるときは、400 invalid_input を返して回を始めない", async () => {
+  seedConversation("c1", 1, "c1");
+  const complete = vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "lesson_extract") return ok(completion("[]"));
+    return ok(completion("[]"));
+  });
+  for (const body of [
+    { pickLimit: 0 },
+    { pickLimit: 1.5 },
+    { pickLimit: "2" },
+    { pickLimit: true },
+    { pickLimit: 2, extra: true },
+    [],
+  ]) {
+    expect(await respond("/improvements/round", body)).toEqual({
+      status: 400,
+      body: {
+        error: {
+          code: "invalid_input",
+          message: "拾う会話の件数は 1 以上の整数で指定してください",
+        },
+      },
+    });
+  }
+  expect(complete).not.toHaveBeenCalled();
+  expect(improvementState()).toBeUndefined();
+  expect(await respond("/improvements/round")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(complete.mock.calls.filter(([p]) => p.purpose === "lesson_extract")).toHaveLength(1);
 });

@@ -486,6 +486,7 @@ it.each([
     ).toEqual({
       text: "New title",
       model: "default-model",
+      finishReason: null,
       usage: {
         inputTokens: 38,
         outputTokens: 13,
@@ -595,6 +596,7 @@ it.each([
     expect(result._unsafeUnwrap()).toEqual({
       text,
       model: "default-model",
+      finishReason: null,
       usage: {
         inputTokens: 0,
         outputTokens: 0,
@@ -2379,6 +2381,7 @@ it("教訓の抽出は 30 秒で打ち切らず、既定モデルがなければ
     expect((await result)._unsafeUnwrap()).toEqual({
       text: "[]",
       model: null,
+      finishReason: null,
       usage: {
         inputTokens: 0,
         outputTokens: 0,

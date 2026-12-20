@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { questionsSchema } from "../../../../shared/events";
 
 import type { Agent, AgentModels, ApiProvider } from "../../../../shared/agent";
+import type { CompletionFinishReason } from "../../../../shared/api/lessons";
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {
@@ -77,6 +78,7 @@ export type Completion = {
   text: string;
   model: string | null;
   usage: TokenUsage;
+  finishReason: CompletionFinishReason | null;
 };
 export type SavedSubagentMessage = {
   messageId: string;

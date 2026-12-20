@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
   lessonCandidates,
+  lessonFailures,
   lessonScans,
   lessons,
   projects,
@@ -69,12 +70,16 @@ type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   runState: typeof conversations.$inferSelect.runState;
   throughSeq: number;
 };
-const unreadSql = `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+const unreadSelect = `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
   parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq
   FROM conversations c
   JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
   LEFT JOIN conversations parent ON parent.id=c.parent_conversation_id
   LEFT JOIN lesson_scans s ON s.conversation_id=c.id
+  LEFT JOIN lesson_failures f ON f.conversation_id=c.id`;
+const unreadSql = `${unreadSelect}
+  WHERE c.last_seq>coalesce(s.through_seq,0) AND (f.last_seq IS NULL OR c.last_seq>f.last_seq)`;
+const readSql = `${unreadSelect}
   WHERE c.last_seq>coalesce(s.through_seq,0)`;
 
 export function createLessonRepository(
@@ -132,6 +137,16 @@ export function createLessonRepository(
         .run();
     },
     conversationIds: (parent) => [parent, ...threads(parent)],
+    queueableOnClose(id) {
+      const row = sqlite
+        .prepare<[string], { lastSeq: number; failedSeq: number | null }>(
+          `SELECT c.last_seq AS lastSeq, f.last_seq AS failedSeq
+           FROM conversations c LEFT JOIN lesson_failures f ON f.conversation_id=c.id
+           WHERE c.id=?`,
+        )
+        .get(id);
+      return !!row && (row.failedSeq === null || row.lastSeq > row.failedSeq);
+    },
     unread() {
       return sqlite
         .prepare<[], ConversationRow>(unreadSql)
@@ -143,9 +158,27 @@ export function createLessonRepository(
         .sort((a, b) => a.at - b.at)
         .map((row) => row.id);
     },
+    retryWaiting() {
+      const rows = sqlite
+        .prepare<[], ConversationRow & { lastFailedAt: number }>(
+          `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+             parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq,
+             f.last_failed_at AS lastFailedAt
+           FROM conversations c
+           JOIN lesson_failures f ON f.conversation_id=c.id
+           JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
+           LEFT JOIN conversations parent ON parent.id=c.parent_conversation_id
+           LEFT JOIN lesson_scans s ON s.conversation_id=c.id
+           WHERE f.gave_up_at IS NULL AND c.last_seq<=f.last_seq`,
+        )
+        .all()
+        .filter((row) => closedForLessons(row) !== null)
+        .sort((a, b) => a.lastFailedAt - b.lastFailedAt || a.id.localeCompare(b.id));
+      return rows.map((row) => row.id);
+    },
     read(id) {
       return withReadSnapshot(sqlite, () => {
-        const row = sqlite.prepare<[string], ConversationRow>(unreadSql + " AND c.id=?").get(id);
+        const row = sqlite.prepare<[string], ConversationRow>(readSql + " AND c.id=?").get(id);
         if (!row || closedForLessons(row) === null) return null;
         if (activeStates.includes(row.runState) || turnRunning(id)) return "active" as const;
         const e = conversationEvents;
@@ -236,7 +269,31 @@ export function createLessonRepository(
         .values({ conversationId, ...progress })
         .onConflictDoUpdate({ target: lessonScans.conversationId, set: progress })
         .run();
+      db.delete(lessonFailures).where(eq(lessonFailures.conversationId, conversationId)).run();
       return true;
+    },
+    recordFailure(scan, failure, now) {
+      const conversationId = scan.id;
+      const existing = db
+        .select()
+        .from(lessonFailures)
+        .where(eq(lessonFailures.conversationId, conversationId))
+        .get();
+      const failures = (existing?.failures ?? 0) + 1;
+      const gaveUpAt =
+        existing?.gaveUpAt ??
+        (failures >= 3 || failure.lastKind === "request_rejected" ? now : null);
+      const values = {
+        conversationId,
+        failures,
+        gaveUpAt,
+        ...failure,
+        lastFailedAt: now,
+      };
+      db.insert(lessonFailures)
+        .values(values)
+        .onConflictDoUpdate({ target: lessonFailures.conversationId, set: values })
+        .run();
     },
     pending() {
       return db

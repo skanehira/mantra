@@ -111,6 +111,7 @@ export class ScriptedAgent implements AgentPort {
   private script: ReturnType<typeof agentScriptSchema.parse>;
   private uuid: () => string;
   private shell: ShellCommand;
+  private heldCompletions: { match: string; release: () => void }[] = [];
   constructor(
     script: AgentScript,
     uuid: () => string = randomUUID,
@@ -136,17 +137,30 @@ export class ScriptedAgent implements AgentPort {
     for (const finish of this.subagentFinishers) if (finish(task, parsed)) return;
     throw new Error(`動作中のサブエージェント ${task} がありません。`);
   }
-  complete(params: CompleteParams) {
+  async complete(params: CompleteParams) {
     const completion = this.script.completions.find(
       (c) => c.purpose === params.purpose && new RegExp(c.match).test(params.prompt),
     );
-    return Promise.resolve(
-      ok({
-        text: completion?.text ?? "",
-        usage: scriptTokens(completion?.usage),
-        model: completion?.model ?? null,
-      }),
-    );
+    if (completion?.hold)
+      await new Promise<void>((resolve) => {
+        this.heldCompletions.push({ match: completion.match, release: resolve });
+      });
+    return ok({
+      text: completion?.text ?? "",
+      usage: scriptTokens(completion?.usage),
+      model: completion?.model ?? null,
+      finishReason: completion?.finishReason ?? ("stop" as const),
+    });
+  }
+  releaseCompletion(match?: string): void {
+    if (match === undefined) {
+      for (const entry of this.heldCompletions.splice(0)) entry.release();
+      return;
+    }
+    const index = this.heldCompletions.findIndex((entry) => entry.match === match);
+    if (index < 0) return;
+    const [entry] = this.heldCompletions.splice(index, 1);
+    entry!.release();
   }
   private usageWindows(): Result<UsageWindowsAnswer, AgentError> {
     const answer = this.script.usage_windows;

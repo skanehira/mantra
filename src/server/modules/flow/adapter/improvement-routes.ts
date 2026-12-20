@@ -5,6 +5,8 @@ import {
   failureMessageSchema,
   improvementErrors,
   improvementsQuerySchema,
+  manualRoundInvalidMessage,
+  manualRoundRequestSchema,
   validatedItemText,
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
@@ -52,7 +54,23 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         lastApply: deps.read.lastApply(),
       });
     })
-    .post("/improvements/round", () => forward("/improvements/round"))
+    .post("/improvements/round", async (c) => {
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json(invalid(manualRoundInvalidMessage), 400);
+        }
+      }
+      const input = manualRoundRequestSchema.safeParse(body);
+      if (!input.success) return c.json(invalid(manualRoundInvalidMessage), 400);
+      return forward(
+        "/improvements/round",
+        input.data.pickLimit === undefined ? undefined : { pickLimit: input.data.pickLimit },
+      );
+    })
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success)

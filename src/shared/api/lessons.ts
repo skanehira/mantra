@@ -35,6 +35,34 @@ export type LessonStrength = z.infer<typeof strengths>;
 export type LessonStatus = z.infer<typeof statuses>;
 export type LessonHarness = z.infer<typeof lessonHarnessSchema>;
 
+export const lessonFailureKinds = z.enum([
+  "truncated",
+  "parse",
+  "schema",
+  "timeout",
+  "connection",
+  "execution",
+  "request_rejected",
+]);
+export type LessonFailureKind = z.infer<typeof lessonFailureKinds>;
+export const completionFinishReasons = z.enum(["stop", "length"]);
+export type CompletionFinishReason = z.infer<typeof completionFinishReasons>;
+export const lessonFailureSchema = z.object({
+  conversationId: z.string(),
+  failures: z.number().int(),
+  gaveUpAt: z.number().nullable(),
+  lastKind: lessonFailureKinds,
+  lastDetail: z.string(),
+  lastStopReason: completionFinishReasons.nullable(),
+  lastOutputTokens: z.number().int().nullable(),
+  lastTextLength: z.number().int().nullable(),
+  lastAttempts: z.number().int(),
+  lastDurationMs: z.number().int(),
+  lastSeq: z.number().int(),
+  lastFailedAt: z.number().int(),
+});
+export type LessonFailure = z.infer<typeof lessonFailureSchema>;
+
 export function redactLessonText(value: string) {
   return value
     .replace(
@@ -80,31 +108,16 @@ const validDirection = (row: Pick<LessonFields, "kind" | "direction" | "ruleStat
     : row.direction !== "none" && row.ruleStatus !== "none";
 export const candidateSchema = fields
   .extend({
-    statement: z.string().trim(),
+    statement: z.string(),
     appliesWhen: z.string().trim().min(1),
     seqFrom: z.number().int(),
     seqTo: z.number().int(),
     flagged: z.boolean(),
     urgency: z.enum(["high", "normal"]),
-    note: z.string().refine((text) => text.trim().length > 0),
+    note: z.string().trim().min(1),
   })
-  .refine(validDirection)
-  .transform(({ statement, appliesWhen, note, ...fields }) => {
-    if (
-      !statement ||
-      Array.from(statement).length > 200 ||
-      Array.from(appliesWhen).length > 200 ||
-      Array.from(note).length > 300
-    )
-      return null;
-    return {
-      ...fields,
-      statement: redactLessonText(statement),
-      appliesWhen: redactLessonText(appliesWhen),
-      note: redactLessonText(note),
-    };
-  });
-export type LessonCandidate = NonNullable<z.infer<typeof candidateSchema>>;
+  .refine(validDirection);
+export type LessonCandidate = z.infer<typeof candidateSchema>;
 
 const aiSentence = sentence.transform(redactLessonText);
 export const consolidationSchema = z.array(

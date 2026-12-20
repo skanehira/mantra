@@ -137,6 +137,7 @@ describe("台本型の AI", () => {
       value: {
         text: "summary",
         model: "model",
+        finishReason: "stop",
         usage: {
           inputTokens: 3,
           outputTokens: 4,
@@ -160,6 +161,7 @@ describe("台本型の AI", () => {
       value: {
         text: "short",
         model: null,
+        finishReason: "stop",
         usage: {
           inputTokens: 0,
           outputTokens: 0,
@@ -953,6 +955,113 @@ describe("ステータスラインの値の台本", () => {
     const session = agent.open(params);
     expect(await session.usageWindows()).toEqual(expected);
     session.close();
+  });
+
+  it("1 回きりの呼び出しは台本の終了理由を返し、hold の台本は releaseCompletion まで返らない", async () => {
+    const agent = new ScriptedAgent({
+      rules: [],
+      completions: [
+        { purpose: "lesson_extract", match: "cut", text: "[]", finishReason: "length" },
+        { purpose: "lesson_extract", match: "held", text: "[]", hold: true },
+      ],
+    });
+    const base = {
+      selectedModel: null,
+      apiProvider: null,
+      agent: "claude" as const,
+      model: "medium" as const,
+      system: "",
+      purpose: "lesson_extract",
+      title: "抽出",
+    };
+    expect((await agent.complete({ ...base, prompt: "cut" }))._unsafeUnwrap().finishReason).toBe(
+      "length",
+    );
+    let settled = false;
+    const pending = agent.complete({ ...base, prompt: "held" }).then((result) => {
+      settled = true;
+      return result;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    agent.releaseCompletion("other");
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    agent.releaseCompletion("held");
+    expect((await pending)._unsafeUnwrap().finishReason).toBe("stop");
+  });
+
+  it("releaseCompletion を match なしで呼ぶと、止まっている 1 回きりの呼び出しをすべて解放する", async () => {
+    const agent = new ScriptedAgent({
+      rules: [],
+      completions: [
+        { purpose: "recap", match: "first", text: "one", hold: true },
+        { purpose: "recap", match: "second", text: "two", hold: true },
+      ],
+    });
+    const base = {
+      selectedModel: null,
+      apiProvider: null,
+      agent: "claude" as const,
+      model: "small" as const,
+      system: "",
+      purpose: "recap",
+      title: "要約",
+    };
+    let first = false;
+    let second = false;
+    const one = agent.complete({ ...base, prompt: "first" }).then((result) => {
+      first = true;
+      return result;
+    });
+    const two = agent.complete({ ...base, prompt: "second" }).then((result) => {
+      second = true;
+      return result;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect([first, second]).toEqual([false, false]);
+    agent.releaseCompletion();
+    expect([(await one)._unsafeUnwrap().text, (await two)._unsafeUnwrap().text]).toEqual([
+      "one",
+      "two",
+    ]);
+  });
+
+  it("releaseCompletion を match 付きで呼ぶと、同じ match の止まっている呼び出しを 1 つずつ解放する", async () => {
+    const agent = new ScriptedAgent({
+      rules: [],
+      completions: [{ purpose: "recap", match: "held", text: "one", hold: true }],
+    });
+    const base = {
+      selectedModel: null,
+      apiProvider: null,
+      agent: "claude" as const,
+      model: "small" as const,
+      system: "",
+      purpose: "recap",
+      title: "要約",
+    };
+    let first = false;
+    let second = false;
+    const one = agent.complete({ ...base, prompt: "held first" }).then((result) => {
+      first = true;
+      return result;
+    });
+    const two = agent.complete({ ...base, prompt: "held second" }).then((result) => {
+      second = true;
+      return result;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect([first, second]).toEqual([false, false]);
+    agent.releaseCompletion("held");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect([first, second]).toEqual([true, false]);
+    agent.releaseCompletion("held");
+    expect([(await one)._unsafeUnwrap().text, (await two)._unsafeUnwrap().text]).toEqual([
+      "one",
+      "one",
+    ]);
+    expect([first, second]).toEqual([true, true]);
   });
 });
 

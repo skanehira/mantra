@@ -67,7 +67,9 @@ export function flowFixture(
           };
         },
       },
-      log: () => {},
+      log: (entry) => {
+        logs.push(JSON.stringify(entry));
+      },
     });
   };
   beforeEach(async () => {

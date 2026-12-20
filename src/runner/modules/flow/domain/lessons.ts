@@ -3,6 +3,9 @@ import { z } from "zod";
 import {
   candidateSchema,
   consolidationSchema,
+  redactLessonText,
+  type CompletionFinishReason,
+  type LessonFailure,
   type LessonFields,
   type LessonCandidate,
   type Lesson,
@@ -143,15 +146,18 @@ function conversationBody(events: readonly LessonEvent[]) {
 }
 
 const extractionQuestions = `次の問いごとに、会話から繰り返し役立つ教訓を拾う。
+拾う問い
 ${Object.entries(questions)
   .map(([kind, question]) => kind + " " + question)
   .join("\n")}
+出力
 該当なしなら []。各候補に全項目を含める。
 ${format}
-${targets}
-${mantraNote}
 seqFrom と seqTo は根拠の最初と最後の記録番号（整数）。note は何が起きたかを 300 文字以内で 1 文。flagged は記録や再発防止の依頼があれば true、ほかは false。
-urgency は flagged が真か、次の作業で使うハーネスまたは個人の設計・実装・レビューなどのスキルに手順か観点を足すときだけ high、ほかは normal。`;
+urgency は flagged が真か、次の作業で使うハーネスまたは個人の設計・実装・レビューなどのスキルに手順か観点を足すときだけ high、ほかは normal。
+直す先の分け方
+${targets}
+${mantraNote}`;
 
 export function extractionPrompt(
   context: Context,
@@ -168,6 +174,14 @@ mantra が足した指示
 ${instructions === null ? "なし" : Array.from(instructions).slice(0, instructionsLimit).join("")}
 会話の本文
 ${conversationBody(events)}`;
+}
+
+export function extractionRepairPrompt(previousOutput: string, error: string) {
+  return `${extractionQuestions}
+直前の出力
+${previousOutput}
+検証エラー
+${error}`;
 }
 
 const consolidationInstruction = `候補を、種類を問わず既存の教訓にまとめる。文の言い回しや種類が違っても、次に AI がすることが同じ候補は 1 つの教訓に寄せる。以下の操作の配列を返す。全候補を attach/create/discard のどれかにちょうど 1 回ずつ入れる。target が project の教訓に異なるプロジェクトの候補を混ぜない。
@@ -212,29 +226,109 @@ ${JSON.stringify(candidates)}
 ${JSON.stringify(consolidationLessons(lessons))}`;
 }
 
-function parse<T>(text: string, schema: z.ZodType<T>) {
-  return Result.fromThrowable(
-    () => JSON.parse(text) as unknown,
-    () => "JSON 配列を返してください。",
-  )().andThen((value) => {
-    const result = schema.safeParse(value);
-    if (result.success) return ok(result.data);
-    return err(
-      "出力の形式を確認してください。" +
-        result.error.issues.map((issue) => issue.path.join(".") + " " + issue.code).join(", "),
-    );
-  });
+function extractJsonArray(text: string): Result<unknown, { detail: string; truncated: boolean }> {
+  const start = text.indexOf("[");
+  if (start < 0) return err({ detail: "JSON 配列がありません", truncated: false });
+  const end = text.lastIndexOf("]");
+  if (end < start) return err({ detail: "末尾で切れた", truncated: true });
+  try {
+    return ok(JSON.parse(text.slice(start, end + 1)) as unknown);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/end of JSON input|Unterminated string/i.test(message))
+      return err({ detail: "末尾で切れた", truncated: true });
+    return err({ detail: "途中で壊れている", truncated: false });
+  }
 }
 
-export function parseCandidates(text: string, from: number, to: number) {
-  return parse(text, z.array(candidateSchema)).andThen((items) => {
-    const candidates: LessonCandidate[] = [];
-    for (const item of items) {
-      if (!item || item.seqFrom < from || item.seqFrom > item.seqTo || item.seqTo > to) continue;
-      candidates.push({ ...item, urgency: item.flagged ? "high" : item.urgency });
+const detailLimit = 300;
+const limitDetail = (text: string) => Array.from(text).slice(0, detailLimit).join("");
+
+function parse<T>(text: string, schema: z.ZodType<T>) {
+  const extracted = extractJsonArray(text);
+  if (extracted.isErr()) return err("JSON 配列を返してください。");
+  const result = schema.safeParse(extracted.value);
+  if (result.success) return ok(result.data);
+  return err(
+    "出力の形式を確認してください。" +
+      limitDetail(
+        result.error.issues.map((issue) => issue.path.join(".") + " " + issue.code).join(", "),
+      ),
+  );
+}
+
+export type ExtractionFailureKind = "truncated" | "parse" | "schema";
+export type ExtractionResult =
+  | { kind: "ok"; candidates: LessonCandidate[]; dropped: number; detail: string | null }
+  | { kind: "failure"; failureKind: ExtractionFailureKind; detail: string };
+
+export function parseExtraction(
+  text: string,
+  from: number,
+  to: number,
+  finishReason: CompletionFinishReason | null,
+): ExtractionResult {
+  const extracted = extractJsonArray(text);
+  if (extracted.isErr())
+    return {
+      kind: "failure",
+      failureKind: extracted.error.truncated ? "truncated" : "parse",
+      detail: extracted.error.detail,
+    };
+  const value = extracted.value;
+  if (!Array.isArray(value))
+    return { kind: "failure", failureKind: "parse", detail: "JSON 配列がありません" };
+  const candidates: LessonCandidate[] = [];
+  const reasons: string[] = [];
+  value.forEach((raw, index) => {
+    const parsed = candidateSchema.safeParse(raw);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const path = issue.path.join(".");
+        reasons.push(path ? `${index}.${path} ${issue.code}` : `${index} ${issue.code}`);
+      }
+      return;
     }
-    return ok({ candidates, dropped: items.length - candidates.length });
+    const item = parsed.data;
+    if (item.seqFrom < from || item.seqFrom > item.seqTo || item.seqTo > to) {
+      reasons.push(`${index} 範囲の外の seq`);
+      return;
+    }
+    const statement = item.statement.trim();
+    if (!statement) {
+      reasons.push(`${index} 空の statement`);
+      return;
+    }
+    if (Array.from(statement).length > 200) {
+      reasons.push(`${index}.statement too_big`);
+      return;
+    }
+    if (Array.from(item.appliesWhen).length > 200) {
+      reasons.push(`${index}.appliesWhen too_big`);
+      return;
+    }
+    if (Array.from(item.note).length > 300) {
+      reasons.push(`${index}.note too_big`);
+      return;
+    }
+    candidates.push({
+      ...item,
+      statement: redactLessonText(statement),
+      appliesWhen: redactLessonText(item.appliesWhen),
+      note: redactLessonText(item.note),
+      urgency: item.flagged ? "high" : item.urgency,
+    });
   });
+  const detail = reasons.length ? limitDetail(reasons.join(", ")) : null;
+  if (value.length > 0 && candidates.length === 0) {
+    const truncated = finishReason === "length";
+    return {
+      kind: "failure",
+      failureKind: truncated ? "truncated" : "schema",
+      detail: detail ?? (truncated ? "候補が残りませんでした" : "候補がありません"),
+    };
+  }
+  return { kind: "ok", candidates, dropped: value.length - candidates.length, detail };
 }
 
 export function lessonGroups<T extends Pick<PendingCandidate, "urgency" | "id">>(
@@ -294,6 +388,11 @@ export type PendingCandidate = LessonCandidate & {
   projectName: string;
   conversationId: string;
 };
+export type LessonFailureRecord = Omit<LessonFailure, "conversationId">;
+export type LessonFailureWrite = Omit<
+  LessonFailureRecord,
+  "failures" | "gaveUpAt" | "lastFailedAt"
+>;
 export type Scan = {
   id: string;
   projectId: string;
@@ -306,7 +405,7 @@ export type EvidenceCandidate = LessonCandidate & {
   agent: TurnAgent | null;
   harness: LessonHarness | null;
 };
-export type RecordedLesson = Lesson & { removed: boolean };
+export type RecordedLesson = Lesson & { removed: boolean; createdAt: number };
 
 export interface LessonRepository {
   enabled(): boolean;
@@ -314,11 +413,14 @@ export interface LessonRepository {
   state(): ImprovementState;
   writeState(state: ImprovementState): void;
   conversationIds(parentId: string): string[];
+  queueableOnClose(id: string): boolean;
   unread(): string[];
+  retryWaiting(): string[];
   read(id: string): Scan | "active" | null;
   index(): string | null;
   transaction<T>(action: () => T): T;
   save(scan: Scan, candidates: EvidenceCandidate[], now: number): boolean;
+  recordFailure(scan: Scan, failure: LessonFailureWrite, now: number): void;
   pending(): PendingCandidate[];
   hasHigh(): boolean;
   lessons(): RecordedLesson[];

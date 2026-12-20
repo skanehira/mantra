@@ -643,7 +643,7 @@ export async function startRunnerApp(options: {
           comments: improvementComments,
           failureChat: improvementFailureChat,
           enabled: () => lessonRepo.enabled(),
-          manual: () => lessons.manual(),
+          manual: (pickLimit) => lessons.manual(pickLimit),
         }),
         ...options.ipc,
       },

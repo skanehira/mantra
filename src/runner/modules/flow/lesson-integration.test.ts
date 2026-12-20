@@ -7,13 +7,15 @@ import {
   conversationEvents,
   completionUsage,
   conversations,
+  improvements,
   lessonCandidates,
+  lessonFailures,
   lessons,
   lessonScans,
   settings,
   projects,
 } from "../../../shared/db/schema";
-import type { CompleteParams, AgentPort } from "../conversation/domain/agent-port";
+import type { CompleteParams } from "../conversation/domain/agent-port";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import { readHarnessIndex } from "./adapter/lesson-repository";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -43,6 +45,10 @@ const f = flowFixture({
   rules: [],
   fallback: [{ text: "完了" }, { end: "success" }],
   completions: [
+    { purpose: "lesson_extract", match: "hold-one", text: "[]", hold: true },
+    { purpose: "lesson_extract", match: "hold-two", text: "[]", hold: true },
+    { purpose: "lesson_extract", match: "hold-three", text: "[]", hold: true },
+    { purpose: "lesson_extract", match: "hold-four", text: "[]", hold: true },
     { purpose: "lesson_extract", match: "user_message 記録", text: JSON.stringify([flagged]) },
     {
       purpose: "lesson_extract",
@@ -118,7 +124,15 @@ const state = () =>
   f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()?.value;
 const scanned = () => f.db.select().from(lessonScans).orderBy(lessonScans.conversationId).all();
 const candidates = () => f.db.select().from(lessonCandidates).all();
+const failures = () =>
+  f.db.select().from(lessonFailures).orderBy(lessonFailures.conversationId).all();
 const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
+function nextFour(at: number) {
+  const four = new Date(at);
+  four.setHours(4, 0, 0, 0);
+  if (four.getTime() <= at) four.setDate(four.getDate() + 1);
+  return four.getTime();
+}
 const groupSize = 2;
 const fullGroup = <T>(item: T) => Array.from({ length: groupSize }, () => item);
 const proposal = {
@@ -524,10 +538,14 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
       else
         calls.push({ purpose: p.purpose, release: () => resolve(reply(answers[p.purpose]!(p))) });
     });
-  const reach = async (count: number, purpose: string) => {
-    await vi.waitFor(() => expect(calls.map((call) => call.purpose)[count - 1]).toBe(purpose), {
-      interval: 1,
-    });
+  const reach = async (count: number, purpose?: string) => {
+    await vi.waitFor(
+      () => {
+        expect(calls.length).toBeGreaterThanOrEqual(count);
+        if (purpose) expect(calls[count - 1]!.purpose).toBe(purpose);
+      },
+      { interval: 1 },
+    );
   };
   const progress = () => {
     const value = state() as { running: boolean; progress: unknown };
@@ -536,18 +554,21 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   seed("a", { closedAt: 1 });
   seed("b", { closedAt: 2 });
   f.runner.lessons.start();
-  await reach(1, "lesson_extract");
+  await reach(2, "lesson_extract");
   expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
   seed("c", { closedAt: 3 });
   f.runner.lessons.conversationClosed("c");
-  calls[0]!.release();
-  await reach(2, "lesson_extract");
+  await reach(3, "lesson_extract");
   expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
+  calls[0]!.release();
+  await vi.waitFor(() => expect(scanned().map((row) => row.conversationId)).toContain("a"), {
+    interval: 1,
+  });
   await f.advanceTo(1005000);
   expect(progress()).toEqual([true, { step: "pick", done: 1, total: 3 }]);
   calls[1]!.release();
-  await reach(3, "lesson_extract");
   calls[2]!.release();
+  await vi.waitFor(() => expect(scanned()).toHaveLength(3), { interval: 1 });
   await reach(4, "lesson_consolidate");
   expect(progress()).toEqual([true, { step: "summarize", done: 0, total: 2 }]);
   seed("d", { closedAt: 4 });
@@ -563,15 +584,22 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   await reach(6, "improvement_group");
   expect(progress()).toEqual([true, { step: "propose", done: 0, total: 2 }]);
   calls[5]!.release();
-  await reach(7, "improvement_files");
+  await reach(8);
+  expect([calls[6]!.purpose, calls[7]!.purpose]).toEqual([
+    "improvement_files",
+    "improvement_files",
+  ]);
   calls[6]!.release();
-  await reach(8, "improvement_edits");
+  await reach(9, "improvement_edits");
   calls[7]!.release();
-  await reach(9, "improvement_files");
+  await reach(10, "improvement_edits");
+  calls[8]!.release();
+  await vi.waitFor(
+    () => expect(f.db.select().from(improvements).all().length).toBeGreaterThanOrEqual(1),
+    { interval: 1 },
+  );
   await f.advanceTo(1015000);
   expect(progress()).toEqual([true, { step: "propose", done: 1, total: 2 }]);
-  calls[8]!.release();
-  await reach(10, "improvement_edits");
   calls[9]!.release();
   await f.runner.lessons.idle();
   expect(progress()).toEqual([false, null]);
@@ -670,21 +698,89 @@ it("スキルに観点を足す候補は急ぎの回で失敗したら 1 回だ�
   expect(complete.mock.calls.length).toBe(7);
 });
 
-it("抽出の失敗は位置を進めず、利用枠が尽きたら残りの呼び出しを飛ばして次の回で読み直す", async () => {
-  for (const id of ["a", "b", "c"]) seed(id, { closedAt: id.charCodeAt(0) });
-  const complete: AgentPort["complete"] = async () =>
-    err({ message: "利用枠がありません。\n詳細", kind: "usage_limit" });
+it("抽出の失敗は位置を進めず、利用枠が尽きたら動いている呼び出しだけ終えて残りを飛ばし、次の回で読み直す", async () => {
+  for (const id of ["a", "b", "c", "d"]) seed(id, { closedAt: id.charCodeAt(0) });
   const original = f.agent.complete.bind(f.agent);
-  const limited = vi.fn(complete).mockResolvedValueOnce(reply([]));
+  const release = deferred();
+  const limited = vi.fn(async (params: CompleteParams) => {
+    if (params.prompt.includes("1 user_message a")) {
+      await release.promise;
+      return reply([]);
+    }
+    if (params.prompt.includes("1 user_message b"))
+      return err({ message: "利用枠がありません。\n詳細", kind: "usage_limit" as const });
+    if (params.prompt.includes("1 user_message c")) {
+      await release.promise;
+      return reply([candidate]);
+    }
+    return reply([]);
+  });
   f.runner.runtime.options.agent.complete = limited;
   f.runner.lessons.start();
+  await vi.waitFor(() => expect(limited.mock.calls.length).toBe(3), { interval: 1 });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(limited.mock.calls.length).toBe(3);
+  release.resolve();
   await f.runner.lessons.idle();
-  expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 3, scannedAt: 1000000 }]);
-  expect(limited.mock.calls.length).toBe(2);
+  expect(limited.mock.calls.length).toBe(3);
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a", "c"]);
+  expect(f.db.select().from(lessonFailures).all()).toEqual([]);
   f.runner.runtime.options.agent.complete = original;
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
-  expect(candidates().map((row) => row.conversationId)).toEqual(["b", "c"]);
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a", "b", "c", "d"]);
+  expect(
+    candidates()
+      .map((row) => row.conversationId)
+      .sort(),
+  ).toEqual(["b", "c", "d"]);
+});
+
+it("（US-089）利用枠切れで列が止まった後に会話が足されても、実行中の呼び出しが終わると列を捨てて回を終える", async () => {
+  seed("a", { closedAt: 1 }, "枠切れ");
+  seed("b", { closedAt: 2 }, "実行中");
+  const bStarted = deferred();
+  const releaseB = deferred();
+  const complete = vi
+    .spyOn(f.runner.runtime.options.agent, "complete")
+    .mockImplementation(async (params) => {
+      if (params.purpose !== "lesson_extract") return reply([]);
+      if (params.prompt.includes("1 user_message 枠切れ"))
+        return err({ message: "利用枠がありません。", kind: "usage_limit" as const });
+      if (params.prompt.includes("1 user_message 実行中")) {
+        bStarted.resolve();
+        await releaseB.promise;
+        return reply([candidate]);
+      }
+      return reply([]);
+    });
+  f.runner.lessons.manual();
+  await bStarted.promise;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  seed("c", { closedAt: 3 }, "あとから");
+  f.runner.lessons.conversationClosed("c");
+  releaseB.resolve();
+  await f.runner.lessons.idle();
+  expect({
+    calls: complete.mock.calls.map(([p]) => p.purpose),
+    scanned: scanned().map((row) => row.conversationId),
+    failures: failures(),
+    state: state(),
+  }).toEqual({
+    calls: ["lesson_extract", "lesson_extract"],
+    scanned: ["b"],
+    failures: [],
+    state: {
+      lastKind: "manual",
+      lastFullStartedAt: 1000000,
+      lastStartedAt: 1000000,
+      criteriaCheckedAt: null,
+      lastFinishedAt: 1000000,
+      lastError: "利用枠切れ",
+      progress: null,
+      running: false,
+    },
+  });
 });
 
 it("ハーネスの目次はスキルとサブエージェントの説明、規約のパスだけを読む", () => {
@@ -772,13 +868,13 @@ it("根拠を別の教訓へ移した merged の教訓は、まとめる AI に�
   ]);
 });
 
-it("進行中の抽出を回で二重に登録せず、形が合わなければ理由を付けて 1 回だけ呼び直す", async () => {
+it("進行中の抽出を回で二重に登録せず、形が合わなければ直前の出力と検証エラーだけを渡して 1 回だけ呼び直す", async () => {
   seed("a", { closedAt: 10 });
   const first = deferred();
   const release = deferred();
-  const prompts: string[] = [];
+  const prompts: { prompt: string; purpose: string }[] = [];
   f.agent.complete = async (params) => {
-    prompts.push(params.prompt);
+    prompts.push({ prompt: params.prompt, purpose: params.purpose });
     first.resolve();
     await release.promise;
     return reply({ kind: "bad" });
@@ -788,10 +884,48 @@ it("進行中の抽出を回で二重に登録せず、形が合わなければ�
   f.runner.lessons.manual();
   release.resolve();
   await f.runner.lessons.idle();
+  const extract = prompts.filter((p) => p.purpose === "lesson_extract").map((p) => p.prompt);
   expect({
-    prompts: prompts.map((p) => p.split("前の回答の修正点\n")[1] ?? null),
+    count: extract.length,
+    firstHasConversation: extract[0]!.includes("1 user_message a"),
+    secondHasConversation: extract[1]!.includes("会話の本文"),
+    secondHasShape: ["拾う問い", "出力", "直す先の分け方"].every((word) =>
+      extract[1]!.includes(word),
+    ),
+    secondHasPrevious: extract[1]!.includes('直前の出力\n{"kind":"bad"}'),
+    secondHasError: extract[1]!.includes("検証エラー\nJSON 配列がありません"),
     scans: scanned(),
-  }).toEqual({ prompts: [null, "出力の形式を確認してください。 invalid_type"], scans: [] });
+    failure: f.db
+      .select()
+      .from(lessonFailures)
+      .all()
+      .map(({ conversationId, failures, gaveUpAt, lastKind, lastDetail, lastAttempts }) => ({
+        conversationId,
+        failures,
+        gaveUpAt,
+        lastKind,
+        lastDetail,
+        lastAttempts,
+      })),
+  }).toEqual({
+    count: 2,
+    firstHasConversation: true,
+    secondHasConversation: false,
+    secondHasShape: true,
+    secondHasPrevious: true,
+    secondHasError: true,
+    scans: [],
+    failure: [
+      {
+        conversationId: "a",
+        failures: 1,
+        gaveUpAt: null,
+        lastKind: "parse",
+        lastDetail: "JSON 配列がありません",
+        lastAttempts: 2,
+      },
+    ],
+  });
 });
 
 it.each([
@@ -870,7 +1004,7 @@ it("2 回失敗した候補は別の高優先の候補が来ても毎日か手�
   expect(groups).toEqual([["old"], ["old"], ["old"], ["old"], ["new"]]);
 });
 
-it("抽出は 5 分、集約は 10 分で中断し、失敗した会話と候補を次回に残す", async () => {
+it("抽出は会話 1 本で 15 分、集約は 10 分で中断し、失敗した会話と候補を次回に残す", async () => {
   seed("a", { closedAt: 1 });
   seed("b", { closedAt: 2 });
   const first = deferred();
@@ -890,21 +1024,24 @@ it("抽出は 5 分、集約は 10 分で中断し、失敗した会話と候補
   };
   f.runner.lessons.manual();
   await first.promise;
-  await f.advanceTo(1299999);
-  await f.advanceTo(1300000);
-  await second.promise;
+  await vi.waitFor(() => expect(scanned()).toHaveLength(1), { interval: 1 });
   await f.advanceTo(1899999);
+  expect(times).toEqual([]);
   await f.advanceTo(1900000);
+  await second.promise;
+  await f.advanceTo(2499999);
+  expect(times).toEqual([1900000]);
+  await f.advanceTo(2500000);
   await f.runner.lessons.idle();
   expect({ times, scans: scanned(), pending: candidates().map((row) => row.lessonId) }).toEqual({
-    times: [1300000, 1900000],
-    scans: [{ conversationId: "b", throughSeq: 3, scannedAt: 1300000 }],
+    times: [1900000, 2500000],
+    scans: [{ conversationId: "b", throughSeq: 3, scannedAt: 1000000 }],
     pending: [null],
   });
   expect(state()).toEqual({
     lastStartedAt: 1000000,
     criteriaCheckedAt: null,
-    lastFinishedAt: 1900000,
+    lastFinishedAt: 2500000,
     lastFullStartedAt: 1000000,
     running: false,
     lastKind: "manual",
@@ -921,14 +1058,14 @@ function deferred() {
   return { promise, resolve };
 }
 
-it("読み取り中に開き直して発言し、再び閉じたら、最初の処理の後で続きだけを拾う", async () => {
+it("読み取り中に開き直して発言し、再び閉じても列に重ねて足さず、次の回で続きだけを拾う", async () => {
   seed("again", { closedAt: 1 });
   const started = deferred();
   const resume = deferred();
   const original = f.agent.complete.bind(f.agent);
   const active: string[] = [];
   f.agent.complete = async (params) => {
-    active.push(params.prompt.split("会話の本文\n")[1]);
+    if (params.purpose === "lesson_extract") active.push(params.prompt.split("会話の本文\n")[1]!);
     started.resolve();
     await resume.promise;
     return original(params);
@@ -940,6 +1077,12 @@ it("読み取り中に開き直して発言し、再び閉じたら、最初の�
   f.db.update(conversations).set({ closedAt: 10 }).run();
   f.runner.lessons.conversationClosed("again");
   resume.resolve();
+  await f.runner.lessons.idle();
+  expect({ active: [...active], through: scanned().map((row) => row.throughSeq) }).toEqual({
+    active: ["1 user_message again\n2 assistant_text 確認"],
+    through: [3],
+  });
+  f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect({ active, through: scanned().map((row) => row.throughSeq) }).toEqual({
     active: [
@@ -1036,27 +1179,34 @@ const limitReached = err({
   message: "help@example.com の利用枠切れ",
 } as const);
 
-it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら、5 分後に未読分を拾ってまとめる", async () => {
+it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら、5 分後の急ぎの回は未読を拾わず急ぎの候補だけをまとめる", async () => {
   f.git.init(f.home);
   seed("a", { closedAt: 1 });
   seed("b", { closedAt: 2 });
+  let limited = false;
   const complete = vi
     .spyOn(f.runner.runtime.options.agent, "complete")
-    .mockResolvedValueOnce(reply([flagged]))
-    .mockResolvedValueOnce(limitReached)
-    .mockResolvedValueOnce(reply([]))
-    .mockImplementationOnce(async () =>
-      reply([{ op: "create", ...fields, candidates: [candidates()[0].id] }]),
-    )
-    .mockImplementationOnce(async (p) => reply(groupFromPrompt(p)))
-    .mockResolvedValueOnce(reply([]))
-    .mockResolvedValueOnce(reply(proposal));
+    .mockImplementation(async (p) => {
+      if (p.purpose === "lesson_extract") {
+        if (p.prompt.includes("1 user_message b") && !limited) {
+          limited = true;
+          return limitReached;
+        }
+        return reply([flagged]);
+      }
+      if (p.purpose === "lesson_consolidate")
+        return reply([{ op: "create", ...fields, candidates: [candidates()[0]!.id] }]);
+      if (p.purpose === "improvement_group") return reply(groupFromPrompt(p));
+      if (p.purpose === "improvement_files") return reply([]);
+      if (p.purpose === "improvement_edits") return reply(proposal);
+      return reply([]);
+    });
   f.runner.lessons.start();
   await f.runner.lessons.idle();
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a"]);
   await f.advanceTo(1300000);
   await f.runner.lessons.idle();
   expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual([
-    "lesson_extract",
     "lesson_extract",
     "lesson_extract",
     "lesson_consolidate",
@@ -1064,6 +1214,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     "improvement_files",
     "improvement_edits",
   ]);
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a"]);
   expect(state()).toEqual({
     lastKind: "urgent",
     lastFullStartedAt: 1000000,
@@ -1074,6 +1225,10 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     progress: null,
     running: false,
   });
+  complete.mockClear();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a", "b"]);
 });
 
 it("集約で利用枠が切れ続けても、毎日の回のあとに急ぎの回と再試行を 1 回ずつだけ行う", async () => {
@@ -1216,19 +1371,30 @@ it.each(["appliesWhen", "note"])(
   },
 );
 
-it("候補に余分な項目があれば、項目名や値を転記せずに修正を求め、修正後の候補だけを保存する", async () => {
+it("候補に余分な項目があれば、出力の形の指示と直前の出力と項目のパスとコードだけを渡して直させ、修正後の候補だけを保存する", async () => {
   seed("retry");
   const complete = vi
     .spyOn(f.agent, "complete")
     .mockResolvedValueOnce(reply([{ ...candidate, 返してはいけない項目: "本文" }]))
     .mockResolvedValueOnce(reply([flagged]));
   await close("retry");
+  const prompts = complete.mock.calls.map(([p]) => p.prompt);
   expect({
-    corrections: complete.mock.calls.map(([p]) => p.prompt.split("前の回答の修正点\n")[1] ?? null),
+    firstHasConversation: prompts[0]!.includes("会話の本文"),
+    secondHasConversation: prompts[1]!.includes("会話の本文"),
+    secondHasShape: ["拾う問い", "出力", "直す先の分け方"].every((word) =>
+      prompts[1]!.includes(word),
+    ),
+    secondHasPrevious: prompts[1]!.includes("返してはいけない項目"),
+    secondHasError: prompts[1]!.includes("検証エラー\n0 unrecognized_keys"),
     scanned: scanned(),
     flags: candidates().map((row) => row.flagged),
   }).toEqual({
-    corrections: [null, "出力の形式を確認してください。0 unrecognized_keys"],
+    firstHasConversation: true,
+    secondHasConversation: false,
+    secondHasShape: true,
+    secondHasPrevious: true,
+    secondHasError: true,
     scanned: [{ conversationId: "retry", throughSeq: 3, scannedAt: 1000000 }],
     flags: [true],
   });
@@ -1398,4 +1564,508 @@ it("改善の AI は呼び出すたびに全体の接続先と Ollama Cloud の�
     ["lesson_consolidate", "codex", null, null],
     ["lesson_consolidate", "codex", null, null],
   ]);
+});
+
+it("（US-089）会話から教訓を拾う呼び出しが会話 1 本の期限 15 分を過ぎると打ち切られ、失敗として記録されて、次の毎日の回で再試行される", async () => {
+  seed("a", { closedAt: 1 });
+  let calls = 0;
+  let abortedAt: number | undefined;
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      calls++;
+      if (calls === 1)
+        return new Promise((resolve) =>
+          params.signal!.addEventListener("abort", () => {
+            abortedAt = f.runner.runtime.options.clock.now();
+            resolve(reply([]));
+          }),
+        );
+      return reply([candidate]);
+    }
+    if (params.purpose === "lesson_consolidate")
+      return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
+    return original(params);
+  };
+  f.runner.lessons.manual();
+  await vi.waitFor(() => expect(calls).toBe(1), { interval: 1 });
+  await f.advanceTo(1899999);
+  expect(abortedAt).toBeUndefined();
+  expect(failures()).toEqual([]);
+  await f.advanceTo(1900000);
+  await f.runner.lessons.idle();
+  expect(abortedAt).toBe(1900000);
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 1,
+      gaveUpAt: null,
+      lastKind: "timeout",
+      lastDetail: "会話 1 本の抽出が 15 分以内に終わりませんでした。",
+      lastStopReason: null,
+      lastOutputTokens: null,
+      lastTextLength: null,
+      lastAttempts: 1,
+      lastDurationMs: 900000,
+      lastSeq: 3,
+      lastFailedAt: 1900000,
+    },
+  ]);
+  expect(scanned()).toEqual([]);
+  expect(state()).toEqual({
+    lastStartedAt: 1000000,
+    criteriaCheckedAt: null,
+    lastFinishedAt: 1900000,
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastKind: "manual",
+    lastError: null,
+    progress: null,
+  });
+  f.runner.lessons.start();
+  const four = nextFour(1900000);
+  await f.advanceTo(four);
+  await f.runner.lessons.idle();
+  expect(calls).toBe(2);
+  expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 3, scannedAt: four }]);
+  expect(failures()).toEqual([]);
+  expect(candidates().map((row) => row.conversationId)).toEqual(["a"]);
+});
+
+it("（US-089）会話から教訓を拾う 1 回目の呼び出しが形式に合わないとき、2 回目の呼び出しは 15 分の残りの時間で打ち切られる", async () => {
+  seed("a", { closedAt: 1 });
+  const bad = [{ ...candidate, kind: "unknown" }];
+  let calls = 0;
+  let abortAt: number | undefined;
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  f.agent.complete = async (params) => {
+    if (params.purpose !== "lesson_extract") return reply([]);
+    calls++;
+    if (calls === 1) {
+      firstStarted.resolve();
+      await releaseFirst.promise;
+      return reply(bad);
+    }
+    return new Promise((resolve) =>
+      params.signal!.addEventListener("abort", () => {
+        abortAt = f.runner.runtime.options.clock.now();
+        resolve(reply(bad));
+      }),
+    );
+  };
+  f.runner.lessons.manual();
+  await firstStarted.promise;
+  await f.advanceTo(1600000);
+  releaseFirst.resolve();
+  await vi.waitFor(() => expect(calls).toBe(2), { interval: 1 });
+  await f.advanceTo(1899999);
+  expect(abortAt).toBeUndefined();
+  await f.advanceTo(1900000);
+  await f.runner.lessons.idle();
+  expect(abortAt).toBe(1900000);
+  expect(calls).toBe(2);
+  expect(
+    failures().map(({ lastKind, lastAttempts, lastStopReason }) => ({
+      lastKind,
+      lastAttempts,
+      lastStopReason,
+    })),
+  ).toEqual([{ lastKind: "timeout", lastAttempts: 2, lastStopReason: null }]);
+});
+
+it("15 分の期限ちょうどに 1 回目の形が崩れた出力が返ったときは 2 回目を呼ばず、1 回目の失敗の種類で記録する", async () => {
+  seed("a", { closedAt: 1 });
+  let calls = 0;
+  let release!: () => void;
+  f.agent.complete = async (params) => {
+    if (params.purpose !== "lesson_extract") return reply([]);
+    calls++;
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return reply([{ ...candidate, kind: "unknown" }]);
+  };
+  f.runner.lessons.manual();
+  await vi.waitFor(() => expect(calls).toBe(1), { interval: 1 });
+  f.setTime(1900000);
+  release();
+  await f.runner.lessons.idle();
+  expect(calls).toBe(1);
+  expect(
+    failures().map(({ lastKind, lastAttempts, lastDetail }) => ({
+      lastKind,
+      lastAttempts,
+      lastDetail,
+    })),
+  ).toEqual([{ lastKind: "schema", lastAttempts: 1, lastDetail: "0.kind invalid_value" }]);
+});
+
+it("（US-089）会話から教訓を拾う呼び出しが失敗として記録されたときは、失敗の種類・終了理由・検証に落ちた項目とコード・出力トークン数・試行回数がログと失敗の記録に残り、AI が返した本文と値は残らない", async () => {
+  seed("a", { closedAt: 1 });
+  const text = JSON.stringify([
+    { ...candidate, kind: "SECRET-KIND-VALUE", note: "SECRET-NOTE-VALUE" },
+  ]);
+  f.agent.complete = async (params) => {
+    if (params.purpose !== "lesson_extract") return reply([]);
+    return ok({ ...completion(text, 10, 123), model: "m" });
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 1,
+      gaveUpAt: null,
+      lastKind: "schema",
+      lastDetail: "0.kind invalid_value",
+      lastStopReason: "stop",
+      lastOutputTokens: 123,
+      lastTextLength: Array.from(text).length,
+      lastAttempts: 2,
+      lastDurationMs: 0,
+      lastSeq: 3,
+      lastFailedAt: 1000000,
+    },
+  ]);
+  const entries = f.logs
+    .map(
+      (line) =>
+        JSON.parse(line) as { component: string; message: string; conversation_id?: string },
+    )
+    .filter((entry) => entry.component === "runner.lessons");
+  expect(entries.map((entry) => [entry.conversation_id, entry.message])).toEqual([
+    [
+      "a",
+      `教訓の抽出に失敗しました。kind=schema detail=0.kind invalid_value stopReason=stop outputTokens=123 textLength=${Array.from(text).length} attempts=1 durationMs=0`,
+    ],
+    [
+      "a",
+      `教訓の抽出に失敗しました。kind=schema detail=0.kind invalid_value stopReason=stop outputTokens=123 textLength=${Array.from(text).length} attempts=2 durationMs=0`,
+    ],
+  ]);
+  expect(JSON.stringify(failures())).not.toContain("SECRET");
+  expect(JSON.stringify(f.logs)).not.toContain("SECRET");
+});
+
+it("（US-089）拾う AI の出力が途中で切れているときは、同じ会話で 2 回目を呼ばずに失敗として記録し、次の毎日の回で再試行する", async () => {
+  seed("a", { closedAt: 1 });
+  const cut = '[{"kind":"scope"';
+  let calls = 0;
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      calls++;
+      if (calls === 1) return ok({ ...completion(cut, 0, 77), finishReason: "length" as const });
+      return reply([]);
+    }
+    return reply([]);
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(calls).toBe(1);
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 1,
+      gaveUpAt: null,
+      lastKind: "truncated",
+      lastDetail: "末尾で切れた",
+      lastStopReason: "length",
+      lastOutputTokens: 77,
+      lastTextLength: Array.from(cut).length,
+      lastAttempts: 1,
+      lastDurationMs: 0,
+      lastSeq: 3,
+      lastFailedAt: 1000000,
+    },
+  ]);
+  f.runner.lessons.start();
+  const four = nextFour(1000000);
+  await f.advanceTo(four);
+  await f.runner.lessons.idle();
+  expect(calls).toBe(2);
+  expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 3, scannedAt: four }]);
+  expect(failures()).toEqual([]);
+});
+
+it("（US-089）同じ会話から教訓を拾う処理が初回を含めて 3 回失敗すると、その会話は自動で拾わなくなり、失敗の回数と最後の失敗の理由を残す", async () => {
+  seed("a", { closedAt: 1 });
+  const cut = '[{"kind"';
+  let calls = 0;
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      calls++;
+      return ok({ ...completion(cut, 0, 5), finishReason: "length" as const });
+    }
+    return reply([]);
+  };
+  f.runner.lessons.start();
+  await f.runner.lessons.idle();
+  const four = nextFour(1000000);
+  await f.advanceTo(four);
+  await f.runner.lessons.idle();
+  await f.advanceTo(four + 86400000);
+  await f.runner.lessons.idle();
+  expect(calls).toBe(3);
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 3,
+      gaveUpAt: four + 86400000,
+      lastKind: "truncated",
+      lastDetail: "末尾で切れた",
+      lastStopReason: "length",
+      lastOutputTokens: 5,
+      lastTextLength: Array.from(cut).length,
+      lastAttempts: 1,
+      lastDurationMs: 0,
+      lastSeq: 3,
+      lastFailedAt: four + 86400000,
+    },
+  ]);
+  await f.advanceTo(four + 2 * 86400000);
+  await f.runner.lessons.idle();
+  expect(calls).toBe(3);
+  expect(scanned()).toEqual([]);
+});
+
+it("（US-089）見送りにした会話に新しい記録が足されて閉じると、その会話はもう 1 回だけ拾われる", async () => {
+  seed("a", { closedAt: 1 });
+  f.db
+    .insert(lessonFailures)
+    .values({
+      conversationId: "a",
+      failures: 3,
+      gaveUpAt: 1,
+      lastKind: "truncated",
+      lastDetail: "末尾で切れた",
+      lastStopReason: "length",
+      lastOutputTokens: 5,
+      lastTextLength: 7,
+      lastAttempts: 1,
+      lastDurationMs: 0,
+      lastSeq: 3,
+      lastFailedAt: 1,
+    })
+    .run();
+  append("a", 3, "追加分");
+  f.db.update(conversations).set({ lastSeq: 6, closedAt: null }).run();
+  const cut = '[{"kind"';
+  const complete = vi
+    .spyOn(f.agent, "complete")
+    .mockResolvedValue(ok({ ...completion(cut, 0, 3), finishReason: "length" as const }));
+  await close("a");
+  expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual(["lesson_extract"]);
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 4,
+      gaveUpAt: 1,
+      lastKind: "truncated",
+      lastDetail: "末尾で切れた",
+      lastStopReason: "length",
+      lastOutputTokens: 3,
+      lastTextLength: Array.from(cut).length,
+      lastAttempts: 1,
+      lastDurationMs: 0,
+      lastSeq: 6,
+      lastFailedAt: 1000000,
+    },
+  ]);
+  f.runner.lessons.conversationClosed("a");
+  await f.runner.lessons.idle();
+  expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual(["lesson_extract"]);
+});
+
+it("（US-089）再試行待ちの会話は、会話を閉じた直後と急ぎの回と手動の回では拾わず、次の毎日の回に 1 回だけ再試行待ちの列から拾われる", async () => {
+  seed("a", { closedAt: 1 });
+  const cut = '[{"kind"';
+  let aCalls = 0;
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      if (params.prompt.includes("1 user_message a")) {
+        aCalls++;
+        if (aCalls === 1) return ok({ ...completion(cut, 0, 1), finishReason: "length" as const });
+        return reply([]);
+      }
+      return reply([{ ...candidate, flagged: true, target: "none" }]);
+    }
+    if (params.purpose === "lesson_consolidate") {
+      const ids = candidates().map((item) => item.id);
+      return reply(
+        ids.length ? [{ op: "create", ...fields, target: "none", candidates: ids }] : [],
+      );
+    }
+    return original(params);
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(aCalls).toBe(1);
+  expect(failures()[0]!.lastKind).toBe("truncated");
+  f.runner.lessons.conversationClosed("a");
+  await f.runner.lessons.idle();
+  expect(aCalls).toBe(1);
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(aCalls).toBe(1);
+  seed("b", {}, "急ぎ");
+  await close("b");
+  await f.advanceTo(1300000);
+  await f.runner.lessons.idle();
+  expect(aCalls).toBe(1);
+  expect(state()).toEqual({
+    lastKind: "urgent",
+    lastFullStartedAt: 1000000,
+    lastStartedAt: 1300000,
+    criteriaCheckedAt: null,
+    lastFinishedAt: 1300000,
+    lastError: null,
+    progress: null,
+    running: false,
+  });
+  f.runner.lessons.start();
+  const four = nextFour(1300000);
+  await f.advanceTo(four);
+  await f.runner.lessons.idle();
+  expect(aCalls).toBe(2);
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a", "b"]);
+  expect(failures()).toEqual([]);
+});
+
+it("（US-089）失敗の記録がある会話に新しい記録が足されたときは、閉じた合図が無くても未読として拾う", async () => {
+  seed("a", { closedAt: 1 });
+  const prompts: string[] = [];
+  let fail = true;
+  const cut = '[{"kind"';
+  const complete = f.agent.complete.bind(f.agent);
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose !== "lesson_extract") return complete(params);
+    prompts.push(params.prompt);
+    if (fail) return ok({ ...completion(cut, 0, 5), finishReason: "length" as const });
+    return reply([{ ...candidate, seqFrom: 4, seqTo: 6 }]);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(failures().map((row) => [row.failures, row.lastSeq])).toEqual([[1, 3]]);
+  append("a", 3, "追加分");
+  f.db.update(conversations).set({ lastSeq: 6 }).run();
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]!.split("会話の本文\n").at(-1)).toBe(
+    "1 user_message a\n2 assistant_text 確認\n4 user_message 追加分\n5 assistant_text 確認",
+  );
+  expect(failures().map((row) => [row.failures, row.lastSeq])).toEqual([[2, 6]]);
+  fail = false;
+  f.runner.lessons.start();
+  const four = nextFour(1000000);
+  await f.advanceTo(four);
+  await f.runner.lessons.idle();
+  expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 6, scannedAt: four }]);
+  expect(failures()).toEqual([]);
+});
+
+it("（US-089）急ぎの回は、読んでいない会話の抽出が終わるのを待たずに、急ぎの候補だけをまとめて改善案を作る", async () => {
+  f.git.init(f.home);
+  seed("slow", { closedAt: 1 });
+  seed("fast", { closedAt: 2 });
+  const releaseSlow = deferred();
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      if (params.prompt.includes("1 user_message slow")) {
+        await releaseSlow.promise;
+        return reply([]);
+      }
+      return reply([flagged]);
+    }
+    if (params.purpose === "lesson_consolidate")
+      return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
+    if (params.purpose === "improvement_group") return reply(groupFromPrompt(params));
+    if (params.purpose === "improvement_files") return reply([]);
+    if (params.purpose === "improvement_edits") return reply(proposal);
+    return original(params);
+  };
+  f.runner.lessons.conversationClosed("slow");
+  f.runner.lessons.conversationClosed("fast");
+  await vi.waitFor(() => expect(candidates()).toHaveLength(1), { interval: 1 });
+  expect(f.db.select().from(improvements).all()).toEqual([]);
+  await f.advanceTo(1300000);
+  await vi.waitFor(
+    () => {
+      expect(f.db.select().from(improvements).all()).toHaveLength(1);
+      expect((state() as { lastKind: string; running: boolean }).lastKind).toBe("urgent");
+      expect((state() as { running: boolean }).running).toBe(false);
+    },
+    { interval: 1 },
+  );
+  releaseSlow.resolve();
+  await f.runner.lessons.idle();
+  expect(f.db.select().from(improvements).all()).toHaveLength(1);
+  expect(failures()).toEqual([]);
+});
+
+it("（US-089）未読の会話が 4 件あるとき、教訓を拾う呼び出しは同時に 3 件まで始まり、4 件目は 1 件終わってから始まる", async () => {
+  for (const [id, text] of [
+    ["a", "hold-one"],
+    ["b", "hold-two"],
+    ["c", "hold-three"],
+    ["d", "hold-four"],
+  ] as const)
+    seed(id, { closedAt: id.charCodeAt(0) }, text);
+  const complete = vi.spyOn(f.agent, "complete");
+  f.runner.lessons.manual();
+  await vi.waitFor(() => expect(complete.mock.calls.length).toBe(3), { interval: 1 });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(complete.mock.calls.map(([p]) => /1 user_message (hold-\w+)/.exec(p.prompt)?.[1])).toEqual(
+    ["hold-one", "hold-two", "hold-three"],
+  );
+  expect(scanned()).toEqual([]);
+  f.agent.releaseCompletion("hold-one");
+  await vi.waitFor(() => expect(complete.mock.calls.length).toBe(4), { interval: 1 });
+  expect(complete.mock.calls[3]![0].prompt).toContain("1 user_message hold-four");
+  expect(scanned().map((row) => row.conversationId)).toEqual(["a"]);
+  for (const match of ["hold-two", "hold-three", "hold-four"]) f.agent.releaseCompletion(match);
+  await f.runner.lessons.idle();
+  expect(
+    scanned()
+      .map((row) => row.conversationId)
+      .sort(),
+  ).toEqual(["a", "b", "c", "d"]);
+});
+
+it("（US-089）会話から教訓を拾う呼び出しが要求を拒否されたときは、再試行せずに見送りにし、失敗の記録に理由を残す", async () => {
+  seed("a", { closedAt: 1 });
+  let calls = 0;
+  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "lesson_extract") {
+      calls++;
+      return err({ message: "要求が拒否されました。", kind: "request_rejected" as const });
+    }
+    return reply([]);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(calls).toBe(1);
+  expect(failures()).toEqual([
+    {
+      conversationId: "a",
+      failures: 1,
+      gaveUpAt: 1000000,
+      lastKind: "request_rejected",
+      lastDetail: "要求が拒否されました。",
+      lastStopReason: null,
+      lastOutputTokens: null,
+      lastTextLength: null,
+      lastAttempts: 1,
+      lastDurationMs: 0,
+      lastSeq: 3,
+      lastFailedAt: 1000000,
+    },
+  ]);
+  f.runner.lessons.start();
+  await f.advanceTo(nextFour(1000000));
+  await f.runner.lessons.idle();
+  expect(calls).toBe(1);
 });
