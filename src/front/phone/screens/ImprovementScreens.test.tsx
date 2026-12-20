@@ -301,6 +301,71 @@ it("前回の反映に失敗しているときは、失敗の一覧と「AI と�
   expect(view.api.failureMessage).toHaveBeenCalledWith("r1", "直してください");
 });
 
+it("スマホの改善案の画面の今すぐまとめるでも、件数が空なら上限なし、1 以上の整数なら件数を送り、それ以外は入力欄の下に理由を出して回を始めない", async () => {
+  const state: ImprovementsResponse = { improvements: [improvement("a")], lastApply: null };
+  const api = {
+    list: vi.fn(async () => structuredClone(state)),
+    settings: vi.fn(async () => round),
+    adopt: vi.fn(),
+    reject: vi.fn(),
+    comment: vi.fn(),
+    apply: vi.fn(),
+    failureMessage: vi.fn(),
+    detail: vi.fn(),
+    round: vi.fn(async () => ({})),
+  } as unknown as ImprovementsApi;
+  const store = createImprovementsStore({ api, subscribe: () => () => {} });
+  await act(async () => {
+    render(
+      <ImprovementScreen
+        id="a"
+        navigation={createMemoryNavigation("/improvements/a")}
+        services={{
+          api,
+          subscribe: () => () => {},
+          count: store,
+          formatTime: () => "12/19 04:00",
+          flash: vi.fn(),
+        }}
+      />,
+    );
+  });
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  const input = screen.getByRole("textbox", { name: "拾う会話の件数" }) as HTMLInputElement;
+  expect(input.placeholder).toBe("空なら全部");
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " 4 " } });
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  });
+  expect(api.round).toHaveBeenLastCalledWith(4);
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " " } });
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  });
+  expect(api.round).toHaveBeenLastCalledWith(undefined);
+  vi.mocked(api.round).mockClear();
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "0" } });
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  });
+  expect(api.round).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "拾う会話の件数は 1 以上の整数で入力してください",
+  );
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "2" } });
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("改善案の ID を指定して開くと、その改善案の先頭の変更の単位だけを開き、その要素へスクロールする", async () => {
   const scrollIntoView = vi.fn();
   const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");

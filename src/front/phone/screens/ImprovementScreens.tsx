@@ -88,11 +88,22 @@ function RoundRow({
 }) {
   const { round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [sending, setSending] = useState(false);
+  const [pickLimit, setPickLimit] = useState("");
+  const [limitError, setLimitError] = useState<string | null>(null);
   const state = round?.state;
   const start = async () => {
+    const raw = pickLimit.trim();
+    let limit: number | undefined;
+    if (raw === "") limit = undefined;
+    else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
+    else {
+      setLimitError("拾う会話の件数は 1 以上の整数で入力してください");
+      return;
+    }
+    setLimitError(null);
     setSending(true);
     try {
-      await services.api.round();
+      await services.api.round(limit);
       await store.reloadRound();
     } catch (error) {
       services.flash(error instanceof Error ? error.message : "回を始められませんでした。");
@@ -119,14 +130,35 @@ function RoundRow({
           まとめています
         </p>
       ) : (
-        <button
-          type="button"
-          disabled={sending}
-          className="mt-2 h-11 rounded border border-line bg-surface px-4 text-[15px] text-accent disabled:opacity-60"
-          onClick={() => void start()}
-        >
-          今すぐまとめる
-        </button>
+        <div className="mt-2 flex flex-col gap-2">
+          <label className="flex flex-col gap-1 text-[12px] text-muted">
+            拾う会話の件数
+            <input
+              type="text"
+              placeholder="空なら全部"
+              value={pickLimit}
+              disabled={sending}
+              onChange={(event) => {
+                setPickLimit(event.target.value);
+                setLimitError(null);
+              }}
+              className="h-11 w-full rounded border border-line bg-ground px-3 text-[15px]"
+            />
+          </label>
+          {limitError ? (
+            <p role="alert" className="text-wait">
+              {limitError}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            disabled={sending}
+            className="h-11 rounded border border-line bg-surface px-4 text-[15px] text-accent disabled:opacity-60"
+            onClick={() => void start()}
+          >
+            今すぐまとめる
+          </button>
+        </div>
       )}
     </div>
   );

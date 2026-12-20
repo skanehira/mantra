@@ -98,6 +98,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
   const [notice, setNotice] = useState<string | null>(null);
   const [roundSending, setRoundSending] = useState(false);
+  const [pickLimit, setPickLimit] = useState("");
   const [retrySending, setRetrySending] = useState(false);
   const [hiddenApplyId, setHiddenApplyId] = useState<string | null>(null);
   const [failureChatOpen, setFailureChatOpen] = useState(false);
@@ -846,9 +847,17 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
 
   const onRound = async () => {
     if (roundSending) return;
+    const raw = pickLimit.trim();
+    let limit: number | undefined;
+    if (raw === "") limit = undefined;
+    else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
+    else {
+      controller.notify("拾う会話の件数は 1 以上の整数で入力してください", "error");
+      return;
+    }
     setRoundSending(true);
     try {
-      await api.round();
+      await api.round(limit);
       await store.reloadRound();
     } catch (error) {
       controller.notify(errorMessage(error), "error");
@@ -888,6 +897,8 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           round={round}
           formatTime={formatTime}
           roundSending={roundSending}
+          pickLimit={pickLimit}
+          onPickLimitChange={setPickLimit}
           onRound={() => void onRound()}
           adoptedCount={adoptedItems.length}
           applyDisabled={adoptedItems.length === 0 || confirmState.status === "sending"}

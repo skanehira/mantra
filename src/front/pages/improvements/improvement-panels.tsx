@@ -73,6 +73,8 @@ export function HeaderBar({
   round,
   formatTime,
   roundSending,
+  pickLimit,
+  onPickLimitChange,
   onRound,
   adoptedCount,
   applyDisabled,
@@ -89,6 +91,8 @@ export function HeaderBar({
   round: ImprovementView | null;
   formatTime: (at: number) => string;
   roundSending: boolean;
+  pickLimit: string;
+  onPickLimitChange: (value: string) => void;
   onRound: () => void;
   adoptedCount: number;
   applyDisabled: boolean;
@@ -126,14 +130,26 @@ export function HeaderBar({
             改善を止めています。設定の画面で動かすと、まとめられます
           </span>
         ) : (
-          <button
-            type="button"
-            disabled={roundSending}
-            className="rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent disabled:opacity-60"
-            onClick={onRound}
-          >
-            今すぐまとめる
-          </button>
+          <>
+            <label className="flex items-center gap-1 text-[12px] text-muted">
+              拾う会話の件数
+              <input
+                type="text"
+                placeholder="空なら全部"
+                value={pickLimit}
+                onChange={(event) => onPickLimitChange(event.target.value)}
+                className="w-24 rounded border border-line bg-surface px-2 py-1 text-[12px]"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={roundSending}
+              className="rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent disabled:opacity-60"
+              onClick={onRound}
+            >
+              今すぐまとめる
+            </button>
+          </>
         )}
         <button
           type="button"

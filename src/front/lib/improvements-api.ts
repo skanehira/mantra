@@ -91,7 +91,11 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       messageSchema.parse(
         await post(`/api/improvements/apply/${encodeURIComponent(runId)}/messages`, { body }),
       ),
-    round: async () => (await post("/api/improvements/round")) as unknown,
+    round: async (pickLimit?: number) =>
+      (await post(
+        "/api/improvements/round",
+        pickLimit === undefined ? undefined : { pickLimit },
+      )) as unknown,
     settings: async () => settingsSchema.parse(await request("/api/settings")).improvement,
   };
 }

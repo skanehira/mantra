@@ -224,6 +224,41 @@ it("見出しに件数と最後にまとめた時刻を出し、今すぐまと�
   expect(api.round).toHaveBeenCalled();
 });
 
+it("今すぐまとめるの拾う会話の件数は、前後の空白を除いて空なら上限なし、1 以上の整数ならその件数を送り、それ以外は送らずにメッセージ行に理由を出す", async () => {
+  const { api, controller } = await mount();
+  const input = screen.getByRole("textbox", { name: "拾う会話の件数" }) as HTMLInputElement;
+  expect(input.placeholder).toBe("空なら全部");
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " 3 " } });
+  });
+  await act(async () => {
+    screen.getByRole("button", { name: "今すぐまとめる" }).click();
+  });
+  expect(api.round).toHaveBeenLastCalledWith(3);
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "  " } });
+  });
+  await act(async () => {
+    screen.getByRole("button", { name: "今すぐまとめる" }).click();
+  });
+  expect(api.round).toHaveBeenLastCalledWith(undefined);
+  vi.mocked(api.round).mockClear();
+  for (const value of ["0", "-1", "1.5", "abc", "03"]) {
+    await act(async () => {
+      fireEvent.change(input, { target: { value } });
+    });
+    await act(async () => {
+      controller.update({ notice: null });
+      screen.getByRole("button", { name: "今すぐまとめる" }).click();
+    });
+    expect(api.round).not.toHaveBeenCalled();
+    expect(controller.snapshot().notice).toEqual({
+      message: "拾う会話の件数は 1 以上の整数で入力してください",
+      kind: "error",
+    });
+  }
+});
+
 it("採用するを押すと採用済みになり、未反映分をまとめて反映するで確認を出し、はいで採用した変更を送る", async () => {
   const mounted = await mount();
   vi.mocked(mounted.api.adopt).mockImplementation(async (_id: string, adopted: boolean) => {
