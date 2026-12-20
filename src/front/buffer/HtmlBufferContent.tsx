@@ -412,7 +412,7 @@ function MenuRun({
         if (line.danger) nameClasses.push(MENU_DANGER);
         if (line.done) nameClasses.push(MENU_DONE);
         return (
-          <span key={lineIndex} className={button.join(" ")}>
+          <span key={lineIndex} className={button.join(" ")} data-menu-line={lineIndex}>
             <span className={[MENU_NUMBER, ...(line.main ? [MENU_MAIN] : [])].join(" ")}>
               {numberText}
             </span>
@@ -564,15 +564,22 @@ function ImageRow({
     if (chosen.line === cursor) return;
     skipScroll.current = cursor;
     const target = chosen.line;
+    const carriedVim = (state: typeof vim) => state as typeof vim & { sukunaRowsHead?: number };
+    const savedHPos = vim?.lastHPos;
+    const savedHSPos = vim?.lastHSPos;
     if (view.cm?.state.vim?.visualMode) {
-      const vim = view.cm.state.vim;
-      const ch = vim.sel.head.ch;
+      const visual = view.cm.state.vim;
+      const ch = visual.sel.head.ch;
       runVisualMotion(view as unknown as EditorView, () => ({ line: target, ch }));
+      carriedVim(visual).sukunaRowsHead = starts[target] + ch;
     } else {
       view.dispatch({
         selection: EditorSelection.single(starts[target]),
       });
+      if (vim) carriedVim(vim).sukunaRowsHead = starts[target];
     }
+    if (vim && savedHPos !== undefined) vim.lastHPos = savedHPos;
+    if (vim && savedHSPos !== undefined) vim.lastHSPos = savedHSPos;
   }, [cursor, cursorPos, run.start, run.end, starts, view]);
   useLayoutEffect(() => {
     if (skipScroll.current === cursor) {
@@ -904,6 +911,8 @@ function MarkdownGroup({
   onImageSettled,
   linkMode,
   hideActiveLine,
+  quoteActive,
+  quoteFlash,
 }: {
   view: HtmlView;
   state: HtmlView["state"];
@@ -922,6 +931,8 @@ function MarkdownGroup({
   cursorIndex: number;
   linkMode: "raw" | "label";
   hideActiveLine?: boolean;
+  quoteActive?: readonly { top: number; height: number }[] | null;
+  quoteFlash?: readonly { top: number; height: number }[] | null;
   onLink?: (url: string) => void;
   onImageSelect?: (element: HTMLElement) => void;
   failed?: ReadonlySet<string>;
@@ -976,12 +987,14 @@ function MarkdownGroup({
     return map;
   }, [lines, source.first, source.last]);
   const hasQuoteCard = quoteLines.size > 0;
+  const quoteEnd = hasQuoteCard && [...quoteLines.values()].some((entry) => entry.last);
   const band = group?.band ?? bandOf(lines, source.first);
   const bandClasses = band ? [band === "you" ? BAND_YOU : BAND_AI] : [];
   const kind = groupLines.some((line) => line.kind === "ask") ? "ask" : "text";
   const className = [
     "cm-md-group",
     ...(hasQuoteCard ? ["md-quote-card"] : []),
+    ...(quoteEnd ? ["md-quote-end"] : []),
     `${KIND_CLASS}${kind}`,
     ...bandClasses,
     isBody(lines[source.first - 1]) ? "" : BAND_FIRST,
@@ -1098,6 +1111,22 @@ function MarkdownGroup({
       data-source-start={sourceStart}
       data-source-end={sourceEnd}
     >
+      {quoteFlash?.map((row, rowIndex) => (
+        <span
+          key={`flash:${rowIndex}`}
+          className="md-quote-flash-row"
+          style={{ top: `${row.top}px`, height: `${row.height}px` }}
+          aria-hidden="true"
+        />
+      ))}
+      {quoteActive?.map((row, rowIndex) => (
+        <span
+          key={`active:${rowIndex}`}
+          className="md-quote-active"
+          style={{ top: `${row.top}px`, height: `${row.height}px` }}
+          aria-hidden="true"
+        />
+      ))}
       {renderRange(source.first, source.last)}
     </div>
   );
@@ -1307,6 +1336,13 @@ export function HtmlBufferContent({
   const [activeLineRects, setActiveLineRects] = useState<
     { top: number; left: number; width: number; height: number; you: boolean }[]
   >([]);
+  const [quoteActive, setQuoteActive] = useState<{
+    line: number;
+    rows: { top: number; height: number }[];
+  } | null>(null);
+  const [quoteFlash, setQuoteFlash] = useState<
+    { line: number; rows: { top: number; height: number }[] }[]
+  >([]);
   const activePreRef = useRef<HTMLElement[]>([]);
   useLayoutEffect(() => {
     if (!marks) {
@@ -1411,6 +1447,80 @@ export function HtmlBufferContent({
       })),
     );
   }, [view, version, cursorIndex, selectionRanges.length, layout]);
+  useLayoutEffect(() => {
+    const root = view.contentDOM;
+    type GroupRows = {
+      active: Map<number, { top: number; bottom: number }>;
+      flash: Map<number, { top: number; bottom: number }>;
+    };
+    const groups = new Map<HTMLElement, GroupRows>();
+    const collect = (spans: readonly HTMLElement[], kind: "active" | "flash") => {
+      for (const span of spans) {
+        const group = span.closest<HTMLElement>(".cm-md-group.md-quote-card");
+        if (!group) continue;
+        let entry = groups.get(group);
+        if (!entry) {
+          entry = { active: new Map(), flash: new Map() };
+          groups.set(group, entry);
+        }
+        const rows = entry[kind];
+        for (const rect of Array.from(span.getClientRects())) {
+          if (rect.width === 0 && rect.height === 0) continue;
+          const key = Math.round(rect.top);
+          const current = rows.get(key);
+          if (current) {
+            current.top = Math.min(current.top, rect.top);
+            current.bottom = Math.max(current.bottom, rect.bottom);
+          } else {
+            rows.set(key, { top: rect.top, bottom: rect.bottom });
+          }
+        }
+      }
+    };
+    collect(
+      Array.from(
+        root.querySelectorAll<HTMLElement>(
+          view.cm?.state.vim?.visualMode
+            ? ".md-quote-card .markdown-body .cm-line.cm-activeLine"
+            : ".md-quote-card .markdown-body .cm-line.cm-activeLine, .md-quote-card .markdown-body [data-cursor-line='true']",
+        ),
+      ),
+      "active",
+    );
+    if (flashLines?.size) {
+      collect(
+        Array.from(
+          root.querySelectorAll<HTMLElement>(".md-quote-card .markdown-body .cm-line"),
+        ).filter((span) => {
+          const line = Number(span.dataset.sourceLine);
+          return Number.isFinite(line) && flashLines.has(line);
+        }),
+        "flash",
+      );
+    }
+    let nextActive: { line: number; rows: { top: number; height: number }[] } | null = null;
+    const nextFlash: { line: number; rows: { top: number; height: number }[] }[] = [];
+    const relativeRows = (rows: Map<number, { top: number; bottom: number }>, top: number) =>
+      [...rows.values()]
+        .sort((left, right) => left.top - right.top)
+        .map((row) => ({ top: row.top - top, height: row.bottom - row.top }));
+    for (const [group, entry] of groups) {
+      const box = group.getBoundingClientRect();
+      const line = Number(group.dataset.line);
+      if (entry.active.size && nextActive === null) {
+        nextActive = { line, rows: relativeRows(entry.active, box.top) };
+      }
+      if (entry.flash.size) {
+        nextFlash.push({ line, rows: relativeRows(entry.flash, box.top) });
+      }
+    }
+    setQuoteActive((previous) =>
+      JSON.stringify(previous) === JSON.stringify(nextActive) ? previous : nextActive,
+    );
+    setQuoteFlash((previous) =>
+      JSON.stringify(previous) === JSON.stringify(nextFlash) ? previous : nextFlash,
+    );
+  }, [view, version, cursorIndex, selectionRanges.length, layout, flashLines]);
   const scrollToTarget = useCallback(
     (pos: number, y: "nearest" | "start") => {
       if (y === "nearest" && isTailing()) {
@@ -1430,7 +1540,7 @@ export function HtmlBufferContent({
       const chunkRendered = () => {
         if (!reader) return true;
         const chunks = Array.from(reader.querySelectorAll<HTMLElement>("[data-chunk]"));
-        if (!chunks.length) return true;
+        if (!chunks.length) return !reader.hasAttribute("data-reader-virtual");
         const ranges = chunks
           .map((chunk) => [Number(chunk.dataset.sourceStart), Number(chunk.dataset.sourceEnd)])
           .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end));
@@ -1611,6 +1721,8 @@ export function HtmlBufferContent({
             selectionRanges={selectionRanges}
             cursorIndex={cursorIndex}
             hideActiveLine={vimState?.visualMode === true}
+            quoteActive={quoteActive?.line === source.first ? quoteActive.rows : null}
+            quoteFlash={quoteFlash.find((entry) => entry.line === source.first)?.rows ?? null}
             onLink={onLink}
             tailFollowing={tailing}
             linkMode={linkMode}

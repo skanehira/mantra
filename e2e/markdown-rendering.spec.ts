@@ -108,6 +108,60 @@ test("（US-014）長い会話で画面外の文字を検索し、複数画面�
   }
 });
 
+test("（US-014）長い会話で G のあと gg を押すと、仮想化で描かれていない先頭の行を描いて画面の先頭へスクロールする", async ({
+  page,
+  request,
+}) => {
+  const id = await createConversation(request);
+  try {
+    await page.goto(`/conversations/${id}`);
+    const main = page.getByRole("region", { name: /^会話: / });
+    const buffer = main.getByRole("textbox", { name: "バッファ", exact: true });
+    await expect(buffer).toBeFocused();
+    await openPrompt(page, "長い文を返して");
+    await page.waitForFunction(
+      () => {
+        const element = document.querySelector("[data-html-buffer]") as
+          | (HTMLElement & { __htmlView?: { state: { doc: { toString(): string } } } })
+          | null;
+        return Boolean(element?.__htmlView?.state.doc.toString().includes("追記された行"));
+      },
+      null,
+      { timeout: 15000 },
+    );
+    const cursorLine = () =>
+      page.evaluate(() => {
+        const element = document.querySelector("[data-html-buffer]") as
+          | (HTMLElement & {
+              __htmlView?: {
+                state: {
+                  doc: { lineAt(pos: number): { number: number } };
+                  selection: { main: { head: number } };
+                };
+              };
+            })
+          | null;
+        const view = element?.__htmlView;
+        return view ? view.state.doc.lineAt(view.state.selection.main.head).number - 1 : -1;
+      });
+    const scrollTop = () =>
+      page.evaluate(
+        () => document.querySelector<HTMLElement>("[data-html-buffer-scroll]")?.scrollTop ?? -1,
+      );
+    await page.keyboard.press("G");
+    await expect.poll(async () => (await cursorLine()) > 80).toBe(true);
+    await expect.poll(scrollTop).toBeGreaterThan(500);
+    await page.keyboard.press("g");
+    await page.keyboard.press("g");
+    await expect.poll(cursorLine).toBe(1);
+    await expect.poll(scrollTop).toBeLessThan(100);
+    await expect(buffer.locator('[data-source-line="1"]')).toBeInViewport();
+    await capture(page, "gg で先頭の会話へスクロールした状態");
+  } finally {
+    await request.post(`/api/conversations/${id}/stop`);
+  }
+});
+
 test("（US-021）表で同名のリンクの 2 個目を選んで質問し、スレッドから元の箇所へ移ると、閉じた節が開いて同じセルに戻り、Ctrl+o でスレッドに戻れる", async ({
   page,
   request,

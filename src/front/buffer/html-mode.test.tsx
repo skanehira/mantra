@@ -915,7 +915,7 @@ describe("HTML の会話バッファ", () => {
     ).toEqual([true, true, true]);
   });
 
-  it("（US-024）PC のバッファでは Markdown の空行に空白 1 マスのカーソルで止まり、コードの囲み・表の区切り・横線の行は飛ばす", () => {
+  it("（US-024）PC のバッファでは上下の移動が見えている行の段ごとに移り、見えていない空行と、コードの囲み・表の区切り・横線の行には止まらない", () => {
     const { view, handle } = mountHtml(
       message(
         [
@@ -938,23 +938,20 @@ describe("HTML の会話バッファ", () => {
     view.focus();
     run(() => handle.jumpTo(0));
     const cursorLine = () => view.state.doc.lineAt(view.state.selection.main.head).number - 1;
-    move(view, "j");
-    expect(cursorLine()).toBe(1);
-    const overlay = view.contentDOM.querySelector<HTMLElement>(".md-cursor-overlay");
-    expect(overlay?.dataset.char).toBe(" ");
-    expect(Number.parseFloat(overlay?.style.width ?? "0")).toBeGreaterThan(0);
-    move(view, "j");
-    expect(cursorLine()).toBe(3);
-    move(view, "j");
-    expect(cursorLine()).toBe(5);
-    move(view, "j");
-    expect(cursorLine()).toBe(6);
-    move(view, "j");
-    expect(cursorLine()).toBe(8);
-    move(view, "j");
-    expect(cursorLine()).toBe(9);
-    move(view, "j");
-    expect(cursorLine()).toBe(11);
+    const steps: number[] = [];
+    for (let index = 0; index < 4; index++) {
+      move(view, "j");
+      steps.push(cursorLine());
+    }
+    const backed: number[] = [];
+    for (let index = 0; index < 4; index++) {
+      move(view, "k");
+      backed.push(cursorLine());
+    }
+    expect({ steps, backed }).toEqual({
+      steps: [3, 6, 8, 11],
+      backed: [8, 6, 3, 0],
+    });
   });
 
   it("（US-077）PC の表のセルの中の画像も 1 か所として選べて Enter で開き、余分なセルの画像は読み込みもモーダルの対象にも含めない", async () => {
@@ -1319,6 +1316,117 @@ describe("HTML の会話バッファ", () => {
     } finally {
       host.remove();
       style.remove();
+    }
+  });
+
+  it("$ のあとに j を押すと、次の行の最後の見えている文字へ移る", () => {
+    const { view, handle } = mountHtml(message(["ab", "abcdefghij"], 1));
+    view.focus();
+    run(() => handle.jumpTo(0));
+    move(view, "$", "j");
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    expect({ line: line.number - 1, ch: head - line.from }).toEqual({ line: 1, ch: 9 });
+  });
+
+  it("HTML バッファで y j を押すと、原文の 2 行を写す", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const { view, handle } = mountHtml(message(["abc", "def"], 1), { clipboard: { write } });
+    view.focus();
+    run(() => handle.jumpTo(0, { column: 1 }));
+    await act(async () => {
+      fireEvent.keyDown(view.contentDOM, { key: "y" });
+      fireEvent.keyDown(view.contentDOM, { key: "j" });
+      await Promise.resolve();
+    });
+    expect(write.mock.calls).toEqual([["abc\ndef\n"]]);
+  });
+
+  it("メニューの並びを抜けて置けない行を飛ばしても、次の行で元の横の位置を保つ", () => {
+    const { view, handle } = mountHtml([
+      { kind: "menu", text: "1  左のボタン", cols: ["1", "左のボタン"] },
+      { kind: "menu", text: "2  右のボタン", cols: ["2", "右のボタン"] },
+      { kind: "separator", text: "──" },
+      text("abcdefghij"),
+    ]);
+    const coords = vi
+      .spyOn(view, "coordsAtPos")
+      .mockReturnValue({ left: 100, right: 110, top: 0, bottom: 10 });
+    try {
+      view.focus();
+      run(() => handle.jumpTo(0, { column: 3 }));
+      move(view, "j");
+      const head = view.state.selection.main.head;
+      const line = view.state.doc.lineAt(head);
+      expect({ line: line.number - 1, ch: head - line.from }).toEqual({ line: 3, ch: 3 });
+    } finally {
+      coords.mockRestore();
+    }
+  });
+
+  it("メニューの並びへ上の行から入るときは、移る前の横の位置に近いボタンへ移る", () => {
+    const { view, handle } = mountHtml([
+      text("abcdefghij"),
+      { kind: "menu", text: "1  左のボタン", cols: ["1", "左のボタン"] },
+      { kind: "menu", text: "2  右のボタン", cols: ["2", "右のボタン"] },
+      text("klmnopqrst"),
+    ]);
+    const coords = vi
+      .spyOn(view, "coordsAtPos")
+      .mockReturnValue({ left: 110, right: 120, top: 0, bottom: 10 });
+    const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (!this.classList.contains("cm-menu-button")) return new DOMRect(0, 0, 0, 0);
+      const line = Number((this as HTMLElement).dataset.menuLine);
+      return line === 1 ? new DOMRect(0, 0, 80, 20) : new DOMRect(100, 0, 80, 20);
+    });
+    try {
+      view.focus();
+      run(() => handle.jumpTo(0, { column: 3 }));
+      move(view, "j");
+      const head = view.state.selection.main.head;
+      expect(view.state.doc.lineAt(head).number - 1).toBe(2);
+    } finally {
+      coords.mockRestore();
+      rects.mockRestore();
+    }
+  });
+
+  it("画像の並びに入るときに近い画像へ移しても、次の j で元の横の位置を保つ", async () => {
+    const images: (LineInfo & { image: { url: string; alt: string } })[] = [
+      { kind: "image", text: "画像 1 / 2", seq: 1, image: { url: "/a.png", alt: "画像 1 / 2" } },
+      { kind: "image", text: "画像 2 / 2", seq: 1, image: { url: "/b.png", alt: "画像 2 / 2" } },
+    ];
+    const { view, handle } = mountHtml([text("abcdefghij"), ...images, text("klmnopqrst")]);
+    const coords = vi
+      .spyOn(view, "coordsAtPos")
+      .mockReturnValue({ left: 110, right: 120, top: 0, bottom: 10 });
+    const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const alt = this.querySelector("img")?.getAttribute("alt");
+      if (alt === "画像 1 / 2") return new DOMRect(0, 0, 40, 20);
+      if (alt === "画像 2 / 2") return new DOMRect(100, 0, 40, 20);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    try {
+      view.focus();
+      run(() => handle.jumpTo(0, { column: 3 }));
+      move(view, "j");
+      await flush(() => {});
+      const entered = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
+      move(view, "j");
+      const head = view.state.selection.main.head;
+      const line = view.state.doc.lineAt(head);
+      expect({
+        entered,
+        line: line.number - 1,
+        ch: head - line.from,
+      }).toEqual({ entered: 2, line: 3, ch: 3 });
+    } finally {
+      coords.mockRestore();
+      rects.mockRestore();
     }
   });
 });

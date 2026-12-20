@@ -505,6 +505,7 @@ export function MarkdownReader({
       data-markdown-reader=""
       data-reader-start={sourceBase}
       data-reader-end={sourceBase + source.length}
+      data-reader-virtual={whole ? undefined : ""}
       className="min-h-0 flex-1 overflow-y-auto"
       style={whole ? undefined : { position: "relative" }}
       onScroll={
