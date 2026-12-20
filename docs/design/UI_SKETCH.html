@@ -442,6 +442,8 @@ input, textarea, select { color:var(--ink); }
   .p-meter b { font-size:13px; }
   .p-tasks li { gap:5px; }
 }
+.main-col > section, .right-col > section { flex: 1 1 0%; min-height: 0; }
+.split-row > section { flex: 1 1 0%; min-width: 0; min-height: 0; }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -2122,7 +2124,7 @@ function linesOf(v, ctx) {
         { k: "action", t: "会話を始める", act: "newconv:" + p.id + ":main" },
       ];
     }
-    case "conv": return v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
+    case "conv": return v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
     case "file": return fileBody(v.file);
     case "grep": return grepOf(ctx.query || "reserve");
     case "search": return !ctx.inSpace("shop-api") ? [{ k: "note", t: "0 件" }] : [
@@ -5098,15 +5100,52 @@ function PC() {
     <div className="w-64"><WorkspacePicker names={spaces} selected="" menu={spaceMenu} show={setSpaceMenu}
       choose={changeSpace} cancel={() => setSpaceMenu(null)} /></div>
   </div>;
+  const registrationBox = (registration || pathEntry) && <div data-registration="" data-sketch-change="ws:登録先を先に選ぶ" className="relative mx-2 mb-2 grid grid-cols-[14rem_minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-accent bg-raised px-3 py-2 shadow-float">
+        <WorkspacePicker register names={spaces} selected={registerTo} menu={registration?.menu} initialFocus={!pathEntry}
+          show={(menu) => {
+            const path = pathEntry ? pathText : registration?.path ?? "";
+            setInput(null); setMode("NORMAL"); setRegistration({ target: registerTo, menu, path, editing: pathEntry || registration?.editing });
+          }}
+          cancel={() => {
+            if (registration?.menu) {
+              if (registration.editing) chooseTarget(registerTo);
+              else setRegistration({ target: registerTo });
+            } else { setRegistration(null); setInput(null); setMode("NORMAL"); const prev=registrationFrom.current; if(prev?.isConnected)prev.focus();else setFocus("main"); }
+          }} choose={chooseTarget}/>
+        <div className="relative min-w-0">
+          <div className="mb-1.5 text-[12px]"><b>プロジェクトのパス</b><span className="text-muted ml-3">Git リポジトリ</span></div>
+          {pathEntry ? <RegistrationPath key={input.uid} value={pathText} setValue={setPathText} initialClosed={input.closed}
+            onSubmit={submit} onEmpty={()=>showMessage("内容が空です。書いてから送ってください","error")} onCancel={()=>closeInput(pathText)} onFocus={()=>{setFocus("prompt");setMode("INSERT")}}/>
+          : <input disabled value={registration?.path ?? ""} placeholder="登録先を確定すると入力できます" className="w-full h-9 text-[13px] px-2 rounded-md border border-line bg-ground"/>}
+        </div>
+        <button data-register-submit="" onKeyDown={e=>{if(isEsc(e)){e.preventDefault();closeInput(pathText)}}} disabled={!pathEntry || !pathText.trim()} onClick={() => submit(pathText, 0)} className="mt-6 h-9 bg-accent disabled:bg-line disabled:text-muted rounded-md text-white text-[13px] font-bold px-4">登録する</button>
+        {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : registerTo ? [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]] : [["Enter", "登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
+      </div>;
+  const promptFromRight = input?.from === "right" && !!right;
+  const promptBox = input && !pathEntry && (
+        <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
+          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
+            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
+            {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
+          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
+            escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
+            recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
+            onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
+            nowVerb={input.kind === "預けた指示の編集" ? (working ? "AI を止めて届く前の指示をすぐ送る" : "届く前の指示をすぐ送る") : null} verbOverride={input.kind === "預けた指示の編集" ? "直す" : null}
+            onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onImages={setPromptImages} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")} />
+        </div>
+  );
   return (
     <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || switchFinder || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker || switchFinder ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
-      <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(sideFile && v.s === "conv" ? ["minmax(0,1fr)"] : []), ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
+      <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="mantra">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
           <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle}}
             act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
         </section>}
+        <div className="main-col flex min-h-0 min-w-0 flex-col">
+        <div className="split-row flex min-h-0 min-w-0 flex-1">
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
           right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
@@ -5142,7 +5181,12 @@ function PC() {
             <Boundary scope="ウィンドウ"><SideMarkdown lines={SIDE_FILE.lines} cur={5} onFocus={() => setFocus("side")} /></Boundary>
           </Frame>
         )}
+        </div>
+          {promptFromRight ? null : promptBox}
+          {registrationBox}
+        </div>
         {right && (
+        <div className="right-col flex min-h-0 min-w-0 flex-col">
           <Frame edge heading={right === "subagents" ? <span className="sa-title">
             <span className="whitespace-nowrap">サブエージェント</span><small className="justify-self-start">{SUBAGENTS.length}件</small>
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
@@ -5155,43 +5199,11 @@ function PC() {
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" || right === "commands" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
+          {promptFromRight ? promptBox : null}
+        </div>
         )}
         <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} spaceOfNote={spaceOfNote} />
       </div>
-      {(registration || pathEntry) && <div data-registration="" data-sketch-change="ws:登録先を先に選ぶ" className="relative mx-2 mb-2 grid grid-cols-[14rem_minmax(0,1fr)_auto] items-start gap-3 rounded-lg border border-accent bg-raised px-3 py-2 shadow-float">
-        <WorkspacePicker register names={spaces} selected={registerTo} menu={registration?.menu} initialFocus={!pathEntry}
-          show={(menu) => {
-            const path = pathEntry ? pathText : registration?.path ?? "";
-            setInput(null); setMode("NORMAL"); setRegistration({ target: registerTo, menu, path, editing: pathEntry || registration?.editing });
-          }}
-          cancel={() => {
-            if (registration?.menu) {
-              if (registration.editing) chooseTarget(registerTo);
-              else setRegistration({ target: registerTo });
-            } else { setRegistration(null); setInput(null); setMode("NORMAL"); const prev=registrationFrom.current; if(prev?.isConnected)prev.focus();else setFocus("main"); }
-          }} choose={chooseTarget}/>
-        <div className="relative min-w-0">
-          <div className="mb-1.5 text-[12px]"><b>プロジェクトのパス</b><span className="text-muted ml-3">Git リポジトリ</span></div>
-          {pathEntry ? <RegistrationPath key={input.uid} value={pathText} setValue={setPathText} initialClosed={input.closed}
-            onSubmit={submit} onEmpty={()=>showMessage("内容が空です。書いてから送ってください","error")} onCancel={()=>closeInput(pathText)} onFocus={()=>{setFocus("prompt");setMode("INSERT")}}/>
-          : <input disabled value={registration?.path ?? ""} placeholder="登録先を確定すると入力できます" className="w-full h-9 text-[13px] px-2 rounded-md border border-line bg-ground"/>}
-        </div>
-        <button data-register-submit="" onKeyDown={e=>{if(isEsc(e)){e.preventDefault();closeInput(pathText)}}} disabled={!pathEntry || !pathText.trim()} onClick={() => submit(pathText, 0)} className="mt-6 h-9 bg-accent disabled:bg-line disabled:text-muted rounded-md text-white text-[13px] font-bold px-4">登録する</button>
-        {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : registerTo ? [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]] : [["Enter", "登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
-      </div>}
-      {input && !pathEntry && (
-        <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
-          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
-            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
-            {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
-          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
-            escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
-            recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
-            onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
-            nowVerb={input.kind === "預けた指示の編集" ? (working ? "AI を止めて届く前の指示をすぐ送る" : "届く前の指示をすぐ送る") : null} verbOverride={input.kind === "預けた指示の編集" ? "直す" : null}
-            onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onImages={setPromptImages} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")} />
-        </div>
-      )}
       {leader && (
         <div className="border-t border-line bg-raised px-3 py-1 text-[12px] grid gap-x-4 gap-y-0.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(11rem, 1fr))" }} role="status">
           <span className="col-span-full font-mono font-bold text-accent" data-sketch-change="keymap:押したキー">{prefixLabel(conf)}{leader.length > 1 && " " + kmLabel(leader.slice(1), prefixLabel(conf))}</span>
@@ -6089,7 +6101,7 @@ const FLOWS = [
   { t: "調べる", d: "ファイルの中身を検索して開き、必要ならターミナルでコマンドを実行する。開いたファイルにも質問と指示ができる。", us: "US-066〜068, 023", s: ["Space /", "検索結果", "ファイル", "選択", "質問・指示"] },
 ];
 const SHELL = [
-  ["グローバルレイアウト", "ヘッダーなし。左にツリー、中央に主のウィンドウ、右は必要なときだけ。下にステータス行。プロンプトは i を押したときだけ出す"],
+  ["グローバルレイアウト", "ヘッダーなし。左にツリー、中央に主のウィンドウ、右は必要なときだけ。下にステータス行。会話の入力欄は、指示をまだ送っていない会話の画面では開いた状態で出し、そのあとは i を押したときだけ出す。入力欄は、右のウィンドウから開いたときは右のウィンドウの下、それ以外は主のウィンドウの下に出て、置いた先のウィンドウだけが縮む"],
   ["初回接続", "サーバーの状態と復元世代を確認してからメイン画面を開く"],
   ["404 / 権限なし / ネットワークエラー", "主のウィンドウの中に出し「一覧へ戻る」「再読み込み」を置く。ツリーは使えるまま残す"],
   ["通知", "裏で起きた対応の要る出来事 (判断待ち・指示待ち、AI 側の失敗、アプリの更新) を、主のウィンドウの右上に重ねて出す。届くとバナーで 6 秒出し、開くか消すまで残す。Space u で一覧を開く"],
@@ -6161,6 +6173,7 @@ const PAGES = {
  * ------------------------------------------------------------------ */
 const once = (k) => { const v = load("once." + k, null); try { sessionStorage.removeItem("sketch:once." + k); } catch { /* 無ければ何もしない */ } return v; };
 const CONV_V = { s: "conv", project: "shop-api", conv: 0, tab: 0 };
+const EMPTY_V = { s: "conv", project: "shop-api", conv: "new", tab: 0, empty: true };
 const CSV_V = { s: "conv", project: "shop-api", conv: 3, tab: 0 };
 /* 行から閉じるときの、ほかの会話の残りの見本。無い会話は確かめずに閉じる */
 const LEFTOVER_DEMO = { [goKey({ s: "conv", project: "shop-api", conv: 1 })]: [["未コミットの変更", "1 件 (src/order/reserve.ts)"], ["未送信のストック", "指示 2 件"]] };
@@ -6247,6 +6260,8 @@ const SKETCH_VIEWS = {
   "pc-home--whichkey": pc({ s: "home" }, null, { once: { "pc.leader": " " } }),
   "pc-home--new-conv": pc({ s: "home" }, null, { once: { "pc.starter": { text: "", focus: "field", btn: 0, sel: 0, note: null } } }),
   "pc-conv--new-conv": pc(CONV_V, null, { once: { "pc.starter": { text: "shop-api", focus: "btn", btn: 0, sel: 0, note: null } } }),
+  "pc-conv--empty": pc({ ...EMPTY_V, emptyHint: "指示を書いて送ると、AI が作業を始めます。" }, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  "pc-conv--empty-closed": pc(EMPTY_V),
   "pc-home--notification-banner": pc({ s: "home" }, null, { once: { "pc.noteView": "banner" } }),
   "pc-notifications": pc({ s: "home" }, null, { once: { "pc.noteView": "open", "pc.focus": "notes" } }),
   "pc-notifications--other-workspace": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.noteView": "open", "pc.focus": "notes" } }),
@@ -6269,6 +6284,7 @@ const SKETCH_VIEWS = {
   "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
   "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
   "pc-conv--split": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.focus": "side" } }),
+  "pc-conv--split-input": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),
