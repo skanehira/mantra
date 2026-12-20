@@ -74,7 +74,7 @@ flowchart LR
 - `domain` はフレームワークにも外側の層にも依存しない。`usecase` は `domain` だけに依存する。`src/front` は `src/server` と `src/runner` を import しない。境界は lint で強制する (PoC `vite-plus-node-stack`)
 - 外界 (Agent SDK、Codex の app-server、`git`、`gh`、時計、乱数、Tailscale、Web Push) は `domain` の Port で受け、組み立ての場所で実物を渡す。テストでは偽物に差し替える
 - コンテキストは次の 8 つとする: `conversation`、`recap`、`stock`、`pull-request` (会話の PR の確認)、`workspace` (ワークスペース・プロジェクト・worktree・ファイル・ターミナル)、`inbox` (一覧・未読・通知)、`settings`、`flow` (教訓・改善案)
-- AI に渡すアプリのツールの口は、`conversation` のコンテキストの `src/runner/modules/conversation/adapter/app-tools.ts` に置く。どの会話にどのツールを渡すかは `features/conversation.md`「会話の種類ごとに渡すツール」に従う
+- AI に渡すアプリのツールの口は、`conversation` のコンテキストの `src/runner/modules/conversation/usecase/app-tool-registry.ts` に置き、ツールの登録はそれぞれのコンテキストの `adapter/` に置く (新しい会話を作るツールは `src/runner/modules/conversation/adapter/`)。どの会話にどのツールを渡すかは `features/conversation.md`「会話の種類ごとに渡すツール」に従う
 - 3 つの層は、コンテキストが使う分だけ置く
 - `src/server/modules/identity` はコンテキストではない。テストで接続元を組み立てる補助 (`test-support.ts`) だけを置く
 
@@ -199,6 +199,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `projects` | `id`、`workspace_id`、`name`、`path`、`default_branch`、`agent`、`api_provider`、`permission_mode`、`model`、`model_api_provider`、`settings_revision`、`removed_at` | 登録したプロジェクトと、AI の動かし方の設定。`agent` は AI のエージェント (`claude` / `codex`)。`model` はそのエージェントのモデル。`settings_revision` は設定の取得と保存の順を比べる値 (`features/project-settings.md`「GET `/api/projects/:id`」) |
 | `conversations` | `id`、`project_id`、`kind`、`parent_conversation_id`、`title`、`title_edited_at`、`agent`、`api_provider`、`model_override`、`session_id`、`session_cwd`、`codex_import_tools`、`previous_import_cwd`、`cwd`、`worktree_id`、`removed_worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_read_seq`、`last_position`、`last_activity_at`、`background_tasks`、`background_wait`、`status_line`、`stage`、`stage_changed_at`、`closed_at`、`timeline_seed` | 会話。`timeline_seed` は計画の操作を `timeline_entries` に写す前に、分岐先が引き継いだ操作である。`kind` は `chat` (開発者が始めた会話) / `thread` (スレッド)。`title_edited_at` は開発者が題名を変えた時刻で、空なら開発者はまだ変えていない (`features/conversation.md`「会話の題名」)。`agent` は現在のエージェント。設定から変更できる条件は `features/agent.md` に従う。`session_id` はそのエージェントの会話の識別子 (Codex ではスレッドの ID) である。`stage` と `stage_changed_at` は、開発者が始めた会話で AI が知らせた工程と、それを受けた時刻である (`features/conversation-stage.md`「AI が知らせる工程」)。`removed_worktree_id` は、作業ディレクトリにしていた開発者の worktree を消したときの、その worktree の id である。次に指示を届けるときに同じパスへ作り直すために使い、作り直すと空に戻る (`features/worktree-terminal.md`「消した worktree を作り直す」)。`previous_import_cwd` は CLI 履歴から移ったときの元の作業ディレクトリ。変更を添えた指示の番が成功すると空に戻る |
 | `design_completions` | `source_id`、`approval_seq`、`request_hash`、`mode`、`base_commit`、`worktree_id`、`creation`、`target_id`、`source_seq`、`completed_at` | 設計の承認と実装先の対応。予約と確定は「設計から実装への引き継ぎ」に従う |
+| `conversation_creations` | `source_id`、`title`、`request_hash`、`base_commit`、`worktree_id`、`creation`、`target_id`、`source_seq`、`completed_at` | AI が作った新しい会話と元の会話の対応。依頼した題名ごとに 1 行を持ち、作った会話を削除しても記録を残す (`features/conversation-creation.md`「同じ題名の依頼の結果」) |
 | `conversation_pull_requests` | `conversation_id`、`url`、`source`、`number`、`state`、`is_draft`、`review_decision`、`review_requested`、`checks`、`merged_at`、`head_commit`、`fetched_at`、`fetch_error`、`created_at` | 会話に結びついた GitHub の PR と、最後に読めた状態。`source` は `reported` (AI が知らせた) / `branch` (会話のブランチから見つけた)。`state` は空か `open` / `merged` / `closed` / `not_found` (`not_found` は GitHub に PR が無いと返されたことを示し、数えない)、`checks` は空か `none` / `running` / `failed` / `passed` で、空はまだ一度も読めていないことを示す。`head_commit` は PR の先頭のコミットで、会話の worktree を消すときの未 push の判定にも使う (`features/worktree-terminal.md`) (`features/conversation-stage.md`「PR の確認」) |
 | `conversation_stage_events` | `conversation_id`、`seq`、`stage`、`trigger`、`at` | 会話の工程の移り変わり。`stage` は `reply` / `design` / `design_review` / `implement` / `impl_review` / `done` / `design_completed` / `pr` / `merged`、`trigger` は `report` / `pull_request` / `reopen` (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `cli_session_imports` | `id`、`project_id`、`agent`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
@@ -291,9 +292,19 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `mode` は `design_only` または `implement`。`completed_at` は確定時刻 (Unix 時刻のミリ秒) で、実装の予約中は空にする。`source_seq` は確定時の設計側の最後の記録番号で、リンクを置く番の特定に使う
 - 設計のみのときは、予約を作らず、確定時に `base_commit`、`worktree_id`、`creation`、`target_id` を空にして記録する。以下の作業場所と実装先の規則は実装に進むときだけ使う
 - `request_hash` は入力を固定のキー順で JSON に直した値の SHA-256 で、同じ承認に異なる引数が届いたことを見分ける。`base_commit` は起点のコミット ID である
-- `worktree_id` は新たに割り当てる ID で一意とする。`creation` は予約したパス、ブランチ、ディレクトリの識別情報とロックの理由を持つ JSON である。実体の照合には CLI 引き継ぎの作成予約と同じ情報を使う
+- `worktree_id` は新たに割り当てる ID で一意とする。`creation` は予約したディレクトリの識別情報・起点のコミット・ロックの理由・確認したチェックアウトを持つ JSON である。実体の照合には CLI 引き継ぎの作成予約と同じ情報を使う。パスとブランチは `worktrees` の行から取る
 - `target_id` は確定までは空、確定後は一意の実装先の会話 ID とする。実装先の会話や worktree を消しても ID は残す。再送による作り直しを防ぐため、どちらの ID にも削除を連動させない
 - 失敗、再送、削除時の扱いは `features/design-implementation.md`「二重作成と失敗を防ぐ」に従う
+
+### 新しい会話の作成の記録
+
+`conversation_creations` は、AI の依頼で新しい会話を作るときの予約と、作った会話と元の会話の対応を記録する。表はマイグレーションで空のまま足し、ほかの表から写さない。
+
+- 主キーは元の会話 ID (`source_id`) と依頼した題名 (`title`) の組である。`source_id` は `conversations.id` を参照し、元の会話を削除すると対応だけを消す。`target_id` には外部キーを張らず、作った会話を削除しても記録を残す
+- `request_hash` は、前後の空白を除いた後の題名と最初の指示を固定のキー順で JSON にした値の SHA-256 で、同じ題名の違う内容の依頼を見分ける
+- `base_commit` は起点のコミット ID、`worktree_id` は一意の worktree の id である。`creation` は `design_completions` と同じ項目を持つ JSON で、パスとブランチは `worktrees` の行から取る
+- `target_id` は確定までは空、確定後は一意の作った会話の ID とする。`source_seq` は確定時の元の会話の最後の記録番号で、リンクを置く番の特定に使う。`completed_at` は確定時刻 (Unix 時刻のミリ秒) で、作成中は空にする
+- 失敗、再送、削除時の扱いは `features/conversation-creation.md`「同じ題名の依頼の結果」に従う
 
 ### Claude の接続先とモデルの移行
 
@@ -374,6 +385,7 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | 子の利用量の確定 | SDK の履歴をトランザクションの外で読み、`subagent_usage` の内訳の保存と再読用の情報の消去を同時に行う。会話のイベントは追加しない |
 | 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
 | 設計を完了する | `design_completions` の確定と設計側の工程・時刻の記録を同時に行う。実装を伴う場合は Git 操作の前に予約し、確定時に実装の会話、工程と時刻、最初の指示、リンクの対応も一緒に保存する。未配達の指示、停止、解除も再確認する |
+| 新しい会話を作る | Git 操作の前に `worktrees` と `conversation_creations` に予約し、確定時に会話、最初の指示、`conversation_creations` の `target_id`・`source_seq`・`completed_at` をまとめて保存する。元の会話の未配達の指示、停止、解除、閉じていること、番の変化も再確認する |
 | ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加 (件の画像を発言の `images` に含める)、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
 | 届く前の指示を届ける | `queued_instructions` の削除、開発者の発言の `conversation_events` への追加、ストックから来た指示の `stock_items.sent_seq` の更新。外した画像の枚数は、届ける前に読んで知らせる (`features/conversation.md`「見つからないとき」) |
 | 工程の知らせを記録する | `conversations` の `stage`・`stage_changed_at` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「AI が知らせる工程」) |
@@ -576,13 +588,14 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 
 - 開発者が依頼する範囲とプロジェクトの指示から、AI が実装、PR、merge の手順を決める。アプリは特定の実装スキルを指定しない
 - 設計の AI は承認と手順の完了を確認して `complete_design` を呼ぶ。設計のみなら完了を記録する。実装を伴う場合はスキルの指定を必須とし、指定がなければ設計側で開発者に尋ねる。ランナーは新しい会話と worktree を作り、設計と実装を相互に結ぶ (`features/design-implementation.md`)
-- 本書と機能設計書の「開発者が始めた会話」(`chat`) には、開発者の承認を受けて作る実装の会話も含む。手動の作成操作と最初の指示はそれぞれの作り方に従う
+- 会話の AI は、同じプロジェクトに新しい会話と worktree を作り、最初の指示を送って作業を始めさせられる (`features/conversation-creation.md`)。作成のきっかけは AI の呼び出しだけとし、工程や PR の知らせからは作らない
+- 本書と機能設計書の「開発者が始めた会話」(`chat`) には、開発者の承認を受けて作る実装の会話と、AI が作る新しい会話も含む。手動の作成操作と最初の指示はそれぞれの作り方に従う
 - ハーネスの版のスキルを使わせる文は、実行ごとの追加の指示で渡す (`features/harness.md`「ハーネスの追加の指示」)
 - GitHub の issue・PR・CI・merge は、AI が会話の中で `gh` で扱う。アプリは GitHub の issue を読み書きしない
 - アプリが `gh` で読むのは、会話に結びついた PR の状態 (`features/conversation-stage.md`「PR の確認」) である
 - ハーネスのスキルは mantra に依存しない。設計の完了を知らせる手順、計画の組み立て、工程と PR の報告はアプリが追加の指示で渡す (`features/conversation.md`「AI の実行の設定」)
 - worktree を消す前の merge 済みの PR の確かめでは、`gh` を呼ばない。保存済みの `conversation_pull_requests` の `state` と `head_commit` を使う (`features/worktree-terminal.md`「消す」)
-- 開発者が始めた会話の AI は、工程を `report_conversation_stage` で、作った PR を `report_pull_request` で知らせる。アプリはこの知らせを表示と記録だけに使い、AI を始めることも止めることもしない
+- 開発者が始めた会話の AI は、工程を `report_conversation_stage` で、作った PR を `report_pull_request` で知らせる。アプリはこの知らせを表示と記録だけに使い、この知らせをきっかけに AI を始めることも止めることもしない
 - アプリは issue の読み書き、依存関係の管理、ラベルによる自動起動、設計書の自動反映、PR の自動 merge を行わない。設計から実装へ渡すときも、設計の AI が完了を確かめる。
 - 一覧のカードとプロジェクトのボードのカラムは、会話の工程だけで決める。要対応・応答・設計・実装・PR・完了の 6 つで、issue のカードと自動フローの行は無い (`features/inbox.md`「ボードのカラム」)
 - プロジェクトの設定に、自動フロー・同時実行・設計書の反映・merge 前の確認・一時停止・GitHub を使うかの項目は無い (`features/project-settings.md`)
@@ -725,7 +738,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Codex の app-server は、名前が `mcp__` で始まる動的なツールの登録を断る。ランナーは動的なツールに `mantra__<name>` の名前を使う (`features/agent.md`「アプリのツール」)
 - Codex の動的なツールには、Zod の入力側の JSON Schema を渡す。変換を含むスキーマは、出力側の JSON Schema を生成できない
 - Codex の動的なツールはスレッドの作成時に登録し、分岐と再開で引き継ぐ。既存のスレッドを再開するときに動的なツールは追加できない
-- ランナーは Codex で会話の実行を開くたびに、計画と履歴のツール、および通常の会話で設計の完了を知らせるツールを MCP サーバー `mantra_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `mantra_import` に登録する (`features/agent.md`「アプリのツール」)
+- ランナーは Codex で会話の実行を開くたびに、計画と履歴のツール、および通常の会話で設計の完了を知らせ、新しい会話を作るツールを MCP サーバー `mantra_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `mantra_import` に登録する (`features/agent.md`「アプリのツール」)
 - Codex app-server 0.172.0 は、保存したスレッドを読み直すときに、`thread/resume` の応答より先にスレッドの知らせを配信できる。ランナーは子の起動を知らせた親の ID と、子の ID を保持する。応答で会話のスレッドと一致した親の子を、端末の停止対象に加える ([Codex の実装](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L4593-L4612))。
 - Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/agent.md`「Codex の出力の写し方」)。サブエージェントのスレッドのトークン数の知らせも、届いたときだけ数える。届かなければ数えず、利用量の画面に Codex のサブエージェントの行が出ない
 - Codex app-server 0.177.1 では、親の `thread/turns/list` に子の起動を示す `collabAgentToolCall` が残らないことがある。起動の確認には `subAgentActivity` の子の ID を使い、`thread/read` で役割と応答を確かめる (PoC `codex-harness-runtime-dir`)

@@ -36,6 +36,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | 主の応答とコンテキストの入力数 | シーケンス | 状態機械: 番の区切りは実行側が持つ。ここで決めるのは発言と使用量を対応させる順である |
 | 会話の工程の列の書き手 (ランナーと画面のサーバー) | 不変条件 | 状態機械: 列の値の移り方は `features/conversation-stage.md`「AI が知らせる工程」が持つ。本書が守るのは、2 つのプロセスが書いても後の知らせを上書きしない約束だけである |
 | 設計の完了と実装用の会話の初回指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/design-implementation.md` が持つ |
+| 新しい会話の作成の依頼と最初の指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/conversation-creation.md` が持つ |
 | 知らせ `conversation_parts` の `stage`・`pull_requests` と配信の `stage` | 契約 | シーケンス: 送る順は既存の `conversation_parts` と同じで、足すのは `parts` の値だけである |
 | 知らせから `inbox` の `changed` を出すかの判定 | デシジョンテーブル | 状態機械: 出すかは、知らせの種類・記録の種類・`parts`・前に受けた `run_state` で決まる。覚えるのは会話ごとの最後の `run_state` だけである |
 | 計画ツールを渡す実行と、催促・タイムラインの知らせ | 契約, シーケンス | 状態機械: 番の状態は実行が持ち、タイムラインの更新は保存を起点に知らせる |
@@ -156,8 +157,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
 | `settings` のキー `inbox_notification_sequence` | 画面のサーバー | 表示通知の最後の発行番号 (`features/inbox.md`「通知の文面」) |
 | `settings` のほかのキー、`projects`、`workspaces` | 画面のサーバー | 開発者の操作 |
-| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始で登録する |
+| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始で登録する |
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
+| `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
 | `cli_session_imports` | ランナー、画面のサーバー | ランナーが試行と成功の記録を書く。画面のサーバーは、会話の削除と同時に対応行のリンクを外す |
 | `conversations.codex_import_tools` | ランナー | Codex の引き継ぎとスレッドの分岐、エージェントの切り替えで書く (`features/agent.md`「アプリのツール」) |
@@ -337,7 +339,7 @@ type RunnerNotice =
 type UserMessage = {
   text: string;
   images: { path: string; media_type: string }[]; // path はデータのディレクトリからの相対
-  origin: "implementation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite";
+  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite";
   client_receipts?: ({ client_id: string; received_at: number } & ({ result: "queued"; queued_id: string } | { result: "delivered" }))[];
   client_ids?: string[]; // 1 通にまとめた指示の client_id (届く前の指示の分を含む)
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
@@ -424,8 +426,9 @@ type SubagentEnded = {
 | `queued` | 届く前の指示を、番の終わりにまとめて届けた |
 | `interrupt` | 割り込みで、届く前の指示と新しい指示をまとめて届けた |
 | `stock` | ストックの指示を送った (`features/stock-thread.md`) |
-| `resume` | アプリが再開の文を送った。必要なら初回の実装の依頼も添える |
+| `resume` | アプリが再開の文を送った。必要なら初回の実装の依頼や、AI が作った会話の最初の指示も添える |
 | `implementation` | 設計の承認後、アプリが新しい会話に送る実装の依頼。開発者の発言には数えない (`features/design-implementation.md`) |
+| `delegation` | AI が新しい会話に送った最初の指示。開発者の発言には数えない (`features/conversation-creation.md`) |
 | `flow` | 保存済みの記録を読むためだけに残す。ランナーはもう送らない。会話には「自動フローが指示を送りました」の区切りの行で出す (`features/conversation.md`「会話に並べる行」) |
 | `answer_text` | 停止か再起動で待ちが消えた質問への回答を、指示として送った |
 | `finish_proposal` | スレッドを終えるときに、確定事項の案を求める決まった文を送った (`features/stock-thread.md`) |
@@ -1525,7 +1528,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 ### 再開と利用枠の戻り
 
-- 設計から始まった実装の初回応答がない場合は、手動でも利用枠の回復時でも `features/design-implementation.md`「確定後の再開」に従う。通常の再開の操作は、`resumed` を書き、アプリが決めた文「中断したところから続けてください。」だけを `user_message` (`origin: "resume"`) として送る。最後の `stopped` が `background_tasks` を持つときは、本書「ランナーの再起動」の文を後ろに足す。利用枠の戻りの自動の再開でも同じである。届く前の指示は残し、再開した番が正常に終わってから届ける
+- 設計から始まった実装の会話と AI が作った会話で最初の応答がない場合は、手動でも利用枠の回復時でも `features/design-implementation.md`「確定後の再開」に従う。通常の再開の操作は、`resumed` を書き、アプリが決めた文「中断したところから続けてください。」だけを `user_message` (`origin: "resume"`) として送る。最後の `stopped` が `background_tasks` を持つときは、本書「ランナーの再起動」の文を後ろに足す。利用枠の戻りの自動の再開でも同じである。届く前の指示は残し、再開した番が正常に終わってから届ける
 - `usage_limited` の会話は、`resets_at` の 1 分後にタイマーで再開する (`resumed` の `by: "usage_limit"`)。その時刻が過ぎていたら、起動の直後に再開する
 - `resets_at` が無いときは、15 分ごとに再開を試みる。再開して再び利用枠切れになったら、新しい `resets_at` でタイマーを張り直す
 - 開発者の再開を受け付けた番が開き直しの前に利用枠切れになった場合も、その停止にタイマーを張る。期限に達したら、同じ停止の会話が開いていることを確かめてから再開する

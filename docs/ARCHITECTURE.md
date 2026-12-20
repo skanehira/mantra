@@ -205,7 +205,7 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 
 偽物を使うのは、環境変数 `MANTRA_AGENT=fake` を渡したときである。`gh` も同じ形で、`MANTRA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
 
-アプリのツールは、会話ごとに `mantra` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__mantra__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
+アプリのツールは、会話ごとに `mantra` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__mantra__<ツールの名前>` に見える。ツールの口は `modules/conversation/usecase/app-tool-registry.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
 
 ### PR の確認
 

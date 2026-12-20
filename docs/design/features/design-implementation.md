@@ -104,6 +104,8 @@
 
 ### 作成と配達の順
 
+worktree の作成と照合、失敗のときの片付け、最初の指示の配達は、AI が新しい会話を作るときと共通のユースケース (`worktree-conversation.ts`) を使う (`features/conversation-creation.md`「作成と配達の順」)。この節では、設計から実装へ渡すときに固有の確認と記録を書く。
+
 1. 設計の AI から呼び出しを受け、ランナーは呼び出し元の会話とプロジェクトを実行の情報から得る。引数を検査し、同じ会話の同じ承認に対する要求を直列に扱う。確定済みなら記録した結果を返す。設計だけなら「設計の完了を知らせるツール」に従って確定し、以下の処理は行わない
 2. 新規なら、会話が開いたまま作業中で、プロジェクトが有効であり、承認した発言が残っていることを確認する。設計の会話が指すリポジトリで実装の起点を照合する。設計書があれば反映先のコミットを使い、設計の worktree の未コミットの変更は含めない
 3. ランナーは `features/worktree-terminal.md`「作る場所と名前」の置き場所と自動の命名を使う。作成先は登録したプロジェクトの直下を基準にする。既存の worktree、ブランチ、フォルダと重なれば次の名前を使う。設計の作業場所がプロジェクト直下でも別の worktree でも同じである
@@ -141,6 +143,7 @@
 - 応答の開始は `src/shared/events.ts` の `startsAssistantResponse` で決める。発言、ツールの実行、質問、許可の確認のいずれかが記録されたら、その後は通常どおり再開する。セッション ID の保存だけでは初回の指示が届いたか分からない
 - 初回の依頼の後に開発者の新しい指示や回答が届いた場合も、最初の依頼を添えない。取り消した指示とその番は数えない。再開の記録は `origin=resume` とし、再び中断しても最初の指示だけを参照する
 - 再開は新しい実装の依頼ではない。最初の指示や工程を追加せず、画面には通常どおり再開の区切りだけを出す
+- AI が作った会話で最初の指示への応答が始まる前に止まった場合も、同じ規則で元の指示を添える (`features/conversation-creation.md`「最初の指示の表示と再開」)
 
 ### PC とスマホの表示
 
@@ -203,12 +206,12 @@
 
 `currentStage` は一覧と同じ `decideConversationStage` で求めた現在の工程で、スレッドは `null` にする。スマホはこの値を使い、作業中の表示やリンクの有無から推測しない。設計だけの完了や、実装先を削除した後も設計完了を表示できる。判断待ちは優先し、PR の工程や次の作業の工程に移ったら「設計完了」を外す。
 
-`relatedConversations` は次の配列とする。要素は `{direction, id, title, anchorSeq}` とし、対応がないときは空の配列を返す。`direction` はリンク先が設計なら `design`、実装なら `implementation` である。
+`relatedConversations` は次の配列とする。要素は `{direction, id, title, anchorSeq}` とし、対応がないときは空の配列を返す。`direction` はリンク先が設計なら `design`、実装なら `implementation`、AI が作った会話なら `created` である。`created` の要素は `features/conversation-creation.md`「元の会話のリンク」に従う。
 
 - `design_completions` のうち、実装先が確定し、両方の会話が同じプロジェクトに残っている行だけを使う。`id` は相手の ID、`title` は相手の現在の題名である。リンクの URL は画面が `/conversations/<符号化した ID>` として組み立てる。AI が書いた URL は使わない
 - 設計側の `anchorSeq` は確定時に保存した設計の記録番号である。その番号を含む番の末尾に出す。記録が非表示でも、次の番が始まる前の最後の本文の後に出す。複数あれば起点の番号順とする。実装側では初回指示の記録番号を返す
 - 画面はリンクを通常の会話の行に組み込み、元の発言番号と位置を保つ。PC は内部の移動先を持つ行 (`LineInfo.target.url`)、スマホは `navigation.open` を使う。外部の Web ページを開く処理には渡さない
-- 確定後に両方の会話の詳細と一覧の更新を知らせる。工程や PR が変われば自分の詳細を取り直す。改題後は相手にも、削除時は削除前に控えた相手に確定後、詳細の更新を知らせる。閉じた相手には移動できる。削除した相手へのリンクは消す。削除と移動が重なれば元の会話に留まり、「会話が削除されました」と知らせる
+- 確定後に両方の会話の詳細と一覧の更新を知らせる。工程や PR が変われば自分の詳細を取り直す。改題後は相手にも、削除時は削除前に控えた相手に確定後、詳細の更新を知らせる。閉じた相手には移動できる。削除した相手へのリンクは消す。削除と移動が重なれば元の会話に留まり、「会話が削除されました」と知らせる。AI が作った会話へのリンクの知らせは `features/conversation-creation.md`「元の会話のリンク」に従う
 - 詳細を読み直す合図は `conversation_parts` の空の `parts` を使う。開いたままの会話でも表示を更新し、ブラウザまたはランナーの再接続時にも詳細を取り直す
 
 ### ランナーとエージェントの接続
@@ -225,7 +228,8 @@
 | --- | --- | --- | --- |
 | 実行ごとの指示、入力検査、実装の依頼文 | ドメイン | `src/runner/modules/conversation/domain/implementation-request.ts` | 作る |
 | 設計の完了を知らせるツールの登録と応答 | アダプター | `src/runner/modules/conversation/adapter/implementation-tool.ts` | 作る |
-| 承認の照合、重複の判定、作業場所と初回指示の確定 | ユースケース | `src/runner/modules/conversation/usecase/start-implementation.ts` | 作る |
+| 承認の照合、重複の判定、設計の完了の記録 | ユースケース | `src/runner/modules/conversation/usecase/start-implementation.ts` | 作る |
+| worktree の作成予約・照合・片付けと初回指示の配達 (新しい会話の作成と共用。`features/conversation-creation.md` が作る) | ユースケース | `src/runner/modules/conversation/usecase/worktree-conversation.ts` | 足す |
 | 予約の保存と照合 → design_completions, conversation_events, conversations, worktrees, queued_instructions | インフラ | `src/runner/modules/conversation/adapter/implementation-store.ts` | 作る |
 | テーブル定義とマイグレーションの生成 → design_completions | 共有 | `src/shared/db/schema.ts` | 足す |
 | ツール、追加の指示、Git と工程の処理の組み立て | 組み立て | `src/runner/app.ts` | 足す |

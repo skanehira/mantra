@@ -712,6 +712,38 @@ const handoffPC = (part) => {
   return lines;
 };
 const handoffPhone = (part) => ({p: "chat", x: {project:"shop-api", go:handoffView(part), title:HANDOFF[part], handoff:part, sect:part === "design" ? "完了" : "作業中", why:part === "design" ? "設計完了" : "実装 1分"}});
+/* AI が新しい会話を作った後の元の会話と、作った会話。リンクは発言の外に置く (features/conversation-creation.md) */
+const CREATED = {
+  source: "予約 API の不具合を分けて直す",
+  items: [
+    { title: "#12 予約の重複を直す", work: "chat-20261206-1530", instruction: "issue #12 を実装してください。\n予約の重複を防ぐテストも足してください。", reply: "issue #12 を確認しました。予約の重複から直します。" },
+    { title: "#13 取消の期限を直す", work: "chat-20261206-1531", instruction: "issue #13 を実装してください。\n期限を過ぎた取消のテストも足してください。", reply: "issue #13 を確認しました。取消の期限の判定から直します。" },
+  ],
+  turns: [
+    ["you", "あなた", "issue #12 と #13 を、それぞれ別の会話で進めて。"],
+    ["ai", "AI", "issue ごとに会話を分けました。それぞれ新しい worktree で作業を始めます。"],
+  ],
+};
+const createdView = () => ({ s: "conv", project: "shop-api", tab: 0, conv: 9, created: "source" });
+const createdTargetView = (i) => ({ s: "conv", project: "shop-api", tab: 0, conv: 10 + i, created: i });
+const createdPC = () => {
+  const lines = mk(CREATED.turns.flatMap(([kind, speaker, text]) =>
+    [[kind, speaker], ...text.split("\n").map((line) => ["text", line])]));
+  CREATED.items.forEach((it, i) => lines.push({ k: "related", t: "作った会話へ　" + it.title, change: "created:作った会話へのリンク", go: createdTargetView(i) }));
+  return lines;
+};
+const createdTargetPC = (i) => {
+  const it = CREATED.items[i];
+  return [
+    { k: "ai", t: "mantra", change: "created:最初の指示の札" },
+    ...it.instruction.split("\n").map((line) => ({ k: "text", t: line })),
+    { k: "ai", t: "AI" },
+    { k: "text", t: it.reply },
+    { k: "working", t: "✻ 考え中… (12秒 · ↓ 180 トークン · 20 tok/s)" },
+  ];
+};
+const createdPhone = () => ({ p: "chat", x: { project: "shop-api", go: createdView(), title: CREATED.source, created: "source", sect: "指示待ち", why: "応答 1分" } });
+const createdTargetPhone = (i) => ({ p: "chat", x: { project: "shop-api", go: createdTargetView(i), title: CREATED.items[i].title, created: i, sect: "作業中", why: "応答 1分" } });
 const WORKING_HEAD = [
   ["you", "あなた"],
   ["text", "#43 の実装を進めてください。"],
@@ -2171,7 +2203,7 @@ function linesOf(v, ctx) {
   }
 }
 const TABS = ["会話", "設計", "差分"];
-function convNameOf(v) { return HANDOFF[v.handoff] || RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
+function convNameOf(v) { return (v.created === "source" ? CREATED.source : typeof v.created === "number" ? CREATED.items[v.created].title : undefined) || HANDOFF[v.handoff] || RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
@@ -4442,6 +4474,7 @@ function PC() {
       { k: "head", t: p.id + (p.auto ? "" : "  (自動の処理なし)"), go: { s: "project", project: p.id } },
       ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  会話: ${v.longUrgent&&p.id==="shop-api"&&n===0?LONG_CONV:c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
       ...(p.id === "shop-api" && (v.handoff || v.handoffBoard) ? ["implementation", "design"].map(part => ({ k:"item", t:"  会話: " + HANDOFF[part], go:handoffView(part) })) : []),
+      ...(p.id === "shop-api" && v.created !== undefined ? CREATED.items.map((it, n) => ({ k: "item", t: "  会話: " + it.title, go: createdTargetView(n) })) : []),
       /* 動いているターミナルを、会話の後に開いた順で並べる。記号は $ (muted) で、要対応と件数には入れない */
       ...(p.terminals || []).filter((w) => !termGone.includes(`${p.id}/${w}`)).map((w) => ({ k: "item", t: `  ターミナル: ${w}`, go: { s: "terminal", project: p.id, conv: `t:${w}` }, term: w })),
     ]),
@@ -4471,6 +4504,8 @@ function PC() {
       ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る  (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])]
     : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, harness, refreshHarness, improvementError }, impStates, impNone, impRound });
   if (v.handoff) mainLines = handoffPC(v.handoff);
+  if (v.created === "source") mainLines = createdPC();
+  if (typeof v.created === "number") mainLines = createdTargetPC(v.created);
   if (v.handoffBoard) mainLines = [
     card({ col:"実装", project:"shop-api", title:"会話: " + HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
     card({ col:"完了", project:"shop-api", title:"会話: " + HANDOFF.design, l2:"設計完了 1分前", tone:"done", go:handoffView("design") }),
@@ -4498,6 +4533,9 @@ function PC() {
   if (v.handoff || v.handoffBoard) {
     stateOf[goKey(handoffView("design"))] = {project:"shop-api", tone:"done"};
     stateOf[goKey(handoffView("implementation"))] = {project:"shop-api", tone:"doing"};
+  }
+  if (v.created !== undefined) {
+    CREATED.items.forEach((_, n) => { stateOf[goKey(createdTargetView(n))] = {project:"shop-api", tone:"doing"}; });
   }
   const countOf = (pid) => { const xs = Object.values(stateOf).filter((c) => c.project === pid); return ["wait", "ask", "doing"].map((t) => [t, xs.filter((c) => c.tone === t).length]).filter(([, n]) => n); };
   const doneKeys = new Set(Object.entries(stateOf).filter(([, c]) => c.tone === "done").map(([k]) => k));
@@ -4570,7 +4608,7 @@ function PC() {
     : right === "messages" ? (msgLog.length ? msgLog.map((m) => ({ k: m.kind === "error" ? "wait" : "text", t: `${m.at}  ${m.kind === "error" ? "! " : ""}${m.t}` })) : [{ k: "note", t: "メッセージはありません" }])
     : right === "worktree" ? [...proj.worktrees.map(([w, br, use]) => ({ k: "wt", cols: [w, br, use], act: "worktree:" + w, wt: w })), { k: "text", t: "" }, { k: "action", t: "worktree を作る", act: "newworktree" }, { k: "note", t: "● は、いま開いている会話か issue が動いている場所です。" }, { k: "note", t: "main はプロジェクトのディレクトリで、worktree を作らない会話はここで動きます。" }]
     : [];
-  const wtNow = v.handoff ? (v.handoff === "design" ? "chat-20261206-1420" : "chat-20261206-1530") : v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
+  const wtNow = v.created === "source" ? "chat-20261206-1520" : typeof v.created === "number" ? CREATED.items[v.created].work : v.handoff ? (v.handoff === "design" ? "chat-20261206-1420" : "chat-20261206-1530") : v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
   const rightMarks = right === "worktree" ? Object.fromEntries(proj.worktrees.map(([w], n) => [n, w === wtNow ? "●" : ""]).filter((x) => x[1])) : undefined;
   if (v.s === "conv" && agentChanges.length) {
     mainLines = [...mainLines, ...agentChanges.map((name, index) => ({
@@ -5210,7 +5248,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
@@ -5850,7 +5888,29 @@ function Phone() {
               </div>)}
           </div>
         </div>
-        </>) : s.x.handoff ? (
+        </>) : s.x.created === "source" ? (
+          <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
+            {CREATED.turns.map(([kind, speaker, text], n) =>
+              <div key={n} className={kind === "you" ? "flex flex-col items-end" : "border-l-2 border-line pl-3"}>
+                <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
+                <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] rounded-lg bg-sel px-3 py-2" : "")}>{text}</p>
+              </div>)}
+            {CREATED.items.map((it, i) =>
+              <button key={it.title} data-sketch-change="created:作った会話へのリンク" className="block min-h-11 text-left font-medium text-accent underline underline-offset-4 break-words" onClick={() => go(createdTargetPhone(i))}>作った会話へ　{it.title}</button>)}
+          </div>
+        ) : typeof s.x.created === "number" ? (() => { const it = CREATED.items[s.x.created]; return (
+          <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
+            <div className="border-l-2 border-line pl-3">
+              <div className="text-[12px] text-muted"><b className="text-ink" data-sketch-change="created:最初の指示の札">mantra</b> · 2分前</div>
+              <p className="whitespace-pre-wrap break-words">{it.instruction}</p>
+            </div>
+            <div className="border-l-2 border-line pl-3">
+              <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 1分前</div>
+              <p>{it.reply}</p>
+            </div>
+            <p className="text-[13px] text-doing tabular-nums">✻ 考え中… (12秒 · ↓ 180 トークン · 20 tok/s)</p>
+          </div>
+        ); })() : s.x.handoff ? (
           <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
             {handoffTurns(s.x.handoff).map(([kind, speaker, text], n) =>
               <React.Fragment key={n}>
@@ -6368,6 +6428,10 @@ const SKETCH_VIEWS = {
   "pc-conv--messages": pc(CONV_V, "messages", { once: { "pc.msgLog": MSG_LOG_DEMO, "pc.focus": "right" } }),
   "pc-conv--working": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.chatWorking": true } }),
   "pc-handoff-board": pc({ s:"home", handoffBoard:true }, null, { keep: { "nav.hide.仕事": true } }),
+  "pc-conv--created": pc(createdView(), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
+  "pc-conv--created-target": pc(createdTargetView(0), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
+  "phone-chat--created": phone([createdPhone()]),
+  "phone-chat--created-target": phone([createdTargetPhone(0)]),
   "pc-handoff-design": pc(handoffView("design"), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
   "pc-handoff-implementation": pc(handoffView("implementation"), null, { keep: { "nav.expanded.仕事": ["shop-api"], "nav.hide.仕事": true } }),
   "phone-handoff-design": phone([handoffPhone("design")]),

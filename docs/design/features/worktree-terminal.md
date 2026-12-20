@@ -61,6 +61,7 @@
 | 開発者が名前を付けて作る worktree | 開発者が書いた名前 | 名前と同じ | 本書 |
 | 会話を始めるときに名前を省いて作る worktree (`features/conversation.md` の `new_worktree`) | `chat-<YYYYMMDD-HHMM>` (作った時刻)。同じ名前の worktree かブランチがあれば、`-<k>` (k は 2 から、空いている最小の数) を付ける | 名前と同じ | 本書 |
 | 承認を受けて実装を始める worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/design-implementation.md`「作成と配達の順」 |
+| AI が新しい会話を作るときの worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/conversation-creation.md`「作成と配達の順」 |
 
 - 開発者が書く名前は 1〜60 字で、英数字と `.`、`_`、`-` だけを使う。先頭は英数字とし、`.lock` で終わる名前と `main` は使えない
 - `mantra` と `sukuna` も使えない。アプリが改善案に作るブランチ (`mantra/improve-<改善案の id>`。`features/improvements.md`「対象のリポジトリの手元の clone」) と、既存のブランチ (`sukuna/issue-*` など) があると、同じ名前のブランチを git が作れないためである

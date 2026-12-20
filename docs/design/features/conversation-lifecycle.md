@@ -99,7 +99,7 @@
 ### この機能の前提
 
 - 閉じた会話とは、`conversations.closed_at` が入った会話である。左のツリーには出さず、一覧のボードには工程の分類によらず完了のカラムに出す (BR-030。一覧とツリーの作りは `features/inbox.md`「ボードのカラム」、工程の分類は `features/conversation-stage.md`「会話の工程の決め方」)
-- 設計の完了は締めくくりではない。設計と実装の会話は独立して閉じられる。閉じた相手をリンクで開いても、指示を送るまで閉じたままにする。削除時の対応は `features/design-implementation.md`「会話の対応とリンク」に従う
+- 設計の完了は締めくくりではない。設計と実装の会話は独立して閉じられる。AI が作った会話も元の会話から独立して閉じられる。閉じた相手をリンクで開いても、指示を送るまで閉じたままにする。削除時の対応は `features/design-implementation.md`「会話の対応とリンク」と `features/conversation-creation.md`「元の会話のリンク」に従う
 - 閉じるで変わるのは `closed_at` だけである。開き直すでは、`closed_at` と、閉じる前に AI が知らせた会話の工程が変わる (「開き直す (再開)」)。どちらも `run_state` は変えない。`closed_at` は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - スレッドを終える・開き直すも同じ `closed_at` で表す。スレッドを終える操作は `features/stock-thread.md` が持つ
 - 画面は UI_SKETCH.html の `pc-conv--close` (閉じる前の確認)、`pc-home--close` (一覧のカードの `dd` から出した閉じる前の確認)、`pc-search` (会話の検索) を手本にする
