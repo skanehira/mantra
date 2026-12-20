@@ -33,7 +33,7 @@
   --color-wait: #b8264c;
   --color-add: #e0f4e7;
   --color-del: #fde4e9;
-  --font-sans: "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
+  --font-sans: "Backtick Fallback", "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
   --font-mono: "Cica", "JetBrains Mono", ui-monospace, monospace;
 }
 
