@@ -9,6 +9,7 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 type ProdOptions = {
   restore?: string;
   runnerIgnoresStop?: boolean;
+  stopDelayMs?: number;
   env?: Record<string, string>;
 };
 
@@ -26,6 +27,7 @@ const restoreThatFinishes = `
 `;
 const stopping = "復元のために画面のサーバーとランナーを止めます。";
 const waiting = "復元の処理が終わるのを待ってから終わります。";
+const shortRestoreKillMs = "1500";
 
 function startProd(port?: string, options: ProdOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), "mantra-prod-"));
@@ -36,6 +38,10 @@ function startProd(port?: string, options: ProdOptions = {}) {
     const dir = join(root, "dist", role);
     mkdirSync(dir, { recursive: true });
     const ignoresStop = role === "runner" && options.runnerIgnoresStop === true;
+    const stopWait =
+      options.stopDelayMs === undefined
+        ? ""
+        : `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${options.stopDelayMs});`;
     writeFileSync(
       join(dir, "main.js"),
       `
@@ -44,6 +50,7 @@ function startProd(port?: string, options: ProdOptions = {}) {
         const fs = process.getBuiltinModule("node:fs");
         let requestedAt;
         process.once("SIGTERM", () => {
+          ${stopWait}
           if (requestedAt !== undefined) fs.writeFileSync(role + ".waited", String(Date.now() - requestedAt));
           console.log(role, ${ignoresStop ? '"ignored"' : '"stopped"'});
           ${ignoresStop ? "" : "process.exit(0);"}
@@ -66,7 +73,6 @@ function startProd(port?: string, options: ProdOptions = {}) {
       NODE_ENV: "development",
       PORT: port,
       MANTRA_RESTORE_DELAY_MS: "50",
-      MANTRA_RESTORE_KILL_MS: "300",
       ...options.env,
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -155,8 +161,30 @@ it("画面のサーバーから復元を依頼されると、待ってから 2 �
   expect(await closed).toEqual([0, null]);
 });
 
+it("2 つの子の停止が遅くても、両方が止まってから復元の処理を動かす", async () => {
+  const { child, closed, nextLine } = startProd(undefined, { stopDelayMs: 500 });
+  const first = [await nextLine(), await nextLine()];
+
+  process.kill(pidOf(first, "server"), "SIGHUP");
+
+  expect(await nextLine()).toBe(stopping);
+  expect(new Set([await nextLine(), await nextLine()])).toEqual(
+    new Set(["runner stopped", "server stopped"]),
+  );
+  expect(await nextLine()).toBe("restore production after both stopped");
+  expect([await nextLine(), await nextLine()]).toEqual(expect.arrayContaining(started));
+  process.kill(-child.pid!, "SIGTERM");
+  expect(new Set([await nextLine(), await nextLine()])).toEqual(
+    new Set(["runner stopped", "server stopped"]),
+  );
+  expect(await closed).toEqual([0, null]);
+});
+
 it("復元で止めるよう伝えても終わらない子は、同じ起動の中の何回目の復元でも、上限の時間がたつと SIGKILL で止めてから復元の処理を動かす", async () => {
-  const { child, closed, nextLine } = startProd(undefined, { runnerIgnoresStop: true });
+  const { child, closed, nextLine } = startProd(undefined, {
+    runnerIgnoresStop: true,
+    env: { MANTRA_RESTORE_KILL_MS: shortRestoreKillMs },
+  });
   let current = [await nextLine(), await nextLine()];
 
   for (let round = 0; round < 2; round += 1) {
@@ -175,7 +203,7 @@ it("復元で止めるよう伝えても終わらない子は、同じ起動の�
   );
   process.kill(pidOf(current, "runner"), "SIGKILL");
   expect(await closed).toEqual([0, null]);
-});
+}, 10_000);
 
 it("復元の処理が失敗で終わっても、2 つを起動し直す", async () => {
   const { child, closed, nextLine } = startProd(undefined, {
@@ -226,7 +254,7 @@ it("復元の処理が動いているあいだに停止の合図を受けると�
 it("復元のために止める前の待ちのあいだに停止の合図を受けると、待たずに 2 つを止め、終わらない子を上限の時間で SIGKILL し、復元の処理を動かさずに終わる", async () => {
   const { child, closed, nextLine } = startProd(undefined, {
     runnerIgnoresStop: true,
-    env: { MANTRA_RESTORE_DELAY_MS: "60000" },
+    env: { MANTRA_RESTORE_DELAY_MS: "60000", MANTRA_RESTORE_KILL_MS: shortRestoreKillMs },
   });
   const first = [await nextLine(), await nextLine()];
   process.kill(pidOf(first, "server"), "SIGHUP");
