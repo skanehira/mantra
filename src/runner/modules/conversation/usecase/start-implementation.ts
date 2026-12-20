@@ -1,10 +1,6 @@
-import { basename, join, resolve } from "node:path";
-import { ok, type Result } from "neverthrow";
-import type {
-  WorktreeActivity,
-  WorktreeActivityLease,
-} from "../../../../shared/workspace/worktree-activity";
-import { defaultWorktreeName } from "../../../../shared/workspace/worktree-creation";
+import { basename, resolve } from "node:path";
+import { ok } from "neverthrow";
+import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
 import {
   buildImplementationRequest,
   implementationRequestTooLong,
@@ -16,16 +12,27 @@ import {
   type ImplementRequest,
 } from "../domain/implementation-request";
 import type { Conversation } from "../domain/conversation-store";
-import type { ConversationEvent } from "../../../../shared/events";
-import { worktreeCreationMatches } from "./prepare-cli-worktree";
 import type { ConversationRuntime } from "./runtime";
+import { turnChangedAfter } from "../domain/turn-change";
+import {
+  chooseWorktree,
+  cleanupPrepared,
+  releasePreparedLock,
+  releaseWorktreeLock,
+  resumeReservedWorktree,
+  WorktreePreparationFailed,
+  type ConversationWorktree,
+  type PreparedWorktree,
+  type ReservationCreation,
+  type WorktreeGit,
+  type WorktreeGitTree,
+  type WorktreeReservationOps,
+} from "./worktree-conversation";
 
-export type ReservationCreation = {
-  directory: string;
-  startCommit: string;
-  lockReason?: string;
-  checkout?: string;
-};
+export type { ReservationCreation } from "./worktree-conversation";
+export type ImplementationWorktree = ConversationWorktree;
+export type ImplementationGitTree = WorktreeGitTree;
+export type ImplementationGit = WorktreeGit;
 
 export type DesignCompletionRow = {
   sourceId: string;
@@ -38,69 +45,6 @@ export type DesignCompletionRow = {
   targetId: string | null;
   sourceSeq: number | null;
   completedAt: number | null;
-};
-
-export type ImplementationWorktree = {
-  id: string;
-  projectId: string;
-  path: string;
-  branch: string;
-  origin: "user" | "flow";
-  removedAt: number | null;
-};
-
-export type ImplementationGitTree = {
-  path: string;
-  branch: string | null;
-  head: string;
-  locked: string | null;
-};
-
-export type ImplementationGit = {
-  list(cwd: string): Promise<Result<ImplementationGitTree[], { message: string }>>;
-  exists(path: string): Promise<Result<boolean, { message: string }>>;
-  branchExists(cwd: string, branch: string): Promise<Result<boolean, { message: string }>>;
-  exclude(cwd: string): Promise<Result<void, { message: string }>>;
-  fetch(
-    cwd: string,
-    branch: string,
-    signal?: AbortSignal,
-  ): Promise<Result<void, { message: string }>>;
-  add(
-    cwd: string,
-    path: string,
-    branch: string,
-    start: string,
-    lockReason: string,
-  ): Promise<Result<void, { message: string }>>;
-  remove(cwd: string, path: string): Promise<Result<void, { message: string }>>;
-  deleteBranch(
-    cwd: string,
-    branch: string,
-    tip: string,
-  ): Promise<Result<void, { message: string }>>;
-  status(
-    project: { id: string; path: string; defaultBranch: string },
-    tree: ImplementationGitTree,
-  ): Promise<Result<{ uncommittedCount: number }, { message: string }>>;
-  resolveCommit(cwd: string, ref: string): Promise<Result<string | null, { message: string }>>;
-  isAncestor(
-    cwd: string,
-    ancestor: string,
-    descendant: string,
-  ): Promise<Result<boolean, { message: string }>>;
-  regularFileAt(
-    cwd: string,
-    rev: string,
-    path: string,
-  ): Promise<Result<boolean, { message: string }>>;
-  readFileAt(
-    cwd: string,
-    rev: string,
-    path: string,
-  ): Promise<Result<string | null, { message: string }>>;
-  worktreeCreationComplete(path: string, identity: string, lockReason: string): boolean;
-  releaseCreationLock(path: string, identity: string, lockReason: string): void;
 };
 
 export type ImplementationStore = {
@@ -192,31 +136,6 @@ function errorText(error: unknown): string {
 }
 
 class FinalizeRefused extends Error {}
-
-class PreparationFailed extends Error {}
-
-function changesTurn(event: ConversationEvent): boolean {
-  switch (event.type) {
-    case "user_message":
-    case "answer":
-    case "resumed":
-    case "turn_end":
-    case "stopped":
-    case "agent_changed":
-    case "api_provider_changed":
-    case "model_changed":
-    case "session_restarted":
-    case "retracted":
-    case "auto_closed":
-      return true;
-    default:
-      return false;
-  }
-}
-
-function turnChangedAfter(runtime: ConversationRuntime, id: string, fromSeq: number): boolean {
-  return runtime.store.events(id).some((event) => event.seq > fromSeq && changesTurn(event));
-}
 
 function successOutcome(value: CompleteDesignSuccess): CompleteDesignOutcome {
   return { ok: true, value };
@@ -436,340 +355,32 @@ function completeDesignOnly(
   }
 }
 
-type PreparedWorktree = {
-  path: string;
-  branch: string;
-  worktreeId: string;
-  creation: ReservationCreation;
-  lease: WorktreeActivityLease;
-};
-
-async function validateWorktreeReservation(
+function implementationReservations(
   deps: ImplementationDependencies,
-  project: { id: string; path: string; defaultBranch: string },
-  wt: ImplementationWorktree,
-  creation: ReservationCreation,
-): Promise<boolean> {
-  const list = await deps.git.list(project.path);
-  if (list.isErr()) return false;
-  const entry = list.value.find((candidate) => samePath(candidate.path, wt.path));
-  if (!entry || !creation.lockReason) return false;
-  const identity = deps.directoryIdentity(wt.path);
-  const checkout = deps.checkoutIdentity(wt.path, true);
-  return worktreeCreationMatches({
-    creation,
-    directoryIdentity: identity,
-    branch: entry.branch,
-    expectedBranch: wt.branch,
-    head: entry.head,
-    locked: entry.locked,
-    creationComplete: deps.git.worktreeCreationComplete(
-      wt.path,
-      checkout ?? creation.directory,
-      creation.lockReason,
-    ),
-    checkoutIdentity: checkout,
-  });
-}
-
-async function addWorktree(
-  deps: ImplementationDependencies,
-  project: { id: string; path: string; defaultBranch: string },
-  path: string,
-  branch: string,
-  creation: ReservationCreation,
-): Promise<string | null> {
-  if (!creation.lockReason) return "worktree の作成予約を確認できませんでした。";
-  const added = await deps.withDirectory(path, creation.directory, () =>
-    deps.git.add(project.path, path, branch, creation.startCommit, creation.lockReason!),
-  );
-  if (added === null) return "worktree の作成先の実体を確認できませんでした。";
-  if (added.isErr()) return added.error.message;
-  const list = await deps.git.list(project.path);
-  if (list.isErr()) return list.error.message;
-  const entry = list.value.find((candidate) => samePath(candidate.path, path));
-  const entity = deps.checkoutIdentity(path, true);
-  if (
-    !entry ||
-    !creation.lockReason ||
-    !entity ||
-    !worktreeCreationMatches({
-      creation: { ...creation, checkout: undefined },
-      directoryIdentity: deps.directoryIdentity(path),
-      branch: entry.branch,
-      expectedBranch: branch,
-      head: entry.head,
-      locked: entry.locked,
-      creationComplete: deps.git.worktreeCreationComplete(path, entity, creation.lockReason),
-      checkoutIdentity: entity,
-    })
-  )
-    return `作成した worktree ${path} を予約と照合できませんでした。`;
-  return null;
-}
-
-async function chooseWorktree(
-  deps: ImplementationDependencies,
-  project: { id: string; path: string; defaultBranch: string },
-  source: Conversation,
-  request: ImplementRequest,
+  sourceId: string,
+  approvalSeq: number,
   hash: string,
-): Promise<PreparedWorktree> {
-  const { git, store } = deps;
-  const excluded = await git.exclude(project.path);
-  if (excluded.isErr()) throw new PreparationFailed(excluded.error.message);
-  const listed = await git.list(project.path);
-  if (listed.isErr()) throw new PreparationFailed(listed.error.message);
-  const occupied = new Set<string>();
-  for (const entry of listed.value) occupied.add(basename(entry.path));
-  for (const entry of store.worktrees(project.id)) occupied.add(basename(entry.path));
-  for (const entry of listed.value) if (entry.branch) occupied.add(entry.branch);
-  for (const entry of store.worktrees(project.id)) occupied.add(entry.branch);
-  const date = new Date(deps.now());
-  const root = project.path;
-  const directory = join(root, ".claude", "worktrees");
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const branch = defaultWorktreeName(date, [...occupied], []);
-    occupied.add(branch);
-    const path = join(directory, branch);
-    const exists = await git.exists(path);
-    if (exists.isErr()) throw new PreparationFailed(exists.error.message);
-    if (exists.value) continue;
-    const branchExists = await git.branchExists(project.path, branch);
-    if (branchExists.isErr()) throw new PreparationFailed(branchExists.error.message);
-    if (branchExists.value) continue;
-    const identity = await deps.reserveDirectory(path);
-    if (identity === null) continue;
-    const worktreeId = deps.id();
-    const lockReason = `mantra-implementation-${worktreeId}`;
-    const creation: ReservationCreation = {
-      directory: identity,
-      startCommit: request.baseCommit,
-      lockReason,
-    };
-    const reserved = store.reserve({
-      sourceId: source.id,
-      approvalSeq: request.approvalSeq,
-      requestHash: hash,
-      projectId: project.id,
-      baseCommit: request.baseCommit,
-      worktreeId,
-      path,
-      branch,
-      creation,
-    });
-    if (!reserved) {
-      await deps.removeEmptyDirectory(path, identity);
-      if (store.get(source.id, request.approvalSeq)) {
-        throw new PreparationFailed(
-          "同じ承認で実装の準備が進んでいます。少し待ってから、もう一度お知らせください。",
-        );
-      }
-      continue;
-    }
-    const lease = deps.activity.acquire([worktreeId]);
-    if (lease.isErr()) {
-      store.abandon(source.id, request.approvalSeq, worktreeId, deps.now());
-      await deps.removeEmptyDirectory(path, identity);
-      throw new PreparationFailed(
-        "worktree の削除中です。完了してから、もう一度お知らせください。",
-      );
-    }
-    const held = lease.value;
-    try {
-      const failed = await addWorktree(deps, project, path, branch, creation);
-      if (failed) {
-        if (/already exists|already checked out|already used|already registered/.test(failed)) {
-          await deps.removeEmptyDirectory(path, identity).catch(() => undefined);
-          await safeWithdraw(
-            deps,
-            source.id,
-            request.approvalSeq,
-            worktreeId,
-            creation,
-            project,
-            path,
-            branch,
-          );
-          held.release();
-          continue;
-        }
-        const left = await cleanupPrepared(
-          deps,
-          project,
-          { path, branch, worktreeId, creation, lease: held },
-          source.id,
-          request.approvalSeq,
-        );
-        held.release();
-        throw new PreparationFailed(left ? `${failed} 場所: ${left}` : failed);
-      }
-      const checkout = deps.checkoutIdentity(path, true) ?? undefined;
-      const recorded = { ...creation, ...(checkout ? { checkout } : {}) };
-      if (checkout) store.updateCreation(source.id, request.approvalSeq, recorded);
-      return { path, branch, worktreeId, creation: recorded, lease: held };
-    } catch (error) {
-      held.release();
-      throw error;
-    }
-  }
-  throw new PreparationFailed(
-    "空いている worktree の名前を決められませんでした。作業場所を確認してください。",
-  );
-}
-
-async function resumeReservedWorktree(
-  deps: ImplementationDependencies,
-  project: { id: string; path: string; defaultBranch: string },
-  reservation: DesignCompletionRow,
-  sourceId: string,
-): Promise<PreparedWorktree | null> {
-  const { git, store } = deps;
-  const worktreeId = reservation.worktreeId;
-  if (!worktreeId || !reservation.creation) return null;
-  const wt = store.worktree(worktreeId);
-  if (!wt || wt.projectId !== project.id || wt.removedAt !== null) return null;
-  const creation = reservation.creation;
-  const lease = deps.activity.acquire([worktreeId]);
-  if (lease.isErr())
-    throw new PreparationFailed("worktree の削除中です。完了してから、もう一度お知らせください。");
-  const held = lease.value;
-  try {
-    if (await validateWorktreeReservation(deps, project, wt, creation)) {
-      return { path: wt.path, branch: wt.branch, worktreeId, creation, lease: held };
-    }
-    const listed = await git.list(project.path);
-    if (listed.isErr()) throw new PreparationFailed(listed.error.message);
-    const entry = listed.value.find((candidate) => samePath(candidate.path, wt.path));
-    if (entry) {
-      throw new PreparationFailed(
-        `予約した worktree ${wt.path} と実体が一致しません。手で確かめてから、もう一度お知らせください。`,
-      );
-    }
-    const present = await git.exists(wt.path);
-    if (present.isErr()) throw new PreparationFailed(present.error.message);
-    const branch = await git.branchExists(project.path, wt.branch);
-    if (branch.isErr()) throw new PreparationFailed(branch.error.message);
-    if (!present.value && !branch.value) {
-      held.release();
-      store.abandon(sourceId, reservation.approvalSeq, worktreeId, deps.now());
-      return null;
-    }
-    if (present.value) {
-      if (deps.directoryIdentity(wt.path) !== creation.directory)
-        throw new PreparationFailed(
-          `予約した worktree の作成先 ${wt.path} に別のファイルがあります。手で確かめてください。`,
-        );
-    } else {
-      const identity = await deps.reserveDirectory(wt.path);
-      if (identity === null)
-        throw new PreparationFailed(`worktree の作成先 ${wt.path} に別のファイルがあります。`);
-      creation.directory = identity;
-      store.updateCreation(sourceId, reservation.approvalSeq, creation);
-    }
-    const failed = await addWorktree(deps, project, wt.path, wt.branch, creation);
-    if (failed) throw new PreparationFailed(failed);
-    const checkout = deps.checkoutIdentity(wt.path, true) ?? undefined;
-    const recorded = { ...creation, ...(checkout ? { checkout } : {}) };
-    if (checkout) store.updateCreation(sourceId, reservation.approvalSeq, recorded);
-    return { path: wt.path, branch: wt.branch, worktreeId, creation: recorded, lease: held };
-  } catch (error) {
-    held.release();
-    throw error;
-  }
-}
-
-async function safeWithdraw(
-  deps: ImplementationDependencies,
-  sourceId: string,
-  approvalSeq: number,
-  worktreeId: string,
-  creation: ReservationCreation,
-  project: { id: string; path: string; defaultBranch: string },
-  path: string,
-  branch: string,
-) {
-  deps.store.abandon(sourceId, approvalSeq, worktreeId, deps.now());
-  const present = await deps.git.exists(path);
-  if (present.isOk() && !present.value) {
-    if (creation.directory)
-      await deps.removeEmptyDirectory(path, creation.directory).catch(() => undefined);
-  }
-  const branchExists = await deps.git.branchExists(project.path, branch);
-  if (branchExists.isOk() && !branchExists.value) return;
-  if (branchExists.isOk() && branchExists.value) {
-    const tip = await deps.git.resolveCommit(project.path, `refs/heads/${branch}`);
-    if (tip.isOk() && tip.value === creation.startCommit) {
-      const listed = await deps.git.list(project.path);
-      if (listed.isOk() && !listed.value.some((entry) => samePath(entry.path, path)))
-        await deps.git.deleteBranch(project.path, branch, creation.startCommit);
-    }
-  }
-}
-
-async function cleanupPrepared(
-  deps: ImplementationDependencies,
-  project: { id: string; path: string; defaultBranch: string },
-  prepared: PreparedWorktree,
-  sourceId: string,
-  approvalSeq: number,
-): Promise<string | null> {
-  const entity =
-    prepared.creation.checkout ??
-    deps.checkoutIdentity(prepared.path, true) ??
-    prepared.creation.directory;
-  const listed = await deps.git.list(project.path);
-  if (listed.isErr()) {
-    if (prepared.creation.lockReason)
-      deps.git.releaseCreationLock(prepared.path, entity, prepared.creation.lockReason);
-    return prepared.path;
-  }
-  const entry = listed.value.find((candidate) => samePath(candidate.path, prepared.path));
-  if (!entry) {
-    if (deps.directoryIdentity(prepared.path) === prepared.creation.directory)
-      await deps
-        .removeEmptyDirectory(prepared.path, prepared.creation.directory)
-        .catch(() => undefined);
-    const present = await deps.git.exists(prepared.path);
-    const branch = await deps.git.branchExists(project.path, prepared.branch);
-    if (present.isOk() && !present.value && branch.isOk() && !branch.value) {
-      deps.store.abandon(sourceId, approvalSeq, prepared.worktreeId, deps.now());
-      return null;
-    }
-  }
-  if (
-    entry &&
-    prepared.creation.lockReason &&
-    entry.branch === prepared.branch &&
-    entry.head === prepared.creation.startCommit &&
-    (entry.locked ?? "").trim() === prepared.creation.lockReason &&
-    deps.directoryIdentity(prepared.path) === prepared.creation.directory &&
-    deps.git.worktreeCreationComplete(prepared.path, entity, prepared.creation.lockReason)
-  ) {
-    const status = await deps.git.status(project, entry);
-    if (status.isOk() && status.value.uncommittedCount === 0) {
-      deps.git.releaseCreationLock(prepared.path, entity, prepared.creation.lockReason);
-      const removed = await deps.git.remove(project.path, prepared.path);
-      if (removed.isOk()) {
-        await deps.git.deleteBranch(project.path, prepared.branch, prepared.creation.startCommit);
-        deps.store.abandon(sourceId, approvalSeq, prepared.worktreeId, deps.now());
-        return null;
-      }
-    }
-  }
-  if (prepared.creation.lockReason)
-    deps.git.releaseCreationLock(prepared.path, entity, prepared.creation.lockReason);
-  return prepared.path;
-}
-
-function releasePreparedLock(
-  deps: ImplementationDependencies,
-  path: string,
-  creation: ReservationCreation,
-): void {
-  if (!creation.lockReason) return;
-  const entity = creation.checkout ?? deps.checkoutIdentity(path, true) ?? creation.directory;
-  deps.git.releaseCreationLock(path, entity, creation.lockReason);
+): WorktreeReservationOps {
+  return {
+    worktrees: (projectId) => deps.store.worktrees(projectId),
+    worktree: (id) => deps.store.worktree(id),
+    reserve: (input) =>
+      deps.store.reserve({
+        sourceId,
+        approvalSeq,
+        requestHash: hash,
+        projectId: input.projectId,
+        baseCommit: input.startCommit,
+        worktreeId: input.worktreeId,
+        path: input.path,
+        branch: input.branch,
+        creation: input.creation,
+      }),
+    updateCreation: (_worktreeId, creation) =>
+      deps.store.updateCreation(sourceId, approvalSeq, creation),
+    abandon: (worktreeId, when) => deps.store.abandon(sourceId, approvalSeq, worktreeId, when),
+    exists: () => deps.store.get(sourceId, approvalSeq) !== null,
+  };
 }
 
 function releaseReservationLock(
@@ -779,7 +390,7 @@ function releaseReservationLock(
   if (!reservation.worktreeId || !reservation.creation?.lockReason) return;
   const wt = deps.store.worktree(reservation.worktreeId);
   if (!wt) return;
-  releasePreparedLock(deps, wt.path, reservation.creation);
+  releaseWorktreeLock(deps, wt.path, reservation.creation);
 }
 
 async function startImplementation(
@@ -791,20 +402,30 @@ async function startImplementation(
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
   let prepared: PreparedWorktree | null = null;
+  const reservation = implementationReservations(deps, source.id, request.approvalSeq, hash);
   try {
-    prepared = await chooseWorktree(deps, project, source, request, hash);
+    prepared = await chooseWorktree(deps, {
+      project,
+      startCommit: request.baseCommit,
+      lockReasonPrefix: "mantra-implementation",
+      reservation,
+      duplicateMessage:
+        "同じ承認で実装の準備が進んでいます。少し待ってから、もう一度お知らせください。",
+    });
     return await launchImplementation(deps, source, project, request, hash, prepared, startSeq);
   } catch (error) {
     if (prepared) {
       prepared.lease.release();
-      const left = await cleanupPrepared(deps, project, prepared, source.id, request.approvalSeq);
+      const left = await cleanupPrepared(deps, project, prepared, (worktreeId, when) =>
+        reservation.abandon(worktreeId, when),
+      );
       return fail(
-        error instanceof PreparationFailed && left
+        error instanceof WorktreePreparationFailed && left
           ? `${error.message} 場所: ${left}`
           : errorText(error),
       );
     }
-    if (error instanceof PreparationFailed) return fail(error.message);
+    if (error instanceof WorktreePreparationFailed) return fail(error.message);
     return fail(errorText(error));
   }
 }
@@ -819,21 +440,29 @@ async function resumeImplementation(
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
   let prepared: PreparedWorktree | null = null;
+  const reservation = implementationReservations(deps, source.id, request.approvalSeq, hash);
   try {
-    prepared = await resumeReservedWorktree(deps, project, existing, source.id);
+    prepared = await resumeReservedWorktree(deps, {
+      project,
+      worktreeId: existing.worktreeId,
+      creation: existing.creation,
+      reservation,
+    });
     if (!prepared) return startImplementation(deps, source, project, request, hash, startSeq);
     return await launchImplementation(deps, source, project, request, hash, prepared, startSeq);
   } catch (error) {
     if (prepared) {
       prepared.lease.release();
-      const left = await cleanupPrepared(deps, project, prepared, source.id, request.approvalSeq);
+      const left = await cleanupPrepared(deps, project, prepared, (worktreeId, when) =>
+        reservation.abandon(worktreeId, when),
+      );
       return fail(
-        error instanceof PreparationFailed && left
+        error instanceof WorktreePreparationFailed && left
           ? `${error.message} 場所: ${left}`
           : errorText(error),
       );
     }
-    if (error instanceof PreparationFailed) return fail(error.message);
+    if (error instanceof WorktreePreparationFailed) return fail(error.message);
     return fail(errorText(error));
   }
 }
@@ -848,6 +477,8 @@ async function launchImplementation(
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
   const { runtime, store } = deps;
+  const abandon = (worktreeId: string | null, when: number) =>
+    store.abandon(source.id, request.approvalSeq, worktreeId, when);
   const requestText = buildImplementationRequest({
     subject: request.subject,
     skill: request.skill,
@@ -859,7 +490,7 @@ async function launchImplementation(
   });
   if (implementationRequestTooLong(requestText)) {
     prepared.lease.release();
-    const left = await cleanupPrepared(deps, project, prepared, source.id, request.approvalSeq);
+    const left = await cleanupPrepared(deps, project, prepared, abandon);
     const message =
       "最初の指示が 8,000 文字を超えます。設計書や issue にまとめて参照先を指定し、要件や追加の指示を短くしてから、もう一度お知らせください。";
     return fail(left ? `${message} 場所: ${left}` : message);
@@ -889,7 +520,7 @@ async function launchImplementation(
               current.closedAt !== null ||
               current.runState !== "working" ||
               current.projectId !== source.projectId ||
-              turnChangedAfter(runtime, source.id, startSeq)
+              turnChangedAfter(runtime.store.events(source.id), startSeq)
             )
               throw new FinalizeRefused(
                 "設計の会話の状態が変わりました。読み直してから、もう一度お知らせください。",
@@ -963,7 +594,7 @@ async function launchImplementation(
       runtime.partsChanged(source.id, ["stage"]);
       return implementSuccess("started", target);
     }
-    const left = await cleanupPrepared(deps, project, prepared, source.id, request.approvalSeq);
+    const left = await cleanupPrepared(deps, project, prepared, abandon);
     return fail(left ? `${result.error.message} 場所: ${left}` : result.error.message);
   } catch (error) {
     const after = store.get(source.id, request.approvalSeq);
@@ -974,7 +605,7 @@ async function launchImplementation(
       runtime.partsChanged(source.id, ["stage"]);
       return implementSuccess("started", target);
     }
-    const left = await cleanupPrepared(deps, project, prepared, source.id, request.approvalSeq);
+    const left = await cleanupPrepared(deps, project, prepared, abandon);
     const message = error instanceof FinalizeRefused ? error.message : errorText(error);
     return fail(left ? `${message} 場所: ${left}` : message);
   }

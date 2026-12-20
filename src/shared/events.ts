@@ -40,6 +40,7 @@ export const originSchema = z.enum([
   "finish_proposal",
   "question_rewrite",
   "implementation",
+  "delegation",
 ]);
 export type Origin = z.infer<typeof originSchema>;
 export const questionsSchema = z.array(

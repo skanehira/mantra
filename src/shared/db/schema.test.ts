@@ -211,6 +211,17 @@ const expectedColumns: Record<string, string[]> = {
     "source_seq",
     "completed_at",
   ],
+  conversation_creations: [
+    "source_id",
+    "title",
+    "request_hash",
+    "base_commit",
+    "worktree_id",
+    "creation",
+    "target_id",
+    "source_seq",
+    "completed_at",
+  ],
   cli_session_imports: [
     "id",
     "project_id",

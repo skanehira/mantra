@@ -181,6 +181,59 @@ agent.rules.push(
 );
 export const handoffDesignPrompt = handoffPrompt;
 
+const creationRepo = join(root, "creation-repo");
+rmSync(creationRepo, { recursive: true, force: true });
+mkdirSync(creationRepo, { recursive: true });
+writeFileSync(join(creationRepo, "README.md"), "# shop\n");
+execFileSync("git", ["init", "-q", "-b", "main", creationRepo]);
+execFileSync("git", ["-C", creationRepo, "add", "README.md"]);
+execFileSync("git", [
+  "-C",
+  creationRepo,
+  "-c",
+  "user.name=E2E",
+  "-c",
+  "user.email=e2e@example.invalid",
+  "-c",
+  "commit.gpgsign=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+  "commit",
+  "-qm",
+  "初期",
+]);
+agent.rules.push(
+  {
+    match: "^issue #12 と #13 を、それぞれ別の会話で進めて$",
+    steps: [
+      {
+        tool: "mcp__mantra__create_conversation",
+        input: {
+          title: "#12 予約の重複を直す",
+          instruction: "issue #12 を実装してください。\n予約の重複を防ぐテストも足してください。",
+        },
+      },
+      {
+        tool: "mcp__mantra__create_conversation",
+        input: {
+          title: "#13 取消の期限を直す",
+          instruction: "issue #13 を実装してください。\n期限を過ぎた取消のテストも足してください。",
+        },
+      },
+      { text: "issue ごとに会話を分けました。それぞれ新しい worktree で作業を始めます。" },
+      { end: "success" },
+    ],
+  },
+  {
+    match: "^issue #12 を実装してください",
+    steps: [{ text: "issue #12 を確認しました。予約の重複から直します。" }, { hold: true }],
+  },
+  {
+    match: "^issue #13 を実装してください",
+    steps: [{ text: "issue #13 を確認しました。取消の期限の判定から直します。" }, { hold: true }],
+  },
+);
+
 agent.completions = agent.completions ?? [];
 agent.completions.push(
   {

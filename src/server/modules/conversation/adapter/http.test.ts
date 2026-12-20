@@ -491,6 +491,7 @@ it.each([
         tools: [
           "report_conversation_stage",
           "complete_design",
+          "create_conversation",
           "report_pull_request",
           "ask_developer",
           "timeline_tasks",
@@ -1315,6 +1316,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
     tools: [
       "report_conversation_stage",
       "complete_design",
+      "create_conversation",
       "report_pull_request",
       "ask_developer",
       "timeline_tasks",

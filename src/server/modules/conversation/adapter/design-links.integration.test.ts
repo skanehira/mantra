@@ -193,6 +193,71 @@ describe("会話の現在の工程と対応する会話", () => {
   });
 });
 
+describe("AI が作った会話へのリンク", () => {
+  const insertCreation = (
+    database: ReturnType<typeof openMigratedDatabase>,
+    sourceId: string,
+    title: string,
+    targetId: string,
+    sourceSeq: number,
+    completedAt: number,
+  ) =>
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES (?,?,'h',?,?,?)",
+      )
+      .run(sourceId, title, targetId, sourceSeq, completedAt);
+
+  const insertConversation = (
+    database: ReturnType<typeof openMigratedDatabase>,
+    id: string,
+    projectId: string,
+    title: string,
+    closedAt: number | null = null,
+  ) =>
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversations (id,project_id,kind,cwd,title,last_seq,closed_at) VALUES (?,?,'chat',?,?,10,?)",
+      )
+      .run(id, projectId, `/tmp/${id}`, title, closedAt);
+
+  it("元の会話は作った会話へのリンクを現在の題名と起点の番号で返し、閉じた会話へのリンクも残す", async () => {
+    const f = setup();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p2','other','/tmp/p2','main','w')",
+      )
+      .run();
+    insertConversation(f.database, "created-a", "p", "#12 予約の重複を直す");
+    insertConversation(f.database, "created-b", "p", "#13 取消の期限を直す");
+    insertConversation(f.database, "created-closed", "p", "閉じた会話", 700);
+    insertConversation(f.database, "other", "p2", "別のプロジェクトの会話");
+    insertCreation(f.database, "design2", "#12 予約の重複を直す", "created-a", 5, 100);
+    insertCreation(f.database, "design2", "#13 取消の期限を直す", "created-b", 5, 200);
+    insertCreation(f.database, "design2", "閉じた会話", "created-closed", 2, 50);
+    insertCreation(f.database, "design2", "削除した会話", "created-deleted", 4, 60);
+    insertCreation(f.database, "design2", "別のプロジェクトの会話", "other", 1, 70);
+
+    expect((await f.snapshot("design2")).relatedConversations).toEqual([
+      { direction: "created", id: "created-closed", title: "閉じた会話", anchorSeq: 2 },
+      { direction: "created", id: "created-a", title: "#12 予約の重複を直す", anchorSeq: 5 },
+      { direction: "created", id: "created-b", title: "#13 取消の期限を直す", anchorSeq: 5 },
+    ]);
+    expect((await f.snapshot("created-a")).relatedConversations).toEqual([]);
+    f.database.sqlite
+      .prepare("UPDATE conversations SET title='新しい題名' WHERE id='created-b'")
+      .run();
+    f.database.sqlite.prepare("DELETE FROM conversations WHERE id='created-a'").run();
+    expect((await f.snapshot("design2")).relatedConversations).toEqual([
+      { direction: "created", id: "created-closed", title: "閉じた会話", anchorSeq: 2 },
+      { direction: "created", id: "created-b", title: "新しい題名", anchorSeq: 5 },
+    ]);
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversation_creations").get(),
+    ).toEqual({ count: 5 });
+  });
+});
+
 describe("会話を削除したときの相手への連絡", () => {
   const lifecycleDeps = (
     database: ReturnType<typeof openMigratedDatabase>,
@@ -239,5 +304,48 @@ describe("会話を削除したときの相手への連絡", () => {
     expect(result.isOk()).toBe(true);
     expect(notified).toEqual([["impl"]]);
     expect((await f.snapshot("impl")).relatedConversations).toEqual([]);
+  });
+
+  it("作った会話を削除すると元の会話へ詳細の更新を知らせ、元の会話を削除しても作った会話には知らせない", async () => {
+    const f = setup();
+    const insert = f.database.sqlite.prepare(
+      "INSERT INTO conversations (id,project_id,kind,cwd,title,last_seq) VALUES (?,'p','chat',?,?,1)",
+    );
+    insert.run("source", "/tmp/source", "元の会話");
+    insert.run("created", "/tmp/created", "#12 予約の重複を直す");
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES ('source','#12 予約の重複を直す','h','created',1,500)",
+      )
+      .run();
+    const notified: string[][] = [];
+    const removed = await deleteConversation("created", lifecycleDeps(f.database, notified));
+    expect(removed.isOk()).toBe(true);
+    expect(notified).toEqual([["source"]]);
+    expect((await f.snapshot("source")).relatedConversations).toEqual([]);
+
+    const second = setup();
+    second.database.sqlite
+      .prepare(
+        "INSERT INTO conversations (id,project_id,kind,cwd,title,last_seq) VALUES ('source','p','chat','/tmp/source','元の会話',1), ('created','p','chat','/tmp/created','#12',1)",
+      )
+      .run();
+    second.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES ('source','#12','h','created',1,500)",
+      )
+      .run();
+    const notifiedSecond: string[][] = [];
+    const removedSource = await deleteConversation(
+      "source",
+      lifecycleDeps(second.database, notifiedSecond),
+    );
+    expect(removedSource.isOk()).toBe(true);
+    expect(notifiedSecond).toEqual([]);
+    expect(
+      second.database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM conversation_creations WHERE source_id='source'")
+        .get(),
+    ).toEqual({ count: 0 });
   });
 });

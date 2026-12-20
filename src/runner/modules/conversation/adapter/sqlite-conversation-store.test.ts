@@ -73,6 +73,38 @@ it.each([
   },
 );
 
+it.each(["stock", "queued", "interrupt", "answer_text"] as const)(
+  "%s の最初の指示では仮の題名を書く",
+  (origin) => {
+    const store = new SqliteConversationStore(database.sqlite, database.directories.state);
+    store.append(
+      "c",
+      {
+        type: "user_message",
+        payload: { text: "最初の指示\n二行目", images: [], origin },
+      },
+      1,
+    );
+    expect(store.get("c")?.title).toBe("最初の指示");
+  },
+);
+
+it.each(["delegation", "implementation"] as const)(
+  "%s の最初の指示では仮の題名を書かない",
+  (origin) => {
+    const store = new SqliteConversationStore(database.sqlite, database.directories.state);
+    store.append(
+      "c",
+      {
+        type: "user_message",
+        payload: { text: "最初の指示\n二行目", images: [], origin },
+      },
+      1,
+    );
+    expect(store.get("c")?.title).toBe("");
+  },
+);
+
 it("default_agent のキーが無ければ、解除していないプロジェクトのいちばん多い保存したエージェントで、会話のエージェントを決める", () => {
   database.sqlite.exec(
     "DELETE FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",

@@ -14,6 +14,7 @@ import {
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
 import { directoriesIn, testEnvironment } from "../../../../test/directories";
 import { FakeGit } from "../../../../test/fake-git";
+import { fakeImplementationGit } from "../../../../test/fake-implementation-git";
 import { createApp } from "../../../app";
 import { RunnerLink } from "../../../runner-link";
 import { incomingWith } from "../../identity/test-support";
@@ -49,7 +50,7 @@ async function fixture() {
     agent: sdk.agent,
     environment,
     log: () => {},
-    git: () => fake.runnerPorts(),
+    git: () => ({ ...fake.runnerPorts(), implementation: fakeImplementationGit(fake, project) }),
   });
   let connected = false;
   const link = new RunnerLink({
@@ -226,6 +227,55 @@ it("（US-076）未コミットの変更と未 push のコミットが無い wor
     closed_at: closedAt,
   });
   expect(f.eventCount(chat.id)).toEqual(events);
+});
+
+it("AI が作った会話の worktree は、その会話を閉じると通常の会話と同じ条件で消え、元の会話を閉じても作った会話の作業は続く", async () => {
+  const f = await fixture();
+  const started = await f.request<{ conversation: PublicConversation }>("POST", "/conversations", {
+    projectId: "p",
+    workspace: { kind: "project" },
+  });
+  expect(started.status).toBe(201);
+  const sourceId = started.body.conversation.id;
+  await f.send(sourceId, "first-hold", "working");
+  const tool = f.runner.runtime.tools
+    .all("chat")
+    .find((entry) => entry.name === "create_conversation")!;
+  const created = await tool.handler(
+    { title: "#12 予約の重複を直す", instruction: "first-hold" },
+    { conversationId: sourceId, projectId: "p" },
+  );
+  expect(created.isError).toBe(false);
+  const answer = JSON.parse(created.text) as { conversation_id: string; worktree: string };
+  const path = join(f.project, ".claude", "worktrees", answer.worktree);
+  expect(f.fake.worktreePaths(f.project)).toContain(path);
+  const target = f.runner.runtime.store.get(answer.conversation_id)!;
+  expect(target.runState).toBe("working");
+
+  const closedSource = await f.request("POST", `/conversations/${sourceId}/close`, {
+    stopIfWorking: true,
+  });
+  expect(closedSource.status).toBe(200);
+  expect(f.runner.runtime.store.get(answer.conversation_id)).toMatchObject({
+    runState: "working",
+    closedAt: null,
+  });
+  expect(f.fake.worktreePaths(f.project)).toContain(path);
+  expect(f.fake.branches(f.project)).toContain(answer.worktree);
+
+  const closedTarget = await f.request<{
+    worktree: { name: string; result: string; message: string | null; keptBranch: string | null };
+  }>("POST", `/conversations/${answer.conversation_id}/close`, { stopIfWorking: true });
+  expect(closedTarget.status).toBe(200);
+  expect(closedTarget.body.worktree).toEqual({
+    name: answer.worktree,
+    result: "removed",
+    message: null,
+    keptBranch: null,
+  });
+  expect(f.fake.worktreePaths(f.project)).not.toContain(path);
+  expect(f.fake.branches(f.project)).toEqual(["main"]);
+  expect(f.removedAt(target.worktreeId!)).toEqual({ removed_at: expect.any(Number) });
 });
 
 it.each([

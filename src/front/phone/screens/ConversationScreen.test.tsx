@@ -5719,6 +5719,47 @@ describe("設計と実装の会話", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
+  it("スマホでも元の会話の AI が作った番の末尾に作った会話へのリンクが並び、タップすると同じタブで開く", async () => {
+    const data: Snapshot = {
+      ...snapshot(),
+      relatedConversations: [
+        {
+          direction: "created",
+          id: "created-12",
+          title: "#12 予約の重複を直す",
+          anchorSeq: 2,
+        },
+        {
+          direction: "created",
+          id: "created-13",
+          title: "#13 取消の期限を直す",
+          anchorSeq: 2,
+        },
+      ],
+    };
+    const fixture = conversationFixture(data, [
+      userMessage(1, "issue #12 と #13 を別々の会話で進めて"),
+      assistantText(2, "issue ごとに会話を分けました。"),
+      turnEnd(3),
+    ]);
+    const navigation = await renderWith(fixture);
+    const open = vi.spyOn(navigation, "open");
+    const resume = vi.spyOn(fixture.services.actions, "resume");
+    const links = screen.getAllByRole("button", { name: /^作った会話へ　/ });
+    expect(links.map((link) => link.textContent)).toEqual([
+      "作った会話へ　#12 予約の重複を直す",
+      "作った会話へ　#13 取消の期限を直す",
+    ]);
+    expect(links[0]).toHaveClass("text-accent");
+    expect(links[0]).toHaveClass("underline");
+    expect(
+      links[0]!.compareDocumentPosition(screen.getByText("issue ごとに会話を分けました。")),
+    ).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    fireEvent.click(links[0]!);
+    expect(open).toHaveBeenCalledWith("/conversations/created-12");
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it("実装の会話では最初の依頼を「mantra」の発言として左側に出し、その直下から設計の会話へ移れる", async () => {
     const text =
       "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build";

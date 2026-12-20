@@ -1766,6 +1766,7 @@ async function expectCodexTimeline(
   expectTimelineGuidance("mcp__mantra_timeline__", instructions, tools);
   expect(tools.map((entry) => entry.name)).toEqual([
     "complete_design",
+    "create_conversation",
     "timeline_tasks",
     "timeline_read",
     "history_search",

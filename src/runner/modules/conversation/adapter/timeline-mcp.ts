@@ -9,7 +9,10 @@ export const importMcpName = "mantra_import";
 type RelayName = typeof timelineMcpName | typeof importMcpName | "mantra";
 export const timelineMcpTokenKey = "MANTRA_TIMELINE_TOKEN";
 export const isSessionMcpTool = (name: string) =>
-  isTimelineTool(name) || historyToolSchema(name) !== undefined || name === "complete_design";
+  isTimelineTool(name) ||
+  historyToolSchema(name) !== undefined ||
+  name === "complete_design" ||
+  name === "create_conversation";
 
 type RelayConfig = {
   command: string;

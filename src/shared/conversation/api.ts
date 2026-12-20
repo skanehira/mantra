@@ -181,7 +181,7 @@ export type PublicConversation = {
 };
 
 export type RelatedConversation = {
-  direction: "design" | "implementation";
+  direction: "design" | "implementation" | "created";
   id: string;
   title: string;
   anchorSeq: number;

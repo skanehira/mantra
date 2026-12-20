@@ -134,7 +134,7 @@ it("中継は入力を検査せず、ツールの処理に渡して理由の文�
   });
 });
 
-it("Codex の計画の中継は設計の完了のツールも公開し、通常の会話のほかのアプリのツールは公開しない", async () => {
+it("Codex の計画の中継は設計の完了と新しい会話を作るツールも公開し、通常の会話のほかのアプリのツールは公開しない", async () => {
   const app = new Hono();
   const bridge = createTimelineMcp(
     "/tmp/runner.sock",
@@ -146,6 +146,13 @@ it("Codex の計画の中継は設計の完了のツールも公開し、通常�
   const complete: AppTool = {
     name: "complete_design",
     description: "設計の完了を知らせる",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({ text: "{}", isError: false }),
+  };
+  const create: AppTool = {
+    name: "create_conversation",
+    description: "新しい会話を作る",
     input: {},
     alwaysLoad: true,
     handler: async () => ({ text: "{}", isError: false }),
@@ -167,7 +174,7 @@ it("Codex の計画の中継は設計の完了のツールも公開し、通常�
     permissionMode: "default",
     appendSystemPrompt: "",
     context: { conversationId: "c", projectId: "project" },
-    appTools: [complete, ask],
+    appTools: [complete, create, ask],
     onQuestion: async () => ({}),
     onPermission: async () => ({ behavior: "allow" }),
   });
@@ -175,7 +182,7 @@ it("Codex の計画の中継は設計の完了のツールも公開し、通常�
     headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
   });
   const body = (await response.json()) as { tools: { name: string; inputSchema: unknown }[] };
-  expect(body.tools.map((entry) => entry.name)).toEqual(["complete_design"]);
+  expect(body.tools.map((entry) => entry.name)).toEqual(["complete_design", "create_conversation"]);
   expect(body.tools[0]?.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
   bridge.close(config);
 });

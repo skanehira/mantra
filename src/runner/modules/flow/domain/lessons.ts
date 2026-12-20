@@ -60,6 +60,7 @@ const recordKinds: Record<Origin, "user_message" | "mantra_message"> = {
   finish_proposal: "mantra_message",
   question_rewrite: "mantra_message",
   implementation: "mantra_message",
+  delegation: "mantra_message",
 };
 function conversationBody(events: readonly LessonEvent[]) {
   const descriptions = new Map<string, string>();
