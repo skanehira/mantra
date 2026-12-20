@@ -36,10 +36,9 @@ test("（US-092）:stats で統計を開き、キーボードだけで左の表�
   await capture(page, "j で「テスト」を選ぶと、図の枠と右の欄が「テスト」に替わる");
 
   await page.keyboard.press("l");
-  await page.keyboard.press("G");
-  const task = page.locator("[data-stats-side]").last();
+  const task = page.locator("[data-stats-side]").first();
   await expect(task).toBeFocused();
-  await capture(page, "l と G で右の欄の時間の長いタスクの行へ移る");
+  await capture(page, "l で右の欄の先頭にある時間の長いタスクの行へ移る");
 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/conversations/${conversationId}?seq=8`);
