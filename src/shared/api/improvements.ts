@@ -64,17 +64,25 @@ export const improvementProposalSchema = z.strictObject({
 });
 export type ImprovementProposal = z.infer<typeof improvementProposalSchema>;
 
+const skipReasonText = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。");
+
 export const improvementSkipSchema = z.strictObject({
   skip: improvementSkipReasons,
   duplicateOf: z.string().nullable(),
   path: z.string().nullable(),
-  reason: z
-    .string()
-    .trim()
-    .min(1)
-    .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。"),
+  reason: skipReasonText,
 });
 export type ImprovementSkip = z.infer<typeof improvementSkipSchema>;
+
+export const ruleExistsSkipSchema = z.strictObject({
+  skip: z.literal("rule_exists"),
+  path: z.string().nullable(),
+  reason: skipReasonText,
+});
 
 export const improvementGroupActionSchema = z.discriminatedUnion("op", [
   z.strictObject({
@@ -83,17 +91,9 @@ export const improvementGroupActionSchema = z.discriminatedUnion("op", [
     improvement: z.string().min(1),
   }),
   z.strictObject({ op: z.literal("create"), lessons: z.array(z.string().min(1)).min(1) }),
-  z.strictObject({
+  improvementSkipSchema.extend({
     op: z.literal("skip"),
     lesson: z.string().min(1),
-    skip: improvementSkipReasons,
-    duplicateOf: z.string().nullable(),
-    path: z.string().nullable(),
-    reason: z
-      .string()
-      .trim()
-      .min(1)
-      .refine((text) => Array.from(text).length <= 300, "理由は 300 文字までにしてください。"),
   }),
 ]);
 export type ImprovementGroupAction = z.infer<typeof improvementGroupActionSchema>;

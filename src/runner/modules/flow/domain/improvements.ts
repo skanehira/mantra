@@ -8,8 +8,8 @@ import {
   improvementFileSelectionSchema,
   improvementGroupActionSchema,
   improvementProposalSchema,
-  improvementSkipSchema,
   reapplyOutcomeSchema,
+  ruleExistsSkipSchema,
   type CommentReply,
   type CriteriaOutcome,
   type ImprovementEdit,
@@ -158,9 +158,9 @@ export function checkProposal(
     "skip" in value &&
     !("edits" in value)
   ) {
-    const skip = improvementSkipSchema.safeParse(value);
+    const skip = ruleExistsSkipSchema.safeParse(value);
     if (!skip.success) return err("除外の形が合いません。");
-    const checked = checkSkip(skip.data, context.skip);
+    const checked = checkSkip({ ...skip.data, duplicateOf: null }, context.skip);
     return checked.map((checked) => ({ skip: checked }));
   }
   const parsed = improvementProposalSchema.safeParse(value);

@@ -344,7 +344,9 @@ it("差分を作る問いは、rule_exists を許すときも duplicate の skip
     source: "lessons",
     existingFiles: [],
   };
-  expect(editsPrompt(context, [], [], true)).toContain('{"skip":"rule_exists"');
+  expect(editsPrompt(context, [], [], true)).toContain(
+    '{"skip":"rule_exists","path":"<読んだファイルのパス>","reason":"<1 文。300 文字まで>"}',
+  );
   expect(editsPrompt(context, [], [], true)).not.toContain('"skip":"duplicate"');
   expect(editsPrompt(context, [], [], false)).toContain("次の形の JSON を 1 つだけ返す");
   expect(editsPrompt(context, [], [], false)).not.toContain('{"skip":"rule_exists"');

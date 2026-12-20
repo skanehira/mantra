@@ -2322,7 +2322,6 @@ it.each(ruleExistsCases)("$name", async ({ mode, flagged, path, outcome, offersR
         completion(
           JSON.stringify({
             skip: "rule_exists",
-            duplicateOf: null,
             path,
             reason: "既にある",
           }),
