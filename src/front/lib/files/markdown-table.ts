@@ -2,7 +2,7 @@ import { StateEffect, type Range, type Text } from "@codemirror/state";
 import { Decoration, type EditorView, type ViewUpdate, WidgetType } from "@codemirror/view";
 import type { parser } from "@lezer/markdown";
 import { cellImageWidth, imageLabel } from "./markdown-images";
-import { inQuote, isCellBreak } from "./markdown-ranges";
+import { isCellBreak } from "./markdown-ranges";
 
 type SyntaxNode = ReturnType<typeof parser.parse>["topNode"];
 export type Font = { bold: boolean; mono: boolean };
@@ -10,39 +10,77 @@ export type TextWidth = (text: string, font: Font) => number;
 
 export type Align = "left" | "center" | "right" | undefined;
 type Cell = { node: SyntaxNode; column: number };
-type Row = { line: number; head: boolean; cells: Cell[] };
+type Row = { line: number; head: boolean; cells: Cell[]; bodyIndex: number };
 type Segment = { text: string; font: Font } | { em: number } | "break";
 export type ImageWidth = (image: SyntaxNode) => number | null;
-export type Rule = { edge: "top" | "middle" | "bottom"; width: number | "full" };
-export type QuotedRules = Map<number, Rule>;
+export type Rule = {
+  edge: "top" | "middle" | "bottom";
+  width: number | "full";
+  thickness?: string;
+};
+export type TableLineLayers = { rule?: Rule; stripe?: number; verticals?: number[] };
+export type QuotedRules = Map<number, TableLineLayers>;
+export type Layer = { image: string; position: string; size: string };
 
 const CELL = "cm-file-table-cell";
 const HEAD = "cm-file-table-head";
+const LAST = "cm-file-table-last";
+const BODY_FIRST = "cm-file-table-body-first";
 const RULE = "cm-file-table-rule";
-const FIRST = "cm-file-table-first";
-const CELL_PADDING = 1;
+const CELL_PADDING_X = 13;
+const CELL_PADDING_Y = 6;
+const CELL_BORDER = 1;
+const CELL_DELIMITER_PADDING = 2;
+const CELL_CHROME = CELL_PADDING_X * 2 + CELL_BORDER * 2;
 const CELL_SLACK = 0.1;
 const AVAILABLE_MARGIN = 0.5;
 const SKIPPED = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark", "LinkMark"]);
 const LINE = "linear-gradient(var(--color-line), var(--color-line))";
+const STRIPE =
+  "linear-gradient(color-mix(in srgb, var(--color-ink) 3.5%, transparent), color-mix(in srgb, var(--color-ink) 3.5%, transparent))";
 const EDGE_Y = { top: "top", middle: "center", bottom: "bottom" } as const;
 
-export function ruleLayer(
-  rule: Rule,
-  left: string,
-): { image: string; position: string; size: string } {
+export function ruleLayer(rule: Rule, left: string): Layer {
   const width = rule.width === "full" ? `calc(100% - ${left})` : `${rule.width}em`;
-  return { image: LINE, position: `${left} ${EDGE_Y[rule.edge]}`, size: `${width} 1px` };
+  return {
+    image: LINE,
+    position: `${left} ${EDGE_Y[rule.edge]}`,
+    size: `${width} ${rule.thickness ?? "1px"}`,
+  };
 }
 
-function ruleStyle(rule: Rule): string {
-  const layer = ruleLayer(rule, "0");
+export function stripeLayer(left: string, width: string): Layer {
+  return { image: STRIPE, position: `${left} 0`, size: `${width} 100%` };
+}
+
+export function tableLayers(layers: TableLineLayers, left: string): Layer[] {
+  const result: Layer[] = [];
+  if (layers.rule) result.push(ruleLayer(layers.rule, left));
+  const verticals = layers.verticals;
+  if (verticals !== undefined) {
+    verticals.forEach((x, index) => {
+      const last = index === verticals.length - 1;
+      const offset = last
+        ? left === "0px"
+          ? `calc(${x}em - 1px)`
+          : `calc(${left} + ${x}em - 1px)`
+        : x === 0
+          ? left
+          : `calc(${left} + ${x}em)`;
+      result.push({ image: LINE, position: `${offset} 0`, size: "1px 100%" });
+    });
+  }
+  if (layers.stripe !== undefined) result.push(stripeLayer(left, `${layers.stripe}em`));
+  return result;
+}
+
+export function layersStyle(layers: Layer[], origin: "padding-box" | "content-box"): string {
   return [
-    `background-image:${layer.image}`,
-    `background-position:${layer.position}`,
-    `background-size:${layer.size}`,
+    `background-image:${layers.map((layer) => layer.image).join(",")}`,
+    `background-position:${layers.map((layer) => layer.position).join(",")}`,
+    `background-size:${layers.map((layer) => layer.size).join(",")}`,
     "background-repeat:no-repeat",
-    "background-origin:content-box",
+    `background-origin:${origin}`,
   ].join(";");
 }
 
@@ -142,6 +180,7 @@ export class TableLayout {
   readonly width: TextWidth;
   available = Number.POSITIVE_INFINITY;
   private fonts: { line: number; root: number } = { line: 16, root: 16 };
+  lineFont = 16;
   private fontsUsed = false;
   private destroyed = false;
   private readonly stopFonts: () => void;
@@ -173,8 +212,14 @@ export class TableLayout {
       read: measureLayout,
       write: ({ available, line, root }) => {
         const fonts = this.fontsUsed && (line !== this.fonts.line || root !== this.fonts.root);
+        const lineChanged = line !== this.fonts.line;
         this.fonts = { line, root };
-        if (!fonts && (available === this.available || Math.abs(available - this.available) < 0.5))
+        this.lineFont = line;
+        if (
+          !fonts &&
+          !lineChanged &&
+          (available === this.available || Math.abs(available - this.available) < 0.5)
+        )
           return;
         this.available = available;
         queueMicrotask(() => this.dispatch(view));
@@ -264,33 +309,45 @@ function widestLine(segments: Segment[], width: TextWidth): number {
   return Math.max(widest, line);
 }
 
-function cellClass(head: boolean, column: number): string {
-  return [CELL, ...(head ? [HEAD] : []), ...(column === 0 ? [FIRST] : [])].join(" ");
+function cellClass(head: boolean, last: boolean, bodyFirst: boolean): string {
+  return [
+    CELL,
+    ...(head ? [HEAD] : []),
+    ...(!head && bodyFirst ? [BODY_FIRST] : []),
+    ...(last ? [LAST] : []),
+  ].join(" ");
 }
 
 class EmptyCells extends WidgetType {
   private readonly widths: string[];
   private readonly start: number;
   private readonly head: boolean;
+  private readonly columns: number;
+  private readonly bodyFirst: boolean;
 
-  constructor(widths: string[], start: number, head: boolean) {
+  constructor(widths: string[], start: number, head: boolean, columns: number, bodyFirst: boolean) {
     super();
     this.widths = widths;
     this.start = start;
     this.head = head;
+    this.columns = columns;
+    this.bodyFirst = bodyFirst;
   }
   eq(other: EmptyCells): boolean {
     return (
       other.head === this.head &&
       other.start === this.start &&
+      other.columns === this.columns &&
+      other.bodyFirst === this.bodyFirst &&
       other.widths.join() === this.widths.join()
     );
   }
   toDOM(view: EditorView): HTMLElement {
     const wrap = view.dom.ownerDocument.createElement("span");
     this.widths.forEach((width, index) => {
+      const column = this.start + index;
       const cell = view.dom.ownerDocument.createElement("span");
-      cell.className = cellClass(this.head, this.start + index);
+      cell.className = cellClass(this.head, column === this.columns - 1, this.bodyFirst);
       cell.setAttribute("style", width);
       wrap.append(cell);
     });
@@ -332,12 +389,14 @@ export function tableRanges(
   width: TextWidth,
   available: number,
   imageWidth: ImageWidth,
-  quotedRules: QuotedRules,
+  fontSize: number,
+  lineLayers: QuotedRules,
 ): Range<Decoration>[] {
   const rows: Row[] = [];
   const widths: number[] = [];
   let align: Align[] = [];
   let rule: number | null = null;
+  let bodyIndex = -1;
   for (let child = table.firstChild; child !== null; child = child.nextSibling) {
     const line = doc.lineAt(child.from + offset).number;
     if (child.name === "TableDelimiter") {
@@ -347,8 +406,9 @@ export function tableRanges(
     }
     if (child.name !== "TableHeader" && child.name !== "TableRow") continue;
     const head = child.name === "TableHeader";
+    if (!head) bodyIndex += 1;
     const cells = rowCells(child);
-    rows.push({ line, head, cells });
+    rows.push({ line, head, cells, bodyIndex: head ? -1 : bodyIndex });
     for (const cell of cells) {
       const segments = shownSegments(
         doc,
@@ -362,57 +422,60 @@ export function tableRanges(
   }
   const columns = Math.max(widths.length, align.length);
   for (let column = 0; column < columns; column += 1) widths[column] ??= 0;
+  const chrome = CELL_CHROME / (fontSize > 0 ? fontSize : 16) + CELL_SLACK;
   const fitted = fitColumns(
-    widths.map((value) => value + CELL_PADDING + CELL_SLACK),
+    widths.map((value) => value + chrome),
     available,
   );
   const total = fitted.reduce((sum, value) => sum + value, 0);
+  const verticals = [0];
+  for (const width of fitted) verticals.push((verticals.at(-1) ?? 0) + width);
   const cellWidth = (column: number) => `--cell-width:${fitted[column]}em`;
+  const setLayers = (line: number, patch: Partial<TableLineLayers>) => {
+    lineLayers.set(line, { ...lineLayers.get(line), ...patch });
+  };
 
   const ranges: Range<Decoration>[] = [];
-  const quoted = inQuote(table);
-  const addRule = (line: number, edge: Rule["edge"]) => {
-    const spec = { edge, width: total };
-    if (quoted) quotedRules.set(line, spec);
-    else
-      ranges.push(
-        Decoration.line({ attributes: { style: ruleStyle(spec) } }).range(doc.line(line).from),
-      );
-  };
-  const gap = (from: number, to: number, start: number, end: number, head: boolean) => {
+  const gap = (from: number, to: number, start: number, end: number, row: Row) => {
     const styles = [];
     for (let column = start; column < end; column += 1) styles.push(cellWidth(column));
-    const widget = start < end ? new EmptyCells(styles, start, head) : undefined;
+    const bodyFirst = !row.head && row.bodyIndex === 0;
+    const widget =
+      start < end ? new EmptyCells(styles, start, row.head, columns, bodyFirst) : undefined;
     if (from < to) ranges.push(Decoration.replace({ widget }).range(from, to));
     else if (widget) ranges.push(Decoration.widget({ widget, side: 1 }).range(from));
   };
   for (const row of rows) {
     if (reveal.has(row.line)) continue;
-    addRule(row.line, row.head ? "top" : "bottom");
+    setLayers(row.line, {
+      rule: { edge: row.head ? "top" : "bottom", width: total },
+      verticals,
+      ...(!row.head && row.bodyIndex % 2 === 1 ? { stripe: total } : {}),
+    });
     const line = doc.line(row.line);
     let cursor = line.from;
     let next = 0;
     for (const cell of row.cells) {
       const from = cell.node.from + offset;
       const to = cell.node.to + offset;
-      gap(cursor, from, next, cell.column, row.head);
+      gap(cursor, from, next, cell.column, row);
       const styles = [cellWidth(cell.column)];
       const side = align[cell.column];
       if (side !== undefined) styles.push(`text-align:${side}`);
       ranges.push(
         Decoration.mark({
           inclusive: true,
-          class: cellClass(row.head, cell.column),
+          class: cellClass(row.head, cell.column === columns - 1, !row.head && row.bodyIndex === 0),
           attributes: { style: styles.join(";") },
         }).range(from, to),
       );
       cursor = to;
       next = cell.column + 1;
     }
-    gap(cursor, line.to, next, columns, row.head);
+    gap(cursor, line.to, next, columns, row);
   }
   if (rule !== null && !reveal.has(rule)) {
-    addRule(rule, "middle");
+    setLayers(rule, { rule: { edge: "middle", width: total }, verticals });
     const line = doc.line(rule);
     ranges.push(Decoration.line({ class: RULE }).range(line.from));
     if (line.from < line.to) ranges.push(Decoration.replace({}).range(line.from, line.to));
@@ -425,15 +488,27 @@ export const tableTheme = {
     display: "inline-block",
     boxSizing: "border-box",
     width: "var(--cell-width)",
-    padding: `0 ${CELL_PADDING / 2}em`,
-    borderLeft: "1px solid var(--color-line)",
-    verticalAlign: "top",
+    padding: `${CELL_PADDING_Y}px ${CELL_PADDING_X}px`,
+    borderLeftWidth: "1px",
+    borderLeftStyle: "solid",
+    borderLeftColor: "var(--color-line)",
+    borderRightWidth: "0px",
+    borderRightStyle: "solid",
+    borderRightColor: "var(--color-line)",
+    verticalAlign: "middle",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
+    textAlign: "left",
+    fontVariantNumeric: "tabular-nums",
   },
-  [`.${FIRST}`]: { borderLeft: "none" },
+  [`.${LAST}`]: { borderRightWidth: "1px" },
+  [`.${HEAD}`]: {
+    fontWeight: "700",
+    textAlign: "center",
+    paddingBottom: `${CELL_DELIMITER_PADDING}px`,
+  },
+  [`.${BODY_FIRST}`]: { paddingTop: `${CELL_DELIMITER_PADDING}px` },
   [`.${CELL}:empty::before`]: { content: '"\\200b"' },
-  [`.${HEAD}`]: { fontWeight: "700" },
   [`.${CELL} .cm-file-inline-code`]: { lineHeight: "1" },
-  [`.${RULE}`]: { lineHeight: "0.6em" },
+  [`.${RULE}`]: { lineHeight: "8px" },
 };

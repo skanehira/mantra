@@ -2508,9 +2508,9 @@ describe("会話の画面", () => {
     expect({ you: body(1), ai: body(8) }).toEqual({
       you: [
         { text: "出力は次のとおり。", line: [], parts: [] },
-        { text: "", line: [], parts: [] },
+        { text: "", line: ["cm-file-code-pad", "cm-file-code-pad-top"], parts: [] },
         { text: "$ vp i", line: ["cm-file-code-line"], parts: [] },
-        { text: "", line: [], parts: [] },
+        { text: "", line: ["cm-file-code-pad", "cm-file-code-pad-bottom"], parts: [] },
         { text: "残りの手順は次の 2 つ。", line: [], parts: ["cm-file-strong: 残りの手順"] },
         { text: "•テストを流す", line: ["cm-file-block"], parts: ["cm-file-marker: •"] },
       ],

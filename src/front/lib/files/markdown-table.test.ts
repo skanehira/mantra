@@ -29,7 +29,9 @@ describe("表のセルの幅の測り方", () => {
         from >= doc.line(3).from && value.spec.class?.includes("cm-file-table-cell"),
     )!;
 
-    expect(cell.value.spec.attributes.style).toBe(`--cell-width:${widest.length + 1.1}em`);
+    expect(cell.value.spec.attributes.style).toBe(
+      `--cell-width:${widest.length + 28 / 16 + 0.1}em`,
+    );
   });
 
   it("画面に出る文字を、描くときと同じ太さと書体で測る", () => {
@@ -117,7 +119,7 @@ describe("ファイルのプレビューの表の幅", () => {
       Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
     );
 
-    expect(widths[1]).toBeCloseTo(25 * 0.6 * 1.05 + 1.1, 6);
+    expect(widths[1]).toBeCloseTo(25 * 0.6 * 1.05 + 28 / 10 + 0.1, 6);
   });
 });
 
@@ -173,7 +175,9 @@ describe("ファイルのプレビューの表の行", () => {
 
     expect(
       lines.map((line) =>
-        declarations(line, "background-position").map((position) => position.split(" ").at(-1)),
+        declarations(line, "background-position").map((position) =>
+          position.split(",")[0].split(" ").at(-1),
+        ),
       ),
     ).toEqual([["top"], ["center"], ["bottom"], [], ["bottom"]]);
     const tableWidth = [...lines[0].querySelectorAll(".cm-file-table-cell")].reduce(
@@ -181,9 +185,17 @@ describe("ファイルのプレビューの表の行", () => {
         sum + Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
       0,
     );
-    expect(lines.flatMap((line) => declarations(line, "background-size"))).toEqual(
-      Array.from({ length: 4 }, () => `${tableWidth}em 1px`),
-    );
+    expect(
+      lines.map((line) =>
+        declarations(line, "background-size").map((size) => size.split(",")[0].trim()),
+      ),
+    ).toEqual([
+      [`${tableWidth}em 1px`],
+      [`${tableWidth}em 1px`],
+      [`${tableWidth}em 1px`],
+      [],
+      [`${tableWidth}em 1px`],
+    ]);
   });
 
   it("引用の中の表の行は、引用の縦の線を残したまま、文の頭から横線を引く", () => {
@@ -191,20 +203,35 @@ describe("ファイルのプレビューの表の行", () => {
       ["選んだ行", "> | a | b |", "> | --- | --- |", "> | c | d |"],
       1,
     );
-    const bar = "calc(var(--line-pad, 0px) + 0.25em) 0";
-    const start = "calc(var(--line-pad, 0px) + 1em)";
+    const bar = "calc(var(--line-pad, 0px) + 0em) 0";
+    const start = "calc(var(--line-pad, 0px) + 1.25em)";
+    const widths = [...head.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+      Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+    );
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    const verticals = [
+      `${start} 0`,
+      ...widths.slice(0, -1).map((_, index) => {
+        const x = widths.slice(0, index + 1).reduce((sum, width) => sum + width, 0);
+        return `calc(${start} + ${x}em) 0`;
+      }),
+      `calc(${start} + ${total}em - 1px) 0`,
+    ];
 
     expect(
-      [head, rule, body].map((line) => [
-        declarations(line, "background-image").map(
-          (value) => value.match(/linear-gradient/g)?.length,
-        ),
-        declarations(line, "background-position"),
-      ]),
+      [head, rule, body].map((line) => {
+        const positions = declarations(line, "background-position")[0];
+        return {
+          images: declarations(line, "background-image").map(
+            (value) => value.match(/linear-gradient/g)?.length,
+          ),
+          positions,
+        };
+      }),
     ).toEqual([
-      [[2], [`${bar},${start} top`]],
-      [[2], [`${bar},${start} center`]],
-      [[2], [`${bar},${start} bottom`]],
+      { images: [5], positions: [bar, `${start} top`, ...verticals].join(",") },
+      { images: [5], positions: [bar, `${start} center`, ...verticals].join(",") },
+      { images: [5], positions: [bar, `${start} bottom`, ...verticals].join(",") },
     ]);
   });
 });
@@ -223,5 +250,248 @@ describe("引用の中の表", () => {
       ),
       emptyCells: ranges.filter((range) => range.value.spec.widget !== undefined).length,
     }).toEqual({ aligns: [undefined, "right", undefined, "right"], emptyCells: 0 });
+  });
+});
+
+describe("表の見た目", () => {
+  let view: EditorView | null = null;
+  afterEach(() => {
+    view?.destroy();
+    view = null;
+  });
+
+  function open(lines: string[], selectedLine: number): HTMLElement[] {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const doc = Text.of(lines);
+    const selected = doc.line(selectedLine);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: selected.from, head: selected.to },
+        extensions: [markdownPreview],
+      }),
+    });
+    return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+  }
+
+  const cells = (line: HTMLElement) => [
+    ...line.querySelectorAll<HTMLElement>(".cm-file-table-cell"),
+  ];
+  const styleOf = (line: HTMLElement, property: string) =>
+    [
+      ...(line.getAttribute("style") ?? "").matchAll(new RegExp(`${property}:\\s*([^;]+)`, "g")),
+    ].map((match) =>
+      match[1]
+        .trim()
+        .replace(/\b0px\b/g, "0")
+        .replace(/\s*,\s*/g, ","),
+    );
+
+  it("（US-077）すべてのセルに左右の線と 6px・13px の余白を付け、見出しは上下中央の中央揃え、本文は左揃えにする", () => {
+    const [, , head, , body] = open(
+      ["カーソル", "", "| 見出し | 値 |", "| --- | --- |", "| 一 | 二 |"],
+      1,
+    );
+    const [headCell, headLast] = cells(head);
+    const [bodyCell, bodyLast] = cells(body);
+    const computed = (element: HTMLElement) => {
+      const style = getComputedStyle(element);
+      return {
+        borderLeft: style.borderLeftWidth,
+        borderRight: style.borderRightWidth,
+        paddingTop: style.paddingTop,
+        paddingBottom: style.paddingBottom,
+        paddingLeft: style.paddingLeft,
+        paddingRight: style.paddingRight,
+        verticalAlign: style.verticalAlign,
+        textAlign: style.textAlign,
+        fontWeight: style.fontWeight,
+        fontVariantNumeric: style.fontVariantNumeric,
+      };
+    };
+
+    expect({
+      head: computed(headCell),
+      headLast: computed(headLast),
+      body: computed(bodyCell),
+      bodyLast: computed(bodyLast),
+      classes: [headCell.className, headLast.className, bodyCell.className, bodyLast.className],
+    }).toEqual({
+      head: {
+        borderLeft: "1px",
+        borderRight: "0px",
+        paddingTop: "6px",
+        paddingBottom: "2px",
+        paddingLeft: "13px",
+        paddingRight: "13px",
+        verticalAlign: "middle",
+        textAlign: "center",
+        fontWeight: "700",
+        fontVariantNumeric: "tabular-nums",
+      },
+      headLast: {
+        borderLeft: "1px",
+        borderRight: "1px",
+        paddingTop: "6px",
+        paddingBottom: "2px",
+        paddingLeft: "13px",
+        paddingRight: "13px",
+        verticalAlign: "middle",
+        textAlign: "center",
+        fontWeight: "700",
+        fontVariantNumeric: "tabular-nums",
+      },
+      body: {
+        borderLeft: "1px",
+        borderRight: "0px",
+        paddingTop: "2px",
+        paddingBottom: "6px",
+        paddingLeft: "13px",
+        paddingRight: "13px",
+        verticalAlign: "middle",
+        textAlign: "left",
+        fontWeight: "normal",
+        fontVariantNumeric: "tabular-nums",
+      },
+      bodyLast: {
+        borderLeft: "1px",
+        borderRight: "1px",
+        paddingTop: "2px",
+        paddingBottom: "6px",
+        paddingLeft: "13px",
+        paddingRight: "13px",
+        verticalAlign: "middle",
+        textAlign: "left",
+        fontWeight: "normal",
+        fontVariantNumeric: "tabular-nums",
+      },
+      classes: [
+        "cm-file-table-cell cm-file-table-head",
+        "cm-file-table-cell cm-file-table-head cm-file-table-last",
+        "cm-file-table-cell cm-file-table-body-first",
+        "cm-file-table-cell cm-file-table-body-first cm-file-table-last",
+      ],
+    });
+  });
+
+  it("（US-077）区切りで左・右・中央を指定すると、その列の見出しと本文のセルが両方ともその揃えになる", () => {
+    const [, , head, , body] = open(
+      ["カーソル", "", "| 左 | 中央 | 右 |", "| :--- | :---: | ---: |", "| 一 | 二 | 三 |"],
+      1,
+    );
+
+    expect({
+      head: cells(head).map((cell) => getComputedStyle(cell).textAlign),
+      body: cells(body).map((cell) => getComputedStyle(cell).textAlign),
+    }).toEqual({
+      head: ["left", "center", "right"],
+      body: ["left", "center", "right"],
+    });
+  });
+
+  it("（US-077）見出しの行と本文の 1 行目の間隔が本文の行どうしの間隔と同じになる", () => {
+    const [, , head, rule, body, nextBody] = open(
+      ["カーソル", "", "| 見出し |", "| --- |", "| 一 |", "| 二 |"],
+      1,
+    );
+    const style = (element: HTMLElement) => getComputedStyle(element);
+    const headerBottom = Number.parseFloat(style(cells(head)[0]).paddingBottom);
+    const firstBodyTop = Number.parseFloat(style(cells(body)[0]).paddingTop);
+    const delimiterHeight = Number.parseFloat(style(rule).lineHeight);
+    const bodyBottom = Number.parseFloat(style(cells(body)[0]).paddingBottom);
+    const nextBodyTop = Number.parseFloat(style(cells(nextBody)[0]).paddingTop);
+
+    expect(headerBottom + delimiterHeight + firstBodyTop).toBe(bodyBottom + nextBodyTop);
+  });
+
+  it("（US-077）見出しの上端と各行の下端に線を引き、本文の 2 行目から 1 行おきに薄い地色を重ねる", () => {
+    const [, , head, rule, body1, body2, body3, body4] = open(
+      ["カーソル", "", "| 見出し |", "| --- |", "| 一 |", "| 二 |", "| 三 |", "| 四 |"],
+      1,
+    );
+    const tableWidth = cells(head).reduce(
+      (sum, cell) =>
+        sum + Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+      0,
+    );
+    const background = (line: HTMLElement) => ({
+      image: styleOf(line, "background-image").map(
+        (value) => value.match(/linear-gradient/g)?.length,
+      ),
+      position: styleOf(line, "background-position"),
+      size: styleOf(line, "background-size"),
+      color: getComputedStyle(line).backgroundColor,
+    });
+
+    expect([head, rule, body1, body2, body3, body4].map(background)).toEqual([
+      {
+        image: [3],
+        position: [`0 top,0 0,calc(${tableWidth}em - 1px) 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+      {
+        image: [3],
+        position: [`0 center,0 0,calc(${tableWidth}em - 1px) 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+      {
+        image: [3],
+        position: [`0 bottom,0 0,calc(${tableWidth}em - 1px) 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+      {
+        image: [4],
+        position: [`0 bottom,0 0,calc(${tableWidth}em - 1px) 0,0 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%,${tableWidth}em 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+      {
+        image: [3],
+        position: [`0 bottom,0 0,calc(${tableWidth}em - 1px) 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+      {
+        image: [4],
+        position: [`0 bottom,0 0,calc(${tableWidth}em - 1px) 0,0 0`],
+        size: [`${tableWidth}em 1px,1px 100%,1px 100%,${tableWidth}em 100%`],
+        color: "rgba(0, 0, 0, 0)",
+      },
+    ]);
+    expect(styleOf(body2, "background-image")[0]).toContain("color-mix");
+  });
+
+  it("（US-077）表の区切りの行を選ぶと区切りの記号がそのまま見え、線と高さの指定が外れる", () => {
+    const [, , head, rule, body] = open(
+      ["カーソル", "", "| 見出し | 値 |", "| --- | --- |", "| 一 | 二 |"],
+      4,
+    );
+
+    expect(rule.textContent).toBe("| --- | --- |");
+    expect(rule.classList.contains("cm-file-table-rule")).toBe(false);
+    expect(styleOf(rule, "background-image")).toEqual([]);
+    expect(getComputedStyle(rule).lineHeight).not.toBe("8px");
+    expect(cells(head)).toHaveLength(2);
+    expect(cells(body)).toHaveLength(2);
+  });
+
+  it("（US-077）表の行を選ぶと、その行はセルも枠線も縞もなしでソースのまま出る", () => {
+    const [, , head, rule, body1, body2, body3] = open(
+      ["カーソル", "", "| 見出し |", "| --- |", "| 一 |", "| 二 |", "| 三 |"],
+      6,
+    );
+
+    expect(cells(body2)).toHaveLength(0);
+    expect(body2.textContent).toBe("| 二 |");
+    expect(styleOf(body2, "background-image")).toEqual([]);
+    expect(cells(head)).toHaveLength(1);
+    expect(cells(body1)).toHaveLength(1);
+    expect(cells(body3)).toHaveLength(1);
+    expect(styleOf(rule, "background-image")).not.toEqual([]);
   });
 });

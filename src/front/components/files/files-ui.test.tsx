@@ -1330,7 +1330,7 @@ test("（US-077）画像の記法を含む Markdown のファイルを開くと�
       const lineSize = Number.parseFloat(getComputedStyle(cell.closest(".cm-line")!).fontSize);
       const style = cell.getAttribute("style") ?? "";
       expect(Number(/--cell-width: *([\d.]+)em/.exec(style)?.[1])).toBeCloseTo(
-        512 / lineSize + 1.1,
+        512 / lineSize + 28 / lineSize + 0.1,
         6,
       );
     });

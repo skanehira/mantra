@@ -16,9 +16,11 @@ test.prop([quotes, lists])(
     const layout = blockLayout({ quotes: depth, lists: levels, marked: true });
 
     expect(layout.label).not.toBeNull();
-    expect(layout.hang).toBeGreaterThan(0);
-    expect(layout.indent - layout.hang).toBeGreaterThanOrEqual(depth - 1e-9);
-    expect(layout.bars).toHaveLength(depth);
+    expect(layout.hang).toBe(2);
+    expect(layout.indent).toBeCloseTo(depth * 1.25 + levels.length * 2, 9);
+    expect(layout.bars).toEqual(
+      Array.from({ length: depth }, (_, index) => expect.closeTo(index * 1.25, 9)),
+    );
     layout.bars.forEach((bar) => expect(bar).toBeLessThan(layout.indent - layout.hang));
   },
 );
