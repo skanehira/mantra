@@ -7,7 +7,7 @@ type DatabaseExec = (this: Database.Database, source: string) => Database.Databa
 
 const statementPrototype = statementPrototypeOf();
 const databasePrototype = Database.prototype as { exec: DatabaseExec };
-const activeMarker = Symbol.for("sukuna.failWritesAsBusy");
+const activeMarker = Symbol.for("mantra.failWritesAsBusy");
 const statementMethodNames = ["run", "get", "all"] as const;
 
 function statementPrototypeOf(): StatementMethods & Record<symbol, unknown> {

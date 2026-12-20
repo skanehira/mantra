@@ -3,9 +3,9 @@ import { backupFileName } from "./backup-paths";
 
 export const restoreBackupIdSchema = z.string().refine((id) => backupFileName(id) !== undefined);
 export const restoreIdSchema = z.uuid();
-export const restoreGenerationHeader = "X-Sukuna-Restore-Generation";
-export const restoreRequestHeader = "X-Sukuna-Restore-Request";
-export const restoreGenerationCheckHeader = "If-Sukuna-Restore-Generation";
+export const restoreGenerationHeader = "X-Mantra-Restore-Generation";
+export const restoreRequestHeader = "X-Mantra-Restore-Request";
+export const restoreGenerationCheckHeader = "If-Mantra-Restore-Generation";
 export const initialRestoreGeneration = "initial";
 export const restoreGenerationSchema = z.object({
   id: restoreIdSchema,

@@ -326,7 +326,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
     ]);
     expect(target.sessionId).not.toBe(f.runner.runtime.store.get(designId)!.sessionId);
     const implOpened = f.agent.opened.find((opened) => opened.cwd === target.cwd)!;
-    expect(implOpened.appendSystemPrompt).toContain("mcp__sukuna__complete_design");
+    expect(implOpened.appendSystemPrompt).toContain("mcp__mantra__complete_design");
     expect(implOpened.appTools.map((entry) => entry.name)).toContain("complete_design");
     expect(f.agent.sent.map((entry) => entry.text)).toContain(instruction);
     expect(f.runner.runtime.store.draft(targetId)).toBeNull();
@@ -812,7 +812,7 @@ describe("設計の完了を受け付けない場合", () => {
         type: "tool_use",
         payload: {
           tool_use_id: "plan-1",
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           input: { ops: [] },
           parent_tool_use_id: null,
         },
@@ -831,7 +831,7 @@ describe("設計の完了を受け付けない場合", () => {
         type: "tool_use",
         payload: {
           tool_use_id: "stage-1",
-          name: "mcp__sukuna__report_conversation_stage",
+          name: "mcp__mantra__report_conversation_stage",
           input: { stage: "design" },
           parent_tool_use_id: null,
         },

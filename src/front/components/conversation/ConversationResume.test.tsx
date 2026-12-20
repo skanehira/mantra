@@ -143,7 +143,7 @@ it("CLI の引き継ぎをボタンで始めると、完了前も Tab と Esc �
     if (path.endsWith("/other/open")) return pending;
     throw new Error("Unexpected route " + path);
   });
-  const open = await dialog.findByRole("button", { name: "Sukuna で開く" });
+  const open = await dialog.findByRole("button", { name: "Mantra で開く" });
   expect(open).toBeEnabled();
   open.focus();
 
@@ -212,7 +212,7 @@ it("作業場所の読み取りをやり直す間も、作業場所のモーダ�
     throw new Error("Unexpected route " + path);
   });
   await act(async () => fireEvent.change(search, { target: { value: "ほか" } }));
-  const open = await dialog.findByRole("button", { name: "Sukuna で開く" });
+  const open = await dialog.findByRole("button", { name: "Mantra で開く" });
   expect(open).toBeEnabled();
   await act(async () => fireEvent.click(open));
   const workspace = within(await screen.findByRole("dialog", { name: "作業場所を選ぶ" }));
@@ -227,7 +227,7 @@ it("作業場所の読み取りをやり直す間も、作業場所のモーダ�
   const restored = within(screen.getByRole("dialog", { name: "会話を探す" })).getByRole("combobox");
   expect(restored).toHaveFocus();
   expect(restored).toHaveValue("ほか");
-  expect(screen.getByRole("button", { name: "Sukuna で開く" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Mantra で開く" })).toBeEnabled();
 });
 
 it("成否不明の再試行で作業場所を選ばず戻ると、明示的な再試行だけを復元する", async () => {
@@ -262,7 +262,7 @@ it("成否不明の再試行で作業場所を選ばず戻ると、明示的な�
     throw new Error("Unexpected route " + path);
   });
   await act(async () =>
-    fireEvent.click(await dialog.findByRole("button", { name: "Sukuna で開く" })),
+    fireEvent.click(await dialog.findByRole("button", { name: "Mantra で開く" })),
   );
   await act(async () => fireEvent.click(dialog.getByRole("button", { name: "もう一度分岐する" })));
   const workspace = within(await screen.findByRole("dialog", { name: "作業場所を選ぶ" }));

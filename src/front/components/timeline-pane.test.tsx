@@ -166,7 +166,7 @@ it("同じ親の下に後から足した手順も含めて 5 件を並べ、2 �
         seq: index * 2 + 1,
         type: "tool_use",
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: String(index),
           input: { ops },
         },

@@ -62,11 +62,11 @@ type Snapshot = {
 export type HistoryEntry = {
   workspaceId?: string;
   revision?: number;
-  sukunaDepth?: number;
-  sukunaEntry?: string;
+  mantraDepth?: number;
+  mantraEntry?: string;
 };
-const selectionKey = "sukuna:workspace";
-const choicesShownKey = "sukuna:workspace:choices-shown";
+const selectionKey = "mantra:workspace";
+const choicesShownKey = "mantra:workspace:choices-shown";
 const membershipSchema = z.object({
   projectIds: z.array(z.string()),
   revision: z.number().int().nonnegative(),
@@ -142,7 +142,7 @@ export function createWorkspaceStore({
   const memberships = new Map<string, { projectIds: string[]; revision: number }>();
   function rememberMembers(spaces: Workspace[]) {
     for (const space of spaces) {
-      const key = "sukuna:members:" + space.id;
+      const key = "mantra:members:" + space.id;
       let previous = memberships.get(space.id);
       if (!previous) {
         const raw = storage.getItem(key);
@@ -342,7 +342,7 @@ export function createWorkspaceStore({
           url,
           reset,
           ...(revision ? { revision } : {}),
-          ...(history.sukunaDepth !== undefined ? { history } : {}),
+          ...(history.mantraDepth !== undefined ? { history } : {}),
           ...(permitted && target.navigation?.push ? { pushHistory: true } : {}),
           ...(moved && saved?.note ? { note: { projectId: saved.project, text: saved.note } } : {}),
           ...(resuming && permitted && target.id === space.id ? { sameScreen: true } : {}),

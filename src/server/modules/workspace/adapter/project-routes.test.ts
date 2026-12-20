@@ -1496,7 +1496,7 @@ it.each(["登録", "移動"])(
     };
     const openTab = async () => {
       const screens: (WorkspaceDisplay | null)[] = [];
-      const storage = new Map([["sukuna:workspace", initialId]]);
+      const storage = new Map([["mantra:workspace", initialId]]);
       const tab = createWorkspaceStore({
         api: createWorkspaceApi(request),
         storage: {
@@ -1637,7 +1637,7 @@ it.each(["配信が先", "応答が先", "応答断"])(
       );
     });
     async function openTab() {
-      const storage = new Map([["sukuna:workspace", secondId]]);
+      const storage = new Map([["mantra:workspace", secondId]]);
       const screens: (WorkspaceDisplay | null)[] = [];
       const tab = createWorkspaceStore({
         api,
@@ -1653,7 +1653,7 @@ it.each(["配信が先", "応答が先", "応答断"])(
       return {
         tab,
         screen: () => screens.at(-1),
-        selection: () => storage.get("sukuna:workspace"),
+        selection: () => storage.get("mantra:workspace"),
       };
     }
     const first = await openTab();

@@ -171,7 +171,7 @@ it.each([
 ])(
   "プロジェクトの画面で選んだ worktree を消すと status $status のとき、エラーを出して印 $expected.mark とタブの選んだ worktree を決める",
   async ({ status, message, expected }) => {
-    window.sessionStorage.setItem("sukuna:worktree:p", "w");
+    window.sessionStorage.setItem("mantra:worktree:p", "w");
     const { controller, api, selection, select } = await mount("project", [main, next], "w");
     api.remove.mockRejectedValueOnce(new ConversationApiError(status, "error", message));
     await select("w");
@@ -196,7 +196,7 @@ it.each([
 );
 
 it("プロジェクトの画面で選んでいない worktree を消すと、タブの選んだ worktree と印をそのままにする", async () => {
-  window.sessionStorage.setItem("sukuna:worktree:p", "w");
+  window.sessionStorage.setItem("mantra:worktree:p", "w");
   const { controller, api, selection, select } = await mount("project", [main, next, other], "w");
   api.remove.mockResolvedValueOnce({
     removedBranch: false,
@@ -246,7 +246,7 @@ it("（US-065）アプリが作ったブランチを残して worktree を消す
 });
 
 it("会話の画面から開いた一覧でタブの選んだ worktree を消すと、タブの選んだ worktree を解除する", async () => {
-  window.sessionStorage.setItem("sukuna:worktree:p", "w");
+  window.sessionStorage.setItem("mantra:worktree:p", "w");
   const { controller, api, selection, select } = await mount("conversation");
   api.remove.mockResolvedValueOnce({
     removedBranch: false,
@@ -333,7 +333,7 @@ it("一覧の更新に失敗しても、確定した切り替え先に印を移�
 });
 
 it("プロジェクトの画面から開き、選んだ worktree が取り直した一覧に無いと、main に印を付けてタブの選んだ worktree も解除する", async () => {
-  window.sessionStorage.setItem("sukuna:worktree:p", "gone");
+  window.sessionStorage.setItem("mantra:worktree:p", "gone");
   const { controller, selection } = await mount("project", [main, next], "gone");
 
   expect({
@@ -348,7 +348,7 @@ it.each([
 ])(
   "プロジェクトの画面で一覧を取り直す間に別の worktree を選ぶと、取り終えた一覧にその worktree が無いときだけ解除する (印 $expected.mark)",
   async ({ refetched, expected }) => {
-    window.sessionStorage.setItem("sukuna:worktree:p", "w");
+    window.sessionStorage.setItem("mantra:worktree:p", "w");
     const { controller, api, selection, select } = await mount("project", [main, next, other], "w");
     let finish = (_items: WorktreeItem[]) => {};
     api.list.mockImplementationOnce(

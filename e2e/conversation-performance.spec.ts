@@ -10,7 +10,7 @@ import { databasePath } from "./database-path";
 const title = "長い会話のキー応答";
 const test = base.extend<{ workload: { ids: string[]; counts: () => number[] } }>({
   workload: async ({ request }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータの置き場所がありません");
     const project = randomUUID();
     const ids = Array.from({ length: 12 }, () => ulid());

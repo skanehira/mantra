@@ -9,7 +9,7 @@ import { databasePath } from "./database-path";
 
 const test = base.extend<{ worktreeProject: string; terminalConversation: string }>({
   terminalConversation: async ({ browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
     const cwd = realpathSync(mkdtempSync(join(home, `terminal-normal-${browserName}-`)));
     const id = ulid();
@@ -41,7 +41,7 @@ const test = base.extend<{ worktreeProject: string; terminalConversation: string
     }
   },
   worktreeProject: async ({ browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
     const cwd = realpathSync(mkdtempSync(join(home, `terminal-project-${browserName}-`)));
     const id = basename(cwd);
@@ -204,7 +204,7 @@ test("ターミナルを開いたまま一覧へ移り、左のツリーのタ�
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   await expect(terminal).toBeHidden();
-  const tree = page.getByRole("region", { name: "sukuna", exact: true });
+  const tree = page.getByRole("region", { name: "mantra", exact: true });
   const row = tree.getByRole("button", { name: "ターミナル main" });
   await page.keyboard.press("Control+w");
   await page.keyboard.press("h");

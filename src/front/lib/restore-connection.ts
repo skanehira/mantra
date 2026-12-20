@@ -7,7 +7,7 @@ import {
 import { isReadOnlyHttpMethod } from "../../shared/api";
 import { forgetStoredOpenings } from "./recap/read-tracking";
 
-const generationKey = "sukuna:restore:generation";
+const generationKey = "mantra:restore:generation";
 
 export function createRestoreConnection({
   fetcher,

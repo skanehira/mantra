@@ -1426,7 +1426,7 @@ describe("ウィンドウの表示", () => {
   it("右のウィンドウの境目をダブルクリックすると、覚えた幅が 23rem に戻る", () => {
     const values = new Map([
       [
-        "sukuna:positions:v1",
+        "mantra:positions:v1",
         JSON.stringify({
           positions: [],
           right: { current: null, stack: [] },
@@ -2006,7 +2006,7 @@ it("左のツリーでプロジェクトを開き、別の行へ移動してか�
   try {
     await act(async () => {});
     expect(screen.getByRole("region", { name: "一覧" })).toBeVisible();
-    const tree = screen.getByRole("region", { name: "sukuna" });
+    const tree = screen.getByRole("region", { name: "mantra" });
     const project = (await within(tree).findByText("shop-api", { exact: true })).closest("button")!;
     const key = async (value: string, ctrlKey = false) => {
       await act(async () => fireEvent.keyDown(document.activeElement!, { key: value, ctrlKey }));
@@ -2099,7 +2099,7 @@ it("（US-068）左のツリーのターミナルの行で Enter を押してタ
   );
   try {
     await act(async () => {});
-    const tree = screen.getByRole("region", { name: "sukuna" });
+    const tree = screen.getByRole("region", { name: "mantra" });
     fireEvent.click(await within(tree).findByRole("button", { name: /を開閉$/ }));
     const terminal = within(tree).getByRole("button", { name: "ターミナル main" });
     act(() => terminal.focus());
@@ -2282,7 +2282,7 @@ describe("左のツリーの開閉", () => {
   };
   const memory = (saved?: object) => {
     const values = new Map<string, string>(
-      saved ? [["sukuna:positions:v1", JSON.stringify(saved)]] : [],
+      saved ? [["mantra:positions:v1", JSON.stringify(saved)]] : [],
     );
     return {
       getItem: (name: string) => values.get(name) ?? null,

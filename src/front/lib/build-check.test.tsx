@@ -8,7 +8,7 @@ function setup() {
   const show = vi.fn<() => void>();
   const restore = createRestoreConnection({
     fetcher,
-    origin: "https://sukuna.test",
+    origin: "https://mantra.test",
     storage: window.sessionStorage,
     reload,
   });
@@ -86,8 +86,8 @@ it("データベースが入れ替わった応答では再読込だけを行い�
   try {
     await connect("loaded");
     await connect("new", {
-      "x-sukuna-restore-generation": "replacement",
-      "x-sukuna-restore-request": "request",
+      "x-mantra-restore-generation": "replacement",
+      "x-mantra-restore-request": "request",
     });
     expect({
       requested: fetcher.mock.calls.length,

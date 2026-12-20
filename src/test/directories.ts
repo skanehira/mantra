@@ -30,7 +30,7 @@ export function testEnvironment(
 ): Environment {
   const environment = readEnvironment(
     "runner",
-    { SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"), ...env },
+    { MANTRA_RUNNER_SOCKET: join(home, "runner.sock"), ...env },
     home,
     () => true,
   )._unsafeUnwrap();

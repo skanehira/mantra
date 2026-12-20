@@ -132,7 +132,7 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
   await page.keyboard.press("Control+w");
   await page.keyboard.press("h");
   await expect(
-    page.getByRole("region", { name: "sukuna" }).getByRole("button", { name: "一覧" }),
+    page.getByRole("region", { name: "mantra" }).getByRole("button", { name: "一覧" }),
   ).toBeFocused();
   await capture(page, "左のツリーの一覧ボタンへ移動");
   await page.keyboard.press("Control+w");

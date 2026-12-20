@@ -26,7 +26,7 @@ export async function workspaceTab(initial: "work" | "personal" | "other") {
   const request = vi.fn(requestApi);
   const api = createWorkspaceApi(request);
   const list = vi.fn(() => api.list());
-  const storage = new Map([["sukuna:workspace", f[initial]]]);
+  const storage = new Map([["mantra:workspace", f[initial]]]);
   const screens: (WorkspaceDisplay | null)[] = [];
   const store = createWorkspaceStore({
     api: { ...api, list },
@@ -45,7 +45,7 @@ export async function workspaceTab(initial: "work" | "personal" | "other") {
     store,
     list,
     screens,
-    selection: () => storage.get("sukuna:workspace"),
+    selection: () => storage.get("mantra:workspace"),
     deliver(this: void, tab = store) {
       const message = messages.shift();
       if (!message) throw new Error("所属変更の配信がありません");

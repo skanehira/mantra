@@ -2,19 +2,19 @@
 set -euo pipefail
 
 PORT="$1"
-E2E_HOME="${SUKUNA_E2E_HOME:-}"
-cleanup_home="${SUKUNA_E2E_CREATED_HOME:-}"
+E2E_HOME="${MANTRA_E2E_HOME:-}"
+cleanup_home="${MANTRA_E2E_CREATED_HOME:-}"
 if [[ -z "$E2E_HOME" ]]; then
   E2E_HOME="$(mktemp -d)"
   cleanup_home="$E2E_HOME"
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-SUKUNA_RUNNER_SOCKET="$E2E_HOME/runner.sock"
-SUKUNA_AGENT="fake"
-SUKUNA_AGENT_SCRIPT="$E2E_HOME/agent.json"
-SUKUNA_GH="$E2E_HOME/gh.json"
+MANTRA_RUNNER_SOCKET="$E2E_HOME/runner.sock"
+MANTRA_AGENT="fake"
+MANTRA_AGENT_SCRIPT="$E2E_HOME/agent.json"
+MANTRA_GH="$E2E_HOME/gh.json"
 CLAUDE_CONFIG_DIR="$E2E_HOME/claude-config"
-if [[ "${SUKUNA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
+if [[ "${MANTRA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
   [[ -x /bin/zsh ]] || { echo "/bin/zsh がありません" >&2; exit 1; }
   export ZDOTDIR="$E2E_HOME"
   SHELL="$E2E_HOME/zsh"
@@ -60,9 +60,9 @@ cp docs/improvement-criteria.md "$APP_REPO/docs/improvement-criteria.md"
 git -C "$APP_REPO" init -q -b main
 git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false add .
 git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false commit -qm base
-SUKUNA_APP_REPOSITORY="$APP_REPO"
-export XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR SUKUNA_RUNNER_SOCKET
-export SUKUNA_AGENT SUKUNA_AGENT_SCRIPT SUKUNA_GH CLAUDE_CONFIG_DIR SUKUNA_APP_REPOSITORY
+MANTRA_APP_REPOSITORY="$APP_REPO"
+export XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR MANTRA_RUNNER_SOCKET
+export MANTRA_AGENT MANTRA_AGENT_SCRIPT MANTRA_GH CLAUDE_CONFIG_DIR MANTRA_APP_REPOSITORY
 
 runner_pid=""
 cleanup() {
@@ -82,6 +82,6 @@ node e2e/seed-pr-review.mjs "$E2E_HOME" "$PWD/e2e/agent-scripts/conversation.jso
 runner_node="$(vp exec node -p 'process.execPath')"
 "$runner_node" src/runner/dev.mjs &
 runner_pid=$!
-node e2e/seed-project.mjs "$E2E_HOME" "$SUKUNA_RUNNER_SOCKET"
+node e2e/seed-project.mjs "$E2E_HOME" "$MANTRA_RUNNER_SOCKET"
 node e2e/seed-work-monitor.mjs "$E2E_HOME"
 vp dev --port "$PORT" --strictPort

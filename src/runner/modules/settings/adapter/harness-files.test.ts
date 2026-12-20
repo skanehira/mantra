@@ -8,7 +8,7 @@ let root: string;
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it("init のプラグインのパスと渡した版のパスは、シンボリックリンクをたどった実体のパスで比べる", () => {
-  root = mkdtempSync(join(tmpdir(), "sukuna-real-path-"));
+  root = mkdtempSync(join(tmpdir(), "mantra-real-path-"));
   const version = join(root, "versions", "abc");
   const other = join(root, "versions", "def");
   mkdirSync(version, { recursive: true });

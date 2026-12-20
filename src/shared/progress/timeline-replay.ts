@@ -9,7 +9,7 @@ import {
 import { TaskTree, type Task } from "./timeline-tree";
 import type { TaskCategory } from "../stats/categories";
 
-export const timelineWriteTool = "mcp__sukuna__timeline_tasks";
+export const timelineWriteTool = "mcp__mantra__timeline_tasks";
 const legacyNames = new Set(["mcp__timeline__timeline_tasks", "timeline_tasks"]);
 
 export function isTimelineWrite(name: unknown): boolean {

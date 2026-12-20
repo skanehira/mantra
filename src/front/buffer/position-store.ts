@@ -72,7 +72,7 @@ export class PositionStore {
     timers?: TimerPort,
     workspace?: { id: string; reset: boolean; revision?: number },
   ) {
-    this.key = workspace ? "sukuna:positions:v1:" + workspace.id : "sukuna:positions:v1";
+    this.key = workspace ? "mantra:positions:v1:" + workspace.id : "mantra:positions:v1";
     this.expansionKey = this.key + ":expansion";
     if (workspace?.revision) this.key += ":" + workspace.revision;
     try {
@@ -90,7 +90,7 @@ export class PositionStore {
         if (result.success) this.data = result.data;
       }
       if (workspace) {
-        this.data.treeOpen = storage?.getItem("sukuna:tree-open") !== "false";
+        this.data.treeOpen = storage?.getItem("mantra:tree-open") !== "false";
         if (workspace.reset) {
           this.data.right = { current: null, stack: [] };
           this.data.active = "main";
@@ -201,8 +201,8 @@ export class PositionStore {
         this.storage?.setItem(this.expansionKey, JSON.stringify(this.treeExpansion));
         this.expansionChanged = false;
       }
-      if (this.key !== "sukuna:positions:v1")
-        this.storage?.setItem("sukuna:tree-open", String(this.data.treeOpen));
+      if (this.key !== "mantra:positions:v1")
+        this.storage?.setItem("mantra:tree-open", String(this.data.treeOpen));
     } catch {
       return;
     }

@@ -21,7 +21,7 @@ export function withReadSnapshot<T>(
 
 export function openDatabase(directories: Directories): OpenedDatabase {
   mkdirSync(directories.data, { recursive: true });
-  const sqlite = new Database(join(directories.data, "sukuna.db"));
+  const sqlite = new Database(join(directories.data, "mantra.db"));
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("foreign_keys = ON");

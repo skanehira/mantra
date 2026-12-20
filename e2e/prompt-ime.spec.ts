@@ -8,7 +8,7 @@ import { startInProjectDirectory } from "./start-conversation";
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 test.beforeAll(() => {
-  const configured = process.env.SUKUNA_ANTHY_DIC;
+  const configured = process.env.MANTRA_ANTHY_DIC;
   const candidates = configured
     ? [configured]
     : [
@@ -20,7 +20,7 @@ test.beforeAll(() => {
       ];
   if (!candidates.some((path) => existsSync(path)))
     throw new Error(
-      "anthy-unicode の辞書が見つかりません。SUKUNA_ANTHY_DIC に anthy.dic のパスを指定してから流してください",
+      "anthy-unicode の辞書が見つかりません。MANTRA_ANTHY_DIC に anthy.dic のパスを指定してから流してください",
     );
 });
 

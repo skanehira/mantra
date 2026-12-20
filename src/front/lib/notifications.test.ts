@@ -88,7 +88,7 @@ it("ボードを開いていなくてもツリーの取得だけでタブの未�
   try {
     await store.reload();
 
-    expect(titles).toEqual(["(1) sukuna"]);
+    expect(titles).toEqual(["(1) mantra"]);
     expect(inbox).not.toHaveBeenCalled();
   } finally {
     store.dispose();
@@ -125,14 +125,14 @@ it("未読の判断待ちと指示待ちだけをタイトルに数え、更新�
   });
   try {
     await app.reload();
-    expect({ reads, titles }).toEqual({ reads: 1, titles: ["(2) sukuna"] });
+    expect({ reads, titles }).toEqual({ reads: 1, titles: ["(2) mantra"] });
     snapshot = data([row("decision", false)]);
     app.receive({ topic: "inbox", seq: 1, type: "changed", payload: {} });
     app.receive({ topic: "inbox", seq: 2, type: "changed", payload: {} });
     await vi.advanceTimersByTimeAsync(999);
-    expect({ reads, titles }).toEqual({ reads: 1, titles: ["(2) sukuna"] });
+    expect({ reads, titles }).toEqual({ reads: 1, titles: ["(2) mantra"] });
     await vi.advanceTimersByTimeAsync(1);
-    expect({ reads, titles }).toEqual({ reads: 2, titles: ["(2) sukuna", "sukuna"] });
+    expect({ reads, titles }).toEqual({ reads: 2, titles: ["(2) mantra", "mantra"] });
   } finally {
     app.dispose();
     vi.useRealTimers();
@@ -160,7 +160,7 @@ it.each(["reload", "changed"] as const)(
       await vi.advanceTimersByTimeAsync(999);
       expect({ reads, titles }).toEqual({ reads: 1, titles: [] });
       await vi.advanceTimersByTimeAsync(1);
-      expect({ reads, titles }).toEqual({ reads: 2, titles: ["(1) sukuna"] });
+      expect({ reads, titles }).toEqual({ reads: 2, titles: ["(1) mantra"] });
     } finally {
       app.dispose();
       vi.useRealTimers();
@@ -192,7 +192,7 @@ it.each([
       expect({ reads, titles }).toEqual({ reads: attempts, titles: [] });
       intermittent = false;
       await app.reload();
-      expect({ reads, titles }).toEqual({ reads: attempts + 1, titles: ["(1) sukuna"] });
+      expect({ reads, titles }).toEqual({ reads: attempts + 1, titles: ["(1) mantra"] });
     } finally {
       app.dispose();
       vi.useRealTimers();
@@ -232,28 +232,28 @@ it("背景の未読件数と表示中のツリーが同じGETを使い、画面�
     await app.store.projects.load();
     expect(projects).toHaveBeenCalledTimes(1);
     expect(app.store.projects.snapshot().data).toEqual(rows);
-    expect(titles).toEqual(["(1) sukuna"]);
+    expect(titles).toEqual(["(1) mantra"]);
 
     rows = data([row("decision", true), row("instruction", true)]);
     app.receive({ topic: "inbox", seq: 1, type: "changed", payload: {} });
     await vi.advanceTimersByTimeAsync(1000);
     expect(projects).toHaveBeenCalledTimes(2);
     expect(app.store.projects.snapshot().data).toEqual(rows);
-    expect(titles).toEqual(["(1) sukuna", "(2) sukuna"]);
+    expect(titles).toEqual(["(1) mantra", "(2) mantra"]);
     unsubscribe();
 
     rows = data([]);
     app.receive({ topic: "inbox", seq: 2, type: "changed", payload: {} });
     await vi.advanceTimersByTimeAsync(1000);
     expect(projects).toHaveBeenCalledTimes(3);
-    expect(titles.at(-1)).toBe("sukuna");
+    expect(titles.at(-1)).toBe("mantra");
 
     rows = data([row("instruction", true)]);
     const unsubscribeAgain = app.store.projects.subscribe(() => {});
     await app.store.projects.load();
     expect(projects).toHaveBeenCalledTimes(4);
     expect(app.store.projects.snapshot().data).toEqual(rows);
-    expect(titles.at(-1)).toBe("(1) sukuna");
+    expect(titles.at(-1)).toBe("(1) mantra");
     unsubscribeAgain();
   } finally {
     app.dispose();
@@ -279,10 +279,10 @@ it("接続前の取得を待ったあとの読み直しも、一時503から回�
     finishFirst(data([]));
     await reloading;
     expect(projects).toHaveBeenCalledTimes(2);
-    expect(titles).toEqual(["sukuna"]);
+    expect(titles).toEqual(["mantra"]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(projects).toHaveBeenCalledTimes(3);
-    expect(titles).toEqual(["sukuna", "(1) sukuna"]);
+    expect(titles).toEqual(["mantra", "(1) mantra"]);
     unsubscribe();
   } finally {
     app.dispose();
@@ -337,7 +337,7 @@ it("（US-034）通知を消しても、一覧の要対応のカードとタブ�
       titles,
       board: app.store.inbox.snapshot() === before,
       notifications: center.snapshot().items,
-    }).toEqual({ reads: 1, titles: ["(1) sukuna"], board: true, notifications: [] });
+    }).toEqual({ reads: 1, titles: ["(1) mantra"], board: true, notifications: [] });
   } finally {
     app.dispose();
   }

@@ -10,46 +10,46 @@ describe("起動の環境変数", () => {
   it.each([
     [
       "runner",
-      { NODE_ENV: "production", SUKUNA_AGENT: "fake" },
-      "本番では SUKUNA_AGENT を指定できません。",
+      { NODE_ENV: "production", MANTRA_AGENT: "fake" },
+      "本番では MANTRA_AGENT を指定できません。",
     ],
     [
       "runner",
-      { NODE_ENV: "production", SUKUNA_AGENT_SCRIPT: "/script" },
-      "本番では SUKUNA_AGENT_SCRIPT を指定できません。",
+      { NODE_ENV: "production", MANTRA_AGENT_SCRIPT: "/script" },
+      "本番では MANTRA_AGENT_SCRIPT を指定できません。",
     ],
     [
       "runner",
-      { NODE_ENV: "production", SUKUNA_GH: "/script" },
-      "本番では SUKUNA_GH を指定できません。",
+      { NODE_ENV: "production", MANTRA_GH: "/script" },
+      "本番では MANTRA_GH を指定できません。",
     ],
     [
       "server",
-      { NODE_ENV: "production", SUKUNA_GH: "/script" },
-      "本番では SUKUNA_GH を指定できません。",
+      { NODE_ENV: "production", MANTRA_GH: "/script" },
+      "本番では MANTRA_GH を指定できません。",
     ],
     [
       "runner",
-      { SUKUNA_AGENT: "fake" },
-      "SUKUNA_AGENT=fake には読み取り可能な SUKUNA_AGENT_SCRIPT が必要です。",
+      { MANTRA_AGENT: "fake" },
+      "MANTRA_AGENT=fake には読み取り可能な MANTRA_AGENT_SCRIPT が必要です。",
     ],
     [
       "runner",
-      { SUKUNA_AGENT: "fake", SUKUNA_AGENT_SCRIPT: "/missing" },
-      "SUKUNA_AGENT=fake には読み取り可能な SUKUNA_AGENT_SCRIPT が必要です。",
+      { MANTRA_AGENT: "fake", MANTRA_AGENT_SCRIPT: "/missing" },
+      "MANTRA_AGENT=fake には読み取り可能な MANTRA_AGENT_SCRIPT が必要です。",
     ],
     ["server", { PORT: "bad" }, "PORT は 1〜65535 の整数で指定してください。"],
     ["server", { PORT: "0" }, "PORT は 1〜65535 の整数で指定してください。"],
     ["server", { PORT: "65536" }, "PORT は 1〜65535 の整数で指定してください。"],
     [
       "runner",
-      { SUKUNA_RUNNER_SOCKET: "a".repeat(104) },
-      "SUKUNA_RUNNER_SOCKET は 103 バイト以内で指定してください。",
+      { MANTRA_RUNNER_SOCKET: "a".repeat(104) },
+      "MANTRA_RUNNER_SOCKET は 103 バイト以内で指定してください。",
     ],
     [
       "server",
-      { SUKUNA_RUNNER_SOCKET: "あ".repeat(35) },
-      "SUKUNA_RUNNER_SOCKET は 103 バイト以内で指定してください。",
+      { MANTRA_RUNNER_SOCKET: "あ".repeat(35) },
+      "MANTRA_RUNNER_SOCKET は 103 バイト以内で指定してください。",
     ],
   ] as const)("%s が不正な設定 %j で起動すると理由を返す", (role, env, message) => {
     expect(readEnvironment(role, env, "/home/test", () => false)._unsafeUnwrapErr()).toEqual({
@@ -68,19 +68,19 @@ describe("起動の環境変数", () => {
       readEnvironment(
         "runner",
         {
-          SUKUNA_AGENT: "fake",
-          SUKUNA_AGENT_SCRIPT: "/script",
-          SUKUNA_RUNNER_SOCKET: "a".repeat(103),
-          SUKUNA_ANTHY_DIC: "/dic/anthy.dic",
+          MANTRA_AGENT: "fake",
+          MANTRA_AGENT_SCRIPT: "/script",
+          MANTRA_RUNNER_SOCKET: "a".repeat(103),
+          MANTRA_ANTHY_DIC: "/dic/anthy.dic",
         },
         "/home/test",
         () => true,
       )._unsafeUnwrap(),
     ).toEqual({
       directories: {
-        data: "/home/test/.local/share/sukuna",
-        state: "/home/test/.local/state/sukuna",
-        runtime: "/home/test/.local/state/sukuna",
+        data: "/home/test/.local/share/mantra",
+        state: "/home/test/.local/state/mantra",
+        runtime: "/home/test/.local/state/mantra",
       },
       socket: "a".repeat(103),
       port: 4580,
@@ -101,11 +101,11 @@ describe("起動の環境変数", () => {
       )._unsafeUnwrap(),
     ).toEqual({
       directories: {
-        data: "/home/test/.local/share/sukuna",
-        state: "/home/test/.local/state/sukuna",
-        runtime: "/home/test/.local/state/sukuna",
+        data: "/home/test/.local/share/mantra",
+        state: "/home/test/.local/state/mantra",
+        runtime: "/home/test/.local/state/mantra",
       },
-      socket: "/home/test/.local/state/sukuna/runner.sock",
+      socket: "/home/test/.local/state/mantra/runner.sock",
       port: 5180,
       agent: "real",
       agentScript: null,
@@ -133,9 +133,9 @@ describe("起動の環境変数", () => {
 
 describe("データの置き場所", () => {
   const defaults = {
-    data: "/home/test/.local/share/sukuna",
-    state: "/home/test/.local/state/sukuna",
-    runtime: "/home/test/.local/state/sukuna",
+    data: "/home/test/.local/share/mantra",
+    state: "/home/test/.local/state/mantra",
+    runtime: "/home/test/.local/state/mantra",
   };
 
   it.each([
@@ -145,7 +145,7 @@ describe("データの置き場所", () => {
     [
       "絶対パス",
       "/xdg",
-      { data: "/xdg/data/sukuna", state: "/xdg/state/sukuna", runtime: "/xdg/runtime/sukuna" },
+      { data: "/xdg/data/mantra", state: "/xdg/state/mantra", runtime: "/xdg/runtime/mantra" },
     ],
   ] as const)("XDG の環境変数が%sとき、3 つのディレクトリを決める", (_, base, expected) => {
     const env =
@@ -166,9 +166,9 @@ describe("データの置き場所", () => {
         "/home/test",
       ),
     ).toEqual({
-      data: "/xdg/data/sukuna",
-      state: "/xdg/state/sukuna",
-      runtime: "/xdg/state/sukuna",
+      data: "/xdg/data/mantra",
+      state: "/xdg/state/mantra",
+      runtime: "/xdg/state/mantra",
     });
   });
 
@@ -180,7 +180,7 @@ describe("データの置き場所", () => {
         "/home/test",
         () => false,
       )._unsafeUnwrap().socket,
-    ).toBe("/run/user/sukuna/runner.sock");
+    ).toBe("/run/user/mantra/runner.sock");
   });
 });
 

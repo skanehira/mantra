@@ -24,7 +24,7 @@ const w1 = "01J00000000000000000000001";
 const w2 = "01J00000000000000000000002";
 const w3 = "01J00000000000000000000003";
 const missingWorkspace = "01J00000000000000000000009";
-const planTool = "mcp__sukuna__timeline_tasks";
+const planTool = "mcp__mantra__timeline_tasks";
 let home: string;
 let database: OpenedDatabase;
 

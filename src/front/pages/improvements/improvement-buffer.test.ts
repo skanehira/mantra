@@ -68,7 +68,7 @@ function improvement(extra: Partial<Improvement> = {}): Improvement {
     repository: "owner/harness",
     repositoryPath: "/repo",
     defaultBranch: "main",
-    branch: "sukuna/improve-imp1",
+    branch: "mantra/improve-imp1",
     baseCommit: "a",
     headCommit: "b",
     state: "open",

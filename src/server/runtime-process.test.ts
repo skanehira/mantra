@@ -20,16 +20,16 @@ function startProcess(home: string, role: "runner" | "server") {
     loader +
     (role === "runner"
       ? `await loader.ssrLoadModule('/src/runner/main.ts');`
-      : `const {initializeRuntime,attachUpgradeHandler,getRunnerLink}=await loader.ssrLoadModule('/src/server/runtime.ts');const result=await initializeRuntime({},{socket:process.env.SUKUNA_RUNNER_SOCKET});if(result.isErr())throw Error(result.error.message);const {serve}=await import('@hono/node-server');const {Hono}=await import('hono');const app=new Hono();app.post('/operate',async c=>getRunnerLink().forward('POST','/conversations/'+(await c.req.json()).id+'/stop'));const server=serve({fetch:app.fetch,port:0,hostname:'127.0.0.1'},info=>console.log(JSON.stringify({ready:info.port})));attachUpgradeHandler(server);`);
+      : `const {initializeRuntime,attachUpgradeHandler,getRunnerLink}=await loader.ssrLoadModule('/src/server/runtime.ts');const result=await initializeRuntime({},{socket:process.env.MANTRA_RUNNER_SOCKET});if(result.isErr())throw Error(result.error.message);const {serve}=await import('@hono/node-server');const {Hono}=await import('hono');const app=new Hono();app.post('/operate',async c=>getRunnerLink().forward('POST','/conversations/'+(await c.req.json()).id+'/stop'));const server=serve({fetch:app.fetch,port:0,hostname:'127.0.0.1'},info=>console.log(JSON.stringify({ready:info.port})));attachUpgradeHandler(server);`);
   const child = spawn(process.execPath, ["--input-type=module", "-e", code], {
     cwd: root,
     env: {
       ...process.env,
       NODE_ENV: "development",
       ...xdgVariablesIn(home),
-      SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
-      SUKUNA_AGENT: "fake",
-      SUKUNA_AGENT_SCRIPT: join(home, "agent.json"),
+      MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
+      MANTRA_AGENT: "fake",
+      MANTRA_AGENT_SCRIPT: join(home, "agent.json"),
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -140,7 +140,7 @@ it("別プロセスのIPCから購読へ配信し、両プロセスの片方だ�
         type: "tool_use",
         createdAt: 10,
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: "plan",
           parent_tool_use_id: null,
           input: { ops: plan },

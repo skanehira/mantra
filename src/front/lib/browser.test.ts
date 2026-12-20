@@ -130,7 +130,7 @@ it("表示先の違う履歴を戻しても対象を開かず、ツリーの開�
     other.controller.right.current,
     other.controller.snapshot().treeOpen,
   ]).toEqual([[], null, false]);
-  window.history.replaceState({ workspaceId: "b", sukunaDepth: 1 }, "", "/search?q=other");
+  window.history.replaceState({ workspaceId: "b", mantraDepth: 1 }, "", "/search?q=other");
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect([open.mock.calls.at(-1), window.location.href.endsWith("/")]).toEqual([
     [{ kind: "home" }],
@@ -166,9 +166,9 @@ it.each([
     const back = current.controller.options.back?.();
     await popped;
     expect([opened, back, navigate.mock.calls.at(-1)?.slice(0, 1), open.mock.calls.at(-1)]).toEqual(
-      [["/conversations/c", { sukunaDepth: 1, workspaceId: "b" }], true, ["/"], [{ kind: "home" }]],
+      [["/conversations/c", { mantraDepth: 1, workspaceId: "b" }], true, ["/"], [{ kind: "home" }]],
     );
-    expect(navigate.mock.calls.at(-1)?.[2]).toEqual({ sukunaDepth: 0, workspaceId: "b" });
+    expect(navigate.mock.calls.at(-1)?.[2]).toEqual({ mantraDepth: 0, workspaceId: "b" });
     current.dispose();
     window.history.replaceState(null, "", "/");
   },
@@ -198,7 +198,7 @@ it("所属からプロジェクトが外れると検索・ジャンプ履歴を�
 
 it("初回の確認中に別の所属の履歴に戻ったら、最新の URL を確かめて一覧に戻す", async () => {
   window.sessionStorage.clear();
-  window.history.replaceState({ workspaceId: "A", sukunaDepth: 1 }, "", "/");
+  window.history.replaceState({ workspaceId: "A", mantraDepth: 1 }, "", "/");
   const spaces = [
     { id: "A", name: "仕事", projectIds: [] },
     { id: "B", name: "個人", projectIds: [] },
@@ -209,7 +209,7 @@ it("初回の確認中に別の所属の履歴に戻ったら、最新の URL �
   });
   const list = vi.fn(async () => spaces).mockReturnValueOnce(pending);
   const display = vi.fn();
-  window.sessionStorage.setItem("sukuna:workspace", "A");
+  window.sessionStorage.setItem("mantra:workspace", "A");
   const workspace = createWorkspaceStore({
     storage: window.sessionStorage,
     display,
@@ -223,7 +223,7 @@ it("初回の確認中に別の所属の履歴に戻ったら、最新の URL �
   const history = watchWorkspaceHistory(window, workspace, () => true);
   try {
     const first = history.open();
-    window.history.replaceState({ workspaceId: "B", sukunaDepth: 0 }, "", "/search?q=secret");
+    window.history.replaceState({ workspaceId: "B", mantraDepth: 0 }, "", "/search?q=secret");
     window.dispatchEvent(new PopStateEvent("popstate"));
     release(spaces);
     await first;
@@ -239,7 +239,7 @@ async function workspaceTab(
   contains: (id: string, kind: string, target: string) => Promise<boolean>,
 ) {
   window.sessionStorage.clear();
-  window.sessionStorage.setItem("sukuna:workspace", "A");
+  window.sessionStorage.setItem("mantra:workspace", "A");
   window.history.replaceState(null, "", "/");
   let space = { id: "A", name: "仕事", projectIds: ["p", "q"] };
   let current: ReturnType<typeof createBrowserController> | undefined;
@@ -318,7 +318,7 @@ it("移動中に別の所属変更で確認をやり直しても、許可され�
     });
     tab.release(true);
     await moving;
-    const state = { workspaceId: "A", revision: 1, sukunaDepth: 2, sukunaEntry: "f2" };
+    const state = { workspaceId: "A", revision: 1, mantraDepth: 2, mantraEntry: "f2" };
     expect([
       tab.push.mock.calls,
       window.location.pathname,
@@ -342,7 +342,7 @@ it("置き換え中の再接続では履歴を追加せず、深さと移動先�
     expect([tab.push.mock.calls, window.location.pathname, window.history.state]).toEqual([
       [],
       "/conversations/i",
-      { workspaceId: "A", sukunaDepth: 1, sukunaEntry: "f2" },
+      { workspaceId: "A", mantraDepth: 1, mantraEntry: "f2" },
     ]);
   } finally {
     tab.close();
@@ -360,7 +360,7 @@ it("移動中の再確認で所属外と分かった対象は、古い許可が�
     expect([tab.push.mock.calls, window.location.pathname, window.history.state]).toEqual([
       [],
       "/",
-      { workspaceId: "A", sukunaDepth: 0 },
+      { workspaceId: "A", mantraDepth: 0 },
     ]);
   } finally {
     tab.close();

@@ -713,7 +713,7 @@ it.each([
       conversations: createConversationApi(fetcher),
       stockSession: vi.fn(),
     });
-    const storageKey = "sukuna:terminal:term";
+    const storageKey = "mantra:terminal:term";
     const unregister = workspace.start();
     try {
       await controller.run("terminal.open");
@@ -1095,7 +1095,7 @@ it("（US-068）プロジェクトを開いていない一覧で Space g を押�
     });
   } finally {
     unregister();
-    window.sessionStorage.removeItem("sukuna:terminal:term");
+    window.sessionStorage.removeItem("mantra:terminal:term");
   }
 });
 
@@ -1182,7 +1182,7 @@ function treeWorkspace(
 }
 
 it("（US-068）ツリーの worktree のターミナルの行から開くと、その worktree を渡して開き、移る前の画面で位置を積んでからターミナルの画面へ移る", async () => {
-  const storageKey = "sukuna:terminal:term";
+  const storageKey = "mantra:terminal:term";
   window.sessionStorage.removeItem(storageKey);
   const tree = treeWorkspace(async () => Response.json(record.opened, { status: 201 }));
   try {
@@ -1223,7 +1223,7 @@ it("ツリーの行からターミナルを開く応答を待つあいだに別�
       urlsAtJump: [],
     });
   } finally {
-    window.sessionStorage.removeItem("sukuna:terminal:term");
+    window.sessionStorage.removeItem("mantra:terminal:term");
   }
 });
 

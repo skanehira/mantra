@@ -30,13 +30,13 @@ function baseDirectory(env: Variables, name: string): string | undefined {
 export function resolveDirectories(env: Variables, userHome: string): Directories {
   const state = join(
     baseDirectory(env, "XDG_STATE_HOME") ?? join(userHome, ".local", "state"),
-    "sukuna",
+    "mantra",
   );
   const runtime = baseDirectory(env, "XDG_RUNTIME_DIR");
   return {
-    data: join(baseDirectory(env, "XDG_DATA_HOME") ?? join(userHome, ".local", "share"), "sukuna"),
+    data: join(baseDirectory(env, "XDG_DATA_HOME") ?? join(userHome, ".local", "share"), "mantra"),
     state,
-    runtime: runtime === undefined ? state : join(runtime, "sukuna"),
+    runtime: runtime === undefined ? state : join(runtime, "mantra"),
   };
 }
 
@@ -53,40 +53,40 @@ export function readEnvironment(
   const production = env.NODE_ENV === "production";
   const forbidden =
     role === "runner"
-      ? ["SUKUNA_AGENT", "SUKUNA_AGENT_SCRIPT", "SUKUNA_GH", "SUKUNA_APP_REPOSITORY"]
-      : ["SUKUNA_GH"];
+      ? ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"]
+      : ["MANTRA_GH"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
   }
   const directories = resolveDirectories(env, userHome);
-  const socket = env.SUKUNA_RUNNER_SOCKET ?? runnerSocketIn(directories);
+  const socket = env.MANTRA_RUNNER_SOCKET ?? runnerSocketIn(directories);
   if (Buffer.byteLength(socket) > 103)
-    return err({ message: "SUKUNA_RUNNER_SOCKET は 103 バイト以内で指定してください。" });
+    return err({ message: "MANTRA_RUNNER_SOCKET は 103 バイト以内で指定してください。" });
   const portText = role === "server" ? (env.PORT ?? "4580") : "4580";
   const port = Number(portText);
   if (!/^\d+$/.test(portText) || port < 1 || port > 65535)
     return err({ message: "PORT は 1〜65535 の整数で指定してください。" });
   if (
     role === "runner" &&
-    env.SUKUNA_AGENT === "fake" &&
-    (!env.SUKUNA_AGENT_SCRIPT || !readable(env.SUKUNA_AGENT_SCRIPT))
+    env.MANTRA_AGENT === "fake" &&
+    (!env.MANTRA_AGENT_SCRIPT || !readable(env.MANTRA_AGENT_SCRIPT))
   ) {
     return err({
-      message: "SUKUNA_AGENT=fake には読み取り可能な SUKUNA_AGENT_SCRIPT が必要です。",
+      message: "MANTRA_AGENT=fake には読み取り可能な MANTRA_AGENT_SCRIPT が必要です。",
     });
   }
-  const logLevel = env.SUKUNA_LOG_LEVEL;
+  const logLevel = env.MANTRA_LOG_LEVEL;
   return ok({
     directories,
     socket,
     port,
-    agent: env.SUKUNA_AGENT === "fake" ? "fake" : "real",
-    agentScript: env.SUKUNA_AGENT_SCRIPT ?? null,
-    ghScript: env.SUKUNA_GH ?? null,
-    anthyDictionary: env.SUKUNA_ANTHY_DIC || null,
+    agent: env.MANTRA_AGENT === "fake" ? "fake" : "real",
+    agentScript: env.MANTRA_AGENT_SCRIPT ?? null,
+    ghScript: env.MANTRA_GH ?? null,
+    anthyDictionary: env.MANTRA_ANTHY_DIC || null,
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
-    appRepository: role === "runner" ? (env.SUKUNA_APP_REPOSITORY ?? null) : null,
+    appRepository: role === "runner" ? (env.MANTRA_APP_REPOSITORY ?? null) : null,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });

@@ -23,7 +23,7 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
     await input.press("Enter");
   };
 
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!), { fileMustExist: true });
   const workspace = "00000000000000000000000120";
   try {
     db.prepare("INSERT INTO workspaces VALUES (?, '開発ツール', 20)").run(workspace);
@@ -70,7 +70,7 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
     await capture(page, "Enter でリポジトリのパスを入れ、ウィンドウが閉じた");
     await page.keyboard.press("Enter");
 
-    const tree = page.getByRole("region", { name: "sukuna" });
+    const tree = page.getByRole("region", { name: "mantra" });
     await expect(tree.getByText("tools-ui", { exact: true })).toBeVisible();
     await expect(settings.getByRole("tab", { name: "tools-ui", selected: true })).toBeVisible();
     await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
@@ -99,7 +99,7 @@ test("左のツリーと設定から登録を開き、Esc で補完と登録を�
   await page.goto("/settings");
   const settings = page.getByRole("region", { name: "設定", exact: true });
   await expect(settings.getByRole("button", { name: "リポジトリ", exact: true })).toBeFocused();
-  const tree = page.getByRole("region", { name: "sukuna" });
+  const tree = page.getByRole("region", { name: "mantra" });
   const target = page.getByRole("button", { name: "登録先のワークスペース" });
   const pathField = page.getByRole("textbox", { name: "プロジェクトのパス" });
   const list = page.getByRole("listbox", { name: "補完の候補の一覧" });

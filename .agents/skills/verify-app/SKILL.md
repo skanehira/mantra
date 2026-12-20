@@ -1,19 +1,19 @@
 ---
 name: verify-app
-description: sukuna の動作確認を、本番とは別のデータ・ポート・ソケットで立てた環境で行う。UI の操作（chrome-devtools）、API の直接呼び出し、SQLite の中身の確認までを 1 つの手順にまとめ、終わったら作った環境を消す。「動作確認して」「動かして確かめて」「この変更を実際に触ってみて」「API を叩いて確かめて」など、テストとは別に実物のアプリで確かめるときに使う。
+description: mantra の動作確認を、本番とは別のデータ・ポート・ソケットで立てた環境で行う。UI の操作（chrome-devtools）、API の直接呼び出し、SQLite の中身の確認までを 1 つの手順にまとめ、終わったら作った環境を消す。「動作確認して」「動かして確かめて」「この変更を実際に触ってみて」「API を叩いて確かめて」など、テストとは別に実物のアプリで確かめるときに使う。
 ---
 
-# sukuna の動作確認
+# mantra の動作確認
 
 実物のアプリを、本番で動いているものとは別のデータ・ポート・ソケットで立てて確かめる。確かめ終わったら、作ったものは全部消す。
 
 ## 最初に守ること
 
 - **本番のサーバーを止めない。** 本番は 5173 番で動いていることが多い。止めるのは `start.sh stop` が記録した自分のプロセスの PID だけで、ポートやプロセス名での `pkill` は使わない。ポートを止める前に `lsof -nP -iTCP:<ポート> -sTCP:LISTEN` で、自分の起動したものかを確かめる
-- **データの置き場所を全部分ける。** データのディレクトリは `XDG_DATA_HOME` で決まる。`XDG_STATE_HOME` だけを変えても DB は本番の `~/.local/share/sukuna/sukuna.db` のままになる。`start.sh` は `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` を一時ディレクトリに向け、`SUKUNA_RUNNER_SOCKET` も別のパスにする。ソケットのパスは 103 バイトまでなので、ソケットは `/tmp/sukuna-verify-<番号>` の下に置く
-- **`vp dev` は既に動いているランナーに相乗りする。** `SUKUNA_RUNNER_SOCKET` を別のパスにしないと、本番のランナーにつながり、本番の DB を書き換える
+- **データの置き場所を全部分ける。** データのディレクトリは `XDG_DATA_HOME` で決まる。`XDG_STATE_HOME` だけを変えても DB は本番の `~/.local/share/mantra/mantra.db` のままになる。`start.sh` は `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` を一時ディレクトリに向け、`MANTRA_RUNNER_SOCKET` も別のパスにする。ソケットのパスは 103 バイトまでなので、ソケットは `/tmp/mantra-verify-<番号>` の下に置く
+- **`vp dev` は既に動いているランナーに相乗りする。** `MANTRA_RUNNER_SOCKET` を別のパスにしないと、本番のランナーにつながり、本番の DB を書き換える
 - **Claude Code の設定のディレクトリは分けない。** 認証はキーチェーンにあり、`CLAUDE_CONFIG_DIR` を指定するだけで（同じ `~/.claude` を指しても）`Not logged in · Please run /login` になる。中身をシンボリックリンクで揃えても同じだった。`HOME` を一時ディレクトリにするのも駄目で、`vp` が `HOME` から自分の置き場所を探して元の値を戻す。そのため `start.sh` は本物の `~/.claude` を使う
-- **`~/.claude` は空ではない。** 検証の会話も本物のプラグイン・スキル・`CLAUDE.md` を読む。分離できるのは sukuna のデータ（DB・ランナー・ソケット・状態のディレクトリ）だけである
+- **`~/.claude` は空ではない。** 検証の会話も本物のプラグイン・スキル・`CLAUDE.md` を読む。分離できるのは mantra のデータ（DB・ランナー・ソケット・状態のディレクトリ）だけである
 - **Claude の会話の記録は、止めるときに消す。** 記録は本物の `~/.claude/projects/<作業ディレクトリを - にした名前>/*.jsonl` に残る。`start.sh stop` は、各行の `cwd` が検証の作業ディレクトリ (`<一時ディレクトリ>/project`) の記録だけを消し、空になったディレクトリも消す。本物の会話の記録には触れない。この掃除は `stop` を呼んだときだけ動くので、確かめ終わったら必ず `stop` を呼ぶ
 - **会話の作業ディレクトリは、使っているプロジェクトのスキルをリンクした空のプロジェクト。** ここで `git init` するので、AI に worktree を作らせても元のリポジトリは増えない。`start.sh` が、元のプロジェクトの `.claude/skills`・`.agents/skills` をこのプロジェクトにリンクするので、このスキルは Claude と Codex のどちらからも起動できる（スキルの実体は `.agents/skills/verify-app` にあり、`.claude/skills` からリンクしている）
 - **`vp build` は本番が使う `dist/` を書き換える。** 動作確認には `vp dev` を使う。ビルドした成果物を確かめたいときだけ `vp build` を流し、終わったら本番を再起動するかどうか開発者に確かめる
@@ -26,8 +26,8 @@ bash .agents/skills/verify-app/start.sh <worktree の絶対パス> 5180
 ```
 
 - ポートの既定は 5180。同時に何本か並べるときは 5190、5200 とずらす（`docs/design/DESIGN.md`「開発・検証コマンド」の決まり）
-- 一時ディレクトリは `${TMPDIR:-/tmp}/sukuna-verify/<worktree のディレクトリ名>` に作る。中に `home`（`XDG_DATA_HOME`・`XDG_STATE_HOME`。DB は `home/data/sukuna/sukuna.db`）、`runtime`、`logs`、`project`（会話の作業ディレクトリにする空のプロジェクト）ができる
-- ランナーのソケットは `/tmp/sukuna-verify-<番号>/runner.sock` に置く。一時ディレクトリの既定のパスは 103 バイトを超えることがあるためである。番号は一時ディレクトリごとに決まる
+- 一時ディレクトリは `${TMPDIR:-/tmp}/mantra-verify/<worktree のディレクトリ名>` に作る。中に `home`（`XDG_DATA_HOME`・`XDG_STATE_HOME`。DB は `home/data/mantra/mantra.db`）、`runtime`、`logs`、`project`（会話の作業ディレクトリにする空のプロジェクト）ができる
+- ランナーのソケットは `/tmp/mantra-verify-<番号>/runner.sock` に置く。一時ディレクトリの既定のパスは 103 バイトを超えることがあるためである。番号は一時ディレクトリごとに決まる
 - 会話のエージェントは Codex に設定して起動する。Codex の認証は本物の `~/.codex` を使う
 - 起動できたら、URL・DB のパス・ログのパスを出す。DB のパスはこのあとの確認で使う
 

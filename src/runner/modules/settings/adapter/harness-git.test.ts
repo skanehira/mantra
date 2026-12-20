@@ -16,7 +16,7 @@ import { createHarnessGit } from "./harness-git";
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-harness-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-harness-")));
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -27,7 +27,7 @@ const git = (cwd: string, ...args: string[]) =>
     "git",
     [
       "-c",
-      "user.name=Sukuna test",
+      "user.name=Mantra test",
       "-c",
       "user.email=harness@example.test",
       "-c",

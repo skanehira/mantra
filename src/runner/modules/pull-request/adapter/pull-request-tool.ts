@@ -28,7 +28,7 @@ export function registerPullRequestTool(
     {
       name: "report_pull_request",
       description:
-        "この会話で作った GitHub の PR の URL を sukuna に知らせます。sukuna は PR の状態を GitHub で確かめ、会話の工程と一覧の表示に使います。",
+        "この会話で作った GitHub の PR の URL を mantra に知らせます。mantra は PR の状態を GitHub で確かめ、会話の工程と一覧の表示に使います。",
       input,
       alwaysLoad: true,
       autoAllow: true,

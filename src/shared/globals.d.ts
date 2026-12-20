@@ -1,1 +1,1 @@
-declare const __SUKUNA_BUILD_ID__: string;
+declare const __MANTRA_BUILD_ID__: string;

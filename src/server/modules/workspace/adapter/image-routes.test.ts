@@ -25,7 +25,7 @@ describe("Markdown の画像の API", () => {
   beforeEach(() => {
     dataHome = createTempHome();
     database = openMigratedDatabase(dataHome);
-    root = mkdtempSync(join(tmpdir(), "sukuna-images-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-images-"));
     home = join(root, "home");
     cwd = join(root, "repo");
     mkdirSync(join(home, ".cache"), { recursive: true });

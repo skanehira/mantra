@@ -36,7 +36,7 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
       },
     ).trim();
   beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-server-git-")));
+    root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-server-git-")));
   });
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });

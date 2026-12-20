@@ -37,7 +37,7 @@ async function fixture() {
         steps: [
           { text: "認証の修正を終えました。" },
           {
-            tool: "mcp__sukuna__ask_developer",
+            tool: "mcp__mantra__ask_developer",
             input: { questions: [{ text: commit }, { text: table }] },
           },
           { end: "success" },

@@ -1,3 +1,3 @@
 import { join } from "node:path";
 
-export const databasePath = (home: string) => join(home, "data", "sukuna", "sukuna.db");
+export const databasePath = (home: string) => join(home, "data", "mantra", "mantra.db");

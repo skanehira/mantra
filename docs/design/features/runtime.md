@@ -63,11 +63,11 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | 項目 | 画面のサーバー | ランナー |
 | --- | --- | --- |
 | 入口 | `src/server/main.ts` | `src/runner/main.ts` |
-| 待ち受け | 0.0.0.0 の `PORT` (HTTP と `/ws`) | Unix ドメインソケット `SUKUNA_RUNNER_SOCKET` |
+| 待ち受け | 0.0.0.0 の `PORT` (HTTP と `/ws`) | Unix ドメインソケット `MANTRA_RUNNER_SOCKET` |
 | 相手とのつながり | ランナーのソケットへ接続する側 | 接続を受ける側 |
 | 落ちたとき | ランナーの AI は動き続ける (`vp run prod` では、ランナーも止めて終わる) | 画面のサーバーは API に 503 を返し続ける (`vp run prod` では、画面のサーバーも止めて終わる) |
 
-ソケットのパスは環境変数 `SUKUNA_RUNNER_SOCKET` で決め、権限は所有者だけの読み書き (0600) にする。macOS のソケットのパスは 104 バイト未満に限られる。パスが 103 バイトを超えたら、起動を失敗させて理由をログに出す。
+ソケットのパスは環境変数 `MANTRA_RUNNER_SOCKET` で決め、権限は所有者だけの読み書き (0600) にする。macOS のソケットのパスは 104 バイト未満に限られる。パスが 103 バイトを超えたら、起動を失敗させて理由をログに出す。
 
 ランナーは起動時に次の順で進む。
 
@@ -101,8 +101,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 ランナーに固有の変数の使い方を次に書く。変数の表は `features/operations.md`「環境変数」にある。
 
-- `SUKUNA_AGENT=fake` のとき、ランナーは Claude Code と Codex の両方に偽物を使い、`SUKUNA_AGENT_SCRIPT` の台本を読む。台本の形は「偽物 (`ScriptedAgent`)」にある
-- `SUKUNA_GH` があると、両方のプロセスは `gh` の実行器を偽物にし、そのファイルを台本として読む。台本の形は「`gh` の偽物」にある
+- `MANTRA_AGENT=fake` のとき、ランナーは Claude Code と Codex の両方に偽物を使い、`MANTRA_AGENT_SCRIPT` の台本を読む。台本の形は「偽物 (`ScriptedAgent`)」にある
+- `MANTRA_GH` があると、両方のプロセスは `gh` の実行器を偽物にし、そのファイルを台本として読む。台本の形は「`gh` の偽物」にある
 - 環境変数の読み取りと起動を失敗させる検査は、両方のプロセスが `src/shared/env.ts` で行う
 
 ### 書くプロセスの分担
@@ -234,7 +234,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - 再開できるのは、`stopped` (`restarted`)・`failed`・`usage_limited` の会話だけである (`features/conversation.md`)
 - ランナーにつながらない、応答期限 (原則 10 秒) を過ぎた、または知らせの流れが切れた場合、画面のサーバーは API に 503 (`runner_unavailable`) を返す。`message` は「AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。」とする。作業場所の切り替えは共有 SQLite で確定を確認し、`features/worktree-terminal.md` の PUT の規則に従って応答する
 - `/harness/refresh-and-wait` の応答期限は `features/harness.md`「ランナーとのやりとり」に従う
-- 手動の再開、作業場所と会話の AI の設定変更、ストック送信の受付を確定する前に、IPC の切断と期限を確認する。画面のサーバーは、10 秒後の時刻を Unix ミリ秒で `x-sukuna-ipc-deadline` に渡す
+- 手動の再開、作業場所と会話の AI の設定変更、ストック送信の受付を確定する前に、IPC の切断と期限を確認する。画面のサーバーは、10 秒後の時刻を Unix ミリ秒で `x-mantra-ipc-deadline` に渡す
 - ストック送信の応答が途切れたときは、保存済みの受付結果を取り出す (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」)
 - 質問と許可の確認の `request_id` は、ランナーが `question` / `permission_request` の記録の `payload` に入れる
 - 画面のサーバーは、保存済みの回答と質問の `question_seq`、`request_id` を渡す。秘密の質問を含む場合は `pending_answers.revision` を `draft_revision` に入れる。未回答の確認を受けた送信は、質問番号が必須の `/answers/checked` に送る
@@ -1170,16 +1170,16 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 
 ```ts
 type AppTool = {
-  name: string; // Claude Code では mcp__sukuna__<name>。Codex の名前は features/agent.md「アプリのツール」に従う
+  name: string; // Claude Code では mcp__mantra__<name>。Codex の名前は features/agent.md「アプリのツール」に従う
   description: string;
   input: ZodRawShape;
   alwaysLoad: boolean;
-  autoAllow?: boolean; // 真なら、実物は mcp__sukuna__<name> を options.allowedTools に入れ、許可の確認を出さずに使わせる
+  autoAllow?: boolean; // 真なら、実物は mcp__mantra__<name> を options.allowedTools に入れ、許可の確認を出さずに使わせる
   handler(input: unknown, ctx: { conversationId: string; projectId: string }): Promise<{ text: string; isError: boolean }>;
 };
 ```
 
-Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna", tools })` で MCP サーバーを作り、`options.mcpServers` に渡す。
+Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra", tools })` で MCP サーバーを作り、`options.mcpServers` に渡す。
 ツールの処理は、渡された会話を使う。入力の最上位に余分なキーを付けた呼び出しは `z.strictObject` で断る (DESIGN.md「既知の制約」)。
 
 計画ツールは、会話の種類を問わず登録する。各エージェントの実装はツールを渡し、実行と結果を同じ呼び出し ID で記録する。順序が逆でも、タイムラインは保存した両方から計画を求める。
@@ -1188,7 +1188,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna",
 
 テストと E2E は、台本どおりに `AgentOutput` を流す偽物を使う。
 
-- ランナーは、環境変数 `SUKUNA_AGENT=fake` のときに偽物を使い、`SUKUNA_AGENT_SCRIPT` の台本のファイルを読む (「環境変数」)
+- ランナーは、環境変数 `MANTRA_AGENT=fake` のときに偽物を使い、`MANTRA_AGENT_SCRIPT` の台本のファイルを読む (「環境変数」)
 - 台本は JSON で、`e2e/agent-scripts/` と各テストの近くに置く。形は `src/shared/agent-script.ts` の Zod のスキーマが正本である
 - アプリのツールの呼び出しは、登録した処理を実際に通す。ツールの呼び出しが記録と画面に届く流れを、結合のテストと E2E で確かめるためである
 - 偽物は、実行を開いたときと、2 番目からの番 (指示で始める番と `after_background` の番) の始めに `init` を流す。Agent SDK が番ごとに `init` を流すのを写すためである (DESIGN.md「既知の制約」)
@@ -1222,7 +1222,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "sukuna",
 | 段 | 動き |
 | --- | --- |
 | `text` | `message_start`、`text_delta` を 1 件、`message_usage`、`assistant_text` の順に流す。`message_usage` の値は、段に `usage` (数) があればその値、無ければ文字数 ÷ 4 の切り上げとする |
-| `tool` | `tool_use` と `tool_result` を流す。`diff` があれば結果に付ける。`images` (`{ "media_type", "data" }` の配列。`data` は base64) があれば、結果に画像として付ける。名前が `mcp__sukuna__` で始まるツールは、`AppToolRegistry` に登録した処理を実際に呼び、その戻り値を結果にする。台本の `result` は使わない |
+| `tool` | `tool_use` と `tool_result` を流す。`diff` があれば結果に付ける。`images` (`{ "media_type", "data" }` の配列。`data` は base64) があれば、結果に画像として付ける。名前が `mcp__mantra__` で始まるツールは、`AppToolRegistry` に登録した処理を実際に呼び、その戻り値を結果にする。台本の `result` は使わない |
 | `shell` | 会話の `cwd` でコマンドを実際に実行し、`Bash` の `tool_use` と、標準出力と標準エラーをつないだ `tool_result` を流す。終了コードが 0 でなければ `is_error` を真にする |
 | `ask` | `onQuestion` を呼び、回答が返るまで次へ進まない。断られたら、断りの文を覚えて次の段へ進む。実物のアダプタが、断りを AI に返して番を続けるのと同じである |
 | `permission` | `onPermission` を呼び、答えが返るまで次へ進まない |
@@ -1296,7 +1296,7 @@ interface GhRunner {
 }
 ```
 
-- 両方のプロセスは、`SUKUNA_GH` があると、そのファイルを台本として読む。形は `src/shared/gh-script.ts` の Zod のスキーマが正本である
+- 両方のプロセスは、`MANTRA_GH` があると、そのファイルを台本として読む。形は `src/shared/gh-script.ts` の Zod のスキーマが正本である
 - 偽物は、呼ばれるたびに台本のファイルを読み直す。E2E は途中で台本を書き換えて、PR の状態を open から merged に替える
 - 引数を空白 1 つでつないだ文字列が `match` の正規表現に合う、最初の応答を返す。合うものが無ければ `fallback` を返す
 - 偽物は受けた引数と `stdin` を順に覚え、テストが投稿の中身を確かめられるようにする
@@ -1429,7 +1429,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 アプリの AI 呼び出し (`complete`) が成功したら、ランナーは実行時の接続先と利用量を `completion_usage` に 1 行書く。呼び出しの後で設定が変わっても、実行時の情報で集計できるようにする (`features/project-settings.md`「利用量」)。
 
-- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`SUKUNA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。呼び出し元は記録の処理を持たない
+- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`MANTRA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。呼び出し元は記録の処理を持たない
 - 行の値は次のとおりである
   - `id`: ULID
   - `agent` と `api_provider` は `CompleteParams.agent` と `CompleteParams.apiProvider`
@@ -1553,7 +1553,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - ロガーは `src/shared/log.ts` に 1 つ作り、両方のプロセスが使う。出力は標準出力に 1 行 1 件の JSON とする
 - 項目は `time` (ISO 8601)、`level` (`debug` / `info` / `warn` / `error`)、`component`、`message` と、`conversation_id`、`error` に限る。ほかの項目を足せない形の関数にして、本文が紛れ込まないようにする
 - `error` はエラーの名前とメッセージにする。スタックは `debug` のときだけ出す。認証情報や環境変数の値は、子プロセスのエラーやスタックに含まれていてもログに出さない
-- 出す水準は環境変数 `SUKUNA_LOG_LEVEL` で決める (`features/operations.md`「環境変数」)
+- 出す水準は環境変数 `MANTRA_LOG_LEVEL` で決める (`features/operations.md`「環境変数」)
 - `component` は `server.api`、`server.ws`、`server.runner-link`、`runner.ipc`、`runner.agent`、`runner.recovery`、`db.migrate` とし、ほかの機能が足すときは `<プロセス>.<コンテキスト>` の形にする
 
 | 場面 | `level` | `component` |
@@ -1740,7 +1740,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 実行も覚えた一覧も無い会話で候補の一覧を問い合わせると、空の一覧と読み込み中が返る。続けて同じ組の別の会話で問い合わせても、一覧だけを取る呼び出しは 1 回だけ始まる。取れた後の問い合わせには、台本の一覧が先頭の `/` の無い名前のまま返る | 結合 |
 | 一覧だけを取る呼び出しが失敗すると、次の問い合わせに 500 `commands_failed` が 1 回だけ返り、その次の問い合わせで取り直しが始まる | 結合 |
 | SDK の実物の一覧だけを取る呼び出しは、`query` の `cwd` に渡された作業ディレクトリを入れ、`supportedCommands()` の結果を名前と説明の一覧で返し、結果が返ったときも 30 秒で返らないときも `close()` を呼ぶ (SDK の `query` を偽物に差し替える) | 単体 |
-| 偽物の台本で名前が mcp__sukuna__ で始まるツールを呼ぶと、登録した処理が呼ばれ、その戻り値がツールの結果になる | 結合 |
+| 偽物の台本で名前が mcp__mantra__ で始まるツールを呼ぶと、登録した処理が呼ばれ、その戻り値がツールの結果になる | 結合 |
 | 偽物の台本の shell の段は、会話の作業ディレクトリでコマンドを実際に実行し、出力と終了コードをツールの結果に写す | 結合 |
 | 偽物の台本の shell の段は、テストが登録したコマンドでは登録した処理を呼んでその戻り値をツールの結果にし、登録の無いコマンドではツールの結果を失敗にする | 単体 |
 | 本番のコードが外界を呼ぶ形のうち E2E が通らないもの (「外界を使うテスト」の「実物で残すテスト」) は、外界の実物でアダプタが組み立てた呼び出しが受け付けられ、返った結果を読んだ値が期待どおりになる | 結合 |

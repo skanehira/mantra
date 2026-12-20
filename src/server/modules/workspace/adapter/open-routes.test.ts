@@ -24,7 +24,7 @@ describe("ファイルツリーの行をサーバーの Mac で開く API", () =
   beforeEach(() => {
     home = createTempHome();
     database = openMigratedDatabase(home);
-    root = mkdtempSync(join(tmpdir(), "sukuna-open-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-open-"));
     repository = join(root, "repo");
     mkdirSync(join(repository, "docs"), { recursive: true });
     writeFileSync(join(repository, "docs/DESIGN.md"), "# 設計\n");

@@ -16,16 +16,16 @@ import { createImprovementGit } from "./improvement-git";
 
 let root: string;
 const identity = {
-  GIT_AUTHOR_NAME: "Sukuna test",
+  GIT_AUTHOR_NAME: "Mantra test",
   GIT_AUTHOR_EMAIL: "improvement@example.test",
-  GIT_COMMITTER_NAME: "Sukuna test",
+  GIT_COMMITTER_NAME: "Mantra test",
   GIT_COMMITTER_EMAIL: "improvement@example.test",
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
 };
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-improvement-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-improvement-")));
   for (const [key, value] of Object.entries(identity)) {
     saved[key] = process.env[key];
     process.env[key] = value;
@@ -74,15 +74,15 @@ it("任意のコミットで作業場所を作り、コミットしたらブラ�
     await port.commit(workspace, new Map([["a.md", "一\n二\n"]]), "改善\n")
   )._unsafeUnwrap();
   expect(git(repo, "rev-parse", "HEAD")).toBe(base);
-  (await port.updateBranch(repo, "sukuna/improve-r", head))._unsafeUnwrap();
+  (await port.updateBranch(repo, "mantra/improve-r", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
   expect([
-    git(repo, "rev-parse", "sukuna/improve-r"),
+    git(repo, "rev-parse", "mantra/improve-r"),
     git(repo, "show", `${head}:a.md`),
     git(repo, "worktree", "list", "--porcelain").includes(workspace),
   ]).toEqual([head, "一\n二", false]);
-  await port.removeBranch(repo, "sukuna/improve-r");
-  expect(() => git(repo, "rev-parse", "sukuna/improve-r")).toThrow();
+  await port.removeBranch(repo, "mantra/improve-r");
+  expect(() => git(repo, "rev-parse", "mantra/improve-r")).toThrow();
 });
 
 it("アプリのブランチを push し、force-with-lease のときだけ拒まれた push を上書きする", async () => {
@@ -97,14 +97,14 @@ it("アプリのブランチを push し、force-with-lease のときだけ拒�
   const second = commitFile(repo, "b.md", "別\n");
   const port = improvementGit();
   expect(await port.hasOrigin(repo)).toBe(true);
-  (await port.pushBranch(repo, "sukuna/improve-x", first, false))._unsafeUnwrap();
-  expect((await port.pushBranch(repo, "sukuna/improve-x", second, false)).isErr()).toBe(true);
-  (await port.pushBranch(repo, "sukuna/improve-x", second, true))._unsafeUnwrap();
-  expect(git(repo, "ls-remote", "--heads", "origin", "sukuna/improve-x").split("\t")[0]).toBe(
+  (await port.pushBranch(repo, "mantra/improve-x", first, false))._unsafeUnwrap();
+  expect((await port.pushBranch(repo, "mantra/improve-x", second, false)).isErr()).toBe(true);
+  (await port.pushBranch(repo, "mantra/improve-x", second, true))._unsafeUnwrap();
+  expect(git(repo, "ls-remote", "--heads", "origin", "mantra/improve-x").split("\t")[0]).toBe(
     second,
   );
-  await port.deleteRemoteBranch(repo, "sukuna/improve-x");
-  expect(git(repo, "ls-remote", "--heads", "origin", "sukuna/improve-x")).toBe("");
+  await port.deleteRemoteBranch(repo, "mantra/improve-x");
+  expect(git(repo, "ls-remote", "--heads", "origin", "mantra/improve-x")).toBe("");
 });
 
 it("origin の無い clone では、既定ブランチを開く作業ツリーに未コミットの変更があれば進めず、無ければ作業ツリーごと進める", async () => {
@@ -182,13 +182,13 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     ["old.md", null],
   ]);
   const head = (await port.commit(workspace, changes, "題\n\n本文\n\nLesson: L\n"))._unsafeUnwrap();
-  (await port.updateBranch(repo, "sukuna/improve-x", head))._unsafeUnwrap();
+  (await port.updateBranch(repo, "mantra/improve-x", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
   expect([
     git(repo, "show", "-s", "--format=%B", head),
     git(repo, "ls-tree", "-r", "--name-only", head),
     git(repo, "show", `${head}:a.md`),
-    git(repo, "rev-parse", "sukuna/improve-x"),
+    git(repo, "rev-parse", "mantra/improve-x"),
     git(repo, "worktree", "list", "--porcelain").includes(workspace),
   ]).toEqual(["題\n\n本文\n\nLesson: L", "a.md\ndocs/new.md", "一\n二", head, false]);
 });

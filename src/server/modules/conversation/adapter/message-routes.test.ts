@@ -496,7 +496,7 @@ it("公開送信は実受付のseqを返し、再送で元の発言を指し、�
   expect(
     [initial, retry, queued].map((response) => [
       response.status,
-      response.headers.get("X-Sukuna-Message-Seq"),
+      response.headers.get("X-Mantra-Message-Seq"),
     ]),
   ).toEqual([
     [202, String(accepted.seq)],
@@ -512,8 +512,8 @@ it("公開送信の取り消し可否は発言の受付時刻から数え、預�
   const headers = async (body = input) => {
     const response = await f.post(body);
     return [
-      response.headers.get("X-Sukuna-Message-Seq"),
-      response.headers.get("X-Sukuna-Message-Retractable"),
+      response.headers.get("X-Mantra-Message-Seq"),
+      response.headers.get("X-Mantra-Message-Retractable"),
     ];
   };
   const [seq, available] = await headers();

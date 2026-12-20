@@ -268,7 +268,7 @@ export function implementationRequestTooLong(request: string): boolean {
   return Array.from(request).length > implementationRequestMax;
 }
 
-export const implementationInstructionsText = `設計が承認され、必要な手順が完了したら、設計の完了を mcp__sukuna__complete_design で知らせてください。主の AI が呼び、サブエージェントには委ねないでください。会話 ID、プロジェクト、作業ディレクトリ、エージェント、実行コマンドは引数で指定しません。
+export const implementationInstructionsText = `設計が承認され、必要な手順が完了したら、設計の完了を mcp__mantra__complete_design で知らせてください。主の AI が呼び、サブエージェントには委ねないでください。会話 ID、プロジェクト、作業ディレクトリ、エージェント、実行コマンドは引数で指定しません。
 次の順に確かめ、最初に当てはまる行に従ってください。
 1. 相談、レビューのみ、設計の取りやめなら、complete_design を呼ばないでください。
 2. 設計の依頼なら、最新の設計が未承認か、差し戻し中か、承認後に設計が変わっていれば、実装の予定も伝えて確定版の承認を待ってください。

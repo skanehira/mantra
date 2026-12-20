@@ -17,7 +17,7 @@ import type { SettingsStore } from "./settings-store";
 export const restoreAction = "settings.restore";
 export const restorePendingNotice = "復元しています。再起動のあと自動でつながります。";
 const selectAction = "settings.restore-select";
-const pendingRestoreKey = "sukuna:restore:pending";
+const pendingRestoreKey = "mantra:restore:pending";
 const pendingRestoreSchema = z.object({ id: restoreIdSchema, createdAt: z.number().finite() });
 type PendingRestore = z.infer<typeof pendingRestoreSchema>;
 

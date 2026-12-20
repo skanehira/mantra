@@ -412,7 +412,7 @@ export function Tree({
   const tooltip = hover?.isConnected ? hover : focused;
   return (
     <section
-      aria-label="sukuna"
+      aria-label="mantra"
       className="flex min-h-0 flex-1 flex-col"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) controller.focus("tree");

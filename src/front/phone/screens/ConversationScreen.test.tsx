@@ -3261,7 +3261,7 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
       type: "tool_use",
       payload: {
         tool_use_id: id,
-        name: "mcp__sukuna__ask_developer",
+        name: "mcp__mantra__ask_developer",
         input: { questions: texts.map((text) => ({ text })) },
         parent_tool_use_id: null,
       },
@@ -5719,7 +5719,7 @@ describe("設計と実装の会話", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
-  it("実装の会話では最初の依頼を「sukuna」の発言として左側に出し、その直下から設計の会話へ移れる", async () => {
+  it("実装の会話では最初の依頼を「mantra」の発言として左側に出し、その直下から設計の会話へ移れる", async () => {
     const text =
       "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build";
     const data: Snapshot = {
@@ -5740,7 +5740,7 @@ describe("設計と実装の会話", () => {
     ]);
     const navigation = await renderWith(fixture);
     const open = vi.spyOn(navigation, "open");
-    expect(screen.getByText(/^sukuna/)).toBeVisible();
+    expect(screen.getByText(/^mantra/)).toBeVisible();
     expect(screen.getByText(/^予約の取消期限を実装してください。/)).toBeVisible();
     expect(screen.queryByText("あなた")).toBeNull();
     const link = screen.getByRole("button", { name: "設計の会話へ　予約の取消期限の設計" });

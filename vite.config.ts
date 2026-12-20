@@ -40,7 +40,7 @@ function developmentRuntime(): Plugin {
   let hostnames: ReadonlySet<string> = new Set();
   let closeDevServices: (() => Promise<void>) | undefined;
   return {
-    name: "sukuna:dev-runtime",
+    name: "mantra:dev-runtime",
     async config(config, { command }) {
       if (command !== "serve") return;
       hostnames = await serverHostnames();
@@ -136,7 +136,7 @@ export default defineConfig({
   cacheDir: "node_modules/.vite-dev",
 
   define: {
-    __SUKUNA_BUILD_ID__: JSON.stringify(buildId),
+    __MANTRA_BUILD_ID__: JSON.stringify(buildId),
   },
 
   plugins: [

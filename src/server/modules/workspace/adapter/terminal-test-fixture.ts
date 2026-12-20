@@ -126,7 +126,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
   let server: ReturnType<typeof serve>;
 
   beforeEach(async () => {
-    f.root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-terminal-")));
+    f.root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-terminal-")));
     f.home = join(f.root, "app");
     f.project = join(f.root, "repo");
     f.worktree = join(f.project, ".claude/worktrees/try-2");
@@ -156,7 +156,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
         HOME: f.root,
         PATH: "/usr/bin:/bin",
         SHELL: "/bin/sh",
-        SUKUNA_TEST: "private-fixture",
+        MANTRA_TEST: "private-fixture",
         OLLAMA_API_KEY: "private-fixture",
       },
       maxRunning: runningLimit,

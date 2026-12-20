@@ -11,7 +11,7 @@ const designLine = "注文の確定は在庫の引き当ての後に行う。";
 
 const test = base.extend<{ fileProject: string }>({
   fileProject: async ({ browserName }, use) => {
-    const home = process.env.SUKUNA_E2E_HOME;
+    const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
     const cwd = realpathSync(mkdtempSync(join(home, `project-files-${browserName}-`)));
     const id = basename(cwd);

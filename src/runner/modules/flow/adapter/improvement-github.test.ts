@@ -14,7 +14,7 @@ describe("改善案の gh の口", () => {
     const gh = new ScriptedGh({
       responses: [
         {
-          match: "^pr list --head sukuna/improve-1 --state open --json number,url$",
+          match: "^pr list --head mantra/improve-1 --state open --json number,url$",
           stdout: JSON.stringify([{ number: 7, url: "https://github.com/o/r/pull/7" }]),
           stderr: "",
           exit_code: 0,
@@ -22,7 +22,7 @@ describe("改善案の gh の口", () => {
       ],
       fallback,
     });
-    const result = await createImprovementGitHub(gh).openPullRequest("/repo", "sukuna/improve-1");
+    const result = await createImprovementGitHub(gh).openPullRequest("/repo", "mantra/improve-1");
     expect(result.isOk() && result.value).toEqual({
       number: 7,
       url: "https://github.com/o/r/pull/7",
@@ -33,7 +33,7 @@ describe("改善案の gh の口", () => {
           "pr",
           "list",
           "--head",
-          "sukuna/improve-1",
+          "mantra/improve-1",
           "--state",
           "open",
           "--json",
@@ -54,7 +54,7 @@ describe("改善案の gh の口", () => {
     const gh = new ScriptedGh({
       responses: [
         {
-          match: "^pr create --base main --head sukuna/improve-1 --title 題 --body 本文$",
+          match: "^pr create --base main --head mantra/improve-1 --title 題 --body 本文$",
           stdout: "https://github.com/o/r/pull/9\n",
           stderr: "",
           exit_code: 0,
@@ -64,7 +64,7 @@ describe("改善案の gh の口", () => {
     });
     const result = await createImprovementGitHub(gh).createPullRequest("/repo", {
       base: "main",
-      head: "sukuna/improve-1",
+      head: "mantra/improve-1",
       title: "題",
       body: "本文",
     });
@@ -79,7 +79,7 @@ describe("改善案の gh の口", () => {
         "--base",
         "main",
         "--head",
-        "sukuna/improve-1",
+        "mantra/improve-1",
         "--title",
         "題",
         "--body",
@@ -182,7 +182,7 @@ describe("改善案の gh の口", () => {
     const gh = new ScriptedGh({
       responses: [
         {
-          match: "^pr list --head sukuna/improve-1 --state merged --json mergeCommit$",
+          match: "^pr list --head mantra/improve-1 --state merged --json mergeCommit$",
           stdout: JSON.stringify([{ mergeCommit: { oid: "merge-sha" } }]),
           stderr: "",
           exit_code: 0,
@@ -190,7 +190,7 @@ describe("改善案の gh の口", () => {
       ],
       fallback,
     });
-    const result = await createImprovementGitHub(gh).mergedPullRequest("/repo", "sukuna/improve-1");
+    const result = await createImprovementGitHub(gh).mergedPullRequest("/repo", "mantra/improve-1");
     expect(result.isOk() && result.value).toBe("merge-sha");
   });
 

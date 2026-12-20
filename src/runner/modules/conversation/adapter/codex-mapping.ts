@@ -16,8 +16,8 @@ import type {
   CodexTokens,
 } from "./codex-protocol";
 
-export const codexToolPrefix = "sukuna__";
-export const appToolPrefix = "mcp__sukuna__";
+export const codexToolPrefix = "mantra__";
+export const appToolPrefix = "mcp__mantra__";
 export const codexLoginError = "認証に失敗しました。この Mac の Codex にログインし直してください";
 const creditsErrors = new Set([
   "apiKeySpendLimitExceeded",
@@ -206,7 +206,7 @@ function mapItem(
       const failed =
         item.status === "failed" ||
         item.error != null ||
-        (appMcp && (item.status !== "completed" || objectOf(accepted).sukunaAccepted !== true));
+        (appMcp && (item.status !== "completed" || objectOf(accepted).mantraAccepted !== true));
       const { text, images } = toolContent(item.result?.content ?? []);
       return [
         result(

@@ -20,7 +20,7 @@ const identity = (generation?: string, requestId?: string) =>
 
 afterEach(() => window.sessionStorage.clear());
 
-const origin = "https://sukuna.test";
+const origin = "https://mantra.test";
 
 it("再接続先が同じデータベースならそのまま使い、復元されたら受付番号を渡して一度だけ再読込する", async () => {
   const fetcher = vi
@@ -55,8 +55,8 @@ it("復元されたデータベースで開き直すと、会話を開いたと�
     reload,
   });
   await before.readServerState("/api/me");
-  storage.setItem("sukuna:recap:conversation", "saved");
-  storage.setItem("sukuna:positions:v1", "history");
+  storage.setItem("mantra:recap:conversation", "saved");
+  storage.setItem("mantra:positions:v1", "history");
   const after = createRestoreConnection({
     fetcher: async () => identity("replacement"),
     origin,
@@ -64,8 +64,8 @@ it("復元されたデータベースで開き直すと、会話を開いたと�
     reload,
   });
   await after.readServerState("/api/me");
-  expect(storage.getItem("sukuna:recap:conversation")).toBeNull();
-  expect(storage.getItem("sukuna:positions:v1")).toBe("history");
+  expect(storage.getItem("mantra:recap:conversation")).toBeNull();
+  expect(storage.getItem("mantra:positions:v1")).toBe("history");
   expect(reload).not.toHaveBeenCalled();
 });
 

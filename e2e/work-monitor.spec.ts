@@ -8,7 +8,7 @@ import { capture } from "./evidence";
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 test("キーだけで作業中の会話を見て、タイムラインを開き、AI を止める", async ({ page }) => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const id = "00000000000000000000000101";
   const db = new Database(databasePath(home), { fileMustExist: true });
   db.prepare(
@@ -236,7 +236,7 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
     await capture(page, "状態と未着手を続けて検索し、一致した文字と区切りに色が付いた状態");
 
     const purpose = "注文の文字化けを直し書き出しを確かめる。".repeat(5);
-    const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!), { fileMustExist: true });
+    const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!), { fileMustExist: true });
     try {
       db.prepare(
         "INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap) VALUES (?, 0, ?, ?, ?)",

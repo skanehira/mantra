@@ -341,7 +341,7 @@ describe("データベースのスキーマ", () => {
     for (const [table, columns] of Object.entries(expectedColumns)) {
       expect(columnNames(opened.sqlite, table)).toEqual(columns);
     }
-    expect(existsSync(join(home, "sukuna.db"))).toBe(true);
+    expect(existsSync(join(home, "mantra.db"))).toBe(true);
   });
 
   it("会話を削除しても、アプリの AI 呼び出しは会話のない行として残る", () => {

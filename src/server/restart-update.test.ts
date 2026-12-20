@@ -48,7 +48,7 @@ function start(home: string, role: "runner" | "server", build = "loaded") {
     const loader = await createServer({
       configFile:false, root:process.cwd(), envDir:false,
       cacheDir:${JSON.stringify(join(home, "vite-cache-"))}+process.pid,
-      define:{__SUKUNA_BUILD_ID__:${JSON.stringify(JSON.stringify(build))}},
+      define:{__MANTRA_BUILD_ID__:${JSON.stringify(JSON.stringify(build))}},
       server:{middlewareMode:true, ws:false, watch:null}, optimizeDeps:{entries:[]}
     });`;
   const entry =
@@ -71,10 +71,10 @@ function start(home: string, role: "runner" | "server", build = "loaded") {
       NODE_ENV: "development",
       HOME: home,
       ...xdgVariablesIn(home),
-      SUKUNA_RUNNER_SOCKET: undefined,
-      SUKUNA_AGENT: "fake",
-      SUKUNA_AGENT_SCRIPT: join(home, "agent.json"),
-      SUKUNA_GH: join(home, "gh.json"),
+      MANTRA_RUNNER_SOCKET: undefined,
+      MANTRA_AGENT: "fake",
+      MANTRA_AGENT_SCRIPT: join(home, "agent.json"),
+      MANTRA_GH: join(home, "gh.json"),
       CLAUDE_CONFIG_DIR: join(home, "claude"),
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -399,13 +399,13 @@ it("2 つのプロセスを 3 つの別々のディレクトリで起動して�
     .toEqual({
       data: [
         "backups",
-        expect.stringMatching(/^backups\/sukuna-\d{4}-\d{2}-\d{2}\.db$/),
+        expect.stringMatching(/^backups\/mantra-\d{4}-\d{2}-\d{2}\.db$/),
         "images",
         `images/${id}`,
         `images/${id}/${image}.png`,
-        "sukuna.db",
-        "sukuna.db-shm",
-        "sukuna.db-wal",
+        "mantra.db",
+        "mantra.db-shm",
+        "mantra.db-wal",
       ],
       state: [
         "db.lock.guard",

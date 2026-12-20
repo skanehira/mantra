@@ -198,7 +198,7 @@ it("既知の形式の鍵とメールアドレスを候補と教訓で伏せる"
   ).toEqual([attach, discard, { ...revise, appliesWhen: "連絡先が [非公開] のとき" }]);
 });
 
-it("会話の本文に開発者の発言と sukuna が送った発言を、記録の種類を分けて送信時の番号で残す", () => {
+it("会話の本文に開発者の発言と mantra が送った発言を、記録の種類を分けて送信時の番号で残す", () => {
   const inputs = [
     "developer",
     "queued",
@@ -220,7 +220,7 @@ it("会話の本文に開発者の発言と sukuna が送った発言を、記�
     })),
   );
   expect(prompt.split("会話の本文\n").at(-1)).toBe(
-    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text\n6 sukuna_message flow\n7 sukuna_message resume\n8 sukuna_message finish_proposal\n9 sukuna_message question_rewrite",
+    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text\n6 mantra_message flow\n7 mantra_message resume\n8 mantra_message finish_proposal\n9 mantra_message question_rewrite",
   );
 });
 
@@ -278,14 +278,14 @@ it("プロジェクトをまたいだ操作でも、渡していない候補の 
   );
 });
 
-it("sukuna が足した指示は、会話の本文の前に先頭の 50,000 文字までを渡す", () => {
+it("mantra が足した指示は、会話の本文の前に先頭の 50,000 文字までを渡す", () => {
   const prompt = extractionPrompt(
     { projectName: "在庫", kind: "chat" },
     null,
     [],
     "指" + "a".repeat(50000),
   );
-  expect(prompt.split("sukuna が足した指示\n").at(-1)).toBe(
+  expect(prompt.split("mantra が足した指示\n").at(-1)).toBe(
     "指" + "a".repeat(49999) + "\n会話の本文\n",
   );
 });

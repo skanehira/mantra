@@ -9,7 +9,7 @@ describe("会話のパスの検査", () => {
   let root: string;
   let cwd: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "sukuna-path-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-path-"));
     cwd = join(root, "repo");
     mkdirSync(cwd);
     mkdirSync(join(cwd, ".git"));

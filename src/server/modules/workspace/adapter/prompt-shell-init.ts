@@ -4,31 +4,31 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const hooks = String.raw`
-_sukuna_begin() {
-  typeset -g _sukuna_active=1
+_mantra_begin() {
+  typeset -g _mantra_active=1
   builtin printf '\033]133;C\007'
 }
-_sukuna_status() { return "$1" }
-_sukuna_install() {
-  preexec_functions+=(_sukuna_begin)
-  precmd_functions=("${"$"}{precmd_functions[@]:#_sukuna_install}")
+_mantra_status() { return "$1" }
+_mantra_install() {
+  preexec_functions+=(_mantra_begin)
+  precmd_functions=("${"$"}{precmd_functions[@]:#_mantra_install}")
   if (( ${"$"}{+functions[precmd]} )); then
-    functions -c precmd _sukuna_precmd
+    functions -c precmd _mantra_precmd
   fi
   precmd() {
-    local _sukuna_code=$?
-    if [[ -n ${"$"}{_sukuna_active-} ]]; then
-      unset _sukuna_active
-      builtin printf '\033]133;D;%d\007' "$_sukuna_code"
+    local _mantra_code=$?
+    if [[ -n ${"$"}{_mantra_active-} ]]; then
+      unset _mantra_active
+      builtin printf '\033]133;D;%d\007' "$_mantra_code"
     fi
-    if (( ${"$"}{+functions[_sukuna_precmd]} )); then
-      _sukuna_status "$_sukuna_code" && :
-      _sukuna_precmd "$@"
+    if (( ${"$"}{+functions[_mantra_precmd]} )); then
+      _mantra_status "$_mantra_code" && :
+      _mantra_precmd "$@"
     fi
   }
 }
 unsetopt prompt_sp
-precmd_functions+=(_sukuna_install)
+precmd_functions+=(_mantra_install)
 `;
 
 function quoted(value: string) {
@@ -42,8 +42,8 @@ function prepareZsh(env: NodeJS.ProcessEnv, dir: string) {
     const before =
       file === ".zshenv"
         ? restore
-        : `if (( _sukuna_set )); then ZDOTDIR=$_sukuna_dir; else unset ZDOTDIR; fi
-unset _sukuna_set _sukuna_dir`;
+        : `if (( _mantra_set )); then ZDOTDIR=$_mantra_dir; else unset ZDOTDIR; fi
+unset _mantra_set _mantra_dir`;
     writeFileSync(
       join(dir, file),
       `${before}
@@ -51,8 +51,8 @@ if [[ -r "${"$"}{ZDOTDIR-$HOME}/${file}" ]]; then
   builtin source "${"$"}{ZDOTDIR-$HOME}/${file}"
 fi
 if [[ -o rcs && ${quoted(file)} != .zlogin ]]; then
-  _sukuna_set=${"$"}{+ZDOTDIR}
-  _sukuna_dir=${"$"}{ZDOTDIR-}
+  _mantra_set=${"$"}{+ZDOTDIR}
+  _mantra_dir=${"$"}{ZDOTDIR-}
   ZDOTDIR=${quoted(dir)}
 else
 ${hooks}
@@ -65,7 +65,7 @@ fi
 }
 
 export function preparePromptShell(env: NodeJS.ProcessEnv, shell: string) {
-  const dir = mkdtempSync(join(tmpdir(), "sukuna-prompt-"));
+  const dir = mkdtempSync(join(tmpdir(), "mantra-prompt-"));
   const remove = () => rmSync(dir, { recursive: true, force: true });
   try {
     if (basename(shell) === "zsh") prepareZsh(env, dir);

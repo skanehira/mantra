@@ -5,7 +5,7 @@ describe("開発者の worktree の名前", () => {
   it.each(["a", "Try_2.0-cache", "x".repeat(60)])("%s は規則を満たす", (name) => {
     expect(validWorktreeName(name)).toBe(true);
   });
-  it.each(["", "x".repeat(61), "-try", "a b", "日本語", "main", "sukuna"])(
+  it.each(["", "x".repeat(61), "-try", "a b", "日本語", "main", "mantra", "sukuna"])(
     "%s は使えない",
     (name) => {
       expect(validWorktreeName(name)).toBe(false);

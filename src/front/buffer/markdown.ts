@@ -237,16 +237,16 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   if (!direction && !search && !word && !horizontal) return;
   if (direction || horizontal || word) {
     const context = yank ? "operatorPending" : vim.visualMode ? "visual" : "normal";
-    const binding = "<SukunaFoldMotion>";
+    const binding = "<MantraFoldMotion>";
     const command = previousEnd ? "g" + binding : binding;
     Vim.mapCommand(
       command,
       "motion",
       word
-        ? "sukunaFoldWords"
+        ? "mantraFoldWords"
         : direction || key === "$"
-          ? "sukunaFoldRows"
-          : "sukunaFoldHorizontal",
+          ? "mantraFoldRows"
+          : "mantraFoldHorizontal",
       {
         forward: word
           ? key === "w" || key === "W" || (wordEnd && !previousEnd)
@@ -381,7 +381,7 @@ export function wordColumns(text: string, bigWord: boolean, wordEnd: boolean) {
   return stops;
 }
 
-Vim.defineMotion("sukunaFoldWords", (cm, head, args, _vim, input) => {
+Vim.defineMotion("mantraFoldWords", (cm, head, args, _vim, input) => {
   const view: EditorView = cm.cm6;
   const { headings, hidden } = view.state.field(foldField);
   const yank = input.operator === "yank";
@@ -449,7 +449,7 @@ function markdownHorizontal(
   return target === index ? head : { line, ch: target > 0 ? ends[target - 1] : 0 };
 }
 
-Vim.defineMotion("sukunaFoldHorizontal", (cm, head, args, _vim, input) => {
+Vim.defineMotion("mantraFoldHorizontal", (cm, head, args, _vim, input) => {
   const view: EditorView = cm.cm6;
   const fold = view.state.field(foldField).headings.get(head.line);
   const stops = fold ? undefined : normalStops(cm, head.line);
@@ -569,7 +569,7 @@ const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines
   return current;
 };
 
-Vim.defineMotion("sukunaFoldRows", moveByLines);
+Vim.defineMotion("mantraFoldRows", moveByLines);
 
 type Position = { line: number; ch: number };
 type CharacterSearch = {

@@ -35,7 +35,7 @@ export const projectRegistrationResponseSchema = z.object({
   restored: z.boolean(),
   notes: z.array(z.string()),
 });
-export const projectSettingsRevisionHeader = "x-sukuna-project-settings-revision";
+export const projectSettingsRevisionHeader = "x-mantra-project-settings-revision";
 
 export const projectSettingsSchema = projectIdentity.extend({
   ...projectReadFields,

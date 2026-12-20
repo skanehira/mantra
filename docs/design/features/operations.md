@@ -67,7 +67,7 @@
 起動の手順:
 
 ```sh
-git clone <リポジトリ> ~/sukuna && cd ~/sukuna
+git clone <リポジトリ> ~/dev/github.com/skanehira/mantra && cd ~/dev/github.com/skanehira/mantra
 vp install
 PORT=4580 vp run prod
 ```
@@ -90,7 +90,7 @@ PORT=4580 vp run prod
 `OLLAMA_API_KEY` は子プロセスの共通の環境変数から外す。Ollama Cloud で Claude Code を動かすときだけ、専用の環境変数をその実行に渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。ランナー自身の環境変数や端末の設定を書き換えない。並行する別の会話や、次に起動する AI に接続先や認証情報を引き継がせないためである。
 
 決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す
-理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`SUKUNA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
+理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`MANTRA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
 採らなかった案: `scripts/prod.mjs` で外す (ランナーと画面のサーバーは、本番の起動かの判定に `NODE_ENV` を読む)。AI への指示で、テストのコマンドに `env -u NODE_ENV` を付けさせる (指示を守らなかった実行や、スクリプトから呼んだテストで漏れる)
 
 ### 環境変数
@@ -105,20 +105,21 @@ PORT=4580 vp run prod
 | `PORT` | 画面のサーバーが 0.0.0.0 で待ち受けるポートの番号 (1〜65535) | `4580` (`vp run prod` は、指定が無ければ `5173` を渡す) | 画面のサーバー | 番号として読めないか、そのポートで待ち受けられない (画面のサーバー) |
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決。ランナーが子プロセスに渡す | なし |
 | `OLLAMA_API_KEY` | Ollama Cloud の API キー | 無し | ランナー | なし。未設定または空なら Ollama Cloud の実行だけを断る |
-| `SUKUNA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
-| `SUKUNA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
-| `SUKUNA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`SUKUNA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`SUKUNA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
-| `SUKUNA_GH` | `gh` の偽物の台本のファイルのパス。あると `gh` を偽物にする | 無し (実物を使う) | 画面のサーバー、ランナー | 本番の起動である (両方) |
-| `SUKUNA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) | 無し (ランナーの起動に使うファイルの 2 つ上のディレクトリ) | ランナー | 本番の起動である (ランナー) |
-| `SUKUNA_ANTHY_DIC` | 入力欄の日本語入力の辞書 (anthy-unicode の `anthy.dic`) のファイルのパス | 無し (決まった場所を探す。`features/prompt-ime.md`「辞書の配信」) | 画面のサーバー | なし (日本語入力を使うときに、ファイルが無ければ辞書が無いと、読めなければ読めないと知らせる) |
-| `SUKUNA_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` | 画面のサーバー、ランナー | なし |
-| `SUKUNA_RESTORE_DELAY_MS` | 「復元」の手順 3 で、2 つのプロセスに終わるよう伝えるまで待つミリ秒。テストが短くするために使う | `2000` | `vp run prod` (`scripts/prod.mjs`) | なし |
-| `SUKUNA_RESTORE_KILL_MS` | 「復元」の手順 3 で、終わるよう伝えてから SIGKILL で止めるまでのミリ秒。テストが短くするために使う | `20000` | `vp run prod` (`scripts/prod.mjs`) | なし |
+| `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
+| `MANTRA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
+| `MANTRA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`MANTRA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`MANTRA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
+| `MANTRA_GH` | `gh` の偽物の台本のファイルのパス。あると `gh` を偽物にする | 無し (実物を使う) | 画面のサーバー、ランナー | 本番の起動である (両方) |
+| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) | 無し (ランナーの起動に使うファイルの 2 つ上のディレクトリ) | ランナー | 本番の起動である (ランナー) |
+| `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書 (anthy-unicode の `anthy.dic`) のファイルのパス | 無し (決まった場所を探す。`features/prompt-ime.md`「辞書の配信」) | 画面のサーバー | なし (日本語入力を使うときに、ファイルが無ければ辞書が無いと、読めなければ読めないと知らせる) |
+| `MANTRA_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` | 画面のサーバー、ランナー | なし |
+| `MANTRA_RESTORE_DELAY_MS` | 「復元」の手順 3 で、2 つのプロセスに終わるよう伝えるまで待つミリ秒。テストが短くするために使う | `2000` | `vp run prod` (`scripts/prod.mjs`) | なし |
+| `MANTRA_RESTORE_KILL_MS` | 「復元」の手順 3 で、終わるよう伝えてから SIGKILL で止めるまでのミリ秒。テストが短くするために使う | `20000` | `vp run prod` (`scripts/prod.mjs`) | なし |
 | `NODE_ENV` | `production` のとき本番の起動とする | 無し | 画面のサーバー、ランナー | なし |
 
 - 起動を失敗させるときは、理由をログに出して終わる。`vp run prod` は、もう一方のプロセスも止めて終わる (「起動」)
 - 偽物の台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」と「`gh` の偽物」が持つ
 - 起動時の環境変数の読み取りと検査は、両方のプロセスで `src/shared/env.ts` を使う。ディレクトリの置き場所は、作成時に `src/shared/db/startup.ts` で確かめる。Ollama Cloud のキーはランナーだけが使い、画面のサーバーには利用可否だけを返す
+- テストと E2E では、このほかに `MANTRA_E2E_HOME`・`MANTRA_E2E_CREATED_HOME`・`MANTRA_E2E_PROMPT_SHELL` と、中継の `MANTRA_TIMELINE_SOCKET`・`MANTRA_TIMELINE_TOKEN` を使う
 
 ### データの置き場所
 
@@ -126,13 +127,13 @@ PORT=4580 vp run prod
 
 | ディレクトリ | パス | 既定のパス (環境変数が無いとき) | 置くもの |
 | --- | --- | --- | --- |
-| データのディレクトリ | `$XDG_DATA_HOME/sukuna` | `~/.local/share/sukuna` | 失うと困るもの (データベース、画像、鍵、バックアップ、日本語入力の学習) |
-| 状態のディレクトリ | `$XDG_STATE_HOME/sukuna` | `~/.local/state/sukuna` | 再起動のあとも残すが、失っても作り直せるもの (ロック、子プロセスの記録、復元の受け渡し) |
-| 実行時のディレクトリ | `$XDG_RUNTIME_DIR/sukuna` | 状態のディレクトリ | プロセスが動いているあいだだけ要るもの (ランナーのソケット) |
+| データのディレクトリ | `$XDG_DATA_HOME/mantra` | `~/.local/share/mantra` | 失うと困るもの (データベース、画像、鍵、バックアップ、日本語入力の学習) |
+| 状態のディレクトリ | `$XDG_STATE_HOME/mantra` | `~/.local/state/mantra` | 再起動のあとも残すが、失っても作り直せるもの (ロック、子プロセスの記録、復元の受け渡し) |
+| 実行時のディレクトリ | `$XDG_RUNTIME_DIR/mantra` | 状態のディレクトリ | プロセスが動いているあいだだけ要るもの (ランナーのソケット) |
 
 決定: データ・状態・実行時の 3 つに分けて置く
 理由: XDG Base Directory の決まりに従うと、バックアップの対象 (データのディレクトリ) と、消してもよいもの (状態と実行時のディレクトリ) が、ディレクトリで分かれる
-採らなかった案: すべてをデータのディレクトリに置く (置き場所は 1 つで済むが、ロックや子プロセスの記録がバックアップしたいデータと混ざる)。`SUKUNA_HOME` で 1 つのディレクトリを指定できるまま残す (置き場所の決め方が 2 通りになる)
+採らなかった案: すべてをデータのディレクトリに置く (置き場所は 1 つで済むが、ロックや子プロセスの記録がバックアップしたいデータと混ざる)。`MANTRA_HOME` で 1 つのディレクトリを指定できるまま残す (置き場所の決め方が 2 通りになる)
 
 - 環境変数の値が空か、絶対パスでなければ、設定されていないとして既定のパスを使う (XDG Base Directory の決まりのとおり)
 - 3 つのパスは、両方のプロセスと復元の処理が、同じ規則で 1 か所 (`src/shared/env.ts`) で求める。各処理はデータベースのパスなどからディレクトリを導かず、求めたパスを受け取って使う
@@ -144,13 +145,13 @@ PORT=4580 vp run prod
 
 | パス | 中身 | 書くプロセス |
 | --- | --- | --- |
-| `sukuna.db` (と `-wal`・`-shm`) | SQLite のデータベース | 両方 |
+| `mantra.db` (と `-wal`・`-shm`) | SQLite のデータベース | 両方 |
 | `images/<conversation_id>/` | 貼り付けた画像とツールの結果の画像。名前と記録の形は `features/runtime.md`「書くプロセスの分担」 | 画面のサーバー (貼り付けた画像)、ランナー (ツールの結果の画像) |
 | `vapid.json` | Web Push の VAPID の鍵 (権限 0600)。無ければ起動のときに作る | 画面のサーバー |
 | `backups/` | バックアップ (下の「バックアップ」) | ランナー、復元の処理 |
 | `restore-db.tmp` (と `-journal`・`-wal`・`-shm`) | 復元で置き換える前のデータベースの写し (復元のあいだだけある) | 復元の処理 |
 
-- `restore-db.tmp` は、`sukuna.db` と同じディレクトリに置く。名前の付け替えでデータベースと置き換えるので、別のボリュームに置くと失敗するためである
+- `restore-db.tmp` は、`mantra.db` と同じディレクトリに置く。名前の付け替えでデータベースと置き換えるので、別のボリュームに置くと失敗するためである
 - `decisions/` が残っていても、アプリは読み書きしない。要らなければ消してよい。状態のディレクトリの `runner/recap/`・`logs/`・`runner-build.sha` と、`~/Library/LaunchAgents/` の `dev.sukuna.*.plist` も同じである。plist は、消す前に `launchctl bootout gui/<uid>/dev.sukuna.<名前>` で登録を外す
 
 状態のディレクトリの中身:
@@ -174,9 +175,9 @@ PORT=4580 vp run prod
 | `runner.sock` | ランナーの Unix ドメインソケット (既定のパス。`features/runtime.md`「プロセスと起動」) | ランナー |
 | `runner.sock.lock` と `runner.sock.lock.guard` | ソケットの確認と待ち受けを直列にするロック (`features/runtime.md`「プロセスと起動」) | ランナー |
 
-- `SUKUNA_RUNNER_SOCKET` でソケットのパスを指定したときは、ロックもそのソケットの隣に置く
-- sukuna の計画の記録、定期レポート、旧版から移行した操作・報告・相談は、アプリのデータベースとしてバックアップする
-- Claude Code のセッション記録と端末のプラグインが書くファイルは、Claude Code の設定のディレクトリに置く。sukuna のバックアップの対象外とする
+- `MANTRA_RUNNER_SOCKET` でソケットのパスを指定したときは、ロックもそのソケットの隣に置く
+- mantra の計画の記録、定期レポート、旧版から移行した操作・報告・相談は、アプリのデータベースとしてバックアップする
+- Claude Code のセッション記録と端末のプラグインが書くファイルは、Claude Code の設定のディレクトリに置く。mantra のバックアップの対象外とする
 
 ### 更新
 
@@ -184,7 +185,7 @@ PORT=4580 vp run prod
 
 ```sh
 # 動いている vp run prod を Ctrl+C で止める
-cd ~/sukuna && git pull && vp install
+cd ~/dev/github.com/skanehira/mantra && git pull && vp install
 PORT=4580 vp run prod
 ```
 
@@ -198,11 +199,11 @@ PORT=4580 vp run prod
 
 ### バックアップ
 
-- ランナーが、毎日 03:00 (Mac の時刻) に、SQLite のバックアップの機能 (`better-sqlite3` の `backup()`) でデータベースを写す。写し先は `backups/sukuna-<YYYY-MM-DD>.db` で、一時ファイルに書いてから名前を変える
+- ランナーが、毎日 03:00 (Mac の時刻) に、SQLite のバックアップの機能 (`better-sqlite3` の `backup()`) でデータベースを写す。写し先は `backups/mantra-<YYYY-MM-DD>.db` で、一時ファイルに書いてから名前を変える
 - 日ごとのバックアップは新しい 7 つを残し、古いものを消す (UC-015 B)
 - ランナーの起動時に、いちばん新しい日ごとのバックアップが 24 時間より古ければ、すぐに 1 回とる。起動の準備（データベースのロック待ちを含む）が 03:00 をまたいだときは、準備の完了後に予定分をとる。当日の予定分が保存済みなら、次の 03:00 を待つ
 - 新しい写しをとるとき、同じ日付のファイルがすでにあれば上書きする
-- バックアップの id は、ファイル名から先頭の `sukuna-` と末尾の `.db` を外したものとする。`sukuna-2026-11-26.db` は `2026-11-26`、`before-restore-20261125-101500.db` は `before-restore-20261125-101500` になる
+- バックアップの id は、ファイル名から先頭の `mantra-` と末尾の `.db` を外したものとする。`mantra-2026-11-26.db` は `2026-11-26`、`before-restore-20261125-101500.db` は `before-restore-20261125-101500` になる
 - 結果は `settings` の `backup_status` (`{ "lastAt": <時刻>, "lastError": <文か null> }`) に書く。失敗しても、次の 03:00 まで取り直さない
 - 会話の画像 (`images/`) は含めない。復元したあとに無い画像は、会話の表示で見つからないと出す (`features/conversation.md`)。ストックの件に添えた画像も同じで、送る前の件は送らずに残り、送った件はスレッドの見出しと会話の発言で見つからないと出す (`features/stock-thread.md`「画像の持ち方」)
 - 日本語入力の学習 (`ime/`) も含めない。復元しても、学習は復元の前のまま残る (`features/prompt-ime.md`「学習の保存」)
@@ -469,7 +470,7 @@ BR-072 は、次の作りで満たす。
 
 共通の規約 (接続範囲、エラーの形) は DESIGN.md「横断規約」の「接続範囲」と「エラー応答」に従う。
 
-画面は API の変更要求に `If-Sukuna-Restore-Generation` を付ける。復元前は `initial`、復元後は GET /api/me の世代を送る。サーバーの起動時の世代と異なれば 409 `conflict` を返す。応答には現行の世代を入れ、復元の受付番号があればそれも入れる。ヘッダーを送らない API クライアントには各 API の通常の規則を適用する。
+画面は API の変更要求に `If-Mantra-Restore-Generation` を付ける。復元前は `initial`、復元後は GET /api/me の世代を送る。サーバーの起動時の世代と異なれば 409 `conflict` を返す。応答には現行の世代を入れ、復元の受付番号があればそれも入れる。ヘッダーを送らない API クライアントには各 API の通常の規則を適用する。
 
 ### GET /api/me
 
@@ -481,7 +482,7 @@ BR-072 は、次の作りで満たす。
 
 - 既存のクライアントとの互換性のため、`login` と `device` は空文字で返す
 - `build` はビルドの識別子で、`vp build` のときに埋め込む
-- 復元したデータベースでは、応答ヘッダーの `X-Sukuna-Restore-Generation` に置き換えごとの識別子を返す。受付番号がある場合は `X-Sukuna-Restore-Request` にも入れる。画面は最初に開くときと、WebSocket の購読を送る前に、キャッシュを使わずにこの応答を読む
+- 復元したデータベースでは、応答ヘッダーの `X-Mantra-Restore-Generation` に置き換えごとの識別子を返す。受付番号がある場合は `X-Mantra-Restore-Request` にも入れる。画面は最初に開くときと、WebSocket の購読を送る前に、キャッシュを使わずにこの応答を読む
 
 ### GET /api/settings
 

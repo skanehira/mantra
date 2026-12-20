@@ -241,7 +241,7 @@
 
 **私的辞書のファイル**:
 
-- 置き場所は WASM の中の `/home/sukuna/.config/anthy/private_words_default` で、学習のファイルと同じく読み込みのときに置き、学習と一緒に保存する (「変換の部品」の「読み込み」、「学習の保存」)
+- 置き場所は WASM の中の `/home/mantra/.config/anthy/private_words_default` で、学習のファイルと同じく読み込みのときに置き、学習と一緒に保存する (「変換の部品」の「読み込み」、「学習の保存」)
 - 1 行に 1 組を `<読み> #T35*1000 <文>` の形で書く。品詞の `#T35` (名詞) と頻度の 1000 は vime の登録と同じである
 - 行は、読みを UTF-8 のバイト列として比べた順に並べる。Anthy は並んでいる前提で探すので、並びが崩れた行の語は変換に出ない
 - 新しい行は、先頭の空白までを読みとみなして、読みが新しい行の読み以上になる最初の行の前に入れる。Anthy の登録の関数と同じ入れ方である。ほかの行は動かさず、この形に当たらない行も消さない
@@ -334,28 +334,28 @@
 
 - 部品はタブごとに 1 つ作り、そのタブで最初に日本語入力をオンにしたときに読み込む。アプリを開いただけでは読み込まない (辞書の転送と 21MB ほどのメモリを、使わない人に負わせないため)
 - 読み込みでは、WASM と、辞書 (`GET /api/ime/dictionary`) と、学習 (`GET /api/ime/learning`。私的辞書を含む) を取り、WASM の中のファイルシステム (MEMFS) に置いてから `anthy_init` を呼ぶ。読み込んだ後は、MEMFS の辞書のファイルを消す (Anthy は初期化で辞書をヒープに写すので、元のファイルは要らない)
-- WASM の中の環境変数は `HOME` を `/home/sukuna`、`XDG_CONFIG_HOME` を `/home/sukuna/.config` にし、学習を `/home/sukuna/.config/anthy/` に書かせる。設定のファイルは `/etc/anthy-unicode.conf` に、辞書の場所を書いて置く
+- WASM の中の環境変数は `HOME` を `/home/mantra`、`XDG_CONFIG_HOME` を `/home/mantra/.config` にし、学習を `/home/mantra/.config/anthy/` に書かせる。設定のファイルは `/etc/anthy-unicode.conf` に、辞書の場所を書いて置く
 - 読み込みのあいだも、オンにしてローマ字を打てる。読み込みが終わる前に `prompt.ime.convert` を押すと、メッセージ「日本語入力の辞書を読み込んでいます」を出し、変換しない
 - 辞書が無いか (`ime_dictionary_missing`)、辞書か WASM を読めなければ、応答の `message` か「日本語入力を準備できませんでした」をエラーのメッセージに出す。日本語入力をオフに戻し (「あ」の札も消える)、未確定の文字があれば読みのまま確定する。次にオンにしたときに読み込み直す
 - 学習を読めなければ、エラーのメッセージ「日本語入力の学習を読み込めませんでした。この画面では学習を保存しません」を出し、学習なしで続ける。このタブでは学習を保存しない (読めなかった学習を空の学習で上書きしないため)
 
 ### 辞書の配信
 
-辞書は、サーバーが Mac に入っている anthy-unicode の辞書のファイルを探して配る。sukuna は辞書を同梱しない。
+辞書は、サーバーが Mac に入っている anthy-unicode の辞書のファイルを探して配る。mantra は辞書を同梱しない。
 
 - 次の順に探し、最初に見つかったものを使う。ファイルが無い (`ENOENT`) 場所は飛ばす。見つかったが読めない (権限など) ときは、ほかの場所を探さずに失敗にする (DESIGN.md「既知の制約」の `existsSync` の項)
-  1. 環境変数 `SUKUNA_ANTHY_DIC` のパス (`features/operations.md`「環境変数」)
+  1. 環境変数 `MANTRA_ANTHY_DIC` のパス (`features/operations.md`「環境変数」)
   2. `~/.local/share/anthy-unicode/anthy.dic`
   3. `~/.nix-profile/share/anthy-unicode/anthy.dic`
   4. `/opt/homebrew/share/anthy-unicode/anthy.dic`
   5. `/usr/local/share/anthy-unicode/anthy.dic`
   6. `/usr/share/anthy-unicode/anthy.dic`
-- `SUKUNA_ANTHY_DIC` を指定したのにファイルが無ければ、ほかの場所を探さず、辞書が無いとして扱う (指定の誤りを、別の辞書で隠さないため)
+- `MANTRA_ANTHY_DIC` を指定したのにファイルが無ければ、ほかの場所を探さず、辞書が無いとして扱う (指定の誤りを、別の辞書で隠さないため)
 - 探すのは要求のたびに行う。Mac に anthy-unicode を入れた後、サーバーを再起動しなくても使える
 - 原 anthy (9100h) の辞書は探さない。PoC で確かめたのは anthy-unicode の辞書だけである
 
-決定: 辞書は Mac に入っている anthy-unicode のファイルを配り、sukuna は同梱しない
-理由: 辞書は GPL の alt-cannadic を元にしていて、MIT の sukuna に同梱すると GPL の義務と「単なる同梱」に当たるかの判断が要る。Mac のファイルを配るだけなら再配布にならない。vime を使う開発者の Mac には、すでに入っている
+決定: 辞書は Mac に入っている anthy-unicode のファイルを配り、mantra は同梱しない
+理由: 辞書は GPL の alt-cannadic を元にしていて、MIT の mantra に同梱すると GPL の義務と「単なる同梱」に当たるかの判断が要る。Mac のファイルを配るだけなら再配布にならない。vime を使う開発者の Mac には、すでに入っている
 採らなかった案: 導入のときに fcitx5-prebuilder のリリースから取る (外部のリリースの URL に頼る)。リポジトリに同梱する (GPL の義務を負う)
 
 ### 学習の保存
@@ -465,7 +465,7 @@ Mac の anthy-unicode の辞書のファイルを返す。探し方は「辞書�
 | `GET /api/ime/dictionary`、`GET /api/ime/learning`、`PUT /api/ime/learning` | API ハンドラ | `src/server/modules/ime/adapter/routes.ts` | 作る |
 | 辞書の探索と API の結合テスト (辞書と学習は一時ディレクトリのファイルを使う) | テスト | `src/server/modules/ime/adapter/routes.test.ts` | 作る |
 | ルートを組み立てに足す | API ハンドラ | `src/server/app.ts`、`src/server/runtime.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
-| `SUKUNA_ANTHY_DIC` を読む | 共有 | `src/shared/env.ts` | 足す |
+| `MANTRA_ANTHY_DIC` を読む | 共有 | `src/shared/env.ts` | 足す |
 | 入力欄の日本語入力の E2E (変換して送る流れと、学習が読み込み直した後に効く流れ) | テスト | `e2e/prompt-ime.spec.ts` | 作る |
 | 複数行の入力欄で、候補のウィンドウが未確定の文字の行のすぐ上に出る E2E | テスト | `e2e/prompt-ime.spec.ts` | 足す |
 | 文節を伸ばして選び直した変換が、読み込み直した後も同じ文で出る E2E (読み込み直した後に候補が先頭に出る E2E を置き換える) | テスト | `e2e/prompt-ime.spec.ts` | 足す |
@@ -526,7 +526,7 @@ E2E 対象動線: （US-085）変換で文節を伸ばして 1 文節にし、�
 
 E2E 対象動線: （US-085）入力欄に 3 行書き、3 行目の末尾で日本語入力をオンにして `hontou` と打つと、候補のウィンドウが 3 行目のすぐ上に出て、ウィンドウの下端が 3 行目の上端にそろい、1 行目と 2 行目に重なる
 
-- 単体テストの Anthy は Port の偽物に差し替える。読みごとに文節の区切りと候補を決めた表を返し、確定を記録する。E2E は、Mac に入った本物の anthy-unicode の辞書と、ビルドした WASM を使う。辞書が見つからないときは、E2E を飛ばさずに、`SUKUNA_ANTHY_DIC` の指定を求める文で失敗させる
+- 単体テストの Anthy は Port の偽物に差し替える。読みごとに文節の区切りと候補を決めた表を返し、確定を記録する。E2E は、Mac に入った本物の anthy-unicode の辞書と、ビルドした WASM を使う。辞書が見つからないときは、E2E を飛ばさずに、`MANTRA_ANTHY_DIC` の指定を求める文で失敗させる
 - ローマ字の変換は、vime の `tests/vime/romaji_spec.lua` のケースを 1 件ずつ移して確かめる
 - 候補のウィンドウの置き場所の E2E は、入力欄の Insert で日本語入力をオフのまま 2 行書いて改行し、3 行目で Ctrl+j を押して `hontou` と打ち、自動の候補のウィンドウで確かめる。ウィンドウの下端が 3 行目の未確定の文字の装飾 (`.cm-ime-preedit`) の上端と 1px 以内でそろうことと、ウィンドウの下端が入力欄の枠の上端より下にあることを、ブラウザの中の位置で確かめる。ウィンドウが出た画面を撮影する
 - ローマ字の変換の property テストでは、母音で終わる綴り (例: `ka`、`shi`、`kyo`) を並べて渡すと対応するかなを並べたものになること (正の性質) と、打っている途中の変換と確定の変換が末尾の `n` を除いて同じかなになることを確かめる

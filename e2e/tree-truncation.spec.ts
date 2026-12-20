@@ -12,7 +12,7 @@ const conversations = [
   ["00000000000000000000000121", "短い題名"],
 ] as const;
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
@@ -26,7 +26,7 @@ test.beforeAll(() => {
   db.close();
 });
 test.afterAll(() => {
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!));
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!));
   db.pragma("foreign_keys = ON");
   db.prepare("DELETE FROM conversations WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
@@ -37,7 +37,7 @@ test("要対応の長い題名を 2 行に省略し、フォーカスがある�
   page,
 }) => {
   await page.goto("/");
-  const tree = page.getByRole("region", { name: "sukuna", exact: true });
+  const tree = page.getByRole("region", { name: "mantra", exact: true });
   const row = tree.getByRole("button").filter({ hasText: longTitle });
   await expect(row).toHaveCount(1);
   const rowText = row.getByText(longTitle, { exact: true });

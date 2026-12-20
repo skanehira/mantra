@@ -12,7 +12,7 @@ export function createBrowserNotifications(deps: { title(value: string): void })
   return {
     updateTitle: (snapshot: ProjectsResponse) => {
       const count = snapshot.urgent.filter(({ unread }) => unread).length;
-      deps.title(count === 0 ? "sukuna" : "(" + count + ") sukuna");
+      deps.title(count === 0 ? "mantra" : "(" + count + ") mantra");
     },
   };
 }

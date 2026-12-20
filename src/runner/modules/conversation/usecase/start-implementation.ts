@@ -541,7 +541,7 @@ async function chooseWorktree(
     const identity = await deps.reserveDirectory(path);
     if (identity === null) continue;
     const worktreeId = deps.id();
-    const lockReason = `sukuna-implementation-${worktreeId}`;
+    const lockReason = `mantra-implementation-${worktreeId}`;
     const creation: ReservationCreation = {
       directory: identity,
       startCommit: request.baseCommit,

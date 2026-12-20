@@ -387,7 +387,7 @@ describe("起動の処理", () => {
             (directory) => statSync(directory).mode & 0o777,
           ),
         ).toEqual([0o700, 0o700, 0o700]);
-        expect(existsSync(join(directories.data, "sukuna.db"))).toBe(true);
+        expect(existsSync(join(directories.data, "mantra.db"))).toBe(true);
         expect(existsSync(join(directories.state, "db.lock"))).toBe(false);
       } finally {
         opened.close();
@@ -519,7 +519,7 @@ describe("起動の処理", () => {
   it("データベースを開けなければ、起動の処理は失敗を返し、ロックが残らない", async () => {
     const home = createTempHome();
     const directories = xdgDirectoriesIn(home);
-    mkdirSync(join(directories.data, "sukuna.db"), { recursive: true });
+    mkdirSync(join(directories.data, "mantra.db"), { recursive: true });
 
     try {
       const result = await startDatabase({ directories });
@@ -549,7 +549,7 @@ describe("起動の処理", () => {
       expect(result.isErr()).toBe(true);
       if (!result.isErr()) throw new Error("起動に成功してしまいました");
       expect(result.error.type).toBe("lock_timeout");
-      expect(existsSync(join(directories.data, "sukuna.db"))).toBe(false);
+      expect(existsSync(join(directories.data, "mantra.db"))).toBe(false);
       expect(existsSync(join(directories.state, "db.lock"))).toBe(true);
     } finally {
       removeTempHome(home);

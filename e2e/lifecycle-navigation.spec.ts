@@ -8,7 +8,7 @@ const title = "締めくくりを試す在庫の相談";
 const reply = "在庫の相談を再開してください";
 
 function withDatabase(work: (db: Database.Database) => void) {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home), { fileMustExist: true });
   try {

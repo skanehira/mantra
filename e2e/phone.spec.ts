@@ -218,7 +218,7 @@ test("（US-081）スマホの最初の指示でスキルとファイルを絞�
   page,
   request,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const created = await request.post("/api/conversations", {
     data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },

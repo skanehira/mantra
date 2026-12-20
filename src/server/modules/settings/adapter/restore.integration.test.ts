@@ -19,7 +19,7 @@ const outsideProd = {
   error: { code: "conflict", message: "復元は vp run prod で起動したときだけできます。" },
 };
 const supervised = (): RestoreSupervisor => ({ request: async () => true });
-const backupPath = (home: string) => join(home, "backups", "sukuna-2026-11-25.db");
+const backupPath = (home: string) => join(home, "backups", "mantra-2026-11-25.db");
 
 function setValue(db: ReturnType<typeof openMigratedDatabase>["sqlite"], value: string) {
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('sample', ?)").run(
@@ -80,13 +80,13 @@ it.each([false, true])(
         expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
         expect(readdirSync(join(home, "backups")).sort()).toEqual([
           "before-restore-20261128-101500.db",
-          "sukuna-2026-11-25.db",
+          "mantra-2026-11-25.db",
         ]);
         expect({
           data: readdirSync(home).sort(),
           state: readdirSync(directories.state).sort(),
         }).toEqual({
-          data: ["backups", "sukuna.db", "sukuna.db-shm", "sukuna.db-wal"],
+          data: ["backups", "mantra.db", "mantra.db-shm", "mantra.db-wal"],
           state: ["db.lock.guard", "restore-worker.lock.guard"],
         });
       } finally {

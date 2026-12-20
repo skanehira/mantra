@@ -114,7 +114,7 @@ it("（US-002）会話で実装を頼み、AI が実装を始めたことを知�
       {
         type: "tool_use",
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: "plan",
           parent_tool_use_id: null,
           input: {
@@ -157,7 +157,7 @@ it("移行済みの計画の更新前後で、一覧と同じ会話の進捗が�
         match: "^更新$",
         steps: [
           {
-            tool: "mcp__sukuna__timeline_tasks",
+            tool: "mcp__mantra__timeline_tasks",
             input: { ops: [{ op: "update", id: "b", done: [4, 5] }] },
           },
           { hold: true },
@@ -231,7 +231,7 @@ it("（US-069）更新前に計画を立てていた会話は、更新したあ�
     createdAt: seq * 10,
     payload: { tool_use_id: toolUseId, is_error: false },
   });
-  const app = "mcp__sukuna__timeline_tasks";
+  const app = "mcp__mantra__timeline_tasks";
   const records = {
     forked: {
       seed: [

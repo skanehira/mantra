@@ -152,7 +152,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
   }): Promise<Result<DraftOutcome, string>> {
     const { id, attach, repository, lessons: targetLessons, allLessons, criteria } = options;
     const attachMode = attach !== undefined;
-    const branch = attach?.branch ?? `sukuna/improve-${id}`;
+    const branch = attach?.branch ?? `mantra/improve-${id}`;
     const ask: LessonDependencies = {
       ...deps.lessons,
       repo: attachMode ? { ...deps.lessons.repo, enabled: () => true } : deps.lessons.repo,
@@ -533,7 +533,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       return null;
     }
     const id = deps.id();
-    const branch = `sukuna/improve-${id}`;
+    const branch = `mantra/improve-${id}`;
     const fetched = await git.fetchTip(criteria.repository.path, criteria.repository.defaultBranch);
     if (fetched.isErr()) return fetched.error.message;
     const tip = fetched.value.tip;

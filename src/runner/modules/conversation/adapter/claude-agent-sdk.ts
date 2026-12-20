@@ -337,7 +337,7 @@ export class ClaudeAgentSdk implements AgentPort {
       });
     };
     const server = createSdkMcpServer({
-      name: "sukuna",
+      name: "mantra",
       tools: params.appTools.map((appTool) => {
         const handler = async (value: unknown) => {
           const result = await appTool.handler(value, params.context);
@@ -413,7 +413,7 @@ export class ClaudeAgentSdk implements AgentPort {
               ? { enabledPlugins: { ...harness?.enabledPlugins, ...disabled } }
               : {}),
           },
-          mcpServers: { sukuna: server },
+          mcpServers: { mantra: server },
           hooks: {
             UserPromptSubmit: [
               {
@@ -462,7 +462,7 @@ export class ClaudeAgentSdk implements AgentPort {
           },
           allowedTools: params.appTools
             .filter((appTool) => appTool.autoAllow)
-            .map((appTool) => `mcp__sukuna__${appTool.name}`),
+            .map((appTool) => `mcp__mantra__${appTool.name}`),
           spawnClaudeCodeProcess: this.spawnProcess,
           canUseTool: async (name, value, options) => {
             const agent = options.agentID === undefined ? {} : { fromSubagent: true };

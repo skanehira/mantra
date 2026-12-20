@@ -9,7 +9,7 @@ test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), hei
 test("（US-090）`Space p` で切り替えの窓を開き、表示中でないワークスペースの会話の題名の離れた文字を打って Enter を押すと、表示先がそのワークスペースに切り替わってその会話が開く", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000046";
   const conversation = "00000000000000000000000131";

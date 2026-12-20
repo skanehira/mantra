@@ -11,7 +11,7 @@ let project: { path: string; defaultBranch: string };
 let worktree: { path: string; branch: string; branchCreated: boolean };
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-worktree-branch-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-worktree-branch-")));
   fake = new FakeGit();
   project = { path: join(root, "repo"), defaultBranch: "main" };
   fake.init(project.path);

@@ -17,7 +17,7 @@ out="$root/src/front/ime/anthy"
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
 
-export EM_CACHE="${EM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sukuna/emscripten}"
+export EM_CACHE="${EM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/mantra/emscripten}"
 mkdir -p "$EM_CACHE"
 
 source_dir="$work/anthy-unicode"

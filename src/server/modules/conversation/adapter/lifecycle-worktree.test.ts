@@ -318,10 +318,10 @@ it("閉じた会話をもう一度閉じると、worktree を確かめ直し、�
 it("自動フローの worktree で動く会話を閉じても、その worktree には触れない", async () => {
   const f = await fixture();
   const path = join(f.project, ".claude/worktrees/issue-42");
-  f.fake.addWorktree(f.project, path, { branch: "sukuna/issue-42", start: "refs/heads/main" });
+  f.fake.addWorktree(f.project, path, { branch: "mantra/issue-42", start: "refs/heads/main" });
   f.serverDb.sqlite
     .prepare(
-      "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('flow','p',?,'sukuna/issue-42','flow')",
+      "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('flow','p',?,'mantra/issue-42','flow')",
     )
     .run(path);
   f.serverDb.sqlite

@@ -9,10 +9,10 @@ test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), hei
 test("別のワークスペースに切り替えると、会話と右の表示が消え、ツリーとボードが入れ替わる", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000042";
-  const tree = page.getByRole("region", { name: "sukuna" });
+  const tree = page.getByRole("region", { name: "mantra" });
   const conversation = page.getByRole("region", { name: /^会話: / });
   const right = page.getByRole("region", { name: "タイムライン", exact: true });
   try {
@@ -67,12 +67,12 @@ test("別のワークスペースに切り替えると、会話と右の表示�
 test("空の移動先に登録済みプロジェクトを移し、空のワークスペースを削除すると候補から消えて表示先の名前の選択が出る", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000043";
   const empty = "00000000000000000000000045";
   const conversation = "00000000000000000000000120";
-  const tree = page.getByRole("region", { name: "sukuna" });
+  const tree = page.getByRole("region", { name: "mantra" });
   const menu = page
     .locator("[data-tree-panel]")
     .getByRole("button", { name: "ワークスペース", exact: true });
@@ -153,12 +153,12 @@ test("空の移動先に登録済みプロジェクトを移し、空のワー�
 test("左上で「すべてのワークスペース」を選ぶと、ツリーと一覧に全ワークスペースの会話が並ぶ", async ({
   page,
 }) => {
-  const home = process.env.SUKUNA_E2E_HOME!;
+  const home = process.env.MANTRA_E2E_HOME!;
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000044";
   const conversation = "00000000000000000000000121";
   const workConversation = "00000000000000000000000122";
-  const tree = page.getByRole("region", { name: "sukuna" });
+  const tree = page.getByRole("region", { name: "mantra" });
   const board = page.getByRole("region", { name: "一覧", exact: true });
   const menu = page
     .locator("[data-tree-panel]")

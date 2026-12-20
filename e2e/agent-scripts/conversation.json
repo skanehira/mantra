@@ -612,13 +612,13 @@
       "match": "^スマホで注文 CSV の修正を確認する$",
       "steps": [
         {
-          "tool": "mcp__sukuna__report_conversation_stage",
+          "tool": "mcp__mantra__report_conversation_stage",
           "input": {
             "stage": "implement"
           }
         },
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {
@@ -667,7 +667,7 @@
       "match": "^注文 CSV の文字化けを直して$",
       "steps": [
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {
@@ -703,7 +703,7 @@
       "match": "^タイムラインの作業を始める$",
       "steps": [
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {
@@ -753,7 +753,7 @@
           "required": true
         },
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {
@@ -770,7 +770,7 @@
           "required": true
         },
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {
@@ -787,7 +787,7 @@
           "required": true
         },
         {
-          "tool": "mcp__sukuna__timeline_tasks",
+          "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [
               {

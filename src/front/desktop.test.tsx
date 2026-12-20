@@ -83,7 +83,7 @@ async function setup() {
   host.id = "root";
   document.body.append(host);
   const open = async (url: string, workspace = f.work) => {
-    sessionStorage.setItem("sukuna:workspace", workspace);
+    sessionStorage.setItem("mantra:workspace", workspace);
     history.replaceState(null, "", url);
     await act(async () => {
       const stop = mountDesktop();
@@ -141,7 +141,7 @@ it("表示中でないワークスペースの通知を選ぶと、そのワー�
   await screen.findByRole("button", { name: "予約 を開閉" });
   await chooseNotification("知らせ: 注文の会話 (注文) (個人)");
   await waitFor(() =>
-    expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+    expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
       "/conversations/" + conversation,
       f.personal,
     ]),
@@ -171,7 +171,7 @@ it("（US-034）表示中でないワークスペースの通知を選んだと�
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
   expect([
     window.location.pathname,
-    sessionStorage.getItem("sukuna:workspace"),
+    sessionStorage.getItem("mantra:workspace"),
     await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (別の所属)" }),
     f.request.mock.calls.filter(([url]) => url === "/api/notifications/dismiss"),
   ]).toEqual(["/", f.personal, expect.anything(), []]);
@@ -198,14 +198,14 @@ it("（US-034）表示中のワークスペースと表示中でないワーク�
   f.awaitDecision("00000000000000000000000021", "p");
   await f.open("/");
   await f.connect();
-  await waitFor(() => expect(document.title).toBe("(1) sukuna"));
+  await waitFor(() => expect(document.title).toBe("(1) mantra"));
   vi.useFakeTimers();
   f.awaitDecision("00000000000000000000000022", "p");
   f.awaitDecision("00000000000000000000000023", "q");
   await act(async () => f.hub.inbox(["00000000000000000000000022", "00000000000000000000000023"]));
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   vi.useRealTimers();
-  await waitFor(() => expect(document.title).toBe("(2) sukuna"));
+  await waitFor(() => expect(document.title).toBe("(2) mantra"));
 });
 
 it("（US-001）ワークスペースが 1 つも無いと作成の欄だけが出て、作成するとその空の一覧が開く", async () => {
@@ -251,7 +251,7 @@ it("（US-034）通知に付いたワークスペースが削除されていた�
   );
   expect([
     window.location.pathname,
-    sessionStorage.getItem("sukuna:workspace"),
+    sessionStorage.getItem("mantra:workspace"),
     loads() - before,
     screen.queryByRole("listbox", { name: "通知の一覧" }),
   ]).toEqual(["/", f.work, 1, null]);
@@ -283,8 +283,8 @@ it.each([
     expect(await screen.findByRole("button", { name: "注文 を開閉" })).toBeVisible();
     expect([
       window.location.pathname,
-      sessionStorage.getItem("sukuna:workspace"),
-      window.history.state?.sukunaDepth,
+      sessionStorage.getItem("mantra:workspace"),
+      window.history.state?.mantraDepth,
     ]).toEqual(["/", target ? f[target] : "all", 0]);
   },
 );
@@ -295,7 +295,7 @@ it("（US-090）「すべてのワークスペース」の表示中にプロジ�
   await screen.findByRole("button", { name: "注文 を開閉" });
   await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
-  expect(sessionStorage.getItem("sukuna:workspace")).toBe("all");
+  expect(sessionStorage.getItem("mantra:workspace")).toBe("all");
 });
 
 it("（US-090）窓を開いた後に対象が別のワークスペースへ移っていたら、選んでも対象は開かず、エラーのメッセージが出る", async () => {
@@ -314,7 +314,7 @@ it("（US-090）窓を開いた後に対象が別のワークスペースへ移�
       "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
     ),
   );
-  expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+  expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
     "/",
     f.personal,
   ]);
@@ -370,7 +370,7 @@ it.each([["プロジェクト", "予約"]])(
         "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
       ),
     );
-    expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+    expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
       "/usage",
       f.work,
     ]);
@@ -395,7 +395,7 @@ it("表示先と同じワークスペースの対象を窓から選んだとき�
   expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
   await chooseInSwitcher("注文の会話");
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
-  expect([failed, sessionStorage.getItem("sukuna:workspace")]).toEqual([true, f.work]);
+  expect([failed, sessionStorage.getItem("mantra:workspace")]).toEqual([true, f.work]);
   expect(screen.queryAllByRole("alert").map((alert) => alert.textContent)).not.toContain(
     "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
   );
@@ -435,7 +435,7 @@ it("窓の候補より先にワークスペースの削除が表示先の選択�
       "! 選んだワークスペースは削除されています。切り替えの窓から選び直してください。",
     ),
   );
-  expect([window.location.pathname, sessionStorage.getItem("sukuna:workspace")]).toEqual([
+  expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
     "/",
     f.work,
   ]);
@@ -777,7 +777,7 @@ it("登録先の確定前にツリーで設定を選ぶと、所属の再確認�
   f.move("q", f.work);
   await f.open("/usage");
   await f.connect();
-  const tree = () => screen.getByRole("region", { name: "sukuna" });
+  const tree = () => screen.getByRole("region", { name: "mantra" });
   await act(async () =>
     within(tree()).getByRole("button", { name: "プロジェクトを登録する" }).click(),
   );
@@ -796,7 +796,7 @@ it("利用量に戻って登録先を選び直す途中で再集計されても�
   f.seedUsage();
   await f.open("/usage");
   await f.connect();
-  const tree = screen.getByRole("region", { name: "sukuna" });
+  const tree = screen.getByRole("region", { name: "mantra" });
   await act(async () =>
     within(tree).getByRole("button", { name: "プロジェクトを登録する" }).click(),
   );
@@ -935,7 +935,7 @@ it("別の画面を自分で開いた後は設定の保存失敗を通知しな�
   const save = pauseSave(f);
   press(field, "<CR>");
   await act(async () => {
-    history.pushState({ sukunaDepth: 1, workspaceId: f.work }, "", "/usage");
+    history.pushState({ mantraDepth: 1, workspaceId: f.work }, "", "/usage");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await act(async () => save.fail());
@@ -969,7 +969,7 @@ it.each(["ツリー", "設定"])("別の項目を経て登録を取り消すと%
   await f.open("/settings?project=p");
   await f.connect();
   const target = (name: string) =>
-    within(screen.getByRole("region", { name: scope === "ツリー" ? "sukuna" : "設定" })).getByRole(
+    within(screen.getByRole("region", { name: scope === "ツリー" ? "mantra" : "設定" })).getByRole(
       "button",
       { name },
     );

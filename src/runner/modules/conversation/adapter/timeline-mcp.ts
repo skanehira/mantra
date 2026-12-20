@@ -4,10 +4,10 @@ import type { OpenParams } from "../domain/agent-port";
 import { isTimelineTool } from "./timeline-tools";
 import { historyToolSchema } from "./history-tools";
 
-export const timelineMcpName = "sukuna_timeline";
-export const importMcpName = "sukuna_import";
-type RelayName = typeof timelineMcpName | typeof importMcpName | "sukuna";
-export const timelineMcpTokenKey = "SUKUNA_TIMELINE_TOKEN";
+export const timelineMcpName = "mantra_timeline";
+export const importMcpName = "mantra_import";
+type RelayName = typeof timelineMcpName | typeof importMcpName | "mantra";
+export const timelineMcpTokenKey = "MANTRA_TIMELINE_TOKEN";
 export const isSessionMcpTool = (name: string) =>
   isTimelineTool(name) || historyToolSchema(name) !== undefined || name === "complete_design";
 
@@ -36,7 +36,7 @@ export function createTimelineMcp(
       sessions.set(token, {
         context,
         appTools:
-          server === "sukuna"
+          server === "mantra"
             ? appTools
             : appTools.filter(
                 (tool) => isSessionMcpTool(tool.name) === (server === timelineMcpName),
@@ -45,7 +45,7 @@ export function createTimelineMcp(
       return {
         command: node,
         args: [relayPath],
-        env: { SUKUNA_TIMELINE_SOCKET: socket, [timelineMcpTokenKey]: token },
+        env: { MANTRA_TIMELINE_SOCKET: socket, [timelineMcpTokenKey]: token },
         required: true,
         default_tools_approval_mode: "approve",
       };
@@ -57,7 +57,7 @@ export function createTimelineMcp(
 
   function register(app: Hono) {
     app.get("/timeline-mcp/tools", (c) => {
-      const run = sessions.get(c.req.header("x-sukuna-timeline-token") ?? "");
+      const run = sessions.get(c.req.header("x-mantra-timeline-token") ?? "");
       if (!run) return c.json({ error: "実行が見つかりません。" }, 401);
       return c.json({
         tools: run.appTools.map(({ name, description, input }) => ({
@@ -68,7 +68,7 @@ export function createTimelineMcp(
       });
     });
     app.post("/timeline-mcp/tools", async (c) => {
-      const token = c.req.header("x-sukuna-timeline-token") ?? "";
+      const token = c.req.header("x-mantra-timeline-token") ?? "";
       const run = sessions.get(token);
       if (!run) return c.json({ error: "実行が見つかりません。" }, 401);
       const value = await c.req.json<unknown>().catch(() => null);
@@ -88,7 +88,7 @@ export function createTimelineMcp(
       return c.json({
         isError: result.isError,
         content: [{ type: "text", text: result.text }],
-        structuredContent: { sukunaAccepted: !result.isError },
+        structuredContent: { mantraAccepted: !result.isError },
       });
     });
   }

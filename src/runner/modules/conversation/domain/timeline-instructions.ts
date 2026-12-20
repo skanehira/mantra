@@ -8,7 +8,7 @@ export const timelineTaskGuidance = `複数の手順がある作業では、ま�
 ${categoryTable}`;
 
 export function timelineInstructions(agent: Agent): string {
-  const prefix = agent === "codex" ? "mcp__sukuna_timeline__" : "mcp__sukuna__";
+  const prefix = agent === "codex" ? "mcp__mantra_timeline__" : "mcp__mantra__";
   return `複数の手順がある作業の計画と進み具合は、${prefix}timeline_tasks に書いてください。次の手順へ進むときと作業を終えるときに更新してください。
 ${timelineTaskGuidance}
 作業の続きで親の ID が分からないときは、${prefix}timeline_read で確認してください。読み取りの失敗や省略などで親を特定できなければ、ID を推測したり親を重ねて作ったりせず、確認できた手順だけを更新してください。`;

@@ -15,7 +15,7 @@ import { workspaceNotFound } from "../../workspace/usecase/workspaces";
 
 const day = 86_400_000;
 const planNames =
-  "('mcp__sukuna__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')";
+  "('mcp__mantra__timeline_tasks', 'mcp__timeline__timeline_tasks', 'timeline_tasks')";
 const projectNotFound = {
   code: "not_found" as const,
   message: "プロジェクトが見つかりません。プロジェクトを選び直してください。",

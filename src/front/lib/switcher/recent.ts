@@ -9,7 +9,7 @@ const entrySchema = z.strictObject({
 });
 export type RecentEntry = z.infer<typeof entrySchema>;
 export const recentLimit = 200;
-const storageKey = "sukuna:switcher:recent";
+const storageKey = "mantra:switcher:recent";
 
 export function createRecentLog(storage: Pick<Storage, "getItem" | "setItem">, now: () => number) {
   function read(): RecentEntry[] {

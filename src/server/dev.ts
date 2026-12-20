@@ -102,6 +102,6 @@ function createDevApp({
           parts: ["threads"],
         }),
     ),
-    ime: getImeDependencies(process.env.SUKUNA_ANTHY_DIC || null),
+    ime: getImeDependencies(process.env.MANTRA_ANTHY_DIC || null),
   });
 }

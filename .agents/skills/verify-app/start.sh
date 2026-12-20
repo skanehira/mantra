@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 動作確認用の sukuna を、本番とは別のデータ・ポート・ソケットで起動する。
+# 動作確認用の mantra を、本番とは別のデータ・ポート・ソケットで起動する。
 # 使い方: start.sh <worktree のパス> [ポート]   ポートの既定は 5180 (並べる検証は 5190・5200)
 #         start.sh stop <worktree>           起動したサーバーを止め、一時ディレクトリを消す
-# 環境: SUKUNA_VERIFY_HOME (一時ディレクトリの親。既定は $TMPDIR)
+# 環境: MANTRA_VERIFY_HOME (一時ディレクトリの親。既定は $TMPDIR)
 set -euo pipefail
 
 if [[ "${1:-}" == "stop" ]]; then
@@ -22,13 +22,13 @@ fi
 root="$(cd "$worktree" && pwd)"
 name="$(basename "$root")"
 # パスは末尾の / や重複した / を正規化する。状態ファイルに書いた値を、記録の探索に使うため
-verify_home="${SUKUNA_VERIFY_HOME:-${TMPDIR:-/tmp}}/sukuna-verify/$name"
+verify_home="${MANTRA_VERIFY_HOME:-${TMPDIR:-/tmp}}/mantra-verify/$name"
 verify_home="$(cd "$(dirname "$verify_home")" 2>/dev/null && echo "$(pwd -P)/$name" || echo "$verify_home")"
 state_file="$verify_home/state"
 # ランナーのソケットのパスは 103 バイトまでにする決まり (features/operations.md「環境変数」)。
 # 一時ディレクトリの既定のパスは長い (macOS では /private/var/folders/... になる) ので、
 # ソケットは /tmp の下の短いディレクトリに置く。名前は一時ディレクトリごとに決まる。
-socket_dir="/tmp/sukuna-verify-$(printf '%s' "$verify_home" | cksum | awk '{print $1}')"
+socket_dir="/tmp/mantra-verify-$(printf '%s' "$verify_home" | cksum | awk '{print $1}')"
 runner_socket="$socket_dir/runner.sock"
 
 # あるプロセスから下にぶら下がる子孫の PID を、深い方から並べる
@@ -54,7 +54,7 @@ stop() {
   if [[ ! -f "$state_file" ]]; then
     echo "起動していません: $name"
     # 記録が残っているときは、止める対象が無くても消しにいく
-    SUKUNA_VERIFY_PROJECT="$verify_home/project"
+    MANTRA_VERIFY_PROJECT="$verify_home/project"
     remove_claude_logs
     return 0
   fi
@@ -77,10 +77,10 @@ stop() {
     echo "ポート $check_port がまだ使われています。止まってから消してください: $verify_home" >&2
     return 1
   fi
-  SUKUNA_VERIFY_PROJECT="${check_project:-}"
+  MANTRA_VERIFY_PROJECT="${check_project:-}"
   # Claude は止まる直前にも記録を書き足すので、プロセスが消えてから消す
   for _ in $(seq 50); do
-    pgrep -f "sukuna-verify" >/dev/null 2>&1 || break
+    pgrep -f "mantra-verify" >/dev/null 2>&1 || break
     sleep 0.2
   done
   remove_claude_logs
@@ -96,7 +96,7 @@ remove_claude_logs() {
     [[ -d "$dir" ]] || continue
     for file in "$dir"/*.jsonl; do
       [[ -e "$file" ]] || continue
-      grep -qF "\"cwd\":\"$SUKUNA_VERIFY_PROJECT\"" "$file" || continue
+      grep -qF "\"cwd\":\"$MANTRA_VERIFY_PROJECT\"" "$file" || continue
       rm -f "$file"
     done
     # 空になったディレクトリ (memory だけ残る) も消す
@@ -130,21 +130,21 @@ export PORT="$port"
 export XDG_DATA_HOME="$verify_home/home/data"
 export XDG_STATE_HOME="$verify_home/home/state"
 export XDG_RUNTIME_DIR="$verify_home/runtime"
-export SUKUNA_RUNNER_SOCKET="$runner_socket"
+export MANTRA_RUNNER_SOCKET="$runner_socket"
 # Claude Code の設定のディレクトリは分けない。CLAUDE_CONFIG_DIR を指定すると、同じ ~/.claude を
 # 指しても認証が切れる (認証はキーチェーンにあり、指定があると引かないため)。HOME も変えない
 # (vp が HOME から自分の置き場所を探すので、変えると環境が戻る)。そのため Claude のプラグイン・
 # スキル・会話の記録は本物の ~/.claude を使う。
 unset CLAUDE_CONFIG_DIR
-export SUKUNA_VERIFY_PROJECT="$verify_home/project"
+export MANTRA_VERIFY_PROJECT="$verify_home/project"
 # 会話の作業ディレクトリに使う空のプロジェクト。エージェントの一覧の呼び出しに cwd を渡すので、
 # ホームの外の絶対パスにする (`~` は展開されない)。このスキルを Claude と Codex から起動できるよう、
 # 使っているプロジェクトの `.claude/skills` と `.agents/skills` をリンクする。
 # ここで作ったプロジェクトは、止めるときに一時ディレクトリごと消える
-git init -q "$SUKUNA_VERIFY_PROJECT"
-mkdir -p "$SUKUNA_VERIFY_PROJECT/.claude" "$SUKUNA_VERIFY_PROJECT/.agents"
-ln -s "$root/.claude/skills" "$SUKUNA_VERIFY_PROJECT/.claude/skills"
-ln -s "$root/.agents/skills" "$SUKUNA_VERIFY_PROJECT/.agents/skills"
+git init -q "$MANTRA_VERIFY_PROJECT"
+mkdir -p "$MANTRA_VERIFY_PROJECT/.claude" "$MANTRA_VERIFY_PROJECT/.agents"
+ln -s "$root/.claude/skills" "$MANTRA_VERIFY_PROJECT/.claude/skills"
+ln -s "$root/.agents/skills" "$MANTRA_VERIFY_PROJECT/.agents/skills"
 
 cd "$root"
 
@@ -155,19 +155,19 @@ seed_project() {
   vp exec node --input-type=module -e '
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-const db = new DatabaseSync(join(process.env.XDG_DATA_HOME, "sukuna", "sukuna.db"));
+const db = new DatabaseSync(join(process.env.XDG_DATA_HOME, "mantra", "mantra.db"));
 db.exec("PRAGMA busy_timeout=5000");
 db.prepare("insert or ignore into workspaces (id, name, created_at) values (?, ?, ?)").run(
   "01VERJFY00000000000000000W", "動作確認", Date.now());
 db.prepare("insert or ignore into projects (id, name, path, default_branch, workspace_id) values (?, ?, ?, ?, ?)").run(
-  "verify-app", "verify-app", process.env.SUKUNA_VERIFY_PROJECT, "main", "01VERJFY00000000000000000W");
+  "verify-app", "verify-app", process.env.MANTRA_VERIFY_PROJECT, "main", "01VERJFY00000000000000000W");
 db.close();
 '
 }
 # 別のセッション (nohup) で起動し、止めるときに PID とその子孫だけを止める
 nohup vp dev --port "$port" --strictPort >"$verify_home/logs/app.log" 2>&1 &
 pid=$!
-printf 'pid=%s\ncheck_port=%s\ncheck_project=%s\n' "$pid" "$port" "$SUKUNA_VERIFY_PROJECT" >"$state_file"
+printf 'pid=%s\ncheck_port=%s\ncheck_project=%s\n' "$pid" "$port" "$MANTRA_VERIFY_PROJECT" >"$state_file"
 
 # 起動を待ち、マイグレーションが終わってからプロジェクトを入れる
 for _ in $(seq 240); do
@@ -176,7 +176,7 @@ for _ in $(seq 240); do
       if seed_project 2>/dev/null; then break; fi
       sleep 0.5
     done
-    if ! sqlite3 "$XDG_DATA_HOME/sukuna/sukuna.db" "select 1 from projects where id = 'verify-app';" | grep -q 1; then
+    if ! sqlite3 "$XDG_DATA_HOME/mantra/mantra.db" "select 1 from projects where id = 'verify-app';" | grep -q 1; then
       echo "プロジェクトを登録できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
@@ -196,7 +196,7 @@ for _ in $(seq 240); do
       exit 1
     fi
     echo "起動しました: http://localhost:$port"
-    echo "DB: sqlite3 $XDG_DATA_HOME/sukuna/sukuna.db"
+    echo "DB: sqlite3 $XDG_DATA_HOME/mantra/mantra.db"
     echo "ログ: $verify_home/logs/app.log （一時ディレクトリ: $verify_home）"
     exit 0
   fi

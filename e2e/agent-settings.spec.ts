@@ -15,7 +15,7 @@ async function openSetting(page: Page, label: string) {
 }
 
 async function register(page: Page, name: string) {
-  const path = join(process.env.SUKUNA_E2E_HOME!, name);
+  const path = join(process.env.MANTRA_E2E_HOME!, name);
   mkdirSync(path, { recursive: true });
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   const registered = await page.request.post("/api/projects", {

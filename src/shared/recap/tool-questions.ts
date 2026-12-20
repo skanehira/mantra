@@ -19,7 +19,7 @@ const askDeveloperSchema = z.object(askDeveloperInput);
 
 export function toolQuestionTexts(use: Omit<QuestionToolUse, "tool_use_id">): string[] | null {
   if (use.parent_tool_use_id !== null) return null;
-  if (use.name === "mcp__sukuna__ask_developer") {
+  if (use.name === "mcp__mantra__ask_developer") {
     const parsed = askDeveloperSchema.safeParse(use.input);
     return parsed.success ? parsed.data.questions.map(({ text }) => text) : null;
   }

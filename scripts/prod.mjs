@@ -8,8 +8,8 @@ if (role === "server" || role === "runner") {
   await import(`../dist/${role}/main.js`);
 } else {
   const env = { ...process.env, NODE_ENV: "production", PORT: process.env.PORT ?? "5173" };
-  const restoreDelayMs = Number(process.env.SUKUNA_RESTORE_DELAY_MS ?? 2_000);
-  const restoreKillMs = Number(process.env.SUKUNA_RESTORE_KILL_MS ?? 20_000);
+  const restoreDelayMs = Number(process.env.MANTRA_RESTORE_DELAY_MS ?? 2_000);
+  const restoreKillMs = Number(process.env.MANTRA_RESTORE_KILL_MS ?? 20_000);
   let phase = "running";
   let children = [];
   let delayTimer;

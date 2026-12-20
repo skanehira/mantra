@@ -1274,11 +1274,11 @@ function EventView({
   if (lines.length === 0) return null;
   if (lines[0].kind === "separator")
     return <Separator text={lines[0].text} eventType={event.type} />;
-  if (lines[0].kind === "speaker" && lines[0].text === "sukuna") {
+  if (lines[0].kind === "speaker" && lines[0].text === "mantra") {
     const body = lines.slice(1).map((line) => line.text);
     return (
       <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who="sukuna" at={event.createdAt} now={now} />
+        <Speaker who="mantra" at={event.createdAt} now={now} />
         <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">{body.join("\n")}</p>
       </div>
     );

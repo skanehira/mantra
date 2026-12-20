@@ -11,8 +11,8 @@ import { rightViews } from "./right-views";
 const historyState = z.object({
   workspaceId: z.string().optional(),
   revision: z.number().optional(),
-  sukunaDepth: z.number().int().nonnegative(),
-  sukunaEntry: z.string().optional(),
+  mantraDepth: z.number().int().nonnegative(),
+  mantraEntry: z.string().optional(),
 });
 export function openWebLink(browser: Window, url: string) {
   browser.open(url, "_blank", "noopener,noreferrer");
@@ -65,16 +65,16 @@ export function createBrowserController(
     : historyState.safeParse(browser.history.state).data;
   const newEntry = (url: string) => (parseRoute(url).kind === "settings" ? ulid() : undefined);
   const initialUrl = workspace?.initial?.url ?? browser.location.pathname + browser.location.search;
-  const initialEntry = initial?.sukunaEntry ?? newEntry(initialUrl);
+  const initialEntry = initial?.mantraEntry ?? newEntry(initialUrl);
   const opened = workspace?.initial;
   const overList =
     !!opened?.notification?.opened || (!!opened?.switcher?.opened && opened.url !== "/");
-  let depth = initial?.sukunaDepth ?? Number(overList);
-  const stateFor = (entry?: string, sukunaDepth = depth) => ({
-    sukunaDepth,
+  let depth = initial?.mantraDepth ?? Number(overList);
+  const stateFor = (entry?: string, mantraDepth = depth) => ({
+    mantraDepth,
     ...(workspace ? { workspaceId: workspace.id } : {}),
     ...(workspace?.revision ? { revision: workspace.revision } : {}),
-    ...(entry === undefined ? {} : { sukunaEntry: entry }),
+    ...(entry === undefined ? {} : { mantraEntry: entry }),
   });
   const writeHistory = (
     url: string | undefined,
@@ -108,10 +108,10 @@ export function createBrowserController(
         const permitted = destination === url;
         if (!permitted) controller.changeScreen(url);
         const history = permitted ? state : stateFor();
-        depth = history.sukunaDepth;
+        depth = history.mantraDepth;
         writeHistory(url, history, permitted && push);
         workspace?.rememberView?.(url, history);
-        display(url, history.sukunaEntry);
+        display(url, history.mantraEntry);
       };
       if (workspace) return workspace.navigate(destination, show, undefined, { push, state });
       show(destination);
@@ -175,11 +175,11 @@ export function createBrowserController(
   const pop = () => {
     controller.beginNavigation();
     const state = historyState.safeParse(browser.history.state).data;
-    depth = state?.sukunaDepth ?? 0;
+    depth = state?.mantraDepth ?? 0;
     const url = `${browser.location.pathname}${browser.location.search}`;
     const show = (next: string) => {
       if (!active) return;
-      const entry = next === url ? (state?.sukunaEntry ?? newEntry(next)) : undefined;
+      const entry = next === url ? (state?.mantraEntry ?? newEntry(next)) : undefined;
       browser.history.replaceState(stateFor(entry), "", next);
       workspace?.rememberView?.(next, stateFor(entry));
       controller.changeScreen(next, entry, true);

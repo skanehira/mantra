@@ -86,7 +86,7 @@ it.each([
   const api = createConversationApi(async () =>
     Response.json(body, {
       status: 202,
-      headers: header === null ? undefined : { "X-Sukuna-Message-Seq": header },
+      headers: header === null ? undefined : { "X-Mantra-Message-Seq": header },
     }),
   );
   expect(
@@ -104,7 +104,7 @@ it("取り消し可否と受付番号をHTTPの応答と取り消し要求で使
       { result: "delivered", queueItem: null },
       {
         status: 202,
-        headers: { "X-Sukuna-Message-Seq": "17", "X-Sukuna-Message-Retractable": "false" },
+        headers: { "X-Mantra-Message-Seq": "17", "X-Mantra-Message-Retractable": "false" },
       },
     );
   });

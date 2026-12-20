@@ -173,7 +173,7 @@ it("設定ルートと共有スキーマを HMR で読み直しても同じ SQLi
     const loader = await createServer({
       configFile:false, root:process.cwd(), envDir:false,
       cacheDir:join(home, "vite-cache"),
-      define:{__SUKUNA_BUILD_ID__:JSON.stringify("settings-hmr-test")},
+      define:{__MANTRA_BUILD_ID__:JSON.stringify("settings-hmr-test")},
       server:{middlewareMode:true, ws:false, watch:null}, optimizeDeps:{entries:[]},
     });
     let runtime;
@@ -235,7 +235,7 @@ it("設定ルートと共有スキーマを HMR で読み直しても同じ SQLi
       env: {
         ...process.env,
         ...xdgVariablesIn(home),
-        SUKUNA_RUNNER_SOCKET: home + "/runner.sock",
+        MANTRA_RUNNER_SOCKET: home + "/runner.sock",
       },
       timeout: 20_000,
     });

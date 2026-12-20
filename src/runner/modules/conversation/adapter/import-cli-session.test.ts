@@ -1314,7 +1314,7 @@ it("Git 一覧を読んだあとで予約のロック理由が置き換わった
   vi.spyOn(git, "list").mockImplementation(async (cwd) => {
     const rows = await list(cwd);
     const marked =
-      rows.isOk() && rows.value.find(({ locked }) => locked?.startsWith("sukuna-cli-import-"));
+      rows.isOk() && rows.value.find(({ locked }) => locked?.startsWith("mantra-cli-import-"));
     if (marked && !external) {
       external = marked.path;
       unlinkSync(join(worktreeGitDirectory(external)!, "locked"));
@@ -1465,7 +1465,7 @@ it.each([
         },
       });
       expect(input[3]).toBe(booking?.creation?.startCommit);
-      expect(input[4]).toMatch(/^sukuna-cli-import-/);
+      expect(input[4]).toMatch(/^mantra-cli-import-/);
       expect(input[4]).toBe(booking?.creation?.lockReason);
       reserved = booking;
       if (addBeforeExit) {

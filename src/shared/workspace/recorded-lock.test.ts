@@ -6,7 +6,7 @@ import { physicalFile } from "./git-registration";
 import { acquireRecordedGitLock, type RecordedGitLock } from "./recorded-lock";
 
 it("公開先へリンクする前に実物の識別子を記録し、既存の外部ロックは保持する", () => {
-  const directory = mkdtempSync(join(tmpdir(), "sukuna-lock-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "mantra-lock-test-"));
   const path = join(directory, "HEAD.lock");
   try {
     let planned: RecordedGitLock | undefined;

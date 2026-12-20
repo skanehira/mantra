@@ -54,8 +54,8 @@ it.each([
     mkdirSync(directories.state, { recursive: true });
     const root = fileURLToPath(new URL("../..", import.meta.url));
     const at = new Date(2026, 10, 21, 3).getTime();
-    const yesterday = "sukuna-2026-11-20.db";
-    const today = "sukuna-2026-11-21.db";
+    const yesterday = "mantra-2026-11-20.db";
+    const today = "mantra-2026-11-21.db";
     const existing = join(directories.data, "backups", saved ? today : yesterday);
     const database = openMigratedDatabase(directories.data);
     mkdirSync(join(directories.data, "backups"));
@@ -83,9 +83,9 @@ it.each([
           HOME: home,
           NODE_ENV: "development",
           ...xdgVariablesIn(home),
-          SUKUNA_RUNNER_SOCKET: join(home, "runner.sock"),
-          SUKUNA_AGENT: "fake",
-          SUKUNA_AGENT_SCRIPT: join(root, "e2e", "agent-scripts", "conversation.json"),
+          MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
+          MANTRA_AGENT: "fake",
+          MANTRA_AGENT_SCRIPT: join(root, "e2e", "agent-scripts", "conversation.json"),
         },
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       },

@@ -162,7 +162,7 @@ describe("タブごとの位置", () => {
         ...width,
       };
       const store = new PositionStore({
-        getItem: (key) => (key === "sukuna:positions:v1" ? JSON.stringify(saved) : null),
+        getItem: (key) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
         setItem: () => {},
       });
       expect({
@@ -194,7 +194,7 @@ describe("タブごとの位置", () => {
       ...tree,
     };
     const store = new PositionStore({
-      getItem: (key) => (key === "sukuna:positions:v1" ? JSON.stringify(saved) : null),
+      getItem: (key) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
       setItem: () => {},
     });
     expect({

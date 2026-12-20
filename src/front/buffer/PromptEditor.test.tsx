@@ -950,7 +950,7 @@ describe("入力欄の置き換え", () => {
 
 describe("画面移動で入力欄を閉じる", () => {
   it.each(["navigate", "back", "jump"])("%s は最新の本文を元の機能へ一度返す", async (path) => {
-    window.history.replaceState({ sukunaDepth: 0 }, "", "/conversations/c1");
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
     window.sessionStorage.clear();
     const opened = vi.fn();
     const { controller, dispose } = createBrowserController(window, opened);
@@ -978,7 +978,7 @@ describe("画面移動で入力欄を閉じる", () => {
         controller.jumps.push({ url: "/projects/p1", window: "main", line: 0 });
         await controller.jumpBack();
       } else {
-        window.history.replaceState({ sukunaDepth: 0 }, "", "/projects/p1");
+        window.history.replaceState({ mantraDepth: 0 }, "", "/projects/p1");
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
     });

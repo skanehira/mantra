@@ -14,7 +14,7 @@ export function isStagedGitLock(file: RecordedGitLock): boolean {
   const site = dirname(staged);
   return (
     basename(staged) === "lock" &&
-    basename(site).startsWith(".sukuna-lock-") &&
+    basename(site).startsWith(".mantra-lock-") &&
     dirname(site) === dirname(file.path) &&
     physicalFile(staged) === file.key
   );
@@ -31,7 +31,7 @@ export function releaseRecordedGitLock(file: RecordedGitLock) {
 
 export function acquireRecordedGitLock(path: string, observer: LockObserver, text = "") {
   mkdirSync(dirname(path), { recursive: true });
-  const staging = mkdtempSync(join(dirname(path), ".sukuna-lock-"));
+  const staging = mkdtempSync(join(dirname(path), ".mantra-lock-"));
   const stagedPath = join(staging, "lock");
   writeFileSync(stagedPath, text, { flag: "wx", mode: 0o600 });
   const key = physicalFile(stagedPath);

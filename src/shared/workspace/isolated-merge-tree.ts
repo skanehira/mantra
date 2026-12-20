@@ -36,7 +36,7 @@ export async function isolatedMergeTree(
     "objects",
   ]);
   if (objects.isErr()) return err(objects.error);
-  const temporary = await mkdtemp(join(tmpdir(), "sukuna-design-merge-"));
+  const temporary = await mkdtemp(join(tmpdir(), "mantra-design-merge-"));
   let merge: CommandResult;
   try {
     const env = {

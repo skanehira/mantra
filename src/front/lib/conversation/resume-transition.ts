@@ -1,4 +1,4 @@
-export type ResumeSlot = "projects" | "sukuna" | "claude" | "codex" | "preview" | "workspaces";
+export type ResumeSlot = "projects" | "mantra" | "claude" | "codex" | "preview" | "workspaces";
 type ResumeMode = "closed" | "projects" | "conversations";
 export type ResumeState = { mode: ResumeMode; requests: Partial<Record<ResumeSlot, number>> };
 export type ResumeEvent =

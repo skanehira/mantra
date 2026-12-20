@@ -33,7 +33,7 @@ describe("会話のファイル API", () => {
   beforeEach(() => {
     home = createTempHome();
     database = openMigratedDatabase(home);
-    root = mkdtempSync(join(tmpdir(), "sukuna-files-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-files-"));
     cwd = join(root, "repo");
     mkdirSync(cwd);
     execFileSync("git", ["init", "--quiet"], { cwd });

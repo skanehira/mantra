@@ -5,9 +5,9 @@ import { capture } from "./evidence";
 import { startInProjectDirectory } from "./start-conversation";
 
 test("（US-098）PC の指示でコマンドの結果を確認し、挿入後に追記して送る", async ({ page }) => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
-  const zsh = process.env.SUKUNA_E2E_PROMPT_SHELL === "zsh";
+  const zsh = process.env.MANTRA_E2E_PROMPT_SHELL === "zsh";
   const file = join(home, "shop-api", "booking.ts");
   const other = join(home, "shop-api", "booking.test.ts");
   const line = "export const HOLD_MINUTES = 30;";

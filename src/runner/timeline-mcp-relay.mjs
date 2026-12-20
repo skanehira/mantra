@@ -1,8 +1,8 @@
 import { request } from "node:http";
 import { createInterface } from "node:readline";
 
-const socketPath = process.env.SUKUNA_TIMELINE_SOCKET;
-const token = process.env.SUKUNA_TIMELINE_TOKEN;
+const socketPath = process.env.MANTRA_TIMELINE_SOCKET;
+const token = process.env.MANTRA_TIMELINE_TOKEN;
 
 function tools(input) {
   return new Promise((resolve, reject) => {
@@ -15,7 +15,7 @@ function tools(input) {
         socketPath,
         path: "/timeline-mcp/tools",
         method: input === undefined ? "GET" : "POST",
-        headers: { "x-sukuna-timeline-token": token, "content-type": "application/json" },
+        headers: { "x-mantra-timeline-token": token, "content-type": "application/json" },
         timeout: 5_000,
       },
       async (response) => {
@@ -60,7 +60,7 @@ async function serve(line) {
             ? params.protocolVersion
             : supportedVersions.at(-1),
           capabilities: { tools: {} },
-          serverInfo: { name: "sukuna_timeline", version: "1.0.0" },
+          serverInfo: { name: "mantra_timeline", version: "1.0.0" },
         },
       });
     } else if (method === "tools/list") {
@@ -81,7 +81,7 @@ async function serve(line) {
             result: {
               isError: true,
               content: [{ type: "text", text }],
-              structuredContent: { sukunaAccepted: false },
+              structuredContent: { mantraAccepted: false },
             },
           }
         : { error: { code: -32000, message: text } },

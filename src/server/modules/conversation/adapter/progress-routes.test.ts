@@ -743,7 +743,7 @@ it("会話に保存した計画ツールの成功結果から、プラグイン�
         seq: 4,
         type: "tool_use",
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: "plan",
           input: { ops: [{ op: "add", id: "plan", title: "記録した計画" }] },
           parent_tool_use_id: null,
@@ -829,7 +829,7 @@ it("後から保存したサブエージェントの開始を親の計画の履�
       {
         type: "tool_use",
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: "write",
           input: { ops: [{ op: "add", id: "plan", title: "委任した計画" }] },
           parent_tool_use_id: "agent-request",
@@ -922,7 +922,7 @@ it("（US-070）先に保存したサブエージェントの開始を、あと�
       {
         type: "tool_use",
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           tool_use_id: "write",
           input: { ops: [{ op: "add", id: "plan", title: "委任した計画" }] },
           parent_tool_use_id: "agent-request",
@@ -952,7 +952,7 @@ it("移行した計画の変更履歴と報告・相談を読み、更新の後�
       match: title === "終了" ? "^完了$" : "^分岐を更新$",
       steps: [
         {
-          tool: "mcp__sukuna__timeline_tasks",
+          tool: "mcp__mantra__timeline_tasks",
           input: { ops: [{ op: "update", id: "plan", title, status: "completed" }] },
         },
         { end: "success" },
@@ -1338,7 +1338,7 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
         match: "^計画$",
         steps: [
           {
-            tool: "mcp__sukuna__timeline_tasks",
+            tool: "mcp__mantra__timeline_tasks",
             input: { ops: [{ op: "add", id: "a", title: "CSV" }] },
           },
           { end: "success" },
@@ -1515,7 +1515,7 @@ it.each(["call-first", "result-first"] as const)(
       const call = {
         type: "tool_use" as const,
         payload: {
-          name: "mcp__sukuna__timeline_tasks",
+          name: "mcp__mantra__timeline_tasks",
           input: { ops: [{ op: "add", id: "child", title: "子の作業" }] },
           tool_use_id: "child-write",
           parent_tool_use_id: "child-call",
@@ -1550,7 +1550,7 @@ it.each(["call-first", "result-first"] as const)(
           text: "子の進捗",
         });
       expect(intervals()[0]?.[0].prompt.split("\n\n今回の作業記録:\n")[1]).toBe(
-        "開発者: 待機\nツール: mcp__sukuna__timeline_tasks (成功)",
+        "開発者: 待機\nツール: mcp__mantra__timeline_tasks (成功)",
       );
       runner.runtime.record(id, [result]);
       await clock.advance(180_000);
@@ -1929,7 +1929,7 @@ it("（US-093）開発者が質問に答えると、次に概要を書き直す�
             ],
           },
           {
-            tool: "mcp__sukuna__ask_developer",
+            tool: "mcp__mantra__ask_developer",
             input: { questions: [{ text: "手元のサーバーを止めますか?" }] },
           },
           { end: "success" },
@@ -1984,7 +1984,7 @@ it("（US-093）開発者が質問に答えると、次に概要を書き直す�
         [
           "Q: 文字コードはどれにしますか\nA: UTF-8",
           "AI の質問: 手元のサーバーを止めますか?",
-          "ツール: mcp__sukuna__ask_developer (成功)",
+          "ツール: mcp__mantra__ask_developer (成功)",
           "開発者: 止めなくていい",
           "AI: 了解しました",
         ].join("\n"),

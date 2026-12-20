@@ -13,7 +13,7 @@ const conversations = [
   [targetId, "ボード検索の壁打ち"],
 ] as const;
 test.beforeAll(() => {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
@@ -35,7 +35,7 @@ test.beforeAll(() => {
   db.close();
 });
 test.afterAll(() => {
-  const db = new Database(databasePath(process.env.SUKUNA_E2E_HOME!));
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!));
   db.pragma("foreign_keys = ON");
   db.prepare("DELETE FROM conversations WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
@@ -107,7 +107,7 @@ test("左のツリーで要対応を畳んでプロジェクトを展開し、�
 }) => {
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 470 });
   await page.goto("/");
-  const tree = page.getByRole("region", { name: "sukuna" });
+  const tree = page.getByRole("region", { name: "mantra" });
   const urgent = tree.getByRole("button", { name: /^要対応/ });
   const toggle = tree.getByRole("button", { name: "inbox を開閉" });
   const other = tree.getByRole("button", { name: "shop-api を開閉" });

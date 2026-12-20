@@ -25,9 +25,9 @@ function fixture(saved: string | null = "A") {
   const store = createWorkspaceStore({
     api: { list, contains, homeTerminal: async (id) => id === "home", create: async () => b },
     storage: {
-      getItem: (key) => (key === "sukuna:workspace" ? saved : null),
+      getItem: (key) => (key === "mantra:workspace" ? saved : null),
       setItem: (key, id) => {
-        if (key === "sukuna:workspace") saved = id;
+        if (key === "mantra:workspace") saved = id;
       },
     },
     display: (screen) => screens.push(screen),
@@ -584,7 +584,7 @@ it("「すべて」の表示中は直接の URL、再読み込み、戻る操作
   const screens: (WorkspaceDisplay | null)[] = [];
   const reloaded = createWorkspaceStore({
     api,
-    storage: { getItem: (key) => (key === "sukuna:workspace" ? "all" : null), setItem: () => {} },
+    storage: { getItem: (key) => (key === "mantra:workspace" ? "all" : null), setItem: () => {} },
     display: (screen) => screens.push(screen),
   });
   onTestFinished(() => reloaded.close());

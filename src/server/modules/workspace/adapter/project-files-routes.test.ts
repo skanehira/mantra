@@ -27,7 +27,7 @@ describe("プロジェクトの範囲のファイル API", () => {
   beforeEach(() => {
     home = createTempHome();
     database = openMigratedDatabase(home);
-    root = mkdtempSync(join(tmpdir(), "sukuna-project-files-"));
+    root = mkdtempSync(join(tmpdir(), "mantra-project-files-"));
     repository = join(root, "repo");
     worktree = join(root, "worktree");
     mkdirSync(join(repository, "docs"), { recursive: true });

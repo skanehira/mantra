@@ -51,7 +51,7 @@ async function seedImprovements<T>(
     disablePushRejection: () => void;
   }) => Promise<T>,
 ) {
-  const home = process.env.SUKUNA_E2E_HOME;
+  const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータディレクトリがありません。");
   const root = realpathSync(mkdtempSync(join(home, `improvement-${browserName}-`)));
   const origin = join(root, "origin.git");
@@ -81,7 +81,7 @@ async function seedImprovements<T>(
     git(repository, "fetch", "-q", "origin");
     const baseCommit = git(repository, "rev-parse", "HEAD");
     const heads = changes.map((change, index) => {
-      git(repository, "checkout", "-qb", `sukuna/improve-${ids[index]}`, baseCommit);
+      git(repository, "checkout", "-qb", `mantra/improve-${ids[index]}`, baseCommit);
       writeFileSync(join(repository, change.file), change.content);
       git(repository, "add", ".");
       git(repository, "commit", "-qm", change.title);
@@ -123,7 +123,7 @@ async function seedImprovements<T>(
           project,
           repository,
           "main",
-          `sukuna/improve-${ids[index]}`,
+          `mantra/improve-${ids[index]}`,
           baseCommit,
           heads[index]!,
           change.title,

@@ -18,7 +18,7 @@ const project = { id: "p", path: "/repo", defaultBranch: "main" };
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sukuna-worktree-git-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-worktree-git-")));
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });

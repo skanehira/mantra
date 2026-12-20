@@ -134,7 +134,7 @@ export function App({
             {renderTree ? (
               renderTree(route)
             ) : (
-              <Frame title="sukuna" side="tree">
+              <Frame title="mantra" side="tree">
                 <ItemWindow side="tree" lines={empty} onReady={() => undefined} />
               </Frame>
             )}

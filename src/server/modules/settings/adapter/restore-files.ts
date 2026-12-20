@@ -49,7 +49,7 @@ export function createRestoreFiles(
 ) {
   const dir = join(data, "backups");
   const marker = join(state, "restore.json");
-  const dbPath = join(data, "sukuna.db");
+  const dbPath = join(data, "mantra.db");
   const sourcePath = (id: string) => {
     const name = backupFileName(id);
     return name === undefined ? undefined : join(dir, name);

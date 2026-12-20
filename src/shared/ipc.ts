@@ -13,7 +13,7 @@ export const agentModelsPath = (agent: string, apiProvider?: string) =>
   `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`;
 
 export const RUNNER_IPC_TIMEOUT_MS = 10_000;
-export const RUNNER_IPC_DEADLINE_HEADER = "x-sukuna-ipc-deadline";
+export const RUNNER_IPC_DEADLINE_HEADER = "x-mantra-ipc-deadline";
 
 export const unavailableRunnerError = {
   code: "runner_unavailable",

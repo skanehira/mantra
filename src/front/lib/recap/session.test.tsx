@@ -258,7 +258,7 @@ it("（US-073）既読が質問を渡したツールの呼び出しの記録ま�
         type: "tool_use",
         payload: {
           tool_use_id: "ask",
-          name: "mcp__sukuna__ask_developer",
+          name: "mcp__mantra__ask_developer",
           input: { questions: [{ text: "コミットしてよいですか?" }] },
           parent_tool_use_id: null,
         },

@@ -6,7 +6,7 @@ const text = fc.string({ minLength: 1, maxLength: 40 });
 const toolUseId = fc.string({ minLength: 1, maxLength: 8 });
 
 const askDeveloper = fc.array(text, { minLength: 1, maxLength: 20 }).map((texts) => ({
-  name: "mcp__sukuna__ask_developer",
+  name: "mcp__mantra__ask_developer",
   input: {
     questions: texts.map((value, index) =>
       index === 0 ? { q: "Q1", text: value } : { text: value },
@@ -28,7 +28,7 @@ const broken = fc.oneof(
   })),
   fc
     .constantFrom(
-      "mcp__sukuna__report_conversation_stage",
+      "mcp__mantra__report_conversation_stage",
       "ask_developer",
       "mcp__other__ask_developer",
       "Bash",
@@ -71,7 +71,7 @@ test.prop([fc.array(text, { minLength: 1, maxLength: 20 }), toolUseId])(
   (texts, id) => {
     const use: QuestionToolUse = {
       tool_use_id: id,
-      name: "mcp__sukuna__ask_developer",
+      name: "mcp__mantra__ask_developer",
       input: { questions: texts.map((value) => ({ q: "Q1", text: value })), extra: true },
       parent_tool_use_id: null,
     };

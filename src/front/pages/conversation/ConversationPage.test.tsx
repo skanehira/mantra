@@ -354,7 +354,7 @@ it.each([
           expect(screen.getByRole("status", { name: "読み込み中" })).toBeVisible();
           expect(statesRead).toHaveLength(readCount);
           expect(screen.queryByRole("region", { name: "会話: 予約 API" })).not.toBeInTheDocument();
-          const tree = lineView(screen.getByRole("region", { name: "sukuna" }));
+          const tree = lineView(screen.getByRole("region", { name: "mantra" }));
           if (action === "ツリーを選択") act(() => tree.focus());
           if (action === "離脱して再訪") {
             await home();
@@ -555,7 +555,7 @@ it.each(["idle", "working"] as const)(
     await openToolGroups();
     await openLine("● Read(a.ts)");
     expect(controller.options.url).toBe("/conversations/c1/file?path=a.ts&line=1");
-    const tree = lineView(screen.getByRole("region", { name: "sukuna" }));
+    const tree = lineView(screen.getByRole("region", { name: "mantra" }));
     act(() => tree.focus());
     await act(async () => key(tree, "o", { ctrlKey: true }));
     expect(await screen.findByRole("status", { name: "読み込み中" })).toBeVisible();
@@ -686,7 +686,7 @@ it.each([
       await openLine("● Read(a.ts)");
       expect(path()).toBe("/conversations/c1/file?path=a.ts&line=1");
       await screen.findByRole("alert");
-      const tree = within(screen.getByRole("region", { name: "sukuna" })).getByRole("button", {
+      const tree = within(screen.getByRole("region", { name: "mantra" })).getByRole("button", {
         name: "一覧",
       });
       await act(async () => {
@@ -699,7 +699,7 @@ it.each([
       expect(get).toHaveBeenCalledTimes(2);
 
       if (cancel === "一覧へ戻る") {
-        const home = within(screen.getByRole("region", { name: "sukuna" })).getByText("一覧", {
+        const home = within(screen.getByRole("region", { name: "mantra" })).getByText("一覧", {
           exact: true,
         });
         expect(home).toBe(tree);
@@ -4375,8 +4375,8 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
   } finally {
     mounted.unmount();
     stop();
-    window.sessionStorage.removeItem("sukuna:recap:archived");
-    window.sessionStorage.removeItem("sukuna:recap:c1");
+    window.sessionStorage.removeItem("mantra:recap:archived");
+    window.sessionStorage.removeItem("mantra:recap:c1");
   }
 });
 
