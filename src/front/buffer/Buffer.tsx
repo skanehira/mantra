@@ -567,6 +567,7 @@ function sameMenuButton(pressed: LineInfo, current: LineInfo | undefined): boole
     current.action === pressed.action &&
     current.menuTarget === pressed.menuTarget &&
     current.open === pressed.open &&
+    current.openButton === pressed.openButton &&
     current.target?.url === pressed.target?.url
   );
 }
@@ -1011,7 +1012,7 @@ export function Buffer({
       pressed =
         event.button === 0 &&
         !controller.busy(logicalSide) &&
-        (line?.kind === "menu" || line?.quoteCard?.part === "head")
+        (line?.kind === "menu" || line?.quoteCard !== undefined)
           ? { button, line }
           : "cancelled";
     };
@@ -1147,7 +1148,11 @@ export function Buffer({
         controller.focusFromPointer(logicalSide);
         return;
       }
-      if (!controller.busy(logicalSide)) controller.openFromPointer(logicalSide, index);
+      if (!controller.busy(logicalSide)) {
+        const line = window.lines()[index];
+        const action = button.matches(`.${QUOTE_BUTTON}`) ? line?.openButton : undefined;
+        controller.openFromPointer(logicalSide, index, action);
+      }
     };
     const handle: BufferHandle = {
       append(appendLines_, clearTail) {

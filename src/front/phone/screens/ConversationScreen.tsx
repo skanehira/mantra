@@ -1415,41 +1415,64 @@ function PhoneQuoteCard({
     .join("\n");
   const located = item.quote.kind !== "conversation";
   const target = quoteLocation(item.conversationId, item.quote);
+  const fold =
+    shown < lines.length ? (
+      <button
+        type="button"
+        className="min-h-11 min-w-0 flex-1 text-left text-[12px] text-muted"
+        onClick={() => setOpen(true)}
+      >
+        … 残り {lines.length - shown} 行 <span className="whitespace-nowrap">(押すと開く)</span>
+      </button>
+    ) : null;
+  const jump = target ? (
+    <button
+      type="button"
+      className={`h-11 shrink-0 px-3 text-[12px] font-bold whitespace-nowrap text-accent ${
+        located ? "" : "ml-auto"
+      }`}
+      onClick={() => onJump(item)}
+    >
+      元の箇所へ
+    </button>
+  ) : null;
   return (
     <div
       role="group"
       aria-label={heading}
-      className="my-1 select-none rounded-md border border-line bg-surface text-ink"
+      className="my-1 select-none rounded-md bg-ground px-2.5 py-2 text-muted"
     >
-      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-line pl-3 text-[12px] text-muted">
-        <span className="min-w-0 break-words">
-          <span className={located ? "font-mono" : undefined}>{heading}</span>
-          {item.stale ? <span className="ml-2 text-wait">箇所が古くなっています</span> : null}
-        </span>
-        {target ? (
-          <button
-            type="button"
-            className="h-11 shrink-0 px-3 font-bold text-accent"
-            onClick={() => onJump(item)}
-          >
-            元の箇所へ
-          </button>
-        ) : null}
-      </div>
-      <div className="px-3 py-1.5 text-[14px]">
+      {located ? (
+        <div className="flex min-h-11 items-center justify-between gap-2 text-[12px]">
+          <span className="min-w-0 break-words">
+            <span className="font-mono">{heading}</span>
+            {item.stale ? <span className="ml-2 text-wait">箇所が古くなっています</span> : null}
+          </span>
+          {jump}
+        </div>
+      ) : null}
+      <div className="border-l-2 border-line pl-2">
         {located ? (
-          <pre className="overflow-x-auto font-mono text-[13px] whitespace-pre">{text}</pre>
+          <pre className="overflow-x-auto font-mono text-[13px] leading-relaxed whitespace-pre text-muted">
+            {text}
+          </pre>
         ) : (
-          <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+          <Markdown
+            className="text-[13px] leading-relaxed text-muted"
+            text={text}
+            imageConversation={conversation}
+            onOpenImages={onOpenImages}
+          />
         )}
-        {shown < lines.length ? (
-          <button
-            type="button"
-            className="min-h-11 text-left text-[12px] text-muted"
-            onClick={() => setOpen(true)}
-          >
-            … 残り {lines.length - shown} 行 (押すと開く)
-          </button>
+        {located ? (
+          fold ? (
+            <div className="flex">{fold}</div>
+          ) : null
+        ) : fold || jump ? (
+          <div className="flex items-center gap-1">
+            {fold}
+            {jump}
+          </div>
         ) : null}
       </div>
     </div>

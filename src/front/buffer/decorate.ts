@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   type LineInfo,
   type LineKind,
+  type QuoteCardPart,
 } from "./line";
 import { menuRun } from "./menu";
 import {
@@ -34,6 +35,7 @@ import {
   MENU_NAME,
   MENU_NUMBER,
   MENU_SELECTED,
+  QUOTE_ACT,
   QUOTE_BUTTON,
   QUOTE_FIRST,
   QUOTE_HEAD,
@@ -149,10 +151,13 @@ function lineDecoration(
   const card = line.quoteCard;
   if (card) {
     classes.push(QUOTE_LINE);
-    if (card.part === "head") classes.push(QUOTE_HEAD, QUOTE_FIRST);
+    if (card.part === "head") classes.push(QUOTE_HEAD);
+    if (index === 0 || lines[index - 1]?.quoteCard?.itemId !== card.itemId)
+      classes.push(QUOTE_FIRST);
     if (card.last) classes.push(QUOTE_LAST);
     if (card.part === "more") classes.push(QUOTE_MORE);
     if (card.part === "body" && card.quote.kind !== "conversation") classes.push(QUOTE_SOURCE);
+    if (quoteHasButton(card)) classes.push(QUOTE_ACT);
   }
   const disclosure = line.disclosure !== undefined && line.id !== undefined;
   if (disclosure)
@@ -241,22 +246,30 @@ class QuoteWidget extends WidgetType {
   }
 }
 
+function quoteHasButton(card: QuoteCardPart): boolean {
+  if (card.quote.kind === "terminal") return false;
+  if (card.quote.kind === "file") return card.part === "head";
+  return card.last;
+}
+
 function quoteDecorations(line: LineInfo, from: number, to: number): Range<Decoration>[] {
   const card = line.quoteCard;
-  if (!card || card.part === "more") return [];
+  if (!card) return [];
   const located = card.quote.kind !== "conversation";
-  if (card.part === "body")
-    return located && line.text.startsWith("> ")
-      ? [Decoration.replace({}).range(from, from + 2)]
-      : [];
   const ranges: Range<Decoration>[] = [];
-  const label = located ? (stockLocation(card.quote) ?? "") : line.text;
-  const end = line.text.startsWith(label) ? from + label.length : to;
-  if (located && end > from) ranges.push(Decoration.mark({ class: QUOTE_SOURCE }).range(from, end));
-  if (end < to) ranges.push(Decoration.replace({}).range(end, to));
-  if (card.stale)
-    ranges.push(Decoration.widget({ widget: new QuoteWidget("stale"), side: 1 }).range(to));
-  if (card.quote.kind !== "terminal")
+  if (card.part === "body") {
+    if (located && line.text.startsWith("> "))
+      ranges.push(Decoration.replace({}).range(from, from + 2));
+  } else if (card.part === "head") {
+    const label = located ? (stockLocation(card.quote) ?? "") : line.text;
+    const end = line.text.startsWith(label) ? from + label.length : to;
+    if (located && end > from)
+      ranges.push(Decoration.mark({ class: QUOTE_SOURCE }).range(from, end));
+    if (end < to) ranges.push(Decoration.replace({}).range(end, to));
+    if (card.stale)
+      ranges.push(Decoration.widget({ widget: new QuoteWidget("stale"), side: 1 }).range(to));
+  }
+  if (quoteHasButton(card))
     ranges.push(Decoration.widget({ widget: new QuoteWidget("button"), side: 2 }).range(to));
   return ranges;
 }
