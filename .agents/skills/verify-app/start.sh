@@ -25,6 +25,11 @@ name="$(basename "$root")"
 verify_home="${SUKUNA_VERIFY_HOME:-${TMPDIR:-/tmp}}/sukuna-verify/$name"
 verify_home="$(cd "$(dirname "$verify_home")" 2>/dev/null && echo "$(pwd -P)/$name" || echo "$verify_home")"
 state_file="$verify_home/state"
+# ランナーのソケットのパスは 103 バイトまでにする決まり (features/operations.md「環境変数」)。
+# 一時ディレクトリの既定のパスは長い (macOS では /private/var/folders/... になる) ので、
+# ソケットは /tmp の下の短いディレクトリに置く。名前は一時ディレクトリごとに決まる。
+socket_dir="/tmp/sukuna-verify-$(printf '%s' "$verify_home" | cksum | awk '{print $1}')"
+runner_socket="$socket_dir/runner.sock"
 
 # あるプロセスから下にぶら下がる子孫の PID を、深い方から並べる
 descendants() {
@@ -79,8 +84,8 @@ stop() {
     sleep 0.2
   done
   remove_claude_logs
-  rm -rf "$verify_home"
-  echo "止めました: $name (一時ディレクトリ・ポート・検証の会話の記録を開放済み)"
+  rm -rf "$verify_home" "$socket_dir"
+  echo "止めました: $name (一時ディレクトリ・ソケット・ポート・検証の会話の記録を開放済み)"
 }
 
 # Claude の会話の記録は本物の ~/.claude/projects に残る。検証の作業ディレクトリの記録だけを、
@@ -117,22 +122,21 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
   exit 1
 fi
 
-rm -rf "$verify_home"
+rm -rf "$verify_home" "$socket_dir"
 mkdir -p "$verify_home/home/data" "$verify_home/home/state" "$verify_home/runtime" \
-  "$verify_home/logs" "$verify_home/project"
+  "$verify_home/logs" "$verify_home/project" "$socket_dir"
 
 export PORT="$port"
 export XDG_DATA_HOME="$verify_home/home/data"
 export XDG_STATE_HOME="$verify_home/home/state"
 export XDG_RUNTIME_DIR="$verify_home/runtime"
-export SUKUNA_RUNNER_SOCKET="$verify_home/runner.sock"
+export SUKUNA_RUNNER_SOCKET="$runner_socket"
 # Claude Code の設定のディレクトリは分けない。CLAUDE_CONFIG_DIR を指定すると、同じ ~/.claude を
 # 指しても認証が切れる (認証はキーチェーンにあり、指定があると引かないため)。HOME も変えない
 # (vp が HOME から自分の置き場所を探すので、変えると環境が戻る)。そのため Claude のプラグイン・
 # スキル・会話の記録は本物の ~/.claude を使う。
 unset CLAUDE_CONFIG_DIR
 export SUKUNA_VERIFY_PROJECT="$verify_home/project"
-VERIFY_DSH_PATH="${SUKUNA_VERIFY_DSH_PATH:-$HOME/dev/github.com/skanehira/deepseek-harness}"
 # 会話の作業ディレクトリに使う空のプロジェクト。エージェントの一覧の呼び出しに cwd を渡すので、
 # ホームの外の絶対パスにする (`~` は展開されない)。このスキルを Claude と Codex から起動できるよう、
 # 使っているプロジェクトの `.claude/skills` と `.agents/skills` をリンクする。
@@ -154,9 +158,9 @@ import { join } from "node:path";
 const db = new DatabaseSync(join(process.env.XDG_DATA_HOME, "sukuna", "sukuna.db"));
 db.exec("PRAGMA busy_timeout=5000");
 db.prepare("insert or ignore into workspaces (id, name, created_at) values (?, ?, ?)").run(
-  "01VERIFY00000000000000000W", "動作確認", Date.now());
+  "01VERJFY00000000000000000W", "動作確認", Date.now());
 db.prepare("insert or ignore into projects (id, name, path, default_branch, workspace_id) values (?, ?, ?, ?, ?)").run(
-  "verify-app", "verify-app", process.env.SUKUNA_VERIFY_PROJECT, "main", "01VERIFY00000000000000000W");
+  "verify-app", "verify-app", process.env.SUKUNA_VERIFY_PROJECT, "main", "01VERJFY00000000000000000W");
 db.close();
 '
 }
@@ -176,17 +180,20 @@ for _ in $(seq 240); do
       echo "プロジェクトを登録できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
-    # dsh の会話も確かめられるよう、本物の置き場所を設定に入れる (DB は検証用のまま)。
-    # 画面のサーバーは、ランナーにつながるまで置き場所を断るので、通るまで待つ
-    if [[ -e "$VERIFY_DSH_PATH" ]]; then
-      for _ in $(seq 120); do
-        if curl -sf -m 10 -X PUT "http://localhost:$port/api/settings/dsh" \
-          -H 'content-type: application/json' \
-          -d "{\"path\": \"$VERIFY_DSH_PATH\"}" >/dev/null 2>&1; then
-          break
-        fi
-        sleep 0.5
-      done
+    # 動作確認の会話のエージェントは Codex にする
+    agent_set=""
+    for _ in $(seq 120); do
+      if curl -sf -m 10 -X PUT "http://localhost:$port/api/settings/agent" \
+        -H 'content-type: application/json' \
+        -d '{"agent":"codex","apiProvider":null,"model":null}' >/dev/null 2>&1; then
+        agent_set=1
+        break
+      fi
+      sleep 0.5
+    done
+    if [[ -z "$agent_set" ]]; then
+      echo "会話のエージェントを Codex に設定できませんでした。ログ: $verify_home/logs/app.log" >&2
+      exit 1
     fi
     echo "起動しました: http://localhost:$port"
     echo "DB: sqlite3 $XDG_DATA_HOME/sukuna/sukuna.db"
