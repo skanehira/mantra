@@ -107,6 +107,7 @@ type LineInfo = {
   id?: string; // 並べ替えのときにカーソルが追う識別子 (例: "conversation:01H...")
   target?: OpenTarget; // Enter で開く先
   open?: () => void | Promise<void>; // Enter で呼ぶ処理 (例: 差分の「残り n 行」を開く)
+  openButton?: () => void | Promise<void>; // 行のボタンを押したときに呼ぶ処理 (Enter の open と違うときだけ)
   action?: string; // 行で Enter を押すと実行する動作の名前
   main?: boolean; // 主の操作
   danger?: boolean; // 止める・解除する操作
