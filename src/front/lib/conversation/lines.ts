@@ -644,18 +644,19 @@ export function withSentQuotes(
       quote,
     });
     const jump = () => display.jump(quote);
-    result.push(
-      head === null
-        ? {
-            kind: "text",
-            text: card.heading,
-            ...(seq === undefined ? {} : { seq }),
-            id: quoteHeadId(item.id),
-            quoteCard: part("head"),
-            open: jump,
-          }
-        : { ...plain(line), quoteCard: part("head"), open: jump },
-    );
+    if (quote.kind !== "conversation")
+      result.push(
+        head === null
+          ? {
+              kind: "text",
+              text: card.heading,
+              ...(seq === undefined ? {} : { seq }),
+              id: quoteHeadId(item.id),
+              quoteCard: part("head"),
+              open: jump,
+            }
+          : { ...plain(line), quoteCard: part("head"), open: jump },
+      );
     const shown = display.isOpen(item.id) ? count : shownQuoteLines(count);
     const start = at(first);
     for (let offset = 0; offset < shown; offset++) {
@@ -674,6 +675,7 @@ export function withSentQuotes(
         id: quoteMoreId(item.id),
         quoteCard: part("more", true),
         open: () => display.expand(item.id),
+        ...(quote.kind === "conversation" ? { openButton: jump } : {}),
       });
     index = start + count - 1;
   }

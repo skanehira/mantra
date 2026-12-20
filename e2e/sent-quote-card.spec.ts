@@ -40,9 +40,11 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   await press("Space", "s", "c");
   await expect(main.getByText("順序を入れ替えました。", { exact: true })).toBeVisible();
   const card = buffer.locator(".cm-line.cm-quote-line");
-  await expect(card.filter({ hasText: "AI の発言から" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "元の箇所へ" })).toBeVisible();
-  await capture(page, "送った指示の引用が出どころの見出しを付けた囲みに出た会話");
+  await expect(card.filter({ hasText: "古い表を読み取り専用にする。" })).toBeVisible();
+  await expect(
+    card.filter({ hasText: "新しい表を作る。" }).getByRole("button", { name: "元の箇所へ" }),
+  ).toBeVisible();
+  await capture(page, "送った指示の引用が薄いグレーの囲みに出た会話");
 
   await press("Shift+KeyG", "?");
   await page.keyboard.insertText("新しい表を作る");
