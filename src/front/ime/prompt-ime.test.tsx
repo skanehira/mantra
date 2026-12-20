@@ -16,10 +16,12 @@ async function mount({
   dictionary = true,
   extra = {},
   keymap,
+  loadFailures = 0,
 }: {
   keymap?: NonNullable<ConstructorParameters<typeof BufferController>[0]>["keymap"];
   dictionary?: boolean;
   extra?: Partial<PromptSpec>;
+  loadFailures?: number;
 } = {}) {
   const anthy = fakeAnthy(
     {
@@ -42,7 +44,13 @@ async function mount({
               { status: 404 },
             )
         : Response.json({ files: [] }),
-    load: async () => ({ port: anthy.port, learningFiles: () => [] }),
+    load: async () => {
+      if (loadFailures > 0) {
+        loadFailures -= 1;
+        throw new Error("load failed");
+      }
+      return { port: anthy.port, learningFiles: () => [] };
+    },
     notify: (message, kind) => notices.push([message, kind]),
     schedule: () => () => {},
   });
@@ -119,6 +127,15 @@ describe("日本語入力のオンとオフ", () => {
     await press("Escape");
     expect(badge()).toBe("NORMAL");
     expect(modeLabel()).toBeNull();
+  });
+
+  it("未確定の文字があるときに Ctrl+j でオフにすると、先に確定してからオフになる", async () => {
+    const { view, press, typeKeys, modeLabel } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("ka");
+    await press("j", { ctrlKey: true });
+    expect(view.state.doc.toString()).toBe("か");
+    expect(modeLabel()?.textContent).toBe("直");
   });
 
   it("Normal モードの Ctrl+j では、日本語入力をオンにしない", async () => {
@@ -443,6 +460,44 @@ describe("未確定の文字", () => {
       badge: "INSERT",
       label: "あ",
     });
+  });
+
+  it("ASCII モードで文字を打たずに Ctrl+j でオフにし、もう一度オンにすると、かなの入力に戻る", async () => {
+    const { press, typeKeys, modeLabel, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await press(";");
+    expect(modeLabel()?.textContent).toBe("A");
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("直");
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await typeKeys("ka");
+    expect(preedit()).toBe("か");
+  });
+
+  it("ASCII モードのまま辞書の読み込みに失敗してオフに戻り、もう一度オンにすると、かなの入力に戻る", async () => {
+    const { view, press, typeKeys, modeLabel, preedit } = await mount({ loadFailures: 1 });
+    await act(async () => {
+      fireEvent.keyDown(view.contentDOM, { key: "Control", ctrlKey: true });
+      fireEvent.keyDown(view.contentDOM, { key: "j", ctrlKey: true });
+      fireEvent.keyDown(view.contentDOM, { key: ";" });
+    });
+    expect(modeLabel()?.textContent).toBe("直");
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await typeKeys("ka");
+    expect(preedit()).toBe("か");
+  });
+
+  it("ASCII モードのあいだは Esc で Normal モードへ移って Insert に戻っても、ASCII モードのまま", async () => {
+    const { press, typeKeys, badge, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await press(";");
+    await press("Escape");
+    expect(badge()).toBe("NORMAL");
+    await press("i");
+    await typeKeys("ab");
+    expect(preedit()).toBe("ab");
   });
 
   it("読みを打つと候補のウィンドウに自動の候補を並べ、Ctrl+n で選んだ番号を下の段に出す", async () => {

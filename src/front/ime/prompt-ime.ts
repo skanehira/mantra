@@ -191,8 +191,12 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
     engine.toggle();
   };
   const unsubscribe = engine.subscribe(() => {
-    if (engine.enabled()) session.refresh();
-    else flush();
+    if (engine.enabled()) {
+      session.refresh();
+    } else {
+      flush();
+      session.cancel();
+    }
     render();
   });
   const onMouseDown = () => flush();
