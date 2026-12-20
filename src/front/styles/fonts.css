@@ -4,6 +4,16 @@
 @import "@fontsource/jetbrains-mono/latin-400.css";
 @import "@fontsource/jetbrains-mono/latin-600.css";
 
+/* Zen Kaku Gothic New の ` (U+0060) は幅が 0 で、続けて書くと横に進まず縦に重なる。等幅の JetBrains Mono で描く */
+@font-face {
+  font-family: "Backtick Fallback";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0060;
+}
+
 /* ターミナルのアイコン (Nerd Fonts) だけを描く書体。容量が大きいので同梱せず、使う文字が出たときだけ CDN から読む */
 @font-face {
   font-family: "Symbols Nerd Font Mono";
