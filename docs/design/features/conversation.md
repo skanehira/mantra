@@ -1029,7 +1029,7 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 | `thread` | `timeline_tasks`、`timeline_read`、`history_search`、`history_read` |
 
 - `ask_developer`、計画と履歴のツール、`report_conversation_stage`、`report_pull_request` は `autoAllow` を真にする。どれも会話の記録と画面の表示だけを変え、ファイルに触れないので、許可の確認で開発者を待たせない
-- `complete_design` も `autoAllow` を真にする。設計の承認とスキルの指定は会話で確かめるので、実行の可否を重ねて聞かない。入力と照合は `features/design-implementation.md`「設計の完了を知らせるツール」に従う
+- `complete_design` も `autoAllow` を真にする。設計の承認とスキルの確定は会話と設定で確かめるので、実行の可否を重ねて聞かない。入力と照合は `features/design-implementation.md`「設計の完了を知らせるツール」に従う
 - `create_conversation` も `autoAllow` を真にする。会話と worktree を作るだけで、ファイルの中身を変えないためである。入力と照合は `features/conversation-creation.md`「新しい会話を作るツール」に従う
 - 分岐したスレッドは元の会話のツールを引き継ぐので、スレッドに渡さないツールも AI から見える。その呼び出しは断る (`features/agent.md`「アプリのツール」)
 

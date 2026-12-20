@@ -687,7 +687,7 @@ const HANDOFF = {
   turns: [
     ["ai", "AI", "予約開始の 24 時間前まで取り消せる設計です。承認後に別の会話で実装を始めます。"],
     ["you", "あなた", "承認します。期限を過ぎた場合もテストしてください。"],
-    ["ai", "AI", "実装に使うスキルを指定してください。会話とプロジェクトに指定がないため、実装はまだ始めていません。"],
+    ["ai", "AI", "実装に使うスキルを指定してください。会話とプロジェクト、全体の設定に指定がないため、実装はまだ始めていません。"],
     ["you", "あなた", "今回は api-build を使ってください。"],
     ["ai", "AI", "設計書を反映し、実装を新しい会話に依頼しました。"],
   ],
@@ -1868,6 +1868,8 @@ const FIELDS = {
   ワークスペース: { type: "choice", options: opts(...WS_NAMES) },
   バックアップ: { type: "text" },
   ハーネス: { type: "text", allowEmpty: true },
+  /* 設計の完了後に実装するスキル (features/design-implementation.md「設定の「全体」の実装スキル」) */
+  実装スキル: { type: "text", allowEmpty: true },
   /* 改善の設定 (features/improvements.md「改善の設定」) */
   改善: { type: "toggle", options: opts("動かす", "止める") },
   個人の指示のリポジトリ: { type: "text", allowEmpty: true },
@@ -1883,13 +1885,14 @@ const FIELDS = {
   親: { type: "text", allowEmpty: true }, 依存: { type: "text", allowEmpty: true },
   優先度: { type: "choice", options: opts("高", "中", "低", "なし") },
 };
-const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
+const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 実装スキル: "", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
 const FORM0 = { 題名: "在庫の引き当てを追加する", 本文: "## 背景\n予約の作成時に在庫を引き当てる。\n\n- 期限は `30 分`", 親: "#40", 依存: "", 優先度: "高" };
 const shownOf = (name, value) => {
   const f = FIELDS[name];
   if (f.type === "multi") return value.length ? value.join(" / ") : "なし";
   if (f.options) return f.options.find((o) => o.value === value)?.label ?? String(value);
   if (name === "ハーネス" && !value) return "未設定";
+  if (name === "実装スキル" && !value) return "未設定";
   if (name === "個人の指示のリポジトリ" && !value) return "未設定 (個人の指示を直す先にしない)";
   if (name === "個人の指示の対象のパス" && !value) return "リポジトリ全体";
   return value == null ? "" : String(value);
@@ -3024,12 +3027,12 @@ const completionCands = (tok) => {
   const xs = SKETCH_PATHS.filter((p) => subseq(tok.q, p.toLowerCase()));
   return (tok.q ? xs.sort((a, b) => group(a) - group(b) || a.length - b.length || byName(a, b)) : xs).map((p) => ({ text: /\s/.test(p) ? `@"${p}"` : "@" + p, main: p, desc: "" }));
 };
-function CompletionWindow({ cands, sel, left, spot, onPick }) {
+function CompletionWindow({ cands, sel, left, spot, onPick, change = "60:打っている行のすぐ上" }) {
   const list = useRef(null);
   useEffect(() => { list.current?.querySelector("[aria-selected='true']")?.scrollIntoView({ block: "nearest" }); }, [sel]);
   return (
-    <div data-sketch-change="60:打っている行のすぐ上" role="listbox" aria-label="候補" className="absolute z-20 w-[640px] max-w-[calc(100%-1rem)] rounded-lg border border-line bg-raised shadow-float" style={{ left, ...spot }}>
-      <div ref={list} className="max-h-[240px] overflow-y-auto py-1">
+    <div data-sketch-change={change} aria-label="補完の候補" className="absolute z-20 w-[640px] max-w-[calc(100%-1rem)] rounded-lg border border-line bg-raised shadow-float" style={{ left, ...spot }}>
+      <div ref={list} role="listbox" aria-label="補完の候補の一覧" className="max-h-[240px] overflow-y-auto py-1">
         {cands.slice(0, 100).map((c, n) => (
           <div key={c.text} role="option" aria-selected={n === sel} onMouseDown={(e) => { e.preventDefault(); onPick(n); }} className={`h-6 px-3 flex items-baseline gap-3 cursor-pointer ${n === sel ? "bg-sel" : ""}`}>
             <span data-sketch-change={c.path && n === 0 ? "path-window:パスの候補" : c.cont !== undefined && n === 0 ? "completion-path:打ったパスの中" : undefined} className={`font-mono text-[13px] shrink-0 ${n === sel ? "text-accent" : "text-ink"}`}>{c.main}</span>
@@ -3037,9 +3040,9 @@ function CompletionWindow({ cands, sel, left, spot, onPick }) {
           </div>
         ))}
       </div>
-      <div className="border-t border-line px-3 h-6 text-[12px] text-muted flex items-center justify-between gap-4">
-        <span>{cands.length > 100 ? `先頭 100 件 (全 ${cands.length} 件)` : `${cands.length} 件`}</span>
-        <Hint items={[["Ctrl+n Ctrl+p", "選ぶ"], ["Enter", "入れる"], ["Ctrl+e", "閉じる"]]} />
+      <div className="border-t border-line px-3 py-0.5 min-h-6 text-[12px] text-muted flex flex-wrap items-center justify-between gap-x-4">
+        <span className="whitespace-nowrap">{cands.length > 100 ? `先頭 100 件 (全 ${cands.length} 件)` : `${cands.length} 件`}</span>
+        <span className="shrink-0"><Hint items={[["Ctrl+n Ctrl+p", "選ぶ"], ["Enter", "入れる"], ["Ctrl+e", "閉じる"]]} /></span>
       </div>
     </div>
   );
@@ -3085,7 +3088,7 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
       const at = v.coordsAtPos(tok.start), end = v.coordsAtPos(tok.end), box = host.current?.parentElement?.parentElement?.getBoundingClientRect();
       const screenBottom = host.current?.closest("[data-app-frame]")?.getBoundingClientRect().bottom ?? window.innerHeight;
       if (!at || !end || !box) return;
-      const below = end.bottom + 24 * 10 + 26 <= screenBottom;
+      const below = end.bottom + 24 * 10 + 24 * 3 + 2 <= screenBottom;
       setLeft(Math.max(8, at.left - box.left - 12));
       setSpot(below ? { top: end.bottom - box.top } : { bottom: box.bottom - at.top });
     };
@@ -3862,6 +3865,106 @@ const PrefIcon = ({name, size=16}) => <svg aria-hidden="true" width={size} heigh
   more:"M5 12h14M12 5v14", less:"M5 12h14", pause:"M8 5v14m8-14v14", play:"M7 4l12 8-12 8z",
   right:"M9 6l6 6-6 6", update:"M21 3v6h-6M3 21v-6h6M4 9a9 9 0 0 1 16-2l1 2M3 15l1 2a9 9 0 0 0 16-2"
 })[name]}/></svg>;
+/* 設定の「実装スキル」の欄の候補 (features/design-implementation.md「実装スキルの候補」)。出どころはハーネス・プロジェクト・グローバル */
+const SKILL_SUGGEST = [
+  ["api-build", "プロジェクト"],
+  ["dev-feat-spec", "ハーネス・グローバル"],
+  ["dev-impl", "ハーネス・グローバル"],
+  ["dev-impl-quick", "ハーネス"],
+  ["dev-spec", "ハーネス・グローバル"],
+  ["dev-triage", "ハーネス"],
+  ["prompt-refine", "グローバル"],
+  ["shop-release", "プロジェクト"],
+  ["workflow-review", "ハーネス・グローバル"],
+];
+const skillCandidates = (term) => {
+  const q = term.toLowerCase();
+  const head = (n) => (n.toLowerCase().startsWith(q) ? 0 : 1);
+  return SKILL_SUGGEST.filter(([n]) => n.toLowerCase().includes(q)).sort(([a],[b]) => head(a)-head(b) || byName(a,b))
+    .map(([n, d]) => ({ text: n, main: n, desc: d }));
+};
+/* 設定の「実装スキル」の欄。本文の全体の語 (先頭からカーソルまで) とし、候補のウィンドウはスクロールする範囲の外に固定して置く */
+function SkillCompletionField({ initial, onSave, onCancel, onBlur }) {
+  const input = useRef(null);
+  const [value, setValue] = useState(initial || "");
+  const [pos, setPos] = useState((initial || "").length);
+  const [sel, setSel] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const [composing, compose] = useState(false);
+  const [place, setPlace] = useState(null);
+  const cands = !closed && !composing ? skillCandidates(value.slice(0, pos)) : [];
+  const measure = () => {
+    const el = input.current, scroll = el?.closest(".pr-scroll");
+    if (!el || !scroll) return;
+    const frame = el.getBoundingClientRect(), view = scroll.getBoundingClientRect();
+    const width = Math.min(640, frame.width);
+    const left = Math.max(view.left + 8, Math.min(frame.left, view.right - width - 8));
+    const below = frame.bottom + 24 * 10 + 24 * 3 + 2 <= view.bottom;
+    setPlace(below
+      ? { position: "fixed", top: frame.bottom + 4, left, width }
+      : { position: "fixed", bottom: window.innerHeight - frame.top + 4, left, width });
+  };
+  useLayoutEffect(() => { measure(); }, [cands.length, closed]);
+  useLayoutEffect(() => {
+    const raf = requestAnimationFrame(measure);
+    const el = input.current, scroll = el?.closest(".pr-scroll");
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    if (el) observer?.observe(el);
+    if (scroll) { observer?.observe(scroll); scroll.addEventListener("scroll", measure); }
+    window.addEventListener("resize", measure);
+    return () => { cancelAnimationFrame(raf); observer?.disconnect(); scroll?.removeEventListener("scroll", measure); window.removeEventListener("resize", measure); };
+  }, []);
+  const pick = (n) => {
+    const item = cands[n];
+    if (!item) return;
+    setValue(item.text);
+    setPos(item.text.length);
+    setClosed(true);
+    setSel(0);
+    onSave(item.text);
+  };
+  const keys = (e) => {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing || composing) return;
+    const k = e.key;
+    if (cands.length && (k === "ArrowDown" || k === "ArrowUp" || (e.ctrlKey && ["n","p"].includes(k)))) {
+      e.preventDefault();
+      const step = k === "ArrowDown" || k === "n" ? 1 : -1;
+      setSel((s) => (s + step + cands.length) % cands.length);
+      return;
+    }
+    if (e.ctrlKey && (k === "e" || k === "[")) {
+      e.preventDefault();
+      if (cands.length && !closed) setClosed(true);
+      else if (k === "[") onCancel();
+      return;
+    }
+    if (k === "Escape") {
+      e.preventDefault();
+      if (cands.length && !closed) setClosed(true);
+      else onCancel();
+      return;
+    }
+    if (cands.length && (k === "Enter" || (k === "Tab" && !e.shiftKey))) {
+      e.preventDefault();
+      pick(Math.min(sel, cands.length - 1));
+      return;
+    }
+    if (k === "Enter") {
+      e.preventDefault();
+      onSave(value.trim());
+    }
+  };
+  return <div className="w-full">
+    <input ref={input} autoFocus data-focus="実装スキル" className="pr-field" aria-label="実装スキル" value={value}
+      onBlur={() => onBlur?.()}
+      onChange={(e) => { setValue(e.target.value); setPos(e.target.selectionStart); setClosed(false); setSel(0); }}
+      onSelect={(e) => setPos(e.currentTarget.selectionStart)}
+      onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}
+      onKeyDown={keys} />
+    {place && cands.length > 0 && <CompletionWindow cands={cands} sel={Math.min(sel, cands.length - 1)} left={0} spot={place} onPick={pick} change="handoff:実装スキルの候補"/>}
+  </div>;
+}
 function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementError,setMode,focusMain,moveProject,blocked,spaces,command,returning}) {
   const [scope,setScope] = useState(returning?"global":v.scope || (v.project ? "project":"global"));
   const [query,setQuery] = useState(returning?"":v.filter||"");
@@ -3985,16 +4088,25 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
         onClick={()=>{show(null);update(k,o.value);if(!(v.noDefault&&o.value==="ollama-cloud"))move(k)}}><span style={{width:16}}>{o.value===value && <PrefIcon name="check"/>}</span>{o.label}</button>)}</div>}
     </div>;
   };
-  const text = k => editing===k ? <input data-focus={k} autoFocus className="pr-field" aria-label={k} defaultValue={v.edit?.field===k?v.edit.text:conf[k]} onFocus={e=>{e.target.select();e.target.scrollIntoView({block:"nearest"})}} onBlur={()=>{edit(null);setMode("NORMAL")}} onKeyDown={e=>{
-    if(e.nativeEvent.isComposing) return;
-    if(e.key==="Enter"){
-      const val=e.target.value.normalize("NFKC").trim();
-      if(k==="実装の同時実行"&&(!/^\d+$/.test(val)||+val<1||+val>20))return;
-      if(!val&&!["ハーネス","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
-      update(k,k==="実装の同時実行"?+val:val);
-    }
-    if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
-  }}/> : <button className="pr-field" data-focus={k} aria-label={k} onClick={()=>{edit(k);setMode("INSERT")}}>{conf[k]||(FIELDS[k]?.allowEmpty?shownOf(k,conf[k]):"未設定")}{k!=="実装の同時実行"&&<PrefIcon name="pencil" size={14}/>}</button>;
+  const text = k => {
+    const value = v.edit?.field===k?v.edit.text:conf[k];
+    if (editing === k && k === "実装スキル")
+      return <SkillCompletionField initial={value || ""}
+        onSave={(next) => { update(k, next); edit(null); setMode("NORMAL"); move(k); }}
+        onCancel={() => { edit(null); setMode("NORMAL"); move(k); }}
+        onBlur={() => { edit(null); setMode("NORMAL"); }}/>;
+    const field = <input data-focus={k} autoFocus className="pr-field" aria-label={k} defaultValue={value} onFocus={e=>{e.target.select();e.target.scrollIntoView({block:"nearest"})}} onBlur={()=>{edit(null);setMode("NORMAL")}} onKeyDown={e=>{
+      if(e.nativeEvent.isComposing) return;
+      if(e.key==="Enter"){
+        const val=e.target.value.normalize("NFKC").trim();
+        if(k==="実装の同時実行"&&(!/^\d+$/.test(val)||+val<1||+val>20))return;
+        if(!val&&!["ハーネス","実装スキル","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
+        update(k,k==="実装の同時実行"?+val:val);
+      }
+      if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
+    }}/>;
+    return editing===k ? field : <button className="pr-field" data-focus={k} aria-label={k} onClick={()=>{edit(k);setMode("INSERT")}}>{conf[k]||(FIELDS[k]?.allowEmpty?shownOf(k,conf[k]):"未設定")}{k!=="実装の同時実行"&&<PrefIcon name="pencil" size={14}/>}</button>;
+  };
   const row=(title,control,extra="")=>({title,control,extra});
   const part=(title,detail,rows)=>({title,detail,rows});
   const action=(title,id,danger=false)=><button className={"pr-btn"+(danger?" pr-danger":"")} data-focus={title} onClick={()=>act(id)}>{title}</button>;
@@ -4006,6 +4118,9 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
   const globalParts=[
     part("AI の実行","新しい会話と改善処理に使います。改善処理では別の接続先での会話や差分も送信します。",[
       ...runRows(),row("",<button className="pr-btn" data-focus="全体の設定を使う" onClick={()=>{if(window.confirm("すべてのプロジェクトで全体の設定を使いますか？"))setConf(old=>({...old,projectAI:{エージェント:"inherit","API プロバイダー":"inherit",モデル:"inherit"}}))}}>すべてのプロジェクトで全体の設定を使う</button>,"すべてのプロジェクトで全体の設定を使う")
+    ]),
+    part("設計から実装へ","設計が終わったあと、別の会話で実装を始めるときに使うスキルです。",[
+      row("実装スキル",<div data-sketch-change="handoff:実装スキル" className="w-full">{text("実装スキル")}</div>,conf.実装スキル||"未設定")
     ]),
     part("ハーネス","AI が使うスキルと作業手順を管理します。",[
       row("リポジトリ",text("ハーネス"),conf.ハーネス), row("ハーネスの版",<div className="pr-control">{conf.ハーネス?<><span>{harness.failed?"0.1.0 (40c3e04)":harness.updated?"0.2.0 (8a5bd19、今日 11:52 から使用)":"0.1.0 (40c3e04、今日 10:20 から使用)"}</span><button className="pr-btn" data-focus="更新する" onClick={()=>act("refreshHarness")} disabled={editing==="ハーネス"} aria-disabled={harness.result==="pending"} aria-label={harness.result==="pending"?"ハーネスを更新中":"ハーネスを更新する"}><PrefIcon name="update" size={14}/>{harness.result==="pending"?"更新中…":"更新する"}</button>
@@ -6503,6 +6618,7 @@ const SKETCH_VIEWS = {
   "pc-settings--cloud": pc({s:"settings",at:"モデル"},null,{keep:{"pc.conf2":{...CONF0,"API プロバイダー":"ollama-cloud",モデル:"deepseek-v4.1-flash:1214"}}}),
   "pc-settings--cloud-project": pc({s:"settings",project:"shop-api",choice:"モデル"},null,{keep:{"pc.conf2":{...CONF0,"API プロバイダー":"ollama-cloud",モデル:"deepseek-v4.1-flash:1214"}}}),
   "pc-settings": pc({ s: "settings", tab: 0 }),
+  "pc-settings--implementation-skill": pc({ s: "settings", tab: 0, edit: { field: "実装スキル", text: "" } }),
   "pc-settings--project": pc({s:"settings",project:"shop-api"}),
   "pc-settings--search": pc({s:"settings",filter:"ハーネス"}),
   "pc-settings--keys": keysScreen(),
