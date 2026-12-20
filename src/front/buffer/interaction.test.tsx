@@ -801,6 +801,93 @@ describe("ウィンドウとジャンプ", () => {
   });
 });
 
+describe("画面の記憶の操作中のウィンドウ", () => {
+  it("主と右のウィンドウへフォーカスを移すと記憶を書き換え、左のツリーと一時的な場所では書き換えない", () => {
+    const controller = new BufferController({ url: "/conversations/c1" });
+    const { views } = mount(controller, lines, { right: true });
+    const active = () => controller.positions.screen("/conversations/c1")?.active;
+    act(() => controller.openRight({ view: "timeline", target: "c1" }));
+    expect(active()).toBe("right");
+    act(() => views[0].focus());
+    expect({ state: controller.snapshot().active, memory: active() }).toEqual({
+      state: "tree",
+      memory: "right",
+    });
+    act(() => views[1].focus());
+    expect({ state: controller.snapshot().active, memory: active() }).toEqual({
+      state: "main",
+      memory: "main",
+    });
+    act(() => views[2].focus());
+    expect({ state: controller.snapshot().active, memory: active() }).toEqual({
+      state: "right",
+      memory: "right",
+    });
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    act(() => controller.focus("prompt"));
+    expect({ state: controller.snapshot().active, memory: active() }).toEqual({
+      state: "prompt",
+      memory: "right",
+    });
+    act(() => {
+      void controller.openModal({ content: null, receiveKey: () => {} });
+    });
+    expect(active()).toBe("right");
+    act(() => controller.closeRight());
+    expect(controller.positions.screen("/conversations/c1")).toEqual({
+      right: { current: null, stack: [] },
+      active: "main",
+    });
+  });
+  it("画面の記憶から戻した右のウィンドウで Ctrl+h を押すと 1 つ前の表示に戻り、積んだ順が無ければ閉じる", () => {
+    const earlier = { view: "timeline", target: "c1" };
+    const shown = { view: "file-tree", target: "c1" };
+    const positions = new PositionStore();
+    positions.setScreen("/", {
+      right: { current: shown, stack: [earlier] },
+      active: "right",
+    });
+    const controller = new BufferController({
+      positions,
+      url: "/",
+      rightViews: new Set(["timeline", "file-tree"]),
+    });
+    const { views } = mount(controller, lines, { right: true });
+    expect(controller.right.state()).toEqual({ current: shown, stack: [earlier] });
+    act(() => controller.focus("right"));
+    key(views[2], "h", true);
+    expect({
+      right: controller.right.current,
+      active: controller.snapshot().active,
+      memory: positions.screen("/"),
+    }).toEqual({
+      right: earlier,
+      active: "right",
+      memory: { right: { current: earlier, stack: [] }, active: "right" },
+    });
+    key(views[2], "h", true);
+    expect({
+      right: controller.right.current,
+      closed: controller.rightClosed,
+      active: controller.snapshot().active,
+      memory: positions.screen("/"),
+    }).toEqual({
+      right: null,
+      closed: true,
+      active: "main",
+      memory: { right: { current: null, stack: [] }, active: "main" },
+    });
+  });
+});
+
 describe("画面の復元とコピー", () => {
   it("再表示では行の識別子でカーソルを戻し、別のタブの位置には影響しない", () => {
     const controller = new BufferController();
@@ -1829,7 +1916,7 @@ describe("主の表示の種類と操作対象", () => {
     expect({
       focus: right.hasFocus,
       active: controller.snapshot().active,
-      saved: controller.positions.active(),
+      saved: controller.positions.screen("/")?.active,
       mode: controller.snapshot().mode,
     }).toEqual({ focus: true, active: "right", saved: "right", mode: "NORMAL" });
   });

@@ -337,13 +337,13 @@ export function createStockWorkspace({
       return;
     }
     controller.pushJump(place.window, place.line);
-    controller.focus("main");
     if (quote.kind === "conversation") {
       if (
         value.id === scope.id &&
         !value.view &&
         controller.placeRecord("main", quote.start.seq, quote.start.line, quote.start.col)
       ) {
+        controller.focus("main");
         if (!show) return;
         const lines = controller.windowLines("main");
         flash(
@@ -400,8 +400,8 @@ export function createStockWorkspace({
     } else {
       const place = controller.context();
       controller.pushJump(place.window, place.line);
-      controller.focus("main");
       if (route().id === scope.id && !route().view) {
+        controller.focus("main");
         const lines = controller.windowLines("main");
         const id = queuedId(scope.id, item.id);
         const line = lines.findIndex(

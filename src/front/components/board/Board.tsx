@@ -366,7 +366,7 @@ export function Board({
       className="relative min-h-0 flex-1 overflow-auto px-3 pb-6 outline-none"
       onFocus={(event) => {
         if (event.target !== host.current) return;
-        controller?.positions.setActive(SIDE);
+        controller?.rememberActive(SIDE);
         controller?.update({ active: SIDE, mode: "NORMAL" });
       }}
       onKeyDown={(event) => {

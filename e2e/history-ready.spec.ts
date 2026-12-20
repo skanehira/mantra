@@ -270,6 +270,8 @@ for (const { side, scenario } of cases) {
       if (newer) {
         const main = page.getByRole("region", { name: "会話: 元の会話", exact: true });
         if (scenario === "search") {
+          await expect(region.getByRole("listbox")).toBeFocused();
+          await main.locator(".cm-activeLine").getByText("作業末尾", { exact: true }).click();
           await expect(main.locator(".cm-content")).toBeFocused();
           await page.keyboard.press("/");
           await expect(main.locator(".cm-vim-panel input")).toBeFocused();

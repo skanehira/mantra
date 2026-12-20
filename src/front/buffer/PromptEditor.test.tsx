@@ -1054,9 +1054,9 @@ describe("入力欄へ戻る操作", () => {
       expect({
         focus: view.hasFocus,
         active: controller.snapshot().active,
-        saved: controller.positions.active(),
+        saved: controller.positions.screen("/")?.active,
         mode: controller.snapshot().mode,
-      }).toEqual({ focus: true, active: "prompt", saved: "prompt", mode });
+      }).toEqual({ focus: true, active: "prompt", saved: "main", mode });
       expect(frame.classList.contains("border-accent")).toBe(true);
       if (mode === "INSERT" || mode === "VISUAL") key(view, "Escape");
       key(view, ":");

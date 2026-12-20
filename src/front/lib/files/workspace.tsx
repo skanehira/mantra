@@ -115,7 +115,6 @@ export function createFilesWorkspace({
   const navigateMain = (url: string, remember = true, entry?: string) => {
     const place = controller.context();
     if (remember) controller.pushJump(place.window, place.line);
-    controller.focus("main");
     return controller.navigate(url, entry);
   };
   const open = async (

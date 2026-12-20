@@ -19,8 +19,9 @@ import { defaultLeader, normalizeKeys } from "../../shared/settings/key-notation
 import { defaultKeymap } from "./keymap/defaults";
 import { resolveKeymap } from "./keymap/resolve";
 import { CommandRegistry, CommandRetry, executeCommand } from "./commands";
-import { PositionStore, type Jump, type SavedPosition } from "./position-store";
+import { PositionStore, type Jump, type SavedPosition, type ScreenMemory } from "./position-store";
 import { RightWindow, type RightView } from "./right-window";
+import { screenMemoryKey } from "../lib/routes";
 import { JumpHistory } from "./jump-history";
 import { imageRun, type LineInfo, type LineKind, type OpenTarget } from "./line";
 import { numberedMenu, stepMenu, type OuterMenu } from "./menu";
@@ -250,6 +251,12 @@ function holdsKey(switching: boolean, held: boolean, focus: KeyFocus): boolean {
 const HOLD_LIMIT_MS = 1000;
 const DIAGRAM_STEP = 64;
 const TYPING_MODES: readonly Mode[] = ["INSERT", "COMMAND", "TERMINAL"];
+function initialActive(active: string | undefined, right: boolean, treeOpen: boolean): string {
+  if (active === "right") return right ? "right" : "main";
+  if (active === "tree") return treeOpen ? "tree" : "main";
+  if (active === "side" || active === "main") return active;
+  return "main";
+}
 const hasLines = (handle: WindowHandle) => handle.ready?.() !== false;
 const heldKey = (event: KeyboardEvent): HeldKey => ({
   key: event.key,
@@ -423,19 +430,15 @@ export class BufferController {
   constructor(options: ControllerOptions = {}) {
     this.options = { ...options };
     this.positions = options.positions ?? new PositionStore();
-    this.right = new RightWindow(this.positions.right(), options.rightViews);
+    const initialScreen = screenMemoryKey(options.url ?? "/");
+    this.positions.adoptLegacyScreen(initialScreen);
+    const memory = this.positions.screen(initialScreen);
+    this.right = new RightWindow(memory?.right ?? { current: null, stack: [] }, options.rightViews);
     this.jumps = new JumpHistory(this.positions);
-    const active = this.positions.active();
     const treeOpen = this.positions.treeOpen();
     this.state = {
       version: 0,
-      active:
-        (active === "right" && !this.right.current) ||
-        active === NOTIFICATIONS_SIDE ||
-        (active === "tree" && !treeOpen) ||
-        active === SIDE_FILE
-          ? "main"
-          : active,
+      active: initialActive(memory?.active, !!this.right.current, treeOpen),
       mode: "NORMAL",
       prefix: "",
       prefixChoices: [],
@@ -704,7 +707,7 @@ export class BufferController {
       this.listeners.delete(listener);
     };
   };
-  update(patch: Partial<BufferSnapshot>): void {
+  update(patch: Partial<BufferSnapshot>, recordUser = true): void {
     if (patch.active === "main" || patch.active === SIDE_FILE)
       this.lastConversationSide = patch.active;
     const previous = this.state;
@@ -723,7 +726,7 @@ export class BufferController {
     if (!previous.number && this.state.number)
       this.numberedLines = this.busy(after) ? [] : this.window(after)?.lines();
     if (!this.state.number) this.numberedLines = undefined;
-    if (before !== after) this.recordInteraction();
+    if (recordUser && before !== after) this.recordInteraction();
     const handle = this.windowCanTakeFocus() ? this.window(after) : undefined;
     const prior = this.inputWindow;
     if (handle || before !== after) this.inputWindow = handle;
@@ -1076,6 +1079,13 @@ export class BufferController {
     registration.initialized = true;
     this.restoreWindow(side);
     if (this.state.active === side && this.windowCanTakeFocus()) this.focus(side);
+    else if (
+      side === "main" &&
+      this.windowCanTakeFocus() &&
+      this.state.active !== "main" &&
+      this.window(this.state.active)
+    )
+      this.focus(this.state.active);
     this.update({});
     return () => {
       if (!handle.temporary) {
@@ -1110,6 +1120,35 @@ export class BufferController {
     const active = this.window(this.state.active);
     if (active?.view === view) active.cancelVimSearch?.();
   }
+  private currentScreenKey(): string {
+    return screenMemoryKey(this.options.url ?? "/");
+  }
+  private storedActive(): string {
+    const active = this.state.active;
+    return active === "main" || active === SIDE_FILE || active === "right" || active === "tree"
+      ? active
+      : "main";
+  }
+  private writeScreen(patch: Partial<ScreenMemory>): void {
+    const key = this.currentScreenKey();
+    const current = this.positions.screen(key) ?? {
+      right: this.right.state(),
+      active: this.storedActive(),
+    };
+    this.positions.setScreen(key, { ...current, ...patch });
+  }
+  rememberActive(side: string): void {
+    if (side !== "main" && side !== SIDE_FILE && side !== "right") return;
+    this.writeScreen({ active: side });
+  }
+  applyScreen(url: string, active: string): void {
+    this.rightClosed = this.right.current === null;
+    this.positions.setScreen(screenMemoryKey(url), {
+      right: this.right.state(),
+      active,
+    });
+    this.update({ active }, false);
+  }
   focus(side: string, insert = false): void {
     if (this.shell) return this.shell.focus();
     if (side === "prompt") {
@@ -1122,7 +1161,7 @@ export class BufferController {
       this.leavePromptImages();
       target.focus();
     }
-    this.positions.setActive(side);
+    this.rememberActive(side);
     this.update({ active: side });
   }
   private enterPromptImages(): void {
@@ -2095,9 +2134,12 @@ export class BufferController {
     this.cancelWindowRestoration("right");
     this.rightClosed = false;
     this.right.open(view);
-    this.positions.setRight(this.right.state());
-    this.update(focus ? { active: "right" } : {});
-    if (focus) this.focus("right");
+    this.writeScreen({ right: this.right.state() });
+    if (focus) {
+      this.rememberActive("right");
+      this.update({ active: "right" });
+      this.focus("right");
+    } else this.update({});
   }
   registerTreeResize(resize: (change: () => void) => void): () => void {
     this.treeResize = resize;
@@ -2122,7 +2164,7 @@ export class BufferController {
     this.cancelWindowRestoration("right");
     this.rightClosed = true;
     this.right.close();
-    this.positions.setRight(this.right.state());
+    this.writeScreen({ right: this.right.state() });
     this.update({});
     this.focusMain();
   }
@@ -2130,7 +2172,7 @@ export class BufferController {
     this.rightUnavailable = true;
     this.cancelWindowRestoration("right");
     if (this.state.active !== "right") return;
-    this.positions.setActive("main");
+    this.rememberActive("main");
     this.update({ active: "main" });
     this.restoreWindowFocus();
   }
@@ -2150,14 +2192,14 @@ export class BufferController {
   private focusMain(): void {
     if (this.state.command === null && this.window("main")) this.focus("main");
     else {
-      this.positions.setActive("main");
+      this.rememberActive("main");
       this.update({ active: "main" });
     }
   }
   previousRight(): void {
     this.cancelWindowRestoration("right");
     this.right.back();
-    this.positions.setRight(this.right.state());
+    this.writeScreen({ right: this.right.state() });
     this.update({});
     if (!this.right.current) {
       this.rightClosed = true;
@@ -2184,7 +2226,7 @@ export class BufferController {
       this.focus(side);
       return;
     }
-    this.positions.setActive(side);
+    this.rememberActive(side);
     this.update({ active: side });
   }
   sideWindowShown(): boolean {
@@ -2323,7 +2365,6 @@ export class BufferController {
       opening !== this.opening ||
       !initialized ||
       handle.temporary ||
-      handle.ready?.() === false ||
       (handle.opening !== undefined && handle.opening !== opening) ||
       jump.window !== side ||
       (jump.windowKey !== undefined && jump.windowKey !== handle.historyKey) ||
@@ -2332,6 +2373,18 @@ export class BufferController {
         : jump.url !== handle.url || jump.entry !== handle.entry)
     )
       return;
+    const preserveFocus = pending.interaction !== this.interaction && this.held.length === 0;
+    if (handle.ready?.() === false) {
+      if (
+        side === "tree" &&
+        !preserveFocus &&
+        this.held.length === 0 &&
+        this.windowCanTakeFocus() &&
+        this.state.active !== side
+      )
+        this.update({ active: side }, false);
+      return;
+    }
     this.restoration = null;
     const byId = jump.id ? handle.lines().findIndex((line) => line.id === jump.id) : -1;
     const bySeq =
@@ -2341,7 +2394,6 @@ export class BufferController {
           ? this.openRecordLine(side, jump.seq, jump.seqLine)
           : findSeqLine(handle.lines(), jump.seq, jump.seqLine);
     const line = byId >= 0 ? byId : (bySeq ?? jump.line);
-    const preserveFocus = pending.interaction !== this.interaction && this.held.length === 0;
     if (!preserveFocus && this.held.length === 0 && this.windowCanTakeFocus()) this.focus(side);
     handle.place(
       {

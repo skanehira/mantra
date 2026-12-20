@@ -1064,7 +1064,7 @@ export function ItemWindow({
         }}
         onFocus={(event) => {
           if (event.target !== scrollerRef.current) return;
-          controller?.positions.setActive(logicalSide);
+          controller?.rememberActive(logicalSide);
           controller?.update({
             active: logicalSide,
             mode: model.anchor === null ? "NORMAL" : "VISUAL LINE",

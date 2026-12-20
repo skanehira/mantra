@@ -972,7 +972,7 @@ export function Buffer({
     };
     const focus = (event: FocusEvent) => {
       if (event.target !== view.contentDOM) return;
-      controller?.positions.setActive(logicalSide);
+      controller?.rememberActive(logicalSide);
       controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
     };
     const pressFold = (event: MouseEvent) => {

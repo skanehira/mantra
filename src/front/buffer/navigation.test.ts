@@ -66,7 +66,7 @@ describe("右のウィンドウ", () => {
     right.navigate("project", "p2");
     expect(right.state()).toEqual({ current: null, stack: [] });
   });
-  it("プロジェクトのファイルの画面からボードへ戻ると、プロジェクトのツリーが閉じる", () => {
+  it("プロジェクトのファイルの画面から初めてボードへ移ると、プロジェクトのツリーが閉じる", () => {
     const right = new RightWindow();
     right.open({ view: projectFileTreeView, target: "p1" });
     right.navigate("project-file", "p1");
@@ -94,11 +94,13 @@ describe("タブごとの位置", () => {
   it("覚えた右の表示と積んだ表示のうち、アプリに無い表示は戻さずに捨て、右のウィンドウを閉じたまま開く", () => {
     const kept = { view: "example-kept", target: "c1" };
     const store = new PositionStore();
-    store.setRight({
-      current: { view: "example-gone", target: "c1" },
-      stack: [kept, { view: "example-gone", target: "c2" }],
+    store.setScreen("/", {
+      right: {
+        current: { view: "example-gone", target: "c1" },
+        stack: [kept, { view: "example-gone", target: "c2" }],
+      },
+      active: "right",
     });
-    store.setActive("right");
     const controller = new BufferController({
       positions: store,
       rightViews: new Set([kept.view]),
@@ -124,8 +126,10 @@ describe("タブごとの位置", () => {
       },
     });
     store.setPosition("/conversations/c1:main", { line: 3, column: 2, topLine: 1, id: "event:1" });
-    store.setRight({ current: { view: "toc", target: "c1" }, stack: [] });
-    store.setActive("right");
+    store.setScreen("/conversations/c1", {
+      right: { current: { view: "toc", target: "c1" }, stack: [] },
+      active: "right",
+    });
     expect(values.size).toBe(0);
     vi.advanceTimersByTime(300);
     expect(values.size).toBe(1);
@@ -136,8 +140,10 @@ describe("タブごとの位置", () => {
       topLine: 1,
       id: "event:1",
     });
-    expect(restored.right()).toEqual({ current: { view: "toc", target: "c1" }, stack: [] });
-    expect(restored.active()).toBe("right");
+    expect(restored.screen("/conversations/c1")).toEqual({
+      right: { current: { view: "toc", target: "c1" }, stack: [] },
+      active: "right",
+    });
     store.setPosition("/conversations/c1:main", { line: 4, column: 0, topLine: 2 });
     store.flush();
     expect(new PositionStore(storage).position("/conversations/c1:main")).toEqual({
@@ -155,8 +161,12 @@ describe("タブごとの位置", () => {
     (_, width) => {
       const saved = {
         positions: [["/conversations/c1:main", { line: 3, column: 2, topLine: 1 }]],
-        right: { current: { view: "toc", target: "c1" }, stack: [] },
-        active: "right",
+        screens: [
+          [
+            "/conversations/c1",
+            { right: { current: { view: "toc", target: "c1" }, stack: [] }, active: "right" },
+          ],
+        ],
         commands: ["help"],
         jumps: [],
         ...width,
@@ -167,14 +177,12 @@ describe("タブごとの位置", () => {
       });
       expect({
         position: store.position("/conversations/c1:main"),
-        right: store.right(),
-        active: store.active(),
+        screen: store.screen("/conversations/c1"),
         commands: store.commands(),
         width: store.rightWidth(),
       }).toEqual({
         position: { line: 3, column: 2, topLine: 1 },
-        right: { current: { view: "toc", target: "c1" }, stack: [] },
-        active: "right",
+        screen: { right: { current: { view: "toc", target: "c1" }, stack: [] }, active: "right" },
         commands: ["help"],
         width: 23,
       });
@@ -217,6 +225,71 @@ describe("タブごとの位置", () => {
     expect(store.position("200")).toEqual({ line: 200, column: 0, topLine: 200 });
     for (let i = 0; i < 51; i += 1) store.addCommand(String(i));
     expect(store.commands()).toEqual(Array.from({ length: 50 }, (_, i) => String(50 - i)));
+  });
+  it("画面ごとに右の表示と操作中のウィンドウを覚え、新しい方から 50 件に保つ", () => {
+    const store = new PositionStore();
+    const memory = (active: string) => ({
+      right: { current: { view: "timeline", target: "c1" }, stack: [] },
+      active,
+    });
+    for (let i = 0; i < 50; i += 1) store.setScreen(`/s${i}`, memory("main"));
+    store.setScreen("/s50", memory("right"));
+    expect([store.screen("/s0"), store.screen("/s50")]).toEqual([null, memory("right")]);
+    store.setScreen("/s1", memory("side"));
+    store.setScreen("/s51", memory("main"));
+    expect(store.screen("/s1")).toEqual(memory("side"));
+    expect(store.screen("/s2")).toBeNull();
+  });
+  it("画面の記憶が無い保存を読むと、保存済みの右のウィンドウと操作中のウィンドウを、開いている画面の記憶として読む", () => {
+    const right = { current: { view: "timeline", target: "c1" }, stack: [] };
+    const saved = {
+      positions: [],
+      right,
+      active: "right",
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+    };
+    const storage = {
+      getItem: (key: string) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
+      setItem: () => {},
+    };
+    const store = new PositionStore(storage);
+    const controller = new BufferController({
+      positions: store,
+      url: "/conversations/c1",
+      rightViews: new Set(["timeline"]),
+    });
+    expect({
+      right: controller.right.state(),
+      active: controller.snapshot().active,
+      memory: store.screen("/conversations/c1"),
+    }).toEqual({ right, active: "right", memory: { right, active: "right" } });
+  });
+  it("表示先を切り替えると画面の記憶を消す", () => {
+    const saved = {
+      positions: [],
+      screens: [
+        [
+          "/conversations/c1",
+          { right: { current: { view: "timeline", target: "c1" }, stack: [] }, active: "right" },
+        ],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+    };
+    const store = new PositionStore(
+      {
+        getItem: (key) => (key === "mantra:positions:v1:a" ? JSON.stringify(saved) : null),
+        setItem: () => {},
+      },
+      undefined,
+      { id: "a", reset: true },
+    );
+    expect(store.screen("/conversations/c1")).toBeNull();
   });
 });
 
@@ -302,10 +375,12 @@ it("同じ会話のファイルと再読込で右のスレッドを保ち、別�
       values.set(key, value);
     },
   });
-  store.setRight(right.state());
+  store.setScreen("/conversations/c1", { right: right.state(), active: "right" });
   store.flush();
   const restored = new RightWindow(
-    new PositionStore({ getItem: (key) => values.get(key) ?? null, setItem: () => {} }).right(),
+    new PositionStore({ getItem: (key) => values.get(key) ?? null, setItem: () => {} }).screen(
+      "/conversations/c1",
+    )!.right,
   );
   restored.navigate("conversation", "c1");
   expect(restored.current).toEqual(thread);
