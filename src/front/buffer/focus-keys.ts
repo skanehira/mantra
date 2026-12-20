@@ -225,7 +225,7 @@ export function useFocusWindow(
     const mode = element instanceof HTMLInputElement ? "INSERT" : "NORMAL";
     const changed = current.current !== id;
     current.current = id;
-    controller.positions.setActive(side);
+    controller.rememberActive(side);
     controller.positions.setPosition(config.current.key, position());
     controller.update({ active: side, mode, ...(changed ? { prefix: "", number: "" } : {}) });
     element.scrollIntoView?.({ block: "nearest" });

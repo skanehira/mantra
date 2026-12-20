@@ -77,6 +77,10 @@ export function routeUrl(route: Route): string {
 export function screenKey(route: Route): string {
   return route.entry === undefined ? routeUrl(route) : `${routeUrl(route)}:${route.entry}`;
 }
+export function screenMemoryKey(url: string): string {
+  const path = url.split("?")[0];
+  return path === "" ? "/" : path;
+}
 export function openRoute(url: string, open: (route: Route) => void, entry?: string): void {
   open({ ...parseRoute(url), ...(entry !== undefined ? { entry } : {}) });
 }

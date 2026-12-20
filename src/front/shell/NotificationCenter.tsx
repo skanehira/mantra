@@ -2,6 +2,7 @@ import { useContext, useState, useSyncExternalStore } from "react";
 import {
   BufferControllerContext,
   NOTIFICATIONS_SIDE,
+  SIDE_FILE,
   type BufferController,
   type ItemKeyTarget,
   type WindowHandle,
@@ -31,7 +32,8 @@ export function createNotificationArea(
   let previous = "main";
   const leave = (side: string) => {
     if (controller.snapshot().active !== NOTIFICATIONS_SIDE) return;
-    if (side === "prompt" || side === "tree" || side === "main" || side === "right")
+    if (side === SIDE_FILE) controller.activate(SIDE_FILE);
+    else if (side === "prompt" || side === "tree" || side === "main" || side === "right")
       controller.focus(side);
     else controller.update({ active: "main" });
   };
@@ -61,7 +63,6 @@ export function createNotificationArea(
         return;
       }
       if (result.kind !== "open") return;
-      controller.positions.setActive("main");
       controller.update({ active: "main" });
       deps.navigate(result.url);
     },

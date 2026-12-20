@@ -12,6 +12,7 @@ import { createFilesApi, type FilesApi } from "../../lib/files/api";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
+import { applyScreenOpen } from "../../lib/browser";
 import { PositionStore } from "../../buffer/position-store";
 import type { StockApi } from "../../lib/stock/api";
 import type { StockItem } from "../../../shared/stock";
@@ -101,6 +102,7 @@ function mount(
     positions,
     navigate: (url, entry?: string) => {
       history.push({ url, entry });
+      applyScreenOpen(controller, url);
       visit(url, entry);
     },
     back: () => {
@@ -108,6 +110,7 @@ function mount(
       history.pop();
       const current = history.at(-1)!;
       controller.changeScreen(current.url, current.entry);
+      applyScreenOpen(controller, current.url, true);
       visit(current.url, current.entry);
       return true;
     },
@@ -2113,9 +2116,157 @@ test("（US-049）会話の横にファイルを開いたまま再読み込み�
   const reloaded = mount({}, "/conversations/c1", { mainWidth: 40, storage });
   try {
     const side = await buffer(sideTitle, "const b");
-    expect(caret(side).line).toBe(2);
+    await waitFor(() => expect(document.activeElement).toBe(side.contentDOM));
+    expect({
+      line: caret(side).line,
+      active: reloaded.controller.snapshot().active,
+    }).toEqual({ line: 2, active: "side" });
   } finally {
     reloaded.close();
+  }
+});
+
+test("画面の記憶から戻した横のファイルを開けなかったときは、主のウィンドウが操作中になる", async () => {
+  const storage = new Map<string, string>();
+  let missing = false;
+  const content = vi.fn<FilesApi["content"]>(async (_id, path) => {
+    if (missing) throw new ConversationApiError(404, "not_found", "ファイルがありません: " + path);
+    return {
+      path,
+      kind: "text",
+      size: 32,
+      content: path.endsWith(".md") ? "# Intro\n\nhello\n" : "const a = 1;\nconst b = 2;\n",
+    };
+  });
+  const first = mount({ content }, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    await openSide();
+    await waitFor(() => expect(first.controller.snapshot().active).toBe("side"));
+  } finally {
+    first.close();
+  }
+  missing = true;
+  const reloaded = mount({ content }, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    const conversation = await buffer("会話: 予約", "詳しくは");
+    await waitFor(() => expect(document.activeElement).toBe(conversation.contentDOM));
+    expect({
+      active: reloaded.controller.snapshot().active,
+      side: screen.queryByRole("region", { name: sideTitle }),
+      notice: reloaded.controller.snapshot().notice,
+    }).toEqual({
+      active: "main",
+      side: null,
+      notice: { message: "ファイルがありません: src/order.ts", kind: "error" },
+    });
+  } finally {
+    reloaded.close();
+  }
+});
+
+test("横のファイルの読み込み中に別のウィンドウへ移り、横のファイルを開けなかったときは、移った先のウィンドウが操作中のままになる", async () => {
+  const storage = new Map<string, string>();
+  let hold = false;
+  let rejectRestore!: (error: unknown) => void;
+  const content = vi.fn<FilesApi["content"]>(async (_id, path) => {
+    if (hold) {
+      hold = false;
+      await new Promise<void>((_resolve, reject) => {
+        rejectRestore = reject;
+      });
+    }
+    return {
+      path,
+      kind: "text",
+      size: 32,
+      content: path.endsWith(".md") ? "# Intro\n\nhello\n" : "const a = 1;\nconst b = 2;\n",
+    };
+  });
+  const first = mount({ content }, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    await openSide();
+    await waitFor(() => expect(first.controller.snapshot().active).toBe("side"));
+  } finally {
+    first.close();
+  }
+  hold = true;
+  const before = content.mock.calls.length;
+  const reloaded = mount({ content }, "/conversations/c1", { mainWidth: 40, storage });
+  try {
+    await waitFor(() => expect(content.mock.calls.length).toBeGreaterThan(before));
+    act(() => reloaded.controller.openRight({ view: "file-tree", target: "c1" }));
+    expect(reloaded.controller.snapshot().active).toBe("right");
+    await act(async () => {
+      rejectRestore(
+        new ConversationApiError(404, "not_found", "ファイルがありません: src/order.ts"),
+      );
+    });
+    await waitFor(() =>
+      expect(reloaded.controller.snapshot().notice).toEqual({
+        message: "ファイルがありません: src/order.ts",
+        kind: "error",
+      }),
+    );
+    expect({
+      active: reloaded.controller.snapshot().active,
+      memory: reloaded.controller.positions.screen("/conversations/c1")?.active,
+    }).toEqual({ active: "right", memory: "right" });
+  } finally {
+    reloaded.close();
+  }
+});
+
+test("横のファイルの開き直し中に別の会話の画面へ移ると、移った先の会話の画面の記憶の操作中のウィンドウが保たれる", async () => {
+  const storage = new Map<string, string>();
+  storage.set(
+    "mantra:positions:v1",
+    JSON.stringify({
+      positions: [],
+      screens: [
+        ["/conversations/c1", { right: { current: null, stack: [] }, active: "side" }],
+        ["/conversations/c2", { right: { current: null, stack: [] }, active: "side" }],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [
+        ["c1", { path: "src/order.ts" }],
+        ["c2", { path: "README.md" }],
+      ],
+    }),
+  );
+  const content = vi.fn<FilesApi["content"]>(async (_id, path) => {
+    if (path === "src/order.ts") await new Promise<void>(() => {});
+    return {
+      path,
+      kind: "text",
+      size: 32,
+      content: path.endsWith(".md")
+        ? "# Intro\n\nA **bold** word.\n![diagram](https://fixture.test/p.png)"
+        : "const a = 1;\nconst b = 2;\n",
+    };
+  });
+  const app = mount({ content }, "/conversations/c1", {
+    mainWidth: 40,
+    storage,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await waitFor(() =>
+      expect(content).toHaveBeenCalledWith("c1", "src/order.ts", expect.anything()),
+    );
+    await act(async () => {
+      await app.controller.navigate("/conversations/c2");
+    });
+    const side = await buffer(/README\.md.*読み取り専用/, "A **bold** word.");
+    expect({
+      active: app.controller.snapshot().active,
+      memory: app.controller.positions.screen("/conversations/c2")?.active,
+    }).toEqual({ active: "side", memory: "side" });
+    await waitFor(() => expect(document.activeElement).toBe(side.contentDOM));
+  } finally {
+    app.close();
   }
 });
 
@@ -2187,12 +2338,18 @@ test("会話の横にファイルを出したまま別の会話の画面へ移�
     });
     await buffer("会話: 見積もり", "詳しくは");
     const elsewhere = screen.queryByRole("region", { name: sideTitle });
+    expect(app.controller.snapshot().active).toBe("main");
     await act(async () => {
       await app.controller.navigate("/conversations/c1");
     });
     const side = await buffer(sideTitle, "const b");
+    await waitFor(() => expect(document.activeElement).toBe(side.contentDOM));
 
-    expect([elsewhere, caret(side).line]).toEqual([null, 2]);
+    expect([elsewhere, caret(side).line, app.controller.snapshot().active]).toEqual([
+      null,
+      2,
+      "side",
+    ]);
   } finally {
     app.close();
   }

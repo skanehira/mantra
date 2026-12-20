@@ -18,18 +18,34 @@ const followsConversation = (view: RightView) =>
   isThreadRight(view) || isSubagentRight(view) || isCommandRight(view);
 export const isTimelineView = (view: string): view is "timeline" | "timeline-task" =>
   view === "timeline" || view === "timeline-task";
-const transient = (view: RightView) =>
-  view.view === "backups" || (isThreadRight(view) && !view.parent);
+const transient = (view: RightView) => isThreadRight(view) && !view.parent;
+const transferable = (view: RightView) => !transient(view) && view.view !== "backups";
 const sameView = (a: RightView, b: RightView) =>
   a.view === b.view && a.target === b.target && a.parent === b.parent;
 export class RightWindow {
   current: RightView | null;
   private revision = 0;
   private stack: RightView[];
+  private known?: ReadonlySet<string>;
   constructor(state: RightState = { current: null, stack: [] }, known?: ReadonlySet<string>) {
-    const exists = (view: RightView) => !known || known.has(view.view);
-    this.current = state.current && exists(state.current) ? state.current : null;
-    this.stack = state.stack.filter(exists).slice(-20);
+    this.known = known;
+    const restored = this.filtered(state);
+    this.current = restored.current;
+    this.stack = restored.stack;
+  }
+  private filtered(state: RightState): RightState {
+    const exists = (view: RightView) =>
+      !transient(view) && (!this.known || this.known.has(view.view));
+    return {
+      current: state.current && exists(state.current) ? state.current : null,
+      stack: state.stack.filter(exists).slice(-20),
+    };
+  }
+  restore(state: RightState): void {
+    this.revision++;
+    const restored = this.filtered(state);
+    this.current = restored.current;
+    this.stack = restored.stack;
   }
   openingRevision(): number {
     return this.revision;
@@ -63,7 +79,7 @@ export class RightWindow {
       return;
     }
     const related = (view: RightView) =>
-      !transient(view) &&
+      transferable(view) &&
       (!followsConversation(view) ||
         ((kind === "conversation" || kind === "file") && view.parent === target));
     this.stack = this.stack.filter(related);

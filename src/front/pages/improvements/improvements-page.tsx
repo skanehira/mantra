@@ -879,7 +879,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         onKeyDownCapture={onKeyDownCapture}
         onFocus={(event) => {
           if (event.target !== rootRef.current) return;
-          controller.positions.setActive("main");
+          controller.rememberActive("main");
           controller.update({ active: "main", mode: "NORMAL" });
         }}
       >

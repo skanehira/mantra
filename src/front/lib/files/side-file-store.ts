@@ -68,13 +68,8 @@ export function createSideFileStore({
   const visual = () =>
     controller.snapshot().active === SIDE_FILE && controller.snapshot().mode.startsWith("VISUAL");
   const shownPath = () => snapshot.data?.shownPath ?? snapshot.data?.path ?? "";
-  const operated = (fallback: "main" | "side"): "main" | "side" => {
-    const active = controller.snapshot().active;
-    return active === SIDE_FILE ? "side" : active === "main" ? "main" : fallback;
-  };
-  const remember = (path: string, active: "main" | "side") => {
-    if (snapshot.conversation)
-      controller.positions.setSideFile(snapshot.conversation, { path, active });
+  const remember = (path: string) => {
+    if (snapshot.conversation) controller.positions.setSideFile(snapshot.conversation, { path });
   };
 
   function fetch(path: string, purpose: "open" | "edit" | "auto") {
@@ -155,15 +150,11 @@ export function createSideFileStore({
       case "show": {
         const data = fetched;
         if (!conversation || !data) return;
-        const remembered = controller.positions.sideFile(conversation);
         flushSync(() => set({ data, message: undefined, revision: snapshot.revision + 1 }));
-        if (!effect.restore)
+        if (!effect.restore) {
           controller.place(SIDE_FILE, effect.target.line - 1, effect.target.column ?? 0);
-        if (
-          !effect.restore ||
-          (remembered?.active === "side" && controller.snapshot().active === "main")
-        )
           controller.activate(SIDE_FILE);
+        }
         return;
       }
       case "refresh": {
@@ -192,10 +183,7 @@ export function createSideFileStore({
         if (snapshot.scope) reloadTree?.(snapshot.scope);
         return;
       case "remember":
-        remember(
-          effect.path,
-          operated((conversation && controller.positions.sideFile(conversation)?.active) || "side"),
-        );
+        remember(effect.path);
         return;
       case "forget":
         if (conversation) controller.positions.setSideFile(conversation, null);
@@ -241,8 +229,14 @@ export function createSideFileStore({
   }
 
   function dispatch(event: SideFileEvent) {
-    const { state, effects } = transitionSideFile(snapshot.state, event);
-    const closed = state.kind === "closed" && snapshot.state.kind !== "closed";
+    const before = snapshot.state;
+    const { state, effects } = transitionSideFile(before, event);
+    const closed = state.kind === "closed" && before.kind !== "closed";
+    const restoreFailed =
+      event.type === "failure" &&
+      before.kind === "loading" &&
+      before.restore &&
+      state.kind === "closed";
     set({
       state,
       ...(closed ? { data: undefined, message: undefined } : {}),
@@ -250,17 +244,13 @@ export function createSideFileStore({
     syncWindow();
     syncWatch();
     effects.forEach(run);
+    if (restoreFailed && controller.snapshot().active === SIDE_FILE) controller.activate("main");
   }
 
   const isOpen = () => snapshot.state.kind !== "closed";
   const stopWatchingController = controller.subscribe(() => {
-    const { state, conversation } = snapshot;
+    const { state } = snapshot;
     if (state.kind !== "shown") return;
-    const remembered = conversation && controller.positions.sideFile(conversation);
-    if (remembered && remembered.path === state.path) {
-      const active = operated(remembered.active);
-      if (active !== remembered.active) remember(state.path, active);
-    }
     if (state.wait === "visual" && !visual()) dispatch({ type: "request", source: "visualEnd" });
   });
 
@@ -278,9 +268,12 @@ export function createSideFileStore({
       if (snapshot.conversation === conversation && isOpen()) return;
       set({ conversation, scope });
       const remembered = controller.positions.sideFile(conversation);
-      if (!remembered) return;
       const wide =
         openTarget({ from: "restore", sideOpen: false, mainWidth: mainWidth() }) === "side";
+      if (!remembered || !wide) {
+        if (controller.snapshot().active === SIDE_FILE) controller.activate("main");
+        return;
+      }
       dispatch({ type: "back", remembered: { path: remembered.path, line: 1 }, wide });
     },
     leave(conversation: string) {

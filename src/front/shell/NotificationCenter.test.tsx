@@ -21,7 +21,7 @@ const item = (id: string, minute: number, url: string | null) =>
     workspace: { id: "work", name: "仕事" },
   }) satisfies NotificationItem;
 
-function mount(items: NotificationItem[]) {
+function mount(items: NotificationItem[], options: { side?: boolean } = {}) {
   const navigate = vi.fn();
   const reload = vi.fn();
   const switchTo = vi.fn();
@@ -43,7 +43,19 @@ function mount(items: NotificationItem[]) {
   render(
     <App
       controller={controller}
-      main={<ItemWindow side="main" lines={[{ kind: "text", text: "本文" }]} onReady={() => {}} />}
+      main={
+        <>
+          <ItemWindow side="main" lines={[{ kind: "text", text: "本文" }]} onReady={() => {}} />
+          {options.side ? (
+            <ItemWindow
+              side="side"
+              name="横のファイル"
+              lines={[{ kind: "text", text: "横のファイルの本文" }]}
+              onReady={() => {}}
+            />
+          ) : null}
+        </>
+      }
       notifications={<NotificationCenter center={center} area={area} shown="work" />}
     />,
   );
@@ -182,6 +194,53 @@ it("（US-034）表示中のワークスペースの会話の通知は名前を�
       "?README の見直し (notes-cli)個人開発の読書会メモ15:02どちらにしますか",
     ],
   ]);
+});
+
+it("会話の横のファイルから Space u で通知の領域を開いて Esc で閉じると、横のファイルへフォーカスが戻る", () => {
+  const f = mount([item("a", 1, "/conversations/a")], { side: true });
+  const side = screen.getByRole("listbox", { name: "横のファイル" });
+  act(() => f.controller.focus("side"));
+  const before = {
+    active: f.controller.snapshot().active,
+    focused: document.activeElement === side,
+  };
+  f.press(" ", "u");
+  const opened = f.controller.snapshot().active;
+  f.press("Escape");
+  expect({
+    before,
+    opened,
+    closed: {
+      active: f.controller.snapshot().active,
+      focused: document.activeElement === side,
+      memory: f.controller.positions.screen("/")?.active,
+    },
+  }).toEqual({
+    before: { active: "side", focused: true },
+    opened: "notifications",
+    closed: { active: "side", focused: true, memory: "side" },
+  });
+});
+
+it("読み込み中でまだ出ていない横のファイルから通知の領域を開いて Esc で閉じると、操作中のウィンドウが横のファイルに戻る", () => {
+  const f = mount([item("a", 1, "/conversations/a")]);
+  act(() => f.controller.activate("side"));
+  const before = f.controller.snapshot().active;
+  f.press(" ", "u");
+  const opened = f.controller.snapshot().active;
+  f.press("Escape");
+  expect({
+    before,
+    opened,
+    closed: {
+      active: f.controller.snapshot().active,
+      memory: f.controller.positions.screen("/")?.active,
+    },
+  }).toEqual({
+    before: "side",
+    opened: "notifications",
+    closed: { active: "side", memory: "side" },
+  });
 });
 
 it("（US-034）表示中でないワークスペースの通知を一覧で選ぶと、画面を移らずにそのワークスペースへの切り替えを頼み、通知はまだ消さない", async () => {

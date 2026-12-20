@@ -650,7 +650,6 @@ function startDesktop(
       controller.restoreWindowFocus();
       return;
     }
-    controller.positions.setActive("main");
     controller.update({ active: "main" });
     void navigation.navigate(plan.url);
   }

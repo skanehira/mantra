@@ -120,26 +120,24 @@ async function watchAndStop(page: Page, home: string) {
   await expect(file.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("-");
   await expect(conversation.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Control+w");
+  await page.keyboard.press("l");
+  await page.keyboard.press("Control+h");
+  await expect(timeline.getByRole("listbox")).toBeFocused();
   const update3 = timeline.getByText(/会話に戻って検証/);
   await expect(update3).toHaveCount(0);
   writeFileSync(join(home, "shop-api", ".monitor-plan-3"), "");
   await expect(update3).toBeVisible();
-  await page.keyboard.press("Control+w");
-  await page.keyboard.press("l");
-  await expect(timeline.getByRole("listbox")).toBeFocused();
 
   await page.goForward();
   await expect(file.getByText("CSV の検証手順")).toBeVisible();
-  await expect(timeline.getByRole("listbox")).toBeFocused();
+  await expect(file.getByRole("textbox")).toBeFocused();
   unlinkSync(join(home, "shop-api", "monitor-notes.md"));
   await page.reload();
   await expect(timeline).toHaveCount(0);
   await expect(file.getByRole("textbox")).toBeFocused();
   await capture(page, "削除されたファイルの表示で主に戻った状態");
   await page.keyboard.press("-");
-  await expect(conversation.getByRole("textbox")).toBeFocused();
-  await page.keyboard.press("Control+w");
-  await page.keyboard.press("l");
   await expect(timeline.getByRole("listbox")).toBeFocused();
 
   const stopped = page.waitForResponse(
