@@ -19,7 +19,6 @@ const devRuntimes = new WeakMap<ViteDevServer, RuntimeModule>();
 
 const frontJsdomTsTests = [
   "src/front/buffer/CompletionWindow.test.ts",
-  "src/front/buffer/html-view.test.ts",
   "src/front/buffer/keymap/keymap.test.ts",
   "src/front/buffer/navigation.test.ts",
   "src/front/buffer/terminal.test.ts",

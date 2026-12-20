@@ -89,17 +89,6 @@ export function ConversationPage({
       <Buffer
         side="main"
         viewName="conversation"
-        html={{
-          variant: "comment",
-          base: { conversation: session.id },
-          imageActivation: "doubleClick",
-          onOpenImages: (images, index, kind) =>
-            session.controller.openImageModal(
-              images.map((image) => image.url),
-              index,
-              kind,
-            ),
-        }}
         posKey={positionKey ?? `/conversations/${session.id}:main`}
         lines={loading}
         display={conversationDisplay(session.id)}

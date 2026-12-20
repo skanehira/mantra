@@ -143,7 +143,7 @@ function key(view: EditorView, ...keys: string[]) {
 async function buffer(title: string | RegExp, text: string) {
   const region = await screen.findByRole("region", { name: title });
   return waitFor(() => {
-    expect(region.querySelector('.cm-editor, [role="listbox"], [data-html-buffer]')).not.toBeNull();
+    expect(region.querySelector('.cm-editor, [role="listbox"]')).not.toBeNull();
     const view = lineView(region);
     expect(view.state.doc.toString()).toContain(text);
     return view;

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -82,7 +81,7 @@ it("本文と表で URL の直後にある画像を表示し、表の画像か�
   ]);
 });
 
-it("読み込めなかった Markdown の画像はビューアに入れず、別の画像を押すと読み込めた画像だけを開く", () => {
+it("並びで読み込めなかった Markdown の画像はビューアに入れず、その画像を押してもビューアを開かない", () => {
   const open = vi.fn();
   render(
     <Markdown
@@ -93,54 +92,19 @@ it("読み込めなかった Markdown の画像はビューアに入れず、別
   );
   fireEvent.error(screen.getByRole("img", { name: "無い" }));
 
-  fireEvent.click(screen.getByRole("img", { name: "無い" }));
-  expect(open).toHaveBeenCalledTimes(0);
+  fireEvent.click(screen.getByRole("button", { name: "無い" }));
   fireEvent.click(screen.getByRole("button", { name: "有る" }));
 
   expect({
-    missing: screen.getByRole("img", { name: "無い" }).textContent,
+    missing: screen.getByRole("button", { name: "無い" }).textContent,
     calls: open.mock.calls,
   }).toEqual({
-    missing: "画像が見つかりません 無い",
+    missing: "画像が見つかりません",
     calls: [[[{ url: "https://a.test/ok.png", alt: "有る" }], 0]],
   });
 });
 
-it("会話の本文は書き手の改行を残し、入れ子の箇条書きでも項目の文を li に出し、GitHub のコメントと同じ字下げにする", () => {
-  const style = document.createElement("style");
-  style.textContent = readFileSync("src/front/styles/markdown.css", "utf8");
-  document.head.appendChild(style);
-  try {
-    const { container } = render(
-      <Markdown
-        text={"一行目\n二行目\n\n- 親の項目\n  - 子の項目"}
-        imageConversation={null}
-        onOpenImages={() => {}}
-      />,
-    );
-    expect(container.querySelector("p")?.textContent).toBe("一行目\n二行目");
-    expect(container.querySelector("ul ul li")?.textContent).toBe("子の項目");
-    expect(container.querySelector("[data-md-root]")?.className).toContain("md-comment");
-    const paragraph = container.querySelector<HTMLElement>("p")!;
-    const outer = container.querySelector<HTMLElement>("ul")!;
-    const inner = container.querySelector<HTMLElement>("ul ul")!;
-    expect({
-      wrap: getComputedStyle(paragraph).whiteSpace,
-      padding: getComputedStyle(outer).paddingLeft,
-      nestedPadding: getComputedStyle(inner).paddingLeft,
-      marker: getComputedStyle(outer).listStyleType,
-    }).toEqual({
-      wrap: "pre-wrap",
-      padding: "28px",
-      nestedPadding: "28px",
-      marker: "disc",
-    });
-  } finally {
-    style.remove();
-  }
-});
-
-it("表のセルに画像の記法があれば、そのセルに書いた順で画像を出す", () => {
+it("表のセルに画像の記法があれば、セルに画像の文字を残し、画像は表のすぐ下の 1 つの並びに、上の行から行の中では左のセルから順に並べる", () => {
   const { container } = render(
     <Markdown
       text={[
@@ -156,12 +120,18 @@ it("表のセルに画像の記法があれば、そのセルに書いた順で�
 
   expect({
     cells: screen.getAllByRole("cell").map((cell) => cell.textContent),
-    images: [...container.querySelectorAll("td img")].map((image) => image.getAttribute("src")),
-    strips: container.querySelectorAll('[aria-label="画像の並び"]').length,
+    strips: [...container.querySelectorAll('[aria-label="画像の並び"]')].map((strip) => ({
+      afterTable: strip.previousElementSibling?.querySelector("table") != null,
+      images: [...strip.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+    })),
   }).toEqual({
-    cells: ["", "", "取消", ""],
-    images: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
-    strips: 0,
+    cells: ["[画像: 予約] ", "[画像: 一覧] ", "取消", "[画像: 取消] "],
+    strips: [
+      {
+        afterTable: true,
+        images: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
+      },
+    ],
   });
 });
 
@@ -174,7 +144,7 @@ const tableRows = (container: HTMLElement) =>
     })),
   );
 
-it("表は見出しの列数に合わせ、寄せ方を揃え、足りないセルは空欄にし、多いセルは表示しない", () => {
+it("表は区切りの行と縦棒を出さずに、区切りの行の寄せ方で列を揃え、足りないセルを空のセルで埋め、多いセルは列を足して出す", () => {
   const { container } = render(
     <Markdown
       text={[
@@ -191,9 +161,9 @@ it("表は見出しの列数に合わせ、寄せ方を揃え、足りないセ�
   const head = (text: string, align: string) => ({ tag: "TH", text, align });
   const cell = (text: string, align: string) => ({ tag: "TD", text, align });
   expect(tableRows(container)).toEqual([
-    [head("名前", "left"), head("数", "right"), head("備考", "center")],
-    [cell("在庫", "left"), cell("3", "right"), cell("", "center")],
-    [cell("予約", "left"), cell("", "right"), cell("済", "center")],
+    [head("名前", "left"), head("数", "right"), head("備考", "center"), head("", "left")],
+    [cell("在庫", "left"), cell("3", "right"), cell("", "center"), cell("", "left")],
+    [cell("予約", "left"), cell("", "right"), cell("済", "center"), cell("余り", "left")],
   ]);
 });
 
@@ -259,18 +229,17 @@ it("リストの中の表は、リストの字下げを表の左に残し、縦�
     />,
   );
 
-  expect(container.textContent).toBe("手順名前数在庫3");
-  expect(container.querySelector("ul li")).not.toBeNull();
+  expect(container.textContent).toBe("• 手順  名前数在庫3");
 });
 
 it.each([
   {
-    label: "見出しの行と区切りの行の両方に印があれば、優先の順で見出しの行に印を付ける",
+    label: "見出しの行と区切りの行の両方に印があれば、優先の順で上の印を見出しの行に出す",
     marks: { 0: "→", 1: "!", 3: "?" } as Record<number, string>,
     rows: ["!名前数", "在庫3", "?予約1"],
   },
   {
-    label: "区切りの行だけに印があれば、見出しの行に印を付ける",
+    label: "区切りの行だけに印があれば、見出しの行に出す",
     marks: { 1: "?" } as Record<number, string>,
     rows: ["?名前数", "在庫3", "予約1"],
   },
@@ -284,17 +253,7 @@ it.each([
     />,
   );
 
-  expect(
-    [...container.querySelectorAll("tr")].map((row) => ({
-      text: row.textContent,
-      mark: row.querySelector("[data-mark]")?.getAttribute("data-mark") ?? null,
-    })),
-  ).toEqual(
-    rows.map((text) => ({
-      text: text.replace(/^[!?→]/, ""),
-      mark: text.startsWith("!") ? "!" : text.startsWith("?") ? "?" : null,
-    })),
-  );
+  expect([...container.querySelectorAll("tr")].map((row) => row.textContent)).toEqual(rows);
 });
 
 const scroller = (container: HTMLElement) => container.querySelector("table")!.parentElement!;
@@ -327,264 +286,6 @@ it.each([
   fireEvent.scroll(scroller(container));
 
   expect(shadows(container)).toEqual(shown);
-});
-
-describe("表の幅と列の幅", () => {
-  function withStyle() {
-    const style = document.createElement("style");
-    style.textContent = readFileSync("src/front/styles/markdown.css", "utf8");
-    document.head.appendChild(style);
-    return () => style.remove();
-  }
-
-  function mockWidth(width: { value: number }) {
-    return vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.firstElementChild?.classList.contains("md-table-scroll") ? width.value : 0;
-    });
-  }
-
-  function columns(container: HTMLElement) {
-    return [...container.querySelectorAll<HTMLElement>("table col")].map((col) =>
-      Number.parseFloat(col.style.width),
-    );
-  }
-
-  it("置き場所に収まるときは幅いっぱいに広げ、列の幅を内容の幅の比で分ける", () => {
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const { container } = render(
-        <Markdown
-          text={"| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |"}
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const table = container.querySelector("table")!;
-      const widths = columns(container);
-      const first = 2.1 * 14 + 26 + 2;
-      const second = 1.05 * 14 + 26 + 2;
-
-      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
-      expect(widths[0]! + widths[1]!).toBeCloseTo(299, 6);
-      expect(widths[0]).toBeCloseTo((first * 299) / (first + second), 6);
-      expect(widths[1]).toBeCloseTo((second * 299) / (first + second), 6);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-    }
-  });
-
-  it("HTML の表も、セルの内容の幅と置き場所の幅から列の幅を決める", () => {
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const { container } = render(
-        <Markdown
-          text={
-            "<table>\n<thead>\n<tr><th>名前</th><th>数</th></tr>\n</thead>\n<tbody>\n<tr><td>在庫</td><td>3</td></tr>\n</tbody>\n</table>"
-          }
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const table = container.querySelector("table")!;
-      const widths = columns(container);
-      const first = 2.1 * 14 + 26 + 2;
-      const second = 1.05 * 14 + 26 + 2;
-
-      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
-      expect(widths[0]! + widths[1]!).toBeCloseTo(299, 6);
-      expect(widths[0]).toBeCloseTo((first * 299) / (first + second), 6);
-      expect(widths[1]).toBeCloseTo((second * 299) / (first + second), 6);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-    }
-  });
-
-  it("内容の幅を 16em までに収めた列の幅の合計が置き場所を超えるときは、列の幅のまま表だけを横に送れる大きさにする", () => {
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const { container } = render(
-        <Markdown
-          text={`| 名前 | 説明 |\n| --- | --- |\n| 在庫 | ${"長".repeat(40)} |`}
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const table = container.querySelector("table")!;
-      const widths = columns(container);
-
-      expect(parseFloat(table.style.width)).toBeCloseTo(57.4 + 252 + 1, 6);
-      expect(widths[0]).toBeCloseTo(2.1 * 14 + 26 + 2, 6);
-      expect(widths[1]).toBeCloseTo(16 * 14 + 26 + 2, 6);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-    }
-  });
-
-  it("置き場所の幅が変わると、列の幅と表の幅を求め直す", () => {
-    const observed: Observed[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        private readonly entry: Observed;
-        constructor(callback: ResizeObserverCallback) {
-          this.entry = { callback, targets: [], active: true };
-          observed.push(this.entry);
-        }
-        observe(element: Element) {
-          this.entry.targets.push(element);
-        }
-        unobserve() {}
-        disconnect() {
-          this.entry.active = false;
-        }
-      },
-    );
-    const removeStyle = withStyle();
-    const width = { value: 300 };
-    const spy = mockWidth(width);
-    try {
-      const { container } = render(
-        <Markdown
-          text={"| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |"}
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const table = container.querySelector("table")!;
-      const box = table.parentElement!.parentElement!;
-      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
-
-      width.value = 500;
-      act(() => {
-        for (const entry of observed)
-          if (entry.active && entry.targets.includes(box)) entry.callback([], {} as never);
-      });
-
-      expect(parseFloat(table.style.width)).toBeCloseTo(500, 6);
-      expect(columns(container)[0]! + columns(container)[1]!).toBeCloseTo(499, 6);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("セルの画像を読み込めたら、画像の表示の幅で列の幅と表の幅を求め直す", () => {
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const { container } = render(
-        <Markdown
-          text={
-            "| 画面 | 説明 |\n| --- | --- |\n| ![設定](https://e.test/table.png) | 設定の画面 |"
-          }
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const table = container.querySelector("table")!;
-      expect(parseFloat(table.style.width)).toBeCloseTo(300, 6);
-
-      const image = container.querySelector<HTMLImageElement>("img")!;
-      Object.defineProperty(image, "naturalWidth", { value: 1024 });
-      Object.defineProperty(image, "naturalHeight", { value: 512 });
-      act(() => {
-        fireEvent.load(image);
-      });
-
-      expect(parseFloat(table.style.width)).toBeCloseTo(252 + 98 + 1, 6);
-      expect(columns(container)).toEqual([252, 98]);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-    }
-  });
-
-  it("表に広い行を追記すると、新しいセルの内容に合わせて列の幅と表の幅を求め直す", () => {
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const before = "| 名前 | 数 |\n| --- | --- |\n| 在庫 | 3 |";
-      const after = `${before}\n| ${"長".repeat(20)} | 4 |`;
-      const { container, rerender } = render(
-        <Markdown text={before} imageConversation={null} onOpenImages={() => {}} />,
-      );
-      const first = 2.1 * 14 + 26 + 2;
-      const second = 1.05 * 14 + 26 + 2;
-      const beforeWidths = columns(container);
-      expect(beforeWidths[0]).toBeCloseTo((first * 299) / (first + second), 6);
-
-      rerender(<Markdown text={after} imageConversation={null} onOpenImages={() => {}} />);
-
-      const capped = 16 * 14 + 26 + 2;
-      expect(columns(container)[0]).toBeCloseTo((capped * 299) / (capped + second), 6);
-      expect(columns(container)[1]).toBeCloseTo((second * 299) / (capped + second), 6);
-      expect(columns(container)[0]).toBeGreaterThan(beforeWidths[0]!);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-    }
-  });
-
-  it("書体を読み込んだら、新しい書体の幅で列の幅と表の幅を求め直す", () => {
-    const listeners = new Set<() => void>();
-    const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
-    Object.defineProperty(document, "fonts", {
-      configurable: true,
-      value: {
-        addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-        removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
-      },
-    });
-    let loaded = false;
-    vi.stubGlobal(
-      "OffscreenCanvas",
-      class {
-        getContext() {
-          return {
-            font: "",
-            measureText: (text: string) => ({ width: loaded && text === "短" ? 400 : 100 }),
-          };
-        }
-      },
-    );
-    const removeStyle = withStyle();
-    const spy = mockWidth({ value: 300 });
-    try {
-      const { container } = render(
-        <Markdown
-          text={"| 列 | 数 |\n| --- | --- |\n| 短 | 長い説明文 |"}
-          imageConversation={null}
-          onOpenImages={() => {}}
-        />,
-      );
-      const before = columns(container);
-      expect(before[0]).toBeCloseTo((299 * 42) / 84, 6);
-      expect(before[1]).toBeCloseTo((299 * 42) / 84, 6);
-
-      act(() => {
-        loaded = true;
-        for (const listener of listeners) listener();
-      });
-
-      expect(columns(container)[0]).toBeCloseTo((299 * 84) / 126, 6);
-      expect(columns(container)[1]).toBeCloseTo((299 * 42) / 126, 6);
-    } finally {
-      spy.mockRestore();
-      removeStyle();
-      vi.unstubAllGlobals();
-      if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
-      else Reflect.deleteProperty(document, "fonts");
-    }
-  });
 });
 
 type Observed = { callback: ResizeObserverCallback; targets: Element[]; active: boolean };
@@ -703,7 +404,7 @@ describe("Mermaid の図", () => {
     expect({ shown: shown(container), opened: open.mock.calls }).toEqual({
       shown: [
         `[図 1 / 2: ${urls[0]}]`,
-        "Mermaid の図を描けませんでした: Parse errorgraph ??",
+        "Mermaid の図を描けませんでした: Parse error",
         `[図 2 / 2: ${urls[1]}]`,
       ],
       opened: [
@@ -777,18 +478,15 @@ describe("Mermaid の図", () => {
         line.getAttribute("data-quote-line"),
         line.textContent,
       ]),
-      frame: [
-        screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.textContent,
-        screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.getAttribute("data-mark"),
-      ],
+      frame: screen.getByRole("button", { name: "図 1 / 1" }).parentElement!.textContent,
     }).toEqual({
       lines: [
         ["10", "前"],
-        ["11", ""],
         ["14", "後"],
+        ["15", ""],
         ["16", "graph LR"],
       ],
-      frame: ["", "?"],
+      frame: "?",
     });
   });
 });

@@ -1,4 +1,3 @@
-import type { Quote } from "../../shared/stock";
 import { parseRoute } from "../lib/routes";
 
 export type FileScope = { collection: "conversations" | "projects"; id: string };
@@ -92,9 +91,8 @@ export type PhoneNavigation = {
   overlay(this: void): PhoneOverlay | null;
   sheet(this: void): PhoneSheet | null;
   viewer(this: void): ViewerOpening | null;
-  currentQuote(this: void): Quote | null;
   subscribe(this: void, listener: () => void): () => void;
-  open(this: void, url: string, sheet?: PhoneSheet, options?: { quote?: Quote }): void;
+  open(this: void, url: string, sheet?: PhoneSheet): void;
   openOverlay(this: void, overlay: PhoneOverlay): void;
   openSheet(this: void, sheet: PhoneSheet): void;
   closeSheet(this: void): void;
@@ -117,7 +115,6 @@ type Entry = {
   sheet?: PhoneSheet;
   sheetScope?: number;
   viewer?: number;
-  quote?: Quote;
   load?: string;
   stacked?: boolean;
 };
@@ -193,18 +190,9 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
         if (listeners.size === 0) browser.removeEventListener("popstate", popped);
       };
     },
-    open: (url, sheet, options) => {
+    open: (url, sheet) => {
       promptOpen = sheet === "prompt";
-      const entry: Omit<Entry, "phoneDepth"> = {};
-      if (sheet) {
-        entry.sheet = sheet;
-        entry.load = load;
-      }
-      if (options?.quote) {
-        entry.quote = options.quote;
-        entry.load = load;
-      }
-      push(entry, url);
+      push(sheet ? { sheet, load } : {}, url);
     },
     openOverlay: (overlay) => push({ overlay, load, stacked: true }, current()),
     openSheet,
@@ -215,7 +203,6 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
       else replace(current());
     },
     viewer: () => (viewerOpen() ? viewing!.opening : null),
-    currentQuote: () => (live() ? (state().quote ?? null) : null),
     openViewer: (images, index, kind) => {
       tokens += 1;
       viewing = { token: tokens, opening: kind ? { images, index, kind } : { images, index } };

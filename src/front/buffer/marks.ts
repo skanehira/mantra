@@ -5,7 +5,6 @@ import { bufferField } from "./state";
 
 export type BufferMarks = {
   read(lines: readonly LineInfo[]): ReadonlyMap<number, string>;
-  snapshot(): unknown;
   subscribe(listener: () => void): () => void;
 };
 

@@ -50,9 +50,8 @@ import {
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { markdown } from "./markdown-syntax";
-import { lineOfOffset, lineStartsOf } from "./markdown-document";
 import { BAND_END } from "../../buffer/band";
-import { inCell, inExtraCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
+import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
 import type { Concealed } from "./markdown-stops";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
@@ -103,7 +102,6 @@ export function markdownRanges(
     available = Number.POSITIVE_INFINITY,
     base = null,
     imageWidth = () => null,
-    cellBorder = 1 / 16,
     window,
   }: {
     tree?: MarkdownTree;
@@ -111,7 +109,6 @@ export function markdownRanges(
     available?: number;
     base?: ImageBase | null;
     imageWidth?: (url: string) => number | null;
-    cellBorder?: number;
     window?: { from: number; to: number };
   } = {},
 ): Range<Decoration>[] {
@@ -121,7 +118,6 @@ export function markdownRanges(
     return url === null ? null : imageWidth(url);
   };
   const imageWidget = (node: SyntaxNode) => {
-    if (inExtraCell(node)) return undefined;
     const { alt, url } = imageOf(node, slice, base);
     return url !== null && inCell(node)
       ? new CellImage(url, alt, relayoutTables)
@@ -151,7 +147,6 @@ export function markdownRanges(
             available,
             cellWidth,
             quotedRules,
-            cellBorder,
           );
         case "line":
           if (range.format === "heading")
@@ -426,57 +421,25 @@ export const foldField = StateField.define<ReturnType<typeof foldLayout>>({
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
 
-const blockedByLayout = new WeakMap<object, ReadonlySet<number>>();
-
-function mayContainBlockedLine(text: string): boolean {
-  return /[`~|*_-]/.test(text);
-}
-
-export function blockedLines(state: EditorState): ReadonlySet<number> {
-  const layout = state.field(foldField, false);
-  if (!layout) return new Set<number>();
-  const cached = blockedByLayout.get(layout);
-  if (cached) return cached;
-  const blocked = new Set<number>();
-  for (const source of layout.sources) {
-    if (!mayContainBlockedLine(source.text)) continue;
-    const from = state.doc.line(source.first + 1).from + (source.prefix ?? 0);
-    const to = state.doc.line(source.last + 1).to;
-    const starts = lineStartsOf(state.doc.sliceString(from, to));
-    const tree = layoutTree(state, from, to);
-    tree.iterate({
-      enter(ref) {
-        if (ref.name === "FencedCode") {
-          for (const mark of ref.node.getChildren("CodeMark"))
-            blocked.add(source.first + lineOfOffset(starts, mark.from));
-          return false;
-        }
-        if (
-          ref.name === "HorizontalRule" ||
-          (ref.name === "TableDelimiter" && ref.node.parent?.name === "Table")
-        ) {
-          blocked.add(source.first + lineOfOffset(starts, ref.from));
-          return false;
-        }
-        return undefined;
-      },
-    });
-  }
-  blockedByLayout.set(layout, blocked);
-  return blocked;
-}
-
 type ParsedBlock = { tree: MarkdownTree; links: WebLink[] };
 
 export const holdPointer = StateEffect.define<boolean>();
-export const pointerHeld = StateField.define<boolean>({
+const pointerHeld = StateField.define<boolean>({
   create: () => false,
   update: (value, tr) =>
     tr.effects.reduce((held, effect) => (effect.is(holdPointer) ? effect.value : held), value),
 });
 
-function revealedLines(_state: EditorState): ReadonlySet<number> {
-  return new Set<number>();
+function revealedLines(state: EditorState): ReadonlySet<number> {
+  const { doc, selection } = state;
+  const lines = new Set<number>();
+  if (state.field(pointerHeld, false) || selection.ranges.every((range) => range.empty))
+    return lines;
+  const first = doc.lineAt(selection.ranges[0].from).number;
+  const { from, to } = selection.ranges[selection.ranges.length - 1];
+  const last = doc.lineAt(Math.max(from, to - 1)).number;
+  for (let number = first; number <= last; number++) lines.add(number);
+  return lines;
 }
 
 function decorations(
@@ -499,16 +462,12 @@ function decorations(
       const tree = imageTree ?? layoutTree(view.state, from, to);
       parsed = {
         tree,
-        links:
-          parser === webMarkdown
-            ? markdownLinks(text, { tree, offset: from, plain, mode: "pc" })
-            : [],
+        links: parser === webMarkdown ? markdownLinks(text, { tree, offset: from, plain }) : [],
       };
       blocks.set(from, parsed);
     }
     for (const link of parsed.links) {
       links.push(link);
-      if (link.underline === false) continue;
       decorations.push(
         Decoration.mark({
           class: "cm-web-link",
@@ -534,7 +493,6 @@ function decorations(
           available: layout.available,
           base: view.state.facet(markdownImageBase),
           imageWidth: layout.imageWidth,
-          cellBorder: layout.cellBorder,
         }),
       );
     }
@@ -679,15 +637,14 @@ export function concealedRanges(
   return lines;
 }
 
-const parsedTrees = new WeakMap<object, Map<string, MarkdownTree>>();
+const parsedTrees = new WeakMap<object, Map<number, MarkdownTree>>();
 
 function layoutTree(state: EditorState, from: number, to: number): MarkdownTree {
   const layout = state.field(foldField);
   let trees = parsedTrees.get(layout);
   if (!trees) parsedTrees.set(layout, (trees = new Map()));
-  const key = `${from}:${to}`;
-  let tree = trees.get(key);
-  if (!tree) trees.set(key, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
+  let tree = trees.get(from);
+  if (!tree) trees.set(from, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
   return tree;
 }
 

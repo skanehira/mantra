@@ -1,13 +1,11 @@
 import type { Quote, StockItem } from "../../../shared/stock";
 import { formatStockInstructions } from "../../../shared/stock-message";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { EditorView } from "@codemirror/view";
-import { lineView } from "../../items/item-window.test-support";
+import { EditorView } from "@codemirror/view";
 import { SWRConfig } from "swr";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it } from "vite-plus/test";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
-import { setFlash } from "../../buffer/flash";
 import { createNavigation } from "../../shell/navigation";
 import { ManualClock } from "../../../test/manual-clock";
 import type { RealtimeSocket } from "../realtime";
@@ -164,7 +162,9 @@ async function openConversation(
       true,
     ),
   );
-  const view = lineView(screen.getByRole("region", { name: "会話: 決済" }));
+  const view = EditorView.findFromDOM(
+    screen.getByRole("region", { name: "会話: 決済" }).querySelector<HTMLElement>(".cm-editor")!,
+  )!;
   return { controller, clock, realtime, view };
 }
 
@@ -230,8 +230,9 @@ it("囲みの引用の行で Enter を押すと、元の AI の発言へ移っ�
   const moved = {
     cursor: controller.currentLine("main")?.text,
     notice: controller.snapshot().notice?.message,
-    flashed: Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) =>
-      (line.textContent ?? "").replace(/\n$/, ""),
+    flashed: Array.from(
+      view.contentDOM.querySelectorAll(".cm-quote-flash"),
+      (line) => line.textContent,
     ),
   };
   await act(() => clock.advance(1500));
@@ -295,79 +296,6 @@ it("12 行を超える引用の囲みは、先頭 8 行と「残り n 行」の�
       enter: 13,
     }),
   );
-});
-
-it("引用の囲みの本文は、最後の行まで出しているときだけ下端を閉じ、カーソルと flash の行だけを sel の地にする", async () => {
-  const long = Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("\n");
-  const items = [sentItem("01", conversationQuote(long), "夜間の処理は止めずに進めたい")];
-  const { view } = await openConversation(() => items);
-  const card = () => view.contentDOM.querySelector<HTMLElement>(".cm-md-group.md-quote-card")!;
-  const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    const line = this.dataset.sourceLine;
-    if (line === undefined) return [] as unknown as DOMRectList;
-    const top = Number(line) * 21;
-    return [
-      {
-        top,
-        bottom: top + 21,
-        height: 21,
-        left: 0,
-        right: 100,
-        width: 100,
-        x: 0,
-        y: top,
-        toJSON: () => ({}),
-      } as DOMRect,
-    ] as unknown as DOMRectList;
-  });
-  try {
-    const folded = card().classList.contains("md-quote-end");
-    await placeOn(view, "… 残り 5 行 (Enter か zo で開く)");
-    await press(view, "z");
-    await press(view, "o");
-    await waitFor(() => expect(card().classList.contains("md-quote-end")).toBe(true));
-    const opened = card().classList.contains("md-quote-end");
-    let line = 0;
-    for (let number = 1; number <= view.state.doc.lines; number++) {
-      if (view.state.doc.line(number).text === "> 手順 2") {
-        line = number - 1;
-        break;
-      }
-    }
-    await placeOn(view, "> 手順 2");
-    const active = await waitFor(() => {
-      const row = card().querySelector<HTMLElement>(".md-quote-active");
-      expect(row).not.toBeNull();
-      return { top: row!.style.top, height: row!.style.height };
-    });
-    act(() => {
-      view.dispatch({ effects: setFlash.of({ from: line, to: line }) });
-    });
-    const flash = await waitFor(() => {
-      const rows = Array.from(card().querySelectorAll<HTMLElement>(".md-quote-flash-row"));
-      expect(rows).toHaveLength(1);
-      return rows.map((row) => ({ top: row.style.top, height: row.style.height }));
-    });
-    act(() => {
-      view.dispatch({ effects: setFlash.of(null) });
-    });
-    await waitFor(() => expect(card().querySelectorAll(".md-quote-flash-row")).toHaveLength(0));
-    await placeOn(view, "AI の発言から");
-    await waitFor(() => expect(card().querySelector(".md-quote-active")).toBeNull());
-    const after = card().querySelector(".md-quote-active");
-
-    expect({ folded, opened, active, flash, after }).toEqual({
-      folded: false,
-      opened: true,
-      active: { top: `${line * 21}px`, height: "21px" },
-      flash: [{ top: `${line * 21}px`, height: "21px" }],
-      after: null,
-    });
-  } finally {
-    rects.mockRestore();
-  }
 });
 
 it("ファイルが変わった引用の囲みの見出しには「箇所が古くなっています」が出て、ファイルが戻ると消える", async () => {
@@ -475,8 +403,9 @@ it("ほかの画面から引用した箇所の会話を開くと、引用の始�
     () => items,
     "/conversations/c?seq=1&quoteLine=0&quoteColumn=0&quoteEndSeq=1&quoteEndLine=2",
   );
-  const flashed = Array.from(view.contentDOM.querySelectorAll(".cm-quote-flash"), (line) =>
-    (line.textContent ?? "").replace(/\n$/, ""),
+  const flashed = Array.from(
+    view.contentDOM.querySelectorAll(".cm-quote-flash"),
+    (line) => line.textContent,
   );
 
   await act(() => clock.advance(1500));
