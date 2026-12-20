@@ -24,7 +24,7 @@ const withRows = (count: number): StatsResponse => ({
   group: "category",
   from: 0,
   to: 1,
-  total: { count, durationMs: 0, previousDurationMs: null },
+  total: { count, durationMs: 0, previousDurationMs: null, tokens: 0 },
   unknownCount: 0,
   noRecordCount: 0,
   rows: Array.from({ length: count }, (_, index) => ({
@@ -32,6 +32,7 @@ const withRows = (count: number): StatsResponse => ({
     name: "名前",
     count: 1,
     durationMs: 1,
+    tokens: 0,
     percentiles: { p25: 1, p50: 1, p75: 1, p90: 1 },
     previous: null,
     maxMs: 1,

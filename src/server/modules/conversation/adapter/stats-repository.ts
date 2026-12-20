@@ -2,13 +2,14 @@ import { err, ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { readTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTaskSpans } from "../../../../shared/progress/timeline-replay";
-import type { Agent } from "../../../../shared/agent";
+import type { LegacyAgent } from "../../../../shared/agent";
 import type {
   ClassifiedTask,
   StatsConversationInput,
   StatsRecord,
 } from "../../../../shared/stats/aggregate";
 import { isTaskCategory } from "../../../../shared/stats/categories";
+import type { TokenUsage } from "../../../../shared/stats/token-assignment";
 import type { StatsDependencies, StatsScope } from "../usecase/get-stats";
 import { workspaceNotFound } from "../../workspace/usecase/workspaces";
 
@@ -28,13 +29,18 @@ const projectOutside = {
 type ConversationRow = {
   id: string;
   title: string | null;
-  agent: Agent;
+  agent: LegacyAgent;
 };
-type RecordRow = Omit<StatsRecord, "input" | "background" | "backgroundAlive"> & {
+type RecordRow = Omit<StatsRecord, "input" | "background" | "backgroundAlive" | "usage"> & {
   input: string | null;
   background: number | null;
   backgroundAlive: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheCreationTokens: number | null;
+  cacheReadTokens: number | null;
 };
+type SubagentUsageRow = { id: string; startSeq: number; usageByModel: string | null };
 
 const json = (values: readonly string[]) => JSON.stringify(values);
 function parseInput(value: string | null): unknown {
@@ -44,6 +50,26 @@ function parseInput(value: string | null): unknown {
   } catch {
     return value;
   }
+}
+
+type RawUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
+};
+
+function parseUsageByModel(value: string | null): TokenUsage[] | null {
+  if (value === null) return null;
+  const parsed = JSON.parse(value) as RawUsage[] | null;
+  return (
+    parsed?.map((entry) => ({
+      input: entry.input_tokens,
+      output: entry.output_tokens,
+      cacheCreation: entry.cache_creation_input_tokens,
+      cacheRead: entry.cache_read_input_tokens,
+    })) ?? null
+  );
 }
 
 export function createStatsDependencies(
@@ -111,6 +137,7 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
   const plans = readTimelinePlans(sqlite, ids);
   const classified = readClassified(sqlite, ids);
   const planCalls = readPlanCalls(sqlite, ids);
+  const subagentUsage = readSubagentUsage(sqlite, ids);
   return ok(
     rows.map((row): StatsConversationInput => {
       const journal = plans.get(row.id) ?? [];
@@ -127,10 +154,27 @@ function readScope(sqlite: OpenedDatabase["sqlite"], scope: StatsScope) {
         journal,
         planCalls: planCalls.get(row.id) ?? new Map(),
         classified: classified.get(row.id) ?? new Map(),
+        subagentUsage: subagentUsage.get(row.id) ?? new Map(),
         records: since === null ? [] : readRecords(sqlite, row.id, since),
       };
     }),
   );
+}
+
+function readSubagentUsage(sqlite: OpenedDatabase["sqlite"], ids: readonly string[]) {
+  const map = new Map<string, Map<number, readonly TokenUsage[] | null>>();
+  const rows = sqlite
+    .prepare(
+      `SELECT conversation_id AS id, start_seq AS startSeq, usage_by_model AS usageByModel
+       FROM subagent_usage WHERE conversation_id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(json(ids)) as SubagentUsageRow[];
+  for (const { id, startSeq, usageByModel } of rows) {
+    const usage = map.get(id) ?? new Map<number, readonly TokenUsage[] | null>();
+    usage.set(startSeq, parseUsageByModel(usageByModel));
+    map.set(id, usage);
+  }
+  return map;
 }
 
 function readClassified(sqlite: OpenedDatabase["sqlite"], ids: readonly string[]) {
@@ -201,16 +245,51 @@ function readRecords(sqlite: OpenedDatabase["sqlite"], id: string, since: number
            WHERE json_extract(t.value, '$.counted')='alive'
              AND json_extract(t.value, '$.parent_task_id') IS NULL
          ) END AS backgroundAlive,
-         CASE WHEN type='tool_use' THEN json_extract(payload, '$.input') END AS input
+         CASE WHEN type='tool_use' THEN json_extract(payload, '$.input') END AS input,
+         CASE WHEN type='turn_end' THEN json_extract(payload, '$.usage.input_tokens')
+              WHEN type='subagent_ended' THEN json_extract(payload, '$.tokens.input_tokens')
+         END AS inputTokens,
+         CASE WHEN type='turn_end' THEN json_extract(payload, '$.usage.output_tokens')
+              WHEN type='subagent_ended' THEN json_extract(payload, '$.tokens.output_tokens')
+         END AS outputTokens,
+         CASE WHEN type='turn_end' THEN json_extract(payload, '$.usage.cache_creation_input_tokens')
+              WHEN type='subagent_ended' THEN json_extract(payload, '$.tokens.cache_creation_input_tokens')
+         END AS cacheCreationTokens,
+         CASE WHEN type='turn_end' THEN json_extract(payload, '$.usage.cache_read_input_tokens')
+              WHEN type='subagent_ended' THEN json_extract(payload, '$.tokens.cache_read_input_tokens')
+         END AS cacheReadTokens
        FROM conversation_events
        WHERE conversation_id=@id AND (seq >= @from OR seq = @background) AND json_valid(payload)
        ORDER BY seq`,
     )
     .all({ id, from, background: background?.seq ?? -1 }) as RecordRow[];
-  return rows.map(({ input, background: launchedInBackground, backgroundAlive, ...row }) => ({
-    ...row,
-    input: parseInput(input),
-    background: launchedInBackground === null ? null : launchedInBackground === 1,
-    backgroundAlive: backgroundAlive === null ? null : backgroundAlive === 1,
-  }));
+  return rows.map(
+    ({
+      input,
+      background: launchedInBackground,
+      backgroundAlive,
+      inputTokens,
+      outputTokens,
+      cacheCreationTokens,
+      cacheReadTokens,
+      ...row
+    }) => ({
+      ...row,
+      input: parseInput(input),
+      background: launchedInBackground === null ? null : launchedInBackground === 1,
+      backgroundAlive: backgroundAlive === null ? null : backgroundAlive === 1,
+      usage:
+        inputTokens === null ||
+        outputTokens === null ||
+        cacheCreationTokens === null ||
+        cacheReadTokens === null
+          ? null
+          : {
+              input: inputTokens,
+              output: outputTokens,
+              cacheCreation: cacheCreationTokens,
+              cacheRead: cacheReadTokens,
+            },
+    }),
+  );
 }

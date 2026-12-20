@@ -51,6 +51,7 @@ export const statsItemSchema = z.strictObject({
   ...conversationRef,
   title: z.string(),
   durationMs: z.number(),
+  tokens: z.number(),
   endedAt: z.number(),
   parts: partsSchema,
 });
@@ -59,6 +60,7 @@ export const statsRowSchema = z.strictObject({
   name: z.string(),
   count: z.number(),
   durationMs: z.number(),
+  tokens: z.number(),
   percentiles: percentilesSchema,
   previous: z
     .strictObject({ count: z.number(), percentiles: percentilesSchema.nullable() })
@@ -76,6 +78,7 @@ export const statsResponseSchema = z.strictObject({
     count: z.number(),
     durationMs: z.number(),
     previousDurationMs: z.number().nullable(),
+    tokens: z.number(),
   }),
   unknownCount: z.number(),
   noRecordCount: z.number(),

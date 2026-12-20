@@ -1,7 +1,7 @@
 import type { StatsCall, StatsGroup, StatsItem, StatsResponse, StatsRow } from "../api/stats";
 import type { TimelineEntry } from "../progress/schema";
 import { replayTaskSpans, type PlanCall, type TaskSpan } from "../progress/timeline-replay";
-import type { Agent } from "../agent";
+import type { LegacyAgent } from "../agent";
 import { categoryName, pendingCategory, taskCategoryKeys, type TaskCategory } from "./categories";
 import {
   partKeys,
@@ -11,6 +11,7 @@ import {
   type Parts,
   type WorkParts,
 } from "./time-breakdown";
+import { assignTokens, tokenTotal, type TokenRecord, type TokenUsage } from "./token-assignment";
 
 export type StatsRecord = BreakdownRecord & {
   input?: unknown;
@@ -18,15 +19,17 @@ export type StatsRecord = BreakdownRecord & {
   description?: string | null;
   subagentType?: string | null;
   background?: boolean | null;
+  usage?: TokenUsage | null;
 };
 export type ClassifiedTask = { title: string; category: TaskCategory | null };
 export type StatsConversationInput = {
   id: string;
   title: string;
-  agent: Agent;
+  agent: LegacyAgent;
   journal: readonly TimelineEntry[];
   planCalls: ReadonlyMap<string, number>;
   classified: ReadonlyMap<string, ClassifiedTask>;
+  subagentUsage: ReadonlyMap<number, readonly TokenUsage[] | null>;
   records: readonly StatsRecord[];
 };
 
@@ -47,6 +50,7 @@ type Counted = {
   seq: number | null;
   end: number;
   duration: number;
+  tokens: number;
   parts: Partial<Parts> & WorkParts;
   calls: CallGroup[];
 };
@@ -138,10 +142,58 @@ function chooseCategory(span: TaskSpan, classified: ReadonlyMap<string, Classifi
 }
 
 type Window = (at: number) => boolean;
+type SubagentRound = { started: StatsRecord; ended: StatsRecord | undefined; end: number };
+
+function subagentRounds(records: readonly StatsRecord[]): SubagentRound[] {
+  const rounds: SubagentRound[] = [];
+  for (const started of records) {
+    if (started.type !== "subagent_started") continue;
+    const limit =
+      records.find(
+        (record) =>
+          record.type === "subagent_started" &&
+          record.seq > started.seq &&
+          record.taskId === started.taskId,
+      )?.seq ?? Infinity;
+    const later = records.filter((record) => record.seq > started.seq && record.seq < limit);
+    const ended = later.find(
+      (record) => record.type === "subagent_ended" && record.taskId === started.taskId,
+    );
+    const launcher = started.toolUseId ?? started.agentToolUseId;
+    const result =
+      ended ??
+      (started.background === false && launcher !== null
+        ? later.find((record) => record.type === "tool_result" && record.toolUseId === launcher)
+        : undefined);
+    if (!result) continue;
+    rounds.push({ started, ended, end: result.at });
+  }
+  return rounds;
+}
+
+function roundTokens(conversation: StatsConversationInput, round: SubagentRound): number {
+  if (conversation.agent === "dsh") return 0;
+  const usage = conversation.subagentUsage.get(round.started.seq);
+  if (usage !== undefined)
+    return usage === null ? 0 : usage.reduce((sum, entry) => sum + tokenTotal(entry), 0);
+  return round.ended?.usage ? tokenTotal(round.ended.usage) : 0;
+}
+
+function tokenRecords(conversation: StatsConversationInput): TokenRecord[] {
+  if (conversation.agent === "dsh") return [];
+  const records: TokenRecord[] = [];
+  for (const record of conversation.records)
+    if (record.type === "turn_end" && record.usage)
+      records.push({ at: record.at, tokens: tokenTotal(record.usage) });
+  for (const round of subagentRounds(conversation.records))
+    records.push({ at: round.started.at, tokens: roundTokens(conversation, round) });
+  return records;
+}
 
 function categoryTasks(
   conversation: StatsConversationInput,
   windows: { current: Window; previous: Window },
+  to: number,
 ) {
   const inherited = (call: PlanCall) =>
     call.phase === 0 && !conversation.planCalls.has(call.toolUseId);
@@ -150,11 +202,27 @@ function categoryTasks(
     own.find(
       (record) => record.seq > seq && (record.type === "turn_end" || record.type === "stopped"),
     )?.at ?? null;
+  const spans = replayTaskSpans(conversation.journal);
+  const tokensByTask = assignTokens(
+    tokenRecords(conversation),
+    spans.flatMap((span) =>
+      span.leaf && span.started
+        ? [
+            {
+              id: span.id,
+              startedAt: span.started.at,
+              endedAt: span.completed?.at ?? to,
+              inProgressOrder: span.startedOrder ?? 0,
+            },
+          ]
+        : [],
+    ),
+  );
   let groups: CallGroup[] | undefined;
   const current: Counted[] = [];
   const previous: Counted[] = [];
   let unknown = 0;
-  for (const span of replayTaskSpans(conversation.journal)) {
+  for (const span of spans) {
     if (!span.leaf || span.status !== "completed" || !span.completed) continue;
     const key = chooseCategory(span, conversation.classified);
     if (key === "excluded") continue;
@@ -176,6 +244,7 @@ function categoryTasks(
       seq: conversation.planCalls.get(span.started.toolUseId) ?? null,
       end,
       duration: Math.max(0, end - start),
+      tokens: tokensByTask.get(span.id) ?? 0,
       parts: taskBreakdown(conversation.records, start, end),
       calls: groups.filter((group) => group.at >= start && group.at <= end),
     });
@@ -204,27 +273,8 @@ function agentRuns(
   const current: Counted[] = [];
   const previous: Counted[] = [];
   let noRecord = 0;
-  for (const started of records) {
-    if (started.type !== "subagent_started") continue;
-    const limit =
-      records.find(
-        (record) =>
-          record.type === "subagent_started" &&
-          record.seq > started.seq &&
-          record.taskId === started.taskId,
-      )?.seq ?? Infinity;
-    const later = records.filter((record) => record.seq > started.seq && record.seq < limit);
-    const ended = later.find(
-      (record) => record.type === "subagent_ended" && record.taskId === started.taskId,
-    );
-    const launcher = started.toolUseId ?? started.agentToolUseId;
-    const result =
-      ended ??
-      (started.background === false && launcher !== null
-        ? later.find((record) => record.type === "tool_result" && record.toolUseId === launcher)
-        : undefined);
-    if (!result) continue;
-    const end = result.at;
+  for (const round of subagentRounds(records)) {
+    const { started, end } = round;
     const list = windows.current(end) ? current : windows.previous(end) ? previous : null;
     if (!list || excludedOnly(started.at)) continue;
     if (conversation.agent === "codex" || started.agentToolUseId === null) {
@@ -246,6 +296,7 @@ function agentRuns(
       seq: started.seq,
       end,
       duration: Math.max(0, end - started.at),
+      tokens: roundTokens(conversation, round),
       parts: subagentBreakdown(inner, started.at, end),
       calls: callGroups(conversation, inner, () => end),
     });
@@ -291,6 +342,7 @@ function buildRow(group: StatsGroup, entries: Counted[], before: Counted[]): Sta
       seq: entry.seq,
       title: entry.title,
       durationMs: entry.duration,
+      tokens: entry.tokens,
       endedAt: entry.end,
       parts: Object.fromEntries(
         keys.map((key) => [key, entry.parts[key] ?? 0]),
@@ -302,6 +354,7 @@ function buildRow(group: StatsGroup, entries: Counted[], before: Counted[]): Sta
     name: entries[0]!.name,
     count: entries.length,
     durationMs: durations.reduce((sum, value) => sum + value, 0),
+    tokens: entries.reduce((sum, entry) => sum + entry.tokens, 0),
     percentiles: percentiles(durations),
     previous: before.length
       ? {
@@ -348,7 +401,7 @@ export function aggregateStats(input: {
   let noRecordCount = 0;
   for (const conversation of input.conversations) {
     if (group === "category") {
-      const found = categoryTasks(conversation, windows);
+      const found = categoryTasks(conversation, windows, to);
       current.push(...found.current);
       previous.push(...found.previous);
       unknownCount += found.unknown;
@@ -377,6 +430,7 @@ export function aggregateStats(input: {
       count: current.length,
       durationMs: sum(current),
       previousDurationMs: previous.length ? sum(previous) : null,
+      tokens: rows.reduce((total, row) => total + row.tokens, 0),
     },
     unknownCount,
     noRecordCount,

@@ -8,9 +8,11 @@ import {
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import {
+  completionUsage,
   conversationEvents,
   conversations,
   projects,
+  subagentUsage,
   timelineEntries,
   workspaces,
 } from "../../../../shared/db/schema";
@@ -193,7 +195,7 @@ describe("GET /api/stats", () => {
         group: "category",
         from: now - 7 * 24 * hour,
         to: now,
-        total: { count: 2, durationMs: 151_000, previousDurationMs: null },
+        total: { count: 2, durationMs: 151_000, previousDurationMs: null, tokens: 0 },
         unknownCount: 0,
         noRecordCount: 0,
         rows: [
@@ -202,6 +204,7 @@ describe("GET /api/stats", () => {
             name: "調べる",
             count: 1,
             durationMs: 121_000,
+            tokens: 0,
             percentiles: { p25: 121_000, p50: 121_000, p75: 121_000, p90: 121_000 },
             previous: null,
             maxMs: 121_000,
@@ -249,6 +252,7 @@ describe("GET /api/stats", () => {
                 seq: 2,
                 title: "読む",
                 durationMs: 121_000,
+                tokens: 0,
                 endedAt: t0 + 122_000,
                 parts: {
                   think: 60_900,
@@ -266,6 +270,7 @@ describe("GET /api/stats", () => {
             name: "テスト",
             count: 1,
             durationMs: 30_000,
+            tokens: 0,
             percentiles: { p25: 30_000, p50: 30_000, p75: 30_000, p90: 30_000 },
             previous: null,
             maxMs: 30_000,
@@ -297,6 +302,7 @@ describe("GET /api/stats", () => {
                 seq: 2,
                 title: "試す",
                 durationMs: 30_000,
+                tokens: 0,
                 endedAt: t1 + 31_000,
                 parts: {
                   think: 30_000,
@@ -393,7 +399,7 @@ describe("GET /api/stats", () => {
         group: "agent",
         from: now - 7 * 24 * hour,
         to: now,
-        total: { count: 1, durationMs: 60_000, previousDurationMs: null },
+        total: { count: 1, durationMs: 60_000, previousDurationMs: null, tokens: 0 },
         unknownCount: 0,
         noRecordCount: 2,
         rows: [
@@ -402,6 +408,7 @@ describe("GET /api/stats", () => {
             name: "review-impl",
             count: 1,
             durationMs: 60_000,
+            tokens: 0,
             percentiles: { p25: 60_000, p50: 60_000, p75: 60_000, p90: 60_000 },
             previous: null,
             maxMs: 60_000,
@@ -424,6 +431,7 @@ describe("GET /api/stats", () => {
                 seq: 3,
                 title: "差分をレビューする",
                 durationMs: 60_000,
+                tokens: 0,
                 endedAt: t0 + 61_000,
                 parts: { think: 30_000, tool: 30_000 },
               },
@@ -485,7 +493,7 @@ describe("GET /api/stats", () => {
         group: "category",
         from: now - 24 * hour,
         to: now,
-        total: { count: 1, durationMs: 7000, previousDurationMs: null },
+        total: { count: 1, durationMs: 7000, previousDurationMs: null, tokens: 0 },
         unknownCount: 0,
         noRecordCount: 0,
         rows: [
@@ -494,6 +502,7 @@ describe("GET /api/stats", () => {
             name: "調べる",
             count: 1,
             durationMs: 7000,
+            tokens: 0,
             percentiles: { p25: 7000, p50: 7000, p75: 7000, p90: 7000 },
             previous: null,
             maxMs: 7000,
@@ -506,6 +515,7 @@ describe("GET /api/stats", () => {
                 seq: 5,
                 title: "読む",
                 durationMs: 7000,
+                tokens: 0,
                 endedAt: t0 + 8000,
                 parts,
               },
@@ -555,7 +565,7 @@ describe("GET /api/stats", () => {
         group: "agent",
         from: now - 24 * hour,
         to: now,
-        total: { count: 1, durationMs: 30_000, previousDurationMs: null },
+        total: { count: 1, durationMs: 30_000, previousDurationMs: null, tokens: 0 },
         unknownCount: 0,
         noRecordCount: 0,
         rows: [
@@ -564,6 +574,7 @@ describe("GET /api/stats", () => {
             name: "review-impl",
             count: 1,
             durationMs: 30_000,
+            tokens: 0,
             percentiles: { p25: 30_000, p50: 30_000, p75: 30_000, p90: 30_000 },
             previous: null,
             maxMs: 30_000,
@@ -576,6 +587,7 @@ describe("GET /api/stats", () => {
                 seq: 3,
                 title: "差分を見る",
                 durationMs: 30_000,
+                tokens: 0,
                 endedAt: t0 + 31_000,
                 parts: { think: 30_000, tool: 0 },
               },
@@ -583,6 +595,143 @@ describe("GET /api/stats", () => {
           },
         ],
       },
+    });
+  });
+
+  it("GET /api/stats は全体・行・タスク (回) にトークンの合計を返し、アプリの AI 呼び出しのトークンはどの行にも数えない", async () => {
+    const t0 = now - 2 * hour;
+    conversation("c1", "p1", "chat", { title: "在庫の会話" });
+    const add = [{ op: "add", id: "a", title: "読む", category: "read", status: "in_progress" }];
+    const done = [{ op: "update", id: "a", status: "completed" }];
+    const usage = {
+      input_tokens: 1,
+      output_tokens: 2,
+      cache_creation_input_tokens: 3,
+      cache_read_input_tokens: 4,
+    };
+    const started = (taskId: string, launcher: string) => ({
+      task_id: taskId,
+      run_id: null,
+      agent_tool_use_id: launcher,
+      tool_use_id: null,
+      background: false,
+      description: "差分を見る",
+      subagent_type: "review-impl",
+      prompt: null,
+      prompt_truncated: false,
+    });
+    const ended = (taskId: string, launcher: string) => ({
+      task_id: taskId,
+      run_id: null,
+      agent_tool_use_id: launcher,
+      status: "completed",
+      summary: "",
+      truncated: false,
+      usage: null,
+      tokens: { ...usage, agent: "claude", api_provider: "default", model: "m" },
+    });
+    events("c1", [
+      [t0, "user_message", { text: "始めて", images: [], origin: "developer" }],
+      [t0, "tool_use", planCall("plan-1", add)],
+      [t0, "tool_result", ok("plan-1")],
+      [
+        t0 + 1000,
+        "turn_end",
+        {
+          subtype: "success",
+          usage,
+          duration_ms: 1000,
+          permission_denials: 0,
+        },
+      ],
+      [t0 + 2000, "subagent_started", started("task-1", "agent-1")],
+      [t0 + 3000, "subagent_ended", ended("task-1", "agent-1")],
+      [t0 + 4000, "subagent_started", started("task-2", "agent-2")],
+      [t0 + 5000, "subagent_ended", ended("task-2", "agent-2")],
+      [t0 + 6000, "subagent_started", started("task-3", "agent-3")],
+      [t0 + 7000, "subagent_ended", ended("task-3", "agent-3")],
+      [t0 + 10_000, "tool_use", planCall("plan-2", done)],
+      [t0 + 10_000, "tool_result", ok("plan-2")],
+    ]);
+    entries("c1", [
+      [3, t0, "plan-1", add],
+      [12, t0 + 10_000, "plan-2", done],
+    ]);
+    database.db
+      .insert(subagentUsage)
+      .values([
+        {
+          conversationId: "c1",
+          startSeq: 5,
+          endSeq: 6,
+          apiProvider: "default",
+          usageByModel: [
+            {
+              model: "m1",
+              input_tokens: 30,
+              output_tokens: 20,
+              cache_creation_input_tokens: 3,
+              cache_read_input_tokens: 2,
+            },
+            {
+              model: "m2",
+              input_tokens: 35,
+              output_tokens: 15,
+              cache_creation_input_tokens: 4,
+              cache_read_input_tokens: 1,
+            },
+          ],
+          sessionId: null,
+          cwd: null,
+          messageIds: null,
+        },
+        {
+          conversationId: "c1",
+          startSeq: 9,
+          endSeq: 10,
+          apiProvider: "default",
+          usageByModel: null,
+          sessionId: null,
+          cwd: null,
+          messageIds: null,
+        },
+      ])
+      .run();
+    database.db
+      .insert(completionUsage)
+      .values({
+        id: "app-1",
+        agent: "claude",
+        apiProvider: "default",
+        model: "m",
+        purpose: "title",
+        conversationId: "c1",
+        inputTokens: 1000,
+        outputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+        costUsd: null,
+        createdAt: t0 + 500,
+      })
+      .run();
+    const category = await get("?group=category&days=1");
+    const agents = await get("?group=agent&days=1");
+    expect({
+      category: {
+        status: category.status,
+        total: category.body.total.tokens,
+        row: category.body.rows[0].tokens,
+        items: category.body.rows[0].items.map((item: { tokens: number }) => item.tokens),
+      },
+      agents: {
+        status: agents.status,
+        total: agents.body.total.tokens,
+        row: agents.body.rows[0].tokens,
+        items: agents.body.rows[0].items.map((item: { tokens: number }) => item.tokens),
+      },
+    }).toEqual({
+      category: { status: 200, total: 130, row: 130, items: [130] },
+      agents: { status: 200, total: 120, row: 120, items: [0, 10, 110] },
     });
   });
 

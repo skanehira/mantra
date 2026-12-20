@@ -77,6 +77,15 @@ try {
           summary: "",
           truncated: false,
           usage: null,
+          tokens: {
+            input_tokens: 700_000_000,
+            output_tokens: 98_900_000,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+            agent: "claude",
+            api_provider: "default",
+            model: "claude-sonnet-4",
+          },
         },
       ],
       [t0 + 3 * hour, "tool_result", result("agent-1")],
@@ -84,6 +93,21 @@ try {
       [t0 + 3 * hour + 1000, "tool_result", result("plan-2")],
       [t0 + 3 * hour + 2000, "tool_use", call("bash-1", "Bash", { command: "vp test --run" })],
       [t0 + 5 * hour, "tool_result", result("bash-1")],
+      [
+        t0 + 5 * hour,
+        "turn_end",
+        {
+          subtype: "success",
+          usage: {
+            input_tokens: 350_000_000,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          duration_ms: 5000,
+          permission_denials: 0,
+        },
+      ],
       [t0 + 5 * hour + 1000, "tool_use", call("plan-3", planTool, { ops: finish })],
       [t0 + 5 * hour + 1000, "tool_result", result("plan-3")],
     ];
@@ -101,9 +125,17 @@ try {
     const entry = database.prepare(
       "INSERT INTO timeline_entries (conversation_id, phase, seq, at, tool_use_id, agent_id, ops) VALUES (?, 1, ?, ?, ?, NULL, ?)",
     );
-    entry.run(id, 3, t0 + 1000, "plan-1", JSON.stringify(add));
-    entry.run(id, 9, t0 + 3 * hour + 1000, "plan-2", JSON.stringify(switchTasks));
-    entry.run(id, 13, t0 + 5 * hour + 1000, "plan-3", JSON.stringify(finish));
+    const planEntries = { "plan-1": add, "plan-2": switchTasks, "plan-3": finish };
+    for (const [toolUseId, ops] of Object.entries(planEntries)) {
+      const at = events.find(
+        ([, type, payload]) => type === "tool_use" && payload.tool_use_id === toolUseId,
+      )[0];
+      const resultSeq =
+        events.findIndex(
+          ([, type, payload]) => type === "tool_result" && payload.tool_use_id === toolUseId,
+        ) + 1;
+      entry.run(id, resultSeq, at, toolUseId, JSON.stringify(ops));
+    }
   })();
 } finally {
   database.close();

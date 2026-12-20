@@ -25,6 +25,7 @@ function row(
     name,
     count: 2,
     durationMs,
+    tokens: 0,
     percentiles: { p25: minute, p50: 2 * minute, p75: 3 * minute, p90: 4 * minute },
     previous: null,
     maxMs: 4 * minute,
@@ -43,6 +44,7 @@ function response(rows: StatsRow[], extra: Partial<StatsResponse> = {}): StatsRe
       count: rows.reduce((sum, value) => sum + value.count, 0),
       durationMs: rows.reduce((sum, value) => sum + value.durationMs, 0),
       previousDurationMs: null,
+      tokens: rows.reduce((sum, value) => sum + value.tokens, 0),
     },
     unknownCount: 0,
     noRecordCount: 0,
@@ -182,9 +184,9 @@ describe("統計の画面", () => {
     await screen.findByText("「レビュー」の内訳");
     const cells = document.querySelector('[data-stats-row="review"]')!.children;
     expect({
-      p50: cells[3]!.textContent,
-      p90: cells[4]!.textContent,
-      bars: cells[5]!.querySelectorAll(":scope > span.relative").length,
+      p50: cells[4]!.textContent,
+      p90: cells[5]!.textContent,
+      bars: cells[6]!.querySelectorAll(":scope > span.relative").length,
     }).toEqual({ p50: "2分00秒 ↓2分00秒", p90: "4分00秒 ↓1分00秒", bars: 2 });
   });
 
@@ -197,6 +199,7 @@ describe("統計の画面", () => {
           seq: 4,
           title: "在庫の一覧を作る",
           durationMs: 40 * minute,
+          tokens: 0,
           endedAt: 0,
           parts: {
             think: 10 * minute,
@@ -213,6 +216,58 @@ describe("統計の画面", () => {
     await screen.findByText("「レビュー」の内訳");
     const line = document.querySelector('[data-stats-side="0"] > span > span:nth-child(2)');
     expect(line?.textContent).toBe("#7 在庫ツール 75%");
+  });
+
+  it("要約、左の表の各行、右の欄の見出し、時間の長いタスクの行に、トークンを k・M・B で出す", async () => {
+    const withTokens = [
+      row("review", "レビュー", 90 * minute, {
+        tokens: 798_900_000,
+        items: [
+          {
+            conversationId: "c1",
+            conversationTitle: "#7 在庫",
+            seq: 4,
+            title: "在庫の一覧を作る",
+            durationMs: 40 * minute,
+            tokens: 300_300_000,
+            endedAt: 0,
+            parts: {
+              think: 10 * minute,
+              tool: 30 * minute,
+              agent: 0,
+              developer: 0,
+              background: 0,
+              stopped: 0,
+            },
+          },
+        ],
+      }),
+      row("read", "調べる", 10 * minute, { tokens: 12_300 }),
+    ];
+    await open(async () =>
+      response(withTokens, {
+        total: {
+          count: 4,
+          durationMs: 100 * minute,
+          previousDurationMs: null,
+          tokens: 2_800_000_000,
+        },
+      }),
+    );
+    await screen.findByText("「レビュー」の内訳");
+    expect({
+      summary: screen.getByText("トークン 2.8B").textContent,
+      rows: ["review", "read"].map(
+        (key) => document.querySelector(`[data-stats-row="${key}"]`)!.children[3]!.textContent,
+      ),
+      heading: screen.getByText("「レビュー」の内訳").parentElement?.textContent,
+      item: document.querySelector('[data-stats-side="0"]')!.children[2]!.textContent,
+    }).toEqual({
+      summary: "トークン 2.8B",
+      rows: ["798.9M", "12.3k"],
+      heading: "「レビュー」の内訳2 件、合計 1時間30分、最長 4分00秒、トークン 798.9M",
+      item: "300.3M",
+    });
   });
 
   it("選択の欄の条件を変えると、その条件で求め直し、選んでいた分類が新しい結果にもあれば選んだまま残す", async () => {
@@ -250,7 +305,7 @@ describe("統計の画面", () => {
     {
       name: "タスクの分類で前の期間に数えたものがある",
       data: response([review], {
-        total: { count: 2, durationMs: 90 * minute, previousDurationMs: 100 * minute },
+        total: { count: 2, durationMs: 90 * minute, previousDurationMs: 100 * minute, tokens: 0 },
         unknownCount: 3,
       }),
       lines: [
@@ -267,7 +322,7 @@ describe("統計の画面", () => {
       name: "サブエージェントの種類",
       data: response([review], {
         group: "agent",
-        total: { count: 2, durationMs: 90 * minute, previousDurationMs: 80 * minute },
+        total: { count: 2, durationMs: 90 * minute, previousDurationMs: 80 * minute, tokens: 0 },
         noRecordCount: 6,
       }),
       lines: [
@@ -317,11 +372,15 @@ describe("統計の画面", () => {
     );
     await screen.findByText("「レビュー」の内訳");
     act(() => view.screens.open());
+    const loading = screen.getByText("集計しています…");
     expect({
       calls: view.api.stats.mock.calls,
       kept: screen.getByText("「レビュー」の内訳") !== null,
-      loading: screen.getByText("集計しています…").tagName,
-      beside: screen.getByText("集計しています…").previousElementSibling?.textContent,
+      loading: loading.tagName,
+      beside: [
+        loading.previousElementSibling?.previousElementSibling?.textContent,
+        loading.previousElementSibling?.textContent,
+      ],
     }).toEqual({
       calls: [
         [{ group: "category", days: 30, workspaces: null, project: null }],
@@ -329,7 +388,7 @@ describe("統計の画面", () => {
       ],
       kept: true,
       loading: "SPAN",
-      beside: "2 件のタスクに 1時間30分かかりました",
+      beside: ["2 件のタスクに 1時間30分かかりました", "トークン 0"],
     });
     await act(async () => answer(response([test])));
     await screen.findByText("「テスト」の内訳");

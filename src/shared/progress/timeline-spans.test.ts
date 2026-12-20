@@ -50,6 +50,7 @@ describe("タスクの区間と分類の再生", () => {
         category: null,
         started: { at: 1000, toolUseId: "call-1", phase: 0, seq: 1 },
         completed: { at: 9000, toolUseId: "call-9", phase: 1, seq: 9 },
+        startedOrder: 1,
       },
       {
         id: "a",
@@ -60,6 +61,7 @@ describe("タスクの区間と分類の再生", () => {
         category: null,
         started: { at: 1000, toolUseId: "call-1", phase: 0, seq: 1 },
         completed: { at: 9000, toolUseId: "call-9", phase: 1, seq: 9 },
+        startedOrder: 0,
       },
     ]);
   });
