@@ -28,13 +28,7 @@ export function StatusLine({
       className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-line bg-ground px-2 text-xs"
     >
       <span className={`shrink-0 rounded font-mono px-2 font-bold text-ground ${colors[mode]}`}>
-        {mode === "INSERT" &&
-        !state.workspaceMode &&
-        !state.modalInsert &&
-        state.active === "prompt" &&
-        state.ime !== "off"
-          ? `INSERT ${state.ime === "ascii" ? "A" : "あ"}`
-          : mode}
+        {mode}
       </span>
       {workspaceName ? (
         <span className="max-w-1/4 shrink-0 truncate font-bold text-ink" title={workspaceName}>

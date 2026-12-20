@@ -78,43 +78,70 @@ async function mount({
   const typeKeys = async (text: string) => {
     for (const char of text) await press(char);
   };
-  const label = () =>
-    within(screen.getByRole("status")).getByText(/^(NORMAL|INSERT|REPLACE)/).textContent;
+  const statusLine = () =>
+    screen
+      .getAllByRole("status")
+      .find((element) => element.getAttribute("aria-label") !== "入力モード")!;
+  const badge = () => within(statusLine()).getByText(/^(NORMAL|INSERT|REPLACE)/).textContent;
+  const modeLabel = () => screen.queryByLabelText("入力モード");
   const preedit = () => view.dom.querySelector(".cm-ime-preedit")?.textContent ?? "";
   const focus = () => view.dom.querySelector(".cm-ime-focus")?.textContent ?? "";
-  return { controller, view, notices, submit, interrupt, press, typeKeys, label, preedit, focus };
+  return {
+    controller,
+    view,
+    notices,
+    submit,
+    interrupt,
+    press,
+    typeKeys,
+    badge,
+    modeLabel,
+    preedit,
+    focus,
+  };
 }
 
 describe("日本語入力のオンとオフ", () => {
-  it("Ctrl+j で札を「INSERT あ」にし、もう一度押すと「INSERT」に、Normal モードへ移ると「NORMAL」に戻す", async () => {
-    const { press, label } = await mount();
-    expect(label()).toBe("INSERT");
+  it("Ctrl+j で入力モードの札に「あ」を出し、ステータス行のモードの札は「INSERT」のままにし、もう一度押すと「直」を出し、Normal モードへ移ると「NORMAL」に戻す", async () => {
+    const { press, badge, modeLabel } = await mount();
+    expect(badge()).toBe("INSERT");
+    expect(modeLabel()).toBeNull();
     await press("j", { ctrlKey: true });
-    expect(label()).toBe("INSERT あ");
+    expect({ badge: badge(), label: modeLabel()?.textContent }).toEqual({
+      badge: "INSERT",
+      label: "あ",
+    });
     await press("j", { ctrlKey: true });
-    expect(label()).toBe("INSERT");
-    await press("j", { ctrlKey: true });
+    expect({ badge: badge(), label: modeLabel()?.textContent }).toEqual({
+      badge: "INSERT",
+      label: "直",
+    });
     await press("Escape");
-    expect(label()).toBe("NORMAL");
+    expect(badge()).toBe("NORMAL");
+    expect(modeLabel()).toBeNull();
   });
 
   it("Normal モードの Ctrl+j では、日本語入力をオンにしない", async () => {
-    const { press, label } = await mount();
+    const { press } = await mount();
     await press("Escape");
     await press("j", { ctrlKey: true });
     await press("i");
-    expect(label()).toBe("INSERT");
+    expect(screen.getByText(/^Esc Normal へ/).textContent).toBe(
+      "Esc Normal へ　Ctrl+Enter 送る　Ctrl+j 日本語入力",
+    );
   });
 
   it("Replace モードの Ctrl+j では、日本語入力をオンにしない", async () => {
-    const { press, label } = await mount();
+    const { press, badge } = await mount();
     await press("Escape");
     await press("R");
     await press("j", { ctrlKey: true });
-    expect(label()).toBe("REPLACE");
+    expect(badge()).toBe("REPLACE");
     await press("Escape");
     await press("i");
-    expect(label()).toBe("INSERT");
+    expect(screen.getByText(/^Esc Normal へ/).textContent).toBe(
+      "Esc Normal へ　Ctrl+Enter 送る　Ctrl+j 日本語入力",
+    );
   });
 
   it("下の段の案内を、オフでは「Ctrl+j 日本語入力」、オンでは「Ctrl+j 日本語入力を止める」にする", async () => {
@@ -126,7 +153,7 @@ describe("日本語入力のオンとオフ", () => {
   });
 
   it("Esc を日本語入力の切り替えに割り当てると、オフでも Normal へ戻るとは案内しない", async () => {
-    const { press, label } = await mount({
+    const { press, modeLabel } = await mount({
       keymap: {
         load: async () => ({
           version: 1,
@@ -141,14 +168,14 @@ describe("日本語入力のオンとオフ", () => {
     });
     expect(screen.getByText(/Esc 日本語入力/).textContent).toBe("Ctrl+Enter 送る　Esc 日本語入力");
     await press("Escape");
-    expect(label()).toBe("INSERT あ");
+    expect(modeLabel()?.textContent).toBe("あ");
     expect(screen.getByText(/Esc 日本語入力/).textContent).toBe(
       "Ctrl+Enter 送る　Esc 日本語入力を止める",
     );
   });
 
   it("日本語入力中は / を補完の開始文字として案内せず、候補選択中は Esc の案内も外す", async () => {
-    const { press, typeKeys, label } = await mount({
+    const { press, typeKeys, badge } = await mount({
       extra: {
         completion: {
           sources: [
@@ -171,20 +198,218 @@ describe("日本語入力のオンとオフ", () => {
     await press("n", { ctrlKey: true });
     expect(hint()).toBe("Ctrl+Enter 送る　Ctrl+j 日本語入力を止める");
     await press("Escape");
-    expect(label()).toBe("INSERT あ");
+    expect(badge()).toBe("INSERT");
     expect(hint()).toBe("Esc Normal へ　Ctrl+Enter 送る　Ctrl+j 日本語入力を止める");
   });
 
-  it("辞書が無ければエラーのお知らせを出してオフに戻し、未確定の文字を読みのまま確定する", async () => {
-    const { view, notices, label } = await mount({ dictionary: false });
+  it("辞書が無ければエラーのお知らせを出してオフに戻し、カーソルの右上の札を「直」に替え、未確定の文字を読みのまま確定する", async () => {
+    const { view, notices, badge, modeLabel } = await mount({ dictionary: false });
     await act(async () => {
       fireEvent.keyDown(view.contentDOM, { key: "j", ctrlKey: true });
       fireEvent.keyDown(view.contentDOM, { key: "k" });
       fireEvent.keyDown(view.contentDOM, { key: "a" });
     });
     expect(notices).toEqual([[missingMessage, "error"]]);
-    expect(label()).toBe("INSERT");
+    expect(badge()).toBe("INSERT");
+    expect(modeLabel()?.textContent).toBe("直");
     expect(view.state.doc.toString()).toBe("か");
+  });
+});
+
+const nextFrame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+const labelStyle = (element: HTMLElement) => ({
+  left: element.style.left,
+  top: element.style.top,
+  visibility: element.style.visibility,
+});
+
+function stubModeLabelGeometry(view: EditorView) {
+  const frame = view.dom.parentElement!.parentElement!;
+  let cursor = new DOMRect(130, 640, 8, 18);
+  let frameRect = new DOMRect(100, 600, 800, 200);
+  let frameWidth = 798;
+  let frameHeight = 198;
+  const spies = [
+    vi.spyOn(EditorView.prototype, "coordsAtPos").mockImplementation(() => cursor),
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === frame) return frameRect;
+      if (this.getAttribute("aria-label") === "入力モード") return new DOMRect(0, 0, 20, 16);
+      return new DOMRect(0, 0, 0, 0);
+    }),
+    vi.spyOn(Element.prototype, "clientTop", "get").mockImplementation(function (this: Element) {
+      return this === frame ? 1 : 0;
+    }),
+    vi.spyOn(Element.prototype, "clientLeft", "get").mockImplementation(function (this: Element) {
+      return this === frame ? 1 : 0;
+    }),
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+      return this === frame ? frameWidth : 0;
+    }),
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this === frame ? frameHeight : 0;
+    }),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  return {
+    frame,
+    moveCursor(rect: DOMRect) {
+      cursor = rect;
+    },
+    resizeFrame(rect: DOMRect, width: number, height: number) {
+      frameRect = rect;
+      frameWidth = width;
+      frameHeight = height;
+    },
+  };
+}
+
+describe("入力モードの札", () => {
+  it("入力モードの札は 1 秒たつと消え、出ているあいだにモードを切り替えると新しい文字に替わって 1 秒を測り直し、Normal モードへ移るとすぐ消える", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { press, badge, modeLabel } = await mount();
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await act(async () => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(modeLabel()).toBeNull();
+
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("直");
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(modeLabel()).toBeNull();
+
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("直");
+    await press("Escape");
+    expect(modeLabel()).toBeNull();
+    expect(badge()).toBe("NORMAL");
+    await press("i");
+    expect(modeLabel()).toBeNull();
+    expect(badge()).toBe("INSERT");
+  });
+
+  it("Normal モードのあいだに辞書の読み込みに失敗してオフに戻っても、入力モードの札を出さない", async () => {
+    const { view, notices, badge, modeLabel } = await mount({ dictionary: false });
+    await act(async () => {
+      fireEvent.keyDown(view.contentDOM, { key: "j", ctrlKey: true });
+      fireEvent.keyDown(view.contentDOM, { key: "Escape" });
+    });
+    expect(notices).toEqual([[missingMessage, "error"]]);
+    expect(badge()).toBe("NORMAL");
+    expect(modeLabel()).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "カーソルが入力欄の右端に近いときはカーソルの左に出る",
+      cursor: new DOMRect(880, 640, 8, 18),
+      expected: { left: "755px", top: "19px", visibility: "visible", inside: true },
+    },
+    {
+      name: "カーソルが入力欄の上端に近いときはカーソルの下に出る",
+      cursor: new DOMRect(130, 603, 8, 18),
+      expected: { left: "41px", top: "24px", visibility: "visible", inside: true },
+    },
+  ])(
+    "入力モードの札は、カーソルが入力欄の端に近いときも枠の中に収まり、$name",
+    async ({ cursor, expected }) => {
+      const { view, press, modeLabel } = await mount();
+      const geometry = stubModeLabelGeometry(view);
+      geometry.moveCursor(cursor);
+      await press("j", { ctrlKey: true });
+      await nextFrame();
+      const label = modeLabel()!;
+      const left = Number.parseFloat(label.style.left);
+      const top = Number.parseFloat(label.style.top);
+      expect({
+        ...labelStyle(label),
+        inside: left >= 4 && top >= 4 && left + 20 <= 798 - 4 && top + 16 <= 198 - 4,
+      }).toEqual(expected);
+    },
+  );
+
+  it("入力モードの札が出ているあいだにカーソルや未確定の文字の位置が動くと、札をその位置に合わせて置き直す", async () => {
+    const { view, press, typeKeys, modeLabel } = await mount({ extra: { initialText: "abc" } });
+    const geometry = stubModeLabelGeometry(view);
+    geometry.moveCursor(new DOMRect(230, 640, 8, 18));
+    await press("j", { ctrlKey: true });
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "141px", top: "19px", visibility: "visible" });
+    geometry.moveCursor(new DOMRect(180, 640, 8, 18));
+    act(() => view.dispatch({ selection: { anchor: 1 } }));
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "91px", top: "19px", visibility: "visible" });
+    geometry.moveCursor(new DOMRect(120, 640, 8, 18));
+    await typeKeys("k");
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "31px", top: "19px", visibility: "visible" });
+  });
+
+  it("入力モードの札が出ているあいだにスクロールや入力欄の大きさが変わると、札をその位置に合わせて置き直す", async () => {
+    const observed: [Element, ResizeObserverCallback, { disconnected: boolean }][] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        readonly callback: ResizeObserverCallback;
+        disconnected = false;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          observed.push([target, this.callback, this]);
+        }
+        unobserve() {}
+        disconnect() {
+          this.disconnected = true;
+        }
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { view, press, modeLabel } = await mount();
+    const geometry = stubModeLabelGeometry(view);
+    await press("j", { ctrlKey: true });
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "41px", top: "19px", visibility: "visible" });
+    geometry.moveCursor(new DOMRect(200, 640, 8, 18));
+    fireEvent.scroll(view.scrollDOM);
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "111px", top: "19px", visibility: "visible" });
+    geometry.moveCursor(new DOMRect(130, 640, 8, 18));
+    geometry.resizeFrame(new DOMRect(100, 600, 100, 200), 50, 198);
+    act(() => {
+      observed
+        .filter(([target, , observer]) => target === geometry.frame && !observer.disconnected)
+        .forEach(([, callback]) => callback([], {} as ResizeObserver));
+    });
+    await nextFrame();
+    expect(labelStyle(modeLabel()!)).toEqual({ left: "5px", top: "19px", visibility: "visible" });
   });
 });
 
@@ -203,15 +428,21 @@ describe("未確定の文字", () => {
     expect(preedit()).toBe("");
   });
 
-  it("; で札を「INSERT A」にして打った文字をそのまま入れ、もう一度押すと「INSERT あ」に戻す", async () => {
-    const { press, typeKeys, label, preedit } = await mount();
+  it("; で入力モードの札を「A」にして打った文字をそのまま未確定の文字に入れ、もう一度押すと「あ」に戻す", async () => {
+    const { press, typeKeys, badge, modeLabel, preedit } = await mount();
     await press("j", { ctrlKey: true });
     await press(";");
-    expect(label()).toBe("INSERT A");
+    expect({ badge: badge(), label: modeLabel()?.textContent }).toEqual({
+      badge: "INSERT",
+      label: "A",
+    });
     await typeKeys("README");
     expect(preedit()).toBe("README");
     await press(";");
-    expect(label()).toBe("INSERT あ");
+    expect({ badge: badge(), label: modeLabel()?.textContent }).toEqual({
+      badge: "INSERT",
+      label: "あ",
+    });
   });
 
   it("読みを打つと候補のウィンドウに自動の候補を並べ、Ctrl+n で選んだ番号を下の段に出す", async () => {
@@ -258,8 +489,6 @@ describe("未確定の文字", () => {
       }),
     ];
     onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
-    const nextFrame = () =>
-      act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     const placed = () => {
       const { top, bottom, left, width, visibility } = screen.getByLabelText(
         "日本語入力の候補のウィンドウ",
@@ -397,87 +626,87 @@ describe("日本語入力のキー", () => {
       name: "変換中の Ctrl+g は読みに戻す",
       reading: "kanji",
       keys: [space, ctrl("g")],
-      shown: { doc: "", preedit: "かんじ", focus: "", label: "INSERT あ" },
+      shown: { doc: "", preedit: "かんじ", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "変換中の Ctrl+p は前の候補を選ぶ",
       reading: "kanji",
       keys: [space, space, ctrl("p")],
-      shown: { doc: "", preedit: "漢字", focus: "漢字", label: "INSERT あ" },
+      shown: { doc: "", preedit: "漢字", focus: "漢字", badge: "INSERT", ime: "on" },
     },
     {
       name: "自動の候補を選んでいるときの Esc は未確定の文字を捨て、Insert に残る",
       reading: "kanji",
       keys: [ctrl("n"), ["Escape"]],
-      shown: { doc: "", preedit: "", focus: "", label: "INSERT あ" },
+      shown: { doc: "", preedit: "", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+f は注目する文節を右へ移す",
       reading: "kyouha",
       keys: [space, ctrl("f")],
-      shown: { doc: "", preedit: "今日は", focus: "は", label: "INSERT あ" },
+      shown: { doc: "", preedit: "今日は", focus: "は", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+b は注目する文節を左へ移す",
       reading: "kyouha",
       keys: [space, ctrl("f"), ctrl("b")],
-      shown: { doc: "", preedit: "今日は", focus: "今日", label: "INSERT あ" },
+      shown: { doc: "", preedit: "今日は", focus: "今日", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+o は注目する文節を伸ばす",
       reading: "kyouha",
       keys: [space, ctrl("o")],
-      shown: { doc: "", preedit: "今日は", focus: "今日は", label: "INSERT あ" },
+      shown: { doc: "", preedit: "今日は", focus: "今日は", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+i は注目する文節を縮める",
       reading: "kyouha",
       keys: [space, ctrl("o"), ctrl("i")],
-      shown: { doc: "", preedit: "今日は", focus: "今日", label: "INSERT あ" },
+      shown: { doc: "", preedit: "今日は", focus: "今日", badge: "INSERT", ime: "on" },
     },
     {
       name: "F7 はカタカナで確定する",
       reading: "nihongo",
       keys: [["F7"]],
-      shown: { doc: "ニホンゴ", preedit: "", focus: "", label: "INSERT あ" },
+      shown: { doc: "ニホンゴ", preedit: "", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "F10 は打ったローマ字のまま確定する",
       reading: "nihongo",
       keys: [["F10"]],
-      shown: { doc: "nihongo", preedit: "", focus: "", label: "INSERT あ" },
+      shown: { doc: "nihongo", preedit: "", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "Backspace は読みの末尾を 1 文字消す",
       reading: "kyou",
       keys: [["Backspace"]],
-      shown: { doc: "", preedit: "きょ", focus: "", label: "INSERT あ" },
+      shown: { doc: "", preedit: "きょ", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+h は読みの末尾を 1 文字消す",
       reading: "kyou",
       keys: [ctrl("h")],
-      shown: { doc: "", preedit: "きょ", focus: "", label: "INSERT あ" },
+      shown: { doc: "", preedit: "きょ", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+w は未確定の文字をすべて捨て、この Insert で入れた本文は消さない",
       reading: "ka",
       keys: [["Enter"], ["k"], ["y"], ["o"], ["u"], ctrl("w")],
-      shown: { doc: "か", preedit: "", focus: "", label: "INSERT あ" },
+      shown: { doc: "か", preedit: "", focus: "", badge: "INSERT", ime: "on" },
     },
     {
       name: "Ctrl+u は未確定の文字をすべて捨て、この Insert で入れた本文は消さない",
       reading: "ka",
       keys: [["Enter"], ["k"], ["y"], ["o"], ["u"], ctrl("u")],
-      shown: { doc: "か", preedit: "", focus: "", label: "INSERT あ" },
+      shown: { doc: "か", preedit: "", focus: "", badge: "INSERT", ime: "on" },
     },
   ] satisfies {
     name: string;
     reading: string;
     keys: ([string] | [string, Partial<KeyboardEventInit>])[];
-    shown: { doc: string; preedit: string; focus: string; label: string };
+    shown: { doc: string; preedit: string; focus: string; badge: string; ime: string };
   }[])("$name", async ({ reading, keys, shown }) => {
-    const { view, press, typeKeys, label, preedit, focus } = await mount();
+    const { controller, view, press, typeKeys, badge, preedit, focus } = await mount();
     await press("j", { ctrlKey: true });
     await typeKeys(reading);
     for (const [key, init] of keys) await press(key, init);
@@ -485,7 +714,8 @@ describe("日本語入力のキー", () => {
       doc: view.state.doc.toString(),
       preedit: preedit(),
       focus: focus(),
-      label: label(),
+      badge: badge(),
+      ime: controller.snapshot().ime,
     }).toEqual(shown);
   });
 });
@@ -657,14 +887,15 @@ describe("ほかのキーの前の確定", () => {
     expect(view.state.doc.toString()).toBe("かき追加");
   });
 
-  it("未確定の文字があって Esc を押すと、確定してから Normal モードへ移る", async () => {
-    const { view, press, typeKeys, label } = await mount();
+  it("未確定の文字があって Esc を押すと、確定してから Normal モードへ移り、入力モードの札を消す", async () => {
+    const { view, press, typeKeys, badge, modeLabel } = await mount();
     await press("j", { ctrlKey: true });
     await typeKeys("kanji");
     await press(" ");
     await press("Escape");
     expect(view.state.doc.toString()).toBe("漢字");
-    expect(label()).toBe("NORMAL");
+    expect(badge()).toBe("NORMAL");
+    expect(modeLabel()).toBeNull();
   });
 
   it("未確定の文字があって Ctrl+Enter を押すと、確定してからすぐ送る", async () => {

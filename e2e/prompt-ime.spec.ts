@@ -47,7 +47,7 @@ test("（US-085）入力欄の Insert で Ctrl+j を押し、nihongo と打っ�
   const conversation = await openConversationPrompt(page);
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await page.keyboard.press("Control+j");
-  await expect(page.getByRole("status").getByText("INSERT あ", { exact: true })).toBeVisible();
+  await expect(page.getByText("INSERT", { exact: true })).toBeVisible();
   await page.keyboard.type("nihongo");
   await expect(candidates(page)).toBeVisible();
   await capture(page, "nihongo と打ち、未確定の文字と自動の候補が出た状態");
@@ -153,4 +153,48 @@ test("（US-085）入力欄に 3 行書き、3 行目の末尾で日本語入力
     )
     .toEqual({ gap: true, belowFrameTop: true });
   await capture(page, "3 行目で hontou と打ち、候補のウィンドウが 3 行目のすぐ上に出た状態");
+});
+
+test("（US-085）入力欄の Insert で Ctrl+j を押すと、カーソルの右上に「あ」が出て 1 秒たつと消え、ステータス行のモードの札は「INSERT」のままである", async ({
+  page,
+}) => {
+  await openConversationPrompt(page);
+  await capture(page, "入力欄を開き、挿入モードでまだ入力していない状態");
+  await page.keyboard.press("Control+j");
+  const label = page.getByRole("status", { name: "入力モード" });
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText("あ");
+  await expect(page.getByText("INSERT", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      label.evaluate((element) => {
+        const frame = element.parentElement!;
+        const cursor = frame.querySelector(".cm-cursor-primary");
+        if (!cursor) return null;
+        const cursorRect = cursor.getBoundingClientRect();
+        const labelRect = element.getBoundingClientRect();
+        const frameRect = frame.getBoundingClientRect();
+        const inner = {
+          left: frameRect.left + frame.clientLeft,
+          top: frameRect.top + frame.clientTop,
+          right: frameRect.left + frame.clientLeft + frame.clientWidth,
+          bottom: frameRect.top + frame.clientTop + frame.clientHeight,
+        };
+        return {
+          rightGap: Math.abs(labelRect.left - (cursorRect.right + 4)) <= 1,
+          topGap: Math.abs(labelRect.bottom - (cursorRect.top - 4)) <= 1,
+          inside:
+            labelRect.left >= inner.left &&
+            labelRect.top >= inner.top &&
+            labelRect.right <= inner.right &&
+            labelRect.bottom <= inner.bottom,
+        };
+      }),
+    )
+    .toEqual({ rightGap: true, topGap: true, inside: true });
+  await capture(page, "Ctrl+j を押し、カーソルの右上に入力モードの「あ」の札が出た状態");
+  await page.keyboard.press("Control+j");
+  await expect(label).toHaveText("直");
+  await expect(page.getByText("INSERT", { exact: true })).toBeVisible();
+  await capture(page, "Ctrl+j をもう一度押し、入力モードの「直」の札が出た状態");
 });

@@ -37,6 +37,8 @@ import {
 } from "./completion-window";
 import type { KeymapEntry } from "./keymap/registry";
 import { CandidateWindow } from "../ime/CandidateWindow";
+import { ModeLabel } from "../ime/ModeLabel";
+import { placeModeLabel } from "../ime/mode-label";
 import {
   createPromptIme,
   promptImeExtension,
@@ -219,9 +221,11 @@ export function PromptEditor({
   const picker = useRef<(index: number) => void>(() => {});
   const imePlacer = useRef<(element: HTMLDivElement | null) => void>(() => {});
   const imePicker = useRef<(index: number) => void>(() => {});
+  const imeLabelElement = useRef<HTMLDivElement | null>(null);
   const [imeStatus, setImeStatus] = useState<ImeStatus>("off");
   const [imePhase, setImePhase] = useState<ImePhase>("idle");
   const [imeWindow, setImeWindow] = useState<CandidateWindowModel | null>(null);
+  const [imeLabel, setImeLabel] = useState<ImeStatus | null>(null);
   const [mode, setMode] = useState("INSERT");
   const [line, setLine] = useState<ReturnType<typeof cursorLine>>(() =>
     controller.promptText().includes("\n") ? "last" : "only",
@@ -433,6 +437,7 @@ export function PromptEditor({
             if (update.docChanged || update.selectionSet || update.focusChanged) {
               setLine(cursorLine(update.state));
               setEmpty(emptyLine(update.state));
+              measureImeLabel();
             }
             if (update.docChanged) {
               recordInsert(update);
@@ -467,6 +472,59 @@ export function PromptEditor({
         write: imeWindowPlace.write,
       });
     const engine = controller.options.ime;
+    let imeLabelTimer: ReturnType<typeof setTimeout> | null = null;
+    let imeLabelShown = false;
+    let previousImeStatus: ImeStatus | null = null;
+    const labelMeasure = {};
+    const hideImeLabel = () => {
+      if (imeLabelTimer !== null) {
+        clearTimeout(imeLabelTimer);
+        imeLabelTimer = null;
+      }
+      imeLabelShown = false;
+      setImeLabel(null);
+    };
+    const measureImeLabel = () => {
+      if (destroyed || !imeLabelShown) return;
+      view.requestMeasure({
+        key: labelMeasure,
+        read: () => {
+          const element = imeLabelElement.current;
+          const frameElement = frame.current;
+          if (destroyed || !imeLabelShown || !element || !frameElement) return null;
+          const cursor = view.coordsAtPos(view.state.selection.main.head);
+          if (!cursor) return null;
+          const bounds = frameElement.getBoundingClientRect();
+          const inner = {
+            left: bounds.left + frameElement.clientLeft,
+            top: bounds.top + frameElement.clientTop,
+            right: bounds.left + frameElement.clientLeft + frameElement.clientWidth,
+            bottom: bounds.top + frameElement.clientTop + frameElement.clientHeight,
+          };
+          const size = element.getBoundingClientRect();
+          const placed = placeModeLabel(cursor, inner, { width: size.width, height: size.height });
+          return { left: placed.left - inner.left, top: placed.top - inner.top };
+        },
+        write: (position) => {
+          const element = imeLabelElement.current;
+          if (destroyed || !imeLabelShown || !position || !element) return;
+          element.style.left = `${position.left}px`;
+          element.style.top = `${position.top}px`;
+          element.style.visibility = "visible";
+        },
+      });
+    };
+    const showImeLabel = (status: ImeStatus) => {
+      if (imeLabelTimer !== null) clearTimeout(imeLabelTimer);
+      imeLabelShown = true;
+      setImeLabel(status);
+      imeLabelTimer = setTimeout(() => {
+        imeLabelTimer = null;
+        imeLabelShown = false;
+        if (!destroyed) setImeLabel(null);
+      }, 1000);
+      measureImeLabel();
+    };
     ime = engine
       ? createPromptIme({
           view,
@@ -476,6 +534,12 @@ export function PromptEditor({
           notify: controller.notify,
           changed: (status, window, phase) => {
             if (destroyed) return;
+            const modeChanged = previousImeStatus !== null && status !== previousImeStatus;
+            previousImeStatus = status;
+            if (modeChanged) {
+              if (vimMode(view) === "INSERT") showImeLabel(status);
+              else hideImeLabel();
+            } else if (imeLabelShown) measureImeLabel();
             if (controller.snapshot().ime !== status) controller.update({ ime: status });
             setImeStatus(status);
             setImePhase(phase);
@@ -504,6 +568,7 @@ export function PromptEditor({
     const syncMode = () => {
       const next = vimMode(view);
       setMode(next);
+      if (next !== "INSERT") hideImeLabel();
       controller.update({ mode: next });
       refreshCompletion();
     };
@@ -682,6 +747,7 @@ export function PromptEditor({
     const replace = () => {
       measure();
       measureIme();
+      measureImeLabel();
     };
     view.scrollDOM.addEventListener("scroll", replace);
     window.addEventListener("resize", replace);
@@ -708,6 +774,7 @@ export function PromptEditor({
     if (active === "prompt" && !workspaceMode && !workspaceMenu) controller.focus("prompt");
     return () => {
       destroyed = true;
+      if (imeLabelTimer !== null) clearTimeout(imeLabelTimer);
       running?.discard();
       unsubscribeCompletion?.();
       view.contentDOM.removeEventListener("compositionstart", startComposition);
@@ -790,6 +857,7 @@ export function PromptEditor({
       className={`relative mx-2 mb-2 shrink-0 rounded-lg border ${shell ? "max-h-[80vh] overflow-auto" : ""} ${active ? "border-accent" : "border-line"} bg-raised shadow-lg`}
       aria-label={spec.label}
     >
+      {imeLabel ? <ModeLabel status={imeLabel} elementRef={imeLabelElement} /> : null}
       {imeWindow ? (
         <CandidateWindow
           model={imeWindow}
