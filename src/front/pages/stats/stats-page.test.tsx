@@ -104,6 +104,47 @@ const keys = (...list: string[]) => {
 };
 const selectedRow = () =>
   document.querySelector('[data-stats-row][aria-current="true"]')?.getAttribute("data-stats-row");
+const registerHome = (controller: BufferController) =>
+  controller.actions.register({
+    name: "home",
+    label: "一覧",
+    group: "開く・戻る",
+    where: "どこでも",
+    run: () => void controller.navigate("/"),
+  });
+const mixedRow = (name: string) =>
+  row("review", name, 40 * minute, {
+    items: [
+      {
+        conversationId: "c1",
+        conversationTitle: "#7 在庫",
+        seq: 4,
+        title: "在庫の一覧を作る",
+        durationMs: 40 * minute,
+        tokens: 0,
+        endedAt: 0,
+        parts: {
+          think: 10 * minute,
+          tool: 30 * minute,
+          agent: 0,
+          developer: 0,
+          background: 0,
+          stopped: 0,
+        },
+      },
+    ],
+    calls: [
+      {
+        conversationId: "c1",
+        conversationTitle: "#7 在庫",
+        seq: 6,
+        tool: "Bash",
+        text: "vp test --run",
+        count: 1,
+        durationMs: 3 * minute,
+      },
+    ],
+  });
 
 describe("統計の画面", () => {
   it("統計を読み込めないと失敗の文を出し、r を押すと同じ条件で読み直す", async () => {
@@ -703,4 +744,184 @@ describe("統計の画面", () => {
       [{ group: "agent", days: 1, workspaces: null, project: null }],
     ]);
   });
+
+  it("Space に続けて h を押すと、この画面の h (左の表へ移る) ではなくキーの割り当ての続きとして働き、一覧を開く", async () => {
+    const view = await open(async () => response([review]), "/stats", { before: registerHome });
+    await screen.findByText("「レビュー」の内訳");
+    keys("l");
+    expect(focused().getAttribute("data-stats-side")).toBe("0");
+    keys("<Space>");
+    expect({
+      prefix: view.controller.snapshot().prefix,
+      candidate: screen.getByLabelText("続けて押せるキー").textContent?.includes("h 一覧"),
+    }).toEqual({ prefix: "<Space>", candidate: true });
+    keys("h");
+    expect({
+      opened: view.navigate.mock.calls,
+      prefix: view.controller.snapshot().prefix,
+      side: focused().getAttribute("data-stats-side"),
+      row: focused().getAttribute("data-stats-row"),
+    }).toEqual({ opened: [["/"]], prefix: "", side: "0", row: null });
+  });
+
+  it.each([
+    { name: "キー列の候補に無いキー", key: "G", prepare: [] as string[], focus: { row: "review" } },
+    { name: "Esc", key: "<Esc>", prepare: ["K"], focus: { field: "0" } },
+  ])(
+    "Space のあとに $name を押すと、何もせずに候補を閉じ、この画面のキーも働かない",
+    async ({ key, prepare, focus }) => {
+      const view = await open(async () => response([review, test, read]));
+      await screen.findByText("「レビュー」の内訳");
+      keys(...prepare);
+      keys("<Space>");
+      expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+      keys(key);
+      expect({
+        selected: selectedRow(),
+        focused: {
+          row: focused().getAttribute("data-stats-row"),
+          field: focused().getAttribute("data-stats-field"),
+        },
+        prefix: view.controller.snapshot().prefix,
+        candidates: screen.queryByLabelText("続けて押せるキー"),
+      }).toEqual({
+        selected: "review",
+        focused: { row: null, field: null, ...focus },
+        prefix: "",
+        candidates: null,
+      });
+    },
+  );
+
+  it("Ctrl+w に続けて h を押すと、この画面の h (左の表へ移る) ではなくキーの割り当ての続きとして働く", async () => {
+    const view = await open(async () => response([review]));
+    await screen.findByText("「レビュー」の内訳");
+    keys("l");
+    expect(focused().getAttribute("data-stats-side")).toBe("0");
+    const move = vi.spyOn(view.controller, "move");
+    keys("<C-w>");
+    expect(view.controller.snapshot().prefix).toBe("<C-w>");
+    keys("h");
+    const result = {
+      moved: [...move.mock.calls],
+      prefix: view.controller.snapshot().prefix,
+      side: focused().getAttribute("data-stats-side"),
+      row: focused().getAttribute("data-stats-row"),
+    };
+    move.mockRestore();
+    expect(result).toEqual({ moved: [[-1]], prefix: "", side: "0", row: null });
+  });
+
+  it.each([
+    { name: "割り当ての無いキー", key: "G", prepare: [] as string[], focus: { row: "review" } },
+    { name: "Esc", key: "<Esc>", prepare: ["K"], focus: { field: "0" } },
+  ])(
+    "Ctrl+w に続く $name を押すと、何もせずに続きを待つのをやめる",
+    async ({ key, prepare, focus }) => {
+      const view = await open(async () => response([review, test, read]));
+      await screen.findByText("「レビュー」の内訳");
+      keys(...prepare);
+      keys("<C-w>");
+      expect(view.controller.snapshot().prefix).toBe("<C-w>");
+      keys(key);
+      expect({
+        selected: selectedRow(),
+        focused: {
+          row: focused().getAttribute("data-stats-row"),
+          field: focused().getAttribute("data-stats-field"),
+        },
+        prefix: view.controller.snapshot().prefix,
+      }).toEqual({
+        selected: "review",
+        focused: { row: null, field: null, ...focus },
+        prefix: "",
+      });
+    },
+  );
+
+  it.each([
+    { name: "図の列", target: '[data-stats-column="test"]', selected: "test", menu: false },
+    { name: "行", target: '[data-stats-row="test"]', selected: "test", menu: false },
+    { name: "条件の欄", target: '[data-stats-field="1"]', selected: "review", menu: true },
+  ])(
+    "Space のあとにマウスで $name を押すと、待っているキー列と候補を捨てる",
+    async ({ target, selected, menu }) => {
+      const view = await open(async () => response([review, test, read]));
+      await screen.findByText("「レビュー」の内訳");
+      keys("<Space>");
+      expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+      act(() => {
+        fireEvent.click(document.querySelector(target)!);
+      });
+      expect({
+        prefix: view.controller.snapshot().prefix,
+        choices: view.controller.snapshot().prefixChoices.length,
+        candidates: screen.queryByLabelText("続けて押せるキー"),
+        selected: selectedRow(),
+        menu: screen.queryByRole("menu") !== null,
+      }).toEqual({ prefix: "", choices: 0, candidates: null, selected, menu });
+    },
+  );
+
+  it("Space のあとにマウスで選択肢を押すと、待っているキー列と候補を捨てる", async () => {
+    const view = await open(async () => response([review]));
+    await screen.findByText("「レビュー」の内訳");
+    keys("K", "l", "<CR>");
+    const options = screen.getAllByRole("menuitemradio");
+    act(() => {
+      view.controller.update({ prefix: "<Space>" });
+    });
+    act(() => {
+      fireEvent.click(options[3]!);
+    });
+    await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
+    expect(view.controller.snapshot().prefix).toBe("");
+  });
+
+  it("条件の行の選択肢を開いているあいだは Space と Ctrl+w は候補を出さず、選択肢のキーを先に扱う", async () => {
+    const view = await open(async () => response([review]));
+    await screen.findByText("「レビュー」の内訳");
+    keys("K", "l", "<CR>");
+    keys("<Space>", "<C-w>");
+    expect({
+      prefix: view.controller.snapshot().prefix,
+      candidates: screen.queryByLabelText("続けて押せるキー"),
+      options: screen.getAllByRole("menuitemradio").length,
+    }).toEqual({ prefix: "", candidates: null, options: 4 });
+  });
+
+  it.each([
+    { group: "category" as const, heading: "時間の長いタスク" },
+    { group: "agent" as const, heading: "時間の長い回" },
+  ])(
+    "分類か種類を選ぶと、右の欄には$heading の一覧が時間の長い呼び出しの一覧より上に出る",
+    async ({ group, heading }) => {
+      const view = await open(async () => response([mixedRow("レビュー")], { group }));
+      await screen.findByText(group === "agent" ? "「レビュー」の中" : "「レビュー」の内訳");
+      const headings = [...document.querySelectorAll("h3")].map((node) => node.textContent);
+      const sides = [...document.querySelectorAll("[data-stats-side]")].map((node) => ({
+        index: node.getAttribute("data-stats-side"),
+        task: node.textContent?.includes("在庫の一覧を作る") ?? false,
+      }));
+      keys("l");
+      const first = focused().getAttribute("data-stats-side");
+      keys("j");
+      const second = focused().getAttribute("data-stats-side");
+      keys("<CR>");
+      expect({
+        headings,
+        sides,
+        focus: [first, second],
+        opened: view.navigate.mock.calls,
+      }).toEqual({
+        headings: [heading, "時間の長い呼び出し"],
+        sides: [
+          { index: "0", task: true },
+          { index: "1", task: false },
+        ],
+        focus: ["0", "1"],
+        opened: [["/conversations/c1?seq=6"]],
+      });
+    },
+  );
 });

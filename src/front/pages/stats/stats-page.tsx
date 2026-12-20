@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { StatsCall, StatsItem, StatsResponse, StatsRow } from "../../../shared/api/stats";
 import { formatTokenCount } from "../../../shared/activity/stage";
 import { pendingCategory } from "../../../shared/stats/categories";
-import type { BufferController } from "../../buffer/controller";
+import type { BufferController, ItemKeyTarget } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import { statsQuery } from "../../lib/routes";
 import type { StatsWorkspace } from "../../lib/stats-api";
@@ -109,6 +109,18 @@ function fieldValue(field: FieldSpec, conditions: StatsConditions): string {
     .map((option) => option.label)
     .join("、");
 }
+
+const itemKeyTarget: ItemKeyTarget = {
+  visual: () => false,
+  exitVisual() {},
+  escape() {},
+  builtin: () => false,
+  openField: () => false,
+  editField: () => false,
+  stepField: () => false,
+  search: () => false,
+  endSearch() {},
+};
 
 const currentRow = '[data-stats-row][aria-current="true"]';
 function focusSelector(state: StatsKeyState, tableRow: string): string {
@@ -309,23 +321,23 @@ function SidePane({
           );
         })}
       </div>
-      <h3 className="px-5 pt-4 pb-1 font-bold">時間の長い呼び出し</h3>
-      {row.calls.map((call, index) => (
-        <CallRow
-          key={`${call.conversationId}:${call.seq}`}
-          call={call}
+      <h3 className="px-5 pt-4 pb-1 font-bold">{agent ? "時間の長い回" : "時間の長いタスク"}</h3>
+      {row.items.map((item, index) => (
+        <ItemRow
+          key={`${item.conversationId}:${index}`}
+          item={item}
           index={index}
           active={focused && side === index}
           onOpen={() => onOpen(index)}
         />
       ))}
-      <h3 className="px-5 pt-4 pb-1 font-bold">{agent ? "時間の長い回" : "時間の長いタスク"}</h3>
-      {row.items.map((item, offset) => {
-        const index = row.calls.length + offset;
+      <h3 className="px-5 pt-4 pb-1 font-bold">時間の長い呼び出し</h3>
+      {row.calls.map((call, offset) => {
+        const index = row.items.length + offset;
         return (
-          <ItemRow
-            key={`${item.conversationId}:${offset}`}
-            item={item}
+          <CallRow
+            key={`${call.conversationId}:${call.seq}`}
+            call={call}
             index={index}
             active={focused && side === index}
             onOpen={() => onOpen(index)}
@@ -470,11 +482,17 @@ export function StatsPage({
   };
   const change = (conditions: StatsConditions) =>
     store.dispatch({ type: "send", reason: "change", conditions });
+  const discardWaitingKeys = () => {
+    const live = controller.snapshot();
+    if (live.prefix || live.number || live.prefixChoices.length)
+      controller.update({ prefix: "", number: "", prefixChoices: [] });
+  };
   const openSide = (index: number) => {
+    discardWaitingKeys();
     if (!selected) return;
-    const call = selected.calls[index];
-    const item = selected.items[index - selected.calls.length];
-    const target = call ?? item;
+    const item = selected.items[index];
+    const call = selected.calls[index - selected.items.length];
+    const target = item ?? call;
     if (!target) return;
     place.remember({ rowKey: selected.key, area: "side", side: index });
     controller.pushScreenJump("main");
@@ -623,32 +641,30 @@ export function StatsPage({
     if (event.nativeEvent.isComposing) return;
     const key = eventKey(event);
     if (key === null) return;
+    if (!keys.menu && controller.snapshot().prefix) {
+      controller.receiveItemKey(event.nativeEvent, "main", "stats", itemKeyTarget);
+      return;
+    }
     const result = statsKey({ ...keys, row }, key, keyContext());
     if (!result.handled) {
-      controller.receiveItemKey(event.nativeEvent, "main", "stats", {
-        visual: () => false,
-        exitVisual() {},
-        escape() {},
-        builtin: () => false,
-        openField: () => false,
-        editField: () => false,
-        stepField: () => false,
-        search: () => false,
-        endSearch() {},
-      });
+      controller.receiveItemKey(event.nativeEvent, "main", "stats", itemKeyTarget);
       return;
     }
     event.preventDefault();
     event.stopPropagation();
     apply(result.state, result.effects);
   };
-  const choose = (index: number) => apply({ ...keys, area: "table", row: index, menu: null });
+  const choose = (index: number) => {
+    discardWaitingKeys();
+    apply({ ...keys, area: "table", row: index, menu: null });
+  };
   const closeMenu = () => {
     const menu = keys.menu && { ...keys.menu, digits: "" };
     const result = statsKey({ ...keys, row, menu }, "<CR>", keyContext());
     apply(result.state, result.effects);
   };
   const pick = (field: number, option: number) => {
+    discardWaitingKeys();
     const menu = keys.menu;
     const value = fields[field]!.options[option]!.value;
     if (menu?.picked)
@@ -687,22 +703,23 @@ export function StatsPage({
               focused={keys.area === "conditions" && keys.field === index}
               menu={keys.menu}
               onPick={(option) => pick(index, option)}
-              onOpen={() =>
-                keys.menu?.field === index
-                  ? closeMenu()
-                  : apply({
-                      ...keys,
-                      row,
-                      area: "conditions",
+              onOpen={() => {
+                discardWaitingKeys();
+                if (keys.menu?.field === index) closeMenu();
+                else
+                  apply({
+                    ...keys,
+                    row,
+                    area: "conditions",
+                    field: index,
+                    menu: {
                       field: index,
-                      menu: {
-                        field: index,
-                        cursor: field.picked ? 0 : field.current,
-                        digits: "",
-                        picked: field.picked ?? null,
-                      },
-                    })
-              }
+                      cursor: field.picked ? 0 : field.current,
+                      digits: "",
+                      picked: field.picked ?? null,
+                    },
+                  });
+              }}
             />
           ))}
           <span className="ml-auto text-[12px] text-muted">K 条件を変える</span>
