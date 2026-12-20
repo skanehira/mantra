@@ -5270,7 +5270,7 @@ it("スマホで「…」から会話の設定を開いて題名を変えると�
   });
 });
 
-it("（US-081）スマホの会話で、送った指示の引用が吹き出しの中で出どころの見出しを付けた囲みに出て、「元の箇所へ」を押すと引用した箇所へ移り、戻ると押した発言へ戻る", async () => {
+it("（US-081）スマホの会話で、送った指示の引用が吹き出しの中で薄いグレーの囲みに出て、「元の箇所へ」を押すと引用した箇所へ移り、戻ると押した発言へ戻る", async () => {
   const quoted = "古い表を読み取り専用にする。\n新しい表を作る。";
   const item: StockItem = {
     id: "stock-1",
@@ -5303,7 +5303,18 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
   const navigation = services.navigation as ReturnType<typeof createMemoryNavigation>;
   await openPhone(services);
   const card = await screen.findByRole("group", { name: "AI の発言から" });
-  const shown = { card: card.textContent, bubble: card.parentElement?.textContent };
+  const body = Array.from(card.querySelectorAll("div")).find((element) =>
+    element.classList.contains("text-[13px]"),
+  );
+  const shown = {
+    card: card.textContent,
+    bubble: card.parentElement?.textContent,
+    ground: card.classList.contains("bg-ground"),
+    body: [body?.classList.contains("text-[13px]"), body?.classList.contains("text-muted")],
+    buttons: within(card)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  };
   scrolled.length = 0;
 
   await act(async () => {
@@ -5323,9 +5334,11 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
 
   expect({ shown, opened, arrived, returned, back: navigation.current() }).toEqual({
     shown: {
-      card: "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。",
-      bubble:
-        "AI の発言から元の箇所へ古い表を読み取り専用にする。新しい表を作る。この 2 つは順序を逆にして",
+      card: "古い表を読み取り専用にする。新しい表を作る。元の箇所へ",
+      bubble: "古い表を読み取り専用にする。新しい表を作る。元の箇所へこの 2 つは順序を逆にして",
+      ground: true,
+      body: [true, true],
+      buttons: ["元の箇所へ"],
     },
     opened: "/conversations/c1?seq=1&quote=1",
     arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
@@ -5463,8 +5476,43 @@ it("スマホでターミナルの引用の囲みには「元の箇所へ」を�
   });
 });
 
-it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 行」で畳まれ、押すと全文が開く", async () => {
-  const long = Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("\n");
+it("スマホで 2 行を超えるファイルの引用の囲みは、位置の見出しの行に「元の箇所へ」を置いたまま先頭 2 行と「… 残り n 行 (押すと開く)」の行で畳まれ、押すと全文が開く", async () => {
+  await openSent([
+    sentStock(
+      "stock-1",
+      {
+        kind: "file",
+        mode: "line",
+        text: "await reserve(tx, id);\nawait commit(tx);\nawait push(tx);",
+        path: "src/order/confirm.ts",
+        start: { line: 5, col: 0 },
+        end: { line: 7, col: 1 },
+      },
+      "期限は設定値から",
+    ),
+  ]);
+  const card = await screen.findByRole("group", { name: "src/order/confirm.ts 5〜7 行目" });
+  const folded = card.textContent;
+
+  fireEvent.click(within(card).getByRole("button", { name: "… 残り 1 行 (押すと開く)" }));
+
+  expect({
+    folded,
+    opened: card.textContent,
+    buttons: within(card)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  }).toEqual({
+    folded:
+      "src/order/confirm.ts 5〜7 行目元の箇所へawait reserve(tx, id);\nawait commit(tx);… 残り 1 行 (押すと開く)",
+    opened:
+      "src/order/confirm.ts 5〜7 行目元の箇所へawait reserve(tx, id);\nawait commit(tx);\nawait push(tx);",
+    buttons: ["元の箇所へ"],
+  });
+});
+
+it("（US-081）スマホの会話で、会話から引用した文の「元の箇所へ」は引用の下の行にあり、2 行を超える引用は先頭 2 行と「… 残り n 行 (押すと開く)」の行で畳まれ、押すと全文が開く", async () => {
+  const long = ["手順 1", "手順 2", "手順 3"].join("\n");
   await openSent([
     sentStock(
       "stock-1",
@@ -5479,13 +5527,36 @@ it("スマホで 12 行を超える引用の囲みは先頭 8 行と「残り n 
     ),
   ]);
   const card = await screen.findByRole("group", { name: "AI の発言から" });
-  const folded = card.textContent;
+  const foldButton = within(card).getByRole("button", { name: "… 残り 1 行 (押すと開く)" });
+  const jumpButton = within(card).getByRole("button", { name: "元の箇所へ" });
+  const folded = {
+    text: card.textContent,
+    sameRow: foldButton.parentElement === jumpButton.parentElement,
+    buttons: within(card)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  };
 
-  fireEvent.click(within(card).getByRole("button", { name: "… 残り 5 行 (押すと開く)" }));
+  fireEvent.click(foldButton);
 
-  expect({ folded, opened: card.textContent }).toEqual({
-    folded: `AI の発言から元の箇所へ${Array.from({ length: 8 }, (_, index) => `手順 ${index + 1}`).join("")}… 残り 5 行 (押すと開く)`,
-    opened: `AI の発言から元の箇所へ${Array.from({ length: 13 }, (_, index) => `手順 ${index + 1}`).join("")}`,
+  expect({
+    folded,
+    opened: {
+      text: card.textContent,
+      buttons: within(card)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    },
+  }).toEqual({
+    folded: {
+      text: "手順 1手順 2… 残り 1 行 (押すと開く)元の箇所へ",
+      sameRow: true,
+      buttons: ["… 残り 1 行 (押すと開く)", "元の箇所へ"],
+    },
+    opened: {
+      text: "手順 1手順 2手順 3元の箇所へ",
+      buttons: ["元の箇所へ"],
+    },
   });
 });
 

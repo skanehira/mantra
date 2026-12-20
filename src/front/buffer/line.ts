@@ -83,6 +83,7 @@ export type LineInfo = {
   target?: OpenTarget;
   link?: true;
   open?: () => void | Promise<void>;
+  openButton?: () => void | Promise<void>;
   disclosure?: boolean;
   cursor?: true;
   action?: string;

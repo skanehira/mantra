@@ -41,11 +41,10 @@ export function sentQuoteRanges(
   return ranges.sort((a, b) => a.first - b.first);
 }
 
-const FOLD_ABOVE = 12;
-const FOLDED_SHOWN = 8;
+const FOLD_ABOVE = 2;
 
 export function shownQuoteLines(count: number): number {
-  return count > FOLD_ABOVE ? FOLDED_SHOWN : count;
+  return count > FOLD_ABOVE ? FOLD_ABOVE : count;
 }
 
 export function conversationQuoteHeading(record: Event | undefined): string {

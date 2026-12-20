@@ -1405,12 +1405,28 @@ export class BufferController {
     this.resetInput();
     this.focus(side);
   }
-  openFromPointer(side: string, line: number): void {
+  openFromPointer(side: string, line: number, buttonOpen?: () => void | Promise<void>): void {
     const handle = this.window(side);
     if (!handle || this.busy(side) || this.state.confirmation) return;
     this.focusFromPointer(side);
     if (handle.position().line !== line) handle.moveCursor?.(line);
+    if (buttonOpen) {
+      this.update({ number: "" });
+      this.runOpen(side, buttonOpen);
+      return;
+    }
     this.open();
+  }
+  private runOpen(side: string, open: () => void | Promise<void>): void {
+    void this.track(
+      this.runMenu(side, () =>
+        Promise.resolve()
+          .then(open)
+          .catch((error: unknown) => {
+            this.notify(error instanceof Error ? error.message : "開けませんでした", "error");
+          }),
+      ),
+    );
   }
   open(options: { keepCursor?: boolean } = {}): void {
     const side = this.state.active;
@@ -1450,15 +1466,7 @@ export class BufferController {
     const { line } = chosen;
     if (line.open) {
       const open = line.open;
-      void this.track(
-        this.runMenu(side, () =>
-          Promise.resolve()
-            .then(open)
-            .catch((error: unknown) => {
-              this.notify(error instanceof Error ? error.message : "開けませんでした", "error");
-            }),
-        ),
-      );
+      this.runOpen(side, open);
     } else if (line.action) {
       const name = line.action;
       const context = this.context(side);

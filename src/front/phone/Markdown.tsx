@@ -800,6 +800,7 @@ type MarkdownProps = {
   onOpenImages: OpenImages;
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
+  className?: string;
 };
 
 export function Markdown({
@@ -825,6 +826,7 @@ export function MarkdownContent({
   onOpenImages,
   quoteLine,
   markOf,
+  className = "text-[15px] leading-relaxed",
 }: MarkdownProps & {
   document: ReturnType<typeof useMarkdownDocument>;
   states: FoldStates;
@@ -904,7 +906,7 @@ export function MarkdownContent({
       />
     ) : null;
   return (
-    <div className="text-[15px] leading-relaxed">
+    <div className={className}>
       {blocks.map((block) => {
         if (block.kind === "table")
           return (

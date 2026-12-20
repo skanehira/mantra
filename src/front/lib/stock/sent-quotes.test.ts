@@ -105,7 +105,11 @@ describe("conversationQuoteHeading", () => {
 });
 
 describe("shownQuoteLines", () => {
-  it.each([[12, 12]])("%i 行の引用は %i 行を出す", (count, shown) => {
+  it.each([
+    [1, 1],
+    [2, 2],
+    [3, 2],
+  ])("%i 行の引用は %i 行を出す", (count, shown) => {
     expect(shownQuoteLines(count)).toBe(shown);
   });
 });
