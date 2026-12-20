@@ -411,59 +411,102 @@
   border-bottom-right-radius: 6px;
 }
 
-.html-buffer-content .cm-md-group .markdown-body .cm-line.cm-quote-line {
+.html-buffer-content .cm-md-group.md-quote-card {
   --quote-fill: var(--color-surface);
-  padding-left: 24px;
-  padding-right: 24px;
-  color: var(--color-ink);
-  position: relative;
+  padding: 0 24px;
   isolation: isolate;
-  background-image: none !important;
 }
 
-.html-buffer-content .cm-md-group.cm-band-you .markdown-body .cm-line.cm-quote-line {
-  background-image: none !important;
-  padding-left: 24px;
-  padding-right: 24px;
-}
-
-.html-buffer-content .cm-md-group.cm-band-you .markdown-body .cm-line.cm-quote-line::before {
+.html-buffer-content .cm-md-group.md-quote-card::before {
   content: "";
   position: absolute;
   inset: 0 12px;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-left: 1px solid var(--color-line);
   border-right: 1px solid var(--color-line);
   background-color: var(--quote-fill);
 }
 
-.html-buffer-content .cm-md-group.cm-band-you .markdown-body .cm-line.cm-quote-line.cm-quote-first {
-  padding-top: 5px;
-}
-
-.html-buffer-content
-  .cm-md-group.cm-band-you
-  .markdown-body
-  .cm-line.cm-quote-line.cm-quote-first::before {
-  top: 4px;
-  border-top: 1px solid var(--color-line);
-  border-top-left-radius: 6px;
-  border-top-right-radius: 6px;
-}
-
-.html-buffer-content .cm-md-group.cm-band-you .markdown-body .cm-line.cm-quote-line.cm-quote-last {
+.html-buffer-content .cm-md-group.md-quote-card.md-quote-end {
   padding-bottom: 5px;
 }
 
-.html-buffer-content
-  .cm-md-group.cm-band-you
-  .markdown-body
-  .cm-line.cm-quote-line.cm-quote-last::before {
+.html-buffer-content .cm-md-group.md-quote-card.md-quote-end::before {
   bottom: 4px;
   border-bottom: 1px solid var(--color-line);
   border-bottom-left-radius: 6px;
   border-bottom-right-radius: 6px;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body > blockquote {
+  margin: 0;
+  padding: 0;
+  border-left: 0;
+  color: inherit;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body .cm-line.cm-quote-line {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body .cm-line.cm-quote-line::before {
+  content: none;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body .cm-line.cm-activeLine {
+  background-color: transparent;
+}
+
+.html-buffer-content
+  .cm-md-group.md-quote-card
+  .markdown-body
+  .cm-line.cm-quote-line.cm-quote-flash {
+  background-color: var(--color-sel) !important;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .md-quote-active,
+.html-buffer-content .cm-md-group.md-quote-card .md-quote-flash-row {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .md-quote-active {
+  background-color: transparent;
+}
+
+.html-buffer-content:focus-within .cm-md-group.md-quote-card .md-quote-active,
+.html-buffer-content .cm-md-group.md-quote-card .md-quote-flash-row {
+  background-color: var(--color-sel);
+}
+
+.html-buffer-content:focus-within
+  .cm-md-group.md-quote-card
+  .markdown-body
+  pre[data-active-pre="true"] {
+  --md-pre-active-bg: var(--color-sel);
+}
+
+.html-buffer-content:focus-within
+  .cm-md-group.md-quote-card
+  .markdown-body
+  tr:has(.cm-line.cm-activeLine)
+  th,
+.html-buffer-content:focus-within
+  .cm-md-group.md-quote-card
+  .markdown-body
+  tr:has(.cm-line.cm-activeLine)
+  td {
+  background-color: var(--color-sel);
+}
+
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body tr:has(.cm-line.cm-quote-flash) th,
+.html-buffer-content .cm-md-group.md-quote-card .markdown-body tr:has(.cm-line.cm-quote-flash) td {
+  background-color: var(--color-sel);
 }
 
 .html-buffer-content .cm-md-group .markdown-body .cm-line.cm-quote-head {
@@ -479,10 +522,6 @@
 
 .html-buffer-content .cm-md-group .markdown-body .cm-line.cm-quote-flash:not(.cm-quote-line) {
   background-color: var(--color-sel) !important;
-}
-
-.html-buffer-content .cm-md-group .markdown-body .cm-line.cm-quote-line.cm-quote-flash {
-  --quote-fill: var(--color-sel);
 }
 
 .html-buffer-content div.cm-line.cm-quote-head {
@@ -528,6 +567,10 @@
 }
 
 .html-buffer-content div.cm-line.cm-band-you.cm-quote-line.cm-quote-flash {
+  --quote-fill: var(--color-sel);
+}
+
+.html-buffer-content:focus-within div.cm-line.cm-band-you.cm-quote-line.cm-activeLine {
   --quote-fill: var(--color-sel);
 }
 

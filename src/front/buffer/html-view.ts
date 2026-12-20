@@ -88,12 +88,6 @@ function elementLineIndex(element: HTMLElement, doc: DocText): number | null {
   return null;
 }
 
-function elementDepth(element: HTMLElement): number {
-  let depth = 0;
-  for (let node: HTMLElement | null = element; node; node = node.parentElement) depth += 1;
-  return depth;
-}
-
 export function resolveTopLineFromDom(
   root: HTMLElement,
   scroll: HTMLElement,
@@ -102,38 +96,150 @@ export function resolveTopLineFromDom(
 ): TopLine | null {
   const scrollRect = scroll.getBoundingClientRect();
   const liveTop = scroll.scrollTop;
-  let containing: (TopLine & { height: number; depth: number }) | null = null;
-  let below: (TopLine & { height: number; depth: number }) | null = null;
-  for (const element of docLineElements(root)) {
-    const line = elementLineIndex(element, doc);
-    if (line === null) continue;
-    const box = element.getBoundingClientRect();
-    if (box.height <= 0) continue;
-    const top = box.top - scrollRect.top + liveTop;
-    const bottom = top + box.height;
-    const depth = elementDepth(element);
-    const candidate = { from: doc.line(line + 1).from, line, top, height: box.height, depth };
+  let containing: (TopLine & { height: number }) | null = null;
+  let below: (TopLine & { height: number }) | null = null;
+  for (const [line, extent] of renderedLineExtents(root, doc)) {
+    if (extent.bottom <= extent.top) continue;
+    const top = extent.top - scrollRect.top + liveTop;
+    const bottom = extent.bottom - scrollRect.top + liveTop;
+    const lineHeight = extent.height > 0 ? extent.height : bottom - top;
+    const candidate = { from: doc.line(line + 1).from, line, top, height: lineHeight };
     if (top <= height && height < bottom) {
       if (
         !containing ||
         top > containing.top ||
-        (top === containing.top &&
-          (box.height < containing.height ||
-            (box.height === containing.height && depth > containing.depth)))
+        (top === containing.top && lineHeight < containing.height)
       )
         containing = candidate;
     } else if (top > height) {
-      if (
-        !below ||
-        top < below.top ||
-        (top === below.top &&
-          (box.height < below.height || (box.height === below.height && depth > below.depth)))
-      )
+      if (!below || top < below.top || (top === below.top && lineHeight < below.height))
         below = candidate;
     }
   }
   const best = containing ?? below;
   return best ? { from: best.from, line: best.line, top: best.top } : null;
+}
+
+export type DisplayRowBox = { top: number; bottom: number; left: number; right: number };
+
+export function lineRendered(root: HTMLElement, doc: DocText, line: number): boolean {
+  return docLineElements(root).some((element) => elementLineIndex(element, doc) === line);
+}
+
+export function lineDisplayRows(root: HTMLElement, doc: DocText, line: number): DisplayRowBox[] {
+  const elements = docLineElements(root).filter(
+    (element) => elementLineIndex(element, doc) === line,
+  );
+  if (!elements.length) return [];
+  const inline = elements.filter((element) => element.dataset.sourceLine !== undefined);
+  const chosen = inline.length ? inline : elements;
+  const fragments: DisplayRowBox[] = [];
+  for (const element of chosen) {
+    for (const box of lineFragments(element)) {
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.height <= 0) continue;
+      fragments.push({ top: box.top, bottom: box.bottom, left: box.left, right: box.right });
+    }
+  }
+  if (!fragments.length) return [];
+  fragments.sort((left, right) => left.top - right.top || left.left - right.left);
+  type Row = DisplayRowBox & { centerSum: number; count: number };
+  const rows: Row[] = [];
+  for (const fragment of fragments) {
+    const height = fragment.bottom - fragment.top;
+    const center = (fragment.top + fragment.bottom) / 2;
+    let best: Row | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const row of rows) {
+      const rowHeight = row.bottom - row.top;
+      const tolerance = Math.max(2, Math.min(height, rowHeight) * 0.5);
+      const distance = Math.abs(center - row.centerSum / row.count);
+      if (distance <= tolerance && distance < bestDistance) {
+        best = row;
+        bestDistance = distance;
+      }
+    }
+    if (best) {
+      const top = Math.min(best.top, fragment.top);
+      const bottom = Math.max(best.bottom, fragment.bottom);
+      const tolerance = Math.max(2, Math.min(height, best.bottom - best.top) * 0.5);
+      if (bottom - top < Math.max(best.bottom - best.top, height) + tolerance) {
+        best.top = top;
+        best.bottom = bottom;
+      }
+      best.left = Math.min(best.left, fragment.left);
+      best.right = Math.max(best.right, fragment.right);
+      best.centerSum += center;
+      best.count += 1;
+    } else {
+      rows.push({ ...fragment, centerSum: center, count: 1 });
+    }
+  }
+  rows.sort((left, right) => left.top - right.top);
+  return rows.map(({ top, bottom, left, right }) => ({ top, bottom, left, right }));
+}
+
+function caretPositionOnDocument(
+  owner: Document,
+  x: number,
+  y: number,
+): { node: Node; offset: number } | null {
+  const document = owner as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+  };
+  if (typeof document.caretRangeFromPoint === "function") {
+    const range = document.caretRangeFromPoint(x, y);
+    if (range) return { node: range.startContainer, offset: range.startOffset };
+  }
+  if (typeof document.caretPositionFromPoint === "function") {
+    const position = document.caretPositionFromPoint(x, y);
+    if (position) return { node: position.offsetNode, offset: position.offset };
+  }
+  return null;
+}
+
+function offsetWithin(element: HTMLElement, node: Node, offset: number): number | null {
+  if (node !== element && !element.contains(node)) return null;
+  try {
+    const range = element.ownerDocument.createRange();
+    range.setStart(element, 0);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  } catch {
+    return null;
+  }
+}
+
+export function linePositionAtPoint(
+  root: HTMLElement,
+  line: number,
+  row: DisplayRowBox,
+  x: number,
+): number | null {
+  if (row.bottom <= row.top || row.right <= row.left) return null;
+  const clampedX = Math.max(row.left + 0.5, Math.min(row.right - 0.5, x));
+  const y = (row.top + row.bottom) / 2;
+  const caret = caretPositionOnDocument(root.ownerDocument, clampedX, y);
+  if (!caret) return null;
+  const parent =
+    caret.node.nodeType === Node.TEXT_NODE
+      ? caret.node.parentElement
+      : (caret.node as HTMLElement | null);
+  const element = parent?.closest<HTMLElement>(
+    "[data-source-line][data-source-start][data-source-end]",
+  );
+  if (!element || !root.contains(element)) return null;
+  if (Number(element.dataset.sourceLine) !== line) return null;
+  const start = Number(element.dataset.sourceStart);
+  const end = Number(element.dataset.sourceEnd);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const offset = offsetWithin(element, caret.node, caret.offset);
+  if (offset === null) return null;
+  const length = element.textContent?.length ?? 0;
+  if (length === end - start) return start + Math.max(0, Math.min(length, offset));
+  if (length <= 0) return start;
+  return start + Math.round((offset / length) * (end - start));
 }
 
 export function findLineElement(root: HTMLElement, doc: DocText, line: number): HTMLElement | null {
@@ -526,6 +632,11 @@ export function createHtmlView(
       }
     },
     scrollToTopLine(topLine) {
+      const extent = renderedLineExtent(contentDOM, current.doc, topLine);
+      if (extent) {
+        scrollDOM.scrollTop += extent.top - scrollDOM.getBoundingClientRect().top;
+        return;
+      }
       const target = findLineElement(contentDOM, current.doc, topLine);
       if (target) {
         const offset = target.getBoundingClientRect().top - scrollDOM.getBoundingClientRect().top;
@@ -572,15 +683,86 @@ export function scrollElementIntoView(
 export function scrollHtmlViewTo(view: HtmlView, pos: number, y: "nearest" | "start"): boolean {
   const doc = view.state.doc;
   const line = lineOf(doc, pos);
+  const extent = renderedLineExtent(view.contentDOM, doc, line.number - 1);
+  if (extent) {
+    const viewport = view.scrollDOM.getBoundingClientRect();
+    if (y === "start") {
+      view.scrollDOM.scrollTop += extent.top - viewport.top;
+      return true;
+    }
+    if (extent.top < viewport.top) view.scrollDOM.scrollTop -= viewport.top - extent.top;
+    else if (extent.bottom > viewport.bottom)
+      view.scrollDOM.scrollTop += extent.bottom - viewport.bottom;
+    return true;
+  }
   const element = findLineElement(view.contentDOM, doc, line.number - 1);
   if (!element) return false;
   scrollElementIntoView(view, element, y);
   return true;
 }
 
-function renderedLineBox(box: DOMRect): { top: number; bottom: number; height: number } | null {
-  if (box.height <= 0 && box.top === 0 && box.bottom === 0) return null;
-  return { top: box.top, bottom: box.bottom, height: box.height };
+type LineExtent = { left: number; top: number; bottom: number; height: number };
+
+function lineFragments(element: HTMLElement): DOMRect[] {
+  const rects = Array.from(element.getClientRects());
+  return rects.length ? rects : [element.getBoundingClientRect()];
+}
+
+function mergeExtent(extents: Map<number, LineExtent>, index: number, box: DOMRect) {
+  if (box.height <= 0 && box.top === 0 && box.bottom === 0) return;
+  const height = box.height > 0 ? box.height : Number.POSITIVE_INFINITY;
+  const current = extents.get(index);
+  if (!current) {
+    extents.set(index, { left: box.left, top: box.top, bottom: box.bottom, height });
+    return;
+  }
+  current.left = Math.min(current.left, box.left);
+  current.top = Math.min(current.top, box.top);
+  current.bottom = Math.max(current.bottom, box.bottom);
+  current.height = Math.min(current.height, height);
+}
+
+function finishExtents(extents: Map<number, LineExtent>): Map<number, LineExtent> {
+  for (const extent of extents.values()) {
+    if (!Number.isFinite(extent.height)) extent.height = 0;
+  }
+  return extents;
+}
+
+function renderedLineExtents(root: HTMLElement, doc: DocText): Map<number, LineExtent> {
+  const extents = new Map<number, LineExtent>();
+  for (const element of docLineElements(root)) {
+    const index = elementLineIndex(element, doc);
+    if (index === null) continue;
+    for (const box of lineFragments(element)) mergeExtent(extents, index, box);
+  }
+  return finishExtents(extents);
+}
+
+function renderedLineExtent(root: HTMLElement, doc: DocText, line: number): LineExtent | null {
+  const extents = new Map<number, LineExtent>();
+  for (const element of docLineElements(root)) {
+    if (elementLineIndex(element, doc) !== line) continue;
+    for (const box of lineFragments(element)) mergeExtent(extents, line, box);
+  }
+  return finishExtents(extents).get(line) ?? null;
+}
+
+function neighborExtents(extents: Map<number, LineExtent>, line: number) {
+  let previous: LineExtent | null = null;
+  let previousIndex = -Infinity;
+  let next: LineExtent | null = null;
+  let nextIndex = Infinity;
+  for (const [index, extent] of extents) {
+    if (index < line && index > previousIndex) {
+      previous = extent;
+      previousIndex = index;
+    } else if (index > line && index < nextIndex) {
+      next = extent;
+      nextIndex = index;
+    }
+  }
+  return { previous, next };
 }
 
 export function linePositionBox(
@@ -591,31 +773,14 @@ export function linePositionBox(
   const rootStyle = getComputedStyle(root);
   let lineHeight = Number.parseFloat(rootStyle.lineHeight);
   if (!Number.isFinite(lineHeight) || lineHeight <= 0) lineHeight = 21;
-  let previous: { index: number; box: DOMRect } | null = null;
-  let next: { index: number; box: DOMRect } | null = null;
-  for (const element of docLineElements(root)) {
-    const index = elementLineIndex(element, doc);
-    if (index === null) continue;
-    const box = element.getBoundingClientRect();
-    if (index < line) {
-      if (!previous || index > previous.index) previous = { index, box };
-    } else if (index > line) {
-      if (!next || index < next.index) next = { index, box };
-    }
-  }
+  const { previous, next } = neighborExtents(renderedLineExtents(root, doc), line);
   if (previous) {
-    const box = renderedLineBox(previous.box);
-    if (box) {
-      const height = box.height > 0 ? box.height : lineHeight;
-      return { top: box.bottom, bottom: box.bottom + height, height };
-    }
+    const height = previous.height > 0 ? previous.height : lineHeight;
+    return { top: previous.bottom, bottom: previous.bottom + height, height };
   }
   if (next) {
-    const box = renderedLineBox(next.box);
-    if (box) {
-      const height = box.height > 0 ? box.height : lineHeight;
-      return { top: box.top - height, bottom: box.top, height };
-    }
+    const height = next.height > 0 ? next.height : lineHeight;
+    return { top: next.top - height, bottom: next.top, height };
   }
   return null;
 }
@@ -914,52 +1079,21 @@ function blankLineBox(root: HTMLElement, doc: DocText, lineIndex: number): Curso
   const fontSize = Number.parseFloat(rootStyle.fontSize) || 14;
   let lineHeight = Number.parseFloat(rootStyle.lineHeight);
   if (!Number.isFinite(lineHeight) || lineHeight <= 0) lineHeight = 21;
-  let previous: { index: number; box: DOMRect } | null = null;
-  let next: { index: number; box: DOMRect } | null = null;
-  for (const element of root.querySelectorAll<HTMLElement>("[data-source-line], [data-line]")) {
-    if (element.hasAttribute("data-markdown-reader") || element.hasAttribute("data-chunk"))
-      continue;
-    let index: number | null = null;
-    const sourceLine = element.dataset.sourceLine;
-    if (sourceLine !== undefined && sourceLine !== "") {
-      const value = Number(sourceLine);
-      if (Number.isInteger(value)) index = value;
-    } else {
-      const attr = element.dataset.line;
-      if (attr !== undefined && attr !== "") {
-        const value = Number(attr);
-        if (Number.isInteger(value)) index = value;
-      }
-    }
-    if (index === null) continue;
-    const box = element.getBoundingClientRect();
-    if (index < lineIndex) {
-      if (!previous || index > previous.index) previous = { index, box };
-    } else if (index > lineIndex) {
-      if (!next || index < next.index) next = { index, box };
-    }
-  }
+  const { previous, next } = neighborExtents(renderedLineExtents(root, doc), lineIndex);
   let top = 0;
   let left = 0;
-  let height = lineHeight;
-  if (
-    previous &&
-    (previous.box.height > 0 || previous.box.top !== 0 || previous.box.bottom !== 0)
-  ) {
-    top = previous.box.bottom - rootRect.top;
-    left = previous.box.left - rootRect.left;
-    if (previous.box.height > 0) height = previous.box.height;
-  } else if (next && (next.box.height > 0 || next.box.top !== 0 || next.box.bottom !== 0)) {
-    height = next.box.height > 0 ? next.box.height : lineHeight;
-    top = next.box.top - rootRect.top - height;
-    left = next.box.left - rootRect.left;
+  if (previous) {
+    top = previous.bottom - rootRect.top;
+    left = previous.left - rootRect.left;
+  } else if (next) {
+    top = next.top - rootRect.top - lineHeight;
+    left = next.left - rootRect.left;
   }
-  void doc;
   return {
     left,
     top,
     width: Math.max(1, fontSize * 0.55),
-    height,
+    height: lineHeight,
     char: " ",
     ...fontStyleOf(root, null),
   };
