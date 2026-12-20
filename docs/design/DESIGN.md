@@ -1,5 +1,5 @@
 <!-- product-mode: webapp -->
-# sukuna 設計書
+# mantra 設計書
 
 - 種別: 設計書
 
@@ -139,7 +139,7 @@ flowchart LR
 | ビルド済みサーバーの結合テスト (`scripts/test-built-server.ts`) | `vp build && vp run test:built-server` |
 | マイグレーションの生成 | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
-| 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `SUKUNA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
+| 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
 | 変異テスト (全体) | `vp run mutation` |
 | 変異テスト (ファイルを指定) | `vp run mutation --mutate <パス>[,<パス>]` |
 | 変異テスト (基準から変えた行) | `vp run mutation:changed [<基準の ref>]` (既定は `origin/main`) |
@@ -159,7 +159,7 @@ flowchart LR
 - Playwright のセットアップ: 初回だけ `vp exec playwright install chromium` を実行してブラウザを入れる。`vp run e2e` は `e2e/start-server.sh` で `vp dev` を起動し、既に動いているサーバーには相乗りしない (`reuseExistingServer: false`)。`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` には実行ごとの一時ディレクトリの下を渡し、終了時に消す。並列で流すときは `PORT=5190 vp run e2e` のようにポートをずらす
 - E2E は Playwright の project を 2 つ持つ。PC の画面は `Desktop Chrome`、スマホの画面は `iPhone 13` の端末設定 (タッチ、画面 390 × 844px) のブラウザを Chromium に差し替えて流す。スマホの spec は `e2e/phone.spec.ts` に置き、スマホの project だけが流す (`features/phone.md`「テスト方針」)
 - ポートは `--port` (開発) と環境変数 `PORT` (本番と E2E) で外から指定する。指定したポートで起動できなければ失敗させる (`--strictPort`)。並列の検証で使う基準のポートは 5180 とし、worktree ごとに 10 ずつずらして使う (5180、5190、5200)
-- データの置き場所は XDG Base Directory の決まりに従い、環境変数 `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` で決まる (`features/operations.md`「データの置き場所」)。テストと E2E は、実行ごとに作った一時ディレクトリの下を 3 つに指定する。ソケットのパスが 103 バイトを超えないよう、テストと E2E は `SUKUNA_RUNNER_SOCKET` も短いパスで指定する
+- データの置き場所は XDG Base Directory の決まりに従い、環境変数 `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` で決まる (`features/operations.md`「データの置き場所」)。テストと E2E は、実行ごとに作った一時ディレクトリの下を 3 つに指定する。ソケットのパスが 103 バイトを超えないよう、テストと E2E は `MANTRA_RUNNER_SOCKET` も短いパスで指定する
 - テストと E2E は、本物の Claude、Ollama Cloud、Codex、GitHub は呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どちらのエージェントの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
 - ユニットテスト (`CI=1 vp test --run`) は、ほかの外界 (`git`、rg、擬似端末、`ps`、シェル、実時間の待ち) も偽物に差し替える。外界の実物を使ってよい場合は 3 つに限る。E2E が通らない呼び出しの形を、アダプタのテストで 1 件ずつ確かめる場合。プロセスをまたぐ振る舞いを確かめる場合。偽物では確かめられない外界の振る舞いにアプリが頼る場合 (例: rg が .gitignore を読む) である。一時ディレクトリのファイルと本物の SQLite はそのまま使う。E2E は外界の実物を使う。外界ごとの扱いと実物で残すテストの一覧は `features/runtime.md`「外界を使うテスト」が正本である
 - 1 回のテスト (`vp test`) が使うワーカーの数の上限は、`vite.config.ts` のルートの `test.maxWorkers` で決める。値は「CPU のコア数 × 0.5 ÷ 5」の小数を切り捨てた数で、1 を下回らない (28 コアのマシンで 2)。0.5 はテストに使ってよいマシンの CPU の割合、5 は同時に流れる全体テストの本数の見込みである
@@ -175,14 +175,14 @@ flowchart LR
 | `XDG_DATA_HOME`、`XDG_STATE_HOME`、`XDG_RUNTIME_DIR` | データ・状態・実行時のディレクトリの親 |
 | `PORT` | 画面のサーバーが待ち受けるポート |
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定の置き場所 |
-| `SUKUNA_RUNNER_SOCKET` | ランナーのソケットのパス |
+| `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス |
 | `OLLAMA_API_KEY` | ランナーの Ollama Cloud 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う |
-| `SUKUNA_AGENT`、`SUKUNA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
-| `SUKUNA_GH` | `gh` を偽物に差し替える指定 |
-| `SUKUNA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) |
-| `SUKUNA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
-| `SUKUNA_LOG_LEVEL` | ログの細かさ |
-| `SUKUNA_RESTORE_DELAY_MS`、`SUKUNA_RESTORE_KILL_MS` | `vp run prod` の復元で、2 つのプロセスに終わるよう伝えるまでの待ちと、強制で止めるまでの上限。テストが短くするために使う |
+| `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
+| `MANTRA_GH` | `gh` を偽物に差し替える指定 |
+| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) |
+| `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
+| `MANTRA_LOG_LEVEL` | ログの細かさ |
+| `MANTRA_RESTORE_DELAY_MS`、`MANTRA_RESTORE_KILL_MS` | `vp run prod` の復元で、2 つのプロセスに終わるよう伝えるまでの待ちと、強制で止めるまでの上限。テストが短くするために使う |
 | `NODE_ENV` | `production` のときを本番の起動とする。本番の起動では、偽物の指定があると起動を失敗させる |
 
 - `.gitignore` に `.claude/worktrees/` を入れる
@@ -523,6 +523,29 @@ USECASES.md「挙動の方針」の写しである。機能設計書は、エッ
 
 P1 の例外が 2 つある。引用に質問か指示を書いている途中の文は、ストックに入れるまで、ブラウザのタブの中だけに持つ。短い文で、引用の位置と組で意味を持つためである。改善案のコメントと却下の理由の書きかけは、送るか閉じるまでブラウザのタブの中だけに持つ。差分とやりとりを読んで決める一時の画面で、改善案ごとの下書きを残す必要が無いためである。
 
+### アプリの名前と識別子
+
+アプリの名前は `mantra` とし、画面・ツール・設定・データの置き場所に使う名前はすべて `mantra` にそろえる。新しい版は旧い名前 (`sukuna`) を受け付けない。
+
+| 対象 | 値 |
+| --- | --- |
+| 画面の題名 (タブ・通知・HTML の題名)、`package.json` の `name` | `mantra` |
+| 会話の候補の出どころの表示と「Mantra で開く」 | `Mantra` |
+| 実装の会話の最初の指示に付ける札 | `mantra` |
+| Claude Code の MCP サーバー、アプリのツールの名前 | `mantra`、`mcp__mantra__<名前>` |
+| Codex の MCP サーバー、動的なツールの名前 | `mantra_timeline`、`mantra_import`、`mantra__<名前>` |
+| Codex の app-server に送るクライアントの名前 (`clientInfo`) | `name` は `mantra`、`title` は `Mantra` |
+| 利用者が設定する環境変数 | `MANTRA_*` (一覧は `features/operations.md`「環境変数」) |
+| API と IPC のヘッダー | `X-Mantra-*`、`If-Mantra-*`、`x-mantra-*` |
+| ブラウザに保存するキーと履歴の状態の欄 | `mantra:*`、`mantra.*`、`mantraDepth`、`mantraEntry` |
+| データ・状態・実行時のディレクトリ | `$XDG_DATA_HOME/mantra`、`$XDG_STATE_HOME/mantra`、`$XDG_RUNTIME_DIR/mantra` |
+| データベースとバックアップのファイル | `mantra.db`、`backups/mantra-<YYYY-MM-DD>.db` |
+| 新しく作る改善案のブランチ、worktree の名前として使えない名前 | `mantra/improve-<改善案の id>`、`mantra` と `sukuna` (アプリが改善案に作るブランチと、既存のブランチに重なるため) |
+| 入力欄の日本語入力の WASM の中のホーム | `/home/mantra` |
+| 教訓を拾うときに、アプリが送った発言を表す印 | `mantra_message` |
+
+- 過去の記録 (`docs/DESIGN_NOTES.md` の決定と `docs/design/FEASIBILITY.md` の検証の記録) は当時の名前のまま残す
+
 ### エラー応答
 
 - 失敗した API は、HTTP の状態コードと `{ "error": { "code": "<コード>", "message": "<開発者に見せる文>" } }` を返す。`error` には、機能が決めた `details` を足してよい。中身は各機能設計書の「API」節で決める
@@ -554,7 +577,7 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 - ハーネスの版のスキルを使わせる文は、実行ごとの追加の指示で渡す (`features/harness.md`「ハーネスの追加の指示」)
 - GitHub の issue・PR・CI・merge は、AI が会話の中で `gh` で扱う。アプリは GitHub の issue を読み書きしない
 - アプリが `gh` で読むのは、会話に結びついた PR の状態 (`features/conversation-stage.md`「PR の確認」) である
-- ハーネスのスキルは sukuna に依存しない。設計の完了を知らせる手順、計画の組み立て、工程と PR の報告はアプリが追加の指示で渡す (`features/conversation.md`「AI の実行の設定」)
+- ハーネスのスキルは mantra に依存しない。設計の完了を知らせる手順、計画の組み立て、工程と PR の報告はアプリが追加の指示で渡す (`features/conversation.md`「AI の実行の設定」)
 - worktree を消す前の merge 済みの PR の確かめでは、`gh` を呼ばない。保存済みの `conversation_pull_requests` の `state` と `head_commit` を使う (`features/worktree-terminal.md`「消す」)
 - 開発者が始めた会話の AI は、工程を `report_conversation_stage` で、作った PR を `report_pull_request` で知らせる。アプリはこの知らせを表示と記録だけに使い、AI を始めることも止めることもしない
 - アプリは issue の読み書き、依存関係の管理、ラベルによる自動起動、設計書の自動反映、PR の自動 merge を行わない。設計から実装へ渡すときも、設計の AI が完了を確かめる。
@@ -636,7 +659,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 
 - 動かす場所: Mac Studio。`vp run prod` が、画面のサーバーとランナーを子プロセスとして起動する。OS のサービスには登録しないので、Mac の再起動のあとは開発者が起動し直す (UC-015 C)
 - 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
-- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/sukuna`) に SQLite のファイル、会話の画像 (貼り付けた画像とツールの結果の画像)、VAPID の鍵、バックアップを置く。状態のディレクトリ (既定は `~/.local/state/sukuna`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
+- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイル、会話の画像 (貼り付けた画像とツールの結果の画像)、VAPID の鍵、バックアップを置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写す。会話の画像は含めない。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
@@ -696,10 +719,10 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Codex の `codex exec` (と、それを包む `@openai/codex-sdk`) は承認の要求をすぐに断り、番の途中に入力を足す口も無い。Codex の会話は `codex app-server` で動かす (PoC `codex-app-server`)
 - Codex の app-server は、Git リポジトリで書き込みのできるスレッドを始めると、信頼設定を `~/.codex/config.toml` に書き足す。永続化を避けるには、スレッドの `config` に `projects` から `trust_level: "trusted"` までを入れ子にして渡す。起動引数 (`-c`) と、ドットで連結した JSON のキーでは永続化を防げない (PoC `codex-app-server`)
 - `ps` のコマンド行では、引数の区切りと値の空白を区別できない。ランナーは macOS で `KERN_PROCARGS2`、Linux で `/proc/<pid>/cmdline` を読み、記録した PID の引数を確認してから停止する
-- Codex の app-server は、名前が `mcp__` で始まる動的なツールの登録を断る。ランナーは動的なツールに `sukuna__<name>` の名前を使う (`features/agent.md`「アプリのツール」)
+- Codex の app-server は、名前が `mcp__` で始まる動的なツールの登録を断る。ランナーは動的なツールに `mantra__<name>` の名前を使う (`features/agent.md`「アプリのツール」)
 - Codex の動的なツールには、Zod の入力側の JSON Schema を渡す。変換を含むスキーマは、出力側の JSON Schema を生成できない
 - Codex の動的なツールはスレッドの作成時に登録し、分岐と再開で引き継ぐ。既存のスレッドを再開するときに動的なツールは追加できない
-- ランナーは Codex で会話の実行を開くたびに、計画と履歴のツール、および通常の会話で設計の完了を知らせるツールを MCP サーバー `sukuna_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `sukuna_import` に登録する (`features/agent.md`「アプリのツール」)
+- ランナーは Codex で会話の実行を開くたびに、計画と履歴のツール、および通常の会話で設計の完了を知らせるツールを MCP サーバー `mantra_timeline` に登録する。アプリの更新前に作ったスレッドでも、再開するとこれらのツールを使える。CLI の履歴から分岐したスレッドでは、ほかのアプリのツールを `mantra_import` に登録する (`features/agent.md`「アプリのツール」)
 - Codex app-server 0.172.0 は、保存したスレッドを読み直すときに、`thread/resume` の応答より先にスレッドの知らせを配信できる。ランナーは子の起動を知らせた親の ID と、子の ID を保持する。応答で会話のスレッドと一致した親の子を、端末の停止対象に加える ([Codex の実装](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L4593-L4612))。
 - Codex のサブエージェントのスレッドの知らせが、会話の app-server の接続に届くかは分からない。サブエージェントの表示と停止は、会話のスレッドの item だけから作り、届いたときだけ番の ID を使う (`features/agent.md`「Codex の出力の写し方」)。サブエージェントのスレッドのトークン数の知らせも、届いたときだけ数える。届かなければ数えず、利用量の画面に Codex のサブエージェントの行が出ない
 - Codex app-server 0.177.1 では、親の `thread/turns/list` に子の起動を示す `collabAgentToolCall` が残らないことがある。起動の確認には `subAgentActivity` の子の ID を使い、`thread/read` で役割と応答を確かめる (PoC `codex-harness-runtime-dir`)

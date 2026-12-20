@@ -683,7 +683,7 @@ const HANDOFF = {
     ["ai", "AI", "設計書を反映し、実装を新しい会話に依頼しました。"],
   ],
   start: [
-    ["ai", "sukuna", "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build\n追加の指示　期限を過ぎた場合もテストしてください。"],
+    ["ai", "mantra", "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build\n追加の指示　期限を過ぎた場合もテストしてください。"],
     ["ai", "AI", "設計書を確認しました。予約開始の 24 時間前と、期限を過ぎた場合のテストを書きます。"],
   ],
 };
@@ -696,7 +696,7 @@ const handoffLabel = (part) => (part === "design" ? "実装の会話へ　" : "�
 const handoffTurns = (part) => part === "design" ? HANDOFF.turns : HANDOFF.start;
 const handoffPC = (part) => {
   const lines = mk(handoffTurns(part).flatMap(([kind, speaker, text]) =>
-    [[kind, speaker], ...text.split("\n").map((line) => ["text", line])]));
+    [[kind, speaker, speaker === "mantra" ? { change: "mantra:実装の会話の札" } : null], ...text.split("\n").map((line) => ["text", line])]));
   lines.splice(part === "design" ? lines.length : lines.length - 2, 0,
     { k: "related", t: handoffLabel(part), go: handoffView(handoffOther(part)) });
   if (part === "implementation") lines.push({ k:"working", t:handoffWorking });
@@ -907,7 +907,7 @@ const IMPROVEMENTS = [
     evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "  12 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [{ author: "ai", time: "今日 05:02", changedDiff: true, body: "既定ブランチの変更と在庫の索引の行がぶつかったので、自動で直しました。ぶつかった箇所を含めて、もう一度提案しなおしています。" }] },
-  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "skanehira/sukuna", branch: "main", state: "open", ago: "昨日 04:00",
+  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "skanehira/mantra", branch: "main", state: "open", ago: "昨日 04:00",
     body: "直近の 2 件の却下は、既存の規則に似た文を足す案だった。基準に「既存の規則と重なる案は、文を足さずに既存の規則を直す案にする」を 1 行足す。",
     lessons: [],
     judgments: [
@@ -3563,13 +3563,13 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
                 const key = row.go ? convKey(row.go.project, row.go.conv) : row.project;
                 const activity = row.go && LIST.find((item) => goKey(item.go) === key);
                 const status = closed.includes(key) ? "閉じた" : activity?.sect || "指示待ち";
-                const meta = row.source ? [row.source, row.elapsed] : ["Sukuna", status, activity?.ago || "3日前"];
+                const meta = row.source ? [row.source, row.elapsed] : ["Mantra", status, activity?.ago || "3日前"];
                 return (
                   <div key={key} id={`resume-candidate-${index}`} role="option" aria-selected={index === picked}
                     onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!pending) project ? setState({ ...state, picked: index }) : choose(row); }}
                     className={`cursor-pointer rounded-md px-2.5 py-1.5 text-[13px] ${index === picked ? "bg-sel" : "hover:bg-raised"}`}>
                     <p className="break-words font-medium">{row.title}</p>
-                    {row.go && <p className="text-[12px] text-muted">{meta.join(" · ")}</p>}
+                    {row.go && <p className="text-[12px] text-muted" data-sketch-change={meta[0] === "Mantra" ? "mantra:Mantra の出どころ" : undefined}>{meta.join(" · ")}</p>}
                   </div>
                 );
               })}
@@ -3579,7 +3579,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
           {project && <div className="flex min-h-0 min-w-0 flex-col">
             <div className="flex min-h-12 items-center gap-2 border-b border-line px-3 py-2 text-[13px]">
               <span className="text-muted">プレビュー</span>
-              {selected && <><span className="min-w-0 flex-1 truncate font-bold">{selected.title}</span>{pending ? <span role="status" className="text-[12px] text-muted">引き継ぎ中</span> : <button className="app-btn shrink-0" onClick={() => choose(selected)}>{selected.source ? "Sukuna で開く" : "開く"}</button>}</>}
+              {selected && <><span className="min-w-0 flex-1 truncate font-bold">{selected.title}</span>{pending ? <span role="status" className="text-[12px] text-muted">引き継ぎ中</span> : <button className="app-btn shrink-0" data-sketch-change={selected.source ? "mantra:Mantra で開く" : undefined} onClick={() => choose(selected)}>{selected.source ? "Mantra で開く" : "開く"}</button>}</>}
             </div>
             {selected && <div ref={preview} onMouseDown={(event) => event.preventDefault()} className="flex min-h-0 flex-1 flex-col">
               <Buffer key={selectedKey} side="main" lines={linesOf(selected.go, {}).filter(({ k }) => !["action", "choice", "sep"].includes(k))} />
@@ -5070,7 +5070,7 @@ function PC() {
     <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || switchFinder || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker || switchFinder ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
       <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(sideFile && v.s === "conv" ? ["minmax(0,1fr)"] : []), ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
-        {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="sukuna">
+        {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="mantra">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
           <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle}}
             act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
@@ -5772,7 +5772,7 @@ function Phone() {
             {handoffTurns(s.x.handoff).map(([kind, speaker, text], n) =>
               <React.Fragment key={n}>
                 <div className={kind === "you" ? "flex flex-col items-end" : "border-l-2 border-line pl-3"}>
-                  <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
+                  <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"} data-sketch-change={speaker === "mantra" ? "mantra:スマホの実装の会話の札" : undefined}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
                   <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] rounded-lg bg-sel px-3 py-2" : "")}>{text}</p>
                 </div>
                 {n === (s.x.handoff === "design" ? HANDOFF.turns.length - 1 : 0) &&

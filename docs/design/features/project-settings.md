@@ -392,7 +392,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 - 全体の設定が変わり、保存したモデルの接続先と今の接続先が違う間は、保存したモデルを候補や現在値として表示しない。実際に使うモデルを表示し、元の組に戻るまで個別の指定を残す。開発者がモデルを選び直せば、その指定を置き換える
 - `stopTargetCount` は「解除」で止める会話の数である。登録先は `GET /api/workspaces` の `projectIds` で照合する
 - `settingsRevision` はプロジェクトごとに 0 から始まる。設定の変更、解除、再登録と同じトランザクションで 1 増やす
-- 解除したプロジェクトは 404 `not_found` を返す。解除した時点の `settingsRevision` は応答ヘッダー `x-sukuna-project-settings-revision` に入れる
+- 解除したプロジェクトは 404 `not_found` を返す。解除した時点の `settingsRevision` は応答ヘッダー `x-mantra-project-settings-revision` に入れる
 
 ### PATCH `/api/projects/:id`
 

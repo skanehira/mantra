@@ -1,4 +1,4 @@
-# sukuna のアーキテクチャ
+# mantra のアーキテクチャ
 
 - 種別: アーキテクチャ説明書
 - 読み手: このリポジトリのコードを初めて読む開発者とエージェント。どの処理がどのプロセスのどのファイルにあり、操作と AI の出力がどこを通るかを知るために読む
@@ -7,7 +7,7 @@
 
 ## 全体の構成
 
-sukuna は、ブラウザで動く SPA、画面のサーバー、ランナーの 3 つでできている。画面のサーバーとランナーは別のプロセスで、同じ SQLite のファイルを読み書きする。プロセスを分けた理由と、外部の仕組みとのつながりは DESIGN.md「アーキテクチャと技術選定 > 全体構成」にある。
+mantra は、ブラウザで動く SPA、画面のサーバー、ランナーの 3 つでできている。画面のサーバーとランナーは別のプロセスで、同じ SQLite のファイルを読み書きする。プロセスを分けた理由と、外部の仕組みとのつながりは DESIGN.md「アーキテクチャと技術選定 > 全体構成」にある。
 
 各プロセスの中の主な部品は次のとおりである。
 
@@ -203,9 +203,9 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 | `usecase/run-options.ts` | 会話を開くときの作業ディレクトリ、最初の指示、アプリのツールを、ほかのコンテキストが登録する口 |
 | `usecase/app-tool-registry.ts` | アプリのツールを、会話の種類 (開発者が始めた会話、スレッド) ごとに登録する |
 
-偽物を使うのは、環境変数 `SUKUNA_AGENT=fake` を渡したときである。`gh` も同じ形で、`SUKUNA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
+偽物を使うのは、環境変数 `MANTRA_AGENT=fake` を渡したときである。`gh` も同じ形で、`MANTRA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
 
-アプリのツールは、会話ごとに `sukuna` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__sukuna__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
+アプリのツールは、会話ごとに `mantra` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__mantra__<ツールの名前>` に見える。ツールの口は `modules/conversation/adapter/app-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
 
 ### PR の確認
 
@@ -283,7 +283,7 @@ sequenceDiagram
   participant P as PR の確認
   participant D as SQLite
   participant G as GitHub
-  A->>C: mcp__sukuna__report_pull_request (PR の URL)
+  A->>C: mcp__mantra__report_pull_request (PR の URL)
   C->>D: conversation_pull_requests に 1 行足す
   C->>P: その PR を確かめる
   P->>G: gh pr view
