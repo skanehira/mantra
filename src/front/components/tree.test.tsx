@@ -674,40 +674,230 @@ it("初回取得に失敗しても検索欄へ移り、閉じると虫眼鏡に�
   act(() => tree.stop());
 });
 
-function measureTitle(clip: HTMLElement, size: { height?: number; width?: number }) {
+function measureClip(
+  clip: HTMLElement,
+  width: number | (() => number),
+  box: { button?: (() => DOMRect) | DOMRect } = {},
+) {
   const button = clip.closest("button")!;
   const list = button.closest("[data-tree-list]")!;
   list.getBoundingClientRect = () => new DOMRect(0, 0, 220, 500);
-  button.getBoundingClientRect = () => new DOMRect(0, 60, 200, 55);
+  const buttonBox = box.button;
+  button.getBoundingClientRect =
+    typeof buttonBox === "function" ? buttonBox : () => buttonBox ?? new DOMRect(0, 60, 200, 55);
   Object.defineProperties(clip, {
-    clientHeight: { value: 40 },
-    scrollHeight: { value: size.height ?? 40 },
-    clientWidth: { value: 160 },
-    scrollWidth: { value: size.width ?? 160 },
+    clientWidth: { value: 160, configurable: true },
+    scrollWidth: {
+      configurable: true,
+      get: () => (typeof width === "function" ? width() : width),
+    },
   });
   return button;
 }
 
-it("ツリーを操作していない間も、要対応で2行を超える題名と配下で幅を超える題名だけをマウスで全文表示する", async () => {
+it("幅を超える題名だけをマウスで全文表示し、高さだけで切れた題名は表示しない", async () => {
   const tree = urgentTree();
   await expandProject();
   const [urgent, child] = screen.getAllByText("壁打ち");
-  const short = measureTitle(screen.getByText("調査"), {});
-  for (const button of [
-    measureTitle(urgent, { height: 60 }),
-    measureTitle(child, { width: 180 }),
-  ]) {
-    fireEvent.mouseOver(button);
-    expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
-    fireEvent.mouseLeave(button);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  }
+  let urgentWidth = 160;
+  const urgentButton = measureClip(urgent, () => urgentWidth);
+  Object.defineProperties(urgent, {
+    clientHeight: { value: 40, configurable: true },
+    scrollHeight: { value: 80, configurable: true },
+  });
+  fireEvent.mouseOver(urgentButton);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.mouseLeave(urgentButton);
+  urgentWidth = 200;
+  fireEvent.mouseOver(urgentButton);
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  fireEvent.mouseLeave(urgentButton);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  const childButton = measureClip(child, 180);
+  fireEvent.mouseOver(childButton);
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  fireEvent.mouseLeave(childButton);
+  const short = measureClip(screen.getByText("調査"), 160);
   fireEvent.mouseOver(short);
   expect(screen.queryByRole("tooltip")).toBeNull();
   act(() => short.focus());
   fireEvent.mouseLeave(short);
   expect(screen.queryByRole("tooltip")).toBeNull();
   act(() => tree.stop());
+});
+
+it.each([
+  {
+    case: "題名と所属名の両方が切れているときは題名の下に所属名を出す",
+    titleWidth: 200,
+    projectWidth: 180,
+    main: "壁打ち",
+    sub: "shop-api",
+  },
+  {
+    case: "題名が収まり所属名だけが切れているときは所属名だけを 13px の ink で出す",
+    titleWidth: 160,
+    projectWidth: 180,
+    main: "shop-api",
+    sub: null,
+  },
+])("要対応の全文のカードは$case", async ({ titleWidth, projectWidth, main, sub }) => {
+  const tree = urgentTree();
+  const urgentTitle = await screen.findByText("壁打ち");
+  const urgentButton = measureClip(urgentTitle, titleWidth);
+  const projectClip = [...urgentButton.querySelectorAll<HTMLElement>("[data-clip]")].find(
+    (clip) => clip !== urgentTitle,
+  )!;
+  measureClip(projectClip, projectWidth);
+  act(() => urgentButton.focus());
+  const body = screen.getByRole("tooltip").firstElementChild!;
+  expect(body.textContent).toBe(main + (sub ?? ""));
+  if (sub) {
+    const subElement = body.querySelector("span")!;
+    expect(subElement.textContent).toBe(sub);
+    expect(
+      ["block", "mt-1", "text-[12px]", "leading-[17px]", "text-muted"].filter((name) =>
+        subElement.classList.contains(name),
+      ),
+    ).toEqual(["block", "mt-1", "text-[12px]", "leading-[17px]", "text-muted"]);
+  } else {
+    expect(body.querySelector("span")).toBeNull();
+  }
+  act(() => tree.stop());
+});
+
+it("要対応の所属名を全文で出すときも、検索で一致した文字に印を付ける", async () => {
+  const tree = urgentTree();
+  await screen.findByText("壁打ち");
+  fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "題名・プロジェクト名" }), {
+    target: { value: "shop" },
+  });
+  const [urgentTitle] = screen.getAllByText("壁打ち");
+  const urgentButton = measureClip(urgentTitle, 200);
+  const projectClip = [...urgentButton.querySelectorAll<HTMLElement>("[data-clip]")].find(
+    (clip) => clip !== urgentTitle,
+  )!;
+  measureClip(projectClip, 180);
+  act(() => urgentButton.focus());
+  const sub = screen.getByRole("tooltip").firstElementChild!.querySelector("span")!;
+  expect(sub.querySelector("mark")?.textContent).toBe("shop");
+  act(() => tree.stop());
+});
+
+it("全文のカードはツリーの右端から 12px 空け、ボタンの中央の高さに合わせ、三角の中心をボタンの中央に置く", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+  vi.stubGlobal("innerWidth", 1440);
+  vi.stubGlobal("innerHeight", 900);
+  try {
+    const tree = urgentTree();
+    const urgentTitle = await screen.findByText("壁打ち");
+    const button = measureClip(urgentTitle, 200);
+    button.closest("section")!.getBoundingClientRect = () => new DOMRect(0, 0, 240, 800);
+    act(() => button.focus());
+    const tooltip = screen.getByRole("tooltip");
+    expect({
+      left: tooltip.style.left,
+      top: tooltip.style.top,
+      maxWidth: tooltip.style.maxWidth,
+      arrow: tooltip.querySelector<HTMLElement>("[data-tree-tip-arrow]")!.style.top,
+    }).toEqual({ left: "252px", top: "57.5px", maxWidth: "288px", arrow: "22px" });
+    act(() => tree.stop());
+  } finally {
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("フォーカスとマウスが別の項目にあるときはマウスを乗せた項目の全文を優先する", async () => {
+  const tree = urgentTree();
+  await expandProject();
+  const [urgentTitle] = screen.getAllByText("壁打ち");
+  const urgentButton = measureClip(urgentTitle, 200);
+  const investigateButton = measureClip(screen.getByText("調査"), 200);
+  const projectHeader = screen.getAllByText("shop-api")[1].closest("button")!;
+  act(() => urgentButton.focus());
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  fireEvent.mouseOver(investigateButton);
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("調査");
+  fireEvent.mouseLeave(investigateButton);
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  fireEvent.mouseOver(projectHeader);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => tree.stop());
+});
+
+it("マウスを乗せた項目が並び替わっても、同じ位置に来た別の項目の全文は出さない", async () => {
+  let data = urgentData();
+  const tree = urgentTree(undefined, { load: async () => data });
+  await expandProject();
+  const [, projectC] = screen.getAllByText("壁打ち");
+  const cButton = measureClip(projectC, 200);
+  measureClip(screen.getByText("調査"), 200);
+  fireEvent.mouseOver(cButton);
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  data = {
+    ...data,
+    projects: [
+      {
+        ...data.projects[0],
+        conversations: [...data.projects[0].conversations].reverse(),
+      },
+    ],
+  };
+  await act(() => tree.store.reload());
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  act(() => tree.stop());
+});
+
+it("行の文字が変わって切れなくなると全文の表示を消す", async () => {
+  let data = urgentData();
+  const tree = urgentTree(undefined, { load: async () => data });
+  const urgentTitle = await screen.findByText("壁打ち");
+  let width = 200;
+  const button = measureClip(urgentTitle, () => width);
+  act(() => button.focus());
+  expect(screen.getByRole("tooltip").textContent?.trim()).toBe("壁打ち");
+  width = 160;
+  data = {
+    ...data,
+    urgent: [{ ...data.urgent[0], title: "会話: 短い" }],
+  };
+  await act(() => tree.store.reload());
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => tree.stop());
+});
+
+it("ウィンドウの幅が変わって切れなくなると全文を消し、スクロールすると行と一緒に動き、窓の外へ出たら消す", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+  try {
+    const tree = urgentTree();
+    const urgentTitle = await screen.findByText("壁打ち");
+    let width = 200;
+    let top = 60;
+    const button = measureClip(urgentTitle, () => width, {
+      button: () => new DOMRect(0, top, 200, 55),
+    });
+    const list = button.closest("[data-tree-list]")!;
+    act(() => button.focus());
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.style.top).toBe("57.5px");
+    width = 160;
+    fireEvent(window, new Event("resize"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    width = 200;
+    fireEvent(window, new Event("resize"));
+    expect(screen.getByRole("tooltip").style.top).toBe("57.5px");
+    top = 160;
+    fireEvent.scroll(list);
+    expect(screen.getByRole("tooltip").style.top).toBe("157.5px");
+    top = 600;
+    fireEvent.scroll(list);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => tree.stop());
+  } finally {
+    height.mockRestore();
+  }
 });
 
 it("ターミナル名は、通常表示と省略された全文の同じところを強調する", async () => {
@@ -721,7 +911,7 @@ it("ターミナル名は、通常表示と省略された全文の同じとこ�
   const marks = Array.from(document.querySelectorAll<HTMLElement>("button mark"));
   expect(marks.map((m) => m.textContent)).toEqual(["2"]);
   for (const mark of marks) {
-    const button = measureTitle(mark.closest<HTMLElement>("[data-clip]")!, { width: 200 });
+    const button = measureClip(mark.closest<HTMLElement>("[data-clip]")!, 200);
     act(() => button.focus());
     expect(screen.getByRole("tooltip").querySelector("mark")?.textContent).toBe("2");
   }
