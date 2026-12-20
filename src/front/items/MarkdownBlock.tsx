@@ -18,6 +18,8 @@ import {
   type ImageBase,
 } from "../lib/files/markdown-images";
 import { inCell, isCellBreak } from "../lib/files/markdown-ranges";
+import { bulletLabel, orderedLabel } from "../lib/files/markdown-blocks";
+import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
 import { markdown } from "../lib/files/markdown-syntax";
 import {
   diagramsInSource,
@@ -38,6 +40,7 @@ const HIDDEN = new Set([
   "CodeMark",
   "CodeInfo",
   "ListMark",
+  "TaskMarker",
   "QuoteMark",
   "LinkMark",
   "LinkTitle",
@@ -49,6 +52,38 @@ const HIDDEN = new Set([
 
 const LINK_PARENTS = new Set(["Link", "Image"]);
 const WEB = /^https?:\/\//i;
+const HeadingContext = createContext(false);
+const LegacyInlineContext = createContext(false);
+
+function InlineCode({
+  node,
+  source,
+  query,
+}: {
+  node: SyntaxNode;
+  source: string;
+  query: string | null;
+}) {
+  const heading = useContext(HeadingContext);
+  const legacy = useContext(LegacyInlineContext);
+  if (legacy)
+    return (
+      <code className="rounded bg-raised px-1 font-mono text-[12px]">
+        {children(node, source, query)}
+      </code>
+    );
+  return (
+    <code
+      className={
+        heading
+          ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"
+          : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]"
+      }
+    >
+      {children(node, source, query)}
+    </code>
+  );
+}
 
 export type MarkdownImages = {
   base: ImageBase | null;
@@ -192,12 +227,12 @@ function InlineImage({
 }
 
 const HEADING_CLASS = [
-  "text-[15px] font-bold",
-  "text-[15px] font-bold",
-  "text-[14px] font-bold",
-  "text-[14px] font-bold",
-  "text-[13px] font-bold",
-  "text-[13px] font-bold",
+  "text-[2em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
+  "text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
+  "text-[1.25em] leading-[1.25] font-bold",
+  "text-[1em] leading-[1.25] font-bold",
+  "text-[0.875em] leading-[1.25] font-bold",
+  "text-[0.85em] leading-[1.25] font-bold text-muted",
 ];
 
 function MermaidFigure({ from, code }: { from: number; code: ReactNode }) {
@@ -282,29 +317,76 @@ function codeText(node: SyntaxNode, source: string): string {
   return node
     .getChildren("CodeText")
     .map((text) => source.slice(text.from, text.to))
-    .join("\n");
+    .join("");
 }
 
-function tableCells(
-  row: SyntaxNode,
-  source: string,
-  head: boolean,
-  query: string | null,
-): ReactNode {
-  const Cell = head ? "th" : "td";
-  return row.getChildren("TableCell").map((cell) => (
-    <Cell key={cell.from} className="border border-line px-2 py-0.5 text-left align-top">
-      {children(cell, source, query)}
-    </Cell>
-  ));
+function listDepth(node: SyntaxNode): number {
+  let depth = 0;
+  for (let parent = node.parent; parent !== null; parent = parent.parent)
+    if (parent.name === "BulletList" || parent.name === "OrderedList") depth += 1;
+  return depth;
 }
 
 function listStart(list: SyntaxNode, source: string): number {
   const mark = list.getChild("ListItem")?.getChild("ListMark");
-  return mark ? Number.parseInt(source.slice(mark.from, mark.to), 10) : 1;
+  const parsed = mark ? Number.parseInt(source.slice(mark.from, mark.to), 10) : 1;
+  return Number.isFinite(parsed) ? parsed : 1;
 }
 
-function element(node: SyntaxNode, source: string, query: string | null): ReactNode {
+function taskMarker(item: SyntaxNode, source: string): string | null {
+  const marker = item.getChild("Task")?.getChild("TaskMarker");
+  if (!marker) return null;
+  return /x/i.test(source.slice(marker.from, marker.to)) ? "☑" : "☐";
+}
+
+const LIST_ITEM_CLASS =
+  "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.35em] before:content-[attr(data-marker)]";
+
+function TableRowCells({
+  row,
+  head,
+  columns,
+  align,
+  source,
+  query,
+}: {
+  row: SyntaxNode | null;
+  head: boolean;
+  columns: number;
+  align: Align[];
+  source: string;
+  query: string | null;
+}) {
+  const cells = new Map<number, SyntaxNode>();
+  if (row) for (const cell of rowCells(row)) cells.set(cell.column, cell.node);
+  const Tag = head ? "th" : "td";
+  return (
+    <>
+      {Array.from({ length: columns }, (_, column) => {
+        const cell = cells.get(column);
+        const side = align[column];
+        return (
+          <Tag
+            key={column}
+            className={`border border-line px-[13px] py-[6px] align-middle tabular-nums ${
+              head ? "font-bold text-center" : "text-left"
+            }`}
+            style={side === undefined ? undefined : { textAlign: side }}
+          >
+            {cell ? children(cell, source, query) : null}
+          </Tag>
+        );
+      })}
+    </>
+  );
+}
+
+function element(
+  node: SyntaxNode,
+  source: string,
+  query: string | null,
+  marker?: string,
+): ReactNode {
   const key = `${node.name}:${node.from}`;
   const name = node.name;
   if (HIDDEN.has(name)) return null;
@@ -313,9 +395,9 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
     const level = Number(heading[1]);
     const Tag = `h${level}` as "h1";
     return (
-      <Tag key={key} className={`${HEADING_CLASS[level - 1]} pt-1`}>
-        {trimmedChildren(node, source, query)}
-      </Tag>
+      <HeadingContext key={key} value={true}>
+        <Tag className={HEADING_CLASS[level - 1]}>{trimmedChildren(node, source, query)}</Tag>
+      </HeadingContext>
     );
   }
   switch (name) {
@@ -339,11 +421,7 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
     case "Strikethrough":
       return <del key={key}>{children(node, source, query)}</del>;
     case "InlineCode":
-      return (
-        <code key={key} className="rounded bg-raised px-1 font-mono text-[12px]">
-          {children(node, source, query)}
-        </code>
-      );
+      return <InlineCode key={key} node={node} source={source} query={query} />;
     case "FencedCode":
     case "CodeBlock": {
       const info = node.getChild("CodeInfo");
@@ -351,7 +429,7 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
       const code = (
         <pre
           key={key}
-          className="overflow-x-auto rounded bg-raised px-2 py-1 font-mono text-[12px]"
+          className="overflow-x-auto rounded-[6px] bg-ground p-[16px] font-mono text-[0.85em] leading-[1.45]"
         >
           <code>{highlighted(codeText(node, source), query)}</code>
         </pre>
@@ -361,27 +439,42 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
       return code;
     }
     case "BulletList":
+    case "OrderedList": {
+      const depth = listDepth(node);
+      const ordered = name === "OrderedList";
+      const start = ordered ? listStart(node, source) : 1;
+      const ListTag = ordered ? "ol" : "ul";
       return (
-        <ul key={key} className="list-disc pl-5">
-          {node.getChildren("ListItem").map((item) => element(item, source, query))}
-        </ul>
+        <ListTag
+          key={key}
+          start={ordered ? start : undefined}
+          className="m-0 list-none p-0 [&>li+li]:mt-[0.25em]"
+        >
+          {node.getChildren("ListItem").map((item, index) => {
+            const task = taskMarker(item, source);
+            const itemMarker =
+              task ?? (ordered ? orderedLabel(depth, start + index) : bulletLabel(depth));
+            return element(item, source, query, itemMarker);
+          })}
+        </ListTag>
       );
-    case "OrderedList":
-      return (
-        <ol key={key} className="list-decimal pl-5" start={listStart(node, source)}>
-          {node.getChildren("ListItem").map((item) => element(item, source, query))}
-        </ol>
-      );
+    }
     case "ListItem":
-      return <li key={key}>{trimmedChildren(node, source, query)}</li>;
+      return (
+        <li key={key} data-marker={marker} className={LIST_ITEM_CLASS}>
+          {trimmedChildren(node, source, query)}
+        </li>
+      );
+    case "Task":
+      return <Fragment key={key}>{trimmedChildren(node, source, query)}</Fragment>;
     case "Blockquote":
       return (
-        <blockquote key={key} className="border-l-2 border-line pl-3 text-muted">
+        <blockquote key={key} className="border-l-[0.25em] border-line pl-[1em] text-muted">
           {trimmedChildren(node, source, query)}
         </blockquote>
       );
     case "HorizontalRule":
-      return <hr key={key} className="my-2 border-line" />;
+      return <hr key={key} className="my-2 border-t-[0.25em] border-line" />;
     case "Link":
       return (
         <span key={key} className="text-accent underline">
@@ -398,16 +491,51 @@ function element(node: SyntaxNode, source: string, query: string | null): ReactN
       return source.slice(node.from + 1, node.to);
     case "Table": {
       const head = node.getChild("TableHeader");
+      const delimiter = node.getChild("TableDelimiter");
+      const align = delimiter ? aligns(source.slice(delimiter.from, delimiter.to)) : [];
+      const rows = node.getChildren("TableRow");
+      const cellColumns = (row: SyntaxNode) =>
+        rowCells(row).reduce((max, cell) => Math.max(max, cell.column + 1), 0);
+      const columns = Math.max(
+        align.length,
+        head ? cellColumns(head) : 0,
+        ...rows.map(cellColumns),
+      );
       return (
-        <table key={key} className="my-1 border-collapse text-[13px]">
+        <table key={key} className="my-1 max-w-full border-collapse">
           {head ? (
             <thead>
-              <tr>{tableCells(head, source, true, query)}</tr>
+              <tr>
+                <TableRowCells
+                  row={head}
+                  head
+                  columns={columns}
+                  align={align}
+                  source={source}
+                  query={query}
+                />
+              </tr>
             </thead>
           ) : null}
           <tbody>
-            {node.getChildren("TableRow").map((row) => (
-              <tr key={row.from}>{tableCells(row, source, false, query)}</tr>
+            {rows.map((row, index) => (
+              <tr
+                key={row.from}
+                style={
+                  index % 2 === 1
+                    ? { backgroundColor: "color-mix(in srgb, var(--color-ink) 3.5%, transparent)" }
+                    : undefined
+                }
+              >
+                <TableRowCells
+                  row={row}
+                  head={false}
+                  columns={columns}
+                  align={align}
+                  source={source}
+                  query={query}
+                />
+              </tr>
             ))}
           </tbody>
         </table>
@@ -506,7 +634,13 @@ const inlineMarkdown = markdown.configure({
 export function MarkdownInline({ source }: { source: string }) {
   const text = source.replace(/\r\n?|\n/g, " ");
   const line = inlineMarkdown.parse(text).topNode.firstChild;
-  return <span>{line ? children(line, text, null) : text}</span>;
+  return (
+    <span>
+      <LegacyInlineContext value={true}>
+        {line ? children(line, text, null) : text}
+      </LegacyInlineContext>
+    </span>
+  );
 }
 
 export function MarkdownBlock({
