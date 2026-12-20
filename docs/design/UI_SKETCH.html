@@ -534,7 +534,7 @@ const USER_MD = mk([
   ["text", "テストを流して、結果を報告します。"],
 ]);
 
-/* 送った指示の引用の囲み (stock-thread.md「送った指示の引用の囲み」)。見出しの行と引用の各行を行として描き、j / k で動け、Enter で元の箇所へ移る */
+/* 送った指示の引用の囲み (stock-thread.md「送った指示の引用の囲み」)。ファイルとターミナルの引用は位置の行を見出しにし、会話の引用は見出しの行を出さない。j / k で動け、Enter で元の箇所へ移る */
 const Q_AI = [
   ["ai", "AI"],
   ["text", "P012 の改善内容", { bold: [0, 11] }],
@@ -550,27 +550,43 @@ const Q_CONV_BODY = [
 ];
 const Q_FILE_BODY = [{ t: "await reserve(tx, id);", code: true }, { t: "await tx.order.update(id, { status: \"confirmed\" });", code: true }];
 const Q_LONG = ["移行の手順", "1. 古い表を読み取り専用にする", "2. 新しい表を作る", "3. 夜間の処理を止める", "4. 行を写す", "5. 件数を比べる", "6. 索引を作る", "7. 読み先を切り替える", "8. 夜間の処理を戻す", "9. 古い表を消す", "10. 監視の値を見直す", "11. 手順書を直す", "12. 関係者に知らせる"];
-const qcard = (src, body, o = {}) => [
-  ["text", src + (o.stale ? "  箇所が古くなっています" : ""), { qc: true, qhead: true, qsrcLen: src.length, mono: o.mono, stale: o.stale, qjump: o.qjump, ...(o.change ? { change: o.change } : {}) }],
-  ...body.map((x, n) => ["text", x.t, { qc: true, qjump: o.qjump, ...(x.code ? { qcodeLine: true } : {}), ...(x.b ? { bold: [0, x.t.length] } : {}), ...(o.fold && n >= o.fold ? { qhidden: true } : {}) }]),
-  ...(o.fold && body.length > o.fold ? [["text", `… 残り ${body.length - o.fold} 行 (Enter か zo で開く)`, { qc: true, qmore: true }]] : []),
-];
+/* 送った指示の引用の囲み。会話の引用 (noHead) は見出しの行を出さず、会話以外の引用は位置の行を見出しにする。
+   会話の引用では「元の箇所へ」を、畳んでいるときは「… 残り n 行」の行の右、畳んでいないときは最後の引用の行の右に置く */
+const qcard = (src, body, o = {}) => {
+  const folded = o.fold !== undefined && body.length > o.fold;
+  const lastShown = folded ? o.fold - 1 : body.length - 1;
+  const lines = [];
+  if (!o.noHead)
+    lines.push(["text", src + (o.stale ? "  箇所が古くなっています" : ""), { qc: true, qhead: true, qsrcLen: src.length, mono: o.mono, stale: o.stale, qjump: o.qjump, ...(o.change ? { change: o.change } : {}) }]);
+  body.forEach((x, n) => lines.push(["text", x.t, {
+    qc: true, qjump: o.qjump,
+    qfirst: !!o.noHead && n === 0,
+    qbtn: !!o.noHead && !folded && n === lastShown,
+    ...(o.noHead && n === 0 && o.change ? { change: o.change } : {}),
+    ...(x.code ? { qcodeLine: true } : {}),
+    ...(x.b ? { bold: [0, x.t.length] } : {}),
+    ...(folded && n >= o.fold ? { qhidden: true } : {}),
+  }]));
+  if (folded)
+    lines.push(["text", `… 残り ${body.length - o.fold} 行 (Enter か zo で開く)`, { qc: true, qmore: true, qbtn: !!o.noHead, qjump: o.qjump }]);
+  return lines;
+};
 const qjLines = (lines, all) => lines.filter((l) => (all ? !l.qmore : !l.qhidden));
 const Q_FILE = { file: "src/order/confirm.ts", line: 5 };
 const QUOTE_DEMO = {
   card: mk([...Q_AI, ["you", "あなた"],
-    ...qcard("AI の発言から", Q_CONV_BODY, { qjump: { from: 1, to: 5 }, change: "quote:出どころの見出しと元の箇所へ" }),
+    ...qcard("", Q_CONV_BODY, { noHead: true, fold: 2, qjump: { from: 1, to: 5 }, change: "quote:薄いグレーの囲みと元の箇所へ" }),
     ["text", ""], ["text", "これは対応なしでよい"], ["text", ""],
     ...qcard("src/order/confirm.ts 5〜6 行目", Q_FILE_BODY, { mono: true, qjump: Q_FILE, change: "quote:位置の行を見出しに" }),
     ["text", ""], ["text", "期限は設定値から読むようにして"]]),
   /* 長い引用の畳みと古いファイルの引用。元の AI の発言は画面の外 (上) にある想定で、見本では省く */
   long: mk([["you", "あなた"],
-    ...qcard("AI の発言から", Q_LONG.map((t, n) => ({ t, b: n === 0 })), { fold: 8, qjump: { note: "元の AI の発言へ移ります (この見本では発言を省いています)" }, change: "quote:長い引用を畳む" }),
+    ...qcard("", Q_LONG.map((t, n) => ({ t, b: n === 0 })), { noHead: true, fold: 2, qjump: { note: "元の AI の発言へ移ります (この見本では発言を省いています)" }, change: "quote:先頭 2 行で畳む" }),
     ["text", ""], ["text", "夜間の処理は止めずに進めたい"], ["text", ""],
     ...qcard("src/order/confirm.ts 5〜6 行目", Q_FILE_BODY, { mono: true, stale: true, qjump: Q_FILE, change: "quote:古い箇所" }),
     ["text", ""], ["text", "期限は設定値から読むようにして"]]),
   jump: mk([...Q_AI.map((l, n) => (n >= 1 && n <= 5 ? [l[0], l[1], { ...(l[2] || {}), qhit: true, ...(n === 1 ? { change: "quote:移った先の範囲" } : {}) }] : l)), ["you", "あなた"],
-    ...qcard("AI の発言から", Q_CONV_BODY, { qjump: { from: 1, to: 5 } }),
+    ...qcard("", Q_CONV_BODY, { noHead: true, fold: 2, qjump: { from: 1, to: 5 } }),
     ["text", ""], ["text", "これは対応なしでよい"], ["text", ""],
     ...qcard("src/order/confirm.ts 5〜6 行目", Q_FILE_BODY, { mono: true, qjump: Q_FILE }),
     ["text", ""], ["text", "期限は設定値から読むようにして"]]),
@@ -2397,7 +2413,7 @@ function decorate(lines, doc, demo) {
       if (end > nameEnd) b.add(nameEnd, end, Decoration.replace({}));
       return;
     }
-    const qcCls = l.qc ? " app-qline" + (l.qhead ? " app-qline-a app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
+    const qcCls = l.qc ? " app-qline" + ((l.qfirst || l.qhead) ? " app-qline-a" : "") + (l.qhead ? " app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qbtn ? " app-qline-act" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
     b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
     if (l.spans) for (const [from, to, style] of l.spans) b.add(line.from + from, line.from + to, Decoration.mark({ attributes: { style } }));
     if (l.k === "related") b.add(line.from, line.to, Decoration.mark({ class: "text-accent underline underline-offset-4 cursor-pointer" }));
@@ -2405,6 +2421,7 @@ function decorate(lines, doc, demo) {
     if (l.qhead && l.mono) b.add(line.from, line.from + l.qsrcLen, Decoration.mark({ class: "font-mono" }));
     if (l.qhead && l.stale) b.add(line.from + l.qsrcLen, line.to, Decoration.mark({ class: "app-qcard-stale" }));
     if (l.qhead && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 1 }));
+    if (l.qbtn && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 2 }));
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
     if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
     if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
@@ -2449,17 +2466,25 @@ const THEME = (side) => EditorView.theme({
   ".cm-line.app-you": { backgroundColor: "var(--raised)", boxShadow: "inset 3px 0 0 var(--accent)", marginRight: "16px" },
   ".cm-line.app-ai": { boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
   ".cm-line.app-you.app-md-code": { backgroundColor: "var(--ground)" },
-  /* 送った指示の引用の囲み。帯の中に surface の地、line の枠、角 6px を描き、カーソルの行は sel の地にする */
-  ".cm-line.app-qline": { "--qfill": "var(--surface)", paddingLeft: "24px !important", paddingRight: "24px", position: "relative", isolation: "isolate" },
+  /* 送った指示の引用の囲み。帯の中に ground の地と角 6px を描き、引用の本文の左に 2px の線を引く。本文は 13px の muted。カーソルの行は sel の地にする */
+  ".cm-line.app-qline": { "--qfill": "var(--ground)", paddingLeft: "24px !important", paddingRight: "24px", position: "relative", isolation: "isolate" },
   ".cm-line.app-qline::before": { content: '""', position: "absolute", inset: "0 12px", zIndex: "-1", pointerEvents: "none",
-    borderLeft: "1px solid var(--line)", borderRight: "1px solid var(--line)", backgroundColor: "var(--qfill)" },
+    backgroundColor: "var(--qfill)" },
   ".cm-line.app-qline.app-qline-a": { paddingTop: "5px" },
-  ".cm-line.app-qline.app-qline-a::before": { top: "4px", borderTop: "1px solid var(--line)", borderTopLeftRadius: "6px", borderTopRightRadius: "6px" },
+  ".cm-line.app-qline.app-qline-a::before": { top: "4px", borderTopLeftRadius: "6px", borderTopRightRadius: "6px" },
   ".cm-line.app-qline.app-qline-z": { paddingBottom: "5px" },
-  ".cm-line.app-qline.app-qline-z::before": { bottom: "4px", borderBottom: "1px solid var(--line)", borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px" },
+  ".cm-line.app-qline.app-qline-z::before": { bottom: "4px", borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px" },
+  /* 引用の本文と、その下に続く行 (「… 残り n 行」「元の箇所へ」) の左に引く線。見出しの行には引かない */
+  ".cm-line.app-qline:not(.app-qline-head)::after": { content: '""', position: "absolute", left: "14px", top: "0", bottom: "0", width: "2px", backgroundColor: "var(--line)", pointerEvents: "none" },
+  ".cm-line.app-qline.app-qline-a:not(.app-qline-head)::after": { top: "8px" },
+  ".cm-line.app-qline.app-qline-z::after": { bottom: "4px" },
   ".cm-line.app-qline-head": { fontSize: "12px", color: "var(--muted)", position: "relative" },
   ".cm-line.app-qline-more": { fontSize: "12px", color: "var(--muted)" },
-  ".app-qcard-btn": { position: "absolute", right: "20px", top: "7px", cursor: "pointer", fontSize: "12px", lineHeight: "16px", color: "var(--accent)", fontWeight: "700", border: "1px solid var(--accent)", borderRadius: "4px", padding: "0 6px", backgroundColor: "var(--surface)" },
+  ".cm-line.app-qline:not(.app-qline-head):not(.app-qline-more)": { fontSize: "13px", lineHeight: "22px", color: "var(--muted)" },
+  ".cm-line.app-qline.app-qline-act": { paddingRight: "112px" },
+  ".app-qcard-btn": { position: "absolute", right: "20px", top: "2px", cursor: "pointer", fontSize: "12px", lineHeight: "16px", color: "var(--accent)", fontWeight: "700", border: "1px solid var(--accent)", borderRadius: "4px", padding: "0 6px", backgroundColor: "var(--surface)" },
+  ".cm-line.app-qline-head .app-qcard-btn": { top: "7px" },
+  ".cm-line.app-qline-more .app-qcard-btn": { top: "3px" },
   ".app-qcard-stale": { color: "var(--wait)", whiteSpace: "pre" },
   ".cm-line.app-qhit": { backgroundColor: "var(--sel)" },
   ".cm-line.app-qflash:not(.app-qline)": { backgroundColor: "var(--sel) !important" },
@@ -5300,6 +5325,7 @@ function PDiagram({ steps, onOpen }) {
 const P_AI = [
   ["p1", "在庫の引き当ては、予約の作成と同じトランザクションで行います。在庫が足りないときは、予約を作らずにエラーを返します。"],
   ["p2", "引き当ての期限は 30 分とし、過ぎたら自動で戻します。"],
+  ["p3", "期限を過ぎた引き当ては、1 分ごとの定期処理で戻します。"],
 ];
 const P_TABLE = {
   head: ["状態", "中身", "誰が変えるか"],
@@ -5679,9 +5705,17 @@ function Phone() {
         <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
           <div className="text-[12px] text-muted text-right mb-1"><span className="font-bold text-accent">あなた</span> · 8分前</div>
           {userMd === "quote" ? <div className="ml-auto w-[85%] break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">
-              <div data-sketch-change="quote:吹き出しの囲み" className="my-1 rounded-md border border-line bg-surface">
-                <div className="flex items-center justify-between gap-2 border-b border-line pl-3 text-[12px] text-muted"><span>AI の発言から</span><button className="h-11 px-3 font-bold text-accent" onClick={() => { const e = document.querySelector('[data-quote="' + P_AI[0][0] + '"]'); e?.scrollIntoView({ block: "center" }); e?.classList.add("bg-sel"); setTimeout(() => e?.classList.remove("bg-sel"), 1500); }}>元の箇所へ</button></div>
-                <p className="px-3 py-1.5 text-[14px]">{P_AI[0][1]}</p>
+              <div data-sketch-change="quote:薄いグレーの囲みと元の箇所へ" className="my-1 select-none rounded-md bg-ground px-2.5 py-2">
+                <div className="border-l-2 border-line pl-2">
+                  <div className="text-[13px] leading-relaxed text-muted">
+                    <p>{P_AI[0][1]}</p>
+                    <p>{P_AI[1][1]}</p>
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <button className="min-h-11 flex-1 text-left text-[12px] text-muted">… 残り 1 行 <span className="whitespace-nowrap">(押すと開く)</span></button>
+                    <button className="h-11 shrink-0 px-3 text-[12px] font-bold whitespace-nowrap text-accent" onClick={() => { const e = document.querySelector('[data-quote="' + P_AI[0][0] + '"]'); e?.scrollIntoView({ block: "center" }); e?.classList.add("bg-sel"); setTimeout(() => e?.classList.remove("bg-sel"), 1500); }}>元の箇所へ</button>
+                  </div>
+                </div>
               </div>
               <p>これは対応なしでよい</p>
             </div>

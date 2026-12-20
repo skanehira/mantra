@@ -121,7 +121,7 @@ type LineInfo = {
   ansi?: { from: number; to: number; style: string }[]; // 出力の行の色と装飾の範囲。位置は text の UTF-16 コード単位の開始と終了 (`features/background-commands.md`)
   progress?: number[]; // separator の行に引く進み具合の帯。完了・作業中・判断待ち・残りの割合 (0〜1) の順 (タイムライン)
   editLabel?: string; // この行で Enter か i を押すと、この名前の入力欄を開く
-  quoteCard?: QuoteCardPart; // 会話の送った指示の引用の囲みの行だけ。見出し・中・最後のどれか、古い引用か、移る先の引用 (`features/stock-thread.md`「送った指示の引用の囲み」)
+  quoteCard?: QuoteCardPart; // 会話の送った指示の引用の囲みの行だけ。見出し (ファイルとターミナルの位置の行だけ)・引用・最後のどれか、古い引用か、移る先の引用 (`features/stock-thread.md`「送った指示の引用の囲み」)
 };
 type FieldDef = {
   name: string; // 欄の名前 (例: "name")。保存の処理を引く鍵
@@ -139,8 +139,8 @@ type FieldDef = {
 };
 type QuoteCardPart = {
   itemId: string; // 送ったストックの件の id。zo と zc で開け閉めする囲みと、ジャンプの履歴で戻す行を見分ける
-  part: "head" | "body" | "more"; // 見出しの行、引用の行、「… 残り n 行」の行
-  last: boolean; // 囲みの最後の行 (下の枠と角を付ける)
+  part: "head" | "body" | "more"; // 見出しの行 (ファイルとターミナルの位置の行だけ。会話の引用では見出しの行を出さない)、引用の行、「… 残り n 行」の行
+  last: boolean; // 囲みの最後の行 (下の角を付ける。会話の引用では「元の箇所へ」のボタンを置く行)
   stale: boolean; // 古いファイルの引用。見出しに「箇所が古くなっています」を出す
   quote: Quote; // 移る先の引用 (`features/stock-thread.md`「引用の持ち方」)。ターミナルの引用ではボタンを出さない
 };
