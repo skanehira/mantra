@@ -6005,7 +6005,7 @@ const SCREENS = [
   ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
-  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図、左の表、選んだ行の内訳・時間の長い呼び出し・時間の長いタスク。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
+  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長い呼び出し・時間の長いタスク。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
@@ -6555,19 +6555,19 @@ const STATS_CALLS = {
 };
 const STATS_DEMO = {
   cats: [
-    { t: "レビュー", n: 58, q: [9, 18, 31, 62], prev: [14, 25, 40, 70], pn: 52, sum: "21時間10分", med: "18分", max: "2時間40分", p: [14, 9, 62, 8, 7, 0] },
-    { t: "実装", n: 61, q: [7, 14, 26, 55], prev: [8, 14, 25, 49], pn: 57, sum: "19時間02分", med: "14分", max: "1時間55分", p: [22, 12, 58, 3, 5, 0] },
-    { t: "その他", n: 34, q: [6, 13, 22, 40], prev: [5, 9, 20, 38], pn: 30, sum: "9時間48分", med: "13分", max: "52分", p: [6, 71, 0, 0, 21, 2] },
-    { t: "開発者とのやりとり", n: 22, q: [8, 17, 30, 58], prev: null, pn: 2, sum: "8時間31分", med: "17分", max: "1時間12分", p: [8, 2, 0, 88, 0, 2] },
-    { t: "設計", n: 47, q: [4, 8, 14, 25], prev: [4, 9, 15, 27], pn: 44, sum: "7時間15分", med: "8分", max: "41分", p: [61, 27, 9, 3, 0, 0] },
-    { t: "テスト", n: 39, q: [2, 5, 9, 18], prev: [3, 6, 12, 24], pn: 35, sum: "4時間02分", med: "5分", max: "33分", p: [18, 80, 0, 0, 2, 0] },
-    { t: "調べる", n: 66, q: [1, 3, 6, 11], prev: [1, 3, 5, 12], pn: 70, sum: "3時間40分", med: "3分", max: "22分", p: [52, 38, 10, 0, 0, 0] },
-    { t: "分類待ち", n: 12, q: [2, 3, 6, 9], prev: null, pn: 0, sum: "52分", med: "3分", max: "11分", p: [40, 45, 15, 0, 0, 0], pending: true },
+    { t: "レビュー", n: 58, q: [9, 18, 31, 62], prev: [14, 25, 40, 70], pn: 52, sum: "21時間10分", tok: "798.9M", med: "18分", max: "2時間40分", p: [14, 9, 62, 8, 7, 0] },
+    { t: "実装", n: 61, q: [7, 14, 26, 55], prev: [8, 14, 25, 49], pn: 57, sum: "19時間02分", tok: "539.4M", med: "14分", max: "1時間55分", p: [22, 12, 58, 3, 5, 0] },
+    { t: "その他", n: 34, q: [6, 13, 22, 40], prev: [5, 9, 20, 38], pn: 30, sum: "9時間48分", tok: "196.1M", med: "13分", max: "52分", p: [6, 71, 0, 0, 21, 2] },
+    { t: "開発者とのやりとり", n: 22, q: [8, 17, 30, 58], prev: null, pn: 2, sum: "8時間31分", tok: "889.1M", med: "17分", max: "1時間12分", p: [8, 2, 0, 88, 0, 2] },
+    { t: "設計", n: 47, q: [4, 8, 14, 25], prev: [4, 9, 15, 27], pn: 44, sum: "7時間15分", tok: "384.2M", med: "8分", max: "41分", p: [61, 27, 9, 3, 0, 0] },
+    { t: "テスト", n: 39, q: [2, 5, 9, 18], prev: [3, 6, 12, 24], pn: 35, sum: "4時間02分", tok: "10.6M", med: "5分", max: "33分", p: [18, 80, 0, 0, 2, 0] },
+    { t: "調べる", n: 66, q: [1, 3, 6, 11], prev: [1, 3, 5, 12], pn: 70, sum: "3時間40分", tok: "12.0M", med: "3分", max: "22分", p: [52, 38, 10, 0, 0, 0] },
+    { t: "分類待ち", n: 12, q: [2, 3, 6, 9], prev: null, pn: 0, sum: "52分", tok: "3.4M", med: "3分", max: "11分", p: [40, 45, 15, 0, 0, 0], pending: true },
   ],
   tasks: [
-    ["review-impl でレビューと修正", "#412 一覧の幅を変えられるようにする", "2時間40分", [10, 6, 70, 0, 14, 0]],
-    ["レビューと修正", "#398 ストックの並べ替え", "1時間47分", [12, 10, 61, 17, 0, 0]],
-    ["別のコンテキストで検査", "通知の設計の相談", "1時間05分", [18, 4, 40, 38, 0, 0]],
+    ["review-impl でレビューと修正", "#412 一覧の幅を変えられるようにする", "2時間40分", "300.3M", [10, 6, 70, 0, 14, 0]],
+    ["レビューと修正", "#398 ストックの並べ替え", "1時間47分", "181.6M", [12, 10, 61, 17, 0, 0]],
+    ["別のコンテキストで検査", "通知の設計の相談", "1時間05分", "72.4M", [18, 4, 40, 38, 0, 0]],
   ],
 };
 const STATS_WORK_PARTS = [
@@ -6576,16 +6576,16 @@ const STATS_WORK_PARTS = [
 ];
 const STATS_AGENT_DEMO = {
   cats: [
-    { t: "review-impl", n: 71, q: [5, 9, 15, 28], prev: [8, 16, 22, 35], pn: 64, sum: "12時間05分", med: "9分", max: "41分", p: [34, 66] },
-    { t: "dev-impl-implementer", n: 38, q: [8, 14, 25, 48], prev: [8, 13, 24, 50], pn: 33, sum: "10時間22分", med: "14分", max: "1時間10分", p: [41, 59] },
-    { t: "general-purpose", n: 26, q: [3, 5, 9, 15], prev: [2, 4, 6, 12], pn: 20, sum: "2時間31分", med: "5分", max: "19分", p: [55, 45] },
-    { t: "Explore", n: 19, q: [1, 2, 3, 5], prev: [1, 2, 3, 6], pn: 8, sum: "48分", med: "2分", max: "7分", p: [62, 38] },
+    { t: "review-impl", n: 71, q: [5, 9, 15, 28], prev: [8, 16, 22, 35], pn: 64, sum: "12時間05分", tok: "587.8M", med: "9分", max: "41分", p: [34, 66] },
+    { t: "dev-impl-implementer", n: 38, q: [8, 14, 25, 48], prev: [8, 13, 24, 50], pn: 33, sum: "10時間22分", tok: "967.6M", med: "14分", max: "1時間10分", p: [41, 59] },
+    { t: "general-purpose", n: 26, q: [3, 5, 9, 15], prev: [2, 4, 6, 12], pn: 20, sum: "2時間31分", tok: "542.3M", med: "5分", max: "19分", p: [55, 45] },
+    { t: "Explore", n: 19, q: [1, 2, 3, 5], prev: [1, 2, 3, 6], pn: 8, sum: "48分", tok: "120.4M", med: "2分", max: "7分", p: [62, 38] },
   ],
   mins: [725, 622, 151, 48],
   tasks: [
-    ["#412 の差分をレビューする", "#412 一覧の幅を変えられるようにする", "41分", [30, 70]],
-    ["#398 の修正の差分を確認する", "#398 ストックの並べ替え", "33分", [28, 72]],
-    ["#405 の差分をレビューする", "#405 通知の並び順", "29分", [44, 56]],
+    ["#412 の差分をレビューする", "#412 一覧の幅を変えられるようにする", "41分", "62.3M", [30, 70]],
+    ["#398 の修正の差分を確認する", "#398 ストックの並べ替え", "33分", "48.1M", [28, 72]],
+    ["#405 の差分をレビューする", "#405 通知の並び順", "29分", "41.7M", [44, 56]],
   ],
 };
 function StatsBand({ p }) {
@@ -6604,12 +6604,12 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
   const topI = (p) => p.indexOf(Math.max(...p));
   const pick = (t, v) => <label className="inline-flex items-center gap-2"><span className="text-muted">{t}</span><span className="inline-block rounded-md border border-line bg-surface px-2">{v} ▾</span></label>;
   const swatch = (c) => <span className="inline-block h-2.5 w-2.5 rounded-[2px] flex-none" style={{ background: c }} />;
-  const catCols = { gridTemplateColumns: "minmax(7.5rem,1fr) 2.5rem 5.5rem 5.5rem 5.5rem minmax(6rem,8rem)" };
+  const catCols = { gridTemplateColumns: "minmax(6rem,1fr) 2rem 4.75rem 3.75rem 6.5rem 6.5rem minmax(3.5rem,4.5rem)" };
   const fmtM = (m) => m >= 60 ? `${Math.floor(m / 60)}時間${String(m % 60).padStart(2, "0")}分` : `${m}分`;
   const diff = (now, before, ok) => { if (!ok || before == null) return null; const d = now - before; if (!d) return null; return <span className={(d < 0 ? "text-done" : "text-wait") + " text-[12px]"}> {d < 0 ? "↓" : "↑"}{fmtM(Math.abs(d))}</span>; };
   const Dist = ({ c }) => { const max = Math.max(c.q[3], c.prev && c.pn >= 3 ? c.prev[3] : 0) / 0.9; const x = (v) => (v / max * 100) + "%"; const bar = (q, light) => <span className="relative block" style={{ height: light ? 5 : 8 }}><span className="absolute top-1/2 h-px bg-line" style={{ left: 0, width: x(q[3]) }} /><span className="absolute inset-y-0 rounded-[2px]" style={{ left: x(q[0]), width: `calc(${x(q[2])} - ${x(q[0])})`, background: light ? "color-mix(in srgb, var(--muted) 35%, transparent)" : "var(--accent)" }} /><span className="absolute -inset-y-[2px] w-[2px]" style={{ left: x(q[1]), background: light ? "var(--muted)" : "var(--ink)" }} /><span className="absolute -inset-y-[2px] w-px" style={{ left: x(q[3]), background: light ? "var(--muted)" : "var(--ink)" }} /></span>; return <span className="flex flex-col gap-[3px] w-full">{bar(c.q, false)}{c.prev && c.pn >= 3 ? bar(c.prev, true) : <span style={{ height: 5 }} />}</span>; };
   const callCols = { gridTemplateColumns: "minmax(0,1fr) 5rem" };
-  const taskCols = { gridTemplateColumns: "minmax(0,1fr) 6.5rem 3.5rem" };
+  const taskCols = { gridTemplateColumns: "minmax(0,1fr) 5.5rem 4.5rem 3.5rem" };
   const cat = d.cats[0];
   const partTimes = agents ? ["4時間07分", "7時間58分"] : ["2時間58分", "1時間54分", "13時間07分", "1時間42分", "1時間29分", "0秒"];
   const head = (t, sub) => <h2 className="px-5 pb-2 text-[14px] font-bold">{t}{sub ? <span className="ml-2 text-[12px] font-normal text-muted">{sub}</span> : null}</h2>;
@@ -6623,7 +6623,7 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
       : state === "error" ? <div className="rounded-lg border border-line bg-surface p-6"><b className="text-wait">統計を読み込めませんでした。</b> <span className="text-muted">r で読み直します。</span></div>
       : empty ? <div className="rounded-lg border border-line bg-surface p-6 text-muted">直近 7 日に完了したタスクはありません。期間を広げると、前のタスクも数えます。</div> : <>
       <section className="rounded-lg border border-line bg-surface px-5 pt-4 pb-5 mb-4">
-        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">74時間20分</span>かかりました</>}</p>
+        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">74時間20分</span>かかりました</>}<span data-sketch-change="stats:トークンの合計" className="ml-3 text-[13px] font-normal text-muted tabular-nums">トークン {agents ? "2.2B" : "2.8B"}</span></p>
         <p className="text-muted">{agents ? "前の 7 日より 1時間05分長い。中の記録が無いサブエージェント 6 回は数えていません。" : "前の 7 日より 7時間30分短い。時間が分からない 63 件は数えていません。"}</p>
         <div className="mt-4 flex gap-[3px] items-end" style={{ height: 172 }} aria-label="分類ごとの時間と内訳。幅が時間、色が内訳">
           {d.cats.map((c, i) => {
@@ -6648,11 +6648,11 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
       <section className="rounded-lg border border-line bg-surface grid" style={{ gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr)" }}>
         <div className="py-4 border-r border-line">
           {head(agents ? "サブエージェントの種類ごと" : "分類ごと", "合計の長い順。j / k で選ぶ、l で右へ")}
-          <div className="grid items-center gap-x-3 px-5 min-h-[26px] text-muted text-[12px] border-b border-line" style={catCols}><span>{agents ? "種類" : "分類"}</span><span className={num}>{agents ? "回数" : "件数"}</span><span className={num}>合計</span><span className={num}>p50</span><span className={num}>p90</span><span>分布</span></div>
+          <div className="grid items-center gap-x-2 px-5 min-h-[26px] text-muted text-[12px] border-b border-line" style={catCols}><span>{agents ? "種類" : "分類"}</span><span className={num}>{agents ? "回数" : "件数"}</span><span className={num}>合計</span><span data-sketch-change="stats:トークンの列" className={num}>トークン</span><span className={num}>p50</span><span className={num}>p90</span><span>分布</span></div>
           {d.cats.map((c, i) => (
-            <div key={c.t} className={"grid items-center gap-x-3 px-5 min-h-[34px] " + (i === 0 ? "bg-sel" : "") + (c.pending ? " text-muted" : "")} style={{ ...catCols, boxShadow: i === 0 ? "inset 3px 0 0 var(--accent)" : undefined }}>
+            <div key={c.t} className={"grid items-center gap-x-2 px-5 min-h-[34px] " + (i === 0 ? "bg-sel" : "") + (c.pending ? " text-muted" : "")} style={{ ...catCols, boxShadow: i === 0 ? "inset 3px 0 0 var(--accent)" : undefined }}>
               <span className="min-w-0"><span className="block truncate" title={c.t}>{c.t}</span>{c.pending ? <span className="block text-[11px] leading-4">AI が分類しています</span> : null}</span>
-              <span className={num}>{c.n}</span><span className={num}>{c.sum}</span>
+              <span className={num}>{c.n}</span><span className={num}>{c.sum}</span><span data-sketch-change="stats:行のトークン" className={num}>{c.tok}</span>
               <span className={num + " whitespace-nowrap"}>{fmtM(c.q[1])}{diff(c.q[1], c.prev?.[1], c.pn >= 3)}</span>
               <span className={num + " whitespace-nowrap"}>{fmtM(c.q[3])}{diff(c.q[3], c.prev?.[3], c.pn >= 10 && c.n >= 10)}</span>
               <Dist c={c} />
@@ -6661,7 +6661,7 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
           <p className="px-5 pt-2 text-[12px] text-muted leading-5">↓ ↑ は前の 7 日との差。分布は、濃い部分が p25〜p75、縦線が p50、右端の線が p90。下の薄い棒が前の 7 日</p>
         </div>
         <div className="py-4">
-          {head(agents ? `「${cat.t}」の中` : `「${cat.t}」の内訳`, `${cat.n} ${agents ? "回" : "件"}、合計 ${cat.sum}、最長 ${cat.max}`)}
+          {head(agents ? `「${cat.t}」の中` : `「${cat.t}」の内訳`, <>{cat.n} {agents ? "回" : "件"}、合計 {cat.sum}、最長 {cat.max}<span data-sketch-change="stats:選択した行のトークン">、トークン {cat.tok}</span></>)}
           <div className="px-5"><span className="flex h-3 w-full overflow-hidden rounded-[3px]">{PARTS.map((x, i) => cat.p[i] ? <span key={x.k} style={{ width: cat.p[i] + "%", background: x.c }} /> : null)}</span></div>
           <div className="px-5 pt-2 grid gap-x-8 gap-y-0.5 text-[12px]" style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))", columnGap: "1.25rem" }}>
             {PARTS.map((x, i) => <span key={x.k} className={"inline-flex items-center gap-1.5 " + (cat.p[i] ? "" : "text-muted")}>{swatch(x.c)}<span className="whitespace-nowrap">{x.t}</span><b className="ml-auto tabular-nums font-normal whitespace-nowrap">{partTimes[i]}<span className="inline-block w-10 text-right text-muted">{cat.p[i]}%</span></b></span>)}
@@ -6670,8 +6670,8 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
           <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={callCols}><span>呼び出しと会話</span><span className={num}>時間</span></div>
           {(agents ? STATS_CALLS.agents : STATS_CALLS.tasks).map((c, i) => <div key={i} className="grid items-center gap-x-3 px-5 py-1" style={callCols}><span className="min-w-0"><span className="flex items-baseline gap-2 min-w-0"><span className="flex-none rounded bg-raised px-1.5 text-[11px] text-muted">{c[0]}</span><code className="truncate text-[12px]" style={{ fontFamily: '"JetBrains Mono",monospace' }}>{c[1]}</code></span><span className="block truncate text-[12px] text-muted">{c[3]}{c[4] ? <span className="ml-2 text-doing">{c[4]}</span> : null}</span></span><span className={num}>{c[2]}</span></div>)}
           <h3 className="px-5 pt-4 pb-1 font-bold">{agents ? "時間の長い回" : "時間の長いタスク"}</h3>
-          <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={taskCols}><span>{agents ? "頼んだ作業と会話" : "タスクと会話"}</span><span className={num}>時間</span><span className={num}>完了</span></div>
-          {d.tasks.map((t, i) => <div key={t[0]} className="grid items-center gap-x-3 px-5 py-1" style={taskCols}><span className="min-w-0"><span className="block truncate">{t[0]}</span><span className="flex items-center gap-1.5 text-[12px] text-muted min-w-0"><span className="truncate">{t[1]}</span>{swatch(PARTS[topI(t[3])].c)}<span className="whitespace-nowrap">{PARTS[topI(t[3])].t} {t[3][topI(t[3])]}%</span></span></span><span className={num}>{t[2]}</span><span className={num + " text-muted text-[12px]"}>{["12/14", "12/13", "12/11"][i]}</span></div>)}
+          <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={taskCols}><span>{agents ? "頼んだ作業と会話" : "タスクと会話"}</span><span className={num}>時間</span><span data-sketch-change="stats:タスクのトークン" className={num}>トークン</span><span className={num}>完了</span></div>
+          {d.tasks.map((t, i) => <div key={t[0]} className="grid items-center gap-x-3 px-5 py-1" style={taskCols}><span className="min-w-0"><span className="block truncate">{t[0]}</span><span className="flex items-center gap-1.5 text-[12px] text-muted min-w-0"><span className="truncate">{t[1]}</span>{swatch(PARTS[topI(t[4])].c)}<span className="whitespace-nowrap">{PARTS[topI(t[4])].t} {t[4][topI(t[4])]}%</span></span></span><span className={num}>{t[2]}</span><span className={num}>{t[3]}</span><span className={num + " text-muted text-[12px]"}>{["12/14", "12/13", "12/11"][i]}</span></div>)}
           <p className="px-5 pt-2 text-[12px] text-muted">{agents ? "Enter で、その呼び出しか、そのサブエージェントの作業を開く。h で左へ" : "Enter で、その呼び出しかタスクの箇所から会話を開く。h で左へ"}</p>
         </div>
       </section>

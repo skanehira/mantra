@@ -18,7 +18,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 - 会話の AI が知らせた工程と、会話が作った GitHub の PR の状態から、会話の工程を決めてボードのカラムに出す (UC-011、`features/conversation-stage.md`)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)
 - 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する (UC-017、`features/lessons.md`、`features/improvements.md`)
-- 過去の会話の計画を集計し、どの手順に何で時間がかかったかを PC の統計の画面で見せる (UC-018、`features/stats.md`)
+- 過去の会話の計画を集計し、どの手順に何で時間がかかり、どれだけトークンを使ったかを PC の統計の画面で見せる (UC-018、`features/stats.md`)
 - スマホの画面で、自分待ちの会話を見つけ、返事・停止・会話の開始をする (UC-016、`features/phone.md`)。全体とプロジェクトの設定・利用量・作業の統計・ターミナル・worktree・サブエージェントの表示は PC だけで行う (BR-080)
 
 初期版でやらないこと:
@@ -483,7 +483,7 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | PUT | `/api/settings/harness` | ハーネスのリポジトリを設定する | `features/harness.md` |
 | POST | `/api/settings/harness/refresh` | 設定済みのハーネスを手動で取得し、結果を返す | `features/harness.md` |
 | PUT | `/api/settings/agent` | 全体のエージェント、接続先、モデルをまとめて保存する | `features/project-settings.md` |
-| GET | `/api/stats` | 期間に完了したタスクかサブエージェントの回を、分類か種類ごとに時間と内訳で集計する | `features/stats.md` |
+| GET | `/api/stats` | 期間に完了したタスクかサブエージェントの回を、分類か種類ごとに時間とトークン、時間の内訳で集計する | `features/stats.md` |
 | GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
 | GET | `/api/improvements` | 反映していない改善案と変更の単位、前回の反映 | `features/improvements.md` |
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・変更の単位・差分・コメント | `features/improvements.md` |
