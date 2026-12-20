@@ -10,6 +10,20 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
+  it("一覧のセクションに入らない完了や設計完了の会話は候補に出ない", async () => {
+    f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
+    f.conversation("design-done", {
+      stage: "design_completed",
+      stageChangedAt: 30,
+      runState: "idle",
+    });
+    f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
+    f.conversation("working", { stage: "implement", stageChangedAt: 30, runState: "working" });
+    const body = await read();
+    expect(ids(body.conversations).sort()).toEqual(["done-working", "working"]);
+    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(2);
+  });
+
   it("（US-090）閉じた会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {
     f.db.insert(workspaces).values({ id: "w3", name: "空", createdAt: 2 }).run();
     f.db

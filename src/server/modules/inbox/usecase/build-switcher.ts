@@ -1,6 +1,6 @@
 import type { InboxCard, SwitcherResponse } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, SwitcherSources } from "../domain/ports";
-import { projectCards } from "./build-inbox";
+import { projectCards, sectionedConversations } from "./build-inbox";
 
 type Counts = SwitcherResponse["projects"][number]["counts"];
 const counted = ["decision", "instruction", "working"] as const;
@@ -26,21 +26,20 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
     sources.workspaces.flatMap((space) => space.projectIds.map((id) => [id, space.id] as const)),
   );
   const boards = snapshot.projects.map((project) => {
-    const cards = projectCards(project, deps).map(({ card }) => card);
+    const placed = projectCards(project, deps);
+    const cards = placed.map(({ card }) => card);
     const byKey = new Map(cards.map((card) => [card.key, card]));
-    const conversations = project.conversations
-      .filter((c) => c.kind === "chat" && c.closedAt === null)
-      .map((c) => {
-        const detail = sources.conversations.get(c.id);
-        return {
-          id: c.id,
-          projectId: project.id,
-          title: c.title ?? "",
-          ...cardFields(byKey.get(`conversation:${c.id}`)),
-          worktreeName: detail?.worktreeName ?? null,
-          agent: detail?.agent ?? "claude",
-        };
-      });
+    const conversations = sectionedConversations(project, placed).map((c) => {
+      const detail = sources.conversations.get(c.id);
+      return {
+        id: c.id,
+        projectId: project.id,
+        title: c.title ?? "",
+        ...cardFields(byKey.get(`conversation:${c.id}`)),
+        worktreeName: detail?.worktreeName ?? null,
+        agent: detail?.agent ?? "claude",
+      };
+    });
     return { project, counts: countSigns(cards), conversations };
   });
   const countsOf = new Map(boards.map(({ project, counts }) => [project.id, counts]));

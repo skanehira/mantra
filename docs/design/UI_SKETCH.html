@@ -4414,7 +4414,7 @@ function PC() {
   if (input && input.key === key && input.line !== undefined && !input.id) for (let n = input.line; n <= input.line2; n++) marks[n] = "›";
   const stockAt = (n) => stockHere.find((s) => s.key === key && n >= s.line && n <= s.line2);
   /* ツリーにもボードと同じ状態を出す。「一覧」の下に要対応のセクションを置き、判断待ちと指示待ちの会話をそこにも並べる。
-     要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて全件を残し、会話は始めた順のまま動かさない。
+     要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて残し、一覧のセクションに入らない完了や設計完了の会話は出さない (見本では完了のカラムの会話を外す)。会話は始めた順のまま動かさない。
      会話の行は印の桁に状態の記号を置き、プロジェクトの見出しには判断待ち・指示待ち・作業中の件数を出す。主のウィンドウで開いている行は、印の桁ではなく行の地と太字で示す */
   const isNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
   const stateOf = {}; PROJECTS.forEach((p) => boardLines(seen, hidden, waiting, p.id, []).forEach((c) => { if (c.k === "card") stateOf[goKey(c.go)] = c; }));
@@ -4424,11 +4424,12 @@ function PC() {
     stateOf[goKey(handoffView("implementation"))] = {project:"shop-api", tone:"doing"};
   }
   const countOf = (pid) => { const xs = Object.values(stateOf).filter((c) => c.project === pid); return ["wait", "ask", "doing"].map((t) => [t, xs.filter((c) => c.tone === t).length]).filter(([, n]) => n); };
+  const doneKeys = new Set(Object.entries(stateOf).filter(([, c]) => c.tone === "done").map(([k]) => k));
   const treeLines = [
     treeLines0[0],
     { k: "head", t:"要対応" },
     ...urgentCards.map(c=>({k:"item",t:c.title,go:c.go,urgent:c.project})),
-    ...treeLines0.slice(1),
+    ...treeLines0.slice(1).filter((l) => !(l.go?.s === "conv" && doneKeys.has(goKey(l.go)))),
   ];
   const proj = PROJECTS.find((p) => p.id === project) || PROJECTS[0];
   const live = threadsHere.filter((t) => !t.done);

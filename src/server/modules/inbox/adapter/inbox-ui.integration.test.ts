@@ -13,7 +13,7 @@ import { inboxFixture } from "../test-support";
 
 describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
   const f = inboxFixture();
-  it("同じ会話で設計完了や判断待ちを行き来し、次の作業や PR に移っても、ツリーとボードの記号が揃う", async () => {
+  it("同じ会話で設計完了や判断待ちを行き来し、次の作業や PR に移っても、ツリーとボードの記号が揃い、セクションの無い会話はツリーに出ない", async () => {
     f.conversation("c");
     const api = createInboxApi(async (path) =>
       f.request(path instanceof Request ? path.url : path.toString()),
@@ -47,7 +47,7 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
         .where(eq(conversations.id, "c"))
         .run();
       expect(await placement(), [stage, runState, stopReason].join("/")).toEqual({
-        tree: sign,
+        tree: column === "done" && sign === "done" ? undefined : sign,
         board: [[column, sign]],
       });
     }
@@ -89,7 +89,7 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
       .set({ stage: "done", stageChangedAt: 500 })
       .where(eq(conversations.id, "c"))
       .run();
-    expect(await placement()).toEqual({ tree: "done", board: [["done", "done"]] });
+    expect(await placement()).toEqual({ tree: undefined, board: [["done", "done"]] });
     expect(await completionTimes()).toEqual([{ designCompletedAt: null, doneAt: 500 }]);
   });
 
@@ -147,7 +147,7 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
       deadline.abort();
       await vi.advanceTimersToNextTimerAsync();
       expect(tree()).toEqual({
-        sign: "done",
+        sign: undefined,
         counts: { decision: 0, instruction: 0, working: 0 },
         urgent: [],
       });
