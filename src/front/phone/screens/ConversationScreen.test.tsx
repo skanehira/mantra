@@ -78,7 +78,7 @@ it("（US-029）返事の入力中も会話の中だけで新着を追い、上�
   await open(fixture, true);
   const store = fixture.stores.get("c1")!;
   const history = screen.getByRole("main");
-  replyBox().focus();
+  act(() => replyBox().focus());
   fireEvent.change(replyBox(), { target: { value: "日本" } });
   Object.defineProperties(history, {
     clientHeight: { value: 300 },
@@ -2739,7 +2739,7 @@ it("（US-081）スマホのスレッドのシートに、進行中と終了の�
     );
   });
   fireEvent.click(await screen.findByRole("button", { name: "この会話" }));
-  fireEvent.click(await screen.findByRole("button", { name: "スレッド (2 件)" }));
+  fireEvent.click(await screen.findByRole("button", { name: "スレッド (3 件)" }));
   const sheet = screen.getByRole("dialog", { name: "スレッド" });
   const rows = [...sheet.children].slice(1).map((row) => row.textContent);
 
@@ -2771,7 +2771,7 @@ async function openThreadSheet(fixture: ReturnType<typeof conversationFixture>) 
     );
   });
   fireEvent.click(await screen.findByRole("button", { name: "この会話" }));
-  fireEvent.click(await screen.findByRole("button", { name: /^スレッド \(/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^スレッド(?: \(\d+ 件\))?$/ }));
   return screen.getByRole("dialog", { name: "スレッド" });
 }
 const sheetRows = (sheet: HTMLElement) =>
@@ -2868,6 +2868,180 @@ it("スレッドの会話の操作の段は、AI が動いているあいだ確�
   expect(threadActionRow({ closed: false, moving: true, proposal: true, typing: false })).toEqual([
     "close",
   ]);
+});
+
+it.each([
+  {
+    name: "判断待ちと新しい回答の両方",
+    threads: [
+      listedThread("t1", { runState: "waiting_answer", unread: true }),
+      listedThread("t2", { unread: true }),
+      listedThread("t3", { closedAt: 50 }),
+    ],
+    text: "スレッド3 件判断待ち 1● 新しい回答 2›",
+  },
+  {
+    name: "判断待ちだけ",
+    threads: [listedThread("t1", { runState: "waiting_permission" })],
+    text: "スレッド1 件判断待ち 1›",
+  },
+  {
+    name: "新しい回答だけ",
+    threads: [listedThread("t1", { unread: true })],
+    text: "スレッド1 件● 新しい回答 1›",
+  },
+])(
+  "（US-081）スマホの会話の入力欄の上に、進行中と終了を合わせたスレッドの数と札の帯が出る ($name)",
+  async ({ threads, text }) => {
+    const fixture = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+    fixture.stockApi.threads.mockResolvedValue(threads);
+
+    await open(fixture);
+
+    const band = screen.getByRole("button", { name: /^スレッド/ });
+    expect({
+      text: band.textContent,
+      aboveComposer: Boolean(
+        band.compareDocumentPosition(replyBox()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    }).toEqual({ text, aboveComposer: true });
+  },
+);
+
+it("（US-081）スマホの会話でスレッドを一度も読めていないときは件数を出さずに帯を出し、押すと読み込みに失敗した一覧のシートを開く", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  fixture.stockApi.threads.mockRejectedValue(new Error("スレッドの一覧を読めませんでした\n詳細"));
+
+  await open(fixture);
+  const band = screen.getByRole("button", { name: "スレッド。スレッドの一覧を開く" });
+  const text = band.textContent;
+  fireEvent.click(band);
+  const sheet = screen.getByRole("dialog", { name: "スレッド" });
+
+  await waitFor(() => expect(sheetRows(sheet)).toEqual(["スレッドの一覧を読めませんでした"]));
+  expect(text).toBe("スレッド›");
+});
+
+it("（US-081）スマホの会話で終了したスレッドだけがあるときは件数だけの帯が出て、読めたうえでスレッドが 0 件のときは帯が出ない", async () => {
+  const closed = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  closed.stockApi.threads.mockResolvedValue([
+    listedThread("t1", { closedAt: 10, runState: "failed", unread: true }),
+    listedThread("t2", { closedAt: 20 }),
+  ]);
+  await open(closed);
+  const band = screen.getByRole("button", { name: "スレッド 2 件。スレッドの一覧を開く" });
+  const text = band.textContent;
+  cleanup();
+
+  const empty = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  await open(empty);
+  const emptyShown = screen.queryByRole("button", { name: /^スレッド/ });
+
+  expect({ text, emptyShown }).toEqual({ text: "スレッド2 件›", emptyShown: null });
+});
+
+it("（US-081）スマホの会話で入力欄にフォーカスするとスレッドの帯が隠れ、フォーカスが外れると出る。本文の文字を選んでいるあいだも隠れる", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "期限を決めて"),
+    assistantText(2, "期限は **30 分** です"),
+  ]);
+  fixture.stockApi.threads.mockResolvedValue([listedThread("t1")]);
+  const name = "スレッド 1 件。スレッドの一覧を開く";
+  await open(fixture);
+  const initial = screen.getByRole("button", { name });
+
+  act(() => replyBox().focus());
+  const focused = screen.queryByRole("button", { name });
+  act(() => replyBox().blur());
+  const blurred = screen.getByRole("button", { name });
+  selectText("30 分", 0, 4);
+  await screen.findByText(/^選んだ範囲/);
+  const selected = screen.queryByRole("button", { name });
+
+  expect({ initial: initial.textContent, focused, blurred: blurred.textContent, selected }).toEqual(
+    {
+      initial: "スレッド1 件›",
+      focused: null,
+      blurred: "スレッド1 件›",
+      selected: null,
+    },
+  );
+});
+
+it("（US-081）スマホの会話の「…」のシートの「スレッド (n 件)」は進行中と終了を合わせた数にし、一度も読めていないときは件数を出さずに「スレッド」と出す", async () => {
+  const loaded = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  loaded.stockApi.threads.mockResolvedValue([
+    listedThread("t1"),
+    listedThread("t2"),
+    listedThread("t3", { closedAt: 10 }),
+  ]);
+  await open(loaded);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const counted = screen.getByRole("button", { name: "スレッド (3 件)" });
+  cleanup();
+
+  const unknown = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  unknown.stockApi.threads.mockImplementation(() => new Promise<Thread[]>(() => {}));
+  await open(unknown);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const unread = screen.getByRole("button", { name: "スレッド" });
+
+  expect({ counted: counted.textContent, unread: unread.textContent }).toEqual({
+    counted: "スレッド (3 件)",
+    unread: "スレッド",
+  });
+});
+
+it("（US-081）スマホのスレッドの会話の画面には、スレッドの帯が出ない", async () => {
+  const normal = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  normal.stockApi.threads.mockResolvedValue([listedThread("t1")]);
+  await open(normal);
+  const normalBand = screen.getByRole("button", { name: "スレッド 1 件。スレッドの一覧を開く" });
+  cleanup();
+
+  const thread = conversationFixture(snapshot({ id: "t1", kind: "thread" }), [
+    userMessage(1, "期限は延ばせますか?"),
+  ]);
+  thread.stockApi.threads.mockResolvedValue([listedThread("t1")]);
+  await openThreadScreen(thread);
+  const bar = await threadBar();
+  const threadBand = screen.queryByRole("button", { name: /^スレッド/ });
+
+  expect({ normal: normalBand.textContent, bar: bar.textContent, threadBand }).toEqual({
+    normal: "スレッド1 件›",
+    bar: "確定事項をまとめて終える閉じるだけ",
+    threadBand: null,
+  });
+});
+
+it("（US-081）スマホの会話で、前は読めていたスレッドの一覧の読み直しに失敗しても、前の件数と札の帯を出す", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "期限を決めて")]);
+  const receivers: ((message?: ServerMessage) => void)[] = [];
+  fixture.services.stock.watch = (_id, receive) => {
+    receivers.push(receive);
+    return () => {};
+  };
+  fixture.stockApi.threads.mockResolvedValueOnce([
+    listedThread("t1", { runState: "waiting_answer", unread: true }),
+    listedThread("t2", { closedAt: 50 }),
+  ]);
+  const name = "スレッド 2 件、判断待ち 1 件、新しい回答 1 件。スレッドの一覧を開く";
+  await open(fixture);
+  const before = screen.getByRole("button", { name }).textContent;
+  fixture.stockApi.threads.mockRejectedValueOnce(new Error("つながりません"));
+
+  await act(async () => {
+    receivers.forEach((receive) =>
+      receive({ type: "changed", payload: { parts: ["threads"] } } as ServerMessage),
+    );
+  });
+  const after = screen.getByRole("button", { name }).textContent;
+
+  expect({ before, after, calls: fixture.stockApi.threads.mock.calls.length }).toEqual({
+    before: "スレッド2 件判断待ち 1● 新しい回答 1›",
+    after: "スレッド2 件判断待ち 1● 新しい回答 1›",
+    calls: 2,
+  });
 });
 
 const questionItem = (text: string): StockItem => ({

@@ -71,8 +71,10 @@ import {
   type SentQuoteRange,
 } from "../../lib/stock/sent-quotes";
 import {
+  newAnswerLabel,
   observeOverflow,
   openingQuestionBody,
+  StatusPill,
   ThreadHead,
   threadElapsed,
   threadStatus,
@@ -91,7 +93,6 @@ import {
 } from "../Markdown";
 import { quoteLineAttribute, type QuoteLines } from "../quote";
 import {
-  openThreads,
   SelectionBar,
   stockCount,
   StockPromptSheet,
@@ -111,6 +112,7 @@ import {
   type PhoneNotices,
 } from "../parts";
 import type { PhoneNavigation } from "../routes";
+import { threadBand } from "../thread-band";
 import { ConversationWorking, StatusRow, StatusSheet } from "../StatusRow";
 import { UndoBar, UndoController } from "../undo-bar/UndoBar";
 import type { UnsentStore } from "../unsent-store";
@@ -2236,6 +2238,13 @@ function ConversationView({
     store,
   );
   const stock = session!;
+  const stockState = stock.snapshot();
+  const selected = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  const band = threadBand({
+    threads: stockState.threads,
+    loaded: stockState.loaded.threads,
+    hidden: parent !== null || typing || selected !== null,
+  });
   const connected = useSyncExternalStore(
     services.connection.subscribe,
     services.connection.snapshot,
@@ -2360,7 +2369,9 @@ function ConversationView({
         },
         { label: `ストック (${stockCount(stock)} 件)`, press: () => navigation.openSheet("stock") },
         {
-          label: `スレッド (${openThreads(stock).length} 件)`,
+          label: stockState.loaded.threads
+            ? `スレッド (${stockState.threads.length} 件)`
+            : "スレッド",
           press: () => navigation.openSheet("threads"),
         },
         { label: "状況", press: () => navigation.openSheet("status") },
@@ -2452,6 +2463,39 @@ function ConversationView({
                 ) : null}
               </main>
               <ConversationStatus conversation={conversation} connected={connected} />
+              {band.kind !== "hidden" ? (
+                <button
+                  type="button"
+                  aria-label={band.label}
+                  className="phone-thread-band flex min-h-11 w-full shrink-0 items-center border-t border-line bg-surface text-left text-ink active:bg-sel"
+                  onClick={() => navigation.openSheet("threads")}
+                >
+                  <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">
+                    {band.kind === "unknown" ? (
+                      "スレッド"
+                    ) : (
+                      <>
+                        <span className="min-w-0 truncate">スレッド</span>
+                        <span className="shrink-0">
+                          <b className="font-bold tabular-nums">{band.total}</b> 件
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  {band.kind === "shown" && band.waiting > 0 ? (
+                    <StatusPill status={{ word: `判断待ち ${band.waiting}`, tone: "wait" }} />
+                  ) : null}
+                  {band.kind === "shown" && band.unread > 0 ? (
+                    <span className="shrink-0 text-[12px] font-bold whitespace-nowrap text-accent">
+                      {newAnswerLabel} {band.unread}
+                    </span>
+                  ) : null}
+                  <span className="flex-1" />
+                  <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+                    ›
+                  </span>
+                </button>
+              ) : null}
               <SelectionBar
                 tracker={tracker}
                 onCompose={parent ? null : (kind, quote) => stock.compose(kind, heading, quote)}
@@ -2495,7 +2539,7 @@ function ConversationView({
                     ? "続きを書くと再開します"
                     : "返事を書く"
               }
-              onTyping={parent ? setTyping : ignoreTyping}
+              onTyping={setTyping}
             />
           </div>
         </div>
@@ -2608,8 +2652,6 @@ function ConversationView({
     </ImageSettledContext.Provider>
   );
 }
-
-const ignoreTyping = () => {};
 
 export type ThreadAction = "propose" | "finish" | "close";
 
