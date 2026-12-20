@@ -118,7 +118,7 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
     const improvementLessonsList: ImprovementLesson[] = lessonLinks.flatMap((link) => {
       const lesson = allLessons.get(link.lessonId);
       if (!lesson) return [];
-      const { removed: _removed, ...rest } = lesson;
+      const { removed: _removed, createdAt: _createdAt, ...rest } = lesson;
       return [{ ...rest, improvementKind: improvementKindForLesson(lesson) }];
     });
     const judgments = [...(row.judgments ?? [])].sort((a, b) => b.rejectedAt - a.rejectedAt);

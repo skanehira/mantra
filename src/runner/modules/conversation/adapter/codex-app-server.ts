@@ -639,7 +639,7 @@ export class CodexAppServer implements AgentPort {
           ]);
           if (failure) return err(failure);
           if (text === undefined || turn.id !== turnId) return err(unreadableReply);
-          return ok({ text, usage, model: model?.id ?? null });
+          return ok({ text, usage, model: model?.id ?? null, finishReason: null });
         },
         {
           signal: params.signal,

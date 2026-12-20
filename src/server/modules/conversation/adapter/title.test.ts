@@ -277,6 +277,7 @@ it("最初の指示を送ると、題名がまず指示の 1 行目の先頭 40 
     ok({
       text: "在庫の引き当てが二重になる原因の調査",
       model: "haiku",
+      finishReason: "stop",
       usage: {
         inputTokens: 1,
         outputTokens: 4,
@@ -596,6 +597,7 @@ it("利用量を書けなくても題名を更新し、記録の失敗をログ�
     ok({
       text: "在庫の調査",
       model: null,
+      finishReason: "stop",
       usage: {
         inputTokens: 1,
         outputTokens: 2,

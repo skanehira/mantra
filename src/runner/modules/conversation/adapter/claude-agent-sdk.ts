@@ -96,6 +96,7 @@ const completionAssistant = z.object({
     .object({
       id: z.string().optional(),
       model: z.string().optional(),
+      stop_reason: z.unknown().optional(),
       content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
     })
     .nullable()
@@ -105,6 +106,12 @@ const unreadableReply = {
   kind: "execution",
   message: "Claude の応答を読めませんでした。",
 } as const;
+const finishReasonOf = (stopReason: string | null) =>
+  stopReason === "stop" || stopReason === "end_turn" || stopReason === "stop_sequence"
+    ? ("stop" as const)
+    : stopReason === "max_tokens"
+      ? ("length" as const)
+      : null;
 const commandsTimeoutMs = 30_000;
 const timelineStartupTimeoutMs = 10_000;
 const builtInPlanTools = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"];
@@ -952,6 +959,7 @@ export class ClaudeAgentSdk implements AgentPort {
       });
     let messageId: string | undefined;
     let text: string | undefined;
+    let stopReason: string | null = null;
     let completion: Completion | undefined;
     const turnUsage = createTurnUsageTracker();
     let model: string | null = null;
@@ -965,13 +973,11 @@ export class ClaudeAgentSdk implements AgentPort {
       run = this.sdk.query({
         prompt: params.prompt,
         options: {
-          model: ollamaCloud
-            ? selectedModel!
-            : { small: "haiku", medium: "sonnet", large: "opus" }[params.model],
+          ...(ollamaCloud ? { model: selectedModel! } : {}),
           systemPrompt: params.system,
           title: params.title,
           tools: [],
-          settingSources: [],
+          settingSources: ollamaCloud ? [] : ["user"],
           persistSession: false,
           maxTurns: 1,
           ...(ollamaCloud
@@ -979,9 +985,7 @@ export class ClaudeAgentSdk implements AgentPort {
                 env: ollamaEnv!,
                 effort: params.purpose === "title" ? ("medium" as const) : ("max" as const),
               }
-            : {
-                effort: ({ small: "low", medium: "medium", large: "high" } as const)[params.model],
-              }),
+            : {}),
           sessionId: randomUUID(),
           ...(params.signal ? { abortController: controller } : {}),
           spawnClaudeCodeProcess,
@@ -1004,9 +1008,13 @@ export class ClaudeAgentSdk implements AgentPort {
           }
           const { message } = assistant;
           if (!message) return err(unreadableReply);
-          if (!message.id || message.id !== messageId) text = undefined;
+          if (!message.id || message.id !== messageId) {
+            text = undefined;
+            stopReason = null;
+          }
           messageId = message.id;
           model = message.model ?? null;
+          if (typeof message.stop_reason === "string") stopReason = message.stop_reason;
           for (const block of message.content) {
             if (block.type !== "text") continue;
             if (block.text === undefined) return err(unreadableReply);
@@ -1035,7 +1043,12 @@ export class ClaudeAgentSdk implements AgentPort {
             }
             if (result?.is_error === false) {
               if (text === undefined) return err(unreadableReply);
-              completion = { text, model, usage: output.usage };
+              completion = {
+                text,
+                model,
+                usage: output.usage,
+                finishReason: finishReasonOf(stopReason),
+              };
             }
           }
         }

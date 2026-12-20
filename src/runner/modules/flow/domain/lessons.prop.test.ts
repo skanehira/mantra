@@ -6,7 +6,7 @@ import {
   extractionPrompt,
   consolidationPrompt,
   consolidationTooLarge,
-  parseCandidates,
+  parseExtraction,
 } from "./lessons";
 
 const fields = {
@@ -134,9 +134,12 @@ it("空文、文字数超過、読み取り範囲外の候補だけを捨て、�
     { ...candidate, seqTo: 4 },
     { ...candidate, seqFrom: 3, seqTo: 2 },
   ];
-  expect(parseCandidates(JSON.stringify(items), 1, 3)._unsafeUnwrap()).toEqual({
+  expect(parseExtraction(JSON.stringify(items), 1, 3, "stop")).toEqual({
+    kind: "ok",
     candidates: [{ ...valid, urgency: "high" }],
     dropped: 7,
+    detail:
+      "1 空の statement, 2.statement too_big, 3.appliesWhen too_big, 4.note too_big, 5 範囲の外の seq, 6 範囲の外の seq, 7 範囲の外の seq",
   });
 });
 
@@ -184,8 +187,10 @@ it("既知の形式の鍵とメールアドレスを候補と教訓で伏せる"
     statement: "鍵を公開しない",
     note: "記録先は help@example.com で鍵は sk-" + "a".repeat(24),
   };
-  expect(parseCandidates(JSON.stringify([unsafe]), 1, 3)._unsafeUnwrap()).toEqual({
+  expect(parseExtraction(JSON.stringify([unsafe]), 1, 3, "stop")).toEqual({
+    kind: "ok",
     dropped: 0,
+    detail: null,
     candidates: [
       { ...candidate, statement: "鍵を公開しない", note: "記録先は [非公開] で鍵は [非公開]" },
     ],
@@ -244,14 +249,12 @@ it("文字数の上限ちょうどなら既知の値を伏せ、元から長い�
   const long = "あ".repeat(188) + "a@example.com";
   const input = { ...candidate, statement: raw, appliesWhen: raw, note: note + raw };
   expect(
-    parseCandidates(
-      JSON.stringify([input, { ...candidate, statement: long }]),
-      1,
-      3,
-    )._unsafeUnwrap(),
+    parseExtraction(JSON.stringify([input, { ...candidate, statement: long }]), 1, 3, "stop"),
   ).toEqual({
+    kind: "ok",
     candidates: [{ ...candidate, statement: hidden, appliesWhen: hidden, note: note + hidden }],
     dropped: 1,
+    detail: "1.statement too_big",
   });
   const create = { ...fields, op: "create", candidates: ["a"], statement: raw, appliesWhen: raw };
   const revise = { op: "revise", lesson: "L", statement: raw, appliesWhen: raw };

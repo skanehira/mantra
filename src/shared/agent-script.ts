@@ -181,6 +181,8 @@ export const agentScriptSchema = z.object({
         text: z.string(),
         usage: scriptUsageSchema.optional(),
         model: z.string().nullish(),
+        finishReason: z.enum(["stop", "length"]).optional(),
+        hold: z.boolean().optional(),
       }),
     )
     .default([]),

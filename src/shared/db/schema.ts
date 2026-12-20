@@ -1,4 +1,10 @@
-import type { LessonFields, LessonStrength, LessonHarness } from "../api/lessons";
+import type {
+  CompletionFinishReason,
+  LessonFailureKind,
+  LessonFields,
+  LessonStrength,
+  LessonHarness,
+} from "../api/lessons";
 import type {
   CommentAuthor,
   ImprovementFailure,
@@ -580,6 +586,23 @@ export const lessonScans = sqliteTable("lesson_scans", {
     .references(() => conversations.id, { onDelete: "cascade" }),
   throughSeq: integer("through_seq").notNull(),
   scannedAt: integer("scanned_at").notNull(),
+});
+
+export const lessonFailures = sqliteTable("lesson_failures", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  failures: integer("failures").notNull(),
+  gaveUpAt: integer("gave_up_at"),
+  lastKind: text("last_kind").$type<LessonFailureKind>().notNull(),
+  lastDetail: text("last_detail").notNull(),
+  lastStopReason: text("last_stop_reason").$type<CompletionFinishReason>(),
+  lastOutputTokens: integer("last_output_tokens"),
+  lastTextLength: integer("last_text_length"),
+  lastAttempts: integer("last_attempts").notNull(),
+  lastDurationMs: integer("last_duration_ms").notNull(),
+  lastSeq: integer("last_seq").notNull(),
+  lastFailedAt: integer("last_failed_at").notNull(),
 });
 
 const lessonFields = () => ({

@@ -114,7 +114,7 @@ export function createLessonRound(options: Dependencies) {
         touched.add(id);
     return null;
   }
-  async function run(kind: RoundKind) {
+  async function run(kind: RoundKind, pickLimit?: number) {
     const urgent = kind === "urgent";
     const now = clock.now();
     const before = repo.state();
@@ -131,11 +131,16 @@ export function createLessonRound(options: Dependencies) {
     deps.round = {};
     const canContinue = () => !deps.round?.limit && !stop.signal.aborted && repo.enabled();
     try {
-      queue.add(repo.unread(), "round");
-      startStep("pick", queue.size());
-      const quota = await queue.idle();
-      if (quota) deps.round.limit ??= quota;
-      if (!canContinue()) return;
+      if (!urgent) {
+        const unread = repo.unread();
+        const retryIds = kind === "daily" ? repo.retryWaiting() : [];
+        queue.add(unread, "round", kind === "manual" ? pickLimit : undefined);
+        if (kind === "daily") queue.add(retryIds, "round");
+        startStep("pick", queue.size());
+        const quota = await queue.idle();
+        if (quota) deps.round.limit ??= quota;
+        if (!canContinue()) return;
+      }
       const pending = repo.pending().filter((item) => !deferred.has(item.id));
       const touched = new Set<string>();
       const groups = lessonGroups(pending, urgent, retry, options.groupSize);
@@ -195,7 +200,7 @@ export function createLessonRound(options: Dependencies) {
       }
     }
   }
-  function begin(kind: RoundKind) {
+  function begin(kind: RoundKind, pickLimit?: number) {
     if (stop.signal.aborted || !repo.enabled()) return false;
     if (running) {
       if (kind !== "manual" && due !== "daily") due = kind;
@@ -208,7 +213,7 @@ export function createLessonRound(options: Dependencies) {
       retry.clear();
     }
     running = Promise.resolve()
-      .then(() => run(kind))
+      .then(() => run(kind, pickLimit))
       .catch(() => {
         running = undefined;
         log("教訓をまとめる回の状態を保存できませんでした。");
@@ -234,7 +239,7 @@ export function createLessonRound(options: Dependencies) {
       queue.add(repo.conversationIds(id));
     },
     turnFinished: queue.turnFinished,
-    manual: () => begin("manual"),
+    manual: (pickLimit?: number) => begin("manual", pickLimit),
     idle,
     async stop() {
       stop.abort();

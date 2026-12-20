@@ -51,6 +51,17 @@ it("反映の要求は、採用した変更の識別子と headCommit を送り�
   });
 });
 
+it("今すぐまとめるの件数を指定すると、拾う会話の件数を本文に付けて回を始めるよう送る", async () => {
+  const fetcher = vi.fn(async () => Response.json({}));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  await api.round(3);
+  expect(fetcher).toHaveBeenCalledWith("/api/improvements/round", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pickLimit: 3 }),
+  });
+});
+
 it("失敗の応答は、応答のエラーを文にした例外にする", async () => {
   const fetcher = vi.fn(async () =>
     Response.json(

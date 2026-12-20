@@ -299,6 +299,12 @@ export function validatedItemText(
   return { value: raw };
 }
 
+export const manualRoundRequestSchema = z.strictObject({
+  pickLimit: z.number().int().min(1).optional(),
+});
+export type ManualRoundRequest = z.infer<typeof manualRoundRequestSchema>;
+export const manualRoundInvalidMessage = "拾う会話の件数は 1 以上の整数で指定してください";
+
 export const improvementErrors = {
   notFound: { code: "not_found", message: "改善案が見つかりません。" },
   itemNotFound: { code: "not_found", message: "変更の単位が見つかりません。" },

@@ -73,13 +73,7 @@ export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) 
     }
     return rows
       .flatMap(({ lesson, project }) => {
-        const {
-          projectId: _id,
-          createdAt: _created,
-          updatedAt: _updated,
-          mergedInto: _merged,
-          ...fields
-        } = lesson;
+        const { projectId: _id, updatedAt: _updated, mergedInto: _merged, ...fields } = lesson;
         const items = evidence.get(lesson.id) ?? [];
         const made = proposals.get(lesson.id) ?? [];
         const status = lessonStatus(lesson, items, made);
@@ -87,6 +81,7 @@ export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) 
         return [
           {
             ...fields,
+            createdAt: lesson.createdAt,
             project: project ? { id: project.id, name: project.name } : null,
             removed: project?.removedAt != null,
             status,
@@ -110,6 +105,8 @@ export function createLessonReader(database: () => OpenedDatabase) {
         .get()
     )
       return null;
-    return readLessons(opened, query).map(({ removed: _removed, ...lesson }) => lesson);
+    return readLessons(opened, query).map(
+      ({ removed: _removed, createdAt: _createdAt, ...lesson }) => lesson,
+    );
   };
 }

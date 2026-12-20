@@ -5,6 +5,8 @@ import {
   applyImprovementsSchema,
   failureMessageSchema,
   improvementErrors,
+  manualRoundInvalidMessage,
+  manualRoundRequestSchema,
   validatedItemText,
 } from "../../../../shared/api/improvements";
 import type { ImprovementOperationError } from "../usecase/improvement-items";
@@ -31,12 +33,24 @@ export function createImprovementHandler(deps: {
   comments: Pick<ReturnType<typeof createImprovementComments>, "submit">;
   failureChat: Pick<ReturnType<typeof createImprovementFailureChat>, "submit">;
   enabled: () => boolean;
-  manual: () => boolean;
+  manual: (pickLimit?: number) => boolean;
 }) {
   return new Hono()
-    .post("/improvements/round", (c) => {
+    .post("/improvements/round", async (c) => {
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json(invalid(manualRoundInvalidMessage), 400);
+        }
+      }
+      const input = manualRoundRequestSchema.safeParse(body);
+      if (!input.success) return c.json(invalid(manualRoundInvalidMessage), 400);
       if (!deps.enabled()) return c.json({ error: improvementErrors.disabled }, 409);
-      if (!deps.manual()) return c.json({ error: improvementErrors.roundRunning }, 409);
+      if (!deps.manual(input.data.pickLimit))
+        return c.json({ error: improvementErrors.roundRunning }, 409);
       return c.json({}, 202);
     })
     .post("/improvements/apply", async (c) => {

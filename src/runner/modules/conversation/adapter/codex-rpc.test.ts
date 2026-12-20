@@ -212,6 +212,7 @@ it.each([
         expect(result._unsafeUnwrap()).toEqual({
           text: "作業の報告",
           model: "fake",
+          finishReason: null,
           usage: {
             inputTokens: 0,
             outputTokens: 0,
