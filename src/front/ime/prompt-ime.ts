@@ -221,6 +221,19 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
         return true;
       }
       if (printable(event)) {
+        const { ranges, main } = view.state.selection;
+        if (
+          event.key === "/" &&
+          status() === "on" &&
+          session.empty() &&
+          ranges.length === 1 &&
+          main.empty &&
+          main.head === 0
+        ) {
+          insert("/");
+          render();
+          return true;
+        }
         if (!(/^[0-9]$/.test(event.key) && session.selectByNumber(event.key)))
           insert(session.type(event.key));
         render();

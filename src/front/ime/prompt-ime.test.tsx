@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { Layout } from "../buffer/Layout";
 import { BufferController, type PromptSpec } from "../buffer/controller";
@@ -276,6 +277,115 @@ describe("未確定の文字", () => {
       first: { top: "", bottom: "99px", left: "29px", width: "640px", visibility: "visible" },
       moved: { top: "", bottom: "139px", left: "29px", width: "640px", visibility: "visible" },
     });
+  });
+});
+
+describe("本文の先頭の /", () => {
+  const skillCompletion: NonNullable<PromptSpec["completion"]> = {
+    sources: [
+      {
+        char: "/",
+        anywhere: false,
+        name: "スキル",
+        query: () => ({
+          kind: "items",
+          items: [
+            {
+              insert: "/harness:dev-feat-spec",
+              label: "/harness:dev-feat-spec",
+              description: "",
+            },
+          ],
+        }),
+      },
+    ],
+    subscribe: () => () => {},
+  };
+
+  it("日本語入力がオンのとき、本文の先頭で / を打つと本文に / が入って補完のウィンドウが出る", async () => {
+    const { view, press, preedit, label } = await mount({
+      extra: { completion: skillCompletion },
+    });
+    await press("j", { ctrlKey: true });
+    await press("/");
+    expect({
+      doc: view.state.doc.toString(),
+      preedit: preedit(),
+      label: label(),
+    }).toEqual({ doc: "/", preedit: "", label: "INSERT あ" });
+    expect(
+      within(screen.getByRole("listbox", { name: "補完の候補の一覧" }))
+        .getAllByRole("option")
+        .map((row) => row.firstElementChild?.textContent),
+    ).toEqual(["/harness:dev-feat-spec"]);
+  });
+
+  it.each([
+    {
+      name: "2 行目の先頭",
+      initialText: "a\nb",
+      select: (view: EditorView) => view.dispatch({ selection: { anchor: 2 } }),
+    },
+    {
+      name: "文字を選んでいるとき",
+      initialText: "ab",
+      select: (view: EditorView) => view.dispatch({ selection: { anchor: 1, head: 0 } }),
+    },
+    {
+      name: "カーソルが複数のとき",
+      initialText: "ab",
+      select: (view: EditorView) =>
+        view.dispatch({
+          selection: EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(2)]),
+        }),
+    },
+  ])(
+    "日本語入力がオンのとき、/ を打つと未確定の文字に ・ が入る ($name)",
+    async ({ initialText, select }) => {
+      const { view, press, preedit, label } = await mount({ extra: { initialText } });
+      act(() => select(view));
+      await press("j", { ctrlKey: true });
+      await press("/");
+      expect({
+        doc: view.state.doc.toString(),
+        preedit: preedit(),
+        label: label(),
+      }).toEqual({ doc: initialText, preedit: "・", label: "INSERT あ" });
+    },
+  );
+
+  it("日本語入力がオンでも ASCII モードでは本文の先頭の / を未確定の文字に入れる", async () => {
+    const { view, press, preedit, label } = await mount();
+    await press("j", { ctrlKey: true });
+    await press(";");
+    await press("/");
+    expect({
+      doc: view.state.doc.toString(),
+      preedit: preedit(),
+      label: label(),
+    }).toEqual({ doc: "", preedit: "/", label: "INSERT A" });
+    await press("Enter");
+    expect(view.state.doc.toString()).toBe("/");
+  });
+
+  it("日本語入力がオンのとき、z/ で打った ・ や貼り付けた ・ は本文の先頭でも / に置き換えない", async () => {
+    const typed = await mount();
+    await typed.press("j", { ctrlKey: true });
+    await typed.typeKeys("z");
+    await typed.press("/");
+    expect({ doc: typed.view.state.doc.toString(), preedit: typed.preedit() }).toEqual({
+      doc: "",
+      preedit: "・",
+    });
+    await typed.press("Enter");
+    expect(typed.view.state.doc.toString()).toBe("・");
+
+    const pasted = await mount();
+    await pasted.press("j", { ctrlKey: true });
+    fireEvent.paste(pasted.view.contentDOM, {
+      clipboardData: { files: [], getData: () => "・" },
+    });
+    expect(pasted.view.state.doc.toString()).toBe("・");
   });
 });
 
