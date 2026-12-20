@@ -6083,7 +6083,7 @@ const SCREENS = [
   ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
-  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長い呼び出し・時間の長いタスク。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
+  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
@@ -6753,12 +6753,14 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
           <div className="px-5 pt-2 grid gap-x-8 gap-y-0.5 text-[12px]" style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))", columnGap: "1.25rem" }}>
             {PARTS.map((x, i) => <span key={x.k} className={"inline-flex items-center gap-1.5 " + (cat.p[i] ? "" : "text-muted")}>{swatch(x.c)}<span className="whitespace-nowrap">{x.t}</span><b className="ml-auto tabular-nums font-normal whitespace-nowrap">{partTimes[i]}<span className="inline-block w-10 text-right text-muted">{cat.p[i]}%</span></b></span>)}
           </div>
-          <h3 className="px-5 pt-4 pb-1 font-bold">時間の長い呼び出し</h3>
-          <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={callCols}><span>呼び出しと会話</span><span className={num}>時間</span></div>
-          {(agents ? STATS_CALLS.agents : STATS_CALLS.tasks).map((c, i) => <div key={i} className="grid items-center gap-x-3 px-5 py-1" style={callCols}><span className="min-w-0"><span className="flex items-baseline gap-2 min-w-0"><span className="flex-none rounded bg-raised px-1.5 text-[11px] text-muted">{c[0]}</span><code className="truncate text-[12px]" style={{ fontFamily: '"JetBrains Mono",monospace' }}>{c[1]}</code></span><span className="block truncate text-[12px] text-muted">{c[3]}{c[4] ? <span className="ml-2 text-doing">{c[4]}</span> : null}</span></span><span className={num}>{c[2]}</span></div>)}
+          <div data-sketch-change="stats-lists:時間の長いタスクを上に入れ替え">
           <h3 className="px-5 pt-4 pb-1 font-bold">{agents ? "時間の長い回" : "時間の長いタスク"}</h3>
           <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={taskCols}><span>{agents ? "頼んだ作業と会話" : "タスクと会話"}</span><span className={num}>時間</span><span data-sketch-change="stats:タスクのトークン" className={num}>トークン</span><span className={num}>完了</span></div>
           {d.tasks.map((t, i) => <div key={t[0]} className="grid items-center gap-x-3 px-5 py-1" style={taskCols}><span className="min-w-0"><span className="block truncate">{t[0]}</span><span className="flex items-center gap-1.5 text-[12px] text-muted min-w-0"><span className="truncate">{t[1]}</span>{swatch(PARTS[topI(t[4])].c)}<span className="whitespace-nowrap">{PARTS[topI(t[4])].t} {t[4][topI(t[4])]}%</span></span></span><span className={num}>{t[2]}</span><span className={num}>{t[3]}</span><span className={num + " text-muted text-[12px]"}>{["12/14", "12/13", "12/11"][i]}</span></div>)}
+          </div>
+          <h3 className="px-5 pt-4 pb-1 font-bold">時間の長い呼び出し</h3>
+          <div className="grid items-center gap-x-3 px-5 min-h-[24px] text-muted text-[12px] border-b border-line" style={callCols}><span>呼び出しと会話</span><span className={num}>時間</span></div>
+          {(agents ? STATS_CALLS.agents : STATS_CALLS.tasks).map((c, i) => <div key={i} className="grid items-center gap-x-3 px-5 py-1" style={callCols}><span className="min-w-0"><span className="flex items-baseline gap-2 min-w-0"><span className="flex-none rounded bg-raised px-1.5 text-[11px] text-muted">{c[0]}</span><code className="truncate text-[12px]" style={{ fontFamily: '"JetBrains Mono",monospace' }}>{c[1]}</code></span><span className="block truncate text-[12px] text-muted">{c[3]}{c[4] ? <span className="ml-2 text-doing">{c[4]}</span> : null}</span></span><span className={num}>{c[2]}</span></div>)}
           <p className="px-5 pt-2 text-[12px] text-muted">{agents ? "Enter で、その呼び出しか、そのサブエージェントの作業を開く。h で左へ" : "Enter で、その呼び出しかタスクの箇所から会話を開く。h で左へ"}</p>
         </div>
       </section>
