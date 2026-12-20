@@ -499,7 +499,7 @@ describe("発言の帯と札", () => {
     },
   );
 
-  it("あなたの発言の中のコードの行の地を ground にし、囲みの記号と地の文の行は帯の地のまま、カーソルを置いたコードの行は line の地にする", () => {
+  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、地の文の行は帯の地のまま、カーソルを置いた行は line の地にする", () => {
     const you = (value: string, seqLine: number) =>
       text(value, { seq: 1, seqLine, markdown: true });
     const { view } = mount({
@@ -512,20 +512,45 @@ describe("発言の帯と札", () => {
         you("```", 4),
       ],
     });
-    const backgrounds = () =>
-      [...view.contentDOM.querySelectorAll(".cm-line")]
-        .slice(1)
-        .map((line) => getComputedStyle(line).backgroundColor);
+    const lines = () => [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].slice(1);
     view.focus();
     act(() => view.dispatch({ selection: { anchor: view.state.doc.line(5).from } }));
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
 
-    expect(backgrounds()).toEqual([
-      "var(--color-raised)",
-      "var(--color-raised)",
-      "var(--color-ground)",
-      "var(--color-line)",
-      "var(--color-raised)",
-    ]);
+    expect({
+      classes: lines().map((line) =>
+        [...line.classList].filter(
+          (name) => name.startsWith("cm-file-code") || name === "cm-band-you",
+        ),
+      ),
+      backgrounds: lines().map((line) => getComputedStyle(line).backgroundColor),
+      box: /\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-ground\)/.test(
+        css,
+      ),
+      padBox:
+        /\.cm-file-code-pad::before[^{]*\{[^}]*background-color:\s*var\(--color-ground\)/.test(css),
+      cursorLine: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),
+    }).toEqual({
+      classes: [
+        ["cm-band-you"],
+        ["cm-band-you", "cm-file-code-pad", "cm-file-code-pad-top"],
+        ["cm-band-you", "cm-file-code-line"],
+        ["cm-band-you", "cm-file-code-line"],
+        ["cm-band-you", "cm-file-code-pad", "cm-file-code-pad-bottom"],
+      ],
+      backgrounds: [
+        "var(--color-raised)",
+        "var(--color-raised)",
+        "var(--color-raised)",
+        "var(--color-line)",
+        "var(--color-raised)",
+      ],
+      box: true,
+      padBox: true,
+      cursorLine: true,
+    });
   });
 
   it("区切りのすぐ後から書き換えても、前の発言の帯を付けない", async () => {
@@ -1057,7 +1082,7 @@ describe("AI の発言の Markdown の表示", () => {
       const table = (widthEm(body[0]) + widthEm(body[1])) * size;
 
       expect(300 - inner).toBeGreaterThan(2 * size);
-      expect(widthEm(body[0])).toBeCloseTo(1 + 1.1, 6);
+      expect(widthEm(body[0])).toBeCloseTo(1 + 28 / size + 0.1, 6);
       expect(table).toBeLessThanOrEqual(inner);
       expect(table).toBeGreaterThan(inner - size);
     });
@@ -1114,7 +1139,7 @@ describe("AI の発言の Markdown の表示", () => {
       expect(loaded[0].textContent).toBe("");
       expect(loaded[0].querySelector("img[src]")?.getAttribute("alt")).toBe("設定");
       const lineSize = Number.parseFloat(getComputedStyle(loaded[0].closest(".cm-line")!).fontSize);
-      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 1.1, 6);
+      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 28 / lineSize + 0.1, 6);
       expect(widthEm(short[0])).toBe(widthEm(loaded[0]));
       expect(textWidth).toBeLessThan(widthEm(loaded[0]));
     });
@@ -1141,6 +1166,40 @@ describe("AI の発言の Markdown の表示", () => {
 
       expect(rows(view)).toHaveLength(2);
       expect(view.contentDOM.textContent).toContain("| とても長いセル | **1** |");
+    });
+  });
+
+  it("（US-077）あなたの発言の帯の中の表でも帯の地の色と左の線を残し、本文の 2 行目から 1 行おきに薄い地色を重ねる", () => {
+    const you = (value: string): LineInfo => text(value, { seq: 1, markdown: true });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        you("| 見出し | 値 |"),
+        you("| --- | --- |"),
+        you("| 一 | あ |"),
+        you("| 二 | い |"),
+        you("| 三 | う |"),
+      ],
+    });
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const second = lines.find((line) => line.textContent === "二い")!;
+    const first = lines.find((line) => line.textContent === "一あ")!;
+    const style = getComputedStyle(second);
+
+    expect({
+      band: second.classList.contains("cm-band-you"),
+      background: style.backgroundColor,
+      bar: style.boxShadow,
+      stripe: second.getAttribute("style")?.includes("color-mix(in srgb, var(--color-ink) 3.5%"),
+      firstStripe: first.getAttribute("style")?.includes("color-mix"),
+      inlineBackground: second.style.backgroundColor,
+    }).toEqual({
+      band: true,
+      background: "var(--color-raised)",
+      bar: "inset 3px 0 0 var(--color-accent)",
+      stripe: true,
+      firstStripe: false,
+      inlineBackground: "",
     });
   });
 

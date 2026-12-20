@@ -28,14 +28,16 @@ import {
 } from "@codemirror/view";
 import {
   estimateWidth,
+  layersStyle,
   relayoutTables,
   TableLayout,
+  tableLayers,
   tableRanges,
   tableTheme,
   type QuotedRules,
   type TextWidth,
 } from "./markdown-table";
-import { blockRanges, blockTheme, Marker } from "./markdown-blocks";
+import { blockRanges, blockTheme, Marker, type CodeLineInfo } from "./markdown-blocks";
 import {
   CellImage,
   hasImageSyntax,
@@ -91,6 +93,104 @@ class ImageLabel extends WidgetType {
   }
 }
 
+function codeBlockLines(
+  doc: Text,
+  tree: MarkdownTree,
+  offset: number,
+  reveal: ReadonlySet<number>,
+): Map<number, CodeLineInfo> {
+  const result = new Map<number, CodeLineInfo>();
+  const update = (number: number, patch: Partial<CodeLineInfo>) => {
+    const existing = result.get(number);
+    result.set(number, {
+      kind: "line",
+      revealed: reveal.has(number),
+      ...existing,
+      ...patch,
+    });
+  };
+  const collect = (node: SyntaxNode) => {
+    const lines: number[] = [];
+    const starts = new Map<number, number>();
+    for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+      if (child.name !== "CodeText") continue;
+      const from = child.from + offset;
+      const to = child.to + offset;
+      if (to <= from) continue;
+      const first = doc.lineAt(from);
+      const last = doc.lineAt(Math.max(from, to - 1));
+      for (let number = first.number; number <= last.number; number++) {
+        if (!lines.includes(number)) lines.push(number);
+        const line = doc.line(number);
+        const start = number === first.number ? from : line.from;
+        const previous = starts.get(number);
+        starts.set(number, previous === undefined ? start : Math.min(previous, start));
+      }
+    }
+    return { lines, starts };
+  };
+  tree.iterate({
+    enter(ref) {
+      if (ref.name === "FencedCode") {
+        const marks: SyntaxNode[] = [];
+        for (let child = ref.node.firstChild; child !== null; child = child.nextSibling)
+          if (child.name === "CodeMark") marks.push(child);
+        const [opening, closing] = marks;
+        const { lines, starts } = collect(ref.node);
+        for (const number of lines) {
+          update(number, {
+            kind: "line",
+            revealed: reveal.has(number),
+            sourceStart: starts.get(number),
+          });
+        }
+        if (opening) {
+          const line = doc.lineAt(opening.from + offset);
+          if (!reveal.has(line.number))
+            update(line.number, { kind: "pad", revealed: false, padEdge: "top" });
+        }
+        if (closing) {
+          const line = doc.lineAt(closing.from + offset);
+          if (!reveal.has(line.number))
+            update(line.number, { kind: "pad", revealed: false, padEdge: "bottom" });
+        } else if (lines.length > 0) {
+          const last = Math.max(...lines);
+          if (!reveal.has(last)) {
+            const existing = result.get(last);
+            if (existing) result.set(last, { ...existing, bottom: true });
+          }
+        }
+        return false;
+      }
+      if (ref.name === "CodeBlock") {
+        const { lines, starts } = collect(ref.node);
+        if (lines.length === 0) return false;
+        const sorted = [...lines].sort((a, b) => a - b);
+        for (const number of sorted) {
+          update(number, {
+            kind: "line",
+            revealed: reveal.has(number),
+            sourceStart: starts.get(number),
+          });
+        }
+        const first = sorted[0];
+        const last = sorted[sorted.length - 1];
+        if (!reveal.has(first)) {
+          const existing = result.get(first);
+          if (existing) result.set(first, { ...existing, top: true });
+        }
+        if (!reveal.has(last)) {
+          const existing = result.get(last);
+          if (existing) result.set(last, { ...existing, bottom: true });
+        }
+        return false;
+      }
+      return undefined;
+    },
+  });
+  return result;
+}
+
 export function markdownRanges(
   doc: Text,
   reveal: ReadonlySet<number>,
@@ -103,6 +203,7 @@ export function markdownRanges(
     base = null,
     imageWidth = () => null,
     window,
+    fontSize = 16,
   }: {
     tree?: MarkdownTree;
     width?: TextWidth;
@@ -110,6 +211,7 @@ export function markdownRanges(
     base?: ImageBase | null;
     imageWidth?: (url: string) => number | null;
     window?: { from: number; to: number };
+    fontSize?: number;
   } = {},
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
@@ -123,7 +225,7 @@ export function markdownRanges(
       ? new CellImage(url, alt, relayoutTables)
       : new ImageLabel(alt);
   };
-  const quotedRules: QuotedRules = new Map();
+  const lineLayers: QuotedRules = new Map();
   const ranges = markdownSpans(doc, reveal, from, to, tree, window).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
@@ -146,7 +248,8 @@ export function markdownRanges(
             width,
             available,
             cellWidth,
-            quotedRules,
+            fontSize,
+            lineLayers,
           );
         case "line":
           if (range.format === "heading")
@@ -155,14 +258,58 @@ export function markdownRanges(
                 class: `cm-file-heading cm-file-heading-${range.level}`,
               }).range(range.at),
             ];
-          if (range.format === "code")
-            return [Decoration.line({ class: "cm-file-code-line" }).range(range.at)];
-          if (range.quoted) quotedRules.set(range.number, { edge: "middle", width: "full" });
+          if (range.format === "code") return [];
+          if (range.quoted) {
+            lineLayers.set(range.number, {
+              ...lineLayers.get(range.number),
+              rule: { edge: "middle", width: "full", thickness: "0.25em" },
+            });
+          }
           return [Decoration.line({ class: "cm-file-rule" }).range(range.at)];
       }
     },
   );
-  return [...blockRanges(doc, tree, from, reveal, quotedRules, window), ...ranges];
+  const codeLines = codeBlockLines(doc, tree, from, reveal);
+  const block = blockRanges(doc, tree, from, reveal, lineLayers, codeLines, window);
+  const extra: Range<Decoration>[] = [];
+  for (const [number, layers] of lineLayers) {
+    if (block.decorated.has(number)) continue;
+    const layersList = tableLayers(layers, "0px");
+    if (layersList.length === 0) continue;
+    extra.push(
+      Decoration.line({
+        attributes: { style: layersStyle(layersList, "content-box") },
+      }).range(doc.line(number).from),
+    );
+  }
+  for (const [number, info] of codeLines) {
+    const line = doc.line(number);
+    if (info.kind === "pad") {
+      extra.push(
+        Decoration.line({
+          class: `cm-file-code-pad ${
+            info.padEdge === "top" ? "cm-file-code-pad-top" : "cm-file-code-pad-bottom"
+          }`,
+        }).range(line.from),
+      );
+      continue;
+    }
+    const classes = ["cm-file-code-line"];
+    if (info.revealed) classes.push("cm-file-code-revealed");
+    else {
+      if (info.top) classes.push("cm-file-code-first");
+      if (info.bottom) classes.push("cm-file-code-last");
+    }
+    extra.push(Decoration.line({ class: classes.join(" ") }).range(line.from));
+    if (
+      !info.revealed &&
+      !block.decorated.has(number) &&
+      info.sourceStart !== undefined &&
+      info.sourceStart > line.from
+    )
+      extra.push(Decoration.replace({}).range(line.from, info.sourceStart));
+  }
+  return [...block.ranges, ...ranges, ...extra];
 }
 
 export type MarkdownSource = {
@@ -493,6 +640,7 @@ function decorations(
           available: layout.available,
           base: view.state.facet(markdownImageBase),
           imageWidth: layout.imageWidth,
+          fontSize: layout.lineFont,
         }),
       );
     }
@@ -523,15 +671,79 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   "[data-md-fold]::before": { content: "'▸'", color: "var(--color-accent)", marginRight: "8px" },
   '[data-md-fold][aria-expanded="true"]::before': { content: "'▾'" },
-  ".cm-file-heading": { fontWeight: "700", fontSize: "1.12em" },
-  ".cm-file-heading-1": { fontSize: "1.4em" },
-  ".cm-file-heading-2": { fontSize: "1.25em" },
+  ".cm-file-heading": { fontWeight: "700", lineHeight: "1.25" },
+  ".cm-file-heading-1": {
+    fontSize: "2em",
+    paddingBottom: "0.3em",
+    borderBottomWidth: "1px",
+    borderBottomStyle: "solid",
+    borderBottomColor: "var(--color-line)",
+  },
+  ".cm-file-heading-2": {
+    fontSize: "1.5em",
+    paddingBottom: "0.3em",
+    borderBottomWidth: "1px",
+    borderBottomStyle: "solid",
+    borderBottomColor: "var(--color-line)",
+  },
+  ".cm-file-heading-3": { fontSize: "1.25em" },
+  ".cm-file-heading-4": { fontSize: "1em" },
+  ".cm-file-heading-5": { fontSize: "0.875em" },
+  ".cm-file-heading-6": { fontSize: "0.85em", color: "var(--color-muted)" },
   ".cm-file-strong": { fontWeight: "700" },
   ".cm-file-emphasis": { fontStyle: "italic" },
-  ".cm-file-inline-code, .cm-file-code-line": {
+  ".cm-file-inline-code": {
     fontFamily: "var(--font-mono)",
+    fontSize: "85%",
+    padding: "0.2em 0.4em",
+    borderRadius: "6px",
     backgroundColor: "var(--color-ground)",
   },
+  ".cm-file-heading .cm-file-inline-code": { fontSize: "1em", padding: "0 0.2em" },
+  ".cm-file-code-line, .cm-file-code-pad": { position: "relative", isolation: "isolate" },
+  ".cm-file-code-line::before, .cm-file-code-pad::before": {
+    content: '""',
+    position: "absolute",
+    left: "var(--code-box-left, var(--line-pad, 0px))",
+    right: "var(--line-end, 16px)",
+    top: "0",
+    bottom: "0",
+    backgroundColor: "var(--color-ground)",
+    zIndex: "-1",
+    pointerEvents: "none",
+  },
+  ".cm-file-code-first::before, .cm-file-code-pad-top::before": {
+    borderTopLeftRadius: "6px",
+    borderTopRightRadius: "6px",
+  },
+  ".cm-file-code-last::before, .cm-file-code-pad-bottom::before": {
+    borderBottomLeftRadius: "6px",
+    borderBottomRightRadius: "6px",
+  },
+  ".cm-file-code-line": {
+    fontFamily: "var(--font-mono)",
+    fontSize: "85%",
+    lineHeight: "1.45",
+    paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
+    paddingRight: "calc(var(--line-end, 16px) + 16px)",
+  },
+  ".cm-file-code-line.cm-file-code-first": { paddingTop: "16px" },
+  ".cm-file-code-line.cm-file-code-last": { paddingBottom: "16px" },
+  ".cm-file-code-line.cm-file-code-revealed": {
+    paddingLeft: "var(--line-pad, 0px)",
+    paddingRight: "var(--line-end, 16px)",
+    paddingTop: "0",
+    paddingBottom: "0",
+  },
+  ".cm-file-code-pad": {
+    lineHeight: "16px",
+    paddingLeft: "var(--line-pad, 0px)",
+    paddingRight: "var(--line-end, 16px)",
+  },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-line::before":
+    { display: "none" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-pad::before":
+    { display: "none" },
   ".cm-file-strike": { textDecoration: "line-through" },
   ".cm-web-link": {
     color: "var(--color-accent)",
@@ -541,7 +753,10 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   ".cm-file-link": { color: "var(--color-accent)" },
   ".cm-file-rule": {
-    background: "linear-gradient(var(--color-line), var(--color-line)) no-repeat 0 50% / 100% 1px",
+    backgroundImage: "linear-gradient(var(--color-line), var(--color-line))",
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "0 50%",
+    backgroundSize: "100% 0.25em",
     backgroundOrigin: "content-box",
   },
   ...tableTheme,

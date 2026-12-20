@@ -75,6 +75,7 @@ const BAND_PAD = "12px";
 function createBufferTheme(side: BufferSide): Extension {
   const metrics = sideMetrics(side);
   const linePad = side === "tree" || side === "right" ? "4px" : "8px";
+  const lineEnd = side === "tree" ? "8px" : side === "right" ? "12px" : "16px";
   const activeLine = `&.cm-focused > .cm-scroller:not(.${VISUAL_CHAR}) .cm-line.cm-activeLine`;
   return EditorView.theme({
     "&": {
@@ -100,7 +101,8 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     ".cm-line": {
       "--line-pad": linePad,
-      padding: `0 ${side === "tree" ? "8px" : side === "right" ? "12px" : "16px"} 0 ${linePad}`,
+      "--line-end": lineEnd,
+      padding: `0 ${lineEnd} 0 ${linePad}`,
       borderRadius: "6px",
     },
     [`.cm-line.${KIND_CLASS}add, .cm-line.${KIND_CLASS}del`]: { borderRadius: "0" },
@@ -227,7 +229,6 @@ function createBufferTheme(side: BufferSide): Extension {
     [`.cm-line.${BAND_AI}`]: {
       boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
     },
-    [`.cm-line.${BAND_YOU}.cm-file-code-line`]: { backgroundColor: "var(--color-ground)" },
     [`.cm-line.${BAND_YOU}.${BAND_FIRST}`]: { borderTopRightRadius: "8px" },
     [`.cm-line.${BAND_YOU}.${BAND_LAST}:not(.${BAND_BEFORE_END}), .cm-line.${BAND_YOU}.${BAND_END}:not(.${BAND_BEFORE_END})`]:
       { borderBottomRightRadius: "8px" },

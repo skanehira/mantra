@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
-import { DiagramRenderer, MarkdownBlock } from "./MarkdownBlock";
+import { DiagramRenderer, MarkdownBlock, MarkdownInline } from "./MarkdownBlock";
 
 function failureRecord() {
   const failed = new Set<string>();
@@ -321,5 +321,184 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
         [urls, 2, "diagram"],
       ]);
     });
+  });
+});
+
+describe("部品のウィンドウの Markdown の見た目", () => {
+  it("（US-077）見出し・インラインコード・コードの囲み・引用・横線が本文の大きさを基準にした規則で出る", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "# 一\n\n## 二\n\n### 三\n\n#### 四\n\n##### 五\n\n###### 六\n\n" +
+          "本文の `code`\n\n## 見出しの `code`\n\n```ts\nconst a = 1;\n```\n\n" +
+          "> 引用\n>\n> > 入れ子\n\n---"
+        }
+      />,
+    );
+
+    expect(
+      [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+        .slice(0, 6)
+        .map((heading) => heading.className),
+    ).toEqual([
+      "text-[2em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
+      "text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
+      "text-[1.25em] leading-[1.25] font-bold",
+      "text-[1em] leading-[1.25] font-bold",
+      "text-[0.875em] leading-[1.25] font-bold",
+      "text-[0.85em] leading-[1.25] font-bold text-muted",
+    ]);
+    expect(
+      [...container.querySelectorAll("code")].map((code) => [
+        code.parentElement?.tagName,
+        code.className,
+      ]),
+    ).toEqual([
+      ["P", "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]"],
+      ["H2", "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"],
+      ["PRE", ""],
+    ]);
+    expect([...container.querySelectorAll("pre")].map((pre) => pre.className)).toEqual([
+      "overflow-x-auto rounded-[6px] bg-ground p-[16px] font-mono text-[0.85em] leading-[1.45]",
+    ]);
+    expect(container.querySelector("pre")?.textContent).toBe("const a = 1;");
+    expect([...container.querySelectorAll("blockquote")].map((quote) => quote.className)).toEqual([
+      "border-l-[0.25em] border-line pl-[1em] text-muted",
+      "border-l-[0.25em] border-line pl-[1em] text-muted",
+    ]);
+    expect(container.querySelector("hr")?.className).toBe("my-2 border-t-[0.25em] border-line");
+  });
+
+  it("字下げで書いたコードも同じ箱に入れ、コードの行の間に空行を増やさない", () => {
+    const { container } = render(<MarkdownBlock source={"    one\n      two"} />);
+
+    expect(container.querySelector("pre")?.textContent).toBe("one\n  two");
+    expect(container.querySelector("pre")?.className).toBe(
+      "overflow-x-auto rounded-[6px] bg-ground p-[16px] font-mono text-[0.85em] leading-[1.45]",
+    );
+  });
+
+  it("ボードのカードの題名のインラインコードは今までの見た目のままにする", () => {
+    const { container } = render(<MarkdownInline source={"題名の `code`"} />);
+
+    expect(container.querySelector("code")?.className).toBe(
+      "rounded bg-raised px-1 font-mono text-[12px]",
+    );
+  });
+
+  it("（US-077）箇条書き・番号付き・タスクのリストが段の印と字下げと項目の余白を持つ", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "- 一\n  - 二\n    - 三\n      - 四\n\n" +
+          "3. い\n7. ろ\n   1. は\n   9. に\n      1. ほ\n      2. へ\n\n" +
+          "- [ ] 未\n- [x] 済"
+        }
+      />,
+    );
+    const lists = [...container.querySelectorAll("ul, ol")];
+    const topLists = [...container.querySelector(":scope > div")!.children].filter(
+      (element) => element.tagName === "UL" || element.tagName === "OL",
+    );
+    const items = [...container.querySelectorAll("li")];
+
+    expect(items.map((item) => item.getAttribute("data-marker"))).toEqual([
+      "•",
+      "◦",
+      "▪",
+      "▪",
+      "3.",
+      "4.",
+      "i.",
+      "ii.",
+      "a.",
+      "b.",
+      "☐",
+      "☑",
+    ]);
+    expect(
+      items.filter((item) => item.querySelector("ul, ol") === null).map((item) => item.textContent),
+    ).toEqual(["四", "い", "は", "ほ", "へ", "未", "済"]);
+    expect(
+      topLists.map((list) => [list.tagName, list.getAttribute("start"), list.className]),
+    ).toEqual([
+      ["UL", null, "m-0 list-none p-0 [&>li+li]:mt-[0.25em]"],
+      ["OL", "3", "m-0 list-none p-0 [&>li+li]:mt-[0.25em]"],
+      ["UL", null, "m-0 list-none p-0 [&>li+li]:mt-[0.25em]"],
+    ]);
+    expect(new Set(lists.map((list) => list.className))).toEqual(
+      new Set(["m-0 list-none p-0 [&>li+li]:mt-[0.25em]"]),
+    );
+    expect(new Set(items.map((item) => item.className))).toEqual(
+      new Set([
+        "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.35em] before:content-[attr(data-marker)]",
+      ]),
+    );
+  });
+
+  it("（US-077）表のすべてのセルに 4 辺の線と余白を付け、見出しは中央・本文は左に揃え、揃えの指定を列に当て、本文の 2 行目から 1 行おきに薄い地色を重ねる", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "| 左 | 中央 | 右 | 余り |\n" +
+          "| :--- | :---: | ---: | --- |\n" +
+          "| 一 | 二 | 三 |\n" +
+          "| 四 | 五 | 六 | 七 |\n" +
+          "| 八 | 九 | 十 | 十一 |"
+        }
+      />,
+    );
+    const table = container.querySelector("table")!;
+    const head = [...container.querySelectorAll("th")];
+    const rows = [...container.querySelectorAll("tbody tr")].map((row) => [
+      ...row.querySelectorAll("td"),
+    ]);
+
+    expect(table.className).toBe("my-1 max-w-full border-collapse");
+    expect(head.map((cell) => cell.className)).toEqual([
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
+    ]);
+    expect(head.map((cell) => [cell.textContent, cell.style.textAlign])).toEqual([
+      ["左", "left"],
+      ["中央", "center"],
+      ["右", "right"],
+      ["余り", ""],
+    ]);
+    expect(
+      rows.map((cells) => ({
+        texts: cells.map((cell) => cell.textContent),
+        classes: new Set(cells.map((cell) => cell.className)),
+        aligns: cells.map((cell) => cell.style.textAlign),
+        stripe: cells[0].closest("tr")!.style.backgroundColor,
+      })),
+    ).toEqual([
+      {
+        texts: ["一", "二", "三", ""],
+        classes: new Set([
+          "border border-line px-[13px] py-[6px] align-middle tabular-nums text-left",
+        ]),
+        aligns: ["left", "center", "right", ""],
+        stripe: "",
+      },
+      {
+        texts: ["四", "五", "六", "七"],
+        classes: new Set([
+          "border border-line px-[13px] py-[6px] align-middle tabular-nums text-left",
+        ]),
+        aligns: ["left", "center", "right", ""],
+        stripe: "color-mix(in srgb, var(--color-ink) 3.5%, transparent)",
+      },
+      {
+        texts: ["八", "九", "十", "十一"],
+        classes: new Set([
+          "border border-line px-[13px] py-[6px] align-middle tabular-nums text-left",
+        ]),
+        aligns: ["left", "center", "right", ""],
+        stripe: "",
+      },
+    ]);
   });
 });
