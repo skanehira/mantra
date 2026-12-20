@@ -43,9 +43,7 @@ import { withImageModal, type LineInfo } from "../../buffer/line";
 import { canPlaceCursor } from "../../buffer/no-cursor";
 import type { WorkMonitor } from "./work-monitor";
 import type { RecapSession } from "../recap/session";
-import { firstUnreadSeq } from "../recap/open-position";
 import type { ShownRead } from "../recap/shown-read";
-import { threadOpenTarget } from "../stock/thread-open";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
 import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
@@ -82,7 +80,6 @@ import {
   type ConversationLine,
   type ResultSource,
   type ToolResultEvent,
-  type ToolUseEvent,
 } from "./lines";
 import { ConversationCompletion } from "./completion";
 import { relatedLinkPrefix, relatedTargets } from "./related";
@@ -774,45 +771,9 @@ export class ConversationSession {
     handle.replaceAll([...this.head, ...body]);
     this.refreshTail();
     if (this.recap) this.recap.bound(handle);
-    else if (this.view === "stock-thread") this.openThreadAt(handle);
     else if (openAtTail && this.state.data?.conversation.runState === "working")
       handle.jumpTo(Math.max(0, this.bodyLines().length - 1), { remember: false });
   };
-  private openThreadAt(handle: BufferHandle): void {
-    const data = this.state.data;
-    if (!data) return;
-    const runState = data.conversation.runState;
-    const moving =
-      runState === "working" || runState === "waiting_answer" || runState === "waiting_permission";
-    const target = threadOpenTarget(this.bodyLines(), {
-      moving,
-      unreadSeq: moving ? null : this.unreadAnswerSeq(data.conversation.lastReadSeq),
-    });
-    if (!target) return;
-    handle.jumpTo(target.line, {
-      remember: false,
-      ...(target.top ? { topLine: target.line } : {}),
-    });
-  }
-  private unreadAnswerSeq(lastReadSeq: number): number | null {
-    const data = this.state.data;
-    if (!data) return null;
-    const uses = new Map<string, ToolUseEvent>();
-    for (const event of this.events)
-      if (event.type === "tool_use") uses.set(event.payload.tool_use_id, event);
-    return firstUnreadSeq(
-      this.events,
-      lastReadSeq,
-      (event) =>
-        this.shownInBody(event.seq) &&
-        (event.type === "question" ||
-          (event.type === "permission_request" && event.seq === data.pendingPermission?.seq) ||
-          eventLines(event, this.id, data.conversation.cwd, false, {
-            use: event.type === "tool_result" ? uses.get(event.payload.tool_use_id) : undefined,
-            follows: true,
-          }).some(canPlaceCursor)),
-    );
-  }
   private display(event: Event, lines: LineInfo[], before: Band | null) {
     const shown = withAiSpeaker(event, before, this.withUnread(lines));
     return { shown, band: bandAfter(shown, before) };

@@ -103,14 +103,13 @@ test("12会話の出力中に1万行の会話でキーを押すと、次の描�
   await page.goto("/conversations/" + workload.ids[0]);
   const pane = page.getByRole("region", { name: "会話: " + title, exact: true });
   const editor = pane.getByRole("textbox", { name: "バッファ", exact: true });
-  const cursor = pane.locator('[data-cursor-line="true"]');
-  const activeText = async () => ((await cursor.first().textContent()) ?? "").trim();
+  const cursor = pane.locator(".cm-line.cm-activeLine");
   await expect(editor).toBeFocused();
   await page.keyboard.press("Shift+KeyG");
-  await expect.poll(activeText).toBe("履歴 10000");
+  await expect(cursor).toHaveText("履歴 10000");
   await page.keyboard.press("g");
   await page.keyboard.press("g");
-  await expect.poll(activeText).toBe("履歴 00001");
+  await expect(cursor).toHaveText("履歴 00001");
 
   const sent = await Promise.all(
     workload.ids.map((id, index) =>
@@ -141,8 +140,8 @@ test("12会話の出力中に1万行の会話でキーを押すと、次の描�
         const start = event.timeStamp;
         const expected = "履歴 " + String(samples.length + 2).padStart(5, "0");
         const isVisible = () => {
-          const active = content.querySelector('[data-cursor-line="true"]');
-          if (active?.textContent?.trim() !== expected) return false;
+          const active = content.querySelector(".cm-line.cm-activeLine");
+          if (active?.textContent !== expected) return false;
           const line = active.getBoundingClientRect();
           const clip = scroller.getBoundingClientRect();
           return (
@@ -177,7 +176,7 @@ test("12会話の出力中に1万行の会話でキーを押すと、次の描�
     );
   }
   const after = workload.counts();
-  await expect.poll(activeText).toBe("履歴 00051");
+  await expect(cursor).toHaveText("履歴 00051");
   const measurements = await page.evaluate(() => (globalThis as MeasuringPage).keyToPaint ?? []);
   const sorted = [...measurements].sort((a, b) => a - b);
   const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1]!;
@@ -192,171 +191,4 @@ test("12会話の出力中に1万行の会話でキーを押すと、次の描�
   expect(after.every((count, index) => count > before[index]!)).toBe(true);
   expect(p95).toBeLessThanOrEqual(100);
   await capture(page, "12会話の出力中に長い会話の51行目へキー操作で移動した画面");
-});
-
-test("1万行の履歴の後ろの1万行の書きかけに末尾へ追記したとき、95パーセンタイルが100ミリ秒以下になる", async ({
-  page,
-}) => {
-  const home = process.env.SUKUNA_E2E_HOME;
-  if (!home) throw new Error("E2E のデータの置き場所がありません");
-  const project = randomUUID();
-  const id = ulid();
-  const directory = mkdtempSync(join(home, "append-performance-"));
-  const db = new Database(databasePath(home), { fileMustExist: true });
-  db.pragma("foreign_keys = ON");
-  db.pragma("busy_timeout = 5000");
-  try {
-    db.transaction(() => {
-      db.prepare(
-        "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES(?,?,?,'main','01J0000000000000000000000W')",
-      ).run(project, "追記の応答時間", directory);
-      db.prepare(`
-        INSERT INTO conversations
-          (id,project_id,kind,cwd,title,last_seq,last_read_seq,last_activity_at)
-        VALUES(?,?,'chat',?,?,1,1,?)
-      `).run(id, project, directory, "追記の応答時間", Date.now());
-      db.prepare(
-        "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES(?,1,'assistant_text',?,?)",
-      ).run(
-        id,
-        JSON.stringify({
-          text: Array.from(
-            { length: 10_000 },
-            (_, index) => "履歴 " + String(index + 1).padStart(5, "0"),
-          ).join("\n"),
-          parent_tool_use_id: null,
-        }),
-        Date.now(),
-      );
-    })();
-
-    await page.goto(`/conversations/${id}`);
-    const pane = page.getByRole("region", { name: "会話: 追記の応答時間", exact: true });
-    await expect(pane.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
-    await page.waitForFunction(() => {
-      const element = document.querySelector("[data-html-buffer]") as
-        | (HTMLElement & { __bufferHandle?: unknown })
-        | null;
-      return Boolean(element?.__bufferHandle);
-    });
-    await expect(pane.getByText("履歴 10000", { exact: true }).first()).toBeVisible();
-    await capture(page, "1万行の履歴を開いた会話");
-
-    const samples = await page.evaluate(async () => {
-      type DraftLine = { kind: "text"; text: string; markdown: boolean };
-      const element = document.querySelector("[data-html-buffer]") as HTMLElement & {
-        __bufferHandle?: {
-          setTail(part: string, lines: DraftLine[]): void;
-          jumpTo(line: number, options?: { column?: number }): void;
-        };
-        __htmlView?: {
-          state: { doc: { lines: number; line(number: number): { text: string } } };
-        };
-      };
-      const handle = element.__bufferHandle!;
-      const view = element.__htmlView!;
-      const sourceLastLine = () => view.state.doc.line(view.state.doc.lines).text;
-      const scroller = element.closest(".cm-scroller") as HTMLElement;
-      const draft: DraftLine[] = Array.from({ length: 10_000 }, (_, index) => ({
-        kind: "text",
-        text: "試験 " + String(index + 1).padStart(5, "0"),
-        markdown: true,
-      }));
-      const nextFrame = () =>
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const activeSpan = () => element.querySelector<HTMLElement>('[data-cursor-line="true"]');
-      const activeLine = () => (activeSpan()?.textContent ?? "").replace(/\n$/, "");
-      const visible = () => {
-        const active = activeSpan();
-        if (!active) return false;
-        const rect = active.getBoundingClientRect();
-        const clip = scroller.getBoundingClientRect();
-        return (
-          rect.height > 0 &&
-          rect.top >= clip.top - 0.5 &&
-          rect.bottom <= clip.bottom + 0.5 &&
-          rect.left >= clip.left - 0.5 &&
-          rect.right <= Math.min(clip.right, window.innerWidth) + 0.5
-        );
-      };
-      const waitVisible = async (expected: string) => {
-        const started = performance.now();
-        const shown = expected.trimEnd();
-        while (performance.now() - started < 5000) {
-          if (activeLine() === shown && sourceLastLine() === expected && visible()) {
-            await nextFrame();
-            if (activeLine() === shown && sourceLastLine() === expected && visible()) return;
-          }
-          await nextFrame();
-        }
-        const active = activeSpan();
-        throw new Error(
-          "最終行が画面内に見えません: " +
-            expected +
-            " / active=" +
-            activeLine() +
-            " / scrollTop=" +
-            scroller.scrollTop +
-            " / rect=" +
-            JSON.stringify(active?.getBoundingClientRect()) +
-            " / clip=" +
-            JSON.stringify(scroller.getBoundingClientRect()),
-        );
-      };
-
-      handle.setTail("reply", draft);
-      handle.jumpTo(1_000_000);
-      await waitVisible("試験 10000");
-
-      const samples: number[] = [];
-      const baseText = "試験 10000";
-      for (let set = 0; set < 3; set++) {
-        if (set > 0) {
-          handle.setTail("reply", draft);
-          handle.jumpTo(1_000_000);
-          await waitVisible(baseText);
-        }
-        let text = baseText;
-        for (let append = 0; append < 8; append++) {
-          text += append % 2 === 0 ? " " : "追記";
-          const lines = draft.slice();
-          lines[9999] = { ...draft[9999]!, text };
-          const started = performance.now();
-          handle.setTail("reply", lines);
-          await waitVisible(text);
-          samples.push(performance.now() - started);
-        }
-      }
-      return samples;
-    });
-
-    const sorted = [...samples].sort((left, right) => left - right);
-    const median = (sorted[11]! + sorted[12]!) / 2;
-    const p95 = sorted[22]!;
-    const baseline = {
-      medianMs: process.env.APPEND_BASELINE_MEDIAN_MS,
-      p95Ms: process.env.APPEND_BASELINE_P95_MS,
-    };
-    console.log(
-      JSON.stringify({
-        appendMs: samples,
-        medianMs: median,
-        p95Ms: p95,
-        baseline,
-      }),
-    );
-    expect(samples).toHaveLength(24);
-    expect(p95).toBeLessThanOrEqual(100);
-    await capture(page, "1万行の履歴と書きかけの末尾に追記した画面");
-  } finally {
-    try {
-      db.transaction(() => {
-        db.prepare("DELETE FROM conversations WHERE id = ?").run(id);
-        db.prepare("DELETE FROM projects WHERE id = ?").run(project);
-      })();
-    } finally {
-      db.close();
-      rmSync(directory, { recursive: true, force: true });
-    }
-  }
 });

@@ -74,7 +74,6 @@ const stepSchema = z.union([
       prefix: z.string(),
       count: z.number().int().positive(),
       interval_ms: z.number().int().positive(),
-      save: z.boolean().optional(),
     }),
   }),
   toolStepSchema,

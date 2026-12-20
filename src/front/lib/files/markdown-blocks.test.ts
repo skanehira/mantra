@@ -72,6 +72,28 @@ describe("リストの出し方", () => {
   });
 });
 
+describe("記号を出す行", () => {
+  it("（US-077）選択の終わりが次の行の頭にあり、その行の文字を 1 つも含まないときは、その行を整えたまま出す", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: "- 項目\n- 二",
+        selection: { anchor: 0, head: 5 },
+        extensions: [markdownPreview],
+      }),
+    });
+
+    expect(
+      [...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent),
+    ).toEqual(["- 項目", "•二"]);
+    expect(view.contentDOM.querySelector(".cm-line")!.getAttribute("style") ?? "").not.toContain(
+      "padding-left",
+    );
+  });
+});
+
 describe("引用と横線と取り消し線とエスケープの出し方", () => {
   it("引用の > を隠し、深さの数だけ縦の線を引いて、引用の中のリストは線の右に出す", () => {
     const [quote, nested, list] = open(["> 引用", "> > 二重", "> - 項目"]);
@@ -87,12 +109,12 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
     expect(em(list, "padding-left") + em(list, "text-indent")).toBe(em(quote, "padding-left"));
   });
 
-  it("横線は文字を隠して線にし、取り消し線の記号は表示したまま文字だけに線を引き、エスケープは記号を隠す", () => {
+  it("横線は文字を隠して線にし、取り消し線とエスケープは記号を隠す", () => {
     const [, rule, , strike] = open(["", "---", "", "~~旧~~ と \\*印"]);
 
     expect(rule.textContent).toBe("");
     expect(rule.classList.contains("cm-file-rule")).toBe(true);
-    expect(strike.textContent).toBe("~~旧~~ と *印");
+    expect(strike.textContent).toBe("旧 と *印");
     expect(strike.querySelector(".cm-file-strike")?.textContent).toBe("旧");
   });
 
@@ -115,13 +137,5 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
       `3px 100%,calc(100% - ${start}) 1px`,
       "padding-box",
     ]);
-  });
-});
-
-describe("HTML ブロックのタグ", () => {
-  it("属性値の中に > がある a タグも、タグ全体を隠してリンク名だけを残す", () => {
-    const [line] = open(['<a title="a > b" href="https://example.com">abc</a>']);
-
-    expect(line.textContent).toBe("abc");
   });
 });

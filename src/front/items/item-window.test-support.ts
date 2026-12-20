@@ -129,12 +129,5 @@ export function lineView(region: Element): EditorView {
     ? (region as HTMLElement)
     : region.querySelector<HTMLElement>('[role="listbox"]');
   if (items) return itemLineView(items) as unknown as EditorView;
-  const html = region.matches("[data-html-buffer]")
-    ? (region as HTMLElement)
-    : region.querySelector<HTMLElement>("[data-html-buffer]");
-  if (html) {
-    const view = (html as unknown as { __htmlView?: EditorView }).__htmlView;
-    if (view) return view;
-  }
   return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
 }

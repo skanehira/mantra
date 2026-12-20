@@ -52,28 +52,6 @@ export function inCell(node: MarkdownNode): boolean {
   return false;
 }
 
-export function inExtraCell(node: MarkdownNode): boolean {
-  let cell: MarkdownNode | null = node.parent;
-  while (cell && cell.name !== "TableCell") cell = cell.parent;
-  if (!cell) return false;
-  const row = cell.parent;
-  if (!row || (row.name !== "TableRow" && row.name !== "TableHeader")) return false;
-  const table = row.parent;
-  if (!table || table.name !== "Table") return false;
-  const header = table.getChild("TableHeader");
-  if (!header) return false;
-  let columns = 0;
-  for (let child = header.firstChild; child; child = child.nextSibling)
-    if (child.name === "TableCell") columns++;
-  let index = 0;
-  for (let child = row.firstChild; child; child = child.nextSibling) {
-    if (child.name !== "TableCell") continue;
-    if (child.from === cell.from && child.to === cell.to) return index >= columns;
-    index++;
-  }
-  return false;
-}
-
 export function isCellBreak(node: MarkdownNode, tag: string): boolean {
   return /^<br[ \t]*\/?>$/i.test(tag) && inCell(node);
 }
@@ -107,8 +85,6 @@ export function markdownSpans(
   window?: { from: number; to: number },
 ): MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
-  const marks: { from: number; to: number; format: InlineFormat }[] = [];
-  const markers: { from: number; to: number }[] = [];
   const hide = (from: number, to: number, image?: MarkdownNode) => {
     for (let number = doc.lineAt(from).number; number <= doc.lineAt(to).number; number++) {
       const line = doc.line(number);
@@ -125,10 +101,8 @@ export function markdownSpans(
     }
   };
   const mark = (from: number, to: number, format: InlineFormat) => {
-    if (from < to) marks.push({ from, to, format });
+    if (from < to) ranges.push({ kind: "mark", from, to, format });
   };
-  const htmlBlockTags = /<!--[\s\S]*?-->|<\/?[A-Za-z][A-Za-z0-9-]*(?:"[^"]*"|'[^']*'|[^"'>])*>/g;
-  const foldTag = /^<\/?(?:details|summary)(?=[\s/>]|$)/i;
 
   const offset = from;
   tree.iterate({
@@ -138,18 +112,13 @@ export function markdownSpans(
       const name = ref.name;
       const from = ref.from + offset;
       const to = ref.to + offset;
-      if (name === "HTMLBlock") {
-        const block = doc.sliceString(from, to);
-        for (let match; (match = htmlBlockTags.exec(block));)
-          if (!foldTag.test(match[0]))
-            hide(from + match.index, from + match.index + match[0].length);
-        return false;
-      }
+      if (name === "HTMLBlock") return false;
       if (name === "HTMLTag") {
-        const tag = doc.sliceString(from, to);
-        if (isCellBreak(ref.node, tag) && !reveal.has(doc.lineAt(from).number))
+        if (
+          isCellBreak(ref.node, doc.sliceString(from, to)) &&
+          !reveal.has(doc.lineAt(from).number)
+        )
           ranges.push({ kind: "cell-break", from, to });
-        else if (!foldTag.test(tag)) hide(from, to);
         return false;
       }
       if (name === "Table") ranges.push({ kind: "table", node: ref.node });
@@ -176,17 +145,17 @@ export function markdownSpans(
       } else if (name === "URL") {
         if (!linkParents.has(ref.node.parent?.name ?? "")) mark(from, to, "link");
       } else if (name === "Link" || name === "Image") {
-        if (name === "Link") {
-          mark(from, to, "link");
-          return undefined;
-        }
         const [opening, closing] = ref.node
           .getChildren("LinkMark")
           .map((marker) => ({ from: marker.from + offset, to: marker.to + offset }));
         if (opening && closing) {
-          if (inExtraCell(ref.node)) hide(from, to);
-          else hide(from, to, ref.node);
-          return false;
+          if (name === "Image") {
+            hide(from, to, ref.node);
+            return false;
+          }
+          hide(from, opening.to);
+          hide(closing.from, to);
+          mark(opening.to, closing.from, "link");
         }
       } else if (name === "HorizontalRule") {
         const line = doc.lineAt(from);
@@ -201,9 +170,7 @@ export function markdownSpans(
         hide(from, to);
       } else if (name === "Escape") {
         hide(from, from + 1);
-      } else if (name === "EmphasisMark" || name === "StrikethroughMark") {
-        markers.push({ from, to });
-      } else if (name === "CodeMark" || name === "CodeInfo") {
+      } else if (["EmphasisMark", "StrikethroughMark", "CodeMark", "CodeInfo"].includes(name)) {
         hide(from, to);
       } else if (name === "CodeText") {
         for (let number = doc.lineAt(from).number; number <= doc.lineAt(to).number; number++) {
@@ -216,22 +183,5 @@ export function markdownSpans(
       return undefined;
     },
   });
-  for (const item of marks) {
-    if (item.format === "link") {
-      ranges.push({ kind: "mark", from: item.from, to: item.to, format: item.format });
-      continue;
-    }
-    const pieces: { from: number; to: number }[] = [];
-    let cursor = item.from;
-    for (const marker of markers
-      .filter((marker) => marker.from < item.to && item.from < marker.to)
-      .sort((left, right) => left.from - right.from)) {
-      if (marker.from > cursor) pieces.push({ from: cursor, to: marker.from });
-      cursor = Math.max(cursor, marker.to);
-    }
-    if (cursor < item.to) pieces.push({ from: cursor, to: item.to });
-    for (const piece of pieces)
-      ranges.push({ kind: "mark", from: piece.from, to: piece.to, format: item.format });
-  }
   return ranges;
 }

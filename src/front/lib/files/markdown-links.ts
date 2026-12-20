@@ -3,14 +3,11 @@ import { parseFolds } from "./markdown-fold";
 import { linkParts, type MarkdownNode } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
-export type WebLinkKind = "markdown" | "reference" | "html" | "autolink" | "direct";
 export type WebLink = {
   from: number;
   to: number;
   url: string;
   labelFrom?: number;
-  kind?: WebLinkKind;
-  underline?: boolean;
 };
 
 export function linkAt(links: readonly WebLink[], position: number) {
@@ -234,258 +231,21 @@ function withoutFoldTags(text: string) {
   return lines.join("\n");
 }
 
-function referenceDefinitions(tree: ReturnType<typeof markdown.parse>, text: string) {
-  const definitions = new Map<string, string>();
-  tree.iterate({
-    enter(ref) {
-      if (ref.name !== "LinkReference") return;
-      const label = ref.node.getChild("LinkLabel");
-      const url = ref.node.getChild("URL");
-      if (!label || !url) return;
-      const key = referenceKey(text.slice(label.from + 1, label.to - 1));
-      if (!key || definitions.has(key)) return;
-      const raw = text.slice(url.from, url.to);
-      const destination = raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw;
-      definitions.set(key, destination);
-    },
-  });
-  return definitions;
-}
-
-function decodeHtmlAttribute(value: string) {
-  return value.replace(
-    /&(?:#(?:x([0-9a-fA-F]+)|([0-9]+))|([A-Za-z][A-Za-z0-9]+));/g,
-    (entity, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
-      if (hex !== undefined || dec !== undefined) {
-        const code = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec!, 10);
-        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : entity;
-      }
-      switch (name) {
-        case "amp":
-          return "&";
-        case "lt":
-          return "<";
-        case "gt":
-          return ">";
-        case "quot":
-          return '"';
-        case "apos":
-          return "'";
-        default:
-          return entity;
-      }
-    },
-  );
-}
-
-function htmlAnchorLinks(
-  text: string,
-  offset: number,
-  excludedRanges: readonly { from: number; to: number }[],
-  reserved: { from: number; to: number }[],
-) {
-  const links: WebLink[] = [];
-  const excludedAt = (from: number, to: number) =>
-    excludedRanges.some((range) => range.from < to && from < range.to);
-  const pattern = /<!--[\s\S]*?-->|<a(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
-  for (let match; (match = pattern.exec(text));) {
-    if (match[0].startsWith("<!--")) continue;
-    const openingMatch = /^<a(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(match[0]);
-    if (!openingMatch) continue;
-    const openingStart = match.index;
-    const labelStart = match.index + openingMatch[0].length;
-    const labelEnd = labelStart + (match[2] ?? "").length;
-    if (labelStart >= labelEnd) continue;
-    if (excludedAt(openingStart, labelStart)) continue;
-    reserved.push({ from: labelStart, to: labelEnd });
-    const attrs = match[1] ?? "";
-    const href = /href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs);
-    if (!href) continue;
-    const url = decodeHtmlAttribute((href[1] ?? href[2] ?? href[3] ?? "").trim());
-    if (!isWebUrl(url)) continue;
-    links.push({
-      from: offset + labelStart,
-      to: offset + labelEnd,
-      url,
-      kind: "html",
-      underline: true,
-    });
-  }
-  return links;
-}
-
-function markdownPcLinks(
-  text: string,
-  parsed: ReturnType<typeof markdown.parse>,
-  offset: number,
-  plain: boolean,
-): WebLink[] {
-  if (plain) {
-    const links: WebLink[] = [];
-    let start = 0;
-    parsed.iterate({
-      enter(ref) {
-        const named = ref.name === "Link";
-        if (!named && ref.name !== "Autolink" && !excluded.has(ref.name)) return;
-        directLinks(text.slice(start, ref.from), offset + start, links);
-        start = ref.to;
-        if (named) return false;
-        if (ref.name === "Autolink") {
-          const { destination } = linkParts(ref.node);
-          if (destination) {
-            const angle = text[destination.from] === "<" ? 1 : 0;
-            const from = destination.from + angle;
-            const to = destination.to - angle;
-            const url = text.slice(from, to);
-            if (isWebUrl(url))
-              links.push({
-                from: offset + from,
-                to: offset + to,
-                url,
-                kind: "autolink",
-                underline: true,
-              });
-          }
-        }
-        return false;
-      },
-    });
-    directLinks(text.slice(start), offset + start, links);
-    return links.map((link) => ({
-      ...link,
-      kind: link.kind ?? ("direct" as const),
-      underline: true,
-    }));
-  }
-  const definitions = referenceDefinitions(parsed, text);
-  const reserved: { from: number; to: number }[] = [];
-  const excludedRanges: { from: number; to: number }[] = [];
-  parsed.iterate({
-    enter(ref) {
-      if (
-        ref.name === "FencedCode" ||
-        ref.name === "CodeBlock" ||
-        ref.name === "InlineCode" ||
-        ref.name === "Image" ||
-        ref.name === "Link" ||
-        ref.name === "LinkReference"
-      ) {
-        excludedRanges.push({ from: ref.from, to: ref.to });
-        return false;
-      }
-      return undefined;
-    },
-  });
-  const html = htmlAnchorLinks(text, offset, excludedRanges, reserved);
-
-  const links: WebLink[] = [...html];
-  const direct: WebLink[] = [];
-  let start = 0;
-  parsed.iterate({
-    enter(ref) {
-      if (ref.name === "FencedCode" || ref.name === "CodeBlock") {
-        directLinks(text.slice(start, ref.from), offset + start, direct);
-        start = ref.to;
-        return false;
-      }
-      if (ref.name === "InlineCode" || ref.name === "Image") {
-        directLinks(text.slice(start, ref.from), offset + start, direct);
-        start = ref.to;
-        return false;
-      }
-      if (ref.name === "LinkReference") {
-        directLinks(text.slice(start, ref.from), offset + start, direct);
-        start = ref.to;
-        return false;
-      }
-      if (
-        ref.name === "HTMLTag" ||
-        ref.name === "HTMLBlock" ||
-        ref.name === "EmphasisMark" ||
-        ref.name === "StrikethroughMark" ||
-        ref.name === "TableDelimiter"
-      ) {
-        directLinks(text.slice(start, ref.from), offset + start, direct);
-        start = ref.to;
-        return false;
-      }
-      const named = ref.name === "Link";
-      if (!named && ref.name !== "Autolink") return undefined;
-      directLinks(text.slice(start, ref.from), offset + start, direct);
-      start = ref.to;
-      if (named) {
-        const { opening, closing, destination } = linkParts(ref.node);
-        let url: string | undefined;
-        if (destination) {
-          const angle = text[destination.from] === "<" ? 1 : 0;
-          url = text.slice(destination.from + angle, destination.to - angle);
-        } else if (opening && closing) {
-          const label = ref.node.getChild("LinkLabel");
-          const rawLabel = text.slice(opening.to, closing.from);
-          const labelText = label ? text.slice(label.from + 1, label.to - 1) : "";
-          const key = referenceKey(labelText || rawLabel);
-          url = definitions.get(key);
-        }
-        if (url && isWebUrl(url)) {
-          links.push({
-            from: offset + ref.from,
-            to: offset + ref.to,
-            url,
-            kind: destination ? "markdown" : "reference",
-            underline: false,
-          });
-        }
-        return false;
-      }
-      const { destination } = linkParts(ref.node);
-      if (destination) {
-        const angle = text[destination.from] === "<" ? 1 : 0;
-        const from = destination.from + angle;
-        const to = destination.to - angle;
-        const url = text.slice(from, to);
-        if (isWebUrl(url))
-          links.push({
-            from: offset + from,
-            to: offset + to,
-            url,
-            kind: "autolink",
-            underline: true,
-          });
-      }
-      return false;
-    },
-  });
-  directLinks(text.slice(start), offset + start, direct);
-  for (const link of direct) {
-    const from = link.from - offset;
-    const to = link.to - offset;
-    if (reserved.some((range) => range.from < to && from < range.to)) continue;
-    links.push({ ...link, kind: "direct", underline: true });
-  }
-  links.sort((left, right) => left.from - right.from || left.to - right.to);
-  return links;
-}
-
 export function markdownLinks(
   source: string,
   {
     tree,
     plain = false,
     offset = 0,
-    mode = "label",
   }: {
     tree?: ReturnType<typeof markdown.parse>;
     plain?: boolean;
     offset?: number;
-    mode?: "label" | "pc";
   } = {},
 ): WebLink[] {
-  if (!/https?:\/\//i.test(source) && mode !== "pc") return [];
+  if (!/https?:\/\//i.test(source)) return [];
   const text = withoutFoldTags(source);
   const parsed = tree && text === source ? tree : webMarkdown.parse(text);
-  if (mode === "pc") return markdownPcLinks(text, parsed, offset, plain);
   const links: WebLink[] = [];
   let start = 0;
   parsed.iterate({

@@ -4,7 +4,6 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
-import { expectTailShown } from "./tail-visibility";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -291,46 +290,6 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
     }
   } finally {
     await request.post(`${path}/stop`);
-  }
-});
-
-test("（US-078）作業中の会話を開くと末尾から表示し、出力が届いても末尾について行き、作業中の表示がウィンドウの下端に隠れず見える", async ({
-  page,
-}) => {
-  const id = "00000000000000000000000110";
-  const gate = join(process.env.SUKUNA_E2E_HOME!, "shop-api", ".tail-output-1");
-  try {
-    unlinkSync(gate);
-  } catch {}
-  try {
-    const started = await page.request.post(`/api/conversations/${id}/messages`, {
-      data: {
-        text: "作業の終わりを確かめる",
-        images: [],
-        mode: "send",
-        clientMessageId: "e2e-tail-follow",
-      },
-    });
-    expect(started.ok()).toBe(true);
-    await page.goto(`/conversations/${id}`);
-    const conversation = page.getByRole("region", { name: /^会話: / });
-    const working = conversation.getByLabel("作業中の状況");
-    await expect(working).toBeVisible();
-    await expectTailShown(conversation, working);
-    await capture(page, "作業中の会話を末尾から開いた状態");
-
-    await page.setViewportSize({ width: 1440, height: 600 });
-    await expectTailShown(conversation, working);
-    await capture(page, "ウィンドウを小さくしても末尾と作業中の表示が見える状態");
-
-    writeFileSync(gate, "");
-    await expectTailShown(conversation, working, "最後の行です。");
-    await capture(page, "出力が届いても末尾について行く作業中の会話");
-  } finally {
-    try {
-      unlinkSync(gate);
-    } catch {}
-    await page.request.post(`/api/conversations/${id}/stop`).catch(() => {});
   }
 });
 

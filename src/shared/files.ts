@@ -51,10 +51,6 @@ export const nameSearchResponseSchema = z.strictObject({
   truncated: z.boolean(),
 });
 export type NameSearchResponse = z.infer<typeof nameSearchResponseSchema>;
-
-export function isMarkdownPath(path: string): boolean {
-  return /\.(md|markdown)$/i.test(path);
-}
 export const changeHunkSchema = z.strictObject({
   oldStart: z.number(),
   oldLines: z.number(),

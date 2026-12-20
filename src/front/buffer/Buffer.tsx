@@ -1,9 +1,8 @@
 import { matchReceivedText } from "../lib/files/received-text";
+import type { WebLink } from "../lib/files/markdown-links";
 import {
-  blockedLines,
   foldField,
   holdPointer,
-  markdownPreview,
   webLinkSource,
   webLinkAt,
 } from "../lib/files/markdown-decorations";
@@ -19,7 +18,6 @@ import {
   Facet,
   findClusterBreak,
   type Extension,
-  type Range,
   type Text,
 } from "@codemirror/state";
 import {
@@ -30,8 +28,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { CodeMirror as VimCodeMirror, getCM, Vim, vim } from "@replit/codemirror-vim";
-import { bandOf } from "./band";
+import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
   linkViews,
@@ -44,7 +41,7 @@ import type { SavedPosition } from "./position-store";
 import { menuAt, numberMenus, numberMenuOperation } from "./menu";
 import { FrameContext } from "./Frame";
 import { applyVim, runVisualMotion, vimCount, vimMode } from "./keymap/apply-vim";
-import { canPlaceCursorAt, initialLine, placeCursor } from "./no-cursor";
+import { canPlaceCursor, initialLine, placeCursor } from "./no-cursor";
 import { findGroupLine, findSeqLine } from "./seq-index";
 import {
   bufferChangeFilter,
@@ -86,18 +83,7 @@ import {
   concealedCursorLetter,
 } from "./markdown";
 import { imageResized } from "./image-item";
-import { isTailFollowing } from "./tail-follow";
-import { createHtmlView, domSelectionToDoc, type HtmlView } from "./html-view";
-import { HtmlBufferContent } from "./HtmlBufferContent";
-import type { OpenImages } from "../components/MarkdownBody";
-import type { ImageBase } from "../lib/files/markdown-images";
-import { linkAt, markdownLinks } from "../lib/files/markdown-links";
-import {
-  findImages,
-  imagesAtCursor,
-  imagesAtElement,
-  isMarkdownImage,
-} from "../lib/files/markdown-images";
+import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
 import {
   diagramsAtCursor,
   diagramsAtElement,
@@ -121,7 +107,6 @@ import {
   VISUAL_CHAR,
   VISUAL_LINE_END_CURSOR,
   VISUAL_SELECTION,
-  sideMetrics,
   type BufferSide,
 } from "./theme";
 
@@ -160,29 +145,16 @@ const characterSelection = ViewPlugin.define(
     decorations: Decoration.none,
     update(update: ViewUpdate) {
       if (!update.selectionSet && !update.docChanged) return;
-      const mode = vimMode(update.view);
-      if (mode !== "VISUAL" && mode !== "VISUAL LINE" && mode !== "VISUAL BLOCK") {
+      if (vimMode(update.view) !== "VISUAL") {
         this.decorations = Decoration.none;
         return;
       }
-      if (mode === "VISUAL") alignVisualCharacters(update.view);
-      const { doc } = update.state;
-      const ranges: Range<Decoration>[] = [];
-      for (const { from, to } of update.state.selection.ranges) {
-        if (from >= to) continue;
-        const first = doc.lineAt(from).number;
-        const last = doc.lineAt(Math.max(from, to - 1)).number;
-        for (let number = first; number <= last; number++) {
-          const line = doc.line(number);
-          const start = Math.max(from, line.from);
-          const end = Math.min(to, line.to);
-          if (start < end) ranges.push(selectedCharacters.range(start, end));
-        }
-      }
-      if (mode === "VISUAL") {
-        const cursor = visualLineEndCursor(update.view);
-        if (cursor) ranges.push(cursor);
-      }
+      alignVisualCharacters(update.view);
+      const ranges = update.state.selection.ranges.flatMap(({ from, to }) =>
+        from < to ? [selectedCharacters.range(from, to)] : [],
+      );
+      const cursor = visualLineEndCursor(update.view);
+      if (cursor) ranges.push(cursor);
       this.decorations = Decoration.set(ranges, true);
     },
   }),
@@ -234,17 +206,6 @@ export type BufferHandle = {
   flash?(range: FlashRange | null): void;
 };
 
-export type HtmlBufferOptions = {
-  variant?: "comment" | "document";
-  base?: ImageBase | null;
-  linkMode?: "raw" | "label";
-  filePreview?: boolean;
-  onOpenImages?: OpenImages;
-  imageActivation?: "click" | "doubleClick";
-  windowHeight?: number;
-  diagramFrame?: "phone" | "pc";
-};
-
 export type BufferProps = {
   side: BufferSide;
   posKey?: string;
@@ -262,7 +223,6 @@ export type BufferProps = {
   ready?: boolean;
   menuStart?: number;
   working?: WorkingTarget;
-  html?: HtmlBufferOptions | false;
   onReady: (handle: BufferHandle) => void;
 };
 
@@ -303,7 +263,7 @@ function lastVisibleLine(state: EditorState) {
   const { hidden } = state.field(foldField);
   const { lines } = state.field(bufferField);
   let line = state.doc.lines - 1;
-  while (line > 0 && (hidden.has(line) || !canPlaceCursorAt(state, lines, line))) line--;
+  while (line > 0 && (hidden.has(line) || !canPlaceCursor(lines[line]))) line--;
   return line;
 }
 
@@ -611,103 +571,6 @@ function sameMenuButton(pressed: LineInfo, current: LineInfo | undefined): boole
   );
 }
 
-function htmlSourceAtLine(state: EditorState, line: number) {
-  const layout = state.field(foldField, false);
-  if (!layout) return null;
-  const source = layout.sources.find((item) => item.first <= line && line <= item.last);
-  if (!source) return null;
-  const lines = state.field(bufferField).lines;
-  const text = lines
-    .slice(source.first, source.last + 1)
-    .map((item) => item.text)
-    .join("\n");
-  const relStart = lines
-    .slice(source.first, line)
-    .reduce((sum, item) => sum + item.text.length + 1, 0);
-  return { source, text, relStart, lines };
-}
-
-function htmlLinkAt(state: EditorState): string | undefined {
-  const cursor = state.selection.main;
-  if (!cursor.empty) return undefined;
-  const docLine = state.doc.lineAt(cursor.head);
-  const lineIndex = docLine.number - 1;
-  const lines = state.field(bufferField).lines;
-  const found = htmlSourceAtLine(state, lineIndex);
-  if (found) {
-    const pos = found.relStart + (cursor.head - docLine.from);
-    const links = markdownLinks(found.text, { mode: "pc" });
-    return linkAt(links, pos)?.url;
-  }
-  const line = lines[lineIndex];
-  if (!line || line.kind !== "text" || line.markdown || bandOf(lines, lineIndex) !== "you")
-    return undefined;
-  const links = markdownLinks(line.text, { plain: true, mode: "pc" });
-  return linkAt(links, cursor.head - docLine.from)?.url;
-}
-
-function htmlImagesAtCursor(
-  state: EditorState,
-  base: ImageBase | null,
-  failed: ReadonlySet<string>,
-): { urls: string[]; index: number } | null {
-  const head = state.selection.main.head;
-  const docLine = state.doc.lineAt(head);
-  const lineIndex = docLine.number - 1;
-  const found = htmlSourceAtLine(state, lineIndex);
-  if (!found) return null;
-  const hidden = state.field(foldField, false)?.hidden;
-  const lineOfImage = (from: number) => {
-    let line = found.source.first;
-    for (let index = 0; index < from && index < found.text.length; index++)
-      if (found.text.charCodeAt(index) === 10) line += 1;
-    return line;
-  };
-  const images = findImages(found.text, base).filter(
-    (image): image is typeof image & { url: string } =>
-      image.url !== null && !failed.has(image.url) && !hidden?.has(lineOfImage(image.from)),
-  );
-  if (!images.length) return null;
-  const pos = found.relStart + (head - docLine.from);
-  const index = images.findIndex((image) => image.from <= pos && pos < image.to);
-  if (index < 0) return null;
-  return { urls: images.map((image) => image.url), index };
-}
-
-function htmlDiagramsAtCursor(
-  state: EditorState,
-  root: HTMLElement,
-): { urls: string[]; index: number } | null {
-  const docLine = state.doc.lineAt(state.selection.main.head);
-  const lineIndex = docLine.number - 1;
-  const found = htmlSourceAtLine(state, lineIndex);
-  const layout = state.field(foldField, false);
-  if (!found || !layout) return null;
-  const sourceIndex = layout.sources.findIndex(
-    (source) => source.first <= lineIndex && lineIndex <= source.last,
-  );
-  if (sourceIndex < 0) return null;
-  const group = root.querySelector(`[data-md-group="${sourceIndex}"]`);
-  if (!group) return null;
-  const position = state.selection.main.head;
-  const frames = Array.from(group.querySelectorAll<HTMLElement>(".md-mermaid-frame"));
-  for (const frame of frames) {
-    const start = Number(frame.dataset.sourceStart);
-    const end = Number(frame.dataset.sourceEnd);
-    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    if (position < start || position > end) continue;
-    const button = frame.querySelector<HTMLElement>(".md-mermaid-button");
-    if (!button) return null;
-    const buttons = Array.from(group.querySelectorAll<HTMLElement>(".md-mermaid-button"));
-    const images = buttons.map((item) => item.querySelector("img")?.getAttribute("src") ?? "");
-    if (!images.length || images.some((url) => !url)) return null;
-    const index = buttons.indexOf(button);
-    if (index < 0) return null;
-    return { urls: images, index };
-  }
-  return null;
-}
-
 export function Buffer({
   side,
   posKey,
@@ -725,7 +588,6 @@ export function Buffer({
   ready = true,
   menuStart = 1,
   working,
-  html = false,
   onReady,
 }: BufferProps) {
   const controller = useContext(BufferControllerContext);
@@ -735,34 +597,24 @@ export function Buffer({
     controller?.subscribe ?? (() => () => {}),
     controller?.snapshot ?? (() => null),
   );
-  const htmlMode = html !== false;
   const [workingHost] = useState<HTMLElement | null>(() => {
-    if (!working || htmlMode) return null;
+    if (!working) return null;
     const host = document.createElement("div");
     host.className = "cm-working";
     return host;
   });
   const workingNode = useMemo(
     () =>
-      working ? (
-        workingHost ? (
-          createPortal(
+      working && workingHost
+        ? createPortal(
             <WorkingActivity monitor={working.source} session={working.session} />,
             workingHost,
           )
-        ) : htmlMode ? (
-          <WorkingActivity monitor={working.source} session={working.session} />
-        ) : null
-      ) : null,
-    [working, workingHost, htmlMode],
+        : null,
+    [working, workingHost],
   );
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const htmlScrollRef = useRef<HTMLDivElement | null>(null);
-  const htmlContentRef = useRef<HTMLDivElement | null>(null);
-  const htmlDialogRef = useRef<HTMLDivElement | null>(null);
-  const [htmlView, setHtmlView] = useState<HtmlView | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const failedImagesRef = useRef<Set<string>>(new Set());
   const gutters = useRef(new Compartment()).current;
   const batchRef = useRef<Batch | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -791,12 +643,30 @@ export function Buffer({
     let rememberSelection = () => {};
     let cursorRevision = 0;
     let searchKey: KeyboardEvent | undefined;
-    let updateConcealedCursor = () => {};
-    let updateMenuCursor = () => {};
-    const commonExtensions: Extension[] = [
+    const extensions: Extension[] = [
+      EditorView.updateListener.of((update) => {
+        if (
+          !update.docChanged &&
+          update.selectionSet &&
+          update.startState.selection.main.head !== update.state.selection.main.head
+        )
+          cursorRevision++;
+        updateConcealedCursor();
+        if (update.selectionSet || update.docChanged) {
+          updateMenuCursor();
+          rememberSelection();
+        }
+      }),
+      vim(),
+      characterSelection,
+      drawSelection(),
+      cursorLine,
+      EditorView.lineWrapping,
+      ...(config.scrollPastEnd ? [scrollBeyondEnd()] : []),
       EditorState.allowMultipleSelections.of(true),
       EditorState.lineSeparator.of(BUFFER_LINE_SEPARATOR),
       EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
       bufferChangeFilter,
       EditorState.transactionFilter.of((tr) =>
         bufferCursorFilter(
@@ -807,45 +677,17 @@ export function Buffer({
       ),
       bufferColumns.of(config.columns),
       bufferField.init((state) => initialBufferView(state, content, config.columns)),
+      gutters.of(bufferGutters()),
+      bufferTheme(config.side),
+      messageMarkdown,
       flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
+      imageResized.of(revealTailAfterResize),
+      display.of(config.display ?? []),
+      ...(workingHost ? [workingDisplay(workingHost)] : []),
       tailFollowing.of(config.followTail),
+      EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "バッファ" }),
     ];
-    const extensions: Extension[] = htmlMode
-      ? [
-          ...commonExtensions,
-          ...(html && html.filePreview ? [markdownPreview, tagPosition] : [messageMarkdown]),
-        ]
-      : [
-          EditorView.updateListener.of((update) => {
-            if (
-              !update.docChanged &&
-              update.selectionSet &&
-              update.startState.selection.main.head !== update.state.selection.main.head
-            )
-              cursorRevision++;
-            updateConcealedCursor();
-            if (update.selectionSet || update.docChanged) {
-              updateMenuCursor();
-              rememberSelection();
-            }
-          }),
-          vim(),
-          characterSelection,
-          drawSelection(),
-          cursorLine,
-          EditorView.lineWrapping,
-          ...(config.scrollPastEnd ? [scrollBeyondEnd()] : []),
-          ...commonExtensions,
-          EditorView.editable.of(false),
-          gutters.of(bufferGutters()),
-          bufferTheme(config.side),
-          messageMarkdown,
-          imageResized.of(revealTailAfterResize),
-          display.of(config.display ?? []),
-          ...(workingHost ? [workingDisplay(workingHost)] : []),
-          EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "バッファ" }),
-        ];
     const state = EditorState.create({
       doc: contentText(content),
       selection: EditorSelection.single(
@@ -853,103 +695,20 @@ export function Buffer({
       ),
       extensions,
     });
-    let view: EditorView;
-    let createdHtml: HtmlView | null = null;
-    let stopHtmlSubscription: (() => void) | null = null;
-    let htmlKeyListener: ((event: KeyboardEvent) => void) | null = null;
-    let htmlMouseListener: ((event: MouseEvent) => void) | null = null;
-    let htmlContentElement: HTMLElement | null = null;
-    let htmlHostElement: HTMLElement | null = null;
-    if (htmlMode) {
-      const contentElement = htmlContentRef.current;
-      const scrollElement = htmlScrollRef.current;
-      if (!contentElement || !scrollElement) return;
-      htmlContentElement = contentElement;
-      htmlHostElement = host;
-      const created = createHtmlView(host, contentElement, scrollElement, state, {
-        defaultLineHeight: sideMetrics(config.side).lineHeight,
-      });
-      const adapter = new VimCodeMirror(created as never);
-      created.attach(adapter);
-      created.setDialogHost(htmlDialogRef.current);
-      Vim.enterVimMode(adapter);
-      createdHtml = created;
-      (contentElement as unknown as { __htmlView?: HtmlView }).__htmlView = created;
-      view = created as unknown as EditorView;
-      let previousHead = view.state.selection.main.head;
-      let previousDoc = view.state.doc;
-      stopHtmlSubscription = created.subscribe(() => {
-        const next = view.state;
-        if (next.doc === previousDoc && next.selection.main.head !== previousHead) cursorRevision++;
-        previousHead = next.selection.main.head;
-        previousDoc = next.doc;
-        updateConcealedCursor();
-        updateMenuCursor();
-        rememberSelection();
-      });
-      const handleHtmlKey = (event: KeyboardEvent) => {
-        if (event.defaultPrevented || event.metaKey || event.isComposing) return;
-        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
-          return;
-        const vimState = adapter.state.vim;
-        if (!vimState) return;
-        if (
-          event.key === "Enter" ||
-          event.key === "n" ||
-          event.key === "N" ||
-          event.key === "/" ||
-          event.key === "?"
-        )
-          searchKey = event;
-        const key = Vim.vimKeyFromEvent(event, vimState);
-        if (!key) return;
-        vimState.status = (vimState.status || "") + key;
-        const result = Vim.multiSelectHandleKey(adapter, key, "user");
-        if (result) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      };
-      htmlKeyListener = handleHtmlKey;
-      contentElement.addEventListener("keydown", handleHtmlKey);
-      const ownerWindow = host.ownerDocument.defaultView;
-      const handleHtmlMouseUp = (event: MouseEvent) => {
-        if (event.button !== 0) return;
-        const target = event.target;
-        if (!(target instanceof Node) || !contentElement.contains(target)) return;
-        if (target instanceof Element && target.closest("button, input, [data-md-fold]")) return;
-        const native = ownerWindow?.getSelection() ?? null;
-        const mapped = native ? domSelectionToDoc(created, contentElement, native) : null;
-        if (mapped && (mapped.anchor !== mapped.head || native?.type === "Range")) {
-          if (mapped.anchor === mapped.head && native?.type !== "Range") {
-            created.dispatch({ selection: EditorSelection.single(mapped.anchor) });
-          } else if (mapped.anchor !== mapped.head) {
-            created.dispatch({ selection: EditorSelection.single(mapped.anchor, mapped.head) });
-          }
-        } else {
-          const pos = created.posAtCoords({ x: event.clientX, y: event.clientY });
-          if (pos !== null) created.dispatch({ selection: EditorSelection.single(pos) });
-        }
-      };
-      htmlMouseListener = handleHtmlMouseUp;
-      ownerWindow?.addEventListener("mouseup", handleHtmlMouseUp, true);
-      setHtmlView(created);
-    } else {
-      view = new EditorView({ parent: host, state });
-    }
+    const view = new EditorView({ parent: host, state });
     const cm = getCM(view);
     const updateCursorMode = () => {
       const mode = vimMode(view);
       view.scrollDOM.classList.toggle(VISUAL_CHAR, mode === "VISUAL");
       view.scrollDOM.classList.toggle(STEADY_CURSOR, mode === "NORMAL" || mode === "VISUAL");
     };
-    updateConcealedCursor = () => {
+    const updateConcealedCursor = () => {
       const letter = vimMode(view) === "NORMAL" ? concealedCursorLetter(view.state) : undefined;
       view.scrollDOM.classList.toggle(CONCEALED_CURSOR, letter !== undefined);
       if (letter === undefined) view.scrollDOM.style.removeProperty(CURSOR_LETTER);
       else view.scrollDOM.style.setProperty(CURSOR_LETTER, JSON.stringify(letter));
     };
-    updateMenuCursor = () => {
+    const updateMenuCursor = () => {
       const { state } = view;
       const line = state.doc.lineAt(state.selection.main.head).number - 1;
       view.scrollDOM.classList.toggle(
@@ -1134,22 +893,13 @@ export function Buffer({
       },
       lines: () => view.state.field(bufferField).lines,
       markdownLink: () => {
-        if (htmlMode) return vimMode(view) === "NORMAL" ? htmlLinkAt(view.state) : undefined;
         const cursor = view.state.selection.main;
         return cursor.empty && vimMode(view) === "NORMAL"
           ? webLinkAt(view, cursor.head)?.url
           : undefined;
       },
-      markdownImages: () =>
-        htmlMode
-          ? htmlImagesAtCursor(
-              view.state,
-              html && html.base !== undefined ? html.base : null,
-              failedImagesRef.current,
-            )
-          : imagesAtCursor(view),
-      markdownDiagrams: () =>
-        htmlMode ? htmlDiagramsAtCursor(view.state, view.contentDOM) : diagramsAtCursor(view),
+      markdownImages: () => imagesAtCursor(view),
+      markdownDiagrams: () => diagramsAtCursor(view),
       flush: () => flushNow(),
       flash: (range) => {
         flushNow();
@@ -1213,10 +963,7 @@ export function Buffer({
         view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) }),
       holdScroll: () => {
         const snapshot = view.scrollSnapshot();
-        return () => {
-          if (isTailFollowing(view.state, isBusy(view), config.followTail)) return;
-          view.dispatch({ effects: snapshot });
-        };
+        return () => view.dispatch({ effects: snapshot });
       },
     };
     const remember = () => {
@@ -1272,6 +1019,54 @@ export function Buffer({
       if (pressed && pressed !== "cancelled" && event.target === pressed.button)
         pressed = "cancelled";
     };
+    const linkElement = (event: MouseEvent) =>
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-link-from]")
+        : null;
+    const unmodified = (event: MouseEvent) =>
+      event.button === 0 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+    let linkPress: { link: WebLink; x: number; y: number; rects: DOMRect[] } | undefined;
+    let linkClick = false;
+    const cancelLink = () => {
+      linkPress = undefined;
+    };
+    const pressLink = (event: MouseEvent) => {
+      cancelLink();
+      const element = linkElement(event);
+      if (event.detail < 2) linkClick = !!element;
+      if (!element || !unmodified(event) || event.detail >= 2) return;
+      const link = webLinkAt(view, Number(element.dataset.linkFrom));
+      if (!link) return;
+      const group = link.labelFrom ?? link.from;
+      const parts = view.contentDOM.querySelectorAll(`[data-link-group="${group}"]`);
+      const rects = Array.from(parts).flatMap((part) => Array.from(part.getClientRects()));
+      linkPress = { link, x: event.clientX, y: event.clientY, rects };
+    };
+    const moveLink = (event: MouseEvent) => {
+      if (!linkPress) return;
+      const { clientX: x, clientY: y } = event;
+      const distance = Math.hypot(x - linkPress.x, y - linkPress.y);
+      const inside = linkPress.rects.some(
+        ({ left, right, top, bottom }) => left <= x && x < right && top <= y && y < bottom,
+      );
+      if (distance > 3 || (distance > 0 && !inside) || !view.state.selection.main.empty)
+        cancelLink();
+    };
+    const releaseLink = (event: MouseEvent) => {
+      moveLink(event);
+      const press = linkPress;
+      cancelLink();
+      if (!press || !controller || !unmodified(event)) return;
+      flushNow();
+      const link = webLinkAt(view, press.link.from);
+      if (
+        link &&
+        link.from === press.link.from &&
+        link.to === press.link.to &&
+        link.url === press.link.url
+      )
+        controller.options.openLink?.(link.url);
+    };
     let holding = false;
     const holdSelection = (event: MouseEvent) => {
       if (event.button !== 0) return;
@@ -1287,16 +1082,7 @@ export function Buffer({
       });
     };
     const doubleClick = (event: MouseEvent) => {
-      if (event.target instanceof Element) {
-        const item = event.target.closest<HTMLElement>(".cm-image-item");
-        if (item?.dataset.imageLine !== undefined && controller) {
-          const line = Number(item.dataset.imageLine);
-          if (Number.isFinite(line)) {
-            controller.openFromPointer(logicalSide, line);
-            return;
-          }
-        }
-      }
+      if (linkClick || linkElement(event)) return;
       if (event.target instanceof Element && event.target.closest(foldButton)) {
         event.stopPropagation();
         return;
@@ -1314,7 +1100,7 @@ export function Buffer({
       if (!(event.target instanceof Element) || !event.target.closest(".cm-line")) return;
       const index = lineAt(event.target);
       const line = window.lines()[index];
-      if (line && line.kind !== "menu" && canPlaceCursorAt(view.state, window.lines(), index))
+      if (line && line.kind !== "menu" && canPlaceCursor(line))
         controller?.openFromPointer(logicalSide, index);
     };
     const click = (event: MouseEvent) => {
@@ -1334,56 +1120,6 @@ export function Buffer({
             if (Number(button.dataset.mdFold) === index) button.focus({ preventScroll: true });
           });
         return;
-      }
-      if (htmlMode && event.target instanceof Element) {
-        const frame = event.target.closest<HTMLElement>(".md-mermaid-frame, .md-mermaid-button");
-        if (frame) {
-          const box = frame.closest<HTMLElement>(".md-mermaid-frame") ?? frame;
-          const end = Number(box.dataset.sourceEnd);
-          const start = Number(box.dataset.sourceStart);
-          if (Number.isFinite(end) && Number.isFinite(start)) {
-            const doc = view.state.doc;
-            const clamp = (value: number) => Math.max(0, Math.min(doc.length, value));
-            const startLine = doc.lineAt(clamp(start)).number - 1;
-            const endLine = doc.lineAt(clamp(Math.max(start, end - 1))).number - 1;
-            const lines = view.state.field(bufferField).lines;
-            const hidden = view.state.field(foldField).hidden;
-            const placeable = (line: number) =>
-              lines[line] !== undefined &&
-              !hidden.has(line) &&
-              canPlaceCursorAt(view.state, lines, line);
-            let target = -1;
-            for (let line = endLine - 1; line > startLine; line--) {
-              if (placeable(line)) {
-                target = line;
-                break;
-              }
-            }
-            if (target < 0) {
-              for (let line = startLine - 1; line >= 0; line--) {
-                if (placeable(line)) {
-                  target = line;
-                  break;
-                }
-              }
-            }
-            if (target < 0) {
-              for (let line = startLine + 1; line < lines.length; line++) {
-                if (placeable(line)) {
-                  target = line;
-                  break;
-                }
-              }
-            }
-            const line = doc.line(Math.max(0, target) + 1);
-            view.dispatch({
-              selection: EditorSelection.single(line.from),
-              scrollIntoView: true,
-            });
-            controller?.focusFromPointer(logicalSide);
-            return;
-          }
-        }
       }
       if (!controller) {
         if (!(event.target instanceof Element)) return;
@@ -1445,10 +1181,9 @@ export function Buffer({
         const currentLines = view.state.field(bufferField).lines;
         if (currentLines.length === 0) return;
         const index = Math.max(0, Math.min(line, currentLines.length - 1));
-        const blocked = blockedLines(view.state);
-        const target = canPlaceCursorAt(view.state, currentLines, index)
+        const target = canPlaceCursor(currentLines[index])
           ? index
-          : placeCursor(currentLines, index, index, blocked);
+          : placeCursor(currentLines, index, index);
         view.dispatch({
           selection: EditorSelection.single(
             lineStart(currentLines, target) +
@@ -1472,18 +1207,10 @@ export function Buffer({
         window.flash?.(range);
       },
     };
-    if (htmlContentElement)
-      (htmlContentElement as unknown as { __bufferHandle?: BufferHandle }).__bufferHandle = handle;
     const initialize = () => {
-      const before = view.state.selection.main.head;
       config.onReady(handle);
       flushNow();
-      const previous = previousAttachment.current;
-      if (previous) {
-        const moved = view.state.selection.main.head !== before;
-        const line = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
-        if (!moved || line !== previous.line) window.place(previous, { restore: true });
-      }
+      if (previousAttachment.current) window.place(previousAttachment.current, { restore: true });
     };
     const unregister = controller?.registerWindow(logicalSide, window, initialize);
     if (!controller) initialize();
@@ -1498,8 +1225,13 @@ export function Buffer({
       remember();
       controller?.update({});
     };
+    view.dom.addEventListener("mousedown", pressLink, true);
     view.dom.addEventListener("mousedown", holdSelection);
     view.dom.ownerDocument.defaultView?.addEventListener("mouseup", releaseSelection);
+    view.dom.addEventListener("mousemove", moveLink, true);
+    view.dom.addEventListener("mouseup", releaseLink, true);
+    view.dom.addEventListener("mouseleave", cancelLink);
+    view.dom.ownerDocument.defaultView?.addEventListener("blur", cancelLink);
     view.dom.addEventListener("mousedown", pressFold, true);
     view.dom.addEventListener("keydown", keyFold, true);
     view.dom.addEventListener("focusin", focus);
@@ -1517,8 +1249,13 @@ export function Buffer({
       unmap?.();
       cm?.off("vim-mode-change", updateCursorMode);
       view.dom.removeEventListener("focusin", focus);
+      view.dom.removeEventListener("mousedown", pressLink, true);
       view.dom.removeEventListener("mousedown", holdSelection);
       view.dom.ownerDocument.defaultView?.removeEventListener("mouseup", releaseSelection);
+      view.dom.removeEventListener("mousemove", moveLink, true);
+      view.dom.removeEventListener("mouseup", releaseLink, true);
+      view.dom.removeEventListener("mouseleave", cancelLink);
+      view.dom.ownerDocument.defaultView?.removeEventListener("blur", cancelLink);
       view.dom.removeEventListener("mousedown", pressFold, true);
       view.dom.removeEventListener("keydown", keyFold, true);
       view.dom.removeEventListener("selectstart", preventButtonSelection);
@@ -1532,45 +1269,17 @@ export function Buffer({
       frameRef.current = null;
       batchRef.current = null;
       viewRef.current = null;
-      if (htmlMode) {
-        if (htmlKeyListener && htmlContentElement)
-          htmlContentElement.removeEventListener("keydown", htmlKeyListener);
-        if (htmlMouseListener)
-          (htmlHostElement ?? host).ownerDocument.defaultView?.removeEventListener(
-            "mouseup",
-            htmlMouseListener,
-            true,
-          );
-        stopHtmlSubscription?.();
-        if (
-          htmlContentElement &&
-          (htmlContentElement as unknown as { __htmlView?: HtmlView }).__htmlView === createdHtml
-        )
-          delete (htmlContentElement as unknown as { __htmlView?: HtmlView }).__htmlView;
-        if (
-          htmlContentElement &&
-          (htmlContentElement as unknown as { __bufferHandle?: BufferHandle }).__bufferHandle ===
-            handle
-        )
-          delete (htmlContentElement as unknown as { __bufferHandle?: BufferHandle })
-            .__bufferHandle;
-        createdHtml?.setDialogHost(null);
-        createdHtml?.cm?.off("vim-mode-change", updateCursorMode);
-        setHtmlView((current) => (current === createdHtml ? null : current));
-      } else {
-        view.destroy();
-      }
+      view.destroy();
     };
   }, []);
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || htmlMode) return;
+    if (!view) return;
     view.dispatch({ effects: gutters.reconfigure(bufferGutters(marks)) });
     return marks?.subscribe(() => view.dispatch({ effects: refreshMarks.of(null) }));
-  }, [gutters, marks, htmlMode]);
+  }, [gutters, marks]);
 
-  const htmlOptions = html === false ? null : html;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {controller?.busy(windowId(side)) ? (
@@ -1580,63 +1289,8 @@ export function Buffer({
           className="absolute right-3 top-2 z-10 h-4 w-4 animate-spin rounded-full border-2 border-line border-t-accent"
         />
       ) : null}
-      {htmlMode ? (
-        <div ref={hostRef} className="flex min-h-0 flex-1 flex-col">
-          <div
-            ref={htmlScrollRef}
-            className="html-buffer-scroll cm-scroller"
-            data-html-buffer-scroll=""
-          >
-            <div
-              ref={htmlContentRef}
-              className={`html-buffer-content cm-content html-side-${side}`}
-              tabIndex={0}
-              role="textbox"
-              aria-readonly="true"
-              aria-label="バッファ"
-              data-html-buffer=""
-            >
-              {htmlView ? (
-                <HtmlBufferContent
-                  view={htmlView}
-                  variant={htmlOptions?.variant ?? "comment"}
-                  base={htmlOptions?.base ?? null}
-                  linkMode={htmlOptions?.linkMode ?? "raw"}
-                  onOpenImages={
-                    htmlOptions?.onOpenImages ??
-                    ((images, index, kind) =>
-                      controller?.openImageModal(
-                        images.map((image) => image.url),
-                        index,
-                        kind,
-                      ))
-                  }
-                  failed={failedImagesRef.current}
-                  markFailed={(url) => failedImagesRef.current.add(url)}
-                  imageActivation={htmlOptions?.imageActivation}
-                  windowHeight={htmlOptions?.windowHeight}
-                  diagramFrame={htmlOptions?.diagramFrame}
-                  scrollPastEnd={scrollPastEnd}
-                  marks={marks}
-                  working={workingNode}
-                  followTail={followTail}
-                  onLink={
-                    controller?.options.openLink
-                      ? (url) => controller.options.openLink?.(url)
-                      : undefined
-                  }
-                />
-              ) : null}
-            </div>
-            <div ref={htmlDialogRef} className="html-buffer-dialog cm-vim-panel" />
-          </div>
-        </div>
-      ) : (
-        <>
-          <div ref={hostRef} className="flex min-h-0 flex-1 flex-col [&>.cm-editor]:flex-1" />
-          {workingNode}
-        </>
-      )}
+      <div ref={hostRef} className="flex min-h-0 flex-1 flex-col [&>.cm-editor]:flex-1" />
+      {workingNode}
     </div>
   );
 }

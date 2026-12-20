@@ -1,26 +1,17 @@
-export function firstUnreadSeq<Event extends { seq: number; type: string }>(
-  events: readonly Event[],
-  lastReadSeq: number,
-  visible: (event: Event) => boolean = () => true,
-): number | null {
-  return (
-    events.find(
-      (event) =>
-        event.seq > lastReadSeq &&
-        event.type !== "user_message" &&
-        event.type !== "retracted" &&
-        visible(event),
-    )?.seq ?? null
-  );
-}
-
 export function openPosition<Event extends { seq: number; type: string }>(
   events: readonly Event[],
   lastReadSeq: number,
   working: boolean,
   visible: (event: Event) => boolean = () => true,
 ) {
-  const unreadSeq = firstUnreadSeq(events, lastReadSeq, visible);
+  const unreadSeq =
+    events.find(
+      (event) =>
+        event.seq > lastReadSeq &&
+        event.type !== "user_message" &&
+        event.type !== "retracted" &&
+        visible(event),
+    )?.seq ?? null;
   const lastUser = working
     ? undefined
     : events.findLast((event) => event.type === "user_message" && visible(event));

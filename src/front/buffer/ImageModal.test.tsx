@@ -425,7 +425,7 @@ it("（US-077）Mermaid のブロックの行で Enter を押すと、その図�
   });
 });
 
-it("図を 1 回クリックすると最後の置けるコードの行へカーソルが移り、その行の Enter でも図のダブルクリックでも、その図からモーダルに出す。描けなかった図の行の Enter ではモーダルを開かない", async () => {
+it("図を 1 回クリックすると閉じのフェンスの行へカーソルが移り、その行の Enter でも図のダブルクリックでも、その図からモーダルに出す。描けなかった図の行の Enter ではモーダルを開かない", async () => {
   const { controller, view, enterAt, press } = await mountDiagrams();
   const urls = [diagramImageUrl(svgOf["graph TD\nA-->B"]), diagramImageUrl(svgOf["graph TB"])];
   await enterAt(9);
@@ -445,7 +445,7 @@ it("図を 1 回クリックすると最後の置けるコードの行へカー�
 
   expect({ failedLine, clicked, entered, opened: controller.snapshot().imageModal }).toEqual({
     failedLine: null,
-    clicked: 6,
+    clicked: 7,
     entered: { urls, index: 1, kind: "diagram" },
     opened: { urls, index: 0, kind: "diagram" },
   });

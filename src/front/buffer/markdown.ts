@@ -1,16 +1,7 @@
 import { EditorSelection, findClusterBreak, type EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { CodeMirror, getCM, Vim } from "@replit/codemirror-vim";
 import {
-  CodeMirror,
-  getCM,
-  Vim,
-  type MotionArgs,
-  type MotionArgsPartial,
-  type Pos,
-  type vimState,
-} from "@replit/codemirror-vim";
-import {
-  blockedLines,
   changeFolds,
   foldField,
   isMarkdownLine,
@@ -25,17 +16,11 @@ import { questionPrefix } from "../lib/conversation/lines";
 import { bandOf } from "./band";
 import { isBody } from "./decorate";
 import { bufferField, characterAt, tagPosition } from "./state";
-import { imageRun, type LineInfo } from "./line";
+import { imageRun } from "./line";
 import { menuRun } from "./menu";
 import { vimCount } from "./keymap/apply-vim";
 import { eventKey } from "./keymap/notation";
-import { canPlaceCursorAt } from "./no-cursor";
-import {
-  lineDisplayRows,
-  linePositionAtPoint,
-  lineRendered,
-  type DisplayRowBox,
-} from "./html-view";
+import { canPlaceCursor } from "./no-cursor";
 
 function messages(state: EditorState) {
   const { lines, content } = state.field(bufferField);
@@ -204,30 +189,21 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
   const left = key === "h";
   const wordEnd = key === "e" || key === "E";
   const word = /^[wWbBeE]$/.test(key);
-  const step = key === "j" ? 1 : key === "k" ? -1 : 0;
-  const htmlAny = step !== 0 && view.contentDOM.hasAttribute("data-html-buffer");
-  if (!headings.size && !groups.length && !right && !left && !word && !htmlAny) return;
+  if (!headings.size && !groups.length && !right && !left && !word) return;
   const cm = getCM(view);
   const vim = cm?.state.vim;
   if (!cm || !vim || vim.expectLiteralNext) return;
-  const linewiseHtml =
-    htmlAny && (vim.visualMode ? vim.visualLine : vim.inputState.operator === "yank");
-  const htmlStep = htmlAny && !linewiseHtml;
   const current = vim.visualMode ? vim.sel.head : cm.getCursor();
+  const step = key === "j" ? 1 : key === "k" ? -1 : 0;
   const count = vimCount(view);
-  const lines = view.state.field(bufferField).lines;
-  const inRun = (line: number) => menuRun(lines, line) !== null || imageRun(lines, line) !== null;
   const vertical =
     headings.size > 0 ||
-    htmlStep ||
     (!vim.visualMode &&
       step !== 0 &&
       (vim.lastMotion === moveByLines ||
         (count !== "" && groups.length > 0) ||
         markdownStops(view.state, current.line) !== undefined ||
-        markdownStops(view.state, nextRow(view.state, current.line, step)) !== undefined ||
-        inRun(current.line) ||
-        inRun(nextRow(view.state, current.line, step))));
+        markdownStops(view.state, nextRow(view.state, current.line, step)) !== undefined));
   const direction = vertical ? step : 0;
   const heading = headings.get(current.line);
   if (groups.length > 0 && !vim.visualMode && (firstStopKeys.has(key) || key === "g"))
@@ -238,7 +214,7 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
     !vim.visualMode &&
     markdownStops(view.state, current.line) !== undefined;
   const yank = vim.inputState.operator === "yank";
-  if (vim.inputState.operator && !(yank && (word || concealed || htmlStep))) return;
+  if (vim.inputState.operator && !(yank && (word || concealed))) return;
   const pending = vim.inputState.keyBuffer.join("");
   const previousEnd = wordEnd && /^(?:[1-9]\d*)?g$/.test(pending);
   if (pending && !count && !previousEnd) return;
@@ -263,15 +239,6 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
     const context = yank ? "operatorPending" : vim.visualMode ? "visual" : "normal";
     const binding = "<SukunaFoldMotion>";
     const command = previousEnd ? "g" + binding : binding;
-    const motionArgs: MotionArgsPartial & { htmlRows?: boolean } = {
-      forward: word
-        ? key === "w" || key === "W" || (wordEnd && !previousEnd)
-        : direction > 0 || right || key === "$",
-      wordEnd: wordEnd || key === "$",
-      bigWord: key === "W" || key === "E" || key === "B",
-      toFirstChar: lineStart,
-      ...(htmlStep ? { htmlRows: true } : {}),
-    };
     Vim.mapCommand(
       command,
       "motion",
@@ -280,7 +247,14 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
         : direction || key === "$"
           ? "sukunaFoldRows"
           : "sukunaFoldHorizontal",
-      motionArgs,
+      {
+        forward: word
+          ? key === "w" || key === "W" || (wordEnd && !previousEnd)
+          : direction > 0 || right || key === "$",
+        wordEnd: wordEnd || key === "$",
+        bigWord: key === "W" || key === "E" || key === "B",
+        toFirstChar: lineStart,
+      },
       { context },
     );
     try {
@@ -381,7 +355,7 @@ function screenStop(cm: CodeMirror, line: number, stops: readonly number[], x: n
   if (found.line !== line) return;
   const index = stopIndex(stops, found.ch);
   const left = cm.charCoords({ line, ch: stops[index] }, "div").left;
-  return stops[left > x + 3 && index > 0 ? index - 1 : index];
+  return stops[left > x + 0.5 && index > 0 ? index - 1 : index];
 }
 
 export function wordColumns(text: string, bigWord: boolean, wordEnd: boolean) {
@@ -521,292 +495,8 @@ function nextRow(state: EditorState, line: number, direction: number) {
   const { lines } = state.field(bufferField);
   const { hidden } = state.field(foldField);
   let next = line + direction;
-  while (lines[next] && (hidden.has(next) || !canPlaceCursorAt(state, lines, next)))
-    next += direction;
+  while (lines[next] && (hidden.has(next) || !canPlaceCursor(lines[next]))) next += direction;
   return next;
-}
-
-type FoldHeading = { column: number; label: string };
-
-function htmlLineStops(
-  state: EditorState,
-  line: number,
-  headings: ReadonlyMap<number, FoldHeading>,
-): MarkdownStops {
-  const fold = headings.get(line);
-  if (!fold) return rowStops(state, line);
-  if (fold.column < 0 || !fold.label) return { text: "", stops: [], ends: [], marks: [] };
-  const stops: number[] = [];
-  const ends: number[] = [];
-  for (let at = 0; at < fold.label.length; at = findClusterBreak(fold.label, at)) {
-    stops.push(fold.column + at);
-    ends.push(fold.column + Math.max(at + 1, findClusterBreak(fold.label, at)));
-  }
-  return { text: fold.label, stops, ends, marks: stops.map(() => false) };
-}
-
-function htmlLineHasRows(
-  state: EditorState,
-  lines: readonly LineInfo[],
-  view: EditorView,
-  line: number,
-  hidden: { has(line: number): boolean },
-  headings: ReadonlyMap<number, FoldHeading>,
-  visual: boolean,
-  blocked: ReadonlySet<number>,
-): boolean {
-  if (line < 0 || line >= lines.length) return false;
-  if (hidden.has(line)) return false;
-  if (!visual && !canPlaceCursorAt(state, lines, line)) return false;
-  if (visual && blocked.has(line)) return false;
-  if (headings.has(line)) return true;
-  if (menuRun(lines, line) || imageRun(lines, line)) return true;
-  if (isMarkdownLine(state, line)) return rowStops(state, line).stops.length > 0;
-  return lineRendered(view.contentDOM, state.doc, line);
-}
-
-function htmlRowIndexAt(view: EditorView, rows: readonly DisplayRowBox[], pos: number): number {
-  if (rows.length <= 1) return 0;
-  const box = view.coordsAtPos(pos);
-  if (!box || (box.right <= box.left && box.bottom <= box.top)) return 0;
-  const center = (box.top + box.bottom) / 2;
-  let best = 0;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  rows.forEach((row, index) => {
-    const distance = Math.abs((row.top + row.bottom) / 2 - center);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = index;
-    }
-  });
-  return best;
-}
-
-function htmlIndexOnRow(
-  view: EditorView,
-  state: EditorState,
-  line: number,
-  stops: MarkdownStops,
-  row: DisplayRowBox,
-  vim: { lastHPos: number; lastHSPos: number },
-): number | undefined {
-  const lineFrom = state.doc.line(line + 1).from;
-  const contentLeft = view.contentDOM.getBoundingClientRect().left;
-  const goalX = contentLeft + vim.lastHSPos;
-  let best: number | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (let index = 0; index < stops.stops.length; index++) {
-    const box = view.coordsAtPos(lineFrom + stops.stops[index]);
-    if (!box || (box.right <= box.left && box.bottom <= box.top)) continue;
-    const center = (box.top + box.bottom) / 2;
-    if (center < row.top - 2 || center > row.bottom + 2) continue;
-    if (vim.lastHPos === Infinity) {
-      best = index;
-      continue;
-    }
-    const distance = Math.abs((box.left + box.right) / 2 - goalX);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = index;
-    }
-  }
-  return best;
-}
-
-function htmlColumnIndex(stops: MarkdownStops, lastHPos: number): number {
-  if (!stops.stops.length) return -1;
-  if (lastHPos === Infinity) return stops.stops.length - 1;
-  return stopIndex(stops.stops, characterAt(stops.text, lastHPos));
-}
-
-function htmlPositionOnRow(
-  state: EditorState,
-  view: EditorView,
-  line: number,
-  stops: MarkdownStops,
-  row: DisplayRowBox | null,
-  headings: ReadonlyMap<number, FoldHeading>,
-  vim: { lastHPos: number; lastHSPos: number },
-): Pos {
-  const fold = headings.get(line);
-  if (fold && fold.column < 0) return { line, ch: 0 };
-  if (!stops.stops.length) return { line, ch: 0 };
-  const lineFrom = state.doc.line(line + 1).from;
-  let index: number | undefined;
-  if (row) {
-    const contentLeft = view.contentDOM.getBoundingClientRect().left;
-    const goalX = contentLeft + vim.lastHSPos;
-    const x = vim.lastHPos === Infinity ? row.right - 0.5 : goalX;
-    const position = linePositionAtPoint(view.contentDOM, line, row, x);
-    if (position !== null) {
-      index = stopIndex(stops.stops, position - lineFrom);
-      const box = view.coordsAtPos(lineFrom + stops.stops[index]);
-      if (box && (box.right > box.left || box.bottom > box.top)) {
-        const center = (box.top + box.bottom) / 2;
-        if (center < row.top - 2 || center > row.bottom + 2) index = undefined;
-        else if (vim.lastHPos !== Infinity && box.left > goalX + 0.01 && index > 0) index -= 1;
-      }
-    }
-  }
-  if (index === undefined && row) index = htmlIndexOnRow(view, state, line, stops, row, vim);
-  if (index === undefined) {
-    if (
-      !fold &&
-      markdownStops(state, line) === undefined &&
-      vim.lastHPos !== Infinity &&
-      stops.text.length > 0 &&
-      vim.lastHPos >= stops.text.length
-    )
-      return { line, ch: stops.text.length };
-    index = htmlColumnIndex(stops, vim.lastHPos);
-  }
-  const clamped = Math.max(0, Math.min(stops.stops.length - 1, index));
-  return { line, ch: stops.stops[clamped] };
-}
-
-function htmlMoveByRows(
-  cm: CodeMirror,
-  view: EditorView,
-  head: Pos,
-  args: MotionArgs,
-  vim: vimState,
-): Pos {
-  const state = view.state;
-  const { lines } = state.field(bufferField);
-  const { hidden, headings } = state.field(foldField);
-  const direction = args.forward ? 1 : -1;
-  const cursorPos = state.doc.line(head.line + 1).from + head.ch;
-  const carried = (vim as vimState & { sukunaRowsHead?: number }).sukunaRowsHead;
-  const headStops = htmlLineStops(state, head.line, headings);
-  const atLineEnd =
-    headStops.stops.length > 0
-      ? head.ch >= headStops.stops[headStops.stops.length - 1]
-      : head.ch === 0;
-  const lastMotionName = vim.lastMotion?.name ?? "";
-  const keepEol = vim.lastHPos === Infinity && lastMotionName === "moveToEol" && atLineEnd;
-  const continued =
-    keepEol ||
-    ((vim.lastMotion === moveByLines || keepsColumn.has(lastMotionName)) && carried === cursorPos);
-  if (args.wordEnd) {
-    vim.lastHPos = Infinity;
-    vim.lastHSPos = cm.charCoords(head, "div").left;
-  } else if (!continued) {
-    vim.lastHPos = Math.max(0, head.ch - Math.max(0, headings.get(head.line)?.column ?? 0));
-    vim.lastHSPos = cm.charCoords(head, "div").left;
-  }
-  const blocked = blockedLines(state);
-  const rowCache = new Map<number, DisplayRowBox[]>();
-  const rowsOf = (line: number) => {
-    let rows = rowCache.get(line);
-    if (!rows) {
-      rows = lineDisplayRows(view.contentDOM, state.doc, line);
-      rowCache.set(line, rows);
-    }
-    return rows;
-  };
-  const visible = (line: number) =>
-    htmlLineHasRows(state, lines, view, line, hidden, headings, !!vim.visualMode, blocked);
-  const menuLineAtX = (run: { start: number; end: number }): number | null => {
-    const container = view.contentDOM.querySelector<HTMLElement>(
-      `.cm-line.cm-menu[data-line="${run.start}"]`,
-    );
-    if (!container) return null;
-    const items = Array.from(container.querySelectorAll<HTMLElement>("[data-menu-line]"))
-      .map((element) => ({
-        line: Number(element.dataset.menuLine),
-        rect: element.getBoundingClientRect(),
-      }))
-      .filter(
-        (item) =>
-          Number.isFinite(item.line) &&
-          item.line >= run.start &&
-          item.line < run.end &&
-          (item.rect.width > 0 || item.rect.height > 0),
-      );
-    if (!items.length) return null;
-    const rows: { center: number; items: typeof items }[] = [];
-    for (const item of items) {
-      const center = (item.rect.top + item.rect.bottom) / 2;
-      const row = rows.find((candidate) => Math.abs(candidate.center - center) <= 2);
-      if (row) row.items.push(item);
-      else rows.push({ center, items: [item] });
-    }
-    rows.sort((left, right) => left.center - right.center);
-    const chosenRow = rows[direction > 0 ? 0 : rows.length - 1]!;
-    const goalX = view.contentDOM.getBoundingClientRect().left + vim.lastHSPos;
-    const distance = (rect: DOMRect) =>
-      goalX < rect.left ? rect.left - goalX : goalX > rect.right ? goalX - rect.right : 0;
-    const chosen = chosenRow.items.reduce((best, item) =>
-      distance(item.rect) < distance(best.rect) ? item : best,
-    );
-    return chosen.line;
-  };
-  const positionOn = (line: number, row: DisplayRowBox | null) =>
-    htmlPositionOnRow(state, view, line, htmlLineStops(state, line, headings), row, headings, vim);
-  let current: Pos = args.wordEnd ? positionOn(head.line, null) : { line: head.line, ch: head.ch };
-  for (let n = args.wordEnd ? 1 : 0; n < args.repeat; n++) {
-    const run = vim.visualMode
-      ? null
-      : (menuRun(lines, current.line) ?? imageRun(lines, current.line));
-    let next = current.line + direction;
-    if (run) {
-      const moved = cm.findPosV(current, direction, "line", vim.lastHSPos);
-      if (
-        moved.line >= run.start &&
-        moved.line < run.end &&
-        moved.line !== current.line &&
-        cm.charCoords(moved, "div").top !== cm.charCoords(current, "div").top
-      ) {
-        current = moved;
-        continue;
-      }
-      next = direction > 0 ? run.end : run.start - 1;
-      while (next >= 0 && next < lines.length && !visible(next)) next += direction;
-    } else if (!args.wordEnd) {
-      const currentRows = visible(current.line) ? rowsOf(current.line) : [];
-      const rowIndex = currentRows.length
-        ? htmlRowIndexAt(view, currentRows, state.doc.line(current.line + 1).from + current.ch)
-        : -1;
-      const targetIndex = rowIndex + direction;
-      if (rowIndex >= 0 && targetIndex >= 0 && targetIndex < currentRows.length) {
-        current = positionOn(current.line, currentRows[targetIndex]);
-        continue;
-      }
-      while (next >= 0 && next < lines.length && !visible(next)) next += direction;
-    } else {
-      while (next >= 0 && next < lines.length && !visible(next)) next += direction;
-    }
-    if (next < 0 || next >= lines.length) break;
-    const destination = vim.visualMode ? null : (menuRun(lines, next) ?? imageRun(lines, next));
-    if (destination) {
-      const menu = menuRun(lines, next);
-      const menuLine = menu ? menuLineAtX(menu) : null;
-      if (menuLine !== null) {
-        current = { line: menuLine, ch: 0 };
-        continue;
-      }
-      const moved = cm.findPosV(current, direction, "line", vim.lastHSPos);
-      current =
-        moved.line >= destination.start && moved.line < destination.end
-          ? moved
-          : { line: destination.start, ch: 0 };
-      continue;
-    }
-    if (args.wordEnd) {
-      current = positionOn(next, null);
-      continue;
-    }
-    const nextRows = rowsOf(next);
-    const row = nextRows.length
-      ? nextRows[
-          vim.lastHPos === Infinity ? nextRows.length - 1 : direction > 0 ? 0 : nextRows.length - 1
-        ]
-      : null;
-    current = positionOn(next, row);
-  }
-  (vim as vimState & { sukunaRowsHead?: number }).sukunaRowsHead =
-    state.doc.line(current.line + 1).from + current.ch;
-  return current;
 }
 
 const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines(
@@ -816,11 +506,6 @@ const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines
   vim,
 ) {
   const view: EditorView = cm.cm6;
-  if (
-    view.contentDOM.hasAttribute("data-html-buffer") &&
-    (args as MotionArgs & { htmlRows?: boolean }).htmlRows
-  )
-    return htmlMoveByRows(cm, view, head, args, vim);
   const lines = view.state.field(bufferField).lines;
   const { hidden, headings } = view.state.field(foldField);
   const direction = args.forward ? 1 : -1;
@@ -867,10 +552,7 @@ const moveByLines: Parameters<typeof Vim.defineMotion>[1] = function moveByLines
       }
       next = direction > 0 ? run.end : run.start - 1;
     }
-    while (
-      lines[next] &&
-      (hidden.has(next) || (!vim.visualMode && !canPlaceCursorAt(view.state, lines, next)))
-    )
+    while (lines[next] && (hidden.has(next) || (!vim.visualMode && !canPlaceCursor(lines[next]))))
       next += direction;
     if (!lines[next]) break;
     const destination = vim.visualMode ? null : (menuRun(lines, next) ?? imageRun(lines, next));

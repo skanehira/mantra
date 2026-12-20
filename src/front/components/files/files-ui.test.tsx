@@ -1,5 +1,4 @@
 import { EditorView } from "@codemirror/view";
-import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { expect, test, vi } from "vite-plus/test";
@@ -10,7 +9,6 @@ import type { Event, Snapshot } from "../../lib/conversation/types";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import { createFilesApi, type FilesApi } from "../../lib/files/api";
-import { loadedSize } from "../../lib/files/markdown-images";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
@@ -341,7 +339,7 @@ function caret(view: EditorView) {
 async function buffer(title: string | RegExp, text: string) {
   const region = await screen.findByRole("region", { name: title });
   return waitFor(() => {
-    expect(region.querySelector('.cm-editor, [role="listbox"], [data-html-buffer]')).not.toBeNull();
+    expect(region.querySelector('.cm-editor, [role="listbox"]')).not.toBeNull();
     const view = lineView(region);
     expect(view.state.doc.toString()).toContain(text);
     return view;
@@ -1258,80 +1256,27 @@ test("x で開くのが 404 のほかの理由で失敗すると、その文を�
   }
 });
 
-test("（US-077）Markdownは整えた表示で開き、選択しても整えた表示のまま選択色を付ける", async () => {
+test("（US-077）Markdownは整えた表示で開き、記号は選択がかかる行にだけ出る", async () => {
   const app = mount({}, "/conversations/c1/file?path=README.md&line=3");
   try {
     const file = await buffer(/README.md.*読み取り専用/, "**bold**");
+    const lines = () =>
+      Array.from(file.contentDOM.querySelectorAll(".cm-line"), (line) => line.textContent);
+    const preview = ["Intro", "", "A bold word.", "[画像: diagram]"];
     expect(caret(file)).toMatchObject({ line: 3 });
-    await waitFor(() => expect(file.contentDOM.querySelector("h1")?.textContent).toBe("Intro"));
-    expect({
-      heading: file.contentDOM.querySelector("h1")?.textContent,
-      paragraph: file.contentDOM.querySelector("p")?.textContent?.trim(),
-      strong: file.contentDOM.querySelector("strong")?.textContent,
-    }).toEqual({ heading: "Intro", paragraph: "A **bold** word.", strong: "bold" });
+    await waitFor(() => expect(lines()).toEqual(preview));
     select(file, "# Intro");
-    key(file, "V");
+    key(file, "v");
     await waitFor(() =>
-      expect(
-        Array.from(file.contentDOM.querySelectorAll(".md-selected"), (node) => node.textContent),
-      ).toEqual(["Intro"]),
+      expect(lines()).toEqual(["# Intro", "", "A bold word.", "[画像: diagram]"]),
     );
-    expect(file.contentDOM.querySelector(".cm-md-raw")).toBeNull();
-    expect(file.contentDOM.querySelector("h1")?.textContent).toBe("Intro");
     expect(
       Array.from(file.contentDOM.querySelectorAll("img[src]"), (image) => [
         image.getAttribute("src"),
         image.getAttribute("referrerpolicy"),
       ]),
     ).toEqual([["https://fixture.test/p.png", "no-referrer"]]);
-    key(file, "Escape");
-    await waitFor(() => expect(file.contentDOM.querySelectorAll(".md-selected")).toHaveLength(0));
-    expect(file.contentDOM.querySelector("strong")?.textContent).toBe("bold");
   } finally {
-    app.close();
-  }
-});
-
-test("（US-077）PC で Markdown ファイルを開くと、段落内の通常の改行はつながり、明示した改行は残る", async () => {
-  const style = document.createElement("style");
-  style.textContent = readFileSync("src/front/styles/markdown.css", "utf8");
-  document.head.appendChild(style);
-  const source = [
-    "一行目",
-    "二行目",
-    "",
-    "三行目  ",
-    "四行目",
-    "",
-    "五\\",
-    "六",
-    "",
-    "七<br>八",
-  ].join("\n");
-  const app = mount(
-    {
-      content: async (_id, path) => ({ path, kind: "text", size: source.length, content: source }),
-    },
-    "/conversations/c1/file?path=README.md",
-  );
-  try {
-    const file = await buffer(/README.md.*読み取り専用/, "一行目");
-    expect(file.contentDOM.querySelector("[data-md-root]")?.className).toContain("md-document");
-    expect([...file.contentDOM.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
-      "一行目\n二行目",
-      "三行目\n四行目",
-      "五\n六",
-      "七八",
-    ]);
-    expect(file.contentDOM.querySelectorAll("br")).toHaveLength(3);
-    expect(["", "normal"]).toContain(
-      getComputedStyle(file.contentDOM.querySelector<HTMLElement>("p")!).whiteSpace,
-    );
-    expect(["", "normal"]).toContain(
-      getComputedStyle(file.contentDOM.querySelector<HTMLElement>("[data-md-root]")!).whiteSpace,
-    );
-  } finally {
-    style.remove();
     app.close();
   }
 });
@@ -1347,57 +1292,53 @@ test("（US-077）画像の記法を含む Markdown のファイルを開くと�
   );
   try {
     const file = await buffer(/README.md.*読み取り専用/, "次の行");
-    const heading = await waitFor(() => {
-      const found = file.contentDOM.querySelector("h1");
+    const row = await waitFor(() => {
+      const found = file.contentDOM.querySelector(".cm-md-images");
       expect(found).not.toBeNull();
       return found!;
     });
-    const paragraphs = Array.from(file.contentDOM.querySelectorAll("p"));
-    const paragraph = paragraphs.find((item) => item.querySelector("img"))!;
-    const after = paragraphs.find((item) => item.textContent?.trim() === "次の行");
-    expect({
-      heading: heading.textContent,
-      after: after?.textContent?.trim(),
-      images: Array.from(paragraph.querySelectorAll("img"), (image) => [
+    const lineTexts = () =>
+      Array.from(file.contentDOM.querySelectorAll(".cm-line"), (line) => line.textContent);
+
+    expect(row.previousElementSibling?.textContent).toBe("[画像: 変更前] [画像: 変更後]");
+    expect(
+      Array.from(row.querySelectorAll("img"), (image) => [
         image.alt,
         image.getAttribute("src"),
         image.getAttribute("referrerpolicy"),
       ]),
-    }).toEqual({
-      heading: "手順",
-      after: "次の行",
-      images: [
-        [
-          "変更前",
-          "/api/conversations/c1/files/image?path=docs%2Fguide%2Fimages%2Fbefore.png",
-          null,
-        ],
-        ["変更後", "/api/local-images?path=%2FUsers%2Fme%2F.cache%2Fafter.png", null],
-      ],
-    });
+    ).toEqual([
+      ["変更前", "/api/conversations/c1/files/image?path=docs%2Fguide%2Fimages%2Fbefore.png", null],
+      ["変更後", "/api/local-images?path=%2FUsers%2Fme%2F.cache%2Fafter.png", null],
+    ]);
+    expect(lineTexts().slice(0, 3)).toEqual(["手順", "[画像: 変更前] [画像: 変更後]", "次の行"]);
     const cellImage = file.contentDOM.querySelector<HTMLImageElement>(
       '.cm-md-cell-image img[alt="表"]',
     )!;
     expect(cellImage.getAttribute("src")).toBe(
       "/api/conversations/c1/files/image?path=docs%2Fguide%2Ftable.png",
     );
+    expect(lineTexts()).toHaveLength(file.state.doc.lines);
 
     Object.defineProperty(cellImage, "naturalWidth", { value: 1024 });
     Object.defineProperty(cellImage, "naturalHeight", { value: 512 });
-    expect(loadedSize(cellImage.getAttribute("src")!)).toBeUndefined();
-
     act(() => {
       fireEvent.load(cellImage);
     });
-    expect(loadedSize(cellImage.getAttribute("src")!)).toEqual({ width: 1024, height: 512 });
-    expect(cellImage.closest("td")?.querySelector("img")).toBe(cellImage);
+    await waitFor(() => {
+      const cell = file.contentDOM.querySelector<HTMLElement>(".cm-file-table-cell:has(img)")!;
+      const lineSize = Number.parseFloat(getComputedStyle(cell.closest(".cm-line")!).fontSize);
+      const style = cell.getAttribute("style") ?? "";
+      expect(Number(/--cell-width: *([\d.]+)em/.exec(style)?.[1])).toBeCloseTo(
+        512 / lineSize + 1.1,
+        6,
+      );
+    });
 
     act(() => {
-      fireEvent.error(paragraph.querySelector('img[alt="変更前"]')!);
+      fireEvent.error(row.querySelector('img[alt="変更前"]')!);
     });
-    expect(file.contentDOM.querySelector(".md-image-missing")?.textContent).toBe(
-      "画像が見つかりません 変更前",
-    );
+    expect(row.querySelector(".cm-image-missing")?.textContent).toBe("画像が見つかりません");
   } finally {
     app.close();
   }
@@ -1789,7 +1730,7 @@ test.each(["通知", "再接続"])(
   },
 );
 
-test("自動リンクは山括弧を隠し、PC のインラインと参照のリンクは原文のままリンク色で表示する", async () => {
+test("自動リンクは選択がかかる行以外で山括弧を隠し、インラインと参照リンクは文字を残す", async () => {
   const content = [
     "# Links",
     "<https://fixture.test/docs>",
@@ -1809,49 +1750,27 @@ test("自動リンクは山括弧を隠し、PC のインラインと参照の�
   );
   try {
     const file = await buffer(/README.md.*読み取り専用/, "<https://fixture.test/docs>");
-    const links = () =>
-      Array.from(file.contentDOM.querySelectorAll("[role='link']"), (link) => link.textContent);
-    expect(links()).toEqual(["https://fixture.test/docs"]);
-    expect(file.contentDOM.textContent).toContain("help@fixture.test");
-    expect(
-      Array.from(file.contentDOM.querySelectorAll(".md-link-raw"), (link) => link.textContent),
-    ).toEqual(["[読む](https://fixture.test/reference)", "[参照リンク][docs]"]);
-    const raw = file.contentDOM.querySelectorAll<HTMLElement>(".md-link-raw");
-    expect(raw[0]!.classList.contains("underline")).toBe(false);
-    expect(
-      file.contentDOM
-        .querySelector<HTMLElement>('[data-md-link="https://fixture.test/docs"]')
-        ?.classList.contains("underline"),
-    ).toBe(true);
+    const rendered = () => Array.from(file.contentDOM.querySelectorAll(".cm-line"));
+    expect(rendered()[3].textContent).toBe("読む");
+    expect(rendered()[4].textContent).toBe("参照リンク");
     select(file, "<https://fixture.test/docs>");
-    key(file, "V");
+    key(file, "v");
     expect(caret(file).line).toBe(2);
-    await waitFor(() =>
-      expect(
-        Array.from(file.contentDOM.querySelectorAll(".md-selected"), (node) => node.textContent),
-      ).toEqual(["https://fixture.test/docs"]),
-    );
-    expect(file.contentDOM.querySelector(".cm-md-raw")).toBeNull();
+    expect(rendered()[1].textContent).toBe("<https://fixture.test/docs>");
     key(file, "Escape");
     select(file, "# Links");
     expect(caret(file).line).toBe(1);
-    const lineText = (line: number) =>
-      Array.from(
-        file.contentDOM.querySelectorAll<HTMLElement>(`[data-source-line="${line}"]`),
-        (span) => span.textContent ?? "",
-      ).join("");
-    expect([lineText(1), lineText(2), lineText(3), lineText(4)]).toEqual([
-      "https://fixture.test/docs",
-      "help@fixture.test",
-      "[読む](https://fixture.test/reference)",
-      "[参照リンク][docs]",
-    ]);
+    expect(
+      rendered()
+        .slice(1, 3)
+        .map((line) => line.textContent),
+    ).toEqual(["https://fixture.test/docs", "help@fixture.test"]);
   } finally {
     app.close();
   }
 });
 
-test("PC の Markdown のリンクは原文のまま下線を引かず、裸のURLには下線とリンク色を付ける", async () => {
+test("裸のGFMリンクにもリンク色が付き通常のリンクと同じように見える", async () => {
   const content = "# Links\nhttps://fixture.test/docs\n[読む](https://fixture.test/reference)";
   const app = mount(
     {
@@ -1863,20 +1782,9 @@ test("PC の Markdown のリンクは原文のまま下線を引かず、裸のU
   );
   try {
     const file = await buffer(/README.md.*読み取り専用/, "https://fixture.test/docs");
-    expect(
-      Array.from(file.contentDOM.querySelectorAll(".md-link-raw"), (el) => el.textContent),
-    ).toEqual(["[読む](https://fixture.test/reference)"]);
-    expect(
-      Array.from(file.contentDOM.querySelectorAll(".cm-file-link"), (el) => el.textContent),
-    ).toEqual(["https://fixture.test/docs"]);
-    expect(
-      file.contentDOM
-        .querySelector<HTMLElement>('[data-md-link="https://fixture.test/docs"]')
-        ?.classList.contains("underline"),
-    ).toBe(true);
-    expect(file.contentDOM.querySelector(".md-link-raw")?.classList.contains("underline")).toBe(
-      false,
-    );
+    const highlighted = () =>
+      Array.from(file.contentDOM.querySelectorAll(".cm-file-link"), (el) => el.textContent);
+    expect(highlighted()).toEqual(["https://fixture.test/docs", "読む"]);
   } finally {
     app.close();
   }
@@ -3016,99 +2924,18 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
     await act(async () => app.controller.open());
     const main = await buffer(/^会話: /, "最後の行です。");
 
-    await waitFor(() => {
-      const lines = new Map<number, string>();
-      for (const part of main.contentDOM.querySelectorAll<HTMLElement>(".cm-quote-flash")) {
-        const line = Number(part.dataset.sourceLine);
-        lines.set(line, `${lines.get(line) ?? ""}${part.textContent ?? ""}`);
-      }
+    await waitFor(() =>
       expect({
-        flashed: [...lines.values()].map((text) => text.trim()),
+        flashed: Array.from(
+          main.contentDOM.querySelectorAll(".cm-quote-flash"),
+          (line) => line.textContent,
+        ),
         notice: app.controller.snapshot().notice?.message,
       }).toEqual({
         flashed: ["最初の行です。", "詳しくは (src/order.ts:2) です。"],
         notice: "引用した箇所へ移りました。Ctrl+o で戻ります",
-      });
-    });
-    await act(async () => {
-      fireEvent.keyDown(main.contentDOM, { key: "o", ctrlKey: true });
-    });
-    await waitFor(() =>
-      expect(
-        screen.getByRole("region", { name: /^ストック: / }).contains(document.activeElement),
-      ).toBe(true),
-    );
-  } finally {
-    app.close();
-  }
-});
-
-test("（US-020）前に読んだ位置がある場合も、別画面で引用先を開いた直後の Ctrl+o で移動元へ戻れる", async () => {
-  const stocked: StockItem = {
-    id: "s2",
-    conversationId: "c1",
-    images: [],
-    kind: "instruction",
-    text: "言い回しを揃えて",
-    quote: {
-      kind: "conversation",
-      mode: "line",
-      text: "最初の行です。\n詳しくは (`src/order.ts:2`) です。",
-      start: { seq: 1, line: 0, col: 0 },
-      end: { seq: 1, line: 1, col: 3 },
-    },
-    state: "stocked",
-    stale: false,
-    sentAt: null,
-    sentSeq: null,
-    thread: null,
-  };
-  const storage = new Map<string, string>([
-    [
-      "sukuna:positions:v1",
-      JSON.stringify({
-        positions: [["/conversations/c1:main", { line: 2, column: 0, topLine: 2 }]],
-        right: { current: null, stack: [] },
-        active: "main",
-        commands: [],
-        jumps: [],
-        rightWidth: 480,
-        treeOpen: true,
-        sideFiles: [],
-        sideRatio: 0.5,
       }),
-    ],
-  ]);
-  const app = mount({}, "/conversations/c1/file?path=src%2Forder.ts&line=1", {
-    stock: stockApi({ list: async () => [stocked] }),
-    flash: new Set(),
-    storage,
-  });
-  try {
-    await buffer(/src\/order.ts.*読み取り専用/, "const b");
-    await act(async () => app.controller.run("stock.list"));
-    const list = await screen.findByRole("region", { name: /^ストック: / });
-    await within(list).findAllByText(/言い回しを揃えて/);
-    await act(async () => {
-      app.controller.focus("right");
-      app.controller.place(
-        "right",
-        app.controller.windowLines("right").findIndex((line) => line.id === "s2"),
-        0,
-      );
-    });
-    await act(async () => app.controller.open());
-    const main = await buffer(/^会話: /, "最後の行です。");
-    await waitFor(() =>
-      expect(main.contentDOM.querySelectorAll(".cm-quote-flash").length).toBeGreaterThan(0),
     );
-    await act(async () => {
-      fireEvent.keyDown(main.contentDOM, { key: "o", ctrlKey: true });
-    });
-    await waitFor(() => {
-      expect(app.controller.snapshot().active).toBe("right");
-      expect(within(list).getByRole("listbox")).toBe(document.activeElement);
-    });
   } finally {
     app.close();
   }

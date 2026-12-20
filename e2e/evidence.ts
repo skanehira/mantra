@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 
@@ -14,10 +14,7 @@ export async function capture(page: Page, state: string): Promise<void> {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || "screen";
-  const stamp = String(step).padStart(2, "0");
-  let file = join(evidenceDir, `${stamp}-${slug}.png`);
-  for (let suffix = 2; existsSync(file); suffix += 1)
-    file = join(evidenceDir, `${stamp}-${slug}-${suffix}.png`);
+  const file = join(evidenceDir, `${String(step).padStart(2, "0")}-${slug}.png`);
   await page.screenshot({ path: file, fullPage: false });
   appendFileSync(
     join(evidenceDir, "screens.ndjson"),

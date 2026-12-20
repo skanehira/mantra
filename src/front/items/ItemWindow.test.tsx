@@ -636,7 +636,6 @@ describe("部品のウィンドウの印の桁", () => {
     let notify = () => {};
     const marks = {
       read: () => marked,
-      snapshot: () => 0,
       subscribe: (listener: () => void) => {
         notify = listener;
         return () => {};
