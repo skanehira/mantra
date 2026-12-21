@@ -2098,6 +2098,30 @@ describe("折りたたみを含む発言の操作", () => {
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
   };
 
+  it("summary のラベルが文字参照と絵文字で始まっても、見出しのボタンをクリックと Enter と Space で開閉でき、フォーカスを見出しに戻す", () => {
+    const { view } = mount({
+      lines: message(["<details>", "<summary>&amp; :tada:</summary>", "中身", "</details>"]),
+    });
+    const button = () => view.contentDOM.querySelector<HTMLButtonElement>("button[data-md-fold]")!;
+    expect(button().textContent).toBe("& 🎉");
+    expect(view.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(button());
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(view.contentDOM.textContent).toContain("中身");
+
+    button().focus();
+    fireEvent.keyDown(button(), { key: "Enter" });
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button());
+
+    button().focus();
+    fireEvent.keyDown(button(), { key: " " });
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(button());
+  });
+
   it("追記で最終行が伸びて同じ語の行も増えたら、検索した行が見え、n で新しい行へ進む", async () => {
     const { view, handle } = mount({ lines: [text("前")], followTail: true });
     handle.setTail("reply", message(folded.slice(0, 3)));

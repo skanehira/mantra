@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { lineConcealed, markdownPreview } from "./markdown-decorations";
+import { markdownImageBase } from "./markdown-images";
 import { visibleStops } from "./markdown-stops";
 
 let view: EditorView | null = null;
@@ -874,13 +875,13 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
 });
 
 describe("タスクと折りたたみと HTML の修正", () => {
-  function openView(doc: string): EditorView {
+  function openView(doc: string, extra: Extension[] = []): EditorView {
     view?.destroy();
     const parent = document.createElement("div");
     document.body.append(parent);
     view = new EditorView({
       parent,
-      state: EditorState.create({ doc, extensions: [markdownPreview] }),
+      state: EditorState.create({ doc, extensions: [markdownPreview, ...extra] }),
     });
     return view;
   }
@@ -1059,5 +1060,61 @@ describe("タスクと折りたたみと HTML の修正", () => {
     const emojiButton = emoji.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
     expect(emojiButton.textContent).toBe("🎉");
     expect(emojiButton.classList.contains("cm-file-heading-2")).toBe(true);
+  });
+
+  it.each([
+    { label: "&amp; 結果", text: "& 結果", breaks: 0 },
+    { label: "結果 &amp;", text: "結果 &", breaks: 0 },
+    { label: ":tada: 完了", text: "🎉 完了", breaks: 0 },
+    { label: "<br>次", text: "次", breaks: 1 },
+    { label: "前<br>", text: "前", breaks: 1 },
+    { label: "&amp;&lt;", text: "&<", breaks: 0 },
+    { label: ":tada::tada:", text: "🎉🎉", breaks: 0 },
+    { label: "<br><br>", text: "", breaks: 2 },
+    { label: "<h2>&amp; 見出し</h2>", text: "& 見出し", breaks: 0, heading: 2 },
+    { label: "<h2>:tada: 完了</h2>", text: "🎉 完了", breaks: 0, heading: 2 },
+  ])(
+    "折りたたみの summary のラベルが $label のときも、1 つのボタンがラベルの全内容を持ち、見出しの指定を引き継ぐ",
+    ({ label, text, breaks, heading }) => {
+      const v = openView(`<details>\n<summary>${label}</summary>\n中\n</details>`);
+      const buttons = [...v.contentDOM.querySelectorAll<HTMLElement>("[data-md-fold]")];
+
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].tagName).toBe("BUTTON");
+      expect(buttons[0].textContent).toBe(text);
+      expect(buttons[0].querySelectorAll("br")).toHaveLength(breaks);
+      expect(buttons[0].classList.contains("cm-file-heading")).toBe(heading !== undefined);
+      if (heading !== undefined)
+        expect(buttons[0].classList.contains(`cm-file-heading-${heading}`)).toBe(true);
+      expect(v.contentDOM.textContent).not.toContain("&amp;");
+    },
+  );
+
+  it("折りたたみの summary のラベルの画像を本文と同じに描き、記法とタグの文字を出さない", () => {
+    const markdown = openView(
+      "<details>\n<summary><h2>![alt](img.png)</h2></summary>\n中\n</details>",
+      [markdownImageBase.of({ conversation: "c" })],
+    );
+    const markdownButton = markdown.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
+    expect(markdown.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
+    expect(markdownButton.classList.contains("cm-file-heading-2")).toBe(true);
+    expect(markdownButton.textContent).toBe("alt");
+    expect(markdownButton.querySelector(".cm-md-image img")?.getAttribute("src")).toBe(
+      "/api/conversations/c/files/image?path=img.png",
+    );
+    expect(markdown.contentDOM.textContent).not.toContain("![alt]");
+
+    const html = openView(
+      '<details>\n<summary><img src="https://e/a.png" alt="a"></summary>\n中\n</details>',
+    );
+    const htmlButton = html.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
+    expect(html.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
+    expect(htmlButton.textContent).toBe("a");
+    const image = htmlButton.querySelector(".cm-md-image img");
+    expect([image?.getAttribute("src"), image?.getAttribute("alt")]).toEqual([
+      "https://e/a.png",
+      "a",
+    ]);
+    expect(html.contentDOM.textContent).not.toContain("<img");
   });
 });

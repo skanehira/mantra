@@ -462,58 +462,13 @@ class DefaultHeading extends WidgetType {
   }
 }
 
-class SummaryAtom extends WidgetType {
-  readonly text: string;
-  readonly lineBreak: boolean;
-  readonly open: boolean;
-  readonly heading: number;
-  readonly headingLevel?: number;
-  constructor(
-    content: { text?: string; lineBreak?: boolean },
-    open: boolean,
-    heading: number,
-    headingLevel?: number,
-  ) {
-    super();
-    this.text = content.text ?? "";
-    this.lineBreak = content.lineBreak ?? false;
-    this.open = open;
-    this.heading = heading;
-    this.headingLevel = headingLevel;
-  }
-  eq(other: SummaryAtom): boolean {
-    return (
-      other.text === this.text &&
-      other.lineBreak === this.lineBreak &&
-      other.open === this.open &&
-      other.heading === this.heading &&
-      other.headingLevel === this.headingLevel
-    );
-  }
-  toDOM(): HTMLElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.mdFold = String(this.heading);
-    button.setAttribute("aria-expanded", String(this.open));
-    if (this.headingLevel !== undefined)
-      button.className = `cm-file-heading cm-file-heading-${this.headingLevel}`;
-    if (this.lineBreak) button.append(document.createElement("br"));
-    else {
-      const span = document.createElement("span");
-      span.className = "cm-file-atom";
-      span.textContent = this.text;
-      button.append(span);
-    }
-    return button;
-  }
-}
-
 function decorateFold(
   doc: Text,
   fold: MarkdownFold,
   open: boolean,
   ranges: Range<Decoration>[],
   prefix: number,
+  base: ImageBase | null,
 ) {
   const { start, heading, column, end } = fold;
   const from = doc.line(start + 1).from + prefix;
@@ -529,11 +484,20 @@ function decorateFold(
     const openTag = headingLevel === undefined ? null : /^<h[1-6][^>]*>/i.exec(fold.label);
     const innerFrom = openTag ? at + openTag[0].length : at;
     const innerTo = innerFrom + inner.length;
-    const attributes = {
-      "data-md-fold": String(heading),
-      "aria-expanded": String(open),
-      type: "button",
-    };
+    ranges.push(
+      Decoration.mark({
+        tagName: "button",
+        attributes: {
+          "data-md-fold": String(heading),
+          "aria-expanded": String(open),
+          type: "button",
+        },
+        ...(headingLevel === undefined
+          ? {}
+          : { class: `cm-file-heading cm-file-heading-${headingLevel}` }),
+      }).range(heading === start ? from : line.from, line.to),
+    );
+    const slice = (start: number, end: number) => inner.slice(start, end);
     const spans = inner
       ? markdownSpans(
           plainDoc(inner),
@@ -546,59 +510,36 @@ function decorateFold(
           true,
         )
       : [];
-    const whole =
-      spans.length === 1 &&
-      spans[0].kind === "hide" &&
-      spans[0].from === 0 &&
-      spans[0].to === inner.length &&
-      !spans[0].image &&
-      !spans[0].htmlImage
-        ? spans[0]
-        : null;
-    if (whole) {
-      ranges.push(
-        Decoration.replace({
-          widget: new SummaryAtom(
-            whole.text !== undefined ? { text: whole.text } : { lineBreak: true },
-            open,
-            heading,
-            headingLevel,
-          ),
-        }).range(innerFrom, innerTo),
-      );
-    } else if (innerTo > innerFrom) {
-      ranges.push(
-        Decoration.mark({
-          tagName: "button",
-          attributes,
-          ...(headingLevel === undefined
-            ? {}
-            : { class: `cm-file-heading cm-file-heading-${headingLevel}` }),
-        }).range(innerFrom, innerTo),
-      );
-      for (const span of spans) {
-        if (span.kind === "hide") {
-          if (span.image || span.htmlImage) continue;
-          const spanFrom = innerFrom + span.from;
-          const spanTo = innerFrom + span.to;
-          if (span.text !== undefined)
-            ranges.push(
-              Decoration.replace({ widget: new TextAtom(span.text, false) }).range(
-                spanFrom,
-                spanTo,
-              ),
-            );
-          else if (span.lineBreak)
-            ranges.push(Decoration.replace({ widget: new LineBreak() }).range(spanFrom, spanTo));
-          else ranges.push(Decoration.replace({}).range(spanFrom, spanTo));
-        } else if (span.kind === "mark") {
+    for (const span of spans) {
+      if (span.kind === "hide") {
+        const spanFrom = innerFrom + span.from;
+        const spanTo = innerFrom + span.to;
+        if (span.image) {
+          const { alt, url } = imageOf(span.image, slice, base);
           ranges.push(
-            Decoration.mark({ class: format[span.format] }).range(
-              innerFrom + span.from,
-              innerFrom + span.to,
-            ),
+            Decoration.replace({ widget: new InlineImage(url, alt) }).range(spanFrom, spanTo),
           );
-        }
+        } else if (span.htmlImage) {
+          const { src, alt, width, height } = span.htmlImage;
+          ranges.push(
+            Decoration.replace({
+              widget: new InlineImage(imageUrl(src, base), alt, { width, height }),
+            }).range(spanFrom, spanTo),
+          );
+        } else if (span.text !== undefined)
+          ranges.push(
+            Decoration.replace({ widget: new TextAtom(span.text, false) }).range(spanFrom, spanTo),
+          );
+        else if (span.lineBreak)
+          ranges.push(Decoration.replace({ widget: new LineBreak() }).range(spanFrom, spanTo));
+        else ranges.push(Decoration.replace({}).range(spanFrom, spanTo));
+      } else if (span.kind === "mark") {
+        ranges.push(
+          Decoration.mark({ class: format[span.format] }).range(
+            innerFrom + span.from,
+            innerFrom + span.to,
+          ),
+        );
       }
     }
     ranges.push(
@@ -669,7 +610,7 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       headings.set(fold.heading, fold);
       for (let i = fold.start; i < fold.heading; i++) hidden.set(i, fold);
       for (let i = open ? fold.end : fold.heading + 1; i <= fold.end; i++) hidden.set(i, fold);
-      decorateFold(doc, fold, open, decorations, fold.prefix);
+      decorateFold(doc, fold, open, decorations, fold.prefix, state.facet(markdownImageBase));
     }
     const bandEnd = source.closesBand
       ? doc.line(lastShownLine(last, hidden, headings) + 1)
