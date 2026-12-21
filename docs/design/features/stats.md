@@ -144,7 +144,7 @@
 | 呼び出しの失敗、時間切れ (30 秒)、利用枠切れ | 何も保存しない。その回の残りの呼び出しもしない |
 
 - モデルの選び方と送信直前の確認は `features/agent.md`「エージェントとモデルの選び方」に従う。送信先やモデルが変わって送らなかったタスクは、失敗に数えず次の処理で振り分ける
-- `AgentPort.complete` に `purpose: "task_category"` と `title: "タスクの分類を振り分ける"` を渡す。`model` は `small` とし、Ollama Cloud のときだけ `selectedModel` に会話の実効モデルを指定する (`features/runtime.md`「Agent SDK を包む Port」)
+- `AgentPort.complete` に `purpose: "task_category"` と `title: "タスクの分類を振り分ける"` を渡す。`model` は `small` とし、Ollama Cloud と Fireworks のときだけ `selectedModel` に会話の実効モデルを指定する (`features/runtime.md`「Agent SDK を包む Port」)
 - 振り分けの処理は 1 つずつ動かし、前の処理が終わる前に次の時刻が来たら、その回は飛ばす
 - 渡すのはタスクと親のタスクの題名だけで、会話の発言とツールの記録は渡さない
 - 失敗はランナーのログに理由だけを残す。題名はログに書かない

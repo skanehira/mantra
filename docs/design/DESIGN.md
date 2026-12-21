@@ -45,6 +45,7 @@ flowchart LR
   R --- D
   R -- 子プロセス --> C[Claude Code]
   C -- Ollama Cloud の選択時のみ --> O[ollama.com]
+  C -- Fireworks の選択時のみ --> F[api.fireworks.ai]
   R -- 子プロセス --> X[Codex CLI]
   R -- gh / git --> G[GitHub とリポジトリ]
   S -->|MagicDNS 名の取得| T[Tailscale CLI]
@@ -161,7 +162,7 @@ flowchart LR
 - E2E は Playwright の project を 2 つ持つ。PC の画面は `Desktop Chrome`、スマホの画面は `iPhone 13` の端末設定 (タッチ、画面 390 × 844px) のブラウザを Chromium に差し替えて流す。スマホの spec は `e2e/phone.spec.ts` に置き、スマホの project だけが流す (`features/phone.md`「テスト方針」)
 - ポートは `--port` (開発) と環境変数 `PORT` (本番と E2E) で外から指定する。指定したポートで起動できなければ失敗させる (`--strictPort`)。並列の検証で使う基準のポートは 5180 とし、worktree ごとに 10 ずつずらして使う (5180、5190、5200)
 - データの置き場所は XDG Base Directory の決まりに従い、環境変数 `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` で決まる (`features/operations.md`「データの置き場所」)。テストと E2E は、実行ごとに作った一時ディレクトリの下を 3 つに指定する。ソケットのパスが 103 バイトを超えないよう、テストと E2E は `MANTRA_RUNNER_SOCKET` も短いパスで指定する
-- テストと E2E は、本物の Claude、Ollama Cloud、Codex、GitHub は呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どちらのエージェントの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
+- テストと E2E は、本物の Claude、Ollama Cloud、Fireworks、Codex、GitHub は呼ばない。AI の実行と `gh` は Port の偽物に差し替える。AI の実行の偽物は、どちらのエージェントの会話にも使い、台本どおりにイベントを流し、アプリのツールの呼び出しでは登録した処理を実際に呼ぶ。E2E は、偽物を使う設定で画面のサーバーとランナーを起動する
 - ユニットテスト (`CI=1 vp test --run`) は、ほかの外界 (`git`、rg、擬似端末、`ps`、シェル、実時間の待ち) も偽物に差し替える。外界の実物を使ってよい場合は 3 つに限る。E2E が通らない呼び出しの形を、アダプタのテストで 1 件ずつ確かめる場合。プロセスをまたぐ振る舞いを確かめる場合。偽物では確かめられない外界の振る舞いにアプリが頼る場合 (例: rg が .gitignore を読む) である。一時ディレクトリのファイルと本物の SQLite はそのまま使う。E2E は外界の実物を使う。外界ごとの扱いと実物で残すテストの一覧は `features/runtime.md`「外界を使うテスト」が正本である
 - 1 回のテスト (`vp test`) が使うワーカーの数の上限は、`vite.config.ts` のルートの `test.maxWorkers` で決める。値は「CPU のコア数 × 0.5 ÷ 5」の小数を切り捨てた数で、1 を下回らない (28 コアのマシンで 2)。0.5 はテストに使ってよいマシンの CPU の割合、5 は同時に流れる全体テストの本数の見込みである
   - 理由: 開発者は複数の会話で同時に AI に実装を頼み、それぞれの AI が全体テストを流す。1 つの会話の中でも、`/dev-impl` のように複数の worktree で並べて実装するスキルがある。vitest の既定の上限はコア数 − 1 で、5 本が重なるとマシンの CPU を使い切り、テストが時間切れで落ちる。28 コアのマシンで 5 本を同時に流すと、マシン全体の CPU の使用率は、上限 2 で平均 41%、上限 3 で平均 62% だった。上限を 9 より上げても 1 本の経過時間はほとんど縮まず、CPU だけが増える (上限 9 で 44.9 s・CPU 305 s、27 で 43.1 s・CPU 452 s)
@@ -179,6 +180,7 @@ flowchart LR
 | `CODEX_HOME` | Codex の設定の置き場所 (実装スキルの候補にも使う) |
 | `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス |
 | `OLLAMA_API_KEY` | ランナーの Ollama Cloud 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う |
+| `FIREWORKS_API_KEY` | ランナーの Fireworks 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Fireworks に接続する」に従う |
 | `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `MANTRA_GH` | `gh` を偽物に差し替える指定 |
 | `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) |
@@ -332,7 +334,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 利用量として新たに記録するのは、実行時のプロバイダー、モデル ID とトークン数である。料金換算は全プロバイダーで廃止する。SDK の金額や単価を記録せず、既存の `completion_usage.cost_usd` は値を書かずに null のままにする。過去の金額は書き換えず、集計・配信・表示にも使わない。利用枠の情報は引き続き扱う。トークンの集計は `features/project-settings.md`「利用量」に従う。
 
-Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は null を使う。プロジェクトの null は継承を表す。すでにエージェントを明示した Claude プロジェクトの接続先は、全体に個別の指定がない間はデフォルトである。旧値の `spark`、`deepseek-cloud`、dsh 用の `ollama-cloud` は新しい選択には転用しない。
+Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` のどれか、Codex は null を使う。プロジェクトの null は継承を表す。すでにエージェントを明示した Claude プロジェクトの接続先は、全体に個別の指定がない間はデフォルトである。旧値の `spark`、`deepseek-cloud`、dsh 用の `ollama-cloud` は新しい選択には転用しない。
 
 既存の dsh 会話とスレッドは利用者が再開しない前提とする。会話の内容と状態は書き換えず、専用の画面や移行処理は設けない。端末上の dsh 本体や個人設定はそのまま残す。
 
@@ -699,6 +701,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 ## 既知の制約
 
 - Claude Agent SDK での Ollama Cloud の利用は [Ollama の互換 API](https://docs.ollama.com/integrations/claude-code) に依存する。利用できるツール、接続先と認証情報の分離は `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う。
+- Claude Agent SDK での Fireworks の利用は [Fireworks の Anthropic 互換 API](https://docs.fireworks.ai/tools-sdks/anthropic-compatibility.md) に依存する。使えるモデルは `deepseek-v4p1-flash-1214-ultrafast` だけで、Fireworks がこの版の配信を止めると Fireworks では実行できない。接続の仕方は `features/agent.md`「Claude Code から Fireworks に接続する」に従う。
 
 - Git のコミット ID は SHA-1 で 40 桁、SHA-256 で 64 桁の 16 進数になる ([Git の規定](https://git-scm.com/docs/hash-function-transition))。ランナーはハーネスの展開前と起動時の復元前に、ID が 40 桁の 16 進数かを確かめる (`features/harness.md`「ハーネスの取得」)
 - `git remote get-url` は `url.<base>.insteadOf` の書き換えを当てた URL を返す。取得元が設定と同じかを比べるときは、書き換えを当てない `git config --get remote.origin.url` で読む ([Git の規定](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-get-url))

@@ -454,13 +454,13 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `stream_event` の `message_delta` | `message_usage` (`outputTokens`) | 書かない。出力トークンの見積もりを置き換える。主の AI では発言ごとの最終値をモデル別の内訳にも使う |
 | `assistant` の `content` の `text` | `assistant_text` | `assistant_text` |
 | デフォルトの主の AI の `assistant` | `context_usage` (モデルと `message.usage` の入力・キャッシュ作成・読み取りの合計。入力が不明なら合計は null) | 書かない。最後の発言のモデルと測定値を使う |
-| Ollama Cloud の主の応答の確定値 | `result` で `turn_end` の直前に `context_usage` を最大 1 件 | 書かない。下の規則で確定した最後の応答だけを使う |
+| Ollama Cloud と Fireworks の主の応答の確定値 | `result` で `turn_end` の直前に `context_usage` を最大 1 件 | 書かない。下の規則で確定した最後の応答だけを使う |
 | `assistant` で `parent_tool_use_id` があるもの | `subagent_message` (`parentToolUseId`、`messageId`) | 発言の ID を控え、保存済みの履歴と照合する (本書「サブエージェントの記録」)。ここで届く `message.usage` は集計しない |
 | `assistant` の `content` の `tool_use` | `tool_use` | `tool_use` |
 | `user` の `content` の `tool_result` | `tool_result` | `tool_result` |
 | `user` の `tool_use_result` の `structuredPatch` (Edit、Write の `update`) | `tool_result` の `diff` | `diff` (`hunks`) |
 | `user` の `tool_use_result` の `type: "create"` (Write) | `tool_result` の `diff` | `diff` (`content`) |
-| `result` | `turn_end` (`usage`、モデルの内訳、`duration_api_ms`、モデルごとの上限 (Ollama Cloud は「Agent SDK を包む Port」参照)、`fast_mode_state`) | `turn_end`。止まった理由があれば続けて `stopped`。ステータスラインの値は `conversations.status_line` に写す |
+| `result` | `turn_end` (`usage`、モデルの内訳、`duration_api_ms`、モデルごとの上限 (Ollama Cloud と Fireworks は「Agent SDK を包む Port」参照)、`fast_mode_state`) | `turn_end`。止まった理由があれば続けて `stopped`。ステータスラインの値は `conversations.status_line` に写す |
 | `assistant` の `error` | `assistant_error` | 書かない。番の終わりの理由の判定に使う |
 | 「デフォルト」の `rate_limit_event` | `rate_limit` | 書かない。会話ごとに最後の 1 件を覚え、受け取ったままの形をログに出す。`settings` の `usage.rate_limit` に保存する (形は `features/project-settings.md`「利用量」)。`rateLimitType` と `utilization` があれば `usage.windows` も替える (`features/status-line.md`「利用枠の取り方」) |
 | Stop のフックの入力 (`agent_id` が無いもの) | `effort` (`effort.level`。無ければ null) | 書かない。番の終わりに `conversations.status_line` の effort に写す |
@@ -485,7 +485,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
 - `tool_use` の `input` は、文字の値ごとに 16 KiB までとし、超えた分は切る
 - ステータス行には主の AI の最後の発言を使う。主の `message_start` で前の測定値を外し、発言 ID とモデルを覚える。開始通知がなければ主の発言 ID で区別する。子の開始、発言、使用量はこの組を変えない
-- Ollama Cloud では、最後の応答で確定した入力だけを渡す
+- Ollama Cloud と Fireworks では、最後の応答で確定した入力だけを渡す
 - 同じ応答の最後の `message_delta.usage` で `input_tokens` が数ならその値を使う。キャッシュ作成と読み取りもその応答の値を使い、通知にない区分だけを同じ発言の値から補う。キャッシュの記録自体がなければ 0 とする。入力 0 は欠損と区別する
 - 出力数だけの通知やストリームのない応答では、同じ発言の `assistant` に終了理由と入力数がそろったときだけその値を使える。暫定の `assistant` で確定値を上書きしない。異なる ID や番の値を継ぎ足さない
 - `result` で候補を読み取ってから、番ごとに忘れる。中断や失敗でも次の番に持ち越さない。ID やモデル、入力数が確かめられなければ使用率は不明とする。上限の選び方は `features/status-line.md`「コンテキストの計算」に従う。以下の利用量の集計とは分ける
@@ -493,7 +493,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 - 主の AI の `message_start` の `message.id` と `message.model` を、対応する `message_delta` の最後の `usage` に結び付ける。`assistant` に同じ ID でモデル名があれば補える。番の中で同じ ID は 1 回だけ数え、番が終わるたびに忘れる
 - どの発言にも同じモデルを使ったと分かれば、`agent.model` にその ID を入れる。複数または不明なら null にする。複数のモデルにまたがるときは、発言ごとの値をモデル別に足す。モデルを特定できない発言は null の行にまとめる。4 区分ごとの和がすべて `result.usage` と一致したときだけ `usage_by_model` を書く。内訳を確かめられないときは、番全体をモデル不明として扱う
 - Codex は実行時に app-server から受け取ったモデルを使う。利用量の求め方は `features/agent.md`「Codex の出力の写し方」に従う
-- 利用枠の判定はトークン数の記録と分ける。Ollama Cloud の知らせを Anthropic の利用枠の記録や再開の判定に使わない。集計は `features/project-settings.md`「利用量」に従う
+- 利用枠の判定はトークン数の記録と分ける。Ollama Cloud と Fireworks の知らせを Anthropic の利用枠の記録や再開の判定に使わない。集計は `features/project-settings.md`「利用量」に従う
 
 決定: 画像のブロックを含まない配列の結果は、配列を JSON の文字にしたまま残す
 理由: 文字の形を変えると、画像の表示と関係のない変更が広がる
@@ -1000,13 +1000,13 @@ interface AgentPort {
   models(agent: Agent, apiProvider?: ApiProvider): Promise<Result<ModelInfo[], AgentError>>;
 }
 type Agent = "claude" | "codex";
-type ApiProvider = "default" | "ollama-cloud";
+type ApiProvider = "default" | "ollama-cloud" | "fireworks";
 type ModelInfo = { id: string; displayName: string; isDefault: boolean; apiProvider: ApiProvider | null };
 type CompleteParams = {
   agent: Agent;
   apiProvider: ApiProvider | null;
   model: "small" | "medium" | "large";
-  selectedModel: string | null; // Ollama Cloud で使うモデル ID。ほかは null
+  selectedModel: string | null; // Ollama Cloud と Fireworks で使うモデル ID。ほかは null
   system: string;
   prompt: string;
   title: string;
@@ -1028,7 +1028,7 @@ type OpenParams = {
   resume: boolean;
   resumeAt?: { sessionAt: string; dropsTurn: string; turnId?: string }; // 発言の取り消しで、会話を発言の手前から作り直す (本書「送った発言の取り消し」)。turnId は Codex の番の ID
   cwd: string;
-  model: string | null; // 実行時のモデル。Ollama Cloud では既定を使うときも ID を渡す
+  model: string | null; // 実行時のモデル。Ollama Cloud と Fireworks では既定を使うときも ID を渡す
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string; // 追加の指示 (features/conversation.md「AI の実行の設定」)
   additionalDirectories?: string[];
@@ -1096,9 +1096,9 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 
 `backgroundTerminals()` は、同じ Codex の実行で動いている裏の端末があるかを返す。照会できない場合は失敗を返す。`hasActiveWork()` は、番、まだ届いていない指示、動いているサブエージェントの有無を同期で返す。切り替えの直前にも呼び出す。
 
-`models` は `features/agent.md`「モデルの一覧」に従う。`models("claude", "ollama-cloud")` のときだけ Ollama Cloud の候補を求める。接続先を指定しない Claude Code の問い合わせでは、クラウドの一覧を取らない。ランナーはキーの有無から求めた利用可否を `apiProviders` に入れて返す。
+`models` は `features/agent.md`「モデルの一覧」に従う。`models("claude", "ollama-cloud")` のときだけ Ollama Cloud の候補を求める。`models("claude", "fireworks")` は外部に問い合わせず、固定の 1 件を返す。接続先を指定しない Claude Code の問い合わせでは、クラウドの一覧を取らない。ランナーはキーの有無から求めた利用可否を `apiProviders` に入れて返す。
 
-次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud を使う実行では、下の共通処理に `features/agent.md`「Claude Code から Ollama Cloud に接続する」の設定を適用する。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出しのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
+次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud と Fireworks を使う実行では、下の共通処理に接続先の設定を加える。設定は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出しのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
 
 | 操作 | SDK での作り |
 | --- | --- |
@@ -1119,12 +1119,13 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 許可の確認 | `AskUserQuestion` 以外の `canUseTool` は、許可の扱いに関係なく `onPermission` に回し、開発者に確かめる。`allowedTools` に入れたツールは、SDK が `canUseTool` を呼ばずに許可する |
 | サブエージェントの要求 | `canUseTool` の `options.agentID` があれば、`onQuestion` と `onPermission` に渡す要求の `fromSubagent` を真にする。ランナーは、番が動いていないときのサブエージェントの要求を断る (本書「質問と許可の確認を受け付ける番」) |
 | Ollama Cloud の上限 | 各番の最初の主の要求で `features/status-line.md`「コンテキストの計算」に従って取得を始める。実行を開き直さない番も同じである。最後の主の応答に対応するモデルと番を照合し、`ClaudeAgentSdk` が `turn_end` を渡す前に `contextWindows` を組み立てる。両上限の小さいほうを実際のモデル ID に対応させ、片方でも不明なら空にする。生の SDK の値に戻さない |
-| モデルの表示名と思考 | `init` を受けたら、「デフォルト」では `supportedModels()` から表示名を探す。Ollama Cloud では実行中のモデル ID を表示する (`features/status-line.md`「値の集め方」)。思考は `resolveSettings({ cwd })` の `alwaysThinkingEnabled` から決める。読み出しの失敗では該当する値を null にし、実行を続ける |
+| Fireworks の上限 | 上限を問い合わせない。最後の主の応答に対応するモデルと番を照合し、そのモデルの SDK の上限だけを実際のモデル ID に対応させて `contextWindows` を組み立てる。不明なら空にする |
+| モデルの表示名と思考 | `init` を受けたら、「デフォルト」では `supportedModels()` から表示名を探す。Ollama Cloud と Fireworks では実行中のモデル ID を表示する (`features/status-line.md`「値の集め方」)。思考は `resolveSettings({ cwd })` の `alwaysThinkingEnabled` から決める。読み出しの失敗では該当する値を null にし、実行を続ける |
 | effort | `options.hooks.Stop` にフックを 1 つ渡し、入力の `agent_id` が無ければ `effort.level` を `effort` の出力にする。フックは何も返さず、番の終わり方を変えない |
 | 「デフォルト」の利用量の問い合わせ | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。関数が無いとき、例外のとき、10 秒で返らないときは失敗にする。`rate_limits_available` を `available` に、`rate_limits.five_hour` / `seven_day` の `utilization` と `resets_at` (ISO 8601 を Unix ミリ秒に直す) を写す |
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` と `settings.enabledPlugins` も渡す (`features/harness.md`「実行に渡すもの」)。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
-| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 1` と `title` を渡す。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
+| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 1` と `title` を渡す。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud と Fireworks では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「コメントと AI の返信」「改善案を作る基準と、基準を直す案」「反映の手順」「ハーネスの差分の検査」) |
 
 ランナーは会話ごとに操作を順に処理し、同じ会話の実行を 2 つ開かない。最初の指示を送るときに `AgentSession` を開き、番が終わっても次の指示に使う。会話を手放すときや、作業場所、接続先、モデルが変わるときは実行を閉じる。古い実行の出力を読み終えてから、次の指示に合わせて新しい設定で同じ `session_id` を再開する。エージェント自体を替えたときの引き継ぎは `features/agent.md`「会話の設定」に従う。
@@ -1338,6 +1339,7 @@ interface GhRunner {
 | git | 下の「git の偽物」 | 「git の偽物」の「本物の git で確かめる呼び出し」の表 |
 | Codex の app-server | Codex の実物は、プロセスの起動の口を受け取る。ユニットテストは、台本どおりに知らせと要求を流す偽物の JSON-RPC の相手を渡す (`features/agent.md`「テスト方針」) | なし。本物の Codex CLI はログインが要るので、テストから呼ばない。`@openai/codex` の版を上げるときは、手元の Codex CLI で `features/agent.md` の受け入れ基準をなぞって確かめる |
 | Ollama Cloud | モデル一覧の応答と SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
+| Fireworks | SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
 | 偽物の AI の台本の `shell` の段 (`/bin/sh -c`) | `ScriptedAgent` がコマンドの実行の口を受け取る。既定は `/bin/sh -c` で、E2E はこれを使う。ユニットテストは、コマンドの文字列ごとに処理を登録した口を渡し、登録の無いコマンドは失敗にする。`pwd` は作業ディレクトリを返す処理に、合図のファイルを待つループはテストが解く Promise を待つ処理に、git の操作は git の偽物を変える処理に替える。台本の形は変えない | `src/runner/modules/conversation/adapter/scripted-agent.test.ts` の 1 件 (shell の段がコマンドを実際に実行し、出力と終了コードを写す) |
 | rg (ファイルの検索) | ファイルの API を通すテスト (`src/server/modules/workspace/adapter/http.test.ts`) は、検索の Port (`SearchPort` の `files` と `content`) の偽物を渡す。偽物は、テストが決めたパスの一覧と一致の行を返す | アプリが頼りにする rg の振る舞い 4 つを、`src/server/modules/workspace/adapter/http.test.ts` から `src/server/modules/workspace/adapter/rg.test.ts` へ移し、本物の rg で 1 件ずつ確かめる (決定の 3)。4 つは、.gitignore に書いたファイルを除くこと、`-e` で渡した `--pre` のような語を語として扱うこと、壊れた正規表現で rg のエラーの 1 行目を返すこと、`RIPGREP_CONFIG_PATH` の設定を読まないことである |
 | open コマンド (ファイルツリーの x で、サーバーの Mac のアプリで開く) | ファイルの API を通すテストは、開く口 (`SystemOpenPort`) の偽物を渡す。偽物は渡された絶対パスを記録し、テストが決めた結果を返す。画面のテストは fetch を偽物にする。E2E でも x を押さない (`features/files.md`「テスト方針」) | `src/server/modules/workspace/adapter/system-open.test.ts` で、実物の口が起動するコマンドを `open` から害の無い実行ファイル (`/bin/echo` や、決まった終了コードで終わる一時ディレクトリのスクリプト) に差し替え、3 つを 1 件ずつ確かめる (決定の 1)。3 つは、空白や `$` を含むパスをシェルを通さず 1 つの引数で渡すこと、終了コードが 0 でないときに標準エラーの 1 行目を文に入れること、コマンドが無いときの文である。10 秒の時間切れは、偽物の時計で起こす。本物の `open` は起動しない。開発者の Mac でアプリや Finder が開くためである |

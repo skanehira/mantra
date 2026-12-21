@@ -33,7 +33,7 @@
 
 ### この機能の前提
 
-- サブエージェントは、会話の AI が別の文脈で作業を任せる AI である。Claude Code の `Agent` ツールでは、`forwardSubagentText: true` を渡して発言を受け取る (`features/runtime.md`「Agent SDK を包む Port」)。Ollama Cloud の場合は、接続先とモデルを `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って指定する
+- サブエージェントは、会話の AI が別の文脈で作業を任せる AI である。Claude Code の `Agent` ツールでは、`forwardSubagentText: true` を渡して発言を受け取る (`features/runtime.md`「Agent SDK を包む Port」)。Ollama Cloud と Fireworks の場合は、接続先とモデルを `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従って指定する
 - サブエージェントの一覧と詳細は、親の会話の `conversation_events` から組み立てる。記録の種類と書き方は `features/runtime.md`「会話の記録の種類」「Agent SDK のメッセージからの写し方」「サブエージェントの記録」に従う
 - 画面は、会話の購読 (`conversation:<id>`) で届いた記録と、会話を開いたときに読んだ記録から、一覧と表示を作る。新しい API は持たない
 - サブエージェントの書きかけの文は Agent SDK の流れに出ないので、書きかけの区画は持たない (DESIGN.md「既知の制約」)

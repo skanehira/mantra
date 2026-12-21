@@ -12,7 +12,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 **流れ**:
 
 1. PC の設定で「全体」を開き、新しい会話に使うエージェントを選ぶ
-2. Claude Code なら、デフォルトか Ollama Cloud を選んでモデルを決める
+2. Claude Code なら、デフォルト、Ollama Cloud、Fireworks から接続先を選んでモデルを決める
 3. プロジェクトごとに違う値を使うときは、そのプロジェクトのタブで変更する
 4. 進行中の会話だけ設定を変えたいときは、作業が終わってから PC かスマホで「会話の設定」を開く
 
@@ -63,13 +63,14 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | --- | --- | --- | --- |
 | Claude Code | デフォルト | `default` | Claude Code の既定。端末の接続設定をそのまま使う |
 | Claude Code | Ollama Cloud | `ollama-cloud` | `deepseek-v4.1-flash:1214`。バージョンなしの名前に置き換えない |
+| Claude Code | Fireworks | `fireworks` | `deepseek-v4p1-flash-1214-ultrafast`。ほかのモデルは選べない |
 | Codex | OpenAI | null | Codex の既定 |
 
 - 全体・プロジェクトの設定は PC 専用である。既存の「AI の実行」の「エージェント」「API プロバイダー」「モデル」を使う。
-- Claude Code では「デフォルト」「Ollama Cloud」の順に出す。プロジェクトでは先頭に「全体の設定と同じ」を足す。Codex では OpenAI を表示するだけである。
+- Claude Code では「デフォルト」「Ollama Cloud」「Fireworks」の順に出す。プロジェクトでは先頭に「全体の設定と同じ」を足す。Codex では OpenAI を表示するだけである。
 - クリックか Enter で候補を開き、上下キーか j / k で移動し、Enter かクリックで保存する。Esc は未確定の選択を捨てる。Ctrl+a / Ctrl+x でも選べない候補は飛ばす。
 - 全体の設定には、改善処理で別の接続先の会話の内容や差分も全体の接続先に送ることを選択前から明示する。ハーネスの版や端末側の設定は書き換えない。
-- 保存が始まったら関連する3欄を止める。完了時の照合と失敗からの復帰は `features/project-settings.md` に従う。操作例は `pc-settings--provider-picker`、`pc-settings--cloud`、`pc-settings--cloud-project`。
+- 保存が始まったら関連する3欄を止める。完了時の照合と失敗からの復帰は `features/project-settings.md` に従う。操作例は `pc-settings--provider-picker`、`pc-settings--cloud`、`pc-settings--cloud-project`、`pc-settings--fireworks`、`pc-settings--fireworks-no-key`、`pc-settings--fireworks-no-key-picker`。
 
 ### 全体の設定からプロジェクトの値を求める
 
@@ -87,7 +88,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | モデル | 上記以外で全体と違う組 | その接続先の既定 |
 
 - 実効値は `src/shared/agent.ts` で読み出しのたびに求める。全体の変更ではプロジェクトの行を書き換えない。個別モデルには選んだ時の接続先も記録し、全体を替えて組が合わなくなれば使わない。組が戻れば再び適用する。
-- 接続先を個別に変更すると、直前のモデルを外す。Ollama Cloud なら利用可能な初期値の ID を保存し、デフォルトなら個別モデルを未指定にする。プロジェクトで「全体の設定と同じ」を選んだ欄は null に戻す。
+- 接続先を個別に変更すると、直前のモデルを外す。Ollama Cloud と Fireworks なら、その接続先で利用可能な既定の ID を保存し、デフォルトなら個別モデルを未指定にする。プロジェクトで「全体の設定と同じ」を選んだ欄は null に戻す。
 - 「すべてのプロジェクトで全体の設定を使う」は解除済みを除く全プロジェクトの個別指定とモデルの接続先を確認後にまとめて消す。既存会話を変更しない。
 
 ### エージェントとモデルの選び方
@@ -98,8 +99,8 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | CLI 履歴から分岐 | 元のエージェント。Claude はデフォルトで始める | 個別指定なし |
 | ストックの質問 | 親の現在の組を写す | 親の個別指定も写す。以後は親を変更しても追従しない |
 | 実行を開く・再開する | 会話に保存した組 | 会話の個別指定を優先。なければプロジェクトと同じ組ならその実効モデル、違えば接続先の既定 |
-| 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud は会話の実効モデル。Codex は小さいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
-| 教訓の抽出、集約、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud は全体の実効モデル。Codex は抽出に中くらい、残りに大きいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
+| 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud と Fireworks は会話の実効モデル。Codex は小さいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
+| 教訓の抽出、集約、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud と Fireworks は全体の実効モデル。Codex は抽出に中くらい、残りに大きいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
 | モデル・スキルの一覧 | 選んだ組。候補の取得で推論を始めない | スキル取得時はその組のモデルを使う |
 
 全体やプロジェクトの値を変更しても実行中の会話は止めない。モデルを継承する会話は次に実行を開くときに読み直す。会話の個別指定は設定変更やプロセスの再起動で失わない。
@@ -125,10 +126,10 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | `codex` | モデルの一覧で既定のモデルと、その `supportedReasoningEfforts` の中央の値 (数が偶数なら低い方)。既定のモデルが無ければ、モデルも effort も渡さない | 既定のモデルと、`supportedReasoningEfforts` の最後の値 (最も高い)。既定のモデルが無ければ、モデルも effort も渡さない |
 
 決定: Claude Code の既定の接続では、単発の呼び出しにモデルと effort を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う
-理由: Claude Code のモデルと考える深さは端末の設定で決めるものであり、アプリが固定のモデル名を渡すと端末の設定と食い違う。Ollama Cloud は接続先のモデルを選ぶ必要があるので、これまでどおり選んだモデルと effort を渡す
+理由: Claude Code のモデルと考える深さは端末の設定で決めるものであり、アプリが固定のモデル名を渡すと端末の設定と食い違う。Ollama Cloud と Fireworks は接続先のモデルを選ぶ必要があるので、選んだモデルと effort を渡す
 採らなかった案: アプリで小さい・中くらい・大きいのモデル名を固定する (端末の設定を変えても単発の呼び出しだけ古いモデルのままになる)。設定の画面に単発の呼び出しのモデルを足す (行が増え、端末の設定と同じものを 2 か所で決めることになる)
 
-Ollama Cloud の effort は、実行の種類ごとに「Claude Code から Ollama Cloud に接続する」で決める。
+Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Code から Ollama Cloud に接続する」で決める。
 
 ### Claude Code から Ollama Cloud に接続する
 
@@ -170,6 +171,39 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 
 [Anthropic の案内](https://code.claude.com/docs/en/llm-gateway)では非 Claude モデルへの転送はサポート外である。[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、ホスト側の Web 検索や高度なツール制御は前提にしない。
 
+### Claude Code から Fireworks に接続する
+
+ランナーは [Fireworks の Claude Code の手動設定](https://docs.fireworks.ai/nexus/harnesses/claude-code.md#manual-setup-advanced)に従い、Claude Agent SDK の実行ごとに Fireworks の Anthropic 互換の API を指定する。Nexus CLI や中継プロキシは使わない。
+
+実行の準備、キーの扱い、effort は「Claude Code から Ollama Cloud に接続する」と同じで、会話にも単発生成にも同じ規則を使う。違うのは次の 5 点である。
+
+- キーはランナーの環境変数 `FIREWORKS_API_KEY` から読む。未設定か空なら、設定画面に「Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。」と表示する。保存済みの Fireworks で実行しようとした会話や単発処理にも、同じ文を返して処理を始めない
+- 実行専用の変数は、次の表の 2 つの値を替え、1 つを足す。ほかの変数は Ollama Cloud と同じ値を渡す。選んだモデルは `deepseek-v4p1-flash-1214-ultrafast` に限る
+- モデルの一覧は外部に問い合わせず、固定の 1 件にする (「モデルの一覧」)
+- 失敗の文は下の 2 つ目の表を使う。Fireworks には選び直せるモデルが無いので、モデル名とツール非対応の失敗では接続先を替えるよう案内する
+- コンテキストの上限と利用枠は `features/status-line.md`「コンテキストの計算」「利用枠の取り方」に従う。Fireworks には利用枠を出さない
+
+| 実行専用の変数 | 値 |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` (替える) | `https://api.fireworks.ai/inference` |
+| `ANTHROPIC_AUTH_TOKEN` (替える) | `FIREWORKS_API_KEY` の値。Bearer 認証だけに使う |
+| `ENABLE_TOOL_SEARCH` (足す) | `true`。Fireworks の手順書は、`ANTHROPIC_BASE_URL` が Anthropic 以外だと Claude Code が MCP のツール検索を止めるとして、この値を指定している。版によっては渡さなくてもツール検索が動く (FEASIBILITY.md「Claude Code の Fireworks 用の接続設定」) が、版が変わっても動くよう手順書どおりに渡す |
+
+| 失敗 | 会話や単発処理に返す文 |
+| --- | --- |
+| キーが無い | Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。 |
+| 認証 | Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。 |
+| モデル名 | Fireworks のモデル deepseek-v4p1-flash-1214-ultrafast を使えません。別の API プロバイダーを選んでください。 |
+| 時間切れ | Fireworks の応答が時間切れになりました。もう一度試してください。 |
+| ツール非対応 | Fireworks のモデルはこのツールに対応していません。別の API プロバイダーを選んでください。 |
+| そのほか | Fireworks の実行に失敗しました。もう一度試してください。 |
+
+`FIREWORKS_API_KEY` 自体は子の環境に複製しない。端末の画面のシェルにも渡さない (`OLLAMA_API_KEY` と同じ扱い)。
+
+決定: 接続先は `https://api.fireworks.ai/inference` とし、モデルは `deepseek-v4p1-flash-1214-ultrafast` の 1 つに固定する
+理由: `nexus.fireworks.ai` はアカウントを管理する Web の画面で、推論の API は `api.fireworks.ai` にある。Fireworks は応答の速さのために使うので、生成の速い ultrafast の版だけを選べるようにする
+採らなかった案: Fireworks のモデルのカタログから一覧を作る (短い名前では呼べないモデルがあり、`/` を含む ID を受けるように ID の検査を広げることになる)。Nexus Auto (`auto`) を既定にする (番ごとにモデルが替わり、Anthropic や OpenAI のモデルに振られたときの動きが決まらない)
+
 ### 会話の設定
 
 題名は AI の設定と別に保存する。会話の「モデル」は Claude Code を選んだときにだけ表示する。スレッドと変更できない状態では現在値を表示する。
@@ -180,7 +214,7 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 | スマホで「…」から「会話の設定」を押す | 「会話の設定」のシートを開く。戻ると会話に戻る |
 | 開く | 題名、エージェント、API プロバイダー、Claude Code のモデルを表示する。PC は Tab と矢印キーまたはマウス、スマホはタップで選ぶ |
 | Claude Code を選ぶ | 同じエージェントを選び直す場合は保存した組とモデルに戻す。Codex から替える場合はプロジェクトが Claude Code ならその組、ほかはデフォルトで始める |
-| 接続先を選ぶ | モデル候補を入れ替え、Ollama Cloud なら `deepseek-v4.1-flash:1214` を選ぶ。配信終了時は「モデルの一覧」に従う。デフォルトに替えたときは個別指定なしとする |
+| 接続先を選ぶ | モデル候補を入れ替え、Ollama Cloud なら `deepseek-v4.1-flash:1214`、Fireworks なら `deepseek-v4p1-flash-1214-ultrafast` を選ぶ。配信終了時は「モデルの一覧」に従う。デフォルトに替えたときは個別指定なしとする |
 | モデルを選ぶ | この会話にだけ適用する。「プロジェクトに従う」には実効値を添える。組が違うなら「接続先の既定」とその値を示す。いずれも選ぶと個別指定を解除する |
 | Claude Code の接続先だけ、または接続先とモデルを変更 | 「次の指示と一緒に、これまでの発言やツールの結果も Ollama Cloud に送ります。」のように送信先を明示する。モデルだけなら送信先の変更案内は出さない |
 | Codex を選ぶ | 接続先は OpenAI と表示し、モデルの個別指定を外す |
@@ -255,9 +289,10 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 
 ### モデルの一覧
 
-会話の設定でも、全体とプロジェクトの設定と同じ取得先・検査規則を使う。会話の設定を開いたときと候補を開き直したときに利用可否を調べる。利用可否の取得中や取得に失敗した場合は、Ollama Cloud への変更を止める。キーがあり候補の読み込みだけに失敗した場合は下記の候補を使える。接続先を替えて元に戻すと保存していたモデルの選択に戻す。
+会話の設定でも、全体とプロジェクトの設定と同じ取得先・検査規則を使う。会話の設定を開いたときと候補を開き直したときに利用可否を調べる。利用可否の取得中や取得に失敗した場合は、Ollama Cloud と Fireworks への変更を止める。そのあいだに出す文は `features/project-settings.md`「設定の保存」の 1. と同じである。キーがあり候補の読み込みだけに失敗した場合は下記の候補を使える。接続先を替えて元に戻すと保存していたモデルの選択に戻す。
 
-- デフォルトでは Claude Code の既定、`opus`、`sonnet`、`haiku` を選べる。Ollama Cloud のキーや一覧の有無は影響しない。
+- デフォルトでは Claude Code の既定、`opus`、`sonnet`、`haiku` を選べる。Ollama Cloud と Fireworks のキーや一覧の有無は影響しない。
+- Fireworks では、ランナーは一覧を問い合わせない。キーがあるときは `deepseek-v4p1-flash-1214-ultrafast` の 1 件だけを「deepseek-v4p1-flash-1214-ultrafast (既定)」として返す。保存できるのもこの ID だけである。下の 1 分間の保持、8 秒の期限、取得の失敗の扱いは Ollama Cloud だけに当てる
 - Ollama Cloud では、ランナーが [公開カタログ](https://ollama.com/api/tags) を認証情報なしで取得する。`models` のうち `capabilities` に `tools` を含む行の `model` を ID とし、同じ ID は先頭だけを残す。空や不正な形式は除く。
 - [1214 版の ID](https://ollama.com/library/deepseek-v4.1-flash:1214-cloud) を「deepseek-v4.1-flash:1214 (既定)」として先頭に置き、残りは取得順とする。入力値は1〜100文字の英数字、`.`、`_`、`:`、`-` に限る。
 - クラウドは同時の問い合わせをまとめ、成功結果を1分間だけ保つ。8秒の期限、通信失敗、壊れた応答の場合はエラーを表示する。開き直すと再取得する。候補に残すのは既定の1214版と、その接続先の保存済みモデルだけとし、失敗を理由に他の任意の ID は受け付けない。
@@ -488,7 +523,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 
 ### `PUT /api/conversations/:id/agent`
 
-- 要求は `{ agent, apiProvider, modelOverride, expectedRevision }`。`modelOverride` は選んだモデル ID、個別指定なしなら null。Claude Code は `default` か `ollama-cloud` を必ず指定し、Codex では接続先と個別モデルの両方を null にする。画面とランナーの間では `api_provider`、`model_override`、`expected_revision` とする。
+- 要求は `{ agent, apiProvider, modelOverride, expectedRevision }`。`modelOverride` は選んだモデル ID、個別指定なしなら null。Claude Code は `default`、`ollama-cloud`、`fireworks` のどれかを必ず指定し、Codex では接続先と個別モデルの両方を null にする。画面とランナーの間では `api_provider`、`model_override`、`expected_revision` とする。
 - 成功は 200 と `{ agent, apiProvider, modelOverride, agentRevision }`。保存値がすべて同じなら現在の番号を返し、記録は増やさない。
 - `GET /api/conversations/:id` には現在の `modelOverride` と実行を開き直したときの `resolvedModel`、個別指定を外したときの `inheritedModel` を含める。どれもモデル ID か null。`inheritsProjectModel` でプロジェクトと組が一致するかを伝える。
 - 不正な組、指定不能なモデル、新たに選ぶ接続先のキー不足は 400 `invalid_input`。会話なしは 404、変更不可や変更番号の不一致は 409 `conflict`。ランナーの停止や版の不一致は 503 とし、入力を維持する。
@@ -512,9 +547,9 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 
 エージェントのモデルの一覧を返す。設定の画面のモデルの行の選択肢に使う。
 
-- `:agent` は `claude` と `codex` に限る。他は 404。Claude のみ `?apiProvider=ollama-cloud` を受け付ける。省略時と `default` は固定の Claude 用候補を返し、Ollama に問い合わせない。未知の値や Codex への指定は 400。
-- 応答 200 は `{ models: { id, displayName, isDefault, apiProvider }[], apiProviders: { id, available }[] }`。Claude は候補ごとに実効接続先を示す。デフォルトは常に利用可能、クラウドはキーがあれば利用可能とする。未設定ならクラウドの候補は空。Codex は `apiProvider` が null、`apiProviders` は空。
-- クラウドの候補は「モデルの一覧」の規則を使う。既定 ID の `isDefault` だけを真にする。Claude の固定3候補はすべて偽。取得に失敗したら 502 `models_failed` と秘匿値を含まない説明を返す。
+- `:agent` は `claude` と `codex` に限る。他は 404。Claude のみ `?apiProvider=ollama-cloud` と `?apiProvider=fireworks` を受け付ける。省略時と `default` は固定の Claude 用候補を返し、Ollama に問い合わせない。`fireworks` は外部に問い合わせず、「モデルの一覧」の 1 件を返す。未知の値や Codex への指定は 400。
+- 応答 200 は `{ models: { id, displayName, isDefault, apiProvider }[], apiProviders: { id, available }[] }`。Claude は候補ごとに実効接続先を示す。デフォルトは常に利用可能、Ollama Cloud と Fireworks はそれぞれのキーがあれば利用可能とする。キーが未設定の接続先の候補は空。Codex は `apiProvider` が null、`apiProviders` は空。
+- Ollama Cloud と Fireworks の候補は「モデルの一覧」の規則を使う。既定 ID の `isDefault` だけを真にする。Claude の固定3候補はすべて偽。取得に失敗したら 502 `models_failed` と秘匿値を含まない説明を返す。
 - ランナーの `GET /agents/:agent/models` でも同じクエリと応答を使う。キャッシュはエージェントと接続先の組ごとに分ける。キーそのものは返さない。
 
 ## 実装の配置
@@ -572,6 +607,12 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | 旧記録の読み出し、`src/shared/db/migrations/` に追加する移行 → settings, projects, conversations, completion_usage, subagent_usage | データ | `src/shared/db/schema.ts` | 足す |
 | Ollama Cloud の公開モデルの取得、検証、認証のある実行の準備 | アダプター | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 作る |
 | 実行ごとの環境、子へのキーの受け渡し、実行の種類ごとの effort、接続先別の結果の扱い | アダプター | `src/shared/env.ts`、`src/runner/modules/conversation/adapter/agent-router.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| Fireworks のキーの有無、固定のモデルの一覧、実行用の環境の準備 | アダプター | `src/runner/modules/conversation/adapter/fireworks.ts` | 作る |
+| 接続先の値に `fireworks` を足し、既定のモデル、表示名、単発生成に渡すモデル (`selectedModelFor`)、キーを子と端末に渡さない扱い、実行用の環境、失敗の文を接続先ごとに分ける | 共有・アダプター | `src/shared/agent.ts`、`src/shared/env.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/server/modules/workspace/adapter/pty-session.ts` | 足す |
+| 全体・プロジェクト・会話の設定で Fireworks を選ぶときの検査と、既定のモデルの保存 | ユースケース | `src/server/modules/settings/usecase/set-default-agent.ts`、`src/server/modules/workspace/usecase/update-project.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
+| 設定と会話の設定の接続先の候補に Fireworks を足し、キーが無いときの案内を出す。利用可否の確認中と失敗の文は `features/project-settings.md`「設定の保存」に従う | UI | `src/front/pages/settings.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/components/settings/project-setting-values.ts`、`src/front/components/conversation/ConversationSettings.tsx` | 足す |
+| 偽物の台本のキー `fireworks_available` (省略時は真) で Fireworks の利用可否を指定できるようにする。Ollama Cloud の `ollama_available` と同じ扱いにする | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
+| Fireworks の番と単発生成のトークンを、利用量の画面の「Fireworks」の行に数える (API の `provider` に `fireworks` を足す) | ドメイン・共有・UI | `src/server/modules/conversation/domain/usage.ts`、`src/shared/api/usage.ts`、`src/front/pages/usage.tsx` | 足す |
 | モデル指定の保存・取得、変更の番号 → conversations, conversation_events | 共有、ユースケース | `src/shared/events.ts`、`src/shared/ipc.ts`、`src/shared/conversation/api.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
 | 実行の開き直しと候補 → conversations | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/shared/conversation/agent-switch.ts` | 足す |
 | 会話ごとの接続先・モデル選択、古い表示からの誤送信防止 | UI | `src/front/components/conversation/ConversationSettings.tsx`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/lines.ts` | 足す |
@@ -591,7 +632,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 9. 自動処理: 前の利用枠の再開予約と待機済みの再開を取り消す。切り替え自体は生成を始めない。
 10. 端末間: 保存した組と個別指定を共有し、他端末での変更を受けたら設定を再取得する。選択中の候補は同期しない。
 11. 順序: 接続先とモデルの順は「API プロバイダー」「モデルの一覧」に従う。Codex の経過時間は番の `durationMs` の累計である。
-12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。Ollama Cloud の effort の既定を変えるため、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts` の Ollama Cloud の実行の検査に effort の期待値を足す。`docs/design/UI_SKETCH.html` の Ollama Cloud のステータス行の見本と `features/status-line.md` の effort の記述も合わせる。effort は保存しないので移行は要らない。
+12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。Ollama Cloud の effort の既定を変えるため、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts` の Ollama Cloud の実行の検査に effort の期待値を足す。`docs/design/UI_SKETCH.html` の Ollama Cloud のステータス行の見本と `features/status-line.md` の effort の記述も合わせる。effort は保存しないので移行は要らない。 Fireworks を足すときは、`ollama-cloud` と比べる分岐を `rg` で洗い出す。利用可否の確認中と失敗の文を変えるので、`settings.test.tsx`、`project-section.test.tsx`、`ConversationSettings.test.tsx` の期待値も直す。そのうえで、Fireworks も同じ扱いにする箇所と、利用枠のように Ollama Cloud だけの箇所を分ける。接続先の値は text の列に入るので、DB の移行は要らない。
 
 ## テスト方針
 
@@ -648,6 +689,12 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-097）Ollama Cloud の会話では、Claude Code の設定の effort に関係なく effort を max で渡す | 単体 |
 | （US-097）Ollama Cloud の題名は effort を medium で、教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類は effort を max で渡す | 単体 |
 | （US-097）Ollama Cloud で使ったトークンは Ollama Cloud の行に加わり、Anthropic の利用枠と確認時刻は変わらない | 結合 |
+| （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Fireworks」を選ぶと、モデルは deepseek-v4p1-flash-1214-ultrafast になり、ほかのモデルは候補に出ない | 結合 |
+| （US-097）FIREWORKS_API_KEY の無い環境では Fireworks を新たに選べず、設定画面にキーを設定する案内が出る。保存済みの Fireworks で実行できなくても他の接続先に送らない | 結合 |
+| （US-097）Fireworks の会話では、Fireworks の接続先とキー、ツール検索の有効化、deepseek-v4p1-flash-1214-ultrafast が子の作業まで渡り、デフォルトや Ollama Cloud の会話と接続先も認証情報も混ざらない | 結合 |
+| （US-097）Fireworks の実行の失敗は、認証・モデル名・時間切れ・ツール非対応・そのほかを区別した Fireworks の文で返り、キーや上流の応答本文を含まない | 単体 |
+| （US-097）Fireworks の会話の effort と単発生成のモデルは、Ollama Cloud と同じ規則で決まる | 単体 |
+| （US-097）Fireworks で使ったトークンは Fireworks の行に加わり、Anthropic の利用枠と確認時刻は変わらない | 結合 |
 | （US-097）正常な一覧に既定の1214版が無いとき、別の対応モデルを選んでから接続先と一緒に保存でき、キャンセルすると元の設定が残る | 結合 |
 | （US-097）プロジェクトが全体を継承中に全体の接続先が変わると、古い候補からのモデル保存を断る | 結合 |
 | （US-097）同じセッションで接続先を往復しても、各番のトークンはその番のプロバイダーとモデルの行に 1 回だけ加わる | 結合 |

@@ -20,7 +20,7 @@
 - 並びと書式は、開発者が Claude Code で使っているステータスラインを参考にする (BR-112)
 - 値が分からない要素は出さない (BR-112)。例えば、利用枠を 1 度も受け取っていなければ利用枠の要素が無い
 - ツリーを閉じても、ステータス行で今のワークスペース名を確認できる。キーのヒント、件数、ウィンドウの名前は出さない
-- コンテキストの使用率は、その会話のモデルで使える上限から求める。利用枠は接続先ごとに分け、Ollama Cloud では契約の月枠を出す
+- コンテキストの使用率は、その会話のモデルで使える上限から求める。利用枠は接続先ごとに分け、Ollama Cloud では契約の月枠を出す。Fireworks では利用枠を出さない
 - Claude Code の 2 行目にある許可の扱いの行は出さない
 
 ## 部品と設計手法
@@ -80,7 +80,7 @@ PC のステータス行には、左から次の順で並べる。
 | 4 | モデル | プロバイダーとモデルの表示名、effort、思考、fast mode | 名前は `<プロバイダー> / <モデル>` と書き、続く項目を `, ` で区切る。思考が有効なら `think`、fast mode なら `fast` を添える | `デフォルト / Opus 5.5, high, think` | 不明な項目と無効の `think` / `fast` は省く。モデルが不明ならプロバイダー名と `/` も省き、残りの項目が無ければ要素ごと出さない |
 | 5 | セッション | Agent SDK のセッションの識別子 (Codex ではスレッドの ID) | `sid:<先頭 8 文字>` | `sid:a02857f8` | 会話の識別子がまだ無い (最初の実行が始まる前) |
 
-- モデルの表示名は ` (` 以降を省く (例: ` (1M context)`)。Ollama Cloud なら `Ollama Cloud / deepseek-v4.1-flash:1214`、Codex なら `OpenAI / GPT-6.2 Sol` のように出す
+- モデルの表示名は ` (` 以降を省く (例: ` (1M context)`)。Ollama Cloud なら `Ollama Cloud / deepseek-v4.1-flash:1214`、Fireworks なら `Fireworks / deepseek-v4p1-flash-1214-ultrafast`、Codex なら `OpenAI / GPT-6.2 Sol` のように出す
 - 利用枠の使用率は切り捨てる。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする
 - 一覧の対象が複数あるときと、対象外の接続先で会話を開いたときは、利用枠に名前を付ける。デフォルトは `claude`、Codex は `codex`、Ollama Cloud は `ollama` とする。例は `claude 7d:78% →12/6 16:00 | ollama m:27% →12/15 18:30`。値のある接続先だけを、1 件ずつ別の要素にする
 - 使用率が 0 なら `ctx:0%` や `7d:0%` と出す
@@ -98,18 +98,18 @@ PC のステータス行には、左から次の順で並べる。
 
 | 値 | 集めるとき | 出どころと決まり |
 | --- | --- | --- |
-| プロバイダーの表示名 | 会話の状態を読むとき | 会話のエージェントと API プロバイダーから求める。Claude Code のデフォルトは `デフォルト`、Ollama Cloud は `Ollama Cloud`、Codex は `OpenAI` |
-| モデルの表示名 | 実行の `init` を受けたとき | Claude Code のデフォルトでは `supportedModels()` から、モデル ID が一致して値が `default` でない最初の行の表示名を使う。見つからなければモデル ID を使う。Ollama Cloud は実行中のモデル ID を使う |
+| プロバイダーの表示名 | 会話の状態を読むとき | 会話のエージェントと API プロバイダーから求める。Claude Code のデフォルトは `デフォルト`、Ollama Cloud は `Ollama Cloud`、Fireworks は `Fireworks`、Codex は `OpenAI` |
+| モデルの表示名 | 実行の `init` を受けたとき | Claude Code のデフォルトでは `supportedModels()` から、モデル ID が一致して値が `default` でない最初の行の表示名を使う。見つからなければモデル ID を使う。Ollama Cloud と Fireworks は実行中のモデル ID を使う |
 | 思考 | `init` を受けたとき | アプリは思考の設定を Agent SDK に渡さないので、Claude Code の設定が効く。会話の作業ディレクトリで Claude Code の有効な設定 (`resolveSettings`) を読み、`alwaysThinkingEnabled` が偽なら無効、それ以外は有効とする |
 | fast mode | `init` と番の終わり | `fast_mode_state` が `on` なら有効とする |
-| effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。Ollama Cloud の会話では、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って渡した effort が入る。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
+| effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。Ollama Cloud と Fireworks の会話では、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って渡した effort が入る。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
 | 経過時間 | 番の終わり | 番の終わりの `duration_api_ms`。同じセッションの再開をまたいだ累計である |
 | コンテキストの使用率 | 番の終わり | 下の「コンテキストの計算」に従う |
 | 利用枠 | 番の終わりと、利用枠のイベントを受けたとき | 下の「利用枠の取り方」 |
 | セッションの識別子 | 会話の `session_id` を保存したとき | `conversations.session_id` |
 
 決定: effort は番の終わりのフックの入力から取る。
-理由: アプリは Claude Code のデフォルト接続の会話では effort を Agent SDK に渡さないので、Claude Code の設定とモデルで決まる。Ollama Cloud では `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って effort を渡す。フックの入力には、その番の effort が入る。`init` には effort が無い。
+理由: アプリは Claude Code のデフォルト接続の会話では effort を Agent SDK に渡さないので、Claude Code の設定とモデルで決まる。Ollama Cloud と Fireworks では `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って effort を渡す。フックの入力には、その番の effort が入る。`init` には effort が無い。
 採らなかった案: Claude Code の有効な設定の `effortLevel` を読む (モデルが受けない effort に下がったときに、実際の値と違う)。
 
 ### コンテキストの計算
@@ -120,6 +120,7 @@ PC のステータス行には、左から次の順で並べる。
 | --- | --- | --- |
 | Claude Code のデフォルト | 最後の主の発言の入力、キャッシュ作成、キャッシュ読み取りの和 | 同じモデルの `modelUsage[モデル ID].contextWindow` |
 | Claude Code の Ollama Cloud | 最後の主の応答で確定した同じ 3 項目の和。確定の条件は `features/runtime.md`「Agent SDK のメッセージからの写し方」に従う | 同じモデルについて、Claude Code の上限と Ollama Cloud のモデルの上限のうち小さいほう |
+| Claude Code の Fireworks | Ollama Cloud と同じ、最後の主の応答で確定した 3 項目の和 | 同じモデルの Claude Code の上限 (`modelUsage[モデル ID].contextWindow`)。Fireworks には上限を問い合わせない |
 | Codex | `last.inputTokens`。キャッシュ分を再度足さない | 同じスレッドの `modelContextWindow` (`features/agent.md`「Codex の出力の写し方」) |
 
 Claude Code の上限は応答のモデル ID と完全に一致するキーで引く。一致しないときだけ、末尾のコンテキスト指定 (例 `[1m]`) を除いて一致する候補が 1 件なら使う。タグの `:1214` などは除かない。上限を固定したり、別のモデルやサブエージェントの値で補ったりしない。
@@ -133,7 +134,7 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 | 入力と上限の条件 (上から最初に当たる行) | 会話に残す使用率 |
 | --- | --- |
 | ローカルのコマンドだけで AI への要求がない | 実行開始時のモデル ID が測定元と一致すれば前回値、それ以外は null |
-| Ollama Cloud の入力が未確定、または必要な上限が一方でも不明 | null |
+| Ollama Cloud か Fireworks の入力が未確定、Ollama Cloud で 2 つの上限が一方でも不明、または Fireworks で Claude Code の上限が不明 | null |
 | デフォルトか Codex で、実行開始からモデルが変わらず、入力数か上限が届かない | その番のモデル ID が測定元と一致すれば前回値、それ以外は null |
 | モデルを識別できない、または変更後の測定値が届かない | null |
 | 入力が非負の整数でない、上限が正の整数でない、または入力が上限を超える | null |
@@ -142,6 +143,10 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 決定: Ollama Cloud では、最後の応答の確定値と両方の上限を使う。
 理由: 生成中の入力数は後で訂正されることがある。Claude Code の上限が同じでも、モデルごとに使える量は違う。
 採らなかった案: 100% を超えた値を 100% と出す。まだ入力できる会話も上限に達したように見える。
+
+決定: Fireworks では、上限に Claude Code の値だけを使う。
+理由: Fireworks で使うモデルは 1 つに固定していて、Claude Code が返すそのモデルの上限は、Fireworks のモデルのカタログにある上限を超えない。入力は Ollama Cloud と同じく、後で訂正されない確定値を使う。
+採らなかった案: Ollama Cloud と同じく、番ごとに Fireworks のモデルのカタログから上限を取る (固定の 1 つのモデルのために、取得と失敗の扱いが増える)。
 
 ### 利用枠の取り方
 
@@ -181,6 +186,17 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 決定: 利用枠の期間は契約から取得する。
 理由: 月枠が戻る日は契約によって違う。月枠を使い切っても追加購入分があれば使い続けられる。
 採らなかった案: [利用履歴](https://docs.ollama.com/api/cloud-usage) の直近 7 日や 30 日の合計を使う。集計の開始日が契約の更新日と一致しない。
+
+#### Fireworks
+
+ランナーは Fireworks の利用枠を問い合わせない。Fireworks の会話では、ステータス行に利用枠の要素を出さない。
+
+- Anthropic の利用枠に触れない扱いは、「Ollama Cloud の月枠」の最後の項目と同じである
+- Fireworks は「値の持ち方」の利用枠の識別子を持たない。デフォルトの `claude` にも数えない
+
+決定: Fireworks の利用枠は出さない
+理由: Fireworks の推論は、使ったトークン数に応じた従量課金である。月ごとの予算の上限はアカウントで任意に設定するもので、設定していなければ出す値が無い。使ったトークン数は利用量の画面で見られる (`features/project-settings.md`「利用量」)
+採らなかった案: Fireworks のアカウントの予算の上限 ([Account quotas](https://docs.fireworks.ai/guides/quotas_usage/account-quotas.md)) を読んで出す (問い合わせと失敗の扱いが増え、上限の無いアカウントでは何も出ない)
 
 ### 値の持ち方
 
@@ -239,6 +255,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | 会話を開く | モードの札とワークスペース名に続けて、値の分かる項目を出す。モデルにはその会話のプロバイダー名を添える |
 | AI の番が終わる | 経過時間・コンテキストの使用率・effort が新しい値に変わる。利用枠を問い合わせた番では、利用枠も変わる |
 | Ollama Cloud に切り替える | 変更先の月枠が有効ならすぐ出す。次の応答の確定まで前のコンテキストの使用率は出さない |
+| Fireworks に切り替える | 利用枠の要素を出さない。次の応答の確定まで前のコンテキストの使用率は出さない |
 | 月枠の更新日時になる | 月枠を区切りごと消す。開いたままのスマホの「状況」も同時に更新する |
 | 一覧や設定へ移る | ステータス行に、モードの札、ワークスペース名、分かっている利用枠が出る |
 | AI が作業を始める (指示を送る、再開する、質問や許可の確認に答える) | ステータス行の値は変わらない。作業中の表示は会話の本文の末尾に出る (`features/work-monitor.md`「作業中の会話の表示」) |
@@ -250,7 +267,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 
 ### GET `/api/usage/windows`
 
-`windows` は接続先ごとの最後の値を返す。値が無い接続先は null とする。`providers` は、登録中のプロジェクトの実効接続先を「値の持ち方」の識別子で重複なく表す。表の順に並べる。Ollama Cloud はエージェントの種類に加えない。
+`windows` は接続先ごとの最後の値を返す。値が無い接続先は null とする。`providers` は、登録中のプロジェクトの実効接続先を「値の持ち方」の識別子で重複なく表す。表の順に並べる。Ollama Cloud はエージェントの種類に加えない。Fireworks は利用枠を持たないので、`providers` にも加えない。
 
 ```json
 {
@@ -290,6 +307,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | ランナーが起動して操作を受け付ける前に保存済みの月枠を消す | ランナー | `src/runner/app.ts` | 足す |
 | モデルの上限と契約の月枠の取得、検証、同時取得の共有 | インフラ | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 足す |
 | 接続先とモデルを替えたときに使用率を消す | ユースケース | `src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
+| Fireworks の会話で利用枠の識別子を求めず (`claude` に数えない)、確定した入力と Claude Code の上限から使用率を出す。モデルにプロバイダー名 `Fireworks` を添える | 共有・インフラ・UI | `src/shared/status-line.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/usage-windows.ts`、`src/server/modules/conversation/adapter/usage-windows-repository.ts`、`src/front/lib/status-line/format.ts` | 足す |
 | スマホで会話とスレッドの接続先を状況の行とシートへ渡す | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 出力から会話の値を組み立てて保存し、番の終わりに利用量の問い合わせを頼む | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 作る |
@@ -339,6 +357,8 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | （US-083）利用枠の通信に失敗しても会話は止まらず、前回の値が残る。月枠は契約の更新日時まで残る | 結合 |
 | （US-083）ヘルプの画面で、キーを割り当て直せる動作の行に `:map` で使う名前が出て、組み込みのキーとコマンドの行は「—」になる | 単体 |
 | （US-083）ターミナルの入力中は、見出しの右に、今の割り当ての Normal へ戻るキーが出る | 単体 |
+| （US-083）Fireworks の会話では、モデルが `Fireworks / deepseek-v4p1-flash-1214-ultrafast` と出て、利用枠の要素は出ず、Anthropic の利用枠と確認時刻は変わらない | 結合 |
+| （US-083）Fireworks の会話のコンテキストの使用率は、最後の応答で確定した入力と Claude Code の上限から求める | 結合 |
 
 E2E 対象動線: なし (番の終わりの値が画面まで届かない不具合は起こりにくい。各層のテストで確かめる。下の決定を参照)
 

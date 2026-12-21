@@ -13,7 +13,7 @@
 **流れ**:
 
 1. 左のツリーか設定から登録を始める。ワークスペースを選び、パスの候補をたどって GitHub のリポジトリかディレクトリを登録する
-2. 設定の「全体」でエージェントとモデルを選ぶ。Claude Code では API プロバイダーを「デフォルト」と Ollama Cloud から選べる
+2. 設定の「全体」でエージェントとモデルを選ぶ。Claude Code では API プロバイダーを「デフォルト」、Ollama Cloud、Fireworks から選べる
 3. プロジェクト名のタブで、全体と別の値を使う項目を選ぶ。許可の扱い、名前、既定ブランチもここで変える
 4. 利用量の画面で利用枠を確かめ、直近 5 時間と 7 日間のトークン数をプロバイダーとモデルの組ごとに見る
 
@@ -56,9 +56,11 @@
 | --- | --- | --- |
 | プロジェクト名のタブを初めて開く | 「AI の実行」のエージェントにフォーカスが当たる | pc-settings--project |
 | エージェントか許可の扱いを開く | 現在値にチェックを付けて候補を並べる。エージェントを変えると接続先とモデルの候補が替わる | pc-settings--agent、pc-settings--choice |
-| Claude Code の「API プロバイダー」を Enter かクリックで開く | 「デフォルト」と「Ollama Cloud」から選べる。プロジェクトには先頭に「全体の設定と同じ」も出す | pc-settings--provider-picker |
+| Claude Code の「API プロバイダー」を Enter かクリックで開く | 「デフォルト」「Ollama Cloud」「Fireworks」から選べる。プロジェクトには先頭に「全体の設定と同じ」も出す | pc-settings--provider-picker |
 | 「全体」で Ollama Cloud を選ぶ | モデルに `deepseek-v4.1-flash:1214` が入る。モデルの欄で別の候補を選べる | pc-settings--cloud |
 | プロジェクトだけで Ollama Cloud を選ぶ | そのプロジェクトでも `deepseek-v4.1-flash:1214` が選ばれる。「全体」の値は変わらない | pc-settings--cloud-project |
+| 「全体」で Fireworks を選ぶ | モデルに `deepseek-v4p1-flash-1214-ultrafast` が入る。モデルの候補はこの 1 件だけである | pc-settings--fireworks |
+| `FIREWORKS_API_KEY` の無いランナーで「API プロバイダー」を開く | Fireworks は選べず、欄の下にキーを設定する案内が出る | pc-settings--fireworks-no-key、pc-settings--fireworks-no-key-picker |
 | 名前か既定ブランチを Enter かクリックで編集する | 表示中の文字をその場で編集できる | pc-settings--editing |
 | 「プロジェクト」でワークスペースの候補を開く | 現在の所属先にチェックを付けて候補を出す。移動後の表示は `features/workspaces.md`「PC の操作」に従う | pc-settings--workspace-move |
 
@@ -67,7 +69,7 @@
 | 見出し | 項目 | `projects` の列 | 書ける値 | 表示と操作 | 画面に出す値の例 | 既定 |
 | --- | --- | --- | --- | --- | --- | --- |
 | AI の実行 | エージェント | `agent` | `claude` / `codex` / null | 「全体の設定と同じ」、Claude Code、Codex の順 | 全体の設定と同じ (Claude Code) | 全体の設定と同じ |
-| AI の実行 | API プロバイダー | `api_provider` | `default` / `ollama-cloud` / null | Claude Code で選べる。Codex は OpenAI を読み取り専用で表示する | デフォルト、Ollama Cloud | 全体の設定と同じ |
+| AI の実行 | API プロバイダー | `api_provider` | `default` / `ollama-cloud` / `fireworks` / null | Claude Code で選べる。Codex は OpenAI を読み取り専用で表示する | デフォルト、Ollama Cloud、Fireworks | 全体の設定と同じ |
 | AI の実行 | モデル | `model` | 選んだエージェントと接続先のモデル ID / null | 「全体の設定と同じ」を先頭に、現在の接続先の候補だけを並べる | `opus`、`deepseek-v4.1-flash:1214`、`GPT-6.2 Sol` | 全体の設定と同じ |
 | AI の実行 | 許可の扱い | `permission_mode` | `bypassPermissions` / `acceptEdits` / `default` | 単一選択。`確認しない (bypassPermissions)`、`編集だけ確認しない (acceptEdits)`、`毎回確認する (default)` の順 | `確認しない (bypassPermissions)` | `bypassPermissions` (BR-007) |
 | プロジェクト | 名前 | `name` | 1〜40 字。空白と `/` を含まない。登録中のプロジェクトの中で重ならない | 文字入力。空にできない | `shop-api` | パスの最後のディレクトリ名 |
@@ -93,16 +95,16 @@
 
 「AI の実行」のエージェント、API プロバイダー、モデルは、選んだときに保存する。Enter、クリック、Ctrl+a / Ctrl+x のどれでも、保存を待つ間は同じタブの 3 項目を変更できない。別の接続先の候補を誤って保存しないよう、次の順で処理する。
 
-1. Claude Code の API プロバイダーを選ぶときは、画面が `GET /api/agents/claude/models` で接続先の利用可否を確かめる。確認中と確認に失敗したときは Ollama Cloud を選べない。ランナーの `OLLAMA_API_KEY` が未設定か空なら、Ollama Cloud を無効にする。欄の下に `features/agent.md`「Claude Code から Ollama Cloud に接続する」の案内を出す。キーの値は画面で入力も保存もせず、ランナーからも受け取らない
-2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。Ollama Cloud のときだけ `?apiProvider=ollama-cloud` を付ける。候補はタブの対象と組ごとに分ける。同じ欄でも最後に開いたときの応答だけを使う。読み込み中は今の組で使う値を表示しておく
+1. Claude Code の API プロバイダーを選ぶときは、画面が `GET /api/agents/claude/models` で接続先の利用可否を確かめる。確認中と確認に失敗したときは Ollama Cloud と Fireworks を選べない。そのあいだは欄の下に「接続先の利用可否を確認しています…」か「接続先の利用可否を確認できませんでした。」を出す。会話の設定も同じ文を使う。ランナーの `OLLAMA_API_KEY` が未設定か空なら Ollama Cloud を、`FIREWORKS_API_KEY` が未設定か空なら Fireworks を無効にする。欄の下に `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」の案内を出す。キーの値は画面で入力も保存もせず、ランナーからも受け取らない
+2. モデルの欄を開くたびに `GET /api/agents/:agent/models` で一覧を読む。Ollama Cloud のときは `?apiProvider=ollama-cloud`、Fireworks のときは `?apiProvider=fireworks` を付ける。候補はタブの対象と組ごとに分ける。同じ欄でも最後に開いたときの応答だけを使う。読み込み中は今の組で使う値を表示しておく
 3. キーがあっても一覧を読めなければ、Ollama Cloud の既定のモデルと、同じ接続先で保存したモデルを候補に残す。正常な一覧から消えたモデルの扱いは `features/agent.md`「モデルの一覧」に従う。キーが無ければ保存済みの値を保ち、別の接続先へ自動で切り替えない。欄を開き直すと再び確認する
-4. エージェントか API プロバイダーを変えるときは、モデルも同じ要求で保存する。Ollama Cloud を個別に選んだときは既定のモデル ID を送り、ほかはモデルの指定を外す。正常に取れた一覧に既定が無い場合だけ、次の「既定が配信されていない場合」に従う。プロジェクトでエージェントを「全体の設定と同じ」に戻すときの送り方は「PATCH `/api/projects/:id`」に従う
+4. エージェントか API プロバイダーを変えるときは、モデルも同じ要求で保存する。Ollama Cloud か Fireworks を個別に選んだときは、その接続先の既定のモデル ID を送り、ほかはモデルの指定を外す。正常に取れた一覧に既定が無い場合だけ、次の「既定が配信されていない場合」に従う。プロジェクトでエージェントを「全体の設定と同じ」に戻すときの送り方は「PATCH `/api/projects/:id`」に従う
 5. モデルを選んだときの組を控える。配信で設定を読み直している間は送信を待ち、組が変わったら候補と未送信の選択を取り消す。最新の組を確かめられなければ、欄の下に「エージェントを確認できませんでした。モデルを選び直してください。」と出す。次に選ぶときも読み直す
 6. 画面は「全体」の変更を `PUT /api/settings/agent` に、プロジェクトの変更を `PATCH /api/projects/:id` に送る。プロジェクトでは選択時の保存値と実効値を「PATCH `/api/projects/:id`」の規則で渡す。成功したら応答の値を表示する。競合したら理由を表示し、最新の設定を読み直してから選び直せるようにする
 
 **既定が配信されていない場合**
 
-全体とプロジェクトでは、Ollama Cloud を選んでも接続先だけを先に保存しない。「既定のモデルを利用できません。別のモデルを選んでください。」と表示し、モデルの候補を開く。使えるモデルを一つ選んだ時点で、接続先とモデルをまとめて保存する。Esc、欄の外への移動、タブの切り替えでは保存前の値に戻す。使えるモデルが 0 件なら、選択を戻して開き直す案内を出す。会話ではモデルを選ぶまで「切り替える」を無効にする。例は `pc-settings--cloud-missing`。通信の失敗と、取得できた一覧に既定が無い場合を区別する。
+全体とプロジェクトでは、Ollama Cloud を選んでも接続先だけを先に保存しない (Fireworks は一覧を取らないので、この場合が起きない)。「既定のモデルを利用できません。別のモデルを選んでください。」と表示し、モデルの候補を開く。使えるモデルを一つ選んだ時点で、接続先とモデルをまとめて保存する。Esc、欄の外への移動、タブの切り替えでは保存前の値に戻す。使えるモデルが 0 件なら、選択を戻して開き直す案内を出す。会話ではモデルを選ぶまで「切り替える」を無効にする。例は `pc-settings--cloud-missing`。通信の失敗と、取得できた一覧に既定が無い場合を区別する。
 
 プロジェクトのほかの設定は、項目ごとに `PATCH /api/projects/:id` へ送る。入力値の検査、保存までの待ち時間、保存中の操作と失敗時の表示は `features/buffer-ui.md`「値の欄」に従う。
 
@@ -123,7 +125,7 @@
 | 行 | 形 | `settings` のキー | 既定 |
 | --- | --- | --- | --- |
 | エージェント | Claude Code、Codex から選ぶ | `default_agent` | キーが無ければ登録中のプロジェクトで個別に指定したエージェントのうち多い方。同数か指定が無ければ Claude Code |
-| API プロバイダー | Claude Code は「デフォルト」と Ollama Cloud から選ぶ。Codex は OpenAI の表示のみ | `default_api_provider` | Claude Code は `default`、Codex は null |
+| API プロバイダー | Claude Code は「デフォルト」、Ollama Cloud、Fireworks から選ぶ。Codex は OpenAI の表示のみ | `default_api_provider` | Claude Code は `default`、Codex は null |
 | モデル | `features/agent.md`「モデルの一覧」の候補から選ぶ | `default_model` | 接続先の既定 |
 
 3 行の下に「すべてのプロジェクトで全体の設定を使う」を置く。
@@ -268,7 +270,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 
 **利用枠の状態**:
 
-- ランナーが `settings` の `usage.rate_limit` に保存するのは、Claude Code の「デフォルト」で受けた `rate_limit_event` の `rate_limit_info` だけである。Ollama Cloud や Codex を使っても、この利用枠の状態と確認時刻を更新しない
+- ランナーが `settings` の `usage.rate_limit` に保存するのは、Claude Code の「デフォルト」で受けた `rate_limit_event` の `rate_limit_info` だけである。Ollama Cloud、Fireworks、Codex を使っても、この利用枠の状態と確認時刻を更新しない
 - 保存する値は `{ "status": "allowed" | "allowed_warning" | "rejected", "resetsAt": <Unix ミリ秒 | null>, "overageStatus": <文字列 | null>, "observedAt": <Unix ミリ秒> }` とする。`resetsAt` にはイベントの Unix 秒を 1000 倍して入れる
 - 画面の文は `status` から決める。`rejected` でも、`overageStatus` が `allowed` か `allowed_warning` なら「超過分の利用で続けています」とする (DESIGN.md「既知の制約」の利用枠切れの判定と同じ規則)
 - `resetsAt` を過ぎていれば「戻る時刻を過ぎました。Claude Code のデフォルト接続で次の通知を受けると更新します」を添える
@@ -294,12 +296,13 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 
 **プロバイダーとモデルの決め方**
 
-プロバイダーは実行時に選んだ接続先、モデルは実際の応答の ID である。Claude Code の「デフォルト」は端末の接続設定に従う。接続先の URL や事業者を推測せず「デフォルト」にまとめる。プロバイダーが同じでもモデル ID が違えば行を分ける。モデル ID が同じでもプロバイダーが違えば別の行にする。Ollama Cloud を使った Claude Code の番は、モデルの表では Ollama Cloud、エージェントの表では Claude Code に数える。
+プロバイダーは実行時に選んだ接続先、モデルは実際の応答の ID である。Claude Code の「デフォルト」は端末の接続設定に従う。接続先の URL や事業者を推測せず「デフォルト」にまとめる。プロバイダーが同じでもモデル ID が違えば行を分ける。モデル ID が同じでもプロバイダーが違えば別の行にする。Ollama Cloud か Fireworks を使った Claude Code の番は、モデルの表ではその接続先、エージェントの表では Claude Code に数える。
 
 | 実行時の記録 | API の `provider` | 表示 |
 | --- | --- | --- |
 | Claude Code の「デフォルト」。接続先を選べなかった時期の Claude Code も含む | `default` | デフォルト |
 | Ollama Cloud | `ollama-cloud` | Ollama Cloud |
+| Fireworks | `fireworks` | Fireworks |
 | Codex | `openai` | OpenAI |
 | プロバイダーを特定できない | `null` | 不明 |
 
@@ -399,7 +402,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 ```
 
 - `agent`・`apiProvider`・`model` は保存値で、`null` は「全体の設定と同じ」を表す。`modelApiProvider` は個別にモデルを保存したときの接続先である
-- `resolvedAgent`・`resolvedApiProvider`・`resolvedModel` は `features/agent.md`「全体の設定からプロジェクトの値を求める」で求める。`resolvedApiProvider` は Claude Code なら `default` か `ollama-cloud`、Codex なら `null` である
+- `resolvedAgent`・`resolvedApiProvider`・`resolvedModel` は `features/agent.md`「全体の設定からプロジェクトの値を求める」で求める。`resolvedApiProvider` は Claude Code なら `default`、`ollama-cloud`、`fireworks` のどれか、Codex なら `null` である
 - 全体の設定が変わり、保存したモデルの接続先と今の接続先が違う間は、保存したモデルを候補や現在値として表示しない。実際に使うモデルを表示し、元の組に戻るまで個別の指定を残す。開発者がモデルを選び直せば、その指定を置き換える
 - `stopTargetCount` は「解除」で止める会話の数である。登録先は `GET /api/workspaces` の `projectIds` で照合する
 - `settingsRevision` はプロジェクトごとに 0 から始まる。設定の変更、解除、再登録と同じトランザクションで 1 増やす
@@ -415,11 +418,11 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 | --- | --- | --- |
 | エージェントを全体に合わせる | `{"agent":null}` | エージェント、API プロバイダー、モデルをすべて null にする。`apiProvider` や `model` を一緒に指定すると 400 |
 | エージェントを個別に指定する | `{"agent":"codex"}` | エージェントを替えるとき、省いた接続先とモデルは null に戻す |
-| API プロバイダーを個別に指定する | `{"apiProvider":"ollama-cloud","model":"deepseek-v4.1-flash:1214"}` | Claude Code で選べる。接続先を変えてモデルを省いたときは Ollama Cloud なら既定の ID、「デフォルト」なら null を保存する |
+| API プロバイダーを個別に指定する | `{"apiProvider":"ollama-cloud","model":"deepseek-v4.1-flash:1214"}` | Claude Code で選べる。接続先を変えてモデルを省いたときは Ollama Cloud と Fireworks ならその接続先の既定の ID、「デフォルト」なら null を保存する |
 | API プロバイダーを全体に合わせる | `{"apiProvider":null}` | 接続先とモデルを null に戻す |
 | モデルだけを変える | `{"model":"sonnet"}` | 今の組で使えるモデルの ID を保存する。`null` なら個別の指定を解除する |
 
-個別のモデルと一緒に、そのモデルを選んだときの接続先を `projects.model_api_provider` に保存する。保存する値はサーバーが組から決める。Claude Code で個別のモデルを選んだ場合は `default` か `ollama-cloud` とする。Codex の場合も、モデルの個別指定を外した場合も `null` にする。
+個別のモデルと一緒に、そのモデルを選んだときの接続先を `projects.model_api_provider` に保存する。保存する値はサーバーが組から決める。Claude Code で個別のモデルを選んだ場合は `default`、`ollama-cloud`、`fireworks` のどれかとする。Codex の場合も、モデルの個別指定を外した場合も `null` にする。
 
 上の表は変更する値だけを示す。AI の設定を変更するときは次の照合用の 4 項目を必須とする。ほかの設定の変更には不要である。
 
@@ -431,7 +434,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 - 値が「設定の項目」の範囲外、または指定した既定ブランチが無ければ 400 `invalid_input` を返す
 - 名前が重なるか、選択時の保存値か実効値と一致しなければ 409 `conflict` を返す。要求の一部も保存しない
 - Codex への変更時にランナーの対応を確認できなければ 503 `runner_unavailable` を返す。旧ランナーには更新を案内する (`features/runtime.md`「画面のサーバーからランナーへの操作」)
-- Ollama Cloud を選ぶときの検査は「PUT `/api/settings/agent`」と共通である
+- Ollama Cloud か Fireworks を選ぶときの検査は「PUT `/api/settings/agent`」と共通である
 
 ### PUT `/api/settings/agent`
 
@@ -441,9 +444,10 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 | --- | --- | --- |
 | `claude` | `default` | `null` (Claude Code の既定)、`opus`、`sonnet`、`haiku` |
 | `claude` | `ollama-cloud` | Ollama Cloud で使えるモデルの ID。選択時の既定は `deepseek-v4.1-flash:1214` |
+| `claude` | `fireworks` | `deepseek-v4p1-flash-1214-ultrafast` だけ |
 | `codex` | `null` | `null` (Codex の既定) または Codex のモデル ID。英数字と `.`・`_`・`:`・`-` で 1〜100 字 |
 
-組が合わない値は 400 `invalid_input` で断る。Ollama Cloud を選ぶときはランナーでキーの有無を確かめる。モデルは既定も含めて `features/agent.md`「モデルの一覧」の候補と照合する。キーが無い場合と、使えないモデルを指定した場合は 400 `invalid_input` を返す。ランナーに接続できない場合は 503 `runner_unavailable` とする。一覧が読めないときの例外は「設定の保存」に従う。どの場合も失敗時は保存値を変えない。
+組が合わない値は 400 `invalid_input` で断る。Ollama Cloud か Fireworks を選ぶときは、ランナーでその接続先のキーの有無を確かめる。モデルは既定も含めて `features/agent.md`「モデルの一覧」の候補と照合する。キーが無い場合と、使えないモデルを指定した場合は 400 `invalid_input` を返す。ランナーに接続できない場合は 503 `runner_unavailable` とする。一覧が読めないときの例外は「設定の保存」に従う。どの場合も失敗時は保存値を変えない。
 
 ### DELETE `/api/projects/:id`
 
@@ -576,7 +580,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 11. **並びと数え方**: 利用量の組とエージェントの並びは「利用量」に従う。プロジェクトとその中の会話は直近 7 日のトークンが多い順に並べる。同数なら名前順、同じ題名の会話は作成順にする。登録のパスの候補は名前の順 (大文字と小文字を区別しない。同じなら文字コードの順) に並べる
 12. **既存への波及**:
     - 全体やプロジェクトで DeepSeek Harness を明示した設定は、Claude Code の「デフォルト」でモデルを指定しない設定に移す。移行した設定で、過去の会話やスレッドの記録を書き換えない。過去のトークン数は「利用量」に従って数える
-    - 旧ランナーから接続先の利用可否を取得できないときは、Ollama Cloud を選択できない。Codex への変更は「PATCH `/api/projects/:id`」の確認に従う
+    - 旧ランナーから接続先の利用可否を取得できないときは、Ollama Cloud と Fireworks を選択できない。Codex への変更は「PATCH `/api/projects/:id`」の確認に従う
     - 「AI の実行」の 3 項目は両タブで検索できる。最初のフォーカスは `features/operations.md`「開く先」に従う。候補と保存値に合わせ、`project-setting-values.test.ts`、`project-setting-values.prop.test.ts`、`project-section.test.tsx`、`settings.test.tsx` と `e2e/agent-settings.spec.ts` の前提をそろえる
     - 全体とプロジェクトの保存、モデルの問い合わせを扱う `settings.integration.test.ts` と `project-routes.test.ts` の入力と応答を合わせる。利用量のテストでは `usage.prop.test.ts`、`usage.test.ts`、`usage.test.tsx` の前提を新しい集計と列に合わせる
     - 利用量の画面のトークン数の表記に合わせて、`src/front/pages/usage.test.tsx` と `e2e/agent-settings.spec.ts` の数字の期待値を単位付きの表示にする。`src/shared/activity/stage.test.ts` のトークン数のテストに 1,000,000,000 以上の境目を足す。`src/shared/activity/stage.prop.test.ts` のトークン数の property テストの生成範囲を 1,000,000,000 以上まで広げ、読み戻しの接尾辞と単位の対応に `B` を足す。`docs/design/UI_SKETCH.html` の pc-usage の見本の値を単位付きの表示にする。本書「GET `/api/usage`」の応答例の見本の値も同じ数値にする (応答の値は数値のまま)

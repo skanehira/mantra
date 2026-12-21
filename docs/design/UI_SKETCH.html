@@ -1736,6 +1736,7 @@ const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.pre
 /* ステータスライン (features/status-line.md)。会話を出している画面は全要素、ほかの画面は利用枠だけ */
 /* Claude Code と Codex のプロジェクトがどちらもあるときの見本 (features/status-line.md「出す要素と書式」)。会話の画面はその会話のエージェントの値に名前を付ける */
 const CLOUD_DEFAULT = "deepseek-v4.1-flash:1214";
+const FW_DEFAULT = "deepseek-v4p1-flash-1214-ultrafast";
 const CLOUD_MODELS = [CLOUD_DEFAULT, "deepseek-v4.1-flash:1017", "deepseek-v4-pro:0813", "glm-5.2", "kimi-k2.6", "minimax-m3"];
 const cloudWindow = ["利用枠", "ollama m:27% →12/15 18:30"];
 const cloudStatus = [["経過時間", "1h13m"], ["コンテキスト", "ctx:93%"], cloudWindow, ["モデル", "Ollama Cloud / " + CLOUD_DEFAULT + ", max, think"], ["セッション", "sid:a02857f8"]];
@@ -1876,7 +1877,7 @@ const FIELDS = {
   個人の指示の対象のパス: { type: "text", allowEmpty: true },
   /* エージェント (features/agent.md)。モデルの選択肢はエージェントの一覧から作る */
   エージェント: { type: "choice", options: opts(["claude", "Claude Code"], ["codex", "Codex"]) },
-  "API プロバイダー": { type: "choice", options: opts(["", "デフォルト"], ["ollama-cloud", "Ollama Cloud"]) },
+  "API プロバイダー": { type: "choice", options: opts(["", "デフォルト"], ["ollama-cloud", "Ollama Cloud"], ["fireworks", "Fireworks"]) },
   モデル: { type: "choice", options: opts(["", "Claude Code の既定"], "opus", "sonnet", "haiku") },
   許可の扱い: { type: "choice", options: opts(["bypassPermissions", "確認しない (bypassPermissions)"], ["acceptEdits", "編集だけ確認しない (acceptEdits)"], ["default", "毎回確認する (default)"]) },
   名前: { type: "text" }, パス: { type: "text", editable: false },
@@ -3265,18 +3266,18 @@ function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
   const [agent, setAgent] = useState(preferred==="Codex" ? preferred : initial);
   const [api, setApi] = useState(preview ? "Ollama Cloud" : initialApi);
   const [model, setModel] = useState(preview ? CLOUD_DEFAULT : initialModel);
-  const claude = agent==="Claude Code", cloud = api==="Ollama Cloud";
+  const claude = agent==="Claude Code", cloud = api==="Ollama Cloud", fw = api==="Fireworks";
   const changedAgent = agent!==initial;
   const changedProvider = !changedAgent && claude && api!==initialApi;
   const changed = changedAgent || changedProvider || (claude && model!==initialModel);
   const selected = claude ? [agent, api, model].join(" · ") : "Codex";
-  const effective = model || (cloud ? CLOUD_DEFAULT : "opus");
+  const effective = model || (cloud ? CLOUD_DEFAULT : fw ? FW_DEFAULT : "opus");
   const label = "block mb-1 text-[13px] font-bold";
   const field = "w-full h-11 px-3 rounded-lg border border-line bg-ground text-[14px] disabled:opacity-60";
   const value = "min-h-11 py-2 text-[14px]";
   const changeProvider = (next) => {
     setApi(next);
-    setModel(next===initialApi ? initialModel : next==="Ollama Cloud" ? CLOUD_DEFAULT : "");
+    setModel(next===initialApi ? initialModel : next==="Ollama Cloud" ? CLOUD_DEFAULT : next==="Fireworks" ? FW_DEFAULT : "");
   };
   return <form data-sketch-change="ollama:会話の設定" onSubmit={e=>{e.preventDefault();if(changed&&!blocked)onSave(selected)}} className="mx-auto w-full max-w-[32rem] px-4 py-4 text-sm">
     <h3 className="text-[12px] font-bold text-muted">AI の設定</h3>
@@ -3289,14 +3290,14 @@ function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
       <div>
         <label htmlFor="conversation-provider" className={label}>API プロバイダー</label>
         {!claude ? <span id="conversation-provider" className={value}>OpenAI</span> : blocked ? <span id="conversation-provider" className={value}>{initialApi}</span> :
-          <select id="conversation-provider" aria-label="API プロバイダー" className={field} value={api} onChange={e=>changeProvider(e.target.value)}><option>デフォルト</option><option>Ollama Cloud</option></select>}
+          <select id="conversation-provider" aria-label="API プロバイダー" className={field} value={api} onChange={e=>changeProvider(e.target.value)}><option>デフォルト</option><option>Ollama Cloud</option><option>Fireworks</option></select>}
       </div>
       {claude && <div>
         <label htmlFor="conversation-model" className={label}>モデル</label>
         {blocked ? <span id="conversation-model" className={value + " [overflow-wrap:anywhere]"}>{effective}</span> :
           <select id="conversation-model" aria-label="モデル" className={field} value={model} onChange={e=>setModel(e.target.value)}>
-            <option value="">{cloud ? "接続先の既定 ("+CLOUD_DEFAULT+")" : "プロジェクトに従う (opus)"}</option>
-            {(cloud ? CLOUD_MODELS : ["opus","sonnet","haiku"]).map(id=><option key={id} value={id}>{id===CLOUD_DEFAULT?id+" (既定)":id}</option>)}
+            <option value="">{cloud ? "接続先の既定 ("+CLOUD_DEFAULT+")" : fw ? "接続先の既定 ("+FW_DEFAULT+")" : "プロジェクトに従う (opus)"}</option>
+            {(cloud ? CLOUD_MODELS : fw ? [FW_DEFAULT] : ["opus","sonnet","haiku"]).map(id=><option key={id} value={id}>{id===CLOUD_DEFAULT||id===FW_DEFAULT?id+" (既定)":id}</option>)}
           </select>}
         {!blocked && model.length>20 && <p className="mt-1 text-[12px] leading-5 text-muted [overflow-wrap:anywhere]">{model}</p>}
       </div>}
@@ -3307,7 +3308,7 @@ function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
         <p data-sketch-change="history-lookup:引き継ぎと履歴検索">あなたと AI の直近の発言を、テキストで合計 24,000 文字まで自動で引き継ぎます。新しい AI は必要に応じて、この会話の古い発言も検索できます。</p>
         <p>切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。</p>
       </div>}
-      {changedProvider && <p className="mt-3 text-[13px] leading-5 text-muted">次の指示と一緒に、これまでの発言やツールの結果も {cloud ? api : "デフォルトの接続先"} に送ります。</p>}
+      {changedProvider && <p className="mt-3 text-[13px] leading-5 text-muted">次の指示と一緒に、これまでの発言やツールの結果も {cloud || fw ? api : "デフォルトの接続先"} に送ります。</p>}
       <button type="submit" disabled={!changed} className="mt-4 w-full h-11 rounded-md bg-accent text-surface text-[14px] font-bold disabled:bg-raised disabled:text-muted">切り替える</button>
     </>}
   </form>;
@@ -3985,20 +3986,22 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
   const selectedAgent=here.エージェント==="inherit" ? globalAI.エージェント : here.エージェント;
   const selectedProvider=here["API プロバイダー"]==="inherit" ? globalAI["API プロバイダー"] : here["API プロバイダー"];
   const isCloud=selectedAgent==="claude" && selectedProvider==="ollama-cloud";
-  const modelRoute=selectedAgent==="codex"?null:(isCloud?"ollama-cloud":"default");
+  const isFw=selectedAgent==="claude" && selectedProvider==="fireworks";
+  const modelRoute=selectedAgent==="codex"?null:(isCloud?"ollama-cloud":isFw?"fireworks":"default");
   const modelMismatch=scope==="project" && !choosingModel && here.modelRoute!==undefined && here.modelRoute!==modelRoute;
   const same=selectedAgent===globalAI.エージェント && (selectedAgent==="codex" || selectedProvider===globalAI["API プロバイダー"]);
   const update = (k,value) => {
     if(k==="ワークスペース") return moveProject(value);
     if(!["エージェント","API プロバイダー","モデル"].includes(k))return setConf(old=>({...old,[k]:value}));
     if(k==="API プロバイダー" && value==="ollama-cloud" && v.noKey)return;
+    if(k==="API プロバイダー" && value==="fireworks" && v.noKeyFw)return;
     if(k==="API プロバイダー" && value==="ollama-cloud" && v.noDefault){
       chooseModel(true); show("モデル"); return;
     }
     if(choosingModel)chooseModel(false);
     const ai={エージェント:here.エージェント,"API プロバイダー":here["API プロバイダー"],モデル:here.モデル,[k]:value};
     if(k==="エージェント"){ai["API プロバイダー"]=scope==="project"?"inherit":"";ai.モデル=scope==="project"?"inherit":""}
-    if(k==="API プロバイダー")ai.モデル=value==="ollama-cloud"?cloudDefault:scope==="project"?"inherit":"";
+    if(k==="API プロバイダー")ai.モデル=value==="ollama-cloud"?cloudDefault:value==="fireworks"?FW_DEFAULT:scope==="project"?"inherit":"";
     if(scope==="project" && ai.モデル!=="inherit" && ai.モデル!==""){
       ai.modelRoute=k==="API プロバイダー" ? (value || "default") : modelRoute;
     }
@@ -4030,11 +4033,12 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
   const choices = k => {
     if(k==="ワークスペース")return opts(...spaces);
     const entries=k!=="モデル"? FIELDS[k].options : selectedAgent==="codex" ? opts(["","Codex の既定"],"gpt-5") :
-      isCloud ? opts(...CLOUD_MODELS.filter(id=>!v.noDefault||id!==cloudDefault).map(id=>[id,id===cloudDefault?id+" (既定)":id])) : FIELDS[k].options;
+      isCloud ? opts(...CLOUD_MODELS.filter(id=>!v.noDefault||id!==cloudDefault).map(id=>[id,id===cloudDefault?id+" (既定)":id])) :
+      isFw ? opts([FW_DEFAULT, FW_DEFAULT+" (既定)"]) : FIELDS[k].options;
     if (choosingModel || scope!=="project"||!["モデル","エージェント","API プロバイダー"].includes(k))return entries;
     const value=k==="エージェント"?(globalAI.エージェント==="codex"?"Codex":"Claude Code"):
-      k==="API プロバイダー"?(globalAI[k]==="ollama-cloud"?"Ollama Cloud":"デフォルト"):
-      same?(globalAI.モデル||"既定"):(isCloud?cloudDefault:"接続先の既定");
+      k==="API プロバイダー"?(globalAI[k]==="ollama-cloud"?"Ollama Cloud":globalAI[k]==="fireworks"?"Fireworks":"デフォルト"):
+      same?(globalAI.モデル||"既定"):(isCloud?cloudDefault:isFw?FW_DEFAULT:"接続先の既定");
     return [...opts(["inherit", k==="モデル"&&!same ? "全体の設定と同じ (接続先が異なるため既定を使用)" : inherited+" ("+value+")"]),...entries];
   };
   const valueOf=k=>k==="モデル" && modelMismatch ? "inherit" :
@@ -4084,7 +4088,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     return <div className="pr-select" onBlur={e=>{if(open===k&&!e.currentTarget.contains(e.relatedTarget)){show(null);chooseModel(false)}}}>
       <button data-focus={k} className="pr-field" aria-label={k} aria-haspopup="listbox" aria-expanded={open===k} onClick={()=>{if(open===k)chooseModel(false);show(open===k?null:k)}}>
         <span>{choosingModel&&k==="モデル"?"モデルを選択":entries.find(o=>o.value===value)?.label || value}</span><PrefIcon name="down"/></button>
-      {open===k&&<div role="listbox" aria-label={k} className="pr-popup" style={k==="モデル" && isCloud ? {maxHeight:182} : undefined}>{entries.map(o=><button key={o.value} disabled={k==="API プロバイダー"&&v.noKey&&o.value==="ollama-cloud"} role="option" aria-selected={o.value===value} tabIndex={-1}
+      {open===k&&<div role="listbox" aria-label={k} className="pr-popup" style={k==="モデル" && isCloud ? {maxHeight:182} : undefined}>{entries.map(o=><button key={o.value} data-sketch-change={k==="API プロバイダー"&&v.noKeyFw&&o.value==="fireworks"?"fireworks:キーが無いと選べない":undefined} disabled={k==="API プロバイダー"&&((v.noKey&&o.value==="ollama-cloud")||(v.noKeyFw&&o.value==="fireworks"))} role="option" aria-selected={o.value===value} tabIndex={-1}
         onClick={()=>{show(null);update(k,o.value);if(!(v.noDefault&&o.value==="ollama-cloud"))move(k)}}><span style={{width:16}}>{o.value===value && <PrefIcon name="check"/>}</span>{o.label}</button>)}</div>}
     </div>;
   };
@@ -4112,8 +4116,8 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
   const action=(title,id,danger=false)=><button className={"pr-btn"+(danger?" pr-danger":"")} data-focus={title} onClick={()=>act(id)}>{title}</button>;
   const runRows=()=>[
     row("エージェント",choice("エージェント"),conf.エージェント),
-    row("API プロバイダー",selectedAgent==="codex"?<span className="pr-secondary">OpenAI</span>:<div data-sketch-change="ollama:接続先を選ぶ">{choice("API プロバイダー")}{v.noKey && <p role="status" className="text-wait mt-1 text-[13px]">Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。</p>}</div>,conf["API プロバイダー"]),
-    row("モデル",<div data-sketch-change="ollama:モデルを選ぶ">{choosingModel&&<p className="mb-1 text-[13px] text-wait" role="status">既定のモデルを利用できません。別のモデルを選んでください。</p>}{choice("モデル")}</div>,valueOf("モデル"))
+    row("API プロバイダー",selectedAgent==="codex"?<span className="pr-secondary">OpenAI</span>:<div data-sketch-change="ollama:接続先を選ぶ"><span data-sketch-change="fireworks:Fireworks を足す" className="block">{choice("API プロバイダー")}</span>{v.noKey && <p role="status" className="text-wait mt-1 text-[13px]">Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。</p>}{v.noKeyFw && <p role="status" data-sketch-change="fireworks:キーが無いときの案内" className="text-wait mt-1 text-[13px]">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</p>}</div>,conf["API プロバイダー"]),
+    row("モデル",<div data-sketch-change="ollama:モデルを選ぶ">{choosingModel&&<p className="mb-1 text-[13px] text-wait" role="status">既定のモデルを利用できません。別のモデルを選んでください。</p>}{isFw ? <span data-sketch-change="fireworks:モデルは 1 件だけ" className="block">{choice("モデル")}</span> : choice("モデル")}</div>,valueOf("モデル"))
   ];
   const globalParts=[
     part("AI の実行","新しい会話と改善処理に使います。改善処理では別の接続先での会話や差分も送信します。",[
@@ -6619,6 +6623,9 @@ const SKETCH_VIEWS = {
   "pc-settings--cloud-no-key": pc({s:"settings",noKey:true,at:"API プロバイダー"}),
   "pc-settings--provider-picker": pc({s:"settings",choice:"API プロバイダー"}),
   "pc-settings--cloud": pc({s:"settings",at:"モデル"},null,{keep:{"pc.conf2":{...CONF0,"API プロバイダー":"ollama-cloud",モデル:"deepseek-v4.1-flash:1214"}}}),
+  "pc-settings--fireworks": pc({s:"settings",choice:"モデル"},null,{keep:{"pc.conf2":{...CONF0,"API プロバイダー":"fireworks",モデル:FW_DEFAULT}}}),
+  "pc-settings--fireworks-no-key": pc({s:"settings",noKeyFw:true,at:"API プロバイダー"}),
+  "pc-settings--fireworks-no-key-picker": pc({s:"settings",noKeyFw:true,choice:"API プロバイダー"}),
   "pc-settings--cloud-project": pc({s:"settings",project:"shop-api",choice:"モデル"},null,{keep:{"pc.conf2":{...CONF0,"API プロバイダー":"ollama-cloud",モデル:"deepseek-v4.1-flash:1214"}}}),
   "pc-settings": pc({ s: "settings", tab: 0 }),
   "pc-settings--implementation-skill": pc({ s: "settings", tab: 0, edit: { field: "実装スキル", text: "" } }),

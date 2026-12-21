@@ -992,6 +992,16 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - `getSubagentMessages` に親のセッション ID と子の `task_id` を渡した。終了直後に最初の発言しか返らなかった試行でも、読み直すと 2 件の確定値を取得できた。
 - 会話の `result.usage` は主の番の分である。子を含む `result.modelUsage` を主の分として足すと、子を重ねて数えてしまう。保存と集計の規則は `features/runtime.md`「サブエージェントの記録」に従う。
 
+### Claude Code の Fireworks 用の接続設定
+
+- [Fireworks の Claude Code の手動設定](https://docs.fireworks.ai/nexus/harnesses/claude-code.md#manual-setup-advanced) と [Anthropic 互換 API](https://docs.fireworks.ai/tools-sdks/anthropic-compatibility.md) を使う。接続先は `https://api.fireworks.ai/inference` で、`nexus.fireworks.ai` はどのパスも Web の画面の HTML を返した。
+- `FIREWORKS_API_KEY` を Bearer に付けた `POST /v1/messages` は、`deepseek-v4p1-flash-1214-ultrafast` を短い名前で受け付け、ツール呼び出しで `stop_reason` が `tool_use` になった。応答の `model` も同じ名前だった。`glm-5p3-flash-ultrafast` のように短い名前では 404 になり、`accounts/fireworks/routers/…` の形だけが通るモデルもあった。spot の版は 403 だった。
+- 生成の速さは、最初のトークンの後で ultrafast の版が約 830〜970 トークン/秒、標準と fast の版が約 120〜170 トークン/秒だった。
+- Claude Code 2.1.353 に、Ollama Cloud と同じ実行専用の変数を Fireworks の値で渡した。`--model deepseek-v4p1-flash-1214-ultrafast --effort max` で Bash を呼ぶ指示が成功した。`modelUsage` の `contextWindow` は 1,000,000 で、Fireworks のカタログの `context_length` は 1,048,576 だった。
+- 同じ設定で stdio の MCP サーバーを渡すと、AI は `ToolSearch` で探してから MCP のツールを呼び、結果を使った。`ENABLE_TOOL_SEARCH=true` の有無で結果は変わらなかった。
+- Anthropic の Haiku で始めたセッションを Fireworks で再開し、前の発言を答えた。逆に、Fireworks で思考の記録を含む番を終えたセッションを Haiku で再開し、前の発言を答えた。
+- 検証日: 2026-12-21
+
 ## dsh の実測記録
 
 以下は保存済みデータの由来を示す。現行の選択肢や起動方法には含めない。
