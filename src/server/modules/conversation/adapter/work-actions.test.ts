@@ -190,6 +190,7 @@ it("続きを作業中に二度預けても下書きを保ち、停止後に同�
   const working = await api.get(id);
   expect(working.queue.map(({ text }) => text)).toEqual([resume, resume]);
   expect(working.draft).toMatchObject<Partial<ConversationDraft>>({ text: "まだ送らない指示" });
+  controller.update({ active: "right" });
   await controller.run("agent.stop", { window: "right", view: "timeline", line: 0 });
   const stopped = await api.get(id);
   expect(stopped.conversation).toMatchObject({ runState: "stopped", stopReason: "user" });

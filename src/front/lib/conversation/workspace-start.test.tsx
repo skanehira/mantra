@@ -33,7 +33,7 @@ const snapshot: Snapshot = {
     runState: "idle",
     stopReason: null,
     resetsAt: null,
-    lastSeq: 0,
+    lastSeq: 1,
     lastReadSeq: 0,
     lastPosition: null,
     closedAt: null,
@@ -46,7 +46,19 @@ const snapshot: Snapshot = {
 };
 const api = createConversationApi(async (input) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (url.includes("/events")) return Response.json({ events: [], hasMore: false, lastSeq: 0 });
+  if (url.includes("/events"))
+    return Response.json({
+      events: [
+        {
+          seq: 1,
+          createdAt: 0,
+          type: "assistant_text",
+          payload: { text: "決済の実装を進めます。", parent_tool_use_id: null },
+        },
+      ],
+      hasMore: false,
+      lastSeq: 1,
+    });
   if (url.endsWith("/api/projects")) return Response.json({ projects: [] });
   return Response.json(structuredClone(snapshot));
 });

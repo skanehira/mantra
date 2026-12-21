@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   stops.splice(0).forEach((stop) => stop());
   served = snapshot;
-  servedEvents = [];
+  servedEvents = [seed];
   eventReads.length = 0;
   time = now;
 });
@@ -57,7 +57,7 @@ const snapshot: Snapshot = {
     runState: "idle",
     stopReason: null,
     resetsAt: null,
-    lastSeq: 0,
+    lastSeq: 1,
     lastReadSeq: 0,
     lastPosition: null,
     closedAt: null,
@@ -70,7 +70,13 @@ const snapshot: Snapshot = {
   statusLine,
 };
 let served = snapshot;
-let servedEvents: Event[] = [];
+const seed: Event = {
+  seq: 1,
+  createdAt: 1,
+  type: "assistant_text",
+  payload: { text: "決済の確認を進めます。", parent_tool_use_id: null },
+};
+let servedEvents: Event[] = [seed];
 let time = now;
 const eventReads: Promise<unknown>[] = [];
 const conversationApi = createConversationApi(async (input) => {
@@ -262,6 +268,7 @@ describe("ステータス行", () => {
 
   it("つなぎ直した後に再送された番の始まりでは見本を置き換えず、再送の後に受けたトークンの数から速さを求める", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
+    servedEvents = [];
     const { controller, realtime, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
@@ -294,6 +301,7 @@ describe("ステータス行", () => {
 
   it("一覧へ移ってから同じ会話に戻ると、離れていたあいだに始まった番の再送の始まりでは見本を置き換えず、戻った後に新しく始まった番では始まりを最初の見本にする", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
+    servedEvents = [];
     const { controller, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>

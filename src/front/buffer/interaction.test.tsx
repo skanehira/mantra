@@ -888,6 +888,41 @@ describe("画面の記憶の操作中のウィンドウ", () => {
   });
 });
 
+describe("入力欄を開いたまま右のウィンドウへ移ったあと", () => {
+  it.each([
+    { action: "右のウィンドウを閉じる", leave: (c: BufferController) => c.closeRight() },
+    {
+      action: "積みが空の右のウィンドウで 1 つ前に戻る",
+      leave: (c: BufferController) => c.previousRight(),
+    },
+  ])(
+    "$action と、操作中のウィンドウは主になり、主のバッファへフォーカスが戻り、入力欄は主のウィンドウの下に残る",
+    ({ leave }) => {
+      const controller = new BufferController();
+      const { container, views } = mount(controller, lines, { right: true });
+      act(() => controller.openRight({ view: "timeline", target: "c1" }));
+      act(() =>
+        controller.openPrompt({
+          label: "指示",
+          target: "会話",
+          verb: "送る",
+          submit: vi.fn(),
+          close: vi.fn(),
+        }),
+      );
+      act(() => controller.focus("right"));
+      act(() => leave(controller));
+      const prompt = screen.getByRole("textbox", { name: "指示" }).closest(".cm-editor")!;
+      expect({
+        active: controller.snapshot().active,
+        focusedMain: document.activeElement === views[1].contentDOM,
+        inMain: container.querySelector("[data-main-window]")!.parentElement!.contains(prompt),
+        right: screen.queryByRole("separator", { name: "右のウィンドウの幅" }),
+      }).toEqual({ active: "main", focusedMain: true, inMain: true, right: null });
+    },
+  );
+});
+
 describe("画面の復元とコピー", () => {
   it("再表示では行の識別子でカーソルを戻し、別のタブの位置には影響しない", () => {
     const controller = new BufferController();

@@ -205,11 +205,13 @@ async function mount(
   });
   await session.load();
   events.forEach((event) => session.receiveEvent(event));
-  render(<Layout controller={controller} main={<ConversationPage session={session} />} />);
+  const mounted = render(
+    <Layout controller={controller} main={<ConversationPage session={session} />} />,
+  );
   await act(async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
-  return { session, api, controller };
+  return { session, api, controller, unmount: mounted.unmount };
 }
 function prompt(): EditorView {
   return EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
@@ -844,6 +846,295 @@ async function openLine(text: string) {
   await flush();
 }
 
+describe("会話を開いたときの入力欄", () => {
+  const emptyHint = "指示を書いて送ると、AI が作業を始めます。";
+  const closedHint = "i で指示を書いて送ると、AI が作業を始めます。";
+  const firstMessage = (seq = 1): Event => ({
+    seq,
+    createdAt: seq,
+    type: "user_message",
+    payload: { text: "最初の指示", images: [], origin: "developer" },
+  });
+  it("（US-015）指示をまだ送っていない会話を開くと、入力欄が開いて Insert モードになり、そのまま最初の指示を書いて送れる", async () => {
+    const { api, controller } = await mount();
+    expect({
+      mode: controller.snapshot().mode,
+      active: controller.snapshot().active,
+      focused: document.activeElement === prompt().contentDOM,
+    }).toEqual({ mode: "INSERT", active: "prompt", focused: true });
+    type(prompt(), "最初の指示");
+    key(prompt(), "Escape");
+    key(prompt(), "Enter");
+    await flush();
+    expect(api.send).toHaveBeenCalledWith("c1", {
+      text: "最初の指示",
+      images: [],
+      mode: "send",
+      clientMessageId: "message-id",
+    });
+  });
+  it("（US-015）指示をまだ送っていない会話で入力欄を閉じると、画面を開き直すまで閉じたままになり、開き直すとまた開く", async () => {
+    const { controller, session, unmount } = await mount();
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect(controller.snapshot().prompt).toBeNull();
+    act(() => controller.update({}));
+    await flush();
+    expect(controller.snapshot().prompt).toBeNull();
+    unmount();
+    render(<Layout controller={controller} main={<ConversationPage session={session} />} />);
+    await flush();
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+      focused: document.activeElement === prompt().contentDOM,
+    }).toEqual({ label: "指示", mode: "INSERT", focused: true });
+  });
+  it("（US-015）指示をまだ送っていない会話の画面は、一覧から開き直したときも、Ctrl+o で戻ったときも、入力欄が開いて Insert モードになる", async () => {
+    const navigation = createNavigation({ kind: "home" }, () => {});
+    const controller = new BufferController({ navigate: navigation.navigate });
+    const socket: RealtimeSocket = {
+      onopen: null,
+      onclose: null,
+      onmessage: null,
+      onerror: null,
+      send() {},
+      close() {},
+    };
+    const workspace = createConversationWorkspace(
+      fakeApi(),
+      controller,
+      { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+      () => socket,
+    );
+    const stop = workspace.start();
+    const home = {
+      kind: "ready" as const,
+      title: "一覧",
+      content: <Buffer side="main" lines={[{ kind: "text", text: "一覧" }]} onReady={() => {}} />,
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+        <App
+          controller={controller}
+          navigation={navigation}
+          loadScreen={async (route) => (route.kind === "home" ? home : workspace.loadScreen(route))}
+          connection={workspace.connection}
+        />
+      </SWRConfig>,
+    );
+    const opened = async () => {
+      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label,
+        mode: controller.snapshot().mode,
+        focused: document.activeElement === prompt().contentDOM,
+      }).toEqual({ label: "指示", mode: "INSERT", focused: true });
+    };
+    try {
+      await act(async () => controller.navigate("/conversations/c1"));
+      await opened();
+      await act(async () => controller.navigate("/"));
+      await flush();
+      expect(controller.snapshot().prompt).toBeNull();
+      await act(async () => controller.navigate("/conversations/c1"));
+      await opened();
+      act(() => controller.pushJump("main", 0));
+      await act(async () => controller.navigate("/"));
+      await flush();
+      await act(async () => controller.jumpBack());
+      await opened();
+    } finally {
+      act(() => stop());
+    }
+  });
+  it("（US-015）指示を送ったあとの会話の画面を開くと、入力欄は閉じたままで、i で開く", async () => {
+    const { controller } = await mount(fakeApi(), [firstMessage()]);
+    expect(controller.snapshot().prompt).toBeNull();
+    key(main(), "i");
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+    }).toEqual({ label: "指示", mode: "INSERT" });
+  });
+  it("（US-015）最初の指示を取り消した会話を開くと、入力欄が開いて Insert モードになり、本文の案内は「指示を書いて送ると、AI が作業を始めます。」になる", async () => {
+    const { controller } = await mount(fakeApi(), [
+      firstMessage(),
+      {
+        seq: 2,
+        createdAt: 2,
+        type: "retracted",
+        payload: { seq: 1, client_id: "message-id" },
+      },
+    ]);
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+      focused: document.activeElement === prompt().contentDOM,
+      text: main().state.doc.toString(),
+    }).toEqual({ label: "指示", mode: "INSERT", focused: true, text: emptyHint });
+  });
+  it.each([
+    { state: "開いたまま", close: false, label: "指示" },
+    { state: "閉じたまま", close: true, label: null },
+  ])(
+    "（US-015）指示をまだ送っていない会話の画面を開いているあいだに別の端末が最初の指示を送っても、入力欄は $state",
+    async ({ close, label }) => {
+      const { controller, session } = await mount();
+      if (close) {
+        key(prompt(), "Escape");
+        key(prompt(), "Escape");
+        await flush();
+      }
+      const promptId = controller.snapshot().promptId;
+      act(() => session.receiveEvent(firstMessage()));
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label ?? null,
+        promptId: controller.snapshot().promptId === promptId,
+      }).toEqual({ label, promptId: true });
+    },
+  );
+  it("（US-015）指示をまだ送っていない会話で入力欄を閉じると、本文の案内が「i で指示を書いて送ると、AI が作業を始めます。」になり、入力欄を開くと「指示を書いて送ると、AI が作業を始めます。」になる", async () => {
+    const { controller } = await mount();
+    expect(main().state.doc.toString()).toBe(emptyHint);
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect({ prompt: controller.snapshot().prompt, text: main().state.doc.toString() }).toEqual({
+      prompt: null,
+      text: closedHint,
+    });
+    key(main(), "i");
+    await flush();
+    expect(main().state.doc.toString()).toBe(emptyHint);
+  });
+  it("（US-024）指示をまだ送っていない会話の画面を開くあいだに押したキーは、開いた入力欄に入らず捨てられる", async () => {
+    const navigation = createNavigation({ kind: "home" }, () => {});
+    const controller = new BufferController({ navigate: navigation.navigate, now: () => 0 });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const get = vi.fn(async (): Promise<Snapshot> => {
+      await gate;
+      return structuredClone(snapshot);
+    });
+    const socket: RealtimeSocket = {
+      onopen: null,
+      onclose: null,
+      onmessage: null,
+      onerror: null,
+      send() {},
+      close() {},
+    };
+    const workspace = createConversationWorkspace(
+      fakeApi({ get }),
+      controller,
+      { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+      () => socket,
+    );
+    const stop = workspace.start();
+    const home = {
+      kind: "ready" as const,
+      title: "一覧",
+      content: <Buffer side="main" lines={[{ kind: "text", text: "一覧" }]} onReady={() => {}} />,
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+        <App
+          controller={controller}
+          navigation={navigation}
+          loadScreen={async (route) => (route.kind === "home" ? home : workspace.loadScreen(route))}
+          connection={workspace.connection}
+        />
+      </SWRConfig>,
+    );
+    try {
+      await act(async () => controller.navigate("/conversations/c1"));
+      const before = controller.interactionRevision();
+      fireEvent.keyDown(document.body, { key: "j" });
+      fireEvent.keyDown(document.body, { key: "x" });
+      expect(controller.interactionRevision()).toBe(before);
+      await act(async () => release());
+      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label,
+        text: controller.promptText(),
+        mode: controller.snapshot().mode,
+        focused: document.activeElement === prompt().contentDOM,
+      }).toEqual({
+        label: "指示",
+        text: "",
+        mode: "INSERT",
+        focused: true,
+      });
+    } finally {
+      act(() => stop());
+    }
+  });
+});
+
+describe("右のウィンドウから開いた入力欄", () => {
+  it("右のウィンドウから開いた会話の指示の入力欄は、右のウィンドウを閉じても主のウィンドウの下に残る", async () => {
+    const controller = new BufferController({ url: "/conversations/c1" });
+    const session = new ConversationSession("c1", fakeApi(), controller, {
+      clientId: "tab",
+      id: () => "message-id",
+      now: () => 1000,
+      schedule: () => () => {},
+    });
+    await session.load();
+    act(() =>
+      session.receiveEvent({
+        seq: 1,
+        createdAt: 1,
+        type: "assistant_text",
+        payload: { text: "前の発言", parent_tool_use_id: null },
+      }),
+    );
+    const rendered = render(
+      <Layout
+        controller={controller}
+        main={<ConversationPage session={session} />}
+        right={
+          <Buffer side="right" lines={[{ kind: "text", text: "右の本文" }]} onReady={() => {}} />
+        }
+      />,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    act(() => controller.focus("right"));
+    await act(async () => {
+      await controller.run("prompt.open");
+    });
+    const promptFrame = () =>
+      screen.getByRole("textbox", { name: "指示" }).closest(".cm-editor")!.parentElement!
+        .parentElement!;
+    expect({
+      from: controller.promptOpenedFrom(),
+      label: controller.snapshot().prompt?.label,
+      scope: controller.snapshot().prompt?.scope,
+      inRight: screen
+        .getByRole("separator", { name: "右のウィンドウの幅" })
+        .parentElement!.contains(promptFrame()),
+    }).toEqual({ from: "right", label: "指示", scope: "c1", inRight: true });
+    act(() => controller.closeRight());
+    expect({
+      label: controller.snapshot().prompt?.label,
+      scope: controller.snapshot().prompt?.scope,
+      inMain: rendered.container
+        .querySelector("[data-main-window]")!
+        .parentElement!.contains(promptFrame()),
+      right: screen.queryByRole("separator", { name: "右のウィンドウの幅" }),
+    }).toEqual({ label: "指示", scope: "c1", inMain: true, right: null });
+  });
+});
+
 describe("会話の画面", () => {
   it.each(
     [false, true].flatMap((closeFirst) => [false, true].map((saved) => ({ closeFirst, saved }))),
@@ -908,7 +1199,7 @@ describe("会話の画面", () => {
           calls: send.mock.calls,
         }).toEqual({
           gets: 2,
-          queue: "",
+          queue: "指示を書いて送ると、AI が作業を始めます。",
           notice: {
             message: "この指示は取り消されました。直した内容を書きかけに戻しました",
             kind: "info",
@@ -1373,16 +1664,19 @@ describe("会話の画面", () => {
   });
   it("入力欄を開いたときのスキルの一覧の問い合わせ直しが Ctrl+n の後に届いても、選んだ行のまま Enter でそのスキルを入れる", async () => {
     let release = () => {};
-    let asked = 0;
+    let hold = false;
     const commands = vi.fn<ConversationApi["commands"]>(async () => {
-      asked += 1;
-      if (asked > 1)
+      if (hold)
         await new Promise<void>((resolve) => {
           release = resolve;
         });
       return { commands: skillList, loading: false };
     });
     await mount(fakeApi({ commands }));
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    hold = true;
     key(main(), "i");
     type(prompt(), "/");
     const before = completionRows();
@@ -1714,6 +2008,9 @@ describe("会話の画面", () => {
       }),
     );
     failing = false;
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     key(main(), "i");
     type(prompt(), "/");
     await flush();
@@ -3363,6 +3660,9 @@ describe("入力欄の画像の段", () => {
   it(":images clear は、入力欄を開いていなければエラーを出し、開いた入力欄の画像をすべて外す", async () => {
     const { api } = withDraft(["img-a", "img-b"]);
     const { controller } = await mount(api);
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     await act(async () => controller.command("images clear"));
     expect(controller.snapshot().notice).toEqual({
       message: "画像を貼れる入力欄を開いてから使ってください",
@@ -4172,7 +4472,8 @@ describe("（US-015）送った発言の取り消し", () => {
   });
 
   it("取り消しの記録が届くと、取り消した発言とその番の書きかけの返事を会話に出さない", async () => {
-    const { session } = await sendRetractable();
+    const { controller, session } = await sendRetractable();
+    act(() => controller.closePrompt());
     act(() => session.delta("書きかけの返事"));
     await flush();
     const before = main().state.doc.toString();
@@ -4189,7 +4490,37 @@ describe("（US-015）送った発言の取り消し", () => {
 
     expect({ before, after: main().state.doc.toString() }).toEqual({
       before: "あなた\n直して\nAI\n書きかけの返事",
-      after: "",
+      after: "i で指示を書いて送ると、AI が作業を始めます。",
+    });
+  });
+
+  it("最初の指示を取り消したあとに新しい発言が届くと、空の会話の案内を消して発言を並べる", async () => {
+    const { controller, session } = await sendRetractable();
+    act(() => controller.closePrompt());
+    act(() =>
+      session.receiveEvent({
+        seq: 2,
+        createdAt: 2000,
+        type: "retracted",
+        payload: { seq: 1, client_id: "message-id" },
+      }),
+    );
+    await flush();
+    const afterRetract = main().state.doc.toString();
+
+    act(() =>
+      session.receiveEvent({
+        seq: 3,
+        createdAt: 3000,
+        type: "user_message",
+        payload: { text: "新しい指示", images: [], origin: "developer" },
+      }),
+    );
+    await flush();
+
+    expect({ afterRetract, afterMessage: main().state.doc.toString() }).toEqual({
+      afterRetract: "i で指示を書いて送ると、AI が作業を始めます。",
+      afterMessage: "あなた\n新しい指示",
     });
   });
 });
@@ -4213,7 +4544,7 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
   async (key) => {
     await mount();
     const view = main();
-    view.focus();
+    act(() => view.focus());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
