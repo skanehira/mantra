@@ -280,6 +280,8 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   promptWaiters: (() => void)[];
   retracting?: number;
   awaitingRebuildResult: boolean;
+  awaitingPromptStart: boolean;
+  firstPromptAfterResume: boolean;
   initialized: boolean;
   subagentStarts: Map<string, SubagentStart[]>;
   taskTypes: Map<string, string>;
@@ -821,6 +823,8 @@ export class ConversationRuntime {
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
+      awaitingPromptStart: false,
+      firstPromptAfterResume: c.sessionId !== null && settings.agent === "claude",
       initialized: false,
       harness: lease ? { ...lease.harness, commit: lease.commit } : null,
       harnessGeneration: this.harnessGeneration,
@@ -1192,11 +1196,13 @@ export class ConversationRuntime {
           activeExecution.ended = new Promise((resolve) => {
             activeExecution.end = resolve;
           });
+          activeExecution.awaitingPromptStart = activeExecution.firstPromptAfterResume;
+          activeExecution.firstPromptAfterResume = false;
           this.wakeTurnWaiters(activeExecution);
           activeExecution.session.send({
             ...prompt.value,
             images: images.map(({ data, mediaType }) => ({ data, mediaType })),
-            ...(retract && !deferred ? { uuid: retract.sdk_uuid } : {}),
+            uuid: retract && !deferred ? retract.sdk_uuid : this.options.uuid(),
             ...(c.previousImportCwd && {
               additionalContext: `作業ディレクトリが ${JSON.stringify(c.previousImportCwd)} から ${JSON.stringify(activeExecution.cwd)} に変わりました。今後は新しい作業ディレクトリで作業を続けてください。`,
             }),
@@ -1676,8 +1682,10 @@ export class ConversationRuntime {
       output.kind === "message_start" ||
       output.kind === "assistant_text" ||
       output.kind === "tool_use"
-    )
+    ) {
       execution.awaitingRebuildResult = false;
+      execution.awaitingPromptStart = false;
+    }
     if (output.kind === "prompt_started") {
       if (output.turnId !== undefined) this.store.recordTurnId(id, output.uuid, output.turnId);
       execution.startedPrompts.add(output.uuid);
@@ -1755,6 +1763,15 @@ export class ConversationRuntime {
         execution.awaitingRebuildResult = false;
         if (output.subtype === "success") return;
       }
+      if (
+        execution.awaitingPromptStart &&
+        output.subtype === "success" &&
+        output.usage.inputTokens === 0 &&
+        output.usage.outputTokens === 0 &&
+        output.usage.cacheCreationInputTokens === 0 &&
+        output.usage.cacheReadInputTokens === 0
+      )
+        return;
       if (
         execution.retracting !== undefined &&
         execution.turnActive &&

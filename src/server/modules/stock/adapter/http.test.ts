@@ -397,7 +397,9 @@ describe("ストックとスレッド API", () => {
         actualOutput = output;
         return {
           output,
-          send: () => {},
+          send: ({ uuid }) => {
+            if (uuid !== undefined) output.push({ kind: "prompt_started", uuid });
+          },
           commands: async () => [],
           usageWindows: noUsageWindows,
           stopBackgroundTasks: () => Promise.resolve(),

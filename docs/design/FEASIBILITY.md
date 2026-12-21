@@ -1002,6 +1002,16 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - Anthropic の Haiku で始めたセッションを Fireworks で再開し、前の発言を答えた。逆に、Fireworks で思考の記録を含む番を終えたセッションを Haiku で再開し、前の発言を答えた。
 - 検証日: 2026-12-21
 
+### agent-sdk-resume-notice — verified (confidence 0.8)
+- 検証日: 2026-12-21
+- 観測した事実: Agent SDK 0.3.332 で、会話の AI にサブエージェントをバックグラウンドで起動させ、その途中で Claude Code の子プロセスを止めた。別のプロセスで同じ `session_id` を `resume` し、`uuid` を付けた指示を送った
+  - 流れた順は、元のサブエージェントの `task_notification` (`stopped`) → 指示の `command_lifecycle` (`queued`) → `init` → `result` (`success`) → 指示の `command_lifecycle` (`started`) → AI の出力だった。`result` は、`num_turns` が 0、`duration_api_ms` が 0、トークンがすべて 0 だった
+  - 子プロセスを SIGKILL で止めたときは、この `result` の `modelUsage` が空だった。SIGTERM で止めたときは、`modelUsage` に前のセッションの累計が入っていた
+  - mantra のランナーを通した実行でも、再開の指示を届けた直後に、トークンが 0 の `turn_end` が AI の出力より先に記録された
+  - 新しいセッションで `uuid` を付けた指示と、`/cost`・`/context` を送ると、どれも `command_lifecycle` (`started`) が `result` より前に流れた
+- 結論: 開き直したセッションでは、SDK が止まったタスクの知らせを指示より先に処理し、その結果として空の `result` を流す。指示の `started` より前に届いた `result` は、指示の番の終わりではない
+- 推奨アプローチ: 保存済みの `session_id` で開いた実行の最初の指示では、`started` より前に届いた、トークンが 0 の `success` の番の終わりを記録しない (`features/runtime.md`「番の始まりの番号」)
+
 ## dsh の実測記録
 
 以下は保存済みデータの由来を示す。現行の選択肢や起動方法には含めない。
