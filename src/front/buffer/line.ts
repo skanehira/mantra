@@ -1,6 +1,7 @@
 import type { MarkdownFold, FoldStates } from "../lib/files/markdown-fold";
 import type { ReactNode } from "react";
 import type { Quote } from "../../shared/stock";
+import type { CompletionSpec } from "./completion-window";
 
 export type LineKind =
   | "heading"
@@ -58,6 +59,7 @@ export type FieldDef = {
   allowEmpty?: boolean;
   emptyLabel?: string;
   note?: string;
+  completion?: () => CompletionSpec;
 };
 
 export type QuoteCardPart = {

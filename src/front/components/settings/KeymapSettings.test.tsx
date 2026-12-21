@@ -27,6 +27,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
       lastRestore: null,
       push: { vapidPublicKey: null },
       defaultAgent: { agent: "claude", apiProvider: "default", model: null },
+      implementationSkill: null,
       harness: { repository: null, status: "none", current: null, error: null },
       improvement: {
         enabled: true,
@@ -51,6 +52,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
     },
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveImplementationSkill: async () => {},
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();

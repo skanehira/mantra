@@ -41,6 +41,7 @@ const initial = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
+  implementationSkill: null,
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
@@ -302,6 +303,104 @@ describe("設定と配信", () => {
     expect((await f.saveHarness({ repository: " " })).status).toBe(200);
     expect(await f.read()).toEqual(initial);
     expect(requests).toEqual(["POST /harness/refresh", "POST /harness/refresh"]);
+  });
+
+  it("実装スキルを保存すると、前後の空白を除いて settings に書き、設定の変更を配信する。空か null ならキーを消して未設定に戻す", async () => {
+    const f = await fixture();
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/implementation-skill", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const event = nextMessage(ws);
+    const saved = await put({ skill: "  dev-impl  " });
+    expect([saved.status, await saved.json()]).toEqual([200, { implementationSkill: "dev-impl" }]);
+    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
+    expect(await f.read()).toEqual({ ...initial, implementationSkill: "dev-impl" });
+    expect(f.database.db.select().from(settings).all()).toContainEqual({
+      key: "implementation_skill",
+      value: "dev-impl",
+    });
+    for (const body of [{ skill: "" }, { skill: "   " }, { skill: null }]) {
+      const cleared = nextMessage(ws);
+      const response = await put(body);
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { implementationSkill: null },
+      ]);
+      await expect(cleared).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
+      expect(await f.read()).toEqual(initial);
+      expect(
+        f.database.db
+          .select()
+          .from(settings)
+          .all()
+          .some((row) => row.key === "implementation_skill"),
+      ).toBe(false);
+    }
+  });
+
+  it("実装スキルの保存は、空白を含む・200 文字を超える・形の合わない入力を保存せず 400 を返し、配信もしない", async () => {
+    const f = await fixture();
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    let received = 0;
+    ws.on("message", () => {
+      received += 1;
+    });
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/implementation-skill", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const message = "実装スキルには空白を含まない 1〜200 文字で指定してください。";
+    for (const body of [
+      { skill: "dev impl" },
+      { skill: "dev　impl" },
+      { skill: "a".repeat(201) },
+      { skill: "dev-impl", extra: true },
+      {},
+      { skill: 1 },
+      null,
+    ]) {
+      const response = await put(body);
+      expect([response.status, await response.json()]).toEqual([
+        400,
+        { error: { code: "invalid_input", message } },
+      ]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(received).toBe(0);
+    expect(await f.read()).toEqual(initial);
+    expect(
+      f.database.db
+        .select()
+        .from(settings)
+        .all()
+        .some((row) => row.key === "implementation_skill"),
+    ).toBe(false);
+  });
+
+  it("保存済みの実装スキルが文字列でないか形に合わないときは、未設定として読む", async () => {
+    const f = await fixture();
+    for (const value of ["with space", "a".repeat(201), 123, true, { skill: "dev-impl" }]) {
+      f.database.db
+        .insert(settings)
+        .values({ key: "implementation_skill", value })
+        .onConflictDoUpdate({ target: settings.key, set: { value } })
+        .run();
+      expect((await f.read()).implementationSkill).toBeNull();
+    }
+    f.database.db
+      .insert(settings)
+      .values({ key: "implementation_skill", value: "dev-impl" })
+      .onConflictDoUpdate({ target: settings.key, set: { value: "dev-impl" } })
+      .run();
+    expect((await f.read()).implementationSkill).toBe("dev-impl");
   });
 
   it("改善の設定を保存すると、空白を除いて書き、設定の変更を配信する", async () => {

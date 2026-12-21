@@ -5,7 +5,7 @@ import { shownCompletionItems } from "./completion-window";
 
 const rowHeight = 24;
 const visibleRows = 10;
-const footerHeight = 24;
+const footerHeight = 24 * 3;
 const borders = 2;
 export const candidateWindowMaxHeight = rowHeight * visibleRows + footerHeight + borders;
 
@@ -92,12 +92,10 @@ export function CompletionWindow({
               </div>
             ))}
           </div>
-          <div className="flex justify-between gap-4 px-3 py-1 text-xs text-muted">
-            <span>
-              {shown.count}
-              {answer.note ? `　${answer.note}` : ""}
-            </span>
+          <div className="flex flex-wrap justify-between gap-x-4 px-3 py-1 text-xs text-muted">
+            <span>{shown.count}</span>
             <span className="shrink-0">{keys}</span>
+            {answer.note ? <div className="w-full truncate">{answer.note}</div> : null}
           </div>
         </>
       )}

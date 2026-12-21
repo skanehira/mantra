@@ -51,6 +51,7 @@ export type ImplementationStore = {
   transaction<T>(fn: () => T): T;
   get(sourceId: string, approvalSeq: number): DesignCompletionRow | null;
   approval(sourceId: string, seq: number): { text: string } | null;
+  implementationSkill(): string | null;
   project(id: string): { id: string; path: string; defaultBranch: string; removed: boolean } | null;
   worktrees(projectId: string): ImplementationWorktree[];
   worktree(id: string): ImplementationWorktree | null;
@@ -89,6 +90,7 @@ export type ImplementationDependencies = {
   runtime: ConversationRuntime;
   store: ImplementationStore;
   git: ImplementationGit;
+  skillCommandName(skill: string, projectId: string): string;
   activity: WorktreeActivity;
   now(): number;
   id(): string;
@@ -239,7 +241,9 @@ async function handleExisting(
   const approval = deps.store.approval(source.id, request.approvalSeq);
   if (!approval || approval.text.trim() === "") return fail(missingApproval);
   if (deps.store.queuedCount(source.id) > 0) return fail(undeliveredMessage);
-  const invalid = await validateImplement(deps, source, project, request);
+  const invalid = await validateImplement(deps, source, project, request, {
+    skipSettingCheck: true,
+  });
   if (invalid) return fail(invalid);
   return resumeImplementation(deps, source, project, existing, request, hash, startSeq);
 }
@@ -249,6 +253,7 @@ async function validateImplement(
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
   request: ImplementRequest,
+  options: { skipSettingCheck?: boolean } = {},
 ): Promise<string | null> {
   const { git, store } = deps;
   const fetched = await git.fetch(project.path, project.defaultBranch, deps.fetchDeadline());
@@ -282,7 +287,7 @@ async function validateImplement(
     const specified = store.approval(source.id, request.skillSource.seq);
     if (!specified || !mentionsSkill(specified.text, request.skill))
       return `実装スキル「${request.skill}」の指定を会話の発言 ${request.skillSource.seq} で確認できませんでした。開発者が今回の実装に使うスキルを指定した発言を確かめ、skill_source を直してください。`;
-  } else {
+  } else if ("path" in request.skillSource) {
     const path = request.skillSource.path;
     const regular = await git.regularFileAt(project.path, request.baseCommit, path);
     if (regular.isErr()) return regular.error.message;
@@ -292,6 +297,15 @@ async function validateImplement(
     if (content.isErr()) return content.error.message;
     if (content.value === null || !mentionsSkill(content.value, request.skill))
       return `実装スキル「${request.skill}」の指定を ${path} で確認できませんでした。プロジェクトの指示に今回使うスキルが明記されているか確かめ、skill_source を直してください。`;
+  } else if (!options.skipSettingCheck) {
+    const current = store.implementationSkill();
+    if (current !== request.skill) {
+      const stored =
+        current === null
+          ? "全体の設定の実装スキルは未設定です"
+          : `全体の設定の実装スキルは「${current}」です`;
+      return `実装スキル「${request.skill}」の指定を全体の設定で確認できませんでした。${stored}。設定の「全体」の「実装スキル」を確かめるか、開発者に尋ねて skill_source を直してください。`;
+    }
   }
   for (const document of request.documents) {
     const regular = await git.regularFileAt(project.path, request.baseCommit, document);
@@ -482,6 +496,7 @@ async function launchImplementation(
   const requestText = buildImplementationRequest({
     subject: request.subject,
     skill: request.skill,
+    skillCommand: `/${deps.skillCommandName(request.skill, project.id)}`,
     documents: request.documents,
     issues: request.issues,
     requirements: request.requirements,

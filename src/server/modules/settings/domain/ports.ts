@@ -1,5 +1,6 @@
 import type { HarnessView } from "../../../../shared/settings/harness";
 import type { ImprovementInput } from "../../../../shared/settings/improvement";
+import type { SkillDirectoryRead } from "./skill-candidates";
 import type {
   Agent,
   ApiProvider,
@@ -13,6 +14,18 @@ import type { RestoreLookup } from "../../../../shared/settings/restore-schema";
 
 export type RestoreSupervisor = {
   request(): Promise<boolean>;
+};
+
+export type SkillDirectoryReader = {
+  readdir(path: string): Promise<{ name: string }[]>;
+  stat(path: string): Promise<{ isDirectory(): boolean; isFile(): boolean }>;
+};
+
+export type ReadWait = (ms: number, signal: AbortSignal) => Promise<void>;
+
+export type SkillFiles = {
+  readLocation(path: string): Promise<SkillDirectoryRead | null>;
+  isDirectory(path: string): Promise<boolean>;
 };
 
 export type SettingsDependencies = {
@@ -36,6 +49,11 @@ export type SettingsDependencies = {
   storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
+  putImplementationSkill(skill: string | null): void;
+  projectPath(id: string): string | null;
+  claudeConfigDir: string | null;
+  codexHome: string | null;
+  skillFiles: SkillFiles;
   refreshHarness(): Promise<void>;
   refreshHarnessAndWait(
     repository: string,

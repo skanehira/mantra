@@ -19,12 +19,24 @@ export type Environment = {
   anthyDictionary: string | null;
   ollamaApiKey: string | null;
   appRepository: string | null;
+  claudeConfigDir: string | null;
+  codexHome: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
 };
 
 function baseDirectory(env: Variables, name: string): string | undefined {
   const value = env[name];
   return value && isAbsolute(value) ? value : undefined;
+}
+
+export function configDirectories(env: Variables): {
+  claudeConfigDir: string | null;
+  codexHome: string | null;
+} {
+  return {
+    claudeConfigDir: baseDirectory(env, "CLAUDE_CONFIG_DIR") ?? null,
+    codexHome: baseDirectory(env, "CODEX_HOME") ?? null,
+  };
 }
 
 export function resolveDirectories(env: Variables, userHome: string): Directories {
@@ -77,6 +89,7 @@ export function readEnvironment(
     });
   }
   const logLevel = env.MANTRA_LOG_LEVEL;
+  const config = configDirectories(env);
   return ok({
     directories,
     socket,
@@ -87,6 +100,8 @@ export function readEnvironment(
     anthyDictionary: env.MANTRA_ANTHY_DIC || null,
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
     appRepository: role === "runner" ? (env.MANTRA_APP_REPOSITORY ?? null) : null,
+    claudeConfigDir: config.claudeConfigDir,
+    codexHome: config.codexHome,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });

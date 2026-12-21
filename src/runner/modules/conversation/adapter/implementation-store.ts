@@ -6,6 +6,10 @@ import {
 } from "../../../../shared/activity/stage";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { eventSchema } from "../../../../shared/events";
+import {
+  implementationSkillKey,
+  readImplementationSkill,
+} from "../../../../shared/settings/implementation-skill";
 import type {
   DesignCompletionRow,
   ImplementationStore,
@@ -154,6 +158,17 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
       return {
         text: formatAnswerMessage(question.data.payload, answer.data.payload.answers),
       };
+    },
+    implementationSkill() {
+      const row = sqlite
+        .prepare("SELECT value FROM settings WHERE key = ?")
+        .get(implementationSkillKey) as { value: string } | undefined;
+      if (!row) return null;
+      try {
+        return readImplementationSkill(JSON.parse(row.value) as unknown);
+      } catch {
+        return null;
+      }
     },
     project(id) {
       const row = sqlite

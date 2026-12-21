@@ -29,6 +29,7 @@ type SettingsApi = {
   refreshHarness(repository: string): Promise<HarnessView>;
   saveImprovement(input: ImprovementInput): Promise<void>;
   saveDefaultAgent(input: DefaultAgentInput): Promise<void>;
+  saveImplementationSkill(skill: string | null): Promise<void>;
 };
 
 const apiMessage = z.object({ error: z.object({ message: z.string() }) });
@@ -92,6 +93,14 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify(input),
       });
       await body(response, "全体の AI の設定を保存できませんでした。");
+    },
+    async saveImplementationSkill(skill) {
+      const response = await fetcher("/api/settings/implementation-skill", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skill }),
+      });
+      await body(response, "実装スキルを保存できませんでした。");
     },
   };
 }
@@ -275,6 +284,10 @@ export function createSettingsStore(
     await api.saveDefaultAgent(input);
     await refreshAfterSave();
   };
+  const saveImplementationSkill = async (skill: string | null) => {
+    await api.saveImplementationSkill(skill);
+    await refreshAfterSave();
+  };
   const updateHarness = async (editing = false) => {
     if (!current) return;
     const request = ++nextRequest;
@@ -311,6 +324,7 @@ export function createSettingsStore(
     saveHarness,
     saveImprovement,
     saveDefaultAgent,
+    saveImplementationSkill,
     updateHarness,
     subscribeHarness,
     refreshState: () => manual,

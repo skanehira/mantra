@@ -32,6 +32,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     lastRestore: null,
     push: { vapidPublicKey: null },
     defaultAgent: { agent: "claude", apiProvider: "default", model: null },
+    implementationSkill: null,
     harness: { repository: null, status: "none", current: null, error: null },
     improvement: {
       enabled: true,
@@ -59,6 +60,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       refreshHarness: async () => current.harness,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveImplementationSkill: async () => {},
     },
     (error) => notice(error instanceof Error ? error.message : error, "error"),
   );

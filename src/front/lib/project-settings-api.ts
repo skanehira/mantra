@@ -1,5 +1,6 @@
 import type { ProjectWorkspaceMove } from "../../shared/api/workspaces";
 import { z } from "zod";
+import { skillCandidatesSchema } from "../../shared/api/skill-candidates";
 import { agentModelsSchema, type Agent, type ApiProvider } from "../../shared/agent";
 import {
   pathCandidatesSchema,
@@ -67,6 +68,14 @@ export function createProjectSettingsApi(fetcher: typeof fetch, active = () => t
         `/api/path-candidates?directory=${encodeURIComponent(directory)}`,
         pathCandidatesSchema,
         "パスの候補を読み込めませんでした",
+      ),
+    skillCandidates: (projectId?: string) =>
+      request(
+        projectId === undefined
+          ? "/api/skill-candidates"
+          : `/api/skill-candidates?projectId=${encodeURIComponent(projectId)}`,
+        skillCandidatesSchema,
+        "スキルの候補を読み込めませんでした",
       ),
     update: (id: string, patch: ProjectPatchRequest | ProjectWorkspaceMove) =>
       request(

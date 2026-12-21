@@ -103,7 +103,8 @@ PORT=4580 vp run prod
 | `XDG_STATE_HOME` | 状態のディレクトリの親 | `~/.local/state` | 同じ | `XDG_DATA_HOME` と同じ |
 | `XDG_RUNTIME_DIR` | 実行時のディレクトリの親 | 無し (状態のディレクトリを使う) | 画面のサーバー、ランナー、復元の処理 | `XDG_DATA_HOME` と同じ |
 | `PORT` | 画面のサーバーが 0.0.0.0 で待ち受けるポートの番号 (1〜65535) | `4580` (`vp run prod` は、指定が無ければ `5173` を渡す) | 画面のサーバー | 番号として読めないか、そのポートで待ち受けられない (画面のサーバー) |
-| `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決。ランナーが子プロセスに渡す | なし |
+| `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決 (ランナーが子プロセスに渡す)、実装スキルの候補の置き場所 (画面のサーバー) | なし |
+| `CODEX_HOME` | Codex の設定のディレクトリのパス | `~/.codex` | Codex の実行 (子プロセスが読む)、実装スキルの候補の置き場所 (画面のサーバー) | なし |
 | `OLLAMA_API_KEY` | Ollama Cloud の API キー | 無し | ランナー | なし。未設定または空なら Ollama Cloud の実行だけを断る |
 | `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
 | `MANTRA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
@@ -432,6 +433,7 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 | 見出し | 表示と操作 |
 | --- | --- |
 | AI の実行 | 全体の既定を選ぶ。項目と保存の操作は `features/project-settings.md`「全体の AI の設定」に従う |
+| 設計から実装へ | 「実装スキル」を置く。値、保存、補完は `features/design-implementation.md`「設定の「全体」の実装スキル」「実装スキルの補完」に従う |
 | ハーネス | 「リポジトリ」と「ハーネスの版」。手動更新と結果は `features/harness.md`「設定の画面」に従う |
 | 改善 | 「改善」「個人の指示のリポジトリ」「個人の指示の対象のパス」をこの順に置く。「改善」の右には毎日の回の時刻と、最後の回の失敗を出す。形と保存は `features/improvements.md`「改善の設定」に従う |
 | バックアップ | 「自動バックアップ」に毎日の時刻、「前回の保存」に日時と日数を出す。失敗時は失敗の表示と記録された日時・理由を出す。日時は端末の時刻で表示する。「バックアップから復元する」で「復元」の一覧を開く |
@@ -451,7 +453,8 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 - 通常のボタン・入力欄に表示名と役割を付ける。選択中のタブ、展開、チェック、無効、エラーを読み上げでも区別できるようにする。共通キーと入力の優先順位は `features/buffer-ui.md`「設定と左のツリーのキー」に従う
 - タブと検索欄は上部に残す。見出しと説明、項目名、操作する部品を左から並べる。主のウィンドウが 860 px 以下なら見出しと説明を上に移す。610 px 以下では検索欄を次の段に、455 px 以下では項目名を値の上に移す。長い名前やパスは折り返す。フォーカス先や候補が隠れるときは表示範囲を調整する
 - 数値と単一選択の Ctrl+a / Ctrl+x、全角数字の扱い、検査、保存待ちと失敗時の値は `features/buffer-ui.md`「値の欄」の規則を使う。項目を離れるときは保留していた変更を送る。例外は「AI の実行」の 3 行で、選んだ時点で送り、保留しない (`features/project-settings.md`「設定の保存」)。二重送信を防ぎ、応答で別の欄からフォーカスを奪わない
-- 数値と単一選択の Ctrl+a / Ctrl+x、全角数字の扱い、検査、保存待ちと失敗時の値は `features/buffer-ui.md`「値の欄」の規則を使う。項目を離れるときは保留していた変更を送る。二重送信を防ぎ、応答で別の欄からフォーカスを奪わない
+- 「設計から実装へ」の「実装スキル」の欄では、値の欄の操作に加えて、補完のウィンドウを出す (`features/design-implementation.md`「実装スキルの補完」)。候補が並んでいるときの Enter か Tab は候補を入れてそのまま保存する。候補を入れずに手で書いた名前は、Ctrl+e か Esc で候補を閉じてから Enter で保存する。Esc はまずウィンドウを閉じ、次にもう一度押すと編集を取り消す
+- 実装スキルの候補では、`CLAUDE_CONFIG_DIR` と `CODEX_HOME` が空か絶対パスでないときは既定の置き場所を使う (`features/design-implementation.md`「実装スキルの候補」)
 - 配信を受けて設定を読み直しても、編集中の値を上書きしない。入力を復元するのは同じプロジェクトの同じ項目に限る。全体の設定は項目で照合する
 
 ### エージェントが多いときの応答
@@ -504,6 +507,7 @@ BR-072 は、次の作りで満たす。
   "lastRestore": { "backupId": "2026-11-25", "at": 1764033300000, "status": "done", "message": null },
   "push": { "vapidPublicKey": "BEl6…" },
   "defaultAgent": { "agent": "claude", "apiProvider": "default", "model": null },
+  "implementationSkill": "dev-impl",
   "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null },
   "improvement": { "enabled": true, "personalRepository": "", "personalPaths": "", "state": { "running": false, "progress": null, "criteriaCheckedAt": null, "lastFullStartedAt": null, "lastKind": null, "lastStartedAt": null, "lastFinishedAt": null, "lastError": null } }
 }
@@ -514,6 +518,7 @@ BR-072 は、次の作りで満たす。
 - `lastRestore` は、復元をしたことが無ければ `null` にする。`status` は `done` か `failed` である
 - `push.vapidPublicKey` は、通知の購読に使う VAPID の公開鍵である (`features/inbox.md`)
 - `defaultAgent` は全体の AI の設定である (`features/project-settings.md`「全体の AI の設定」)。API キーは返さない
+- `implementationSkill` は全体の設定の実装スキルで、保存しているスキル名か `null` である。形と保存の決まりは `features/design-implementation.md`「PUT `/api/settings/implementation-skill`」が持つ
 - `harness` は、ハーネスのリポジトリと取得の状態である。形と値の決め方は `features/harness.md`「`GET /api/settings` の `harness`」が持つ
 - `improvement` は、改善を止めているかと、個人の指示のリポジトリ・対象のパス、改善の回の状態である。形と値の決め方は `features/improvements.md`「`GET /api/settings` の `improvement` と、PUT `/api/settings/improvement`」が持つ
 
