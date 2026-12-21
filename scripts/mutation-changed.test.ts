@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 const script = fileURLToPath(new URL("./mutation-changed.sh", import.meta.url));
 const base = "1111111111111111111111111111111111111111";
+const forkPoint = "2222222222222222222222222222222222222222";
+const workTree = "3333333333333333333333333333333333333333";
 
 describe("変えた行だけに変異テストを流すスクリプト", () => {
   let root: string;
@@ -18,15 +20,31 @@ describe("変えた行だけに変異テストを流すスクリプト", () => {
   };
   const run = (ref: string) => spawnSync("sh", [script, ref], { cwd: root, env, encoding: "utf8" });
   const gitArgs = () => readFileSync(join(root, "git-args.txt"), "utf8");
+  const diffArgs = () =>
+    gitArgs()
+      .split("\n")
+      .filter((line) => line.startsWith("diff "));
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "mantra-mutation-changed-"));
     const bin = join(root, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "vp"), '#!/bin/sh\necho "vp $*"\n');
+    writeFileSync(join(root, "index"), "");
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(root, "git-args.txt")}'\ncode=$(cat '${join(root, "exit.txt")}')\nif [ "$code" != 0 ]; then echo "fatal: bad revision" >&2; exit "$code"; fi\ncat '${join(root, "diff.txt")}'\n`,
+      [
+        "#!/bin/sh",
+        `printf '%s\\n' "$*" >> '${join(root, "git-args.txt")}'`,
+        'case "$1" in',
+        `  merge-base) code=$(cat '${join(root, "exit.txt")}'); if [ "$code" != 0 ]; then echo "fatal: bad revision" >&2; exit "$code"; fi; echo ${forkPoint} ;;`,
+        `  rev-parse) echo '${join(root, "index")}' ;;`,
+        "  add) ;;",
+        `  write-tree) echo ${workTree} ;;`,
+        `  diff) cat '${join(root, "diff.txt")}' ;;`,
+        "esac",
+        "",
+      ].join("\n"),
     );
     chmodSync(join(bin, "vp"), 0o755);
     chmodSync(join(bin, "git"), 0o755);
@@ -77,14 +95,14 @@ describe("変えた行だけに変異テストを流すスクリプト", () => {
     });
   });
 
-  it("利用者の git の設定に左右されない差分を、基準からの src のソースに限って頼む", () => {
+  it("利用者の git の設定に左右されない差分を、基準との分岐点から作業ツリーまでの src のソースに限って頼む", () => {
     diff("");
 
     run(base);
 
-    expect(gitArgs()).toBe(
-      `diff -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --diff-filter=AMR ${base}...HEAD -- src/*.ts src/*.tsx\n`,
-    );
+    expect(diffArgs()).toEqual([
+      `diff -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --diff-filter=AMR ${forkPoint} ${workTree} -- src/*.ts src/*.tsx`,
+    ]);
   });
 
   it("1 行だけ変えたときもその行を渡す", () => {
@@ -131,7 +149,7 @@ describe("変えた行だけに変異テストを流すスクリプト", () => {
 
     expect({ status: result.status, stdout: result.stdout }).toEqual({
       status: 0,
-      stdout: `変異テストの対象になる行は変わっていない (${base}...HEAD)\n`,
+      stdout: `変異テストの対象になる行は変わっていない (${base} から作業ツリーまで)\n`,
     });
   });
 
@@ -143,6 +161,48 @@ describe("変えた行だけに変異テストを流すスクリプト", () => {
     expect({ failed: result.status !== 0, stdout: result.stdout }).toEqual({
       failed: true,
       stdout: "",
+    });
+  });
+
+  it("コミットしていない変更と git に追加していない新しいファイルも対象にし、git の index は変えない", () => {
+    const repo = join(root, "repo");
+    mkdirSync(join(repo, "src"), { recursive: true });
+    const git = (...args: string[]) =>
+      spawnSync("git", args, {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+      });
+    git("init", "-q");
+    writeFileSync(join(repo, "src", "a.ts"), "l1\nl2\nl3\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    writeFileSync(join(repo, "src", "a.ts"), "l1\nx2\nl3\n");
+    writeFileSync(join(repo, "src", "b.ts"), "b1\n");
+    const vpOnly = join(root, "vp-only");
+    mkdirSync(vpOnly);
+    writeFileSync(join(vpOnly, "vp"), '#!/bin/sh\necho "vp $*"\n');
+    chmodSync(join(vpOnly, "vp"), 0o755);
+
+    const result = spawnSync("sh", [script, "HEAD"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${vpOnly}:${process.env.PATH}`,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      },
+    });
+
+    expect({
+      status: result.status,
+      stdout: result.stdout,
+      index: git("status", "--porcelain").stdout,
+    }).toEqual({
+      status: 0,
+      stdout:
+        "変異テストの対象: src/a.ts:2-2,src/b.ts:1-1\nvp run mutation --mutate src/a.ts:2-2,src/b.ts:1-1\n",
+      index: " M src/a.ts\n?? src/b.ts\n",
     });
   });
 });
