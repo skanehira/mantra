@@ -2,6 +2,7 @@ import type {
   BackgroundWait,
   BackgroundWaitKind,
 } from "../../../../shared/activity/background-wait";
+import type { Agent } from "../../../../shared/agent";
 import type { BackgroundTaskCounted, StoredEvent } from "../../../../shared/events";
 import type { BackgroundTaskEntry } from "./agent-port";
 
@@ -9,8 +10,12 @@ export const finishedTasksWaitMs = 60_000;
 export const unresponsiveSubagentMs = 15 * 60_000;
 export const unresponsiveCommandMs = 30 * 60_000;
 export const waitActivityStepMs = 60_000;
-export const backgroundTasksStoppedNote =
-  "裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。";
+const tasksStopped =
+  "バックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。";
+const backgroundTasksStoppedNotes: Record<Agent, string> = {
+  claude: `${tasksStopped}止まったサブエージェントは、SendMessage で同じサブエージェントに続きを頼むと、止まる前の文脈のまま続きから動きます。ほかのタスクは、必要なら起動し直してください。`,
+  codex: `${tasksStopped}必要なら起動し直してください。`,
+};
 
 type HeldTask = {
   taskId: string;
@@ -396,9 +401,13 @@ export function hasHeldTasks(state: BackgroundTasks): boolean {
   return state.held.length > 0;
 }
 
-export function withBackgroundTasksNote(text: string, events: readonly StoredEvent[]): string {
+export function withBackgroundTasksNote(
+  text: string,
+  events: readonly StoredEvent[],
+  agent: Agent,
+): string {
   const stopped = events.findLast((event) => event.type === "stopped");
   return stopped?.type === "stopped" && stopped.payload.background_tasks
-    ? `${text}\n${backgroundTasksStoppedNote}`
+    ? `${text}\n${backgroundTasksStoppedNotes[agent]}`
     : text;
 }
