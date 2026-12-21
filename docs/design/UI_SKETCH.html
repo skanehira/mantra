@@ -1500,7 +1500,7 @@ const fileBody = (f) => (/\.md$/.test(f || "") ? ["# 在庫", "", "## 引き当�
   : ["import { db } from \"../db\";", "", "export async function confirmOrder(id: string) {", "  return db.transaction(async (tx) => {", "    await reserve(tx, id);", "    await tx.order.update(id, { status: \"confirmed\" });", "  });", "}"]).map((t) => ({ k: "code", t }));
 /* 会話の横のファイル (files.md「会話の横に開く」)。作業ディレクトリの外のメモを gf で開いた例 */
 const SIDE_FILE = { path: "~/memo/2026-12-11-suite-security.markdown", size: "1.2 KB", lines: ["# suite のセキュリティ定例 (12/11)", "", "## 決めること", "", "- SSO の必須化をいつからにするか (15 分)", "- 脆弱性の通知の窓口を 1 本にするか (10 分)", "- 年次の侵入テストの業者を選ぶ (10 分)", "", "## 参考", "", "- 先月の監査の指摘は 4 件、すべて対応済み", "- 鍵のローテーションの手順書を更新した"].map((t) => ({ k: "text", t })) };
-/* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。カーソルの行も整えたまま出し、カーソルは見えている文字にだけ止める。記号は選択がかかる行でだけ出す (files.md「記号を出す行」) */
+/* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。カーソルの行も整えたまま出し、カーソルは見えている文字にだけ止める。記号は選択がかかる行でだけ出し、Normal モードのカーソルの下のリンクだけは原文で出す (files.md「記号を出す行」「カーソルの下のリンク」) */
 function SideMarkdown({ lines, cur, onFocus }) {
   return (
     <div tabIndex={-1} onMouseDown={onFocus} className="flex-1 min-h-0 overflow-auto bg-surface py-2 pl-6 pr-4 text-[15px] leading-[24px] outline-none">
@@ -6508,6 +6508,9 @@ const SKETCH_VIEWS = {
   "pc-conv--link-read": { width: 720, link: { active: false } },
   "pc-conv--link-cursor": { width: 720, link: { active: true } },
   "pc-conv--link-select": { width: 720, link: { select: true } },
+  "pc-conv--marker-cursor": { width: 720, link: { marker: "new" } },
+  "pc-conv--marker-cursor-bullet": { width: 720, link: { marker: "bullet" } },
+  "pc-conv--link-cursor-table": { width: 720, link: { table: true } },
   "phone-chat--link": { width: 390, link: { mobile: true } },
   "phone-file--link": { width: 390, link: { mobile: true, file: true } },
   "th--view": { width: 420, threadUi: { v: "view" } },
@@ -6757,9 +6760,10 @@ function syncScreen() {
   history.replaceState(null, "", shownId === "custom" ? location.pathname + location.search : "#screen=" + shownId);
   document.querySelector("[data-sketch-screen]")?.setAttribute("data-sketch-screen", shownId);
 }
-/* 本文の Web リンク。PC で「操作ガイド」の「ガ」にカーソルを置いた例では go も試せる。カーソルの行もリンク名だけを出す。
+/* 本文の Web リンク。PC で「操作ガイド」の「ガ」にカーソルを置いた例では go も試せる。カーソルの下のリンクだけを原文で出す。
+   marker はリストの印の上のカーソル、table は表のセルの中で原文にしたリンクの折り返しの見本 (files.md「隠した記号とカーソル」「カーソルの下のリンク」)。
    v で選ぶと、選択がかかる行だけ記号と URL を出す (files.md「記号を出す行」) */
-function LinkSample({ active, select, mobile, file }) {
+function LinkSample({ active, select, mobile, file, marker, table }) {
   const guide = "https://example.com/guide";
   const cancelled = useRef(false);
   const pressedAt = useRef(0);
@@ -6795,6 +6799,51 @@ function LinkSample({ active, select, mobile, file }) {
       }}>{label}</span>
   );
   const named = (href, label) => select || file ? <>[{link(href, label)}]({link(href)})</> : link(href, label);
+  const cur = (t) => <span className="bg-accent text-surface rounded-[2px]">{t}</span>;
+  const rawGuide = <span data-sketch-change="link:カーソルのリンクだけ原文">[{link(guide, <>操作{cur("ガ")}イド</>)}]({link(guide)})</span>;
+  const code = (t) => <code className="font-mono text-[0.85em] bg-raised border border-line rounded px-1">{t}</code>;
+  const item = (n, body, on, kind) => {
+    const label = kind === "bullet" ? "•" : n + ".";
+    return (
+      <div className={"pl-[2em] -indent-[2em] py-[1px] " + (on ? "bg-raised" : "")}>
+        <span className="inline-block w-[2em] pr-[0.35em] text-right indent-0">{on ? <span data-sketch-change="marker:印の上のカーソル">{cur(label)}</span> : label}</span>{body}
+      </div>
+    );
+  };
+  if (marker) {
+    const kind = marker === "bullet" ? "bullet" : "number";
+    return (
+      <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
+        <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
+          <div className="text-muted font-bold text-[13px]">AI</div>
+          <div className="text-[1.25em] font-bold border-b border-line mb-2">根本原因</div>
+          {item(1, <>直接の原因は、{code("src/runner/module.ts")} が終了の知らせを待たないことです。</>, false, kind)}
+          {item(2, <>AI への指示文 ({code("src/runner/prompt.ts")}) は、作業を終えたときに {code("done")} を禁じる条件があります。</>, true, kind)}
+          {item(3, <>指示文は provider によらず同じ文を使っています。</>, false, kind)}
+        </div>
+      </main>
+    );
+  }
+  if (table) {
+    const th = "border border-line px-[13px] py-[6px] text-center font-bold";
+    const td = "border border-line px-[13px] py-[6px] align-middle";
+    return (
+      <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
+        <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
+          <div className="text-muted font-bold text-[13px]">AI</div>
+          <p>手順の参照先です。</p>
+          <table className="border-collapse table-fixed">
+            <colgroup><col style={{ width: "7em" }} /><col style={{ width: "8em" }} /></colgroup>
+            <thead><tr><th className={th}>手順</th><th className={th}>参照</th></tr></thead>
+            <tbody>
+              <tr className="bg-raised"><td className={td}>予約の変更</td><td className={td + " break-all"}>{rawGuide}</td></tr>
+              <tr><td className={td}>予約の取消</td><td className={td}>{link("https://example.com/faq", "よくある質問")}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </main>
+    );
+  }
   if (file) return (
     <main data-sketch-screen={shownId} className="bg-surface overflow-x-auto font-mono text-[13px] leading-6 py-3">
       <div className="w-max min-w-full whitespace-pre" data-sketch-change="link:原文のリンク">
@@ -6829,7 +6878,7 @@ function LinkSample({ active, select, mobile, file }) {
           </p>
         ) : (
           <p className={active ? "bg-raised" : ""} data-sketch-change="link:リンク名と URL">
-            {named(guide, active ? <>操作<span className="bg-accent text-surface rounded-[2px]">ガ</span>イド</> : "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください。
+            {active ? rawGuide : named(guide, "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください。
           </p>
         )}
         <p>確認用のページは {link("https://example.com/demo")} です。</p>
