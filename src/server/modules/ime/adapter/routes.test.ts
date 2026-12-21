@@ -2,9 +2,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createApp } from "../../../app";
 import { dictionaryCandidates } from "./dictionary";
+import { createLearningStore, type LearningStore } from "./learning-store";
 
 const record1 = "last-record1_default.utf8";
 const record2 = "last-record2_default.utf8";
@@ -20,19 +22,26 @@ describe("日本語入力の API", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
-  function fixture(configured: string | null = null) {
+  function fixture(configured: string | null = null, learning?: LearningStore) {
     const home = mkdtempSync(join(tmpdir(), "mantra-ime-"));
     homes.push(home);
+    const sqlite = new Database(":memory:");
+    sqlite.exec(
+      "CREATE TABLE ime_learning (name TEXT PRIMARY KEY NOT NULL, content BLOB NOT NULL)",
+    );
     const candidates = [join(home, "first", "anthy.dic"), join(home, "second", "anthy.dic")];
     const app = createApp({
       build: "test",
-      ime: { dictionary: { configured, candidates }, learningDir: join(home, "data", "ime") },
+      ime: {
+        dictionary: { configured, candidates },
+        learning: learning ?? createLearningStore(sqlite),
+      },
     });
     const place = (path: string, bytes: string) => {
       mkdirSync(join(path, ".."), { recursive: true });
       writeFileSync(path, bytes);
     };
-    return { home, app, candidates, place };
+    return { home, app, candidates, place, sqlite };
   }
   const putLearning = (app: ReturnType<typeof fixture>["app"], body: unknown) =>
     app.request("/api/ime/learning", {
@@ -64,13 +73,16 @@ describe("日本語入力の API", () => {
     });
 
     it("MANTRA_ANTHY_DIC のファイルを、候補より先に返す", async () => {
-      const { home, app, candidates, place } = fixture();
+      const { home, app, candidates, place, sqlite } = fixture();
       const configured = join(home, "configured.dic");
       place(configured, "configured-dictionary");
       place(candidates[0], "first-dictionary");
       const configuredApp = createApp({
         build: "test",
-        ime: { dictionary: { configured, candidates }, learningDir: join(home, "ime") },
+        ime: {
+          dictionary: { configured, candidates },
+          learning: createLearningStore(sqlite),
+        },
       });
       expect(await (await configuredApp.request("/api/ime/dictionary")).text()).toBe(
         "configured-dictionary",
@@ -79,13 +91,13 @@ describe("日本語入力の API", () => {
     });
 
     it("MANTRA_ANTHY_DIC のファイルが無ければ、候補を探さずに辞書が無いと返す", async () => {
-      const { home, candidates, place } = fixture();
+      const { home, candidates, place, sqlite } = fixture();
       place(candidates[0], "first-dictionary");
       const app = createApp({
         build: "test",
         ime: {
           dictionary: { configured: join(home, "missing.dic"), candidates },
-          learningDir: join(home, "ime"),
+          learning: createLearningStore(sqlite),
         },
       });
       const response = await app.request("/api/ime/dictionary");
@@ -205,12 +217,22 @@ describe("日本語入力の API", () => {
     });
 
     it("保存に失敗した後も、次の保存を受け付ける", async () => {
-      const { home, app } = fixture();
+      const probe = fixture();
+      const real = createLearningStore(probe.sqlite);
+      let fail = true;
+      const learning: LearningStore = {
+        read: () => real.read(),
+        write: async (files) => {
+          if (fail) {
+            fail = false;
+            throw new Error("保存できませんでした");
+          }
+          await real.write(files);
+        },
+      };
+      const { app } = fixture(null, learning);
       const files = [{ name: record2, content: Buffer.from("x").toString("base64") }];
-      mkdirSync(join(home, "data"), { recursive: true });
-      writeFileSync(join(home, "data", "ime"), "");
       expect((await putLearning(app, { files })).status).toBe(500);
-      rmSync(join(home, "data", "ime"));
       expect((await putLearning(app, { files })).status).toBe(204);
       expect(await (await app.request("/api/ime/learning")).json()).toEqual({ files });
     });
@@ -249,9 +271,13 @@ describe("日本語入力の API", () => {
       expect((await putLearning(app, body)).status).toBe(status);
     });
 
-    it("学習のファイルを読めなければ 500 を返す", async () => {
-      const { home, app } = fixture();
-      mkdirSync(join(home, "data", "ime", record2), { recursive: true });
+    it("学習を読み込めなければ 500 を返す", async () => {
+      const { app } = fixture(null, {
+        read: async () => {
+          throw new Error("読み込めませんでした");
+        },
+        write: async () => {},
+      });
       const response = await app.request("/api/ime/learning");
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({
@@ -259,10 +285,13 @@ describe("日本語入力の API", () => {
       });
     });
 
-    it("学習のファイルを書けなければ 500 を返す", async () => {
-      const { home, app } = fixture();
-      mkdirSync(join(home, "data"), { recursive: true });
-      writeFileSync(join(home, "data", "ime"), "");
+    it("学習を書けなければ 500 を返す", async () => {
+      const { app } = fixture(null, {
+        read: async () => [],
+        write: async () => {
+          throw new Error("保存できませんでした");
+        },
+      });
       const response = await putLearning(app, {
         files: [{ name: record2, content: Buffer.from("x").toString("base64") }],
       });

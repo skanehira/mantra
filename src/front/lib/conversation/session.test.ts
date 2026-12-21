@@ -64,6 +64,7 @@ function fixture(
         hasMore: false,
       };
     },
+    toolResultContent: async () => ({ content: "" }),
     projects: async () => [],
     start: async () => ({ conversation: data.conversation }),
     models: async () => ({ models: [], apiProviders: [] }),
@@ -6033,5 +6034,85 @@ describe("設計と実装の会話のリンクの行", () => {
     expect(f.lines().findIndex((line) => line.id?.startsWith("related:"))).toBeGreaterThan(
       f.lines().findIndex((line) => line.text === "依頼しました"),
     );
+  });
+});
+
+describe("本文を送らないツールの結果", () => {
+  const setup = () => {
+    const f = fixture();
+    f.events.splice(
+      0,
+      f.events.length,
+      {
+        seq: 1,
+        createdAt: 1,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "u",
+          name: "Bash",
+          input: { command: "echo" },
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 2,
+        createdAt: 2,
+        type: "tool_result",
+        payload: { tool_use_id: "u", is_error: false, lines: 2, truncated: false, bytes: 16 },
+      },
+    );
+    f.data.conversation.lastSeq = 2;
+    return f;
+  };
+
+  it("行数だけで畳み、開くと本文を取得して表示する", async () => {
+    const f = setup();
+    const calls: number[] = [];
+    let release: ((value: { content: string }) => void) | undefined;
+    f.api.toolResultContent = (_id, seq) => {
+      calls.push(seq);
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    };
+    await f.session.load();
+    await openGroups(f);
+    const summary = f.lines().find((line) => line.id === "result:2");
+    expect(summary?.text).toContain("2 行");
+    const opening = summary!.open!();
+    await Promise.resolve();
+    expect(calls).toEqual([2]);
+    expect(f.shown().some((line) => line.includes("一行目"))).toBe(false);
+    release!({ content: "一行目\n\n三行目" });
+    await opening;
+    expect(f.shown().some((line) => line.includes("一行目"))).toBe(true);
+    expect(f.shown().some((line) => line.includes("三行目"))).toBe(true);
+  });
+
+  it("本文を取得できないときは開かずに失敗を返す", async () => {
+    const f = setup();
+    f.api.toolResultContent = async () => {
+      throw new ConversationApiError(500, "internal", "結果を読み込めませんでした。");
+    };
+    await f.session.load();
+    await openGroups(f);
+    const summary = f.lines().find((line) => line.id === "result:2");
+    await expect(summary!.open!()).rejects.toThrow("結果を読み込めませんでした。");
+    expect(f.shown().some((line) => line.includes("一行目"))).toBe(false);
+  });
+
+  it("本文の行へ移るときは本文を取得してから結果を開く", async () => {
+    const f = setup();
+    const calls: number[] = [];
+    f.api.toolResultContent = async (_id, seq) => {
+      calls.push(seq);
+      return { content: "一行目\n\n三行目" };
+    };
+    await f.session.load();
+    const target = f.session.openRecord(2, 0);
+    expect(target).toBeInstanceOf(Promise);
+    await expect(target).resolves.toEqual({ seq: 2, seqLine: 0 });
+    expect(calls).toEqual([2]);
+    expect(f.shown().some((line) => line.includes("一行目"))).toBe(true);
   });
 });

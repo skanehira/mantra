@@ -341,7 +341,7 @@ export function createStockWorkspace({
       if (
         value.id === scope.id &&
         !value.view &&
-        controller.placeRecord("main", quote.start.seq, quote.start.line, quote.start.col)
+        (await controller.placeRecord("main", quote.start.seq, quote.start.line, quote.start.col))
       ) {
         controller.focus("main");
         if (!show) return;

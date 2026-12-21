@@ -1886,7 +1886,7 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "tool_result") {
-      const events = toolResultEvents(output, (image) =>
+      const events = await toolResultEvents(output, (image) =>
         this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image),
       );
       const matched = this.subagentStartsForTool(execution, output.toolUseId);
@@ -2105,12 +2105,15 @@ export class ConversationRuntime {
     if (tokens !== outputTokenTotal(previous))
       this.signal({ type: "outputTokens", conversationId: id, tokens });
   }
-  private writeToolImage(id: string, image: { mediaType: string; data: Buffer }): string | null {
+  private async writeToolImage(
+    id: string,
+    image: { mediaType: string; data: Buffer },
+  ): Promise<{ id: string; mediaType: string } | null> {
     const writer = this.options.toolImages;
     if (!writer) return null;
     const imageId = this.options.id();
-    const written = writer.write(id, imageId, image.mediaType, image.data);
-    if (written.isOk()) return imageId;
+    const written = await writer.write(id, imageId, image.mediaType, image.data);
+    if (written.isOk()) return { id: imageId, mediaType: written.value.mediaType };
     this.log(id, "ツールの結果の画像を保存できませんでした。", written.error.message);
     return null;
   }

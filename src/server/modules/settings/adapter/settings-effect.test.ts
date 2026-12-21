@@ -65,7 +65,6 @@ beforeEach(() => {
     }),
     conversations: createConversationDependencies({
       sqlite: flow.opened.sqlite,
-      home: cwd,
       runner: flow.link,
       now: Date.now,
       id: () => crypto.randomUUID(),

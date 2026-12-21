@@ -2,7 +2,7 @@ import { seedTimelineImport } from "../../../../shared/progress/test-helpers";
 import { afterEach, expect, it } from "vite-plus/test";
 import { ok } from "neverthrow";
 import { join } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -63,14 +63,21 @@ async function fixture(holdWithoutResponse = false) {
   const id = (
     await runner.runtime.start({ projectId: "p", kind: "chat", title: "会話", cwd: home })
   )._unsafeUnwrap().conversationId;
-  mkdirSync(join(home, "images", id), { recursive: true });
-  writeFileSync(
-    join(home, "images", id, "existing-image.png"),
-    Buffer.from(
+  {
+    const bytes = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
       "base64",
-    ),
-  );
+    );
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    database.sqlite
+      .prepare("INSERT INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)")
+      .run(hash, "image/png", bytes.length, bytes);
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(id, "existing-image", hash, 1000);
+  }
   const post = (input: unknown, address = "127.0.0.1") =>
     server.request(
       `/api/conversations/${id}/messages`,

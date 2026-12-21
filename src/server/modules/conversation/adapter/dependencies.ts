@@ -1,38 +1,20 @@
-import {
-  constants,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  closeSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-  realpathSync,
-} from "node:fs";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { WORKSPACE_SWITCH_RECEIPT_TTL_MS } from "../../../../shared/ipc";
 import { err, ok } from "neverthrow";
 import type Database from "better-sqlite3";
 import type { RunnerLink } from "../../../runner-link";
 import { missingImage, type ConversationDependencies } from "../domain/ports";
+import { readImageBlob, saveImage } from "../../../../shared/images/store";
 import { createConversationRepository } from "./repository";
-const imageTypes = new Map([
-  ["png", "image/png"],
-  ["jpg", "image/jpeg"],
-  ["gif", "image/gif"],
-  ["webp", "image/webp"],
-]);
 export function createConversationDependencies(options: {
   sqlite: Database.Database;
-  home: string;
   runner: Pick<RunnerLink, "call">;
   id: () => string;
   now: () => number;
   changed: ConversationDependencies["changed"];
   reopened: ConversationDependencies["reopened"];
 }): ConversationDependencies {
-  const home = realpathSync(options.home);
+  const database = options.sqlite;
   return {
     repository: createConversationRepository(options.sqlite),
     runner: options.runner,
@@ -45,33 +27,27 @@ export function createConversationDependencies(options: {
     changed: options.changed,
     reopened: options.reopened,
     images: {
-      save: (conversationId, imageId, mediaType, data) => {
+      save: async (conversationId, imageId, mediaType, data) => {
         try {
-          const directory = join(home, "images", conversationId);
-          mkdirSync(directory, { recursive: true });
-          if (realpathSync(directory) !== directory)
+          const saved = await saveImage(
+            database,
+            conversationId,
+            imageId,
+            mediaType,
+            data,
+            options.now(),
+          );
+          return ok(saved);
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            String((error as { code?: unknown }).code).startsWith("SQLITE_CONSTRAINT")
+          )
             return err({
               code: "invalid_input",
               message: "画像を保存できません。貼り直してください。",
             });
-          const extension = {
-            "image/png": "png",
-            "image/jpeg": "jpg",
-            "image/gif": "gif",
-            "image/webp": "webp",
-          }[mediaType];
-          const fd = openSync(
-            join(directory, `${imageId}.${extension}`),
-            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-            0o600,
-          );
-          try {
-            writeFileSync(fd, data);
-          } finally {
-            closeSync(fd);
-          }
-          return ok(undefined);
-        } catch {
           return err({
             code: "internal",
             message: "画像を保存できませんでした。もう一度貼り付けてください。",
@@ -80,33 +56,10 @@ export function createConversationDependencies(options: {
       },
       read: (conversationId, imageId) => {
         try {
-          const directory = join(home, "images", conversationId);
-          if (realpathSync(directory) !== directory) return err(missingImage);
-          const prefix = `${imageId}.`;
-          const name = readdirSync(directory)
-            .sort()
-            .find((file) => file.startsWith(prefix) && imageTypes.has(file.slice(prefix.length)));
-          if (!name) return err(missingImage);
-          const descriptor = openSync(
-            join(directory, name),
-            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-          );
-          try {
-            if (!fstatSync(descriptor).isFile()) return err(missingImage);
-            return ok({
-              mediaType: imageTypes.get(name.slice(prefix.length))!,
-              data: readFileSync(descriptor),
-            });
-          } finally {
-            closeSync(descriptor);
-          }
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            "code" in error &&
-            ["ENOENT", "ENOTDIR", "ELOOP"].includes(String(error.code))
-          )
-            return err(missingImage);
+          const image = readImageBlob(database, conversationId, imageId);
+          if (!image) return err(missingImage);
+          return ok({ mediaType: image.mediaType, data: new Uint8Array(image.data) });
+        } catch {
           return err({
             code: "internal",
             message: "画像を読み取れませんでした。もう一度操作してください。",

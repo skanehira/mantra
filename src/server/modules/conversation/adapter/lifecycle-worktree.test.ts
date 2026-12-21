@@ -76,7 +76,6 @@ async function fixture() {
     build: "test",
     conversations: createConversationDependencies({
       sqlite: serverDb.sqlite,
-      home,
       runner: link,
       id: () => "image",
       now: () => closedAt,
@@ -86,7 +85,6 @@ async function fixture() {
     worktrees,
     lifecycle: createLifecycleDependencies({
       database: () => serverDb,
-      home,
       now: () => closedAt,
       runner: {
         forward: async (method, path, input) => {

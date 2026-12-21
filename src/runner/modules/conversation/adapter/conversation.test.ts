@@ -1,6 +1,6 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createImageFiles } from "./image-files";
+import { createImageStore } from "./image-store";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createTempHome,
@@ -66,7 +66,7 @@ function fixture(script: AgentScript) {
     const created = new ConversationRuntime({
       store,
       agent,
-      images: createImageFiles(home),
+      images: createImageStore(database.sqlite),
       clock,
       id: ids,
       uuid: uuids,
@@ -88,14 +88,20 @@ function fixture(script: AgentScript) {
   const start = (kind: "chat" | "thread" = "chat", message?: string) =>
     runtime.start({ projectId: "p", kind, cwd: "/tmp", title: "会話", message }).then((r) => {
       const id = r._unsafeUnwrap().conversationId;
-      mkdirSync(join(home, "images", id), { recursive: true });
-      writeFileSync(
-        join(home, "images", id, "existing-image.png"),
-        Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
-          "base64",
-        ),
+      const bytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
+        "base64",
       );
+      database.sqlite
+        .prepare(
+          "INSERT OR IGNORE INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)",
+        )
+        .run("existing-image", "image/png", bytes.length, bytes);
+      database.sqlite
+        .prepare(
+          "INSERT INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(id, "existing-image", "existing-image", 1000);
       return id;
     });
   const until = (id: string, predicate: () => boolean): Promise<void> => {

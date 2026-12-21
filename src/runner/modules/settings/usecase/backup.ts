@@ -3,7 +3,7 @@ import type { Clock } from "../../conversation/domain/clock";
 
 type BackupFiles = {
   prepare(): void;
-  newest(): { name: string; writtenAt: number } | undefined;
+  newest(): { id: string; name: string; writtenAt: number } | undefined;
   write(day: string): Promise<void>;
   keepLatest(count: number): void;
   record(at: number, error: string | null): void;
@@ -65,11 +65,13 @@ export function startBackup(
       const latest = files.newest();
       const at = clock.now();
       if (at < firstDueAt) firstTimer = firstDueAt;
-      const today = backupFileName(backupDay(new Date(at)));
+      const today = backupDay(new Date(at));
+      const todayName = backupFileName(today);
       if (
         !latest ||
         at - latest.writtenAt > dayMs ||
-        (firstDueAt <= at && (latest.name !== today || latest.writtenAt < firstDueAt))
+        (firstDueAt <= at &&
+          (todayName === undefined || latest.name !== todayName || latest.writtenAt < firstDueAt))
       )
         await take(at);
     })

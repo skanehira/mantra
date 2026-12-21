@@ -103,6 +103,12 @@ export class ResumePicker {
       this.watches.delete(listener);
     };
   };
+  toolResultContent(id: string, seq: number, signal?: AbortSignal) {
+    return this.api.toolResultContent(id, seq, signal);
+  }
+  notifyError(message: string) {
+    this.controller.notify(message, "error");
+  }
   private set(patch: Partial<View>) {
     this.state = { ...this.state, ...patch };
     this.watches.forEach((listener) => listener());

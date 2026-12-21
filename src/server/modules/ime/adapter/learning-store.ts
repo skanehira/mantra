@@ -1,52 +1,40 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import type Database from "better-sqlite3";
+import { learningFileNames, type LearningFileName } from "../../../../shared/ime/learning";
 
-export const learningFileNames = [
-  "last-record1_default.utf8",
-  "last-record2_default.utf8",
-  "private_words_default",
-] as const;
-export type LearningFileName = (typeof learningFileNames)[number];
+export { learningFileNames };
 export type LearningFile = { name: LearningFileName; content: Buffer };
+export type LearningStore = {
+  read(): Promise<LearningFile[]>;
+  write(files: readonly LearningFile[]): Promise<void>;
+};
 
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-export function createLearningStore(dir: string) {
+export function createLearningStore(sqlite: Database.Database): LearningStore {
   let queue: Promise<unknown> = Promise.resolve();
-  const exclusive = <T>(run: () => Promise<T>): Promise<T> => {
+  const exclusive = <T>(run: () => T): Promise<T> => {
     const result = queue.then(run);
     queue = result.catch(() => {});
     return result;
   };
   return {
     read: () =>
-      exclusive(async (): Promise<LearningFile[]> => {
-        const files: LearningFile[] = [];
-        for (const name of learningFileNames) {
-          try {
-            files.push({ name, content: await readFile(join(dir, name)) });
-          } catch (error) {
-            if (!isMissing(error)) throw error;
-          }
-        }
-        return files;
+      exclusive((): LearningFile[] => {
+        const rows = sqlite.prepare("SELECT name, content FROM ime_learning").all() as {
+          name: string;
+          content: Buffer;
+        }[];
+        const byName = new Map(rows.map((row) => [row.name, row.content]));
+        return learningFileNames.flatMap((name) => {
+          const content = byName.get(name);
+          return content === undefined ? [] : [{ name, content }];
+        });
       }),
-    write: (files: readonly LearningFile[]) =>
-      exclusive(async (): Promise<void> => {
-        await mkdir(dir, { recursive: true });
-        for (const name of learningFileNames) {
-          const file = files.find((candidate) => candidate.name === name);
-          const path = join(dir, name);
-          if (!file) {
-            await rm(path, { force: true });
-            continue;
-          }
-          const temporary = `${path}.tmp`;
-          await writeFile(temporary, file.content);
-          await rename(temporary, path);
-        }
+    write: (files) =>
+      exclusive((): void => {
+        sqlite.transaction(() => {
+          sqlite.prepare("DELETE FROM ime_learning").run();
+          const insert = sqlite.prepare("INSERT INTO ime_learning (name, content) VALUES (?, ?)");
+          for (const file of files) insert.run(file.name, file.content);
+        })();
       }),
   };
 }

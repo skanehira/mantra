@@ -155,7 +155,8 @@ export const eventSchema = z.discriminatedUnion("type", [
     z.object({
       tool_use_id: z.string(),
       is_error: z.boolean(),
-      content: z.string(),
+      content: z.string().optional(),
+      lines: z.number().int().nonnegative().optional(),
       truncated: z.boolean(),
       bytes: z.number(),
       images: z.array(z.object({ id: z.string(), media_type: z.string() })).optional(),
@@ -348,3 +349,26 @@ export type StoredEvent = ConversationEvent & {
   seq: number;
   createdAt: number;
 };
+
+export function toolResultLineCount(content: string): number {
+  return content
+    .replaceAll("\r\n", "\n")
+    .split("\n")
+    .filter((line) => line.trim() !== "").length;
+}
+
+export function publicToolResultPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const { content, ...rest } = payload;
+  const lines =
+    typeof content === "string"
+      ? toolResultLineCount(content)
+      : typeof rest.lines === "number"
+        ? rest.lines
+        : 0;
+  return { ...rest, lines };
+}
+
+export function publicEvent<T extends ConversationEvent>(event: T): T {
+  if (event.type !== "tool_result") return event;
+  return { ...event, payload: publicToolResultPayload(event.payload) } as T;
+}

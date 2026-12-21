@@ -288,6 +288,13 @@
       "when": 1797791955874,
       "tag": "0040_lesson_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797810698818,
+      "tag": "0041_image_and_ime_storage",
+      "breakpoints": true
     }
   ]
 }

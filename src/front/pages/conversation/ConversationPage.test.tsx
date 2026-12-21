@@ -92,6 +92,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
   return {
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
+    toolResultContent: async () => ({ content: "" }),
     projects: async () => [],
     start: async () => ({ conversation: snapshot.conversation }),
     models: async () => ({ models: [], apiProviders: [] }),
@@ -2892,8 +2893,8 @@ describe("（US-014）ツールの結果の開閉と結果の本文への移動"
       try {
         await app.open("/conversations/c1", "最後の行");
         let placed = false;
-        act(() => {
-          placed = app.controller.placeRecord("main", 3, 3, 6);
+        await act(async () => {
+          placed = await app.controller.placeRecord("main", 3, 3, 6);
         });
         expect(placed).toBe(true);
         await flush();
@@ -2904,8 +2905,8 @@ describe("（US-014）ツールの結果の開閉と結果の本文への移動"
         await app.open("/conversations/c1", "最後の行");
         expect(main().state.doc.toString()).toBe(folded);
         placed = false;
-        act(() => {
-          placed = app.controller.placeRecord("main", 3, 1, 0);
+        await act(async () => {
+          placed = await app.controller.placeRecord("main", 3, 1, 0);
         });
         expect(placed).toBe(true);
         await flush();
@@ -4539,7 +4540,7 @@ it("途中で届いた差分を前のプレフィックスでは開かず、押�
     }),
   );
   act(() => {
-    session.openRecord(1);
+    void session.openRecord(1);
   });
   const expanded = () => session.bodyLines().some((line) => line.text === "26 +line26");
   await press("F6");

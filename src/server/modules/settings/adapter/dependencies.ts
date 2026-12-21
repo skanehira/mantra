@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { err, ok } from "neverthrow";
@@ -20,7 +20,7 @@ import { keymapRevision } from "./keymap-revision";
 
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { resolveDefaultAgent } from "../../../../shared/agent";
-import { backupFileId } from "../../../../shared/settings/backup-paths";
+import { backupFileId, isCompressedBackup } from "../../../../shared/settings/backup-paths";
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
 
@@ -94,7 +94,15 @@ export function createSettingsDependencies(
         )
         .get()?.total ?? 0,
     listBackups: () => listBackups(join(directories.data, "backups")),
-    readVapidPublicKey: () => readVapidPublicKey(join(directories.data, "vapid.json")),
+    readVapidPublicKey: async () => {
+      const row = database()
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, "vapid_key"))
+        .get();
+      if (!row) return null;
+      return publicKeySchema.parse(row.value).publicKey;
+    },
     putKeymap: (input, revision) =>
       database().transaction(
         (db) => {
@@ -247,30 +255,31 @@ export function createSettingsDependencies(
 
 async function listBackups(directory: string): Promise<BackupItem[]> {
   const files = (await optionalFile(() => readdir(directory, { withFileTypes: true }))) ?? [];
+  const byId = new Map<string, string>();
+  for (const file of files) {
+    if (!file.isFile()) continue;
+    const backup = backupFileId(file.name);
+    if (!backup) continue;
+    const key = `${backup.kind}:${backup.id}`;
+    const current = byId.get(key);
+    if (!current || isCompressedBackup(file.name)) byId.set(key, file.name);
+  }
   const items = await Promise.all(
-    files
-      .filter((file) => file.isFile())
-      .map(async ({ name }) => {
-        const backup = backupFileId(name);
-        if (!backup) return null;
-        const file = await optionalFile(() => lstat(join(directory, name)));
-        if (!file?.isFile()) return null;
-        return {
-          ...backup,
-          createdAt: Math.trunc(file.mtimeMs),
-          sizeBytes: file.size,
-        } satisfies BackupItem;
-      }),
+    [...byId.values()].map(async (name) => {
+      const backup = backupFileId(name);
+      if (!backup) return null;
+      const file = await optionalFile(() => lstat(join(directory, name)));
+      if (!file?.isFile()) return null;
+      return {
+        ...backup,
+        createdAt: Math.trunc(file.mtimeMs),
+        sizeBytes: file.size,
+      } satisfies BackupItem;
+    }),
   );
   return items
     .filter((item) => item !== null)
     .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-}
-
-async function readVapidPublicKey(path: string): Promise<string | null> {
-  const raw = await optionalFile(() => readFile(path, "utf8"));
-  if (raw === null) return null;
-  return publicKeySchema.parse(JSON.parse(raw)).publicKey;
 }
 
 async function optionalFile<T>(read: () => Promise<T>): Promise<T | null> {

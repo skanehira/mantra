@@ -57,7 +57,6 @@ function queueOf(rows: QueueRow[]) {
       );
   return createConversationDependencies({
     sqlite: database.sqlite,
-    home,
     runner: { call: () => Promise.reject(new Error("ランナーは呼ばない")) },
     id: () => "id",
     now: () => 2_000,

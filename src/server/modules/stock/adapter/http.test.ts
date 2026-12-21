@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { AsyncQueue } from "../../../../shared/async-queue";
@@ -205,7 +206,6 @@ describe("ストックとスレッド API", () => {
       hub.notice({ kind: "conversation_parts", conversation_id: id, parts });
     const conversations = createConversationDependencies({
       sqlite: database.sqlite,
-      home,
       runner: link,
       id: () => "unused",
       now: () => 1234,
@@ -3143,9 +3143,17 @@ describe("ストックとスレッド API", () => {
       "base64",
     );
     const save = (imageId: string) => {
-      const directory = join(home, "images", "c");
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(join(directory, `${imageId}.png`), png);
+      const hash = createHash("sha256").update(png).digest("hex");
+      database.sqlite
+        .prepare(
+          "INSERT OR IGNORE INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)",
+        )
+        .run(hash, "image/png", png.length, png);
+      database.sqlite
+        .prepare(
+          "INSERT OR REPLACE INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES ('c', ?, ?, ?)",
+        )
+        .run(imageId, hash, 1000);
     };
     const addWithImages = async (
       kind: "instruction" | "question",
@@ -3359,7 +3367,9 @@ describe("ストックとスレッド API", () => {
       await vi.waitFor(() => expect(runner.runtime.store.get("c")?.runState).toBe("working"));
       await addWithImages("instruction", "1 件目", [first, second]);
       expect((await sendStock({ kinds: "instructions" })).status).toBe(200);
-      rmSync(join(home, "images", "c", `${second}.png`));
+      database.sqlite
+        .prepare("DELETE FROM conversation_images WHERE conversation_id='c' AND image_id=?")
+        .run(second);
       parentOutput!.push(turnEnd("success"));
       await vi.waitFor(() => expect(sent).toHaveLength(2));
       expect(sent.at(-1)).toMatchObject({ images: 1 });

@@ -57,6 +57,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   removeQueue(id: string, itemId: string): QueueItem | null;
   returnStock(id: string): void;
   events(id: string, after?: number, limit?: number): StoredEvent[];
+  toolResultContent(id: string, seq: number): string | null;
   latestPermissionRequest(
     id: string,
   ): Pick<Extract<StoredEvent, { type: "permission_request" }>, "seq" | "payload"> | null;
@@ -83,7 +84,7 @@ export type ImageStorage = {
     imageId: string,
     mediaType: string,
     data: Uint8Array,
-  ): Result<void, ConversationError>;
+  ): Promise<Result<{ mediaType: string; bytes: number }, ConversationError>>;
   read(
     conversationId: string,
     imageId: string,

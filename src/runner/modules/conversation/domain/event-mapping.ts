@@ -74,18 +74,21 @@ export function subagentEvent(
 }
 const toolImageBytes = 5 * 1024 * 1024;
 const toolImagesPerResult = 20;
-export function toolResultEvents(
+export async function toolResultEvents(
   output: ToolResultOutput,
-  save: (image: ToolResultOutput["images"][number]) => string | null,
-): ConversationEvent[] {
+  save: (
+    image: ToolResultOutput["images"][number],
+  ) => Promise<{ id: string; mediaType: string } | null> | { id: string; mediaType: string } | null,
+): Promise<ConversationEvent[]> {
   const images: { id: string; media_type: string }[] = [];
   let omitted = output.omittedImages;
-  output.images.forEach((image, index) => {
-    const id =
-      index < toolImagesPerResult && image.data.length <= toolImageBytes ? save(image) : null;
-    if (id === null) omitted++;
-    else images.push({ id, media_type: image.mediaType });
-  });
+  for (let index = 0; index < output.images.length; index++) {
+    const image = output.images[index]!;
+    const saved =
+      index < toolImagesPerResult && image.data.length <= toolImageBytes ? await save(image) : null;
+    if (saved === null) omitted++;
+    else images.push({ id: saved.id, media_type: saved.mediaType });
+  }
   return outputEvents(output).map((event) =>
     event.type === "tool_result"
       ? {

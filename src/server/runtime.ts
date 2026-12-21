@@ -24,6 +24,7 @@ import { startDatabase, type StartupError, type StartupOptions } from "../shared
 import { resolveDirectories } from "../shared/env";
 import { dictionaryCandidates } from "./modules/ime/adapter/dictionary";
 import type { ImeDependencies } from "./modules/ime/adapter/routes";
+import { createLearningStore } from "./modules/ime/adapter/learning-store";
 import { createPtySessions, type PtySessions } from "./modules/workspace/adapter/pty-session";
 import {
   createWorktreeDependencies,
@@ -267,7 +268,7 @@ export function getDatabase(): OpenedDatabase {
 export function getImeDependencies(anthyDictionary: string | null): ImeDependencies {
   return {
     dictionary: { configured: anthyDictionary, candidates: dictionaryCandidates(homedir()) },
-    learningDir: join(getDatabase().directories.data, "ime"),
+    learning: createLearningStore(getDatabase().sqlite),
   };
 }
 
@@ -294,7 +295,6 @@ export function getWsHub(): WsHub {
 export function getConversationDependencies(): ConversationDependencies {
   return (conversationDependencies ??= createConversationDependencies({
     sqlite: getDatabase().sqlite,
-    home: getDatabase().directories.data,
     runner: {
       call: async (...args: Parameters<RunnerLink["call"]>) => {
         const response = await getRunnerLink().forward(...args);
@@ -317,7 +317,6 @@ let lifecycleDependencies: LifecycleDependencies | undefined;
 export function getLifecycleDependencies(): LifecycleDependencies {
   lifecycleDependencies ??= createLifecycleDependencies({
     database: getDatabase,
-    home: getDatabase().directories.data,
     runner: getRunnerLink(),
     worktrees: createWorktreeDependencies(getDatabase, {
       ...(worktreeGit && { git: worktreeGit }),

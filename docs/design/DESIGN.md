@@ -91,6 +91,7 @@ flowchart LR
 | サーバー | Node.js、Hono (`@hono/node-server`) | テンプレートの Hono を Node.js で動かす。Mac Studio で動かすため Cloudflare には依存しない |
 | AI の実行 | Claude Agent SDK (TypeScript) と、Codex CLI の `codex app-server` (`@openai/codex` 0.177.1 に固定して入れる) | Agent SDK では、会話、skills、選択式の質問、再開、停止、分岐がすべて成立した (PoC `agent-sdk-conversation`、`agent-sdk-resume`、`agent-sdk-interrupt`、`agent-sdk-thread`)。app-server では、同じ機能に加えて、アプリのツールと発言の手前からの作り直しが成立した (PoC `codex-app-server`) |
 | データ | SQLite (`better-sqlite3`)、Drizzle ORM | 1 台で動かすので別のデータベースのサーバーが要らない。Drizzle ORM の安定版には Node.js 組み込みの SQLite のドライバが無い (PoC `vite-plus-node-stack`) |
+| 画像の変換 | `sharp` | PNG を可逆 WebP に変換してデータベースに保存する。変換できない PNG は元のまま保存する |
 | 画面との通信 | REST の API と WebSocket (`ws`) | 操作は API、AI の出力と状態の変化の配信は WebSocket に分ける |
 | 検証と型 | Zod、neverthrow、ulid | テンプレートと同じ |
 | テスト | Vitest (`vp test`)、Testing Library、Playwright、fast-check (`@fast-check/vitest`)、Stryker | 画面 (jsdom) とサーバー (本物の SQLite) を 1 つの設定で流せた (PoC `vite-plus-node-stack`)。fast-check と Stryker は、Vitest と Vite+ の設定を変えずに、project を分けても動く |
@@ -217,11 +218,14 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
 | `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
 | `stock_items` | `id`、`conversation_id`、`kind`、`text`、`images`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled`。`images` は件に添えた画像の識別子 (1 件 20 枚まで、BR-147) (`features/stock-thread.md`「画像の持ち方」) |
+| `image_blobs` | `hash`、`media_type`、`bytes`、`data` | 画像の実体。`hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる。`bytes` は `data` のバイト数 |
+| `conversation_images` | `conversation_id`、`image_id`、`blob_hash`、`created_at` | 会話ごとの画像の識別子と実体の対応。`(conversation_id, image_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`blob_hash` は `image_blobs.hash` を参照し、索引を付ける |
+| `ime_learning` | `name`、`content` | 入力欄の日本語入力の学習。`name` は学習の名前、`content` はその中身 (BLOB) で、中身が空の学習も行を持つ |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章) |
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
-| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率など |
+| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON) など |
 | `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
@@ -237,9 +241,14 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
+- 会話のイベントの `tool_result` は、データベースの `payload` に本文を `content` として保存する。HTTP の `GET /api/conversations/:id/events` と `/ws` の配信では `content` を除き、改行コードをそろえたあと空白だけではない行の数を `lines` に入れて返す。本文は `GET /api/conversations/:id/events/:seq/content` で読む
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
-- 会話の画像 (貼り付けた画像とツールの結果の画像) はデータのディレクトリ (`features/operations.md`「データの置き場所」) の下のファイルで持つ。`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` は画像の識別子で指す。ストックの件の画像は、件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
+- 会話の画像 (貼り付けた画像とツールの結果の画像) は、`image_blobs` の実体と `conversation_images` の対応で持つ。実体の `hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる
+- 画像は、画面のサーバーが受け取った貼り付けた画像と、ランナーが保存するツールの結果の画像を、同じ口 (`src/shared/images/store.ts`) で保存する。PNG は可逆 WebP に変換してから保存し、変換できない PNG は元のまま保存する。`media_type` は保存したバイト列の形式で、読み出しは保存した `media_type` と `data` を返す
+- `conversation_images` は `(conversation_id, image_id)` を主キーにするので、同じ会話の同じ画像の識別子には上書きできない。会話を消すと会話の対応を消し、参照が残らない実体を `image_blobs` から消す。スレッドの会話から引くときは、自分の会話に無ければ元の会話の画像を探す
+- `drafts.images`、`queued_instructions.images` と `delivery_context` の `original.images`、`stock_items.images`、`user_message` と `tool_result` の記録の `images` は、画像の識別子で会話ごとの画像を指す。ストックの件の画像は、件を持つ会話の画像として持つ (`features/stock-thread.md`「画像の持ち方」)
+- 日本語入力の学習は `ime_learning` にファイルごとの行で持つ。学習の 3 ファイルのうち、あるファイルだけが行を持つ
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
 - `conversations.stage` は、空か `reply` / `design` / `design_review` / `implement` / `impl_review` / `done` / `design_completed` とする。設計完了はランナーだけが書く。会話の工程は、この値と `conversation_pull_requests` から求める (決まりは `features/conversation-stage.md`「会話の工程の決め方」)
@@ -428,7 +437,8 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | GET | `/api/conversations/:id` | 会話の状態 | `features/conversation.md` |
 | GET | `/api/conversations/:id/commands` | スキルとコマンドの候補の一覧 | `features/conversation.md` |
 | GET | `/api/conversations/:id/directory` | 入力欄の `@` の候補のための、ディレクトリの直下の名前の一覧 (作業ディレクトリの外も読む) | `features/conversation.md` |
-| GET | `/api/conversations/:id/events` | 会話のイベント (範囲の指定) | `features/conversation.md` |
+| GET | `/api/conversations/:id/events` | 会話のイベント (範囲の指定)。`tool_result` は本文を除き、行数 `lines` を返す | `features/conversation.md` |
+| GET | `/api/conversations/:id/events/:seq/content` | `tool_result` の結果の本文 | `features/conversation.md` |
 | POST | `/api/conversations/:id/messages` | 指示を送る (預ける、割り込む) | `features/conversation.md` |
 | POST | `/api/conversations/:id/messages/:clientMessageId/retract` | 送った直後の発言を取り消し、書きかけに戻す | `features/conversation.md` |
 | POST | `/api/conversations/:id/stop` | AI を止める | `features/conversation.md` |
@@ -491,8 +501,8 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | GET | `/api/usage` | 利用量 | `features/project-settings.md` |
 | GET | `/api/usage/windows` | ステータス行に出す利用枠の最後の値 | `features/status-line.md` |
 | GET | `/api/ime/dictionary` | 入力欄の日本語入力の辞書 (Mac の anthy-unicode の辞書のファイル) | `features/prompt-ime.md` |
-| GET | `/api/ime/learning` | 日本語入力の学習のファイル | `features/prompt-ime.md` |
-| PUT | `/api/ime/learning` | 日本語入力の学習のファイルを保存する | `features/prompt-ime.md` |
+| GET | `/api/ime/learning` | 入力欄の日本語入力の学習 | `features/prompt-ime.md` |
+| PUT | `/api/ime/learning` | 入力欄の日本語入力の学習を保存する | `features/prompt-ime.md` |
 | GET | `/api/settings` | アプリの設定 (キーの割り当てを含む) | `features/operations.md` |
 | PUT | `/api/settings/keymap` | キーの割り当てと共通のプレフィックスを変える | `features/operations.md` |
 | PUT | `/api/settings/harness` | ハーネスのリポジトリを設定する | `features/harness.md` |
@@ -554,7 +564,7 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 | API と IPC のヘッダー | `X-Mantra-*`、`If-Mantra-*`、`x-mantra-*` |
 | ブラウザに保存するキーと履歴の状態の欄 | `mantra:*`、`mantra.*`、`mantraDepth`、`mantraEntry` |
 | データ・状態・実行時のディレクトリ | `$XDG_DATA_HOME/mantra`、`$XDG_STATE_HOME/mantra`、`$XDG_RUNTIME_DIR/mantra` |
-| データベースとバックアップのファイル | `mantra.db`、`backups/mantra-<YYYY-MM-DD>.db` |
+| データベースとバックアップのファイル | `mantra.db`、`backups/mantra-<YYYY-MM-DD>.db.zst` (`.db` も一覧と復元で受け付ける) |
 | 新しく作る改善案のブランチ、worktree の名前として使えない名前 | `mantra/improve-<改善案の id>`、`mantra` と `sukuna` (アプリが改善案に作るブランチと、既存のブランチに重なるため) |
 | 入力欄の日本語入力の WASM の中のホーム | `/home/mantra` |
 | 教訓を拾うときに、アプリが送った発言を表す印 | `mantra_message` |
@@ -675,10 +685,10 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 
 - 動かす場所: Mac Studio。`vp run prod` が、画面のサーバーとランナーを子プロセスとして起動する。OS のサービスには登録しないので、Mac の再起動のあとは開発者が起動し直す (UC-015 C)
 - 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
-- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイル、会話の画像 (貼り付けた画像とツールの結果の画像)、VAPID の鍵、バックアップを置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
+- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
-- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写す。会話の画像は含めない。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
+- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して zstd で圧縮し、`.db.zst` に保存する。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
 - CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる。変異テストは CI で流さない。PR で変えたファイルを対象にすると、1 つの PR に数時間かかることがあるためである
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 

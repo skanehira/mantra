@@ -134,8 +134,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `pending_answers` の保存 | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
 | `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー | 開発者の操作。立てるだけで戻さないので、ランナーの書き込みとぶつからない (`features/recap.md`「質問を判断済みにする」) |
-| `drafts` の通常の保存と貼り付けた画像のファイル | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
-| ツールの結果の画像のファイル | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」) |
+| `drafts` の通常の保存 | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
+| `image_blobs` と `conversation_images` の行 (貼り付けた画像とストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
+| `image_blobs` と `conversation_images` の行 (ツールの結果の画像) | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」)。画面のサーバーと同じ保存処理を使う |
 | 取り消した指示を復帰させたときの `drafts` の更新 | ランナー | 指示の受付と同じ取引で書く (`features/conversation.md`「書きかけの入力と未送信」) |
 | `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
 | `stock_items` の `state` (`stocked` から `sent`)、`sent_at`、`sent_seq`、`thread_conversation_id` (送ったとき) | ランナー | 送ると届けるは、ランナーが会話ごとに 1 列で行う (`features/stock-thread.md`) |
@@ -165,7 +166,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations.codex_import_tools` | ランナー | Codex の引き継ぎとスレッドの分岐、エージェントの切り替えで書く (`features/agent.md`「アプリのツール」) |
 | `worktrees` の `removed_at` | 画面のサーバー、ランナー | 書く場面は `features/worktree-terminal.md`「書くプロセス」に従う |
 | `notifications`、`push_subscriptions` | 画面のサーバー | 通知と Web Push を出すのは画面のサーバーだけである (`features/inbox.md`) |
-| 削除する会話とスレッドの、全テーブルの行 | 画面のサーバー | ランナーが実行を手放したあとに消す (`features/conversation-lifecycle.md`) |
+| 削除する会話とスレッドの、全テーブルの行と、参照の無くなった `image_blobs` の行 | 画面のサーバー | ランナーが実行を手放したあとに消す。`conversation_images` は外部キーで会話の行と同時に消え、`image_blobs` は参照の残らない行だけをコミットのあとに消す (`features/conversation-lifecycle.md`) |
 
 2 つのプロセスが同じ列やキーを書けるのは、次の箇所だけである。既存の行を更新するときは、元の値を条件に付け、後から書いた方が前の変化を上書きしないようにする。
 
@@ -178,13 +179,17 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときと作業場所を切り替えるときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
 - `conversations` の `stage` と `stage_changed_at`。ランナーは AI の知らせで書く。画面のサーバーは開き直すときに、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」)
 - `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときに足す。どちらも行を足すだけで、既存の行を書き換えない
+- `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
-会話の画像は `<データのディレクトリ>/images/<conversation_id>/<ID>.<拡張子>` に置く (`features/operations.md`「データの置き場所」)。貼り付けた画像は画面のサーバーが書き、ツールの結果の画像はランナーが書く。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
+会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
 
-- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録には、データのディレクトリからの相対のパスで残す。ストックの件の画像は、その件を持つ会話のディレクトリに置く (`features/stock-thread.md`「画像の持ち方」)
-- 同じ ID のファイルは、書いたあとに書き換えない
-- 拡張子は、保存するときの形式 (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`) から決める
-- 識別子からファイルを引くときは、`images/<conversation_id>/` の中で `<ID>.` で始まるファイルを探す。無ければ、画像が見つからないとして扱う (`features/conversation.md`)。スレッドの会話から引くときは、見つからなければ `images/<元の会話の id>/` も探す。ストックの質問の画像は、件を持つ元の会話のディレクトリに置くためである (`features/stock-thread.md`「画像の持ち方」)
+- `image_blobs` の行は、保存する中身の `hash` (SHA-256 の 16 進数)、`media_type`、`bytes`、`data` を持つ。中身が同じ画像は 1 つの行を共有する。同じ `hash` の行は作らない (`INSERT OR IGNORE`)
+- `conversation_images` の行は、`conversation_id`、`image_id`、`blob_hash`、`created_at` を持ち、`(conversation_id, image_id)` が主キーである。同じ組の行は上書きしない (通常の保存では挿入が失敗する)。`conversation_id` は会話の行の削除で外部キーの ON DELETE CASCADE により消える。`blob_hash` に索引を張る
+- 受け付ける形式は `image/png`・`image/jpeg`・`image/gif`・`image/webp` の 4 つである。PNG は画素を変えない可逆 WebP (`sharp` の `webp({ lossless: true, effort: 4 })`) に変換して保存し、`media_type` を `image/webp` にする。変換に失敗した PNG と、PNG 以外の形式は、受け取ったまま保存する。`media_type` は `image_blobs` の行ごとに持つ
+- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録の `images` は `{ path, media_type }` のまま残す
+- `user_message` の `path` は `images/<画像を保存した会話の id>/<ID>.<拡張子>` の形で、ファイルの場所ではなく画像を指す識別子として使う。その名前のファイルはディスクに置かない。拡張子は保存した `media_type` から決める (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`)。`media_type` には保存した値を入れる
+- `tool_result` の記録の `images` は `{ id, media_type }` で、`media_type` には保存した値 (PNG を WebP に変換したときは `image/webp`) を入れる。ほかの記録と入力は画像の識別子を持つ
+- `conversation_id` と `<ID>` から画像を読むと、保存した `media_type` と `data` を返す。無ければ画像が見つからないとして扱う (`features/conversation.md`)。スレッドの会話から引くときは、自分の会話で見つからなければ親の会話でも探す。ストックの質問の画像は、件を持つ元の会話に属するためである (`features/stock-thread.md`「画像の持ち方」)
 
 この表に無いテーブルと列の書き手は、そのテーブルを持つ機能設計書が決める。ストックとスレッドは `features/stock-thread.md`、質問の一覧は `features/recap.md` の「書く列の分担」の表にある。2 つのプロセスが書くテーブルは、SQLite の WAL と書き込みのロックで直列にする (「マイグレーション」の接続の設定)。
 
@@ -305,7 +310,7 @@ type RunnerNotice =
 | `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ) |
 | `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id` |
 | `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
-| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content`、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
+| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
@@ -326,6 +331,8 @@ type RunnerNotice =
 | `auto_closed` | 書かない。保存済みの記録だけにある (`features/conversation.md`「会話に並べる行」) | `issues` (issue の番号。小さい順) |
 
 設定の変更 1 回につき、ランナーは `features/agent.md`「会話の設定」に従って記録を 1 件だけ書く。モデルの個別指定が無いときは null を書く。保存済みの記録では、接続先やモデルの項目がなくてもそのまま読む。
+
+- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す
 
 引き継ぎの区切りは `agent_changed` だけである。区切りの後、指示を届けた番が正常に終わると、ランナーはその指示の `seq` を `turn_end.input_seq` に入れる。最新の区切りより後にこの記録があれば、引き継ぎは済んでいる。
 
@@ -349,7 +356,7 @@ type UserMessage = {
 type ToolResult = {
   tool_use_id: string;
   is_error: boolean;
-  content: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ
+  content: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。画面へ返すときは省き、空の行や空白だけの行を除いた行の数を lines に入れる
   truncated: boolean;
   bytes: number;
   images?: { id: string; media_type: string }[]; // 保存したツールの結果の画像。結果の中の順
@@ -472,8 +479,9 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 - `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる
 - `tool_result` の `content` が配列で、`type` が `image` のブロックを含むときは、画像を記録の文字に入れない。文字のブロック (`type` が `text`) の `text` だけを改行でつないで `content` にする。画像のブロックを含まない配列は、配列を JSON の文字にしたまま `content` にする
 - 画像のブロックのうち、`source.type` が `base64` で、`media_type` が `image/png` / `image/jpeg` / `image/gif` / `image/webp` のものを `AgentOutput` の `images` に入れる。ほかの画像のブロック (`source.type` が `url` など) は `omittedImages` に数える
-- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像のファイルに書き (「書くプロセスの分担」)、書けた画像の ID を記録の `images` に入れる。デコードした大きさが 5 MB を超える画像、21 枚目以降の画像、書き込みに失敗した画像は書かず、`omitted_images` に足す。書き込みの失敗はログに残し、番は止めない
-- 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を書かない。記録されない画像のファイルを残さないためである
+- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる
+- デコードした大きさが 5 MB を超える画像、21 枚目以降の画像、保存に失敗した画像は保存せず、`omitted_images` に足す。保存の失敗はログに残し、番は止めない
+- 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を保存しない。記録されない画像を残さないためである
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
 - `tool_use` の `input` は、文字の値ごとに 16 KiB までとし、超えた分は切る
 - ステータス行には主の AI の最後の発言を使う。主の `message_start` で前の測定値を外し、発言 ID とモデルを覚える。開始通知がなければ主の発言 ID で区別する。子の開始、発言、使用量はこの組を変えない
@@ -909,7 +917,7 @@ type ClientMessage =
 | `topic` | 配信する `type` | `seq` の意味 | つなぎ直したとき |
 | --- | --- | --- | --- |
 | `inbox` | `subscribed` (購読の受付)、`changed` (`conversation_ids`、`project_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
-| `conversation:<id>` | `event` (記録の 1 行)、`delta`、`output_tokens` (`tokens`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
+| `conversation:<id>` | `event` (記録の 1 行。`tool_result` は `content` を省き `lines` を入れた形。「会話の記録の種類」)、`delta`、`output_tokens` (`tokens`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
 | `improvements` | `changed` (`improvement_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 | `app` | `notification` (通知)、`notification_dismissed` (消した通知)、`runner` (`connected`)、`settings_changed`、`usage_windows` (payload は [GET `/api/usage/windows`](status-line.md#get-apiusagewindows) と同じ)、`ping` (死活確認) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 
@@ -950,6 +958,7 @@ type ClientMessage =
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
 - 画面のサーバーは、通常のターミナルでシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
+- 配信する `event` と再送する `event` の `tool_result` は、`content` を省いて `lines` を入れた形にする (「会話の記録の種類」)。結果の文字は画面が `GET /api/conversations/:id/events/:seq/content` で読む
 - 画面は `event` の `seq` が飛んだら (受け取った最大の `seq` + 1 でない)、間の分を API で読み直す
 - 画面は `delta` の文字を、会話の末尾の書きかけの発言として逐次出す (`features/buffer-ui.md`「末尾の区画」)
 - `delta` は再送しない。画面は、その会話の次の `assistant_text` (`parent_tool_use_id` が空のもの) か `turn_end` の `event` が届いたら、書きかけの表示を消す。サブエージェントの発言では消さない。会話の AI が書いている途中に、裏のサブエージェントの発言が届くためである。ランナーが持つ書きかけの文も同じ規則で捨てる
@@ -1595,7 +1604,9 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | AI の Port と出力の型 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | 会話の AI の設定変更で取り消しの受付を締め切り、同じセッションの再開位置と作り直しの記録を読む → conversation_events | ドメイン、ユースケース、インフラ | `src/runner/modules/conversation/domain/retract.ts`、`src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 画像を読み書きする Port と画像の型 | ドメイン | `src/runner/modules/conversation/domain/image-port.ts` | 足す |
-| 会話専用ディレクトリの画像の読み取りと、ツールの結果の画像の書き込み | インフラ | `src/runner/modules/conversation/adapter/image-files.ts` | 足す |
+| 画像の保存と読み取り (`image_blobs`、`conversation_images`)、PNG の可逆 WebP への変換、同じ中身の画像の共有 | 共有 | `src/shared/images/store.ts` | 足す |
+| ランナーの画像の読み書きの口を共有の保存処理につなぐ。ツールの結果の画像の書き込みと、送る指示の画像の読み取り | インフラ | `src/runner/modules/conversation/adapter/image-store.ts` | 足す |
+| 画面のサーバーの画像の保存と読み取り、削除する会話で参照の無くなった画像の削除 | インフラ | `src/server/modules/conversation/adapter/dependencies.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts` | 足す |
 | 出力から記録への写し、状態の移り変わり、止まった理由の判定 | ドメイン | `src/runner/modules/conversation/domain/event-mapping.ts`、`src/runner/modules/conversation/domain/run-state.ts`、`src/runner/modules/conversation/domain/stop-reason.ts` | 足す |
 | 開始・送信・停止・再開・分岐・回答・許可・手放す → `conversations`、`conversation_events`、`queued_instructions`、`pending_answers`、`questions` | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/stop.ts`、`src/runner/modules/conversation/usecase/resume.ts`、`src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/conversation/usecase/answers.ts`、`src/runner/modules/conversation/usecase/permissions.ts`、`src/runner/modules/conversation/usecase/release.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts` | 足す |
 | 再起動のときの直し → `conversations`、`conversation_events` | ユースケース | `src/runner/modules/conversation/usecase/recover.ts` | 足す |
@@ -1658,7 +1669,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 ## エッジケースの決定
 
 1. **空・最小データ**: 最初の指示なしで会話を始めると、行だけを作り、記録は 0 件で `run_state` は `idle` にする。記録の無い会話の購読は、再送を 0 件にする。偽物の台本に合う規則も `fallback` も無いときは、`turn_end` (`success`) だけを流す
-2. **上限・境界値**: ツールの結果は 64 KiB、差分は 5,000 行、ツールの入力は値ごとに 16 KiB までを保存する。`completion_usage` の行は 30 日まで残す。ツールの結果の画像は 1 枚 5 MB、1 件の結果に 20 枚までをファイルに書く。再送は 1 回の購読で 1,000 件まで、送り待ちは接続ごとに 8 MiB までとする。ソケットのパスは 103 バイトまでとする。一覧だけを取る呼び出しは 30 秒で打ち切る。バックグラウンドのタスクは、サブエージェントとワークフローなら最後の活動から 15 分で反応なしにする。そのほかの種類は、番の終わりと最後の活動の遅いほうから、番が動かないまま 30 分たつと反応なしにする。終わったタスクだけが残るときは、番が動かないまま 60 秒で数から外す。15 分ちょうどは生きているとみなす
+2. **上限・境界値**: ツールの結果は 64 KiB、差分は 5,000 行、ツールの入力は値ごとに 16 KiB までを保存する。`completion_usage` の行は 30 日まで残す。ツールの結果の画像は 1 枚 5 MB、1 件の結果に 20 枚までをデータベースに保存する。再送は 1 回の購読で 1,000 件まで、送り待ちは接続ごとに 8 MiB までとする。ソケットのパスは 103 バイトまでとする。一覧だけを取る呼び出しは 30 秒で打ち切る。バックグラウンドのタスクは、サブエージェントとワークフローなら最後の活動から 15 分で反応なしにする。そのほかの種類は、番の終わりと最後の活動の遅いほうから、番が動かないまま 30 分たつと反応なしにする。終わったタスクだけが残るときは、番が動かないまま 60 秒で数から外す。15 分ちょうどは生きているとみなす
 3. **エラー時に利用者へ見えるもの**: ランナーにつながらないときは、操作の応答規則に従って画面にエラーのメッセージを出す。状態の合わない操作は 409 になる。AI の開始に失敗したとき (ログインの切れなど) は、`stopped` (`error`) にエラーの文を入れ、会話の末尾に止まった理由として出る
 4. **並行操作・二重実行**: ランナーは会話ごとに操作を 1 列に並べて処理する。同じ会話で 10 分以内に届いた同じ `client_id` の送信は、1 回だけ届けるか預ける。2 つ目のランナーは起動を失敗させる。一覧だけを取る呼び出しの並行実行は「候補の一覧の取り方」に従う。マイグレーションは `db.lock` の排他のロックの中で当て、2 つ目のプロセスは当て済みの記録を見て何もしない。ランナーが前の番の `turn_end` を読む前に次の番の質問か許可の確認のコールバックが届くと、前の番の要求として受け付ける。前の番の終わりで `run_state` は `idle` に移るが、保留は残り、回答は AI に届く。ランナーの読み取りが、AI が次の番でツールを呼ぶまでの時間より遅れたときだけ起きる。そのあいだに開発者が普通に指示を送ると、会話は `idle` なので指示はすぐ届き、AI の応答の始まりで保留中の質問は回答済みになる。回答の操作は 409 になり、AI は止める操作まで答えを待つ。読み取りが遅れているあいだは、SDK が始めた番で前景のサブエージェントが出した要求も、番が動いていないときの要求として断る
 5. **再表示時の整合**: 画面はつなぎ直すと、`after` で続きの記録を受け取り、記録以外は API で読み直す。画面のサーバーが再起動したときも同じで、ランナーの AI は動き続ける。ランナーとのつながりが戻ったら、購読中の対象を SQLite から読み直して配信する

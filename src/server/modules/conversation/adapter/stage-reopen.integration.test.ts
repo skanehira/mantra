@@ -68,7 +68,6 @@ beforeEach(() => {
     build: "test",
     conversations: createConversationDependencies({
       sqlite: server.sqlite,
-      home,
       runner: {
         call: async (_method, path) => {
           await accepted(decodeURIComponent(path.split("/")[2]!));

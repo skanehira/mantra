@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vite-plus/test";
-import { chmodSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AsyncQueue } from "../../../../shared/async-queue";
+import { hashImageBytes } from "../../../../shared/images/store";
 import { createTempHome, removeTempHome } from "../../../../shared/db/test-helpers";
 import { applyMigrations, migrations } from "../../../../shared/db/migrate";
 import { openDatabase } from "../../../../shared/db/open";
@@ -16,7 +16,7 @@ import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port
 import type { Clock } from "../domain/clock";
 import { initOutput, noUsageWindows, ScriptedAgent, turnEnd } from "./scripted-agent";
 import { separateDirectoriesIn, testEnvironment } from "../../../../test/directories";
-import { createImageFiles } from "./image-files";
+import { createImageStore } from "./image-store";
 
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=",
@@ -133,10 +133,22 @@ async function fixture(clock?: Clock) {
   };
   const ipc = async (operation: string) =>
     (await link.call("POST", `/conversations/${id}/${operation}`, {}))._unsafeUnwrap();
+  const insertBlob = database.sqlite.prepare(
+    "INSERT OR IGNORE INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)",
+  );
   const save = (image: (typeof fixtures)[number], conversationId = id) => {
-    const directory = join(data, "images", conversationId);
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, `${image.id}.${image.extension}`), image.data);
+    const hash = hashImageBytes(image.data);
+    insertBlob.run(hash, image.mediaType, image.data.length, image.data);
+    database.sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(conversationId, image.id, hash, 1000);
+  };
+  const remove = (imageId: string, conversationId = id) => {
+    database.sqlite
+      .prepare("DELETE FROM conversation_images WHERE conversation_id = ? AND image_id = ?")
+      .run(conversationId, imageId);
   };
   cleanups.push(async () => {
     link.stop();
@@ -144,7 +156,7 @@ async function fixture(clock?: Clock) {
     database.close();
     removeTempHome(home);
   });
-  return { data, database, agent, notices, logs, runner, id, post, ipc, save };
+  return { data, home, database, agent, notices, logs, runner, id, post, ipc, save, remove };
 }
 const delivered = { status: 202, body: { result: "delivered", queueItem: null } };
 const missing = {
@@ -199,9 +211,7 @@ it("直接送信は実画像のバイトと形式をAIへ渡し、相対パス�
       },
     },
   ]);
-  fixtures.forEach((image) =>
-    rmSync(join(f.data, "images", f.id, `${image.id}.${image.extension}`)),
-  );
+  fixtures.forEach((image) => f.remove(image.id));
   const before = snapshot(f);
   expect({
     response: await f.post("再送", [fixtures[0]!.id], "direct"),
@@ -288,7 +298,7 @@ it.each(["manual", "send", "interrupt"])(
     await f.post("作業開始", [], "start");
     f.save({ ...fixtures[0]!, id: "missing" });
     await f.post("預かった指示", [fixtures[0]!.id, "missing"], "queued");
-    rmSync(join(f.data, "images", f.id, "missing.png"));
+    f.remove("missing");
     if (mode !== "interrupt") await f.ipc("stop");
     const before = snapshot(f);
     const retry = async () =>
@@ -328,10 +338,18 @@ it.each([false, true])(
     await f.post("作業開始", [], "start");
     const imageIds = [...(alsoMissing ? ["missing"] : []), fixtures[0]!.id];
     await f.post("預かった指示", imageIds, "queued");
-    if (alsoMissing) rmSync(join(f.data, "images", f.id, "missing.png"));
-    const imageFile = join(f.data, "images", f.id, `${fixtures[0]!.id}.png`);
+    if (alsoMissing) f.remove("missing");
     const before = snapshot(f);
-    chmodSync(imageFile, 0);
+    const realImages = f.runner.runtime.options.images;
+    f.runner.runtime.options.images = {
+      read: (conversationId, imageId) =>
+        imageId === fixtures[0]!.id
+          ? err({
+              code: "internal",
+              message: "画像を読み取れませんでした。もう一度操作してください。",
+            })
+          : realImages.read(conversationId, imageId),
+    };
     try {
       f.agent.outputs.get(f.id)!.push(turnEnd("success"));
       await expect.poll(() => f.runner.runtime.store.get(f.id)?.runState).toBe("idle");
@@ -381,7 +399,7 @@ it.each([false, true])(
         ],
       });
     } finally {
-      chmodSync(imageFile, 0o600);
+      f.runner.runtime.options.images = realImages;
     }
     if (alsoMissing) f.save({ ...fixtures[0]!, id: "missing" });
     await f.runner.runtime.serial(f.id, async () => ok(undefined));
@@ -413,7 +431,7 @@ it.each([false, true])(
     await f.post("作業開始", [], "start");
     await f.post("預かった指示", ["missing-1", fixtures[0]!.id, "missing-2"], "queued");
     for (const id of ["missing-1", ...(allMissing ? [fixtures[0]!.id] : []), "missing-2"])
-      rmSync(join(f.data, "images", f.id, `${id}.png`));
+      f.remove(id);
     f.agent.outputs.get(f.id)!.push(turnEnd("success"));
     await expect.poll(() => f.agent.messages.length).toBe(2);
     await expect.poll(() => f.notices.length).toBe(1);
@@ -481,35 +499,26 @@ it("利用枠後の自動再開は、知らせを送らずに作業中に戻る"
   });
 });
 
-it.each([
-  "traversal",
-  "absolute",
-  "backslash",
-  "other-conversation",
-  "file-symlink",
-  "directory-symlink",
-  "unsupported",
-])("会話の外や未対応形式の画像ID %s を400で拒み、保存も送信もしない", async (kind) => {
-  const f = await fixture();
-  const directory = join(f.data, "images", f.id);
-  mkdirSync(directory, { recursive: true });
-  f.save(fixtures[0]!, "other");
-  let imageId = fixtures[0]!.id;
-  if (kind === "file-symlink")
-    symlinkSync(join(f.data, "images/other", `${imageId}.png`), join(directory, `${imageId}.png`));
-  else if (kind === "directory-symlink") {
-    rmSync(directory, { recursive: true });
-    symlinkSync(join(f.data, "images/other"), directory);
-  } else if (kind === "unsupported") writeFileSync(join(directory, `${imageId}.txt`), png);
-  else if (kind === "traversal") imageId = `../other/${imageId}`;
-  else if (kind === "absolute") imageId = join(f.data, "images/other", imageId);
-  else if (kind === "backslash") imageId = `..\\other\\${imageId}`;
-  const before = snapshot(f);
-  expect({
-    response: await f.post("画像の確認", [imageId], "outside"),
-    after: snapshot(f),
-  }).toEqual({ response: missing, after: before });
-});
+it.each(["traversal", "absolute", "backslash", "other-conversation", "missing"])(
+  "会話の外や存在しない画像ID %s を400で拒み、保存も送信もしない",
+  async (kind) => {
+    const f = await fixture();
+    const other = (
+      await f.runner.runtime.start({ projectId: "p", kind: "chat", title: "別", cwd: f.home })
+    )._unsafeUnwrap().conversationId;
+    f.save(fixtures[0]!, other);
+    let imageId = fixtures[0]!.id;
+    if (kind === "missing") imageId = "01J0000000000000000000000Y";
+    else if (kind === "traversal") imageId = `../other/${imageId}`;
+    else if (kind === "absolute") imageId = join(f.data, "images", "other", imageId);
+    else if (kind === "backslash") imageId = `..\\other\\${imageId}`;
+    const before = snapshot(f);
+    expect({
+      response: await f.post("画像の確認", [imageId], "outside"),
+      after: snapshot(f),
+    }).toEqual({ response: missing, after: before });
+  },
+);
 
 it("作業中の明示送信も欠落画像を400で拒み、既存キューと受付記録を保持する", async () => {
   const f = await fixture();
@@ -555,7 +564,7 @@ function screenshot(uuid: string): AgentOutput {
   };
 }
 
-it("同じ SDK のメッセージのツールの結果がもう一度届いても、画像のファイルを書き足さない", async () => {
+it("同じ SDK のメッセージのツールの結果がもう一度届いても、画像を保存し直さない", async () => {
   const f = await fixture();
   await f.post("画面を確かめて", [], "start");
   const output = f.agent.outputs.get(f.id)!;
@@ -563,15 +572,19 @@ it("同じ SDK のメッセージのツールの結果がもう一度届いて�
   output.push(screenshot("shot"));
   output.push(turnEnd("success"));
   await expect.poll(() => f.runner.runtime.store.get(f.id)?.runState).toBe("idle");
-  const [file, ...rest] = readdirSync(join(f.data, "images", f.id));
+  const rows = f.database.sqlite
+    .prepare(
+      "SELECT image_id AS id, b.media_type AS mediaType FROM conversation_images ci JOIN image_blobs b ON b.hash = ci.blob_hash WHERE ci.conversation_id = ?",
+    )
+    .all(f.id) as { id: string; mediaType: string }[];
   expect({
-    rest,
+    rows,
     results: f.runner.runtime.store
       .events(f.id)
       .filter((event) => event.type === "tool_result")
       .map((event) => event.payload),
   }).toEqual({
-    rest: [],
+    rows: [{ id: rows[0]?.id, mediaType: "image/png" }],
     results: [
       {
         tool_use_id: "tool",
@@ -579,7 +592,7 @@ it("同じ SDK のメッセージのツールの結果がもう一度届いて�
         content: "Took a screenshot.",
         truncated: false,
         bytes: 18,
-        images: [{ id: file!.replace(/\.png$/, ""), media_type: "image/png" }],
+        images: [{ id: rows[0]?.id, media_type: "image/png" }],
       },
     ],
   });
@@ -588,7 +601,7 @@ it("同じ SDK のメッセージのツールの結果がもう一度届いて�
 it("画像を書き込めなかったときはログに残し、保存できなかった数を記録して番を続ける", async () => {
   const f = await fixture();
   f.runner.runtime.options.toolImages = {
-    write: () => err({ message: "ディスクがいっぱいです" }),
+    write: async () => err({ message: "ディスクがいっぱいです" }),
   };
   await f.post("画面を確かめて", [], "start");
   const output = f.agent.outputs.get(f.id)!;
@@ -621,31 +634,14 @@ it("画像を書き込めなかったときはログに残し、保存できな�
   });
 });
 
-it.each([
-  {
-    kind: "対象の形式でない",
-    mediaType: "image/bmp",
-    message: "画像の形式が対象外です: image/bmp",
-  },
-  {
-    kind: "会話のディレクトリが会話の外へのシンボリックリンク",
-    mediaType: "image/png",
-    message: "画像のディレクトリがシンボリックリンクです。",
-  },
-])("ツールの結果の画像は、$kind ときファイルを書かない", ({ kind, mediaType, message }) => {
-  const home = createTempHome();
-  try {
-    const outside = join(home, "outside");
-    mkdirSync(outside);
-    if (kind !== "対象の形式でない") {
-      mkdirSync(join(home, "images"));
-      symlinkSync(outside, join(home, "images", "c1"));
-    }
-    expect({
-      result: createImageFiles(home).write("c1", "01J0000000000000000000000A", mediaType, png),
-      outside: readdirSync(outside),
-    }).toEqual({ result: err({ message }), outside: [] });
-  } finally {
-    removeTempHome(home);
-  }
+it("ツールの結果の画像は、対象の形式でないときや同じIDのときは書かない", async () => {
+  const f = await fixture();
+  f.save(fixtures[0]!);
+  const store = createImageStore(f.database.sqlite);
+  const unsupported = await store.write(f.id, "01J0000000000000000000000A", "image/bmp", png);
+  const duplicate = await store.write(f.id, fixtures[0]!.id, "image/gif", gif);
+  expect({ unsupported, duplicate: duplicate.isErr() }).toEqual({
+    unsupported: err({ message: "画像の形式が対象外です: image/bmp" }),
+    duplicate: true,
+  });
 });

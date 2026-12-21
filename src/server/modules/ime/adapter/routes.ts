@@ -5,9 +5,9 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { findDictionary, type DictionaryLookup } from "./dictionary";
-import { createLearningStore, learningFileNames } from "./learning-store";
+import { learningFileNames, type LearningStore } from "./learning-store";
 
-export type ImeDependencies = { dictionary: DictionaryLookup; learningDir: string };
+export type ImeDependencies = { dictionary: DictionaryLookup; learning: LearningStore };
 
 const maxLearningBytes = 4 * 1024 * 1024;
 const base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -23,7 +23,7 @@ const compress = promisify(gzip);
 
 export function createImeRoutes(deps: ImeDependencies) {
   const app = new Hono();
-  const learning = createLearningStore(deps.learningDir);
+  const learning = deps.learning;
   app.get("/ime/dictionary", async (c) => {
     const search = await findDictionary(deps.dictionary);
     if (search.kind === "missing")

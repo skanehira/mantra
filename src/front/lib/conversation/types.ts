@@ -80,6 +80,12 @@ export type MessageResult =
 export type ConversationApi = {
   get(this: void, id: string): Promise<Snapshot>;
   events(this: void, id: string, after: number): Promise<EventsPage>;
+  toolResultContent(
+    this: void,
+    id: string,
+    seq: number,
+    signal?: AbortSignal,
+  ): Promise<{ content: string }>;
   projects(this: void): Promise<Project[]>;
   start(
     this: void,

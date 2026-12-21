@@ -228,7 +228,6 @@ async function fixture(
     usage: createUsageDependencies(() => database, clock.now),
     lifecycle: createLifecycleDependencies({
       database: () => database,
-      home,
       runner: { forward },
       worktrees,
       now: clock.now,

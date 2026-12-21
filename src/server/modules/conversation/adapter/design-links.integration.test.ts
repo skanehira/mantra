@@ -62,7 +62,6 @@ function setup() {
   insertCompletion.run("design", 1, "a".repeat(40), "w1", "impl", 4, 500);
   const deps = createConversationDependencies({
     sqlite: database.sqlite,
-    home,
     runner: { call: async () => ok({ status: 200, body: {} }) },
     id: () => "unused",
     now: () => 1000,

@@ -4,12 +4,12 @@ import { toolResultEvents } from "./event-mapping";
 
 test.prop([fc.array(fc.boolean(), { maxLength: 25, size: "max" }), fc.nat({ max: 5 })])(
   "ツールの結果の画像は、先頭の 20 枚のうち書けた画像の ID を順に残し、残りをすべて保存できなかった数に数える",
-  (writable, omittedImages) => {
+  async (writable, omittedImages) => {
     const images = writable.map((_, index) => ({
       mediaType: "image/png",
       data: Buffer.from(String(index)),
     }));
-    const [event] = toolResultEvents(
+    const [event] = await toolResultEvents(
       {
         kind: "tool_result",
         uuid: "r",
@@ -21,7 +21,10 @@ test.prop([fc.array(fc.boolean(), { maxLength: 25, size: "max" }), fc.nat({ max:
         diff: null,
         parentToolUseId: null,
       },
-      (image) => (writable[Number(image.data.toString())] ? `id-${image.data.toString()}` : null),
+      (image) =>
+        writable[Number(image.data.toString())]
+          ? { id: `id-${image.data.toString()}`, mediaType: "image/png" }
+          : null,
     );
     const saved = writable.flatMap((ok, index) =>
       ok && index < 20 ? [{ id: `id-${index}`, media_type: "image/png" }] : [],

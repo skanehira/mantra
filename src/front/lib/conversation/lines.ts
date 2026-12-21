@@ -249,22 +249,29 @@ function resultLines(
   { use, follows }: ResultSource,
 ): ConversationLine[] {
   const { seq } = event;
-  const { content, truncated, is_error, images = [], omitted_images: omitted = 0 } = event.payload;
+  const {
+    content,
+    lines: storedLines,
+    truncated,
+    is_error,
+    images = [],
+    omitted_images: omitted = 0,
+  } = event.payload;
   if (use && questionLines(use, event.payload)) return [];
-  const saved = content
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .map((text, seqLine) => ({ text, seqLine }));
+  const normalized = content === undefined ? null : content.replaceAll("\r\n", "\n");
+  const saved =
+    normalized === null ? [] : normalized.split("\n").map((text, seqLine) => ({ text, seqLine }));
   const filled = saved.filter(({ text }) => text.trim() !== "");
+  const bodyLines = normalized === null ? (storedLines ?? 0) : filled.length;
   const report = use !== undefined && isLaunchTool(use.payload.name);
   const body =
     report && filled.length
-      ? saved.slice(filled[0].seqLine, filled[filled.length - 1].seqLine + 1)
+      ? saved.slice(filled[0]!.seqLine, filled[filled.length - 1]!.seqLine + 1)
       : filled;
   const truncation = truncated ? "出力の一部は保存されていません" : null;
   const unsaved = omitted ? `画像 ${omitted} 件は保存できなかったため表示できません` : null;
   const label = use && !follows ? toolLabel(use.payload.name, use.payload.input, cwd) : null;
-  if (filled.length === 0 && images.length === 0)
+  if (bodyLines === 0 && images.length === 0)
     return [
       {
         kind: "tool",
@@ -279,7 +286,7 @@ function resultLines(
       },
     ];
   const count = [
-    filled.length ? `${filled.length} 行` : null,
+    bodyLines ? `${bodyLines} 行` : null,
     images.length ? `画像 ${images.length} 件` : null,
     is_error ? "失敗" : null,
     label,

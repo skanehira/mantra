@@ -207,10 +207,13 @@ describe("設定と配信", () => {
       writeFileSync(path, "x".repeat(size));
       utimesSync(path, at / 1000, at / 1000);
     }
-    writeFileSync(
-      join(f.home, "vapid.json"),
-      JSON.stringify({ publicKey: "public-only", privateKey: "test-private" }),
-    );
+    f.database.db
+      .insert(settings)
+      .values({
+        key: "vapid_key",
+        value: { publicKey: "public-only", privateKey: "test-private" },
+      })
+      .run();
     expect(await f.read()).toEqual({
       ...initial,
       runningAiCount: 3,

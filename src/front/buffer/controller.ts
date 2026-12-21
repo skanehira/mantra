@@ -147,7 +147,10 @@ export type ItemKeyTarget = {
 };
 export type ItemSearch = { query: string; direction: 1 | -1 };
 export type RecordTarget = { seq: number; seqLine?: number };
-export type RecordOpener = (seq: number, seqLine?: number) => RecordTarget | undefined;
+export type RecordOpener = (
+  seq: number,
+  seqLine?: number,
+) => RecordTarget | undefined | Promise<RecordTarget | undefined>;
 export type Mode =
   | "NORMAL"
   | "INSERT"
@@ -1239,18 +1242,41 @@ export class BufferController {
     const window = this.window(side);
     return window?.lines()[window.position().line];
   }
-  placeRecord(side: string, seq: number, seqLine: number, column: number): boolean {
+  placeRecord(
+    side: string,
+    seq: number,
+    seqLine: number,
+    column: number,
+  ): boolean | Promise<boolean> {
     const line = this.openRecordLine(side, seq, seqLine);
+    if (line instanceof Promise)
+      return line.then((resolved) => {
+        if (resolved === null) return false;
+        this.place(side, resolved, column);
+        return true;
+      });
     if (line === null) return false;
     this.place(side, line, column);
     return true;
   }
-  private openRecordLine(side: string, seq: number, seqLine?: number): number | null {
+  private openRecordLine(
+    side: string,
+    seq: number,
+    seqLine?: number,
+  ): number | null | Promise<number | null> {
     const window = this.window(side);
-    const target = window && this.recordOpeners.get(window.view)?.(seq, seqLine);
-    if (target) window.flush?.();
-    return target
-      ? findSeqLine(this.windowLines(side), target.seq, target.seqLine)
+    const opened = window && this.recordOpeners.get(window.view)?.(seq, seqLine);
+    if (opened instanceof Promise) {
+      return opened.then((target) => {
+        if (target) this.window(side)?.flush?.();
+        return target
+          ? findSeqLine(this.windowLines(side), target.seq, target.seqLine)
+          : findSeqLine(this.windowLines(side), seq, seqLine);
+      });
+    }
+    if (opened) window?.flush?.();
+    return opened
+      ? findSeqLine(this.windowLines(side), opened.seq, opened.seqLine)
       : findSeqLine(this.windowLines(side), seq, seqLine);
   }
   windowPosition(side: string): SavedPosition | undefined {
@@ -2387,12 +2413,18 @@ export class BufferController {
     }
     this.restoration = null;
     const byId = jump.id ? handle.lines().findIndex((line) => line.id === jump.id) : -1;
-    const bySeq =
-      byId >= 0 || jump.seq === undefined
-        ? null
-        : side === "main"
-          ? this.openRecordLine(side, jump.seq, jump.seqLine)
-          : findSeqLine(handle.lines(), jump.seq, jump.seqLine);
+    let bySeq: number | null = null;
+    if (byId < 0 && jump.seq !== undefined) {
+      if (side === "main") {
+        const opened = this.openRecordLine(side, jump.seq, jump.seqLine);
+        if (opened instanceof Promise) {
+          void opened.then((resolved) => {
+            if (resolved !== null) this.place(side, resolved, 0);
+          });
+          bySeq = findSeqLine(handle.lines(), jump.seq, jump.seqLine);
+        } else bySeq = opened;
+      } else bySeq = findSeqLine(handle.lines(), jump.seq, jump.seqLine);
+    }
     const line = byId >= 0 ? byId : (bySeq ?? jump.line);
     if (!preserveFocus && this.held.length === 0 && this.windowCanTakeFocus()) this.focus(side);
     handle.place(

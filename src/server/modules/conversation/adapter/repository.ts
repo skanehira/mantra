@@ -68,6 +68,20 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         ? {}
         : { timeline_comments: timelineInputCommentSchema.array().parse(JSON.parse(comments)) }),
     }));
+  const toolResultContent: ConversationRepository["toolResultContent"] = (id, seq) => {
+    const row = sqlite
+      .prepare(
+        "SELECT payload FROM conversation_events WHERE conversation_id=? AND seq=? AND type='tool_result'",
+      )
+      .get(id, seq) as { payload: string } | undefined;
+    if (!row) return null;
+    try {
+      const payload = JSON.parse(row.payload) as { content?: unknown };
+      return typeof payload.content === "string" ? payload.content : "";
+    } catch {
+      return null;
+    }
+  };
   const events: ConversationRepository["events"] = (id, after = 0, limit = 2001) =>
     (
       sqlite
@@ -149,6 +163,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         .run(id);
     },
     events,
+    toolResultContent,
     latestPermissionRequest: (id) => {
       const row = sqlite
         .prepare(

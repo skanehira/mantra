@@ -419,7 +419,7 @@ describe("ツールの結果の画像の保存", () => {
       calls,
       save: (image: { mediaType: string; data: Buffer }) => {
         calls.push({ mediaType: image.mediaType, bytes: image.data.length });
-        return `img-${calls.length}`;
+        return { id: `img-${calls.length}`, mediaType: image.mediaType };
       },
     };
   };
@@ -439,10 +439,10 @@ describe("ツールの結果の画像の保存", () => {
   it.each([
     { name: "ちょうど 5 MB の画像は保存する", bytes: megabytes5, kept: true },
     { name: "5 MB を 1 バイト超える画像は保存しない", bytes: megabytes5 + 1, kept: false },
-  ])("$name", ({ bytes, kept }) => {
+  ])("$name", async ({ bytes, kept }) => {
     const target = saved();
     expect(
-      toolResultEvents(
+      await toolResultEvents(
         result([{ mediaType: "image/png", data: Buffer.alloc(bytes) }]),
         target.save,
       ),
@@ -454,13 +454,13 @@ describe("ツールの結果の画像の保存", () => {
     expect(target.calls).toEqual(kept ? [{ mediaType: "image/png", bytes }] : []);
   });
 
-  it("20 枚目までを保存し、21 枚目からは保存せずに数える", () => {
+  it("20 枚目までを保存し、21 枚目からは保存せずに数える", async () => {
     const target = saved();
     const images = Array.from({ length: 21 }, () => ({
       mediaType: "image/webp",
       data: Buffer.from("x"),
     }));
-    expect(toolResultEvents(result(images), target.save)).toEqual([
+    expect(await toolResultEvents(result(images), target.save)).toEqual([
       payload({
         images: Array.from({ length: 20 }, (_, index) => ({
           id: `img-${index + 1}`,

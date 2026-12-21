@@ -96,7 +96,6 @@ async function fixture() {
     },
     conversations: createConversationDependencies({
       sqlite: database.sqlite,
-      home,
       runner: link,
       id: ulid,
       now,

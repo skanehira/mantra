@@ -319,13 +319,13 @@ CLI の履歴から会話を引き継いで保護を付けた worktree は、会
 1. ランナーで会話の終了を先に予約し、そのスレッドも 1 件ずつ予約する。動いている AI を止め、実行を手放す。ランナーにつながらなければ 503 にし、何も消さない
 2. 会話とスレッドの、取り下げていない通知を取り下げる。取り下げの push も送る (`features/inbox.md`「ほかの端末の通知を消す」の口を呼ぶ)
 3. トランザクションの中で予約が有効であることを確かめる。同じトランザクションで、対象の会話とスレッドの行と、それらを対象とする `notifications` の行を消す
-4. 会話に属するイベント・定期レポート・移行したタイムラインの記録も同時に消す。書きかけなどと同じく外部キーの `ON DELETE CASCADE` で同時に消える (DESIGN.md「データスキーマ」)
+4. 会話に属するイベント・定期レポート・移行したタイムラインの記録と `conversation_images` の参照も同時に消す。書きかけなどと同じく外部キーの `ON DELETE CASCADE` で同時に消える (DESIGN.md「データスキーマ」)。スレッドを削除したときは、スレッドが持つ参照だけが消え、元の会話が持つ画像の参照は残る
 5. スレッドを消したときは、同じトランザクションで、元の会話のストックのうち、そのスレッドを指す件の `thread_conversation_id` を空にする
-6. コミットのあと、会話とスレッドの画像のディレクトリ (`<データのディレクトリ>/images/<conversation_id>/`。貼り付けた画像とツールの結果の画像。`features/runtime.md`「書くプロセスの分担」) を消す。消せなかったディレクトリはログに残し、応答は成功にする
+6. コミットのあと、削除した会話とスレッドから参照されなくなった `image_blobs` の行 (ほかの `conversation_images` の行から参照されていないもの) を消す。スレッドだけを削除したときは、元の会話が参照する画像は残る。消せなかったときはログに残し、応答は成功にする
 7. 配信の `inbox` へ `changed` を送る。元の会話が残る場合は、その会話にもストックとスレッドの `changed` を送る。削除した会話を開いているタブは、次の API 呼び出しで 404 を受ける
 8. 削除した会話の worktree を消す (「閉じた会話の worktree を消す」)。スレッドだけを削除したときは、元の会話が使い続けるので何もしない
 
-- 消さないもの: 変更の残る worktree とそのブランチ、アプリが作っていないブランチ、Claude Code の会話の記録と端末のプラグインのファイル、旧版が残した決まったことのファイル (`features/operations.md`「データの置き場所」の `decisions/`)
+- 消さないもの: 変更の残る worktree とそのブランチ、アプリが作っていないブランチ、Claude Code の会話の記録と端末のプラグインのファイル、旧版が残した決まったことのファイル (`features/operations.md`「データの置き場所」の `decisions/`)、ほかの会話 (元の会話を含む) が持つ画像の参照と、それが参照する `image_blobs` の行
 - 作成中の定期レポートの打ち切りは `features/work-monitor.md`「概要と定期レポートの生成」に従う
 - 作成中の定期レポートの打ち切りは `features/work-monitor.md`「定期レポートの生成」に従う
 - 確認は y / n で挟む (方針 P6、DESIGN.md「画面の共通の作り」)。確認で y 以外を押したら、何もしない
@@ -441,8 +441,8 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | 開き直す。閉じる前に知らせた会話の工程を空にして工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す → conversations (`closed_at`、`stage`、`stage_changed_at`)、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
 | ストックの送信で開き直すときも、同じ条件で会話の工程を空にし、空にしたかを返す → conversations (`closed_at`、`stage`、`stage_changed_at`)、conversation_stage_events | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
 | ストックの送信で開き直して工程を空にしたら、`conversation:<id>` の `changed` を `parts` に `stage` を入れて出す | ユースケース | `src/server/modules/stock/usecase/send-stock.ts` | 足す |
-| 削除 → conversations (子の行は ON DELETE CASCADE で消える)、notifications、stock_items (`thread_conversation_id`)。コミットのあとに画像のディレクトリを消す | ユースケース | `src/server/modules/conversation/usecase/delete.ts` | 足す |
-| 削除で消す画像のディレクトリの口と、その実物の配線 | ドメイン、インフラ | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts` | 足す |
+| 削除 → conversations (子の行は ON DELETE CASCADE で消える)、notifications、stock_items (`thread_conversation_id`)。コミットのあとに参照の無くなった `image_blobs` の行を消す | ユースケース | `src/server/modules/conversation/usecase/delete.ts` | 足す |
+| 削除で残った `conversation_images` の参照と、参照の無くなった `image_blobs` の行を消す口と、その実物の配線 | ドメイン、インフラ | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts`、`src/shared/images/store.ts` | 足す |
 | 閉じた会話の worktree を消すか決めて消す (「閉じた会話の worktree を消す」の表の 1 と、`remove-worktree.ts` の結果から `result` と `keptBranch` を決める) → worktrees、conversations | ユースケース | `src/server/modules/workspace/usecase/remove-closed-worktree.ts` | 作る |
 | worktree を消す処理に、閉じた会話の片付けの指定を足す。指定があれば、取った排他の中で「閉じた会話の worktree を消す」の表の 2 と 3 を確かめてから、`features/worktree-terminal.md`「消す」の表の 1〜5 の判定と消す手順に進む | ユースケース | `src/server/modules/workspace/usecase/remove-worktree.ts` | 足す |
 | worktree の Repository の口に、会話の作業場所と生きている裏のタスクの有無を読む口を足す。worktree の一覧の会話に、スレッドの元の会話と生きている裏のタスクの有無を足す | ドメイン (Port)、インフラ (Repository) | `src/server/modules/workspace/domain/worktree-ports.ts`、`src/server/modules/workspace/adapter/worktree-repository.ts` | 足す |

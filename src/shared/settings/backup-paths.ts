@@ -1,5 +1,5 @@
-const dailyFile = /^mantra-(\d{4}-\d{2}-\d{2})\.db$/;
-const beforeRestoreFile = /^(before-restore-\d{8}-\d{6})\.db$/;
+const dailyFile = /^mantra-(\d{4}-\d{2}-\d{2})\.db(?:\.zst)?$/;
+const beforeRestoreFile = /^(before-restore-\d{8}-\d{6})\.db(?:\.zst)?$/;
 
 export function backupFileId(name: string) {
   const daily = dailyFile.exec(name);
@@ -9,8 +9,17 @@ export function backupFileId(name: string) {
 }
 
 export function backupFileName(id: string): string | undefined {
+  const name = id.startsWith("before-restore-") ? `${id}.db.zst` : `mantra-${id}.db.zst`;
+  return backupFileId(name) ? name : undefined;
+}
+
+export function legacyBackupFileName(id: string): string | undefined {
   const name = id.startsWith("before-restore-") ? `${id}.db` : `mantra-${id}.db`;
   return backupFileId(name) ? name : undefined;
+}
+
+export function isCompressedBackup(name: string): boolean {
+  return name.endsWith(".zst");
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -20,5 +29,5 @@ export function backupDay(date: Date): string {
 }
 
 export function beforeRestoreName(date: Date): string {
-  return `before-restore-${backupDay(date).replaceAll("-", "")}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}.db`;
+  return `before-restore-${backupDay(date).replaceAll("-", "")}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}.db.zst`;
 }

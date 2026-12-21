@@ -67,6 +67,8 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
   return {
     get: (id) => request(path(id)),
     events: (id, after) => request(`${path(id)}/events?after=${after}&limit=2000`),
+    toolResultContent: (id, seq, signal) =>
+      request(`${path(id)}/events/${seq}/content`, "GET", undefined, undefined, signal),
     projects: async () =>
       (await request<{ projects: Awaited<ReturnType<ConversationApi["projects"]>> }>("/projects"))
         .projects,

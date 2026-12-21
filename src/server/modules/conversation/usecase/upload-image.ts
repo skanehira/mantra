@@ -4,7 +4,7 @@ import {
   type ConversationDependencies,
   type ConversationError,
 } from "../domain/ports";
-export function uploadImage(
+export async function uploadImage(
   id: string,
   mediaType: string,
   bytes: Uint8Array,
@@ -20,7 +20,8 @@ export function uploadImage(
       message: "入力を確認してください。",
     });
   const imageId = deps.id();
-  return deps.images
-    .save(id, imageId, mediaType, bytes)
-    .map(() => ({ image: { id: imageId, mediaType, bytes: bytes.length } }));
+  const saved = await deps.images.save(id, imageId, mediaType, bytes);
+  return saved.map(({ mediaType: storedType, bytes: storedBytes }) => ({
+    image: { id: imageId, mediaType: storedType, bytes: storedBytes },
+  }));
 }

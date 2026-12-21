@@ -29,7 +29,10 @@ import {
   backupFileId,
   backupFileName,
   beforeRestoreName,
+  isCompressedBackup,
+  legacyBackupFileName,
 } from "../../../../shared/settings/backup-paths";
+import { compressBackupFile, decompressBackupFile } from "../../../../shared/settings/backup-codec";
 
 function missing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -51,8 +54,12 @@ export function createRestoreFiles(
   const marker = join(state, "restore.json");
   const dbPath = join(data, "mantra.db");
   const sourcePath = (id: string) => {
-    const name = backupFileName(id);
-    return name === undefined ? undefined : join(dir, name);
+    for (const name of [backupFileName(id), legacyBackupFileName(id)]) {
+      if (name === undefined) continue;
+      const path = join(dir, name);
+      if (regularFile(path)) return path;
+    }
+    return undefined;
   };
   const locked = async (run: () => Promise<void> | void) => {
     const lock = await acquireLock({ lockPath: join(state, "db.lock") });
@@ -127,15 +134,22 @@ export function createRestoreFiles(
         const snapshotName = beforeRestoreName(new Date(status.at));
         const snapshot = join(dir, snapshotName);
         const pendingBackup = join(dir, snapshotName + ".tmp");
+        const rawSnapshot = join(dir, snapshotName + ".raw.tmp");
         const current = new Database(dbPath, { fileMustExist: true });
         try {
           mkdirSync(dir, { recursive: true, mode: 0o700 });
-          await current.backup(pendingBackup);
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (!entry.isFile() || !entry.name.endsWith(".tmp")) continue;
+            const base = entry.name.replace(/\.(?:raw\.)?tmp$/, "");
+            if (backupFileId(base)?.kind === "before_restore") rmSync(join(dir, entry.name));
+          }
+          await current.backup(rawSnapshot);
+          chmodSync(rawSnapshot, 0o600);
+          await compressBackupFile(rawSnapshot, pendingBackup);
           chmodSync(pendingBackup, 0o600);
           removeRestoreStaging(data);
-          copyFileSync(path, temp);
-          chmodSync(temp, 0o600);
           renameSync(pendingBackup, snapshot);
+          rmSync(rawSnapshot, { force: true });
           for (const entry of readdirSync(dir, { withFileTypes: true })) {
             if (
               entry.isFile() &&
@@ -144,6 +158,9 @@ export function createRestoreFiles(
             )
               rmSync(join(dir, entry.name));
           }
+          if (isCompressedBackup(path)) await decompressBackupFile(path, temp);
+          else copyFileSync(path, temp);
+          chmodSync(temp, 0o600);
           const restored = new Database(temp, { fileMustExist: true });
           try {
             if (restored.pragma("integrity_check", { simple: true }) !== "ok")
@@ -165,6 +182,7 @@ export function createRestoreFiles(
         } finally {
           if (current.open) current.close();
           rmSync(pendingBackup, { force: true });
+          rmSync(rawSnapshot, { force: true });
           removeRestoreStaging(data);
         }
       });

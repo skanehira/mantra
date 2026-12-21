@@ -19,7 +19,7 @@ import type { CodexConnection, CodexRpcEvents } from "./codex-rpc";
 import { CommandCache } from "./command-cache";
 import { createIpcRoutes } from "./ipc-routes";
 import { AgentRouter } from "./agent-router";
-import { createImageFiles } from "./image-files";
+import { createImageStore } from "./image-store";
 import { ScriptedAgent } from "./scripted-agent";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 
@@ -65,7 +65,7 @@ function runtimeFixture(
     store,
     agent,
     commands: new CommandCache(),
-    images: createImageFiles(home),
+    images: createImageStore(database.sqlite),
     clock: options?.clock ?? { now: () => 5_000, setTimeout: () => () => {} },
     harness: options?.harness,
     id: () => `id-${++n}`,
