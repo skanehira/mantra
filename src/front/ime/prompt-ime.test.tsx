@@ -676,6 +676,286 @@ describe("本文の先頭の /", () => {
     });
     expect(pasted.view.state.doc.toString()).toBe("・");
   });
+
+  const filteringCompletion: NonNullable<PromptSpec["completion"]> = {
+    sources: [
+      {
+        char: "/",
+        anywhere: false,
+        name: "スキル",
+        query: (term) => ({
+          kind: "items",
+          items: ["/dev-spec", "/dev-2", "/harness:other"]
+            .filter((label) => label.slice(1).startsWith(term))
+            .map((label) => ({ insert: label, label, description: "" })),
+        }),
+      },
+    ],
+    subscribe: () => () => {},
+  };
+
+  it("日本語入力がオンのとき、本文の先頭で / を打って続けて dev-2 と打つと、/dev-2 がそのまま本文に入り、補完のウィンドウが打った文字で絞り込まれる。未確定の文字は出ず、入力モードの札も出し直さない", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { view, press, typeKeys, preedit, badge, modeLabel } = await mount({
+      extra: { completion: filteringCompletion },
+    });
+    const options = () =>
+      within(screen.getByRole("listbox", { name: "補完の候補の一覧" }))
+        .getAllByRole("option")
+        .map((row) => row.firstElementChild?.textContent);
+    await press("j", { ctrlKey: true });
+    expect(modeLabel()?.textContent).toBe("あ");
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    await typeKeys("/dev");
+    expect({
+      doc: view.state.doc.toString(),
+      preedit: preedit(),
+      badge: badge(),
+      label: modeLabel()?.textContent,
+      options: options(),
+    }).toEqual({
+      doc: "/dev",
+      preedit: "",
+      badge: "INSERT",
+      label: "あ",
+      options: ["/dev-spec", "/dev-2"],
+    });
+    await typeKeys("-2");
+    expect({
+      doc: view.state.doc.toString(),
+      preedit: preedit(),
+      label: modeLabel()?.textContent,
+      options: options(),
+    }).toEqual({
+      doc: "/dev-2",
+      preedit: "",
+      label: "あ",
+      options: ["/dev-2"],
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(modeLabel()).toBeNull();
+  });
+
+  it("本文の先頭の / のあとにスキル名を打っているあいだは、Space を打つまで打った文字がそのまま本文に入り、Space を打ったあとに ka と打つと未確定の文字に「か」が出る", async () => {
+    const { view, press, typeKeys, preedit } = await mount({
+      extra: { completion: skillCompletion },
+    });
+    await press("j", { ctrlKey: true });
+    await typeKeys("/dev");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev",
+      preedit: "",
+    });
+    let passed = false;
+    await act(async () => {
+      passed = fireEvent.keyDown(view.contentDOM, { key: " " });
+    });
+    expect(passed).toBe(true);
+    act(() => {
+      const head = view.state.selection.main.head;
+      view.dispatch({ changes: { from: head, insert: " " }, selection: { anchor: head + 1 } });
+    });
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev ",
+      preedit: "",
+    });
+    await typeKeys("ka");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev ",
+      preedit: "か",
+    });
+  });
+
+  it("本文の先頭の / の語の中で改行を打つと、次の行では日本語入力に戻る", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("/dev");
+    await press("Enter");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev\n",
+      preedit: "",
+    });
+    await typeKeys("ka");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev\n",
+      preedit: "か",
+    });
+  });
+
+  it.each(["Enter", "Tab"])(
+    "本文の先頭の / のあとにスキル名を打っているときに %s で補完の候補を入れると、入れたスキル名の後ろの空白のあとは日本語入力に戻る",
+    async (key) => {
+      const { view, press, typeKeys, preedit } = await mount({
+        extra: { completion: skillCompletion },
+      });
+      await press("j", { ctrlKey: true });
+      await typeKeys("/dev");
+      await press(key);
+      expect({
+        doc: view.state.doc.toString(),
+        cursor: view.state.selection.main.head,
+      }).toEqual({ doc: "/harness:dev-feat-spec ", cursor: 23 });
+      await typeKeys("ka");
+      expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+        doc: "/harness:dev-feat-spec ",
+        preedit: "か",
+      });
+    },
+  );
+
+  it.each([
+    { name: "2 行目の先頭", initialText: "/dev\nx", head: 5 },
+    { name: "文中", initialText: "foo bar", head: 4 },
+    { name: "カーソルが空白の後ろにあるとき", initialText: "/dev ", head: 5 },
+    { name: "先頭の / の前", initialText: "/dev", head: 0 },
+  ])(
+    "日本語入力がオンのとき、本文の先頭の / の語の外 ($name) で英字を打つと、今までどおり未確定の文字にかなが出る",
+    async ({ initialText, head }) => {
+      const { view, press, typeKeys, preedit, badge, modeLabel } = await mount({
+        extra: { initialText },
+      });
+      act(() => view.dispatch({ selection: { anchor: head } }));
+      await press("j", { ctrlKey: true });
+      await typeKeys("ka");
+      expect({
+        doc: view.state.doc.toString(),
+        preedit: preedit(),
+        badge: badge(),
+        label: modeLabel()?.textContent,
+      }).toEqual({
+        doc: initialText,
+        preedit: "か",
+        badge: "INSERT",
+        label: "あ",
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: "文字を選んでいるとき",
+      select: (view: EditorView) => view.dispatch({ selection: { anchor: 1, head: 3 } }),
+    },
+    {
+      name: "カーソルが複数のとき",
+      select: (view: EditorView) =>
+        view.dispatch({
+          selection: EditorSelection.create([EditorSelection.cursor(1), EditorSelection.cursor(4)]),
+        }),
+    },
+  ])(
+    "本文の先頭の / の語の中で $name に英字を打つと、未確定の文字にかなが入る",
+    async ({ select }) => {
+      const { view, press, typeKeys, preedit } = await mount({ extra: { initialText: "/dev" } });
+      act(() => select(view));
+      await press("j", { ctrlKey: true });
+      await typeKeys("ka");
+      expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+        doc: "/dev",
+        preedit: "か",
+      });
+    },
+  );
+
+  it("ASCII モードでは本文の先頭の / の語の中でも英字を未確定の文字に入れる", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await press("/");
+    await press(";");
+    await typeKeys("d");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/",
+      preedit: "d",
+    });
+  });
+
+  it("本文の先頭の / の語の中でも、未確定の文字があるときは印字できる文字を未確定の文字に足す", async () => {
+    const { view, press, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await press("/");
+    await press(";");
+    await press("a");
+    await press(";");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/",
+      preedit: "a",
+    });
+    await press("d");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/",
+      preedit: "ad",
+    });
+  });
+
+  it("本文の先頭の / を Backspace で消したあとに英字を打つと、未確定の文字にかなが出る", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    await press("/");
+    await press("Backspace");
+    expect(view.state.doc.toString()).toBe("");
+    await typeKeys("ka");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "",
+      preedit: "か",
+    });
+  });
+
+  it("本文の先頭の / の語の中では、/ を打って始めた場合に限らず、貼り付けた / で始まる語でも印字できる文字がそのまま本文に入る", async () => {
+    const { view, press, typeKeys, preedit } = await mount();
+    await press("j", { ctrlKey: true });
+    fireEvent.paste(view.contentDOM, {
+      clipboardData: { files: [], getData: () => "/dev" },
+    });
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev",
+      preedit: "",
+    });
+    await typeKeys("-2");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/dev-2",
+      preedit: "",
+    });
+  });
+
+  it("本文の先頭の / の語の中で Normal モードへ移って Insert に戻ると、カーソルが語の中にあるあいだは印字できる文字がそのまま本文に入る", async () => {
+    const { view, press, typeKeys, preedit, badge } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("/dev");
+    await press("Escape");
+    expect(badge()).toBe("NORMAL");
+    await press("a");
+    expect(badge()).toBe("INSERT");
+    await typeKeys("x");
+    expect({ doc: view.state.doc.toString(), preedit: preedit() }).toEqual({
+      doc: "/devx",
+      preedit: "",
+    });
+  });
+
+  it("本文の先頭の / で始まる語を除き、大文字で始めて打った英字は、かなにならずにそのまま未確定の文字に入る", async () => {
+    const outside = await mount();
+    await outside.press("j", { ctrlKey: true });
+    await outside.typeKeys("README");
+    expect({ doc: outside.view.state.doc.toString(), preedit: outside.preedit() }).toEqual({
+      doc: "",
+      preedit: "README",
+    });
+
+    const inside = await mount();
+    await inside.press("j", { ctrlKey: true });
+    await inside.typeKeys("/Dev");
+    expect({ doc: inside.view.state.doc.toString(), preedit: inside.preedit() }).toEqual({
+      doc: "/Dev",
+      preedit: "",
+    });
+  });
 });
 
 describe("日本語入力のキー", () => {
