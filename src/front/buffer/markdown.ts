@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { CodeMirror, getCM, Vim } from "@replit/codemirror-vim";
 import {
   changeFolds,
+  cursorLink,
   foldField,
   isMarkdownLine,
   lineConcealed,
@@ -10,6 +11,7 @@ import {
   messageSource,
   type MarkdownSource,
 } from "../lib/files/markdown-decorations";
+import type { LinkSpan } from "../lib/files/markdown-ranges";
 import { visibleStops } from "../lib/files/markdown-stops";
 import { foldOpen, setFold } from "../lib/files/markdown-fold";
 import { questionPrefix } from "../lib/conversation/lines";
@@ -153,8 +155,8 @@ const motionKeys: Record<string, string> = {
 const scrollKeys = new Set(["<C-d>", "<C-u>"]);
 const firstStopKeys = new Set(["^", "G", "H", "M", "L", "{", "}"]);
 
-function firstStop(state: EditorState, line: number) {
-  const found = markdownStops(state, line);
+function firstStop(state: EditorState, line: number, link: LinkSpan | null) {
+  const found = markdownStops(state, line, link);
   if (found)
     return found.stops.find(
       (stop, index) => found.marks[index] || !/\s/.test(found.text.slice(stop, found.ends[index])),
@@ -168,15 +170,16 @@ function toFirstStop(view: EditorView, token: string, origin: "user" | "mapping"
   if (!cm || !vim || vim.visualMode || vim.inputState.operator || vim.expectLiteralNext) return;
   const pending = vim.inputState.keyBuffer.join("");
   if (token === "g" ? !/^(?:[1-9]\d*)?g$/.test(pending) : pending !== vimCount(view)) return;
+  const link = cursorLink(view.state);
   Vim.handleKey(cm, token, origin);
-  placeFirstStop(view);
+  placeFirstStop(view, link);
   return true;
 }
 
-export function placeFirstStop(view: EditorView) {
+export function placeFirstStop(view: EditorView, link: LinkSpan | null) {
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
-  const first = firstStop(view.state, line.number - 1);
+  const first = firstStop(view.state, line.number - 1, link);
   if (first !== undefined && line.from + first !== head)
     view.dispatch({ selection: EditorSelection.single(line.from + first) });
 }
@@ -276,8 +279,12 @@ export function foldMotion(view: EditorView, token: string, origin: "user" | "ma
 
 export type MarkdownStops = { text: string; stops: number[]; ends: number[]; marks: boolean[] };
 
-export function markdownStops(state: EditorState, line: number): MarkdownStops | undefined {
-  const concealed = lineConcealed(state, line);
+export function markdownStops(
+  state: EditorState,
+  line: number,
+  link: LinkSpan | null = cursorLink(state),
+): MarkdownStops | undefined {
+  const concealed = lineConcealed(state, line, link);
   if (!concealed.length) return;
   const text = state.doc.line(line + 1).text;
   const stops = visibleStops(text, concealed);
@@ -291,14 +298,22 @@ export function markdownStops(state: EditorState, line: number): MarkdownStops |
   return { text, stops, ends, marks };
 }
 
-export function concealedCursorLetter(state: EditorState): string | undefined {
+function cursorLabel(state: EditorState) {
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
   const concealed = lineConcealed(state, line.number - 1);
   if (!concealed.length) return;
   if (!visibleStops(line.text, concealed).length) return "";
-  const label = concealed.find((range) => range.from === head - line.from)?.label;
-  return label?.slice(0, findClusterBreak(label, 0));
+  return concealed.find((range) => range.from === head - line.from)?.label;
+}
+
+export function cursorOnMark(state: EditorState): boolean {
+  return !!cursorLabel(state);
+}
+
+export function concealedCursorLetter(state: EditorState): string | undefined {
+  const label = cursorLabel(state);
+  return label === "" ? "" : undefined;
 }
 
 function stopIndex(stops: readonly number[], column: number) {

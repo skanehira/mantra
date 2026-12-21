@@ -37,7 +37,13 @@ import {
   type QuotedRules,
   type TextWidth,
 } from "./markdown-table";
-import { blockRanges, blockTheme, Marker, type CodeLineInfo } from "./markdown-blocks";
+import {
+  blockRanges,
+  blockTheme,
+  MARK_CURSOR_CLASS,
+  Marker,
+  type CodeLineInfo,
+} from "./markdown-blocks";
 import {
   CellImage,
   hasImageSyntax,
@@ -53,7 +59,7 @@ import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { markdown } from "./markdown-syntax";
 import { BAND_END } from "../../buffer/band";
-import { inCell, markdownSpans, type InlineFormat } from "./markdown-ranges";
+import { inCell, markdownSpans, type InlineFormat, type LinkSpan } from "./markdown-ranges";
 import type { Concealed } from "./markdown-stops";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
@@ -74,21 +80,23 @@ const cellBreak = Decoration.replace({ widget: new CellBreak() });
 
 class ImageLabel extends WidgetType {
   private readonly alt: string;
+  private readonly cursor: boolean;
 
-  constructor(alt: string) {
+  constructor(alt: string, cursor: boolean) {
     super();
     this.alt = alt;
+    this.cursor = cursor;
   }
   get label(): string {
     return imageLabel(this.alt);
   }
   eq(other: ImageLabel): boolean {
-    return this.alt === other.alt;
+    return this.alt === other.alt && this.cursor === other.cursor;
   }
   toDOM(): HTMLElement {
     const span = document.createElement("span");
     span.textContent = this.label;
-    span.className = "cm-file-link";
+    span.className = this.cursor ? `cm-file-link ${MARK_CURSOR_CLASS}` : "cm-file-link";
     return span;
   }
 }
@@ -204,6 +212,8 @@ export function markdownRanges(
     imageWidth = () => null,
     window,
     fontSize = 16,
+    link,
+    cursor,
   }: {
     tree?: MarkdownTree;
     width?: TextWidth;
@@ -212,6 +222,8 @@ export function markdownRanges(
     imageWidth?: (url: string) => number | null;
     window?: { from: number; to: number };
     fontSize?: number;
+    link?: LinkSpan | null;
+    cursor?: number;
   } = {},
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
@@ -219,14 +231,14 @@ export function markdownRanges(
     const { url } = imageOf(node, slice, base);
     return url === null ? null : imageWidth(url);
   };
-  const imageWidget = (node: SyntaxNode) => {
+  const imageWidget = (node: SyntaxNode, at: number) => {
     const { alt, url } = imageOf(node, slice, base);
     return url !== null && inCell(node)
       ? new CellImage(url, alt, relayoutTables)
-      : new ImageLabel(alt);
+      : new ImageLabel(alt, at === cursor);
   };
   const lineLayers: QuotedRules = new Map();
-  const ranges = markdownSpans(doc, reveal, from, to, tree, window).flatMap(
+  const ranges = markdownSpans(doc, reveal, from, to, tree, window, link).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
         case "cell-break":
@@ -234,7 +246,7 @@ export function markdownRanges(
         case "hide":
           return [
             Decoration.replace({
-              widget: range.image ? imageWidget(range.image) : undefined,
+              widget: range.image ? imageWidget(range.image, range.from) : undefined,
             }).range(range.from, range.to),
           ];
         case "mark":
@@ -270,7 +282,7 @@ export function markdownRanges(
     },
   );
   const codeLines = codeBlockLines(doc, tree, from, reveal);
-  const block = blockRanges(doc, tree, from, reveal, lineLayers, codeLines, window);
+  const block = blockRanges(doc, tree, from, reveal, lineLayers, codeLines, window, cursor);
   const extra: Range<Decoration>[] = [];
   for (const [number, layers] of lineLayers) {
     if (block.decorated.has(number)) continue;
@@ -577,6 +589,42 @@ const pointerHeld = StateField.define<boolean>({
     tr.effects.reduce((held, effect) => (effect.is(holdPointer) ? effect.value : held), value),
 });
 
+export const holdLink = StateEffect.define<boolean>();
+const heldLink = StateField.define<{ link: LinkSpan | null } | null>({
+  create: () => null,
+  update: (value, tr) =>
+    tr.effects.reduce<{ link: LinkSpan | null } | null>(
+      (held, effect) =>
+        effect.is(holdLink) ? (effect.value ? { link: cursorLink(tr.startState) } : null) : held,
+      value,
+    ),
+});
+
+function linkAround(state: EditorState, position: number): LinkSpan | null {
+  const layout = state.field(foldField, false);
+  const range = layout?.groups
+    .flatMap((group) => group.ranges)
+    .find(({ from, to }) => from <= position && position < to);
+  if (!range) return null;
+  const tree = range.tree ?? layoutTree(state, range.from, range.to);
+  for (
+    let node: SyntaxNode | null = tree.resolveInner(position - range.from, 1);
+    node;
+    node = node.parent
+  )
+    if (node.name === "Link" || node.name === "Autolink")
+      return { from: node.from + range.from, to: node.to + range.from };
+  return null;
+}
+
+export function cursorLink(state: EditorState): LinkSpan | null {
+  const held = state.field(heldLink, false);
+  if (held) return held.link;
+  const { selection } = state;
+  if (selection.ranges.length > 1 || !selection.main.empty) return null;
+  return linkAround(state, selection.main.head);
+}
+
 function revealedLines(state: EditorState): ReadonlySet<number> {
   const { doc, selection } = state;
   const lines = new Set<number>();
@@ -597,6 +645,9 @@ function decorations(
 ): DecorationSet {
   const { doc, selection } = view.state;
   const reveal = revealedLines(view.state);
+  const link = cursorLink(view.state);
+  const cursor =
+    selection.ranges.length === 1 && selection.main.empty ? selection.main.head : undefined;
   const decorations: Range<Decoration>[] = [];
   const { groups, plain, parser } = view.state.field(foldField);
   const visible = ({ from, to }: { from: number; to: number }) =>
@@ -641,6 +692,8 @@ function decorations(
           base: view.state.facet(markdownImageBase),
           imageWidth: layout.imageWidth,
           fontSize: layout.lineFont,
+          link,
+          cursor,
         }),
       );
     }
@@ -752,6 +805,11 @@ export const markdownTheme: Extension = EditorView.theme({
     cursor: "pointer",
   },
   ".cm-file-link": { color: "var(--color-accent)" },
+  [`&.cm-focused .${MARK_CURSOR_CLASS}`]: {
+    backgroundColor: "var(--color-accent)",
+    color: "var(--color-surface)",
+    borderRadius: "2px",
+  },
   ".cm-file-rule": {
     backgroundImage: "linear-gradient(var(--color-line), var(--color-line))",
     backgroundRepeat: "no-repeat",
@@ -801,6 +859,7 @@ const markdownPlugin = ViewPlugin.fromClass(
 export const markdownDisplay: Extension = [
   foldField,
   pointerHeld,
+  heldLink,
   markdownPlugin,
   mermaidField(
     (state) =>
@@ -828,9 +887,10 @@ export function concealedRanges(
   to: number,
   tree?: MarkdownTree,
   window?: { from: number; to: number },
+  link?: LinkSpan | null,
 ): Map<number, Concealed[]> {
   const lines = new Map<number, Concealed[]>();
-  for (const range of markdownRanges(doc, new Set(), from, to, { tree, window })) {
+  for (const range of markdownRanges(doc, new Set(), from, to, { tree, window, link })) {
     if (!range.value.point || range.from >= range.to) continue;
     const { widget } = range.value.spec;
     const line = doc.lineAt(range.from);
@@ -878,9 +938,20 @@ export function isMarkdownLine(state: EditorState, index: number) {
   return lineRange(state, index) !== undefined;
 }
 
-export function lineConcealed(state: EditorState, index: number): readonly Concealed[] {
+export function lineConcealed(
+  state: EditorState,
+  index: number,
+  link: LinkSpan | null = cursorLink(state),
+): readonly Concealed[] {
   const layout = state.field(foldField, false);
   if (!layout || index < 0 || index >= state.doc.lines) return [];
+  const row = state.doc.line(index + 1);
+  if (link && link.from <= row.to && row.from < link.to) {
+    const range = lineRange(state, index);
+    if (!range) return [];
+    const tree = range.tree ?? layoutTree(state, range.from, range.to);
+    return concealedRanges(state.doc, range.from, range.to, tree, row, link).get(row.number) ?? [];
+  }
   let lines = concealedLines.get(layout);
   if (!lines) concealedLines.set(layout, (lines = new Map()));
   const cached = lines.get(index);

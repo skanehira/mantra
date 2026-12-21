@@ -1,7 +1,9 @@
 import { matchReceivedText } from "../lib/files/received-text";
 import type { WebLink } from "../lib/files/markdown-links";
 import {
+  cursorLink,
   foldField,
+  holdLink,
   holdPointer,
   webLinkSource,
   webLinkAt,
@@ -46,6 +48,7 @@ import { findGroupLine, findSeqLine } from "./seq-index";
 import {
   bufferChangeFilter,
   restoreFoldPosition,
+  keepLinkColumn,
   tagPosition,
   type SearchMatch,
   bufferColumns,
@@ -81,6 +84,7 @@ import {
   placeFirstStop,
   visibleSelection,
   concealedCursorLetter,
+  cursorOnMark,
 } from "./markdown";
 import { imageResized } from "./image-item";
 import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
@@ -100,6 +104,7 @@ import {
   bufferTheme,
   CONCEALED_CURSOR,
   CURSOR_LETTER,
+  MARK_CURSOR,
   MENU_BUTTON,
   MENU_ON_CURSOR,
   QUOTE_BUTTON,
@@ -704,7 +709,9 @@ export function Buffer({
       view.scrollDOM.classList.toggle(STEADY_CURSOR, mode === "NORMAL" || mode === "VISUAL");
     };
     const updateConcealedCursor = () => {
-      const letter = vimMode(view) === "NORMAL" ? concealedCursorLetter(view.state) : undefined;
+      const normal = vimMode(view) === "NORMAL";
+      const letter = normal ? concealedCursorLetter(view.state) : undefined;
+      view.scrollDOM.classList.toggle(MARK_CURSOR, normal && cursorOnMark(view.state));
       view.scrollDOM.classList.toggle(CONCEALED_CURSOR, letter !== undefined);
       if (letter === undefined) view.scrollDOM.style.removeProperty(CURSOR_LETTER);
       else view.scrollDOM.style.setProperty(CURSOR_LETTER, JSON.stringify(letter));
@@ -940,8 +947,9 @@ export function Buffer({
         const requested = byId >= 0 ? byId : (bySeq ?? position.line);
         const target = Math.max(0, Math.min(requested, view.state.doc.lines - 1));
         const line = view.state.doc.line(target + 1);
+        const link = cursorLink(view.state);
         view.dispatch({
-          annotations: restoreFoldPosition.of(restore),
+          annotations: [restoreFoldPosition.of(restore), keepLinkColumn.of(true)],
           selection: EditorSelection.single(Math.min(line.to, line.from + position.column)),
           effects: EditorView.scrollIntoView(
             view.state.doc.line(
@@ -953,7 +961,7 @@ export function Buffer({
             { y: "start" },
           ),
         });
-        if (firstCharacter) placeFirstStop(view);
+        if (firstCharacter) placeFirstStop(view, link);
       },
       moveCursor: (line) =>
         view.dispatch({
@@ -1069,16 +1077,20 @@ export function Buffer({
         controller.options.openLink?.(link.url);
     };
     let holding = false;
-    const holdSelection = (event: MouseEvent) => {
+    const pressSelection = (event: MouseEvent) => {
       if (event.button !== 0) return;
       holding = true;
+      view.dispatch({ effects: holdLink.of(true) });
+    };
+    const holdSelection = (event: MouseEvent) => {
+      if (event.button !== 0) return;
       view.dispatch({ effects: holdPointer.of(true) });
     };
     const releaseSelection = () => {
       if (!holding || viewRef.current !== view) return;
       holding = false;
       view.dispatch({
-        effects: holdPointer.of(false),
+        effects: [holdPointer.of(false), holdLink.of(false)],
         selection: visibleSelection(view.state),
       });
     };
@@ -1231,6 +1243,7 @@ export function Buffer({
       controller?.update({});
     };
     view.dom.addEventListener("mousedown", pressLink, true);
+    view.dom.addEventListener("mousedown", pressSelection, true);
     view.dom.addEventListener("mousedown", holdSelection);
     view.dom.ownerDocument.defaultView?.addEventListener("mouseup", releaseSelection);
     view.dom.addEventListener("mousemove", moveLink, true);
@@ -1255,6 +1268,7 @@ export function Buffer({
       cm?.off("vim-mode-change", updateCursorMode);
       view.dom.removeEventListener("focusin", focus);
       view.dom.removeEventListener("mousedown", pressLink, true);
+      view.dom.removeEventListener("mousedown", pressSelection, true);
       view.dom.removeEventListener("mousedown", holdSelection);
       view.dom.ownerDocument.defaultView?.removeEventListener("mouseup", releaseSelection);
       view.dom.removeEventListener("mousemove", moveLink, true);

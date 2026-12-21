@@ -243,6 +243,9 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
       "",
       "plain words for the column check",
       "",
+      "1. first step",
+      "2. second step",
+      "",
     ].join("\n"),
   );
 
@@ -298,4 +301,19 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   await expect(line(3)).not.toContainText(url);
   await expect(line(4)).not.toContainText("**");
   await capture(page, "Esc で選択を抜けて整えた表示に戻った状態");
+
+  for (const key of ["k", "0", "w", "w"]) await page.keyboard.press(key);
+  await expect(line(3)).toContainText(`[guide](${url})`);
+  await capture(page, "カーソルの下のリンクだけを原文で出した状態");
+
+  for (const key of ["7", "j", "0"]) await page.keyboard.press(key);
+  const marker = line(10).locator(".cm-file-marker");
+  const covered = marker.locator(".cm-file-mark-cursor");
+  await expect(covered).toHaveText("2.");
+  await expect(cursor).toBeHidden();
+  const box = (await marker.boundingBox())!;
+  const mark = (await covered.boundingBox())!;
+  expect(mark.x).toBeGreaterThan(box.x);
+  expect(mark.x + mark.width).toBeLessThanOrEqual(box.x + box.width);
+  await capture(page, "番号付きリストの印の上のカーソル");
 });

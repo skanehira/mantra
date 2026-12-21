@@ -8,6 +8,7 @@ export type MarkdownDoc = {
   line(this: void, number: number): DocLine;
   sliceString(this: void, from: number, to: number): string;
 };
+export type LinkSpan = { from: number; to: number };
 export type InlineFormat = "strong" | "emphasis" | "inline-code" | "strike" | "link";
 export type LineFormat = "heading" | "code" | "rule";
 export type MarkdownRange =
@@ -83,6 +84,7 @@ export function markdownSpans(
   to: number,
   tree: MarkdownTree = markdown.parse(doc.sliceString(from, to)),
   window?: { from: number; to: number },
+  link?: LinkSpan | null,
 ): MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
   const hide = (from: number, to: number, image?: MarkdownNode) => {
@@ -90,7 +92,8 @@ export function markdownSpans(
       const line = doc.line(number);
       const start = Math.max(line.from, from);
       const end = Math.min(line.to, to);
-      if (!reveal.has(number) && start < end) {
+      const raw = link && link.from <= start && end <= link.to;
+      if (!reveal.has(number) && start < end && !raw) {
         ranges.push(
           image
             ? { kind: "hide", from: start, to: end, image }
