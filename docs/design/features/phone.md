@@ -860,7 +860,7 @@
 | 判定してから、PC の組み立てかスマホの組み立てのどちらかだけを行う。スマホのときは PC の部品 (`BufferController` など) を作らない | UI | `src/front/main.tsx` | 足す |
 | PC の組み立て。`main.tsx` が、スマホの画面を出さない端末のときだけ呼ぶ | UI | `src/front/desktop.tsx` | 作る |
 | 一覧の URL が `tab` を持てるようにする | ドメイン | `src/front/lib/routes.ts` | 足す |
-| 会話の状態 (イベントの取得と配信の再生、書きかけの区画、質問と送る前の回答、届く前の指示、書きかけ、つながり、AI の状態、出力の速さの標本) を、Vim のバッファに依らない層に出す | ユースケース | `src/front/lib/conversation/conversation-store.ts` | 作る |
+| 会話の状態 (イベントの取得と配信の再生、書きかけの区画、質問と送る前の回答、届く前の指示、書きかけ、つながり、AI の状態、出力の速さの材料) を、Vim のバッファに依らない層に出す | ユースケース | `src/front/lib/conversation/conversation-store.ts` | 作る |
 | 会話の操作 (送信、送った発言の取り消し、回答の保存と送信、許可、停止、再開、届く前の指示の取り消し) を、Vim のバッファの部品から切り離した層に出す | ユースケース | `src/front/lib/conversation/actions.ts` | 作る |
 | PC の会話の状態と操作を、切り離した 2 つの層の呼び出しに置き換える | ユースケース | `src/front/lib/conversation/session.ts` | 足す |
 | 配信の振り分け、見ている会話の知らせ、タブの見え方の知らせを、画面の部品を読まない層に出す | ユースケース | `src/front/lib/realtime-routing.ts` | 作る |

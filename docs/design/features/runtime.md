@@ -281,7 +281,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string }
   | { kind: "delta"; conversation_id: string; text: string }
-  | { kind: "output_tokens"; conversation_id: string; tokens: number }
+  | { kind: "output_tokens"; conversation_id: string; tokens: number; decode: { tokens: number; ms: number; streaming: boolean } | null }
   | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "timeline")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
@@ -294,7 +294,7 @@ type RunnerNotice =
 - `conversation` は、記録を保存するたびに出す。`seq` はその会話の `last_seq`、`type` は保存した記録の種類 (「会話の記録の種類」) である。記録を 1 件保存するごとに 1 件出す。`type` の無い知らせは、下の「配信 (`/ws`)」の表の「上のどれにも当たらない」として扱う
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
-- `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる
+- `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数と、出力の速さの材料である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる。まとめた知らせを出すときに、生成中の材料の経過ミリ秒を求める
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態)
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `harness` は、`settings` の `harness_state` を書き替えたときに出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
@@ -602,18 +602,26 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 
 ### 番の途中の出力トークンの数
 
-ランナーは、サブエージェントでない AI (`parentToolUseId` が `null`) が出力したトークンの数を会話ごとに数え、変わるたびに知らせの `output_tokens` を出す。数え方は、受けた出力から数を求める純粋な関数にし、会話のモジュールの合図 (`outputTokens`) を `src/runner/app.ts` が知らせに渡す。作業中の表示が、AI が書き進めていることを数で見せるためである (`features/work-monitor.md`「作業中の会話の表示」)。
+ランナーは、サブエージェントでない AI (`parentToolUseId` が `null`) が出力したトークンの数を会話ごとに数え、変わるたびに知らせの `output_tokens` を出す。あわせて、メッセージごとにデコードの時刻を測り、出力の速さの材料を出す。数え方は、受けた出力と時刻から数と材料を求める純粋な関数にし、会話のモジュールの合図 (`outputTokens`) を `src/runner/app.ts` が知らせに渡す。作業中の表示が、AI が書き進めていることを数と速さで見せるためである (`features/work-monitor.md`「作業中の会話の表示」)。
 
 | 受けた出力 | 数え方 |
 | --- | --- |
-| `message_start` | 前のメッセージの数を「終わったメッセージの合計」に足し、今のメッセージの文字数と確定した数を空にする |
-| `text_delta`・`output_chars` | 今のメッセージの文字数に足す。文字数はコードポイントの数 (`Array.from` の長さ) で数える |
-| `message_usage` | 今のメッセージの確定した数を、その値にする |
+| `message_start` | 前のメッセージの数を「終わったメッセージの合計」に足し、今のメッセージの文字数、確定した数、デコードの時刻と文字数と確定した数を空にする |
+| `text_delta`・`output_chars` | 今のメッセージの文字数に足す。文字数はコードポイントの数 (`Array.from` の長さ) で数える。文字が 1 つ以上あり、デコードの最初のトークンの時刻が空なら、受けた時刻にする。デコードの文字数にも足す |
+| `message_usage` | 今のメッセージの確定した数を、その値にする。デコードの確定した数にも同じ値を入れる。デコードの最初のトークンの時刻があって、デコードの終わりの時刻が空なら、受けた時刻を終わりの時刻にする |
+| 主の `assistant_text`・`tool_use` | デコードの最初のトークンの時刻があって、デコードの終わりの時刻が空なら、受けた時刻を終わりの時刻にする |
 
 - 知らせる数は「終わったメッセージの合計 + 今のメッセージの数」である。今のメッセージの数は、確定した数があればその値、無ければ文字数 ÷ 4 の切り上げとする
-- 数を 0 に戻すのは、`user_message`・`resumed`・`answer`・`permission_decision` を保存したときである。作業中の表示の番の経過と同じ起点から数えるためである。終わったメッセージの合計、今のメッセージの文字数、確定した数の 3 つを空にする
-- 戻す前の数が 0 でなければ、`output_tokens` の 0 を知らせる。0 のままなら知らせない。数が変わったときだけ知らせるためである
+- デコードの終わりの時刻は、`message_usage` か主の `assistant_text`・`tool_use` の最初のものである。`message_usage` は Claude Code がストリームで受け取る API の確定値を持ち、Codex は送らない。Codex のように `message_usage` が届かないエージェントでは、`assistant_text` か `tool_use` でメッセージを閉じ、見積もりを使う
+- 知らせの `decode` は、今のメッセージのデコードの材料 `{ tokens, ms, streaming }` である。最初のトークンを受ける前は null にする
+  - `tokens` は、デコードの確定した数があればその値、無ければデコードの文字数 ÷ 4 の切り上げ
+  - `ms` は、最初のトークンの時刻から、デコードの終わりの時刻 (確定したとき) か、まとめた知らせを出すときの時刻 (生成中) までのミリ秒。負なら 0
+  - `streaming` は、デコードの終わりの時刻がまだ無ければ真
+- 知らせるのは、数か `decode` が変わったときである。数が同じでも、最初のトークンを受けたとき、メッセージが確定したとき、`message_start` で空になったときは知らせる
+- 数を 0 に戻すのは、`user_message`・`resumed`・`answer`・`permission_decision` を保存したときである。作業中の表示の番の経過と同じ起点から数えるためである。終わったメッセージの合計、今のメッセージの文字数、確定した数、デコードの状態を空にする
+- 戻す前の数が 0 でなければ、`output_tokens` の 0 を知らせる。0 のままなら知らせない。数か `decode` が変わったときだけ知らせるためである
 - 数はメモリーにだけ持つ。ランナーが再起動すると、作業中の会話は止まるので、引き継がない
+- 知らせは 500 ミリ秒の間に変わった分を最後の 1 件にまとめる。生成中の `decode.ms` は、まとめた知らせを出すときの時刻で求める
 
 決定: メッセージの途中は、届いた文字数から見積もり、メッセージの終わりに API の数で置き換える
 理由: 出力トークンの数が届くのは、`message_delta` の `usage.output_tokens` (そのメッセージの中の累計) だけである。`message_delta` は、メッセージの本文のブロックをすべて流したあとに届く (Messages API のストリーミングの順。型は Agent SDK 0.3.332 が使う `@anthropic-ai/sdk` 1.14.0 の `BetaMessageDeltaUsage`)。これだけを使うと、AI が長く考えているあいだ数が増えず、作業が続いていることを示せない
@@ -929,7 +937,7 @@ type ClientMessage =
 | `topic` | 配信する `type` | `seq` の意味 | つなぎ直したとき |
 | --- | --- | --- | --- |
 | `inbox` | `subscribed` (購読の受付)、`changed` (`conversation_ids`、`project_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
-| `conversation:<id>` | `event` (記録の 1 行。`tool_result` は `content` を省き `lines` を入れた形。「会話の記録の種類」)、`delta`、`output_tokens` (`tokens`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
+| `conversation:<id>` | `event` (記録の 1 行。`tool_result` は `content` を省き `lines` を入れた形。「会話の記録の種類」)、`delta`、`output_tokens` (`tokens`、`decode`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
 | `improvements` | `changed` (`improvement_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 | `app` | `notification` (通知)、`notification_dismissed` (消した通知)、`runner` (`connected`)、`settings_changed`、`usage_windows` (payload は [GET `/api/usage/windows`](status-line.md#get-apiusagewindows) と同じ)、`ping` (死活確認) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 
@@ -974,7 +982,7 @@ type ClientMessage =
 - 画面は `event` の `seq` が飛んだら (受け取った最大の `seq` + 1 でない)、間の分を API で読み直す
 - 画面は `delta` の文字を、会話の末尾の書きかけの発言として逐次出す (`features/buffer-ui.md`「末尾の区画」)
 - `delta` は再送しない。画面は、その会話の次の `assistant_text` (`parent_tool_use_id` が空のもの) か `turn_end` の `event` が届いたら、書きかけの表示を消す。サブエージェントの発言では消さない。会話の AI が書いている途中に、裏のサブエージェントの発言が届くためである。ランナーが持つ書きかけの文も同じ規則で捨てる
-- `output_tokens` も再送しない。画面は、会話を開いたときとつなぎ直したときは、次の `output_tokens` が届くまでトークンの数を出さない (`features/work-monitor.md`「作業中の会話の表示」)
+- `output_tokens` も再送しない。画面は、会話を開いたときとつなぎ直したときは、次の `output_tokens` が届くまでトークンの数と出力の速さを出さない (`features/work-monitor.md`「作業中の会話の表示」)
 - 接続範囲を通った端末に、購読した対象の変更を配信する。対象が存在しない購読には何も配信しない
 - 画面のサーバーは 20 秒ごとに `{ topic: "app", seq: <通し番号>, type: "ping", payload: {} }` を全接続へ送る。購読が無い接続にも送る。`seq` はほかの `app` の配信と同じ通し番号を使う。画面は受信時刻だけを更新し、通知の表示・API の読み直し・保存は行わない。最後の受信から 45 秒何も届かなければ接続を閉じてつなぎ直す
 - 送り待ちが 8 MiB を超えた接続は、画面のサーバーが閉じる。画面はつなぎ直し、続きから受け取る
