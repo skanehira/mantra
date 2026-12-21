@@ -20,6 +20,11 @@ export const unavailableRunnerError = {
   message: "AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。",
 } as const;
 
+export const statsAggregateInput = z.preprocess(
+  (input) => (input === undefined ? {} : input),
+  z.strictObject({}),
+);
+
 export const harnessRefreshInput = z.object({
   repository: z
     .string()

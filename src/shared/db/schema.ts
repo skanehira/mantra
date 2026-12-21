@@ -17,7 +17,8 @@ import type {
 } from "../api/improvements";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
-import type { Agent, ApiProvider } from "../agent";
+import type { Agent, ApiProvider, LegacyAgent } from "../agent";
+import type { StatsSavedCall } from "../stats/aggregate";
 import type { QueueDeliveryContext } from "../conversation/api";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
@@ -424,6 +425,70 @@ export const taskCategories = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.taskId] })],
 );
+
+export const statsTasks = sqliteTable(
+  "stats_tasks",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    taskId: text("task_id").notNull(),
+    category: text("category").notNull(),
+    title: text("title").notNull(),
+    seq: integer("seq"),
+    startedAt: integer("started_at"),
+    endedAt: integer("ended_at").notNull(),
+    durationMs: integer("duration_ms"),
+    tokens: integer("tokens").notNull(),
+    think: integer("think").notNull(),
+    tool: integer("tool").notNull(),
+    agent: integer("agent").notNull(),
+    developer: integer("developer").notNull(),
+    background: integer("background").notNull(),
+    stopped: integer("stopped").notNull(),
+    calls: text("calls", { mode: "json" }).$type<StatsSavedCall[]>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.taskId] }),
+    index("stats_tasks_ended_at_index").on(table.endedAt),
+  ],
+);
+
+export const statsSubagentRounds = sqliteTable(
+  "stats_subagent_rounds",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    startSeq: integer("start_seq").notNull(),
+    subagentType: text("subagent_type").notNull(),
+    description: text("description").notNull(),
+    startedAt: integer("started_at").notNull(),
+    endedAt: integer("ended_at").notNull(),
+    durationMs: integer("duration_ms"),
+    tokens: integer("tokens"),
+    think: integer("think"),
+    tool: integer("tool"),
+    calls: text("calls", { mode: "json" }).$type<StatsSavedCall[]>(),
+    noRecord: integer("no_record", { mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.startSeq] }),
+    index("stats_subagent_rounds_ended_at_index").on(table.endedAt),
+  ],
+);
+
+export const statsConversations = sqliteTable("stats_conversations", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  lastSeq: integer("last_seq").notNull(),
+  agent: text("agent").$type<LegacyAgent>().notNull(),
+  timelineEntries: integer("timeline_entries").notNull(),
+  classifiedAt: integer("classified_at"),
+  usageRows: integer("usage_rows").notNull(),
+  usageFinalized: integer("usage_finalized").notNull(),
+});
 
 export const drafts = sqliteTable("drafts", {
   conversationId: text("conversation_id")
