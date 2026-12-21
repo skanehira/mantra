@@ -625,16 +625,16 @@ describe("補完のウィンドウ", () => {
     expect({ closed, reopened: shown() }).toEqual({ closed: null, reopened: [">/dev-a"] });
   });
   it.each([
-    { count: 100, note: undefined, rows: 100, left: "100 件" },
+    { count: 100, note: undefined, rows: 100, footer: ["100 件"] },
     {
       count: 101,
       note: "ファイルが多いため、先頭の 20,000 件から探しています",
       rows: 100,
-      left: "先頭 100 件 (全 101 件)　ファイルが多いため、先頭の 20,000 件から探しています",
+      footer: ["先頭 100 件 (全 101 件)", "ファイルが多いため、先頭の 20,000 件から探しています"],
     },
   ])(
-    "$count 件の候補では $rows 行を並べ、下の段に件数と今の割り当てのキーの案内を出す",
-    ({ count, note, rows, left }) => {
+    "$count 件の候補では $rows 行を並べ、下の段に件数と今の割り当てのキーの案内を出し、説明は次の行に出す",
+    ({ count, note, rows, footer: noteRows }) => {
       const labels = Array.from({ length: count }, (_, index) => `/s${index}`);
       const { view } = mount("", {
         completion: skills(() => ({ kind: "items", items: items(...labels), note })),
@@ -646,7 +646,11 @@ describe("補完のウィンドウ", () => {
         footer: [...footer.children].map((child) => child.textContent),
       }).toEqual({
         rows,
-        footer: [left, "Ctrl+n Ctrl+p 選ぶ　Enter 入れる　Ctrl+e 閉じる"],
+        footer: [
+          noteRows[0],
+          "Ctrl+n Ctrl+p 選ぶ　Enter 入れる　Ctrl+e 閉じる",
+          ...noteRows.slice(1),
+        ],
       });
     },
   );
@@ -892,15 +896,15 @@ describe("補完のウィンドウの置き場所", () => {
   it.each([
     {
       name: "ちょうど収まる",
-      start: { top: 460, bottom: 478 },
-      end: { top: 484, bottom: 502 },
-      vertical: { top: "101px", bottom: "" },
+      start: { top: 440, bottom: 450 },
+      end: { top: 445, bottom: 454 },
+      vertical: { top: "53px", bottom: "" },
     },
     {
       name: "1px 収まらない",
-      start: { top: 461, bottom: 479 },
-      end: { top: 485, bottom: 503 },
-      vertical: { top: "", bottom: "138px" },
+      start: { top: 440, bottom: 450 },
+      end: { top: 445, bottom: 455 },
+      vertical: { top: "", bottom: "159px" },
     },
   ])(
     "語が折り返して 2 行にまたがるときは 2 行を語の行とみなし、候補 10 行と下の段の高さが行の下から画面の下端までに$nameときは、そのすぐ下か上に出す",

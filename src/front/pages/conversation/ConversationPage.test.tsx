@@ -779,6 +779,11 @@ function completionRows(): string[] | string | null {
         `${option.getAttribute("aria-selected") === "true" ? ">" : " "}${option.textContent ? [...option.children].map((child) => child.textContent).join(" ") : ""}`,
     );
 }
+function completionStatus(): string {
+  const footer = screen.getByLabelText("補完の候補").lastElementChild!;
+  const [count, , note] = [...footer.children].map((child) => child.textContent);
+  return note ? `${count}　${note}` : (count ?? "");
+}
 function fakeClock() {
   const clock = {
     time: 1000,
@@ -1472,10 +1477,7 @@ describe("会話の画面", () => {
     type(prompt(), "@");
     const loading = completionRows();
     await act(async () => release());
-    const settled =
-      typeof completionRows() === "string"
-        ? completionRows()
-        : screen.getByLabelText("補完の候補").lastElementChild!.firstElementChild!.textContent;
+    const settled = typeof completionRows() === "string" ? completionRows() : completionStatus();
     type(prompt(), "a");
     await act(async () => release());
     expect({
@@ -1593,9 +1595,7 @@ describe("会話の画面", () => {
       const loading = completionRows();
       await act(async () => release());
       const rows = completionRows();
-      const shown = Array.isArray(rows)
-        ? screen.getByLabelText("補完の候補").lastElementChild!.firstElementChild!.textContent
-        : rows;
+      const shown = Array.isArray(rows) ? completionStatus() : rows;
       type(prompt(), "a");
       await act(async () => release());
       expect({

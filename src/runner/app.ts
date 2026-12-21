@@ -22,7 +22,10 @@ import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapte
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
-import { implementationInstructions } from "./modules/conversation/domain/implementation-request";
+import {
+  implementationInstructions,
+  skillCommandName,
+} from "./modules/conversation/domain/implementation-request";
 import { registerImplementationTool } from "./modules/conversation/adapter/implementation-tool";
 import { createImplementationStore } from "./modules/conversation/adapter/implementation-store";
 import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
@@ -35,6 +38,7 @@ import { createWatchPullRequests } from "./modules/pull-request/usecase/watch-pu
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { join } from "node:path";
 import { createGitCli, createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
@@ -254,6 +258,21 @@ export async function startRunnerApp(options: {
         throw error;
       }
     };
+    const implementationSkillCommandName = (skill: string, projectId: string): string => {
+      if (skill.includes(":") || skill === "." || skill === ".." || /[/\\\0]/.test(skill))
+        return skill;
+      const borrowed = borrowHarness(store.projectOptions(projectId).agent);
+      if (!borrowed) return skillCommandName(skill, null);
+      try {
+        const path = join(borrowed.harness.path, "skills", skill, "SKILL.md");
+        return skillCommandName(skill, {
+          name: borrowed.harness.name,
+          hasSkill: () => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
+        });
+      } finally {
+        borrowed.release();
+      }
+    };
     const runtime: ConversationRuntime = new ConversationRuntime({
       store,
       agent,
@@ -354,9 +373,12 @@ export async function startRunnerApp(options: {
           error,
         }),
     });
+    const implementationStore = createImplementationStore(database.sqlite);
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
-    runtime.runOptions.registerInstructions(implementationInstructions);
+    runtime.runOptions.registerInstructions((conversation) =>
+      implementationInstructions(conversation, implementationStore.implementationSkill()),
+    );
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
     runtime.runOptions.registerInstructions((_conversation, current) =>
@@ -542,7 +564,6 @@ export async function startRunnerApp(options: {
       report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
     });
-    const implementationStore = createImplementationStore(database.sqlite);
     const implementationGit = git.implementation ?? createImplementationGit(createGitCli());
     const worktreeDeps = {
       runtime,
@@ -558,7 +579,11 @@ export async function startRunnerApp(options: {
       checkoutIdentity,
       isActiveExecution: (id: string) => runtime.activeTurnSeq(id) !== undefined,
     };
-    registerImplementationTool(runtime.tools, { ...worktreeDeps, store: implementationStore });
+    registerImplementationTool(runtime.tools, {
+      ...worktreeDeps,
+      store: implementationStore,
+      skillCommandName: implementationSkillCommandName,
+    });
     registerCreateConversationTool(runtime.tools, {
       ...worktreeDeps,
       store: createConversationCreationStore(database.sqlite),

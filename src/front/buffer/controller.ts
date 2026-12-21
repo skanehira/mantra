@@ -618,8 +618,8 @@ export class BufferController {
         name,
         label,
         name === "prompt.completion.close"
-          ? "入力欄と登録のパス欄の補完 (案内だけのときも含む)"
-          : "入力欄と登録のパス欄の補完 (候補が 1 件以上並んでいるとき)",
+          ? "入力欄と本文の全体の語の欄の補完 (案内だけのときも含む)"
+          : "入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき)",
         undefined,
       ]),
       ...imeActions.map(([name, label, where]): [string, string, string, undefined] => [

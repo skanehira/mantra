@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
+import { FakeHarnessGit } from "../../settings/adapter/harness-test-support";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
 
@@ -20,7 +21,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup(options: { onAdd?: AddHook } = {}) {
+async function setup(
+  options: {
+    onAdd?: AddHook;
+    harness?: { name?: string; skills?: string[]; agent?: "claude" | "codex" };
+  } = {},
+) {
   const home = createTempHome();
   const root = realpathSync(home);
   const projectPath = join(root, "project");
@@ -38,9 +44,9 @@ async function setup(options: { onAdd?: AddHook } = {}) {
     .run();
   database.sqlite
     .prepare(
-      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','shop-api',?,'main','w')",
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id,agent) VALUES ('p','shop-api',?,'main','w',?)",
     )
-    .run(projectPath);
+    .run(projectPath, options.harness?.agent ?? null);
   const agent = new ScriptedAgent({ rules: [], fallback: [{ hold: true }] });
   let addHook = options.onAdd;
   let failAdd = false;
@@ -57,13 +63,36 @@ async function setup(options: { onAdd?: AddHook } = {}) {
       },
     },
   };
+  let harnessGit: FakeHarnessGit | undefined;
+  if (options.harness) {
+    harnessGit = new FakeHarnessGit();
+    const runtime = options.harness.agent ?? "claude";
+    const files = Object.fromEntries(
+      (options.harness.skills ?? []).map((name) => [
+        `${runtime}/skills/${name}/SKILL.md`,
+        `# ${name}\n`,
+      ]),
+    );
+    harnessGit.plugin(
+      "https://github.com/me/harness.git",
+      "b".repeat(40),
+      { name: options.harness.name ?? "harness", version: "0.1.0" },
+      "main",
+      files,
+    );
+    database.sqlite
+      .prepare("INSERT INTO settings (key,value) VALUES ('harness_repository', ?)")
+      .run(JSON.stringify("me/harness"));
+  }
   const runner = await startRunnerApp({
     database,
     environment: testEnvironment(home),
     agent,
     log: () => {},
     git: () => gitPorts,
+    ...(harnessGit ? { harnessGit } : {}),
   });
+  if (harnessGit) await runner.harness.idle();
   cleanups.push(async () => {
     await runner.shutdown();
     database.close();
@@ -139,6 +168,16 @@ async function setup(options: { onAdd?: AddHook } = {}) {
     },
     setFailAdd: (value: boolean) => {
       failAdd = value;
+    },
+    setImplementationSkill: (skill: string | null) => {
+      if (skill === null)
+        database.sqlite.prepare("DELETE FROM settings WHERE key = 'implementation_skill'").run();
+      else
+        database.sqlite
+          .prepare(
+            "INSERT INTO settings (key,value) VALUES ('implementation_skill', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          )
+          .run(JSON.stringify(skill));
     },
   };
 }
@@ -255,7 +294,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
     });
     const instruction = events[0]!.type === "user_message" ? events[0]!.payload.text : "";
     expect(instruction.split("\n").slice(0, 8)).toEqual([
-      "予約の取消期限を実装してください。",
+      "/api-build 予約の取消期限を実装してください。",
       "設計書　docs/design/booking.md",
       "要件　24 時間前まで",
       "実装スキル　api-build",
@@ -314,6 +353,144 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(second.runner.runtime.store.get(JSON.parse(chosen.text).conversation_id)?.title).toBe(
       "実装 · 予約の取消期限",
     );
+  });
+
+  it("ハーネスの現在の版にスキルがあれば、最初の指示の先頭をハーネスのプラグイン名を付けたスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+    const designId = await f.designConversation(
+      "設計を承認します。実装スキルは dev-impl を使ってください。",
+    );
+    const result = await f.complete(designId, {
+      skill: "dev-impl",
+      skill_source: { seq: 1 },
+    });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/fork:dev-impl 予約の取消期限を実装してください。");
+    expect(instruction).toContain("実装スキル　dev-impl");
+  });
+
+  it("Codex の会話ではハーネスの codex 用のスキルから接頭辞を付ける", async () => {
+    const f = await setup({
+      harness: { name: "fork", skills: ["dev-impl"], agent: "codex" },
+    });
+    const designId = await f.designConversation(
+      "設計を承認します。実装スキルは dev-impl を使ってください。",
+    );
+    const result = await f.complete(designId, {
+      skill: "dev-impl",
+      skill_source: { seq: 1 },
+    });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    expect(f.runner.runtime.store.get(targetId)?.agent).toBe("codex");
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/fork:dev-impl 予約の取消期限を実装してください。");
+  });
+
+  it("ハーネスの版に無いスキルは、接頭辞を付けずにスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+    const designId = await f.designConversation();
+    const result = await f.complete(designId);
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/api-build 予約の取消期限を実装してください。");
+  });
+
+  it("接頭辞を明示したスキルは、ハーネスの版にあっても名前を変えずにスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+    const designId = await f.designConversation(
+      "設計を承認します。実装スキルは my:dev-impl を使ってください。",
+    );
+    const result = await f.complete(designId, {
+      skill: "my:dev-impl",
+      skill_source: { seq: 1 },
+    });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/my:dev-impl 予約の取消期限を実装してください。");
+  });
+
+  it("全体の設定の実装スキルを指定元にして実装を始め、未設定か名前が違えば今の設定と対処を知らせて始めない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。");
+    const request = { skill: "dev-impl", skill_source: { setting: "implementation_skill" } };
+    const unset = await f.complete(designId, request);
+    expect(unset.isError).toBe(true);
+    expect(unset.text).toContain(
+      "実装スキル「dev-impl」の指定を全体の設定で確認できませんでした。",
+    );
+    expect(unset.text).toContain("全体の設定の実装スキルは未設定です");
+    expect(unset.text).toContain("設定の「全体」の「実装スキル」を確かめるか、開発者に尋ねて");
+
+    f.setImplementationSkill("api-build");
+    const different = await f.complete(designId, request);
+    expect(different.isError).toBe(true);
+    expect(different.text).toContain(
+      "実装スキル「dev-impl」の指定を全体の設定で確認できませんでした。全体の設定の実装スキルは「api-build」です。",
+    );
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
+    ).toEqual({ count: 0 });
+
+    f.setImplementationSkill("dev-impl");
+    const started = await f.complete(designId, request);
+    expect(started.isError).toBe(false);
+    expect(JSON.parse(started.text).result).toBe("started");
+  });
+
+  it("予約済みの依頼を再送したときは、全体の設定の実装スキルを比べ直さない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。");
+    f.setImplementationSkill("dev-impl");
+    f.setAddHook(() => {
+      throw new Error("作成途中断定");
+    });
+    const request = { skill: "dev-impl", skill_source: { setting: "implementation_skill" } };
+    const interrupted = await f.complete(designId, request);
+    expect(interrupted.isError).toBe(true);
+    f.setAddHook(undefined);
+    f.setImplementationSkill("api-build");
+    const resumed = await f.complete(designId, request);
+    expect(resumed.isError).toBe(false);
+    expect(JSON.parse(resumed.text).result).toBe("started");
+  });
+
+  it("実行を開いた時点の実装スキルを追加の指示に渡し、設定を変えた後は次の実行と完了の照合に新しい値を使う", async () => {
+    const f = await setup();
+    f.setImplementationSkill("dev-impl");
+    const designId = await f.designConversation("設計を承認します。");
+    expect(f.agent.opened[0].appendSystemPrompt).toContain(
+      "全体の設定の実装スキルは「dev-impl」です",
+    );
+    expect(f.agent.opened[0].appendSystemPrompt).toContain(
+      "スキルは会話での指定を優先し、指定がなければ実装の起点のコミットにあるリポジトリ直下の AGENTS.md か CLAUDE.md の指定に従い、それもなければ全体の設定の実装スキルに従います。",
+    );
+    expect(f.agent.opened[0].appendSystemPrompt).toContain(
+      "両方の指示ファイルに異なる指定があるときは、全体の設定があっても会話で確認します。",
+    );
+    expect(f.agent.opened[0].appendSystemPrompt).toContain(
+      "照合はランナーが complete_design の呼び出しの時点の最新の設定で行います。",
+    );
+    f.setImplementationSkill("api-build");
+    const nextId = await f.designConversation("別の設計を承認します。");
+    expect(f.agent.opened[1].appendSystemPrompt).toContain(
+      "全体の設定の実装スキルは「api-build」です",
+    );
+    expect(nextId).not.toBe(designId);
+    const stale = await f.complete(designId, {
+      skill: "dev-impl",
+      skill_source: { setting: "implementation_skill" },
+    });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toContain("全体の設定の実装スキルは「api-build」です");
   });
 
   it("設計だけの依頼なら設計を完了にし、worktree も新しい会話も作らない", async () => {

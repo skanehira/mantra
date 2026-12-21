@@ -34,11 +34,17 @@ export class FakeHarnessGit implements HarnessGit {
     this.gate = null;
     this.open?.();
   }
-  plugin(source: string, commit: string, plugin: unknown, branch: string | null = "main") {
+  plugin(
+    source: string,
+    commit: string,
+    plugin: unknown,
+    branch: string | null = "main",
+    files: Record<string, string> = {},
+  ) {
     this.sources.set(source, {
       branch,
       commit,
-      files: { ".claude-plugin/plugin.json": JSON.stringify(plugin) },
+      files: { ".claude-plugin/plugin.json": JSON.stringify(plugin), ...files },
     });
   }
   private source(repository: string) {

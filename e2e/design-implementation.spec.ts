@@ -90,7 +90,9 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
   });
   await expect(implementation).toBeVisible();
   await expect(implementation.getByText(/^mantra/)).toBeVisible();
-  await expect(implementation.getByText(/^予約の取消期限を実装してください。/)).toBeVisible();
+  await expect(
+    implementation.getByText(/^\/api-build 予約の取消期限を実装してください。/),
+  ).toBeVisible();
   await expect(implementation.getByText("設計書を確認しました。", { exact: true })).toBeVisible();
   await expect(implementation.getByText(/^設計の会話へ　予約の取消期限を設計して/)).toBeVisible();
   await implementation.getByRole("textbox", { name: "バッファ" }).focus();

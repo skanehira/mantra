@@ -8,6 +8,10 @@ import {
   type Settings,
 } from "../../../../shared/settings/settings-schema";
 import { harnessView } from "../../../../shared/settings/harness";
+import {
+  implementationSkillKey,
+  readImplementationSkill,
+} from "../../../../shared/settings/implementation-skill";
 import { readImprovement } from "./improvement-settings";
 import type { SettingsDependencies } from "../domain/ports";
 
@@ -46,6 +50,7 @@ export async function getSettings(
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,
     push: { vapidPublicKey },
     defaultAgent: deps.defaultAgent(),
+    implementationSkill: readImplementationSkill(values.get(implementationSkillKey)),
     harness: readHarness(values),
     improvement: readImprovement(deps),
   });

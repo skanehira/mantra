@@ -175,7 +175,7 @@ agent.rules.push(
     ],
   },
   {
-    match: "^予約の取消期限を実装してください",
+    match: "^/api-build 予約の取消期限を実装してください",
     steps: [{ text: "設計書を確認しました。" }, { end: "success" }],
   },
 );

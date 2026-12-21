@@ -6,6 +6,7 @@ import {
   implementationTitle,
   mentionsSkill,
   parseCompleteDesignInput,
+  skillCommandName,
 } from "./implementation-request";
 
 const commit = "a".repeat(40);
@@ -69,7 +70,37 @@ describe("設計の完了の入力", () => {
       expect(parseCompleteDesignInput({ ...base, skill_source: { path } })).toEqual({
         ok: false,
         message:
-          'skill_source は会話なら {seq}、プロジェクトなら {path: "AGENTS.md"} または {path: "CLAUDE.md"} を指定してください。',
+          'skill_source は会話なら {seq}、プロジェクトなら {path: "AGENTS.md"} または {path: "CLAUDE.md"}、全体の設定なら {setting: "implementation_skill"} を指定してください。',
+      });
+  });
+
+  it("全体の設定の実装スキルを指定元にできる", () => {
+    expect(
+      parseCompleteDesignInput({
+        ...base,
+        skill: "dev-impl",
+        skill_source: { setting: "implementation_skill" },
+      }),
+    ).toEqual({
+      ok: true,
+      request: {
+        mode: "implement",
+        approvalSeq: 2,
+        skill: "dev-impl",
+        skillSource: { setting: "implementation_skill" },
+        subject: "予約の取消期限",
+        baseCommit: commit,
+        documents: ["docs/design/booking.md"],
+        issues: [],
+        requirements: null,
+        instructions: null,
+      },
+    });
+    for (const skill_source of [{ setting: "other" }, { setting: "implementation_skill", seq: 1 }])
+      expect(parseCompleteDesignInput({ ...base, skill_source })).toEqual({
+        ok: false,
+        message:
+          'skill_source は会話なら {seq}、プロジェクトなら {path: "AGENTS.md"} または {path: "CLAUDE.md"}、全体の設定なら {setting: "implementation_skill"} を指定してください。',
       });
   });
 
@@ -184,10 +215,11 @@ describe("スキル名の照合", () => {
 });
 
 describe("初回の指示", () => {
-  it("対象、設計書、対象 issue、要件、実装スキル、追加の指示、作業場所の順に並べる", () => {
+  it("先頭のスラッシュコマンドに続けて、対象、設計書、対象 issue、要件、実装スキル、追加の指示、作業場所の順に並べる", () => {
     const text = buildImplementationRequest({
       subject: "予約の取消期限",
       skill: "api-build",
+      skillCommand: "/api-build",
       documents: ["docs/design/booking.md"],
       issues: [12, 13],
       requirements: "予約開始の 24 時間前まで取り消せる",
@@ -196,7 +228,7 @@ describe("初回の指示", () => {
     });
     const lines = text.split("\n");
     expect(lines.slice(0, 7)).toEqual([
-      "予約の取消期限を実装してください。",
+      "/api-build 予約の取消期限を実装してください。",
       "設計書　docs/design/booking.md",
       "対象 issue　#12、#13",
       "要件　予約開始の 24 時間前まで取り消せる",
@@ -224,6 +256,14 @@ describe("初回の指示", () => {
       "会話での指定を優先",
       "AGENTS.md",
       "CLAUDE.md",
+      "スキルは会話での指定を優先し、指定がなければ実装の起点のコミットにあるリポジトリ直下の AGENTS.md か CLAUDE.md の指定に従い、それもなければ全体の設定の実装スキルに従います。",
+      "指示ファイルに指定があるのは、実装の起点のコミットで追跡している AGENTS.md と CLAUDE.md だけです。",
+      "両方の指示ファイルに異なる指定があるときは、全体の設定があっても会話で確認します。",
+      "全体の設定の実装スキル",
+      'skill_source に {setting: "implementation_skill"} を指定します',
+      "この実行を開いた時点の全体の設定の実装スキルは「未設定」です",
+      "追加の指示に書いた値は実行を開いた時点のもので、会話の途中で設定が変わっても変わりません。",
+      "照合はランナーが complete_design の呼び出しの時点の最新の設定で行います。",
       "おまかせ",
       "候補の列挙や使用例",
       "README や設計書の記載",
@@ -233,7 +273,19 @@ describe("初回の指示", () => {
       "result が started か existing",
     ])
       expect(text).toContain(phrase);
+    expect(implementationInstructions({ kind: "chat" }, "dev-impl")).toContain(
+      "全体の設定の実装スキルは「dev-impl」です",
+    );
     expect(implementationInstructions({ kind: "thread" })).toBe("");
+  });
+
+  it("スラッシュコマンドのスキル名は、明示された接頭辞を変えず、ハーネスの版に同じ名前のスキルがあるときだけハーネスの名前を付ける", () => {
+    const harness = { name: "fork", hasSkill: (name: string) => name === "dev-impl" };
+    expect(skillCommandName("dev-impl", harness)).toBe("fork:dev-impl");
+    expect(skillCommandName("api-build", harness)).toBe("api-build");
+    expect(skillCommandName("harness:dev-impl", harness)).toBe("harness:dev-impl");
+    expect(skillCommandName("my:api-build", harness)).toBe("my:api-build");
+    expect(skillCommandName("dev-impl", null)).toBe("dev-impl");
   });
 
   it("題名は「実装 · <対象>」とする", () => {

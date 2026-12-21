@@ -23,6 +23,7 @@ const emptySettings: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
+  implementationSkill: null,
   harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,

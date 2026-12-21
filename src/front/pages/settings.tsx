@@ -29,6 +29,7 @@ import type { RefreshState } from "../components/settings/harness-refresh";
 import { Frame } from "../buffer/Frame";
 import type { SaveField } from "../buffer/line";
 import { SettingsForm, type Group } from "../components/settings/SettingsForm";
+import { createSkillCompletion } from "../components/settings/skill-completion";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
 import type { ProjectChoice, ProjectSection } from "../components/settings/project-section";
@@ -46,6 +47,7 @@ const improvementPrefix = "settings.improvement.";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
 const modelField = "settings.model";
+const implementationSkillField = "settings.implementationSkill";
 const refreshAction = "settings.refresh";
 const refreshLabel = (state: RefreshState) =>
   state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
@@ -281,6 +283,10 @@ export function SettingsPage({
         });
       }
       if (name === harnessField) return store.saveHarness(String(value).trim() || null);
+      if (name === implementationSkillField) {
+        const skill = String(value);
+        return store.saveImplementationSkill(skill.trim() === "" ? null : skill);
+      }
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
         const key = name.slice(improvementPrefix.length);
@@ -522,6 +528,30 @@ export function SettingsPage({
   };
   const global: Group[] = [
     ...(projectSection ? [aiGroup] : []),
+    {
+      heading: "設計から実装へ",
+      description: "設計が終わったあと、別の会話で実装を始めるときに使うスキルです。",
+      rows: [
+        {
+          label: "実装スキル",
+          field: {
+            name: implementationSkillField,
+            label: "実装スキル",
+            type: "text",
+            value: settings.implementationSkill ?? "",
+            editable: true,
+            allowEmpty: true,
+            emptyLabel: "未設定",
+            completion: () =>
+              createSkillCompletion(() => {
+                if (!settingsApi)
+                  return Promise.reject(new Error("スキルの候補を読み込めませんでした"));
+                return settingsApi.skillCandidates(projectSection?.project?.id);
+              }),
+          },
+        },
+      ],
+    },
     {
       heading: "ハーネス",
       description: "AI が使うスキルと作業手順を管理します。",

@@ -403,6 +403,49 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
   }
 });
 
+it("先頭がスキルのスラッシュコマンドなら、ハーネスの版のスキルの一覧にその名前があるときは $ に替えて送る", async () => {
+  const { agent, connections } = setup({
+    "skills/list": () => ({
+      data: [
+        {
+          skills: [
+            {
+              name: "harness:dev-impl",
+              path: "/version/codex/skills/dev-impl/SKILL.md",
+              enabled: true,
+              description: "Dev impl",
+            },
+          ],
+          errors: [],
+        },
+      ],
+    }),
+  });
+  const session = agent.open({
+    ...settings,
+    harness: { path: "/version/codex", name: "harness", version: "1.0.0" },
+  });
+  try {
+    await session.initialized?.();
+    session.send({
+      text: "/harness:dev-impl 予約の取消期限を実装してください。\n設計書　docs/design/booking.md",
+      images: [],
+    });
+    const calls = () => connections.flatMap((connection) => connection.calls);
+    await expect.poll(() => calls().some(({ method }) => method === "turn/start")).toBe(true);
+    expect(calls().find(({ method }) => method === "turn/start")?.params).toMatchObject({
+      input: [
+        {
+          type: "text",
+          text: "$harness:dev-impl 予約の取消期限を実装してください。\n設計書　docs/design/booking.md",
+        },
+      ],
+    });
+  } finally {
+    session.close();
+  }
+});
+
 const usage = { inputTokens: 58, cachedInputTokens: 20, outputTokens: 13 };
 
 it.each([

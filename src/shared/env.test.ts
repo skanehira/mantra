@@ -90,6 +90,8 @@ describe("起動の環境変数", () => {
       anthyDictionary: "/dic/anthy.dic",
       ollamaApiKey: null,
       appRepository: null,
+      claudeConfigDir: null,
+      codexHome: null,
       logLevel: "info",
     });
     expect(
@@ -113,7 +115,26 @@ describe("起動の環境変数", () => {
       anthyDictionary: null,
       ollamaApiKey: null,
       appRepository: null,
+      claudeConfigDir: null,
+      codexHome: null,
       logLevel: "info",
+    });
+  });
+
+  it("CLAUDE_CONFIG_DIR と CODEX_HOME は絶対パスのときだけ読み、空や相対パスは使わない", () => {
+    const read = (env: Record<string, string>) =>
+      readEnvironment("server", env, "/home/test", () => false)._unsafeUnwrap();
+    expect(read({ CLAUDE_CONFIG_DIR: "/cfg/claude", CODEX_HOME: "/cfg/codex" })).toMatchObject({
+      claudeConfigDir: "/cfg/claude",
+      codexHome: "/cfg/codex",
+    });
+    expect(read({ CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" })).toMatchObject({
+      claudeConfigDir: null,
+      codexHome: null,
+    });
+    expect(read({ CLAUDE_CONFIG_DIR: "claude", CODEX_HOME: "./codex" })).toMatchObject({
+      claudeConfigDir: null,
+      codexHome: null,
     });
   });
   it.each([

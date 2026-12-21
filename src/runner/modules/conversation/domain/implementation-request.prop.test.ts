@@ -55,6 +55,7 @@ const validInput = fc
       fc.integer({ min: 1, max: 1_000_000 }).map((seq) => ({ seq })),
       fc.constant({ path: "AGENTS.md" }),
       fc.constant({ path: "CLAUDE.md" }),
+      fc.constant({ setting: "implementation_skill" }),
     ),
     subject: nonBlank(1, 40),
     base_commit: baseCommit,
@@ -97,12 +98,16 @@ test.prop([validInput])(
     const text = buildImplementationRequest({
       subject: request.subject,
       skill: request.skill,
+      skillCommand: `/${request.skill}`,
       documents: request.documents,
       issues: request.issues,
       requirements: request.requirements,
       instructions: request.instructions,
       worktreePath: input.worktree,
     });
+    expect(text.startsWith(`/${request.skill} ${request.subject}を実装してください。\n`)).toBe(
+      true,
+    );
     const positions: number[] = [];
     const addPosition = (needle: string, from = 0) => {
       const index = text.indexOf(needle, from);
