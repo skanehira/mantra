@@ -189,6 +189,12 @@ export function Layout({
     : controller.right.current && renderRight
       ? renderRight(controller.right.current)
       : right;
+  const promptNode = state.prompt?.registration ? state.prompt.registration() : editor;
+  const promptInRight =
+    state.prompt !== null &&
+    controller.promptOpenedFrom() === "right" &&
+    rightNode !== undefined &&
+    rightNode !== null;
   return (
     <BufferControllerContext value={controller}>
       <div
@@ -240,10 +246,12 @@ export function Layout({
             </div>
           ) : null}
           <div
-            data-main-window=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${treeShown ? "border-l border-line" : ""}`}
           >
-            {main}
+            <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {main}
+            </div>
+            {promptNode !== null && !promptInRight ? promptNode : null}
           </div>
           {rightNode === undefined || rightNode === null ? null : (
             <div
@@ -269,11 +277,11 @@ export function Layout({
                 />
               </div>
               {rightNode}
+              {promptNode !== null && promptInRight ? promptNode : null}
             </div>
           )}
           {notifications}
         </div>
-        {state.prompt?.registration ? state.prompt.registration() : editor}
         {state.prefix ? <WhichKey controller={controller} prefix={state.prefix} /> : null}
         <MessageLine controller={controller} state={state} />
         {state.imageModal ? <ImageModal controller={controller} modal={state.imageModal} /> : null}

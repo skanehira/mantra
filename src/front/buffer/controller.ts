@@ -64,6 +64,7 @@ export type PromptSpec = {
     | { kind: "message" }
     | { kind: "finish"; currentText(): string }
     | { kind: "queue"; itemId: string };
+  closeWithRight?: boolean;
   completion?: CompletionSpec;
   singleLine?: boolean;
   unsent?: string;
@@ -1052,6 +1053,7 @@ export class BufferController {
   restoreWindowFocus(origin?: string): void {
     if (origin && (this.window(origin) || (origin === "prompt" && this.state.prompt)))
       this.restoreInputFocus(origin);
+    else if (this.state.active === "prompt" && this.state.prompt) this.focus("prompt");
     else if (this.windowCanTakeFocus()) this.focus(this.state.active);
   }
   flushSettings(): void {
@@ -2087,13 +2089,14 @@ export class BufferController {
     this.promptDraft = text;
     if (this.state.prompt?.registration) this.update({});
   }
-  openPrompt(spec: PromptSpec): void {
+  openPrompt(spec: PromptSpec, origin?: string): void {
     if (this.shell) return this.shell.focus();
     if (spec.registration) this.dismissConfirmation();
     this.promptFlush?.();
-    const origin = this.state.active === "prompt" ? this.promptOrigin : this.state.active;
+    const openedFrom =
+      origin ?? (this.state.active === "prompt" ? this.promptOrigin : this.state.active);
     this.closePrompt();
-    this.promptOrigin = origin;
+    this.promptOrigin = openedFrom;
     this.promptDraft = spec.initialText ?? "";
     this.update({
       prompt: spec,
@@ -2186,12 +2189,22 @@ export class BufferController {
   private closedTree(side: string): boolean {
     return side === "tree" && !this.state.treeOpen;
   }
+  private closePromptOnRightClose(): void {
+    const prompt = this.state.prompt;
+    if (!prompt || this.promptOrigin !== "right") return;
+    if (prompt.closeWithRight) this.closePrompt();
+  }
   closeRight(): void {
     this.cancelWindowRestoration("right");
     this.rightClosed = true;
     this.right.close();
     this.writeScreen({ right: this.right.state() });
+    this.closePromptOnRightClose();
     this.update({});
+    if (this.state.active === "prompt" && this.state.prompt) {
+      this.writeScreen({ active: "main" });
+      return;
+    }
     this.focusMain();
   }
   focusMainFromRight(): void {
@@ -2229,8 +2242,10 @@ export class BufferController {
     this.update({});
     if (!this.right.current) {
       this.rightClosed = true;
+      this.closePromptOnRightClose();
       this.update({});
-      this.focusMain();
+      if (this.state.active === "prompt" && this.state.prompt) this.writeScreen({ active: "main" });
+      else this.focusMain();
     }
   }
   private closeSideFile(): boolean {
@@ -2518,7 +2533,7 @@ export class BufferController {
     });
   }
   private atDeliveryPoint(): boolean {
-    const side = this.state.active;
+    const side = this.state.active === "prompt" ? "main" : this.state.active;
     const registration = this.windows.get(side);
     return (
       this.rebuilt("main") &&

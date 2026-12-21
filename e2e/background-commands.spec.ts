@@ -12,8 +12,6 @@ test("（US-078）AI が Bash を裏で動かしている会話で Space j を�
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("裏でテストを流して");
   await page.keyboard.press("Escape");

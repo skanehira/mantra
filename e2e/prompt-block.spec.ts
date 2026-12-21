@@ -12,10 +12,6 @@ async function openPrompt(page: Page) {
     page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
-  await expect(
-    page.getByRole("region", { name: /^会話: / }).getByRole("textbox", { name: "バッファ" }),
-  ).toBeFocused();
-  await page.keyboard.press("i");
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeFocused();
   return prompt;

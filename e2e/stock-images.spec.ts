@@ -49,8 +49,7 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   const main = page.getByRole("region", { name: /^会話: / });
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
   const marks = main.locator(".cm-gutter");
-  await expect(mainBuffer).toBeFocused();
-  await press("i");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "ストックの確認を始める");
   await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
   const line = mainBuffer.locator(".cm-line").filter({ hasText: "在庫を記録します。" });

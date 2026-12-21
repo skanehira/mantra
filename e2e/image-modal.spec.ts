@@ -68,8 +68,6 @@ test("（US-014）画像が 3 枚あるツールの結果を開くと、画像�
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("画面のスクリーンショットを 3 枚撮って");
   await page.keyboard.press("Escape");

@@ -55,7 +55,7 @@ export function ThreadWindow({
   controller,
   conversations,
   subscribe,
-  subscribeThread,
+  connectThread,
   jump,
   finished,
   missing,
@@ -70,7 +70,7 @@ export function ThreadWindow({
   controller: BufferController;
   conversations: ConversationApi;
   subscribe: LifecycleFeed;
-  subscribeThread(this: void, session: ConversationSession, reload: () => void): () => void;
+  connectThread(this: void, session: ConversationSession, reload: () => void): () => void;
   jump(this: void, quote: Quote): void | Promise<void>;
   finished(this: void): void;
   missing(this: void, id: string, parent: string): void;
@@ -221,18 +221,16 @@ export function ThreadWindow({
   useEffect(() => {
     if (!ready) return;
     active.current = true;
-    const stop = session.connect();
-    const watch = subscribeThread(session, () => void mutate().catch(() => undefined));
+    const release = connectThread(session, () => void mutate().catch(() => undefined));
     const next = session.subscribe(() => processUpdate());
     return () => {
       active.current = false;
       pending.current = undefined;
       next();
-      watch();
-      stop();
+      release();
       if (!focused()) session.collapseResults();
     };
-  }, [ready, session, subscribeThread, mutate]);
+  }, [ready, session, connectThread, mutate]);
 
   const failure = error instanceof Error ? singleLine(error.message) : "スレッドを読めませんでした";
   const conversation = ready ? snapshot.data?.conversation : undefined;

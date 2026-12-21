@@ -63,8 +63,6 @@ test("（US-099）会話で AI に複数の issue を会話ごとに分けて作
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const sourceUrl = new URL(page.url());
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(prompt);
   await page.keyboard.press("Escape");

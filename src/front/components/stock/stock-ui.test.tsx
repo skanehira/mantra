@@ -3,7 +3,7 @@ import { findConflicts } from "../../buffer/keymap/conflicts";
 import { helpLines } from "../../buffer/help-lines";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { StockItem, StockSendResponse, Thread } from "../../../shared/stock";
 import type { ServerMessage } from "../../../shared/ws";
 import { Buffer } from "../../buffer/Buffer";
@@ -41,6 +41,7 @@ async function fixture(
 ) {
   let items = initial;
   const callbacks = new Set<(message?: ServerMessage) => void>();
+  const threadCallbacks = new Set<(message?: ServerMessage) => void>();
   const file = view !== "conversation";
   const openFile = vi.fn<() => void>();
   const api = {
@@ -109,9 +110,9 @@ async function fixture(
         if (!message || message.type === "resync") reload();
         else session.receive(message);
       };
-      callbacks.add(receive);
+      threadCallbacks.add(receive);
       return () => {
-        callbacks.delete(receive);
+        threadCallbacks.delete(receive);
       };
     },
     openFile,
@@ -183,8 +184,15 @@ async function fixture(
     reconnect: async () => {
       await act(async () => {
         callbacks.forEach((callback) => callback());
+        threadCallbacks.forEach((callback) => callback());
       });
     },
+    deliver: async (message: ServerMessage) => {
+      await act(async () => {
+        threadCallbacks.forEach((callback) => callback(message));
+      });
+    },
+    threadSubscribers: () => threadCallbacks.size,
     update: async (replacement: StockItem[]) => {
       items = replacement;
       await act(async () => {
@@ -1217,10 +1225,12 @@ function threadSnapshot(
     closedAt = null,
     runState = "idle",
     draft = null,
+    queue = [],
   }: {
     closedAt?: number | null;
     runState?: "idle" | "working" | "waiting_answer" | "waiting_permission";
     draft?: Snapshot["draft"];
+    queue?: Snapshot["queue"];
   } = {},
 ) {
   return {
@@ -1244,7 +1254,7 @@ function threadSnapshot(
       closedAt,
     },
     draft,
-    queue: [],
+    queue,
     pendingAnswers: null,
     pendingPermission: null,
     backgroundWait: null,
@@ -1261,6 +1271,8 @@ async function openThread(
     runState = "idle",
     questionText = "abcd",
     images = [],
+    queue = [],
+    editQueue,
     threadQuote,
     observeOverflow,
   }: {
@@ -1271,6 +1283,11 @@ async function openThread(
     others?: { id: string; title: string; events: Event[] }[];
     questionText?: string;
     images?: string[];
+    queue?: Snapshot["queue"];
+    editQueue?: (
+      itemId: string,
+      body: { text: string; images: string[] },
+    ) => Response | Promise<Response>;
     threadQuote?: StockItem["quote"];
     observeOverflow?: ObserveOverflow;
   } = {},
@@ -1278,7 +1295,7 @@ async function openThread(
   const title = "期限についての質問";
   const threads = [{ id: "thread", title, events }, ...others];
   const snapshot = (id: string, title: string) =>
-    threadSnapshot(id, title, { closedAt, runState, draft });
+    threadSnapshot(id, title, { closedAt, runState, draft, queue });
   const stopped: string[] = [];
   const conversations = createConversationApi(async (path, init) => {
     if (path === "/api/conversations/thread/stop" && init?.method === "POST") {
@@ -1292,6 +1309,15 @@ async function openThread(
         applied: true,
         draft: { text: body.text, images: body.images, updatedAt: 2, updatedBy: "test" },
       });
+    }
+    if (
+      typeof path === "string" &&
+      path.startsWith("/api/conversations/thread/queue/") &&
+      init?.method === "PATCH"
+    ) {
+      const itemId = decodeURIComponent(path.slice("/api/conversations/thread/queue/".length));
+      const body = JSON.parse(init.body as string) as { text: string; images: string[] };
+      return editQueue ? editQueue(itemId, body) : Response.json({});
     }
     const completion = completionRoutes("thread", path);
     if (completion) return completion;
@@ -1941,6 +1967,291 @@ it("（US-046・US-082）スレッドの返信の入力欄では / と @ で候�
     write(finish, "@");
     await act(async () => {});
     expect({ afterSlash, afterAt: completionRows() }).toEqual({ afterSlash: null, afterAt: null });
+  } finally {
+    f.close();
+  }
+});
+
+it("右のウィンドウで開いたスレッドの返信の入力欄は、右のウィンドウを閉じると閉じる", async () => {
+  const { f } = await openThread(proposalEvents, { closedAt: null });
+  try {
+    await f.press("i");
+    await promptView("返信");
+    act(() => f.controller.closeRight());
+    expect({
+      prompt: f.controller.snapshot().prompt,
+      textbox: screen.queryByRole("textbox", { name: "返信" }),
+    }).toEqual({ prompt: null, textbox: null });
+  } finally {
+    f.close();
+  }
+});
+
+it("右のウィンドウで開いたスレッドの返信の入力欄で預けた指示を直す状態に移ると、右のウィンドウを閉じても閉じずに主のウィンドウの下へ移る", async () => {
+  const { f } = await openThread(proposalEvents, {
+    closedAt: null,
+    queue: [
+      {
+        id: "queued",
+        text: "預けた本文",
+        images: [],
+        position: 1,
+        stockItemId: null,
+        clientId: null,
+        createdAt: 0,
+      },
+    ],
+  });
+  try {
+    await f.press("i");
+    const reply = await promptView("返信");
+    act(() => {
+      fireEvent.keyDown(reply.contentDOM, { key: "ArrowUp" });
+    });
+    await promptView("預けた指示を直す (1 / 1 件目)");
+    act(() => f.controller.closeRight());
+    const frame = screen
+      .getByRole("textbox", { name: "預けた指示を直す (1 / 1 件目)" })
+      .closest(".cm-editor")!.parentElement!.parentElement!;
+    expect({
+      label: f.controller.snapshot().prompt?.label,
+      text: frame.querySelector(".cm-content")?.textContent ?? frame.textContent,
+      inMain: document.querySelector("[data-main-window]")!.parentElement!.contains(frame),
+      right: screen.queryByRole("separator", { name: "右のウィンドウの幅" }),
+    }).toEqual({
+      label: "預けた指示を直す (1 / 1 件目)",
+      text: "預けた本文",
+      inMain: true,
+      right: null,
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("右のウィンドウで預けた指示を直している入力欄は、右のウィンドウを閉じずに別の表示へ替えると閉じる", async () => {
+  const { f } = await openThread(proposalEvents, {
+    closedAt: null,
+    queue: [
+      {
+        id: "queued",
+        text: "預けた本文",
+        images: [],
+        position: 1,
+        stockItemId: null,
+        clientId: null,
+        createdAt: 0,
+      },
+    ],
+  });
+  try {
+    await f.press("i");
+    const reply = await promptView("返信");
+    act(() => {
+      fireEvent.keyDown(reply.contentDOM, { key: "ArrowUp" });
+    });
+    await promptView("預けた指示を直す (1 / 1 件目)");
+    act(() => f.controller.openRight({ view: "stock-list", target: "c" }, { focus: false }));
+    expect({
+      stock: screen
+        .getByRole("region", { name: "ストック: 予約の会話" })
+        .getAttribute("aria-label"),
+      prompt: f.controller.snapshot().prompt,
+      textbox: screen.queryByRole("textbox", { name: "預けた指示を直す (1 / 1 件目)" }),
+    }).toEqual({
+      stock: "ストック: 予約の会話",
+      prompt: null,
+      textbox: null,
+    });
+  } finally {
+    f.close();
+  }
+});
+
+describe("右のウィンドウを閉じて主のウィンドウの下に移した「預けた指示を直す」入力欄", () => {
+  const queued: Snapshot["queue"][number] = {
+    id: "queued",
+    text: "預けた本文",
+    images: [],
+    position: 1,
+    stockItemId: null,
+    clientId: null,
+    createdAt: 0,
+  };
+  async function queueEditInMain(
+    events: Event[],
+    queue: Snapshot["queue"],
+    editQueue?: (
+      itemId: string,
+      body: { text: string; images: string[] },
+    ) => Response | Promise<Response>,
+  ) {
+    const { f } = await openThread(events, {
+      closedAt: null,
+      draft: { text: "書きかけ", images: [], updatedAt: 1, updatedBy: "other" },
+      queue,
+      editQueue,
+    });
+    await f.press("i");
+    const reply = await promptView("返信");
+    act(() => {
+      fireEvent.keyDown(reply.contentDOM, { key: "ArrowUp" });
+    });
+    const editing = await promptView("預けた指示を直す (1 / 1 件目)");
+    write(editing, "直した本文");
+    act(() => f.controller.closeRight());
+    expect(f.controller.snapshot().prompt?.label).toBe("預けた指示を直す (1 / 1 件目)");
+    return f;
+  }
+  const savedFailure = () =>
+    Response.json(
+      { error: { code: "internal", message: "保存できませんでした" } },
+      { status: 500 },
+    );
+
+  it.each([
+    {
+      notice: "この指示はもう届いていました。直した内容を書きかけの後ろに足しました",
+      deliver: true,
+    },
+    {
+      notice: "この指示は取り消されました。直した内容を書きかけに戻しました",
+      deliver: false,
+    },
+  ])(
+    "直しているあいだに別の端末がその指示を届けるか取り消すと、書きかけに戻り、届いたこと・取り消されたことを案内する",
+    async ({ notice, deliver }) => {
+      const events: Event[] = [];
+      const queue: Snapshot["queue"] = [queued];
+      const f = await queueEditInMain(events, queue);
+      try {
+        queue.length = 0;
+        if (deliver) {
+          const event: Event = {
+            seq: 1,
+            createdAt: 1,
+            type: "user_message",
+            payload: {
+              text: "直した本文",
+              images: [],
+              origin: "developer",
+              queued_ids: ["queued"],
+            },
+          };
+          events.push(event);
+          await f.deliver({
+            topic: "conversation:thread",
+            seq: 1,
+            type: "event",
+            payload: { ...event, conversation_id: "thread", created_at: 1, sdk_uuid: null },
+          });
+        }
+        await f.deliver({
+          topic: "conversation:thread",
+          seq: 1,
+          type: "changed",
+          payload: { parts: ["queue"] },
+        });
+        await waitFor(() =>
+          expect({
+            label: f.controller.snapshot().prompt?.label,
+            text: f.controller.promptText(),
+            notice: f.controller.snapshot().notice,
+          }).toEqual({
+            label: "返信",
+            text: "書きかけ\n\n直した本文",
+            notice: { message: notice, kind: "info" },
+          }),
+        );
+      } finally {
+        f.close();
+      }
+    },
+  );
+
+  it("Esc で閉じたあとに保存に失敗すると、入力欄を主のウィンドウの下に開き直して理由を出す", async () => {
+    const events: Event[] = [];
+    const queue: Snapshot["queue"] = [queued];
+    const f = await queueEditInMain(events, queue, savedFailure);
+    try {
+      expect(f.controller.promptText()).toBe("直した本文");
+      act(() => f.controller.closePrompt());
+      await waitFor(() =>
+        expect({
+          label: f.controller.snapshot().prompt?.label,
+          text: f.controller.promptText(),
+          notice: f.controller.snapshot().notice,
+          inMain: document
+            .querySelector("[data-main-window]")!
+            .parentElement!.contains(
+              screen.getByRole("textbox", { name: "預けた指示を直す (1 / 1 件目)" }),
+            ),
+          right: screen.queryByRole("separator", { name: "右のウィンドウの幅" }),
+        }).toEqual({
+          label: "預けた指示を直す (1 / 1 件目)",
+          text: "直した本文",
+          notice: { message: "保存できませんでした", kind: "error" },
+          inMain: true,
+          right: null,
+        }),
+      );
+    } finally {
+      f.close();
+    }
+  });
+
+  it("Esc で閉じたあとに保存が通ると、スレッドの配信の購読をやめる", async () => {
+    const events: Event[] = [];
+    const queue: Snapshot["queue"] = [queued];
+    const f = await queueEditInMain(events, queue);
+    try {
+      expect(f.threadSubscribers()).toBe(1);
+      act(() => f.controller.closePrompt());
+      await waitFor(() => expect(f.threadSubscribers()).toBe(0));
+      expect(f.controller.snapshot().prompt).toBeNull();
+    } finally {
+      f.close();
+    }
+  });
+
+  it("会話の画面を離れて保存に失敗したときは、入力欄を開き直さない", async () => {
+    const events: Event[] = [];
+    const queue: Snapshot["queue"] = [queued];
+    const f = await queueEditInMain(events, queue, savedFailure);
+    try {
+      act(() => {
+        f.controller.changeScreen("/conversations/other");
+      });
+      await waitFor(() =>
+        expect(f.controller.snapshot().notice).toEqual({
+          message: "保存できませんでした",
+          kind: "error",
+        }),
+      );
+      expect({
+        prompt: f.controller.snapshot().prompt,
+        textbox: screen.queryByRole("textbox", { name: "預けた指示を直す (1 / 1 件目)" }),
+      }).toEqual({ prompt: null, textbox: null });
+    } finally {
+      f.close();
+    }
+  });
+});
+
+it("右のウィンドウで開いた確定事項の入力欄は、右のウィンドウを閉じると閉じる", async () => {
+  const { f, thread } = await openThread(proposalEvents, { closedAt: null });
+  try {
+    await pressThreadButton(f, thread, "確定事項をまとめて終える");
+    await waitFor(() => expect(f.controller.snapshot().confirmation).not.toBeNull());
+    act(() => {
+      f.controller.answer(new KeyboardEvent("keydown", { key: "y" }));
+    });
+    await promptView("確定事項");
+    act(() => f.controller.closeRight());
+    expect({
+      prompt: f.controller.snapshot().prompt,
+      textbox: screen.queryByRole("textbox", { name: "確定事項" }),
+    }).toEqual({ prompt: null, textbox: null });
   } finally {
     f.close();
   }

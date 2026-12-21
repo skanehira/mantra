@@ -90,8 +90,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   const main = page.getByRole("region", { name: /^会話: / });
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
   const marks = main.locator(".cm-gutter");
-  await expect(mainBuffer).toBeFocused();
-  await press("i");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "ストックの確認を始める");
   await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
 
@@ -202,6 +201,50 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   });
   await expect(thread.getByText("30 分が予約の有効期限です。", { exact: true })).toBeVisible();
   await capture(page, "送った直後に右のウィンドウに開いた、引用と回答を表示した質問スレッド");
+
+  const height = async (locator: Locator) => (await locator.boundingBox())!.height;
+  const tree = page.locator("[data-tree-panel]");
+  const reply = page.getByRole("textbox", { name: "返信", exact: true });
+  const replyOuter = () =>
+    reply.evaluate((element) => {
+      const frame = element.closest(".cm-editor")!.parentElement!.parentElement as HTMLElement;
+      const style = getComputedStyle(frame);
+      return (
+        frame.getBoundingClientRect().height +
+        parseFloat(style.marginTop) +
+        parseFloat(style.marginBottom)
+      );
+    });
+  const before = {
+    main: await height(main),
+    thread: await height(thread),
+    tree: await height(tree),
+  };
+  await press("i");
+  await expect(reply).toBeFocused();
+  const replyHeight = await replyOuter();
+  const after = {
+    main: await height(main),
+    thread: await height(thread),
+    tree: await height(tree),
+  };
+  expect(Math.abs(before.thread - after.thread - replyHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(before.main - after.main)).toBeLessThanOrEqual(1);
+  expect(Math.abs(before.tree - after.tree)).toBeLessThanOrEqual(1);
+  const rightPane = (await page
+    .getByRole("separator", { name: "右のウィンドウの幅" })
+    .locator("..")
+    .boundingBox())!;
+  const replyBox = await reply.evaluate((element) => {
+    const frame = element.closest(".cm-editor")!.parentElement!.parentElement!;
+    const box = frame.getBoundingClientRect();
+    return { left: box.left, right: box.right };
+  });
+  expect(replyBox.left).toBeGreaterThanOrEqual(rightPane.x - 1);
+  expect(replyBox.right).toBeLessThanOrEqual(rightPane.x + rightPane.width + 1);
+  await capture(page, "右のウィンドウの下に返信の入力欄を開いた状態");
+  await press("Escape", "Escape");
+  await expect(thread.getByRole("textbox", { name: "バッファ" })).toBeFocused();
 
   await expect(thread.getByRole("button", { name: "確定事項をまとめて終える" })).toBeVisible();
   await press("2", "Enter");

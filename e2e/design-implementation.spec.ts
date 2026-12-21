@@ -65,8 +65,6 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const designUrl = new URL(page.url());
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(designPrompt);
   await page.keyboard.press("Escape");

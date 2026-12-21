@@ -93,6 +93,62 @@ export function createStockWorkspace({
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
   const threadSessions = new WeakMap<StockSession, Map<string, ConversationSession>>();
+  type ThreadConnection = {
+    views: number;
+    reload: () => void;
+    stop: (() => void) | null;
+    watch: (() => void) | null;
+    unwatchQueueEdits: (() => void) | null;
+  };
+  const threadConnections = new Map<ConversationSession, ThreadConnection>();
+  const keepsThreadConnection = (session: ConversationSession) => {
+    const prompt = controller.snapshot().prompt;
+    return (
+      controller.right.current === null &&
+      (prompt?.scope === session.id || session.queueEditPending())
+    );
+  };
+  const releaseThreadConnection = (session: ConversationSession, entry: ThreadConnection) => {
+    threadConnections.delete(session);
+    entry.unwatchQueueEdits?.();
+    entry.watch?.();
+    entry.stop?.();
+  };
+  const syncThreadConnection = (session: ConversationSession) => {
+    const entry = threadConnections.get(session);
+    if (!entry || entry.views > 0) return;
+    if (keepsThreadConnection(session)) return;
+    releaseThreadConnection(session, entry);
+  };
+  const connectThread = (session: ConversationSession, reload: () => void) => {
+    let entry = threadConnections.get(session);
+    if (!entry) {
+      entry = { views: 0, reload, stop: null, watch: null, unwatchQueueEdits: null };
+      threadConnections.set(session, entry);
+      entry.unwatchQueueEdits = session.onQueueEditChange(() => syncThreadConnection(session));
+    } else entry.reload = reload;
+    entry.views += 1;
+    if (!entry.stop) {
+      entry.stop = session.connect();
+      entry.watch = subscribeThread(session, () => entry!.reload());
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      entry!.views -= 1;
+      if (entry!.views > 0) return;
+      session.detachBuffer();
+      entry!.reload = () => {
+        void session.load().catch(() => {});
+      };
+      syncThreadConnection(session);
+    };
+  };
+  const releaseKeptThreadConnections = () => {
+    for (const [session, entry] of threadConnections)
+      if (entry.views === 0) releaseThreadConnection(session, entry);
+  };
   let active: { id: string; leave: () => void } | undefined;
   let cancellation = 0;
   let latestCancellation = 0;
@@ -152,6 +208,7 @@ export function createStockWorkspace({
     const previous = active;
     active = undefined;
     previous?.leave();
+    releaseKeptThreadConnections();
   }
 
   function enter(value: Scope) {
@@ -515,7 +572,9 @@ export function createStockWorkspace({
       if (active && (value.kind !== "conversation" || value.id !== active.id)) leave();
       if (screenChanged) reenterConversation();
       prepareThread();
+      for (const session of threadConnections.keys()) syncThreadConnection(session);
     });
+    const stopLeave = controller.onLeave(releaseKeptThreadConnections);
     const oldOpen = controller.options.openMarked;
     const open = (ctx: ActionContext) => openMarked(ctx) || oldOpen?.(ctx) || false;
     controller.options.openMarked = open;
@@ -659,6 +718,7 @@ export function createStockWorkspace({
     ];
     return () => {
       stopRoute();
+      stopLeave();
       leave();
       remove.forEach((dispose) => dispose());
       if (controller.options.openMarked === open) controller.options.openMarked = oldOpen;
@@ -731,7 +791,7 @@ export function createStockWorkspace({
             controller={controller}
             conversations={conversations}
             subscribe={subscribe}
-            subscribeThread={subscribeThread}
+            connectThread={connectThread}
             jump={jumpThread}
             finished={finishThread}
             missing={missingThread}

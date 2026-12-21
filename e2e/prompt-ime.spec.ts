@@ -32,8 +32,6 @@ async function openConversationPrompt(page: Page) {
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   return conversation;
 }
@@ -116,8 +114,6 @@ test("（US-085）変換で文節を伸ばして 1 文節にし、候補を選�
   await page.keyboard.press("Escape");
   await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await page.reload();
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.press("Control+j");
   await page.keyboard.type("sumaho");

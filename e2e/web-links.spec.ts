@@ -16,8 +16,6 @@ test("（US-024）PC の会話からクリックと go で同じ行の別々の 
   const buffer = page
     .getByRole("region", { name: /^会話: / })
     .getByRole("textbox", { name: "バッファ" });
-  await expect(buffer).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(linkPrompt);
   await page.keyboard.press("Escape");

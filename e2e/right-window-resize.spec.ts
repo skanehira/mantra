@@ -81,6 +81,9 @@ test.describe("末尾の近くまで読んだ右のウィンドウ", () => {
 
 async function readNearEndAndWiden(page: Page) {
   await page.goto("/conversations/00000000000000000000000101");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: /^会話: / }).getByRole("textbox")).toBeFocused();
   await page.keyboard.press(" ");
   await page.keyboard.press("t");

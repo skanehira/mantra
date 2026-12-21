@@ -186,7 +186,7 @@ async function mount(
 const text = (view: EditorView) => view.state.doc.toString().split("\n");
 
 it("作業のない会話では見出しに 0 件と出し、列名を省いて案内を出す", async () => {
-  const { controller } = await mount("c", [], []);
+  const { controller } = await mount("c", [], [events[0]]);
   await act(() => controller.run("subagent.list"));
   const list = within(screen.getByRole("region", { name: "サブエージェント: 決済" }));
   expect(list.getByRole("heading").textContent).toBe("サブエージェント0件決済");
@@ -316,7 +316,7 @@ it("行を選択して検索中に見出しを押しても、入力を続けて 
 
 it("0 件の案内を押しても検索欄の入力を続けて取り消せる", async () => {
   const user = userEvent.setup();
-  const { controller } = await mount("c", [], []);
+  const { controller } = await mount("c", [], [events[0]]);
   await act(() => controller.run("subagent.list"));
   const list = screen.getByRole("listbox", { name: "サブエージェント: 決済" });
   await user.keyboard("/");

@@ -40,7 +40,7 @@ function conversation(id: string): Snapshot {
       runState: "idle",
       stopReason: null,
       resetsAt: null,
-      lastSeq: thread ? 1 : 0,
+      lastSeq: thread || id !== "closed" ? 1 : 0,
       lastReadSeq: 0,
       lastPosition: null,
       closedAt: id === "closed" ? 90_000 : null,
@@ -164,16 +164,17 @@ function mount(
     if (request.path.endsWith("/messages"))
       return Response.json({ result: "delivered", queueItem: null }, { status: 202 });
     if (request.path.includes("/events?")) {
-      const events = request.path.includes("/t")
-        ? [
-            {
-              seq: 1,
-              type: "assistant_text",
-              payload: { text: "在庫を確認しました", parent_tool_use_id: null },
-              createdAt: 1,
-            },
-          ]
-        : [];
+      const events =
+        request.path.includes("/t") || !request.path.includes("/conversations/closed")
+          ? [
+              {
+                seq: 1,
+                type: "assistant_text",
+                payload: { text: "在庫を確認しました", parent_tool_use_id: null },
+                createdAt: 1,
+              },
+            ]
+          : [];
       return Response.json({ events, lastSeq: events.length, hasMore: false });
     }
     const id = request.path.split("/").at(-1)!;
@@ -552,6 +553,9 @@ it("閉じた会話を開いても読み取りだけで、入力欄から送っ�
       /^閉じた会話です。続きを書いて送ると再開します$/,
     );
     expect(app.requests.map(({ method }) => method).every((method) => method === "GET")).toBe(true);
+    const prompt = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
+    expect(prompt.contentDOM).toHaveFocus();
+    key(prompt, "Escape", "Escape");
     key(editor(mainTitle), " ", "z");
     await waitFor(() => expect(dialog()).not.toBeNull());
     press("n");
