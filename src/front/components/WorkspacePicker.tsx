@@ -705,7 +705,7 @@ export function registerWorkspaceControls(
     const cancel = () => controller.closePrompt(undefined, draft.origin);
     controller.openPrompt({
       label: "プロジェクトのパス",
-      target: "Git リポジトリ",
+      target: "Git リポジトリかディレクトリ",
       verb: "登録する",
       singleLine: true,
       discardOnClose: true,
@@ -1045,7 +1045,8 @@ function Registration({
           editor
         ) : (
           <label className="block text-xs font-bold">
-            プロジェクトのパス <span className="font-normal text-muted">Git リポジトリ</span>
+            プロジェクトのパス{" "}
+            <span className="font-normal text-muted">Git リポジトリかディレクトリ</span>
             <input
               aria-label="プロジェクトのパス"
               className="mt-1.5 block h-9 w-full rounded-md border border-line bg-raised px-3 text-sm font-normal"
@@ -1262,7 +1263,8 @@ function RegistrationPath({
   return (
     <>
       <label className="mb-1.5 block text-xs font-bold">
-        プロジェクトのパス <span className="font-normal text-muted">Git リポジトリ</span>
+        プロジェクトのパス{" "}
+        <span className="font-normal text-muted">Git リポジトリかディレクトリ</span>
       </label>
       <div className="registration-path relative">
         <input

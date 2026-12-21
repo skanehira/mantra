@@ -3,20 +3,35 @@ import { ScriptedGit } from "../../../../test/scripted-git";
 import { createProjectGit } from "./git-cli";
 
 describe("プロジェクトの git のアダプタ", () => {
-  it("リポジトリの外では、指定したパスを添えてリポジトリではないと返す", async () => {
+  it("リポジトリの外では、Git のリポジトリでないことを結果として返す", async () => {
     const git = new ScriptedGit([
       {
         match: /^rev-parse --show-toplevel$/,
-        stderr: "fatal: not a git repository",
+        stderr: "fatal: not a git repository (or any of the parent directories): .git\n",
         exitCode: 128,
       },
     ]);
 
     const located = await createProjectGit(git).locate("/home/user");
 
+    expect(located._unsafeUnwrap()).toEqual({ git: false });
+  });
+
+  it("リポジトリでないこと以外の理由で Git が失敗したら、Git の出力の 1 行目を返す", async () => {
+    const git = new ScriptedGit([
+      {
+        match: /^rev-parse --show-toplevel$/,
+        stderr:
+          "fatal: detected dubious ownership in repository at '/srv/shop'\nTo add an exception for this directory, call:\n",
+        exitCode: 128,
+      },
+    ]);
+
+    const located = await createProjectGit(git).locate("/srv/shop");
+
     expect(located._unsafeUnwrapErr()).toEqual({
-      code: "not_a_repository",
-      message: "Git のリポジトリではありません: /home/user。リポジトリのパスを指定してください",
+      code: "invalid_input",
+      message: "fatal: detected dubious ownership in repository at '/srv/shop'",
     });
   });
 
@@ -41,6 +56,7 @@ describe("プロジェクトの git のアダプタ", () => {
     const located = await createProjectGit(git).locate("/home/user/separate/src");
 
     expect(located._unsafeUnwrap()).toEqual({
+      git: true,
       path: "/home/user/separate",
       repositoryPath: "/home/user/shop",
     });

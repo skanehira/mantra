@@ -414,19 +414,23 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
     (await read(cwd, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)) !== null;
   return {
     async locate(cwd) {
-      const path = await read(cwd, ...worktreeRootArgs);
-      if (!path)
+      const root = await git.run(worktreeRootArgs, { cwd });
+      if (root.exitCode !== 0) {
+        if (/not a git repository/i.test(root.stderr)) return ok({ git: false });
         return err({
-          code: "not_a_repository",
-          message: `Git のリポジトリではありません: ${cwd}。リポジトリのパスを指定してください`,
+          code: "invalid_input",
+          message:
+            root.stderr.trim().split(/\r?\n/)[0] || "Git のリポジトリかを確認できませんでした。",
         });
+      }
+      const path = root.stdout.replace(/\n$/, "");
       const [gitDir, commonDir] = await Promise.all([
         read(path, "rev-parse", "--path-format=absolute", "--git-dir"),
         read(path, "rev-parse", "--path-format=absolute", "--git-common-dir"),
       ]);
       if (!gitDir || !commonDir)
         return err({ code: "invalid_input", message: "Git の作業場所を確認できませんでした。" });
-      if (gitDir === commonDir) return ok({ path, repositoryPath: path });
+      if (gitDir === commonDir) return ok({ git: true, path, repositoryPath: path });
       const listing = await read(path, "worktree", "list", "--porcelain", "-z");
       const first = listing?.split("\0", 1)[0];
       if (!first?.startsWith("worktree "))
@@ -434,7 +438,7 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
           code: "invalid_input",
           message: "Git のリポジトリ本体を確認できませんでした。",
         });
-      return ok({ path, repositoryPath: first.slice("worktree ".length) });
+      return ok({ git: true, path, repositoryPath: first.slice("worktree ".length) });
     },
     async defaultBranch(cwd) {
       const remoteRoot = "refs/remotes/origin/";
