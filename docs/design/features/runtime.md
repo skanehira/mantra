@@ -125,9 +125,11 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
 | `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `task_categories` | ランナー | タスクの分類を書く (`features/stats.md`「分類の振り分け」) |
+| `stats_tasks`、`stats_subagent_rounds`、`stats_conversations` | ランナー | 統計の集計の行と、会話ごとの集計の入力の指紋を書く (`features/stats.md`「統計の集計」) |
 | `subagent_usage` | ランナー | Claude Code の子の利用量を回ごとに記録する (本書「サブエージェントの記録」) |
 | `completion_usage` | ランナー | 単発の AI 呼び出しで使ったプロバイダー、モデルとトークン数を書き、古い行を消す (本書「アプリの AI 呼び出しの利用量の記録」) |
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
+| `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
 | `queued_instructions` の追加 (`stock_item_id` と `delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
@@ -222,6 +224,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/flow/projects/:id/stop` | プロジェクトの解除の前に、そのプロジェクトの会話を止める (`features/project-settings.md`「解除」) | なし | `stopped_conversation_ids` |
 | POST | `/harness/refresh` | ハーネスの設定を保存したことを知らせ、取得を始めさせる (`features/harness.md`「ランナーとのやりとり」) | なし | なし (204) |
 | POST | `/harness/refresh-and-wait` | ハーネスを手動で取得し、完了を待つ (`features/harness.md`「ランナーとのやりとり」) | `repository` | `harness` |
+| POST | `/stats/aggregate` | 統計の集計をその場で行い、終わってから返す (`features/stats.md`「統計の集計」) | なし | なし |
 | POST | `/improvements/apply` | 採用した変更の単位をまとめて最新の既定ブランチに当て直して反映する。反映の回を作って反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `items` (`itemId` と `headCommit` の配列)、`retryRunId?` | `runId`、`state` (`applying`) |
 | POST | `/improvements/apply/:runId/messages` | 反映に失敗したときの AI との会話にメッセージを送り、返信を頼む。保存して返信を列に入れたら応答を返す (`features/improvements.md`「反映に失敗したときの AI との会話」) | `body` (1〜2,000 文字) | `message` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
 | POST | `/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す (`features/improvements.md`「改善案の持ち方と状態」) | `adopted` (真偽) | `state` (`adopted` / `open`) |
@@ -241,6 +244,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - 再開できるのは、`stopped` (`restarted`)・`failed`・`usage_limited` の会話だけである (`features/conversation.md`)
 - ランナーにつながらない、応答期限 (原則 10 秒) を過ぎた、または知らせの流れが切れた場合、画面のサーバーは API に 503 (`runner_unavailable`) を返す。`message` は「AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。」とする。作業場所の切り替えは共有 SQLite で確定を確認し、`features/worktree-terminal.md` の PUT の規則に従って応答する
 - `/harness/refresh-and-wait` の応答期限は `features/harness.md`「ランナーとのやりとり」に従う
+- `/stats/aggregate` の応答期限は 120 秒とする。期限を過ぎたら画面のサーバーは 503 を返し、ランナーは受け付けた集計を最後まで行う (`features/stats.md`「統計の集計」)
 - 手動の再開、作業場所と会話の AI の設定変更、ストック送信の受付を確定する前に、IPC の切断と期限を確認する。画面のサーバーは、10 秒後の時刻を Unix ミリ秒で `x-mantra-ipc-deadline` に渡す
 - ストック送信の応答が途切れたときは、保存済みの受付結果を取り出す (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」)
 - 質問と許可の確認の `request_id` は、ランナーが `question` / `permission_request` の記録の `payload` に入れる

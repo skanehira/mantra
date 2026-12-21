@@ -451,6 +451,8 @@ input, textarea, select { color:var(--ink); }
 }
 .main-col > section, .right-col > section { flex: 1 1 0%; min-height: 0; }
 .split-row > section { flex: 1 1 0%; min-width: 0; min-height: 0; }
+/* 作業の統計: 幅が 1,100px 以上なら左の表と右の欄を横に並べる */
+@container (min-width: 1100px) { .stats-cols { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); } .stats-cols > :first-child { border-right: 1px solid var(--line); } }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -6304,7 +6306,7 @@ const SCREENS = [
   ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
-  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error", "US-092, UC-018"],
+  ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
@@ -6530,6 +6532,8 @@ const SKETCH_VIEWS = {
   "pc-stats--empty": { width: 1280, stats: { empty: true } },
   "pc-stats--loading": { width: 1280, stats: { state: "loading" } },
   "pc-stats--error": { width: 1280, stats: { state: "error" } },
+  "pc-stats--aggregating": { width: 1280, stats: { aggregating: true } },
+  "pc-stats--never": { width: 1280, stats: { never: true, empty: true } },
   "pc-conv--md-fold-closed": { width: 720, fold: { expanded: false } },
   "pc-conv--md-fold-open": { width: 720, fold: { expanded: true } },
   "phone-chat--md-fold-closed": { width: 390, fold: { mobile: true, expanded: false } },
@@ -6960,7 +6964,7 @@ function StatsBand({ p }) {
     </span>
   );
 }
-function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
+function StatsSample({ empty, state, agents, wsPick, wsOpen, aggregating, never }) {
   const d = agents ? STATS_AGENT_DEMO : STATS_DEMO;
   const PARTS = agents ? STATS_WORK_PARTS : STATS_PARTS;
   const num = "text-right tabular-nums";
@@ -6979,16 +6983,16 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
   const partTimes = agents ? ["4時間07分", "7時間58分"] : ["2時間58分", "1時間54分", "13時間07分", "1時間42分", "1時間29分", "0秒"];
   const head = (t, sub) => <h2 className="px-5 pb-2 text-[14px] font-bold">{t}{sub ? <span className="ml-2 text-[12px] font-normal text-muted">{sub}</span> : null}</h2>;
   return (
-    <main data-sketch-screen={shownId} className="bg-ground text-[13px] leading-6 p-5" data-sketch-change="stats:新しい画面">
+    <main data-sketch-screen={shownId} className="bg-ground text-[13px] leading-6 p-5" style={{ containerType: "inline-size" }} data-sketch-change="stats:新しい画面">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 pb-4">
         <h1 className="text-[18px] font-bold mr-2">作業の統計</h1>
-        {pick("まとめる単位", agents ? "サブエージェントの種類" : "タスクの分類")}{pick("期間", "直近 7 日")}<span className="relative">{pick("ワークスペース", wsPick ? "仕事、個人開発" : "すべて")}{wsOpen ? <span className="absolute left-[96px] top-[30px] z-10 w-[220px] rounded-md border border-line bg-surface py-1 shadow-lg text-[13px]" data-sketch-change="stats:複数選べる欄">{[["仕事", true], ["個人開発", true], ["Rust 読書会", false], ["同人誌制作", false]].map(([n, on], i) => <span key={n} className={"flex items-center gap-2 px-3 py-1 " + (i === 1 ? "bg-sel" : "")}><span className={"inline-flex h-4 w-4 items-center justify-center rounded border " + (on ? "bg-accent border-accent text-surface" : "border-line")}>{on ? "✓" : ""}</span>{n}</span>)}<span className="block border-t border-line mt-1 px-3 pt-1 text-[11px] text-muted">Space で選ぶ・外す。Enter で閉じて求め直す。Esc で取り消す</span></span> : null}</span>{pick("プロジェクト", "すべて")}{pick("会話", "すべて")}<span className="ml-auto text-[12px] text-muted">K 条件を変える</span>
+        {pick("まとめる単位", agents ? "サブエージェントの種類" : "タスクの分類")}{pick("期間", "直近 7 日")}<span className="relative">{pick("ワークスペース", wsPick ? "仕事、個人開発" : "すべて")}{wsOpen ? <span className="absolute left-[96px] top-[30px] z-10 w-[220px] rounded-md border border-line bg-surface py-1 shadow-lg text-[13px]" data-sketch-change="stats:複数選べる欄">{[["仕事", true], ["個人開発", true], ["Rust 読書会", false], ["同人誌制作", false]].map(([n, on], i) => <span key={n} className={"flex items-center gap-2 px-3 py-1 " + (i === 1 ? "bg-sel" : "")}><span className={"inline-flex h-4 w-4 items-center justify-center rounded border " + (on ? "bg-accent border-accent text-surface" : "border-line")}>{on ? "✓" : ""}</span>{n}</span>)}<span className="block border-t border-line mt-1 px-3 pt-1 text-[11px] text-muted">Space で選ぶ・外す。Enter で閉じて求め直す。Esc で取り消す</span></span> : null}</span>{pick("プロジェクト", "すべて")}<span className="ml-auto flex items-center gap-3"><span data-sketch-change="stats-aggregate:今すぐ集計と最終集計" className="inline-flex items-center gap-3"><span className="text-[12px] text-muted tabular-nums">{state === "loading" || state === "error" ? "最終集計: —" : never ? "まだ集計していません" : "最終集計: 12/21 21:00"}</span><button type="button" className="inline-flex h-8 items-center gap-2 rounded-md border border-line bg-surface px-3 text-[13px] font-medium hover:border-accent hover:bg-ground">今すぐ集計<span className="inline-flex h-5 w-[1.4rem] shrink-0 items-center justify-center rounded border border-line font-mono text-[11px] text-muted">R</span></button></span><span className="text-[12px] text-muted">K 条件を変える</span></span>
       </div>
-      {state === "loading" ? <div className="rounded-lg border border-line bg-surface p-6 text-muted">集計しています…</div>
+      {state === "loading" ? <div className="rounded-lg border border-line bg-surface p-6 text-muted">読み込んでいます…</div>
       : state === "error" ? <div className="rounded-lg border border-line bg-surface p-6"><b className="text-wait">統計を読み込めませんでした。</b> <span className="text-muted">r で読み直します。</span></div>
       : empty ? <div className="rounded-lg border border-line bg-surface p-6 text-muted">直近 7 日に完了したタスクはありません。期間を広げると、前のタスクも数えます。</div> : <>
       <section className="rounded-lg border border-line bg-surface px-5 pt-4 pb-5 mb-4">
-        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">74時間20分</span>かかりました</>}<span data-sketch-change="stats:トークンの合計" className="ml-3 text-[13px] font-normal text-muted tabular-nums">トークン {agents ? "2.2B" : "2.8B"}</span></p>
+        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">74時間20分</span>かかりました</>}<span data-sketch-change="stats:トークンの合計" className="ml-3 text-[13px] font-normal text-muted tabular-nums">トークン {agents ? "2.2B" : "2.8B"}</span>{aggregating ? <span className="ml-3 text-[12px] font-normal text-doing">集計しています…</span> : null}</p>
         <p className="text-muted">{agents ? "前の 7 日より 1時間05分長い。中の記録が無いサブエージェント 6 回は数えていません。" : "前の 7 日より 7時間30分短い。時間が分からない 63 件は数えていません。"}</p>
         <div className="mt-4 flex gap-[3px] items-end" style={{ height: 172 }} aria-label="分類ごとの時間と内訳。幅が時間、色が内訳">
           {d.cats.map((c, i) => {
@@ -7010,8 +7014,8 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen }) {
           {PARTS.map((x) => <span key={x.k} className="inline-flex items-center gap-1.5">{swatch(x.c)}{x.t}</span>)}
         </div>
       </section>
-      <section className="rounded-lg border border-line bg-surface grid" style={{ gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr)" }}>
-        <div className="py-4 border-r border-line">
+      <section className="rounded-lg border border-line bg-surface grid stats-cols">
+        <div className="py-4">
           {head(agents ? "サブエージェントの種類ごと" : "分類ごと", "合計の長い順。j / k で選ぶ、l で右へ")}
           <div className="grid items-center gap-x-2 px-5 min-h-[26px] text-muted text-[12px] border-b border-line" style={catCols}><span>{agents ? "種類" : "分類"}</span><span className={num}>{agents ? "回数" : "件数"}</span><span className={num}>合計</span><span data-sketch-change="stats:トークンの列" className={num}>トークン</span><span className={num}>p50</span><span className={num}>p90</span><span>分布</span></div>
           {d.cats.map((c, i) => (

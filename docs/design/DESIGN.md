@@ -214,6 +214,9 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `timeline_imports` | `conversation_id`、`journal`、`reports`、`comments` | 旧版から移行した計画の操作・報告・相談。3 列には JSON の配列を保存する |
 | `timeline_entries` | `conversation_id`、`phase`、`seq`、`at`、`tool_use_id`、`agent_id`、`ops` | 会話の計画に当てる操作の記録。1 行が、計画ツールの成功した呼び出し 1 件か、引き継いだ操作 1 件である。タイムラインの木はこの表だけから作る (`features/work-monitor.md`「計画の持ち方」) |
 | `task_categories` | `conversation_id`、`task_id`、`title`、`category`、`failures`、`classified_at` | アプリが会話の接続先で振り分けたタスクの分類。`category` は分類のキーで、振り分けに失敗している間は空。`failures` は続けて失敗した回数 (`features/stats.md`「分類の振り分け」) |
+| `stats_tasks` | `conversation_id`、`task_id`、`category`、`title`、`seq`、`started_at`、`ended_at`、`duration_ms`、`tokens`、`think`、`tool`、`agent`、`developer`、`background`、`stopped`、`calls` | ランナーが会話の記録から集計したタスク 1 件ごとの行。分類ごとの統計の元になる。`calls` はそのタスクの区間の時間の長い呼び出し 10 件までの JSON である。始まりが分からないタスクは `started_at` と `duration_ms` が空 (`features/stats.md`「統計の集計」) |
+| `stats_subagent_rounds` | `conversation_id`、`start_seq`、`subagent_type`、`description`、`started_at`、`ended_at`、`duration_ms`、`tokens`、`think`、`tool`、`calls`、`no_record` | ランナーが集計したサブエージェントの回 1 回ごとの行。種類ごとの統計の元になる。`no_record` は中の記録が無い回で、その回は回数だけを数える (`features/stats.md`「統計の集計」) |
+| `stats_conversations` | `conversation_id`、`last_seq`、`agent`、`timeline_entries`、`classified_at`、`usage_rows`、`usage_finalized` | 会話ごとの最後の集計の入力の指紋。指紋が変わった会話だけを集計し直す (`features/stats.md`「統計の集計」) |
 | `subagent_usage` | `conversation_id`、`start_seq`、`end_seq`、`api_provider`、`usage_by_model`、`session_id`、`cwd`、`message_ids` | Claude Code の子が 1 回の実行で使ったトークン数。終了後に SDK の履歴から確定する (`features/runtime.md`「サブエージェントの記録」) |
 | `completion_usage` | `id`、`agent`、`api_provider`、`model`、`purpose`、`conversation_id`、`input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cost_usd`、`created_at` | アプリが会話の外で 1 回きりで呼んだ AI の利用量。1 回の呼び出しで 1 行を書く。`purpose` は呼び出しの用途、`conversation_id` は 1 つの会話についての呼び出しだけが持つ。`cost_usd` は過去の記録にのみ値がある (`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」) |
 | `timeline_summaries` | `conversation_id`、`completed`、`task`、`started_at`、`blocked_trees` | 会話の計画の要約。一覧の実装のカラムのカードに出す、木の進み具合 (木ごとの割合を末端の数で重み付けした値)・進行中か停止のタスクの題名・既定の木を足した時刻・停止のタスクを含む木の数を持つ。木の無い会話には行を作らない (`features/work-monitor.md`「計画の持ち方」) |
@@ -228,7 +231,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
-| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、設計の完了後に実装するスキル (`features/design-implementation.md`「設定の「全体」の実装スキル」)、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON) など |
+| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、設計の完了後に実装するスキル (`features/design-implementation.md`「設定の「全体」の実装スキル」)、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON)、統計を最後に集計した時刻 (`stats_aggregated_at`) など |
 | `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
@@ -265,6 +268,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `task` は進行中か停止のタスクの題名、`started_at` は既定の木を足した時刻、`blocked_trees` は停止のタスクを含む木の数で、どれも無ければ空にする。列の意味と値の求め方は `features/work-monitor.md`「計画の持ち方」に従う
 - `timeline_entries` と `timeline_summaries` は、会話への外部キーに `ON DELETE CASCADE` を付ける
 - `task_categories` は `(conversation_id, task_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読むだけである
+- `stats_tasks` は `(conversation_id, task_id)` を、`stats_subagent_rounds` は `(conversation_id, start_seq)` を主キーにし、どちらも会話への外部キーに `ON DELETE CASCADE` を付け、`ended_at` に索引を付ける。`stats_conversations` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。3 つの表はランナーだけが書き、画面のサーバーは読むだけである
+- 統計の集計の行は、会話 1 つを 1 つのトランザクションで、その会話の前の行を消してから入れ直し、`stats_conversations` の指紋を書き換える。会話を消すと行と指紋も消える (`features/stats.md`「統計の集計」)
 - `lesson_failures` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読まない
 - `subagent_usage` は `(conversation_id, start_seq)` を主キーにする。`conversation_id` は `conversations.id` を参照し、削除時は `ON DELETE CASCADE` で消す。`start_seq` と `end_seq` は会話の中の開始と終了の番号 (整数)、それ以外は text。`api_provider` は実行時の接続先である。`usage_by_model` はモデルとトークン数の配列 (JSON)、未確定なら null。履歴の再読にだけ使う `session_id`、`cwd`、`message_ids` (ID の JSON 配列) は確定時か再読を打ち切るときに null に戻す
 - `completion_usage` は `id` を主キーにし、`created_at` にインデックスを付ける。会話への外部キーには `ON DELETE SET NULL` を付ける。会話を消しても、呼び出しの利用量は会話に結びつかない行として残す。ランナーだけが書き、画面のサーバーは読むだけである
@@ -514,7 +519,8 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | PUT | `/api/settings/agent` | 全体のエージェント、接続先、モデルをまとめて保存する | `features/project-settings.md` |
 | PUT | `/api/settings/implementation-skill` | 全体の設定の実装スキルを保存する | `features/design-implementation.md` |
 | GET | `/api/skill-candidates` | 設定の「実装スキル」の欄の補完に使う、スキル名の候補 | `features/design-implementation.md` |
-| GET | `/api/stats` | 期間に完了したタスクかサブエージェントの回を、分類か種類ごとに時間とトークン、時間の内訳で集計する | `features/stats.md` |
+| GET | `/api/stats` | 保存した集計の行から、期間に完了したタスクかサブエージェントの回を、分類か種類ごとに時間とトークン、時間の内訳でまとめて返す | `features/stats.md` |
+| POST | `/api/stats/aggregate` | ランナーにその場で統計の集計を行わせ、終わってから返す | `features/stats.md` |
 | GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
 | GET | `/api/improvements` | 反映していない改善案と変更の単位、前回の反映 | `features/improvements.md` |
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・変更の単位・差分・コメント | `features/improvements.md` |
