@@ -1731,7 +1731,7 @@ const TASK_DETAIL = [
 /* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。組み込みのキーとコマンドは — */
 const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を実行する (例: 2 Enter)": "open", "送る": "prompt.submit", "その選択肢で答える": "open" };
 const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space z": "conversation.close",
-  "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
+  "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Ctrl+w c / q": "win.close", "Ctrl+w i": "prompt.image.focus", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
   "Space q": "stock.question", "Space c": "stock.instruct", "Space l": "stock.list", "cc / dd": "item.edit / item.delete", "u": "item.undo", "]c / [c": "mark.next / mark.prev", "Space s a": "stock.send.all",
   "Space r": "thread.list", "Space a": "subagent.list", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
   "Space k": "worktree.list", "Space g": "terminal.open", "Ctrl+]": "terminal.normal" };
@@ -1822,7 +1822,7 @@ const HELP = [
   hk("Enter", "決定・実行する", "設定と左のツリー", "—"),
   hk("Esc", "手前の操作を取り消す", "設定と左のツリー", "—"),
   { k: "head", t: "ウィンドウ" },
-  hk("Ctrl+w h / l", "左 / 右のウィンドウへ"), hk("Ctrl+w j / k", "入力欄へ / 会話へ", "入力欄を開いているとき"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
+  hk("Ctrl+w h / l", "左 / 右の分割ウィンドウかウィンドウへ"), hk("Ctrl+w j / k", "下 / 上の分割ウィンドウか入力欄・主のウィンドウへ (入力欄の本文で画像があれば、下の隣の分割ウィンドウが無いときは画像の段へ)"), hk("Ctrl+w c / q", "操作中の分割ウィンドウを閉じる"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
   { k: "head", t: "会話" },
   hk("i", "入力欄を開く (Vim と同じモードで編集する)", "会話"), hk("Enter", "送る", "入力欄 (Normal)"), hk("Esc / Ctrl+[", "Insert から Normal へ。Normal で押すと閉じる", "入力欄"),
   hk("Ctrl+Enter / Alt+Enter", "すぐ送る (AI が作業中なら止めて送る)", "入力欄"), hk("↑", "前の項目", "入力欄 (先頭の行)", "prompt.prev"),
@@ -1834,7 +1834,7 @@ const HELP = [
   hk("Ctrl+j", "日本語入力を切り替える", "日本語入力", "prompt.ime.toggle"),
   hk("Space", "変換する", "日本語入力", "prompt.ime.convert"),
   hk("Enter", "確定する", "日本語入力", "prompt.ime.commit"),
-  hk("h", "前の画像", "添付画像", "prompt.image.prev"),
+  hk("Ctrl+w i", "画像の段へ移る", "入力欄 (Normal)", "prompt.image.focus"), hk("h", "前の画像", "添付画像", "prompt.image.prev"),
   hk("l", "次の画像", "添付画像", "prompt.image.next"),
   hk("d", "画像を外す", "添付画像", "prompt.image.delete"),
   hk("Enter", "画像を開く", "添付画像", "prompt.image.open"),
@@ -1856,7 +1856,7 @@ const HELP = [
   { k: "head", t: "コマンド" },
   hk(":h", "このヘルプ"), hk(":home", "一覧"), hk(":set", "設定"), hk(":usage", "利用量"), hk(":project shop-api", "プロジェクトを開く"),
   hk(":resume", "プロジェクトの会話を探す"),
-  hk(":stop", "AI を止める", "会話"), hk(":q", "右のウィンドウを閉じる。無ければ戻る"), hk(":messages", "このタブで出したメッセージの一覧"), hk(":map <キー> <コマンド>", "キーの割り当てを変える (すべてのキーを変えられる)"),
+  hk(":stop", "AI を止める", "会話"), hk(":q", "分割が 2 つ以上なら操作中の分割ウィンドウを閉じる。横のファイルや右のウィンドウではそちらを閉じる。1 つだけなら右のウィンドウを閉じる。無ければ戻る"), hk(":new [terminal]", "上下に分割して新しい会話かターミナルを開く"), hk(":vnew [terminal]", "左右に分割して新しい会話かターミナルを開く"), hk(":messages", "このタブで出したメッセージの一覧"), hk(":map <キー> <コマンド>", "キーの割り当てを変える (すべてのキーを変えられる)"),
   { k: "head", t: "移動と選択 (Vim と同じ)" },
   hk("h j k l", "1 文字・1 行"), hk("w b e", "単語"), hk("0 ^ $", "行頭・行末"), hk("gg / G", "先頭・末尾"), hk("{ }", "段落"), hk("Ctrl+d / Ctrl+u", "半画面"),
   hk("/ ? n N *", "検索"), hk("f t ; ,", "行の中の文字へ"), hk("v / V / Ctrl+v", "文字・行・矩形の選択"), hk("iw ap など", "テキストオブジェクト", "選択中"), hk("y", "コピー"),
@@ -3059,7 +3059,7 @@ const DIRS = {
 /* 入力モードの札 (prompt-ime.md「入力モードの札」)。オフは「直」、オンは「あ」、ASCII モードは「A」 */
 const IME_TEXT = { off: "直", on: "あ", ascii: "A" };
 /* 入力欄。Vim と同じくモードを持ち、Vim の操作で編集できる */
-function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel, initialIme }) {
+function PromptEditor({ label, acceptsImages, lowerSplit, upperSplit, onText, initial, initialBlock, initialImages, imageSel, working, stocking, plain, plainVerb, pathComplete, skillComplete, initialClosed, onSubmit, onClose, onMode, onImages, onView, onFocus, act, recall, onRecall, nowVerb, verbOverride, escLabel, initialIme }) {
   const mac = navigator.platform.startsWith("Mac");
   const pasteKey = mac ? "Cmd+V" : "Ctrl+v";
   const host = useRef(null), view = useRef(null), latest = useRef({}), imgs = useRef(0);
@@ -3200,13 +3200,13 @@ function PromptEditor({ label, acceptsImages, onText, initial, initialBlock, ini
       <div ref={host} className="rounded-md bg-surface px-1" />
       {images > 0 && <div aria-label="貼った画像" data-sketch-change="154:縮小と番号" className="mt-1 flex flex-wrap gap-2">{Array.from({ length: images }, (_, n) => <div key={n} {...(n === imageSel ? { "data-sketch-change": "154:選んだ画像" } : {})} className={`relative h-[80px] w-[142px] overflow-hidden rounded bg-surface ${n === imageSel ? "border-2 border-accent" : "border border-line"}`}><img src={SHOTS[n % SHOTS.length]} alt={`貼った画像 ${n + 1}`} className="h-full w-full object-cover" /><span className="absolute left-0 top-0 rounded-br bg-raised px-1 font-mono text-[11px]">{n + 1}</span></div>)}</div>}
       <div data-sketch-change={plain && !verbOverride ? undefined : "148:すぐ送る・↑ の案内"} className="text-[12px] text-muted mt-1 flex flex-wrap gap-x-4 items-center">
-        <span className="inline-flex min-w-0">{pmode.startsWith("VISUAL") ? <Hint items={[["Esc", "Normal へ"]]} /> : pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]} /> : pmode === "INSERT" || pmode === "REPLACE" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(acceptsImages ? [[pasteKey, "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
+        <span className="inline-flex min-w-0">{pmode.startsWith("VISUAL") ? <Hint items={[["Esc", "Normal へ"]]} /> : pmode === "IMAGE" ? <Hint items={[["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ...(upperSplit ? [] : [["Ctrl+w k", "本文へ"]])]} /> : pmode === "INSERT" || pmode === "REPLACE" ? (pathComplete ? <span data-sketch-change={shown.length ? "path-window:候補のあいだは Enter の案内なし" : "path-window:Enter で登録"} className="inline-flex"><Hint items={[["Esc", "Normal へ"], ...(shown.length ? [] : [["Enter", verb]])]} /></span> : <Hint items={[["Esc", "Normal へ"], ["Ctrl+Enter", now], ...(acceptsImages ? [[pasteKey, "貼り付け"]] : []), ...up]} />) : <Hint items={[["Enter", verb], ...((working && !stocking) || nowVerb ? [["Ctrl+Enter", now]] : []), ["Esc", escLabel || (verbOverride ? "閉じる (直した内容は残る)" : "閉じる (書きかけは残る)")], ...up]} />}</span>
         {!pathComplete && pmode === "INSERT" && japanese && <Hint items={[["Ctrl+j", "日本語入力を止める"]]} />}
         {!pathComplete && pmode === "INSERT" && !japanese && <Hint items={[["Ctrl+j", "日本語入力"]]} />}
         {!pathComplete && pmode === "INSERT" && !japanese && !composing && singleCaret && !text.split("\n")[text.slice(0, cur).split("\n").length - 1] && <Hint items={[["!", "コマンド"]]} />}
         {skillComplete && pmode === "INSERT" && <span data-sketch-change={plain ? "83:ストックの入力欄の / と @ の案内" : "completion:@ の案内"} className="inline-flex"><Hint items={[["/", "スキル"], ["@", "ファイル"]]} /></span>}
         {images > 0 && <span className="text-accent" data-sketch-change={stocking ? "stock:画像の件数" : undefined}>{stocking ? `画像 ${images} 件 (送るときに一緒に届く)` : `画像 ${images} 件 (送信時に一緒に送る)`}</span>}
-        {images > 0 && pmode === "NORMAL" && <span>Ctrl+w j 画像を選ぶ</span>}
+        {images > 0 && pmode === "NORMAL" && <span>{lowerSplit ? "Ctrl+w i 画像を選ぶ" : "Ctrl+w j 画像を選ぶ"}</span>}
         {acceptsImages && <button type="button" tabIndex={-1} className="underline" onClick={() => setImages((n) => n + 1)}>画像を貼る (見本)</button>}
       </div>
     </div>
@@ -3329,7 +3329,7 @@ function Frame({ title, heading, focused, right, children, edge, sub, change, ha
     </section>
   );
 }
-/* 右のウィンドウの幅を変える境目。下限 16rem、主のウィンドウに 30rem を残す幅が上限。ダブルクリックで既定の 23rem に戻す。
+/* 右のウィンドウの幅を変える境目。下限 16rem、主の領域に 30rem を残す幅が上限。ダブルクリックで既定の 23rem に戻す。
    覚えた幅 (rightW) と出す幅 (fitRight で窓の幅に収めた幅) を分け、窓を広げ直すと覚えた幅に戻る */
 const RIGHT_W = { base: 23, min: 16, mainMin: 30, tree: 15 };
 /* ツリーを閉じているあいだは、ツリーの幅を 0 として上限を求める (buffer-ui.md「左のツリーの開閉」) */
@@ -4393,7 +4393,7 @@ function PC() {
   useEffect(() => { const el = windowRow.current; if (!el) return; const ro = new ResizeObserver(() => setRowRem(el.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))); ro.observe(el); return () => ro.disconnect(); }, []);
   const shownW = rowRem === null ? rightW : fitRight(rightW, rowRem, treeOpen ? RIGHT_W.tree : 0);
   const [rstack, setRstack] = useKept("pc.rstack", []);
-  const [mode, setMode] = useState(() => (v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
+  const [mode, setMode] = useState(() => (v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("once.pc.panes", null)?.second === "terminal" ? "TERMINAL" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
   const [stock, setStock] = useKept("pc.stock", []);
   const [threads, setThreads] = useKept("pc.threads", []);
   const [queue, setQueue] = useKept("pc.queue", []);
@@ -4410,6 +4410,9 @@ function PC() {
   const [qjAll, setQjAll] = useState(false);
   const [tlRecapEmpty] = useState(() => once("pc.tlRecapEmpty") ?? false);
   const [sideFile, setSideFile] = useState(() => once("pc.sideFile") ?? null);
+  const [panesDemo] = useState(() => once("pc.panes") ?? null);
+  const [activePaneState, setActivePaneState] = useState(() => panesDemo?.focus ?? "main");
+  useEffect(() => { if (focus === "main" || focus === "pane2") setActivePaneState(focus); }, [focus]);
   const [openResults, setOpenResults] = useState(() => once("pc.openResults") ?? {});
   const resultOpen = (l) => Boolean(openResults[l.resultKey]);
   const [bufferDemo] = useState(() => once("pc.bufferDemo"));
@@ -4428,9 +4431,9 @@ function PC() {
   const [promptImages, setPromptImages] = useState(false);
   const [pathText, setPathText] = useState(input?.kind === "パス" ? input.text : "");
   const [cmd, setCmd] = useState("");
-  const [term, setTerm] = useState(() => (load("pc.termDemo", false) ? TERM_DEMO : ["$ "]));
+  const [term, setTerm] = useState(() => (load("pc.termDemo", false) === "shop-api" ? TERM_DEMO_SHOP : load("pc.termDemo", false) ? TERM_DEMO : ["$ "]));
   /* ターミナルの Normal モードのカーソル [行, 桁] と、選択の始まり。見本の画面は、出力の 7 行目の語を選んだ状態から始める */
-  const [termCur, setTermCur] = useState(() => (load("pc.termDemo", false) === "visual" ? [6, 16] : load("pc.termDemo", false) ? [TERM_DEMO.length - 1, 1] : [0, 1]));
+  const [termCur, setTermCur] = useState(() => (load("pc.termDemo", false) === "visual" ? [6, 16] : load("pc.termDemo", false) === "shop-api" ? [TERM_DEMO_SHOP.length - 1, 1] : load("pc.termDemo", false) ? [TERM_DEMO.length - 1, 1] : [0, 1]));
   const [termAnchor, setTermAnchor] = useState(() => (load("pc.termDemo", false) === "visual" ? [6, 3] : null));
   const [msg, setMsg] = useState(() => { const m = once("pc.msg"); return m ? { id: 0, ...m, at: Date.now() } : null; });
   /* AI の質問への回答。選んだだけ・書いただけでは送らず、「回答をまとめて送る」で 1 通にして送る */
@@ -5245,6 +5248,9 @@ function PC() {
   const issue = null;
   const tabMark = () => null;
   const mainTitle = v.s === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : v.s === "file" && dest ? `${chatV.project} / ${dest} / ${v.file}` : titleOf(v);
+  const activePane = panesDemo ? (focus === "main" || focus === "pane2" ? focus : activePaneState) : focus;
+  const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / 会話: 注文 CSV の文字化けを直す` : `${project} / 会話: 新しい会話`;
+  const pane2Lines = panesDemo?.second === "terminal" ? term.map((t) => ({ k: "code", t })) : panesDemo?.second === "other" ? menuize(otherConv("注文 CSV の文字化けを直す"), false) : menuize([{ k: "note", t: "指示を書いて送ると、AI が作業を始めます。" }], false);
   const WIN = { tree: "ツリー", main: v.s === "conv" ? `会話: ${convName(v)}` : mainTitle, right: RIGHT[right] || "", prompt: KIND[input?.kind] || "" };
   const here = focus === "prompt" ? null : linesFor[focus]?.[at2[focus] ?? 0];
   const hereStock = focus === "main" ? stockAt(at2.main ?? 0) : null;
@@ -5253,8 +5259,8 @@ function PC() {
   const hints = confirm ? [["y", "実行する"], ["n", "やめる"]]
     : viewer ? (viewer.n > 1 ? [["H", viewer.diagram ? "前の図" : "前の画像"], ["L", viewer.diagram ? "次の図" : "次の画像"], ["Esc", "閉じる"]] : [["Esc", "閉じる"]])
     : mode === "TERMINAL" ? [["Ctrl+]", "Normal へ"]]
-    : focus === "prompt" && mode === "IMAGE" ? [["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ["Ctrl+w k", "本文へ"]]
-    : focus === "prompt" ? [["Ctrl+w k", "会話へ移る (入力欄は開いたまま)"]]
+    : focus === "prompt" && mode === "IMAGE" ? [["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ...(panesDemo && panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2" ? [] : [["Ctrl+w k", "本文へ"]])]
+    : focus === "prompt" ? (panesDemo && panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2" ? [["Ctrl+w k", "上の分割ウィンドウへ"]] : [["Ctrl+w k", "会話へ移る (入力欄は開いたまま)"]])
     : fieldEdit ? [["Enter", "保存", "15:書いているときのヒント"], ["Esc", "やめる"]]
     : fieldOpen ? [["Enter", "選ぶ", "15:開いた選択肢のヒント"], ["番号 Enter", "選ぶ"], ["Esc", "閉じる"]]
     : /^VISUAL/.test(mode) ? [["Space q", "選んだ箇所に質問"], ["Space c", "選んだ箇所に指示"], ["y", "コピー"], ["Esc", "やめる"]]
@@ -5320,12 +5326,13 @@ function PC() {
         {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : registerTo ? [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]] : [["Enter", "登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
       </div>;
   const promptFromRight = input?.from === "right" && !!right;
+  const promptDest = panesDemo?.second === "empty" && panesDemo.focus === "pane2" ? "会話: 新しい会話" : dest;
   const promptBox = input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
-            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${dest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${dest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${dest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリかディレクトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
+            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${promptDest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${promptDest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${promptDest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリかディレクトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
-          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
+          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} lowerSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "main") : false} upperSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2") : false} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
             recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
             onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
@@ -5343,8 +5350,9 @@ function PC() {
             act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
         </section>}
         <div className="main-col flex min-h-0 min-w-0 flex-col">
+        <div className={`flex min-h-0 min-w-0 flex-1 ${panesDemo?.orientation === "horizontal" ? "flex-col" : "flex-row"}`}>
         <div className="split-row flex min-h-0 min-w-0 flex-1">
-        <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={focus === "main"} sub={keymap || pref ? null : sub}
+        <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
           right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
@@ -5380,7 +5388,18 @@ function PC() {
           </Frame>
         )}
         </div>
-          {promptFromRight ? null : promptBox}
+        {panesDemo && (
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${panesDemo.orientation === "horizontal" ? "border-t" : "border-l"} border-line`}>
+            <div className="split-row flex min-h-0 min-w-0 flex-1">
+              <Frame edge="bare" dark={panesDemo.second === "terminal"} title={pane2Title} focused={activePane === "pane2"} right={panesDemo.second === "terminal" ? (mode === "TERMINAL" ? <span className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : undefined) : <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">worktree なし<button type="button" tabIndex={-1} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button></span>}>
+                {panesDemo.second === "terminal" ? <TermView lines={term} mode={mode} cur={termCur} anchor={termAnchor} /> : <Buffer key="pane2" side="main" posKey="pane2" lines={pane2Lines} marks={{}} onFocus={() => setFocus("pane2")} />}
+              </Frame>
+            </div>
+            {panesDemo.focus === "pane2" ? promptBox : null}
+          </div>
+        )}
+        </div>
+          {panesDemo ? (panesDemo.focus === "main" ? promptBox : null) : promptFromRight ? null : promptBox}
           {registrationBox}
         </div>
         {right && (
@@ -5503,7 +5522,7 @@ function PC() {
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
         {offline && <span className="text-wait font-bold shrink-0" role="status">✕ オフライン (13:42 時点の表示。AI は動き続けています)</span>}
-        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges, v.cloud) : v.cloud ? cloudStatus.map(([label, value], index) => <span key={label}>{index > 0 && " | "}<span {...(label === "モデル" ? { "data-sketch-change": "effort:モデルの effort が max になる", className: "py-2" } : {})}>{value}</span></span>) : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage + (v.cloud ? " | " + cloudWindow[1] : "")}</span>
+        <span data-sketch-change="statusline:Claude Code の値" className="font-mono text-ink truncate min-w-0">{panesDemo && activePane === "pane2" ? (panesDemo.second === "terminal" ? STATUSLINE_DEMO.usage : panesDemo.second === "empty" ? "claude 7d:78% →12/6 16:00" : "2m10s | ctx:6% | claude 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:b73120ce") : (v.s === "conv" || (v.s === "issue" && v.tab === 0) ? (agentChanges.length ? changedLine(agentChanges, v.cloud) : v.cloud ? cloudStatus.map(([label, value], index) => <span key={label}>{index > 0 && " | "}<span {...(label === "モデル" ? { "data-sketch-change": "effort:モデルの effort が max になる", className: "py-2" } : {})}>{value}</span></span>) : v.handoff === "implementation" ? implementationLine : STATUSLINE_DEMO.conv) : STATUSLINE_DEMO.usage + (v.cloud ? " | " + cloudWindow[1] : ""))}</span>
       </div>
     </div>
   );
@@ -6436,6 +6455,7 @@ const STOCK_DEMO = [
 ];
 /* ターミナルの Normal モードの画面に出す出力の見本 */
 const TERM_DEMO = ["$ vp test", "", " RUN  v3.2.4 /Users/dev/booking-web", "", " ✓ src/calendar/holiday.test.ts (6 tests) 12ms", " ✗ src/calendar/month.test.ts > 祝日を赤く表示する", "   AssertionError: expected 'black' to be 'red'", "", " Test Files  1 failed | 1 passed (2)", "      Tests  1 failed | 6 passed (7)", "$ "];
+const TERM_DEMO_SHOP = ["$ vp test", "", " RUN  v3.2.4 /Users/dev/shop-api", "", " ✓ src/order/csv.test.ts (4 tests) 9ms", " ✗ src/order/csv.test.ts > 文字化けを直す", "   AssertionError: expected '\\uFEFF' to be ''", "", " Test Files  1 failed | 0 passed (1)", "      Tests  1 failed | 4 passed (5)", "$ "];
 /* :messages の見本。古い順 */
 const MSG_LOG_DEMO = [
   { at: "15:41:07", t: "これより先に印はありません" },
@@ -6508,6 +6528,9 @@ const SKETCH_VIEWS = {
   "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
   "pc-conv--split": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.focus": "side" } }),
   "pc-conv--split-input": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  "pc-windows--new": pc(CONV_V, null, { once: { "pc.panes": { orientation: "horizontal", second: "empty", focus: "pane2" }, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  "pc-windows--focus": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2" } }),
+  "pc-windows--terminal": pc(CSV_V, "timeline", { keep: { "pc.termDemo": "shop-api" }, once: { "pc.panes": { orientation: "vertical", second: "terminal", focus: "pane2" }, "pc.focus": "pane2" } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),

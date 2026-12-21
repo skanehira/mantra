@@ -53,14 +53,14 @@ PC のステータス行には、左から次の順で並べる。
 | 3 | 「つながりません」(サーバーにつながらないときだけ。DESIGN.md「アプリシェル」) | wait の太字 |
 | 4 | ステータスラインの文字列 (下の「出す要素と書式」) | 等幅 12px の ink。はみ出した分は末尾を切る |
 
-どの値を出すかは、主のウィンドウの画面で決める。
+どの値を出すかは、操作中の分割ウィンドウの画面で決める。分割ウィンドウの間でフォーカスを移すと、値は移った先の分割ウィンドウの画面に切り替わる (`features/window-manager.md`)。
 
-| 主のウィンドウの画面 | 出す値 |
+| 操作中の分割ウィンドウの画面 | 出す値 |
 | --- | --- |
 | 会話・スレッド | 会話の値と、その会話の接続先の利用枠。モデル名がまだなくても接続先で決める |
 | それ以外 (一覧、プロジェクト、設定、ヘルプ、ファイル、ターミナルなど) | 利用枠だけ。`GET /api/usage/windows` が返す `providers` の順に、値のあるものを出す |
 
-- 右のウィンドウに出しているスレッドやサブエージェントの値は出さない。右のウィンドウを操作しているあいだも、主のウィンドウの会話の値を出す
+- 右のウィンドウに出しているスレッドやサブエージェントの値は出さない。右のウィンドウを操作しているあいだも、操作中の分割ウィンドウの会話の値を出す
 - 狭い窓では、ステータスラインの文字列を末尾から切る。セッション、モデル、プロバイダーの順に見えなくなる
 - 出す要素が 1 つも無いときは、位置 4 に何も出さない
 
@@ -290,9 +290,9 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | --- | --- | --- | --- |
 | プロバイダー名をモデルに添え、接続先ごとの要素、書式、区切り、戻る時刻を過ぎた窓の表示を決める | UI (ドメイン) | `src/front/lib/status-line/format.ts` | 作る |
 | 書式の関数の property テスト | テスト | `src/front/lib/status-line/format.prop.test.ts` | 作る |
-| 主のウィンドウにある会話の接続先と値を読み、利用枠を購読する。戻る時刻を過ぎたら描画し直す | UI | `src/front/lib/status-line/use-status-line.ts` | 作る |
+| 操作中の分割ウィンドウにある会話の接続先と値を読み、利用枠を購読する。戻る時刻を過ぎたら描画し直す | UI | `src/front/lib/status-line/use-status-line.ts` | 作る |
 | モードの札に続けてワークスペース名を表示し、接続状態と AI の値を並べる | UI (土台) | `src/front/buffer/StatusLine.tsx` | 足す |
-| ステータス行から作業中の表示を外す。ステータス行に作業中の部品を渡さず、主のウィンドウの会話の作業中の表示を選ぶ仕組みも消す | UI (土台)、UI | `src/front/buffer/StatusLine.tsx`、`src/front/buffer/Layout.tsx`、`src/front/App.tsx`、`src/front/desktop.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
+| ステータス行から作業中の表示を外す。ステータス行に作業中の部品を渡さず、操作中の分割ウィンドウの会話の作業中の表示を選ぶ仕組みも消す | UI (土台)、UI | `src/front/buffer/StatusLine.tsx`、`src/front/buffer/Layout.tsx`、`src/front/App.tsx`、`src/front/desktop.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | ステータス行のヒントと状況の登録の仕組みを消す (`setHints`、`currentHints`、`registerStatusItem`、`statusItems`、行の `status`)。入力欄の画像の段の下の段の案内は、入力欄が自分で組み立てる (`features/buffer-ui.md`「入力欄」)。`hints.ts` は入力欄の下の段とコマンド行の案内に残す | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/line.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/buffer/hints.ts` | 足す |
 | 各画面の `setHints` と `registerStatusItem` の呼び出しを消す | UI | `src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/listing-buffer.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/work-monitor.tsx`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/subagent/workspace.tsx` | 足す |
 | 画像のモーダルのキーの案内を、ステータス行からモーダルの名前の行へ移す (`features/buffer-ui.md`「画像のモーダル」) | UI | `src/front/buffer/ImageModal.tsx` | 足す |
