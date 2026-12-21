@@ -58,6 +58,7 @@ export const STEADY_CURSOR = "cm-buffer-steady-cursor";
 export const CONCEALED_CURSOR = "cm-buffer-concealed-cursor";
 export const CURSOR_LETTER = "--cm-buffer-cursor-letter";
 export const MARK_CURSOR = "cm-buffer-mark-cursor";
+export const BAR_CURSOR = "cm-buffer-bar-cursor";
 export const VISUAL_SELECTION = "cm-buffer-visual-selection";
 export const VISUAL_LINE_END_CURSOR = "cm-buffer-visual-line-end-cursor";
 export const QUOTE_LINE = "cm-quote-line";
@@ -99,6 +100,8 @@ function createBufferTheme(side: BufferSide): Extension {
       maxWidth: side === "list" || side === "table" ? "64rem" : "none",
       padding: "0",
       caretColor: "transparent",
+      "--line-pad": linePad,
+      "--line-end": lineEnd,
     },
     ".cm-line": {
       "--line-pad": linePad,
@@ -507,6 +510,14 @@ function createBufferTheme(side: BufferSide): Extension {
       color: "transparent !important",
     },
     [`.${MARK_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary`]: { visibility: "hidden" },
+    [`.${BAR_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary`]: {
+      width: "2px !important",
+      minWidth: "2px",
+      padding: "0",
+      overflow: "hidden",
+      color: "transparent !important",
+      backgroundColor: "var(--color-accent)",
+    },
     [`&.cm-focused > .cm-scroller.${CONCEALED_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary::after`]:
       {
         content: `var(${CURSOR_LETTER})`,

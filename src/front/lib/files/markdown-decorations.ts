@@ -5,6 +5,7 @@ import {
   visibleParts,
   retainFolds,
   setFold,
+  summaryInner,
   type MarkdownFold,
   type FoldStates,
 } from "./markdown-fold";
@@ -39,16 +40,19 @@ import {
 } from "./markdown-table";
 import {
   blockRanges,
+  blockSpacing,
   blockTheme,
   MARK_CURSOR_CLASS,
   Marker,
+  TaskCheckbox,
   type CodeLineInfo,
 } from "./markdown-blocks";
 import {
   CellImage,
   hasImageSyntax,
-  imageLabel,
   imageOf,
+  imageUrl,
+  InlineImage,
   markdownImageBase,
   markdownImageField,
   markdownImageTheme,
@@ -57,9 +61,16 @@ import {
 } from "./markdown-images";
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
-import { markdown } from "./markdown-syntax";
+import { inlineMarkdown, markdown } from "./markdown-syntax";
+import { allowedAttrs, parseHtmlTag, type HtmlImageSpec } from "./markdown-html";
 import { BAND_END } from "../../buffer/band";
-import { inCell, markdownSpans, type InlineFormat, type LinkSpan } from "./markdown-ranges";
+import {
+  inCell,
+  markdownSpans,
+  plainDoc,
+  type InlineFormat,
+  type LinkSpan,
+} from "./markdown-ranges";
 import type { Concealed } from "./markdown-stops";
 
 type MarkdownTree = ReturnType<typeof markdown.parse>;
@@ -70,6 +81,15 @@ const format: Record<InlineFormat, string> = {
   "inline-code": "cm-file-inline-code",
   strike: "cm-file-strike",
   link: "cm-file-link",
+  underline: "cm-file-underline",
+  sub: "cm-file-sub",
+  sup: "cm-file-sup",
+  kbd: "cm-file-kbd",
+  "html-code": "cm-file-inline-code",
+  quote: "cm-file-inline-quote",
+  ruby: "cm-file-ruby",
+  rt: "cm-file-rt",
+  rp: "cm-file-rp",
 };
 class CellBreak extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
@@ -78,26 +98,69 @@ class CellBreak extends WidgetType {
 }
 const cellBreak = Decoration.replace({ widget: new CellBreak() });
 
-class ImageLabel extends WidgetType {
-  private readonly alt: string;
-  private readonly cursor: boolean;
+class LineBreak extends WidgetType {
+  toDOM(view: EditorView): HTMLElement {
+    return view.dom.ownerDocument.createElement("br");
+  }
+}
 
-  constructor(alt: string, cursor: boolean) {
+class TextAtom extends WidgetType {
+  readonly label: string;
+  readonly cursor: boolean;
+
+  constructor(label: string, cursor: boolean) {
     super();
-    this.alt = alt;
+    this.label = label;
     this.cursor = cursor;
   }
-  get label(): string {
-    return imageLabel(this.alt);
-  }
-  eq(other: ImageLabel): boolean {
-    return this.alt === other.alt && this.cursor === other.cursor;
+  eq(other: TextAtom): boolean {
+    return other.label === this.label && other.cursor === this.cursor;
   }
   toDOM(): HTMLElement {
     const span = document.createElement("span");
-    span.textContent = this.label;
-    span.className = this.cursor ? `cm-file-link ${MARK_CURSOR_CLASS}` : "cm-file-link";
+    span.className = "cm-file-atom";
+    if (this.cursor) {
+      const text = document.createElement("span");
+      text.className = MARK_CURSOR_CLASS;
+      text.textContent = this.label;
+      span.append(text);
+    } else span.textContent = this.label;
     return span;
+  }
+}
+
+const BAR = "linear-gradient(var(--color-line), var(--color-line))";
+const QUOTE_STEP = 1.25;
+
+class MarginWidget extends WidgetType {
+  private readonly gap: number;
+  private readonly quotes: number;
+
+  constructor(gap: number, quotes: number) {
+    super();
+    this.gap = gap;
+    this.quotes = quotes;
+  }
+  eq(other: MarginWidget): boolean {
+    return other.gap === this.gap && other.quotes === this.quotes;
+  }
+  toDOM(): HTMLElement {
+    const div = document.createElement("div");
+    div.className = "cm-file-margin";
+    div.setAttribute("aria-hidden", "true");
+    div.style.height = `${this.gap}em`;
+    if (this.quotes > 0) {
+      const positions = Array.from(
+        { length: this.quotes },
+        (_, index) => `calc(var(--line-pad, 0px) + ${index * QUOTE_STEP}em) 0`,
+      );
+      div.style.backgroundImage = Array.from({ length: this.quotes }, () => BAR).join(",");
+      div.style.backgroundPosition = positions.join(",");
+      div.style.backgroundSize = Array.from({ length: this.quotes }, () => "0.25em 100%").join(",");
+      div.style.backgroundRepeat = "no-repeat";
+      div.style.backgroundOrigin = "padding-box";
+    }
+    return div;
   }
 }
 
@@ -228,29 +291,53 @@ export function markdownRanges(
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
   const cellWidth = (node: SyntaxNode) => {
+    if (node.name === "HTMLTag") {
+      const tag = parseHtmlTag(doc.sliceString(node.from + from, node.to + from));
+      if (!tag || tag.closing || tag.name !== "img") return null;
+      const url = imageUrl(allowedAttrs(tag).src ?? "", base);
+      return url === null ? null : imageWidth(url);
+    }
     const { url } = imageOf(node, slice, base);
     return url === null ? null : imageWidth(url);
   };
-  const imageWidget = (node: SyntaxNode, at: number) => {
+  const imageWidget = (node: SyntaxNode) => {
     const { alt, url } = imageOf(node, slice, base);
-    return url !== null && inCell(node)
-      ? new CellImage(url, alt, relayoutTables)
-      : new ImageLabel(alt, at === cursor);
+    return inCell(node) ? new CellImage(url, alt, relayoutTables) : new InlineImage(url, alt);
+  };
+  const inTableCell = (position: number) => {
+    for (
+      let node: SyntaxNode | null = tree.resolveInner(position - from, 1);
+      node;
+      node = node.parent
+    )
+      if (node.name === "TableCell") return true;
+    return false;
+  };
+  const htmlImageWidget = (spec: HtmlImageSpec, position: number) => {
+    const url = imageUrl(spec.src, base);
+    return inTableCell(position)
+      ? new CellImage(url, spec.alt, relayoutTables, spec.width, spec.height)
+      : new InlineImage(url, spec.alt, { width: spec.width, height: spec.height });
   };
   const lineLayers: QuotedRules = new Map();
-  const ranges = markdownSpans(doc, reveal, from, to, tree, window, link).flatMap(
+  const ranges = markdownSpans(doc, reveal, from, to, tree, window, link, true).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
         case "cell-break":
           return [cellBreak.range(range.from, range.to)];
-        case "hide":
-          return [
-            Decoration.replace({
-              widget: range.image ? imageWidget(range.image, range.from) : undefined,
-            }).range(range.from, range.to),
-          ];
+        case "hide": {
+          let widget;
+          if (range.image) widget = imageWidget(range.image);
+          else if (range.text !== undefined)
+            widget = new TextAtom(range.text, range.from === cursor);
+          else if (range.lineBreak) widget = new LineBreak();
+          else if (range.htmlImage) widget = htmlImageWidget(range.htmlImage, range.from);
+          return [Decoration.replace(widget ? { widget } : {}).range(range.from, range.to)];
+        }
         case "mark":
           return [Decoration.mark({ class: format[range.format] }).range(range.from, range.to)];
+        case "align":
+          return [Decoration.line({ class: `cm-file-align-${range.align}` }).range(range.from)];
         case "table":
           return tableRanges(
             doc,
@@ -262,14 +349,14 @@ export function markdownRanges(
             cellWidth,
             fontSize,
             lineLayers,
+            base,
           );
         case "line":
-          if (range.format === "heading")
-            return [
-              Decoration.line({
-                class: `cm-file-heading cm-file-heading-${range.level}`,
-              }).range(range.at),
-            ];
+          if (range.format === "heading") {
+            const classes = ["cm-file-heading", `cm-file-heading-${range.level}`];
+            if (range.border) classes.push("cm-file-heading-border");
+            return [Decoration.line({ class: classes.join(" ") }).range(range.at)];
+          }
           if (range.format === "code") return [];
           if (range.quoted) {
             lineLayers.set(range.number, {
@@ -293,6 +380,11 @@ export function markdownRanges(
         attributes: { style: layersStyle(layersList, "content-box") },
       }).range(doc.line(number).from),
     );
+  }
+  const spacing = blockSpacing(doc, tree, from, from, to);
+  for (const number of spacing.blank) {
+    if (reveal.has(number)) continue;
+    extra.push(Decoration.line({ class: "cm-file-blank" }).range(doc.line(number).from));
   }
   for (const [number, info] of codeLines) {
     const line = doc.line(number);
@@ -376,8 +468,9 @@ function decorateFold(
   open: boolean,
   ranges: Range<Decoration>[],
   prefix: number,
+  base: ImageBase | null,
 ) {
-  const { start, heading, column, label, end } = fold;
+  const { start, heading, column, end } = fold;
   const from = doc.line(start + 1).from + prefix;
   const line = doc.line(heading + 1);
   const last = open ? line.to : doc.line(end + 1).to;
@@ -386,9 +479,12 @@ function decorateFold(
       Decoration.replace({ widget: new DefaultHeading(heading, open) }).range(from, last),
     );
   else {
+    const { headingLevel, inner } = summaryInner(fold);
     const at = line.from + column;
+    const openTag = headingLevel === undefined ? null : /^<h[1-6][^>]*>/i.exec(fold.label);
+    const innerFrom = openTag ? at + openTag[0].length : at;
+    const innerTo = innerFrom + inner.length;
     ranges.push(
-      Decoration.replace({}).range(from, at),
       Decoration.mark({
         tagName: "button",
         attributes: {
@@ -396,8 +492,59 @@ function decorateFold(
           "aria-expanded": String(open),
           type: "button",
         },
-      }).range(at, at + label.length),
-      Decoration.replace({}).range(at + label.length, last),
+        ...(headingLevel === undefined
+          ? {}
+          : { class: `cm-file-heading cm-file-heading-${headingLevel}` }),
+      }).range(heading === start ? from : line.from, line.to),
+    );
+    const slice = (start: number, end: number) => inner.slice(start, end);
+    const spans = inner
+      ? markdownSpans(
+          plainDoc(inner),
+          new Set(),
+          0,
+          inner.length,
+          inlineMarkdown.parse(inner),
+          undefined,
+          null,
+          true,
+        )
+      : [];
+    for (const span of spans) {
+      if (span.kind === "hide") {
+        const spanFrom = innerFrom + span.from;
+        const spanTo = innerFrom + span.to;
+        if (span.image) {
+          const { alt, url } = imageOf(span.image, slice, base);
+          ranges.push(
+            Decoration.replace({ widget: new InlineImage(url, alt) }).range(spanFrom, spanTo),
+          );
+        } else if (span.htmlImage) {
+          const { src, alt, width, height } = span.htmlImage;
+          ranges.push(
+            Decoration.replace({
+              widget: new InlineImage(imageUrl(src, base), alt, { width, height }),
+            }).range(spanFrom, spanTo),
+          );
+        } else if (span.text !== undefined)
+          ranges.push(
+            Decoration.replace({ widget: new TextAtom(span.text, false) }).range(spanFrom, spanTo),
+          );
+        else if (span.lineBreak)
+          ranges.push(Decoration.replace({ widget: new LineBreak() }).range(spanFrom, spanTo));
+        else ranges.push(Decoration.replace({}).range(spanFrom, spanTo));
+      } else if (span.kind === "mark") {
+        ranges.push(
+          Decoration.mark({ class: format[span.format] }).range(
+            innerFrom + span.from,
+            innerFrom + span.to,
+          ),
+        );
+      }
+    }
+    ranges.push(
+      Decoration.replace({}).range(from, innerFrom),
+      Decoration.replace({}).range(innerTo, last),
     );
   }
   if (open) {
@@ -463,7 +610,7 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       headings.set(fold.heading, fold);
       for (let i = fold.start; i < fold.heading; i++) hidden.set(i, fold);
       for (let i = open ? fold.end : fold.heading + 1; i <= fold.end; i++) hidden.set(i, fold);
-      decorateFold(doc, fold, open, decorations, fold.prefix);
+      decorateFold(doc, fold, open, decorations, fold.prefix, state.facet(markdownImageBase));
     }
     const bandEnd = source.closesBand
       ? doc.line(lastShownLine(last, hidden, headings) + 1)
@@ -475,6 +622,7 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       band: source.band,
       bandEnd: bandEnd?.number,
       ranges,
+      folds: absolute,
     };
   });
   return {
@@ -660,7 +808,10 @@ function decorations(
       const tree = imageTree ?? layoutTree(view.state, from, to);
       parsed = {
         tree,
-        links: parser === webMarkdown ? markdownLinks(text, { tree, offset: from, plain }) : [],
+        links:
+          parser === webMarkdown
+            ? markdownLinks(text, { tree, offset: from, plain, html: true })
+            : [],
       };
       blocks.set(from, parsed);
     }
@@ -724,27 +875,54 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   "[data-md-fold]::before": { content: "'▸'", color: "var(--color-accent)", marginRight: "8px" },
   '[data-md-fold][aria-expanded="true"]::before': { content: "'▾'" },
-  ".cm-file-heading": { fontWeight: "700", lineHeight: "1.25" },
-  ".cm-file-heading-1": {
-    fontSize: "2em",
-    paddingBottom: "0.3em",
-    borderBottomWidth: "1px",
-    borderBottomStyle: "solid",
-    borderBottomColor: "var(--color-line)",
+  ".cm-file-heading": {
+    fontWeight: "600",
+    lineHeight: "1.25",
+    overflowWrap: "break-word",
   },
-  ".cm-file-heading-2": {
-    fontSize: "1.5em",
-    paddingBottom: "0.3em",
-    borderBottomWidth: "1px",
-    borderBottomStyle: "solid",
-    borderBottomColor: "var(--color-line)",
-  },
+  ".cm-file-heading-1": { fontSize: "2em" },
+  ".cm-file-heading-2": { fontSize: "1.5em" },
   ".cm-file-heading-3": { fontSize: "1.25em" },
   ".cm-file-heading-4": { fontSize: "1em" },
   ".cm-file-heading-5": { fontSize: "0.875em" },
   ".cm-file-heading-6": { fontSize: "0.85em", color: "var(--color-muted)" },
+  ".cm-file-heading-border": {
+    paddingBottom: "0.3em",
+    borderBottomWidth: "1px",
+    borderBottomStyle: "solid",
+    borderBottomColor: "var(--color-line)",
+  },
   ".cm-file-strong": { fontWeight: "700" },
   ".cm-file-emphasis": { fontStyle: "italic" },
+  ".cm-file-underline": { textDecoration: "underline" },
+  ".cm-file-sub": { fontSize: "75%", verticalAlign: "sub" },
+  ".cm-file-sup": { fontSize: "75%", verticalAlign: "super" },
+  ".cm-file-kbd": {
+    display: "inline-block",
+    fontFamily: "var(--font-mono)",
+    fontSize: "11px",
+    lineHeight: "10px",
+    padding: "4px",
+    border: "1px solid var(--color-line)",
+    borderRadius: "6px",
+    boxShadow: "inset 0 -1px 0 var(--color-line)",
+    verticalAlign: "middle",
+  },
+  ".cm-file-inline-quote::before": { content: "'\"'" },
+  ".cm-file-inline-quote::after": { content: "'\"'" },
+  ".cm-file-rt": { fontSize: "50%", verticalAlign: "super" },
+  ".cm-file-rp": { display: "none" },
+  ".cm-file-blank": {
+    lineHeight: "0",
+    height: "0",
+    overflow: "hidden",
+    paddingTop: "0",
+    paddingBottom: "0",
+  },
+  ".cm-file-margin": { pointerEvents: "none" },
+  ".cm-file-align-left": { textAlign: "left" },
+  ".cm-file-align-center": { textAlign: "center" },
+  ".cm-file-align-right": { textAlign: "right" },
   ".cm-file-inline-code": {
     fontFamily: "var(--font-mono)",
     fontSize: "85%",
@@ -856,8 +1034,43 @@ const markdownPlugin = ViewPlugin.fromClass(
   },
   { decorations: (plugin) => plugin.decorations },
 );
+function marginDecorations(state: EditorState): DecorationSet {
+  const layout = state.field(foldField);
+  const ranges: Range<Decoration>[] = [];
+  for (const group of layout.groups) {
+    const { from, to } = group;
+    const tree = layoutTree(state, from, to);
+    const spacing = blockSpacing(state.doc, tree, from, from, to, {
+      folds: group.folds,
+      states: layout.states,
+    });
+    for (const [number, { gap, quotes }] of spacing.margins) {
+      const line = state.doc.line(number);
+      if (line.from < from || line.to > to) continue;
+      ranges.push(
+        Decoration.widget({
+          widget: new MarginWidget(gap, quotes),
+          block: true,
+          side: 1,
+        }).range(line.to),
+      );
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const marginField = StateField.define<DecorationSet>({
+  create: (state) => marginDecorations(state),
+  update: (value, tr) =>
+    tr.startState.field(foldField) !== tr.state.field(foldField)
+      ? marginDecorations(tr.state)
+      : value,
+  provide: (field) => EditorView.decorations.from(field, (value) => value),
+});
+
 export const markdownDisplay: Extension = [
   foldField,
+  marginField,
   pointerHeld,
   heldLink,
   markdownPlugin,
@@ -895,31 +1108,41 @@ export function concealedRanges(
     const { widget } = range.value.spec;
     const line = doc.lineAt(range.from);
     const found = lines.get(line.number) ?? [];
-    const label =
-      widget instanceof Marker || widget instanceof ImageLabel
-        ? widget.label
-        : widget instanceof CellImage
-          ? ""
-          : undefined;
+    let mark = false;
+    let label: string | undefined;
+    let bar = false;
+    if (widget instanceof Marker || widget instanceof TextAtom) {
+      mark = true;
+      label = widget.label;
+    } else if (
+      widget instanceof TaskCheckbox ||
+      widget instanceof InlineImage ||
+      widget instanceof CellImage
+    ) {
+      mark = true;
+      bar = true;
+    }
     found.push({
       from: range.from - line.from,
       to: range.to - line.from,
-      mark: label !== undefined,
+      mark,
       ...(label === undefined ? {} : { label }),
+      ...(bar ? { bar } : {}),
     });
     lines.set(line.number, found);
   }
   return lines;
 }
 
-const parsedTrees = new WeakMap<object, Map<number, MarkdownTree>>();
+const parsedTrees = new WeakMap<object, Map<string, MarkdownTree>>();
 
 function layoutTree(state: EditorState, from: number, to: number): MarkdownTree {
   const layout = state.field(foldField);
   let trees = parsedTrees.get(layout);
   if (!trees) parsedTrees.set(layout, (trees = new Map()));
-  let tree = trees.get(from);
-  if (!tree) trees.set(from, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
+  const key = `${from}:${to}`;
+  let tree = trees.get(key);
+  if (!tree) trees.set(key, (tree = layout.parser.parse(state.doc.sliceString(from, to))));
   return tree;
 }
 
@@ -964,4 +1187,13 @@ export function lineConcealed(
     : [];
   lines.set(index, found);
   return found;
+}
+
+export function cursorBar(state: EditorState): boolean {
+  const { selection } = state;
+  if (selection.ranges.length > 1 || !selection.main.empty) return false;
+  const head = selection.main.head;
+  const line = state.doc.lineAt(head);
+  const concealed = lineConcealed(state, line.number - 1);
+  return concealed.some((range) => range.bar && range.from === head - line.from);
 }

@@ -207,9 +207,121 @@ describe("プレビューの Markdown の画像", () => {
     expect(shown).toEqual([row, cell]);
     expect({
       sources: sources(view),
-      row: view.contentDOM.querySelector(".cm-md-images")?.textContent,
+      row: view.contentDOM.querySelector(".cm-md-image")?.textContent,
       cell: view.contentDOM.querySelector(".cm-md-cell-image")?.textContent,
-    }).toEqual({ sources: [added], row: "画像が見つかりません", cell: "[画像: セル]" });
+    }).toEqual({ sources: [added], row: "行", cell: "セル" });
     expect(sources(open(doc))).toEqual([row, cell]);
+  });
+});
+
+describe("HTML の img の表示", () => {
+  const views: EditorView[] = [];
+  afterEach(() => views.splice(0).forEach((view) => view.destroy()));
+  const open = (doc: string) => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({ doc, extensions: [markdownPreview] }),
+    });
+    views.push(view);
+    return view;
+  };
+
+  it("（US-077）HTML の img も場所の規則で読み込み、html を渡さないときは拾わない", () => {
+    const source =
+      '前 <img src="/tmp/a.png" alt="図" width="120" height="bad"> 後\n\n| x |\n| --- |\n| <img src="https://e/b.png" alt="表"> |';
+    const firstFrom = source.indexOf("<img");
+    const firstTo = source.indexOf(">", firstFrom) + 1;
+    const secondFrom = source.indexOf("<img", firstTo);
+    const secondTo = source.indexOf(">", secondFrom) + 1;
+
+    expect(findImages(source, conversation)).toEqual([]);
+    expect(findImages(source, conversation, undefined, true)).toEqual([
+      {
+        alt: "図",
+        url: local("/tmp/a.png"),
+        from: firstFrom,
+        to: firstTo,
+        cell: false,
+        width: 120,
+      },
+      {
+        alt: "表",
+        url: "https://e/b.png",
+        from: secondFrom,
+        to: secondTo,
+        cell: true,
+      },
+    ]);
+  });
+
+  it("（US-077）HTML の img を画像として出し、幅の上限を大きさの上限にし、読み込めないときは alt を文字として出す", () => {
+    const view = open(
+      '前 <img src="https://e/a.png" alt="図" width="120" height="80"> 後\n\n前 <img src="https://e/gone.png" alt="無"> 後',
+    );
+    const images = [...view.contentDOM.querySelectorAll<HTMLImageElement>(".cm-md-image img")];
+
+    expect(
+      images.map((image) => [
+        image.getAttribute("src"),
+        image.getAttribute("alt"),
+        image.style.maxWidth,
+        image.style.maxHeight,
+        image.style.border,
+      ]),
+    ).toEqual([
+      ["https://e/a.png", "図", "min(100%, 120px)", "80px", ""],
+      ["https://e/gone.png", "無", "", "", ""],
+    ]);
+    fireEvent.error(images[1]);
+    expect(view.contentDOM.querySelectorAll(".cm-md-image img")).toHaveLength(1);
+    expect(view.state.doc.line(3).text).toBe('前 <img src="https://e/gone.png" alt="無"> 後');
+    expect(view.contentDOM.querySelectorAll(".cm-line")[2].textContent).toBe("前 無 後");
+    expect(view.contentDOM.textContent).not.toContain("画像が見つかりません");
+  });
+
+  it("（US-077）単独の行の HTML の img も画像として拾い、画像の記法の位置に出す", () => {
+    const source = '<img src="https://e/a.png" alt="図">';
+    expect(findImages(source, conversation, undefined, true)).toEqual([
+      {
+        alt: "図",
+        url: "https://e/a.png",
+        from: 0,
+        to: source.length,
+        cell: false,
+      },
+    ]);
+    const view = open(source);
+    const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-image img")!;
+
+    expect([image.getAttribute("src"), image.getAttribute("alt")]).toEqual([
+      "https://e/a.png",
+      "図",
+    ]);
+    expect(imagesAtElement(view, image)).toEqual({ urls: ["https://e/a.png"], index: 0 });
+  });
+
+  it("（US-077）複数行にまたがる HTML の img は改行を置き換えずに画像を出し、読み込めないときは alt を出す", () => {
+    const view = open('前 <img\nsrc="https://e/a.png"\nalt="図"> 後');
+    const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-image img")!;
+
+    expect([image.getAttribute("src"), image.getAttribute("alt")]).toEqual([
+      "https://e/a.png",
+      "図",
+    ]);
+    view.dispatch({ selection: EditorSelection.single(view.state.doc.line(1).from) });
+    expect(imagesAtCursor(view)).toEqual({ urls: ["https://e/a.png"], index: 0 });
+    fireEvent.error(image);
+    expect(view.contentDOM.textContent).toBe("前 図 後");
+  });
+
+  it("（US-077）画像を 1 回クリックすると、画像の記法の位置にカーソルを置く", () => {
+    const view = open("前 ![図](https://e/a.png) 後");
+    const image = view.contentDOM.querySelector<HTMLElement>(".cm-md-image")!;
+
+    fireEvent.click(image);
+
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(1).from + 2);
   });
 });

@@ -7,6 +7,7 @@ export type MarkdownFold = {
   initial: boolean;
   label: string;
   column: number;
+  headingLevel?: number;
 };
 
 export type FoldEvent =
@@ -42,6 +43,14 @@ export function stepFold(open: boolean, event: FoldEvent, initial: boolean): boo
     default:
       return open;
   }
+}
+
+const SUMMARY_HEADING = /^<h([1-6])(?:\s[^>]*)?>([\s\S]*)<\/h\1\s*>$/i;
+
+export function summaryInner(fold: MarkdownFold): { headingLevel?: number; inner: string } {
+  const match = SUMMARY_HEADING.exec(fold.label);
+  if (!match) return { inner: fold.label };
+  return { headingLevel: Number(match[1]), inner: match[2] };
 }
 
 export type FoldStates = ReadonlyMap<string, boolean>;
@@ -88,6 +97,8 @@ function section(
   const column = label
     ? lines[heading].indexOf(label, lines[heading].toLowerCase().indexOf("<summary>") + 9)
     : -1;
+  const headingTag = SUMMARY_HEADING.exec(label);
+  const headingLevel = headingTag ? Number(headingTag[1]) : undefined;
   return {
     key: foldKey(scope, lines, start, heading),
     start,
@@ -96,6 +107,7 @@ function section(
     column,
     label: label || "詳細",
     initial: !!tag[1],
+    ...(headingLevel === undefined ? {} : { headingLevel }),
   };
 }
 

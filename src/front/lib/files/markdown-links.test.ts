@@ -253,3 +253,67 @@ it("（US-077）前の文に閉じていない角括弧があっても直後の�
   const url = "https://example.com/p?x=1";
   expect(targets(`[ 未完 ${url}[参照 https://next.test/v](guide.md)`)).toEqual([[url, url]]);
 });
+
+it("（US-077）HTML の a のリンクは html を指定したときだけ開ける文字の範囲にし、http・https・mailto だけを開く", () => {
+  const text =
+    '前 <a href="https://e/a" onclick="x">リンク</a> と <a href="mailto:a@e">メール</a> と <a href="../rel">相対</a>';
+
+  expect(markdownLinks(text)).toEqual([]);
+  expect(
+    markdownLinks(text, { html: true }).map(({ from, to, url }) => [text.slice(from, to), url]),
+  ).toEqual([
+    ["リンク", "https://e/a"],
+    ["メール", "mailto:a@e"],
+  ]);
+});
+
+it("（US-077）HTML の a の内側の URL は別のリンクにせず、指定した href だけを開く", () => {
+  const web = '前 <a href="https://target.test">https://example.com</a> 後';
+  expect(
+    markdownLinks(web, { html: true }).map(({ from, to, url }) => [web.slice(from, to), url]),
+  ).toEqual([["https://example.com", "https://target.test"]]);
+  const mail = '<a href="mailto:a@e">https://example.com</a>';
+  expect(
+    markdownLinks(mail, { html: true }).map(({ from, to, url }) => [mail.slice(from, to), url]),
+  ).toEqual([["https://example.com", "mailto:a@e"]]);
+});
+
+it("（US-077）HTML のブロックの中の a のリンクは html を指定したときだけ開く", () => {
+  const text = '<div>\n<a href="https://e/a">リンク</a>\n</div>';
+  expect(markdownLinks(text)).toEqual([]);
+  expect(
+    markdownLinks(text, { html: true }).map(({ from, to, url }) => [text.slice(from, to), url]),
+  ).toEqual([["リンク", "https://e/a"]]);
+});
+
+it("（US-077）タスクの項目の HTML の a も href だけを開き、内側の URL と相対パスは開かない", () => {
+  const text = [
+    '- [ ] <a href="https://target.test">https://example.com</a>',
+    '- [x] <a href="mailto:a@e" onclick="x">メール</a>',
+    '- [ ] <a href="../rel">相対</a>',
+  ].join("\n");
+  expect(
+    markdownLinks(text, { html: true }).map(({ from, to, url }) => [text.slice(from, to), url]),
+  ).toEqual([
+    ["https://example.com", "https://target.test"],
+    ["メール", "mailto:a@e"],
+  ]);
+});
+
+it.each([
+  ["タスク", '- [ ] <a href="https://e/a">リンク</a>', "リンク", "https://e/a"],
+  [
+    "表のセル",
+    '| <a href="https://e/a" onclick="x">リンク</a> |\n| --- |',
+    "リンク",
+    "https://e/a",
+  ],
+  ["見出し", '## <a href="mailto:a@e">メール</a>', "メール", "mailto:a@e"],
+])("（US-077）HTML の a の判定は%sのブロック親でも同じに通す", (_place, text, label, url) => {
+  expect(
+    markdownLinks(text, { html: true }).map(({ from, to, url: target }) => [
+      text.slice(from, to),
+      target,
+    ]),
+  ).toEqual([[label, url]]);
+});

@@ -98,6 +98,15 @@ const formatClass: Record<InlineFormat, string> = {
   "inline-code": "rounded bg-raised px-0.5 font-mono text-[13px]",
   strike: "line-through",
   link: "text-accent",
+  underline: "underline",
+  sub: "",
+  sup: "",
+  kbd: "",
+  "html-code": "",
+  quote: "",
+  ruby: "",
+  rt: "",
+  rp: "",
 };
 const headingClass = [
   "",

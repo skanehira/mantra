@@ -1,6 +1,7 @@
 import { matchReceivedText } from "../lib/files/received-text";
 import type { WebLink } from "../lib/files/markdown-links";
 import {
+  cursorBar,
   cursorLink,
   foldField,
   holdLink,
@@ -105,6 +106,7 @@ import {
   bufferTheme,
   CONCEALED_CURSOR,
   CURSOR_LETTER,
+  BAR_CURSOR,
   MARK_CURSOR,
   MENU_BUTTON,
   MENU_ON_CURSOR,
@@ -719,7 +721,9 @@ export function Buffer({
     const updateConcealedCursor = () => {
       const normal = vimMode(view) === "NORMAL";
       const letter = normal ? concealedCursorLetter(view.state) : undefined;
-      view.scrollDOM.classList.toggle(MARK_CURSOR, normal && cursorOnMark(view.state));
+      const bar = normal && cursorBar(view.state);
+      view.scrollDOM.classList.toggle(BAR_CURSOR, bar);
+      view.scrollDOM.classList.toggle(MARK_CURSOR, normal && !bar && cursorOnMark(view.state));
       view.scrollDOM.classList.toggle(CONCEALED_CURSOR, letter !== undefined);
       if (letter === undefined) view.scrollDOM.style.removeProperty(CURSOR_LETTER);
       else view.scrollDOM.style.setProperty(CURSOR_LETTER, JSON.stringify(letter));

@@ -261,7 +261,7 @@ test("プロジェクトの範囲の Markdown の相対パスの画像は、そ�
   const file = await buffer(/docs\/README.md.*読み取り専用/, "次の行");
 
   const sources = await waitFor(() => {
-    const images = [...file.contentDOM.querySelectorAll(".cm-md-images img")];
+    const images = [...file.contentDOM.querySelectorAll(".cm-md-image img")];
     expect(images).toHaveLength(1);
     return images.map((image) => image.getAttribute("src"));
   });
