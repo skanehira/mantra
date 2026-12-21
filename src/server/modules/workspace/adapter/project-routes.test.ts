@@ -78,6 +78,7 @@ async function fixture(
       apiProvider: "ollama-cloud";
     }[];
     running?: () => { id: string; projectId: string | null; name: string; worktreeId: null }[];
+    ollamaAvailable?: boolean;
   } = {},
 ) {
   const home = realpathSync(createTempHome());
@@ -91,6 +92,7 @@ async function fixture(
   const clock = new WorkspaceClock();
   const environment = testEnvironment(home);
   const agent = new ScriptedAgent({
+    ...(options.ollamaAvailable === false ? { ollama_available: false } : {}),
     models: [
       { id: "codex-test", displayName: "Codex Test", isDefault: true },
       ...(options.ollamaModels ?? []),
@@ -2214,7 +2216,7 @@ it("エージェントのモデル一覧で Ollama Cloud を指定でき、未�
 });
 
 it("（US-097）プロジェクトで Fireworks を選ぶとモデルを省いても固定のモデルを保存し、ほかのモデルは 400 で断る", async () => {
-  const f = await fixture({ ollamaModels });
+  const f = await fixture({ ollamaModels, ollamaAvailable: false });
   await f.register();
   const path = "/api/projects/p1";
   expect(await f.request(path, "PATCH", { apiProvider: "fireworks" })).toMatchObject({

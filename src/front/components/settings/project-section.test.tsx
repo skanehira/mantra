@@ -2546,29 +2546,31 @@ it("全体タブで保存済みのエージェントや接続先を選び直し�
 
 describe("Fireworks", () => {
   const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
-  const modelsWith = (fireworks: boolean) => async (agent: string, apiProvider?: string | null) =>
-    Response.json({
-      models:
-        agent === "claude" && apiProvider === "fireworks" && fireworks
-          ? [
-              {
-                id: fireworksModel,
-                displayName: `${fireworksModel} (既定)`,
-                isDefault: true,
-                apiProvider: "fireworks",
-              },
-            ]
-          : [],
-      apiProviders: [
-        { id: "default", available: true },
-        { id: "ollama-cloud", available: true },
-        { id: "fireworks", available: fireworks },
-      ],
-    });
+  const modelsWith =
+    (fireworks: boolean, ollama = true) =>
+    async (agent: string, apiProvider?: string | null) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "fireworks" && fireworks
+            ? [
+                {
+                  id: fireworksModel,
+                  displayName: `${fireworksModel} (既定)`,
+                  isDefault: true,
+                  apiProvider: "fireworks",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: ollama },
+          { id: "fireworks", available: fireworks },
+        ],
+      });
 
   it("（US-097）設定の「全体」で Claude Code の API プロバイダーに Fireworks を選ぶと deepseek-v4p1-flash-1214-ultrafast を保存し、モデルの候補はこの 1 件だけになる", async () => {
     const app = await setup([first], "/settings?project=p1", undefined, {
-      models: modelsWith(true),
+      models: modelsWith(true, false),
     });
     await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
     await app.select("API プロバイダー");
@@ -2624,7 +2626,7 @@ describe("Fireworks", () => {
 
   it("（US-097）プロジェクトだけで Fireworks を選ぶと、Fireworks の既定のモデルと接続先をまとめて保存する", async () => {
     const app = await setup([first], "/settings?project=p1", undefined, {
-      models: modelsWith(true),
+      models: modelsWith(true, false),
     });
     await app.select("API プロバイダー");
     await app.press("Enter");

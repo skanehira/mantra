@@ -588,7 +588,11 @@ it("（US-097）会話の接続先を Fireworks に選び直すと、Fireworks �
       agent === "claude"
         ? {
             models: apiProvider === "fireworks" ? fireworksModels : [],
-            apiProviders: available,
+            apiProviders: [
+              { id: "default" as const, available: true },
+              { id: "ollama-cloud" as const, available: false },
+              { id: "fireworks" as const, available: true },
+            ],
           }
         : { models: [], apiProviders: [] },
   });
