@@ -3,10 +3,12 @@ import { fixedAgentSchema, type Agent, type ApiProvider } from "./agent";
 
 export const usageProviderSchema = z.enum(["claude", "codex", "ollama-cloud"]);
 export type UsageProvider = z.infer<typeof usageProviderSchema>;
+/** 利用枠の識別子。Fireworks は利用枠を持たないので null を返す (デフォルトの claude にも数えない) */
 export function usageProvider(
   agent: Agent,
   apiProvider: ApiProvider | null | undefined,
-): UsageProvider {
+): UsageProvider | null {
+  if (agent === "claude" && apiProvider === "fireworks") return null;
   return agent === "claude" && apiProvider === "ollama-cloud" ? "ollama-cloud" : agent;
 }
 export function validPercent(percent: number | null): percent is number {

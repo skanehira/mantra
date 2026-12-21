@@ -1,11 +1,13 @@
 import {
   claudeModelList,
+  isCloudApiProvider,
   type Agent,
   type AgentModels,
   type ApiProvider,
   type ModelInfo,
 } from "../../../../shared/agent";
 import { randomUUID } from "node:crypto";
+import { Fireworks } from "./fireworks";
 import { setTimeout as wait } from "node:timers/promises";
 import { err, ok, type Result } from "neverthrow";
 import {
@@ -187,10 +189,18 @@ export class ScriptedAgent implements AgentPort {
     const apiProviders: AgentModels["apiProviders"] = [
       { id: "default", available: true },
       { id: "ollama-cloud", available: this.script.ollama_available },
+      { id: "fireworks", available: this.script.fireworks_available },
     ];
     if (this.script.models_failed && (apiProvider === "ollama-cloud" || agent === "codex"))
       return err({ message: "モデルの一覧を取得できませんでした。" });
     if (agent === "claude") {
+      if (apiProvider === "fireworks")
+        return ok({
+          models: new Fireworks({
+            apiKey: () => (this.script.fireworks_available ? "fake" : null),
+          }).models(),
+          apiProviders,
+        });
       if (apiProvider === "ollama-cloud") {
         if (!this.script.ollama_available) return ok({ models: [], apiProviders });
         const models: ModelInfo[] = this.script.models.filter(
@@ -215,10 +225,9 @@ export class ScriptedAgent implements AgentPort {
     const output = new AsyncQueue<AgentOutput>();
     const codex = params.agent === "codex";
     const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
-    const actualModel =
-      params.apiProvider === "ollama-cloud" ? (params.model ?? session.model) : session.model;
-    const actualDisplayName =
-      params.apiProvider === "ollama-cloud" ? actualModel : session.modelDisplayName;
+    const cloud = isCloudApiProvider(params.apiProvider);
+    const actualModel = cloud ? (params.model ?? session.model) : session.model;
+    const actualDisplayName = cloud ? actualModel : session.modelDisplayName;
     const pushInit = () =>
       output.push({
         kind: "init",

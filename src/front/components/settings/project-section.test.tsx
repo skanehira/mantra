@@ -4,7 +4,7 @@ import { createWorkspaceStore } from "../../lib/workspaces/store";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   projectPatchSchema,
   projectSettingsRevisionHeader,
@@ -2394,9 +2394,7 @@ it("設定の全体を開くと Ollama Cloud の利用可否を取得し、欄�
       ),
     ).toBe(true),
   );
-  await waitFor(() =>
-    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText("接続先の利用可否を確認しています…")).toBeNull());
   await app.select("API プロバイダー");
   vi.useFakeTimers();
   try {
@@ -2444,9 +2442,7 @@ it("全体で Ollama Cloud の一覧に既定が無いとき、別の接続先�
       }),
   });
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  await waitFor(() =>
-    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText("接続先の利用可否を確認しています…")).toBeNull());
   await app.select("API プロバイダー");
   await app.press("Enter");
   const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
@@ -2530,9 +2526,7 @@ it("全体タブで保存済みのエージェントや接続先を選び直し�
       }),
   });
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
-  await waitFor(() =>
-    expect(screen.queryByText("Ollama Cloud の利用可否を確認しています…")).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText("接続先の利用可否を確認しています…")).toBeNull());
   await app.select("エージェント");
   await app.press("Enter");
   const agentMenu = screen.getByRole("menu", { name: "エージェントの選択肢" });
@@ -2548,4 +2542,117 @@ it("全体タブで保存済みのエージェントや接続先を選び直し�
   expect(app.writes()).toEqual([]);
   expect(app.buffer()).toHaveTextContent("API プロバイダー Ollama Cloud");
   expect(app.buffer()).toHaveTextContent("モデル qwen3:cloud");
+});
+
+describe("Fireworks", () => {
+  const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+  const modelsWith =
+    (fireworks: boolean, ollama = true) =>
+    async (agent: string, apiProvider?: string | null) =>
+      Response.json({
+        models:
+          agent === "claude" && apiProvider === "fireworks" && fireworks
+            ? [
+                {
+                  id: fireworksModel,
+                  displayName: `${fireworksModel} (既定)`,
+                  isDefault: true,
+                  apiProvider: "fireworks",
+                },
+              ]
+            : [],
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: ollama },
+          { id: "fireworks", available: fireworks },
+        ],
+      });
+
+  it("（US-097）設定の「全体」で Claude Code の API プロバイダーに Fireworks を選ぶと deepseek-v4p1-flash-1214-ultrafast を保存し、モデルの候補はこの 1 件だけになる", async () => {
+    const app = await setup([first], "/settings?project=p1", undefined, {
+      models: modelsWith(true, false),
+    });
+    await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+    await app.select("API プロバイダー");
+    await app.press("Enter");
+    const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+    expect(
+      within(providers)
+        .getAllByRole("menuitemradio")
+        .map((item) => item.textContent),
+    ).toEqual(["デフォルト", "Ollama Cloud", "Fireworks"]);
+    await act(async () =>
+      fireEvent.click(within(providers).getByRole("menuitemradio", { name: "Fireworks" })),
+    );
+    await waitFor(() =>
+      expect(app.writes().at(-1)).toEqual({
+        path: "/api/settings/agent",
+        method: "PUT",
+        body: { agent: "claude", apiProvider: "fireworks", model: fireworksModel },
+      }),
+    );
+    await waitFor(() => expect(app.buffer()).toHaveTextContent(`モデル ${fireworksModel} (既定)`));
+    await app.select("モデル");
+    await app.press("Enter");
+    const models = await screen.findByRole("menu", { name: "モデルの選択肢" });
+    expect(
+      within(models)
+        .getAllByRole("menuitemradio")
+        .map((item) => item.textContent),
+    ).toEqual([`${fireworksModel} (既定)`]);
+  });
+
+  it("（US-097）FIREWORKS_API_KEY の無いランナーでは Fireworks を選べず、欄の下にキーを設定する案内が出る", async () => {
+    const app = await setup([first], "/settings?project=p1", undefined, {
+      models: modelsWith(false),
+    });
+    await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+    expect(
+      await screen.findByText(
+        "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(
+        "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+      ),
+    ).toBeNull();
+    await app.select("API プロバイダー");
+    await app.press("Enter");
+    expect(await screen.findByRole("menuitemradio", { name: "Fireworks" })).toBeDisabled();
+    expect(screen.getByRole("menuitemradio", { name: "Ollama Cloud" })).toBeEnabled();
+    expect(app.writes()).toEqual([]);
+  });
+
+  it("（US-097）プロジェクトだけで Fireworks を選ぶと、Fireworks の既定のモデルと接続先をまとめて保存する", async () => {
+    const app = await setup([first], "/settings?project=p1", undefined, {
+      models: modelsWith(true, false),
+    });
+    await app.select("API プロバイダー");
+    await app.press("Enter");
+    const providers = screen.getByRole("menu", { name: "API プロバイダーの選択肢" });
+    await act(async () =>
+      fireEvent.click(within(providers).getByRole("menuitemradio", { name: "Fireworks" })),
+    );
+    await waitFor(() =>
+      expect(app.writes().at(-1)).toMatchObject({
+        path: "/api/projects/p1",
+        method: "PATCH",
+        body: { apiProvider: "fireworks", model: fireworksModel },
+      }),
+    );
+  });
+
+  it("接続先の利用可否を確認しているあいだと確認に失敗したときは、接続先の共通の文を出す", async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    await setup([first], "/settings?project=p1", undefined, {
+      models: () => new Promise<Response>((resolve) => waiting.push(resolve)),
+    });
+    await act(async () => fireEvent.click(screen.getByRole("tab", { name: "全体" })));
+    expect(await screen.findByText("接続先の利用可否を確認しています…")).toBeVisible();
+    await act(async () => {
+      for (const answer of waiting.splice(0)) answer(new Response(null, { status: 500 }));
+    });
+    expect(await screen.findByText("接続先の利用可否を確認できませんでした。")).toBeVisible();
+  });
 });

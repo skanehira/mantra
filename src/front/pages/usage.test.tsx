@@ -51,6 +51,12 @@ it("プロバイダーとモデルの組ごとのトークン数、エージェ�
         tokens7d: 1_180_000_000,
       },
       { provider: "default", model: "claude-haiku", tokens5h: 50_000, tokens7d: 400_000 },
+      {
+        provider: "fireworks",
+        model: "deepseek-v4p1-flash-1214-ultrafast",
+        tokens5h: 0,
+        tokens7d: 7_000,
+      },
       { provider: "openai", model: null, tokens5h: 0, tokens7d: 12_300 },
     ],
     agents: [
@@ -99,6 +105,7 @@ it("プロバイダーとモデルの組ごとのトークン数、エージェ�
     "プロバイダー  モデル  直近 5 時間のトークン  直近 7 日のトークン",
     "Ollama Cloud  deepseek-v4.1-flash:1214  2.4M  1.1B",
     "デフォルト  claude-haiku  50.0k  400.0k",
+    "Fireworks  deepseek-v4p1-flash-1214-ultrafast  0  7.0k",
     "OpenAI  不明  0  12.3k",
     "エージェントごとの利用量",
     "名前  直近 5 時間のトークン  直近 7 日のトークン",

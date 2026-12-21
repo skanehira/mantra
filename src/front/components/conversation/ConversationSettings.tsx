@@ -5,11 +5,12 @@ import {
   agentSchema,
   apiProviderSchema,
   claudeModelList,
+  cloudDefaultModels,
   defaultModelFor,
   defaultModelLabel,
   effectiveApiProvider,
+  isCloudApiProvider,
   ollamaDefaultModel,
-  ollamaDefaultModelLabel,
   providerName,
   type ApiProvider,
   type Agent,
@@ -27,11 +28,14 @@ import {
 } from "../../lib/conversation/title-field";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
+import {
+  cloudAvailable,
+  cloudModelFallback,
+  providerNotices,
+} from "../settings/project-setting-values";
 
 const heading = "会話の設定";
 const inheritModel = "__inherit__";
-const ollamaKeyMissing =
-  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。";
 
 type Choice = {
   agent: Agent;
@@ -131,24 +135,13 @@ function modelCandidates(
   savedProvider: ApiProvider | null,
 ): ModelInfo[] {
   if (agent === "claude" && (provider ?? "default") === "default") return [...claudeModelList];
-  if (agent === "claude" && provider === "ollama-cloud" && models === undefined) {
-    const cloudSaved = savedProvider === "ollama-cloud" ? savedModel : null;
+  if (agent === "claude" && isCloudApiProvider(provider) && models === undefined) {
+    const cloudSaved = savedProvider === provider ? savedModel : null;
+    const fallback = cloudModelFallback(provider);
     return [
-      {
-        id: ollamaDefaultModel,
-        displayName: ollamaDefaultModelLabel,
-        isDefault: true,
-        apiProvider: "ollama-cloud",
-      },
-      ...(cloudSaved && cloudSaved !== ollamaDefaultModel
-        ? [
-            {
-              id: cloudSaved,
-              displayName: cloudSaved,
-              isDefault: false,
-              apiProvider: "ollama-cloud" as const,
-            },
-          ]
+      fallback,
+      ...(cloudSaved && cloudSaved !== fallback.id
+        ? [{ id: cloudSaved, displayName: cloudSaved, isDefault: false, apiProvider: provider }]
         : []),
     ];
   }
@@ -196,9 +189,6 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     () => store.models("claude"),
     { shouldRetryOnError: false },
   );
-  const cloudAvailable =
-    availability?.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ===
-    true;
   const wantsModels =
     editable && selectedAgent === "claude" ? selectedProvider !== "default" : false;
   const {
@@ -228,8 +218,11 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     !models!.models.some((model) => model.id === ollamaDefaultModel);
   const switchingToCloud =
     selectedAgent === "claude" &&
-    currentProvider === "ollama-cloud" &&
-    savedProvider !== "ollama-cloud";
+    isCloudApiProvider(currentProvider) &&
+    savedProvider !== currentProvider;
+  const currentDefaultModel = isCloudApiProvider(currentProvider)
+    ? cloudDefaultModels[currentProvider]
+    : null;
   const list = modelCandidates(selectedAgent, selectedProvider, models, savedModel, savedProvider);
   const modelInherits =
     selectedAgent === savedAgent &&
@@ -245,7 +238,7 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
   const modelOptions = list.map((model) => ({ value: model.id, label: model.displayName }));
   if (
     selectedModel !== null &&
-    selectedModel !== ollamaDefaultModel &&
+    selectedModel !== currentDefaultModel &&
     !modelOptions.some((option) => option.value === selectedModel)
   )
     modelOptions.push({
@@ -268,7 +261,9 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
   const disabled =
     !different ||
     saving ||
-    (switchingToCloud && !cloudAvailable) ||
+    (switchingToCloud &&
+      isCloudApiProvider(currentProvider) &&
+      !cloudAvailable(availability?.apiProviders, currentProvider)) ||
     (switchingToCloud && availabilityFailed) ||
     defaultModelNeedsChoice;
   const changeProvider = (provider: ApiProvider) => {
@@ -276,7 +271,7 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     let modelOverride: string | null;
     if (selectedAgent === savedAgent && provider === savedProvider) modelOverride = savedModel;
     else if (provider === "default") modelOverride = null;
-    else modelOverride = ollamaDefaultModel;
+    else modelOverride = cloudDefaultModels[provider];
     setChoice({
       agent: selectedAgent,
       apiProvider: provider,
@@ -385,30 +380,30 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
                 }}
               >
                 <option value="default">{providerName("claude", "default")}</option>
-                <option
-                  value="ollama-cloud"
-                  disabled={!cloudAvailable && savedProvider !== "ollama-cloud"}
-                >
-                  {providerName("claude", "ollama-cloud")}
-                </option>
+                {(["ollama-cloud", "fireworks"] as const).map((id) => (
+                  <option
+                    key={id}
+                    value={id}
+                    disabled={
+                      !cloudAvailable(availability?.apiProviders, id) && savedProvider !== id
+                    }
+                  >
+                    {providerName("claude", id)}
+                  </option>
+                ))}
               </select>
             ) : (
               <span id="conversation-provider" className="min-h-11 py-2 text-[14px]">
                 {providerName(selectedAgent, selectedProvider)}
               </span>
             )}
-            {selectedAgent === "claude" &&
-            !agentSwitchBlocked &&
-            availability !== undefined &&
-            !cloudAvailable ? (
-              <p className="mt-1 text-wait">{ollamaKeyMissing}</p>
-            ) : null}
-            {selectedAgent === "claude" &&
-            !agentSwitchBlocked &&
-            availabilityFailed &&
-            currentProvider !== "ollama-cloud" ? (
-              <p className="mt-1 text-wait">Ollama Cloud の利用可否を確認できませんでした。</p>
-            ) : null}
+            {selectedAgent === "claude" && !agentSwitchBlocked
+              ? providerNotices(availability?.apiProviders, availabilityFailed).map((notice) => (
+                  <p key={notice} className="mt-1 text-wait">
+                    {notice}
+                  </p>
+                ))
+              : null}
           </div>
           {selectedAgent === "claude" ? (
             <div>
@@ -474,10 +469,10 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
               {selectedAgent === "claude" &&
               !agentSwitchBlocked &&
               modelsError !== undefined &&
-              currentProvider === "ollama-cloud" ? (
+              isCloudApiProvider(currentProvider) ? (
                 <>
                   <p className="mt-1 text-wait">
-                    Ollama Cloud のモデルの一覧を読み込めませんでした:{" "}
+                    {providerName("claude", currentProvider)} のモデルの一覧を読み込めませんでした:{" "}
                     {modelsError instanceof Error ? modelsError.message : "取得できませんでした"}
                   </p>
                   <p className="mt-1 text-wait">設定を開き直すと読み込み直します。</p>
@@ -502,8 +497,8 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
               </div>
             ) : different && providerChanged ? (
               <p className="mt-3 text-[13px] leading-5 text-muted">
-                {currentProvider === "ollama-cloud"
-                  ? "次の指示と一緒に、これまでの発言やツールの結果も Ollama Cloud に送ります。"
+                {isCloudApiProvider(currentProvider)
+                  ? `次の指示と一緒に、これまでの発言やツールの結果も ${providerName("claude", currentProvider)} に送ります。`
                   : "次の指示と一緒に、これまでの発言やツールの結果もデフォルトの接続先に送ります。"}
               </p>
             ) : null}

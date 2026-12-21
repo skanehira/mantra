@@ -1,13 +1,19 @@
 import {
+  apiProviderKeyMissingMessage,
+  apiProviderNames,
   claudeModelList,
+  fireworksDefaultModel,
+  isCloudApiProvider,
   type Agent,
   type AgentModels,
   type ApiProvider,
+  type CloudApiProvider,
 } from "../../../../shared/agent";
 import type { Result } from "neverthrow";
 import { ollamaCloudEnvironment } from "../../../../shared/env";
 import { contextWindow } from "../usecase/status-line";
 import { OllamaCloud } from "./ollama-cloud";
+import { Fireworks } from "./fireworks";
 import type { SubagentHistory, SavedSubagentMessage } from "../domain/agent-port";
 import {
   query,
@@ -200,9 +206,6 @@ const historyText = z.object({ type: z.literal("text"), text: z.string() });
 const internalUserText =
   /^<(?:local-command-(?:stdout|stderr|caveat)|command-name|command-message|command-args|system-reminder|task-notification|teammate-message)(?:>|\s)/;
 
-const ollamaKeyMissing =
-  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。";
-
 export function sanitizeOllamaError(message: string): string {
   if (/401|403|unauthor|forbidden|auth|api key|invalid token/i.test(message))
     return "Ollama Cloud の認証に失敗しました。ランナーの OLLAMA_API_KEY を確認してください。";
@@ -215,11 +218,28 @@ export function sanitizeOllamaError(message: string): string {
   return "Ollama Cloud の実行に失敗しました。もう一度試してください。";
 }
 
-function sanitizeOllamaOutput(output: AgentOutput): AgentOutput {
+export function sanitizeFireworksError(message: string): string {
+  if (/401|403|unauthor|forbidden|auth|api key|invalid token/i.test(message))
+    return "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。";
+  if (/404|not found|no such model|unknown model|does not exist/i.test(message))
+    return `Fireworks のモデル ${fireworksDefaultModel} を使えません。別の API プロバイダーを選んでください。`;
+  if (/timeout|timed out|deadline|abort/i.test(message))
+    return "Fireworks の応答が時間切れになりました。もう一度試してください。";
+  if (/tool|function call/i.test(message))
+    return "Fireworks のモデルはこのツールに対応していません。別の API プロバイダーを選んでください。";
+  return "Fireworks の実行に失敗しました。もう一度試してください。";
+}
+
+const sanitizeCloudError: Record<CloudApiProvider, (message: string) => string> = {
+  "ollama-cloud": sanitizeOllamaError,
+  fireworks: sanitizeFireworksError,
+};
+
+function sanitizeCloudOutput(output: AgentOutput, sanitize: (message: string) => string) {
   if (output.kind === "assistant_error")
-    return { ...output, error: sanitizeOllamaError(output.error), errorDetail: undefined };
+    return { ...output, error: sanitize(output.error), errorDetail: undefined };
   if (output.kind === "turn_end" && output.errorDetail)
-    return { ...output, errorDetail: sanitizeOllamaError(output.errorDetail) };
+    return { ...output, errorDetail: sanitize(output.errorDetail) };
   return output;
 }
 
@@ -229,6 +249,7 @@ export class ClaudeAgentSdk implements AgentPort {
   private clock: Clock;
   private warn: AgentWarning;
   private ollama: OllamaCloud;
+  private fireworks: Fireworks;
   private environment: () => Record<string, string | undefined>;
   constructor(
     sdk: SdkApi = {
@@ -245,6 +266,7 @@ export class ClaudeAgentSdk implements AgentPort {
     warn: AgentWarning = () => {},
     options: {
       ollama?: OllamaCloud;
+      fireworks?: Fireworks;
       environment?: () => Record<string, string | undefined>;
     } = {},
   ) {
@@ -253,9 +275,14 @@ export class ClaudeAgentSdk implements AgentPort {
     this.clock = clock;
     this.warn = warn;
     this.ollama = options.ollama ?? new OllamaCloud({ apiKey: () => null });
+    this.fireworks = options.fireworks ?? new Fireworks({ apiKey: () => null });
     this.environment = options.environment ?? (() => process.env);
   }
-  private ollamaEnv(model: string): Record<string, string | undefined> | null {
+  private cloudEnv(
+    provider: CloudApiProvider,
+    model: string,
+  ): Record<string, string | undefined> | null {
+    if (provider === "fireworks") return this.fireworks.environment(this.environment(), model);
     const key = this.ollama.apiKey();
     if (key === null) return null;
     return ollamaCloudEnvironment(this.environment(), key, model);
@@ -318,9 +345,13 @@ export class ClaudeAgentSdk implements AgentPort {
     return true;
   }
   open(params: OpenParams): AgentSession {
-    const ollamaModel = params.apiProvider === "ollama-cloud" ? params.model : null;
-    const ollamaEnv = ollamaModel ? this.ollamaEnv(ollamaModel) : null;
-    const keyMissing = params.apiProvider === "ollama-cloud" && ollamaEnv === null;
+    const cloud = isCloudApiProvider(params.apiProvider) ? params.apiProvider : null;
+    const cloudModel = cloud ? params.model : null;
+    const cloudEnv = cloud && cloudModel ? this.cloudEnv(cloud, cloudModel) : null;
+    const ollamaModel = cloud === "ollama-cloud" ? cloudModel : null;
+    const keyMissing = cloud !== null && cloudEnv === null;
+    const keyMissingMessage = cloud ? apiProviderKeyMissingMessage[cloud] : "";
+    const sanitize = cloud ? sanitizeCloudError[cloud] : (message: string) => message;
     const input = new AsyncQueue<SDKUserMessage>();
     const additionalContexts = new Map<string, string>();
     const tasks = new Set<string>();
@@ -391,7 +422,7 @@ export class ClaudeAgentSdk implements AgentPort {
         prompt: input,
         options: {
           cwd: params.cwd,
-          ...(ollamaEnv ? { env: ollamaEnv, effort: "max" as const } : {}),
+          ...(cloudEnv ? { env: cloudEnv, effort: "max" as const } : {}),
           ...(timeline ? { disallowedTools: builtInPlanTools } : {}),
           ...(harness ? { plugins: harness.plugins } : {}),
           ...(params.additionalDirectories
@@ -518,7 +549,7 @@ export class ClaudeAgentSdk implements AgentPort {
       run?.close();
     };
     const target = async () => {
-      if (keyMissing) throw new Error(ollamaKeyMissing);
+      if (keyMissing) throw new Error(keyMissingMessage);
       if (run) return run;
       const disabled = await this.timelineSettings(params.cwd);
       if (closed) throw new Error("Claude Code の実行は終了しました。");
@@ -527,7 +558,7 @@ export class ClaudeAgentSdk implements AgentPort {
       return run;
     };
     const ready = keyMissing
-      ? Promise.reject(new Error(ollamaKeyMissing))
+      ? Promise.reject(new Error(keyMissingMessage))
       : timeline
         ? this.withTimeout(
             target(),
@@ -545,14 +576,14 @@ export class ClaudeAgentSdk implements AgentPort {
     return {
       output: {
         async *[Symbol.asyncIterator]() {
-          if (keyMissing) throw new Error(ollamaKeyMissing);
+          if (keyMissing) throw new Error(keyMissingMessage);
           let query: QueryLike;
           try {
             query = await ready;
           } catch (error) {
             throw new Error(
-              ollamaModel
-                ? sanitizeOllamaError(errorMessage(error, ""))
+              cloudModel
+                ? sanitize(errorMessage(error, ""))
                 : errorMessage(error, "AI の実行を開けませんでした。"),
             );
           }
@@ -561,33 +592,33 @@ export class ClaudeAgentSdk implements AgentPort {
             for await (const raw of run) {
               yield* efforts.splice(0);
               const outputs = mapSdkMessage(raw, tasks, turnUsage);
-              if (ollamaModel) {
-                if (turnUsage.reply) startLimit();
+              if (cloudModel) {
+                if (ollamaModel && turnUsage.reply) startLimit();
                 const end = outputs.find((o) => o.kind === "turn_end");
                 if (end) {
                   const reply = outputs.find((o) => o.kind === "context_usage");
                   const sdkLimit = reply && contextWindow(end.contextWindows, reply.model);
-                  const limit = cloudLimit?.value;
+                  const providerLimit = ollamaModel ? cloudLimit?.value : sdkLimit;
                   end.contextWindows =
-                    reply?.model === ollamaModel &&
+                    reply?.model === cloudModel &&
                     sdkLimit !== undefined &&
                     Number.isInteger(sdkLimit) &&
                     sdkLimit > 0 &&
-                    limit !== undefined
-                      ? { [reply.model]: Math.min(sdkLimit, limit) }
+                    providerLimit !== undefined
+                      ? { [reply.model]: Math.min(sdkLimit, providerLimit) }
                       : {};
                   cloudLimit = undefined;
                 }
               }
               for (const mapped of outputs) {
-                if (ollamaModel && mapped.kind === "rate_limit") continue;
+                if (cloudModel && mapped.kind === "rate_limit") continue;
                 const output: AgentOutput =
                   mapped.kind === "init"
                     ? {
                         ...mapped,
                         ...(await Promise.all([
-                          ollamaModel
-                            ? Promise.resolve(mapped.model || ollamaModel)
+                          cloudModel
+                            ? Promise.resolve(mapped.model || cloudModel)
                             : displayName(run, mapped.model),
                           thinking(),
                         ]).then(([modelDisplayName, enabled]) => ({
@@ -595,8 +626,8 @@ export class ClaudeAgentSdk implements AgentPort {
                           thinking: enabled,
                         }))),
                       }
-                    : ollamaModel
-                      ? sanitizeOllamaOutput(mapped)
+                    : cloudModel
+                      ? sanitizeCloudOutput(mapped, sanitize)
                       : mapped;
                 if (output.kind === "message_start" && output.parentToolUseId === null)
                   params.timeline?.requestStarted();
@@ -613,8 +644,8 @@ export class ClaudeAgentSdk implements AgentPort {
             }
           } catch (error) {
             throw new Error(
-              ollamaModel
-                ? sanitizeOllamaError(errorMessage(error, ""))
+              cloudModel
+                ? sanitize(errorMessage(error, ""))
                 : errorMessage(error, "AI の実行に失敗しました。"),
             );
           }
@@ -702,6 +733,8 @@ export class ClaudeAgentSdk implements AgentPort {
       commands: async () => toCommands(await (await ready).supportedCommands()),
       usageWindows: async () => {
         if (params.apiProvider === "ollama-cloud") return this.ollama.usageWindows();
+        if (params.apiProvider === "fireworks")
+          return ok({ available: false, fiveHour: null, sevenDay: null });
         try {
           const run = await ready;
           if (!run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET)
@@ -727,7 +760,9 @@ export class ClaudeAgentSdk implements AgentPort {
     const apiProviders: AgentModels["apiProviders"] = [
       { id: "default", available: true },
       { id: "ollama-cloud", available: this.ollama.hasKey() },
+      { id: "fireworks", available: this.fireworks.hasKey() },
     ];
+    if (apiProvider === "fireworks") return ok({ models: this.fireworks.models(), apiProviders });
     if (apiProvider === "ollama-cloud") {
       const models = await this.ollama.models();
       if (models.isErr()) return err(models.error);
@@ -736,6 +771,9 @@ export class ClaudeAgentSdk implements AgentPort {
     return ok({ models: claudeModelList, apiProviders });
   }
   async commands(params: Pick<OpenParams, "cwd" | "harness" | "agent" | "apiProvider" | "model">) {
+    const cloud = isCloudApiProvider(params.apiProvider) ? params.apiProvider : null;
+    const cloudEnv = cloud && params.model ? this.cloudEnv(cloud, params.model) : null;
+    if (cloud && !cloudEnv) return err({ message: apiProviderKeyMissingMessage[cloud] });
     const input = new AsyncQueue<SDKUserMessage>();
     const harness = harnessOptions(params.harness);
     let run: QueryLike | undefined;
@@ -750,6 +788,7 @@ export class ClaudeAgentSdk implements AgentPort {
           prompt: input,
           options: {
             cwd: params.cwd,
+            ...(cloudEnv ? { env: cloudEnv, model: params.model! } : {}),
             ...(harness ? { plugins: harness.plugins } : {}),
             ...(disabled || harness
               ? { settings: { enabledPlugins: { ...harness?.enabledPlugins, ...disabled } } }
@@ -929,12 +968,17 @@ export class ClaudeAgentSdk implements AgentPort {
     }
   }
   async complete(params: CompleteParams): ReturnType<AgentPort["complete"]> {
-    const ollamaCloud = params.apiProvider === "ollama-cloud";
-    const selectedModel = ollamaCloud ? params.selectedModel : null;
-    const ollamaEnv = ollamaCloud && selectedModel ? this.ollamaEnv(selectedModel) : null;
-    if (ollamaCloud && !ollamaEnv) return err({ message: ollamaKeyMissing, kind: "execution" });
-    if (ollamaCloud && !selectedModel)
-      return err({ message: "Ollama Cloud のモデルを選んでください。", kind: "execution" });
+    const cloud = isCloudApiProvider(params.apiProvider) ? params.apiProvider : null;
+    const selectedModel = cloud ? params.selectedModel : null;
+    const cloudEnv = cloud && selectedModel ? this.cloudEnv(cloud, selectedModel) : null;
+    if (cloud && !cloudEnv)
+      return err({ message: apiProviderKeyMissingMessage[cloud], kind: "execution" });
+    if (cloud && !selectedModel)
+      return err({
+        message: `${apiProviderNames[cloud]} のモデルを選んでください。`,
+        kind: "execution",
+      });
+    const sanitize = cloud ? sanitizeCloudError[cloud] : (message: string) => message;
     let run: QueryLike | undefined;
     let lines: Interface | undefined;
     let unreadableLine = false;
@@ -973,16 +1017,16 @@ export class ClaudeAgentSdk implements AgentPort {
       run = this.sdk.query({
         prompt: params.prompt,
         options: {
-          ...(ollamaCloud ? { model: selectedModel! } : {}),
+          ...(cloud ? { model: selectedModel! } : {}),
           systemPrompt: params.system,
           title: params.title,
           tools: [],
-          settingSources: ollamaCloud ? [] : ["user"],
+          settingSources: cloud ? [] : ["user"],
           persistSession: false,
           maxTurns: 1,
-          ...(ollamaCloud
+          ...(cloud
             ? {
-                env: ollamaEnv!,
+                env: cloudEnv!,
                 effort: params.purpose === "title" ? ("medium" as const) : ("max" as const),
               }
             : {}),
@@ -1037,7 +1081,7 @@ export class ClaudeAgentSdk implements AgentPort {
                 ? result.errors.join("\n")
                 : "AI の要約に失敗しました。";
               return err({
-                message: ollamaCloud ? sanitizeOllamaError(rawMessage) : rawMessage,
+                message: sanitize(rawMessage),
                 ...(params.signal?.aborted ? {} : { kind: limited ? "usage_limit" : "execution" }),
               });
             }
@@ -1063,7 +1107,7 @@ export class ClaudeAgentSdk implements AgentPort {
     } catch (error) {
       const message = error instanceof Error ? error.message : "AI の要約に失敗しました。";
       return err({
-        message: ollamaCloud ? sanitizeOllamaError(message) : message,
+        message: sanitize(message),
         ...(params.signal?.aborted ? {} : { kind: "connection" }),
       });
     } finally {

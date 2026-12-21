@@ -26,6 +26,7 @@ const columns = [modelColumns, usageColumns];
 const providerNames: Record<string, string> = {
   default: "デフォルト",
   "ollama-cloud": "Ollama Cloud",
+  fireworks: "Fireworks",
   openai: "OpenAI",
 };
 const purposeNames: Record<UsagePurpose, string> = {

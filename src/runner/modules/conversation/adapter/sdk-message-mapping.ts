@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiProvider } from "../../../../shared/agent";
+import { isCloudApiProvider, type ApiProvider } from "../../../../shared/agent";
 import type { AgentOutput, DiffOutput, TokenUsage } from "../domain/agent-port";
 
 export type TurnUsageTracker = {
@@ -9,7 +9,7 @@ export type TurnUsageTracker = {
 };
 export function createTurnUsageTracker(provider?: ApiProvider | null): TurnUsageTracker {
   return {
-    cloud: provider === "ollama-cloud",
+    cloud: isCloudApiProvider(provider),
     messages: new Map(),
   };
 }

@@ -5376,6 +5376,94 @@ it("Ollama Cloud の一覧の取得に失敗している間は保存していな
   });
 });
 
+it("（US-097）会話を Fireworks に切り替えると固定のモデルを保存して Fireworks で再開し、ほかのモデルは 400 で断る", async () => {
+  const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+  const f = await fixture({
+    rules: [
+      { match: "^一回目$", steps: [{ text: "一" }, { end: "success" }] },
+      { match: "^二回目$", steps: [{ text: "二" }, { end: "success" }] },
+    ],
+  });
+  const id = await f.start();
+  const turnEnds = () =>
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "turn_end").length;
+  expect(await f.send(id, "一回目", "m1")).toEqual(delivered);
+  await expect.poll(turnEnds).toBe(1);
+  expect(
+    await f.request(`/conversations/${id}/agent`, "PUT", {
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: "qwen3:cloud",
+      expectedRevision: 0,
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "選んだ API プロバイダーのモデルを指定してください。",
+      },
+    },
+  });
+  const switched = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "fireworks",
+    modelOverride: fireworksModel,
+    expectedRevision: 0,
+  });
+  expect(switched.status).toBe(200);
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    apiProvider: "fireworks",
+    modelOverride: fireworksModel,
+    resolvedModel: fireworksModel,
+    inheritedModel: fireworksModel,
+  });
+  expect(
+    await f.request(`/conversations/${id}/messages`, "POST", {
+      text: "二回目",
+      images: [],
+      clientMessageId: "m2",
+      mode: "send",
+      expectedAgentRevision: switched.body.agentRevision,
+    }),
+  ).toMatchObject({ status: 202 });
+  await expect.poll(turnEnds).toBe(2);
+  expect(f.agent.opened.at(-1)).toMatchObject({
+    apiProvider: "fireworks",
+    model: fireworksModel,
+    resume: true,
+  });
+});
+
+it("（US-097）FIREWORKS_API_KEY が無いランナーでは会話を Fireworks に切り替えず、キーの案内を 400 で返す", async () => {
+  const f = await fixture({ fireworks_available: false, rules: [] });
+  const id = await f.start();
+  expect(
+    await f.request(`/conversations/${id}/agent`, "PUT", {
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: "deepseek-v4p1-flash-1214-ultrafast",
+      expectedRevision: 0,
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+      },
+    },
+  });
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    apiProvider: "default",
+    agentRevision: 0,
+  });
+});
+
 describe("実行中のコマンドの API", () => {
   const commandScript: AgentScript = {
     rules: [

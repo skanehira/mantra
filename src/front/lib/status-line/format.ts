@@ -86,8 +86,13 @@ export function statusLineElements({
   now,
   timeZone,
 }: StatusLineInput): StatusLineElement[] {
+  const conversationProvider = conversationAgent
+    ? usageProvider(conversationAgent, conversationApiProvider)
+    : null;
   const shown = conversationAgent
-    ? [usageProvider(conversationAgent, conversationApiProvider)]
+    ? conversationProvider === null
+      ? []
+      : [conversationProvider]
     : providers;
   const usage = shown.flatMap((provider): StatusLineElement[] => {
     const reading = windows[provider];

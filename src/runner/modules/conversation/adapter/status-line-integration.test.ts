@@ -836,6 +836,100 @@ describe("接続先を替えた会話の番", () => {
     });
   });
 
+  it("（US-083）Fireworks の番は利用枠を問い合わせず、Anthropic の利用枠と確認時刻を変えず、確定した入力と Claude Code の上限で使用率を出す", async () => {
+    const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+    let now = 5_000;
+    const queried: (string | null)[] = [];
+    const agent = new ScriptedAgent({
+      session: {
+        model: "claude-opus-5-5",
+        modelDisplayName: "Opus 5.5",
+        thinking: true,
+        fast: false,
+      },
+      usage_windows: { available: true, fiveHour: null, sevenDay },
+      rules: [
+        { match: "こんにちは", steps: [{ text: "了解しました。" }, { end: "success", values }] },
+        {
+          match: "続けて",
+          steps: [
+            {
+              rate_limit: {
+                status: "rejected",
+                rateLimitType: "seven_day",
+                utilization: 0.9,
+                resetsAt: 1_796_540_400,
+              },
+            },
+            { text: "続けました。" },
+            { end: "success", values },
+          ],
+        },
+      ],
+      fallback: [{ end: "success" }],
+    });
+    const open = agent.open.bind(agent);
+    agent.open = (params) => {
+      const session = open(params);
+      return {
+        ...session,
+        usageWindows: () => {
+          queried.push(params.apiProvider);
+          return session.usageWindows();
+        },
+      };
+    };
+    const f = runtimeFixture(agent, undefined, {
+      clock: { now: () => now, setTimeout: () => () => {} },
+    });
+    const id = await f.start("こんにちは");
+    await f.turnEnds(id, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    now += 10 * 60_000;
+    const switched = await f.runtime.switchAgent(
+      id,
+      "claude",
+      0,
+      () => false,
+      "fireworks",
+      fireworksModel,
+    );
+    if (switched.isErr()) throw new Error("SWITCH:" + JSON.stringify(switched.error));
+    const sent = await f.runtime.send(id, {
+      text: "続けて",
+      images: [],
+      origin: "developer",
+      clientId: "next",
+      expectedAgentRevision: switched.value.agent_revision,
+    });
+    if (sent.isErr()) throw new Error("SEND:" + JSON.stringify(sent.error));
+    await f.turnEnds(id, 2);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(
+      f.store
+        .events(id)
+        .filter((event) => event.type === "turn_end")
+        .map((event) => (event.payload as { agent?: unknown }).agent)
+        .at(-1),
+    ).toEqual({ agent: "claude", apiProvider: "fireworks", model: fireworksModel, effort: "high" });
+    expect(queried).toEqual(["default"]);
+    expect({
+      context: f.store.statusLine(id)?.contextPercent,
+      model: f.store.statusLine(id)?.model,
+      saved: f.store.usageWindows("claude"),
+      cloud: f.store.usageWindows("ollama-cloud"),
+      windows: f.windows,
+      rateLimit: f.store.rateLimit(),
+    }).toEqual({
+      context: 15.2,
+      model: fireworksModel,
+      saved: { fiveHour: null, sevenDay, observedAt: 5_000 },
+      cloud: null,
+      windows: [{ fiveHour: null, sevenDay, observedAt: 5_000 }],
+      rateLimit: null,
+    });
+  });
+
   it("接続先だけやモデルだけを替えると api_provider_changed と model_changed を記録する", async () => {
     const models = [
       {

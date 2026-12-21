@@ -21,10 +21,13 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
     let bOutput = "";
     a.send({
       type: "input",
-      data: 'printf \'\\n\'; pwd; printf \'%s / %s / %s\\n\' "$TERM" "${MANTRA_TEST-unset}" "$0"\r',
+      data: 'printf \'\\n\'; pwd; printf \'%s / %s / %s / %s / %s\\n\' "$TERM" "${MANTRA_TEST-unset}" "${OLLAMA_API_KEY-unset}" "${FIREWORKS_API_KEY-unset}" "$0"\r',
     });
     const commandResult = (data: string) =>
-      data.replaceAll("\r", "").split("\n").includes("xterm-256color / unset / /bin/sh");
+      data
+        .replaceAll("\r", "")
+        .split("\n")
+        .includes("xterm-256color / unset / unset / unset / /bin/sh");
     await Promise.all([
       a.wait((f) => f.type === "output" && commandResult((aOutput += f.data))),
       b.wait((f) => f.type === "output" && commandResult((bOutput += f.data))),

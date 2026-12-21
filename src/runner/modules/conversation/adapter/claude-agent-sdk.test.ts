@@ -18,11 +18,13 @@ import { TimelineReminders } from "../usecase/timeline-reminders";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ClaudeAgentSdk,
+  sanitizeFireworksError,
   sanitizeOllamaError,
   type QueryLike,
   type SdkApi,
 } from "./claude-agent-sdk";
 import { OllamaCloud } from "./ollama-cloud";
+import { Fireworks } from "./fireworks";
 import { CliForkOutcomeUnknown, CliHistoryNotFound } from "../usecase/cli-history-port";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type {
@@ -2209,11 +2211,13 @@ it("Ollama Cloud では Anthropic に問い合わせず、月枠とモデル一�
     apiProviders: [
       { id: "default", available: true },
       { id: "ollama-cloud", available: true },
+      { id: "fireworks", available: false },
     ],
   });
   expect((await sdk.models("claude"))._unsafeUnwrap().apiProviders).toEqual([
     { id: "default", available: true },
     { id: "ollama-cloud", available: true },
+    { id: "fireworks", available: false },
   ]);
   key.value = null;
   expect((await sdk.models("claude", "ollama-cloud"))._unsafeUnwrap()).toEqual({
@@ -2221,6 +2225,7 @@ it("Ollama Cloud では Anthropic に問い合わせず、月枠とモデル一�
     apiProviders: [
       { id: "default", available: true },
       { id: "ollama-cloud", available: false },
+      { id: "fireworks", available: false },
     ],
   });
   const broken = new ClaudeAgentSdk(
@@ -2520,4 +2525,462 @@ it.each([
   } finally {
     session.close();
   }
+});
+
+describe("Fireworks", () => {
+  const model = "deepseek-v4p1-flash-1214-ultrafast";
+  const idleQuery = (seen: Options[], extra: Partial<QueryLike> = {}) => {
+    const messages = new AsyncQueue<unknown>();
+    return {
+      query: ({ options }: { options?: Options }) => {
+        seen.push(options!);
+        return {
+          [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => messages.close(),
+          ...extra,
+        };
+      },
+      forkSession: async () => ({ sessionId: "fork" }),
+    } as SdkApi;
+  };
+
+  it("（US-097）Fireworks の会話では、Fireworks の接続先とキー、ツール検索の有効化、選んだモデル、effort max を渡し、デフォルトや Ollama Cloud の会話と接続先も認証情報も混ざらない", () => {
+    const seen: Options[] = [];
+    const sdk = new ClaudeAgentSdk(idleQuery(seen), undefined, undefined, undefined, {
+      ollama: new OllamaCloud({ apiKey: () => "ollama-secret" }),
+      fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+      environment: () => ({
+        PATH: "/usr/bin",
+        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+        ANTHROPIC_AUTH_TOKEN: "anthropic-secret",
+        CLAUDE_CODE_EFFORT_LEVEL: "low",
+        OLLAMA_API_KEY: "ollama-secret",
+        FIREWORKS_API_KEY: "fw-secret",
+      }),
+    });
+    const sessions = [
+      sdk.open(openParams({ apiProvider: "default", sessionId: "plain" })),
+      sdk.open(
+        openParams({
+          apiProvider: "ollama-cloud",
+          model: "deepseek-v4.1-flash:1214",
+          sessionId: "ollama",
+        }),
+      ),
+      sdk.open(openParams({ apiProvider: "fireworks", model, sessionId: "fireworks" })),
+    ];
+    for (const session of sessions) session.close();
+    expect(seen).toHaveLength(3);
+    expect(seen[0]?.env).toBeUndefined();
+    expect(seen[1]?.env).toMatchObject({
+      ANTHROPIC_BASE_URL: "https://ollama.com",
+      ANTHROPIC_AUTH_TOKEN: "ollama-secret",
+    });
+    expect(seen[1]?.env).not.toHaveProperty("FIREWORKS_API_KEY");
+    expect(seen[1]?.env).not.toHaveProperty("ENABLE_TOOL_SEARCH");
+    expect(seen[2]).toMatchObject({ model, effort: "max" });
+    expect(seen[2]?.env).toEqual({
+      PATH: "/usr/bin",
+      ANTHROPIC_BASE_URL: "https://api.fireworks.ai/inference",
+      ANTHROPIC_AUTH_TOKEN: "fw-secret",
+      ANTHROPIC_API_KEY: "",
+      CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+      CLAUDE_CODE_SUBAGENT_MODEL: model,
+      CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+      ENABLE_TOOL_SEARCH: "true",
+    });
+  });
+
+  it.each([["title", "medium"]] as const)(
+    "（US-097）Fireworks の単発生成は Ollama Cloud と同じく、purpose が %s のとき effort %s と選んだモデルを渡し、設定を読まない",
+    async (purpose, effort) => {
+      let captured: Options | undefined;
+      const sdk = new ClaudeAgentSdk(
+        {
+          query: ({ options }) => {
+            captured = options;
+            return {
+              async *[Symbol.asyncIterator]() {
+                yield {
+                  type: "assistant",
+                  message: { id: "m", model, content: [{ type: "text", text: "応答" }] },
+                };
+                yield {
+                  type: "result",
+                  subtype: "success",
+                  is_error: false,
+                  usage: { input_tokens: 1, output_tokens: 2 },
+                };
+              },
+              interrupt: async () => {},
+              stopTask: async () => {},
+              supportedCommands: async () => [],
+              close: () => {},
+            };
+          },
+          forkSession: async () => ({ sessionId: "unused" }),
+        },
+        undefined,
+        undefined,
+        undefined,
+        {
+          fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+          environment: () => ({ PATH: "/usr/bin", CLAUDE_CODE_EFFORT_LEVEL: "low" }),
+        },
+      );
+      const result = await sdk.complete({
+        selectedModel: model,
+        apiProvider: "fireworks",
+        agent: "claude",
+        model: "small",
+        purpose,
+        prompt: "指示",
+        system: "system",
+        title: "題名",
+      });
+      expect(result._unsafeUnwrap().model).toBe(model);
+      expect(captured).toMatchObject({ model, effort, settingSources: [] });
+      expect(captured?.env).toMatchObject({
+        ANTHROPIC_BASE_URL: "https://api.fireworks.ai/inference",
+        ANTHROPIC_AUTH_TOKEN: "fw-secret",
+      });
+      expect(captured?.env).not.toHaveProperty("CLAUDE_CODE_EFFORT_LEVEL");
+    },
+  );
+
+  it("（US-097）キーが無ければ Fireworks の実行を開かず、ほかの接続先に送らずに Fireworks のキーの案内で失敗する", async () => {
+    let queries = 0;
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => {
+          queries++;
+          throw new Error("起動しない");
+        },
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        ollama: new OllamaCloud({ apiKey: () => "ollama-secret" }),
+        fireworks: new Fireworks({ apiKey: () => null }),
+      },
+    );
+    const keyMissing =
+      "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。";
+    const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
+    await expect(session.output[Symbol.asyncIterator]().next()).rejects.toThrow(keyMissing);
+    const result = await sdk.complete({
+      selectedModel: model,
+      apiProvider: "fireworks",
+      agent: "claude",
+      model: "small",
+      purpose: "title",
+      prompt: "題名",
+      system: "system",
+      title: "題名",
+    });
+    expect(queries).toBe(0);
+    expect(result._unsafeUnwrapErr()).toMatchObject({ message: keyMissing });
+  });
+
+  it("（US-097）モデルの一覧は外部に問い合わせず固定の 1 件を返し、キーが無ければ候補を空にして利用不可を返す", async () => {
+    const key = { value: "fw-secret" as string | null };
+    const sdk = new ClaudeAgentSdk(idleQuery([]), undefined, undefined, undefined, {
+      ollama: new OllamaCloud({
+        apiKey: () => null,
+        fetch: (async () => {
+          throw new Error("問い合わせない");
+        }) as typeof fetch,
+      }),
+      fireworks: new Fireworks({ apiKey: () => key.value }),
+    });
+    expect((await sdk.models("claude", "fireworks"))._unsafeUnwrap()).toEqual({
+      models: [
+        {
+          id: model,
+          displayName: `${model} (既定)`,
+          isDefault: true,
+          apiProvider: "fireworks",
+        },
+      ],
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: false },
+        { id: "fireworks", available: true },
+      ],
+    });
+    key.value = "";
+    expect((await sdk.models("claude", "fireworks"))._unsafeUnwrap()).toEqual({
+      models: [],
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: false },
+        { id: "fireworks", available: false },
+      ],
+    });
+  });
+
+  it("（US-083）Fireworks の会話では、利用枠を問い合わせず、利用枠のイベントを流さず、上限は応答のモデルの Claude Code の値だけを使い、モデルの表示名は実行中のモデル ID にする", async () => {
+    const output = new AsyncQueue<unknown>();
+    let usageQueried = 0;
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          [Symbol.asyncIterator]: () => output[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          supportedModels: async () => [],
+          usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+            usageQueried++;
+            return { rate_limits_available: true, rate_limits: null } as never;
+          },
+          close: () => output.close(),
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        ollama: new OllamaCloud({
+          apiKey: () => "ollama-secret",
+          fetch: (async () => {
+            throw new Error("問い合わせない");
+          }) as typeof fetch,
+        }),
+        fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+        environment: () => ({}),
+      },
+    );
+    const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
+    expect((await session.usageWindows())._unsafeUnwrap()).toEqual({
+      available: false,
+      fiveHour: null,
+      sevenDay: null,
+    });
+    expect(usageQueried).toBe(0);
+    output.push({ type: "system", subtype: "init", model, session_id: "s", tools: [] });
+    output.push({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } });
+    output.push({
+      type: "stream_event",
+      event: { type: "message_start", message: { model, id: "msg" } },
+    });
+    output.push({
+      type: "stream_event",
+      event: { type: "message_delta", usage: { input_tokens: 10 } },
+    });
+    output.push({
+      type: "result",
+      subtype: "success",
+      modelUsage: { [model]: { contextWindow: 1_000_000 } },
+    });
+    output.close();
+    const kinds: string[] = [];
+    let contextWindows: unknown;
+    let modelDisplayName: unknown;
+    for await (const value of session.output) {
+      kinds.push(value.kind);
+      if (value.kind === "turn_end") contextWindows = value.contextWindows;
+      if (value.kind === "init") modelDisplayName = value.modelDisplayName;
+    }
+    expect(kinds).not.toContain("rate_limit");
+    expect(kinds).toContain("context_usage");
+    expect(contextWindows).toEqual({ [model]: 1_000_000 });
+    expect(modelDisplayName).toBe(model);
+  });
+
+  it("（US-097）Fireworks の実行の失敗は、認証・モデル名・時間切れ・ツール非対応・そのほかを区別した Fireworks の文で返し、キーや上流の応答本文を含まない", () => {
+    expect(sanitizeFireworksError("401 unauthorized: invalid token fw-secret")).toBe(
+      "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。",
+    );
+    expect(sanitizeFireworksError("404 model not found")).toBe(
+      "Fireworks のモデル deepseek-v4p1-flash-1214-ultrafast を使えません。別の API プロバイダーを選んでください。",
+    );
+    expect(sanitizeFireworksError("request timed out")).toBe(
+      "Fireworks の応答が時間切れになりました。もう一度試してください。",
+    );
+    expect(sanitizeFireworksError("tool calling failed")).toBe(
+      "Fireworks のモデルはこのツールに対応していません。別の API プロバイダーを選んでください。",
+    );
+    expect(sanitizeFireworksError('boom fw-secret {"error":"upstream"}')).toBe(
+      "Fireworks の実行に失敗しました。もう一度試してください。",
+    );
+  });
+
+  it("（US-097）Fireworks の会話の応答の失敗と番の終わりの失敗の詳細は、Fireworks の文に置き換え、キーや上流の本文を残さない", async () => {
+    const output = new AsyncQueue<unknown>();
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          [Symbol.asyncIterator]: () => output[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => output.close(),
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { fireworks: new Fireworks({ apiKey: () => "fw-secret" }), environment: () => ({}) },
+    );
+    const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
+    output.push({
+      type: "assistant",
+      error: "401 unauthorized fw-secret",
+      message: { id: "m", model, content: [] },
+    });
+    output.push({
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ['401 {"error":"invalid api key fw-secret"}'],
+    });
+    output.close();
+    const failures: unknown[] = [];
+    for await (const value of session.output) {
+      if (value.kind === "assistant_error") failures.push({ error: value.error });
+      if (value.kind === "turn_end") failures.push({ errorDetail: value.errorDetail });
+    }
+    const auth =
+      "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。";
+    expect(failures).toEqual([{ error: auth }, { errorDetail: auth }]);
+  });
+
+  it("（US-097）Fireworks の単発生成の失敗は Fireworks の文で返し、上流の本文を残さない", async () => {
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          async *[Symbol.asyncIterator]() {
+            yield {
+              type: "result",
+              subtype: "error_during_execution",
+              is_error: true,
+              errors: ['401 {"error":"invalid api key fw-secret"}'],
+            };
+          },
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => {},
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { fireworks: new Fireworks({ apiKey: () => "fw-secret" }), environment: () => ({}) },
+    );
+    const result = await sdk.complete({
+      selectedModel: model,
+      apiProvider: "fireworks",
+      agent: "claude",
+      model: "small",
+      purpose: "title",
+      prompt: "題名",
+      system: "system",
+      title: "題名",
+    });
+    expect(result._unsafeUnwrapErr().message).toBe(
+      "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。",
+    );
+  });
+
+  it("（US-097）Fireworks の会話の失敗は Fireworks の文に置き換え、元の文を残さない", async () => {
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => Promise.reject(new Error("401 unauthorized fw-secret")),
+          }),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => {},
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { fireworks: new Fireworks({ apiKey: () => "fw-secret" }), environment: () => ({}) },
+    );
+    const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
+    await expect(session.output[Symbol.asyncIterator]().next()).rejects.toThrow(
+      /^Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。$/,
+    );
+  });
+});
+
+it("スキルの一覧を取る呼び出しも、Ollama Cloud と Fireworks では接続先と認証とモデルをその子にだけ渡し、キーが無ければ子を起動しない", async () => {
+  const seen: Options[] = [];
+  const make = (fireworksKey: string | null) =>
+    new ClaudeAgentSdk(
+      {
+        query: ({ options }) => {
+          seen.push(options!);
+          return {
+            [Symbol.asyncIterator]: () => new AsyncQueue<unknown>()[Symbol.asyncIterator](),
+            interrupt: async () => {},
+            stopTask: async () => {},
+            supportedCommands: async () => [],
+            close: () => {},
+          };
+        },
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        ollama: new OllamaCloud({ apiKey: () => "ollama-secret" }),
+        fireworks: new Fireworks({ apiKey: () => fireworksKey }),
+        environment: () => ({ PATH: "/usr/bin" }),
+      },
+    );
+  const sdk = make("fw-secret");
+  const base = { cwd: "/repo", agent: "claude" as const };
+  expect((await sdk.commands({ ...base, apiProvider: "default", model: null })).isOk()).toBe(true);
+  expect(
+    (
+      await sdk.commands({
+        ...base,
+        apiProvider: "ollama-cloud",
+        model: "deepseek-v4.1-flash:1214",
+      })
+    ).isOk(),
+  ).toBe(true);
+  expect(
+    (
+      await sdk.commands({
+        ...base,
+        apiProvider: "fireworks",
+        model: "deepseek-v4p1-flash-1214-ultrafast",
+      })
+    ).isOk(),
+  ).toBe(true);
+  expect(seen.map((options) => [options.env?.ANTHROPIC_BASE_URL, options.model])).toEqual([
+    [undefined, undefined],
+    ["https://ollama.com", "deepseek-v4.1-flash:1214"],
+    ["https://api.fireworks.ai/inference", "deepseek-v4p1-flash-1214-ultrafast"],
+  ]);
+  expect(seen[2]?.env?.ANTHROPIC_AUTH_TOKEN).toBe("fw-secret");
+  const missing = await make(null).commands({
+    ...base,
+    apiProvider: "fireworks",
+    model: "deepseek-v4p1-flash-1214-ultrafast",
+  });
+  expect(missing._unsafeUnwrapErr().message).toBe(
+    "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+  );
+  expect(seen).toHaveLength(3);
 });
