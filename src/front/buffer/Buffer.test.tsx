@@ -6,7 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
-import { CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
+import { BAR_CURSOR, CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
 import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import { fullMotion } from "../components/working-line";
@@ -999,8 +999,9 @@ describe("AI の発言の Markdown の表示", () => {
     const { view } = mount({
       lines: [{ kind: "speaker", text: "AI" }, ai("前置き", 1), ai("- 項目", 1)],
     });
-    const line = view.contentDOM.querySelector<HTMLElement>(".cm-file-block")!;
-    const plain = line.previousElementSibling as HTMLElement;
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const line = lines.find((element) => element.textContent === "•項目")!;
+    const plain = lines[lines.indexOf(line) - 1];
 
     expect(line.textContent).toBe("•項目");
     expect(line.style.paddingLeft).toContain("var(--line-pad, 0px)");
@@ -1091,23 +1092,24 @@ describe("AI の発言の Markdown の表示", () => {
       expect(table).toBeGreaterThan(inner - size);
     });
 
-    it("画像だけのセルと、端に画像のあるセルも、枠の中に画像の印を出して列を保つ", () => {
+    it("画像だけのセルと、端に画像のあるセルも、セルの中に画像を出して列を保つ", () => {
       const { view } = mount({
         lines: [
           ai("前置き", 1),
           ai("| a | b |", 1),
           ai("| --- | --- |", 1),
-          ai("| ![図](a.png) | x |", 1),
-          ai("| 説明 ![図](a.png) | y |", 1),
+          ai("| ![図](/tmp/a.png) | x |", 1),
+          ai("| 説明 ![図](/tmp/a.png) | y |", 1),
         ],
       });
       const [, only, edge] = rows(view);
 
-      expect(only.map((cell) => cell.textContent)).toEqual(["[画像: 図]", "x"]);
-      expect(edge.map((cell) => cell.textContent)).toEqual(["説明 [画像: 図]", "y"]);
+      expect(only.map((cell) => cell.textContent)).toEqual(["図", "x"]);
+      expect(edge.map((cell) => cell.textContent)).toEqual(["説明 図", "y"]);
+      expect(view.contentDOM.querySelectorAll(".cm-md-cell-image img")).toHaveLength(2);
     });
 
-    it("（US-077）表のセルの画像は、読み込むまで代わりの文を出し、読み込めたらセルの中に出して、高さ 16rem に縮めた幅で列を測り直す", async () => {
+    it("（US-077）表のセルの画像は、読み込むまで代わりの文を出し、読み込めたらセルの中に出して、元の大きさの幅で列を測り直す", async () => {
       const { view } = mount({
         lines: [
           ai("前置き", 1),
@@ -1120,7 +1122,7 @@ describe("AI の発言の Markdown の表示", () => {
       const [, before] = rows(view);
       const textWidth = widthEm(before[0]);
 
-      expect(before[0].textContent).toBe("[画像: 設定]");
+      expect(before[0].textContent).toBe("設定");
       expect(
         [...view.contentDOM.querySelectorAll(".cm-md-cell-image > img")].map((cell) =>
           cell.getAttribute("referrerpolicy"),
@@ -1143,7 +1145,7 @@ describe("AI の発言の Markdown の表示", () => {
       expect(loaded[0].textContent).toBe("");
       expect(loaded[0].querySelector("img[src]")?.getAttribute("alt")).toBe("設定");
       const lineSize = Number.parseFloat(getComputedStyle(loaded[0].closest(".cm-line")!).fontSize);
-      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 28 / lineSize + 0.1, 6);
+      expect(widthEm(loaded[0])).toBeCloseTo(1024 / lineSize + 28 / lineSize + 0.1, 6);
       expect(widthEm(short[0])).toBe(widthEm(loaded[0]));
       expect(textWidth).toBeLessThan(widthEm(loaded[0]));
     });
@@ -1296,16 +1298,18 @@ describe("AI の発言の Markdown の表示", () => {
       {
         last: "図",
         body: ["![画面](/tmp/a.png)", ...diagram],
-        corners: { images: "0", diagram: "8px", line: "0" },
+        diagram: "8px",
+        lastLine: "0",
       },
       {
-        last: "画像の並び",
+        last: "画像の行",
         body: [...diagram, "![画面](/tmp/a.png)"],
-        corners: { images: "8px", diagram: "0", line: "0" },
+        diagram: "0",
+        lastLine: "8px",
       },
     ])(
-      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図や並びは丸めない",
-      async ({ body, corners }) => {
+      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図は丸めない",
+      async ({ body, diagram: diagramCorner, lastLine }) => {
         const { view } = mount({
           lines: [
             { kind: "speaker", text: "あなた", seq: 1 },
@@ -1315,14 +1319,20 @@ describe("AI の発言の Markdown の表示", () => {
           display: mermaidRenderer.of(async () => "<svg></svg>"),
         });
         await nextFrame();
-        const corner = (selector: string) =>
-          getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
+        const corners = [...view.contentDOM.querySelectorAll(".cm-band-you")].map(
+          (element) => getComputedStyle(element).borderBottomRightRadius,
+        );
 
         expect({
-          images: corner(".cm-md-images"),
-          diagram: corner(".cm-mermaid"),
-          line: corner(".cm-band-last"),
-        }).toEqual(corners);
+          diagram: getComputedStyle(view.contentDOM.querySelector(".cm-mermaid")!)
+            .borderBottomRightRadius,
+          lastLine: corners.at(-1),
+          otherLines: corners.slice(0, -1),
+        }).toEqual({
+          diagram: diagramCorner,
+          lastLine,
+          otherLines: corners.slice(0, -1).map(() => "0"),
+        });
       },
     );
 
@@ -1359,7 +1369,7 @@ describe("AI の発言の Markdown の表示", () => {
         corners: ["0", "8px"],
       },
       {
-        shape: "開いた節の最後の画像の並び",
+        shape: "開いた節の最後の画像",
         body: [
           "本文",
           "<details open>",
@@ -1367,7 +1377,7 @@ describe("AI の発言の Markdown の表示", () => {
           "![画面](/tmp/a.png)",
           "</details>",
         ],
-        corners: ["0", "0", "0", "8px"],
+        corners: ["0", "0", "8px"],
       },
       {
         shape: "開いた節の最後の図",
@@ -1388,9 +1398,9 @@ describe("AI の発言の Markdown の表示", () => {
         await nextFrame();
 
         expect(
-          [
-            ...view.contentDOM.querySelectorAll(".cm-band-you, .cm-md-images-you, .cm-mermaid-you"),
-          ].map((element) => getComputedStyle(element).borderBottomRightRadius),
+          [...view.contentDOM.querySelectorAll(".cm-band-you, .cm-mermaid-you")].map(
+            (element) => getComputedStyle(element).borderBottomRightRadius,
+          ),
         ).toEqual(corners);
       },
     );
@@ -1495,7 +1505,7 @@ it("開いた節の最後の行が画像の並びでも、並びと節の後の�
   await nextFrame();
 
   expect([...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent)).toEqual(
-    ["R", "[画像: 画面]", "後"],
+    ["R", "画面", "後"],
   );
 });
 
@@ -1531,6 +1541,33 @@ describe("（US-024）隠した記号とカーソル", () => {
     act(() => handle.jumpTo(0, { column: row.indexOf("と") }));
 
     expect(shownLine(view, 0)).toBe("操作ガイド と よくある質問");
+  });
+
+  it.each([
+    {
+      name: "文字参照",
+      row: "前 [a &amp; b](https://e/a) 後",
+      shown: "前 [a &amp; b](https://e/a) 後",
+    },
+    {
+      name: "絵文字",
+      row: "前 [x :tada: y](https://e/a) 後",
+      shown: "前 [x :tada: y](https://e/a) 後",
+    },
+    {
+      name: "改行のタグ",
+      row: "前 [前<br>後](https://e/a) 後",
+      shown: "前 [前<br>後](https://e/a) 後",
+    },
+    {
+      name: "画像のタグ",
+      row: '前 [<img src="https://e/a.png">](https://e/a) 後',
+      shown: '前 [<img src="https://e/a.png">](https://e/a) 後',
+    },
+  ])("（US-077）カーソルをリンクの上に置くと $name も原文の文字で出る", ({ row, shown }) => {
+    const view = start([row], 0, 3);
+
+    expect([caret(view).column, shownLine(view, 0)]).toEqual([3, shown]);
   });
 
   it.each([
@@ -1862,23 +1899,48 @@ describe("（US-024）隠した記号とカーソル", () => {
       ? (JSON.parse(view.scrollDOM.style.getPropertyValue(CURSOR_LETTER)) as string)
       : null;
 
+  it("（US-077）Normal モードのカーソルが箇条書きの印の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない", () => {
+    const view = start(["- 項目"], 0, 0);
+
+    expect([
+      [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
+        (node) => node.textContent,
+      ),
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      blockLetter(view),
+    ]).toEqual([["•"], true, null]);
+  });
+
   it.each([
-    { name: "箇条書きの印", row: "- 項目", column: 0, mark: "•" },
-    { name: "画像の印", row: "前 ![図](a.png)", column: 2, mark: "[画像: 図]" },
+    { name: "画像", row: "前 ![図](a.png)", column: 2 },
+    { name: "チェックボックス", row: "- [ ] 未", column: 0 },
   ])(
-    "（US-077）Normal モードのカーソルが $name の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない",
-    ({ row, column, mark }) => {
+    "（US-077）Normal モードのカーソルが $name の上にあると、覆わずに左の端に縦の棒を出し、印の要素はカーソルの見た目にしない",
+    ({ row, column }) => {
       const view = start([row], 0, column);
 
       expect([
-        [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
-          (node) => node.textContent,
-        ),
+        view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`).length,
         view.scrollDOM.classList.contains(MARK_CURSOR),
-        blockLetter(view),
-      ]).toEqual([[mark], true, null]);
+        view.scrollDOM.classList.contains(BAR_CURSOR),
+        view.contentDOM.querySelector(".cm-md-image, .cm-file-checkbox") !== null,
+      ]).toEqual([0, false, true, true]);
     },
   );
+
+  it("（US-077）チェックボックスの上のカーソルの縦の棒は、accent の 2px 幅にする", () => {
+    start(["- [ ] 未"], 0, 0);
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect(css).toMatch(
+      /\.cm-buffer-bar-cursor > \.cm-vimCursorLayer \.cm-cursor-primary \{[^}]*width:\s*2px !important/,
+    );
+    expect(css).toMatch(
+      /\.cm-buffer-bar-cursor > \.cm-vimCursorLayer \.cm-cursor-primary \{[^}]*background-color:\s*var\(--color-accent\)/,
+    );
+  });
 
   it("Normal モードのブロックカーソルは、見えている文字の上ではソースの文字を出す", () => {
     const view = start(["- 項目"], 0, 2);

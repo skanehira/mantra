@@ -54,3 +54,19 @@ export const markdown = parser.configure([
     ],
   },
 ]);
+
+export const inlineMarkdown = markdown.configure({
+  parseBlock: [
+    {
+      name: "InlineText",
+      before: "IndentedCode",
+      parse(context, { text }) {
+        const from = context.lineStart;
+        const parts = context.parser.parseInline(text, from);
+        context.addElement(context.elt("Paragraph", from, from + text.length, parts));
+        context.nextLine();
+        return true;
+      },
+    },
+  ],
+});

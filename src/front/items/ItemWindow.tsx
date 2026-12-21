@@ -841,7 +841,7 @@ export function ItemWindow({
       markdownImages: () => {
         const source = cursorMarkdown(model);
         if (source === null) return null;
-        const urls = findImages(source, baseRef.current).flatMap(({ url }) =>
+        const urls = findImages(source, baseRef.current, undefined, true).flatMap(({ url }) =>
           url !== null && !failedImages.current.has(url) ? [url] : [],
         );
         return urls.length > 0 ? { urls, index: 0 } : null;
@@ -1053,11 +1053,14 @@ export function ItemWindow({
         aria-label={name ?? frameTitle ?? "ウィンドウ"}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto pt-1 pb-6 text-ink outline-none"
-        style={{
-          overflowAnchor: preserveRowPosition ? "none" : undefined,
-          fontSize: `${METRICS[side].fontSize}px`,
-          lineHeight: `${METRICS[side].lineHeight}px`,
-        }}
+        style={
+          {
+            overflowAnchor: preserveRowPosition ? "none" : undefined,
+            fontSize: `${METRICS[side].fontSize}px`,
+            lineHeight: `${METRICS[side].lineHeight}px`,
+            "--md-body-size": `${METRICS[side].fontSize}px`,
+          } as React.CSSProperties
+        }
         onScroll={() => {
           model.remember();
           rerender();

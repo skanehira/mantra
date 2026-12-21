@@ -490,3 +490,30 @@ describe("Mermaid の図", () => {
     });
   });
 });
+
+it("（US-077）スマホの Markdown は見出し・HTML・文字参照・絵文字・タスクの印を今のまま出し、画像は行に「[画像: <代わりの文>]」の文字を残して行の下に並べる", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        "# 見出し\n\n前 <kbd>K</kbd> &amp; :tada:\n\n- [ ] 未\n- [x] 済\n\n前 ![図](https://a.test/x.png) 後"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const heading = [...container.querySelectorAll("div")].find(
+    (element) => element.textContent === "見出し",
+  )!;
+
+  expect({
+    heading: heading.className,
+    text: container.textContent,
+    kbd: container.querySelectorAll("kbd").length,
+    images: screen.getAllByRole("img").map((image) => image.getAttribute("src")),
+  }).toEqual({
+    heading: "relative min-h-[1em] whitespace-pre-wrap break-words text-[17px] font-bold",
+    text: "見出し前 <kbd>K</kbd> &amp; :tada:• ☐ 未• ☑ 済前 [画像: 図]  後",
+    kbd: 0,
+    images: ["https://a.test/x.png"],
+  });
+});

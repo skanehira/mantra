@@ -53,6 +53,61 @@ describe("表のセルの幅の測り方", () => {
     expect(calls.map(([text]) => text).join("")).not.toMatch(/[`*[\]()]|example\.test/);
   });
 
+  it("HTML の装飾タグの中を描画と同じ書体で測り、対応しないタグと属性付き br は文字として測る", () => {
+    const calls = measured([
+      "| 列 |",
+      "| --- |",
+      "| <b>太</b> <code>x</code> |",
+      "| <h2>題</h2> |",
+      "| <q>引</q> |",
+      "| <table>素</table> |",
+      "| <b>素 |",
+      '| <br class="x">x |',
+    ]);
+    const texts = calls.map(([text]) => text);
+
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        ["太", { bold: true, mono: false }],
+        ["x", { bold: false, mono: true }],
+        ["題", { bold: true, mono: false }],
+        ["引", { bold: false, mono: false }],
+        ["<table>", { bold: false, mono: false }],
+        ["</table>", { bold: false, mono: false }],
+        ["<b>", { bold: false, mono: false }],
+        ['<br class="x">', { bold: false, mono: false }],
+      ]),
+    );
+    expect(texts.filter((text) => text === "<b>")).toHaveLength(1);
+    expect(texts.filter((text) => text === '"')).toHaveLength(2);
+    for (const hidden of ["</b>", "<code>", "</code>", "<h2>", "</h2>", "<q>", "</q>"])
+      expect(texts).not.toContain(hidden);
+  });
+
+  it.each([
+    { source: "<h2>ab</h2>", width: 3 },
+    { source: "<code>ab</code>", width: 2 * 0.85 },
+    { source: "<kbd>ab</kbd>", width: 2 * (11 / 16) },
+    { source: "<sub>ab</sub>", width: 2 * 0.75 },
+    { source: "<rt>ab</rt>", width: 2 * 0.5 },
+    { source: "<q>ab</q>", width: 4 },
+    { source: "<table>x</table>", width: "<table>x</table>".length },
+    { source: "<b>x", width: "<b>x".length },
+    { source: '<br class="x">x', width: '<br class="x">x'.length },
+  ])("HTML の $source を描画と同じ大きさと引用符で測る", ({ source, width }) => {
+    const doc = Text.of(["| a |", "| --- |", `| ${source} |`]);
+    const ranges = markdownRanges(doc, new Set(), 0, doc.length, { width: (text) => text.length });
+    const cell = ranges.find(
+      ({ from, value }) =>
+        from >= doc.line(3).from && value.spec.class?.includes("cm-file-table-cell"),
+    )!;
+    const measuredWidth = Number(
+      /--cell-width:([\d.]+)em/.exec(cell.value.spec.attributes.style)?.[1],
+    );
+
+    expect(measuredWidth).toBeCloseTo(width + 28 / 16 + 0.1, 6);
+  });
+
   it("使える幅より広い表は、短い列の幅を保ち、長い列だけを縮める", () => {
     const doc = Text.of(["| a | b |", "| --- | --- |", `| 短 | ${"長".repeat(40)} |`]);
     const ranges = markdownRanges(doc, new Set(), 0, doc.length, {
@@ -69,7 +124,7 @@ describe("表のセルの幅の測り方", () => {
     expect(widths[2] + widths[3]).toBeCloseTo(20, 6);
   });
 
-  it("URL と自動リンクは URL を、画像は画像の印を測る", () => {
+  it("URL と自動リンクは URL を、画像は代わりの文を測る", () => {
     const calls = measured([
       "| a |",
       "| --- |",
@@ -80,7 +135,7 @@ describe("表のセルの幅の測り方", () => {
     const texts = calls.map(([text]) => text);
 
     expect(texts).toEqual(
-      expect.arrayContaining(["https://example.test/x", "https://example.test/y", "[画像: 図]"]),
+      expect.arrayContaining(["https://example.test/x", "https://example.test/y", "図"]),
     );
     expect(texts.join("")).not.toMatch(/[<>]|a\.png/);
   });
@@ -159,7 +214,8 @@ describe("ファイルのプレビューの表の行", () => {
     expect(cell.querySelector(".cm-file-strong")?.textContent).toBe("一二");
     expect(cell.textContent).toBe("一二三");
     expect(active.textContent).toBe(source);
-    expect(outside.textContent).toBe("前<br>後");
+    expect(outside.textContent).toBe("前後");
+    expect(outside.querySelectorAll("br")).toHaveLength(1);
   });
 
   const declarations = (line: HTMLElement, property: string) =>

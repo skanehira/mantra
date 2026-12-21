@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
+import { foldDisplay, parseFolds } from "../lib/files/markdown-fold";
 import { DiagramRenderer, MarkdownBlock, MarkdownInline } from "./MarkdownBlock";
 
 function failureRecord() {
@@ -14,17 +15,51 @@ function failureRecord() {
 }
 
 describe("部品のウィンドウの Markdown のかたまり", () => {
-  it("HTML のタグは文字のまま出て、要素として作られない", () => {
+  it("（US-077）許可した HTML のタグと属性だけを要素として描き、style と on で始まる属性を落とし、表に無いタグは文字のまま出す", () => {
     const { container } = render(
       <MarkdownBlock
-        source={'前 <img src="x" onerror="alert(1)"> 後\n\n<script>alert(2)</script>'}
+        source={
+          '前 <kbd>Ctrl</kbd> <sub>下</sub> <sup>上</sup><br><a href="https://example.com" onclick="x" style="color:red" target="_blank">リンク</a> <b style="color:red" onclick="x" class="c" id="i">太</b> <img src="https://example.com/a.png" alt="図" width="120" onerror="alert(1)"> 後\n\n' +
+          '<div align="center">中央</div>\n\n<table><tr><td>素</td></tr></table>\n\n<script>alert(2)</script>'
+        }
       />,
     );
 
-    expect(container.querySelectorAll("img, script")).toHaveLength(0);
-    expect(container.textContent).toBe(
-      '前 <img src="x" onerror="alert(1)"> 後<script>alert(2)</script>',
-    );
+    expect({
+      kbd: container.querySelector("kbd")?.textContent,
+      sub: container.querySelector("sub")?.textContent,
+      sup: container.querySelector("sup")?.textContent,
+      br: container.querySelectorAll("br").length,
+    }).toEqual({ kbd: "Ctrl", sub: "下", sup: "上", br: 1 });
+    const link = container.querySelector("a")!;
+    expect([
+      link.getAttribute("href"),
+      link.getAttribute("onclick"),
+      link.getAttribute("style"),
+      link.getAttribute("target"),
+      link.textContent,
+    ]).toEqual(["https://example.com", null, null, null, "リンク"]);
+    const bold = container.querySelector("b")!;
+    expect([
+      bold.getAttribute("onclick"),
+      bold.getAttribute("style"),
+      bold.getAttribute("id"),
+      bold.textContent,
+    ]).toEqual([null, null, null, "太"]);
+    const image = container.querySelector("img")!;
+    expect([
+      image.getAttribute("src"),
+      image.getAttribute("alt"),
+      image.style.maxWidth,
+      image.getAttribute("onerror"),
+    ]).toEqual(["https://example.com/a.png", "図", "min(100%, 120px)", null]);
+    const center = [...container.querySelectorAll("div")].find(
+      (element) => element.style.textAlign === "center",
+    )!;
+    expect(center.textContent).toBe("中央");
+    expect(container.querySelectorAll("table, script")).toHaveLength(0);
+    expect(container.textContent).toContain("<table><tr><td>素</td></tr></table>");
+    expect(container.textContent).toContain("<script>alert(2)</script>");
   });
 
   it("表では属性のない br で改行し、コードやエスケープしたタグは文字で出す", () => {
@@ -36,7 +71,8 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
       />,
     );
 
-    expect(container.querySelector("p")?.textContent).toBe("前<br>後");
+    expect(container.querySelector("p")?.textContent).toBe("前後");
+    expect(container.querySelectorAll("p br")).toHaveLength(1);
     expect(container.querySelector("th")?.innerHTML).toBe("上<br>下");
     const [body, literal] = container.querySelectorAll("td");
     expect(body.innerHTML).toBe("<strong>一<br>二</strong><br>三");
@@ -62,17 +98,20 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     expect(container.textContent).toBe("要約太字 と code列値ab");
   });
 
-  it("画像の記法は画像を読み込まずに「[画像: <代わりの文>]」と出し、`3.` から始まる番号付きのリストは「3.」から数える", () => {
+  it("（US-077）画像の記法は画像の記法の位置に画像を出し、`3.` から始まる番号付きのリストは「3.」から数える", () => {
     const { container } = render(
       <MarkdownBlock
-        source={"![設計の  画面](docs/screen.png)\n\n3. 承認する\n4. 反映する"}
+        source={"前 ![設計の  画面](/tmp/screen.png) 後\n\n3. 承認する\n4. 反映する"}
         query="画面"
       />,
     );
 
-    expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(container.querySelector("p")?.textContent).toBe("[画像: 設計の 画面]");
-    expect(container.querySelector("p mark")?.textContent).toBe("画面");
+    const paragraph = container.querySelector("p")!;
+    expect(paragraph.textContent).toBe("前 設計の  画面 後");
+    expect(paragraph.querySelector("mark")?.textContent).toBe("画面");
+    expect(paragraph.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/local-images?path=${encodeURIComponent("/tmp/screen.png")}`,
+    );
     expect(container.querySelector("ol")?.start).toBe(3);
     expect([...container.querySelectorAll("ol > li")].map((item) => item.textContent)).toEqual([
       "承認する",
@@ -93,7 +132,7 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
 
     expect(container.textContent).toBe(
       "PR は https://example.com/a に、詳細は https://example.com/b に、" +
-        "連絡は a@example.com へ、www.example.com も見る。説明 と [画像: 図] です",
+        "連絡は a@example.com へ、www.example.com も見る。説明 と 図 です",
     );
     expect([...container.querySelectorAll(".text-accent")].map((link) => link.textContent)).toEqual(
       [
@@ -102,7 +141,6 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
         "a@example.com",
         "www.example.com",
         "説明",
-        "[画像: 図]",
       ],
     );
   });
@@ -131,11 +169,8 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     );
   });
 
-  it("（US-077）定期レポートのように部品のウィンドウで描く Markdown でも、画像を含む段落の下に画像が表示される", () => {
-    const shownWhenSettled: (string | null)[] = [];
-    const settled = vi.fn(() =>
-      shownWhenSettled.push(document.querySelector("p + div")?.textContent ?? null),
-    );
+  it("（US-077）定期レポートのように部品のウィンドウで描く Markdown でも、画像を画像の記法の位置に出し、表のセルの中にも画像を出す", () => {
+    const settled = vi.fn();
     const opened = vi.fn();
     const { container } = render(
       <MarkdownBlock
@@ -149,36 +184,51 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     const paragraph = [...container.querySelectorAll("p")].find((p) =>
       p.textContent?.startsWith("変更前"),
     )!;
-    const row = paragraph.nextElementSibling!;
-    const frames = [...row.querySelectorAll("img")];
+    const frames = [...paragraph.querySelectorAll("img")];
 
-    expect(paragraph.textContent).toBe("変更前 [画像: 前] 変更後 [画像: 後]");
+    expect(paragraph.textContent).toBe("変更前 前 変更後 後");
     expect(
       frames.map((image) => [
         image.alt,
         image.getAttribute("src"),
         image.getAttribute("referrerpolicy"),
+        image.style.maxWidth,
+        image.style.maxHeight,
+        image.style.border,
       ]),
     ).toEqual([
-      ["前", `/api/local-images?path=${encodeURIComponent("/tmp/before.png")}`, null],
-      ["後", "https://example.com/after.png", "no-referrer"],
+      [
+        "前",
+        `/api/local-images?path=${encodeURIComponent("/tmp/before.png")}`,
+        null,
+        "100%",
+        "",
+        "",
+      ],
+      ["後", "https://example.com/after.png", "no-referrer", "100%", "", ""],
     ]);
-    expect(container.querySelector("td")?.textContent).toBe("[画像: 表]");
+    const cell = container.querySelector<HTMLImageElement>("td img")!;
+    expect([cell.getAttribute("src"), cell.style.maxWidth, cell.style.border]).toEqual([
+      `/api/local-images?path=${encodeURIComponent("/tmp/cell.png")}`,
+      "100%",
+      "",
+    ]);
+    expect(container.querySelector("td")?.textContent).toBe("表");
 
     act(() => {
       fireEvent.error(frames[0]);
     });
-    expect(row.textContent).toBe("画像が見つかりません");
-    expect(shownWhenSettled).toEqual(["画像が見つかりません"]);
+    expect(paragraph.querySelectorAll("img")).toHaveLength(1);
+    expect(paragraph.textContent).toBe("変更前 前 変更後 後");
+    expect(settled).toHaveBeenCalled();
 
-    const cell = container.querySelector<HTMLImageElement>("td img")!;
     act(() => {
       fireEvent.load(cell);
     });
     expect(container.querySelector("td")?.textContent).toBe("");
 
     act(() => {
-      fireEvent.doubleClick(row.querySelector("img")!);
+      fireEvent.doubleClick(frames[1]);
     });
     expect(opened).toHaveBeenCalledWith(
       [
@@ -189,7 +239,7 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     );
 
     act(() => {
-      fireEvent.doubleClick(container.querySelector("td img")!);
+      fireEvent.doubleClick(cell);
     });
     expect(opened).toHaveBeenLastCalledWith(
       [
@@ -221,9 +271,9 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     ]);
     expect({
       sources: sources(again.container),
-      row: again.container.querySelector("p + div")?.textContent,
+      paragraph: again.container.querySelector("p")?.textContent,
       cell: again.container.querySelector("td")?.textContent,
-    }).toEqual({ sources: [], row: "画像が見つかりません", cell: "[画像: セル]" });
+    }).toEqual({ sources: [], paragraph: "図 前", cell: "セル" });
     again.unmount();
     const other = render(
       <MarkdownBlock source={source} images={{ ...images, ...failureRecord() }} />,
@@ -341,12 +391,12 @@ describe("部品のウィンドウの Markdown の見た目", () => {
         .slice(0, 6)
         .map((heading) => heading.className),
     ).toEqual([
-      "text-[2em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
-      "text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
-      "text-[1.25em] leading-[1.25] font-bold",
-      "text-[1em] leading-[1.25] font-bold",
-      "text-[0.875em] leading-[1.25] font-bold",
-      "text-[0.85em] leading-[1.25] font-bold text-muted",
+      "whitespace-pre-wrap text-[2em] leading-[1.25] font-semibold [overflow-wrap:break-word] border-b border-line pb-[0.3em]",
+      "whitespace-pre-wrap text-[1.5em] leading-[1.25] font-semibold [overflow-wrap:break-word] border-b border-line pb-[0.3em]",
+      "whitespace-pre-wrap text-[1.25em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+      "whitespace-pre-wrap text-[1em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+      "whitespace-pre-wrap text-[0.875em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+      "whitespace-pre-wrap text-[0.85em] leading-[1.25] font-semibold [overflow-wrap:break-word] text-muted",
     ]);
     expect(
       [...container.querySelectorAll("code")].map((code) => [
@@ -366,7 +416,7 @@ describe("部品のウィンドウの Markdown の見た目", () => {
       "border-l-[0.25em] border-line pl-[1em] text-muted",
       "border-l-[0.25em] border-line pl-[1em] text-muted",
     ]);
-    expect(container.querySelector("hr")?.className).toBe("my-2 border-t-[0.25em] border-line");
+    expect(container.querySelector("hr")?.className).toBe("border-t-[0.25em] border-line");
   });
 
   it("字下げで書いたコードも同じ箱に入れ、コードの行の間に空行を増やさない", () => {
@@ -413,8 +463,17 @@ describe("部品のウィンドウの Markdown の見た目", () => {
       "ii.",
       "a.",
       "b.",
-      "☐",
-      "☑",
+      null,
+      null,
+    ]);
+    expect(
+      [...container.querySelectorAll("li input[type='checkbox']")].map((box) => {
+        const input = box as HTMLInputElement;
+        return [input.disabled, input.checked, input.style.accentColor];
+      }),
+    ).toEqual([
+      [true, false, "var(--color-accent)"],
+      [true, true, "var(--color-accent)"],
     ]);
     expect(
       items.filter((item) => item.querySelector("ul, ol") === null).map((item) => item.textContent),
@@ -454,7 +513,7 @@ describe("部品のウィンドウの Markdown の見た目", () => {
       ...row.querySelectorAll("td"),
     ]);
 
-    expect(table.className).toBe("my-1 max-w-full border-collapse");
+    expect(table.className).toBe("max-w-full border-collapse");
     expect(head.map((cell) => cell.className)).toEqual([
       "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
       "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
@@ -500,5 +559,218 @@ describe("部品のウィンドウの Markdown の見た目", () => {
         stripe: "",
       },
     ]);
+  });
+});
+
+describe("部品のウィンドウの Markdown の余白と見出しと文字参照と絵文字", () => {
+  const margins = (element: Element) => {
+    const style = (element as HTMLElement).style;
+    return [style.marginTop, style.marginBottom];
+  };
+  const one = "calc(1 * var(--md-body-size, 1em))";
+  const oneAndHalf = "calc(1.5 * var(--md-body-size, 1em))";
+
+  it("（US-077）見出しは上に 1.5em 下に 1em、段落・引用・リスト・表・コードの囲みは下に 1em、横線は上下に 1.5em の余白を付け、最初と最後のブロックと引用の中の最初と最後のブロックには余白を付けない", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "# 見出し\n\n段落\n\n> 引用1\n>\n> 引用2\n\n---\n\n- 一\n\n- 二\n\n| a |\n| --- |\n| b |\n\n```\ncode\n```"
+        }
+      />,
+    );
+    const root = container.firstElementChild!;
+    const [heading, paragraph, quote, rule, list, table, code] = [...root.children];
+
+    expect([heading, paragraph, quote, rule, list, table, code].map(margins)).toEqual([
+      ["0px", one],
+      ["0px", one],
+      ["0px", one],
+      [oneAndHalf, oneAndHalf],
+      ["0px", one],
+      ["0px", one],
+      ["0px", "0px"],
+    ]);
+    expect([...quote.querySelectorAll("p")].map(margins)).toEqual([
+      ["0px", one],
+      ["0px", "0px"],
+    ]);
+    expect(list.className).toContain("[&>li+li]:mt-[calc(1*var(--md-body-size,1em))]");
+  });
+
+  it("（US-077）入れ子のリストの上下には余白を付けず、項目の中の 2 つ目以降の段落の上と項目の間に空行があるリストの項目の間には 1em の余白を付ける", () => {
+    const nested = render(<MarkdownBlock source={"- 親\n  - 子"} />);
+    const nestedList = nested.container.querySelector("ul ul")!;
+    expect(margins(nestedList)).toEqual(["0px", "0px"]);
+    expect(nested.container.querySelector("ul")!.className).toContain("[&>li+li]:mt-[0.25em]");
+
+    const loose = render(<MarkdownBlock source={"- 一\n\n  二\n\n- 三"} />);
+    const items = [...loose.container.querySelectorAll(":scope > div > ul > li")];
+    const paragraphs = [...items[0].querySelectorAll("p")];
+    expect(paragraphs.map(margins)).toEqual([
+      ["0px", one],
+      [one, "0px"],
+    ]);
+    expect(loose.container.querySelector("ul")!.className).toContain(
+      "[&>li+li]:mt-[calc(1*var(--md-body-size,1em))]",
+    );
+  });
+
+  it("（US-077）複数行の Setext 見出しはすべての行が見出しの大きさになり、改行を保つ", () => {
+    const { container } = render(<MarkdownBlock source={"一行目\n二行目\n==="} />);
+    const heading = container.querySelector("h1")!;
+
+    expect(heading.textContent).toBe("一行目\n二行目");
+    expect(heading.className).toContain("whitespace-pre-wrap");
+    expect(heading.className).toContain("text-[2em]");
+    expect(heading.className).toContain("font-semibold");
+  });
+
+  it("（US-077）見出しの中の画像・改行・HTML・文字参照・絵文字は本文と同じに描かれる", () => {
+    const { container } = render(
+      <MarkdownBlock source={"# 題 &amp; :tada: <kbd>K</kbd> ![図](https://e/a.png)"} />,
+    );
+    const heading = container.querySelector("h1")!;
+
+    expect(heading.textContent).toBe("題 & 🎉 K 図");
+    expect(heading.querySelector("kbd")?.textContent).toBe("K");
+    expect(heading.querySelector("img")?.getAttribute("src")).toBe("https://e/a.png");
+  });
+
+  it("（US-077）文字参照は文字にし、一覧に無い名前は文字のまま残し、絵文字のショートコードはコードとエスケープの外だけ絵文字にする", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "前 &amp; &#39; &#x1F600; &notaname; :tada: (:tada:) :TADA: :not_emoji:\n\n`:tada:` \\:tada:"
+        }
+      />,
+    );
+    const [first, second] = container.querySelectorAll("p");
+
+    expect(first.textContent).toBe("前 & ' 😀 &notaname; 🎉 (🎉) :TADA: :not_emoji:");
+    expect(second.textContent).toBe(":tada: :tada:");
+  });
+
+  it("（US-077）HTML の img も読み込めないときは alt を代わりの文として出す", () => {
+    const { container } = render(
+      <MarkdownBlock source={'前 <img src="https://example.com/gone.png" alt="図"> 後'} />,
+    );
+    const image = container.querySelector("img")!;
+    expect([image.getAttribute("src"), image.getAttribute("alt")]).toEqual([
+      "https://example.com/gone.png",
+      "図",
+    ]);
+
+    act(() => {
+      fireEvent.error(image);
+    });
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toBe("前 図 後");
+  });
+
+  it("（US-077）対応しない開きタグはタグを含めて文字のまま残す", () => {
+    const { container } = render(<MarkdownBlock source={"前 <kbd>K 後"} />);
+
+    expect(container.querySelector("kbd")).toBeNull();
+    expect(container.textContent).toBe("前 <kbd>K 後");
+  });
+});
+
+describe("部品のウィンドウの Markdown の折りたたみの余白と summary の見出し", () => {
+  const one = "calc(1 * var(--md-body-size, 1em))";
+  const margins = (element: Element) => {
+    const style = (element as HTMLElement).style;
+    return [style.marginTop, style.marginBottom];
+  };
+  const foldBlock = (source: string, open: boolean) => {
+    const lines = source.split("\n");
+    const folds = parseFolds(lines);
+    const states = new Map(folds.map((fold) => [fold.key, open]));
+    const shown = foldDisplay(lines, folds, states);
+    return <MarkdownBlock source={shown.source} headings={shown.headings} states={states} />;
+  };
+
+  it("（US-077）折りたたみの前後に余白を付け、閉じたときは見出しの後ろ、開いたときは中身の最後の後ろに details の下の余白を付ける", () => {
+    const source = "前\n\n<details>\n<summary>見出し</summary>\n中\n</details>\n\n後";
+    const closed = render(foldBlock(source, false));
+    const [before, button, after] = [...closed.container.firstElementChild!.children];
+    expect([before, button, after].map(margins)).toEqual([
+      ["0px", one],
+      ["0px", one],
+      ["0px", "0px"],
+    ]);
+
+    const opened = render(foldBlock(source, true));
+    const [beforeOpen, buttonOpen, middle, afterOpen] = [
+      ...opened.container.firstElementChild!.children,
+    ];
+    expect([beforeOpen, buttonOpen, middle, afterOpen].map(margins)).toEqual([
+      ["0px", one],
+      ["0px", "0px"],
+      ["0px", one],
+      ["0px", "0px"],
+    ]);
+
+    const last = render(
+      foldBlock("<details open>\n<summary>見出し</summary>\n中\n</details>", true),
+    );
+    const inner = last.container.querySelector("p")!;
+    expect(margins(inner)).toEqual(["0px", "0px"]);
+  });
+
+  it("（US-077）閉じタグの無い自己終了の書式はタグの文字のまま出し、後続に装飾を広げない", () => {
+    const { container } = render(
+      <MarkdownBlock source={'前 <b/> 後\n\n<div align="center"/>\n中央'} />,
+    );
+    expect(container.querySelector("p")?.textContent).toBe("前 <b/> 後");
+    expect(container.textContent).toBe('前 <b/> 後<div align="center"/>中央');
+    expect(container.querySelector("b")).toBeNull();
+    expect(
+      [...container.querySelectorAll("div")].some((div) => div.style.textAlign === "center"),
+    ).toBe(false);
+  });
+
+  it("（US-077）summary の中の見出しは見出しとして行の中に並べ、下線と下の余白を付けない", () => {
+    const { container } = render(
+      foldBlock("<details>\n<summary><h2>題</h2></summary>\n中\n</details>\n\n後", false),
+    );
+    const button = container.querySelector("button")!;
+    const heading = button.querySelector("h2")!;
+
+    expect([button.textContent, button.textContent?.includes("<h2>")]).toEqual(["▸題", false]);
+    expect([heading.textContent, heading.className.includes("text-[1.5em]")]).toEqual(["題", true]);
+    expect(heading.className).toContain("inline");
+    expect(heading.className).not.toContain("border-b");
+    expect(heading.className).not.toContain("pb-[0.3em]");
+    expect(button.style.marginBottom).toBe(one);
+  });
+
+  it("（US-077）summary のラベルは文字参照と許可タグと強調と絵文字をインラインとして描く", () => {
+    const entity = render(
+      foldBlock("<details>\n<summary><h2>A &amp; B</h2></summary>\n中\n</details>", false),
+    );
+    const entityHeading = entity.container.querySelector("button h2")!;
+    expect(entityHeading.textContent).toBe("A & B");
+    expect(entityHeading.className).toContain("inline");
+
+    const tag = render(foldBlock("<details>\n<summary><b>太</b></summary>\n中\n</details>", false));
+    const tagButton = tag.container.querySelector("button")!;
+    expect([tagButton.textContent, tagButton.querySelector("b")?.textContent]).toEqual([
+      "▸太",
+      "太",
+    ]);
+
+    const emphasis = render(
+      foldBlock("<details>\n<summary><h2>*太*</h2></summary>\n中\n</details>", false),
+    );
+    const emphasisHeading = emphasis.container.querySelector("button h2")!;
+    expect([emphasisHeading.textContent, emphasisHeading.querySelector("em")?.textContent]).toEqual(
+      ["太", "太"],
+    );
+
+    const emoji = render(
+      foldBlock("<details>\n<summary><h2>:tada:</h2></summary>\n中\n</details>", false),
+    );
+    expect(emoji.container.querySelector("button h2")?.textContent).toBe("🎉");
   });
 });

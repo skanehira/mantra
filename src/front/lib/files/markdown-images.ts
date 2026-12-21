@@ -3,24 +3,17 @@ import {
   Facet,
   StateField,
   type EditorState,
-  type Range,
   type Text,
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import {
-  IMAGE_FRAME,
-  imageFrame,
-  imageFrameTheme,
-  imageResized,
-  missingFrame,
-} from "../../buffer/image-item";
-import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
+import { imageResized } from "../../buffer/image-item";
+import type { Band } from "../../buffer/band";
+import { allowedAttrs, parseHtmlTag, parsePx, tagTokens } from "./markdown-html";
 import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
-const IMAGE_ROW = "cm-md-images";
-const BAND_CLASS: Record<Band, string> = { ai: "cm-md-images-ai", you: "cm-md-images-you" };
+const INLINE_IMAGE = "cm-md-image";
 const CELL_IMAGE = "cm-md-cell-image";
 
 export type ImageBase = { conversation: string; file?: string } | { project: string; file: string };
@@ -30,6 +23,8 @@ export type MarkdownImage = {
   from: number;
   to: number;
   cell: boolean;
+  width?: number | null;
+  height?: number | null;
 };
 
 const WEB = /^https?:\/\//i;
@@ -83,7 +78,7 @@ export function imageLabel(alt: string): string {
 }
 
 export function hasImageSyntax(source: string): boolean {
-  return source.includes("![");
+  return source.includes("![") || /<img\b/i.test(source);
 }
 
 export function imageOf(
@@ -100,24 +95,64 @@ export function imageOf(
   };
 }
 
+function htmlImageOf(raw: string, base: ImageBase | null): MarkdownImage | null {
+  const tag = parseHtmlTag(raw);
+  if (!tag || tag.closing || tag.name !== "img") return null;
+  const attrs = allowedAttrs(tag);
+  const image: MarkdownImage = {
+    alt: attrs.alt ?? "",
+    url: imageUrl(attrs.src ?? "", base),
+    from: 0,
+    to: 0,
+    cell: false,
+  };
+  if (attrs.width !== undefined) image.width = parsePx(attrs.width);
+  if (attrs.height !== undefined) image.height = parsePx(attrs.height);
+  return image;
+}
+
 export function findImages(
   source: string,
   base: ImageBase | null,
   tree?: MarkdownTree,
+  html = false,
 ): MarkdownImage[] {
-  if (!hasImageSyntax(source)) return [];
+  if (!source.includes("![") && !(html && /<img\b/i.test(source))) return [];
   const images: MarkdownImage[] = [];
   const slice = (from: number, to: number) => source.slice(from, to);
   (tree ?? markdown.parse(source)).iterate({
     enter(ref) {
-      if (ref.name !== "Image") return undefined;
-      images.push({
-        ...imageOf(ref.node, slice, base),
-        from: ref.from,
-        to: ref.to,
-        cell: inCell(ref.node),
-      });
-      return false;
+      if (ref.name === "Image") {
+        images.push({
+          ...imageOf(ref.node, slice, base),
+          from: ref.from,
+          to: ref.to,
+          cell: inCell(ref.node),
+        });
+        return false;
+      }
+      if (ref.name === "HTMLTag") {
+        if (!html) return false;
+        const image = htmlImageOf(source.slice(ref.from, ref.to), base);
+        if (image) images.push({ ...image, from: ref.from, to: ref.to, cell: inCell(ref.node) });
+        return false;
+      }
+      if (ref.name === "HTMLBlock") {
+        if (!html) return false;
+        const raw = source.slice(ref.from, ref.to);
+        for (const range of tagTokens(raw)) {
+          const image = htmlImageOf(raw.slice(range.from, range.to), base);
+          if (image)
+            images.push({
+              ...image,
+              from: ref.from + range.from,
+              to: ref.from + range.to,
+              cell: false,
+            });
+        }
+        return false;
+      }
+      return undefined;
     },
   });
   return images;
@@ -153,83 +188,156 @@ export function loadedSize(url: string): Size | undefined {
 }
 
 export type FontSizes = { line: number; root: number };
-const CELL_IMAGE_HEIGHT_REM = 16;
 
 export function cellImageWidth(url: string, fonts: FontSizes): number | null {
   const size = sizes.get(url);
-  if (!size || size.height === 0) return null;
-  const height = Math.min(size.height, CELL_IMAGE_HEIGHT_REM * fonts.root);
-  return (size.width * height) / size.height / fonts.line;
+  if (!size) return null;
+  return size.width / fonts.line;
 }
 
-function cellImageElement(document: Document, url: string, alt: string): HTMLImageElement {
+function imageElement(
+  document: Document,
+  url: string,
+  alt: string,
+  width: number | null,
+  height: number | null,
+): HTMLImageElement {
   const image = document.createElement("img");
   image.alt = alt;
   if (WEB.test(url)) image.setAttribute("referrerpolicy", "no-referrer");
+  if (width !== null) image.style.maxWidth = `min(100%, ${width}px)`;
+  if (height !== null) image.style.maxHeight = `${height}px`;
   image.src = url;
   return image;
 }
 
-function selectLineOf(view: EditorView, element: Element): void {
-  const line = view.state.doc.lineAt(view.posAtDOM(element));
+function placeCursorAt(view: EditorView, box: HTMLElement): void {
+  const position = view.posAtDOM(box);
   view.focus();
-  view.dispatch({ selection: EditorSelection.single(line.from), userEvent: "select.pointer" });
+  view.dispatch({ selection: EditorSelection.single(position), userEvent: "select.pointer" });
 }
 
-export class CellImage extends WidgetType {
-  private readonly url: string;
-  private readonly alt: string;
-  private readonly loaded: (view: EditorView) => void;
+abstract class ImageWidget extends WidgetType {
+  protected readonly url: string | null;
+  protected readonly alt: string;
+  protected readonly width: number | null;
+  protected readonly height: number | null;
+  protected readonly cell: boolean;
+  protected readonly loaded: (view: EditorView) => void;
 
-  constructor(url: string, alt: string, loaded: (view: EditorView) => void) {
+  constructor(
+    url: string | null,
+    alt: string,
+    cell: boolean,
+    width: number | null,
+    height: number | null,
+    loaded: (view: EditorView) => void,
+  ) {
     super();
     this.url = url;
     this.alt = alt;
+    this.cell = cell;
+    this.width = width;
+    this.height = height;
     this.loaded = loaded;
   }
-  eq(other: CellImage): boolean {
-    return other.url === this.url && other.alt === this.alt;
+  eq(other: ImageWidget): boolean {
+    return (
+      other.cell === this.cell &&
+      other.url === this.url &&
+      other.alt === this.alt &&
+      other.width === this.width &&
+      other.height === this.height
+    );
   }
   toDOM(view: EditorView): HTMLElement {
     const document = view.dom.ownerDocument;
     const box = document.createElement("span");
-    box.className = CELL_IMAGE;
-    box.addEventListener("click", () => selectLineOf(view, box));
-    const label = document.createElement("span");
-    label.className = "cm-file-link";
-    label.textContent = imageLabel(this.alt);
-    const failed = failedImages(view);
-    if (failed.has(this.url)) {
-      box.append(label);
+    box.className = this.cell ? CELL_IMAGE : INLINE_IMAGE;
+    box.addEventListener("click", (event) => {
+      if (event.detail > 1) return;
+      placeCursorAt(view, box);
+    });
+    const alt = () => {
+      const label = document.createElement("span");
+      label.textContent = this.alt;
+      return label;
+    };
+    const url = this.url;
+    if (url === null) {
+      if (this.alt !== "") box.append(alt());
       return box;
     }
-    const image = cellImageElement(document, this.url, this.alt);
-    if (sizes.has(this.url)) {
+    const failed = failedImages(view);
+    if (failed.has(url)) {
+      if (this.alt !== "") box.append(alt());
+      return box;
+    }
+    const image = imageElement(document, url, this.alt, this.width, this.height);
+    if (sizes.has(url)) {
       box.append(image);
       return box;
     }
+    const label = this.alt === "" ? null : alt();
+    if (label) box.append(label);
     image.style.display = "none";
     image.addEventListener(
       "load",
       () => {
-        recordSize(this.url, image);
-        label.remove();
+        recordSize(url, image);
+        label?.remove();
         image.style.removeProperty("display");
         this.loaded(view);
         resizedIn(view);
+        view.requestMeasure();
       },
       { once: true },
     );
     image.addEventListener(
       "error",
       () => {
-        failed.add(this.url);
+        failed.add(url);
         image.remove();
+        resizedIn(view);
+        view.requestMeasure();
       },
       { once: true },
     );
-    box.append(label, image);
+    box.append(image);
     return box;
+  }
+}
+
+export class CellImage extends ImageWidget {
+  constructor(
+    url: string | null,
+    alt: string,
+    loaded: (view: EditorView) => void,
+    width: number | null = null,
+    height: number | null = null,
+  ) {
+    super(url, alt, true, width, height, loaded);
+  }
+}
+
+export class InlineImage extends ImageWidget {
+  constructor(
+    url: string | null,
+    alt: string,
+    options: {
+      width?: number | null;
+      height?: number | null;
+      loaded?: (view: EditorView) => void;
+    } = {},
+  ) {
+    super(
+      url,
+      alt,
+      false,
+      options.width ?? null,
+      options.height ?? null,
+      options.loaded ?? (() => {}),
+    );
   }
 }
 
@@ -241,77 +349,22 @@ function chunkAt(chunks: readonly ImageChunk[], pos: number): ImageChunk | undef
   return chunks.find((chunk) => chunk.from <= pos && pos <= chunk.to);
 }
 
-class ImageRow extends WidgetType {
-  private readonly images: readonly ShownImage[];
-  private readonly band: Band | null;
-  private readonly closesBand: boolean;
-
-  constructor(images: readonly ShownImage[], band: Band | null, closesBand: boolean) {
-    super();
-    this.images = images;
-    this.band = band;
-    this.closesBand = closesBand;
-  }
-  eq(other: ImageRow): boolean {
-    return (
-      other.band === this.band &&
-      other.closesBand === this.closesBand &&
-      other.images.length === this.images.length &&
-      other.images.every(
-        (image, index) =>
-          image.url === this.images[index].url && image.alt === this.images[index].alt,
-      )
-    );
-  }
-  get estimatedHeight(): number {
-    return 76;
-  }
-  toDOM(view: EditorView): HTMLElement {
-    const row = view.dom.ownerDocument.createElement("div");
-    row.className = [
-      IMAGE_ROW,
-      ...(this.band ? [BAND_CLASS[this.band]] : []),
-      ...(this.closesBand ? [BAND_END] : []),
-    ].join(" ");
-    const failed = failedImages(view);
-    for (const image of this.images) {
-      const frame = failed.has(image.url)
-        ? missingFrame(view.dom.ownerDocument)
-        : imageFrame(view.dom.ownerDocument, image, (loaded) => {
-            if (loaded) recordSize(image.url, loaded);
-            else failed.add(image.url);
-            view.requestMeasure();
-            resizedIn(view);
-          });
-      frame.addEventListener("click", () => {
-        const line = view.state.doc.lineAt(view.posAtDOM(row));
-        view.focus();
-        view.dispatch({
-          selection: EditorSelection.single(line.from),
-          userEvent: "select.pointer",
-        });
-      });
-      row.append(frame);
-    }
-    return row;
-  }
-}
-
 type ImageRange = { from: number; to: number; tree?: MarkdownTree };
 
 function imageChunk(doc: Text, { from, to, tree }: ImageRange, base: ImageBase | null): ImageChunk {
-  const images = findImages(doc.sliceString(from, to), base, tree).flatMap((image): ShownImage[] =>
-    image.url === null
-      ? []
-      : [
-          {
-            ...image,
-            url: image.url,
-            from: image.from + from,
-            to: image.to + from,
-            line: doc.lineAt(image.to + from).number,
-          },
-        ],
+  const images = findImages(doc.sliceString(from, to), base, tree, true).flatMap(
+    (image): ShownImage[] =>
+      image.url === null
+        ? []
+        : [
+            {
+              ...image,
+              url: image.url,
+              from: image.from + from,
+              to: image.to + from,
+              line: doc.lineAt(image.from + from).number,
+            },
+          ],
   );
   return { from, to, images };
 }
@@ -326,9 +379,8 @@ export type ImageSpan = {
 
 function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState {
   const base = state.facet(markdownImageBase);
-  const ranges: Range<Decoration>[] = [];
   const chunks: ImageChunk[] = [];
-  for (const { from, to, band = null, bandEnd, ranges: parts = [{ from, to }] } of spans) {
+  for (const { from, to, ranges: parts = [{ from, to }] } of spans) {
     const chunk = {
       from,
       to,
@@ -336,23 +388,8 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
     };
     if (chunk.images.length === 0) continue;
     chunks.push(chunk);
-    const rows = new Map<number, ShownImage[]>();
-    for (const image of chunk.images)
-      if (!image.cell) rows.set(image.line, [...(rows.get(image.line) ?? []), image]);
-    for (const [line, images] of rows) {
-      const closes = line === bandEnd;
-      const { from: start, to: end } = state.doc.line(line);
-      if (closes) ranges.push(Decoration.line({ class: BAND_BEFORE_END }).range(start));
-      ranges.push(
-        Decoration.widget({
-          widget: new ImageRow(images, band, closes),
-          block: true,
-          side: 1,
-        }).range(end),
-      );
-    }
   }
-  return { chunks, decorations: Decoration.set(ranges, true) };
+  return { chunks, decorations: Decoration.set([], true) };
 }
 
 const imageChunksOf = Facet.define<(state: EditorState) => ImageChunk[]>();
@@ -397,22 +434,14 @@ export function imagesAtCursor(view: EditorView): ModalImages | null {
 }
 
 export function isMarkdownImage(target: Element): boolean {
-  return target.closest(`.${IMAGE_ROW}, .${CELL_IMAGE}`) !== null;
+  return target.closest(`.${INLINE_IMAGE}, .${CELL_IMAGE}`) !== null;
 }
 
 function clickedImage(view: EditorView, target: Element): ShownImage | undefined {
-  const cell = target.closest(`.${CELL_IMAGE}`);
-  if (cell) {
-    const from = view.posAtDOM(cell);
-    return chunksAt(view.state, from)?.images.find((image) => image.cell && image.from === from);
-  }
-  const frame = target.closest(`.${IMAGE_ROW} > .${IMAGE_FRAME}`);
-  const row = frame?.parentElement;
-  if (!frame || !row) return undefined;
-  const line = view.state.doc.lineAt(view.posAtDOM(row));
-  return chunksAt(view.state, line.from)?.images.filter(
-    (shown) => shown.line === line.number && !shown.cell,
-  )[[...row.children].indexOf(frame)];
+  const element = target.closest<HTMLElement>(`.${INLINE_IMAGE}, .${CELL_IMAGE}`);
+  if (!element) return undefined;
+  const from = view.posAtDOM(element);
+  return chunksAt(view.state, from)?.images.find((image) => image.from === from);
 }
 
 export function imagesAtElement(view: EditorView, target: Element): ModalImages | null {
@@ -425,38 +454,14 @@ export function imagesAtElement(view: EditorView, target: Element): ModalImages 
 }
 
 export const markdownImageTheme = {
-  ...imageFrameTheme,
-  [`.${CELL_IMAGE} > img`]: {
-    display: "inline-block",
-    verticalAlign: "top",
+  [`.${INLINE_IMAGE}, .${CELL_IMAGE}`]: {
+    display: "inline",
+    verticalAlign: "baseline",
+  },
+  [`.${INLINE_IMAGE} > img, .${CELL_IMAGE} > img`]: {
+    display: "inline",
     maxWidth: "100%",
-    maxHeight: "16rem",
-    objectFit: "contain",
-    border: "1px solid var(--color-line)",
-    borderRadius: "6px",
-  },
-  [`.${IMAGE_ROW}`]: {
-    containerType: "inline-size",
-    whiteSpace: "nowrap",
-    overflowX: "auto",
-    overflowY: "hidden",
-    padding: "4px 0 8px 16px",
-    lineHeight: "0",
-  },
-  [`.${BAND_CLASS.ai}`]: {
-    marginLeft: "8px",
-    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
-  },
-  [`.${BAND_CLASS.you}`]: {
-    marginLeft: "8px",
-    marginRight: "16px",
-    backgroundColor: "var(--color-raised)",
-    boxShadow: "inset 3px 0 0 var(--color-accent)",
-  },
-  [`.${BAND_CLASS.you}.${BAND_END}`]: { borderBottomRightRadius: "8px" },
-  [`.${IMAGE_ROW}::-webkit-scrollbar`]: { height: "8px" },
-  [`.${IMAGE_ROW}::-webkit-scrollbar-thumb`]: {
-    backgroundColor: "var(--color-line)",
-    borderRadius: "4px",
+    height: "auto",
+    verticalAlign: "baseline",
   },
 };
