@@ -980,7 +980,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
   - どちらの回も、サブエージェントは手順の 1 と 2 をやり直さなかった。3 個目の Bash を最初から実行し直し、8 個目まで作った。消したファイルの値は、SIGTERM の回では報告に書き、SIGKILL の回では書かなかった。SIGKILL の回は、最初の依頼にあった「値を誰にも報告しない」を理由に挙げた。どちらの回も、最初の依頼の内容を覚えていた
   - `run_in_background` を指定しない起動も、バックグラウンドで動いた (`task_started` の `is_backgrounded` が真)
 - 結論: Claude Code の子プロセスが止まっても、バックグラウンドで動いていたサブエージェントは、再開した会話の AI が `SendMessage` で頼めば、止まる前の文脈で続きから動く
-- 推奨アプローチ: タスクが止まった会話の再開の文で、止まったサブエージェントを `SendMessage` で続けられると AI に伝える (`features/runtime.md`「ランナーの再起動」)。再開で最初に流れる空の `result` をランナーがどう扱うかは、この PoC の範囲外である
+- 推奨アプローチ: タスクが止まった会話の再開の文で、止まったサブエージェントを `SendMessage` で続けられると AI に伝える (`features/runtime.md`「ランナーの再起動」)。再開で最初に流れる空の `result` の扱いは、`features/runtime.md`「番の始まりの番号」に従う (本書「agent-sdk-resume-notice」)
 
 ### Claude Agent SDK の Ollama Cloud 用の接続設定
 
